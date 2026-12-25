@@ -1,0 +1,5 @@
+# Versione unica per sviluppo locale e CI. Si aggiorna solo con una pull request dedicata.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
