@@ -1,6 +1,6 @@
 # Linee guida del marchio NOVA OS
 
-**Stato: master ed esportazioni pronti, in attesa di approvazione visiva.** La REV8 indica logo, tavolozza e caratteri come "da progettare e validare".
+**Stato: logo approvato il 26 dicembre 2026 e registrato nella REV14.**
 
 ## 1. Analisi del riferimento
 
