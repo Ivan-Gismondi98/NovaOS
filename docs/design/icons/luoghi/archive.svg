@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="archive-b" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="54" y2="58"><stop offset="0" stop-color="#8F7BFF"/><stop offset="1" stop-color="#4A3FE0"/></linearGradient>
+    <linearGradient id="archive-t" gradientUnits="userSpaceOnUse" x1="6" y1="8" x2="58" y2="22"><stop offset="0" stop-color="#A99BFF"/><stop offset="1" stop-color="#6B5CF2"/></linearGradient>
+  </defs>
+  <path d="M9 20h46v33a5 5 0 0 1-5 5H14a5 5 0 0 1-5-5z" fill="url(#archive-b)"/>
+  <rect x="5" y="7" width="54" height="15" rx="4.5" fill="url(#archive-t)"/>
+  <rect x="23" y="29" width="18" height="7" rx="3.5" fill="#FFFFFF"/>
+</svg>

@@ -1,0 +1,98 @@
+# Stato e piano dell'interfaccia
+
+Aggiornato il 26 dicembre 2026.
+
+## 1. Stato reale
+
+| Area | Progettato | Implementato | Testato | Da realizzare |
+|---|---|---|---|---|
+| Riferimenti visivi | Sì | Archiviati | Conversione verificata | |
+| Token e temi | Sì, file JSON | Nessun codice | Completezza e contrasto | `nova-theme` |
+| Logo | Sì, master SVG | Solo esportazioni | Esportazione ripetibile, leggibilità a 16 px | Approvazione visiva, uso all'avvio |
+| Icone | 75 disegni | Nessun codice | Esame visivo | Varianti sotto i 24 px |
+| Mockup | Tre temi | Solo immagini | Contenuti nei bordi a quattro formati | Pannelli secondari del launcher |
+| Sfondi | Provvisori | Nessun codice | Uso nei mockup | Versioni definitive |
+| Toolkit e renderer | Candidati valutati | No | No | Tutto |
+| Finestre, compositor | Struttura | No | No | Tutto |
+| Shell e applicazioni | Struttura | No | No | Tutto |
+
+## 2. Il vincolo principale
+
+Il progetto è nella Fase 0. L'interfaccia reale dipende da kernel, processi, IPC, driver e storage: nella roadmap la grafica è la **Fase 12** e la Shell la **Fase 13**. Prima di allora un "desktop NOVA funzionante" sarebbe una simulazione, che la richiesta e la specifica escludono.
+
+Si possono però completare e verificare le parti indipendenti dal kernel: marchio, token, icone e, con approvazione, librerie Rust provate sul computer di sviluppo.
+
+## 3. Tappe
+
+Le tappe hanno la sigla G per non confonderle con le Fasi della specifica. Il 26 dicembre 2026 il responsabile del progetto ha approvato G1, G2 e G3; le altre restano da autorizzare.
+
+- **G1:** completata.
+- **G2:** file pronti, in attesa di approvazione visiva del logo.
+- **G3:** mockup pronti, in attesa di approvazione visiva.
+
+| Tappa | Risultato | Verifica | Prerequisito |
+|---|---|---|---|
+| **G1** Token e temi | Token in JSON per i tre temi | Validatore: token completi, contrasto rispettato | Approvazione |
+| **G2** Marchio e icone | Logo definitivo, varianti, esportazioni, primo insieme di icone | Confronto con il riferimento, leggibilità a 16 px | Approvazione; scelta finale del logo |
+| **G3** Mockup | Desktop statico nei tre temi, a 1366×768, 1920×1080 e 3840×2160 | Confronto affiancato, testo al 200% | G1, G2 |
+| **G4** `nova-theme` | Crate `no_std` con token tipizzati e cambio di tema | Test unitari sul computer di sviluppo | G1; autorizzazione al codice |
+| **G5** Renderer e componenti | Prototipo software con finestre, pulsanti, menu e campi | Immagini di confronto, misure, albero semantico | G4; ADR sulle librerie |
+| **G6** Logo all'avvio | Simbolo sul framebuffer in QEMU | Cattura automatica dello schermo | Fase 2 |
+| **G7** Finestre reali | Superfici isolate, compositor, focus | Arresto di un'applicazione senza effetti sulle altre | Fase 12 |
+| **G8** Shell | Barra, dock, launcher | Test in QEMU nei tre temi | Fase 13 |
+| **G9** File Manager | Operazioni reali su volumi di prova | Integrità, permessi, errori | Fasi 8, 9 e 13 |
+| **G10** Impostazioni | Aspetto e Sistema; poi le altre sezioni con i rispettivi servizi | Persistenza per utente | Fase 13 |
+| **G11** Controlli Rapidi e notifiche | Collegati ai servizi disponibili | Stati di errore e assenza del servizio | Fasi 10, 11 e 13 |
+| **G12** Desktop virtuali e animazioni | Transizioni complete | Tempo dei frame, movimento ridotto | G8 |
+| **G13** Verifica finale | Accessibilità, prestazioni, regressioni | Screen reader, tastiera, percentili | Tutte |
+
+L'ordine segue quello richiesto, con due modifiche: l'accessibilità è un criterio di ogni tappa e non solo la penultima voce; i mockup anticipano il controllo di fedeltà, prima di scrivere codice.
+
+## 4. Fedeltà ai riferimenti
+
+1. Stessa inquadratura e stessa scala del riferimento, 1536×864 px logici.
+2. Confronto affiancato e misura delle differenze di posizione: tolleranza di 2 px sugli elementi dei token.
+3. Differenza di colore ΔE2000 non superiore a 3 sulle superfici, salvo le correzioni di contrasto documentate.
+4. Sfondi, fotografie e dati dimostrativi esclusi dal confronto.
+5. Approvazione visiva del responsabile del progetto.
+
+### Risultato dei primi mockup
+
+Colore misurato in otto punti per tema, sulle superfici corrispondenti:
+
+| Tema | Entro la soglia di 3 | Differenza massima | Punti oltre la soglia |
+|---|---|---|---|
+| Pure | 6 su 8 | 4,3 | Barra superiore, barra laterale |
+| Cosmic | 3 su 8 | 5,7 | Titolo, barra laterale, contenuto, Controlli Rapidi, scheda |
+| Deep Blue | 5 su 8 | 4,6 | Titolo, Controlli Rapidi, launcher |
+
+La soglia **non è quindi rispettata ovunque**. Incidono lo sfondo provvisorio dietro al vetro, l'uso di un solo colore di superficie dove i riferimenti ne hanno diversi e la maggiore opacità dei pannelli. Conviene ripetere la misura con gli sfondi definitivi prima di ritoccare i token. Le posizioni sono state confrontate a vista: la tolleranza di 2 px non è ancora verificata con uno strumento.
+
+Con il testo al 200% le icone non crescono: la scala delle icone va definita nella tappa G5.
+
+Una corrispondenza pixel per pixel non è un obiettivo: le tre immagini divergono già fra loro.
+
+## 5. Decisioni
+
+| ID | Questione | Scelta |
+|---|---|---|
+| G-01 | Avvio del piano e ammissione di codice prima della Fase 12 | Avviate G1-G3; G4-G5 rinviate finché la Fase 1 non è conclusa |
+| G-02 | Carattere dell'interfaccia | Noto Sans, larghezza 87,5% |
+| G-03 | Voci della barra superiore | Applicazioni, Finestre, Aiuto |
+| G-04 | Modalità chiara e scura | Un tema chiaro e uno scuro scelti dall'utente |
+| G-05 | Dock e temi | Impostazione indipendente, suggerita dal tema |
+| G-06 | Motto | Nessuno finché non viene scelto |
+| G-07 | Librerie grafiche | ADR dopo i prototipi, nella tappa G5 |
+| G-08 | Aggiornamento della specifica | Nuovo file REV14 con le decisioni approvate; la REV13 resta invariata |
+
+Con l'approvazione del piano sono approvate le voci da G-01 a G-06. G-07 resta aperta. G-08 è da realizzare dopo l'approvazione del logo.
+
+## 6. Rischi
+
+| Rischio | Contromisura |
+|---|---|
+| La sfocatura è troppo lenta senza GPU | Materiale solido, sfocatura ridotta e conservata |
+| Il lavoro grafico rallenta le fondamenta | Tappe G1-G3 brevi e senza codice di sistema |
+| Diritti d'uso incerti sulle immagini di riferimento | Risorse ridisegnate in originale, verifica prima del rilascio |
+| Un mockup viene scambiato per una funzione | Etichetta visibile e cartella separata |
+| Librerie in rapida evoluzione | Versioni fissate, accesso tramite interfacce NOVA |

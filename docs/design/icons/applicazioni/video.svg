@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="video-b" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="54" y2="58"><stop offset="0" stop-color="#2F8BFF"/><stop offset="1" stop-color="#3B2FE0"/></linearGradient>
+  </defs>
+  <rect x="6" y="6" width="52" height="52" rx="13" fill="url(#video-b)"/>
+  <path d="M25 21.5v21a2 2 0 0 0 3 1.7l17.5-10.5a2 2 0 0 0 0-3.4L28 19.8a2 2 0 0 0-3 1.7z" fill="#FFFFFF"/>
+</svg>

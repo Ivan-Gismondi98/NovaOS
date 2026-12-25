@@ -1,0 +1,399 @@
+{
+  "$description": "Token comuni ai tre temi. 1 px = 1 px logico. Formato Design Tokens (DTCG).",
+  "space": {
+    "$type": "dimension",
+    "1": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      }
+    },
+    "2": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      }
+    },
+    "3": {
+      "$value": {
+        "value": 12,
+        "unit": "px"
+      }
+    },
+    "4": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      }
+    },
+    "5": {
+      "$value": {
+        "value": 20,
+        "unit": "px"
+      }
+    },
+    "6": {
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      }
+    },
+    "8": {
+      "$value": {
+        "value": 32,
+        "unit": "px"
+      }
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "sm": {
+      "$value": {
+        "value": 6,
+        "unit": "px"
+      }
+    },
+    "md": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      }
+    },
+    "lg": {
+      "$value": {
+        "value": 12,
+        "unit": "px"
+      }
+    },
+    "xl": {
+      "$value": {
+        "value": 14,
+        "unit": "px"
+      }
+    },
+    "full": {
+      "$value": {
+        "value": 9999,
+        "unit": "px"
+      }
+    }
+  },
+  "size": {
+    "$type": "dimension",
+    "topbar": {
+      "$value": {
+        "value": 40,
+        "unit": "px"
+      }
+    },
+    "titlebar": {
+      "$value": {
+        "value": 38,
+        "unit": "px"
+      }
+    },
+    "nav-item": {
+      "$value": {
+        "value": 30,
+        "unit": "px"
+      }
+    },
+    "nav-item-large": {
+      "$value": {
+        "value": 34,
+        "unit": "px"
+      }
+    },
+    "sidebar": {
+      "$value": {
+        "value": 168,
+        "unit": "px"
+      }
+    },
+    "dock": {
+      "$value": {
+        "value": 62,
+        "unit": "px"
+      }
+    },
+    "dock-side": {
+      "$value": {
+        "value": 96,
+        "unit": "px"
+      }
+    },
+    "dock-icon": {
+      "$value": {
+        "value": 40,
+        "unit": "px"
+      }
+    },
+    "dock-pitch": {
+      "$value": {
+        "value": 60,
+        "unit": "px"
+      }
+    },
+    "quick-panel": {
+      "$value": {
+        "value": 320,
+        "unit": "px"
+      }
+    },
+    "launcher-width": {
+      "$value": {
+        "value": 488,
+        "unit": "px"
+      }
+    },
+    "launcher-height": {
+      "$value": {
+        "value": 424,
+        "unit": "px"
+      }
+    },
+    "grid-pitch": {
+      "$value": {
+        "value": 92,
+        "unit": "px"
+      }
+    },
+    "file-icon": {
+      "$value": {
+        "value": 56,
+        "unit": "px"
+      }
+    },
+    "slider-track": {
+      "$value": {
+        "value": 6,
+        "unit": "px"
+      }
+    },
+    "slider-knob": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      }
+    },
+    "control": {
+      "$value": {
+        "value": 30,
+        "unit": "px"
+      }
+    },
+    "hit-min": {
+      "$value": {
+        "value": 28,
+        "unit": "px"
+      }
+    },
+    "hit-touch": {
+      "$value": {
+        "value": 40,
+        "unit": "px"
+      }
+    },
+    "focus-ring": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      }
+    },
+    "focus-gap": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      }
+    }
+  },
+  "font": {
+    "ui": {
+      "$type": "fontFamily",
+      "$value": [
+        "Noto Sans",
+        "sans-serif"
+      ]
+    },
+    "mono": {
+      "$type": "fontFamily",
+      "$value": [
+        "Noto Sans Mono",
+        "monospace"
+      ]
+    },
+    "ui-width": {
+      "$type": "number",
+      "$value": 87.5,
+      "$description": "Asse wdth di Noto Sans, in percentuale."
+    }
+  },
+  "type": {
+    "caption": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.ui}",
+        "fontSize": {
+          "value": 11,
+          "unit": "px"
+        },
+        "fontWeight": 400,
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        },
+        "lineHeight": 1.3636
+      }
+    },
+    "body": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.ui}",
+        "fontSize": {
+          "value": 13,
+          "unit": "px"
+        },
+        "fontWeight": 400,
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        },
+        "lineHeight": 1.3846
+      }
+    },
+    "label": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.ui}",
+        "fontSize": {
+          "value": 13,
+          "unit": "px"
+        },
+        "fontWeight": 500,
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        },
+        "lineHeight": 1.3846
+      }
+    },
+    "heading": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.ui}",
+        "fontSize": {
+          "value": 15,
+          "unit": "px"
+        },
+        "fontWeight": 600,
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        },
+        "lineHeight": 1.3333
+      }
+    },
+    "title": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.ui}",
+        "fontSize": {
+          "value": 20,
+          "unit": "px"
+        },
+        "fontWeight": 600,
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        },
+        "lineHeight": 1.3
+      }
+    },
+    "display": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "{font.ui}",
+        "fontSize": {
+          "value": 32,
+          "unit": "px"
+        },
+        "fontWeight": 600,
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        },
+        "lineHeight": 1.1875
+      }
+    }
+  },
+  "motion": {
+    "fast": {
+      "$type": "duration",
+      "$value": {
+        "value": 120,
+        "unit": "ms"
+      }
+    },
+    "base": {
+      "$type": "duration",
+      "$value": {
+        "value": 200,
+        "unit": "ms"
+      }
+    },
+    "slow": {
+      "$type": "duration",
+      "$value": {
+        "value": 280,
+        "unit": "ms"
+      }
+    },
+    "reduced": {
+      "$type": "duration",
+      "$value": {
+        "value": 120,
+        "unit": "ms"
+      },
+      "$description": "Durata massima delle sole dissolvenze con movimento ridotto."
+    },
+    "enter": {
+      "$type": "cubicBezier",
+      "$value": [
+        0.2,
+        0,
+        0,
+        1
+      ]
+    },
+    "exit": {
+      "$type": "cubicBezier",
+      "$value": [
+        0.4,
+        0,
+        1,
+        1
+      ]
+    }
+  },
+  "blur": {
+    "$type": "dimension",
+    "window": {
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      }
+    },
+    "panel": {
+      "$value": {
+        "value": 32,
+        "unit": "px"
+      }
+    },
+    "bar": {
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      }
+    }
+  }
+}

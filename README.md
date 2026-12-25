@@ -1,5 +1,9 @@
 # NOVA OS
 
+<p align="center">
+  <img src="docs/design/references/nova-logo-reference.png" alt="Logo di riferimento di NOVA OS: una N a nastro, azzurra e viola, con orbita e stella" width="420">
+</p>
+
 NOVA OS è il progetto di un sistema operativo desktop originale, scritto principalmente in Rust, con kernel ibrido e modulare. Le architetture previste sono x86-64, da cui si parte, e ARM64.
 
 ## Stato attuale
@@ -12,9 +16,28 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 | Ambiente di sviluppo | Guida Windows/WSL2, script e toolchain fissata |
 | Controlli automatici | CI con formattazione, clippy e test |
 | QEMU | Si avvia solo il firmware OVMF, non ancora un componente NOVA |
+| Grafica | Token, icone e mockup statici pronti; logo da approvare; nessun codice |
 | Kernel, driver, desktop, applicazioni | Non iniziati |
 
 Una funzione viene indicata come implementata solo quando esistono codice reale, test pertinenti e una verifica documentata.
+
+## Direzione visiva
+
+NOVA OS avrà un solo Design System e tre temi selezionabili. Le immagini sono **riferimenti di progetto, non schermate del sistema**: l'interfaccia non è ancora implementata e i dati mostrati sono dimostrativi.
+
+**NOVA Pure**: chiaro, luminoso, essenziale.
+
+![Riferimento visivo del tema NOVA Pure](docs/design/references/nova-ui-pure.png)
+
+**NOVA Cosmic**: blu notte, viola e ciano, con dock laterale.
+
+![Riferimento visivo del tema NOVA Cosmic](docs/design/references/nova-ui-cosmic.png)
+
+**NOVA Deep Blue**: blu profondo con accenti ciano.
+
+![Riferimento visivo del tema NOVA Deep Blue](docs/design/references/nova-ui-deep-blue.png)
+
+Misure, temi, marchio e piano di lavoro sono nella [documentazione grafica](docs/design/README.md). I [mockup statici](docs/design/mockups/README.md) mostrano i tre temi ricostruiti accanto ai riferimenti.
 
 ## Obiettivi
 
@@ -46,6 +69,7 @@ cargo nova vm      # verifica che QEMU avvii il firmware UEFI
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |
 | [CLAUDE.md](CLAUDE.md) | Istruzioni per lo sviluppo con Claude Code |
 | [Registro delle decisioni](docs/decisions/README.md) | Decisioni approvate, proposte e punti aperti |
+| [Progettazione grafica](docs/design/README.md) | Design System, temi, marchio e piano dell'interfaccia |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Branch, commit e revisione |
 | [SECURITY.md](SECURITY.md) | Regole di sicurezza del repository |
 | [Inventario delle licenze](LICENSES/README.md) | Dipendenze e componenti di terze parti |

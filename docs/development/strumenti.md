@@ -54,6 +54,22 @@ Verifica: `scripts/check-prereqs.sh`. Rimozione: `rustup self uninstall`.
 Verifica: `scripts/check-prereqs.ps1`. rust-analyzer si controlla dal terminale
 di Ubuntu con `code --list-extensions`.
 
+## Grafica
+
+Servono solo a chi rigenera logo, sfondi o mockup in `docs/design/`. Non entrano
+nel sistema e non sono installati sul PC: sono stati usati in un container Linux
+il 26 dicembre 2026.
+
+| Strumento | Versione | Fonte | A cosa serve | Licenza |
+|---|---|---|---|---|
+| Python | 3.13 | Python Software Foundation | script in `scripts/design/`, sola libreria standard | PSF-2.0 |
+| resvg | 0.51.0 | crates.io, `cargo install resvg --version 0.51.0 --locked` | esportazione del marchio | MIT o Apache-2.0 |
+| Node.js | 22.24.0 | nodejs.org | esecuzione del generatore di mockup | MIT |
+| Playwright con Chromium | 1.63.0 | npm, `playwright` | cattura dei mockup | Apache-2.0 (Chromium: BSD-3-Clause e altre) |
+| Noto Sans variabile | pacchetto 6.0.0 | npm, `@fontsource-variable/noto-sans` | testo dei mockup; il file del font non è nel repository | OFL-1.1 |
+| fontTools | 4.69.1 | PyPI | usato una volta per i contorni del logo | MIT |
+| skia-pathops | 0.9.2 | PyPI | usato una volta per i contorni del logo | BSD-3-Clause |
+
 ## Aggiornamenti
 
 1. Aggiornare `rustup` cambiando insieme versione e SHA-256 in `scripts/setup-ubuntu.sh`.

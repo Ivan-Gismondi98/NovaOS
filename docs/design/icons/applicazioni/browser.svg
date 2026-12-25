@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="browser-g" gradientUnits="userSpaceOnUse" x1="14" y1="8" x2="50" y2="56"><stop offset="0" stop-color="#35D2FF"/><stop offset="0.5" stop-color="#1C6CF8"/><stop offset="1" stop-color="#6A3CF2"/></linearGradient>
+    <linearGradient id="browser-o" gradientUnits="userSpaceOnUse" x1="4" y1="50" x2="60" y2="14"><stop offset="0" stop-color="#12B9FF"/><stop offset="1" stop-color="#8A3FF5"/></linearGradient>
+  </defs>
+  <circle cx="32" cy="32" r="24" fill="url(#browser-g)"/>
+  <path d="M32 10c-8.5 6-11.5 13-11.5 22S23.5 48 32 54c8.5-6 11.5-13 11.5-22S40.5 16 32 10zM11 21.5h42M11 42.5h42" fill="none" stroke="#FFFFFF" stroke-opacity=".5" stroke-width="2.5"/>
+  <path d="M11 39C4 45 3 49.5 5.5 51.5c5 4 21-2 36-13.5S61.5 16 58.5 12.5c-1.5-2-6.5-1.2-12 1.2" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round"/>
+  <path d="M11 39C4 45 3 49.5 5.5 51.5c5 4 21-2 36-13.5S61.5 16 58.5 12.5c-1.5-2-6.5-1.2-12 1.2" fill="none" stroke="url(#browser-o)" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="52" cy="25.5" r="5" fill="#8A3FF5" stroke="#FFFFFF" stroke-width="2.5"/>
+</svg>

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="355 130 820 520">
+  <title>NOVA OS</title>
+  <desc>Studio vettoriale, non definitivo. Ricostruito da references/nova-logo-reference.png.</desc>
+  <defs>
+    <linearGradient id="stemL" gradientUnits="userSpaceOnUse" x1="570" y1="310" x2="490" y2="590"><stop offset="0" stop-color="#0A3FC4"/><stop offset=".45" stop-color="#0A8DF5"/><stop offset="1" stop-color="#00F0FF"/></linearGradient>
+    <linearGradient id="stemR" gradientUnits="userSpaceOnUse" x1="940" y1="240" x2="985" y2="530"><stop offset="0" stop-color="#1CE9FF"/><stop offset=".32" stop-color="#1189FA"/><stop offset=".68" stop-color="#2B2BEA"/><stop offset="1" stop-color="#7A35F5"/></linearGradient>
+    <linearGradient id="ribbon" gradientUnits="userSpaceOnUse" x1="500" y1="230" x2="1000" y2="600"><stop offset="0" stop-color="#3FF3FF"/><stop offset=".28" stop-color="#09B4FF"/><stop offset=".55" stop-color="#0A5CFA"/><stop offset=".76" stop-color="#4A28F0"/><stop offset=".9" stop-color="#9A55F8"/><stop offset="1" stop-color="#F3A6F2"/></linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="610" y1="350" x2="830" y2="545"><stop offset="0" stop-color="#00F6FF" stop-opacity=".9"/><stop offset=".45" stop-color="#0AA8FF" stop-opacity=".45"/><stop offset="1" stop-color="#2A3CF5" stop-opacity="0"/></linearGradient>
+    <linearGradient id="luce" gradientUnits="userSpaceOnUse" x1="500" y1="225" x2="640" y2="300"><stop offset="0" stop-color="#C8FDFF" stop-opacity=".75"/><stop offset="1" stop-color="#3FF3FF" stop-opacity="0"/></linearGradient>
+    <linearGradient id="bordo" gradientUnits="userSpaceOnUse" x1="480" y1="220" x2="1010" y2="610"><stop offset="0" stop-color="#E9FFFF" stop-opacity=".9"/><stop offset=".5" stop-color="#8FD8FF" stop-opacity=".55"/><stop offset="1" stop-color="#FFE3FA" stop-opacity=".9"/></linearGradient>
+    <linearGradient id="orbitR" gradientUnits="userSpaceOnUse" x1="770" y1="220" x2="1060" y2="470"><stop offset="0" stop-color="#0A6CFF" stop-opacity="0"/><stop offset=".5" stop-color="#3FC4FF"/><stop offset="1" stop-color="#4A6BFF"/></linearGradient>
+    <linearGradient id="orbitL" gradientUnits="userSpaceOnUse" x1="450" y1="430" x2="775" y2="580"><stop offset="0" stop-color="#1668F5"/><stop offset=".3" stop-color="#4FE9FF"/><stop offset="1" stop-color="#0AA5FF" stop-opacity="0"/></linearGradient>
+  </defs>
+  <g id="orbita">
+    <path fill="url(#orbitR)" d="M770 224C870 180 1000 168 1080 204C1140 232 1168 285 1154 335C1138 392 1090 450 1027 487V470C1080 425 1126 375 1134 318C1140 268 1118 232 1072 212C1000 180 880 184 770 224Z"/>
+    <path fill="url(#orbitL)" d="M472 420C412 452 372 512 375 562C378 608 420 634 500 635C590 636 690 610 775 573C690 604 590 629 505 626C432 623 394 598 393 552C392 508 422 468 472 432Z"/>
+    <path id="stella" fill="#F4FBFF" d="M1080 140Q1084 201 1088 202Q1096 205 1140 208Q1096 212 1090 216Q1084 220 1080 276Q1076 220 1070 216Q1064 212 1020 208Q1064 205 1072 202Q1076 201 1080 140Z"/>
+  </g>
+  <g id="n">
+    <path fill="url(#stemL)" d="M472 330C472 300 500 290 534 290C570 290 597 320 597 350V547A62.5 62.5 0 0 1 472 547Z"/>
+    <path fill="url(#stemR)" d="M903 297A62 62 0 0 1 1027 297V510C1027 540 1000 545 975 540C945 533 920 510 903 490Z"/>
+    <path id="nastro" fill="url(#ribbon)" d="M472 330V312C472 248 518 202 584 202C624 202 652 216 680 247L903 490C932 520 956 534 982 534C1008 534 1027 516 1027 486V518C1027 584 978 632 912 632C872 632 842 616 814 585L608 352C578 316 548 296 518 296C490 296 472 310 472 330Z"/>
+    <path fill="url(#fold)" d="M600 343C715 405 830 440 905 494C935 520 958 534 982 534C940 560 860 560 800 569L608 352C605 349 603 346 600 343Z"/>
+    <path fill="url(#luce)" d="M472 330V312C472 248 518 202 584 202C624 202 652 216 680 247L720 292C640 262 560 262 518 296C490 296 472 310 472 330Z"/>
+    <path fill="none" stroke="url(#bordo)" stroke-width="2.5" d="M472 330V312C472 248 518 202 584 202C624 202 652 216 680 247L903 490C932 520 956 534 982 534C1008 534 1027 516 1027 486V518C1027 584 978 632 912 632C872 632 842 616 814 585L608 352C578 316 548 296 518 296C490 296 472 310 472 330Z"/>
+  </g>
+</svg>

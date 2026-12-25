@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="424 684 694 74">
+  <title>NOVA OS</title>
+  <desc>Studio vettoriale, non definitivo. Lettere disegnate, senza font.</desc>
+  <defs><clipPath id="c"><rect x="424" y="684" width="694" height="74"/></clipPath></defs>
+  <g clip-path="url(#c)" fill="none" stroke="currentColor" stroke-width="14.5" stroke-linejoin="round">
+    <path d="M435.5 760V699C435.5 689 444 687 451 693.5L506 747C513 753.5 520.5 751 520.5 741V682"/>
+    <path d="M581 691.5H612A27 27 0 0 1 639 718.5V723.5A27 27 0 0 1 612 750.5H581A27 27 0 0 1 554 723.5V718.5A27 27 0 0 1 581 691.5Z"/>
+    <path d="M655 672L700 744Q707.5 755 715 744L760 672"/>
+    <path d="M754 770L799 698Q806.5 687 814 698L859 770M790 737H838"/>
+    <path d="M942 691.5H975A27 27 0 0 1 1002 718.5V723.5A27 27 0 0 1 975 750.5H942A27 27 0 0 1 915 723.5V718.5A27 27 0 0 1 942 691.5Z"/>
+    <path d="M1112 691.5H1047A14.75 14.75 0 0 0 1047 721H1091A14.75 14.75 0 0 1 1091 750.5H1025"/>
+  </g>
+</svg>
