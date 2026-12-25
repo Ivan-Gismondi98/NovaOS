@@ -43,6 +43,7 @@ Ultimo allineamento: REV13, 25 dicembre 2026. "DO" indica il Documento operativo
 | Tema | Candidato | Fonte |
 |---|---|---|
 | Rendering | `wgpu`, da validare | Cap. 17 |
+| Design System, temi, marchio e piano grafico | Proposta con i punti da G-01 a G-08 in [Stato e piano](../design/NOVA_UI_IMPLEMENTATION_STATUS.md) | Cap. 17-18; REV8 |
 | Eseguibili nativi | ELF, da validare | REV4, cap. 36.3 |
 | Estensione dei pacchetti | `.nova`, provvisoria | Cap. 14 |
 | Stack TCP/IP | `smoltcp` tra le librerie da valutare | Cap. 13.10 |
@@ -82,6 +83,8 @@ Ultimo allineamento: REV13, 25 dicembre 2026. "DO" indica il Documento operativo
 | C-02 | Convivono due classificazioni hardware: Tier 1-4 e NOVA Certified, Compatible, Experimental, Unsupported | Cap. 11.5; REV9, cap. 7 |
 | C-03 | Il DO rimanda a moduli del Vault "elencati nella REV11", ma quella revisione non li contiene; il Vault è descritto nel cap. 23 | DO, cap. 4 |
 | C-04 | La struttura proposta usa un file `LICENSE` nel cap. 24 e una cartella `LICENSES/` nel DO. Qui si usa la cartella, senza scegliere una licenza | Cap. 24; DO, cap. 4 |
+| C-05 | Power Manager e Performance Engine non sono assegnati ad alcuna delle Fasi 0-19 | Cap. 27.3; REV4, cap. 41-42; DO, cap. 6 |
+| C-06 | La Shell (Fase 13) avvia applicazioni, ma l'Application Manager è nella Fase 14 | DO, cap. 6 |
 
 I chiarimenti vanno riportati in una nuova revisione della specifica, senza modificare la REV13.
 

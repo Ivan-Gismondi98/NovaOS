@@ -106,6 +106,7 @@ Questa parte integra le istruzioni qui sopra senza sostituirle. "DO" indica il "
 | Installazione di strumenti | REV13, cap. 2-6 |
 | Build, test e avvio VM | [`docs/development/build-e-test.md`](docs/development/build-e-test.md) |
 | Ambiente e strumenti | [`ambiente-windows-wsl.md`](docs/development/ambiente-windows-wsl.md), [`strumenti.md`](docs/development/strumenti.md) |
+| Interfaccia, temi e marchio | REV8; [`docs/design/README.md`](docs/design/README.md) |
 | Sicurezza del repository | [`SECURITY.md`](SECURITY.md) |
 | Branch, commit, revisione | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 
