@@ -13,3 +13,6 @@ Thumbs.db
 
 # Compilazione Rust
 target/
+
+# Python
+__pycache__/
