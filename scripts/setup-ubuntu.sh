@@ -22,6 +22,11 @@ esac
 radice="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 elenco="$radice/scripts/pacchetti-ubuntu.txt"
 cargo_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
+export PATH="$cargo_bin:$PATH"
+# rustup installa solo dopo la conferma, mai come effetto di un altro comando.
+export RUSTUP_AUTO_INSTALL=0
+# shellcheck source=scripts/toolchain.sh
+. "$radice/scripts/toolchain.sh"
 
 errore() { echo "Errore: $*" >&2; exit 1; }
 
@@ -100,11 +105,15 @@ if [[ ! -f $radice/rust-toolchain.toml ]]; then
 elif [[ ! -x $cargo_bin/rustup ]]; then
     echo "Serve prima rustup."
     rinviati=1
+elif mapfile -t voci_rust < <(toolchain_mancante "$radice/rust-toolchain.toml"); ((${#voci_rust[@]} == 0)); then
+    echo "Già installata: Rust $(canale_toolchain "$radice/rust-toolchain.toml")."
 else
+    echo "Mancano:"
+    printf '  %s\n' "${voci_rust[@]}"
     echo "Verrà installata la versione indicata in rust-toolchain.toml:"
     sed -n 's/^[[:space:]]*\(channel\|components\|targets\)/  \1/p' "$radice/rust-toolchain.toml"
     if conferma "Procedo?"; then
-        (cd "$radice" && "$cargo_bin/rustup" toolchain install)
+        (cd "$radice" && "$cargo_bin/rustup" toolchain install --no-self-update)
     else
         rinviati=1
     fi

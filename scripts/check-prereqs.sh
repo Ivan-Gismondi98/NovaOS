@@ -15,6 +15,8 @@ fi
 radice="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 elenco="$radice/scripts/pacchetti-ubuntu.txt"
 file_toolchain="$radice/rust-toolchain.toml"
+# shellcheck source=scripts/toolchain.sh
+. "$radice/scripts/toolchain.sh"
 
 # Le shell non di login possono non avere ancora Cargo nel PATH.
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
@@ -116,7 +118,7 @@ prova "QEMU crea una macchina q35" qemu-system-x86_64 -machine q35,accel=tcg \
 if [[ -r /dev/kvm && -w /dev/kvm ]]; then
     ok "KVM accessibile (accelerazione facoltativa)"
 else
-    avviso "KVM non accessibile: QEMU funziona comunque, ma più lentamente"
+    avviso "KVM non accessibile: QEMU funziona comunque, ma più lentamente (vedi la guida)"
 fi
 
 echo
@@ -125,11 +127,12 @@ if ! percorso_linux rustup >/dev/null; then
     manca "rustup"
 else
     ok "$(rustup --version 2>/dev/null)"
-    canale="$(sed -n 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$file_toolchain" 2>/dev/null)"
+    canale="$(canale_toolchain "$file_toolchain")"
+    mancanti="$(toolchain_mancante "$file_toolchain")"
     if [[ -z $canale ]]; then
         manca "rust-toolchain.toml con la versione di Rust del progetto"
-    elif ! rustup toolchain list 2>/dev/null | grep -q "^${canale//./\\.}-"; then
-        manca "toolchain Rust $canale"
+    elif [[ -n $mancanti ]]; then
+        while IFS= read -r voce; do manca "$voce"; done <<<"$mancanti"
     else
         ok "$(rustup run "$canale" rustc --version)"
         prova "cargo $canale" rustup run "$canale" cargo --version

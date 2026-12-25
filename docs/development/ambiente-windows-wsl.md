@@ -143,12 +143,14 @@ code .
 
 ```bash
 scripts/check-prereqs.sh
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w scripts/check-prereqs.ps1)"
+script="$(wslpath -w scripts/check-prereqs.ps1)"
+(cd /mnt/c && powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$script")
 ```
 
 Il secondo comando controlla la parte Windows. `Bypass` vale solo per quella
 esecuzione e non cambia le impostazioni di Windows: serve perché lo script si
-trova nel disco di Ubuntu, che Windows considera un percorso di rete.
+trova nel disco di Ubuntu, che Windows considera un percorso di rete. Si parte
+da `/mnt/c` per evitare avvisi sui percorsi UNC.
 
 Quando entrambi indicano che l'ambiente è pronto, prova il progetto:
 
@@ -170,8 +172,20 @@ Riporta le versioni trovate in [strumenti.md](strumenti.md).
 | `cargo` o `rustup` non trovato | Apri un nuovo terminale, oppure esegui `. "$HOME/.cargo/env"`. |
 | `wsl` apre un ambiente senza `apt` o `git` | Stai usando un'altra distribuzione: apri `wsl -d Ubuntu-24.04`. |
 | `code` non trovato in Ubuntu | Riapri il terminale; verifica che VS Code sia installato con l'opzione che lo aggiunge al `PATH`. |
-| Avviso "KVM non accessibile" | Non blocca nulla: QEMU usa l'emulazione software, più lenta. |
+| Avviso "KVM non accessibile" | Non blocca nulla. Per attivarlo vedi "Accelerazione KVM". |
 | Un programma risulta mancante ma su Windows c'è | È corretto: serve la versione installata dentro Ubuntu. |
+
+## Accelerazione KVM (facoltativa)
+
+Senza KVM QEMU usa l'emulazione software, sufficiente per la Fase 0. Se
+`/dev/kvm` esiste, puoi dare l'accesso al tuo utente di Ubuntu:
+
+```bash
+sudo usermod -aG kvm "$USER"
+```
+
+Chiudi Ubuntu con `wsl --terminate Ubuntu-24.04` da PowerShell e riaprilo. Per
+annullare: `sudo gpasswd -d "$USER" kvm`.
 
 ## Rimozione
 

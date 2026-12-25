@@ -3,8 +3,7 @@
 Strumenti della Fase 0, con fonte, licenza e modalità d'installazione. Le
 versioni "provate" vengono da un container Ubuntu 24.04 pulito, il 25 dicembre
 2026. La colonna "sul PC" riporta le versioni rilevate su Windows 11 (build
-26300) con WSL2, tra il 25 e il 26 dicembre 2026. "Installato" indica che la
-versione esatta non è stata rilevata.
+26300) con WSL2, tra il 25 e il 26 dicembre 2026.
 
 ## Ubuntu 24.04
 
@@ -15,8 +14,8 @@ Rimozione: `sudo apt-get remove <pacchetto>`.
 
 | Pacchetto | A cosa serve | Versione provata | Sul PC | Licenza principale |
 |---|---|---|---|---|
-| `ca-certificates` | certificati per HTTPS | `20261130ubuntu0.24.04.1` | installato | MPL-2.0, GPL-2.0-or-later |
-| `curl` | download verificati | `8.5.0-2ubuntu10.17` | installato | curl |
+| `ca-certificates` | certificati per HTTPS | `20261130ubuntu0.24.04.1` | 20261130ubuntu0.24.04.1 | MPL-2.0, GPL-2.0-or-later |
+| `curl` | download verificati | `8.5.0-2ubuntu10.17` | 8.5.0-2ubuntu10.17 | curl |
 | `git` | controllo di versione | `1:2.43.0-1ubuntu7.5` | 2.43.0 | GPL-2.0 |
 | `build-essential` | compilatore C e linker (GCC 13) | `12.10ubuntu1` | GCC 13.3.0, Make 4.3 | GPL-3.0-or-later con eccezione runtime (GCC) |
 | `qemu-system-x86` | macchina virtuale x86-64 | `1:8.2.2+ds-0ubuntu1.20` | 8.2.2 | GPL-2.0 |
