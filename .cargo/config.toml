@@ -1,0 +1,2 @@
+[alias]
+nova = "run --quiet --locked --package nova-dev --"

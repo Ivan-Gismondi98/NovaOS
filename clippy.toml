@@ -1,0 +1,3 @@
+# Nei test un panic è il modo corretto di segnalare un errore.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
