@@ -104,10 +104,14 @@ Questa parte integra le istruzioni qui sopra senza sostituirle. "DO" indica il "
 | Decisioni aperte | DO, cap. 8; [`docs/decisions/README.md`](docs/decisions/README.md) |
 | Licenze e governance | REV11; [`LICENSES/README.md`](LICENSES/README.md) |
 | Installazione di strumenti | REV13, cap. 2-6 |
+| Build, test e avvio VM | [`docs/development/build-e-test.md`](docs/development/build-e-test.md) |
+| Ambiente e strumenti | [`ambiente-windows-wsl.md`](docs/development/ambiente-windows-wsl.md), [`strumenti.md`](docs/development/strumenti.md) |
 | Sicurezza del repository | [`SECURITY.md`](SECURITY.md) |
 | Branch, commit, revisione | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 
-Se la specifica non è presente nel repository, chiederla all'utente. Non ricostruirla da questi documenti: sono sintesi.
+La specifica è nella radice del repository. Gli altri documenti ne sono sintesi e non la sostituiscono.
+
+Prima di ogni pull request eseguire `cargo nova check`.
 
 ## Precedenze
 

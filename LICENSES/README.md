@@ -1,6 +1,6 @@
 # Inventario delle licenze
 
-Ultimo aggiornamento: 25 dicembre 2026.
+Ultimo aggiornamento: 26 dicembre 2026.
 
 ## Licenza di NOVA OS
 
@@ -8,17 +8,18 @@ Non ancora scelta: vedere A-01 nel [registro delle decisioni](../docs/decisions/
 
 ## Componenti di terze parti inclusi o collegati
 
-Nessuno: il repository non contiene ancora codice né dipendenze.
+Nessuno: `nova-dev`, l'unico crate presente, usa solo la libreria standard di Rust.
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
 |---|---|---|---|---|---|---|
 
 ## Strumenti di sviluppo
 
-Nessuno registrato. Gli strumenti usati per compilare e provare il sistema vanno distinti dai componenti distribuiti con esso, perché gli obblighi possono essere diversi.
+Gli strumenti installati sul computer sono nel [registro degli strumenti](../docs/development/strumenti.md). Vanno distinti dai componenti distribuiti con il sistema, perché gli obblighi possono essere diversi. Qui si registrano quelli usati solo dalla CI.
 
 | Strumento | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Verificato il |
 |---|---|---|---|---|---|
+| `actions/checkout` | 7.0.1, fissata per commit | MIT | https://github.com/actions/checkout | Scarica il repository nella CI | 26 dicembre 2026 |
 
 ## Aggiungere una voce
 
