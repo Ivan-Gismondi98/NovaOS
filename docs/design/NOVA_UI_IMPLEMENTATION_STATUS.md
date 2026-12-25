@@ -7,9 +7,11 @@ Aggiornato il 26 dicembre 2026.
 | Area | Progettato | Implementato | Testato | Da realizzare |
 |---|---|---|---|---|
 | Riferimenti visivi | Sì | Archiviati | Conversione verificata | |
-| Token e temi | Proposta | No | Solo contrasto calcolato | File, validatore, codice |
-| Logo | Studio SVG | No | Prova a 16-128 px | Versione definitiva ed esportazioni |
-| Icone | Regole | No | No | Circa 60 disegni |
+| Token e temi | Sì, file JSON | Nessun codice | Completezza e contrasto | `nova-theme` |
+| Logo | Sì, master SVG | Solo esportazioni | Esportazione ripetibile, leggibilità a 16 px | Approvazione visiva, uso all'avvio |
+| Icone | 75 disegni | Nessun codice | Esame visivo | Varianti sotto i 24 px |
+| Mockup | Tre temi | Solo immagini | Contenuti nei bordi a quattro formati | Pannelli secondari del launcher |
+| Sfondi | Provvisori | Nessun codice | Uso nei mockup | Versioni definitive |
 | Toolkit e renderer | Candidati valutati | No | No | Tutto |
 | Finestre, compositor | Struttura | No | No | Tutto |
 | Shell e applicazioni | Struttura | No | No | Tutto |
@@ -22,7 +24,11 @@ Si possono però completare e verificare le parti indipendenti dal kernel: march
 
 ## 3. Tappe
 
-Le tappe hanno la sigla G per non confonderle con le Fasi della specifica.
+Le tappe hanno la sigla G per non confonderle con le Fasi della specifica. Il 26 dicembre 2026 il responsabile del progetto ha approvato G1, G2 e G3; le altre restano da autorizzare.
+
+- **G1:** completata.
+- **G2:** file pronti, in attesa di approvazione visiva del logo.
+- **G3:** mockup pronti, in attesa di approvazione visiva.
 
 | Tappa | Risultato | Verifica | Prerequisito |
 |---|---|---|---|
@@ -50,13 +56,27 @@ L'ordine segue quello richiesto, con due modifiche: l'accessibilità è un crite
 4. Sfondi, fotografie e dati dimostrativi esclusi dal confronto.
 5. Approvazione visiva del responsabile del progetto.
 
-Le soglie sono iniziali e si rivedono con i primi mockup. Una corrispondenza pixel per pixel non è un obiettivo: le tre immagini divergono già fra loro.
+### Risultato dei primi mockup
 
-## 5. Punti da decidere
+Colore misurato in otto punti per tema, sulle superfici corrispondenti:
 
-| ID | Questione | Proposta |
+| Tema | Entro la soglia di 3 | Differenza massima | Punti oltre la soglia |
+|---|---|---|---|
+| Pure | 6 su 8 | 4,3 | Barra superiore, barra laterale |
+| Cosmic | 3 su 8 | 5,7 | Titolo, barra laterale, contenuto, Controlli Rapidi, scheda |
+| Deep Blue | 5 su 8 | 4,6 | Titolo, Controlli Rapidi, launcher |
+
+La soglia **non è quindi rispettata ovunque**. Incidono lo sfondo provvisorio dietro al vetro, l'uso di un solo colore di superficie dove i riferimenti ne hanno diversi e la maggiore opacità dei pannelli. Conviene ripetere la misura con gli sfondi definitivi prima di ritoccare i token. Le posizioni sono state confrontate a vista: la tolleranza di 2 px non è ancora verificata con uno strumento.
+
+Con il testo al 200% le icone non crescono: la scala delle icone va definita nella tappa G5.
+
+Una corrispondenza pixel per pixel non è un obiettivo: le tre immagini divergono già fra loro.
+
+## 5. Decisioni
+
+| ID | Questione | Scelta |
 |---|---|---|
-| G-01 | Avvio del piano e ammissione di codice prima della Fase 12 | Avviare G1-G3; rinviare G4-G5 finché la Fase 1 non è conclusa |
+| G-01 | Avvio del piano e ammissione di codice prima della Fase 12 | Avviate G1-G3; G4-G5 rinviate finché la Fase 1 non è conclusa |
 | G-02 | Carattere dell'interfaccia | Noto Sans, larghezza 87,5% |
 | G-03 | Voci della barra superiore | Applicazioni, Finestre, Aiuto |
 | G-04 | Modalità chiara e scura | Un tema chiaro e uno scuro scelti dall'utente |
@@ -65,7 +85,7 @@ Le soglie sono iniziali e si rivedono con i primi mockup. Una corrispondenza pix
 | G-07 | Librerie grafiche | ADR dopo i prototipi, nella tappa G5 |
 | G-08 | Aggiornamento della specifica | Nuovo file REV14 con le decisioni approvate; la REV13 resta invariata |
 
-L'approvazione del piano comprende le proposte da G-02 a G-06, salvo indicazioni diverse.
+Con l'approvazione del piano sono approvate le voci da G-01 a G-06. G-07 resta aperta. G-08 è da realizzare dopo l'approvazione del logo.
 
 ## 6. Rischi
 

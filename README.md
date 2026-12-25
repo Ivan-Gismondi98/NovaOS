@@ -16,7 +16,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 | Ambiente di sviluppo | Guida Windows/WSL2, script e toolchain fissata |
 | Controlli automatici | CI con formattazione, clippy e test |
 | QEMU | Si avvia solo il firmware OVMF, non ancora un componente NOVA |
-| Grafica | Riferimenti approvati; Design System e logo in progettazione |
+| Grafica | Token, icone e mockup statici pronti; logo da approvare; nessun codice |
 | Kernel, driver, desktop, applicazioni | Non iniziati |
 
 Una funzione viene indicata come implementata solo quando esistono codice reale, test pertinenti e una verifica documentata.
@@ -37,7 +37,7 @@ NOVA OS avrà un solo Design System e tre temi selezionabili. Le immagini sono *
 
 ![Riferimento visivo del tema NOVA Deep Blue](docs/design/references/nova-ui-deep-blue.png)
 
-Misure, temi, marchio e piano di lavoro sono nella [documentazione grafica](docs/design/README.md).
+Misure, temi, marchio e piano di lavoro sono nella [documentazione grafica](docs/design/README.md). I [mockup statici](docs/design/mockups/README.md) mostrano i tre temi ricostruiti accanto ai riferimenti.
 
 ## Obiettivi
 

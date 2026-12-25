@@ -1,6 +1,6 @@
 # Linee guida del marchio NOVA OS
 
-**Stato: studio realizzato, logo definitivo da approvare.** La REV8 indica logo, tavolozza e caratteri come "da progettare e validare".
+**Stato: master ed esportazioni pronti, in attesa di approvazione visiva.** La REV8 indica logo, tavolozza e caratteri come "da progettare e validare".
 
 ## 1. Analisi del riferimento
 
@@ -22,20 +22,20 @@ Cornice, pianeta e bagliore sono scenografia: renderebbero il marchio inutilizza
 
 ## 2. Ricostruzione in SVG
 
-Lo studio è in [`branding/`](branding/README.md). Il contorno è stato sovrapposto al riferimento e coincide con buona approssimazione; il simbolo completo usa nove tracciati e otto sfumature lineari.
+I master sono in [`branding/logo/`](branding/README.md). Il contorno è stato sovrapposto al riferimento e coincide con buona approssimazione.
 
 | Aspetto | Risultato |
 |---|---|
 | Contorno della N, orbita e stella | Ricostruibili con curve di Bézier |
-| Colori | Resi con sfumature lineari; la piega interna è ancora meno netta del riferimento |
-| Riflessi interni delle aste | Non ancora ricostruiti |
+| Colori | Resi con sfumature lineari; la piega interna resta un po' meno netta del riferimento |
+| Riflessi interni delle aste | Ricostruiti in forma semplificata |
 | Bagliore | Escluso dal master; livello separato e facoltativo |
-| Scritta | Disegnata a tratti. Mancano i terminali inclinati della S; andrà convertita in contorni |
+| Scritta | Disegnata per NOVA e convertita in contorni, con i terminali inclinati della S |
 | Vettorializzazione automatica | Sconsigliata: produce molti nodi e sfumature a bande |
 
 ## 3. Varianti
 
-| Variante | Composizione | Dimensione minima proposta |
+| Variante | Composizione | Dimensione minima |
 |---|---|---|
 | Completa | Simbolo completo e scritta | 160 px di larghezza |
 | Simbolo | N con orbita e stella | 64 px |
@@ -48,7 +48,7 @@ Lo studio è in [`branding/`](branding/README.md). Il contorno è stato sovrappo
 
 Nella prova a dimensioni ridotte l'orbita si confonde sotto i 48 px, mentre la N semplificata resta riconoscibile a 16 px.
 
-## 4. File da produrre
+## 4. File prodotti
 
 | Uso | Formato e dimensioni |
 |---|---|

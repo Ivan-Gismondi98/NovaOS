@@ -1,6 +1,6 @@
 # Linee guida delle icone NOVA
 
-**Stato: progettato, da approvare.** Nessuna icona è stata prodotta, salvo gli studi del logo.
+**Stato: primo insieme disegnato in [`icons/`](icons/README.md), da rifinire alle dimensioni minime.**
 
 ## Famiglie rilevate
 
@@ -36,9 +36,9 @@ Estremità e angoli sono arrotondati. La base quadrata delle applicazioni ha rag
 
 - La stessa applicazione cambia disegno fra i temi (Store, Browser, Impostazioni): si adotta una sola geometria.
 - L'icona dell'editor di testo in Pure è uguale a quella dello Store nel dock.
-- La cartella del dock è gialla, quelle del File Manager sono blu. **Proposta:** gialla per l'applicazione, blu per le cartelle.
-- La bussola del browser ricorda Safari: serve un disegno originale, come chiede la specifica.
+- La cartella del dock è gialla, quelle del File Manager sono blu. **Adottato nei disegni:** gialla per l'applicazione, blu per le cartelle.
+- La bussola del browser ricorda Safari: è stata sostituita da un globo con orbita, disegno originale come chiede la specifica.
 
 ## Primo insieme
 
-Circa 60 icone: 12 applicazioni, 14 luoghi e file, 34 di sistema. Bluetooth e Wi-Fi sono marchi di terzi: prima della distribuzione si verificano le rispettive condizioni.
+Settantacinque icone: 13 applicazioni, 12 luoghi e file, 50 di sistema. La famiglia Navigazione usa per ora i disegni di Sistema. Restano da fare le varianti semplificate sotto i 24 px. Bluetooth e Wi-Fi sono marchi di terzi: prima della distribuzione si verificano le rispettive condizioni.

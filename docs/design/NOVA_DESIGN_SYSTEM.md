@@ -1,6 +1,6 @@
 # NOVA Design System
 
-**Stato: progettato, da approvare.** Nessun token o componente è implementato.
+**Stato: approvato; token definiti in [JSON](design-system/README.md) e verificati. Nessun componente è implementato.**
 
 ## 1. Metodo di misura
 
@@ -50,7 +50,7 @@ I valori comuni valgono per tutti i temi. I colori sono nella [specifica dei tem
 | `radius.md` | 8 | Voci selezionate, pulsanti |
 | `radius.lg` | 12 | Schede, riquadri dei Controlli Rapidi |
 | `radius.xl` | 14 | Finestre e pannelli |
-| `radius.dock` | 24 | Dock; 31 (a pillola) in Cosmic |
+| `radius.dock` | 24 | Dock; 31 (a pillola) in Cosmic, 18 in Deep Blue |
 | `radius.full` | metà altezza | Ricerca, pomelli |
 
 ### Tipografia
@@ -64,7 +64,7 @@ Il carattere dei riferimenti non è identificabile: le lettere sono generate e c
 | Roboto | 11,8 | OFL 1.1 | Associato ad Android |
 | Inter | 12,5 | OFL 1.1 | Molto diffuso, più largo del riferimento |
 
-**Proposta:** Noto Sans variabile a larghezza 87,5% per l'interfaccia, Noto Sans Mono per il terminale. Il carattere del logo è disegnato e non si usa per i testi.
+**Approvato:** Noto Sans variabile a larghezza 87,5% per l'interfaccia, Noto Sans Mono per il terminale. Il carattere del logo è disegnato e non si usa per i testi.
 
 | Token | Dimensione/interlinea | Peso | Uso |
 |---|---|---|---|
@@ -79,12 +79,14 @@ I riferimenti scendono a circa 10 px per i testi minori. Il minimo proposto è 1
 
 ### Materiali e trasparenza
 
-| Token | Opacità stimata nei riferimenti | Proposta | Sfocatura |
+| Token | Opacità stimata nei riferimenti | Valore | Sfocatura |
 |---|---|---|---|
 | `material.window` | 0,69-0,87 | 0,86 (0,84 in Deep Blue) | 24 |
-| `material.panel` | 0,62-0,77 | 0,78 | 32 |
+| `material.panel` | 0,62-0,77 | 0,84 | 32 |
 | `material.bar` | non misurata | 0,80 | 24 |
 | `material.solid` | | 1 | 0 |
+
+I pannelli sono più opachi dei riferimenti: a 0,78 dieci coppie di colori scendevano sotto la soglia di contrasto.
 
 `material.solid` è obbligatorio: sostituisce gli altri quando manca l'accelerazione grafica, quando l'utente disattiva le trasparenze e con il contrasto elevato.
 

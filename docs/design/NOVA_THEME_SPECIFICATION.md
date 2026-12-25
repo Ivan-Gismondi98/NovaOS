@@ -1,6 +1,6 @@
 # Specifica dei temi NOVA
 
-**Stato: progettato, da approvare.** Tre temi, un solo Design System: cambiano i valori, non i componenti né il comportamento.
+**Stato: direzione approvata, token definiti e verificati; nessun codice.** Tre temi, un solo Design System: cambiano i valori, non i componenti né il comportamento.
 
 ## 1. Struttura
 
@@ -17,6 +17,8 @@ Sopra al tema agiscono, nell'ordine: accento scelto dall'utente, contrasto eleva
 
 ## 2. Colori
 
+I valori sono nei file di [`design-system/`](design-system/README.md), che prevalgono su questa tabella.
+
 Fra parentesi il valore misurato, quando differisce. Gli scostamenti servono al contrasto o a uniformare le aree.
 
 | Token | Pure | Cosmic | Deep Blue |
@@ -32,13 +34,13 @@ Fra parentesi il valore misurato, quando differisce. Gli scostamenti servono al 
 | `color.accent` | `#1E6BFA` (`#2772FA`) | `#0F6FEA` (`#1283F6`) | `#0F6FEA` (`#1170EB`) |
 | `color.accent.on` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
 | `color.accent.alt` | `#7A35F5` | `#8F4BE7` | `#17A9FA` |
-| `color.control.border` | `#5A6588` | `#66769C` | `#7A8FB8` |
+| `color.control.border` | `#5A6588` | `#6C7CA3` | `#7A8FB8` |
 | `color.border` | `#F9F8FF` | `#5F698E` | `#567AB2` |
-| `color.success` | `#07622F` (`#2C6D4A`) | `#2FD08A` (`#55C19A`) | `#35D39A` (`#51CBA7`) |
-| `color.warning` | `#7A4700` | `#FFC45C` | `#FFC45C` |
-| `color.danger` | `#A81C2C` | `#FF7A85` | `#FF7A85` |
+| `color.success` | `#055A2A` (`#2C6D4A`) | `#2FD08A` (`#55C19A`) | `#35D39A` (`#51CBA7`) |
+| `color.warning` | `#744300` | `#FFC45C` | `#FFC45C` |
+| `color.danger` | `#A01828` | `#FF7A85` | `#FF8D96` |
 
-`warning` e `danger` non compaiono nei riferimenti: sono proposte.
+`warning` e `danger` non compaiono nei riferimenti: sono valori scelti per NOVA. Successo, avviso, errore e bordi dei controlli sono stati corretti dopo la verifica automatica del contrasto.
 
 ### Contrasto
 
@@ -46,13 +48,13 @@ Calcolato con la formula WCAG 2. "Peggiore" indica la superficie con un campione
 
 | Coppia | Pure | Cosmic | Deep Blue | Soglia |
 |---|---|---|---|---|
-| Testo, normale / peggiore | 15,3 / 11,8 | 17,3 / 14,0 | 14,9 / 10,0 | 4,5 |
-| Testo secondario | 6,7 / 5,2 | 9,0 / 7,2 | 8,3 / 5,6 | 4,5 |
-| Collegamento e focus | 6,3 / 4,9 | 7,5 / 6,1 | 7,5 / 5,0 | 4,5 |
-| Successo | 6,3 / 4,8 | 9,3 / 7,5 | 8,7 / 5,9 | 4,5 |
-| Avviso | 6,4 / 5,0 | 11,8 / 9,5 | 10,6 / 7,1 | 4,5 |
-| Errore | 6,1 / 4,7 | 7,4 / 6,0 | 6,7 / 4,5 | 4,5 |
-| Bordo dei controlli | 4,8 / 3,7 | 4,1 / 3,3 | 5,1 / 3,5 | 3 |
+| Testo, normale / peggiore | 15,3 / 11,3 | 17,3 / 13,5 | 14,9 / 10,0 | 4,5 |
+| Testo secondario | 6,7 / 5,0 | 9,0 / 7,0 | 8,3 / 5,6 | 4,5 |
+| Collegamento e focus | 6,3 / 4,7 | 7,5 / 5,8 | 7,5 / 5,0 | 4,5 |
+| Successo | 7,0 / 5,2 | 9,3 / 7,2 | 8,7 / 5,9 | 4,5 |
+| Avviso | 6,9 / 5,1 | 11,8 / 9,1 | 10,6 / 7,1 | 4,5 |
+| Errore | 6,6 / 4,9 | 7,4 / 5,8 | 7,6 / 5,1 | 4,5 |
+| Bordo dei controlli | 4,8 / 3,6 | 4,5 / 3,5 | 5,1 / 3,5 | 3 |
 | Bianco su accento | 4,6 | 4,7 | 4,7 | 4,5 |
 | Testo su selezione | 12,0 | 11,6 | 9,2 | 4,5 |
 
@@ -67,7 +69,7 @@ In Deep Blue il riempimento con l'accento si stacca poco dal pannello nel caso p
 | Accento | Blu, sfumatura verso il viola | Azzurro elettrico e viola | Blu e ciano |
 | Bagliore | Nessuno | Controllato: dock, logo, cursori | Leggero: logo, icone |
 | Dock proposto | Inferiore | Laterale e inferiore | Inferiore |
-| Indicatore di applicazione aperta | Da definire: non visibile | Linea luminosa | Punto |
+| Indicatore di applicazione aperta | Punto (non visibile nel riferimento) | Linea luminosa | Punto |
 | Riquadri dei Controlli Rapidi | Rettangolo con etichetta esterna | Cerchio con etichetta esterna | Riquadro con etichetta interna |
 | Cartelle | Azzurro verso viola | Azzurro verso blu | Azzurro uniforme |
 | Sfondo | Montagne e lago all'alba | Pianeta, città, luci viola | Montagne, pianeta, blu |
@@ -86,6 +88,6 @@ Il riavvio non serve. Un'applicazione che non risponde mantiene il vecchio tema 
 
 ## 5. Chiaro, scuro e automatico
 
-La specifica richiede le modalità chiara, scura e automatica (cap. 1.3), mentre i riferimenti offrono un tema chiaro e due scuri. **Proposta:** l'utente sceglie un tema chiaro e uno scuro, inizialmente Pure e Cosmic. L'interruttore "Modalità scura" passa dall'uno all'altro; la modalità automatica lo fa in base all'orario.
+La specifica richiede le modalità chiara, scura e automatica (cap. 1.3), mentre i riferimenti offrono un tema chiaro e due scuri. **Approvato:** l'utente sceglie un tema chiaro e uno scuro, inizialmente Pure e Cosmic. L'interruttore "Modalità scura" passa dall'uno all'altro; la modalità automatica lo fa in base all'orario.
 
 La posizione del dock resta un'impostazione indipendente: il tema la suggerisce, ma non cambia una scelta già fatta dall'utente.

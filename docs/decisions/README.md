@@ -36,6 +36,7 @@ Ultimo allineamento: REV13, 25 dicembre 2026. "DO" indica il Documento operativo
 | Licenze e governance | Principi approvati; licenze e forma della governance ancora aperte | REV11 |
 | Sviluppo | Prima in QEMU, a fasi incrementali con test | Cap. 25 |
 | Toolchain | Rust 1.100.1, fissata in `rust-toolchain.toml` (era A-04) | PR 1, 26 dicembre 2026 |
+| Direzione grafica | Tre temi, Noto Sans e tappe G1-G3; voci da G-01 a G-06 in [Stato e piano](../design/NOVA_UI_IMPLEMENTATION_STATUS.md). Logo definitivo da approvare | Responsabile del progetto, 26 dicembre 2026 |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
 ## Proposte
@@ -43,7 +44,6 @@ Ultimo allineamento: REV13, 25 dicembre 2026. "DO" indica il Documento operativo
 | Tema | Candidato | Fonte |
 |---|---|---|
 | Rendering | `wgpu`, da validare | Cap. 17 |
-| Design System, temi, marchio e piano grafico | Proposta con i punti da G-01 a G-08 in [Stato e piano](../design/NOVA_UI_IMPLEMENTATION_STATUS.md) | Cap. 17-18; REV8 |
 | Eseguibili nativi | ELF, da validare | REV4, cap. 36.3 |
 | Estensione dei pacchetti | `.nova`, provvisoria | Cap. 14 |
 | Stack TCP/IP | `smoltcp` tra le librerie da valutare | Cap. 13.10 |

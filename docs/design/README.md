@@ -1,6 +1,6 @@
 # Progettazione grafica di NOVA OS
 
-Direzione visiva, Design System e marchio di NOVA OS. **Stato: proposta in attesa di approvazione.** Nessun componente grafico è implementato.
+Direzione visiva, Design System e marchio di NOVA OS. **Stato: piano approvato; token, icone e mockup pronti, logo in attesa di approvazione visiva.** Nessun componente grafico è implementato.
 
 | Documento | Contenuto |
 |---|---|
@@ -14,10 +14,10 @@ Direzione visiva, Design System e marchio di NOVA OS. **Stato: proposta in attes
 | Cartella | Contenuto |
 |---|---|
 | [`references/`](references/README.md) | Le quattro immagini approvate |
-| [`branding/`](branding/README.md) | Studi del logo; in seguito i file definitivi |
+| [`branding/`](branding/README.md) | Logo: master, esportazioni e studio iniziale |
 | [`design-system/`](design-system/README.md) | Token in formato leggibile dalle macchine |
 | [`icons/`](icons/README.md) | Sorgenti delle icone |
-| [`wallpapers/`](wallpapers/README.md) | Sfondi originali |
-| [`mockups/`](mockups/README.md) | Studi statici dell'interfaccia |
+| [`wallpapers/`](wallpapers/README.md) | Sfondi provvisori |
+| [`mockups/`](mockups/README.md) | Studi statici e confronto con i riferimenti |
 
 Le immagini definiscono la direzione artistica. In caso di conflitto su architettura, sicurezza o accessibilità prevale la [specifica REV13](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV13.md).

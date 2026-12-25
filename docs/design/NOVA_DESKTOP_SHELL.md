@@ -1,6 +1,6 @@
 # NOVA Desktop Shell
 
-**Stato: progettato, da approvare.** Shell, compositor e servizi collegati non esistono ancora.
+**Stato: direzione approvata, mockup statici in [`mockups/`](mockups/README.md).** Shell, compositor e servizi collegati non esistono ancora.
 
 ## 1. Struttura
 
