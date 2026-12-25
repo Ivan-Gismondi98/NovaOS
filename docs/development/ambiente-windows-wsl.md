@@ -33,17 +33,40 @@ wsl --list --verbose
 Se compare `Ubuntu-24.04` con `VERSION` 2, vai al passaggio 2. Se Windows
 propone di installare WSL, annulla con Ctrl+C e prosegui qui.
 
-Apri PowerShell **come amministratore** ed esegui:
+**Se WSL manca**, apri PowerShell come amministratore, installalo senza
+distribuzione e riavvia se richiesto:
+
+```powershell
+wsl --install --no-distribution
+```
+
+**Se manca Ubuntu 24.04**, controlla se il catalogo la offre:
+
+```powershell
+wsl --list --online
+```
+
+Se compare il nome `Ubuntu-24.04`:
 
 ```powershell
 wsl --install -d Ubuntu-24.04
 ```
 
-Riavvia se richiesto. Al primo avvio Ubuntu chiede un nome utente e una
+Con alcune versioni di WSL il catalogo mostra solo `Ubuntu`. In quel caso usa il
+pacchetto di Canonical; `winget` mostra i termini da accettare:
+
+```powershell
+winget install --id Canonical.Ubuntu.2404 --exact --source winget
+```
+
+Poi apri "Ubuntu 24.04 LTS" dal menu Start. Al primo avvio Ubuntu chiede un nome utente e una
 password: valgono solo dentro Ubuntu e servono per `sudo`. Sono scelte
 personali, da non annotare nel repository.
 
-- Il nome `Ubuntu` senza numero installa la LTS più recente, che oggi non è la 24.04.
+- Non installare la voce `Ubuntu` senza numero: è la LTS più recente, oggi la
+  26.04, mentre gli script richiedono la 24.04.
+- Con Docker Desktop la distribuzione predefinita può essere `docker-desktop`:
+  indica sempre `-d Ubuntu-24.04` quando apri Ubuntu.
 - Se la distribuzione usa WSL1, convertila con `wsl --set-version Ubuntu-24.04 2`.
 
 Riferimento: [Installare WSL](https://learn.microsoft.com/en-us/windows/wsl/install).
@@ -145,6 +168,7 @@ Riporta le versioni trovate in [strumenti.md](strumenti.md).
 |---|---|
 | `wsl --install` segnala che la virtualizzazione è disattivata | Richiede una modifica al firmware del PC: fermati e valutala a parte. |
 | `cargo` o `rustup` non trovato | Apri un nuovo terminale, oppure esegui `. "$HOME/.cargo/env"`. |
+| `wsl` apre un ambiente senza `apt` o `git` | Stai usando un'altra distribuzione: apri `wsl -d Ubuntu-24.04`. |
 | `code` non trovato in Ubuntu | Riapri il terminale; verifica che VS Code sia installato con l'opzione che lo aggiunge al `PATH`. |
 | Avviso "KVM non accessibile" | Non blocca nulla: QEMU usa l'emulazione software, più lenta. |
 | Un programma risulta mancante ma su Windows c'è | È corretto: serve la versione installata dentro Ubuntu. |
@@ -156,4 +180,6 @@ Riporta le versioni trovate in [strumenti.md](strumenti.md).
   `curl`, possono servire ad altro: valuta caso per caso.
 - **VS Code:** da Impostazioni di Windows, App installate.
 - **Ubuntu:** `wsl --unregister Ubuntu-24.04`. **Cancella in modo definitivo
-  tutti i file della distribuzione**: prima salva altrove ciò che ti serve.
+  tutti i file della distribuzione**: prima salva altrove ciò che ti serve. Se
+  l'hai installata con `winget`, poi esegui
+  `winget uninstall --id Canonical.Ubuntu.2404`.
