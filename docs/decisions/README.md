@@ -1,0 +1,95 @@
+# Registro delle decisioni
+
+Il registro riassume lo stato delle decisioni di NOVA OS e rimanda alla specifica REV13, che resta la fonte vincolante. In caso di differenze prevale la specifica.
+
+Ultimo allineamento: REV13, 25 dicembre 2026. "DO" indica il Documento operativo per Claude Code, contenuto nella specifica.
+
+## Stati
+
+- **Approvata:** decisa ad alto livello. I dettagli tecnici possono essere ancora aperti.
+- **Proposta:** soluzione candidata, da confermare.
+- **Aperta:** nessuna scelta effettuata.
+
+## Decisioni approvate
+
+| Area | Decisione | Fonte |
+|---|---|---|
+| Linguaggio | Rust come linguaggio principale; altri solo se motivati | Cap. 2; REV13, cap. 3 |
+| Architetture | x86-64 per prima, ARM64 per seconda | Cap. 4; REV9 |
+| Kernel | Ibrido e modulare | Cap. 5 |
+| Processi | Spazi di indirizzamento separati, capability e sandbox | Cap. 6 |
+| Scheduler | Ibrido/adattivo, con policy deterministiche | Cap. 7 |
+| Avvio | UEFI con soluzione di boot esistente; NOVA Boot Manager in seguito | Cap. 10 |
+| Driver | Modello misto kernel-space e user-space | Cap. 11 |
+| Storage | API NOVA Storage astratta; nessun filesystem proprietario iniziale | Cap. 12 |
+| Pacchetti | Formato nativo e compatibilità Linux | Cap. 14-15 |
+| Aggiornamenti | Atomici, firmati, con rollback | Cap. 16; REV6 |
+| Grafica | Toolkit NOVA in Rust; Graphics Server e Compositor in user-space | Cap. 17 |
+| AI | Facoltativa, senza accesso diretto al kernel né privilegi propri | Cap. 20; REV5 |
+| Autonomia | Funzioni essenziali senza rete, account, cloud o AI | REV5 |
+| Browser | NOVA Browser su motore web esistente; telemetria e sync disattivati | Cap. 22 |
+| Vault | Locale e cifrato, con backup su supporto esterno | Cap. 23 |
+| Gestione applicazioni e servizi | Application Manager e Service Manager in user-space | REV4 |
+| Versioni | `MAJOR.MINOR.PATCH`; canali Stable, Beta e Developer | REV7 |
+| Desktop | Struttura della shell e accessibilità integrata | REV8 |
+| Ecosistema | SDK orientato inizialmente a Rust; distribuzione possibile anche fuori dallo Store | REV10 |
+| Licenze e governance | Principi approvati; licenze e forma della governance ancora aperte | REV11 |
+| Sviluppo | Prima in QEMU, a fasi incrementali con test | Cap. 25 |
+| Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
+
+## Proposte
+
+| Tema | Candidato | Fonte |
+|---|---|---|
+| Rendering | `wgpu`, da validare | Cap. 17 |
+| Eseguibili nativi | ELF, da validare | REV4, cap. 36.3 |
+| Estensione dei pacchetti | `.nova`, provvisoria | Cap. 14 |
+| Stack TCP/IP | `smoltcp` tra le librerie da valutare | Cap. 13.10 |
+| Struttura del repository | Indicativa, da adattare con ADR | Cap. 24; DO, cap. 4 |
+
+## Decisioni aperte che riguardano la Fase 0
+
+| ID | Questione | Situazione | Quando serve |
+|---|---|---|---|
+| A-01 | Licenza del codice e della documentazione | La REV11 rinvia la scelta a un'analisi tecnica e legale | Prima di accettare contributi esterni o distribuire |
+| A-02 | Rapporto tra Milestone 0-14 e Fasi 0-19 | Le due roadmap non coincidono: la Milestone 1 avvia un kernel minimo, la Fase 1 un'applicazione UEFI. Proposta: seguire le Fasi, più recenti, integrando nella Fase 0 le attività documentali della Milestone 0 | Prima della Fase 1 |
+| A-03 | Condivisione di `.vscode/` | `.gitignore` esclude la cartella, mentre la Fase 0 chiede di configurare VS Code. Alternative: condividere solo i file utili o descrivere la configurazione nella guida | Alla stesura della guida Windows/WSL |
+| A-04 | Versioni della toolchain | La specifica chiede di fissarle, senza indicarle | Alla creazione del workspace Cargo |
+| A-05 | Canale per segnalare vulnerabilità | Richiesto dalla REV11, non ancora definito | Prima di una distribuzione pubblica |
+
+## Decisioni aperte per le fasi successive
+
+| Tema | Fonte |
+|---|---|
+| Bootloader e protocollo di boot definitivo | Cap. 10; DO, cap. 8 |
+| Algoritmo dello scheduler | Cap. 7; DO, cap. 8 |
+| ABI, syscall, IPC e revoca delle capability | Cap. 6.7 e 9; DO, cap. 8 |
+| Filesystem e strategia A/B | Cap. 12 e 16; DO, cap. 8 |
+| Backend grafici, GPU e hardware di riferimento | Cap. 17; REV9 |
+| ABI Linux iniziale | Cap. 15 |
+| Motore del browser | Cap. 22 |
+| Modelli e runtime AI | Cap. 20 |
+| Requisiti hardware numerici | REV9 |
+| Durata del supporto delle release | REV7 |
+| Governance, titolarità e registrazione del marchio | REV11 |
+| Condizioni dello Store e servizi di supporto | REV10; REV12 |
+
+## Punti della specifica da chiarire
+
+| ID | Osservazione | Fonte |
+|---|---|---|
+| C-01 | Il cap. 13 lascia da decidere la collocazione dello stack di rete; la Fase 10 lo indica già come ibrido | Cap. 13.2 e 13.12; DO, cap. 6 |
+| C-02 | Convivono due classificazioni hardware: Tier 1-4 e NOVA Certified, Compatible, Experimental, Unsupported | Cap. 11.5; REV9, cap. 7 |
+| C-03 | Il DO rimanda a moduli del Vault "elencati nella REV11", ma quella revisione non li contiene; il Vault è descritto nel cap. 23 | DO, cap. 4 |
+| C-04 | La struttura proposta usa un file `LICENSE` nel cap. 24 e una cartella `LICENSES/` nel DO. Qui si usa la cartella, senza scegliere una licenza | Cap. 24; DO, cap. 4 |
+
+I chiarimenti vanno riportati in una nuova revisione della specifica, senza modificare la REV13.
+
+## Aggiungere una decisione
+
+1. Copiare [`0000-modello.md`](0000-modello.md) in `NNNN-titolo-breve.md`, con il primo numero libero.
+2. Compilare alternative, conseguenze e reversibilità, con stato "Proposta".
+3. Attendere l'approvazione esplicita del responsabile del progetto.
+4. Aggiornare stato e registro. Una decisione superata resta nel repository, con il rimando a quella che la sostituisce.
+
+Nessun ADR è stato ancora registrato.

@@ -1,0 +1,24 @@
+[workspace]
+resolver = "3"
+members = ["tools/nova-dev"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+repository = "https://github.com/Ivan-Gismondi98/NovaOS"
+# La licenza è una decisione ancora aperta: finché non è scelta, nessun crate è pubblicabile.
+publish = false
+
+[workspace.lints.rust]
+rust_2018_idioms = { level = "warn", priority = -1 }
+unsafe_op_in_unsafe_fn = "deny"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
