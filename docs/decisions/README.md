@@ -35,6 +35,7 @@ Ultimo allineamento: REV13, 25 dicembre 2026. "DO" indica il Documento operativo
 | Ecosistema | SDK orientato inizialmente a Rust; distribuzione possibile anche fuori dallo Store | REV10 |
 | Licenze e governance | Principi approvati; licenze e forma della governance ancora aperte | REV11 |
 | Sviluppo | Prima in QEMU, a fasi incrementali con test | Cap. 25 |
+| Toolchain | Rust 1.100.1, fissata in `rust-toolchain.toml` (era A-04) | PR 1, 26 dicembre 2026 |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
 ## Proposte
@@ -53,8 +54,7 @@ Ultimo allineamento: REV13, 25 dicembre 2026. "DO" indica il Documento operativo
 |---|---|---|---|
 | A-01 | Licenza del codice e della documentazione | La REV11 rinvia la scelta a un'analisi tecnica e legale | Prima di accettare contributi esterni o distribuire |
 | A-02 | Rapporto tra Milestone 0-14 e Fasi 0-19 | Le due roadmap non coincidono: la Milestone 1 avvia un kernel minimo, la Fase 1 un'applicazione UEFI. Proposta: seguire le Fasi, più recenti, integrando nella Fase 0 le attività documentali della Milestone 0 | Prima della Fase 1 |
-| A-03 | Condivisione di `.vscode/` | `.gitignore` esclude la cartella, mentre la Fase 0 chiede di configurare VS Code. Alternative: condividere solo i file utili o descrivere la configurazione nella guida | Alla stesura della guida Windows/WSL |
-| A-04 | Versioni della toolchain | La specifica chiede di fissarle, senza indicarle | Alla creazione del workspace Cargo |
+| A-03 | Condivisione di `.vscode/` | `.gitignore` esclude la cartella, mentre la Fase 0 chiede di configurare VS Code. La guida descrive la configurazione; resta da decidere se condividere anche alcuni file | Quando servirà una configurazione comune |
 | A-05 | Canale per segnalare vulnerabilità | Richiesto dalla REV11, non ancora definito | Prima di una distribuzione pubblica |
 
 ## Decisioni aperte per le fasi successive

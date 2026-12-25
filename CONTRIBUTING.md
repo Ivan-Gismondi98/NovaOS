@@ -54,8 +54,8 @@ La descrizione indica:
 
 Prima dell'integrazione:
 
-- i controlli disponibili passano, senza disattivare test;
+- `cargo nova check` e la CI passano, senza disattivare test;
 - documentazione, registro e inventario delle licenze sono aggiornati;
 - il responsabile del progetto ha approvato la modifica.
 
-I comandi di formattazione, lint e test saranno indicati qui quando il workspace Cargo sarà disponibile.
+Tutti i comandi sono descritti in [Build e test](docs/development/build-e-test.md).
