@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="system-monitor-b" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="54" y2="58"><stop offset="0" stop-color="#16305F"/><stop offset="1" stop-color="#0A1734"/></linearGradient>
+    <linearGradient id="system-monitor-l" gradientUnits="userSpaceOnUse" x1="12" y1="32" x2="52" y2="32"><stop offset="0" stop-color="#35D39A"/><stop offset="1" stop-color="#36C6FF"/></linearGradient>
+  </defs>
+  <rect x="6" y="6" width="52" height="52" rx="13" fill="url(#system-monitor-b)"/>
+  <rect x="7" y="7" width="50" height="50" rx="12" fill="none" stroke="#6E93D6" stroke-opacity=".55" stroke-width="2"/>
+  <path d="M13 35h8l5-15 8 26 6-16 3 5h8" fill="none" stroke="url(#system-monitor-l)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

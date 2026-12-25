@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="vault-s" gradientUnits="userSpaceOnUse" x1="14" y1="5" x2="50" y2="60"><stop offset="0" stop-color="#3FA9FF"/><stop offset="1" stop-color="#2A3FE8"/></linearGradient>
+  </defs>
+  <path d="M32 4.5l22 7.5a3 3 0 0 1 2 2.8V30c0 14-9 24-24 30C17 54 8 44 8 30V14.8a3 3 0 0 1 2-2.8z" fill="url(#vault-s)"/>
+  <circle cx="32" cy="27" r="7" fill="#FFFFFF"/>
+  <path d="M32 30v13" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="text-editor-p" gradientUnits="userSpaceOnUse" x1="12" y1="6" x2="44" y2="58"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#CCDDFC"/></linearGradient>
+    <linearGradient id="text-editor-k" gradientUnits="userSpaceOnUse" x1="34" y1="52" x2="56" y2="24"><stop offset="0" stop-color="#1E5DF0"/><stop offset="1" stop-color="#38BDFF"/></linearGradient>
+  </defs>
+  <rect x="8" y="5" width="40" height="54" rx="7" fill="url(#text-editor-p)" stroke="#9DB2DB" stroke-width="1.5"/>
+  <path d="M17 18h22M17 27.5h18M17 37h11" stroke="#5B86D6" stroke-width="4" stroke-linecap="round"/>
+  <path d="M31 53l2.5-9.5L52 25a4.5 4.5 0 0 1 6.5 6.5L40 50.5z" fill="url(#text-editor-k)" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>
+</svg>
