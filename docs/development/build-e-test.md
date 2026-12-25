@@ -10,7 +10,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. NOVA OS non ha an
 | QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova vm` |
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova vm` |
 
-Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del repository scarica la versione di Rust corretta, con rustfmt e clippy.
+Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del repository scarica la versione di Rust corretta, con rustfmt, clippy e i sorgenti della libreria standard usati da rust-analyzer.
 
 ## Comandi
 
