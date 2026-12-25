@@ -122,6 +122,8 @@ fi
 echo
 if ((rinviati)); then
     echo "Restano passaggi da completare: rilancia lo script quando vuoi."
+elif ((simula)); then
+    echo "Non manca nulla. Per la verifica: scripts/check-prereqs.sh"
 else
     echo "Fatto. Apri un nuovo terminale ed esegui scripts/check-prereqs.sh"
 fi
