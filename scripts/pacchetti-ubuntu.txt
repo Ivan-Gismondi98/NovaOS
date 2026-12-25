@@ -1,0 +1,13 @@
+# Pacchetti Ubuntu 24.04 necessari alla Fase 0.
+# Elenco unico, letto da check-prereqs.sh e setup-ubuntu.sh.
+# Formato: pacchetto | comando o file di verifica | scopo
+ca-certificates  | /etc/ssl/certs/ca-certificates.crt | certificati per i download HTTPS
+curl             | curl                               | download verificati
+git              | git                                | controllo di versione
+build-essential  | cc                                 | compilatore C e linker richiesti da Rust
+qemu-system-x86  | qemu-system-x86_64                 | macchina virtuale x86-64
+ovmf             | /usr/share/OVMF/OVMF_CODE_4M.fd    | firmware UEFI virtuale
+gdb              | gdb                                | debugger
+nasm             | nasm                               | assembler
+xorriso          | xorriso                            | immagini ISO
+mtools           | mcopy                              | immagini FAT
