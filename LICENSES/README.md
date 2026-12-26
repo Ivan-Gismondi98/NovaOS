@@ -8,10 +8,11 @@ Non ancora scelta: vedere A-01 nel [registro delle decisioni](../docs/decisions/
 
 ## Componenti di terze parti inclusi o collegati
 
-`nova-dev`, `nova-hal`, `nova-boot-protocol` e `nova-kernel` non usano librerie esterne oltre a quelle standard di Rust. Le dipendenze seguenti servono a `boot/nova-uefi-app`; le versioni esatte e le impronte sono in `Cargo.lock`. La fonte è crates.io e nessun componente è stato modificato.
+`nova-dev`, `nova-hal`, `nova-memory` e `nova-boot-protocol` non usano librerie esterne oltre a quelle standard di Rust. `linked_list_allocator` serve a `nova-kernel`, le altre dipendenze a `boot/nova-uefi-app`. Le versioni esatte e le impronte sono in `Cargo.lock`. La fonte è crates.io e nessun componente è stato modificato.
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
 |---|---|---|---|---|---|---|
+| `linked_list_allocator` | 0.10.6 | Apache-2.0 OR MIT | https://github.com/phil-opp/linked-list-allocator | Heap del kernel, senza funzioni facoltative | Nessuna | 26 dicembre 2026 |
 | `uefi` | 0.42.0 | MIT OR Apache-2.0 | https://github.com/rust-osdev/uefi-rs | Accesso ai servizi UEFI | Nessuna | 26 dicembre 2026 |
 | `uefi-raw` | 0.18.0 | MIT OR Apache-2.0 | https://github.com/rust-osdev/uefi-rs | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |
 | `ucs2` | 0.3.3 | **MPL-2.0** | https://github.com/rust-osdev/ucs2-rs | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |

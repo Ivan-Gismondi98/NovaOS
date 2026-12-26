@@ -23,6 +23,7 @@ SECTIONS
     .text : { *(.text .text.*) } :text
 
     . = ALIGN(4K);
+    __rodata_start = .;
     .rodata : { *(.rodata .rodata.*) } :rodata
     .rela.dyn : { *(.rela .rela.*) } :rodata
     .dynsym : { *(.dynsym) } :rodata
@@ -31,6 +32,7 @@ SECTIONS
     .gnu.hash : { *(.gnu.hash) } :rodata
 
     . = ALIGN(4K);
+    __data_start = .;
     .data : {
         /* Il loader cerca le richieste solo tra i due marcatori. */
         KEEP(*(.limine_requests.start))
@@ -43,7 +45,10 @@ SECTIONS
     .bss : { *(.bss .bss.*) *(COMMON) } :data
 
     /* Pagina non mappata: se lo stack la raggiunge, il processore lo segnala. */
-    . = ALIGN(4K) + 4K;
+    . = ALIGN(4K);
+    __data_end = .;
+    . += 4K;
+    __stack_start = .;
     .stack (NOLOAD) : { *(.kernel_stack) } :stack
 
     . = ALIGN(4K);

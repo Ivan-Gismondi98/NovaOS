@@ -1,0 +1,63 @@
+# Memoria del kernel
+
+All'avvio il kernel sostituisce le tabelle di pagina del loader con le proprie, ne recupera la memoria e prepara lo heap. Le scelte e i motivi sono nella [decisione 0005](../decisions/0005-memoria.md).
+
+## Componenti
+
+| Parte | Dove | Compito |
+|---|---|---|
+| `FrameAllocator` | `kernel/nova-memory` | Sceglie le pagine fisiche libere |
+| `RangeAllocator` | `kernel/nova-memory` | Sceglie gli indirizzi virtuali liberi |
+| `AddressSpace` | `kernel/nova-hal` | Scrive le tabelle di pagina |
+| `memory` | `kernel/nova-kernel` | Unisce le tre parti e offre `Pages`, un blocco di pagine che si libera da solo |
+| `heap` | `kernel/nova-kernel` | Rende disponibili `Box`, `Vec` e le altre strutture di `alloc` |
+
+`nova-memory` non contiene codice `unsafe`.
+
+## Spazio virtuale
+
+| Area | Permessi |
+|---|---|
+| Metà inferiore | Vuota, destinata ai processi |
+| Mappa diretta: memoria libera e del loader | Lettura e scrittura |
+| Mappa diretta: kernel, moduli, tabelle del firmware | Sola lettura |
+| Mappa diretta: framebuffer | Lettura e scrittura, con scritture raggruppate |
+| Area dinamica, 512 GiB: heap e blocchi di pagine | Decisi da chi li richiede |
+| Kernel, codice | Lettura ed esecuzione |
+| Kernel, costanti | Sola lettura |
+| Kernel, dati e stack | Lettura e scrittura |
+
+Nessuna pagina è insieme scrivibile ed eseguibile. Le aree riservate o difettose non sono mappate. L'area dinamica cambia posizione se la mappa diretta, scelta dal loader, occupa quella prevista.
+
+## Regole
+
+- Una pagina fisica ha un solo proprietario: l'allocatore, le tabelle di pagina oppure un blocco `Pages`.
+- Le pagine nuove sono azzerate prima dell'uso.
+- `Pages` mette una pagina non mappata prima di ogni blocco. Il blocco successivo ha la propria, quindi anche un accesso oltre la fine viene di norma intercettato.
+- Ordine dei blocchi: prima lo heap, poi la memoria. Il modulo `memory` non deve allocare nello heap.
+- Chi gestisce un interrupt non deve allocare.
+
+## Errori
+
+| Situazione | Comportamento |
+|---|---|
+| Memoria insufficiente durante l'avvio | Panic con il motivo |
+| Pagine o indirizzi esauriti in seguito | `Pages::new` restituisce un errore e rilascia ciò che aveva già preso |
+| Heap esaurito | `try_reserve` restituisce un errore; `Vec::push` e `Box::new` causano un panic |
+| Pagina restituita due volte o mai assegnata | Panic: indica un errore del kernel |
+| Accesso vietato o a memoria assente | Eccezione, con indirizzo e tipo di accesso |
+
+## Prove
+
+Su Linux: assegnazione, esaurimento, blocchi contigui, doppie restituzioni, unione degli intervalli, permessi, pagine grandi, confini degli indirizzi e annullamento delle mappe incomplete.
+
+In QEMU, con gli [scenari](../development/build-e-test.md#scenari): `memoria` occupa tutte le pagine fisiche e verifica che siano distinte, poi alterna migliaia di allocazioni e controlla che nulla vada perso. Gli altri provano un accesso vietato ciascuno.
+
+Le prove sono state controllate alterando il codice: con la mappa diretta scrivibile, senza SMAP, senza aggiornare le traduzioni memorizzate dal processore o con pagine assegnate due volte, lo scenario corrispondente fallisce.
+
+## Limiti attuali
+
+- Un solo spazio di indirizzamento e un solo processore.
+- Lo heap non restituisce pagine; le tabelle di pagina vuote non vengono recuperate.
+- Una pagina da 2 MiB non si può dividere.
+- Mancano demand paging, copy-on-write, swap e conteggio per processo: il DO li rimanda a quando esisteranno i processi.

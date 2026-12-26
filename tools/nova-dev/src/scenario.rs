@@ -16,6 +16,7 @@ const KERNEL_FAILURE: i32 = 35;
 // del workspace: vanno cambiati insieme.
 const KERNEL_STARTED: &str = concat!("NOVA OS ", env!("CARGO_PKG_VERSION"), ": kernel avviato");
 
+const MEMORY_READY: &str = "Tabelle di pagina attive";
 const KERNEL_FINISHED: &str = "NOVA OS: prova completata";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -26,6 +27,8 @@ pub(crate) struct Scenario {
     pub(crate) program: Program,
     /// Aggiunge una scheda grafica e un modulo di prova.
     pub(crate) optional_data: bool,
+    /// Usa un processore con tutte le protezioni che QEMU sa simulare, invece di quello di base.
+    pub(crate) modern_cpu: bool,
     pub(crate) exit_code: i32,
     pub(crate) messages: &'static [&'static str],
 }
@@ -43,12 +46,15 @@ pub(crate) const DEFAULT: Scenario = Scenario {
     description: "il kernel parte con la sola seriale",
     program: Program::Kernel,
     optional_data: false,
+    modern_cpu: false,
     exit_code: KERNEL_SUCCESS,
     messages: &[
         KERNEL_STARTED,
         "Framebuffer: assente",
         "ACPI: revisione",
         "Moduli: 0",
+        MEMORY_READY,
+        "dati non eseguibili",
         KERNEL_FINISHED,
     ],
 };
@@ -64,6 +70,7 @@ const fn fatal(
         description,
         program: Program::Kernel,
         optional_data: false,
+        modern_cpu: false,
         exit_code: KERNEL_FAILURE,
         messages,
     }
@@ -76,6 +83,7 @@ pub(crate) const ALL: &[Scenario] = &[
         description: "il kernel riceve anche framebuffer e modulo",
         program: Program::Kernel,
         optional_data: true,
+        modern_cpu: false,
         exit_code: KERNEL_SUCCESS,
         messages: &[
             KERNEL_STARTED,
@@ -91,6 +99,7 @@ pub(crate) const ALL: &[Scenario] = &[
         description: "il kernel riprende dopo un'eccezione",
         program: Program::Kernel,
         optional_data: false,
+        modern_cpu: false,
         exit_code: KERNEL_SUCCESS,
         messages: &[KERNEL_STARTED, "Eccezione: ", "(#BP)", KERNEL_FINISHED],
     },
@@ -155,10 +164,91 @@ pub(crate) const ALL: &[Scenario] = &[
         &[KERNEL_STARTED, "[PANIC]", "(#DF)", "file del kernel"],
     ),
     Scenario {
+        name: "memoria",
+        description: "assegnazione e restituzione di pagine e heap",
+        program: Program::Kernel,
+        optional_data: false,
+        modern_cpu: false,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            KERNEL_STARTED,
+            MEMORY_READY,
+            "Pagine fisiche provate",
+            "Pagine virtuali provate",
+            "Heap provato",
+            KERNEL_FINISHED,
+        ],
+    },
+    fatal(
+        "liberata",
+        "lettura di una pagina restituita",
+        &[
+            MEMORY_READY,
+            "[PANIC]",
+            "(#PF), lettura all'indirizzo 0xffff",
+            "pagina assente",
+        ],
+    ),
+    fatal(
+        "guardia",
+        "scrittura prima di un blocco di pagine",
+        &[
+            MEMORY_READY,
+            "[PANIC]",
+            "(#PF), scrittura all'indirizzo 0xffff",
+            "pagina assente",
+        ],
+    ),
+    fatal(
+        "mappa-codice",
+        "scrittura nel codice tramite la mappa diretta",
+        &[
+            MEMORY_READY,
+            "[PANIC]",
+            "(#PF), scrittura all'indirizzo 0xffff",
+            "accesso vietato",
+        ],
+    ),
+    fatal(
+        "mappa-dati",
+        "esecuzione tramite la mappa diretta",
+        &[
+            MEMORY_READY,
+            "[PANIC]",
+            "(#PF), esecuzione all'indirizzo 0xffff",
+            "accesso vietato",
+        ],
+    ),
+    Scenario {
+        modern_cpu: true,
+        ..fatal(
+            "utente",
+            "lettura di una pagina utente dal kernel",
+            &[
+                "SMEP attivo, SMAP attivo",
+                "[PANIC]",
+                "(#PF), lettura all'indirizzo 0x400000, accesso vietato",
+            ],
+        )
+    },
+    Scenario {
+        modern_cpu: true,
+        ..fatal(
+            "utente-codice",
+            "esecuzione di una pagina utente dal kernel",
+            &[
+                "SMEP attivo, SMAP attivo",
+                "[PANIC]",
+                "(#PF), esecuzione all'indirizzo 0x400000, accesso vietato",
+            ],
+        )
+    },
+    Scenario {
         name: "uefi",
         description: "programma UEFI di prova, senza kernel",
         program: Program::Uefi,
         optional_data: false,
+        modern_cpu: false,
         // Il programma spegne la macchina tramite il firmware.
         exit_code: 0,
         messages: &[

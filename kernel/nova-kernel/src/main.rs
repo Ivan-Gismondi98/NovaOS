@@ -1,16 +1,21 @@
 //! Kernel di NOVA OS.
 //!
 //! Oggi installa la gestione delle eccezioni, riceve i dati di avvio, li controlla, ne scrive un
-//! riepilogo sulla seriale e si ferma. Non gestisce ancora memoria, processi o dispositivi.
+//! riepilogo sulla seriale, prende il controllo della memoria e si ferma. Non gestisce ancora
+//! processi o dispositivi.
 
 #![no_std]
 #![no_main]
+
+extern crate alloc;
 
 #[macro_use]
 mod console;
 mod boot_data;
 mod entry;
+mod heap;
 mod limine;
+mod memory;
 mod panic;
 mod tests;
 
@@ -37,6 +42,7 @@ fn kernel_main() -> ! {
         Err(error) => panic!("dati di avvio non validi: {error:?}"),
     };
     boot_data::print_summary(&info);
+    memory::init(&info);
 
     if let Some(name) = tests::requested(&info) {
         tests::run(name, &info);

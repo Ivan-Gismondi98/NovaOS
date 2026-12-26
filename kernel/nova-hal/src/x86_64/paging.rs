@@ -1,0 +1,577 @@
+//! Tabelle di pagina a quattro livelli.
+//!
+//! Le tabelle si leggono e si scrivono tramite la mappa diretta: a ogni indirizzo fisico si somma
+//! uno scostamento fisso. Le pagine sono da 4 KiB, o da 2 MiB quando intervallo e allineamento lo
+//! permettono.
+
+use core::arch::asm;
+
+use crate::{Access, Cache, MapError, PAGE_SIZE, Protections};
+
+const LARGE_PAGE_SIZE: u64 = 2 * 1024 * 1024;
+const ENTRIES: usize = 512;
+
+const PRESENT: u64 = 1 << 0;
+const WRITABLE: u64 = 1 << 1;
+const USER: u64 = 1 << 2;
+const WRITE_THROUGH: u64 = 1 << 3;
+const CACHE_DISABLE: u64 = 1 << 4;
+/// Pagina grande, nelle tabelle del secondo livello.
+const LARGE: u64 = 1 << 7;
+/// Bit che, con i due precedenti, sceglie la riga della tabella PAT.
+const PAT_SMALL: u64 = 1 << 7;
+const PAT_LARGE: u64 = 1 << 12;
+const NO_EXECUTE: u64 = 1 << 63;
+const ADDRESS: u64 = 0x000f_ffff_ffff_f000;
+
+/// Tipi di cache: le prime quattro righe sono quelle iniziali del processore, la quinta è a
+/// scrittura protetta e la sesta combina le scritture, per il framebuffer. È la stessa tabella del
+/// protocollo Limine.
+const PAT: u64 = 0x0007_0105_0007_0406;
+const PAT_REGISTER: u32 = 0x277;
+
+/// Spazio di indirizzamento virtuale.
+///
+/// Le tabelle occupano pagine fornite da chi chiama e non vengono restituite.
+pub struct AddressSpace {
+    root: u64,
+    direct_map: u64,
+    active: bool,
+}
+
+/// Fornisce una pagina fisica libera, con qualunque contenuto.
+type Frames<'a> = &'a mut dyn FnMut() -> Option<u64>;
+
+impl AddressSpace {
+    /// Crea uno spazio vuoto.
+    ///
+    /// # Safety
+    ///
+    /// Le pagine fornite da `frames`, qui e in [`Self::map`], devono essere riservate a questo
+    /// spazio e accessibili in scrittura all'indirizzo fisico più `direct_map`, finché lo spazio
+    /// esiste.
+    pub unsafe fn new(direct_map: u64, frames: Frames<'_>) -> Result<Self, MapError> {
+        let mut space = Self {
+            root: 0,
+            direct_map,
+            active: false,
+        };
+        space.root = space.new_table(frames)?;
+        Ok(space)
+    }
+
+    /// Mappa `length` byte da `physical` a `virtual_start`, entrambi allineati alla pagina.
+    ///
+    /// In caso di errore rimuove ciò che aveva già mappato. Rifiuta la memoria insieme scrivibile
+    /// ed eseguibile.
+    ///
+    /// # Safety
+    ///
+    /// Chi chiama garantisce che la nuova mappa non crei accessi in conflitto con riferimenti Rust
+    /// esistenti alla stessa memoria fisica.
+    pub unsafe fn map(
+        &mut self,
+        virtual_start: u64,
+        physical: u64,
+        length: u64,
+        access: Access,
+        frames: Frames<'_>,
+    ) -> Result<(), MapError> {
+        if access.write && access.execute {
+            return Err(MapError::Permissions);
+        }
+        check_range(virtual_start, length)?;
+        let physical_end = physical.checked_add(length).ok_or(MapError::Address)?;
+        if !physical.is_multiple_of(PAGE_SIZE) || physical_end > ADDRESS + PAGE_SIZE {
+            return Err(MapError::Address);
+        }
+
+        let mut done = 0;
+        while done < length {
+            let (address, target) = (virtual_start + done, physical + done);
+            let large = address.is_multiple_of(LARGE_PAGE_SIZE)
+                && target.is_multiple_of(LARGE_PAGE_SIZE)
+                && length - done >= LARGE_PAGE_SIZE;
+            if let Err(error) = self.map_page(address, target, access, large, frames) {
+                self.remove(virtual_start, done);
+                return Err(error);
+            }
+            done += if large { LARGE_PAGE_SIZE } else { PAGE_SIZE };
+        }
+        Ok(())
+    }
+
+    /// Rimuove una pagina da 4 KiB e ne restituisce l'indirizzo fisico.
+    ///
+    /// # Safety
+    ///
+    /// Nessuno deve più usare l'indirizzo virtuale.
+    pub unsafe fn unmap(&mut self, address: u64) -> Result<u64, MapError> {
+        check_range(address, PAGE_SIZE)?;
+        let (entry, large) = self.find(address).ok_or(MapError::NotMapped)?;
+        if large {
+            return Err(MapError::LargePage);
+        }
+        // SAFETY: `find` restituisce una voce di una tabella di questo spazio.
+        let physical = unsafe { entry.replace(0) } & ADDRESS;
+        self.flush(address);
+        Ok(physical)
+    }
+
+    /// Indirizzo fisico e permessi di un indirizzo virtuale.
+    #[must_use]
+    pub fn translate(&self, address: u64) -> Option<(u64, Access)> {
+        check_range(address & !(PAGE_SIZE - 1), PAGE_SIZE).ok()?;
+        let (entry, large) = self.find(address)?;
+        // SAFETY: `find` restituisce una voce di una tabella di questo spazio.
+        let entry = unsafe { entry.read() };
+        let (size, pat) = if large {
+            (LARGE_PAGE_SIZE, PAT_LARGE)
+        } else {
+            (PAGE_SIZE, PAT_SMALL)
+        };
+        let access = Access {
+            write: entry & WRITABLE != 0,
+            execute: entry & NO_EXECUTE == 0,
+            user: entry & USER != 0,
+            cache: if entry & CACHE_DISABLE != 0 {
+                Cache::Device
+            } else if entry & pat != 0 {
+                Cache::WriteCombining
+            } else {
+                Cache::Normal
+            },
+        };
+        Some(((entry & ADDRESS & !(size - 1)) + address % size, access))
+    }
+
+    /// Passa a questo spazio.
+    ///
+    /// # Safety
+    ///
+    /// Codice in esecuzione, stack, tabelle del processore e ogni riferimento in uso devono essere
+    /// mappati agli stessi indirizzi e con permessi sufficienti. Nessun altro processore può usare
+    /// questo spazio, perché le modifiche aggiornano solo quello corrente.
+    ///
+    /// # Panics
+    ///
+    /// Se il loader ha attivato le tabelle a cinque livelli, che questo codice non prevede.
+    pub unsafe fn activate(&mut self) {
+        const FIVE_LEVELS: u64 = 1 << 12;
+        let control: u64;
+        // SAFETY: legge soltanto un registro di controllo.
+        unsafe { asm!("mov {}, cr4", out(reg) control, options(nomem, nostack, preserves_flags)) };
+        assert!(
+            control & FIVE_LEVELS == 0,
+            "tabelle di pagina a cinque livelli non previste"
+        );
+
+        self.active = true;
+        // SAFETY: garantito da chi chiama.
+        unsafe { asm!("mov cr3, {}", in(reg) self.root, options(nostack, preserves_flags)) };
+    }
+
+    fn map_page(
+        &mut self,
+        address: u64,
+        physical: u64,
+        access: Access,
+        large: bool,
+        frames: Frames<'_>,
+    ) -> Result<(), MapError> {
+        let last = if large { 2 } else { 1 };
+        let mut table = self.root;
+        for level in (last + 1..=4).rev() {
+            let entry = self.entry(table, index(address, level));
+            // SAFETY: `entry` indica una voce di una tabella di questo spazio.
+            let mut value = unsafe { entry.read() };
+            if value & PRESENT == 0 {
+                value = self.new_table(frames)? | PRESENT | WRITABLE;
+            } else if value & LARGE != 0 {
+                return Err(MapError::AlreadyMapped);
+            }
+            // Le tabelle intermedie sono permissive: decide l'ultima voce.
+            if access.user {
+                value |= USER;
+            }
+            // SAFETY: come sopra.
+            unsafe { entry.write(value) };
+            table = value & ADDRESS;
+        }
+
+        let entry = self.entry(table, index(address, last));
+        // SAFETY: come sopra.
+        unsafe {
+            if entry.read() & PRESENT != 0 {
+                return Err(MapError::AlreadyMapped);
+            }
+            // Una voce prima assente non è mai nella cache degli indirizzi: non serve svuotarla.
+            entry.write(physical | flags(access, large));
+        }
+        Ok(())
+    }
+
+    /// Annulla una mappa incompleta appena creata da [`Self::map`].
+    fn remove(&mut self, start: u64, length: u64) {
+        let mut done = 0;
+        while done < length {
+            let Some((entry, large)) = self.find(start + done) else {
+                return;
+            };
+            // SAFETY: `find` restituisce una voce di una tabella di questo spazio.
+            unsafe { entry.write(0) };
+            self.flush(start + done);
+            done += if large { LARGE_PAGE_SIZE } else { PAGE_SIZE };
+        }
+    }
+
+    /// Ultima voce che descrive un indirizzo mappato. Il secondo valore indica una pagina grande.
+    fn find(&self, address: u64) -> Option<(*mut u64, bool)> {
+        let mut table = self.root;
+        for level in (1..=4).rev() {
+            let entry = self.entry(table, index(address, level));
+            // SAFETY: `entry` indica una voce di una tabella di questo spazio.
+            let value = unsafe { entry.read() };
+            if value & PRESENT == 0 {
+                return None;
+            }
+            if level == 1 {
+                return Some((entry, false));
+            }
+            if value & LARGE != 0 {
+                return Some((entry, true));
+            }
+            table = value & ADDRESS;
+        }
+        None
+    }
+
+    fn new_table(&self, frames: Frames<'_>) -> Result<u64, MapError> {
+        let frame = frames().ok_or(MapError::OutOfMemory)?;
+        // SAFETY: chi ha creato lo spazio garantisce che la pagina sia riservata e accessibile.
+        unsafe { self.entry(frame, 0).write_bytes(0, ENTRIES) };
+        Ok(frame)
+    }
+
+    fn entry(&self, table: u64, index: usize) -> *mut u64 {
+        ((self.direct_map + table) as *mut u64).wrapping_add(index)
+    }
+
+    fn flush(&self, address: u64) {
+        if self.active {
+            // SAFETY: scarta soltanto una traduzione memorizzata dal processore.
+            unsafe { asm!("invlpg [{}]", in(reg) address, options(nostack, preserves_flags)) };
+        }
+    }
+}
+
+fn index(address: u64, level: u32) -> usize {
+    (address >> (12 + 9 * (level - 1))) as usize % ENTRIES
+}
+
+/// Intervallo non vuoto, allineato, che non attraversa gli indirizzi non rappresentabili.
+fn check_range(start: u64, length: u64) -> Result<(), MapError> {
+    let last = (length > 0 && (start | length).is_multiple_of(PAGE_SIZE))
+        .then(|| start.checked_add(length - 1))
+        .flatten()
+        .ok_or(MapError::Address)?;
+    let half = |address: u64| address >> 47;
+    if half(start) != half(last) || !matches!(half(start), 0 | 0x1_ffff) {
+        return Err(MapError::Address);
+    }
+    Ok(())
+}
+
+fn flags(access: Access, large: bool) -> u64 {
+    let mut flags = PRESENT;
+    if access.write {
+        flags |= WRITABLE;
+    }
+    if access.user {
+        flags |= USER;
+    }
+    if !access.execute {
+        flags |= NO_EXECUTE;
+    }
+    if large {
+        flags |= LARGE;
+    }
+    flags
+        | match access.cache {
+            Cache::Normal => 0,
+            // Sesta riga della tabella PAT.
+            Cache::WriteCombining => WRITE_THROUGH | if large { PAT_LARGE } else { PAT_SMALL },
+            // Quarta riga: nessuna cache.
+            Cache::Device => WRITE_THROUGH | CACHE_DISABLE,
+        }
+}
+
+/// Attiva le protezioni della memoria offerte dal processore.
+///
+/// # Panics
+///
+/// Se il processore non può impedire l'esecuzione dei dati.
+pub fn enable_protections() -> Protections {
+    use core::arch::x86_64::{__cpuid, __cpuid_count};
+
+    const EXTENDED_FEATURES: u32 = 0x8000_0001;
+    const FEATURE_REGISTER: u32 = 0xc000_0080;
+    const NO_EXECUTE_ENABLE: u64 = 1 << 11;
+    const WRITE_PROTECT: u64 = 1 << 16;
+    const USER_INSTRUCTION_PREVENTION: u64 = 1 << 11;
+    const SUPERVISOR_EXECUTION_PREVENTION: u64 = 1 << 20;
+    const SUPERVISOR_ACCESS_PREVENTION: u64 = 1 << 21;
+    /// Conserva alcune traduzioni quando cambia lo spazio: va spento, o quelle del loader
+    /// sopravvivrebbero alle sue tabelle.
+    const GLOBAL_PAGES: u64 = 1 << 7;
+
+    assert!(
+        __cpuid(EXTENDED_FEATURES).edx & (1 << 20) != 0,
+        "il processore non può impedire l'esecuzione dei dati"
+    );
+    let features = if __cpuid(0).eax >= 7 {
+        let leaf = __cpuid_count(7, 0);
+        (leaf.ebx, leaf.ecx)
+    } else {
+        (0, 0)
+    };
+    let protections = Protections {
+        user_execution: features.0 & (1 << 7) != 0,
+        user_access: features.0 & (1 << 20) != 0,
+    };
+
+    let mut control = 0;
+    if features.1 & (1 << 2) != 0 {
+        control |= USER_INSTRUCTION_PREVENTION;
+    }
+    if protections.user_execution {
+        control |= SUPERVISOR_EXECUTION_PREVENTION;
+    }
+    if protections.user_access {
+        control |= SUPERVISOR_ACCESS_PREVENTION;
+    }
+
+    // SAFETY: i bit attivati sono supportati e aggiungono soltanto restrizioni: il kernel non
+    // esegue dati, non scrive in pagine di sola lettura e non ha pagine utente in uso. La tabella
+    // PAT coincide con quella impostata dal loader, quindi le mappe attuali non cambiano tipo.
+    unsafe {
+        write_register(
+            FEATURE_REGISTER,
+            read_register(FEATURE_REGISTER) | NO_EXECUTE_ENABLE,
+        );
+        write_register(PAT_REGISTER, PAT);
+        asm!(
+            "mov {value}, cr0",
+            "or {value}, {bits}",
+            "mov cr0, {value}",
+            "mov {value}, cr4",
+            "or {value}, {control}",
+            "and {value}, {kept}",
+            "mov cr4, {value}",
+            value = out(reg) _,
+            bits = in(reg) WRITE_PROTECT,
+            control = in(reg) control,
+            kept = in(reg) !GLOBAL_PAGES,
+            options(nostack)
+        );
+    }
+    protections
+}
+
+/// # Safety
+///
+/// Il registro deve esistere.
+unsafe fn read_register(register: u32) -> u64 {
+    let (low, high): (u32, u32);
+    // SAFETY: garantito da chi chiama.
+    unsafe {
+        asm!("rdmsr", in("ecx") register, out("eax") low, out("edx") high, options(nomem, nostack, preserves_flags));
+    }
+    u64::from(high) << 32 | u64::from(low)
+}
+
+/// # Safety
+///
+/// Il registro deve esistere e il valore non deve violare le garanzie su cui conta il kernel.
+unsafe fn write_register(register: u32, value: u64) {
+    // SAFETY: garantito da chi chiama.
+    unsafe {
+        asm!("wrmsr", in("ecx") register, in("eax") value as u32, in("edx") (value >> 32) as u32, options(nostack, preserves_flags));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use std::vec;
+    use std::vec::Vec;
+
+    use super::*;
+
+    const KERNEL: u64 = 0xffff_ffff_8000_0000;
+    const DATA: Access = Access::READ_WRITE;
+
+    #[repr(C, align(4096))]
+    #[derive(Clone)]
+    struct Page([u64; ENTRIES]);
+
+    /// Memoria fisica simulata: l'indirizzo 0 corrisponde alla prima pagina del vettore.
+    struct Memory {
+        pages: Vec<Page>,
+        used: usize,
+    }
+
+    impl Memory {
+        fn new(count: usize) -> Self {
+            Self {
+                pages: vec![Page([u64::MAX; ENTRIES]); count],
+                used: 0,
+            }
+        }
+
+        fn space(&mut self) -> AddressSpace {
+            let base = self.pages.as_mut_ptr() as u64;
+            // SAFETY: `frames` fornisce pagine del vettore, ciascuna una sola volta.
+            unsafe { AddressSpace::new(base, &mut || self.frame()).unwrap() }
+        }
+
+        fn frame(&mut self) -> Option<u64> {
+            let frame = (self.used < self.pages.len()).then_some(self.used as u64 * PAGE_SIZE);
+            self.used += 1;
+            frame
+        }
+
+        fn map(
+            &mut self,
+            space: &mut AddressSpace,
+            start: u64,
+            physical: u64,
+            length: u64,
+            access: Access,
+        ) -> Result<(), MapError> {
+            // SAFETY: lo spazio non viene attivato: le mappe non creano accessi alla memoria.
+            unsafe { space.map(start, physical, length, access, &mut || self.frame()) }
+        }
+    }
+
+    fn unmap(space: &mut AddressSpace, address: u64) -> Result<u64, MapError> {
+        // SAFETY: lo spazio non viene attivato.
+        unsafe { space.unmap(address) }
+    }
+
+    #[test]
+    fn mapping_can_be_read_back_and_removed() {
+        let mut memory = Memory::new(16);
+        let mut space = memory.space();
+        for access in [
+            Access::READ,
+            DATA,
+            Access::READ_EXECUTE,
+            Access { user: true, ..DATA },
+            Access {
+                cache: Cache::Device,
+                ..DATA
+            },
+            Access {
+                cache: Cache::WriteCombining,
+                ..DATA
+            },
+        ] {
+            memory
+                .map(&mut space, KERNEL, 0x5000, 2 * PAGE_SIZE, access)
+                .unwrap();
+            assert_eq!(space.translate(KERNEL + 0x1234), Some((0x6234, access)));
+            assert_eq!(space.translate(KERNEL + 0x2000), None);
+            assert_eq!(unmap(&mut space, KERNEL), Ok(0x5000));
+            assert_eq!(unmap(&mut space, KERNEL + PAGE_SIZE), Ok(0x6000));
+            assert_eq!(unmap(&mut space, KERNEL), Err(MapError::NotMapped));
+        }
+        // Una radice e tre tabelle intermedie, riusate ogni volta.
+        assert_eq!(memory.used, 4);
+    }
+
+    #[test]
+    fn large_pages_are_used_only_when_aligned() {
+        let mut memory = Memory::new(16);
+        let mut space = memory.space();
+        let access = Access {
+            cache: Cache::WriteCombining,
+            ..DATA
+        };
+        let length = 2 * LARGE_PAGE_SIZE + PAGE_SIZE;
+        memory.map(&mut space, KERNEL, 0, length, access).unwrap();
+        assert_eq!(memory.used, 4);
+        let address = LARGE_PAGE_SIZE + 0x12_3456;
+        assert_eq!(space.translate(KERNEL + address), Some((address, access)));
+        assert_eq!(unmap(&mut space, KERNEL), Err(MapError::LargePage));
+        assert_eq!(
+            memory.map(&mut space, KERNEL + PAGE_SIZE, 0, PAGE_SIZE, DATA),
+            Err(MapError::AlreadyMapped)
+        );
+
+        // Lo scarto tra indirizzo virtuale e fisico impedisce le pagine grandi.
+        let start = KERNEL + 16 * LARGE_PAGE_SIZE;
+        memory
+            .map(&mut space, start, PAGE_SIZE, LARGE_PAGE_SIZE, DATA)
+            .unwrap();
+        assert_eq!(unmap(&mut space, start), Ok(PAGE_SIZE));
+    }
+
+    #[test]
+    fn failed_mappings_leave_nothing_behind() {
+        let mut memory = Memory::new(16);
+        let mut space = memory.space();
+        let blocked = KERNEL + 3 * PAGE_SIZE;
+        memory.map(&mut space, blocked, 0, PAGE_SIZE, DATA).unwrap();
+        assert_eq!(
+            memory.map(&mut space, KERNEL, 0x10000, 5 * PAGE_SIZE, DATA),
+            Err(MapError::AlreadyMapped)
+        );
+        assert_eq!(space.translate(KERNEL), None);
+        assert_eq!(space.translate(blocked), Some((0, DATA)));
+
+        let mut memory = Memory::new(4);
+        let mut space = memory.space();
+        // La seconda metà richiede un'altra tabella, che non c'è.
+        let start = KERNEL + LARGE_PAGE_SIZE - PAGE_SIZE;
+        assert_eq!(
+            memory.map(&mut space, start, 0, 2 * PAGE_SIZE, DATA),
+            Err(MapError::OutOfMemory)
+        );
+        assert_eq!(space.translate(start), None);
+    }
+
+    #[test]
+    fn invalid_requests_are_rejected() {
+        let mut memory = Memory::new(8);
+        let mut space = memory.space();
+        let both = Access {
+            execute: true,
+            ..DATA
+        };
+        assert_eq!(
+            memory.map(&mut space, KERNEL, 0, PAGE_SIZE, both),
+            Err(MapError::Permissions)
+        );
+        for (start, physical, length) in [
+            (KERNEL + 1, 0, PAGE_SIZE),
+            (KERNEL, 1, PAGE_SIZE),
+            (KERNEL, 0, 0),
+            (KERNEL, 0, PAGE_SIZE + 1),
+            (KERNEL, 1 << 52, PAGE_SIZE),
+            (0x0000_8000_0000_0000, 0, PAGE_SIZE),
+            (0x0000_7fff_ffff_f000, 0, 2 * PAGE_SIZE),
+            (u64::MAX - PAGE_SIZE + 1, 0, 2 * PAGE_SIZE),
+        ] {
+            assert_eq!(
+                memory.map(&mut space, start, physical, length, DATA),
+                Err(MapError::Address),
+                "{start:#x} {physical:#x} {length:#x}"
+            );
+        }
+        // L'ultima pagina dello spazio è valida.
+        let last = u64::MAX - PAGE_SIZE + 1;
+        assert_eq!(memory.map(&mut space, last, 0, PAGE_SIZE, DATA), Ok(()));
+        assert_eq!(space.translate(u64::MAX), Some((PAGE_SIZE - 1, DATA)));
+    }
+}

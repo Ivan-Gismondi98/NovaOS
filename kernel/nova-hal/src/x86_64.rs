@@ -1,6 +1,7 @@
 //! Implementazione per x86-64.
 
 mod exceptions;
+mod paging;
 mod port;
 mod segments;
 mod serial;
@@ -10,6 +11,7 @@ use core::arch::x86_64::__cpuid;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 pub use exceptions::{Exception, provoke};
+pub use paging::{AddressSpace, enable_protections};
 pub use serial::SerialPort;
 
 use crate::{CpuInfo, Outcome};
@@ -37,6 +39,25 @@ pub fn init(on_exception: fn(&Exception)) {
     unsafe {
         segments::load();
         exceptions::load(on_exception);
+    }
+}
+
+/// Disabilita gli interrupt e indica se erano abilitati.
+#[must_use]
+pub fn disable_interrupts() -> bool {
+    const INTERRUPT_FLAG: u64 = 1 << 9;
+    let flags: u64;
+    // SAFETY: rimanda gli interrupt e non modifica dati. Senza `nomem`, il compilatore non sposta
+    // gli accessi alla memoria prima di questo punto.
+    unsafe { asm!("pushfq", "pop {}", "cli", out(reg) flags) };
+    flags & INTERRUPT_FLAG != 0
+}
+
+/// Ripristina lo stato restituito da [`disable_interrupts`].
+pub fn restore_interrupts(enabled: bool) {
+    if enabled {
+        // SAFETY: gli interrupt erano già abilitati, quindi la loro gestione è pronta.
+        unsafe { asm!("sti", options(nostack)) };
     }
 }
 
