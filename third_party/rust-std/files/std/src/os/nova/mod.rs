@@ -3,6 +3,7 @@
 #![stable(feature = "nova_services", since = "1.100.0")]
 
 use crate::ffi::OsStr;
+use crate::num::NonZero;
 use crate::path::Path;
 use crate::process;
 use crate::sys::{AsInnerMut, environment};
@@ -40,6 +41,12 @@ pub trait CommandExt {
     /// il numero di un handle, che da ora appartiene al comando; zero si ignora. Vale per un solo avvio.
     #[stable(feature = "nova_services", since = "1.100.0")]
     fn service(&mut self, name: &str, handle: u64) -> &mut process::Command;
+
+    /// Limita i thread esistenti nello stesso momento nel programma e in tutti quelli che avvierà. I
+    /// limiti di questo programma valgono comunque. Quando il processore è conteso ricevono, tutti
+    /// insieme, il tempo di un solo thread di questo programma.
+    #[stable(feature = "nova_services", since = "1.100.0")]
+    fn max_threads(&mut self, count: NonZero<u32>) -> &mut process::Command;
 }
 
 #[stable(feature = "nova_services", since = "1.100.0")]
@@ -61,6 +68,11 @@ impl CommandExt for process::Command {
 
     fn service(&mut self, name: &str, handle: u64) -> &mut process::Command {
         self.as_inner_mut().service(name, handle);
+        self
+    }
+
+    fn max_threads(&mut self, count: NonZero<u32>) -> &mut process::Command {
+        self.as_inner_mut().max_threads(count.get());
         self
     }
 }

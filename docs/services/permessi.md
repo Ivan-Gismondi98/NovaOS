@@ -24,6 +24,8 @@ manifesto ── risorse richieste ──> permessi ── concesse, da chiedere
 
 **Una risorsa non concessa non è vietata da un controllo: l'applicazione non ne ha l'handle, quindi non la raggiunge in alcun modo.** Non riceve nemmeno variabili o altre cartelle della sessione. L'unico servizio che raggiunge è quello dei [segreti](segreti.md), dove trova soltanto i propri.
 
+Un'applicazione ha 8 MiB di memoria e, insieme ai programmi che avvia, al massimo 64 thread. Quanti che ne usi, non rallenta le altre più di quanto farebbe con uno solo.
+
 ## Applicazione sul disco
 
 Una cartella con il nome dell'applicazione, che contiene `programma` e `applicazione.txt`:

@@ -11,10 +11,10 @@ use nova_abi::Outcome as ProgramOutcome;
 use nova_boot_protocol::BootInfo;
 use nova_hal::{Access, Fault, Lock, Outcome, PAGE_SIZE};
 use nova_memory::Budget;
-use nova_scheduler::{Affinity, Class};
+use nova_scheduler::{Affinity, Class, Limits, WINDOW};
 use nova_vtd::Tables;
 
-use crate::channel::{self, Endpoint, Message};
+use crate::channel::{self, Endpoint, Message, Received};
 use crate::deferred::Work;
 use crate::device::{self, Device};
 use crate::memory::{self, Pages, TablePages};
@@ -85,6 +85,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "messaggi" => check_messages(info),
         "condivisa" => check_shared_memory(info),
         "servizi" => check_services(info),
+        "quote" => check_quotas(info),
         "dispositivi" => check_devices(info),
         "driver" => check_drivers(info),
         "disco" => check_disks(info),
@@ -690,6 +691,8 @@ struct Setup<'a> {
     argument: u64,
     capability: Option<Capability>,
     pages: usize,
+    class: Class,
+    limits: Option<Limits>,
 }
 
 impl<'a> Setup<'a> {
@@ -700,6 +703,8 @@ impl<'a> Setup<'a> {
             argument,
             capability: None,
             pages: PROCESS_PAGES,
+            class: Class::Interactive,
+            limits: None,
         }
     }
 
@@ -709,7 +714,8 @@ impl<'a> Setup<'a> {
         let launch = Launch {
             arguments: [self.behavior as u64, self.argument],
             capability: self.capability,
-            class: Class::Interactive,
+            class: self.class,
+            limits: self.limits,
             charge: Account::new().charge()?,
         };
         process::launch(image, launch).ok()
@@ -1154,6 +1160,121 @@ fn check_services(info: &BootInfo<'_>) {
     expect_no_objects();
     expect_free_frames(free);
     println!("Gestore dei servizi provato");
+}
+
+/// Limiti di thread e di tempo dei gruppi di processi. Serve più di un processore.
+fn check_quotas(info: &BootInfo<'_>) {
+    let file = module(info, "programma");
+    // Prima della misura, perché lo heap del kernel cresce e non si riduce.
+    let program = Program::from_boot(file);
+    let free = settled_free_frames(file);
+    check_time_limit(file);
+    println!("Limite di tempo provato");
+    check_group_shares(file);
+    println!("Tempo diviso tra i gruppi");
+    check_group_threads(file, &program);
+    println!("Limite di thread provato");
+    expect_no_objects();
+    expect_free_frames(free);
+}
+
+const UNLIMITED: Limits = Limits {
+    threads: usize::MAX,
+    time: None,
+};
+
+/// Processo con i thread indicati sempre attivi, in un gruppo proprio.
+fn spin(file: &[u8], threads: u64, class: Class, limits: Limits) -> Arc<Process> {
+    Setup {
+        class,
+        limits: Some(limits),
+        pages: 4 * PROCESS_PAGES,
+        ..Setup::new(file, Behavior::SpinThreads, threads)
+    }
+    .start()
+}
+
+fn end(process: &Process) {
+    process.kill();
+    process.wait();
+}
+
+/// Un quarto di processore in tutto, anche se ce ne sono altri liberi.
+fn check_time_limit(file: &[u8]) {
+    let limits = Limits {
+        time: Some(WINDOW / 4),
+        ..UNLIMITED
+    };
+    let process = spin(file, 4, Class::Interactive, limits);
+    sleep(100);
+    let (used, start) = (process.processor_time(), time::now());
+    sleep(2000);
+    let used = process.processor_time() - used;
+    let share = used * 1000 / (time::now() - start).as_nanos() as u64;
+    println!("Millesimi di processore usati: {share}, limite 250");
+    assert!(
+        (200..=270).contains(&share),
+        "limite di tempo non rispettato"
+    );
+    end(&process);
+}
+
+/// Un programma non ottiene più tempo avviando più thread.
+fn check_group_shares(file: &[u8]) {
+    let mut processes = Vec::new();
+    processes.push(spin(file, 12, Class::Interactive, UNLIMITED));
+    for _ in 0..nova_hal::online_processors() {
+        processes.push(spin(file, 1, Class::Interactive, UNLIMITED));
+    }
+    processes.push(spin(file, 1, Class::Idle, UNLIMITED));
+    sleep(100);
+    let times = || -> Vec<u64> {
+        let times = processes.iter().map(|process| process.processor_time());
+        times.map(|time| time / 1_000_000).collect()
+    };
+    let before = times();
+    sleep(3000);
+    let used: Vec<_> = times().iter().zip(before).map(|(a, b)| a - b).collect();
+    println!("Millisecondi usati, il primo con 12 thread, l'ultimo Idle: {used:?}");
+    let [first, ordinary @ .., idle] = &used[..] else {
+        panic!("processi assenti");
+    };
+    for time in ordinary {
+        assert!(
+            first.abs_diff(*time) * 4 < *time,
+            "tempo diviso per thread e non per gruppo"
+        );
+    }
+    assert!(idle * 10 < *first, "processo Idle troppo veloce");
+    processes.iter().for_each(|process| end(process));
+}
+
+/// Un programma che ne avvia altri senza fine si ferma al proprio limite, e gli altri lavorano.
+fn check_group_threads(file: &[u8], program: &Arc<Program>) {
+    const THREADS: usize = 24;
+    let [near, far] = endpoints();
+    let greedy = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 40 * PROCESS_PAGES,
+        limits: Some(Limits {
+            threads: THREADS,
+            time: None,
+        }),
+        ..Setup::new(file, Behavior::Multiply, THREADS as u64)
+    }
+    .start();
+    send_program(&near, program, 0, &[]);
+    for attempt in 0.. {
+        match near.receive(0, 0) {
+            Received::Message(_) => break,
+            Received::Empty if attempt < 2000 => sleep(5),
+            _ => panic!("limite di thread non raggiunto"),
+        }
+    }
+    let other = start(file, Behavior::Normal, 7);
+    assert!(other.wait() == ProgramOutcome::Exited(7), "altri bloccati");
+    send(&near, 0, &[], []);
+    expect_success(&greedy, "limite di thread");
 }
 
 /// Generatori di numeri casuali virtuali: il primo si può ripristinare, il secondo no.

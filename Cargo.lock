@@ -587,6 +587,9 @@ dependencies = [
 [[package]]
 name = "nova-supervision"
 version = "0.0.0"
+dependencies = [
+ "nova-abi",
+]
 
 [[package]]
 name = "nova-system"

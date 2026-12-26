@@ -8,13 +8,20 @@
 //!   attendono.
 //! - **Interactive**, **Background** e **Idle** si dividono il tempo restante in proporzione al
 //!   peso della classe. Nessuna resta esclusa.
+//! - Un **gruppo** conta come un solo thread, quanti che siano i suoi, e può avere un limite di thread
+//!   e di tempo. I gruppi stanno uno dentro l'altro: un limite vale anche per quelli interni.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod groups;
+
+use groups::Groups;
+pub use groups::{GroupId, Limits, MAX_DEPTH};
+
 /// Durata massima di un turno, in nanosecondi.
 pub const SLICE: u64 = 4_000_000;
-/// Finestra in cui si misura il tempo usato dalle classi prioritarie.
+/// Finestra in cui si misura il tempo usato dalle classi prioritarie e dai gruppi.
 pub const WINDOW: u64 = 100_000_000;
 /// Parte della finestra che le classi prioritarie possono usare se altri thread attendono.
 pub const PRIORITY_LIMIT: u64 = 80_000_000;
@@ -94,6 +101,7 @@ pub enum State {
     Ended,
 }
 
+/// Non c'è posto per un altro thread, nella tabella o in uno dei gruppi a cui apparterrebbe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Full;
 
@@ -102,6 +110,7 @@ struct Thread {
     generation: u64,
     class: Class,
     affinity: Affinity,
+    group: Option<GroupId>,
     state: State,
     /// Un risveglio arrivato prima dell'attesa: la prossima attesa finisce subito.
     wake_pending: bool,
@@ -124,6 +133,8 @@ struct Processor {
 pub struct Scheduler<const THREADS: usize, const PROCESSORS: usize> {
     threads: [Option<Thread>; THREADS],
     processors: [Processor; PROCESSORS],
+    /// Ogni gruppo ha almeno un thread, al suo interno o in un gruppo interno.
+    groups: Groups<THREADS>,
     next_generation: u64,
     next_turn: u64,
     /// Tempo virtuale di riferimento: non torna mai indietro.
@@ -154,6 +165,7 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
                 window_start: 0,
                 priority_used: 0,
             }; PROCESSORS],
+            groups: Groups::new(),
             next_generation: 0,
             next_turn: 0,
             floor: 0,
@@ -165,9 +177,18 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
         self.processors[processor].online = true;
     }
 
-    /// Aggiunge un thread pronto.
-    pub fn add(&mut self, class: Class, affinity: Affinity) -> Result<ThreadId, Full> {
+    /// Aggiunge un thread pronto, nel gruppo indicato. Con `limits` il thread apre un nuovo gruppo,
+    /// interno a quello.
+    pub fn add(
+        &mut self,
+        class: Class,
+        affinity: Affinity,
+        group: Option<GroupId>,
+        limits: Option<Limits>,
+    ) -> Result<ThreadId, Full> {
         let slot = self.threads.iter().position(Option::is_none).ok_or(Full)?;
+        let group = self.groups.enter(group, limits)?;
+        self.groups.activate(group);
         let generation = self.next_generation;
         self.next_generation += 1;
         let turn = self.take_turn();
@@ -175,6 +196,7 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
             generation,
             class,
             affinity,
+            group,
             state: State::Ready,
             wake_pending: false,
             virtual_time: self.floor,
@@ -190,7 +212,9 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
         if self.state(id) != Some(State::Ended) {
             return false;
         }
-        self.threads[id.slot] = None;
+        if let Some(thread) = self.threads[id.slot].take() {
+            self.groups.release(thread.group);
+        }
         true
     }
 
@@ -227,6 +251,12 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
         self.get(id).map(|thread| thread.used)
     }
 
+    /// Gruppo di un thread, o `None` se non ne ha.
+    #[must_use]
+    pub fn group(&self, id: ThreadId) -> Option<GroupId> {
+        self.get(id)?.group
+    }
+
     #[must_use]
     pub fn running(&self, processor: usize) -> Option<ThreadId> {
         self.at(self.processors[processor].running?)
@@ -247,7 +277,22 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
         thread.state = State::Ready;
         thread.turn = turn;
         thread.virtual_time = thread.virtual_time.max(floor.saturating_sub(WAKE_CREDIT));
+        let group = thread.group;
         self.next_turn += 1;
+        self.groups.activate(group);
+    }
+
+    /// Istante, dopo `now`, in cui il processore deve tornare a scegliere.
+    #[must_use]
+    pub fn next_choice(&self, processor: usize, now: u64) -> Option<u64> {
+        // Chi ha esaurito il tempo del gruppo aspetta la finestra successiva, e nessun altro evento
+        // potrebbe risvegliarlo.
+        let window = self.groups.next_window();
+        let Some(id) = self.running(processor) else {
+            return window;
+        };
+        let turn = now + self.groups.available(self.group(id)).min(SLICE);
+        Some(window.map_or(turn, |window| window.min(turn)))
     }
 
     /// Toglie dal processore il thread in esecuzione da `elapsed` nanosecondi, se c'è, e sceglie il
@@ -260,6 +305,7 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
         elapsed: u64,
     ) -> Option<ThreadId> {
         self.leave(processor, leave, elapsed);
+        self.groups.update(now);
 
         let state = &mut self.processors[processor];
         if now.saturating_sub(state.window_start) >= WINDOW {
@@ -273,9 +319,7 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
                 .iter()
                 .enumerate()
                 .filter_map(|(slot, thread)| Some((slot, thread.as_ref()?)))
-                .filter(|(_, thread)| {
-                    thread.state == State::Ready && thread.affinity.allows(processor)
-                })
+                .filter(|(_, thread)| self.can_run(thread) && thread.affinity.allows(processor))
         };
         let first = ready()
             .filter(|(_, thread)| thread.class.has_priority())
@@ -305,10 +349,14 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
         self.threads
             .iter()
             .flatten()
-            .filter(|thread| thread.state == State::Ready)
+            .filter(|thread| self.can_run(thread))
             .filter_map(|thread| self.target(thread))
             .min()
             .map(|(_, processor)| processor)
+    }
+
+    fn can_run(&self, thread: &Thread) -> bool {
+        thread.state == State::Ready && !self.groups.is_exhausted(thread.group)
     }
 
     /// Destinazione migliore per un thread pronto. Il primo valore è minore se è più conveniente.
@@ -367,10 +415,12 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
             return;
         };
         thread.used += elapsed;
+        self.groups.charge(thread.group, elapsed);
         if thread.class.has_priority() {
             self.processors[processor].priority_used += elapsed;
         } else {
-            thread.virtual_time += elapsed * FULL_WEIGHT / thread.class.weight();
+            thread.virtual_time +=
+                elapsed * FULL_WEIGHT / thread.class.weight() * self.groups.divisor(thread.group);
         }
         thread.state = match leave {
             Leave::Preempted => State::Ready,
@@ -385,6 +435,12 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
             Leave::Waiting => State::Waiting,
             Leave::Ended => State::Ended,
         };
+        if matches!(thread.state, State::Waiting | State::Ended) {
+            self.groups.deactivate(thread.group);
+        }
+        if thread.state == State::Ended {
+            self.groups.leave(thread.group);
+        }
     }
 
     /// Il riferimento segue il thread più indietro tra quelli pronti o in esecuzione.
@@ -395,7 +451,7 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
             .flatten()
             .filter(|thread| {
                 !thread.class.has_priority()
-                    && matches!(thread.state, State::Ready | State::Running)
+                    && (thread.state == State::Running || self.can_run(thread))
             })
             .map(|thread| thread.virtual_time)
             .min();

@@ -7,7 +7,7 @@ use nova_file_protocol::{Access, Options, Request, owner};
 use nova_rt::Rights;
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Handle, Message, wait};
-use nova_rt::process::{Outcome, Process, Program};
+use nova_rt::process::{Launch, Outcome, Process, Program};
 use nova_supervision::MAX_FAILURES;
 use nova_volumes::{
     ADD_DISK, CLOSE, CLOSED, DISK_LOST, DISK_READY, END, Id, LIST, MAX_OPEN, OPEN, OPENED,
@@ -21,8 +21,11 @@ use crate::ipc::{channel, ok};
 
 const LIMIT: Option<Duration> = Some(Duration::from_secs(50));
 /// Pagine del gestore e dei servizi che avvia.
-const PAGES: u64 = 3600;
-const STACK_PAGES: u32 = 64;
+const LAUNCH: Launch = Launch {
+    pages: 3600,
+    stack_pages: 64,
+    ..Launch::ORDINARY
+};
 
 /// Gestore dei volumi in esecuzione.
 struct Manager {
@@ -48,7 +51,7 @@ impl Manager {
         let [near, far] = ok(Channel::pair());
         let manager = Self {
             owner: near,
-            process: ok(program.start_with_stack(PAGES, STACK_PAGES, [0; 2], Some(far.0))),
+            process: ok(program.start_with(&LAUNCH, Some(far.0))),
         };
         let mut data = [0; 16];
         data[..8].copy_from_slice(&arguments[0].to_le_bytes());

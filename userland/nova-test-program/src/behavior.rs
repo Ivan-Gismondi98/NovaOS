@@ -117,6 +117,10 @@ behaviors! {
     EndWithThreads,
     /// Usa almeno i byte di stack indicati.
     UseStack,
+    /// Tiene sempre attivi i thread indicati.
+    SpinThreads,
+    /// Avvia thread e programmi finché il kernel lo consente: l'argomento è il limite atteso.
+    Multiply,
     /// Driver con il difetto indicato.
     FaultyDriver,
 }

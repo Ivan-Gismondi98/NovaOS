@@ -12,7 +12,7 @@ use nova_abi::{DEFAULT_STACK_PAGES, Outcome};
 use nova_capability::{CapabilityError, HandleTable};
 use nova_elf::Program;
 use nova_hal::{Access, Exception, Lock, PAGE_SIZE};
-use nova_scheduler::{Affinity, Class, ThreadId};
+use nova_scheduler::{Affinity, Class, Limits, ThreadId};
 
 use crate::memory::{MemoryError, UserSpace};
 use crate::object::{Account, Capability, Charge, Object, ThreadEnd};
@@ -70,6 +70,9 @@ pub(crate) struct Launch {
     /// Primo handle del processo, che lo riceve come terzo argomento. Senza, riceve zero.
     pub(crate) capability: Option<Capability>,
     pub(crate) class: Class,
+    /// Aprono un gruppo per il processo e i suoi discendenti. Altrimenti resta in quello di chi lo
+    /// avvia.
+    pub(crate) limits: Option<Limits>,
     /// Posto tra gli oggetti di chi lo avvia.
     pub(crate) charge: Charge,
 }
@@ -158,7 +161,7 @@ pub(crate) fn launch(image: Image, launch: Launch) -> Result<Arc<Process>, Proce
     });
     let running = Arc::clone(&process);
     let [first, second] = launch.arguments;
-    threads::spawn(launch.class, Affinity::ANY, move || {
+    threads::spawn_in_group(launch.class, Affinity::ANY, launch.limits, move || {
         running.add_current_thread();
         // SAFETY: il punto di ingresso è in un segmento eseguibile e lo stack è appena stato
         // mappato, entrambi nella memoria utente del processo.
@@ -309,6 +312,12 @@ impl Process {
     /// Esito, valido solo dopo la fine.
     fn outcome(&self) -> Outcome {
         self.outcome.lock().unwrap_or(Outcome::Stopped)
+    }
+
+    /// Nanosecondi di processore usati dai thread non ancora terminati. Serve alle prove.
+    pub(crate) fn processor_time(&self) -> u64 {
+        let threads = self.threads.lock();
+        threads.iter().filter_map(|id| threads::used(*id)).sum()
     }
 
     /// Primo byte della memoria aggiunta dal processo, con il suo indirizzo. Serve alle prove di

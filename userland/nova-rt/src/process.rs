@@ -2,7 +2,7 @@
 
 use nova_abi::{Call, CallError, START_VERSION, StartHeader};
 
-pub use nova_abi::Outcome;
+pub use nova_abi::{Limits, Outcome, Priority};
 
 use crate::call;
 use crate::ipc::{Handle, simple};
@@ -28,24 +28,30 @@ impl Program {
         arguments: [u64; 2],
         handle: Option<Handle>,
     ) -> Result<Process, CallError> {
-        self.start_with_stack(pages, 0, arguments, handle)
+        let launch = Launch {
+            pages,
+            arguments,
+            ..Launch::ORDINARY
+        };
+        self.start_with(&launch, handle)
     }
 
-    /// Come [`Self::start`], con uno stack di `stack_pages` pagine, comprese in `pages`. Zero indica
-    /// la dimensione predefinita.
-    pub fn start_with_stack(
+    /// Come [`Self::start`], con altre scelte.
+    pub fn start_with(
         &self,
-        pages: u64,
-        stack_pages: u32,
-        arguments: [u64; 2],
+        launch: &Launch,
         handle: Option<Handle>,
     ) -> Result<Process, CallError> {
         let header = StartHeader {
             version: START_VERSION,
-            stack_pages,
-            pages,
-            arguments,
+            stack_pages: launch.stack_pages,
+            pages: launch.pages,
+            arguments: launch.arguments,
             handle: handle.as_ref().map_or(0, Handle::raw),
+            threads: launch.limits.threads,
+            processor: launch.limits.processor,
+            priority: launch.limits.priority as u32,
+            reserved: 0,
         };
         let address = core::ptr::from_ref(&header).addr() as u64;
         // SAFETY: il kernel legge soltanto la struttura.
@@ -57,6 +63,27 @@ impl Program {
             .map(Process)
             .ok_or(CallError::Handle)
     }
+}
+
+/// Risorse e argomenti di un nuovo processo.
+#[derive(Clone, Copy, Debug)]
+pub struct Launch {
+    /// Sottratte a chi lo avvia, vedere [`Program::start`].
+    pub pages: u64,
+    /// Pagine dello stack, comprese in `pages`. Zero indica la dimensione predefinita.
+    pub stack_pages: u32,
+    pub arguments: [u64; 2],
+    pub limits: Limits,
+}
+
+impl Launch {
+    /// Senza limiti propri, con lo stack predefinito. Mancano le pagine, da indicare sempre.
+    pub const ORDINARY: Self = Self {
+        pages: 0,
+        stack_pages: 0,
+        arguments: [0; 2],
+        limits: Limits::NONE,
+    };
 }
 
 /// Processo avviato. Eliminare questo valore non lo ferma. Si può passare a [`crate::ipc::wait`],

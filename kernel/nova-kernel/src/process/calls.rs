@@ -11,20 +11,21 @@ use core::time::Duration;
 
 use nova_abi::{
     Call, CallError, DEFAULT_STACK_PAGES, FOREVER, MAX_DATA, MAX_HANDLES, MAX_LOG, MAX_STACK_PAGES,
-    MAX_WAIT, MESSAGE_VERSION, MessageHeader, Outcome, Rights, START_VERSION, StartHeader,
-    THREAD_VERSION, ThreadHeader, encode,
+    MAX_WAIT, MESSAGE_VERSION, MessageHeader, Outcome, Priority, Rights, START_VERSION,
+    StartHeader, THREAD_VERSION, ThreadHeader, encode,
 };
 use nova_elf::Program;
 use nova_hal::{PAGE_SIZE, SystemCall};
 use nova_memory::RangeError;
+use nova_scheduler::{Class, Limits, WINDOW};
 
-use super::{Launch, Process, finish_current, launch, load};
+use super::{Launch, Process, ProcessError, finish_current, launch, load};
 use crate::channel::{Endpoint, Message, Received, SendError};
 use crate::device::Control;
 use crate::memory::{MemoryError, USER_END};
 use crate::object::{self, Capability, ContentCharge, Event, Object, SharedMemory, ThreadEnd};
 use crate::pipe::{self, Closed};
-use crate::threads;
+use crate::threads::{self, SpawnError};
 use crate::time;
 use crate::wait::{WaitError, Waiters, wait_for};
 
@@ -257,7 +258,7 @@ impl Process {
     }
 
     /// Avvia un programma con risorse sottratte a questo processo. In caso di errore l'handle da
-    /// consegnare resta al suo posto, tranne se manca la memoria per il thread.
+    /// consegnare resta al suo posto, tranne se il primo thread non parte.
     fn start(&self, program: u64, address: u64) -> Result<u64, CallError> {
         let mut bytes = [0; StartHeader::SIZE];
         self.read(address, &mut bytes)?;
@@ -265,9 +266,25 @@ impl Process {
         if header.version != START_VERSION {
             return Err(CallError::Version);
         }
-        if header.stack_pages > MAX_STACK_PAGES || header.handle != 0 && header.handle == program {
+        if header.stack_pages > MAX_STACK_PAGES
+            || header.handle != 0 && header.handle == program
+            || header.reserved != 0
+        {
             return Err(CallError::Argument);
         }
+        let class = match Priority::from_number(header.priority).ok_or(CallError::Argument)? {
+            Priority::Inherited => self.class,
+            // Una classe maggiore è meno urgente.
+            Priority::Background => self.class.max(Class::Background),
+            Priority::Idle => Class::Idle,
+        };
+        let limits = (header.threads != 0 || header.processor != 0).then(|| Limits {
+            threads: match header.threads {
+                0 => usize::MAX,
+                threads => threads as usize,
+            },
+            time: (header.processor != 0).then(|| WINDOW / 1000 * u64::from(header.processor)),
+        });
         let Object::Program(program) = self.object(program, Rights::START)? else {
             return Err(CallError::Handle);
         };
@@ -295,11 +312,15 @@ impl Process {
             Launch {
                 arguments: header.arguments,
                 capability,
-                class: self.class,
+                class,
+                limits,
                 charge,
             },
         )
-        .map_err(|_| CallError::Memory)?;
+        .map_err(|error| match error {
+            ProcessError::Thread(SpawnError::TooManyThreads) => CallError::Limit,
+            _ => CallError::Memory,
+        })?;
         self.add_object(Object::Process(process))
     }
 

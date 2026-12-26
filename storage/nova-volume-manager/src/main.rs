@@ -19,7 +19,7 @@ use nova_file_protocol::{Error as FileError, MAX_PATH, owner};
 use nova_partition::Table;
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle, Message, wait};
-use nova_rt::process::{Outcome, Process, Program};
+use nova_rt::process::{Launch, Outcome, Process, Program};
 use nova_rt::{CallError, log_format};
 use nova_volumes::{
     ADD_DISK, CLOSE, CLOSED, Catalog, DISK_LOST, DISK_READY, END, Ended, Id, LIST, MAX_ACTIVE,
@@ -81,7 +81,13 @@ impl Service {
         partition: Channel,
     ) -> Result<Self, CallError> {
         let [near, far] = Channel::pair()?;
-        let process = program.start_with_stack(PAGES, STACK_PAGES, *arguments, Some(far.0))?;
+        let launch = Launch {
+            pages: PAGES,
+            stack_pages: STACK_PAGES,
+            arguments: *arguments,
+            ..Launch::ORDINARY
+        };
+        let process = program.start_with(&launch, Some(far.0))?;
         let mut mount = Message {
             protocol: owner::PROTOCOL,
             kind: owner::MOUNT,

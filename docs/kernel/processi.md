@@ -35,6 +35,20 @@ Le tabelle di pagina contano nel limite del processo. Ogni pagina è azzerata pr
 
 Quando un processo termina, le pagine inutilizzate tornano subito a chi lo ha avviato. Quelle ancora in uso, da un suo discendente o come memoria condivisa, tornano appena si liberano.
 
+## Limiti
+
+Chi avvia un processo ne sceglie i limiti, che non possono superare i propri.
+
+| Risorsa | Limite | Per chi |
+|---|---|---|
+| Pagine di memoria | Obbligatorio, sottratto a chi avvia | Processo e discendenti |
+| Thread nello stesso momento | Facoltativo, più i 32 di ogni processo | Processo e discendenti |
+| Tempo di processore | Facoltativo, in millesimi di un processore | Processo e discendenti |
+| Urgenza | Uguale a chi avvia, in secondo piano o a riposo; mai maggiore | Processo e discendenti |
+| Handle e oggetti del kernel | 64 e 64 | Ogni processo |
+
+Con un limite di thread o di tempo il processo apre un [gruppo](thread.md#gruppi), quindi non ottiene più tempo avviando altri thread o altri programmi. Superato il limite di thread, l'avvio fallisce e nient'altro cambia.
+
 ## Programmi
 
 `nova-elf` accetta programmi ELF a 64 bit, collegati staticamente e caricabili a qualsiasi indirizzo. Rifiuta segmenti insieme scrivibili ed eseguibili, sovrapposti o oltre 64 MiB. Lo script del linker è in `userland/nova-rt/x86_64.ld`.
@@ -78,6 +92,7 @@ In QEMU:
 
 - `processo`: 200 programmi con memoria propria, avvii interrotti dal limite di memoria, 38 programmi fermati a forza; alla fine la memoria libera è quella iniziale;
 - `isolamento`: ogni riga della tabella iniziale, mentre un altro processo resta attivo e deve ritrovare i propri dati;
+- `quote`: limite di tempo, tempo diviso tra gruppi, e un programma che ne avvia altri fino al proprio limite mentre gli altri lavorano;
 - `thread-programmi`: thread che si coordinano mentre la memoria cambia, limiti, richieste errate e processi che terminano mentre altri thread lavorano, attendono o leggono una pagina appena tolta.
 
 Le prime due riescono anche con il kernel ottimizzato e con 1 e 8 processori. Lasciando apposta un difetto, la prova fallisce: puntatori non controllati, istruzioni vettoriali permesse, flag del programma lasciati attivi nel kernel, pagine non restituite.
@@ -88,7 +103,8 @@ QEMU 8.2 senza KVM segnala un errore di pagina, e non di protezione generale, qu
 
 - **Nessuna difesa dagli attacchi basati sull'esecuzione speculativa**, come Meltdown e Spectre: la memoria del kernel resta mappata, anche se vietata, durante l'esecuzione dei programmi. Va affrontato prima di eseguire programmi non fidati.
 - Un risveglio può riguardare più thread del necessario: con molta contesa costa tempo, non correttezza.
-- I thread non condividono un limite di tempo: chi ne ha di più ottiene più processore.
+- Un processo senza gruppo proprio ottiene più tempo se ha più thread: riguarda solo i componenti di base.
+- I limiti si scelgono all'avvio e non si possono cambiare dopo. Non riguardano disco e rete.
 - Nessuna istruzione in virgola mobile o vettoriale nei programmi.
 - Gli indirizzi casuali dipendono dal processore: senza un generatore proprio si usa il contatore dei cicli, meno imprevedibile.
 - Una richiesta di molta memoria tiene occupato il blocco del processo e ritarda gli interrupt di quel processore.

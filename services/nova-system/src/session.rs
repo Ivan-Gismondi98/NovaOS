@@ -6,7 +6,7 @@ use nova_program::files::{Access, Error, FileError, Folder, Refusal};
 use nova_program::startup::{Kind, send};
 use nova_rt::ipc::{Channel, Handle};
 use nova_rt::pipe::{self, Reader};
-use nova_rt::process::{Outcome, Process};
+use nova_rt::process::{self, Limits, Outcome, Process};
 use nova_rt::{CallError, MAX_LOG};
 
 use crate::Problem;
@@ -24,6 +24,8 @@ const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 pub(crate) struct Launch<'a> {
     pub(crate) name: &'static str,
     pub(crate) pages: u64,
+    /// Limite che comprende i programmi che avvierà.
+    pub(crate) threads: u32,
     /// Cartella personale, che vede come `/dati`.
     pub(crate) home: Option<Channel>,
     pub(crate) services: [Option<(&'a str, Channel)>; 3],
@@ -54,8 +56,16 @@ impl Session {
         let error = writer.try_clone()?;
 
         let [near, far] = Channel::pair()?;
+        let options = process::Launch {
+            pages: launch.pages,
+            limits: Limits {
+                threads: launch.threads,
+                ..Limits::NONE
+            },
+            ..process::Launch::ORDINARY
+        };
         let session = Self {
-            process: program.start(launch.pages, [0; 2], Some(far.0))?,
+            process: program.start_with(&options, Some(far.0))?,
             output: Some(output),
             line: [0; MAX_LOG],
             length: 0,

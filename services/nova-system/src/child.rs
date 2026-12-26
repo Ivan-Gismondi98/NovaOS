@@ -3,7 +3,7 @@
 use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
-use nova_rt::process::{Process, Program};
+use nova_rt::process::{Launch, Process, Program};
 
 use crate::Problem;
 
@@ -33,7 +33,12 @@ impl Child {
         close_timeout: Duration,
     ) -> Result<Self, Problem> {
         let [near, far] = Channel::pair()?;
-        let process = program.start_with_stack(pages, stack_pages, [0; 2], Some(far.0))?;
+        let launch = Launch {
+            pages,
+            stack_pages,
+            ..Launch::ORDINARY
+        };
+        let process = program.start_with(&launch, Some(far.0))?;
         Ok(Self {
             name,
             process,

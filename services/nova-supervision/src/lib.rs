@@ -10,10 +10,12 @@
 
 use core::time::Duration;
 
+pub use nova_abi::{Limits, Priority};
+
 pub mod system;
 
 /// Identifica il protocollo; i 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x5356_0003;
+pub const PROTOCOL: u32 = 0x5356_0004;
 
 /// Definisce un servizio. Dati: [`Definition`]. Handle: il programma. Le dipendenze vanno definite
 /// prima, quindi non possono formare cicli.
@@ -80,6 +82,8 @@ pub struct Definition<'a> {
     pub pages: u64,
     /// Zero per la dimensione predefinita.
     pub stack_pages: u32,
+    /// Riguardano anche i programmi che il servizio avvierà.
+    pub limits: Limits,
     /// Tempo massimo, in millisecondi, per inviare [`READY`] e per rispondere a [`PING`]. Zero indica
     /// che il servizio non invia messaggi al gestore: conta come pronto appena parte.
     pub response_limit: u16,
@@ -92,7 +96,7 @@ pub struct Definition<'a> {
 pub const MAX_DEPENDENCIES: usize = 8;
 /// Sotto questo limite, in millisecondi, un ritardo sembrerebbe un errore.
 pub const MIN_RESPONSE_LIMIT: u16 = 100;
-const FIXED_SIZE: usize = 32;
+const FIXED_SIZE: usize = 48;
 /// Byte occupati al massimo da una [`Definition`].
 pub const MAX_DEFINITION: usize = FIXED_SIZE + (1 + MAX_DEPENDENCIES) * (MAX_NAME + 1);
 
@@ -107,6 +111,7 @@ impl<'a> Definition<'a> {
             has_resources: false,
             pages,
             stack_pages: 0,
+            limits: Limits::NONE,
             response_limit: 0,
             arguments: [0; 2],
             dependencies: "",
@@ -141,6 +146,9 @@ impl<'a> Definition<'a> {
         buffer[8..16].copy_from_slice(&self.pages.to_le_bytes());
         buffer[16..24].copy_from_slice(&self.arguments[0].to_le_bytes());
         buffer[24..32].copy_from_slice(&self.arguments[1].to_le_bytes());
+        buffer[32..36].copy_from_slice(&self.limits.threads.to_le_bytes());
+        buffer[36..40].copy_from_slice(&self.limits.processor.to_le_bytes());
+        buffer[40..48].copy_from_slice(&u64::from(self.limits.priority as u32).to_le_bytes());
         let names = FIXED_SIZE + self.name.len();
         let end = names + self.dependencies.len();
         buffer[FIXED_SIZE..names].copy_from_slice(self.name.as_bytes());
@@ -173,6 +181,11 @@ impl<'a> Definition<'a> {
             has_resources: flags & 4 != 0,
             pages: word(1),
             stack_pages: (word(0) >> 32) as u32,
+            limits: Limits {
+                threads: word(4) as u32,
+                processor: (word(4) >> 32) as u32,
+                priority: Priority::from_number(word(5).try_into().ok()?)?,
+            },
             response_limit: (word(0) >> 16) as u16,
             arguments: [word(2), word(3)],
             dependencies,
@@ -241,6 +254,11 @@ mod tests {
             has_resources: true,
             pages: 300,
             stack_pages: 0x0102_0304,
+            limits: Limits {
+                threads: 0x0a0b_0c0d,
+                processor: 0x0e0f_1011,
+                priority: Priority::Idle,
+            },
             response_limit: 0x0506,
             arguments: [7, u64::MAX],
             dependencies: "registro utenti",

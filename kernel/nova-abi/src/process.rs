@@ -1,9 +1,52 @@
 /// Versione di [`StartHeader`].
-pub const START_VERSION: u32 = 1;
+pub const START_VERSION: u32 = 2;
 /// Pagine di stack di un processo, se chi lo avvia non ne chiede altre.
 pub const DEFAULT_STACK_PAGES: u32 = 16;
 /// Numero massimo di pagine di stack.
 pub const MAX_STACK_PAGES: u32 = 2048;
+
+/// Urgenza dei thread di un processo rispetto a quelli di chi lo avvia, che non può mai superare.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Priority {
+    /// La stessa di chi lo avvia.
+    #[default]
+    Inherited,
+    /// Riceve un ottavo del tempo di un programma ordinario, se il processore è conteso.
+    Background,
+    /// Lavora quasi solo quando nessun altro ne ha bisogno.
+    Idle,
+}
+
+impl Priority {
+    #[must_use]
+    pub fn from_number(number: u32) -> Option<Self> {
+        [Self::Inherited, Self::Background, Self::Idle]
+            .into_iter()
+            .find(|priority| *priority as u32 == number)
+    }
+}
+
+/// Limiti di un processo e di tutti quelli che avvierà, considerati insieme. Quelli di chi lo avvia
+/// valgono comunque. Con almeno un limite il processo e i suoi discendenti ricevono, tutti insieme, il
+/// tempo di un solo thread di chi lo ha avviato.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Limits {
+    /// Thread esistenti nello stesso momento, o zero.
+    pub threads: u32,
+    /// Tempo di processore, in millesimi di un processore, o zero.
+    pub processor: u32,
+    pub priority: Priority,
+}
+
+impl Limits {
+    /// Nessun limite proprio.
+    pub const NONE: Self = Self {
+        threads: 0,
+        processor: 0,
+        priority: Priority::Inherited,
+    };
+}
 
 /// Descrive un processo da avviare nella chiamata `Start`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -20,10 +63,16 @@ pub struct StartHeader {
     pub arguments: [u64; 2],
     /// Handle da consegnare come terzo argomento, o zero.
     pub handle: u64,
+    /// Campi di [`Limits`].
+    pub threads: u32,
+    pub processor: u32,
+    pub priority: u32,
+    /// Vale zero.
+    pub reserved: u32,
 }
 
 impl StartHeader {
-    pub const SIZE: usize = 40;
+    pub const SIZE: usize = 56;
 
     /// Contenuto della struttura in memoria.
     #[must_use]
@@ -34,6 +83,8 @@ impl StartHeader {
             self.arguments[0],
             self.arguments[1],
             self.handle,
+            u64::from(self.threads) | u64::from(self.processor) << 32,
+            u64::from(self.priority) | u64::from(self.reserved) << 32,
         ];
         let mut bytes = [0; Self::SIZE];
         for (target, word) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(words) {
@@ -54,6 +105,10 @@ impl StartHeader {
             pages: words[1],
             arguments: [words[2], words[3]],
             handle: words[4],
+            threads: words[5] as u32,
+            processor: (words[5] >> 32) as u32,
+            priority: words[6] as u32,
+            reserved: (words[6] >> 32) as u32,
         }
     }
 }
@@ -105,6 +160,10 @@ mod tests {
             pages: 3,
             arguments: [4, 5],
             handle: 6,
+            threads: 7,
+            processor: 8,
+            priority: 9,
+            reserved: 10,
         };
         let bytes = header.to_bytes();
         assert_eq!(StartHeader::from_bytes(&bytes), header);
@@ -113,6 +172,18 @@ mod tests {
         assert_eq!(bytes[offset_of!(StartHeader, pages)], 3);
         assert_eq!(bytes[offset_of!(StartHeader, arguments)], 4);
         assert_eq!(bytes[offset_of!(StartHeader, handle)], 6);
+        assert_eq!(bytes[offset_of!(StartHeader, threads)], 7);
+        assert_eq!(bytes[offset_of!(StartHeader, processor)], 8);
+        assert_eq!(bytes[offset_of!(StartHeader, priority)], 9);
+        assert_eq!(bytes[offset_of!(StartHeader, reserved)], 10);
+    }
+
+    #[test]
+    fn unknown_priorities_are_refused() {
+        for priority in [Priority::Inherited, Priority::Background, Priority::Idle] {
+            assert_eq!(Priority::from_number(priority as u32), Some(priority));
+        }
+        assert_eq!(Priority::from_number(3), None);
     }
 
     #[test]

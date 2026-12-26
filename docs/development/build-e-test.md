@@ -116,6 +116,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `processo` | Programmi con memoria propria: avvio, fine, limite di memoria, chiusura forzata |
 | `isolamento` | Programmi ostili: ogni tentativo viene fermato e il resto continua |
 | `thread-programmi` | Più thread nello stesso programma, coordinati e terminati insieme in ogni modo possibile |
+| `quote` | [Limiti](../kernel/processi.md#limiti) di thread e di tempo di programmi che ne avviano altri |
 | `messaggi` | Handle, eventi, canali e flussi tra programmi, anche errati, lenti o interrotti |
 | `condivisa` | Memoria condivisa tra programmi, diritti, richieste errate e usi vietati |
 | `servizi` | Programmi avviati da altri programmi, anche creati da un file, [gestore dei servizi](../services/gestore-dei-servizi.md) con dipendenze, avvio su richiesta e servizi difettosi |
