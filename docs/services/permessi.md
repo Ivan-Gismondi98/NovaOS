@@ -22,7 +22,7 @@ manifesto ── risorse richieste ──> permessi ── concesse, da chiedere
 2. Se manca una scelta, la chiede all'utente e la registra.
 3. Avvia l'applicazione consegnandole solo le risorse concesse.
 
-**Una risorsa non concessa non è vietata da un controllo: l'applicazione non ne ha l'handle, quindi non la raggiunge in alcun modo.** Non riceve nemmeno variabili o altre cartelle della sessione. I soli servizi che raggiunge sono quello dei [segreti](segreti.md), dove trova soltanto i propri, quello [audio](../audio/servizio-audio.md), per riprodurre e con il permesso registrare, e quello della [rete](../network/servizio-di-rete.md), se ha il permesso.
+**Una risorsa non concessa non è vietata da un controllo: l'applicazione non ne ha l'handle, quindi non la raggiunge in alcun modo.** Non riceve nemmeno variabili o altre cartelle della sessione. I soli servizi che raggiunge sono quello dei [segreti](segreti.md), dove trova soltanto i propri, quello [audio](../audio/servizio-audio.md), per riprodurre e con il permesso registrare, quello delle [finestre](../display/finestre.md#appunti-e-immagini-dello-schermo), che mostra lo schermo e gli appunti solo a chi ha il permesso, e quello della [rete](../network/servizio-di-rete.md), se ha il permesso.
 
 Un'applicazione ha 8 MiB di memoria e, insieme ai programmi che avvia, al massimo 64 thread. Quanti che ne usi, non rallenta le altre più di quanto farebbe con uno solo.
 
@@ -83,11 +83,12 @@ Su Linux: ogni risorsa ha una sola risposta, un profilo più isolato non è mai 
 In QEMU:
 
 - scenario `permessi`: un'applicazione viene avviata sette volte, senza documenti, in sola lettura e con il diritto di modificarli, e ogni volta tenta anche ciò che non le spetta. Una volta può usare soltanto Internet, una anche la rete locale, e una accettare connessioni. Riproduce sempre un suono, ma una volta sola può usare il microfono. La seconda sessione ritrova solo le scelte permanenti. Linux controlla documenti, scelte e registro;
+- scenario `riservatezza`: un'applicazione legge [appunti e schermo](../display/finestre.md#appunti-e-immagini-dello-schermo) solo dopo la scelta dell'utente, anche se il servizio grafico si interrompe e riparte;
 - scenario `sistema`: un file delle scelte alterato viene messo da parte.
 
 ## Limiti attuali
 
-- **Oggi si applicano solo i permessi su documenti, rete e microfono.** Schermo e le altre risorse non esistono ancora: ognuna rispetterà la risposta quando arriverà.
+- **Oggi si applicano solo i permessi su documenti, rete, microfono, schermo e appunti.** Le altre risorse non esistono ancora: ognuna rispetterà la risposta quando arriverà.
 - La finestra per chiedere all'utente arriverà con l'interfaccia grafica.
 - La sessione è fidata: i programmi che avvia senza `nova-launcher` ricevono le sue cartelle.
 - Un permesso ritirato non si toglie a un'applicazione già avviata, tranne il microfono se la sessione lo chiede al servizio audio.

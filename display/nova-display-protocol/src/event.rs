@@ -9,7 +9,7 @@ pub const MAX_EVENTS: usize = 1024 / LENGTH;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Event {
-    /// Per [`EventKind::Ping`] non ha significato.
+    /// Non ha significato per [`EventKind::Ping`] e per ciò che non riguarda una finestra.
     pub window: WindowId,
     pub kind: EventKind,
 }
@@ -84,6 +84,40 @@ pub enum EventKind {
     },
     /// Carattere prodotto dalla tastiera, secondo la disposizione scelta. Mai un carattere di controllo.
     Text(char),
+    /// Gli appunti contengono un testo lungo questi byte, zero se sono vuoti. Se superano la memoria
+    /// consegnata non è stato scritto nulla. Non riguarda una finestra.
+    Pasted(u32),
+    /// Lo schermo ha queste dimensioni, in pixel. Se l'immagine supera la memoria consegnata non è stato
+    /// scritto nulla. Non riguarda una finestra.
+    Captured(Size),
+    /// Una richiesta non è stata eseguita. Non riguarda una finestra.
+    Denied(Operation, Denial),
+}
+
+/// Richiesta che il servizio può negare.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operation {
+    Copy,
+    Paste,
+    Capture,
+}
+
+impl Operation {
+    pub const ALL: [Self; 3] = [Self::Copy, Self::Paste, Self::Capture];
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Denial {
+    /// L'utente non l'ha permesso.
+    Permission,
+    /// L'utente non sta usando una finestra del programma.
+    Focus,
+    /// Lo schermo non esiste.
+    Screen,
+}
+
+impl Denial {
+    pub const ALL: [Self; 3] = [Self::Permission, Self::Focus, Self::Screen];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -282,6 +316,21 @@ impl EventKind {
                 first: character.into(),
                 ..Record::default()
             },
+            Self::Pasted(length) => Record {
+                kind: 16,
+                first: length,
+                ..Record::default()
+            },
+            Self::Captured(size) => Record {
+                kind: 17,
+                first: size.width(),
+                second: size.height(),
+                ..Record::default()
+            },
+            Self::Denied(operation, denial) => Record {
+                small: denial as u16,
+                ..plain(18, operation as u8)
+            },
         }
     }
 
@@ -332,6 +381,12 @@ impl EventKind {
                 let character = char::from_u32(record.first)?;
                 (!character.is_control()).then_some(Self::Text(character))?
             }
+            16 => Self::Pasted(record.first),
+            17 => Self::Captured(Size::new(record.first, record.second)?),
+            18 => Self::Denied(
+                *Operation::ALL.get(usize::from(record.flag))?,
+                *Denial::ALL.get(usize::from(record.small))?,
+            ),
             _ => return None,
         };
         // Un campo che questo evento non usa appartiene a una versione diversa.
@@ -374,7 +429,7 @@ mod tests {
         y: i32::MAX,
     };
 
-    fn events() -> [Event; 19] {
+    fn events() -> [Event; 22] {
         let key = |is_pressed, is_repeated| EventKind::Key {
             code: 0x04,
             is_pressed,
@@ -427,6 +482,9 @@ mod tests {
             key(false, false),
             EventKind::Text('è'),
             EventKind::Text('🦀'),
+            EventKind::Pasted(u32::MAX),
+            EventKind::Captured(Size::new(3840, 2160).unwrap()),
+            EventKind::Denied(Operation::Capture, Denial::Screen),
         ];
         let mut number = 0;
         kinds.map(|kind| {
@@ -465,7 +523,7 @@ mod tests {
         for (index, event) in events.into_iter().enumerate() {
             encode_events(&[event], &mut data);
             // Nessun evento usa tutti i campi con ogni valore: tipo sconosciuto e indicatore errato.
-            for (offset, value) in [(0, 0), (0, 16), (1, 9)] {
+            for (offset, value) in [(0, 0), (0, 19), (1, 9)] {
                 let mut wrong = data;
                 wrong[offset] = value;
                 let decoded = decode_events(&wrong[..LENGTH]).unwrap().next();

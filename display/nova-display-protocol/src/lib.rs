@@ -18,6 +18,10 @@
 //!
 //! Il canale lo consegna chi avvia il programma, vedere [`control`].
 //!
+//! Con [`Request::Copy`] un programma mette un testo negli appunti, con [`Request::Paste`] lo legge e con
+//! [`Request::Capture`] legge lo schermo. La memoria la fornisce sempre chi chiede: il servizio non ne
+//! occupa per conto di altri. Ciò che non è permesso riceve [`EventKind::Denied`].
+//!
 //! Un programma riceve solo gli eventi delle proprie finestre, non conosce la loro posizione sullo
 //! schermo né l'esistenza delle altre. Chi invia un messaggio errato perde il canale e le finestre.
 
@@ -32,8 +36,8 @@ mod request;
 mod title;
 
 pub use event::{
-    Button, Configuration, Event, EventKind, MAX_EVENTS, Modifiers, Phase, Refusal, decode_events,
-    encode_events,
+    Button, Configuration, Denial, Event, EventKind, MAX_EVENTS, Modifiers, Operation, Phase,
+    Refusal, decode_events, encode_events,
 };
 pub use geometry::{Area, MAX_SIDE, Point, Scale, Size};
 pub use image::{Image, Images, Layout, NotDrawable, PIXEL_LENGTH};
@@ -43,9 +47,12 @@ pub use title::Title;
 /// Nome del servizio.
 pub const SERVICE: &str = "display";
 /// I 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x4449_0001;
+pub const PROTOCOL: u32 = 0x4449_0002;
 /// Tipo dei messaggi del servizio: uno o più eventi, vedere [`decode_events`].
 pub const EVENTS: u32 = 1;
+
+/// Byte di un testo negli appunti, al massimo.
+pub const MAX_CLIPBOARD: usize = 1 << 20;
 
 /// Finestra di un programma. Il numero lo sceglie il programma e vale solo sul suo canale. Dopo la chiusura
 /// non va riusato: gli eventi già in viaggio sembrerebbero della nuova finestra.

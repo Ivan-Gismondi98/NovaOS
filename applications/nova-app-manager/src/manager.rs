@@ -11,6 +11,7 @@ use std::time::Duration;
 use nova_app_manifest::Platform;
 use nova_app_protocol::{Ended, MAX_LENGTH, Outcome, PROTOCOL, Refusal, Reply, Request, SERVICE};
 use nova_audio_client::Audio;
+use nova_display_client::{Door, Program};
 use nova_launcher::{Application, OpenError};
 use nova_net_client::Network;
 use nova_permissions_client::{
@@ -20,10 +21,16 @@ use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_secrets_client::Secrets;
 
+use crate::display::{Display, Entrance};
+
 /// Cartella personale dell'utente.
 const HOME: &str = "/dati";
+/// Nome della scrivania per l'utente.
+const DESKTOP_NAME: &str = "Scrivania";
 /// Applicazioni avviate nello stesso momento.
-const MAX_RUNNING: usize = 32;
+const MAX_RUNNING: usize = 30;
+// Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi due canali.
+const _: () = assert!(2 * MAX_RUNNING + 3 <= nova_rt::MAX_WAIT);
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Attesa prima di riprovare a scrivere alla scrivania, se non legge i messaggi.
@@ -36,18 +43,24 @@ pub struct Channels {
     /// Assenti se il computer non ha una scheda adatta.
     pub network: Option<Network>,
     pub audio: Option<Audio>,
+    /// Ingresso al servizio grafico. Anche la scrivania ne riceve uno, per le proprie finestre.
+    pub display: Option<Door>,
 }
 
 struct Running {
     id: u32,
     name: String,
     child: Child,
+    display: Option<Entrance>,
 }
 
 struct Manager {
     channels: Channels,
     /// Assente se la scrivania ha chiuso il canale.
     desktop: Option<Channel>,
+    display: Option<Display>,
+    /// Ingresso della scrivania.
+    entrance: Option<Entrance>,
     /// In ordine di avvio.
     running: Vec<Running>,
     last_id: u32,
@@ -59,14 +72,21 @@ struct Manager {
 /// Allora ferma le applicazioni e ne restituisce l'esito.
 pub fn run(
     desktop: &Path,
-    channels: Channels,
-    services: Vec<(&str, Channel)>,
+    mut channels: Channels,
+    mut services: Vec<(&str, Channel)>,
 ) -> io::Result<ExitStatus> {
     let [near, far] = Channel::pair().map_err(|_| io::ErrorKind::OutOfMemory)?;
+    let display = channels.display.take().map(Display::new);
+    let (entrance, channel) = open_entrance(display.as_ref(), Program::new(DESKTOP_NAME));
+    let has_display = channel.is_some();
+    services.extend(channel.map(|channel| (nova_display_client::SERVICE, channel)));
     let mut command = Command::new(desktop);
     command
         .folder(HOME, HOME, true)
         .folder("/programmi", "/programmi", false);
+    if has_display {
+        command.max_memory(nova_launcher::DISPLAY_MEMORY);
+    }
     for (name, channel) in services.into_iter().chain([(SERVICE, far)]) {
         command.service(name, channel.0.raw());
         // Ora appartiene al comando.
@@ -77,6 +97,8 @@ pub fn run(
     let mut manager = Manager {
         channels,
         desktop: Some(near),
+        display,
+        entrance,
         running: Vec::new(),
         last_id: 0,
         ended: VecDeque::new(),
@@ -90,7 +112,16 @@ pub fn run(
             return Ok(status);
         }
         manager.answer();
+        manager.answer_entrances();
     }
+}
+
+/// Ingresso per un programma, e la parte da consegnargli. Mancano entrambi se non ci sono schermi.
+fn open_entrance(
+    display: Option<&Display>,
+    program: Program,
+) -> (Option<Entrance>, Option<Channel>) {
+    display.and_then(|_| Entrance::new(program)).unzip()
 }
 
 /// Su NOVA OS l'identificativo di un processo è il numero del suo handle, che resta del processo.
@@ -110,6 +141,9 @@ impl Manager {
         }
         let mut handles: Vec<&Handle> = children.iter().map(|handle| &**handle).collect();
         handles.extend(self.desktop.iter().map(|channel| &channel.0));
+        let displays = self.running.iter().map(|running| &running.display);
+        let displays = displays.chain([&self.entrance]).flatten();
+        handles.extend(displays.map(Entrance::handle));
         let timeout = if self.ended.is_empty() { None } else { RETRY };
         match wait(&handles, timeout) {
             Ok(_) | Err(CallError::TimedOut) => Ok(()),
@@ -142,6 +176,17 @@ impl Manager {
         }
         if self.desktop.is_none() {
             self.ended.clear();
+        }
+    }
+
+    /// Apre il servizio grafico ai programmi che lo chiedono.
+    fn answer_entrances(&mut self) {
+        let Some(display) = &mut self.display else {
+            return;
+        };
+        let applications = self.running.iter_mut().map(|running| &mut running.display);
+        for entrance in applications.chain([&mut self.entrance]) {
+            entrance.take_if(|entrance| !entrance.answer(display));
         }
     }
 
@@ -244,6 +289,7 @@ impl Manager {
             secrets,
             network,
             audio,
+            ..
         } = &self.channels;
         let identity = application.identity();
         let evaluation = permissions.evaluate(identity, application.manifest.declared(), TIMEOUT);
@@ -253,6 +299,8 @@ impl Manager {
         let secrets = secrets.share(&request, TIMEOUT).ok();
         let access = nova_launcher::audio_access(allowed);
         let audio = audio.as_ref().and_then(|audio| audio.share(access).ok());
+        let program = nova_launcher::display_access(&application, allowed);
+        let (display, channel) = open_entrance(self.display.as_ref(), program);
         let command = nova_launcher::command(
             &application,
             Path::new(HOME),
@@ -260,6 +308,7 @@ impl Manager {
             secrets,
             network.as_ref(),
             audio.map(|(audio, _)| audio),
+            channel,
         );
         let child = command.and_then(|mut command| command.spawn());
         let child = child.map_err(|error| {
@@ -271,6 +320,7 @@ impl Manager {
             id: self.last_id,
             name: application.name,
             child,
+            display,
         });
         Ok(self.last_id)
     }

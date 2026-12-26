@@ -14,6 +14,7 @@ nova-permissions = { path = "../../services/nova-permissions" }
 
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-audio-client = { path = "../../audio/nova-audio-client" }
+nova-display-client = { path = "../../display/nova-display-client" }
 nova-net-client = { path = "../../network/nova-net-client" }
 nova-rt = { path = "../nova-rt" }
 nova-secrets-client = { path = "../../services/nova-secrets-client" }

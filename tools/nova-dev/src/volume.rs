@@ -262,12 +262,16 @@ pub(crate) fn create_applications(
             fs::write(&program, content)?;
         }
     }
-    create_with_desktop(directory, programs)
+    create_with_desktop(directory, programs, "prova-pacchetti")
 }
 
 /// La vera sessione, con la scrivania di prova.
-fn create_with_desktop(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
-    let test = find(programs, "prova-pacchetti")?;
+fn create_with_desktop(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    test: &str,
+) -> Result<(), Error> {
+    let test = find(programs, test)?;
     add_services(directory)?;
     let session = find(programs, "sessione")?;
     create(
@@ -341,7 +345,7 @@ pub(crate) fn create_linux_applications(
         package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     }
     add_translator(directory, find(linux, "linux")?)?;
-    create_with_desktop(directory, programs)
+    create_with_desktop(directory, programs, "prova-pacchetti")
 }
 
 /// Come sopra, con una sola applicazione che contiene programmi di Ubuntu.
@@ -360,7 +364,7 @@ pub(crate) fn create_linux_tools(
     fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
     package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     add_translator(directory, translator)?;
-    create_with_desktop(directory, programs)
+    create_with_desktop(directory, programs, "prova-pacchetti")
 }
 
 fn add_translator(directory: &Path, translator: &Path) -> Result<(), Error> {
@@ -390,6 +394,24 @@ echo si > avviata.txt
 prova-linux-dinamica rete-negata
 exit 5
 "#;
+
+/// Come [`create_windows`], con la sessione del sistema, una scrivania di prova e un'applicazione che legge
+/// appunti e schermo.
+pub(crate) fn create_sharing(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let test = find(programs, "prova-condivisione")?;
+    let folder = content_path(directory).join("programmi/applicazioni/lettore");
+    fs::create_dir_all(&folder)?;
+    let manifest = "identificativo = lettore\n\
+                    nome = Lettore\n\
+                    versione = 1.0.0\n\
+                    editore = Prova\n\
+                    permesso = schermo: Aggiungere immagini dello schermo\n\
+                    permesso = appunti: Incollare ciò che copi altrove\n";
+    fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+    fs::copy(test, folder.join(nova_app_manifest::PROGRAM))?;
+    package::seal(&folder, &SecretKey::new(&[1; 32]))?;
+    create_with_desktop(directory, programs, "prova-condivisione")
+}
 
 /// Cartella pubblicata dal server di prova.
 pub(crate) fn repository_path(directory: &Path) -> PathBuf {

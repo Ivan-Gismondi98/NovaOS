@@ -1,29 +1,38 @@
 //! Accesso dei programmi al servizio grafico.
 //!
-//! [`Display`] è il canale di un programma e [`Window`] una sua finestra. [`Control`] appartiene a chi
-//! avvia i programmi e crea i canali da consegnare loro.
+//! Un programma riceve all'avvio un ingresso, [`Door`], da cui ottiene il proprio canale, [`Display`], e
+//! apre le finestre, [`Window`]. Se il servizio grafico si interrompe il canale si chiude: dall'ingresso ne
+//! ottiene un altro, e con [`Window::reopen`] ritrova le finestre.
+//!
+//! [`Control`] appartiene a chi avvia i programmi e crea i canali da consegnare loro. Dall'altra parte di ogni
+//! ingresso c'è chi lo ha avviato, che risponde con [`answer_door`].
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod sharing;
 mod window;
 
 use core::time::Duration;
 
-use nova_display_protocol::control::{self, reply};
+use nova_display_protocol::control::{self, RENEW, reply};
 use nova_display_protocol::{EVENTS, Event, MAX_REQUEST_LENGTH, PROTOCOL, Request, decode_events};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
 
-pub use nova_display_protocol::control::Access;
+pub use nova_display_protocol::control::{Access, Program, Rights as ProgramRights};
 pub use nova_display_protocol::{
-    Area, Button, Configuration, Cursor, EventKind, Image, Modifiers, Phase, Point, SERVICE, Scale,
-    Size, Title, WindowId,
+    Area, Button, Configuration, Cursor, Denial, EventKind, Image, MAX_CLIPBOARD, Modifiers,
+    Operation, Phase, Point, SERVICE, Scale, Size, Title, WindowId,
 };
+pub use sharing::{Capture, Clipboard};
 pub use window::Window;
 
 /// Un servizio bloccato viene sostituito prima, e il canale si chiude.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
+/// Chi risponde a un ingresso può dover attendere il servizio.
+const DOOR_TIMEOUT: Option<Duration> = Some(Duration::from_secs(90));
+const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Byte di un messaggio di eventi, al massimo.
 pub const EVENTS_LENGTH: usize = 1024;
 
@@ -36,6 +45,8 @@ pub enum Error {
     Full,
     /// Memoria esaurita.
     Memory,
+    /// Il servizio grafico non esiste o è stato abbandonato.
+    Unavailable,
 }
 
 impl From<CallError> for Error {
@@ -98,9 +109,12 @@ impl Control {
         access: Access,
         timeout: Option<Duration>,
     ) -> Result<(), CallError> {
+        let mut data = [0; control::MAX_LENGTH];
+        let (kind, length) = access.encode(&mut data);
         let mut message = Message {
             protocol: control::PROTOCOL,
-            kind: access.kind(),
+            kind,
+            data: &data[..length],
             ..Message::default()
         };
         self.0.send(&mut message, timeout)
@@ -111,12 +125,60 @@ impl Control {
         &self,
         timeout: Option<Duration>,
     ) -> Result<Result<Channel, Error>, CallError> {
-        let received = self.0.receive(&mut [], timeout)?;
-        let [channel, ..] = received.handles;
-        Ok(match (received.protocol, received.kind, channel) {
-            (control::PROTOCOL, reply::SHARED, Some(channel)) => Ok(Channel(channel)),
-            (control::PROTOCOL, reply::FULL, _) => Err(Error::Full),
-            _ => Err(Error::Closed),
-        })
+        receive_channel(&self.0, timeout)
     }
+}
+
+fn receive_channel(
+    channel: &Channel,
+    timeout: Option<Duration>,
+) -> Result<Result<Channel, Error>, CallError> {
+    let received = channel.receive(&mut [], timeout)?;
+    let [channel, ..] = received.handles;
+    Ok(match (received.protocol, received.kind, channel) {
+        (control::PROTOCOL, reply::SHARED, Some(channel)) => Ok(Channel(channel)),
+        (control::PROTOCOL, reply::FULL, _) => Err(Error::Full),
+        (control::PROTOCOL, reply::UNAVAILABLE, _) => Err(Error::Unavailable),
+        _ => Err(Error::Closed),
+    })
+}
+
+/// Ingresso al servizio grafico, valido anche dopo una sua interruzione.
+#[derive(Debug)]
+pub struct Door(pub Channel);
+
+impl Door {
+    /// Ottiene un nuovo canale, con i diritti stabiliti da chi ha avviato il programma. Il servizio può dover
+    /// ripartire, quindi l'attesa può durare qualche secondo.
+    pub fn open(&self) -> Result<Channel, Error> {
+        let mut message = Message {
+            protocol: control::PROTOCOL,
+            kind: RENEW,
+            ..Message::default()
+        };
+        self.0.send(&mut message, DOOR_TIMEOUT)?;
+        receive_channel(&self.0, DOOR_TIMEOUT)?
+    }
+}
+
+/// Risponde a una richiesta di [`Door::open`] già arrivata, con ciò che restituisce `open`. Falso se l'ingresso
+/// non serve più: il programma lo ha chiuso o non segue il protocollo.
+pub fn answer_door(door: &Channel, open: impl FnOnce() -> Result<Channel, Error>) -> bool {
+    match door.receive(&mut [], NOW) {
+        Err(CallError::TimedOut) => return true,
+        Ok(received) if (received.protocol, received.kind) == (control::PROTOCOL, RENEW) => {}
+        _ => return false,
+    }
+    let (kind, channel) = match open() {
+        Ok(channel) => (reply::SHARED, Some(channel.0)),
+        Err(Error::Full) => (reply::FULL, None),
+        Err(_) => (reply::UNAVAILABLE, None),
+    };
+    let mut message = Message {
+        protocol: control::PROTOCOL,
+        kind,
+        data: &[],
+        handles: [channel, None, None, None],
+    };
+    door.send(&mut message, NOW).is_ok()
 }

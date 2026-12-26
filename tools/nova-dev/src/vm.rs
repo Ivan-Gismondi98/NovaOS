@@ -12,8 +12,8 @@ use crate::check::{Check, Function};
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Scenario};
 use crate::{
-    Error, disk, input, installed, interaction, linux, network, qmp, screen, sound, std_library,
-    volume, windows,
+    Error, disk, input, installed, interaction, linux, network, qmp, screen, sharing, sound,
+    std_library, volume, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -88,6 +88,10 @@ pub(crate) fn boot(
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-interazione")?;
             interaction::prepare(&work_dir.0)?;
         }
+        Devices::Sharing { .. } => {
+            volume::create_sharing(&work_dir.0, &std_library::programs()?)?;
+            sharing::prepare(&work_dir.0)?;
+        }
         Devices::Repository => {
             volume::create_repository(&work_dir.0, &std_library::programs()?)?;
         }
@@ -125,6 +129,8 @@ pub(crate) fn boot(
         Devices::Inputs => Some(input::check),
         Devices::Windows => Some(windows::check),
         Devices::Interaction => Some(interaction::check),
+        Devices::Sharing { has_card: true } => Some(sharing::check),
+        Devices::Sharing { has_card: false } => Some(sharing::check_firmware),
         Devices::Disks => Some(disk::slow_down),
         _ => None,
     };
@@ -366,7 +372,11 @@ fn qemu_args(
     let needs_memory = image.is_some_and(|(_, scenario)| {
         matches!(
             scenario.devices,
-            Devices::Graphics | Devices::Windows | Devices::Interaction | Devices::LinuxTools(_)
+            Devices::Graphics
+                | Devices::Windows
+                | Devices::Interaction
+                | Devices::Sharing { .. }
+                | Devices::LinuxTools(_)
         )
     });
     args.extend(["-m", if needs_memory { "512" } else { "256" }].map(OsString::from));
@@ -428,6 +438,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Packages
             | Devices::Windows
             | Devices::Interaction
+            | Devices::Sharing { .. }
             | Devices::Applications
             | Devices::LinuxApplications
             | Devices::LinuxTools(_)
@@ -500,6 +511,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Packages
         | Devices::Windows
         | Devices::Interaction
+        | Devices::Sharing { .. }
         | Devices::Applications
         | Devices::LinuxApplications
         | Devices::LinuxTools(_)
@@ -534,20 +546,27 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             }
         }
     }
-    if matches!(devices, Devices::Windows | Devices::Interaction) {
-        add("-device", port(9));
-        add(
-            "-device",
-            format!(
-                "virtio-gpu-pci,{isolated},bus=port9,id={},xres=1280,yres=800",
-                screen::CARD
-            ),
-        );
+    let has_firmware_screen = devices == Devices::Sharing { has_card: false };
+    let is_used = matches!(devices, Devices::Interaction | Devices::Sharing { .. });
+    if is_used || devices == Devices::Windows {
+        let card = screen::CARD;
+        if has_firmware_screen {
+            add("-device", format!("VGA,id={card}"));
+        } else {
+            add("-device", port(9));
+            add(
+                "-device",
+                format!("virtio-gpu-pci,{isolated},bus=port9,id={card},xres=1280,yres=800"),
+            );
+        }
         let control = option_value(&qmp::path(directory))?;
         add("-qmp", format!("unix:{control},server=on,wait=off"));
     }
-    if devices == Devices::Interaction {
+    if is_used {
         for (index, kind) in (10..).zip(["keyboard", "mouse", "multitouch"]) {
+            if kind == "multitouch" && devices != Devices::Interaction {
+                continue;
+            }
             add("-device", port(index));
             let mut device = format!("virtio-{kind}-pci,{isolated},bus=port{index}");
             if kind == "mouse" {

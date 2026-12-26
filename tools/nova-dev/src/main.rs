@@ -18,6 +18,7 @@ mod qmp;
 mod repository;
 mod scenario;
 mod screen;
+mod sharing;
 mod sound;
 mod std_library;
 mod vm;

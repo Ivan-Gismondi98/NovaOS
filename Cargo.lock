@@ -351,6 +351,7 @@ dependencies = [
  "nova-app-manifest",
  "nova-app-protocol",
  "nova-audio-client",
+ "nova-display-client",
  "nova-launcher",
  "nova-net-client",
  "nova-permissions-client",
@@ -700,6 +701,7 @@ version = "0.0.0"
 dependencies = [
  "nova-app-manifest",
  "nova-audio-client",
+ "nova-display-client",
  "nova-net-client",
  "nova-package",
  "nova-permissions",
@@ -1056,6 +1058,7 @@ version = "0.0.0"
 dependencies = [
  "nova-app-manager",
  "nova-audio-client",
+ "nova-display-client",
  "nova-identity-client",
  "nova-net-client",
  "nova-package-client",
@@ -1283,9 +1286,13 @@ version = "0.0.0"
 name = "nova-windows-test"
 version = "0.0.0"
 dependencies = [
+ "nova-app-client",
  "nova-display-client",
  "nova-display-protocol",
+ "nova-identity-client",
+ "nova-permissions",
  "nova-rt",
+ "nova-supervision",
 ]
 
 [[package]]

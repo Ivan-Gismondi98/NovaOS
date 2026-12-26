@@ -2,11 +2,13 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use nova_display_protocol::control::Program;
 use nova_display_protocol::{Area, Event, EventKind, Point, Refusal, Request, Size, WindowId};
 
 use crate::geometry::{screen_near, screen_of, sides};
 use crate::input::{Pointer, Touch};
 use crate::outbox::{MAX_WAITING, Outbox};
+use crate::sharing::Sharing;
 use crate::window::{Misuse, Released};
 use crate::{Bounds, ClientId, Edges, MemoryId, Screen, Style, Window, WindowKey};
 
@@ -42,8 +44,9 @@ pub struct Changed {
     pub areas: Vec<Area>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Client {
+    program: Program,
     outbox: Outbox,
     /// Istante dell'ultimo controllo senza risposta.
     pinged: Option<Duration>,
@@ -61,6 +64,7 @@ pub struct WindowManager {
     pub(crate) keys: Vec<u16>,
     pub(crate) pointer: Pointer,
     pub(crate) touch: Touch,
+    pub(crate) sharing: Sharing,
     disconnected: Vec<ClientId>,
     /// Ultimo numero assegnato a un programma o a una memoria.
     last_number: u64,
@@ -80,6 +84,7 @@ impl WindowManager {
             keys: Vec::new(),
             pointer: Pointer::default(),
             touch: Touch::default(),
+            sharing: Sharing::default(),
             disconnected: Vec::new(),
             last_number: 0,
             now: Duration::ZERO,
@@ -93,18 +98,28 @@ impl WindowManager {
     }
 
     /// `None` se i programmi sono già [`MAX_CLIENTS`].
-    pub fn connect(&mut self) -> Option<ClientId> {
+    pub fn connect(&mut self, program: Program) -> Option<ClientId> {
         if self.clients.len() >= MAX_CLIENTS {
             return None;
         }
         let client = ClientId(self.number());
-        self.clients.insert(client, Client::default());
+        let new = Client {
+            program,
+            outbox: Outbox::default(),
+            pinged: None,
+        };
+        self.clients.insert(client, new);
         Some(client)
+    }
+
+    pub(crate) fn program(&self, client: ClientId) -> Option<&Program> {
+        self.clients.get(&client).map(|client| &client.program)
     }
 
     /// Il programma è terminato oppure ha violato il protocollo.
     pub fn disconnect(&mut self, client: ClientId) {
         self.clients.remove(&client);
+        self.sharing.disconnect(client);
         let mut keys = self.windows_of(client);
         // Dalla più lontana, così il focus non passa da una all'altra.
         for key in keys.drain(..) {
@@ -120,7 +135,8 @@ impl WindowManager {
             .collect()
     }
 
-    /// Esegue una richiesta. [`Request::Attach`] passa da [`Self::attach`].
+    /// Esegue una richiesta. Quelle con una memoria passano da [`Self::attach`], [`Self::copy`],
+    /// [`Self::paste`] e [`Self::request_capture`].
     pub fn request(&mut self, client: ClientId, request: &Request) -> Result<(), Violation> {
         if !self.clients.contains_key(&client) {
             return Ok(());
@@ -171,7 +187,9 @@ impl WindowManager {
                     self.configure(key);
                 }
             }
-            Request::Attach(..) => return Err(Violation),
+            Request::Attach(..) | Request::Copy(_) | Request::Paste | Request::Capture(_) => {
+                return Err(Violation);
+            }
             Request::Present(window, image, ref damage) => {
                 let key = key(window);
                 if let Some(window) = self.window_mut(key)
@@ -195,7 +213,7 @@ impl WindowManager {
     }
 
     /// Un programma che continua a chiedere senza leggere le risposte non deve occupare altra memoria.
-    fn check_backlog(&self, client: ClientId) -> Result<(), Violation> {
+    pub(crate) fn check_backlog(&self, client: ClientId) -> Result<(), Violation> {
         match self.clients.get(&client) {
             Some(client) if client.outbox.length() > MAX_BACKLOG => Err(Violation),
             _ => Ok(()),
@@ -637,7 +655,7 @@ impl WindowManager {
         );
     }
 
-    fn send(&mut self, window: WindowKey, kind: EventKind) {
+    pub(crate) fn send(&mut self, window: WindowKey, kind: EventKind) {
         if let Some(client) = self.clients.get_mut(&window.client) {
             client.outbox.push(Event {
                 window: window.window,

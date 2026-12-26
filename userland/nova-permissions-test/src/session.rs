@@ -137,6 +137,7 @@ impl Session {
             Some(secrets),
             Some(&self.network),
             Some(audio),
+            None,
         )
         .unwrap();
         let status = command

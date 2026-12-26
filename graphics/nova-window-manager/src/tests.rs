@@ -7,9 +7,10 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use nova_display_protocol::control::{Program as Access, Rights};
 use nova_display_protocol::{
-    Button, Configuration, Cursor, Damage, EventKind, Image, Images, Layout, MAX_EVENTS, Modifiers,
-    Phase, Point, Refusal, Request, Scale, Size, Title, WindowId,
+    Button, Configuration, Cursor, Damage, Denial, EventKind, Image, Images, Layout, MAX_EVENTS,
+    Modifiers, Operation, Phase, Point, Refusal, Request, Scale, Size, Title, WindowId,
 };
 
 use crate::*;
@@ -61,9 +62,24 @@ struct Program {
 }
 
 impl Program {
+    fn with(manager: &mut WindowManager, name: &str, can_capture: bool, can_paste: bool) -> Self {
+        let rights = Rights {
+            can_capture,
+            can_paste,
+        };
+        let access = Access {
+            rights,
+            ..Access::new(name)
+        };
+        Self {
+            client: manager.connect(access).unwrap(),
+            received: Vec::new(),
+        }
+    }
+
     fn new(manager: &mut WindowManager) -> Self {
         Self {
-            client: manager.connect().unwrap(),
+            client: manager.connect(Access::new("Prova")).unwrap(),
             received: Vec::new(),
         }
     }
@@ -332,7 +348,9 @@ fn the_number_of_windows_is_limited() {
     };
     assert_eq!(refused(&mut programs[0], &mut manager), 1);
     assert_eq!(refused(&mut programs[2], &mut manager), 33);
-    let rest = (0..MAX_CLIENTS).filter_map(|_| manager.connect()).count();
+    let rest = (0..MAX_CLIENTS)
+        .filter_map(|_| manager.connect(Access::new("")))
+        .count();
     assert_eq!(rest, MAX_CLIENTS - 3);
 }
 
@@ -1004,4 +1022,108 @@ fn a_removed_mouse_does_not_click() {
     manager.pointer_moved(at(start.x + 300, start.y - 20), NOW);
     let window = manager.window(program.key(1)).unwrap();
     assert_eq!(window.normal_bounds().x, start.x + 50);
+}
+
+fn denied(operation: Operation, denial: Denial) -> Vec<EventKind> {
+    vec![EventKind::Denied(operation, denial)]
+}
+
+#[test]
+fn only_a_permitted_program_in_use_reads_the_clipboard() {
+    let mut manager = manager();
+    let mut writer = Program::with(&mut manager, "Note", false, false);
+    let mut reader = Program::with(&mut manager, "Editor", false, true);
+    let mut spy = Program::with(&mut manager, "Gioco", true, false);
+    for program in [&mut writer, &mut reader, &mut spy] {
+        program.show(&mut manager, 1);
+        program.read(&mut manager);
+        program.received.clear();
+    }
+    let paste = |manager: &mut WindowManager, program: &Program| {
+        let mut found = None;
+        let result = manager.paste(program.client, |text| found = Some(text.to_vec()));
+        assert_eq!(result, Ok(()));
+        found
+    };
+
+    // Chi non è in uso non cambia gli appunti, e la sua memoria non si legge nemmeno.
+    let copied = manager.copy(writer.client, || panic!("memoria letta"));
+    assert_eq!(copied, Ok(()));
+    let expected = denied(Operation::Copy, Denial::Focus);
+    assert_eq!(writer.take(&mut manager, 0), expected);
+
+    manager.focus(writer.key(1));
+    manager.copy(writer.client, || "però".into()).unwrap();
+    // Ciò che ha copiato da sé lo legge anche senza permesso.
+    assert_eq!(paste(&mut manager, &writer), Some("però".into()));
+    assert_eq!(writer.take(&mut manager, 0), [EventKind::Pasted(5)]);
+
+    // Il permesso non basta senza il focus, né il focus senza il permesso.
+    assert_eq!(paste(&mut manager, &reader), None);
+    let expected = denied(Operation::Paste, Denial::Focus);
+    assert_eq!(reader.take(&mut manager, 0), expected);
+    manager.focus(spy.key(1));
+    assert_eq!(paste(&mut manager, &spy), None);
+    let expected = denied(Operation::Paste, Denial::Permission);
+    assert_eq!(spy.take(&mut manager, 0), expected);
+
+    // Il testo resta quando chi l'ha copiato finisce.
+    manager.disconnect(writer.client);
+    manager.focus(reader.key(1));
+    assert_eq!(paste(&mut manager, &reader), Some("però".into()));
+    assert_eq!(reader.take(&mut manager, 0), [EventKind::Pasted(5)]);
+    let wrong = manager.copy(reader.client, || vec![0xff]);
+    assert_eq!(wrong, Err(Violation));
+    manager.clear_clipboard();
+    assert_eq!(paste(&mut manager, &reader), Some(Vec::new()));
+}
+
+#[test]
+fn the_user_sees_who_reads_the_screen() {
+    let mut manager = manager();
+    let mut spy = Program::with(&mut manager, "Gioco", false, true);
+    let mut recorder = Program::with(&mut manager, "Registratore", true, false);
+    assert_eq!(manager.request_capture(spy.client, 0), Ok(false));
+    let expected = denied(Operation::Capture, Denial::Permission);
+    assert_eq!(spy.take(&mut manager, 0), expected);
+    assert_eq!(manager.request_capture(recorder.client, 2), Ok(false));
+    let expected = denied(Operation::Capture, Denial::Screen);
+    assert_eq!(recorder.take(&mut manager, 0), expected);
+    assert_eq!(manager.next_capture(), None);
+
+    assert_eq!(manager.request_capture(recorder.client, 1), Ok(true));
+    // Una alla volta.
+    let again = manager.request_capture(recorder.client, 1);
+    assert_eq!(again, Err(Violation));
+    assert_eq!(manager.next_capture(), Some((recorder.client, 1)));
+    assert_eq!(manager.readers(NOW).count(), 0);
+    let image = size(2560, 1440);
+    manager.captured(recorder.client, Some(image), NOW);
+    let events = recorder.take(&mut manager, 0);
+    assert_eq!(events, [EventKind::Captured(image)]);
+    assert_eq!(manager.next_capture(), None);
+
+    // L'avviso resta anche se il programma è già finito.
+    manager.disconnect(recorder.client);
+    let readers = |manager: &WindowManager, time| manager.readers(time).count();
+    assert_eq!(manager.readers(NOW).next(), Some("Registratore"));
+    let end = NOW + NOTICE_TIME;
+    assert_eq!(manager.next_reader_end(NOW), Some(end));
+    assert_eq!(readers(&manager, end), 0);
+    assert_eq!(manager.next_reader_end(end), None);
+}
+
+#[test]
+fn a_finished_program_does_not_wait_for_the_screen() {
+    let mut manager = manager();
+    let first = Program::with(&mut manager, "Primo", true, false);
+    let second = Program::with(&mut manager, "Secondo", true, false);
+    for program in [&first, &second] {
+        assert_eq!(manager.request_capture(program.client, 0), Ok(true));
+    }
+    manager.disconnect(first.client);
+    assert_eq!(manager.next_capture(), Some((second.client, 0)));
+    // Lo schermo è stato scollegato nel frattempo.
+    manager.captured(second.client, None, NOW);
+    assert_eq!(manager.readers(NOW).count(), 0);
 }

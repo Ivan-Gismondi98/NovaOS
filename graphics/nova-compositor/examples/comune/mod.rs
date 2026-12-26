@@ -8,9 +8,10 @@ use std::error::Error;
 use std::path::Path;
 use std::time::Duration;
 
-use nova_compositor::{Canvas, Contents, Output, Wallpaper, arrange, style};
+use nova_compositor::{Canvas, Contents, Output, Wallpaper, arrange, draw_cursor, style};
+use nova_display_protocol::control::Program;
 use nova_display_protocol::{
-    Area, Damage, EventKind, Image, Layout, Request, Size, Title, WindowId,
+    Area, Cursor, Damage, EventKind, Image, Layout, Request, Scale, Size, Title, WindowId,
 };
 use nova_renderer::VelloEngine;
 use nova_theme::{MinuteOfDay, Preferences, themes};
@@ -84,7 +85,17 @@ impl Desk {
         title: &str,
         images: [Pixel; 2],
     ) -> Outcome<ClientId> {
-        let client = self.windows.connect().ok_or("troppi programmi")?;
+        let client = self.ask(size, title)?;
+        self.answer(client, images)?;
+        Ok(client)
+    }
+
+    /// Chiede una finestra, che compare solo dopo [`Self::answer`].
+    pub(crate) fn ask(&mut self, size: (u32, u32), title: &str) -> Outcome<ClientId> {
+        let client = self
+            .windows
+            .connect(Program::new(title))
+            .ok_or("troppi programmi")?;
         let open = Request::Open {
             window: WINDOW,
             size: Size::new(size.0, size.1).ok_or("dimensioni")?,
@@ -92,8 +103,25 @@ impl Desk {
             title: Title::new(title),
         };
         self.request(client, &open)?;
-        self.answer(client, images)?;
         Ok(client)
+    }
+
+    pub(crate) fn close(&mut self, client: ClientId) {
+        self.windows.disconnect(client);
+    }
+
+    /// Mostra il puntatore in una posizione, o lo toglie.
+    pub(crate) fn set_pointer(&mut self, position: Option<(i32, i32)>) -> Outcome {
+        let scale = Scale::new(100).ok_or("ingrandimento")?;
+        let image = draw_cursor(Cursor::Arrow, scale, &mut self.painter)?.ok_or("puntatore")?;
+        self.canvas
+            .set_cursor(position.map(|position| (&image, position)));
+        Ok(())
+    }
+
+    pub(crate) fn set_notice(&mut self, text: Option<&str>) -> Outcome {
+        self.canvas.set_notice(text, &mut self.painter)?;
+        Ok(())
     }
 
     /// Risponde alle dimensioni assegnate a una finestra.

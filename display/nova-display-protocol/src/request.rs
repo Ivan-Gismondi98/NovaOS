@@ -98,13 +98,26 @@ pub enum Request {
     SetCursor(WindowId, Cursor),
     /// Risponde a [`crate::EventKind::Ping`].
     Pong,
+    /// Mette negli appunti un testo UTF-8, lungo questi byte. Handle: la memoria condivisa che lo
+    /// contiene, leggibile. Vale solo se l'utente sta usando una finestra del programma.
+    Copy(u32),
+    /// Legge gli appunti. Handle: la memoria condivisa in cui scriverli. Effetto:
+    /// [`crate::EventKind::Pasted`]. Vale solo se l'utente sta usando una finestra del programma.
+    Paste,
+    /// Legge ciò che mostra uno schermo, a partire da zero. Handle: la memoria condivisa in cui scriverlo,
+    /// una riga dopo l'altra. Effetto: [`crate::EventKind::Captured`], che va atteso prima di chiedere
+    /// un'altra immagine.
+    Capture(u32),
 }
 
 impl Request {
     /// Handle che accompagnano la richiesta.
     #[must_use]
     pub fn handles(&self) -> usize {
-        usize::from(matches!(self, Self::Attach(..)))
+        usize::from(matches!(
+            self,
+            Self::Attach(..) | Self::Copy(_) | Self::Paste | Self::Capture(_)
+        ))
     }
 
     /// Restituisce il tipo del messaggio e la lunghezza dei dati, scritti all'inizio di `data`.
@@ -160,14 +173,27 @@ impl Request {
                 7
             }
             Self::Pong => 8,
+            Self::Copy(length) => {
+                put(&length.to_le_bytes());
+                9
+            }
+            Self::Paste => 10,
+            Self::Capture(screen) => {
+                put(&screen.to_le_bytes());
+                11
+            }
         };
         (kind, length)
     }
 
     #[must_use]
     pub fn decode(kind: u32, data: &[u8]) -> Option<Self> {
-        if kind == 8 {
-            return data.is_empty().then_some(Self::Pong);
+        match (kind, data) {
+            (8, []) => return Some(Self::Pong),
+            (10, []) => return Some(Self::Paste),
+            (9, &[a, b, c, d]) => return Some(Self::Copy(u32::from_le_bytes([a, b, c, d]))),
+            (11, &[a, b, c, d]) => return Some(Self::Capture(u32::from_le_bytes([a, b, c, d]))),
+            _ => {}
         }
         let window = WindowId(word(data, 0)?);
         let rest = &data[4..];
@@ -230,7 +256,7 @@ mod tests {
         }
     }
 
-    fn requests() -> [Request; 11] {
+    fn requests() -> [Request; 14] {
         let longest = str::from_utf8(&[b'z'; Title::MAX_LENGTH]).unwrap();
         let open = |title| Request::Open {
             window: WINDOW,
@@ -258,6 +284,9 @@ mod tests {
             Request::Present(WINDOW, Image::Second, Damage::new(&[area(1)], image)),
             Request::SetCursor(WINDOW, Cursor::Hidden),
             Request::Pong,
+            Request::Copy(u32::MAX),
+            Request::Paste,
+            Request::Capture(1),
         ]
     }
 
@@ -297,7 +326,7 @@ mod tests {
                     (state >> 16) as u8
                 };
             }
-            let _ = Request::decode(round as u32 % 10, &data[..round % data.len()]);
+            let _ = Request::decode(round as u32 % 13, &data[..round % data.len()]);
         }
     }
 
@@ -306,7 +335,10 @@ mod tests {
         let zero_size = [0; 12];
         for (kind, data) in [
             (0, &[0; 4][..]),
-            (9, &[0; 4]),
+            (12, &[0; 4]),
+            (9, &[0; 5]),
+            (10, &[0]),
+            (11, &[0; 3]),
             (2, &[0; 5]),
             (2, &[0; 3]),
             (4, &zero_size),
