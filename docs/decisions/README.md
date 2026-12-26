@@ -178,3 +178,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0045](0045-schede-audio.md) | Schede audio | Approvata per delega, da rivedere |
 | [0046](0046-servizio-audio.md) | Servizio audio | Approvata per delega, da rivedere |
 | [0047](0047-permessi-audio.md) | Audio delle applicazioni | Approvata per delega, da rivedere |
+| [0048](0048-finestre.md) | Finestre e protocollo del servizio grafico | Scelte principali approvate, dettagli proposti |

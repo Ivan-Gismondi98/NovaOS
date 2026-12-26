@@ -1,0 +1,332 @@
+use crate::{Area, Image, Size, Title, WindowId, word};
+
+/// Zone di un [`Damage`], al massimo.
+pub const MAX_AREAS: usize = 16;
+/// Byte di una richiesta, al massimo.
+pub const MAX_REQUEST_LENGTH: usize = 4 + 2 * Size::LENGTH + Title::MAX_LENGTH;
+
+const _: () = assert!(5 + MAX_AREAS * Area::LENGTH <= MAX_REQUEST_LENGTH);
+
+/// Forma del puntatore sopra una finestra.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cursor {
+    #[default]
+    Arrow,
+    /// Sopra un testo.
+    Text,
+    /// Sopra un collegamento.
+    Hand,
+    Wait,
+    Forbidden,
+    ResizeHorizontal,
+    ResizeVertical,
+    /// Dall'angolo in alto a sinistra a quello in basso a destra.
+    ResizeFalling,
+    /// Dall'angolo in basso a sinistra a quello in alto a destra.
+    ResizeRising,
+    Hidden,
+}
+
+impl Cursor {
+    pub const ALL: [Self; 10] = [
+        Self::Arrow,
+        Self::Text,
+        Self::Hand,
+        Self::Wait,
+        Self::Forbidden,
+        Self::ResizeHorizontal,
+        Self::ResizeVertical,
+        Self::ResizeFalling,
+        Self::ResizeRising,
+        Self::Hidden,
+    ];
+}
+
+/// Zone cambiate rispetto all'ultima immagine presentata.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Damage {
+    /// `None` dopo la prima zona assente.
+    areas: [Option<Area>; MAX_AREAS],
+}
+
+impl Damage {
+    /// Tutta l'immagine, se le zone sono più di [`MAX_AREAS`].
+    #[must_use]
+    pub fn new(areas: &[Area], image: Size) -> Self {
+        let mut damage = Self {
+            areas: [None; MAX_AREAS],
+        };
+        if areas.len() > MAX_AREAS {
+            damage.areas[0] = Some(Area::whole(image));
+        } else {
+            for (target, area) in damage.areas.iter_mut().zip(areas) {
+                *target = Some(*area);
+            }
+        }
+        damage
+    }
+
+    /// Le zone possono uscire dall'immagine: vedere [`Area::within`].
+    pub fn areas(&self) -> impl Iterator<Item = Area> + '_ {
+        self.areas.iter().flatten().copied()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// Chiede una finestra. Effetto: [`crate::EventKind::Configured`], oppure
+    /// [`crate::EventKind::Refused`].
+    Open {
+        window: WindowId,
+        /// Dimensioni preferite del contenuto, in punti.
+        size: Size,
+        /// Sotto queste dimensioni la finestra non si rimpicciolisce.
+        minimum: Size,
+        title: Title,
+    },
+    /// Chiude la finestra. Possono ancora arrivare eventi già inviati.
+    Close(WindowId),
+    SetTitle(WindowId, Title),
+    /// Chiede altre dimensioni. Il servizio può non accettarle.
+    Resize(WindowId, Size),
+    /// Consegna la memoria per la configurazione con questo numero. Handle: la memoria condivisa,
+    /// leggibile.
+    Attach(WindowId, u32),
+    /// Mostra un'immagine dell'ultima memoria consegnata. Effetto: [`crate::EventKind::Shown`], quando è
+    /// sullo schermo; se un'altra la sostituisce prima, solo [`crate::EventKind::Released`].
+    Present(WindowId, Image, Damage),
+    SetCursor(WindowId, Cursor),
+    /// Risponde a [`crate::EventKind::Ping`].
+    Pong,
+}
+
+impl Request {
+    /// Handle che accompagnano la richiesta.
+    #[must_use]
+    pub fn handles(&self) -> usize {
+        usize::from(matches!(self, Self::Attach(..)))
+    }
+
+    /// Restituisce il tipo del messaggio e la lunghezza dei dati, scritti all'inizio di `data`.
+    pub fn encode(&self, data: &mut [u8; MAX_REQUEST_LENGTH]) -> (u32, usize) {
+        let mut length = 0;
+        let mut put = |bytes: &[u8]| {
+            data[length..length + bytes.len()].copy_from_slice(bytes);
+            length += bytes.len();
+        };
+        let kind = match self {
+            Self::Open {
+                window,
+                size,
+                minimum,
+                title,
+            } => {
+                put(&window.0.to_le_bytes());
+                put(&size.encode());
+                put(&minimum.encode());
+                put(title.as_bytes());
+                1
+            }
+            Self::Close(window) => {
+                put(&window.0.to_le_bytes());
+                2
+            }
+            Self::SetTitle(window, title) => {
+                put(&window.0.to_le_bytes());
+                put(title.as_bytes());
+                3
+            }
+            Self::Resize(window, size) => {
+                put(&window.0.to_le_bytes());
+                put(&size.encode());
+                4
+            }
+            Self::Attach(window, configuration) => {
+                put(&window.0.to_le_bytes());
+                put(&configuration.to_le_bytes());
+                5
+            }
+            Self::Present(window, image, damage) => {
+                put(&window.0.to_le_bytes());
+                put(&[*image as u8]);
+                for area in damage.areas() {
+                    put(&area.encode());
+                }
+                6
+            }
+            Self::SetCursor(window, cursor) => {
+                put(&window.0.to_le_bytes());
+                put(&[*cursor as u8]);
+                7
+            }
+            Self::Pong => 8,
+        };
+        (kind, length)
+    }
+
+    #[must_use]
+    pub fn decode(kind: u32, data: &[u8]) -> Option<Self> {
+        if kind == 8 {
+            return data.is_empty().then_some(Self::Pong);
+        }
+        let window = WindowId(word(data, 0)?);
+        let rest = &data[4..];
+        match (kind, rest) {
+            (1, _) => Some(Self::Open {
+                window,
+                size: Size::decode(rest)?,
+                minimum: Size::decode(rest.get(Size::LENGTH..)?)?,
+                title: Title::decode(rest.get(2 * Size::LENGTH..)?)?,
+            }),
+            (2, []) => Some(Self::Close(window)),
+            (3, _) => Some(Self::SetTitle(window, Title::decode(rest)?)),
+            (4, _) if rest.len() == Size::LENGTH => Some(Self::Resize(window, Size::decode(rest)?)),
+            (5, _) if rest.len() == 4 => Some(Self::Attach(window, word(rest, 0)?)),
+            (6, [image, areas @ ..]) => Some(Self::Present(
+                window,
+                Image::decode(*image)?,
+                decode_damage(areas)?,
+            )),
+            (7, &[code]) => {
+                let cursor = Cursor::ALL
+                    .into_iter()
+                    .find(|cursor| *cursor as u8 == code)?;
+                Some(Self::SetCursor(window, cursor))
+            }
+            _ => None,
+        }
+    }
+}
+
+fn decode_damage(data: &[u8]) -> Option<Damage> {
+    let (chunks, rest) = data.as_chunks();
+    if !rest.is_empty() || chunks.len() > MAX_AREAS {
+        return None;
+    }
+    let mut damage = Damage {
+        areas: [None; MAX_AREAS],
+    };
+    for (target, chunk) in damage.areas.iter_mut().zip(chunks) {
+        *target = Some(Area::decode(chunk)?);
+    }
+    Some(damage)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WINDOW: WindowId = WindowId(0x0102_0304);
+
+    fn size(width: u32, height: u32) -> Size {
+        Size::new(width, height).unwrap()
+    }
+
+    fn area(x: u32) -> Area {
+        Area {
+            x,
+            y: 2,
+            size: size(3, 4),
+        }
+    }
+
+    fn requests() -> [Request; 11] {
+        let longest = str::from_utf8(&[b'z'; Title::MAX_LENGTH]).unwrap();
+        let open = |title| Request::Open {
+            window: WINDOW,
+            size: size(640, 480),
+            minimum: size(200, 100),
+            title: Title::new(title),
+        };
+        let image = size(100, 100);
+        [
+            open(longest),
+            open(""),
+            Request::Close(WINDOW),
+            Request::SetTitle(WINDOW, Title::new("Perché no")),
+            Request::Resize(WINDOW, size(1, 8192)),
+            Request::Attach(WINDOW, u32::MAX),
+            Request::Present(WINDOW, Image::First, Damage::new(&[], image)),
+            Request::Present(
+                WINDOW,
+                Image::Second,
+                Damage::new(
+                    &core::array::from_fn::<_, MAX_AREAS, _>(|x| area(x as u32)),
+                    image,
+                ),
+            ),
+            Request::Present(WINDOW, Image::Second, Damage::new(&[area(1)], image)),
+            Request::SetCursor(WINDOW, Cursor::Hidden),
+            Request::Pong,
+        ]
+    }
+
+    #[test]
+    fn requests_survive_the_round_trip() {
+        for request in requests() {
+            let mut data = [0; MAX_REQUEST_LENGTH];
+            let (kind, length) = request.encode(&mut data);
+            assert_eq!(Request::decode(kind, &data[..length]), Some(request));
+        }
+    }
+
+    #[test]
+    fn truncated_and_random_requests_never_panic() {
+        for request in requests() {
+            let mut data = [0; MAX_REQUEST_LENGTH];
+            let (kind, length) = request.encode(&mut data);
+            for end in 0..length {
+                // Un titolo più corto è valido, una lunghezza fissa no.
+                if let Some(decoded) = Request::decode(kind, &data[..end]) {
+                    assert!(matches!(
+                        decoded,
+                        Request::Open { .. } | Request::SetTitle(..) | Request::Present(..)
+                    ));
+                }
+            }
+        }
+        let mut state = 1_u32;
+        let mut data = [0; MAX_REQUEST_LENGTH];
+        for round in 0..20_000_usize {
+            for byte in &mut data {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                // Molti zeri, così anche i valori piccoli sono frequenti.
+                *byte = if state >> 31 == 0 {
+                    0
+                } else {
+                    (state >> 16) as u8
+                };
+            }
+            let _ = Request::decode(round as u32 % 10, &data[..round % data.len()]);
+        }
+    }
+
+    #[test]
+    fn wrong_requests_are_refused() {
+        let zero_size = [0; 12];
+        for (kind, data) in [
+            (0, &[0; 4][..]),
+            (9, &[0; 4]),
+            (2, &[0; 5]),
+            (2, &[0; 3]),
+            (4, &zero_size),
+            (5, &[0; 9]),
+            (6, &[0, 0, 0, 0, 2]),
+            (6, &[0; 5 + 15]),
+            // Zona vuota.
+            (6, &[0; 5 + 16]),
+            (7, &[0, 0, 0, 0, 10]),
+            (8, &[0]),
+        ] {
+            assert_eq!(Request::decode(kind, data), None, "{kind} {data:?}");
+        }
+        assert_eq!(Request::decode(6, &[1; 5 + 17 * 16]), None);
+    }
+
+    #[test]
+    fn too_many_areas_become_the_whole_image() {
+        let image = size(30, 20);
+        let damage = Damage::new(&[area(0); MAX_AREAS + 1], image);
+        assert!(damage.areas().eq([Area::whole(image)]));
+    }
+}

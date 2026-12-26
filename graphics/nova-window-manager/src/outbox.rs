@@ -1,0 +1,59 @@
+use alloc::collections::VecDeque;
+use alloc::vec::Vec;
+
+use nova_display_protocol::{Event, EventKind, MAX_EVENTS};
+
+/// Eventi di input in attesa, al massimo, per ogni programma.
+pub const MAX_WAITING: usize = 512;
+
+/// Eventi non ancora inviati a un programma.
+///
+/// Quelli che non dipendono dall'input non si perdono mai: il protocollo ne limita il numero.
+#[derive(Debug, Default)]
+pub(crate) struct Outbox {
+    events: VecDeque<Event>,
+    /// Il programma è rimasto indietro: l'input si ferma finché non ha letto tutto.
+    is_full: bool,
+}
+
+impl Outbox {
+    pub(crate) fn push(&mut self, event: Event) {
+        self.events.push_back(event);
+    }
+
+    /// L'evento va perso se il programma è rimasto indietro.
+    pub(crate) fn push_input(&mut self, event: Event) {
+        if self.is_full || self.events.len() >= MAX_WAITING {
+            self.is_full = true;
+            return;
+        }
+        // Di più movimenti consecutivi conta solo l'ultimo.
+        if matches!(event.kind, EventKind::PointerMoved { .. })
+            && let Some(last) = self.events.back_mut()
+            && last.window == event.window
+            && matches!(last.kind, EventKind::PointerMoved { .. })
+        {
+            *last = event;
+            return;
+        }
+        self.events.push_back(event);
+    }
+
+    pub(crate) fn length(&self) -> usize {
+        self.events.len()
+    }
+
+    pub(crate) fn contains(&self, event: Event) -> bool {
+        self.events.contains(&event)
+    }
+
+    pub(crate) fn next(&self) -> Vec<Event> {
+        self.events.iter().take(MAX_EVENTS).copied().collect()
+    }
+
+    /// Restituisce `true` se il programma ha recuperato dopo aver perso input.
+    pub(crate) fn sent(&mut self, count: usize) -> bool {
+        self.events.drain(..count.min(self.events.len()));
+        self.events.is_empty() && core::mem::take(&mut self.is_full)
+    }
+}

@@ -1,0 +1,55 @@
+//! Protocollo tra il servizio grafico e i programmi che mostrano finestre.
+//!
+//! Ogni programma ha un solo canale, sul quale invia [`Request`] e riceve [`Event`]. Le richieste non
+//! hanno risposta: il loro effetto arriva come evento.
+//!
+//! 1. Il programma chiede una finestra con [`Request::Open`] e riceve [`EventKind::Configured`], con
+//!    dimensioni e ingrandimento scelti dal servizio.
+//! 2. Crea una memoria condivisa adatta, vedere [`Layout`], e la consegna con [`Request::Attach`]. La
+//!    memoria contiene due immagini: mentre una è sullo schermo il programma disegna l'altra.
+//! 3. Mostra ciò che ha disegnato con [`Request::Present`]. Da quel momento non può più modificare
+//!    l'immagine, finché non riceve [`EventKind::Released`], vedere [`Images`].
+//! 4. A ogni nuova configurazione ricomincia dal punto 2. Fino alla prima immagine nuova resta visibile
+//!    quella precedente. Il servizio invia una configurazione solo quando il programma ha consegnato la
+//!    memoria per quella precedente.
+//!
+//! Una richiesta per una finestra che non esiste, per esempio perché rifiutata, non ha effetto. Una
+//! memoria sostituita non serve più al programma: le sue immagini non vengono restituite.
+//!
+//! Un programma riceve solo gli eventi delle proprie finestre, non conosce la loro posizione sullo
+//! schermo né l'esistenza delle altre. Chi invia un messaggio errato perde il canale e le finestre.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod event;
+mod geometry;
+mod image;
+mod request;
+mod title;
+
+pub use event::{
+    Button, Configuration, Event, EventKind, MAX_EVENTS, Modifiers, Phase, Refusal, decode_events,
+    encode_events,
+};
+pub use geometry::{Area, MAX_SIDE, Point, Scale, Size};
+pub use image::{Image, Images, Layout, NotDrawable, PIXEL_LENGTH};
+pub use request::{Cursor, Damage, MAX_AREAS, MAX_REQUEST_LENGTH, Request};
+pub use title::Title;
+
+/// Nome del servizio.
+pub const SERVICE: &str = "display";
+/// I 16 bit bassi sono la versione.
+pub const PROTOCOL: u32 = 0x4449_0001;
+/// Tipo dei messaggi del servizio: uno o più eventi, vedere [`decode_events`].
+pub const EVENTS: u32 = 1;
+
+/// Finestra di un programma. Il numero lo sceglie il programma e vale solo sul suo canale. Dopo la chiusura
+/// non va riusato: gli eventi già in viaggio sembrerebbero della nuova finestra.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct WindowId(pub u32);
+
+fn word(data: &[u8], offset: usize) -> Option<u32> {
+    let bytes = data.get(offset..)?.first_chunk()?;
+    Some(u32::from_le_bytes(*bytes))
+}
