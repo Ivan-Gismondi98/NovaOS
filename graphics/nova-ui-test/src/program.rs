@@ -146,11 +146,7 @@ fn wait_for(shown: &Mutex<Option<ResolvedTheme>>, preferences: &Preferences) {
     let (expected, _) = theme(preferences).unwrap();
     let end = Instant::now() + LIMIT;
     loop {
-        // Il dock non riguarda le finestre.
-        let last = shown.lock().unwrap().map(|theme| ResolvedTheme {
-            dock: expected.dock,
-            ..theme
-        });
+        let last = *shown.lock().unwrap();
         if last == Some(expected) {
             return;
         }

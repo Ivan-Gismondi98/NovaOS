@@ -1,6 +1,6 @@
 use nova_display_protocol::{
-    Area, Configuration, Damage, EventKind, Image, Images, Layout, PIXEL_LENGTH, Request, Scale,
-    Size, Title, WindowId,
+    Area, Configuration, Damage, EventKind, Image, Images, Layout, PIXEL_LENGTH, Panel, Request,
+    Scale, Size, Title, WindowId,
 };
 use nova_rt::Rights;
 use nova_rt::memory::{Mapping, SharedMemory};
@@ -18,6 +18,8 @@ pub struct Window {
     size: Size,
     minimum: Size,
     title: Title,
+    /// Superficie della scrivania, invece di una finestra.
+    panel: Option<Panel>,
     /// Assente finché il servizio non indica le dimensioni.
     canvas: Option<Canvas>,
 }
@@ -44,21 +46,54 @@ impl Window {
             size,
             minimum,
             title: Title::new(title),
+            panel: None,
             canvas: None,
         };
         window.reopen(display)?;
         Ok(window)
     }
 
+    /// Chiede una superficie della scrivania, che può essere trasparente. `size` comprende il bordo.
+    pub fn open_panel(
+        display: &Display,
+        id: WindowId,
+        panel: Panel,
+        size: Size,
+    ) -> Result<Self, Error> {
+        let mut window = Self {
+            id,
+            size,
+            minimum: size,
+            title: Title::new(""),
+            panel: Some(panel),
+            canvas: None,
+        };
+        window.reopen(display)?;
+        Ok(window)
+    }
+
+    /// Chiede altre dimensioni, che il servizio può non accettare.
+    pub fn resize(&mut self, display: &Display, size: Size) -> Result<(), Error> {
+        self.size = size;
+        display.send(&Request::Resize(self.id, size), None)
+    }
+
     /// Apre di nuovo la finestra su un altro canale, dopo che il servizio si è interrotto. Mantiene titolo e
     /// dimensioni; la posizione la sceglie il servizio, e tutto il contenuto è da ridisegnare.
     pub fn reopen(&mut self, display: &Display) -> Result<(), Error> {
         self.canvas = None;
-        let request = Request::Open {
-            window: self.id,
-            size: self.size,
-            minimum: self.minimum,
-            title: self.title,
+        let request = match self.panel {
+            Some(panel) => Request::OpenPanel {
+                window: self.id,
+                panel,
+                size: self.size,
+            },
+            None => Request::Open {
+                window: self.id,
+                size: self.size,
+                minimum: self.minimum,
+                title: self.title,
+            },
         };
         display.send(&request, None)
     }

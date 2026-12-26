@@ -205,6 +205,7 @@ impl Computer {
             increased_contrast: preferences.increased_contrast,
             motion: Motion::Full,
             text_percent: preferences.text_scale.percent(),
+            has_side_dock: self.theme.dock == nova_theme::DockPlacement::Side,
         };
         self.manager.set_style(style(&self.theme), appearance);
     }

@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `█░░░░░░░░░` 18% fatto, 82% da fare.**
 
-Su 151 voci, 4 sono complete, 63 funzionano solo in QEMU e 84 sono da fare.
+Su 152 voci, 4 sono complete, 64 funzionano solo in QEMU e 84 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 151 voci, 4 sono complete, 63 funzionano solo in QEMU e 84 sono da fare.
 | 10 | Rete | `█░░░░░░░░░` 15% | 0 | 3 | 7 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 30% | 0 | 6 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `░░░░░░░░░░` 7% | 0 | 2 | 12 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `█░░░░░░░░░` 10% | 0 | 3 | 12 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 25% | 0 | 4 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 25% | 0 | 4 | 4 | 3 | in corso |
@@ -166,6 +166,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Funzionano su più schermi, ciascuno con il proprio ingrandimento, fino al 4K.
 - Un programma non vede le finestre degli altri. Per incollare testo copiato altrove o leggere lo schermo serve un permesso.
 - Se un driver o il servizio grafico si interrompe, le finestre tornano con il loro contenuto.
+- Le finestre ingrandite lasciano libero lo spazio della barra e del dock.
 - Su un portatile Intel, in QEMU con KVM, comporre un'immagine in Full HD richiede in media da 3 a 6 ms; in 4K, nel caso più pesante, da 12 a 14.
 
 **Limiti:** il disegno usa solo il processore. Le finestre sono opache. La fluidità su un monitor vero non è stata verificata.
@@ -175,6 +176,14 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 <!-- area: desktop -->
 ### Desktop e componenti
+
+![Tre scrivanie di NOVA OS: in NOVA Pure due finestre, barra in alto e dock in basso; in Cosmic il dock a sinistra; in Deep Blue il menu Finestre aperto, con il testo grande](docs/design/prototipo/nova-os-scrivania.jpg)
+
+*Schermate reali in QEMU, affiancate: la scrivania di tre utenti, ciascuno con il proprio tema. Le due applicazioni nel dock sono di prova.*
+
+- La barra mostra l'elenco delle finestre, l'ora e il menu dell'utente. Il dock avvia le applicazioni e porta davanti quelle aperte.
+- Barra, dock e menu si usano con mouse, tocco o sola tastiera.
+- La scrivania è un programma separato: se si interrompe, le finestre restano aperte e la scrivania riparte da sola.
 
 ![Elenco della spesa in tre finestre di NOVA OS: menu aperto in NOVA Pure, domanda di conferma in Cosmic, elenco in Deep Blue](docs/design/prototipo/nova-os-componenti.jpg)
 
@@ -191,9 +200,9 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Tema, colore, contrasto, dimensione del testo e movimento si scelgono una volta e valgono per ogni finestra. L'aspetto può seguire l'ora.
 - Ogni utente ritrova le proprie scelte dopo il riavvio. Un file rovinato o uno spegnimento improvviso non impediscono l'accesso.
 
-**Limiti:** le preferenze si cambiano ancora solo da un programma di prova. Mancano dock, barra, launcher, notifiche, Impostazioni, gestore dei file e schermata di accesso. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
+**Limiti:** le preferenze si cambiano ancora solo da un programma di prova. La scrivania si avvia solo nelle prove. Le icone delle applicazioni sono generiche. Mancano launcher, notifiche, Impostazioni, gestore dei file e schermata di accesso. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
 
-**Approfondimenti:** [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
+**Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
 <!-- fine area: desktop -->
 
 <!-- area: applicazioni -->

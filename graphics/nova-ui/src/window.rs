@@ -36,9 +36,103 @@ impl Pending {
             areas.push(area);
         }
     }
+}
 
-    fn clear(&mut self) {
-        *self = Self::default();
+/// Finestra, o superficie della scrivania, con ciò che mostra. Serve a chi ne ha più di una; per le altre
+/// applicazioni basta [`run`].
+pub struct Surface {
+    window: Window,
+    view: View,
+    pending: Pending,
+    cursor: Cursor,
+    title: Option<String>,
+}
+
+impl Surface {
+    #[must_use]
+    pub fn new(window: Window, view: View) -> Self {
+        Self {
+            window,
+            view,
+            pending: Pending::default(),
+            cursor: Cursor::default(),
+            title: None,
+        }
+    }
+
+    #[must_use]
+    pub fn id(&self) -> WindowId {
+        self.window.id()
+    }
+
+    pub fn view(&mut self) -> &mut View {
+        &mut self.view
+    }
+
+    pub fn window(&mut self) -> &mut Window {
+        &mut self.window
+    }
+
+    /// Il servizio grafico si è interrotto e un altro lo sostituisce.
+    pub fn reopen(&mut self, display: &Display) -> Result<(), Error> {
+        self.pending = Pending::default();
+        self.cursor = Cursor::default();
+        self.window.reopen(display)
+    }
+
+    pub fn close(self, display: &Display) -> Result<(), Error> {
+        self.window.close(display)
+    }
+
+    /// Passa un evento di questa finestra all'applicazione.
+    pub fn handle(
+        &mut self,
+        display: &Display,
+        app: &mut dyn Application,
+        event: EventKind,
+    ) -> Result<(), Error> {
+        self.window.handle(display, event)?;
+        if matches!(event, EventKind::Configured(_)) {
+            self.pending = Pending::default();
+        }
+        self.view.handle(app, event);
+        Ok(())
+    }
+
+    /// Mostra ciò che è cambiato. Se il servizio sta ancora usando le due immagini lo farà la prossima chiamata.
+    pub fn draw(&mut self, display: &Display, app: &dyn Application) -> Result<(), Problem> {
+        let Some(image) = self.window.drawable() else {
+            return Ok(());
+        };
+        for area in self.view.draw(app).map_err(Problem::Drawing)? {
+            if let Some(size) = Size::new(area.width, area.height) {
+                self.pending.add(Area {
+                    x: area.x,
+                    y: area.y,
+                    size,
+                });
+            }
+        }
+        let Pending { stale, fresh } = &mut self.pending;
+        if let Some(picture) = self.view.image()
+            && !fresh.is_empty()
+        {
+            write(&self.window, image, picture, &mut stale[image as usize]);
+            self.window.present(display, image, fresh)?;
+            fresh.clear();
+        }
+        let cursor = self.view.cursor(app);
+        if cursor != self.cursor {
+            self.cursor = cursor;
+            display.send(&Request::SetCursor(self.window.id(), cursor), None)?;
+        }
+        if let Some(title) = app.title()
+            && self.title.as_deref() != Some(title)
+        {
+            self.title = Some(title.into());
+            self.window.set_title(display, title)?;
+        }
+        Ok(())
     }
 }
 
@@ -53,10 +147,10 @@ pub fn run(
     app: &mut dyn Application,
     shown: &mut dyn FnMut(&dyn Application),
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut view = View::new(options.portable)?;
+    let view = View::new(options.portable)?;
     let failed = |error: Error| format!("servizio grafico: {error:?}");
     let mut display = Display(connect().map_err(failed)?);
-    let mut window = Window::open(
+    let window = Window::open(
         &display,
         WINDOW,
         options.size,
@@ -64,93 +158,80 @@ pub fn run(
         options.title,
     )
     .map_err(failed)?;
+    let mut surface = Surface::new(window, view);
     loop {
-        match show(&display, &mut window, &mut view, app, shown) {
+        match show(&display, &mut surface, app, shown) {
             Ok(()) => {
-                window.close(&display).map_err(failed)?;
+                surface.close(&display).map_err(failed)?;
                 return Ok(());
             }
-            Err(Stop::Failed(error)) => return Err(error.into()),
-            Err(Stop::Disconnected) => {
+            Err(problem) if problem.is_disconnection() => {
                 display = Display(connect().map_err(failed)?);
-                window.reopen(&display).map_err(failed)?;
+                surface.reopen(&display).map_err(failed)?;
             }
+            Err(problem) => return Err(problem.to_string().into()),
         }
     }
 }
 
-enum Stop {
-    /// Il servizio grafico si è interrotto: un altro lo sostituisce.
-    Disconnected,
-    Failed(String),
+/// Motivo per cui una finestra non si può mostrare.
+#[derive(Debug)]
+pub enum Problem {
+    Display(Error),
+    Drawing(String),
 }
 
-impl From<Error> for Stop {
-    fn from(error: Error) -> Self {
-        match error {
-            Error::Closed | Error::TimedOut => Self::Disconnected,
-            _ => Self::Failed(format!("servizio grafico: {error:?}")),
+impl Problem {
+    /// Il servizio grafico si è interrotto: un altro lo sostituisce.
+    #[must_use]
+    pub fn is_disconnection(&self) -> bool {
+        matches!(self, Self::Display(Error::Closed | Error::TimedOut))
+    }
+}
+
+impl std::fmt::Display for Problem {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Display(error) => write!(formatter, "servizio grafico: {error:?}"),
+            Self::Drawing(error) => formatter.write_str(error),
         }
+    }
+}
+
+impl std::error::Error for Problem {}
+
+impl From<Error> for Problem {
+    fn from(error: Error) -> Self {
+        Self::Display(error)
     }
 }
 
 fn show(
     display: &Display,
-    window: &mut Window,
-    view: &mut View,
+    surface: &mut Surface,
     app: &mut dyn Application,
     shown: &mut dyn FnMut(&dyn Application),
-) -> Result<(), Stop> {
-    let mut pending = Pending::default();
-    let mut cursor = Cursor::default();
+) -> Result<(), Problem> {
     let mut buffer = [0; EVENTS_LENGTH];
     loop {
         let events: Vec<_> = display.receive(&mut buffer, None)?.collect();
         for event in events {
-            window.handle(display, event.kind)?;
+            surface.handle(display, app, event.kind)?;
             match event.kind {
-                EventKind::Configured(_) => {
-                    pending.clear();
-                    view.handle(app, event.kind);
-                }
                 EventKind::Refused(_) => {
-                    return Err(Stop::Failed("troppe finestre aperte".into()));
+                    return Err(Problem::Drawing("troppe finestre aperte".into()));
                 }
                 EventKind::CloseRequested => {
                     if app.close() {
                         return Ok(());
                     }
-                    view.invalidate();
+                    surface.view().invalidate();
                 }
                 EventKind::Shown(_) => shown(app),
-                kind => view.handle(app, kind),
+                _ => {}
             }
         }
-        // Se il servizio sta ancora usando le due immagini si disegna più tardi, una volta sola.
-        let Some(image) = window.drawable() else {
-            continue;
-        };
-        for area in view.draw(app).map_err(Stop::Failed)? {
-            if let Some(size) = Size::new(area.width, area.height) {
-                pending.add(Area {
-                    x: area.x,
-                    y: area.y,
-                    size,
-                });
-            }
-        }
-        if let Some(picture) = view.image()
-            && !pending.fresh.is_empty()
-        {
-            write(window, image, picture, &mut pending.stale[image as usize]);
-            window.present(display, image, &pending.fresh)?;
-            pending.fresh.clear();
-        }
-        let wanted = view.cursor(app);
-        if wanted != cursor {
-            cursor = wanted;
-            display.send(&Request::SetCursor(window.id(), cursor), None)?;
-        }
+        surface.draw(display, app)?;
     }
 }
 

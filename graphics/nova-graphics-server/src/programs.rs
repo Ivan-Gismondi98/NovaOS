@@ -8,7 +8,7 @@ use core::time::Duration;
 use nova_compositor::Contents;
 use nova_display_protocol::control;
 use nova_display_protocol::{
-    EVENTS, MAX_CLIPBOARD, MAX_EVENTS, PIXEL_LENGTH, PROTOCOL, Request, encode_events,
+    EVENTS, MAX_CLIPBOARD, MAX_EVENTS, News, PIXEL_LENGTH, PROTOCOL, Request, encode_events,
 };
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, Received};
@@ -155,6 +155,7 @@ impl Programs {
             loop {
                 let events = windows.events(program.client);
                 if events.is_empty() {
+                    self.is_blocked |= !program.send_news(windows);
                     return true;
                 }
                 let mut data = [0; MAX_EVENTS * EVENT_LENGTH];
@@ -180,6 +181,27 @@ impl Programs {
 }
 
 impl Program {
+    /// Comunica alla scrivania le finestre cambiate. Falso se non legge: si riprova più tardi, e conta solo lo
+    /// stato di allora.
+    fn send_news(&self, windows: &mut WindowManager) -> bool {
+        while let Some(news) = windows.news(self.client) {
+            let mut data = [0; News::MAX_LENGTH];
+            let (kind, length) = news.encode(&mut data);
+            let mut message = Message {
+                protocol: PROTOCOL,
+                kind,
+                data: &data[..length],
+                ..Message::default()
+            };
+            match self.channel.send(&mut message, NOW) {
+                Ok(()) => windows.news_sent(self.client, &news),
+                Err(CallError::TimedOut) => return false,
+                Err(_) => return true,
+            }
+        }
+        true
+    }
+
     /// Esegue una richiesta. `Ok(false)` se non ce ne sono.
     fn read(
         &mut self,

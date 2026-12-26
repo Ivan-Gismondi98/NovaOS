@@ -157,6 +157,8 @@ pub(crate) enum Kind {
     DockItem {
         label: String,
         icon: &'static str,
+        /// Scritta sull'icona, se è generica.
+        initial: Option<String>,
         running: bool,
     },
     Grip {
@@ -427,6 +429,7 @@ impl Node {
             Kind::DockItem {
                 label: label.into(),
                 icon,
+                initial: None,
                 running,
             },
         )
@@ -505,6 +508,15 @@ impl Node {
     pub fn value_text(mut self, text: impl Into<String>) -> Self {
         if let Kind::Slider { value_text, .. } = &mut self.kind {
             *value_text = Some(text.into());
+        }
+        self
+    }
+
+    /// Distingue tra loro le applicazioni del dock che hanno la stessa icona, con la prima lettera del nome.
+    pub fn with_initial(mut self) -> Self {
+        if let Kind::DockItem { label, initial, .. } = &mut self.kind {
+            let first = label.chars().find(|character| character.is_alphanumeric());
+            *initial = first.map(|first| first.to_uppercase().collect());
         }
         self
     }

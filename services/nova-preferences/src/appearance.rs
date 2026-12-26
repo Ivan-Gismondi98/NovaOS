@@ -2,7 +2,8 @@
 
 use nova_display_protocol::{Appearance, Motion as WindowMotion, ThemeName};
 use nova_theme::{
-    Color, MinuteOfDay, Mode, Motion, ResolvedTheme, TextScale, Theme, ThemeError, themes,
+    Color, DockPlacement, MinuteOfDay, Mode, Motion, ResolvedTheme, TextScale, Theme, ThemeError,
+    themes,
 };
 
 use crate::{NOON, Preferences};
@@ -23,6 +24,7 @@ impl Preferences {
                 Motion::Off => WindowMotion::Off,
             },
             text_percent: self.text_scale.percent(),
+            has_side_dock: resolved.dock == DockPlacement::Side,
         };
         Ok((resolved, appearance))
     }
@@ -50,6 +52,11 @@ pub fn resolve(appearance: &Appearance) -> Option<ResolvedTheme> {
             WindowMotion::Off => Motion::Off,
         },
         text_scale: TextScale::from_percent(appearance.text_percent)?,
+        dock: Some(if appearance.has_side_dock {
+            DockPlacement::Side
+        } else {
+            DockPlacement::Bottom
+        }),
         ..nova_theme::Preferences::default()
     };
     let known = themes::ALL

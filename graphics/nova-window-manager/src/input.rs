@@ -87,6 +87,12 @@ pub(crate) struct Touch {
 impl Window {
     pub(crate) fn part_at(&self, style: Style, point: Point) -> Option<Part> {
         self.content()?;
+        if self.is_panel() {
+            return self
+                .useful_bounds()
+                .contains(point)
+                .then_some(Part::Content);
+        }
         let bounds = self.bounds(style);
         if bounds.contains(point) {
             let (x, y) = whole(point);
@@ -371,10 +377,21 @@ impl WindowManager {
     }
 
     fn press(&mut self, position: Point, is_primary: bool) -> Grab {
-        let Some((window, part)) = self.hit(position) else {
+        let hit = self.hit(position);
+        let keeps_focus = hit.is_some_and(|(key, _)| {
+            // Barra e dock agiscono sulla finestra in uso: non le tolgono la tastiera. Un menu della scrivania
+            // resta aperto solo se si preme su un'altra sua superficie, che decide.
+            self.window(key).is_some_and(Window::is_panel)
+        });
+        let Some((window, part)) = hit else {
+            if self.active().is_none() {
+                self.return_keyboard();
+            }
             return Grab::Nothing;
         };
-        self.focus(window);
+        if !keeps_focus {
+            self.focus(window);
+        }
         let start = self
             .window(window)
             .map(Window::content_bounds)

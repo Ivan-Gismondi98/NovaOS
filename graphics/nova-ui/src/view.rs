@@ -39,6 +39,11 @@ pub trait Application {
     /// L'utente ha usato un componente.
     fn act(&mut self, action: Action);
 
+    /// Titolo della finestra, se cambia con il contenuto.
+    fn title(&self) -> Option<&str> {
+        None
+    }
+
     /// L'utente ha premuto una combinazione di tasti. Falso se non ha un effetto.
     fn shortcut(&mut self, _shortcut: Shortcut) -> bool {
         false
@@ -74,6 +79,8 @@ pub struct View {
     frame: Option<Frame>,
     /// Focus dell'ultima schermata, per portare in vista quello nuovo.
     focus: Option<WidgetId>,
+    /// Dove non c'è un componente si vede ciò che sta dietro.
+    is_clear: bool,
 }
 
 impl View {
@@ -92,7 +99,42 @@ impl View {
             picture: None,
             frame: None,
             focus: None,
+            is_clear: false,
         })
+    }
+
+    /// Come [`Self::new`], per una superficie della scrivania: ciò che i livelli non coprono è trasparente.
+    pub fn clear(portable: bool) -> Result<Self, ThemeError> {
+        Ok(Self {
+            is_clear: true,
+            ..Self::new(portable)?
+        })
+    }
+
+    /// Dimensioni in punti di un livello alto quanto il suo contenuto, con il tema attuale.
+    pub fn measure(&self, layer: Layer) -> (f32, f32) {
+        let id = layer.id;
+        let frame = Frame::new(&self.theme, [layer].into(), &self.engine);
+        let rect = frame.rect(id).unwrap_or_default();
+        (rect.width, rect.height)
+    }
+
+    pub fn theme(&self) -> &ResolvedTheme {
+        &self.theme
+    }
+
+    /// Indica con il contorno un componente, il primo se nessuno ha il focus: l'utente è arrivato qui con la
+    /// tastiera.
+    pub fn show_focus(&mut self, app: &mut dyn Application) {
+        match self.interaction.focus() {
+            None => drop(self.key(app, Key::Tab)),
+            Some(id) => {
+                self.frame(app);
+                if let Some(frame) = &self.frame {
+                    self.interaction.set_focus(frame, id);
+                }
+            }
+        }
     }
 
     /// Porta alla schermata un evento della finestra. Gli eventi vanno passati nell'ordine in cui arrivano.
@@ -323,7 +365,11 @@ impl View {
         if self.picture.is_none() {
             let pixels = size.scaled(scale).ok_or("finestra troppo grande")?;
             self.picture = Some(Retained::new(
-                Background::Color(self.theme.theme.colors.surface),
+                if self.is_clear {
+                    Background::Clear
+                } else {
+                    Background::Color(self.theme.theme.colors.surface)
+                },
                 pixels.width(),
                 pixels.height(),
                 f32::from(scale.percent()) / 100.0,

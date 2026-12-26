@@ -24,17 +24,23 @@
 //!
 //! Un programma riceve solo gli eventi delle proprie finestre, non conosce la loro posizione sullo
 //! schermo né l'esistenza delle altre. Chi invia un messaggio errato perde il canale e le finestre.
+//!
+//! Fa eccezione la scrivania, che chi l'avvia indica con [`control::Rights::is_desktop`]: apre superfici fisse
+//! con [`Request::OpenPanel`] e conosce titolo e programma di ogni finestra attraverso [`News`], ma non il
+//! contenuto.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
 pub mod control;
+mod desktop;
 mod event;
 mod geometry;
 mod image;
 mod request;
 mod title;
 
+pub use desktop::{Margins, News, OpenWindow, Panel, Place, Shortcut};
 pub use event::{
     Appearance, Button, Configuration, Denial, Event, EventKind, MAX_EVENTS, Modifiers, Motion,
     Operation, Phase, Refusal, ThemeName, decode_events, encode_events,
@@ -48,7 +54,7 @@ pub use title::Title;
 pub const SERVICE: &str = "display";
 /// I 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x4449_0002;
-/// Tipo dei messaggi del servizio: uno o più eventi, vedere [`decode_events`].
+/// Tipo dei messaggi del servizio: uno o più eventi, vedere [`decode_events`]. Gli altri tipi sono di [`News`].
 pub const EVENTS: u32 = 1;
 
 /// Byte di un testo negli appunti, al massimo.

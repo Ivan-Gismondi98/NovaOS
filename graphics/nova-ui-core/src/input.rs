@@ -280,12 +280,13 @@ impl Interaction {
         }
     }
 
-    /// Frecce negli elenchi: in verticale per menu e navigazione, in orizzontale nel dock.
+    /// Frecce negli elenchi: in verticale per menu e navigazione, in orizzontale nelle griglie. Il dock può essere
+    /// disposto in entrambi i modi.
     fn move_between_siblings(&mut self, frame: &Frame, element: &Element, key: Key) -> bool {
         let backward = match (&element.kind, key) {
-            (Kind::NavItem { .. } | Kind::MenuItem { .. }, Key::Up)
+            (Kind::NavItem { .. } | Kind::MenuItem { .. } | Kind::DockItem { .. }, Key::Up)
             | (Kind::DockItem { .. } | Kind::GridItem { .. }, Key::Left) => true,
-            (Kind::NavItem { .. } | Kind::MenuItem { .. }, Key::Down)
+            (Kind::NavItem { .. } | Kind::MenuItem { .. } | Kind::DockItem { .. }, Key::Down)
             | (Kind::DockItem { .. } | Kind::GridItem { .. }, Key::Right) => false,
             _ => return false,
         };

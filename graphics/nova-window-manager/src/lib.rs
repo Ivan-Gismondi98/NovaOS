@@ -7,6 +7,7 @@
 //! - le finestre da disegnare, con [`WindowManager::compose`] e [`WindowManager::windows`];
 //! - gli appunti e chi può leggerli, con [`WindowManager::copy`] e [`WindowManager::paste`];
 //! - chi può leggere lo schermo, con [`WindowManager::next_capture`];
+//! - le novità sulle finestre per la scrivania, con [`WindowManager::news`];
 //! - i programmi da scollegare, con [`WindowManager::take_disconnected`].
 //!
 //! Le posizioni sono in punti, comuni a tutti gli schermi. Un programma che non legge i propri eventi
@@ -15,6 +16,7 @@
 
 extern crate alloc;
 
+mod desktop;
 mod geometry;
 mod input;
 mod manager;

@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 
 use nova_display_protocol::{
-    Area, Configuration, Cursor, Damage, Image, Images, Layout, Scale, Size, Title,
+    Area, Configuration, Cursor, Damage, Image, Images, Layout, Panel, Place, Scale, Size, Title,
 };
 
 use crate::geometry::{sides, size};
@@ -38,6 +38,10 @@ struct Attached {
 #[derive(Debug)]
 pub struct Window {
     pub(crate) key: WindowKey,
+    /// Non si ripete, nemmeno tra programmi diversi.
+    pub(crate) number: u64,
+    /// Superficie della scrivania, con le dimensioni che ha chiesto.
+    pub(crate) panel: Option<(Panel, Size)>,
     pub(crate) title: Title,
     pub(crate) minimum: Size,
     pub(crate) cursor: Cursor,
@@ -72,9 +76,17 @@ pub(crate) struct Released {
 }
 
 impl Window {
-    pub(crate) fn new(key: WindowKey, title: Title, minimum: Size, target: Bounds) -> Self {
+    pub(crate) fn new(
+        key: WindowKey,
+        number: u64,
+        title: Title,
+        minimum: Size,
+        target: Bounds,
+    ) -> Self {
         Self {
             key,
+            number,
+            panel: None,
             title,
             minimum,
             cursor: Cursor::default(),
@@ -94,6 +106,17 @@ impl Window {
 
     pub fn key(&self) -> WindowKey {
         self.key
+    }
+
+    /// Superficie della scrivania: niente barra del titolo, cornice né angoli, e può essere trasparente.
+    pub fn is_panel(&self) -> bool {
+        self.panel.is_some()
+    }
+
+    /// Parte di una superficie che riceve i clic.
+    pub(crate) fn useful_bounds(&self) -> Bounds {
+        let border = self.panel.map_or(0, |(panel, _)| i32::from(panel.border));
+        self.content_bounds().grown(-border)
     }
 
     pub fn title(&self) -> &str {
@@ -118,6 +141,14 @@ impl Window {
                 sides(content.size)
             });
         let mut bounds = Bounds::new(self.target.x, self.target.y, width, height);
+        if let Some((panel, _)) = self.panel {
+            // Mentre cambia dimensioni resta attaccata al suo lato.
+            if panel.place == Place::Bottom {
+                bounds.x += (self.target.width - width) / 2;
+                bounds.y = self.target.bottom() - height;
+            }
+            return bounds;
+        }
         if self.holds_right {
             bounds.x = self.target.right() - width;
         }
@@ -135,11 +166,16 @@ impl Window {
     /// Finestra intera, con la barra del titolo.
     pub fn bounds(&self, style: Style) -> Bounds {
         let content = self.content_bounds();
+        let title = if self.is_panel() {
+            0
+        } else {
+            style.title_height
+        };
         Bounds::new(
             content.x,
-            content.y - style.title_height,
+            content.y - title,
             content.width,
-            content.height + style.title_height,
+            content.height + title,
         )
     }
 

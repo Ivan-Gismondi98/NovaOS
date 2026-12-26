@@ -1,4 +1,4 @@
-use crate::{Area, Image, Size, Title, WindowId, word};
+use crate::{Area, Image, Margins, Panel, Size, Title, WindowId, word};
 
 /// Zone di un [`Damage`], al massimo.
 pub const MAX_AREAS: usize = 16;
@@ -6,6 +6,7 @@ pub const MAX_AREAS: usize = 16;
 pub const MAX_REQUEST_LENGTH: usize = 4 + 2 * Size::LENGTH + Title::MAX_LENGTH;
 
 const _: () = assert!(5 + MAX_AREAS * Area::LENGTH <= MAX_REQUEST_LENGTH);
+const _: () = assert!(4 + Panel::LENGTH + Size::LENGTH <= MAX_REQUEST_LENGTH);
 
 /// Forma del puntatore sopra una finestra.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -108,6 +109,22 @@ pub enum Request {
     /// una riga dopo l'altra. Effetto: [`crate::EventKind::Captured`], che va atteso prima di chiedere
     /// un'altra immagine.
     Capture(u32),
+    /// Chiede una superficie della scrivania, con queste dimensioni, bordo compreso. Come [`Self::Open`]; a ogni
+    /// altro programma arriva [`crate::EventKind::Refused`].
+    OpenPanel {
+        window: WindowId,
+        panel: Panel,
+        size: Size,
+    },
+    // Le prossime spettano solo alla scrivania: chiunque altro perde il canale.
+    /// Spazio che le finestre lasciano libero. Resta anche se la scrivania si interrompe.
+    Reserve(Margins),
+    /// Porta davanti la finestra con questo numero, vedere [`crate::OpenWindow`].
+    Activate(u64),
+    /// Assegna la tastiera a una superficie della scrivania.
+    TakeKeyboard(WindowId),
+    /// Restituisce la tastiera all'ultima finestra usata.
+    ReturnKeyboard,
 }
 
 impl Request {
@@ -182,6 +199,29 @@ impl Request {
                 put(&screen.to_le_bytes());
                 11
             }
+            Self::OpenPanel {
+                window,
+                panel,
+                size,
+            } => {
+                put(&window.0.to_le_bytes());
+                put(&panel.encode());
+                put(&size.encode());
+                12
+            }
+            Self::Reserve(margins) => {
+                put(&margins.encode());
+                13
+            }
+            Self::Activate(number) => {
+                put(&number.to_le_bytes());
+                14
+            }
+            Self::TakeKeyboard(window) => {
+                put(&window.0.to_le_bytes());
+                15
+            }
+            Self::ReturnKeyboard => 16,
         };
         (kind, length)
     }
@@ -193,6 +233,12 @@ impl Request {
             (10, []) => return Some(Self::Paste),
             (9, &[a, b, c, d]) => return Some(Self::Copy(u32::from_le_bytes([a, b, c, d]))),
             (11, &[a, b, c, d]) => return Some(Self::Capture(u32::from_le_bytes([a, b, c, d]))),
+            (13, _) => return Margins::decode(data).map(Self::Reserve),
+            (14, _) => {
+                let number = data.try_into().ok()?;
+                return Some(Self::Activate(u64::from_le_bytes(number)));
+            }
+            (16, []) => return Some(Self::ReturnKeyboard),
             _ => {}
         }
         let window = WindowId(word(data, 0)?);
@@ -219,6 +265,15 @@ impl Request {
                     .find(|cursor| *cursor as u8 == code)?;
                 Some(Self::SetCursor(window, cursor))
             }
+            (12, _) if rest.len() == Panel::LENGTH + Size::LENGTH => {
+                let (panel, size) = rest.split_at(Panel::LENGTH);
+                Some(Self::OpenPanel {
+                    window,
+                    panel: Panel::decode(panel)?,
+                    size: Size::decode(size)?,
+                })
+            }
+            (15, []) => Some(Self::TakeKeyboard(window)),
             _ => None,
         }
     }
@@ -241,6 +296,7 @@ fn decode_damage(data: &[u8]) -> Option<Damage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Place;
 
     const WINDOW: WindowId = WindowId(0x0102_0304);
 
@@ -256,7 +312,7 @@ mod tests {
         }
     }
 
-    fn requests() -> [Request; 14] {
+    fn requests() -> [Request; 19] {
         let longest = str::from_utf8(&[b'z'; Title::MAX_LENGTH]).unwrap();
         let open = |title| Request::Open {
             window: WINDOW,
@@ -287,6 +343,23 @@ mod tests {
             Request::Copy(u32::MAX),
             Request::Paste,
             Request::Capture(1),
+            Request::OpenPanel {
+                window: WINDOW,
+                panel: Panel {
+                    place: Place::Menu { x: 3, y: 500 },
+                    border: 24,
+                    gap: 0,
+                },
+                size: size(300, 200),
+            },
+            Request::Reserve(Margins {
+                top: 40,
+                bottom: 1,
+                left: u16::MAX,
+            }),
+            Request::Activate(u64::MAX - 5),
+            Request::TakeKeyboard(WINDOW),
+            Request::ReturnKeyboard,
         ]
     }
 
@@ -326,7 +399,7 @@ mod tests {
                     (state >> 16) as u8
                 };
             }
-            let _ = Request::decode(round as u32 % 13, &data[..round % data.len()]);
+            let _ = Request::decode(round as u32 % 18, &data[..round % data.len()]);
         }
     }
 
@@ -335,7 +408,12 @@ mod tests {
         let zero_size = [0; 12];
         for (kind, data) in [
             (0, &[0; 4][..]),
-            (12, &[0; 4]),
+            (17, &[0; 4]),
+            (12, &[0; 21]),
+            (13, &[0; 5]),
+            (14, &[0; 9]),
+            (15, &[0; 3]),
+            (16, &[0]),
             (9, &[0; 5]),
             (10, &[0]),
             (11, &[0; 3]),

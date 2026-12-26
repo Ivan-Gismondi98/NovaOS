@@ -93,6 +93,7 @@ pub(crate) const SMALL_SYSTEM: Table = table! { "icons/sistema-16":
     "wifi-off"
 };
 pub(crate) const APPLICATIONS: Table = table! { "icons/applicazioni":
+    "application"
     "browser"
     "computer"
     "files"

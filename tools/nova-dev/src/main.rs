@@ -7,6 +7,7 @@ mod cargo;
 mod check;
 mod cli;
 mod components;
+mod desktop;
 mod disk;
 mod external;
 mod image;

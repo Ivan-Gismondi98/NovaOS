@@ -147,9 +147,7 @@ fn programs_draw_the_theme_of_the_system() {
     for preferences in choices {
         for hour in 0..24 {
             let (resolved, sent) = preferences.at(minute(hour, 30)).unwrap();
-            let mut received = appearance::resolve(&sent).unwrap();
-            // Del dock i programmi non sanno nulla.
-            received.dock = resolved.dock;
+            let received = appearance::resolve(&sent).unwrap();
             assert_eq!(received, resolved);
         }
     }

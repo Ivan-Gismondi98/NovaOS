@@ -1,0 +1,210 @@
+//! Ciò che può fare soltanto la scrivania: superfici fisse sopra alle finestre, spazio riservato, elenco delle
+//! finestre aperte.
+
+use crate::{Title, word};
+
+/// Dove sta una superficie della scrivania, sul primo schermo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// Lungo tutto il lato superiore: conta solo l'altezza.
+    Top,
+    /// Al centro del lato inferiore.
+    Bottom,
+    /// Sul lato sinistro, a partire dallo spazio riservato in alto.
+    Left,
+    /// Con l'angolo in questo punto, o più dentro se uscirebbe dallo schermo. Riceve la tastiera appena compare, e
+    /// la perde quando l'utente preme altrove.
+    Menu { x: u16, y: u16 },
+}
+
+/// Superficie senza barra del titolo né cornice, che può essere trasparente e sta sopra a ogni finestra.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Panel {
+    pub place: Place,
+    /// Punti attorno alla parte utile, per l'ombra. Non ricevono clic e possono uscire dallo schermo.
+    pub border: u16,
+    /// Distanza tra la parte utile e il lato dello schermo.
+    pub gap: u16,
+}
+
+impl Panel {
+    pub(crate) const LENGTH: usize = 9;
+
+    pub(crate) fn encode(self) -> [u8; Self::LENGTH] {
+        let (kind, x, y) = match self.place {
+            Place::Top => (0, 0, 0),
+            Place::Bottom => (1, 0, 0),
+            Place::Left => (2, 0, 0),
+            Place::Menu { x, y } => (3, x, y),
+        };
+        let mut data = [kind; Self::LENGTH];
+        let numbers = [x, y, self.border, self.gap];
+        for (target, number) in data[1..].as_chunks_mut().0.iter_mut().zip(numbers) {
+            *target = number.to_le_bytes();
+        }
+        data
+    }
+
+    pub(crate) fn decode(data: &[u8]) -> Option<Self> {
+        let &[kind, a, b, c, d, e, f, g, h] = data else {
+            return None;
+        };
+        let [x, y, border, gap] = [[a, b], [c, d], [e, f], [g, h]].map(u16::from_le_bytes);
+        let place = match (kind, x, y) {
+            (0, 0, 0) => Place::Top,
+            (1, 0, 0) => Place::Bottom,
+            (2, 0, 0) => Place::Left,
+            (3, ..) => Place::Menu { x, y },
+            _ => return None,
+        };
+        Some(Self { place, border, gap })
+    }
+}
+
+/// Punti, da ogni lato del primo schermo, che le finestre lasciano liberi.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Margins {
+    pub top: u16,
+    pub bottom: u16,
+    pub left: u16,
+}
+
+impl Margins {
+    pub(crate) fn encode(self) -> [u8; 6] {
+        let mut data = [0; 6];
+        let numbers = [self.top, self.bottom, self.left];
+        for (target, number) in data.as_chunks_mut().0.iter_mut().zip(numbers) {
+            *target = number.to_le_bytes();
+        }
+        data
+    }
+
+    pub(crate) fn decode(data: &[u8]) -> Option<Self> {
+        let &[a, b, c, d, e, f] = data else {
+            return None;
+        };
+        let [top, bottom, left] = [[a, b], [c, d], [e, f]].map(u16::from_le_bytes);
+        Some(Self { top, bottom, left })
+    }
+}
+
+/// Parte della scrivania che l'utente vuole usare con la tastiera.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shortcut {
+    Bar,
+    Dock,
+}
+
+impl Shortcut {
+    pub const ALL: [Self; 2] = [Self::Bar, Self::Dock];
+}
+
+/// Finestra di un programma qualsiasi, come la conosce la scrivania. Il numero non si ripete.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpenWindow {
+    pub number: u64,
+    /// Numero stabilito da chi ha avviato il programma, vedere [`crate::control::Program`].
+    pub application: u32,
+    /// L'utente la sta usando.
+    pub is_focused: bool,
+    pub title: Title,
+}
+
+/// Novità sulle finestre aperte. Arriva in un messaggio a parte, senza altri eventi.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "esiste solo per il tempo di un messaggio, e il protocollo non usa memoria dinamica"
+)]
+pub enum News {
+    /// Nuova, o cambiata.
+    Open(OpenWindow),
+    Closed(u64),
+}
+
+impl News {
+    /// Byte, al massimo.
+    pub const MAX_LENGTH: usize = 13 + Title::MAX_LENGTH;
+
+    /// Restituisce il tipo del messaggio e la lunghezza dei dati, scritti all'inizio di `data`.
+    pub fn encode(&self, data: &mut [u8; Self::MAX_LENGTH]) -> (u32, usize) {
+        match self {
+            Self::Open(window) => {
+                let title = window.title.as_bytes();
+                data[..8].copy_from_slice(&window.number.to_le_bytes());
+                data[8..12].copy_from_slice(&window.application.to_le_bytes());
+                data[12] = window.is_focused.into();
+                data[13..13 + title.len()].copy_from_slice(title);
+                (2, 13 + title.len())
+            }
+            Self::Closed(number) => {
+                data[..8].copy_from_slice(&number.to_le_bytes());
+                (3, 8)
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn decode(kind: u32, data: &[u8]) -> Option<Self> {
+        let (number, rest) = data.split_first_chunk()?;
+        let number = u64::from_le_bytes(*number);
+        match (kind, rest) {
+            (2, [_, _, _, _, is_focused @ 0..2, title @ ..]) => Some(Self::Open(OpenWindow {
+                number,
+                application: word(rest, 0)?,
+                is_focused: *is_focused == 1,
+                title: Title::decode(title)?,
+            })),
+            (3, []) => Some(Self::Closed(number)),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn news_survive_the_round_trip() {
+        let longest = str::from_utf8(&[b'z'; Title::MAX_LENGTH]).unwrap();
+        for title in ["", "Lettera", longest] {
+            for is_focused in [false, true] {
+                let news = News::Open(OpenWindow {
+                    number: u64::MAX - 1,
+                    application: 7,
+                    is_focused,
+                    title: Title::new(title),
+                });
+                let mut data = [0; News::MAX_LENGTH];
+                let (kind, length) = news.encode(&mut data);
+                assert_eq!(News::decode(kind, &data[..length]), Some(news));
+                assert_eq!(News::decode(kind, &data[..12]), None);
+            }
+        }
+        let mut data = [0; News::MAX_LENGTH];
+        let (kind, length) = News::Closed(9).encode(&mut data);
+        assert_eq!(News::decode(kind, &data[..length]), Some(News::Closed(9)));
+        assert_eq!(News::decode(kind, &data[..length + 1]), None);
+        data[12] = 2;
+        assert_eq!(News::decode(2, &data[..13]), None);
+    }
+
+    #[test]
+    fn wrong_panels_are_refused() {
+        let panel = Panel {
+            place: Place::Menu { x: 1, y: u16::MAX },
+            border: 24,
+            gap: 12,
+        };
+        let data = panel.encode();
+        assert_eq!(Panel::decode(&data), Some(panel));
+        assert_eq!(Panel::decode(&data[1..]), None);
+        for kind in [0, 1, 2, 4] {
+            let mut data = data;
+            data[0] = kind;
+            assert_eq!(Panel::decode(&data), None);
+        }
+        assert_eq!(Margins::decode(&[0; 5]), None);
+    }
+}

@@ -63,6 +63,21 @@ fn run(
             });
             Ok(())
         }
+        ["guasto", x, y] => {
+            user.point(x.parse()?, y.parse()?)?;
+            user.wait_after("Servizio grafico interrotto", "Servizio grafico pronto")
+        }
+        ["guarda", name] => {
+            let place = window.as_ref().ok_or("finestra non indicata")?;
+            see(user, expected, name, place)
+        }
+        words => act(user, words),
+    }
+}
+
+/// Usa mouse, tastiera e schermo tattile.
+pub(crate) fn act(user: &mut User<'_>, words: &[&str]) -> Result<(), Error> {
+    match words {
         ["punta", x, y] => user.point(x.parse()?, y.parse()?),
         ["premi"] => user.press(true),
         ["rilascia"] => user.press(false),
@@ -80,14 +95,6 @@ fn run(
             user.fingers("update", 1, Some((x.parse()?, y.parse()?)))
         }
         ["dito-su"] => user.fingers("end", 1, None),
-        ["guasto", x, y] => {
-            user.point(x.parse()?, y.parse()?)?;
-            user.wait_after("Servizio grafico interrotto", "Servizio grafico pronto")
-        }
-        ["guarda", name] => {
-            let place = window.as_ref().ok_or("finestra non indicata")?;
-            see(user, expected, name, place)
-        }
         _ => Err("azione sconosciuta".into()),
     }
 }

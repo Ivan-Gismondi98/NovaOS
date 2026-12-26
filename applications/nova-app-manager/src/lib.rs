@@ -10,6 +10,8 @@
 mod display;
 #[cfg(target_os = "nova")]
 mod manager;
+#[cfg(target_os = "nova")]
+mod relay;
 
 #[cfg(target_os = "nova")]
 pub use manager::{Channels, run};

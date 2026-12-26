@@ -1,6 +1,6 @@
 # NOVA Desktop Shell
 
-**Stato: direzione approvata, mockup statici in [`mockups/`](mockups/README.md).** Shell, compositor e servizi collegati non esistono ancora.
+**Stato: direzione approvata, mockup statici in [`mockups/`](mockups/README.md).** Barra e dock esistono dalla tappa 13.3, vedere [Scrivania](../apps/scrivania.md); il resto no.
 
 ## 1. Struttura
 
@@ -63,7 +63,7 @@ Finché un servizio manca, la sua voce non compare oppure è "Non disponibile" c
 
 ## 4. Affidabilità
 
-- La Shell è un processo separato dal compositor: se si arresta, le finestre restano aperte e il Service Manager la riavvia.
+- La Shell è un processo separato dal compositor: se si arresta, le finestre restano aperte e il gestore delle applicazioni la riavvia.
 - L'avvio di un'applicazione è asincrono e non blocca la Shell.
 - Dopo arresti ripetuti parte una sessione essenziale: tema solido, nessuna animazione, terminale e impostazioni.
 - Un'applicazione bloccata si può sempre spostare e chiudere.

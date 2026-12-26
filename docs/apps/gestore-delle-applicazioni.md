@@ -22,7 +22,9 @@ NOVA OS ── canali dell'utente ──> sessione, con il gestore ──> appli
 - **Non** riceve quelli di permessi, segreti, rete e audio: può solo chiedere al gestore di usarli per un'applicazione installata.
 - Riceve un ingresso al [servizio grafico](../display/finestre.md#collegamento) per le proprie finestre. Non può leggere lo schermo, né gli appunti copiati da altri.
 
-Oggi la scrivania non esiste. Senza `programmi/scrivania` la sessione saluta l'utente e termina.
+È la [scrivania](scrivania.md) di NOVA OS. Senza `programmi/scrivania` la sessione saluta l'utente e termina.
+
+Se si interrompe, il gestore ne avvia un'altra e le applicazioni restano aperte: vedere [Se si interrompe](scrivania.md#se-si-interrompe).
 
 ## Richieste
 
@@ -34,7 +36,7 @@ Oggi la scrivania non esiste. Senza `programmi/scrivania` la sessione saluta l'u
 | Elencare | Applicazioni avviate |
 | Fermare | Interrompe subito l'applicazione, che può perdere ciò che non ha salvato |
 
-Quando un'applicazione finisce la scrivania riceve un avviso, con il codice di uscita o l'indicazione che è stata interrotta. Quando finisce la scrivania il gestore ferma tutto e la sessione si chiude.
+Quando un'applicazione finisce la scrivania riceve un avviso, con il codice di uscita o l'indicazione che è stata interrotta. Quando l'utente esce dalla scrivania il gestore ferma tutto e la sessione si chiude.
 
 ## Controlli a ogni avvio
 
@@ -70,4 +72,4 @@ Scenario `linux-pacchetti`: una shell per Linux e le sue librerie, installate co
 - La scrivania ferma un'applicazione senza avvisarla. Se ha una finestra, l'utente può chiederle di chiudersi dal titolo o con Alt+F4.
 - Se viene aggiornata mentre è in uso, il programma resta quello avviato ma i suoi file sono quelli nuovi.
 - Mancano le associazioni tra file e applicazioni e l'avvio di quelle non installate.
-- Al massimo 30 applicazioni insieme.
+- Al massimo 28 applicazioni insieme.

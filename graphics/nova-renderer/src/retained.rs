@@ -20,6 +20,8 @@ const OVERHANG: f32 = 4.0;
 pub enum Background {
     /// Tinta unita e opaca.
     Color(Color),
+    /// Lascia vedere ciò che sta dietro alla superficie.
+    Clear,
     /// Pixel di tutto il fotogramma: rosso, verde, blu e opacità, premoltiplicati.
     Image(Vec<u8>),
 }
@@ -42,7 +44,7 @@ impl Retained {
         let length = width as usize * height as usize * 4;
         let frame = match &background {
             Background::Image(data) => data.clone(),
-            Background::Color(_) => vec![0; length],
+            Background::Color(_) | Background::Clear => vec![0; length],
         };
         assert!(frame.len() == length, "sfondo di dimensioni diverse");
         Self {
@@ -124,6 +126,7 @@ impl Retained {
             Background::Color(color) => {
                 [color.r, color.g, color.b, 255].repeat(area.width as usize * area.height as usize)
             }
+            Background::Clear => vec![0; area.width as usize * area.height as usize * 4],
             Background::Image(data) => {
                 let length = area.width as usize * 4;
                 (area.y..area.bottom())

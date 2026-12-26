@@ -34,6 +34,10 @@ pub enum Operation {
     ApplicationWindows,
     ShowDesktop,
     Launcher,
+    /// Passa alla barra superiore con la tastiera.
+    TopBar,
+    /// Passa al dock con la tastiera.
+    Dock,
     Search,
     Notifications,
     QuickControls,
@@ -53,7 +57,7 @@ pub enum Operation {
     DeletePermanently,
 }
 
-const NAMES: [(&str, Operation); 33] = [
+const NAMES: [(&str, Operation); 35] = [
     ("nessuna", Operation::Nothing),
     ("seleziona", Operation::Select),
     ("apri", Operation::Open),
@@ -72,6 +76,8 @@ const NAMES: [(&str, Operation); 33] = [
     ("finestre-applicazione", Operation::ApplicationWindows),
     ("mostra-desktop", Operation::ShowDesktop),
     ("launcher", Operation::Launcher),
+    ("barra", Operation::TopBar),
+    ("dock", Operation::Dock),
     ("cerca", Operation::Search),
     ("notifiche", Operation::Notifications),
     ("controlli-rapidi", Operation::QuickControls),
@@ -120,6 +126,8 @@ impl Operation {
             Self::ApplicationWindows => "Finestre dell'applicazione",
             Self::ShowDesktop => "Mostra il desktop",
             Self::Launcher => "Applicazioni",
+            Self::TopBar => "Barra superiore",
+            Self::Dock => "Dock",
             Self::Search => "Cerca",
             Self::Notifications => "Notifiche",
             Self::QuickControls => "Controlli rapidi",
