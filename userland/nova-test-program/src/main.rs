@@ -17,6 +17,7 @@ mod network;
 mod pipes;
 mod programs;
 mod services;
+mod serving;
 mod shared;
 mod sound;
 mod threads;

@@ -11,7 +11,7 @@ use std::process::Command;
 use crate::scenario::{Devices, Program, Scenario};
 use crate::{Error, cargo, limine, volume};
 
-const IMAGE_BYTES: u64 = 64 * 1024 * 1024;
+const IMAGE_BYTES: u64 = 128 * 1024 * 1024;
 const SECTOR_BYTES: u64 = 512;
 /// Percorso che il firmware x86-64 cerca su un supporto senza voci di avvio registrate.
 const BOOT_FILE: &str = "::/EFI/BOOT/BOOTX64.EFI";
@@ -27,7 +27,7 @@ const PROGRAM_FILE: &str = "::/nova/programma.elf";
 const MANAGER_FILE: &str = "::/nova/servizi.elf";
 const MANAGER_MODULE: &str = "module_path: boot():/nova/servizi.elf\nmodule_string: servizi\n";
 /// Moduli aggiunti agli scenari con dispositivi: nome del programma, percorso e nome del modulo.
-const DEVICE_PROGRAMS: [(&str, &str, &str); 8] = [
+const DEVICE_PROGRAMS: [(&str, &str, &str); 9] = [
     (
         "nova-device-manager",
         "::/nova/dispositivi.elf",
@@ -53,6 +53,7 @@ const DEVICE_PROGRAMS: [(&str, &str, &str); 8] = [
         "::/nova/driver-audio.elf",
         "driver-audio",
     ),
+    ("nova-audio-service", "::/nova/audio.elf", "audio"),
     ("nova-network-service", "::/nova/rete.elf", "rete"),
     ("nova-storage", "::/nova/file.elf", "file"),
     ("nova-volume-manager", "::/nova/volumi.elf", "volumi"),

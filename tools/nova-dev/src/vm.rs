@@ -354,10 +354,11 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             "-audiodev",
             format!("wav,id=audio0,path={path},{}", format("out")),
         );
+        // Senza try-poll=off QEMU legge il file senza pause, e non resta tempo per altro.
         add(
             "-audiodev",
             format!(
-                "alsa,id=audio1,in.dev={0},out.dev={0},{1},{2}",
+                "alsa,id=audio1,in.dev={0},out.dev={0},in.try-poll=off,out.try-poll=off,{1},{2}",
                 sound::DEVICE,
                 format("in"),
                 format("out")

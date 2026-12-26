@@ -1,0 +1,63 @@
+# Servizio audio
+
+Unisce i suoni dei programmi, ne regola il volume e concede il microfono. È l'unico programma che usa la [scheda audio](../drivers/schede-audio.md). Le scelte e i motivi sono nella decisione [0046](../decisions/0046-servizio-audio.md).
+
+| Crate | Contenuto |
+|---|---|
+| `audio/nova-audio-protocol` | Messaggi tra programmi e servizio |
+| `audio/nova-audio-core` | Unione dei suoni, volumi e permessi, senza accesso al sistema |
+| `audio/nova-audio-service` | Il servizio |
+| `audio/nova-audio-client` | Accesso dei programmi |
+
+Per ora il sistema completo non lo avvia: si usa solo nelle prove.
+
+## Uso
+
+| Richiesta | Effetto |
+|---|---|
+| `play` | Apre una porta per riprodurre |
+| `record` | Apre una porta per registrare |
+| `share` | Crea un canale per un altro programma, con i suoi permessi, e restituisce il numero con cui controllarlo |
+| `set_volume`, `set_access`, `status` | Controllano un programma creato da chi chiama oppure, con `WHOLE`, l'audio di tutto il computer (`set_access` non accetta `WHOLE`) |
+
+Il suono ha il formato della scheda: 48000 campioni al secondo, due canali, 16 bit, in periodi da 5 millisecondi.
+
+**Riprodurre.** `write` aggiunge un periodo e attende quando non c'è posto; `drain` attende che il servizio abbia preso tutto. Un programma in ritardo tace, senza fermare gli altri.
+
+**Registrare.** Tutti i programmi che registrano ricevono lo stesso suono. Chi non legge in tempo perde periodi interi.
+
+**Fine della porta.** Quando il permesso viene tolto o il servizio si interrompe, le funzioni restituiscono `Closed`.
+
+## Volumi e permessi
+
+- Il volume va da 0 a 100 ed è applicato al cubo: a 50 il suono si riduce a un ottavo. A 100 non viene modificato.
+- Valgono insieme il volume del programma, quello di chi lo ha creato e quello generale.
+- I permessi sono tre: riprodurre, registrare e controllare l'audio di tutto il computer. Un programma non può concedere ciò che non ha.
+- Un programma controlla solo quelli che ha creato, direttamente o tramite altri; per ogni altro numero la risposta è la stessa, che esista o no.
+
+## Sicurezza
+
+- Le applicazioni non raggiungono mai il driver.
+- Il microfono è acceso solo mentre un programma autorizzato registra. `status` indica se è in uso.
+- Un contatore impossibile in una porta chiude solo quella porta; richieste errate vengono rifiutate.
+- Al massimo 12 porte aperte, 4 per programma.
+
+## Prove
+
+Su Linux: messaggi, somme, limiti dei campioni, cambi graduali, volumi e permessi ereditati.
+
+In QEMU, scenario `audio`, confrontando campione per campione il suono uscito:
+
+- un brano a volume pieno esce identico, uno a volume 50 ridotto a un ottavo, uno senza volume non esce;
+- due programmi suonano insieme, uno a sinistra e uno a destra, ed escono interi entrambi;
+- la scheda si ferma nel silenzio e riparte;
+- due programmi registrano lo stesso suono; tolto il permesso il microfono si spegne e la scheda torna libera;
+- permessi, limiti delle porte, richieste errate e tentativi di controllare altri programmi;
+- servizio interrotto mentre suona: il client lo viene a sapere e il servizio successivo riparte.
+
+## Limiti attuali
+
+- Una sola scheda, un solo formato, nessuna conversione e nessun effetto.
+- Più suoni forti insieme possono superare il massimo e distorcersi.
+- Dopo il riavvio del servizio i programmi devono riaprire le porte.
+- Ritardo e interruzioni non sono ancora misurati su hardware reale.

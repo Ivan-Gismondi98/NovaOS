@@ -282,6 +282,40 @@ name = "nova-acpi"
 version = "0.0.0"
 
 [[package]]
+name = "nova-audio-client"
+version = "0.0.0"
+dependencies = [
+ "nova-audio-protocol",
+ "nova-rt",
+ "nova-sound",
+ "nova-sound-port",
+]
+
+[[package]]
+name = "nova-audio-core"
+version = "0.0.0"
+dependencies = [
+ "nova-audio-protocol",
+ "nova-sound",
+]
+
+[[package]]
+name = "nova-audio-protocol"
+version = "0.0.0"
+
+[[package]]
+name = "nova-audio-service"
+version = "0.0.0"
+dependencies = [
+ "nova-audio-core",
+ "nova-audio-protocol",
+ "nova-rt",
+ "nova-service",
+ "nova-sound",
+ "nova-sound-port",
+]
+
+[[package]]
 name = "nova-audit"
 version = "0.0.0"
 dependencies = [
@@ -785,6 +819,8 @@ dependencies = [
 name = "nova-test-program"
 version = "0.0.0"
 dependencies = [
+ "nova-audio-client",
+ "nova-audio-protocol",
  "nova-block",
  "nova-block-client",
  "nova-disk-driver",
