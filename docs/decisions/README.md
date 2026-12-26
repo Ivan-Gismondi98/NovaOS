@@ -180,3 +180,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0047](0047-permessi-audio.md) | Audio delle applicazioni | Approvata per delega, da rivedere |
 | [0048](0048-cambio-di-scheda-audio.md) | Cambio di scheda audio | Approvata per delega, da rivedere |
 | [0049](0049-tempo-reale-per-l-audio.md) | Tempo reale per l'audio | Approvata per delega, da rivedere |
+| [0050](0050-finestre.md) | Finestre e protocollo del servizio grafico | Scelte principali approvate, dettagli proposti |

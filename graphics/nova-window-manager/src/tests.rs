@@ -1,0 +1,950 @@
+#![cfg(test)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+extern crate std;
+
+use alloc::vec;
+use alloc::vec::Vec;
+use core::time::Duration;
+
+use nova_display_protocol::{
+    Button, Configuration, Cursor, Damage, EventKind, Image, Images, Layout, MAX_EVENTS, Modifiers,
+    Phase, Point, Refusal, Request, Scale, Size, Title, WindowId,
+};
+
+use crate::*;
+
+const STYLE: Style = Style {
+    title_height: 40,
+    button_width: 40,
+    grip: 6,
+};
+const LEFT: Bounds = Bounds::new(0, 0, 1920, 1080);
+const RIGHT: Bounds = Bounds::new(1920, 0, 1280, 720);
+const NOW: Duration = Duration::from_secs(1);
+
+fn scale(percent: u16) -> Scale {
+    Scale::new(percent).unwrap()
+}
+
+fn size(width: u32, height: u32) -> Size {
+    Size::new(width, height).unwrap()
+}
+
+fn at(x: i32, y: i32) -> Point {
+    Point {
+        x: x * Point::UNIT,
+        y: y * Point::UNIT,
+    }
+}
+
+fn manager() -> WindowManager {
+    WindowManager::new(
+        STYLE,
+        vec![
+            Screen {
+                area: LEFT,
+                scale: scale(100),
+            },
+            Screen {
+                area: RIGHT,
+                scale: scale(200),
+            },
+        ],
+    )
+}
+
+/// Programma che rispetta il protocollo.
+struct Program {
+    client: ClientId,
+    received: Vec<(WindowId, EventKind)>,
+}
+
+impl Program {
+    fn new(manager: &mut WindowManager) -> Self {
+        Self {
+            client: manager.connect().unwrap(),
+            received: Vec::new(),
+        }
+    }
+
+    fn key(&self, window: u32) -> WindowKey {
+        WindowKey {
+            client: self.client,
+            window: WindowId(window),
+        }
+    }
+
+    fn read(&mut self, manager: &mut WindowManager) {
+        loop {
+            let events = manager.events(self.client);
+            if events.is_empty() {
+                break;
+            }
+            manager.sent(self.client, events.len());
+            self.received
+                .extend(events.iter().map(|event| (event.window, event.kind)));
+        }
+    }
+
+    /// Gli eventi di una finestra dall'ultima chiamata.
+    fn take(&mut self, manager: &mut WindowManager, window: u32) -> Vec<EventKind> {
+        self.read(manager);
+        let (taken, rest) = core::mem::take(&mut self.received)
+            .into_iter()
+            .partition::<Vec<_>, _>(|(id, _)| *id == WindowId(window));
+        self.received = rest;
+        taken.into_iter().map(|(_, kind)| kind).collect()
+    }
+
+    fn open(&self, manager: &mut WindowManager, window: u32) {
+        let request = Request::Open {
+            window: WindowId(window),
+            size: size(600, 400),
+            minimum: size(200, 100),
+            title: Title::new("Prova"),
+        };
+        assert_eq!(manager.request(self.client, &request), Ok(()));
+    }
+
+    /// Risponde all'ultima configurazione con una memoria e la prima immagine.
+    fn draw(&mut self, manager: &mut WindowManager, window: u32) -> (Configuration, MemoryId) {
+        let configuration = self
+            .take(manager, window)
+            .into_iter()
+            .rev()
+            .find_map(|kind| match kind {
+                EventKind::Configured(configuration) => Some(configuration),
+                _ => None,
+            })
+            .expect("nessuna configurazione");
+        let layout = Layout::new(configuration.size.scaled(configuration.scale).unwrap());
+        let memory = manager
+            .attach(
+                self.client,
+                WindowId(window),
+                configuration.number,
+                layout.length(),
+            )
+            .unwrap()
+            .unwrap();
+        self.present(manager, window, Image::First).unwrap();
+        (configuration, memory)
+    }
+
+    fn present(
+        &self,
+        manager: &mut WindowManager,
+        window: u32,
+        image: Image,
+    ) -> Result<(), Violation> {
+        let damage = Damage::new(&[], size(1, 1));
+        manager.request(
+            self.client,
+            &Request::Present(WindowId(window), image, damage),
+        )
+    }
+
+    /// Finestra visibile, senza eventi in attesa.
+    fn show(&mut self, manager: &mut WindowManager, window: u32) -> Bounds {
+        self.open(manager, window);
+        self.draw(manager, window);
+        manager.compose(NOW);
+        manager.shown(NOW);
+        self.read(manager);
+        self.received.clear();
+        manager.window(self.key(window)).unwrap().content_bounds()
+    }
+}
+
+fn click(manager: &mut WindowManager, point: Point) {
+    manager.pointer_moved(point, NOW);
+    manager.pointer_button(Button::Primary, true, NOW);
+    manager.pointer_button(Button::Primary, false, NOW);
+}
+
+fn drag(manager: &mut WindowManager, from: (i32, i32), to: (i32, i32)) {
+    manager.pointer_moved(at(from.0, from.1), NOW);
+    manager.pointer_button(Button::Primary, true, NOW);
+    manager.pointer_moved(at(to.0, to.1), NOW);
+    manager.pointer_button(Button::Primary, false, NOW);
+}
+
+#[test]
+fn a_window_appears_with_its_first_image() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    program.open(&mut manager, 1);
+    assert_eq!(manager.windows().count(), 0);
+    let (configuration, memory) = program.draw(&mut manager, 1);
+    assert_eq!(configuration.size, size(600, 400));
+    assert_eq!(manager.windows().count(), 0);
+
+    let changed = manager.compose(NOW);
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].areas[0].size, size(600, 400));
+    let window = manager.windows().next().unwrap();
+    assert_eq!(window.title(), "Prova");
+    assert_eq!(window.content().unwrap().memory, memory);
+    assert_eq!(window.content_bounds(), Bounds::new(660, 360, 600, 400));
+    assert_eq!(window.bounds(STYLE), Bounds::new(660, 320, 600, 440));
+    assert_eq!(manager.focused(), Some(program.key(1)));
+
+    manager.shown(NOW);
+    manager.shown(NOW);
+    assert_eq!(
+        program.take(&mut manager, 1),
+        [EventKind::Focused(true), EventKind::Shown(NOW)]
+    );
+    assert_eq!(manager.compose(NOW), []);
+}
+
+#[test]
+fn images_return_when_they_are_replaced() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    program.show(&mut manager, 1);
+    // La prima è visibile.
+    let copy = program.present(&mut manager, 1, Image::First);
+    assert_eq!(copy, Err(Violation));
+
+    assert_eq!(program.present(&mut manager, 1, Image::Second), Ok(()));
+    assert_eq!(program.take(&mut manager, 1), []);
+    manager.compose(NOW);
+    assert_eq!(
+        program.take(&mut manager, 1),
+        [EventKind::Released {
+            image: Image::First,
+            configuration: 1
+        }]
+    );
+}
+
+#[test]
+fn a_new_memory_keeps_the_old_image_until_it_is_drawn() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    program.open(&mut manager, 1);
+    let (_, old) = program.draw(&mut manager, 1);
+    manager.compose(NOW);
+    manager
+        .request(
+            program.client,
+            &Request::Resize(WindowId(1), size(700, 500)),
+        )
+        .unwrap();
+    let (configuration, new) = program.draw(&mut manager, 1);
+    assert_eq!(configuration.size, size(700, 500));
+    assert!(manager.is_used(old) && manager.is_used(new));
+    let window = manager.window(program.key(1)).unwrap();
+    assert_eq!(window.content_bounds().width, 600);
+
+    manager.compose(NOW);
+    assert!(!manager.is_used(old) && manager.is_used(new));
+    let window = manager.window(program.key(1)).unwrap();
+    assert_eq!(window.content_bounds().width, 700);
+    // La memoria sostituita non serve più: le sue immagini non tornano.
+    let events = program.take(&mut manager, 1);
+    assert!(
+        !events
+            .iter()
+            .any(|kind| matches!(kind, EventKind::Released { .. }))
+    );
+
+    manager
+        .request(program.client, &Request::Close(WindowId(1)))
+        .unwrap();
+    assert!(!manager.is_used(new));
+}
+
+#[test]
+fn wrong_requests_are_violations() {
+    let mut manager = manager();
+    let program = Program::new(&mut manager);
+    program.open(&mut manager, 1);
+    let duplicate = Request::Open {
+        window: WindowId(1),
+        size: size(1, 1),
+        minimum: size(1, 1),
+        title: Title::new(""),
+    };
+    let client = program.client;
+    assert_eq!(manager.request(client, &duplicate), Err(Violation));
+    // Senza memoria.
+    let early = program.present(&mut manager, 1, Image::First);
+    assert_eq!(early, Err(Violation));
+    let length = Layout::new(size(600, 400)).length();
+    let mut attach = |number, length| manager.attach(client, WindowId(1), number, length);
+    assert_eq!(attach(2, length), Err(Violation));
+    assert_eq!(attach(1, length - 1), Err(Violation));
+    assert!(attach(1, length).unwrap().is_some());
+    assert_eq!(attach(1, length), Err(Violation));
+    // Finestre inesistenti: forse sono state rifiutate, quindi nessun effetto.
+    assert_eq!(manager.attach(client, WindowId(9), 1, length), Ok(None));
+    assert_eq!(program.present(&mut manager, 9, Image::First), Ok(()));
+}
+
+#[test]
+fn a_program_reaches_only_its_own_windows() {
+    let mut manager = manager();
+    let mut first = Program::new(&mut manager);
+    let mut second = Program::new(&mut manager);
+    first.show(&mut manager, 1);
+    // Lo stesso numero indica una finestra diversa.
+    manager
+        .request(second.client, &Request::Close(WindowId(1)))
+        .unwrap();
+    manager
+        .request(
+            second.client,
+            &Request::SetTitle(WindowId(1), Title::new("Falso")),
+        )
+        .unwrap();
+    assert_eq!(manager.windows().next().unwrap().title(), "Prova");
+
+    second.show(&mut manager, 1);
+    first.take(&mut manager, 1);
+    manager.key(4, true, false, Modifiers::default(), NOW);
+    manager.text('a');
+    manager.disconnect(second.client);
+    assert_eq!(manager.windows().count(), 1);
+    // Riceve il focus, ma nulla di ciò che è stato scritto altrove, neanche il rilascio del tasto.
+    manager.key(4, false, false, Modifiers::default(), NOW);
+    assert_eq!(first.take(&mut manager, 1), [EventKind::Focused(true)]);
+}
+
+#[test]
+fn the_number_of_windows_is_limited() {
+    let mut manager = manager();
+    let mut programs: Vec<_> = (0..3).map(|_| Program::new(&mut manager)).collect();
+    for program in &programs {
+        for window in 0..33 {
+            program.open(&mut manager, window);
+        }
+    }
+    let refused = |program: &mut Program, manager: &mut WindowManager| {
+        program.read(manager);
+        program
+            .received
+            .iter()
+            .filter(|(_, kind)| *kind == EventKind::Refused(Refusal::Full))
+            .count()
+    };
+    assert_eq!(refused(&mut programs[0], &mut manager), 1);
+    assert_eq!(refused(&mut programs[2], &mut manager), 33);
+    let rest = (0..MAX_CLIENTS).filter_map(|_| manager.connect()).count();
+    assert_eq!(rest, MAX_CLIENTS - 3);
+}
+
+#[test]
+fn a_click_raises_the_window_and_gives_it_the_keyboard() {
+    let mut manager = manager();
+    let mut first = Program::new(&mut manager);
+    let mut second = Program::new(&mut manager);
+    let below = first.show(&mut manager, 1);
+    let above = second.show(&mut manager, 1);
+    first.take(&mut manager, 1);
+    assert_eq!((above.x, above.y), (below.x + 32, below.y + 32));
+    assert_eq!(manager.focused(), Some(second.key(1)));
+
+    // Dove si sovrappongono riceve il clic solo quella davanti.
+    click(&mut manager, at(above.x + 10, above.y + 5));
+    assert_eq!(first.take(&mut manager, 1), []);
+    let button = |is_pressed| EventKind::PointerButton {
+        button: Button::Primary,
+        is_pressed,
+        time: NOW,
+    };
+    let moved = |x, y| EventKind::PointerMoved {
+        position: at(x, y),
+        time: NOW,
+    };
+    assert_eq!(
+        second.take(&mut manager, 1),
+        [moved(10, 5), button(true), button(false), moved(10, 5)]
+    );
+
+    click(&mut manager, at(below.x + 3, below.y + 4));
+    assert_eq!(manager.focused(), Some(first.key(1)));
+    assert_eq!(
+        second.take(&mut manager, 1),
+        [EventKind::PointerLeft, EventKind::Focused(false)]
+    );
+    assert_eq!(
+        first.take(&mut manager, 1),
+        [
+            moved(3, 4),
+            EventKind::Focused(true),
+            moved(3, 4),
+            button(true),
+            button(false),
+            moved(3, 4)
+        ]
+    );
+}
+
+#[test]
+fn a_drag_inside_a_window_continues_outside() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let mut other = Program::new(&mut manager);
+    let bounds = other.show(&mut manager, 1);
+    program.show(&mut manager, 1);
+    let bounds = Bounds::new(bounds.x + 32, bounds.y + 32, bounds.width, bounds.height);
+    manager.pointer_moved(at(bounds.x + 1, bounds.y + 1), NOW);
+    manager.pointer_button(Button::Primary, true, NOW);
+    program.take(&mut manager, 1);
+    other.take(&mut manager, 1);
+    manager.pointer_moved(at(bounds.x - 20, bounds.y - 10), NOW);
+    let outside = EventKind::PointerMoved {
+        position: at(-20, -10),
+        time: NOW,
+    };
+    assert_eq!(program.take(&mut manager, 1), [outside]);
+    manager.pointer_button(Button::Primary, false, NOW);
+    let events = program.take(&mut manager, 1);
+    assert_eq!(events.last(), Some(&EventKind::PointerLeft));
+    // Solo ora il puntatore appartiene all'altra.
+    assert!(matches!(
+        other.take(&mut manager, 1)[..],
+        [EventKind::PointerMoved { .. }]
+    ));
+}
+
+#[test]
+fn windows_move_but_stay_reachable() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let start = program.show(&mut manager, 1);
+    let bounds = |manager: &WindowManager| manager.windows().next().unwrap().content_bounds();
+    let title = (start.x + 100, start.y - 20);
+    drag(&mut manager, title, (title.0 - 50, title.1 + 30));
+    assert_eq!(
+        bounds(&manager),
+        Bounds::new(start.x - 50, start.y + 30, 600, 400)
+    );
+    // Alla fine il puntatore è ancora sulla barra: il programma non riceve nulla.
+    assert_eq!(program.take(&mut manager, 1), []);
+
+    let title = (bounds(&manager).x + 100, bounds(&manager).y - 20);
+    drag(&mut manager, title, (-5000, -5000));
+    assert_eq!(bounds(&manager), Bounds::new(48 + 80 - 600, 40, 600, 400));
+    let title = (10, 20);
+    drag(&mut manager, title, (900, 9000));
+    assert_eq!(bounds(&manager).y, 1080);
+}
+
+#[test]
+fn a_window_adapts_to_the_scale_of_its_screen() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let start = program.show(&mut manager, 1);
+    let title = (start.x + 100, start.y - 20);
+    drag(&mut manager, title, (title.0 + 1400, title.1));
+    let (configuration, _) = program.draw(&mut manager, 1);
+    assert_eq!(configuration.size, size(600, 400));
+    assert_eq!(configuration.scale, scale(200));
+    manager.compose(NOW);
+    let content = manager.windows().next().unwrap().content().unwrap();
+    assert_eq!(content.layout.size(), size(1200, 800));
+
+    // Lo schermo viene scollegato: la finestra torna su quello rimasto.
+    manager.set_screens(vec![Screen {
+        area: LEFT,
+        scale: scale(100),
+    }]);
+    let bounds = manager.windows().next().unwrap().content_bounds();
+    assert_eq!(bounds.x, 1920 - 48);
+    assert_eq!(program.draw(&mut manager, 1).0.scale, scale(100));
+    // Senza schermi non succede nulla.
+    manager.set_screens(Vec::new());
+    drag(&mut manager, (bounds.x + 5, bounds.y - 5), (0, 0));
+}
+
+#[test]
+fn resizing_waits_for_the_program_and_holds_the_other_side() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let start = program.show(&mut manager, 1);
+    let corner = (start.x - 2, start.y + start.height + 2);
+    manager.pointer_moved(at(corner.0, corner.1), NOW);
+    assert_eq!(manager.cursor(), Cursor::ResizeRising);
+    manager.pointer_button(Button::Primary, true, NOW);
+    for step in 1..=50 {
+        manager.pointer_moved(at(corner.0 - step, corner.1 + 2 * step), NOW);
+    }
+    // Una sola configurazione, finché il programma non risponde.
+    let (configuration, _) = program.draw(&mut manager, 1);
+    assert_eq!(configuration.size, size(601, 402));
+    let bounds = |manager: &WindowManager| manager.windows().next().unwrap().content_bounds();
+    assert_eq!(bounds(&manager), start);
+    manager.compose(NOW);
+    assert_eq!(
+        bounds(&manager),
+        Bounds::new(start.x - 1, start.y, 601, 402)
+    );
+    let (configuration, _) = program.draw(&mut manager, 1);
+    assert_eq!(configuration.size, size(650, 500));
+    manager.compose(NOW);
+    assert_eq!(
+        bounds(&manager),
+        Bounds::new(start.x - 50, start.y, 650, 500)
+    );
+
+    // Sotto il minimo il lato opposto non si sposta.
+    manager.pointer_moved(at(corner.0 + 3000, corner.1 - 3000), NOW);
+    let (configuration, _) = program.draw(&mut manager, 1);
+    assert_eq!(configuration.size, size(200, 100));
+    manager.compose(NOW);
+    assert_eq!(bounds(&manager).right(), start.right());
+    assert_eq!(bounds(&manager).y, start.y);
+}
+
+#[test]
+fn the_title_bar_cannot_leave_the_screen_while_resizing() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let start = program.show(&mut manager, 1);
+    let top = (start.x + 300, start.y - 40 - 2);
+    drag(&mut manager, top, (top.0, -4000));
+    let (configuration, _) = program.draw(&mut manager, 1);
+    manager.compose(NOW);
+    let bounds = manager.windows().next().unwrap().content_bounds();
+    assert_eq!(bounds.y, 40);
+    assert_eq!(bounds.bottom(), start.bottom());
+    assert_eq!(configuration.size.width(), 600);
+}
+
+#[test]
+fn a_maximized_window_fills_the_screen_and_returns() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let start = program.show(&mut manager, 1);
+    let button = at(start.right() - 60, start.y - 20);
+    click(&mut manager, button);
+    assert_eq!(program.draw(&mut manager, 1).0.size, size(1920, 1040));
+    manager.compose(NOW);
+    let window = manager.windows().next().unwrap();
+    assert!(window.is_maximized());
+    assert_eq!(window.bounds(STYLE), LEFT);
+
+    // Un piccolo movimento non la stacca, uno più grande sì, e il puntatore resta sulla barra.
+    drag(&mut manager, (960, 10), (963, 12));
+    assert!(manager.windows().next().unwrap().is_maximized());
+    drag(&mut manager, (960, 10), (960, 110));
+    let (configuration, _) = program.draw(&mut manager, 1);
+    assert_eq!(configuration.size, size(600, 400));
+    manager.compose(NOW);
+    let window = manager.windows().next().unwrap();
+    assert!(!window.is_maximized());
+    assert_eq!(window.part_at(STYLE, at(960, 110)), Some(Part::Title));
+
+    manager.toggle_maximized(program.key(1));
+    manager.toggle_maximized(program.key(1));
+    assert!(!manager.windows().next().unwrap().is_maximized());
+}
+
+#[test]
+fn a_button_acts_only_when_released_over_it() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let start = program.show(&mut manager, 1);
+    let close = (start.right() - 10, start.y - 10);
+    drag(&mut manager, close, (close.0 - 300, close.1));
+    assert_eq!(program.take(&mut manager, 1), []);
+    click(&mut manager, at(close.0, close.1));
+    assert_eq!(
+        program.take(&mut manager, 1),
+        [EventKind::CloseRequested, EventKind::Ping]
+    );
+    // Il programma può non chiuderla.
+    assert_eq!(manager.windows().count(), 1);
+}
+
+#[test]
+fn a_window_that_does_not_respond_can_be_closed() {
+    let mut manager = manager();
+    let mut stuck = Program::new(&mut manager);
+    let mut other = Program::new(&mut manager);
+    other.show(&mut manager, 1);
+    stuck.show(&mut manager, 1);
+    let key = stuck.key(1);
+    for second in [1, 2, 5] {
+        manager.close_requested(key, Duration::from_secs(second));
+    }
+    assert_eq!(manager.events(stuck.client).len(), 2);
+    assert!(manager.is_responding(stuck.client, Duration::from_secs(5)));
+    assert_eq!(manager.windows().count(), 2);
+
+    // Se risponde, la richiesta successiva è una richiesta normale.
+    manager.request(stuck.client, &Request::Pong).unwrap();
+    manager.close_requested(key, Duration::from_secs(10));
+    assert_eq!(manager.windows().count(), 2);
+
+    let late = Duration::from_secs(15);
+    assert!(!manager.is_responding(stuck.client, late));
+    manager.close_requested(key, late);
+    assert_eq!(manager.windows().count(), 1);
+    assert_eq!(manager.take_disconnected(), [stuck.client]);
+    assert_eq!(manager.take_disconnected(), []);
+    assert_eq!(manager.focused(), Some(other.key(1)));
+}
+
+#[test]
+fn a_program_that_does_not_read_loses_only_its_input() {
+    let mut manager = manager();
+    let mut slow = Program::new(&mut manager);
+    let mut other = Program::new(&mut manager);
+    other.show(&mut manager, 1);
+    let bounds = slow.show(&mut manager, 1);
+    manager.pointer_moved(at(bounds.x + 5, bounds.y + 5), NOW);
+    manager.pointer_button(Button::Primary, true, NOW);
+    // Molti movimenti occupano un solo posto.
+    for x in 0..10_000 {
+        manager.pointer_moved(at(bounds.x + x % 500, bounds.y + 5), NOW);
+    }
+    for _ in 0..10_000 {
+        manager.key(4, true, true, Modifiers::default(), NOW);
+    }
+    let mut waiting = 0;
+    let mut kinds = Vec::new();
+    while !manager.events(slow.client).is_empty() && waiting < MAX_WAITING {
+        let events = manager.events(slow.client);
+        assert!(events.len() <= MAX_EVENTS);
+        manager.sent(slow.client, events.len());
+        waiting += events.len();
+        kinds.extend(events.iter().map(|event| event.kind));
+    }
+    assert_eq!(waiting, MAX_WAITING);
+    // Dopo il recupero sa di non avere più nulla di premuto e di avere ancora il focus.
+    assert_eq!(
+        slow.take(&mut manager, 1),
+        [
+            EventKind::PointerLeft,
+            EventKind::Focused(false),
+            EventKind::Focused(true)
+        ]
+    );
+    manager.text('è');
+    assert_eq!(slow.take(&mut manager, 1), [EventKind::Text('è')]);
+    let lost = [EventKind::Focused(false)];
+    assert_eq!(other.take(&mut manager, 1), lost);
+}
+
+#[test]
+fn a_program_that_only_asks_is_stopped() {
+    let mut manager = manager();
+    let program = Program::new(&mut manager);
+    let mut requests = 0;
+    let result = loop {
+        let open = Request::Open {
+            window: WindowId(1),
+            size: size(10, 10),
+            minimum: size(1, 1),
+            title: Title::new(""),
+        };
+        let opened = manager.request(program.client, &open);
+        let closed = manager.request(program.client, &Request::Close(WindowId(1)));
+        requests += 1;
+        if opened.is_err() || closed.is_err() {
+            break Err(Violation);
+        }
+        if requests == 10_000 {
+            break Ok(());
+        }
+    };
+    assert_eq!(result, Err(Violation));
+}
+
+#[test]
+fn a_new_window_does_not_steal_the_keyboard() {
+    let mut manager = manager();
+    let mut writing = Program::new(&mut manager);
+    let mut other = Program::new(&mut manager);
+    other.show(&mut manager, 1);
+    writing.show(&mut manager, 1);
+    other.show(&mut manager, 2);
+    assert_eq!(manager.focused(), Some(writing.key(1)));
+    let order: Vec<_> = manager.windows().map(Window::key).collect();
+    assert_eq!(order, [other.key(1), other.key(2), writing.key(1)]);
+    // Il programma in uso può aprirne altre.
+    writing.show(&mut manager, 2);
+    assert_eq!(manager.focused(), Some(writing.key(2)));
+}
+
+#[test]
+fn everything_can_be_done_with_the_keyboard() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    for window in 1..=3 {
+        program.show(&mut manager, window);
+    }
+    let mut visited = Vec::new();
+    for _ in 0..3 {
+        manager.focus_next();
+        visited.push(manager.focused().unwrap().window.0);
+    }
+    assert_eq!(visited, [1, 2, 3]);
+
+    let key = program.key(3);
+    let start = manager.window(key).unwrap().content_bounds();
+    manager.move_by(key, 10, -20);
+    manager.resize_by(key, 30, 40);
+    assert_eq!(program.draw(&mut manager, 3).0.size, size(630, 440));
+    manager.compose(NOW);
+    assert_eq!(
+        manager.window(key).unwrap().content_bounds(),
+        Bounds::new(start.x + 10, start.y - 20, 630, 440)
+    );
+}
+
+#[test]
+fn touches_follow_the_first_finger() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let bounds = program.show(&mut manager, 1);
+    let touch = |finger, phase, x, y| EventKind::Touch {
+        finger,
+        phase,
+        position: at(x, y),
+    };
+    manager.touch(7, Phase::Down, at(bounds.x + 10, bounds.y + 10));
+    manager.touch_frame(NOW);
+    // Il secondo dito è fuori, ma il gesto è della finestra.
+    manager.touch(8, Phase::Down, at(bounds.x - 100, bounds.y));
+    manager.touch(7, Phase::Up, at(bounds.x + 10, bounds.y + 10));
+    manager.touch_frame(NOW);
+    assert_eq!(
+        program.take(&mut manager, 1),
+        [
+            touch(7, Phase::Down, 10, 10),
+            EventKind::TouchFrame(NOW),
+            touch(8, Phase::Down, -100, 0),
+            touch(7, Phase::Up, 10, 10),
+            EventKind::TouchFrame(NOW),
+        ]
+    );
+    // Il sistema riconosce un proprio gesto: il programma non ne vede il seguito.
+    manager.cancel_touch(NOW);
+    manager.touch(8, Phase::Moved, at(0, 0));
+    manager.touch(8, Phase::Up, at(0, 0));
+    manager.touch_frame(NOW);
+    assert_eq!(
+        program.take(&mut manager, 1),
+        [
+            touch(8, Phase::Cancelled, -100, 0),
+            EventKind::TouchFrame(NOW)
+        ]
+    );
+
+    manager.touch(1, Phase::Down, at(bounds.x + 10, bounds.y - 10));
+    manager.touch(1, Phase::Moved, at(bounds.x + 60, bounds.y + 10));
+    manager.touch(1, Phase::Up, at(bounds.x + 60, bounds.y + 10));
+    manager.touch_frame(NOW);
+    let moved = manager.windows().next().unwrap().content_bounds();
+    assert_eq!((moved.x, moved.y), (bounds.x + 50, bounds.y + 20));
+    let close = at(moved.right() - 5, moved.y - 5);
+    manager.touch(1, Phase::Down, close);
+    manager.touch(1, Phase::Cancelled, close);
+    assert_eq!(program.take(&mut manager, 1), []);
+    manager.touch(1, Phase::Down, close);
+    manager.touch(1, Phase::Up, close);
+    assert_eq!(program.take(&mut manager, 1)[0], EventKind::CloseRequested);
+}
+
+#[test]
+fn closing_during_a_drag_is_harmless() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let mut other = Program::new(&mut manager);
+    other.show(&mut manager, 1);
+    let bounds = program.show(&mut manager, 1);
+    other.take(&mut manager, 1);
+    manager.pointer_moved(at(bounds.x + 9, bounds.y - 9), NOW);
+    manager.pointer_button(Button::Primary, true, NOW);
+    manager.disconnect(program.client);
+    manager.pointer_moved(at(bounds.x + 9, bounds.y + 90), NOW);
+    // La pressione era per l'altra finestra: questa non deve riceverne una parte.
+    assert_eq!(other.take(&mut manager, 1), [EventKind::Focused(true)]);
+    manager.pointer_button(Button::Primary, false, NOW);
+    assert!(matches!(
+        other.take(&mut manager, 1)[..],
+        [EventKind::PointerMoved { .. }]
+    ));
+}
+
+#[test]
+fn a_reopened_window_does_not_inherit_the_pressure() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let bounds = program.show(&mut manager, 1);
+    manager.pointer_moved(at(bounds.x + 90, bounds.y + 90), NOW);
+    manager.pointer_button(Button::Primary, true, NOW);
+    manager
+        .request(program.client, &Request::Close(WindowId(1)))
+        .unwrap();
+    program.show(&mut manager, 1);
+    manager.pointer_moved(at(bounds.x + 95, bounds.y + 95), NOW);
+    manager.pointer_button(Button::Middle, true, NOW);
+    assert_eq!(program.take(&mut manager, 1), []);
+}
+
+/// Azioni a caso di programmi e utente. Il modello del programma deve restare d'accordo con il servizio.
+#[test]
+fn random_sessions_keep_the_rules() {
+    struct Model {
+        program: Program,
+        windows: Windows,
+        opened: u32,
+    }
+    /// Configurazione senza memoria, e numero e immagini dell'ultima memoria.
+    type Windows = std::collections::BTreeMap<u32, (Option<Configuration>, Option<(u32, Images)>)>;
+    let mut state = 0x9e37_79b9_u32;
+    let mut random = move |limit: u32| {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state % limit
+    };
+    let mut manager = manager();
+    let mut models: Vec<Model> = Vec::new();
+    let mut presented = 0;
+    for step in 0..60_000_u32 {
+        let time = Duration::from_millis(step.into());
+        let position = at(
+            random(3400).cast_signed() - 100,
+            random(1300).cast_signed() - 100,
+        );
+        match random(16) {
+            0 if models.len() < 4 => models.push(Model {
+                program: Program::new(&mut manager),
+                windows: Windows::new(),
+                opened: 0,
+            }),
+            1 if !models.is_empty() && random(40) == 0 => {
+                let model = models.swap_remove(random(models.len() as u32) as usize);
+                manager.disconnect(model.program.client);
+            }
+            2..=4 => manager.pointer_moved(position, time),
+            5 | 6 => {
+                let button = Button::ALL[random(3) as usize];
+                manager.pointer_button(button, random(2) == 0, time);
+            }
+            7 => {
+                let phase = Phase::ALL[random(4) as usize];
+                manager.touch(random(3) as u16, phase, position);
+                manager.touch_frame(time);
+            }
+            8 => manager.key(
+                random(5) as u16,
+                random(2) == 0,
+                false,
+                Modifiers::default(),
+                time,
+            ),
+            9 => {
+                manager.compose(time);
+                manager.shown(time);
+            }
+            10 if random(20) == 0 => {
+                let area = if random(2) == 0 { LEFT } else { RIGHT };
+                manager.set_screens(vec![Screen {
+                    area,
+                    scale: scale(100 + random(300) as u16),
+                }]);
+            }
+            _ if !models.is_empty() => {
+                let index = random(models.len() as u32) as usize;
+                let model = &mut models[index];
+                let open = model.windows.keys().copied().collect::<Vec<_>>();
+                let id = open
+                    .get(random(3) as usize)
+                    .copied()
+                    .unwrap_or(model.opened);
+                let client = model.program.client;
+                match (random(8), model.windows.get_mut(&id)) {
+                    (0, None) => {
+                        model.program.open(&mut manager, id);
+                        model.windows.insert(id, (None, None));
+                        model.opened += 1;
+                    }
+                    (0, Some(_)) if random(5) == 0 => {
+                        let close = Request::Close(WindowId(id));
+                        manager.request(client, &close).unwrap();
+                        model.windows.remove(&id);
+                    }
+                    (1, Some(_)) => {
+                        let size = size(1 + random(2000), 1 + random(1500));
+                        manager
+                            .request(client, &Request::Resize(WindowId(id), size))
+                            .unwrap();
+                    }
+                    (2 | 3, Some((configured @ Some(_), images))) => {
+                        let configuration = configured.take().unwrap();
+                        let pixels = configuration.size.scaled(configuration.scale).unwrap();
+                        let memory = manager
+                            .attach(
+                                client,
+                                WindowId(id),
+                                configuration.number,
+                                Layout::new(pixels).length(),
+                            )
+                            .unwrap()
+                            .unwrap();
+                        assert!(manager.is_used(memory));
+                        *images = Some((configuration.number, Images::default()));
+                    }
+                    (4 | 5, Some((_, Some((_, images))))) => {
+                        if let Some(image) = images.drawable() {
+                            images.present(image).unwrap();
+                            model.program.present(&mut manager, id, image).unwrap();
+                            presented += 1;
+                        }
+                    }
+                    _ => read(&mut model.program, &mut manager, &mut model.windows),
+                }
+            }
+            _ => {}
+        }
+        check(&manager);
+    }
+    // La prova ha davvero mostrato molte immagini.
+    assert!(presented > 1000, "{presented}");
+
+    fn read(program: &mut Program, manager: &mut WindowManager, windows: &mut Windows) {
+        program.read(manager);
+        for (id, kind) in core::mem::take(&mut program.received) {
+            // Evento già in coda quando la finestra è stata chiusa.
+            let Some((configured, images)) = windows.get_mut(&id.0) else {
+                continue;
+            };
+            match kind {
+                EventKind::Configured(configuration) => {
+                    assert!(configured.replace(configuration).is_none());
+                }
+                EventKind::Released {
+                    image,
+                    configuration,
+                } => {
+                    if let Some((number, images)) = images
+                        && *number == configuration
+                    {
+                        images.release(image);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn check(manager: &WindowManager) {
+        if let Some(focus) = manager.focused() {
+            // Chi ha il focus è sempre davanti.
+            let front = manager.windows().last().map(Window::key);
+            assert_eq!(front, Some(focus));
+        } else {
+            assert_eq!(manager.windows().count(), 0);
+        }
+        assert!(manager.windows.len() <= MAX_WINDOWS);
+    }
+}

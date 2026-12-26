@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - graphics/**
+      - display/**
       - kernel/nova-boot-screen/assets/**
       - docs/design/**
       - scripts/design/**
@@ -49,4 +50,4 @@ jobs:
         run: cargo test --workspace --locked
       # Temi, gesti e componenti devono restare utilizzabili senza la libreria standard.
       - name: Compilazione senza libreria standard
-        run: cargo build -p nova-theme -p nova-interaction -p nova-ui-core --target x86_64-unknown-uefi --locked
+        run: cargo build -p nova-theme -p nova-interaction -p nova-ui-core -p nova-window-manager --target x86_64-unknown-uefi --locked
