@@ -515,29 +515,50 @@ impl Process {
         }
         let endpoint = self.endpoint(handle, Rights::SEND)?;
 
+        let end = time::now_nanos().saturating_add(nanoseconds);
+        let wait_for_room = || {
+            let left = match nanoseconds {
+                FOREVER => FOREVER,
+                _ => end.saturating_sub(time::now_nanos()),
+            };
+            wait(&[endpoint.waiters()], left, || {
+                if let Err(error) = self.endpoint(handle, Rights::SEND) {
+                    return Some(Err(error));
+                }
+                match endpoint.has_room() {
+                    Ok(true) => Some(Ok(())),
+                    Ok(false) => None,
+                    Err(error) => Some(Err(error.into())),
+                }
+            })
+        };
+
         // La memoria si riserva solo quando c'è posto nella coda.
-        wait(&[endpoint.waiters()], nanoseconds, || {
-            if let Err(error) = self.endpoint(handle, Rights::SEND) {
-                return Some(Err(error));
-            }
-            match endpoint.has_room() {
-                Ok(true) => Some(Ok(())),
-                Ok(false) => None,
-                Err(error) => Some(Err(error.into())),
-            }
-        })?;
+        wait_for_room()?;
 
         let mut message =
             Message::new(self.id, header.protocol, header.kind, length).ok_or(CallError::Memory)?;
         self.read(header.data, message.data_mut())?;
         self.take_capabilities(handle, handles, &mut message)?;
-        endpoint.send(message).map_err(|(error, mut message)| {
+        loop {
+            let Err((error, returned)) = endpoint.send(message) else {
+                return Ok(0);
+            };
+            message = returned;
+            let error = match error {
+                // Un altro thread ha preso il posto.
+                SendError::Full => match wait_for_room() {
+                    Ok(()) => continue,
+                    Err(error) => error,
+                },
+                SendError::Closed => CallError::Closed,
+                SendError::Cycle => CallError::Argument,
+            };
             // Gli handle tornano a chi li ha inviati, ma con un altro numero: lo scrive
             // nell'intestazione. I posti sono quelli appena liberati.
             self.give_back(address, header, &mut message);
-            CallError::from(error)
-        })?;
-        Ok(0)
+            return Err(error);
+        }
     }
 
     /// Sposta nel messaggio le capability indicate, tutte o nessuna.
@@ -630,6 +651,7 @@ impl From<SendError> for CallError {
         match error {
             SendError::Closed => Self::Closed,
             SendError::Cycle => Self::Argument,
+            SendError::Full => Self::Busy,
         }
     }
 }

@@ -2,10 +2,11 @@
 
 use core::arch::asm;
 use core::hint::spin_loop;
+use core::mem::ManuallyDrop;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use core::time::Duration;
 
-use nova_rt::ipc::wait;
+use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::thread::{self, Thread};
 use nova_rt::{Call, CallError};
 
@@ -104,9 +105,41 @@ pub(crate) fn use_threads() {
     drop(threads);
     let _ = nova_rt::log("Thread coordinati");
 
+    share_channel();
     reach_limit();
     wait_for_values();
     refuse_bad_requests();
+}
+
+/// Più thread inviano nello stesso canale, molto più di quanto la sua coda contenga.
+fn share_channel() {
+    const MESSAGES: usize = 200;
+    static SENDER: AtomicU64 = AtomicU64::new(0);
+    extern "C" fn send(index: usize) -> ! {
+        let Some(handle) = Handle::from_raw(SENDER.load(Ordering::Relaxed)) else {
+            panic!("canale assente");
+        };
+        // Lo chiude chi lo ha creato.
+        let channel = ManuallyDrop::new(Channel(handle));
+        for _ in 0..MESSAGES {
+            let mut message = Message {
+                kind: index as u32,
+                ..Message::default()
+            };
+            ok(channel.send(&mut message, LIMIT));
+        }
+        finish()
+    }
+
+    let [near, far] = ok(Channel::pair());
+    SENDER.store(far.0.raw(), Ordering::Relaxed);
+    let threads: [Thread; COUNT] = core::array::from_fn(|index| start(send, index));
+    let mut received = [0; COUNT];
+    for _ in 0..COUNT * MESSAGES {
+        received[ok(near.receive(&mut [], LIMIT)).kind as usize] += 1;
+    }
+    threads.iter().for_each(join);
+    assert!(received == [MESSAGES; COUNT], "messaggi persi");
 }
 
 /// I thread finiti liberano posto, stack e handle.

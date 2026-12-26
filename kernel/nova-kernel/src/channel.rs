@@ -115,6 +115,8 @@ pub(crate) struct Endpoint {
 pub(crate) enum SendError {
     /// L'altro capo è chiuso.
     Closed,
+    /// La coda è piena.
+    Full,
     /// Il messaggio contiene un capo che raggiungerebbe sé stesso, o troppi canali annidati.
     Cycle,
 }
@@ -170,7 +172,8 @@ impl Endpoint {
         closed || !self.shared.sides[self.side].lock().incoming.is_empty()
     }
 
-    /// Indica se c'è posto per un messaggio. Solo il possessore di questo capo può occuparlo.
+    /// Indica se c'è posto per un messaggio. Un altro thread di chi possiede questo capo può
+    /// occuparlo prima dell'invio.
     pub(crate) fn has_room(&self) -> Result<bool, SendError> {
         let peer = self.shared.sides[self.peer()].lock();
         if !peer.open {
@@ -179,8 +182,7 @@ impl Endpoint {
         Ok(peer.incoming.len() < MAX_MESSAGES)
     }
 
-    /// Mette in coda un messaggio. Va chiamata dopo che [`Self::has_room`] ha risposto di sì. In
-    /// caso di errore restituisce anche il messaggio.
+    /// Mette in coda un messaggio. In caso di errore lo restituisce.
     pub(crate) fn send(&self, message: Message) -> Result<(), (SendError, Message)> {
         let transfers = message.endpoints().next().map(|_| TRANSFERS.lock());
         if transfers.is_some() {
@@ -192,17 +194,20 @@ impl Endpoint {
             }
         }
         let mut peer = self.shared.sides[self.peer()].lock();
-        if !peer.open {
+        let error = if !peer.open {
+            Some(SendError::Closed)
+        } else if peer.incoming.len() >= MAX_MESSAGES {
+            Some(SendError::Full)
+        } else {
+            None
+        };
+        if let Some(error) = error {
             drop(peer);
             for endpoint in message.endpoints() {
                 endpoint.set_inside(None);
             }
-            return Err((SendError::Closed, message));
+            return Err((error, message));
         }
-        assert!(
-            peer.incoming.len() < MAX_MESSAGES,
-            "coda piena: invio senza controllo"
-        );
         peer.incoming.push_back(message);
         drop(peer);
         drop(transfers);
