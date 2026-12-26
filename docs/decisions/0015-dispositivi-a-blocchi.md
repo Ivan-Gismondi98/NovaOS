@@ -22,7 +22,7 @@ La Fase 7 richiede driver per dispositivi virtuali e la Fase 8 un'astrazione dei
 
 ## Conseguenze
 
-- Un settore per messaggio è **lento**. La Fase 8 inizierà dalla memoria condivisa tra programmi, che cambierà lettura e scrittura del protocollo.
+- Un settore per messaggio è **lento**. La Fase 8 inizierà dalla memoria condivisa tra programmi, che cambierà lettura e scrittura del protocollo: vedere la decisione [0017](0017-trasferimenti-dei-dischi.md).
 - Il driver usa una richiesta alla volta.
 - I dischi con settori da 4096 byte funzionano solo se accettano richieste da 512.
 

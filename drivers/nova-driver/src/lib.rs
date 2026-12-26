@@ -11,9 +11,9 @@ pub mod virtio;
 use core::time::Duration;
 
 use nova_driver_manifest::{CLIENT, DEVICE, PING, PONG, PROTOCOL, READY};
-use nova_rt::CallError;
 use nova_rt::device::{Control, Device};
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
+use nova_rt::{CallError, MAX_HANDLES};
 
 pub const MAX_CLIENTS: usize = 8;
 /// Byte di una richiesta o di una risposta.
@@ -46,6 +46,16 @@ impl From<nova_virtio::Error> for Error {
     }
 }
 
+/// Richiesta di un client. I dati sono all'inizio dello spazio ricevuto da [`Driver::handle`].
+#[derive(Debug)]
+pub struct Request {
+    /// Posto del client, inferiore a [`MAX_CLIENTS`]. Resta suo fino a [`Driver::disconnect`].
+    pub client: usize,
+    pub kind: u32,
+    pub length: usize,
+    pub handles: [Option<Handle>; MAX_HANDLES],
+}
+
 /// Risposta a un client. I dati sono all'inizio dello spazio ricevuto da [`Driver::handle`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reply {
@@ -60,16 +70,16 @@ pub trait Driver: Sized {
     /// Prepara il dispositivo.
     fn start(control: Control) -> Result<Self, Error>;
 
-    /// Esegue una richiesta. `buffer` ne contiene i primi `length` byte e riceve la risposta.
+    /// Esegue una richiesta. `buffer` ne contiene i dati e riceve quelli della risposta.
     ///
     /// Una richiesta errata riceve una risposta che lo indica: un errore di questa funzione significa
     /// che il dispositivo non è più affidabile.
-    fn handle(
-        &mut self,
-        kind: u32,
-        buffer: &mut [u8; MAX_MESSAGE],
-        length: usize,
-    ) -> Result<Reply, Error>;
+    fn handle(&mut self, request: Request, buffer: &mut [u8; MAX_MESSAGE]) -> Result<Reply, Error>;
+
+    /// Il client non c'è più e il suo posto può passare a un altro.
+    fn disconnect(&mut self, _client: usize) -> Result<(), Error> {
+        Ok(())
+    }
 }
 
 /// Esegue il driver. `manager` è il numero dell'handle ricevuto all'avvio.
@@ -115,7 +125,7 @@ fn serve<D: Driver>(manager: &Channel) -> Result<(), Error> {
             Err(CallError::Closed) => return Ok(()),
             Err(error) => return Err(error.into()),
         }
-        for slot in &mut clients {
+        for (index, slot) in clients.iter_mut().enumerate() {
             let Some(client) = slot else {
                 continue;
             };
@@ -125,10 +135,17 @@ fn serve<D: Driver>(manager: &Channel) -> Result<(), Error> {
                 // Chiuso, oppure non segue il protocollo.
                 _ => {
                     *slot = None;
+                    driver.disconnect(index)?;
                     continue;
                 }
             };
-            let reply = driver.handle(request.kind, &mut buffer, request.length)?;
+            let request = Request {
+                client: index,
+                kind: request.kind,
+                length: request.length,
+                handles: request.handles,
+            };
+            let reply = driver.handle(request, &mut buffer)?;
             let mut reply = Message {
                 protocol: D::PROTOCOL,
                 kind: reply.kind,
@@ -138,6 +155,7 @@ fn serve<D: Driver>(manager: &Channel) -> Result<(), Error> {
             // Un client che non legge le risposte non deve fermare gli altri.
             if client.send(&mut reply, NOW).is_err() {
                 *slot = None;
+                driver.disconnect(index)?;
             }
         }
     }

@@ -3,7 +3,7 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::time::Duration;
 
-use nova_driver::{Driver, Error, MAX_MESSAGE, Reply};
+use nova_driver::{Driver, Error, MAX_MESSAGE, Reply, Request};
 use nova_driver_manifest::{
     ABANDONED, ADD_DEVICE, ADD_DRIVER, CONNECT, CONNECTED, MAX_MANIFEST, Manifest, Match, PROTOCOL,
     UNAVAILABLE,
@@ -47,18 +47,13 @@ impl Driver for FaultyDriver {
         })
     }
 
-    fn handle(
-        &mut self,
-        kind: u32,
-        buffer: &mut [u8; MAX_MESSAGE],
-        length: usize,
-    ) -> Result<Reply, Error> {
+    fn handle(&mut self, request: Request, buffer: &mut [u8; MAX_MESSAGE]) -> Result<Reply, Error> {
         self.served += 1;
         if self.served > SERVED {
             assert!(FAULT.load(Ordering::Relaxed) == HANG, "errore di prova");
             hang();
         }
-        self.driver.handle(kind, buffer, length)
+        self.driver.handle(request, buffer)
     }
 }
 

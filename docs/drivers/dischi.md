@@ -1,24 +1,27 @@
 # Dischi
 
-Un disco è una sequenza di settori da 512 byte. Chi lo usa parla sempre lo stesso protocollo, `drivers/nova-block`, qualunque sia il driver. Oggi ne esiste uno, `drivers/nova-disk-driver`, per il disco virtuale VirtIO di QEMU. Le scelte e i motivi sono nella [decisione 0015](../decisions/0015-dispositivi-a-blocchi.md).
+Un disco è una sequenza di settori da 512 byte. Chi lo usa parla sempre lo stesso protocollo, `drivers/nova-block`, qualunque sia il driver. Oggi ne esiste uno, `drivers/nova-disk-driver`, per il disco virtuale VirtIO di QEMU. Le scelte e i motivi sono nelle decisioni [0015](../decisions/0015-dispositivi-a-blocchi.md) e [0017](../decisions/0017-trasferimenti-dei-dischi.md).
 
-**Il protocollo è provvisorio e lento:** ogni messaggio trasporta un solo settore. Non esistono ancora partizioni, filesystem e cache.
+I dati passano direttamente tra il disco e una [memoria condivisa](../kernel/memoria-condivisa.md) del client: né il driver né il kernel li copiano. Non esistono ancora partizioni, filesystem e cache.
 
 ## Richieste
 
-| Richiesta | Risposta |
+| Richiesta | Effetto |
 |---|---|
-| Descrizione | Numero di settori e sola lettura |
-| Lettura di un settore | Il contenuto |
-| Scrittura di un settore | Conferma |
-| Svuotamento | Conferma: le scritture già confermate sono permanenti |
+| Descrizione | Restituisce numero di settori, massimo per richiesta e sola lettura |
+| Collegamento | Consegna al driver la memoria per le richieste successive, al posto della precedente |
+| Lettura | Copia settori consecutivi in un punto della memoria |
+| Scrittura | Copia nei settori una parte della memoria |
+| Svuotamento | Rende permanenti le scritture già confermate |
+
+Ogni client ha una sola memoria collegata, che un altro client non può usare. La posizione dei dati è multipla di 512 byte. Per leggere dal disco l'handle deve consentire la scrittura in memoria; per scrivere sul disco basta la lettura. Durante una richiesta il client non deve toccare la parte interessata.
 
 Una scrittura confermata può trovarsi ancora nella memoria del disco. **Solo lo svuotamento la rende permanente.**
 
 | Esito negativo | Significato |
 |---|---|
-| `REFUSED` | Settore inesistente, disco in sola lettura o formato errato |
-| `FAILED` | Il disco ha segnalato un errore. Dopo una scrittura il contenuto del settore è incerto |
+| `REFUSED` | Settori inesistenti, disco in sola lettura, memoria assente, troppo piccola o senza i diritti, formato errato |
+| `FAILED` | Il disco ha segnalato un errore. Il contenuto della destinazione è incerto: memoria dopo una lettura, settori dopo una scrittura |
 | Canale chiuso | Il driver si è interrotto: serve un nuovo collegamento. Una scrittura senza risposta può essere avvenuta oppure no, e si può ripetere |
 
 ## Prove
@@ -27,17 +30,22 @@ Su Linux: formato di richieste e risposte, anche errate.
 
 In QEMU, scenario `disco`, con l'[isolamento della memoria](../kernel/dispositivi.md#isolamento-della-memoria) attivo:
 
-- lettura, 64 settori scritti e riletti, svuotamento;
-- settori inesistenti, richieste errate e un settore che il disco non riesce a leggere;
+- letture da uno a 2048 settori, 64 settori scritti in una richiesta e riletti, svuotamento;
+- nessuna modifica alla memoria fuori dalla parte richiesta;
+- settori inesistenti, posizioni e formati errati, un settore che il disco non riesce a leggere;
+- memoria in sola lettura, assente, sostituita o già usata da un altro client;
+- più collegamenti di quanti il driver ne accolga insieme: ogni chiusura libera posto e memoria;
 - contenuto conservato con un nuovo driver;
 - disco in sola lettura;
 - a macchina spenta, `nova-dev` confronta ogni settore dei due dischi con quello atteso.
 
-Riesce anche con il kernel ottimizzato e con 1 e 8 processori. Fallisce se il driver usa il settore sbagliato o ignora gli errori del disco.
+Riesce anche con il kernel ottimizzato e con 1 e 8 processori. Fallisce se il driver ignora la posizione dei dati o i diritti sulla memoria, o se non la scollega alla chiusura.
+
+Tempi misurati in QEMU senza virtualizzazione hardware, con il kernel ottimizzato, in microsecondi per richiesta: 334 senza disco, 584 per un settore, 831 per 1 MiB. Servono a confrontare le scelte, non a prevedere l'hardware reale.
 
 ## Limiti attuali
 
-- Una richiesta alla volta e nessuna misura di velocità.
+- Una richiesta alla volta, al massimo di 1 MiB.
 - Mancata alimentazione non simulata: la durata dopo lo svuotamento dipende dalla conferma del disco.
 - Mancano TRIM, settori da 4096 byte, cambio di dimensione e dischi fisici (NVMe, SATA, USB).
 - Un client autorizzato raggiunge tutto il disco.
