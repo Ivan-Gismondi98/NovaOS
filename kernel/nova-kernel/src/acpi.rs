@@ -1,0 +1,60 @@
+//! Ricerca delle tabelle ACPI che servono al kernel.
+
+use nova_acpi::{HEADER_SIZE, PowerTimer, Processors, Table, table_length};
+use nova_boot_protocol::{BootInfo, PhysRange, Rsdp};
+
+use crate::boot_data;
+
+/// Dati ricavati dal firmware. Un dato assente o non valido vale `None`.
+#[derive(Default)]
+pub(crate) struct AcpiTables<'a> {
+    pub(crate) power_timer: Option<PowerTimer>,
+    pub(crate) processors: Option<Processors<'a>>,
+}
+
+/// Legge le tabelle. Ignora quelle non valide, segnalandole.
+pub(crate) fn read_tables<'a>(info: &BootInfo<'a>) -> AcpiTables<'a> {
+    let mut tables = AcpiTables::default();
+    // `print_summary` ha già segnalato i problemi della RSDP.
+    let Ok(Some(range)) = info.rsdp() else {
+        return tables;
+    };
+    let Ok(rsdp) = Rsdp::parse(boot_data::read(info, range)) else {
+        return tables;
+    };
+    let Some(root) = read_table(info, rsdp.table) else {
+        println!("ACPI: elenco delle tabelle non valido");
+        return tables;
+    };
+    let addresses = match root.addresses() {
+        Ok(addresses) => addresses,
+        Err(error) => {
+            println!("ACPI: elenco delle tabelle non valido ({error:?})");
+            return tables;
+        }
+    };
+    for address in addresses {
+        let Some(table) = read_table(info, address) else {
+            println!("ACPI: tabella all'indirizzo {address:#x} ignorata");
+            continue;
+        };
+        let result = match &table.signature() {
+            b"FACP" => PowerTimer::parse(&table).map(|timer| tables.power_timer = timer),
+            b"APIC" => Processors::parse(&table).map(|list| tables.processors = Some(list)),
+            _ => Ok(()),
+        };
+        if let Err(error) = result {
+            println!("ACPI: tabella non valida, ignorata ({error:?})");
+        }
+    }
+    tables
+}
+
+fn read_table<'a>(info: &BootInfo<'a>, address: u64) -> Option<Table<'a>> {
+    let read = |length: usize| {
+        let range = PhysRange::new(address, length as u64)?;
+        boot_data::try_read(info, range)
+    };
+    let length = table_length(read(HEADER_SIZE)?).ok()?;
+    Table::parse(read(length)?).ok()
+}

@@ -20,3 +20,15 @@ pub(super) unsafe fn read(port: u16) -> u8 {
     unsafe { asm!("in al, dx", in("dx") port, out("al") value, options(nostack, preserves_flags)) };
     value
 }
+
+/// # Safety
+///
+/// Come per [`read`].
+pub(super) unsafe fn read_u32(port: u16) -> u32 {
+    let value;
+    // SAFETY: gli effetti sul dispositivo sono responsabilità di chi chiama.
+    unsafe {
+        asm!("in eax, dx", in("dx") port, out("eax") value, options(nostack, preserves_flags))
+    };
+    value
+}

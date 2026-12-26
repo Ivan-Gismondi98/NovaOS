@@ -10,10 +10,14 @@ use core::mem;
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
+use super::interrupts;
 use super::segments::{CODE_SELECTOR, FaultStack, TablePointer};
 use crate::Fault;
 
+/// Eccezioni definite dal processore.
 const VECTORS: usize = 32;
+/// Voci della tabella: una per ogni numero possibile.
+const GATES_COUNT: usize = 256;
 const NON_MASKABLE: u8 = 2;
 const DOUBLE_FAULT: u8 = 8;
 const PAGE_FAULT: u8 = 14;
@@ -186,12 +190,12 @@ impl Gate {
     }
 }
 
-struct Gates(UnsafeCell<[Gate; VECTORS]>);
+struct Gates(UnsafeCell<[Gate; GATES_COUNT]>);
 
 // SAFETY: la tabella si modifica solo in `load`, chiamata una volta; poi la legge il processore.
 unsafe impl Sync for Gates {}
 
-static GATES: Gates = Gates(UnsafeCell::new([Gate::EMPTY; VECTORS]));
+static GATES: Gates = Gates(UnsafeCell::new([Gate::EMPTY; GATES_COUNT]));
 static HANDLER: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
 
 /// # Safety
@@ -201,7 +205,8 @@ static HANDLER: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
 pub(super) unsafe fn load(on_exception: fn(&Exception)) {
     HANDLER.store(on_exception as *mut (), Ordering::Relaxed);
 
-    let mut gates = [Gate::EMPTY; VECTORS];
+    // Un numero senza gestore provoca un'eccezione, che il kernel segnala.
+    let mut gates = [Gate::EMPTY; GATES_COUNT];
     for ((vector, gate), stub) in (0..).zip(&mut gates).zip(STUBS) {
         let stack = match vector {
             DOUBLE_FAULT => Some(FaultStack::DoubleFault),
@@ -212,9 +217,13 @@ pub(super) unsafe fn load(on_exception: fn(&Exception)) {
         *gate = Gate::new(stub as usize as u64, stack);
     }
 
+    for (vector, stub) in INTERRUPT_STUBS {
+        gates[usize::from(vector)] = Gate::new(stub as usize as u64, None);
+    }
+
     let table = GATES.0.get();
     let pointer = TablePointer {
-        limit: (size_of::<[Gate; VECTORS]>() - 1) as u16,
+        limit: (size_of::<[Gate; GATES_COUNT]>() - 1) as u16,
         base: table.addr() as u64,
     };
     // SAFETY: per contratto nessun altro accede alla tabella, che è statica e resta valida. Le
@@ -291,14 +300,20 @@ unsafe extern "C" fn save_and_dispatch() {
 ///
 /// `frame` deve indicare i registri salvati da [`save_and_dispatch`].
 unsafe extern "C" fn dispatch(frame: *const Frame) {
+    // SAFETY: garantito da chi chiama.
+    let vector = unsafe { (*frame).vector } as u8;
+    if usize::from(vector) >= VECTORS {
+        interrupts::dispatch(vector);
+        return;
+    }
+
     let address: u64;
     // SAFETY: leggere CR2 non ha effetti. Si legge subito, prima che un altro errore lo cambi.
     unsafe { asm!("mov {}, cr2", out(reg) address, options(nomem, nostack, preserves_flags)) };
     // SAFETY: garantito da chi chiama. La copia lascia intatti i registri da ripristinare.
     let frame = unsafe { frame.read() };
     let exception = Exception {
-        // `stub` scrive solo numeri minori di 32.
-        vector: (frame.vector & 0x1f) as u8,
+        vector,
         address,
         frame,
     };
@@ -345,6 +360,18 @@ const STUBS: [unsafe extern "C" fn(); VECTORS] = [
     stub::<30, 1>,
     stub::<31, 0>,
 ];
+
+const INTERRUPT_STUBS: [(u8, unsafe extern "C" fn()); 5] = [
+    interrupt_stub::<{ interrupts::TIMER }>(),
+    interrupt_stub::<{ interrupts::CONTROLLER_ERROR }>(),
+    interrupt_stub::<{ interrupts::SPURIOUS }>(),
+    interrupt_stub::<{ interrupts::LEGACY_SPURIOUS[0] }>(),
+    interrupt_stub::<{ interrupts::LEGACY_SPURIOUS[1] }>(),
+];
+
+const fn interrupt_stub<const VECTOR: u8>() -> (u8, unsafe extern "C" fn()) {
+    (VECTOR, stub::<VECTOR, 0>)
+}
 
 /// Provoca un errore del processore, per verificare che venga segnalato. Ritorna solo dopo
 /// [`Fault::Breakpoint`].

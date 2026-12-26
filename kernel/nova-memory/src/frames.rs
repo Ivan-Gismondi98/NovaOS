@@ -109,13 +109,20 @@ impl<'a> FrameAllocator<'a> {
         None
     }
 
+    /// Indica se una pagina appartiene all'allocatore, libera o assegnata.
+    #[must_use]
+    pub fn manages(&self, address: u64) -> bool {
+        let (word, bit) = position(address / PAGE_SIZE);
+        self.managed.get(word).is_some_and(|bits| bits & bit != 0)
+    }
+
     /// Restituisce una pagina. Chi la restituisce non deve più usarla né averla mappata.
     pub fn free(&mut self, address: u64) -> Result<(), FreeError> {
         if !address.is_multiple_of(PAGE_SIZE) {
             return Err(FreeError::NotManaged);
         }
         let (word, bit) = position(address / PAGE_SIZE);
-        if self.managed.get(word).is_none_or(|bits| bits & bit == 0) {
+        if !self.manages(address) {
             return Err(FreeError::NotManaged);
         }
         if self.free[word] & bit != 0 {
