@@ -97,7 +97,9 @@ Peso 4, conclusa.
 - QEMU, `disco-nvme`: dischi NVMe
 - QEMU, `usb`: tastiere, mouse e tavolette USB, collegati e tolti a computer acceso
 - da fare: isolamento della memoria con AMD-Vi
-- da fare: concentratori, dischi e altri dispositivi USB
+- QEMU, `chiavetta`: chiavette USB lette, scritte, tolte e sostituite a computer acceso
+- da fare: concentratori e altri dispositivi USB
+- da fare: chiavette aperte dal sistema, con i loro file a disposizione dell'utente
 - da fare: dischi SATA
 - da fare: altri dispositivi collegati e tolti a computer acceso
 - da fare: matrice di compatibilità con computer fisici

@@ -1,0 +1,21 @@
+[package]
+name = "nova-disk-server"
+description = "Base comune dei driver dei dischi di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nova-block = { path = "../nova-block" }
+nova-driver = { path = "../nova-driver" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true

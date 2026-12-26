@@ -64,6 +64,12 @@ impl Input {
         &self.0
     }
 
+    /// Restituisce il canale, che da [`Self::describe`] in poi vale solo per l'input.
+    #[must_use]
+    pub fn into_channel(self) -> Channel {
+        self.0
+    }
+
     pub fn describe(&self) -> Result<Description, InputError> {
         let mut answer = [0; Description::LENGTH];
         let (length, _) = self.ask(DESCRIBE, reply::DESCRIPTION, &mut answer)?;

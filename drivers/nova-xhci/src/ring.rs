@@ -44,6 +44,12 @@ impl Ring {
         self.address
     }
 
+    /// Posto del prossimo lavoro, da cui il controller può riprendere: vedere [`crate::Command::Skip`].
+    #[must_use]
+    pub fn position(&self) -> u64 {
+        (self.address + (self.next * SIZE) as u64) | u64::from(self.cycle)
+    }
+
     /// Aggiunge un lavoro e ne restituisce l'indirizzo, che identifica l'avviso della sua fine. Il
     /// controller lo può eseguire anche prima dell'avviso di [`crate::Controller::notify`].
     ///

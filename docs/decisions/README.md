@@ -78,6 +78,7 @@ Ultimo allineamento: REV19, 26 dicembre 2026. "DO" indica il Documento operativo
 | Password | Proposte solo alla stessa origine, 20 caratteri casuali, avvisi che non bloccano. Approvata per delega, da rivedere | [0086](0086-regole-delle-password.md) |
 | Dischi NVMe | Stesso driver dei dischi virtuali, una richiesta alla volta, settori da 512 byte. Approvata per delega, da rivedere | [0088](0088-dischi-nvme.md) |
 | Tastiere e mouse USB | Un driver per controller xHCI, che appare come un solo dispositivo di input. Approvata per delega, da rivedere | [0110](0110-tastiere-e-mouse-usb.md) |
+| Dischi USB | Nello stesso driver, con canali separati da tastiere e mouse. Approvata per delega, da rivedere | [0111](0111-dischi-usb.md) |
 | Copie di sicurezza | Archivio cifrato a parti, con chiave di recupero su carta. Le copie durano 90 giorni, scelta di Il Señor del 26 dicembre 2026. Approvata per delega, da rivedere | [0077](0077-copie-di-sicurezza.md) |
 | Limiti delle risorse | Per un processo e tutti i suoi discendenti: pagine, thread, tempo e urgenza. Approvata per delega, da rivedere | [0032](0032-limiti-delle-risorse.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata da Il Señor il 26 dicembre 2026 | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
@@ -248,3 +249,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0089](0089-motore-e-nome-del-browser.md) | Motore e nome del browser | Approvata |
 | [0100](0100-componenti-nelle-finestre.md) | Componenti nelle finestre | Tappa approvata, dettagli da rivedere |
 | [0110](0110-tastiere-e-mouse-usb.md) | Tastiere e mouse USB | Approvata per delega, da rivedere |
+| [0111](0111-dischi-usb.md) | Dischi USB | Approvata per delega, da rivedere |

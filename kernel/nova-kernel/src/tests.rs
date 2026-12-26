@@ -102,7 +102,8 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "schermo-avvio" => check_firmware_screen(info),
         "schermo" => check_screens(info),
         "input" => check_inputs(info),
-        "usb" => check_usb(info),
+        "usb" => check_usb(info, Behavior::UseUsb),
+        "chiavetta" => check_usb(info, Behavior::UseUsbDisks),
         "file" => check_files(info, Behavior::UseFiles),
         "std" => check_files(info, Behavior::UsePrograms),
         "grafica" => check_files(info, Behavior::DrawInterface),
@@ -170,7 +171,7 @@ fn check_boot_screen(info: &BootInfo<'_>) {
     }
 }
 
-fn module<'a>(info: &BootInfo<'a>, name: &str) -> &'a [u8] {
+fn module(info: &BootInfo<'_>, name: &str) -> &'static [u8] {
     let mut modules = match info.modules() {
         Ok(modules) => modules,
         Err(error) => panic!("moduli non validi: {error:?}"),
@@ -1729,7 +1730,7 @@ fn check_inputs(info: &BootInfo<'_>) {
 
 /// Un controller USB usato tramite il gestore dei dispositivi. tools/nova-dev aziona, collega e toglie i
 /// dispositivi.
-fn check_usb(info: &BootInfo<'_>) {
+fn check_usb(info: &BootInfo<'_>, behavior: Behavior) {
     let mut devices = device::all().into_iter();
     let is_usb =
         |device: &Arc<Device>| (device.function.class, device.function.subclass) == (0x0c, 0x03);
@@ -1743,7 +1744,7 @@ fn check_usb(info: &BootInfo<'_>) {
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
         pages: 12 * PROCESS_PAGES,
-        ..Setup::new(module(info, "programma"), Behavior::UseUsb, 0)
+        ..Setup::new(module(info, "programma"), behavior, 0)
     }
     .start();
     expect_success(&test, "usb");

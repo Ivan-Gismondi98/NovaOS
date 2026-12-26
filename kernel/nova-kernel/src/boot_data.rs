@@ -58,7 +58,7 @@ fn ignored(name: &str, error: impl Debug) {
 
 /// Memoria fisica letta tramite la mappa diretta. L'intervallo deve provenire da `info`: moduli e
 /// tabelle del firmware stanno in aree mappate, che nessuno modifica.
-pub(crate) fn read<'a>(info: &BootInfo<'a>, range: PhysRange) -> &'a [u8] {
+pub(crate) fn read(info: &BootInfo<'_>, range: PhysRange) -> &'static [u8] {
     match try_read(info, range) {
         Some(bytes) => bytes,
         None => panic!("intervallo fisico non leggibile"),
@@ -66,7 +66,7 @@ pub(crate) fn read<'a>(info: &BootInfo<'a>, range: PhysRange) -> &'a [u8] {
 }
 
 /// Come [`read`], per intervalli indicati dal firmware e non ancora controllati.
-pub(crate) fn try_read<'a>(info: &BootInfo<'a>, range: PhysRange) -> Option<&'a [u8]> {
+pub(crate) fn try_read(info: &BootInfo<'_>, range: PhysRange) -> Option<&'static [u8]> {
     let readable = info.memory().iter().any(|region| {
         matches!(
             region.kind,
@@ -82,6 +82,6 @@ pub(crate) fn try_read<'a>(info: &BootInfo<'a>, range: PhysRange) -> Option<&'a 
     let address = (info.direct_map_offset() + range.start()) as usize;
     // SAFETY: l'intervallo sta in un'area che il loader e poi il kernel hanno mappato, come appena controllato, e la
     // validazione ha escluso il superamento dello spazio degli indirizzi. Il kernel non scrive in
-    // quelle aree e le conserva.
+    // quelle aree e le conserva finché è in esecuzione.
     Some(unsafe { slice::from_raw_parts(address as *const u8, range.length() as usize) })
 }

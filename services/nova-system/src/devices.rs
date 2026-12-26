@@ -9,6 +9,7 @@ use nova_disk_driver::MANIFEST as DISK;
 use nova_driver_manifest::Manifest;
 use nova_ethernet_driver::MANIFEST as NETWORK;
 use nova_gpu_manager::{Driver, GpuManager, Support};
+use nova_input_client::Input;
 use nova_input_driver::MANIFEST as INPUT;
 use nova_rt::MAX_HANDLES;
 use nova_rt::ipc::{Channel, Message};
@@ -218,7 +219,7 @@ impl Devices {
         for ((driver, _), count) in INPUTS.iter().zip(&self.inputs) {
             for index in 0..count.get() {
                 match self.connect(driver, index, Duration::ZERO)? {
-                    Some(channel) => channels.push(channel.0),
+                    Some(channel) => channels.extend(restrict(channel).map(|channel| channel.0)),
                     None => break,
                 }
             }
@@ -264,4 +265,12 @@ impl Devices {
         }
         Ok(())
     }
+}
+
+/// Limita all'input un canale nuovo. Chi riceve i tasti non deve raggiungere i dischi USB, che hanno lo stesso
+/// driver: la prima richiesta decide a che cosa serve il canale. `None` se il driver non c'è più.
+fn restrict(channel: Channel) -> Option<Channel> {
+    let input = Input::new(channel);
+    input.describe().ok()?;
+    Some(input.into_channel())
 }

@@ -34,7 +34,7 @@ Il ripristino tramite il collegamento lo esegue solo il kernel, dopo aver verifi
 
 - Le finestre si usano con tastiera e mouse USB simulati, anche collegati a sistema acceso.
 - **Nessun dispositivo vero è stato provato.** I controller che offrono solo interrupt MSI, o integrati e senza ripristino proprio, richiedono altro lavoro.
-- Mancano concentratori, spie della tastiera, schermi tattili e dischi USB.
+- Mancano concentratori, spie della tastiera e schermi tattili. I dischi USB sono nella decisione [0111](0111-dischi-usb.md).
 - Come negli altri sistemi, qualunque dispositivo si presenti come tastiera può scrivere. Un'eventuale richiesta di conferma va decisa insieme alla grafica.
 
 ## Verifica

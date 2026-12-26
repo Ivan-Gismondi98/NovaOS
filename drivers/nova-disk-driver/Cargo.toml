@@ -19,6 +19,7 @@ bench = false
 
 [dependencies]
 nova-block = { path = "../nova-block" }
+nova-disk-server = { path = "../nova-disk-server" }
 nova-driver = { path = "../nova-driver" }
 nova-driver-manifest = { path = "../nova-driver-manifest" }
 nova-nvme = { path = "../nova-nvme" }

@@ -75,14 +75,16 @@ pub(crate) fn slow_down_nvme(directory: &Path, log: &Path, end: Instant) -> Resu
 fn limit_speed(device: &str, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     wait_for(log, "Disco da rallentare", end)?;
     let mut qmp = Qmp::connect(&qmp::path(directory))?;
-    let mut limit = |bytes: u32| {
-        qmp.ask(&format!(
-            r#"{{"execute":"block_set_io_throttle","arguments":{{"id":"{device}","bps":{bytes},"bps_rd":0,"bps_wr":0,"iops":0,"iops_rd":0,"iops_wr":0}}}}"#
-        ))
-    };
-    limit(1)?;
+    set_speed(&mut qmp, device, 1)?;
     thread::sleep(SLOW);
-    limit(0)?;
+    set_speed(&mut qmp, device, 0)
+}
+
+/// Limita i byte al secondo di un disco; zero toglie il limite.
+pub(crate) fn set_speed(qmp: &mut Qmp, device: &str, bytes: u32) -> Result<(), Error> {
+    qmp.ask(&format!(
+        r#"{{"execute":"block_set_io_throttle","arguments":{{"id":"{device}","bps":{bytes},"bps_rd":0,"bps_wr":0,"iops":0,"iops_rd":0,"iops_wr":0}}}}"#
+    ))?;
     Ok(())
 }
 

@@ -52,7 +52,7 @@ Con un limite di thread o di tempo il processo apre un [gruppo](thread.md#gruppi
 
 ## Programmi
 
-`nova-elf` accetta programmi ELF a 64 bit, collegati staticamente e caricabili a qualsiasi indirizzo. Rifiuta segmenti insieme scrivibili ed eseguibili, sovrapposti o oltre 64 MiB. Lo script del linker è in `userland/nova-rt/x86_64.ld`.
+`nova-elf` accetta programmi ELF a 64 bit, collegati staticamente e caricabili a qualsiasi indirizzo. Rifiuta segmenti insieme scrivibili ed eseguibili, sovrapposti o oltre 64 MiB. Lo script del linker è in `userland/nova-rt/x86_64.ld`. I programmi caricati dal loader si leggono dove si trovano: copiarli esauriva lo heap del kernel, che è di 64 MiB.
 
 Un processo può creare un programma dal contenuto di un file, fino a 8 MiB, con `CreateProgram`. Il kernel ne fa una copia e la controlla prima di accettarla. Da lì in poi si avvia come ogni altro: vedere [Gestore dei servizi](../services/gestore-dei-servizi.md).
 
