@@ -38,32 +38,60 @@ pub enum Command {
     Configure { slot: u8, input: u64 },
     /// Corregge la dimensione dei pacchetti di controllo.
     Evaluate { slot: u8, input: u64 },
+    /// Permette di usare di nuovo un canale che si è fermato per un errore. Segue [`Self::Skip`].
+    Restart { slot: u8, endpoint: u8 },
+    /// Un canale fermo riprende da `position`, vedere [`crate::Ring::position`].
+    Skip {
+        slot: u8,
+        endpoint: u8,
+        position: u64,
+    },
 }
 
 impl From<Command> for Work {
     fn from(command: Command) -> Self {
+        let mut place = 0;
         let (number, slot, parameter) = match command {
             Command::EnableSlot => (9, 0, 0),
             Command::DisableSlot { slot } => (10, slot, 0),
             Command::Address { slot, input } => (11, slot, input),
             Command::Configure { slot, input } => (12, slot, input),
             Command::Evaluate { slot, input } => (13, slot, input),
+            Command::Restart { slot, endpoint } => {
+                place = endpoint;
+                (14, slot, 0)
+            }
+            Command::Skip {
+                slot,
+                endpoint,
+                position,
+            } => {
+                place = endpoint;
+                (16, slot, position)
+            }
         };
         Self {
             parameter,
             status: 0,
-            control: kind(number) | u32::from(slot) << 24,
+            control: kind(number) | u32::from(place) << 16 | u32::from(slot) << 24,
         }
     }
 }
 
 impl Work {
-    /// Riceve o invia al massimo `length` byte su un canale di dati.
+    /// Riceve o invia al massimo `length` byte su un canale di dati. La memoria non deve attraversare un multiplo di
+    /// 64 KiB.
+    ///
+    /// # Panics
+    ///
+    /// Se la memoria lo attraversa.
     #[must_use]
-    pub fn transfer(address: u64, length: u16) -> Self {
+    pub fn transfer(address: u64, length: u32) -> Self {
+        const LIMIT: u64 = 1 << 16;
+        assert!(address % LIMIT + u64::from(length) <= LIMIT);
         Self {
             parameter: address,
-            status: length.into(),
+            status: length,
             control: kind(1) | NOTIFY | NOTIFY_SHORT,
         }
     }
@@ -112,7 +140,9 @@ impl Work {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Done,
-    /// Codice della tabella 6-90 della specifica, diverso da 1 e 13.
+    /// Il dispositivo rifiuta: il canale resta fermo fino a [`Command::Restart`].
+    Stalled,
+    /// Codice della tabella 6-90 della specifica, diverso dai precedenti.
     Failed(u8),
 }
 
@@ -121,6 +151,7 @@ impl From<u32> for Outcome {
         match (status >> 24) as u8 {
             // Riuscito, anche con meno dati del previsto.
             1 | 13 => Self::Done,
+            6 => Self::Stalled,
             code => Self::Failed(code),
         }
     }

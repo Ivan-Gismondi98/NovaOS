@@ -20,9 +20,9 @@ const SECTORS: u64 = 16384;
 /// Settore del primo disco che non si riesce a leggere.
 const UNREADABLE: u64 = 1000;
 /// Settori del primo disco riscritti dalla prova.
-const WRITTEN: Range<u64> = 100..164;
-const ORIGINAL: u8 = 1;
-const REWRITTEN: u8 = 2;
+pub(crate) const WRITTEN: Range<u64> = 100..164;
+pub(crate) const ORIGINAL: u8 = 1;
+pub(crate) const REWRITTEN: u8 = 2;
 /// Memoria di ogni client, pari alla richiesta più grande.
 const MEMORY: usize = 1 << 20;
 /// Memoria dei client che leggono pochi settori.
@@ -35,14 +35,14 @@ fn content(sector: u64, seed: u8) -> [u8; SECTOR] {
 }
 
 /// Un client con la propria memoria.
-struct Disk {
-    channel: Channel,
+pub(crate) struct Disk {
+    pub(crate) channel: Channel,
     memory: SharedMemory,
     mapping: Mapping,
 }
 
 impl Disk {
-    fn new(channel: Channel) -> Self {
+    pub(crate) fn new(channel: Channel) -> Self {
         Self::with_memory(channel, MEMORY)
     }
 
@@ -56,6 +56,19 @@ impl Disk {
         };
         disk.attach(Rights::READ | Rights::WRITE, reply::DONE);
         disk
+    }
+
+    /// Invia una richiesta senza attendere la risposta.
+    pub(crate) fn begin(&self, request: Request) {
+        let mut data = [0; MAX_LENGTH];
+        let (kind, length) = request.encode(&mut data);
+        let mut message = Message {
+            protocol: PROTOCOL,
+            kind,
+            data: &data[..length],
+            ..Message::default()
+        };
+        ok(self.channel.send(&mut message, None));
     }
 
     /// Restituisce il tipo della risposta e i suoi dati.
@@ -87,7 +100,7 @@ impl Disk {
         kind
     }
 
-    fn expect(&self, request: Request, kind: u32) {
+    pub(crate) fn expect(&self, request: Request, kind: u32) {
         assert!(self.ask(request, None) == kind, "risposta errata");
     }
 
@@ -99,7 +112,7 @@ impl Disk {
         );
     }
 
-    fn try_share(&self, sectors: Range<u64>) -> Result<Channel, u32> {
+    pub(crate) fn try_share(&self, sectors: Range<u64>) -> Result<Channel, u32> {
         let mut data = [0; MAX_LENGTH];
         let part = Part {
             first: sectors.start,
@@ -128,7 +141,7 @@ impl Disk {
         }
     }
 
-    fn describe(&self) -> Description {
+    pub(crate) fn describe(&self) -> Description {
         let (kind, length) = Request::Describe.encode(&mut [0; MAX_LENGTH]);
         let mut answer = [0; Description::LENGTH];
         let (kind, data) = self.send(kind, &[][..length], None, &mut answer);
@@ -139,7 +152,7 @@ impl Disk {
     }
 
     /// Legge i settori in una sola richiesta e ne controlla il contenuto.
-    fn expect_content(&self, sectors: Range<u64>, seed: u8) {
+    pub(crate) fn expect_content(&self, sectors: Range<u64>, seed: u8) {
         self.expect(Request::Read(transfer(&sectors, SECTOR)), reply::DONE);
         for (index, sector) in sectors.enumerate() {
             let mut data = [0; SECTOR];
@@ -149,7 +162,7 @@ impl Disk {
     }
 
     /// Prepara in memoria il contenuto dei settori da scrivere.
-    fn fill(&self, sectors: Range<u64>, seed: u8) {
+    pub(crate) fn fill(&self, sectors: Range<u64>, seed: u8) {
         for (index, sector) in sectors.enumerate() {
             self.mapping
                 .write((index + 1) * SECTOR, &content(sector, seed));
@@ -157,7 +170,7 @@ impl Disk {
     }
 }
 
-fn transfer(sectors: &Range<u64>, offset: usize) -> Transfer {
+pub(crate) fn transfer(sectors: &Range<u64>, offset: usize) -> Transfer {
     Transfer {
         sector: sectors.start,
         count: (sectors.end - sectors.start) as u32,
@@ -180,7 +193,7 @@ pub(crate) fn use_disks(handle: u64) {
 
     let disk = Device(disk);
     with_disk(&disk, &|session, disk| {
-        write_and_read(disk);
+        write_and_read(disk, MEMORY);
         let _ = nova_rt::log("Letture e scritture provate");
         provoke_errors(disk);
         let _ = nova_rt::log("Errori del disco provati");
@@ -207,13 +220,13 @@ pub(crate) fn use_disks(handle: u64) {
     });
 }
 
-fn write_and_read(disk: &Disk) {
+pub(crate) fn write_and_read(disk: &Disk, largest: usize) {
     let description = disk.describe();
     assert!(
         description.sectors == SECTORS && !description.read_only,
         "descrizione errata"
     );
-    assert!(description.largest as usize == MEMORY / SECTOR, "limite");
+    assert!(description.largest as usize == largest / SECTOR, "limite");
     for sectors in [0..1, 1..10, 90..200, SECTORS - 1..SECTORS] {
         disk.expect_content(sectors, ORIGINAL);
     }
@@ -228,8 +241,8 @@ fn write_and_read(disk: &Disk) {
         disk.expect_content(sector..sector + 1, ORIGINAL);
     }
 
-    // Tutta la memoria in una richiesta: niente prima, niente dopo.
-    let largest = 4096..4096 + (MEMORY / SECTOR) as u64;
+    // La richiesta più grande possibile.
+    let largest = 4096..4096 + (largest / SECTOR) as u64;
     disk.expect(Request::Read(transfer(&largest, 0)), reply::DONE);
     for (index, sector) in largest.enumerate() {
         let mut data = [0; SECTOR];
@@ -249,7 +262,7 @@ fn write_and_read(disk: &Disk) {
     }
 }
 
-fn provoke_errors(disk: &Disk) {
+pub(crate) fn provoke_errors(disk: &Disk) {
     const LAST: u32 = (MEMORY - SECTOR) as u32;
     for (sector, count, offset) in [
         (SECTORS, 1, 0),

@@ -18,6 +18,8 @@ test = false
 bench = false
 
 [dependencies]
+nova-block = { path = "../nova-block" }
+nova-disk-server = { path = "../nova-disk-server" }
 nova-driver = { path = "../nova-driver" }
 nova-driver-manifest = { path = "../nova-driver-manifest" }
 nova-hid = { path = "../nova-hid" }
@@ -26,6 +28,7 @@ nova-input-server = { path = "../nova-input-server" }
 nova-registers = { path = "../nova-registers" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-usb = { path = "../nova-usb" }
+nova-usb-storage = { path = "../nova-usb-storage" }
 nova-xhci = { path = "../nova-xhci" }
 
 [lints]

@@ -15,10 +15,11 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `kernel/nova-abi`: numeri ed errori delle chiamate al kernel;
 - `userland/nova-rt`: libreria di base dei programmi;
 - `drivers/nova-block-client`: accesso ai dischi per i programmi;
+- `drivers/nova-disk-server`: parte comune dei [driver dei dischi](../drivers/dischi.md);
 - `drivers/nova-ethernet`, `drivers/nova-ethernet-port` e `drivers/nova-ethernet-driver`: [schede di rete](../drivers/schede-di-rete.md);
 - `drivers/nova-sound`, `drivers/nova-sound-port` e `drivers/nova-sound-driver`: [schede audio](../drivers/schede-audio.md);
 - `drivers/nova-input`, `drivers/nova-evdev`, `drivers/nova-input-client`, `drivers/nova-input-server` e `drivers/nova-input-driver`: [tastiere, mouse e schermi tattili](../drivers/input.md);
-- `drivers/nova-xhci`, `drivers/nova-usb`, `drivers/nova-hid` e `drivers/nova-usb-driver`: [USB](../drivers/usb.md);
+- `drivers/nova-xhci`, `drivers/nova-usb`, `drivers/nova-hid`, `drivers/nova-usb-storage` e `drivers/nova-usb-driver`: [USB](../drivers/usb.md);
 - `drivers/nova-gpu-manager`: [scelta della scheda grafica](../drivers/schermi.md#scelta-della-scheda);
 - `drivers/nova-screen`, `drivers/nova-screen-client`, `drivers/nova-screen-server`, `drivers/nova-screen-driver` e `drivers/nova-boot-screen-driver`: [schermi](../drivers/schermi.md);
 - `audio/nova-audio-protocol`, `audio/nova-audio-core`, `audio/nova-audio-client` e `audio/nova-audio-service`: [servizio audio](../audio/servizio-audio.md);
@@ -157,6 +158,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `schermo` | Immagini, zone e puntatore su due [schermi](../drivers/schermi.md) virtuali, riletti punto per punto mentre la macchina è accesa |
 | `input` | [Tastiera, mouse, tavoletta e schermo tattile](../drivers/input.md) virtuali, azionati da `cargo nova` mentre la macchina è accesa |
 | `usb` | [Tastiera, mouse e tavoletta USB](../drivers/usb.md), collegati e tolti mentre la macchina è accesa |
+| `chiavetta` | [Dischi USB](../drivers/usb.md#dischi) collegati e tolti mentre la macchina è accesa, con errori e rallentamenti |
 | `schermo-avvio` | Le stesse immagini sullo schermo lasciato dal firmware, per le schede senza un driver proprio |
 | `file` | File e cartelle di un disco creato da Linux, con permessi, interruzioni e disco che scompare. Al termine li controlla Linux |
 | `volumi` | [Gestore dei volumi](../storage/volumi.md): partizioni aperte, chiuse, perse e ritrovate |

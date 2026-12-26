@@ -540,12 +540,22 @@ name = "nova-disk-driver"
 version = "0.0.0"
 dependencies = [
  "nova-block",
+ "nova-disk-server",
  "nova-driver",
  "nova-driver-manifest",
  "nova-nvme",
  "nova-registers",
  "nova-rt",
  "nova-virtio",
+]
+
+[[package]]
+name = "nova-disk-server"
+version = "0.0.0"
+dependencies = [
+ "nova-block",
+ "nova-driver",
+ "nova-rt",
 ]
 
 [[package]]
@@ -1306,6 +1316,7 @@ dependencies = [
  "nova-gpu-manager",
  "nova-identity-client",
  "nova-identity-protocol",
+ "nova-input-client",
  "nova-input-driver",
  "nova-net-client",
  "nova-package-client",
@@ -1440,6 +1451,8 @@ version = "0.0.0"
 name = "nova-usb-driver"
 version = "0.0.0"
 dependencies = [
+ "nova-block",
+ "nova-disk-server",
  "nova-driver",
  "nova-driver-manifest",
  "nova-hid",
@@ -1448,8 +1461,13 @@ dependencies = [
  "nova-registers",
  "nova-rt",
  "nova-usb",
+ "nova-usb-storage",
  "nova-xhci",
 ]
+
+[[package]]
+name = "nova-usb-storage"
+version = "0.0.0"
 
 [[package]]
 name = "nova-vfs"

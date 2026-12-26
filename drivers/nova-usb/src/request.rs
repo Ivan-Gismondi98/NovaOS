@@ -1,4 +1,4 @@
-use crate::descriptor;
+use crate::{Endpoint, descriptor};
 
 /// Richiesta di controllo: ogni dispositivo le accetta sul suo primo canale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +46,20 @@ impl Request {
             code: 9,
             value: number.into(),
             index: 0,
+            length: 0,
+        }
+    }
+
+    /// Permette di usare di nuovo un canale su cui il dispositivo ha rifiutato una richiesta.
+    #[must_use]
+    pub fn clear_stall(endpoint: &Endpoint) -> Self {
+        const ENDPOINT: u8 = 2;
+        let direction = if endpoint.is_input { 0x80 } else { 0 };
+        Self {
+            kind: ENDPOINT,
+            code: 1,
+            value: 0,
+            index: (direction | endpoint.number).into(),
             length: 0,
         }
     }

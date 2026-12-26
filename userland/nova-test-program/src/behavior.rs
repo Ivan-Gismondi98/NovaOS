@@ -120,6 +120,8 @@ behaviors! {
     UseInputs,
     /// Usa tastiere e mouse USB, collegati e tolti mentre il driver lavora.
     UseUsb,
+    /// Usa le chiavette USB collegate da tools/nova-dev.
+    UseUsbDisks,
     /// Usa lo schermo lasciato dal firmware, controllato dal kernel.
     UseFirmwareScreen,
     /// Usa file e cartelle di un disco tramite il servizio dei file.

@@ -63,7 +63,7 @@ pub(crate) fn boot(
 
     let work_dir = WorkDir::create()?;
     match scenario.devices {
-        Devices::Disks(_) => disk::create(&work_dir.0)?,
+        Devices::Disks(_) | Devices::UsbDisks => disk::create(&work_dir.0)?,
         Devices::Volume | Devices::Volumes => volume::create(&work_dir.0, &[])?,
         Devices::Programs => volume::create(&work_dir.0, &std_library::programs()?)?,
         Devices::Linux => volume::create(&work_dir.0, &linux::programs()?)?,
@@ -139,6 +139,7 @@ pub(crate) fn boot(
         Devices::Screens => Some(screen::check),
         Devices::Inputs => Some(input::check),
         Devices::Usb => Some(usb::check),
+        Devices::UsbDisks => Some(usb::check_disks),
         Devices::Windows => Some(windows::check),
         Devices::Interaction => Some(interaction::check),
         Devices::UsbInteraction => Some(interaction::check_usb),
@@ -172,7 +173,7 @@ pub(crate) fn boot(
         .into());
     }
     match scenario.devices {
-        Devices::Disks(_) => disk::check(&work_dir.0)?,
+        Devices::Disks(_) | Devices::UsbDisks => disk::check(&work_dir.0)?,
         Devices::Volume => volume::check(&work_dir.0)?,
         Devices::Volumes => volume::check_managed(&work_dir.0)?,
         Devices::Programs => volume::check_programs(&work_dir.0)?,
@@ -443,15 +444,20 @@ fn qemu_args(
     Ok(args)
 }
 
-/// Un controller USB con una tastiera e un mouse, dietro un collegamento tutto suo.
-fn add_usb(add: &mut impl FnMut(&str, String), port: String, index: usize) {
+/// Un controller USB con i dispositivi indicati, dietro un collegamento tutto suo.
+fn add_usb(
+    add: &mut impl FnMut(&str, String),
+    port: String,
+    index: usize,
+    devices: &[(&str, &str)],
+) {
     let controller = usb::CONTROLLER;
     add("-device", port);
     add(
         "-device",
         format!("qemu-xhci,id={controller},bus=port{index}"),
     );
-    for (name, kind) in usb::DEVICES {
+    for (name, kind) in devices {
         add("-device", format!("{kind},id={name},bus={controller}.0"));
     }
 }
@@ -468,6 +474,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Screens
             | Devices::Inputs
             | Devices::Usb
+            | Devices::UsbDisks
             | Devices::Volume
             | Devices::Volumes
             | Devices::Programs
@@ -536,8 +543,24 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
         }
-        Devices::Usb => {
-            add_usb(&mut add, port(0), 0);
+        Devices::Usb | Devices::UsbDisks => {
+            if devices == Devices::UsbDisks {
+                for index in 0..disk::COUNT {
+                    let path = option_value(&disk::path(directory, index))?;
+                    let source = disk::source(index, &path);
+                    add("-blockdev", format!("{source},cache.no-flush=on"));
+                }
+            }
+            add_usb(
+                &mut add,
+                port(0),
+                0,
+                if devices == Devices::Usb {
+                    &usb::DEVICES
+                } else {
+                    &usb::DISK_DEVICES
+                },
+            );
             let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
         }
@@ -669,7 +692,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             _ => &["keyboard", "mouse"],
         };
         if devices == Devices::UsbInteraction {
-            add_usb(&mut add, port(10), 10);
+            add_usb(&mut add, port(10), 10, &usb::DEVICES);
         }
         for (index, kind) in (10..).zip(kinds) {
             add("-device", port(index));

@@ -56,6 +56,8 @@ pub(crate) enum Devices {
     Inputs,
     /// Un controller USB, con tastiera e mouse, usati da questo programma.
     Usb,
+    /// Un controller USB con una tastiera e una chiavetta, tolta e poi sostituita da un'altra.
+    UsbDisks,
     /// Una scheda grafica senza un driver proprio, con lo schermo preparato dal firmware.
     FirmwareScreen,
     /// Un disco con una partizione ext4, anch'esso controllato.
@@ -981,6 +983,28 @@ pub(crate) const ALL: &[Scenario] = &[
             "concentratore non supportato",
             "Tastiera USB ricollegata",
             "Driver USB sostituito",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "chiavetta",
+        description: "chiavette USB collegate e tolte a macchina accesa, con errori e rallentamenti",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::UsbDisks,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "disco pronto, 8 MiB",
+            "Chiavetta letta e scritta",
+            "Errori della chiavetta provati",
+            "Tastiera provata con la chiavetta ferma",
+            "Chiavetta tolta",
+            "disco pronto, 8 MiB, in sola lettura",
+            "Seconda chiavetta provata",
             KERNEL_FINISHED,
         ],
     },

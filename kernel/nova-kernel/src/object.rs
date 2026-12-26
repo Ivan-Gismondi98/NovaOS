@@ -1,5 +1,6 @@
 //! Oggetti del kernel che un programma può usare tramite un handle.
 
+use alloc::borrow::Cow;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -83,15 +84,16 @@ impl Object {
 /// Programma che si può avviare. Il contenuto non cambia: chi ha il diritto di avviarlo non può
 /// modificarlo.
 pub(crate) struct Program {
-    file: Vec<u8>,
+    file: Cow<'static, [u8]>,
     /// Assente per i programmi caricati all'avvio.
     _owner: Option<(Charge, ContentCharge, Reserved)>,
 }
 
 impl Program {
-    pub(crate) fn from_boot(file: &[u8]) -> Arc<Self> {
+    /// Programma caricato all'avvio, che resta nella memoria preparata dal loader.
+    pub(crate) fn from_boot(file: &'static [u8]) -> Arc<Self> {
         Arc::new(Self {
-            file: file.to_vec(),
+            file: Cow::Borrowed(file),
             _owner: None,
         })
     }
@@ -104,7 +106,7 @@ impl Program {
         pages: Reserved,
     ) -> Arc<Self> {
         Arc::new(Self {
-            file,
+            file: Cow::Owned(file),
             _owner: Some((charge, content, pages)),
         })
     }

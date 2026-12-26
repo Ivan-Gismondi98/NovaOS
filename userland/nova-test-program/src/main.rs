@@ -138,6 +138,7 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::UseFirmwareScreen => succeed(|| screen::use_firmware_screen(handle)),
         Behavior::UseInputs => succeed(|| input::use_inputs(handle)),
         Behavior::UseUsb => succeed(|| usb::use_usb(handle)),
+        Behavior::UseUsbDisks => succeed(|| usb::use_usb_disks(handle)),
         Behavior::UseScreens => succeed(|| screen::use_screens(handle)),
         Behavior::UseSound => succeed(|| sound::use_sound(handle)),
         Behavior::PlaceMemory => {

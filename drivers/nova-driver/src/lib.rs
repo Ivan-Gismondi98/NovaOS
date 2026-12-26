@@ -55,6 +55,7 @@ impl From<nova_virtio::Error> for Error {
 pub struct Request {
     /// Posto del client, inferiore a [`MAX_CLIENTS`]. Resta suo fino a [`Driver::disconnect`].
     pub client: usize,
+    pub protocol: u32,
     pub kind: u32,
     pub length: usize,
     pub handles: [Option<Handle>; MAX_HANDLES],
@@ -70,6 +71,18 @@ pub struct Reply {
     /// Consegna un canale nuovo, come primo handle. Il suo client occupa [`Request::free`].
     pub share: bool,
     pub handles: [Option<Handle>; MAX_HANDLES],
+    /// La risposta arriverà con [`Driver::next_action`]. Fino ad allora il client non viene ascoltato, e il resto di
+    /// questo valore non conta.
+    pub is_later: bool,
+}
+
+/// Azione che non segue subito una richiesta.
+#[derive(Debug)]
+pub enum Action {
+    /// Risposta senza dati a un client che la attende, vedere [`Reply::is_later`].
+    Reply(usize, Reply),
+    /// Chiude il canale di un client.
+    Close(usize),
 }
 
 impl Reply {
@@ -81,6 +94,16 @@ impl Reply {
             length: 0,
             share: false,
             handles: Default::default(),
+            is_later: false,
+        }
+    }
+
+    /// Il client riceverà la risposta più tardi.
+    #[must_use]
+    pub fn later() -> Self {
+        Self {
+            is_later: true,
+            ..Self::new(0)
         }
     }
 }
@@ -88,6 +111,11 @@ impl Reply {
 pub trait Driver: Sized {
     /// Protocollo delle richieste dei client.
     const PROTOCOL: u32;
+
+    /// Vero se il client può usare questo protocollo. Altrimenti il suo canale si chiude.
+    fn accepts(&self, _client: usize, protocol: u32) -> bool {
+        protocol == Self::PROTOCOL
+    }
 
     /// Prepara il dispositivo.
     fn start(control: Control) -> Result<Self, Error>;
@@ -122,6 +150,11 @@ pub trait Driver: Sized {
     fn update(&mut self) -> Result<(), Error> {
         Ok(())
     }
+
+    /// Dopo [`Self::update`], la prossima azione da eseguire.
+    fn next_action(&mut self) -> Option<Action> {
+        None
+    }
 }
 
 /// Esegue il driver. `manager` è il numero dell'handle ricevuto all'avvio.
@@ -151,14 +184,17 @@ fn serve<D: Driver>(manager: &Channel) -> Result<(), Error> {
     manager.send(&mut message(READY), None)?;
 
     let mut clients = [const { None::<Channel> }; MAX_CLIENTS];
+    // Protocollo della richiesta a cui rispondere più tardi.
+    let mut pending = [None::<u32>; MAX_CLIENTS];
     let mut buffer = [0; MAX_MESSAGE];
     loop {
         let mut handles = [&manager.0; MAX_WAIT];
         let mut count = 1;
-        let clients_handles = clients.iter().flatten().map(|client| &client.0);
-        for handle in clients_handles {
-            handles[count] = handle;
-            count += 1;
+        for (client, pending) in clients.iter().zip(&pending) {
+            if let (Some(client), None) = (client, pending) {
+                handles[count] = &client.0;
+                count += 1;
+            }
         }
         let events = count;
         for handle in driver.events().take(MAX_EVENTS) {
@@ -177,6 +213,27 @@ fn serve<D: Driver>(manager: &Channel) -> Result<(), Error> {
             Err(error) => return Err(error.into()),
         }
         driver.update()?;
+        while let Some(action) = driver.next_action() {
+            let (index, is_kept) = match action {
+                Action::Close(index) => (index, false),
+                Action::Reply(index, reply) => {
+                    let mut message = Message {
+                        protocol: pending[index].unwrap_or(D::PROTOCOL),
+                        kind: reply.kind,
+                        handles: reply.handles,
+                        ..Message::default()
+                    };
+                    let client = clients[index].as_ref();
+                    let is_sent =
+                        client.is_some_and(|client| client.send(&mut message, NOW).is_ok());
+                    (index, is_sent)
+                }
+            };
+            pending[index] = None;
+            if !is_kept && clients[index].take().is_some() {
+                driver.disconnect(index)?;
+            }
+        }
 
         match manager.receive(&mut buffer, NOW) {
             Ok(received) => answer_manager(manager, received, &mut clients)?,
@@ -186,11 +243,11 @@ fn serve<D: Driver>(manager: &Channel) -> Result<(), Error> {
         }
         for index in 0..MAX_CLIENTS {
             let free = clients.iter().position(Option::is_none);
-            let Some(client) = &clients[index] else {
+            let (Some(client), None) = (&clients[index], pending[index]) else {
                 continue;
             };
             let request = match client.receive(&mut buffer, NOW) {
-                Ok(request) if request.protocol == D::PROTOCOL => request,
+                Ok(request) if driver.accepts(index, request.protocol) => request,
                 Err(CallError::TimedOut) => continue,
                 // Chiuso, oppure non segue il protocollo.
                 _ => {
@@ -199,20 +256,26 @@ fn serve<D: Driver>(manager: &Channel) -> Result<(), Error> {
                     continue;
                 }
             };
+            let protocol = request.protocol;
             let request = Request {
                 client: index,
+                protocol,
                 kind: request.kind,
                 length: request.length,
                 handles: request.handles,
                 free,
             };
             let reply = driver.handle(request, &mut buffer)?;
+            if reply.is_later {
+                pending[index] = Some(protocol);
+                continue;
+            }
             let shared = free.filter(|_| reply.share);
             // Se il canale non si può creare, chi lo ha chiesto riceve una risposta senza handle.
             let pair = shared.and_then(|_| Channel::pair().ok());
             let (near, far) = pair.map(|[near, far]| (near, far.0)).unzip();
             let mut reply = Message {
-                protocol: D::PROTOCOL,
+                protocol,
                 kind: reply.kind,
                 data: &buffer[..reply.length],
                 handles: reply.handles,

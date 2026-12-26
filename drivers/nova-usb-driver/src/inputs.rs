@@ -44,7 +44,7 @@ impl Input {
         let address = self.address + (index * BUFFER) as u64;
         // SAFETY: nessun riferimento Rust indica lo spazio, che si legge solo a trasferimento concluso. I lavori in
         // corso sono al massimo `BUFFERS`, molti meno dei posti della coda.
-        self.works[index] = unsafe { self.ring.push(Work::transfer(address, self.length)) };
+        self.works[index] = unsafe { self.ring.push(Work::transfer(address, self.length.into())) };
     }
 
     /// Tastiera, mouse o entrambi.

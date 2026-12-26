@@ -175,9 +175,10 @@ fn events_are_read_once() {
     };
     assert_eq!(events.next(), None);
     write(RING, 13 << 24 | 5, 32 << 10 | 3 << 16 | 7 << 24);
-    write(RING + 16, 6 << 24, 33 << 10 | 2 << 24);
+    write(RING + 16, 5 << 24, 33 << 10 | 2 << 24);
     write(4 << 24, 1 << 24, 34 << 10);
     write(0, 1 << 24, 39 << 10);
+    write(RING, 6 << 24, 32 << 10 | 2 << 16 | 1 << 24);
     let found: Vec<_> = events.by_ref().collect();
     let expected = [
         Event::Transfer {
@@ -190,13 +191,20 @@ fn events_are_read_once() {
         Event::Command {
             work: RING + 16,
             slot: 2,
-            outcome: Outcome::Failed(6),
+            outcome: Outcome::Failed(5),
         },
         Event::Port(4),
         Event::Other,
+        Event::Transfer {
+            work: RING,
+            slot: 1,
+            endpoint: 2,
+            outcome: Outcome::Stalled,
+            left: 0,
+        },
     ];
     assert_eq!(found, expected);
-    assert_eq!(events.position(), EVENTS + 64);
+    assert_eq!(events.position(), EVENTS + 80);
     // Più giri, senza leggere due volte lo stesso avviso.
     for port in 0..100 {
         write(port << 24, 1 << 24, 34 << 10);
@@ -274,4 +282,41 @@ fn a_device_is_described_to_the_controller() {
         contexts.describe_endpoints(3, Speed::High, [(endpoint, &ring)].into_iter());
         assert_eq!(read(5, 0), 9 << 16);
     }
+}
+
+#[test]
+fn a_stopped_channel_restarts_from_the_next_work() {
+    let memory = memory(4 * 16);
+    let mut ring = Ring::new(memory, RING);
+    assert_eq!(ring.position(), RING | 1);
+    for expected in [(RING + 16) | 1, (RING + 32) | 1, RING, RING + 16] {
+        // SAFETY: nessuno esegue il lavoro.
+        unsafe { ring.push(Work::transfer(0x1000, 8)) };
+        assert_eq!(ring.position(), expected);
+    }
+    let command = |command: Command| {
+        let work = Work::from(command);
+        (work.parameter, work.status, work.control)
+    };
+    let (slot, endpoint) = (2, 5);
+    assert_eq!(
+        command(Command::Restart { slot, endpoint }),
+        (0, 0, 14 << 10 | 5 << 16 | 2 << 24)
+    );
+    let position = ring.position();
+    assert_eq!(
+        command(Command::Skip {
+            slot,
+            endpoint,
+            position
+        }),
+        (position, 0, 16 << 10 | 5 << 16 | 2 << 24)
+    );
+}
+
+#[test]
+#[should_panic(expected = "LIMIT")]
+fn a_transfer_stays_within_64_kib() {
+    let _ = Work::transfer(0x1_f000, 0x1000);
+    let _ = Work::transfer(0x1_f000, 0x1001);
 }

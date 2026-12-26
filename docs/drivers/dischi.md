@@ -1,6 +1,6 @@
 # Dischi
 
-Un disco è una sequenza di settori da 512 byte. Chi lo usa parla sempre lo stesso protocollo, `drivers/nova-block`, qualunque sia il driver. Oggi ne esiste uno, `drivers/nova-disk-driver`, per i dischi NVMe e per il disco virtuale VirtIO di QEMU. Ogni disco ha il proprio processo. I programmi possono usare `drivers/nova-block-client`, che divide le richieste e scambia i dati. Le scelte e i motivi sono nelle decisioni [0015](../decisions/0015-dispositivi-a-blocchi.md), [0017](../decisions/0017-trasferimenti-dei-dischi.md), [0023](../decisions/0023-parti-dei-dischi.md) e [0088](../decisions/0088-dischi-nvme.md).
+Un disco è una sequenza di settori da 512 byte. Chi lo usa parla sempre lo stesso protocollo, `drivers/nova-block`, qualunque sia il driver. `drivers/nova-disk-driver` serve i dischi NVMe e il disco virtuale VirtIO di QEMU, ognuno con il proprio processo; `drivers/nova-usb-driver` serve quelli [USB](usb.md#dischi). Client, memoria e parti sono in comune, in `drivers/nova-disk-server`. I programmi possono usare `drivers/nova-block-client`, che divide le richieste e scambia i dati. Le scelte e i motivi sono nelle decisioni [0015](../decisions/0015-dispositivi-a-blocchi.md), [0017](../decisions/0017-trasferimenti-dei-dischi.md), [0023](../decisions/0023-parti-dei-dischi.md) e [0088](../decisions/0088-dischi-nvme.md).
 
 I dati passano direttamente tra il disco e una [memoria condivisa](../kernel/memoria-condivisa.md) del client: né il driver né il kernel li copiano. Partizioni e filesystem spettano al [servizio dei file](../storage/servizio-dei-file.md).
 
@@ -69,8 +69,8 @@ Tempi misurati in QEMU senza virtualizzazione hardware, con il kernel ottimizzat
 
 ## Limiti attuali
 
-- Una richiesta alla volta, al massimo di 1 MiB.
+- Una richiesta alla volta, al massimo di 1 MiB, o di 64 KiB per i dischi USB.
 - Mancata alimentazione non simulata: la durata dopo lo svuotamento dipende dalla conferma del disco.
 - NVMe provato solo con il disco simulato da QEMU, mai con uno vero.
-- Mancano TRIM, settori da 4096 byte, cambio di dimensione, più spazi di dati NVMe e dischi SATA e USB.
+- Mancano TRIM, settori da 4096 byte, cambio di dimensione, più spazi di dati NVMe e dischi SATA.
 - Lo svuotamento chiesto da un client riguarda tutto il disco.

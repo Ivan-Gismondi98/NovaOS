@@ -38,7 +38,8 @@ Un driver realizza `Driver` di `drivers/nova-driver`: una funzione prepara il di
 
 - Una richiesta errata riceve una risposta che lo dice. Un errore della funzione significa che il dispositivo non è più affidabile: il driver termina e viene riavviato.
 - Ogni attesa del dispositivo ha un limite, più breve del tempo di risposta dichiarato.
-- Le richieste si eseguono una alla volta.
+- Le richieste arrivano una alla volta. Un driver può rispondere più tardi e nel frattempo servire gli altri client: chi attende non viene ascoltato fino alla risposta.
+- Un driver può accettare più protocolli e chiudere il canale di un client, per esempio quando il suo disco viene tolto.
 
 ## Driver disponibili
 

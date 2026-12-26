@@ -5,10 +5,10 @@
 use std::path::Path;
 use std::time::Instant;
 
-use crate::Error;
 use crate::check::{wait_count, wait_for};
 use crate::input::{MAXIMUM, axis, button, key, press_keys, send};
 use crate::qmp::{self, Qmp};
+use crate::{Error, disk};
 
 /// Nome del controller nella macchina virtuale.
 pub(crate) const CONTROLLER: &str = "usb";
@@ -16,6 +16,9 @@ const KEYBOARD: (&str, &str) = ("tastiera", "usb-kbd");
 const MOUSE: (&str, &str) = ("mouse", "usb-mouse");
 /// Dispositivi presenti all'avvio: nome e tipo.
 pub(crate) const DEVICES: [(&str, &str); 2] = [KEYBOARD, MOUSE];
+/// Come sopra, per lo scenario con le chiavette.
+pub(crate) const DISK_DEVICES: [(&str, &str); 2] =
+    [KEYBOARD, ("chiavetta", "usb-storage,drive=disco0")];
 
 fn plug(qmp: &mut Qmp, (name, kind): (&str, &str)) -> Result<(), Error> {
     qmp.ask(&format!(
@@ -83,4 +86,30 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
     // Dopo l'ultimo evento la macchina si spegne, a volte prima che QEMU risponda: conta il messaggio.
     let _ = send(&mut qmp, &[key("b", false)]);
     wait("Driver USB sostituito")
+}
+
+/// Usa una tastiera mentre la chiavetta è ferma, poi sostituisce la chiavetta.
+pub(crate) fn check_disks(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    let wait = |message: &str| wait_for(log, message, end);
+    wait("Chiavetta da rallentare")?;
+    let mut qmp = Qmp::connect(&qmp::path(directory))?;
+    let disk = "/machine/peripheral/chiavetta/chiavetta.0/legacy[0]";
+    disk::set_speed(&mut qmp, disk, 1)?;
+    for is_pressed in [true, false] {
+        send(&mut qmp, &[key("b", is_pressed)])?;
+    }
+    wait("Chiavetta ferma")?;
+    for is_pressed in [true, false] {
+        send(&mut qmp, &[key("a", is_pressed)])?;
+    }
+    wait("Tastiera provata con la chiavetta ferma")?;
+    disk::set_speed(&mut qmp, disk, 0)?;
+
+    wait("Chiavetta da togliere")?;
+    unplug(&mut qmp, DISK_DEVICES[1])?;
+    wait("Chiavetta tolta")?;
+    qmp.ask(&format!(
+        r#"{{"execute":"device_add","arguments":{{"driver":"usb-storage","id":"seconda","bus":"{CONTROLLER}.0","drive":"disco1"}}}}"#
+    ))?;
+    wait("Seconda chiavetta provata")
 }

@@ -14,6 +14,7 @@ use nova_xhci::{
 };
 
 use crate::attach::Job;
+use crate::disks::{Disks, Flow, MAX_DISKS};
 use crate::inputs::{Inputs, MAX_INPUTS};
 
 /// Dispositivi collegati insieme, al massimo.
@@ -36,7 +37,8 @@ const DATA: usize = 5;
 /// Per ogni dispositivo la descrizione tenuta dal controller, poi la coda di controllo.
 const FIRST_DEVICE: usize = 6;
 const FIRST_INPUT: usize = FIRST_DEVICE + MAX_DEVICES;
-const PAGES: usize = FIRST_INPUT + MAX_INPUTS;
+const FIRST_DISK: usize = FIRST_INPUT + MAX_INPUTS;
+const PAGES: usize = FIRST_DISK + MAX_DISKS;
 /// Byte della descrizione di un dispositivo, al massimo.
 const CONTEXT: usize = 2048;
 const CONTROL_RING: usize = 1024;
@@ -49,7 +51,7 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
-    fn new(memory: DeviceMemory) -> Self {
+    pub(crate) fn new(memory: DeviceMemory) -> Self {
         Self {
             // SAFETY: la memoria resta accessibile fino alla fine del programma, e nessun riferimento Rust la indica.
             registers: unsafe { Registers::new(memory.start, memory.length) },
@@ -64,7 +66,7 @@ impl Shared {
         Ok((part, self.address + offset as u64))
     }
 
-    fn page(&self, index: usize) -> Result<(Registers, u64), Error> {
+    pub(crate) fn page(&self, index: usize) -> Result<(Registers, u64), Error> {
         self.part(index * PAGE, PAGE)
     }
 }
@@ -99,6 +101,7 @@ pub(crate) struct Host {
     ports: [PortState; 256],
     job: Option<Job>,
     pub(crate) inputs: Inputs,
+    pub(crate) disks: Disks,
 }
 
 pub(crate) fn unusable(error: nova_xhci::Error) -> Error {
@@ -157,6 +160,7 @@ impl Host {
             ports,
             job: None,
             inputs: Inputs::new(shared, FIRST_INPUT * PAGE)?,
+            disks: Disks::new(control, shared, FIRST_DISK)?,
         })
     }
 
@@ -165,7 +169,8 @@ impl Host {
     }
 
     pub(crate) fn deadline(&self) -> Option<Duration> {
-        self.job.as_ref().map(Job::deadline)
+        let job = self.job.as_ref().map(Job::deadline);
+        job.into_iter().chain(self.disks.deadline()).min()
     }
 
     /// Esegue ciò che è possibile ora, senza attendere.
@@ -180,6 +185,7 @@ impl Host {
         }
         self.controller.finish_events(&self.events);
         self.controller.check().map_err(unusable)?;
+        self.advance_disks()?;
         loop {
             let Some(mut job) = self.job.take().or_else(|| self.next_job()) else {
                 return Ok(());
@@ -192,6 +198,7 @@ impl Host {
                 Progress::Done => {
                     if job.is_removal() {
                         self.inputs.remove(job.slot(), server)?;
+                        self.disks.remove(job.slot());
                         self.forget(job.slot())?;
                     }
                 }
@@ -202,6 +209,29 @@ impl Host {
                 Progress::Failed(reason) => self.fail(&job, reason),
             }
         }
+    }
+
+    /// Prosegue il lavoro di ogni disco finché non c'è qualcosa da aspettare.
+    pub(crate) fn advance_disks(&mut self) -> Result<(), Error> {
+        for index in 0..MAX_DISKS {
+            let Some(mut disk) = self.disks.list[index].take() else {
+                continue;
+            };
+            let flow = disk.advance(index, self)?;
+            if let Flow::Lost(reason) = flow {
+                let port = disk.port();
+                let state = &mut self.ports[usize::from(port)];
+                (state.is_new, state.is_lost) = (true, true);
+                state.failures += 1;
+                if self.controller.port(port).is_connected {
+                    log(format_args!(
+                        "USB, porta {port}: {reason}, disco da ricollegare"
+                    ));
+                }
+            }
+            self.disks.list[index] = Some(disk);
+        }
+        Ok(())
     }
 
     fn receive(&mut self, event: Event, server: &mut Server) -> Result<(), Error> {
@@ -228,6 +258,7 @@ impl Host {
                 if let Some(job) = &mut self.job {
                     job.command_done(work, slot, outcome);
                 }
+                self.disks.command_done(work, outcome);
             }
             Event::Transfer {
                 work,
@@ -238,6 +269,8 @@ impl Host {
             } => {
                 if let Some(job) = self.job.as_mut().filter(|job| job.slot() == slot) {
                     job.request_done(work, outcome, left);
+                } else {
+                    self.disks.transfer_done(slot, work, outcome, left);
                 }
             }
             Event::Transfer {
@@ -251,6 +284,9 @@ impl Host {
                     return Ok(());
                 };
                 let port = usize::from(device.port);
+                if self.disks.transfer_done(slot, work, outcome, left) {
+                    return Ok(());
+                }
                 if outcome == Outcome::Done {
                     self.ports[port].failures = 0;
                     let controller = &self.controller;

@@ -128,7 +128,9 @@ impl Job {
         }
         self.wait = Wait::Over(match outcome {
             Outcome::Done => Ok(()),
-            Outcome::Failed(_) => Err("il controller non accetta il dispositivo"),
+            Outcome::Stalled | Outcome::Failed(_) => {
+                Err("il controller non accetta il dispositivo")
+            }
         });
         if self.step == Step::Enable && outcome == Outcome::Done {
             self.slot = slot;
@@ -139,7 +141,7 @@ impl Job {
         let Wait::Request([data, status]) = self.wait else {
             return;
         };
-        if let Outcome::Failed(_) = outcome {
+        if outcome != Outcome::Done {
             self.wait = Wait::Over(Err("il dispositivo rifiuta una richiesta"));
         } else if work == data {
             let left = u16::try_from(left).unwrap_or(u16::MAX);
@@ -276,13 +278,18 @@ impl Job {
                 let Some(configuration) = Configuration::read(data) else {
                     return Ok(Some(WRONG));
                 };
-                if host.inputs.add(slot, &configuration)? == 0 {
-                    return Ok(Some(self.refuse(host, "né tastiera né mouse")));
+                let inputs = host.inputs.add(slot, &configuration)?;
+                let has_disk = host.disks.add(slot, self.port, &configuration)?;
+                if inputs == 0 && !has_disk {
+                    return Ok(Some(
+                        self.refuse(host, "tipo di dispositivo non supportato"),
+                    ));
                 }
                 self.received = configuration.number.into();
                 if let Some(device) = host.device(slot) {
                     let inputs = host.inputs.of(slot);
                     let endpoints = inputs.map(|input| (input.endpoint, &input.ring));
+                    let endpoints = endpoints.chain(host.disks.endpoints(slot));
                     host.contexts
                         .describe_endpoints(self.port, device.speed, endpoints);
                 }
@@ -342,8 +349,13 @@ impl Job {
             self.request(host, Step::Describe(index), request)?;
             return Ok(None);
         }
-        if !host.inputs.start(&host.controller, self.slot) {
+        let has_inputs = host.inputs.start(&host.controller, self.slot);
+        let has_disk = host.disks.start(self.slot);
+        if !has_inputs && !has_disk {
             return Ok(Some(self.refuse(host, "né tastiera né mouse")));
+        }
+        if has_disk {
+            self.announce(host, "disco");
         }
         for input in host.inputs.of(self.slot) {
             self.announce(host, input.name());

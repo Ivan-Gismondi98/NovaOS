@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `█░░░░░░░░░` 17% fatto, 83% da fare.**
 
-Su 142 voci, 4 sono complete, 54 funzionano solo in QEMU e 84 sono da fare.
+Su 144 voci, 4 sono complete, 55 funzionano solo in QEMU e 85 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -43,7 +43,7 @@ Su 142 voci, 4 sono complete, 54 funzionano solo in QEMU e 84 sono da fare.
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
-| 7 | Driver e dispositivi virtuali | `██░░░░░░░░` 25% | 0 | 5 | 5 | 4 | conclusa |
+| 7 | Driver e dispositivi virtuali | `██░░░░░░░░` 25% | 0 | 6 | 6 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 10 | Rete | `█░░░░░░░░░` 15% | 0 | 3 | 7 | 4 | conclusa |
@@ -83,6 +83,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 - Usa più processori e divide il tempo tra i programmi secondo la loro urgenza.
 - Ogni programma ha memoria propria e limiti su pagine, thread e tempo. Se si blocca o tenta un accesso vietato, gli altri continuano.
 - I programmi comunicano con messaggi e memoria condivisa. Raggiungono solo le risorse che hanno ricevuto.
+- Legge i programmi caricati all'avvio dove si trovano, senza copiarli: resta più memoria per quelli grandi.
 - Applica difese da Meltdown, Spectre e attacchi simili, scelte in base al processore.
 - Dopo l'avvio affida tutto a un programma iniziale, che fa partire driver e servizi. Alla chiusura spegne il computer.
 
@@ -98,7 +99,7 @@ I driver sono programmi isolati. Un gestore sceglie quello adatto a ogni disposi
 
 | Dispositivo | Supporto attuale |
 |---|---|
-| Dischi | VirtIO e NVMe, provati con dischi simulati |
+| Dischi | VirtIO, NVMe e chiavette USB, provati con dischi simulati. Le chiavette si collegano e si tolgono a computer acceso; un errore o un disco lento non fermano la tastiera |
 | Rete | Scheda VirtIO |
 | Audio | Scheda VirtIO |
 | Grafica | Scheda VirtIO, con lo schermo preparato dal firmware come riserva |
@@ -107,7 +108,7 @@ I driver sono programmi isolati. Un gestore sceglie quello adatto a ogni disposi
 
 A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dati personali. Nessuno lo invia.
 
-**Limiti:** nessun dispositivo fisico è stato provato. Mancano dischi e altri dispositivi USB, concentratori USB, SATA, Wi-Fi, Bluetooth, touchpad e driver per schede grafiche reali.
+**Limiti:** nessun dispositivo fisico è stato provato. Le chiavette sono riconosciute dal driver, ma il sistema non le apre ancora e i loro file non compaiono. Mancano concentratori e altri dispositivi USB, SATA, Wi-Fi, Bluetooth, touchpad e driver per schede grafiche reali.
 
 **Approfondimenti:** [dispositivi](docs/kernel/dispositivi.md) · [gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) · [dischi](docs/drivers/dischi.md) · [schede di rete](docs/drivers/schede-di-rete.md) · [schede audio](docs/drivers/schede-audio.md) · [tastiere, mouse e schermi tattili](docs/drivers/input.md) · [USB](docs/drivers/usb.md) · [schermi](docs/drivers/schermi.md) · [diagnostica locale](docs/services/diagnostica.md)
 <!-- fine area: driver -->

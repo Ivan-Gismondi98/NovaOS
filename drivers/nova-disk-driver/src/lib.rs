@@ -1,7 +1,7 @@
 //! Dischi NVMe e VirtIO: dichiarazione e driver. Il protocollo per i client è in `nova-block`.
 //!
-//! Ogni disco ha il proprio processo. Ciò che dipende dal tipo di disco è in `nvme` e `virtio`; il resto, cioè
-//! client, memoria e parti, è comune.
+//! Ogni disco ha il proprio processo. Ciò che dipende dal tipo di disco è in `nvme` e `virtio`; client, memoria e parti
+//! sono in `nova-disk-server`.
 
 #![no_std]
 
@@ -10,13 +10,14 @@ mod virtio;
 
 use core::time::Duration;
 
-use nova_block::{Description, PROTOCOL, Part, Request, Transfer, reply};
-use nova_driver::{Driver, Error, MAX_CLIENTS, MAX_MESSAGE, Reply};
+use nova_block::{Description, PROTOCOL, reply};
+use nova_disk_server::{self as server, Memory, Server, Step};
+use nova_driver::{Driver, Error, MAX_MESSAGE, Reply};
 use nova_driver_manifest::{FRAMEWORK, Identity, Manifest, Match, architecture};
 use nova_nvme::{CLASS, SUBCLASS};
+use nova_rt::CallError;
 use nova_rt::device::Control;
-use nova_rt::memory::SharedMemory;
-use nova_rt::{CONTIGUOUS_MEMORY, CallError};
+use nova_rt::memory::{Mapping, SharedMemory};
 use nova_virtio::{FIRST_DEVICE, VENDOR, kind};
 
 use crate::nvme::NvmeDisk;
@@ -70,24 +71,32 @@ enum Disk {
     Virtio(VirtioDisk),
 }
 
-/// Memoria di un client, raggiungibile dal disco.
-struct Attached {
-    address: u64,
-    length: u64,
-    /// Il disco la può scrivere.
-    writable: bool,
+/// Memoria dei client, che il disco raggiunge da sé.
+struct Direct(Control);
+
+impl Memory for Direct {
+    /// Indirizzo valido per il disco.
+    type Place = u64;
+
+    fn attach(&mut self, memory: &SharedMemory, _: Mapping) -> Result<Option<u64>, Error> {
+        match self.0.attach(memory) {
+            Ok(address) => Ok(Some(address)),
+            Err(CallError::Closed) => Err(CallError::Closed.into()),
+            // Già collegata per un altro client, oppure memoria del driver esaurita.
+            Err(_) => Ok(None),
+        }
+    }
+
+    fn detach(&mut self, address: u64) -> Result<(), Error> {
+        Ok(self.0.detach(address)?)
+    }
 }
 
 pub struct DiskDriver {
-    /// Prima di `control`: alla chiusura usa ancora i registri.
+    /// Prima di `server`, che contiene il dispositivo: alla chiusura usa ancora i registri.
     disk: Disk,
-    control: Control,
+    server: Server<Direct>,
     description: Description,
-    attached: [Option<Attached>; MAX_CLIENTS],
-    /// Parte del disco che ogni client può raggiungere, se non è il disco intero.
-    parts: [Option<Part>; MAX_CLIENTS],
-    /// Client che possono solo leggere.
-    protected: [bool; MAX_CLIENTS],
 }
 
 impl Driver for DiskDriver {
@@ -105,11 +114,8 @@ impl Driver for DiskDriver {
         };
         Ok(Self {
             disk,
+            server: Server::new(Direct(control)),
             description,
-            attached: [const { None }; MAX_CLIENTS],
-            parts: [None; MAX_CLIENTS],
-            protected: [false; MAX_CLIENTS],
-            control,
         })
     }
 
@@ -119,140 +125,45 @@ impl Driver for DiskDriver {
         buffer: &mut [u8; MAX_MESSAGE],
     ) -> Result<Reply, Error> {
         let client = request.client;
-        let kind = match Request::decode(request.kind, &buffer[..request.length]) {
-            Some(Request::Describe) => {
-                buffer[..Description::LENGTH].copy_from_slice(&self.describe(client).encode());
-                return Ok(Reply {
-                    length: Description::LENGTH,
-                    ..Reply::new(reply::DESCRIPTION)
-                });
-            }
-            Some(Request::Attach) => {
-                let [memory, ..] = request.handles;
-                self.detach(client)?;
-                match memory {
-                    Some(memory) => self.attach(client, &SharedMemory(memory))?,
-                    None => reply::REFUSED,
-                }
-            }
-            Some(Request::Read(transfer)) => self.transfer(client, false, transfer)?,
-            Some(Request::Write(transfer)) => self.transfer(client, true, transfer)?,
-            Some(Request::Flush) => self.execute(Operation::Flush)?,
-            Some(Request::Share(part)) => match (self.part(client).part(part), request.free) {
-                (Some(part), Some(free)) => {
-                    self.parts[free] = Some(part);
-                    self.protected[free] = self.protected[client];
-                    reply::SHARED
-                }
-                _ => reply::REFUSED,
-            },
-            Some(Request::Protect) => {
-                self.protected[client] = true;
-                reply::DONE
-            }
-            None => reply::REFUSED,
+        let operation = match self.server.handle(request, buffer, self.description)? {
+            Step::Reply(reply) => return Ok(reply),
+            Step::Execute(operation) => operation,
         };
-        Ok(Reply {
-            share: kind == reply::SHARED,
-            ..Reply::new(kind)
-        })
+        let start = self.server.place(client).copied();
+        let locate = |data: server::Data| Data {
+            // Le operazioni con dati richiedono una memoria collegata.
+            address: start.unwrap_or_default() + u64::from(data.offset),
+            length: data.length,
+        };
+        let is_done = self.execute(match operation {
+            server::Operation::Read { sector, data } => Operation::Read {
+                sector,
+                data: locate(data),
+            },
+            server::Operation::Write { sector, data } => Operation::Write {
+                sector,
+                data: locate(data),
+            },
+            server::Operation::Flush => Operation::Flush,
+        })?;
+        Ok(Reply::new(if is_done {
+            reply::DONE
+        } else {
+            reply::FAILED
+        }))
     }
 
     fn disconnect(&mut self, client: usize) -> Result<(), Error> {
-        self.parts[client] = None;
-        self.protected[client] = false;
-        self.detach(client)
+        self.server.disconnect(client)
     }
 }
 
 impl DiskDriver {
-    /// Parte del disco che il client può raggiungere.
-    fn part(&self, client: usize) -> Part {
-        self.parts[client].unwrap_or(Part {
-            first: 0,
-            sectors: self.description.sectors,
-        })
-    }
-
-    /// Descrizione della parte raggiungibile, come se fosse un disco.
-    fn describe(&self, client: usize) -> Description {
-        Description {
-            sectors: self.part(client).sectors,
-            read_only: self.description.read_only || self.protected[client],
-            ..self.description
+    /// Esegue un'operazione e ne attende la fine. Falso se il disco ha segnalato un errore.
+    fn execute(&mut self, operation: Operation) -> Result<bool, Error> {
+        match &mut self.disk {
+            Disk::Nvme(disk) => disk.execute(operation),
+            Disk::Virtio(disk) => disk.execute(operation),
         }
-    }
-
-    fn detach(&mut self, client: usize) -> Result<(), Error> {
-        // Tra una richiesta e l'altra il disco non usa nessuna memoria dei client.
-        if let Some(memory) = self.attached[client].take() {
-            self.control.detach(memory.address)?;
-        }
-        Ok(())
-    }
-
-    /// Collega al disco la memoria di un client. Restituisce il tipo della risposta.
-    fn attach(&mut self, client: usize, memory: &SharedMemory) -> Result<u32, Error> {
-        // Renderla accessibile per un momento ne rivela lunghezza e diritti. Il disco va protetto da
-        // richieste oltre la memoria o contrarie ai diritti: può reagire bloccandosi per tutti.
-        let (mapping, writable) = match memory.map(true) {
-            Err(CallError::Rights) => (memory.map(false), false),
-            mapping => (mapping, true),
-        };
-        let Ok(mapping) = mapping else {
-            return Ok(reply::REFUSED);
-        };
-        // Il disco riceve un solo indirizzo: oltre questa dimensione raggiungerebbe memoria altrui.
-        if mapping.length() as u64 > CONTIGUOUS_MEMORY {
-            return Ok(reply::REFUSED);
-        }
-        let address = match self.control.attach(memory) {
-            Ok(address) => address,
-            Err(CallError::Closed) => return Err(CallError::Closed.into()),
-            // Già collegata per un altro client, oppure memoria del driver esaurita.
-            Err(_) => return Ok(reply::REFUSED),
-        };
-        self.attached[client] = Some(Attached {
-            address,
-            length: mapping.length() as u64,
-            writable,
-        });
-        Ok(reply::DONE)
-    }
-
-    fn transfer(
-        &mut self,
-        client: usize,
-        is_write: bool,
-        transfer: Transfer,
-    ) -> Result<u32, Error> {
-        let description = self.describe(client);
-        let memory = match &self.attached[client] {
-            Some(memory) if transfer.fits(&description, memory.length) => memory,
-            _ => return Ok(reply::REFUSED),
-        };
-        if is_write && description.read_only || !is_write && !memory.writable {
-            return Ok(reply::REFUSED);
-        }
-        let data = Data {
-            address: memory.address + u64::from(transfer.offset),
-            // `fits` limita la lunghezza a quella massima.
-            length: transfer.length() as u32,
-        };
-        let sector = self.part(client).first + transfer.sector;
-        self.execute(if is_write {
-            Operation::Write { sector, data }
-        } else {
-            Operation::Read { sector, data }
-        })
-    }
-
-    /// Esegue un'operazione e ne attende la fine. Restituisce il tipo della risposta.
-    fn execute(&mut self, operation: Operation) -> Result<u32, Error> {
-        let is_done = match &mut self.disk {
-            Disk::Nvme(disk) => disk.execute(operation)?,
-            Disk::Virtio(disk) => disk.execute(operation)?,
-        };
-        Ok(if is_done { reply::DONE } else { reply::FAILED })
     }
 }

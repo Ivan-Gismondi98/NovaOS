@@ -129,6 +129,22 @@ fn requests_have_the_expected_bytes() {
         request.encode().to_le_bytes(),
         [0x81, 6, 0, 0x22, 2, 0, 0x34, 1]
     );
+    let endpoint = |is_input| Endpoint {
+        number: 3,
+        is_input,
+        transfer: Transfer::Bulk,
+        packet: 512,
+        burst: 0,
+        interval: 0,
+    };
+    for (is_input, index) in [(true, 0x83), (false, 3)] {
+        assert_eq!(
+            Request::clear_stall(&endpoint(is_input))
+                .encode()
+                .to_le_bytes(),
+            [2, 1, 0, 0, index, 0, 0, 0]
+        );
+    }
     let request = Request::set_configuration(7);
     assert!(!request.is_read());
     assert_eq!(request.length(), 0);
