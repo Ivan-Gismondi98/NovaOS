@@ -1,4 +1,7 @@
-use super::{mkfs::write_superblock, *};
+use super::{
+    mkfs::{write_superblock, write_superblock_durable},
+    *,
+};
 
 impl Ext4FileSystem {
     fn clean_state(superblock: &Ext4Superblock) -> u16 {
@@ -47,16 +50,31 @@ impl Ext4FileSystem {
 
         observer.event(Event::Mount(MountEvent::UnmountStarted));
 
+        // A mount ignores the journal when the recovery bit is clear, so the
+        // bit may only be cleared once every transaction is checkpointed.
+        let journaled = block_dev.is_use_journal() && self.superblock.has_journal();
+        if journaled {
+            self.mark_superblock_dirty();
+            self.sync_filesystem_with_observer(block_dev, observer)?;
+            block_dev.umount_commit()?;
+        }
+
         let previous_superblock = self.superblock;
         let previous_superblock_dirty = self.superblock_dirty;
 
         // Mark clean in memory first so that sync_filesystem writes the
-        // superblock with s_state = EXT4_VALID_FS through the journal.
+        // superblock with s_state = EXT4_VALID_FS.
         self.superblock.s_state = Self::clean_state(&self.superblock);
         self.superblock.s_feature_incompat &= !Ext4Superblock::EXT4_FEATURE_INCOMPAT_RECOVER;
         self.mark_superblock_dirty();
 
         let persistence = (|| {
+            if journaled {
+                self.superblock.update_checksum();
+                write_superblock_durable(block_dev, &self.superblock)?;
+                self.superblock_dirty = false;
+                return Ok(());
+            }
             self.sync_filesystem_with_observer(block_dev, observer)?;
 
             // Commit the journal transaction so all queued metadata (including
