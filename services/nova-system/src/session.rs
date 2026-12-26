@@ -12,7 +12,7 @@ use nova_rt::{CallError, MAX_LOG};
 use crate::Problem;
 use crate::child::stop;
 use crate::programs::{self, TRANSFER};
-use crate::volumes::Volumes;
+use crate::volumes::{APPLICATIONS, PROGRAMS, Volumes};
 
 /// Programma che chiede nome e password. Se manca si entra come ospite.
 pub(crate) const LOGIN: &str = "accesso";
@@ -28,7 +28,7 @@ pub(crate) struct Launch<'a> {
     pub(crate) threads: u32,
     /// Cartella personale, che vede come `/dati`.
     pub(crate) home: Option<Channel>,
-    pub(crate) services: [Option<(&'a str, Channel)>; 7],
+    pub(crate) services: [Option<(&'a str, Channel)>; 8],
 }
 
 /// Programma letto dal disco: quello di accesso o la sessione di un utente.
@@ -43,7 +43,7 @@ pub(crate) struct Session {
 impl Session {
     /// Avvia il programma, o restituisce `None` se non è sul disco.
     pub(crate) fn start(volumes: &Volumes, launch: Launch<'_>) -> Result<Option<Self>, Problem> {
-        let mut folder = Folder::new(volumes.open(Access::READ, "programmi")?, TRANSFER)?;
+        let mut folder = Folder::new(volumes.open(Access::READ, PROGRAMS)?, TRANSFER)?;
         let program = match programs::load(&mut folder, launch.name) {
             Err(Problem::File(Error::Refused(Refusal::File(FileError::NotFound)))) => {
                 return Ok(None);
@@ -51,7 +51,12 @@ impl Session {
             result => result?,
         };
         drop(folder);
-        let programs = volumes.open(Access::READ, "programmi")?;
+        let programs = volumes.open(Access::READ, PROGRAMS)?;
+        let applications = if volumes.are_separate() {
+            Some(volumes.open(Access::READ, APPLICATIONS)?)
+        } else {
+            None
+        };
         let (output, writer) = pipe::create()?;
         let error = writer.try_clone()?;
 
@@ -75,6 +80,14 @@ impl Session {
         };
         give(Kind::Argument, launch.name, None)?;
         give(Kind::Folder, "/programmi", Some(programs.0))?;
+        if let Some(applications) = applications {
+            // Copre la cartella con lo stesso percorso.
+            give(
+                Kind::Folder,
+                "/programmi/applicazioni",
+                Some(applications.0),
+            )?;
+        }
         if let Some(home) = launch.home {
             give(Kind::Folder, "/dati", Some(home.0))?;
             give(Kind::Directory, "/dati", None)?;

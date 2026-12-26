@@ -119,6 +119,8 @@ impl Devices {
             Kind::Network => self.has_network,
             Kind::Audio => self.has_audio,
             Kind::Screen => self.screen.is_some(),
+            // Non è un driver: le partizioni le trova `slots`.
+            Kind::Versions => false,
         }
     }
 
@@ -138,6 +140,7 @@ impl Devices {
                 Some(screen) => (screen, 1),
                 None => return Ok(Vec::new()),
             },
+            Kind::Versions => return Ok(Vec::new()),
         };
         let mut channels = Vec::new();
         for skipped in 0..count {

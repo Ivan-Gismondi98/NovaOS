@@ -20,6 +20,8 @@ pub struct RawBootInfo {
     pub rsdp_physical: u64,
     /// Secondi dal 1970 all'avvio, zero se il loader non li conosce.
     pub date: i64,
+    /// Identificatore GPT della partizione da cui viene il kernel, zero se non è noto.
+    pub boot_partition: [u8; 16],
     pub framebuffer: RawFramebuffer,
     pub region_count: u32,
     pub module_count: u32,
@@ -92,6 +94,7 @@ impl RawBootInfo {
             kernel_size: 0,
             rsdp_physical: 0,
             date: 0,
+            boot_partition: [0; 16],
             framebuffer: RawFramebuffer::default(),
             region_count: 0,
             module_count: 0,

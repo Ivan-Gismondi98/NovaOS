@@ -60,7 +60,7 @@ cartella = scrittura registro
 | `risposta` | Millisecondi, almeno 100 | Il servizio non comunica con il gestore |
 | `dipendenze` | Nomi separati da uno spazio | Nessuna |
 | `cartella` | `lettura` o `scrittura`, poi il percorso nel volume. Si può ripetere fino a 4 volte, 3 con un dispositivo | Nessuna |
-| `dispositivo` | `rete`, `audio` o `schermo`: il canale verso il driver della scheda. Senza una scheda utilizzabile il servizio non parte | Nessuno |
+| `dispositivo` | `rete`, `audio` o `schermo`: il canale verso il driver della scheda. `versioni`: i canali verso lo stato delle [versioni del sistema](../boot/versioni-del-sistema.md) e il posto libero. Se manca il servizio non parte | Nessuno |
 
 Una chiave sconosciuta è un errore. Un servizio non riceve altro che il dispositivo e le cartelle dichiarati. Chi può scrivere in `servizi` decide quindi che cosa può fare ogni servizio: oggi nessun programma, dopo l'avvio, ha questo diritto.
 

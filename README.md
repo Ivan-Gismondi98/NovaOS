@@ -72,6 +72,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Ambiente Windows/WSL2](docs/development/ambiente-windows-wsl.md) | Preparazione del computer di sviluppo |
 | [Build e test](docs/development/build-e-test.md) | Comandi disponibili |
 | [Protocollo di avvio](docs/boot/protocollo-di-avvio.md) | Dati consegnati dal loader al kernel |
+| [Versioni del sistema](docs/boot/versioni-del-sistema.md) | Due versioni sul disco, avvio di prova e ritorno alla precedente |
 | [HAL ed eccezioni](docs/kernel/hal.md) | Codice legato al processore e gestione degli errori |
 | [Memoria del kernel](docs/kernel/memoria.md) | Allocatori, tabelle di pagina e heap |
 | [Interrupt e tempo](docs/kernel/interrupt-e-tempo.md) | Interrupt, orologio, timer e lavoro rinviato |

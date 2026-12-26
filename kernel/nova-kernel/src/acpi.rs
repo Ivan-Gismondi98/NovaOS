@@ -1,7 +1,8 @@
 //! Ricerca delle tabelle ACPI che servono al kernel.
 
 use nova_acpi::{
-    DeviceIsolation, HEADER_SIZE, PciConfiguration, PowerTimer, Processors, Table, table_length,
+    DeviceIsolation, HEADER_SIZE, PciConfiguration, PowerTimer, Processors, ResetRegister, Table,
+    table_length,
 };
 use nova_boot_protocol::{BootInfo, PhysRange, Rsdp};
 
@@ -11,6 +12,7 @@ use crate::boot_data;
 #[derive(Default)]
 pub(crate) struct AcpiTables<'a> {
     pub(crate) power_timer: Option<PowerTimer>,
+    pub(crate) reset: Option<ResetRegister>,
     pub(crate) processors: Option<Processors<'a>>,
     pub(crate) pci: Option<PciConfiguration>,
     pub(crate) isolation: Option<DeviceIsolation<'a>>,
@@ -43,7 +45,10 @@ pub(crate) fn read_tables<'a>(info: &BootInfo<'a>) -> AcpiTables<'a> {
             continue;
         };
         let result = match &table.signature() {
-            b"FACP" => PowerTimer::parse(&table).map(|timer| tables.power_timer = timer),
+            b"FACP" => ResetRegister::parse(&table)
+                .map(|register| tables.reset = register)
+                .and_then(|()| PowerTimer::parse(&table))
+                .map(|timer| tables.power_timer = timer),
             b"APIC" => Processors::parse(&table).map(|list| tables.processors = Some(list)),
             b"MCFG" => PciConfiguration::parse(&table).map(|area| tables.pci = area),
             b"DMAR" => DeviceIsolation::parse(&table).map(|unit| tables.isolation = Some(unit)),

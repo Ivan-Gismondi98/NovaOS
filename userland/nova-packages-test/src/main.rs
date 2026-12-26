@@ -9,6 +9,8 @@ mod archive;
 mod desktop;
 #[cfg(target_os = "nova")]
 mod session;
+#[cfg(target_os = "nova")]
+mod update;
 
 #[cfg(target_os = "nova")]
 fn main() {

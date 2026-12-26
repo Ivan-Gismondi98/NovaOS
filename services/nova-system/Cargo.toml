@@ -16,6 +16,8 @@ bench = false
 nova-audit-log = { path = "../nova-audit-log" }
 nova-boot-screen-driver = { path = "../../drivers/nova-boot-screen-driver" }
 nova-display-client = { path = "../../display/nova-display-client" }
+nova-block-client = { path = "../../drivers/nova-block-client" }
+nova-boot-slots = { path = "../../boot/nova-boot-slots" }
 nova-disk-driver = { path = "../../drivers/nova-disk-driver" }
 nova-driver-manifest = { path = "../../drivers/nova-driver-manifest" }
 nova-audio-client = { path = "../../audio/nova-audio-client" }
@@ -33,6 +35,7 @@ nova-program = { path = "../../userland/nova-program" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-service-declaration = { path = "../nova-service-declaration" }
 nova-supervision = { path = "../nova-supervision" }
+nova-update-client = { path = "../nova-update-client" }
 nova-volumes = { path = "../../storage/nova-volumes" }
 
 [lints]

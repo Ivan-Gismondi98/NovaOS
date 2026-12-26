@@ -209,3 +209,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0062](0062-servizio-grafico.md) | Servizio grafico | Scelte principali approvate, dettagli proposti |
 | [0063](0063-gestore-delle-applicazioni.md) | Gestore delle applicazioni | Approvata per delega, da rivedere |
 | [0064](0064-archivi-di-pacchetti.md) | Archivi di pacchetti e aggiornamenti | Approvata per delega, da rivedere |
+| [0065](0065-versioni-del-sistema.md) | Due versioni del sistema | Approvata per delega, da rivedere |
+| [0066](0066-installazione-delle-versioni.md) | Installazione delle versioni del sistema | Approvata per delega, da rivedere |

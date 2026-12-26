@@ -28,7 +28,7 @@ pub use raw::{RawBootInfo, RawColorMask, RawFramebuffer, RawModule, RawRegion};
 /// Primi otto byte della struttura.
 pub const MAGIC: u64 = u64::from_le_bytes(*b"NOVABOOT");
 /// Cambia a ogni modifica della struttura: non c'è compatibilità tra versioni diverse.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 pub const MAX_REGIONS: usize = 256;
 pub const MAX_MODULES: usize = 16;
@@ -149,6 +149,12 @@ impl<'a> BootInfo<'a> {
             .ok()
             .filter(|seconds| (START_OF_2025..START_OF_2500).contains(seconds))
             .map(Duration::from_secs)
+    }
+
+    /// Partizione da cui viene il kernel, nella forma usata sul disco.
+    #[must_use]
+    pub fn boot_partition(&self) -> Option<[u8; 16]> {
+        Some(self.raw.boot_partition).filter(|id| *id != [0; 16])
     }
 
     #[must_use]
