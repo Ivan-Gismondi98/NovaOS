@@ -393,7 +393,8 @@ fn qemu_args(
     args.push(format!("file,id=serial0,path={}", option_value(log)?).into());
     args.push("-serial".into());
     args.push("chardev:serial0".into());
-    // Mebibyte. Ogni programma con finestre ne riserva 128, oltre a quelli del servizio grafico.
+    // Mebibyte. Ogni programma con finestre ne riserva 128, oltre a quelli del servizio grafico; ogni applicazione
+    // per Linux 64.
     let memory = match image.map(|(_, scenario)| scenario.devices) {
         Some(
             Devices::Windows
@@ -403,7 +404,7 @@ fn qemu_args(
             | Devices::UsbInteraction
             | Devices::Sharing { .. },
         ) => "1024",
-        Some(Devices::Graphics | Devices::LinuxTools(_)) => "512",
+        Some(Devices::Graphics | Devices::LinuxApplications | Devices::LinuxTools(_)) => "512",
         _ => "256",
     };
     args.extend(["-m", memory].map(OsString::from));

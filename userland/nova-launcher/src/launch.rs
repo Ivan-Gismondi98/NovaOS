@@ -7,6 +7,7 @@ use std::num::NonZero;
 use std::os::nova::CommandExt;
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
 use nova_audio_client::{Access as AudioAccess, Audio};
 use nova_display_client::{Program, ProgramRights};
@@ -14,6 +15,7 @@ use nova_net_client::{Access, Network};
 use nova_permissions::{Resource, Resources};
 use nova_rt::ipc::Channel;
 use nova_secrets_client::Secrets;
+use nova_system_sounds_client::SystemSounds;
 
 use nova_app_manifest::{PROGRAM, Platform};
 
@@ -21,6 +23,8 @@ use crate::application::Application;
 
 /// Thread di un'applicazione e dei programmi che avvia: la metà di quelli della sessione.
 const MAX_THREADS: NonZero<u32> = NonZero::new(64).unwrap();
+/// Attesa del servizio dei suoni, senza il quale l'applicazione parte comunque.
+const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 
 /// Cartella con il programma che esegue quelli per Linux, e il suo percorso.
 const COMPATIBILITY: &str = "/programmi/compatibilita";
@@ -52,6 +56,9 @@ pub fn supports_linux() -> bool {
 /// regolarne il volume e di toglierle il microfono mentre è in uso. L'applicazione lo riceve come servizio
 /// `audio`.
 ///
+/// `sounds` è il canale verso i suoni di sistema di chi avvia. L'applicazione ne riceve uno proprio, come
+/// servizio `suoni`, solo se può inviare notifiche: può chiedere soltanto i suoni generici, non quelli che
+/// indicano un evento del sistema.
 /// `display` è l'ingresso al servizio grafico, che l'applicazione riceve come servizio `display`. Dall'altra
 /// parte chi avvia risponde con `nova_display_client::answer_door`, e i diritti di [`display_access`].
 ///
@@ -69,6 +76,7 @@ pub fn command(
     secrets: Option<Secrets>,
     network: Option<&Network>,
     audio: Option<Audio>,
+    sounds: Option<&SystemSounds>,
     display: Option<Channel>,
 ) -> io::Result<Command> {
     let private = home
@@ -111,6 +119,12 @@ pub fn command(
     }
     if let Some(audio) = audio.filter(|_| !is_linux) {
         give(&mut command, nova_audio_client::SERVICE, audio.0);
+    }
+    if allowed.contains(Resource::Notifications)
+        && !is_linux
+        && let Some(Ok(sounds)) = sounds.map(|sounds| sounds.share_application(TIMEOUT))
+    {
+        give(&mut command, nova_system_sounds_client::SERVICE, sounds.0);
     }
     if let Some(display) = display.filter(|_| !is_linux) {
         command.max_memory(DISPLAY_MEMORY);

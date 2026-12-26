@@ -8,10 +8,12 @@
 //! base standard
 //! spento file.nel-cestino
 //! acceso interfaccia.volume
+//! sostituito rete.persa
 //! ```
 //!
 //! `base` e le righe successive descrivono il profilo personalizzato, che si conserva anche mentre ne
-//! è in uso un altro.
+//! è in uso un altro. Le righe `sostituito` indicano gli eventi per cui l'utente ha scelto un proprio
+//! file: valgono con ogni profilo e seguono tutte le altre.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -23,7 +25,7 @@ use crate::catalog::{MAX_ID, MAX_SOUNDS, Sound, Tier, is_id};
 
 const HEADER: &str = "nova-suoni 1";
 /// Byte di un file di preferenze.
-pub const MAX_LENGTH: usize = 128 + MAX_SOUNDS * (MAX_ID + 8);
+pub const MAX_LENGTH: usize = 128 + MAX_SOUNDS * (2 * MAX_ID + 20);
 
 /// Profilo fisso.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -98,6 +100,8 @@ pub struct Preferences {
     base: Preset,
     /// Eventi diversi dalla base. Possono comparire eventi che questo catalogo non conosce.
     changes: Vec<(String, bool)>,
+    /// Eventi con un suono scelto dall'utente.
+    replaced: Vec<String>,
 }
 
 impl Default for Preferences {
@@ -107,6 +111,7 @@ impl Default for Preferences {
             volume: Volume::FULL,
             base: Preset::default(),
             changes: Vec::new(),
+            replaced: Vec::new(),
         }
     }
 }
@@ -136,10 +141,16 @@ impl Preferences {
         }
     }
 
+    /// Vero se il volume non lascia sentire nulla.
+    #[must_use]
+    pub fn is_silent(&self) -> bool {
+        self.volume.is_muted || self.volume.level() == 0
+    }
+
     /// Vero se l'evento deve sentirsi.
     #[must_use]
     pub fn is_audible(&self, sound: &Sound<'_>) -> bool {
-        !self.volume.is_muted && self.volume.level() > 0 && self.is_enabled(sound)
+        !self.is_silent() && self.is_enabled(sound)
     }
 
     /// Accende o spegne un evento. Da un profilo fisso si passa a quello personalizzato, che parte da
@@ -164,6 +175,28 @@ impl Preferences {
     }
 
     #[must_use]
+    pub fn is_replaced(&self, sound: &Sound<'_>) -> bool {
+        self.replaced.iter().any(|id| id == sound.id)
+    }
+
+    /// Indica se per un evento vale il file dell'utente.
+    pub fn set_replaced(&mut self, sound: &Sound<'_>, is_replaced: bool) -> Result<(), Error> {
+        self.replaced.retain(|id| id != sound.id);
+        if is_replaced {
+            if self.replaced.len() == MAX_SOUNDS {
+                return Err(Error::Full);
+            }
+            self.replaced.push(sound.id.into());
+        }
+        Ok(())
+    }
+
+    /// Eventi con un suono scelto dall'utente, anche se non sono nel catalogo.
+    pub fn replaced(&self) -> impl Iterator<Item = &str> {
+        self.replaced.iter().map(String::as_str)
+    }
+
+    #[must_use]
     pub fn encode(&self) -> String {
         let profile = match self.profile {
             Profile::Preset(preset) => preset.name(),
@@ -180,6 +213,9 @@ impl Preferences {
         for (id, is_enabled) in &self.changes {
             let state = if *is_enabled { "acceso" } else { "spento" };
             let _ = writeln!(text, "{state} {id}");
+        }
+        for id in &self.replaced {
+            let _ = writeln!(text, "sostituito {id}");
         }
         text
     }
@@ -211,15 +247,27 @@ impl Preferences {
         let volume = Volume::new(level, is_muted).ok_or(Error::Line(3))?;
         let base = Preset::parse(value(5, "base")?).ok_or(Error::Line(5))?;
         let mut changes: Vec<(String, bool)> = Vec::new();
+        let mut replaced: Vec<String> = Vec::new();
         for (index, line) in lines.enumerate() {
             let error = Error::Line(index + 6);
-            let is_enabled = match line.split_once(' ') {
-                Some(("acceso", _)) => true,
-                Some(("spento", _)) => false,
+            let (key, id) = line.split_once(' ').ok_or(error)?;
+            if !is_id(id) {
+                return Err(error);
+            }
+            let is_enabled = match key {
+                "acceso" => true,
+                "spento" => false,
+                "sostituito" if replaced.iter().any(|other| other == id) => return Err(error),
+                "sostituito" => {
+                    if replaced.len() == MAX_SOUNDS {
+                        return Err(Error::Full);
+                    }
+                    replaced.push(id.into());
+                    continue;
+                }
                 _ => return Err(error),
             };
-            let (_, id) = line.split_once(' ').ok_or(error)?;
-            if !is_id(id) || changes.iter().any(|(other, _)| other == id) {
+            if !replaced.is_empty() || changes.iter().any(|(other, _)| other == id) {
                 return Err(error);
             }
             if changes.len() == MAX_SOUNDS {
@@ -232,6 +280,7 @@ impl Preferences {
             volume,
             base,
             changes,
+            replaced,
         })
     }
 }
@@ -322,7 +371,12 @@ mod tests {
         for sound in catalog.sounds() {
             let is_enabled = preferences.is_enabled(sound);
             preferences.set_enabled(sound, !is_enabled).unwrap();
+            preferences.set_replaced(sound, true).unwrap();
         }
+        let first = &catalog.sounds()[0];
+        preferences.set_replaced(first, false).unwrap();
+        assert!(!preferences.is_replaced(first));
+        assert_eq!(preferences.replaced().count(), 39);
         preferences.volume = Volume::new(35, true).unwrap();
         for profile in [Profile::Custom, Profile::Preset(Preset::Minimal)] {
             preferences.select(profile);
@@ -335,22 +389,21 @@ mod tests {
 
     #[test]
     fn the_longest_file_can_be_read_again() {
-        let changes = (0..MAX_SOUNDS).map(|index| {
+        let ids = (0..MAX_SOUNDS).map(|index| {
             let last = |digit: usize| char::from(b"abcdefghijklmnop"[digit % 16]);
             let name = "a".repeat(MAX_ID - 4);
-            (
-                format!("{name}.a{}{}", last(index / 16), last(index)),
-                false,
-            )
+            format!("{name}.a{}{}", last(index / 16), last(index))
         });
+        let replaced: Vec<_> = ids.collect();
         let preferences = Preferences {
             profile: Profile::Custom,
-            changes: changes.collect(),
+            changes: replaced.iter().map(|id| (id.clone(), false)).collect(),
+            replaced,
             ..Preferences::default()
         };
         let text = preferences.encode();
         assert_eq!(Preferences::parse(&text), Ok(preferences));
-        let more = text + "spento a.b\n";
+        let more = text + "sostituito a.b\n";
         assert_eq!(Preferences::parse(&more), Err(Error::Full));
     }
 
@@ -371,6 +424,8 @@ mod tests {
             ("spento a.b", "spento ../b", 6),
             ("spento a.b", "spento a.b\nacceso a.b", 7),
             ("spento a.b\n", "\n", 6),
+            ("spento a.b", "sostituito a.b\nsostituito a.b", 7),
+            ("spento a.b", "sostituito a.b\nspento a.b", 7),
         ] {
             let text = right.replacen(from, to, 1);
             assert_eq!(Preferences::parse(&text), Err(Error::Line(line)), "{to}");

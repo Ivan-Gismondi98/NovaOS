@@ -29,6 +29,21 @@ pub struct Sound<'a> {
     pub tier: Tier,
 }
 
+impl Sound<'_> {
+    /// Vero per i suoni generici, che anche un'applicazione può chiedere. Gli avvisi e gli errori di
+    /// sistema restano riservati.
+    #[must_use]
+    pub fn is_generic(&self) -> bool {
+        matches!(
+            self.id,
+            "notifiche.ordinaria"
+                | "notifiche.completata"
+                | "notifiche.fallita"
+                | "notifiche.conferma"
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     /// Riga, contata da 1, che non si può interpretare.

@@ -11,7 +11,8 @@ pub(crate) const CHANGED: &str = "modificata dall'applicazione\n";
 /// `isolata`, `internet` se può collegarsi ad altri computer, `rete` se anche a quelli della rete locale,
 /// `ingresso` se può farsi raggiungere, ma non collegarsi alla rete locale.
 /// `microphone` è `microfono` se può registrare, altrimenti `muta`.
-pub(crate) fn run(documents: &str, network: &str, microphone: &str) {
+/// `sounds` è `notifiche` se può chiedere i suoni generici, altrimenti `silenziosa`.
+pub(crate) fn run(documents: &str, network: &str, microphone: &str, sounds: &str) {
     let denied = |path: &str| {
         let error = fs::read_dir(path).map(drop).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::PermissionDenied, "{path}");
@@ -75,5 +76,6 @@ pub(crate) fn run(documents: &str, network: &str, microphone: &str) {
         _ => panic!("permesso sconosciuto: {network}"),
     }
     crate::audio::check(microphone == "microfono");
+    crate::sounds::check_application(sounds == "notifiche");
     println!("Applicazione isolata, documenti: {documents}");
 }

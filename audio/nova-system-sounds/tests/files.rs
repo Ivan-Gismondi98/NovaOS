@@ -70,6 +70,8 @@ fn every_file_is_in_the_catalog() {
     wav_files(&folder(), "", &mut found);
     assert_eq!(listed, found);
     assert_eq!(found.len(), 40);
+    let generic = catalog.sounds().iter().filter(|sound| sound.is_generic());
+    assert_eq!(generic.count(), 4);
 }
 
 #[test]

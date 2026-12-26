@@ -43,6 +43,7 @@ use nova_secrets_client::{Request as Secret, Secrets};
 use nova_service_declaration::Device as Kind;
 use nova_startup::{DEVICE_PAGES, Resources};
 use nova_supervision::{Failures, system};
+use nova_system_sounds_client::Request as Sound;
 use nova_volumes::Refusal;
 
 use devices::Devices;
@@ -98,8 +99,8 @@ enum Problem {
     Audio(#[expect(dead_code, reason = "compare nel registro")] nova_audio_client::Error),
     /// Come [`Self::Network`], per il servizio grafico.
     Display(#[expect(dead_code, reason = "compare nel registro")] nova_display_client::Error),
-    /// Come [`Self::Network`], per i suoni di sistema.
-    Sounds(#[expect(dead_code, reason = "compare nel registro")] nova_system_sounds_client::Error),
+    /// Come [`Self::Secrets`], per i suoni di sistema.
+    Sounds(nova_system_sounds_client::Error),
     /// Un componente non segue il protocollo.
     Reply,
     /// Manca un programma o un parametro di avvio.
@@ -482,7 +483,12 @@ impl System {
         let has_display = self.services.has_display;
         // La sessione non riceve direttamente il canale: dopo un'interruzione ne può chiedere un altro.
         let [door, display] = Channel::pair()?;
-        let sounds = self.services.open_sounds(&self.base)?;
+        let sound = Sound::OpenSession(match user.role {
+            Role::Guest => None,
+            Role::Standard | Role::Administrator => Some(user.id),
+        });
+        let sounds = self.services.ask_sounds(&self.base, &sound)?;
+        let (sounds_id, sounds) = sounds.unzip();
         let launch = Launch {
             name: session::SESSION,
             pages: self.pages,
@@ -509,6 +515,10 @@ impl System {
         let result = services::result(Some(outcome));
         let audit = &mut self.services.audit;
         audit.record("sessione-terminata", &user.name, result);
+        if let Some(id) = sounds_id {
+            let close = Sound::CloseSession(id);
+            self.services.ask_sounds(&self.base, &close)?;
+        }
         self.close_secrets(secrets_id)?;
         self.close_permissions(permissions_id)?;
         homes::close(&self.base.volumes, user)?;

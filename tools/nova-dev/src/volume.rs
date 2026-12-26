@@ -137,8 +137,14 @@ pub(crate) fn create_system(directory: &Path, programs: &[(&str, PathBuf)]) -> R
 
 /// Come [`create`], con il programma che prova gli accessi al posto di quelli del sistema.
 pub(crate) fn create_identity(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    // Il secondo utente trova preferenze dei suoni che il servizio non sa leggere.
+    let sounds = content_path(directory).join("preferenze-suoni");
+    fs::create_dir_all(&sounds)?;
+    fs::write(sounds.join("1001.txt"), DAMAGED_SOUNDS)?;
     create_with_test(directory, programs, "prova-identita")
 }
+
+const DAMAGED_SOUNDS: &str = "nova-suoni 1\nprofilo inventato\n";
 
 /// Come [`create`], con un programma che apre finestre al posto della sessione.
 pub(crate) fn create_windows(
@@ -522,7 +528,12 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         &root.join("docs/design/wallpapers"),
         &content.join("sfondi"),
     )?;
-    for folder in ["utenti", "programmi/applicazioni", "diagnostica"] {
+    for folder in [
+        "utenti",
+        "programmi/applicazioni",
+        "diagnostica",
+        "preferenze-suoni",
+    ] {
         fs::create_dir_all(content.join(folder))?;
     }
     copy_directory(&root.join(SOUNDS), &content.join("suoni"))?;
@@ -754,9 +765,12 @@ pub(crate) fn check_identity(directory: &Path) -> Result<(), Error> {
         ("/utenti/1001/personale.txt", "anna"),
         ("/utenti/ospite/personale.txt", ""),
         ("/utenti/eliminate/0/personale.txt", ""),
+        ("/preferenze-suoni/1001.alterato", DAMAGED_SOUNDS),
+        ("/preferenze-suoni/1001.txt", ""),
     ] {
         expect_file(&volume, path, expected.as_bytes())?;
     }
+    expect_profile(&volume, "silenzioso")?;
     let accounts = String::from_utf8(read_file(&volume, "/identita/account.txt")?)?;
     let lines: Vec<Vec<&str>> = accounts
         .lines()
@@ -814,6 +828,10 @@ pub(crate) fn check_permissions(directory: &Path) -> Result<(), Error> {
     }
     let choices = b"nova-permessi 1\n1000 standard editor schermo nega\n";
     expect_file(&volume, "/permessi/scelte.txt", choices)?;
+    expect_profile(&volume, "completo")?;
+    // Eliminato quando l'utente è tornato al suono originale.
+    let replaced = "/preferenze-suoni/1000/rete.ripristinata.wav";
+    expect_file(&volume, replaced, b"")?;
     check_secrets(&volume)?;
     let operations = read_operations(&volume)?;
     let found: Vec<&str> = operations
@@ -988,6 +1006,18 @@ fn check_secrets(volume: &Path) -> Result<(), Error> {
 fn expect_file(volume: &Path, path: &str, expected: &[u8]) -> Result<(), Error> {
     if read_file(volume, path)? != expected {
         return Err(format!("contenuto inatteso in {path}").into());
+    }
+    Ok(())
+}
+
+/// Profilo dei suoni di sistema scelto dal primo utente.
+fn expect_profile(volume: &Path, expected: &str) -> Result<(), Error> {
+    let content = String::from_utf8(read_file(volume, "/preferenze-suoni/1000.txt")?)?;
+    if !content
+        .lines()
+        .any(|line| line == format!("profilo {expected}"))
+    {
+        return Err(format!("preferenze dei suoni inattese:\n{content}").into());
     }
     Ok(())
 }

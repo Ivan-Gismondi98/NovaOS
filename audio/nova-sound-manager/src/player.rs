@@ -1,14 +1,13 @@
 //! Suoni in corso.
 
-use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use nova_audio_client::{Audio, Error as AudioError, Playback};
-use nova_program::files::{self, Folder};
+use nova_audio_client::{Access, Audio, Error as AudioError, Playback};
+use nova_program::files;
 use nova_rt::ipc::Handle;
 use nova_service::Manager;
-use nova_system_sounds::{MAX_FILE, Sound, VOICES, Voices, Wave, error};
+use nova_system_sounds::{VOICES, Voices, Volume, Wave, error};
 
 const NOW: Option<Duration> = Some(Duration::ZERO);
 
@@ -46,30 +45,70 @@ impl Voice {
     }
 }
 
-#[derive(Default)]
+/// Collegamento al servizio audio. I suoni usano un programma a parte, per poterne regolare il volume.
+struct Output {
+    control: Audio,
+    audio: Audio,
+    number: u32,
+}
+
+impl Output {
+    fn open(control: Audio, volume: Volume) -> Result<Self, AudioError> {
+        let access = Access {
+            can_play: true,
+            ..Access::default()
+        };
+        let (audio, number) = control.share(access)?;
+        control.set_volume(number, volume)?;
+        Ok(Self {
+            control,
+            audio,
+            number,
+        })
+    }
+}
+
 pub(crate) struct Player {
-    audio: Option<Audio>,
+    output: Option<Output>,
+    volume: Volume,
     voices: [Option<Voice>; VOICES],
 }
 
+impl Default for Player {
+    fn default() -> Self {
+        Self {
+            output: None,
+            volume: Volume::FULL,
+            voices: Default::default(),
+        }
+    }
+}
+
 impl Player {
+    /// Vale anche per i suoni in corso.
+    pub(crate) fn set_volume(&mut self, volume: Volume) {
+        if volume == self.volume {
+            return;
+        }
+        self.volume = volume;
+        // Se il servizio audio è ripartito il volume si imposta con il nuovo collegamento.
+        self.output
+            .take_if(|output| output.control.set_volume(output.number, volume).is_err());
+    }
+
     pub(crate) fn handles(&self) -> impl Iterator<Item = &Handle> {
         let voices = self.voices.iter().flatten();
         voices.flat_map(|voice| voice.playback.handles())
     }
 
-    /// Fa partire un suono, al posto di quello che occupava lo stesso posto.
+    /// Fa partire il suono di un file, al posto di quello che occupava lo stesso posto.
     pub(crate) fn start(
         &mut self,
         manager: &mut Manager,
-        folder: &mut Folder,
         slot: usize,
-        sound: &Sound<'_>,
+        file: Vec<u8>,
     ) -> Result<(), Problem> {
         self.voices[slot] = None;
-        let mut file = vec![0; MAX_FILE];
-        let length = folder.read_whole(sound.file.as_bytes(), &mut file);
-        file.truncate(length.map_err(Problem::File)?.ok_or(Problem::NoFile)?);
         Wave::parse(&file).map_err(Problem::Wave)?;
         let mut voice = Voice {
             file,
@@ -85,23 +124,36 @@ impl Player {
         // Se il servizio audio è ripartito serve un canale nuovo.
         let mut problem = Problem::NoAudio;
         for _ in 0..2 {
-            if self.audio.is_none() {
+            if self.output.is_none() {
                 let channel = manager.connect(nova_audio_client::SERVICE);
-                self.audio = channel.ok().flatten().map(Audio);
+                let Some(channel) = channel.ok().flatten() else {
+                    return Err(Problem::NoAudio);
+                };
+                match Output::open(Audio(channel), self.volume) {
+                    Ok(output) => self.output = Some(output),
+                    Err(error) => {
+                        problem = Problem::Audio(error);
+                        continue;
+                    }
+                }
             }
-            let Some(audio) = &self.audio else {
-                return Err(Problem::NoAudio);
+            let Some(output) = &self.output else {
+                break;
             };
-            match audio.play() {
+            match output.audio.play() {
                 Ok(playback) => return Ok(playback),
                 Err(error @ AudioError::Refused(_)) => return Err(Problem::Audio(error)),
                 Err(error) => {
-                    self.audio = None;
+                    self.output = None;
                     problem = Problem::Audio(error);
                 }
             }
         }
         Err(problem)
+    }
+
+    pub(crate) fn stop(&mut self, slot: usize) {
+        self.voices[slot] = None;
     }
 
     /// Prosegue i suoni in corso e libera i posti di quelli finiti o interrotti.
