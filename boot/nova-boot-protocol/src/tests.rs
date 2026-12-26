@@ -90,7 +90,7 @@ fn layout_has_no_hidden_padding() {
     assert_eq!(size_of::<RawFramebuffer>(), 32);
     assert_eq!(
         size_of::<RawBootInfo>(),
-        64 + 32 + 16 + MAX_REGIONS * 24 + MAX_MODULES * 48 + MAX_COMMAND_LINE
+        64 + 16 + 32 + 16 + MAX_REGIONS * 24 + MAX_MODULES * 48 + MAX_COMMAND_LINE
     );
 }
 
@@ -117,6 +117,7 @@ fn optional_data_can_be_missing() {
     info.rsdp_physical = 0;
     info.module_count = 0;
     info.command_line_length = 0;
+    info.boot_partition = [7; 16];
     let info = info.validate().unwrap();
     assert_eq!(info.framebuffer(), Ok(None));
     assert_eq!(info.rsdp(), Ok(None));

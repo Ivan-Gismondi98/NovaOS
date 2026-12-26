@@ -45,6 +45,8 @@ pub enum Device {
     Audio,
     /// Scheda grafica, con tutti i suoi schermi.
     Screen,
+    /// Stato delle versioni del sistema, poi partizione di avvio e volume di quella non in esecuzione.
+    Versions,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,6 +125,7 @@ impl<'a> Declaration<'a> {
                         "rete" => Some(Device::Network),
                         "audio" => Some(Device::Audio),
                         "schermo" => Some(Device::Screen),
+                        "versioni" => Some(Device::Versions),
                         _ => return Err(error),
                     }
                 }

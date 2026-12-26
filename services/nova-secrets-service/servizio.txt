@@ -1,5 +1,5 @@
 # Segreti degli utenti, cifrati con una chiave che deriva dalla password.
 pagine = 1500
-risposta = 10000
+risposta = 35000
 dipendenze = registro
 cartella = scrittura segreti

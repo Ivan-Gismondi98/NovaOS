@@ -8,6 +8,7 @@ mod cli;
 mod disk;
 mod image;
 mod input;
+mod installed;
 mod limine;
 mod network;
 mod package;

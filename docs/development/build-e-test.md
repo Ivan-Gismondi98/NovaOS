@@ -44,6 +44,8 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `storage/nova-file-protocol`, `storage/nova-file-server` e `storage/nova-storage`: protocollo, regole e programma del servizio dei file;
 - `storage/nova-partition`: tabelle delle partizioni;
 - `boot/nova-boot-protocol`: dati che il loader consegna al kernel e loro validazione;
+- `boot/nova-system-image` e `services/nova-update-protocol`: immagini firmate del sistema e loro installazione;
+- `boot/nova-boot-slots` e `boot/nova-boot-selector`: scelta della [versione del sistema](../boot/versioni-del-sistema.md);
 - `boot/nova-uefi-app`: programma UEFI di prova della Fase 1, utile per verificare il firmware;
 - `tools/nova-dev`: strumento che esegue controlli, build, test, creazione dell'immagine e avvio della VM.
 
@@ -55,7 +57,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | mtools | verificato con 4.0.43 (Ubuntu 24.04) | `cargo nova image`, `run`, `scenarios` |
-| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `std`, `grafica` e `finestre` |
+| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `versione-nuova`, `versione-errata`, `aggiornamento`, `std`, `grafica` e `finestre` |
 | curl, tar, gzip, sha256sum | quelli di Ubuntu 24.04 | download e verifica di Limine |
 
 Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del repository scarica la versione di Rust corretta, con rustfmt, clippy, i target del kernel e di UEFI e i sorgenti della libreria standard usati da rust-analyzer.
@@ -151,6 +153,8 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `pacchetti` | [Applicazioni installate](../apps/pacchetti.md), aggiornate e rimosse da un amministratore |
 | `applicazioni` | [Applicazioni firmate](../apps/gestore-delle-applicazioni.md) avviate e fermate per conto della scrivania |
 | `archivio` | Applicazioni e aggiornamenti scaricati da un [archivio](../apps/archivi.md) firmato |
+| `versione-nuova`, `versione-errata` | Avvio di prova di una nuova [versione del sistema](../boot/versioni-del-sistema.md), con conferma o ritorno alla precedente |
+| `aggiornamento` | Installazione di una nuova versione firmata, riavvio e conferma |
 | `grafica` | Interfaccia disegnata nei tre temi dal [prototipo](../../graphics/README.md): ogni schermata deve coincidere con quella di Linux e resta in `target/nova/nova-grafica/` |
 | `finestre` | [Finestre](../display/finestre.md) di programmi separati nel sistema completo, anche con programmi difettosi: lo schermo deve coincidere con quello disegnato su Linux |
 | `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati |

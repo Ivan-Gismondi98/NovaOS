@@ -9,7 +9,9 @@ use nova_rt::Rights;
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Handle};
 use nova_rt::process::Program;
-use nova_supervision::system::{DEVICE, MAX_OPTIONS, OPTIONS, PROGRAM, PROTOCOL, START};
+use nova_supervision::system::{
+    BOOT_PARTITION, DEVICE, MAX_OPTIONS, OPTIONS, PROGRAM, PROTOCOL, START,
+};
 
 use crate::Problem;
 
@@ -19,6 +21,8 @@ pub(crate) struct Resources {
     /// Volume da cui leggere i programmi. Lo sceglie la configurazione di avvio: un altro disco
     /// collegato al computer non può sostituirlo.
     pub(crate) volume: Option<Guid>,
+    /// Partizione da cui viene il kernel.
+    pub(crate) boot: Option<Guid>,
     pub(crate) pages: u64,
 }
 
@@ -28,6 +32,7 @@ impl Resources {
             programs: BTreeMap::new(),
             devices: Vec::new(),
             volume: None,
+            boot: None,
             pages: 0,
         };
         let mut buffer = [0; MAX_OPTIONS];
@@ -41,6 +46,10 @@ impl Resources {
                     let mut options = options.split_ascii_whitespace();
                     let volume = options.find_map(|option| option.strip_prefix("volume="));
                     resources.volume = volume.and_then(Guid::parse);
+                }
+                (PROTOCOL, BOOT_PARTITION, None) => {
+                    let id = data.try_into().map_err(|_| Problem::Reply)?;
+                    resources.boot = Some(Guid(id));
                 }
                 (PROTOCOL, PROGRAM, Some(program)) => {
                     let name = str::from_utf8(data).map_err(|_| Problem::Reply)?;

@@ -1,4 +1,4 @@
 # Registro locale delle operazioni
 pagine = 200
-risposta = 10000
+risposta = 35000
 cartella = scrittura registro

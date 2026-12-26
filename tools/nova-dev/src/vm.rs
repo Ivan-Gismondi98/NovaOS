@@ -9,7 +9,9 @@ use std::{env, fs, io, process, thread};
 use crate::check::{Check, Function};
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Scenario};
-use crate::{Error, disk, input, network, qmp, screen, sound, std_library, volume, windows};
+use crate::{
+    Error, disk, input, installed, network, qmp, screen, sound, std_library, volume, windows,
+};
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
 /// Percorsi del pacchetto `ovmf` di Ubuntu 24.04.
@@ -75,6 +77,10 @@ pub(crate) fn boot(
         Devices::Repository => {
             volume::create_repository(&work_dir.0, &std_library::programs()?)?;
         }
+        Devices::Slots(second) => {
+            let programs = std_library::programs()?;
+            installed::create(&work_dir.0, image, &programs, second)?;
+        }
         Devices::Applications => {
             volume::create_applications(&work_dir.0, &std_library::programs()?)?;
         }
@@ -87,6 +93,7 @@ pub(crate) fn boot(
         Devices::Screens => Some(screen::check),
         Devices::Inputs => Some(input::check),
         Devices::Windows => Some(windows::check),
+        Devices::Disks => Some(disk::slow_down),
         _ => None,
     };
     let check = check.map(|function| Check::start(function, &work_dir.0, &log, options.timeout));
@@ -121,6 +128,7 @@ pub(crate) fn boot(
         Devices::Packages => volume::check_packages(&work_dir.0)?,
         Devices::Applications => volume::check_applications(&work_dir.0)?,
         Devices::Repository => volume::check_repository(&work_dir.0)?,
+        Devices::Slots(second) => installed::check(&work_dir.0, second)?,
         Devices::Sound => sound::check(&work_dir.0)?,
         _ => {}
     }
@@ -241,10 +249,13 @@ fn qemu_args(
         "isa-debug-exit,iobase=0xf4,iosize=0x04",
         "-display",
         "none",
-        "-no-reboot",
     ]
     .map(OsString::from)
     .into();
+    // Solo dove il riavvio è previsto: altrove nasconderebbe un errore.
+    if !image.is_some_and(|(_, scenario)| scenario.devices.has_slots()) {
+        args.push("-no-reboot".into());
+    }
     args.push("-drive".into());
     args.push(
         format!(
@@ -278,6 +289,10 @@ fn qemu_args(
         args.push(scenario.processors.to_string().into());
         if let Some(model) = scenario.processor.model() {
             args.extend(["-cpu", model].map(OsString::from));
+        }
+        if scenario.devices.has_slots() {
+            // Il firmware parte dal disco preparato con `installed`.
+            return Ok(args);
         }
         // Sola lettura: la prova non deve modificare l'immagine.
         args.push("-drive".into());
@@ -316,6 +331,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Windows
             | Devices::Applications
             | Devices::Repository
+            | Devices::Slots(_)
     ) {
         // Va indicata prima dei dispositivi che controlla.
         add("-device", "intel-iommu,intremap=on".into());
@@ -381,7 +397,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Packages
         | Devices::Windows
         | Devices::Applications
-        | Devices::Repository => {
+        | Devices::Repository
+        | Devices::Slots(_) => {
             let count = if devices == Devices::Disks {
                 disk::COUNT
             } else {
@@ -398,8 +415,14 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 add("-blockdev", source);
                 add(
                     "-device",
-                    format!("virtio-blk-pci,{isolated},bus=port{index},drive=disco{index}"),
+                    format!(
+                        "virtio-blk-pci,{isolated},bus=port{index},drive=disco{index},id=unita{index}"
+                    ),
                 );
+            }
+            if devices == Devices::Disks {
+                let control = option_value(&qmp::path(directory))?;
+                add("-qmp", format!("unix:{control},server=on,wait=off"));
             }
         }
     }

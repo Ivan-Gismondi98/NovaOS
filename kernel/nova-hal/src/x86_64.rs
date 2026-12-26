@@ -180,6 +180,36 @@ pub fn halt() -> ! {
     }
 }
 
+/// Riavvia il computer con la porta e il valore indicati dal firmware, poi con quelli usati da quasi tutti
+/// i PC. Se nessuno funziona si ferma.
+///
+/// # Safety
+///
+/// `register` deve essere il registro di riavvio descritto dal firmware.
+pub unsafe fn restart(register: Option<(u16, u8)>) -> ! {
+    const RESET_CONTROL: u16 = 0xcf9;
+    const PREPARE: u8 = 0x02;
+    const RESET: u8 = 0x06;
+    // SAFETY: il primo registro è garantito da chi chiama, il secondo è dei PC x86-64. Il riavvio
+    // interrompe anche i dispositivi.
+    unsafe {
+        if let Some((port, value)) = register {
+            port::write(port, value);
+            wait_for_reset();
+        }
+        port::write(RESET_CONTROL, PREPARE);
+        port::write(RESET_CONTROL, RESET);
+    }
+    halt()
+}
+
+/// Lascia al riavvio il tempo di avvenire.
+fn wait_for_reset() {
+    for _ in 0..1_000_000 {
+        core::hint::spin_loop();
+    }
+}
+
 /// Chiude QEMU comunicando l'esito, poi si ferma. Da usare solo nelle prove: su una macchina
 /// reale la porta potrebbe appartenere a un altro dispositivo.
 pub fn exit_emulator(outcome: Outcome) -> ! {

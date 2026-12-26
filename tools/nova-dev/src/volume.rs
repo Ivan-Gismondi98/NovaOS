@@ -52,13 +52,7 @@ pub(crate) fn create(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(
     }
     fs::write(content.join("documenti/linux.txt"), FROM_LINUX)?;
     let volume = volume_path(directory);
-    File::create(&volume)?.set_len(VOLUME.end - VOLUME.start)?;
-    image::execute(
-        Command::new("mkfs.ext4")
-            .args(["-q", "-F", "-b", "4096", "-d"])
-            .arg(&content)
-            .arg(&volume),
-    )?;
+    format(&content, &volume, VOLUME.end - VOLUME.start)?;
 
     let disk = File::create(disk::path(directory, 0))?;
     disk.set_len(DISK)?;
@@ -77,6 +71,41 @@ pub(crate) fn create(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(
     let neighbor = vec![PATTERN; (NEIGHBOR.end - NEIGHBOR.start) as usize];
     disk.write_all_at(&neighbor, NEIGHBOR.start)?;
     Ok(())
+}
+
+/// Crea un volume ext4 con il contenuto di una cartella.
+pub(crate) fn format(content: &Path, volume: &Path, size: u64) -> Result<(), Error> {
+    File::create(volume)?.set_len(size)?;
+    image::execute(
+        Command::new("mkfs.ext4")
+            .args(["-q", "-F", "-b", "4096", "-d"])
+            .arg(content)
+            .arg(volume),
+    )
+}
+
+pub(crate) fn check_filesystem(volume: &Path) -> Result<(), Error> {
+    image::execute(Command::new("e2fsck").arg("-fn").arg(volume))
+}
+
+/// Cartelle con il contenuto del volume del sistema e di quello dei dati, per la sessione dell'ospite.
+pub(crate) fn separate_contents(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+) -> Result<[PathBuf; 2], Error> {
+    add_services(directory)?;
+    let data = content_path(directory);
+    let system = directory.join("sistema");
+    // Il punto in cui compaiono le applicazioni, che stanno tra i dati.
+    fs::create_dir_all(system.join("programmi/applicazioni"))?;
+    fs::copy(
+        find(programs, "sessione")?,
+        system.join("programmi/sessione"),
+    )?;
+    for folder in ["servizi", "aggiornamenti"] {
+        fs::rename(data.join(folder), system.join(folder))?;
+    }
+    Ok([system, data])
 }
 
 /// Scelte dei permessi incomplete, che il servizio deve mettere da parte.
@@ -298,10 +327,15 @@ fn create_with_test(
     )
 }
 
-fn find<'a>(programs: &'a [(&str, PathBuf)], test: &str) -> Result<&'a PathBuf, Error> {
+pub(crate) fn find<'a>(programs: &'a [(&str, PathBuf)], test: &str) -> Result<&'a PathBuf, Error> {
     let program = programs.iter().find(|(name, _)| *name == test);
     let (_, program) = program.ok_or_else(|| format!("programma {test} assente"))?;
     Ok(program)
+}
+
+/// Firma le versioni del sistema.
+pub(crate) fn system_key() -> SecretKey {
+    SecretKey::new(&[4; 32])
 }
 
 /// Aggiunge i servizi del sistema e le cartelle che usano.
@@ -316,6 +350,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         ("pacchetti", "applications/nova-package-service"),
         ("rete", "network/nova-network-service"),
         ("audio", "audio/nova-audio-service"),
+        ("aggiornamenti", "services/nova-update-service"),
     ] {
         let package = Path::new(package);
         let binary = package.file_name().unwrap_or_default();
@@ -339,6 +374,8 @@ fn add_services(directory: &Path) -> Result<(), Error> {
     for folder in ["utenti", "programmi/applicazioni"] {
         fs::create_dir_all(content.join(folder))?;
     }
+    let key = system_key().public().to_string();
+    fs::write(content.join("aggiornamenti/chiave.txt"), key)?;
     Ok(())
 }
 
@@ -445,7 +482,7 @@ pub(crate) fn check_graphics(directory: &Path, output: &Path) -> Result<(), Erro
 
 /// Copia un programma senza le informazioni di debug, che ne sono quasi tutto il contenuto: il sistema
 /// lo legge per intero a ogni avvio.
-fn copy_program(source: &Path, target: &Path) -> Result<(), Error> {
+pub(crate) fn copy_program(source: &Path, target: &Path) -> Result<(), Error> {
     let output = Command::new("rustc")
         .args(["--print", "target-libdir"])
         .output()
@@ -675,7 +712,7 @@ fn same_operations(found: &[String], expected: &[&str]) -> bool {
 }
 
 /// Operazioni registrate, senza numero e data. I numeri devono essere consecutivi.
-fn read_operations(volume: &Path) -> Result<Vec<String>, Error> {
+pub(crate) fn read_operations(volume: &Path) -> Result<Vec<String>, Error> {
     let log = String::from_utf8(read_file(volume, "/registro/operazioni.txt")?)?;
     let mut operations = Vec::new();
     for (index, line) in log.lines().enumerate() {
@@ -703,7 +740,7 @@ fn extract(directory: &Path) -> Result<PathBuf, Error> {
     }
     let volume = volume_path(directory);
     fs::write(&volume, &data[VOLUME.start as usize..VOLUME.end as usize])?;
-    image::execute(Command::new("e2fsck").arg("-fn").arg(&volume))?;
+    check_filesystem(&volume)?;
     Ok(volume)
 }
 
