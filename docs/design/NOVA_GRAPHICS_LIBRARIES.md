@@ -1,6 +1,6 @@
 # Librerie grafiche: confronto per G-07
 
-**Stato: proposta, in attesa della scelta di Il Señor.** Nessuna libreria è adottata. Prove eseguite il 26 dicembre 2026 con Rust 1.100.1.
+**Stato: gruppo A adottato per delega il 26 dicembre 2026, da rivedere con Il Señor.** Per ora si usa solo nel prototipo su Linux. Prove eseguite il 26 dicembre 2026 con Rust 1.100.1.
 
 ## Domanda
 
@@ -8,7 +8,7 @@ Quali librerie usare per il renderer software e per il testo, prima che esista u
 
 ## Metodo
 
-`nova-ui-core` produce una scena: rettangoli, bordi, ombre, vetro, icone e testi. Lo stesso desktop di 165 operazioni è stato disegnato da entrambi i gruppi. La sfocatura del vetro è scritta da NOVA ed è comune ai due. Le icone SVG sono convertite da `resvg`, anch'esso comune.
+`nova-ui-core` produce una scena: rettangoli, bordi, ombre, vetro, icone e testi. Lo stesso desktop di 170 operazioni è stato disegnato da entrambi i gruppi. La sfocatura del vetro è scritta da NOVA ed è comune ai due. Le icone SVG sono convertite da `resvg`, anch'esso comune.
 
 - **A:** `vello_cpu` 0.5.0 e `parley` 0.14.0.
 - **B:** `tiny-skia` 0.12.0 e `cosmic-text` 0.19.0.
@@ -23,18 +23,39 @@ Ridisegno completo dello schermo in NOVA Cosmic, un solo thread, 60 campioni, Xe
 
 | Librerie | Caso | Primo disegno | Mediana | 95° percentile | Di cui sfocatura |
 |---|---|---:|---:|---:|---:|
-| A | 1920×1080, vetro | 33,0 | 26,6 | 28,1 | 12,7 |
-| A | 1920×1080, solido | 13,5 | 10,7 | 11,8 | 0 |
-| A | 3840×2160, vetro | 118,7 | 106,1 | 112,1 | 52,0 |
-| A | 3840×2160, solido | 54,5 | 40,6 | 43,2 | 0 |
-| B | 1920×1080, vetro | 66,7 | 37,4 | 39,8 | 12,9 |
-| B | 1920×1080, solido | 17,5 | 14,7 | 15,8 | 0 |
-| B | 3840×2160, vetro | 272,4 | 148,0 | 153,5 | 52,2 |
-| B | 3840×2160, solido | 68,1 | 59,9 | 63,0 | 0 |
-
-A 60 Hz un fotogramma dura 16,7 ms. Ridisegnare tutto lo schermo con il vetro non è quindi sostenibile per le animazioni, con nessuno dei due gruppi. Servono, in quest'ordine: ridisegnare solo le zone cambiate, conservare la sfocatura finché lo sfondo non cambia, usare più thread. Nessuna delle tre è scritta. Con il materiale solido il ridisegno completo a 1920×1080 rientra già nel tempo.
+| A | 1920×1080, vetro | 27,1 | 21,4 | 22,4 | 6,6 |
+| A | 1920×1080, solido | 14,6 | 11,5 | 12,1 | 0,0 |
+| A | 3840×2160, vetro | 84,2 | 67,8 | 70,9 | 14,1 |
+| A | 3840×2160, solido | 49,0 | 43,4 | 45,0 | 0,0 |
+| B | 1920×1080, vetro | 55,7 | 32,3 | 34,4 | 6,7 |
+| B | 1920×1080, solido | 18,4 | 16,0 | 16,9 | 0,0 |
+| B | 3840×2160, vetro | 190,1 | 115,4 | 119,6 | 14,7 |
+| B | 3840×2160, solido | 69,3 | 63,0 | 65,7 | 0,0 |
 
 I ritagli di B usano una maschera grande quanto lo schermo: è il modo più semplice, e una versione rifinita potrebbe ridurre il distacco. La disposizione dei componenti richiede 0,03 ms.
+
+### Ridisegno parziale
+
+A 60 Hz un fotogramma dura 16,7 ms, quindi ridisegnare ogni volta tutto lo schermo con il vetro non è sostenibile. Il prototipo confronta la nuova scena con la precedente e ridisegna solo le zone cambiate, più quelle che il vetro sfoca intorno. Un test verifica che il risultato coincida con il ridisegno completo.
+
+| Librerie | Schermo | Interazione | Mediana | 95° percentile | Pixel ridisegnati |
+|---|---|---|---:|---:|---:|
+| A | 1920×1080 | Puntatore su un riquadro | 2,5 | 2,7 | 3,4% |
+| A | 1920×1080 | Focus sul menu | 0,7 | 0,8 | 1,0% |
+| A | 1920×1080 | Spostamento di una finestra | 7,3 | 7,9 | 23,6% |
+| A | 3840×2160 | Puntatore su un riquadro | 5,2 | 5,6 | 3,0% |
+| A | 3840×2160 | Focus sul menu | 1,5 | 1,7 | 1,0% |
+| A | 3840×2160 | Spostamento di una finestra | 21,0 | 22,1 | 23,3% |
+| B | 1920×1080 | Puntatore su un riquadro | 4,4 | 4,7 | 3,4% |
+| B | 1920×1080 | Focus sul menu | 0,7 | 0,8 | 1,0% |
+| B | 1920×1080 | Spostamento di una finestra | 11,0 | 11,6 | 23,6% |
+| B | 3840×2160 | Puntatore su un riquadro | 12,5 | 13,5 | 3,0% |
+| B | 3840×2160 | Focus sul menu | 1,9 | 2,1 | 1,0% |
+| B | 3840×2160 | Spostamento di una finestra | 37,1 | 38,9 | 23,3% |
+
+Con il gruppo A il vetro resta fluido a 1920×1080 anche mentre si sposta una finestra. In 4K lo spostamento supera ancora il limite: lì serve il materiale solido durante il movimento, oppure più thread o la GPU. Nessuna delle tre soluzioni è scritta.
+
+La sfocatura è stata accelerata in due modi: somma per righe intere e quadrati di 8 pixel per gli sfocati più ampi. A 1920×1080 è passata da 12,7 a 6,6 ms, in 4K da 52 a 14 ms.
 
 ## Integrazione
 
@@ -51,15 +72,15 @@ I ritagli di B usano una maschera grande quanto lo schermo: è il modo più semp
 
 I due target che falliscono non usano i registri SIMD. L'errore non riguarda le applicazioni di NOVA, che avranno un target con virgola mobile hardware (Fase 8), ma esclude `vello_cpu` da kernel e programmi UEFI, dove comunque non serve. Le occorrenze di `unsafe` sono un conteggio nel testo e non un giudizio di sicurezza.
 
-## Proposta
+## Scelta
 
-**Gruppo A**, per tre motivi: è circa il 30% più veloce, vieta `unsafe` nel renderer e usa direttamente il carattere approvato. Condizioni:
+**Gruppo A**, per tre motivi: è circa il 30-40% più veloce, vieta `unsafe` nel renderer e usa direttamente il carattere approvato. Condizioni:
 
 1. Versioni fissate e accesso solo attraverso la scena di `nova-ui-core`: cambiare libreria non tocca componenti e applicazioni.
 2. Prova sul target dei programmi NOVA appena disponibile. Se fallisce, B è già scritto e provato.
 3. `resvg` resta fuori dal sistema: le icone si convertono in fase di build.
 
-Fino alla scelta il prototipo mantiene entrambi i gruppi.
+Il prototipo mantiene anche il gruppo B finché la condizione 2 non è verificata.
 
 ## Limiti delle prove
 

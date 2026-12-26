@@ -21,8 +21,7 @@ use vello_cpu::{
     RenderSettings, Resources, TargetInit,
 };
 
-use crate::blur;
-use crate::engine::{Engine, Target, Timing, UI_WIDTH, icon_place, pixel_area};
+use crate::engine::{Area, Engine, Target, Timing, UI_WIDTH, icon_place};
 use crate::icons::IconStore;
 
 const FONT: &[u8] = include_bytes!("../assets/NotoSans-latin.ttf");
@@ -119,7 +118,14 @@ impl VelloEngine {
         self.context
             .render_with(pixmap, &mut self.resources, settings);
         self.context.reset();
+        self.place(target.origin);
         Ok(())
+    }
+
+    /// Le scene usano coordinate dello schermo, anche quando se ne disegna una parte.
+    fn place(&mut self, (x, y): (u32, u32)) {
+        self.context
+            .set_transform(Affine::translate((-f64::from(x), -f64::from(y))));
     }
 
     fn draw_text(
@@ -232,6 +238,7 @@ impl Engine for VelloEngine {
         if (self.context.width(), self.context.height()) != (width, height) {
             self.context = RenderContext::new_with(width, height, self.settings);
         }
+        self.place(target.origin);
         let scale = target.scale;
         let mut timing = Timing::default();
         for command in &scene.commands {
@@ -266,12 +273,18 @@ impl Engine for VelloEngine {
                 }
                 Command::Backdrop { rect, radius, blur } => {
                     self.flush(&mut target)?;
-                    let Some((x, y, width, height)) = pixel_area(*rect, scale, target.frame) else {
+                    let Some(area) = Area::covering(*rect, scale, target.area()) else {
                         continue;
                     };
                     let started = Instant::now();
-                    let data = blur::backdrop(target.frame, x, y, width, height, blur * scale);
+                    let data = target.blurred(area, blur * scale);
                     timing.blur += started.elapsed();
+                    let Area {
+                        x,
+                        y,
+                        width,
+                        height,
+                    } = area;
                     let path = rounded(*rect, *radius, scale);
                     self.draw_image(data, width as u16, height as u16, x as f32, y as f32, &path);
                 }

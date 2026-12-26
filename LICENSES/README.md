@@ -44,7 +44,7 @@ Le strutture in `kernel/nova-kernel/src/limine.rs` seguono la specifica del prot
 
 ### Grafica
 
-`nova-theme`, `nova-ui-core` e `nova-wallpaper` non usano librerie esterne. Il prototipo in `graphics/prototype` confronta librerie non adottate: l'elenco completo, con le dipendenze transitive, è in [prototipo-grafico.md](prototipo-grafico.md). Tutte ammettono una licenza permissiva; dove è offerta anche la GPL si sceglie Apache-2.0.
+`nova-theme`, `nova-ui-core` e `nova-wallpaper` non usano librerie esterne. Il prototipo in `graphics/prototype` usa librerie adottate solo per il prototipo: l'elenco completo, con le dipendenze transitive, è in [prototipo-grafico.md](prototipo-grafico.md). Tutte ammettono una licenza permissiva; dove è offerta anche la GPL si sceglie Apache-2.0.
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
 |---|---|---|---|---|---|---|

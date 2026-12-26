@@ -34,10 +34,18 @@ pub(crate) fn verify(resolved: &ResolvedTheme) -> Result<(), ContrastFailure> {
     };
     let glass =
         |color: Color, opacity: f32| color.with_opacity(opacity).over(theme.contrast_backdrop);
+    let window = glass(colors.surface, theme.materials.window);
+    let tint = |color: Color, below: Color| color.with_opacity(theme.materials.tint).over(below);
     let surfaces = [
         colors.surface,
-        glass(colors.surface, theme.materials.window),
-        glass(colors.surface, theme.materials.panel),
+        window,
+        // Titolo e barra laterale sono velature sopra alla finestra.
+        tint(colors.titlebar, colors.surface),
+        tint(colors.titlebar, window),
+        tint(colors.sidebar, colors.surface),
+        tint(colors.sidebar, window),
+        colors.panel,
+        glass(colors.panel, theme.materials.panel),
     ];
     let bars = [colors.bar, glass(colors.bar, theme.materials.bar)];
     let raised = [colors.surface_raised];

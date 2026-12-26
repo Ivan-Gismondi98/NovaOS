@@ -35,6 +35,39 @@
         "hex": "#eaedfd"
       }
     },
+    "titlebar": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9176,
+          0.9294,
+          0.9922
+        ],
+        "hex": "#eaedfd"
+      }
+    },
+    "sidebar": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9176,
+          0.9294,
+          0.9922
+        ],
+        "hex": "#eaedfd"
+      }
+    },
+    "panel": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9176,
+          0.9294,
+          0.9922
+        ],
+        "hex": "#eaedfd"
+      }
+    },
     "surface-raised": {
       "$value": {
         "colorSpace": "srgb",
@@ -236,6 +269,9 @@
     },
     "bar": {
       "$value": 0.86
+    },
+    "tint": {
+      "$value": 0.6
     },
     "solid": {
       "$value": 1

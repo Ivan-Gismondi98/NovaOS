@@ -36,7 +36,13 @@ pub enum QuickTile {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Colors {
     pub bar: Color,
+    /// Corpo delle finestre.
     pub surface: Color,
+    /// Velature sopra al corpo della finestra, con opacità [`Materials::tint`].
+    pub titlebar: Color,
+    pub sidebar: Color,
+    /// Pannelli, menu e dock.
+    pub panel: Color,
     pub surface_raised: Color,
     pub field: Color,
     pub selection: Color,
@@ -66,14 +72,21 @@ pub struct Materials {
     pub window: f32,
     pub panel: f32,
     pub bar: f32,
+    /// Velatura di titolo e barra laterale; non dipende dallo sfondo e resta anche con i
+    /// materiali solidi.
+    pub tint: f32,
 }
 
 impl Materials {
-    pub const SOLID: Self = Self {
-        window: 1.0,
-        panel: 1.0,
-        bar: 1.0,
-    };
+    /// Stessi colori, senza lasciare intravedere lo sfondo.
+    pub const fn solid(self) -> Self {
+        Self {
+            window: 1.0,
+            panel: 1.0,
+            bar: 1.0,
+            tint: self.tint,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

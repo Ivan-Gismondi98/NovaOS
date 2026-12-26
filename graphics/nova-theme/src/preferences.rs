@@ -1,8 +1,6 @@
 use core::fmt;
 
-use crate::{
-    Color, ContrastFailure, DockPlacement, Materials, Mode, Motion, ResolvedTheme, Theme, ThemeId,
-};
+use crate::{Color, ContrastFailure, DockPlacement, Mode, Motion, ResolvedTheme, Theme, ThemeId};
 
 /// Ora locale in minuti dalla mezzanotte.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -179,7 +177,7 @@ impl Preferences {
             theme.glow = 0.0;
         }
         if self.increased_contrast || self.reduced_transparency {
-            theme.materials = Materials::SOLID;
+            theme.materials = theme.materials.solid();
         }
         let resolved = ResolvedTheme {
             theme,

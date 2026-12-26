@@ -358,6 +358,8 @@ impl Desktop {
             Node::icon_button(close, "close", format!("Chiudi {title}")),
         ])
         .gap(base::SPACE_2)
+        .padding(base::SPACE_2)
+        .surface(Surface::TitleBar)
     }
 
     fn files(&self, area: Rect, inactive: bool) -> Layer {
@@ -377,9 +379,11 @@ impl Desktop {
                 .collect::<Vec<_>>(),
         )
         .gap(2.0)
+        .padding(base::SPACE_2)
+        .surface(Surface::Sidebar)
         .width(Length::Fixed(sidebar_width(self.theme())));
 
-        let inner = area.width - 3.0 * base::SPACE_3 - sidebar_width(self.theme());
+        let inner = area.width - 2.0 * base::SPACE_2 - sidebar_width(self.theme());
         let columns = (inner / (base::SIZE_GRID_PITCH * self.theme().text_scale.factor()))
             .floor()
             .max(1.0) as usize;
@@ -425,6 +429,7 @@ impl Desktop {
             Node::field(SEARCH, "Cerca", "Cerca nella cartella", &self.search)
                 .leading_icon("search"),
         ])
+        .padding(base::SPACE_2)
         .gap(base::SPACE_2);
         let root = Node::column([
             self.title_bar("files", "RustyFiles", CLOSE),
@@ -432,14 +437,14 @@ impl Desktop {
             Node::row([
                 sidebar,
                 Node::separator(),
-                Node::column(content).width(Length::Fill).gap(base::SPACE_1),
+                Node::column(content)
+                    .width(Length::Fill)
+                    .gap(base::SPACE_1)
+                    .padding(base::SPACE_2),
             ])
             .align(Align::Stretch)
-            .gap(base::SPACE_3)
             .height(Length::Fill),
         ])
-        .gap(base::SPACE_2)
-        .padding(base::SPACE_3)
         .surface(Surface::Window);
         let layer = Layer::new(FILES, "RustyFiles", area, root);
         if inactive { layer.inactive() } else { layer }
@@ -464,8 +469,7 @@ impl Desktop {
             })
             .collect();
         let factor = preferences.text_scale.factor();
-        let root = Node::column([
-            self.title_bar("settings", "RustySettings", CLOSE.item(1)),
+        let content = Node::column([
             Node::text("Aspetto", TextRole::Title),
             Node::column(choices)
                 .gap(2.0)
@@ -486,7 +490,11 @@ impl Desktop {
                 .value_text(format!("{}%", (factor * 100.0).round())),
         ])
         .gap(6.0)
-        .padding(base::SPACE_3)
+        .padding(base::SPACE_3);
+        let root = Node::column([
+            self.title_bar("settings", "RustySettings", CLOSE.item(1)),
+            content,
+        ])
         .surface(Surface::Window);
         Layer::new(SETTINGS, "RustySettings", area, root)
     }
@@ -607,7 +615,7 @@ fn select_theme(mut preferences: Preferences, id: ThemeId) -> Preferences {
 }
 
 fn sidebar_width(theme: &ResolvedTheme) -> f32 {
-    140.0 * theme.text_scale.factor().min(1.5)
+    156.0 * theme.text_scale.factor().min(1.5)
 }
 
 fn slider_row(index: u32, icon: &'static str, label: &str, state: Availability) -> Node {

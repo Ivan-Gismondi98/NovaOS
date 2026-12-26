@@ -24,7 +24,10 @@ Fra parentesi il valore misurato, quando differisce. Gli scostamenti servono al 
 | Token | Pure | Cosmic | Deep Blue |
 |---|---|---|---|
 | `color.bar` | `#C9D9FB` (`#C9DAFD`) | `#000B1A` (`#020B1D`) | `#062453` (`#042352`) |
-| `color.surface` | `#EAEDFD` (`#E1E4F6`, `#E7E7F5`) | `#091220` (`#061021`, `#091226`) | `#071B37` (`#0B1B38`, `#132246`) |
+| `color.surface` | `#EAEDFD` (`#E1E4F6`, `#E7E7F5`) | `#091226` (`#0B1327`) | `#071B37` (`#0B1B38`, `#132246`) |
+| `color.titlebar` | `#EAEDFD` | `#2A2338` | `#103061` |
+| `color.sidebar` | `#EAEDFD` | `#010A19` | `#0C1F3B` |
+| `color.panel` | `#EAEDFD` | `#04101F` | `#020F28` |
 | `color.surface.raised` | `#F1F2FA` (`#EEEFF8`) | `#171F38` (`#171A30`, `#18223C`) | `#15264A` (`#19223F`, `#13243E`) |
 | `color.field` | `#EEEFF8` | `#151E33` | `#10264A` |
 | `color.selection` | `#B7D3FD` (`#B2CFFC`, `#BAD5FE`) | `#0B2F77` | `#0C3F7E` (`#0C3973`, `#093D7B`) |
@@ -40,6 +43,8 @@ Fra parentesi il valore misurato, quando differisce. Gli scostamenti servono al 
 | `color.warning` | `#744300` | `#FFC45C` | `#FFC45C` |
 | `color.danger` | `#A01828` | `#FF7A85` | `#FF8D96` |
 
+`titlebar` e `sidebar` sono velature al 60% sopra il corpo della finestra: il colore che si vede è una mescolanza dei due. `panel` vale per pannelli, menu e dock. In Pure coincidono con `surface`.
+
 `warning` e `danger` non compaiono nei riferimenti: sono valori scelti per NOVA. Successo, avviso, errore e bordi dei controlli sono stati corretti dopo la verifica automatica del contrasto.
 
 ### Contrasto
@@ -48,17 +53,17 @@ Calcolato con la formula WCAG 2. "Peggiore" indica la superficie con un campione
 
 | Coppia | Pure | Cosmic | Deep Blue | Soglia |
 |---|---|---|---|---|
-| Testo, normale / peggiore | 15,7 / 12,1 | 17,5 / 14,1 | 15,4 / 12,2 | 4,5 |
-| Testo secondario | 6,9 / 5,3 | 9,1 / 7,3 | 8,5 / 6,8 | 4,5 |
-| Collegamento e focus | 6,5 / 5,0 | 7,6 / 6,1 | 7,7 / 6,1 | 4,5 |
-| Successo | 7,2 / 5,6 | 9,4 / 7,6 | 9,0 / 7,1 | 4,5 |
-| Avviso | 7,1 / 5,5 | 11,9 / 9,6 | 10,9 / 8,7 | 4,5 |
-| Errore | 6,8 / 5,2 | 7,5 / 6,0 | 7,8 / 6,2 | 4,5 |
-| Bordo dei controlli | 4,9 / 3,8 | 4,5 / 3,6 | 5,3 / 4,2 | 3 |
+| Testo, normale / peggiore | 15,7 / 12,1 | 17,4 / 14,4 | 15,4 / 11,9 | 4,5 |
+| Testo secondario | 6,9 / 5,3 | 9,0 / 7,5 | 8,5 / 6,6 | 4,5 |
+| Collegamento e focus | 6,5 / 5,0 | 7,5 / 6,3 | 7,7 / 5,9 | 4,5 |
+| Successo | 7,2 / 5,6 | 9,3 / 7,8 | 9,0 / 6,9 | 4,5 |
+| Avviso | 7,1 / 5,5 | 11,8 / 9,8 | 10,9 / 8,4 | 4,5 |
+| Errore | 6,8 / 5,2 | 7,4 / 6,2 | 7,8 / 6,0 | 4,5 |
+| Bordo dei controlli | 4,9 / 3,8 | 4,5 / 3,7 | 5,3 / 4,1 | 3 |
 | Bianco su accento | 4,6 | 4,7 | 4,7 | 4,5 |
 | Testo su selezione | 12,0 | 11,6 | 9,2 | 4,5 |
 
-In Deep Blue il riempimento con l'accento si stacca poco dal pannello nel caso peggiore (2,9:1). I controlli pieni hanno quindi anche il bordo `color.control.border`.
+In Deep Blue il riempimento con l'accento si stacca poco dal pannello nel caso peggiore (2,8:1). I controlli pieni hanno quindi anche il bordo `color.control.border`.
 
 ## 3. Carattere dei temi
 

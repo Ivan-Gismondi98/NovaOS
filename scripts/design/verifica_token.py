@@ -29,8 +29,8 @@ CONTRAST_RULES = [
     ("text", "bar", 4.5, True),
     ("accent-on", "accent", 4.5, False),
 ]
-# Materiale usato dalla superficie quando si trova sopra lo sfondo.
-MATERIALS = {"surface": ("window", "panel"), "bar": ("bar",)}
+# Colore e materiale di ogni superficie che sta sopra lo sfondo.
+MATERIALS = {"surface": (("surface", "window"), ("panel", "panel")), "bar": (("bar", "bar"),)}
 MODES = {"light", "dark"}
 ALIAS = re.compile(r"^\{([^{}]+)\}$")
 
@@ -89,9 +89,18 @@ def check_theme(theme, tokens, errors):
         front_rgb, back_rgb = rgb(tokens[f"color.{front}"]), rgb(tokens[f"color.{back}"])
         cases = {"solido": back_rgb}
         if over_glass:
-            for material in MATERIALS[back]:
-                alpha = tokens[f"material.{material}"]
-                cases[f"vetro {material}"] = blend(back_rgb, backdrop, alpha)
+            for source, material in MATERIALS[back]:
+                glass = blend(rgb(tokens[f"color.{source}"]), backdrop, tokens[f"material.{material}"])
+                cases[f"vetro {source}"] = glass
+                if source == "surface":
+                    # Titolo e barra laterale sono velature sopra alla finestra.
+                    for region in ("titlebar", "sidebar"):
+                        tint = rgb(tokens[f"color.{region}"])
+                        alpha = tokens["material.tint"]
+                        cases[region] = blend(tint, back_rgb, alpha)
+                        cases[f"vetro {region}"] = blend(tint, glass, alpha)
+                if source == "panel":
+                    cases[source] = rgb(tokens["color.panel"])
         for case, surface in cases.items():
             ratio = contrast(front_rgb, surface)
             margin = ratio / minimum

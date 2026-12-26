@@ -5,6 +5,7 @@ pub mod blur;
 pub mod desktop;
 pub mod engine;
 pub mod icons;
+pub mod retained;
 pub mod skia;
 pub mod vello;
 pub mod wallpaper;
