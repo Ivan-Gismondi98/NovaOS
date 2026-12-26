@@ -510,7 +510,7 @@ impl UserSpace {
     pub(crate) fn read(&self, start: u64, target: &mut [u8]) -> Result<(), MemoryError> {
         let mut done = 0;
         while done < target.len() {
-            let (source, available) = self.page_part(start, done)?;
+            let (source, available) = self.page_part(start, done, false)?;
             let count = available.min(target.len() - done);
             // SAFETY: `page_part` indica RAM del processo, visibile dalla mappa diretta. L'unico
             // thread del processo è fermo in questa chiamata, quindi nessuno la modifica.
@@ -520,12 +520,27 @@ impl UserSpace {
         Ok(())
     }
 
+    /// Controlla che il processo possa leggere e scrivere tutta la memoria indicata.
+    pub(crate) fn check_writable(&self, start: u64, length: usize) -> Result<(), MemoryError> {
+        let mut done = 0;
+        while done < length {
+            done += self.page_part(start, done, true)?.1;
+        }
+        Ok(())
+    }
+
+    /// Copia dati del kernel in memoria scrivibile dal processo.
+    pub(crate) fn write(&mut self, start: u64, source: &[u8]) -> Result<(), MemoryError> {
+        self.check_writable(start, source.len())?;
+        self.load(start, source)
+    }
+
     /// Scrive il contenuto iniziale di un programma, anche in pagine per lui di sola lettura. Va
     /// usata solo prima che parta.
-    pub(crate) fn write(&mut self, start: u64, source: &[u8]) -> Result<(), MemoryError> {
+    pub(crate) fn load(&mut self, start: u64, source: &[u8]) -> Result<(), MemoryError> {
         let mut done = 0;
         while done < source.len() {
-            let (target, available) = self.page_part(start, done)?;
+            let (target, available) = self.page_part(start, done, false)?;
             let count = available.min(source.len() - done);
             // SAFETY: come in `read`; il riferimento esclusivo impedisce altri accessi.
             unsafe { ptr::copy_nonoverlapping(source[done..].as_ptr(), target, count) };
@@ -535,10 +550,19 @@ impl UserSpace {
     }
 
     /// Puntatore del kernel al byte `start + offset` del processo e byte rimasti nella sua pagina.
-    fn page_part(&self, start: u64, offset: usize) -> Result<(*mut u8, usize), MemoryError> {
+    /// Con `write` la pagina deve essere scrivibile dal processo.
+    fn page_part(
+        &self,
+        start: u64,
+        offset: usize,
+        write: bool,
+    ) -> Result<(*mut u8, usize), MemoryError> {
         let missing = MemoryError::Map(MapError::NotMapped);
         let address = start.checked_add(offset as u64).ok_or(missing)?;
-        let (physical, _) = self.translate(address).ok_or(missing)?;
+        let (physical, access) = self.translate(address).ok_or(missing)?;
+        if write && !access.write {
+            return Err(missing);
+        }
         let direct_map = with(|memory| memory.direct_map);
         Ok((
             (direct_map + physical) as *mut u8,
@@ -547,14 +571,21 @@ impl UserSpace {
     }
 }
 
-impl Drop for UserSpace {
-    fn drop(&mut self) {
+impl UserSpace {
+    /// Restituisce subito tutta la memoria. Il programma deve essere terminato.
+    pub(crate) fn clear(&mut self) {
         if let Some(space) = self.space.take() {
-            // SAFETY: il programma è terminato e il suo thread è tornato allo spazio del kernel,
+            // SAFETY: il programma è terminato o mai partito, e il suo thread è tornato allo spazio del kernel,
             // come ogni processore che lo aveva eseguito. Le pagine appartengono solo a questo
             // spazio.
             with(|memory| unsafe { space.destroy(&mut |frame| memory.release(frame)) });
         }
+    }
+}
+
+impl Drop for UserSpace {
+    fn drop(&mut self) {
+        self.clear();
     }
 }
 

@@ -78,7 +78,7 @@ pub unsafe fn set_user_stack(saved: &Context) {
     }
 }
 
-/// Esegue un programma dall'indirizzo `entry`, con lo stack indicato. I primi due argomenti
+/// Esegue un programma dall'indirizzo `entry`, con lo stack indicato. I primi tre argomenti
 /// sono `arguments`, tutti gli altri registri valgono zero.
 /// Ritorna, con gli interrupt disabilitati, quando [`leave_user`] riceve lo stesso `saved`.
 ///
@@ -88,10 +88,10 @@ pub unsafe fn set_user_stack(saved: &Context) {
 /// `entry` e `stack` devono appartenere alla metà inferiore. `saved` deve restare valido e
 /// riservato a questa chiamata; il kernel deve usarlo in [`set_user_stack`] a ogni ripresa del
 /// thread.
-pub unsafe fn run_user(saved: *mut Context, entry: u64, stack: u64, arguments: [u64; 2]) {
+pub unsafe fn run_user(saved: *mut Context, entry: u64, stack: u64, arguments: [u64; 3]) {
     // SAFETY: garantito da chi chiama. `enter` salva il punto di ritorno, poi `prepare` lo indica al
     // processore prima del passaggio.
-    unsafe { enter(saved, entry, stack, prepare, arguments[0], arguments[1]) };
+    unsafe { enter(saved, entry, stack, prepare, &arguments) };
 }
 
 extern "C" fn prepare(saved: &Context) {
@@ -107,8 +107,7 @@ unsafe extern "C" fn enter(
     entry: u64,
     stack: u64,
     prepare: extern "C" fn(&Context),
-    first: u64,
-    second: u64,
+    arguments: &[u64; 3],
 ) {
     /// Interrupt abilitati, più il bit sempre attivo.
     const FLAGS: u64 = 1 << 9 | 1 << 1;
@@ -122,8 +121,9 @@ unsafe extern "C" fn enter(
         "mov [rdi], rsp",
         "mov r12, rsi",
         "mov r13, rdx",
-        "mov r14, r8",
-        "mov r15, r9",
+        "mov r14, [r8]",
+        "mov r15, [r8 + 8]",
+        "mov rbp, [r8 + 16]",
         // Sei registri e l'indirizzo di ritorno: per la chiamata mancano 8 byte.
         "sub rsp, 8",
         "call rcx",
@@ -137,9 +137,9 @@ unsafe extern "C" fn enter(
         "xor eax, eax",
         "xor ebx, ebx",
         "xor ecx, ecx",
-        "xor edx, edx",
         "mov rdi, r14",
         "mov rsi, r15",
+        "mov rdx, rbp",
         "xor ebp, ebp",
         "xor r8d, r8d",
         "xor r9d, r9d",

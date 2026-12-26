@@ -14,11 +14,13 @@ extern crate alloc;
 mod console;
 mod acpi;
 mod boot_data;
+mod channel;
 mod deferred;
 mod entry;
 mod heap;
 mod limine;
 mod memory;
+mod object;
 mod panic;
 mod process;
 mod processors;
@@ -26,6 +28,7 @@ mod sync;
 mod tests;
 mod threads;
 mod time;
+mod wait;
 
 use alloc::boxed::Box;
 

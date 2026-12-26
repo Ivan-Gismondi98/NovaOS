@@ -47,10 +47,11 @@ Un programma chiama il kernel con `int 0x80`. **L'interfaccia è provvisoria**: 
 | `Log` | Scrive nel registro del kernel fino a 256 byte di testo, senza caratteri di controllo |
 | `Yield`, `Sleep`, `Now` | Cede il processore, attende, legge il tempo dall'avvio |
 | `Map`, `Unmap` | Aggiunge e restituisce memoria |
+| Le altre | Handle, eventi e canali: vedere [Handle e messaggi](messaggi.md) |
 
 ## Fine di un processo
 
-Un processo finisce quando esce, quando causa un errore o quando il kernel lo ferma. Nell'ultimo caso la richiesta ha effetto al ritorno al programma successivo: al più tardi al primo interrupt del timer. La memoria torna al kernel quando nessuno fa più riferimento al processo.
+Un processo finisce quando esce, quando causa un errore o quando il kernel lo ferma. Nell'ultimo caso la richiesta ha effetto al ritorno al programma successivo: al più tardi al primo interrupt del timer. Memoria e handle tornano al kernel subito.
 
 `leave_program` abbandona le funzioni in corso nel kernel. Chi la chiama non deve possedere blocchi o valori da liberare.
 
@@ -73,7 +74,5 @@ QEMU 8.2 senza KVM segnala un errore di pagina, e non di protezione generale, qu
 - Un solo thread per processo.
 - Nessuna istruzione in virgola mobile o vettoriale nei programmi.
 - Gli indirizzi casuali dipendono dal processore: senza un generatore proprio si usa il contatore dei cicli, meno imprevedibile.
-- Un programma non può ancora indicare risorse del kernel: mancano gli handle, ultimo punto della Fase 5.
-- I processi non comunicano tra loro e non hanno permessi: arriveranno con la Fase 6.
 - Una richiesta di molta memoria tiene occupato il blocco del processo e ritarda gli interrupt di quel processore.
 - Il kernel avvia programmi solo nelle prove.

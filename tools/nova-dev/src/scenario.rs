@@ -323,6 +323,22 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "messaggi",
+        description: "handle, eventi e messaggi tra programmi",
+        program: Program::Kernel,
+        optional_data: false,
+        test_program: true,
+        modern_cpu: false,
+        processors: 4,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Handle e canali provati",
+            "Richieste provate: 1200",
+            "Servizi interrotti provati",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "processori",
         description: "quattro processori usano insieme la memoria",
         program: Program::Kernel,

@@ -212,6 +212,15 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
         self.get(id).map(|thread| thread.state)
     }
 
+    /// Il thread che occupa un posto della tabella.
+    #[must_use]
+    pub fn at(&self, slot: usize) -> Option<ThreadId> {
+        self.threads.get(slot)?.map(|thread| ThreadId {
+            slot,
+            generation: thread.generation,
+        })
+    }
+
     /// Tempo di processore usato, in nanosecondi.
     #[must_use]
     pub fn used(&self, id: ThreadId) -> Option<u64> {
@@ -220,11 +229,7 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
 
     #[must_use]
     pub fn running(&self, processor: usize) -> Option<ThreadId> {
-        let slot = self.processors[processor].running?;
-        self.threads[slot].map(|thread| ThreadId {
-            slot,
-            generation: thread.generation,
-        })
+        self.at(self.processors[processor].running?)
     }
 
     /// Risveglia un thread. Se non è in attesa, annulla la sua prossima attesa. Un identificativo

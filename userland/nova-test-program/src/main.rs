@@ -7,6 +7,7 @@
 #![no_main]
 
 mod behavior;
+mod ipc;
 
 use core::arch::{asm, naked_asm};
 use core::hint::{black_box, spin_loop};
@@ -21,31 +22,30 @@ const PAGE: usize = 4096;
 /// Il kernel non ha fermato un'operazione vietata.
 const NOT_STOPPED: u32 = 99;
 
-/// Il kernel passa due argomenti e azzera gli altri registri. Il terzo argomento di `start`
+/// Il kernel passa tre argomenti e azzera gli altri registri. Il quarto argomento di `start`
 /// riunisce tutto ciò che vi ha trovato.
 #[unsafe(no_mangle)]
 #[unsafe(naked)]
 unsafe extern "C" fn _start() -> ! {
     naked_asm!(
-        "or rdx, rax",
-        "or rdx, rbx",
-        "or rdx, rcx",
-        "or rdx, rbp",
-        "or rdx, r8",
-        "or rdx, r9",
-        "or rdx, r10",
-        "or rdx, r11",
-        "or rdx, r12",
-        "or rdx, r13",
-        "or rdx, r14",
-        "or rdx, r15",
+        "or rcx, rax",
+        "or rcx, rbx",
+        "or rcx, rbp",
+        "or rcx, r8",
+        "or rcx, r9",
+        "or rcx, r10",
+        "or rcx, r11",
+        "or rcx, r12",
+        "or rcx, r13",
+        "or rcx, r14",
+        "or rcx, r15",
         "call {start}",
         "ud2",
         start = sym start,
     )
 }
 
-extern "C" fn start(behavior: u64, argument: u64, leftover: u64) -> ! {
+extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) -> ! {
     let Some(behavior) = Behavior::ALL
         .iter()
         .find(|known| **known as u64 == behavior)
@@ -88,6 +88,13 @@ extern "C" fn start(behavior: u64, argument: u64, leftover: u64) -> ! {
             let _ = nova_rt::now();
         },
         Behavior::Panic => panic!("panic richiesto dalla prova"),
+        Behavior::Handles => succeed(ipc::use_handles),
+        Behavior::Channels => succeed(ipc::use_channels),
+        Behavior::LeaveObjects => succeed(ipc::leave_objects),
+        Behavior::Serve => succeed(|| ipc::serve(handle)),
+        Behavior::Request => succeed(|| ipc::request(handle, argument)),
+        Behavior::RequestUnanswered => succeed(|| ipc::request_unanswered(handle)),
+        Behavior::RequestAbandoned => succeed(|| ipc::request_abandoned(handle)),
         Behavior::OverflowStack => {
             overflow(0);
         }
@@ -133,6 +140,12 @@ extern "C" fn start(behavior: u64, argument: u64, leftover: u64) -> ! {
         | Behavior::VectorRegisters => run_forbidden_instruction(*behavior),
     }
     nova_rt::exit(NOT_STOPPED)
+}
+
+/// Esegue una prova che si interrompe da sola in caso di errore.
+fn succeed(test: impl FnOnce()) -> ! {
+    test();
+    nova_rt::exit(0)
 }
 
 /// Il processore deve rifiutare ognuna di queste istruzioni.
@@ -303,7 +316,7 @@ fn pass_bad_arguments(kernel: u64) {
     const PAGE: u64 = self::PAGE as u64;
     let page = map().as_ptr().addr() as u64;
 
-    for number in [7, 0x100, 1 << 32, u64::MAX] {
+    for number in [16, 0x100, 1 << 32, u64::MAX] {
         expect(number, 0, 0, CallError::UnknownCall);
     }
     let log = Call::Log as u64;

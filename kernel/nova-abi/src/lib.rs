@@ -9,7 +9,19 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod message;
+mod rights;
+
+pub use message::{MAX_DATA, MAX_HANDLES, MESSAGE_VERSION, MessageHeader};
+pub use rights::Rights;
+
 pub const VECTOR: u8 = 0x80;
+
+/// Attesa senza scadenza, per le chiamate che ne accettano una in nanosecondi.
+pub const FOREVER: u64 = u64::MAX;
+
+/// Numero massimo di handle in una [`Call::Wait`].
+pub const MAX_WAIT: usize = 16;
 
 /// Lunghezza massima di un messaggio di [`Call::Log`].
 pub const MAX_LOG: usize = 256;
@@ -32,6 +44,26 @@ pub enum Call {
     Map = 5,
     /// Restituisce memoria ottenuta con [`Call::Map`]. Argomenti: indirizzo e byte.
     Unmap = 6,
+    /// Chiude un handle. Argomento: handle.
+    Close = 7,
+    /// Crea un handle derivato, con diritti uguali o minori. Argomenti: handle e [`Rights`].
+    Duplicate = 8,
+    /// Toglie valore a tutti gli handle derivati da questo, in ogni processo. Argomento: handle.
+    Revoke = 9,
+    /// Crea un evento e ne restituisce l'handle.
+    CreateEvent = 10,
+    /// Segnala un evento. Resta segnalato finché un'attesa non lo consuma. Argomento: handle.
+    Signal = 11,
+    /// Attende che uno degli oggetti sia pronto e ne restituisce la posizione. Argomenti: indirizzo
+    /// di un elenco di handle, numero di handle e nanosecondi.
+    Wait = 12,
+    /// Crea un canale. Argomento: indirizzo a cui scrivere i due handle.
+    CreateChannel = 13,
+    /// Invia un messaggio, attendendo se la coda è piena. Argomenti: handle, indirizzo di un
+    /// [`MessageHeader`] e nanosecondi. Gli handle inviati passano al destinatario.
+    Send = 14,
+    /// Riceve un messaggio, attendendo se non ce ne sono. Argomenti come per [`Call::Send`].
+    Receive = 15,
 }
 
 impl Call {
@@ -45,6 +77,15 @@ impl Call {
             Self::Now,
             Self::Map,
             Self::Unmap,
+            Self::Close,
+            Self::Duplicate,
+            Self::Revoke,
+            Self::CreateEvent,
+            Self::Signal,
+            Self::Wait,
+            Self::CreateChannel,
+            Self::Send,
+            Self::Receive,
         ]
         .into_iter()
         .find(|call| *call as u64 == number)
@@ -63,15 +104,39 @@ pub enum CallError {
     Memory = 4,
     /// Risorsa temporaneamente esaurita.
     Busy = 5,
+    /// L'handle non esiste, o non è del tipo previsto.
+    Handle = 6,
+    /// L'handle non ha i diritti necessari.
+    Rights = 7,
+    /// L'accesso è stato revocato.
+    Revoked = 8,
+    /// Troppi handle, oggetti o derivazioni.
+    Limit = 9,
+    /// L'altro capo del canale è chiuso.
+    Closed = 10,
+    /// Il tempo è scaduto.
+    TimedOut = 11,
+    /// Il messaggio non entra nello spazio indicato.
+    Size = 12,
+    /// Versione della struttura non supportata.
+    Version = 13,
 }
 
 impl CallError {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 13] = [
         Self::UnknownCall,
         Self::Argument,
         Self::Address,
         Self::Memory,
         Self::Busy,
+        Self::Handle,
+        Self::Rights,
+        Self::Revoked,
+        Self::Limit,
+        Self::Closed,
+        Self::TimedOut,
+        Self::Size,
+        Self::Version,
     ];
 }
 
@@ -103,10 +168,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..7 {
+        for number in 0..16 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(7), None);
+        assert_eq!(Call::from_number(16), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

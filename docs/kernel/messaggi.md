@@ -1,0 +1,73 @@
+# Handle e messaggi
+
+I programmi usano gli oggetti del kernel tramite handle e comunicano con messaggi. Le scelte e i motivi sono nella [decisione 0010](../decisions/0010-handle-e-messaggi.md).
+
+## Handle e diritti
+
+Un handle è un numero che vale solo nel processo che lo possiede. Il kernel lo collega a un oggetto e ai diritti su di esso. Un handle chiuso non torna valido, neanche se il suo posto viene riutilizzato.
+
+| Oggetto | A che cosa serve |
+|---|---|
+| Evento | Un programma segnala, un altro attende |
+| Capo di un canale | Invia e riceve messaggi con chi possiede l'altro capo |
+
+Da un handle se ne possono derivare altri, con diritti uguali o minori. Chi possiede l'originale può **revocarli tutti insieme**, ovunque siano finiti: anche in altri processi o in un messaggio in viaggio. I capi dei canali non si duplicano, così la chiusura di uno arriva con certezza all'altro.
+
+## Messaggi
+
+Un messaggio contiene fino a 1024 byte e 4 handle, che passano al destinatario. Il kernel aggiunge il processo mittente: chi invia non può falsificarlo. Protocollo, versione e tipo sono campi separati, scelti dai due programmi.
+
+- **Coda piena:** ogni capo contiene 8 messaggi. Chi invia attende, con una scadenza a scelta.
+- **Spazio insufficiente:** il messaggio resta in coda e il destinatario sa quanto spazio serve.
+- **Canale chiuso:** arrivano prima i messaggi già inviati, poi l'errore `Closed`. Vale anche quando un programma si interrompe.
+- **Errore di invio:** gli handle tornano al mittente, con un numero nuovo.
+
+`Wait` attende fino a 16 oggetti insieme.
+
+## Limiti di risorse
+
+| Risorsa | Limite |
+|---|---|
+| Handle aperti per processo | 64 |
+| Eventi e canali creati da un processo e ancora esistenti | 64 |
+| Memoria di tutti i messaggi in coda | 16 MiB |
+
+Un canale può viaggiare in un altro canale. Il kernel rifiuta l'invio se una coda finirebbe per contenere sé stessa: nessuno potrebbe più raggiungerla né liberarne la memoria.
+
+## Dove si trova
+
+| Parte | Compito |
+|---|---|
+| `kernel/nova-capability` | Diritti, revoca e tabella degli handle, senza `unsafe` |
+| `kernel/nova-kernel`: `object.rs`, `channel.rs`, `wait.rs` | Oggetti, canali e attese |
+| `kernel/nova-kernel`: `process/calls.rs` | Controllo degli argomenti dei programmi |
+| `kernel/nova-abi` | Numeri, errori e struttura dei messaggi |
+| `userland/nova-rt`: `ipc.rs` | Funzioni per i programmi |
+
+Regole per chi modifica il kernel:
+
+- Ordine dei blocchi: `TRANSFERS`, poi i capi dei canali, poi lo scheduler.
+- Una capability non si elimina mentre si tiene un blocco: può chiudere un canale e risvegliare altri thread.
+- Chi attende si registra prima di controllare la condizione. Chi la cambia la modifica prima di risvegliare.
+
+## Prove
+
+Su Linux: riutilizzo degli handle, limite, diritti, revoca a più livelli, struttura dei messaggi.
+
+In QEMU, scenario `messaggi`:
+
+- handle chiusi, inventati, revocati o del tipo sbagliato;
+- messaggi con indirizzi, lunghezze, versioni o numero di handle errati;
+- coda piena, scadenze, ordine e contenuto;
+- canali annidati e abbandonati, con la verifica che nessun oggetto resti in memoria;
+- 1200 richieste tra sei coppie di programmi;
+- servizi che non leggono, che si interrompono per errore o che vengono fermati.
+
+Riesce anche con il kernel ottimizzato e con 1 e 8 processori. Senza il controllo dei cicli o senza la revoca, la prova fallisce.
+
+## Limiti attuali
+
+- Nessuna memoria condivisa: per molti dati servono molti messaggi.
+- Un'attesa non si può annullare da un altro thread, perché ogni processo ne ha uno solo.
+- Un programma non può ancora avviarne un altro.
+- La memoria dei messaggi è comune: molti programmi ostili insieme possono occuparla. Gli altri ricevono un errore e il kernel continua.

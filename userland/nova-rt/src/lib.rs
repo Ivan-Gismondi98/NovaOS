@@ -10,7 +10,9 @@ use core::panic::PanicInfo;
 use core::ptr::{self, NonNull};
 use core::time::Duration;
 
-pub use nova_abi::{Call, CallError, MAX_LOG};
+pub mod ipc;
+
+pub use nova_abi::{Call, CallError, MAX_LOG, Rights};
 
 /// Codice di uscita dopo un panic, lo stesso dei programmi Rust su altri sistemi.
 const PANIC_EXIT_CODE: u32 = 101;
@@ -19,10 +21,11 @@ const PANIC_EXIT_CODE: u32 = 101;
 ///
 /// # Safety
 ///
-/// La chiamata non deve togliere memoria ancora in uso: può farlo solo [`Call::Unmap`].
+/// La chiamata non deve togliere memoria ancora in uso, come può fare [`Call::Unmap`], né scrivere
+/// in memoria del programma che altri stanno usando, come può fare [`Call::Receive`].
 pub unsafe fn call(number: u64, arguments: [u64; 3]) -> Result<u64, CallError> {
     let result: u64;
-    // SAFETY: il kernel conserva tutti i registri tranne rax e legge soltanto la memoria indicata.
+    // SAFETY: il kernel conserva tutti i registri tranne rax e usa soltanto la memoria indicata.
     // Per il resto garantisce chi chiama.
     unsafe {
         asm!(

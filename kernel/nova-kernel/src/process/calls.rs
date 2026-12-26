@@ -1,0 +1,383 @@
+//! Chiamate dei programmi. Ogni argomento può essere errato o ostile.
+//!
+//! Le funzioni lavorano sul processo corrente, che ha un solo thread: finché una chiamata è in
+//! corso nessun altro può cambiarne memoria e handle.
+
+use alloc::sync::Arc;
+use core::time::Duration;
+
+use nova_abi::{
+    Call, CallError, FOREVER, MAX_DATA, MAX_HANDLES, MAX_LOG, MAX_WAIT, MESSAGE_VERSION,
+    MessageHeader, Rights, encode,
+};
+use nova_hal::SystemCall;
+use nova_memory::RangeError;
+
+use super::{Outcome, Process, finish_current};
+use crate::channel::{Endpoint, Message, Received, SendError};
+use crate::memory::MemoryError;
+use crate::object::{Capability, Event, Object};
+use crate::threads;
+use crate::time;
+use crate::wait::{WaitError, Waiters, wait_for};
+
+pub(super) fn handle(call: SystemCall) -> u64 {
+    // Una chiamata può durare a lungo: gli altri thread devono poter girare.
+    nova_hal::enable_interrupts();
+    let [first, second, third] = call.arguments;
+    let Some(number) = Call::from_number(call.number) else {
+        return encode(Err(CallError::UnknownCall));
+    };
+    if number == Call::Exit {
+        finish_current(Outcome::Exited(first as u32));
+    }
+    encode(threads::with_current_program(|process| match number {
+        // Già gestita: non può terminare qui, dove il processo è in uso.
+        Call::Exit => Ok(0),
+        Call::Log => process.log(first, second),
+        Call::Yield => {
+            threads::yield_now();
+            Ok(0)
+        }
+        Call::Sleep => sleep(first),
+        Call::Now => Ok(time::now_nanos()),
+        Call::Map => process
+            .space
+            .lock()
+            .add(first)
+            .map_err(|error| match error {
+                MemoryError::Range(RangeError::Invalid) => CallError::Argument,
+                _ => CallError::Memory,
+            }),
+        Call::Unmap => {
+            let result = process.space.lock().remove(first, second);
+            result.map(|()| 0).map_err(address_error)
+        }
+        Call::Close => {
+            let capability = process.handles.lock().remove(first)?;
+            drop(capability);
+            Ok(0)
+        }
+        Call::Duplicate => process.duplicate(first, second),
+        Call::Revoke => process.revoke(first),
+        Call::CreateEvent => {
+            let charge = process.account.charge().ok_or(CallError::Limit)?;
+            process.add_object(Object::Event(Event::new(charge)))
+        }
+        Call::Signal => match process.object(first, Rights::SIGNAL)? {
+            Object::Event(event) => {
+                event.signal();
+                Ok(0)
+            }
+            Object::Endpoint(_) => Err(CallError::Handle),
+        },
+        Call::Wait => process.wait_for_objects(first, second, third),
+        Call::CreateChannel => process.create_channel(first),
+        Call::Send => process.send(first, second, third),
+        Call::Receive => process.receive(first, second, third),
+    }))
+}
+
+fn address_error(_: MemoryError) -> CallError {
+    CallError::Address
+}
+
+fn timeout(nanoseconds: u64) -> Option<Duration> {
+    (nanoseconds != FOREVER).then(|| Duration::from_nanos(nanoseconds))
+}
+
+/// Attende un risultato. Se il programma deve terminare il valore restituito non conta: non
+/// tornerà in esecuzione.
+fn wait<T>(
+    objects: &[&Waiters],
+    nanoseconds: u64,
+    check: impl FnMut() -> Option<Result<T, CallError>>,
+) -> Result<T, CallError> {
+    match wait_for(objects, timeout(nanoseconds), check) {
+        Ok(result) => result,
+        Err(WaitError::TimedOut | WaitError::Stopped) => Err(CallError::TimedOut),
+        Err(WaitError::Busy) => Err(CallError::Busy),
+    }
+}
+
+fn sleep(nanoseconds: u64) -> Result<u64, CallError> {
+    match wait::<()>(&[], nanoseconds, || None) {
+        Err(CallError::TimedOut) => Ok(0),
+        Err(error) => Err(error),
+        Ok(()) => Ok(0),
+    }
+}
+
+impl Process {
+    fn log(&self, address: u64, length: u64) -> Result<u64, CallError> {
+        let mut buffer = [0; MAX_LOG];
+        let text = usize::try_from(length)
+            .ok()
+            .and_then(|length| buffer.get_mut(..length))
+            .ok_or(CallError::Argument)?;
+        self.read(address, text)?;
+        let text = core::str::from_utf8(text).map_err(|_| CallError::Argument)?;
+        // Un programma non deve poter imitare altre righe o comandare il terminale.
+        if text.chars().any(char::is_control) {
+            return Err(CallError::Argument);
+        }
+        println!("[processo {}] {text}", self.id);
+        Ok(0)
+    }
+
+    fn read(&self, address: u64, target: &mut [u8]) -> Result<(), CallError> {
+        let space = self.space.lock();
+        space.read(address, target).map_err(address_error)
+    }
+
+    fn write(&self, address: u64, source: &[u8]) -> Result<(), CallError> {
+        let mut space = self.space.lock();
+        space.write(address, source).map_err(address_error)
+    }
+
+    fn check_writable(&self, address: u64, length: usize) -> Result<(), CallError> {
+        let space = self.space.lock();
+        space.check_writable(address, length).map_err(address_error)
+    }
+
+    /// L'oggetto indicato da un handle, dopo averne controllato validità e diritti.
+    fn object(&self, handle: u64, rights: Rights) -> Result<Object, CallError> {
+        let handles = self.handles.lock();
+        let object = handles.get(handle)?.check(rights)?;
+        Ok(object.clone())
+    }
+
+    fn endpoint(&self, handle: u64, rights: Rights) -> Result<Arc<Endpoint>, CallError> {
+        match self.object(handle, rights)? {
+            Object::Endpoint(endpoint) => Ok(endpoint),
+            Object::Event(_) => Err(CallError::Handle),
+        }
+    }
+
+    fn add_object(&self, object: Object) -> Result<u64, CallError> {
+        let rights = object.initial_rights();
+        self.insert(Capability::new(object, rights))
+    }
+
+    fn insert(&self, capability: Capability) -> Result<u64, CallError> {
+        let mut handles = self.handles.lock();
+        if handles.available() == 0 {
+            // L'eliminazione avviene dopo il rilascio del blocco.
+            drop(handles);
+            return Err(CallError::Limit);
+        }
+        Ok(handles.insert(capability)?)
+    }
+
+    fn duplicate(&self, handle: u64, rights: u64) -> Result<u64, CallError> {
+        let rights = u32::try_from(rights).map_err(|_| CallError::Rights)?;
+        let copy = self.handles.lock().get(handle)?.derive(Rights(rights))?;
+        self.insert(copy)
+    }
+
+    fn revoke(&self, handle: u64) -> Result<u64, CallError> {
+        let handles = self.handles.lock();
+        let capability = handles.get(handle)?;
+        let object = capability.check(Rights::DUPLICATE)?.clone();
+        capability.revoke_derived();
+        drop(handles);
+        // Chi sta usando un handle revocato deve accorgersene.
+        object.waiters().wake_all();
+        Ok(0)
+    }
+
+    fn wait_for_objects(
+        &self,
+        address: u64,
+        count: u64,
+        nanoseconds: u64,
+    ) -> Result<u64, CallError> {
+        let mut bytes = [0; MAX_WAIT * 8];
+        let count = usize::try_from(count).map_err(|_| CallError::Argument)?;
+        if !(1..=MAX_WAIT).contains(&count) {
+            return Err(CallError::Argument);
+        }
+        self.read(address, &mut bytes[..count * 8])?;
+        let mut handles = [0; MAX_WAIT];
+        for (handle, bytes) in handles.iter_mut().zip(bytes.as_chunks::<8>().0) {
+            *handle = u64::from_le_bytes(*bytes);
+        }
+        let handles = &handles[..count];
+
+        let mut objects = [const { None }; MAX_WAIT];
+        for (object, handle) in objects.iter_mut().zip(handles) {
+            *object = Some(self.object(*handle, Rights::WAIT)?);
+        }
+        static NOBODY: Waiters = Waiters::new();
+        let waiters = objects
+            .each_ref()
+            .map(|object| object.as_ref().map_or(&NOBODY, Object::waiters));
+        wait(&waiters[..count], nanoseconds, || {
+            // Prima gli errori: un segnale consumato non deve andare perso.
+            for handle in handles {
+                if let Err(error) = self.object(*handle, Rights::WAIT) {
+                    return Some(Err(error));
+                }
+            }
+            let ready = |object: &Option<Object>| object.as_ref().is_some_and(Object::take_ready);
+            let index = objects[..count].iter().position(ready)?;
+            Some(Ok(index as u64))
+        })
+    }
+
+    fn create_channel(&self, address: u64) -> Result<u64, CallError> {
+        self.check_writable(address, 16)?;
+        if self.handles.lock().available() < 2 {
+            return Err(CallError::Limit);
+        }
+        let charge = self.account.charge().ok_or(CallError::Limit)?;
+        let [first, second] = Endpoint::pair(charge).ok_or(CallError::Memory)?;
+        let handles = [
+            self.add_object(Object::Endpoint(first))?,
+            self.add_object(Object::Endpoint(second))?,
+        ];
+        self.write(address, &handles[0].to_le_bytes())?;
+        self.write(address + 8, &handles[1].to_le_bytes())?;
+        Ok(0)
+    }
+
+    fn read_header(&self, address: u64) -> Result<MessageHeader, CallError> {
+        let mut bytes = [0; MessageHeader::SIZE];
+        self.read(address, &mut bytes)?;
+        let header = MessageHeader::from_bytes(&bytes);
+        if header.version != MESSAGE_VERSION {
+            return Err(CallError::Version);
+        }
+        Ok(header)
+    }
+
+    fn send(&self, handle: u64, address: u64, nanoseconds: u64) -> Result<u64, CallError> {
+        let header = self.read_header(address)?;
+        let length = usize::try_from(header.length).map_err(|_| CallError::Size)?;
+        let handles = header
+            .handles
+            .get(..header.handle_count as usize)
+            .ok_or(CallError::Size)?;
+        if length > MAX_DATA {
+            return Err(CallError::Size);
+        }
+        let endpoint = self.endpoint(handle, Rights::SEND)?;
+
+        // La memoria si riserva solo quando c'è posto nella coda.
+        wait(&[endpoint.waiters()], nanoseconds, || {
+            if let Err(error) = self.endpoint(handle, Rights::SEND) {
+                return Some(Err(error));
+            }
+            match endpoint.has_room() {
+                Ok(true) => Some(Ok(())),
+                Ok(false) => None,
+                Err(error) => Some(Err(error.into())),
+            }
+        })?;
+
+        let mut message =
+            Message::new(self.id, header.protocol, header.kind, length).ok_or(CallError::Memory)?;
+        self.read(header.data, message.data_mut())?;
+        self.take_capabilities(handle, handles, &mut message)?;
+        endpoint.send(message).map_err(|(error, mut message)| {
+            // Gli handle tornano a chi li ha inviati, ma con un altro numero: lo scrive
+            // nell'intestazione. I posti sono quelli appena liberati.
+            self.give_back(address, header, &mut message);
+            CallError::from(error)
+        })?;
+        Ok(0)
+    }
+
+    /// Sposta nel messaggio le capability indicate, tutte o nessuna.
+    fn take_capabilities(
+        &self,
+        channel: u64,
+        handles: &[u64],
+        message: &mut Message,
+    ) -> Result<(), CallError> {
+        let mut table = self.handles.lock();
+        for (index, handle) in handles.iter().enumerate() {
+            if *handle == channel || handles[..index].contains(handle) {
+                return Err(CallError::Argument);
+            }
+            table.get(*handle)?.check(Rights::TRANSFER)?;
+        }
+        for handle in handles {
+            message.capabilities.push(table.remove(*handle)?);
+        }
+        Ok(())
+    }
+
+    fn give_back(&self, address: u64, mut header: MessageHeader, message: &mut Message) {
+        for (handle, capability) in header
+            .handles
+            .iter_mut()
+            .zip(message.capabilities.drain(..))
+        {
+            *handle = self.insert(capability).unwrap_or(0);
+        }
+        // Se l'intestazione non è scrivibile, il programma perde quegli handle.
+        let _ = self.write(address, &header.to_bytes());
+    }
+
+    fn receive(&self, handle: u64, address: u64, nanoseconds: u64) -> Result<u64, CallError> {
+        let mut header = self.read_header(address)?;
+        self.check_writable(address, MessageHeader::SIZE)?;
+        let length = usize::try_from(header.length).map_or(MAX_DATA, |length| length.min(MAX_DATA));
+        let count = (header.handle_count as usize).min(MAX_HANDLES);
+        self.check_writable(header.data, length)?;
+        let endpoint = self.endpoint(handle, Rights::RECEIVE)?;
+
+        let received = wait(&[endpoint.waiters()], nanoseconds, || {
+            if let Err(error) = self.endpoint(handle, Rights::RECEIVE) {
+                return Some(Err(error));
+            }
+            let available = self.handles.lock().available();
+            match endpoint.receive(length, count.min(available)) {
+                Received::Empty => None,
+                Received::Closed => Some(Err(CallError::Closed)),
+                Received::TooLarge(_, needed) if (available + 1..=count).contains(&needed) => {
+                    Some(Err(CallError::Limit))
+                }
+                other => Some(Ok(other)),
+            }
+        })?;
+        let mut message = match received {
+            Received::Message(message) => message,
+            Received::TooLarge(length, count) => {
+                header.length = length as u64;
+                header.handle_count = count as u32;
+                self.write(address, &header.to_bytes())?;
+                return Err(CallError::Size);
+            }
+            // Gestiti sopra.
+            Received::Empty | Received::Closed => return Err(CallError::Closed),
+        };
+
+        header.length = message.data().len() as u64;
+        header.handle_count = message.capabilities.len() as u32;
+        header.protocol = message.protocol;
+        header.kind = message.kind;
+        header.sender = message.sender;
+        header.handles = [0; MAX_HANDLES];
+        for (target, capability) in header
+            .handles
+            .iter_mut()
+            .zip(message.capabilities.drain(..))
+        {
+            *target = self.insert(capability)?;
+        }
+        self.write(header.data, message.data())?;
+        self.write(address, &header.to_bytes())?;
+        Ok(0)
+    }
+}
+
+impl From<SendError> for CallError {
+    fn from(error: SendError) -> Self {
+        match error {
+            SendError::Closed => Self::Closed,
+            SendError::Cycle => Self::Argument,
+        }
+    }
+}

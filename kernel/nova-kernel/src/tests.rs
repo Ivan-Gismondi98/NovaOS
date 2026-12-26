@@ -11,9 +11,11 @@ use nova_boot_protocol::BootInfo;
 use nova_hal::{Access, Fault, Lock, Outcome, PAGE_SIZE};
 use nova_scheduler::{Affinity, Class};
 
+use crate::channel::{self, Endpoint};
 use crate::deferred::Work;
 use crate::memory::{self, Pages};
-use crate::process;
+use crate::object::{self, Account, Capability, Object};
+use crate::process::{self, Launch, Process};
 use crate::sync::{Mutex, Semaphore};
 use crate::threads::{self, Handle};
 use crate::{boot_data, heap, panic, time};
@@ -71,6 +73,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "processori" => check_processors(),
         "processo" => check_processes(info),
         "isolamento" => check_isolation(info),
+        "messaggi" => check_messages(info),
         "liberata-altro" => read_page_freed_elsewhere(),
         _ => panic!("prova sconosciuta: {name}"),
     }
@@ -629,10 +632,23 @@ impl Random {
 /// Pagine a disposizione di ogni processo di prova.
 const PROCESS_PAGES: usize = 256;
 
-fn start(program: &[u8], behavior: Behavior, argument: u64) -> process::Handle {
-    let arguments = [behavior as u64, argument];
-    match process::spawn(program, arguments, Class::Interactive, PROCESS_PAGES) {
-        Ok(handle) => handle,
+fn launch(file: &[u8], behavior: Behavior, argument: u64) -> Launch<'_> {
+    Launch {
+        file,
+        arguments: [behavior as u64, argument],
+        capability: None,
+        class: Class::Interactive,
+        pages: PROCESS_PAGES,
+    }
+}
+
+fn start(program: &[u8], behavior: Behavior, argument: u64) -> Arc<Process> {
+    start_with(launch(program, behavior, argument))
+}
+
+fn start_with(launch: Launch<'_>) -> Arc<Process> {
+    match process::spawn(launch) {
+        Ok(process) => process,
         Err(error) => panic!("processo non avviato: {error:?}"),
     }
 }
@@ -666,7 +682,7 @@ fn settled_free_frames(program: &[u8]) -> usize {
 fn check_processes(info: &BootInfo<'_>) {
     let program = module(info, "programma");
     assert!(
-        process::spawn(&program[..100], [0; 2], Class::Interactive, PROCESS_PAGES).is_err(),
+        process::spawn(launch(&program[..100], Behavior::Normal, 0)).is_err(),
         "programma troncato accettato"
     );
     let free = settled_free_frames(program);
@@ -688,7 +704,10 @@ fn check_processes(info: &BootInfo<'_>) {
     }
     // Con poche pagine l'avvio fallisce a metà: anche quelle devono tornare.
     for limit in 0..40 {
-        if let Ok(handle) = process::spawn(program, [0; 2], Class::Interactive, limit) {
+        if let Ok(handle) = process::spawn(Launch {
+            pages: limit,
+            ..launch(program, Behavior::Normal, 0)
+        }) {
             handle.wait();
         }
     }
@@ -807,4 +826,113 @@ fn check_isolation(info: &BootInfo<'_>) {
     victim.wait();
     expect_free_frames(free);
     println!("Isolamento provato");
+}
+
+/// Canale tra due processi, come capability da passare a ciascuno.
+fn channel() -> [Capability; 2] {
+    let Some(pair) = Account::new().charge().and_then(Endpoint::pair) else {
+        panic!("canale non creato");
+    };
+    pair.map(|endpoint| {
+        let object = Object::Endpoint(endpoint);
+        let rights = object.initial_rights();
+        Capability::new(object, rights)
+    })
+}
+
+/// Avvia due processi collegati da un canale.
+fn start_connected(
+    program: &[u8],
+    behaviors: [(Behavior, u64); 2],
+) -> (Arc<Process>, Arc<Process>) {
+    let [first, second] = channel();
+    let start = |(behavior, argument), capability| {
+        start_with(Launch {
+            capability: Some(capability),
+            ..launch(program, behavior, argument)
+        })
+    };
+    (start(behaviors[0], first), start(behaviors[1], second))
+}
+
+fn expect_success(process: &Process, name: &str) {
+    let outcome = process.wait();
+    assert!(
+        outcome == process::Outcome::Exited(0),
+        "{name}: {outcome:?}"
+    );
+}
+
+/// Attende che nessun oggetto o messaggio resti in memoria.
+fn expect_no_objects() {
+    for _ in 0..200 {
+        if object::live_objects() == 0 && channel::queued_bytes() == 0 {
+            return;
+        }
+        sleep(5);
+    }
+    panic!(
+        "oggetti rimasti: {}, byte in coda: {}",
+        object::live_objects(),
+        channel::queued_bytes()
+    );
+}
+
+fn check_messages(info: &BootInfo<'_>) {
+    let program = module(info, "programma");
+    for (behavior, name) in [
+        (Behavior::Handles, "handle"),
+        (Behavior::Channels, "canali"),
+        (Behavior::LeaveObjects, "oggetti lasciati"),
+    ] {
+        expect_success(&start(program, behavior, 0), name);
+        expect_no_objects();
+    }
+    println!("Handle e canali provati");
+
+    const REQUESTS: u64 = 200;
+    let pairs: Vec<_> = (0..6)
+        .map(|_| {
+            start_connected(
+                program,
+                [(Behavior::Serve, 0), (Behavior::Request, REQUESTS)],
+            )
+        })
+        .collect();
+    for (service, client) in &pairs {
+        expect_success(client, "client");
+        expect_success(service, "servizio");
+    }
+    expect_no_objects();
+    println!("Richieste provate: {}", pairs.len() as u64 * REQUESTS);
+
+    // Un servizio che non legge rallenta solo chi gli scrive.
+    let (service, client) = start_connected(
+        program,
+        [(Behavior::Wait, 0), (Behavior::RequestUnanswered, 0)],
+    );
+    expect_success(&client, "servizio lento");
+    service.kill();
+    service.wait();
+
+    // Un servizio che si interrompe, per errore o a forza, libera chi lo attende.
+    for behavior in [Behavior::Panic, Behavior::Halt, Behavior::Spin] {
+        let (service, client) =
+            start_connected(program, [(behavior, 0), (Behavior::RequestAbandoned, 0)]);
+        sleep(10);
+        service.kill();
+        expect_success(&client, "servizio interrotto");
+    }
+    // Un processo fermato mentre attende un messaggio.
+    let (service, client) = start_connected(program, [(Behavior::Serve, 0), (Behavior::Wait, 0)]);
+    sleep(10);
+    service.kill();
+    assert!(
+        service.wait() == process::Outcome::Killed,
+        "servizio in attesa non fermato"
+    );
+    client.kill();
+    client.wait();
+    expect_no_objects();
+    println!("Servizi interrotti provati");
 }

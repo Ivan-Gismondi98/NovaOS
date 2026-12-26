@@ -60,4 +60,18 @@ behaviors! {
     FloatingPoint,
     VectorRegisters,
     Panic,
+    /// Usa handle ed eventi, anche chiusi, revocati o inventati.
+    Handles,
+    /// Scambia messaggi tra due capi di un canale nello stesso processo, anche errati.
+    Channels,
+    /// Crea oggetti e canali annidati fino al limite, poi esce senza chiuderli.
+    LeaveObjects,
+    /// Risponde a ogni messaggio finché il canale resta aperto.
+    Serve,
+    /// Invia richieste e controlla le risposte.
+    Request,
+    /// Invia richieste a un servizio che non legge mai.
+    RequestUnanswered,
+    /// Attende una risposta da un servizio che termina.
+    RequestAbandoned,
 }
