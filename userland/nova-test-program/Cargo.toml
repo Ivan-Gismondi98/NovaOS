@@ -24,6 +24,9 @@ nova-net-client = { path = "../../network/nova-net-client" }
 nova-net-protocol = { path = "../../network/nova-net-protocol" }
 nova-net-stack = { path = "../../network/nova-net-stack" }
 nova-ethernet-port = { path = "../../drivers/nova-ethernet-port" }
+nova-sound = { path = "../../drivers/nova-sound" }
+nova-sound-driver = { path = "../../drivers/nova-sound-driver" }
+nova-sound-port = { path = "../../drivers/nova-sound-port" }
 nova-file-protocol = { path = "../../storage/nova-file-protocol" }
 nova-volumes = { path = "../../storage/nova-volumes" }
 nova-vfs = { path = "../../storage/nova-vfs" }

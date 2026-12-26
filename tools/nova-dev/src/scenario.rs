@@ -49,6 +49,8 @@ pub(crate) enum Devices {
     Disks,
     /// Una scheda di rete, anch'essa controllata, su una rete simulata da QEMU.
     Network,
+    /// Due schede audio, anch'esse controllate: la prima scrive il suono in un file, la seconda lo legge.
+    Sound,
     /// Un disco con una partizione ext4, anch'esso controllato.
     Volume,
     /// Come [`Self::Volume`], usato tramite il gestore dei volumi.
@@ -588,6 +590,27 @@ pub(crate) const ALL: &[Scenario] = &[
             "Client difettosi provati",
             "Indirizzo ricevuto dalla rete",
             "Connessione TCP provata",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "audio",
+        description: "suono riprodotto e registrato per intero, tramite due schede virtuali",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Sound,
+        modern_cpu: false,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Suono riprodotto",
+            "Porte sostituite",
+            "Client difettosi provati",
+            "Driver sostituito durante il suono",
+            "Registrazione provata",
+            "Registrazione ripresa",
             KERNEL_FINISHED,
         ],
     },
