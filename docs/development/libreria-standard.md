@@ -37,6 +37,7 @@ Queste aggiunte alle funzioni di `std` sono provvisorie. I programmi ordinari no
 
 - Più thread possono usare la stessa connessione, anche con `try_clone`.
 - `TcpListener` richiede anche il permesso `connessioni-in-ingresso`; altrimenti `bind` dà `PermissionDenied`. Accetta `0.0.0.0` o l'indirizzo del computer.
+- `UdpSocket` senza quel permesso può usare solo la porta 0, scelta dal sistema, e riceve messaggi solo da indirizzi a cui ha scritto. `connect` rende noto anche l'indirizzo locale.
 - `connect` rinuncia dopo 50 secondi. Se il computer non ha ancora un indirizzo l'errore è `NetworkUnreachable`.
 - Un'attesa scaduta dà `TimedOut`.
 - Un nome che non esiste, o che nessuno traduce, dà `NotFound`. `localhost` vale sempre `127.0.0.1`, che per ora nessun programma può usare.
@@ -67,7 +68,7 @@ Dove è previsto un errore, il tipo è `Unsupported`.
 
 | Funzione | Che cosa accade | Quando |
 |---|---|---|
-| Rete: `UdpSocket`, IPv6, `localhost` | Errore, di tipo diverso per IPv6 e `localhost` | Fase 10 |
+| Rete: IPv6, `localhost`, multicast | Errore, di tipo diverso per IPv6 e `localhost` | Fase 10 |
 | Rete: `linger`, `keepalive`, `ttl` | Errore | Da definire |
 | Terminale | `is_terminal` risponde sempre no | Con il terminale |
 | `available_parallelism` | Errore; molti programmi usano allora un solo thread | Da definire |

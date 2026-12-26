@@ -17,10 +17,20 @@ const CLOSING: Duration = Duration::from_secs(60);
 
 /// Lato del servizio di ciò che condivide con il programma.
 pub(crate) struct Side {
-    memory: Shared,
+    pub(crate) memory: Shared,
     /// Un messaggio sveglia il programma. Quando il servizio termina il canale si chiude, e il programma
     /// lo viene a sapere.
     wake: Channel,
+}
+
+impl Side {
+    pub(crate) fn signal(&self) {
+        // Se la coda è piena il programma ha già di che svegliarsi. Se ha chiuso il canale senza dirlo
+        // non attende più nulla.
+        let _ = self
+            .wake
+            .send(&mut Message::default(), Some(Duration::ZERO));
+    }
 }
 
 pub(crate) struct Connection {
@@ -180,12 +190,7 @@ impl Connection {
             signal = true;
         }
         if signal {
-            // Se la coda è piena il programma ha già di che svegliarsi. Se ha chiuso il canale senza
-            // dirlo non attende più nulla.
-            let _ = self
-                .side
-                .wake
-                .send(&mut Message::default(), Some(Duration::ZERO));
+            self.side.signal();
         }
         Ok(true)
     }

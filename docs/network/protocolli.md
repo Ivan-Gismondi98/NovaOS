@@ -34,7 +34,7 @@ Su Linux, con la rete di `network/nova-net-simulator` e un orologio simulato:
 - indirizzo ricevuto, rinnovato, scaduto e ripreso; indirizzi e router impossibili;
 - 200.000 byte inviati e ricevuti uguali, anche perdendo un pacchetto su 13;
 - connessioni in ingresso, rifiutate, senza risposta, verso un computer che non esiste; porte già in uso; troppe connessioni;
-- confini dei messaggi UDP;
+- confini dei messaggi UDP, e un destinatario assente che non ferma gli altri;
 - nomi con uno o più indirizzi, che ne indicano altri, inesistenti, senza risposta o errati; traduzioni interrotte dalla perdita dell'indirizzo;
 - 40.000 pacchetti alterati, troncati o ripetuti, con i codici di controllo ricalcolati. Una volta sola ne sono stati provati 200 milioni.
 

@@ -8,6 +8,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod message;
 pub mod stream;
 
 use core::net::{Ipv4Addr, SocketAddrV4};
@@ -26,6 +27,7 @@ const CONNECT: u32 = 2;
 const SHARE: u32 = 3;
 const RESOLVE: u32 = 4;
 const LISTEN: u32 = 5;
+const BIND: u32 = 6;
 
 /// Tipi delle risposte.
 pub mod reply {
@@ -47,6 +49,8 @@ pub mod reply {
     pub const LISTENING: u32 = 7;
     /// Handle: come [`OPENED`]. Dati: indirizzo locale e remoto.
     pub const ACCEPTED: u32 = 8;
+    /// Dati: porta, su due byte. Handle: come [`OPENED`], per i messaggi di [`super::message`].
+    pub const BOUND: u32 = 9;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +64,9 @@ pub enum Request<'a> {
     Share { can_listen: bool },
     /// Accetta connessioni TCP a una porta; con zero la sceglie il servizio.
     Listen(u16),
+    /// Apre una porta UDP; con zero la sceglie il servizio. Chi non può farsi raggiungere non la sceglie, e
+    /// riceve messaggi solo dagli indirizzi a cui ne ha inviati.
+    Bind(u16),
     /// Chiede gli indirizzi di un nome.
     Resolve(&'a str),
 }
@@ -74,6 +81,7 @@ impl<'a> Request<'a> {
                 can_listen: can_listen == 1,
             }),
             (LISTEN, &[low, high]) => Some(Self::Listen(u16::from_le_bytes([low, high]))),
+            (BIND, &[low, high]) => Some(Self::Bind(u16::from_le_bytes([low, high]))),
             (RESOLVE, data) if (1..=MAX_NAME).contains(&data.len()) => {
                 str::from_utf8(data).ok().map(Self::Resolve)
             }
@@ -94,6 +102,10 @@ impl<'a> Request<'a> {
             Self::Listen(port) => {
                 buffer[..2].copy_from_slice(&port.to_le_bytes());
                 (LISTEN, 2)
+            }
+            Self::Bind(port) => {
+                buffer[..2].copy_from_slice(&port.to_le_bytes());
+                (BIND, 2)
             }
             Self::Resolve(name) => {
                 let name = name.as_bytes();
@@ -283,6 +295,7 @@ mod tests {
             Request::Share { can_listen: true },
             Request::Connect(address),
             Request::Listen(0x1234),
+            Request::Bind(0x1234),
         ] {
             let mut data = [0; MAX_LENGTH];
             let (kind, length) = request.encode(&mut data);

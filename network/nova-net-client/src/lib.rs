@@ -6,6 +6,7 @@
 use core::net::SocketAddrV4;
 use core::time::Duration;
 
+use nova_net_protocol::message::{MAX_MESSAGE, MessageReceiver, MessageSender};
 use nova_net_protocol::stream::{self, Broken, Direction, Memory, Receiver, Sender, State, Wish};
 use nova_net_protocol::{
     ADDRESS_LENGTH, MAX_LENGTH, MAX_NAME, PROTOCOL, Request, decode_address, reply,
@@ -49,6 +50,8 @@ pub enum Error {
     /// L'altra parte ha rifiutato la connessione, l'ha interrotta o non risponde.
     Closed,
     TimedOut,
+    /// Il messaggio non entra in un pacchetto.
+    Length,
 }
 
 impl From<Broken> for Error {
@@ -146,6 +149,26 @@ impl Network {
         }
     }
 
+    /// Apre una porta UDP; con zero la sceglie il servizio. Il canale riceve un messaggio vuoto a ogni
+    /// novità e si chiude quando il servizio la lascia.
+    pub fn bind(&self, port: u16) -> Result<(Port, Channel), Error> {
+        let mut answer = [0; MAX_LENGTH];
+        let received = self.ask(Request::Bind(port), &mut answer)?;
+        let answer = &answer[..received.length];
+        let (reply::BOUND, &[low, high]) = (received.kind, answer) else {
+            return Err(refusal(received.kind, answer));
+        };
+        let (memory, other, channel) = map(received.handles)?;
+        let port = Port {
+            memory,
+            outgoing: MessageSender::new(Direction::Outgoing),
+            incoming: MessageReceiver::new(Direction::Incoming),
+            other,
+            number: u16::from_le_bytes([low, high]),
+        };
+        Ok((port, channel))
+    }
+
     /// Inizia a tradurre un nome in indirizzi.
     pub fn resolve(&self, name: &str) -> Result<Lookup, Error> {
         if name.is_empty() || name.len() > MAX_NAME {
@@ -180,12 +203,9 @@ impl Network {
     }
 }
 
-/// Prepara una connessione consegnata dal servizio.
-fn open(
-    handles: [Option<Handle>; 4],
-    local: Option<SocketAddrV4>,
-) -> Result<(Connection, Channel), Error> {
-    let ([Some(memory), Some(other), Some(channel), None], Some(local)) = (handles, local) else {
+/// Prepara ciò che il servizio condivide per una connessione o una porta.
+fn map(handles: [Option<Handle>; 4]) -> Result<(Shared, Event, Channel), Error> {
+    let [Some(memory), Some(other), Some(channel), None] = handles else {
         return Err(Error::Unavailable);
     };
     let memory = SharedMemory(memory)
@@ -193,16 +213,26 @@ fn open(
         .ok()
         .filter(|memory| memory.length() == stream::LENGTH)
         .ok_or(Error::Unavailable)?;
+    Ok((Shared(memory), Event(other), Channel(channel)))
+}
+
+/// Prepara una connessione consegnata dal servizio.
+fn open(
+    handles: [Option<Handle>; 4],
+    local: Option<SocketAddrV4>,
+) -> Result<(Connection, Channel), Error> {
+    let local = local.ok_or(Error::Unavailable)?;
+    let (memory, other, channel) = map(handles)?;
     let connection = Connection {
-        memory: Shared(memory),
+        memory,
         outgoing: Sender::new(Direction::Outgoing),
         incoming: Receiver::new(Direction::Incoming),
-        other: Event(other),
+        other,
         local,
         is_finished: false,
         calls: 0,
     };
-    Ok((connection, Channel(channel)))
+    Ok((connection, channel))
 }
 
 /// Errore indicato da una risposta che non è quella attesa.
@@ -385,6 +415,86 @@ impl Drop for Connection {
         // Se il servizio non c'è più la connessione è già chiusa.
         let _ = self.notify();
     }
+}
+
+/// Porta UDP usata senza attendere: chi la usa riprova a ogni novità segnalata dal canale di
+/// [`Network::bind`]. Alla fine il servizio invia i messaggi rimasti e la chiude. Si chiude anche insieme
+/// al [`Network`] che l'ha aperta.
+///
+/// I messaggi possono perdersi, arrivare più volte o in un altro ordine.
+pub struct Port {
+    memory: Shared,
+    outgoing: MessageSender,
+    incoming: MessageReceiver,
+    /// Sveglia il servizio.
+    other: Event,
+    number: u16,
+}
+
+impl Port {
+    #[must_use]
+    pub fn number(&self) -> u16 {
+        self.number
+    }
+
+    /// Invia un messaggio. `None` se bisogna attendere.
+    pub fn send(&mut self, data: &[u8], remote: SocketAddrV4) -> Result<Option<()>, Error> {
+        let ip = remote.ip();
+        if remote.port() == 0 || ip.is_unspecified() || ip.is_multicast() || ip.is_loopback() {
+            return Err(Error::Refused(Refusal::Address));
+        }
+        if data.len() > MAX_MESSAGE {
+            return Err(Error::Length);
+        }
+        if stream::state(&self.memory)? != State::Open {
+            return Err(Error::Refused(Refusal::NoAddress));
+        }
+        let is_sent = self.outgoing.push(&self.memory, data, remote)?;
+        if self.outgoing.take_signal() {
+            self.notify()?;
+        }
+        Ok(is_sent.then_some(()))
+    }
+
+    /// Riceve un messaggio: ne restituisce lunghezza e mittente. Ciò che non entra in `target` va perso.
+    /// `None` se bisogna attendere.
+    pub fn receive(&mut self, target: &mut [u8]) -> Result<Option<(usize, SocketAddrV4)>, Error> {
+        let mut data = [0; MAX_MESSAGE];
+        let Some((length, remote)) = self.incoming.peek(&self.memory, &mut data)? else {
+            return Ok(None);
+        };
+        self.incoming.advance(&self.memory, length);
+        if self.incoming.take_signal() {
+            self.notify()?;
+        }
+        Ok(Some((copy(&data[..length], target), remote)))
+    }
+
+    /// Come [`Self::receive`], ma il messaggio resta da leggere.
+    pub fn peek(&self, target: &mut [u8]) -> Result<Option<(usize, SocketAddrV4)>, Error> {
+        let mut data = [0; MAX_MESSAGE];
+        let received = self.incoming.peek(&self.memory, &mut data)?;
+        Ok(received.map(|(length, remote)| (copy(&data[..length], target), remote)))
+    }
+
+    fn notify(&self) -> Result<(), Error> {
+        self.other.signal().map_err(|_| Error::Unavailable)
+    }
+}
+
+impl Drop for Port {
+    fn drop(&mut self) {
+        stream::set_wish(&self.memory, Wish::Close);
+        // Se il servizio non c'è più la porta è già chiusa.
+        let _ = self.notify();
+    }
+}
+
+/// Copia ciò che entra e ne restituisce la quantità.
+fn copy(source: &[u8], target: &mut [u8]) -> usize {
+    let length = source.len().min(target.len());
+    target[..length].copy_from_slice(&source[..length]);
+    length
 }
 
 /// Connessione TCP usata da un solo thread, che attende quando serve.

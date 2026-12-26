@@ -1,18 +1,17 @@
-//! Connessioni TCP tramite il servizio di rete, che il programma raggiunge solo se chi lo ha avviato
+//! Connessioni TCP e messaggi UDP tramite il servizio di rete, che il programma raggiunge solo se chi lo ha avviato
 //! gli ha consegnato il canale.
 //!
-//! Mancano ancora UDP e IPv6.
+//! Manca ancora IPv6.
 
-use nova_net_client::{Addresses, Connection, Error, Listener, Network, Refusal, SERVICE};
+use nova_net_client::{Addresses, Connection, Error, Listener, Network, Port, Refusal, SERVICE};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle};
 
 use super::each_addr;
-pub use super::unsupported::UdpSocket;
 use crate::ffi::OsStr;
 use crate::fmt;
 use crate::io::{self, BorrowedCursor, ErrorKind, IoSlice, IoSliceMut};
-use crate::net::{Ipv4Addr, Shutdown, SocketAddr, SocketAddrV4, ToSocketAddrs};
+use crate::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, SocketAddrV4, ToSocketAddrs};
 use crate::sync::atomic::{Atomic, AtomicBool, Ordering};
 use crate::sync::{Arc, Condvar, Mutex};
 use crate::sys::{environment, unsupported};
@@ -53,12 +52,12 @@ fn describe_refusal(error: Error) -> io::Error {
             io::const_error!(ErrorKind::AddrNotAvailable, "invalid destination address")
         }
         Error::Refused(Refusal::Full) => {
-            io::const_error!(ErrorKind::QuotaExceeded, "too many open connections or lookups")
+            io::const_error!(ErrorKind::QuotaExceeded, "too many open connections, ports or lookups")
         }
         Error::Refused(Refusal::Denied) => {
             io::const_error!(
                 ErrorKind::PermissionDenied,
-                "this program may not accept connections",
+                "this program may not be reached from the network",
             )
         }
         Error::Refused(Refusal::InUse) => {
@@ -69,6 +68,9 @@ fn describe_refusal(error: Error) -> io::Error {
         }
         Error::Refused(Refusal::NotFound) => {
             io::const_error!(ErrorKind::NotFound, "the host name was not found")
+        }
+        Error::Length => {
+            io::const_error!(ErrorKind::InvalidInput, "the message does not fit in a packet")
         }
         Error::TimedOut => io::const_error!(ErrorKind::TimedOut, "the operation timed out"),
         _ => io::const_error!(ErrorKind::NetworkDown, "the network service is not running"),
@@ -92,36 +94,26 @@ struct Turns {
     ended: u64,
 }
 
-struct Shared {
-    connection: Mutex<Connection>,
+/// Ciò che un programma usa insieme al servizio: una connessione o una porta UDP.
+struct Shared<P> {
+    part: Mutex<P>,
     channel: Channel,
     turns: Mutex<Turns>,
     turn_ended: Condvar,
-    local: SocketAddrV4,
-    remote: SocketAddrV4,
     /// Tempo massimo per ricevere e per inviare.
     timeouts: Mutex<[Option<Duration>; 2]>,
     is_nonblocking: Atomic<bool>,
-    is_prompt: Atomic<bool>,
-    /// Direzioni chiuse da questo programma.
-    is_read_closed: Atomic<bool>,
-    is_write_closed: Atomic<bool>,
 }
 
-impl Shared {
-    fn new(connection: Connection, channel: Channel, remote: SocketAddrV4) -> Self {
+impl<P> Shared<P> {
+    fn new(part: P, channel: Channel) -> Self {
         Self {
-            local: connection.local(),
-            connection: Mutex::new(connection),
+            part: Mutex::new(part),
             channel,
             turns: Mutex::default(),
             turn_ended: Condvar::new(),
-            remote,
             timeouts: Mutex::new([None; 2]),
             is_nonblocking: AtomicBool::new(false),
-            is_prompt: AtomicBool::new(false),
-            is_read_closed: AtomicBool::new(false),
-            is_write_closed: AtomicBool::new(false),
         }
     }
 
@@ -130,13 +122,13 @@ impl Shared {
     fn wait<T>(
         &self,
         timeout: Option<Duration>,
-        mut action: impl FnMut(&mut Connection) -> Result<Option<T>, Error>,
+        mut action: impl FnMut(&mut P) -> Result<Option<T>, Error>,
     ) -> Result<T, Error> {
         let end = timeout.and_then(|timeout| Instant::now().checked_add(timeout));
         loop {
             // Va letto prima di provare: le novità successive faranno riprovare.
             let seen = self.turns.lock().unwrap().ended;
-            if let Some(value) = action(&mut self.connection.lock().unwrap())? {
+            if let Some(value) = action(&mut self.part.lock().unwrap())? {
                 return Ok(value);
             }
             let left = end.map(|end| end.saturating_duration_since(Instant::now()));
@@ -163,9 +155,9 @@ impl Shared {
             match received {
                 Ok(_) => {}
                 Err(CallError::TimedOut) => return Err(Error::TimedOut),
-                // Il servizio può averne scritto il motivo prima di lasciare la connessione.
+                // Il servizio può averne scritto il motivo prima di fermarsi.
                 Err(_) => {
-                    let last = action(&mut self.connection.lock().unwrap())?;
+                    let last = action(&mut self.part.lock().unwrap())?;
                     return last.ok_or(Error::Unavailable);
                 }
             }
@@ -177,30 +169,20 @@ impl Shared {
     fn perform<T>(
         &self,
         direction: usize,
-        closed: impl FnOnce() -> io::Error,
-        action: impl FnMut(&mut Connection) -> Result<Option<T>, Error>,
+        describe: impl FnOnce(Error) -> io::Error,
+        action: impl FnMut(&mut P) -> Result<Option<T>, Error>,
     ) -> io::Result<T> {
         let is_nonblocking = self.is_nonblocking.load(Ordering::Relaxed);
-        let timeout = if is_nonblocking {
-            Some(Duration::ZERO)
-        } else {
-            self.timeouts.lock().unwrap()[direction]
-        };
+        let timeout =
+            if is_nonblocking { Some(Duration::ZERO) } else { self.timeout(direction) };
         self.wait(timeout, action).map_err(|error| match error {
             Error::TimedOut if is_nonblocking => would_block(),
-            error => describe(error, closed()),
+            error => describe(error),
         })
     }
 
-    fn receive(
-        &self,
-        mut action: impl FnMut(&mut Connection) -> Result<Option<usize>, Error>,
-    ) -> io::Result<usize> {
-        self.perform(READ, reset, |connection| {
-            let received = action(connection)?;
-            let is_closed = self.is_read_closed.load(Ordering::Relaxed);
-            Ok(received.or(is_closed.then_some(0)))
-        })
+    fn timeout(&self, direction: usize) -> Option<Duration> {
+        self.timeouts.lock().unwrap()[direction]
     }
 
     fn set_timeout(&self, direction: usize, timeout: Option<Duration>) -> io::Result<()> {
@@ -223,10 +205,43 @@ fn reset() -> io::Error {
     io::const_error!(ErrorKind::ConnectionReset, "the connection was closed by the other end")
 }
 
+struct Stream {
+    shared: Shared<Connection>,
+    local: SocketAddrV4,
+    remote: SocketAddrV4,
+    is_prompt: Atomic<bool>,
+    /// Direzioni chiuse da questo programma.
+    is_read_closed: Atomic<bool>,
+    is_write_closed: Atomic<bool>,
+}
+
 #[derive(Clone)]
-pub struct TcpStream(Arc<Shared>);
+pub struct TcpStream(Arc<Stream>);
 
 impl TcpStream {
+    fn new(connection: Connection, channel: Channel, remote: SocketAddrV4) -> Self {
+        Self(Arc::new(Stream {
+            local: connection.local(),
+            shared: Shared::new(connection, channel),
+            remote,
+            is_prompt: AtomicBool::new(false),
+            is_read_closed: AtomicBool::new(false),
+            is_write_closed: AtomicBool::new(false),
+        }))
+    }
+
+    fn receive(
+        &self,
+        mut action: impl FnMut(&mut Connection) -> Result<Option<usize>, Error>,
+    ) -> io::Result<usize> {
+        let describe = |error| describe(error, reset());
+        self.0.shared.perform(READ, describe, |connection| {
+            let received = action(connection)?;
+            let is_closed = self.0.is_read_closed.load(Ordering::Relaxed);
+            Ok(received.or(is_closed.then_some(0)))
+        })
+    }
+
     pub fn connect<A: ToSocketAddrs>(addr: A) -> io::Result<TcpStream> {
         each_addr(addr, |addr| Self::connect_timeout(addr, CONNECT_LIMIT))
     }
@@ -235,16 +250,11 @@ impl TcpStream {
         if timeout.is_zero() {
             return Err(io::Error::ZERO_TIMEOUT);
         }
-        let SocketAddr::V4(remote) = *addr else {
-            return Err(io::const_error!(
-                ErrorKind::NetworkUnreachable,
-                "IPv6 is not available yet",
-            ));
-        };
+        let remote = only_v4(addr)?;
         let (connection, channel) = ask(|network| network.begin(remote))?;
-        let shared = Shared::new(connection, channel, remote);
+        let stream = Self::new(connection, channel, remote);
         let timeout = Some(timeout.min(CONNECT_LIMIT));
-        shared.wait(timeout, |connection| Ok(connection.is_ready()?.then_some(()))).map_err(
+        stream.0.shared.wait(timeout, |connection| Ok(connection.is_ready()?.then_some(()))).map_err(
             |error| {
                 let refused = io::const_error!(
                     ErrorKind::ConnectionRefused,
@@ -253,31 +263,31 @@ impl TcpStream {
                 describe(error, refused)
             },
         )?;
-        Ok(Self(Arc::new(shared)))
+        Ok(stream)
     }
 
     pub fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
-        self.0.set_timeout(READ, timeout)
+        self.0.shared.set_timeout(READ, timeout)
     }
 
     pub fn set_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
-        self.0.set_timeout(WRITE, timeout)
+        self.0.shared.set_timeout(WRITE, timeout)
     }
 
     pub fn read_timeout(&self) -> io::Result<Option<Duration>> {
-        Ok(self.0.timeouts.lock().unwrap()[READ])
+        Ok(self.0.shared.timeout(READ))
     }
 
     pub fn write_timeout(&self) -> io::Result<Option<Duration>> {
-        Ok(self.0.timeouts.lock().unwrap()[WRITE])
+        Ok(self.0.shared.timeout(WRITE))
     }
 
     pub fn peek(&self, buf: &mut [u8]) -> io::Result<usize> {
-        self.0.receive(|connection| connection.peek(buf))
+        self.receive(|connection| connection.peek(buf))
     }
 
     pub fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
-        self.0.receive(|connection| connection.receive(buf))
+        self.receive(|connection| connection.receive(buf))
     }
 
     pub fn read_buf(&self, cursor: BorrowedCursor<'_, u8>) -> io::Result<()> {
@@ -300,7 +310,8 @@ impl TcpStream {
                 reset()
             }
         };
-        self.0.perform(WRITE, closed, |connection| connection.send(buf))
+        let describe = |error| describe(error, closed());
+        self.0.shared.perform(WRITE, describe, |connection| connection.send(buf))
     }
 
     pub fn write_vectored(&self, bufs: &[IoSlice<'_>]) -> io::Result<usize> {
@@ -320,7 +331,7 @@ impl TcpStream {
     }
 
     pub fn shutdown(&self, how: Shutdown) -> io::Result<()> {
-        let mut connection = self.0.connection.lock().unwrap();
+        let mut connection = self.0.shared.part.lock().unwrap();
         if matches!(how, Shutdown::Read | Shutdown::Both) {
             self.0.is_read_closed.store(true, Ordering::Relaxed);
         }
@@ -354,7 +365,7 @@ impl TcpStream {
     }
 
     pub fn set_nodelay(&self, nodelay: bool) -> io::Result<()> {
-        let mut connection = self.0.connection.lock().unwrap();
+        let mut connection = self.0.shared.part.lock().unwrap();
         connection.set_prompt(nodelay).map_err(|error| describe(error, reset()))?;
         self.0.is_prompt.store(nodelay, Ordering::Relaxed);
         Ok(())
@@ -377,7 +388,7 @@ impl TcpStream {
     }
 
     pub fn set_nonblocking(&self, nonblocking: bool) -> io::Result<()> {
-        self.0.is_nonblocking.store(nonblocking, Ordering::Relaxed);
+        self.0.shared.is_nonblocking.store(nonblocking, Ordering::Relaxed);
         Ok(())
     }
 }
@@ -421,8 +432,8 @@ impl TcpListener {
             Error::TimedOut => would_block(),
             _ => describe(error, reset()),
         })?;
-        let shared = Shared::new(accepted.connection, accepted.channel, accepted.remote);
-        Ok((TcpStream(Arc::new(shared)), SocketAddr::V4(accepted.remote)))
+        let stream = TcpStream::new(accepted.connection, accepted.channel, accepted.remote);
+        Ok((stream, SocketAddr::V4(accepted.remote)))
     }
 
     pub fn duplicate(&self) -> io::Result<TcpListener> {
@@ -458,6 +469,217 @@ impl TcpListener {
 impl fmt::Debug for TcpListener {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TcpListener").field("addr", &self.0.local).finish()
+    }
+}
+
+struct Socket {
+    shared: Shared<Port>,
+    port: u16,
+    /// Indirizzo locale, che può essere `0.0.0.0`.
+    local: Mutex<Ipv4Addr>,
+    /// Unico indirizzo con cui scambiare messaggi, scelto con `connect`.
+    remote: Mutex<Option<SocketAddrV4>>,
+    can_broadcast: Atomic<bool>,
+}
+
+/// I messaggi possono perdersi, e nessuno lo segnala: nemmeno il computer che non li accetta.
+#[derive(Clone)]
+pub struct UdpSocket(Arc<Socket>);
+
+impl UdpSocket {
+    pub fn bind<A: ToSocketAddrs>(addr: A) -> io::Result<UdpSocket> {
+        each_addr(addr, |addr| {
+            let local = check_local(addr)?;
+            let (port, channel) = ask(|network| network.bind(local.port()))?;
+            Ok(Self(Arc::new(Socket {
+                port: port.number(),
+                shared: Shared::new(port, channel),
+                local: Mutex::new(*local.ip()),
+                remote: Mutex::new(None),
+                can_broadcast: AtomicBool::new(false),
+            })))
+        })
+    }
+
+    fn remote(&self) -> io::Result<SocketAddrV4> {
+        self.0.remote.lock().unwrap().ok_or(io::const_error!(
+            ErrorKind::NotConnected,
+            "the socket is not connected to an address",
+        ))
+    }
+
+    fn receive(
+        &self,
+        buf: &mut [u8],
+        action: fn(&mut Port, &mut [u8]) -> Result<Option<(usize, SocketAddrV4)>, Error>,
+    ) -> io::Result<(usize, SocketAddr)> {
+        let (length, sender) = self.0.shared.perform(READ, describe_refusal, |port| {
+            // Dopo `connect` i messaggi degli altri si scartano.
+            if let Some(remote) = *self.0.remote.lock().unwrap() {
+                while port.peek(&mut [])?.is_some_and(|(_, sender)| sender != remote) {
+                    port.receive(&mut [])?;
+                }
+            }
+            action(port, buf)
+        })?;
+        Ok((length, SocketAddr::V4(sender)))
+    }
+
+    pub fn peer_addr(&self) -> io::Result<SocketAddr> {
+        self.remote().map(SocketAddr::V4)
+    }
+
+    pub fn socket_addr(&self) -> io::Result<SocketAddr> {
+        let local = *self.0.local.lock().unwrap();
+        Ok(SocketAddr::V4(SocketAddrV4::new(local, self.0.port)))
+    }
+
+    pub fn recv_from(&self, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+        self.receive(buf, |port, buf| port.receive(buf))
+    }
+
+    pub fn peek_from(&self, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+        self.receive(buf, |port, buf| port.peek(buf))
+    }
+
+    pub fn send_to(&self, buf: &[u8], addr: &SocketAddr) -> io::Result<usize> {
+        let remote = only_v4(addr)?;
+        if remote.ip().is_broadcast() && !self.0.can_broadcast.load(Ordering::Relaxed) {
+            return Err(io::const_error!(
+                ErrorKind::PermissionDenied,
+                "broadcast is not enabled on this socket",
+            ));
+        }
+        self.0.shared.perform(WRITE, describe_refusal, |port| port.send(buf, remote))?;
+        Ok(buf.len())
+    }
+
+    pub fn duplicate(&self) -> io::Result<UdpSocket> {
+        Ok(self.clone())
+    }
+
+    pub fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+        self.0.shared.set_timeout(READ, timeout)
+    }
+
+    pub fn set_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+        self.0.shared.set_timeout(WRITE, timeout)
+    }
+
+    pub fn read_timeout(&self) -> io::Result<Option<Duration>> {
+        Ok(self.0.shared.timeout(READ))
+    }
+
+    pub fn write_timeout(&self) -> io::Result<Option<Duration>> {
+        Ok(self.0.shared.timeout(WRITE))
+    }
+
+    pub fn set_broadcast(&self, broadcast: bool) -> io::Result<()> {
+        self.0.can_broadcast.store(broadcast, Ordering::Relaxed);
+        Ok(())
+    }
+
+    pub fn broadcast(&self) -> io::Result<bool> {
+        Ok(self.0.can_broadcast.load(Ordering::Relaxed))
+    }
+
+    pub fn set_multicast_loop_v4(&self, _: bool) -> io::Result<()> {
+        unsupported()
+    }
+
+    pub fn multicast_loop_v4(&self) -> io::Result<bool> {
+        unsupported()
+    }
+
+    pub fn set_multicast_ttl_v4(&self, _: u32) -> io::Result<()> {
+        unsupported()
+    }
+
+    pub fn multicast_ttl_v4(&self) -> io::Result<u32> {
+        unsupported()
+    }
+
+    pub fn set_multicast_loop_v6(&self, _: bool) -> io::Result<()> {
+        unsupported()
+    }
+
+    pub fn multicast_loop_v6(&self) -> io::Result<bool> {
+        unsupported()
+    }
+
+    pub fn join_multicast_v4(&self, _: &Ipv4Addr, _: &Ipv4Addr) -> io::Result<()> {
+        unsupported()
+    }
+
+    pub fn join_multicast_v6(&self, _: &Ipv6Addr, _: u32) -> io::Result<()> {
+        unsupported()
+    }
+
+    pub fn leave_multicast_v4(&self, _: &Ipv4Addr, _: &Ipv4Addr) -> io::Result<()> {
+        unsupported()
+    }
+
+    pub fn leave_multicast_v6(&self, _: &Ipv6Addr, _: u32) -> io::Result<()> {
+        unsupported()
+    }
+
+    pub fn set_ttl(&self, _: u32) -> io::Result<()> {
+        unsupported()
+    }
+
+    pub fn ttl(&self) -> io::Result<u32> {
+        unsupported()
+    }
+
+    pub fn take_error(&self) -> io::Result<Option<io::Error>> {
+        Ok(None)
+    }
+
+    pub fn set_nonblocking(&self, nonblocking: bool) -> io::Result<()> {
+        self.0.shared.is_nonblocking.store(nonblocking, Ordering::Relaxed);
+        Ok(())
+    }
+
+    pub fn recv(&self, buf: &mut [u8]) -> io::Result<usize> {
+        self.recv_from(buf).map(|(length, _)| length)
+    }
+
+    pub fn peek(&self, buf: &mut [u8]) -> io::Result<usize> {
+        self.peek_from(buf).map(|(length, _)| length)
+    }
+
+    pub fn send(&self, buf: &[u8]) -> io::Result<usize> {
+        self.send_to(buf, &SocketAddr::V4(self.remote()?))
+    }
+
+    pub fn connect<A: ToSocketAddrs>(&self, addr: A) -> io::Result<()> {
+        each_addr(addr, |addr| {
+            let remote = only_v4(addr)?;
+            // Da qui in poi l'indirizzo locale è quello vero: alcuni programmi lo chiedono così.
+            let Some((address, _)) = ask(|network| network.status())?.address else {
+                return Err(describe_refusal(Error::Refused(Refusal::NoAddress)));
+            };
+            *self.0.local.lock().unwrap() = address;
+            *self.0.remote.lock().unwrap() = Some(remote);
+            Ok(())
+        })
+    }
+}
+
+impl fmt::Debug for UdpSocket {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let local = SocketAddrV4::new(*self.0.local.lock().unwrap(), self.0.port);
+        f.debug_struct("UdpSocket").field("addr", &local).finish()
+    }
+}
+
+fn only_v4(addr: &SocketAddr) -> io::Result<SocketAddrV4> {
+    match *addr {
+        SocketAddr::V4(addr) => Ok(addr),
+        SocketAddr::V6(_) => Err(io::const_error!(
+            ErrorKind::NetworkUnreachable,
+            "IPv6 is not available yet",
+        )),
     }
 }
 

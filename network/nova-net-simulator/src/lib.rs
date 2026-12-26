@@ -28,7 +28,8 @@ pub const LEASE: u32 = 600;
 /// Porta dell'eco.
 pub const ECHO: u16 = 7;
 /// Porta del ponte. I primi due byte indicano, prima il più basso, una porta di chi si collega: il router
-/// vi apre una connessione e trasferisce i dati tra le due, in entrambe le direzioni.
+/// vi apre una connessione e trasferisce i dati tra le due, in entrambe le direzioni. Con UDP rimanda il
+/// resto del messaggio a quella porta.
 pub const BRIDGE: u16 = 9;
 const MASK: Ipv4Addr = Ipv4Addr::new(255, 255, 255, 0);
 /// Intestazione e contenuto di un pacchetto Ethernet.
@@ -91,6 +92,7 @@ pub struct Router {
     dhcp: SocketHandle,
     names: SocketHandle,
     message_echo: SocketHandle,
+    message_bridge: SocketHandle,
     echoes: Vec<SocketHandle>,
     bridge: Bridge,
     /// Indirizzo e router da assegnare, per prove con valori errati.
@@ -128,6 +130,7 @@ impl Router {
         let dhcp = message_port(67);
         let names = message_port(53);
         let message_echo = message_port(ECHO);
+        let message_bridge = message_port(BRIDGE);
         let buffer = || tcp::SocketBuffer::new(vec![0; 8192]);
         let echoes = (0..ECHOES)
             .map(|_| sockets.add(tcp::Socket::new(buffer(), buffer())))
@@ -141,6 +144,7 @@ impl Router {
             dhcp,
             names,
             message_echo,
+            message_bridge,
             echoes,
             bridge,
             forced: None,
@@ -186,6 +190,13 @@ impl Router {
         while let Ok((data, sender)) = socket.recv() {
             let data = data.to_vec();
             socket.send_slice(&data, sender.endpoint).unwrap();
+        }
+        let socket = self.sockets.get_mut::<udp::Socket<'_>>(self.message_bridge);
+        while let Ok((data, sender)) = socket.recv() {
+            let (port, data) = data.split_first_chunk().unwrap();
+            let target = IpEndpoint::new(sender.endpoint.addr, u16::from_le_bytes(*port));
+            let data = data.to_vec();
+            socket.send_slice(&data, target).unwrap();
         }
         for handle in &self.echoes {
             let socket = self.sockets.get_mut::<tcp::Socket<'_>>(*handle);

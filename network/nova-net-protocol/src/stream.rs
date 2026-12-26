@@ -1,4 +1,4 @@
-//! Memoria condivisa di una connessione: una fila di byte per direzione, lo stato scritto dal servizio
+//! Memoria condivisa di una connessione o di una porta UDP: una fila di byte per direzione, lo stato scritto dal servizio
 //! e le richieste scritte dal programma.
 //!
 //! Valgono le stesse cautele delle schede di rete: ciascuna parte tiene in memoria privata la propria
@@ -181,15 +181,23 @@ impl Sender {
 pub struct Receiver {
     direction: Direction,
     consumed: u32,
+    /// Posto di cui l'altra parte può aver bisogno per continuare.
+    needed: u32,
     signal: bool,
 }
 
 impl Receiver {
     #[must_use]
     pub fn new(direction: Direction) -> Self {
+        Self::with_blocks(direction, 1)
+    }
+
+    /// Per una fila in cui l'altra parte aggiunge fino a `needed` byte tutti insieme, o nessuno.
+    pub(crate) fn with_blocks(direction: Direction, needed: u32) -> Self {
         Self {
             direction,
             consumed: 0,
+            needed,
             signal: false,
         }
     }
@@ -216,9 +224,9 @@ impl Receiver {
         self.consumed = before.wrapping_add(count as u32);
         memory.store(self.direction.consumed(), self.consumed);
         fence(Ordering::SeqCst);
-        // La fila era piena.
+        // La fila era troppo piena.
         let produced = memory.load(self.direction.produced());
-        self.signal |= count > 0 && produced.wrapping_sub(before) >= CAPACITY;
+        self.signal |= count > 0 && produced.wrapping_sub(before) > CAPACITY - self.needed;
     }
 
     /// Come [`Sender::take_signal`].
@@ -228,7 +236,7 @@ impl Receiver {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     extern crate std;
 
     use core::cell::RefCell;
@@ -237,7 +245,7 @@ mod tests {
 
     use super::*;
 
-    struct Shared(RefCell<Vec<u8>>);
+    pub(crate) struct Shared(RefCell<Vec<u8>>);
 
     impl Memory for Shared {
         fn load(&self, offset: usize) -> u32 {
@@ -259,7 +267,7 @@ mod tests {
         }
     }
 
-    fn shared() -> Shared {
+    pub(crate) fn shared() -> Shared {
         Shared(RefCell::new(vec![0; LENGTH]))
     }
 
@@ -284,6 +292,7 @@ mod tests {
             let receiver = Receiver {
                 direction,
                 consumed,
+                needed: 1,
                 signal: false,
             };
             (sender, receiver, 0_usize, 0_usize)
