@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
 nova-icons = { path = "../nova-icons" }
+nova-preferences = { path = "../../services/nova-preferences" }
 nova-renderer = { path = "../nova-renderer" }
 nova-theme = { path = "../nova-theme" }
 nova-ui-core = { path = "../nova-ui-core" }

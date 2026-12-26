@@ -16,6 +16,7 @@ bench = false
 nova-accounts = { path = "../nova-accounts" }
 nova-audit-log = { path = "../nova-audit-log" }
 nova-identity-protocol = { path = "../nova-identity-protocol" }
+nova-preferences-client = { path = "../nova-preferences-client" }
 nova-program = { path = "../../userland/nova-program" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-secrets-client = { path = "../nova-secrets-client" }

@@ -13,18 +13,24 @@ use nova_compositor::{
 };
 use nova_display_protocol::control::Program;
 use nova_display_protocol::{
-    Area, Button, Cursor, Damage as Changes, EventKind, Image, Layout, Point, Request, Scale, Size,
-    Title, WindowId,
+    Appearance, Area, Button, Cursor, Damage as Changes, EventKind, Image, Layout, Motion, Point,
+    Request, Scale, Size, ThemeName, Title, WindowId,
 };
 use nova_renderer::VelloEngine;
-use nova_theme::{MinuteOfDay, Preferences, ResolvedTheme, themes};
+use nova_theme::{
+    Appearance as LookOf, MinuteOfDay, Preferences, ResolvedTheme, TextScale, themes,
+};
 use nova_window_manager::{Bounds, ClientId, MemoryId, Screen, WindowKey, WindowManager};
 
 const NOW: Duration = Duration::from_secs(1);
 
 fn theme() -> ResolvedTheme {
+    resolve(&Preferences::default())
+}
+
+fn resolve(preferences: &Preferences) -> ResolvedTheme {
     let noon = MinuteOfDay::new(12, 0).unwrap();
-    Preferences::default().resolve(themes::ALL, noon).unwrap()
+    preferences.resolve(themes::ALL, noon).unwrap()
 }
 
 fn size(width: u32, height: u32) -> Size {
@@ -62,6 +68,7 @@ struct Computer {
     windows: HashMap<u32, (MemoryId, Layout, Image)>,
     painter: VelloEngine,
     canvas: Canvas,
+    theme: ResolvedTheme,
     memory: Memory,
     screen: Screen,
     pixels: (u32, u32),
@@ -88,6 +95,7 @@ impl Computer {
             windows: HashMap::new(),
             painter: VelloEngine::new(true),
             canvas: Canvas::new(screen, pixels, theme(), None),
+            theme: theme(),
             memory: Memory(vec![0; (pixels.0 * pixels.1 * 4) as usize]),
             screen,
             pixels,
@@ -183,6 +191,24 @@ impl Computer {
         self.request(&Request::Present(WindowId(window), next, changes));
     }
 
+    /// Come fa il servizio grafico quando l'utente cambia aspetto.
+    fn restyle(&mut self, preferences: &Preferences) {
+        self.theme = resolve(preferences);
+        self.canvas.set_theme(self.theme, Some(None));
+        self.canvas
+            .set_notice(self.notice, &mut self.painter)
+            .unwrap();
+        let appearance = Appearance {
+            theme: ThemeName::new(self.theme.theme.id.0).unwrap(),
+            is_dark: false,
+            accent: None,
+            increased_contrast: preferences.increased_contrast,
+            motion: Motion::Full,
+            text_percent: preferences.text_scale.percent(),
+        };
+        self.manager.set_style(style(&self.theme), appearance);
+    }
+
     fn update(&mut self) -> Damage {
         let cursor = self.cursor.as_ref();
         self.canvas
@@ -205,7 +231,7 @@ impl Computer {
 
     /// Lo schermo, disegnato da zero.
     fn redrawn(&mut self) -> Vec<u8> {
-        let mut canvas = Canvas::new(self.screen, self.pixels, theme(), None);
+        let mut canvas = Canvas::new(self.screen, self.pixels, self.theme, None);
         let cursor = self.cursor.as_ref();
         canvas.set_cursor(cursor.map(|(image, place)| (image, *place)));
         canvas.set_notice(self.notice, &mut self.painter).unwrap();
@@ -263,6 +289,14 @@ fn partial_updates_match_a_full_redraw() {
                     next(computer.pixels.1) as i32,
                 );
                 computer.cursor = image.map(|image| (image, place));
+            }
+            if next(12) == 0 {
+                computer.restyle(&Preferences {
+                    appearance: [LookOf::Light, LookOf::Dark][next(2) as usize],
+                    increased_contrast: next(3) == 0,
+                    text_scale: TextScale::from_percent(100 + 50 * next(3) as u16).unwrap(),
+                    ..Preferences::default()
+                });
             }
             if next(6) == 0 {
                 let text = [None, Some("Un programma"), Some("Due")][next(3) as usize];

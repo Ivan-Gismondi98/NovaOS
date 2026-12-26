@@ -273,6 +273,21 @@ fn a_slider_follows_the_pointer_outside_its_area() {
 }
 
 #[test]
+fn a_slider_held_still_keeps_its_value_when_the_layout_changes() {
+    let mut app = App::new();
+    let mut ui = Interaction::default();
+    let point = app.frame().rect(VOLUME).unwrap().center();
+    app.send(&mut ui, UiEvent::PointerPressed(point));
+    let theme = theme(Preferences {
+        text_scale: TextScale::from_percent(200).unwrap(),
+        ..Preferences::default()
+    });
+    let larger = Frame::new(&theme, app.layers(), &Fixed);
+    assert_ne!(larger.rect(VOLUME), app.frame().rect(VOLUME));
+    assert_eq!(ui.handle(&larger, UiEvent::PointerMoved(point)), None);
+}
+
+#[test]
 fn a_menu_traps_the_focus_and_gives_it_back() {
     let mut app = App::new();
     let mut ui = Interaction::default();

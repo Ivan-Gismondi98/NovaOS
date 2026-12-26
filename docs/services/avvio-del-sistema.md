@@ -5,7 +5,7 @@ Dopo aver preparato memoria, processori e dispositivi, il kernel avvia un solo p
 ```text
 kernel ── programma iniziale ─┬─ gestore dei dispositivi ── driver
                               ├─ gestore dei volumi ── servizi dei file
-                              ├─ gestore dei servizi ── registro delle operazioni, identità, permessi, segreti, servizio grafico
+                              ├─ gestore dei servizi ── registro delle operazioni, identità, permessi, segreti, preferenze, servizio grafico
                               └─ programma di accesso, poi sessione, letti dal disco
 ```
 
@@ -28,7 +28,7 @@ Nessun altro programma riceve qualcosa dal kernel: ogni diritto parte da qui.
 | Gestore dei volumi | Un canale verso il disco e il programma del servizio dei file |
 | Gestore dei servizi | I programmi [dichiarati sul disco](gestore-dei-servizi.md#dichiarazione-sul-disco) e, a ogni avvio, le loro cartelle |
 | Accesso, da `programmi/accesso` | Un canale di accesso alle [identità](identita.md), `/programmi` in sola lettura e un flusso per l'uscita |
-| Sessione, da `programmi/sessione` | La cartella personale come `/dati`, `/programmi` in sola lettura, i canali dell'utente per identità, [permessi](permessi.md), [segreti](segreti.md) e [pacchetti](../apps/pacchetti.md), se c'è uno schermo l'ingresso al servizio delle [finestre](../display/finestre.md#collegamento), e un flusso per l'uscita |
+| Sessione, da `programmi/sessione` | La cartella personale come `/dati`, `/programmi` in sola lettura, i canali dell'utente per identità, [permessi](permessi.md), [segreti](segreti.md) e [pacchetti](../apps/pacchetti.md), se c'è uno schermo l'ingresso al servizio delle [finestre](../display/finestre.md#collegamento), quello alle [preferenze](preferenze.md) e un flusso per l'uscita |
 
 Su un disco con [due versioni del sistema](../boot/versioni-del-sistema.md) il kernel indica la partizione da cui è partito: ne derivano il volume di servizi e programmi e quello dei dati. Altrove il parametro `volume=<identificatore>` indica la partizione da cui leggere servizi e sessione. Un altro disco collegato al computer non la può sostituire, a meno che non sia una copia con lo stesso identificatore: finché i programmi non saranno firmati, il controllo si ferma qui.
 

@@ -42,6 +42,22 @@ struct Shown {
     is_exact: bool,
 }
 
+/// Sfondo di uno schermo, in pixel.
+fn background(
+    columns: usize,
+    rows: usize,
+    theme: &ResolvedTheme,
+    wallpaper: Option<&Wallpaper>,
+) -> Vec<u8> {
+    match wallpaper {
+        Some(wallpaper) => wallpaper.covering(columns, rows),
+        None => {
+            let Color { r, g, b, .. } = theme.theme.contrast_backdrop;
+            [r, g, b, 255].repeat(columns * rows)
+        }
+    }
+}
+
 /// Uno schermo e ciò che mostra.
 pub struct Canvas {
     screen: Screen,
@@ -75,13 +91,7 @@ impl Canvas {
         wallpaper: Option<&Wallpaper>,
     ) -> Self {
         let (columns, rows) = (width as usize, height as usize);
-        let background = match wallpaper {
-            Some(wallpaper) => wallpaper.covering(columns, rows),
-            None => {
-                let Color { r, g, b, .. } = theme.theme.contrast_backdrop;
-                [r, g, b, 255].repeat(columns * rows)
-            }
-        };
+        let background = background(columns, rows, &theme, wallpaper);
         Self {
             screen,
             width: width.cast_signed(),
@@ -114,6 +124,22 @@ impl Canvas {
 
     fn area(&self) -> Zone {
         Zone::new(0, 0, self.width, self.height)
+    }
+
+    /// Usa un altro tema. `wallpaper` manca se lo sfondo è quello di prima, e vale `Some(None)` se non si può
+    /// leggere.
+    pub fn set_theme(&mut self, theme: ResolvedTheme, wallpaper: Option<Option<&Wallpaper>>) {
+        self.theme = theme;
+        self.frames.clear();
+        // L'avviso si disegna di nuovo quando viene richiesto.
+        self.notice = None;
+        if let Some(wallpaper) = wallpaper {
+            // Prima si libera quello di prima: due insieme possono non stare in memoria.
+            self.background = Vec::new();
+            let (columns, rows) = (self.width as usize, self.height as usize);
+            self.background = background(columns, rows, &self.theme, wallpaper);
+        }
+        self.is_stale = true;
     }
 
     /// Ridisegna tutto alla prossima occasione, per esempio dopo aver cambiato memoria.

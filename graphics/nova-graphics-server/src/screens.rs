@@ -96,6 +96,22 @@ impl Screens {
         })
     }
 
+    /// Cambia tema, e con esso lo sfondo.
+    pub(crate) fn set_theme(&mut self, theme: ResolvedTheme) {
+        if theme == self.theme {
+            return;
+        }
+        let has_new_wallpaper = theme.theme.id != self.theme.theme.id;
+        self.theme = theme;
+        // Senza schermi non serve ancora.
+        let wallpaper = (has_new_wallpaper && !self.surfaces.is_empty())
+            .then(|| read_wallpaper(&mut self.wallpapers, &self.theme));
+        for surface in &mut self.surfaces {
+            let wallpaper = wallpaper.as_ref().map(Option::as_ref);
+            surface.canvas.set_theme(theme, wallpaper);
+        }
+    }
+
     pub(crate) fn has_driver(&self) -> bool {
         self.driver.is_some()
     }

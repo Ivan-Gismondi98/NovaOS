@@ -32,12 +32,12 @@ mod reference {
     use std::path::Path;
 
     use nova_ui_test::script::{Outcome, Script};
-    use nova_ui_test::{CONTRAST, SIZE, Shopping, tour};
+    use nova_ui_test::{CONTRAST, SIZE, tour};
     use tiny_skia::{IntSize, Pixmap};
 
     pub(crate) fn write(output: &Path) -> Outcome {
         std::fs::create_dir_all(output)?;
-        let mut script = Script::new(Shopping::default())?;
+        let mut script = Script::new()?;
         script.look("aperta")?;
         // Ogni giro si svolge in un tema e termina scegliendo il successivo.
         tour::mouse(&mut script, 1)?;
@@ -66,6 +66,7 @@ mod program {
     use nova_rt::ipc::{Channel, Handle};
     use nova_ui::Options;
     use nova_ui_test::script::Outcome;
+    use nova_ui_test::settings::Connection;
     use nova_ui_test::{MINIMUM, SIZE, Shopping, TITLE};
 
     pub(crate) fn run() -> Outcome {
@@ -78,7 +79,8 @@ mod program {
             minimum: size(MINIMUM)?,
             portable: true,
         };
-        let mut app = Shopping::default();
+        let mut settings = Connection::open()?;
+        let mut app = Shopping::new(Box::new(move |text| settings.change(text)))?;
         // Come sessione riceve il canale di chi avvia i programmi, non quello di un'applicazione.
         let mut connect = || {
             let control = Control(door.open()?);

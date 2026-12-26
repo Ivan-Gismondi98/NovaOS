@@ -10,6 +10,7 @@ extern crate alloc;
 
 mod files;
 mod identity;
+mod preferences;
 mod secrets;
 
 use core::arch::naked_asm;

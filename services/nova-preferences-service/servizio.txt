@@ -1,0 +1,5 @@
+# Preferenze di ogni utente, in un file leggibile.
+pagine = 500
+risposta = 20000
+dipendenze = registro
+cartella = scrittura preferenze

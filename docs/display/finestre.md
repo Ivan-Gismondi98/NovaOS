@@ -169,7 +169,7 @@ Scenario `tempi-finestre`: quanto impiega il servizio a mostrare una finestra tr
 - I gesti e le scorciatoie che riguardano la Desktop Shell, come la panoramica, vengono riconosciuti ma non hanno ancora effetto (Fase 13).
 - Disposizione della tastiera, velocità del mouse e profilo dei gesti non si possono ancora scegliere. I tasti morti e la composizione dei caratteri mancano.
 - Il puntatore di attesa è fermo.
-- Il tema è sempre NOVA Pure e le finestre sono opache: la scelta del tema e la trasparenza arrivano con le Impostazioni (Fase 13).
+- Le finestre sono opache. Cornici e sfondo seguono le [preferenze](../services/preferenze.md) dell'utente; la pagina per sceglierle arriva con la tappa 13.5.
 - Una finestra visibile su due schermi con ingrandimenti diversi appare meno nitida su uno dei due.
 - Gli schermi stanno sempre uno accanto all'altro, da sinistra a destra nell'ordine della scheda: disposizione e ingrandimento non si possono ancora scegliere.
 - Una finestra tornata sul primo schermo ci resta, anche quando il secondo viene ricollegato.

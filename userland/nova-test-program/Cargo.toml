@@ -25,7 +25,17 @@ path = "src/faulty_input.rs"
 test = false
 bench = false
 
+# Servizio vero con un guasto a comando, per lo scenario `preferenze`.
+[[bin]]
+name = "nova-faulty-preferences-service"
+path = "src/faulty_preferences.rs"
+test = false
+bench = false
+
 [dependencies]
+nova-preferences = { path = "../../services/nova-preferences" }
+nova-preferences-service = { path = "../../services/nova-preferences-service" }
+nova-service = { path = "../../services/nova-service" }
 nova-program = { path = "../nova-program" }
 nova-rt = { path = "../nova-rt" }
 nova-audio-client = { path = "../../audio/nova-audio-client" }

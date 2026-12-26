@@ -149,10 +149,12 @@ pub(crate) struct Place {
 const MAXIMUM_GAP: u8 = 2;
 /// Punti isolati che possono superarla, sul bordo di una curva.
 const MAXIMUM_WRONG: u32 = 8;
+/// Spessore del bordo di una finestra, al massimo: con il contrasto aumentato è doppio.
+const BORDER: u32 = 2;
 
 impl Screenshot {
     /// Confronta il contenuto di una finestra con i pixel attesi: rosso, verde, blu e opacità. Non guarda il bordo,
-    /// disegnato dal servizio grafico, e i quadrati di lato `skipped` negli angoli arrotondati.
+    /// disegnato dal servizio grafico, e i quadrati di lato `skipped` negli angoli arrotondati. Con zero guarda tutto.
     ///
     /// Ridisegnare una zona alla volta arrotonda alcuni colori in modo diverso, secondo le zone passate: valgono le
     /// stesse tolleranze delle prove su Linux.
@@ -169,13 +171,14 @@ impl Screenshot {
         if expected.len() != (width * height) as usize {
             return Err("immagine attesa di dimensioni diverse".into());
         }
+        let border = skipped.min(BORDER);
         let (pixels, _) = self.pixels.as_chunks::<3>();
         let mut wrong = 0;
         let mut first = None;
         for (index, [red, green, blue, _]) in (0..).zip(expected) {
             let (x, y) = (index % width, index / width);
             let is_near = |value: u32, side: u32| value < skipped || value + skipped >= side;
-            let is_border = x == 0 || x == width - 1 || y == height - 1;
+            let is_border = x < border || x + border >= width || y + border >= height;
             if is_border || (is_near(x, width) && is_near(y, height)) {
                 continue;
             }

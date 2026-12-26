@@ -92,6 +92,9 @@ pub enum EventKind {
     Captured(Size),
     /// Una richiesta non è stata eseguita. Non riguarda una finestra.
     Denied(Operation, Denial),
+    /// Aspetto scelto dall'utente. Arriva per primo a ogni nuovo canale e poi a ogni cambiamento. Non riguarda
+    /// una finestra.
+    Styled(Appearance),
 }
 
 /// Richiesta che il servizio può negare.
@@ -118,6 +121,107 @@ pub enum Denial {
 
 impl Denial {
     pub const ALL: [Self; 3] = [Self::Permission, Self::Focus, Self::Screen];
+}
+
+/// Nome stabile di un tema.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThemeName([u8; Self::MAX_LENGTH]);
+
+impl ThemeName {
+    pub const MAX_LENGTH: usize = 12;
+
+    /// `None` se non è fatto di lettere minuscole, cifre e trattini, o se è troppo lungo.
+    #[must_use]
+    pub fn new(name: &str) -> Option<Self> {
+        let mut bytes = [0; Self::MAX_LENGTH];
+        bytes
+            .get_mut(..name.len())?
+            .copy_from_slice(name.as_bytes());
+        Self::decode(bytes)
+    }
+
+    fn decode(bytes: [u8; Self::MAX_LENGTH]) -> Option<Self> {
+        let length = bytes.iter().position(|byte| *byte == 0);
+        let (name, rest) = bytes.split_at(length.unwrap_or(Self::MAX_LENGTH));
+        let is_valid = !name.is_empty()
+            && name
+                .iter()
+                .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+            && rest.iter().all(|byte| *byte == 0);
+        is_valid.then_some(Self(bytes))
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        str::from_utf8(&self.0)
+            .unwrap_or_default()
+            .trim_end_matches('\0')
+    }
+}
+
+/// Quanto movimento mostrare.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Motion {
+    Full,
+    Reduced,
+    Off,
+}
+
+/// Con che aspetto disegnare il contenuto delle finestre.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Appearance {
+    pub theme: ThemeName,
+    /// Per chi non conosce il tema.
+    pub is_dark: bool,
+    /// Rosso, verde e blu. `None` segue il tema.
+    pub accent: Option<[u8; 3]>,
+    pub increased_contrast: bool,
+    pub motion: Motion,
+    /// Ingrandimento del testo, da 100 a 200.
+    pub text_percent: u16,
+}
+
+impl Appearance {
+    fn record(&self) -> Record {
+        let ThemeName([a, b, c, d, long @ ..]) = self.theme;
+        let accent = self
+            .accent
+            .map_or(0, |[r, g, b]| u32::from_le_bytes([r, g, b, 1]));
+        Record {
+            kind: 19,
+            flag: u8::from(self.is_dark)
+                | u8::from(self.increased_contrast) << 1
+                | (self.motion as u8) << 2,
+            small: self.text_percent,
+            first: accent,
+            second: u32::from_le_bytes([a, b, c, d]),
+            long: u64::from_le_bytes(long),
+        }
+    }
+
+    fn from_record(record: &Record) -> Option<Self> {
+        let mut theme = [0; ThemeName::MAX_LENGTH];
+        theme[..4].copy_from_slice(&record.second.to_le_bytes());
+        theme[4..].copy_from_slice(&record.long.to_le_bytes());
+        Some(Self {
+            theme: ThemeName::decode(theme)?,
+            is_dark: record.flag & 1 != 0,
+            accent: match record.first.to_le_bytes() {
+                [r, g, b, 1] => Some([r, g, b]),
+                _ => None,
+            },
+            increased_contrast: record.flag & 2 != 0,
+            motion: match record.flag >> 2 {
+                0 => Motion::Full,
+                1 => Motion::Reduced,
+                2 => Motion::Off,
+                _ => return None,
+            },
+            text_percent: (100..=200)
+                .contains(&record.small)
+                .then_some(record.small)?,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -331,6 +435,7 @@ impl EventKind {
                 small: denial as u16,
                 ..plain(18, operation as u8)
             },
+            Self::Styled(appearance) => appearance.record(),
         }
     }
 
@@ -387,6 +492,7 @@ impl EventKind {
                 *Operation::ALL.get(usize::from(record.flag))?,
                 *Denial::ALL.get(usize::from(record.small))?,
             ),
+            19 => Self::Styled(Appearance::from_record(record)?),
             _ => return None,
         };
         // Un campo che questo evento non usa appartiene a una versione diversa.
@@ -429,7 +535,7 @@ mod tests {
         y: i32::MAX,
     };
 
-    fn events() -> [Event; 22] {
+    fn events() -> [Event; 24] {
         let key = |is_pressed, is_repeated| EventKind::Key {
             code: 0x04,
             is_pressed,
@@ -485,6 +591,22 @@ mod tests {
             EventKind::Pasted(u32::MAX),
             EventKind::Captured(Size::new(3840, 2160).unwrap()),
             EventKind::Denied(Operation::Capture, Denial::Screen),
+            EventKind::Styled(Appearance {
+                theme: ThemeName::new("abcdefghi-12").unwrap(),
+                is_dark: true,
+                accent: Some([0, 0, 0]),
+                increased_contrast: true,
+                motion: Motion::Off,
+                text_percent: 200,
+            }),
+            EventKind::Styled(Appearance {
+                theme: ThemeName::new("a").unwrap(),
+                is_dark: false,
+                accent: None,
+                increased_contrast: false,
+                motion: Motion::Reduced,
+                text_percent: 100,
+            }),
         ];
         let mut number = 0;
         kinds.map(|kind| {
@@ -523,7 +645,7 @@ mod tests {
         for (index, event) in events.into_iter().enumerate() {
             encode_events(&[event], &mut data);
             // Nessun evento usa tutti i campi con ogni valore: tipo sconosciuto e indicatore errato.
-            for (offset, value) in [(0, 0), (0, 19), (1, 9)] {
+            for (offset, value) in [(0, 0), (0, 20), (1, 13)] {
                 let mut wrong = data;
                 wrong[offset] = value;
                 let decoded = decode_events(&wrong[..LENGTH]).unwrap().next();
@@ -535,6 +657,16 @@ mod tests {
             encode_events(&events[17..18], &mut data);
             data[8..12].copy_from_slice(&code.to_le_bytes());
             assert_eq!(decode_events(&data[..LENGTH]).unwrap().next(), Some(None));
+        }
+    }
+
+    #[test]
+    fn theme_names_are_simple() {
+        for name in ["", "Pure", "blu scuro", "tredici-byte-", "a\0b"] {
+            assert_eq!(ThemeName::new(name), None, "{name:?}");
+        }
+        for name in ["pure", "deep-blue", "dodici-byte-"] {
+            assert_eq!(ThemeName::new(name).unwrap().as_str(), name);
         }
     }
 }

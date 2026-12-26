@@ -232,13 +232,14 @@ impl Builder {
                     ];
                     let programs = programs.iter();
                     files.extend(programs.map(|(source, path)| (source.as_path(), *path)));
-                    write_installed(&medium_path(&image), &files)?;
+                    write_smaller(&medium_path(&image), INSTALLED_BYTES, &files)?;
                 }
-                if is_installed {
-                    write_installed(&image, &files)?;
+                let size = if is_installed {
+                    INSTALLED_BYTES
                 } else {
-                    write_image(&image, IMAGE_BYTES, &files)?;
-                }
+                    IMAGE_BYTES
+                };
+                write_smaller(&image, size, &files)?;
             }
         }
         Ok(image)
@@ -320,8 +321,9 @@ fn add_modules(config: &mut String, programs: &[(&str, &str, &str)]) {
     }
 }
 
-/// Come [`write_image`], senza i dati per il debugger: un aggiornamento trasporta tutto il contenuto.
-fn write_installed(image: &Path, files: &[(&Path, &str)]) -> Result<(), Error> {
+/// Come [`write_image`], senza i dati per il debugger: un aggiornamento trasporta tutto il contenuto, e il kernel
+/// conserva una copia di ogni programma in uno heap che non supera 64 MiB.
+fn write_smaller(image: &Path, size: u64, files: &[(&Path, &str)]) -> Result<(), Error> {
     let folder = image.with_extension("programmi");
     fs::create_dir_all(&folder)?;
     let mut smaller = Vec::new();
@@ -338,7 +340,7 @@ fn write_installed(image: &Path, files: &[(&Path, &str)]) -> Result<(), Error> {
         .iter()
         .map(|(source, destination)| (source.as_path(), *destination))
         .collect();
-    write_image(image, INSTALLED_BYTES, &files)
+    write_image(image, size, &files)
 }
 
 /// Crea il volume e vi copia i file, indicati con percorso di origine e di destinazione.

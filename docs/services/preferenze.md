@@ -1,0 +1,95 @@
+# Preferenze degli utenti
+
+Il servizio `preferenze` conserva le scelte di ogni utente e le fa arrivare a finestre, cornici e sfondo. Le scelte e i motivi sono nella [decisione 0101](../decisions/0101-preferenze-dell-utente.md).
+
+![La stessa scrivania di NOVA OS in QEMU prima e dopo il cambio di tema: due finestre chiare in NOVA Pure, le stesse due scure in NOVA Deep Blue](../design/prototipo/nova-os-preferenze.jpg)
+
+*Schermate reali in QEMU: una sola scelta cambia le due applicazioni, le cornici e lo sfondo.*
+
+| Parte | Compito |
+|---|---|
+| `services/nova-preferences` | Preferenze, formato del testo e messaggi; si prova su Linux |
+| `services/nova-preferences-service` | Il servizio, unico ad avere la cartella `preferenze` |
+| `services/nova-preferences-client` | Accesso al servizio per sessione, identità e programma iniziale |
+
+## Che cosa si può scegliere
+
+| Nome nel file | Valori | Iniziale |
+|---|---|---|
+| `tema-chiaro` | `pure` | `pure` |
+| `tema-scuro` | `cosmic`, `deep-blue` | `cosmic` |
+| `aspetto` | `chiaro`, `scuro`, `automatico` | `chiaro` |
+| `chiaro-dalle`, `scuro-dalle` | Ora, come `07:00` | `07:00`, `19:00` |
+| `colore` | `tema`, oppure un colore come `#1f6feb` | `tema` |
+| `contrasto` | `normale`, `aumentato` | `normale` |
+| `testo` | Da `100%` a `200%` | `100%` |
+| `movimento` | `completo`, `ridotto`, `spento` | `completo` |
+| `trasparenza` | `auto`, `accesa`, `spenta` | `auto`; si conserva, ma le finestre restano opache |
+| `dock` | `tema`, `basso`, `lato` | `tema`; avrà effetto con il dock, tappa 13.3 |
+
+Con un colore scelto dall'utente il testo dei pulsanti diventa bianco o nero, secondo quale si legge meglio. Tastiera, mouse, gesti e suoni arrivano con le rispettive tappe.
+
+## Dalla scelta allo schermo
+
+```text
+sessione ── cambia ──> preferenze ── avviso ──> programma iniziale ── aspetto ──> servizio grafico ──┬── cornici e sfondo
+                           │                                                                       └── evento Styled ──> applicazioni
+                       file dell'utente
+```
+
+1. La sessione invia una o più scelte. Il servizio le controlla insieme: se una non va bene non ne applica nessuna.
+2. Salva il file, poi avvisa il programma iniziale, che sa chi usa il computer.
+3. Il servizio grafico risolve l'aspetto automatico con l'orologio del computer, che ricontrolla ogni minuto. Cambia cornici e sfondo e avvisa i programmi.
+4. Ogni programma si ridisegna. Uno che non risponde conserva l'aspetto precedente senza fermare gli altri.
+
+Una finestra appena aperta conosce l'aspetto prima di disegnare.
+
+## Chi può fare che cosa
+
+| Chi | Permette |
+|---|---|
+| Programma iniziale | Leggere le preferenze di chi usa il computer e consegnare un canale alla sua sessione |
+| Identità | Eliminare le preferenze insieme all'utente |
+| Sessione | Leggere e cambiare solo quelle del proprio utente |
+| Applicazione | Nessun canale: riceve tema, colore, contrasto, dimensione del testo e movimento |
+
+Il servizio grafico accetta un aspetto soltanto dal programma iniziale. Se una sessione o un'applicazione prova a inviarlo, chiude il collegamento.
+
+Alla fine della sessione la scrivania torna ai valori iniziali, così chi arriva dopo non trova l'aspetto di un altro.
+
+## File
+
+`preferenze/<numero dell'utente>.txt` contiene una scelta per riga, dopo `versione = 1`. Una modifica si scrive in un secondo file, che poi sostituisce il primo: dopo uno spegnimento improvviso si trova la versione precedente oppure la nuova.
+
+Se il file è rovinato valgono i valori iniziali. L'originale diventa `<numero>.alterato` e nel [registro delle operazioni](registro-delle-operazioni.md) compare `preferenze-alterate`. Le preferenze dell'ospite restano in memoria e spariscono con la sessione.
+
+## Se un servizio si interrompe
+
+- **Preferenze:** finestre e aspetto restano com'erano. La sessione chiede un nuovo canale al programma iniziale.
+- **Servizio grafico:** il programma iniziale gli consegna di nuovo l'aspetto. Può comparire per un istante quello iniziale.
+- Senza il servizio delle preferenze il sistema si usa con i valori iniziali.
+
+## Prove
+
+| Verifica | Dove |
+|---|---|
+| Formato, valori errati, modifiche tutte o nessuna, orari dell'aspetto automatico | Linux, `nova-preferences` |
+| Dopo un cambio di tema il ridisegno parziale coincide con quello completo | Linux, `nova-compositor` |
+| Due finestre, cornici e sfondo coincidono con le immagini attese dopo ogni cambio | QEMU, scenario `preferenze` |
+| L'aspetto automatico sceglie chiaro o scuro secondo l'ora | QEMU |
+| Un'applicazione e una sessione non possono imporre un aspetto né leggere le preferenze altrui | QEMU |
+| Il servizio interrotto a metà di una richiesta torna con le stesse preferenze | QEMU |
+| Un file rovinato dà i valori iniziali e lascia una nota nel registro | QEMU, con controllo del disco da Linux |
+| Il computer si riavvia di colpo durante salvataggi continui: si trova una scelta intera | QEMU |
+| Dopo il riavvio l'utente ritrova il proprio aspetto; un altro utente e l'ospite hanno i valori iniziali | QEMU |
+
+Il confronto ammette 2 su 255 per colore e 8 punti isolati, come per i [componenti](../design/componenti.md#che-cosa-dimostrano-le-prove). Nessuna di queste verifiche richiede uno schermo tattile fisico. Il riavvio improvviso cade in un momento diverso a ogni prova e non copre da solo tutti i casi: quelli del filesystem sono provati [a parte](../storage/filesystem.md).
+
+## Limiti attuali
+
+- Non c'è ancora una pagina per scegliere: arriva con RustySettings, tappa 13.5.
+- Il passaggio tra chiaro e scuro mentre il computer è in uso è provato solo su Linux; in QEMU si prova la scelta secondo l'ora.
+- Cornici e sfondo cambiano un istante prima del contenuto delle finestre, che ogni programma ridisegna da sé.
+- Leggere lo sfondo nuovo ferma l'input per un momento.
+- L'aspetto automatico usa l'ora del computer, senza fuso orario.
+- Una preferenza introdotta da una versione successiva si perde se quella precedente salva di nuovo il file.

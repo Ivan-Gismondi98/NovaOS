@@ -20,6 +20,7 @@ mod audit;
 mod devices;
 mod diagnostics;
 mod homes;
+mod look;
 mod programs;
 mod services;
 mod session;
@@ -48,6 +49,7 @@ use nova_system_sounds_client::Request as Sound;
 use nova_volumes::Refusal;
 
 use devices::Devices;
+use look::Look;
 use services::{Services, SoundAnswer};
 use session::{Launch, Session};
 use slots::{Disk, Slots};
@@ -102,6 +104,8 @@ enum Problem {
     Display(#[expect(dead_code, reason = "compare nel registro")] nova_display_client::Error),
     /// Come [`Self::Secrets`], per i suoni di sistema.
     Sounds(nova_system_sounds_client::Error),
+    /// Come [`Self::Network`], per le preferenze.
+    Preferences(nova_preferences_client::Error),
     /// Un componente non segue il protocollo.
     Reply,
     /// Manca un programma o un parametro di avvio.
@@ -155,6 +159,12 @@ impl From<nova_package_client::Error> for Problem {
 impl From<nova_update_client::Error> for Problem {
     fn from(error: nova_update_client::Error) -> Self {
         Self::Updates(error)
+    }
+}
+
+impl From<nova_preferences_client::Error> for Problem {
+    fn from(error: nova_preferences_client::Error) -> Self {
+        Self::Preferences(error)
     }
 }
 
@@ -352,6 +362,15 @@ struct System {
     pages: u64,
 }
 
+/// Ciò che una sessione può chiedere mentre è aperta.
+#[derive(Default)]
+struct Desk {
+    /// Ingressi al servizio grafico e alle preferenze.
+    display: Option<Channel>,
+    preferences: Option<Channel>,
+    look: Option<Look>,
+}
+
 impl System {
     /// Esegue il programma che chiede nome e password.
     fn log_in(&mut self) -> Result<Login, Problem> {
@@ -377,12 +396,13 @@ impl System {
                 None,
                 None,
                 None,
+                None,
             ],
         };
         let Some(program) = Session::start(&self.base.volumes, launch)? else {
             return Ok(Login::Absent);
         };
-        match self.attend(program, None)? {
+        match self.attend(program, Desk::default())? {
             process::Outcome::Exited(0) => {}
             other => return Err(Problem::Ended("accesso", other)),
         }
@@ -492,7 +512,10 @@ impl System {
         let audio = self.services.open_audio(&self.base)?;
         let has_display = self.services.has_display;
         // La sessione non riceve direttamente il canale: dopo un'interruzione ne può chiedere un altro.
-        let [door, display] = Channel::pair()?;
+        let [display_door, display] = Channel::pair()?;
+        // Prima che si apra una finestra.
+        let look = Look::open(&mut self.services, &self.base, owner(user))?;
+        let [preferences_door, preferences] = Channel::pair()?;
         let sound = Sound::OpenSession(match user.role {
             Role::Guest => None,
             Role::Standard | Role::Administrator => Some(user.id),
@@ -516,15 +539,21 @@ impl System {
                 audio.map(|audio| (nova_audio_client::SERVICE, audio.0)),
                 has_display.then_some((nova_display_client::SERVICE, display)),
                 sounds.map(|sounds| (nova_system_sounds_client::SERVICE, sounds.0)),
+                look.is_some()
+                    .then_some((nova_preferences_client::SERVICE, preferences)),
             ],
         };
         let program = Session::start(&self.base.volumes, launch)?;
         let program = program.ok_or(Problem::Missing(session::SESSION))?;
-        let door = has_display.then_some(door);
+        let desk = Desk {
+            display: has_display.then_some(display_door),
+            preferences: look.as_ref().map(|_| preferences_door),
+            look,
+        };
         let audit = &mut self.services.audit;
         audit.record("sessione-avviata", &user.name, Outcome::Success);
         self.services.signals.send(signals::LOGGED_IN);
-        let outcome = self.attend(program, door)?;
+        let outcome = self.attend(program, desk)?;
         let result = services::result(Some(outcome));
         let audit = &mut self.services.audit;
         audit.record("sessione-terminata", &user.name, result);
@@ -557,31 +586,53 @@ impl System {
         problem.map_or(Ok(is_open), Err)
     }
 
-    /// Attende la fine di un programma, controllando gli altri componenti. `door` è il suo ingresso al servizio
-    /// grafico.
+    /// Attende la fine di un programma, controllando gli altri componenti. All'uscita gli schermi tornano
+    /// all'aspetto iniziale.
     fn attend(
         &mut self,
         mut program: Session,
-        mut door: Option<Channel>,
+        mut desk: Desk,
     ) -> Result<process::Outcome, Problem> {
+        let mut has_changed = false;
         loop {
             self.services.check(&self.base)?;
             self.base.devices.check()?;
             self.base.volumes.check()?;
-            if let Some(channel) = &door
+            // Prima degli ingressi: un programma che ne usa uno perché un servizio è ripartito deve già trovare
+            // l'aspetto giusto.
+            if let Some(look) = &mut desk.look {
+                look.update(&mut self.services, &self.base, has_changed)?;
+            }
+            if let Some(channel) = &desk.display
                 && !self.answer_door(channel)?
             {
-                door = None;
+                desk.display = None;
+            }
+            if let (Some(channel), Some(look)) = (&desk.preferences, &desk.look)
+                && !look.answer_door(&mut self.services, &self.base, channel)?
+            {
+                desk.preferences = None;
             }
             program.log_output();
             if let Some(outcome) = program.outcome() {
+                if let Some(look) = &mut desk.look {
+                    look.close(&mut self.services, &self.base)?;
+                }
                 return Ok(outcome);
             }
             let handles = self.base.devices.manager.handles().into_iter();
             let handles = handles.chain(self.base.volumes.manager.handles());
             let handles = handles.chain(self.services.handles());
-            let handles = handles.chain(door.as_ref().map(|door| &door.0));
-            wait(&handles.chain(program.handles()).collect::<Vec<_>>(), None)?;
+            let doors = [&desk.display, &desk.preferences].into_iter().flatten();
+            let handles = handles.chain(doors.map(|door| &door.0));
+            let handles = handles.chain(program.handles());
+            // Chi attende l'avviso delle preferenze lo consuma: va riconosciuto dalla posizione.
+            let changes = desk.look.as_ref().and_then(Look::changes);
+            let links = changes.is_some().then(|| self.services.look_handles());
+            let handles = handles.chain(links.into_iter().flatten()).chain(changes);
+            let handles: Vec<_> = handles.collect();
+            let ready = wait(&handles, None)?;
+            has_changed = changes.is_some() && ready + 1 == handles.len();
         }
     }
 }

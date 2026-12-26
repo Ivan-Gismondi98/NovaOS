@@ -177,12 +177,17 @@ fn refuse_wrong_requests(services: &Control) {
         let display = open();
         let mut window = window(&display);
         let mut buffer = [0; EVENTS_LENGTH];
-        let mut events = display.receive(&mut buffer, TIMEOUT).unwrap();
-        let Some(EventKind::Configured(configuration)) = events.next().map(|event| event.kind)
-        else {
-            panic!("dimensioni assenti");
+        // Prima delle dimensioni arriva l'aspetto.
+        let configuration = loop {
+            let mut events = display.receive(&mut buffer, TIMEOUT).unwrap();
+            let configured = events.find_map(|event| match event.kind {
+                EventKind::Configured(configuration) => Some(configuration),
+                _ => None,
+            });
+            if let Some(configuration) = configured {
+                break configuration;
+            }
         };
-        drop(events);
         let mut data = window.id().0.to_le_bytes().to_vec();
         data.extend(configuration.number.to_le_bytes());
         send(&display, protocol, 5, &data, handle);

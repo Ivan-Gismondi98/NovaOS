@@ -53,7 +53,7 @@ pub fn run(
     app: &mut dyn Application,
     shown: &mut dyn FnMut(&dyn Application),
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut view = View::new(app.preferences(), options.portable)?;
+    let mut view = View::new(options.portable)?;
     let failed = |error: Error| format!("servizio grafico: {error:?}");
     let mut display = Display(connect().map_err(failed)?);
     let mut window = Window::open(

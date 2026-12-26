@@ -44,6 +44,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `services/nova-accounts`, `services/nova-identity-protocol`, `services/nova-identity` e `services/nova-identity-client`: [utenti e accesso](../services/identita.md);
 - `services/nova-permissions`, `services/nova-permission-engine` e `services/nova-permissions-client`: [permessi delle applicazioni](../services/permessi.md);
 - `services/nova-secrets`, `services/nova-secrets-protocol`, `services/nova-secrets-service` e `services/nova-secrets-client`: [segreti degli utenti](../services/segreti.md);
+- `services/nova-preferences`, `services/nova-preferences-service` e `services/nova-preferences-client`: [preferenze degli utenti](../services/preferenze.md);
 - `storage/nova-vfs` e `storage/nova-filesystem`: interfaccia dei filesystem ed ext4;
 - `storage/nova-file-protocol`, `storage/nova-file-server` e `storage/nova-storage`: protocollo, regole e programma del servizio dei file;
 - `storage/nova-partition`: tabelle delle partizioni;
@@ -185,6 +186,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `finestre-firmware` | Le stesse finestre su uno schermo preparato dal firmware, con il puntatore disegnato dal servizio |
 | `interazione` | Le stesse [finestre](../display/finestre.md) usate con mouse, sola tastiera e schermo tattile: schermo, puntatore ed eventi ricevuti dai programmi |
 | `componenti` | [Componenti](../design/componenti.md) di un'applicazione usati con mouse, sola tastiera e schermo tattile, uno per tema, e dopo un guasto del servizio grafico: la finestra deve coincidere con quella disegnata su Linux |
+| `preferenze` | Due finestre, cornici e sfondo seguono le [preferenze](../services/preferenze.md) dell'utente, anche dopo un guasto del servizio, un riavvio improvviso e il cambio di utente |
 | `interazione-usb` | Le stesse azioni con tastiera e mouse [USB](../drivers/usb.md), senza schermo tattile |
 | `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati; poi le [copie di sicurezza](../storage/copie-di-sicurezza.md), riaperte anche su Linux |
 | `linux` | [Programmi per Linux](../compat/programmi-linux.md), con richieste errate e usi vietati |

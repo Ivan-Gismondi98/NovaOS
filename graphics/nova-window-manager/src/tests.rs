@@ -9,8 +9,9 @@ use core::time::Duration;
 
 use nova_display_protocol::control::{Program as Access, Rights};
 use nova_display_protocol::{
-    Button, Configuration, Cursor, Damage, Denial, EventKind, Image, Images, Layout, MAX_EVENTS,
-    Modifiers, Operation, Phase, Point, Refusal, Request, Scale, Size, Title, WindowId,
+    Appearance, Button, Configuration, Cursor, Damage, Denial, EventKind, Image, Images, Layout,
+    MAX_EVENTS, Modifiers, Motion, Operation, Phase, Point, Refusal, Request, Scale, Size,
+    ThemeName, Title, WindowId,
 };
 
 use crate::*;
@@ -1156,4 +1157,61 @@ fn a_finished_program_does_not_wait_for_the_screen() {
     // Lo schermo è stato scollegato nel frattempo.
     manager.captured(second.client, None, NOW);
     assert_eq!(manager.readers(NOW).count(), 0);
+}
+
+fn appearance(name: &str) -> Appearance {
+    Appearance {
+        theme: ThemeName::new(name).unwrap(),
+        is_dark: false,
+        accent: None,
+        increased_contrast: false,
+        motion: Motion::Full,
+        text_percent: 100,
+    }
+}
+
+#[test]
+fn programs_learn_the_latest_appearance() {
+    let mut manager = manager();
+    let mut early = Program::new(&mut manager);
+    early.read(&mut manager);
+    assert_eq!(early.received, []);
+    // Chi non legge non accumula aspetti.
+    for name in ["cosmic", "pure", "deep-blue", "deep-blue"] {
+        manager.set_style(STYLE, appearance(name));
+    }
+    let latest = EventKind::Styled(appearance("deep-blue"));
+    assert_eq!(early.take(&mut manager, 0), [latest]);
+    // Chi arriva dopo lo riceve prima di ogni altra cosa.
+    let late = Program::new(&mut manager);
+    late.open(&mut manager, 1);
+    assert_eq!(manager.events(late.client)[0].kind, latest);
+    // Lo stesso aspetto non si ripete.
+    manager.set_style(STYLE, appearance("deep-blue"));
+    assert_eq!(early.take(&mut manager, 0), []);
+}
+
+#[test]
+fn a_taller_title_leaves_the_content_in_place() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let before = program.show(&mut manager, 1);
+    program.show(&mut manager, 2);
+    manager.toggle_maximized(program.key(2));
+    program.draw(&mut manager, 2);
+    let taller = Style {
+        title_height: 60,
+        ..STYLE
+    };
+    manager.set_style(taller, appearance("cosmic"));
+    let (configuration, _) = program.draw(&mut manager, 2);
+    manager.compose(NOW);
+    let bounds = |manager: &WindowManager, window| {
+        let window = manager.window(program.key(window)).unwrap();
+        window.content_bounds()
+    };
+    assert_eq!(bounds(&manager, 1), before);
+    // Quella ingrandita riempie ancora lo schermo, meno la barra.
+    assert_eq!(configuration.size, size(1920, 1020));
+    assert_eq!(bounds(&manager, 2), Bounds::new(0, 60, 1920, 1020));
 }

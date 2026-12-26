@@ -8,11 +8,12 @@ use core::time::Duration;
 
 use nova_compositor::style;
 use nova_display_protocol::control::{self, Access, Timing, reply};
+use nova_preferences::{Appearance, Preferences};
 use nova_renderer::VelloEngine;
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_service::{Manager, Resources};
-use nova_theme::{MinuteOfDay, Preferences, ResolvedTheme, ThemeError, themes};
+use nova_theme::{MinuteOfDay, ThemeError};
 use nova_window_manager::WindowManager;
 
 use crate::inputs::Inputs;
@@ -25,6 +26,8 @@ const MAX_CONTROLS: usize = 8;
 const RETRY: Duration = Duration::from_millis(100);
 /// Attesa massima tra due richieste di un driver di input.
 const MAX_RETRY: Duration = Duration::from_secs(2);
+/// Secondi di un giorno.
+const DAY: u64 = 24 * 3600;
 const NOW: Option<Duration> = Some(Duration::ZERO);
 
 /// Motivo per cui il servizio si interrompe. Il gestore lo riavvia.
@@ -50,19 +53,31 @@ impl From<CallError> for Problem {
     }
 }
 
-/// Finché non c'è un'applicazione per le impostazioni vale l'aspetto predefinito.
-fn theme() -> Result<ResolvedTheme, Problem> {
-    let noon = MinuteOfDay::new(12, 0).unwrap_or_else(|| unreachable!());
-    Preferences::default()
-        .resolve(themes::ALL, noon)
-        .map_err(Problem::Theme)
+/// Ora del computer e tempo che manca al prossimo minuto. NOVA OS non conosce ancora il fuso orario. Senza data
+/// vale mezzogiorno.
+fn clock() -> (MinuteOfDay, Duration) {
+    let seconds = nova_rt::date().map_or(12 * 3600, |date| date.as_secs() % DAY);
+    let (hour, minute) = ((seconds / 3600) as u8, (seconds / 60 % 60) as u8);
+    let time = MinuteOfDay::new(hour, minute).unwrap_or_else(|| unreachable!());
+    (time, Duration::from_secs(60 - seconds % 60))
+}
+
+/// Canale di chi avvia i programmi.
+struct Control {
+    channel: Channel,
+    /// Appartiene a chi avvia il sistema, l'unico che stabilisce l'aspetto.
+    is_system: bool,
 }
 
 struct Server {
     manager: Manager,
     windows: WindowManager,
     programs: Programs,
-    controls: Vec<Channel>,
+    controls: Vec<Control>,
+    /// Scelte dell'utente, o quelle iniziali finché non arrivano.
+    preferences: Preferences,
+    /// Quando controllare se l'aspetto automatico cambia.
+    next_style: Option<Duration>,
     screens: Screens,
     inputs: Inputs,
     painter: VelloEngine,
@@ -83,12 +98,16 @@ struct Server {
 pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
     let resources = manager.first_resources()?.ok_or(Problem::Resources)?;
     let [driver, inputs, wallpapers, _] = resources;
-    let theme = theme()?;
+    let preferences = Preferences::default();
+    // I programmi che c'erano già conservano il loro aspetto finché non arriva quello dell'utente.
+    let (theme, _) = preferences.at(clock().0).map_err(Problem::Theme)?;
     let mut server = Server {
         manager,
         windows: WindowManager::new(style(&theme), Vec::new()),
         programs: Programs::default(),
         controls: Vec::new(),
+        preferences,
+        next_style: None,
         screens: Screens::new(Channel(wallpapers.ok_or(Problem::Resources)?), theme)?,
         inputs: Inputs::new()?,
         painter: VelloEngine::new(true),
@@ -126,7 +145,7 @@ impl Server {
             .into_iter()
             .chain(self.screens.handles())
             .chain(self.inputs.handles())
-            .chain(self.controls.iter().map(|control| &control.0))
+            .chain(self.controls.iter().map(|control| &control.channel.0))
             .chain(self.programs.handles())
             .collect();
         let first_input = 1 + self.screens.handles().count();
@@ -142,7 +161,10 @@ impl Server {
         while let Some(new) = self.manager.take_client() {
             // Un canale che ne crea altri spetta solo a chi ha avviato il gestore, non ai servizi.
             if new.name().is_empty() && self.controls.len() < MAX_CONTROLS {
-                self.controls.push(new.channel);
+                self.controls.push(Control {
+                    channel: new.channel,
+                    is_system: true,
+                });
             }
         }
         if let Some(resources) = self.manager.take_resources() {
@@ -162,6 +184,12 @@ impl Server {
         }
         self.screens.check();
         self.answer_controls();
+        if self
+            .next_style
+            .is_some_and(|next_style| nova_rt::now() >= next_style)
+        {
+            self.style(self.preferences);
+        }
         self.is_stale |= self.programs.read(&mut self.windows);
         // Un programma può averne cambiato la forma, o la finestra sotto può essere un'altra.
         self.point()?;
@@ -172,6 +200,21 @@ impl Server {
         self.programs.send_events(&mut self.windows);
         self.request_driver();
         Ok(true)
+    }
+
+    /// Applica delle preferenze a schermi, finestre e programmi. Falso, senza cambiare nulla, se non si può.
+    fn style(&mut self, preferences: Preferences) -> bool {
+        let (time, next_minute) = clock();
+        let Ok((theme, appearance)) = preferences.at(time) else {
+            return false;
+        };
+        self.preferences = preferences;
+        self.next_style =
+            (preferences.appearance == Appearance::Automatic).then(|| nova_rt::now() + next_minute);
+        self.screens.set_theme(theme);
+        self.windows.set_style(style(&theme), appearance);
+        self.is_stale = true;
+        true
     }
 
     /// Fa vedere all'utente chi ha appena letto lo schermo.
@@ -198,6 +241,7 @@ impl Server {
             image,
             events,
             self.next_request,
+            self.next_style,
             self.notice_end,
             self.inputs.next_turn(),
         ]
@@ -268,8 +312,9 @@ impl Server {
     fn answer_controls(&mut self) {
         let mut index = 0;
         while let Some(control) = self.controls.get(index) {
-            let mut data = [0; control::MAX_LENGTH];
-            let access = match control.receive(&mut data, NOW) {
+            let is_system = control.is_system;
+            let mut data = [0; control::MAX_STYLE];
+            let access = match control.channel.receive(&mut data, NOW) {
                 Err(CallError::TimedOut) => {
                     index += 1;
                     continue;
@@ -284,7 +329,34 @@ impl Server {
                         data: &core::mem::take(&mut self.timing).encode(),
                         ..Message::default()
                     };
-                    if control.send(&mut message, NOW).is_err() {
+                    if control.channel.send(&mut message, NOW).is_err() {
+                        self.controls.swap_remove(index);
+                    }
+                    continue;
+                }
+                Ok(received)
+                    if (received.protocol, received.kind)
+                        == (control::PROTOCOL, control::STYLE)
+                        && is_system =>
+                {
+                    let preferences = str::from_utf8(&data[..received.length])
+                        .ok()
+                        .and_then(|text| Preferences::parse(text).ok());
+                    let is_applied = preferences.is_some_and(|preferences| self.style(preferences));
+                    let mut message = Message {
+                        protocol: control::PROTOCOL,
+                        kind: if is_applied {
+                            reply::STYLED
+                        } else {
+                            reply::UNCHANGED
+                        },
+                        ..Message::default()
+                    };
+                    let is_sent = self
+                        .controls
+                        .get(index)
+                        .is_some_and(|control| control.channel.send(&mut message, NOW).is_ok());
+                    if !is_sent {
                         self.controls.swap_remove(index);
                     }
                     continue;
@@ -320,7 +392,7 @@ impl Server {
             let is_sent = self
                 .controls
                 .get(index)
-                .is_some_and(|control| control.send(&mut message, NOW).is_ok());
+                .is_some_and(|control| control.channel.send(&mut message, NOW).is_ok());
             if is_sent {
                 index += 1;
             } else {
@@ -334,7 +406,10 @@ impl Server {
             return None;
         }
         let [channel, far] = Channel::pair().ok()?;
-        self.controls.push(channel);
+        self.controls.push(Control {
+            channel,
+            is_system: false,
+        });
         Some(far)
     }
 }

@@ -1,5 +1,5 @@
 # Utenti, gruppi e password. Il calcolo di una password usa 19 MiB.
 pagine = 6000
 risposta = 45000
-dipendenze = registro segreti
+dipendenze = registro segreti preferenze?
 cartella = scrittura identita

@@ -1,0 +1,143 @@
+//! Porta al servizio grafico le preferenze di chi usa il computer, anche dopo un'interruzione di uno dei due.
+
+use alloc::string::{String, ToString};
+
+use nova_permissions_client::Owner;
+use nova_preferences_client::{Preferences, Request, Settings, answer_door};
+use nova_rt::ipc::{Channel, Handle};
+
+use crate::services::Services;
+use crate::{Base, Problem};
+
+pub(crate) struct Look {
+    owner: Owner,
+    /// Segnalato a ogni cambiamento. Assente se il servizio è stato abbandonato.
+    changes: Option<Handle>,
+    /// Ultime preferenze lette. Restano valide anche se il servizio si interrompe.
+    text: String,
+    /// Collegamenti con cui sono state lette e mostrate.
+    links: [Option<u32>; 2],
+}
+
+/// Vero se manca solo un servizio di cui si può fare a meno.
+fn is_optional(problem: &Problem) -> bool {
+    matches!(
+        problem,
+        Problem::Missing(_) | Problem::Preferences(_) | Problem::Display(_)
+    )
+}
+
+impl Look {
+    /// Un utente inizia a usare il computer. `None` se il sistema non ha il servizio delle preferenze.
+    pub(crate) fn open(
+        services: &mut Services,
+        base: &Base,
+        owner: Owner,
+    ) -> Result<Option<Self>, Problem> {
+        if !services.has_preferences {
+            return Ok(None);
+        }
+        let mut look = Self {
+            owner,
+            changes: None,
+            text: String::new(),
+            links: [None; 2],
+        };
+        look.update(services, base, false)?;
+        Ok(Some(look))
+    }
+
+    pub(crate) fn changes(&self) -> Option<&Handle> {
+        self.changes.as_ref()
+    }
+
+    /// Legge e mostra ciò che è cambiato. `has_changed` indica che l'avviso è stato segnalato.
+    pub(crate) fn update(
+        &mut self,
+        services: &mut Services,
+        base: &Base,
+        has_changed: bool,
+    ) -> Result<(), Problem> {
+        let [shown, read] = services.look_links();
+        let is_new = read.is_none() || read != self.links[1];
+        let mut is_stale = shown.is_none() || shown != self.links[0];
+        if is_new || has_changed {
+            match self.read(services, base, is_new) {
+                Ok(text) => {
+                    is_stale |= text != self.text;
+                    self.text = text;
+                }
+                Err(problem) if is_optional(&problem) => {
+                    log!("Preferenze non lette: {problem:?}");
+                }
+                Err(problem) => return Err(problem),
+            }
+        }
+        if is_stale && services.has_display && !self.text.is_empty() {
+            show(services, base, &self.text)?;
+        }
+        self.links = services.look_links();
+        Ok(())
+    }
+
+    fn read(
+        &mut self,
+        services: &mut Services,
+        base: &Base,
+        is_new: bool,
+    ) -> Result<String, Problem> {
+        if is_new {
+            self.changes = None;
+            services.ask_preferences(base, &Request::Begin(self.owner))?;
+            // Prima di leggere: un cambiamento nel frattempo non va perso.
+            (_, self.changes) = services.ask_preferences(base, &Request::Watch)?;
+        }
+        let (text, _) = services.ask_preferences(base, &Request::ReadOf(self.owner))?;
+        Ok(text)
+    }
+
+    /// Risponde alla sessione, se ha chiesto un canale. Falso se non può più farlo.
+    pub(crate) fn answer_door(
+        &self,
+        services: &mut Services,
+        base: &Base,
+        door: &Channel,
+    ) -> Result<bool, Problem> {
+        let mut failure = None;
+        let is_open = answer_door(door, || {
+            match services.ask_preferences(base, &Request::Share(self.owner)) {
+                Ok((_, channel)) => channel.map(|channel| Settings(Channel(channel))),
+                Err(problem) if is_optional(&problem) => None,
+                Err(problem) => {
+                    failure = Some(problem);
+                    None
+                }
+            }
+        });
+        failure.map_or(Ok(is_open), Err)
+    }
+
+    /// Chi userà il computer dopo non deve trovare l'aspetto scelto da un altro.
+    pub(crate) fn close(&mut self, services: &mut Services, base: &Base) -> Result<(), Problem> {
+        let initial = Preferences::default().to_string();
+        if services.has_display && !self.text.is_empty() && self.text != initial {
+            show(services, base, &initial)?;
+        }
+        Ok(())
+    }
+}
+
+fn show(services: &mut Services, base: &Base, text: &str) -> Result<(), Problem> {
+    match services.style(base, text) {
+        Ok(true) => Ok(()),
+        Ok(false) => {
+            log!("Aspetto non applicato");
+            Ok(())
+        }
+        Err(problem) if is_optional(&problem) => {
+            log!("Servizio grafico non disponibile: {problem:?}");
+            Ok(())
+        }
+        Err(problem) => Err(problem),
+    }
+}

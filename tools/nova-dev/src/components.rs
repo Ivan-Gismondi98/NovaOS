@@ -18,6 +18,8 @@ use crate::{Error, volume};
 const CORNER: u32 = 16;
 /// Pausa tra due movimenti di un dito, come su uno schermo vero.
 const STEP: Duration = Duration::from_millis(20);
+/// Pausa tra due tasti: la tastiera virtuale scarta quelli che il driver non ha ancora fatto in tempo a leggere.
+const KEY_STEP: Duration = Duration::from_millis(10);
 
 fn expected(directory: &Path) -> PathBuf {
     directory.join("componenti")
@@ -68,7 +70,10 @@ fn run(
             user.button("wheel-down", true)?;
             user.button("wheel-down", false)
         }
-        ["tasti", keys @ ..] => user.keys(keys),
+        ["tasti", keys @ ..] => {
+            thread::sleep(KEY_STEP);
+            user.keys(keys)
+        }
         ["dito-giu", x, y] => user.fingers("begin", 1, Some((x.parse()?, y.parse()?))),
         ["dito", x, y] => {
             thread::sleep(STEP);

@@ -125,4 +125,4 @@ Lo scenario è stato ripetuto 60 volte. Le ripetizioni hanno trovato due difetti
 - I canali creati per i client contano tra i 256 oggetti del gestore finché restano aperti: un servizio che ne apre molti può impedire agli altri di collegarsi.
 - Un servizio non ha limiti per l'uso del disco.
 - Le dichiarazioni e i programmi non sono firmati.
-- La sessione riceve soltanto i canali di [identità](identita.md), [permessi](permessi.md) e [segreti](segreti.md) quello verso la [rete](../network/servizio-di-rete.md) e quello del [servizio grafico](../display/finestre.md#collegamento); un'applicazione solo quelli dei propri segreti, dell'audio, delle finestre e, con il permesso, della rete.
+- La sessione riceve soltanto i canali di [identità](identita.md), [permessi](permessi.md) e [segreti](segreti.md), quello verso la [rete](../network/servizio-di-rete.md) e quello del [servizio grafico](../display/finestre.md#collegamento) e un ingresso alle proprie [preferenze](preferenze.md); un'applicazione solo quelli dei propri segreti, dell'audio, delle finestre e, con il permesso, della rete.

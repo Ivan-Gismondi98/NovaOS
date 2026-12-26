@@ -116,7 +116,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "volumi" => check_volumes(info),
         "sistema" => check_system(info),
         "identita" | "finestre" | "interazione" | "interazione-usb" | "riservatezza"
-        | "due-schermi" | "schermo-riserva" | "tempi-finestre" | "componenti"
+        | "due-schermi" | "schermo-riserva" | "tempi-finestre" | "componenti" | "preferenze"
         | "finestre-firmware" | "permessi" | "pacchetti" | "applicazioni" | "archivio"
         | "supporto" | "recupero" | "riparazione" | "installazione" | "installazione-nvme"
         | "versione-nuova" | "versione-errata" | "aggiornamento" | "linux-pacchetti"

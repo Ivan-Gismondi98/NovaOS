@@ -14,6 +14,10 @@ impl MinuteOfDay {
             None
         }
     }
+
+    pub const fn minutes(self) -> u16 {
+        self.0
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +44,10 @@ impl TextScale {
         } else {
             None
         }
+    }
+
+    pub const fn percent(self) -> u16 {
+        self.0
     }
 
     pub fn factor(self) -> f32 {

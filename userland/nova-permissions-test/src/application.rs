@@ -24,10 +24,11 @@ pub(crate) fn run(documents: &str, network: &str, microphone: &str, sounds: &str
         "/permessi",
         "/identita",
         "/segreti",
+        "/preferenze",
     ] {
         denied(path);
     }
-    for name in ["identita", "permessi", "registro", "sistema"] {
+    for name in ["identita", "permessi", "preferenze", "registro", "sistema"] {
         assert!(take_service(name).is_none(), "servizio {name} ricevuto");
     }
     assert_eq!(std::env::vars_os().count(), 0, "variabili ricevute");

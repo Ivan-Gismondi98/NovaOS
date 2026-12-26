@@ -9,9 +9,10 @@ use std::time::Duration;
 use nova_display_protocol::{
     Button, Configuration, EventKind, Modifiers, Phase, Point as Position, Scale, Size,
 };
+use nova_ui::View;
 use nova_ui::core::{Point, Rect, WidgetId};
-use nova_ui::{Application, View};
 
+use crate::choices::Choices;
 use crate::{SIZE, Shopping};
 
 pub type Outcome<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -50,6 +51,9 @@ pub struct Script {
     device: Option<Device>,
     /// Dall'ultima immagine non ci sono state altre azioni.
     has_looked: bool,
+    choices: Choices,
+    /// L'aspetto è cambiato e non è ancora stato guardato.
+    is_restyled: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,9 +64,11 @@ enum Device {
 }
 
 impl Script {
-    pub fn new(app: Shopping) -> Outcome<Self> {
+    pub fn new() -> Outcome<Self> {
+        let choices = Choices::default();
+        let app = Shopping::new(choices.ask())?;
         let size = Size::new(SIZE.0, SIZE.1).ok_or("dimensioni della finestra")?;
-        let view = View::new(app.preferences(), true)?;
+        let view = View::new(true)?;
         let (x, y) = ORIGIN;
         let mut script = Self {
             app,
@@ -72,6 +78,8 @@ impl Script {
             pointer: Point::default(),
             device: None,
             has_looked: false,
+            choices,
+            is_restyled: false,
         };
         script.open(size);
         Ok(script)
@@ -97,6 +105,22 @@ impl Script {
 
     fn event(&mut self, event: EventKind) {
         self.view.handle(&mut self.app, event);
+        self.follow();
+    }
+
+    /// Fa arrivare all'applicazione l'aspetto che ha chiesto.
+    fn follow(&mut self) {
+        if let Some(event) = self.choices.answer() {
+            self.view.handle(&mut self.app, event);
+            self.is_restyled = true;
+        }
+    }
+
+    /// L'utente ha già scelto questo aspetto.
+    pub fn choose(&mut self, text: &str) {
+        self.choices.ask()(text);
+        self.follow();
+        self.is_restyled = false;
     }
 
     /// Gli eventi di dispositivi diversi possono arrivare in un altro ordine: prima di cambiare dispositivo si
@@ -108,6 +132,10 @@ impl Script {
             .is_some_and(|last| last != device);
         if is_other && !self.has_looked {
             self.look(&format!("passaggio-{}", self.images.len()))?;
+        }
+        // Il nuovo aspetto passa dai servizi: un'azione può arrivare prima, e le misure cambiano.
+        if std::mem::take(&mut self.is_restyled) && !self.has_looked {
+            self.look(&format!("aspetto-{}", self.images.len()))?;
         }
         self.has_looked = false;
         Ok(())
@@ -325,6 +353,7 @@ impl Script {
         self.images.push((name.into(), image.frame().to_vec()));
         self.line(format_args!("guarda {name}"));
         self.has_looked = true;
+        self.is_restyled = false;
         Ok(())
     }
 

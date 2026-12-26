@@ -128,6 +128,35 @@ impl Control {
         receive_channel(&self.0, timeout)
     }
 
+    /// Chiede l'aspetto descritto da queste preferenze. Solo chi avvia il sistema può farlo.
+    pub fn request_style(
+        &self,
+        preferences: &str,
+        timeout: Option<Duration>,
+    ) -> Result<(), CallError> {
+        let mut message = Message {
+            protocol: control::PROTOCOL,
+            kind: control::STYLE,
+            data: preferences.as_bytes(),
+            ..Message::default()
+        };
+        self.0.send(&mut message, timeout)
+    }
+
+    /// Esito di [`Self::request_style`]. Falso se l'aspetto non si può applicare. L'errore esterno riguarda il
+    /// canale verso il servizio.
+    pub fn receive_style(
+        &self,
+        timeout: Option<Duration>,
+    ) -> Result<Result<bool, Error>, CallError> {
+        let received = self.0.receive(&mut [], timeout)?;
+        Ok(match (received.protocol, received.kind) {
+            (control::PROTOCOL, reply::STYLED) => Ok(true),
+            (control::PROTOCOL, reply::UNCHANGED) => Ok(false),
+            _ => Err(Error::Closed),
+        })
+    }
+
     /// Tempi delle immagini mostrate dalla richiesta precedente.
     pub fn measure(&self) -> Result<Timing, Error> {
         let mut message = Message {

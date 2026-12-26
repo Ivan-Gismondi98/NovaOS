@@ -3,16 +3,19 @@
 
 #![forbid(unsafe_code)]
 
+pub mod choices;
 pub mod script;
+#[cfg(target_os = "nova")]
+pub mod settings;
+pub mod steps;
 pub mod tour;
 
 use nova_display_protocol::Modifiers;
+use nova_preferences::Preferences;
 use nova_ui::core::{
     Action, Align, ButtonStyle, Layer, Length, Node, Rect, Surface, TextEdit, TextRole, WidgetId,
 };
-use nova_ui::theme::{
-    Appearance, Mode, Preferences, ResolvedTheme, TextScale, ThemeId, base, themes,
-};
+use nova_ui::theme::{Mode, ResolvedTheme, ThemeError, base, themes};
 use nova_ui::{Application, Shortcut};
 
 pub const TITLE: &str = "Spesa";
@@ -76,9 +79,13 @@ enum Open {
     Question,
 }
 
-#[derive(Debug)]
+/// Riceve le scelte dell'utente sull'aspetto, nel formato del servizio delle preferenze.
+pub type Ask = Box<dyn FnMut(&str)>;
+
 pub struct Shopping {
-    preferences: Preferences,
+    /// Aspetto del sistema.
+    theme: ResolvedTheme,
+    ask: Ask,
     items: Vec<String>,
     selected: Option<usize>,
     name: TextEdit,
@@ -87,21 +94,21 @@ pub struct Shopping {
     open: Open,
 }
 
-impl Default for Shopping {
-    fn default() -> Self {
-        Self {
-            preferences: Preferences::default(),
+impl Shopping {
+    /// L'applicazione non cambia da sola il proprio aspetto: lo chiede con `ask`, e mostra quello che arriva.
+    pub fn new(ask: Ask) -> Result<Self, ThemeError> {
+        Ok(Self {
+            theme: choices::theme(&Preferences::default())?.0,
+            ask,
             items: ITEMS.map(String::from).to_vec(),
             selected: None,
             name: TextEdit::default(),
             error: None,
             scroll: 0.0,
             open: Open::Nothing,
-        }
+        })
     }
-}
 
-impl Shopping {
     pub fn items(&self) -> &[String] {
         &self.items
     }
@@ -110,15 +117,12 @@ impl Shopping {
         self.items.get(self.selected?).map(String::as_str)
     }
 
-    pub fn theme(&self) -> ThemeId {
-        match self.preferences.appearance {
-            Appearance::Dark => self.preferences.dark_theme,
-            _ => self.preferences.light_theme,
-        }
+    pub fn theme(&self) -> &ResolvedTheme {
+        &self.theme
     }
 
     fn theme_index(&self) -> usize {
-        let id = self.theme();
+        let id = self.theme.theme.id;
         themes::ALL
             .iter()
             .position(|theme| theme.id == id)
@@ -129,16 +133,11 @@ impl Shopping {
         let Some(theme) = themes::ALL.get(index) else {
             return;
         };
-        match theme.mode {
-            Mode::Light => {
-                self.preferences.light_theme = theme.id;
-                self.preferences.appearance = Appearance::Light;
-            }
-            Mode::Dark => {
-                self.preferences.dark_theme = theme.id;
-                self.preferences.appearance = Appearance::Dark;
-            }
-        }
+        let mode = match theme.mode {
+            Mode::Light => "chiaro",
+            Mode::Dark => "scuro",
+        };
+        (self.ask)(&format!("tema-{mode} = {}\naspetto = {mode}\n", theme.id.0));
     }
 
     fn add(&mut self) {
@@ -193,10 +192,10 @@ impl Shopping {
             };
             Node::nav_item(THEME.item(index as u32), icon, theme.name, index == chosen)
         }));
-        let scale = self.preferences.text_scale.factor();
+        let scale = self.theme.text_scale.factor();
         nodes.extend([
             Node::separator(),
-            Node::switch(CONTRAST, "Contrasto", self.preferences.increased_contrast),
+            Node::switch(CONTRAST, "Contrasto", self.theme.increased_contrast),
             Node::text("Dimensione del testo", TextRole::Caption).secondary(),
             Node::slider(TEXT_SIZE, "Dimensione del testo", scale - 1.0)
                 .value_text(format!("{:.0}%", scale * 100.0)),
@@ -258,7 +257,7 @@ impl Shopping {
         ])
         .padding(6.0)
         .surface(Surface::Panel);
-        let width = 240.0 * self.preferences.text_scale.factor();
+        let width = 240.0 * self.theme.text_scale.factor();
         Layer::menu(MENU, "Azioni", ACTIONS, width, items)
     }
 
@@ -277,14 +276,14 @@ impl Shopping {
         .padding(base::SPACE_4)
         .gap(base::SPACE_3)
         .surface(Surface::Panel);
-        let width = 340.0 * self.preferences.text_scale.factor();
+        let width = 340.0 * self.theme.text_scale.factor();
         Layer::dialog(QUESTION, "Conferma", width, content)
     }
 }
 
 impl Application for Shopping {
-    fn preferences(&self) -> Preferences {
-        self.preferences
+    fn restyled(&mut self, theme: &ResolvedTheme) {
+        self.theme = *theme;
     }
 
     fn layers(&self, _: &ResolvedTheme, width: f32, height: f32) -> Vec<Layer> {
@@ -309,7 +308,12 @@ impl Application for Shopping {
                 };
                 match id {
                     CONTRAST => {
-                        self.preferences.increased_contrast ^= true;
+                        let value = if self.theme.increased_contrast {
+                            "normale"
+                        } else {
+                            "aumentato"
+                        };
+                        (self.ask)(&format!("contrasto = {value}\n"));
                     }
                     ADD => self.add(),
                     DUPLICATE => self.duplicate(),
@@ -331,9 +335,7 @@ impl Application for Shopping {
             Action::SetValue(TEXT_SIZE, value) => {
                 // Passi del 5%.
                 let percent = 100 + 5 * (value * 20.0).round() as u16;
-                if let Some(scale) = TextScale::from_percent(percent) {
-                    self.preferences.text_scale = scale;
-                }
+                (self.ask)(&format!("testo = {percent}%\n"));
             }
             Action::Edit(NAME, command) => {
                 self.name.apply(command);

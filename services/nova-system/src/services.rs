@@ -15,6 +15,10 @@ use nova_package_client::{
     Error as PackageError, Packages, Reply as PackageReply, Request as PackageRequest,
 };
 use nova_permissions_client::{Error as PermissionError, Permissions};
+use nova_preferences_client::{
+    Error as PreferencesError, MAX_TEXT, Reply as PreferencesReply, Request as PreferencesRequest,
+    Settings,
+};
 use nova_program::files::{Access, Folder, Kind, Options, Position, entries};
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::process::{Outcome as ProcessOutcome, Priority};
@@ -72,6 +76,7 @@ enum Target {
     Audio,
     Sounds,
     Display,
+    Preferences,
 }
 
 impl Target {
@@ -89,6 +94,7 @@ impl Target {
             Self::Audio => nova_audio_client::SERVICE,
             Self::Sounds => nova_system_sounds_client::SERVICE,
             Self::Display => nova_display_client::SERVICE,
+            Self::Preferences => nova_preferences_client::SERVICE,
         }
     }
 }
@@ -346,6 +352,62 @@ impl Remote for Control {
     }
 }
 
+/// Il servizio grafico, per stabilirne l'aspetto.
+struct Style(Control);
+
+impl Remote for Style {
+    const TARGET: Target = Target::Display;
+    /// Preferenze dell'utente.
+    type Request<'a> = &'a str;
+    /// Falso se il servizio non le può applicare.
+    type Reply = bool;
+
+    fn new(channel: Channel) -> Self {
+        Self(Control(channel))
+    }
+
+    fn into_channel(self) -> Channel {
+        self.0.0
+    }
+
+    fn send(&self, preferences: &&str) -> Result<(), Problem> {
+        Ok(self.0.request_style(preferences, NOW)?)
+    }
+
+    fn receive(&self) -> Result<bool, Problem> {
+        self.0.receive_style(NOW)?.map_err(Problem::Display)
+    }
+}
+
+impl Remote for Settings {
+    const TARGET: Target = Target::Preferences;
+    type Request<'a> = PreferencesRequest<'a>;
+    /// Testo, vuoto se la risposta non ne ha uno, e handle.
+    type Reply = (String, Option<Handle>);
+
+    fn new(channel: Channel) -> Self {
+        Self(channel)
+    }
+
+    fn into_channel(self) -> Channel {
+        self.0
+    }
+
+    fn send(&self, request: &Self::Request<'_>) -> Result<(), Problem> {
+        Ok(Self::send(self, request, NOW)?)
+    }
+
+    fn receive(&self) -> Result<Self::Reply, Problem> {
+        let mut buffer = [0; MAX_TEXT];
+        let (reply, handle) = Self::receive(self, &mut buffer, NOW)?;
+        let text = match reply {
+            PreferencesReply::Text(text) => text,
+            _ => "",
+        };
+        Ok((text.into(), handle))
+    }
+}
+
 /// Errore del kernel nel collegamento, distinto dai rifiuti del servizio.
 fn call_error(problem: &Problem) -> Option<CallError> {
     match problem {
@@ -355,6 +417,7 @@ fn call_error(problem: &Problem) -> Option<CallError> {
         | Problem::Packages(PackageError::Call(error))
         | Problem::Sounds(SoundError::Call(error))
         | Problem::Updates(UpdateError::Call(error))
+        | Problem::Preferences(PreferencesError::Call(error))
         | Problem::Call(error) => Some(*error),
         _ => None,
     }
@@ -375,6 +438,7 @@ pub(crate) struct Services {
     has_network: bool,
     has_audio: bool,
     pub(crate) has_display: bool,
+    pub(crate) has_preferences: bool,
     pub(crate) audit: Audit,
     pub(crate) signals: Signals,
     cable: Cable,
@@ -389,6 +453,10 @@ pub(crate) struct Services {
     audio: Link,
     sounds: Link,
     display: Link,
+    preferences: Link,
+    /// Risposte del gestore per i due collegamenti di cui conta sapere quando cambiano.
+    display_answers: u32,
+    preferences_answers: u32,
     /// Richieste di collegamento a cui il gestore deve ancora rispondere, in ordine.
     connecting: VecDeque<Target>,
     /// Pagine tolte al resto del sistema.
@@ -453,6 +521,7 @@ impl Services {
             has_network: false,
             has_audio: false,
             has_display: false,
+            has_preferences: false,
             audit,
             signals: Signals::new(),
             cable: Cable::new(),
@@ -465,6 +534,9 @@ impl Services {
             audio: Link::Closed,
             sounds: Link::Closed,
             display: Link::Closed,
+            preferences: Link::Closed,
+            display_answers: 0,
+            preferences_answers: 0,
             report,
             connecting: VecDeque::new(),
             pages,
@@ -509,6 +581,7 @@ impl Services {
         }
         self.has_audio |= name == nova_audio_client::SERVICE;
         self.has_display |= name == nova_display_client::SERVICE;
+        self.has_preferences |= name == nova_preferences_client::SERVICE;
         self.needs.push(Needs {
             service: name.into(),
             devices: declaration.devices.clone(),
@@ -530,6 +603,34 @@ impl Services {
             .chain(self.audit.handle())
             .chain(self.signals.handle())
             .chain(self.cable.handle())
+    }
+
+    /// Collegamenti che avvisano, chiudendosi, che un servizio si è interrotto.
+    pub(crate) fn look_handles(&self) -> impl Iterator<Item = &Handle> {
+        [&self.display, &self.preferences]
+            .into_iter()
+            .filter_map(|link| match link {
+                Link::Open(channel) => Some(&channel.0),
+                _ => None,
+            })
+    }
+
+    /// Collegamento attuale al servizio grafico e a quello delle preferenze. Un numero diverso da quello
+    /// precedente, o nessuno, indica un servizio che non sa ciò che era stato detto all'altro. Va chiamata solo
+    /// quando non si attende una risposta.
+    pub(crate) fn look_links(&mut self) -> [Option<u32>; 2] {
+        let links = [
+            (&mut self.display, self.display_answers),
+            (&mut self.preferences, self.preferences_answers),
+        ];
+        links.map(|(link, answers)| {
+            if let Link::Open(channel) = link
+                && channel.receive(&mut [], NOW).err() != Some(CallError::TimedOut)
+            {
+                *link = Link::Closed;
+            }
+            (!matches!(link, Link::Closed)).then_some(answers)
+        })
     }
 
     /// Risponde al gestore e fa avanzare il registro, senza attendere.
@@ -563,6 +664,11 @@ impl Services {
                         Target::Signals => self.signals.connected(channel),
                         Target::Cable => self.cable.connected(channel),
                         target => {
+                            match target {
+                                Target::Display => self.display_answers += 1,
+                                Target::Preferences => self.preferences_answers += 1,
+                                _ => {}
+                            }
                             *self.link(target) = channel.map_or(Link::Unavailable, Link::Open);
                         }
                     }
@@ -598,6 +704,7 @@ impl Services {
             Target::Audio => &mut self.audio,
             Target::Sounds => &mut self.sounds,
             Target::Display => &mut self.display,
+            Target::Preferences => &mut self.preferences,
             Target::Audit | Target::Signals | Target::Cable | Target::Identity => {
                 &mut self.identity
             }
@@ -695,6 +802,19 @@ impl Services {
             return Ok(None);
         }
         self.open_optional(base)
+    }
+
+    /// Stabilisce l'aspetto di finestre e programmi.
+    pub(crate) fn style(&mut self, base: &Base, preferences: &str) -> Result<bool, Problem> {
+        self.ask::<Style>(base, &preferences)
+    }
+
+    pub(crate) fn ask_preferences(
+        &mut self,
+        base: &Base,
+        request: &PreferencesRequest<'_>,
+    ) -> Result<(String, Option<Handle>), Problem> {
+        self.ask::<Settings>(base, request)
     }
 
     /// Canale per una sessione verso un servizio facoltativo.

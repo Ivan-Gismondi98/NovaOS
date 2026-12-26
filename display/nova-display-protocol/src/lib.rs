@@ -36,8 +36,8 @@ mod request;
 mod title;
 
 pub use event::{
-    Button, Configuration, Denial, Event, EventKind, MAX_EVENTS, Modifiers, Operation, Phase,
-    Refusal, decode_events, encode_events,
+    Appearance, Button, Configuration, Denial, Event, EventKind, MAX_EVENTS, Modifiers, Motion,
+    Operation, Phase, Refusal, ThemeName, decode_events, encode_events,
 };
 pub use geometry::{Area, MAX_SIDE, Point, Scale, Size};
 pub use image::{Image, Images, Layout, NotDrawable, PIXEL_LENGTH};
