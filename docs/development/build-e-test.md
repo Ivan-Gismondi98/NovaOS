@@ -44,9 +44,11 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `storage/nova-vfs` e `storage/nova-filesystem`: interfaccia dei filesystem ed ext4;
 - `storage/nova-file-protocol`, `storage/nova-file-server` e `storage/nova-storage`: protocollo, regole e programma del servizio dei file;
 - `storage/nova-partition`: tabelle delle partizioni;
+- `storage/nova-backup` e `userland/nova-backup-test`: [copie di sicurezza](../storage/copie-di-sicurezza.md) e programma di prova;
 - `boot/nova-boot-protocol`: dati che il loader consegna al kernel e loro validazione;
 - `boot/nova-system-image` e `services/nova-update-protocol`: immagini firmate del sistema e loro installazione;
 - `boot/nova-boot-slots` e `boot/nova-boot-selector`: scelta della [versione del sistema](../boot/versioni-del-sistema.md);
+- `boot/nova-install-plan`: [piano di installazione](../boot/installazione.md);
 - `boot/nova-uefi-app`: programma UEFI di prova della Fase 1, utile per verificare il firmware;
 - `tools/nova-dev`: strumento che esegue controlli, build, test, creazione dell'immagine e avvio della VM.
 
@@ -161,7 +163,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `riservatezza` | Permessi per [appunti e immagini dello schermo](../display/finestre.md#appunti-e-immagini-dello-schermo), poi guasti di driver e servizio grafico: le finestre tornano e si possono usare |
 | `finestre-firmware` | Le stesse finestre su uno schermo preparato dal firmware, con il puntatore disegnato dal servizio |
 | `interazione` | Le stesse [finestre](../display/finestre.md) usate con mouse, sola tastiera e schermo tattile: schermo, puntatore ed eventi ricevuti dai programmi |
-| `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati |
+| `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati; poi le [copie di sicurezza](../storage/copie-di-sicurezza.md), riaperte anche su Linux |
 | `linux` | [Programmi per Linux](../compat/programmi-linux.md), con richieste errate e usi vietati |
 | `linux-comandi`, `linux-strumenti` | [Programmi di Ubuntu](../compat/programmi-provati.md), da `ls` a `git` e `python` |
 | `linux-dinamico` | Lo stesso programma, con le librerie dinamiche di Ubuntu |

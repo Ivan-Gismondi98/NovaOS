@@ -97,6 +97,8 @@ pub enum Error<E> {
     Unsupported,
     /// Le partizioni chieste non stanno nel disco o si sovrappongono.
     Layout,
+    /// La tabella non è più quella letta in precedenza.
+    Changed,
 }
 
 /// Legge le partizioni di un disco di `sectors` settori.
@@ -226,10 +228,7 @@ pub fn create<E>(
         let mut sector = [0; SECTOR];
         for (partition, entry) in slots.iter().zip(sector.as_chunks_mut::<ENTRY>().0) {
             if let Some(partition) = partition {
-                entry[..16].copy_from_slice(&partition.kind.0);
-                entry[16..32].copy_from_slice(&partition.id.0);
-                entry[32..40].copy_from_slice(&partition.first.to_le_bytes());
-                entry[40..48].copy_from_slice(&partition.last().to_le_bytes());
+                write_entry(entry, partition);
             }
         }
         checksum = crc32(checksum, &sector);
@@ -263,6 +262,85 @@ pub fn create<E>(
         write(position, &header).map_err(Error::Disk)?;
     }
     write(0, &protective_record(sectors)).map_err(Error::Disk)
+}
+
+/// Aggiunge partizioni a una tabella esistente. Le altre restano identiche, con nomi e attributi, e ogni
+/// interruzione lascia valida almeno una delle due copie: quella precedente o quella nuova.
+///
+/// `expected` è la tabella letta in precedenza: se intanto è cambiata, o la prima copia è danneggiata, non
+/// si scrive nulla.
+pub fn add<E>(
+    sectors: u64,
+    expected: &Table,
+    partitions: &[Partition],
+    mut read: impl FnMut(u64, &mut Sector) -> Result<(), E>,
+    mut write: impl FnMut(u64, &Sector) -> Result<(), E>,
+) -> Result<(), Error<E>> {
+    let table = self::read(sectors, &mut read)?;
+    // Con la prima copia danneggiata un'interruzione potrebbe rovinare anche la seconda.
+    if table.from_backup || table != *expected {
+        return Err(Error::Changed);
+    }
+    let last = sectors.checked_sub(1).ok_or(Error::Unsupported)?;
+    let mut first = [0; SECTOR];
+    read(1, &mut first).map_err(Error::Disk)?;
+    let [backup, start, end, here] = [32, 40, 48, 72].map(|offset| read_u64(&first, offset));
+    let there = last.checked_sub(ENTRY_SECTORS).ok_or(Error::Unsupported)?;
+    // Se il disco è stato ingrandito la seconda copia va prima spostata alla fine.
+    if backup != last || end >= there {
+        return Err(Error::Unsupported);
+    }
+    let mut second = first;
+    for (offset, value) in [(24, last), (32, 1), (72, there)] {
+        second[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+    }
+
+    let mut slots = table.partitions;
+    for partition in partitions {
+        let is_inside = partition.sectors > 0
+            && partition.first >= start
+            && end
+                .checked_sub(partition.first)
+                .is_some_and(|room| partition.sectors - 1 <= room);
+        let slot = slots.iter_mut().find(|slot| slot.is_none() && is_inside);
+        *slot.ok_or(Error::Layout)? = Some(*partition);
+    }
+    if overlap(&slots) {
+        return Err(Error::Layout);
+    }
+
+    // Prima la seconda copia, poi quella usata di solito.
+    for (position, entries, mut header) in [(last, there, second), (1, here, first)] {
+        let mut checksum = 0;
+        let pairs = slots.chunks(ENTRIES_PER_SECTOR);
+        let pairs = pairs.zip(table.partitions.chunks(ENTRIES_PER_SECTOR));
+        for (index, (new, old)) in (0..).zip(pairs) {
+            let mut sector = [0; SECTOR];
+            read(here + index, &mut sector).map_err(Error::Disk)?;
+            for ((new, old), entry) in new.iter().zip(old).zip(sector.as_chunks_mut::<ENTRY>().0) {
+                if let (Some(partition), None) = (new, old) {
+                    entry.fill(0);
+                    write_entry(entry, partition);
+                }
+            }
+            checksum = crc32(checksum, &sector);
+            write(entries + index, &sector).map_err(Error::Disk)?;
+        }
+        header[88..92].copy_from_slice(&checksum.to_le_bytes());
+        header[16..20].fill(0);
+        let length = read_u32(&header, 12) as usize;
+        let checksum = crc32(0, &header[..length]);
+        header[16..20].copy_from_slice(&checksum.to_le_bytes());
+        write(position, &header).map_err(Error::Disk)?;
+    }
+    Ok(())
+}
+
+fn write_entry(entry: &mut [u8; ENTRY], partition: &Partition) {
+    entry[..16].copy_from_slice(&partition.kind.0);
+    entry[16..32].copy_from_slice(&partition.id.0);
+    entry[32..40].copy_from_slice(&partition.first.to_le_bytes());
+    entry[40..48].copy_from_slice(&partition.last().to_le_bytes());
 }
 
 /// Tabella nel formato precedente, che segnala il disco come occupato a chi non conosce GPT.

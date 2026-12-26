@@ -1,4 +1,5 @@
 extern crate std;
+use core::cell::RefCell;
 use core::convert::Infallible;
 use std::collections::BTreeMap;
 use std::vec::Vec;
@@ -190,6 +191,132 @@ fn created_tables_are_read_back() {
     }
     assert_eq!(create_disk(67, &[]), Err(Error::Unsupported));
     assert!(create_disk(68, &[]).is_ok());
+}
+
+/// Aggiunge partizioni e si ferma dopo `limit` scritture.
+fn add_to(disk: &mut Disk, partitions: &[Partition], limit: usize) -> Result<(), Error<()>> {
+    let expected = read_disk(disk).unwrap();
+    let disk = RefCell::new(disk);
+    let mut count = 0;
+    add(
+        SECTORS,
+        &expected,
+        partitions,
+        |position, target| {
+            let disk = disk.borrow();
+            *target = disk.get(&position).copied().unwrap_or([0; SECTOR]);
+            Ok(())
+        },
+        |position, source| {
+            if count == limit {
+                return Err(());
+            }
+            count += 1;
+            disk.borrow_mut().insert(position, *source);
+            Ok(())
+        },
+    )
+}
+
+const ADDED: [Partition; 2] = [
+    Partition {
+        kind: LINUX_DATA,
+        id: Guid::new(0xaaaaaaaa_0000_0000_0000_000000000003),
+        first: 6144,
+        sectors: 2048,
+    },
+    Partition {
+        kind: LINUX_DATA,
+        id: Guid::new(0xaaaaaaaa_0000_0000_0000_000000000004),
+        first: 24576,
+        sectors: 1024,
+    },
+];
+
+#[test]
+fn added_partitions_leave_the_others_untouched() {
+    let mut disk = foreign_disk();
+    add_to(&mut disk, &ADDED, usize::MAX).unwrap();
+    for from_backup in [false, true] {
+        let table = read_disk(&disk).unwrap();
+        assert_eq!(table.from_backup, from_backup);
+        let found: Vec<_> = table.partitions.iter().flatten().copied().collect();
+        assert_eq!(found, [BOOT, DATA, ADDED[0], ADDED[1]]);
+        // Anche nomi e identificatore del disco.
+        assert_eq!(disk[&2][..256], sector(ENTRIES)[..256]);
+        assert_eq!(disk[&2], disk[&(SECTORS - 33)]);
+        disk.get_mut(&1).unwrap()[57] ^= 1;
+    }
+    disk.get_mut(&1).unwrap()[57] ^= 1;
+    assert!(!disk.contains_key(&0));
+}
+
+#[test]
+fn interrupted_additions_leave_a_valid_table() {
+    let old = read_disk(&foreign_disk()).unwrap();
+    let mut complete = foreign_disk();
+    add_to(&mut complete, &ADDED, usize::MAX).unwrap();
+    let new = read_disk(&complete).unwrap();
+    let mut results = [0; 2];
+    for limit in 0..2 * (ENTRY_SECTORS as usize + 1) {
+        let mut disk = foreign_disk();
+        assert_eq!(add_to(&mut disk, &ADDED, limit), Err(Error::Disk(())));
+        let table = read_disk(&disk).unwrap();
+        let is_new = table.partitions == new.partitions;
+        assert!(is_new || table.partitions == old.partitions, "{limit}");
+        results[usize::from(is_new)] += 1;
+        // Si può riprovare, se la prima copia è ancora quella vecchia.
+        if !is_new {
+            add_to(&mut disk, &ADDED, usize::MAX).unwrap();
+            assert_eq!(read_disk(&disk).unwrap(), new);
+        }
+    }
+    assert!(results[0] > 0 && results[1] > 0, "{results:?}");
+}
+
+#[test]
+fn wrong_additions_write_nothing() {
+    let moved = |first, sectors| Partition {
+        first,
+        sectors,
+        ..ADDED[0]
+    };
+    let full = [moved(24576, 1); MAX_PARTITIONS - 1];
+    for partitions in [
+        &[moved(2047, 1)][..],
+        &[moved(6144, 0)],
+        &[moved(6143, 2)],
+        &[moved(6144, 2049)],
+        &[moved(SECTORS - 34, 2)],
+        &[moved(u64::MAX, 2)],
+        &[ADDED[0], ADDED[0]],
+        &full,
+    ] {
+        let mut disk = foreign_disk();
+        let result = add_to(&mut disk, partitions, usize::MAX);
+        assert_eq!(result, Err(Error::Layout));
+        assert_eq!(disk, foreign_disk());
+    }
+    // La prima copia è danneggiata, oppure la tabella non è più quella mostrata all'utente.
+    let disk = RefCell::new(foreign_disk());
+    let mut expected = read_disk(&disk.borrow()).unwrap();
+    disk.borrow_mut().get_mut(&1).unwrap()[57] ^= 1;
+    for _ in 0..2 {
+        let result = add(
+            SECTORS,
+            &expected,
+            &ADDED,
+            |position, target| {
+                let disk = disk.borrow();
+                *target = disk.get(&position).copied().unwrap_or([0; SECTOR]);
+                Ok(())
+            },
+            |_, _| -> Result<(), Infallible> { panic!("scrittura") },
+        );
+        assert_eq!(result, Err(Error::Changed));
+        disk.replace(foreign_disk());
+        expected.partitions[1] = None;
+    }
 }
 
 #[test]

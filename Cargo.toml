@@ -20,6 +20,7 @@ members = [
     "boot/nova-boot-protocol",
     "boot/nova-boot-selector",
     "boot/nova-boot-slots",
+    "boot/nova-install-plan",
     "boot/nova-system-image",
     "boot/nova-uefi-app",
     "display/nova-display-client",
@@ -90,6 +91,7 @@ members = [
     "services/nova-update-client",
     "services/nova-update-protocol",
     "services/nova-update-service",
+    "storage/nova-backup",
     "storage/nova-file-protocol",
     "storage/nova-file-server",
     "storage/nova-filesystem",
@@ -99,6 +101,7 @@ members = [
     "storage/nova-volume-manager",
     "storage/nova-volumes",
     "tools/nova-dev",
+    "userland/nova-backup-test",
     "userland/nova-identity-test",
     "userland/nova-launcher",
     "userland/nova-packages-test",
@@ -187,6 +190,12 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.nova-disk-driver]
+opt-level = 3
+
+[profile.dev.package.nova-partition]
+opt-level = 3
+
+[profile.dev.package.nova-backup]
 opt-level = 3
 
 [profile.dev.package.nova-system-image]

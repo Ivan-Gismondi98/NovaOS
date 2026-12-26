@@ -45,6 +45,9 @@ pub(crate) fn use_programs(handle: u64) {
             &options,
             Outcome::Exited(1),
         );
+
+        let program = load(service, b"prova-copie");
+        run(service, &program, &launch(PAGES), &["prova-copie"], DONE);
     });
 }
 
