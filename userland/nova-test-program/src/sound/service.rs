@@ -128,6 +128,8 @@ pub(super) fn check_playback(session: &Session, program: &Program) {
     misbehave(&app);
     let _ = nova_rt::log("Permessi e limiti dell'audio provati");
 
+    // La scheda conserva ancora un po' di suono, che perderebbe se il servizio si fermasse subito.
+    ok(nova_rt::sleep(SHORT));
     // Il servizio si interrompe: chi lo usa lo viene a sapere, e un altro ne prende il posto.
     let mut port = done(audio.play());
     done(port.write(&SILENCE, Some(TIMEOUT)));
