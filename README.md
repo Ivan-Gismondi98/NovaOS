@@ -12,7 +12,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 
 | Area | Stato |
 |---|---|
-| Specifica (REV17) | Redatta; diverse decisioni sono ancora aperte |
+| Specifica (REV18) | Redatta; diverse decisioni sono ancora aperte |
 | Ambiente di sviluppo | Guida Windows/WSL2, script e toolchain fissata |
 | Controlli automatici | CI con formattazione, clippy e test |
 | QEMU | Il firmware OVMF avvia, tramite Limine, un kernel minimo |
@@ -84,6 +84,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Schede di rete](docs/drivers/schede-di-rete.md) | Scambio di pacchetti e driver della scheda virtuale |
 | [Schede audio](docs/drivers/schede-audio.md) | Riproduzione, registrazione e driver della scheda virtuale |
 | [Servizio audio](docs/audio/servizio-audio.md) | Suoni di più programmi, volumi e microfono |
+| [Suoni di sistema](docs/audio/suoni-di-sistema.md) | File, catalogo e tappe; nessun evento ancora collegato |
 | [Finestre](docs/display/finestre.md) | Protocollo dei programmi, regole delle finestre e dell'input |
 | [Protocolli di rete](docs/network/protocolli.md) | TCP/IP: funzioni, regole e limiti |
 | [Servizio di rete](docs/network/servizio-di-rete.md) | Connessioni dei programmi, isolamento e riavvio |

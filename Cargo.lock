@@ -824,6 +824,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-system-sounds"
+version = "0.0.0"
+
+[[package]]
 name = "nova-test-program"
 version = "0.0.0"
 dependencies = [
