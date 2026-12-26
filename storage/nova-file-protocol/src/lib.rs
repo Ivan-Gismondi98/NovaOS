@@ -24,8 +24,8 @@ pub const MAX_PATH: usize = 960;
 /// Messaggi tra il servizio e chi lo avvia.
 pub mod owner {
     pub const PROTOCOL: u32 = 0x464f_0001;
-    /// Inizia a usare un disco. Dati: numero della partizione su 4 byte, oppure [`WHOLE_DISK`].
-    /// Handle: un canale verso il disco.
+    /// Inizia a usare un filesystem. Handle: un canale verso la sua partizione, che il servizio usa
+    /// per intero.
     pub const MOUNT: u32 = 1;
     /// Risposta a [`MOUNT`]. Dati: uno se il filesystem è in sola lettura, zero altrimenti.
     pub const READY: u32 = 2;
@@ -35,7 +35,6 @@ pub mod owner {
     /// Aggiunge un client. Dati: [`super::Access`] su un byte e percorso della sua cartella. Handle:
     /// il canale. Se la cartella non esiste il canale viene chiuso.
     pub const CLIENT: u32 = 4;
-    pub const WHOLE_DISK: u32 = u32::MAX;
 }
 
 /// Che cosa si può fare in una cartella.

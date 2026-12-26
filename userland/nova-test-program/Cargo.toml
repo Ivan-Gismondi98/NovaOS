@@ -16,6 +16,7 @@ bench = false
 nova-program = { path = "../nova-program" }
 nova-rt = { path = "../nova-rt" }
 nova-block = { path = "../../drivers/nova-block" }
+nova-block-client = { path = "../../drivers/nova-block-client" }
 nova-disk-driver = { path = "../../drivers/nova-disk-driver" }
 nova-file-protocol = { path = "../../storage/nova-file-protocol" }
 nova-vfs = { path = "../../storage/nova-vfs" }

@@ -1,0 +1,19 @@
+[package]
+name = "nova-block-client"
+description = "Accesso ai dischi tramite i loro driver"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+bench = false
+
+[dependencies]
+nova-block = { path = "../nova-block" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true

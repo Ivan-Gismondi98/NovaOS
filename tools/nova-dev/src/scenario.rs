@@ -526,6 +526,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Letture e scritture provate",
             "Errori del disco provati",
             "Memoria dei client provata",
+            "Parti del disco provate",
             "Contenuto conservato",
             "Disco in sola lettura provato",
             KERNEL_FINISHED,

@@ -54,6 +54,8 @@ pub struct Request {
     pub kind: u32,
     pub length: usize,
     pub handles: [Option<Handle>; MAX_HANDLES],
+    /// Posto libero, che la risposta può assegnare a un nuovo client.
+    pub free: Option<usize>,
 }
 
 /// Risposta a un client. I dati sono all'inizio dello spazio ricevuto da [`Driver::handle`].
@@ -61,6 +63,8 @@ pub struct Request {
 pub struct Reply {
     pub kind: u32,
     pub length: usize,
+    /// Consegna un canale nuovo, il cui client occupa [`Request::free`].
+    pub share: bool,
 }
 
 pub trait Driver: Sized {
@@ -125,8 +129,9 @@ fn serve<D: Driver>(manager: &Channel) -> Result<(), Error> {
             Err(CallError::Closed) => return Ok(()),
             Err(error) => return Err(error.into()),
         }
-        for (index, slot) in clients.iter_mut().enumerate() {
-            let Some(client) = slot else {
+        for index in 0..MAX_CLIENTS {
+            let free = clients.iter().position(Option::is_none);
+            let Some(client) = &clients[index] else {
                 continue;
             };
             let request = match client.receive(&mut buffer, NOW) {
@@ -134,7 +139,7 @@ fn serve<D: Driver>(manager: &Channel) -> Result<(), Error> {
                 Err(CallError::TimedOut) => continue,
                 // Chiuso, oppure non segue il protocollo.
                 _ => {
-                    *slot = None;
+                    clients[index] = None;
                     driver.disconnect(index)?;
                     continue;
                 }
@@ -144,17 +149,29 @@ fn serve<D: Driver>(manager: &Channel) -> Result<(), Error> {
                 kind: request.kind,
                 length: request.length,
                 handles: request.handles,
+                free,
             };
             let reply = driver.handle(request, &mut buffer)?;
+            let shared = free.filter(|_| reply.share);
+            // Se il canale non si può creare, chi lo ha chiesto riceve una risposta senza handle.
+            let pair = shared.and_then(|_| Channel::pair().ok());
+            let (near, far) = pair.map(|[near, far]| (near, far.0)).unzip();
             let mut reply = Message {
                 protocol: D::PROTOCOL,
                 kind: reply.kind,
                 data: &buffer[..reply.length],
-                ..Message::default()
+                handles: [far, None, None, None],
             };
             // Un client che non legge le risposte non deve fermare gli altri.
-            if client.send(&mut reply, NOW).is_err() {
-                *slot = None;
+            let sent = client.send(&mut reply, NOW).is_ok();
+            if let Some(shared) = shared {
+                clients[shared] = near.filter(|_| sent);
+                if clients[shared].is_none() {
+                    driver.disconnect(shared)?;
+                }
+            }
+            if !sent {
+                clients[index] = None;
                 driver.disconnect(index)?;
             }
         }

@@ -66,6 +66,14 @@ name = "nova-block"
 version = "0.0.0"
 
 [[package]]
+name = "nova-block-client"
+version = "0.0.0"
+dependencies = [
+ "nova-block",
+ "nova-rt",
+]
+
+[[package]]
 name = "nova-boot-protocol"
 version = "0.0.0"
 
@@ -240,11 +248,10 @@ version = "0.0.0"
 name = "nova-storage"
 version = "0.0.0"
 dependencies = [
- "nova-block",
+ "nova-block-client",
  "nova-file-protocol",
  "nova-file-server",
  "nova-filesystem",
- "nova-partition",
  "nova-rt",
  "nova-vfs",
 ]
@@ -258,6 +265,7 @@ name = "nova-test-program"
 version = "0.0.0"
 dependencies = [
  "nova-block",
+ "nova-block-client",
  "nova-disk-driver",
  "nova-driver",
  "nova-driver-manifest",

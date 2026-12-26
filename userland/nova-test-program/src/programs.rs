@@ -11,7 +11,7 @@ use nova_rt::pipe::{self, Reader};
 use nova_rt::process::{Outcome, Program};
 
 use crate::drivers::Session;
-use crate::files::Service;
+use crate::files::{Service, VOLUME, partition};
 use crate::ipc::{channel, ok};
 
 const TRANSFER: usize = 1 << 20;
@@ -28,7 +28,7 @@ pub(crate) fn use_programs(handle: u64) {
     let disk = Device(disk);
     let session = Session::start(&manager, &disk);
     session.add_driver(&MANIFEST, &driver, [0; 2]);
-    let Ok(service) = Service::start(&storage, session.connect(MANIFEST.name), 0) else {
+    let Ok(service) = Service::start(&storage, partition(&session, VOLUME)) else {
         panic!("filesystem non riconosciuto");
     };
 

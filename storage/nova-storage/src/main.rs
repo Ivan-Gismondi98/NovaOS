@@ -1,6 +1,6 @@
 //! Servizio dei file: usa un filesystem per conto dei programmi, che ne vedono solo la parte concessa.
 //!
-//! Il programma che lo avvia, il proprietario, gli consegna un disco e poi i canali dei client,
+//! Il programma che lo avvia, il proprietario, gli consegna una partizione e poi i canali dei client,
 //! secondo `nova_file_protocol::owner`. Quando chiude il proprio canale il servizio conclude il lavoro
 //! e termina. Dopo un errore di scrittura termina senza altre modifiche: un nuovo avvio riparte
 //! dall'ultimo stato coerente.
@@ -16,10 +16,11 @@ use alloc::vec::Vec;
 use core::arch::naked_asm;
 use core::time::Duration;
 
-use disk::RemoteDisk;
+use disk::Partition;
+use nova_block_client::RemoteDisk;
 use nova_file_protocol::{Access, Error, MAX_LENGTH, PROTOCOL, Reply, Request, owner};
 use nova_file_server::{Client, Memory, Outcome, Server};
-use nova_filesystem::{Disk, Ext4FileSystem};
+use nova_filesystem::Ext4FileSystem;
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
 use nova_rt::memory::{Mapping, SharedMemory};
@@ -41,7 +42,7 @@ const MAX_CLIENTS: usize = 15;
 const NOT_MOUNTED: u32 = 1;
 const DISK_FAILED: u32 = 2;
 
-type Files = Ext4FileSystem<RemoteDisk>;
+type Files = Ext4FileSystem<Partition>;
 
 /// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
 #[unsafe(no_mangle)]
@@ -77,30 +78,14 @@ fn now() -> u64 {
 }
 
 fn mount(owner: &Channel) -> Result<Files, Error> {
-    let mut data = [0; 4];
-    let received = owner.receive(&mut data, None).map_err(|_| Error::Request)?;
-    let (owner::PROTOCOL, owner::MOUNT, 4, [Some(disk), ..]) = (
-        received.protocol,
-        received.kind,
-        received.length,
-        received.handles,
-    ) else {
+    let received = owner.receive(&mut [], None).map_err(|_| Error::Request)?;
+    let (owner::PROTOCOL, owner::MOUNT, [Some(disk), ..]) =
+        (received.protocol, received.kind, received.handles)
+    else {
         return Err(Error::Request);
     };
-    let mut disk = RemoteDisk::new(Channel(disk)).map_err(|_| FileError::Device)?;
-    let number = u32::from_le_bytes(data);
-    if number != owner::WHOLE_DISK {
-        let table = nova_partition::read(disk.sectors(), |sector, data| disk.read(sector, data));
-        let table = table.map_err(|error| match error {
-            nova_partition::Error::Disk(_) => FileError::Device,
-            nova_partition::Error::Damaged => FileError::Damaged,
-            _ => FileError::Unsupported,
-        })?;
-        let partition = table.partitions.get(number as usize).copied().flatten();
-        let partition = partition.ok_or(FileError::NotFound)?;
-        disk.select(partition.first, partition.sectors);
-    }
-    let files = Files::mount(disk, now)?;
+    let disk = RemoteDisk::new(Channel(disk)).map_err(|_| FileError::Device)?;
+    let files = Files::mount(Partition(disk), now)?;
     tell(owner, owner::READY, files.is_read_only().into()).map_err(|_| Error::Request)?;
     Ok(files)
 }
