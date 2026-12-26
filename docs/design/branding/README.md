@@ -1,6 +1,6 @@
 # Marchio
 
-Le regole d'uso sono nelle [linee guida del marchio](../NOVA_BRAND_GUIDELINES.md). **La versione definitiva è pronta e attende l'approvazione visiva.**
+Le regole d'uso sono nelle [linee guida del marchio](../NOVA_BRAND_GUIDELINES.md). Il logo è stato approvato il 26 dicembre 2026.
 
 ## Master
 

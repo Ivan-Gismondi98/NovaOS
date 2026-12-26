@@ -8,7 +8,7 @@ Aggiornato il 26 dicembre 2026.
 |---|---|---|---|---|
 | Riferimenti visivi | Sì | Archiviati | Conversione verificata | |
 | Token e temi | Sì, file JSON | Nessun codice | Completezza e contrasto | `nova-theme` |
-| Logo | Sì, master SVG | Solo esportazioni | Esportazione ripetibile, leggibilità a 16 px | Approvazione visiva, uso all'avvio |
+| Logo | Sì, master SVG | Solo esportazioni | Esportazione ripetibile, leggibilità a 16 px | Uso all'avvio |
 | Icone | 75 disegni | Nessun codice | Esame visivo | Varianti sotto i 24 px |
 | Mockup | Tre temi | Solo immagini | Contenuti nei bordi a quattro formati | Pannelli secondari del launcher |
 | Sfondi | Provvisori | Nessun codice | Uso nei mockup | Versioni definitive |
@@ -27,8 +27,8 @@ Si possono però completare e verificare le parti indipendenti dal kernel: march
 Le tappe hanno la sigla G per non confonderle con le Fasi della specifica. Il 26 dicembre 2026 il responsabile del progetto ha approvato G1, G2 e G3; le altre restano da autorizzare.
 
 - **G1:** completata.
-- **G2:** file pronti, in attesa di approvazione visiva del logo.
-- **G3:** mockup pronti, in attesa di approvazione visiva.
+- **G2:** completata, logo approvato. Restano le icone semplificate sotto i 24 px.
+- **G3:** completata, mockup approvati. Restano gli sfondi definitivi.
 
 | Tappa | Risultato | Verifica | Prerequisito |
 |---|---|---|---|
@@ -83,9 +83,9 @@ Una corrispondenza pixel per pixel non è un obiettivo: le tre immagini divergon
 | G-05 | Dock e temi | Impostazione indipendente, suggerita dal tema |
 | G-06 | Motto | Nessuno finché non viene scelto |
 | G-07 | Librerie grafiche | ADR dopo i prototipi, nella tappa G5 |
-| G-08 | Aggiornamento della specifica | Nuovo file REV14 con le decisioni approvate; la REV13 resta invariata |
+| G-08 | Aggiornamento della specifica | [REV14](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV14.md), nuovo file; la REV13 resta invariata |
 
-Con l'approvazione del piano sono approvate le voci da G-01 a G-06. G-07 resta aperta. G-08 è da realizzare dopo l'approvazione del logo.
+Con l'approvazione del piano sono approvate le voci da G-01 a G-06. G-07 resta aperta.
 
 ## 6. Rischi
 

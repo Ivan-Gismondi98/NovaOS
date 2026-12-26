@@ -1,8 +1,8 @@
 # Registro delle decisioni
 
-Il registro riassume lo stato delle decisioni di NOVA OS e rimanda alla specifica REV13, che resta la fonte vincolante. In caso di differenze prevale la specifica.
+Il registro riassume lo stato delle decisioni di NOVA OS e rimanda alla specifica REV14, che resta la fonte vincolante. In caso di differenze prevale la specifica.
 
-Ultimo allineamento: REV13, 25 dicembre 2026. "DO" indica il Documento operativo per Claude Code, contenuto nella specifica.
+Ultimo allineamento: REV14, 26 dicembre 2026. "DO" indica il Documento operativo per Claude Code, contenuto nella specifica.
 
 ## Stati
 
@@ -36,7 +36,7 @@ Ultimo allineamento: REV13, 25 dicembre 2026. "DO" indica il Documento operativo
 | Licenze e governance | Principi approvati; licenze e forma della governance ancora aperte | REV11 |
 | Sviluppo | Prima in QEMU, a fasi incrementali con test | Cap. 25 |
 | Toolchain | Rust 1.100.1, fissata in `rust-toolchain.toml` (era A-04) | PR 1, 26 dicembre 2026 |
-| Direzione grafica | Tre temi, Noto Sans e tappe G1-G3; voci da G-01 a G-06 in [Stato e piano](../design/NOVA_UI_IMPLEMENTATION_STATUS.md). Logo definitivo da approvare | Responsabile del progetto, 26 dicembre 2026 |
+| Direzione grafica | Logo, tre temi, Noto Sans e tappe G1-G3; voci da G-01 a G-06 in [Stato e piano](../design/NOVA_UI_IMPLEMENTATION_STATUS.md) | REV14 |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
 ## Proposte
@@ -86,7 +86,7 @@ Ultimo allineamento: REV13, 25 dicembre 2026. "DO" indica il Documento operativo
 | C-05 | Power Manager e Performance Engine non sono assegnati ad alcuna delle Fasi 0-19 | Cap. 27.3; REV4, cap. 41-42; DO, cap. 6 |
 | C-06 | La Shell (Fase 13) avvia applicazioni, ma l'Application Manager è nella Fase 14 | DO, cap. 6 |
 
-I chiarimenti vanno riportati in una nuova revisione della specifica, senza modificare la REV13.
+I chiarimenti vanno riportati in una nuova revisione della specifica, senza modificare quelle esistenti.
 
 ## Aggiungere una decisione
 
