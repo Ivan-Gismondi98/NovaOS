@@ -12,6 +12,7 @@ mod limine;
 mod network;
 mod package;
 mod qmp;
+mod repository;
 mod scenario;
 mod screen;
 mod sound;
@@ -51,6 +52,8 @@ fn main() -> ExitCode {
         Command::Vm(options) => vm::run(&options),
         Command::Key(path) => package::create_key(&path),
         Command::Package(options) => package::create(&options),
+        Command::Repository(options) => repository::create(&options),
+        Command::Respond(folder) => repository::respond(&folder),
     };
 
     match result {

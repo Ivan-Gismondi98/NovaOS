@@ -13,6 +13,7 @@ nova-audio-core = { path = "../../audio/nova-audio-core" }
 nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
 nova-net-simulator = { path = "../../network/nova-net-simulator" }
 nova-package = { path = "../../applications/nova-package" }
+nova-repository = { path = "../../applications/nova-repository" }
 nova-partition = { path = "../../storage/nova-partition" }
 
 [lints]

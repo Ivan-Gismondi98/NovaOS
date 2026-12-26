@@ -4,6 +4,8 @@
 #![forbid(unsafe_code)]
 
 #[cfg(target_os = "nova")]
+mod archive;
+#[cfg(target_os = "nova")]
 mod desktop;
 #[cfg(target_os = "nova")]
 mod session;

@@ -474,6 +474,7 @@ dependencies = [
  "nova-net-simulator",
  "nova-package",
  "nova-partition",
+ "nova-repository",
 ]
 
 [[package]]
@@ -788,6 +789,8 @@ dependencies = [
  "nova-package",
  "nova-package-client",
  "nova-permissions",
+ "nova-repository",
+ "nova-repository-client",
  "nova-rt",
  "nova-supervision",
 ]
@@ -858,6 +861,24 @@ dependencies = [
  "nova-driver-manifest",
  "nova-rt",
  "nova-virtio",
+]
+
+[[package]]
+name = "nova-repository"
+version = "0.0.0"
+dependencies = [
+ "nova-app-manifest",
+ "nova-package",
+]
+
+[[package]]
+name = "nova-repository-client"
+version = "0.0.0"
+dependencies = [
+ "nova-app-manifest",
+ "nova-package",
+ "nova-package-client",
+ "nova-repository",
 ]
 
 [[package]]
