@@ -9,7 +9,7 @@ use alloc::sync::Arc;
 use core::mem;
 use core::ptr;
 
-use nova_hal::{Access, Context, Guard, Lock, MAX_PROCESSORS};
+use nova_hal::{Access, Context, Guard, Lock, MAX_PROCESSORS, VectorState};
 use nova_scheduler::{Affinity, Class, Leave, Limits, Scheduler, ThreadId};
 
 use crate::memory::{self, MemoryError, Pages};
@@ -37,6 +37,8 @@ struct Threads {
     pointers: [u64; MAX_THREADS],
     /// Numero del processo in esecuzione in ogni thread.
     owners: [u64; MAX_THREADS],
+    /// Registri vettoriali del programma di ogni thread, quando non è in esecuzione.
+    vectors: [VectorState; MAX_THREADS],
     /// Spazio attivo su ogni processore, zero per quello del kernel.
     active: [u64; MAX_PROCESSORS],
     /// Ultimo processo eseguito da ogni processore, anche se è già terminato.
@@ -60,6 +62,7 @@ static THREADS: Lock<Threads> = Lock::new(Threads {
     programs: [ptr::null(); MAX_THREADS],
     pointers: [0; MAX_THREADS],
     owners: [0; MAX_THREADS],
+    vectors: [VectorState::INITIAL; MAX_THREADS],
     active: [0; MAX_PROCESSORS],
     last_owners: [0; MAX_PROCESSORS],
     cleaner: None,
@@ -94,6 +97,19 @@ impl Threads {
             // SAFETY: gli interrupt sono disabilitati. Prima che il programma parta il valore non
             // conta, poi è quello salvato da `run_user`.
             unsafe { nova_hal::set_user_stack(&self.returns[id.slot()], self.pointers[id.slot()]) };
+        }
+    }
+
+    /// Salva i registri vettoriali di un programma e carica quelli del successivo.
+    fn exchange_vectors(&mut self, previous: Option<ThreadId>, next: Option<ThreadId>) {
+        // Un thread del kernel non li usa: può trovare quelli di un altro, senza leggerli.
+        let has_program = |id: &ThreadId| self.spaces[id.slot()] != 0;
+        let (previous, next) = (previous.filter(has_program), next.filter(has_program));
+        if let Some(id) = previous {
+            self.vectors[id.slot()].save();
+        }
+        if let Some(id) = next {
+            self.vectors[id.slot()].restore();
         }
     }
 }
@@ -217,6 +233,7 @@ fn switch(leave: Leave) {
     } else {
         nova_hal::forget_returns();
         threads.activate_space(processor, next);
+        threads.exchange_vectors(previous, next);
         let mut context = |id: Option<ThreadId>| match id {
             Some(id) => &raw mut threads.contexts[id.slot()],
             None => &raw mut threads.idle[processor],
@@ -295,6 +312,9 @@ pub(crate) unsafe fn run_program(
     threads.programs[id.slot()] = process;
     threads.owners[id.slot()] = process.id();
     threads.pointers[id.slot()] = 0;
+    // Nei registri ci sono ancora i dati dell'ultimo programma eseguito da questo processore.
+    threads.vectors[id.slot()] = VectorState::INITIAL;
+    threads.vectors[id.slot()].restore();
     threads.activate_space(processor, Some(id));
     let saved = &raw mut threads.returns[id.slot()];
     drop(threads);

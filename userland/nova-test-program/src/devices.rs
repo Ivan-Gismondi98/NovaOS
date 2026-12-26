@@ -5,10 +5,11 @@ use core::time::Duration;
 use nova_rt::device::{Control, Device, DeviceMemory};
 use nova_rt::ipc::{Event, Handle, wait};
 use nova_rt::memory::SharedMemory;
-use nova_rt::{Call, CallError, Rights};
+use nova_rt::{Call, CallError, MEMORY_BLOCK, Rights};
 use nova_virtio::{Buffer, Layout, Notifier, QUEUE_BYTES, Queue, Registers, Transport};
 
 use crate::ipc::{expect, ok, raw};
+use crate::shared::IMAGE;
 use crate::{PAGE, read};
 
 const LIMIT: Option<Duration> = Some(Duration::from_secs(5));
@@ -282,6 +283,53 @@ pub(crate) fn attach_memory(handle: u64) {
     }
     // Resta collegata: il kernel la toglie alla fine del programma.
     ok(control.attach(&memory));
+    attach_image(&control, &mut generator);
+}
+
+/// Un'immagine 4K occupa più blocchi, ciascuno con il proprio indirizzo per il dispositivo.
+fn attach_image(control: &Control, generator: &mut Generator) {
+    let image = ok(SharedMemory::new(IMAGE));
+    let mapping = ok(image.map(false));
+    let address = ok(control.attach(&image));
+    assert!(ok(control.memory_address(address, 0)) == address);
+    // Il dispositivo scrive solo negli ultimi byte di ogni blocco.
+    let ends = || {
+        let blocks = (MEMORY_BLOCK as usize..IMAGE).step_by(MEMORY_BLOCK as usize);
+        blocks.chain([IMAGE]).map(|end| end - 64)
+    };
+    for start in ends() {
+        generator.buffer.address = ok(control.memory_address(address, start));
+        generator.request(64);
+        generator.complete();
+    }
+    let mut data = [0; PAGE];
+    for page in (0..IMAGE).step_by(PAGE) {
+        mapping.read(page, &mut data);
+        let (rest, end) = data.split_at(PAGE - 64);
+        let is_written = ends().any(|start| start == page + PAGE - 64);
+        assert!(rest.iter().all(|byte| *byte == 0), "scrittura altrove");
+        assert!(
+            end.iter().any(|byte| *byte != 0) == is_written,
+            "blocco errato"
+        );
+    }
+
+    for offset in [IMAGE, usize::MAX] {
+        expect(control.memory_address(address, offset), CallError::Argument);
+    }
+    let other = address + PAGE as u64;
+    expect(control.memory_address(other, 0), CallError::Argument);
+    ok(control.detach(address));
+    expect(control.memory_address(address, 0), CallError::Argument);
+    // La memoria tolta non si raggiunge più, nemmeno in mezzo.
+    generator.request(64);
+    let _ = wait(&[&generator.interrupt.0], Some(Duration::from_millis(200)));
+    let mut after = [0; 64];
+    mapping.read(IMAGE - 64, &mut after);
+    assert!(
+        data[PAGE - 64..] == after,
+        "memoria tolta ancora modificata"
+    );
 }
 
 /// Il dispositivo è stato lasciato in uno stato incerto: non deve più essere concesso.

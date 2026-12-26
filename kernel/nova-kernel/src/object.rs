@@ -4,11 +4,12 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use nova_abi::Rights;
+use nova_abi::{CONTIGUOUS_MEMORY, MEMORY_BLOCK, Rights};
+use nova_memory::Budget;
 
 use crate::channel::Endpoint;
 use crate::device::{Control, Device};
-use crate::memory::{ContiguousPages, Reserved};
+use crate::memory::{ContiguousPages, MemoryError, Reserved};
 use crate::pipe::{Reader, Writer};
 use crate::process::Process;
 use crate::wait::Waiters;
@@ -163,16 +164,40 @@ impl ThreadEnd {
 
 /// Memoria che più processi e dispositivi possono usare insieme.
 pub(crate) struct SharedMemory {
-    pub(crate) pages: ContiguousPages,
+    /// Almeno uno. Quando sono più di uno occupano [`MEMORY_BLOCK`] byte ciascuno, tranne l'ultimo.
+    blocks: Vec<ContiguousPages>,
     _charge: Charge,
 }
 
 impl SharedMemory {
-    pub(crate) fn new(pages: ContiguousPages, charge: Charge) -> Arc<Self> {
-        Arc::new(Self {
-            pages,
+    /// Memoria azzerata. `length` è un multiplo di una pagina, diverso da zero.
+    pub(crate) fn new(
+        length: u64,
+        budget: &Arc<Budget>,
+        charge: Charge,
+    ) -> Result<Arc<Self>, MemoryError> {
+        // Quella piccola è tutta contigua: un dispositivo la usa con un solo indirizzo.
+        let size = if length <= CONTIGUOUS_MEMORY {
+            length
+        } else {
+            MEMORY_BLOCK
+        };
+        let blocks = (0..length)
+            .step_by(size as usize)
+            .map(|start| ContiguousPages::new(size.min(length - start), budget))
+            .collect::<Result<_, _>>()?;
+        Ok(Arc::new(Self {
+            blocks,
             _charge: charge,
-        })
+        }))
+    }
+
+    pub(crate) fn blocks(&self) -> &[ContiguousPages] {
+        &self.blocks
+    }
+
+    pub(crate) fn length(&self) -> u64 {
+        self.blocks.iter().map(ContiguousPages::length).sum()
     }
 }
 
@@ -180,7 +205,7 @@ impl SharedMemory {
 /// impedisce a un programma di esaurire la memoria del kernel.
 pub(crate) struct Account(AtomicUsize);
 
-const MAX_OBJECTS: usize = 64;
+const MAX_OBJECTS: usize = 256;
 
 /// Somma di tutti i processi, per le prove.
 static OBJECTS: AtomicUsize = AtomicUsize::new(0);

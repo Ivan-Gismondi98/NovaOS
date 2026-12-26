@@ -15,9 +15,9 @@ pub use lock::{Guard, Lock};
 #[cfg(target_arch = "x86_64")]
 pub use x86_64::{
     AddressSpace, Context, Exception, ProcessorTables, ReferenceCounter, SerialPort, SystemCall,
-    activate_space, board_seconds, controller_id, copy_shared, cpu_info, device_message,
-    disable_interrupts, enable_defenses, enable_interrupts, enable_protections, entry_pages,
-    exit_emulator, flush_all_processors, forget_predictions, forget_returns, halt,
+    VectorState, activate_space, board_seconds, controller_id, copy_shared, cpu_info,
+    device_message, disable_interrupts, enable_defenses, enable_interrupts, enable_protections,
+    entry_pages, exit_emulator, flush_all_processors, forget_predictions, forget_returns, halt,
     has_separate_tables, init, init_interrupts, init_processor, interrupt_controller,
     interrupts_enabled, is_online, leave_user, measure_timer, online_processors, processor_index,
     provoke, random_address_bits, reset_processor, restore_interrupts, run_user,

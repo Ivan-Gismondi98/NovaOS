@@ -21,7 +21,7 @@ Una scrittura confermata può trovarsi ancora nella memoria del disco. **Solo lo
 
 | Esito negativo | Significato |
 |---|---|
-| `REFUSED` | Settori inesistenti, disco in sola lettura, memoria assente, troppo piccola o senza i diritti, formato errato |
+| `REFUSED` | Settori inesistenti, disco in sola lettura, memoria assente, troppo piccola, oltre 4 MiB o senza i diritti, formato errato |
 | `FAILED` | Il disco ha segnalato un errore. Il contenuto della destinazione è incerto: memoria dopo una lettura, settori dopo una scrittura |
 | Canale chiuso | Il driver si è interrotto: serve un nuovo collegamento. Una scrittura senza risposta può essere avvenuta oppure no, e si può ripetere |
 

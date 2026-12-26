@@ -520,6 +520,7 @@ pub(crate) const ALL: &[Scenario] = &[
         exit_code: KERNEL_SUCCESS,
         messages: &[
             "Memoria condivisa provata",
+            "Immagine 4K condivisa",
             "Usi vietati provati",
             KERNEL_FINISHED,
         ],

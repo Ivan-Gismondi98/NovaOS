@@ -62,7 +62,8 @@ fn check_environment() -> Result {
     let limit = SystemTime::UNIX_EPOCH + Duration::from_secs(1_767_225_600);
     assert!(SystemTime::now() > limit, "data errata");
 
-    // Senza i registri per la virgola mobile i calcoli passano dal compilatore.
+    // Il kernel salva i registri SSE, non quelli AVX, che quindi non devono risultare disponibili.
+    assert!(cfg!(target_feature = "sse2") && !is_x86_feature_detected!("avx"));
     let root = std::hint::black_box(2.0_f64).sqrt();
     assert_eq!(format!("{root:.6} {:.6}", root.sin()), "1.414214 0.987766");
 

@@ -268,8 +268,12 @@ impl Boundary {
         }
         let context = unit.context(source).ok_or(CallError::Memory)?;
         let mut tables = TablePages::new(Some(budget), unit.features.needs_flush);
-        let domain =
-            Domain::new(unit.features.levels, &mut tables).map_err(|_| CallError::Memory)?;
+        let domain = Domain::new(
+            unit.features.levels,
+            unit.features.has_large_pages,
+            &mut tables,
+        )
+        .map_err(|_| CallError::Memory)?;
         unit.write_entry(context, nova_vtd::context_entry(&domain, identifier));
         let boundary = Self {
             source,
@@ -283,11 +287,17 @@ impl Boundary {
 
     /// Consente l'accesso a `memory`, che va conservata fino a [`Self::deny`] o [`Self::remove`]. Se le
     /// tabelle non bastano l'accesso resta vietato; con [`CallError::Closed`] non è più noto.
-    pub(crate) fn allow(&mut self, memory: &ContiguousPages, write: bool) -> Result<(), CallError> {
-        let (start, length) = (memory.address(), memory.length());
-        let result = self.domain.allow(start, length, write, &mut self.tables);
+    pub(crate) fn allow(
+        &mut self,
+        memory: &[ContiguousPages],
+        write: bool,
+    ) -> Result<(), CallError> {
+        let result = memory.iter().try_for_each(|block| {
+            let (start, length) = (block.address(), block.length());
+            self.domain.allow(start, length, write, &mut self.tables)
+        });
         if result.is_err() {
-            self.domain.deny(start, length, &mut self.tables);
+            self.remove_access(memory);
         }
         // Alcune unità ricordano anche le voci assenti.
         let mut unit = UNIT.lock();
@@ -296,11 +306,17 @@ impl Boundary {
         result.map_err(|_| CallError::Memory)
     }
 
+    fn remove_access(&mut self, memory: &[ContiguousPages]) {
+        for block in memory {
+            self.domain
+                .deny(block.address(), block.length(), &mut self.tables);
+        }
+    }
+
     /// Vieta di nuovo l'accesso a `memory`. Falso se l'unità non lo conferma: allora la memoria non
     /// si può riutilizzare.
-    pub(crate) fn deny(&mut self, memory: &ContiguousPages) -> bool {
-        self.domain
-            .deny(memory.address(), memory.length(), &mut self.tables);
+    pub(crate) fn deny(&mut self, memory: &[ContiguousPages]) -> bool {
+        self.remove_access(memory);
         UNIT.lock()
             .as_mut()
             .is_some_and(|unit| unit.invalidate().is_ok())

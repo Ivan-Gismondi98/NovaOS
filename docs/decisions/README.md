@@ -181,4 +181,6 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0048](0048-cambio-di-scheda-audio.md) | Cambio di scheda audio | Approvata per delega, da rivedere |
 | [0049](0049-tempo-reale-per-l-audio.md) | Tempo reale per l'audio | Approvata per delega, da rivedere |
 | [0050](0050-finestre.md) | Finestre e protocollo del servizio grafico | Scelte principali approvate, dettagli proposti |
+| [0052](0052-registri-vettoriali.md) | Registri vettoriali nei programmi | Approvata per delega, da rivedere |
 | [0053](0053-esecuzione-speculativa.md) | Difese dall'esecuzione speculativa | Approvata per delega, da rivedere |
+| [0054](0054-memoria-condivisa-grande.md) | Memoria condivisa grande | Approvata per delega, da rivedere |

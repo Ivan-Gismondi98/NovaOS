@@ -4,12 +4,14 @@ use core::time::Duration;
 
 use nova_rt::ipc::{Event, Handle, Message};
 use nova_rt::memory::{Mapping, SharedMemory};
-use nova_rt::{Call, CallError, Rights};
+use nova_rt::{Call, CallError, MAX_SHARED_MEMORY, Rights};
 
 use crate::ipc::{channel, expect, ok, one_handle, raw, text};
 use crate::{PAGE, read, write};
 
 const LENGTH: usize = 3 * PAGE;
+/// Un'immagine 4K con quattro byte per punto, in pagine intere.
+pub(crate) const IMAGE: usize = 3840 * 2160 * 4;
 const LIMIT: Option<Duration> = Some(Duration::from_secs(20));
 
 fn pattern(seed: u8) -> [u8; 1000] {
@@ -104,10 +106,79 @@ pub(crate) fn use_shared(handle: u64) {
     expect_content(&mapping, PAGE - 333, 3);
 }
 
+/// Contenuto diverso per ogni pagina dell'immagine.
+fn image_page(page: usize, seed: u64) -> [u64; PAGE / 8] {
+    core::array::from_fn(|index| {
+        ((page * PAGE / 8 + index) as u64 ^ seed).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+    })
+}
+
+fn draw(mapping: &Mapping, seed: u64) {
+    for page in 0..IMAGE / PAGE {
+        let words = image_page(page, seed).map(u64::to_le_bytes);
+        mapping.write(page * PAGE, words.as_flattened());
+    }
+}
+
+fn expect_image(mapping: &Mapping, seed: u64) {
+    let mut data = [0; PAGE];
+    for page in 0..IMAGE / PAGE {
+        mapping.read(page * PAGE, &mut data);
+        let expected = image_page(page, seed).map(u64::to_le_bytes);
+        assert!(data == expected.as_flattened(), "immagine alterata");
+    }
+}
+
+/// Disegna due immagini: la seconda prende il posto della prima già ricevuta dall'altro.
+pub(crate) fn share_image(handle: u64) {
+    // Lascia tabelle di pagine piccole dove andrà l'immagine, che ne usa di grandi.
+    let small = ok(SharedMemory::new(256 * PAGE));
+    drop([(); 5].map(|()| ok(small.map(true))));
+    drop(small);
+
+    let image = ok(SharedMemory::new(IMAGE));
+    let mapping = ok(image.map(true));
+    let mut page = [0xff; PAGE];
+    for start in (0..IMAGE).step_by(PAGE) {
+        mapping.read(start, &mut page);
+        assert!(page == [0; PAGE], "memoria non azzerata");
+    }
+    draw(&mapping, 1);
+    send(handle, &image, Rights::READ);
+    let done = Event(receive(handle));
+    ok(nova_rt::ipc::wait(&[&done.0], LIMIT));
+    draw(&mapping, 2);
+    ok(send_channel(handle, &mut text(b"pronto")));
+}
+
+/// L'altra parte di [`share_image`].
+pub(crate) fn receive_image(handle: u64) {
+    let image = memory(receive(handle));
+    let mapping = ok(image.map(false));
+    assert!(mapping.length() == IMAGE, "lunghezza errata");
+    expect_image(&mapping, 1);
+    // Un secondo accesso, tolto subito, non deve danneggiare il primo.
+    drop(ok(image.map(false)));
+
+    let done = ok(Event::new());
+    let rights = Rights::WAIT | Rights::TRANSFER;
+    let mut message = Message {
+        handles: [Some(ok(done.0.duplicate(rights))), None, None, None],
+        ..text(b"evento")
+    };
+    ok(send_channel(handle, &mut message));
+    ok(done.signal());
+    let channel = channel(handle);
+    ok(channel.receive(&mut [0; 16], LIMIT));
+    expect(channel.receive(&mut [], LIMIT), CallError::Closed);
+    // Chi l'ha creata è terminato.
+    expect_image(&mapping, 2);
+}
+
 fn refuse_bad_requests() {
     let mut value = 0_u64;
     let target = core::ptr::from_mut(&mut value).addr() as u64;
-    for length in [0, 1, 4097, 8 << 20, u64::MAX] {
+    for length in [0, 1, 4097, MAX_SHARED_MEMORY + 4096, u64::MAX] {
         let result = raw(Call::CreateMemory, [length, 0, 0]);
         expect(result, CallError::Argument);
     }
@@ -154,7 +225,7 @@ fn refuse_bad_requests() {
     assert!(read(other.start().as_ptr().addr()) == b't', "copia persa");
 
     // Un limite protegge la memoria del kernel.
-    let mut mappings = [const { None }; 64];
+    let mut mappings = [const { None }; 256];
     let mut count = 0;
     let error = loop {
         match shared.map(false) {
@@ -163,7 +234,7 @@ fn refuse_bad_requests() {
         }
         count += 1;
     };
-    assert!(error == CallError::Memory && count == 63, "nessun limite");
+    assert!(error == CallError::Memory && count == 255, "nessun limite");
 }
 
 /// Accesso vietato, che deve fermare il programma: zero scrive in memoria di sola lettura, uno legge

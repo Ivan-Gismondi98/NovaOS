@@ -21,6 +21,8 @@ Un messaggio porta al massimo 1024 byte: per i file servono trasferimenti più g
 | Chiamate al kernel | Non accettano indirizzi condivisi | Il contenuto potrebbe cambiare tra il controllo e l'uso |
 | Costo | A carico di chi crea | Chi riceve non può essere portato al limite da altri |
 
+La dimensione massima e la contiguità sono state estese dalla decisione [0054](0054-memoria-condivisa-grande.md).
+
 ## Conseguenze
 
 - La revoca di un handle non toglie la memoria già resa accessibile.

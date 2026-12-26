@@ -330,7 +330,7 @@ pub(crate) fn leave_objects() {
         core::mem::forget(event);
         count += 1;
     }
-    assert!(count == 64, "limite diverso da quello previsto");
+    assert!(count == 256, "limite diverso da quello previsto");
     expect(Channel::pair(), CallError::Limit);
     // Gli handle vanno da 1 << 16 in su, uno per posto: ne libera la metà per i canali.
     for slot in 0..40 {

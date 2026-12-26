@@ -9,10 +9,10 @@
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::mem;
 use core::ops::Range;
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
+use core::{mem, slice};
 
 use nova_abi::CallError;
 use nova_acpi::{DeviceIsolation, PciConfiguration};
@@ -366,11 +366,20 @@ enum Buffer {
 }
 
 impl Buffer {
-    fn pages(&self) -> &ContiguousPages {
+    fn blocks(&self) -> &[ContiguousPages] {
         match self {
-            Self::Own(pages) => pages,
-            Self::Shared(memory) => &memory.pages,
+            Self::Own(pages) => slice::from_ref(pages),
+            Self::Shared(memory) => memory.blocks(),
         }
+    }
+
+    fn is_shared_at(&self, address: u64) -> bool {
+        matches!(self, Self::Shared(_)) && self.address() == address
+    }
+
+    /// Indirizzo per il dispositivo del primo byte, che identifica la memoria.
+    fn address(&self) -> u64 {
+        self.blocks()[0].address()
     }
 }
 
@@ -461,11 +470,8 @@ impl Control {
             return Err(CallError::Argument);
         }
         self.activate()?;
-        let (memory, budget) = {
-            let space = space.lock();
-            let memory = space.allocate_contiguous(length);
-            memory.ok().zip(space.budget()).ok_or(CallError::Memory)?
-        };
+        let budget = space.lock().budget().ok_or(CallError::Memory)?;
+        let memory = ContiguousPages::new(length, &budget).map_err(|_| CallError::Memory)?;
         let physical = memory.address();
         self.share(Buffer::Own(memory), true, budget)?;
         let address = space
@@ -484,20 +490,36 @@ impl Control {
         budget: Arc<Budget>,
     ) -> Result<u64, CallError> {
         self.activate()?;
-        let address = memory.pages.address();
-        self.share(Buffer::Shared(memory), write, budget)?;
+        let buffer = Buffer::Shared(memory);
+        let address = buffer.address();
+        self.share(buffer, write, budget)?;
         Ok(address)
+    }
+
+    /// Indirizzo per il dispositivo del byte `offset` della memoria condivisa che inizia a `address`.
+    pub(crate) fn translate(&self, address: u64, offset: u64) -> Result<u64, CallError> {
+        let state = self.state.lock();
+        let mut buffers = state.buffers.iter();
+        let buffer = buffers.find(|buffer| buffer.is_shared_at(address));
+        let mut rest = offset;
+        for block in buffer.ok_or(CallError::Argument)?.blocks() {
+            if rest < block.length() {
+                return Ok(block.address() + rest);
+            }
+            rest -= block.length();
+        }
+        Err(CallError::Argument)
     }
 
     /// Toglie al dispositivo la memoria condivisa che inizia a `address`. Senza isolamento è il driver
     /// a garantire che il dispositivo non la usi più.
     pub(crate) fn detach(&self, address: u64) -> Result<(), CallError> {
         let mut state = self.state.lock();
-        let is_target = |buffer: &Buffer| matches!(buffer, Buffer::Shared(memory) if memory.pages.address() == address);
-        let index = state.buffers.iter().position(is_target);
+        let mut buffers = state.buffers.iter();
+        let index = buffers.position(|buffer| buffer.is_shared_at(address));
         let buffer = state.buffers.swap_remove(index.ok_or(CallError::Argument)?);
         let removed = match &mut state.boundary {
-            Some(boundary) => boundary.deny(buffer.pages()),
+            Some(boundary) => boundary.deny(buffer.blocks()),
             None => true,
         };
         if !removed {
@@ -518,8 +540,8 @@ impl Control {
         if state.buffers.len() == MAX_BUFFERS {
             return Err(CallError::Limit);
         }
-        let address = buffer.pages().address();
-        let is_known = |known: &Buffer| known.pages().address() == address;
+        let address = buffer.address();
+        let is_known = |known: &Buffer| known.address() == address;
         if state.buffers.iter().any(is_known) {
             return Err(CallError::Busy);
         }
@@ -534,7 +556,7 @@ impl Control {
             let Some(boundary) = boundary else {
                 return Err(CallError::Closed);
             };
-            let result = boundary.allow(buffer.pages(), write);
+            let result = boundary.allow(buffer.blocks(), write);
             // Se l'unità non risponde l'accesso potrebbe essere già consentito: la memoria resta
             // assegnata.
             if matches!(result, Ok(()) | Err(CallError::Closed)) {

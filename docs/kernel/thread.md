@@ -61,5 +61,4 @@ Scenario `quote`: un gruppo con 4 thread e un quarto di processore ne usa 250 mi
 ## Limiti attuali
 
 - Nessuna eredità della priorità nei mutex.
-- I registri in virgola mobile non vengono salvati: il kernel non li usa.
 - Un errore in un thread del kernel ferma tutto il sistema.

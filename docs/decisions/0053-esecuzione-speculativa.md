@@ -35,7 +35,7 @@ Come descritto in [Difese dall'esecuzione speculativa](../kernel/esecuzione-spec
 
 - Chiamate e messaggi costano di più, in misura diversa per ogni processore: su un Intel recente circa 76 ns per chiamata, su uno esposto circa 1,2 µs ([misure](../kernel/esecuzione-speculativa.md#costo-misurato)). Il costo maggiore è atteso, ma non misurato, sui processori AMD fino a Zen 4, dove ogni ingresso scarta le previsioni.
 - Il codice di ingresso è più lungo e ha regole proprie su ciò che può usare.
-- I registri vettoriali dovranno essere salvati subito a ogni cambio di thread.
+- I registri vettoriali vanno sostituiti subito a ogni cambio di programma, come prevede la decisione [0052](0052-registri-vettoriali.md).
 - Le scelte non cambiano l'interfaccia dei programmi e si possono modificare una per una.
 
 ## Verifica

@@ -28,7 +28,7 @@ Esecuzione speculativa: tabelle separate attive, salti protetti a ogni ingresso,
 | Spectre 1 | Indici e indirizzi ricevuti dai programmi limitati anche durante l'esecuzione anticipata | Sempre |
 | L1TF | Una voce assente nelle tabelle di pagina vale sempre zero: non indica mai memoria | Sempre |
 
-Altre protezioni già presenti riducono il danno: SMEP, SMAP, posizione casuale dei programmi, registri in virgola mobile spenti.
+Altre protezioni già presenti riducono il danno: SMEP, SMAP, posizione casuale dei programmi, registri vettoriali salvati e sostituiti a ogni cambio di programma.
 
 ## Tabelle separate
 
@@ -69,7 +69,7 @@ Doppio errore, interrupt non mascherabile ed errore hardware possono arrivare in
 - Un indice scelto da un programma va controllato e poi passato a `nova_speculation::confine`. Se non è un indice, dopo il controllo serve `nova_speculation::barrier`.
 - La memoria di un programma si raggiunge solo con `UserSpace`, che applica entrambe.
 - I dati segreti non vanno nella sezione `.entry`, nella tabella delle eccezioni o nella pagina di ingresso.
-- I registri vettoriali, quando saranno disponibili, vanno salvati a ogni cambio di thread, mai alla prima eccezione: altrimenti si apre l'attacco LazyFP.
+- I registri vettoriali vanno sostituiti a ogni cambio di programma, mai alla prima eccezione: altrimenti si apre l'attacco LazyFP. Non vanno copiati nella pagina di ingresso.
 - Una voce assente nelle tabelle di pagina deve valere zero.
 
 ## Prove

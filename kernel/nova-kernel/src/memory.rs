@@ -11,6 +11,7 @@
 //! superiore gli è sempre vietata e contiene tutto il kernel oppure, sui processori esposti a Meltdown,
 //! solo ciò che serve a entrarvi: vedere [`separate_programs`].
 
+use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ops::Range;
@@ -399,7 +400,7 @@ pub(crate) struct UserSpace {
     /// Assente dopo [`Self::clear`].
     space: Option<AddressSpace>,
     /// Area in cui il processo può aggiungere memoria.
-    ranges: RangeAllocator,
+    ranges: RangeAllocator<Box<[(u64, u64)]>>,
     area: Range<u64>,
     /// Pagine in uso, comprese le tabelle, già sottratte dal budget.
     pages: usize,
@@ -441,6 +442,36 @@ pub(crate) struct ContiguousPages {
 }
 
 impl ContiguousPages {
+    /// Pagine azzerate, contate a `budget`. `length` è un multiplo di una pagina, diverso da zero.
+    pub(crate) fn new(length: u64, budget: &Arc<Budget>) -> Result<Self, MemoryError> {
+        let pages = (length / PAGE_SIZE) as usize;
+        if !budget.take(pages) {
+            return Err(MemoryError::OutOfFrames);
+        }
+        let align = pages.next_power_of_two();
+        let (start, direct_map) = with(|memory| {
+            let start = memory.frames.allocate_contiguous(pages, align);
+            (start, memory.direct_map)
+        });
+        let Some(start) = start else {
+            budget.give_back(pages);
+            return Err(MemoryError::OutOfFrames);
+        };
+        // Fuori dal blocco: azzerare molta memoria fermerebbe gli altri processori.
+        // SAFETY: le pagine sono appena state assegnate, solo a questo valore, e la mappa diretta le
+        // rende scrivibili.
+        unsafe { ptr::write_bytes((direct_map + start) as *mut u8, 0, length as usize) };
+        Ok(Self {
+            start,
+            pages,
+            budget: Arc::clone(budget),
+        })
+    }
+
+    fn range(&self) -> Range<u64> {
+        self.start..self.start + self.length()
+    }
+
     /// Indirizzo per il dispositivo.
     pub(crate) fn address(&self) -> u64 {
         self.start
@@ -537,7 +568,11 @@ impl Tables for TablePages {
 pub(crate) const USER_END: u64 = 0x7fff_ffff_f000;
 
 /// L'elenco sta nella memoria del kernel, che un processo non deve poter esaurire.
-const MAX_MAPPINGS: usize = 64;
+const MAX_MAPPINGS: usize = 256;
+/// Bastano per togliere le aree in qualsiasi ordine, con un margine per il resto della memoria.
+const MAX_FREE_RANGES: usize = MAX_MAPPINGS + 128;
+
+const LARGE_PAGE_SIZE: u64 = 2 * 1024 * 1024;
 
 impl UserSpace {
     /// `area` è riservata a [`Self::add`].
@@ -556,7 +591,7 @@ impl UserSpace {
         })?;
         Ok(Self {
             space: Some(space),
-            ranges: RangeAllocator::new(area.start, area.end),
+            ranges: RangeAllocator::in_heap(area.start, area.end, MAX_FREE_RANGES),
             area,
             pages,
             budget: Some(budget),
@@ -780,34 +815,7 @@ impl UserSpace {
         let owner = Owner::Device {
             _control: Arc::clone(control),
         };
-        self.add_mapping(owner, physical, reserved, access)
-    }
-
-    /// Assegna al processo memoria azzerata e contigua per un dispositivo, ancora da mappare.
-    pub(crate) fn allocate_contiguous(&self, length: u64) -> Result<ContiguousPages, MemoryError> {
-        let pages = (length / PAGE_SIZE) as usize;
-        let budget = self.budget.as_ref().ok_or(MemoryError::OutOfFrames)?;
-        if !budget.take(pages) {
-            return Err(MemoryError::OutOfFrames);
-        }
-        let align = pages.next_power_of_two();
-        let start = with(|memory| {
-            let start = memory.frames.allocate_contiguous(pages, align)?;
-            // SAFETY: le pagine sono appena state assegnate e la mappa diretta le rende scrivibili.
-            unsafe {
-                ptr::write_bytes((memory.direct_map + start) as *mut u8, 0, length as usize);
-            }
-            Some(start)
-        });
-        let Some(start) = start else {
-            budget.give_back(pages);
-            return Err(MemoryError::OutOfFrames);
-        };
-        Ok(ContiguousPages {
-            start,
-            pages,
-            budget: Arc::clone(budget),
-        })
+        self.add_mapping(owner, slice::from_ref(&physical), reserved, access)
     }
 
     /// Rende accessibile al programma memoria che resta di `control`.
@@ -824,7 +832,7 @@ impl UserSpace {
             Owner::Device {
                 _control: Arc::clone(control),
             },
-            physical,
+            slice::from_ref(&physical),
             0..0,
             access,
         )
@@ -836,7 +844,6 @@ impl UserSpace {
         memory: &Arc<SharedMemory>,
         write: bool,
     ) -> Result<u64, MemoryError> {
-        let start = memory.pages.address();
         let access = Access {
             user: true,
             write,
@@ -845,27 +852,43 @@ impl UserSpace {
         let owner = Owner::Memory {
             _memory: Arc::clone(memory),
         };
-        self.add_mapping(owner, start..start + memory.pages.length(), 0..0, access)
+        let blocks: Vec<_> = memory.blocks().iter().map(ContiguousPages::range).collect();
+        self.add_mapping(owner, &blocks, 0..0, access)
     }
 
+    /// Mappa uno dopo l'altro i blocchi `physical`, tranne le pagine in `reserved`.
     fn add_mapping(
         &mut self,
         owner: Owner,
-        physical: Range<u64>,
+        physical: &[Range<u64>],
         reserved: Range<u64>,
         access: Access,
     ) -> Result<u64, MemoryError> {
         if self.mappings.len() == MAX_MAPPINGS {
             return Err(MemoryError::OutOfFrames);
         }
-        let length = physical.end - physical.start;
-        let start = self.ranges.allocate(length)?;
+        let length = physical.iter().map(|block| block.end - block.start).sum();
+        // Con lo stesso allineamento della memoria fisica bastano poche pagine grandi.
+        let align = if length < LARGE_PAGE_SIZE {
+            PAGE_SIZE
+        } else {
+            LARGE_PAGE_SIZE
+        };
+        let start = self.ranges.allocate_aligned(length, align)?;
+        let mut address = start;
         let result = physical
-            .clone()
-            .step_by(PAGE_SIZE as usize)
-            .filter(|page| !reserved.contains(page))
-            .try_for_each(|page| {
-                self.map_shared_page(start + (page - physical.start), page, access)
+            .iter()
+            .try_for_each(|&Range { start: first, end }| {
+                for part in [
+                    first..reserved.start.clamp(first, end),
+                    reserved.end.clamp(first, end)..end,
+                ] {
+                    if !part.is_empty() {
+                        self.map_shared(address + (part.start - first), &part, access)?;
+                    }
+                }
+                address += end - first;
+                Ok(())
             });
         if let Err(error) = result {
             self.unmap_shared_pages(&(start..start + length));
@@ -879,10 +902,10 @@ impl UserSpace {
         Ok(start)
     }
 
-    fn map_shared_page(
+    fn map_shared(
         &mut self,
         address: u64,
-        physical: u64,
+        physical: &Range<u64>,
         access: Access,
     ) -> Result<(), MemoryError> {
         let (Some(space), pages, Some(budget)) = (&mut self.space, &mut self.pages, &self.budget)
@@ -891,9 +914,10 @@ impl UserSpace {
         };
         with(|memory| {
             let mut allocate = || budget.allocate(&mut memory.frames).inspect(|_| *pages += 1);
-            // SAFETY: l'indirizzo è nella metà inferiore. La pagina appartiene al
-            // proprietario di questa parte, che resta in uso finché è mappata.
-            unsafe { space.map(address, physical, PAGE_SIZE, access, &mut allocate) }
+            let length = physical.end - physical.start;
+            // SAFETY: gli indirizzi sono nella metà inferiore. Le pagine appartengono al
+            // proprietario di questa parte, che resta in uso finché sono mappate.
+            unsafe { space.map(address, physical.start, length, access, &mut allocate) }
         })?;
         Ok(())
     }
@@ -902,11 +926,9 @@ impl UserSpace {
         let Some(space) = &mut self.space else {
             return;
         };
-        for address in range.clone().step_by(PAGE_SIZE as usize) {
-            // SAFETY: come in `unmap`. Le pagine mai mappate si ignorano; le altre restano del
-            // loro proprietario.
-            let _ = unsafe { space.unmap(address) };
-        }
+        // SAFETY: come in `unmap`. Le pagine restano del loro proprietario.
+        let result = unsafe { space.unmap_range(range.start, range.end - range.start) };
+        assert!(result.is_ok(), "area non valida: {range:x?}");
         if self.threaded {
             nova_hal::flush_all_processors();
         }

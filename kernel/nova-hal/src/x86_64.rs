@@ -12,6 +12,7 @@ mod segments;
 mod serial;
 mod startup;
 mod user;
+mod vectors;
 
 use core::arch::asm;
 use core::arch::x86_64::__cpuid;
@@ -41,6 +42,7 @@ pub use user::{
     SystemCall, copy_shared, leave_user, run_user, set_thread_pointer, set_user_handlers,
     set_user_stack,
 };
+pub use vectors::VectorState;
 
 use crate::{Access, CpuInfo, MAX_PROCESSORS, Outcome};
 

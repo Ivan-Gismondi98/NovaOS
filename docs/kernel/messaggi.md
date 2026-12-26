@@ -39,8 +39,8 @@ Un flusso collega chi scrive a chi legge, per esempio l'uscita di un programma a
 
 | Risorsa | Limite |
 |---|---|
-| Handle aperti per processo | 64 |
-| Eventi, canali, flussi, programmi e processi creati da un processo e ancora esistenti | 64 |
+| Handle aperti per processo | 256 |
+| Eventi, canali, flussi, programmi e processi creati da un processo e ancora esistenti | 256 |
 | Memoria di tutti i messaggi in coda | 16 MiB |
 | Memoria di tutti i flussi e dei programmi creati da un file | 16 MiB, contata anche tra le pagine di chi li crea |
 
