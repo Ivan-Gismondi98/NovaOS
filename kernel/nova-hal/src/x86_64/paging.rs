@@ -389,10 +389,15 @@ pub fn enable_protections() -> Protections {
     const FEATURE_REGISTER: u32 = 0xc000_0080;
     const NO_EXECUTE_ENABLE: u64 = 1 << 11;
     const WRITE_PROTECT: u64 = 1 << 16;
-    /// Rende non valide le istruzioni in virgola mobile e vettoriali. Finché il kernel non ne salva
-    /// i registri, un programma potrebbe leggervi i dati di un altro.
-    const NO_FLOATING_POINT: u64 = 1 << 2;
-    const VECTOR_FEATURES: u64 = 1 << 9 | 1 << 10 | 1 << 18;
+    /// Segnala gli errori di calcolo con le eccezioni #MF e #XM.
+    const FLOATING_POINT_ERRORS: u64 = 1 << 1 | 1 << 5;
+    /// Unità in virgola mobile assente, o da rendere disponibile al primo uso. Il kernel ne salva subito
+    /// i registri: rimandarlo ha permesso, su alcuni processori, di leggere quelli di altri.
+    const FLOATING_POINT_DISABLED: u64 = 1 << 2 | 1 << 3;
+    /// Istruzioni SSE.
+    const VECTOR_FEATURES: u64 = 1 << 9 | 1 << 10;
+    /// Registri AVX e successivi, che il kernel non salva: un programma vi troverebbe i dati di un altro.
+    const EXTENDED_STATE: u64 = 1 << 18;
     /// Lettura dei contatori di prestazioni e scrittura delle basi dei segmenti da parte dei
     /// programmi.
     const USER_FEATURES: u64 = 1 << 8 | 1 << 16;
@@ -431,9 +436,8 @@ pub fn enable_protections() -> Protections {
         control |= SUPERVISOR_ACCESS_PREVENTION;
     }
 
-    // SAFETY: i bit attivati sono supportati e quelli spenti riguardano funzioni non usate: il
-    // risultato aggiunge soltanto restrizioni. il kernel non
-    // esegue dati, non scrive in pagine di sola lettura e non ha pagine utente in uso. La tabella
+    // SAFETY: i bit attivati sono supportati, SSE da ogni processore a 64 bit, e quelli spenti
+    // riguardano funzioni non usate. Il kernel non usa i registri vettoriali, non esegue dati, non scrive in pagine di sola lettura e non ha pagine utente in uso. La tabella
     // PAT coincide con quella impostata dal loader, quindi le mappe attuali non cambiano tipo.
     unsafe {
         registers::write(
@@ -444,15 +448,17 @@ pub fn enable_protections() -> Protections {
         asm!(
             "mov {value}, cr0",
             "or {value}, {bits}",
+            "and {value}, {cleared}",
             "mov cr0, {value}",
             "mov {value}, cr4",
             "or {value}, {control}",
             "and {value}, {kept}",
             "mov cr4, {value}",
             value = out(reg) _,
-            bits = in(reg) WRITE_PROTECT | NO_FLOATING_POINT,
-            control = in(reg) control,
-            kept = in(reg) !(GLOBAL_PAGES | VECTOR_FEATURES | USER_FEATURES),
+            bits = in(reg) WRITE_PROTECT | FLOATING_POINT_ERRORS,
+            cleared = in(reg) !FLOATING_POINT_DISABLED,
+            control = in(reg) control | VECTOR_FEATURES,
+            kept = in(reg) !(GLOBAL_PAGES | EXTENDED_STATE | USER_FEATURES),
             options(nostack)
         );
     }

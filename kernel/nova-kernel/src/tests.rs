@@ -868,9 +868,9 @@ fn check_isolation(info: &BootInfo<'_>) {
     // Numeri delle eccezioni, definiti dal processore.
     const DB: u8 = 1;
     const UD: u8 = 6;
-    const NM: u8 = 7;
     const GP: u8 = 13;
     const PF: u8 = 14;
+    const MF: u8 = 16;
     const ANY: u8 = u8::MAX;
     for (behavior, argument, error) in [
         (Behavior::ReadAddress, private, PF),
@@ -900,8 +900,8 @@ fn check_isolation(info: &BootInfo<'_>) {
         (Behavior::Breakpoint, 0, GP),
         (Behavior::SingleStep, 0, DB),
         (Behavior::LeaveUserMemory, 0, ANY),
-        (Behavior::FloatingPoint, 0, NM),
-        (Behavior::VectorRegisters, 0, UD),
+        (Behavior::CalculationError, 0, MF),
+        (Behavior::ExtendedRegisters, 0, UD),
     ] {
         let outcome = start(program, behavior, argument).wait();
         assert!(
@@ -919,6 +919,17 @@ fn check_isolation(info: &BootInfo<'_>) {
     );
     victim.kill();
     victim.wait();
+    // Più programmi che processori, due volte: i secondi non devono trovare i valori dei primi.
+    for round in 0..2 {
+        let count = 3 * nova_hal::online_processors() as u64;
+        let programs: Vec<_> = (0..count)
+            .map(|index| start(program, Behavior::KeepVectors, round * count + index + 1))
+            .collect();
+        for process in programs {
+            expect_success(&process, "registri vettoriali");
+        }
+    }
+    println!("Registri vettoriali provati");
     expect_free_frames(free);
     println!("Isolamento provato");
 }

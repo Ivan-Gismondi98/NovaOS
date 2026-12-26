@@ -127,6 +127,9 @@ fn prepare(root: &Path, output: &Path, source: &Path) -> Result<(), Error> {
     let mut hasher = DefaultHasher::new();
     hasher.write(rustc("-vV")?.as_bytes());
     hash_directory(&changes, &mut hasher)?;
+    // Cargo non si accorge se cambia: le librerie già compilate resterebbero quelle di prima.
+    let target = root.join("userland").join(format!("{TARGET}.json"));
+    hasher.write(&fs::read(target)?);
     let expected = format!("{:016x}", hasher.finish());
     let stamp = output.join("versione");
     if fs::read_to_string(&stamp).is_ok_and(|actual| actual == expected) {

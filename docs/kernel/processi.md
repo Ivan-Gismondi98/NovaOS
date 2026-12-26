@@ -19,7 +19,7 @@ Scritti prima del codice, come chiede la specifica (cap. 6.7). Ogni invariante h
 | P-9 | Alla fine di un processo tutta la sua memoria torna al kernel | Scenario `processo` |
 | P-10 | Un processo non impedisce agli altri di girare e può essere fermato in ogni momento | `Spin`, `CallForever`, `Wait` nello scenario `processo` |
 | P-11 | Nessun dato del kernel o di altri processi resta nei registri o nelle pagine consegnate | `Registers`; `Normal` per le pagine |
-| P-12 | Le istruzioni che usano registri non ancora salvati dal kernel sono disabilitate | `FloatingPoint`, `VectorRegisters` |
+| P-12 | Un processo ritrova i propri registri vettoriali e non vede quelli di altri; le istruzioni che usano registri non salvati dal kernel sono disabilitate | `KeepVectors`; `ExtendedRegisters` |
 
 ## Memoria
 
@@ -95,7 +95,7 @@ In QEMU:
 - `quote`: limite di tempo, tempo diviso tra gruppi, e un programma che ne avvia altri fino al proprio limite mentre gli altri lavorano;
 - `thread-programmi`: thread che si coordinano mentre la memoria cambia, limiti, richieste errate e processi che terminano mentre altri thread lavorano, attendono o leggono una pagina appena tolta.
 
-Le prime due riescono anche con il kernel ottimizzato e con 1 e 8 processori. Lasciando apposta un difetto, la prova fallisce: puntatori non controllati, istruzioni vettoriali permesse, flag del programma lasciati attivi nel kernel, pagine non restituite.
+Le prime due riescono anche con il kernel ottimizzato e con 1 e 8 processori. Lasciando apposta un difetto, la prova fallisce: puntatori non controllati, registri vettoriali non salvati o non azzerati, flag del programma lasciati attivi nel kernel, pagine non restituite.
 
 QEMU 8.2 senza KVM segnala un errore di pagina, e non di protezione generale, quando un programma legge un indirizzo non rappresentabile. Le prove accettano entrambi.
 
@@ -105,6 +105,6 @@ QEMU 8.2 senza KVM segnala un errore di pagina, e non di protezione generale, qu
 - Un risveglio può riguardare più thread del necessario: con molta contesa costa tempo, non correttezza.
 - Un processo senza gruppo proprio ottiene più tempo se ha più thread: riguarda solo i componenti di base.
 - I limiti si scelgono all'avvio e non si possono cambiare dopo. Non riguardano disco e rete.
-- Nessuna istruzione in virgola mobile o vettoriale nei programmi.
+- Tra le istruzioni vettoriali i programmi possono usare solo quelle fino a SSE4.2, non AVX.
 - Gli indirizzi casuali dipendono dal processore: senza un generatore proprio si usa il contatore dei cicli, meno imprevedibile.
 - Una richiesta di molta memoria tiene occupato il blocco del processo e ritarda gli interrupt di quel processore.

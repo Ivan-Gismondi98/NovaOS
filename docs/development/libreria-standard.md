@@ -55,7 +55,7 @@ Queste aggiunte alle funzioni di `std` sono provvisorie. I programmi ordinari no
 
 | Area | Situazione |
 |---|---|
-| Memoria, raccolte, testo, calcoli | Complete. La virgola mobile è calcolata dal compilatore, quindi lenta |
+| Memoria, raccolte, testo, calcoli | Complete, con la virgola mobile e le istruzioni vettoriali SSE del processore |
 | Thread, `Mutex`, `Condvar`, `RwLock`, canali, `thread_local!` | Completi, tranne i limiti qui sotto |
 | File e cartelle | Lettura, scrittura, posizione, lunghezza, elenchi, creazione, eliminazione, spostamento, salvataggio su disco |
 | Processi | Avvio, argomenti, variabili, flussi, attesa, arresto, codice di uscita |
@@ -81,7 +81,7 @@ Dove è previsto un errore, il tipo è `Unsupported`.
 | Un file come ingresso o uscita di un altro programma | Errore | Da definire |
 | Numeri casuali | Dal processore. Se non li offre, panic; le tabelle hash usano invece valori prevedibili | Con un servizio di sistema |
 | Continuare dopo un panic (`catch_unwind`), elenco delle chiamate | Assenti: un panic termina il programma | Da definire |
-| Istruzioni vettoriali | Non usate né dichiarate disponibili | Con i registri vettoriali |
+| Istruzioni vettoriali AVX | `is_x86_feature_detected!` risponde di no; quelle fino a SSE4.2 funzionano | Da definire |
 | Estensioni di altri sistemi (`std::os::unix`) | Assenti: un programma che le usa non si compila | Fase 14B, per i programmi Linux |
 
 ## Limiti

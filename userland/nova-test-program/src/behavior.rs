@@ -57,8 +57,12 @@ behaviors! {
     Breakpoint,
     SingleStep,
     LeaveUserMemory,
-    FloatingPoint,
-    VectorRegisters,
+    /// Provoca un errore di calcolo dopo aver chiesto che venga segnalato.
+    CalculationError,
+    /// Usa registri vettoriali che il kernel non salva.
+    ExtendedRegisters,
+    /// Riempie i registri vettoriali di valori che dipendono dall'argomento, e controlla di ritrovarli.
+    KeepVectors,
     Panic,
     /// Usa handle ed eventi, anche chiusi, revocati o inventati.
     Handles,
