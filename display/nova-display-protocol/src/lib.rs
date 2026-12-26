@@ -16,12 +16,15 @@
 //! Una richiesta per una finestra che non esiste, per esempio perché rifiutata, non ha effetto. Una
 //! memoria sostituita non serve più al programma: le sue immagini non vengono restituite.
 //!
+//! Il canale lo consegna chi avvia il programma, vedere [`control`].
+//!
 //! Un programma riceve solo gli eventi delle proprie finestre, non conosce la loro posizione sullo
 //! schermo né l'esistenza delle altre. Chi invia un messaggio errato perde il canale e le finestre.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod control;
 mod event;
 mod geometry;
 mod image;

@@ -91,6 +91,10 @@ impl Canvas {
         }
     }
 
+    pub fn screen(&self) -> Screen {
+        self.screen
+    }
+
     fn area(&self) -> Zone {
         Zone::new(0, 0, self.width, self.height)
     }

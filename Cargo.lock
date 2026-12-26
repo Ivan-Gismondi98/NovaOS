@@ -405,6 +405,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-display-client"
+version = "0.0.0"
+dependencies = [
+ "nova-display-protocol",
+ "nova-rt",
+]
+
+[[package]]
 name = "nova-display-protocol"
 version = "0.0.0"
 
@@ -889,7 +897,9 @@ version = "0.0.0"
 dependencies = [
  "nova-audio-client",
  "nova-audit-log",
+ "nova-boot-screen-driver",
  "nova-disk-driver",
+ "nova-display-client",
  "nova-driver-manifest",
  "nova-ethernet-driver",
  "nova-identity-client",
@@ -899,6 +909,7 @@ dependencies = [
  "nova-permissions-client",
  "nova-program",
  "nova-rt",
+ "nova-screen-driver",
  "nova-secrets-client",
  "nova-service-declaration",
  "nova-sound-driver",

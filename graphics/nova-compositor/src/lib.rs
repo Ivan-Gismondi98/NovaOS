@@ -11,6 +11,7 @@
 
 extern crate alloc;
 
+mod arrange;
 mod blend;
 mod canvas;
 mod frame;
@@ -18,6 +19,7 @@ mod spans;
 mod wallpaper;
 mod zone;
 
+pub use arrange::arrange;
 pub use canvas::{Canvas, Contents, Output};
 pub use frame::style;
 pub use wallpaper::Wallpaper;

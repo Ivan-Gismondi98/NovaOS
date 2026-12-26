@@ -7,6 +7,7 @@ use core::time::Duration;
 
 use nova_audio_client::{Access as AudioAccess, Audio};
 use nova_audit_log::Result as Outcome;
+use nova_display_client::{Access as DisplayAccess, Control};
 use nova_identity_client::{Error, Identity};
 use nova_net_client::{Access as NetworkAccess, Network};
 use nova_permissions_client::{Error as PermissionError, Permissions};
@@ -48,6 +49,7 @@ enum Target {
     Secrets,
     Network,
     Audio,
+    Display,
 }
 
 impl Target {
@@ -59,6 +61,7 @@ impl Target {
             Self::Secrets => nova_secrets_client::SERVICE,
             Self::Network => nova_net_client::SERVICE,
             Self::Audio => nova_audio_client::SERVICE,
+            Self::Display => nova_display_client::SERVICE,
         }
     }
 }
@@ -203,6 +206,30 @@ impl Remote for Audio {
     }
 }
 
+impl Remote for Control {
+    const TARGET: Target = Target::Display;
+    /// Chiede sempre un canale per una sessione, che potrà crearne per le applicazioni.
+    type Request<'a> = ();
+    type Reply = Self;
+
+    fn new(channel: Channel) -> Self {
+        Self(channel)
+    }
+
+    fn into_channel(self) -> Channel {
+        self.0
+    }
+
+    fn send(&self, (): &()) -> Result<(), Problem> {
+        Ok(self.request_share(DisplayAccess::Control, NOW)?)
+    }
+
+    fn receive(&self) -> Result<Self, Problem> {
+        let shared = self.receive_share(NOW)?.map_err(Problem::Display);
+        shared.map(Self)
+    }
+}
+
 /// Errore del kernel nel collegamento, distinto dai rifiuti del servizio.
 fn call_error(problem: &Problem) -> Option<CallError> {
     match problem {
@@ -224,15 +251,18 @@ struct Needs {
 pub(crate) struct Services {
     manager: Child,
     needs: Vec<Needs>,
-    /// Il servizio di rete e quello audio esistono, e il computer ha una scheda che il sistema sa usare.
+    /// Il servizio di rete, quello audio e quello grafico esistono, e il computer ha una scheda che il
+    /// sistema sa usare.
     has_network: bool,
     has_audio: bool,
+    has_display: bool,
     pub(crate) audit: Audit,
     identity: Link,
     permissions: Link,
     secrets: Link,
     network: Link,
     sound: Link,
+    display: Link,
     /// Richieste di collegamento a cui il gestore deve ancora rispondere, in ordine.
     connecting: VecDeque<Target>,
     /// Pagine tolte al resto del sistema.
@@ -291,12 +321,14 @@ impl Services {
             needs: Vec::new(),
             has_network: false,
             has_audio: false,
+            has_display: false,
             audit,
             identity: Link::Closed,
             permissions: Link::Closed,
             secrets: Link::Closed,
             network: Link::Closed,
             sound: Link::Closed,
+            display: Link::Closed,
             connecting: VecDeque::new(),
             pages,
         };
@@ -329,6 +361,7 @@ impl Services {
         let folders = declaration.folders.iter();
         self.has_network |= name == nova_net_client::SERVICE;
         self.has_audio |= name == nova_audio_client::SERVICE;
+        self.has_display |= name == nova_display_client::SERVICE;
         self.needs.push(Needs {
             service: name.into(),
             device: declaration.device,
@@ -400,6 +433,7 @@ impl Services {
             Target::Secrets => &mut self.secrets,
             Target::Network => &mut self.network,
             Target::Audio => &mut self.sound,
+            Target::Display => &mut self.display,
             Target::Audit | Target::Identity => &mut self.identity,
         }
     }
@@ -453,6 +487,22 @@ impl Services {
             Ok(audio) => Ok(Some(audio)),
             Err(problem @ (Problem::Missing(_) | Problem::Audio(_))) => {
                 log!("Audio non disponibile: {problem:?}");
+                Ok(None)
+            }
+            Err(problem) => Err(problem),
+        }
+    }
+
+    /// Canale con cui una sessione apre il servizio grafico alle applicazioni. Senza schermi il resto del
+    /// sistema funziona comunque.
+    pub(crate) fn open_display(&mut self, base: &Base) -> Result<Option<Control>, Problem> {
+        if !self.has_display {
+            return Ok(None);
+        }
+        match self.ask::<Control>(base, &()) {
+            Ok(display) => Ok(Some(display)),
+            Err(problem @ (Problem::Missing(_) | Problem::Display(_))) => {
+                log!("Schermi non disponibili: {problem:?}");
                 Ok(None)
             }
             Err(problem) => Err(problem),

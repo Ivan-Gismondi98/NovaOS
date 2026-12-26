@@ -8,6 +8,7 @@ members = [
     "audio/nova-system-sounds",
     "boot/nova-boot-protocol",
     "boot/nova-uefi-app",
+    "display/nova-display-client",
     "display/nova-display-protocol",
     "drivers/nova-block",
     "drivers/nova-block-client",

@@ -128,6 +128,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dlmalloc"
+version = "0.2.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad5208a115eaba24916f7456929832e310a81518c641f93fee4f89aa93aa3675"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "windows-sys",
+]
+
+[[package]]
 name = "etagere"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -556,6 +567,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-abi"
+version = "0.0.0"
+
+[[package]]
+name = "nova-audit-log"
+version = "0.0.0"
+dependencies = [
+ "nova-supervision",
+]
+
+[[package]]
 name = "nova-compositor"
 version = "0.0.0"
 dependencies = [
@@ -573,8 +595,40 @@ name = "nova-display-protocol"
 version = "0.0.0"
 
 [[package]]
+name = "nova-file-protocol"
+version = "0.0.0"
+dependencies = [
+ "nova-vfs",
+]
+
+[[package]]
+name = "nova-graphics-server"
+version = "0.0.0"
+dependencies = [
+ "nova-compositor",
+ "nova-display-protocol",
+ "nova-program",
+ "nova-renderer",
+ "nova-rt",
+ "nova-screen",
+ "nova-screen-client",
+ "nova-service",
+ "nova-theme",
+ "nova-window-manager",
+]
+
+[[package]]
 name = "nova-interaction"
 version = "0.0.0"
+
+[[package]]
+name = "nova-program"
+version = "0.0.0"
+dependencies = [
+ "nova-file-protocol",
+ "nova-rt",
+ "nova-vfs",
+]
 
 [[package]]
 name = "nova-renderer"
@@ -585,6 +639,42 @@ dependencies = [
  "nova-ui-core",
  "parley",
  "vello_cpu",
+]
+
+[[package]]
+name = "nova-rt"
+version = "0.0.0"
+dependencies = [
+ "dlmalloc",
+ "nova-abi",
+]
+
+[[package]]
+name = "nova-screen"
+version = "0.0.0"
+
+[[package]]
+name = "nova-screen-client"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "nova-screen",
+]
+
+[[package]]
+name = "nova-service"
+version = "0.0.0"
+dependencies = [
+ "nova-audit-log",
+ "nova-rt",
+ "nova-supervision",
+]
+
+[[package]]
+name = "nova-supervision"
+version = "0.0.0"
+dependencies = [
+ "nova-abi",
 ]
 
 [[package]]
@@ -611,6 +701,10 @@ dependencies = [
  "tiny-skia",
  "zune-jpeg",
 ]
+
+[[package]]
+name = "nova-vfs"
+version = "0.0.0"
 
 [[package]]
 name = "nova-wallpaper"
@@ -1185,6 +1279,21 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "windows-link"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-sys"
+version = "0.61.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
+dependencies = [
+ "windows-link",
+]
 
 [[package]]
 name = "writeable"
