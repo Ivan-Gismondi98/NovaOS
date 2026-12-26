@@ -113,7 +113,7 @@ fn echo(stream: &mut Stream, length: usize) {
 
 pub(super) fn check(session: Session, program: &Program, card: &Device) {
     let service = Running::start(&session, program);
-    let network = Network::new(service.connect());
+    let network = Network(service.connect());
     configure(&network);
     measure(&network);
     conclude(&network);
@@ -132,7 +132,7 @@ pub(super) fn check(session: Session, program: &Program, card: &Device) {
     assert!(network.status() == Err(Error::Unavailable));
     let start = nova_rt::now();
     let service = Running::start(&session, program);
-    let network = Network::new(service.connect());
+    let network = Network(service.connect());
     configure(&network);
     echo(&mut open(&network), 1000);
     let _ = nova_rt::log_format(format_args!(
@@ -211,8 +211,9 @@ fn conclude(network: &Network) {
 /// servizio.
 fn fill(service: &Running, network: &Network) {
     let full = Some(Error::Refused(Refusal::Full));
-    let other = Network::new(service.connect());
-    let third = Network::new(service.connect());
+    let other = Network(service.connect());
+    // Un canale ottenuto da un altro client ha limiti propri.
+    let third = done(network.share());
     let mut own: [Stream; PER_CLIENT] = core::array::from_fn(|_| open_when_possible(network));
     assert!(network.connect(ECHO, Some(TIMEOUT)).err() == full);
     let mut others: [Stream; TOTAL - PER_CLIENT] =
@@ -233,7 +234,7 @@ fn fill(service: &Running, network: &Network) {
 
 /// Richieste e memorie errate danneggiano solo chi le usa.
 fn misbehave(service: &Running) {
-    let healthy = Network::new(service.connect());
+    let healthy = Network(service.connect());
     let mut witness = open_when_possible(&healthy);
     let channel = service.connect();
     let ask = |kind, data: &[u8]| {
@@ -250,7 +251,7 @@ fn misbehave(service: &Running) {
         (0, &[][..]),
         (1, &[0]),
         (2, &[0; 5]),
-        (3, &[]),
+        (3, &[0]),
         (9, &[1; 40]),
     ] {
         assert!(

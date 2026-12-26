@@ -7,24 +7,24 @@ use core::time::Duration;
 
 use nova_audit_log::Result as Outcome;
 use nova_identity_client::{Error, Identity};
+use nova_net_client::Network;
 use nova_permissions_client::{Error as PermissionError, Permissions};
 use nova_program::files::{Access, Folder, Kind, Options, Position, entries};
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::process::Outcome as ProcessOutcome;
 use nova_rt::{CallError, MAX_HANDLES};
 use nova_secrets_client::{Error as SecretError, Secrets};
-use nova_service_declaration::{Declaration, FILE, MAX_LENGTH, PROGRAM, select};
+use nova_service_declaration::{Declaration, Device, FILE, MAX_LENGTH, PROGRAM, select};
 use nova_supervision::{
     CONNECT, CONNECTED, DEFINE, Definition, ENDED, GIVE, MAX_DEFINITION, MAX_NAME, NEED, PROTOCOL,
     REFUSED, UNAVAILABLE, is_valid_name,
 };
 
-use crate::Problem;
 use crate::audit::Audit;
 use crate::child::Child;
 use crate::programs::{self, TRANSFER};
 use crate::resources::Resources;
-use crate::volumes::Volumes;
+use crate::{Base, Problem};
 
 /// Cartella che contiene una cartella per ogni servizio.
 const FOLDER: &str = "servizi";
@@ -45,6 +45,7 @@ enum Target {
     Identity,
     Permissions,
     Secrets,
+    Network,
 }
 
 impl Target {
@@ -54,6 +55,7 @@ impl Target {
             Self::Identity => nova_identity_protocol::SERVICE,
             Self::Permissions => nova_permissions_client::SERVICE,
             Self::Secrets => nova_secrets_client::SERVICE,
+            Self::Network => nova_net_client::SERVICE,
         }
     }
 }
@@ -64,6 +66,8 @@ enum Link {
     Closed,
     Connecting,
     Open(Channel),
+    /// Il servizio non esiste o è finito.
+    Unavailable,
 }
 
 /// Servizio a cui si possono fare richieste, una alla volta.
@@ -149,29 +153,57 @@ impl Remote for Secrets {
     }
 }
 
+impl Remote for Network {
+    const TARGET: Target = Target::Network;
+    /// Chiede sempre un canale per una sessione.
+    type Request<'a> = ();
+    type Reply = Self;
+
+    fn new(channel: Channel) -> Self {
+        Self(channel)
+    }
+
+    fn into_channel(self) -> Channel {
+        self.0
+    }
+
+    fn send(&self, (): &()) -> Result<(), Problem> {
+        Ok(self.request_share(NOW)?)
+    }
+
+    fn receive(&self) -> Result<Self, Problem> {
+        self.receive_share(NOW)?.map_err(Problem::Network)
+    }
+}
+
 /// Errore del kernel nel collegamento, distinto dai rifiuti del servizio.
 fn call_error(problem: &Problem) -> Option<CallError> {
     match problem {
         Problem::Identity(Error::Call(error))
         | Problem::Permissions(PermissionError::Call(error))
-        | Problem::Secrets(SecretError::Call(error)) => Some(*error),
+        | Problem::Secrets(SecretError::Call(error))
+        | Problem::Call(error) => Some(*error),
         _ => None,
     }
 }
 
-/// Cartelle da consegnare a un servizio a ogni avvio.
-struct Folders {
+/// Risorse da consegnare a un servizio a ogni avvio.
+struct Needs {
     service: String,
+    device: Option<Device>,
     folders: Vec<(Access, String)>,
 }
 
 pub(crate) struct Services {
     manager: Child,
-    folders: Vec<Folders>,
+    needs: Vec<Needs>,
+    /// Il servizio di rete esiste e il computer ha una scheda che il sistema sa usare.
+    has_network: bool,
     pub(crate) audit: Audit,
     identity: Link,
     permissions: Link,
     secrets: Link,
+    network: Link,
     /// Richieste di collegamento a cui il gestore deve ancora rispondere, in ordine.
     connecting: VecDeque<Target>,
     /// Pagine tolte al resto del sistema.
@@ -181,19 +213,20 @@ pub(crate) struct Services {
 impl Services {
     /// Avvia i servizi dichiarati, che insieme possono occupare al massimo `limit` pagine. Uno
     /// sbagliato non impedisce agli altri di partire.
-    pub(crate) fn start(
-        resources: &Resources,
-        volumes: &Volumes,
-        limit: u64,
-    ) -> Result<Self, Problem> {
+    pub(crate) fn start(resources: &Resources, base: &Base, limit: u64) -> Result<Self, Problem> {
         let mut audit = Audit::new();
         let mut refuse = |name: &str| audit.record("servizio-escluso", name, Outcome::Failure);
 
-        let mut folder = open(volumes)?;
+        let mut folder = open(base)?;
         let texts = read_declarations(folder.as_mut(), &mut refuse)?;
         let mut declarations = Vec::new();
         for (name, text) in &texts {
             match Declaration::parse(name, text) {
+                Ok(declaration)
+                    if declaration.device == Some(Device::Network) && !base.devices.has_network =>
+                {
+                    log!("Servizio {name} escluso: nessuna scheda di rete utilizzabile");
+                }
                 Ok(declaration) => declarations.push(declaration),
                 Err(error) => {
                     log!("Dichiarazione di {name} errata: {error:?}");
@@ -224,11 +257,13 @@ impl Services {
         )?;
         let mut services = Self {
             manager,
-            folders: Vec::new(),
+            needs: Vec::new(),
+            has_network: false,
             audit,
             identity: Link::Closed,
             permissions: Link::Closed,
             secrets: Link::Closed,
+            network: Link::Closed,
             connecting: VecDeque::new(),
             pages,
         };
@@ -236,7 +271,7 @@ impl Services {
             for index in selected {
                 services.define(folder, &declarations[index])?;
                 // Il gestore può già chiedere le risorse dei primi.
-                services.check(volumes)?;
+                services.check(base)?;
             }
         }
         Ok(services)
@@ -259,8 +294,10 @@ impl Services {
             }
         };
         let folders = declaration.folders.iter();
-        self.folders.push(Folders {
+        self.has_network |= name == nova_net_client::SERVICE;
+        self.needs.push(Needs {
             service: name.into(),
+            device: declaration.device,
             folders: folders
                 .map(|(access, path)| (*access, (*path).into()))
                 .collect(),
@@ -280,13 +317,13 @@ impl Services {
     }
 
     /// Risponde al gestore e fa avanzare il registro, senza attendere.
-    pub(crate) fn check(&mut self, volumes: &Volumes) -> Result<(), Problem> {
+    pub(crate) fn check(&mut self, base: &Base) -> Result<(), Problem> {
         let mut data = [0; 8 + MAX_NAME];
         while let Some(received) = self.manager.news(&mut data)? {
             let data = &data[..received.length];
             let [handle, ..] = received.handles;
             match (received.protocol, received.kind) {
-                (PROTOCOL, NEED) => self.give(volumes, data)?,
+                (PROTOCOL, NEED) => self.give(base, data)?,
                 (PROTOCOL, ENDED) => {
                     let (outcome, name) = data.split_first_chunk().ok_or(Problem::Reply)?;
                     let outcome = ProcessOutcome::decode(u64::from_le_bytes(*outcome));
@@ -303,8 +340,7 @@ impl Services {
                     match self.connecting.pop_front().ok_or(Problem::Reply)? {
                         Target::Audit => self.audit.connected(channel),
                         target => {
-                            let channel = channel.ok_or(Problem::Missing(target.name()))?;
-                            *self.link(target) = Link::Open(channel);
+                            *self.link(target) = channel.map_or(Link::Unavailable, Link::Open);
                         }
                     }
                 }
@@ -327,45 +363,61 @@ impl Services {
         match target {
             Target::Permissions => &mut self.permissions,
             Target::Secrets => &mut self.secrets,
+            Target::Network => &mut self.network,
             Target::Audit | Target::Identity => &mut self.identity,
         }
     }
 
     pub(crate) fn ask_identity(
         &mut self,
-        volumes: &Volumes,
+        base: &Base,
         request: &nova_identity_client::Request<'_>,
     ) -> Result<(nova_identity_client::Reply, Option<Identity>), Problem> {
-        self.ask::<Identity>(volumes, request)
+        self.ask::<Identity>(base, request)
     }
 
     pub(crate) fn ask_permissions(
         &mut self,
-        volumes: &Volumes,
+        base: &Base,
         request: &nova_permissions_client::Request<'_>,
     ) -> Result<(nova_permissions_client::Reply, Option<Permissions>), Problem> {
-        self.ask::<Permissions>(volumes, request)
+        self.ask::<Permissions>(base, request)
     }
 
     pub(crate) fn ask_secrets(
         &mut self,
-        volumes: &Volumes,
+        base: &Base,
         request: &nova_secrets_client::Request<'_>,
     ) -> Result<Option<(u32, Secrets)>, Problem> {
-        self.ask::<Secrets>(volumes, request)
+        self.ask::<Secrets>(base, request)
+    }
+
+    /// Canale verso la rete per una sessione. Senza rete il resto del sistema funziona comunque.
+    pub(crate) fn open_network(&mut self, base: &Base) -> Result<Option<Network>, Problem> {
+        if !self.has_network {
+            return Ok(None);
+        }
+        match self.ask::<Network>(base, &()) {
+            Ok(network) => Ok(Some(network)),
+            Err(problem @ (Problem::Missing(_) | Problem::Network(_))) => {
+                log!("Rete non disponibile: {problem:?}");
+                Ok(None)
+            }
+            Err(problem) => Err(problem),
+        }
     }
 
     /// Invia una richiesta a un servizio e ne attende la risposta. Intanto continua a servire il
     /// gestore: il servizio potrebbe dover ancora ricevere le proprie cartelle.
     fn ask<R: Remote>(
         &mut self,
-        volumes: &Volumes,
+        base: &Base,
         request: &R::Request<'_>,
     ) -> Result<R::Reply, Problem> {
         let end = nova_rt::now() + ANSWER_TIMEOUT;
         let mut is_sent = false;
         loop {
-            self.check(volumes)?;
+            self.check(base)?;
             // Se il servizio si interrompe la richiesta si ripete a quello nuovo.
             let channel = match core::mem::replace(self.link(R::TARGET), Link::Closed) {
                 Link::Closed => {
@@ -374,6 +426,7 @@ impl Services {
                     is_sent = false;
                     continue;
                 }
+                Link::Unavailable => return Err(Problem::Missing(R::TARGET.name())),
                 Link::Connecting => {
                     *self.link(R::TARGET) = Link::Connecting;
                     None
@@ -415,14 +468,20 @@ impl Services {
         }
     }
 
-    /// Consegna a un servizio le sue cartelle, o nessuna se una non si può aprire.
-    fn give(&self, volumes: &Volumes, name: &[u8]) -> Result<(), Problem> {
-        let mut services = self.folders.iter();
-        let service = services.find(|folders| folders.service.as_bytes() == name);
+    /// Consegna a un servizio le sue risorse, o nessuna se una cartella non si può aprire.
+    fn give(&self, base: &Base, name: &[u8]) -> Result<(), Problem> {
+        let mut services = self.needs.iter();
+        let service = services.find(|needs| needs.service.as_bytes() == name);
         let service = service.ok_or(Problem::Reply)?;
         let mut handles = [const { None }; MAX_HANDLES];
-        for (handle, (access, path)) in handles.iter_mut().zip(&service.folders) {
-            match volumes.open(*access, path) {
+        let mut free = &mut handles[..];
+        if let Some(Device::Network) = service.device {
+            // Senza driver il servizio lo capisce da sé e termina.
+            free[0] = base.devices.connect_network()?.map(|channel| channel.0);
+            free = &mut free[1..];
+        }
+        for (handle, (access, path)) in free.iter_mut().zip(&service.folders) {
+            match base.volumes.open(*access, path) {
                 Ok(folder) => *handle = Some(folder.0),
                 Err(Problem::Refused(refusal)) => {
                     log!(
@@ -444,10 +503,10 @@ impl Services {
     }
 
     /// Attende che il registro confermi le ultime operazioni.
-    pub(crate) fn finish(&mut self, volumes: &Volumes) -> Result<(), Problem> {
+    pub(crate) fn finish(&mut self, base: &Base) -> Result<(), Problem> {
         let end = nova_rt::now() + AUDIT_TIMEOUT;
         loop {
-            self.check(volumes)?;
+            self.check(base)?;
             if self.audit.is_done() {
                 return Ok(());
             }
@@ -476,7 +535,7 @@ fn text(name: &[u8]) -> Result<&str, Problem> {
 }
 
 /// Apre la cartella dei servizi, se il volume la contiene.
-fn open(volumes: &Volumes) -> Result<Option<Folder>, Problem> {
+fn open(Base { volumes, .. }: &Base) -> Result<Option<Folder>, Problem> {
     match volumes.open(Access::READ, FOLDER) {
         Ok(channel) => Ok(Some(Folder::new(channel, TRANSFER)?)),
         Err(Problem::Refused(refusal)) => {

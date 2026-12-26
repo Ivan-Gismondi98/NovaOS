@@ -208,6 +208,12 @@ impl Network {
                 }
                 Err(refusal) => refusal,
             },
+            Some(Question::Share) => {
+                return Reply {
+                    share: Some(self.add_client()),
+                    ..Reply::new(reply::SHARED)
+                };
+            }
             None => Refusal::Request,
         };
         buffer[0] = refusal as u8;

@@ -12,6 +12,8 @@ pub mod stream;
 
 use core::net::{Ipv4Addr, SocketAddrV4};
 
+/// Nome del servizio.
+pub const SERVICE: &str = "rete";
 /// Protocollo delle richieste; i 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x4e54_0001;
 /// Spazio per ogni richiesta e ogni risposta.
@@ -19,6 +21,7 @@ pub const MAX_LENGTH: usize = Status::LENGTH;
 
 const STATUS: u32 = 1;
 const CONNECT: u32 = 2;
+const SHARE: u32 = 3;
 
 /// Tipi delle risposte.
 pub mod reply {
@@ -29,6 +32,8 @@ pub mod reply {
     pub const OPENED: u32 = 2;
     /// Dati: [`super::Refusal`], su un byte.
     pub const REFUSED: u32 = 3;
+    /// Handle: un nuovo canale, con le proprie connessioni. Nessuno se i client sono troppi.
+    pub const SHARED: u32 = 4;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +42,8 @@ pub enum Request {
     Status,
     /// Inizia una connessione TCP, che è pronta solo quando lo dice il suo stato.
     Connect(SocketAddrV4),
+    /// Chiede un canale da consegnare a un altro programma, che avrà connessioni e limiti propri.
+    Share,
 }
 
 impl Request {
@@ -45,6 +52,7 @@ impl Request {
     pub fn decode(kind: u32, data: &[u8]) -> Option<Self> {
         match (kind, data) {
             (STATUS, []) => Some(Self::Status),
+            (SHARE, []) => Some(Self::Share),
             (CONNECT, &[a, b, c, d, low, high]) => {
                 let port = u16::from_le_bytes([low, high]);
                 Some(Self::Connect(SocketAddrV4::new([a, b, c, d].into(), port)))
@@ -57,6 +65,7 @@ impl Request {
     pub fn encode(&self, buffer: &mut [u8; MAX_LENGTH]) -> (u32, usize) {
         match self {
             Self::Status => (STATUS, 0),
+            Self::Share => (SHARE, 0),
             Self::Connect(address) => {
                 buffer[..4].copy_from_slice(&address.ip().octets());
                 buffer[4..6].copy_from_slice(&address.port().to_le_bytes());
@@ -148,7 +157,7 @@ mod tests {
     #[test]
     fn messages_survive_the_round_trip() {
         let address = SocketAddrV4::new(Ipv4Addr::new(10, 0, 2, 100), 0x1234);
-        for request in [Request::Status, Request::Connect(address)] {
+        for request in [Request::Status, Request::Share, Request::Connect(address)] {
             let mut data = [0; MAX_LENGTH];
             let (kind, length) = request.encode(&mut data);
             assert_eq!(Request::decode(kind, &data[..length]), Some(request));

@@ -2,13 +2,19 @@
 
 `network/nova-network-service` è l'unico programma che usa la scheda di rete e i [protocolli TCP/IP](protocolli.md). Gli altri gli chiedono le connessioni tramite `network/nova-net-client`. I motivi e le misure sono nella decisione [0035](../decisions/0035-collocazione-della-rete.md).
 
-Per ora il servizio funziona nelle prove, ma il sistema non lo avvia ancora: **le applicazioni non possono ancora usare la rete**.
+## Chi può usarla
+
+Il sistema avvia il servizio se il computer ha una scheda con un driver; altrimenti funziona senza rete.
+
+1. Il servizio dichiara `dispositivo = rete` e riceve dal programma iniziale il canale verso il driver.
+2. Ogni sessione riceve un canale verso il servizio.
+3. Un'applicazione con il [permesso](../services/permessi.md) `rete` ne riceve uno proprio. **Le altre non hanno alcun modo di raggiungere la rete.** I motivi sono nella decisione [0036](../decisions/0036-permesso-di-rete.md).
 
 ## Come funziona
 
 | Passaggio | Da che cosa passa |
 |---|---|
-| Configurazione della rete, richiesta di una connessione | Messaggi, `network/nova-net-protocol` |
+| Configurazione della rete, richiesta di una connessione o di un canale per un altro programma | Messaggi, `network/nova-net-protocol` |
 | Dati di una connessione | Memoria condivisa: 32 KiB per direzione, più lo stato scritto dal servizio e le richieste scritte dal programma |
 | Avvisi al servizio | Un evento, lo stesso per tutti i programmi |
 | Avvisi al programma | Messaggi vuoti su un canale, che si chiude quando il servizio lascia la connessione o si interrompe |
@@ -34,8 +40,12 @@ In QEMU, scenario `rete`:
 - richieste e memorie errate, mentre un altro programma continua a usare la rete;
 - servizio fermato e sostituito, poi driver chiuso.
 
+Scenario `permessi`: la stessa applicazione usa la rete solo dopo il consenso dell'utente.
+
 ## Limiti
 
 - Solo connessioni TCP in uscita: mancano quelle in ingresso, UDP, i nomi e IPv6.
-- Nessun permesso: chi riceve un canale può raggiungere qualsiasi indirizzo. Il controllo arriverà insieme al collegamento con il sistema.
+- Il permesso vale per qualsiasi indirizzo: mancano un firewall e regole più precise.
+- Se il servizio si interrompe, le applicazioni già avviate devono ripartire per usare di nuovo la rete.
+- La libreria standard di Rust non usa ancora il servizio: `std::net` non funziona.
 - Il servizio non reagisce ancora quando si scollega il cavo.

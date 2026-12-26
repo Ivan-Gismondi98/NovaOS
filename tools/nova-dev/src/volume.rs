@@ -116,6 +116,7 @@ pub(crate) fn create_permissions(
     let manifest = "# Applicazione di prova\n\
                     permesso = documenti: Aprire i tuoi file\n\
                     permesso = modifica-documenti: Salvare i tuoi file\n\
+                    permesso = rete: Controllare gli aggiornamenti\n\
                     permesso = schermo: Aggiungere immagini dello schermo\n\
                     permesso = notifiche: Avvisarti alla fine di una stampa\n";
     fs::write(application.join("applicazione.txt"), manifest)?;
@@ -154,17 +155,20 @@ fn add_services(directory: &Path) -> Result<(), Error> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let content = content_path(directory);
     for (name, package) in [
-        ("registro", "nova-audit"),
-        ("identita", "nova-identity"),
-        ("permessi", "nova-permission-engine"),
-        ("segreti", "nova-secrets-service"),
+        ("registro", "services/nova-audit"),
+        ("identita", "services/nova-identity"),
+        ("permessi", "services/nova-permission-engine"),
+        ("segreti", "services/nova-secrets-service"),
+        ("rete", "network/nova-network-service"),
     ] {
+        let package = Path::new(package);
+        let binary = package.file_name().unwrap_or_default();
         let service = content.join("servizi").join(name);
         fs::create_dir_all(&service)?;
         fs::create_dir_all(content.join(name))?;
-        let declaration = root.join("services").join(package).join("servizio.txt");
+        let declaration = root.join(package).join("servizio.txt");
         fs::copy(declaration, service.join("servizio.txt"))?;
-        let program = root.join("target/x86_64-unknown-none/debug").join(package);
+        let program = root.join("target/x86_64-unknown-none/debug").join(binary);
         copy_program(&program, &service.join("programma"))?;
     }
     fs::create_dir_all(content.join("utenti"))?;
@@ -348,6 +352,7 @@ pub(crate) fn check_permissions(directory: &Path) -> Result<(), Error> {
     let expected = [
         "consenti-documenti editor riuscita",
         "consenti-modifica-documenti editor riuscita",
+        "consenti-rete editor riuscita",
         "consenti-schermo editor vietata",
         "nega-schermo editor riuscita",
         "consenti-credenziali editor vietata",

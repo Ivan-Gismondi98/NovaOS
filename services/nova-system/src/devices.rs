@@ -2,13 +2,15 @@
 
 use core::time::Duration;
 
-use nova_disk_driver::MANIFEST;
+use nova_disk_driver::MANIFEST as DISK;
 use nova_driver_manifest::{
-    ABANDONED, ADD_DEVICE, ADD_DRIVER, CONNECT, CONNECTED, MAX_MANIFEST, MAX_NAME, PROTOCOL,
-    UNAVAILABLE,
+    ABANDONED, ADD_DEVICE, ADD_DRIVER, CONNECT, CONNECTED, Identity, MAX_MANIFEST, MAX_NAME,
+    Manifest, PROTOCOL, UNAVAILABLE,
 };
+use nova_ethernet_driver::MANIFEST as NETWORK;
 use nova_rt::Rights;
-use nova_rt::ipc::Channel;
+use nova_rt::device::Device;
+use nova_rt::ipc::{Channel, Received};
 
 use crate::Problem;
 use crate::child::Child;
@@ -21,8 +23,14 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 const RETRY: Duration = Duration::from_millis(20);
 /// Tempo concesso al driver del disco, che può dover ripartire.
 const DISK_TIMEOUT: Duration = Duration::from_secs(30);
+/// Tempo concesso al driver della scheda di rete. Il servizio che lo aspetta può riprovare.
+const NETWORK_TIMEOUT: Duration = Duration::from_secs(2);
 
-pub(crate) struct Devices(pub(crate) Child);
+pub(crate) struct Devices {
+    pub(crate) manager: Child,
+    /// C'è una scheda di rete con un driver.
+    pub(crate) has_network: bool,
+}
 
 impl Devices {
     pub(crate) fn start(resources: &Resources) -> Result<Self, Problem> {
@@ -33,44 +41,104 @@ impl Devices {
             PROTOCOL,
             CLOSE_TIMEOUT,
         )?;
+        let mut devices = Self {
+            manager,
+            has_network: false,
+        };
         for device in &resources.devices {
             // Ciò che resta dell'uso precedente non deve più raggiungere il dispositivo.
             device.0.revoke_derived()?;
+            devices.has_network |= NETWORK.suitability(identity(device)?).is_some();
             let rights = Rights::OPEN | Rights::USE_MEMORY | Rights::DUPLICATE | Rights::TRANSFER;
-            manager.send(ADD_DEVICE, &[], Some(device.0.duplicate(rights)?))?;
+            let device = device.0.duplicate(rights)?;
+            devices.manager.send(ADD_DEVICE, &[], Some(device))?;
         }
-        let mut manifest = [0; MAX_MANIFEST];
-        let manifest = MANIFEST.encode(&mut manifest).ok_or(Problem::Reply)?;
+        devices.add_driver(resources, "driver-disco", &DISK)?;
+        if devices.has_network {
+            devices.add_driver(resources, "driver-rete", &NETWORK)?;
+        }
+        Ok(devices)
+    }
+
+    fn add_driver(
+        &self,
+        resources: &Resources,
+        program: &'static str,
+        manifest: &Manifest<'_>,
+    ) -> Result<(), Problem> {
+        let mut buffer = [0; MAX_MANIFEST];
+        let manifest = manifest.encode(&mut buffer).ok_or(Problem::Reply)?;
         // I primi 16 byte sono argomenti che il driver non usa.
         let mut data = [0; 16 + MAX_MANIFEST];
         let length = 16 + manifest.len();
         data[16..length].copy_from_slice(manifest);
-        let driver = resources.share("driver-disco")?;
-        manager.send(ADD_DRIVER, &data[..length], Some(driver))?;
-        Ok(Self(manager))
+        let program = resources.share(program)?;
+        self.manager
+            .send(ADD_DRIVER, &data[..length], Some(program))
     }
 
     /// Attende che il disco sia pronto e restituisce un canale verso il suo driver.
     pub(crate) fn connect_disk(&self) -> Result<Channel, Problem> {
-        let end = nova_rt::now() + DISK_TIMEOUT;
+        self.connect(&DISK, DISK_TIMEOUT)?.ok_or(Problem::NoDisk)
+    }
+
+    /// Canale verso il driver della scheda di rete, se è pronto in tempo.
+    pub(crate) fn connect_network(&self) -> Result<Option<Channel>, Problem> {
+        self.connect(&NETWORK, NETWORK_TIMEOUT)
+    }
+
+    fn connect(
+        &self,
+        driver: &Manifest<'_>,
+        timeout: Duration,
+    ) -> Result<Option<Channel>, Problem> {
+        let end = nova_rt::now() + timeout;
         while nova_rt::now() < end {
-            self.0.send(CONNECT, MANIFEST.name.as_bytes(), None)?;
-            let received = self.0.receive(&mut [0; 8 + MAX_NAME])?;
+            self.manager.send(CONNECT, driver.name.as_bytes(), None)?;
+            let received = loop {
+                let mut data = [0; 8 + MAX_NAME];
+                let received = self.manager.receive(&mut data)?;
+                if received.kind != ABANDONED {
+                    break received;
+                }
+                abandoned(&received, &data)?;
+            };
             match (received.kind, received.handles) {
-                (CONNECTED, [Some(disk), ..]) => return Ok(Channel(disk)),
+                (CONNECTED, [Some(channel), ..]) => return Ok(Some(Channel(channel))),
                 (UNAVAILABLE, _) => nova_rt::sleep(RETRY)?,
-                (ABANDONED, _) => return Err(Problem::NoDisk),
                 _ => return Err(Problem::Reply),
             }
         }
-        Err(Problem::NoDisk)
+        Ok(None)
     }
 
     pub(crate) fn check(&self) -> Result<(), Problem> {
-        // L'unico messaggio spontaneo è la rinuncia a un driver, e oggi c'è solo quello del disco.
-        match self.0.news(&mut [0; 8 + MAX_NAME])? {
-            Some(_) => Err(Problem::NoDisk),
-            None => Ok(()),
+        let mut data = [0; 8 + MAX_NAME];
+        while let Some(received) = self.manager.news(&mut data)? {
+            // È l'unico messaggio spontaneo.
+            if received.kind != ABANDONED {
+                return Err(Problem::Reply);
+            }
+            abandoned(&received, &data)?;
         }
+        Ok(())
     }
+}
+
+fn identity(device: &Device) -> Result<Identity, Problem> {
+    let [identifiers, class] = [device.read_configuration(0)?, device.read_configuration(8)?];
+    Ok(Identity::from_configuration(identifiers, class))
+}
+
+/// Il gestore ha rinunciato a un driver. Solo il disco è indispensabile.
+fn abandoned(received: &Received, data: &[u8]) -> Result<(), Problem> {
+    let name = data[..received.length].get(8..).ok_or(Problem::Reply)?;
+    if name == DISK.name.as_bytes() {
+        return Err(Problem::NoDisk);
+    }
+    log!(
+        "Driver abbandonato: {}",
+        str::from_utf8(name).unwrap_or_default()
+    );
+    Ok(())
 }

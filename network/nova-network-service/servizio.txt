@@ -1,0 +1,5 @@
+# Unico programma che usa la scheda di rete. Le pagine bastano a 128 connessioni, comprese quelle che si
+# stanno chiudendo.
+pagine = 3000
+risposta = 5000
+dispositivo = rete

@@ -7,10 +7,12 @@ use core::net::SocketAddrV4;
 use core::time::Duration;
 
 use nova_net_protocol::stream::{self, Broken, Direction, Memory, Receiver, Sender, State, Wish};
-use nova_net_protocol::{MAX_LENGTH, PROTOCOL, Refusal, Request, Status, reply};
+use nova_net_protocol::{MAX_LENGTH, PROTOCOL, Request, reply};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Message, Received};
 use nova_rt::memory::{Mapping, SharedMemory};
+
+pub use nova_net_protocol::{Refusal, SERVICE, Status};
 
 /// Un servizio bloccato viene sostituito prima, e il canale si chiude.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
@@ -54,22 +56,43 @@ impl From<Broken> for Error {
 }
 
 /// Servizio di rete.
-pub struct Network {
-    channel: Channel,
-}
+#[derive(Debug)]
+pub struct Network(pub Channel);
 
 impl Network {
-    #[must_use]
-    pub fn new(channel: Channel) -> Self {
-        Self { channel }
-    }
-
     pub fn status(&self) -> Result<Status, Error> {
         let mut answer = [0; MAX_LENGTH];
         let received = self.ask(Request::Status, &mut answer)?;
         Status::decode(&answer[..received.length])
             .filter(|_| received.kind == reply::STATUS)
             .ok_or(Error::Unavailable)
+    }
+
+    /// Chiede un canale da consegnare a un altro programma. Resta valido anche dopo la fine di questo.
+    pub fn share(&self) -> Result<Self, Error> {
+        self.request_share(TIMEOUT)
+            .and_then(|()| self.receive_share(TIMEOUT))
+            .unwrap_or(Err(Error::Unavailable))
+    }
+
+    /// Prima metà di [`Self::share`], per chi intanto deve attendere anche altro.
+    pub fn request_share(&self, timeout: Option<Duration>) -> Result<(), CallError> {
+        self.send(Request::Share, timeout)
+    }
+
+    /// Seconda metà di [`Self::share`]. L'errore esterno riguarda il canale verso il servizio.
+    pub fn receive_share(
+        &self,
+        timeout: Option<Duration>,
+    ) -> Result<Result<Self, Error>, CallError> {
+        let received = self.0.receive(&mut [0; MAX_LENGTH], timeout)?;
+        Ok(match (received.protocol, received.kind, received.handles) {
+            (PROTOCOL, reply::SHARED, [Some(channel), None, None, None]) => {
+                Ok(Self(Channel(channel)))
+            }
+            (PROTOCOL, reply::SHARED, _) => Err(Error::Refused(Refusal::Full)),
+            _ => Err(Error::Unavailable),
+        })
     }
 
     /// Apre una connessione TCP e attende che sia pronta.
@@ -109,7 +132,7 @@ impl Network {
         Ok(stream)
     }
 
-    fn ask(&self, request: Request, answer: &mut [u8; MAX_LENGTH]) -> Result<Received, Error> {
+    fn send(&self, request: Request, timeout: Option<Duration>) -> Result<(), CallError> {
         let mut data = [0; MAX_LENGTH];
         let (kind, length) = request.encode(&mut data);
         let mut message = Message {
@@ -118,9 +141,12 @@ impl Network {
             data: &data[..length],
             ..Message::default()
         };
-        self.channel
-            .send(&mut message, TIMEOUT)
-            .and_then(|()| self.channel.receive(answer, TIMEOUT))
+        self.0.send(&mut message, timeout)
+    }
+
+    fn ask(&self, request: Request, answer: &mut [u8; MAX_LENGTH]) -> Result<Received, Error> {
+        self.send(request, TIMEOUT)
+            .and_then(|()| self.0.receive(answer, TIMEOUT))
             .ok()
             .filter(|received| received.protocol == PROTOCOL)
             .ok_or(Error::Unavailable)
