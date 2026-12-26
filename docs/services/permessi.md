@@ -53,6 +53,7 @@ Il profilo dipende da dove si trova l'applicazione, non da ciò che dichiara.
 |---|---|---|---|
 | `notifiche`, `gpu` | Automatica | Automatica | Da chiedere |
 | `rete` | Automatica | Da chiedere | Da chiedere |
+| `rete-locale` | Automatica | Da chiedere | A ogni sessione |
 | `dischi-esterni` | Automatica | Da chiedere | A ogni sessione |
 | `dispositivi-usb` | Automatica | A ogni sessione | Mai |
 | `secondo-piano` | Automatica | Da chiedere | Mai |
@@ -60,7 +61,7 @@ Il profilo dipende da dove si trova l'applicazione, non da ciò che dichiara.
 | `schermo` | A ogni sessione | A ogni sessione | A ogni sessione |
 | `credenziali` | A ogni sessione | A ogni sessione | Mai |
 
-Una risorsa automatica va comunque dichiarata, e l'utente la può negare. `connessioni-in-ingresso` permette ad altri computer di raggiungere l'applicazione, e serve solo insieme a `rete`.
+Una risorsa automatica va comunque dichiarata, e l'utente la può negare. `connessioni-in-ingresso` permette ad altri computer di raggiungere l'applicazione, e `rete-locale` di raggiungere router, stampanti e altri dispositivi vicini: valgono solo insieme a `rete`.
 
 ## Scelte
 
@@ -77,7 +78,7 @@ Su Linux: ogni risorsa ha una sola risposta, un profilo più isolato non è mai 
 
 In QEMU:
 
-- scenario `permessi`: un'applicazione viene avviata sei volte, senza documenti, in sola lettura e con il diritto di modificarli, e ogni volta tenta anche ciò che non le spetta. Una volta ha anche il permesso di rete, e un'altra quello di accettare connessioni. La seconda sessione ritrova solo le scelte permanenti. Linux controlla documenti, scelte e registro;
+- scenario `permessi`: un'applicazione viene avviata sette volte, senza documenti, in sola lettura e con il diritto di modificarli, e ogni volta tenta anche ciò che non le spetta. Una volta può usare soltanto Internet, una anche la rete locale, e una accettare connessioni. La seconda sessione ritrova solo le scelte permanenti. Linux controlla documenti, scelte e registro;
 - scenario `sistema`: un file delle scelte alterato viene messo da parte.
 
 ## Limiti attuali

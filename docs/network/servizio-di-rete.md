@@ -11,6 +11,8 @@ Il sistema avvia il servizio se il computer ha una scheda con un driver; altrime
 3. Un'applicazione con il [permesso](../services/permessi.md) `rete` ne riceve uno proprio. **Le altre non hanno alcun modo di raggiungere la rete.** I motivi sono nella decisione [0036](../decisions/0036-permesso-di-rete.md).
 4. Con il permesso `connessioni-in-ingresso` può anche farsi raggiungere da altri computer. Per tutte le altre il traffico in ingresso è bloccato, e con UDP arrivano solo le risposte: decisioni [0039](../decisions/0039-connessioni-in-ingresso.md) e [0040](../decisions/0040-messaggi-udp.md).
 
+5. Senza il permesso `rete-locale` raggiunge Internet ma non i dispositivi vicini, come router, stampanti e altri computer di casa: decisione [0044](../decisions/0044-rete-locale.md).
+
 ## Come funziona
 
 | Passaggio | Da che cosa passa |
@@ -34,7 +36,9 @@ Chi scrive segnala solo se la fila era vuota, chi legge solo se era piena, o sen
 - `127.0.0.1` e `::1` collegano i programmi di questo computer, anche senza indirizzo di rete. Attendere lì non richiede il permesso di farsi raggiungere, perché gli altri computer non possono arrivarci.
 - Una connessione o una porta si chiude insieme al `Network` che l'ha aperta.
 - Quando il cavo si ricollega il servizio chiede di nuovo gli indirizzi. Se restano gli stessi le connessioni continuano; quelli non confermati valgono altri 20 secondi.
-- Un messaggio UDP che non può partire si perde, senza errori. Se il destinatario è nella rete locale e non si trova, gli altri messaggi della stessa porta attendono fino a due secondi.
+- Sono nella rete locale gli indirizzi che non appartengono a Internet e quelli della rete a cui il computer è collegato. Il controllo riguarda l'indirizzo, anche quando il programma ha indicato un nome.
+- Senza `rete-locale` un programma può comunque rispondere a chi, dalla rete locale, lo ha raggiunto. Con UDP vale per gli ultimi 64 indirizzi.
+- Un messaggio UDP che non può partire, o diretto a un dispositivo non permesso, si perde, senza errori. Se il destinatario è nella rete locale e non si trova, gli altri messaggi della stessa porta attendono fino a due secondi.
 - Se il driver si ferma o non segue il protocollo il servizio termina con un errore, perché il gestore lo riavvii. Le connessioni aperte si perdono e i programmi lo vengono a sapere.
 
 ## Prove
@@ -53,5 +57,6 @@ Scenario `permessi`: la stessa applicazione usa la rete, con la libreria standar
 ## Limiti
 
 - Mancano i messaggi UDP a gruppi di computer (multicast) e gli indirizzi IPv6 validi solo sul cavo (`fe80::`).
-- Il permesso vale per qualsiasi indirizzo: mancano un firewall e regole più precise.
+- Mancano le regole per singolo indirizzo o porta e i profili di rete, per esempio casa e luogo pubblico.
+- Un servizio della rete di casa pubblicato su Internet si raggiunge anche dall'indirizzo pubblico, senza `rete-locale`: il computer non può riconoscerlo.
 - Se il servizio si interrompe, le applicazioni già avviate devono ripartire per usare di nuovo la rete.

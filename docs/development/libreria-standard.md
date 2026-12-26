@@ -36,6 +36,7 @@ Queste aggiunte alle funzioni di `std` sono provvisorie. I programmi ordinari no
 `std::net` funziona se chi avvia il programma gli ha consegnato il canale `rete`, cioè, per un'applicazione, se ne ha il [permesso](../services/permessi.md). Altrimenti l'errore è `PermissionDenied`. I motivi delle scelte sono nella [decisione 0037](../decisions/0037-rete-nella-libreria-standard.md).
 
 - Più thread possono usare la stessa connessione, anche con `try_clone`.
+- Senza il permesso `rete-locale`, collegarsi a un dispositivo della rete locale dà `PermissionDenied`; i messaggi UDP verso di lui si perdono.
 - `TcpListener` richiede anche il permesso `connessioni-in-ingresso`; altrimenti `bind` dà `PermissionDenied`. Non serve su `127.0.0.1` e `::1`, dove possono collegarsi solo i programmi di questo computer. Accetta `0.0.0.0`, `::` o un indirizzo del computer. Con `::` riceve sia IPv4 sia IPv6, e gli indirizzi IPv4 restano tali.
 - `UdpSocket` senza quel permesso, tranne che su `127.0.0.1` e `::1`, può usare solo la porta 0, scelta dal sistema, e riceve messaggi solo da indirizzi a cui ha scritto. `connect` rende noto anche l'indirizzo locale.
 - `connect` rinuncia dopo 50 secondi. Se il computer non ha ancora un indirizzo l'errore è `NetworkUnreachable`.

@@ -15,7 +15,7 @@ use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle, Message, Received};
 use nova_rt::memory::{Mapping, SharedMemory};
 
-pub use nova_net_protocol::{Addresses, Refusal, SERVICE, Status};
+pub use nova_net_protocol::{Access, Addresses, Refusal, SERVICE, Status};
 
 /// Un servizio bloccato viene sostituito prima, e il canale si chiude.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
@@ -74,10 +74,9 @@ impl Network {
     }
 
     /// Chiede un canale da consegnare a un altro programma. Resta valido anche dopo la fine di questo.
-    /// `can_listen` indica se quel programma potrà farsi raggiungere da altri computer, e vale solo se
-    /// può farlo anche questo.
-    pub fn share(&self, can_listen: bool) -> Result<Self, Error> {
-        self.request_share(can_listen, TIMEOUT)
+    /// Di `access` vale solo ciò che può fare anche questo.
+    pub fn share(&self, access: Access) -> Result<Self, Error> {
+        self.request_share(access, TIMEOUT)
             .and_then(|()| self.receive_share(TIMEOUT))
             .unwrap_or(Err(Error::Unavailable))
     }
@@ -85,10 +84,10 @@ impl Network {
     /// Prima metà di [`Self::share`], per chi intanto deve attendere anche altro.
     pub fn request_share(
         &self,
-        can_listen: bool,
+        access: Access,
         timeout: Option<Duration>,
     ) -> Result<(), CallError> {
-        self.send(Request::Share { can_listen }, timeout)
+        self.send(Request::Share(access), timeout)
     }
 
     /// Seconda metà di [`Self::share`]. L'errore esterno riguarda il canale verso il servizio.

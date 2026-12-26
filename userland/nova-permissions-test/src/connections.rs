@@ -19,9 +19,11 @@ const ROUTER_V6: Ipv6Addr = Ipv6Addr::new(0x2001, 0xdb8, 0, 1, 0, 0, 0, 1);
 const ECHO_V6: SocketAddr = SocketAddr::new(IpAddr::V6(ROUTER_V6), 7);
 /// Porta del router che si collega a sua volta a chi glielo chiede, o gli invia un messaggio.
 const BRIDGE: SocketAddr = SocketAddr::new(IpAddr::V4(ROUTER), 9);
-const BRIDGE_V6: SocketAddr = SocketAddr::new(IpAddr::V6(ROUTER_V6), 9);
 /// Porta del router che scollega il cavo a chi glielo chiede, e indica quanti indirizzi ha assegnato.
 const CABLE: SocketAddr = SocketAddr::new(IpAddr::V4(ROUTER), 10);
+/// Gli indirizzi con cui il router simula un computer su Internet.
+const PUBLIC: IpAddr = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 1));
+const PUBLIC_V6: IpAddr = IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 3, 0, 0, 0, 1));
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// Byte scambiati da due thread: più di quanti ne contengano le file.
 const LENGTH: usize = 200_000;
@@ -34,6 +36,47 @@ pub(crate) fn check_denied() {
     let error = "eco.prova:7".to_socket_addrs().map(drop).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     assert!(take_service("rete").is_none(), "canale della rete ricevuto");
+}
+
+/// Internet sì, dispositivi della rete locale no.
+pub(crate) fn check_internet() {
+    let mut data = [0; 20];
+    let socket = UdpSocket::bind("[::]:0").unwrap();
+    socket.set_read_timeout(Some(TIMEOUT)).unwrap();
+    for (public, local) in [(PUBLIC, ECHO), (PUBLIC_V6, ECHO_V6)] {
+        let echo = SocketAddr::new(public, 7);
+        let mut stream = connect_to(echo);
+        stream.write_all(b"lontano").unwrap();
+        stream.read_exact(&mut data[..7]).unwrap();
+        assert_eq!(&data[..7], b"lontano");
+
+        // Solo il secondo messaggio parte.
+        socket.send_to(b"vicino", local).unwrap();
+        socket.send_to(b"lontano", echo).unwrap();
+        assert_eq!(socket.recv_from(&mut data).unwrap(), (7, echo));
+
+        // Il computer stesso non è un dispositivo della rete.
+        let own = SocketAddr::new(stream.local_addr().unwrap().ip(), 7);
+        let error = TcpStream::connect(own).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::ConnectionRefused, "{own}: {error}");
+    }
+    // Anche con un nome, che chiunque può associare a un indirizzo della rete locale.
+    for address in [
+        "eco.prova:7",
+        "10.0.2.2:7",
+        "10.0.2.99:80",
+        "192.168.1.1:80",
+        "169.254.1.1:80",
+        "[2001:db8:0:1::1]:7",
+        "[2001:db8:0:1::99]:80",
+        "[fd00::1]:80",
+        "[64:ff9b::10.0.2.2]:7",
+    ] {
+        let error = TcpStream::connect(address).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::PermissionDenied, "{address}");
+    }
+    own_computer();
+    println!("Rete locale esclusa senza il permesso");
 }
 
 pub(crate) fn check() {
@@ -53,7 +96,10 @@ pub(crate) fn check() {
     let error = UdpSocket::bind("0.0.0.0:8080").unwrap_err();
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     let short = Duration::from_millis(50);
-    assert!(!is_reachable(short), "messaggio non richiesto");
+    assert!(
+        !is_reachable(ROUTER.into(), short),
+        "messaggio non richiesto"
+    );
     let error = TcpListener::bind("0.0.0.0:0").unwrap_err();
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     println!("Rete usata da un'applicazione con il permesso");
@@ -343,16 +389,16 @@ fn bind() -> UdpSocket {
     socket
 }
 
-/// Vero se arrivano messaggi da un indirizzo mai contattato.
-fn is_reachable(timeout: Duration) -> bool {
+/// Vero se arrivano messaggi da un indirizzo mai contattato. Li chiede al router, all'indirizzo indicato.
+fn is_reachable(router: IpAddr, timeout: Duration) -> bool {
     let target = bind();
     let port = target.local_addr().unwrap().port();
     let socket = bind();
     let mut message = port.to_le_bytes().to_vec();
     message.extend_from_slice(b"sorpresa");
-    socket.send_to(&message, BRIDGE).unwrap();
+    socket.send_to(&message, (router, 9)).unwrap();
     // L'eco parte dopo, quindi al suo arrivo il messaggio è già passato dal router.
-    socket.send_to(b"dopo", ECHO).unwrap();
+    socket.send_to(b"dopo", (router, 7)).unwrap();
     socket.recv(&mut [0; 8]).unwrap();
     target.set_read_timeout(Some(timeout)).unwrap();
     let mut data = [0; 20];
@@ -360,6 +406,12 @@ fn is_reachable(timeout: Duration) -> bool {
         Ok(received) => {
             assert_eq!(received, (8, BRIDGE));
             assert_eq!(&data[..8], b"sorpresa");
+            // Può rispondere, e qui il router gli rimanda la risposta.
+            message.truncate(2);
+            message.extend_from_slice(b"grazie");
+            target.send_to(&message, BRIDGE).unwrap();
+            assert_eq!(target.recv_from(&mut data).unwrap(), (6, BRIDGE));
+            assert_eq!(&data[..6], b"grazie");
             true
         }
         Err(error) => {
@@ -465,18 +517,21 @@ fn cable() {
 
 /// Chiede al router di collegarsi alla porta indicata. Ciò che si scrive arriva da lì, e viceversa.
 fn call_back(port: u16) -> TcpStream {
-    call_back_from(BRIDGE, port)
+    call_back_from(PUBLIC, port)
 }
 
-fn call_back_from(bridge: SocketAddr, port: u16) -> TcpStream {
-    let mut stream = connect_to(bridge);
+fn call_back_from(router: IpAddr, port: u16) -> TcpStream {
+    let mut stream = connect_to(SocketAddr::new(router, 9));
     stream.write_all(&port.to_le_bytes()).unwrap();
     stream
 }
 
+/// Senza il permesso per la rete locale: chi arriva da lì viene comunque accolto.
 pub(crate) fn check_listening() {
     // Attende anche l'indirizzo, se serve.
-    drop(connect());
+    drop(connect_to(SocketAddr::new(PUBLIC, 7)));
+    let error = TcpStream::connect(ECHO).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 8080)).unwrap();
     assert_eq!(listener.local_addr().unwrap().port(), 8080);
     let error = TcpListener::bind((Ipv4Addr::new(10, 0, 2, 0x56), 8080)).unwrap_err();
@@ -532,19 +587,22 @@ pub(crate) fn check_listening() {
 
     // Con `::` si accettano entrambi i tipi di indirizzi, con `0.0.0.0` solo IPv4.
     let both = TcpListener::bind("[::]:8081").unwrap();
-    for bridge in [BRIDGE, BRIDGE_V6] {
-        let mut visitor = call_back_from(bridge, 8081);
+    for (router, local) in [
+        (PUBLIC, IpAddr::V4(ROUTER)),
+        (PUBLIC_V6, IpAddr::V6(ROUTER_V6)),
+    ] {
+        let mut visitor = call_back_from(router, 8081);
         let (mut stream, remote) = both.accept().unwrap();
-        assert_eq!(remote.ip(), bridge.ip());
+        assert_eq!(remote.ip(), local);
         stream.write_all(b"a tutti").unwrap();
         visitor.read_exact(&mut data[..7]).unwrap();
         assert_eq!(&data[..7], b"a tutti");
     }
-    let mut refused = call_back_from(BRIDGE_V6, 8080);
+    let mut refused = call_back_from(PUBLIC_V6, 8080);
     let error = refused.read(&mut data).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::ConnectionReset);
 
-    assert!(is_reachable(TIMEOUT), "messaggio mai arrivato");
+    assert!(is_reachable(PUBLIC, TIMEOUT), "messaggio mai arrivato");
     let socket = UdpSocket::bind("0.0.0.0:8080").unwrap();
     assert_eq!(socket.local_addr().unwrap().port(), 8080);
     let error = UdpSocket::bind("0.0.0.0:8080").unwrap_err();

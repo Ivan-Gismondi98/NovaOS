@@ -9,10 +9,11 @@ use nova_net_protocol::stream::{self, Broken, Direction, Wish};
 use nova_net_stack::{Port, Stack};
 
 use crate::connection::Side;
+use crate::network::Client;
 
 /// Tempo per inviare i messaggi rimasti dopo che il programma ha lasciato la porta.
 const CLOSING: Duration = Duration::from_secs(5);
-/// Computer contattati per ultimi, di cui si accettano le risposte.
+/// Computer ricordati, gli ultimi con cui la porta ha comunicato.
 const MAX_CONTACTS: usize = 64;
 
 pub(crate) struct Messages {
@@ -22,8 +23,13 @@ pub(crate) struct Messages {
     side: Side,
     outgoing: MessageReceiver,
     incoming: MessageSender,
-    /// Con `None` si accettano messaggi da tutti.
-    contacts: Option<Vec<SocketAddr>>,
+    /// Accetta messaggi anche da chi il programma non ha contattato.
+    is_open: bool,
+    /// Può scrivere per primo ai dispositivi della rete locale.
+    has_local: bool,
+    /// Chi il programma ha contattato, se si accettano solo le risposte; altrimenti chi gli ha scritto dalla
+    /// rete locale, se può soltanto rispondere.
+    contacts: Contacts,
     reach: Reach,
     /// Restano messaggi del programma per cui i protocolli non avevano posto.
     is_waiting: bool,
@@ -34,17 +40,25 @@ pub(crate) struct Messages {
 
 impl Messages {
     /// `is_open` indica se accettare messaggi anche da chi il programma non ha contattato.
-    pub(crate) fn new(client: u64, port: Port, side: Side, is_open: bool, stack: &Stack) -> Self {
+    pub(crate) fn new(
+        client: &Client,
+        port: Port,
+        side: Side,
+        is_open: bool,
+        stack: &Stack,
+    ) -> Self {
         // Il programma può inviare appena riceve la porta.
         let reach = current_reach(stack);
         reach.write(&side.memory);
         Self {
-            client,
+            client: client.number,
             port,
             side,
             outgoing: MessageReceiver::new(Direction::Outgoing),
             incoming: MessageSender::new(Direction::Incoming),
-            contacts: (!is_open).then(Vec::new),
+            is_open,
+            has_local: client.access.has_local,
+            contacts: Contacts::default(),
             reach,
             is_waiting: false,
             abandoned: false,
@@ -91,17 +105,16 @@ impl Messages {
         self.is_waiting = false;
         while let Some((length, remote)) = self.outgoing.peek(memory, &mut buffer)? {
             // Un messaggio che non può partire si perde, come succede anche lungo la strada.
-            if stack.send_to(&self.port, &buffer[..length], remote) == Ok(false) {
+            let is_allowed = self.has_local
+                || !stack.is_local(remote.ip())
+                || self.is_open && self.contacts.contains(remote);
+            if is_allowed && stack.send_to(&self.port, &buffer[..length], remote) == Ok(false) {
                 self.is_waiting = true;
                 break;
             }
             self.outgoing.advance(memory, length);
-            if let Some(contacts) = &mut self.contacts {
-                contacts.retain(|contact| *contact != remote);
-                if contacts.len() == MAX_CONTACTS {
-                    contacts.remove(0);
-                }
-                contacts.push(remote);
+            if is_allowed && !self.is_open {
+                self.contacts.add(remote);
             }
         }
         if is_closing {
@@ -111,10 +124,13 @@ impl Messages {
         while self.incoming.has_room(memory)?
             && let Some((length, remote)) = stack.receive_from(&self.port, &mut buffer)
         {
-            let contacts = self.contacts.as_ref();
-            if contacts.is_none_or(|contacts| contacts.contains(&remote)) {
-                self.incoming.push(memory, &buffer[..length], remote)?;
+            if !self.is_open && !self.contacts.contains(remote) {
+                continue;
             }
+            if self.is_open && !self.has_local && stack.is_local(remote.ip()) {
+                self.contacts.add(remote);
+            }
+            self.incoming.push(memory, &buffer[..length], remote)?;
         }
         let mut signal = self.outgoing.take_signal() | self.incoming.take_signal();
         let reach = current_reach(stack);
@@ -127,6 +143,24 @@ impl Messages {
             self.side.signal();
         }
         Ok(true)
+    }
+}
+
+/// Gli ultimi indirizzi aggiunti.
+#[derive(Default)]
+struct Contacts(Vec<SocketAddr>);
+
+impl Contacts {
+    fn contains(&self, address: SocketAddr) -> bool {
+        self.0.contains(&address)
+    }
+
+    fn add(&mut self, address: SocketAddr) {
+        self.0.retain(|contact| *contact != address);
+        if self.0.len() == MAX_CONTACTS {
+            self.0.remove(0);
+        }
+        self.0.push(address);
     }
 }
 

@@ -173,3 +173,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0041](0041-ipv6.md) | IPv6 | Approvata per delega, da rivedere |
 | [0042](0042-collegamenti-locali.md) | Collegamenti tra programmi dello stesso computer | Approvata per delega, da rivedere |
 | [0043](0043-cavo-di-rete.md) | Cavo di rete scollegato e ricollegato | Approvata per delega, da rivedere |
+| [0044](0044-rete-locale.md) | Permesso per la rete locale | Approvata per delega, da rivedere |

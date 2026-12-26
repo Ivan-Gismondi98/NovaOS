@@ -8,7 +8,7 @@ use std::os::nova::CommandExt;
 use std::path::Path;
 use std::process::Command;
 
-use nova_net_client::Network;
+use nova_net_client::{Access, Network};
 use nova_permissions::{Resource, Resources};
 use nova_rt::ipc::Channel;
 use nova_secrets_client::Secrets;
@@ -26,7 +26,7 @@ const MAX_THREADS: NonZero<u32> = NonZero::new(64).unwrap();
 ///
 /// `network` è il canale verso la rete di chi avvia. L'applicazione ne riceve uno proprio, come servizio
 /// `rete`, solo se il permesso è concesso e la rete è disponibile. Può accettare connessioni solo con il
-/// permesso `connessioni-in-ingresso`.
+/// permesso `connessioni-in-ingresso`, e raggiungere i dispositivi della rete locale solo con `rete-locale`.
 ///
 /// L'applicazione vede `/dati`, una cartella soltanto sua, e `/documenti` se concessi. Non riceve altre
 /// cartelle, né altri canali di chi la avvia, né le sue variabili.
@@ -56,9 +56,12 @@ pub fn command(
     if let Some(secrets) = secrets {
         give(&mut command, nova_secrets_client::SERVICE, secrets.0);
     }
+    let access = Access {
+        can_listen: allowed.contains(Resource::Listening),
+        has_local: allowed.contains(Resource::LocalNetwork),
+    };
     if allowed.contains(Resource::Network)
-        && let Some(Ok(network)) =
-            network.map(|network| network.share(allowed.contains(Resource::Listening)))
+        && let Some(Ok(network)) = network.map(|network| network.share(access))
     {
         give(&mut command, nova_net_client::SERVICE, network.0);
     }

@@ -66,10 +66,12 @@ pub enum Resource {
     Background,
     /// Farsi raggiungere da altri computer. Serve anche [`Self::Network`].
     Listening,
+    /// Raggiungere i dispositivi della rete locale, come router e stampanti. Serve anche [`Self::Network`].
+    LocalNetwork,
 }
 
 impl Resource {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Documents,
         Self::DocumentChanges,
         Self::RemovableStorage,
@@ -85,6 +87,7 @@ impl Resource {
         Self::Notifications,
         Self::Background,
         Self::Listening,
+        Self::LocalNetwork,
     ];
 
     #[must_use]
@@ -111,6 +114,7 @@ impl Resource {
             Self::Notifications => "notifiche",
             Self::Background => "secondo-piano",
             Self::Listening => "connessioni-in-ingresso",
+            Self::LocalNetwork => "rete-locale",
         }
     }
 
@@ -189,6 +193,7 @@ pub fn rule(profile: Profile, resource: Resource) -> Rule {
         (Resource::Notifications | Resource::Gpu, Profile::System | Profile::Standard)
         | (
             Resource::Network
+            | Resource::LocalNetwork
             | Resource::Devices
             | Resource::RemovableStorage
             | Resource::Background,
@@ -197,7 +202,10 @@ pub fn rule(profile: Profile, resource: Resource) -> Rule {
 
         (Resource::Notifications | Resource::Gpu | Resource::Network, Profile::Restricted)
         | (
-            Resource::Network | Resource::RemovableStorage | Resource::Background,
+            Resource::Network
+            | Resource::LocalNetwork
+            | Resource::RemovableStorage
+            | Resource::Background,
             Profile::Standard,
         )
         | (
@@ -223,7 +231,8 @@ pub fn rule(profile: Profile, resource: Resource) -> Rule {
             | Resource::Camera
             | Resource::Clipboard
             | Resource::Location
-            | Resource::Listening,
+            | Resource::Listening
+            | Resource::LocalNetwork,
             Profile::Restricted,
         ) => Rule::AskEachSession,
 
@@ -295,7 +304,7 @@ mod tests {
             assert_eq!(Resource::from_byte(index as u8), Some(resource));
             assert_eq!(Resource::from_name(resource.name()), Some(resource));
         }
-        assert_eq!(Resource::from_byte(15), None);
+        assert_eq!(Resource::from_byte(16), None);
         assert_eq!(Resource::from_name("Rete"), None);
         for profile in Profile::ALL {
             assert_eq!(Profile::from_byte(profile as u8), Some(profile));
@@ -308,8 +317,8 @@ mod tests {
     fn sets_refuse_unknown_resources() {
         let all: Resources = Resource::ALL.into_iter().collect();
         assert_eq!(Resources::from_bits(all.bits()), Some(all));
-        assert_eq!(all.iter().count(), 15);
-        assert_eq!(Resources::from_bits(1 << 15), None);
+        assert_eq!(all.iter().count(), 16);
+        assert_eq!(Resources::from_bits(1 << 16), None);
         assert_eq!(Resources::from_bits(u32::MAX), None);
         assert!(Resources::default().is_empty());
     }

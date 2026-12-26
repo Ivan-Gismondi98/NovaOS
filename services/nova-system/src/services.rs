@@ -7,7 +7,7 @@ use core::time::Duration;
 
 use nova_audit_log::Result as Outcome;
 use nova_identity_client::{Error, Identity};
-use nova_net_client::Network;
+use nova_net_client::{Access as NetworkAccess, Network};
 use nova_permissions_client::{Error as PermissionError, Permissions};
 use nova_program::files::{Access, Folder, Kind, Options, Position, entries};
 use nova_rt::ipc::{Channel, Handle, Message, wait};
@@ -168,7 +168,7 @@ impl Remote for Network {
     }
 
     fn send(&self, (): &()) -> Result<(), Problem> {
-        Ok(self.request_share(true, NOW)?)
+        Ok(self.request_share(NetworkAccess::ALL, NOW)?)
     }
 
     fn receive(&self) -> Result<Self, Problem> {
