@@ -1,6 +1,6 @@
 # NOVA Design System
 
-**Stato: approvato; token definiti in [JSON](design-system/README.md) e verificati. Nessun componente è implementato.**
+**Stato: approvato; token definiti in [JSON](design-system/README.md) e verificati. I [componenti](componenti.md) sono implementati, tranne quelli indicati tra i limiti.**
 
 ## 1. Metodo di misura
 

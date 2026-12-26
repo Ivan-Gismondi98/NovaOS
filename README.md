@@ -8,7 +8,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 
 ## Stato attuale
 
-**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, la Fase 4, interrupt, timer e processori, la Fase 5, thread, processi e scheduler, la Fase 6, comunicazione e servizi isolati, la Fase 7, driver e dispositivi virtuali, la Fase 8, archiviazione, filesystem e libreria standard, la Fase 9, servizi di base, identità e sicurezza, la Fase 10, rete, la Fase 11, audio, la Fase 14, pacchetti, e la Fase 14B, compatibilità con Linux.** Della Fase 12, schermo, finestre e input, [manca la misura su un computer reale](docs/display/verifica-fase-12.md). Non esiste ancora un sistema operativo utilizzabile.
+**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, la Fase 4, interrupt, timer e processori, la Fase 5, thread, processi e scheduler, la Fase 6, comunicazione e servizi isolati, la Fase 7, driver e dispositivi virtuali, la Fase 8, archiviazione, filesystem e libreria standard, la Fase 9, servizi di base, identità e sicurezza, la Fase 10, rete, la Fase 11, audio, la Fase 12, schermo, finestre e input, la Fase 14, pacchetti, e la Fase 14B, compatibilità con Linux.** Della Fase 12 restano scritti [i limiti](docs/display/verifica-fase-12.md#che-cosa-resta-fuori). La Fase 13, desktop, è iniziata dai [componenti delle applicazioni](docs/design/componenti.md). Non esiste ancora un sistema operativo utilizzabile.
 
 | Area | Stato |
 |---|---|
@@ -22,7 +22,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 | File | Servizio isolato su partizioni ext4, con permessi per cartella |
 | Programmi | La libreria standard di Rust funziona con file, thread, processi e rete. Primo programma di terze parti: `hexyl`. All'avvio ne parte uno solo, letto dal disco |
 | Applicazioni | [Pacchetti firmati](docs/apps/pacchetti.md), installati e avviati con i soli permessi concessi, anche per programmi di Linux |
-| Desktop | Dock, menu e Impostazioni non iniziati (Fase 13) |
+| Desktop | [Componenti](docs/design/componenti.md) delle applicazioni pronti; dock, barra e Impostazioni non iniziati (Fase 13) |
 
 Una funzione viene indicata come implementata solo quando esistono codice reale, test pertinenti e una verifica documentata.
 
@@ -95,6 +95,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Servizio audio](docs/audio/servizio-audio.md) | Suoni di più programmi, volumi e microfono |
 | [Suoni di sistema](docs/audio/suoni-di-sistema.md) | File, catalogo e tappe; nessun evento ancora collegato |
 | [Finestre](docs/display/finestre.md) | Protocollo dei programmi, regole delle finestre e dell'input |
+| [Componenti](docs/design/componenti.md) | Pulsanti, menu, campi ed elenchi delle applicazioni; dati per il lettore schermo |
 | [Protocolli di rete](docs/network/protocolli.md) | TCP/IP: funzioni, regole e limiti |
 | [Servizio di rete](docs/network/servizio-di-rete.md) | Connessioni dei programmi, isolamento e riavvio |
 | [Filesystem](docs/storage/filesystem.md) | ext4, regole di salvataggio e prove di spegnimento |

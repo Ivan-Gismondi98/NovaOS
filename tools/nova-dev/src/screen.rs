@@ -139,6 +139,66 @@ pub(crate) struct Screenshot {
     pixels: Vec<u8>,
 }
 
+/// Zona di uno schermo, in pixel.
+pub(crate) struct Place {
+    pub(crate) corner: Size,
+    pub(crate) size: Size,
+}
+
+/// Differenza ammessa in ogni colore di [`Screenshot::compare_part`], su 255.
+const MAXIMUM_GAP: u8 = 2;
+/// Punti isolati che possono superarla, sul bordo di una curva.
+const MAXIMUM_WRONG: u32 = 8;
+
+impl Screenshot {
+    /// Confronta il contenuto di una finestra con i pixel attesi: rosso, verde, blu e opacità. Non guarda il bordo,
+    /// disegnato dal servizio grafico, e i quadrati di lato `skipped` negli angoli arrotondati.
+    ///
+    /// Ridisegnare una zona alla volta arrotonda alcuni colori in modo diverso, secondo le zone passate: valgono le
+    /// stesse tolleranze delle prove su Linux.
+    pub(crate) fn compare_part(
+        &self,
+        place: &Place,
+        skipped: u32,
+        expected: &[[u8; 4]],
+    ) -> Result<(), Error> {
+        let ((left, top), (width, height)) = (place.corner, place.size);
+        if left + width > self.size.0 || top + height > self.size.1 {
+            return Err(format!("zona fuori dallo schermo di {:?}", self.size).into());
+        }
+        if expected.len() != (width * height) as usize {
+            return Err("immagine attesa di dimensioni diverse".into());
+        }
+        let (pixels, _) = self.pixels.as_chunks::<3>();
+        let mut wrong = 0;
+        let mut first = None;
+        for (index, [red, green, blue, _]) in (0..).zip(expected) {
+            let (x, y) = (index % width, index / width);
+            let is_near = |value: u32, side: u32| value < skipped || value + skipped >= side;
+            let is_border = x == 0 || x == width - 1 || y == height - 1;
+            if is_border || (is_near(x, width) && is_near(y, height)) {
+                continue;
+            }
+            let found = pixels[((top + y) * self.size.0 + left + x) as usize];
+            let is_same = found
+                .iter()
+                .zip([red, green, blue])
+                .all(|(found, expected)| found.abs_diff(*expected) <= MAXIMUM_GAP);
+            if !is_same {
+                wrong += 1;
+                first.get_or_insert((x, y));
+            }
+        }
+        match first {
+            Some(first) if wrong > MAXIMUM_WRONG => {
+                let count = expected.len();
+                Err(format!("{wrong} punti errati su {count}, il primo in {first:?}").into())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
 pub(crate) fn screenshot(
     qmp: &mut Qmp,
     directory: &Path,

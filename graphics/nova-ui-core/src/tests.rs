@@ -486,3 +486,232 @@ fn long_grid_names_stop_at_two_lines() {
     // Chi usa un lettore di schermo riceve comunque il nome intero.
     assert_eq!(frame.semantics(&Interaction::default())[1].name, name);
 }
+
+const LIST: WidgetId = WidgetId::new("list");
+
+/// Zona alta 100 punti con venti righe, sotto a un campo.
+fn list(offset: f32) -> Frame {
+    let rows: Vec<Node> = (0..20)
+        .map(|index| Node::nav_item(ENTRY.item(index), "display", "Voce", false))
+        .collect();
+    let root = Node::column([
+        Node::scroll(LIST, "Voci", offset, Node::column(rows)).height(Length::Fixed(100.0)),
+        Node::field(NAME, "Nome", "", &TextEdit::with_text("perché")),
+    ]);
+    let layer = Layer::new(WINDOW, "Elenco", Rect::new(0.0, 0.0, 200.0, 140.0), root);
+    Frame::new(&light(), vec![layer], &Fixed)
+}
+
+fn at(x: f32, y: f32) -> Point {
+    Point { x, y }
+}
+
+#[test]
+fn a_list_scrolls_within_its_limits() {
+    let frame = list(0.0);
+    let row = frame.rect(ENTRY).unwrap().height;
+    let maximum = 20.0 * row - 100.0;
+    assert!(frame.problems().is_empty());
+    assert_eq!(frame.scroll_at(at(50.0, 50.0), -10.0), None);
+    assert_eq!(
+        frame.scroll_at(at(50.0, 50.0), 10.0),
+        Some(Action::Scroll(LIST, 10.0))
+    );
+    // Fuori dall'elenco.
+    assert_eq!(frame.scroll_at(at(50.0, 120.0), 10.0), None);
+    // Uno scorrimento eccessivo mostra comunque la fine.
+    let end = list(10_000.0);
+    assert_eq!(end.rect(ENTRY.item(19)).unwrap().bottom(), 100.0);
+    assert_eq!(
+        end.scroll_at(at(50.0, 50.0), -5.0),
+        Some(Action::Scroll(LIST, maximum - 5.0))
+    );
+}
+
+#[test]
+fn hidden_rows_cannot_be_used_or_seen() {
+    let frame = list(0.0);
+    // La quinta riga sta sotto al campo.
+    let hidden = frame.rect(ENTRY.item(3)).unwrap();
+    assert!(hidden.bottom() > 100.0);
+    let hit = frame.hit_test(at(50.0, 110.0)).unwrap();
+    assert_eq!(hit.widget, Some(NAME));
+    assert!(hit.edits);
+    let texts = frame
+        .paint(&Interaction::default())
+        .commands
+        .iter()
+        .filter(|command| matches!(command, Command::Text { text, .. } if text == "Voce"))
+        .count();
+    assert_eq!(texts, 4);
+}
+
+#[test]
+fn clips_are_always_closed() {
+    for offset in [0.0, 35.0] {
+        let frame = list(offset);
+        let mut interaction = Interaction::default();
+        interaction.set_focus(&frame, ENTRY.item(1));
+        let mut depth = 0;
+        for command in frame.paint(&interaction).commands {
+            match command {
+                Command::PushClip { .. } => depth += 1,
+                Command::PopClip => depth -= 1,
+                _ => {}
+            }
+            assert!(depth >= 0);
+        }
+        assert_eq!(depth, 0);
+    }
+}
+
+#[test]
+fn keyboard_focus_is_brought_into_view() {
+    let frame = list(0.0);
+    assert_eq!(frame.reveal(ENTRY), None);
+    let Some(Action::Scroll(LIST, offset)) = frame.reveal(ENTRY.item(10)) else {
+        panic!("la riga nascosta non compare");
+    };
+    let frame = list(offset);
+    let row = frame.rect(ENTRY.item(10)).unwrap();
+    assert!(row.y >= 0.0 && row.bottom() <= 100.0);
+    assert_eq!(frame.reveal(ENTRY.item(10)), None);
+    // Verso l'alto.
+    let Some(Action::Scroll(LIST, offset)) = frame.reveal(ENTRY.item(2)) else {
+        panic!("la riga precedente non compare");
+    };
+    assert!(list(offset).rect(ENTRY.item(2)).unwrap().y >= 0.0);
+    // Un componente fuori dagli elenchi è sempre in vista.
+    assert_eq!(frame.reveal(NAME), None);
+}
+
+#[test]
+fn pages_scroll_with_the_keyboard() {
+    let mut interaction = Interaction::default();
+    let down = UiEvent::KeyPressed(Key::PageDown);
+    let Some(Action::Scroll(LIST, offset)) = interaction.handle(&list(0.0), down) else {
+        panic!("Pag giù senza effetto");
+    };
+    assert!(offset > 0.0 && offset < 100.0);
+    let up = UiEvent::KeyPressed(Key::PageUp);
+    assert_eq!(interaction.handle(&list(0.0), up), None);
+    let back = interaction.handle(&list(offset), up);
+    assert_eq!(back, Some(Action::Scroll(LIST, 0.0)));
+}
+
+#[test]
+fn the_scroll_bar_follows_the_pointer() {
+    let mut interaction = Interaction::default();
+    let frame = list(0.0);
+    interaction.set_focus(&frame, NAME);
+    let bar = 195.0;
+    assert!(frame.hit_test(at(bar, 5.0)).unwrap().drags);
+    // Il cursore della barra non salta quando lo si prende.
+    let press = UiEvent::PointerPressed(at(bar, 5.0));
+    assert_eq!(interaction.handle(&frame, press), None);
+    let moved = UiEvent::PointerMoved(at(0.0, 500.0));
+    let end = interaction.handle(&frame, moved);
+    let maximum = 20.0 * frame.rect(ENTRY).unwrap().height - 100.0;
+    assert_eq!(end, Some(Action::Scroll(LIST, maximum)));
+    let release = UiEvent::PointerReleased(at(0.0, 500.0));
+    assert_eq!(interaction.handle(&list(maximum), release), None);
+    assert_eq!(interaction.focus(), Some(NAME));
+    // Un clic sulla barra porta lì il cursore.
+    let press = UiEvent::PointerPressed(at(bar, 99.0));
+    assert_eq!(
+        interaction.handle(&frame, press),
+        Some(Action::Scroll(LIST, maximum))
+    );
+}
+
+#[test]
+fn a_press_places_the_caret() {
+    let frame = list(0.0);
+    let field = frame.rect(NAME).unwrap();
+    let size = nova_theme::base::TYPE_BODY.size / 2.0;
+    let start = field.x + nova_theme::base::SPACE_3;
+    let place = |x: f32| frame.place_caret(at(x, field.center().y), &Fixed);
+    let moved = |position| Some(Action::Edit(NAME, EditCommand::MoveTo(position)));
+    assert_eq!(place(start - 5.0), moved(0));
+    assert_eq!(place(start + 2.0 * size + 1.0), moved(2));
+    assert_eq!(place(start + 3.0 * size - 1.0), moved(3));
+    // «é» occupa due byte.
+    assert_eq!(place(field.right() - 1.0), moved("perché".len()));
+    assert_eq!(frame.place_caret(at(50.0, 50.0), &Fixed), None);
+
+    let mut edit = TextEdit::with_text("perché");
+    edit.apply(EditCommand::MoveTo(6));
+    assert_eq!(edit.before_caret(), "perch");
+    edit.apply(EditCommand::MoveTo(100));
+    assert_eq!(edit.before_caret(), "perché");
+}
+
+#[test]
+fn menus_stay_next_to_their_button_and_inside_the_window() {
+    let menu = |y: f32| {
+        let root = Node::column([
+            Node::row([]).height(Length::Fixed(y)),
+            Node::row([
+                Node::spacer(),
+                Node::button(SAVE, "Azioni", ButtonStyle::Secondary),
+            ]),
+        ]);
+        let window = Layer::new(WINDOW, "Prova", Rect::new(0.0, 0.0, 300.0, 200.0), root);
+        let items = Node::column([
+            Node::menu_item(ENTRY.item(0), "Apri", None),
+            Node::menu_item(ENTRY.item(1), "Chiudi", None),
+        ]);
+        let menu = Layer::menu(MENU, "Azioni", SAVE, 200.0, items);
+        let frame = Frame::new(&light(), vec![window, menu], &Fixed);
+        assert!(frame.problems().is_empty());
+        (frame.rect(SAVE).unwrap(), frame.rect(MENU).unwrap())
+    };
+    let (button, below) = menu(10.0);
+    assert!(below.y > button.bottom());
+    assert_eq!(below.right(), button.right());
+    let (button, above) = menu(150.0);
+    assert!(above.bottom() < button.y);
+}
+
+#[test]
+fn dialogs_open_at_the_center() {
+    let window = Layer::new(
+        WINDOW,
+        "Prova",
+        Rect::new(0.0, 0.0, 300.0, 200.0),
+        Node::spacer(),
+    );
+    let content = Node::button(SAVE, "Sì", ButtonStyle::Primary);
+    // Più larga della finestra.
+    let dialog = Layer::dialog(MENU, "Domanda", 500.0, content);
+    let frame = Frame::new(&light(), vec![window, dialog], &Fixed);
+    let rect = frame.rect(MENU).unwrap();
+    assert_eq!((rect.x, rect.width), (0.0, 300.0));
+    assert_eq!(rect.center().y, 100.0);
+    assert!(frame.is_modal());
+}
+
+#[test]
+fn an_inactive_window_hides_focus_and_caret() {
+    let frame = list(0.0);
+    let mut interaction = Interaction::default();
+    interaction.set_focus(&frame, NAME);
+    let active = frame.paint(&interaction);
+    interaction.handle(&frame, UiEvent::WindowFocused(false));
+    assert!(!interaction.focus_visible());
+    assert_eq!(interaction.focus(), Some(NAME));
+    assert!(frame.paint(&interaction).commands.len() < active.commands.len());
+    interaction.handle(&frame, UiEvent::WindowFocused(true));
+    assert_eq!(frame.paint(&interaction), active);
+}
+
+#[test]
+fn leaving_the_window_cancels_the_press() {
+    let mut app = App::new();
+    let mut interaction = Interaction::default();
+    let point = app.frame().rect(WIFI).unwrap().center();
+    app.send(&mut interaction, UiEvent::PointerPressed(point));
+    app.send(&mut interaction, UiEvent::PointerLeft);
+    app.send(&mut interaction, UiEvent::PointerReleased(point));
+    assert!(!app.wifi);
+}

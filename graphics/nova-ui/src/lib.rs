@@ -1,0 +1,20 @@
+//! Applicazioni con i componenti di NOVA.
+//!
+//! Un'applicazione descrive la propria schermata e reagisce alle azioni dell'utente: vedere [`Application`]. Al
+//! resto pensa questo crate: [`View`] trasforma gli eventi della finestra in azioni e la schermata in pixel, e
+//! `run` la collega al servizio grafico. Il disegno avviene nel programma, che consegna solo immagini.
+
+#![forbid(unsafe_code)]
+
+mod input;
+mod view;
+#[cfg(target_os = "nova")]
+mod window;
+
+pub use nova_icons::IconStore;
+pub use nova_theme as theme;
+pub use nova_ui_core as core;
+
+pub use view::{Application, Shortcut, View};
+#[cfg(target_os = "nova")]
+pub use window::{Options, run};

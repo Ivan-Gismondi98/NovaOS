@@ -74,6 +74,8 @@ pub(crate) enum Devices {
     Interaction,
     /// Come [`Self::Interaction`], con una finestra di cui si misurano i tempi.
     Timing,
+    /// Come [`Self::Interaction`], con un'applicazione fatta di componenti.
+    Components,
     /// Come [`Self::Interaction`], con la vera sessione, un'applicazione installata e driver che si guastano a
     /// comando. Con zero schermi la scheda grafica non ha un driver proprio, e si usa quello del firmware. Con
     /// tre ce n'è anche un'altra, che si guasta appena la si usa.
@@ -135,6 +137,7 @@ impl Devices {
                 | Self::Windows
                 | Self::Interaction
                 | Self::Timing
+                | Self::Components
                 | Self::Sharing { .. }
                 | Self::Identity
                 | Self::Permissions
@@ -153,7 +156,7 @@ impl Devices {
 
     /// Vero se i driver di schermo e input si guastano a comando.
     pub(crate) fn has_faults(self) -> bool {
-        matches!(self, Self::Sharing { .. })
+        matches!(self, Self::Sharing { .. } | Self::Components)
     }
 
     /// Vero se il disco contiene due versioni del sistema.
@@ -1573,6 +1576,25 @@ pub(crate) const ALL: &[Scenario] = &[
             "Finestre pronte",
             "Testo: chiusa",
             "Interazione provata",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "componenti",
+        description: "componenti in una finestra, con mouse, sola tastiera e tocco, anche dopo un guasto",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Components,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Componenti pronti",
+            "Servizio grafico interrotto",
+            "Servizio grafico pronto",
+            "Componenti chiusi con 27 voci",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

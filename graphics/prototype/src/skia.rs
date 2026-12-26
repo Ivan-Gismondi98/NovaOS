@@ -14,12 +14,12 @@ use nova_theme::{Color, Shadow, TextStyle};
 use nova_ui_core::{Command, Paint, Rect, Scene, TextMeasurer};
 use tiny_skia::{
     BlendMode, FillRule, FilterQuality, GradientStop, LineCap, LinearGradient, Mask, Path,
-    PathBuilder, Pattern, Pixmap, PixmapPaint, PixmapRef, Point, SpreadMode, Stroke, Transform,
+    PathBuilder, Pattern, Pixmap, PixmapMut, PixmapPaint, PixmapRef, Point, SpreadMode, Stroke,
+    Transform,
 };
 
-use crate::engine::{Area, Engine, Target, Timing, icon_place};
-use crate::icons::IconStore;
-use nova_renderer::blur;
+use crate::engine::{Area, Engine, Timing, icon_place};
+use nova_renderer::{Icons, Renderer, blur};
 
 /// cosmic-text applica solo l'asse del peso, quindi la larghezza 87,5% è già nel file.
 const FONT: &[u8] = include_bytes!("../assets/NotoSans-latin-87.ttf");
@@ -120,7 +120,7 @@ impl SkiaEngine {
         }
         .inset(-shadow.spread);
         fill(
-            &mut pixmap,
+            &mut pixmap.as_mut(),
             Transform::identity(),
             moved,
             radius,
@@ -138,7 +138,7 @@ impl SkiaEngine {
         let mut eraser = solid(Color::BLACK);
         eraser.blend_mode = BlendMode::DestinationOut;
         fill(
-            &mut pixmap,
+            &mut pixmap.as_mut(),
             Transform::identity(),
             local,
             radius,
@@ -167,7 +167,7 @@ impl SkiaEngine {
     ) {
         let scale = target.scale;
         let origin = (target.origin.0 as i32, target.origin.1 as i32);
-        let frame = &mut *target.frame;
+        let frame = &mut target.frame;
         let buffer = self.layout(text, style, scale);
         let state = &mut *self.text.borrow_mut();
         let (width, height) = (frame.width() as i32, frame.height() as i32);
@@ -282,7 +282,7 @@ fn rounded(rect: Rect, radius: f32, scale: f32) -> Option<Path> {
 }
 
 fn fill(
-    frame: &mut Pixmap,
+    frame: &mut PixmapMut<'_>,
     place: Transform,
     rect: Rect,
     radius: f32,
@@ -327,13 +327,51 @@ impl Engine for SkiaEngine {
     fn name(&self) -> &'static str {
         "tiny-skia + cosmic-text"
     }
+}
 
+/// La memoria su cui si disegna, come la vuole tiny-skia.
+struct Target<'a> {
+    frame: PixmapMut<'a>,
+    scale: f32,
+    origin: (u32, u32),
+}
+
+impl<'a> Target<'a> {
+    fn new(target: nova_renderer::Target<'a>) -> Result<Self, String> {
+        let nova_renderer::Target {
+            data,
+            width,
+            height,
+            scale,
+            origin,
+        } = target;
+        let frame = PixmapMut::from_bytes(data, width, height);
+        Ok(Self {
+            frame: frame.ok_or("memoria del disegno non valida")?,
+            scale,
+            origin,
+        })
+    }
+
+    fn memory(&mut self) -> nova_renderer::Target<'_> {
+        nova_renderer::Target {
+            width: self.frame.width(),
+            height: self.frame.height(),
+            data: self.frame.data_mut(),
+            scale: self.scale,
+            origin: self.origin,
+        }
+    }
+}
+
+impl Renderer for SkiaEngine {
     fn render(
         &mut self,
         scene: &Scene,
-        mut target: Target<'_>,
-        icons: &mut IconStore,
+        target: nova_renderer::Target<'_>,
+        icons: &mut dyn Icons,
     ) -> Result<Timing, String> {
+        let mut target = Target::new(target)?;
         let scale = target.scale;
         // Le scene usano coordinate dello schermo, anche quando se ne disegna una parte.
         let (left, top) = (target.origin.0 as f32, target.origin.1 as f32);
@@ -383,7 +421,7 @@ impl Engine for SkiaEngine {
                         ),
                         ..tiny_skia::Paint::default()
                     };
-                    fill(target.frame, place, *rect, *radius, paint, scale, clip);
+                    fill(&mut target.frame, place, *rect, *radius, paint, scale, clip);
                 }
                 Command::Fill {
                     rect,
@@ -413,7 +451,7 @@ impl Engine for SkiaEngine {
                             }
                         }
                     };
-                    fill(target.frame, place, *rect, *radius, paint, scale, clip);
+                    fill(&mut target.frame, place, *rect, *radius, paint, scale, clip);
                 }
                 Command::Stroke {
                     rect,
@@ -499,7 +537,7 @@ impl Engine for SkiaEngine {
                     target.frame.draw_pixmap(
                         x as i32,
                         y as i32,
-                        (*icon).as_ref(),
+                        PixmapRef::from_bytes(&icon, size, size).ok_or("icona non valida")?,
                         &PixmapPaint::default(),
                         place,
                         clip,

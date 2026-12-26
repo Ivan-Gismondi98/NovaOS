@@ -20,6 +20,8 @@ pub enum Key {
     End,
     Backspace,
     Delete,
+    PageUp,
+    PageDown,
     /// Carattere già tradotto dalla disposizione di tastiera; lo spazio è un carattere.
     Character(char),
 }
@@ -31,6 +33,10 @@ pub enum UiEvent {
     PointerReleased(Point),
     /// La pressione è diventata un altro gesto: il rilascio non deve attivare nulla.
     PointerCancelled,
+    /// Il puntatore non è più sulla schermata, oppure il dito si è sollevato.
+    PointerLeft,
+    /// La finestra riceve la tastiera, oppure non più.
+    WindowFocused(bool),
     KeyPressed(Key),
 }
 
@@ -40,6 +46,8 @@ pub enum Action {
     Activate(WidgetId),
     SetValue(WidgetId, f32),
     Edit(WidgetId, EditCommand),
+    /// Nuova parte nascosta in alto di una zona scorrevole.
+    Scroll(WidgetId, f32),
     /// Invio in un campo di testo.
     Submit(WidgetId),
     /// Chiusura del livello modale indicato.
@@ -52,8 +60,14 @@ pub struct Interaction {
     focus: Option<WidgetId>,
     /// Il contorno compare solo quando si usa la tastiera.
     focus_visible: bool,
+    /// Dove si trova il puntatore. Assente fuori dalla finestra e quando si usa il tocco.
+    pointer: Option<Point>,
     hover: Option<WidgetId>,
     pressed: Option<WidgetId>,
+    /// Distanza tra il punto premuto e l'inizio del cursore della barra di scorrimento.
+    grab: f32,
+    /// La finestra non riceve la tastiera: focus e cursore non si vedono.
+    inactive: bool,
     /// Livello modale aperto e focus da ripristinare alla sua chiusura.
     modal: Option<(WidgetId, Option<WidgetId>)>,
 }
@@ -73,11 +87,20 @@ impl Interaction {
     }
 
     pub fn focus_visible(&self) -> bool {
-        self.focus_visible
+        self.focus_visible && !self.inactive
+    }
+
+    pub(crate) fn is_active(&self) -> bool {
+        !self.inactive
     }
 
     pub(crate) fn is_hovered(&self, id: Option<WidgetId>) -> bool {
         id.is_some() && self.hover == id
+    }
+
+    /// Premuto, anche se il puntatore ne è uscito.
+    pub(crate) fn is_dragged(&self, id: Option<WidgetId>) -> bool {
+        id.is_some() && self.pressed == id
     }
 
     pub(crate) fn is_pressed(&self, id: Option<WidgetId>) -> bool {
@@ -106,17 +129,25 @@ impl Interaction {
             self.focus = None;
         }
         let exists = |id: &WidgetId| frame.find(*id).is_some();
-        self.hover = self.hover.filter(exists);
         self.pressed = self.pressed.filter(exists);
+        // Con il puntatore fermo può essersi spostata la schermata.
+        self.hover = self
+            .pointer
+            .and_then(|point| frame.hit(point))
+            .and_then(|element| element.id);
     }
 
     pub fn handle(&mut self, frame: &Frame, event: UiEvent) -> Option<Action> {
+        match event {
+            UiEvent::PointerMoved(point)
+            | UiEvent::PointerPressed(point)
+            | UiEvent::PointerReleased(point) => self.pointer = Some(point),
+            UiEvent::PointerLeft => self.pointer = None,
+            _ => {}
+        }
         self.sync(frame);
         match event {
-            UiEvent::PointerMoved(point) => {
-                self.hover = frame.hit(point).and_then(|element| element.id);
-                self.drag(frame, point)
-            }
+            UiEvent::PointerMoved(point) => self.drag(frame, point),
             UiEvent::PointerPressed(point) => self.press(frame, point),
             UiEvent::PointerReleased(point) => {
                 let pressed = self.pressed.take()?;
@@ -127,6 +158,15 @@ impl Interaction {
                 activates.then_some(Action::Activate(pressed))
             }
             UiEvent::PointerCancelled => {
+                self.pressed = None;
+                None
+            }
+            UiEvent::PointerLeft => {
+                self.pressed = None;
+                None
+            }
+            UiEvent::WindowFocused(is_focused) => {
+                self.inactive = !is_focused;
                 self.pressed = None;
                 None
             }
@@ -145,7 +185,20 @@ impl Interaction {
             return (layer.modality == Modality::Popup).then_some(Action::Dismiss(layer.id));
         }
         let element = frame.hit(point);
-        self.hover = element.and_then(|element| element.id);
+        if let Some(area) = element.filter(|element| element.is_on_bar(point)) {
+            // La barra non toglie il focus al componente in uso.
+            let thumb = area.scroll_thumb()?;
+            self.pressed = area.id;
+            self.grab = if thumb.contains(Point {
+                x: thumb.x,
+                ..point
+            }) {
+                point.y - thumb.y
+            } else {
+                thumb.height / 2.0
+            };
+            return self.drag(frame, point);
+        }
         let element = element.filter(|element| element.is_focusable());
         self.focus = element.and_then(|element| element.id);
         self.pressed = element
@@ -154,12 +207,14 @@ impl Interaction {
         self.drag(frame, point)
     }
 
-    /// Aggiorna il cursore tenuto premuto, anche se il puntatore ne è uscito.
+    /// Aggiorna il cursore o la barra tenuti premuti, anche se il puntatore ne è uscito.
     fn drag(&self, frame: &Frame, point: Point) -> Option<Action> {
         let id = self.pressed?;
         let element = frame.find(id)?;
-        let Kind::Slider { value, .. } = element.kind else {
-            return None;
+        let value = match element.kind {
+            Kind::Slider { value, .. } => value,
+            Kind::Scroll { .. } => return element.scroll_for_thumb(point.y - self.grab),
+            _ => return None,
         };
         let track = slider_track(&frame.theme, element.rect);
         let next = ((point.x - track.x) / track.width).clamp(0.0, 1.0);
@@ -175,6 +230,9 @@ impl Interaction {
             Key::Escape => {
                 let layer = &frame.layers[frame.modal()?];
                 return Some(Action::Dismiss(layer.id));
+            }
+            Key::PageUp | Key::PageDown => {
+                return frame.scroll_page(self.focus, key == Key::PageUp);
             }
             _ => {}
         }
@@ -226,14 +284,7 @@ impl Interaction {
             | (Kind::DockItem { .. } | Kind::GridItem { .. }, Key::Right) => false,
             _ => return false,
         };
-        let kind = core::mem::discriminant(&element.kind);
-        let grid = matches!(element.kind, Kind::GridItem { .. });
-        self.move_focus(frame, backward, |other| {
-            // Le righe di una griglia sono contenitori distinti dello stesso elenco.
-            let same_list =
-                other.parent == element.parent || (grid && other.layer == element.layer);
-            same_list && core::mem::discriminant(&other.kind) == kind
-        });
+        self.move_focus(frame, backward, |other| element.is_sibling(other));
         true
     }
 

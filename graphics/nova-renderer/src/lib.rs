@@ -10,7 +10,9 @@ extern crate std;
 
 mod area;
 pub mod blur;
+mod retained;
 mod vello;
 
 pub use area::{Area, Target};
-pub use vello::{Icons, NoIcons, Timing, UI_WIDTH, VelloEngine, icon_place};
+pub use retained::{Background, Retained};
+pub use vello::{Icons, NoIcons, Renderer, Timing, UI_WIDTH, VelloEngine, icon_place};

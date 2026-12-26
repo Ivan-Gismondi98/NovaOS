@@ -620,9 +620,7 @@ pub(crate) fn check_linux(directory: &Path) -> Result<(), Error> {
 pub(crate) fn create_graphics(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
     let design = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/design");
     let resources = content_path(directory).join("programmi/risorse");
-    for folder in ["wallpapers", "icons", "branding/logo"] {
-        copy_directory(&design.join(folder), &resources.join(folder))?;
-    }
+    copy_directory(&design.join("wallpapers"), &resources.join("wallpapers"))?;
     create(directory, programs)
 }
 
@@ -637,6 +635,11 @@ pub(crate) fn reference_windows(example: &str, arguments: &[&str]) -> Result<(),
     let options = ["--package", "nova-compositor", "--example", example];
     let features = ["--no-default-features", "--features", "libm"];
     graphics_command(arguments, &[&options[..], &features].concat())
+}
+
+/// L'applicazione di prova dei componenti, per Linux.
+pub(crate) fn reference_components(arguments: &[&str]) -> Result<(), Error> {
+    graphics_command(arguments, &["--package", "nova-ui-test"])
 }
 
 fn graphics_command(arguments: &[&str], options: &[&str]) -> Result<(), Error> {

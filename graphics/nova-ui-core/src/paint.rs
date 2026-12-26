@@ -16,6 +16,8 @@ const DISABLED: f32 = 0.45;
 /// Diametro dei punti di ridimensionamento.
 const HANDLE: f32 = 12.0;
 
+const FOCUS_DISTANCE: f32 = base::SIZE_FOCUS_GAP + base::SIZE_FOCUS_RING;
+
 impl Frame {
     /// Traduce la schermata in operazioni di disegno.
     pub fn paint(&self, interaction: &Interaction) -> Scene {
@@ -47,6 +49,36 @@ pub(crate) fn slider_track(theme: &ResolvedTheme, rect: Rect) -> Rect {
         (rect.width - value_width - knob).max(1.0),
         base::SIZE_SLIDER_TRACK,
     )
+}
+
+/// Testo di un campo.
+pub(crate) struct FieldText {
+    pub(crate) visible: Rect,
+    /// Parte nascosta a sinistra.
+    pub(crate) scroll: f32,
+}
+
+/// `rect` è il riquadro del campo, senza i messaggi sotto.
+pub(crate) fn field_text(theme: &ResolvedTheme, element: &Element, rect: Rect) -> FieldText {
+    let mut x = rect.x + base::SPACE_3;
+    if let Kind::Field { icon: Some(_), .. } = element.kind {
+        x += ICON * icon_factor(theme) + base::SPACE_2;
+    }
+    let visible = Rect::new(x, rect.y, rect.right() - base::SPACE_3 - x, rect.height);
+    FieldText {
+        visible,
+        // Il testo scorre quanto basta per tenere visibile il cursore.
+        scroll: (element.caret + 2.0 - visible.width).max(0.0),
+    }
+}
+
+impl Element {
+    fn is_in_view(&self) -> bool {
+        self.clip.is_none_or(|clip| {
+            let visible = clip.intersection(self.rect);
+            visible.width > 0.0 && visible.height > 0.0
+        })
+    }
 }
 
 struct Painter<'a> {
@@ -126,12 +158,28 @@ impl Painter<'_> {
             rect: layer.rect,
             radius,
         });
+        let mut clip = None;
         for (index, element) in elements.iter().enumerate() {
+            if element.clip != clip {
+                if clip.is_some() {
+                    self.push(Command::PopClip);
+                }
+                clip = element.clip;
+                if let Some(rect) = clip {
+                    self.push(Command::PushClip { rect, radius: 0.0 });
+                }
+            }
+            if !element.is_in_view() {
+                continue;
+            }
             // La superficie della radice è già stata disegnata.
             if index > 0 && element.surface != Surface::None {
                 self.section(element);
             }
             self.element(element);
+        }
+        if clip.is_some() {
+            self.push(Command::PopClip);
         }
         self.push(Command::PopClip);
         // Per ultimo: titolo e barra laterale arrivano fino al bordo.
@@ -145,7 +193,17 @@ impl Painter<'_> {
                 .iter()
                 .find(|e| e.id.is_some() && e.id == self.interaction.focus())
         {
-            self.focus_ring(focused);
+            // In una zona scorrevole il contorno ne esce al massimo quanto dal componente.
+            let clip = focused.clip.map(|clip| clip.inset(-FOCUS_DISTANCE));
+            if let Some(rect) = clip {
+                self.push(Command::PushClip { rect, radius: 0.0 });
+            }
+            if focused.is_in_view() {
+                self.focus_ring(focused);
+            }
+            if clip.is_some() {
+                self.push(Command::PopClip);
+            }
         }
     }
 
@@ -241,7 +299,7 @@ impl Painter<'_> {
     }
 
     fn focus_ring(&mut self, element: &Element) {
-        let distance = base::SIZE_FOCUS_GAP + base::SIZE_FOCUS_RING;
+        let distance = FOCUS_DISTANCE;
         let radius = match element.kind {
             Kind::Slider { .. } | Kind::Switch { .. } => base::RADIUS_SM,
             _ => base::RADIUS_MD,
@@ -284,6 +342,17 @@ impl Painter<'_> {
         let body = self.line_height(TextRole::Body);
         match &element.kind {
             Kind::Container(_) => {}
+            Kind::Scroll { .. } => {
+                if let Some(thumb) = element.scroll_thumb() {
+                    let strength = if self.interaction.is_dragged(element.id) {
+                        0.9
+                    } else {
+                        0.6
+                    };
+                    let color = colors.control_border.with_opacity(strength);
+                    self.fill(thumb, thumb.width / 2.0, color);
+                }
+            }
             Kind::Separator => self.fill(rect, 0.0, self.quiet_border()),
             Kind::Icon { icon, colored, .. } => {
                 self.icon(icon, rect, (!colored).then_some(colors.text));
@@ -657,7 +726,9 @@ impl Painter<'_> {
             ..element.rect
         };
         let opacity = if element.disabled { DISABLED } else { 1.0 };
-        let focused = element.id.is_some() && element.id == self.interaction.focus();
+        let focused = element.id.is_some()
+            && element.id == self.interaction.focus()
+            && self.interaction.is_active();
         self.fill(rect, base::RADIUS_MD, colors.field.with_opacity(opacity));
         let border = match (invalid, focused) {
             (true, _) => colors.danger,
@@ -672,13 +743,11 @@ impl Painter<'_> {
             let area = Rect::new(x, rect.y, size, rect.height);
             let tint = colors.text_secondary.with_opacity(opacity);
             self.icon(name, area.centered(size, size), Some(tint));
-            x += size + base::SPACE_2;
         }
+        let FieldText { visible, scroll } = field_text(self.theme, element, rect);
+        x = visible.x;
         let body = self.line_height(TextRole::Body);
         let y = rect.y + (rect.height - body) / 2.0;
-        let visible = Rect::new(x, rect.y, rect.right() - base::SPACE_3 - x, rect.height);
-        // Il testo scorre quanto basta per tenere visibile il cursore.
-        let scroll = (element.caret + 2.0 - visible.width).max(0.0);
         self.push(Command::PushClip {
             rect: visible,
             radius: 0.0,

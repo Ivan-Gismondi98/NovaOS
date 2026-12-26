@@ -180,5 +180,6 @@ Scenario `tempi-finestre`: quanto impiega il servizio a mostrare una finestra tr
 - La lettura riguarda uno schermo intero: non si può scegliere una sola finestra.
 - Il servizio grafico riserva 218 MiB, anche con un solo schermo: con meno di 1 GB di memoria i programmi con finestre possono non trovare posto.
 - I primi programmi avviati possono ricevere gran parte della memoria libera: ognuno ne riserva fino a 128 MiB.
-- I tempi su un computer reale non sono ancora misurati: la [misura](verifica-fase-12.md#tempi) è pronta.
+- I [tempi](verifica-fase-12.md#tempi) sono misurati su un computer reale, ma non alla frequenza di 144 Hz del suo monitor.
+- I [componenti](../design/componenti.md) mostrano menu e domande solo dentro la finestra.
 - Mancano finestre di dialogo legate a un'altra, menu fuori dai bordi, riduzione a icona e affiancamento.

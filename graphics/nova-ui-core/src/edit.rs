@@ -10,6 +10,8 @@ pub enum EditCommand {
     Right,
     Start,
     End,
+    /// Posizione in byte, per esempio dove si preme. Va al confine di un carattere.
+    MoveTo(usize),
 }
 
 /// Contenuto di un campo di testo a riga singola. Il cursore è un indice di byte che cade
@@ -64,6 +66,9 @@ impl TextEdit {
             }
             EditCommand::Left => self.caret = previous.unwrap_or(0),
             EditCommand::Right => self.caret = next.unwrap_or(self.caret),
+            EditCommand::MoveTo(position) => {
+                self.caret = self.text.floor_char_boundary(position);
+            }
             EditCommand::Start => self.caret = 0,
             EditCommand::End => self.caret = self.text.len(),
         }

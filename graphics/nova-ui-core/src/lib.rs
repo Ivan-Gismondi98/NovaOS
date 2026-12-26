@@ -21,6 +21,7 @@ mod input;
 mod node;
 mod paint;
 mod scene;
+mod scroll;
 mod semantics;
 mod text;
 
@@ -33,8 +34,8 @@ pub use geometry::{Point, Rect};
 pub use input::{Action, Interaction, Key, UiEvent};
 pub use node::{
     Align, Availability, ButtonStyle, Layer, LayerColor, LayerStyle, Length, Modality, Node,
-    Surface, TextRole, WidgetId,
+    Placement, Surface, TextRole, WidgetId,
 };
 pub use scene::{Command, Paint, Scene};
-pub use semantics::{Role, SemanticNode, Toggled};
+pub use semantics::{Position, Role, SemanticNode, Toggled};
 pub use text::{TextMeasurer, fit};

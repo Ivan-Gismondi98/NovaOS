@@ -164,6 +164,11 @@ pub(crate) enum Kind {
         selected: bool,
     },
     Separator,
+    /// Il figlio può essere più alto della zona che lo mostra.
+    Scroll {
+        label: String,
+        offset: f32,
+    },
 }
 
 /// Descrizione di un componente e dei suoi figli, ricreata a ogni frame.
@@ -220,6 +225,20 @@ impl Node {
 
     pub fn separator() -> Self {
         Self::with_kind(None, Kind::Separator)
+    }
+
+    /// Zona che scorre in verticale, alta quanto lo spazio disponibile. `offset` è la parte nascosta in alto:
+    /// la cambia [`crate::Action::Scroll`].
+    pub fn scroll(id: WidgetId, label: impl Into<String>, offset: f32, child: Self) -> Self {
+        let mut node = Self::with_kind(
+            Some(id),
+            Kind::Scroll {
+                label: label.into(),
+                offset,
+            },
+        );
+        node.children = [child].into();
+        node.width(Length::Fill).height(Length::Fill)
     }
 
     /// Riga singola, accorciata con i puntini se non entra.
@@ -554,8 +573,21 @@ pub struct Layer {
     /// Finestra attiva; quelle inattive hanno il titolo attenuato e un'ombra più leggera.
     pub active: bool,
     pub style: LayerStyle,
-    /// Livello da coprire, con il margine attorno: sostituisce `rect`.
-    pub cover: Option<(WidgetId, f32)>,
+    pub place: Placement,
+}
+
+/// Posizione di un livello.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Placement {
+    /// Quella di [`Layer::rect`].
+    #[default]
+    Fixed,
+    /// Attorno a un livello già presente, con questo margine.
+    Cover(WidgetId, f32),
+    /// Sotto a un componente già presente, o sopra se manca lo spazio, senza uscire dal primo livello.
+    Below(WidgetId),
+    /// Al centro del primo livello.
+    Center,
 }
 
 impl Layer {
@@ -569,7 +601,7 @@ impl Layer {
             modality: Modality::None,
             active: true,
             style: LayerStyle::default(),
-            cover: None,
+            place: Placement::Fixed,
         }
     }
 
@@ -581,8 +613,28 @@ impl Layer {
     /// Copre un livello già presente, qualunque sia la sua altezza.
     pub fn covering(id: WidgetId, name: impl Into<String>, target: WidgetId, root: Node) -> Self {
         let mut layer = Self::new(id, name, Rect::default(), root);
-        layer.cover = Some((target, GRIP_MARGIN));
+        layer.place = Placement::Cover(target, GRIP_MARGIN);
         layer
+    }
+
+    /// Menu aperto da un componente, largo `width` e alto quanto il contenuto.
+    pub fn menu(
+        id: WidgetId,
+        name: impl Into<String>,
+        opener: WidgetId,
+        width: f32,
+        root: Node,
+    ) -> Self {
+        let mut layer = Self::new(id, name, Rect::new(0.0, 0.0, width, 0.0), root);
+        layer.place = Placement::Below(opener);
+        layer.modality(Modality::Popup)
+    }
+
+    /// Domanda al centro della finestra, larga `width` e alta quanto il contenuto.
+    pub fn dialog(id: WidgetId, name: impl Into<String>, width: f32, root: Node) -> Self {
+        let mut layer = Self::new(id, name, Rect::new(0.0, 0.0, width, 0.0), root);
+        layer.place = Placement::Center;
+        layer.modality(Modality::Dialog)
     }
 
     pub fn inactive(mut self) -> Self {

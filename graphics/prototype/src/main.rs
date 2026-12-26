@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use nova_icons::IconStore;
 use nova_interaction::{Button, Key as GestureKey, Modifiers, Operation};
 use nova_renderer::VelloEngine;
 use nova_theme::{TextScale, Theme, themes};
@@ -13,9 +14,7 @@ use nova_ui_prototype::cost::{self, TransparencyMode};
 use nova_ui_prototype::desktop::{
     DARK, Desktop, ENTRY, Folder, PAGE, QUICK_BUTTON, SETTINGS, Subject,
 };
-use nova_ui_prototype::engine::{Engine, Target};
-use nova_ui_prototype::icons::IconStore;
-use nova_ui_prototype::retained::Retained;
+use nova_ui_prototype::engine::{Engine, retained, target};
 use nova_ui_prototype::session::{DeviceEvent, Session};
 use nova_ui_prototype::skia::SkiaEngine;
 use nova_ui_prototype::wallpaper;
@@ -110,11 +109,7 @@ fn images(output: &Path, folder: &Path) -> Outcome {
                 let scene = frame.paint(&Interaction::default());
                 let mut pixmap = background.clone();
                 let mut icons = IconStore::new(desktop.theme().theme.folder);
-                let target = Target {
-                    frame: &mut pixmap,
-                    scale: 1.25,
-                    origin: (0, 0),
-                };
+                let target = target(&mut pixmap, 1.25);
                 engine.render(&scene, target, &mut icons)?;
                 let name = format!("{}-{case}-{engine_name}.png", theme.id.0);
                 pixmap.save_png(output.join(name))?;
@@ -174,13 +169,9 @@ fn screen(theme: &Theme, output: &Path) -> Outcome<String> {
     let mut times = [Duration::ZERO; 2];
     for time in &mut times {
         pixmap.data_mut().copy_from_slice(background.data());
-        let target = Target {
-            frame: &mut pixmap,
-            scale: 1.25,
-            origin: (0, 0),
-        };
+        let target = target(&mut pixmap, 1.25);
         let started = Instant::now();
-        engine.render(&scene, target, &mut icons)?;
+        engine.draw(&scene, target, &mut icons)?;
         *time = started.elapsed();
     }
     pixmap.save_png(output.join(format!("{}.png", theme.id.0)))?;
@@ -213,12 +204,8 @@ fn interactions(output: &Path, folder: &Path) -> Outcome {
             let scene = session.scene(engine, now);
             let mut pixmap = background.clone();
             let mut icons = IconStore::new(theme.folder);
-            let target = Target {
-                frame: &mut pixmap,
-                scale: 1.25,
-                origin: (0, 0),
-            };
-            engine.render(&scene, target, &mut icons)?;
+            let target = target(&mut pixmap, 1.25);
+            engine.draw(&scene, target, &mut icons)?;
             Ok(pixmap.save_png(output.join(format!("{}-{name}.png", theme.id.0)))?)
         };
 
@@ -341,11 +328,7 @@ fn measure_case(engine: &mut dyn Engine, case: &Case) -> Outcome {
         let started = Instant::now();
         pixmap.data_mut().copy_from_slice(background.data());
         let copied = started.elapsed();
-        let target = Target {
-            frame: &mut pixmap,
-            scale: width as f32 / SCREEN.0,
-            origin: (0, 0),
-        };
+        let target = target(&mut pixmap, width as f32 / SCREEN.0);
         let timing = engine.render(&scene, target, &mut icons)?;
         let total = started.elapsed();
         // Il primo disegno converte icone e caratteri: fa storia a sé.
@@ -393,7 +376,7 @@ fn measure_updates(engine: &mut dyn Engine, (width, height): (u32, u32)) -> Outc
     ];
     let mut icons = IconStore::new(desktop.theme().theme.folder);
     let background = wallpaper::load(themes::COSMIC.id, width, height)?;
-    let mut retained = Retained::new(background, width as f32 / SCREEN.0);
+    let mut retained = retained(&background, width as f32 / SCREEN.0);
     for (name, changed) in cases {
         retained.update(still.clone(), engine, &mut icons)?;
         let (mut times, mut pixels) = (Vec::new(), 0);

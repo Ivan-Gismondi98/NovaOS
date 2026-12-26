@@ -5,7 +5,7 @@
 //! attese vengono da `graphics/nova-compositor/examples/interazione.rs`. Vanno cambiati insieme.
 
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
@@ -62,7 +62,13 @@ impl<'a> User<'a> {
         })
     }
 
-    fn limit(&self) -> Instant {
+    /// File in cui conservare una schermata.
+    pub(crate) fn output(&self, name: &str) -> PathBuf {
+        let file = format!("nova-{}-{name}.ppm", self.scenario);
+        self.log.with_file_name(file)
+    }
+
+    pub(crate) fn limit(&self) -> Instant {
         self.end.min(Instant::now() + LIMIT)
     }
 
@@ -139,8 +145,7 @@ impl<'a> User<'a> {
             }
             if seen.is_some() || Instant::now() >= end {
                 let name = seen.unwrap_or("errata");
-                let file = format!("nova-{}-{name}.ppm", self.scenario);
-                save(&found, &self.log.with_file_name(file))?;
+                save(&found, &self.output(name))?;
                 return seen.ok_or_else(|| errors.trim_start().into());
             }
             thread::sleep(POLL_INTERVAL);
@@ -201,7 +206,7 @@ impl<'a> User<'a> {
         send_to(&mut self.qmp, CARD, &moved)
     }
 
-    fn button(&mut self, name: &str, is_pressed: bool) -> Result<(), Error> {
+    pub(crate) fn button(&mut self, name: &str, is_pressed: bool) -> Result<(), Error> {
         send_to(&mut self.qmp, CARD, &[button(name, is_pressed)])
     }
 
@@ -235,7 +240,12 @@ impl<'a> User<'a> {
     }
 
     /// Dita affiancate, che si muovono insieme. `None` le solleva.
-    fn fingers(&mut self, kind: &str, count: u32, place: Option<(u32, u32)>) -> Result<(), Error> {
+    pub(crate) fn fingers(
+        &mut self,
+        kind: &str,
+        count: u32,
+        place: Option<(u32, u32)>,
+    ) -> Result<(), Error> {
         let mut events = Vec::new();
         for finger in 0..count {
             events.push(touch(kind, finger, "x", 0));

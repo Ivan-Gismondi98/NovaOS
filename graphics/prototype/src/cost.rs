@@ -2,13 +2,12 @@
 
 use std::time::{Duration, Instant};
 
+use nova_icons::IconStore;
 use nova_ui_core::{Frame, Interaction, Scene, WidgetId};
 use tiny_skia::Pixmap;
 
 use crate::desktop::{Desktop, DesktopError, SETTINGS};
-use crate::engine::Engine;
-use crate::icons::IconStore;
-use crate::retained::Retained;
+use crate::engine::{Engine, retained};
 
 /// Tempo mediano per ridisegnare lo schermo mentre si sposta una finestra.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,7 +65,7 @@ pub fn measure(
     let mut cases = Vec::new();
     for transparency in [false, true] {
         let scenes = movement(desktop, transparency, &*engine, size)?;
-        let mut retained = Retained::new(background.clone(), scale);
+        let mut retained = retained(background, scale);
         for scene in &scenes {
             retained.update(scene.clone(), engine, &mut icons)?;
         }
