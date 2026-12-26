@@ -367,6 +367,8 @@ dependencies = [
 name = "nova-dev"
 version = "0.0.0"
 dependencies = [
+ "nova-audio-core",
+ "nova-audio-protocol",
  "nova-net-simulator",
  "nova-partition",
 ]
