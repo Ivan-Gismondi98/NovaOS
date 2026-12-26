@@ -11,7 +11,7 @@
 pub mod message;
 pub mod stream;
 
-use core::net::{Ipv4Addr, SocketAddrV4};
+use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 /// Nome del servizio.
 pub const SERVICE: &str = "rete";
@@ -58,15 +58,16 @@ pub enum Request<'a> {
     /// Chiede la configurazione della rete.
     Status,
     /// Inizia una connessione TCP, che è pronta solo quando lo dice il suo stato.
-    Connect(SocketAddrV4),
+    Connect(SocketAddr),
     /// Chiede un canale da consegnare a un altro programma, che avrà connessioni e limiti propri.
     /// `can_listen` indica se potrà farsi raggiungere da altri computer.
     Share { can_listen: bool },
-    /// Accetta connessioni TCP a una porta; con zero la sceglie il servizio.
-    Listen(u16),
-    /// Apre una porta UDP; con zero la sceglie il servizio. Chi non può farsi raggiungere non la sceglie, e
+    /// Accetta connessioni TCP a una porta; con zero la sceglie il servizio. L'indirizzo dice soltanto da chi:
+    /// `::` da tutti, gli altri da chi usa lo stesso tipo di indirizzi.
+    Listen(SocketAddr),
+    /// Apre una porta UDP, indicata come per [`Self::Listen`]. Chi non può farsi raggiungere non la sceglie, e
     /// riceve messaggi solo dagli indirizzi a cui ne ha inviati.
-    Bind(u16),
+    Bind(SocketAddr),
     /// Chiede gli indirizzi di un nome.
     Resolve(&'a str),
 }
@@ -80,8 +81,8 @@ impl<'a> Request<'a> {
             (SHARE, &[can_listen @ (0 | 1)]) => Some(Self::Share {
                 can_listen: can_listen == 1,
             }),
-            (LISTEN, &[low, high]) => Some(Self::Listen(u16::from_le_bytes([low, high]))),
-            (BIND, &[low, high]) => Some(Self::Bind(u16::from_le_bytes([low, high]))),
+            (LISTEN, data) => decode_address(data).map(Self::Listen),
+            (BIND, data) => decode_address(data).map(Self::Bind),
             (RESOLVE, data) if (1..=MAX_NAME).contains(&data.len()) => {
                 str::from_utf8(data).ok().map(Self::Resolve)
             }
@@ -99,62 +100,72 @@ impl<'a> Request<'a> {
                 buffer[0] = u8::from(*can_listen);
                 (SHARE, 1)
             }
-            Self::Listen(port) => {
-                buffer[..2].copy_from_slice(&port.to_le_bytes());
-                (LISTEN, 2)
-            }
-            Self::Bind(port) => {
-                buffer[..2].copy_from_slice(&port.to_le_bytes());
-                (BIND, 2)
-            }
             Self::Resolve(name) => {
                 let name = name.as_bytes();
                 let length = name.len().min(MAX_LENGTH);
                 buffer[..length].copy_from_slice(&name[..length]);
                 (RESOLVE, length)
             }
-            Self::Connect(address) => {
-                buffer[..ADDRESS_LENGTH].copy_from_slice(&encode_address(*address));
-                (CONNECT, ADDRESS_LENGTH)
-            }
+            Self::Connect(address) => (CONNECT, write_address(*address, buffer)),
+            Self::Listen(address) => (LISTEN, write_address(*address, buffer)),
+            Self::Bind(address) => (BIND, write_address(*address, buffer)),
         }
     }
 }
 
-/// Byte di indirizzo e porta.
-pub const ADDRESS_LENGTH: usize = 6;
+fn write_address(address: SocketAddr, buffer: &mut [u8; MAX_LENGTH]) -> usize {
+    buffer[..ADDRESS_LENGTH].copy_from_slice(&encode_address(address));
+    ADDRESS_LENGTH
+}
 
+/// Byte di indirizzo e porta.
+pub const ADDRESS_LENGTH: usize = 18;
+
+/// Gli indirizzi IPv4 si scrivono come IPv6, nella forma `::ffff:a.b.c.d`.
 #[must_use]
-pub fn encode_address(address: SocketAddrV4) -> [u8; ADDRESS_LENGTH] {
-    let [a, b, c, d] = address.ip().octets();
-    let [low, high] = address.port().to_le_bytes();
-    [a, b, c, d, low, high]
+pub fn encode_address(address: SocketAddr) -> [u8; ADDRESS_LENGTH] {
+    let mut data = [0; ADDRESS_LENGTH];
+    data[..16].copy_from_slice(&encode_ip(address.ip()));
+    data[16..].copy_from_slice(&address.port().to_le_bytes());
+    data
 }
 
 /// `None` se la lunghezza è errata.
 #[must_use]
-pub fn decode_address(data: &[u8]) -> Option<SocketAddrV4> {
-    let &[a, b, c, d, low, high] = data else {
+pub fn decode_address(data: &[u8]) -> Option<SocketAddr> {
+    let (ip, &[low, high]) = data.split_first_chunk::<16>()? else {
         return None;
     };
     let port = u16::from_le_bytes([low, high]);
-    Some(SocketAddrV4::new([a, b, c, d].into(), port))
+    Some(SocketAddr::new(decode_ip(*ip), port))
+}
+
+fn encode_ip(address: IpAddr) -> [u8; 16] {
+    match address {
+        IpAddr::V4(address) => address.to_ipv6_mapped().octets(),
+        IpAddr::V6(address) => address.octets(),
+    }
+}
+
+fn decode_ip(octets: [u8; 16]) -> IpAddr {
+    IpAddr::from(octets).to_canonical()
 }
 
 /// Indirizzi di un nome, almeno uno.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Addresses {
-    list: [Ipv4Addr; Self::MAX],
+    list: [IpAddr; Self::MAX],
     count: usize,
 }
 
 impl Addresses {
-    pub const MAX: usize = 8;
+    /// Otto per tipo.
+    pub const MAX: usize = 16;
 
     /// Conserva i primi [`Self::MAX`] indirizzi. `None` se non ce ne sono.
-    pub fn new(addresses: impl IntoIterator<Item = Ipv4Addr>) -> Option<Self> {
+    pub fn new(addresses: impl IntoIterator<Item = IpAddr>) -> Option<Self> {
         let mut result = Self {
-            list: [Ipv4Addr::UNSPECIFIED; Self::MAX],
+            list: [IpAddr::V4(Ipv4Addr::UNSPECIFIED); Self::MAX],
             count: 0,
         };
         for (slot, address) in result.list.iter_mut().zip(addresses) {
@@ -165,28 +176,28 @@ impl Addresses {
     }
 
     #[must_use]
-    pub fn as_slice(&self) -> &[Ipv4Addr] {
+    pub fn as_slice(&self) -> &[IpAddr] {
         &self.list[..self.count]
     }
 
     /// Scrive i dati del messaggio e ne restituisce la lunghezza.
     pub fn encode(&self, buffer: &mut [u8; MAX_LENGTH]) -> usize {
-        let slots = buffer.as_chunks_mut::<4>().0;
+        let slots = buffer.as_chunks_mut::<16>().0;
         for (slot, address) in slots.iter_mut().zip(self.as_slice()) {
-            *slot = address.octets();
+            *slot = encode_ip(*address);
         }
-        self.count * 4
+        self.count * 16
     }
 
     #[must_use]
     pub fn decode(data: &[u8]) -> Option<Self> {
-        let (addresses, []) = data.as_chunks::<4>() else {
+        let (addresses, []) = data.as_chunks::<16>() else {
             return None;
         };
         if addresses.len() > Self::MAX {
             return None;
         }
-        Self::new(addresses.iter().map(|octets| Ipv4Addr::from(*octets)))
+        Self::new(addresses.iter().map(|octets| decode_ip(*octets)))
     }
 }
 
@@ -232,14 +243,16 @@ impl Refusal {
 /// Configurazione della rete.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Status {
-    /// Indirizzo e bit che indicano la rete locale, se assegnati.
+    /// Indirizzo IPv4 e bit che indicano la rete locale, se assegnati.
     pub address: Option<(Ipv4Addr, u8)>,
     pub router: Option<Ipv4Addr>,
     pub name_servers: [Option<Ipv4Addr>; 3],
+    /// Indirizzi IPv6 con cui raggiungere altre reti.
+    pub addresses_v6: [Option<Ipv6Addr>; 2],
 }
 
 impl Status {
-    pub const LENGTH: usize = 21;
+    pub const LENGTH: usize = 53;
 
     #[must_use]
     pub fn encode(&self) -> [u8; Self::LENGTH] {
@@ -256,14 +269,27 @@ impl Status {
             *target = address.unwrap_or(Ipv4Addr::UNSPECIFIED).octets();
         }
         data[20] = self.address.map_or(0, |(_, prefix)| prefix);
+        for (target, address) in data[21..]
+            .as_chunks_mut::<16>()
+            .0
+            .iter_mut()
+            .zip(self.addresses_v6)
+        {
+            *target = address.unwrap_or(Ipv6Addr::UNSPECIFIED).octets();
+        }
         data
     }
 
     #[must_use]
     pub fn decode(data: &[u8]) -> Option<Self> {
+        let (data, others) = data.split_first_chunk::<21>()?;
         let (addresses, &[prefix]) = data.as_chunks::<4>() else {
             return None;
         };
+        let (others, []) = others.as_chunks::<16>() else {
+            return None;
+        };
+        let others: &[[u8; 16]; 2] = others.try_into().ok()?;
         let addresses: &[[u8; 4]; 5] = addresses.try_into().ok()?;
         // Zero indica un indirizzo assente.
         let addresses = addresses.map(|octets| {
@@ -278,6 +304,10 @@ impl Status {
             address: address.map(|address| (address, prefix)),
             router,
             name_servers: [first, second, third],
+            addresses_v6: others.map(|octets| {
+                let address = Ipv6Addr::from(octets);
+                (!address.is_unspecified()).then_some(address)
+            }),
         })
     }
 }
@@ -288,14 +318,16 @@ mod tests {
 
     #[test]
     fn messages_survive_the_round_trip() {
-        let address = SocketAddrV4::new(Ipv4Addr::new(10, 0, 2, 100), 0x1234);
+        let address = SocketAddr::new(Ipv4Addr::new(10, 0, 2, 100).into(), 0x1234);
+        let address_v6 = SocketAddr::new(Ipv6Addr::LOCALHOST.into(), 0x1234);
         for request in [
             Request::Status,
             Request::Share { can_listen: false },
             Request::Share { can_listen: true },
             Request::Connect(address),
-            Request::Listen(0x1234),
-            Request::Bind(0x1234),
+            Request::Connect(address_v6),
+            Request::Listen(address),
+            Request::Bind(address_v6),
         ] {
             let mut data = [0; MAX_LENGTH];
             let (kind, length) = request.encode(&mut data);
@@ -307,6 +339,7 @@ mod tests {
             address: Some((Ipv4Addr::new(10, 0, 2, 15), 24)),
             router: Some(Ipv4Addr::new(10, 0, 2, 2)),
             name_servers: [Some(Ipv4Addr::new(10, 0, 2, 3)), None, None],
+            addresses_v6: [Some(Ipv6Addr::LOCALHOST), None],
         };
         for status in [Status::default(), full] {
             assert_eq!(Status::decode(&status.encode()), Some(status));
@@ -336,8 +369,11 @@ mod tests {
         assert_eq!(Request::decode(RESOLVE, &[0xff]), None);
         assert_eq!(Request::decode(SHARE, &[2]), None);
 
-        let all = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(|last| Ipv4Addr::new(10, 0, 0, last));
-        for count in [1, 8, 9] {
+        let all: [IpAddr; 17] = core::array::from_fn(|index| match index {
+            0..8 => Ipv4Addr::new(10, 0, 0, index as u8).into(),
+            _ => Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, index as u16).into(),
+        });
+        for count in [1, 16, 17] {
             let addresses = Addresses::new(all[..count].iter().copied()).unwrap();
             let kept = count.min(Addresses::MAX);
             assert_eq!(addresses.as_slice(), &all[..kept]);
@@ -346,8 +382,8 @@ mod tests {
             assert_eq!(Addresses::decode(&data[..length]), Some(addresses));
         }
         assert_eq!(Addresses::new([]), None);
-        for length in [0, 3, 5, 36] {
-            assert_eq!(Addresses::decode(&[1; 36][..length]), None);
+        for length in [0, 4, 17, 272] {
+            assert_eq!(Addresses::decode(&[1; 272][..length]), None);
         }
     }
 

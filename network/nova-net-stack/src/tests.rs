@@ -8,16 +8,22 @@ use alloc::rc::Rc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
-use core::net::{Ipv4Addr, SocketAddrV4};
+use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use core::time::Duration;
 
 use nova_ethernet::{Address, MAX_PACKET};
-use nova_net_simulator::{ADDRESSES, ALIAS, LEASE, MANY, MISSING, Router as Simulated, SILENT};
-use smoltcp::wire::{IpAddress, IpProtocol, Ipv4Packet, TcpPacket, UdpPacket};
+use nova_net_simulator::{
+    ADDRESSES, ADDRESSES_V6, ALIAS, LEASE, MANY, MISSING, ONLY_V6, ROUTER_V6, Router as Simulated,
+    SILENT, SILENT_V6,
+};
+use smoltcp::wire::{
+    Icmpv6Packet, IpAddress, IpProtocol, Ipv4Packet, Ipv6Packet, TcpPacket, UdpPacket,
+};
 
-use crate::{Configuration, Connection, Link, Refusal, Stack, State};
+use crate::{Configuration, Connection, Link, Refusal, Stack, State, max_message};
 
 const ROUTER: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 1);
+const MAX_MESSAGE: usize = 1472;
 
 /// Cavo comune: ogni pacchetto raggiunge tutti gli altri.
 #[derive(Default)]
@@ -102,12 +108,15 @@ struct Network {
 }
 
 impl Network {
-    /// Rete con i computer indicati, che hanno già un indirizzo.
+    /// Rete con i computer indicati, che hanno già un indirizzo di ogni tipo.
     fn new(count: u8) -> Self {
         let mut network = Self::without_addresses(count);
         network.run_until("indirizzi", |network| {
             let mut computers = network.computers.iter();
-            computers.all(|computer| computer.stack.configuration().is_some())
+            computers.all(|computer| {
+                let stack = &computer.stack;
+                stack.configuration().is_some() && stack.addresses_v6().count() == 1
+            })
         });
         network
     }
@@ -121,7 +130,13 @@ impl Network {
         let computers = (0..count).map(|index| {
             let mut plug = Plug::new(&cable);
             let address = Address([2, 0, 0, 0, 0, 10 + index]);
-            let stack = Stack::new(address, [index; 32], Duration::ZERO, &mut plug);
+            let stack = Stack::new(
+                address,
+                [index; 32],
+                identifier(index),
+                Duration::ZERO,
+                &mut plug,
+            );
             Computer { plug, stack }
         });
         let computers = computers.collect();
@@ -176,7 +191,7 @@ impl Network {
         assert!(received == data, "eco diversa");
     }
 
-    fn connect(&mut self, remote: SocketAddrV4) -> Connection {
+    fn connect(&mut self, remote: SocketAddr) -> Connection {
         let connection = self.computers[0].stack.connect(remote).unwrap();
         self.run_until("connessione", |network| {
             network.computers[0].stack.state(&connection) == State::Established
@@ -185,7 +200,18 @@ impl Network {
     }
 }
 
-const ECHO: SocketAddrV4 = SocketAddrV4::new(ROUTER, 7);
+const ECHO: SocketAddr = SocketAddr::new(IpAddr::V4(ROUTER), 7);
+const ECHO_V6: SocketAddr = SocketAddr::new(IpAddr::V6(ROUTER_V6), 7);
+
+/// Porta aperta a tutti.
+const fn any(port: u16) -> SocketAddr {
+    SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), port)
+}
+
+/// Parte dell'indirizzo IPv6 scelta dal computer indicato.
+const fn identifier(index: u8) -> [u8; 8] {
+    [0xa0, 1, 2, 3, 4, 5, 6, index]
+}
 
 #[test]
 fn addresses_come_from_the_network_and_are_renewed() {
@@ -257,7 +283,7 @@ fn unusable_routers_are_ignored() {
         });
         let stack = &mut network.computers[0].stack;
         assert_eq!(stack.configuration().unwrap().router, None, "{router}");
-        let far = SocketAddrV4::new(Ipv4Addr::new(203, 0, 113, 1), 80);
+        let far = SocketAddr::new(Ipv4Addr::new(203, 0, 113, 1).into(), 80);
         let connection = stack.connect(far).unwrap();
         network.run_until("irraggiungibile", |network| {
             network.computers[0].stack.state(&connection) == State::Closed
@@ -276,7 +302,10 @@ fn connections_carry_data_even_when_packets_are_lost() {
         network.echo(&connection, 200_000);
         let stack = &mut network.computers[0].stack;
         let [local, remote] = stack.addresses(&connection).unwrap();
-        assert_eq!((*local.ip(), remote), (Ipv4Addr::new(10, 0, 0, 10), ECHO));
+        assert_eq!(
+            (local.ip(), remote),
+            (Ipv4Addr::new(10, 0, 0, 10).into(), ECHO)
+        );
         // L'altra parte vede la fine e chiude a sua volta.
         stack.finish(&connection);
         assert_eq!(stack.send(&connection, b"altro"), Err(Refusal::Closed));
@@ -293,10 +322,10 @@ fn connections_carry_data_even_when_packets_are_lost() {
 #[test]
 fn computers_accept_connections() {
     let mut network = Network::new(2);
-    let mut listener = network.computers[1].stack.listen(80).unwrap();
-    let again = network.computers[1].stack.listen(80);
+    let mut listener = network.computers[1].stack.listen(any(80)).unwrap();
+    let again = network.computers[1].stack.listen(any(80));
     assert!(matches!(again, Err(Refusal::InUse)));
-    let server = SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 11), 80);
+    let server = SocketAddr::new(Ipv4Addr::new(10, 0, 0, 11).into(), 80);
     // Più connessioni di quante possano attendere insieme.
     for number in 0..10_u8 {
         let client = network.connect(server);
@@ -306,7 +335,7 @@ fn computers_accept_connections() {
             accepted.is_some()
         });
         let (connection, sender) = accepted.unwrap();
-        assert_eq!(*sender.ip(), Ipv4Addr::new(10, 0, 0, 10));
+        assert_eq!(sender.ip(), Ipv4Addr::new(10, 0, 0, 10));
         let sent = network.computers[1].stack.send(&connection, &[number; 9]);
         assert_eq!(sent, Ok(9));
         network.computers[1].stack.close(connection);
@@ -325,7 +354,7 @@ fn computers_accept_connections() {
         network.computers[0].stack.state(&client) == State::Closed
     });
     assert!(network.now - start < Duration::from_secs(5));
-    let listener = network.computers[1].stack.listen(80).unwrap();
+    let listener = network.computers[1].stack.listen(any(80)).unwrap();
     network.computers[1].stack.stop(listener);
     network.computers[0].stack.close(client);
     network.run(Duration::from_secs(20));
@@ -337,8 +366,8 @@ fn computers_accept_connections() {
 #[test]
 fn abandoned_connections_end() {
     let mut network = Network::new(2);
-    let mut listener = network.computers[1].stack.listen(80).unwrap();
-    let server = SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 11), 80);
+    let mut listener = network.computers[1].stack.listen(any(80)).unwrap();
+    let server = SocketAddr::new(Ipv4Addr::new(10, 0, 0, 11).into(), 80);
     let client = network.connect(server);
     let mut accepted = None;
     network.run_until("accettazione", |network| {
@@ -369,7 +398,7 @@ fn silent_connections_end() {
     });
     // Un indirizzo che non esiste.
     network.cable.borrow_mut().disconnected = false;
-    let nobody = SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 200), 80);
+    let nobody = SocketAddr::new(Ipv4Addr::new(10, 0, 0, 200).into(), 80);
     let other = network.computers[0].stack.connect(nobody).unwrap();
     network.run_until("nessuno", |network| {
         network.computers[0].stack.state(&other) == State::Closed
@@ -380,13 +409,13 @@ fn silent_connections_end() {
 fn messages_keep_their_boundaries() {
     let mut network = Network::new(1);
     let stack = &mut network.computers[0].stack;
-    let port = stack.bind(0).unwrap();
+    let port = stack.bind(any(0)).unwrap();
     assert!(stack.number(&port) >= 49152);
     let used = stack.number(&port);
-    assert_eq!(stack.bind(used).err(), Some(Refusal::InUse));
-    let long = [7; Stack::MAX_MESSAGE + 1];
+    assert_eq!(stack.bind(any(used)).err(), Some(Refusal::InUse));
+    let long = [7; MAX_MESSAGE + 1];
     assert_eq!(stack.send_to(&port, &long, ECHO), Err(Refusal::Length));
-    for length in [0, 1, 500, Stack::MAX_MESSAGE] {
+    for length in [0, 1, 500, MAX_MESSAGE] {
         let data = vec![length as u8; length];
         let stack = &mut network.computers[0].stack;
         assert_eq!(stack.send_to(&port, &data, ECHO), Ok(true));
@@ -411,9 +440,9 @@ fn messages_keep_their_boundaries() {
 fn a_missing_computer_does_not_stop_the_other_messages() {
     let mut network = Network::new(1);
     let stack = &mut network.computers[0].stack;
-    assert_eq!(stack.bind(68).err(), Some(Refusal::InUse));
-    let port = stack.bind(0).unwrap();
-    let missing = SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 99), 7);
+    assert_eq!(stack.bind(any(68)).err(), Some(Refusal::InUse));
+    let port = stack.bind(any(0)).unwrap();
+    let missing = SocketAddr::new(Ipv4Addr::new(10, 0, 0, 99).into(), 7);
     // Anche vuoti: un messaggio in attesa non sempre occupa posto.
     for data in [&b"perso"[..], &[], &[]] {
         assert_eq!(stack.send_to(&port, data, missing), Ok(true));
@@ -441,30 +470,30 @@ fn a_missing_computer_does_not_stop_the_other_messages() {
 fn wrong_destinations_and_too_many_connections_are_refused() {
     let mut network = Network::new(1);
     let stack = &mut network.computers[0].stack;
-    let port = stack.bind(0).unwrap();
+    let port = stack.bind(any(0)).unwrap();
     for (address, number) in [
         (Ipv4Addr::UNSPECIFIED, 80),
         (Ipv4Addr::new(224, 0, 0, 1), 80),
         (Ipv4Addr::LOCALHOST, 80),
         (ROUTER, 0),
     ] {
-        let remote = SocketAddrV4::new(address, number);
+        let remote = SocketAddr::new(address.into(), number);
         assert_eq!(stack.connect(remote).err(), Some(Refusal::Address));
         assert_eq!(stack.send_to(&port, &[], remote), Err(Refusal::Address));
     }
-    let broadcast = SocketAddrV4::new(Ipv4Addr::BROADCAST, 80);
+    let broadcast = SocketAddr::new(Ipv4Addr::BROADCAST.into(), 80);
     assert_eq!(stack.connect(broadcast).err(), Some(Refusal::Address));
-    let listener = stack.listen(0).unwrap();
+    let listener = stack.listen(any(0)).unwrap();
     let number = stack.listening_number(&listener);
     assert!(number >= 49152);
-    assert_eq!(stack.listen(number).err(), Some(Refusal::InUse));
+    assert_eq!(stack.listen(any(number)).err(), Some(Refusal::InUse));
     stack.stop(listener);
     let refusal = (0..1000).find_map(|_| stack.connect(ECHO).err());
     assert_eq!(refusal, Some(Refusal::Full));
 }
 
 impl Network {
-    fn resolve(&mut self, name: &str) -> Result<Vec<Ipv4Addr>, Refusal> {
+    fn resolve(&mut self, name: &str) -> Result<Vec<IpAddr>, Refusal> {
         let mut query = self.computers[0].stack.resolve(name).ok();
         let mut answer = None;
         self.run_until("traduzione", |network| {
@@ -480,12 +509,156 @@ impl Network {
 }
 
 #[test]
+fn computers_talk_with_ipv6() {
+    let mut network = Network::new(2);
+    let address = |index| {
+        let mut octets = ROUTER_V6.octets();
+        octets[8..].copy_from_slice(&identifier(index));
+        IpAddr::from(octets)
+    };
+    for (index, computer) in network.computers.iter().enumerate() {
+        let found: Vec<_> = computer.stack.addresses_v6().map(IpAddr::V6).collect();
+        assert_eq!(found, [address(index as u8)]);
+    }
+    let connection = network.connect(ECHO_V6);
+    network.echo(&connection, 50_000);
+    let addresses = network.computers[0].stack.addresses(&connection).unwrap();
+    assert_eq!((addresses[0].ip(), addresses[1]), (address(0), ECHO_V6));
+
+    // Tra due computer. Chi chiede solo IPv4 non riceve altro.
+    let v4 = SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), 80);
+    let stack = &mut network.computers[1].stack;
+    let mut open = stack.listen(any(81)).unwrap();
+    let mut closed = stack.listen(v4).unwrap();
+    let mut target = [0; 2000];
+    let client = network.connect(SocketAddr::new(address(1), 81));
+    let mut sender = None;
+    network.run_until("accettazione", |network| {
+        sender = network.computers[1].stack.accept(&mut open);
+        sender.is_some()
+    });
+    assert_eq!(sender.unwrap().1.ip(), address(0));
+    network.computers[0].stack.close(client);
+    let remote = SocketAddr::new(address(1), 80);
+    let client = network.computers[0].stack.connect(remote).unwrap();
+    network.run_until("rifiuto", |network| {
+        assert!(network.computers[1].stack.accept(&mut closed).is_none());
+        network.computers[0].stack.state(&client) == State::Closed
+    });
+
+    let open = network.computers[1].stack.bind(any(90)).unwrap();
+    let v4 = SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), 91);
+    let closed = network.computers[1].stack.bind(v4).unwrap();
+    let stack = &mut network.computers[0].stack;
+    let port = stack.bind(any(0)).unwrap();
+    let length = max_message(address(1));
+    assert_eq!(length, 1452);
+    for number in [91, 90] {
+        let remote = SocketAddr::new(address(1), number);
+        let sent = stack.send_to(&port, &[7; 1453], remote);
+        assert_eq!(sent, Err(Refusal::Length));
+        assert_eq!(stack.send_to(&port, &[7; 1452], remote), Ok(true));
+    }
+    let mut received = None;
+    network.run_until("messaggio", |network| {
+        let stack = &mut network.computers[1].stack;
+        assert!(stack.receive_from(&closed, &mut target).is_none());
+        received = stack.receive_from(&open, &mut target);
+        received.is_some()
+    });
+    let (count, sender) = received.unwrap();
+    assert_eq!((count, sender.ip()), (length, address(0)));
+}
+
+#[test]
+fn ipv6_addresses_follow_the_routers() {
+    let count = |network: &Network| network.computers[0].stack.addresses_v6().count();
+    // Senza router IPv6 si smette presto di cercarli, e nel frattempo non si resta svegli.
+    let mut network = Network::without_addresses(1);
+    network.router.inner.has_v6 = false;
+    network.run(Duration::from_secs(15));
+    let start = network.cable.borrow().sent;
+    network.run(Duration::from_secs(60));
+    assert_eq!(network.cable.borrow().sent, start);
+    let computer = &mut network.computers[0];
+    let next = computer.stack.next_poll(network.now, &computer.plug);
+    assert!(next.unwrap() > Duration::from_secs(1), "{next:?}");
+    assert_eq!(count(&network), 0);
+    let stack = &mut network.computers[0].stack;
+    assert_eq!(stack.connect(ECHO_V6).err(), Some(Refusal::NoAddress));
+    let port = stack.bind(any(0)).unwrap();
+    let sent = stack.send_to(&port, &[], ECHO_V6);
+    assert_eq!(sent, Err(Refusal::NoAddress));
+    assert_eq!(network.resolve(ONLY_V6), Err(Refusal::NotFound));
+
+    // Un router arrivato dopo si presenta da solo. L'indirizzo dura quanto dice, se non si ripete.
+    let time = Duration::from_secs(100);
+    network.router.inner.advertise(ROUTER_V6, time);
+    network.run(Duration::from_secs(99));
+    assert_eq!(count(&network), 1);
+    network.router.inner.advertise(ROUTER_V6, time);
+    network.run(Duration::from_secs(99));
+    assert_eq!(count(&network), 1);
+    network.run(Duration::from_secs(2));
+    assert_eq!(count(&network), 0);
+
+    // Più reti di quante se ne conservino, e reti impossibili.
+    for number in 0..10 {
+        let prefix = Ipv6Addr::new(0x2001, 0xdb8, 1, number, 0, 0, 0, 0);
+        network.router.inner.advertise(prefix, time);
+        network.run(Duration::from_millis(2));
+    }
+    assert_eq!(count(&network), 2);
+    network.run(Duration::from_secs(101));
+    for prefix in [0, 0xfe80, 0xff02, 0xff0e] {
+        let prefix = Ipv6Addr::new(prefix, 0, 0, 0, 0, 0, 0, 0);
+        network.router.inner.advertise(prefix, time);
+        network.run(Duration::from_millis(2));
+        assert_eq!(count(&network), 0, "{prefix}");
+    }
+    for length in [0, 63, 65, 128, 129, 255] {
+        network.router.inner.prefix_length = length;
+        network.router.inner.advertise(ROUTER_V6, time);
+        network.run(Duration::from_millis(2));
+        assert_eq!(count(&network), 0, "{length} bit");
+    }
+    // IPv4 non ne ha risentito.
+    let connection = network.connect(ECHO);
+    network.echo(&connection, 1000);
+}
+
+#[test]
+fn unusable_ipv6_destinations_are_refused() {
+    let mut network = Network::new(1);
+    let stack = &mut network.computers[0].stack;
+    let port = stack.bind(any(0)).unwrap();
+    for address in ["::", "::1", "ff02::1", "fe80::1", "::ffff:10.0.0.1"] {
+        let remote = SocketAddr::new(address.parse().unwrap(), 7);
+        assert_eq!(stack.connect(remote).err(), Some(Refusal::Address));
+        assert_eq!(stack.send_to(&port, &[], remote), Err(Refusal::Address));
+    }
+}
+
+#[test]
 fn names_become_addresses() {
     let mut network = Network::new(1);
     for name in ["qualsiasi.prova", "Finale.Prova.", ALIAS] {
-        assert_eq!(network.resolve(name), Ok(vec![ROUTER]), "{name}");
+        assert_eq!(
+            network.resolve(name),
+            Ok(vec![ROUTER.into(), ROUTER_V6.into()]),
+            "{name}"
+        );
     }
-    assert_eq!(network.resolve(MANY), Ok(ADDRESSES.to_vec()));
+    let many = ADDRESSES.map(IpAddr::from);
+    let many_v6 = ADDRESSES_V6.map(IpAddr::from);
+    assert_eq!(network.resolve(MANY), Ok([&many[..], &many_v6].concat()));
+    assert_eq!(network.resolve(ONLY_V6), Ok(vec![ROUTER_V6.into()]));
+    // Una delle due domande resta senza risposta, e non si attende a lungo.
+    let start = network.now;
+    assert_eq!(network.resolve(SILENT_V6), Ok(vec![ROUTER.into()]));
+    let elapsed = network.now - start;
+    let expected = Duration::from_millis(900)..Duration::from_secs(2);
+    assert!(expected.contains(&elapsed), "{elapsed:?}");
     let start = network.now;
     assert_eq!(network.resolve(MISSING), Err(Refusal::NotFound));
     assert!(network.now - start < Duration::from_secs(1));
@@ -535,7 +708,7 @@ fn secret_numbers_depend_on_the_whole_seed() {
         let mut plug = Plug::new(&cable);
         let mut spy = Plug::new(&cable);
         let address = Address([2, 0, 0, 0, 0, 10]);
-        let mut stack = Stack::new(address, seed, Duration::ZERO, &mut plug);
+        let mut stack = Stack::new(address, seed, identifier(0), Duration::ZERO, &mut plug);
         let mut connections = Vec::new();
         let mut found = Vec::new();
         for step in 1..500 {
@@ -568,22 +741,43 @@ fn secret_numbers_depend_on_the_whole_seed() {
 }
 
 fn fix_checksums(packet: &mut [u8]) {
-    let Ok(mut packet) = Ipv4Packet::new_checked(packet) else {
-        return;
+    let (protocol, addresses, content) = if packet.first().is_some_and(|first| first >> 4 == 6) {
+        let Ok(packet) = Ipv6Packet::new_checked(&mut *packet) else {
+            return;
+        };
+        let addresses = [packet.src_addr(), packet.dst_addr()].map(IpAddress::Ipv6);
+        let length = usize::from(packet.payload_len());
+        let protocol = packet.next_header();
+        (
+            protocol,
+            addresses,
+            &mut packet.into_inner()[40..][..length],
+        )
+    } else {
+        let Ok(mut packet) = Ipv4Packet::new_checked(&mut *packet) else {
+            return;
+        };
+        packet.fill_checksum();
+        let addresses = [packet.src_addr(), packet.dst_addr()].map(IpAddress::Ipv4);
+        let content = usize::from(packet.header_len())..usize::from(packet.total_len());
+        let protocol = packet.next_header();
+        (protocol, addresses, &mut packet.into_inner()[content])
     };
-    packet.fill_checksum();
-    let addresses = [packet.src_addr(), packet.dst_addr()].map(IpAddress::Ipv4);
-    let protocol = packet.next_header();
-    let content = packet.payload_mut();
-    match protocol {
-        IpProtocol::Tcp => {
+    let [source, destination] = addresses;
+    match (protocol, source, destination) {
+        (IpProtocol::Tcp, ..) => {
             if let Ok(mut content) = TcpPacket::new_checked(content) {
-                content.fill_checksum(&addresses[0], &addresses[1]);
+                content.fill_checksum(&source, &destination);
             }
         }
-        IpProtocol::Udp => {
+        (IpProtocol::Udp, ..) => {
             if let Ok(mut content) = UdpPacket::new_checked(content) {
-                content.fill_checksum(&addresses[0], &addresses[1]);
+                content.fill_checksum(&source, &destination);
+            }
+        }
+        (IpProtocol::Icmpv6, IpAddress::Ipv6(source), IpAddress::Ipv6(destination)) => {
+            if let Ok(mut content) = Icmpv6Packet::new_checked(content) {
+                content.fill_checksum(&source, &destination);
             }
         }
         _ => {}
@@ -596,13 +790,20 @@ fn sample_traffic() -> (Network, Vec<Vec<u8>>) {
     let mut network = Network::new(1);
     let mut spy = Plug::new(&network.cable);
     network.computers[0].stack.restart();
+    network
+        .router
+        .inner
+        .advertise(ROUTER_V6, Duration::from_secs(1000));
     network.run(Duration::from_millis(100));
     network.run_until("indirizzo", |network| {
         network.computers[0].stack.configuration().is_some()
     });
     let connection = network.connect(ECHO);
-    network.computers[0].stack.listen(80).unwrap();
-    network.echo(&connection, 20_000);
+    network.computers[0].stack.listen(any(80)).unwrap();
+    // La coda della copia, che nessuno svuota, ha posto per 64 pacchetti.
+    network.echo(&connection, 5_000);
+    let connection = network.connect(ECHO_V6);
+    network.echo(&connection, 5_000);
     for name in [ALIAS, MANY] {
         network.resolve(name).unwrap();
     }

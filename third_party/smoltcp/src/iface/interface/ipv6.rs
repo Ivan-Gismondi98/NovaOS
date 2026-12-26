@@ -169,6 +169,20 @@ impl InterfaceInner {
         })
     }
 
+    /// Address configured with SLAAC for the given prefix.
+    #[cfg(feature = "proto-ipv6-slaac")]
+    fn slaac_address(&self, prefix: &Ipv6Cidr) -> Option<Ipv6Cidr> {
+        let Some(identifier) = self.slaac_identifier else {
+            return Ipv6Cidr::from_link_prefix(prefix, self.hardware_addr);
+        };
+        if prefix.prefix_len() != 64 {
+            return None;
+        }
+        let mut octets = prefix.address().octets();
+        octets[8..].copy_from_slice(&identifier);
+        Some(Ipv6Cidr::new(octets.into(), 64))
+    }
+
     /// Get the first link-local IPv6 address of the interface, if present.
     fn link_local_ipv6_address(&self) -> Option<Ipv6Address> {
         self.ip_addrs.iter().find_map(|addr| match *addr {
@@ -622,7 +636,7 @@ impl Interface {
             .iter()
             .filter_map(|(prefix, prefixinfo)| {
                 if prefixinfo.is_valid(timestamp) {
-                    Ipv6Cidr::from_link_prefix(prefix, self.inner.hardware_addr())
+                    self.inner.slaac_address(prefix)
                 } else {
                     None
                 }
@@ -635,7 +649,7 @@ impl Interface {
             .iter()
             .filter_map(|(prefix, prefixinfo)| {
                 if !prefixinfo.is_valid(timestamp) {
-                    Ipv6Cidr::from_link_prefix(prefix, self.inner.hardware_addr())
+                    self.inner.slaac_address(prefix)
                 } else {
                     None
                 }

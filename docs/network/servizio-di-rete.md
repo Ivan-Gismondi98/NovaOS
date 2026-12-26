@@ -49,7 +49,7 @@ Scenario `permessi`: la stessa applicazione usa la rete, con la libreria standar
 
 ## Limiti
 
-- Mancano IPv6 e i messaggi UDP a gruppi di computer (multicast).
+- Mancano i messaggi UDP a gruppi di computer (multicast) e gli indirizzi IPv6 validi solo sul cavo (`fe80::`).
 - Il permesso vale per qualsiasi indirizzo: mancano un firewall e regole più precise.
 - Se il servizio si interrompe, le applicazioni già avviate devono ripartire per usare di nuovo la rete.
 - Un programma non può collegarsi a un altro dello stesso computer (`localhost`).

@@ -2,7 +2,8 @@
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{
-    Ipv4Addr, Shutdown, SocketAddrV4, TcpListener, TcpStream, ToSocketAddrs, UdpSocket,
+    IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs,
+    UdpSocket,
 };
 use std::os::nova::take_service;
 use std::sync::mpsc;
@@ -12,9 +13,13 @@ use std::time::{Duration, Instant};
 /// Router simulato, che rimanda indietro ciò che riceve alla porta 7. Lo stesso valore è in
 /// tools/nova-dev, `network.rs`: vanno cambiati insieme.
 const ROUTER: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 2);
-const ECHO: SocketAddrV4 = SocketAddrV4::new(ROUTER, 7);
+const ECHO: SocketAddr = SocketAddr::new(IpAddr::V4(ROUTER), 7);
+/// Lo stesso router con IPv6. I valori sono in network/nova-net-simulator.
+const ROUTER_V6: Ipv6Addr = Ipv6Addr::new(0x2001, 0xdb8, 0, 1, 0, 0, 0, 1);
+const ECHO_V6: SocketAddr = SocketAddr::new(IpAddr::V6(ROUTER_V6), 7);
 /// Porta del router che si collega a sua volta a chi glielo chiede, o gli invia un messaggio.
-const BRIDGE: SocketAddrV4 = SocketAddrV4::new(ROUTER, 9);
+const BRIDGE: SocketAddr = SocketAddr::new(IpAddr::V4(ROUTER), 9);
+const BRIDGE_V6: SocketAddr = SocketAddr::new(IpAddr::V6(ROUTER_V6), 9);
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// Byte scambiati da due thread: più di quanti ne contengano le file.
 const LENGTH: usize = 200_000;
@@ -37,6 +42,7 @@ pub(crate) fn check() {
     drop(stream);
     ends();
     refusals();
+    ipv6();
     names();
     messages();
     let error = UdpSocket::bind("0.0.0.0:8080").unwrap_err();
@@ -52,7 +58,7 @@ fn connect() -> TcpStream {
     connect_to(ECHO)
 }
 
-fn connect_to(remote: SocketAddrV4) -> TcpStream {
+fn connect_to(remote: SocketAddr) -> TcpStream {
     let start = Instant::now();
     loop {
         match TcpStream::connect(remote) {
@@ -72,7 +78,7 @@ fn connect_to(remote: SocketAddrV4) -> TcpStream {
 }
 
 fn exchange(stream: &mut TcpStream) {
-    assert_eq!(stream.peer_addr().unwrap(), ECHO.into());
+    assert_eq!(stream.peer_addr().unwrap(), ECHO);
     let local = stream.local_addr().unwrap();
     assert_eq!(local.ip(), Ipv4Addr::new(10, 0, 2, 0x56));
     assert!(local.port() >= 49152, "porta {local}");
@@ -172,7 +178,7 @@ fn ends() {
 }
 
 fn refusals() {
-    // Chi non risponde, chi rifiuta, un indirizzo di questo computer e IPv6.
+    // Chi non risponde, chi rifiuta, e indirizzi che non portano ad altri computer.
     let silent = (Ipv4Addr::new(10, 0, 2, 99), 80).into();
     let error = TcpStream::connect_timeout(&silent, Duration::from_millis(100)).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::TimedOut);
@@ -181,7 +187,8 @@ fn refusals() {
         ("127.0.0.1:7", ErrorKind::AddrNotAvailable),
         ("localhost:7", ErrorKind::AddrNotAvailable),
         ("10.0.2.2:0", ErrorKind::AddrNotAvailable),
-        ("[::1]:7", ErrorKind::NetworkUnreachable),
+        ("[::1]:7", ErrorKind::AddrNotAvailable),
+        ("[fe80::1]:7", ErrorKind::AddrNotAvailable),
     ] {
         let error = TcpStream::connect(address).unwrap_err();
         assert_eq!(error.kind(), kind, "{address}: {error}");
@@ -191,15 +198,18 @@ fn refusals() {
 /// I nomi e i loro indirizzi sono in network/nova-net-simulator, `names.rs`.
 fn names() {
     let mut stream = TcpStream::connect("alias.prova:7").unwrap();
-    assert_eq!(stream.peer_addr().unwrap(), ECHO.into());
+    assert_eq!(stream.peer_addr().unwrap(), ECHO);
     stream.write_all(b"per nome").unwrap();
     let mut data = [0; 8];
     stream.read_exact(&mut data).unwrap();
     assert_eq!(&data, b"per nome");
 
     let addresses: Vec<_> = "molti.prova:80".to_socket_addrs().unwrap().collect();
-    let expected = [1, 2, 3].map(|last| (Ipv4Addr::new(192, 0, 2, last), 80).into());
-    assert_eq!(addresses, expected);
+    let v4 = [1, 2, 3].map(|last| (Ipv4Addr::new(192, 0, 2, last), 80).into());
+    let v6 = [1, 2].map(|last| (Ipv6Addr::new(0x2001, 0xdb8, 0, 2, 0, 0, 0, last), 80).into());
+    assert_eq!(addresses, [&v4[..], &v6].concat());
+    let stream = TcpStream::connect("sei.prova:7").unwrap();
+    assert_eq!(stream.peer_addr().unwrap(), ECHO_V6);
     let long = "a".repeat(300);
     for (name, kind) in [
         ("nessuno.prova", ErrorKind::NotFound),
@@ -215,7 +225,7 @@ fn names() {
     let others = [0, 1, 2].map(|_| thread::spawn(|| "eco.prova:7".to_socket_addrs()));
     for thread in others {
         let addresses: Vec<_> = thread.join().unwrap().unwrap().collect();
-        assert_eq!(addresses, [ECHO.into()]);
+        assert_eq!(addresses, [ECHO, ECHO_V6]);
     }
     assert!(!silent.is_finished(), "risposta inattesa");
 }
@@ -230,7 +240,7 @@ fn messages() {
     let long: Vec<u8> = (0..1472).map(|index| index as u8).collect();
     for message in [&b"messaggio"[..], &[], &long] {
         assert_eq!(socket.send_to(message, ECHO).unwrap(), message.len());
-        let expected = (message.len(), ECHO.into());
+        let expected = (message.len(), ECHO);
         assert_eq!(socket.peek_from(&mut data).unwrap(), expected);
         assert_eq!(socket.recv_from(&mut data).unwrap(), expected);
         assert_eq!(&data[..message.len()], message);
@@ -252,10 +262,7 @@ fn messages() {
             socket.send_to(&[], "127.0.0.1:7"),
             ErrorKind::AddrNotAvailable,
         ),
-        (
-            socket.send_to(&[], "[::1]:7"),
-            ErrorKind::NetworkUnreachable,
-        ),
+        (socket.send_to(&[], "[::1]:7"), ErrorKind::AddrNotAvailable),
         (
             socket.send_to(&[], "255.255.255.255:7"),
             ErrorKind::PermissionDenied,
@@ -296,7 +303,7 @@ fn messages() {
     // Con `connect` si scambiano messaggi con un solo indirizzo, qui per nome.
     let socket = bind();
     socket.connect("eco.prova:7").unwrap();
-    assert_eq!(socket.peer_addr().unwrap(), ECHO.into());
+    assert_eq!(socket.peer_addr().unwrap(), ECHO);
     let address = Ipv4Addr::new(10, 0, 2, 0x56);
     assert_eq!(socket.local_addr().unwrap().ip(), address);
     let port = socket.local_addr().unwrap().port().to_le_bytes();
@@ -330,7 +337,7 @@ fn is_reachable() -> bool {
     let mut data = [0; 20];
     match target.recv_from(&mut data) {
         Ok(received) => {
-            assert_eq!(received, (8, BRIDGE.into()));
+            assert_eq!(received, (8, BRIDGE));
             assert_eq!(&data[..8], b"sorpresa");
             true
         }
@@ -341,9 +348,46 @@ fn is_reachable() -> bool {
     }
 }
 
+fn ipv6() {
+    let mut stream = connect_to(ECHO_V6);
+    let local = stream.local_addr().unwrap().ip();
+    let IpAddr::V6(address) = local else {
+        panic!("indirizzo {local}");
+    };
+    // La rete è quella del router; il resto non deve ricordare l'indirizzo della scheda.
+    assert_eq!(address.segments()[..4], ROUTER_V6.segments()[..4]);
+    assert_ne!(address.octets()[11..13], [0xff, 0xfe]);
+    stream.write_all(b"con IPv6").unwrap();
+    let mut data = [0; 2000];
+    stream.read_exact(&mut data[..8]).unwrap();
+    assert_eq!(&data[..8], b"con IPv6");
+
+    // La stessa porta UDP comunica con entrambi i tipi di indirizzi, se nessuno dei due è escluso.
+    let socket = UdpSocket::bind("[::]:0").unwrap();
+    socket.set_read_timeout(Some(TIMEOUT)).unwrap();
+    for (remote, length) in [(ECHO, 1472), (ECHO_V6, 1452)] {
+        let message = vec![length as u8; length];
+        socket.send_to(&message, remote).unwrap();
+        assert_eq!(socket.recv_from(&mut data).unwrap(), (length, remote));
+        assert_eq!(&data[..length], message);
+        let error = socket.send_to(&vec![0; length + 1], remote).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidInput);
+    }
+    // Un indirizzo IPv4 si può scrivere anche così.
+    let mapped = SocketAddr::new(ROUTER.to_ipv6_mapped().into(), 7);
+    socket.send_to(b"misto", mapped).unwrap();
+    assert_eq!(socket.recv_from(&mut data).unwrap(), (5, ECHO));
+    socket.connect(ECHO_V6).unwrap();
+    assert_eq!(socket.local_addr().unwrap().ip(), local);
+}
+
 /// Chiede al router di collegarsi alla porta indicata. Ciò che si scrive arriva da lì, e viceversa.
 fn call_back(port: u16) -> TcpStream {
-    let mut stream = connect_to(BRIDGE);
+    call_back_from(BRIDGE, port)
+}
+
+fn call_back_from(bridge: SocketAddr, port: u16) -> TcpStream {
+    let mut stream = connect_to(bridge);
     stream.write_all(&port.to_le_bytes()).unwrap();
     stream
 }
@@ -355,7 +399,7 @@ pub(crate) fn check_listening() {
     assert_eq!(listener.local_addr().unwrap().port(), 8080);
     let error = TcpListener::bind((Ipv4Addr::new(10, 0, 2, 0x56), 8080)).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::AddrInUse);
-    for address in ["127.0.0.1:0", "10.0.2.2:0", "[::]:0"] {
+    for address in ["127.0.0.1:0", "10.0.2.2:0", "[::1]:0"] {
         let error = TcpListener::bind(address).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::AddrNotAvailable, "{address}");
     }
@@ -403,6 +447,20 @@ pub(crate) fn check_listening() {
     let mut data = [0; 8];
     visitor.read_exact(&mut data).unwrap();
     assert_eq!(&data, b"di nuovo");
+
+    // Con `::` si accettano entrambi i tipi di indirizzi, con `0.0.0.0` solo IPv4.
+    let both = TcpListener::bind("[::]:8081").unwrap();
+    for bridge in [BRIDGE, BRIDGE_V6] {
+        let mut visitor = call_back_from(bridge, 8081);
+        let (mut stream, remote) = both.accept().unwrap();
+        assert_eq!(remote.ip(), bridge.ip());
+        stream.write_all(b"a tutti").unwrap();
+        visitor.read_exact(&mut data[..7]).unwrap();
+        assert_eq!(&data[..7], b"a tutti");
+    }
+    let mut refused = call_back_from(BRIDGE_V6, 8080);
+    let error = refused.read(&mut data).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::ConnectionReset);
 
     assert!(is_reachable(), "messaggio mai arrivato");
     let socket = UdpSocket::bind("0.0.0.0:8080").unwrap();

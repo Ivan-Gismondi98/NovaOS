@@ -1,11 +1,11 @@
 //! Porta UDP di un programma: trasferisce i messaggi tra la memoria condivisa e i protocolli.
 
 use alloc::vec::Vec;
-use core::net::SocketAddrV4;
+use core::net::SocketAddr;
 use core::time::Duration;
 
-use nova_net_protocol::message::{MAX_MESSAGE, MessageReceiver, MessageSender};
-use nova_net_protocol::stream::{self, Broken, Direction, State, Wish};
+use nova_net_protocol::message::{MAX_MESSAGE, MessageReceiver, MessageSender, Reach};
+use nova_net_protocol::stream::{self, Broken, Direction, Wish};
 use nova_net_stack::{Port, Stack};
 
 use crate::connection::Side;
@@ -23,8 +23,8 @@ pub(crate) struct Messages {
     outgoing: MessageReceiver,
     incoming: MessageSender,
     /// Con `None` si accettano messaggi da tutti.
-    contacts: Option<Vec<SocketAddrV4>>,
-    state: State,
+    contacts: Option<Vec<SocketAddr>>,
+    reach: Reach,
     /// Restano messaggi del programma per cui i protocolli non avevano posto.
     is_waiting: bool,
     abandoned: bool,
@@ -36,8 +36,8 @@ impl Messages {
     /// `is_open` indica se accettare messaggi anche da chi il programma non ha contattato.
     pub(crate) fn new(client: u64, port: Port, side: Side, is_open: bool, stack: &Stack) -> Self {
         // Il programma può inviare appena riceve la porta.
-        let state = current_state(stack);
-        stream::set_state(&side.memory, state);
+        let reach = current_reach(stack);
+        reach.write(&side.memory);
         Self {
             client,
             port,
@@ -45,7 +45,7 @@ impl Messages {
             outgoing: MessageReceiver::new(Direction::Outgoing),
             incoming: MessageSender::new(Direction::Incoming),
             contacts: (!is_open).then(Vec::new),
-            state,
+            reach,
             is_waiting: false,
             abandoned: false,
             end: None,
@@ -112,10 +112,10 @@ impl Messages {
             }
         }
         let mut signal = self.outgoing.take_signal() | self.incoming.take_signal();
-        let state = current_state(stack);
-        if state != self.state {
-            self.state = state;
-            stream::set_state(memory, state);
+        let reach = current_reach(stack);
+        if reach != self.reach {
+            self.reach = reach;
+            reach.write(memory);
             signal = true;
         }
         if signal {
@@ -125,10 +125,9 @@ impl Messages {
     }
 }
 
-/// Aperta quando il computer ha un indirizzo.
-fn current_state(stack: &Stack) -> State {
-    match stack.configuration() {
-        Some(_) => State::Open,
-        None => State::Connecting,
+fn current_reach(stack: &Stack) -> Reach {
+    Reach {
+        v4: stack.configuration().is_some(),
+        v6: stack.addresses_v6().next().is_some(),
     }
 }

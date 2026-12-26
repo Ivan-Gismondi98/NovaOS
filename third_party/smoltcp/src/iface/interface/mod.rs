@@ -149,6 +149,8 @@ pub struct InterfaceInner {
     #[cfg(feature = "proto-ipv6-slaac")]
     slaac_enabled: bool,
     #[cfg(feature = "proto-ipv6-slaac")]
+    slaac_identifier: Option<[u8; 8]>,
+    #[cfg(feature = "proto-ipv6-slaac")]
     slaac: Slaac,
     #[cfg(feature = "proto-ipv6-slaac")]
     slaac_updated: Instant,
@@ -183,6 +185,11 @@ pub struct Config {
     /// Enable stateless address autoconfiguration on the interface.
     #[cfg(feature = "proto-ipv6")]
     pub slaac: bool,
+
+    /// Lower half of the addresses configured with SLAAC. If absent, it is derived from the
+    /// hardware address, which lets others recognize this device on every network.
+    #[cfg(feature = "proto-ipv6")]
+    pub slaac_identifier: Option<[u8; 8]>,
 }
 
 impl Config {
@@ -194,6 +201,8 @@ impl Config {
             pan_id: None,
             #[cfg(feature = "proto-ipv6")]
             slaac: false,
+            #[cfg(feature = "proto-ipv6")]
+            slaac_identifier: None,
         }
     }
 }
@@ -292,6 +301,8 @@ impl Interface {
                 sixlowpan_address_context: Vec::new(),
                 #[cfg(feature = "proto-ipv6-slaac")]
                 slaac_enabled: config.slaac,
+                #[cfg(feature = "proto-ipv6-slaac")]
+                slaac_identifier: config.slaac_identifier,
                 #[cfg(feature = "proto-ipv6-slaac")]
                 slaac: Slaac::new(),
                 #[cfg(feature = "proto-ipv6-slaac")]
@@ -618,7 +629,9 @@ impl Interface {
 
         #[cfg(feature = "proto-ipv6-slaac")]
         if self.inner.slaac_enabled {
-            res = res.min(self.inner.slaac.poll_at(timestamp));
+            // `None` is less than any `Some`: comparing them would lose the other deadline.
+            let slaac = self.inner.slaac.poll_at(timestamp);
+            res = res.into_iter().chain(slaac).min();
         }
 
         res

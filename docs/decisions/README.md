@@ -170,3 +170,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0038](0038-nomi-di-rete.md) | Traduzione dei nomi e numeri imprevedibili | Approvata per delega, da rivedere |
 | [0039](0039-connessioni-in-ingresso.md) | Connessioni in ingresso | Approvata per delega, da rivedere |
 | [0040](0040-messaggi-udp.md) | Messaggi UDP | Approvata per delega, da rivedere |
+| [0041](0041-ipv6.md) | IPv6 | Approvata per delega, da rivedere |

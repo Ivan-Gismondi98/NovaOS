@@ -1,7 +1,5 @@
 //! Connessioni TCP e messaggi UDP tramite il servizio di rete, che il programma raggiunge solo se chi lo ha avviato
 //! gli ha consegnato il canale.
-//!
-//! Manca ancora IPv6.
 
 use nova_net_client::{Addresses, Connection, Error, Listener, Network, Port, Refusal, SERVICE};
 use nova_rt::CallError;
@@ -11,7 +9,7 @@ use super::each_addr;
 use crate::ffi::OsStr;
 use crate::fmt;
 use crate::io::{self, BorrowedCursor, ErrorKind, IoSlice, IoSliceMut};
-use crate::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, SocketAddrV4, ToSocketAddrs};
+use crate::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, ToSocketAddrs};
 use crate::sync::atomic::{Atomic, AtomicBool, Ordering};
 use crate::sync::{Arc, Condvar, Mutex};
 use crate::sys::{environment, unsupported};
@@ -207,8 +205,8 @@ fn reset() -> io::Error {
 
 struct Stream {
     shared: Shared<Connection>,
-    local: SocketAddrV4,
-    remote: SocketAddrV4,
+    local: SocketAddr,
+    remote: SocketAddr,
     is_prompt: Atomic<bool>,
     /// Direzioni chiuse da questo programma.
     is_read_closed: Atomic<bool>,
@@ -219,7 +217,7 @@ struct Stream {
 pub struct TcpStream(Arc<Stream>);
 
 impl TcpStream {
-    fn new(connection: Connection, channel: Channel, remote: SocketAddrV4) -> Self {
+    fn new(connection: Connection, channel: Channel, remote: SocketAddr) -> Self {
         Self(Arc::new(Stream {
             local: connection.local(),
             shared: Shared::new(connection, channel),
@@ -250,7 +248,7 @@ impl TcpStream {
         if timeout.is_zero() {
             return Err(io::Error::ZERO_TIMEOUT);
         }
-        let remote = only_v4(addr)?;
+        let remote = canonical(addr);
         let (connection, channel) = ask(|network| network.begin(remote))?;
         let stream = Self::new(connection, channel, remote);
         let timeout = Some(timeout.min(CONNECT_LIMIT));
@@ -323,11 +321,11 @@ impl TcpStream {
     }
 
     pub fn peer_addr(&self) -> io::Result<SocketAddr> {
-        Ok(SocketAddr::V4(self.0.remote))
+        Ok(self.0.remote)
     }
 
     pub fn socket_addr(&self) -> io::Result<SocketAddr> {
-        Ok(SocketAddr::V4(self.0.local))
+        Ok(self.0.local)
     }
 
     pub fn shutdown(&self, how: Shutdown) -> io::Result<()> {
@@ -404,7 +402,7 @@ pub struct TcpListener(Arc<Listening>);
 
 struct Listening {
     listener: Listener,
-    local: SocketAddrV4,
+    local: SocketAddr,
     is_nonblocking: Atomic<bool>,
 }
 
@@ -412,9 +410,9 @@ impl TcpListener {
     pub fn bind<A: ToSocketAddrs>(addr: A) -> io::Result<TcpListener> {
         each_addr(addr, |addr| {
             let local = check_local(addr)?;
-            let listener = ask(|network| network.listen(local.port()))?;
+            let listener = ask(|network| network.listen(local))?;
             Ok(Self(Arc::new(Listening {
-                local: SocketAddrV4::new(*local.ip(), listener.port()),
+                local: SocketAddr::new(local.ip(), listener.port()),
                 listener,
                 is_nonblocking: AtomicBool::new(false),
             })))
@@ -422,7 +420,7 @@ impl TcpListener {
     }
 
     pub fn socket_addr(&self) -> io::Result<SocketAddr> {
-        Ok(SocketAddr::V4(self.0.local))
+        Ok(self.0.local)
     }
 
     pub fn accept(&self) -> io::Result<(TcpStream, SocketAddr)> {
@@ -433,7 +431,7 @@ impl TcpListener {
             _ => describe(error, reset()),
         })?;
         let stream = TcpStream::new(accepted.connection, accepted.channel, accepted.remote);
-        Ok((stream, SocketAddr::V4(accepted.remote)))
+        Ok((stream, accepted.remote))
     }
 
     pub fn duplicate(&self) -> io::Result<TcpListener> {
@@ -475,10 +473,10 @@ impl fmt::Debug for TcpListener {
 struct Socket {
     shared: Shared<Port>,
     port: u16,
-    /// Indirizzo locale, che può essere `0.0.0.0`.
-    local: Mutex<Ipv4Addr>,
+    /// Indirizzo locale, che può essere `0.0.0.0` o `::`.
+    local: Mutex<IpAddr>,
     /// Unico indirizzo con cui scambiare messaggi, scelto con `connect`.
-    remote: Mutex<Option<SocketAddrV4>>,
+    remote: Mutex<Option<SocketAddr>>,
     can_broadcast: Atomic<bool>,
 }
 
@@ -490,18 +488,18 @@ impl UdpSocket {
     pub fn bind<A: ToSocketAddrs>(addr: A) -> io::Result<UdpSocket> {
         each_addr(addr, |addr| {
             let local = check_local(addr)?;
-            let (port, channel) = ask(|network| network.bind(local.port()))?;
+            let (port, channel) = ask(|network| network.bind(local))?;
             Ok(Self(Arc::new(Socket {
                 port: port.number(),
                 shared: Shared::new(port, channel),
-                local: Mutex::new(*local.ip()),
+                local: Mutex::new(local.ip()),
                 remote: Mutex::new(None),
                 can_broadcast: AtomicBool::new(false),
             })))
         })
     }
 
-    fn remote(&self) -> io::Result<SocketAddrV4> {
+    fn remote(&self) -> io::Result<SocketAddr> {
         self.0.remote.lock().unwrap().ok_or(io::const_error!(
             ErrorKind::NotConnected,
             "the socket is not connected to an address",
@@ -511,7 +509,7 @@ impl UdpSocket {
     fn receive(
         &self,
         buf: &mut [u8],
-        action: fn(&mut Port, &mut [u8]) -> Result<Option<(usize, SocketAddrV4)>, Error>,
+        action: fn(&mut Port, &mut [u8]) -> Result<Option<(usize, SocketAddr)>, Error>,
     ) -> io::Result<(usize, SocketAddr)> {
         let (length, sender) = self.0.shared.perform(READ, describe_refusal, |port| {
             // Dopo `connect` i messaggi degli altri si scartano.
@@ -522,16 +520,16 @@ impl UdpSocket {
             }
             action(port, buf)
         })?;
-        Ok((length, SocketAddr::V4(sender)))
+        Ok((length, sender))
     }
 
     pub fn peer_addr(&self) -> io::Result<SocketAddr> {
-        self.remote().map(SocketAddr::V4)
+        self.remote()
     }
 
     pub fn socket_addr(&self) -> io::Result<SocketAddr> {
         let local = *self.0.local.lock().unwrap();
-        Ok(SocketAddr::V4(SocketAddrV4::new(local, self.0.port)))
+        Ok(SocketAddr::new(local, self.0.port))
     }
 
     pub fn recv_from(&self, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
@@ -543,8 +541,8 @@ impl UdpSocket {
     }
 
     pub fn send_to(&self, buf: &[u8], addr: &SocketAddr) -> io::Result<usize> {
-        let remote = only_v4(addr)?;
-        if remote.ip().is_broadcast() && !self.0.can_broadcast.load(Ordering::Relaxed) {
+        let remote = canonical(addr);
+        if remote.ip() == Ipv4Addr::BROADCAST && !self.0.can_broadcast.load(Ordering::Relaxed) {
             return Err(io::const_error!(
                 ErrorKind::PermissionDenied,
                 "broadcast is not enabled on this socket",
@@ -649,14 +647,19 @@ impl UdpSocket {
     }
 
     pub fn send(&self, buf: &[u8]) -> io::Result<usize> {
-        self.send_to(buf, &SocketAddr::V4(self.remote()?))
+        self.send_to(buf, &self.remote()?)
     }
 
     pub fn connect<A: ToSocketAddrs>(&self, addr: A) -> io::Result<()> {
         each_addr(addr, |addr| {
-            let remote = only_v4(addr)?;
+            let remote = canonical(addr);
             // Da qui in poi l'indirizzo locale è quello vero: alcuni programmi lo chiedono così.
-            let Some((address, _)) = ask(|network| network.status())?.address else {
+            let status = ask(|network| network.status())?;
+            let address = match remote.ip() {
+                IpAddr::V4(_) => status.address.map(|(address, _)| IpAddr::V4(address)),
+                IpAddr::V6(_) => status.addresses_v6[0].map(IpAddr::V6),
+            };
+            let Some(address) = address else {
                 return Err(describe_refusal(Error::Refused(Refusal::NoAddress)));
             };
             *self.0.local.lock().unwrap() = address;
@@ -668,33 +671,32 @@ impl UdpSocket {
 
 impl fmt::Debug for UdpSocket {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let local = SocketAddrV4::new(*self.0.local.lock().unwrap(), self.0.port);
+        let local = SocketAddr::new(*self.0.local.lock().unwrap(), self.0.port);
         f.debug_struct("UdpSocket").field("addr", &local).finish()
     }
 }
 
-fn only_v4(addr: &SocketAddr) -> io::Result<SocketAddrV4> {
-    match *addr {
-        SocketAddr::V4(addr) => Ok(addr),
-        SocketAddr::V6(_) => Err(io::const_error!(
-            ErrorKind::NetworkUnreachable,
-            "IPv6 is not available yet",
-        )),
-    }
+/// Un indirizzo IPv4 scritto come IPv6 indica lo stesso computer.
+fn canonical(addr: &SocketAddr) -> SocketAddr {
+    SocketAddr::new(addr.ip().to_canonical(), addr.port())
 }
 
-/// Il servizio ascolta sempre su tutta la rete: l'indirizzo può essere quello del computer o `0.0.0.0`.
-fn check_local(addr: &SocketAddr) -> io::Result<SocketAddrV4> {
-    if let SocketAddr::V4(local) = *addr {
-        if local.ip().is_unspecified() {
-            return Ok(local);
-        }
+/// Il servizio ascolta sempre su tutta la rete: l'indirizzo può essere quello del computer, `0.0.0.0` o
+/// `::`.
+fn check_local(addr: &SocketAddr) -> io::Result<SocketAddr> {
+    let local = canonical(addr);
+    let is_own = local.ip().is_unspecified() || {
         let status = ask(|network| network.status())?;
-        if status.address.is_some_and(|(address, _)| address == *local.ip()) {
-            return Ok(local);
+        match local.ip() {
+            IpAddr::V4(local) => status.address.is_some_and(|(address, _)| address == local),
+            IpAddr::V6(local) => status.addresses_v6.contains(&Some(local)),
         }
+    };
+    if is_own {
+        Ok(local)
+    } else {
+        Err(io::const_error!(ErrorKind::AddrNotAvailable, "not an address of this computer"))
     }
-    Err(io::const_error!(ErrorKind::AddrNotAvailable, "not an address of this computer"))
 }
 
 pub struct LookupHost {
@@ -709,13 +711,13 @@ impl Iterator for LookupHost {
     fn next(&mut self) -> Option<SocketAddr> {
         let address = *self.addresses.as_slice().get(self.next)?;
         self.next += 1;
-        Some(SocketAddr::V4(SocketAddrV4::new(address, self.port)))
+        Some(SocketAddr::new(address, self.port))
     }
 }
 
 pub fn lookup_host(host: &str, port: u16) -> io::Result<LookupHost> {
     let addresses = if is_localhost(host) {
-        Addresses::new([Ipv4Addr::LOCALHOST]).unwrap()
+        Addresses::new([IpAddr::V4(Ipv4Addr::LOCALHOST)]).unwrap()
     } else {
         let lookup = ask(|network| network.resolve(host))?;
         lookup.wait(Some(LOOKUP_LIMIT)).map_err(describe_refusal)?

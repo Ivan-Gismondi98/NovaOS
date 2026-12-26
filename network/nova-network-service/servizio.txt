@@ -3,3 +3,4 @@
 pagine = 3000
 risposta = 5000
 dispositivo = rete
+stack = 32

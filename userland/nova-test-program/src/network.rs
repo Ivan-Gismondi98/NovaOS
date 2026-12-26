@@ -4,7 +4,7 @@
 //! La rete è simulata da QEMU, senza contatti con quella del computer. Risponde come farebbe un router
 //! all'indirizzo 10.0.2.2.
 
-use core::net::{Ipv4Addr, SocketAddrV4};
+use core::net::{IpAddr, Ipv4Addr, SocketAddr};
 use core::time::Duration;
 
 use nova_ethernet::{Address, HEADER, MAX_PACKET, PORT_LENGTH, PROTOCOL, SLOTS, reply};
@@ -30,7 +30,7 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 /// Tempo entro cui una risposta arriva di sicuro, se arriva.
 const SILENCE: Duration = Duration::from_millis(200);
 /// Eco TCP realizzata da QEMU. Lo stesso valore è in tools/nova-dev, `vm.rs`: vanno cambiati insieme.
-const ECHO: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::new(10, 0, 2, 100), 7);
+const ECHO: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 2, 100)), 7);
 /// Quantità di dati e numero di richieste nelle misure con TCP.
 const LENGTH: usize = 256 * 1024;
 const REQUESTS: u32 = 64;
@@ -413,7 +413,7 @@ fn use_protocols(port: Port) {
     let mut seed = [0; 32];
     ok(nova_rt::random(&mut seed));
     let mut card = Card(port);
-    let stack = Stack::new(ADDRESS, seed, nova_rt::now(), &mut card);
+    let stack = Stack::new(ADDRESS, seed, [1; 8], nova_rt::now(), &mut card);
     let mut local = Local { card, stack };
     let configuration = local.run_until(|stack| stack.configuration().copied());
     assert!(

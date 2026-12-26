@@ -7,7 +7,7 @@ Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare.
 | `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch); tolti esempi e test, che non servono alla compilazione |
 | `hexyl` | 0.17.0 | [crates.io](https://crates.io/crates/hexyl/0.17.0), MIT OR Apache-2.0 | [`hexyl-0001`](patches/hexyl-0001-nova-os.patch); tolti esempi, prove e materiale della documentazione; librerie aggiornate |
 | `argon2` | 0.6.0 | [crates.io](https://crates.io/crates/argon2/0.6.0), MIT OR Apache-2.0 | [`argon2-0001`](patches/argon2-0001-senza-sse2.patch); tolti i test, che richiedono altre librerie |
-| `smoltcp` | 0.14.0 | [crates.io](https://crates.io/crates/smoltcp/0.14.0), 0BSD | [`smoltcp-0001`](patches/smoltcp-0001-numeri-imprevedibili.patch) e [`smoltcp-0002`](patches/smoltcp-0002-messaggi-in-attesa.patch); tolti esempi, prove separate e misure |
+| `smoltcp` | 0.14.0 | [crates.io](https://crates.io/crates/smoltcp/0.14.0), 0BSD | [`smoltcp-0001`](patches/smoltcp-0001-numeri-imprevedibili.patch), [`smoltcp-0002`](patches/smoltcp-0002-messaggi-in-attesa.patch) e [`smoltcp-0003`](patches/smoltcp-0003-indirizzi-ipv6.patch); tolti esempi, prove separate e misure |
 | Libreria standard di Rust | 1.100.1 | Componente `rust-src` della toolchain, MIT OR Apache-2.0 | [Supporto di NOVA OS](rust-std/README.md); nel repository ci sono solo le modifiche |
 
 ## `rsext4-0001`: conteggio dei blocchi delle cartelle
@@ -33,6 +33,15 @@ La modifica usa ChaCha20, con 32 byte casuali forniti da chi usa la libreria. Il
 ## `smoltcp-0002`: messaggi UDP in attesa
 
 `smoltcp` cerca per sempre un computer della rete locale che non risponde, e intanto trattiene tutti i messaggi della stessa porta UDP. La modifica permette a chi la usa di conoscere il destinatario del prossimo messaggio e di scartarlo. Il motivo è nella decisione [0040](../docs/decisions/0040-messaggi-udp.md).
+
+## `smoltcp-0003`: indirizzi IPv6
+
+- L'indirizzo conteneva quello della scheda, che permette di riconoscere il computer su ogni rete. Ora chi usa la libreria può fornire un'altra parte finale.
+- Un annuncio con una rete di oltre 128 bit, o con indirizzi non assegnabili a un computer, interrompeva il programma. Chiunque sulla stessa rete poteva inviarlo.
+- Senza router IPv6 la libreria chiedeva di essere richiamata subito, per sempre.
+- Quando IPv6 non aveva scadenze si perdevano anche quelle di TCP e DHCP.
+
+Gli ultimi tre sono difetti che si potrebbero segnalare agli autori: lo decide il responsabile del progetto. Il contesto è nella decisione [0041](../docs/decisions/0041-ipv6.md).
 
 ## `hexyl-0001`: supporto di NOVA OS
 

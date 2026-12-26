@@ -125,7 +125,9 @@ impl Slaac {
     }
 
     fn add_prefix(&mut self, cidr: &Ipv6Cidr, prefix: &NdiscPrefixInformation, now: Instant) {
-        if cidr.address().is_link_local() {
+        // The interface panics if one of its addresses is not unicast.
+        let address = cidr.address();
+        if address.is_link_local() || address.is_loopback() || !address.x_is_unicast() {
             return;
         }
         let prefix_info = PrefixInfo::from_prefix(prefix, now);
@@ -171,6 +173,10 @@ impl Slaac {
             return;
         }
 
+        // Addresses are made of two halves. Besides, `Ipv6Cidr::new` panics with more than 128 bits.
+        if prefix.prefix_len != 64 {
+            return;
+        }
         let cidr = Ipv6Cidr::new(prefix.prefix, prefix.prefix_len);
 
         if prefix.valid_lifetime > Duration::ZERO {
@@ -274,8 +280,11 @@ impl Slaac {
     /// Get the next time the SLAAC state must be polled for updates.
     pub(crate) fn poll_at(&self, now: Instant) -> Option<Instant> {
         match self.phase {
-            Phase::Discovering | Phase::Start => Some(self.retry_rs_at),
-            Phase::Maintaining => {
+            // After the last solicitation there is nothing left to do at `retry_rs_at`.
+            Phase::Discovering | Phase::Start if self.num_solicitations > 0 => {
+                Some(self.retry_rs_at)
+            }
+            _ => {
                 let prefix_at = self.prefix.values().filter_map(|prefix_info| {
                     if prefix_info.is_valid(now) {
                         Some(prefix_info.valid_until)
@@ -292,7 +301,6 @@ impl Slaac {
                 });
                 prefix_at.chain(routes_at).min()
             }
-            _ => None,
         }
     }
 }

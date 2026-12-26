@@ -4,8 +4,8 @@
 //! avviene da solo: [`Stack::poll`] esegue il lavoro pronto e [`Stack::next_poll`] dice quando
 //! servirà di nuovo.
 //!
-//! L'indirizzo arriva dalla rete, con DHCP. Finché manca nessuna connessione è possibile, e quando
-//! cambia quelle aperte si chiudono.
+//! Gli indirizzi arrivano dalla rete: quello IPv4 con DHCP, quelli IPv6 dai router. Finché mancano nessuna
+//! connessione è possibile, e quando cambiano quelle aperte si chiudono.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -19,4 +19,4 @@ mod tests;
 
 pub use link::Link;
 pub use smoltcp::socket::tcp::State;
-pub use stack::{Configuration, Connection, Listener, Port, Query, Refusal, Stack};
+pub use stack::{Configuration, Connection, Listener, Port, Query, Refusal, Stack, max_message};

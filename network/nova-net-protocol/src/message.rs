@@ -1,19 +1,59 @@
 //! Messaggi UDP nella memoria condivisa di [`crate::stream`]. Nella fila ognuno ha lunghezza, indirizzo
 //! dell'altro computer e contenuto. Si aggiunge tutto insieme, quindi non se ne vede mai una parte.
 //!
-//! Lo stato vale [`crate::stream::State::Open`] quando il computer ha un indirizzo.
+//! Al posto dello stato di una connessione il servizio scrive i tipi di indirizzi raggiungibili,
+//! [`Reach`].
 
-use core::net::SocketAddrV4;
+use core::net::{IpAddr, SocketAddr};
 
 use nova_ethernet::MAX_PAYLOAD;
 
 use crate::stream::{Broken, Direction, Memory, Receiver, Sender};
 use crate::{ADDRESS_LENGTH, decode_address, encode_address};
 
-/// Byte di un messaggio: ciò che entra in un pacchetto senza dividerlo.
+/// Byte di un messaggio, al massimo.
 pub const MAX_MESSAGE: usize = MAX_PAYLOAD - 20 - 8;
 const HEADER: usize = 2 + ADDRESS_LENGTH;
 const MAX_BLOCK: usize = HEADER + MAX_MESSAGE;
+const REACH: usize = 260;
+
+/// Byte di un messaggio per quell'indirizzo: ciò che entra in un pacchetto senza dividerlo.
+#[must_use]
+pub fn max_message(remote: IpAddr) -> usize {
+    match remote {
+        IpAddr::V4(_) => MAX_MESSAGE,
+        IpAddr::V6(_) => MAX_MESSAGE - 20,
+    }
+}
+
+/// Tipi di indirizzi con cui il computer può comunicare.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reach {
+    pub v4: bool,
+    pub v6: bool,
+}
+
+impl Reach {
+    pub fn write(self, memory: &impl Memory) {
+        memory.store(REACH, u32::from(self.v4) | u32::from(self.v6) << 1);
+    }
+
+    pub fn read(memory: &impl Memory) -> Self {
+        let value = memory.load(REACH);
+        Self {
+            v4: value & 1 != 0,
+            v6: value & 2 != 0,
+        }
+    }
+
+    #[must_use]
+    pub fn contains(self, remote: IpAddr) -> bool {
+        match remote {
+            IpAddr::V4(_) => self.v4,
+            IpAddr::V6(_) => self.v6,
+        }
+    }
+}
 
 #[derive(Debug)]
 pub struct MessageSender(Sender);
@@ -38,7 +78,7 @@ impl MessageSender {
         &mut self,
         memory: &impl Memory,
         data: &[u8],
-        address: SocketAddrV4,
+        address: SocketAddr,
     ) -> Result<bool, Broken> {
         // Chi legge avvisa quando si libera il posto per un messaggio qualsiasi, non per questo.
         if !self.has_room(memory)? {
@@ -74,7 +114,7 @@ impl MessageReceiver {
         &self,
         memory: &impl Memory,
         target: &mut [u8; MAX_MESSAGE],
-    ) -> Result<Option<(usize, SocketAddrV4)>, Broken> {
+    ) -> Result<Option<(usize, SocketAddr)>, Broken> {
         let mut block = [0; MAX_BLOCK];
         let count = self.0.peek(memory, &mut block)?;
         if count == 0 {
@@ -102,13 +142,17 @@ impl MessageReceiver {
 
 #[cfg(test)]
 mod tests {
-    use core::net::Ipv4Addr;
+    use core::net::{Ipv4Addr, Ipv6Addr};
 
     use super::*;
     use crate::stream::tests::shared;
 
-    fn address(port: u16) -> SocketAddrV4 {
-        SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 1), port)
+    fn address(port: u16) -> SocketAddr {
+        if port.is_multiple_of(2) {
+            SocketAddr::new(Ipv4Addr::new(10, 0, 0, 1).into(), port)
+        } else {
+            SocketAddr::new(Ipv6Addr::LOCALHOST.into(), port)
+        }
     }
 
     #[test]
@@ -156,10 +200,25 @@ mod tests {
     }
 
     #[test]
+    fn reach_survives_the_round_trip() {
+        let memory = shared();
+        assert_eq!(Reach::read(&memory), Reach::default());
+        for (v4, v6) in [(true, false), (false, true), (true, true)] {
+            let reach = Reach { v4, v6 };
+            reach.write(&memory);
+            assert_eq!(Reach::read(&memory), reach);
+            assert_eq!(reach.contains(address(0).ip()), v4);
+            assert_eq!(reach.contains(address(1).ip()), v6);
+        }
+    }
+
+    #[test]
     fn impossible_messages_are_refused() {
         let mut target = [0; MAX_MESSAGE];
         // Troppo corto, più lungo di quanto c'è, più lungo del massimo.
-        for data in [&[0; 7][..], &[1, 0, 0, 0, 0, 0, 0, 0], &[0xff; 2000]] {
+        let mut long = [0; HEADER];
+        long[0] = 1;
+        for data in [&[0; HEADER - 1][..], &long, &[0xff; 2000]] {
             let memory = shared();
             let mut sender = Sender::new(Direction::Incoming);
             sender.push(&memory, data).unwrap();

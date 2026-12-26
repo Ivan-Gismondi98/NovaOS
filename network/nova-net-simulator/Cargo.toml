@@ -11,9 +11,11 @@ publish.workspace = true
 smoltcp = { version = "0.14.0", default-features = false, features = [
     "alloc",
     "auto-icmp-echo-reply",
+    "iface-max-addr-count-4",
     "medium-ethernet",
     "proto-dhcpv4",
     "proto-dns",
+    "proto-ipv6",
     "socket-tcp",
     "socket-udp",
 ] }

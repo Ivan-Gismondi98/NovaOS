@@ -1,12 +1,12 @@
 //! Prove del servizio di rete. Questo programma fa le veci del gestore dei servizi.
 
-use core::net::{Ipv4Addr, SocketAddrV4};
+use core::net::{Ipv4Addr, SocketAddr};
 use core::time::Duration;
 
 use nova_ethernet_driver::MANIFEST;
 use nova_net_client::{Error, Network, Stream};
 use nova_net_protocol::stream::{CAPACITY, LENGTH as MEMORY};
-use nova_net_protocol::{PROTOCOL, Refusal, reply};
+use nova_net_protocol::{PROTOCOL, Refusal, encode_address, reply};
 use nova_rt::CallError;
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Event, Message, wait};
@@ -198,9 +198,9 @@ fn conclude(network: &Network) {
     assert!(data[..received] == *b"ultimi dati", "dati persi alla fine");
 
     for remote in [
-        SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 80),
-        SocketAddrV4::new(Ipv4Addr::BROADCAST, 80),
-        SocketAddrV4::new(*ECHO.ip(), 0),
+        SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), 80),
+        SocketAddr::new(Ipv4Addr::BROADCAST.into(), 80),
+        SocketAddr::new(ECHO.ip(), 0),
     ] {
         let refused = network.connect(remote, Some(TIMEOUT)).err();
         assert!(refused == Some(Error::Refused(Refusal::Address)));
@@ -261,7 +261,7 @@ fn misbehave(service: &Running) {
     }
     // Contatori, poi intenzioni del programma, con valori impossibili.
     for (offset, value) in [(0, CAPACITY + 1), (0, u32::MAX), (192, 1), (320, 3)] {
-        let received = ask(2, &[10, 0, 2, 100, 7, 0]);
+        let received = ask(2, &encode_address(ECHO));
         let [Some(memory), Some(wake), Some(life), None] = received.handles else {
             panic!("connessione non concessa");
         };

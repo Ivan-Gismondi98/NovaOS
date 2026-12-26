@@ -1,5 +1,5 @@
 //! Rete simulata per le prove: un router che assegna gli indirizzi, traduce i nomi e rimanda indietro ciò
-//! che riceve alla porta 7, con TCP e UDP. Alla porta 9 fa da ponte: si collega a sua volta a chi glielo
+//! che riceve alla porta 7, con TCP e UDP, IPv4 e IPv6. Alla porta 9 fa da ponte: si collega a sua volta a chi glielo
 //! chiede. Le altre porte rifiutano le connessioni, gli altri indirizzi non rispondono.
 //!
 //! Funziona solo su Linux e non è in contatto con reti vere. **Non è adatto a reti vere**: si interrompe
@@ -9,19 +9,22 @@ mod bridge;
 mod names;
 
 use std::collections::VecDeque;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::time::Duration;
 
 use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
+use smoltcp::phy::ChecksumCapabilities;
 use smoltcp::phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken};
 use smoltcp::socket::{tcp, udp};
 use smoltcp::time::Instant;
 use smoltcp::wire::{
-    DhcpMessageType, DhcpPacket, DhcpRepr, EthernetAddress, IpAddress, IpCidr, IpEndpoint,
+    DhcpMessageType, DhcpPacket, DhcpRepr, EthernetAddress, EthernetFrame, EthernetProtocol,
+    Icmpv6Message, Icmpv6Packet, Icmpv6Repr, IpAddress, IpCidr, IpEndpoint, IpProtocol, Ipv6Packet,
+    Ipv6Repr, NdiscPrefixInfoFlags, NdiscPrefixInformation, NdiscRepr, NdiscRouterFlags,
 };
 
 use bridge::Bridge;
-pub use names::{ADDRESSES, ALIAS, MANY, MISSING, SILENT};
+pub use names::{ADDRESSES, ADDRESSES_V6, ALIAS, MANY, MISSING, ONLY_V6, SILENT, SILENT_V6};
 
 /// Durata di un indirizzo, in secondi.
 pub const LEASE: u32 = 600;
@@ -31,6 +34,11 @@ pub const ECHO: u16 = 7;
 /// vi apre una connessione e trasferisce i dati tra le due, in entrambe le direzioni. Con UDP rimanda il
 /// resto del messaggio a quella porta.
 pub const BRIDGE: u16 = 9;
+/// Indirizzo IPv6 del router. I primi 64 bit sono quelli della rete.
+pub const ROUTER_V6: Ipv6Addr = Ipv6Addr::new(0x2001, 0xdb8, 0, 1, 0, 0, 0, 1);
+/// Indirizzo con cui il router si presenta ai computer sullo stesso cavo.
+const LOCAL_V6: Ipv6Addr = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
+const CARD: EthernetAddress = EthernetAddress([2, 0, 0, 0, 0, 1]);
 const MASK: Ipv4Addr = Ipv4Addr::new(255, 255, 255, 0);
 /// Intestazione e contenuto di un pacchetto Ethernet.
 const MAX_PACKET: usize = 1514;
@@ -98,6 +106,11 @@ pub struct Router {
     /// Indirizzo e router da assegnare, per prove con valori errati.
     pub forced: Option<Ipv4Addr>,
     pub forced_router: Option<Ipv4Addr>,
+    /// Risponde a chi cerca un router IPv6.
+    pub has_v6: bool,
+    is_searched: bool,
+    /// Bit che indicano la rete IPv6, per prove con valori errati.
+    pub prefix_length: u8,
     /// Indirizzi assegnati o rinnovati finora.
     pub acknowledged: usize,
 }
@@ -113,11 +126,16 @@ impl Router {
     #[must_use]
     pub fn new(address: Ipv4Addr) -> Self {
         let mut wire = Wire::default();
-        let config = Config::new(EthernetAddress([2, 0, 0, 0, 0, 1]).into());
+        let config = Config::new(CARD.into());
         let mut interface = Interface::new(config, &mut wire, Instant::ZERO);
         interface.update_ip_addrs(|list| {
-            list.push(IpCidr::new(IpAddress::Ipv4(address), 24))
-                .unwrap();
+            for (address, prefix) in [
+                (IpAddress::Ipv4(address), 24),
+                (IpAddress::Ipv6(LOCAL_V6), 64),
+                (IpAddress::Ipv6(ROUTER_V6), 64),
+            ] {
+                list.push(IpCidr::new(address, prefix)).unwrap();
+            }
         });
         let mut sockets = SocketSet::new(Vec::new());
         let mut message_port = |port| {
@@ -149,12 +167,16 @@ impl Router {
             bridge,
             forced: None,
             forced_router: None,
+            has_v6: true,
+            is_searched: false,
+            prefix_length: 64,
             acknowledged: 0,
         }
     }
 
     /// Consegna un pacchetto al router, che lo elabora alla prossima chiamata di [`Self::poll`].
     pub fn receive(&mut self, packet: Vec<u8>) {
+        self.is_searched |= is_search(&packet);
         self.wire.incoming.push_back(packet);
     }
 
@@ -163,6 +185,9 @@ impl Router {
         let now = instant(now);
         self.interface.poll(now, &mut self.wire, &mut self.sockets);
         while self.assign() {}
+        if std::mem::take(&mut self.is_searched) && self.has_v6 {
+            self.advertise(ROUTER_V6, Duration::from_secs(u64::from(LEASE)));
+        }
         self.answer_names();
         self.echo();
         self.bridge.poll(&mut self.interface, &mut self.sockets);
@@ -174,6 +199,52 @@ impl Router {
     pub fn next_poll(&mut self, now: Duration) -> Option<Duration> {
         let delay = self.interface.poll_delay(instant(now), &self.sockets);
         delay.map(Duration::from)
+    }
+
+    /// Comunica a tutti la rete IPv6, indicata dai primi 64 bit di `network`, e per quanto tempo vale. Zero
+    /// la ritira.
+    pub fn advertise(&mut self, network: Ipv6Addr, time: Duration) {
+        let time = time.into();
+        let mut prefix = network.octets();
+        prefix[8..].fill(0);
+        let message = Icmpv6Repr::Ndisc(NdiscRepr::RouterAdvert {
+            hop_limit: 64,
+            flags: NdiscRouterFlags::empty(),
+            router_lifetime: time,
+            reachable_time: smoltcp::time::Duration::ZERO,
+            retrans_time: smoltcp::time::Duration::ZERO,
+            lladdr: Some(CARD.into()),
+            mtu: None,
+            prefix_info: Some(NdiscPrefixInformation {
+                prefix_len: self.prefix_length,
+                flags: NdiscPrefixInfoFlags::ON_LINK | NdiscPrefixInfoFlags::ADDRCONF,
+                valid_lifetime: time,
+                preferred_lifetime: time,
+                prefix: prefix.into(),
+            }),
+        });
+        let everyone = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1);
+        let header = Ipv6Repr {
+            src_addr: LOCAL_V6,
+            dst_addr: everyone,
+            next_header: IpProtocol::Icmpv6,
+            payload_len: message.buffer_len(),
+            hop_limit: 255,
+        };
+        let length = 14 + header.buffer_len() + message.buffer_len();
+        let mut frame = EthernetFrame::new_unchecked(vec![0; length]);
+        frame.set_src_addr(CARD);
+        frame.set_dst_addr(EthernetAddress([0x33, 0x33, 0, 0, 0, 1]));
+        frame.set_ethertype(EthernetProtocol::Ipv6);
+        let mut packet = Ipv6Packet::new_unchecked(frame.payload_mut());
+        header.emit(&mut packet);
+        message.emit(
+            &LOCAL_V6,
+            &everyone,
+            &mut Icmpv6Packet::new_unchecked(packet.payload_mut()),
+            &ChecksumCapabilities::default(),
+        );
+        self.wire.outgoing.push(frame.into_inner());
     }
 
     fn answer_names(&mut self) {
@@ -263,4 +334,19 @@ impl Router {
         socket.send_slice(&data, remote).unwrap();
         true
     }
+}
+
+/// Vero se un computer cerca i router IPv6.
+fn is_search(packet: &[u8]) -> bool {
+    let Ok(frame) = EthernetFrame::new_checked(packet) else {
+        return false;
+    };
+    if frame.ethertype() != EthernetProtocol::Ipv6 {
+        return false;
+    }
+    Ipv6Packet::new_checked(frame.payload()).is_ok_and(|packet| {
+        let message = Icmpv6Packet::new_checked(packet.payload());
+        packet.next_header() == IpProtocol::Icmpv6
+            && message.is_ok_and(|message| message.msg_type() == Icmpv6Message::RouterSolicit)
+    })
 }

@@ -3,10 +3,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use core::net::SocketAddrV4;
+use core::net::SocketAddr;
 use core::time::Duration;
 
-use nova_net_protocol::message::{MAX_MESSAGE, MessageReceiver, MessageSender};
+use nova_net_protocol::message::{MAX_MESSAGE, MessageReceiver, MessageSender, Reach, max_message};
 use nova_net_protocol::stream::{self, Broken, Direction, Memory, Receiver, Sender, State, Wish};
 use nova_net_protocol::{
     ADDRESS_LENGTH, MAX_LENGTH, MAX_NAME, PROTOCOL, Request, decode_address, reply,
@@ -107,11 +107,7 @@ impl Network {
     }
 
     /// Apre una connessione TCP e attende che sia pronta.
-    pub fn connect(
-        &self,
-        remote: SocketAddrV4,
-        timeout: Option<Duration>,
-    ) -> Result<Stream, Error> {
+    pub fn connect(&self, remote: SocketAddr, timeout: Option<Duration>) -> Result<Stream, Error> {
         let (connection, channel) = self.begin(remote)?;
         let mut stream = Stream {
             connection,
@@ -125,7 +121,7 @@ impl Network {
 
     /// Inizia una connessione TCP. Il canale riceve un messaggio vuoto a ogni novità e si chiude quando il
     /// servizio la lascia.
-    pub fn begin(&self, remote: SocketAddrV4) -> Result<(Connection, Channel), Error> {
+    pub fn begin(&self, remote: SocketAddr) -> Result<(Connection, Channel), Error> {
         let mut answer = [0; MAX_LENGTH];
         let received = self.ask(Request::Connect(remote), &mut answer)?;
         let local = decode_address(&answer[..received.length]);
@@ -135,10 +131,11 @@ impl Network {
         }
     }
 
-    /// Accetta connessioni TCP a una porta; con zero la sceglie il servizio.
-    pub fn listen(&self, port: u16) -> Result<Listener, Error> {
+    /// Accetta connessioni TCP a una porta; con zero la sceglie il servizio. L'indirizzo dice soltanto da chi:
+    /// `::` da tutti, gli altri da chi usa lo stesso tipo di indirizzi.
+    pub fn listen(&self, local: SocketAddr) -> Result<Listener, Error> {
         let mut answer = [0; MAX_LENGTH];
-        let received = self.ask(Request::Listen(port), &mut answer)?;
+        let received = self.ask(Request::Listen(local), &mut answer)?;
         let answer = &answer[..received.length];
         match (received.kind, received.handles, answer) {
             (reply::LISTENING, [Some(channel), None, None, None], &[low, high]) => Ok(Listener {
@@ -149,11 +146,11 @@ impl Network {
         }
     }
 
-    /// Apre una porta UDP; con zero la sceglie il servizio. Il canale riceve un messaggio vuoto a ogni
+    /// Apre una porta UDP, indicata come per [`Self::listen`]. Il canale riceve un messaggio vuoto a ogni
     /// novità e si chiude quando il servizio la lascia.
-    pub fn bind(&self, port: u16) -> Result<(Port, Channel), Error> {
+    pub fn bind(&self, local: SocketAddr) -> Result<(Port, Channel), Error> {
         let mut answer = [0; MAX_LENGTH];
-        let received = self.ask(Request::Bind(port), &mut answer)?;
+        let received = self.ask(Request::Bind(local), &mut answer)?;
         let answer = &answer[..received.length];
         let (reply::BOUND, &[low, high]) = (received.kind, answer) else {
             return Err(refusal(received.kind, answer));
@@ -219,7 +216,7 @@ fn map(handles: [Option<Handle>; 4]) -> Result<(Shared, Event, Channel), Error> 
 /// Prepara una connessione consegnata dal servizio.
 fn open(
     handles: [Option<Handle>; 4],
-    local: Option<SocketAddrV4>,
+    local: Option<SocketAddr>,
 ) -> Result<(Connection, Channel), Error> {
     let local = local.ok_or(Error::Unavailable)?;
     let (memory, other, channel) = map(handles)?;
@@ -269,7 +266,7 @@ pub struct Accepted {
     pub connection: Connection,
     /// Come quello di [`Network::begin`].
     pub channel: Channel,
-    pub remote: SocketAddrV4,
+    pub remote: SocketAddr,
 }
 
 /// Porta TCP in ascolto, finché esiste. Le connessioni già accettate restano aperte.
@@ -318,7 +315,7 @@ pub struct Connection {
     incoming: Receiver,
     /// Sveglia il servizio.
     other: Event,
-    local: SocketAddrV4,
+    local: SocketAddr,
     is_finished: bool,
     calls: u32,
 }
@@ -326,7 +323,7 @@ pub struct Connection {
 impl Connection {
     /// Indirizzo locale.
     #[must_use]
-    pub fn local(&self) -> SocketAddrV4 {
+    pub fn local(&self) -> SocketAddr {
         self.local
     }
 
@@ -438,15 +435,15 @@ impl Port {
     }
 
     /// Invia un messaggio. `None` se bisogna attendere.
-    pub fn send(&mut self, data: &[u8], remote: SocketAddrV4) -> Result<Option<()>, Error> {
+    pub fn send(&mut self, data: &[u8], remote: SocketAddr) -> Result<Option<()>, Error> {
         let ip = remote.ip();
         if remote.port() == 0 || ip.is_unspecified() || ip.is_multicast() || ip.is_loopback() {
             return Err(Error::Refused(Refusal::Address));
         }
-        if data.len() > MAX_MESSAGE {
+        if data.len() > max_message(ip) {
             return Err(Error::Length);
         }
-        if stream::state(&self.memory)? != State::Open {
+        if !Reach::read(&self.memory).contains(ip) {
             return Err(Error::Refused(Refusal::NoAddress));
         }
         let is_sent = self.outgoing.push(&self.memory, data, remote)?;
@@ -458,7 +455,7 @@ impl Port {
 
     /// Riceve un messaggio: ne restituisce lunghezza e mittente. Ciò che non entra in `target` va perso.
     /// `None` se bisogna attendere.
-    pub fn receive(&mut self, target: &mut [u8]) -> Result<Option<(usize, SocketAddrV4)>, Error> {
+    pub fn receive(&mut self, target: &mut [u8]) -> Result<Option<(usize, SocketAddr)>, Error> {
         let mut data = [0; MAX_MESSAGE];
         let Some((length, remote)) = self.incoming.peek(&self.memory, &mut data)? else {
             return Ok(None);
@@ -471,7 +468,7 @@ impl Port {
     }
 
     /// Come [`Self::receive`], ma il messaggio resta da leggere.
-    pub fn peek(&self, target: &mut [u8]) -> Result<Option<(usize, SocketAddrV4)>, Error> {
+    pub fn peek(&self, target: &mut [u8]) -> Result<Option<(usize, SocketAddr)>, Error> {
         let mut data = [0; MAX_MESSAGE];
         let received = self.incoming.peek(&self.memory, &mut data)?;
         Ok(received.map(|(length, remote)| (copy(&data[..length], target), remote)))

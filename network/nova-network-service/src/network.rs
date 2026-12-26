@@ -1,7 +1,7 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::mem;
-use core::net::SocketAddrV4;
+use core::net::SocketAddr;
 use core::time::Duration;
 
 use nova_ethernet::{Broken, MAX_PACKET};
@@ -151,7 +151,9 @@ impl Network {
         };
         let mut seed = [0; 32];
         nova_rt::random(&mut seed)?;
-        let stack = Stack::new(address, seed, nova_rt::now(), &mut card);
+        let mut identifier = [0; 8];
+        nova_rt::random(&mut identifier)?;
+        let stack = Stack::new(address, seed, identifier, nova_rt::now(), &mut card);
         Ok(Self {
             interface,
             card,
@@ -371,7 +373,7 @@ impl Network {
                 }
                 Err(refusal) => refusal,
             },
-            Some(Question::Listen(port)) => match self.listen(client, port) {
+            Some(Question::Listen(local)) => match self.listen(client, local) {
                 Ok((channel, port)) => {
                     buffer[..2].copy_from_slice(&port.to_le_bytes());
                     return Reply {
@@ -382,7 +384,7 @@ impl Network {
                 }
                 Err(refusal) => refusal,
             },
-            Some(Question::Bind(port)) => match self.bind(client, port) {
+            Some(Question::Bind(local)) => match self.bind(client, local) {
                 Ok((handles, port)) => {
                     buffer[..2].copy_from_slice(&port.to_le_bytes());
                     return Reply {
@@ -410,11 +412,13 @@ impl Network {
 
     fn status(&self) -> Status {
         let configuration = self.stack.configuration();
-        configuration.map_or_else(Status::default, |new| Status {
-            address: Some((new.address, new.prefix)),
-            router: new.router,
-            name_servers: new.name_servers,
-        })
+        let mut addresses = self.stack.addresses_v6();
+        Status {
+            address: configuration.map(|new| (new.address, new.prefix)),
+            router: configuration.and_then(|new| new.router),
+            name_servers: configuration.map_or([None; 3], |new| new.name_servers),
+            addresses_v6: [addresses.next(), addresses.next()],
+        }
     }
 
     /// Restituisce il canale su cui il programma riceverà l'esito.
@@ -439,7 +443,7 @@ impl Network {
     }
 
     /// Restituisce il canale da cui il programma riceverà le connessioni e la porta.
-    fn listen(&mut self, client: &Client, port: u16) -> Result<(Channel, u16), Refusal> {
+    fn listen(&mut self, client: &Client, local: SocketAddr) -> Result<(Channel, u16), Refusal> {
         if !client.can_listen {
             return Err(Refusal::Denied);
         }
@@ -449,7 +453,7 @@ impl Network {
             return Err(Refusal::Full);
         }
         let [channel, far] = Channel::pair().map_err(|_| Refusal::Full)?;
-        let inner = self.stack.listen(port).map_err(|refusal| match refusal {
+        let inner = self.stack.listen(local).map_err(|refusal| match refusal {
             StackRefusal::InUse => Refusal::InUse,
             StackRefusal::Full => Refusal::Full,
             _ => Refusal::Address,
@@ -464,15 +468,15 @@ impl Network {
     }
 
     /// Restituisce ciò che si consegna al programma e la porta.
-    fn bind(&mut self, client: &Client, port: u16) -> Result<(Resources, u16), Refusal> {
-        if port != 0 && !client.can_listen {
+    fn bind(&mut self, client: &Client, local: SocketAddr) -> Result<(Resources, u16), Refusal> {
+        if local.port() != 0 && !client.can_listen {
             return Err(Refusal::Denied);
         }
         if !self.has_room(client.number) {
             return Err(Refusal::Full);
         }
         let (side, handles) = Connection::share(&self.wake).map_err(|_| Refusal::Full)?;
-        let inner = self.stack.bind(port).map_err(|refusal| match refusal {
+        let inner = self.stack.bind(local).map_err(|refusal| match refusal {
             StackRefusal::InUse => Refusal::InUse,
             StackRefusal::Full => Refusal::Full,
             _ => Refusal::Address,
@@ -487,8 +491,8 @@ impl Network {
     fn connect(
         &mut self,
         client: &Client,
-        remote: SocketAddrV4,
-    ) -> Result<(Resources, SocketAddrV4), Refusal> {
+        remote: SocketAddr,
+    ) -> Result<(Resources, SocketAddr), Refusal> {
         if !self.has_room(client.number) {
             return Err(Refusal::Full);
         }
