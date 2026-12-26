@@ -356,6 +356,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-boot-screen-driver"
+version = "0.0.0"
+dependencies = [
+ "nova-driver",
+ "nova-driver-manifest",
+ "nova-rt",
+ "nova-screen",
+ "nova-screen-server",
+]
+
+[[package]]
 name = "nova-capability"
 version = "0.0.0"
 dependencies = [
@@ -445,6 +456,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-evdev"
+version = "0.0.0"
+dependencies = [
+ "nova-input",
+]
+
+[[package]]
 name = "nova-file-protocol"
 version = "0.0.0"
 dependencies = [
@@ -509,6 +527,30 @@ dependencies = [
  "nova-identity-client",
  "nova-rt",
  "nova-supervision",
+]
+
+[[package]]
+name = "nova-input"
+version = "0.0.0"
+
+[[package]]
+name = "nova-input-client"
+version = "0.0.0"
+dependencies = [
+ "nova-input",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-input-driver"
+version = "0.0.0"
+dependencies = [
+ "nova-driver",
+ "nova-driver-manifest",
+ "nova-evdev",
+ "nova-input",
+ "nova-rt",
+ "nova-virtio",
 ]
 
 [[package]]
@@ -673,6 +715,39 @@ dependencies = [
 [[package]]
 name = "nova-scheduler"
 version = "0.0.0"
+
+[[package]]
+name = "nova-screen"
+version = "0.0.0"
+
+[[package]]
+name = "nova-screen-client"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "nova-screen",
+]
+
+[[package]]
+name = "nova-screen-driver"
+version = "0.0.0"
+dependencies = [
+ "nova-driver",
+ "nova-driver-manifest",
+ "nova-rt",
+ "nova-screen",
+ "nova-screen-server",
+ "nova-virtio",
+]
+
+[[package]]
+name = "nova-screen-server"
+version = "0.0.0"
+dependencies = [
+ "nova-driver",
+ "nova-rt",
+ "nova-screen",
+]
 
 [[package]]
 name = "nova-secrets"
@@ -843,6 +918,7 @@ dependencies = [
  "nova-audio-protocol",
  "nova-block",
  "nova-block-client",
+ "nova-boot-screen-driver",
  "nova-disk-driver",
  "nova-driver",
  "nova-driver-manifest",
@@ -850,12 +926,18 @@ dependencies = [
  "nova-ethernet-driver",
  "nova-ethernet-port",
  "nova-file-protocol",
+ "nova-input",
+ "nova-input-client",
+ "nova-input-driver",
  "nova-net-client",
  "nova-net-protocol",
  "nova-net-stack",
  "nova-program",
  "nova-random-driver",
  "nova-rt",
+ "nova-screen",
+ "nova-screen-client",
+ "nova-screen-driver",
  "nova-sound",
  "nova-sound-driver",
  "nova-sound-port",

@@ -186,5 +186,8 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0052](0052-registri-vettoriali.md) | Registri vettoriali nei programmi | Approvata per delega, da rivedere |
 | [0053](0053-esecuzione-speculativa.md) | Difese dall'esecuzione speculativa | Approvata per delega, da rivedere |
 | [0054](0054-memoria-condivisa-grande.md) | Memoria condivisa grande | Approvata per delega, da rivedere |
+| [0055](0055-schermi.md) | Schermi | Approvata per delega, da rivedere |
+| [0056](0056-schermo-del-firmware.md) | Schermo del firmware | Approvata per delega, da rivedere |
+| [0057](0057-dispositivi-di-input.md) | Dispositivi di input | Approvata per delega, da rivedere |
 | [0058](0058-disegno-su-nova-os.md) | Disegno dell'interfaccia su NOVA OS | Librerie approvate, dettagli proposti |
 | [0059](0059-suoni-di-sistema.md) | Suoni di sistema | Piano approvato, dettagli proposti |

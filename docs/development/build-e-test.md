@@ -17,6 +17,8 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `drivers/nova-block-client`: accesso ai dischi per i programmi;
 - `drivers/nova-ethernet`, `drivers/nova-ethernet-port` e `drivers/nova-ethernet-driver`: [schede di rete](../drivers/schede-di-rete.md);
 - `drivers/nova-sound`, `drivers/nova-sound-port` e `drivers/nova-sound-driver`: [schede audio](../drivers/schede-audio.md);
+- `drivers/nova-input`, `drivers/nova-evdev`, `drivers/nova-input-client` e `drivers/nova-input-driver`: [tastiere, mouse e schermi tattili](../drivers/input.md);
+- `drivers/nova-screen`, `drivers/nova-screen-client`, `drivers/nova-screen-server`, `drivers/nova-screen-driver` e `drivers/nova-boot-screen-driver`: [schermi](../drivers/schermi.md);
 - `audio/nova-audio-protocol`, `audio/nova-audio-core`, `audio/nova-audio-client` e `audio/nova-audio-service`: [servizio audio](../audio/servizio-audio.md);
 - `audio/nova-system-sounds`: [suoni di sistema](../audio/suoni-di-sistema.md);
 - `display/nova-display-protocol`: [protocollo delle finestre](../display/finestre.md);
@@ -137,6 +139,9 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `disco` | Settori letti, scritti e conservati da un disco virtuale, anche con errori e in sola lettura. Al termine se ne controlla il contenuto |
 | `rete` | Pacchetti scambiati con un router simulato da QEMU, anche in eccesso e con client difettosi; indirizzo automatico e connessioni TCP, dirette e tramite il servizio di rete, che viene interrotto e sostituito. Senza contatti con la rete del computer |
 | `audio` | Suono riprodotto e registrato per intero con due [schede audio](../drivers/schede-audio.md) virtuali, che usano file al posto di quelle del computer; [servizio audio](../audio/servizio-audio.md) con più programmi, volumi e permessi |
+| `schermo` | Immagini, zone e puntatore su due [schermi](../drivers/schermi.md) virtuali, riletti punto per punto mentre la macchina è accesa |
+| `input` | [Tastiera, mouse, tavoletta e schermo tattile](../drivers/input.md) virtuali, azionati da `cargo nova` mentre la macchina è accesa |
+| `schermo-avvio` | Le stesse immagini sullo schermo lasciato dal firmware, per le schede senza un driver proprio |
 | `file` | File e cartelle di un disco creato da Linux, con permessi, interruzioni e disco che scompare. Al termine li controlla Linux |
 | `volumi` | [Gestore dei volumi](../storage/volumi.md): partizioni aperte, chiuse, perse e ritrovate |
 | `sistema` | [Sistema completo](../services/avvio-del-sistema.md) con i servizi dichiarati sul disco e il [registro delle operazioni](../services/registro-delle-operazioni.md), che riparte dopo ogni interruzione |

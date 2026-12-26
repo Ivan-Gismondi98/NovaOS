@@ -1,0 +1,28 @@
+[package]
+name = "nova-boot-screen-driver"
+description = "Driver della schermata lasciata dal firmware per NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[[bin]]
+name = "nova-boot-screen-driver"
+test = false
+bench = false
+
+[dependencies]
+nova-driver = { path = "../nova-driver" }
+nova-driver-manifest = { path = "../nova-driver-manifest" }
+nova-screen = { path = "../nova-screen" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-screen-server = { path = "../nova-screen-server" }
+
+[lints]
+workspace = true

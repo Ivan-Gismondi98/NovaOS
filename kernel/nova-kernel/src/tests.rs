@@ -98,6 +98,9 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "disco" => check_disks(info),
         "rete" => check_network(info),
         "audio" => check_sound(info),
+        "schermo-avvio" => check_firmware_screen(info),
+        "schermo" => check_screens(info),
+        "input" => check_inputs(info),
         "file" => check_files(info, Behavior::UseFiles),
         "std" => check_files(info, Behavior::UsePrograms),
         "grafica" => check_files(info, Behavior::DrawInterface),
@@ -1619,6 +1622,108 @@ fn check_sound(info: &BootInfo<'_>) {
     expect_success(&test, "audio");
     busy.iter().for_each(|process| end(process));
     drop(busy);
+    drop((near, test));
+    expect_no_objects();
+}
+
+/// Schermi virtuali usati tramite il gestore dei dispositivi. tools/nova-dev controlla che cosa mostrano.
+fn check_screens(info: &BootInfo<'_>) {
+    let is_card =
+        |device: &Arc<Device>| (device.function.vendor, device.function.device) == (0x1af4, 0x1050);
+    let Some(card) = device::all().into_iter().find(is_card) else {
+        panic!("scheda grafica assente");
+    };
+    let [manager, driver] =
+        ["dispositivi", "driver-schermo"].map(|name| program_object(info, name));
+    let [near, far] = endpoints();
+    send(&near, 0, &[], [manager, driver, Object::Device(card)]);
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 12 * PROCESS_PAGES + IMAGE_PAGES,
+        ..Setup::new(module(info, "programma"), Behavior::UseScreens, 0)
+    }
+    .start();
+    expect_success(&test, "schermi");
+    drop((near, test));
+    expect_no_objects();
+}
+
+/// Dispositivi di input usati tramite il gestore dei dispositivi. tools/nova-dev li aziona.
+fn check_inputs(info: &BootInfo<'_>) {
+    let is_input =
+        |device: &Arc<Device>| (device.function.vendor, device.function.device) == (0x1af4, 0x1052);
+    let mut inputs = device::all().into_iter().filter(is_input);
+    let mut next = || match inputs.next() {
+        Some(device) => Object::Device(device),
+        None => panic!("dispositivo di input assente"),
+    };
+    let [manager, driver] = ["dispositivi", "driver-input"].map(|name| program_object(info, name));
+    let [near, far] = endpoints();
+    send(&near, 0, &[], [manager, driver]);
+    send(&near, 0, &[], [next(), next(), next(), next()]);
+    drop(inputs);
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 12 * PROCESS_PAGES,
+        ..Setup::new(module(info, "programma"), Behavior::UseInputs, 0)
+    }
+    .start();
+    expect_success(&test, "input");
+    drop((near, test));
+    expect_no_objects();
+}
+
+/// Lo schermo del firmware usato tramite il gestore dei dispositivi. A ogni messaggio del programma il
+/// kernel rilegge la memoria video.
+fn check_firmware_screen(info: &BootInfo<'_>) {
+    const DISPLAY: u8 = 3;
+    let Ok(Some(screen)) = info.framebuffer() else {
+        panic!("schermo assente");
+    };
+    let mut devices = device::all().into_iter();
+    let Some(card) = devices.find(|device| device.function.class == DISPLAY) else {
+        panic!("scheda grafica assente");
+    };
+    let [manager, driver] =
+        ["dispositivi", "driver-schermo-avvio"].map(|name| program_object(info, name));
+    let [near, far] = endpoints();
+    send(&near, 0, &[], [manager, driver, Object::Device(card)]);
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 32 * PROCESS_PAGES,
+        ..Setup::new(module(info, "programma"), Behavior::UseFirmwareScreen, 0)
+    }
+    .start();
+    loop {
+        match near.receive(16, 0) {
+            Received::Message(message) => {
+                let (words, _) = message.data().as_chunks();
+                let [image, width, height, zone] =
+                    [0, 1, 2, 3].map(|index| u32::from_le_bytes(words[index]));
+                // Gli stessi valori sono in userland/nova-test-program, `screen.rs`.
+                let expected = |x: u32, y: u32| {
+                    if x >= width || y >= height {
+                        return 0;
+                    }
+                    let is_zone = (100..400).contains(&x) && (50..250).contains(&y);
+                    let image = if is_zone { zone } else { image };
+                    let value = x.wrapping_mul(0x01_0203) ^ y.wrapping_mul(0x03_0501);
+                    value.wrapping_add(image.wrapping_mul(0x12_3457))
+                };
+                let wrong = boot_screen::compare(&screen, expected);
+                assert!(
+                    matches!(wrong, Ok(0)),
+                    "immagine {image}: punti errati {wrong:?}"
+                );
+                send(&near, 0, &[], []);
+            }
+            Received::Closed => break,
+            _ => {
+                let _ = time::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+    expect_success(&test, "schermo del firmware");
     drop((near, test));
     expect_no_objects();
 }

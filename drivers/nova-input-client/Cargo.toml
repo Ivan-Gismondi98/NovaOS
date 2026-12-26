@@ -1,0 +1,19 @@
+[package]
+name = "nova-input-client"
+description = "Tastiere, mouse e schermi tattili raggiunti tramite il loro driver, per NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+bench = false
+
+[dependencies]
+nova-input = { path = "../nova-input" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true
