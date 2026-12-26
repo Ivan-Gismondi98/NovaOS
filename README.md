@@ -8,7 +8,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 
 ## Stato attuale
 
-**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, la Fase 4, interrupt, timer e processori, la Fase 5, thread, processi e scheduler, la Fase 6, comunicazione e servizi isolati, e la Fase 7, driver e dispositivi virtuali.** La prossima è la Fase 8, archiviazione e filesystem. Non esiste ancora un sistema operativo utilizzabile.
+**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, la Fase 4, interrupt, timer e processori, la Fase 5, thread, processi e scheduler, la Fase 6, comunicazione e servizi isolati, e la Fase 7, driver e dispositivi virtuali.** È in corso la Fase 8, archiviazione e filesystem. Non esiste ancora un sistema operativo utilizzabile.
 
 | Area | Stato |
 |---|---|
@@ -20,7 +20,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 | Grafica | Logo, token, icone e mockup statici approvati; nessun codice |
 | Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo il generatore di numeri casuali e il disco virtuali. Nessun hardware fisico |
 | File | Servizio isolato su partizioni ext4, con permessi per cartella; per ora solo nelle prove |
-| Programmi | La libreria standard di Rust funziona con file, thread e processi, senza rete; per ora solo nelle prove |
+| Programmi | La libreria standard di Rust funziona con file, thread e processi, senza rete. Primo programma di terze parti: `hexyl`. Per ora solo nelle prove |
 | Desktop, applicazioni | Non iniziati |
 
 Una funzione viene indicata come implementata solo quando esistono codice reale, test pertinenti e una verifica documentata.

@@ -1,10 +1,11 @@
 # Componenti di terze parti modificati
 
-Qui si conservano solo le librerie che NOVA OS ha dovuto correggere o adattare. Le altre arrivano da crates.io, senza modifiche. Licenze e fonti sono nell'[inventario](../LICENSES/README.md).
+Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare. Le altre arrivano da crates.io, senza modifiche. Licenze e fonti sono nell'[inventario](../LICENSES/README.md).
 
 | Componente | Versione | Origine | Modifiche |
 |---|---|---|---|
 | `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch); tolti esempi e test, che non servono alla compilazione |
+| `hexyl` | 0.17.0 | [crates.io](https://crates.io/crates/hexyl/0.17.0), MIT OR Apache-2.0 | [`hexyl-0001`](patches/hexyl-0001-nova-os.patch); tolti esempi, prove e materiale della documentazione; librerie aggiornate |
 | Libreria standard di Rust | 1.100.1 | Componente `rust-src` della toolchain, MIT OR Apache-2.0 | [Supporto di NOVA OS](rust-std/README.md); nel repository ci sono solo le modifiche |
 
 ## `rsext4-0001`: conteggio dei blocchi delle cartelle
@@ -15,9 +16,22 @@ La correzione scrive il conteggio prima dell'aggiornamento, come fa già l'altra
 
 Il difetto non è ancora stato segnalato agli autori: è un messaggio verso l'esterno e lo decide il responsabile del progetto.
 
+## `hexyl-0001`: supporto di NOVA OS
+
+`hexyl` mostra il contenuto di un file in esadecimale. È il primo programma di terze parti per NOVA OS.
+
+- Per sapere se un file permette di spostarsi, l'originale confronta un codice di errore di Unix. La modifica usa l'errore equivalente della libreria standard, valido su ogni sistema.
+- Senza quel confronto la libreria `libc` non serve più ed è stata tolta.
+
+`Cargo.lock` contiene versioni più recenti dell'originale: la vecchia `terminal_size` non si compila su sistemi diversi da Unix e Windows.
+
+Limiti su NOVA OS: la larghezza del terminale non è nota, quindi vale 80 colonne.
+
 ## Aggiornare un componente
 
 1. Copiare `src`, `Cargo.toml`, licenza, README e registro delle modifiche della nuova versione.
 2. Applicare le correzioni in `patches/` ancora necessarie: `patch -p1 < ../patches/<file>` dalla cartella del componente.
 3. Eseguire `cargo nova check`.
 4. Se non serve più nessuna correzione, eliminare la copia e la voce in `[patch.crates-io]`.
+
+Per un programma, aggiornare anche il suo `Cargo.lock` ed eseguire `cargo nova run --scenario std`.

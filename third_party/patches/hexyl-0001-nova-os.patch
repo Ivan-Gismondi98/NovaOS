@@ -1,0 +1,34 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -15,7 +15,6 @@
+ [dependencies]
+ anyhow = "1.0"
+ const_format = "0.2"
+-libc = "0.2"
+ owo-colors = "4"
+ supports-color = "3"
+ thiserror = "1.0"
+@@ -26,11 +25,6 @@
+ version = "4"
+ features = ["derive", "wrap_help"]
+ 
+-[dev-dependencies]
+-assert_cmd = "2.1"
+-predicates = "3.0"
+-pretty_assertions = "1.4.0"
+-
+ [profile.release]
+ lto = true
+ codegen-units = 1
+--- a/src/input.rs
++++ b/src/input.rs
+@@ -34,8 +34,7 @@
+         match *self {
+             Input::File(ref mut file) => {
+                 let seek_res = file.seek(pos);
+-                if let Err(Some(libc::ESPIPE)) = seek_res.as_ref().map_err(|err| err.raw_os_error())
+-                {
++                if matches!(&seek_res, Err(err) if err.kind() == io::ErrorKind::NotSeekable) {
+                     try_skip(
+                         file,
+                         pos,

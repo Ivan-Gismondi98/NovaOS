@@ -13,12 +13,12 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ops::Range;
-use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use core::{mem, ptr, slice};
 
 use nova_boot_protocol::{BootInfo, PhysRange, RegionKind};
 use nova_hal::{Access, AddressSpace, Cache, Lock, MapError, PAGE_SIZE};
-use nova_memory::{FrameAllocator, RangeAllocator, RangeError, bitmap_words};
+use nova_memory::{Budget, FrameAllocator, RangeAllocator, RangeError, bitmap_words};
 use nova_vtd::Tables;
 
 use crate::device::Control;
@@ -352,65 +352,6 @@ impl Memory {
     fn release(&mut self, frame: u64) {
         if let Err(error) = self.frames.free(frame) {
             panic!("pagina fisica {frame:#x} non restituita: {error:?}");
-        }
-    }
-}
-
-/// Pagine che un processo può usare. Quelle concesse a un altro processo restano sottratte finché
-/// questo e tutti i suoi discendenti non sono terminati.
-pub(crate) struct Budget {
-    parent: Option<Arc<Budget>>,
-    limit: usize,
-    used: AtomicUsize,
-}
-
-impl Budget {
-    pub(crate) fn new(limit: usize) -> Arc<Self> {
-        Arc::new(Self {
-            parent: None,
-            limit,
-            used: AtomicUsize::new(0),
-        })
-    }
-
-    fn split(self: &Arc<Self>, limit: usize) -> Option<Arc<Self>> {
-        self.take(limit).then(|| {
-            Arc::new(Self {
-                parent: Some(Arc::clone(self)),
-                limit,
-                used: AtomicUsize::new(0),
-            })
-        })
-    }
-
-    fn take(&self, pages: usize) -> bool {
-        self.used
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
-                used.checked_add(pages).filter(|used| *used <= self.limit)
-            })
-            .is_ok()
-    }
-
-    fn allocate(&self, frames: &mut FrameAllocator<'static>) -> Option<u64> {
-        if !self.take(1) {
-            return None;
-        }
-        let frame = frames.allocate();
-        if frame.is_none() {
-            self.give_back(1);
-        }
-        frame
-    }
-
-    fn give_back(&self, pages: usize) {
-        self.used.fetch_sub(pages, Ordering::Relaxed);
-    }
-}
-
-impl Drop for Budget {
-    fn drop(&mut self) {
-        if let Some(parent) = &self.parent {
-            parent.give_back(self.limit);
         }
     }
 }
@@ -1038,6 +979,7 @@ impl UserSpace {
             with(|memory| unsafe { space.destroy(&mut |frame| memory.release(frame)) });
             if let Some(budget) = self.budget.take() {
                 budget.give_back(mem::take(&mut self.pages));
+                budget.close();
             }
         }
         mappings.into_iter().map(|mapping| mapping.owner).collect()

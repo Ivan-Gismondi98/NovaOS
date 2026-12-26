@@ -8,6 +8,7 @@ All'avvio il kernel sostituisce le tabelle di pagina del loader con le proprie, 
 |---|---|---|
 | `FrameAllocator` | `kernel/nova-memory` | Sceglie le pagine fisiche libere |
 | `RangeAllocator` | `kernel/nova-memory` | Sceglie gli indirizzi virtuali liberi |
+| `Budget` | `kernel/nova-memory` | Conta le pagine di ogni processo e quelle cedute ad altri |
 | `AddressSpace` | `kernel/nova-hal` | Scrive le tabelle di pagina |
 | `memory` | `kernel/nova-kernel` | Unisce le tre parti e offre `Pages`, un blocco di pagine che si libera da solo |
 | `heap` | `kernel/nova-kernel` | Rende disponibili `Box`, `Vec` e le altre strutture di `alloc` |

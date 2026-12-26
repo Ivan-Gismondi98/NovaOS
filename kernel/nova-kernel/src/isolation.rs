@@ -12,10 +12,11 @@ use core::time::Duration;
 use nova_abi::CallError;
 use nova_acpi::DeviceIsolation;
 use nova_hal::{InterruptMessage, Lock, PAGE_SIZE};
+use nova_memory::Budget;
 use nova_vtd::{Domain, Fault, Features, Tables, command, invalidate, register};
 
 use crate::device;
-use crate::memory::{self, Budget, ContiguousPages, TablePages};
+use crate::memory::{self, ContiguousPages, TablePages};
 use crate::time;
 
 static UNIT: Lock<Option<Unit>> = Lock::new(None);

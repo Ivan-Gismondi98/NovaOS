@@ -12,8 +12,11 @@ use std::process::{Command, Stdio};
 use crate::{Error, cargo, image};
 
 const TARGET: &str = "x86_64-unknown-nova";
-/// Programmi che la usano: nome del pacchetto e del file sul disco di prova.
-const PROGRAMS: [(&str, &str); 1] = [("nova-std-test", "prova")];
+/// Programmi che la usano: cartella, nome dell'eseguibile e del file sul disco di prova.
+const PROGRAMS: [(&str, &str, &str); 2] = [
+    ("userland/nova-std-test", "nova-std-test", "prova"),
+    ("third_party/hexyl", "hexyl", "hexyl"),
+];
 
 /// Compila la libreria, se qualcosa è cambiato, e i programmi. Ne restituisce nomi e percorsi.
 pub(crate) fn programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
@@ -22,15 +25,6 @@ pub(crate) fn programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
         .canonicalize()?;
     let sysroot = library(&root)?;
     let output = root.join("target/nova/programmi");
-    let mut command = cargo_for_nova(&root);
-    command
-        .current_dir(&root)
-        .args(["build", "--release", "--locked", "--target", TARGET])
-        .arg("--target-dir")
-        .arg(&output);
-    for (package, _) in PROGRAMS {
-        command.args(["--package", package]);
-    }
     // Un elenco vuoto di funzioni ammesse tiene i programmi sul Rust stabile.
     let flags = [
         "-Zunstable-options".into(),
@@ -44,10 +38,20 @@ pub(crate) fn programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
         "CARGO_TARGET_{}_RUSTFLAGS",
         TARGET.to_uppercase().replace('-', "_")
     );
-    image::execute(command.env(name, flags.join(" ")))?;
+    // Uno alla volta: quelli di terze parti hanno versioni bloccate e opzioni proprie.
+    for (directory, _, _) in PROGRAMS {
+        let mut command = cargo_for_nova(&root);
+        command
+            .current_dir(root.join(directory))
+            .args(["build", "--release", "--locked", "--target", TARGET])
+            .arg("--target-dir")
+            .arg(&output)
+            .env(&name, flags.join(" "));
+        image::execute(&mut command)?;
+    }
     let directory = output.join(TARGET).join("release");
     Ok(PROGRAMS
-        .map(|(package, name)| (name, directory.join(package)))
+        .map(|(_, executable, name)| (name, directory.join(executable)))
         .into())
 }
 
@@ -85,10 +89,11 @@ fn library(root: &Path) -> Result<PathBuf, Error> {
         ])
         .arg("--target-dir")
         .arg(output.join("build"))
-        // Come nella compilazione ufficiale: rende riservato ciò che non è dichiarato stabile.
+        // Come nella compilazione ufficiale: rende riservato ciò che non è dichiarato stabile e
+        // include il codice intermedio, richiesto dai programmi compilati con `lto`.
         .env(
             "RUSTFLAGS",
-            "-Zforce-unstable-if-unmarked -Zunstable-options",
+            "-Zforce-unstable-if-unmarked -Zunstable-options -Cembed-bitcode=yes",
         )
         // Gli avvisi riguardano il codice di Rust, non il nostro.
         .env("CARGO_BUILD_WARNINGS", "allow")

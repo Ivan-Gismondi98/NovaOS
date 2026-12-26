@@ -20,8 +20,8 @@ impl Program {
         Handle::from_raw(number).map(Self).ok_or(CallError::Handle)
     }
 
-    /// Avvia il programma. `pages` si sottraggono a questo processo finché l'altro, con tutti
-    /// quelli che avrà avviato, non termina. `handle` passa al nuovo processo.
+    /// Avvia il programma. `pages` si sottraggono a questo processo finché l'altro non termina;
+    /// quelle ancora usate dai suoi discendenti tornano dopo. `handle` passa al nuovo processo.
     pub fn start(
         &self,
         pages: u64,
