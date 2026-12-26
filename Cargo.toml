@@ -3,9 +3,11 @@ resolver = "3"
 members = [
     "boot/nova-boot-protocol",
     "boot/nova-uefi-app",
+    "kernel/nova-acpi",
     "kernel/nova-hal",
     "kernel/nova-kernel",
     "kernel/nova-memory",
+    "kernel/nova-time",
     "tools/nova-dev",
 ]
 

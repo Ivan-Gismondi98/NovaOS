@@ -1,0 +1,283 @@
+//! Lettura delle tabelle ACPI.
+//!
+//! Le tabelle vengono dal firmware, quindi lunghezze, somme e limiti si controllano prima
+//! dell'uso. Il crate legge solo byte già disponibili: trovare la memoria giusta spetta al kernel.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+/// Intestazione comune a tutte le tabelle.
+pub const HEADER_SIZE: usize = 36;
+/// Limite prudente: le tabelle usate dal kernel occupano pochi KiB.
+const MAX_SIZE: usize = 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcpiError {
+    Length,
+    Checksum,
+    Signature,
+    /// Il valore non è tra quelli che il kernel sa usare.
+    Unsupported,
+}
+
+/// Lunghezza totale di una tabella, letta dalla sua intestazione.
+pub fn table_length(header: &[u8]) -> Result<usize, AcpiError> {
+    match read_u32(header, 4)? as usize {
+        length @ HEADER_SIZE..=MAX_SIZE => Ok(length),
+        _ => Err(AcpiError::Length),
+    }
+}
+
+/// Tabella con lunghezza e somma corrette.
+#[derive(Clone, Copy, Debug)]
+pub struct Table<'a>(&'a [u8]);
+
+impl<'a> Table<'a> {
+    /// Legge la tabella all'inizio di `bytes`.
+    pub fn parse(bytes: &'a [u8]) -> Result<Self, AcpiError> {
+        let bytes = bytes.get(..table_length(bytes)?).ok_or(AcpiError::Length)?;
+        if bytes.iter().fold(0_u8, |sum, byte| sum.wrapping_add(*byte)) != 0 {
+            return Err(AcpiError::Checksum);
+        }
+        Ok(Self(bytes))
+    }
+
+    #[must_use]
+    pub fn signature(&self) -> [u8; 4] {
+        [self.0[0], self.0[1], self.0[2], self.0[3]]
+    }
+
+    /// Indirizzi fisici delle tabelle elencate da una XSDT o da una RSDT.
+    pub fn addresses(&self) -> Result<impl Iterator<Item = u64> + use<'a>, AcpiError> {
+        let size = match &self.signature() {
+            b"XSDT" => 8,
+            b"RSDT" => 4,
+            _ => return Err(AcpiError::Signature),
+        };
+        Ok(self.0[HEADER_SIZE..].chunks_exact(size).map(|entry| {
+            entry
+                .iter()
+                .rev()
+                .fold(0, |value, byte| value << 8 | u64::from(*byte))
+        }))
+    }
+}
+
+/// Contatore a frequenza fissa descritto dalla tabella FADT.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PowerTimer {
+    /// Porta di I/O da cui si legge un valore a 32 bit.
+    pub port: u16,
+    /// Bit significativi: 24 o 32.
+    pub bits: u32,
+}
+
+impl PowerTimer {
+    /// Hertz, stabiliti dalla specifica ACPI.
+    pub const FREQUENCY: u64 = 3_579_545;
+
+    /// Restituisce `None` se la macchina non ha il contatore.
+    pub fn parse(table: &Table<'_>) -> Result<Option<Self>, AcpiError> {
+        const BLOCK: usize = 76;
+        const BLOCK_LENGTH: usize = 91;
+        const FLAGS: usize = 112;
+        const EXTENDED_BLOCK: usize = 208;
+        const WIDE: u32 = 1 << 8;
+        const HARDWARE_REDUCED: u32 = 1 << 20;
+        const IO_SPACE: u8 = 1;
+
+        if &table.signature() != b"FACP" {
+            return Err(AcpiError::Signature);
+        }
+        let flags = read_u32(table.0, FLAGS)?;
+        if flags & HARDWARE_REDUCED != 0 {
+            return Ok(None);
+        }
+
+        // Il campo esteso esiste dalla revisione 2 e, se presente, ha la precedenza.
+        let extended = table
+            .0
+            .get(EXTENDED_BLOCK..EXTENDED_BLOCK + 12)
+            .filter(|block| block[4..].iter().any(|byte| *byte != 0));
+        let port = match extended {
+            Some(block) if block[0] != IO_SPACE => return Err(AcpiError::Unsupported),
+            Some(block) if read_u32(block, 8)? != 0 => return Err(AcpiError::Unsupported),
+            Some(block) => read_u32(block, 4)?,
+            None if table.0[BLOCK_LENGTH] == 4 => read_u32(table.0, BLOCK)?,
+            None => 0,
+        };
+        if port == 0 {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            port: u16::try_from(port).map_err(|_| AcpiError::Unsupported)?,
+            bits: if flags & WIDE != 0 { 32 } else { 24 },
+        }))
+    }
+}
+
+/// Tabella MADT: processori e controller degli interrupt.
+#[derive(Clone, Copy, Debug)]
+pub struct Processors<'a>(&'a [u8]);
+
+impl<'a> Processors<'a> {
+    pub fn parse(table: &Table<'a>) -> Result<Self, AcpiError> {
+        const FIRST_ENTRY: usize = HEADER_SIZE + 8;
+        if &table.signature() != b"APIC" {
+            return Err(AcpiError::Signature);
+        }
+        let mut entries = table.0.get(FIRST_ENTRY..).ok_or(AcpiError::Length)?;
+        let all = Self(entries);
+        while !entries.is_empty() {
+            (_, entries) = split_entry(entries).ok_or(AcpiError::Length)?;
+        }
+        Ok(all)
+    }
+
+    /// Identificativi dei processori attivabili, compreso quello in uso.
+    pub fn iter(&self) -> impl Iterator<Item = u32> + use<'a> {
+        const ENABLED: u32 = 1;
+        let mut entries = self.0;
+        core::iter::from_fn(move || {
+            let (entry, rest) = split_entry(entries)?;
+            entries = rest;
+            Some(entry)
+        })
+        .filter_map(|entry| {
+            let (id, flags) = match (entry[0], entry.len()) {
+                (0, 8) => (u32::from(entry[3]), read_u32(entry, 4).ok()?),
+                // Formato per identificativi oltre 254.
+                (9, 16) => (read_u32(entry, 4).ok()?, read_u32(entry, 8).ok()?),
+                _ => return None,
+            };
+            (flags & ENABLED != 0).then_some(id)
+        })
+    }
+}
+
+/// Separa la prima voce: il primo byte è il tipo, il secondo la lunghezza.
+fn split_entry(entries: &[u8]) -> Option<(&[u8], &[u8])> {
+    let length = usize::from(*entries.get(1)?);
+    if length < 2 {
+        return None;
+    }
+    entries.split_at_checked(length)
+}
+
+fn read_u32(bytes: &[u8], offset: usize) -> Result<u32, AcpiError> {
+    bytes
+        .get(offset..)
+        .and_then(|bytes| bytes.first_chunk::<4>())
+        .map(|bytes| u32::from_le_bytes(*bytes))
+        .ok_or(AcpiError::Length)
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use std::vec::Vec;
+
+    use super::*;
+
+    fn table(signature: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut bytes = Vec::from(*signature);
+        bytes.extend((u32::try_from(HEADER_SIZE + body.len()).unwrap()).to_le_bytes());
+        bytes.resize(HEADER_SIZE, 0);
+        bytes.extend(body);
+        fix_sum(&mut bytes);
+        bytes
+    }
+
+    fn fix_sum(bytes: &mut [u8]) {
+        bytes[9] = 0;
+        bytes[9] = bytes
+            .iter()
+            .fold(0_u8, |sum, byte| sum.wrapping_add(*byte))
+            .wrapping_neg();
+    }
+
+    fn fadt(edit: impl FnOnce(&mut [u8])) -> Result<Option<PowerTimer>, AcpiError> {
+        let mut bytes = table(b"FACP", &[0; 244 - HEADER_SIZE]);
+        bytes[76..80].copy_from_slice(&0x608_u32.to_le_bytes());
+        bytes[91] = 4;
+        edit(&mut bytes);
+        fix_sum(&mut bytes);
+        PowerTimer::parse(&Table::parse(&bytes).unwrap())
+    }
+
+    #[test]
+    fn altered_tables_are_rejected() {
+        let good = table(b"XSDT", &[1; 8]);
+        assert!(Table::parse(&good).is_ok());
+        assert_eq!(
+            Table::parse(&good[..good.len() - 1]).unwrap_err(),
+            AcpiError::Length
+        );
+        assert_eq!(Table::parse(&good[..6]).unwrap_err(), AcpiError::Length);
+        for length in [0_u32, 35, u32::MAX] {
+            let mut bytes = good.clone();
+            bytes[4..8].copy_from_slice(&length.to_le_bytes());
+            assert_eq!(Table::parse(&bytes).unwrap_err(), AcpiError::Length);
+        }
+        let mut bytes = good;
+        bytes[40] ^= 1;
+        assert_eq!(Table::parse(&bytes).unwrap_err(), AcpiError::Checksum);
+    }
+
+    #[test]
+    fn root_tables_list_addresses() {
+        let body = [1, 0, 0, 0, 2, 0, 0, 0, 0xff];
+        let list = |signature| -> Vec<u64> {
+            let bytes = table(signature, &body);
+            let table = Table::parse(&bytes).unwrap();
+            table.addresses().unwrap().collect()
+        };
+        assert_eq!(list(b"RSDT"), [1, 2]);
+        assert_eq!(list(b"XSDT"), [0x2_0000_0001]);
+        let bytes = table(b"FACP", &body);
+        assert!(Table::parse(&bytes).unwrap().addresses().is_err());
+    }
+
+    #[test]
+    fn power_timer_is_found() {
+        let timer = |port, bits| Ok(Some(PowerTimer { port, bits }));
+        assert_eq!(fadt(|_| {}), timer(0x608, 24));
+        assert_eq!(fadt(|bytes| bytes[113] = 1), timer(0x608, 32));
+        assert_eq!(fadt(|bytes| bytes[114] = 0x10), Ok(None));
+        assert_eq!(fadt(|bytes| bytes[91] = 0), Ok(None));
+        // Il campo esteso prevale, ma solo se indica una porta.
+        assert_eq!(
+            fadt(|bytes| bytes[208..216].copy_from_slice(&[1, 32, 0, 3, 8, 0xb0, 0, 0])),
+            timer(0xb008, 24)
+        );
+        assert_eq!(
+            fadt(|bytes| bytes[208..216].copy_from_slice(&[0, 32, 0, 3, 8, 0xb0, 0, 0])),
+            Err(AcpiError::Unsupported)
+        );
+        assert_eq!(
+            fadt(|bytes| bytes[78] = 1),
+            Err(AcpiError::Unsupported),
+            "porta oltre 16 bit"
+        );
+    }
+
+    #[test]
+    fn enabled_processors_are_listed() {
+        let mut body = Vec::from([0; 8]);
+        body.extend([0, 8, 0, 3, 1, 0, 0, 0]);
+        body.extend([0, 8, 1, 4, 0, 0, 0, 0]);
+        body.extend([1, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        body.extend([9, 16, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+        let bytes = table(b"APIC", &body);
+        let processors = Processors::parse(&Table::parse(&bytes).unwrap()).unwrap();
+        assert_eq!(processors.iter().collect::<Vec<_>>(), [3, 256]);
+
+        // Una voce di lunghezza nulla o tronca bloccherebbe o altererebbe la lettura.
+        for entry in [[0, 0], [0, 8]] {
+            let mut body = Vec::from([0; 8]);
+            body.extend(entry);
+            let bytes = table(b"APIC", &body);
+            assert!(Processors::parse(&Table::parse(&bytes).unwrap()).is_err());
+        }
+    }
+}

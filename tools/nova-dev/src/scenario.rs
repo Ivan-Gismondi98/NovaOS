@@ -55,6 +55,7 @@ pub(crate) const DEFAULT: Scenario = Scenario {
         "Moduli: 0",
         MEMORY_READY,
         "dati non eseguibili",
+        "Interrupt attivi",
         KERNEL_FINISHED,
     ],
 };
@@ -242,6 +243,21 @@ pub(crate) const ALL: &[Scenario] = &[
                 "(#PF), esecuzione all'indirizzo 0x400000, accesso vietato",
             ],
         )
+    },
+    Scenario {
+        name: "tempo",
+        description: "orologio, timer e lavoro rinviato",
+        program: Program::Kernel,
+        optional_data: false,
+        modern_cpu: false,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Interrupt attivi",
+            "Orologio provato",
+            "Timer provati",
+            "Attesa degli interrupt provata",
+            KERNEL_FINISHED,
+        ],
     },
     Scenario {
         name: "uefi",

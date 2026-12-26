@@ -1,8 +1,10 @@
 //! Implementazione per x86-64.
 
 mod exceptions;
+mod interrupts;
 mod paging;
 mod port;
+mod registers;
 mod segments;
 mod serial;
 
@@ -11,6 +13,10 @@ use core::arch::x86_64::__cpuid;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 pub use exceptions::{Exception, provoke};
+pub use interrupts::{
+    ReferenceCounter, board_seconds, enable_interrupts, init_interrupts, interrupt_controller,
+    measure_timer, set_timer, wait_for_interrupt,
+};
 pub use paging::{AddressSpace, enable_protections};
 pub use serial::SerialPort;
 

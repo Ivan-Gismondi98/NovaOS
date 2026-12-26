@@ -338,6 +338,38 @@ pub(crate) fn map_new(start: u64, length: u64) -> Result<(), MemoryError> {
     with(|memory| memory.map_new(start, length, Access::READ_WRITE))
 }
 
+/// Mappa per sempre i registri di un dispositivo, senza cache. Restituisce l'indirizzo virtuale.
+///
+/// Rifiuta la RAM affidata al kernel: un errore nei dati del firmware non deve dare accesso alla
+/// memoria di qualcun altro.
+pub(crate) fn map_device(physical: u64, length: u64) -> Result<u64, MemoryError> {
+    let access = Access {
+        cache: Cache::Device,
+        ..Access::READ_WRITE
+    };
+    with(|memory| {
+        let end = physical
+            .checked_add(length)
+            .ok_or(MemoryError::Map(MapError::Address))?;
+        let mut pages = (physical..end).step_by(PAGE_SIZE as usize);
+        if pages.any(|page| memory.frames.manages(page)) {
+            return Err(MemoryError::Map(MapError::Address));
+        }
+        let start = memory.ranges.allocate(length)?;
+        // SAFETY: l'intervallo virtuale è nuovo e la memoria fisica non è RAM del kernel.
+        let result = unsafe {
+            memory.space.map(start, physical, length, access, &mut || {
+                memory.frames.allocate()
+            })
+        };
+        if let Err(error) = result {
+            memory.ranges.free(start, length)?;
+            return Err(error.into());
+        }
+        Ok(start)
+    })
+}
+
 /// Pagine libere.
 pub(crate) fn free_frames() -> usize {
     with(|memory| memory.frames.free_count())

@@ -3,12 +3,14 @@
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
+use core::time::Duration;
 
 use nova_boot_protocol::BootInfo;
-use nova_hal::{Access, Fault, Outcome, PAGE_SIZE};
+use nova_hal::{Access, Fault, Lock, Outcome, PAGE_SIZE};
 
+use crate::deferred::{self, Work};
 use crate::memory::{self, Pages};
-use crate::{boot_data, heap, panic};
+use crate::{boot_data, heap, panic, time};
 
 /// Contenuto del modulo che tools/nova-dev aggiunge all'immagine nella prova `dati`.
 const TEST_MODULE: &[u8] = b"modulo di prova di NOVA OS\n";
@@ -53,6 +55,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
             nova_hal::provoke(Fault::ExecuteAt(user_page(Access::READ_EXECUTE)));
             panic!("il kernel esegue le pagine utente");
         }
+        "tempo" => check_time(),
         _ => panic!("prova sconosciuta: {name}"),
     }
     println!("NOVA OS: prova completata");
@@ -215,6 +218,135 @@ fn user_page(access: Access) -> u64 {
 fn read(address: u64) {
     // SAFETY: legge un byte di una pagina assegnata oppure provoca l'eccezione attesa dalla prova.
     unsafe { (address as *const u8).read_volatile() };
+}
+
+fn check_time() {
+    let mut last = time::now();
+    for _ in 0..10_000 {
+        let now = time::now();
+        assert!(now >= last, "l'orologio è tornato indietro");
+        last = now;
+    }
+
+    check_board_clock();
+    check_timers();
+    check_disabled_interrupts();
+}
+
+/// Confronta l'orologio con quello della scheda madre, che ha una base dei tempi diversa.
+fn check_board_clock() {
+    let next_second = || {
+        let start = nova_hal::board_seconds();
+        while nova_hal::board_seconds() == start {}
+        time::now()
+    };
+    // Una pausa della macchina ospite può falsare una misura, non tre di seguito.
+    let mut elapsed = Duration::ZERO;
+    let correct = (0..3).any(|_| {
+        let start = next_second();
+        elapsed = next_second() - start;
+        elapsed.abs_diff(Duration::from_secs(1)) < Duration::from_millis(50)
+    });
+    assert!(correct, "un secondo misurato come {elapsed:?}");
+    println!("Orologio provato");
+}
+
+static ORDER: Lock<Vec<usize>> = Lock::new(Vec::new());
+
+fn record(value: usize) {
+    // Alloca: i lavori rinviati devono poterlo fare, i gestori degli interrupt no.
+    ORDER.lock().push(value);
+}
+
+fn check_timers() {
+    let start_timer = |milliseconds, argument| {
+        let work = Work {
+            run: record,
+            argument,
+        };
+        match time::after(Duration::from_millis(milliseconds), work) {
+            Ok(id) => id,
+            Err(error) => panic!("timer non avviato: {error:?}"),
+        }
+    };
+    // Scadenze distanti: una pausa della macchina ospite non deve cambiarne l'ordine.
+    const NEVER: u64 = 1_000_000;
+    start_timer(300, 3);
+    start_timer(100, 1);
+    let cancelled = start_timer(NEVER, 9);
+    start_timer(200, 2);
+    assert!(time::cancel(cancelled), "timer non annullato");
+    assert!(!time::cancel(cancelled), "timer annullato due volte");
+
+    let before = time::interrupts();
+    let start = time::now();
+    sleep(400);
+    let elapsed = time::now() - start;
+    assert!(
+        elapsed >= Duration::from_millis(400),
+        "risveglio anticipato"
+    );
+    assert!(
+        *ORDER.lock() == [1, 2, 3],
+        "timer in ordine errato: {:?}",
+        *ORDER.lock()
+    );
+    // Quattro scadenze, più qualche scatto anticipato: il processore deve dormire tra l'una e
+    // l'altra, non essere risvegliato di continuo.
+    let interrupts = time::interrupts() - before;
+    assert!((1..50).contains(&interrupts), "interrupt: {interrupts}");
+
+    ORDER.lock().clear();
+    let timers: Vec<_> = (0..time::MAX_TIMERS)
+        .map(|index| start_timer(NEVER, index))
+        .collect();
+    let extra = Work {
+        run: record,
+        argument: 0,
+    };
+    assert!(
+        time::after(Duration::ZERO, extra).is_err(),
+        "limite dei timer ignorato"
+    );
+    assert!(timers.into_iter().all(time::cancel));
+    for index in 0..time::MAX_TIMERS {
+        start_timer(5, index);
+    }
+    while ORDER.lock().len() < time::MAX_TIMERS {
+        deferred::run_or_wait();
+    }
+    assert!(ORDER.lock().iter().copied().eq(0..time::MAX_TIMERS));
+    println!("Timer provati");
+}
+
+/// Un interrupt arrivato mentre un blocco è in uso resta in attesa e non va perso.
+fn check_disabled_interrupts() {
+    let data = Lock::new(());
+    let guard = data.lock();
+    let work = Work {
+        run: record,
+        argument: 100,
+    };
+    assert!(time::after(Duration::from_millis(1), work).is_ok());
+    let before = time::interrupts();
+    let start = time::now();
+    while time::now() - start < Duration::from_millis(5) {}
+    assert!(
+        time::interrupts() == before,
+        "interrupt gestito mentre erano disabilitati"
+    );
+    drop(guard);
+    // Se l'interrupt fosse andato perso, l'attesa non finirebbe e la prova scadrebbe.
+    while ORDER.lock().last() != Some(&100) {
+        deferred::run_or_wait();
+    }
+    println!("Attesa degli interrupt provata");
+}
+
+fn sleep(milliseconds: u64) {
+    if time::sleep(Duration::from_millis(milliseconds)).is_err() {
+        panic!("nessun timer disponibile");
+    }
 }
 
 /// Sequenza ripetibile di numeri, non adatta alla sicurezza.

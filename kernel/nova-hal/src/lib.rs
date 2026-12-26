@@ -14,8 +14,10 @@ mod x86_64;
 pub use lock::{Guard, Lock};
 #[cfg(target_arch = "x86_64")]
 pub use x86_64::{
-    AddressSpace, Exception, SerialPort, cpu_info, disable_interrupts, enable_protections,
-    exit_emulator, halt, init, provoke, restore_interrupts,
+    AddressSpace, Exception, ReferenceCounter, SerialPort, board_seconds, cpu_info,
+    disable_interrupts, enable_interrupts, enable_protections, exit_emulator, halt, init,
+    init_interrupts, interrupt_controller, measure_timer, provoke, restore_interrupts, set_timer,
+    wait_for_interrupt,
 };
 
 #[cfg(not(target_arch = "x86_64"))]
@@ -80,6 +82,23 @@ pub struct Protections {
     pub user_execution: bool,
     /// Il kernel non può leggere o scrivere per errore pagine utente (SMAP).
     pub user_access: bool,
+}
+
+/// Interrupt da gestire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Interrupt {
+    Timer,
+    /// Il controller segnala un errore, descritto dal valore del suo registro.
+    ControllerError(u32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InterruptError {
+    /// Il processore non ha il controller locale o lo usa in una modalità non prevista.
+    Unsupported,
+    /// Il contatore di riferimento non avanza.
+    ReferenceStopped,
+    TimerStopped,
 }
 
 /// Esito di una prova, comunicato all'emulatore.

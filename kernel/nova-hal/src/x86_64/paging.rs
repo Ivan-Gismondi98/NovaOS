@@ -6,6 +6,7 @@
 
 use core::arch::asm;
 
+use super::registers;
 use crate::{Access, Cache, MapError, PAGE_SIZE, Protections};
 
 const LARGE_PAGE_SIZE: u64 = 2 * 1024 * 1024;
@@ -355,11 +356,11 @@ pub fn enable_protections() -> Protections {
     // esegue dati, non scrive in pagine di sola lettura e non ha pagine utente in uso. La tabella
     // PAT coincide con quella impostata dal loader, quindi le mappe attuali non cambiano tipo.
     unsafe {
-        write_register(
+        registers::write(
             FEATURE_REGISTER,
-            read_register(FEATURE_REGISTER) | NO_EXECUTE_ENABLE,
+            registers::read(FEATURE_REGISTER) | NO_EXECUTE_ENABLE,
         );
-        write_register(PAT_REGISTER, PAT);
+        registers::write(PAT_REGISTER, PAT);
         asm!(
             "mov {value}, cr0",
             "or {value}, {bits}",
@@ -376,28 +377,6 @@ pub fn enable_protections() -> Protections {
         );
     }
     protections
-}
-
-/// # Safety
-///
-/// Il registro deve esistere.
-unsafe fn read_register(register: u32) -> u64 {
-    let (low, high): (u32, u32);
-    // SAFETY: garantito da chi chiama.
-    unsafe {
-        asm!("rdmsr", in("ecx") register, out("eax") low, out("edx") high, options(nomem, nostack, preserves_flags));
-    }
-    u64::from(high) << 32 | u64::from(low)
-}
-
-/// # Safety
-///
-/// Il registro deve esistere e il valore non deve violare le garanzie su cui conta il kernel.
-unsafe fn write_register(register: u32, value: u64) {
-    // SAFETY: garantito da chi chiama.
-    unsafe {
-        asm!("wrmsr", in("ecx") register, in("eax") value as u32, in("edx") (value >> 32) as u32, options(nostack, preserves_flags));
-    }
 }
 
 #[cfg(test)]

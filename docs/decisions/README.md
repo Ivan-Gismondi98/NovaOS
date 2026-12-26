@@ -43,6 +43,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Loader iniziale | Limine 12.11.3, eccezione temporanea alla regola dei programmi in Rust, fino a NOVA Boot Manager | [0003](0003-limine.md) |
 | Protocollo di avvio | Struttura NOVA versionata, copiata e validata dal kernel; nessun allocatore prima della Fase 3 | [0004](0004-protocollo-di-avvio.md) |
 | Memoria del kernel | Mappe di bit, tabelle di pagina proprie, nessuna pagina scrivibile ed eseguibile, heap con `linked_list_allocator`. Approvata per delega, da rivedere | [0005](0005-memoria.md) |
+| Interrupt e tempo | APIC locale, orologio dal contatore ACPI, timer su richiesta, lavoro rinviato. Approvata per delega, da rivedere | [0006](0006-interrupt-e-tempo.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
 ## Proposte
@@ -109,3 +110,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0003](0003-limine.md) | Limine come loader iniziale | Approvata |
 | [0004](0004-protocollo-di-avvio.md) | Protocollo di avvio e proprietà iniziale della memoria | Approvata |
 | [0005](0005-memoria.md) | Gestione della memoria del kernel | Approvata per delega, da rivedere |
+| [0006](0006-interrupt-e-tempo.md) | Interrupt, orologio e timer | Approvata per delega, da rivedere |

@@ -1,8 +1,8 @@
 //! Kernel di NOVA OS.
 //!
 //! Oggi installa la gestione delle eccezioni, riceve i dati di avvio, li controlla, ne scrive un
-//! riepilogo sulla seriale, prende il controllo della memoria e si ferma. Non gestisce ancora
-//! processi o dispositivi.
+//! riepilogo sulla seriale, prende il controllo di memoria, interrupt e timer e resta in attesa.
+//! Non gestisce ancora processi o dispositivi.
 
 #![no_std]
 #![no_main]
@@ -11,13 +11,16 @@ extern crate alloc;
 
 #[macro_use]
 mod console;
+mod acpi;
 mod boot_data;
+mod deferred;
 mod entry;
 mod heap;
 mod limine;
 mod memory;
 mod panic;
 mod tests;
+mod time;
 
 use nova_hal::Exception;
 
@@ -43,12 +46,13 @@ fn kernel_main() -> ! {
     };
     boot_data::print_summary(&info);
     memory::init(&info);
+    time::init(&acpi::read_tables(&info));
 
     if let Some(name) = tests::requested(&info) {
         tests::run(name, &info);
     }
-    println!("Nessun'altra attività: il kernel si ferma.");
-    nova_hal::halt()
+    println!("Nessun'altra attività: il kernel resta in attesa.");
+    deferred::run_forever()
 }
 
 fn on_exception(exception: &Exception) {

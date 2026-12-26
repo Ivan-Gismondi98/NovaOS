@@ -2,8 +2,10 @@
 
 Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace contiene cinque crate:
 
-- `kernel/nova-kernel`: kernel minimo, che gestisce le eccezioni, controlla i dati di avvio, prende il controllo della memoria, scrive sulla seriale e si ferma;
+- `kernel/nova-kernel`: kernel minimo, che gestisce le eccezioni, controlla i dati di avvio, prende il controllo di memoria, interrupt e timer, scrive sulla seriale e resta in attesa;
 - `kernel/nova-hal`: accesso all'hardware, separato per architettura;
+- `kernel/nova-acpi`: lettura delle tabelle del firmware;
+- `kernel/nova-time`: calcoli dell'orologio e coda dei timer;
 - `kernel/nova-memory`: scelta delle pagine fisiche e degli indirizzi virtuali;
 - `boot/nova-boot-protocol`: dati che il loader consegna al kernel e loro validazione;
 - `boot/nova-uefi-app`: programma UEFI di prova della Fase 1, utile per verificare il firmware;
@@ -61,6 +63,8 @@ ACPI: revisione 2
 Moduli: 0
 Tabelle di pagina attive: 254636 KiB liberi, 45956 KiB recuperati dal loader
 Protezioni: dati non eseguibili, SMEP assente, SMAP assente
+Interrupt attivi: contatore ACPI a 24 bit, timer a 62568 kHz
+Processori: 1, in uso 1
 NOVA OS: prova completata
 ```
 
@@ -81,6 +85,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `liberata`, `guardia` | Una pagina restituita e quella che precede un blocco non sono accessibili |
 | `mappa-codice`, `mappa-dati` | Dalla mappa diretta non si può modificare il codice né eseguire |
 | `utente`, `utente-codice` | Il kernel non può leggere né eseguire pagine utente, con un processore simulato completo |
+| `tempo` | Orologio, timer, lavoro rinviato e interrupt in attesa |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |
 
 `cargo nova scenarios` li esegue tutti, uno per processore. Da `panic` a `stack` e da `liberata` a `utente-codice` il kernel deve segnalare l'errore e chiudere QEMU con esito negativo: è il risultato atteso.
