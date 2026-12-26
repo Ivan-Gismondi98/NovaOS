@@ -9,7 +9,7 @@ use crate::Error;
 // Gli stessi valori sono in userland/nova-test-program, `sound.rs`: vanno cambiati insieme.
 const PERIOD: u32 = 240;
 /// Periodi di ogni brano riprodotto per intero.
-const PIECES: [u32; 8] = [200, 7, 60, 100, 60, 60, 40, 20];
+const PIECES: [u32; 9] = [200, 7, 60, 100, 60, 60, 40, 20, 50];
 /// Primo dei brani riprodotti insieme: il numero 4 solo a sinistra, il 5 solo a destra.
 const TOGETHER: usize = 4;
 /// Brano a volume 50, che il servizio riduce a un ottavo.

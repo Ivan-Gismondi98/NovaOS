@@ -99,6 +99,15 @@ pub trait Service: Sized {
         iter::empty()
     }
 
+    /// Vero se servono di nuovo le risorse, per esempio perché un dispositivo si è interrotto. Arrivano poi
+    /// con [`Self::renew`]. Si controlla dopo ogni [`Self::update`].
+    fn needs_resources(&mut self) -> bool {
+        false
+    }
+
+    /// Risorse chieste con [`Self::needs_resources`]: quelle disponibili ora, anche nessuna.
+    fn renew(&mut self, _resources: Resources) {}
+
     /// Tempo massimo prima della prossima chiamata a [`Self::update`], se non succede altro.
     fn timeout(&mut self) -> Option<Duration> {
         None
@@ -181,7 +190,13 @@ fn serve<S: Service>(manager: &mut Manager) -> Result<(), Error<S::Error>> {
         while let Some(new) = manager.take_client() {
             add(&mut service, &mut clients, new);
         }
+        if let Some(resources) = manager.take_resources() {
+            service.renew(resources);
+        }
         service.update().map_err(Error::Service)?;
+        if service.needs_resources() {
+            manager.ask_resources();
+        }
         for index in 0..MAX_CLIENTS {
             let Some(client) = &mut clients[index] else {
                 continue;

@@ -34,6 +34,8 @@ Il suono ha il formato della scheda: 48000 campioni al secondo, due canali, 16 b
 
 **Fine della porta.** Quando il permesso viene tolto o il servizio si interrompe, le funzioni restituiscono `Closed`.
 
+**Schede.** Con più schede si usa la prima adatta. Se una si ferma si passa a un'altra, senza che i programmi debbano fare nulla. Se non ne resta nessuna, chi riproduce continua in silenzio, con gli stessi tempi, e chi registra attende; intanto il servizio chiede la scheda che manca. Il motivo è nella decisione [0048](../decisions/0048-cambio-di-scheda-audio.md).
+
 ## Volumi e permessi
 
 - Il volume va da 0 a 100 ed è applicato al cubo: a 50 il suono si riduce a un ottavo. A 100 non viene modificato.
@@ -58,6 +60,7 @@ In QEMU, scenario `audio`, confrontando campione per campione il suono uscito:
 - due programmi suonano insieme, uno a sinistra e uno a destra, ed escono interi entrambi;
 - la scheda si ferma nel silenzio e riparte;
 - due programmi registrano lo stesso suono; tolto il permesso il microfono si spegne e la scheda torna libera;
+- una scheda si ferma mentre un programma suona: il programma continua in silenzio, poi con un'altra scheda, infine con quella tornata, sempre con la stessa porta;
 - permessi, limiti delle porte, richieste errate e tentativi di controllare altri programmi;
 - servizio interrotto mentre suona: il client lo viene a sapere e il servizio successivo riparte.
 
@@ -65,8 +68,9 @@ Lo scenario `permessi` avvia un'applicazione nel sistema completo: riproduce sem
 
 ## Limiti attuali
 
-- Una sola scheda, un solo formato, nessuna conversione e nessun effetto.
+- Una scheda alla volta, senza poterla scegliere; un solo formato, nessuna conversione e nessun effetto.
 - Più suoni forti insieme possono superare il massimo e distorcersi.
+- Le schede collegate o tolte a computer acceso non sono riconosciute. Nel sistema completo il ritorno di una scheda non è ancora provato: le prove usano gli stessi programmi, ma non il programma iniziale.
 - Dopo il riavvio del servizio la sessione e le applicazioni già avviate restano senza audio.
 - I volumi scelti non si conservano.
 - I programmi scritti con la libreria standard usano `nova-audio-client`: la libreria non prevede funzioni per l'audio.

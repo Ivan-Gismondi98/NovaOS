@@ -5,10 +5,11 @@ use core::time::Duration;
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Message};
 use nova_supervision::{
-    CLIENT, CONNECT, CONNECTED, MAX_NAME, PING, PONG, PROTOCOL, READY, UNAVAILABLE,
+    CLIENT, CONNECT, CONNECTED, MAX_NAME, PING, PONG, PROTOCOL, READY, RENEW, RESOURCES,
+    UNAVAILABLE,
 };
 
-use crate::{MAX_CLIENTS, NOW};
+use crate::{MAX_CLIENTS, NOW, Resources};
 
 /// Tempo massimo per la risposta a una richiesta di collegamento.
 const CONNECT_TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
@@ -31,6 +32,7 @@ pub struct Manager {
     channel: Channel,
     /// Arrivati mentre il servizio attendeva altro.
     clients: [Option<NewClient>; MAX_CLIENTS],
+    resources: Option<Resources>,
 }
 
 impl Manager {
@@ -38,6 +40,7 @@ impl Manager {
         Self {
             channel,
             clients: [const { None }; MAX_CLIENTS],
+            resources: None,
         }
     }
 
@@ -51,6 +54,15 @@ impl Manager {
 
     pub(crate) fn take_client(&mut self) -> Option<NewClient> {
         self.clients.iter_mut().find_map(Option::take)
+    }
+
+    /// Chiede di nuovo le risorse. Se la coda è piena la richiesta va persa.
+    pub(crate) fn ask_resources(&self) {
+        let _ = self.channel.send(&mut message(RENEW, &[]), NOW);
+    }
+
+    pub(crate) fn take_resources(&mut self) -> Option<Resources> {
+        self.resources.take()
     }
 
     /// Legge al massimo un messaggio. Falso se il canale è chiuso.
@@ -84,6 +96,10 @@ impl Manager {
     ) -> Result<Option<(u32, Option<Channel>)>, CallError> {
         let mut name = [0; MAX_NAME];
         let received = self.channel.receive(&mut name, timeout)?;
+        if (received.protocol, received.kind) == (PROTOCOL, RESOURCES) {
+            self.resources = Some(received.handles);
+            return Ok(None);
+        }
         let [handle, ..] = received.handles;
         match (received.protocol, received.kind, handle.map(Channel)) {
             (PROTOCOL, PING, _) => self.channel.send(&mut message(PONG, &[]), NOW)?,

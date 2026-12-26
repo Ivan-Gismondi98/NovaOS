@@ -1,14 +1,15 @@
 //! Servizio audio: unico programma che usa la scheda audio. Unisce i suoni dei programmi, ne regola il
 //! volume e concede il microfono solo a chi ha il permesso.
 //!
-//! I programmi vi accedono con `nova-audio-client`. Se la scheda si ferma il servizio termina, tutte le
-//! porte si chiudono e il gestore dei servizi lo riavvia.
+//! I programmi vi accedono con `nova-audio-client`. Se una scheda si ferma si passa a
+//! un'altra; senza schede i programmi continuano, in silenzio, finché non ne torna una.
 
 #![no_std]
 #![no_main]
 
 extern crate alloc;
 
+mod cards;
 mod sound;
 
 use core::arch::naked_asm;
@@ -41,9 +42,17 @@ impl Service for Sound {
     type Client = u32;
     type Error = Problem;
 
-    /// L'unica risorsa è un canale verso il driver della scheda.
-    fn start(_: &mut Manager, [card, ..]: Resources) -> Result<Self, Problem> {
-        Self::open(card.ok_or(Problem::Card)?)
+    /// Ogni risorsa è un canale verso il driver di una scheda.
+    fn start(_: &mut Manager, cards: Resources) -> Result<Self, Problem> {
+        Self::open(cards)
+    }
+
+    fn needs_resources(&mut self) -> bool {
+        self.cards.take_request()
+    }
+
+    fn renew(&mut self, cards: Resources) {
+        self.give(cards);
     }
 
     fn connect(&mut self, _: &str) -> Option<u32> {
@@ -74,6 +83,7 @@ impl Service for Sound {
     }
 
     fn update(&mut self) -> Result<(), Problem> {
-        self.work()
+        self.work();
+        Ok(())
     }
 }

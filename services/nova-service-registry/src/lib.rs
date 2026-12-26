@@ -274,6 +274,12 @@ impl<P, R> Registry<P, R> {
         self.active(index).map(|(active, _)| &mut active.running)
     }
 
+    /// Vero se il servizio riceve delle risorse.
+    #[must_use]
+    pub fn has_resources(&self, index: usize) -> bool {
+        self.services[index].has_resources
+    }
+
     #[must_use]
     pub fn is_ready(&self, index: usize) -> bool {
         matches!(&self.services[index].phase, Phase::Active(active) if active.ready)

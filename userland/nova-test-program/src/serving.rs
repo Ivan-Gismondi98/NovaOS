@@ -4,7 +4,7 @@ use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Message, wait};
 use nova_rt::process::{Outcome, Process, Program};
-use nova_supervision::{CLIENT, PROTOCOL, READY, RESOURCES};
+use nova_supervision::{CLIENT, PROTOCOL, READY, RENEW, RESOURCES};
 
 use crate::ipc::ok;
 
@@ -21,7 +21,7 @@ impl Running {
         let [owner, far] = ok(Channel::pair());
         let process = ok(program.start(1500, [0; 2], Some(far.0)));
         let running = Self { owner, process };
-        running.send(RESOURCES, driver);
+        running.give(Some(driver));
         let received = ok(running.owner.receive(&mut [], Some(TIMEOUT)));
         assert!(
             (received.protocol, received.kind) == (PROTOCOL, READY),
@@ -30,19 +30,33 @@ impl Running {
         running
     }
 
-    fn send(&self, kind: u32, channel: Channel) {
+    fn send(&self, kind: u32, channel: Option<Channel>) {
         let mut message = Message {
             protocol: PROTOCOL,
             kind,
-            handles: [Some(channel.0), None, None, None],
+            handles: [channel.map(|channel| channel.0), None, None, None],
             ..Message::default()
         };
         ok(self.owner.send(&mut message, None));
     }
 
+    /// Consegna al servizio un dispositivo, o nessuno.
+    pub(crate) fn give(&self, driver: Option<Channel>) {
+        self.send(RESOURCES, driver);
+    }
+
+    /// Attende che il servizio chieda di nuovo il suo dispositivo.
+    pub(crate) fn wait_request(&self) {
+        let received = ok(self.owner.receive(&mut [], Some(TIMEOUT)));
+        assert!(
+            (received.protocol, received.kind) == (PROTOCOL, RENEW),
+            "messaggio inatteso"
+        );
+    }
+
     pub(crate) fn connect(&self) -> Channel {
         let [near, far] = ok(Channel::pair());
-        self.send(CLIENT, far);
+        self.send(CLIENT, Some(far));
         near
     }
 

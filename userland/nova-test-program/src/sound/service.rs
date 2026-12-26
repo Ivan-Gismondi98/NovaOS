@@ -4,6 +4,7 @@ use core::time::Duration;
 
 use nova_audio_client::{Access, Audio, Error, Playback, Recording, Refusal, Volume, WHOLE};
 use nova_audio_protocol::{PROTOCOL, reply};
+use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Event, Message};
 use nova_rt::memory::SharedMemory;
 use nova_rt::process::{Outcome, Program};
@@ -279,6 +280,56 @@ pub(super) fn check_recording(session: &Session, program: &Program) {
 
     ok(service.process.stop());
     assert!(service.end() == Some(Outcome::Stopped));
+}
+
+/// Una scheda si ferma mentre un programma suona. Il programma continua sempre con la stessa porta: prima
+/// in silenzio, poi con un'altra scheda, infine con quella tornata.
+pub(super) fn check_switch(
+    [(speaker, first), (microphone, second)]: [(Session, &Device); 2],
+    start: impl Fn() -> Session,
+    program: &Program,
+) {
+    let service = Running::start(speaker.connect(MANIFEST.name), program);
+    let audio = Audio(service.connect());
+    let mut port = done(audio.play());
+    let mut play = |piece, count| {
+        for number in 0..count {
+            done(port.write(&period(piece, number), Some(TIMEOUT)));
+        }
+        done(port.drain(Some(TIMEOUT)));
+    };
+    play(INTERRUPTED + 3, 4);
+    speaker.close(first);
+
+    // Nessuna scheda: il suono si perde, ma nel tempo che avrebbe richiesto.
+    service.wait_request();
+    service.give(None);
+    let begin = nova_rt::now();
+    play(INTERRUPTED + 4, 100);
+    let elapsed = nova_rt::now() - begin;
+    assert!(elapsed > Duration::from_millis(250), "tempo non rispettato");
+    let mut recording = done(audio.record());
+
+    service.wait_request();
+    service.give(Some(microphone.connect(MANIFEST.name)));
+    for _ in 0..20 {
+        read(&mut recording);
+    }
+    play(INTERRUPTED + 5, 20);
+    microphone.close(second);
+
+    let speaker = start();
+    service.wait_request();
+    service.give(Some(speaker.connect(MANIFEST.name)));
+    play(8, PIECES[8]);
+    ok(nova_rt::sleep(SHORT));
+    // Con la sola scheda che non registra il microfono non c'è più.
+    assert!(is_refused(audio.record(), Refusal::NoDevice));
+    drop((port, recording, audio));
+    ok(service.process.stop());
+    service.end();
+    speaker.close(first);
+    let _ = nova_rt::log("Cambio di scheda provato");
 }
 
 fn read(port: &mut Recording) {
