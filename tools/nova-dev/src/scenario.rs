@@ -419,8 +419,11 @@ pub(crate) const ALL: &[Scenario] = &[
         exit_code: KERNEL_SUCCESS,
         messages: &[
             "Avvio da un programma provato",
-            "Servizio eco interrotto",
-            "Servizio difettoso abbandonato",
+            "Definizioni errate rifiutate",
+            "Servizi collegati e riavviati",
+            "Servizi difettosi abbandonati",
+            "Avvio su richiesta provato",
+            "Risorse dei servizi provate",
             "Gestore dei servizi provato",
             KERNEL_FINISHED,
         ],

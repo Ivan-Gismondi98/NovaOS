@@ -1,15 +1,13 @@
-//! Prove di avvio di altri programmi e del gestore dei servizi.
+//! Prove di avvio di altri programmi.
 
 use core::ptr;
-use core::time::Duration;
 
-use nova_rt::ipc::{Channel, Event, Message, wait};
+use nova_rt::ipc::{Channel, Event, wait};
 use nova_rt::process::{Outcome, Process, Program};
 use nova_rt::{Call, CallError, Rights};
-use nova_supervision as supervision;
 
 use crate::behavior::Behavior;
-use crate::ipc::{NOW, PROTOCOL, REPLY, REQUEST, channel, expect, fail, ok, one_handle, raw, text};
+use crate::ipc::{NOW, REQUEST, channel, expect, ok, one_handle, raw, text};
 
 /// Pagine sufficienti a un programma che non chiede memoria.
 const PAGES: u64 = 256;
@@ -194,108 +192,4 @@ fn refuse_bad_requests(program: &Program) {
         raw(Call::GetOutcome, [event.0.raw(), 0, 0]),
         CallError::Handle,
     );
-}
-
-const MAX_CLIENTS: usize = 4;
-
-pub(crate) fn serve(handle: u64, limit: u64) -> ! {
-    let manager = channel(handle);
-    let mut clients = [const { None::<Channel> }; MAX_CLIENTS];
-    let mut buffer = [0; 1024];
-    let mut served = 0;
-    loop {
-        let mut handles = [&manager.0; 1 + MAX_CLIENTS];
-        let mut count = 1;
-        for client in clients.iter().flatten() {
-            handles[count] = &client.0;
-            count += 1;
-        }
-        ok(wait(&handles[..count], None));
-
-        match manager.receive(&mut buffer, NOW) {
-            Ok(received) if received.kind == supervision::CLIENT => {
-                let client = Channel(one_handle(received));
-                // Senza posto il canale si chiude e il client lo viene a sapere.
-                if let Some(slot) = clients.iter_mut().find(|slot| slot.is_none()) {
-                    *slot = Some(client);
-                }
-            }
-            Ok(_) | Err(CallError::TimedOut) => {}
-            Err(CallError::Closed) => nova_rt::exit(0),
-            Err(error) => fail(error),
-        }
-        for slot in &mut clients {
-            let Some(client) = slot else {
-                continue;
-            };
-            let result = client.receive(&mut buffer, NOW).and_then(|received| {
-                served += 1;
-                assert!(served <= limit, "interruzione prevista dalla prova");
-                buffer[..received.length].reverse();
-                let mut reply = Message {
-                    protocol: PROTOCOL,
-                    kind: REPLY,
-                    data: &buffer[..received.length],
-                    ..Message::default()
-                };
-                client.send(&mut reply, NOW)
-            });
-            match result {
-                Ok(()) | Err(CallError::TimedOut) => {}
-                Err(_) => *slot = None,
-            }
-        }
-    }
-}
-
-/// Chiede un servizio al gestore finché non è disponibile.
-fn connect(manager: &Channel, name: &str) -> Channel {
-    for _ in 0..500 {
-        let mut request = Message {
-            protocol: supervision::PROTOCOL,
-            kind: supervision::CONNECT,
-            data: name.as_bytes(),
-            ..Message::default()
-        };
-        ok(manager.send(&mut request, None));
-        let received = ok(manager.receive(&mut [], None));
-        if received.kind == supervision::CONNECTED {
-            return Channel(one_handle(received));
-        }
-        assert!(
-            received.kind == supervision::UNAVAILABLE,
-            "risposta inattesa"
-        );
-        ok(nova_rt::sleep(Duration::from_millis(5)));
-    }
-    panic!("servizio mai disponibile")
-}
-
-pub(crate) fn request(handle: u64, count: u64) {
-    let manager = channel(handle);
-    // Un messaggio che il gestore deve ignorare.
-    ok(manager.send(&mut text(b"altro"), None));
-    let mut service = connect(&manager, "eco");
-    let mut buffer = [0; 8];
-    for round in 0..count {
-        let data = round.to_le_bytes();
-        let ask = |service: &Channel, buffer: &mut [u8]| {
-            let mut request = Message {
-                protocol: PROTOCOL,
-                kind: REQUEST,
-                data: &data,
-                ..Message::default()
-            };
-            service.send(&mut request, None)?;
-            service.receive(buffer, None)
-        };
-        // Se il servizio si interrompe la richiesta va ripetuta a quello nuovo.
-        while let Err(error) = ask(&service, &mut buffer) {
-            if error != CallError::Closed {
-                fail(error);
-            }
-            service = connect(&manager, "eco");
-        }
-        assert!(buffer == round.to_be_bytes(), "risposta errata");
-    }
 }

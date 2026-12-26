@@ -12,10 +12,9 @@ use nova_boot_protocol::BootInfo;
 use nova_hal::{Access, Fault, Lock, Outcome, PAGE_SIZE};
 use nova_memory::Budget;
 use nova_scheduler::{Affinity, Class};
-use nova_supervision::{DEFINE, Definition, ENDED, MAX_DEFINITION, PROTOCOL, Restart};
 use nova_vtd::Tables;
 
-use crate::channel::{self, Endpoint, Message, Received};
+use crate::channel::{self, Endpoint, Message};
 use crate::deferred::Work;
 use crate::device::{self, Device};
 use crate::memory::{self, Pages, TablePages};
@@ -23,7 +22,6 @@ use crate::object::{self, Account, Capability, Object, Program};
 use crate::process::{self, Launch, Process};
 use crate::sync::{Mutex, Semaphore};
 use crate::threads::{self, Handle};
-use crate::wait::wait_for;
 use crate::{boot_data, boot_screen, heap, isolation, panic, system, time};
 
 #[path = "../../../userland/nova-test-program/src/behavior.rs"]
@@ -1109,7 +1107,7 @@ fn send_program(channel: &Endpoint, program: &Arc<Program>, kind: u32, data: &[u
 /// Invia un messaggio dal kernel, che non attende: la coda deve avere posto.
 fn send<const N: usize>(channel: &Endpoint, kind: u32, data: &[u8], objects: [Object; N]) {
     assert!(channel.has_room() == Ok(true), "coda piena o chiusa");
-    let Some(mut message) = Message::new(0, PROTOCOL, kind, data.len()) else {
+    let Some(mut message) = Message::new(0, 0, kind, data.len()) else {
         panic!("memoria dei messaggi esaurita");
     };
     message.data_mut().copy_from_slice(data);
@@ -1122,6 +1120,8 @@ fn send<const N: usize>(channel: &Endpoint, kind: u32, data: &[u8], objects: [Ob
 fn check_services(info: &BootInfo<'_>) {
     let file = module(info, "programma");
     let program = Program::from_boot(file);
+    // Prima della misura, perché lo heap del kernel cresce e non si riduce.
+    let manager = Program::from_boot(module(info, "servizi"));
     let free = settled_free_frames(file);
     // Comprende le pagine per i processi avviati da altri processi.
     let pages = 8 * PROCESS_PAGES;
@@ -1133,81 +1133,26 @@ fn check_services(info: &BootInfo<'_>) {
         ..Setup::new(file, Behavior::StartPrograms, 0)
     }
     .start();
-    send_program(&near, &program, DEFINE, &[]);
+    send_program(&near, &program, 0, &[]);
     expect_success(&parent, "avvio da un programma");
     drop((near, parent));
     expect_no_objects();
     expect_free_frames(free);
     println!("Avvio da un programma provato");
 
-    check_manager(module(info, "servizi"), &program, pages);
+    let [near, far] = endpoints();
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 24 * PROCESS_PAGES,
+        ..Setup::new(file, Behavior::ManageServices, 0)
+    }
+    .start();
+    send(&near, 0, &[], [manager, program].map(Object::Program));
+    expect_success(&test, "gestore dei servizi");
+    drop((near, test));
     expect_no_objects();
     expect_free_frames(free);
     println!("Gestore dei servizi provato");
-}
-
-fn check_manager(manager: &[u8], program: &Arc<Program>, pages: usize) {
-    let [near, far] = endpoints();
-    let manager = Setup {
-        capability: Some(capability(Object::Endpoint(far))),
-        pages,
-        ..Setup::new(manager, Behavior::Normal, 0)
-    }
-    .start();
-
-    let define = |name, restart, behavior: Behavior, argument| {
-        let mut buffer = [0; MAX_DEFINITION];
-        let definition = Definition {
-            name,
-            restart,
-            pages: PROCESS_PAGES as u64,
-            arguments: [behavior as u64, argument],
-        };
-        match definition.encode(&mut buffer) {
-            Some(data) => send_program(&near, program, DEFINE, data),
-            None => panic!("definizione non valida: {name}"),
-        }
-    };
-    // Definizioni da ignorare.
-    send_program(&near, program, DEFINE, b"");
-    send_program(&near, program, DEFINE + 100, b"altro");
-    // I client partono prima del servizio, che si interrompe ogni 40 richieste.
-    define("client-1", Restart::Never, Behavior::RequestManaged, 40);
-    define("client-2", Restart::Never, Behavior::RequestManaged, 40);
-    define("eco", Restart::OnFailure, Behavior::ServeManaged, 40);
-    define("eco", Restart::Never, Behavior::Panic, 0);
-    define("difettoso", Restart::OnFailure, Behavior::Halt, 0);
-
-    // Alla fine resta attivo solo il servizio eco.
-    for _ in 0..3 {
-        let limit = Some(Duration::from_secs(20));
-        let received = wait_for(&[near.waiters()], limit, || {
-            match near.receive(usize::MAX, 0) {
-                Received::Empty => None,
-                other => Some(other),
-            }
-        });
-        let Ok(Received::Message(message)) = received else {
-            panic!("nessuna risposta dal gestore dei servizi");
-        };
-        assert!(message.kind == ENDED, "messaggio inatteso");
-        let Some((outcome, name)) = message.data().split_first_chunk::<8>() else {
-            panic!("messaggio troppo corto");
-        };
-        let outcome = ProgramOutcome::decode(u64::from_le_bytes(*outcome));
-        let expected = if name == b"difettoso" {
-            ProgramOutcome::Failed(13)
-        } else {
-            ProgramOutcome::Exited(0)
-        };
-        assert!(
-            outcome == Some(expected),
-            "{:?}: {outcome:?}",
-            core::str::from_utf8(name)
-        );
-    }
-    drop(near);
-    expect_success(&manager, "gestore dei servizi");
 }
 
 /// Generatori di numeri casuali virtuali: il primo si può ripristinare, il secondo no.

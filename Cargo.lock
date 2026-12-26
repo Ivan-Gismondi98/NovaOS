@@ -237,6 +237,14 @@ name = "nova-service-manager"
 version = "0.0.0"
 dependencies = [
  "nova-rt",
+ "nova-service-registry",
+ "nova-supervision",
+]
+
+[[package]]
+name = "nova-service-registry"
+version = "0.0.0"
+dependencies = [
  "nova-supervision",
 ]
 

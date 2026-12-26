@@ -21,7 +21,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `userland/nova-session`: primo programma letto dal disco;
 - `services/nova-system`: [programma iniziale](../services/avvio-del-sistema.md);
 - `services/nova-service-manager`: gestore dei servizi;
-- `services/nova-supervision`: suo protocollo e regole di riavvio;
+- `services/nova-supervision` e `services/nova-service-registry`: suo protocollo, stati dei servizi e regole di riavvio;
 - `storage/nova-vfs` e `storage/nova-filesystem`: interfaccia dei filesystem ed ext4;
 - `storage/nova-file-protocol`, `storage/nova-file-server` e `storage/nova-storage`: protocollo, regole e programma del servizio dei file;
 - `storage/nova-partition`: tabelle delle partizioni;
@@ -111,7 +111,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `thread-programmi` | Più thread nello stesso programma, coordinati e terminati insieme in ogni modo possibile |
 | `messaggi` | Handle, eventi, canali e flussi tra programmi, anche errati, lenti o interrotti |
 | `condivisa` | Memoria condivisa tra programmi, diritti, richieste errate e usi vietati |
-| `servizi` | Programmi avviati da altri programmi, anche creati da un file, gestore dei servizi, riavvii e ricollegamenti |
+| `servizi` | Programmi avviati da altri programmi, anche creati da un file, [gestore dei servizi](../services/gestore-dei-servizi.md) con dipendenze, avvio su richiesta e servizi difettosi |
 | `dispositivi` | Un programma usa un dispositivo virtuale, lo abbandona a metà e un altro lo riprende |
 | `driver` | Il gestore dei dispositivi sceglie i driver, li controlla e sostituisce quelli interrotti o bloccati, con l'isolamento attivo |
 | `iommu` | Un dispositivo non raggiunge la memoria altrui; poi le stesse prove di `dispositivi` |
