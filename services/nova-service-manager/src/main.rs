@@ -115,8 +115,15 @@ struct Manager {
     /// Verso chi ha avviato il gestore.
     owner: Channel,
     services: Registry<Recipe, Running>,
-    /// Client da consegnare appena il servizio indicato è pronto.
-    waiting: Vec<(usize, Handle)>,
+    /// Client da consegnare appena il servizio che cercano è pronto.
+    waiting: Vec<Client>,
+}
+
+struct Client {
+    target: usize,
+    /// Servizio che ha chiesto il canale, o nessuno se è chi ha avviato il gestore.
+    origin: Option<usize>,
+    channel: Handle,
 }
 
 impl Manager {
@@ -150,7 +157,7 @@ impl Manager {
         }
         let deadline = self.services.deadline();
         let mut timeout = deadline.map(|deadline| deadline.saturating_sub(nova_rt::now()));
-        let mut targets = self.waiting.iter().map(|(target, _)| *target);
+        let mut targets = self.waiting.iter().map(|client| client.target);
         if targets.any(|target| self.services.is_ready(target)) {
             timeout = Some(timeout.map_or(RETRY, |timeout| timeout.min(RETRY)));
         }
@@ -175,7 +182,7 @@ impl Manager {
             (PROTOCOL, GIVE) => self.prepare(data, received.handles),
             (PROTOCOL, CONNECT) => {
                 let target = find(&self.services, data);
-                let (kind, handle) = self.connect(target);
+                let (kind, handle) = self.connect(None, target);
                 // Se la coda è piena chi ha chiesto non legge le risposte: perde questa.
                 let _ = self.owner.send(&mut message(kind, &[], handle), NOW);
             }
@@ -303,7 +310,7 @@ impl Manager {
             Verdict::Idle => {
                 log!("Servizio {name} a riposo");
                 // Chi è arrivato mentre si fermava lo fa ripartire.
-                if self.waiting.iter().any(|(target, _)| *target == index) {
+                if self.waiting.iter().any(|client| client.target == index) {
                     self.services.request(index);
                 }
             }
@@ -324,7 +331,7 @@ impl Manager {
     /// Comunica la fine di un servizio a chi ha avviato il gestore e a chi lo attendeva.
     fn report(&mut self, index: usize, outcome: Outcome) {
         // I canali si chiudono.
-        self.waiting.retain(|(target, _)| *target != index);
+        self.waiting.retain(|client| client.target != index);
         let name = self.services.name(index);
         let mut data = [0; 8 + MAX_NAME];
         data[..8].copy_from_slice(&outcome.encode().to_le_bytes());
@@ -369,7 +376,7 @@ impl Manager {
             (PROTOCOL, CONNECT) => {
                 let target = find(&self.services, &buffer[..received.length]);
                 let target = target.filter(|target| self.services.may_use(index, *target));
-                let (kind, handle) = self.connect(target);
+                let (kind, handle) = self.connect(Some(index), target);
                 let running = self.services.running(index);
                 if let Some(channel) = running.and_then(|running| running.channel.as_ref()) {
                     // Se la coda è piena il client non legge le risposte: perde questa.
@@ -389,7 +396,7 @@ impl Manager {
     }
 
     /// Crea un canale verso un servizio, che parte se è fermo. Restituisce la risposta per il client.
-    fn connect(&mut self, target: Option<usize>) -> (u32, Option<Handle>) {
+    fn connect(&mut self, origin: Option<usize>, target: Option<usize>) -> (u32, Option<Handle>) {
         let Some(target) = target else {
             return (UNAVAILABLE, None);
         };
@@ -399,27 +406,32 @@ impl Manager {
         let Ok([near, far]) = Channel::pair() else {
             return (UNAVAILABLE, None);
         };
-        self.waiting.push((target, far.0));
+        self.waiting.push(Client {
+            target,
+            origin,
+            channel: far.0,
+        });
         (CONNECTED, Some(near.0))
     }
 
     /// Consegna i client ai servizi pronti.
     fn deliver_clients(&mut self) {
         let mut index = 0;
-        while let Some((target, _)) = self.waiting.get(index) {
+        while let Some(Client { target, origin, .. }) = self.waiting.get(index) {
             let running = self.services.running(*target);
             let channel = running.and_then(|running| running.channel.as_ref());
             let Some(channel) = channel.filter(|_| self.services.is_ready(*target)) else {
                 index += 1;
                 continue;
             };
-            let (target, client) = self.waiting.remove(index);
-            let mut message = message(CLIENT, &[], Some(client));
+            let name = origin.map_or("", |origin| self.services.name(origin));
+            let client = self.waiting.remove(index);
+            let mut message = message(CLIENT, name.as_bytes(), Some(client.channel));
             if channel.send(&mut message, NOW).is_err()
-                && let [Some(client), ..] = message.handles
+                && let [Some(channel), ..] = message.handles
             {
                 // Coda piena: si riprova al prossimo giro.
-                self.waiting.insert(index, (target, client));
+                self.waiting.insert(index, Client { channel, ..client });
                 index += 1;
             }
         }

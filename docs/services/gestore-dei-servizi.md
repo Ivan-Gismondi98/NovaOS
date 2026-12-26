@@ -7,6 +7,8 @@
 | `services/nova-supervision` | Protocollo, definizione di un servizio e regole di riavvio |
 | `services/nova-service-registry` | Stati dei servizi e prossima azione da svolgere; si prova su Linux |
 | `services/nova-service-manager` | Il programma: avvii, messaggi e controlli |
+| `services/nova-service-declaration` | Lettura delle dichiarazioni sul disco e scelta dei servizi che possono partire; si prova su Linux |
+| `services/nova-service` | Base comune dei servizi: risorse, controlli e client |
 
 ## Avvio di un programma
 
@@ -35,6 +37,31 @@ Le pagine concesse si sottraggono a chi avvia, e tornano disponibili quando il p
 
 Le dipendenze vanno definite prima, quindi un ciclo è impossibile. **Un servizio può collegarsi solo alle dipendenze che ha dichiarato.**
 
+## Dichiarazione sul disco
+
+Ogni servizio ha una cartella sul volume di sistema, `servizi/<nome>`, con il file `programma` e la dichiarazione `servizio.txt`:
+
+```text
+# Registro locale delle operazioni
+pagine = 200
+risposta = 10000
+cartella = scrittura registro
+```
+
+| Chiave | Valori | Se manca |
+|---|---|---|
+| `pagine` | Numero di pagine da 4 KiB | È obbligatoria |
+| `stack` | Pagine dello stack | Dimensione predefinita |
+| `avvio` | `sistema` o `richiesta` | `sistema` |
+| `riavvio` | `errore` o `mai` | `errore` |
+| `risposta` | Millisecondi, almeno 100 | Il servizio non comunica con il gestore |
+| `dipendenze` | Nomi separati da uno spazio | Nessuna |
+| `cartella` | `lettura` o `scrittura`, poi il percorso nel volume. Si può ripetere fino a 4 volte | Nessuna |
+
+Una chiave sconosciuta è un errore. Un servizio non riceve altro che le cartelle dichiarate. Chi può scrivere in `servizi` decide quindi che cosa può fare ogni servizio: oggi nessun programma, dopo l'avvio, ha questo diritto.
+
+Il [programma iniziale](avvio-del-sistema.md) legge le dichiarazioni, le ordina ed esclude quelle errate, senza dipendenze o con troppe pagine. Gli altri servizi partono comunque.
+
 ## Protocollo
 
 Provvisorio, definito in `services/nova-supervision`.
@@ -49,7 +76,7 @@ Provvisorio, definito in `services/nova-supervision`.
 | `PING`, `PONG` | Gestore, e risposta | | Controllo periodico |
 | `CONNECT` | Servizio, o chi avvia il gestore | Gestore | Nome del servizio cercato |
 | `CONNECTED`, `UNAVAILABLE` | Gestore | Chi ha chiesto | Canale verso il servizio, oppure un rifiuto |
-| `CLIENT` | Gestore | Servizio | Canale verso un nuovo client |
+| `CLIENT` | Gestore | Servizio | Canale verso un nuovo client e nome del servizio che lo ha chiesto |
 | `REST` | Servizio su richiesta | Gestore | Non ha più nulla da fare |
 
 Dopo il collegamento i due programmi comunicano direttamente. Se il servizio si interrompe, il client riceve `Closed`, chiede un nuovo canale e ripete la richiesta.
@@ -79,7 +106,7 @@ In QEMU, scenario `servizi`:
 
 - un programma ne avvia altri 40 circa, li ferma, ne legge gli esiti e prova a superare le proprie pagine;
 - definizioni e richieste errate vengono rifiutate;
-- due client completano 80 richieste mentre il servizio si interrompe e riparte; un terzo non raggiunge servizi che non ha dichiarato;
+- due client completano 80 richieste mentre il servizio si interrompe e riparte; un terzo non raggiunge servizi che non ha dichiarato. Il servizio riceve i nomi corretti dei client;
 - servizi che si interrompono sempre, non si annunciano, si bloccano o chiudono il canale vengono abbandonati, con chi ne dipende;
 - un servizio su richiesta riparte ogni volta che serve;
 - le risorse arrivano a ogni avvio e la chiusura segue l'ordine inverso;
@@ -92,4 +119,5 @@ Lo scenario è stato ripetuto 60 volte. Le ripetizioni hanno trovato due difetti
 - Al massimo 15 servizi per gestore, perché un'attesa accetta 16 oggetti, e 8 client in attesa di servizi non pronti.
 - I canali creati per i client contano tra i 64 oggetti del gestore finché restano aperti: un servizio che ne apre molti può impedire agli altri di collegarsi.
 - Il limite di tempo del processore per servizio non esiste ancora.
-- Funziona solo nelle prove: il [programma iniziale](avvio-del-sistema.md) non lo usa ancora.
+- Le dichiarazioni e i programmi non sono firmati.
+- Un programma avviato dalla sessione non può ancora usare i servizi.

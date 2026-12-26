@@ -5,6 +5,7 @@ Dopo aver preparato memoria, processori e dispositivi, il kernel avvia un solo p
 ```text
 kernel ── programma iniziale ─┬─ gestore dei dispositivi ── driver
                               ├─ gestore dei volumi ── servizi dei file
+                              ├─ gestore dei servizi ── registro delle operazioni
                               └─ sessione, letta dal disco
 ```
 
@@ -25,9 +26,10 @@ Nessun altro programma riceve qualcosa dal kernel: ogni diritto parte da qui.
 |---|---|
 | Gestore dei dispositivi | Tutti i dispositivi e il driver del disco |
 | Gestore dei volumi | Un canale verso il disco e il programma del servizio dei file |
+| Gestore dei servizi | I programmi [dichiarati sul disco](gestore-dei-servizi.md#dichiarazione-sul-disco) e, a ogni avvio, le loro cartelle |
 | Sessione, da `programmi/sessione` | `/dati` completa, `/programmi` in sola lettura e un flusso per l'uscita |
 
-Il parametro `volume=<identificatore>` indica la partizione da cui leggere la sessione. Un altro disco collegato al computer non la può sostituire, a meno che non sia una copia con lo stesso identificatore: finché i programmi non saranno firmati, il controllo si ferma qui.
+Il parametro `volume=<identificatore>` indica la partizione da cui leggere servizi e sessione. Un altro disco collegato al computer non la può sostituire, a meno che non sia una copia con lo stesso identificatore: finché i programmi non saranno firmati, il controllo si ferma qui.
 
 `userland/nova-session` tiene il posto della sessione dell'utente: conta gli avvii in `/dati/avvii.txt` e termina dopo un secondo.
 
@@ -37,9 +39,11 @@ Il parametro `volume=<identificatore>` indica la partizione da cui leggere la se
 - L'attesa cresce a ogni interruzione. Dopo cinque ravvicinate il programma iniziale rinuncia e il kernel si ferma con un errore.
 - Quando la sessione finisce da sola, i servizi dei file salvano le modifiche prima che i driver si fermino. Il kernel scrive che si può spegnere il computer.
 
+Avvii, servizi esclusi o finiti e sessioni finiscono nel [registro delle operazioni](registro-delle-operazioni.md). Il sistema non attende il registro, tranne alla chiusura, per 5 secondi al massimo.
+
 ## Prove
 
-Scenario `sistema`: la prova ferma a turno i tre componenti e il sistema riparte ogni volta. Poi la sessione termina, nessun oggetto resta occupato e Linux controlla filesystem e contatore.
+Scenario `sistema`: la prova ferma a turno i quattro componenti e il sistema riparte ogni volta. Sul disco ci sono anche quattro servizi non validi, che vengono esclusi. Poi la sessione termina, nessun oggetto resta occupato e Linux controlla filesystem, contatore e registro delle operazioni.
 
 Provati a mano in QEMU:
 
@@ -53,4 +57,4 @@ Provati a mano in QEMU:
 - Si usa un solo disco, e solo con il driver virtuale.
 - Senza disco l'attesa dura 30 secondi per ogni tentativo.
 - Manca lo spegnimento del computer.
-- I servizi non sono dichiarati in un file e il [gestore dei servizi](gestore-dei-servizi.md) non è ancora coinvolto.
+- La sessione non attende che i servizi siano pronti.

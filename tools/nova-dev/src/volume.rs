@@ -31,13 +31,17 @@ fn large_content() -> Vec<u8> {
     (0..LARGE).map(|index| (index / 7 % 251) as u8).collect()
 }
 
+fn content_path(directory: &Path) -> PathBuf {
+    directory.join("contenuto")
+}
+
 fn volume_path(directory: &Path) -> PathBuf {
     directory.join("volume.img")
 }
 
 /// `programs` indica nome e file dei programmi da aggiungere.
 pub(crate) fn create(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
-    let content = directory.join("contenuto");
+    let content = content_path(directory);
     for folder in ["documenti", "dati", "programmi"] {
         fs::create_dir_all(content.join(folder))?;
     }
@@ -71,6 +75,28 @@ pub(crate) fn create(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(
     let neighbor = vec![PATTERN; (NEIGHBOR.end - NEIGHBOR.start) as usize];
     disk.write_all_at(&neighbor, NEIGHBOR.start)?;
     Ok(())
+}
+
+/// Come [`create`], con i servizi dichiarati nel repository e altri quattro che il sistema deve escludere.
+pub(crate) fn create_system(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let content = content_path(directory);
+    fs::create_dir_all(content.join("registro"))?;
+    let declaration = fs::read_to_string(root.join("services/nova-audit/servizio.txt"))?;
+    let program = root.join("target/x86_64-unknown-none/debug/nova-audit");
+    for (name, declaration) in [
+        ("registro", declaration.as_str()),
+        ("errato", "pagine = molte\n"),
+        ("orfano", "pagine = 100\ndipendenze = assente\n"),
+        ("enorme", "pagine = 100000000\n"),
+        ("vuoto", "pagine = 100\n"),
+    ] {
+        let service = content.join("servizi").join(name);
+        fs::create_dir_all(&service)?;
+        fs::write(service.join("servizio.txt"), declaration)?;
+    }
+    fs::copy(program, content.join("servizi/registro/programma"))?;
+    create(directory, programs)
 }
 
 /// Controlla la partizione con gli strumenti di Linux e tutto il resto del disco.
@@ -117,15 +143,50 @@ pub(crate) fn check_programs(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Come [`check`], per il contatore scritto da userland/nova-session: ogni avvio può essere stato
-/// interrotto prima di aggiornarlo, tranne l'ultimo.
+/// Come [`check`], per il contatore scritto da userland/nova-session e il registro delle operazioni:
+/// ogni avvio può essere stato interrotto prima di aggiornarli, tranne l'ultimo.
 pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
     let count = String::from_utf8(read_file(&volume, "/dati/avvii.txt")?)?;
     match count.trim().parse() {
-        Ok(1..=4) => Ok(()),
-        _ => Err(format!("avvii contati: {count:?}").into()),
+        Ok(1..=5) => {}
+        _ => return Err(format!("avvii contati: {count:?}").into()),
     }
+    let log = String::from_utf8(read_file(&volume, "/registro/operazioni.txt")?)?;
+    check_log(&log).map_err(|error| format!("{error} nel registro delle operazioni:\n{log}").into())
+}
+
+fn check_log(log: &str) -> Result<(), &'static str> {
+    let lines: Vec<Vec<&str>> = log.lines().map(|line| line.split(' ').collect()).collect();
+    for (index, line) in lines.iter().enumerate() {
+        let [number, date, origin, _, _, _] = line[..] else {
+            return Err("riga errata");
+        };
+        if number != (index + 1).to_string() || origin != "NOVA" {
+            return Err("numero o origine errati");
+        }
+        if date.len() != "2026-12-26T01:02:03Z".len() {
+            return Err("data errata");
+        }
+    }
+    // Ciò che è avvenuto dopo l'ultima interruzione.
+    let last: Vec<String> = lines[lines.len().saturating_sub(7)..]
+        .iter()
+        .map(|line| line[3..].join(" "))
+        .collect();
+    let expected = [
+        "servizio-escluso errato fallita",
+        "servizio-escluso enorme fallita",
+        "servizio-escluso orfano fallita",
+        "servizio-escluso vuoto fallita",
+        "sistema-ripartito sistema riuscita",
+        "sessione-avviata sessione riuscita",
+        "sessione-terminata sessione riuscita",
+    ];
+    if last != expected {
+        return Err("operazioni inattese");
+    }
+    Ok(())
 }
 
 /// Copia la partizione in un file, dopo aver controllato tutto il resto del disco.

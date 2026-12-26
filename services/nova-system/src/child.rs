@@ -60,13 +60,16 @@ impl Child {
         data: &[u8],
         handle: Option<Handle>,
     ) -> Result<(), Problem> {
-        let mut message = Message {
+        self.send_all(&mut Message {
             protocol: self.protocol,
             kind,
             data,
             handles: [handle, None, None, None],
-        };
-        let result = self.channel().send(&mut message, ANSWER_TIMEOUT);
+        })
+    }
+
+    pub(crate) fn send_all(&self, message: &mut Message<'_>) -> Result<(), Problem> {
+        let result = self.channel().send(message, ANSWER_TIMEOUT);
         result.map_err(|error| self.explain(error.into()))
     }
 

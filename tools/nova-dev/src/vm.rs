@@ -57,10 +57,8 @@ pub(crate) fn boot(
     match scenario.devices {
         Devices::Disks => disk::create(&work_dir.0)?,
         Devices::Volume | Devices::Volumes => volume::create(&work_dir.0, &[])?,
-        Devices::Programs | Devices::System => {
-            let programs = std_library::programs()?;
-            volume::create(&work_dir.0, &programs)?;
-        }
+        Devices::Programs => volume::create(&work_dir.0, &std_library::programs()?)?,
+        Devices::System => volume::create_system(&work_dir.0, &std_library::programs()?)?,
         _ => {}
     }
     let started = Instant::now();

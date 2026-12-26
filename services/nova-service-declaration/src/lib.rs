@@ -1,0 +1,273 @@
+//! Lettura dei servizi dichiarati sul disco.
+//!
+//! Ogni servizio ha una cartella con il proprio nome, che contiene [`FILE`] e [`PROGRAM`]. Le righe
+//! hanno la forma `chiave = valore`; quelle vuote o che iniziano con `#` si ignorano. Una chiave
+//! sconosciuta è un errore: potrebbe essere un limite scritto male, che altrimenti non varrebbe.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::vec::Vec;
+
+use nova_file_protocol::Access;
+use nova_supervision::{Activation, Definition, Restart};
+
+/// File con la dichiarazione.
+pub const FILE: &str = "servizio.txt";
+/// File con il programma.
+pub const PROGRAM: &str = "programma";
+/// Byte di una dichiarazione.
+pub const MAX_LENGTH: usize = 4096;
+/// Le cartelle arrivano al servizio in un solo messaggio, che trasporta 4 handle.
+pub const MAX_FOLDERS: usize = 4;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Declaration<'a> {
+    pub definition: Definition<'a>,
+    /// Cartelle del volume di sistema consegnate al servizio, nell'ordine in cui sono scritte.
+    pub folders: Vec<(Access, &'a str)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// Riga, contata da 1, che non si può interpretare.
+    Line(usize),
+    /// Chiave ripetuta, alla riga indicata.
+    Repeated(usize),
+    /// Manca il numero di pagine.
+    Pages,
+    /// Un nome o un limite non è ammesso.
+    Definition,
+}
+
+impl<'a> Declaration<'a> {
+    pub fn parse(name: &'a str, text: &'a str) -> Result<Self, Error> {
+        let mut definition = Definition::new(name, 0);
+        let mut folders = Vec::new();
+        let mut keys = Vec::new();
+        for (index, line) in text.lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let error = Error::Line(index + 1);
+            let (key, value) = line.split_once('=').ok_or(error)?;
+            let (key, value) = (key.trim_end(), value.trim_start());
+            if key == "cartella" {
+                if folders.len() == MAX_FOLDERS {
+                    return Err(error);
+                }
+                folders.push(folder(value).ok_or(error)?);
+                continue;
+            }
+            if keys.contains(&key) {
+                return Err(Error::Repeated(index + 1));
+            }
+            keys.push(key);
+            match key {
+                "avvio" => {
+                    definition.activation = match value {
+                        "sistema" => Activation::AtStart,
+                        "richiesta" => Activation::OnDemand,
+                        _ => return Err(error),
+                    }
+                }
+                "riavvio" => {
+                    definition.restart = match value {
+                        "errore" => Restart::OnFailure,
+                        "mai" => Restart::Never,
+                        _ => return Err(error),
+                    }
+                }
+                "pagine" => definition.pages = value.parse().map_err(|_| error)?,
+                "stack" => definition.stack_pages = value.parse().map_err(|_| error)?,
+                "risposta" => definition.response_limit = value.parse().map_err(|_| error)?,
+                "dipendenze" => definition.dependencies = value,
+                _ => return Err(error),
+            }
+        }
+        definition.has_resources = !folders.is_empty();
+        if definition.pages == 0 {
+            return Err(Error::Pages);
+        }
+        if !definition.is_valid() {
+            return Err(Error::Definition);
+        }
+        Ok(Self {
+            definition,
+            folders,
+        })
+    }
+}
+
+/// Diritti e percorso, che può contenere spazi. Un percorso vuoto indicherebbe l'intero volume.
+fn folder(value: &str) -> Option<(Access, &str)> {
+    let (access, path) = value.split_once(' ')?;
+    let access = match access {
+        "lettura" => Access::READ,
+        "scrittura" => Access::ALL,
+        _ => return None,
+    };
+    let path = path.trim_start();
+    (!path.is_empty()).then_some((access, path))
+}
+
+/// Motivo per cui un servizio non può partire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exclusion {
+    /// Dipende da un servizio che manca o è escluso, da se stesso o da un ciclo.
+    Dependency,
+    /// Con quelli già scelti supererebbe le pagine disponibili.
+    Memory,
+}
+
+/// Servizi che possono partire, in un ordine in cui ognuno segue le proprie dipendenze, e quelli
+/// esclusi. Insieme i primi occupano al massimo `pages` pagine.
+#[must_use]
+pub fn select(
+    services: &[Definition<'_>],
+    mut pages: u64,
+) -> (Vec<usize>, Vec<(usize, Exclusion)>) {
+    let mut selected: Vec<usize> = Vec::with_capacity(services.len());
+    let mut excluded = Vec::new();
+    let mut remaining: Vec<usize> = (0..services.len()).collect();
+    loop {
+        let before = remaining.len();
+        remaining.retain(|index| {
+            let service = &services[*index];
+            let is_selected = |name| selected.iter().any(|other| services[*other].name == name);
+            if !service.dependencies().all(is_selected) {
+                return true;
+            }
+            match pages.checked_sub(service.pages) {
+                Some(rest) => {
+                    pages = rest;
+                    selected.push(*index);
+                }
+                None => excluded.push((*index, Exclusion::Memory)),
+            }
+            false
+        });
+        if remaining.len() == before {
+            break;
+        }
+    }
+    let remaining = remaining.into_iter();
+    excluded.extend(remaining.map(|index| (index, Exclusion::Dependency)));
+    (selected, excluded)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_complete_declaration_is_read() {
+        let text = "# Servizio di prova\n\navvio = richiesta\nriavvio=mai\r\n  pagine = 300\n\
+                    stack = 20\nrisposta = 5000\ndipendenze = registro utenti\n\
+                    cartella = scrittura dati/con spazi\ncartella = lettura programmi";
+        let declaration = Declaration::parse("prova", text).unwrap();
+        assert_eq!(
+            declaration.definition,
+            Definition {
+                activation: Activation::OnDemand,
+                restart: Restart::Never,
+                has_resources: true,
+                stack_pages: 20,
+                response_limit: 5000,
+                dependencies: "registro utenti",
+                ..Definition::new("prova", 300)
+            }
+        );
+        let folders = [(Access::ALL, "dati/con spazi"), (Access::READ, "programmi")];
+        assert_eq!(declaration.folders, folders);
+    }
+
+    #[test]
+    fn omitted_values_have_defaults() {
+        let declaration = Declaration::parse("prova", "pagine = 1\ndipendenze =").unwrap();
+        assert_eq!(declaration.definition, Definition::new("prova", 1));
+        assert!(declaration.folders.is_empty());
+    }
+
+    #[test]
+    fn mistakes_are_refused() {
+        for line in [
+            "pagine",
+            "Pagine = 1",
+            "pagine = -1",
+            "pagine = 1 000",
+            "risposta = 70000",
+            "avvio = subito",
+            "riavvio = sempre",
+            "limite = 3",
+            "cartella = dati",
+            "cartella = tutto dati",
+            "cartella = lettura ",
+        ] {
+            let text = alloc::format!("\n{line}\n");
+            assert_eq!(
+                Declaration::parse("prova", &text),
+                Err(Error::Line(2)),
+                "{line}"
+            );
+        }
+        let parse = |text| Declaration::parse("prova", text).unwrap_err();
+        assert_eq!(parse("pagine = 1\npagine = 2"), Error::Repeated(2));
+        assert_eq!(parse(""), Error::Pages);
+        assert_eq!(parse("pagine = 1\nrisposta = 1"), Error::Definition);
+        assert_eq!(parse("pagine = 1\ndipendenze = a  b"), Error::Definition);
+        assert_eq!(parse(&"cartella = lettura a\n".repeat(5)), Error::Line(5));
+        assert_eq!(
+            Declaration::parse("Prova", "pagine = 1"),
+            Err(Error::Definition)
+        );
+    }
+
+    #[test]
+    fn dependencies_come_first() {
+        let service = |name, dependencies| Definition {
+            dependencies,
+            ..Definition::new(name, 1)
+        };
+        let services = [
+            service("sessioni", "utenti registro"),
+            service("utenti", "registro"),
+            service("registro", ""),
+            service("ciclo-a", "ciclo-b"),
+            service("ciclo-b", "ciclo-a"),
+            service("solo", "solo"),
+            service("orfano", "assente"),
+            service("figlio", "orfano"),
+        ];
+        let (selected, excluded) = select(&services, 100);
+        assert_eq!(selected, [2, 1, 0]);
+        let expected = [3, 4, 5, 6, 7].map(|index| (index, Exclusion::Dependency));
+        assert_eq!(excluded, expected);
+        assert_eq!(select(&[], 0), (Vec::new(), Vec::new()));
+    }
+
+    #[test]
+    fn pages_are_limited() {
+        let services = [
+            Definition::new("a", 60),
+            Definition::new("b", u64::MAX),
+            Definition {
+                dependencies: "b",
+                ..Definition::new("c", 1)
+            },
+            Definition::new("d", 40),
+            Definition::new("e", 1),
+        ];
+        let (selected, excluded) = select(&services, 100);
+        assert_eq!(selected, [0, 3]);
+        let expected = [
+            (1, Exclusion::Memory),
+            (4, Exclusion::Memory),
+            (2, Exclusion::Dependency),
+        ];
+        assert_eq!(excluded, expected);
+    }
+}

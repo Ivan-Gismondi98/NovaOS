@@ -1,0 +1,15 @@
+[package]
+name = "nova-service-declaration"
+description = "Lettura dei servizi dichiarati sul disco"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-file-protocol = { path = "../../storage/nova-file-protocol" }
+nova-supervision = { path = "../nova-supervision" }
+
+[lints]
+workspace = true

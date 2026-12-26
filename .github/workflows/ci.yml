@@ -27,13 +27,13 @@ jobs:
       - name: Formattazione
         run: cargo fmt --all --check
       - name: Clippy
-        run: cargo clippy --workspace --exclude nova-kernel --exclude nova-uefi-app --exclude nova-rt --exclude nova-program --exclude nova-test-program --exclude nova-service-manager --exclude nova-driver --exclude nova-device-manager --exclude nova-random-driver --exclude nova-block-client --exclude nova-disk-driver --exclude nova-storage --exclude nova-volume-manager --exclude nova-system --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --exclude nova-kernel --exclude nova-uefi-app --exclude nova-rt --exclude nova-program --exclude nova-test-program --exclude nova-service-manager --exclude nova-service --exclude nova-audit --exclude nova-driver --exclude nova-device-manager --exclude nova-random-driver --exclude nova-block-client --exclude nova-disk-driver --exclude nova-storage --exclude nova-volume-manager --exclude nova-system --all-targets --locked -- -D warnings
       - name: Clippy, kernel e programmi
-        run: cargo clippy --package nova-kernel --package nova-rt --package nova-program --package nova-test-program --package nova-service-manager --package nova-driver --package nova-device-manager --package nova-random-driver --package nova-block-client --package nova-disk-driver --package nova-storage --package nova-volume-manager --package nova-system --target x86_64-unknown-none --locked -- -D warnings
+        run: cargo clippy --package nova-kernel --package nova-rt --package nova-program --package nova-test-program --package nova-service-manager --package nova-service --package nova-audit --package nova-driver --package nova-device-manager --package nova-random-driver --package nova-block-client --package nova-disk-driver --package nova-storage --package nova-volume-manager --package nova-system --target x86_64-unknown-none --locked -- -D warnings
       - name: Clippy, programma UEFI
         run: cargo clippy --package nova-uefi-app --target x86_64-unknown-uefi --locked -- -D warnings
       - name: Test
-        run: cargo test --workspace --exclude nova-kernel --exclude nova-uefi-app --exclude nova-rt --exclude nova-program --exclude nova-test-program --exclude nova-service-manager --exclude nova-driver --exclude nova-device-manager --exclude nova-random-driver --exclude nova-block-client --exclude nova-disk-driver --exclude nova-storage --exclude nova-volume-manager --exclude nova-system --locked
+        run: cargo test --workspace --exclude nova-kernel --exclude nova-uefi-app --exclude nova-rt --exclude nova-program --exclude nova-test-program --exclude nova-service-manager --exclude nova-service --exclude nova-audit --exclude nova-driver --exclude nova-device-manager --exclude nova-random-driver --exclude nova-block-client --exclude nova-disk-driver --exclude nova-storage --exclude nova-volume-manager --exclude nova-system --locked
 
   avvio:
     name: Avvio in QEMU
