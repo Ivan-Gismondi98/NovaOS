@@ -1,11 +1,15 @@
 [package]
 name = "nova-system-sounds"
-description = "Catalogo dei suoni di sistema di NOVA OS"
+description = "Regole dei suoni di sistema di NOVA OS"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
+
+[dependencies]
+nova-audio-protocol = { path = "../nova-audio-protocol" }
+nova-sound = { path = "../../drivers/nova-sound" }
 
 [lints]
 workspace = true
