@@ -206,11 +206,6 @@ pub fn set_timer(ticks: u32) {
     write(register::INITIAL_COUNT, ticks.max(1));
 }
 
-/// Annulla lo scatto programmato con [`set_timer`].
-pub fn stop_timer() {
-    write(register::INITIAL_COUNT, 0);
-}
-
 /// Misura la frequenza del timer, in hertz, rispetto a un contatore di frequenza nota.
 ///
 /// Dura circa 50 millisecondi e lascia il timer fermo.

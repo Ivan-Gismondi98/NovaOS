@@ -48,6 +48,8 @@ const NEVER: u64 = u64::MAX;
 static NEXT_DEADLINE: AtomicU64 = AtomicU64::new(NEVER);
 /// Fine del turno su ogni processore.
 static TURN_END: [AtomicU64; MAX_PROCESSORS] = [const { AtomicU64::new(NEVER) }; MAX_PROCESSORS];
+/// Scadenza per cui il timer di ogni processore è già programmato, o [`NEVER`].
+static ARMED: [AtomicU64; MAX_PROCESSORS] = [const { AtomicU64::new(NEVER) }; MAX_PROCESSORS];
 /// Frequenza del timer, uguale per tutti i processori.
 static TIMER_FREQUENCY: AtomicU64 = AtomicU64::new(0);
 /// Attesa massima del primo processore: l'orologio va letto prima che il contatore ricominci.
@@ -158,6 +160,9 @@ impl Time {
 }
 
 /// Programma il prossimo interrupt del timer sul processore corrente.
+///
+/// Se ne arriverà già uno prima, basta quello: lo riprogrammerà. Scrivere al controller a ogni cambio di thread
+/// costerebbe più del cambio stesso, soprattutto in una macchina virtuale.
 fn arm(processor: usize, now: u64) {
     let mut deadline = TURN_END[processor].load(Ordering::Relaxed);
     if processor == 0 {
@@ -165,10 +170,10 @@ fn arm(processor: usize, now: u64) {
             .min(NEXT_DEADLINE.load(Ordering::Relaxed))
             .min(now + LONGEST_WAIT.load(Ordering::Relaxed));
     }
-    if deadline == NEVER {
-        nova_hal::stop_timer();
+    if deadline >= ARMED[processor].load(Ordering::Relaxed) {
         return;
     }
+    ARMED[processor].store(deadline, Ordering::Relaxed);
     let ticks = nova_time::ticks(
         deadline.saturating_sub(now),
         TIMER_FREQUENCY.load(Ordering::Relaxed),
@@ -188,6 +193,7 @@ fn on_interrupt(interrupt: Interrupt) {
     match interrupt {
         Interrupt::Timer => {
             INTERRUPTS.fetch_add(1, Ordering::Relaxed);
+            ARMED[processor].store(NEVER, Ordering::Relaxed);
             if processor == 0 {
                 TIME.lock().expire();
             }
@@ -199,8 +205,12 @@ fn on_interrupt(interrupt: Interrupt) {
             }
         }
         Interrupt::Wake => {
-            // Prima il timer: il cambio di thread può ritornare molto dopo.
-            arm(processor, now_nanos());
+            // Prima il timer: il cambio di thread può ritornare molto dopo. Il motivo del risveglio può
+            // essere una scadenza vicina, che riguarda solo il primo processore.
+            let next = NEXT_DEADLINE.load(Ordering::Relaxed);
+            if processor == 0 && next < ARMED[processor].load(Ordering::Relaxed) {
+                arm(processor, now_nanos());
+            }
             threads::on_wake();
         }
         Interrupt::Device(index) => device::on_interrupt(index),

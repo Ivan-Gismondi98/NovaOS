@@ -4,7 +4,7 @@ Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare.
 
 | Componente | Versione | Origine | Modifiche |
 |---|---|---|---|
-| `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch), [`rsext4-0002`](patches/rsext4-0002-riuso-dei-blocchi.patch) e [`rsext4-0003`](patches/rsext4-0003-ordine-del-ripristino.patch); tolti esempi e test, che non servono alla compilazione |
+| `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch), [`rsext4-0002`](patches/rsext4-0002-riuso-dei-blocchi.patch), [`rsext4-0003`](patches/rsext4-0003-ordine-del-ripristino.patch) e [`rsext4-0004`](patches/rsext4-0004-chiusura.patch); tolti esempi e test, che non servono alla compilazione |
 | `hexyl` | 0.17.0 | [crates.io](https://crates.io/crates/hexyl/0.17.0), MIT OR Apache-2.0 | [`hexyl-0001`](patches/hexyl-0001-nova-os.patch); tolti esempi, prove e materiale della documentazione; librerie aggiornate |
 | `argon2` | 0.6.0 | [crates.io](https://crates.io/crates/argon2/0.6.0), MIT OR Apache-2.0 | [`argon2-0001`](patches/argon2-0001-senza-sse2.patch); tolti i test, che richiedono altre librerie |
 | `smoltcp` | 0.14.0 | [crates.io](https://crates.io/crates/smoltcp/0.14.0), 0BSD | [`smoltcp-0001`](patches/smoltcp-0001-numeri-imprevedibili.patch), [`smoltcp-0002`](patches/smoltcp-0002-messaggi-in-attesa.patch), [`smoltcp-0003`](patches/smoltcp-0003-indirizzi-ipv6.patch), [`smoltcp-0004`](patches/smoltcp-0004-questo-computer.patch), [`smoltcp-0005`](patches/smoltcp-0005-cavo-ricollegato.patch) e [`smoltcp-0006`](patches/smoltcp-0006-traduttori-ipv6.patch); tolti esempi, prove separate e misure |
@@ -28,7 +28,13 @@ La modifica rimanda il riuso alla conclusione, come fa Linux. Lo spazio risulta 
 
 Dopo aver completato le modifiche interrotte, la libreria svuotava il registro senza attendere che fossero permanenti sul disco. Uno spegnimento durante l'avvio poteva perderle. La modifica attende prima lo svuotamento del disco.
 
-Senza una delle due correzioni la prova `moved_directories_survive_interruptions` fallisce. Il 26 dicembre 2026 il ramo di sviluppo degli autori aveva ancora entrambi i difetti. Si potrebbero segnalare: lo decide il responsabile del progetto.
+Senza una di queste due correzioni la prova `moved_directories_survive_interruptions` fallisce. Il 26 dicembre 2026 il ramo di sviluppo degli autori aveva ancora entrambi i difetti. Si potrebbero segnalare: lo decide il responsabile del progetto.
+
+## `rsext4-0004`: ordine della chiusura
+
+Alla chiusura la libreria indicava che il registro non serviva più prima di aver riportato al loro posto le ultime modifiche. Un'interruzione in quel momento le faceva ignorare all'avvio successivo, anche se erano già permanenti nel registro. La modifica le riporta tutte, svuota il registro e solo dopo segna il disco come chiuso, come fa Linux.
+
+Senza, la prova `interrupted_closing_keeps_changes` fallisce. Lo stesso ordine errato resta nel passaggio a sola lettura di un disco in uso, che NOVA OS non adopera. Non è stato controllato se gli autori lo abbiano già corretto.
 
 ## `argon2-0001`: programmi senza registri vettoriali
 

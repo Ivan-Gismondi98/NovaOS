@@ -172,13 +172,22 @@ pub(crate) fn spawn_in_group(
     // Un puntatore a una closure occupa due registri: un secondo contenitore lo riduce a uno.
     let work = Box::new(work);
 
-    let mut threads = THREADS.lock();
-    let current = threads.scheduler.running(nova_hal::processor_index());
-    let group = current.and_then(|id| threads.scheduler.group(id));
-    let id = threads
-        .scheduler
-        .add(class, affinity, group, limits)
-        .map_err(|_| SpawnError::TooManyThreads)?;
+    let mut has_cleaned = false;
+    let (mut threads, id) = loop {
+        let mut threads = THREADS.lock();
+        let current = threads.scheduler.running(nova_hal::processor_index());
+        let group = current.and_then(|id| threads.scheduler.group(id));
+        if let Ok(id) = threads.scheduler.add(class, affinity, group, limits) {
+            break (threads, id);
+        }
+        if has_cleaned {
+            return Err(SpawnError::TooManyThreads);
+        }
+        // Chi libera i posti dei thread terminati può essere in ritardo, se i processori sono occupati.
+        drop(threads);
+        clean();
+        has_cleaned = true;
+    };
     let argument = Box::into_raw(work).addr();
     // SAFETY: lo stack è nuovo, allineato alla pagina e resta assegnato al thread fino alla fine.
     threads.contexts[id.slot()] =

@@ -26,8 +26,7 @@ pub use defenses::{
 pub use exceptions::{Exception, provoke};
 pub use interrupts::{
     ReferenceCounter, board_seconds, controller_id, device_message, enable_interrupts,
-    init_interrupts, interrupt_controller, measure_timer, set_timer, stop_timer,
-    wait_for_interrupt,
+    init_interrupts, interrupt_controller, measure_timer, set_timer, wait_for_interrupt,
 };
 pub use paging::{AddressSpace, activate_space, enable_protections};
 pub(crate) use processors::serve_requests;
@@ -166,8 +165,10 @@ pub fn disable_interrupts() -> bool {
 /// Ripristina lo stato restituito da [`disable_interrupts`].
 pub fn restore_interrupts(enabled: bool) {
     if enabled {
+        // Gli interrupt in attesa arrivano dopo l'istruzione che segue `sti`. Se è un ritorno, QEMU
+        // non li controlla: chi li disabilita di nuovo subito dopo potrebbe non riceverli mai.
         // SAFETY: gli interrupt erano già abilitati, quindi la loro gestione è pronta.
-        unsafe { asm!("sti", options(nostack)) };
+        unsafe { asm!("sti", "nop", options(nostack)) };
     }
 }
 

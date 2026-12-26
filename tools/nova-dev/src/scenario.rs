@@ -135,7 +135,12 @@ pub(crate) enum Processor {
 }
 
 impl Processor {
-    /// Valore dell'opzione `-cpu` di QEMU. L'emulazione non conosce i comandi contro l'esecuzione
+    /// Indica se la prova richiede un processore preciso, che quello reale potrebbe non essere.
+    pub(crate) fn is_specific(self) -> bool {
+        matches!(self, Self::ExposedIntel | Self::ExposedAmd)
+    }
+
+    /// Valore dell'opzione `-cpu` di QEMU in emulazione. L'emulazione non conosce i comandi contro l'esecuzione
     /// speculativa: con `x-force-features` li dichiara lo stesso, e ignora le scritture nei loro
     /// registri.
     pub(crate) fn model(self) -> Option<&'static str> {
@@ -1182,10 +1187,11 @@ pub(crate) const ALL: &[Scenario] = &[
         exit_code: KERNEL_SUCCESS,
         messages: &[
             "Argomenti e variabili ricevuti",
-            "Chiamata di Linux non supportata: clone",
             "Libreria standard di Linux utilizzabile",
             "Tempo e attese provati",
             "Memoria provata",
+            "File provati",
+            // Le righe del programma passano da un flusso: possono comparire dopo quelle del traduttore.
             "Chiamata di Linux non supportata: io_uring_setup (425)",
             "Chiamata di Linux non supportata: sconosciuta (5000)",
             "Richieste errate rifiutate",

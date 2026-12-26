@@ -1,5 +1,6 @@
 //! Memoria condivisa tra programmi e con i dispositivi.
 
+use core::arch::asm;
 use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicU32, Ordering};
 
@@ -114,17 +115,8 @@ impl Mapping {
     pub fn read(&self, offset: usize, target: &mut [u8]) {
         self.check(offset, target.len());
         let source = self.start.as_ptr().wrapping_add(offset);
-        let (words, rest) = target.as_chunks_mut::<8>();
-        let done = words.len() * 8;
-        for (index, word) in words.iter_mut().enumerate() {
-            // SAFETY: `check` garantisce i limiti e la memoria resta mappata finché esiste `self`.
-            let value = unsafe { source.add(index * 8).cast::<[u8; 8]>().read_volatile() };
-            *word = value;
-        }
-        for (index, byte) in rest.iter_mut().enumerate() {
-            // SAFETY: come sopra.
-            *byte = unsafe { source.add(done + index).read_volatile() };
-        }
+        // SAFETY: `check` garantisce i limiti e la memoria resta mappata finché esiste `self`.
+        unsafe { copy(source, target.as_mut_ptr(), target.len()) };
     }
 
     /// Copia dati nella memoria.
@@ -136,21 +128,31 @@ impl Mapping {
         assert!(self.write, "memoria condivisa in sola lettura");
         self.check(offset, source.len());
         let target = self.start.as_ptr().wrapping_add(offset);
-        let (words, rest) = source.as_chunks::<8>();
-        let done = words.len() * 8;
-        for (index, word) in words.iter().enumerate() {
-            // SAFETY: come in `read`; la memoria è scrivibile.
-            unsafe {
-                target
-                    .add(index * 8)
-                    .cast::<[u8; 8]>()
-                    .write_volatile(*word)
-            };
-        }
-        for (index, byte) in rest.iter().enumerate() {
-            // SAFETY: come sopra.
-            unsafe { target.add(done + index).write_volatile(*byte) };
-        }
+        // SAFETY: come in `read`; la memoria è scrivibile.
+        unsafe { copy(source.as_ptr(), target, source.len()) };
+    }
+}
+
+/// Copia memoria che un altro processo può modificare nello stesso momento: il risultato è allora un miscuglio
+/// dei due contenuti.
+///
+/// # Safety
+///
+/// `source` deve essere leggibile e `target` scrivibile per `length` byte, senza sovrapporsi.
+unsafe fn copy(source: *const u8, target: *mut u8, length: usize) {
+    // SAFETY: garantito da chi chiama. Per il compilatore è un'operazione unica e opaca, quindi una modifica
+    // contemporanea non rende indefinito il comportamento del programma.
+    unsafe {
+        asm!(
+            "rep movsq",
+            "mov ecx, {rest:e}",
+            "rep movsb",
+            rest = in(reg) length % 8,
+            inout("rcx") length / 8 => _,
+            inout("rsi") source => _,
+            inout("rdi") target => _,
+            options(nostack, preserves_flags)
+        );
     }
 }
 

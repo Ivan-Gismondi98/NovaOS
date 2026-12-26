@@ -705,22 +705,31 @@ impl Process {
         }
         let endpoint = self.endpoint(handle, Rights::SEND)?;
 
-        let end = time::now_nanos().saturating_add(nanoseconds);
-        let wait_for_room = || {
-            let left = match nanoseconds {
-                FOREVER => FOREVER,
-                _ => end.saturating_sub(time::now_nanos()),
+        let check_room = || {
+            if let Err(error) = self.endpoint(handle, Rights::SEND) {
+                return Some(Err(error));
+            }
+            match endpoint.has_room() {
+                Ok(true) => Some(Ok(())),
+                Ok(false) => None,
+                Err(error) => Some(Err(error.into())),
+            }
+        };
+        let mut end = None;
+        let mut wait_for_room = || {
+            // Di norma c'è già posto, e l'orologio non serve.
+            if let Some(result) = check_room() {
+                return result;
+            }
+            let left = match (nanoseconds, end) {
+                (FOREVER, _) => FOREVER,
+                (_, Some(end)) => u64::saturating_sub(end, time::now_nanos()),
+                (_, None) => {
+                    end = Some(time::now_nanos().saturating_add(nanoseconds));
+                    nanoseconds
+                }
             };
-            wait(&[endpoint.waiters()], left, || {
-                if let Err(error) = self.endpoint(handle, Rights::SEND) {
-                    return Some(Err(error));
-                }
-                match endpoint.has_room() {
-                    Ok(true) => Some(Ok(())),
-                    Ok(false) => None,
-                    Err(error) => Some(Err(error.into())),
-                }
-            })
+            wait(&[endpoint.waiters()], left, check_room)
         };
 
         // La memoria si riserva solo quando c'è posto nella coda.

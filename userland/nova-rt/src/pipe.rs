@@ -73,6 +73,16 @@ impl Writer {
     /// Attende che almeno un byte trovi posto e restituisce quanti ne ha scritti. Se nessuno può più
     /// leggerli l'errore è [`CallError::Closed`].
     pub fn write(&self, source: &[u8]) -> Result<usize, CallError> {
+        loop {
+            match self.try_write(source) {
+                Err(CallError::Busy) => wait(&[&self.0], None)?,
+                other => return other,
+            };
+        }
+    }
+
+    /// Come [`Self::write`], ma se non c'è posto restituisce [`CallError::Busy`].
+    pub fn try_write(&self, source: &[u8]) -> Result<usize, CallError> {
         if source.is_empty() {
             return Ok(0);
         }
@@ -81,13 +91,8 @@ impl Writer {
             source.as_ptr().addr() as u64,
             source.len() as u64,
         ];
-        loop {
-            // SAFETY: il kernel legge soltanto `source`.
-            match unsafe { call(Call::WritePipe as u64, arguments) } {
-                Ok(count) => return Ok(count as usize),
-                Err(CallError::Busy) => wait(&[&self.0], None)?,
-                Err(error) => return Err(error),
-            };
-        }
+        // SAFETY: il kernel legge soltanto `source`.
+        let count = unsafe { call(Call::WritePipe as u64, arguments) }?;
+        Ok(count as usize)
     }
 }

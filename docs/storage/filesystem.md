@@ -32,6 +32,7 @@ Su Linux, con dischi in memoria. `e2fsck`, lo strumento ufficiale di ext4, contr
 - 150 dischi danneggiati a caso: possono dare errori, non interrompere il programma.
 - 60 dischi con otto interruzioni ciascuno, mentre si creano, spostano ed eliminano cartelle, anche durante il ripristino precedente.
 - 90 spegnimenti in punti casuali, anche con cartelle grandi e a disco pieno. Le scritture non ancora svuotate si perdono in parte e in qualsiasi ordine.
+- Interruzioni in ogni momento della chiusura.
 
 Le prove falliscono se si ignora l'ordine degli svuotamenti o se si toglie una delle correzioni a `rsext4`.
 
