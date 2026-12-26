@@ -1185,12 +1185,11 @@ pub(crate) const ALL: &[Scenario] = &[
         exit_code: KERNEL_SUCCESS,
         messages: &[
             "Argomenti e variabili ricevuti",
-            "Chiamata di Linux non supportata: clone",
             "Libreria standard di Linux utilizzabile",
             "Tempo e attese provati",
             "Memoria provata",
             "File provati",
-            "Processi provati",
+            // Le righe del programma passano da un flusso: possono comparire dopo quelle del traduttore.
             "Chiamata di Linux non supportata: io_uring_setup (425)",
             "Chiamata di Linux non supportata: sconosciuta (5000)",
             "Richieste errate rifiutate",

@@ -143,8 +143,11 @@ pub unsafe fn copy_shared(source: *const u8, target: *mut u8, length: usize) {
     // modifica contemporanea non rende indefinito il comportamento del kernel.
     unsafe {
         asm!(
+            "rep movsq",
+            "mov ecx, {rest:e}",
             "rep movsb",
-            inout("rcx") length => _,
+            rest = in(reg) length % 8,
+            inout("rcx") length / 8 => _,
             inout("rsi") source => _,
             inout("rdi") target => _,
             options(nostack, preserves_flags)

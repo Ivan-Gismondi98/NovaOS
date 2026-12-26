@@ -135,6 +135,22 @@ expect_used = "warn"
 dbg_macro = "warn"
 todo = "warn"
 
+# Il kernel esegue questo codice a ogni cambio di programma. I controlli di `dev` restano attivi.
+[profile.dev.package.nova-hal]
+opt-level = 1
+
+[profile.dev.package.nova-kernel]
+opt-level = 1
+
+[profile.dev.package.nova-memory]
+opt-level = 1
+
+[profile.dev.package.nova-scheduler]
+opt-level = 1
+
+[profile.dev.package.nova-time]
+opt-level = 1
+
 # Senza ottimizzazioni il calcolo di una password richiede molti secondi.
 [profile.dev.package.argon2]
 opt-level = 3
@@ -156,6 +172,21 @@ opt-level = 3
 
 # Copiano e controllano molti dati.
 [profile.dev.package.nova-rt]
+opt-level = 3
+
+[profile.dev.package.rsext4]
+opt-level = 3
+
+[profile.dev.package.nova-filesystem]
+opt-level = 3
+
+[profile.dev.package.nova-file-server]
+opt-level = 3
+
+[profile.dev.package.nova-storage]
+opt-level = 3
+
+[profile.dev.package.nova-disk-driver]
 opt-level = 3
 
 [profile.dev.package.nova-system-image]
