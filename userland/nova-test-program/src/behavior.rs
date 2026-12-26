@@ -104,6 +104,10 @@ behaviors! {
     UseDisks,
     /// Usa file e cartelle di un disco tramite il servizio dei file.
     UseFiles,
+    /// Coordina molti thread dello stesso processo, anche con richieste errate.
+    UseThreads,
+    /// Termina nel modo indicato mentre altri thread lavorano e attendono.
+    EndWithThreads,
     /// Usa almeno i byte di stack indicati.
     UseStack,
     /// Driver con il difetto indicato.

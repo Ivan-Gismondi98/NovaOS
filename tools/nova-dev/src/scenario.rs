@@ -349,6 +349,23 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "thread-programmi",
+        description: "più thread nello stesso programma, coordinati e terminati insieme",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::None,
+        modern_cpu: false,
+        processors: 4,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Thread coordinati",
+            "Thread di un programma provati",
+            "Fine di programmi con più thread provata",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "messaggi",
         description: "handle, eventi e messaggi tra programmi",
         program: Program::Kernel,

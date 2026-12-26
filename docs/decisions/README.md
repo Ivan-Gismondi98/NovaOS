@@ -57,6 +57,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Trasferimenti dei dischi | Direttamente tra disco e memoria del client, fino a 1 MiB per richiesta. Approvata per delega, da rivedere | [0017](0017-trasferimenti-dei-dischi.md) |
 | Filesystem della prima versione | ext4 tramite `rsext4`, dietro un'interfaccia comune. Approvata per delega, da rivedere | [0018](0018-filesystem.md) |
 | File e permessi | Servizio isolato; ogni canale vale per una cartella, con diritti di lettura e scrittura. Approvata per delega, da rivedere | [0019](0019-servizio-dei-file.md) |
+| Thread dei programmi | Stack creati e protetti dal kernel, attese sul valore in memoria, fino a 32 per processo. Approvata per delega, da rivedere | [0020](0020-thread-dei-programmi.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata per delega, da rivedere | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
@@ -138,3 +139,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0017](0017-trasferimenti-dei-dischi.md) | Trasferimenti dei dischi | Approvata per delega, da rivedere |
 | [0018](0018-filesystem.md) | Filesystem della prima versione | Approvata per delega, da rivedere |
 | [0019](0019-servizio-dei-file.md) | Servizio dei file e permessi | Approvata per delega, da rivedere |
+| [0020](0020-thread-dei-programmi.md) | Thread dei programmi | Approvata per delega, da rivedere |

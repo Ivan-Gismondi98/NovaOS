@@ -102,6 +102,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `thread` | Creazione e fine dei thread, attese, suddivisione del tempo tra le classi |
 | `processo` | Programmi con memoria propria: avvio, fine, limite di memoria, chiusura forzata |
 | `isolamento` | Programmi ostili: ogni tentativo viene fermato e il resto continua |
+| `thread-programmi` | Più thread nello stesso programma, coordinati e terminati insieme in ogni modo possibile |
 | `messaggi` | Handle, eventi e canali tra programmi, anche errati, lenti o interrotti |
 | `condivisa` | Memoria condivisa tra programmi, diritti, richieste errate e usi vietati |
 | `servizi` | Programmi avviati da altri programmi, gestore dei servizi, riavvii e ricollegamenti |

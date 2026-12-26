@@ -45,9 +45,20 @@ Un programma chiama il kernel con `int 0x80`. **L'interfaccia è provvisoria**: 
 |---|---|
 | `Exit` | Termina il processo con un codice |
 | `Log` | Scrive nel registro del kernel fino a 256 byte di testo, senza caratteri di controllo |
+| `CreateThread`, `ExitThread`, `WaitAddress`, `WakeAddress`, `SetThreadPointer` | Vedere [Thread](#thread) |
 | `Yield`, `Sleep`, `Now` | Cede il processore, attende, legge il tempo dall'avvio |
 | `Map`, `Unmap` | Aggiunge e restituisce memoria |
 | Le altre | Handle, eventi e canali: vedere [Handle e messaggi](messaggi.md). Avvio di programmi: vedere [Gestore dei servizi](../services/gestore-dei-servizi.md). Uso dei dispositivi: vedere [Dispositivi](dispositivi.md) |
+
+## Thread
+
+Un programma parte con un thread e può averne fino a 32, che condividono memoria e handle. Le scelte e i motivi sono nella [decisione 0020](../decisions/0020-thread-dei-programmi.md).
+
+- **Lo stack lo crea il kernel**, sotto resta una pagina assente e nessuno può toglierlo prima della fine del thread.
+- **La fine si attende** con l'handle restituito all'avvio.
+- **Le attese tra thread** usano un valore in memoria: `WaitAddress` attende solo se contiene ancora quanto previsto, `WakeAddress` risveglia. Così un cambiamento appena prima dell'attesa non va perso.
+- **I dati propri di un thread** si raggiungono con il registro `fs`, che il kernel ripristina a ogni ripresa.
+- `Exit` e ogni errore terminano tutto il processo. `ExitThread` termina solo il thread; con l'ultimo finisce il processo.
 
 ## Fine di un processo
 
@@ -62,16 +73,18 @@ Su Linux: lettura dei programmi, anche malformati, spazi di indirizzamento e cod
 In QEMU:
 
 - `processo`: 200 programmi con memoria propria, avvii interrotti dal limite di memoria, 38 programmi fermati a forza; alla fine la memoria libera è quella iniziale;
-- `isolamento`: ogni riga della tabella iniziale, mentre un altro processo resta attivo e deve ritrovare i propri dati.
+- `isolamento`: ogni riga della tabella iniziale, mentre un altro processo resta attivo e deve ritrovare i propri dati;
+- `thread-programmi`: thread che si coordinano mentre la memoria cambia, limiti, richieste errate e processi che terminano mentre altri thread lavorano, attendono o leggono una pagina appena tolta.
 
-Entrambe riescono anche con il kernel ottimizzato e con 1 e 8 processori. Lasciando apposta un difetto, la prova fallisce: puntatori non controllati, istruzioni vettoriali permesse, flag del programma lasciati attivi nel kernel, pagine non restituite.
+Le prime due riescono anche con il kernel ottimizzato e con 1 e 8 processori. Lasciando apposta un difetto, la prova fallisce: puntatori non controllati, istruzioni vettoriali permesse, flag del programma lasciati attivi nel kernel, pagine non restituite.
 
 QEMU 8.2 senza KVM segnala un errore di pagina, e non di protezione generale, quando un programma legge un indirizzo non rappresentabile. Le prove accettano entrambi.
 
 ## Limiti attuali
 
 - **Nessuna difesa dagli attacchi basati sull'esecuzione speculativa**, come Meltdown e Spectre: la memoria del kernel resta mappata, anche se vietata, durante l'esecuzione dei programmi. Va affrontato prima di eseguire programmi non fidati.
-- Un solo thread per processo.
+- Un risveglio può riguardare più thread del necessario: con molta contesa costa tempo, non correttezza.
+- I thread non condividono un limite di tempo: chi ne ha di più ottiene più processore.
 - Nessuna istruzione in virgola mobile o vettoriale nei programmi.
 - Gli indirizzi casuali dipendono dal processore: senza un generatore proprio si usa il contatore dei cicli, meno imprevedibile.
 - Una richiesta di molta memoria tiene occupato il blocco del processo e ritarda gli interrupt di quel processore.

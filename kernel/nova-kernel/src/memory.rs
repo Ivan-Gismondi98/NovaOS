@@ -13,7 +13,7 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ops::Range;
-use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use core::{mem, ptr, slice};
 
 use nova_boot_protocol::{BootInfo, PhysRange, RegionKind};
@@ -426,11 +426,15 @@ pub(crate) struct UserSpace {
     pages: usize,
     /// Assente dopo [`Self::clear`], così le pagine tornano subito a chi le ha cedute.
     budget: Option<Arc<Budget>>,
-    /// Parti del processo che appartengono a qualcun altro.
+    /// Parti che il processo non può togliere una pagina alla volta.
     mappings: Vec<Mapping>,
+    /// Il processo ha, o ha avuto, più di un thread: altri processori possono conservarne le
+    /// traduzioni.
+    threaded: bool,
 }
 
-/// Parte di un processo che non gli appartiene: le sue pagine non tornano al kernel insieme alle altre.
+/// Parte di un processo con regole proprie. Le sue pagine, tranne quelle degli stack, appartengono a
+/// qualcun altro e non tornano al kernel insieme alle altre.
 struct Mapping {
     range: Range<u64>,
     owner: Owner,
@@ -445,6 +449,8 @@ pub(crate) enum Owner {
     Memory {
         _memory: Arc<SharedMemory>,
     },
+    /// Stack di un thread, preceduto da una pagina assente.
+    Stack,
 }
 
 /// Pagine contigue, che un processo può condividere. Tornano libere quando il valore viene eliminato:
@@ -473,6 +479,18 @@ impl Drop for ContiguousPages {
                 memory.release(self.start + page * PAGE_SIZE);
             }
         });
+        self.budget.give_back(self.pages);
+    }
+}
+
+/// Pagine contate a un processo finché il valore esiste.
+pub(crate) struct Reserved {
+    budget: Arc<Budget>,
+    pages: usize,
+}
+
+impl Drop for Reserved {
+    fn drop(&mut self) {
         self.budget.give_back(self.pages);
     }
 }
@@ -537,7 +555,10 @@ impl Tables for TablePages {
 
 /// Fine degli indirizzi utilizzabili dai programmi. L'ultima pagina resta libera: alcuni processori
 /// gestiscono male un'istruzione che termina esattamente al confine.
-const USER_END: u64 = 0x7fff_ffff_f000;
+pub(crate) const USER_END: u64 = 0x7fff_ffff_f000;
+
+/// L'elenco sta nella memoria del kernel, che un processo non deve poter esaurire.
+const MAX_MAPPINGS: usize = 64;
 
 impl UserSpace {
     /// `area` è riservata a [`Self::add`].
@@ -560,6 +581,7 @@ impl UserSpace {
             pages,
             budget: Some(budget),
             mappings: Vec::new(),
+            threaded: false,
         })
     }
 
@@ -631,19 +653,33 @@ impl UserSpace {
 
     /// Rimuove pagine sicuramente mappate con [`Self::map`].
     fn unmap(&mut self, start: u64, length: u64) {
+        const BATCH: usize = 64;
         let Some(space) = &mut self.space else {
             return;
         };
-        with(|memory| {
-            for address in (start..start + length).step_by(PAGE_SIZE as usize) {
-                // SAFETY: il processo ha un solo thread, che sta eseguendo questa funzione o non è
-                // ancora partito: nessun altro processore ha traduzioni di questo spazio.
-                match unsafe { space.unmap(address) } {
-                    Ok(frame) => memory.release(frame),
+        let mut frames = [0; BATCH];
+        let mut address = start;
+        while address < start + length {
+            let remaining = (start + length - address) / PAGE_SIZE;
+            let count = BATCH.min(remaining as usize);
+            for frame in &mut frames[..count] {
+                // SAFETY: le pagine tornano libere solo dopo che nessun processore può più usarle. Un
+                // altro thread del programma che vi accede riceve un errore.
+                *frame = match unsafe { space.unmap(address) } {
+                    Ok(frame) => frame,
                     Err(error) => panic!("pagina utente {address:#x} non rimossa: {error:?}"),
-                }
+                };
+                address += PAGE_SIZE;
             }
-        });
+            if self.threaded {
+                nova_hal::flush_all_processors();
+            }
+            with(|memory| {
+                frames[..count]
+                    .iter()
+                    .for_each(|frame| memory.release(*frame))
+            });
+        }
         let pages = (length / PAGE_SIZE) as usize;
         self.pages -= pages;
         if let Some(budget) = &self.budget {
@@ -694,6 +730,48 @@ impl UserSpace {
         self.ranges.free(start, length)?;
         self.unmap(start, length);
         Ok(())
+    }
+
+    /// Aggiunge lo stack di un nuovo thread e ne restituisce la fine. Sotto resta una pagina assente:
+    /// esaurirlo provoca un errore.
+    pub(crate) fn add_stack(&mut self, length: u64) -> Result<u64, MemoryError> {
+        if self.mappings.len() == MAX_MAPPINGS {
+            return Err(MemoryError::OutOfFrames);
+        }
+        self.threaded = true;
+        let start = self.ranges.allocate(PAGE_SIZE + length)?;
+        let end = start + PAGE_SIZE + length;
+        if let Err(error) = self.map(start + PAGE_SIZE, length, Access::READ_WRITE) {
+            self.ranges.free(start, PAGE_SIZE + length)?;
+            return Err(error);
+        }
+        self.mappings.push(Mapping {
+            range: start..end,
+            owner: Owner::Stack,
+        });
+        Ok(end)
+    }
+
+    /// Toglie lo stack che termina a `end`, ottenuto con [`Self::add_stack`].
+    pub(crate) fn remove_stack(&mut self, end: u64) -> Result<(), MemoryError> {
+        let index = self
+            .mappings
+            .iter()
+            .position(|mapping| mapping.range.end == end && matches!(mapping.owner, Owner::Stack));
+        let index = index.ok_or(MemoryError::Range(RangeError::Invalid))?;
+        let Range { start, end } = self.mappings.swap_remove(index).range;
+        self.unmap(start + PAGE_SIZE, end - start - PAGE_SIZE);
+        self.ranges.free(start, end - start)?;
+        Ok(())
+    }
+
+    /// Pagine che il kernel usa per conto del processo.
+    pub(crate) fn reserve(&self, pages: usize) -> Option<Reserved> {
+        let budget = self.budget.as_ref()?;
+        budget.take(pages).then(|| Reserved {
+            budget: Arc::clone(budget),
+            pages,
+        })
     }
 
     /// Mappa i registri di un dispositivo, tranne le pagine in `reserved`.
@@ -790,8 +868,6 @@ impl UserSpace {
         reserved: Range<u64>,
         access: Access,
     ) -> Result<u64, MemoryError> {
-        /// L'elenco sta nella memoria del kernel, che un processo non deve poter esaurire.
-        const MAX_MAPPINGS: usize = 64;
         if self.mappings.len() == MAX_MAPPINGS {
             return Err(MemoryError::OutOfFrames);
         }
@@ -844,6 +920,9 @@ impl UserSpace {
             // loro proprietario.
             let _ = unsafe { space.unmap(address) };
         }
+        if self.threaded {
+            nova_hal::flush_all_processors();
+        }
     }
 
     /// Indirizzo fisico e permessi di memoria normale del processo. Sono esclusi i registri dei
@@ -870,12 +949,22 @@ impl UserSpace {
         while done < target.len() {
             let (source, available) = self.page_part(start, done, false)?;
             let count = available.min(target.len() - done);
-            // SAFETY: `page_part` indica RAM del processo, visibile dalla mappa diretta. L'unico
-            // thread del processo è fermo in questa chiamata, quindi nessuno la modifica.
-            unsafe { ptr::copy_nonoverlapping(source, target[done..].as_mut_ptr(), count) };
+            // SAFETY: `page_part` indica RAM del processo, visibile dalla mappa diretta, che resta sua
+            // finché dura il prestito di `self`. Un altro suo thread la può modificare.
+            unsafe { nova_hal::copy_shared(source, target[done..].as_mut_ptr(), count) };
             done += count;
         }
         Ok(())
+    }
+
+    /// Valore di 32 bit che altri thread possono modificare. L'indirizzo deve essere multiplo di 4.
+    pub(crate) fn read_atomic(&self, address: u64) -> Result<u32, MemoryError> {
+        if !address.is_multiple_of(4) {
+            return Err(MemoryError::Map(MapError::Address));
+        }
+        let (source, _) = self.page_part(address, 0, false)?;
+        // SAFETY: come in `read`. Un indirizzo allineato non attraversa due pagine.
+        Ok(unsafe { AtomicU32::from_ptr(source.cast()) }.load(Ordering::SeqCst))
     }
 
     /// Controlla che il processo possa leggere e scrivere tutta la memoria indicata.
@@ -900,8 +989,8 @@ impl UserSpace {
         while done < source.len() {
             let (target, available) = self.page_part(start, done, false)?;
             let count = available.min(source.len() - done);
-            // SAFETY: come in `read`; il riferimento esclusivo impedisce altri accessi.
-            unsafe { ptr::copy_nonoverlapping(source[done..].as_ptr(), target, count) };
+            // SAFETY: come in `read`.
+            unsafe { nova_hal::copy_shared(source[done..].as_ptr(), target, count) };
             done += count;
         }
         Ok(())
@@ -937,11 +1026,14 @@ impl UserSpace {
     pub(crate) fn clear(&mut self) -> Vec<Owner> {
         let mappings = mem::take(&mut self.mappings);
         for mapping in &mappings {
-            self.unmap_shared_pages(&mapping.range);
+            // Le pagine degli stack tornano libere con le altre del processo.
+            if !matches!(mapping.owner, Owner::Stack) {
+                self.unmap_shared_pages(&mapping.range);
+            }
         }
         if let Some(space) = self.space.take() {
-            // SAFETY: il programma è terminato o mai partito, e il suo thread è tornato allo spazio del kernel,
-            // come ogni processore che lo aveva eseguito. Le pagine appartengono solo a questo
+            // SAFETY: il programma è terminato o mai partito, e i suoi thread sono tornati allo spazio
+            // del kernel, come ogni processore che li aveva eseguiti. Le pagine appartengono solo a questo
             // spazio.
             with(|memory| unsafe { space.destroy(&mut |frame| memory.release(frame)) });
             if let Some(budget) = self.budget.take() {

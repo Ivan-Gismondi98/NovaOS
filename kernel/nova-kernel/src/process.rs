@@ -4,8 +4,9 @@
 //! un programma si controlla, e un suo errore termina solo lui.
 
 use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::mem;
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use nova_abi::{DEFAULT_STACK_PAGES, Outcome};
 use nova_capability::{CapabilityError, HandleTable};
@@ -14,7 +15,7 @@ use nova_hal::{Access, Exception, Lock, PAGE_SIZE};
 use nova_scheduler::{Affinity, Class, ThreadId};
 
 use crate::memory::{Budget, MemoryError, UserSpace};
-use crate::object::{Account, Capability, Charge, Object};
+use crate::object::{Account, Capability, Charge, Object, ThreadEnd};
 use crate::threads::{self, SpawnError};
 use crate::wait::{Waiters, wait_for};
 
@@ -36,7 +37,12 @@ pub(crate) struct Process {
     area_start: u64,
     handles: Lock<HandleTable<Object>>,
     account: Arc<Account>,
-    thread: Lock<Option<ThreadId>>,
+    /// Thread partiti e non ancora finiti.
+    threads: Lock<Vec<ThreadId>>,
+    /// Come sopra, più quelli che stanno per partire.
+    thread_count: AtomicUsize,
+    /// Attese su un indirizzo, divise secondo l'indirizzo.
+    addresses: [AddressWaiters; ADDRESS_GROUPS],
     kill_requested: AtomicBool,
     outcome: Lock<Option<Outcome>>,
     /// Vero quando memoria e handle sono stati restituiti.
@@ -44,6 +50,17 @@ pub(crate) struct Process {
     /// Thread che attendono la fine.
     waiters: Waiters,
     _charge: Charge,
+}
+
+const MAX_PROCESS_THREADS: usize = 32;
+const ADDRESS_GROUPS: usize = 16;
+
+/// Thread in attesa a uno degli indirizzi di un gruppo. Un risveglio li riguarda tutti: chi non era
+/// atteso ricontrolla il proprio valore.
+struct AddressWaiters {
+    /// Aumenta a ogni risveglio.
+    round: AtomicU32,
+    waiters: Waiters,
 }
 
 /// Risorse e argomenti di un nuovo processo.
@@ -125,7 +142,14 @@ pub(crate) fn launch(image: Image, launch: Launch) -> Result<Arc<Process>, Proce
         area_start: image.area_start,
         handles: Lock::new(handles),
         account: Account::new(),
-        thread: Lock::new(None),
+        threads: Lock::new(Vec::with_capacity(1)),
+        thread_count: AtomicUsize::new(1),
+        addresses: [const {
+            AddressWaiters {
+                round: AtomicU32::new(0),
+                waiters: Waiters::new(),
+            }
+        }; ADDRESS_GROUPS],
         kill_requested: AtomicBool::new(false),
         outcome: Lock::new(None),
         ended: AtomicBool::new(false),
@@ -133,16 +157,16 @@ pub(crate) fn launch(image: Image, launch: Launch) -> Result<Arc<Process>, Proce
     });
     let running = Arc::clone(&process);
     let [first, second] = launch.arguments;
-    let thread = threads::spawn(launch.class, Affinity::ANY, move || {
+    threads::spawn(launch.class, Affinity::ANY, move || {
+        running.add_current_thread();
         // SAFETY: il punto di ingresso è in un segmento eseguibile e lo stack è appena stato
         // mappato, entrambi nella memoria utente del processo.
         unsafe {
             threads::run_program(&running, image.entry, image.stack, [first, second, handle])
         };
-        running.release();
+        running.remove_current_thread();
     })
     .map_err(ProcessError::Thread)?;
-    *process.thread.lock() = Some(thread.id());
     Ok(process)
 }
 
@@ -157,9 +181,88 @@ impl Process {
         self.space.lock().root()
     }
 
+    /// Stabilisce l'esito e ferma tutti i thread.
     fn finish(&self, outcome: Outcome) {
         // Conta il primo esito.
         self.outcome.lock().get_or_insert(outcome);
+        self.kill();
+    }
+
+    fn add_current_thread(&self) {
+        // Se il processo si sta già fermando, il thread lo scopre alla prima attesa o al primo
+        // interrupt.
+        self.threads.lock().push(threads::current());
+    }
+
+    /// Il thread non esegue più il programma. L'ultimo libera le risorse del processo.
+    fn remove_current_thread(&self) {
+        let current = threads::current();
+        self.threads.lock().retain(|thread| *thread != current);
+        if self.thread_count.fetch_sub(1, Ordering::AcqRel) == 1 {
+            // Se tutti i thread sono finiti da soli il programma è riuscito.
+            self.outcome.lock().get_or_insert(Outcome::Exited(0));
+            self.release();
+        }
+    }
+
+    /// Avvia un altro thread del programma corrente.
+    fn start_thread(
+        self: &Arc<Self>,
+        entry: u64,
+        arguments: [u64; 2],
+        stack_size: u64,
+        end: Arc<ThreadEnd>,
+    ) -> Result<(), MemoryError> {
+        self.thread_count
+            .try_update(Ordering::AcqRel, Ordering::Relaxed, |count| {
+                (count < MAX_PROCESS_THREADS).then_some(count + 1)
+            })
+            .map_err(|_| MemoryError::OutOfFrames)?;
+        let result = self.spawn_thread(entry, arguments, stack_size, end);
+        if result.is_err() {
+            // Non è mai l'ultimo: sta eseguendo chi ha chiamato.
+            self.thread_count.fetch_sub(1, Ordering::AcqRel);
+        }
+        result
+    }
+
+    fn spawn_thread(
+        self: &Arc<Self>,
+        entry: u64,
+        arguments: [u64; 2],
+        stack_size: u64,
+        end: Arc<ThreadEnd>,
+    ) -> Result<(), MemoryError> {
+        let (reserved, stack) = {
+            let mut space = self.space.lock();
+            let pages = (threads::STACK_SIZE / PAGE_SIZE) as usize;
+            let reserved = space.reserve(pages).ok_or(MemoryError::OutOfFrames)?;
+            (reserved, space.add_stack(stack_size)?)
+        };
+        let running = Arc::clone(self);
+        let result = threads::spawn(self.class, Affinity::ANY, move || {
+            running.add_current_thread();
+            let [first, second] = arguments;
+            // SAFETY: chi chiama ha controllato che `entry` sia nella memoria utente, e lo stack è
+            // appena stato mappato.
+            unsafe { threads::run_program(&running, entry, stack, [first, second, 0]) };
+            // Assente solo se il processo ha già restituito tutto.
+            let _ = running.space.lock().remove_stack(stack);
+            drop(reserved);
+            end.set();
+            drop(end);
+            running.remove_current_thread();
+        });
+        if result.is_err() {
+            self.space.lock().remove_stack(stack)?;
+            return Err(MemoryError::OutOfFrames);
+        }
+        Ok(())
+    }
+
+    fn address_waiters(&self, address: u64) -> &AddressWaiters {
+        // Le strutture vicine non devono finire tutte nello stesso gruppo.
+        &self.addresses[(address >> 2 ^ address >> 6) as usize % ADDRESS_GROUPS]
     }
 
     /// Restituisce memoria e handle, che altri processi possono attendere.
@@ -181,10 +284,10 @@ impl Process {
     /// Chiede di fermare il processo. Succede al più tardi al prossimo interrupt del timer.
     pub(crate) fn kill(&self) {
         self.kill_requested.store(true, Ordering::Release);
-        let thread = *self.thread.lock();
-        if let Some(thread) = thread {
-            threads::unpark(thread);
-        }
+        self.threads
+            .lock()
+            .iter()
+            .for_each(|thread| threads::unpark(*thread));
     }
 
     /// Attende la fine del processo.
@@ -224,7 +327,7 @@ fn finish_current(outcome: Outcome) -> ! {
 
 /// Chiamata prima di ogni ritorno a un programma, con gli interrupt disabilitati.
 fn on_return() {
-    if threads::with_current_program(Process::is_stopping) {
+    if threads::with_current_program(|process| process.is_stopping()) {
         finish_current(Outcome::Stopped);
     }
 }

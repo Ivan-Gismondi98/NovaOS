@@ -53,7 +53,7 @@ pub(crate) fn simple(number: Call, first: u64, second: u64) -> Result<u64, CallE
     unsafe { call(number as u64, [first, second, 0]) }
 }
 
-fn nanoseconds(timeout: Option<Duration>) -> u64 {
+pub(crate) fn nanoseconds(timeout: Option<Duration>) -> u64 {
     timeout.map_or(FOREVER, |timeout| {
         u64::try_from(timeout.as_nanos()).unwrap_or(FOREVER)
     })

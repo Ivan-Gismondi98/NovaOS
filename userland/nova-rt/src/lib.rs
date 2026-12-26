@@ -16,6 +16,7 @@ pub mod heap;
 pub mod ipc;
 pub mod memory;
 pub mod process;
+pub mod thread;
 
 pub use nova_abi::{Call, CallError, MAX_HANDLES, MAX_LOG, Rights};
 

@@ -9,6 +9,7 @@ use core::mem;
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
+use super::registers;
 use super::segments::{self, USER_CODE_SELECTOR, USER_DATA_SELECTOR};
 use super::{Context, disable_interrupts};
 
@@ -56,12 +57,13 @@ pub(super) fn before_return() {
 }
 
 /// Prepara il processore corrente a interrompere il programma del thread che sta per riprendere.
+/// `thread_pointer` è l'indirizzo dei dati del thread, vedere [`set_thread_pointer`].
 ///
 /// # Safety
 ///
 /// `saved` deve venire dalla chiamata a [`run_user`] di quel thread, ancora in corso. Gli interrupt
 /// devono essere disabilitati.
-pub unsafe fn set_user_stack(saved: &Context) {
+pub unsafe fn set_user_stack(saved: &Context, thread_pointer: u64) {
     // SAFETY: sotto il punto salvato lo stack del thread è libero mentre il programma è in
     // esecuzione. A 64 bit i registri di segmento azzerati non servono né al kernel né ai
     // programmi, che possono però modificarli: così un programma non trova i valori di un altro.
@@ -76,6 +78,42 @@ pub unsafe fn set_user_stack(saved: &Context) {
             options(nostack, preserves_flags)
         );
     }
+    set_thread_pointer(thread_pointer);
+}
+
+/// Primo indirizzo che un programma non può usare.
+const USER_END: u64 = 1 << 47;
+
+/// Stabilisce sul processore corrente la base di `fs`, che i programmi usano per i dati di ogni thread.
+///
+/// # Panics
+///
+/// Se l'indirizzo non appartiene alla metà inferiore.
+pub fn set_thread_pointer(address: u64) {
+    const FS_BASE: u32 = 0xc000_0100;
+    assert!(address < USER_END, "puntatore del thread non valido");
+    // SAFETY: il registro esiste in ogni processore a 64 bit e il kernel non usa `fs`.
+    unsafe { registers::write(FS_BASE, address) };
+}
+
+/// Copia memoria che un programma può modificare nello stesso momento: il risultato è allora un
+/// miscuglio dei due contenuti.
+///
+/// # Safety
+///
+/// `source` deve essere leggibile e `target` scrivibile per `length` byte, senza sovrapporsi.
+pub unsafe fn copy_shared(source: *const u8, target: *mut u8, length: usize) {
+    // SAFETY: garantito da chi chiama. Per il compilatore è un'operazione unica e opaca, quindi una
+    // modifica contemporanea non rende indefinito il comportamento del kernel.
+    unsafe {
+        asm!(
+            "rep movsb",
+            inout("rcx") length => _,
+            inout("rsi") source => _,
+            inout("rdi") target => _,
+            options(nostack, preserves_flags)
+        );
+    }
 }
 
 /// Esegue un programma dall'indirizzo `entry`, con lo stack indicato. I primi tre argomenti
@@ -86,8 +124,8 @@ pub unsafe fn set_user_stack(saved: &Context) {
 ///
 /// Gli interrupt devono essere disabilitati e lo spazio di indirizzamento del programma attivo.
 /// `entry` e `stack` devono appartenere alla metà inferiore. `saved` deve restare valido e
-/// riservato a questa chiamata; il kernel deve usarlo in [`set_user_stack`] a ogni ripresa del
-/// thread.
+/// riservato a questa chiamata; il kernel deve usarlo in [`set_user_stack`] prima di questa
+/// chiamata e a ogni ripresa del thread.
 pub unsafe fn run_user(saved: *mut Context, entry: u64, stack: u64, arguments: [u64; 3]) {
     // SAFETY: garantito da chi chiama. `enter` salva il punto di ritorno, poi `prepare` lo indica al
     // processore prima del passaggio.
@@ -97,7 +135,7 @@ pub unsafe fn run_user(saved: *mut Context, entry: u64, stack: u64, arguments: [
 extern "C" fn prepare(saved: &Context) {
     // SAFETY: chiamata da `enter`, con gli interrupt disabilitati e il punto appena salvato. Lo
     // stack usato da questa funzione è già libero quando il programma parte.
-    unsafe { set_user_stack(saved) };
+    unsafe { segments::set_interrupt_stack(saved.stack_pointer()) };
 }
 
 /// Salva i registri come [`super::switch_context`], poi passa al livello di privilegio 3.
