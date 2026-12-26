@@ -92,6 +92,20 @@ pub fn random_address_bits() -> u64 {
     value ^ value >> 31
 }
 
+/// Porta dalla cache alla memoria ciò che contiene l'intervallo, per i dispositivi che leggono solo
+/// quella. Al ritorno le scritture precedenti sono concluse.
+pub fn write_back(start: *const u8, length: usize) {
+    const LINE: usize = 64;
+    let first = start.addr() & !(LINE - 1);
+    for line in (first..start.addr() + length).step_by(LINE) {
+        // SAFETY: l'istruzione, presente su ogni processore a 64 bit, non cambia il contenuto della
+        // memoria. Un indirizzo non mappato causa un'eccezione, non un accesso indebito.
+        unsafe { core::arch::x86_64::_mm_clflush(line as *const u8) };
+    }
+    // SAFETY: come sopra: ordina soltanto gli accessi.
+    unsafe { core::arch::x86_64::_mm_mfence() };
+}
+
 /// Prepara un processore avviato con [`start_processor`] e lo dichiara attivo.
 ///
 /// # Safety

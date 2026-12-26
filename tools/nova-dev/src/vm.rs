@@ -8,7 +8,7 @@ use std::{env, fs, io, process, thread};
 
 use crate::Error;
 use crate::cli::VmOptions;
-use crate::scenario::Scenario;
+use crate::scenario::{Devices, Scenario};
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
 /// Percorsi del pacchetto `ovmf` di Ubuntu 24.04.
@@ -205,19 +205,20 @@ fn qemu_args(
             // La scheda grafica esiste, ma nessuna finestra ne mostra il contenuto.
             args.extend(["-device", "VGA"].map(OsString::from));
         }
-        if scenario.devices {
+        if scenario.devices != Devices::None {
+            let mut generator = "virtio-rng-pci,disable-legacy=on".to_owned();
+            if scenario.devices == Devices::Isolated {
+                // Va indicata prima dei dispositivi che controlla. Senza l'altra opzione i
+                // dispositivi virtuali la ignorano.
+                args.extend(["-device", "intel-iommu,intremap=on"].map(OsString::from));
+                generator.push_str(",iommu_platform=on");
+            }
             // Solo dietro una porta PCI Express il dispositivo offre il ripristino.
-            args.extend(
-                [
-                    "-device",
-                    "pcie-root-port,id=port0,chassis=1",
-                    "-device",
-                    "virtio-rng-pci,bus=port0",
-                    "-device",
-                    "virtio-rng-pci,disable-legacy=on,bus=pcie.0",
-                ]
-                .map(OsString::from),
-            );
+            args.extend(["-device", "pcie-root-port,id=port0,chassis=1"].map(OsString::from));
+            for bus in ["port0", "pcie.0"] {
+                args.push("-device".into());
+                args.push(format!("{generator},bus={bus}").into());
+            }
         }
         args.push("-smp".into());
         args.push(scenario.processors.to_string().into());

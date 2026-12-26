@@ -51,6 +51,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Avvio di programmi e servizi | Avvio diretto con risorse esplicite, gestore senza privilegi, riavvii limitati. Approvata per delega, da rivedere | [0011](0011-avvio-e-servizi.md) |
 | Dispositivi e driver | Primi driver in programmi isolati, uso esclusivo, ripristino a fine uso, VirtIO. Approvata per delega, da rivedere | [0012](0012-dispositivi-e-driver.md) |
 | Gestore dei dispositivi | Programma senza privilegi; dichiarazione dei driver con soli campi verificati; controlli periodici e riavvii limitati. Approvata per delega, da rivedere | [0013](0013-gestore-dei-dispositivi.md) |
+| Isolamento dai dispositivi | Intel VT-d: ogni dispositivo raggiunge solo la memoria del proprio driver; se l'unità manca il kernel lo segnala. Approvata per delega, da rivedere | [0014](0014-isolamento-dei-dispositivi.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata per delega, da rivedere | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
@@ -126,3 +127,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0011](0011-avvio-e-servizi.md) | Avvio di programmi e gestore dei servizi | Approvata per delega, da rivedere |
 | [0012](0012-dispositivi-e-driver.md) | Dispositivi e driver | Approvata per delega, da rivedere |
 | [0013](0013-gestore-dei-dispositivi.md) | Gestore dei dispositivi e dichiarazione dei driver | Approvata per delega, da rivedere |
+| [0014](0014-isolamento-dei-dispositivi.md) | Isolamento della memoria dai dispositivi | Approvata per delega, da rivedere |

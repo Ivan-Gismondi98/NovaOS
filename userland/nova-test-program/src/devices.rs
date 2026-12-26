@@ -228,6 +228,18 @@ pub(crate) fn reach_interrupt_table(handle: u64) {
     read(registers.as_ptr().addr());
 }
 
+/// Il dispositivo non deve riuscire a scrivere a `address`. Lo controlla il kernel.
+pub(crate) fn reach_other_memory(handle: u64, address: u64) {
+    let control = ok(device(handle).open());
+    let mut generator = Generator::start(&control);
+    generator.request(64);
+    generator.complete();
+    generator.buffer.address = address;
+    generator.request(64);
+    // Il dispositivo può dichiarare conclusa la richiesta: gli accessi vietati si perdono.
+    let _ = wait(&[&generator.interrupt.0], Some(Duration::from_millis(200)));
+}
+
 /// Il dispositivo è stato lasciato in uno stato incerto: non deve più essere concesso.
 pub(crate) fn find_lost(handle: u64) {
     expect(device(handle).open(), CallError::Closed);

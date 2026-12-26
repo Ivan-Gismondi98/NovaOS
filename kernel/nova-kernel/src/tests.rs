@@ -12,17 +12,18 @@ use nova_boot_protocol::BootInfo;
 use nova_hal::{Access, Fault, Lock, Outcome, PAGE_SIZE};
 use nova_scheduler::{Affinity, Class};
 use nova_supervision::{DEFINE, Definition, ENDED, MAX_DEFINITION, PROTOCOL, Restart};
+use nova_vtd::Tables;
 
 use crate::channel::{self, Endpoint, Message, Received};
 use crate::deferred::Work;
 use crate::device::{self, Device};
-use crate::memory::{self, Budget, Pages};
+use crate::memory::{self, Budget, Pages, TablePages};
 use crate::object::{self, Account, Capability, Object, Program};
 use crate::process::{self, Launch, Process};
 use crate::sync::{Mutex, Semaphore};
 use crate::threads::{self, Handle};
 use crate::wait::wait_for;
-use crate::{boot_data, boot_screen, heap, panic, time};
+use crate::{boot_data, boot_screen, heap, isolation, panic, time};
 
 #[path = "../../../userland/nova-test-program/src/behavior.rs"]
 mod behavior;
@@ -84,6 +85,10 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "servizi" => check_services(info),
         "dispositivi" => check_devices(info),
         "driver" => check_drivers(info),
+        "iommu" => {
+            check_boundary(info);
+            check_devices(info);
+        }
         "liberata-altro" => read_page_freed_elsewhere(),
         _ => panic!("prova sconosciuta: {name}"),
     }
@@ -1119,6 +1124,36 @@ fn generators() -> [Arc<Device>; 2] {
         Ok(found) if resettable == [true, false] => found,
         _ => panic!("dispositivi di prova diversi da quelli attesi"),
     }
+}
+
+/// Un driver non può usare il proprio dispositivo per scrivere nella memoria di altri.
+fn check_boundary(info: &BootInfo<'_>) {
+    const PATTERN: u64 = 0x5a5a_a5a5_5a5a_a5a5;
+    assert!(isolation::is_active(), "isolamento assente");
+    let program = module(info, "programma");
+    let [device, _] = generators();
+    let mut tables = TablePages::new(None, false);
+    let Some(page) = tables.allocate() else {
+        panic!("memoria esaurita");
+    };
+    let words = || (page..page + PAGE_SIZE).step_by(8);
+    for address in words() {
+        tables.write(address, PATTERN);
+    }
+    let before = isolation::rejected();
+    let reach = Setup {
+        capability: Some(capability(Object::Device(Arc::clone(&device)))),
+        ..Setup::new(program, Behavior::ReachOtherMemory, page)
+    };
+    expect_success(&reach.start(), "memoria altrui");
+    assert!(
+        words().all(|address| tables.read(address) == PATTERN),
+        "memoria altrui modificata"
+    );
+    assert!(isolation::rejected() > before, "accesso non segnalato");
+    tables.release(page);
+    expect_no_objects();
+    println!("Memoria altrui protetta");
 }
 
 fn check_devices(info: &BootInfo<'_>) {

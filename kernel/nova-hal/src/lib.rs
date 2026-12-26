@@ -21,7 +21,7 @@ pub use x86_64::{
     leave_user, measure_timer, online_processors, processor_index, provoke, random_address_bits,
     reset_processor, restore_interrupts, run_user, set_timer, set_user_handlers, set_user_stack,
     start_processor, stop_other_processors, stop_timer, switch_context, wait_for_interrupt,
-    wake_processor, write_startup_page,
+    wake_processor, write_back, write_startup_page,
 };
 
 #[cfg(not(target_arch = "x86_64"))]

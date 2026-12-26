@@ -8,7 +8,7 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::scenario::{Program, Scenario};
+use crate::scenario::{Devices, Program, Scenario};
 use crate::{Error, cargo, limine};
 
 const IMAGE_BYTES: u64 = 64 * 1024 * 1024;
@@ -117,7 +117,7 @@ impl Builder {
                 }
                 let device_programs =
                     DEVICE_PROGRAMS.map(|(name, path, _)| (programs.join(name), path));
-                if scenario.devices {
+                if scenario.devices != Devices::None {
                     let files_to_add = device_programs.iter();
                     files.extend(files_to_add.map(|(source, path)| (source.as_path(), *path)));
                 }
@@ -156,7 +156,7 @@ fn loader_config(scenario: &Scenario) -> String {
              module_string: servizi\n",
         );
     }
-    if scenario.devices {
+    if scenario.devices != Devices::None {
         for (_, path, name) in DEVICE_PROGRAMS {
             let path = path.trim_start_matches("::");
             config.push_str(&format!(

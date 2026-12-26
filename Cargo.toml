@@ -19,6 +19,7 @@ members = [
     "kernel/nova-pci",
     "kernel/nova-scheduler",
     "kernel/nova-time",
+    "kernel/nova-vtd",
     "services/nova-service-manager",
     "services/nova-supervision",
     "tools/nova-dev",

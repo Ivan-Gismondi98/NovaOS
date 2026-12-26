@@ -15,13 +15,14 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 
 use nova_abi::CallError;
-use nova_acpi::PciConfiguration;
+use nova_acpi::{DeviceIsolation, PciConfiguration};
 use nova_hal::{DEVICE_INTERRUPTS, Lock, PAGE_SIZE};
 use nova_pci::{
     Address, Configuration, ENTRY_MASKED, ENTRY_SIZE, Function, InterruptTable, Kind, Region,
     SavedConfiguration, command,
 };
 
+use crate::isolation::{self, Boundary};
 use crate::memory::{self, DeviceMemory, UserSpace};
 use crate::object::{Charge, Event};
 use crate::{threads, time};
@@ -43,6 +44,8 @@ static INTERRUPTS: Lock<[Option<Arc<Event>>; DEVICE_INTERRUPTS]> =
 
 pub(crate) struct Device {
     pub(crate) function: Function,
+    /// Diverso per ogni dispositivo, mai zero.
+    identifier: u16,
     /// Assente se il dispositivo non si può ripristinare da solo.
     saved: Option<SavedConfiguration>,
     in_use: AtomicBool,
@@ -125,7 +128,8 @@ pub(crate) fn init(area: Option<PciConfiguration>) {
     let configuration_area = area.base..area.base + ((u64::from(area.last_bus) + 1) << 20);
     let list = functions
         .into_iter()
-        .map(|mut function| {
+        .zip(1..)
+        .map(|(mut function, identifier)| {
             println!(
                 "  {} {:04x}:{:04x} classe {:02x}.{:02x}",
                 function.address,
@@ -156,6 +160,7 @@ pub(crate) fn init(area: Option<PciConfiguration>) {
                 nova_pci::change_command(&mut configuration, address, command::BUS_MASTER, 0);
             }
             Arc::new(Device {
+                identifier,
                 saved: SavedConfiguration::read(&mut configuration, function.address),
                 function,
                 in_use: AtomicBool::new(false),
@@ -192,6 +197,37 @@ pub(crate) fn all() -> Vec<Arc<Device>> {
         .collect()
 }
 
+/// Indica se l'unità controlla tutti i dispositivi, da sola o tramite il collegamento da cui
+/// dipendono.
+pub(crate) fn are_isolated_by(isolation: &DeviceIsolation<'_>) -> bool {
+    let devices = DEVICES.lock();
+    let list = devices.as_ref().map_or(&[][..], |devices| &devices.list);
+    let includes = |address: Address| {
+        let mut current = Some(address);
+        // I bus sono al più 256: un elenco incoerente non deve bloccare l'avvio.
+        for _ in 0..256 {
+            let Some(Address {
+                bus,
+                device,
+                function,
+            }) = current
+            else {
+                return false;
+            };
+            if isolation.includes(bus, device, function) {
+                return true;
+            }
+            current = list
+                .iter()
+                .find(|other| other.function.kind == Kind::Bridge(bus))
+                .map(|bridge| bridge.function.address);
+        }
+        false
+    };
+    let mut devices = list.iter().map(|device| device.function);
+    devices.all(|function| function.kind != Kind::Device || includes(function.address))
+}
+
 fn with_configuration<T>(operation: impl FnOnce(&mut MappedConfiguration) -> T) -> T {
     match DEVICES.lock().as_mut() {
         Some(devices) => operation(&mut devices.configuration),
@@ -218,6 +254,12 @@ fn pause(duration: Duration) {
 }
 
 impl Device {
+    /// Identifica il dispositivo nei suoi accessi alla memoria.
+    fn source(&self) -> u16 {
+        let address = self.function.address;
+        nova_vtd::source(address.bus, address.device, address.function)
+    }
+
     pub(crate) fn can_reset(&self) -> bool {
         self.saved.is_some()
     }
@@ -321,6 +363,8 @@ struct State {
     /// Il programma può aver modificato i registri.
     changed: bool,
     buffers: Vec<DeviceMemory>,
+    /// Limita gli accessi a `buffers`. Assente senza isolamento o finché non c'è memoria condivisa.
+    boundary: Option<Boundary>,
     /// Voce della tabella del dispositivo e interrupt assegnato.
     interrupts: Vec<(u16, usize)>,
 }
@@ -398,13 +442,39 @@ impl Control {
             return Err(CallError::Argument);
         }
         self.activate()?;
-        let (address, memory) = space
+        let memory = space
             .lock()
-            .add_device_memory(self, length)
+            .allocate_device_memory(length)
             .map_err(|_| CallError::Memory)?;
         let physical = memory.address();
-        self.state.lock().buffers.push(memory);
+        self.share(memory)?;
+        let address = space
+            .lock()
+            .add_device_memory(self, physical..physical + length)
+            .map_err(|_| CallError::Memory)?;
         Ok((address, physical))
+    }
+
+    /// Rende la memoria accessibile al dispositivo. Resta assegnata fino alla fine dell'uso, anche
+    /// in caso di errore.
+    fn share(&self, memory: DeviceMemory) -> Result<(), CallError> {
+        let isolated = isolation::is_active();
+        let mut state = self.state.lock();
+        let result = if isolated {
+            if state.boundary.is_none() {
+                let budget = Arc::clone(memory.budget());
+                let device = &self.device;
+                state.boundary = Some(Boundary::new(device.source(), device.identifier, budget)?);
+            }
+            match &mut state.boundary {
+                Some(boundary) => boundary.allow(&memory),
+                None => Err(CallError::Closed),
+            }
+        } else {
+            Ok(())
+        };
+        state.buffers.push(memory);
+        result
     }
 
     /// Collega un interrupt del dispositivo a un evento.
@@ -440,7 +510,7 @@ impl Control {
             number
         };
         self.state.lock().interrupts.push((entry, number));
-        let message = nova_hal::device_message(number);
+        let message = isolation::connect_interrupt(number, self.device.source())?;
         self.device.write_entry(
             &table,
             entry,
@@ -473,6 +543,7 @@ impl Drop for Control {
             active,
             changed,
             buffers,
+            boundary,
             interrupts,
         } = mem::take(&mut *self.state.lock());
         device.change_command(command::BUS_MASTER, 0);
@@ -482,6 +553,8 @@ impl Drop for Control {
             });
         }
         for (_, number) in interrupts {
+            // Prima di liberare il numero, che un altro programma può ricevere subito.
+            isolation::disconnect_interrupt(number);
             let event = INTERRUPTS.lock()[number].take();
             // Fuori dal blocco, perché può restituire memoria.
             drop(event);
@@ -489,17 +562,24 @@ impl Drop for Control {
         // Il programma successivo deve trovare lo stato iniziale. Soprattutto, i trasferimenti già
         // avviati devono essere interrotti prima di riutilizzare la memoria.
         let reset = (active || changed) && device.reset();
+        // Senza memoria condivisa, l'isolamento non ha mai concesso nulla.
+        let contained = isolation::is_active() && boundary.is_none_or(Boundary::remove);
         if active && !reset {
+            // Un trasferimento in ritardo potrebbe finire nella memoria del programma successivo.
+            device.lost.store(true, Ordering::Release);
             println!(
                 "Dispositivo {} non ripristinabile: resta spento, {} aree di memoria perse",
                 device.function.address,
-                buffers.len()
+                if contained { 0 } else { buffers.len() }
             );
-            device.lost.store(true, Ordering::Release);
-            mem::forget(buffers);
+            if !contained {
+                mem::forget(buffers);
+            }
+            isolation::report_rejected();
             return;
         }
         drop(buffers);
+        isolation::report_rejected();
         device.change_command(command::MEMORY, 0);
         device.in_use.store(false, Ordering::Release);
     }

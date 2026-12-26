@@ -1,6 +1,6 @@
 # Dispositivi
 
-Il kernel non contiene driver: riconosce i dispositivi PCI e ne concede l'uso a programmi isolati. Le scelte e i motivi sono nella [decisione 0012](../decisions/0012-dispositivi-e-driver.md).
+Il kernel non contiene driver: riconosce i dispositivi PCI e ne concede l'uso a programmi isolati. Le scelte e i motivi sono nelle decisioni [0012](../decisions/0012-dispositivi-e-driver.md) e [0014](../decisions/0014-isolamento-dei-dispositivi.md).
 
 **L'interfaccia è provvisoria** e provata solo con dispositivi virtuali di QEMU. Non indica compatibilità con hardware fisico.
 
@@ -35,7 +35,20 @@ L'uso finisce quando il programma ha chiuso l'handle e non vede più registri e 
 3. restituisce la memoria condivisa;
 4. rende il dispositivo disponibile al programma successivo.
 
-Se il dispositivo non prevede il ripristino e ha avuto accesso alla memoria, **quella memoria non viene più riutilizzata** e il dispositivo resta spento fino al riavvio.
+Se il dispositivo non prevede il ripristino e ha avuto accesso alla memoria, resta spento fino al riavvio. Senza isolamento **quella memoria non viene più riutilizzata**; con l'isolamento attivo torna disponibile, perché il dispositivo non può più raggiungerla.
+
+## Isolamento della memoria
+
+Se il computer ha un'unità Intel VT-d adatta, il kernel la attiva all'avvio e lo scrive sulla seriale. Da quel momento:
+
+- un dispositivo raggiunge soltanto la memoria ottenuta dal suo driver con `MapDeviceMemory`;
+- un dispositivo che nessuno usa non raggiunge nulla;
+- un interrupt arriva solo se è stato assegnato, e solo dal dispositivo a cui è stato assegnato;
+- a fine uso l'accesso termina prima che la memoria torni disponibile.
+
+Gli accessi rifiutati compaiono sulla seriale alla fine dell'uso, con dispositivo e indirizzo. Per ora non fermano il driver.
+
+L'isolamento resta spento, e il kernel lo segnala, se l'unità manca, se ce n'è più di una, se non controlla tutti i dispositivi, se il firmware chiede aree riservate o se mancano la coda dei comandi o il controllo degli interrupt. In questi casi un driver con il diritto `USE_MEMORY` può far leggere e scrivere al dispositivo tutta la memoria, kernel compreso: va concesso solo a driver fidati.
 
 ## Dove si trova
 
@@ -43,13 +56,15 @@ Se il dispositivo non prevede il ripristino e ha avuto accesso alla memoria, **q
 |---|---|
 | `kernel/nova-pci` | Configurazione, regioni, interrupt e ripristino, senza `unsafe` |
 | `kernel/nova-kernel`: `device.rs` | Uso esclusivo, interrupt e rilascio |
+| `kernel/nova-vtd` | Formati e tabelle di Intel VT-d, senza `unsafe` |
+| `kernel/nova-kernel`: `isolation.rs` | Attivazione dell'unità, memoria e interrupt concessi |
 | `kernel/nova-kernel`: `memory.rs` | Registri e memoria condivisa nei processi |
 | `userland/nova-rt`: `device.rs` | Funzioni per i driver |
 | `drivers/nova-virtio` | Registri e code dei dispositivi VirtIO, senza dipendere dal sistema |
 
 Regole per chi modifica il kernel:
 
-- Ordine dei blocchi: `DEVICES`, poi la memoria; `INTERRUPTS`, poi lo scheduler.
+- Ordine dei blocchi: `DEVICES`, poi la memoria; stato di `Control`, poi `UNIT`, poi la memoria o l'orologio; `INTERRUPTS`, poi lo scheduler.
 - Un `Control` si elimina da un thread e senza blocchi: il ripristino dura almeno 100 ms.
 - Il kernel non legge né scrive registri per conto di un programma: `UserSpace::translate` li esclude.
 
@@ -73,11 +88,15 @@ In QEMU, scenario `dispositivi`:
 - programma che termina, o viene fermato, con richieste in corso: il successivo trova il dispositivo ripristinato e nessuna pagina manca;
 - dispositivo senza ripristino, che non viene più concesso.
 
-Riesce anche con il kernel ottimizzato e con 1 e 8 processori. La prova fallisce se si tolgono la protezione della tabella, il ripristino, l'esclusione dei registri dalle copie del kernel o la separazione tra pagine del dispositivo e del processo.
+Lo scenario `iommu` ripete queste prove con l'isolamento attivo, dopo aver controllato che un driver non riesca a far scrivere il dispositivo in una pagina altrui. Fallisce se si toglie l'unità, se le tabelle consentono pagine in più o se un interrupt risulta di un altro dispositivo.
+
+Entrambi riescono anche con il kernel ottimizzato e con 1 e 8 processori. `dispositivi` fallisce se si tolgono la protezione della tabella, il ripristino, l'esclusione dei registri dalle copie del kernel o la separazione tra pagine del dispositivo e del processo.
 
 ## Limiti attuali
 
-- **Nessun isolamento della memoria (IOMMU):** un driver con il diritto `USE_MEMORY` può far leggere e scrivere al dispositivo tutta la memoria, kernel compreso. L'isolamento del processo da solo non basta: quel diritto va dato solo a driver fidati.
+- Isolamento della memoria provato solo con l'unità simulata da QEMU. Mancano AMD-Vi, più unità e aree riservate, frequenti sui computer reali.
+- Un dispositivo virtuale che dichiara di non rispettare l'isolamento (VirtIO senza `ACCESS_PLATFORM`) lo aggira: decide chi configura la macchina virtuale.
+- I driver conoscono gli indirizzi fisici della propria memoria condivisa.
 - Solo interrupt MSI-X. Mancano MSI e linee tradizionali.
 - Un dispositivo che invia interrupt senza sosta rallenta il sistema: non c'è ancora un freno.
 - Nessun dispositivo aggiunto o rimosso a sistema acceso, nessun risparmio energetico.

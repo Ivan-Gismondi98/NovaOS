@@ -106,6 +106,7 @@ dependencies = [
  "nova-scheduler",
  "nova-supervision",
  "nova-time",
+ "nova-vtd",
 ]
 
 [[package]]
@@ -174,6 +175,10 @@ dependencies = [
 
 [[package]]
 name = "nova-virtio"
+version = "0.0.0"
+
+[[package]]
+name = "nova-vtd"
 version = "0.0.0"
 
 [[package]]
