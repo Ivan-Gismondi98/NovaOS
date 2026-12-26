@@ -548,6 +548,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-display-protocol"
+version = "0.0.0"
+
+[[package]]
 name = "nova-interaction"
 version = "0.0.0"
 
@@ -580,6 +584,13 @@ dependencies = [
 [[package]]
 name = "nova-wallpaper"
 version = "0.0.0"
+
+[[package]]
+name = "nova-window-manager"
+version = "0.0.0"
+dependencies = [
+ "nova-display-protocol",
+]
 
 [[package]]
 name = "num-traits"

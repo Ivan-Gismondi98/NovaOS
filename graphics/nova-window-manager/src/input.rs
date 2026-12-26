@@ -1,0 +1,486 @@
+//! Puntatore, tocco e tastiera: a chi vanno e che cosa cambiano nelle finestre.
+
+use alloc::vec::Vec;
+use core::time::Duration;
+
+use nova_display_protocol::{Button, Cursor, EventKind, Modifiers, Phase, Point};
+
+use crate::geometry::whole;
+use crate::{Bounds, Style, Window, WindowKey, WindowManager};
+
+/// Spostamento, in punti, oltre il quale una finestra ingrandita segue il puntatore.
+const DRAG_START: i32 = 8;
+
+/// Lati trascinati mentre si ridimensiona.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Edges {
+    pub left: bool,
+    pub right: bool,
+    pub top: bool,
+    pub bottom: bool,
+}
+
+/// Parte di una finestra.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Content,
+    Title,
+    Close,
+    Maximize,
+    Edge(Edges),
+}
+
+/// Che cosa fa il puntatore, o il primo dito, finché resta premuto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Grab {
+    /// Il programma riceve i movimenti anche fuori dalla finestra.
+    Content(WindowKey),
+    /// Pulsante della barra del titolo, che agisce al rilascio.
+    Button(WindowKey, Part),
+    Move {
+        window: WindowKey,
+        origin: (i32, i32),
+        start: Bounds,
+    },
+    Resize {
+        window: WindowKey,
+        origin: (i32, i32),
+        start: Bounds,
+        edges: Edges,
+    },
+    /// La finestra non c'è più, oppure la pressione era sullo sfondo.
+    Nothing,
+}
+
+impl Grab {
+    fn window(self) -> Option<WindowKey> {
+        match self {
+            Self::Content(window)
+            | Self::Button(window, _)
+            | Self::Move { window, .. }
+            | Self::Resize { window, .. } => Some(window),
+            Self::Nothing => None,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Pointer {
+    position: Point,
+    /// Finestra che ha ricevuto l'ultimo movimento.
+    inside: Option<WindowKey>,
+    pressed: Vec<Button>,
+    grab: Option<Grab>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Touch {
+    fingers: Vec<(u16, Point)>,
+    /// Vale per tutte le dita, finché l'ultima non si alza.
+    grab: Option<Grab>,
+}
+
+impl Window {
+    pub(crate) fn part_at(&self, style: Style, point: Point) -> Option<Part> {
+        self.content()?;
+        let bounds = self.bounds(style);
+        if bounds.contains(point) {
+            let (x, y) = whole(point);
+            return Some(if y >= bounds.y + style.title_height {
+                Part::Content
+            } else if x >= bounds.right() - style.button_width {
+                Part::Close
+            } else if x >= bounds.right() - 2 * style.button_width {
+                Part::Maximize
+            } else {
+                Part::Title
+            });
+        }
+        if self.is_maximized() || !bounds.grown(style.grip).contains(point) {
+            return None;
+        }
+        let (x, y) = whole(point);
+        // Vicino a un angolo si trascinano entrambi i lati.
+        let corner = 2 * style.grip;
+        Some(Part::Edge(Edges {
+            left: x < bounds.x + corner,
+            right: x >= bounds.right() - corner,
+            top: y < bounds.y + corner,
+            bottom: y >= bounds.bottom() - corner,
+        }))
+    }
+}
+
+impl WindowManager {
+    /// Finestra e parte in una posizione.
+    pub fn hit(&self, point: Point) -> Option<(WindowKey, Part)> {
+        self.windows
+            .iter()
+            .rev()
+            .find_map(|window| Some((window.key, window.part_at(self.style, point)?)))
+    }
+
+    pub fn pointer_position(&self) -> Point {
+        self.pointer.position
+    }
+
+    pub(crate) fn is_pointer_grabbed(&self) -> bool {
+        self.pointer.grab.is_some()
+    }
+
+    /// Forma del puntatore.
+    pub fn cursor(&self) -> Cursor {
+        let part = match self.pointer.grab {
+            Some(Grab::Content(window)) => Some((window, Part::Content)),
+            Some(Grab::Resize { window, edges, .. }) => Some((window, Part::Edge(edges))),
+            Some(_) => None,
+            None => self.hit(self.pointer.position),
+        };
+        match part {
+            Some((window, Part::Content)) => self
+                .window(window)
+                .map(|window| window.cursor)
+                .unwrap_or_default(),
+            Some((_, Part::Edge(edges))) => {
+                match (edges.left || edges.right, edges.top || edges.bottom) {
+                    (true, false) => Cursor::ResizeHorizontal,
+                    (false, _) => Cursor::ResizeVertical,
+                    (true, true) if edges.left == edges.top => Cursor::ResizeFalling,
+                    (true, true) => Cursor::ResizeRising,
+                }
+            }
+            _ => Cursor::Arrow,
+        }
+    }
+
+    pub fn pointer_moved(&mut self, position: Point, time: Duration) {
+        self.now = time;
+        self.pointer.position = position;
+        match self.pointer.grab {
+            Some(Grab::Content(window)) => self.send_pointer(window),
+            Some(grab) => self.pointer.grab = Some(self.drag(grab, position)),
+            None => self.hover(),
+        }
+    }
+
+    pub fn pointer_button(&mut self, button: Button, is_pressed: bool, time: Duration) {
+        self.now = time;
+        if is_pressed == self.pointer.pressed.contains(&button) {
+            return;
+        }
+        if is_pressed {
+            self.pointer.pressed.push(button);
+            if self.pointer.grab.is_none() {
+                let grab = self.press(self.pointer.position, button == Button::Primary);
+                self.pointer.grab = Some(grab);
+                self.hover();
+            }
+        } else {
+            self.pointer.pressed.retain(|pressed| *pressed != button);
+        }
+        if let Some(Grab::Content(window)) = self.pointer.grab {
+            self.send_input(
+                window,
+                EventKind::PointerButton {
+                    button,
+                    is_pressed,
+                    time,
+                },
+            );
+        }
+        if self.pointer.pressed.is_empty()
+            && let Some(grab) = self.pointer.grab.take()
+        {
+            self.release(grab, self.pointer.position, time);
+            self.hover();
+        }
+    }
+
+    /// Rotellina o touchpad.
+    pub fn scrolled(&mut self, amount: Point, time: Duration) {
+        if let Some(window) = self.pointer.inside {
+            self.send_input(window, EventKind::Scrolled { amount, time });
+        }
+    }
+
+    /// Un dito. Dopo tutti i cambiamenti di uno stesso istante serve [`Self::touch_frame`].
+    pub fn touch(&mut self, finger: u16, phase: Phase, position: Point) {
+        let known = self
+            .touch
+            .fingers
+            .iter()
+            .position(|(known, _)| *known == finger);
+        match (phase, known) {
+            (Phase::Down, None) => {
+                if self.touch.fingers.is_empty() {
+                    self.touch.grab = Some(self.press(position, true));
+                }
+                self.touch.fingers.push((finger, position));
+            }
+            (Phase::Moved, Some(index)) => self.touch.fingers[index].1 = position,
+            (Phase::Up | Phase::Cancelled, Some(_)) => {
+                self.touch.fingers.retain(|(known, _)| *known != finger);
+            }
+            _ => return,
+        }
+        match self.touch.grab {
+            Some(Grab::Content(window)) => {
+                if let Some(position) = self.inside(window, position) {
+                    self.send_input(
+                        window,
+                        EventKind::Touch {
+                            finger,
+                            phase,
+                            position,
+                        },
+                    );
+                }
+            }
+            // Le finestre seguono solo il primo dito.
+            Some(grab) if phase == Phase::Moved && known == Some(0) => {
+                self.touch.grab = Some(self.drag(grab, position));
+            }
+            _ => {}
+        }
+        if self.touch.fingers.is_empty()
+            && let Some(grab) = self.touch.grab
+        {
+            if phase == Phase::Up {
+                self.release(grab, position, Duration::ZERO);
+            }
+            // Per una finestra il gesto finisce con `touch_frame`.
+            if !matches!(grab, Grab::Content(_)) {
+                self.touch.grab = None;
+            }
+        }
+    }
+
+    pub fn touch_frame(&mut self, time: Duration) {
+        if let Some(Grab::Content(window)) = self.touch.grab {
+            self.send_input(window, EventKind::TouchFrame(time));
+        }
+        if self.touch.fingers.is_empty() {
+            self.touch.grab = None;
+        }
+    }
+
+    /// Il gesto è del sistema, per esempio con tre dita: il programma non deve più seguirlo.
+    pub fn cancel_touch(&mut self, time: Duration) {
+        let fingers = self.touch.fingers.clone();
+        if let Some(Grab::Content(window)) = self.touch.grab {
+            for (finger, position) in fingers {
+                if let Some(position) = self.inside(window, position) {
+                    self.send_input(
+                        window,
+                        EventKind::Touch {
+                            finger,
+                            phase: Phase::Cancelled,
+                            position,
+                        },
+                    );
+                }
+            }
+            self.send_input(window, EventKind::TouchFrame(time));
+        }
+        if self.touch.grab.is_some() {
+            self.touch.grab = Some(Grab::Nothing);
+        }
+    }
+
+    /// Tasto fisico, per la finestra con il focus.
+    pub fn key(
+        &mut self,
+        code: u16,
+        is_pressed: bool,
+        is_repeated: bool,
+        modifiers: Modifiers,
+        time: Duration,
+    ) {
+        let Some(window) = self.focus else {
+            return;
+        };
+        let is_known = self.keys.contains(&code);
+        if is_pressed && !is_known {
+            self.keys.push(code);
+        } else if !is_pressed {
+            // Premuto quando il focus era altrove: il programma non ne sa nulla.
+            if !is_known {
+                return;
+            }
+            self.keys.retain(|key| *key != code);
+        }
+        self.send_input(
+            window,
+            EventKind::Key {
+                code,
+                is_pressed,
+                is_repeated,
+                modifiers,
+                time,
+            },
+        );
+    }
+
+    /// Carattere prodotto dalla disposizione di tastiera.
+    pub fn text(&mut self, character: char) {
+        if let Some(window) = self.focus
+            && !character.is_control()
+        {
+            self.send_input(window, EventKind::Text(character));
+        }
+    }
+
+    fn press(&mut self, position: Point, is_primary: bool) -> Grab {
+        let Some((window, part)) = self.hit(position) else {
+            return Grab::Nothing;
+        };
+        self.focus(window);
+        let start = self
+            .window(window)
+            .map(Window::content_bounds)
+            .unwrap_or_default();
+        let origin = whole(position);
+        match part {
+            Part::Content => Grab::Content(window),
+            _ if !is_primary => Grab::Nothing,
+            Part::Close | Part::Maximize => Grab::Button(window, part),
+            Part::Title => Grab::Move {
+                window,
+                origin,
+                start,
+            },
+            Part::Edge(edges) => Grab::Resize {
+                window,
+                origin,
+                start,
+                edges,
+            },
+        }
+    }
+
+    fn drag(&mut self, grab: Grab, position: Point) -> Grab {
+        let (x, y) = whole(position);
+        match grab {
+            Grab::Move {
+                window,
+                origin,
+                start,
+            } => {
+                let (dx, dy) = (x - origin.0, y - origin.1);
+                let restored = self.window(window).and_then(|window| window.restored);
+                if let Some(restored) = restored {
+                    if dx.abs().max(dy.abs()) < DRAG_START {
+                        return grab;
+                    }
+                    // Il puntatore resta sulla barra, alla stessa distanza relativa dai bordi.
+                    let share = i64::from(origin.0 - start.x) * i64::from(restored.width)
+                        / i64::from(start.width.max(1));
+                    let start = Bounds {
+                        x: origin.0 - i32::try_from(share).unwrap_or(0),
+                        y: start.y,
+                        ..restored
+                    };
+                    self.restore(window);
+                    self.place(window, start.x + dx, start.y + dy, position);
+                    return Grab::Move {
+                        window,
+                        origin,
+                        start,
+                    };
+                }
+                self.place(window, start.x + dx, start.y + dy, position);
+                grab
+            }
+            Grab::Resize {
+                window,
+                origin,
+                start,
+                edges,
+            } => {
+                self.stretch(window, start, edges, (x - origin.0, y - origin.1));
+                grab
+            }
+            Grab::Content(_) | Grab::Button(..) | Grab::Nothing => grab,
+        }
+    }
+
+    fn release(&mut self, grab: Grab, position: Point, time: Duration) {
+        if let Grab::Button(window, part) = grab
+            && self.hit(position) == Some((window, part))
+        {
+            match part {
+                Part::Close => self.close_requested(window, time),
+                _ => self.toggle_maximized(window),
+            }
+        }
+    }
+
+    /// Aggiorna la finestra sotto il puntatore, per esempio dopo che una finestra si è chiusa.
+    pub(crate) fn hover(&mut self) {
+        let inside = match self.pointer.grab {
+            Some(Grab::Content(window)) => Some(window),
+            Some(_) => None,
+            None => match self.hit(self.pointer.position) {
+                Some((window, Part::Content)) => Some(window),
+                _ => None,
+            },
+        };
+        if self.pointer.inside != inside
+            && let Some(previous) = self.pointer.inside.take()
+        {
+            self.send_input(previous, EventKind::PointerLeft);
+        }
+        if let Some(window) = inside {
+            self.send_pointer(window);
+        }
+    }
+
+    fn send_pointer(&mut self, window: WindowKey) {
+        let time = self.now;
+        if let Some(position) = self.inside(window, self.pointer.position) {
+            self.pointer.inside = Some(window);
+            self.send_input(window, EventKind::PointerMoved { position, time });
+        }
+    }
+
+    /// Posizione rispetto al contenuto di una finestra.
+    fn inside(&self, window: WindowKey, position: Point) -> Option<Point> {
+        let bounds = self.window(window)?.content_bounds();
+        Some(Point {
+            x: position.x - bounds.x * Point::UNIT,
+            y: position.y - bounds.y * Point::UNIT,
+        })
+    }
+
+    /// La finestra non esiste più.
+    pub(crate) fn forget_input(&mut self, window: WindowKey) {
+        for grab in [&mut self.pointer.grab, &mut self.touch.grab] {
+            if grab.is_some_and(|grab| grab.window() == Some(window)) {
+                *grab = Some(Grab::Nothing);
+            }
+        }
+        if self.pointer.inside == Some(window) {
+            self.pointer.inside = None;
+        }
+    }
+
+    /// Il programma ha perso degli eventi: non deve credere che un tasto o un dito siano ancora premuti,
+    /// né di avere ancora il focus.
+    pub(crate) fn interrupt_input(&mut self, window: WindowKey) {
+        if self.touch.grab == Some(Grab::Content(window)) {
+            self.cancel_touch(self.now);
+        }
+        if self.pointer.grab == Some(Grab::Content(window)) {
+            self.pointer.grab = Some(Grab::Nothing);
+        }
+        if self.pointer.inside == Some(window) {
+            self.pointer.inside = None;
+        }
+        self.send_input(window, EventKind::PointerLeft);
+        self.send_input(window, EventKind::Focused(false));
+        if self.focus == Some(window) {
+            self.keys.clear();
+            self.send_input(window, EventKind::Focused(true));
+        }
+    }
+}
