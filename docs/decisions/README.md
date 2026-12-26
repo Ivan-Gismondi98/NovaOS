@@ -66,6 +66,7 @@ Ultimo allineamento: REV18, 26 dicembre 2026. "DO" indica il Documento operativo
 | Servizi con dipendenze | Dipendenze dichiarate, che sono anche i soli servizi raggiungibili; avvio su richiesta con richieste in coda. Approvata per delega, da rivedere | [0026](0026-servizi-con-dipendenze.md) |
 | Identità | Un canale per ruolo, amministrazione separata e a tempo, password con Argon2id, ospite temporaneo. Approvata per delega, da rivedere | [0029](0029-identita.md) |
 | Permessi | Regole fisse per profilo, scelte degli utenti, consegna dei soli handle concessi. Approvata per delega, da rivedere | [0030](0030-permessi.md) |
+| Pacchetti nativi | Un file firmato con Ed25519, senza comandi di installazione. Approvata per delega, da rivedere | [0060](0060-formato-dei-pacchetti.md) |
 | Segreti | Cifrati con una chiave che deriva dalla password; uno spazio per ogni applicazione. Approvata per delega, da rivedere | [0031](0031-segreti.md) |
 | Limiti delle risorse | Per un processo e tutti i suoi discendenti: pagine, thread, tempo e urgenza. Approvata per delega, da rivedere | [0032](0032-limiti-delle-risorse.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata da Il Señor il 26 dicembre 2026 | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
@@ -191,3 +192,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0057](0057-dispositivi-di-input.md) | Dispositivi di input | Approvata per delega, da rivedere |
 | [0058](0058-disegno-su-nova-os.md) | Disegno dell'interfaccia su NOVA OS | Librerie approvate, dettagli proposti |
 | [0059](0059-suoni-di-sistema.md) | Suoni di sistema | Piano approvato, dettagli proposti |
+| [0060](0060-formato-dei-pacchetti.md) | Formato dei pacchetti | Approvata per delega, da rivedere |

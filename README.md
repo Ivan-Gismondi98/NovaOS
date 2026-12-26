@@ -21,7 +21,8 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 | Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo generatore di numeri casuali, disco, scheda di rete, scheda audio, scheda grafica, tastiera, mouse e schermo tattile virtuali. Le applicazioni riproducono suoni e, con il permesso, usano rete e microfono. Nessun hardware fisico |
 | File | Servizio isolato su partizioni ext4, con permessi per cartella |
 | Programmi | La libreria standard di Rust funziona con file, thread, processi e rete. Primo programma di terze parti: `hexyl`. All'avvio ne parte uno solo, letto dal disco |
-| Desktop, applicazioni | Non iniziati |
+| Applicazioni | Pacchetti firmati, che si possono creare e controllare ma non ancora installare |
+| Desktop | Non iniziato |
 
 Una funzione viene indicata come implementata solo quando esistono codice reale, test pertinenti e una verifica documentata.
 
@@ -99,6 +100,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Registro delle operazioni](docs/services/registro-delle-operazioni.md) | Operazioni importanti per la sicurezza, conservate sul computer |
 | [Identità](docs/services/identita.md) | Utenti, password, sessioni e cartelle personali |
 | [Permessi](docs/services/permessi.md) | Profili, scelte degli utenti e applicazioni isolate |
+| [Pacchetti](docs/apps/pacchetti.md) | Applicazioni firmate: formato, manifesto e strumenti |
 | [Segreti](docs/services/segreti.md) | Credenziali cifrate con la password dell'utente |
 | [Libreria standard](docs/development/libreria-standard.md) | Programmi Rust ordinari: funzioni disponibili e mancanti |
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |

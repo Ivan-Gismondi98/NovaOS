@@ -115,6 +115,10 @@ pub(crate) fn create_permissions(
     let application = content_path(directory).join("programmi/applicazioni/editor");
     fs::create_dir_all(&application)?;
     let manifest = "# Applicazione di prova\n\
+                    identificativo = editor\n\
+                    nome = Editor\n\
+                    versione = 1.0.0\n\
+                    editore = NOVA OS\n\
                     permesso = documenti: Aprire i tuoi file\n\
                     permesso = modifica-documenti: Salvare i tuoi file\n\
                     permesso = rete: Controllare gli aggiornamenti\n\

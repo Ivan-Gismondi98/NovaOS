@@ -1,0 +1,283 @@
+//! Manifesto di un'applicazione: chi è, di che cosa ha bisogno e che cosa vorrebbe usare.
+//!
+//! Le righe hanno la forma `chiave = valore`; quelle vuote o che iniziano con `#` si ignorano. Una
+//! chiave sconosciuta è un errore: potrebbe essere un requisito scritto male.
+//!
+//! Il manifesto non concede nulla. Che cosa può usare l'applicazione lo decide il servizio dei permessi.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+mod version;
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use nova_permissions::{Resource, Resources, is_valid_name};
+
+pub use version::Version;
+
+/// File con il manifesto, nella cartella dell'applicazione.
+pub const FILE: &str = "applicazione.txt";
+/// File da eseguire, nella stessa cartella.
+pub const PROGRAM: &str = "programma";
+/// Byte di un manifesto.
+pub const MAX_LENGTH: usize = 16 << 10;
+/// Altre applicazioni di cui una può avere bisogno.
+pub const MAX_REQUIREMENTS: usize = 32;
+/// Byte del nome mostrato e dell'editore.
+const MAX_TITLE: usize = 64;
+/// Byte della descrizione e del motivo di un permesso.
+const MAX_TEXT: usize = 200;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Manifest {
+    /// Identifica l'applicazione: lettere minuscole, cifre e trattini, fino a 32 caratteri. È anche il
+    /// nome della sua cartella.
+    pub name: String,
+    /// Nome mostrato all'utente.
+    pub title: String,
+    pub version: Version,
+    /// Lo dichiara l'applicazione: per sapere chi l'ha prodotta davvero conta la firma.
+    pub publisher: String,
+    pub description: String,
+    /// Versione minima di NOVA OS.
+    pub system: Version,
+    pub requirements: Vec<Requirement>,
+    pub permissions: Vec<Permission>,
+}
+
+/// Altra applicazione necessaria, in una versione compatibile con questa.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Requirement {
+    pub name: String,
+    pub version: Version,
+}
+
+/// Risorsa richiesta, con il motivo da mostrare all'utente.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Permission {
+    pub resource: Resource,
+    pub reason: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// Riga, contata da 1, che non si può interpretare.
+    Line(usize),
+    /// Chiave, risorsa o applicazione ripetuta, alla riga indicata.
+    Repeated(usize),
+    /// Manca una chiave obbligatoria.
+    Missing(&'static str),
+    /// Il testo è troppo lungo.
+    Length,
+}
+
+impl Manifest {
+    pub fn parse(text: &str) -> Result<Self, Error> {
+        if text.len() > MAX_LENGTH {
+            return Err(Error::Length);
+        }
+        let mut name = None;
+        let mut title = None;
+        let mut version = None;
+        let mut publisher = None;
+        let mut description = None;
+        let mut system = None;
+        let mut requirements: Vec<Requirement> = Vec::new();
+        let mut permissions: Vec<Permission> = Vec::new();
+        for (index, line) in text.lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let error = Error::Line(index + 1);
+            let (key, value) = line.split_once('=').ok_or(error)?;
+            let value = value.trim_start();
+            let is_repeated = match key.trim_end() {
+                "identificativo" => {
+                    let value = is_valid_name(value).then(|| value.into()).ok_or(error)?;
+                    name.replace(value).is_some()
+                }
+                "nome" => {
+                    let value = plain(value, MAX_TITLE).ok_or(error)?;
+                    title.replace(value).is_some()
+                }
+                "versione" => {
+                    let value = Version::parse(value).ok_or(error)?;
+                    version.replace(value).is_some()
+                }
+                "editore" => {
+                    let value = plain(value, MAX_TITLE).ok_or(error)?;
+                    publisher.replace(value).is_some()
+                }
+                "descrizione" => {
+                    let value = plain(value, MAX_TEXT).ok_or(error)?;
+                    description.replace(value).is_some()
+                }
+                "sistema" => {
+                    let value = Version::parse(value).ok_or(error)?;
+                    system.replace(value).is_some()
+                }
+                "richiede" => {
+                    let new = requirement(value).ok_or(error)?;
+                    if requirements.len() == MAX_REQUIREMENTS {
+                        return Err(error);
+                    }
+                    let is_repeated = requirements.iter().any(|old| old.name == new.name);
+                    requirements.push(new);
+                    is_repeated
+                }
+                "permesso" => {
+                    let new = permission(value).ok_or(error)?;
+                    let is_repeated = permissions.iter().any(|old| old.resource == new.resource);
+                    permissions.push(new);
+                    is_repeated
+                }
+                _ => return Err(error),
+            };
+            if is_repeated {
+                return Err(Error::Repeated(index + 1));
+            }
+        }
+        Ok(Self {
+            name: name.ok_or(Error::Missing("identificativo"))?,
+            title: title.ok_or(Error::Missing("nome"))?,
+            version: version.ok_or(Error::Missing("versione"))?,
+            publisher: publisher.ok_or(Error::Missing("editore"))?,
+            description: description.unwrap_or_default(),
+            system: system.unwrap_or_default(),
+            requirements,
+            permissions,
+        })
+    }
+
+    /// Risorse richieste.
+    #[must_use]
+    pub fn declared(&self) -> Resources {
+        let permissions = self.permissions.iter();
+        permissions.map(|permission| permission.resource).collect()
+    }
+}
+
+/// `nome versione`.
+fn requirement(value: &str) -> Option<Requirement> {
+    let (name, version) = value.split_once(' ')?;
+    Some(Requirement {
+        name: is_valid_name(name).then(|| name.into())?,
+        version: Version::parse(version.trim_start())?,
+    })
+}
+
+/// `risorsa: motivo`.
+fn permission(value: &str) -> Option<Permission> {
+    let (resource, reason) = value.split_once(':')?;
+    Some(Permission {
+        resource: Resource::from_name(resource.trim_end())?,
+        reason: plain(reason.trim_start(), MAX_TEXT)?,
+    })
+}
+
+/// Testo che comparirà in una finestra del sistema: niente caratteri che ne cambino l'aspetto.
+fn plain(value: &str, limit: usize) -> Option<String> {
+    let is_plain = |character: char| {
+        !character.is_control()
+            && !matches!(character, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    let is_valid = (1..=limit).contains(&value.len()) && value.chars().all(is_plain);
+    is_valid.then(|| value.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::format;
+    use alloc::string::ToString;
+
+    use super::*;
+
+    const BASE: &str = "identificativo = editor\nnome = Editor\nversione = 1.2.3\neditore = Anna\n";
+
+    #[test]
+    fn a_manifest_describes_the_application() {
+        let text = "# Editor\n\nidentificativo = editor\nnome=Editor di testo\r\n\
+                    versione = 1.2.3\neditore = Anna & Figli\ndescrizione = Scrive = bene\n\
+                    sistema = 0.4.0\nrichiede = dizionari 2.0.1\n\
+                    permesso = documenti: Aprire i tuoi file\n\
+                    permesso=rete : Controllare: aggiornamenti\n";
+        let manifest = Manifest::parse(text).unwrap();
+        let permission = |resource, reason: &str| Permission {
+            resource,
+            reason: reason.into(),
+        };
+        let expected = Manifest {
+            name: "editor".into(),
+            title: "Editor di testo".into(),
+            version: Version::parse("1.2.3").unwrap(),
+            publisher: "Anna & Figli".into(),
+            description: "Scrive = bene".into(),
+            system: Version::parse("0.4.0").unwrap(),
+            requirements: [Requirement {
+                name: "dizionari".into(),
+                version: Version::parse("2.0.1").unwrap(),
+            }]
+            .into(),
+            permissions: [
+                permission(Resource::Documents, "Aprire i tuoi file"),
+                permission(Resource::Network, "Controllare: aggiornamenti"),
+            ]
+            .into(),
+        };
+        assert_eq!(manifest, expected);
+        let declared = [Resource::Network, Resource::Documents];
+        assert_eq!(manifest.declared(), declared.into_iter().collect());
+        assert_eq!(Manifest::parse(BASE).unwrap().system, Version::default());
+    }
+
+    #[test]
+    fn wrong_lines_are_refused() {
+        let long = format!("permesso = rete: {}", "a".repeat(MAX_TEXT + 1));
+        for line in [
+            "permesso",
+            "permesso = rete",
+            "permesso = rete:",
+            "permesso = tutto: Serve",
+            "profilo = sistema",
+            "permesso = rete: Serve\u{202e}oivvA",
+            "permesso = rete: a\u{1b}[2J",
+            "descrizione =",
+            "sistema = 1.0",
+            "richiede = dizionari",
+            "richiede = ../accesso 1.0.0",
+            &long,
+        ] {
+            let text = format!("{BASE}{line}\n");
+            assert_eq!(Manifest::parse(&text), Err(Error::Line(5)), "{line}");
+        }
+        for line in [
+            "identificativo = Editor",
+            "identificativo = ..",
+            "versione = 1",
+        ] {
+            assert_eq!(Manifest::parse(line), Err(Error::Line(1)), "{line}");
+        }
+        for line in [
+            "nome = Altro",
+            "permesso = rete: Serve\npermesso = rete: Ancora",
+            "richiede = a 1.0.0\nrichiede = a 2.0.0",
+        ] {
+            let text = format!("{BASE}{line}");
+            let last = text.lines().count();
+            assert_eq!(Manifest::parse(&text), Err(Error::Repeated(last)), "{line}");
+        }
+        for key in ["identificativo", "nome", "versione", "editore"] {
+            let lines = BASE.lines().filter(|line| !line.starts_with(key));
+            let text = lines.collect::<Vec<_>>().join("\n");
+            assert_eq!(Manifest::parse(&text), Err(Error::Missing(key)));
+        }
+        let long = BASE.to_string() + &"#\n".repeat(MAX_LENGTH / 2);
+        assert_eq!(Manifest::parse(&long), Err(Error::Length));
+    }
+}

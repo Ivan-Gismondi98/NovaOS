@@ -14,7 +14,9 @@ use nova_permissions::{Resource, Resources};
 use nova_rt::ipc::Channel;
 use nova_secrets_client::Secrets;
 
-use crate::application::{Application, PROGRAM};
+use nova_app_manifest::PROGRAM;
+
+use crate::application::Application;
 
 /// Thread di un'applicazione e dei programmi che avvia: la metà di quelli della sessione.
 const MAX_THREADS: NonZero<u32> = NonZero::new(64).unwrap();

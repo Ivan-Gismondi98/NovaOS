@@ -249,7 +249,11 @@ fn first(session: &Session, editor: &Application) {
         directory.join(PROGRAM),
     )
     .unwrap();
-    let manifest = "permesso = documenti: Aprire i tuoi file\n\
+    let manifest = "identificativo = editor\n\
+                    nome = Editor\n\
+                    versione = 1.0.0\n\
+                    editore = Sconosciuto\n\
+                    permesso = documenti: Aprire i tuoi file\n\
                     permesso = credenziali: Accedere al posto tuo\n";
     fs::write(directory.join(MANIFEST), manifest).unwrap();
     let external = Application::external(directory).unwrap();
