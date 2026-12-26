@@ -32,6 +32,7 @@ Chi ha conservato il vecchio file `copie.nova` insieme alla chiave di recupero p
 | Copia | Scrive prima le parti e per ultimo il file della copia: se si interrompe, la copia non compare |
 | Ripristino | Tutto, una cartella o un file. I file esistenti restano, se l'utente non conferma la sostituzione |
 | Controllo | Legge tutto. Le parti alterate si riscrivono con la copia successiva, se i file le contengono ancora |
+| Scadenza | Una copia scade dopo 90 giorni. L'ultima completa resta sempre |
 | Eliminazione | Toglie le copie indicate, poi le parti che nessuna usa più |
 
 - Un file si ripristina con un altro nome e prende il proprio solo quando è completo e controllato.
@@ -40,7 +41,7 @@ Chi ha conservato il vecchio file `copie.nova` insieme alla chiave di recupero p
 
 ## Prove
 
-Su Linux: ripristino di ogni copia, chiavi errate, ogni parte alterata, copie interrotte a ogni scrittura, nomi e contenuti non leggibili nell'archivio, percorsi che uscirebbero dalla cartella, elenchi lunghi.
+Su Linux: ripristino di ogni copia, chiavi errate, ogni parte alterata, copie interrotte a ogni scrittura, nomi e contenuti non leggibili nell'archivio, percorsi che uscirebbero dalla cartella, elenchi lunghi, copie scadute.
 
 In QEMU, scenario `std`: `userland/nova-backup-test` crea due copie, controlla, ripristina ed elimina in NOVA OS. Poi `cargo nova` apre lo stesso archivio su Linux con la sola chiave di recupero.
 
