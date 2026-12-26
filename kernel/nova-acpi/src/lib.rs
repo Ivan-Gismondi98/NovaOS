@@ -155,6 +155,48 @@ impl<'a> Processors<'a> {
     }
 }
 
+/// Area di memoria con la configurazione dei dispositivi PCI, dalla tabella MCFG.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PciConfiguration {
+    /// Indirizzo fisico corrispondente al bus zero. Ogni bus occupa 1 MiB.
+    pub base: u64,
+    pub first_bus: u8,
+    pub last_bus: u8,
+}
+
+impl PciConfiguration {
+    /// Legge l'area del segmento zero, l'unico che i computer desktop usano. `None` se manca.
+    pub fn parse(table: &Table<'_>) -> Result<Option<Self>, AcpiError> {
+        const FIRST_ENTRY: usize = HEADER_SIZE + 8;
+        const BUS_SIZE: u64 = 1 << 20;
+        if &table.signature() != b"MCFG" {
+            return Err(AcpiError::Signature);
+        }
+        let entries = table.0.get(FIRST_ENTRY..).ok_or(AcpiError::Length)?;
+        let Some(entry) = entries
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .find(|entry| entry[8..10] == [0, 0])
+        else {
+            return Ok(None);
+        };
+        let base = u64::from(read_u32(entry, 0)?) | u64::from(read_u32(entry, 4)?) << 32;
+        let [first_bus, last_bus] = [entry[10], entry[11]];
+        let end = (u64::from(last_bus) + 1)
+            .checked_mul(BUS_SIZE)
+            .and_then(|size| base.checked_add(size));
+        if first_bus > last_bus || end.is_none() || !base.is_multiple_of(BUS_SIZE) {
+            return Err(AcpiError::Unsupported);
+        }
+        Ok(Some(Self {
+            base,
+            first_bus,
+            last_bus,
+        }))
+    }
+}
+
 /// Separa la prima voce: il primo byte è il tipo, il secondo la lunghezza.
 fn split_entry(entries: &[u8]) -> Option<(&[u8], &[u8])> {
     let length = usize::from(*entries.get(1)?);
@@ -279,5 +321,32 @@ mod tests {
             let bytes = table(b"APIC", &body);
             assert!(Processors::parse(&Table::parse(&bytes).unwrap()).is_err());
         }
+    }
+
+    #[test]
+    fn pci_configuration_is_checked() {
+        let parse = |segment: u8, base: u64, buses: [u8; 2]| {
+            let mut body = std::vec![0; 8];
+            body.extend(base.to_le_bytes());
+            body.extend([segment, 0, buses[0], buses[1], 0, 0, 0, 0]);
+            PciConfiguration::parse(&Table::parse(&table(b"MCFG", &body)).unwrap())
+        };
+        let expected = PciConfiguration {
+            base: 0xe000_0000,
+            first_bus: 0,
+            last_bus: 255,
+        };
+        assert_eq!(parse(0, 0xe000_0000, [0, 255]), Ok(Some(expected)));
+        assert_eq!(parse(1, 0xe000_0000, [0, 255]), Ok(None));
+        for (base, buses) in [
+            (0xe000_0000, [2, 1]),
+            (0xe000_1000, [0, 255]),
+            (0xffff_ffff_fff0_0000, [0, 255]),
+        ] {
+            assert_eq!(parse(0, base, buses), Err(AcpiError::Unsupported));
+        }
+        let short = table(b"MCFG", &[0; 4]);
+        let result = PciConfiguration::parse(&Table::parse(&short).unwrap());
+        assert_eq!(result, Err(AcpiError::Length));
     }
 }

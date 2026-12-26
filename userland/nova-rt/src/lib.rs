@@ -11,6 +11,7 @@ use core::panic::PanicInfo;
 use core::ptr::{self, NonNull};
 use core::time::Duration;
 
+pub mod device;
 pub mod ipc;
 pub mod process;
 

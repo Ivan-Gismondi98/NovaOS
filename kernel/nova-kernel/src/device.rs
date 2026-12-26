@@ -1,0 +1,507 @@
+//! Dispositivi PCI: riconoscimento e uso da parte dei programmi.
+//!
+//! Il kernel non contiene driver. Riconosce i dispositivi, ne tiene la configurazione e concede a un
+//! programma registri, interrupt e memoria condivisa, tramite [`Control`]. Quando il programma
+//! termina, per qualsiasi motivo, il dispositivo torna allo stato iniziale prima che la sua memoria
+//! venga riutilizzata.
+//!
+//! Gli invarianti sono in `docs/kernel/dispositivi.md`.
+
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::mem;
+use core::ops::Range;
+use core::sync::atomic::{AtomicBool, Ordering};
+use core::time::Duration;
+
+use nova_abi::CallError;
+use nova_acpi::PciConfiguration;
+use nova_hal::{DEVICE_INTERRUPTS, Lock, PAGE_SIZE};
+use nova_pci::{
+    Address, Configuration, ENTRY_MASKED, ENTRY_SIZE, Function, InterruptTable, Kind, Region,
+    SavedConfiguration, command,
+};
+
+use crate::memory::{self, DeviceMemory, UserSpace};
+use crate::object::{Charge, Event};
+use crate::{threads, time};
+
+/// Interrupt dei processori e loro controller: nessun dispositivo può avere registri qui.
+const PROCESSOR_AREA: Range<u64> = 0xfec0_0000..0xff00_0000;
+/// Schede grafiche: il firmware può averle lasciate a mostrare l'immagine iniziale.
+const DISPLAY_CLASS: u8 = 0x03;
+
+struct Devices {
+    configuration: MappedConfiguration,
+    list: Vec<Arc<Device>>,
+}
+
+static DEVICES: Lock<Option<Devices>> = Lock::new(None);
+/// Evento da segnalare per ogni interrupt assegnato.
+static INTERRUPTS: Lock<[Option<Arc<Event>>; DEVICE_INTERRUPTS]> =
+    Lock::new([const { None }; DEVICE_INTERRUPTS]);
+
+pub(crate) struct Device {
+    pub(crate) function: Function,
+    /// Assente se il dispositivo non si può ripristinare da solo.
+    saved: Option<SavedConfiguration>,
+    in_use: AtomicBool,
+    /// Vero se il dispositivo si trova nello stato iniziale.
+    clean: AtomicBool,
+    /// Vero se il dispositivo potrebbe scrivere ancora nella memoria di un programma terminato.
+    lost: AtomicBool,
+    /// Indirizzo virtuale della tabella degli interrupt, dopo il primo uso.
+    table: Lock<Option<u64>>,
+}
+
+/// Configurazione dei dispositivi, accessibile come memoria.
+struct MappedConfiguration {
+    area: PciConfiguration,
+    /// Indirizzi virtuali dei bus già mappati.
+    buses: Vec<(u8, u64)>,
+}
+
+impl MappedConfiguration {
+    fn register(&mut self, address: Address, offset: u16) -> Option<*mut u32> {
+        const BUS_SIZE: u64 = 1 << 20;
+        let bus = address.bus;
+        let start = match self.buses.iter().find(|(number, _)| *number == bus) {
+            Some((_, start)) => *start,
+            None if (self.area.first_bus..=self.area.last_bus).contains(&bus) => {
+                let physical = self.area.base + u64::from(bus) * BUS_SIZE;
+                let start = memory::map_device(physical, BUS_SIZE).ok()?;
+                self.buses.push((bus, start));
+                start
+            }
+            None => return None,
+        };
+        let function = u64::from(address.device & 31) << 15 | u64::from(address.function & 7) << 12;
+        Some((start + function + u64::from(offset & 0xffc)) as *mut u32)
+    }
+}
+
+impl Configuration for MappedConfiguration {
+    fn read(&mut self, address: Address, offset: u16) -> u32 {
+        match self.register(address, offset) {
+            // SAFETY: `register` indica un registro di configurazione, mappato per sempre.
+            Some(register) => unsafe { register.read_volatile() },
+            None => u32::MAX,
+        }
+    }
+
+    fn write(&mut self, address: Address, offset: u16, value: u32) {
+        if let Some(register) = self.register(address, offset) {
+            // SAFETY: come sopra. Solo questo modulo scrive nella configurazione e attiva il DMA
+            // soltanto per i programmi autorizzati.
+            unsafe { register.write_volatile(value) };
+        }
+    }
+}
+
+/// Riconosce i dispositivi e ferma il loro accesso alla memoria, che il firmware può aver lasciato
+/// attivo.
+pub(crate) fn init(area: Option<PciConfiguration>) {
+    let Some(area) = area else {
+        println!("Dispositivi PCI: configurazione non accessibile");
+        return;
+    };
+    let mut configuration = MappedConfiguration {
+        area,
+        buses: Vec::new(),
+    };
+    let mut functions = Vec::new();
+    nova_pci::scan(&mut configuration, area.first_bus, |_, function| {
+        functions.push(function);
+    });
+
+    println!("Dispositivi PCI: {}", functions.len());
+    let regions: Vec<_> = functions
+        .iter()
+        .flat_map(|function| {
+            let regions = function.regions.into_iter().flatten();
+            regions.map(|region| (function.address, region))
+        })
+        .collect();
+    let configuration_area = area.base..area.base + ((u64::from(area.last_bus) + 1) << 20);
+    let list = functions
+        .into_iter()
+        .map(|mut function| {
+            println!(
+                "  {} {:04x}:{:04x} classe {:02x}.{:02x}",
+                function.address,
+                function.vendor,
+                function.device,
+                function.class,
+                function.subclass
+            );
+            for slot in &mut function.regions {
+                let Some(region) = *slot else {
+                    continue;
+                };
+                let area = pages(region);
+                let shared = regions.iter().any(|(address, other)| {
+                    *address != function.address && overlap(&area, &pages(*other))
+                });
+                if shared
+                    || overlap(&area, &PROCESSOR_AREA)
+                    || overlap(&area, &configuration_area)
+                    || !region.start.is_multiple_of(PAGE_SIZE)
+                {
+                    println!("    regione {:#x} non utilizzabile", region.start);
+                    *slot = None;
+                }
+            }
+            if function.kind == Kind::Device && function.class != DISPLAY_CLASS {
+                let address = function.address;
+                nova_pci::change_command(&mut configuration, address, command::BUS_MASTER, 0);
+            }
+            Arc::new(Device {
+                saved: SavedConfiguration::read(&mut configuration, function.address),
+                function,
+                in_use: AtomicBool::new(false),
+                clean: AtomicBool::new(false),
+                lost: AtomicBool::new(false),
+                table: Lock::new(None),
+            })
+        })
+        .collect();
+    *DEVICES.lock() = Some(Devices {
+        configuration,
+        list,
+    });
+}
+
+/// Pagine occupate da una regione.
+fn pages(region: Region) -> Range<u64> {
+    let end = region.end().checked_next_multiple_of(PAGE_SIZE);
+    region.start & !(PAGE_SIZE - 1)..end.unwrap_or(u64::MAX)
+}
+
+fn overlap(first: &Range<u64>, second: &Range<u64>) -> bool {
+    first.start < second.end && second.start < first.end
+}
+
+/// Dispositivi riconosciuti, esclusi i collegamenti tra bus.
+pub(crate) fn all() -> Vec<Arc<Device>> {
+    let devices = DEVICES.lock();
+    devices
+        .iter()
+        .flat_map(|devices| &devices.list)
+        .filter(|device| device.function.kind == Kind::Device)
+        .map(Arc::clone)
+        .collect()
+}
+
+fn with_configuration<T>(operation: impl FnOnce(&mut MappedConfiguration) -> T) -> T {
+    match DEVICES.lock().as_mut() {
+        Some(devices) => operation(&mut devices.configuration),
+        None => panic!("dispositivi non ancora riconosciuti"),
+    }
+}
+
+/// Chiamata a ogni interrupt di un dispositivo. Il numero può non essere più assegnato.
+pub(crate) fn on_interrupt(index: usize) {
+    if let Some(Some(event)) = INTERRUPTS.lock().get(index) {
+        event.signal();
+    }
+}
+
+/// Attende anche se il programma corrente deve terminare.
+fn pause(duration: Duration) {
+    if time::sleep(duration).is_err() {
+        // Nessun timer libero: si controlla l'orologio.
+        let end = time::now() + duration;
+        while time::now() < end {
+            threads::yield_now();
+        }
+    }
+}
+
+impl Device {
+    pub(crate) fn can_reset(&self) -> bool {
+        self.saved.is_some()
+    }
+
+    pub(crate) fn read_configuration(&self, offset: u64) -> Result<u32, CallError> {
+        let offset = u16::try_from(offset)
+            .ok()
+            .filter(|offset| *offset < nova_pci::CONFIGURATION_SIZE && offset.is_multiple_of(4))
+            .ok_or(CallError::Argument)?;
+        let address = self.function.address;
+        Ok(with_configuration(|configuration| {
+            configuration.read(address, offset)
+        }))
+    }
+
+    fn change_command(&self, clear: u16, set: u16) {
+        with_configuration(|configuration| {
+            nova_pci::change_command(configuration, self.function.address, clear, set);
+        });
+    }
+
+    /// Riporta il dispositivo allo stato iniziale, interrompendo anche i trasferimenti in corso.
+    /// Falso se non è possibile.
+    fn reset(&self) -> bool {
+        const SETTLE: Duration = Duration::from_millis(100);
+        const ATTEMPTS: usize = 10;
+        let Some(saved) = &self.saved else {
+            return false;
+        };
+        let address = self.function.address;
+        self.change_command(command::BUS_MASTER | command::MEMORY, 0);
+        for _ in 0..100 {
+            if !with_configuration(|configuration| saved.is_busy(configuration, address)) {
+                break;
+            }
+            pause(Duration::from_millis(1));
+        }
+        with_configuration(|configuration| saved.start_reset(configuration, address));
+        for _ in 0..ATTEMPTS {
+            pause(SETTLE);
+            if with_configuration(|configuration| saved.restore(configuration, address)) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Indirizzo virtuale di una voce della tabella degli interrupt.
+    fn entry(&self, table: &InterruptTable, index: u16) -> Result<*mut u32, CallError> {
+        let mut mapped = self.table.lock();
+        let start = match *mapped {
+            Some(start) => start,
+            None => {
+                let first = table.start & !(PAGE_SIZE - 1);
+                let length = table.end().next_multiple_of(PAGE_SIZE) - first;
+                let start = memory::map_device(first, length).map_err(|_| CallError::Memory)?;
+                *mapped.insert(start + (table.start - first))
+            }
+        };
+        Ok((start + u64::from(index) * ENTRY_SIZE) as *mut u32)
+    }
+
+    /// Scrive una voce della tabella degli interrupt: indirizzo, valore e stato.
+    fn write_entry(
+        &self,
+        table: &InterruptTable,
+        index: u16,
+        values: [u32; 4],
+    ) -> Result<(), CallError> {
+        assert!(index < table.count, "voce inesistente");
+        let entry = self.entry(table, index)?;
+        // SAFETY: la voce appartiene alla tabella, che `InterruptTable` garantisce contenuta nella
+        // regione del dispositivo e che nessun programma può mappare. Resta spenta finché
+        // l'indirizzo non è completo.
+        unsafe {
+            entry.add(3).write_volatile(ENTRY_MASKED);
+            for (index, value) in values.into_iter().enumerate() {
+                entry.add(index).write_volatile(value);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Uso esclusivo di un dispositivo da parte di un programma.
+///
+/// Esiste finché il programma ne ha l'handle o ne vede registri e memoria. Va eliminato da un thread,
+/// senza blocchi, perché il ripristino richiede un'attesa.
+pub(crate) struct Control {
+    device: Arc<Device>,
+    /// Il programma può far accedere il dispositivo alla memoria.
+    allow_dma: bool,
+    state: Lock<State>,
+    _charge: Charge,
+}
+
+#[derive(Default)]
+struct State {
+    /// Il dispositivo può accedere alla memoria.
+    active: bool,
+    buffers: Vec<DeviceMemory>,
+    /// Voce della tabella del dispositivo e interrupt assegnato.
+    interrupts: Vec<(u16, usize)>,
+}
+
+impl Control {
+    pub(crate) fn open(
+        device: &Arc<Device>,
+        allow_dma: bool,
+        charge: Charge,
+    ) -> Result<Arc<Self>, CallError> {
+        if device.lost.load(Ordering::Acquire) {
+            return Err(CallError::Closed);
+        }
+        if device.in_use.swap(true, Ordering::AcqRel) {
+            return Err(CallError::Busy);
+        }
+        if !device.clean.swap(true, Ordering::Relaxed) {
+            // Senza ripristino resta lo stato lasciato dal firmware: ci pensa il driver.
+            device.reset();
+        }
+        device.change_command(
+            command::BUS_MASTER,
+            command::MEMORY | command::NO_LEGACY_INTERRUPT,
+        );
+        Ok(Arc::new(Self {
+            device: Arc::clone(device),
+            allow_dma,
+            state: Lock::new(State::default()),
+            _charge: charge,
+        }))
+    }
+
+    pub(crate) fn device(&self) -> &Device {
+        &self.device
+    }
+
+    /// Mappa i registri di una regione nel programma. Restituisce indirizzo e lunghezza. Le pagine
+    /// con la tabella degli interrupt restano assenti.
+    pub(crate) fn map_region(
+        self: &Arc<Self>,
+        space: &Lock<UserSpace>,
+        index: u64,
+    ) -> Result<(u64, u64), CallError> {
+        /// Bastano ai registri; le memorie video grandi avranno un percorso proprio.
+        const MAX_LENGTH: u64 = 64 * 1024 * 1024;
+        let function = &self.device.function;
+        let region = usize::try_from(index)
+            .ok()
+            .and_then(|index| *function.regions.get(index)?)
+            .filter(|region| region.length <= MAX_LENGTH)
+            .ok_or(CallError::Argument)?;
+        let reserved = function.interrupts.map(|table| {
+            pages(Region {
+                start: table.start,
+                length: table.end() - table.start,
+            })
+        });
+        let address = space
+            .lock()
+            .add_registers(self, pages(region), reserved.unwrap_or(0..0))
+            .map_err(|_| CallError::Memory)?;
+        Ok((address, region.length))
+    }
+
+    /// Assegna memoria condivisa con il dispositivo. Restituisce l'indirizzo per il programma e
+    /// quello per il dispositivo.
+    pub(crate) fn allocate(
+        self: &Arc<Self>,
+        space: &Lock<UserSpace>,
+        length: u64,
+    ) -> Result<(u64, u64), CallError> {
+        const MAX_LENGTH: u64 = 4 * 1024 * 1024;
+        if length == 0 || length > MAX_LENGTH || !length.is_multiple_of(PAGE_SIZE) {
+            return Err(CallError::Argument);
+        }
+        self.activate()?;
+        let (address, memory) = space
+            .lock()
+            .add_device_memory(self, length)
+            .map_err(|_| CallError::Memory)?;
+        let physical = memory.address();
+        self.state.lock().buffers.push(memory);
+        Ok((address, physical))
+    }
+
+    /// Collega un interrupt del dispositivo a un evento.
+    pub(crate) fn connect(&self, index: u64, event: &Arc<Event>) -> Result<(), CallError> {
+        let table = self.device.function.interrupts.ok_or(CallError::Argument)?;
+        let entry = u16::try_from(index)
+            .ok()
+            .filter(|index| *index < table.count)
+            .ok_or(CallError::Argument)?;
+        let state = self.state.lock();
+        if state.interrupts.iter().any(|(used, _)| *used == entry) {
+            return Err(CallError::Busy);
+        }
+        let first = state.interrupts.is_empty();
+        drop(state);
+        // Anche un interrupt è una scrittura in memoria.
+        self.activate()?;
+        if first {
+            for index in 0..table.count {
+                self.device
+                    .write_entry(&table, index, [0, 0, 0, ENTRY_MASKED])?;
+            }
+            with_configuration(|configuration| {
+                table.set_enabled(configuration, self.device.function.address, true);
+            });
+        }
+
+        let number = {
+            let mut interrupts = INTERRUPTS.lock();
+            let number = interrupts.iter().position(Option::is_none);
+            let number = number.ok_or(CallError::Busy)?;
+            interrupts[number] = Some(Arc::clone(event));
+            number
+        };
+        self.state.lock().interrupts.push((entry, number));
+        let message = nova_hal::device_message(number);
+        self.device.write_entry(
+            &table,
+            entry,
+            [
+                message.address as u32,
+                (message.address >> 32) as u32,
+                message.value,
+                0,
+            ],
+        )
+    }
+
+    /// Consente al dispositivo di accedere alla memoria.
+    fn activate(&self) -> Result<(), CallError> {
+        if !self.allow_dma {
+            return Err(CallError::Rights);
+        }
+        let was_active = mem::replace(&mut self.state.lock().active, true);
+        if !was_active {
+            self.device.change_command(0, command::BUS_MASTER);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Control {
+    fn drop(&mut self) {
+        let device = &self.device;
+        let State {
+            active,
+            buffers,
+            interrupts,
+        } = mem::take(&mut *self.state.lock());
+        device.change_command(command::BUS_MASTER, 0);
+        if let Some(table) = device.function.interrupts {
+            with_configuration(|configuration| {
+                table.set_enabled(configuration, device.function.address, false);
+            });
+        }
+        for (_, number) in interrupts {
+            let event = INTERRUPTS.lock()[number].take();
+            // Fuori dal blocco, perché può restituire memoria.
+            drop(event);
+        }
+        // Prima di riutilizzare la memoria, i trasferimenti già avviati devono essere interrotti.
+        if active && !device.reset() {
+            println!(
+                "Dispositivo {} non ripristinabile: resta spento, {} aree di memoria perse",
+                device.function.address,
+                buffers.len()
+            );
+            device.lost.store(true, Ordering::Release);
+            mem::forget(buffers);
+            return;
+        }
+        drop(buffers);
+        device.change_command(command::MEMORY, 0);
+        device.in_use.store(false, Ordering::Release);
+    }
+}
+
+/// Indica se il dispositivo può accedere alla memoria. Serve alle prove.
+pub(crate) fn can_access_memory(device: &Device) -> bool {
+    device
+        .read_configuration(4)
+        .is_ok_and(|value| value & u32::from(command::BUS_MASTER) != 0)
+}

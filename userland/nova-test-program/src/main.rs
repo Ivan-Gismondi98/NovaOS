@@ -7,6 +7,7 @@
 #![no_main]
 
 mod behavior;
+mod devices;
 mod ipc;
 mod services;
 
@@ -99,6 +100,10 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::StartPrograms => succeed(|| services::start_programs(handle)),
         Behavior::ServeManaged => services::serve(handle, argument),
         Behavior::RequestManaged => succeed(|| services::request(handle, argument)),
+        Behavior::UseDevice => succeed(|| devices::use_device(handle)),
+        Behavior::AbandonDevice => succeed(|| devices::abandon(handle, argument != 0)),
+        Behavior::ReachInterruptTable => devices::reach_interrupt_table(handle),
+        Behavior::FindLostDevice => succeed(|| devices::find_lost(handle)),
         Behavior::OverflowStack => {
             overflow(0);
         }
@@ -320,7 +325,7 @@ fn pass_bad_arguments(kernel: u64) {
     const PAGE: u64 = self::PAGE as u64;
     let page = map().as_ptr().addr() as u64;
 
-    for number in [19, 0x100, 1 << 32, u64::MAX] {
+    for number in [24, 0x100, 1 << 32, u64::MAX] {
         expect(number, 0, 0, CallError::UnknownCall);
     }
     let log = Call::Log as u64;

@@ -16,6 +16,7 @@ use nova_memory::RangeError;
 
 use super::{Launch, Process, finish_current, launch, load};
 use crate::channel::{Endpoint, Message, Received, SendError};
+use crate::device::Control;
 use crate::memory::MemoryError;
 use crate::object::{Capability, Event, Object};
 use crate::threads;
@@ -88,6 +89,33 @@ pub(super) fn handle(call: SystemCall) -> u64 {
             } else {
                 Err(CallError::Busy)
             }
+        }
+        Call::OpenDevice => process.open_device(first),
+        Call::ReadConfiguration => match process.object(first, Rights::NONE)? {
+            Object::Device(device) => device.read_configuration(second).map(u64::from),
+            Object::Control(control) => control.device().read_configuration(second).map(u64::from),
+            _ => Err(CallError::Handle),
+        },
+        Call::MapRegisters => {
+            process.check_writable(third, 8)?;
+            let (address, length) = process.control(first)?.map_region(&process.space, second)?;
+            process.write(third, &length.to_le_bytes())?;
+            Ok(address)
+        }
+        Call::ConnectInterrupt => {
+            let control = process.control(first)?;
+            if process.handles.lock().available() == 0 {
+                return Err(CallError::Limit);
+            }
+            let event = Event::new(process.account.charge().ok_or(CallError::Limit)?);
+            control.connect(second, &event)?;
+            process.add_object(Object::Event(event))
+        }
+        Call::MapDeviceMemory => {
+            process.check_writable(third, 8)?;
+            let (address, target) = process.control(first)?.allocate(&process.space, second)?;
+            process.write(third, &target.to_le_bytes())?;
+            Ok(address)
         }
     }))
 }
@@ -220,6 +248,34 @@ impl Process {
         )
         .map_err(|_| CallError::Memory)?;
         self.add_object(Object::Process(process))
+    }
+
+    fn open_device(&self, handle: u64) -> Result<u64, CallError> {
+        let (device, allow_memory) = {
+            let handles = self.handles.lock();
+            let capability = handles.get(handle)?;
+            let Object::Device(device) = capability.check(Rights::OPEN)? else {
+                return Err(CallError::Handle);
+            };
+            let allow = capability.rights().contains(Rights::USE_MEMORY);
+            (Arc::clone(device), allow)
+        };
+        if self.handles.lock().available() == 0 {
+            return Err(CallError::Limit);
+        }
+        let charge = self.account.charge().ok_or(CallError::Limit)?;
+        self.add_object(Object::Control(Control::open(
+            &device,
+            allow_memory,
+            charge,
+        )?))
+    }
+
+    fn control(&self, handle: u64) -> Result<Arc<Control>, CallError> {
+        match self.object(handle, Rights::NONE)? {
+            Object::Control(control) => Ok(control),
+            _ => Err(CallError::Handle),
+        }
     }
 
     fn add_object(&self, object: Object) -> Result<u64, CallError> {

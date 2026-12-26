@@ -69,6 +69,7 @@ dependencies = [
  "nova-elf",
  "nova-hal",
  "nova-memory",
+ "nova-pci",
  "nova-scheduler",
  "nova-supervision",
  "nova-time",
@@ -76,6 +77,10 @@ dependencies = [
 
 [[package]]
 name = "nova-memory"
+version = "0.0.0"
+
+[[package]]
+name = "nova-pci"
 version = "0.0.0"
 
 [[package]]
@@ -107,6 +112,7 @@ version = "0.0.0"
 dependencies = [
  "nova-rt",
  "nova-supervision",
+ "nova-virtio",
 ]
 
 [[package]]
@@ -119,6 +125,10 @@ version = "0.0.0"
 dependencies = [
  "uefi",
 ]
+
+[[package]]
+name = "nova-virtio"
+version = "0.0.0"
 
 [[package]]
 name = "proc-macro2"

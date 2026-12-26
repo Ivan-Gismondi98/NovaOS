@@ -1,0 +1,84 @@
+//! Uso dei dispositivi, per i driver.
+
+use core::ptr::{self, NonNull};
+
+use nova_abi::{Call, CallError};
+
+use crate::call;
+use crate::ipc::{Event, Handle, simple};
+
+/// Dispositivo che si può usare.
+#[derive(Debug)]
+pub struct Device(pub Handle);
+
+impl Device {
+    /// Legge 32 bit di configurazione PCI. `offset` è un multiplo di 4.
+    pub fn read_configuration(&self, offset: u16) -> Result<u32, CallError> {
+        read_configuration(&self.0, offset)
+    }
+
+    /// Inizia l'uso esclusivo del dispositivo. Se un altro programma lo usa l'errore è
+    /// [`CallError::Busy`].
+    pub fn open(&self) -> Result<Control, CallError> {
+        let number = simple(Call::OpenDevice, self.0.raw(), 0)?;
+        Handle::from_raw(number)
+            .map(Control)
+            .ok_or(CallError::Handle)
+    }
+}
+
+fn read_configuration(handle: &Handle, offset: u16) -> Result<u32, CallError> {
+    simple(Call::ReadConfiguration, handle.raw(), offset.into()).map(|value| value as u32)
+}
+
+/// Uso esclusivo di un dispositivo. Registri e memoria restano accessibili fino alla fine del
+/// programma, e con essi l'uso esclusivo.
+#[derive(Debug)]
+pub struct Control(pub Handle);
+
+/// Memoria condivisa con un dispositivo.
+#[derive(Clone, Copy, Debug)]
+pub struct DeviceMemory {
+    pub start: NonNull<u8>,
+    pub length: usize,
+    /// Indirizzo da comunicare al dispositivo.
+    pub address: u64,
+}
+
+impl Control {
+    pub fn read_configuration(&self, offset: u16) -> Result<u32, CallError> {
+        read_configuration(&self.0, offset)
+    }
+
+    /// Rende accessibili i registri di una regione. Restituisce inizio e lunghezza. Ogni chiamata
+    /// occupa nuovi indirizzi.
+    pub fn map_registers(&self, region: u8) -> Result<(NonNull<u8>, usize), CallError> {
+        let (start, length) = self.map(Call::MapRegisters, region.into())?;
+        Ok((start, length as usize))
+    }
+
+    /// Chiede memoria azzerata e contigua. `length` è in byte, multiplo di 4096.
+    pub fn map_memory(&self, length: usize) -> Result<DeviceMemory, CallError> {
+        let (start, address) = self.map(Call::MapDeviceMemory, length as u64)?;
+        Ok(DeviceMemory {
+            start,
+            length,
+            address,
+        })
+    }
+
+    fn map(&self, number: Call, argument: u64) -> Result<(NonNull<u8>, u64), CallError> {
+        let mut value = 0_u64;
+        let target = ptr::from_mut(&mut value).addr() as u64;
+        // SAFETY: il kernel aggiunge memoria e scrive soltanto in `value`.
+        let address = unsafe { call(number as u64, [self.0.raw(), argument, target]) }?;
+        let start = NonNull::new(ptr::with_exposed_provenance_mut(address as usize));
+        Ok((start.ok_or(CallError::Memory)?, value))
+    }
+
+    /// Crea un evento segnalato a ogni interrupt del dispositivo con il numero indicato.
+    pub fn connect_interrupt(&self, index: u16) -> Result<Event, CallError> {
+        let number = simple(Call::ConnectInterrupt, self.0.raw(), index.into())?;
+        Handle::from_raw(number).map(Event).ok_or(CallError::Handle)
+    }
+}

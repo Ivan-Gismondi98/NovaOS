@@ -47,7 +47,7 @@ Un programma chiama il kernel con `int 0x80`. **L'interfaccia è provvisoria**: 
 | `Log` | Scrive nel registro del kernel fino a 256 byte di testo, senza caratteri di controllo |
 | `Yield`, `Sleep`, `Now` | Cede il processore, attende, legge il tempo dall'avvio |
 | `Map`, `Unmap` | Aggiunge e restituisce memoria |
-| Le altre | Handle, eventi e canali: vedere [Handle e messaggi](messaggi.md). Avvio di programmi: vedere [Gestore dei servizi](../services/gestore-dei-servizi.md) |
+| Le altre | Handle, eventi e canali: vedere [Handle e messaggi](messaggi.md). Avvio di programmi: vedere [Gestore dei servizi](../services/gestore-dei-servizi.md). Uso dei dispositivi: vedere [Dispositivi](dispositivi.md) |
 
 ## Fine di un processo
 
