@@ -38,6 +38,7 @@ Su Linux, con la rete di `network/nova-net-simulator` e un orologio simulato:
 - 200.000 byte inviati e ricevuti uguali, anche perdendo un pacchetto su 13;
 - connessioni in ingresso, anche con richieste ripetute o false, rifiutate, senza risposta, verso un computer che non esiste; porte già in uso; troppe connessioni;
 - confini dei messaggi UDP, e un destinatario assente che non ferma gli altri;
+- cavo ricollegato alla stessa rete, a un'altra o a una che non risponde;
 - un computer che comunica con sé stesso, anche senza rete, e altri che fingono di esserlo;
 - nomi con uno o più indirizzi, che ne indicano altri, inesistenti, senza risposta o errati; traduzioni interrotte dalla perdita dell'indirizzo;
 - 40.000 pacchetti alterati, troncati o ripetuti, con i codici di controllo ricalcolati. Con IPv6 ne sono stati provati, una volta sola, 250 milioni.

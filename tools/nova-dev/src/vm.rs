@@ -325,6 +325,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             "user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat".into()
         } else {
             let path = option_value(&network::path(directory))?;
+            let control = option_value(&network::control_path(directory))?;
+            add("-qmp", format!("unix:{control},server=on,wait=off"));
             format!("stream,id=rete0,server=off,addr.type=unix,addr.path={path}")
         };
         add("-device", port(8));
@@ -332,7 +334,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         add(
             "-device",
             format!(
-                "virtio-net-pci,{isolated},bus=port8,netdev=rete0,mac=52:54:00:4e:4f:56,romfile="
+                "virtio-net-pci,{isolated},bus=port8,netdev=rete0,id={},mac=52:54:00:4e:4f:56,romfile=",
+                network::CARD
             ),
         );
     }

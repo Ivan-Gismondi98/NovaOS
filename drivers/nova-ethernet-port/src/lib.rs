@@ -6,7 +6,7 @@
 use core::time::Duration;
 
 use nova_ethernet::{
-    Broken, Consumer, DESCRIBE, Description, MAX_PACKET, Memory, OPEN, PORT_LENGTH, PROTOCOL,
+    Broken, Consumer, DESCRIBE, Description, Link, MAX_PACKET, Memory, OPEN, PORT_LENGTH, PROTOCOL,
     Producer, Ring, reply,
 };
 use nova_rt::ipc::{Channel, Event, Handle, Message, Received};
@@ -77,11 +77,23 @@ impl Port {
         }
     }
 
-    /// Evento da attendere: ci sono pacchetti da ricevere, o di nuovo posto per inviarne. Dopo
+    /// Evento da attendere: ci sono pacchetti da ricevere, di nuovo posto per inviarne o una modifica del cavo. Dopo
     /// l'attesa si riceve e si invia finché è possibile, perché più segnali possono unirsi in uno.
     #[must_use]
     pub fn event(&self) -> &Handle {
         &self.wake.0
+    }
+
+    /// Stato del cavo. A ogni modifica il driver segnala [`Self::event`].
+    #[must_use]
+    pub fn link(&self) -> Link {
+        Link::read(&self.memory)
+    }
+
+    /// Dal lato del driver, comunica lo stato del cavo; il client lo saprà con [`Self::notify`].
+    pub fn set_link(&mut self, link: Link) {
+        link.write(&self.memory);
+        self.changed = true;
     }
 
     pub fn has_room(&self) -> Result<bool, Broken> {

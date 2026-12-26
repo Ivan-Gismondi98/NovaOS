@@ -4,7 +4,7 @@ use core::mem;
 use core::net::SocketAddr;
 use core::time::Duration;
 
-use nova_ethernet::{Broken, MAX_PACKET};
+use nova_ethernet::{Broken, Link as Cable, MAX_PACKET};
 use nova_ethernet_port::{Interface, InterfaceError, Port};
 use nova_net_protocol::{
     ADDRESS_LENGTH, Addresses, MAX_LENGTH, PROTOCOL, Refusal, Request as Question, Status,
@@ -126,6 +126,8 @@ fn open_port(interface: &Interface) -> Result<Port, Problem> {
 pub(crate) struct Network {
     interface: Interface,
     card: Card,
+    /// Ultimo stato del cavo conosciuto.
+    cable: Cable,
     stack: Stack,
     connections: Vec<Connection>,
     messages: Vec<Messages>,
@@ -158,6 +160,7 @@ impl Network {
         let stack = Stack::new(address, seed, identifier, nova_rt::now(), &mut card);
         Ok(Self {
             interface,
+            cable: card.port.link(),
             card,
             stack,
             connections: Vec::new(),
@@ -204,6 +207,11 @@ impl Network {
             return Err(Problem::Card);
         }
         let now = nova_rt::now();
+        let cable = self.card.port.link();
+        if cable != self.cable && cable.is_connected {
+            self.stack.restart(now);
+        }
+        self.cable = cable;
         self.stack.poll(now, &mut self.card);
         self.answer_lookups();
         self.transfer(now);
@@ -453,6 +461,7 @@ impl Network {
         let configuration = self.stack.configuration();
         let mut addresses = self.stack.addresses_v6();
         Status {
+            is_connected: self.cable.is_connected,
             address: configuration.map(|new| (new.address, new.prefix)),
             router: configuration.and_then(|new| new.router),
             name_servers: configuration.map_or([None; 3], |new| new.name_servers),

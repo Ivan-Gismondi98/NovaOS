@@ -1,9 +1,11 @@
 //! Rete simulata per la macchina virtuale, collegata a QEMU con un socket locale. Nessun contatto con la
 //! rete del computer.
 //!
-//! QEMU fa precedere ogni pacchetto dalla sua lunghezza, su quattro byte.
+//! QEMU fa precedere ogni pacchetto dalla sua lunghezza, su quattro byte. Il cavo si scollega con i comandi
+//! di QMP, un oggetto JSON per riga, su un altro socket.
 
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
+use std::mem;
 use std::net::Ipv4Addr;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -14,6 +16,8 @@ use nova_net_simulator::Router;
 
 /// Lo stesso valore è in userland/nova-permissions-test, `connections.rs`: vanno cambiati insieme.
 const ROUTER: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 2);
+/// Nome della scheda per QEMU.
+pub(crate) const CARD: &str = "scheda0";
 /// Oltre questa lunghezza QEMU non sta seguendo il protocollo.
 const MAX_LENGTH: usize = 65_536;
 
@@ -21,11 +25,19 @@ pub(crate) fn path(directory: &Path) -> PathBuf {
     directory.join("rete.sock")
 }
 
+/// Socket dei comandi, creato da QEMU.
+pub(crate) fn control_path(directory: &Path) -> PathBuf {
+    directory.join("comandi.sock")
+}
+
 /// Attende QEMU e gli risponde finché non termina, in un altro thread.
 pub(crate) fn start(directory: &Path) -> io::Result<()> {
     let listener = UnixListener::bind(path(directory))?;
+    let control = control_path(directory);
     thread::spawn(move || {
-        let result = listener.accept().and_then(|(stream, _)| run(stream));
+        let result = listener
+            .accept()
+            .and_then(|(stream, _)| run(stream, &control));
         if let Err(error) = result {
             eprintln!("avviso: rete simulata interrotta: {error}");
         }
@@ -33,7 +45,7 @@ pub(crate) fn start(directory: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn run(mut stream: UnixStream) -> io::Result<()> {
+fn run(mut stream: UnixStream, control: &Path) -> io::Result<()> {
     let start = Instant::now();
     let mut router = Router::new(ROUTER);
     let mut pending = Vec::new();
@@ -53,6 +65,9 @@ fn run(mut stream: UnixStream) -> io::Result<()> {
                 result => result?,
             }
         }
+        if mem::take(&mut router.is_unplug_requested) {
+            unplug(control)?;
+        }
         // Un tempo nullo significherebbe attendere per sempre.
         let timeout = router
             .next_poll(now)
@@ -70,6 +85,33 @@ fn run(mut stream: UnixStream) -> io::Result<()> {
             Err(error) => return Err(error),
         }
     }
+}
+
+/// Scollega il cavo per poco e lo ricollega.
+fn unplug(control: &Path) -> io::Result<()> {
+    let mut stream = UnixStream::connect(control)?;
+    let mut answers = BufReader::new(stream.try_clone()?);
+    let mut line = String::new();
+    // QEMU si presenta per primo.
+    answers.read_line(&mut line)?;
+    let mut ask = |command: &str| {
+        writeln!(stream, "{command}")?;
+        line.clear();
+        // Possono esserci avvisi prima della risposta.
+        while !line.contains("\"return\"") {
+            line.clear();
+            if answers.read_line(&mut line)? == 0 || line.contains("\"error\"") {
+                return Err(io::Error::other(format!("QMP: {command}: {line}")));
+            }
+        }
+        Ok(())
+    };
+    let set_link =
+        |up| format!(r#"{{"execute":"set_link","arguments":{{"name":"{CARD}","up":{up}}}}}"#);
+    ask(r#"{"execute":"qmp_capabilities"}"#)?;
+    ask(&set_link(false))?;
+    thread::sleep(Duration::from_millis(200));
+    ask(&set_link(true))
 }
 
 /// QEMU è terminato.

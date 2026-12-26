@@ -11,6 +11,8 @@ const CONTENT: usize = 8;
 /// diversi.
 const COUNTERS: usize = 4096;
 const COUNTER_STEP: usize = 64;
+/// Stato del cavo, dopo i contatori.
+const LINK: usize = 4 * COUNTER_STEP;
 /// Byte della memoria di una porta.
 pub const PORT_LENGTH: usize = COUNTERS + 2 * SLOTS as usize * SLOT;
 
@@ -51,6 +53,41 @@ impl Ring {
     fn slot(self, number: u32) -> usize {
         let index = self as usize * SLOTS as usize + (number % SLOTS) as usize;
         COUNTERS + index * SLOT
+    }
+}
+
+/// Stato del cavo, scritto dal driver nella memoria della porta.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Link {
+    pub is_connected: bool,
+    /// Cambia ogni volta che il cavo si scollega o si ricollega, anche se il client non fa in tempo a
+    /// vederlo scollegato.
+    pub changes: u32,
+}
+
+impl Link {
+    /// Numero di valori di `changes`, che poi riparte da zero.
+    const CHANGES: u32 = 1 << 31;
+
+    /// Stato dopo una modifica.
+    #[must_use]
+    pub fn next(self, is_connected: bool) -> Self {
+        Self {
+            is_connected,
+            changes: (self.changes + 1) % Self::CHANGES,
+        }
+    }
+
+    pub fn write(self, memory: &impl Memory) {
+        memory.store(LINK, self.changes << 1 | u32::from(self.is_connected));
+    }
+
+    pub fn read(memory: &impl Memory) -> Self {
+        let value = memory.load(LINK);
+        Self {
+            is_connected: value & 1 != 0,
+            changes: value >> 1,
+        }
     }
 }
 

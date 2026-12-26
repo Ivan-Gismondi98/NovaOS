@@ -36,6 +36,8 @@ const FIRST_LOCAL_PORT: u16 = 49152;
 /// sono diretti: nel frattempo gli altri messaggi della stessa porta attendono. Le ricerche partono
 /// ogni secondo: ce ne stanno due, e alla terza la porta è già libera.
 const SEARCH: Duration = Duration::from_millis(1900);
+/// Tempo concesso alla rete per confermare gli indirizzi dopo aver ricollegato il cavo.
+const CONFIRMATION: Duration = Duration::from_secs(20);
 /// Porta usata per ottenere l'indirizzo.
 const DHCP_PORT: u16 = 68;
 /// Connessioni in attesa di essere accettate, per ogni porta in ascolto.
@@ -119,6 +121,8 @@ pub struct Stack {
     dns: SocketHandle,
     queries: usize,
     configuration: Option<Configuration>,
+    /// Dopo [`Self::restart`], quando rinunciare alla configurazione precedente se nessuno la conferma.
+    unconfirmed: Option<Duration>,
     /// Connessioni già restituite, che devono finire di inviare i dati, e quando interromperle.
     closing: Vec<(SocketHandle, Duration)>,
     /// Porte UDP i cui messaggi non partono perché il destinatario non si trova, e da quando.
@@ -184,6 +188,7 @@ impl Stack {
             dns,
             queries: 0,
             configuration: None,
+            unconfirmed: None,
             closing: Vec::new(),
             stuck: Vec::new(),
             now,
@@ -300,7 +305,10 @@ impl Stack {
         }
         let delay = self.interface.poll_delay(instant(now), &self.sockets);
         let end = self.closing.iter().map(|(_, end)| end.saturating_sub(now));
-        end.chain(delay.map(Duration::from)).min()
+        let unconfirmed = self.unconfirmed.map(|end| end.saturating_sub(now));
+        end.chain(delay.map(Duration::from))
+            .chain(unconfirmed)
+            .min()
     }
 
     /// Indirizzi IPv6 con cui raggiungere altre reti. Li compongono i router, che ne indicano una parte, e il
@@ -331,17 +339,25 @@ impl Stack {
         self.configuration.as_ref()
     }
 
-    /// Dimentica l'indirizzo e ne chiede un altro, per esempio dopo aver ricollegato il cavo.
-    pub fn restart(&mut self) {
+    /// Il cavo è stato ricollegato, forse a un'altra rete: chiede di nuovo gli indirizzi. Se restano gli
+    /// stessi le connessioni continuano; quelli che nessuno conferma valgono ancora per poco.
+    pub fn restart(&mut self, now: Duration) {
+        let end = now + CONFIRMATION;
+        self.unconfirmed = self.configuration.map(|_| end);
         self.sockets
             .get_mut::<dhcpv4::Socket<'_>>(self.dhcp)
             .reset();
+        self.interface.restart_link(instant(end));
     }
 
     fn update_configuration(&mut self) {
         let socket = self.sockets.get_mut::<dhcpv4::Socket<'_>>(self.dhcp);
+        let is_late = self.unconfirmed.is_some_and(|end| self.now >= end);
         let configuration = match socket.poll() {
+            None if is_late => None,
             None => return,
+            // L'indirizzo precedente vale finché non ne arriva uno nuovo.
+            Some(dhcpv4::Event::Deconfigured) if self.unconfirmed.is_some() && !is_late => return,
             Some(dhcpv4::Event::Deconfigured) => None,
             Some(dhcpv4::Event::Configured(config)) => {
                 let servers = config.dns_servers.iter().copied();
@@ -358,6 +374,7 @@ impl Stack {
                 })
             }
         };
+        self.unconfirmed = None;
         // Una risposta può contenere qualsiasi valore.
         let configuration = configuration
             .filter(|new| is_host(new.address, Ipv4Cidr::new(new.address, new.prefix)));

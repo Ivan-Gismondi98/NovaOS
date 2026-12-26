@@ -33,6 +33,7 @@ Chi scrive segnala solo se la fila era vuota, chi legge solo se era piena, o sen
 - Una connessione lasciata dal programma invia i dati rimasti e poi si chiude, entro 60 secondi. Lo stesso accade quando il programma termina.
 - `127.0.0.1` e `::1` collegano i programmi di questo computer, anche senza indirizzo di rete. Attendere lì non richiede il permesso di farsi raggiungere, perché gli altri computer non possono arrivarci.
 - Una connessione o una porta si chiude insieme al `Network` che l'ha aperta.
+- Quando il cavo si ricollega il servizio chiede di nuovo gli indirizzi. Se restano gli stessi le connessioni continuano; quelli non confermati valgono altri 20 secondi.
 - Un messaggio UDP che non può partire si perde, senza errori. Se il destinatario è nella rete locale e non si trova, gli altri messaggi della stessa porta attendono fino a due secondi.
 - Se il driver si ferma o non segue il protocollo il servizio termina con un errore, perché il gestore lo riavvii. Le connessioni aperte si perdono e i programmi lo vengono a sapere.
 
@@ -54,4 +55,3 @@ Scenario `permessi`: la stessa applicazione usa la rete, con la libreria standar
 - Mancano i messaggi UDP a gruppi di computer (multicast) e gli indirizzi IPv6 validi solo sul cavo (`fe80::`).
 - Il permesso vale per qualsiasi indirizzo: mancano un firewall e regole più precise.
 - Se il servizio si interrompe, le applicazioni già avviate devono ripartire per usare di nuovo la rete.
-- Il servizio non reagisce ancora quando si scollega il cavo.

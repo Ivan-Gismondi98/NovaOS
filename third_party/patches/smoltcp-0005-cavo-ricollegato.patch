@@ -1,0 +1,43 @@
+diff -ru a/src/iface/interface/ipv6.rs b/src/iface/interface/ipv6.rs
+--- a/src/iface/interface/ipv6.rs	2026-12-26 10:15:50.828780477 +0000
++++ b/src/iface/interface/ipv6.rs	2026-12-26 10:15:50.839728830 +0000
+@@ -626,6 +626,15 @@
+ }
+ 
+ impl Interface {
++    /// The link may now lead to another network: forget the neighbors and look for routers again.
++    /// The addresses that no router confirms before `deadline` expire.
++    #[cfg(feature = "proto-ipv6-slaac")]
++    pub fn restart_link(&mut self, deadline: Instant) {
++        #[cfg(any(feature = "medium-ethernet", feature = "medium-ieee802154"))]
++        self.inner.neighbor_cache.flush();
++        self.inner.slaac.restart(deadline);
++    }
++
+     /// Synchronize the slaac address and router state with the interface state.
+     #[cfg(feature = "proto-ipv6-slaac")]
+     pub(super) fn sync_slaac_state(&mut self, timestamp: Instant) {
+diff -ru a/src/iface/slaac.rs b/src/iface/slaac.rs
+--- a/src/iface/slaac.rs	2026-12-26 10:15:50.830318785 +0000
++++ b/src/iface/slaac.rs	2026-12-26 10:15:50.839360027 +0000
+@@ -106,6 +106,20 @@
+         }
+     }
+ 
++    /// Look for routers again. What they do not confirm before `deadline` expires.
++    pub(super) fn restart(&mut self, deadline: Instant) {
++        for info in self.prefix.values_mut() {
++            info.valid_until = info.valid_until.min(deadline);
++            info.preferred_until = info.preferred_until.min(deadline);
++        }
++        for route in self.routes.iter_mut() {
++            route.valid_until = route.valid_until.min(deadline);
++        }
++        self.phase = Phase::Start;
++        self.retry_rs_at = Instant::from_millis(0);
++        self.num_solicitations = MAX_RTR_SOLICITATIONS;
++    }
++
+     /// Get whether router advertisement information is updated.
+     ///
+     /// This flags whether new prefixes or routes have been received, or current prefixes and

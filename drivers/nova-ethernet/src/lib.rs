@@ -3,7 +3,8 @@
 //! Il client chiede le caratteristiche della scheda con [`DESCRIBE`] e una porta con [`OPEN`]. La
 //! porta è una memoria condivisa con due file di pacchetti, una per direzione, vedere [`Producer`] e
 //! [`Consumer`], più due eventi con cui ciascuna parte avvisa l'altra di aver aggiunto o letto
-//! pacchetti. Dopo l'apertura i pacchetti non passano più dal canale.
+//! pacchetti. Dopo l'apertura i pacchetti non passano più dal canale. La stessa memoria indica se il cavo
+//! è collegato, vedere [`Link`].
 //!
 //! Un pacchetto è una trama Ethernet senza il codice di controllo finale, che calcola la scheda.
 //! Come in ogni rete può andare perso: chi lo riceve deve leggerlo in tempo.
@@ -13,7 +14,7 @@
 
 mod ring;
 
-pub use ring::{Broken, Consumer, Memory, PORT_LENGTH, Producer, Ring, SLOTS};
+pub use ring::{Broken, Consumer, Link, Memory, PORT_LENGTH, Producer, Ring, SLOTS};
 
 /// Protocollo delle richieste; i 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x4554_0001;
