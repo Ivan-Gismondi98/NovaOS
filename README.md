@@ -12,7 +12,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 
 | Area | Stato |
 |---|---|
-| Specifica (REV18) | Redatta; diverse decisioni sono ancora aperte |
+| Specifica (REV19) | Redatta; diverse decisioni sono ancora aperte |
 | Ambiente di sviluppo | Guida Windows/WSL2, script e toolchain fissata |
 | Controlli automatici | CI con formattazione, clippy e test |
 | QEMU | Il firmware OVMF avvia, tramite Limine, un kernel minimo |
@@ -67,7 +67,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 
 | Documento | Contenuto |
 |---|---|
-| [Specifica REV17](NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md) | Riferimento vincolante del progetto |
+| [Specifica REV19](NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV19.md) | Riferimento vincolante del progetto |
 | [Ambiente Windows/WSL2](docs/development/ambiente-windows-wsl.md) | Preparazione del computer di sviluppo |
 | [Build e test](docs/development/build-e-test.md) | Comandi disponibili |
 | [Protocollo di avvio](docs/boot/protocollo-di-avvio.md) | Dati consegnati dal loader al kernel |
