@@ -1,0 +1,191 @@
+//! Numeri, nomi ed errori delle chiamate di Linux per x86-64.
+
+/// Errori che un programma può ricevere, con i numeri di Linux.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u16)]
+pub enum Errno {
+    /// Processo inesistente.
+    Search = 3,
+    Io = 5,
+    /// Descrittore errato.
+    BadFile = 9,
+    NoMemory = 12,
+    Access = 13,
+    /// Indirizzo non accessibile.
+    Fault = 14,
+    Exists = 17,
+    NoDevice = 19,
+    Invalid = 22,
+    /// L'operazione richiede un terminale.
+    NotTerminal = 25,
+    /// Nessuno legge più il flusso.
+    Pipe = 32,
+    /// Chiamata non supportata.
+    NoCall = 38,
+}
+
+/// Valore da lasciare in `rax`.
+#[must_use]
+pub fn encode(result: Result<u64, Errno>) -> u64 {
+    result.unwrap_or_else(|error| u64::from(error as u16).wrapping_neg())
+}
+
+/// Nome della chiamata, se esiste in Linux.
+#[must_use]
+pub fn name(number: u64) -> Option<&'static str> {
+    const FIRST_NEW: u64 = 424;
+    let (names, index) = match number.checked_sub(FIRST_NEW) {
+        Some(index) => (NEW_NAMES, index),
+        None => (NAMES, number),
+    };
+    names
+        .split_ascii_whitespace()
+        .nth(usize::try_from(index).ok()?)
+}
+
+/// Dal numero 0.
+const NAMES: &str = "
+    read write open close stat fstat lstat poll lseek mmap
+    mprotect munmap brk rt_sigaction rt_sigprocmask rt_sigreturn ioctl pread64 pwrite64 readv
+    writev access pipe select sched_yield mremap msync mincore madvise shmget
+    shmat shmctl dup dup2 pause nanosleep getitimer alarm setitimer getpid
+    sendfile socket connect accept sendto recvfrom sendmsg recvmsg shutdown bind
+    listen getsockname getpeername socketpair setsockopt getsockopt clone fork vfork execve
+    exit wait4 kill uname semget semop semctl shmdt msgget msgsnd
+    msgrcv msgctl fcntl flock fsync fdatasync truncate ftruncate getdents getcwd
+    chdir fchdir rename mkdir rmdir creat link unlink symlink readlink
+    chmod fchmod chown fchown lchown umask gettimeofday getrlimit getrusage sysinfo
+    times ptrace getuid syslog getgid setuid setgid geteuid getegid setpgid
+    getppid getpgrp setsid setreuid setregid getgroups setgroups setresuid getresuid setresgid
+    getresgid getpgid setfsuid setfsgid getsid capget capset rt_sigpending rt_sigtimedwait rt_sigqueueinfo
+    rt_sigsuspend sigaltstack utime mknod uselib personality ustat statfs fstatfs sysfs
+    getpriority setpriority sched_setparam sched_getparam sched_setscheduler sched_getscheduler
+    sched_get_priority_max sched_get_priority_min sched_rr_get_interval mlock
+    munlock mlockall munlockall vhangup modify_ldt pivot_root _sysctl prctl arch_prctl adjtimex
+    setrlimit chroot sync acct settimeofday mount umount2 swapon swapoff reboot
+    sethostname setdomainname iopl ioperm create_module init_module delete_module get_kernel_syms
+    query_module quotactl
+    nfsservctl getpmsg putpmsg afs_syscall tuxcall security gettid readahead setxattr lsetxattr
+    fsetxattr getxattr lgetxattr fgetxattr listxattr llistxattr flistxattr removexattr lremovexattr
+    fremovexattr
+    tkill time futex sched_setaffinity sched_getaffinity set_thread_area io_setup io_destroy
+    io_getevents io_submit
+    io_cancel get_thread_area lookup_dcookie epoll_create epoll_ctl_old epoll_wait_old
+    remap_file_pages getdents64 set_tid_address restart_syscall
+    semtimedop fadvise64 timer_create timer_settime timer_gettime timer_getoverrun timer_delete
+    clock_settime clock_gettime clock_getres
+    clock_nanosleep exit_group epoll_wait epoll_ctl tgkill utimes vserver mbind set_mempolicy
+    get_mempolicy
+    mq_open mq_unlink mq_timedsend mq_timedreceive mq_notify mq_getsetattr kexec_load waitid add_key
+    request_key
+    keyctl ioprio_set ioprio_get inotify_init inotify_add_watch inotify_rm_watch migrate_pages openat
+    mkdirat mknodat
+    fchownat futimesat newfstatat unlinkat renameat linkat symlinkat readlinkat fchmodat faccessat
+    pselect6 ppoll unshare set_robust_list get_robust_list splice tee sync_file_range vmsplice
+    move_pages
+    utimensat epoll_pwait signalfd timerfd_create eventfd fallocate timerfd_settime timerfd_gettime
+    accept4 signalfd4
+    eventfd2 epoll_create1 dup3 pipe2 inotify_init1 preadv pwritev rt_tgsigqueueinfo perf_event_open
+    recvmmsg
+    fanotify_init fanotify_mark prlimit64 name_to_handle_at open_by_handle_at clock_adjtime syncfs
+    sendmmsg setns getcpu
+    process_vm_readv process_vm_writev kcmp finit_module sched_setattr sched_getattr renameat2 seccomp
+    getrandom memfd_create
+    kexec_file_load bpf execveat userfaultfd membarrier mlock2 copy_file_range preadv2 pwritev2
+    pkey_mprotect
+    pkey_alloc pkey_free statx io_pgetevents rseq";
+
+/// Dal numero 424.
+const NEW_NAMES: &str = "
+    pidfd_send_signal io_uring_setup io_uring_enter io_uring_register open_tree move_mount fsopen
+    fsconfig fsmount fspick pidfd_open clone3 close_range openat2 pidfd_getfd faccessat2
+    process_madvise epoll_pwait2 mount_setattr quotactl_fd landlock_create_ruleset landlock_add_rule
+    landlock_restrict_self memfd_secret process_mrelease futex_waitv set_mempolicy_home_node cachestat
+    fchmodat2 map_shadow_stack futex_wake futex_wait futex_requeue";
+
+macro_rules! numbers {
+    ($($constant:ident = $number:literal $name:literal,)*) => {
+        /// Numeri delle chiamate che NOVA OS riconosce.
+        pub mod number {
+            $(#[doc = $name] pub const $constant: u64 = $number;)*
+        }
+
+        #[cfg(test)]
+        const KNOWN: &[(u64, &str)] = &[$(($number, $name),)*];
+    };
+}
+
+numbers! {
+    READ = 0 "read",
+    WRITE = 1 "write",
+    CLOSE = 3 "close",
+    FSTAT = 5 "fstat",
+    POLL = 7 "poll",
+    MMAP = 9 "mmap",
+    MPROTECT = 10 "mprotect",
+    MUNMAP = 11 "munmap",
+    BRK = 12 "brk",
+    RT_SIGACTION = 13 "rt_sigaction",
+    RT_SIGPROCMASK = 14 "rt_sigprocmask",
+    IOCTL = 16 "ioctl",
+    READV = 19 "readv",
+    WRITEV = 20 "writev",
+    SCHED_YIELD = 24 "sched_yield",
+    MREMAP = 25 "mremap",
+    MADVISE = 28 "madvise",
+    NANOSLEEP = 35 "nanosleep",
+    GETPID = 39 "getpid",
+    EXIT = 60 "exit",
+    KILL = 62 "kill",
+    UNAME = 63 "uname",
+    FCNTL = 72 "fcntl",
+    GETTIMEOFDAY = 96 "gettimeofday",
+    GETRLIMIT = 97 "getrlimit",
+    GETUID = 102 "getuid",
+    GETGID = 104 "getgid",
+    GETEUID = 107 "geteuid",
+    GETEGID = 108 "getegid",
+    GETPPID = 110 "getppid",
+    SIGALTSTACK = 131 "sigaltstack",
+    PRCTL = 157 "prctl",
+    ARCH_PRCTL = 158 "arch_prctl",
+    GETTID = 186 "gettid",
+    TKILL = 200 "tkill",
+    TIME = 201 "time",
+    SCHED_GETAFFINITY = 204 "sched_getaffinity",
+    SET_TID_ADDRESS = 218 "set_tid_address",
+    CLOCK_GETTIME = 228 "clock_gettime",
+    CLOCK_GETRES = 229 "clock_getres",
+    CLOCK_NANOSLEEP = 230 "clock_nanosleep",
+    EXIT_GROUP = 231 "exit_group",
+    TGKILL = 234 "tgkill",
+    SET_ROBUST_LIST = 273 "set_robust_list",
+    PRLIMIT64 = 302 "prlimit64",
+    GETRANDOM = 318 "getrandom",
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_match_the_numbers() {
+        for (number, expected) in KNOWN {
+            assert_eq!(name(*number), Some(*expected));
+        }
+        assert_eq!(NAMES.split_ascii_whitespace().count(), 335);
+        assert_eq!((name(334), name(335)), (Some("rseq"), None));
+        assert_eq!(
+            (name(424), name(435)),
+            (Some("pidfd_send_signal"), Some("clone3"))
+        );
+        assert_eq!(name(453), Some("map_shadow_stack"));
+        assert_eq!((name(457), name(u64::MAX)), (None, None));
+    }
+
+    #[test]
+    fn errors_are_negative_numbers() {
+        assert_eq!(encode(Ok(7)), 7);
+        assert_eq!(encode(Err(Errno::NoCall)) as i64, -38);
+    }
+}

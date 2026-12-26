@@ -8,7 +8,7 @@ use nova_program::startup::{Kind, send};
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::pipe::{self, Reader};
-use nova_rt::process::{Outcome, Program};
+use nova_rt::process::{Launch, Outcome, Program};
 
 use crate::drivers::Session;
 use crate::files::{Service, VOLUME, partition};
@@ -25,15 +25,21 @@ const DRAWING_PAGES: u64 = 60_000;
 pub(crate) fn use_programs(handle: u64) {
     with_files(handle, |service| {
         let program = load(service, b"prova");
-        run(service, &program, PAGES, &["prova"], 0);
+        run(service, &program, &launch(PAGES), &["prova"], DONE);
 
         // Di terze parti: legge un file scritto dal programma precedente.
         let program = load(service, b"hexyl");
         // Senza colori: il registro non accetta caratteri di controllo.
         let options = ["hexyl", "--color=never", "--border=ascii", "std.txt"];
-        run(service, &program, PAGES, &options, 0);
+        run(service, &program, &launch(PAGES), &options, DONE);
         let options = ["hexyl", "/documenti/linux.txt"];
-        run(service, &program, PAGES, &options, 1);
+        run(
+            service,
+            &program,
+            &launch(PAGES),
+            &options,
+            Outcome::Exited(1),
+        );
     });
 }
 
@@ -42,8 +48,61 @@ pub(crate) fn draw_interface(handle: u64) {
     with_files(handle, |service| {
         let program = load(service, b"grafica");
         let options = ["grafica", "schermate", "/dati"];
-        run(service, &program, DRAWING_PAGES, &options, 0);
+        run(service, &program, &launch(DRAWING_PAGES), &options, DONE);
     });
+}
+
+/// Programmi per Linux: il primo si può caricare a qualsiasi indirizzo, il secondo solo al proprio.
+pub(crate) fn run_linux(handle: u64) {
+    with_files(handle, |service| {
+        let runtime = load(service, b"linux");
+        let launch = Launch {
+            can_place: true,
+            ..self::launch(PAGES)
+        };
+        let start = |name: &str, arguments: &[&str], outcome| {
+            let mut options = [""; 6];
+            options[..2].copy_from_slice(&["linux", name]);
+            options[2..][..arguments.len()].copy_from_slice(arguments);
+            let options = &options[..2 + arguments.len()];
+            run(service, &runtime, &launch, options, outcome);
+        };
+        let all = ["tutto", "due parole", "", "però"];
+        start("/programmi/prova-linux", &all, DONE);
+        start("/programmi/prova-linux-fissa", &all, DONE);
+
+        let program = "/programmi/prova-linux";
+        start(program, &["codice"], Outcome::Exited(7));
+        // Interrotto da sé, con il segnale 6.
+        start(program, &["interrompi"], Outcome::Exited(128 + 6));
+        // Accesso vietato, segnalato dal processore.
+        for misuse in ["accesso", "stack"] {
+            start(program, &[misuse], Outcome::Failed(PAGE_FAULT));
+        }
+        start("/programmi/assente", &[], Outcome::Exited(127));
+        start("/altrove/prova", &[], Outcome::Exited(127));
+        start("/programmi/testo", &[], Outcome::Exited(126));
+
+        // Senza il permesso di scegliere gli indirizzi non può eseguire nulla.
+        let options = ["linux", program, "codice"];
+        run(
+            service,
+            &runtime,
+            &self::launch(PAGES),
+            &options,
+            Outcome::Exited(126),
+        );
+    });
+}
+
+const DONE: Outcome = Outcome::Exited(0);
+const PAGE_FAULT: u8 = 14;
+
+fn launch(pages: u64) -> Launch {
+    Launch {
+        pages,
+        ..Launch::ORDINARY
+    }
 }
 
 fn with_files(handle: u64, test: impl FnOnce(&Service)) {
@@ -96,12 +155,18 @@ fn load(service: &Service, name: &[u8]) -> Program {
     program
 }
 
-/// Esegue il programma e ne scrive l'uscita nel registro, riga per riga. Deve terminare con `code`.
-fn run(service: &Service, program: &Program, pages: u64, arguments: &[&str], code: u32) {
+/// Esegue il programma e ne scrive l'uscita nel registro, riga per riga. Deve terminare con `outcome`.
+fn run(
+    service: &Service,
+    program: &Program,
+    launch: &Launch,
+    arguments: &[&str],
+    outcome: Outcome,
+) {
     let (output, writer) = ok(pipe::create());
     let error = ok(writer.try_clone());
     let [near, far] = ok(Channel::pair());
-    let process = ok(program.start(pages, [0; 2], Some(far.0)));
+    let process = ok(program.start_with(launch, Some(far.0)));
     let give = |kind, data: &str, handle: Option<Handle>| {
         ok(send(&near, kind, data.as_bytes(), handle, TIMEOUT));
     };
@@ -121,10 +186,10 @@ fn run(service: &Service, program: &Program, pages: u64, arguments: &[&str], cod
 
     log_lines(&output);
     ok(wait(&[&process.0], TIMEOUT));
-    let outcome = ok(process.outcome());
+    let actual = ok(process.outcome());
     assert!(
-        outcome == Some(Outcome::Exited(code)),
-        "programma non riuscito"
+        actual == Some(outcome),
+        "esito inatteso del programma: {actual:?}"
     );
 }
 

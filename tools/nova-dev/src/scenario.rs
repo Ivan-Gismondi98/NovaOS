@@ -5,7 +5,7 @@ use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread;
 
 use crate::cli::VmOptions;
-use crate::{Error, image, std_library, vm, volume};
+use crate::{Error, image, linux, std_library, vm, volume};
 
 /// Codici con cui QEMU termina quando il kernel usa `exit_emulator`, in kernel/nova-hal.
 const KERNEL_SUCCESS: i32 = 33;
@@ -78,6 +78,8 @@ pub(crate) enum Devices {
     Slots(Second),
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
     Programs,
+    /// Come sopra, con programmi per Linux.
+    Linux,
     /// Come [`Self::Programs`], con sfondi e icone.
     Graphics,
 }
@@ -1164,6 +1166,34 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "linux",
+        description: "programmi per Linux, le cui chiamate sono tradotte fuori dal kernel",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Linux,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Argomenti e variabili ricevuti",
+            "Chiamata di Linux non supportata: clone",
+            "Libreria standard di Linux utilizzabile",
+            "Tempo e attese provati",
+            "Memoria provata",
+            "Chiamata di Linux non supportata: io_uring_setup (425)",
+            "Chiamata di Linux non supportata: sconosciuta (5000)",
+            "Richieste errate rifiutate",
+            "Programma Linux provato",
+            // Lo stesso programma, a indirizzi fissi.
+            "Programma Linux provato",
+            "nova-linux: programma non trovato",
+            "nova-linux: non è un programma per Linux x86-64",
+            "nova-linux: memoria insufficiente",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "grafica",
         description: "interfaccia disegnata nei tre temi, identica a quella di Linux",
         program: Program::Kernel,
@@ -1236,6 +1266,7 @@ pub(crate) fn run_all(options: &VmOptions) -> Result<(), Error> {
     let builder = image::Builder::prepare(&[Program::Kernel, Program::Uefi])?;
     // Compilati prima, per non togliere processori alle macchine virtuali.
     std_library::programs()?;
+    linux::programs()?;
     volume::reference_program(&["build"])?;
     volume::reference_windows(&["build"])?;
     let run = |scenario: &Scenario| -> Result<String, Error> {
