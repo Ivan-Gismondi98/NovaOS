@@ -63,6 +63,15 @@ pub(crate) fn send(qmp: &mut Qmp, events: &[String]) -> Result<(), Error> {
     Ok(())
 }
 
+/// Come [`send`], prima di tutto ai dispositivi assegnati a uno schermo.
+pub(crate) fn send_to(qmp: &mut Qmp, screen: &str, events: &[String]) -> Result<(), Error> {
+    let events = events.join(",");
+    qmp.ask(&format!(
+        r#"{{"execute":"input-send-event","arguments":{{"device":"{screen}","events":[{events}]}}}}"#
+    ))?;
+    Ok(())
+}
+
 pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     let wait = |message: &str| wait_for(log, message, end);
     wait("Tastiera pronta")?;

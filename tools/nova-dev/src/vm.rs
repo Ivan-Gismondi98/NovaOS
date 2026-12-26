@@ -1,6 +1,7 @@
 //! Avvio di QEMU con il firmware OVMF, da solo o con un'immagine di NOVA OS.
 
 use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -424,7 +425,11 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     if devices == Devices::Interaction {
         for (index, kind) in (10..).zip(["keyboard", "mouse", "multitouch"]) {
             add("-device", port(index));
-            let device = format!("virtio-{kind}-pci,{isolated},bus=port{index}");
+            let mut device = format!("virtio-{kind}-pci,{isolated},bus=port{index}");
+            if kind == "mouse" {
+                // Anche lo schermo tattile accetta i pulsanti, e altrimenti li riceve l'ultimo pronto.
+                write!(device, ",display={}", screen::CARD)?;
+            }
             add("-device", device);
         }
         let trace = option_value(&screen::trace(directory))?;

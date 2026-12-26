@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 use crate::check::{POLL_INTERVAL, wait_for};
-use crate::input::{MAXIMUM, axis, button, key, send, touch};
+use crate::input::{MAXIMUM, axis, button, key, send, send_to, touch};
 use crate::qmp::{self, Qmp};
-use crate::screen::{Viewer, path, save, screenshot, trace};
+use crate::screen::{CARD, Viewer, path, save, screenshot, trace};
 use crate::windows::{Expected, SCREEN};
 use crate::{Error, volume};
 
@@ -112,11 +112,15 @@ impl User<'_> {
     fn point(&mut self, x: i64, y: i64) -> Result<(), Error> {
         let (from_x, from_y) = std::mem::replace(&mut self.pointer, (x, y));
         let moved = [axis("rel", "x", x - from_x), axis("rel", "y", y - from_y)];
-        send(&mut self.qmp, &moved)
+        send_to(&mut self.qmp, CARD, &moved)
+    }
+
+    fn button(&mut self, name: &str, is_pressed: bool) -> Result<(), Error> {
+        send_to(&mut self.qmp, CARD, &[button(name, is_pressed)])
     }
 
     fn press(&mut self, is_pressed: bool) -> Result<(), Error> {
-        send(&mut self.qmp, &[button("left", is_pressed)])
+        self.button("left", is_pressed)
     }
 
     fn click(&mut self, x: i64, y: i64) -> Result<(), Error> {
@@ -183,7 +187,7 @@ impl User<'_> {
         self.click(200, 159)?;
         self.wait("Testo: clic in 100,50")?;
         self.see_cursor("testo")?;
-        send(&mut self.qmp, &[button("wheel-down", true)])?;
+        self.button("wheel-down", true)?;
         self.wait("Testo: scorrimento di 0,48")
     }
 
