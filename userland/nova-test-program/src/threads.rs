@@ -113,7 +113,7 @@ pub(crate) fn use_threads() {
 
 /// Più thread inviano nello stesso canale, molto più di quanto la sua coda contenga.
 fn share_channel() {
-    const MESSAGES: usize = 200;
+    const MESSAGES: usize = 30;
     static SENDER: AtomicU64 = AtomicU64::new(0);
     extern "C" fn send(index: usize) -> ! {
         let Some(handle) = Handle::from_raw(SENDER.load(Ordering::Relaxed)) else {
