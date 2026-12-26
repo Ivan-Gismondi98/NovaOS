@@ -237,5 +237,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0081](0081-riparazione.md) | Riparazione di un'installazione | Approvata per delega, da rivedere |
 | [0082](0082-supporto-di-installazione.md) | Supporto di installazione e di recupero | Approvata per delega, da rivedere |
 | [0083](0083-spegnimento.md) | Spegnimento del computer | Approvata per delega, da rivedere |
+| [0084](0084-piu-schermi.md) | Più schermi | Tappa approvata, dettagli scelti per delega, da rivedere |
 | [0085](0085-diagnostica-locale.md) | Diagnostica locale | Approvata per delega, da rivedere |
 | [0086](0086-regole-delle-password.md) | Regole delle password di RustyVault | Approvata per delega, da rivedere |
+| [0087](0087-gpu-manager.md) | NOVA GPU Manager iniziale | Tappa approvata, dettagli scelti per delega, da rivedere |

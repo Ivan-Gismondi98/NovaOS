@@ -1,6 +1,7 @@
 //! Driver degli schermi con due guasti, che `tools/nova-dev`, `sharing.rs`, provoca portando il puntatore in un
 //! angolo: in uno il driver si interrompe, nell'altro dichiara per una volta uno schermo impossibile, che
-//! interrompe il servizio grafico.
+//! interrompe il servizio grafico. Il secondo schermo risulta sempre più denso di quanto dica QEMU, che ne dichiara
+//! di uguali.
 
 #![no_std]
 #![no_main]
@@ -18,6 +19,9 @@ const DRIVER_FAULT: (u32, u32) = (0, 0);
 const SERVICE_FAULT: (u32, u32) = (1279, 0);
 /// Lato dello schermo impossibile: un'immagine occuperebbe 4 GiB.
 const HUGE: u32 = 32_768;
+const DENSITY: u32 = 2;
+/// Una scheda con questi schermi si guasta appena la si usa, ogni volta.
+const BROKEN_SCREENS: u32 = 3;
 
 /// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
 #[unsafe(no_mangle)]
@@ -32,10 +36,12 @@ extern "C" fn start(_: u64, _: u64, manager: u64) -> ! {
 
 struct Faulty {
     driver: ScreenDriver,
-    /// Al posto di quello del driver vero: in questa prova lo schermo non cambia mai.
+    /// Al posto di quello del driver vero, per poterlo segnalare anche da qui.
     changes: Event,
     /// Chi riprende il lavoro ripete l'ultima posizione: il guasto avviene solo quando il puntatore si sposta.
     has_pointer: bool,
+    /// Schermo descritto dalla richiesta in corso.
+    described: u32,
     is_huge: bool,
 }
 
@@ -47,6 +53,7 @@ impl Driver for Faulty {
             driver: ScreenDriver::start(control)?,
             changes: Event::new()?,
             has_pointer: false,
+            described: 0,
             is_huge: false,
         })
     }
@@ -56,8 +63,11 @@ impl Driver for Faulty {
         request: nova_driver::Request,
         buffer: &mut [u8; MAX_MESSAGE],
     ) -> Result<Reply, Error> {
-        if let Some(Request::MoveCursor { x, y, .. }) =
-            Request::decode(request.kind, &buffer[..request.length])
+        let decoded = Request::decode(request.kind, &buffer[..request.length]);
+        if let Some(Request::Describe(screen)) = decoded {
+            self.described = screen;
+        }
+        if let Some(Request::MoveCursor { screen: 0, x, y }) = decoded
             && core::mem::replace(&mut self.has_pointer, true)
         {
             match (x, y) {
@@ -76,9 +86,18 @@ impl Driver for Faulty {
                 let copy = self.changes.0.duplicate(Rights::WAIT | Rights::TRANSFER)?;
                 reply.handles[0] = Some(copy);
             }
-            reply::DESCRIPTION if core::mem::take(&mut self.is_huge) => {
+            reply::DESCRIPTION => {
                 if let Some(mut description) = Description::decode(&buffer[..reply.length]) {
-                    (description.width, description.height) = (HUGE, HUGE);
+                    if description.screens == BROKEN_SCREENS {
+                        return Err(Error::TimedOut);
+                    }
+                    if self.described == 1 {
+                        description.width_mm /= DENSITY;
+                        description.height_mm /= DENSITY;
+                    }
+                    if core::mem::take(&mut self.is_huge) {
+                        (description.width, description.height) = (HUGE, HUGE);
+                    }
                     buffer[..Description::LENGTH].copy_from_slice(&description.encode());
                 }
             }
@@ -97,6 +116,9 @@ impl Driver for Faulty {
 
     fn signaled(&mut self, event: usize) {
         self.driver.signaled(event);
+        // Il driver legge i cambiamenti prima di rispondere ad altre richieste. Se non si può segnalare, chi attendeva
+        // non c'è più.
+        let _ = self.changes.signal();
     }
 
     fn update(&mut self) -> Result<(), Error> {

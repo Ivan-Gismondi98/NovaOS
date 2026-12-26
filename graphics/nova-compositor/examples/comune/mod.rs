@@ -11,10 +11,11 @@ use std::time::Duration;
 use nova_compositor::{Canvas, Contents, Output, Wallpaper, arrange, draw_cursor, style};
 use nova_display_protocol::control::Program;
 use nova_display_protocol::{
-    Area, Cursor, Damage, EventKind, Image, Layout, Request, Scale, Size, Title, WindowId,
+    Area, Configuration, Cursor, Damage, EventKind, Image, Layout, Request, Scale, Size, Title,
+    WindowId,
 };
 use nova_renderer::VelloEngine;
-use nova_theme::{MinuteOfDay, Preferences, themes};
+use nova_theme::{MinuteOfDay, Preferences, ResolvedTheme, themes};
 use nova_window_manager::{ClientId, MemoryId, WindowKey, WindowManager};
 
 pub(crate) type Outcome<T = ()> = Result<T, Box<dyn Error>>;
@@ -55,8 +56,10 @@ pub(crate) struct Desk {
     pub(crate) windows: WindowManager,
     memories: Memories,
     pub(crate) painter: VelloEngine,
-    canvas: Canvas,
-    memory: Memory,
+    /// Schermi e ciò che mostrano, da sinistra a destra.
+    canvases: Vec<(Canvas, Memory)>,
+    theme: ResolvedTheme,
+    wallpaper: Wallpaper,
 }
 
 impl Desk {
@@ -68,14 +71,31 @@ impl Desk {
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/design/wallpapers");
         let data = std::fs::read(format!("{folder}/{}.jpg", theme.theme.id.0))?;
         let wallpaper = Wallpaper::decode(&data)?;
-        let screen = arrange(None, SCREEN.0, SCREEN.1, 0);
-        Ok(Self {
-            windows: WindowManager::new(style(&theme), vec![screen]),
+        let mut desk = Self {
+            windows: WindowManager::new(style(&theme), Vec::new()),
             memories: Memories(HashMap::new()),
             painter: VelloEngine::new(true),
-            canvas: Canvas::new(screen, SCREEN, theme, Some(&wallpaper)),
-            memory: Memory(vec![0; (SCREEN.0 * SCREEN.1 * 4) as usize]),
-        })
+            canvases: Vec::new(),
+            theme,
+            wallpaper,
+        };
+        desk.set_screens(&[]);
+        Ok(desk)
+    }
+
+    /// Collega altri schermi alla destra del primo, o li scollega. Hanno il doppio della sua densità.
+    pub(crate) fn set_screens(&mut self, others: &[(u32, u32)]) {
+        self.canvases.clear();
+        let mut screens = Vec::new();
+        for (index, size) in [&SCREEN].into_iter().chain(others).enumerate() {
+            let width_mm = if index == 0 { 0 } else { size.0 * 254 / 2000 };
+            let screen = arrange(screens.last().copied(), size.0, size.1, width_mm);
+            screens.push(screen);
+            let canvas = Canvas::new(screen, *size, self.theme, Some(&self.wallpaper));
+            let memory = Memory(vec![0; (size.0 * size.1 * 4) as usize]);
+            self.canvases.push((canvas, memory));
+        }
+        self.windows.set_screens(screens);
     }
 
     /// Apre una finestra che mostra la prima delle due immagini.
@@ -114,23 +134,31 @@ impl Desk {
     pub(crate) fn set_pointer(&mut self, position: Option<(i32, i32)>) -> Outcome {
         let scale = Scale::new(100).ok_or("ingrandimento")?;
         let image = draw_cursor(Cursor::Arrow, scale, &mut self.painter)?.ok_or("puntatore")?;
-        self.canvas
+        self.canvases[0]
+            .0
             .set_cursor(position.map(|position| (&image, position)));
         Ok(())
     }
 
     pub(crate) fn set_notice(&mut self, text: Option<&str>) -> Outcome {
-        self.canvas.set_notice(text, &mut self.painter)?;
+        self.canvases[0].0.set_notice(text, &mut self.painter)?;
         Ok(())
     }
 
     /// Risponde alle dimensioni assegnate a una finestra.
     pub(crate) fn answer(&mut self, client: ClientId, images: [Pixel; 2]) -> Outcome {
+        let configuration = self.take_configuration(client);
+        let configuration = configuration.ok_or("dimensioni assenti")?;
+        self.attach(client, configuration, images)
+    }
+
+    /// Ultime dimensioni assegnate, se sono cambiate.
+    fn take_configuration(&mut self, client: ClientId) -> Option<Configuration> {
         let mut configuration = None;
         loop {
             let events = self.windows.events(client);
             if events.is_empty() {
-                break;
+                return configuration;
             }
             self.windows.sent(client, events.len());
             for event in events {
@@ -139,8 +167,24 @@ impl Desk {
                 }
             }
         }
-        let configuration = configuration.ok_or("dimensioni assenti")?;
-        let size = configuration.size;
+    }
+
+    /// Come [`Self::answer`], se le dimensioni sono cambiate.
+    pub(crate) fn settle(&mut self, client: ClientId, images: [Pixel; 2]) -> Outcome {
+        match self.take_configuration(client) {
+            Some(configuration) => self.attach(client, configuration, images),
+            None => Ok(()),
+        }
+    }
+
+    fn attach(
+        &mut self,
+        client: ClientId,
+        configuration: Configuration,
+        images: [Pixel; 2],
+    ) -> Outcome {
+        let size = configuration.size.scaled(configuration.scale);
+        let size = size.ok_or("dimensioni")?;
         let layout = Layout::new(size);
         let mut data = vec![0; layout.length()];
         for (image, pixel) in [Image::First, Image::Second].into_iter().zip(images) {
@@ -178,13 +222,21 @@ impl Desk {
 
     pub(crate) fn save(&mut self, path: &Path) -> Outcome {
         let changed = self.windows.compose(Duration::ZERO);
-        self.canvas.update(
-            &self.windows,
-            &changed,
-            &mut self.painter,
-            &self.memories,
-            &mut self.memory,
-        )?;
-        Ok(std::fs::write(path, &self.memory.0)?)
+        for (canvas, memory) in &mut self.canvases {
+            canvas.update(
+                &self.windows,
+                &changed,
+                &mut self.painter,
+                &self.memories,
+                memory,
+            )?;
+        }
+        self.write(0, path)
+    }
+
+    /// Salva ciò che mostra uno schermo dopo l'ultimo [`Self::save`].
+    pub(crate) fn write(&self, index: usize, path: &Path) -> Outcome {
+        let (_, memory) = self.canvases.get(index).ok_or("schermo")?;
+        Ok(std::fs::write(path, &memory.0)?)
     }
 }

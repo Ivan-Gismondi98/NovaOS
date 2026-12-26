@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_compositor::style;
-use nova_display_protocol::control::{self, Access, reply};
+use nova_display_protocol::control::{self, Access, Timing, reply};
 use nova_renderer::VelloEngine;
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, wait};
@@ -75,6 +75,8 @@ struct Server {
     request_delay: Duration,
     /// Quando cambia l'avviso per chi legge lo schermo.
     notice_end: Option<Duration>,
+    /// Tempi delle immagini, per chi li chiede.
+    timing: Timing,
 }
 
 /// Lavora finché il gestore non chiude il canale.
@@ -95,6 +97,7 @@ pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
         next_request: None,
         request_delay: RETRY,
         notice_end: None,
+        timing: Timing::default(),
     };
     server.connect(driver, inputs)?;
     server.draw()?;
@@ -224,7 +227,9 @@ impl Server {
             &mut self.painter,
             self.programs.contents(),
         )?;
-        self.windows.shown(nova_rt::now());
+        let ended = nova_rt::now();
+        self.timing.add(ended.saturating_sub(started));
+        self.windows.shown(ended);
         if self.windows.next_capture().is_some() {
             self.programs
                 .deliver_capture(&mut self.windows, &mut self.screens);
@@ -267,6 +272,21 @@ impl Server {
             let access = match control.receive(&mut data, NOW) {
                 Err(CallError::TimedOut) => {
                     index += 1;
+                    continue;
+                }
+                Ok(received)
+                    if (received.protocol, received.kind)
+                        == (control::PROTOCOL, control::MEASURE) =>
+                {
+                    let mut message = Message {
+                        protocol: control::PROTOCOL,
+                        kind: reply::MEASURED,
+                        data: &core::mem::take(&mut self.timing).encode(),
+                        ..Message::default()
+                    };
+                    if control.send(&mut message, NOW).is_err() {
+                        self.controls.swap_remove(index);
+                    }
                     continue;
                 }
                 Ok(received) if received.protocol == control::PROTOCOL => {

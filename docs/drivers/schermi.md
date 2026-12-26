@@ -30,6 +30,10 @@ Il driver non disegna e non conosce le finestre: spettano al servizio grafico, c
 
 **Un solo proprietario.** Gli altri client ricevono `BUSY` e possono solo leggere le descrizioni. Quando il canale si chiude gli schermi si spengono e tornano liberi, poco dopo.
 
+## Scelta della scheda
+
+`drivers/nova-gpu-manager` è il primo nucleo del NOVA GPU Manager. `nova-system` lo usa per scegliere: prima una scheda con un driver del suo modello, poi una con lo schermo preparato dal firmware. Entrambi i driver partono all'avvio. Se quello in uso viene abbandonato, dopo troppi guasti, il servizio grafico riceve l'altro e le finestre continuano lì. I motivi sono nella decisione [0087](../decisions/0087-gpu-manager.md).
+
 ## Schermo del firmware
 
 Se nessun driver riconosce il modello della scheda, il gestore dei dispositivi avvia quello di riserva. Copia le immagini in quella lasciata dal firmware, senza toccare la scheda.
@@ -64,10 +68,13 @@ In QEMU, scenario `schermo-avvio`, con una scheda VGA. Il kernel rilegge la memo
 - immagini grandi come lo schermo, più piccole e più grandi, zone, richieste errate;
 - driver sostituito senza perdere lo schermo, che diventa nero quando il client lo lascia.
 
+In QEMU, scenario `schermo-riserva`, con due schede: quella con il driver proprio si guasta appena la si usa. Dopo cinque tentativi il sistema passa all'altra, e le finestre si usano normalmente.
+
 ## Limiti attuali
 
 - Al massimo quattro schermi per scheda e immagini di 8192 punti per lato.
 - Nessuna scelta della frequenza o della profondità di colore, nessun calcolo in tre dimensioni.
 - La risposta indica che la zona è stata presa dalla scheda, non l'istante in cui lo schermo la mostra: VirtIO non lo comunica.
 - Lo schermo del firmware è provato solo con la scheda VGA di QEMU, che non prevede il ripristino, e solo con i colori nell'ordine consueto. Gli altri ordini sono provati su Linux.
-- Nel sistema completo gli schermi sono usati dal [servizio grafico](../display/finestre.md), provato solo con la scheda virtuale.
+- Nel sistema completo gli schermi sono usati dal [servizio grafico](../display/finestre.md), provato solo con schede virtuali.
+- Si usa una scheda alla volta. Se è l'unica e il suo driver viene abbandonato, lo schermo resta spento.

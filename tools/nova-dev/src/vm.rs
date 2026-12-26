@@ -13,7 +13,7 @@ use crate::cli::VmOptions;
 use crate::scenario::{Devices, Scenario};
 use crate::{
     Error, disk, input, installation, installed, interaction, linux, network, qmp, screen, sharing,
-    sound, std_library, volume, windows,
+    sound, std_library, timing, volume, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -88,6 +88,9 @@ pub(crate) fn boot(
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-interazione")?;
             interaction::prepare(&work_dir.0)?;
         }
+        Devices::Timing => {
+            volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-tempi")?;
+        }
         Devices::Sharing { .. } => {
             volume::create_sharing(&work_dir.0, &std_library::programs()?)?;
             sharing::prepare(&work_dir.0)?;
@@ -133,8 +136,10 @@ pub(crate) fn boot(
         Devices::Inputs => Some(input::check),
         Devices::Windows => Some(windows::check),
         Devices::Interaction => Some(interaction::check),
-        Devices::Sharing { has_card: true } => Some(sharing::check),
-        Devices::Sharing { has_card: false } => Some(sharing::check_firmware),
+        Devices::Timing => Some(timing::check),
+        Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
+        Devices::Sharing { screens: 1 } => Some(sharing::check),
+        Devices::Sharing { .. } => Some(sharing::check_two_screens),
         Devices::Disks => Some(disk::slow_down),
         _ => None,
     };
@@ -380,17 +385,15 @@ fn qemu_args(
     args.push(format!("file,id=serial0,path={}", option_value(log)?).into());
     args.push("-serial".into());
     args.push("chardev:serial0".into());
-    let needs_memory = image.is_some_and(|(_, scenario)| {
-        matches!(
-            scenario.devices,
-            Devices::Graphics
-                | Devices::Windows
-                | Devices::Interaction
-                | Devices::Sharing { .. }
-                | Devices::LinuxTools(_)
-        )
-    });
-    args.extend(["-m", if needs_memory { "512" } else { "256" }].map(OsString::from));
+    // Mebibyte. Ogni programma con finestre ne riserva 128, oltre a quelli del servizio grafico.
+    let memory = match image.map(|(_, scenario)| scenario.devices) {
+        Some(
+            Devices::Windows | Devices::Interaction | Devices::Timing | Devices::Sharing { .. },
+        ) => "1024",
+        Some(Devices::Graphics | Devices::LinuxTools(_)) => "512",
+        _ => "256",
+    };
+    args.extend(["-m", memory].map(OsString::from));
     if let Some((image, scenario)) = image {
         if scenario.optional_data {
             // La scheda grafica esiste, ma nessuna finestra ne mostra il contenuto.
@@ -449,6 +452,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Packages
             | Devices::Windows
             | Devices::Interaction
+            | Devices::Timing
             | Devices::Sharing { .. }
             | Devices::Applications
             | Devices::LinuxApplications
@@ -526,6 +530,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Packages
         | Devices::Windows
         | Devices::Interaction
+        | Devices::Timing
         | Devices::Sharing { .. }
         | Devices::Applications
         | Devices::LinuxApplications
@@ -579,17 +584,32 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             }
         }
     }
-    let has_firmware_screen = devices == Devices::Sharing { has_card: false };
-    let is_used = matches!(devices, Devices::Interaction | Devices::Sharing { .. });
+    let screens = match devices {
+        Devices::Sharing { screens } => screens,
+        _ => 1,
+    };
+    let is_used = matches!(
+        devices,
+        Devices::Interaction | Devices::Timing | Devices::Sharing { .. }
+    );
     if is_used || devices == Devices::Windows {
         let card = screen::CARD;
-        if has_firmware_screen {
+        if matches!(screens, 0 | 3) {
             add("-device", format!("VGA,id={card}"));
+            if screens == 3 {
+                add("-device", port(9));
+                add(
+                    "-device",
+                    format!("virtio-gpu-pci,{isolated},bus=port9,max_outputs={screens}"),
+                );
+            }
         } else {
             add("-device", port(9));
             add(
                 "-device",
-                format!("virtio-gpu-pci,{isolated},bus=port9,id={card},xres=1280,yres=800"),
+                format!(
+                    "virtio-gpu-pci,{isolated},bus=port9,id={card},max_outputs={screens},xres=1280,yres=800"
+                ),
             );
         }
         let control = option_value(&qmp::path(directory))?;
@@ -613,8 +633,11 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             "-trace",
             format!("enable=virtio_gpu_update_cursor,file={trace}"),
         );
-        let path = option_value(&screen::path(directory, 0))?;
-        add("-vnc", format!("unix:{path},display={}", screen::CARD));
+        for head in 0..if screens == 2 { 2 } else { 1 } {
+            let path = option_value(&screen::path(directory, head))?;
+            let card = screen::CARD;
+            add("-vnc", format!("unix:{path},display={card},head={head}"));
+        }
     }
     if matches!(
         devices,

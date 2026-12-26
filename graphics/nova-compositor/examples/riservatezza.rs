@@ -10,6 +10,9 @@ use comune::{Desk, Outcome, colors, notes};
 
 /// Scrivania e lettore.
 const WINDOWS: [((u32, u32), &str); 2] = [((480, 320), "Scrivania"), ((360, 240), "Lettore")];
+/// Schermi collegati alla destra del primo, uno per volta.
+const SECOND: (u32, u32) = (1600, 1000);
+const THIRD: (u32, u32) = (1024, 768);
 const NOTICE: &str = "«Lettore» sta leggendo lo schermo";
 
 fn main() -> Outcome {
@@ -34,6 +37,30 @@ fn main() -> Outcome {
     desk.windows.toggle_maximized(Desk::key(reader));
     desk.answer(reader, [colors; 2])?;
     desk.save(&output.join("ingrandita.bgrx"))?;
+
+    // Due schermi. La finestra che ne cambia uno va ridisegnata nelle nuove dimensioni.
+    let mut desk = Desk::new()?;
+    desk.open(WINDOWS[0].0, WINDOWS[0].1, [notes; 2])?;
+    let first = desk.open(WINDOWS[1].0, WINDOWS[1].1, [colors; 2])?;
+    desk.close(first);
+    let reader = desk.open(WINDOWS[1].0, WINDOWS[1].1, [colors; 2])?;
+    desk.set_screens(&[SECOND]);
+    desk.save(&output.join("due-con-secondo.bgrx"))?;
+    desk.write(1, &output.join("secondo-vuoto.bgrx"))?;
+    desk.windows.move_by(Desk::key(reader), 650, -120);
+    desk.settle(reader, [colors; 2])?;
+    desk.save(&output.join("primo-a-cavallo.bgrx"))?;
+    desk.write(1, &output.join("secondo-a-cavallo.bgrx"))?;
+    desk.windows.move_by(Desk::key(reader), 350, -80);
+    desk.settle(reader, [colors; 2])?;
+    desk.save(&output.join("sola-scrivania.bgrx"))?;
+    desk.write(1, &output.join("secondo-lettore.bgrx"))?;
+    desk.set_screens(&[]);
+    desk.settle(reader, [colors; 2])?;
+    desk.save(&output.join("ritornata-sul-primo.bgrx"))?;
+    desk.set_screens(&[THIRD]);
+    desk.save(&output.join("ritornata-con-terzo.bgrx"))?;
+    desk.write(1, &output.join("terzo-vuoto.bgrx"))?;
 
     // Dopo un guasto del servizio i due programmi chiedono la finestra in un ordine qualunque, da cui dipendono le
     // posizioni, e la disegnano in un altro, da cui dipende quale sta davanti.

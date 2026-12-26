@@ -20,7 +20,7 @@ use nova_display_protocol::{EVENTS, Event, MAX_REQUEST_LENGTH, PROTOCOL, Request
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
 
-pub use nova_display_protocol::control::{Access, Program, Rights as ProgramRights};
+pub use nova_display_protocol::control::{Access, Program, Rights as ProgramRights, Timing};
 pub use nova_display_protocol::{
     Area, Button, Configuration, Cursor, Denial, EventKind, Image, MAX_CLIPBOARD, Modifiers,
     Operation, Phase, Point, SERVICE, Scale, Size, Title, WindowId,
@@ -126,6 +126,22 @@ impl Control {
         timeout: Option<Duration>,
     ) -> Result<Result<Channel, Error>, CallError> {
         receive_channel(&self.0, timeout)
+    }
+
+    /// Tempi delle immagini mostrate dalla richiesta precedente.
+    pub fn measure(&self) -> Result<Timing, Error> {
+        let mut message = Message {
+            protocol: control::PROTOCOL,
+            kind: control::MEASURE,
+            ..Message::default()
+        };
+        self.0.send(&mut message, TIMEOUT)?;
+        let mut data = [0; Timing::LENGTH];
+        let received = self.0.receive(&mut data, TIMEOUT)?;
+        if (received.protocol, received.kind) != (control::PROTOCOL, reply::MEASURED) {
+            return Err(Error::Closed);
+        }
+        Timing::decode(&data[..received.length]).ok_or(Error::Closed)
     }
 }
 

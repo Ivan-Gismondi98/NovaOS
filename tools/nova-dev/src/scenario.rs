@@ -72,10 +72,13 @@ pub(crate) enum Devices {
     Windows,
     /// Come [`Self::Windows`], con tastiera, mouse e schermo tattile.
     Interaction,
+    /// Come [`Self::Interaction`], con una finestra di cui si misurano i tempi.
+    Timing,
     /// Come [`Self::Interaction`], con la vera sessione, un'applicazione installata e driver che si guastano a
-    /// comando. Se manca una scheda grafica con un driver proprio, lo schermo è quello del firmware.
+    /// comando. Con zero schermi la scheda grafica non ha un driver proprio, e si usa quello del firmware. Con
+    /// tre ce n'è anche un'altra, che si guasta appena la si usa.
     Sharing {
-        has_card: bool,
+        screens: usize,
     },
     /// Come [`Self::Identity`], con la vera sessione, una scrivania di prova e applicazioni installate.
     Applications,
@@ -124,6 +127,7 @@ impl Devices {
             Self::System
                 | Self::Windows
                 | Self::Interaction
+                | Self::Timing
                 | Self::Sharing { .. }
                 | Self::Identity
                 | Self::Permissions
@@ -1529,12 +1533,35 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "tempi-finestre",
+        description: "tempi delle finestre in Full HD e in 4K, significativi solo con --kvm",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Timing,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Finestra da misurare pronta",
+            "Schermo 1: 1920x1080",
+            "Finestra spostata: ",
+            "Finestra ridisegnata: ",
+            "Schermo 1: 3840x2160",
+            "Finestra spostata: ",
+            "Finestra ridisegnata: ",
+            "Tempi misurati",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "riservatezza",
         description: "permessi per appunti e schermo, e finestre che tornano dopo un guasto",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
-        devices: Devices::Sharing { has_card: true },
+        devices: Devices::Sharing { screens: 1 },
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
@@ -1556,12 +1583,55 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "due-schermi",
+        description: "finestre su due schermi con ingrandimenti diversi, uno dei quali viene scollegato",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Sharing { screens: 2 },
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Schermo 1: 1280x800 a 75 Hz, ingrandimento 100%",
+            "Schermo 2: 1600x1000 a 75 Hz, ingrandimento 150%",
+            "Schermo 2 non usato: troppo grande per la memoria",
+            "Schermo 2: 1024x768 a 75 Hz, ingrandimento 150%",
+            "Schermo 2: 3840x2160",
+            "Schermo 1: 3840x2160",
+            "Schermi in uso: 2",
+            "Lettore finito",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "schermo-riserva",
+        description: "scheda grafica guasta, sostituita dallo schermo preparato dal firmware",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Sharing { screens: 3 },
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "driver proprio",
+            "Driver abbandonato: schermo",
+            "Driver dello schermo: schermo-avvio",
+            "Schermo 1: 1280x800",
+            "Lettore finito",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "finestre-firmware",
         description: "finestre e puntatore sullo schermo preparato dal firmware",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
-        devices: Devices::Sharing { has_card: false },
+        devices: Devices::Sharing { screens: 0 },
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,

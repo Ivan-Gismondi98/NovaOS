@@ -1,9 +1,9 @@
 name: CI
 
+# Solo a mano: in un repository privato ogni esecuzione consuma una quota mensile. I controlli si eseguono in
+# locale, vedere docs/development/build-e-test.md.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read

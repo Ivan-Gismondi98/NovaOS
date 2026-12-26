@@ -24,6 +24,8 @@ const PAGE: usize = 4096;
 const TRANSFER: usize = 256 << 10;
 /// Byte di uno sfondo.
 const MAX_WALLPAPER: u64 = 16 << 20;
+/// Byte che uno schermo in più deve lasciare liberi: cornici, testi e immagini in preparazione.
+const WORKING_MEMORY: usize = 16 << 20;
 /// Immagini al secondo se lo schermo non le indica, in millesimi.
 const DEFAULT_REFRESH: u32 = 60_000;
 /// Chi possedeva gli schermi può averli appena lasciati.
@@ -170,7 +172,29 @@ impl Screens {
                 return Ok(());
             }
         };
+        let is_connected = !descriptions.is_empty();
         let mut previous = core::mem::take(&mut self.surfaces);
+        // Prima di chiedere memoria si libera quella degli schermi scollegati o cambiati, anche nel driver.
+        previous.retain(|surface| {
+            let is_same = |(number, description): &(u32, Description)| {
+                let Description {
+                    width,
+                    height,
+                    width_mm,
+                    ..
+                } = *description;
+                let scale = arrange(None, width, height, width_mm).scale;
+                *number == surface.number
+                    && (width, height) == (surface.description.width, surface.description.height)
+                    && scale == surface.canvas.screen().scale
+            };
+            let is_kept = descriptions.iter().any(is_same);
+            if !is_kept {
+                // Per uno schermo scollegato il driver può averlo già fatto.
+                let _ = driver.card.detach(surface.number);
+            }
+            is_kept
+        });
         let mut wallpaper = None;
         let mut screens: Vec<Screen> = Vec::new();
         for (number, description) in descriptions {
@@ -181,20 +205,27 @@ impl Screens {
                 ..
             } = description;
             let screen = arrange(screens.last().copied(), width, height, width_mm);
-            let known = previous.iter().position(|surface| {
-                surface.canvas.screen() == screen
-                    && (surface.description.width, surface.description.height) == (width, height)
-            });
+            let known = previous.iter().position(|surface| surface.number == number);
             let mut surface = match known {
                 // Non serve ripetere la lettura dello sfondo.
-                Some(index) => previous.swap_remove(index),
+                Some(index) => {
+                    let mut surface = previous.swap_remove(index);
+                    surface.canvas.move_to(screen.area.x, screen.area.y);
+                    surface
+                }
                 None => {
-                    // Prima si libera la memoria di quello che cambia.
-                    previous.retain(|surface| surface.number != number);
                     let image = wallpaper
                         .get_or_insert_with(|| read_wallpaper(&mut self.wallpapers, &self.theme));
                     let surface =
-                        Surface::new(number, description, screen, self.theme, image.as_ref())?;
+                        Surface::new(number, description, screen, self.theme, image.as_ref());
+                    // Gli altri schermi devono restare utilizzabili.
+                    let Some(surface) = surface else {
+                        log!(
+                            "Schermo {} non usato: troppo grande per la memoria",
+                            number + 1
+                        );
+                        continue;
+                    };
                     log!(
                         "Schermo {}: {width}x{height} a {} Hz, ingrandimento {}%",
                         number + 1,
@@ -204,11 +235,13 @@ impl Screens {
                     surface
                 }
             };
-            surface.number = number;
             surface.description = description;
             surface.canvas.invalidate();
             screens.push(screen);
             self.surfaces.push(surface);
+        }
+        if self.surfaces.is_empty() && is_connected {
+            return Err(Problem::Screen);
         }
         let size = |surface: &Surface| Size {
             width: surface.description.width,
@@ -225,6 +258,7 @@ impl Screens {
             self.lose();
         }
         if screens != windows.screens() {
+            log!("Schermi in uso: {}", screens.len());
             windows.set_screens(screens);
         }
         Ok(())
@@ -381,21 +415,28 @@ impl Screens {
 }
 
 impl Surface {
+    /// `None` se manca la memoria.
     fn new(
         number: u32,
         description: Description,
         screen: Screen,
         theme: ResolvedTheme,
         wallpaper: Option<&Wallpaper>,
-    ) -> Result<Self, Problem> {
+    ) -> Option<Self> {
         let Description { width, height, .. } = description;
-        let length = Size { width, height }.length().ok_or(Problem::Screen)?;
-        let memory = SharedMemory::new(length.next_multiple_of(PAGE))?;
-        Ok(Self {
+        let length = Size { width, height }.length()?;
+        let memory = SharedMemory::new(length.next_multiple_of(PAGE)).ok()?;
+        let mapping = Memory(memory.map(true).ok()?);
+        // Lo sfondo occupa quanto l'immagine. Se non ci sta, o se non resta posto per il lavoro ordinario, il
+        // programma si interromperebbe.
+        Vec::<u8>::new()
+            .try_reserve_exact(length.checked_add(WORKING_MEMORY)?)
+            .ok()?;
+        Some(Self {
             number,
             description,
             canvas: Canvas::new(screen, (width, height), theme, wallpaper),
-            mapping: Memory(memory.map(true)?),
+            mapping,
             memory,
         })
     }
