@@ -20,7 +20,7 @@ use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::{CallError, MAX_HANDLES, MAX_WAIT};
 
 pub use audit::Audit;
-pub use manager::{Manager, NewClient};
+pub use manager::{Manager, NewClient, read_group};
 
 pub const MAX_CLIENTS: usize = 15;
 pub const MAX_EVENTS: usize = MAX_WAIT - 1 - MAX_CLIENTS;

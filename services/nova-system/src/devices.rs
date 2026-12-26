@@ -1,6 +1,7 @@
 //! Gestore dei dispositivi e suoi driver.
 
 use alloc::vec::Vec;
+use core::cell::Cell;
 use core::time::Duration;
 
 use nova_boot_screen_driver::MANIFEST as BOOT_SCREEN;
@@ -10,20 +11,23 @@ use nova_driver_manifest::{
     Manifest, PROTOCOL, UNAVAILABLE,
 };
 use nova_ethernet_driver::MANIFEST as NETWORK;
+use nova_input_driver::MANIFEST as INPUT;
 use nova_rt::device::Device;
-use nova_rt::ipc::{Channel, Received};
+use nova_rt::ipc::{Channel, Message, Received};
 use nova_rt::process::Priority;
 use nova_rt::{MAX_HANDLES, Rights};
 use nova_screen_driver::MANIFEST as SCREEN;
 use nova_service_declaration::Device as Kind;
 use nova_sound_driver::MANIFEST as AUDIO;
 
+use nova_supervision::{GROUP, PROTOCOL as SUPERVISION};
+
 use crate::Problem;
 use crate::child::Child;
 use crate::resources::Resources;
 
 /// Pagine del gestore, comprese quelle dei driver.
-pub(crate) const PAGES: u64 = 2000;
+pub(crate) const PAGES: u64 = 2800;
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Attesa tra due richieste mentre un driver si prepara.
 const RETRY: Duration = Duration::from_millis(20);
@@ -37,6 +41,8 @@ pub(crate) struct Devices {
     /// Ci sono una scheda di rete e una scheda audio con un driver.
     has_network: bool,
     has_audio: bool,
+    /// Tastiere, mouse e schermi tattili, tranne quelli il cui driver è stato abbandonato.
+    inputs: Cell<u8>,
     /// Driver della scheda grafica, se c'è.
     screen: Option<&'static Manifest<'static>>,
 }
@@ -55,6 +61,7 @@ impl Devices {
             manager,
             has_network: false,
             has_audio: false,
+            inputs: Cell::new(0),
             screen: None,
         };
         for device in &resources.devices {
@@ -63,6 +70,9 @@ impl Devices {
             let identity = identity(device)?;
             devices.has_network |= NETWORK.suitability(identity).is_some();
             devices.has_audio |= AUDIO.suitability(identity).is_some();
+            if INPUT.suitability(identity).is_some() {
+                devices.inputs.update(|count| count.saturating_add(1));
+            }
             if SCREEN.suitability(identity).is_some() {
                 devices.screen = Some(&SCREEN);
             } else if BOOT_SCREEN.suitability(identity).is_some() {
@@ -79,6 +89,9 @@ impl Devices {
         }
         if devices.has_audio {
             devices.add_driver(resources, "driver-audio", &AUDIO)?;
+        }
+        if devices.inputs.get() > 0 {
+            devices.add_driver(resources, "driver-input", &INPUT)?;
         }
         if let Some(screen) = devices.screen {
             let program = if screen.name == SCREEN.name {
@@ -118,6 +131,8 @@ impl Devices {
         match kind {
             Kind::Network => self.has_network,
             Kind::Audio => self.has_audio,
+            // Se ne può collegare uno in seguito, e ciò che si vede sullo schermo serve comunque.
+            Kind::Input => true,
             Kind::Screen => self.screen.is_some(),
         }
     }
@@ -133,6 +148,7 @@ impl Devices {
             // Il servizio di rete usa una sola scheda.
             Kind::Network => (&NETWORK, 1),
             Kind::Audio => (&AUDIO, MAX_HANDLES as u8),
+            Kind::Input => return Ok([self.inputs()?].into()),
             // Una scheda può avere più schermi.
             Kind::Screen => match self.screen {
                 Some(screen) => (screen, 1),
@@ -172,7 +188,7 @@ impl Devices {
                 if received.kind != ABANDONED {
                     break received;
                 }
-                abandoned(&received, &data)?;
+                self.abandoned(&received, &data)?;
             };
             match (received.kind, received.handles) {
                 (CONNECTED, [Some(channel), ..]) => return Ok(Some(Channel(channel))),
@@ -190,8 +206,50 @@ impl Devices {
             if received.kind != ABANDONED {
                 return Err(Problem::Reply);
             }
-            abandoned(&received, &data)?;
+            self.abandoned(&received, &data)?;
         }
+        Ok(())
+    }
+
+    /// Canale con i driver di input già pronti.
+    fn inputs(&self) -> Result<Channel, Problem> {
+        let count = self.inputs.get();
+        let mut channels = Vec::new();
+        for index in 0..count {
+            match self.connect(&INPUT, index, Duration::ZERO)? {
+                Some(channel) => channels.push(channel.0),
+                None => break,
+            }
+        }
+        let [near, far] = Channel::pair()?;
+        let mut channels = channels.into_iter().peekable();
+        loop {
+            let mut message = Message {
+                protocol: SUPERVISION,
+                kind: GROUP,
+                data: &[count],
+                handles: core::array::from_fn(|_| channels.next()),
+            };
+            near.send(&mut message, Some(Duration::ZERO))?;
+            if channels.peek().is_none() {
+                return Ok(far);
+            }
+        }
+    }
+
+    /// Il gestore ha rinunciato a un driver. Solo il disco è indispensabile.
+    fn abandoned(&self, received: &Received, data: &[u8]) -> Result<(), Problem> {
+        let name = data[..received.length].get(8..).ok_or(Problem::Reply)?;
+        if name == DISK.name.as_bytes() {
+            return Err(Problem::NoDisk);
+        }
+        if name == INPUT.name.as_bytes() {
+            self.inputs.update(|count| count.saturating_sub(1));
+        }
+        log!(
+            "Driver abbandonato: {}",
+            str::from_utf8(name).unwrap_or_default()
+        );
         Ok(())
     }
 }
@@ -199,17 +257,4 @@ impl Devices {
 fn identity(device: &Device) -> Result<Identity, Problem> {
     let [identifiers, class] = [device.read_configuration(0)?, device.read_configuration(8)?];
     Ok(Identity::from_configuration(identifiers, class))
-}
-
-/// Il gestore ha rinunciato a un driver. Solo il disco è indispensabile.
-fn abandoned(received: &Received, data: &[u8]) -> Result<(), Problem> {
-    let name = data[..received.length].get(8..).ok_or(Problem::Reply)?;
-    if name == DISK.name.as_bytes() {
-        return Err(Problem::NoDisk);
-    }
-    log!(
-        "Driver abbandonato: {}",
-        str::from_utf8(name).unwrap_or_default()
-    );
-    Ok(())
 }

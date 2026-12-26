@@ -24,6 +24,7 @@ nova-sound-driver = { path = "../../drivers/nova-sound-driver" }
 nova-ethernet-driver = { path = "../../drivers/nova-ethernet-driver" }
 nova-identity-client = { path = "../nova-identity-client" }
 nova-identity-protocol = { path = "../nova-identity-protocol" }
+nova-input-driver = { path = "../../drivers/nova-input-driver" }
 nova-net-client = { path = "../../network/nova-net-client" }
 nova-partition = { path = "../../storage/nova-partition" }
 nova-permissions-client = { path = "../nova-permissions-client" }

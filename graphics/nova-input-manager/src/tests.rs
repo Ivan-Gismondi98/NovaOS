@@ -394,7 +394,8 @@ fn the_wheel_scrolls_by_notches() {
         _ => None,
     });
     let amount = amount.unwrap();
-    assert_eq!((amount.x, amount.y.abs()), (0, 48 * Point::UNIT));
+    // Verso il basso mostra ciò che sta sotto.
+    assert_eq!((amount.x, amount.y), (0, 48 * Point::UNIT));
 }
 
 #[test]

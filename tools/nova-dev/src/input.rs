@@ -25,25 +25,25 @@ const BATCH: usize = 15;
 /// Molti più di quanti un client lento possa leggere.
 const FLOOD: usize = 1000;
 /// Valore massimo di una posizione per QEMU.
-const MAXIMUM: u32 = 0x7fff;
+pub(crate) const MAXIMUM: u32 = 0x7fff;
 
-fn key(name: &str, is_pressed: bool) -> String {
+pub(crate) fn key(name: &str, is_pressed: bool) -> String {
     format!(
         r#"{{"type":"key","data":{{"down":{is_pressed},"key":{{"type":"qcode","data":"{name}"}}}}}}"#
     )
 }
 
-fn button(name: &str, is_pressed: bool) -> String {
+pub(crate) fn button(name: &str, is_pressed: bool) -> String {
     format!(r#"{{"type":"btn","data":{{"down":{is_pressed},"button":"{name}"}}}}"#)
 }
 
 /// Movimento (`rel`) o posizione (`abs`).
-fn axis(kind: &str, axis: &str, value: i64) -> String {
+pub(crate) fn axis(kind: &str, axis: &str, value: i64) -> String {
     format!(r#"{{"type":"{kind}","data":{{"axis":"{axis}","value":{value}}}}}"#)
 }
 
 /// Cambiamento di un dito. L'asse conta solo per il tipo `data`.
-fn touch(kind: &str, finger: u32, axis: &str, value: u32) -> String {
+pub(crate) fn touch(kind: &str, finger: u32, axis: &str, value: u32) -> String {
     let contact = if kind == "end" {
         -1
     } else {
@@ -55,7 +55,7 @@ fn touch(kind: &str, finger: u32, axis: &str, value: u32) -> String {
 }
 
 /// Invia cambiamenti che avvengono insieme.
-fn send(qmp: &mut Qmp, events: &[String]) -> Result<(), Error> {
+pub(crate) fn send(qmp: &mut Qmp, events: &[String]) -> Result<(), Error> {
     let events = events.join(",");
     qmp.ask(&format!(
         r#"{{"execute":"input-send-event","arguments":{{"events":[{events}]}}}}"#

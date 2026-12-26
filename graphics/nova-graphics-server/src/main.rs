@@ -1,8 +1,9 @@
 //! Servizio grafico: riceve le finestre dei programmi, le compone e le mostra sugli schermi.
 //!
-//! È l'unico a usare i driver degli schermi. Ogni programma ha un canale proprio e vi si collega con
+//! È l'unico a usare i driver degli schermi, delle tastiere, dei mouse e del tocco. Ogni programma ha un canale proprio e vi si collega con
 //! `nova-display-client`: se termina o sbaglia una richiesta perde le sue finestre, gli altri non se ne
-//! accorgono. Le regole delle finestre sono in `nova-window-manager`, il disegno in `nova-compositor`.
+//! accorgono. Le regole delle finestre sono in `nova-window-manager`,
+//! il significato di tasti e gesti in `nova-input-manager`, il disegno in `nova-compositor`.
 #![cfg_attr(target_os = "nova", no_std, no_main)]
 
 #[cfg(target_os = "nova")]
@@ -16,6 +17,8 @@ macro_rules! log {
     };
 }
 
+#[cfg(target_os = "nova")]
+mod inputs;
 #[cfg(target_os = "nova")]
 mod programs;
 #[cfg(target_os = "nova")]

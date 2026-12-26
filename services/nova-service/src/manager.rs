@@ -3,9 +3,9 @@
 use core::time::Duration;
 
 use nova_rt::CallError;
-use nova_rt::ipc::{Channel, Message};
+use nova_rt::ipc::{Channel, Handle, Message};
 use nova_supervision::{
-    CLIENT, CONNECT, CONNECTED, MAX_NAME, PING, PONG, PROTOCOL, READY, RENEW, RESOURCES,
+    CLIENT, CONNECT, CONNECTED, GROUP, MAX_NAME, PING, PONG, PROTOCOL, READY, RENEW, RESOURCES,
     UNAVAILABLE,
 };
 
@@ -135,6 +135,24 @@ impl Manager {
         }
         Ok(None)
     }
+}
+
+/// Dispositivi di una risorsa che ne raggruppa più di uno. Chiama `add` per ogni canale verso un driver
+/// pronto e restituisce quanti dispositivi esistono.
+pub fn read_group(group: Handle, mut add: impl FnMut(Channel)) -> u8 {
+    let group = Channel(group);
+    let mut count = 0;
+    let mut data = [0; 1];
+    // I messaggi sono già tutti in coda.
+    while let Ok(received) = group.receive(&mut data, NOW)
+        && (received.protocol, received.kind, received.length) == (PROTOCOL, GROUP, 1)
+    {
+        [count] = data;
+        for channel in received.handles.into_iter().flatten() {
+            add(Channel(channel));
+        }
+    }
+    count
 }
 
 fn message(kind: u32, data: &[u8]) -> Message<'_> {

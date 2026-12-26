@@ -276,7 +276,7 @@ fn call_error(problem: &Problem) -> Option<CallError> {
 /// Risorse da consegnare a un servizio a ogni avvio.
 struct Needs {
     service: String,
-    device: Option<Device>,
+    devices: Vec<Device>,
     folders: Vec<(Access, String)>,
 }
 
@@ -315,8 +315,10 @@ impl Services {
         for (name, text) in &texts {
             match Declaration::parse(name, text) {
                 Ok(declaration)
-                    if let Some(device) = declaration.device
-                        && !base.devices.has(device) =>
+                    if !declaration
+                        .devices
+                        .iter()
+                        .all(|device| base.devices.has(*device)) =>
                 {
                     log!("Servizio {name} escluso: nessun dispositivo utilizzabile");
                 }
@@ -398,7 +400,7 @@ impl Services {
         self.has_display |= name == nova_display_client::SERVICE;
         self.needs.push(Needs {
             service: name.into(),
-            device: declaration.device,
+            devices: declaration.devices.clone(),
             folders: folders
                 .map(|(access, path)| (*access, (*path).into()))
                 .collect(),
@@ -626,10 +628,9 @@ impl Services {
         let service = service.ok_or(Problem::Reply)?;
         let mut handles = [const { None }; MAX_HANDLES];
         let mut free = handles.iter_mut();
-        if let Some(device) = service.device {
-            // Le cartelle seguono sempre il primo posto, anche senza driver: il servizio lo capisce da sé e
-            // termina.
-            let channels = base.devices.connect_service(device, is_starting)?;
+        for device in &service.devices {
+            // Ogni dispositivo occupa almeno un posto, anche senza driver: il servizio lo capisce da sé.
+            let channels = base.devices.connect_service(*device, is_starting)?;
             let count = channels.len().max(1);
             for (handle, channel) in free.by_ref().take(count).zip(channels) {
                 *handle = Some(channel.0);

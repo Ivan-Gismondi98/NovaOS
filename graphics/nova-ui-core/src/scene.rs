@@ -74,6 +74,11 @@ pub enum Command {
         width: f32,
         color: Color,
     },
+    /// Interno di un poligono. L'ultimo punto si collega al primo.
+    Polygon {
+        points: Vec<Point>,
+        color: Color,
+    },
     PushClip {
         rect: Rect,
         radius: f32,

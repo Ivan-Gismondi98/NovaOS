@@ -9,7 +9,9 @@ use std::{env, fs, io, process, thread};
 use crate::check::{Check, Function};
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Scenario};
-use crate::{Error, disk, input, network, qmp, screen, sound, std_library, volume, windows};
+use crate::{
+    Error, disk, input, interaction, network, qmp, screen, sound, std_library, volume, windows,
+};
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
 /// Percorsi del pacchetto `ovmf` di Ubuntu 24.04.
@@ -69,8 +71,12 @@ pub(crate) fn boot(
         }
         Devices::Packages => volume::create_packages(&work_dir.0, &std_library::programs()?)?,
         Devices::Windows => {
-            volume::create_windows(&work_dir.0, &std_library::programs()?)?;
+            volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-finestre")?;
             windows::prepare(&work_dir.0)?;
+        }
+        Devices::Interaction => {
+            volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-interazione")?;
+            interaction::prepare(&work_dir.0)?;
         }
         Devices::Applications => {
             volume::create_applications(&work_dir.0, &std_library::programs()?)?;
@@ -84,6 +90,7 @@ pub(crate) fn boot(
         Devices::Screens => Some(screen::check),
         Devices::Inputs => Some(input::check),
         Devices::Windows => Some(windows::check),
+        Devices::Interaction => Some(interaction::check),
         _ => None,
     };
     let check = check.map(|function| Check::start(function, &work_dir.0, &log, options.timeout));
@@ -256,7 +263,10 @@ fn qemu_args(
     args.push("-serial".into());
     args.push("chardev:serial0".into());
     let has_screens = image.is_some_and(|(_, scenario)| {
-        matches!(scenario.devices, Devices::Graphics | Devices::Windows)
+        matches!(
+            scenario.devices,
+            Devices::Graphics | Devices::Windows | Devices::Interaction
+        )
     });
     args.extend(["-m", if has_screens { "512" } else { "256" }].map(OsString::from));
     if let Some((image, scenario)) = image {
@@ -310,6 +320,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Permissions
             | Devices::Packages
             | Devices::Windows
+            | Devices::Interaction
             | Devices::Applications
     ) {
         // Va indicata prima dei dispositivi che controlla.
@@ -375,6 +386,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Permissions
         | Devices::Packages
         | Devices::Windows
+        | Devices::Interaction
         | Devices::Applications => {
             let count = if devices == Devices::Disks {
                 disk::COUNT
@@ -397,7 +409,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             }
         }
     }
-    if devices == Devices::Windows {
+    if matches!(devices, Devices::Windows | Devices::Interaction) {
         add("-device", port(9));
         add(
             "-device",
@@ -408,6 +420,20 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         );
         let control = option_value(&qmp::path(directory))?;
         add("-qmp", format!("unix:{control},server=on,wait=off"));
+    }
+    if devices == Devices::Interaction {
+        for (index, kind) in (10..).zip(["keyboard", "mouse", "multitouch"]) {
+            add("-device", port(index));
+            let device = format!("virtio-{kind}-pci,{isolated},bus=port{index}");
+            add("-device", device);
+        }
+        let trace = option_value(&screen::trace(directory))?;
+        add(
+            "-trace",
+            format!("enable=virtio_gpu_update_cursor,file={trace}"),
+        );
+        let path = option_value(&screen::path(directory, 0))?;
+        add("-vnc", format!("unix:{path},display={}", screen::CARD));
     }
     if matches!(devices, Devices::Network | Devices::Permissions) {
         // `restrict` esclude ogni contatto con la rete del computer: risponde solo QEMU. `cat` rimanda

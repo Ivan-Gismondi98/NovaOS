@@ -16,6 +16,9 @@ bench = false
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-compositor = { path = "../nova-compositor", default-features = false, features = ["libm"] }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-input-client = { path = "../../drivers/nova-input-client" }
+nova-input-manager = { path = "../nova-input-manager" }
+nova-interaction = { path = "../nova-interaction" }
 nova-program = { path = "../../userland/nova-program" }
 nova-renderer = { path = "../nova-renderer", default-features = false, features = ["libm"] }
 nova-rt = { path = "../../userland/nova-rt" }

@@ -30,8 +30,8 @@ const MAX_PROCESSOR: u32 = 6400;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Declaration<'a> {
     pub definition: Definition<'a>,
-    /// Dispositivo di cui il servizio riceve il driver, prima delle cartelle.
-    pub device: Option<Device>,
+    /// Dispositivi di cui il servizio riceve i driver, prima delle cartelle.
+    pub devices: Vec<Device>,
     /// Cartelle del volume di sistema consegnate al servizio, nell'ordine in cui sono scritte.
     pub folders: Vec<(Access, &'a str)>,
 }
@@ -43,6 +43,9 @@ pub enum Device {
     Network,
     /// Scheda audio.
     Audio,
+    /// Tastiere, mouse e schermi tattili. Sono una risorsa sola, anche quando non ce ne sono: il servizio
+    /// funziona comunque.
+    Input,
     /// Scheda grafica, con tutti i suoi schermi.
     Screen,
 }
@@ -63,7 +66,7 @@ impl<'a> Declaration<'a> {
     pub fn parse(name: &'a str, text: &'a str) -> Result<Self, Error> {
         let mut definition = Definition::new(name, 0);
         definition.limits.threads = DEFAULT_THREADS;
-        let mut device = None;
+        let mut devices = Vec::new();
         let mut folders = Vec::new();
         let mut keys = Vec::new();
         for (index, line) in text.lines().enumerate() {
@@ -119,17 +122,24 @@ impl<'a> Declaration<'a> {
                 "risposta" => definition.response_limit = value.parse().map_err(|_| error)?,
                 "dipendenze" => definition.dependencies = value,
                 "dispositivo" => {
-                    device = match value {
-                        "rete" => Some(Device::Network),
-                        "audio" => Some(Device::Audio),
-                        "schermo" => Some(Device::Screen),
-                        _ => return Err(error),
+                    for name in value.split(' ') {
+                        let device = match name {
+                            "rete" => Device::Network,
+                            "audio" => Device::Audio,
+                            "input" => Device::Input,
+                            "schermo" => Device::Screen,
+                            _ => return Err(error),
+                        };
+                        if devices.contains(&device) {
+                            return Err(error);
+                        }
+                        devices.push(device);
                     }
                 }
                 _ => return Err(error),
             }
         }
-        let resources = folders.len() + usize::from(device.is_some());
+        let resources = folders.len() + devices.len();
         definition.has_resources = resources > 0;
         if definition.pages == 0 {
             return Err(Error::Pages);
@@ -139,7 +149,7 @@ impl<'a> Declaration<'a> {
         }
         Ok(Self {
             definition,
-            device,
+            devices,
             folders,
         })
     }
@@ -237,9 +247,19 @@ mod tests {
                 ..Definition::new("prova", 300)
             }
         );
-        assert_eq!(declaration.device, Some(Device::Network));
+        assert_eq!(declaration.devices, [Device::Network]);
         let folders = [(Access::ALL, "dati/con spazi"), (Access::READ, "programmi")];
         assert_eq!(declaration.folders, folders);
+    }
+
+    #[test]
+    fn devices_keep_their_order() {
+        let text = "pagine = 1\ndispositivo = schermo input\ncartella = lettura a";
+        let declaration = Declaration::parse("prova", text).unwrap();
+        assert_eq!(declaration.devices, [Device::Screen, Device::Input]);
+        assert!(declaration.definition.has_resources);
+        let text = alloc::format!("{text}\ncartella = lettura b\ncartella = lettura c");
+        assert_eq!(Declaration::parse("prova", &text), Err(Error::Definition));
     }
 
     #[test]
@@ -248,7 +268,7 @@ mod tests {
         let mut definition = Definition::new("prova", 1);
         definition.limits.threads = DEFAULT_THREADS;
         assert_eq!(declaration.definition, definition);
-        assert!(declaration.folders.is_empty() && declaration.device.is_none());
+        assert!(declaration.folders.is_empty() && declaration.devices.is_empty());
     }
 
     #[test]
@@ -267,6 +287,8 @@ mod tests {
             "processore = 6401",
             "priorita = massima",
             "dispositivo = disco",
+            "dispositivo =",
+            "dispositivo = rete rete",
             "cartella = dati",
             "cartella = tutto dati",
             "cartella = lettura ",

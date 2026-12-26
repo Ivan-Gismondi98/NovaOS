@@ -1,0 +1,269 @@
+//! Usa le finestre della macchina virtuale con mouse, sola tastiera e schermo tattile, e controlla che
+//! cosa cambia sullo schermo.
+//!
+//! Le finestre sono di `userland/nova-windows-test`, `interaction.rs`, che scrive ciò che riceve. Le immagini
+//! attese vengono da `graphics/nova-compositor/examples/interazione.rs`. Vanno cambiati insieme.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+use std::{fs, thread};
+
+use crate::check::{POLL_INTERVAL, wait_for};
+use crate::input::{MAXIMUM, axis, button, key, send, touch};
+use crate::qmp::{self, Qmp};
+use crate::screen::{Viewer, path, save, screenshot, trace};
+use crate::windows::{Expected, SCREEN};
+use crate::{Error, volume};
+
+/// Tempo concesso al sistema per mostrare l'effetto di un'azione.
+const LIMIT: Duration = Duration::from_secs(10);
+/// Più dell'attesa prima di ripetere un tasto.
+const HOLD: Duration = Duration::from_millis(700);
+
+/// Tempo tra due movimenti delle dita, come su uno schermo vero.
+const STEP: Duration = Duration::from_millis(20);
+
+/// Disegna le immagini attese, prima che la macchina virtuale parta.
+pub(crate) fn prepare(directory: &Path) -> Result<(), Error> {
+    let path = directory.to_str().ok_or("percorso temporaneo non valido")?;
+    volume::reference_windows("interazione", &["run", "--", path])
+}
+
+/// Chi usa la macchina virtuale.
+struct User<'a> {
+    directory: &'a Path,
+    log: &'a Path,
+    end: Instant,
+    qmp: Qmp,
+    viewer: Viewer,
+    /// Posizione del puntatore.
+    pointer: (i64, i64),
+}
+
+impl User<'_> {
+    fn limit(&self) -> Instant {
+        self.end.min(Instant::now() + LIMIT)
+    }
+
+    fn wait(&self, message: &str) -> Result<(), Error> {
+        wait_for(self.log, message, self.limit())
+    }
+
+    /// Attende che lo schermo sia uguale a un'immagine attesa.
+    fn see(&mut self, name: &str) -> Result<(), Error> {
+        let expected = Expected::read(self.directory, name)?;
+        let end = self.limit();
+        loop {
+            let found = screenshot(&mut self.qmp, self.directory, 0)?;
+            let result = expected.compare(&found);
+            if result.is_ok() || Instant::now() >= end {
+                let name = if result.is_ok() { name } else { "errata" };
+                let file = format!("nova-interazione-{name}.ppm");
+                save(&found, &self.log.with_file_name(file))?;
+                return result.map_err(|error| format!("schermata \"{name}\": {error}").into());
+            }
+            thread::sleep(POLL_INTERVAL);
+        }
+    }
+
+    /// Attende un puntatore con la forma indicata.
+    fn see_cursor(&mut self, name: &str) -> Result<(), Error> {
+        let expected = fs::read(self.directory.join(format!("{name}.rgba")))?;
+        let (spot, pixels) = expected.split_first_chunk().ok_or("puntatore atteso")?;
+        let [x, y]: [u8; 2] = *spot;
+        let end = self.limit();
+        loop {
+            let found = self
+                .viewer
+                .cursor(end)
+                .map_err(|error| format!("puntatore \"{name}\": {error}"))?;
+            let is_same = |(found, expected): (&[u8; 4], &[u8; 4])| {
+                let [red, green, blue, alpha] = *expected;
+                *found == [blue, green, red, alpha]
+            };
+            let pixels = pixels.as_chunks().0;
+            if found.spot == (x.into(), y.into()) && found.pixels.iter().zip(pixels).all(is_same) {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Attende che la scheda grafica mostri il puntatore dov'è, o che non lo mostri.
+    fn see_pointer(&self, is_shown: bool) -> Result<(), Error> {
+        let end = self.limit();
+        let place = format!("x {}, y {},", self.pointer.0, self.pointer.1);
+        loop {
+            let trace = fs::read_to_string(trace(self.directory))?;
+            // Una riga può essere ancora incompleta.
+            let last = trace.rsplit_once('\n').map_or("", |(lines, _)| lines);
+            let last = last.lines().last().unwrap_or_default();
+            // Spostare il puntatore non ne indica l'immagine, toglierlo sì.
+            let is_hidden = last.contains("update, res 0x0");
+            if is_hidden != is_shown && (is_hidden || last.contains(&place)) {
+                return Ok(());
+            }
+            if Instant::now() >= end {
+                return Err(format!("puntatore errato: {last}, atteso {place}").into());
+            }
+            thread::sleep(POLL_INTERVAL);
+        }
+    }
+
+    fn point(&mut self, x: i64, y: i64) -> Result<(), Error> {
+        let (from_x, from_y) = std::mem::replace(&mut self.pointer, (x, y));
+        let moved = [axis("rel", "x", x - from_x), axis("rel", "y", y - from_y)];
+        send(&mut self.qmp, &moved)
+    }
+
+    fn press(&mut self, is_pressed: bool) -> Result<(), Error> {
+        send(&mut self.qmp, &[button("left", is_pressed)])
+    }
+
+    fn click(&mut self, x: i64, y: i64) -> Result<(), Error> {
+        self.point(x, y)?;
+        self.press(true)?;
+        self.press(false)
+    }
+
+    fn drag(&mut self, from: (i64, i64), to: (i64, i64)) -> Result<(), Error> {
+        self.point(from.0, from.1)?;
+        self.press(true)?;
+        self.point(i64::midpoint(from.0, to.0), i64::midpoint(from.1, to.1))?;
+        self.point(to.0, to.1)?;
+        self.press(false)
+    }
+
+    /// Preme i tasti uno dopo l'altro e li rilascia al contrario.
+    fn keys(&mut self, names: &[&str]) -> Result<(), Error> {
+        for name in names {
+            send(&mut self.qmp, &[key(name, true)])?;
+        }
+        for name in names.iter().rev() {
+            send(&mut self.qmp, &[key(name, false)])?;
+        }
+        Ok(())
+    }
+
+    /// Dita affiancate, che si muovono insieme. `None` le solleva.
+    fn fingers(&mut self, kind: &str, count: u32, place: Option<(u32, u32)>) -> Result<(), Error> {
+        let mut events = Vec::new();
+        for finger in 0..count {
+            events.push(touch(kind, finger, "x", 0));
+            if let Some((x, y)) = place {
+                // Il centro del punto, così l'arrotondamento non lo sposta.
+                let scaled = |value: u32, side: u32| (2 * value + 1) * (MAXIMUM + 1) / (2 * side);
+                let x = scaled(x + 50 * finger, SCREEN.0);
+                events.push(touch("data", finger, "x", x));
+                events.push(touch("data", finger, "y", scaled(y, SCREEN.1)));
+            }
+        }
+        send(&mut self.qmp, &events)
+    }
+
+    fn use_mouse(&mut self) -> Result<(), Error> {
+        // La finestra dietro passa davanti e si sposta.
+        self.point(500, 240)?;
+        self.see_cursor("freccia")?;
+        self.see_pointer(true)?;
+        self.drag((500, 240), (200, 90))?;
+        self.wait("Colori: inattiva")?;
+        self.see("spostata")?;
+        self.point(582, 431)?;
+        self.see_cursor("angolo")?;
+        self.drag((582, 431), (642, 471))?;
+        self.wait("Testo: 540x360")?;
+        self.see("ridimensionata")?;
+
+        self.click(300, 90)?;
+        self.click(300, 90)?;
+        self.see("ingrandita")?;
+        self.click(1280 - 60, 19)?;
+        self.see("ritornata")?;
+
+        self.click(200, 159)?;
+        self.wait("Testo: clic in 100,50")?;
+        self.see_cursor("testo")?;
+        send(&mut self.qmp, &[button("wheel-down", true)])?;
+        self.wait("Testo: scorrimento di 0,48")
+    }
+
+    fn use_keyboard(&mut self) -> Result<(), Error> {
+        self.keys(&["bracket_left"])?;
+        self.keys(&["shift", "a"])?;
+        self.keys(&["alt_r", "semicolon"])?;
+        send(&mut self.qmp, &[key("b", true)])?;
+        thread::sleep(HOLD);
+        send(&mut self.qmp, &[key("b", false)])?;
+        self.wait("Testo: scritto èA@b")?;
+        self.wait("Testo: tasto ripetuto")?;
+
+        self.keys(&["alt", "tab"])?;
+        self.wait("Testo: inattiva")?;
+        self.keys(&["meta_l", "up"])?;
+        self.wait("Colori: 1280x762")?;
+        self.keys(&["meta_l", "up"])?;
+        self.keys(&["alt", "f7"])?;
+        for _ in 0..3 {
+            self.keys(&["right"])?;
+        }
+        self.keys(&["shift", "right"])?;
+        self.keys(&["ret"])?;
+        self.keys(&["alt", "f8"])?;
+        self.keys(&["down"])?;
+        self.keys(&["ret"])?;
+        self.wait("Colori: 360x256")?;
+        self.see("da-tastiera")
+    }
+
+    fn use_touch(&mut self) -> Result<(), Error> {
+        self.fingers("begin", 1, Some((641, 381)))?;
+        self.fingers("end", 1, None)?;
+        self.wait("Colori: tocco in 100,50")?;
+        self.wait("Colori: tocco finito")?;
+        self.see_pointer(false)?;
+        self.fingers("begin", 1, Some((700, 310)))?;
+        self.fingers("update", 1, Some((760, 350)))?;
+        self.fingers("update", 1, Some((800, 390)))?;
+        self.fingers("end", 1, None)?;
+        self.see("toccata")?;
+
+        // Quattro dita verso l'alto: il gesto è del sistema.
+        self.fingers("begin", 4, Some((680, 640)))?;
+        for step in 1..=5 {
+            // Il riconoscimento attende un poco le altre dita: senza pause il gesto finirebbe prima.
+            thread::sleep(STEP);
+            self.fingers("update", 4, Some((680, 640 - 50 * step)))?;
+        }
+        self.fingers("end", 4, None)?;
+        self.wait("Colori: tocco annullato")?;
+        self.wait("Operazione non ancora disponibile: Panoramica delle finestre")
+    }
+}
+
+pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    wait_for(log, "Finestre pronte", end)?;
+    wait_for(log, "Dispositivi di input pronti", end)?;
+    let mut user = User {
+        directory,
+        log,
+        end,
+        qmp: Qmp::connect(&qmp::path(directory))?,
+        viewer: Viewer::connect(&path(directory, 0))?,
+        // Il puntatore compare al centro.
+        pointer: (i64::from(SCREEN.0) / 2, i64::from(SCREEN.1) / 2),
+    };
+    user.see("aperte")?;
+    user.use_mouse()?;
+    user.use_keyboard()?;
+    user.use_touch()?;
+
+    user.keys(&["alt", "f4"])?;
+    user.wait("Colori: chiusa")?;
+    // Il pulsante di chiusura.
+    user.point(620, 90)?;
+    user.see_pointer(true)?;
+    user.press(true)?;
+    // Dopo l'ultima finestra la macchina si spegne, a volte prima che QEMU risponda: conta il messaggio.
+    let _ = user.press(false);
+    user.wait("Testo: chiusa")
+}

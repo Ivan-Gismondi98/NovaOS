@@ -607,6 +607,9 @@ version = "0.0.0"
 dependencies = [
  "nova-compositor",
  "nova-display-protocol",
+ "nova-input-client",
+ "nova-input-manager",
+ "nova-interaction",
  "nova-program",
  "nova-renderer",
  "nova-rt",
@@ -620,6 +623,14 @@ dependencies = [
 [[package]]
 name = "nova-input"
 version = "0.0.0"
+
+[[package]]
+name = "nova-input-client"
+version = "0.0.0"
+dependencies = [
+ "nova-input",
+ "nova-rt",
+]
 
 [[package]]
 name = "nova-input-manager"

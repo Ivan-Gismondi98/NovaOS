@@ -1,7 +1,7 @@
 //! Conserva l'ultimo fotogramma e ridisegna solo la zona cambiata.
 
 use nova_renderer::blur;
-use nova_ui_core::{Command, Rect, Scene, TextMeasurer};
+use nova_ui_core::{Command, Point, Rect, Scene, TextMeasurer};
 use tiny_skia::Pixmap;
 
 use crate::engine::{Area, Engine, Target};
@@ -193,6 +193,21 @@ fn bounds(command: &Command, measurer: &dyn TextMeasurer) -> Option<Rect> {
         Command::Line { from, to, .. } => {
             let (left, top) = (from.x.min(to.x), from.y.min(to.y));
             Rect::new(left, top, from.x.max(to.x) - left, from.y.max(to.y) - top)
+        }
+        Command::Polygon { points, .. } => {
+            let first = points.first()?;
+            let (mut start, mut end) = (*first, *first);
+            for point in points {
+                start = Point {
+                    x: start.x.min(point.x),
+                    y: start.y.min(point.y),
+                };
+                end = Point {
+                    x: end.x.max(point.x),
+                    y: end.y.max(point.y),
+                };
+            }
+            Rect::new(start.x, start.y, end.x - start.x, end.y - start.y)
         }
         Command::Text {
             text, x, y, style, ..
