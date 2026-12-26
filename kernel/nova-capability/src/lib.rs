@@ -17,6 +17,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use nova_abi::{CallError, Rights};
+use nova_speculation::confine;
 
 /// Numero massimo di derivazioni successive.
 const MAX_DEPTH: u8 = 16;
@@ -204,6 +205,11 @@ impl<T> HandleTable<T> {
 
     fn find(&self, handle: u64) -> Result<usize, CapabilityError> {
         let index = (handle & ((1 << SLOT_BITS) - 1)) as usize;
+        if index >= self.slots.len() {
+            return Err(CapabilityError::Invalid);
+        }
+        // Il numero viene da un programma.
+        let index = confine(index, self.slots.len());
         self.slots
             .get(index)
             .filter(|slot| u64::from(slot.generation) == handle >> SLOT_BITS)

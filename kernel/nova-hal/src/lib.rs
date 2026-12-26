@@ -16,13 +16,14 @@ pub use lock::{Guard, Lock};
 pub use x86_64::{
     AddressSpace, Context, Exception, ProcessorTables, ReferenceCounter, SerialPort, SystemCall,
     VectorState, activate_space, board_seconds, controller_id, copy_shared, cpu_info,
-    device_message, disable_interrupts, enable_interrupts, enable_protections, exit_emulator,
-    flush_all_processors, halt, init, init_interrupts, init_processor, interrupt_controller,
+    device_message, disable_interrupts, enable_defenses, enable_interrupts, enable_protections,
+    entry_pages, exit_emulator, flush_all_processors, forget_predictions, forget_returns, halt,
+    has_separate_tables, init, init_interrupts, init_processor, interrupt_controller,
     interrupts_enabled, is_online, leave_user, measure_timer, online_processors, processor_index,
     provoke, random_address_bits, reset_processor, restore_interrupts, run_user,
-    set_thread_pointer, set_timer, set_user_handlers, set_user_stack, start_processor,
-    stop_other_processors, stop_timer, switch_context, wait_for_interrupt, wake_processor,
-    write_back, write_startup_page,
+    set_thread_pointer, set_timer, set_user_handlers, set_user_stack, speculation_control,
+    start_processor, stop_other_processors, stop_timer, switch_context, wait_for_interrupt,
+    wake_processor, write_back, write_startup_page,
 };
 
 #[cfg(not(target_arch = "x86_64"))]
@@ -91,6 +92,93 @@ pub struct Protections {
     pub user_execution: bool,
     /// Il kernel non può leggere o scrivere per errore pagine utente (SMAP).
     pub user_access: bool,
+}
+
+/// Difese dagli attacchi basati sull'esecuzione speculativa, scelte per un processore. Le descrive
+/// `docs/kernel/esecuzione-speculativa.md`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Defenses {
+    /// I programmi usano tabelle di pagina senza il kernel (Meltdown).
+    pub separate_tables: bool,
+    /// Le previsioni dei salti nei programmi non valgono nel kernel (Spectre, variante 2).
+    pub branches: BranchDefense,
+    /// Un programma non influenza le previsioni di un altro.
+    pub barrier: PredictionBarrier,
+    /// Due programmi sullo stesso processore fisico non condividono le previsioni.
+    pub separate_siblings: bool,
+    /// La cronologia dei salti di un programma non vale nel kernel.
+    pub history: HistoryDefense,
+    /// Prima di tornare a un programma si cancellano i dati rimasti nei buffer del processore.
+    pub clear_buffers: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BranchDefense {
+    /// Il processore non offre alcun comando: serve un aggiornamento del suo microcodice.
+    Missing,
+    /// Comando da ripetere a ogni ingresso nel kernel.
+    EveryEntry,
+    /// Comando dato una sola volta.
+    Permanent,
+    /// Come sopra, senza altri comandi.
+    Automatic,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PredictionBarrier {
+    /// Come [`BranchDefense::Missing`].
+    Missing,
+    ProgramChange,
+    /// Protegge anche i ritorni dalle funzioni del kernel, ma costa molto.
+    EveryEntry,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryDefense {
+    Unneeded,
+    Hardware,
+    Software,
+}
+
+impl fmt::Display for Defenses {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "tabelle separate {}, salti {}, previsioni scartate {}, processori affiancati {}, \
+             cronologia {}, buffer {}",
+            if self.separate_tables {
+                "attive"
+            } else {
+                "non necessarie"
+            },
+            match self.branches {
+                BranchDefense::Missing => "NON PROTETTI",
+                BranchDefense::EveryEntry => "protetti a ogni ingresso",
+                BranchDefense::Permanent => "protetti",
+                BranchDefense::Automatic => "protetti dal processore",
+            },
+            match self.barrier {
+                PredictionBarrier::Missing => "MAI",
+                PredictionBarrier::ProgramChange => "al cambio di programma",
+                PredictionBarrier::EveryEntry => "a ogni ingresso",
+            },
+            if self.separate_siblings {
+                "separati"
+            } else {
+                "senza separazione"
+            },
+            match self.history {
+                HistoryDefense::Unneeded => "innocua",
+                HistoryDefense::Hardware => "ignorata",
+                HistoryDefense::Software => "cancellata",
+            },
+            if self.clear_buffers {
+                "cancellati"
+            } else {
+                "innocui"
+            }
+        )
+    }
 }
 
 /// Interrupt da gestire.

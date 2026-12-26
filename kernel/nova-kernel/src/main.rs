@@ -68,6 +68,7 @@ fn kernel_main() -> ! {
     let tables = acpi::read_tables(&info);
     time::init(&tables, info.date());
     processors::start(&info, &tables);
+    memory::separate_programs();
 
     process::init();
     threads::init();

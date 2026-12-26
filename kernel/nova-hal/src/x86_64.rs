@@ -1,6 +1,7 @@
 //! Implementazione per x86-64.
 
 mod context;
+mod defenses;
 mod exceptions;
 mod interrupts;
 mod paging;
@@ -15,9 +16,13 @@ mod vectors;
 
 use core::arch::asm;
 use core::arch::x86_64::__cpuid;
+use core::iter;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 pub use context::{Context, switch_context};
+pub use defenses::{
+    enable_defenses, forget_predictions, forget_returns, has_separate_tables, speculation_control,
+};
 pub use exceptions::{Exception, provoke};
 pub use interrupts::{
     ReferenceCounter, board_seconds, controller_id, device_message, enable_interrupts,
@@ -39,7 +44,7 @@ pub use user::{
 };
 pub use vectors::VectorState;
 
-use crate::{CpuInfo, MAX_PROCESSORS, Outcome};
+use crate::{Access, CpuInfo, MAX_PROCESSORS, Outcome};
 
 /// Porta del dispositivo `isa-debug-exit` di QEMU, configurata da tools/nova-dev.
 const DEBUG_EXIT: u16 = 0xf4;
@@ -68,6 +73,14 @@ pub fn init(on_exception: fn(&Exception)) {
         segments::load_first();
         exceptions::load(on_exception);
     }
+}
+
+/// Pagine del kernel, con i permessi, che le tabelle separate dei programmi devono contenere oltre al
+/// codice nella sezione `.entry`: senza, il processore non potrebbe tornare nel kernel. Vanno
+/// elencate dopo aver preparato tutti i processori.
+pub fn entry_pages() -> impl Iterator<Item = (u64, Access)> {
+    let gates = (exceptions::gates_page(), Access::READ);
+    iter::once(gates).chain(segments::entry_pages().map(|page| (page, Access::READ_WRITE)))
 }
 
 /// Numero difficile da prevedere, per scegliere gli indirizzi dei programmi.
@@ -126,6 +139,8 @@ pub unsafe fn init_processor(tables: *mut ProcessorTables, index: usize) {
         exceptions::load_table();
     }
     enable_protections();
+    // SAFETY: il processore è partito con le tabelle del kernel, già definitive.
+    unsafe { enable_defenses() };
     interrupts::init_local_controller();
     processors::set_online();
 }

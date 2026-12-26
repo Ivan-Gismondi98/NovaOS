@@ -10,10 +10,10 @@ use core::mem;
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
-use super::segments::{CODE_SELECTOR, FaultStack, TablePointer};
+use super::segments::{self, CODE_SELECTOR, EntryActions, FaultStack, TablePointer};
 use super::user::{self, SYSTEM_CALL};
-use super::{interrupts, processors};
-use crate::{DEVICE_INTERRUPTS, Fault};
+use super::{defenses, interrupts, processors};
+use crate::{DEVICE_INTERRUPTS, Fault, PAGE_SIZE};
 
 /// Eccezioni definite dal processore.
 const VECTORS: usize = 32;
@@ -61,7 +61,7 @@ const NAMES: [&str; VECTORS] = [
     "eccezione riservata 31",
 ];
 
-/// Registri salvati all'ingresso: prima quelli messi da [`stub`] e [`save_and_dispatch`], poi
+/// Registri salvati all'ingresso: prima quelli messi da [`stub`] e [`enter_kernel`], poi
 /// quelli messi dal processore.
 #[repr(C)]
 struct Frame {
@@ -215,7 +215,16 @@ impl Gate {
     }
 }
 
+/// Occupa da sola una pagina, presente anche nelle tabelle dei programmi.
+#[repr(C, align(4096))]
 struct Gates(UnsafeCell<[Gate; GATES_COUNT]>);
+
+const _: () = assert!(size_of::<Gates>() == PAGE_SIZE as usize);
+
+/// Indirizzo della tabella.
+pub(super) fn gates_page() -> u64 {
+    GATES.0.get().addr() as u64
+}
 
 // SAFETY: la tabella si modifica solo in `load`, chiamata una volta; poi la legge il processore.
 unsafe impl Sync for Gates {}
@@ -247,8 +256,11 @@ pub(super) unsafe fn load(on_exception: fn(&Exception)) {
     }
 
     // L'unica voce che i programmi possono richiamare.
-    gates[usize::from(SYSTEM_CALL)] =
-        Gate::with_privilege(stub::<SYSTEM_CALL, 0> as *const () as usize as u64, None, 3);
+    gates[usize::from(SYSTEM_CALL)] = Gate::with_privilege(
+        stub::<SYSTEM_CALL, 0, 0> as *const () as usize as u64,
+        None,
+        3,
+    );
 
     // SAFETY: per contratto nessun altro accede alla tabella. Le voci indicano codice del kernel, il
     // suo selettore e stack già registrati.
@@ -275,26 +287,277 @@ pub(super) unsafe fn load_table() {
 }
 
 /// Uniforma lo stack: aggiunge un codice di errore nullo quando il processore non ne fornisce
-/// uno, poi il numero dell'eccezione.
+/// uno, poi il numero dell'eccezione. Con `FAULT` il processore usa uno stack separato.
+///
+/// Le funzioni in questa sezione sono le uniche del kernel presenti nelle tabelle dei programmi,
+/// quando sono separate: prima di aver cambiato tabelle non possono usare altro.
 #[unsafe(naked)]
-unsafe extern "C" fn stub<const VECTOR: u8, const HAS_CODE: u8>() {
+#[unsafe(link_section = ".entry")]
+unsafe extern "C" fn stub<const VECTOR: u8, const HAS_CODE: u8, const FAULT: u8>() {
     naked_asm!(
         ".if {has_code} == 0",
         "push 0",
         ".endif",
         "push {vector}",
-        "jmp {next}",
+        ".if {fault} == 0",
+        "jmp {enter}",
+        ".else",
+        "jmp {enter_fault}",
+        ".endif",
         has_code = const HAS_CODE,
+        fault = const FAULT,
         vector = const VECTOR,
-        next = sym save_and_dispatch,
+        enter = sym enter_kernel,
+        enter_fault = sym enter_after_fault,
     )
 }
 
 /// Completa [`Frame`], chiama [`dispatch`] e, se ritorna, riprende l'esecuzione interrotta.
+///
+/// Da un programma arriva sullo stack di ingresso del processore: qui passa alle tabelle del kernel e
+/// allo stack del thread, applica le difese e solo dopo esegue altro codice.
 #[unsafe(naked)]
-unsafe extern "C" fn save_and_dispatch() {
-    // Il processore allinea lo stack a 16 byte e vi scrive 5 valori; con gli altri 17 di `Frame`
-    // l'allineamento resta quello richiesto dalla chiamata.
+#[unsafe(link_section = ".entry")]
+unsafe extern "C" fn enter_kernel() {
+    naked_asm!(
+        "test byte ptr [rsp + 24], 3",
+        "jnz 2f",
+
+        // Dal kernel: tabelle, stack e difese sono già i suoi.
+        "push rax",
+        "push rbx",
+        "push rcx",
+        "push rdx",
+        "push rsi",
+        "push rdi",
+        "push rbp",
+        "push r8",
+        "push r9",
+        "push r10",
+        "push r11",
+        "push r12",
+        "push r13",
+        "push r14",
+        "push r15",
+        // Un programma non deve poter percorrere in anticipo questa strada.
+        "lfence",
+        "mov rdi, rsp",
+        // Il codice interrotto può aver cambiato i flag, per esempio quello che sospende la
+        // protezione delle pagine utente: si riparte da valori noti, a interrupt disabilitati.
+        "push 2",
+        "popfq",
+        // Il processore allinea lo stack a 16 byte e vi scrive 5 valori; con gli altri 17 di `Frame`
+        // l'allineamento resta quello richiesto dalla chiamata.
+        "call {dispatch}",
+        "pop r15",
+        "pop r14",
+        "pop r13",
+        "pop r12",
+        "pop r11",
+        "pop r10",
+        "pop r9",
+        "pop r8",
+        "pop rbp",
+        "pop rdi",
+        "pop rsi",
+        "pop rdx",
+        "pop rcx",
+        "pop rbx",
+        "pop rax",
+        "add rsp, 16",
+        "iretq",
+
+        "2:",
+        "push rax",
+        "push rbx",
+        "push rcx",
+        "push rdx",
+        "mov rbx, rsp",
+        "and rbx, -{page}",
+        "mov rax, [rbx + {kernel_root}]",
+        "test rax, rax",
+        "jz 3f",
+        "mov cr3, rax",
+        "3:",
+        "mov rdx, rsp",
+        "mov rsp, [rbx + {kernel_stack}]",
+        "push qword ptr [rdx + 80]",
+        "push qword ptr [rdx + 72]",
+        "push qword ptr [rdx + 64]",
+        "push qword ptr [rdx + 56]",
+        "push qword ptr [rdx + 48]",
+        "push qword ptr [rdx + 40]",
+        "push qword ptr [rdx + 32]",
+        "push qword ptr [rdx + 24]",
+        "push qword ptr [rdx + 16]",
+        "push qword ptr [rdx + 8]",
+        "push qword ptr [rdx]",
+        // La pagina di ingresso può essere leggibile da altri programmi: nessun registro vi resta.
+        "mov qword ptr [rdx], 0",
+        "mov qword ptr [rdx + 8], 0",
+        "mov qword ptr [rdx + 16], 0",
+        "mov qword ptr [rdx + 24], 0",
+        "push rsi",
+        "push rdi",
+        "push rbp",
+        "push r8",
+        "push r9",
+        "push r10",
+        "push r11",
+        "push r12",
+        "push r13",
+        "push r14",
+        "push r15",
+
+        // Prima di ogni ritorno da una funzione e di ogni salto indiretto.
+        "test dword ptr [rbx + {actions}], {control}",
+        "jz 4f",
+        "mov ecx, {control_register}",
+        "mov eax, [rbx + {kernel_control}]",
+        "xor edx, edx",
+        "wrmsr",
+        "4:",
+        "test dword ptr [rbx + {actions}], {barrier}",
+        "jz 5f",
+        "mov ecx, {prediction_register}",
+        "mov eax, 1",
+        "xor edx, edx",
+        "wrmsr",
+        "5:",
+        "test dword ptr [rbx + {actions}], {history}",
+        "jz 6f",
+        "call {clear_history}",
+        "6:",
+        // I salti qui sopra non devono poter essere previsti male per saltare le difese.
+        "lfence",
+
+        // Il codice eseguito in anticipo non trova valori scelti dal programma.
+        "xor eax, eax",
+        "xor ebx, ebx",
+        "xor ecx, ecx",
+        "xor edx, edx",
+        "xor esi, esi",
+        "xor ebp, ebp",
+        "xor r8d, r8d",
+        "xor r9d, r9d",
+        "xor r10d, r10d",
+        "xor r11d, r11d",
+        "xor r12d, r12d",
+        "xor r13d, r13d",
+        "xor r14d, r14d",
+        "xor r15d, r15d",
+        "mov rdi, rsp",
+        "push 2",
+        "popfq",
+        "call {dispatch}",
+        "jmp {return_to_user}",
+        page = const PAGE_SIZE,
+        kernel_root = const segments::KERNEL_ROOT,
+        kernel_stack = const segments::KERNEL_STACK,
+        actions = const segments::ACTIONS,
+        kernel_control = const segments::KERNEL_CONTROL,
+        control = const EntryActions::CONTROL.bits(),
+        barrier = const EntryActions::BARRIER.bits(),
+        history = const EntryActions::HISTORY.bits(),
+        control_register = const defenses::SPECULATION_CONTROL,
+        prediction_register = const defenses::PREDICTION_COMMAND,
+        clear_history = sym clear_history,
+        dispatch = sym dispatch,
+        return_to_user = sym return_to_user,
+    )
+}
+
+/// Riprende un programma. Lo stack contiene un [`Frame`] e gli interrupt sono disabilitati.
+///
+/// # Safety
+///
+/// Va raggiunta con un salto. Tabelle di pagina e stack del thread corrente devono essere già
+/// indicati al codice di ingresso, e il [`Frame`] deve descrivere codice utente.
+#[unsafe(naked)]
+#[unsafe(link_section = ".entry")]
+pub(super) unsafe extern "C" fn return_to_user() {
+    naked_asm!(
+        "pop r15",
+        "pop r14",
+        "pop r13",
+        "pop r12",
+        "pop r11",
+        "pop r10",
+        "pop r9",
+        "pop r8",
+        "pop rbp",
+        "pop rdi",
+        "pop rsi",
+        // Il thread può aver cambiato processore. Il numero si legge come in `processor_index`.
+        "mov edx, {index_selector}",
+        "lsl edx, edx",
+        "lea rbx, [rip + {entry_pages}]",
+        "mov rbx, [rbx + rdx * 8]",
+
+        "test dword ptr [rbx + {actions}], {control}",
+        "jz 2f",
+        "mov ecx, {control_register}",
+        "mov eax, [rbx + {user_control}]",
+        "xor edx, edx",
+        "wrmsr",
+        "2:",
+
+        // Il resto passa allo stack di ingresso, l'unico presente anche nelle tabelle del programma.
+        "mov rdx, rsp",
+        "lea rsp, [rbx + {page}]",
+        "push qword ptr [rdx + 80]",
+        "push qword ptr [rdx + 72]",
+        "push qword ptr [rdx + 64]",
+        "push qword ptr [rdx + 56]",
+        "push qword ptr [rdx + 48]",
+        "push qword ptr [rdx + 40]",
+        "push qword ptr [rdx + 32]",
+        "push qword ptr [rdx + 24]",
+        "push qword ptr [rdx + 16]",
+        "push qword ptr [rdx + 8]",
+        "push qword ptr [rdx]",
+        "cmp qword ptr [rbx + {kernel_root}], 0",
+        "je 3f",
+        "mov rax, [rbx + {user_root}]",
+        "mov cr3, rax",
+        "3:",
+        // Da qui si leggono solo dati del programma.
+        "test dword ptr [rbx + {actions}], {buffers}",
+        "jz 4f",
+        "verw word ptr [rip + 5f]",
+        "4:",
+        "pop rdx",
+        "pop rcx",
+        "pop rbx",
+        "pop rax",
+        "mov qword ptr [rsp - 8], 0",
+        "mov qword ptr [rsp - 16], 0",
+        "mov qword ptr [rsp - 24], 0",
+        "mov qword ptr [rsp - 32], 0",
+        "add rsp, 16",
+        "iretq",
+        // L'istruzione cancella i buffer solo con un segmento valido, letto dalla memoria.
+        "5:",
+        ".word {data_selector}",
+        index_selector = const segments::INDEX_SELECTOR,
+        entry_pages = sym segments::ENTRY_PAGES,
+        page = const PAGE_SIZE,
+        actions = const segments::ACTIONS,
+        user_control = const segments::USER_CONTROL,
+        kernel_root = const segments::KERNEL_ROOT,
+        user_root = const segments::USER_ROOT,
+        control = const EntryActions::CONTROL.bits(),
+        buffers = const EntryActions::BUFFERS.bits(),
+        control_register = const defenses::SPECULATION_CONTROL,
+        data_selector = const segments::DATA_SELECTOR,
+    )
+}
+
+/// Come [`enter_kernel`], per gli errori che possono arrivare in ogni istante, anche con le tabelle
+/// di un programma ancora attive nel kernel. Non riprende mai l'esecuzione interrotta.
+#[unsafe(naked)]
+#[unsafe(link_section = ".entry")]
+unsafe extern "C" fn enter_after_fault() {
     naked_asm!(
         "push rax",
         "push rbx",
@@ -312,36 +575,59 @@ unsafe extern "C" fn save_and_dispatch() {
         "push r14",
         "push r15",
         "mov rdi, rsp",
-        // Il codice interrotto può aver cambiato i flag, per esempio quello che sospende la
-        // protezione delle pagine utente: si riparte da valori noti, a interrupt disabilitati.
+        "mov rax, rsp",
+        "and rax, -{page}",
+        "mov rax, [rax + {kernel_root}]",
+        "test rax, rax",
+        "jz 2f",
+        "mov cr3, rax",
+        "2:",
+        // Sopra i registri `load` ha scritto la fine dello stack vero.
+        "mov rsp, [rdi + {frame}]",
         "push 2",
         "popfq",
         "call {dispatch}",
-        "pop r15",
-        "pop r14",
-        "pop r13",
-        "pop r12",
-        "pop r11",
-        "pop r10",
-        "pop r9",
-        "pop r8",
-        "pop rbp",
-        "pop rdi",
-        "pop rsi",
-        "pop rdx",
-        "pop rcx",
-        "pop rbx",
-        "pop rax",
-        // Numero dell'eccezione e codice di errore.
-        "add rsp, 16",
-        "iretq",
+        "ud2",
+        page = const PAGE_SIZE,
+        kernel_root = const segments::KERNEL_ROOT,
+        frame = const size_of::<Frame>(),
         dispatch = sym dispatch,
+    )
+}
+
+/// Sostituisce la cronologia dei salti lasciata dal programma, che potrebbe guidare le previsioni nel
+/// kernel (Branch History Injection). La sequenza e le ripetizioni sono quelle indicate da Intel per
+/// i processori con la cronologia più lunga.
+#[unsafe(naked)]
+#[unsafe(link_section = ".entry")]
+unsafe extern "C" fn clear_history() {
+    naked_asm!(
+        "mov ecx, 12",
+        "call 2f",
+        "lfence",
+        "ret",
+        ".balign 64",
+        "2:",
+        "call 3f",
+        "ret",
+        ".balign 64",
+        "3:",
+        "mov eax, 7",
+        "4:",
+        "jmp 5f",
+        "nop",
+        "5:",
+        "sub eax, 1",
+        "jnz 4b",
+        "sub ecx, 1",
+        "jnz 2b",
+        "ret",
     )
 }
 
 /// # Safety
 ///
-/// `frame` deve indicare i registri salvati da [`save_and_dispatch`].
+/// `frame` deve indicare i registri salvati da [`enter_kernel`] e dalle altre funzioni di ingresso.
 unsafe extern "C" fn dispatch(frame: *mut Frame) {
     // SAFETY: garantito da chi chiama.
     let vector = unsafe { (*frame).vector } as u8;
@@ -384,38 +670,38 @@ unsafe extern "C" fn dispatch(frame: *mut Frame) {
 }
 
 const STUBS: [unsafe extern "C" fn(); VECTORS] = [
-    stub::<0, 0>,
-    stub::<1, 0>,
-    stub::<2, 0>,
-    stub::<3, 0>,
-    stub::<4, 0>,
-    stub::<5, 0>,
-    stub::<6, 0>,
-    stub::<7, 0>,
-    stub::<8, 1>,
-    stub::<9, 0>,
-    stub::<10, 1>,
-    stub::<11, 1>,
-    stub::<12, 1>,
-    stub::<13, 1>,
-    stub::<14, 1>,
-    stub::<15, 0>,
-    stub::<16, 0>,
-    stub::<17, 1>,
-    stub::<18, 0>,
-    stub::<19, 0>,
-    stub::<20, 0>,
-    stub::<21, 1>,
-    stub::<22, 0>,
-    stub::<23, 0>,
-    stub::<24, 0>,
-    stub::<25, 0>,
-    stub::<26, 0>,
-    stub::<27, 0>,
-    stub::<28, 0>,
-    stub::<29, 1>,
-    stub::<30, 1>,
-    stub::<31, 0>,
+    stub::<0, 0, 0>,
+    stub::<1, 0, 0>,
+    stub::<2, 0, 1>,
+    stub::<3, 0, 0>,
+    stub::<4, 0, 0>,
+    stub::<5, 0, 0>,
+    stub::<6, 0, 0>,
+    stub::<7, 0, 0>,
+    stub::<8, 1, 1>,
+    stub::<9, 0, 0>,
+    stub::<10, 1, 0>,
+    stub::<11, 1, 0>,
+    stub::<12, 1, 0>,
+    stub::<13, 1, 0>,
+    stub::<14, 1, 0>,
+    stub::<15, 0, 0>,
+    stub::<16, 0, 0>,
+    stub::<17, 1, 0>,
+    stub::<18, 0, 1>,
+    stub::<19, 0, 0>,
+    stub::<20, 0, 0>,
+    stub::<21, 1, 0>,
+    stub::<22, 0, 0>,
+    stub::<23, 0, 0>,
+    stub::<24, 0, 0>,
+    stub::<25, 0, 0>,
+    stub::<26, 0, 0>,
+    stub::<27, 0, 0>,
+    stub::<28, 0, 0>,
+    stub::<29, 1, 0>,
+    stub::<30, 1, 0>,
+    stub::<31, 0, 0>,
 ];
 
 const INTERRUPT_STUBS: [(u8, unsafe extern "C" fn()); 7] = [
@@ -441,7 +727,7 @@ const DEVICE_STUBS: [(u8, unsafe extern "C" fn()); DEVICE_INTERRUPTS] = device_s
 );
 
 const fn interrupt_stub<const VECTOR: u8>() -> (u8, unsafe extern "C" fn()) {
-    (VECTOR, stub::<VECTOR, 0>)
+    (VECTOR, stub::<VECTOR, 0, 0>)
 }
 
 /// Provoca un errore del processore, per verificare che venga segnalato. Ritorna solo dopo
@@ -485,6 +771,13 @@ pub fn provoke(fault: Fault) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clearing_history_returns() {
+        // SAFETY: la funzione usa solo due registri, che la convenzione C permette di modificare, e
+        // lo stack.
+        unsafe { clear_history() };
+    }
 
     #[test]
     fn gate_splits_the_address() {

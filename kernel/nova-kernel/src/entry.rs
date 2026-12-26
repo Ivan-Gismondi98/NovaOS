@@ -2,6 +2,7 @@
 
 use core::arch::naked_asm;
 use core::cell::UnsafeCell;
+use core::ops::Range;
 
 use nova_hal::Access;
 
@@ -49,6 +50,8 @@ const LINKED_BASE: u64 = 0xffff_ffff_8000_0000;
 unsafe extern "C" {
     // Simboli definiti in x86_64.ld: conta solo il loro indirizzo.
     static __kernel_start: u8;
+    static __entry_start: u8;
+    static __entry_end: u8;
     static __rodata_start: u8;
     static __data_start: u8;
     static __data_end: u8;
@@ -81,6 +84,11 @@ pub(crate) fn segments() -> [(u64, u64, Access); 4] {
         (data, data_end, Access::READ_WRITE),
         (stack, image_end(), Access::READ_WRITE),
     ]
+}
+
+/// Codice con cui si entra nel kernel e se ne esce, da un programma.
+pub(crate) fn entry_code() -> Range<u64> {
+    (&raw const __entry_start).addr() as u64..(&raw const __entry_end).addr() as u64
 }
 
 /// Posizione di un'istruzione nel file del kernel, dove si trovano i simboli di debug.

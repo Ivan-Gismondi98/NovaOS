@@ -141,6 +141,9 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::EndWithThreads => threads::end(argument),
         Behavior::SpinThreads => threads::spin(argument),
         Behavior::Multiply => succeed(|| services::multiply(handle, argument)),
+        Behavior::HoldRegisters => hold_registers(argument),
+        Behavior::MeasureCalls => succeed(measure_calls),
+        Behavior::MeasureMessages => succeed(|| ipc::measure(handle)),
         Behavior::UseStack => succeed(|| use_stack(argument)),
         Behavior::KeepVectors => succeed(|| vectors::keep(argument)),
         Behavior::AskPriority => succeed(|| services::ask_priority(handle)),
@@ -191,6 +194,41 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         | Behavior::ExtendedRegisters => run_forbidden_instruction(*behavior),
     }
     nova_rt::exit(NOT_STOPPED)
+}
+
+fn hold_registers(value: u64) -> ! {
+    // SAFETY: il kernel rifiuta il numero della chiamata, che non è mai valido, senza usare la memoria.
+    // Il ciclo non finisce, quindi i registri modificati non servono più.
+    unsafe {
+        asm!(
+            "mov rbx, rdx",
+            "2:",
+            "mov rax, rdx",
+            "int 0x80",
+            "jmp 2b",
+            in("rdx") value,
+            in("rcx") value,
+            options(noreturn)
+        )
+    }
+}
+
+/// Tempo medio della chiamata più semplice: quasi tutto è il passaggio al kernel e ritorno.
+fn measure_calls() {
+    const COUNT: u32 = 50_000;
+    let started = nova_rt::now();
+    for _ in 0..COUNT {
+        // SAFETY: il kernel rifiuta il numero senza usare la memoria.
+        let _ = unsafe { nova_rt::call(u64::MAX, [0; 3]) };
+    }
+    report("Chiamata", nova_rt::now() - started, COUNT);
+}
+
+fn report(name: &str, total: Duration, count: u32) {
+    let _ = nova_rt::log_format(format_args!(
+        "{name}: {} ns",
+        total.as_nanos() / u128::from(count)
+    ));
 }
 
 /// Esegue una prova che si interrompe da sola in caso di errore.
