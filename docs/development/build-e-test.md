@@ -103,6 +103,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `dispositivi` | Un programma usa un dispositivo virtuale, lo abbandona a metà e un altro lo riprende |
 | `driver` | Il gestore dei dispositivi sceglie i driver, li controlla e sostituisce quelli interrotti o bloccati, con l'isolamento attivo |
 | `iommu` | Un dispositivo non raggiunge la memoria altrui; poi le stesse prove di `dispositivi` |
+| `disco` | Settori letti, scritti e conservati da un disco virtuale, anche con errori e in sola lettura. Al termine se ne controlla il contenuto |
 | `processori` | Quattro processori usano insieme heap, pagine e dati condivisi |
 | `liberata-altro` | Un processore non raggiunge una pagina liberata da un altro |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |

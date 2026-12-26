@@ -28,7 +28,6 @@ pub(crate) struct Scenario {
     pub(crate) optional_data: bool,
     /// Aggiunge il programma di prova e il gestore dei servizi.
     pub(crate) programs: bool,
-    /// Aggiunge due generatori di numeri casuali, di cui solo il primo si può ripristinare.
     pub(crate) devices: Devices,
     /// Usa un processore con tutte le protezioni che QEMU sa simulare, invece di quello di base.
     pub(crate) modern_cpu: bool,
@@ -41,10 +40,13 @@ pub(crate) struct Scenario {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Devices {
     None,
-    /// Raggiungono tutta la memoria.
+    /// Due generatori di numeri casuali, di cui solo il primo si può ripristinare. Raggiungono tutta
+    /// la memoria.
     Direct,
-    /// Controllati dall'unità che ne limita gli accessi.
+    /// Come [`Self::Direct`], ma controllati dall'unità che limita gli accessi alla memoria.
     Isolated,
+    /// Due dischi, il secondo in sola lettura, anch'essi controllati.
+    Disks,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -465,6 +467,25 @@ pub(crate) const ALL: &[Scenario] = &[
             "Dispositivo abbandonato e ripreso",
             "resta spento, 0 aree di memoria perse",
             "Dispositivo senza ripristino provato",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "disco",
+        description: "settori letti, scritti e conservati da un disco virtuale",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Disks,
+        modern_cpu: false,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Letture e scritture provate",
+            "Errori del disco provati",
+            "Contenuto conservato",
+            "Disco in sola lettura provato",
             KERNEL_FINISHED,
         ],
     },

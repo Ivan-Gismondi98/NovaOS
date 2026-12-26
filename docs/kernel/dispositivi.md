@@ -73,6 +73,7 @@ Regole per chi modifica il kernel:
 | Dispositivo | Ambiente | Stato |
 |---|---|---|
 | Generatore di numeri casuali VirtIO 1.x (`1af4:1044`) | QEMU 8.2, macchina Q35 | Registri, interrupt, memoria condivisa e ripristino provati |
+| Disco VirtIO 1.x (`1af4:1042`) | QEMU 8.2, macchina Q35 | Lettura, scrittura, svuotamento, errori e sola lettura provati |
 
 Nessun altro dispositivo è stato provato.
 

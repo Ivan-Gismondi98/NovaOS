@@ -8,7 +8,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 
 ## Stato attuale
 
-**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, la Fase 4, interrupt, timer e processori, la Fase 5, thread, processi e scheduler, e la Fase 6, comunicazione e servizi isolati.** È in corso la Fase 7, driver e dispositivi virtuali. Non esiste ancora un sistema operativo utilizzabile.
+**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, la Fase 4, interrupt, timer e processori, la Fase 5, thread, processi e scheduler, la Fase 6, comunicazione e servizi isolati, e la Fase 7, driver e dispositivi virtuali.** La prossima è la Fase 8, archiviazione e filesystem. Non esiste ancora un sistema operativo utilizzabile.
 
 | Area | Stato |
 |---|---|
@@ -18,7 +18,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 | QEMU | Il firmware OVMF avvia, tramite Limine, un kernel minimo |
 | Kernel | Gestisce eccezioni, memoria, interrupt, timer e più processori; esegue thread e programmi isolati che si scambiano messaggi, per ora solo nelle prove |
 | Grafica | Logo, token, icone e mockup statici approvati; nessun codice |
-| Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo il generatore di numeri casuali virtuale. Nessun hardware fisico |
+| Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo il generatore di numeri casuali e il disco virtuali. Nessun hardware fisico |
 | Desktop, applicazioni | Non iniziati |
 
 Una funzione viene indicata come implementata solo quando esistono codice reale, test pertinenti e una verifica documentata.
@@ -78,6 +78,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Handle e messaggi](docs/kernel/messaggi.md) | Diritti, revoca, eventi e canali tra programmi |
 | [Dispositivi](docs/kernel/dispositivi.md) | Riconoscimento PCI e uso dei dispositivi da parte dei driver |
 | [Gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) | Dichiarazione, avvio, controllo e riavvio dei driver |
+| [Dischi](docs/drivers/dischi.md) | Protocollo dei dischi e driver del disco virtuale |
 | [Gestore dei servizi](docs/services/gestore-dei-servizi.md) | Avvio, collegamento e riavvio dei servizi |
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |
 | [CLAUDE.md](CLAUDE.md) | Istruzioni per lo sviluppo con Claude Code |

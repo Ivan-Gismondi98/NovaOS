@@ -35,6 +35,10 @@ name = "nova-acpi"
 version = "0.0.0"
 
 [[package]]
+name = "nova-block"
+version = "0.0.0"
+
+[[package]]
 name = "nova-boot-protocol"
 version = "0.0.0"
 
@@ -63,6 +67,17 @@ dependencies = [
  "nova-driver-manifest",
  "nova-rt",
  "nova-supervision",
+]
+
+[[package]]
+name = "nova-disk-driver"
+version = "0.0.0"
+dependencies = [
+ "nova-block",
+ "nova-driver",
+ "nova-driver-manifest",
+ "nova-rt",
+ "nova-virtio",
 ]
 
 [[package]]
@@ -154,6 +169,8 @@ version = "0.0.0"
 name = "nova-test-program"
 version = "0.0.0"
 dependencies = [
+ "nova-block",
+ "nova-disk-driver",
  "nova-driver",
  "nova-driver-manifest",
  "nova-random-driver",

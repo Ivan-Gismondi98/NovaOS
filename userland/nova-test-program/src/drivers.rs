@@ -74,7 +74,7 @@ pub(crate) fn run_faulty(handle: u64, fault: u64) -> ! {
 }
 
 /// Gestore in corso.
-struct Session {
+pub(crate) struct Session {
     owner: Channel,
     process: Process,
 }
@@ -106,16 +106,7 @@ impl Resources {
     }
 
     fn start(&self) -> Session {
-        let [near, far] = ok(Channel::pair());
-        let process = ok(self.manager.start(1300, [0; 2], Some(far.0)));
-        let session = Session {
-            owner: near,
-            process,
-        };
-        let rights = Rights::OPEN | Rights::USE_MEMORY | Rights::DUPLICATE | Rights::TRANSFER;
-        let device = ok(self.device.0.duplicate(rights));
-        session.send(ADD_DEVICE, &[], Some(device));
-        session
+        Session::start(&self.manager, &self.device)
     }
 
     fn copy(program: &Program) -> Handle {
@@ -124,6 +115,20 @@ impl Resources {
 }
 
 impl Session {
+    /// Avvia il gestore con un solo dispositivo.
+    pub(crate) fn start(manager: &Program, device: &Device) -> Self {
+        let [near, far] = ok(Channel::pair());
+        let process = ok(manager.start(1300, [0; 2], Some(far.0)));
+        let session = Self {
+            owner: near,
+            process,
+        };
+        let rights = Rights::OPEN | Rights::USE_MEMORY | Rights::DUPLICATE | Rights::TRANSFER;
+        let device = ok(device.0.duplicate(rights));
+        session.send(ADD_DEVICE, &[], Some(device));
+        session
+    }
+
     fn send(&self, kind: u32, data: &[u8], handle: Option<Handle>) {
         let mut message = Message {
             protocol: PROTOCOL,
@@ -134,7 +139,12 @@ impl Session {
         ok(self.owner.send(&mut message, None));
     }
 
-    fn add_driver(&self, manifest: &Manifest<'_>, program: &Program, arguments: [u64; 2]) {
+    pub(crate) fn add_driver(
+        &self,
+        manifest: &Manifest<'_>,
+        program: &Program,
+        arguments: [u64; 2],
+    ) {
         let mut buffer = [0; MAX_MANIFEST];
         let Some(manifest) = manifest.encode(&mut buffer) else {
             panic!("dichiarazione non valida");
@@ -160,9 +170,10 @@ impl Session {
         ok(self.owner.receive(buffer, Some(Duration::from_secs(20))))
     }
 
-    fn connect(&self) -> Channel {
+    /// Collega un client al driver, appena è pronto.
+    pub(crate) fn connect(&self, name: &str) -> Channel {
         for _ in 0..1000 {
-            self.send(CONNECT, MANIFEST.name.as_bytes(), None);
+            self.send(CONNECT, name.as_bytes(), None);
             let received = self.receive(&mut []);
             if received.kind == CONNECTED {
                 return Channel(one_handle(received));
@@ -190,7 +201,7 @@ impl Session {
     }
 
     /// Chiude il gestore e controlla che il dispositivo torni libero.
-    fn close(self, device: &Device) {
+    pub(crate) fn close(self, device: &Device) {
         drop(self.owner);
         ok(wait(&[&self.process.0], Some(Duration::from_secs(10))));
         assert!(
@@ -296,8 +307,8 @@ fn use_real_driver(resources: &Resources) {
     session.add_driver(&MANIFEST, &resources.random, [0; 2]);
     session.add_driver(&generic, &resources.faulty, [0; 2]);
 
-    let client = session.connect();
-    let other = session.connect();
+    let client = session.connect(MANIFEST.name);
+    let other = session.connect(MANIFEST.name);
     for length in [1, 16, 100, MAX_MESSAGE] {
         ok(check_random(&client, length));
         ok(check_random(&other, length));
@@ -320,7 +331,7 @@ fn use_real_driver(resources: &Resources) {
 fn recover(resources: &Resources, fault: u64, limit: u16) {
     let session = resources.start();
     session.add_faulty(resources, fault, limit);
-    let mut client = session.connect();
+    let mut client = session.connect(MANIFEST.name);
     // Supera senza interruzioni alcuni controlli periodici.
     ok(nova_rt::sleep(Duration::from_millis(1500)));
     let mut failures = 0;
@@ -328,7 +339,7 @@ fn recover(resources: &Resources, fault: u64, limit: u16) {
         while let Err(error) = check_random(&client, 64) {
             assert!(error == CallError::Closed, "errore inatteso");
             failures += 1;
-            client = session.connect();
+            client = session.connect(MANIFEST.name);
         }
     }
     assert!(failures == 2, "interruzioni diverse da quelle attese");

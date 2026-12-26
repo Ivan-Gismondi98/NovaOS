@@ -85,6 +85,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "servizi" => check_services(info),
         "dispositivi" => check_devices(info),
         "driver" => check_drivers(info),
+        "disco" => check_disks(info),
         "iommu" => {
             check_boundary(info);
             check_devices(info);
@@ -1124,6 +1125,36 @@ fn generators() -> [Arc<Device>; 2] {
         Ok(found) if resettable == [true, false] => found,
         _ => panic!("dispositivi di prova diversi da quelli attesi"),
     }
+}
+
+/// Dischi virtuali usati tramite il gestore dei dispositivi. Al termine tools/nova-dev ne controlla
+/// il contenuto.
+fn check_disks(info: &BootInfo<'_>) {
+    let is_disk =
+        |device: &Arc<Device>| (device.function.vendor, device.function.device) == (0x1af4, 0x1042);
+    let mut disks: Vec<_> = device::all().into_iter().filter(is_disk).collect();
+    disks.sort_by_key(|device| device.function.address.bus);
+    let Ok([disk, read_only]) = <[_; 2]>::try_from(disks) else {
+        panic!("dischi di prova diversi da quelli attesi");
+    };
+    let [manager, driver] = ["dispositivi", "driver-disco"].map(|name| {
+        Object::Program(Arc::new(Program {
+            file: module(info, name).to_vec(),
+        }))
+    });
+    let [near, far] = endpoints();
+    let devices = [disk, read_only].map(Object::Device);
+    let [disk, read_only] = devices;
+    send(&near, 0, &[], [manager, driver, disk, read_only]);
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 8 * PROCESS_PAGES,
+        ..Setup::new(module(info, "programma"), Behavior::UseDisks, 0)
+    }
+    .start();
+    expect_success(&test, "dischi");
+    drop((near, test));
+    expect_no_objects();
 }
 
 /// Un driver non può usare il proprio dispositivo per scrivere nella memoria di altri.
