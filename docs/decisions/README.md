@@ -1,8 +1,8 @@
 # Registro delle decisioni
 
-Il registro riassume lo stato delle decisioni di NOVA OS e rimanda alla specifica REV15, che resta la fonte vincolante. In caso di differenze prevale la specifica.
+Il registro riassume lo stato delle decisioni di NOVA OS e rimanda alla specifica REV16, che resta la fonte vincolante. In caso di differenze prevale la specifica.
 
-Ultimo allineamento: REV15, 26 dicembre 2026. "DO" indica il Documento operativo per Claude Code, contenuto nella specifica.
+Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo per Claude Code, contenuto nella specifica.
 
 ## Stati
 
@@ -38,7 +38,7 @@ Ultimo allineamento: REV15, 26 dicembre 2026. "DO" indica il Documento operativo
 | Sviluppo | Prima in QEMU, a fasi incrementali con test | Cap. 25 |
 | Toolchain | Rust 1.100.1, fissata in `rust-toolchain.toml` (era A-04) | PR 1, 26 dicembre 2026 |
 | Direzione grafica | Logo, tre temi, Noto Sans e tappe G1-G3; voci da G-01 a G-06 in [Stato e piano](../design/NOVA_UI_IMPLEMENTATION_STATUS.md) | REV14 |
-| Roadmap | Fasi 0-19 del DO, cap. 6 (era A-02) | [0001](0001-roadmap-a-fasi.md) |
+| Roadmap | Fasi 0-19 del DO, cap. 6 (era A-02); `std` di Rust nella Fase 8 e compatibilità Linux nella Fase 14B. Questioni aperte da S-01 a S-03 | [0001](0001-roadmap-a-fasi.md); REV16 |
 | Accesso a UEFI | Libreria `uefi`, versione bloccata, solo per il programma della Fase 1 | [0002](0002-libreria-uefi.md) |
 | Loader iniziale | Limine 12.11.3, eccezione temporanea alla regola dei programmi in Rust, fino a NOVA Boot Manager | [0003](0003-limine.md) |
 | Protocollo di avvio | Struttura NOVA versionata, copiata e validata dal kernel; nessun allocatore prima della Fase 3 | [0004](0004-protocollo-di-avvio.md) |
