@@ -134,6 +134,12 @@ behaviors! {
     SpinThreads,
     /// Avvia thread e programmi finché il kernel lo consente: l'argomento è il limite atteso.
     Multiply,
+    /// Chiama il kernel senza pausa, con l'argomento in quasi tutti i registri.
+    HoldRegisters,
+    /// Misura il tempo di una chiamata.
+    MeasureCalls,
+    /// Misura il tempo di una richiesta a un altro programma, con la risposta.
+    MeasureMessages,
     /// Chiede priorità che chi lo ha avviato non gli ha concesso. Riceve un programma da avviare.
     AskPriority,
     /// Driver con il difetto indicato.

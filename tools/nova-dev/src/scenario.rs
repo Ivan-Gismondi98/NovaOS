@@ -29,8 +29,7 @@ pub(crate) struct Scenario {
     /// Aggiunge il programma di prova e il gestore dei servizi.
     pub(crate) programs: bool,
     pub(crate) devices: Devices,
-    /// Usa un processore con tutte le protezioni che QEMU sa simulare, invece di quello di base.
-    pub(crate) modern_cpu: bool,
+    pub(crate) processor: Processor,
     pub(crate) processors: u32,
     pub(crate) exit_code: i32,
     pub(crate) messages: &'static [&'static str],
@@ -74,6 +73,40 @@ impl Devices {
     }
 }
 
+/// Processore simulato.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Processor {
+    /// Quello predefinito di QEMU.
+    Basic,
+    /// Con tutte le protezioni che QEMU sa simulare.
+    Modern,
+    /// Come [`Self::Modern`], ma si dichiara Intel e non garantisce di resistere agli attacchi: il
+    /// kernel deve attivare le difese.
+    ExposedIntel,
+    /// Come sopra, AMD con architettura Zen 3.
+    ExposedAmd,
+}
+
+impl Processor {
+    /// Valore dell'opzione `-cpu` di QEMU. L'emulazione non conosce i comandi contro l'esecuzione
+    /// speculativa: con `x-force-features` li dichiara lo stesso, e ignora le scritture nei loro
+    /// registri.
+    pub(crate) fn model(self) -> Option<&'static str> {
+        match self {
+            Self::Basic => None,
+            Self::Modern => Some("max"),
+            Self::ExposedIntel => Some(
+                "max,vendor=GenuineIntel,family=6,model=60,x-force-features=on,\
+                 spec-ctrl=on,stibp=on,md-clear=on",
+            ),
+            Self::ExposedAmd => Some(
+                "max,vendor=AuthenticAMD,family=25,model=33,x-force-features=on,\
+                 ibpb=on,ibrs=on,amd-stibp=on",
+            ),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Program {
     /// Il kernel, avviato da Limine.
@@ -89,7 +122,7 @@ pub(crate) const DEFAULT: Scenario = Scenario {
     optional_data: false,
     programs: false,
     devices: Devices::None,
-    modern_cpu: false,
+    processor: Processor::Basic,
     processors: 1,
     exit_code: KERNEL_SUCCESS,
     messages: &[
@@ -117,7 +150,7 @@ const fn fatal(
         optional_data: false,
         programs: false,
         devices: Devices::None,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 1,
         exit_code: KERNEL_FAILURE,
         messages,
@@ -133,7 +166,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: true,
         programs: false,
         devices: Devices::None,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 1,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -157,7 +190,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: false,
         devices: Devices::None,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 1,
         exit_code: KERNEL_SUCCESS,
         messages: &[KERNEL_STARTED, "Eccezione: ", "(#BP)", KERNEL_FINISHED],
@@ -229,7 +262,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: false,
         devices: Devices::None,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 1,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -282,7 +315,7 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     ),
     Scenario {
-        modern_cpu: true,
+        processor: Processor::Modern,
         ..fatal(
             "utente",
             "lettura di una pagina utente dal kernel",
@@ -294,7 +327,7 @@ pub(crate) const ALL: &[Scenario] = &[
         )
     },
     Scenario {
-        modern_cpu: true,
+        processor: Processor::Modern,
         ..fatal(
             "utente-codice",
             "esecuzione di una pagina utente dal kernel",
@@ -312,7 +345,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: false,
         devices: Devices::None,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 1,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -330,7 +363,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: false,
         devices: Devices::None,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -347,7 +380,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::None,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 4,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -364,7 +397,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::None,
-        modern_cpu: true,
+        processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -375,13 +408,145 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "difese",
+        description: "difese dall'esecuzione speculativa con un processore Intel esposto",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::None,
+        processor: Processor::ExposedIntel,
+        processors: 4,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Esecuzione speculativa: tabelle separate attive, salti protetti a ogni ingresso, \
+             previsioni scartate al cambio di programma",
+            "buffer cancellati",
+            "Pagine del kernel nei programmi",
+            "Registri dei programmi cancellati",
+            "Isolamento provato",
+            "Difese provate",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "difese-thread",
+        description: "programmi con più thread e difese attive, con un processore Intel esposto",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::None,
+        processor: Processor::ExposedIntel,
+        processors: 4,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Esecuzione speculativa: tabelle separate attive, salti protetti a ogni ingresso, \
+             previsioni scartate al cambio di programma",
+            "buffer cancellati",
+            "Pagine del kernel nei programmi",
+            "Registri dei programmi cancellati",
+            "Fine di programmi con più thread provata",
+            "Difese provate",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "difese-messaggi",
+        description: "messaggi tra programmi e difese attive, con un processore Intel esposto",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::None,
+        processor: Processor::ExposedIntel,
+        processors: 4,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Esecuzione speculativa: tabelle separate attive, salti protetti a ogni ingresso, \
+             previsioni scartate al cambio di programma",
+            "buffer cancellati",
+            "Pagine del kernel nei programmi",
+            "Registri dei programmi cancellati",
+            "Handle e canali provati",
+            "Difese provate",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "difese-amd",
+        description: "difese dall'esecuzione speculativa con un processore AMD esposto",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::None,
+        processor: Processor::ExposedAmd,
+        processors: 4,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Esecuzione speculativa: tabelle separate non necessarie, salti protetti a ogni \
+             ingresso, previsioni scartate a ogni ingresso",
+            "buffer cancellati",
+            "Isolamento provato",
+            "Difese provate",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "difese-amd-thread",
+        description: "programmi con più thread e difese attive, con un processore AMD esposto",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::None,
+        processor: Processor::ExposedAmd,
+        processors: 4,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Esecuzione speculativa: tabelle separate non necessarie, salti protetti a ogni \
+             ingresso, previsioni scartate a ogni ingresso",
+            "buffer cancellati",
+            "Fine di programmi con più thread provata",
+            "Difese provate",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "difese-amd-messaggi",
+        description: "messaggi tra programmi e difese attive, con un processore AMD esposto",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::None,
+        processor: Processor::ExposedAmd,
+        processors: 4,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Esecuzione speculativa: tabelle separate non necessarie, salti protetti a ogni \
+             ingresso, previsioni scartate a ogni ingresso",
+            "buffer cancellati",
+            "Handle e canali provati",
+            "Difese provate",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "costo",
+        description: "tempo di chiamate e messaggi, significativo solo su un processore reale",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::None,
+        processor: Processor::Basic,
+        processors: 1,
+        exit_code: KERNEL_SUCCESS,
+        messages: &["Chiamata: ", "Richiesta e risposta: ", KERNEL_FINISHED],
+    },
+    Scenario {
         name: "thread-programmi",
         description: "più thread nello stesso programma, coordinati e terminati insieme",
         program: Program::Kernel,
         optional_data: false,
         programs: true,
         devices: Devices::None,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 4,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -398,7 +563,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::None,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -415,7 +580,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::None,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 4,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -432,7 +597,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::None,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 4,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -449,7 +614,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::None,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 4,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -470,7 +635,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: false,
         devices: Devices::None,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 4,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -499,7 +664,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::Direct,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -519,7 +684,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::Isolated,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 4,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -537,7 +702,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::Isolated,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -560,7 +725,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::Disks,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -582,7 +747,7 @@ pub(crate) const ALL: &[Scenario] = &[
         programs: true,
         devices: Devices::Network,
         // Per i numeri casuali.
-        modern_cpu: true,
+        processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -603,7 +768,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::Sound,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -630,7 +795,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::Volume,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -648,7 +813,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::Volumes,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -667,7 +832,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: false,
         devices: Devices::System,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 4,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -694,7 +859,7 @@ pub(crate) const ALL: &[Scenario] = &[
         programs: false,
         devices: Devices::Identity,
         // Serve il generatore di numeri casuali del processore.
-        modern_cpu: true,
+        processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -720,7 +885,7 @@ pub(crate) const ALL: &[Scenario] = &[
         programs: false,
         devices: Devices::Permissions,
         // Serve il generatore di numeri casuali del processore.
-        modern_cpu: true,
+        processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -750,7 +915,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::Programs,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -773,7 +938,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::Graphics,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 3,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -791,7 +956,7 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: false,
         devices: Devices::None,
-        modern_cpu: false,
+        processor: Processor::Basic,
         processors: 1,
         // Il programma spegne la macchina tramite il firmware.
         exit_code: 0,

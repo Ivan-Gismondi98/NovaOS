@@ -5,7 +5,7 @@ Unisce i suoni dei programmi, ne regola il volume e concede il microfono. È l'u
 | Crate | Contenuto |
 |---|---|
 | `audio/nova-audio-protocol` | Messaggi tra programmi e servizio |
-| `audio/nova-audio-core` | Unione dei suoni, volumi e permessi, senza accesso al sistema |
+| `audio/nova-audio-core` | Unione dei suoni, volumi, effetti e permessi, senza accesso al sistema |
 | `audio/nova-audio-service` | Il servizio |
 | `audio/nova-audio-client` | Accesso dei programmi |
 
@@ -24,7 +24,8 @@ I motivi sono nella decisione [0047](../decisions/0047-permessi-audio.md).
 | `play` | Apre una porta per riprodurre |
 | `record` | Apre una porta per registrare |
 | `share` | Crea un canale per un altro programma, con i suoi permessi, e restituisce il numero con cui controllarlo |
-| `set_volume`, `set_access`, `status` | Controllano un programma creato da chi chiama oppure, con `WHOLE`, l'audio di tutto il computer (`set_access` non accetta `WHOLE`) |
+| `set_volume`, `set_access`, `set_position`, `status` | Controllano un programma creato da chi chiama oppure, con `WHOLE`, l'audio di tutto il computer (`set_access` e `set_position` non accettano `WHOLE`) |
+| `set_tone` | Regola bassi e acuti di tutto il computer |
 
 Il suono ha il formato della scheda: 48000 campioni al secondo, due canali, 16 bit, in periodi da 5 millisecondi.
 
@@ -45,6 +46,14 @@ Il suono ha il formato della scheda: 48000 campioni al secondo, due canali, 16 b
 - I permessi sono tre: riprodurre, registrare e controllare l'audio di tutto il computer. Un programma non può concedere ciò che non ha.
 - Un programma controlla solo quelli che ha creato, direttamente o tramite altri; per ogni altro numero la risposta è la stessa, che esista o no.
 
+## Effetti
+
+- **Limite.** Se più suoni insieme superano il massimo, il volume scende in meno di un millisecondo e risale in circa un quarto di secondo. Un suono entro i limiti non cambia.
+- **Toni.** Bassi, sotto circa 200 Hz, e acuti, sopra circa 4000 Hz, da -12 a +12 decibel. A zero il suono non cambia.
+- **Posizione.** Da -100, tutto a sinistra, a 100. All'orecchio più lontano il suono arriva più debole e fino a 0,65 millisecondi dopo. Al centro non cambia. Gli spostamenti di un programma e di chi lo ha creato si sommano.
+
+I motivi sono nella decisione [0051](../decisions/0051-effetti-audio.md).
+
 ## Sicurezza
 
 - Le applicazioni non raggiungono mai il driver.
@@ -54,12 +63,13 @@ Il suono ha il formato della scheda: 48000 campioni al secondo, due canali, 16 b
 
 ## Prove
 
-Su Linux: messaggi, somme, limiti dei campioni, cambi graduali, volumi e permessi ereditati.
+Su Linux: messaggi, somme, limiti dei campioni, cambi graduali, volumi e permessi ereditati, limite, risposta dei toni alle varie frequenze, ritardo e attenuazione della posizione.
 
 In QEMU, scenario `audio`, confrontando campione per campione il suono uscito:
 
 - un brano a volume pieno esce identico, uno a volume 50 ridotto a un ottavo, uno senza volume non esce;
 - due programmi suonano insieme, uno a sinistra e uno a destra, ed escono interi entrambi;
+- un brano spostato a destra e con altri toni esce come calcolato su Linux dallo stesso codice;
 - la scheda si ferma nel silenzio e riparte;
 - due programmi registrano lo stesso suono; tolto il permesso il microfono si spegne e la scheda torna libera;
 - una scheda si ferma mentre un programma suona: il programma continua in silenzio, poi con un'altra scheda, infine con quella tornata, sempre con la stessa porta;
@@ -73,11 +83,11 @@ Lo scenario `permessi` avvia un'applicazione nel sistema completo: riproduce sem
 
 ## Limiti attuali
 
-- Una scheda alla volta, senza poterla scegliere; un solo formato, nessuna conversione e nessun effetto.
-- Più suoni forti insieme possono superare il massimo e distorcersi.
+- Una scheda alla volta, senza poterla scegliere; un solo formato e nessuna conversione.
+- La posizione distingue solo sinistra e destra, non davanti, dietro, in alto e in basso.
 - Le schede collegate o tolte a computer acceso non sono riconosciute. Nel sistema completo il ritorno di una scheda non è ancora provato: le prove usano gli stessi programmi, ma non il programma iniziale.
 - Dopo il riavvio del servizio la sessione e le applicazioni già avviate restano senza audio.
-- I volumi scelti non si conservano.
+- Volumi, toni e posizioni non si conservano, e manca l'interfaccia per sceglierli.
 - I programmi scritti con la libreria standard usano `nova-audio-client`: la libreria non prevede funzioni per l'audio.
 - Ritardo e interruzioni sono misurati solo in QEMU, non su hardware reale.
 - Un programma che suona non può avere la priorità in tempo reale.

@@ -360,12 +360,15 @@ name = "nova-capability"
 version = "0.0.0"
 dependencies = [
  "nova-abi",
+ "nova-speculation",
 ]
 
 [[package]]
 name = "nova-dev"
 version = "0.0.0"
 dependencies = [
+ "nova-audio-core",
+ "nova-audio-protocol",
  "nova-net-simulator",
  "nova-partition",
 ]
@@ -523,6 +526,7 @@ dependencies = [
  "nova-memory",
  "nova-pci",
  "nova-scheduler",
+ "nova-speculation",
  "nova-supervision",
  "nova-time",
  "nova-vtd",
@@ -776,6 +780,10 @@ dependencies = [
  "nova-rt",
  "nova-sound",
 ]
+
+[[package]]
+name = "nova-speculation"
+version = "0.0.0"
 
 [[package]]
 name = "nova-std-test"

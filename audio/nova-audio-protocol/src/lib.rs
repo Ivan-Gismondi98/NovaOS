@@ -130,6 +130,67 @@ impl Volume {
     }
 }
 
+/// Regolazione di bassi e acuti, in decibel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tone {
+    bass: i8,
+    treble: i8,
+}
+
+impl Tone {
+    /// Ogni valore va da `-MAX` a `MAX`.
+    pub const MAX: i8 = 12;
+    /// Il suono passa senza modifiche.
+    pub const FLAT: Self = Self { bass: 0, treble: 0 };
+
+    /// `None` se un valore supera i limiti.
+    #[must_use]
+    pub fn new(bass: i8, treble: i8) -> Option<Self> {
+        let is_valid = |level| (-Self::MAX..=Self::MAX).contains(&level);
+        (is_valid(bass) && is_valid(treble)).then_some(Self { bass, treble })
+    }
+
+    #[must_use]
+    pub fn bass(self) -> i8 {
+        self.bass
+    }
+
+    #[must_use]
+    pub fn treble(self) -> i8 {
+        self.treble
+    }
+}
+
+/// Da dove viene il suono, rispetto a chi ascolta.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Position(i8);
+
+impl Position {
+    /// Tutto a destra. Tutto a sinistra è `-MAX`.
+    pub const MAX: i8 = 100;
+    /// Il suono passa senza modifiche.
+    pub const CENTER: Self = Self(0);
+
+    /// `None` se `value` supera i limiti.
+    #[must_use]
+    pub fn new(value: i8) -> Option<Self> {
+        (-Self::MAX..=Self::MAX)
+            .contains(&value)
+            .then_some(Self(value))
+    }
+
+    #[must_use]
+    pub fn value(self) -> i8 {
+        self.0
+    }
+
+    /// Spostamento complessivo, che si ferma ai lati.
+    #[must_use]
+    pub fn and(self, other: Self) -> Self {
+        Self(self.0.saturating_add(other.0).clamp(-Self::MAX, Self::MAX))
+    }
+}
+
 /// Indica tutto il computer, al posto del numero di un programma.
 pub const WHOLE: u32 = 0;
 
@@ -147,6 +208,12 @@ pub enum Request {
     /// Cambia i permessi di un programma creato da chi lo chiede. Le porte non più permesse si chiudono
     /// subito. Risposta: [`reply::DONE`].
     SetAccess(u32, Access),
+    /// Cambia bassi e acuti di tutto il computer. Serve [`Access::can_control`]. Risposta:
+    /// [`reply::DONE`].
+    SetTone(Tone),
+    /// Sposta a sinistra o a destra il suono di un programma creato da chi lo chiede. Risposta:
+    /// [`reply::DONE`].
+    SetPosition(u32, Position),
     /// Chiede lo stato di un programma creato da chi lo chiede, oppure di [`WHOLE`]. Risposta:
     /// [`reply::STATUS`].
     Status(u32),
@@ -173,6 +240,11 @@ impl Request {
             ),
             Self::SetAccess(target, access) => (5, with_target(target, &[access.encode()])),
             Self::Status(target) => (6, with_target(target, &[])),
+            Self::SetTone(tone) => {
+                data[..2].copy_from_slice(&[tone.bass as u8, tone.treble as u8]);
+                (7, 2)
+            }
+            Self::SetPosition(target, position) => (8, with_target(target, &[position.0 as u8])),
         }
     }
 
@@ -182,6 +254,9 @@ impl Request {
             (1, []) => return Some(Self::Play),
             (2, []) => return Some(Self::Record),
             (3, &[flags]) => return Access::decode(flags).map(Self::Share),
+            (7, &[bass, treble]) => {
+                return Tone::new(bass as i8, treble as i8).map(Self::SetTone);
+            }
             _ => {}
         }
         let (target, rest) = data.split_first_chunk()?;
@@ -192,6 +267,9 @@ impl Request {
             }
             (5, &[flags]) => Access::decode(flags).map(|access| Self::SetAccess(target, access)),
             (6, []) => Some(Self::Status(target)),
+            (8, &[value]) => {
+                Position::new(value as i8).map(|position| Self::SetPosition(target, position))
+            }
             _ => None,
         }
     }
@@ -276,6 +354,8 @@ mod tests {
             Request::SetVolume(WHOLE, Volume::FULL),
             Request::SetAccess(u32::MAX, Access::ALL),
             Request::Status(3),
+            Request::SetTone(Tone::new(-12, 12).unwrap()),
+            Request::SetPosition(4, Position::new(-100).unwrap()),
         ] {
             let mut data = [0; MAX_LENGTH];
             let (kind, length) = request.encode(&mut data);
@@ -295,6 +375,11 @@ mod tests {
             (4, &[1, 0, 0, 0, 100, 2]),
             (5, &[1, 0, 0, 0, 255]),
             (6, &[1, 0, 0]),
+            (7, &[13, 0]),
+            (7, &[0, 128]),
+            (8, &[1, 0, 0, 0, 101]),
+            (8, &[1, 0, 0, 0, 128]),
+            (9, &[]),
         ] {
             assert_eq!(Request::decode(kind, data), None);
         }

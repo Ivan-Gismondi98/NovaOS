@@ -422,6 +422,25 @@ pub(crate) fn request(handle: u64, count: u64) {
     }
 }
 
+/// Tempo medio di una richiesta breve a [`serve`], con la risposta.
+pub(crate) fn measure(handle: u64) {
+    const COUNT: u32 = 500;
+    let channel = channel(handle);
+    let mut buffer = [0; 1024];
+    let started = nova_rt::now();
+    for _ in 0..COUNT {
+        let mut message = Message {
+            protocol: PROTOCOL,
+            kind: REQUEST,
+            data: b"richiesta",
+            ..Message::default()
+        };
+        ok(channel.send(&mut message, None));
+        ok(channel.receive(&mut buffer, None));
+    }
+    crate::report("Richiesta e risposta", nova_rt::now() - started, COUNT);
+}
+
 pub(crate) fn request_unanswered(handle: u64) {
     let channel = channel(handle);
     let mut sent = 0;

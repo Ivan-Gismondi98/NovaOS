@@ -33,6 +33,7 @@ members = [
     "kernel/nova-memory",
     "kernel/nova-pci",
     "kernel/nova-scheduler",
+    "kernel/nova-speculation",
     "kernel/nova-time",
     "kernel/nova-vtd",
     "network/nova-net-client",

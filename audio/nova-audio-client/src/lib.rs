@@ -11,7 +11,7 @@ use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
 use nova_sound::Broken;
 use nova_sound_port::{Receiver, Sender};
 
-pub use nova_audio_protocol::{Access, Refusal, SERVICE, Status, Volume, WHOLE};
+pub use nova_audio_protocol::{Access, Position, Refusal, SERVICE, Status, Tone, Volume, WHOLE};
 pub use nova_sound::{CHANNELS, Frame, PERIOD, Period, RATE, SILENCE};
 
 /// Un servizio bloccato viene sostituito prima, e il canale si chiude.
@@ -89,6 +89,17 @@ impl Audio {
     /// Cambia il volume di un programma creato da questo, oppure di tutto il computer con [`WHOLE`].
     pub fn set_volume(&self, target: u32, volume: Volume) -> Result<(), Error> {
         let request = Request::SetVolume(target, volume);
+        self.ask(request, reply::DONE).map(drop)
+    }
+
+    /// Cambia bassi e acuti di tutto il computer.
+    pub fn set_tone(&self, tone: Tone) -> Result<(), Error> {
+        self.ask(Request::SetTone(tone), reply::DONE).map(drop)
+    }
+
+    /// Sposta a sinistra o a destra il suono di un programma creato da questo.
+    pub fn set_position(&self, target: u32, position: Position) -> Result<(), Error> {
+        let request = Request::SetPosition(target, position);
         self.ask(request, reply::DONE).map(drop)
     }
 

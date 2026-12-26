@@ -4,6 +4,9 @@ use std::fs;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use nova_audio_core::{Fade, Gain, Master, Mix, Placement};
+use nova_audio_protocol::{Position, Tone};
+
 use crate::Error;
 
 // Gli stessi valori sono in userland/nova-test-program, `sound.rs`: vanno cambiati insieme.
@@ -16,6 +19,9 @@ const TOGETHER: usize = 4;
 const QUIET: usize = 6;
 /// Brano a cui è stato tolto il volume, con i canali scambiati: così non somiglia a parti degli altri.
 const MUTED: u32 = 200;
+
+/// Brano spostato a destra e con i toni cambiati, con i suoi periodi.
+const ALTERED: (u32, u32) = (201, 40);
 
 type Frame = [i16; 2];
 
@@ -92,11 +98,33 @@ fn muted_period() -> Vec<Frame> {
     frames.map(|[left, right]| [right, left]).collect()
 }
 
+/// Il servizio usa lo stesso codice: qui si controlla che lo applichi una volta sola, senza perdere nulla
+/// da un periodo all'altro.
+fn altered() -> Option<Vec<Frame>> {
+    let position = Position::new(60)?;
+    let tone = Tone::new(3, -12)?;
+    let steady = Fade::new(Gain::FULL, Gain::FULL);
+    let mut placement = Placement::default();
+    let mut master = Master::default();
+    let (piece, count) = ALTERED;
+    let periods = (0..count).map(|number| {
+        let sound = core::array::from_fn(|index| {
+            frame(piece, number * PERIOD + index as u32).map(|sample| sample / 4)
+        });
+        let mut mix = Mix::default();
+        mix.add(&placement.apply(&sound, position), steady);
+        mix.finish(steady, tone, &mut master)
+    });
+    Some(periods.flatten().collect())
+}
+
 fn find_pieces(mut frames: &[Frame]) -> Result<(), String> {
     let muted = muted_period();
     if find(frames, &muted).is_ok() {
         return Err("il brano senza volume si sente".into());
     }
+    let altered = altered().ok_or("effetti non validi")?;
+    find(frames, &altered).map_err(|found| format!("effetti diversi dal previsto: {found}"))?;
     for number in 0..PIECES.len() {
         let missing =
             |found| format!("il brano {number} non è stato riprodotto per intero: {found}");
@@ -173,6 +201,7 @@ mod tests {
             }
             frames.extend([[0; 2]; 50]);
         }
+        frames.extend(altered().unwrap());
         frames
     }
 
@@ -193,7 +222,9 @@ mod tests {
         }
         let mut audible = pieces();
         audible.extend(muted_period());
-        for frames in [missing, silent, swapped, audible, vec![]] {
+        let mut plain = pieces();
+        plain.truncate(plain.len() - 1);
+        for frames in [missing, silent, swapped, audible, plain, vec![]] {
             assert!(find_pieces(&frames).is_err());
         }
     }

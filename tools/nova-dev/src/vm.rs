@@ -244,8 +244,8 @@ fn qemu_args(
         )?);
         args.push("-smp".into());
         args.push(scenario.processors.to_string().into());
-        if scenario.modern_cpu {
-            args.extend(["-cpu", "max"].map(OsString::from));
+        if let Some(model) = scenario.processor.model() {
+            args.extend(["-cpu", model].map(OsString::from));
         }
         // Sola lettura: la prova non deve modificare l'immagine.
         args.push("-drive".into());

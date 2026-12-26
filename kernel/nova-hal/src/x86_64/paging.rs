@@ -6,7 +6,7 @@
 
 use core::arch::asm;
 
-use super::registers;
+use super::{registers, segments};
 use crate::{Access, Cache, MapError, PAGE_SIZE, Protections};
 
 const LARGE_PAGE_SIZE: u64 = 2 * 1024 * 1024;
@@ -61,24 +61,25 @@ impl AddressSpace {
         Ok(space)
     }
 
-    /// Crea lo spazio di un processo: condivide la metà superiore con `kernel`, la metà inferiore è
+    /// Crea lo spazio di un processo: condivide la metà superiore con `shared`, la metà inferiore è
     /// vuota.
     ///
-    /// Le aree che il kernel aggiunge in seguito compaiono qui solo se la loro voce di primo livello
+    /// `shared` è lo spazio del kernel oppure, se [`super::has_separate_tables`], uno che contiene
+    /// solo ciò che serve a entrarvi. Le aree aggiunte in seguito compaiono qui solo se la loro voce di primo livello
     /// esisteva già.
     ///
     /// # Safety
     ///
-    /// Come per [`Self::new`]. Le tabelle di `kernel` devono esistere più a lungo.
-    pub unsafe fn for_process(kernel: &Self, frames: Frames<'_>) -> Result<Self, MapError> {
+    /// Come per [`Self::new`]. Le tabelle di `shared` devono esistere più a lungo.
+    pub unsafe fn for_process(shared: &Self, frames: Frames<'_>) -> Result<Self, MapError> {
         // SAFETY: garantito da chi chiama.
-        let mut space = unsafe { Self::new(kernel.direct_map, frames)? };
+        let mut space = unsafe { Self::new(shared.direct_map, frames)? };
         for index in ENTRIES / 2..ENTRIES {
             // SAFETY: entrambe le tabelle esistono e l'indice è valido.
             unsafe {
                 space
                     .entry(space.root, index)
-                    .write(kernel.entry(kernel.root, index).read());
+                    .write(shared.entry(shared.root, index).read());
             }
         }
         // Può essere in uso su questo processore: le rimozioni devono scartare le traduzioni.
@@ -113,6 +114,41 @@ impl AddressSpace {
             }
         }
         release(value & ADDRESS);
+    }
+
+    /// Passa a `visit` indirizzo e permessi di ogni pagina presente nella metà superiore, cioè di ciò
+    /// che lo spazio di un processo contiene del kernel. Serve alle prove.
+    pub fn visit_kernel_pages(&self, visit: &mut dyn FnMut(u64, Access)) {
+        const HALF: u64 = 0xffff_8000_0000_0000;
+        for index in ENTRIES / 2..ENTRIES {
+            let address = HALF + ((index - ENTRIES / 2) as u64) * table_reach(4);
+            self.visit_entry(self.root, index, 4, address, visit);
+        }
+    }
+
+    fn visit_entry(
+        &self,
+        table: u64,
+        index: usize,
+        level: u32,
+        address: u64,
+        visit: &mut dyn FnMut(u64, Access),
+    ) {
+        // SAFETY: indica una voce di una tabella di questo spazio.
+        let value = unsafe { self.entry(table, index).read() };
+        if value & PRESENT == 0 {
+            return;
+        }
+        if level == 1 || value & LARGE != 0 {
+            if let Some((_, access)) = self.translate(address) {
+                visit(address, access);
+            }
+            return;
+        }
+        for index in 0..ENTRIES {
+            let address = address + index as u64 * table_reach(level - 1);
+            self.visit_entry(value & ADDRESS, index, level - 1, address, visit);
+        }
     }
 
     /// Identifica lo spazio in [`activate_space`].
@@ -351,14 +387,26 @@ impl AddressSpace {
     }
 }
 
-/// Passa allo spazio con la radice indicata.
+/// Sceglie lo spazio del programma da riprendere. Se le tabelle sono separate diventa attivo solo al
+/// ritorno al programma, altrimenti subito.
 ///
 /// # Safety
 ///
-/// Come per [`AddressSpace::activate`]. Lo spazio deve esistere finché resta in uso.
+/// Gli interrupt devono essere disabilitati. Lo spazio deve essere quello del kernel o venire da
+/// [`AddressSpace::for_process`], ed esistere finché non se ne sceglie un altro.
 pub unsafe fn activate_space(root: u64) {
-    // SAFETY: garantito da chi chiama.
+    if super::has_separate_tables() {
+        // SAFETY: garantito da chi chiama.
+        unsafe { segments::set_user_root(root) };
+        return;
+    }
+    // SAFETY: garantito da chi chiama: senza tabelle separate lo spazio contiene tutto il kernel.
     unsafe { asm!("mov cr3, {}", in(reg) root, options(nostack, preserves_flags)) };
+}
+
+/// Memoria descritta da una voce di una tabella del livello indicato.
+fn table_reach(level: u32) -> u64 {
+    PAGE_SIZE << (9 * (level - 1))
 }
 
 fn index(address: u64, level: u32) -> usize {

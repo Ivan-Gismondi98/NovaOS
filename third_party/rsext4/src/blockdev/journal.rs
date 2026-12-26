@@ -1,10 +1,10 @@
 //! JBD2-aware block device facade.
 
-use alloc::{boxed::Box, vec::Vec};
+use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
 
 use super::{MAX_BUFFERED_WRITE_BLOCKS, cached_device::BlockDev};
 use crate::{
-    bmalloc::AbsoluteBN,
+    bmalloc::{AbsoluteBN, BGIndex, RelativeBN},
     checksum::jbd2_superblock_csum32,
     disknode::Ext4Timestamp,
     error::{Ext4Error, Ext4Result},
@@ -133,6 +133,11 @@ pub struct Jbd2Dev<B: BlockIo> {
     reserved_handles: Vec<JournalReservation>,
     next_reserved_handle_id: u64,
     abort_state: Option<JournalAbortState>,
+    /// Blocks freed by the running transaction: one bitmap per block group.
+    ///
+    /// Until the transaction commits, a crash brings back their old owner.
+    /// Reusing them earlier would overwrite its contents.
+    deferred_blocks: BTreeMap<BGIndex, Vec<u8>>,
     clock: ClockCallback<B>,
 }
 
@@ -426,6 +431,7 @@ impl<B: BlockIo> Jbd2Dev<B> {
             reserved_handles: Vec::new(),
             next_reserved_handle_id: 1,
             abort_state: None,
+            deferred_blocks: BTreeMap::new(),
             clock,
         }
     }
@@ -595,8 +601,31 @@ impl<B: BlockIo> Jbd2Dev<B> {
             // The guard above proves that no caller-owned mutable image can be
             // published while refreshing cache coherence.
             self.inner.discard_held();
+            self.deferred_blocks.clear();
         }
         Ok(committed)
+    }
+
+    /// Keeps a freed block from being reused before the running transaction
+    /// commits.
+    pub(crate) fn defer_block_reuse(&mut self, group: BGIndex, block: RelativeBN) {
+        if !self.journal_use {
+            return;
+        }
+        let (byte, bit) = ((block.raw() / 8) as usize, block.raw() % 8);
+        let bitmap_bytes = self.inner.block_size() as usize;
+        let bitmap = self
+            .deferred_blocks
+            .entry(group)
+            .or_insert_with(|| alloc::vec![0; bitmap_bytes]);
+        if let Some(byte) = bitmap.get_mut(byte) {
+            *byte |= 1 << bit;
+        }
+    }
+
+    /// Bitmap of the blocks of a group that cannot be reused yet.
+    pub(crate) fn deferred_blocks(&self, group: BGIndex) -> Option<&[u8]> {
+        self.deferred_blocks.get(&group).map(Vec::as_slice)
     }
 
     fn checkpoint_transactions(&mut self, max_transactions: usize) -> Ext4Result<bool> {

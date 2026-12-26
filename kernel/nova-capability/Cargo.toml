@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 nova-abi = { path = "../nova-abi" }
+nova-speculation = { path = "../nova-speculation" }
 
 [lints]
 workspace = true

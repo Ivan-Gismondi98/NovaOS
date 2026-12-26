@@ -5,8 +5,10 @@
 
 extern crate alloc;
 
+mod effects;
 mod mix;
 mod programs;
 
-pub use mix::{Fade, Gain, Mix};
+pub use effects::Placement;
+pub use mix::{Fade, Gain, Master, Mix};
 pub use programs::Programs;

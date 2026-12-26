@@ -77,6 +77,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Processori](docs/kernel/processori.md) | Avvio e coordinamento dei processori |
 | [Thread](docs/kernel/thread.md) | Thread del kernel, attese e scheduler |
 | [Processi](docs/kernel/processi.md) | Programmi isolati, invarianti di sicurezza e chiamate |
+| [Esecuzione speculativa](docs/kernel/esecuzione-speculativa.md) | Difese da Meltdown, Spectre e attacchi simili |
 | [Handle e messaggi](docs/kernel/messaggi.md) | Diritti, revoca, eventi e canali tra programmi |
 | [Dispositivi](docs/kernel/dispositivi.md) | Riconoscimento PCI e uso dei dispositivi da parte dei driver |
 | [Gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) | Dichiarazione, avvio, controllo e riavvio dei driver |

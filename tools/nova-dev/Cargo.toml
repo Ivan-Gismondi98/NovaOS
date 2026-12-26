@@ -8,6 +8,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+nova-audio-core = { path = "../../audio/nova-audio-core" }
+nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
 nova-net-simulator = { path = "../../network/nova-net-simulator" }
 nova-partition = { path = "../../storage/nova-partition" }
 

@@ -1,9 +1,9 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use nova_audio_core::{Fade, Gain, Mix, Programs};
+use nova_audio_core::{Fade, Gain, Master, Mix, Placement, Programs};
 use nova_audio_protocol::{
-    Access, MAX_LENGTH, Refusal, Request as Question, Status, Volume, WHOLE, reply,
+    Access, MAX_LENGTH, Refusal, Request as Question, Status, Tone, Volume, WHOLE, reply,
 };
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle};
@@ -52,7 +52,7 @@ struct Stream {
 
 enum Port {
     /// Con il volume alla fine dell'ultimo periodo.
-    Playback(Receiver, Gain),
+    Playback(Receiver, Gain, Placement),
     Recording(Sender),
 }
 
@@ -78,6 +78,7 @@ pub(crate) struct Sound {
     input: Option<cards::Port<Receiver>>,
     /// Volume generale alla fine dell'ultimo periodo.
     gain: Gain,
+    master: Master,
     /// Da quando l'uscita è aperta senza nulla da suonare.
     idle_since: Option<Duration>,
     /// Vedere [`Status::interruptions`].
@@ -88,6 +89,7 @@ pub(crate) struct Sound {
     streams: Vec<Stream>,
     /// Volume di tutto il computer.
     volume: Volume,
+    tone: Tone,
     /// Segnalato da tutti i programmi: sapere quale non serve, perché le porte sono poche.
     wake: Event,
 }
@@ -103,12 +105,14 @@ impl Sound {
             output: None,
             input: None,
             gain: Gain::FULL,
+            master: Master::default(),
             idle_since: None,
             interruptions: 0,
             discarded: None,
             programs: Programs::default(),
             streams: Vec::new(),
             volume: Volume::FULL,
+            tone: Tone::FLAT,
             wake: Event::new()?,
         })
     }
@@ -166,12 +170,13 @@ impl Sound {
         let mut is_silent = true;
         let programs = &self.programs;
         self.streams.retain_mut(|stream| {
-            let Port::Playback(port, last) = &mut stream.port else {
+            let Port::Playback(port, last, placement) = &mut stream.port else {
                 return true;
             };
             let gain = programs.gain(stream.program);
             match port.receive() {
                 Ok(Some(period)) => {
+                    let period = placement.apply(&period, programs.position(stream.program));
                     mix.add(&period, Fade::new(*last, gain));
                     is_silent = false;
                 }
@@ -187,7 +192,7 @@ impl Sound {
         let gain = self.volume.into();
         let fade = Fade::new(self.gain, gain);
         self.gain = gain;
-        (!is_silent).then(|| mix.finish(fade))
+        (!is_silent).then(|| mix.finish(fade, self.tone, &mut self.master))
     }
 
     fn play(&mut self) {
@@ -195,7 +200,7 @@ impl Sound {
         let mut is_late = self.idle_since.is_none_or(|since| now - since < PAUSE);
         if self.output.is_none() {
             let has_sound = self.streams.iter().any(|stream| match &stream.port {
-                Port::Playback(port, _) => port.waiting() != Ok(0),
+                Port::Playback(port, ..) => port.waiting() != Ok(0),
                 Port::Recording(_) => false,
             });
             self.idle_since = None;
@@ -338,6 +343,20 @@ impl Sound {
             }
             Some(Question::SetVolume(target, volume)) => self.set_volume(client, target, volume),
             Some(Question::SetAccess(target, access)) => self.set_access(client, target, access),
+            Some(Question::SetTone(tone)) => {
+                if self.programs.access(client).can_control {
+                    self.tone = tone;
+                    Ok(Reply::new(reply::DONE))
+                } else {
+                    Err(Refusal::Denied)
+                }
+            }
+            Some(Question::SetPosition(target, position)) => {
+                self.check_control(client, target).map(|()| {
+                    self.programs.set_position(target, position);
+                    Reply::new(reply::DONE)
+                })
+            }
             Some(Question::Status(target)) => self.status(client, target).map(|status| {
                 buffer[..Status::LENGTH].copy_from_slice(&status.encode());
                 Reply {
@@ -397,7 +416,8 @@ impl Sound {
         let (port, handles): (_, Handles) = match direction {
             Direction::Playback => {
                 let (port, handles) = Receiver::create_with(&self.wake)?;
-                (Port::Playback(port, self.programs.gain(program)), handles)
+                let gain = self.programs.gain(program);
+                (Port::Playback(port, gain, Placement::default()), handles)
             }
             Direction::Capture => {
                 let (port, handles) = Sender::create_with(&self.wake)?;

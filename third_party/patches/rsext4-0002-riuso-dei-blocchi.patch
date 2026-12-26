@@ -1,0 +1,140 @@
+diff --git a/src/blockdev/journal.rs b/src/blockdev/journal.rs
+--- a/src/blockdev/journal.rs
++++ b/src/blockdev/journal.rs
+@@ -1,10 +1,10 @@
+ //! JBD2-aware block device facade.
+ 
+-use alloc::{boxed::Box, vec::Vec};
++use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
+ 
+ use super::{MAX_BUFFERED_WRITE_BLOCKS, cached_device::BlockDev};
+ use crate::{
+-    bmalloc::AbsoluteBN,
++    bmalloc::{AbsoluteBN, BGIndex, RelativeBN},
+     checksum::jbd2_superblock_csum32,
+     disknode::Ext4Timestamp,
+     error::{Ext4Error, Ext4Result},
+@@ -133,6 +133,11 @@ pub struct Jbd2Dev<B: BlockIo> {
+     reserved_handles: Vec<JournalReservation>,
+     next_reserved_handle_id: u64,
+     abort_state: Option<JournalAbortState>,
++    /// Blocks freed by the running transaction: one bitmap per block group.
++    ///
++    /// Until the transaction commits, a crash brings back their old owner.
++    /// Reusing them earlier would overwrite its contents.
++    deferred_blocks: BTreeMap<BGIndex, Vec<u8>>,
+     clock: ClockCallback<B>,
+ }
+ 
+@@ -426,6 +431,7 @@ impl<B: BlockIo> Jbd2Dev<B> {
+             reserved_handles: Vec::new(),
+             next_reserved_handle_id: 1,
+             abort_state: None,
++            deferred_blocks: BTreeMap::new(),
+             clock,
+         }
+     }
+@@ -595,10 +601,33 @@ impl<B: BlockIo> Jbd2Dev<B> {
+             // The guard above proves that no caller-owned mutable image can be
+             // published while refreshing cache coherence.
+             self.inner.discard_held();
++            self.deferred_blocks.clear();
+         }
+         Ok(committed)
+     }
+ 
++    /// Keeps a freed block from being reused before the running transaction
++    /// commits.
++    pub(crate) fn defer_block_reuse(&mut self, group: BGIndex, block: RelativeBN) {
++        if !self.journal_use {
++            return;
++        }
++        let (byte, bit) = ((block.raw() / 8) as usize, block.raw() % 8);
++        let bitmap_bytes = self.inner.block_size() as usize;
++        let bitmap = self
++            .deferred_blocks
++            .entry(group)
++            .or_insert_with(|| alloc::vec![0; bitmap_bytes]);
++        if let Some(byte) = bitmap.get_mut(byte) {
++            *byte |= 1 << bit;
++        }
++    }
++
++    /// Bitmap of the blocks of a group that cannot be reused yet.
++    pub(crate) fn deferred_blocks(&self, group: BGIndex) -> Option<&[u8]> {
++        self.deferred_blocks.get(&group).map(Vec::as_slice)
++    }
++
+     fn checkpoint_transactions(&mut self, max_transactions: usize) -> Ext4Result<bool> {
+         self.ensure_not_aborted("jbd2:checkpoint_after_abort")?;
+         if !self.journal_use {
+diff --git a/src/ext4/alloc.rs b/src/ext4/alloc.rs
+--- a/src/ext4/alloc.rs
++++ b/src/ext4/alloc.rs
+@@ -65,16 +65,28 @@ impl Ext4FileSystem {
+                 }
+             }
+ 
++            // Blocks freed by the running transaction only look free: their old
++            // owner still exists on disk until the commit.
++            let deferred = block_dev.deferred_blocks(group_idx).map(<[u8]>::to_vec);
++
+             // The actual allocation happens under the bitmap-cache mutation so
+             // the updated bitmap bytes remain coherent with cache state.
+             self.bitmap_cache
+                 .modify(block_dev, cache_key, bitmap_block, |data| {
+                     let mut candidate = initialized_bitmap.as_deref().unwrap_or(data).to_vec();
+-                    alloc_res = self.block_allocator.alloc_contiguous_blocks(
+-                        &mut candidate,
+-                        group_idx,
+-                        count,
+-                    );
++                    let mut search = candidate.clone();
++                    for (byte, deferred) in search.iter_mut().zip(deferred.iter().flatten()) {
++                        *byte |= deferred;
++                    }
++                    alloc_res = self
++                        .block_allocator
++                        .alloc_contiguous_blocks(&mut search, group_idx, count)
++                        .and_then(|alloc| {
++                            BlockBitmap::new(&mut candidate, self.superblock.s_blocks_per_group)
++                                .allocate_range(alloc.block_in_group.raw(), count)
++                                .map_err(crate::bmalloc::map_bitmap_error)?;
++                            Ok(alloc)
++                        });
+                     if alloc_res.is_ok() {
+                         data.copy_from_slice(&candidate);
+                     }
+@@ -375,6 +387,7 @@ impl Ext4FileSystem {
+         if !did_free {
+             return Ok(());
+         }
++        block_dev.defer_block_reuse(group_idx, block_in_group);
+ 
+         let desc = self
+             .get_group_desc_mut(group_idx)
+diff --git a/src/ext4/mod.rs b/src/ext4/mod.rs
+--- a/src/ext4/mod.rs
++++ b/src/ext4/mod.rs
+@@ -3,7 +3,7 @@
+ use ::alloc::{collections::VecDeque, vec, vec::Vec};
+ 
+ use crate::{
+-    bitmap::{InodeBitmap, bitmap_utils::count_set_bits_in_bitmap},
++    bitmap::{BlockBitmap, InodeBitmap, bitmap_utils::count_set_bits_in_bitmap},
+     blockdev::*,
+     blockgroup_description::*,
+     bmalloc::*,
+diff --git a/src/extents_tree/parse.rs b/src/extents_tree/parse.rs
+--- a/src/extents_tree/parse.rs
++++ b/src/extents_tree/parse.rs
+@@ -1204,6 +1204,9 @@ mod tests {
+             4 * sectors_per_block
+         );
+         assert_eq!(fs.superblock.free_blocks_count(), free_blocks_before + 1);
++        // The block becomes reusable only when the transaction commits.
++        assert_ne!(fs.alloc_block(&mut dev).unwrap(), child_block);
++        dev.commit().unwrap();
+         assert_eq!(fs.alloc_block(&mut dev).unwrap(), child_block);
+     }
+ 

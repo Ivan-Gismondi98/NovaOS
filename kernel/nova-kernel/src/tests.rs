@@ -22,7 +22,7 @@ use crate::object::{self, Account, Capability, Object, Program};
 use crate::process::{self, Launch, Process};
 use crate::sync::{Mutex, Semaphore};
 use crate::threads::{self, Handle};
-use crate::{boot_data, boot_screen, heap, isolation, panic, system, time};
+use crate::{boot_data, boot_screen, entry, heap, isolation, panic, system, time};
 
 #[path = "../../../userland/nova-test-program/src/behavior.rs"]
 mod behavior;
@@ -81,6 +81,13 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "processori" => check_processors(),
         "processo" => check_processes(info),
         "isolamento" => check_isolation(info),
+        "difese" => check_defenses(info, true, check_isolation),
+        "difese-thread" => check_defenses(info, true, check_program_threads),
+        "difese-messaggi" => check_defenses(info, true, check_messages),
+        "difese-amd" => check_defenses(info, false, check_isolation),
+        "difese-amd-thread" => check_defenses(info, false, check_program_threads),
+        "difese-amd-messaggi" => check_defenses(info, false, check_messages),
+        "costo" => measure_costs(info),
         "thread-programmi" => check_program_threads(info),
         "messaggi" => check_messages(info),
         "condivisa" => check_shared_memory(info),
@@ -935,6 +942,109 @@ fn check_isolation(info: &BootInfo<'_>) {
     println!("Registri vettoriali provati");
     expect_free_frames(free);
     println!("Isolamento provato");
+}
+
+/// Controlla che le difese siano attive con un processore esposto, poi ripete `check`. Che resistano a
+/// un attacco vero si può provare solo su un processore reale.
+fn check_defenses(info: &BootInfo<'_>, separate: bool, check: fn(&BootInfo<'_>)) {
+    assert!(
+        nova_hal::has_separate_tables() == separate,
+        "tabelle separate: scelta inattesa"
+    );
+    if separate {
+        check_separate_tables(info);
+    }
+    check_speculation_control();
+    check(info);
+    println!("Difese provate");
+}
+
+/// Nelle tabelle di un programma del kernel deve restare solo ciò che serve a entrarvi.
+fn check_separate_tables(info: &BootInfo<'_>) {
+    let mut expected: Vec<_> = entry::entry_code()
+        .step_by(PAGE_SIZE as usize)
+        .map(|page| (page, Access::READ_EXECUTE))
+        .chain(nova_hal::entry_pages())
+        .collect();
+    expected.sort_by_key(|(address, _)| *address);
+    // Una pagina per ogni processore, più la tabella delle eccezioni.
+    assert!(nova_hal::entry_pages().count() == nova_hal::online_processors() + 1);
+
+    let process = start(module(info, "programma"), Behavior::Wait, 0);
+    let pages = process.kernel_pages();
+    process.kill();
+    process.wait();
+    assert!(
+        pages == expected,
+        "pagine del kernel in un programma: {pages:x?}, attese {expected:x?}"
+    );
+    println!("Pagine del kernel nei programmi: {}", pages.len());
+
+    // Quelle pagine potrebbero essere lette da altri: i registri di un programma non devono restarvi.
+    const SECRET: u64 = 0xa5c3_96f0_1e2d_7b48;
+    let process = start(module(info, "programma"), Behavior::HoldRegisters, SECRET);
+    sleep(100);
+    process.kill();
+    process.wait();
+    for (page, _) in pages {
+        for address in (page..page + PAGE_SIZE).step_by(size_of::<u64>()) {
+            // SAFETY: le pagine appartengono al kernel e restano mappate per sempre. Un altro
+            // processore può modificarle, perciò la lettura è volatile.
+            let value = unsafe { (address as *const u64).read_volatile() };
+            assert!(
+                value != SECRET,
+                "registro di un programma rimasto a {address:#x}"
+            );
+        }
+    }
+    println!("Registri dei programmi cancellati");
+}
+
+/// Ogni processore deve avere nel proprio registro il valore scelto. L'emulazione di QEMU ignora le
+/// scritture: allora si può solo segnalarlo.
+fn check_speculation_control() {
+    let ignored = Arc::new(AtomicUsize::new(0));
+    let processors = nova_hal::online_processors();
+    for index in 0..processors {
+        let ignored = Arc::clone(&ignored);
+        spawn(
+            Class::Interactive,
+            Affinity(1 << index),
+            move || match nova_hal::speculation_control() {
+                Some((_, 0)) => {
+                    ignored.fetch_add(1, Ordering::Relaxed);
+                }
+                Some((expected, value)) => {
+                    assert!(
+                        value == expected,
+                        "registro: {value:#x}, atteso {expected:#x}"
+                    );
+                }
+                None => {}
+            },
+        )
+        .join();
+    }
+    match ignored.load(Ordering::Relaxed) {
+        0 => println!("Registro di controllo provato"),
+        count if count == processors => println!("Registro di controllo non simulato"),
+        count => panic!("registro di controllo assente in {count} processori"),
+    }
+}
+
+/// Misura chiamate e messaggi, su cui pesano le difese. Conta solo con un processore reale: in
+/// emulazione i tempi dipendono da QEMU.
+fn measure_costs(info: &BootInfo<'_>) {
+    let program = module(info, "programma");
+    for _ in 0..3 {
+        expect_success(&start(program, Behavior::MeasureCalls, 0), "chiamate");
+        let (service, client) = start_connected(
+            program,
+            [(Behavior::Serve, 0), (Behavior::MeasureMessages, 0)],
+        );
+        expect_success(&client, "messaggi");
+        expect_success(&service, "servizio");
+    }
 }
 
 fn endpoints() -> [Arc<Endpoint>; 2] {
