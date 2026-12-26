@@ -7,7 +7,7 @@ use crate::wire::Ipv6Address;
 use crate::wire::RawHardwareAddress;
 use crate::wire::icmpv6::{Message, Packet, field};
 use crate::wire::{NdiscOption, NdiscOptionRepr};
-use crate::wire::{NdiscPrefixInformation, NdiscRedirectedHeader};
+use crate::wire::{NdiscPrefixInformation, NdiscRecursiveDns, NdiscRedirectedHeader};
 
 bitflags! {
     #[cfg_attr(feature = "defmt", derive(defmt::Format))]
@@ -204,6 +204,7 @@ pub enum Repr<'a> {
         lladdr: Option<RawHardwareAddress>,
         mtu: Option<u32>,
         prefix_info: Option<NdiscPrefixInformation>,
+        name_servers: Option<NdiscRecursiveDns<'a>>,
     },
     NeighborSolicit {
         target_addr: Ipv6Address,
@@ -234,6 +235,7 @@ impl<'a> Repr<'a> {
 
         let (mut src_ll_addr, mut mtu, mut prefix_info, mut target_ll_addr, mut redirected_hdr) =
             (None, None, None, None, None);
+        let mut name_servers = None;
 
         let mut offset = 0;
         while packet.payload().len() > offset {
@@ -247,6 +249,7 @@ impl<'a> Repr<'a> {
                     NdiscOptionRepr::PrefixInformation(prefix) => prefix_info = Some(prefix),
                     NdiscOptionRepr::RedirectedHeader(redirect) => redirected_hdr = Some(redirect),
                     NdiscOptionRepr::Mtu(m) => mtu = Some(m),
+                    NdiscOptionRepr::RecursiveDns(servers) => name_servers = Some(servers),
                     _ => {}
                 }
             }
@@ -271,6 +274,7 @@ impl<'a> Repr<'a> {
                 lladdr: src_ll_addr,
                 mtu,
                 prefix_info,
+                name_servers,
             }),
             Message::NeighborSolicit => Ok(Repr::NeighborSolicit {
                 target_addr: packet.target_addr(),
@@ -304,6 +308,7 @@ impl<'a> Repr<'a> {
                 lladdr,
                 mtu,
                 prefix_info,
+                name_servers,
                 ..
             } => {
                 let mut offset = 0;
@@ -315,6 +320,9 @@ impl<'a> Repr<'a> {
                 }
                 if let Some(prefix_info) = prefix_info {
                     offset += NdiscOptionRepr::PrefixInformation(prefix_info).buffer_len();
+                }
+                if let Some(name_servers) = name_servers {
+                    offset += NdiscOptionRepr::RecursiveDns(name_servers).buffer_len();
                 }
                 field::RETRANS_TM.end + offset
             }
@@ -368,6 +376,7 @@ impl<'a> Repr<'a> {
                 lladdr,
                 mtu,
                 prefix_info,
+                name_servers,
             } => {
                 packet.set_msg_type(Message::RouterAdvert);
                 packet.set_msg_code(0);
@@ -392,7 +401,13 @@ impl<'a> Repr<'a> {
                 if let Some(prefix_info) = prefix_info {
                     let mut opt_pkt =
                         NdiscOption::new_unchecked(&mut packet.payload_mut()[offset..]);
-                    NdiscOptionRepr::PrefixInformation(prefix_info).emit(&mut opt_pkt)
+                    NdiscOptionRepr::PrefixInformation(prefix_info).emit(&mut opt_pkt);
+                    offset += NdiscOptionRepr::PrefixInformation(prefix_info).buffer_len();
+                }
+                if let Some(name_servers) = name_servers {
+                    let mut opt_pkt =
+                        NdiscOption::new_unchecked(&mut packet.payload_mut()[offset..]);
+                    NdiscOptionRepr::RecursiveDns(name_servers).emit(&mut opt_pkt)
                 }
             }
 
@@ -482,6 +497,7 @@ mod test {
             lladdr: Some(EthernetAddress([0x52, 0x54, 0x00, 0x12, 0x34, 0x56]).into()),
             mtu: None,
             prefix_info: None,
+            name_servers: None,
         })
     }
 

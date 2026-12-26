@@ -1,0 +1,445 @@
+diff -ru a/src/iface/interface/ipv6.rs b/src/iface/interface/ipv6.rs
+--- a/src/iface/interface/ipv6.rs	2026-12-26 10:39:03.684231435 +0000
++++ b/src/iface/interface/ipv6.rs	2026-12-26 10:39:03.687711848 +0000
+@@ -530,6 +530,7 @@
+                 lladdr: _,
+                 mtu: _,
+                 prefix_info,
++                name_servers,
+             } if self.slaac_enabled => {
+                 if ip_repr.src_addr.is_link_local()
+                     && (ip_repr.dst_addr == IPV6_LINK_LOCAL_ALL_NODES
+@@ -540,6 +541,7 @@
+                         &ip_repr.src_addr,
+                         router_lifetime,
+                         prefix_info,
++                        name_servers,
+                         self.now,
+                     )
+                 }
+@@ -635,6 +637,12 @@
+         self.inner.slaac.restart(deadline);
+     }
+ 
++    /// Name servers announced by the routers and still valid. They may be link-local addresses.
++    #[cfg(feature = "proto-ipv6-slaac")]
++    pub fn slaac_name_servers(&self, timestamp: Instant) -> impl Iterator<Item = Ipv6Address> + '_ {
++        self.inner.slaac.name_servers(timestamp)
++    }
++
+     /// Synchronize the slaac address and router state with the interface state.
+     #[cfg(feature = "proto-ipv6-slaac")]
+     pub(super) fn sync_slaac_state(&mut self, timestamp: Instant) {
+diff -ru a/src/iface/interface/tests/ipv6.rs b/src/iface/interface/tests/ipv6.rs
+--- a/src/iface/interface/tests/ipv6.rs	2026-12-26 10:39:03.684733595 +0000
++++ b/src/iface/interface/tests/ipv6.rs	2026-12-26 10:39:03.687835407 +0000
+@@ -958,6 +958,7 @@
+         lladdr: None,
+         mtu: None,
+         prefix_info: Some(prefix_information),
++        name_servers: None,
+     };
+     let ip_repr = IpRepr::Ipv6(Ipv6Repr {
+         src_addr: remote_ip_addr.address(),
+diff -ru a/src/iface/slaac.rs b/src/iface/slaac.rs
+--- a/src/iface/slaac.rs	2026-12-26 10:39:03.684159988 +0000
++++ b/src/iface/slaac.rs	2026-12-26 10:39:03.687643807 +0000
+@@ -3,11 +3,13 @@
+ 
+ use crate::config::{IFACE_MAX_PREFIX_COUNT, IFACE_MAX_ROUTE_COUNT};
+ use crate::time::{Duration, Instant};
+-use crate::wire::NdiscPrefixInfoFlags;
+ use crate::wire::{Ipv6Address, Ipv6Cidr, NdiscPrefixInformation, ipv6::AddressExt};
++use crate::wire::{NdiscPrefixInfoFlags, NdiscRecursiveDns};
+ 
+ const MAX_RTR_SOLICITATIONS: u8 = 3;
+ const RTR_SOLICITATION_INTERVAL: Duration = Duration::from_secs(4);
++/// Name servers kept. More would be of little use.
++const MAX_NAME_SERVERS: usize = 3;
+ const IPV6_DEFAULT: Ipv6Cidr = Ipv6Cidr::new(Ipv6Address::UNSPECIFIED, 0);
+ 
+ /// Router solicitation state machine
+@@ -84,6 +86,8 @@
+     prefix: LinearMap<Ipv6Cidr, PrefixInfo, IFACE_MAX_PREFIX_COUNT>,
+     /// Set of routes received.
+     routes: Vec<Route, IFACE_MAX_ROUTE_COUNT>,
++    /// Name servers received, and until when they are valid.
++    name_servers: Vec<(Ipv6Address, Instant), MAX_NAME_SERVERS>,
+     /// Router discovery phase.
+     phase: Phase,
+     /// Signal for address and route updates.
+@@ -99,6 +103,7 @@
+         Self {
+             prefix: LinearMap::new(),
+             routes: Vec::new(),
++            name_servers: Vec::new(),
+             phase: Phase::Start,
+             sync_required: false,
+             retry_rs_at: Instant::from_millis(0),
+@@ -115,6 +120,9 @@
+         for route in self.routes.iter_mut() {
+             route.valid_until = route.valid_until.min(deadline);
+         }
++        for (_, valid_until) in self.name_servers.iter_mut() {
++            *valid_until = (*valid_until).min(deadline);
++        }
+         self.phase = Phase::Start;
+         self.retry_rs_at = Instant::from_millis(0);
+         self.num_solicitations = MAX_RTR_SOLICITATIONS;
+@@ -200,12 +208,38 @@
+         }
+     }
+ 
++    /// Name servers still valid.
++    pub(super) fn name_servers(&self, now: Instant) -> impl Iterator<Item = Ipv6Address> + '_ {
++        let servers = self.name_servers.iter();
++        let servers = servers.filter(move |(_, valid_until)| *valid_until > now);
++        servers.map(|(address, _)| *address)
++    }
++
++    fn process_name_servers(&mut self, servers: NdiscRecursiveDns<'_>, now: Instant) {
++        self.name_servers
++            .retain(|(_, valid_until)| *valid_until > now);
++        for address in servers.addresses() {
++            if !address.x_is_unicast() || address.is_loopback() {
++                continue;
++            }
++            let valid_until = now + servers.lifetime;
++            let mut known = self.name_servers.iter_mut();
++            if let Some(known) = known.find(|(known, _)| *known == address) {
++                // Zero withdraws it.
++                known.1 = valid_until;
++            } else if servers.lifetime > Duration::ZERO {
++                let _ = self.name_servers.push((address, valid_until));
++            }
++        }
++    }
++
+     /// Process a router advertisement's information.
+     pub(super) fn process_advertisement(
+         &mut self,
+         source: &Ipv6Address,
+         router_lifetime: Duration,              // default route lifetime
+         prefix: Option<NdiscPrefixInformation>, // prefix info
++        name_servers: Option<NdiscRecursiveDns<'_>>,
+         now: Instant,
+     ) {
+         if let Some(prefix) = prefix
+@@ -213,6 +247,9 @@
+         {
+             self.process_prefix(prefix, now)
+         }
++        if let Some(name_servers) = name_servers {
++            self.process_name_servers(name_servers, now);
++        }
+ 
+         if router_lifetime > Duration::ZERO {
+             self.add_route(&IPV6_DEFAULT, source, now + router_lifetime);
+@@ -313,7 +350,12 @@
+                         None
+                     }
+                 });
+-                prefix_at.chain(routes_at).min()
++                let servers_at = self
++                    .name_servers
++                    .iter()
++                    .map(|(_, valid_until)| *valid_until);
++                let servers_at = servers_at.filter(|valid_until| *valid_until > now);
++                prefix_at.chain(routes_at).chain(servers_at).min()
+             }
+         }
+     }
+@@ -391,7 +433,7 @@
+         assert!(!slaac.has_ra_update());
+ 
+         // Unsolicited advertisement
+-        slaac.process_advertisement(&SOURCE, VALID, Some(PREFIX), now);
++        slaac.process_advertisement(&SOURCE, VALID, Some(PREFIX), None, now);
+         assert_eq!(slaac.phase, Phase::Start);
+         assert!(slaac.has_ra_update());
+ 
+@@ -400,8 +442,8 @@
+         assert_eq!(slaac.phase, Phase::Discovering);
+ 
+         // Solicited advertisement
+-        slaac.process_advertisement(&SOURCE, VALID, Some(PREFIX), now);
+-        slaac.process_advertisement(&SOURCE, VALID, Some(PREFIX), now);
++        slaac.process_advertisement(&SOURCE, VALID, Some(PREFIX), None, now);
++        slaac.process_advertisement(&SOURCE, VALID, Some(PREFIX), None, now);
+         assert_eq!(slaac.phase, Phase::Maintaining);
+         let poll_at = slaac.poll_at(now).unwrap();
+         assert_eq!(poll_at, now + VALID);
+@@ -464,7 +506,7 @@
+         let mut slaac = Slaac::new();
+         let now = Instant::from_millis(1);
+         slaac.rs_sent(now);
+-        slaac.process_advertisement(&SOURCE, VALID, Some(PREFIX), now);
++        slaac.process_advertisement(&SOURCE, VALID, Some(PREFIX), None, now);
+ 
+         let now = Instant::from_secs(300);
+ 
+@@ -482,7 +524,7 @@
+         expire_prefix.valid_lifetime = Duration::ZERO;
+ 
+         // Invalidate the prefix, but not the route
+-        slaac.process_advertisement(&SOURCE, VALID, Some(expire_prefix), now);
++        slaac.process_advertisement(&SOURCE, VALID, Some(expire_prefix), None, now);
+ 
+         assert!(slaac.sync_required(now));
+         for (_prefix, info) in slaac.prefix() {
+@@ -497,7 +539,7 @@
+ 
+         assert!(!slaac.sync_required(now));
+         // Invalidate also the route
+-        slaac.process_advertisement(&SOURCE, Duration::ZERO, Some(expire_prefix), now);
++        slaac.process_advertisement(&SOURCE, Duration::ZERO, Some(expire_prefix), None, now);
+         assert!(slaac.sync_required(now));
+         for route in slaac.routes() {
+             assert!(!route.is_valid(now));
+diff -ru a/src/wire/mod.rs b/src/wire/mod.rs
+--- a/src/wire/mod.rs	2026-12-26 10:39:03.686119408 +0000
++++ b/src/wire/mod.rs	2026-12-26 10:39:03.688586707 +0000
+@@ -260,8 +260,8 @@
+ ))]
+ pub use self::ndiscoption::{
+     NdiscOption, PrefixInfoFlags as NdiscPrefixInfoFlags,
+-    PrefixInformation as NdiscPrefixInformation, RedirectedHeader as NdiscRedirectedHeader,
+-    Repr as NdiscOptionRepr, Type as NdiscOptionType,
++    PrefixInformation as NdiscPrefixInformation, RecursiveDns as NdiscRecursiveDns,
++    RedirectedHeader as NdiscRedirectedHeader, Repr as NdiscOptionRepr, Type as NdiscOptionType,
+ };
+ 
+ #[cfg(feature = "proto-ipv6")]
+diff -ru a/src/wire/ndisc.rs b/src/wire/ndisc.rs
+--- a/src/wire/ndisc.rs	2026-12-26 10:39:03.686134581 +0000
++++ b/src/wire/ndisc.rs	2026-12-26 10:39:03.688606087 +0000
+@@ -7,7 +7,7 @@
+ use crate::wire::RawHardwareAddress;
+ use crate::wire::icmpv6::{Message, Packet, field};
+ use crate::wire::{NdiscOption, NdiscOptionRepr};
+-use crate::wire::{NdiscPrefixInformation, NdiscRedirectedHeader};
++use crate::wire::{NdiscPrefixInformation, NdiscRecursiveDns, NdiscRedirectedHeader};
+ 
+ bitflags! {
+     #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+@@ -204,6 +204,7 @@
+         lladdr: Option<RawHardwareAddress>,
+         mtu: Option<u32>,
+         prefix_info: Option<NdiscPrefixInformation>,
++        name_servers: Option<NdiscRecursiveDns<'a>>,
+     },
+     NeighborSolicit {
+         target_addr: Ipv6Address,
+@@ -234,6 +235,7 @@
+ 
+         let (mut src_ll_addr, mut mtu, mut prefix_info, mut target_ll_addr, mut redirected_hdr) =
+             (None, None, None, None, None);
++        let mut name_servers = None;
+ 
+         let mut offset = 0;
+         while packet.payload().len() > offset {
+@@ -247,6 +249,7 @@
+                     NdiscOptionRepr::PrefixInformation(prefix) => prefix_info = Some(prefix),
+                     NdiscOptionRepr::RedirectedHeader(redirect) => redirected_hdr = Some(redirect),
+                     NdiscOptionRepr::Mtu(m) => mtu = Some(m),
++                    NdiscOptionRepr::RecursiveDns(servers) => name_servers = Some(servers),
+                     _ => {}
+                 }
+             }
+@@ -271,6 +274,7 @@
+                 lladdr: src_ll_addr,
+                 mtu,
+                 prefix_info,
++                name_servers,
+             }),
+             Message::NeighborSolicit => Ok(Repr::NeighborSolicit {
+                 target_addr: packet.target_addr(),
+@@ -304,6 +308,7 @@
+                 lladdr,
+                 mtu,
+                 prefix_info,
++                name_servers,
+                 ..
+             } => {
+                 let mut offset = 0;
+@@ -316,6 +321,9 @@
+                 if let Some(prefix_info) = prefix_info {
+                     offset += NdiscOptionRepr::PrefixInformation(prefix_info).buffer_len();
+                 }
++                if let Some(name_servers) = name_servers {
++                    offset += NdiscOptionRepr::RecursiveDns(name_servers).buffer_len();
++                }
+                 field::RETRANS_TM.end + offset
+             }
+             &Repr::NeighborSolicit { lladdr, .. } | &Repr::NeighborAdvert { lladdr, .. } => {
+@@ -368,6 +376,7 @@
+                 lladdr,
+                 mtu,
+                 prefix_info,
++                name_servers,
+             } => {
+                 packet.set_msg_type(Message::RouterAdvert);
+                 packet.set_msg_code(0);
+@@ -392,7 +401,13 @@
+                 if let Some(prefix_info) = prefix_info {
+                     let mut opt_pkt =
+                         NdiscOption::new_unchecked(&mut packet.payload_mut()[offset..]);
+-                    NdiscOptionRepr::PrefixInformation(prefix_info).emit(&mut opt_pkt)
++                    NdiscOptionRepr::PrefixInformation(prefix_info).emit(&mut opt_pkt);
++                    offset += NdiscOptionRepr::PrefixInformation(prefix_info).buffer_len();
++                }
++                if let Some(name_servers) = name_servers {
++                    let mut opt_pkt =
++                        NdiscOption::new_unchecked(&mut packet.payload_mut()[offset..]);
++                    NdiscOptionRepr::RecursiveDns(name_servers).emit(&mut opt_pkt)
+                 }
+             }
+ 
+@@ -482,6 +497,7 @@
+             lladdr: Some(EthernetAddress([0x52, 0x54, 0x00, 0x12, 0x34, 0x56]).into()),
+             mtu: None,
+             prefix_info: None,
++            name_servers: None,
+         })
+     }
+ 
+diff -ru a/src/wire/ndiscoption.rs b/src/wire/ndiscoption.rs
+--- a/src/wire/ndiscoption.rs	2026-12-26 10:39:03.686151232 +0000
++++ b/src/wire/ndiscoption.rs	2026-12-26 10:39:03.688973174 +0000
+@@ -20,7 +20,9 @@
+         /// Redirected Header
+         RedirectedHeader    = 0x4,
+         /// MTU
+-        Mtu                 = 0x5
++        Mtu                 = 0x5,
++        /// Recursive DNS Server, RFC 8106
++        RecursiveDns        = 0x19
+     }
+ }
+ 
+@@ -32,6 +34,7 @@
+             Type::PrefixInformation => write!(f, "prefix information"),
+             Type::RedirectedHeader => write!(f, "redirected header"),
+             Type::Mtu => write!(f, "mtu"),
++            Type::RecursiveDns => write!(f, "recursive dns server"),
+             Type::Unknown(id) => write!(f, "{id}"),
+         }
+     }
+@@ -140,6 +143,11 @@
+ 
+     //  MTU
+     pub const MTU: Field = 4..8;
++
++    // Lifetime, after the same reserved bytes as in the MTU option.
++    pub const RDNSS_LT: Field = 4..8;
++    // One address.
++    pub const RDNSS_MIN_SZ: usize = 24;
+ }
+ 
+ /// Core getter methods relevant to any type of NDISC option.
+@@ -186,6 +194,7 @@
+                     Type::SourceLinkLayerAddr | Type::TargetLinkLayerAddr | Type::Mtu => Ok(()),
+                     Type::PrefixInformation if data_range.end >= field::PREFIX.end => Ok(()),
+                     Type::RedirectedHeader if data_range.end >= field::REDIR_MIN_SZ => Ok(()),
++                    Type::RecursiveDns if data_range.end >= field::RDNSS_MIN_SZ => Ok(()),
+                     Type::Unknown(_) => Ok(()),
+                     _ => Err(Error),
+                 }
+@@ -232,6 +241,13 @@
+         let data = self.buffer.as_ref();
+         NetworkEndian::read_u32(&data[field::MTU])
+     }
++
++    /// Return how long the announced name servers can be used.
++    #[inline]
++    pub fn name_server_lifetime(&self) -> Duration {
++        let data = self.buffer.as_ref();
++        Duration::from_secs(NetworkEndian::read_u32(&data[field::RDNSS_LT]) as u64)
++    }
+ }
+ 
+ /// Getter methods only relevant for the Prefix Information option.
+@@ -419,6 +435,23 @@
+     pub data: &'a [u8],
+ }
+ 
++/// Name servers announced by a router.
++#[derive(Debug, PartialEq, Eq, Clone, Copy)]
++#[cfg_attr(feature = "defmt", derive(defmt::Format))]
++pub struct RecursiveDns<'a> {
++    pub lifetime: Duration,
++    /// Addresses, 16 bytes each.
++    pub data: &'a [u8],
++}
++
++impl RecursiveDns<'_> {
++    /// The announced addresses, which may have any value.
++    pub fn addresses(&self) -> impl Iterator<Item = Ipv6Address> + '_ {
++        let (addresses, _) = self.data.as_chunks::<16>();
++        addresses.iter().map(|octets| Ipv6Address::from(*octets))
++    }
++}
++
+ /// A high-level representation of an NDISC Option.
+ #[derive(Debug, PartialEq, Eq, Clone, Copy)]
+ #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+@@ -428,6 +461,7 @@
+     PrefixInformation(PrefixInformation),
+     RedirectedHeader(RedirectedHeader<'a>),
+     Mtu(u32),
++    RecursiveDns(RecursiveDns<'a>),
+     Unknown {
+         type_: u8,
+         length: u8,
+@@ -496,6 +530,18 @@
+                     Err(Error)
+                 }
+             }
++            Type::RecursiveDns => {
++                // The addresses take two units each, after the first.
++                if opt.data_len() >= 3 && opt.data_len() % 2 == 1 {
++                    let data = opt.data();
++                    Ok(Repr::RecursiveDns(RecursiveDns {
++                        lifetime: opt.name_server_lifetime(),
++                        data: &data[field::RDNSS_LT.end - 2..],
++                    }))
++                } else {
++                    Err(Error)
++                }
++            }
+             Type::Unknown(id) => {
+                 // A length of 0 is invalid.
+                 if opt.data_len() != 0 {
+@@ -524,6 +570,7 @@
+                 (8 + header.buffer_len() + data.len()).div_ceil(8) * 8
+             }
+             &Repr::Mtu(_) => field::MTU.end,
++            &Repr::RecursiveDns(RecursiveDns { data, .. }) => field::RDNSS_LT.end + data.len(),
+             &Repr::Unknown { length, .. } => field::DATA(length).end,
+         }
+     }
+@@ -578,6 +625,14 @@
+                 opt.set_data_len(1);
+                 opt.set_mtu(mtu);
+             }
++            Repr::RecursiveDns(RecursiveDns { lifetime, data }) => {
++                opt.set_option_type(Type::RecursiveDns);
++                opt.set_data_len(((field::RDNSS_LT.end + data.len()) / 8) as u8);
++                let target = opt.data_mut();
++                target[..2].fill(0);
++                NetworkEndian::write_u32(&mut target[2..6], lifetime.secs() as u32);
++                target[6..].copy_from_slice(data);
++            }
+             Repr::Unknown {
+                 type_: id,
+                 length,
+@@ -612,6 +667,9 @@
+             Repr::Mtu(mtu) => {
+                 write!(f, "MTU mtu={mtu}")
+             }
++            Repr::RecursiveDns(RecursiveDns { lifetime, .. }) => {
++                write!(f, "RecursiveDns lifetime={lifetime}")
++            }
+             Repr::Unknown {
+                 type_: id, length, ..
+             } => {

@@ -20,7 +20,9 @@ enum_with_unknown! {
         /// Redirected Header
         RedirectedHeader    = 0x4,
         /// MTU
-        Mtu                 = 0x5
+        Mtu                 = 0x5,
+        /// Recursive DNS Server, RFC 8106
+        RecursiveDns        = 0x19
     }
 }
 
@@ -32,6 +34,7 @@ impl fmt::Display for Type {
             Type::PrefixInformation => write!(f, "prefix information"),
             Type::RedirectedHeader => write!(f, "redirected header"),
             Type::Mtu => write!(f, "mtu"),
+            Type::RecursiveDns => write!(f, "recursive dns server"),
             Type::Unknown(id) => write!(f, "{id}"),
         }
     }
@@ -140,6 +143,11 @@ mod field {
 
     //  MTU
     pub const MTU: Field = 4..8;
+
+    // Lifetime, after the same reserved bytes as in the MTU option.
+    pub const RDNSS_LT: Field = 4..8;
+    // One address.
+    pub const RDNSS_MIN_SZ: usize = 24;
 }
 
 /// Core getter methods relevant to any type of NDISC option.
@@ -186,6 +194,7 @@ impl<T: AsRef<[u8]>> NdiscOption<T> {
                     Type::SourceLinkLayerAddr | Type::TargetLinkLayerAddr | Type::Mtu => Ok(()),
                     Type::PrefixInformation if data_range.end >= field::PREFIX.end => Ok(()),
                     Type::RedirectedHeader if data_range.end >= field::REDIR_MIN_SZ => Ok(()),
+                    Type::RecursiveDns if data_range.end >= field::RDNSS_MIN_SZ => Ok(()),
                     Type::Unknown(_) => Ok(()),
                     _ => Err(Error),
                 }
@@ -231,6 +240,13 @@ impl<T: AsRef<[u8]>> NdiscOption<T> {
     pub fn mtu(&self) -> u32 {
         let data = self.buffer.as_ref();
         NetworkEndian::read_u32(&data[field::MTU])
+    }
+
+    /// Return how long the announced name servers can be used.
+    #[inline]
+    pub fn name_server_lifetime(&self) -> Duration {
+        let data = self.buffer.as_ref();
+        Duration::from_secs(NetworkEndian::read_u32(&data[field::RDNSS_LT]) as u64)
     }
 }
 
@@ -419,6 +435,23 @@ pub struct RedirectedHeader<'a> {
     pub data: &'a [u8],
 }
 
+/// Name servers announced by a router.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct RecursiveDns<'a> {
+    pub lifetime: Duration,
+    /// Addresses, 16 bytes each.
+    pub data: &'a [u8],
+}
+
+impl RecursiveDns<'_> {
+    /// The announced addresses, which may have any value.
+    pub fn addresses(&self) -> impl Iterator<Item = Ipv6Address> + '_ {
+        let (addresses, _) = self.data.as_chunks::<16>();
+        addresses.iter().map(|octets| Ipv6Address::from(*octets))
+    }
+}
+
 /// A high-level representation of an NDISC Option.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
@@ -428,6 +461,7 @@ pub enum Repr<'a> {
     PrefixInformation(PrefixInformation),
     RedirectedHeader(RedirectedHeader<'a>),
     Mtu(u32),
+    RecursiveDns(RecursiveDns<'a>),
     Unknown {
         type_: u8,
         length: u8,
@@ -496,6 +530,18 @@ impl<'a> Repr<'a> {
                     Err(Error)
                 }
             }
+            Type::RecursiveDns => {
+                // The addresses take two units each, after the first.
+                if opt.data_len() >= 3 && opt.data_len() % 2 == 1 {
+                    let data = opt.data();
+                    Ok(Repr::RecursiveDns(RecursiveDns {
+                        lifetime: opt.name_server_lifetime(),
+                        data: &data[field::RDNSS_LT.end - 2..],
+                    }))
+                } else {
+                    Err(Error)
+                }
+            }
             Type::Unknown(id) => {
                 // A length of 0 is invalid.
                 if opt.data_len() != 0 {
@@ -524,6 +570,7 @@ impl<'a> Repr<'a> {
                 (8 + header.buffer_len() + data.len()).div_ceil(8) * 8
             }
             &Repr::Mtu(_) => field::MTU.end,
+            &Repr::RecursiveDns(RecursiveDns { data, .. }) => field::RDNSS_LT.end + data.len(),
             &Repr::Unknown { length, .. } => field::DATA(length).end,
         }
     }
@@ -578,6 +625,14 @@ impl<'a> Repr<'a> {
                 opt.set_data_len(1);
                 opt.set_mtu(mtu);
             }
+            Repr::RecursiveDns(RecursiveDns { lifetime, data }) => {
+                opt.set_option_type(Type::RecursiveDns);
+                opt.set_data_len(((field::RDNSS_LT.end + data.len()) / 8) as u8);
+                let target = opt.data_mut();
+                target[..2].fill(0);
+                NetworkEndian::write_u32(&mut target[2..6], lifetime.secs() as u32);
+                target[6..].copy_from_slice(data);
+            }
             Repr::Unknown {
                 type_: id,
                 length,
@@ -611,6 +666,9 @@ impl<'a> fmt::Display for Repr<'a> {
             }
             Repr::Mtu(mtu) => {
                 write!(f, "MTU mtu={mtu}")
+            }
+            Repr::RecursiveDns(RecursiveDns { lifetime, .. }) => {
+                write!(f, "RecursiveDns lifetime={lifetime}")
             }
             Repr::Unknown {
                 type_: id, length, ..

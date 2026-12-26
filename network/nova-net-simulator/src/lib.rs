@@ -20,7 +20,8 @@ use smoltcp::time::Instant;
 use smoltcp::wire::{
     DhcpMessageType, DhcpPacket, DhcpRepr, EthernetAddress, EthernetFrame, EthernetProtocol,
     Icmpv6Message, Icmpv6Packet, Icmpv6Repr, IpAddress, IpCidr, IpEndpoint, IpProtocol, Ipv6Packet,
-    Ipv6Repr, NdiscPrefixInfoFlags, NdiscPrefixInformation, NdiscRepr, NdiscRouterFlags,
+    Ipv6Repr, NdiscPrefixInfoFlags, NdiscPrefixInformation, NdiscRecursiveDns, NdiscRepr,
+    NdiscRouterFlags,
 };
 
 use bridge::Bridge;
@@ -44,7 +45,7 @@ pub const ROUTER_V6: Ipv6Addr = Ipv6Addr::new(0x2001, 0xdb8, 0, 1, 0, 0, 0, 1);
 pub const PUBLIC: Ipv4Addr = Ipv4Addr::new(198, 51, 100, 1);
 pub const PUBLIC_V6: Ipv6Addr = Ipv6Addr::new(0x2001, 0xdb8, 0, 3, 0, 0, 0, 1);
 /// Indirizzo con cui il router si presenta ai computer sullo stesso cavo.
-const LOCAL_V6: Ipv6Addr = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
+pub const LOCAL_V6: Ipv6Addr = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
 const CARD: EthernetAddress = EthernetAddress([2, 0, 0, 0, 0, 1]);
 const MASK: Ipv4Addr = Ipv4Addr::new(255, 255, 255, 0);
 /// Intestazione e contenuto di un pacchetto Ethernet.
@@ -114,6 +115,10 @@ pub struct Router {
     /// Indirizzo e router da assegnare, per prove con valori errati.
     pub forced: Option<Ipv4Addr>,
     pub forced_router: Option<Ipv4Addr>,
+    /// Assegna indirizzi IPv4.
+    pub has_v4: bool,
+    /// Servizi dei nomi indicati insieme alla rete IPv6. Risponde solo il router.
+    pub name_servers: Vec<Ipv6Addr>,
     /// Risponde a chi cerca un router IPv6.
     pub has_v6: bool,
     is_searched: bool,
@@ -181,6 +186,8 @@ impl Router {
             bridge,
             forced: None,
             forced_router: None,
+            has_v4: true,
+            name_servers: vec![ROUTER_V6],
             has_v6: true,
             is_searched: false,
             prefix_length: 64,
@@ -222,6 +229,11 @@ impl Router {
         let time = time.into();
         let mut prefix = network.octets();
         prefix[8..].fill(0);
+        let servers: Vec<u8> = self
+            .name_servers
+            .iter()
+            .flat_map(Ipv6Addr::octets)
+            .collect();
         let message = Icmpv6Repr::Ndisc(NdiscRepr::RouterAdvert {
             hop_limit: 64,
             flags: NdiscRouterFlags::empty(),
@@ -236,6 +248,10 @@ impl Router {
                 valid_lifetime: time,
                 preferred_lifetime: time,
                 prefix: prefix.into(),
+            }),
+            name_servers: (!servers.is_empty()).then_some(NdiscRecursiveDns {
+                lifetime: time,
+                data: &servers,
             }),
         });
         let everyone = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1);
@@ -266,7 +282,7 @@ impl Router {
         let socket = self.sockets.get_mut::<udp::Socket<'_>>(self.names);
         while let Ok((data, sender)) = socket.recv() {
             if let Some(answer) = names::answer(data, self.address) {
-                socket.send_slice(&answer, sender.endpoint).unwrap();
+                socket.send_slice(&answer, sender).unwrap();
             }
         }
     }
@@ -318,6 +334,9 @@ impl Router {
             return false;
         };
         let data = data.to_vec();
+        if !self.has_v4 {
+            return true;
+        }
         let packet = DhcpPacket::new_checked(&data[..]).unwrap();
         let request = DhcpRepr::parse(&packet).unwrap();
         let message_type = match request.message_type {
