@@ -30,6 +30,8 @@ pub enum Error {
     Call(CallError),
     /// Il dispositivo non funziona come previsto.
     Device(nova_virtio::Error),
+    /// Il dispositivo non si può usare, per il motivo indicato.
+    Unusable(&'static str),
     /// Il dispositivo non ha risposto in tempo.
     TimedOut,
     /// Il gestore non ha seguito il protocollo.

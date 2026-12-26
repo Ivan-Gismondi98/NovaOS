@@ -66,7 +66,8 @@ L'isolamento resta spento, e il kernel lo segnala, se l'unità manca, se ce n'è
 | `kernel/nova-kernel`: `isolation.rs` | Attivazione dell'unità, memoria e interrupt concessi |
 | `kernel/nova-kernel`: `memory.rs` | Registri e memoria condivisa nei processi |
 | `userland/nova-rt`: `device.rs` | Funzioni per i driver |
-| `drivers/nova-virtio` | Registri e code dei dispositivi VirtIO, senza dipendere dal sistema |
+| `drivers/nova-registers` | Lettura e scrittura dei registri e della memoria condivisa |
+| `drivers/nova-virtio` | Disposizione dei registri e code dei dispositivi VirtIO, senza dipendere dal sistema |
 
 Regole per chi modifica il kernel:
 
@@ -80,6 +81,7 @@ Regole per chi modifica il kernel:
 |---|---|---|
 | Generatore di numeri casuali VirtIO 1.x (`1af4:1044`) | QEMU 8.2, macchina Q35 | Registri, interrupt, memoria condivisa e ripristino provati |
 | Disco VirtIO 1.x (`1af4:1042`) | QEMU 8.2, macchina Q35 | Lettura, scrittura, svuotamento, errori e sola lettura provati |
+| Disco NVMe (`1b36:0010`) | QEMU 8.2, macchina Q35 | Lettura, scrittura, svuotamento ed errori provati |
 
 Nessun altro dispositivo è stato provato.
 
