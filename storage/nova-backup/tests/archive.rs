@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use nova_backup::{
-    Archive, BLOCKS, COPIES, Check, CopyId, Error, Existing, HEADER, Kind, RecoveryKey, Report,
-    Restored, Source,
+    Archive, BLOCKS, COPIES, Check, CopyId, Error, Existing, HEADER, KEEP_FOR, Kind, RecoveryKey,
+    Report, Restored, Source,
 };
 
 const TIME: u64 = 1_800_000_000;
@@ -450,4 +450,26 @@ fn long_lists_are_split() {
         .restore(copy, Some(&last), &target, Existing::Keep)
         .unwrap();
     assert_eq!(restored.files, 1);
+}
+
+#[test]
+fn copies_expire_after_90_days_except_the_latest_complete_one() {
+    let mut test = Test::new();
+    let mut archive = test.create();
+    assert_eq!(archive.expired(u64::MAX).unwrap(), []);
+    let limit = KEEP_FOR.as_secs();
+    assert_eq!(limit, 90 * 86_400);
+    let [first, second, last] =
+        [0, 86_400, 2 * 86_400].map(|delay| test.back_up(&mut archive, TIME + delay).id);
+    assert_eq!(archive.expired(TIME + limit).unwrap(), []);
+    assert_eq!(archive.expired(TIME + limit + 1).unwrap(), [first]);
+    // L'orologio è tornato indietro: nessuna copia è vecchia.
+    assert_eq!(archive.expired(0).unwrap(), []);
+    // Dopo anni resta comunque l'ultima.
+    assert_eq!(archive.expired(u64::MAX).unwrap(), [first, second]);
+
+    // Se l'ultima è illeggibile si tiene la più recente tra le altre.
+    let damaged = test.path("disco/copie").join(COPIES).join(last.to_string());
+    fs::write(damaged, b"alterata").unwrap();
+    assert_eq!(archive.expired(u64::MAX).unwrap(), [first]);
 }
