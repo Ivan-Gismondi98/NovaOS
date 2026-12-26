@@ -103,6 +103,9 @@ pub mod themes {
         colors: Colors {
             bar: Color::rgba(201, 217, 251, 255),
             surface: Color::rgba(234, 237, 253, 255),
+            titlebar: Color::rgba(234, 237, 253, 255),
+            sidebar: Color::rgba(234, 237, 253, 255),
+            panel: Color::rgba(234, 237, 253, 255),
             surface_raised: Color::rgba(241, 242, 250, 255),
             field: Color::rgba(238, 239, 248, 255),
             selection: Color::rgba(183, 211, 253, 255),
@@ -127,6 +130,7 @@ pub mod themes {
             window: 0.9,
             panel: 0.86,
             bar: 0.86,
+            tint: 0.6,
         },
         shadows: Shadows {
             window: Shadow {
@@ -157,7 +161,10 @@ pub mod themes {
         quick_tile: QuickTile::CircleOutside,
         colors: Colors {
             bar: Color::rgba(0, 11, 26, 255),
-            surface: Color::rgba(9, 18, 32, 255),
+            surface: Color::rgba(9, 18, 38, 255),
+            titlebar: Color::rgba(42, 35, 56, 255),
+            sidebar: Color::rgba(1, 10, 25, 255),
+            panel: Color::rgba(4, 16, 31, 255),
             surface_raised: Color::rgba(23, 31, 56, 255),
             field: Color::rgba(21, 30, 51, 255),
             selection: Color::rgba(11, 47, 119, 255),
@@ -182,6 +189,7 @@ pub mod themes {
             window: 0.9,
             panel: 0.86,
             bar: 0.9,
+            tint: 0.6,
         },
         shadows: Shadows {
             window: Shadow {
@@ -213,6 +221,9 @@ pub mod themes {
         colors: Colors {
             bar: Color::rgba(6, 36, 83, 255),
             surface: Color::rgba(7, 27, 55, 255),
+            titlebar: Color::rgba(16, 48, 97, 255),
+            sidebar: Color::rgba(12, 31, 59, 255),
+            panel: Color::rgba(2, 15, 40, 255),
             surface_raised: Color::rgba(21, 38, 74, 255),
             field: Color::rgba(16, 38, 74, 255),
             selection: Color::rgba(12, 63, 126, 255),
@@ -237,6 +248,7 @@ pub mod themes {
             window: 0.9,
             panel: 0.9,
             bar: 0.88,
+            tint: 0.6,
         },
         shadows: Shadows {
             window: Shadow {

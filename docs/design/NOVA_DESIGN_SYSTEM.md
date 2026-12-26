@@ -84,6 +84,7 @@ I riferimenti scendono a circa 10 px per i testi minori. Il minimo proposto è 1
 | `material.window` | 0,69-0,87 | 0,90 | 24 |
 | `material.panel` | 0,62-0,77 | 0,86 (0,90 in Deep Blue) | 32 |
 | `material.bar` | non misurata | 0,86 Pure, 0,90 Cosmic, 0,88 Deep Blue | 24 |
+| `material.tint` | | 0,60 | 0 |
 | `material.solid` | | 1 | 0 |
 
 Le superfici sono più opache dei riferimenti. Con gli sfondi definitivi opacità più basse spostavano troppo i colori; inoltre a 0,78 dieci coppie di colori scendevano sotto la soglia di contrasto.
@@ -142,7 +143,7 @@ La richiesta colloca l'accessibilità al quattordicesimo posto, ma la specifica 
 
 ## 6. Tecnologie
 
-Verificate il 26 dicembre 2026 su crates.io e nei sorgenti pubblicati. **Nessuna è stata adottata.** Per renderer software e testo le prove e la proposta sono nel [confronto delle librerie](NOVA_GRAPHICS_LIBRARIES.md).
+Verificate il 26 dicembre 2026 su crates.io e nei sorgenti pubblicati. Per renderer software e testo sono state scelte `vello_cpu` e `parley`, per delega e da rivedere: prove e motivi sono nel [confronto delle librerie](NOVA_GRAPHICS_LIBRARIES.md).
 
 | Livello | Candidato | `no_std` | Licenza | Valutazione |
 |---|---|---|---|---|
@@ -165,4 +166,4 @@ Conseguenze:
 4. **Temi come dati**: i componenti leggono i token e non conoscono il tema attivo.
 5. **Niente HTML o motore web** per la shell: contraddirebbe il toolkit nativo.
 
-La scelta delle librerie si basa sul [confronto](NOVA_GRAPHICS_LIBRARIES.md) e attende l'approvazione. Il layout è scritto in `nova-ui-core` e non usa `taffy`.
+La scelta delle librerie si basa sul [confronto](NOVA_GRAPHICS_LIBRARIES.md). Il layout è scritto in `nova-ui-core` e non usa `taffy`.

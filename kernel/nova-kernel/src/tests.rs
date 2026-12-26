@@ -22,7 +22,7 @@ use crate::process::{self, Launch, Process};
 use crate::sync::{Mutex, Semaphore};
 use crate::threads::{self, Handle};
 use crate::wait::wait_for;
-use crate::{boot_data, heap, panic, time};
+use crate::{boot_data, boot_screen, heap, panic, time};
 
 #[path = "../../../userland/nova-test-program/src/behavior.rs"]
 mod behavior;
@@ -49,7 +49,10 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
     panic::exit_emulator_on_panic();
     match name {
         "avvio" => {}
-        "dati" => check_module(info),
+        "dati" => {
+            check_module(info);
+            check_boot_screen(info);
+        }
         "panic" => panic!("panic richiesto dalla prova"),
         "interruzione" => nova_hal::provoke(Fault::Breakpoint),
         "divisione" => expect_exception(Fault::DivideByZero),
@@ -98,6 +101,17 @@ fn check_module(info: &BootInfo<'_>) {
         module(info, "prova") == TEST_MODULE,
         "contenuto del modulo diverso da quello atteso"
     );
+}
+
+fn check_boot_screen(info: &BootInfo<'_>) {
+    let Ok(Some(screen)) = info.framebuffer() else {
+        panic!("schermo assente");
+    };
+    match boot_screen::wrong_pixels(&screen) {
+        Ok(0) => println!("Schermata di avvio verificata"),
+        Ok(wrong) => panic!("pixel diversi da quelli attesi: {wrong}"),
+        Err(error) => panic!("schermo non leggibile: {error:?}"),
+    }
 }
 
 fn module<'a>(info: &BootInfo<'a>, name: &str) -> &'a [u8] {

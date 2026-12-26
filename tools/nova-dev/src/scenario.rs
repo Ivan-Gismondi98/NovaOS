@@ -91,7 +91,7 @@ pub(crate) const ALL: &[Scenario] = &[
     DEFAULT,
     Scenario {
         name: "dati",
-        description: "il kernel riceve anche framebuffer e modulo",
+        description: "il kernel riceve anche un modulo e uno schermo, su cui mostra il logo",
         program: Program::Kernel,
         optional_data: true,
         programs: false,
@@ -105,6 +105,8 @@ pub(crate) const ALL: &[Scenario] = &[
             "ACPI: revisione",
             "Modulo: prova, 27 byte",
             "Moduli: 1",
+            "Schermata di avvio mostrata",
+            "Schermata di avvio verificata",
             KERNEL_FINISHED,
         ],
     },

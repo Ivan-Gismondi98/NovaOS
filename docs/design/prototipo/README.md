@@ -28,3 +28,13 @@
 ![Pure, testo al 200%](pure-200.jpg)
 
 Nella stessa cartella: `cosmic-200.jpg` e `deep-blue-200.jpg`.
+
+## Avvio
+
+[`avvio-qemu.png`](avvio-qemu.png) non viene dal prototipo: è lo schermo di QEMU dopo l'avvio del kernel di NOVA OS. Il simbolo sta in `kernel/nova-boot-screen/assets/simbolo.rgb`. Se il logo cambia, si rigenera da `graphics/`:
+
+```bash
+cargo run --release -p nova-ui-prototype -- logo-avvio ../kernel/nova-boot-screen/assets/simbolo.rgb
+```
+
+Una prova in `graphics/` segnala un'immagine non aggiornata.

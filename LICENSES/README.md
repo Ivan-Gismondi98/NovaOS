@@ -8,7 +8,7 @@ Non ancora scelta: vedere A-01 nel [registro delle decisioni](../docs/decisions/
 
 ## Componenti di terze parti inclusi o collegati
 
-`nova-dev`, `nova-hal`, `nova-abi`, `nova-acpi`, `nova-capability`, `nova-elf`, `nova-device-manager`, `nova-driver`, `nova-driver-manifest`, `nova-random-driver`, `nova-rt`, `nova-service-manager`, `nova-supervision`, `nova-test-program`, `nova-memory`, `nova-pci`, `nova-scheduler`, `nova-time`, `nova-virtio` e `nova-boot-protocol` non usano librerie esterne oltre a quelle standard di Rust. `linked_list_allocator` serve a `nova-kernel`, le altre dipendenze a `boot/nova-uefi-app`. Le versioni esatte e le impronte sono in `Cargo.lock`. La fonte è crates.io e nessun componente è stato modificato.
+`nova-dev`, `nova-hal`, `nova-abi`, `nova-acpi`, `nova-boot-screen`, `nova-capability`, `nova-elf`, `nova-device-manager`, `nova-driver`, `nova-driver-manifest`, `nova-random-driver`, `nova-rt`, `nova-service-manager`, `nova-supervision`, `nova-test-program`, `nova-memory`, `nova-pci`, `nova-scheduler`, `nova-time`, `nova-virtio` e `nova-boot-protocol` non usano librerie esterne oltre a quelle standard di Rust. `linked_list_allocator` serve a `nova-kernel`, le altre dipendenze a `boot/nova-uefi-app`. Le versioni esatte e le impronte sono in `Cargo.lock`. La fonte è crates.io e nessun componente è stato modificato.
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
 |---|---|---|---|---|---|---|
@@ -44,7 +44,7 @@ Le strutture in `kernel/nova-kernel/src/limine.rs` seguono la specifica del prot
 
 ### Grafica
 
-`nova-theme`, `nova-ui-core` e `nova-wallpaper` non usano librerie esterne. Il prototipo in `graphics/prototype` confronta librerie non adottate: l'elenco completo, con le dipendenze transitive, è in [prototipo-grafico.md](prototipo-grafico.md). Tutte ammettono una licenza permissiva; dove è offerta anche la GPL si sceglie Apache-2.0.
+`nova-theme`, `nova-ui-core` e `nova-wallpaper` non usano librerie esterne. Il prototipo in `graphics/prototype` usa librerie adottate solo per il prototipo: l'elenco completo, con le dipendenze transitive, è in [prototipo-grafico.md](prototipo-grafico.md). Tutte ammettono una licenza permissiva; dove è offerta anche la GPL si sceglie Apache-2.0.
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
 |---|---|---|---|---|---|---|

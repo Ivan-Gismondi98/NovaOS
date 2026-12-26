@@ -3,8 +3,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use nova_theme::{
-    Appearance, DockPlacement, Materials, MinuteOfDay, Preferences, ResolvedTheme, TextScale,
-    TextStyle, themes,
+    Appearance, DockPlacement, MinuteOfDay, Preferences, ResolvedTheme, TextScale, TextStyle,
+    themes,
 };
 
 use crate::*;
@@ -383,7 +383,7 @@ fn solid_materials_never_request_a_blur() {
         reduced_transparency: true,
         ..Preferences::default()
     });
-    assert_eq!(solid.theme.materials, Materials::SOLID);
+    assert_eq!(solid.theme.materials, solid.theme.materials.solid());
     assert_eq!(blurs(&solid), 0);
 }
 

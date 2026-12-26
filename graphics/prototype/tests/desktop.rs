@@ -12,6 +12,7 @@ use nova_ui_core::{Action, Frame, Interaction, Key, Rect, UiEvent, WidgetId};
 use nova_ui_prototype::desktop::*;
 use nova_ui_prototype::engine::{Engine, Target};
 use nova_ui_prototype::icons::IconStore;
+use nova_ui_prototype::retained::Retained;
 use nova_ui_prototype::skia::SkiaEngine;
 use nova_ui_prototype::vello::VelloEngine;
 use tiny_skia::Pixmap;
@@ -233,6 +234,7 @@ fn draw(theme: &Theme, engine: &mut dyn Engine) -> Pixmap {
     let target = Target {
         frame: &mut pixmap,
         scale: 1.0,
+        origin: (0, 0),
     };
     engine.render(&scene, target, &mut icons).unwrap();
     pixmap
@@ -292,5 +294,60 @@ fn screens_match_the_references() {
             "{}: {mean} {different}",
             theme.name
         );
+    }
+}
+
+#[test]
+fn partial_redraws_match_full_ones() {
+    let engines: [Box<dyn Engine>; 2] = [
+        Box::new(VelloEngine::new(true)),
+        Box::new(SkiaEngine::new()),
+    ];
+    for mut engine in engines {
+        let theme = &themes::COSMIC;
+        let mut desktop = Desktop::new(theme.id, sample()).unwrap();
+        let mut icons = IconStore::new(theme.folder);
+        let mut interaction = Interaction::default();
+        let mut retained = Retained::new(backdrop(theme), 1.0);
+        let tile = frame(&desktop, engine.as_ref()).rect(DARK).unwrap();
+        let steps: [(&str, UiEvent); 5] = [
+            ("avvio", UiEvent::PointerMoved(Rect::default().center())),
+            ("puntatore", UiEvent::PointerMoved(tile.center())),
+            ("focus", UiEvent::KeyPressed(Key::Tab)),
+            ("menu", UiEvent::KeyPressed(Key::Enter)),
+            ("chiusura", UiEvent::KeyPressed(Key::Escape)),
+        ];
+        for (step, event) in steps {
+            let before = frame(&desktop, engine.as_ref());
+            if let Some(action) = interaction.handle(&before, event) {
+                desktop.apply(action).unwrap();
+            }
+            let after = frame(&desktop, engine.as_ref());
+            interaction.sync(&after);
+            // Il fondo cambia insieme al menu: il vetro sopra deve seguirlo.
+            let scene = after.paint(&interaction);
+            let mut full = backdrop(theme);
+            let target = Target {
+                frame: &mut full,
+                scale: 1.0,
+                origin: (0, 0),
+            };
+            engine.render(&scene, target, &mut icons).unwrap();
+            let areas = retained.update(scene, engine.as_mut(), &mut icons).unwrap();
+            if step != "avvio" {
+                let pixels: u32 = areas.iter().map(|area| area.width * area.height).sum();
+                assert!(pixels > 0 && pixels < 1536 * 864 / 5, "{step}: {areas:?}");
+            }
+            // Un contorno curvo può arrotondarsi diversamente in qualche pixel isolato.
+            let pairs = full.data().iter().zip(retained.frame().data());
+            let gaps: Vec<u8> = pairs.map(|(a, b)| a.abs_diff(*b)).collect();
+            let evident = gaps.iter().filter(|gap| **gap > 2).count();
+            let widest = gaps.iter().max().unwrap();
+            assert!(
+                evident <= 8 && *widest <= 16,
+                "{} {step}: {evident} {widest}",
+                engine.name()
+            );
+        }
     }
 }

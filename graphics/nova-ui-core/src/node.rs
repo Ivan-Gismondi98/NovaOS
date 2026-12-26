@@ -68,6 +68,9 @@ pub enum Surface {
     Bar,
     Dock,
     Card,
+    /// Fasce di una finestra, a filo dei suoi bordi.
+    TitleBar,
+    Sidebar,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

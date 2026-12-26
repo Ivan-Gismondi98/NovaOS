@@ -30,9 +30,42 @@
         "components": [
           0.0353,
           0.0706,
-          0.1255
+          0.149
         ],
-        "hex": "#091220"
+        "hex": "#091226"
+      }
+    },
+    "titlebar": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.1647,
+          0.1373,
+          0.2196
+        ],
+        "hex": "#2a2338"
+      }
+    },
+    "sidebar": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0039,
+          0.0392,
+          0.098
+        ],
+        "hex": "#010a19"
+      }
+    },
+    "panel": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0157,
+          0.0627,
+          0.1216
+        ],
+        "hex": "#04101f"
       }
     },
     "surface-raised": {
@@ -236,6 +269,9 @@
     },
     "bar": {
       "$value": 0.9
+    },
+    "tint": {
+      "$value": 0.6
     },
     "solid": {
       "$value": 1

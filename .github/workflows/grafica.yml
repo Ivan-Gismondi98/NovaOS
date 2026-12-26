@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - graphics/**
+      - kernel/nova-boot-screen/assets/**
       - docs/design/**
       - scripts/design/**
       - LICENSES/prototipo-grafico.md

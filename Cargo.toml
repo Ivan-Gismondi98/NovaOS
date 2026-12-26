@@ -10,6 +10,7 @@ members = [
     "drivers/nova-virtio",
     "kernel/nova-abi",
     "kernel/nova-acpi",
+    "kernel/nova-boot-screen",
     "kernel/nova-capability",
     "kernel/nova-elf",
     "kernel/nova-hal",

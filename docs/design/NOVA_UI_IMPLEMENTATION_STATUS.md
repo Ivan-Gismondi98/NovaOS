@@ -8,12 +8,12 @@ Aggiornato il 26 dicembre 2026.
 |---|---|---|---|---|
 | Riferimenti visivi | Sì | Archiviati | Conversione verificata | |
 | Token e temi | Sì, file JSON | Libreria `nova-theme` | 10 prove, contrasto anche dietro al vetro | Servizio di sistema, salvataggio |
-| Logo | Sì, master SVG | Solo esportazioni | Esportazione ripetibile, leggibilità a 16 px | Uso all'avvio |
+| Logo | Sì, master SVG | Esportazioni, schermata di avvio del kernel | Esportazione ripetibile, leggibilità a 16 px, pixel riletti in QEMU | Prova su hardware reale |
 | Icone | 101 disegni | Usate dal prototipo | Esame visivo | Conversione in fase di build |
 | Mockup | Tre temi | Solo immagini | Contenuti nei bordi a quattro formati | Pannelli secondari del launcher |
 | Sfondi | Tre, originali | Generatore in Rust | Esame visivo, contrasto | Approvazione visiva, altri formati |
 | Componenti | Primo insieme | Libreria `nova-ui-core` | 15 prove: disposizione, tastiera, puntatore, semantica | Scorrimento, schede, selezione multipla, animazioni |
-| Renderer | Due candidati | **Solo prototipo su Linux** | 10 prove, immagini di riferimento, tempi | Scelta G-07, ridisegno parziale |
+| Renderer | Sì, `vello_cpu` e `parley` | **Solo prototipo su Linux** | 11 prove, immagini di riferimento, tempi, ridisegno parziale | Più thread, movimento fluido in 4K |
 | Finestre, compositor | Struttura | No | No | Tutto |
 | Shell e applicazioni | Struttura | **Solo dimostrazione su Linux** | Cartelle reali in sola lettura | Tutto, su NOVA OS |
 
@@ -29,9 +29,10 @@ Le tappe hanno la sigla G per non confonderle con le Fasi della specifica. Il 26
 
 - **G1:** completata.
 - **G2:** completata, logo approvato. Le icone semplificate sono state aggiunte dopo.
-- **G3:** completata, mockup approvati. Gli sfondi definitivi attendono l'approvazione visiva.
+- **G3:** completata, mockup approvati. Gli sfondi definitivi sono stati adottati per delega.
 - **G4:** completata come libreria.
-- **G5:** prototipo completato su Linux; resta la scelta delle librerie (G-07).
+- **G5:** prototipo completato su Linux; librerie scelte per delega (G-07).
+- **G6:** completata in QEMU a 1280×800. Il kernel mostra il simbolo su sfondo scuro appena controlla la memoria e la prova `dati` rilegge i pixel. L'immagine resta fissa: non indica un avanzamento, perché il kernel non ne misura uno. La memoria video è scritta senza cache, quindi su schermi 4K reali il disegno può essere lento: la modalità *write-combining* spetta alla Fase 12.
 
 | Tappa | Risultato | Verifica | Prerequisito |
 |---|---|---|---|
@@ -40,7 +41,7 @@ Le tappe hanno la sigla G per non confonderle con le Fasi della specifica. Il 26
 | **G3** Mockup | Desktop statico nei tre temi, a 1366×768, 1920×1080 e 3840×2160 | Confronto affiancato, testo al 200% | G1, G2 |
 | **G4** `nova-theme` | Crate `no_std` con token tipizzati e cambio di tema | Test unitari sul computer di sviluppo | G1; autorizzazione al codice |
 | **G5** Renderer e componenti | Prototipo software con finestre, pulsanti, menu e campi | Immagini di confronto, misure, albero semantico | G4; ADR sulle librerie |
-| **G6** Logo all'avvio | Simbolo sul framebuffer in QEMU | Cattura automatica dello schermo | Fase 2 |
+| **G6** Logo all'avvio | Simbolo sul framebuffer in QEMU | Confronto automatico di ogni pixel | Fase 2 |
 | **G7** Finestre reali | Superfici isolate, compositor, focus | Arresto di un'applicazione senza effetti sulle altre | Fase 12 |
 | **G8** Shell | Barra, dock, launcher | Test in QEMU nei tre temi | Fase 13 |
 | **G9** File Manager | Operazioni reali su volumi di prova | Integrità, permessi, errori | Fasi 8, 9 e 13 |
@@ -66,10 +67,10 @@ Colore misurato in otto punti per tema, sulle superfici corrispondenti, dopo il 
 | Tema | Entro la soglia di 3 | Differenza massima | Punti oltre la soglia |
 |---|---|---|---|
 | Pure | 8 su 8 | 2,7 | Nessuno |
-| Cosmic | 5 su 8 | 5,0 | Titolo, barra laterale, scheda |
-| Deep Blue | 5 su 8 | 5,5 | Titolo, Controlli Rapidi, launcher |
+| Cosmic | 8 su 8 | 2,8 | Nessuno |
+| Deep Blue | 8 su 8 | 2,4 | Nessuno |
 
-Prima del ritocco i punti entro la soglia erano 12 su 24, ora sono 18. **La soglia non è ancora rispettata ovunque:** nei riferimenti scuri barra del titolo, pannelli e contenuto hanno tinte diverse, mentre i temi usano un solo colore di superficie. Per arrivare a 24 servirebbero colori distinti per titolo e pannelli. Le posizioni sono state confrontate a vista: la tolleranza di 2 px non è ancora verificata con uno strumento.
+Con gli sfondi definitivi e i token iniziali i punti entro la soglia erano 12 su 24. Hanno contribuito opacità più alte e colori distinti per titolo, barra laterale e pannelli. La misura vale per i mockup e per i punti scelti, non per ogni pixel. Le posizioni sono state confrontate a vista: la tolleranza di 2 px non è ancora verificata con uno strumento.
 
 Una corrispondenza pixel per pixel non è un obiettivo: le tre immagini divergono già fra loro.
 
@@ -83,10 +84,10 @@ Una corrispondenza pixel per pixel non è un obiettivo: le tre immagini divergon
 | G-04 | Modalità chiara e scura | Un tema chiaro e uno scuro scelti dall'utente |
 | G-05 | Dock e temi | Impostazione indipendente, suggerita dal tema |
 | G-06 | Motto | Nessuno finché non viene scelto |
-| G-07 | Librerie grafiche | **Da scegliere:** [confronto](NOVA_GRAPHICS_LIBRARIES.md) con proposta `vello_cpu` e `parley` |
+| G-07 | Librerie grafiche | `vello_cpu` e `parley`, per delega: [confronto](NOVA_GRAPHICS_LIBRARIES.md) |
 | G-08 | Aggiornamento della specifica | [REV14](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV14.md), nuovo file; la REV13 resta invariata |
 
-Con l'approvazione del piano sono approvate le voci da G-01 a G-06. G-07 resta aperta.
+Con l'approvazione del piano sono approvate le voci da G-01 a G-06. G-07 è stata scelta per delega e resta da rivedere, come l'aspetto degli sfondi.
 
 ## 6. Prove da fare su GhismoPC
 

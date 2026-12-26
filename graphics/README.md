@@ -6,7 +6,7 @@ Codice della grafica, separato dal kernel: questo workspace ha un proprio `Cargo
 |---|---|---|
 | `nova-theme` | Token tipizzati, preferenze, cambio di tema, verifica del contrasto | Nessuna, `no_std` |
 | `nova-ui-core` | Componenti, disposizione, input, scena da disegnare, albero semantico | Nessuna, `no_std` con `alloc` |
-| `prototype` | Renderer di prova su Linux, con due gruppi di librerie | Sì, nessuna adottata |
+| `prototype` | Renderer di prova su Linux, con due gruppi di librerie | Sì, solo qui |
 | `tools/nova-wallpaper` | Generatore degli sfondi | Nessuna |
 
 **Nulla di questo codice gira su NOVA OS.** Il collegamento al sistema richiede compositor, IPC e driver video (Fase 12). Il prototipo non apre finestre: riceve eventi dalle prove e scrive immagini.
