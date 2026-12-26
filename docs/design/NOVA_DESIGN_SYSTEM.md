@@ -81,12 +81,12 @@ I riferimenti scendono a circa 10 px per i testi minori. Il minimo proposto è 1
 
 | Token | Opacità stimata nei riferimenti | Valore | Sfocatura |
 |---|---|---|---|
-| `material.window` | 0,69-0,87 | 0,86 (0,84 in Deep Blue) | 24 |
-| `material.panel` | 0,62-0,77 | 0,84 | 32 |
-| `material.bar` | non misurata | 0,80 | 24 |
+| `material.window` | 0,69-0,87 | 0,90 | 24 |
+| `material.panel` | 0,62-0,77 | 0,86 (0,90 in Deep Blue) | 32 |
+| `material.bar` | non misurata | 0,86 Pure, 0,90 Cosmic, 0,88 Deep Blue | 24 |
 | `material.solid` | | 1 | 0 |
 
-I pannelli sono più opachi dei riferimenti: a 0,78 dieci coppie di colori scendevano sotto la soglia di contrasto.
+Le superfici sono più opache dei riferimenti. Con gli sfondi definitivi opacità più basse spostavano troppo i colori; inoltre a 0,78 dieci coppie di colori scendevano sotto la soglia di contrasto.
 
 `material.solid` è obbligatorio: sostituisce gli altri quando manca l'accelerazione grafica, quando l'utente disattiva le trasparenze e con il contrasto elevato.
 
@@ -120,6 +120,16 @@ Curva di entrata `cubic-bezier(0.2, 0, 0, 1)`, di uscita `cubic-bezier(0.4, 0, 1
 
 I controlli legati a un servizio hanno inoltre: **attivo**, **inattivo**, **in corso**, **errore**, **non disponibile**. L'ultimo spiega il motivo e non mostra mai un valore inventato.
 
+### Scelte fatte nel codice
+
+Da rivedere con Il Señor; si cambiano senza conseguenze sull'architettura.
+
+- Le icone crescono della metà rispetto al testo: con il testo al 200% arrivano al 150%.
+- Un controllo non disponibile riceve comunque il focus, così se ne può leggere il motivo. Al posto del valore mostra "n/d".
+- Le frecce spostano il focus in menu, navigazione, griglie e dock; Tab passa da un controllo all'altro.
+- Un menu si chiude premendo fuori, un dialogo solo con una scelta o con Esc.
+- Il primo clic su una cartella la seleziona, il secondo la apre.
+
 ## 5. Accessibilità
 
 - Contrasto minimo 4,5:1 per il testo e 3:1 per i controlli, verificato anche sul fondo più sfavorevole dietro al vetro.
@@ -132,7 +142,7 @@ La richiesta colloca l'accessibilità al quattordicesimo posto, ma la specifica 
 
 ## 6. Tecnologie
 
-Verificate il 26 dicembre 2026 su crates.io e nei sorgenti pubblicati. **Nessuna è stata adottata.**
+Verificate il 26 dicembre 2026 su crates.io e nei sorgenti pubblicati. **Nessuna è stata adottata.** Per renderer software e testo le prove e la proposta sono nel [confronto delle librerie](NOVA_GRAPHICS_LIBRARIES.md).
 
 | Livello | Candidato | `no_std` | Licenza | Valutazione |
 |---|---|---|---|---|
@@ -155,4 +165,4 @@ Conseguenze:
 4. **Temi come dati**: i componenti leggono i token e non conoscono il tema attivo.
 5. **Niente HTML o motore web** per la shell: contraddirebbe il toolkit nativo.
 
-La scelta delle librerie richiede un ADR con prototipi e misure.
+La scelta delle librerie si basa sul [confronto](NOVA_GRAPHICS_LIBRARIES.md) e attende l'approvazione. Il layout è scritto in `nova-ui-core` e non usa `taffy`.

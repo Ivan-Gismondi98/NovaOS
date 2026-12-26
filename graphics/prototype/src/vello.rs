@@ -1,0 +1,351 @@
+//! Candidato A: vello_cpu per il disegno, parley per il testo.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Instant;
+
+use nova_theme::{Color, TextStyle};
+use nova_ui_core::{Command, Paint, Rect, Scene, TextMeasurer};
+use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
+use parley::{
+    FontContext, FontFamily, FontWeight, FontWidth, Layout, LayoutContext, LineHeight,
+    PositionedLayoutItem, StyleProperty,
+};
+use vello_cpu::color::{AlphaColor, Srgb};
+use vello_cpu::kurbo::{Affine, BezPath, RoundedRect, Shape, Stroke};
+use vello_cpu::peniko::{Fill, Gradient, ImageAlphaType, ImageSampler};
+use vello_cpu::{
+    Glyph, Image, ImageSource, Level, PixelMetadata, PixmapMut, RasterizerSettings, RenderContext,
+    RenderSettings, Resources, TargetInit,
+};
+
+use crate::blur;
+use crate::engine::{Engine, Target, Timing, UI_WIDTH, icon_place, pixel_area};
+use crate::icons::IconStore;
+
+const FONT: &[u8] = include_bytes!("../assets/NotoSans-latin.ttf");
+const FAMILY: &str = "Noto Sans";
+
+/// Testo, corpo in centesimi di pixel fisico, interlinea e peso.
+type TextKey = (String, u32, u32, u16);
+
+struct TextState {
+    fonts: FontContext,
+    layouts: LayoutContext<()>,
+    cache: HashMap<TextKey, Rc<Layout<()>>>,
+}
+
+pub struct VelloEngine {
+    text: RefCell<TextState>,
+    context: RenderContext,
+    resources: Resources,
+    settings: RenderSettings,
+}
+
+impl VelloEngine {
+    /// `portable` rinuncia alle istruzioni vettoriali, per risultati uguali su ogni CPU.
+    pub fn new(portable: bool) -> Self {
+        let mut collection = Collection::new(CollectionOptions {
+            shared: false,
+            system_fonts: false,
+        });
+        collection.register_fonts(Blob::new(Arc::new(FONT)), None);
+        let settings = RenderSettings {
+            level: if portable {
+                Level::baseline()
+            } else {
+                Level::new()
+            },
+            num_threads: 0,
+        };
+        Self {
+            text: RefCell::new(TextState {
+                fonts: FontContext {
+                    collection,
+                    source_cache: SourceCache::default(),
+                },
+                layouts: LayoutContext::new(),
+                cache: HashMap::new(),
+            }),
+            context: RenderContext::new_with(1, 1, settings),
+            resources: Resources::new(),
+            settings,
+        }
+    }
+
+    fn layout(&self, text: &str, style: TextStyle, scale: f32) -> Rc<Layout<()>> {
+        let key = (
+            text.to_owned(),
+            (style.size * scale * 100.0) as u32,
+            (style.line_height * scale * 100.0) as u32,
+            style.weight,
+        );
+        let state = &mut *self.text.borrow_mut();
+        let TextState {
+            fonts,
+            layouts,
+            cache,
+        } = state;
+        Rc::clone(cache.entry(key).or_insert_with(|| {
+            let mut builder = layouts.ranged_builder(fonts, text, scale, false);
+            builder.push_default(StyleProperty::FontFamily(FontFamily::named(FAMILY)));
+            builder.push_default(StyleProperty::FontSize(style.size));
+            builder.push_default(StyleProperty::FontWidth(FontWidth::from_percentage(
+                UI_WIDTH,
+            )));
+            builder.push_default(StyleProperty::FontWeight(FontWeight::new(f32::from(
+                style.weight,
+            ))));
+            builder.push_default(StyleProperty::LineHeight(LineHeight::Absolute(
+                style.line_height,
+            )));
+            let mut layout = builder.build(text);
+            layout.break_all_lines(None);
+            Rc::new(layout)
+        }))
+    }
+
+    /// Disegna quanto accumulato e svuota il contesto.
+    fn flush(&mut self, target: &mut Target<'_>) -> Result<(), String> {
+        let (width, height) = (self.context.width(), self.context.height());
+        let pixmap = PixmapMut::new(width, height, target.frame.data_mut())
+            .ok_or("dimensioni del frame non valide")?;
+        let settings = RasterizerSettings {
+            target_init: TargetInit::SrcOver,
+            ..RasterizerSettings::default()
+        };
+        self.context
+            .render_with(pixmap, &mut self.resources, settings);
+        self.context.reset();
+        Ok(())
+    }
+
+    fn draw_text(
+        &mut self,
+        text: &str,
+        x: f32,
+        y: f32,
+        style: TextStyle,
+        color: Color,
+        scale: f32,
+    ) -> Result<(), String> {
+        let layout = self.layout(text, style, scale);
+        self.context.set_paint(convert(color));
+        for line in layout.lines() {
+            for item in line.items() {
+                let PositionedLayoutItem::GlyphRun(run) = item else {
+                    continue;
+                };
+                let baseline = (y * scale + run.baseline()).round();
+                let glyphs = run.positioned_glyphs().map(|glyph| Glyph {
+                    id: glyph.id,
+                    x: x * scale + glyph.x,
+                    y: baseline + glyph.y - run.baseline(),
+                });
+                let shaped = run.run();
+                let coords: Vec<i16> = shaped
+                    .normalized_coords()
+                    .iter()
+                    .map(|coord| coord.to_bits())
+                    .collect();
+                self.context
+                    .glyph_run(&mut self.resources, shaped.font())
+                    .font_size(shaped.font_size())
+                    .normalized_coords(&coords)
+                    .hint(false)
+                    .fill_glyphs(glyphs)
+                    .map_err(|error| format!("testo {text:?} non disegnato: {error:?}"))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn draw_image(
+        &mut self,
+        data: Vec<u8>,
+        width: u16,
+        height: u16,
+        x: f32,
+        y: f32,
+        path: &BezPath,
+    ) {
+        let pixmap = vello_cpu::Pixmap::from_parts(
+            data,
+            width,
+            height,
+            PixelMetadata {
+                alpha_type: ImageAlphaType::AlphaPremultiplied,
+                may_have_transparency: true,
+            },
+        );
+        self.context.set_paint(Image {
+            image: ImageSource::Pixmap(Arc::new(pixmap)),
+            sampler: ImageSampler::default(),
+        });
+        self.context
+            .set_paint_transform(Affine::translate((f64::from(x), f64::from(y))));
+        self.context.fill_path(path);
+        self.context.reset_paint_transform();
+    }
+}
+
+fn convert(color: Color) -> AlphaColor<Srgb> {
+    AlphaColor::from_rgba8(color.r, color.g, color.b, color.a)
+}
+
+fn physical(rect: Rect, scale: f32) -> vello_cpu::kurbo::Rect {
+    let scaled = |value: f32| f64::from(value * scale);
+    vello_cpu::kurbo::Rect::new(
+        scaled(rect.x),
+        scaled(rect.y),
+        scaled(rect.right()),
+        scaled(rect.bottom()),
+    )
+}
+
+fn rounded(rect: Rect, radius: f32, scale: f32) -> BezPath {
+    RoundedRect::from_rect(physical(rect, scale), f64::from(radius * scale)).to_path(0.05)
+}
+
+impl TextMeasurer for VelloEngine {
+    fn width(&self, text: &str, style: TextStyle) -> f32 {
+        // `full_width` comprende gli spazi finali, che contano per il cursore.
+        self.layout(text, style, 1.0).full_width()
+    }
+}
+
+impl Engine for VelloEngine {
+    fn name(&self) -> &'static str {
+        "vello_cpu + parley"
+    }
+
+    fn render(
+        &mut self,
+        scene: &Scene,
+        mut target: Target<'_>,
+        icons: &mut IconStore,
+    ) -> Result<Timing, String> {
+        let size = |value: u32| u16::try_from(value).map_err(|_| "frame troppo grande");
+        let (width, height) = (size(target.frame.width())?, size(target.frame.height())?);
+        if (self.context.width(), self.context.height()) != (width, height) {
+            self.context = RenderContext::new_with(width, height, self.settings);
+        }
+        let scale = target.scale;
+        let mut timing = Timing::default();
+        for command in &scene.commands {
+            match command {
+                Command::Shadow {
+                    rect,
+                    radius,
+                    shadow,
+                } => {
+                    let sigma = shadow.blur * scale / 2.0;
+                    let outer = Rect {
+                        x: rect.x + shadow.offset_x,
+                        y: rect.y + shadow.offset_y,
+                        ..*rect
+                    }
+                    .inset(-shadow.spread);
+                    // Regola pari-dispari: resta visibile solo l'esterno del rettangolo.
+                    let mut visible = outer.inset(-shadow.blur * 1.5);
+                    visible = Rect::new(visible.x, visible.y, visible.width, visible.height);
+                    let mut path = physical(visible, scale).to_path(0.1);
+                    path.extend(rounded(*rect, *radius, scale));
+                    self.context.set_paint(convert(shadow.color));
+                    self.context.set_fill_rule(Fill::EvenOdd);
+                    self.context.fill_blurred_rounded_rect_in(
+                        &path,
+                        &physical(outer, scale),
+                        radius * scale,
+                        sigma,
+                        false,
+                    );
+                    self.context.set_fill_rule(Fill::NonZero);
+                }
+                Command::Backdrop { rect, radius, blur } => {
+                    self.flush(&mut target)?;
+                    let Some((x, y, width, height)) = pixel_area(*rect, scale, target.frame) else {
+                        continue;
+                    };
+                    let started = Instant::now();
+                    let data = blur::backdrop(target.frame, x, y, width, height, blur * scale);
+                    timing.blur += started.elapsed();
+                    let path = rounded(*rect, *radius, scale);
+                    self.draw_image(data, width as u16, height as u16, x as f32, y as f32, &path);
+                }
+                Command::Fill {
+                    rect,
+                    radius,
+                    paint,
+                } => {
+                    match paint {
+                        Paint::Solid(color) => self.context.set_paint(convert(*color)),
+                        Paint::Horizontal(left, right) => {
+                            let area = physical(*rect, scale);
+                            let gradient =
+                                Gradient::new_linear((area.x0, area.y0), (area.x1, area.y0))
+                                    .with_stops([convert(*left), convert(*right)]);
+                            self.context.set_paint(gradient);
+                        }
+                    }
+                    if *radius > 0.0 {
+                        self.context.fill_path(&rounded(*rect, *radius, scale));
+                    } else {
+                        self.context.fill_rect(&physical(*rect, scale));
+                    }
+                }
+                Command::Stroke {
+                    rect,
+                    radius,
+                    width,
+                    color,
+                } => {
+                    self.context.set_paint(convert(*color));
+                    self.context
+                        .set_stroke(Stroke::new(f64::from(width * scale)));
+                    let half = width / 2.0;
+                    let path = rounded(rect.inset(half), (radius - half).max(0.0), scale);
+                    self.context.stroke_path(&path);
+                }
+                Command::Icon { name, rect, color } => {
+                    let (x, y, size) = icon_place(*rect, scale);
+                    let icon = icons.get(name, size, *color)?;
+                    let area = vello_cpu::kurbo::Rect::from_origin_size(
+                        (f64::from(x), f64::from(y)),
+                        (f64::from(size), f64::from(size)),
+                    );
+                    let data = icon.data().to_vec();
+                    self.draw_image(data, size as u16, size as u16, x, y, &area.to_path(0.1));
+                }
+                Command::Text {
+                    text,
+                    x,
+                    y,
+                    style,
+                    color,
+                } => self.draw_text(text, *x, *y, *style, *color, scale)?,
+                Command::CenteredText {
+                    text,
+                    rect,
+                    style,
+                    color,
+                } => {
+                    let x = rect.x + (rect.width - self.width(text, *style)) / 2.0;
+                    self.draw_text(text, x, rect.y, *style, *color, scale)?;
+                }
+                Command::PushClip { rect, radius } => {
+                    if *radius > 0.0 {
+                        self.context.push_clip_path(&rounded(*rect, *radius, scale));
+                    } else {
+                        self.context.push_clip_rect(&physical(*rect, scale));
+                    }
+                }
+                Command::PopClip => self.context.pop_clip(),
+            }
+        }
+        self.flush(&mut target)?;
+        Ok(timing)
+    }
+}

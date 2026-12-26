@@ -1,0 +1,648 @@
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use nova_theme::{QuickTile, ResolvedTheme, TextStyle, base};
+
+use crate::node::{Direction, Kind};
+use crate::text::{fit, wrap};
+use crate::{
+    Align, Availability, Layer, Length, Modality, Node, Point, Rect, Surface, TextMeasurer,
+    TextRole, WidgetId,
+};
+
+pub(crate) const ICON: f32 = 16.0;
+pub(crate) const SWITCH_WIDTH: f32 = 40.0;
+pub(crate) const SWITCH_HEIGHT: f32 = 22.0;
+pub(crate) const TILE_ICON: f32 = 20.0;
+const TILE_FACE_HEIGHT: f32 = 36.0;
+const TILE_FACE_WIDTH: f32 = 72.0;
+const TILE_CIRCLE: f32 = 40.0;
+/// Righe al massimo per il nome di un elemento della griglia.
+const GRID_LINES: usize = 2;
+
+/// Componente già collocato.
+#[derive(Clone, Debug)]
+pub(crate) struct Element {
+    pub(crate) id: Option<WidgetId>,
+    pub(crate) kind: Kind,
+    pub(crate) surface: Surface,
+    pub(crate) rect: Rect,
+    /// Testo principale, già diviso o accorciato.
+    pub(crate) lines: Vec<String>,
+    /// Testo di stato o di errore sotto a quello principale.
+    pub(crate) status: Vec<String>,
+    /// Distanza del cursore dall'inizio del testo, per i campi.
+    pub(crate) caret: f32,
+    pub(crate) disabled: bool,
+    pub(crate) availability: Availability,
+    pub(crate) parent: Option<usize>,
+    pub(crate) layer: usize,
+}
+
+impl Element {
+    /// Un controllo non disponibile riceve comunque il focus, così se ne può leggere il motivo.
+    pub(crate) fn is_focusable(&self) -> bool {
+        self.id.is_some() && !self.disabled
+    }
+
+    pub(crate) fn accepts_input(&self) -> bool {
+        self.is_focusable() && self.availability.accepts_input()
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct PlacedLayer {
+    pub(crate) id: WidgetId,
+    pub(crate) name: String,
+    pub(crate) rect: Rect,
+    pub(crate) modality: Modality,
+    pub(crate) active: bool,
+}
+
+/// Difetto di una schermata, da correggere prima di mostrarla.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Problem {
+    DuplicateId(WidgetId),
+    MissingName(WidgetId),
+    /// Area attiva più piccola del minimo.
+    SmallTarget(WidgetId, Rect),
+    /// Contenuto fuori dal proprio livello.
+    Overflow(WidgetId, Rect),
+}
+
+/// Schermata disposta: è la base comune di disegno, input e semantica, che quindi non
+/// possono divergere.
+#[derive(Clone, Debug)]
+pub struct Frame {
+    pub(crate) theme: ResolvedTheme,
+    pub(crate) elements: Vec<Element>,
+    pub(crate) layers: Vec<PlacedLayer>,
+}
+
+impl Frame {
+    pub fn new(theme: &ResolvedTheme, layers: Vec<Layer>, measurer: &dyn TextMeasurer) -> Self {
+        let metrics = Metrics { theme, measurer };
+        let mut elements = Vec::new();
+        let mut placed = Vec::new();
+        for (index, layer) in layers.into_iter().enumerate() {
+            let mut rect = layer.rect;
+            if rect.height <= 0.0 {
+                rect.height = metrics.height(&layer.root, rect.width);
+            }
+            metrics.place(&layer.root, rect, None, index, &mut elements);
+            placed.push(PlacedLayer {
+                id: layer.id,
+                name: layer.name,
+                rect,
+                modality: layer.modality,
+                active: layer.active,
+            });
+        }
+        Self {
+            theme: *theme,
+            elements,
+            layers: placed,
+        }
+    }
+
+    /// Posizione di un componente o di un livello.
+    pub fn rect(&self, id: WidgetId) -> Option<Rect> {
+        self.find(id)
+            .map(|element| element.rect)
+            .or_else(|| self.layers.iter().find(|l| l.id == id).map(|l| l.rect))
+    }
+
+    /// Controlla nomi, aree attive, identificatori e contenuti fuori dal livello.
+    pub fn problems(&self) -> Vec<Problem> {
+        let mut problems = Vec::new();
+        for (index, element) in self.elements.iter().enumerate() {
+            let layer = &self.layers[element.layer];
+            let (outer, inner) = (layer.rect, element.rect);
+            let tolerance = 0.5;
+            if inner.x < outer.x - tolerance
+                || inner.y < outer.y - tolerance
+                || inner.right() > outer.right() + tolerance
+                || inner.bottom() > outer.bottom() + tolerance
+            {
+                problems.push(Problem::Overflow(element.id.unwrap_or(layer.id), inner));
+            }
+            let Some(id) = element.id else { continue };
+            if self.elements[..index].iter().any(|e| e.id == Some(id)) {
+                problems.push(Problem::DuplicateId(id));
+            }
+            if element.name().is_empty() {
+                problems.push(Problem::MissingName(id));
+            }
+            if inner.width < base::SIZE_HIT_MIN || inner.height < base::SIZE_HIT_MIN {
+                problems.push(Problem::SmallTarget(id, inner));
+            }
+        }
+        problems
+    }
+
+    pub(crate) fn find(&self, id: WidgetId) -> Option<&Element> {
+        self.elements.iter().find(|element| element.id == Some(id))
+    }
+
+    /// Livello modale più in alto, se presente.
+    pub(crate) fn modal(&self) -> Option<usize> {
+        self.layers
+            .iter()
+            .rposition(|layer| layer.modality != Modality::None)
+    }
+
+    /// Componenti raggiungibili con la tastiera, nell'ordine di lettura.
+    pub(crate) fn focusable(&self) -> impl Iterator<Item = &Element> {
+        let modal = self.modal();
+        self.elements
+            .iter()
+            .filter(move |e| e.is_focusable() && modal.is_none_or(|layer| e.layer == layer))
+    }
+
+    pub(crate) fn layer_at(&self, point: Point) -> Option<usize> {
+        self.layers
+            .iter()
+            .rposition(|layer| layer.rect.contains(point))
+    }
+
+    /// Componente interattivo sotto al puntatore. I livelli coprono quelli sottostanti anche
+    /// dove sono vuoti.
+    pub(crate) fn hit(&self, point: Point) -> Option<&Element> {
+        let layer = self.layer_at(point)?;
+        if self.modal().is_some_and(|modal| modal != layer) {
+            return None;
+        }
+        self.elements
+            .iter()
+            .rev()
+            .find(|e| e.layer == layer && e.id.is_some() && e.rect.contains(point))
+    }
+}
+
+/// Le icone crescono della metà rispetto al testo: al 200% del testo arrivano al 150%.
+pub(crate) fn icon_factor(theme: &ResolvedTheme) -> f32 {
+    1.0 + (theme.text_scale.factor() - 1.0) / 2.0
+}
+
+pub(crate) fn style(theme: &ResolvedTheme, role: TextRole) -> TextStyle {
+    theme.text(match role {
+        TextRole::Caption => base::TYPE_CAPTION,
+        TextRole::Body => base::TYPE_BODY,
+        TextRole::Label => base::TYPE_LABEL,
+        TextRole::Heading => base::TYPE_HEADING,
+        TextRole::Title => base::TYPE_TITLE,
+    })
+}
+
+/// Riquadro colorato di un interruttore rapido.
+pub(crate) fn tile_face(theme: &ResolvedTheme, rect: Rect) -> Rect {
+    let factor = icon_factor(theme);
+    let (width, height) = match theme.theme.quick_tile {
+        QuickTile::TileInside => return rect,
+        QuickTile::TileOutside => (TILE_FACE_WIDTH, TILE_FACE_HEIGHT),
+        QuickTile::CircleOutside => (TILE_CIRCLE, TILE_CIRCLE),
+    };
+    let width = (width * factor).min(rect.width);
+    Rect::new(
+        rect.x + (rect.width - width) / 2.0,
+        rect.y,
+        width,
+        height * factor,
+    )
+}
+
+/// Inizio dei testi di un interruttore rapido, dal bordo superiore.
+pub(crate) fn tile_text_top(theme: &ResolvedTheme) -> f32 {
+    let factor = icon_factor(theme);
+    match theme.theme.quick_tile {
+        QuickTile::TileInside => (base::SPACE_3 + TILE_ICON * factor) + base::SPACE_1,
+        QuickTile::TileOutside => TILE_FACE_HEIGHT * factor + 6.0,
+        QuickTile::CircleOutside => TILE_CIRCLE * factor + 6.0,
+    }
+}
+
+/// Inizio del nome di un elemento della griglia, dal bordo superiore.
+pub(crate) fn grid_text_top(theme: &ResolvedTheme, size: f32) -> f32 {
+    base::SPACE_1 + size * icon_factor(theme) + base::SPACE_1
+}
+
+struct Metrics<'a> {
+    theme: &'a ResolvedTheme,
+    measurer: &'a dyn TextMeasurer,
+}
+
+impl Metrics<'_> {
+    fn style(&self, role: TextRole) -> TextStyle {
+        style(self.theme, role)
+    }
+
+    fn text_width(&self, text: &str, role: TextRole) -> f32 {
+        ceil(self.measurer.width(text, self.style(role)))
+    }
+
+    /// Altezza di un controllo a una riga: cresce con il testo.
+    fn control(&self, minimum: f32) -> f32 {
+        minimum.max(self.style(TextRole::Body).line_height + 12.0)
+    }
+
+    fn icon(&self) -> f32 {
+        ICON * icon_factor(self.theme)
+    }
+
+    fn status(&self, element: &Node) -> Option<String> {
+        match (&element.kind, &element.availability) {
+            (
+                Kind::Field {
+                    error: Some(message),
+                    ..
+                },
+                _,
+            )
+            | (_, Availability::Error(message) | Availability::Unavailable(message)) => {
+                Some(message.clone())
+            }
+            (_, Availability::Busy) => Some("In corso…".into()),
+            (Kind::Tile { on, .. }, Availability::Ready) => {
+                Some(if *on { "Attivo" } else { "Disattivato" }.into())
+            }
+            _ => None,
+        }
+    }
+
+    fn status_lines(&self, node: &Node, width: f32) -> Vec<String> {
+        self.status(node).map_or_else(Vec::new, |text| {
+            wrap(
+                self.measurer,
+                &text,
+                self.style(TextRole::Caption),
+                width.max(1.0),
+            )
+        })
+    }
+
+    fn tile_text_width(&self, width: f32) -> f32 {
+        match self.theme.theme.quick_tile {
+            QuickTile::TileInside => width - 2.0 * base::SPACE_2,
+            QuickTile::TileOutside | QuickTile::CircleOutside => width,
+        }
+    }
+
+    fn content_width(&self, node: &Node, available: f32) -> f32 {
+        let icon = self.icon();
+        let width = match &node.kind {
+            Kind::Container(Direction::Row) => {
+                let gaps = node.gap * node.children.len().saturating_sub(1) as f32;
+                let children: f32 = node
+                    .children
+                    .iter()
+                    .map(|child| self.width(child, available))
+                    .sum();
+                children + gaps + 2.0 * node.padding
+            }
+            Kind::Container(Direction::Column) => {
+                let inner = available - 2.0 * node.padding;
+                let widest = node
+                    .children
+                    .iter()
+                    .map(|child| match child.width {
+                        Length::Fill => 0.0,
+                        _ => self.width(child, inner),
+                    })
+                    .fold(0.0, f32::max);
+                widest + 2.0 * node.padding
+            }
+            Kind::Text { text, role, .. } => self.text_width(text, *role),
+            Kind::Icon { size, .. } => size * icon_factor(self.theme),
+            Kind::Button {
+                icon_only: true, ..
+            } => base::SIZE_HIT_MIN * icon_factor(self.theme),
+            Kind::Button { label, icon: i, .. } => {
+                let icon = i.map_or(0.0, |_| icon + base::SPACE_2);
+                self.text_width(label, TextRole::Label) + icon + 2.0 * base::SPACE_4
+            }
+            Kind::DockItem { .. } => base::SIZE_DOCK_ICON,
+            Kind::Separator => 1.0,
+            Kind::Switch { .. }
+            | Kind::Tile { .. }
+            | Kind::Slider { .. }
+            | Kind::Field { .. }
+            | Kind::NavItem { .. }
+            | Kind::GridItem { .. }
+            | Kind::MenuItem { .. } => available,
+        };
+        width.min(available)
+    }
+
+    fn width(&self, node: &Node, available: f32) -> f32 {
+        match node.width {
+            Length::Fixed(width) => width.min(available),
+            Length::Fill => available,
+            Length::Content => self.content_width(node, available),
+        }
+    }
+
+    fn height(&self, node: &Node, width: f32) -> f32 {
+        if let Length::Fixed(height) = node.height {
+            return height;
+        }
+        let caption = self.style(TextRole::Caption).line_height;
+        match &node.kind {
+            Kind::Container(Direction::Row) => {
+                let inner = width - 2.0 * node.padding;
+                let widths = self.row_widths(node, inner);
+                node.children
+                    .iter()
+                    .zip(widths)
+                    .map(|(child, width)| self.height(child, width))
+                    .fold(0.0, f32::max)
+                    + 2.0 * node.padding
+            }
+            Kind::Container(Direction::Column) => {
+                let inner = width - 2.0 * node.padding;
+                let gaps = node.gap * node.children.len().saturating_sub(1) as f32;
+                let children: f32 = node
+                    .children
+                    .iter()
+                    .map(|child| self.height(child, self.column_width(node, child, inner)))
+                    .sum();
+                children + gaps + 2.0 * node.padding
+            }
+            Kind::Text {
+                text,
+                role,
+                wrap: true,
+                ..
+            } => {
+                let style = self.style(*role);
+                wrap(self.measurer, text, style, width).len() as f32 * style.line_height
+            }
+            Kind::Text { role, .. } => self.style(*role).line_height,
+            Kind::Icon { size, .. } => size * icon_factor(self.theme),
+            Kind::Button {
+                icon_only: true, ..
+            } => base::SIZE_HIT_MIN * icon_factor(self.theme),
+            Kind::Button { .. } | Kind::MenuItem { .. } | Kind::Switch { .. } => {
+                let status = self.status_lines(node, width).len() as f32;
+                self.control(base::SIZE_CONTROL) + status * caption
+            }
+            Kind::NavItem { .. } => self.control(base::SIZE_NAV_ITEM),
+            Kind::Slider { .. } => {
+                let status = self.status_lines(node, width).len() as f32;
+                base::SIZE_HIT_MIN.max(self.style(TextRole::Caption).line_height) + status * caption
+            }
+            Kind::Field { .. } => {
+                let status = self.status_lines(node, width).len() as f32;
+                let gap = if status > 0.0 { base::SPACE_1 } else { 0.0 };
+                self.control(base::SIZE_CONTROL) + gap + status * caption
+            }
+            Kind::Tile { label, .. } => {
+                let inner = self.tile_text_width(width);
+                let style = self.style(TextRole::Caption);
+                let lines = wrap(self.measurer, label, style, inner).len()
+                    + self.status_lines(node, inner).len();
+                let bottom = match self.theme.theme.quick_tile {
+                    QuickTile::TileInside => base::SPACE_2,
+                    _ => 0.0,
+                };
+                tile_text_top(self.theme) + lines as f32 * caption + bottom
+            }
+            Kind::GridItem { label, size, .. } => {
+                let style = self.style(TextRole::Caption);
+                let inner = width - 2.0 * base::SPACE_1;
+                let lines = wrap(self.measurer, label, style, inner)
+                    .len()
+                    .min(GRID_LINES);
+                grid_text_top(self.theme, *size) + lines as f32 * caption + base::SPACE_1
+            }
+            Kind::DockItem { .. } => base::SIZE_DOCK_ICON,
+            Kind::Separator => 1.0,
+        }
+    }
+
+    fn row_widths(&self, node: &Node, inner: f32) -> Vec<f32> {
+        let gaps = node.gap * node.children.len().saturating_sub(1) as f32;
+        let mut rest = (inner - gaps).max(0.0);
+        let mut widths = vec![0.0; node.children.len()];
+        let mut elastic = 0;
+        for (child, width) in node.children.iter().zip(&mut widths) {
+            if child.width == Length::Fill {
+                elastic += 1;
+            } else {
+                *width = self.width(child, rest);
+                rest -= *width;
+            }
+        }
+        for (child, width) in node.children.iter().zip(&mut widths) {
+            if child.width == Length::Fill {
+                *width = rest / elastic as f32;
+            }
+        }
+        widths
+    }
+
+    fn column_width(&self, node: &Node, child: &Node, inner: f32) -> f32 {
+        match child.width {
+            Length::Content if node.align == Align::Stretch && !is_text_control(child) => inner,
+            _ => self.width(child, inner),
+        }
+    }
+
+    fn place(
+        &self,
+        node: &Node,
+        rect: Rect,
+        parent: Option<usize>,
+        layer: usize,
+        elements: &mut Vec<Element>,
+    ) {
+        let index = elements.len();
+        let (lines, status, caret) = self.texts(node, rect.width);
+        elements.push(Element {
+            id: node.id,
+            kind: node.kind.clone(),
+            surface: node.surface,
+            rect,
+            lines,
+            status,
+            caret,
+            disabled: node.disabled,
+            availability: node.availability.clone(),
+            parent,
+            layer,
+        });
+        let Kind::Container(direction) = node.kind else {
+            return;
+        };
+        let inner = rect.inset(node.padding);
+        match direction {
+            Direction::Row => {
+                let mut x = inner.x;
+                for (child, width) in node.children.iter().zip(self.row_widths(node, inner.width)) {
+                    let height = if child.height == Length::Fill
+                        || node.align == Align::Stretch
+                        || child.kind == Kind::Separator
+                    {
+                        inner.height
+                    } else {
+                        self.height(child, width)
+                    };
+                    let y = match node.align {
+                        Align::Center => inner.y + (inner.height - height) / 2.0,
+                        Align::Start | Align::Stretch => inner.y,
+                    };
+                    let rect = Rect::new(snap(x), snap(y), width, height);
+                    self.place(child, rect, Some(index), layer, elements);
+                    x += width + node.gap;
+                }
+            }
+            Direction::Column => {
+                let widths: Vec<f32> = node
+                    .children
+                    .iter()
+                    .map(|child| self.column_width(node, child, inner.width))
+                    .collect();
+                let gaps = node.gap * node.children.len().saturating_sub(1) as f32;
+                let mut rest = inner.height - gaps;
+                let mut elastic = 0;
+                let mut heights = Vec::with_capacity(widths.len());
+                for (child, width) in node.children.iter().zip(&widths) {
+                    if child.height == Length::Fill {
+                        elastic += 1;
+                        heights.push(None);
+                    } else {
+                        let height = self.height(child, *width);
+                        rest -= height;
+                        heights.push(Some(height));
+                    }
+                }
+                let share = rest.max(0.0) / elastic.max(1) as f32;
+                let mut y = inner.y;
+                for ((child, width), height) in node.children.iter().zip(widths).zip(heights) {
+                    let height = height.unwrap_or(share);
+                    let x = match node.align {
+                        Align::Center => inner.x + (inner.width - width) / 2.0,
+                        Align::Start | Align::Stretch => inner.x,
+                    };
+                    let rect = Rect::new(snap(x), snap(y), width, height);
+                    self.place(child, rect, Some(index), layer, elements);
+                    y += height + node.gap;
+                }
+            }
+        }
+    }
+
+    /// Righe principali, righe di stato e posizione del cursore.
+    fn texts(&self, node: &Node, width: f32) -> (Vec<String>, Vec<String>, f32) {
+        let one = |text: &str, role: TextRole, maximum: f32| {
+            vec![fit(self.measurer, text, self.style(role), maximum.max(0.0))]
+        };
+        let icon = self.icon();
+        let mut caret = 0.0;
+        let mut status_width = width;
+        let lines = match &node.kind {
+            Kind::Text {
+                text,
+                role,
+                wrap: true,
+                ..
+            } => wrap(self.measurer, text, self.style(*role), width),
+            Kind::Text { text, role, .. } => one(text, *role, width),
+            Kind::Button {
+                icon_only: true, ..
+            }
+            | Kind::Container(_)
+            | Kind::Icon { .. }
+            | Kind::DockItem { .. }
+            | Kind::Separator => Vec::new(),
+            Kind::Button { label, icon: i, .. } => {
+                let icon = i.map_or(0.0, |_| icon + base::SPACE_2);
+                one(label, TextRole::Label, width - icon - 2.0 * base::SPACE_4)
+            }
+            Kind::Switch { label, .. } => one(
+                label,
+                TextRole::Body,
+                width - SWITCH_WIDTH * icon_factor(self.theme) - base::SPACE_3,
+            ),
+            Kind::Tile { label, .. } => {
+                status_width = self.tile_text_width(width);
+                wrap(
+                    self.measurer,
+                    label,
+                    self.style(TextRole::Caption),
+                    status_width,
+                )
+            }
+            Kind::GridItem { label, .. } => {
+                let maximum = width - 2.0 * base::SPACE_1;
+                let style = self.style(TextRole::Caption);
+                let mut lines = wrap(self.measurer, label, style, maximum);
+                if lines.len() > GRID_LINES {
+                    // L'ultima riga visibile raccoglie il resto e si accorcia.
+                    let rest = lines.split_off(GRID_LINES - 1).join(" ");
+                    lines.extend(one(&rest, TextRole::Caption, maximum));
+                }
+                lines
+            }
+            Kind::Slider {
+                value, value_text, ..
+            } => match node.availability {
+                Availability::Unavailable(_) => vec!["n/d".into()],
+                _ => vec![slider_value(*value, value_text.as_deref())],
+            },
+            Kind::Field {
+                edit, placeholder, ..
+            } => {
+                caret = self
+                    .measurer
+                    .width(edit.before_caret(), self.style(TextRole::Body));
+                if edit.text().is_empty() {
+                    one(placeholder, TextRole::Body, width - 2.0 * base::SPACE_3)
+                } else {
+                    // Il testo lungo scorre sotto al cursore: lo ritaglia il disegno.
+                    vec![edit.text().into()]
+                }
+            }
+            Kind::NavItem { label, .. } => one(
+                label,
+                TextRole::Body,
+                width - icon - 2.0 * base::SPACE_2 - base::SPACE_3,
+            ),
+            Kind::MenuItem { label, shortcut } => {
+                let taken = shortcut.as_ref().map_or(0.0, |s| {
+                    self.text_width(s, TextRole::Caption) + base::SPACE_4
+                });
+                let mut lines = one(label, TextRole::Body, width - taken - 2.0 * base::SPACE_3);
+                lines.extend(shortcut.clone());
+                lines
+            }
+        };
+        (lines, self.status_lines(node, status_width), caret)
+    }
+}
+
+/// Valore scritto accanto a un cursore e letto dalle tecnologie assistive.
+pub(crate) fn slider_value(value: f32, text: Option<&str>) -> String {
+    text.map_or_else(|| format!("{}%", (value * 100.0 + 0.5) as u8), String::from)
+}
+
+/// Un pulsante in colonna resta largo quanto il suo testo.
+fn is_text_control(node: &Node) -> bool {
+    matches!(node.kind, Kind::Button { .. } | Kind::Icon { .. })
+}
+
+/// Allinea ai pixel logici interi, per bordi nitidi. Le coordinate negative capitano solo a
+/// finestre in parte fuori dallo schermo.
+fn snap(value: f32) -> f32 {
+    if value >= 0.0 {
+        (value + 0.5) as i32 as f32
+    } else {
+        (value - 0.5) as i32 as f32
+    }
+}
+
+fn ceil(value: f32) -> f32 {
+    let whole = value as i32 as f32;
+    if whole < value { whole + 1.0 } else { whole }
+}

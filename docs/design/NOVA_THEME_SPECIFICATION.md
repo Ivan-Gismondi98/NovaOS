@@ -1,6 +1,6 @@
 # Specifica dei temi NOVA
 
-**Stato: direzione approvata, token definiti e verificati; nessun codice.** Tre temi, un solo Design System: cambiano i valori, non i componenti né il comportamento.
+**Stato: direzione approvata, token definiti e verificati; cambio di tema implementato come libreria in `graphics/nova-theme`, non ancora collegato al sistema.** Tre temi, un solo Design System: cambiano i valori, non i componenti né il comportamento.
 
 ## 1. Struttura
 
@@ -23,8 +23,8 @@ Fra parentesi il valore misurato, quando differisce. Gli scostamenti servono al 
 
 | Token | Pure | Cosmic | Deep Blue |
 |---|---|---|---|
-| `color.bar` | `#C9DAFD` | `#020B1D` | `#042352` |
-| `color.surface` | `#E8EAF7` (`#E1E4F6`, `#E7E7F5`) | `#0A1226` (`#061021`, `#091226`) | `#0B1D3D` (`#0B1B38`, `#132246`) |
+| `color.bar` | `#C9D9FB` (`#C9DAFD`) | `#000B1A` (`#020B1D`) | `#062453` (`#042352`) |
+| `color.surface` | `#EAEDFD` (`#E1E4F6`, `#E7E7F5`) | `#091220` (`#061021`, `#091226`) | `#071B37` (`#0B1B38`, `#132246`) |
 | `color.surface.raised` | `#F1F2FA` (`#EEEFF8`) | `#171F38` (`#171A30`, `#18223C`) | `#15264A` (`#19223F`, `#13243E`) |
 | `color.field` | `#EEEFF8` | `#151E33` | `#10264A` |
 | `color.selection` | `#B7D3FD` (`#B2CFFC`, `#BAD5FE`) | `#0B2F77` | `#0C3F7E` (`#0C3973`, `#093D7B`) |
@@ -48,17 +48,17 @@ Calcolato con la formula WCAG 2. "Peggiore" indica la superficie con un campione
 
 | Coppia | Pure | Cosmic | Deep Blue | Soglia |
 |---|---|---|---|---|
-| Testo, normale / peggiore | 15,3 / 11,3 | 17,3 / 13,5 | 14,9 / 10,0 | 4,5 |
-| Testo secondario | 6,7 / 5,0 | 9,0 / 7,0 | 8,3 / 5,6 | 4,5 |
-| Collegamento e focus | 6,3 / 4,7 | 7,5 / 5,8 | 7,5 / 5,0 | 4,5 |
-| Successo | 7,0 / 5,2 | 9,3 / 7,2 | 8,7 / 5,9 | 4,5 |
-| Avviso | 6,9 / 5,1 | 11,8 / 9,1 | 10,6 / 7,1 | 4,5 |
-| Errore | 6,6 / 4,9 | 7,4 / 5,8 | 7,6 / 5,1 | 4,5 |
-| Bordo dei controlli | 4,8 / 3,6 | 4,5 / 3,5 | 5,1 / 3,5 | 3 |
+| Testo, normale / peggiore | 15,7 / 12,1 | 17,5 / 14,1 | 15,4 / 12,2 | 4,5 |
+| Testo secondario | 6,9 / 5,3 | 9,1 / 7,3 | 8,5 / 6,8 | 4,5 |
+| Collegamento e focus | 6,5 / 5,0 | 7,6 / 6,1 | 7,7 / 6,1 | 4,5 |
+| Successo | 7,2 / 5,6 | 9,4 / 7,6 | 9,0 / 7,1 | 4,5 |
+| Avviso | 7,1 / 5,5 | 11,9 / 9,6 | 10,9 / 8,7 | 4,5 |
+| Errore | 6,8 / 5,2 | 7,5 / 6,0 | 7,8 / 6,2 | 4,5 |
+| Bordo dei controlli | 4,9 / 3,8 | 4,5 / 3,6 | 5,3 / 4,2 | 3 |
 | Bianco su accento | 4,6 | 4,7 | 4,7 | 4,5 |
 | Testo su selezione | 12,0 | 11,6 | 9,2 | 4,5 |
 
-In Deep Blue il riempimento con l'accento si stacca poco dal pannello nel caso peggiore (2,4:1). I controlli pieni hanno quindi anche il bordo `color.control.border`.
+In Deep Blue il riempimento con l'accento si stacca poco dal pannello nel caso peggiore (2,9:1). I controlli pieni hanno quindi anche il bordo `color.control.border`.
 
 ## 3. Carattere dei temi
 
@@ -85,6 +85,13 @@ Forma dell'indicatore e dei riquadri è un parametro di presentazione dello stes
 5. La preferenza si salva nel profilo utente.
 
 Il riavvio non serve. Un'applicazione che non risponde mantiene il vecchio tema senza bloccare le altre.
+
+### Comportamento della libreria
+
+- Vengono controllati sia il tema chiaro sia quello scuro, anche se uno non è attivo: un errore emerge al momento della scelta.
+- L'accento personalizzato riceve automaticamente un'etichetta bianca o nera, quella che si legge meglio. Collegamenti e selezione non cambiano con l'accento.
+- Il contrasto elevato porta la soglia dei testi a 7:1 e rende solidi i materiali.
+- Il salvataggio delle preferenze e l'avviso alle applicazioni attendono filesystem e IPC.
 
 ## 5. Chiaro, scuro e automatico
 

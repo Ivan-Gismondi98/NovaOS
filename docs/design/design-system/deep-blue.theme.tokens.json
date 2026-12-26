@@ -17,22 +17,22 @@
       "$value": {
         "colorSpace": "srgb",
         "components": [
-          0.0157,
-          0.1373,
-          0.3216
+          0.0235,
+          0.1412,
+          0.3255
         ],
-        "hex": "#042352"
+        "hex": "#062453"
       }
     },
     "surface": {
       "$value": {
         "colorSpace": "srgb",
         "components": [
-          0.0431,
-          0.1137,
-          0.2392
+          0.0275,
+          0.1059,
+          0.2157
         ],
-        "hex": "#0b1d3d"
+        "hex": "#071b37"
       }
     },
     "surface-raised": {
@@ -229,13 +229,13 @@
   "material": {
     "$type": "number",
     "window": {
-      "$value": 0.84
+      "$value": 0.9
     },
     "panel": {
-      "$value": 0.84
+      "$value": 0.9
     },
     "bar": {
-      "$value": 0.8
+      "$value": 0.88
     },
     "solid": {
       "$value": 1

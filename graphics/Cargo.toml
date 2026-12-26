@@ -1,0 +1,32 @@
+# Workspace della grafica, separato da quello del kernel: le librerie del prototipo non
+# devono entrare nel Cargo.lock dei componenti di sistema. La toolchain è la stessa.
+[workspace]
+resolver = "3"
+members = ["nova-theme", "nova-ui-core", "prototype", "tools/nova-wallpaper"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+repository = "https://github.com/Ivan-Gismondi98/NovaOS"
+publish = false
+
+[workspace.lints.rust]
+rust_2018_idioms = { level = "warn", priority = -1 }
+unsafe_code = "deny"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
+# Le conversioni di immagini senza ottimizzazione renderebbero lente le prove.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.nova-ui-prototype]
+opt-level = 1

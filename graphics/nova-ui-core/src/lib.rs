@@ -1,0 +1,39 @@
+//! Nucleo del toolkit NOVA: descrizione dei componenti, disposizione, input e semantica.
+//!
+//! Il percorso di un frame è sempre lo stesso:
+//!
+//! 1. l'applicazione descrive i livelli con [`Node`] e [`Layer`];
+//! 2. [`Frame::new`] calcola posizioni e testi con le misure di un [`TextMeasurer`];
+//! 3. [`Interaction::handle`] trasforma tastiera e puntatore in [`Action`];
+//! 4. [`Frame::paint`] produce una [`Scene`] e [`Frame::semantics`] l'albero accessibile.
+//!
+//! Il crate non disegna e non sceglie una libreria grafica: chi esegue la [`Scene`] sta
+//! fuori. Lo stato appartiene all'applicazione, quindi un componente non può mostrare un
+//! valore che nessuno ha fornito.
+#![no_std]
+
+extern crate alloc;
+
+mod edit;
+mod frame;
+mod geometry;
+mod input;
+mod node;
+mod paint;
+mod scene;
+mod semantics;
+mod text;
+
+#[cfg(test)]
+mod tests;
+
+pub use edit::{EditCommand, TextEdit};
+pub use frame::{Frame, Problem};
+pub use geometry::{Point, Rect};
+pub use input::{Action, Interaction, Key, UiEvent};
+pub use node::{
+    Align, Availability, ButtonStyle, Layer, Length, Modality, Node, Surface, TextRole, WidgetId,
+};
+pub use scene::{Command, Paint, Scene};
+pub use semantics::{Role, SemanticNode, Toggled};
+pub use text::TextMeasurer;
