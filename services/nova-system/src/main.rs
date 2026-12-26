@@ -273,11 +273,12 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
         base,
         services,
     };
-    system.services.signals.send(if action == STARTED {
-        signals::STARTED
-    } else {
-        signals::FAILED
-    });
+    if action != STARTED {
+        system.services.signals.send(signals::FAILED);
+    } else if !*is_trial {
+        // Per una versione in prova si attende l'esito, che ha un proprio suono.
+        system.services.signals.send(signals::STARTED);
+    }
     diagnostics::save(&system.base, &mut system.services, resources.pages * PAGE);
     log!("Sistema avviato");
     if *is_trial {
@@ -289,6 +290,7 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
         log!("Versione confermata");
         let audit = &mut system.services.audit;
         audit.record("versione-confermata", "sistema", Outcome::Success);
+        system.services.signals.send(signals::UPDATED);
     }
     let end = loop {
         let (user, identity, has_login) = match system.log_in()? {

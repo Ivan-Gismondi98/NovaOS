@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `█░░░░░░░░░` 17% fatto, 83% da fare.**
 
-Su 146 voci, 4 sono complete, 57 funzionano solo in QEMU e 85 sono da fare.
+Su 148 voci, 4 sono complete, 59 funzionano solo in QEMU e 85 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -47,7 +47,7 @@ Su 146 voci, 4 sono complete, 57 funzionano solo in QEMU e 85 sono da fare.
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 10 | Rete | `█░░░░░░░░░` 15% | 0 | 3 | 7 | 4 | conclusa |
-| 11 | Audio | `██░░░░░░░░` 25% | 0 | 4 | 4 | 2 | conclusa |
+| 11 | Audio | `███░░░░░░░` 30% | 0 | 6 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `░░░░░░░░░░` 7% | 0 | 2 | 12 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 25% | 0 | 4 | 4 | 3 | conclusa |
@@ -146,9 +146,9 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Registra dal microfono solo con il permesso dell'utente, che si può ritirare durante l'uso.
 - Contiene i 40 suoni ufficiali di NOVA OS. NOVA Sound Manager li riproduce ed evita ripetizioni e raffiche.
 - Ogni utente ha profilo, volume e suoni sostitutivi propri, conservati tra una sessione e l'altra.
-- Hanno un suono l'avvio, lo spegnimento, l'accesso, l'uscita, la rete persa o ripristinata e gli errori del sistema.
+- Hanno un suono l'avvio, lo spegnimento, l'accesso, l'uscita, la rete persa o ripristinata, un aggiornamento completato e gli errori del sistema.
 
-**Limiti:** 33 suoni su 40 aspettano le funzioni a cui appartengono, e manca la pagina delle Impostazioni per scegliere le preferenze. L'audio non è mai stato ascoltato su un computer fisico: le prove confrontano i campioni prodotti da schede virtuali.
+**Limiti:** 32 suoni su 40 aspettano le funzioni a cui appartengono, e manca la pagina delle Impostazioni per scegliere le preferenze. L'audio non è mai stato ascoltato su un computer fisico: le prove confrontano i campioni prodotti da schede virtuali.
 
 **Approfondimenti:** [servizio audio](docs/audio/servizio-audio.md) · [suoni di sistema](docs/audio/suoni-di-sistema.md)
 <!-- fine area: audio -->

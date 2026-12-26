@@ -7,6 +7,11 @@ rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[lib]
+test = false
+doctest = false
+bench = false
+
 [[bin]]
 name = "nova-audio-service"
 test = false

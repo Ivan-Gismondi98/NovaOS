@@ -79,6 +79,10 @@ pub(crate) fn boot(
             network::start(&work_dir.0)?;
             sound::create(&work_dir.0)?;
         }
+        Devices::SoundFault => {
+            volume::create_sound_fault(&work_dir.0, &std_library::programs()?)?;
+            sound::create(&work_dir.0)?;
+        }
         Devices::Packages => volume::create_packages(&work_dir.0, &std_library::programs()?)?,
         Devices::Windows => {
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-finestre")?;
@@ -193,6 +197,7 @@ pub(crate) fn boot(
             volume::check_permissions(&work_dir.0)?;
             sound::check_system(&work_dir.0)?;
         }
+        Devices::SoundFault => sound::check_fault(&work_dir.0)?,
         Devices::LinuxApplications => volume::check_linux_applications(&work_dir.0)?,
         Devices::Repository => volume::check_repository(&work_dir.0)?,
         Devices::Slots(second) => installed::check(&work_dir.0, second)?,
@@ -504,6 +509,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::System
             | Devices::Identity
             | Devices::Permissions
+            | Devices::SoundFault
             | Devices::Packages
             | Devices::Windows
             | Devices::Interaction
@@ -606,6 +612,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::System
         | Devices::Identity
         | Devices::Permissions
+        | Devices::SoundFault
         | Devices::Packages
         | Devices::Windows
         | Devices::Interaction
@@ -810,7 +817,10 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
 }
 
 fn has_sound(devices: Devices) -> bool {
-    matches!(devices, Devices::Sound | Devices::Permissions)
+    matches!(
+        devices,
+        Devices::Sound | Devices::Permissions | Devices::SoundFault
+    )
 }
 
 /// Nelle opzioni di QEMU la virgola separa i campi: in un valore va raddoppiata.

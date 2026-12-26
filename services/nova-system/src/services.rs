@@ -57,6 +57,8 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
 /// Un suono dura al massimo 10 secondi.
 const LONGEST_GOODBYE: Duration = Duration::from_secs(11);
 const GOODBYE_PAUSE: Duration = Duration::from_millis(50);
+/// Tempo in cui la scheda finisce ciò che ha ricevuto: il servizio audio ne prepara 20 millisecondi.
+const CARD_DELAY: Duration = Duration::from_millis(100);
 const NOW: Option<Duration> = Some(Duration::ZERO);
 
 /// Servizio cercato da questo programma.
@@ -787,11 +789,17 @@ impl Services {
     pub(crate) fn say_goodbye(&mut self, base: &Base) -> Result<(), Problem> {
         let end = nova_rt::now() + LONGEST_GOODBYE;
         let mut request = SoundRequest::Play(signals::STOPPING);
+        let mut has_played = false;
         while let SoundAnswer::Playing = self.ask_sounds(base, &request)?
             && nova_rt::now() < end
         {
             nova_rt::sleep(GOODBYE_PAUSE)?;
             request = SoundRequest::IsPlaying;
+            has_played = true;
+        }
+        if has_played {
+            // Il servizio audio consegna alla scheda gli ultimi periodi prima che escano.
+            nova_rt::sleep(CARD_DELAY)?;
         }
         Ok(())
     }

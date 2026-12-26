@@ -2,7 +2,7 @@
 
 I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requisiti sono nella REV18, le scelte nella decisione [0059](../decisions/0059-suoni-di-sistema.md).
 
-**Hanno un suono i 7 eventi che il sistema conosce già; gli altri 33 aspettano le funzioni a cui appartengono.** Ogni utente ha le proprie preferenze, che per ora può cambiare solo un programma: la pagina delle Impostazioni arriva con la Fase 13.
+**Hanno un suono gli 8 eventi che il sistema conosce già; gli altri 32 aspettano le funzioni a cui appartengono.** Ogni utente ha le proprie preferenze, che per ora può cambiare solo un programma: la pagina delle Impostazioni arriva con la Fase 13.
 
 | Percorso | Contenuto |
 |---|---|
@@ -58,6 +58,7 @@ Li segnala il programma iniziale, `services/nova-system`.
 | Evento | Quando |
 |---|---|
 | `alimentazione.avvio` | Il sistema è partito |
+| `aggiornamenti.completato` | Una nuova versione del sistema ha superato la prova: prende il posto del suono di avvio |
 | `alimentazione.spegnimento` | Il sistema sta per chiudersi, dopo aver salvato il registro delle operazioni |
 | `sessione.accesso`, `sessione.uscita` | Un utente entra o esce |
 | `rete.persa`, `rete.ripristinata` | Il cavo di rete viene scollegato o ricollegato |
@@ -118,9 +119,10 @@ Su Linux: catalogo valido ed errato, file mancanti o in più, impronte, formato,
 In QEMU, nel sistema completo:
 
 - scenario `permessi`: un suono esce identico al suo file, campione per campione; lo stesso evento non si ripete finché non è finito, poi sì; un suono spento non parte, ma si può provare; eventi inesistenti e nomi errati vengono rifiutati; un suono dell'utente esce per intero al volume scelto, mentre un file in un altro formato viene rifiutato; le preferenze si ritrovano nelle sessioni successive; un'applicazione ottiene solo i suoni generici; il suono di avvio esce per intero e quello di spegnimento arriva fino in fondo; scollegare e ricollegare il cavo di rete, entrare e uscire hanno il proprio suono;
-- scenario `identita`, senza scheda audio: il servizio parte e risponde; un utente non trova le scelte di un altro; un file di preferenze errato non impedisce l'accesso; un ospite non può sostituire suoni.
+- scenario `identita`, senza scheda audio: il servizio parte e risponde; un utente non trova le scelte di un altro; un file di preferenze errato non impedisce l'accesso; un ospite non può sostituire suoni;
+- scenario `suoni-guasto`: il servizio audio si interrompe durante un suono; quel suono si perde, quelli dopo il riavvio escono per intero.
 
-Non ancora provati: il riavvio del servizio audio durante un suono e l'ascolto su un computer vero.
+Non ancora provato: l'ascolto su un computer vero.
 
 ## Limiti attuali
 
@@ -135,5 +137,5 @@ Non ancora provati: il riavvio del servizio audio durante un suono e l'ascolto s
 | S2 | Regole: profili, preferenze, lettura dei file, limiti alle ripetizioni | Realizzata |
 | S3 | Servizio e interfaccia per i programmi | Realizzata |
 | S4 | Preferenze salvate, anteprima, suoni sostitutivi, applicazioni | Realizzata |
-| S5 | I 7 eventi già presenti nel sistema | Realizzata |
+| S5 | I 7 eventi già presenti nel sistema, poi un aggiornamento completato | Realizzata |
 | S6 | Pagina nelle Impostazioni | Fase 13 |

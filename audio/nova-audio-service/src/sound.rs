@@ -29,11 +29,11 @@ const NOW: Option<Duration> = Some(Duration::ZERO);
 
 /// Errori dopo i quali il servizio deve ripartire.
 #[derive(Debug)]
-pub(crate) enum Problem {
+pub enum Problem {
     /// Nessuna scheda all'avvio.
     NoCard,
     /// Il kernel ha rifiutato una richiesta.
-    Call(#[expect(dead_code, reason = "compare nel registro")] CallError),
+    Call(CallError),
 }
 
 impl From<CallError> for Problem {
@@ -72,7 +72,8 @@ impl Stream {
     }
 }
 
-pub(crate) struct Sound {
+/// Il servizio, con i programmi collegati e le schede.
+pub struct Sound {
     pub(crate) cards: Cards,
     output: Option<cards::Port<Sender>>,
     input: Option<cards::Port<Receiver>>,

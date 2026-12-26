@@ -467,6 +467,21 @@ pub(crate) fn create_repository(
     create_with_test(directory, programs, "prova-pacchetti")
 }
 
+/// Come [`create_system`], con un servizio audio che si guasta a comando.
+pub(crate) fn create_sound_fault(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+) -> Result<(), Error> {
+    add_services(directory)?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    copy_program(
+        &root.join("target/x86_64-unknown-none/debug/nova-faulty-audio-service"),
+        &content_path(directory).join("servizi/audio/programma"),
+    )?;
+    let session = find(programs, "prova-guasto-audio")?;
+    create(directory, &[("sessione", session.clone())])
+}
+
 fn create_with_test(
     directory: &Path,
     programs: &[(&str, PathBuf)],

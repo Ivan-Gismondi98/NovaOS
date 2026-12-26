@@ -32,6 +32,13 @@ path = "src/faulty_preferences.rs"
 test = false
 bench = false
 
+# Servizio audio vero con un guasto a comando, per lo scenario `suoni-guasto`.
+[[bin]]
+name = "nova-faulty-audio-service"
+path = "src/faulty_audio.rs"
+test = false
+bench = false
+
 [dependencies]
 nova-preferences = { path = "../../services/nova-preferences" }
 nova-preferences-service = { path = "../../services/nova-preferences-service" }
@@ -40,6 +47,7 @@ nova-program = { path = "../nova-program" }
 nova-rt = { path = "../nova-rt" }
 nova-audio-client = { path = "../../audio/nova-audio-client" }
 nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
+nova-audio-service = { path = "../../audio/nova-audio-service" }
 nova-block = { path = "../../drivers/nova-block" }
 nova-block-client = { path = "../../drivers/nova-block-client" }
 nova-disk-driver = { path = "../../drivers/nova-disk-driver" }

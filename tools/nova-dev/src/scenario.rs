@@ -70,6 +70,8 @@ pub(crate) enum Devices {
     Identity,
     /// Come [`Self::Identity`], con una sessione che avvia applicazioni isolate e una scheda di rete.
     Permissions,
+    /// Come [`Self::System`], con le schede audio e un servizio audio che si guasta a comando.
+    SoundFault,
     /// Come [`Self::Identity`], con pacchetti da installare.
     Packages,
     /// Come [`Self::System`], con uno schermo e una sessione che apre finestre.
@@ -151,6 +153,7 @@ impl Devices {
                 | Self::Sharing { .. }
                 | Self::Identity
                 | Self::Permissions
+                | Self::SoundFault
                 | Self::Packages
                 | Self::Applications
                 | Self::LinuxApplications
@@ -1121,6 +1124,25 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "suoni-guasto",
+        description: "il servizio audio si interrompe durante un suono di sistema, poi i suoni riprendono",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::SoundFault,
+        // Serve il generatore di numeri casuali del processore.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Suono alimentazione.avvio: Played",
+            "guasto richiesto dalla prova",
+            "Suoni ripresi dopo il riavvio dell'audio",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "permessi",
         description: "applicazioni isolate, con i soli permessi scelti dall'utente, e segreti",
         program: Program::Kernel,
@@ -1341,6 +1363,7 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "Versione del sistema: 1.1.0, in prova",
             "Versione confermata",
+            "Suono aggiornamenti.completato: Unavailable",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],
