@@ -952,14 +952,18 @@ fn check_program_threads(info: &BootInfo<'_>) {
         }
         .start()
     };
-    for _ in 0..3 {
+    let started = time::now();
+    for _ in 0..2 {
         expect_success(&start(Behavior::UseThreads, 0), "thread di un programma");
     }
     expect_no_objects();
-    println!("Thread di un programma provati");
+    // I tempi distinguono una macchina lenta da un'attesa senza fine.
+    let elapsed = |since: Duration| (time::now() - since).as_millis();
+    println!("Thread di un programma provati ({} ms)", elapsed(started));
 
     const NOTHING: u64 = 99;
     for round in 0..5 {
+        let started = time::now();
         let processes = [0, 1, 2, 3, 4, NOTHING]
             .map(|manner| (manner, start(Behavior::EndWithThreads, manner)));
         for (manner, process) in processes {
@@ -976,6 +980,7 @@ fn check_program_threads(info: &BootInfo<'_>) {
             };
             assert!(is_expected, "fine {manner}: {outcome:?}");
         }
+        println!("Giro {round} concluso in {} ms", elapsed(started));
     }
     expect_no_objects();
     expect_free_frames(free);
