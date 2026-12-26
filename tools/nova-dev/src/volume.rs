@@ -9,7 +9,7 @@ use std::process::Command;
 use nova_package::SecretKey;
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 
-use crate::std_library::copy_directory;
+use crate::std_library::{self, copy_directory};
 use crate::{Error, cargo, disk, image, package};
 
 const MIB: u64 = 1 << 20;
@@ -106,6 +106,13 @@ pub(crate) fn create_system(directory: &Path, programs: &[(&str, PathBuf)]) -> R
 /// Come [`create`], con il programma che prova gli accessi al posto di quelli del sistema.
 pub(crate) fn create_identity(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
     create_with_test(directory, programs, "prova-identita")
+}
+
+/// Come [`create`], con il programma che prova le finestre al posto della sessione.
+pub(crate) fn create_windows(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let program = find(programs, "prova-finestre")?;
+    add_services(directory)?;
+    create(directory, &[("sessione", program.clone())])
 }
 
 /// Come [`create_identity`], con il programma che prova i permessi e un'applicazione installata.
@@ -275,6 +282,15 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         let program = root.join("target/x86_64-unknown-none/debug").join(binary);
         copy_program(&program, &service.join("programma"))?;
     }
+    let service = content.join("servizi/display");
+    fs::create_dir_all(&service)?;
+    let declaration = root.join("graphics/nova-graphics-server/servizio.txt");
+    fs::copy(declaration, service.join("servizio.txt"))?;
+    fs::copy(std_library::graphics_server(), service.join("programma"))?;
+    copy_directory(
+        &root.join("docs/design/wallpapers"),
+        &content.join("sfondi"),
+    )?;
     for folder in ["utenti", "programmi/applicazioni"] {
         fs::create_dir_all(content.join(folder))?;
     }
@@ -337,13 +353,26 @@ pub(crate) fn create_graphics(directory: &Path, programs: &[(&str, PathBuf)]) ->
 
 /// Il prototipo grafico per Linux: `arguments` sono il comando di Cargo e ciò che lo segue.
 pub(crate) fn reference_program(arguments: &[&str]) -> Result<(), Error> {
+    graphics_command(arguments, &["--package", "nova-ui-prototype"])
+}
+
+/// Come [`reference_program`], per il programma che disegna le finestre attese. Usa le stesse funzioni
+/// matematiche del servizio, per risultati identici.
+pub(crate) fn reference_windows(arguments: &[&str]) -> Result<(), Error> {
+    let options = ["--package", "nova-compositor", "--example", "schermate"];
+    let features = ["--no-default-features", "--features", "libm"];
+    graphics_command(arguments, &[&options[..], &features].concat())
+}
+
+fn graphics_command(arguments: &[&str], options: &[&str]) -> Result<(), Error> {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../graphics/Cargo.toml");
     let (command, rest) = arguments.split_first().ok_or("comando assente")?;
     image::execute(
         cargo::command()
             .arg(command)
             .args(["--release", "--locked", "--quiet"])
-            .args(["--package", "nova-ui-prototype", "--manifest-path"])
+            .args(options)
+            .arg("--manifest-path")
             .arg(manifest)
             .args(rest),
     )

@@ -1,8 +1,3 @@
 # Carattere del prototipo
 
-Noto Sans, licenza OFL 1.1 (`OFL.txt`), dal pacchetto npm `@fontsource-variable/noto-sans` 6.0.0, sottoinsieme latino.
-
-| File | Come è stato ottenuto |
-|---|---|
-| `NotoSans-latin.ttf` | Conversione da WOFF2 con fontTools; assi del peso e della larghezza |
-| `NotoSans-latin-87.ttf` | Dal precedente, larghezza fissata a 87,5% con `fontTools.varLib.instancer`; serve a `cosmic-text`, che applica solo l'asse del peso |
+`NotoSans-latin-87.ttf` deriva da `NotoSans-latin.ttf` di [`nova-renderer`](../../nova-renderer/assets/README.md), licenza OFL 1.1 (`OFL.txt`), con la larghezza fissata a 87,5% da `fontTools.varLib.instancer`. Serve a `cosmic-text`, che applica solo l'asse del peso.

@@ -4,6 +4,8 @@
 //! e consegna le richieste dei client, una alla volta. [`Manager`] dà accesso ai servizi da cui dipende
 //! e [`Audit`] al registro delle operazioni. Dopo un errore il programma termina e il gestore
 //! lo riavvia.
+//!
+//! Un servizio che non risponde a ogni richiesta, o che riceve handle, usa [`Manager`] da solo.
 
 #![no_std]
 
@@ -16,11 +18,9 @@ use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::{CallError, MAX_HANDLES, MAX_WAIT};
-use nova_supervision::{PROTOCOL, RESOURCES};
 
 pub use audit::Audit;
-pub use manager::Manager;
-use manager::NewClient;
+pub use manager::{Manager, NewClient};
 
 pub const MAX_CLIENTS: usize = 15;
 pub const MAX_EVENTS: usize = MAX_WAIT - 1 - MAX_CLIENTS;
@@ -159,11 +159,7 @@ pub fn run<S: Service>(manager: u64) -> ! {
 fn serve<S: Service>(manager: &mut Manager) -> Result<(), Error<S::Error>> {
     let mut resources = [const { None }; MAX_HANDLES];
     if S::HAS_RESOURCES {
-        let received = manager.channel().receive(&mut [], None)?;
-        if (received.protocol, received.kind) != (PROTOCOL, RESOURCES) {
-            return Err(Error::Protocol);
-        }
-        resources = received.handles;
+        resources = manager.first_resources()?.ok_or(Error::Protocol)?;
     }
     let mut service = S::start(manager, resources).map_err(Error::Service)?;
     manager.announce()?;

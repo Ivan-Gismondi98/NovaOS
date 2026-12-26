@@ -13,10 +13,9 @@ Aggiornato il 26 dicembre 2026.
 | Mockup | Tre temi | Solo immagini | Contenuti nei bordi a quattro formati | Pannelli secondari del launcher |
 | Sfondi | Tre, originali | Generatore in Rust | Esame visivo, contrasto | Altri formati |
 | Componenti | Primo insieme | Libreria `nova-ui-core` | 15 prove: disposizione, tastiera, puntatore, semantica | Scorrimento, schede, selezione multipla, animazioni |
-| Renderer | Sì, `vello_cpu` e `parley` | Prototipo su Linux; su NOVA OS disegna tre schermate di prova | 11 prove, immagini di riferimento, tempi, ridisegno parziale | Più thread, movimento fluido in 4K |
-| Finestre, compositor | Struttura | No | No | Tutto |
+| Renderer | Sì, `vello_cpu` e `parley` | Libreria `nova-renderer`, usata dal prototipo e dal servizio grafico | 11 prove, immagini di riferimento, tempi, ridisegno parziale | Più thread, movimento fluido in 4K |
 | Interazione e gesti | Sì, [progetto](NOVA_INTERACTION_ENGINE.md) | Libreria `nova-interaction` (I1) e prototipo su Linux (I2) | 47 prove, anche con sequenze casuali | Tappe I3-I6 |
-| Finestre | Sì, [documento](../display/finestre.md) | Protocollo e regole, senza disegno né collegamento al sistema (parte di G7) | 36 prove su Linux, anche con azioni casuali | Servizio grafico, tappa 12.5 |
+| Finestre | Sì, [documento](../display/finestre.md) | Servizio grafico su NOVA OS: finestre isolate con cornici e ombre (parte di G7) | Prove su Linux e scenario `finestre`, con lo schermo confrontato punto per punto | Input reale (12.6), trasparenza, scelta del tema |
 | Shell e applicazioni | Struttura | **Solo dimostrazione su Linux** | Cartelle reali in sola lettura | Tutto, su NOVA OS |
 
 ## 2. Il vincolo principale

@@ -10,24 +10,20 @@ pub trait TextMeasurer {
 }
 
 /// Accorcia una riga con i puntini se supera `maximum`.
-pub(crate) fn fit(
-    measurer: &dyn TextMeasurer,
-    text: &str,
-    style: TextStyle,
-    maximum: f32,
-) -> String {
+pub fn fit(measurer: &dyn TextMeasurer, text: &str, style: TextStyle, maximum: f32) -> String {
     if measurer.width(text, style) <= maximum {
         return text.into();
     }
-    let mut kept: Vec<char> = text.chars().collect();
-    while kept.pop().is_some() {
-        let mut candidate: String = kept.iter().collect::<String>().trim_end().into();
+    let ends: Vec<usize> = text.char_indices().map(|(index, _)| index).collect();
+    let shortened = |end: usize| {
+        let mut candidate: String = text[..end].trim_end().into();
         candidate.push('…');
-        if measurer.width(&candidate, style) <= maximum {
-            return candidate;
-        }
-    }
-    String::new()
+        candidate
+    };
+    // La larghezza cresce con la lunghezza: bastano poche misure anche per un testo lungo.
+    let fitting = ends.partition_point(|end| measurer.width(&shortened(*end), style) <= maximum);
+    let end = fitting.checked_sub(1).and_then(|last| ends.get(last));
+    end.map(|end| shortened(*end)).unwrap_or_default()
 }
 
 /// Divide il testo in righe che entrano in `maximum`; una parola troppo lunga si accorcia.

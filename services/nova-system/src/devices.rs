@@ -3,6 +3,7 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use nova_boot_screen_driver::MANIFEST as BOOT_SCREEN;
 use nova_disk_driver::MANIFEST as DISK;
 use nova_driver_manifest::{
     ABANDONED, ADD_DEVICE, ADD_DRIVER, CONNECT, CONNECTED, Identity, MAX_MANIFEST, MAX_NAME,
@@ -13,6 +14,7 @@ use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Received};
 use nova_rt::process::Priority;
 use nova_rt::{MAX_HANDLES, Rights};
+use nova_screen_driver::MANIFEST as SCREEN;
 use nova_service_declaration::Device as Kind;
 use nova_sound_driver::MANIFEST as AUDIO;
 
@@ -35,6 +37,8 @@ pub(crate) struct Devices {
     /// Ci sono una scheda di rete e una scheda audio con un driver.
     has_network: bool,
     has_audio: bool,
+    /// Driver della scheda grafica, se c'è.
+    screen: Option<&'static Manifest<'static>>,
 }
 
 impl Devices {
@@ -51,6 +55,7 @@ impl Devices {
             manager,
             has_network: false,
             has_audio: false,
+            screen: None,
         };
         for device in &resources.devices {
             // Ciò che resta dell'uso precedente non deve più raggiungere il dispositivo.
@@ -58,6 +63,12 @@ impl Devices {
             let identity = identity(device)?;
             devices.has_network |= NETWORK.suitability(identity).is_some();
             devices.has_audio |= AUDIO.suitability(identity).is_some();
+            if SCREEN.suitability(identity).is_some() {
+                devices.screen = Some(&SCREEN);
+            } else if BOOT_SCREEN.suitability(identity).is_some() {
+                // Riserva, per una scheda senza un driver proprio: lo schermo preparato dal firmware.
+                devices.screen.get_or_insert(&BOOT_SCREEN);
+            }
             let rights = Rights::OPEN | Rights::USE_MEMORY | Rights::DUPLICATE | Rights::TRANSFER;
             let device = device.0.duplicate(rights)?;
             devices.manager.send(ADD_DEVICE, &[], Some(device))?;
@@ -68,6 +79,14 @@ impl Devices {
         }
         if devices.has_audio {
             devices.add_driver(resources, "driver-audio", &AUDIO)?;
+        }
+        if let Some(screen) = devices.screen {
+            let program = if screen.name == SCREEN.name {
+                "driver-schermo"
+            } else {
+                "driver-schermo-avvio"
+            };
+            devices.add_driver(resources, program, screen)?;
         }
         Ok(devices)
     }
@@ -99,6 +118,7 @@ impl Devices {
         match kind {
             Kind::Network => self.has_network,
             Kind::Audio => self.has_audio,
+            Kind::Screen => self.screen.is_some(),
         }
     }
 
@@ -113,6 +133,11 @@ impl Devices {
             // Il servizio di rete usa una sola scheda.
             Kind::Network => (&NETWORK, 1),
             Kind::Audio => (&AUDIO, MAX_HANDLES as u8),
+            // Una scheda può avere più schermi.
+            Kind::Screen => match self.screen {
+                Some(screen) => (screen, 1),
+                None => return Ok(Vec::new()),
+            },
         };
         let mut channels = Vec::new();
         for skipped in 0..count {

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use crate::Error;
 
-const POLL_INTERVAL: Duration = Duration::from_millis(50);
+pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Funzione che riceve la cartella di lavoro, il log e l'istante entro cui terminare.
 pub(crate) type Function = fn(&Path, &Path, Instant) -> Result<(), Error>;

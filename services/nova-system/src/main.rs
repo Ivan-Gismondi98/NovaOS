@@ -84,6 +84,8 @@ enum Problem {
     Network(#[expect(dead_code, reason = "compare nel registro")] nova_net_client::Error),
     /// Come [`Self::Network`], per il servizio audio.
     Audio(#[expect(dead_code, reason = "compare nel registro")] nova_audio_client::Error),
+    /// Come [`Self::Network`], per il servizio grafico.
+    Display(#[expect(dead_code, reason = "compare nel registro")] nova_display_client::Error),
     /// Un componente non segue il protocollo.
     Reply,
     /// Manca un programma o un parametro di avvio.
@@ -252,6 +254,7 @@ impl System {
                 None,
                 None,
                 None,
+                None,
             ],
         };
         let Some(program) = Session::start(&self.base.volumes, launch)? else {
@@ -335,6 +338,7 @@ impl System {
         let packages = self.services.open_packages(&self.base)?;
         let network = self.services.open_network(&self.base)?;
         let audio = self.services.open_audio(&self.base)?;
+        let display = self.services.open_display(&self.base)?;
         let launch = Launch {
             name: session::SESSION,
             pages: self.pages,
@@ -347,6 +351,7 @@ impl System {
                 packages.map(|packages| (nova_package_client::SERVICE, packages.0)),
                 network.map(|network| (nova_net_client::SERVICE, network.0)),
                 audio.map(|audio| (nova_audio_client::SERVICE, audio.0)),
+                display.map(|display| (nova_display_client::SERVICE, display.0)),
             ],
         };
         let program = Session::start(&self.base.volumes, launch)?;

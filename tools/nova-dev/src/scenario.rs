@@ -68,6 +68,8 @@ pub(crate) enum Devices {
     Permissions,
     /// Come [`Self::Identity`], con pacchetti da installare.
     Packages,
+    /// Come [`Self::System`], con uno schermo e una sessione che apre finestre.
+    Windows,
     /// Come [`Self::Identity`], con la vera sessione, una scrivania di prova e applicazioni installate.
     Applications,
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
@@ -81,7 +83,12 @@ impl Devices {
     pub(crate) fn has_system(self) -> bool {
         matches!(
             self,
-            Self::System | Self::Identity | Self::Permissions | Self::Packages | Self::Applications
+            Self::System
+                | Self::Windows
+                | Self::Identity
+                | Self::Permissions
+                | Self::Packages
+                | Self::Applications
         )
     }
 }
@@ -1071,6 +1078,31 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "finestre",
+        description: "finestre di più programmi, uno dei quali si interrompe e altri sbagliano",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Windows,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Schermo 1: 1280x800",
+            "Servizio grafico pronto",
+            "Due finestre mostrate",
+            "Programma interrotto",
+            "Programma scollegato: richiesta grafica errata",
+            "Richieste errate rifiutate",
+            "Programmi invadenti chiusi",
+            "Zona aggiornata",
+            "Finestre chiuse",
+            "Finestre provate",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "uefi",
         description: "programma UEFI di prova, senza kernel",
         program: Program::Uefi,
@@ -1101,6 +1133,7 @@ pub(crate) fn run_all(options: &VmOptions) -> Result<(), Error> {
     // Compilati prima, per non togliere processori alle macchine virtuali.
     std_library::programs()?;
     volume::reference_program(&["build"])?;
+    volume::reference_windows(&["build"])?;
     let run = |scenario: &Scenario| -> Result<String, Error> {
         vm::boot(options, scenario, &builder.create(scenario)?)
     };

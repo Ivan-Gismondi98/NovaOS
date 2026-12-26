@@ -1,6 +1,9 @@
 //! Sfocatura approssimata: riduzione, tre medie mobili e ingrandimento.
 
-use tiny_skia::Pixmap;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use crate::Area;
 
 /// Le zone sfocate iniziano su multipli di questo valore, il lato più grande dei quadrati di
 /// cui si calcola la media.
@@ -19,31 +22,29 @@ struct Buffer {
     data: Vec<u8>,
 }
 
-/// Copia sfocata della parte di `source` indicata, in pixel fisici.
-pub fn backdrop(source: &Pixmap, x: u32, y: u32, width: u32, height: u32, sigma: f32) -> Vec<u8> {
+/// Copia sfocata della parte `area` di un'immagine larga `source_width`, in pixel.
+pub fn backdrop(source: &[u8], source_width: u32, area: Area, sigma: f32) -> Vec<u8> {
     let step = step(sigma);
-    let small = reduce(
-        source,
-        step,
-        x as usize,
-        y as usize,
-        width as usize,
-        height as usize,
-    );
+    let small = reduce(source, source_width as usize * CHANNELS, step, area);
     let small = blur(small, sigma / step as f32);
-    enlarge(&small, step, width as usize, height as usize)
+    enlarge(&small, step, area.width as usize, area.height as usize)
 }
 
 /// Sfoca un'intera immagine, per le ombre.
-pub fn image(source: &Pixmap, sigma: f32) -> Vec<u8> {
-    backdrop(source, 0, 0, source.width(), source.height(), sigma)
+pub fn image(source: &[u8], width: u32, height: u32, sigma: f32) -> Vec<u8> {
+    let whole = Area {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    backdrop(source, width, whole, sigma)
 }
 
 /// Media di quadrati di pixel. Prima si sommano le righe intere: il compilatore può così usare
 /// le istruzioni vettoriali.
-fn reduce(source: &Pixmap, step: usize, x: usize, y: usize, width: usize, height: usize) -> Buffer {
-    let stride = source.width() as usize * CHANNELS;
-    let data = source.data();
+fn reduce(data: &[u8], stride: usize, step: usize, area: Area) -> Buffer {
+    let [x, y, width, height] = [area.x, area.y, area.width, area.height].map(|side| side as usize);
     let (small_width, small_height) = (width.div_ceil(step), height.div_ceil(step));
     let mut result = Vec::with_capacity(small_width * small_height * CHANNELS);
     let mut sums = vec![0_u16; width * CHANNELS];
@@ -88,11 +89,11 @@ fn blur(mut buffer: Buffer, sigma: f32) -> Buffer {
 
 fn box_radii(sigma: f32) -> [usize; 3] {
     // La varianza di una media larga w è (w² - 1) / 12.
-    let ideal = (12.0 * sigma * sigma / 3.0 + 1.0).sqrt();
-    let radius = ((ideal - 1.0) / 2.0).floor();
+    let ideal = libm::sqrtf(12.0 * sigma * sigma / 3.0 + 1.0);
+    let radius = libm::floorf((ideal - 1.0) / 2.0);
     let width = 2.0 * radius + 1.0;
     let missing = (12.0 * sigma * sigma - 3.0 * (width * width - 1.0)) / (4.0 * width + 4.0);
-    std::array::from_fn(|index| {
+    core::array::from_fn(|index| {
         let wider = (index as f32) + 0.5 < missing;
         radius as usize + usize::from(wider)
     })
@@ -148,7 +149,7 @@ fn enlarge(small: &Buffer, step: usize, width: usize, height: usize) -> Vec<u8> 
         let pixels = line.as_chunks::<CHANNELS>().0;
         for &(left, right, weight) in &columns {
             let (left, right) = (pixels[left], pixels[right]);
-            wide.extend::<[u16; CHANNELS]>(std::array::from_fn(|channel| {
+            wide.extend::<[u16; CHANNELS]>(core::array::from_fn(|channel| {
                 u16::from(left[channel]) * (128 - weight) + u16::from(right[channel]) * weight
             }));
         }
@@ -173,9 +174,8 @@ mod tests {
 
     #[test]
     fn a_flat_color_does_not_change() {
-        let mut source = Pixmap::new(97, 41).unwrap();
-        source.fill(tiny_skia::Color::from_rgba8(10, 120, 240, 255));
-        let result = image(&source, 20.0);
+        let source = [10, 120, 240, 255].repeat(97 * 41);
+        let result = image(&source, 97, 41, 20.0);
         assert_eq!(result.len(), 97 * 41 * 4);
         assert!(
             result
@@ -188,18 +188,12 @@ mod tests {
 
     #[test]
     fn an_edge_becomes_a_symmetric_ramp() {
-        let mut source = Pixmap::new(256, 16).unwrap();
-        for (index, pixel) in source
-            .data_mut()
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .enumerate()
-        {
+        let mut source = vec![0; 256 * 16 * 4];
+        for (index, pixel) in source.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let value = if index % 256 < 128 { 0 } else { 255 };
             pixel.copy_from_slice(&[value, value, value, 255]);
         }
-        let result = image(&source, 16.0);
+        let result = image(&source, 256, 16, 16.0);
         let red = |x: usize| i32::from(result[(8 * 256 + x) * 4]);
         assert!((red(127) + red(128) - 255).abs() <= 6);
         // Una gaussiana vale circa il 16% a una deviazione standard dal bordo.

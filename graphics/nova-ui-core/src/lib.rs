@@ -37,4 +37,4 @@ pub use node::{
 };
 pub use scene::{Command, Paint, Scene};
 pub use semantics::{Role, SemanticNode, Toggled};
-pub use text::TextMeasurer;
+pub use text::{TextMeasurer, fit};

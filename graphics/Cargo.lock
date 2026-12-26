@@ -65,6 +65,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ec7c5eb7a16992b1904d76c517d170ab353b0e0b3d5a0c81a8a0cd1037893cf"
 dependencies = [
  "bytemuck",
+ "libm",
 ]
 
 [[package]]
@@ -127,6 +128,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dlmalloc"
+version = "0.2.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad5208a115eaba24916f7456929832e310a81518c641f93fee4f89aa93aa3675"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "windows-sys",
+]
+
+[[package]]
 name = "etagere"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -158,6 +170,9 @@ name = "fearless_simd"
 version = "1.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f01f72121f35ff82c86494a151be666e9f76c6614e4b30a98db901247630d908"
+dependencies = [
+ "libm",
+]
 
 [[package]]
 name = "fearless_simd_macros"
@@ -282,6 +297,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f12d45bbb0eaf85805a439703c636124b4e70d7a5b5ca97affac0171189c603"
 dependencies = [
  "bytemuck",
+ "core_maths",
  "foldhash",
  "hashbrown",
  "log",
@@ -321,8 +337,10 @@ checksum = "d29463af2039b1bd7ccf60cb9f11fafbfe14b18ab6fb1790dab57aba456e155f"
 dependencies = [
  "bitflags",
  "bytemuck",
+ "core_maths",
  "read-fonts 0.47.0",
  "smallvec",
+ "spin",
  "yoke",
 ]
 
@@ -478,6 +496,7 @@ checksum = "d81955189231c3ba88324091588384f55ff31b2b651958892675a852cc0237ed"
 dependencies = [
  "arrayvec",
  "euclid",
+ "libm",
  "polycool",
  "smallvec",
 ]
@@ -548,12 +567,115 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-abi"
+version = "0.0.0"
+
+[[package]]
+name = "nova-audit-log"
+version = "0.0.0"
+dependencies = [
+ "nova-supervision",
+]
+
+[[package]]
+name = "nova-compositor"
+version = "0.0.0"
+dependencies = [
+ "libm",
+ "nova-display-protocol",
+ "nova-renderer",
+ "nova-theme",
+ "nova-ui-core",
+ "nova-window-manager",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "nova-display-protocol"
 version = "0.0.0"
 
 [[package]]
+name = "nova-file-protocol"
+version = "0.0.0"
+dependencies = [
+ "nova-vfs",
+]
+
+[[package]]
+name = "nova-graphics-server"
+version = "0.0.0"
+dependencies = [
+ "nova-compositor",
+ "nova-display-protocol",
+ "nova-program",
+ "nova-renderer",
+ "nova-rt",
+ "nova-screen",
+ "nova-screen-client",
+ "nova-service",
+ "nova-theme",
+ "nova-window-manager",
+]
+
+[[package]]
 name = "nova-interaction"
 version = "0.0.0"
+
+[[package]]
+name = "nova-program"
+version = "0.0.0"
+dependencies = [
+ "nova-file-protocol",
+ "nova-rt",
+ "nova-vfs",
+]
+
+[[package]]
+name = "nova-renderer"
+version = "0.0.0"
+dependencies = [
+ "libm",
+ "nova-theme",
+ "nova-ui-core",
+ "parley",
+ "vello_cpu",
+]
+
+[[package]]
+name = "nova-rt"
+version = "0.0.0"
+dependencies = [
+ "dlmalloc",
+ "nova-abi",
+]
+
+[[package]]
+name = "nova-screen"
+version = "0.0.0"
+
+[[package]]
+name = "nova-screen-client"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "nova-screen",
+]
+
+[[package]]
+name = "nova-service"
+version = "0.0.0"
+dependencies = [
+ "nova-audit-log",
+ "nova-rt",
+ "nova-supervision",
+]
+
+[[package]]
+name = "nova-supervision"
+version = "0.0.0"
+dependencies = [
+ "nova-abi",
+]
 
 [[package]]
 name = "nova-theme"
@@ -572,14 +694,17 @@ version = "0.0.0"
 dependencies = [
  "cosmic-text",
  "nova-interaction",
+ "nova-renderer",
  "nova-theme",
  "nova-ui-core",
- "parley",
  "resvg",
  "tiny-skia",
- "vello_cpu",
  "zune-jpeg",
 ]
+
+[[package]]
+name = "nova-vfs"
+version = "0.0.0"
 
 [[package]]
 name = "nova-wallpaper"
@@ -599,6 +724,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
+ "libm",
 ]
 
 [[package]]
@@ -619,6 +745,7 @@ version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61c998861be0826caf644770d2c2471af7c8167d39094dc863fa02e46de7ae73"
 dependencies = [
+ "core_maths",
  "fontique",
  "hashbrown",
  "linebender_resource_handle",
@@ -700,6 +827,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "50596ddc09eb5ad5f75cacd40209568e66df71baf86e1499a0e99c4cff12a5a6"
 dependencies = [
  "arrayvec",
+ "libm",
 ]
 
 [[package]]
@@ -755,6 +883,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a39d2f8f681030a7bcbbcf3e8568775ac2393afd51401a2e2133ee89e3953897"
 dependencies = [
  "bytemuck",
+ "core_maths",
  "foldhash",
  "font-types 0.12.7",
  "once_cell",
@@ -875,6 +1004,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e85ba678a6023a063d0a78c8770f1c166674ef46af13523d05eff67430f79dfe"
 dependencies = [
  "bytemuck",
+ "core_maths",
  "once_cell",
  "read-fonts 0.47.0",
  "smallvec",
@@ -901,6 +1031,12 @@ name = "smol_str"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eeb7109d23f319619d4cc0de5464613c8b7b1a09db2774a58101459cf6be2f10"
+
+[[package]]
+name = "spin"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0134f9043ed38b087ac4f7d4af44c79e2c9e5094421fe3164f435ce585953b10"
 
 [[package]]
 name = "stable_deref_trait"
@@ -1117,6 +1253,7 @@ dependencies = [
  "fearless_simd",
  "fearless_simd_macros",
  "guillotiere",
+ "libm",
  "log",
  "peniko",
  "smallvec",
@@ -1142,6 +1279,21 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "windows-link"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-sys"
+version = "0.61.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
+dependencies = [
+ "windows-link",
+]
 
 [[package]]
 name = "writeable"

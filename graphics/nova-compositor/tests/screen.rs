@@ -1,0 +1,445 @@
+//! Lo schermo composto a pezzi deve essere uguale a quello ridisegnato per intero.
+
+#![allow(
+    clippy::unwrap_used,
+    reason = "nelle prove un errore deve interrompere"
+)]
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::time::Duration;
+
+use nova_compositor::{Canvas, Contents, Damage, Output, Wallpaper, Zone, style};
+use nova_display_protocol::{
+    Area, Button, Damage as Changes, EventKind, Image, Layout, Point, Request, Scale, Size, Title,
+    WindowId,
+};
+use nova_renderer::VelloEngine;
+use nova_theme::{MinuteOfDay, Preferences, ResolvedTheme, themes};
+use nova_window_manager::{Bounds, ClientId, MemoryId, Screen, WindowKey, WindowManager};
+
+const NOW: Duration = Duration::from_secs(1);
+
+fn theme() -> ResolvedTheme {
+    let noon = MinuteOfDay::new(12, 0).unwrap();
+    Preferences::default().resolve(themes::ALL, noon).unwrap()
+}
+
+fn size(width: u32, height: u32) -> Size {
+    Size::new(width, height).unwrap()
+}
+
+/// Memorie dei programmi.
+#[derive(Default)]
+struct Memories {
+    data: RefCell<HashMap<MemoryId, Vec<u8>>>,
+    /// Byte letti da chi compone.
+    read: Cell<usize>,
+}
+
+impl Contents for Memories {
+    fn read(&self, memory: MemoryId, offset: usize, target: &mut [u8]) {
+        let data = self.data.borrow();
+        target.copy_from_slice(&data[&memory][offset..offset + target.len()]);
+        self.read.set(self.read.get() + target.len());
+    }
+}
+
+struct Memory(Vec<u8>);
+
+impl Output for Memory {
+    fn write(&mut self, offset: usize, pixels: &[u8]) {
+        self.0[offset..offset + pixels.len()].copy_from_slice(pixels);
+    }
+}
+
+struct Computer {
+    manager: WindowManager,
+    client: ClientId,
+    memories: Memories,
+    windows: HashMap<u32, (MemoryId, Layout, Image)>,
+    painter: VelloEngine,
+    canvas: Canvas,
+    memory: Memory,
+    screen: Screen,
+    pixels: (u32, u32),
+}
+
+impl Computer {
+    fn new(points: (i32, i32), percent: u16) -> Self {
+        let scale = Scale::new(percent).unwrap();
+        let screen = Screen {
+            area: Bounds::new(0, 0, points.0, points.1),
+            scale,
+        };
+        let pixels = size(points.0 as u32, points.1 as u32)
+            .scaled(scale)
+            .unwrap();
+        let pixels = (pixels.width(), pixels.height());
+        let mut manager = WindowManager::new(style(&theme()), vec![screen]);
+        Self {
+            client: manager.connect().unwrap(),
+            manager,
+            memories: Memories::default(),
+            windows: HashMap::new(),
+            painter: VelloEngine::new(true),
+            canvas: Canvas::new(screen, pixels, theme(), None),
+            memory: Memory(vec![0; (pixels.0 * pixels.1 * 4) as usize]),
+            screen,
+            pixels,
+        }
+    }
+
+    fn key(&self, window: u32) -> WindowKey {
+        WindowKey {
+            client: self.client,
+            window: WindowId(window),
+        }
+    }
+
+    fn request(&mut self, request: &Request) {
+        self.manager.request(self.client, request).unwrap();
+    }
+
+    fn open(&mut self, window: u32, wanted: Size, title: &str) {
+        self.request(&Request::Open {
+            window: WindowId(window),
+            size: wanted,
+            minimum: size(50, 50),
+            title: Title::new(title),
+        });
+        self.answer(|x, y| [(x * 3) as u8, (y * 5) as u8, window as u8 * 40, 255]);
+    }
+
+    /// Risponde a ogni configurazione con una memoria e la prima immagine.
+    fn answer(&mut self, color: impl Fn(u32, u32) -> [u8; 4]) {
+        loop {
+            let events = self.manager.events(self.client);
+            if events.is_empty() {
+                return;
+            }
+            self.manager.sent(self.client, events.len());
+            for event in events {
+                let EventKind::Configured(configuration) = event.kind else {
+                    continue;
+                };
+                let pixels = configuration.size.scaled(configuration.scale).unwrap();
+                let layout = Layout::new(pixels);
+                let memory = self.manager.attach(
+                    self.client,
+                    event.window,
+                    configuration.number,
+                    layout.length(),
+                );
+                let Some(memory) = memory.unwrap() else {
+                    continue;
+                };
+                let mut data = vec![0; layout.length()];
+                for (index, pixel) in data[..layout.image_length()]
+                    .as_chunks_mut()
+                    .0
+                    .iter_mut()
+                    .enumerate()
+                {
+                    *pixel = color(index as u32 % pixels.width(), index as u32 / pixels.width());
+                }
+                self.memories.data.borrow_mut().insert(memory, data);
+                self.windows
+                    .insert(event.window.0, (memory, layout, Image::First));
+                let whole = Changes::new(&[Area::whole(pixels)], pixels);
+                self.request(&Request::Present(event.window, Image::First, whole));
+            }
+        }
+    }
+
+    /// Disegna un rettangolo sull'altra immagine, uguale per il resto a quella visibile.
+    fn paint(&mut self, window: u32, area: Area, color: [u8; 4]) {
+        let Some((memory, layout, image)) = self.windows.get_mut(&window) else {
+            return;
+        };
+        let Some(area) = area.within(layout.size()) else {
+            return;
+        };
+        let next = image.other();
+        if let Some(data) = self.memories.data.borrow_mut().get_mut(memory) {
+            let start = layout.offset(*image);
+            data.copy_within(start..start + layout.image_length(), layout.offset(next));
+            for y in area.y..area.y + area.size.height() {
+                let start = layout.offset(next) + y as usize * layout.stride();
+                for x in area.x..area.x + area.size.width() {
+                    let start = start + x as usize * 4;
+                    data[start..start + 4].copy_from_slice(&color);
+                }
+            }
+        }
+        *image = next;
+        let changes = Changes::new(&[area], layout.size());
+        self.request(&Request::Present(WindowId(window), next, changes));
+    }
+
+    fn update(&mut self) -> Damage {
+        let changed = self.manager.compose(NOW);
+        let damage = self
+            .canvas
+            .update(
+                &self.manager,
+                &changed,
+                &mut self.painter,
+                &self.memories,
+                &mut self.memory,
+            )
+            .unwrap();
+        self.manager.shown(NOW);
+        self.manager.events(self.client);
+        damage
+    }
+
+    /// Lo schermo, disegnato da zero.
+    fn redrawn(&mut self) -> Vec<u8> {
+        let mut canvas = Canvas::new(self.screen, self.pixels, theme(), None);
+        let mut memory = Memory(vec![0; self.memory.0.len()]);
+        canvas
+            .update(
+                &self.manager,
+                &[],
+                &mut self.painter,
+                &self.memories,
+                &mut memory,
+            )
+            .unwrap();
+        memory.0
+    }
+
+    /// Rosso, verde e blu di un punto dello schermo.
+    fn pixel(&self, x: i32, y: i32) -> [u8; 3] {
+        let start = (y as usize * self.pixels.0 as usize + x as usize) * 4;
+        let [b, g, r, _] = *self.memory.0[start..].first_chunk().unwrap();
+        [r, g, b]
+    }
+
+    fn drag(&mut self, from: (i32, i32), to: (i32, i32)) {
+        let at = |(x, y): (i32, i32)| Point {
+            x: x * Point::UNIT,
+            y: y * Point::UNIT,
+        };
+        self.manager.pointer_moved(at(from), NOW);
+        self.manager.pointer_button(Button::Primary, true, NOW);
+        self.manager.pointer_moved(at(to), NOW);
+        self.manager.pointer_button(Button::Primary, false, NOW);
+    }
+}
+
+#[test]
+fn partial_updates_match_a_full_redraw() {
+    for percent in [100, 150] {
+        let mut computer = Computer::new((640, 400), percent);
+        let mut state = 11_u32;
+        let mut next = |limit: u32| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) % limit
+        };
+        for step in 0..250_u32 {
+            let window = next(5);
+            let is_open = computer.manager.window(computer.key(window)).is_some();
+            match next(9) {
+                _ if !is_open => {
+                    let wanted = size(60 + next(300), 60 + next(200));
+                    computer.open(window, wanted, "Finestra di prova");
+                }
+                0 => {
+                    computer.request(&Request::Close(WindowId(window)));
+                    computer.windows.remove(&window);
+                }
+                1 => {
+                    let title = Title::new(
+                        ["Appunti", "", "Un titolo molto lungo che non entra"][next(3) as usize],
+                    );
+                    computer.request(&Request::SetTitle(WindowId(window), title));
+                }
+                2 => computer.manager.focus(computer.key(window)),
+                3 => computer.manager.toggle_maximized(computer.key(window)),
+                4 | 5 => {
+                    let from = (next(640) as i32, next(400) as i32);
+                    computer.drag(from, (next(640) as i32, next(400) as i32));
+                }
+                _ => {
+                    let area = Area {
+                        x: next(200),
+                        y: next(200),
+                        size: size(1 + next(80), 1 + next(80)),
+                    };
+                    // Anche trasparente, e con colori che superano l'opacità.
+                    computer.paint(window, area, [next(256) as u8, 200, 90, next(256) as u8]);
+                }
+            }
+            computer.answer(|x, y| [x as u8, y as u8, 200, (x + y) as u8]);
+            computer.update();
+            let expected = computer.redrawn();
+            assert!(
+                computer.memory.0 == expected,
+                "passo {step}, ingrandimento {percent}%"
+            );
+        }
+        let opaque = |pixel: &[u8; 4]| pixel[3] == 255;
+        assert!(computer.memory.0.as_chunks().0.iter().all(opaque));
+    }
+}
+
+#[test]
+fn only_what_changed_is_drawn() {
+    let mut computer = Computer::new((1280, 800), 100);
+    let whole = Zone::new(0, 0, 1280, 800);
+    assert_eq!(computer.update().zones(), [whole]);
+    computer.open(1, size(600, 400), "Prova");
+    computer.update();
+    assert!(computer.update().is_empty());
+
+    let content = computer
+        .manager
+        .window(computer.key(1))
+        .unwrap()
+        .content_bounds();
+    let area = Area {
+        x: 10,
+        y: 20,
+        size: size(30, 40),
+    };
+    computer.paint(1, area, [255, 0, 0, 255]);
+    computer.memories.read.set(0);
+    let zone = Zone::new(10, 20, 40, 60).moved(content.x, content.y);
+    assert_eq!(computer.update().zones(), [zone]);
+    // Si legge solo la zona cambiata.
+    assert_eq!(computer.memories.read.get(), 30 * 40 * 4);
+    assert_eq!(computer.pixel(zone.left, zone.top), [255, 0, 0]);
+
+    // Il titolo e i bordi, non il contenuto.
+    computer.memories.read.set(0);
+    let title = Title::new("Altro");
+    computer.request(&Request::SetTitle(WindowId(1), title));
+    assert!(!computer.update().is_empty());
+    assert!(computer.memories.read.get() < 600 * 40 * 4);
+}
+
+#[test]
+fn hidden_windows_are_not_read() {
+    let mut computer = Computer::new((800, 600), 100);
+    for window in 1..=4 {
+        computer.open(window, size(400, 300), "Prova");
+        computer.update();
+    }
+    computer.manager.toggle_maximized(computer.key(4));
+    computer.answer(|_, _| [1, 2, 3, 255]);
+    computer.memories.read.set(0);
+    computer.update();
+    let title = style(&theme()).title_height as usize;
+    assert_eq!(computer.memories.read.get(), 800 * (600 - title) * 4);
+    assert_eq!(computer.pixel(799, 599), [1, 2, 3]);
+}
+
+#[test]
+fn a_program_only_decides_its_own_pixels() {
+    let mut computer = Computer::new((800, 600), 100);
+    computer.update();
+    let background = computer.pixel(400, 300);
+    // Del tutto trasparente: non si vede ciò che sta sotto, ma il colore del tema.
+    computer.request(&Request::Open {
+        window: WindowId(1),
+        size: size(300, 200),
+        minimum: size(50, 50),
+        title: Title::new("Invisibile"),
+    });
+    computer.answer(|_, _| [0; 4]);
+    computer.update();
+    let surface = theme().theme.colors.surface;
+    assert_eq!(computer.pixel(400, 300), [surface.r, surface.g, surface.b]);
+    assert_ne!(computer.pixel(400, 300), background);
+    let bounds = computer
+        .manager
+        .window(computer.key(1))
+        .unwrap()
+        .content_bounds();
+    // L'angolo resta arrotondato qualunque cosa contenga.
+    computer.answer(|_, _| [255; 4]);
+    computer.update();
+    assert_ne!(
+        computer.pixel(bounds.x, bounds.bottom() - 1),
+        [surface.r, surface.g, surface.b]
+    );
+}
+
+#[test]
+fn images_for_another_scale_fill_the_window() {
+    let mut computer = Computer::new((640, 400), 100);
+    computer.open(1, size(200, 100), "Prova");
+    computer.update();
+    // Lo schermo cambia ingrandimento: finché il programma non risponde, l'immagine si adatta.
+    let screen = Screen {
+        area: computer.screen.area,
+        scale: Scale::new(200).unwrap(),
+    };
+    computer.screen = screen;
+    computer.pixels = (1280, 800);
+    computer.manager.set_screens(vec![screen]);
+    computer.canvas = Canvas::new(screen, computer.pixels, theme(), None);
+    computer.memory = Memory(vec![0; 1280 * 800 * 4]);
+    computer.update();
+    let content = computer
+        .manager
+        .window(computer.key(1))
+        .unwrap()
+        .content_bounds();
+    for (x, y) in [(20, 10), (100, 50), (199, 60)] {
+        let expected = [(x * 3) as u8, (y * 5) as u8, 40];
+        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let place = ((content.x + x) * 2 + dx, (content.y + y) * 2 + dy);
+            let is_border = x == 199;
+            assert!(is_border || computer.pixel(place.0, place.1) == expected);
+        }
+    }
+    let area = Area {
+        x: 10,
+        y: 10,
+        size: size(5, 5),
+    };
+    computer.paint(1, area, [9, 9, 9, 255]);
+    computer.update();
+    let expected = computer.redrawn();
+    assert!(computer.memory.0 == expected);
+}
+
+/// Con `NOVA_IMMAGINI` salva le schermate da guardare.
+#[test]
+fn the_wallpaper_is_decoded_and_shown() {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/design/wallpapers");
+    for theme in themes::ALL {
+        let path = format!("{folder}/{}.jpg", theme.id.0);
+        let wallpaper = Wallpaper::decode(&std::fs::read(path).unwrap()).unwrap();
+        let mut computer = Computer::new((1280, 800), 100);
+        let resolved = ResolvedTheme {
+            theme: *theme,
+            ..self::theme()
+        };
+        computer.canvas = Canvas::new(computer.screen, (1280, 800), resolved, Some(&wallpaper));
+        computer.open(1, size(640, 400), "Appunti");
+        computer.update();
+        computer.open(2, size(480, 300), "Finestra attiva");
+        computer.manager.focus(computer.key(2));
+        computer.update();
+        if let Some(output) = std::env::var_os("NOVA_IMMAGINI") {
+            let mut data = b"P6 1280 800 255\n".to_vec();
+            let pixels = computer.memory.0.as_chunks::<4>().0;
+            data.extend(pixels.iter().flat_map(|[b, g, r, _]| [*r, *g, *b]));
+            let name = format!("{}.ppm", theme.id.0);
+            std::fs::write(std::path::Path::new(&output).join(name), data).unwrap();
+        }
+        let first = computer.pixel(3, 3);
+        assert!(
+            computer
+                .memory
+                .0
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[0] != first[2])
+        );
+    }
+}

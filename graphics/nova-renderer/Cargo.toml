@@ -1,0 +1,25 @@
+[package]
+name = "nova-renderer"
+description = "Disegno sul processore delle scene di NOVA: forme, ombre, testo e sfocatura. no_std con alloc."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = ["std"]
+# Riconosce le istruzioni del processore e misura i tempi.
+std = ["parley/std", "vello_cpu/std"]
+# Per i programmi senza libreria standard.
+libm = ["parley/libm", "vello_cpu/libm"]
+
+[dependencies]
+libm = "=0.2.16"
+nova-theme = { path = "../nova-theme" }
+nova-ui-core = { path = "../nova-ui-core" }
+parley = { version = "=0.14.0", default-features = false }
+vello_cpu = { version = "=0.5.0", default-features = false, features = ["u8_pipeline", "text"] }
+
+[lints]
+workspace = true

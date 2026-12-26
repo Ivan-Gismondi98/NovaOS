@@ -60,7 +60,7 @@ cartella = scrittura registro
 | `risposta` | Millisecondi, almeno 100 | Il servizio non comunica con il gestore |
 | `dipendenze` | Nomi separati da uno spazio | Nessuna |
 | `cartella` | `lettura` o `scrittura`, poi il percorso nel volume. Si può ripetere fino a 4 volte, 3 con un dispositivo | Nessuna |
-| `dispositivo` | `rete` o `audio`: il canale verso il driver della scheda. Senza una scheda utilizzabile il servizio non parte | Nessuno |
+| `dispositivo` | `rete`, `audio` o `schermo`: il canale verso il driver della scheda. Senza una scheda utilizzabile il servizio non parte | Nessuno |
 
 Una chiave sconosciuta è un errore. Un servizio non riceve altro che il dispositivo e le cartelle dichiarati. Chi può scrivere in `servizi` decide quindi che cosa può fare ogni servizio: oggi nessun programma, dopo l'avvio, ha questo diritto.
 
@@ -125,4 +125,4 @@ Lo scenario è stato ripetuto 60 volte. Le ripetizioni hanno trovato due difetti
 - I canali creati per i client contano tra i 256 oggetti del gestore finché restano aperti: un servizio che ne apre molti può impedire agli altri di collegarsi.
 - Un servizio non ha limiti per l'uso del disco.
 - Le dichiarazioni e i programmi non sono firmati.
-- La sessione riceve soltanto i canali di [identità](identita.md), [permessi](permessi.md) e [segreti](segreti.md) e quello verso la [rete](../network/servizio-di-rete.md); un'applicazione solo quello dei propri segreti e, con il permesso, della rete.
+- La sessione riceve soltanto i canali di [identità](identita.md), [permessi](permessi.md) e [segreti](segreti.md) quello verso la [rete](../network/servizio-di-rete.md) e quello del [servizio grafico](../display/finestre.md#collegamento); un'applicazione solo quello dei propri segreti e, con il permesso, della rete.

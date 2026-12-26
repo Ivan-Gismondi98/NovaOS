@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use nova_interaction::Operation;
+use nova_renderer::VelloEngine;
 use nova_theme::{Appearance, Mode, TextScale, Theme, themes};
 use nova_ui_core::{Action, Frame, Interaction, Key, Point, Rect, UiEvent, WidgetId};
 use nova_ui_prototype::cost::{self, TransparencyCost, TransparencyMode};
@@ -17,7 +18,6 @@ use nova_ui_prototype::engine::{Engine, Target};
 use nova_ui_prototype::icons::IconStore;
 use nova_ui_prototype::retained::Retained;
 use nova_ui_prototype::skia::SkiaEngine;
-use nova_ui_prototype::vello::VelloEngine;
 use tiny_skia::Pixmap;
 
 const WIDTH: f32 = 1536.0;
