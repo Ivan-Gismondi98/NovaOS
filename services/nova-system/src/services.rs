@@ -7,6 +7,7 @@ use core::time::Duration;
 
 use nova_audio_client::{Access as AudioAccess, Audio};
 use nova_audit_log::Result as Outcome;
+use nova_diagnostics::{Service, State};
 use nova_display_client::{Access as DisplayAccess, Control};
 use nova_identity_client::{Error, Identity};
 use nova_net_client::{Access as NetworkAccess, Network};
@@ -29,10 +30,10 @@ use nova_update_client::{
 };
 
 use crate::audit::Audit;
-use crate::child::Child;
 use crate::programs::{self, TRANSFER};
-use crate::resources::Resources;
 use crate::{Base, Problem};
+use nova_startup::Child;
+use nova_startup::Resources;
 
 /// Cartella che contiene una cartella per ogni servizio.
 const FOLDER: &str = "servizi";
@@ -321,6 +322,8 @@ pub(crate) struct Services {
     has_audio: bool,
     pub(crate) has_display: bool,
     pub(crate) audit: Audit,
+    /// Per la diagnostica.
+    pub(crate) report: Vec<Service>,
     identity: Link,
     permissions: Link,
     secrets: Link,
@@ -345,15 +348,22 @@ impl Services {
         let mut folder = open(base)?;
         let texts = read_declarations(folder.as_mut(), &mut refuse)?;
         let mut declarations = Vec::new();
+        let mut report = Vec::new();
+        let mut note = |name: &str, state| {
+            let name = name.into();
+            report.push(Service { name, state });
+        };
         for (name, text) in &texts {
             match Declaration::parse(name, text) {
                 Ok(declaration) if !declaration.devices.iter().all(|device| base.has(*device)) => {
                     log!("Servizio {name} escluso: nessun dispositivo utilizzabile");
+                    note(name, State::NoDevice);
                 }
                 Ok(declaration) => declarations.push(declaration),
                 Err(error) => {
                     log!("Dichiarazione di {name} errata: {error:?}");
                     refuse(name);
+                    note(name, State::Excluded);
                 }
             }
         }
@@ -367,6 +377,7 @@ impl Services {
             let name = definitions[index].name;
             log!("Servizio {name} escluso: {reason:?}");
             refuse(name);
+            note(name, State::Excluded);
         }
         let used = selected.iter().map(|index| definitions[*index].pages);
         let pages = OWN_PAGES + used.sum::<u64>();
@@ -394,6 +405,7 @@ impl Services {
             network: Link::Closed,
             sound: Link::Closed,
             display: Link::Closed,
+            report,
             connecting: VecDeque::new(),
             pages,
         };
@@ -405,6 +417,11 @@ impl Services {
             }
         }
         Ok(services)
+    }
+
+    fn note(&mut self, name: &str, state: State) {
+        let name = name.into();
+        self.report.push(Service { name, state });
     }
 
     fn define(
@@ -420,9 +437,11 @@ impl Services {
                 log!("Programma di {name} non letto: {problem:?}");
                 self.audit
                     .record("servizio-escluso", name, Outcome::Failure);
+                self.note(name, State::Excluded);
                 return Ok(());
             }
         };
+        self.note(name, State::Started);
         let folders = declaration.folders.iter();
         self.has_network |= name == nova_net_client::SERVICE;
         self.has_audio |= name == nova_audio_client::SERVICE;
@@ -437,7 +456,7 @@ impl Services {
         let mut buffer = [0; MAX_DEFINITION];
         let data = declaration.definition.encode(&mut buffer);
         let data = data.ok_or(Problem::Reply)?;
-        self.manager.send(DEFINE, data, Some(program.0))
+        Ok(self.manager.send(DEFINE, data, Some(program.0))?)
     }
 
     /// Oggetti da attendere insieme a quelli degli altri componenti.
@@ -696,12 +715,12 @@ impl Services {
                 Err(problem) => return Err(problem),
             }
         }
-        self.manager.send_all(&mut Message {
+        Ok(self.manager.send_all(&mut Message {
             protocol: PROTOCOL,
             kind: GIVE,
             data: name,
             handles,
-        })
+        })?)
     }
 
     /// Attende che il registro confermi le ultime operazioni.

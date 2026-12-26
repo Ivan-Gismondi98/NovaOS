@@ -12,8 +12,8 @@ use nova_volumes::{
 };
 
 use crate::Problem;
-use crate::child::Child;
-use crate::resources::Resources;
+use nova_startup::Child;
+use nova_startup::Resources;
 
 /// Pagine del gestore, comprese quelle dei servizi dei file.
 pub(crate) const PAGES: u64 = 3600;

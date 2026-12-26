@@ -196,7 +196,7 @@ pub unsafe fn restart(register: Option<(u16, u8)>) -> ! {
     unsafe {
         if let Some((port, value)) = register {
             port::write(port, value);
-            wait_for_reset();
+            wait_for_firmware();
         }
         port::write(RESET_CONTROL, PREPARE);
         port::write(RESET_CONTROL, RESET);
@@ -204,8 +204,44 @@ pub unsafe fn restart(register: Option<(u16, u8)>) -> ! {
     halt()
 }
 
-/// Lascia al riavvio il tempo di avvenire.
-fn wait_for_reset() {
+/// Spegne il computer. Ritorna solo se non ci riesce.
+///
+/// `ports` sono i registri di controllo dell'alimentazione, zero se manca il secondo, e `kinds` i valori
+/// che indicano lo spegnimento. `enable` è la porta, con il valore da scrivervi, che ne affida il controllo al
+/// sistema operativo, se il firmware non l'ha già fatto.
+///
+/// # Safety
+///
+/// Tutto deve provenire dalle tabelle del firmware.
+pub unsafe fn power_off(ports: [u16; 2], kinds: [u8; 2], enable: Option<(u16, u8)>) {
+    const ENABLED: u16 = 1;
+    const KIND: u16 = 7 << 10;
+    const START: u16 = 1 << 13;
+    // SAFETY: garantito da chi chiama. Lo spegnimento interrompe anche i dispositivi.
+    unsafe {
+        if let Some((port, value)) = enable
+            && port::read_u16(ports[0]) & ENABLED == 0
+        {
+            port::write(port, value);
+            for _ in 0..100 {
+                if port::read_u16(ports[0]) & ENABLED != 0 {
+                    break;
+                }
+                wait_for_firmware();
+            }
+        }
+        for (port, kind) in ports.into_iter().zip(kinds) {
+            if port != 0 {
+                let others = port::read_u16(port) & !(KIND | START);
+                port::write_u16(port, others | u16::from(kind) << 10 | START);
+            }
+        }
+    }
+    wait_for_firmware();
+}
+
+/// Lascia al riavvio o allo spegnimento il tempo di avvenire.
+fn wait_for_firmware() {
     for _ in 0..1_000_000 {
         core::hint::spin_loop();
     }

@@ -91,6 +91,10 @@ pub(crate) enum Devices {
     Installed,
     /// Come [`Self::Installed`], ma danneggiato e poi riparato.
     Repaired,
+    /// Un disco vuoto e il supporto da cui installare NOVA OS.
+    Blank,
+    /// Come [`Self::Blank`], ma sul disco c'è un'installazione danneggiata.
+    Damaged,
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
     Programs,
     /// Come sopra, con programmi per Linux.
@@ -131,6 +135,8 @@ impl Devices {
                 | Self::Slots(_)
                 | Self::Installed
                 | Self::Repaired
+                | Self::Blank
+                | Self::Damaged
         )
     }
 
@@ -141,7 +147,12 @@ impl Devices {
 
     /// Vero se il disco contiene due versioni del sistema.
     pub(crate) fn has_slots(self) -> bool {
-        matches!(self, Self::Slots(_) | Self::Installed | Self::Repaired)
+        self.has_medium() || matches!(self, Self::Slots(_) | Self::Installed | Self::Repaired)
+    }
+
+    /// Vero se il computer parte dal supporto di installazione, quando dal disco non si può.
+    pub(crate) fn has_medium(self) -> bool {
+        matches!(self, Self::Blank | Self::Damaged)
     }
 }
 
@@ -1135,6 +1146,19 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "spegnimento",
+        description: "alla chiusura del sistema il computer si spegne, dopo aver salvato i dati",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Installed,
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero: un riavvio la farebbe ripartire.
+        exit_code: 0,
+        messages: &["Sistema chiuso", "Spegnimento del computer"],
+    },
+    Scenario {
         name: "riparazione",
         description: "il sistema riparte da un disco danneggiato e poi riparato",
         program: Program::Kernel,
@@ -1145,6 +1169,45 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
+            "Versione del sistema: 1.0.0",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "supporto",
+        description: "il supporto installa il sistema su un disco vuoto, da cui il computer riparte",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Blank,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Ambiente di recupero avviato",
+            "NOVA OS installato: 1.0.0",
+            "NOVA OS: avvio della versione 1.0.0, posto A",
+            "Versione del sistema: 1.0.0",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "recupero",
+        description: "il supporto ripara un disco che non si avvia più, da cui il computer riparte",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Damaged,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Ambiente di recupero avviato",
+            "Tabella delle partizioni ricostruita",
+            "NOVA OS reinstallato: 1.0.0",
+            "NOVA OS: avvio della versione 1.0.0, posto A",
             "Versione del sistema: 1.0.0",
             "Sistema chiuso",
             KERNEL_FINISHED,

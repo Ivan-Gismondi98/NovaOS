@@ -508,6 +508,7 @@ dependencies = [
  "nova-backup",
  "nova-boot-slots",
  "nova-filesystem",
+ "nova-install-medium",
  "nova-install-plan",
  "nova-installer",
  "nova-net-simulator",
@@ -515,6 +516,7 @@ dependencies = [
  "nova-partition",
  "nova-recovery",
  "nova-repository",
+ "nova-supervision",
  "nova-system-image",
 ]
 
@@ -526,6 +528,10 @@ dependencies = [
  "nova-rt",
  "nova-supervision",
 ]
+
+[[package]]
+name = "nova-diagnostics"
+version = "0.0.0"
 
 [[package]]
 name = "nova-disk-driver"
@@ -693,6 +699,15 @@ dependencies = [
  "nova-input",
  "nova-rt",
  "nova-virtio",
+]
+
+[[package]]
+name = "nova-install-medium"
+version = "0.0.0"
+dependencies = [
+ "nova-filesystem",
+ "nova-package",
+ "nova-partition",
 ]
 
 [[package]]
@@ -987,6 +1002,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-rescue"
+version = "0.0.0"
+dependencies = [
+ "nova-block-client",
+ "nova-disk-driver",
+ "nova-install-medium",
+ "nova-partition",
+ "nova-rt",
+ "nova-startup",
+ "nova-supervision",
+]
+
+[[package]]
+name = "nova-rescue-test"
+version = "0.0.0"
+dependencies = [
+ "nova-block-client",
+ "nova-boot-slots",
+ "nova-filesystem",
+ "nova-install-medium",
+ "nova-install-plan",
+ "nova-installer",
+ "nova-partition",
+ "nova-recovery",
+ "nova-rt",
+ "nova-supervision",
+ "nova-system-image",
+]
+
+[[package]]
 name = "nova-rt"
 version = "0.0.0"
 dependencies = [
@@ -1151,6 +1196,16 @@ name = "nova-speculation"
 version = "0.0.0"
 
 [[package]]
+name = "nova-startup"
+version = "0.0.0"
+dependencies = [
+ "nova-driver-manifest",
+ "nova-partition",
+ "nova-rt",
+ "nova-supervision",
+]
+
+[[package]]
 name = "nova-std-test"
 version = "0.0.0"
 
@@ -1182,6 +1237,7 @@ dependencies = [
  "nova-block-client",
  "nova-boot-screen-driver",
  "nova-boot-slots",
+ "nova-diagnostics",
  "nova-disk-driver",
  "nova-display-client",
  "nova-driver-manifest",
@@ -1199,6 +1255,7 @@ dependencies = [
  "nova-secrets-client",
  "nova-service-declaration",
  "nova-sound-driver",
+ "nova-startup",
  "nova-supervision",
  "nova-update-client",
  "nova-volumes",

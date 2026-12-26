@@ -6,31 +6,22 @@ use core::time::Duration;
 
 use nova_boot_screen_driver::MANIFEST as BOOT_SCREEN;
 use nova_disk_driver::MANIFEST as DISK;
-use nova_driver_manifest::{
-    ABANDONED, ADD_DEVICE, ADD_DRIVER, CONNECT, CONNECTED, Identity, MAX_MANIFEST, MAX_NAME,
-    Manifest, PROTOCOL, UNAVAILABLE,
-};
+use nova_driver_manifest::Manifest;
 use nova_ethernet_driver::MANIFEST as NETWORK;
 use nova_input_driver::MANIFEST as INPUT;
-use nova_rt::device::Device;
-use nova_rt::ipc::{Channel, Message, Received};
-use nova_rt::process::Priority;
-use nova_rt::{MAX_HANDLES, Rights};
+use nova_rt::MAX_HANDLES;
+use nova_rt::ipc::{Channel, Message};
 use nova_screen_driver::MANIFEST as SCREEN;
 use nova_service_declaration::Device as Kind;
 use nova_sound_driver::MANIFEST as AUDIO;
+use nova_startup::{
+    Child, MAX_NEWS, Resources, abandoned_name, connect_all, connect_driver, identity,
+};
 
 use nova_supervision::{GROUP, PROTOCOL as SUPERVISION};
 
 use crate::Problem;
-use crate::child::Child;
-use crate::resources::Resources;
 
-/// Pagine del gestore, comprese quelle dei driver.
-pub(crate) const PAGES: u64 = 2800;
-const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
-/// Attesa tra due richieste mentre un driver si prepara.
-const RETRY: Duration = Duration::from_millis(20);
 /// Tempo concesso al driver del disco, che può dover ripartire.
 const DISK_TIMEOUT: Duration = Duration::from_secs(30);
 /// Tempo concesso agli altri driver. Il servizio che li aspetta può riprovare.
@@ -41,6 +32,9 @@ pub(crate) struct Devices {
     /// Ci sono una scheda di rete e una scheda audio con un driver.
     has_network: bool,
     has_audio: bool,
+    disks: u8,
+    /// Tutti i dispositivi, con il driver che li usa.
+    pub(crate) report: Vec<nova_diagnostics::Device>,
     /// Tastiere, mouse e schermi tattili, tranne quelli il cui driver è stato abbandonato.
     inputs: Cell<u8>,
     /// Driver della scheda grafica, se c'è.
@@ -49,25 +43,28 @@ pub(crate) struct Devices {
 
 impl Devices {
     pub(crate) fn start(resources: &Resources) -> Result<Self, Problem> {
-        let manager = Child::start(
-            "gestore dei dispositivi",
-            resources.program("dispositivi")?,
-            (PAGES, 0),
-            Priority::Supervisor,
-            PROTOCOL,
-            CLOSE_TIMEOUT,
-        )?;
         let mut devices = Self {
-            manager,
+            manager: nova_startup::start_devices(resources)?,
+            disks: 0,
+            report: Vec::new(),
             has_network: false,
             has_audio: false,
             inputs: Cell::new(0),
             screen: None,
         };
         for device in &resources.devices {
-            // Ciò che resta dell'uso precedente non deve più raggiungere il dispositivo.
-            device.0.revoke_derived()?;
             let identity = identity(device)?;
+            let drivers = [DISK, NETWORK, AUDIO, INPUT, SCREEN, BOOT_SCREEN];
+            let driver = drivers
+                .iter()
+                .find(|driver| driver.suitability(identity).is_some());
+            devices.report.push(nova_diagnostics::Device {
+                vendor: identity.vendor,
+                model: identity.device,
+                class: [identity.class, identity.subclass],
+                driver: driver.map(|driver| driver.name),
+            });
+            devices.disks += u8::from(DISK.suitability(identity).is_some());
             devices.has_network |= NETWORK.suitability(identity).is_some();
             devices.has_audio |= AUDIO.suitability(identity).is_some();
             if INPUT.suitability(identity).is_some() {
@@ -79,9 +76,6 @@ impl Devices {
                 // Riserva, per una scheda senza un driver proprio: lo schermo preparato dal firmware.
                 devices.screen.get_or_insert(&BOOT_SCREEN);
             }
-            let rights = Rights::OPEN | Rights::USE_MEMORY | Rights::DUPLICATE | Rights::TRANSFER;
-            let device = device.0.duplicate(rights)?;
-            devices.manager.send(ADD_DEVICE, &[], Some(device))?;
         }
         devices.add_driver(resources, "driver-disco", &DISK)?;
         if devices.has_network {
@@ -110,20 +104,15 @@ impl Devices {
         program: &'static str,
         manifest: &Manifest<'_>,
     ) -> Result<(), Problem> {
-        let mut buffer = [0; MAX_MANIFEST];
-        let manifest = manifest.encode(&mut buffer).ok_or(Problem::Reply)?;
-        // I primi 16 byte sono argomenti che il driver non usa.
-        let mut data = [0; 16 + MAX_MANIFEST];
-        let length = 16 + manifest.len();
-        data[16..length].copy_from_slice(manifest);
-        let program = resources.share(program)?;
-        self.manager
-            .send(ADD_DRIVER, &data[..length], Some(program))
+        nova_startup::add_driver(&self.manager, resources, program, manifest)?;
+        Ok(())
     }
 
-    /// Attende che il disco sia pronto e restituisce un canale verso il suo driver.
-    pub(crate) fn connect_disk(&self) -> Result<Channel, Problem> {
-        self.connect(&DISK, 0, DISK_TIMEOUT)?.ok_or(Problem::NoDisk)
+    /// Attende che i dischi siano pronti e restituisce un canale verso ognuno.
+    pub(crate) fn connect_disks(&self) -> Result<Vec<Channel>, Problem> {
+        connect_all(&self.manager, &DISK, self.disks, DISK_TIMEOUT, |name| {
+            self.abandoned(name)
+        })
     }
 
     /// Vero se c'è un dispositivo di questo tipo che il sistema sa usare.
@@ -179,37 +168,17 @@ impl Devices {
         skipped: u8,
         timeout: Duration,
     ) -> Result<Option<Channel>, Problem> {
-        let end = nova_rt::now() + timeout;
-        let mut request = [skipped; 1 + MAX_NAME];
-        let length = 1 + driver.name.len();
-        request[1..length].copy_from_slice(driver.name.as_bytes());
-        loop {
-            self.manager.send(CONNECT, &request[..length], None)?;
-            let received = loop {
-                let mut data = [0; 8 + MAX_NAME];
-                let received = self.manager.receive(&mut data)?;
-                if received.kind != ABANDONED {
-                    break received;
-                }
-                self.abandoned(&received, &data)?;
-            };
-            match (received.kind, received.handles) {
-                (CONNECTED, [Some(channel), ..]) => return Ok(Some(Channel(channel))),
-                (UNAVAILABLE, _) if nova_rt::now() >= end => return Ok(None),
-                (UNAVAILABLE, _) => nova_rt::sleep(RETRY)?,
-                _ => return Err(Problem::Reply),
-            }
-        }
+        connect_driver(&self.manager, driver, skipped, timeout, |name| {
+            self.abandoned(name)
+        })
     }
 
     pub(crate) fn check(&self) -> Result<(), Problem> {
-        let mut data = [0; 8 + MAX_NAME];
+        let mut data = [0; MAX_NEWS];
         while let Some(received) = self.manager.news(&mut data)? {
             // È l'unico messaggio spontaneo.
-            if received.kind != ABANDONED {
-                return Err(Problem::Reply);
-            }
-            self.abandoned(&received, &data)?;
+            let name = abandoned_name(&received, &data)?.ok_or(Problem::Reply)?;
+            self.abandoned(name)?;
         }
         Ok(())
     }
@@ -241,8 +210,7 @@ impl Devices {
     }
 
     /// Il gestore ha rinunciato a un driver. Solo il disco è indispensabile.
-    fn abandoned(&self, received: &Received, data: &[u8]) -> Result<(), Problem> {
-        let name = data[..received.length].get(8..).ok_or(Problem::Reply)?;
+    fn abandoned(&self, name: &[u8]) -> Result<(), Problem> {
         if name == DISK.name.as_bytes() {
             return Err(Problem::NoDisk);
         }
@@ -255,9 +223,4 @@ impl Devices {
         );
         Ok(())
     }
-}
-
-fn identity(device: &Device) -> Result<Identity, Problem> {
-    let [identifiers, class] = [device.read_configuration(0)?, device.read_configuration(8)?];
-    Ok(Identity::from_configuration(identifiers, class))
 }

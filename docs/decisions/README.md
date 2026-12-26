@@ -72,6 +72,9 @@ Ultimo allineamento: REV19, 26 dicembre 2026. "DO" indica il Documento operativo
 | Installazione su un disco | Stessa immagine firmata degli aggiornamenti; lo stato delle versioni si scrive per ultimo, così un'installazione interrotta non si avvia. Approvata per delega, da rivedere | [0079](0079-installazione-su-disco.md) |
 | Volume del sistema | In sola lettura, garantita dal driver del disco: resta identico all'immagine firmata. Approvata per delega, da rivedere | [0080](0080-volume-del-sistema-in-sola-lettura.md) |
 | Riparazione | Reinstallazione da un'immagine firmata, conservando i dati, oppure ritorno alla versione precedente. Approvata per delega, da rivedere | [0081](0081-riparazione.md) |
+| Supporto di installazione | Un solo supporto per installare e riparare, con un ambiente minimo e il supporto in sola lettura. Approvata per delega, da rivedere | [0082](0082-supporto-di-installazione.md) |
+| Spegnimento | Registri e valori delle tabelle ACPI, senza eseguire codice del firmware. Approvata per delega, da rivedere | [0083](0083-spegnimento.md) |
+| Diagnostica | Resoconto di testo a ogni avvio, solo locale e senza dati personali. Approvata per delega, da rivedere | [0085](0085-diagnostica-locale.md) |
 | Copie di sicurezza | Archivio cifrato a parti, con chiave di recupero su carta. Durata delle copie ancora aperta. Approvata per delega, da rivedere | [0077](0077-copie-di-sicurezza.md) |
 | Limiti delle risorse | Per un processo e tutti i suoi discendenti: pagine, thread, tempo e urgenza. Approvata per delega, da rivedere | [0032](0032-limiti-delle-risorse.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata da Il Señor il 26 dicembre 2026 | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
@@ -231,3 +234,6 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0079](0079-installazione-su-disco.md) | Installazione su un disco | Approvata per delega, da rivedere |
 | [0080](0080-volume-del-sistema-in-sola-lettura.md) | Volume del sistema in sola lettura | Approvata per delega, da rivedere |
 | [0081](0081-riparazione.md) | Riparazione di un'installazione | Approvata per delega, da rivedere |
+| [0082](0082-supporto-di-installazione.md) | Supporto di installazione e di recupero | Approvata per delega, da rivedere |
+| [0083](0083-spegnimento.md) | Spegnimento del computer | Approvata per delega, da rivedere |
+| [0085](0085-diagnostica-locale.md) | Diagnostica locale | Approvata per delega, da rivedere |

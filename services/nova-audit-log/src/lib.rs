@@ -15,7 +15,7 @@
 
 extern crate alloc;
 
-mod date;
+pub mod date;
 mod journal;
 
 use nova_supervision::{MAX_NAME, is_valid_name};

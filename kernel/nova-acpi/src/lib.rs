@@ -116,6 +116,128 @@ impl PowerTimer {
     }
 }
 
+/// Registri che spengono il computer, descritti dalla tabella FADT.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PowerRegisters {
+    /// Il secondo vale zero se manca.
+    ports: [u16; 2],
+    enable: Option<(u16, u8)>,
+    /// Indirizzo fisico della tabella DSDT, con i valori da scrivere.
+    pub definitions: u64,
+}
+
+/// Come spegnere il computer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PowerOff {
+    /// Porte dei registri di controllo. La seconda vale zero se manca.
+    pub ports: [u16; 2],
+    /// Valori, da 0 a 7, che indicano lo spegnimento nei due registri.
+    pub kinds: [u8; 2],
+    /// Porta e valore con cui il sistema operativo ottiene il controllo di quei registri.
+    pub enable: Option<(u16, u8)>,
+}
+
+impl PowerRegisters {
+    /// Restituisce `None` se la macchina non ha i registri, o non li offre su porte di I/O.
+    pub fn parse(table: &Table<'_>) -> Result<Option<Self>, AcpiError> {
+        const DEFINITIONS: usize = 40;
+        const ENABLE_PORT: usize = 48;
+        const ENABLE_VALUE: usize = 52;
+        const CONTROL: [usize; 2] = [64, 68];
+        const FLAGS: usize = 112;
+        const EXTENDED_DEFINITIONS: usize = 140;
+        const EXTENDED_CONTROL: [usize; 2] = [172, 184];
+        const HARDWARE_REDUCED: u32 = 1 << 20;
+        const IO_SPACE: u8 = 1;
+
+        if &table.signature() != b"FACP" {
+            return Err(AcpiError::Signature);
+        }
+        if read_u32(table.0, FLAGS)? & HARDWARE_REDUCED != 0 {
+            return Ok(None);
+        }
+        let mut ports = [0; 2];
+        for (index, port) in ports.iter_mut().enumerate() {
+            // Il campo esteso, se presente, ha la precedenza.
+            let start = EXTENDED_CONTROL[index];
+            let extended = table.0.get(start..start + 12);
+            let extended = extended.filter(|block| block[4..].iter().any(|byte| *byte != 0));
+            let address = match extended {
+                Some(block) if block[0] != IO_SPACE => return Ok(None),
+                Some(block) => {
+                    u64::from(read_u32(block, 8)?) << 32 | u64::from(read_u32(block, 4)?)
+                }
+                None => u64::from(read_u32(table.0, CONTROL[index])?),
+            };
+            *port = u16::try_from(address).map_err(|_| AcpiError::Unsupported)?;
+        }
+        if ports[0] == 0 {
+            return Ok(None);
+        }
+        let definitions = match table.0.get(EXTENDED_DEFINITIONS..EXTENDED_DEFINITIONS + 8) {
+            Some(address) if address.iter().any(|byte| *byte != 0) => {
+                u64::from(read_u32(address, 4)?) << 32 | u64::from(read_u32(address, 0)?)
+            }
+            _ => u64::from(read_u32(table.0, DEFINITIONS)?),
+        };
+        let enable = u16::try_from(read_u32(table.0, ENABLE_PORT)?);
+        let enable = enable.map_err(|_| AcpiError::Unsupported)?;
+        Ok(Some(Self {
+            ports,
+            enable: (enable != 0).then_some((enable, table.0[ENABLE_VALUE])),
+            definitions,
+        }))
+    }
+
+    /// Cerca i valori nella tabella DSDT. `None` se mancano o non sono costanti.
+    ///
+    /// La tabella è un programma, che qui non si esegue: si cerca soltanto l'oggetto `_S5_`, che la specifica
+    /// ACPI vuole costante.
+    #[must_use]
+    pub fn power_off(&self, definitions: &Table<'_>) -> Option<PowerOff> {
+        if &definitions.signature() != b"DSDT" {
+            return None;
+        }
+        let content = &definitions.0[HEADER_SIZE..];
+        let kinds = (0..content.len()).find_map(|start| sleep_kinds(&content[start..]))?;
+        Some(PowerOff {
+            ports: self.ports,
+            kinds,
+            enable: self.enable,
+        })
+    }
+}
+
+/// Primi due valori del gruppo `_S5_`, se `code` inizia con la sua definizione.
+fn sleep_kinds(code: &[u8]) -> Option<[u8; 2]> {
+    const NAME: u8 = 0x08;
+    const ROOT: u8 = b'\\';
+    const PACKAGE: u8 = 0x12;
+    const BYTE: u8 = 0x0a;
+    let code = code.strip_prefix(&[NAME])?;
+    let code = code.strip_prefix(&[ROOT]).unwrap_or(code);
+    let code = code.strip_prefix(b"_S5_")?.strip_prefix(&[PACKAGE])?;
+    // I due bit alti dicono quanti altri byte occupa la lunghezza. Poi viene il numero di elementi.
+    let length = 1 + usize::from(code.first()? >> 6);
+    let (count, mut code) = code.get(length..)?.split_first()?;
+    if *count < 2 {
+        return None;
+    }
+    let mut kinds = [0; 2];
+    for kind in &mut kinds {
+        (*kind, code) = match code {
+            [BYTE, value, rest @ ..] => (*value, rest),
+            // Zero e uno hanno una forma breve.
+            [value @ 0..=1, rest @ ..] => (*value, rest),
+            _ => return None,
+        };
+        if *kind > 7 {
+            return None;
+        }
+    }
+    Some(kinds)
+}
+
 /// Registro con cui riavviare il computer, descritto dalla tabella FADT.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResetRegister {
@@ -406,6 +528,69 @@ mod tests {
         let short = table(b"FACP", &[0; 116 - HEADER_SIZE]);
         let short = Table::parse(&short).unwrap();
         assert_eq!(ResetRegister::parse(&short), Ok(None));
+    }
+
+    #[test]
+    fn power_off_needs_registers_and_values() {
+        let parse = |edit: fn(&mut [u8])| {
+            let mut bytes = table(b"FACP", &[0; 244 - HEADER_SIZE]);
+            bytes[40..44].copy_from_slice(&0x7f00_1000_u32.to_le_bytes());
+            bytes[48] = 0xb2;
+            bytes[52] = 2;
+            bytes[64..66].copy_from_slice(&0x604_u16.to_le_bytes());
+            edit(&mut bytes);
+            fix_sum(&mut bytes);
+            PowerRegisters::parse(&Table::parse(&bytes).unwrap())
+        };
+        let registers = parse(|_| {}).unwrap().unwrap();
+        assert_eq!(registers.definitions, 0x7f00_1000);
+        let extended = |bytes: &mut [u8]| {
+            bytes[144] = 1;
+            bytes[172] = 1;
+            bytes[176..178].copy_from_slice(&0x1804_u16.to_le_bytes());
+            bytes[68] = 0x44;
+            bytes[48] = 0;
+        };
+        let other = parse(extended).unwrap().unwrap();
+        assert_eq!(other.definitions, 1 << 32);
+        assert_eq!((other.ports, other.enable), ([0x1804, 0x44], None));
+        assert_eq!(parse(|bytes| bytes[114] = 0x10), Ok(None));
+        assert_eq!(
+            parse(|bytes| bytes[65] = 0),
+            parse(|_| {}).map(|_| Some(PowerRegisters {
+                ports: [4, 0],
+                ..registers
+            }))
+        );
+        assert_eq!(parse(|bytes| bytes[64..66].fill(0)), Ok(None));
+        assert_eq!(parse(|bytes| bytes[66] = 1), Err(AcpiError::Unsupported));
+        assert_eq!(parse(|bytes| bytes[176] = 4), Ok(None), "non è una porta");
+
+        let find = |signature: &[u8; 4], code: &[u8]| {
+            let bytes = table(signature, code);
+            let found = registers.power_off(&Table::parse(&bytes).unwrap());
+            found.map(|found| {
+                assert_eq!((found.ports, found.enable), ([0x604, 0], Some((0xb2, 2))));
+                found.kinds
+            })
+        };
+        // Come in QEMU, poi con altre forme ammesse.
+        let zero = b"\x08_S5_\x12\x06\x04\x00\x00\x00\x00";
+        assert_eq!(find(b"DSDT", zero), Some([0, 0]));
+        assert_eq!(find(b"SSDT", zero), None);
+        let longer = b"_S5_\x08\\_S5_\x12\x4a\x00\x02\x0a\x07\x01\xff";
+        assert_eq!(find(b"DSDT", longer), Some([7, 1]));
+        for wrong in [
+            b"\x08_S5_\x12\x06\x01\x00\x00".as_slice(),
+            b"\x08_S5_\x12\x06\x04\x0a\x08\x00",
+            b"\x08_S5_\x12\x06\x04\x0b\x00\x00",
+            b"\x08_S4_\x12\x06\x04\x00\x00",
+        ] {
+            assert_eq!(find(b"DSDT", wrong), None);
+        }
+        for length in 0..zero.len() - 2 {
+            assert_eq!(find(b"DSDT", &zero[..length]), None);
+        }
     }
 
     #[test]
