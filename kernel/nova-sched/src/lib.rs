@@ -1,0 +1,430 @@
+//! Regole dello scheduler: quale thread eseguire, su quale processore e per quanto.
+//!
+//! Il crate non cambia contesto e non legge l'orologio: riceve gli eventi e risponde con una
+//! scelta. A parità di eventi la scelta è sempre la stessa, quindi si prova su Linux.
+//!
+//! - **Critical** e **Realtime** passano davanti a tutti, in ordine di classe e poi a turno. In
+//!   ogni finestra di tempo possono però usare solo una parte di ciascun processore, se altri
+//!   attendono.
+//! - **Interactive**, **Background** e **Idle** si dividono il tempo restante in proporzione al
+//!   peso della classe. Nessuna resta esclusa.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+/// Durata massima di un turno, in nanosecondi.
+pub const SLICE: u64 = 4_000_000;
+/// Finestra in cui si misura il tempo usato dalle classi prioritarie.
+pub const WINDOW: u64 = 100_000_000;
+/// Parte della finestra che le classi prioritarie possono usare se altri thread attendono.
+pub const PRIORITY_LIMIT: u64 = 80_000_000;
+/// Vantaggio minimo che un thread appena risvegliato deve avere per interrompere un altro.
+const PREEMPTION_MARGIN: u64 = 1_000_000;
+/// Vantaggio concesso a chi si risveglia: risponde presto, senza accumulare credito mentre dorme.
+const WAKE_CREDIT: u64 = SLICE;
+
+const FULL_WEIGHT: u64 = 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Class {
+    Critical,
+    Realtime,
+    Interactive,
+    Background,
+    Idle,
+}
+
+impl Class {
+    fn has_priority(self) -> bool {
+        self <= Self::Realtime
+    }
+
+    fn weight(self) -> u64 {
+        match self {
+            Self::Critical | Self::Realtime | Self::Interactive => FULL_WEIGHT,
+            Self::Background => FULL_WEIGHT / 8,
+            Self::Idle => FULL_WEIGHT / 64,
+        }
+    }
+}
+
+/// Processori su cui un thread può girare, un bit ciascuno.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Affinity(pub u64);
+
+impl Affinity {
+    pub const ANY: Self = Self(u64::MAX);
+
+    /// # Panics
+    ///
+    /// Se il numero del processore è 64 o più.
+    #[must_use]
+    pub const fn only(processor: usize) -> Self {
+        assert!(processor < 64, "processore non previsto");
+        Self(1 << processor)
+    }
+
+    const fn allows(self, processor: usize) -> bool {
+        self.0 >> processor & 1 != 0
+    }
+}
+
+/// Identifica un thread. Dopo la fine del thread non indica più nulla, neanche se il suo posto
+/// viene riutilizzato.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThreadId {
+    slot: usize,
+    generation: u64,
+}
+
+impl ThreadId {
+    /// Posizione nella tabella dei thread, minore della capienza.
+    #[must_use]
+    pub fn slot(self) -> usize {
+        self.slot
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Ready,
+    Running,
+    Waiting,
+    /// Terminato: il posto resta occupato fino a [`Scheduler::remove`].
+    Ended,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Full;
+
+#[derive(Clone, Copy)]
+struct Thread {
+    generation: u64,
+    class: Class,
+    affinity: Affinity,
+    state: State,
+    /// Un risveglio arrivato prima dell'attesa: la prossima attesa finisce subito.
+    wake_pending: bool,
+    /// Tempo usato, diviso per il peso della classe.
+    virtual_time: u64,
+    /// Ordine di arrivo tra i thread pronti.
+    turn: u64,
+    last_processor: usize,
+    used: u64,
+}
+
+#[derive(Clone, Copy)]
+struct Processor {
+    online: bool,
+    running: Option<usize>,
+    window_start: u64,
+    priority_used: u64,
+}
+
+pub struct Scheduler<const THREADS: usize, const PROCESSORS: usize> {
+    threads: [Option<Thread>; THREADS],
+    processors: [Processor; PROCESSORS],
+    next_generation: u64,
+    next_turn: u64,
+    /// Tempo virtuale di riferimento: non torna mai indietro.
+    floor: u64,
+}
+
+/// Motivo per cui un processore lascia il thread in esecuzione.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leave {
+    /// Interrotto a metà del turno: conserva il proprio posto.
+    Preempted,
+    /// Turno finito o ceduto: passa in fondo.
+    TurnEnded,
+    /// In attesa di un risveglio.
+    Waiting,
+    Ended,
+}
+
+impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSORS> {
+    #[must_use]
+    pub const fn new() -> Self {
+        assert!(PROCESSORS <= 64, "troppi processori");
+        Self {
+            threads: [None; THREADS],
+            processors: [Processor {
+                online: false,
+                running: None,
+                window_start: 0,
+                priority_used: 0,
+            }; PROCESSORS],
+            next_generation: 0,
+            next_turn: 0,
+            floor: 0,
+        }
+    }
+
+    /// Da qui in poi il processore riceve thread.
+    pub fn set_online(&mut self, processor: usize) {
+        self.processors[processor].online = true;
+    }
+
+    /// Aggiunge un thread pronto.
+    pub fn add(&mut self, class: Class, affinity: Affinity) -> Result<ThreadId, Full> {
+        let slot = self.threads.iter().position(Option::is_none).ok_or(Full)?;
+        let generation = self.next_generation;
+        self.next_generation += 1;
+        let turn = self.take_turn();
+        self.threads[slot] = Some(Thread {
+            generation,
+            class,
+            affinity,
+            state: State::Ready,
+            wake_pending: false,
+            virtual_time: self.floor,
+            turn,
+            last_processor: 0,
+            used: 0,
+        });
+        Ok(ThreadId { slot, generation })
+    }
+
+    /// Libera il posto di un thread terminato. Restituisce falso se non lo è.
+    pub fn remove(&mut self, id: ThreadId) -> bool {
+        if self.state(id) != Some(State::Ended) {
+            return false;
+        }
+        self.threads[id.slot] = None;
+        true
+    }
+
+    /// Un thread terminato da rimuovere.
+    #[must_use]
+    pub fn ended(&self) -> Option<ThreadId> {
+        self.threads.iter().enumerate().find_map(|(slot, thread)| {
+            thread
+                .filter(|thread| thread.state == State::Ended)
+                .map(|thread| ThreadId {
+                    slot,
+                    generation: thread.generation,
+                })
+        })
+    }
+
+    #[must_use]
+    pub fn state(&self, id: ThreadId) -> Option<State> {
+        self.get(id).map(|thread| thread.state)
+    }
+
+    /// Tempo di processore usato, in nanosecondi.
+    #[must_use]
+    pub fn used(&self, id: ThreadId) -> Option<u64> {
+        self.get(id).map(|thread| thread.used)
+    }
+
+    #[must_use]
+    pub fn running(&self, processor: usize) -> Option<ThreadId> {
+        let slot = self.processors[processor].running?;
+        self.threads[slot].map(|thread| ThreadId {
+            slot,
+            generation: thread.generation,
+        })
+    }
+
+    /// Risveglia un thread. Se non è in attesa, annulla la sua prossima attesa. Un identificativo
+    /// scaduto non ha effetto.
+    pub fn wake(&mut self, id: ThreadId) {
+        let floor = self.floor;
+        let turn = self.next_turn;
+        let Some(thread) = self.get_mut(id) else {
+            return;
+        };
+        if thread.state != State::Waiting {
+            thread.wake_pending = true;
+            return;
+        }
+        thread.state = State::Ready;
+        thread.turn = turn;
+        thread.virtual_time = thread.virtual_time.max(floor.saturating_sub(WAKE_CREDIT));
+        self.next_turn += 1;
+    }
+
+    /// Toglie dal processore il thread in esecuzione da `elapsed` nanosecondi, se c'è, e sceglie il
+    /// successivo. `None` indica che non c'è nulla da eseguire.
+    pub fn switch(
+        &mut self,
+        processor: usize,
+        leave: Leave,
+        now: u64,
+        elapsed: u64,
+    ) -> Option<ThreadId> {
+        self.leave(processor, leave, elapsed);
+
+        let state = &mut self.processors[processor];
+        if now.saturating_sub(state.window_start) >= WINDOW {
+            state.window_start = now;
+            state.priority_used = 0;
+        }
+        let exhausted = state.priority_used >= PRIORITY_LIMIT;
+
+        let ready = || {
+            self.threads
+                .iter()
+                .enumerate()
+                .filter_map(|(slot, thread)| Some((slot, thread.as_ref()?)))
+                .filter(|(_, thread)| {
+                    thread.state == State::Ready && thread.affinity.allows(processor)
+                })
+        };
+        let first = ready()
+            .filter(|(_, thread)| thread.class.has_priority())
+            .min_by_key(|(_, thread)| (thread.class, thread.turn));
+        let fair = ready()
+            .filter(|(_, thread)| !thread.class.has_priority())
+            .min_by_key(|(_, thread)| (thread.virtual_time, thread.turn));
+        let (slot, _) = if exhausted {
+            fair.or(first)
+        } else {
+            first.or(fair)
+        }?;
+
+        self.processors[processor].running = Some(slot);
+        let thread = self.threads[slot].as_mut()?;
+        thread.state = State::Running;
+        thread.last_processor = processor;
+        let generation = thread.generation;
+        self.raise_floor();
+        Some(ThreadId { slot, generation })
+    }
+
+    /// Processore da avvisare perché un thread pronto dovrebbe prendere il suo posto. Prima quelli
+    /// senza lavoro, poi quelli che eseguono un thread meno urgente.
+    #[must_use]
+    pub fn processor_to_notify(&self) -> Option<usize> {
+        self.threads
+            .iter()
+            .flatten()
+            .filter(|thread| thread.state == State::Ready)
+            .filter_map(|thread| self.target(thread))
+            .min()
+            .map(|(_, processor)| processor)
+    }
+
+    /// Destinazione migliore per un thread pronto. Il primo valore è minore se è più conveniente.
+    fn target(&self, thread: &Thread) -> Option<(u64, usize)> {
+        let allowed = || {
+            self.processors
+                .iter()
+                .enumerate()
+                .filter(|(index, processor)| processor.online && thread.affinity.allows(*index))
+        };
+        let idle = allowed()
+            .filter(|(_, processor)| processor.running.is_none())
+            // L'ultimo usato può avere ancora i dati del thread nella cache.
+            .min_by_key(|(index, _)| (*index != thread.last_processor, *index));
+        if let Some((index, _)) = idle {
+            return Some((0, index));
+        }
+        allowed()
+            .filter_map(|(index, processor)| {
+                let running = self.threads[processor.running?].as_ref()?;
+                let exhausted = processor.priority_used >= PRIORITY_LIMIT;
+                (!exhausted && Self::preempts(thread, running)).then_some((index, running))
+            })
+            .max_by_key(|(index, running)| {
+                (
+                    // Tra le classi che si dividono il tempo conta solo quello già usato.
+                    if running.class.has_priority() {
+                        running.class
+                    } else {
+                        Class::Idle
+                    },
+                    running.virtual_time,
+                    core::cmp::Reverse(*index),
+                )
+            })
+            .map(|(index, _)| (1, index))
+    }
+
+    fn preempts(thread: &Thread, running: &Thread) -> bool {
+        match (thread.class.has_priority(), running.class.has_priority()) {
+            (true, true) => thread.class < running.class,
+            (true, false) => true,
+            (false, true) => false,
+            (false, false) => {
+                thread.virtual_time.saturating_add(PREEMPTION_MARGIN) < running.virtual_time
+            }
+        }
+    }
+
+    fn leave(&mut self, processor: usize, leave: Leave, elapsed: u64) {
+        let Some(slot) = self.processors[processor].running.take() else {
+            return;
+        };
+        let turn = self.take_turn();
+        let Some(thread) = self.threads[slot].as_mut() else {
+            return;
+        };
+        thread.used += elapsed;
+        if thread.class.has_priority() {
+            self.processors[processor].priority_used += elapsed;
+        } else {
+            thread.virtual_time += elapsed * FULL_WEIGHT / thread.class.weight();
+        }
+        thread.state = match leave {
+            Leave::Preempted => State::Ready,
+            Leave::TurnEnded => {
+                thread.turn = turn;
+                State::Ready
+            }
+            Leave::Waiting if thread.wake_pending => {
+                thread.wake_pending = false;
+                State::Ready
+            }
+            Leave::Waiting => State::Waiting,
+            Leave::Ended => State::Ended,
+        };
+    }
+
+    /// Il riferimento segue il thread più indietro tra quelli pronti o in esecuzione.
+    fn raise_floor(&mut self) {
+        let lowest = self
+            .threads
+            .iter()
+            .flatten()
+            .filter(|thread| {
+                !thread.class.has_priority()
+                    && matches!(thread.state, State::Ready | State::Running)
+            })
+            .map(|thread| thread.virtual_time)
+            .min();
+        if let Some(lowest) = lowest {
+            self.floor = self.floor.max(lowest);
+        }
+    }
+
+    fn take_turn(&mut self) -> u64 {
+        let turn = self.next_turn;
+        self.next_turn += 1;
+        turn
+    }
+
+    fn get(&self, id: ThreadId) -> Option<&Thread> {
+        self.threads
+            .get(id.slot)?
+            .as_ref()
+            .filter(|thread| thread.generation == id.generation)
+    }
+
+    fn get_mut(&mut self, id: ThreadId) -> Option<&mut Thread> {
+        self.threads
+            .get_mut(id.slot)?
+            .as_mut()
+            .filter(|thread| thread.generation == id.generation)
+    }
+}
+
+impl<const THREADS: usize, const PROCESSORS: usize> Default for Scheduler<THREADS, PROCESSORS> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -51,11 +51,16 @@ dependencies = [
  "nova-boot-protocol",
  "nova-hal",
  "nova-memory",
+ "nova-sched",
  "nova-time",
 ]
 
 [[package]]
 name = "nova-memory"
+version = "0.0.0"
+
+[[package]]
+name = "nova-sched"
 version = "0.0.0"
 
 [[package]]

@@ -94,6 +94,8 @@ pub unsafe fn init_interrupts(controller: u64, on_interrupt: fn(Interrupt)) {
 /// Prepara il controller del processore corrente.
 pub(super) fn init_local_controller() {
     // Le linee esterne restano spente, tranne quella degli interrupt non mascherabili.
+    const DIVIDE_BY_16: u32 = 0b0011;
+    write(register::DIVIDE, DIVIDE_BY_16);
     write(register::TIMER, MASKED);
     write(register::PERFORMANCE, MASKED);
     write(register::LINE_0, MASKED);
@@ -162,10 +164,7 @@ pub(super) fn dispatch(vector: u8) {
             write(register::END_OF_INTERRUPT, 0);
             return;
         }
-        WAKE => {
-            write(register::END_OF_INTERRUPT, 0);
-            return;
-        }
+        WAKE => Interrupt::Wake,
         // Un segnale senza motivo non va confermato.
         _ => return,
     };
@@ -186,14 +185,17 @@ pub fn set_timer(ticks: u32) {
     write(register::INITIAL_COUNT, ticks.max(1));
 }
 
+/// Annulla lo scatto programmato con [`set_timer`].
+pub fn stop_timer() {
+    write(register::INITIAL_COUNT, 0);
+}
+
 /// Misura la frequenza del timer, in hertz, rispetto a un contatore di frequenza nota.
 ///
 /// Dura circa 50 millisecondi e lascia il timer fermo.
 pub fn measure_timer(reference: &ReferenceCounter) -> Result<u64, InterruptError> {
     const ROUNDS: usize = 5;
-    const DIVIDE_BY_16: u32 = 0b0011;
 
-    write(register::DIVIDE, DIVIDE_BY_16);
     write(register::TIMER, MASKED);
     let mut results = [0; ROUNDS];
     for result in &mut results {

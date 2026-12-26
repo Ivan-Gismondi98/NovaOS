@@ -52,6 +52,11 @@ pub fn online_processors() -> usize {
     ONLINE.load(Ordering::Relaxed).count_ones() as usize
 }
 
+#[must_use]
+pub fn is_online(index: usize) -> bool {
+    index < MAX_PROCESSORS && ONLINE.load(Ordering::SeqCst) >> index & 1 != 0
+}
+
 /// Dichiara attivo il processore corrente: da qui in poi riceve i messaggi degli altri.
 pub(super) fn set_online() {
     let index = processor_index();
@@ -67,9 +72,10 @@ fn others() -> impl Iterator<Item = usize> {
     (0..MAX_PROCESSORS).filter(move |index| online & (1 << index) != 0)
 }
 
-/// Risveglia un altro processore, se è attivo.
+/// Invia [`crate::Interrupt::Wake`] a un processore attivo, anche a quello corrente. Se il
+/// destinatario ha gli interrupt disabilitati, lo riceve appena li abilita.
 pub fn wake_processor(index: usize) {
-    if others().any(|other| other == index) {
+    if is_online(index) {
         interrupts::send(
             CONTROLLERS[index].load(Ordering::Relaxed),
             u32::from(interrupts::WAKE),

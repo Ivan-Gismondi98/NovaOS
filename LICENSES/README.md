@@ -8,7 +8,7 @@ Non ancora scelta: vedere A-01 nel [registro delle decisioni](../docs/decisions/
 
 ## Componenti di terze parti inclusi o collegati
 
-`nova-dev`, `nova-hal`, `nova-acpi`, `nova-memory`, `nova-time` e `nova-boot-protocol` non usano librerie esterne oltre a quelle standard di Rust. `linked_list_allocator` serve a `nova-kernel`, le altre dipendenze a `boot/nova-uefi-app`. Le versioni esatte e le impronte sono in `Cargo.lock`. La fonte è crates.io e nessun componente è stato modificato.
+`nova-dev`, `nova-hal`, `nova-acpi`, `nova-memory`, `nova-sched`, `nova-time` e `nova-boot-protocol` non usano librerie esterne oltre a quelle standard di Rust. `linked_list_allocator` serve a `nova-kernel`, le altre dipendenze a `boot/nova-uefi-app`. Le versioni esatte e le impronte sono in `Cargo.lock`. La fonte è crates.io e nessun componente è stato modificato.
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
 |---|---|---|---|---|---|---|

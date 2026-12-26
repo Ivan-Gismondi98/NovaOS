@@ -46,6 +46,20 @@ impl<T> Lock<T> {
     }
 }
 
+impl<T> Lock<T> {
+    /// Libera il blocco al posto di un [`Guard`] eliminato con `mem::forget`, senza cambiare lo
+    /// stato degli interrupt. Serve quando chi prende il blocco e chi lo libera sono thread
+    /// diversi, durante un cambio di contesto.
+    ///
+    /// # Safety
+    ///
+    /// Il blocco deve essere in uso da questo processore e nessuno deve più accedere al dato tramite
+    /// il `Guard` abbandonato.
+    pub unsafe fn release(&self) {
+        self.taken.store(false, Ordering::Release);
+    }
+}
+
 /// Accesso al dato; il blocco si libera quando il valore viene eliminato.
 pub struct Guard<'a, T> {
     lock: &'a Lock<T>,

@@ -2,30 +2,62 @@
 //!
 //! L'orologio usa il contatore ACPI, a frequenza fissa. Il timer del processore serve solo a
 //! ricevere un interrupt alla prossima scadenza: se scatta in anticipo, viene riprogrammato.
+//!
+//! Delle scadenze si occupa il primo processore; ogni altro segue solo la fine del turno del
+//! proprio thread.
 
+use core::sync::atomic::{AtomicU64, Ordering};
 use core::time::Duration;
 
 use nova_acpi::PowerTimer;
-use nova_hal::{Interrupt, Lock, PAGE_SIZE, ReferenceCounter};
+use nova_hal::{Interrupt, Lock, MAX_PROCESSORS, PAGE_SIZE, ReferenceCounter};
+use nova_sched::ThreadId;
 use nova_time::{Clock, Full, TimerId, TimerQueue};
 
 use crate::acpi::AcpiTables;
 use crate::deferred::{self, Work};
-use crate::memory;
+use crate::{memory, threads};
 
-pub(crate) const MAX_TIMERS: usize = 64;
+/// Uno per ogni thread, più quelli dei lavori rinviati.
+pub(crate) const MAX_TIMERS: usize = threads::MAX_THREADS + 64;
 /// Attesa prima di riprovare se la coda dei lavori è piena.
 const RETRY: u64 = 1_000_000;
 
 struct Time {
-    counter: ReferenceCounter,
-    clock: Clock,
-    timer_frequency: u64,
-    timers: TimerQueue<Work, MAX_TIMERS>,
-    interrupts: u64,
+    /// Assente fino a [`init`].
+    source: Option<Source>,
+    // Sta nell'area statica fin dall'inizio: è troppo grande per passare dallo stack.
+    timers: TimerQueue<Action, MAX_TIMERS>,
 }
 
-static TIME: Lock<Option<Time>> = Lock::new(None);
+struct Source {
+    counter: ReferenceCounter,
+    clock: Clock,
+}
+
+/// Che cosa fare alla scadenza.
+#[derive(Clone, Copy)]
+enum Action {
+    Run(Work),
+    Wake(ThreadId),
+}
+
+const NEVER: u64 = u64::MAX;
+
+/// Prossima scadenza, copiata qui per leggerla senza prendere il blocco dell'orologio.
+static NEXT_DEADLINE: AtomicU64 = AtomicU64::new(NEVER);
+/// Fine del turno su ogni processore.
+static TURN_END: [AtomicU64; MAX_PROCESSORS] = [const { AtomicU64::new(NEVER) }; MAX_PROCESSORS];
+/// Frequenza del timer, uguale per tutti i processori.
+static TIMER_FREQUENCY: AtomicU64 = AtomicU64::new(0);
+/// Attesa massima del primo processore: l'orologio va letto prima che il contatore ricominci.
+static LONGEST_WAIT: AtomicU64 = AtomicU64::new(0);
+static INTERRUPTS: AtomicU64 = AtomicU64::new(0);
+
+static TIME: Lock<Time> = Lock::new(Time {
+    source: None,
+    timers: TimerQueue::new(),
+});
 
 /// Avvia orologio e timer e abilita gli interrupt.
 ///
@@ -56,15 +88,10 @@ pub(crate) fn init(tables: &AcpiTables<'_>) {
     };
 
     let clock = Clock::new(bits, PowerTimer::FREQUENCY, u64::from(counter.read()));
-    let mut time = Time {
-        counter,
-        clock,
-        timer_frequency,
-        timers: TimerQueue::new(),
-        interrupts: 0,
-    };
-    time.arm();
-    *TIME.lock() = Some(time);
+    TIMER_FREQUENCY.store(timer_frequency, Ordering::Relaxed);
+    LONGEST_WAIT.store(clock.period() / 4, Ordering::Relaxed);
+    TIME.lock().source = Some(Source { counter, clock });
+    arm(0, now_nanos());
     nova_hal::enable_interrupts();
 
     println!(
@@ -75,45 +102,92 @@ pub(crate) fn init(tables: &AcpiTables<'_>) {
 
 impl Time {
     fn now(&mut self) -> u64 {
-        self.clock.update(u64::from(self.counter.read()))
-    }
-
-    /// Programma il prossimo interrupt.
-    fn arm(&mut self) {
-        let now = self.now();
-        // Anche senza scadenze il contatore va letto prima che ricominci.
-        let limit = self.clock.period() / 4;
-        let delay = self
-            .timers
-            .next_deadline()
-            .map_or(limit, |deadline| deadline.saturating_sub(now).min(limit));
-        self.arm_after(delay);
-    }
-
-    fn arm_after(&self, nanos: u64) {
-        let ticks = nova_time::ticks(nanos, self.timer_frequency);
-        nova_hal::set_timer(u32::try_from(ticks).unwrap_or(u32::MAX));
-    }
-
-    fn on_timer(&mut self) {
-        self.interrupts += 1;
-        let now = self.now();
-        while deferred::has_room() {
-            match self.timers.pop_expired(now) {
-                // Nessun altro può riempire la coda: gli interrupt sono disabilitati.
-                Some(work) => {
-                    let _ = deferred::push(work);
-                }
-                None => return self.arm(),
-            }
+        match &mut self.source {
+            Some(source) => source.clock.update(u64::from(source.counter.read())),
+            None => panic!("orologio non ancora avviato"),
         }
-        self.arm_after(RETRY);
+    }
+
+    fn insert(&mut self, delay: Duration, action: Action) -> Result<TimerId, Full> {
+        let delay = u64::try_from(delay.as_nanos()).unwrap_or(NEVER);
+        let deadline = self.now().saturating_add(delay);
+        let id = self.timers.insert(deadline, action)?;
+        if deadline < NEXT_DEADLINE.load(Ordering::Relaxed) {
+            NEXT_DEADLINE.store(deadline, Ordering::Relaxed);
+            // Il primo processore deve anticipare il proprio timer.
+            nova_hal::wake_processor(0);
+        }
+        Ok(id)
+    }
+
+    /// Esegue le azioni scadute.
+    fn expire(&mut self) {
+        let now = self.now();
+        let next = loop {
+            if !deferred::has_room() {
+                break now + RETRY;
+            }
+            match self.timers.pop_expired(now) {
+                // Se un altro processore ha appena occupato l'ultimo posto, il lavoro si rinvia.
+                Some(Action::Run(work)) => {
+                    if deferred::push(work).is_err() {
+                        let _ = self.timers.insert(now, Action::Run(work));
+                    }
+                }
+                Some(Action::Wake(thread)) => threads::unpark(thread),
+                None => break self.timers.next_deadline().unwrap_or(NEVER),
+            }
+        };
+        NEXT_DEADLINE.store(next, Ordering::Relaxed);
     }
 }
 
+/// Programma il prossimo interrupt del timer sul processore corrente.
+fn arm(processor: usize, now: u64) {
+    let mut deadline = TURN_END[processor].load(Ordering::Relaxed);
+    if processor == 0 {
+        deadline = deadline
+            .min(NEXT_DEADLINE.load(Ordering::Relaxed))
+            .min(now + LONGEST_WAIT.load(Ordering::Relaxed));
+    }
+    if deadline == NEVER {
+        nova_hal::stop_timer();
+        return;
+    }
+    let ticks = nova_time::ticks(
+        deadline.saturating_sub(now),
+        TIMER_FREQUENCY.load(Ordering::Relaxed),
+    );
+    nova_hal::set_timer(u32::try_from(ticks).unwrap_or(u32::MAX));
+}
+
+/// Stabilisce la fine del turno sul processore corrente. Va chiamata con gli interrupt
+/// disabilitati.
+pub(crate) fn set_turn_end(processor: usize, end: Option<u64>, now: u64) {
+    TURN_END[processor].store(end.unwrap_or(NEVER), Ordering::Relaxed);
+    arm(processor, now);
+}
+
 fn on_interrupt(interrupt: Interrupt) {
+    let processor = nova_hal::processor_index();
     match interrupt {
-        Interrupt::Timer => with(Time::on_timer),
+        Interrupt::Timer => {
+            INTERRUPTS.fetch_add(1, Ordering::Relaxed);
+            if processor == 0 {
+                TIME.lock().expire();
+            }
+            let now = now_nanos();
+            if now >= TURN_END[processor].load(Ordering::Relaxed) {
+                threads::on_turn_end();
+            } else {
+                arm(processor, now);
+            }
+        }
+        Interrupt::Wake => {
+            // Prima il timer: il cambio di thread può ritornare molto dopo.
+            arm(processor, now_nanos());
+            threads::on_wake();
+        }
         Interrupt::ControllerError(status) => {
             // Se la coda è piena il messaggio si perde, ma l'errore non blocca il kernel.
             let _ = deferred::push(Work {
@@ -124,56 +198,47 @@ fn on_interrupt(interrupt: Interrupt) {
     }
 }
 
-fn with<T>(operation: impl FnOnce(&mut Time) -> T) -> T {
-    match TIME.lock().as_mut() {
-        Some(time) => operation(time),
-        None => panic!("orologio non ancora avviato"),
-    }
+pub(crate) fn now_nanos() -> u64 {
+    TIME.lock().now()
 }
 
 /// Tempo trascorso dall'avvio dell'orologio. Non torna mai indietro.
 pub(crate) fn now() -> Duration {
-    Duration::from_nanos(with(Time::now))
+    Duration::from_nanos(now_nanos())
 }
 
 /// Esegue un lavoro dopo l'attesa indicata, mai prima.
 pub(crate) fn after(delay: Duration, work: Work) -> Result<TimerId, Full> {
-    let delay = u64::try_from(delay.as_nanos()).unwrap_or(u64::MAX);
-    with(|time| {
-        let deadline = time.now().saturating_add(delay);
-        let id = time.timers.insert(deadline, work)?;
-        time.arm();
-        Ok(id)
-    })
+    TIME.lock().insert(delay, Action::Run(work))
 }
 
-/// Annulla un timer. Restituisce falso se il lavoro è già passato in esecuzione.
+/// Risveglia un thread dopo l'attesa indicata.
+pub(crate) fn wake_after(delay: Duration, thread: ThreadId) -> Result<TimerId, Full> {
+    TIME.lock().insert(delay, Action::Wake(thread))
+}
+
+/// Annulla un timer. Restituisce falso se è già scaduto.
 pub(crate) fn cancel(id: TimerId) -> bool {
-    with(|time| time.timers.cancel(id).is_some())
+    TIME.lock().timers.cancel(id).is_some()
 }
 
-/// Attende eseguendo nel frattempo i lavori rinviati.
+/// Ferma il thread corrente almeno per il tempo indicato.
 ///
 /// # Errors
 ///
 /// Se tutti i timer sono occupati.
 pub(crate) fn sleep(delay: Duration) -> Result<(), Full> {
     let end = now() + delay;
-    // Il lavoro non fa nulla: serve solo l'interrupt che risveglia il processore.
-    after(
-        delay,
-        Work {
-            run: |_| {},
-            argument: 0,
-        },
-    )?;
+    let timer = wake_after(delay, threads::current())?;
     while now() < end {
-        deferred::run_or_wait();
+        threads::park();
     }
+    // Di norma è già scaduto; altrimenti occuperebbe un posto senza motivo.
+    cancel(timer);
     Ok(())
 }
 
-/// Interrupt del timer ricevuti finora.
+/// Interrupt del timer ricevuti finora da tutti i processori.
 pub(crate) fn interrupts() -> u64 {
-    with(|time| time.interrupts)
+    INTERRUPTS.load(Ordering::Relaxed)
 }

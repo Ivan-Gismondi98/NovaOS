@@ -1,8 +1,8 @@
 //! Kernel di NOVA OS.
 //!
 //! Oggi installa la gestione delle eccezioni, riceve i dati di avvio, li controlla, ne scrive un
-//! riepilogo sulla seriale, prende il controllo di memoria, interrupt e timer e resta in attesa.
-//! Non gestisce ancora processi o dispositivi.
+//! riepilogo sulla seriale, prende il controllo di memoria, interrupt, timer e processori ed esegue
+//! thread propri. Non gestisce ancora processi o dispositivi.
 
 #![no_std]
 #![no_main]
@@ -20,10 +20,16 @@ mod limine;
 mod memory;
 mod panic;
 mod processors;
+mod sync;
 mod tests;
+mod threads;
 mod time;
 
+use alloc::boxed::Box;
+
+use nova_boot_protocol::RawBootInfo;
 use nova_hal::Exception;
+use nova_sched::{Affinity, Class};
 
 /// Primo codice Rust eseguito, chiamato da [`entry`] sullo stack del kernel.
 fn kernel_main() -> ! {
@@ -51,11 +57,28 @@ fn kernel_main() -> ! {
     time::init(&tables);
     processors::start(&info, &tables);
 
-    if let Some(name) = tests::requested(&info) {
+    threads::init();
+    deferred::init();
+    let raw = Box::new(raw);
+    let main = threads::spawn(Class::Interactive, Affinity::ANY, move || {
+        first_thread(&raw)
+    });
+    if let Err(error) = main {
+        panic!("primo thread non avviato: {error:?}");
+    }
+    let _ = nova_hal::disable_interrupts();
+    threads::run_processor()
+}
+
+/// Continua l'avvio in un thread, che a differenza del codice iniziale può attendere.
+fn first_thread(raw: &RawBootInfo) {
+    // Già accettati da `kernel_main`.
+    if let Ok(info) = raw.validate()
+        && let Some(name) = tests::requested(&info)
+    {
         tests::run(name, &info);
     }
     println!("Nessun'altra attività: il kernel resta in attesa.");
-    deferred::run_forever()
 }
 
 fn on_exception(exception: &Exception) {

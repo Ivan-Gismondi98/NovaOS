@@ -12,6 +12,7 @@
 | `Lock` | Accesso esclusivo ai dati condivisi, con interrupt disabilitati |
 | `init_interrupts`, `set_timer`, `ReferenceCounter` | Interrupt e timer: vedere [Interrupt e tempo](interrupt-e-tempo.md) |
 | `init_processor`, `flush_all_processors` | Altri processori: vedere [Processori](processori.md) |
+| `Context`, `switch_context` | Cambio di contesto: vedere [Thread](thread.md) |
 | `cpu_info` | Legge produttore e modello del processore |
 | `halt` | Ferma il processore |
 | `provoke`, `exit_emulator` | Servono solo alle prove in QEMU |
@@ -33,7 +34,7 @@ addr2line -fCe target/x86_64-unknown-none/debug/nova-kernel <indirizzo>
 
 ## Regole per il codice `unsafe`
 
-- È ammesso in `nova-hal`, nel punto di ingresso (`entry.rs`), nella lettura dei dati del loader (`limine.rs`) e nella lettura tramite la mappa diretta (`boot_data.rs`), nella gestione della memoria (`memory.rs`, `heap.rs`) e nelle prove (`tests.rs`).
+- È ammesso in `nova-hal`, nel punto di ingresso (`entry.rs`), nella lettura dei dati del loader (`limine.rs`) e nella lettura tramite la mappa diretta (`boot_data.rs`), nella gestione della memoria (`memory.rs`, `heap.rs`), nell'avvio dei processori (`processors.rs`), nei thread e nelle attese (`threads.rs`, `sync.rs`), nell'avvio dell'orologio (`time.rs`) e nelle prove (`tests.rs`).
 - Ogni blocco spiega perché è corretto; clippy rifiuta quelli senza spiegazione.
 - Le funzioni chiamate dall'assembly usano la convenzione System V e strutture `repr(C)`.
 - Il kernel non usa registri in virgola mobile o SIMD: il target `x86_64-unknown-none` li esclude.

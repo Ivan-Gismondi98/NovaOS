@@ -267,6 +267,21 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "thread",
+        description: "thread, attese e suddivisione del tempo",
+        program: Program::Kernel,
+        optional_data: false,
+        modern_cpu: false,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Thread provati: 2000",
+            "Attese provate",
+            "Suddivisione del tempo provata",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "processori",
         description: "quattro processori usano insieme la memoria",
         program: Program::Kernel,
