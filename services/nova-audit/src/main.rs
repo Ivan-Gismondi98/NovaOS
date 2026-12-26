@@ -6,13 +6,16 @@
 #![no_std]
 #![no_main]
 
+extern crate alloc;
+
+use alloc::string::String;
 use core::arch::naked_asm;
 
 use nova_audit_log::{Event, File, Journal, PROTOCOL, RECORD, RECORDED, REFUSED, Refusal, Store};
 use nova_program::files::{Access, Error, FileError, Folder, Options, Refusal as FileRefusal};
 use nova_rt::heap::Heap;
 use nova_rt::ipc::Channel;
-use nova_service::{MAX_MESSAGE, Reply, Request, Resources, Service};
+use nova_service::{MAX_MESSAGE, Manager, Reply, Request, Resources, Service};
 
 #[global_allocator]
 static HEAP: Heap = Heap::new();
@@ -129,9 +132,11 @@ struct Audit(Journal<Files>);
 impl Service for Audit {
     const PROTOCOL: u32 = PROTOCOL;
     const HAS_RESOURCES: bool = true;
+    /// Nome con cui il client compare nel registro.
+    type Client = String;
     type Error = Error;
 
-    fn start([folder, ..]: Resources) -> Result<Self, Error> {
+    fn start(_: &mut Manager, [folder, ..]: Resources) -> Result<Self, Error> {
         let folder = folder.ok_or(Error::Reply)?;
         let files = Files {
             folder: Folder::new(Channel(folder), TRANSFER)?,
@@ -140,11 +145,17 @@ impl Service for Audit {
         Journal::open(files).map(Self)
     }
 
+    fn connect(&mut self, name: &str) -> Option<String> {
+        Some(name.into())
+    }
+
     fn handle(
         &mut self,
-        request: Request<'_>,
+        _: &mut Manager,
+        client: &mut String,
+        request: Request,
         buffer: &mut [u8; MAX_MESSAGE],
-    ) -> Result<Reply, Error> {
+    ) -> Result<Reply<String>, Error> {
         let event = match request.kind {
             RECORD => Event::decode(&buffer[..request.length]),
             _ => None,
@@ -152,7 +163,7 @@ impl Service for Audit {
         let result = match event {
             Some(event) => {
                 let (now, date) = (nova_rt::now(), nova_rt::date());
-                self.0.record(request.client, &event, now, date)?
+                self.0.record(client, &event, now, date)?
             }
             None => Err(Refusal::Invalid),
         };
@@ -162,6 +173,7 @@ impl Service for Audit {
                 Reply {
                     kind: RECORDED,
                     length: 8,
+                    share: None,
                 }
             }
             Err(refusal) => {
@@ -169,6 +181,7 @@ impl Service for Audit {
                 Reply {
                     kind: REFUSED,
                     length: 1,
+                    share: None,
                 }
             }
         })

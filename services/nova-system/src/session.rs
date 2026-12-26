@@ -1,8 +1,8 @@
-//! Primo programma letto dal disco.
+//! Programmi letti dal disco per conto di un utente.
 
 use core::time::Duration;
 
-use nova_program::files::{Access, Folder};
+use nova_program::files::{Access, Error, FileError, Folder, Refusal};
 use nova_program::startup::{Kind, send};
 use nova_rt::ipc::{Channel, Handle};
 use nova_rt::pipe::{self, Reader};
@@ -14,9 +14,22 @@ use crate::child::stop;
 use crate::programs::{self, TRANSFER};
 use crate::volumes::Volumes;
 
-pub(crate) const NAME: &str = "sessione";
+/// Programma che chiede nome e password. Se manca si entra come ospite.
+pub(crate) const LOGIN: &str = "accesso";
+/// Programma avviato quando un utente entra.
+pub(crate) const SESSION: &str = "sessione";
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 
+/// Ciò che un programma riceve, oltre alla cartella dei programmi in sola lettura.
+pub(crate) struct Launch<'a> {
+    pub(crate) name: &'static str,
+    pub(crate) pages: u64,
+    /// Cartella personale, che vede come `/dati`.
+    pub(crate) home: Option<Channel>,
+    pub(crate) services: [Option<(&'a str, Channel)>; 2],
+}
+
+/// Programma letto dal disco: quello di accesso o la sessione di un utente.
 pub(crate) struct Session {
     process: Process,
     /// Assente quando nessuno può più scriverci.
@@ -26,19 +39,23 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    /// Consegna alla sessione solo due cartelle: i dati, e i programmi in sola lettura.
-    pub(crate) fn start(volumes: &Volumes, pages: u64) -> Result<Self, Problem> {
+    /// Avvia il programma, o restituisce `None` se non è sul disco.
+    pub(crate) fn start(volumes: &Volumes, launch: Launch<'_>) -> Result<Option<Self>, Problem> {
         let mut folder = Folder::new(volumes.open(Access::READ, "programmi")?, TRANSFER)?;
-        let program = programs::load(&mut folder, NAME)?;
+        let program = match programs::load(&mut folder, launch.name) {
+            Err(Problem::File(Error::Refused(Refusal::File(FileError::NotFound)))) => {
+                return Ok(None);
+            }
+            result => result?,
+        };
         drop(folder);
-        let data = volumes.open(Access::ALL, "dati")?;
         let programs = volumes.open(Access::READ, "programmi")?;
         let (output, writer) = pipe::create()?;
         let error = writer.try_clone()?;
 
         let [near, far] = Channel::pair()?;
         let session = Self {
-            process: program.start(pages, [0; 2], Some(far.0))?,
+            process: program.start(launch.pages, [0; 2], Some(far.0))?,
             output: Some(output),
             line: [0; MAX_LOG],
             length: 0,
@@ -46,14 +63,19 @@ impl Session {
         let give = |kind, data: &str, handle: Option<Handle>| {
             send(&near, kind, data.as_bytes(), handle, TIMEOUT)
         };
-        give(Kind::Argument, NAME, None)?;
-        give(Kind::Folder, "/dati", Some(data.0))?;
+        give(Kind::Argument, launch.name, None)?;
         give(Kind::Folder, "/programmi", Some(programs.0))?;
-        give(Kind::Directory, "/dati", None)?;
+        if let Some(home) = launch.home {
+            give(Kind::Folder, "/dati", Some(home.0))?;
+            give(Kind::Directory, "/dati", None)?;
+        }
+        for (name, channel) in launch.services.into_iter().flatten() {
+            give(Kind::Service, name, Some(channel.0))?;
+        }
         give(Kind::Output, "", Some(writer.0))?;
         give(Kind::Error, "", Some(error.0))?;
         give(Kind::End, "", None)?;
-        Ok(session)
+        Ok(Some(session))
     }
 
     pub(crate) fn handles(&self) -> impl Iterator<Item = &Handle> {

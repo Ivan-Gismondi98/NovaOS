@@ -12,7 +12,7 @@ Conserva sul computer le operazioni importanti per la sicurezza. Nulla viene inv
 Una riga di testo per operazione, in `registro/operazioni.txt`:
 
 ```text
-42 2026-12-26T01:02:03Z NOVA sessione-avviata sessione riuscita
+42 2026-12-26T01:02:03Z NOVA sessione-avviata mario riuscita
 ```
 
 | Campo | Significato |
@@ -40,15 +40,16 @@ Dopo un'interruzione chi non ha ricevuto conferma può ripetere la richiesta: la
 | Operazione | Quando |
 |---|---|
 | `sistema-avviato`, `sistema-ripartito` | A ogni avvio, normale o dopo un'interruzione |
-| `sessione-avviata`, `sessione-terminata` | Inizio e fine della sessione |
+| `sessione-avviata`, `sessione-terminata` | Inizio e fine della sessione di un utente |
 | `servizio-escluso` | Una dichiarazione errata, senza dipendenze o con troppe pagine, oppure un programma illeggibile |
 | `servizio-finito` | Un servizio è terminato o è stato abbandonato |
+| `accesso`, `account-creato` e altre | Dal servizio di [identità](identita.md#operazioni-registrate) |
 
 ## Prove
 
 Su Linux: messaggi errati, date, numerazione dopo un riavvio, righe interrotte in ogni punto, contenuto estraneo, cambio di file e limite per servizio.
 
-In QEMU, scenario `sistema`: il servizio riparte dopo l'arresto di ogni componente. Alla fine Linux controlla che i numeri siano consecutivi e che le ultime operazioni siano quelle attese.
+In QEMU, scenari `sistema` e `identita`: il servizio riparte dopo l'arresto di ogni componente. Alla fine Linux controlla che i numeri siano consecutivi e che le operazioni siano quelle attese.
 
 ## Limiti attuali
 

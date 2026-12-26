@@ -59,6 +59,7 @@ pub(crate) fn boot(
         Devices::Volume | Devices::Volumes => volume::create(&work_dir.0, &[])?,
         Devices::Programs => volume::create(&work_dir.0, &std_library::programs()?)?,
         Devices::System => volume::create_system(&work_dir.0, &std_library::programs()?)?,
+        Devices::Identity => volume::create_identity(&work_dir.0, &std_library::programs()?)?,
         _ => {}
     }
     let started = Instant::now();
@@ -80,6 +81,7 @@ pub(crate) fn boot(
         Devices::Volumes => volume::check_managed(&work_dir.0)?,
         Devices::Programs => volume::check_programs(&work_dir.0)?,
         Devices::System => volume::check_system(&work_dir.0)?,
+        Devices::Identity => volume::check_identity(&work_dir.0)?,
         _ => {}
     }
     Ok(format!(
@@ -257,6 +259,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Volumes
             | Devices::Programs
             | Devices::System
+            | Devices::Identity
     ) {
         // Va indicata prima dei dispositivi che controlla.
         add("-device", "intel-iommu,intremap=on".into());
@@ -282,7 +285,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Volume
         | Devices::Volumes
         | Devices::Programs
-        | Devices::System => {
+        | Devices::System
+        | Devices::Identity => {
             let count = if devices == Devices::Disks {
                 disk::COUNT
             } else {

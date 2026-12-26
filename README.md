@@ -87,6 +87,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Avvio del sistema](docs/services/avvio-del-sistema.md) | Programma iniziale, ordine dei componenti e interruzioni |
 | [Gestore dei servizi](docs/services/gestore-dei-servizi.md) | Avvio, collegamento e riavvio dei servizi |
 | [Registro delle operazioni](docs/services/registro-delle-operazioni.md) | Operazioni importanti per la sicurezza, conservate sul computer |
+| [Identità](docs/services/identita.md) | Utenti, password, sessioni e cartelle personali |
 | [Libreria standard](docs/development/libreria-standard.md) | Programmi Rust ordinari: funzioni disponibili e mancanti |
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |
 | [CLAUDE.md](CLAUDE.md) | Istruzioni per lo sviluppo con Claude Code |

@@ -18,12 +18,14 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `userland/nova-program`: ciò che un programma riceve da chi lo avvia e accesso ai file;
 - `userland/nova-test-program`: programma che tenta di violare l'isolamento;
 - `userland/nova-std-test`: programma di prova della [libreria standard](libreria-standard.md);
-- `userland/nova-session`: primo programma letto dal disco;
+- `userland/nova-session`: sessione provvisoria, letta dal disco;
+- `userland/nova-identity-test`: accesso e sessioni di prova;
 - `services/nova-system`: [programma iniziale](../services/avvio-del-sistema.md);
 - `services/nova-service-manager`: gestore dei servizi;
 - `services/nova-supervision` e `services/nova-service-registry`: suo protocollo, stati dei servizi e regole di riavvio;
 - `services/nova-service-declaration` e `services/nova-service`: dichiarazione di un servizio sul disco e base comune dei programmi;
 - `services/nova-audit-log` e `services/nova-audit`: formato e programma del [registro delle operazioni](../services/registro-delle-operazioni.md);
+- `services/nova-accounts`, `services/nova-identity-protocol`, `services/nova-identity` e `services/nova-identity-client`: [utenti e accesso](../services/identita.md);
 - `storage/nova-vfs` e `storage/nova-filesystem`: interfaccia dei filesystem ed ext4;
 - `storage/nova-file-protocol`, `storage/nova-file-server` e `storage/nova-storage`: protocollo, regole e programma del servizio dei file;
 - `storage/nova-partition`: tabelle delle partizioni;
@@ -39,7 +41,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | mtools | verificato con 4.0.43 (Ubuntu 24.04) | `cargo nova image`, `run`, `scenarios` |
-| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `sistema` e `std` |
+| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `sistema`, `identita` e `std` |
 | curl, tar, gzip, sha256sum | quelli di Ubuntu 24.04 | download e verifica di Limine |
 
 Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del repository scarica la versione di Rust corretta, con rustfmt, clippy, i target del kernel e di UEFI e i sorgenti della libreria standard usati da rust-analyzer.
@@ -121,6 +123,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `file` | File e cartelle di un disco creato da Linux, con permessi, interruzioni e disco che scompare. Al termine li controlla Linux |
 | `volumi` | [Gestore dei volumi](../storage/volumi.md): partizioni aperte, chiuse, perse e ritrovate |
 | `sistema` | [Sistema completo](../services/avvio-del-sistema.md) con i servizi dichiarati sul disco e il [registro delle operazioni](../services/registro-delle-operazioni.md), che riparte dopo ogni interruzione |
+| `identita` | [Utenti](../services/identita.md): accessi riusciti e rifiutati, sessioni, cartelle personali e amministrazione |
 | `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati |
 | `processori` | Quattro processori usano insieme heap, pagine e dati condivisi |
 | `liberata-altro` | Un processore non raggiunge una pagina liberata da un altro |

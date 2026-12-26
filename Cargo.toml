@@ -23,8 +23,12 @@ members = [
     "kernel/nova-scheduler",
     "kernel/nova-time",
     "kernel/nova-vtd",
+    "services/nova-accounts",
     "services/nova-audit",
     "services/nova-audit-log",
+    "services/nova-identity",
+    "services/nova-identity-client",
+    "services/nova-identity-protocol",
     "services/nova-service",
     "services/nova-service-declaration",
     "services/nova-service-manager",
@@ -40,6 +44,7 @@ members = [
     "storage/nova-volume-manager",
     "storage/nova-volumes",
     "tools/nova-dev",
+    "userland/nova-identity-test",
     "userland/nova-program",
     "userland/nova-rt",
     "userland/nova-session",
@@ -60,6 +65,8 @@ publish = false
 rust_2018_idioms = { level = "warn", priority = -1 }
 unsafe_op_in_unsafe_fn = "deny"
 unreachable_pub = "warn"
+# Il compilatore non conosce ancora il nostro sistema.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("nova"))'] }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
@@ -69,6 +76,14 @@ expect_used = "warn"
 dbg_macro = "warn"
 todo = "warn"
 
+# Senza ottimizzazioni il calcolo di una password richiede molti secondi.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
 # Correzioni non ancora presenti nella versione pubblicata: vedere third_party/README.md.
 [patch.crates-io]
+argon2 = { path = "third_party/argon2" }
 rsext4 = { path = "third_party/rsext4" }

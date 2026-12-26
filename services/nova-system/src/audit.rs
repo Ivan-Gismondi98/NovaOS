@@ -8,13 +8,9 @@ use alloc::collections::VecDeque;
 use alloc::string::String;
 use core::time::Duration;
 
-use nova_audit_log::{Event, MAX_EVENT, PROTOCOL, RECORD, RECORDED, Result as Outcome, SERVICE};
+use nova_audit_log::{Event, MAX_EVENT, PROTOCOL, RECORD, RECORDED, Result as Outcome};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
-use nova_supervision::CONNECT;
-
-use crate::Problem;
-use crate::child::Child;
 
 const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Se il registro resta fermo a lungo, si rinuncia alle operazioni più recenti.
@@ -91,13 +87,14 @@ impl Audit {
         }
     }
 
-    /// Prosegue finché non serve attendere una risposta.
-    pub(crate) fn advance(&mut self, manager: &Child) -> Result<(), Problem> {
+    /// Prosegue finché non serve attendere una risposta. Restituisce vero se serve un canale verso il
+    /// registro, da consegnare con [`Self::connected`].
+    pub(crate) fn advance(&mut self) -> bool {
         while let Some(first) = self.pending.front() {
             self.link = match core::mem::replace(&mut self.link, Link::Closed) {
                 Link::Closed => {
-                    manager.send(CONNECT, SERVICE.as_bytes(), None)?;
-                    Link::Connecting
+                    self.link = Link::Connecting;
+                    return true;
                 }
                 Link::Idle(channel) => {
                     if first.send(&channel).is_ok() {
@@ -119,17 +116,17 @@ impl Audit {
                     }
                     Err(CallError::TimedOut) => {
                         self.link = Link::Waiting(channel);
-                        return Ok(());
+                        return false;
                     }
                     Err(_) => Link::Closed,
                 },
                 other => {
                     self.link = other;
-                    return Ok(());
+                    return false;
                 }
             };
         }
-        Ok(())
+        false
     }
 }
 

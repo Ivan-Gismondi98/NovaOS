@@ -1,17 +1,25 @@
 //! Base comune dei servizi avviati dal gestore dei servizi.
 //!
 //! Un servizio realizza [`Service`] e chiama [`run`], che ne riceve le risorse, risponde ai controlli
-//! e consegna le richieste dei client, una alla volta. Dopo un errore il programma termina e il gestore
+//! e consegna le richieste dei client, una alla volta. [`Manager`] dà accesso ai servizi da cui dipende
+//! e [`Audit`] al registro delle operazioni. Dopo un errore il programma termina e il gestore
 //! lo riavvia.
 
 #![no_std]
+
+mod audit;
+mod manager;
 
 use core::fmt::Debug;
 use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::{CallError, MAX_HANDLES};
-use nova_supervision::{CLIENT, MAX_NAME, PING, PONG, PROTOCOL, READY, RESOURCES};
+use nova_supervision::{PROTOCOL, RESOURCES};
+
+pub use audit::Audit;
+pub use manager::Manager;
+use manager::NewClient;
 
 /// Un'attesa accetta 16 oggetti, compreso il canale del gestore.
 pub const MAX_CLIENTS: usize = 15;
@@ -25,19 +33,20 @@ const FAILURE: u32 = 1;
 pub type Resources = [Option<Handle>; MAX_HANDLES];
 
 /// Richiesta di un client. I dati sono all'inizio dello spazio ricevuto da [`Service::handle`].
-#[derive(Debug)]
-pub struct Request<'a> {
-    /// Nome del servizio che la invia, garantito dal gestore. È vuoto per chi ha avviato il gestore.
-    pub client: &'a str,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Request {
     pub kind: u32,
     pub length: usize,
 }
 
 /// Risposta a un client. I dati sono all'inizio dello spazio ricevuto da [`Service::handle`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Reply {
+pub struct Reply<C> {
     pub kind: u32,
     pub length: usize,
+    /// Consegna un canale nuovo, che appartiene al client indicato. Se non c'è posto la risposta parte
+    /// senza canale.
+    pub share: Option<C>,
 }
 
 pub trait Service: Sized {
@@ -45,9 +54,15 @@ pub trait Service: Sized {
     const PROTOCOL: u32;
     /// Vero se la dichiarazione prevede delle cartelle.
     const HAS_RESOURCES: bool;
+    /// Ciò che il servizio ricorda di ogni canale.
+    type Client;
     type Error: Debug;
 
-    fn start(resources: Resources) -> Result<Self, Self::Error>;
+    fn start(manager: &mut Manager, resources: Resources) -> Result<Self, Self::Error>;
+
+    /// Accetta un client collegato dal gestore, che ne garantisce il nome: è quello di un servizio,
+    /// oppure è vuoto per chi ha avviato il gestore. Con `None` il canale si chiude.
+    fn connect(&mut self, name: &str) -> Option<Self::Client>;
 
     /// Esegue una richiesta. `buffer` ne contiene i dati e riceve quelli della risposta.
     ///
@@ -55,9 +70,11 @@ pub trait Service: Sized {
     /// che il servizio deve ripartire.
     fn handle(
         &mut self,
-        request: Request<'_>,
+        manager: &mut Manager,
+        client: &mut Self::Client,
+        request: Request,
         buffer: &mut [u8; MAX_MESSAGE],
-    ) -> Result<Reply, Self::Error>;
+    ) -> Result<Reply<Self::Client>, Self::Error>;
 }
 
 #[derive(Debug)]
@@ -75,16 +92,9 @@ impl<E> From<CallError> for Error<E> {
     }
 }
 
-struct Client {
+struct Client<C> {
     channel: Channel,
-    name: [u8; MAX_NAME],
-    length: usize,
-}
-
-impl Client {
-    fn name(&self) -> &str {
-        str::from_utf8(&self.name[..self.length]).unwrap_or_default()
-    }
+    state: C,
 }
 
 /// Esegue il servizio. `manager` è il numero dell'handle ricevuto all'avvio.
@@ -92,7 +102,7 @@ pub fn run<S: Service>(manager: u64) -> ! {
     let Some(manager) = Handle::from_raw(manager) else {
         panic!("canale del gestore assente");
     };
-    match serve::<S>(&Channel(manager)) {
+    match serve::<S>(&mut Manager::new(Channel(manager))) {
         Ok(()) => nova_rt::exit(0),
         Err(error) => {
             // Il messaggio serve a capire: se non si può scrivere conta comunque l'uscita.
@@ -103,22 +113,22 @@ pub fn run<S: Service>(manager: u64) -> ! {
 }
 
 /// Lavora finché il gestore non chiude il canale.
-fn serve<S: Service>(manager: &Channel) -> Result<(), Error<S::Error>> {
+fn serve<S: Service>(manager: &mut Manager) -> Result<(), Error<S::Error>> {
     let mut resources = [const { None }; MAX_HANDLES];
     if S::HAS_RESOURCES {
-        let received = manager.receive(&mut [], None)?;
+        let received = manager.channel().receive(&mut [], None)?;
         if (received.protocol, received.kind) != (PROTOCOL, RESOURCES) {
             return Err(Error::Protocol);
         }
         resources = received.handles;
     }
-    let mut service = S::start(resources).map_err(Error::Service)?;
-    manager.send(&mut message(READY), None)?;
+    let mut service = S::start(manager, resources).map_err(Error::Service)?;
+    manager.announce()?;
 
-    let mut clients = [const { None::<Client> }; MAX_CLIENTS];
+    let mut clients = [const { None::<Client<S::Client>> }; MAX_CLIENTS];
     let mut buffer = [0; MAX_MESSAGE];
     loop {
-        let mut handles = [&manager.0; 1 + MAX_CLIENTS];
+        let mut handles = [&manager.channel().0; 1 + MAX_CLIENTS];
         let mut count = 1;
         for client in clients.iter().flatten() {
             handles[count] = &client.channel.0;
@@ -126,76 +136,73 @@ fn serve<S: Service>(manager: &Channel) -> Result<(), Error<S::Error>> {
         }
         wait(&handles[..count], None)?;
 
-        if !answer_manager(manager, &mut clients)? {
+        if !manager.answer()? {
             return Ok(());
         }
-        for slot in &mut clients {
-            let Some(client) = slot else {
+        while let Some(new) = manager.take_client() {
+            add(&mut service, &mut clients, new);
+        }
+        for index in 0..MAX_CLIENTS {
+            let Some(client) = &mut clients[index] else {
                 continue;
             };
             let request = match client.channel.receive(&mut buffer, NOW) {
                 Ok(request) if request.protocol == S::PROTOCOL => Request {
-                    client: client.name(),
                     kind: request.kind,
                     length: request.length,
                 },
                 Err(CallError::TimedOut) => continue,
                 // Chiuso, oppure non segue il protocollo.
                 _ => {
-                    *slot = None;
+                    clients[index] = None;
                     continue;
                 }
             };
             let reply = service
-                .handle(request, &mut buffer)
+                .handle(manager, &mut client.state, request, &mut buffer)
                 .map_err(Error::Service)?;
+            let Reply {
+                kind,
+                length,
+                share,
+            } = reply;
+            // Il posto si trova prima di rispondere, così il canale consegnato funziona sempre.
+            let free = clients.iter().position(Option::is_none);
+            let shared = share.zip(free).and_then(|(state, free)| {
+                let [channel, far] = Channel::pair().ok()?;
+                clients[free] = Some(Client { channel, state });
+                Some((free, far.0))
+            });
+            let (shared, handle) = shared.unzip();
             let mut reply = Message {
                 protocol: S::PROTOCOL,
-                kind: reply.kind,
-                data: &buffer[..reply.length],
-                ..Message::default()
+                kind,
+                data: &buffer[..length],
+                handles: [handle, None, None, None],
             };
             // Un client che non legge le risposte non deve fermare gli altri.
-            if client.channel.send(&mut reply, NOW).is_err() {
-                *slot = None;
+            let sent = clients[index]
+                .as_ref()
+                .is_some_and(|client| client.channel.send(&mut reply, NOW).is_ok());
+            buffer.fill(0);
+            if !sent {
+                clients[index] = None;
+                if let Some(shared) = shared {
+                    clients[shared] = None;
+                }
             }
         }
     }
 }
 
-/// Legge al massimo un messaggio del gestore. Falso se il canale è chiuso.
-fn answer_manager(manager: &Channel, clients: &mut [Option<Client>]) -> Result<bool, CallError> {
-    let mut name = [0; MAX_NAME];
-    let received = match manager.receive(&mut name, NOW) {
-        Ok(received) => received,
-        Err(CallError::TimedOut) => return Ok(true),
-        Err(CallError::Closed) => return Ok(false),
-        Err(error) => return Err(error),
-    };
-    match (received.protocol, received.kind, received.handles) {
-        (PROTOCOL, PING, _) => match manager.send(&mut message(PONG), NOW) {
-            Err(CallError::Closed) => return Ok(false),
-            result => result?,
-        },
-        (PROTOCOL, CLIENT, [Some(channel), ..]) => {
-            // Senza posto il canale si chiude e il client lo viene a sapere.
-            if let Some(slot) = clients.iter_mut().find(|slot| slot.is_none()) {
-                *slot = Some(Client {
-                    channel: Channel(channel),
-                    name,
-                    length: received.length,
-                });
-            }
-        }
-        _ => {}
-    }
-    Ok(true)
-}
-
-fn message(kind: u32) -> Message<'static> {
-    Message {
-        protocol: PROTOCOL,
-        kind,
-        ..Message::default()
+/// Senza posto il canale si chiude e il client lo viene a sapere.
+fn add<S: Service>(service: &mut S, clients: &mut [Option<Client<S::Client>>], new: NewClient) {
+    if let Some(slot) = clients.iter_mut().find(|slot| slot.is_none())
+        && let Some(state) = service.connect(new.name())
+    {
+        *slot = Some(Client {
+            channel: new.channel,
+            state,
+        });
     }
 }

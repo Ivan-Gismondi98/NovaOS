@@ -7,7 +7,7 @@
 
 use core::arch::asm;
 use core::fmt;
-#[cfg(not(feature = "rustc-dep-of-std"))]
+#[cfg(target_os = "none")]
 use core::panic::PanicInfo;
 use core::ptr::{self, NonNull};
 use core::time::Duration;
@@ -23,7 +23,7 @@ pub mod thread;
 pub use nova_abi::{Call, CallError, MAX_HANDLES, MAX_LOG, Rights};
 
 /// Codice di uscita dopo un panic, lo stesso dei programmi Rust su altri sistemi.
-#[cfg(not(feature = "rustc-dep-of-std"))]
+#[cfg(target_os = "none")]
 const PANIC_EXIT_CODE: u32 = 101;
 
 /// Chiama il kernel con valori qualsiasi. Le altre funzioni sono più comode e sicure.
@@ -123,6 +123,32 @@ pub fn date() -> Option<Duration> {
     result.ok().map(Duration::from_nanos)
 }
 
+/// Riempie `target` con numeri casuali del processore, adatti anche alla sicurezza. L'errore è
+/// [`CallError::Unavailable`] se il processore non ne offre.
+pub fn random(target: &mut [u8]) -> Result<(), CallError> {
+    const GENERATOR: u32 = 1 << 30;
+    if core::arch::x86_64::__cpuid(1).ecx & GENERATOR == 0 {
+        return Err(CallError::Unavailable);
+    }
+    for part in target.chunks_mut(8) {
+        // Il generatore può non averne di pronti, ma solo per pochi tentativi.
+        let value = (0..32).find_map(|_| processor_random());
+        let value = value.ok_or(CallError::Unavailable)?;
+        part.copy_from_slice(&value.to_ne_bytes()[..part.len()]);
+    }
+    Ok(())
+}
+
+fn processor_random() -> Option<u64> {
+    let value: u64;
+    let ready: u8;
+    // SAFETY: `random` ha controllato che l'istruzione esista. Non usa memoria.
+    unsafe {
+        asm!("rdrand {}", "setc {}", out(reg) value, out(reg_byte) ready, options(nomem, nostack));
+    }
+    (ready != 0).then_some(value)
+}
+
 /// Chiede memoria azzerata. `length` è in byte, multiplo di 4096.
 pub fn map(length: usize) -> Result<NonNull<u8>, CallError> {
     // SAFETY: la chiamata aggiunge soltanto memoria.
@@ -142,7 +168,8 @@ pub unsafe fn unmap(start: NonNull<u8>, length: usize) -> Result<(), CallError> 
 }
 
 // La libreria standard ha il proprio.
-#[cfg(not(feature = "rustc-dep-of-std"))]
+// I programmi con la libreria standard hanno già il suo.
+#[cfg(target_os = "none")]
 #[panic_handler]
 fn on_panic(info: &PanicInfo<'_>) -> ! {
     if let Some(location) = info.location() {

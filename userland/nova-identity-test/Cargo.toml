@@ -1,0 +1,22 @@
+[package]
+name = "nova-identity-test"
+description = "Prova di accessi, sessioni e amministrazione degli utenti"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-identity-test"
+test = false
+bench = false
+
+# Le usa solo il programma vero: su Linux si controlla che compili il resto.
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-identity-client = { path = "../../services/nova-identity-client" }
+nova-rt = { path = "../nova-rt" }
+nova-supervision = { path = "../../services/nova-supervision" }
+
+[lints]
+workspace = true

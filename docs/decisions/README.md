@@ -64,6 +64,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Volumi | Un servizio dei file isolato per ogni volume in uso, nessun albero comune dei percorsi. Approvata per delega, da rivedere | [0024](0024-gestore-dei-volumi.md) |
 | Programma iniziale | Riceve ogni risorsa dal kernel e avvia i gestori e la sessione; volume indicato nei parametri di avvio. Approvata per delega, da rivedere | [0025](0025-programma-iniziale.md) |
 | Servizi con dipendenze | Dipendenze dichiarate, che sono anche i soli servizi raggiungibili; avvio su richiesta con richieste in coda. Approvata per delega, da rivedere | [0026](0026-servizi-con-dipendenze.md) |
+| Identità | Un canale per ruolo, amministrazione separata e a tempo, password con Argon2id, ospite temporaneo. Approvata per delega, da rivedere | [0029](0029-identita.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata per delega, da rivedere | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
@@ -154,3 +155,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0026](0026-servizi-con-dipendenze.md) | Servizi con dipendenze e avvio su richiesta | Approvata per delega, da rivedere |
 | [0027](0027-servizi-sul-disco.md) | Servizi dichiarati sul disco | Approvata per delega, da rivedere |
 | [0028](0028-registro-delle-operazioni.md) | Registro locale delle operazioni | Approvata per delega, da rivedere |
+| [0029](0029-identita.md) | Utenti, accesso e sessioni | Approvata per delega, da rivedere |

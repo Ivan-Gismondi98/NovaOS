@@ -1,0 +1,20 @@
+[package]
+name = "nova-identity-client"
+description = "Accesso al servizio di identità per i programmi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nova-identity-protocol = { path = "../nova-identity-protocol" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true

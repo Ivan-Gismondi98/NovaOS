@@ -13,6 +13,7 @@ doctest = false
 bench = false
 
 [dependencies]
+nova-audit-log = { path = "../nova-audit-log" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-supervision = { path = "../nova-supervision" }
 

@@ -29,6 +29,8 @@ pub(crate) struct Environment {
     pub(crate) input: Option<Reader>,
     pub(crate) output: Option<Writer>,
     pub(crate) error: Option<Writer>,
+    /// Numeri degli handle dei servizi concessi, finché il programma non li chiede.
+    pub(crate) services: Mutex<BTreeMap<OsString, u64>>,
 }
 
 static ENVIRONMENT: OnceLock<Environment> = OnceLock::new();
@@ -87,6 +89,11 @@ impl Environment {
                 if let Ok(files) = files::Folder::new(Channel(handle), TRANSFER_LENGTH) {
                     self.folders.push(Arc::new(Folder { path, files: Mutex::new(files) }));
                 }
+            }
+            (Kind::Service, Some(handle)) => {
+                // L'handle passa a chi lo chiederà.
+                let handle = crate::mem::ManuallyDrop::new(handle);
+                self.services.get_mut().unwrap().insert(text(data), handle.raw());
             }
             (Kind::Directory, _) => {
                 let path = normalize(Path::new("/"), Path::new(&text(data)));

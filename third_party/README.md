@@ -6,6 +6,7 @@ Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare.
 |---|---|---|---|
 | `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch); tolti esempi e test, che non servono alla compilazione |
 | `hexyl` | 0.17.0 | [crates.io](https://crates.io/crates/hexyl/0.17.0), MIT OR Apache-2.0 | [`hexyl-0001`](patches/hexyl-0001-nova-os.patch); tolti esempi, prove e materiale della documentazione; librerie aggiornate |
+| `argon2` | 0.6.0 | [crates.io](https://crates.io/crates/argon2/0.6.0), MIT OR Apache-2.0 | [`argon2-0001`](patches/argon2-0001-senza-sse2.patch); tolti i test, che richiedono altre librerie |
 | Libreria standard di Rust | 1.100.1 | Componente `rust-src` della toolchain, MIT OR Apache-2.0 | [Supporto di NOVA OS](rust-std/README.md); nel repository ci sono solo le modifiche |
 
 ## `rsext4-0001`: conteggio dei blocchi delle cartelle
@@ -15,6 +16,12 @@ Quando una cartella con indice cresce, `append_directory_block` calcola il nuovo
 La correzione scrive il conteggio prima dell'aggiornamento, come fa già l'altra funzione che allunga le cartelle, in `dir/insert.rs`. Senza, la prova `large_directories_are_listed_completely` fallisce.
 
 Il difetto non è ancora stato segnalato agli autori: è un messaggio verso l'esterno e lo decide il responsabile del progetto.
+
+## `argon2-0001`: programmi senza registri vettoriali
+
+`argon2` compila sempre, su x86, una parte in AVX2 da scegliere durante l'esecuzione. I programmi di NOVA OS non usano registri vettoriali e il compilatore avvisa che in futuro rifiuterà quella parte.
+
+La modifica la include solo quando il sistema di destinazione usa SSE2, come fa Linux. Il calcolo non cambia: una prova in `services/nova-accounts` lo confronta con un risultato di riferimento.
 
 ## `hexyl-0001`: supporto di NOVA OS
 

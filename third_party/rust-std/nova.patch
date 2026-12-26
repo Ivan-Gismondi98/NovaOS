@@ -25,6 +25,19 @@ index 98856b5..772e6e8 100644
          || target_os == "hermit"
          || target_os == "trusty"
          || target_os == "l4re"
+diff --git a/std/src/os/mod.rs b/std/src/os/mod.rs
+index 8068f92..8d6a9d6 100644
+--- a/std/src/os/mod.rs
++++ b/std/src/os/mod.rs
+@@ -121,6 +121,8 @@ pub mod macos;
+ pub mod motor;
+ #[cfg(target_os = "netbsd")]
+ pub mod netbsd;
++#[cfg(target_os = "nova")]
++pub mod nova;
+ #[cfg(any(target_os = "nto", target_os = "qnx"))]
+ pub mod nto;
+ #[cfg(target_os = "nuttx")]
 diff --git a/std/src/sys/alloc/mod.rs b/std/src/sys/alloc/mod.rs
 index 66a2c3b..c091e82 100644
 --- a/std/src/sys/alloc/mod.rs

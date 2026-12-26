@@ -1,0 +1,114 @@
+//! Rapporto con il gestore dei servizi.
+
+use core::time::Duration;
+
+use nova_rt::CallError;
+use nova_rt::ipc::{Channel, Message};
+use nova_supervision::{
+    CLIENT, CONNECT, CONNECTED, MAX_NAME, PING, PONG, PROTOCOL, READY, UNAVAILABLE,
+};
+
+use crate::{MAX_CLIENTS, NOW};
+
+/// Tempo massimo per la risposta a una richiesta di collegamento.
+const CONNECT_TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
+
+/// Client annunciato dal gestore.
+pub(crate) struct NewClient {
+    pub(crate) channel: Channel,
+    name: [u8; MAX_NAME],
+    length: usize,
+}
+
+impl NewClient {
+    pub(crate) fn name(&self) -> &str {
+        str::from_utf8(&self.name[..self.length]).unwrap_or_default()
+    }
+}
+
+/// Gestore che ha avviato il servizio.
+pub struct Manager {
+    channel: Channel,
+    /// Arrivati mentre il servizio attendeva altro.
+    clients: [Option<NewClient>; MAX_CLIENTS],
+}
+
+impl Manager {
+    pub(crate) fn new(channel: Channel) -> Self {
+        Self {
+            channel,
+            clients: [const { None }; MAX_CLIENTS],
+        }
+    }
+
+    pub(crate) fn channel(&self) -> &Channel {
+        &self.channel
+    }
+
+    pub(crate) fn announce(&self) -> Result<(), CallError> {
+        self.channel.send(&mut message(READY, &[]), None)
+    }
+
+    pub(crate) fn take_client(&mut self) -> Option<NewClient> {
+        self.clients.iter_mut().find_map(Option::take)
+    }
+
+    /// Legge al massimo un messaggio. Falso se il canale è chiuso.
+    pub(crate) fn answer(&mut self) -> Result<bool, CallError> {
+        match self.receive(NOW) {
+            Ok(_) | Err(CallError::TimedOut) => Ok(true),
+            Err(CallError::Closed) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Chiede un canale verso un servizio dichiarato tra le dipendenze. `None` se non è disponibile.
+    ///
+    /// Intanto risponde ai controlli e conserva i client nuovi.
+    pub fn connect(&mut self, name: &str) -> Result<Option<Channel>, CallError> {
+        let mut request = message(CONNECT, name.as_bytes());
+        self.channel.send(&mut request, CONNECT_TIMEOUT)?;
+        loop {
+            match self.receive(CONNECT_TIMEOUT)? {
+                Some((CONNECTED, channel)) => return Ok(channel),
+                Some((UNAVAILABLE, _)) => return Ok(None),
+                _ => {}
+            }
+        }
+    }
+
+    /// Riceve un messaggio e restituisce tipo e canale di quelli che non sa trattare da solo.
+    fn receive(
+        &mut self,
+        timeout: Option<Duration>,
+    ) -> Result<Option<(u32, Option<Channel>)>, CallError> {
+        let mut name = [0; MAX_NAME];
+        let received = self.channel.receive(&mut name, timeout)?;
+        let [handle, ..] = received.handles;
+        match (received.protocol, received.kind, handle.map(Channel)) {
+            (PROTOCOL, PING, _) => self.channel.send(&mut message(PONG, &[]), NOW)?,
+            (PROTOCOL, CLIENT, Some(channel)) => {
+                // Senza posto il canale si chiude e il client lo viene a sapere.
+                if let Some(slot) = self.clients.iter_mut().find(|slot| slot.is_none()) {
+                    *slot = Some(NewClient {
+                        channel,
+                        name,
+                        length: received.length,
+                    });
+                }
+            }
+            (PROTOCOL, kind, channel) => return Ok(Some((kind, channel))),
+            _ => {}
+        }
+        Ok(None)
+    }
+}
+
+fn message(kind: u32, data: &[u8]) -> Message<'_> {
+    Message {
+        protocol: PROTOCOL,
+        kind,
+        data,
+        ..Message::default()
+    }
+}

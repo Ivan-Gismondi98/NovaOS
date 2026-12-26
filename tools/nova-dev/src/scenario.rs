@@ -53,8 +53,17 @@ pub(crate) enum Devices {
     Volumes,
     /// Come [`Self::Volume`], usato dal sistema completo, avviato dal suo programma iniziale.
     System,
+    /// Come [`Self::System`], con un programma di accesso e una sessione che provano le identità.
+    Identity,
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
     Programs,
+}
+
+impl Devices {
+    /// Vero se il sistema completo parte dal suo programma iniziale.
+    pub(crate) fn has_system(self) -> bool {
+        matches!(self, Self::System | Self::Identity)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -596,8 +605,34 @@ pub(crate) const ALL: &[Scenario] = &[
             "Fermo un componente: sessione",
             "Sistema interrotto: ",
             "Sistema avviato",
-            "Sessione avviata, numero ",
+            "Sessione avviata per ospite",
             "Sessione terminata",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "identita",
+        description: "accessi, sessioni, cartelle personali e amministrazione degli utenti",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Identity,
+        // Serve il generatore di numeri casuali del processore.
+        modern_cpu: true,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Primo utente creato",
+            "Amministrazione provata",
+            "Sessione di mario provata",
+            "Accesso con password riuscito",
+            "Sessione di anna provata",
+            "Tentativi ripetuti bloccati",
+            "Sessione di ospite provata",
+            "Biglietto falso inviato",
+            "Accesso non valido: Wrong",
+            "Accessi provati",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

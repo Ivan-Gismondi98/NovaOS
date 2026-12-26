@@ -92,6 +92,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "std" => check_files(info, Behavior::UsePrograms),
         "volumi" => check_volumes(info),
         "sistema" => check_system(info),
+        "identita" => check_identity(info),
         "iommu" => {
             check_boundary(info);
             check_devices(info);
@@ -1257,6 +1258,20 @@ fn check_system(info: &BootInfo<'_>) {
         "programma iniziale interrotto: {outcome:?}"
     );
     drop((system, previous));
+    expect_no_objects();
+}
+
+/// Il sistema completo gestisce le sessioni di più utenti, poi si chiude da solo.
+fn check_identity(info: &BootInfo<'_>) {
+    let Some(system) = system::start(info) else {
+        panic!("programma iniziale assente");
+    };
+    let outcome = system.wait();
+    assert!(
+        outcome == ProgramOutcome::Exited(0),
+        "programma iniziale interrotto: {outcome:?}"
+    );
+    drop(system);
     expect_no_objects();
 }
 

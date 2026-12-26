@@ -77,26 +77,51 @@ pub(crate) fn create(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(
     Ok(())
 }
 
-/// Come [`create`], con i servizi dichiarati nel repository e altri quattro che il sistema deve escludere.
+/// Come [`create`], con i servizi dichiarati nel repository e altri quattro che il sistema deve
+/// escludere.
 pub(crate) fn create_system(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let content = content_path(directory);
-    fs::create_dir_all(content.join("registro"))?;
-    let declaration = fs::read_to_string(root.join("services/nova-audit/servizio.txt"))?;
-    let program = root.join("target/x86_64-unknown-none/debug/nova-audit");
+    let services = content_path(directory).join("servizi");
     for (name, declaration) in [
-        ("registro", declaration.as_str()),
         ("errato", "pagine = molte\n"),
         ("orfano", "pagine = 100\ndipendenze = assente\n"),
         ("enorme", "pagine = 100000000\n"),
         ("vuoto", "pagine = 100\n"),
     ] {
+        fs::create_dir_all(services.join(name))?;
+        fs::write(services.join(name).join("servizio.txt"), declaration)?;
+    }
+    add_services(directory)?;
+    create(directory, programs)
+}
+
+/// Come [`create`], con il programma che prova gli accessi al posto di quelli del sistema.
+pub(crate) fn create_identity(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let (_, program) = programs
+        .iter()
+        .find(|(name, _)| *name == "prova-identita")
+        .ok_or("programma di prova assente")?;
+    add_services(directory)?;
+    create(
+        directory,
+        &["accesso", "sessione"].map(|name| (name, program.clone())),
+    )
+}
+
+/// Aggiunge i servizi del sistema e le cartelle che usano.
+fn add_services(directory: &Path) -> Result<(), Error> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let content = content_path(directory);
+    for (name, package) in [("registro", "nova-audit"), ("identita", "nova-identity")] {
         let service = content.join("servizi").join(name);
         fs::create_dir_all(&service)?;
-        fs::write(service.join("servizio.txt"), declaration)?;
+        fs::create_dir_all(content.join(name))?;
+        let declaration = root.join("services").join(package).join("servizio.txt");
+        fs::copy(declaration, service.join("servizio.txt"))?;
+        let program = root.join("target/x86_64-unknown-none/debug").join(package);
+        copy_program(&program, &service.join("programma"))?;
     }
-    fs::copy(program, content.join("servizi/registro/programma"))?;
-    create(directory, programs)
+    fs::create_dir_all(content.join("utenti"))?;
+    Ok(())
 }
 
 /// Controlla la partizione con gli strumenti di Linux e tutto il resto del disco.
@@ -143,50 +168,136 @@ pub(crate) fn check_programs(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Come [`check`], per il contatore scritto da userland/nova-session e il registro delle operazioni:
-/// ogni avvio può essere stato interrotto prima di aggiornarli, tranne l'ultimo.
-pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
-    let volume = extract(directory)?;
-    let count = String::from_utf8(read_file(&volume, "/dati/avvii.txt")?)?;
-    match count.trim().parse() {
-        Ok(1..=5) => {}
-        _ => return Err(format!("avvii contati: {count:?}").into()),
-    }
-    let log = String::from_utf8(read_file(&volume, "/registro/operazioni.txt")?)?;
-    check_log(&log).map_err(|error| format!("{error} nel registro delle operazioni:\n{log}").into())
-}
-
-fn check_log(log: &str) -> Result<(), &'static str> {
-    let lines: Vec<Vec<&str>> = log.lines().map(|line| line.split(' ').collect()).collect();
-    for (index, line) in lines.iter().enumerate() {
-        let [number, date, origin, _, _, _] = line[..] else {
-            return Err("riga errata");
-        };
-        if number != (index + 1).to_string() || origin != "NOVA" {
-            return Err("numero o origine errati");
-        }
-        if date.len() != "2026-12-26T01:02:03Z".len() {
-            return Err("data errata");
-        }
-    }
-    // Ciò che è avvenuto dopo l'ultima interruzione.
-    let last: Vec<String> = lines[lines.len().saturating_sub(7)..]
-        .iter()
-        .map(|line| line[3..].join(" "))
-        .collect();
-    let expected = [
-        "servizio-escluso errato fallita",
-        "servizio-escluso enorme fallita",
-        "servizio-escluso orfano fallita",
-        "servizio-escluso vuoto fallita",
-        "sistema-ripartito sistema riuscita",
-        "sessione-avviata sessione riuscita",
-        "sessione-terminata sessione riuscita",
-    ];
-    if last != expected {
-        return Err("operazioni inattese");
+/// Copia un programma senza le informazioni di debug, che ne sono quasi tutto il contenuto: il sistema
+/// lo legge per intero a ogni avvio.
+fn copy_program(source: &Path, target: &Path) -> Result<(), Error> {
+    let output = Command::new("rustc")
+        .args(["--print", "target-libdir"])
+        .output()
+        .map_err(|error| format!("impossibile avviare rustc: {error}"))?;
+    let libraries = String::from_utf8(output.stdout)?;
+    // Lo strumento fa parte del compilatore e ne usa le librerie: `<cartella>/lib` contiene
+    // `rustlib/<sistema>/lib` e `rustlib/<sistema>/bin`.
+    let libraries = Path::new(libraries.trim());
+    let shared = libraries.ancestors().nth(3).ok_or("rustc non trovato")?;
+    let tool = libraries.with_file_name("bin/rust-objcopy");
+    let status = Command::new(&tool)
+        .env("LD_LIBRARY_PATH", shared)
+        .arg("--strip-debug")
+        .args([source, target])
+        .status()
+        .map_err(|error| format!("impossibile avviare {}: {error}", tool.display()))?;
+    if !status.success() {
+        return Err(format!("{} non copiato ({status})", source.display()).into());
     }
     Ok(())
+}
+
+/// Come [`check`], per il registro delle operazioni: ogni avvio può essere stato interrotto prima di
+/// aggiornarlo, tranne l'ultimo.
+pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let operations = read_operations(&volume)?;
+    let expected = [
+        "NOVA servizio-escluso errato fallita",
+        "NOVA servizio-escluso enorme fallita",
+        "NOVA servizio-escluso orfano fallita",
+        "NOVA servizio-escluso vuoto fallita",
+        "NOVA sistema-ripartito sistema riuscita",
+        "identita accesso ospite riuscita",
+        "NOVA sessione-avviata ospite riuscita",
+        "NOVA sessione-terminata ospite riuscita",
+    ];
+    // Ciò che è avvenuto dopo l'ultima interruzione. Quelle del servizio di identità possono
+    // precedere altre ancora in coda.
+    let last = &operations[operations.len().saturating_sub(expected.len())..];
+    if !same_operations(last, &expected) {
+        return Err(format!("operazioni inattese: {operations:#?}").into());
+    }
+    expect_file(&volume, "/utenti/ospite/appunti.txt", b"")
+}
+
+/// Come [`check`], per utenti, cartelle personali e registro delle operazioni.
+pub(crate) fn check_identity(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    for (path, expected) in [
+        ("/utenti/1000/personale.txt", "mario"),
+        ("/utenti/1001/personale.txt", "anna"),
+        ("/utenti/ospite/personale.txt", ""),
+        ("/utenti/eliminate/0/personale.txt", ""),
+    ] {
+        expect_file(&volume, path, expected.as_bytes())?;
+    }
+    let accounts = String::from_utf8(read_file(&volume, "/identita/account.txt")?)?;
+    let lines: Vec<Vec<&str>> = accounts
+        .lines()
+        .map(|line| line.split([' ', ',']).take(5).collect())
+        .collect();
+    let expected = [
+        vec!["nova-account", "1", "1004"],
+        vec!["utente", "1000", "mario", "amministratore", "argon2id"],
+        vec!["utente", "1001", "anna", "standard", "argon2id"],
+        vec!["gruppo", "1002", "famiglia", "1001"],
+    ];
+    if lines != expected {
+        return Err(format!("elenco degli utenti inatteso:\n{accounts}").into());
+    }
+
+    let operations = read_operations(&volume)?;
+    for (operation, count) in [
+        ("identita account-creato mario riuscita", 1),
+        ("identita account-creato anna riuscita", 1),
+        ("identita account-creato sconosciuto vietata", 4),
+        ("identita account-eliminato mario fallita", 1),
+        ("identita account-eliminato temporaneo riuscita", 1),
+        ("identita amministrazione mario fallita", 1),
+        ("identita amministrazione mario riuscita", 1),
+        ("identita amministrazione anna vietata", 1),
+        ("identita password-modificata anna riuscita", 1),
+        ("identita password-modificata anna fallita", 2),
+        ("identita gruppo-creato famiglia riuscita", 1),
+        ("identita membro-aggiunto anna riuscita", 1),
+        ("NOVA sessione-terminata mario riuscita", 1),
+        ("NOVA sessione-terminata anna riuscita", 1),
+        ("NOVA sessione-terminata ospite riuscita", 1),
+    ] {
+        let found = operations.iter().filter(|known| *known == operation);
+        if found.count() != count {
+            return Err(
+                format!("\"{operation}\" non compare {count} volte: {operations:#?}").into(),
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Confronta senza tenere conto dell'ordine.
+fn same_operations(found: &[String], expected: &[&str]) -> bool {
+    let mut found: Vec<&str> = found.iter().map(String::as_str).collect();
+    let mut expected = expected.to_vec();
+    found.sort_unstable();
+    expected.sort_unstable();
+    found == expected
+}
+
+/// Operazioni registrate, senza numero e data. I numeri devono essere consecutivi.
+fn read_operations(volume: &Path) -> Result<Vec<String>, Error> {
+    let log = String::from_utf8(read_file(volume, "/registro/operazioni.txt")?)?;
+    let mut operations = Vec::new();
+    for (index, line) in log.lines().enumerate() {
+        let fields: Vec<&str> = line.splitn(3, ' ').collect();
+        let [number, date, operation] = fields[..] else {
+            return Err(format!("riga errata nel registro: {line}").into());
+        };
+        let is_valid = number == (index + 1).to_string()
+            && date.len() == "2026-12-26T01:02:03Z".len()
+            && operation.split(' ').count() == 4;
+        if !is_valid {
+            return Err(format!("riga errata nel registro: {line}").into());
+        }
+        operations.push(operation.to_owned());
+    }
+    Ok(operations)
 }
 
 /// Copia la partizione in un file, dopo aver controllato tutto il resto del disco.
