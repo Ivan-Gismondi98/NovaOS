@@ -113,11 +113,20 @@ Questa parte integra le istruzioni qui sopra senza sostituirle. "DO" indica il "
 | Suoni di sistema e NOVA Sound Manager | REV18; [`suoni-di-sistema.md`](docs/audio/suoni-di-sistema.md) |
 | Edizioni Light, Pro e AI Integrated, prestazioni, pressione della memoria | REV19, cap. 4-7 e Allegato A |
 | Sicurezza del repository | [`SECURITY.md`](SECURITY.md) |
-| Branch, commit, revisione | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
+| Branch, commit, revisione, README | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 
 La specifica è nella radice del repository. Gli altri documenti ne sono sintesi e non la sostituiscono.
 
 Prima di ogni pull request eseguire `cargo nova check`.
+
+## README a ogni pull request
+
+Regola permanente del responsabile del progetto, 26 dicembre 2026: ogni pull request completata aggiorna il [README](README.md), con un'immagine o una descrizione.
+
+- Modificare solo la sezione della propria area, tra `<!-- area: nome -->` e `<!-- fine area: nome -->`.
+- Scrivere solo ciò che esiste ed è provato, distinguendo QEMU da computer fisico.
+- Se cambia qualcosa di visibile, aggiungere o sostituire una schermata reale.
+- Aree, immagini e parti comuni: [`CONTRIBUTING.md`](CONTRIBUTING.md#readme).
 
 ## Precedenze
 

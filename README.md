@@ -4,45 +4,321 @@
   <img src="docs/design/references/nova-logo-reference.png" alt="Logo di riferimento di NOVA OS: una N a nastro, azzurra e viola, con orbita e stella" width="420">
 </p>
 
-NOVA OS è il progetto di un sistema operativo desktop originale, scritto principalmente in Rust, con kernel ibrido e modulare. Le architetture previste sono x86-64, da cui si parte, e ARM64.
+NOVA OS è un sistema operativo desktop originale, scritto principalmente in Rust. Non è una distribuzione Linux: ha un kernel proprio, ibrido e modulare, e affida driver, file, rete, audio e finestre a programmi separati, ciascuno con i soli permessi che gli servono. Si parte da x86-64; ARM64 verrà dopo.
 
-## Stato attuale
+**È in sviluppo e non è ancora utilizzabile ogni giorno.** Oggi si avvia in una macchina virtuale, mostra finestre vere, installa applicazioni firmate ed esegue programmi Linux da riga di comando. Mancano il desktop, le applicazioni per l'utente e il supporto per i computer fisici.
 
-**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, la Fase 4, interrupt, timer e processori, la Fase 5, thread, processi e scheduler, la Fase 6, comunicazione e servizi isolati, la Fase 7, driver e dispositivi virtuali, la Fase 8, archiviazione, filesystem e libreria standard, la Fase 9, servizi di base, identità e sicurezza, la Fase 10, rete, la Fase 11, audio, la Fase 12, schermo, finestre e input, la Fase 14, pacchetti, e la Fase 14B, compatibilità con Linux.** Della Fase 12 restano scritti [i limiti](docs/display/verifica-fase-12.md#che-cosa-resta-fuori). La Fase 13, desktop, è iniziata dai [componenti delle applicazioni](docs/design/componenti.md). Non esiste ancora un sistema operativo utilizzabile.
+![Due finestre di NOVA OS in QEMU: una finestra Colori e trasparenze davanti a una chiamata Appunti, su uno sfondo di montagne e lago](docs/design/prototipo/nova-os-finestre.jpg)
 
-| Area | Stato |
+*Schermata reale di NOVA OS in QEMU, con due programmi di prova.*
+
+**In questa pagina:** [Stato](#stato) · [Che cosa sa fare oggi](#che-cosa-sa-fare-oggi) · [Direzione visiva](#direzione-visiva) · [Architettura](#architettura) · [Provarlo](#compilare-e-provare) · [Documenti](#documenti-generali) · [Aggiornare il README](#come-si-aggiorna-questa-pagina)
+
+## Stato
+
+Una funzione compare qui solo quando esistono il codice, le prove e un documento che ne descrive i limiti.
+
+### Dove è stato provato
+
+| Ambiente | Che cosa si è provato |
 |---|---|
-| Specifica (REV19) | Redatta; diverse decisioni sono ancora aperte |
-| Ambiente di sviluppo | Guida Windows/WSL2, script e toolchain fissata |
-| Controlli automatici | Formattazione, clippy, test e scenari in locale; CI solo a mano |
-| QEMU | Il firmware OVMF avvia, tramite Limine, un kernel minimo |
-| Kernel | Gestisce eccezioni, memoria, interrupt, timer e più processori; esegue thread e programmi isolati, anche con più thread, che si scambiano messaggi. Dopo l'avvio affida tutto al [programma iniziale](docs/services/avvio-del-sistema.md) |
-| Grafica | Logo, tre temi e icone approvati. Un [servizio isolato](docs/display/finestre.md) mostra finestre vere su uno o più schermi virtuali, con mouse, tastiera e tocco |
-| Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo generatore di numeri casuali, disco, scheda di rete, scheda audio, scheda grafica, tastiera, mouse e schermo tattile virtuali. Le applicazioni riproducono suoni e, con il permesso, usano rete e microfono. Nessun hardware fisico |
-| File | Servizio isolato su partizioni ext4, con permessi per cartella |
-| Programmi | La libreria standard di Rust funziona con file, thread, processi e rete. Primo programma di terze parti: `hexyl`. All'avvio ne parte uno solo, letto dal disco |
-| Applicazioni | [Pacchetti firmati](docs/apps/pacchetti.md), installati e avviati con i soli permessi concessi, anche per programmi di Linux |
-| Desktop | [Componenti](docs/design/componenti.md) delle applicazioni pronti; dock, barra e Impostazioni non iniziati (Fase 13) |
+| Linux | Regole e formati dei componenti, con test automatici |
+| QEMU, processore emulato | Il sistema, con gli [scenari](docs/development/build-e-test.md#scenari) automatici |
+| QEMU, processore reale tramite KVM | I 41 scenari disponibili alla fine della Fase 10 e, in seguito, i [tempi delle finestre](docs/display/verifica-fase-12.md#tempi), su un portatile Intel |
+| Computer fisico, senza macchina virtuale | **Mai provato.** Dischi, schede di rete, audio e grafiche sono sempre stati virtuali |
 
-Una funzione viene indicata come implementata solo quando esistono codice reale, test pertinenti e una verifica documentata.
+### Fasi della roadmap
+
+<!-- Una fase cambia riga solo quando inizia o si conclude: i dettagli vanno nella sezione dell'area. -->
+
+| Fase | Contenuto | Stato |
+|---|---|---|
+| 0 | Fondazioni e ambiente di sviluppo | Conclusa |
+| 1 | Primo avvio UEFI in QEMU | Conclusa |
+| 2 | Protocollo di avvio e HAL | Conclusa |
+| 3 | Memoria | Conclusa |
+| 4 | Processori, interrupt e timer | Conclusa |
+| 5 | Thread, processi e scheduler | Conclusa |
+| 6 | Comunicazione e servizi isolati | Conclusa |
+| 7 | Driver e dispositivi virtuali | Conclusa |
+| 8 | Archiviazione, filesystem e libreria standard | Conclusa |
+| 9 | Servizi di base, identità e sicurezza | Conclusa |
+| 10 | Rete | Conclusa |
+| 11 | Audio | Conclusa |
+| 12 | Schermo, finestre e input | Conclusa, con [limiti documentati](docs/display/verifica-fase-12.md#che-cosa-resta-fuori) |
+| 13 | Desktop e applicazioni native | In corso |
+| 14 | Pacchetti, applicazioni e aggiornamenti | Conclusa |
+| 14B | Compatibilità con Linux | Conclusa per la riga di comando |
+| 15 | Installazione, riparazione e copie di sicurezza | In corso: mancano i programmi per l'utente |
+| 16 | Browser e gestore delle password | In corso: solo le prime regole e la scelta del motore |
+| 17 | AI facoltativa | Non iniziata |
+| 18 | ARM64 | Non iniziata |
+| 19 | Qualità, sicurezza, distribuzione e supporto | Non iniziata |
+
+"Conclusa" vuol dire verificata in QEMU, non pronta per un computer fisico.
+
+## Che cosa sa fare oggi
+
+<!--
+Ogni area ha una sezione delimitata da "area" e "fine area". Una pull request modifica solo la propria:
+così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna questa pagina", in fondo.
+-->
+
+<!-- area: kernel -->
+### Avvio e kernel
+
+<p align="center">
+  <img src="docs/design/prototipo/avvio-qemu.png" alt="Schermo di avvio di NOVA OS in QEMU: il simbolo a N al centro di uno sfondo blu quasi nero" width="560">
+</p>
+
+*Schermo di avvio reale, in QEMU.*
+
+- Si avvia da UEFI tramite Limine e mostra il logo appena controlla la memoria.
+- Usa più processori e divide il tempo tra i programmi secondo la loro urgenza.
+- Ogni programma ha memoria propria e limiti su pagine, thread e tempo. Se si blocca o tenta un accesso vietato, gli altri continuano.
+- I programmi comunicano con messaggi e memoria condivisa. Raggiungono solo le risorse che hanno ricevuto.
+- Applica difese da Meltdown, Spectre e attacchi simili, scelte in base al processore.
+- Dopo l'avvio affida tutto a un programma iniziale, che fa partire driver e servizi. Alla chiusura spegne il computer.
+
+**Limiti:** Limine, scritto in C, è una soluzione temporanea fino a NOVA Boot Manager. Alcune varianti degli attacchi speculativi restano possibili. Mancano Secure Boot, sospensione e risparmio energetico.
+
+**Approfondimenti:** [protocollo di avvio](docs/boot/protocollo-di-avvio.md) · [HAL ed eccezioni](docs/kernel/hal.md) · [memoria](docs/kernel/memoria.md) · [interrupt e tempo](docs/kernel/interrupt-e-tempo.md) · [processori](docs/kernel/processori.md) · [thread](docs/kernel/thread.md) · [processi](docs/kernel/processi.md) · [handle e messaggi](docs/kernel/messaggi.md) · [esecuzione speculativa](docs/kernel/esecuzione-speculativa.md) · [spegnimento](docs/kernel/alimentazione.md) · [avvio del sistema](docs/services/avvio-del-sistema.md) · [gestore dei servizi](docs/services/gestore-dei-servizi.md)
+<!-- fine area: kernel -->
+
+<!-- area: driver -->
+### Driver e dispositivi
+
+I driver sono programmi isolati. Un gestore sceglie quello adatto a ogni dispositivo, controlla che risponda e lo riavvia se si interrompe. Con Intel VT-d un dispositivo raggiunge soltanto la memoria del proprio driver.
+
+| Dispositivo | Supporto attuale |
+|---|---|
+| Dischi | VirtIO e NVMe, provati con dischi simulati |
+| Rete | Scheda VirtIO |
+| Audio | Scheda VirtIO |
+| Grafica | Scheda VirtIO, con lo schermo preparato dal firmware come riserva |
+| Input | Tastiera, mouse, tavoletta e schermo tattile VirtIO |
+| Numeri casuali | Dispositivo VirtIO |
+
+A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dati personali. Nessuno lo invia.
+
+**Limiti:** nessun dispositivo fisico è stato provato. Mancano USB, SATA, Wi-Fi, Bluetooth, touchpad e driver per schede grafiche reali.
+
+**Approfondimenti:** [dispositivi](docs/kernel/dispositivi.md) · [gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) · [dischi](docs/drivers/dischi.md) · [schede di rete](docs/drivers/schede-di-rete.md) · [schede audio](docs/drivers/schede-audio.md) · [tastiere, mouse e schermi tattili](docs/drivers/input.md) · [schermi](docs/drivers/schermi.md) · [diagnostica locale](docs/services/diagnostica.md)
+<!-- fine area: driver -->
+
+<!-- area: file -->
+### File e copie di sicurezza
+
+- Legge e scrive partizioni ext4. Gli strumenti ufficiali di Linux controllano i dischi usati nelle prove.
+- Un programma vede solo le cartelle che ha ricevuto, in lettura o anche in scrittura.
+- Dopo uno spegnimento improvviso il filesystem resta coerente e conserva tutto ciò che era stato confermato.
+- Le copie di sicurezza sono cifrate e si aprono anche con una chiave di recupero da conservare su carta. Una copia dura 90 giorni; l'ultima completa resta sempre.
+
+**Limiti:** il disco non è cifrato. Le copie sono una libreria provata: mancano il programma per l'utente, i dischi esterni e l'avvio automatico.
+
+**Approfondimenti:** [filesystem](docs/storage/filesystem.md) · [servizio dei file](docs/storage/servizio-dei-file.md) · [volumi](docs/storage/volumi.md) · [copie di sicurezza](docs/storage/copie-di-sicurezza.md)
+<!-- fine area: file -->
+
+<!-- area: rete -->
+### Rete
+
+- Connessioni TCP e messaggi UDP, con IPv4 e IPv6, indirizzo automatico e nomi DNS.
+- Un solo servizio usa la scheda. Le applicazioni senza permesso non hanno modo di raggiungere la rete.
+- Ricevere connessioni e raggiungere i dispositivi di casa richiedono due permessi distinti.
+- Riconosce il cavo scollegato e ricollegato.
+
+**Limiti:** se il servizio si interrompe, le applicazioni aperte devono ripartire per usare di nuovo la rete. Mancano multicast, VPN, profili di rete e regole per singolo indirizzo.
+
+**Approfondimenti:** [protocolli](docs/network/protocolli.md) · [servizio di rete](docs/network/servizio-di-rete.md)
+<!-- fine area: rete -->
+
+<!-- area: audio -->
+### Audio e suoni di sistema
+
+- Unisce i suoni di più programmi, con volume generale e per programma, bassi, acuti e posizione tra sinistra e destra.
+- Registra dal microfono solo con il permesso dell'utente, che si può ritirare durante l'uso.
+- Contiene i 40 suoni ufficiali di NOVA OS. NOVA Sound Manager li riproduce ed evita ripetizioni e raffiche.
+
+**Limiti:** nessun evento del sistema è ancora collegato ai suoni, e mancano le preferenze dell'utente. L'audio non è mai stato ascoltato su un computer fisico: le prove confrontano i campioni prodotti da schede virtuali.
+
+**Approfondimenti:** [servizio audio](docs/audio/servizio-audio.md) · [suoni di sistema](docs/audio/suoni-di-sistema.md)
+<!-- fine area: audio -->
+
+<!-- area: finestre -->
+### Finestre e input
+
+![Avviso di NOVA OS in alto al centro: «Lettore» sta leggendo lo schermo, sopra due finestre](docs/design/prototipo/nova-os-avviso.jpg)
+
+*Schermata reale in QEMU: quando un'applicazione legge lo schermo, il sistema mostra un avviso che nessuna finestra può coprire.*
+
+- Le finestre si spostano, ridimensionano, ingrandiscono e chiudono con mouse, tocco o sola tastiera.
+- Funzionano su più schermi, ciascuno con il proprio ingrandimento, fino al 4K.
+- Un programma non vede le finestre degli altri. Per incollare testo copiato altrove o leggere lo schermo serve un permesso.
+- Se un driver o il servizio grafico si interrompe, le finestre tornano con il loro contenuto.
+- Su un portatile Intel, in QEMU con KVM, comporre un'immagine in Full HD richiede in media da 3 a 6 ms; in 4K, nel caso più pesante, da 12 a 14.
+
+**Limiti:** il disegno usa solo il processore. Le finestre sono opache e la barra del titolo ha un solo tema. La fluidità su un monitor vero non è stata verificata.
+
+**Approfondimenti:** [finestre](docs/display/finestre.md) · [verifica della Fase 12](docs/display/verifica-fase-12.md) · [gesti e clic](docs/design/NOVA_INTERACTION_ENGINE.md)
+<!-- fine area: finestre -->
+
+<!-- area: desktop -->
+### Desktop e componenti
+
+![Elenco della spesa in tre finestre di NOVA OS: menu aperto in NOVA Pure, domanda di conferma in Cosmic, elenco in Deep Blue](docs/design/prototipo/nova-os-componenti.jpg)
+
+*Schermate reali in QEMU, affiancate: la stessa applicazione di prova nei tre temi.*
+
+- Le applicazioni dispongono di pulsanti, menu, campi, elenchi, interruttori, cursori e domande di conferma.
+- Ogni componente si usa con mouse, tastiera e tocco, nei tre temi, con testo fino al 200%.
+- Ogni elemento dichiara ruolo, nome e stato, pronti per un lettore schermo.
+
+**Limiti:** mancano dock, barra, launcher, notifiche, Impostazioni, gestore dei file e schermata di accesso. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
+
+**Approfondimenti:** [componenti](docs/design/componenti.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
+<!-- fine area: desktop -->
+
+<!-- area: applicazioni -->
+### Applicazioni e pacchetti
+
+- Un'applicazione è un solo file firmato, che si installa, si aggiorna e si rimuove senza eseguire comandi propri.
+- All'avvio il sistema ricontrolla la firma e consegna solo i permessi concessi: documenti, rete, microfono, schermo, appunti.
+- Gli archivi firmati offrono applicazioni e aggiornamenti attraverso la rete.
+- I programmi Rust ordinari usano la libreria standard per file, thread, processi e rete. Il primo di terze parti è `hexyl`.
+
+**Limiti:** manca il programma con cui l'utente sceglie e installa. Gli scaricamenti sono firmati, ma la connessione non è cifrata.
+
+**Approfondimenti:** [pacchetti](docs/apps/pacchetti.md) · [gestore delle applicazioni](docs/apps/gestore-delle-applicazioni.md) · [archivi](docs/apps/archivi.md) · [libreria standard](docs/development/libreria-standard.md)
+<!-- fine area: applicazioni -->
+
+<!-- area: linux -->
+### Programmi per Linux
+
+NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Linux. In QEMU svolgono un compito di prova, con lo stesso risultato che danno su Ubuntu:
+
+- `bash` e `dash`;
+- i comandi comuni, come `ls`, `cp`, `grep`, `sed`, `find` e `tar`;
+- `git`, `python3.12`, `perl` e `curl`.
+
+Si possono anche installare come applicazioni, con gli stessi permessi delle altre.
+
+**Limiti:** non funzionano i programmi con finestre, quelli interattivi come `vim` e quelli che richiedono il kernel Linux, come i contenitori. L'[elenco delle prove](docs/compat/programmi-provati.md) indica versioni e compiti.
+
+**Approfondimenti:** [funzionamento e chiamate tradotte](docs/compat/programmi-linux.md)
+<!-- fine area: linux -->
+
+<!-- area: installazione -->
+### Installazione, aggiornamenti e riparazione
+
+- Si installa su un disco intero o nello spazio libero accanto a un altro sistema, dopo aver mostrato che cosa andrebbe perso.
+- Conserva due versioni del sistema. Se quella nuova non riesce ad avviarsi, torna da sola alla precedente.
+- Gli aggiornamenti sono firmati e il volume del sistema è in sola lettura.
+- Un supporto avviabile installa il sistema oppure ripara un disco che non parte più, senza toccare i dati.
+
+**Limiti:** tutto funziona soltanto con dischi virtuali e con un assistente di prova. Manca il programma per l'utente e non si può creare una chiavetta. **Non va installato su un computer.**
+
+**Approfondimenti:** [installazione](docs/boot/installazione.md) · [versioni del sistema](docs/boot/versioni-del-sistema.md) · [supporto](docs/boot/supporto.md) · [riparazione](docs/boot/riparazione.md)
+<!-- fine area: installazione -->
+
+<!-- area: sicurezza -->
+### Utenti, permessi e segreti
+
+- Utenti amministratori, standard e ospiti, senza account esterni. Le password sono protette con Argon2id.
+- Una risorsa non concessa non è raggiungibile: l'applicazione non riceve alcun mezzo per chiederla.
+- Password e chiavi affidate al sistema sono cifrate e si aprono solo con la password dell'utente.
+- Un registro locale conserva le operazioni importanti per la sicurezza.
+
+**Limiti:** mancano la schermata di accesso, il blocco dello schermo e la finestra che chiede i permessi. I file dell'utente non sono cifrati.
+
+**Approfondimenti:** [identità](docs/services/identita.md) · [permessi](docs/services/permessi.md) · [segreti](docs/services/segreti.md) · [registro delle operazioni](docs/services/registro-delle-operazioni.md)
+<!-- fine area: sicurezza -->
+
+<!-- area: browser -->
+### Browser e password
+
+Non esiste ancora un programma da usare. Sono pronti:
+
+- la scelta di NOVA Browser, in Rust, con Servo come motore isolato;
+- le regole di RustyVault, il gestore delle password: proposta solo allo stesso sito, creazione di password casuali, avvisi e chiusura automatica.
+
+**Limiti:** mancano il motore, la cifratura del gestore e le due interfacce.
+
+**Approfondimenti:** [motore e nome del browser](docs/decisions/0089-motore-e-nome-del-browser.md) · [regole delle password](docs/decisions/0086-regole-delle-password.md)
+<!-- fine area: browser -->
 
 ## Direzione visiva
 
-NOVA OS avrà un solo Design System e tre temi selezionabili. Le immagini sono **riferimenti di progetto, non schermate del sistema**: l'interfaccia non è ancora implementata e i dati mostrati sono dimostrativi.
+Un solo Design System e tre temi: NOVA Pure, chiaro; NOVA Cosmic, blu notte e viola; NOVA Deep Blue, blu profondo e ciano.
 
-**NOVA Pure**: chiaro, luminoso, essenziale.
+> **Le tre immagini seguenti sono riferimenti di progetto, non schermate del sistema.** Il desktop che mostrano non esiste ancora e i dati sono dimostrativi.
+
+**NOVA Pure**
 
 ![Riferimento visivo del tema NOVA Pure](docs/design/references/nova-ui-pure.png)
 
-**NOVA Cosmic**: blu notte, viola e ciano, con dock laterale.
+**NOVA Cosmic**
 
 ![Riferimento visivo del tema NOVA Cosmic](docs/design/references/nova-ui-cosmic.png)
 
-**NOVA Deep Blue**: blu profondo con accenti ciano.
+**NOVA Deep Blue**
 
 ![Riferimento visivo del tema NOVA Deep Blue](docs/design/references/nova-ui-deep-blue.png)
 
-Misure, temi, marchio e piano di lavoro sono nella [documentazione grafica](docs/design/README.md). I [mockup statici](docs/design/mockups/README.md) mostrano i tre temi ricostruiti accanto ai riferimenti.
+Il [prototipo](docs/design/prototipo/README.md) mostra a che punto è il disegno di queste interfacce in Rust. Misure, marchio e icone sono nella [documentazione grafica](docs/design/README.md), le ricostruzioni statiche tra i [mockup](docs/design/mockups/README.md).
+
+## Architettura
+
+Il kernel gestisce memoria, processori e comunicazione. Tutto il resto sono programmi separati: se uno si interrompe, nella maggior parte dei casi riparte senza fermare il sistema.
+
+```mermaid
+flowchart TD
+    APP["Applicazioni native e per Linux"]
+    SRV["Servizi: file, rete, audio, finestre,<br>identità, permessi, segreti, pacchetti"]
+    SYS["Programma iniziale e gestori"]
+    DRV["Driver isolati"]
+    KER["Kernel: memoria, processi, messaggi, interrupt"]
+    HW["Dispositivi, oggi virtuali"]
+
+    APP -->|"solo con permesso"| SRV
+    SYS -->|avvia e controlla| SRV
+    SYS -->|avvia e controlla| DRV
+    SRV --> DRV
+    APP & SRV & SYS & DRV -->|chiamate| KER
+    DRV --> HW
+    KER --> HW
+```
+
+| Cartella | Contenuto |
+|---|---|
+| [`boot/`](boot) | Avvio, versioni del sistema, installazione e riparazione |
+| [`kernel/`](kernel) | Kernel e sue librerie |
+| [`drivers/`](drivers) | Driver, protocolli dei dispositivi e gestore |
+| [`services/`](services) | Programma iniziale, servizi, identità, permessi e segreti |
+| [`storage/`](storage) | Filesystem, servizio dei file, volumi e copie |
+| [`network/`](network) | Protocolli e servizio di rete |
+| [`audio/`](audio) | Servizio audio e suoni di sistema |
+| [`display/`](display) | Protocollo delle finestre |
+| [`graphics/`](graphics/README.md) | Servizio grafico, temi, componenti e prototipo |
+| [`applications/`](applications) | Pacchetti, archivi e gestore delle applicazioni |
+| [`compat/`](compat) | Programmi per Linux |
+| [`userland/`](userland) | Libreria di base, sessione e programmi di prova |
+| [`tools/`](tools) | `cargo nova`: controlli, build, immagini e prove |
+| [`third_party/`](third_party/README.md) | Librerie esterne modificate |
+
+## Compilare e provare
+
+Servono Rust, QEMU, OVMF, mtools ed e2fsprogs. La [guida per Windows e WSL2](docs/development/ambiente-windows-wsl.md) prepara tutto. Poi, dal terminale di Ubuntu:
+
+```sh
+cargo nova check                       # formattazione, clippy e test
+cargo nova run                         # avvia il kernel in QEMU e controlla il risultato
+cargo nova run --scenario finestre     # prova le finestre nel sistema completo
+cargo nova scenarios                   # esegue tutti gli scenari
+```
+
+I comandi verificano il sistema da soli e mostrano i risultati nel terminale, senza aprire una finestra di QEMU. L'elenco completo è in [Build e test](docs/development/build-e-test.md).
+
+Le prove si svolgono solo in macchine virtuali: le immagini create non vanno copiate su dischi o chiavette.
 
 ## Obiettivi
 
@@ -53,74 +329,26 @@ Misure, temi, marchio e piano di lavoro sono nella [documentazione grafica](docs
 - Aggiornamenti atomici con possibilità di tornare indietro.
 - Applicazioni native e compatibilità progressiva con quelle Linux.
 
-## Come si procede
+## Documenti generali
 
-Lo sviluppo avanza per fasi piccole e verificabili. I primi test si svolgono solo in macchine virtuali: NOVA OS non va installato sul computer principale.
-
-Per iniziare, seguire la [guida per Windows e WSL2](docs/development/ambiente-windows-wsl.md). Poi, dal terminale di Ubuntu:
-
-```sh
-cargo nova check   # formattazione, clippy e test
-cargo nova run     # avvia in QEMU il kernel minimo
-```
-
-## Documenti
+I documenti di ogni area sono nella sua sezione.
 
 | Documento | Contenuto |
 |---|---|
 | [Specifica REV19](NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV19.md) | Riferimento vincolante del progetto |
-| [Ambiente Windows/WSL2](docs/development/ambiente-windows-wsl.md) | Preparazione del computer di sviluppo |
-| [Build e test](docs/development/build-e-test.md) | Comandi disponibili |
-| [Protocollo di avvio](docs/boot/protocollo-di-avvio.md) | Dati consegnati dal loader al kernel |
-| [Versioni del sistema](docs/boot/versioni-del-sistema.md) | Due versioni sul disco, avvio di prova e ritorno alla precedente |
-| [Installazione](docs/boot/installazione.md) | Piano delle partizioni, anteprima, conferma e scrittura del sistema |
-| [Riparazione](docs/boot/riparazione.md) | Diagnosi e recupero di un disco che non si avvia |
-| [Supporto di installazione](docs/boot/supporto.md) | Ambiente avviabile da cui installare e riparare NOVA OS |
-| [HAL ed eccezioni](docs/kernel/hal.md) | Codice legato al processore e gestione degli errori |
-| [Memoria del kernel](docs/kernel/memoria.md) | Allocatori, tabelle di pagina e heap |
-| [Interrupt e tempo](docs/kernel/interrupt-e-tempo.md) | Interrupt, orologio, timer e lavoro rinviato |
-| [Spegnimento e riavvio](docs/kernel/alimentazione.md) | Registri del firmware con cui si spegne il computer |
-| [Processori](docs/kernel/processori.md) | Avvio e coordinamento dei processori |
-| [Thread](docs/kernel/thread.md) | Thread del kernel, attese e scheduler |
-| [Processi](docs/kernel/processi.md) | Programmi isolati, invarianti di sicurezza e chiamate |
-| [Esecuzione speculativa](docs/kernel/esecuzione-speculativa.md) | Difese da Meltdown, Spectre e attacchi simili |
-| [Handle e messaggi](docs/kernel/messaggi.md) | Diritti, revoca, eventi e canali tra programmi |
-| [Dispositivi](docs/kernel/dispositivi.md) | Riconoscimento PCI e uso dei dispositivi da parte dei driver |
-| [Gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) | Dichiarazione, avvio, controllo e riavvio dei driver |
-| [Dischi](docs/drivers/dischi.md) | Protocollo dei dischi e driver del disco virtuale |
-| [Schede di rete](docs/drivers/schede-di-rete.md) | Scambio di pacchetti e driver della scheda virtuale |
-| [Schede audio](docs/drivers/schede-audio.md) | Riproduzione, registrazione e driver della scheda virtuale |
-| [Tastiere, mouse e schermi tattili](docs/drivers/input.md) | Eventi, istanti e driver dei dispositivi virtuali |
-| [Schermi](docs/drivers/schermi.md) | Immagini, puntatore e driver della scheda grafica virtuale |
-| [Servizio audio](docs/audio/servizio-audio.md) | Suoni di più programmi, volumi e microfono |
-| [Suoni di sistema](docs/audio/suoni-di-sistema.md) | File, catalogo e tappe; nessun evento ancora collegato |
-| [Finestre](docs/display/finestre.md) | Protocollo dei programmi, regole delle finestre e dell'input |
-| [Componenti](docs/design/componenti.md) | Pulsanti, menu, campi ed elenchi delle applicazioni; dati per il lettore schermo |
-| [Protocolli di rete](docs/network/protocolli.md) | TCP/IP: funzioni, regole e limiti |
-| [Servizio di rete](docs/network/servizio-di-rete.md) | Connessioni dei programmi, isolamento e riavvio |
-| [Filesystem](docs/storage/filesystem.md) | ext4, regole di salvataggio e prove di spegnimento |
-| [Copie di sicurezza](docs/storage/copie-di-sicurezza.md) | Archivio cifrato, chiavi e ripristino |
-| [Volumi](docs/storage/volumi.md) | Partizioni dei dischi, stati e servizi che le usano |
-| [Servizio dei file](docs/storage/servizio-dei-file.md) | Permessi per cartella, uso ed errori |
-| [Avvio del sistema](docs/services/avvio-del-sistema.md) | Programma iniziale, ordine dei componenti e interruzioni |
-| [Gestore dei servizi](docs/services/gestore-dei-servizi.md) | Avvio, collegamento e riavvio dei servizi |
-| [Registro delle operazioni](docs/services/registro-delle-operazioni.md) | Operazioni importanti per la sicurezza, conservate sul computer |
-| [Diagnostica locale](docs/services/diagnostica.md) | Resoconto su dispositivi, driver e servizi, senza dati personali |
-| [Identità](docs/services/identita.md) | Utenti, password, sessioni e cartelle personali |
-| [Permessi](docs/services/permessi.md) | Profili, scelte degli utenti e applicazioni isolate |
-| [Pacchetti](docs/apps/pacchetti.md) | Applicazioni firmate: formato, installazione e strumenti |
-| [Gestore delle applicazioni](docs/apps/gestore-delle-applicazioni.md) | Avvio, controllo della firma e fine delle applicazioni |
-| [Archivi](docs/apps/archivi.md) | Pacchetti e aggiornamenti scaricati dalla rete |
-| [Segreti](docs/services/segreti.md) | Credenziali cifrate con la password dell'utente |
-| [Libreria standard](docs/development/libreria-standard.md) | Programmi Rust ordinari: funzioni disponibili e mancanti |
-| [Programmi per Linux](docs/compat/programmi-linux.md) | Funzionamento, chiamate tradotte e limiti |
-| [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |
-| [CLAUDE.md](CLAUDE.md) | Istruzioni per lo sviluppo con Claude Code |
 | [Registro delle decisioni](docs/decisions/README.md) | Decisioni approvate, proposte e punti aperti |
+| [Ambiente Windows/WSL2](docs/development/ambiente-windows-wsl.md) | Preparazione del computer di sviluppo |
+| [Build e test](docs/development/build-e-test.md) | Comandi e scenari |
+| [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |
 | [Progettazione grafica](docs/design/README.md) | Design System, temi, marchio e piano dell'interfaccia |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Branch, commit e revisione |
+| [CLAUDE.md](CLAUDE.md) | Istruzioni per lo sviluppo con Claude Code |
 | [SECURITY.md](SECURITY.md) | Regole di sicurezza del repository |
 | [Inventario delle licenze](LICENSES/README.md) | Dipendenze e componenti di terze parti |
+
+## Come si aggiorna questa pagina
+
+Ogni pull request aggiorna il README, con un'immagine o una descrizione di ciò che cambia. Le regole sono in [CONTRIBUTING.md](CONTRIBUTING.md#readme).
 
 ## Licenza
 
