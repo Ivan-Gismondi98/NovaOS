@@ -1,8 +1,7 @@
 //! Scenari di prova: che cosa avviare e quale risultato aspettarsi.
 
 use std::num::NonZero;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread;
 
 use crate::cli::VmOptions;
@@ -457,31 +456,46 @@ pub(crate) fn find(name: &str) -> Option<&'static Scenario> {
     ALL.iter().find(|scenario| scenario.name == name)
 }
 
-/// Esegue gli scenari in parallelo, uno per processore. Un fallimento non ferma gli altri.
+/// Esegue gli scenari in parallelo. Un fallimento non ferma gli altri.
+///
+/// I processori virtuali in uso non superano quelli reali: altrimenti chi attende un altro
+/// processore virtuale resta fermo a lungo e le prove possono superare il tempo massimo.
 pub(crate) fn run_all(options: &VmOptions) -> Result<(), Error> {
     let builder = image::Builder::prepare(&[Program::Kernel, Program::Uefi])?;
     let run = |scenario: &Scenario| -> Result<String, Error> {
         vm::boot(options, scenario, &builder.create(scenario)?)
     };
 
-    let next = AtomicUsize::new(0);
+    let processors = thread::available_parallelism().map_or(1, NonZero::get);
+    let free = Mutex::new(processors);
+    let released = Condvar::new();
     let failed = Mutex::new(Vec::new());
-    let workers = thread::available_parallelism().map_or(1, NonZero::get);
     thread::scope(|scope| {
-        for _ in 0..workers {
-            scope.spawn(|| {
-                while let Some(scenario) = ALL.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    match run(scenario) {
-                        Ok(message) => println!("{message}"),
-                        Err(error) => {
-                            eprintln!("Scenario {}: {error}", scenario.name);
-                            failed
-                                .lock()
-                                .unwrap_or_else(PoisonError::into_inner)
-                                .push(scenario.name);
-                        }
+        for scenario in ALL {
+            // Uno scenario più grande della macchina reale si esegue da solo.
+            let needed = (scenario.processors as usize).min(processors);
+            let mut available = free.lock().unwrap_or_else(PoisonError::into_inner);
+            while *available < needed {
+                available = released
+                    .wait(available)
+                    .unwrap_or_else(PoisonError::into_inner);
+            }
+            *available -= needed;
+            drop(available);
+            let (run, free, released, failed) = (&run, &free, &released, &failed);
+            scope.spawn(move || {
+                match run(scenario) {
+                    Ok(message) => println!("{message}"),
+                    Err(error) => {
+                        eprintln!("Scenario {}: {error}", scenario.name);
+                        failed
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .push(scenario.name);
                     }
                 }
+                *free.lock().unwrap_or_else(PoisonError::into_inner) += needed;
+                released.notify_one();
             });
         }
     });

@@ -40,7 +40,7 @@ Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del 
 | `cargo nova test` | Esegue i test che girano su Linux |
 | `cargo nova image` | Crea l'immagine di uno scenario in `target/nova/` |
 | `cargo nova run` | Crea l'immagine del kernel, la avvia in QEMU e controlla il risultato |
-| `cargo nova scenarios` | Esegue tutti gli scenari di prova, in parallelo |
+| `cargo nova scenarios` | Esegue tutti gli scenari di prova, in parallelo, senza usare più processori virtuali di quelli reali |
 | `cargo nova vm` | Verifica che QEMU avvii il solo firmware UEFI |
 | `cargo nova help` | Mostra comandi e opzioni |
 
