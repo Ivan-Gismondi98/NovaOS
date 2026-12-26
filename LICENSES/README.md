@@ -94,11 +94,11 @@ Le strutture in `kernel/nova-kernel/src/limine.rs` seguono la specifica del prot
 
 ### Grafica
 
-`nova-theme`, `nova-ui-core` e `nova-wallpaper` non usano librerie esterne. Il prototipo in `graphics/prototype` usa librerie adottate solo per il prototipo: l'elenco completo, con le dipendenze transitive, è in [prototipo-grafico.md](prototipo-grafico.md). Tutte ammettono una licenza permissiva; dove è offerta anche la GPL si sceglie Apache-2.0.
+`nova-theme`, `nova-ui-core`, `nova-window-manager` e `nova-wallpaper` non usano librerie esterne. Il servizio grafico usa `vello_cpu`, `parley` e `zune-jpeg`; il prototipo ne usa anche altre. L'elenco completo, con le dipendenze transitive, è in [prototipo-grafico.md](prototipo-grafico.md) e indica quali fanno parte del servizio. Chi distribuisce NOVA OS deve includere i loro avvisi di licenza. Tutte ammettono una licenza permissiva; dove è offerta anche la GPL si sceglie Apache-2.0.
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
 |---|---|---|---|---|---|---|
-| Noto Sans, sottoinsieme latino | pacchetto 6.0.0 | OFL-1.1 | https://github.com/notofonts | Testo del prototipo; [testo della licenza](../graphics/prototype/assets/OFL.txt) | Conversione in TTF; una copia con larghezza fissata | 26 dicembre 2026 |
+| Noto Sans, sottoinsieme latino | pacchetto 6.0.0 | OFL-1.1 | https://github.com/notofonts | Testo dell'interfaccia, anche nel servizio grafico; [testo della licenza](../graphics/nova-renderer/assets/OFL.txt) | Conversione in TTF; una copia con larghezza fissata | 26 dicembre 2026 |
 
 ### Suoni di sistema
 

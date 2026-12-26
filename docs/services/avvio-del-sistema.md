@@ -5,7 +5,7 @@ Dopo aver preparato memoria, processori e dispositivi, il kernel avvia un solo p
 ```text
 kernel ── programma iniziale ─┬─ gestore dei dispositivi ── driver
                               ├─ gestore dei volumi ── servizi dei file
-                              ├─ gestore dei servizi ── registro delle operazioni, identità, permessi, segreti
+                              ├─ gestore dei servizi ── registro delle operazioni, identità, permessi, segreti, servizio grafico
                               └─ programma di accesso, poi sessione, letti dal disco
 ```
 
@@ -24,11 +24,11 @@ Nessun altro programma riceve qualcosa dal kernel: ogni diritto parte da qui.
 
 | Passo | Riceve |
 |---|---|
-| Gestore dei dispositivi | Tutti i dispositivi, il driver del disco e, se ci sono schede adatte, quelli della rete e dell'audio |
+| Gestore dei dispositivi | Tutti i dispositivi, il driver del disco e, se ci sono schede adatte, quelli della rete, dell'audio e dello schermo. Senza un driver per la scheda grafica si usa lo [schermo del firmware](../drivers/schermi.md#schermo-del-firmware) |
 | Gestore dei volumi | Un canale verso il disco e il programma del servizio dei file |
 | Gestore dei servizi | I programmi [dichiarati sul disco](gestore-dei-servizi.md#dichiarazione-sul-disco) e, a ogni avvio, le loro cartelle |
 | Accesso, da `programmi/accesso` | Un canale di accesso alle [identità](identita.md), `/programmi` in sola lettura e un flusso per l'uscita |
-| Sessione, da `programmi/sessione` | La cartella personale come `/dati`, `/programmi` in sola lettura, i canali dell'utente per identità, [permessi](permessi.md) e [segreti](segreti.md) e un flusso per l'uscita |
+| Sessione, da `programmi/sessione` | La cartella personale come `/dati`, `/programmi` in sola lettura, i canali dell'utente per identità, [permessi](permessi.md) e [segreti](segreti.md), se c'è uno schermo quello di controllo delle [finestre](../display/finestre.md#collegamento), e un flusso per l'uscita |
 
 Il parametro `volume=<identificatore>` indica la partizione da cui leggere servizi e sessione. Un altro disco collegato al computer non la può sostituire, a meno che non sia una copia con lo stesso identificatore: finché i programmi non saranno firmati, il controllo si ferma qui.
 
@@ -51,6 +51,8 @@ Avvii, servizi esclusi o finiti e sessioni finiscono nel [registro delle operazi
 Scenario `sistema`: la prova ferma a turno i quattro componenti e il sistema riparte ogni volta. Sul disco ci sono anche quattro servizi non validi, che vengono esclusi. Poi la sessione termina, nessun oggetto resta occupato e Linux controlla filesystem, cartella dell'ospite e registro delle operazioni.
 
 Scenario `identita`: accessi e sessioni di più utenti.
+
+Scenario `finestre`: il servizio grafico e una sessione con più programmi.
 
 Provati a mano in QEMU:
 

@@ -1,13 +1,17 @@
 # Finestre
 
-Come i programmi mostrano finestre e ricevono l'input. Le scelte e i motivi sono nella decisione [0050](../decisions/0050-finestre.md).
+Come i programmi mostrano finestre e ricevono l'input. Le scelte e i motivi sono nelle decisioni [0050](../decisions/0050-finestre.md) e [0062](../decisions/0062-servizio-grafico.md).
 
 | Crate | Contenuto |
 |---|---|
 | `display/nova-display-protocol` | Messaggi tra programmi e servizio grafico |
+| `display/nova-display-client` | Uso del servizio da un programma: finestra, immagini, eventi |
 | `graphics/nova-window-manager` | Regole delle finestre e dell'input, senza accesso al sistema |
+| `graphics/nova-renderer` | Disegno di testo, forme e icone |
+| `graphics/nova-compositor` | Composizione dello schermo: sfondo, cornici, ombre e contenuti |
+| `graphics/nova-graphics-server` | Il servizio: canali dei programmi, memorie delle finestre e driver degli schermi |
 
-**Il servizio grafico non esiste ancora:** NOVA OS non mostra finestre. Queste due librerie sono la parte che non dipende da driver e kernel, e per ora si provano solo su Linux.
+**NOVA OS mostra le finestre, ma non si possono ancora usare:** mouse, tastiera e tocco arrivano al servizio con la tappa 12.6.
 
 ## Vita di una finestra
 
@@ -18,6 +22,18 @@ Come i programmi mostrano finestre e ricevono l'input. Le scelte e i motivi sono
 5. A ogni nuovo `Configured`, per esempio durante un ridimensionamento, riparte dal punto 2.
 
 `CloseRequested` è una richiesta dell'utente: il programma può prima chiedere se salvare, poi invia `Close`.
+
+## Collegamento
+
+Il gestore dei servizi avvia il servizio, che è l'unico a ricevere il driver degli schermi. Chi apre le sessioni ottiene un canale di controllo; da questo la sessione chiede un canale per ogni programma che avvia. Un programma riceve solo il proprio canale: non può crearne altri, vedere altre finestre o raggiungere lo schermo.
+
+Quando un programma termina o invia una richiesta errata il canale si chiude e le sue finestre scompaiono. Se si interrompe il driver, le finestre attendono quello nuovo.
+
+## Composizione
+
+- A ogni aggiornamento dello schermo si ridisegnano solo le zone cambiate, partendo dalla finestra davanti. Ciò che è coperto non si calcola.
+- Dove il contenuto di una finestra è trasparente si vede il colore del tema, mai ciò che sta sotto.
+- Lo sfondo è quello del tema, letto dalla cartella `sfondi` del volume di sistema. Se manca o non si legge resta un colore uniforme.
 
 ## Finestre
 
@@ -53,9 +69,26 @@ Su Linux:
 - focus, ordine, trascinamenti dentro e fuori dalle finestre, tocco, sola tastiera;
 - due schermi con ingrandimenti diversi, uno dei quali viene scollegato;
 - programmi che non leggono, non rispondono, chiedono senza fine o terminano durante un trascinamento;
-- 60000 azioni casuali di quattro programmi e dell'utente.
+- 60000 azioni casuali di quattro programmi e dell'utente;
+- composizione: dopo ogni cambiamento lo schermo ridisegnato a zone coincide con uno ridisegnato per intero.
+
+In QEMU, scenario `finestre`. Programmi separati aprono finestre nel sistema completo e `cargo nova` confronta ogni punto dello schermo con l'immagine disegnata su Linux dallo stesso codice:
+
+- due finestre sovrapposte, una con un contenuto trasparente;
+- un programma interrotto con la finestra aperta;
+- richieste sconosciute, troncate, con memorie troppo piccole, illeggibili o di altro tipo, e la stessa immagine presentata due volte;
+- un programma che non legge i propri eventi e uno che invia richieste senza sosta, mentre un altro mostra 21 immagini;
+- una sola zona aggiornata, poi la chiusura di tutte le finestre.
+
+Lo schermo resta quello atteso in ogni passo. Le immagini restano in `target/nova/nova-finestre-*.ppm`.
 
 ## Limiti attuali
 
-- Mancano il disegno delle finestre, il collegamento con driver e canali e il riconoscimento dei gesti di sistema.
+- Mancano l'input reale e il riconoscimento dei gesti di sistema.
+- Il tema è sempre NOVA Pure e le finestre sono opache: la scelta del tema e la trasparenza arrivano con le Impostazioni (Fase 13).
+- Una finestra visibile su due schermi con ingrandimenti diversi appare meno nitida su uno dei due.
+- Si usa una sola scheda grafica. Più schermi sono previsti dal codice, ma si provano nella tappa 12.8.
+- Se si interrompe il servizio, i programmi perdono le finestre.
+- La ripresa dopo un driver interrotto e l'uso dello schermo del firmware sono scritti ma non ancora provati nel sistema completo: spettano alla tappa 12.7.
+- I tempi su un computer reale non sono ancora misurati.
 - Mancano finestre di dialogo legate a un'altra, menu fuori dai bordi, riduzione a icona e affiancamento.

@@ -1,5 +1,5 @@
-# Workspace della grafica, separato da quello del kernel: le librerie del prototipo non
-# devono entrare nel Cargo.lock dei componenti di sistema. La toolchain è la stessa.
+# Workspace della grafica, separato da quello del kernel: le sue librerie esterne restano in un
+# Cargo.lock proprio e nessun altro componente del sistema le usa. La toolchain è la stessa.
 [workspace]
 resolver = "3"
 members = ["nova-theme", "nova-compositor", "nova-graphics-server", "nova-interaction", "nova-renderer", "nova-ui-core", "nova-window-manager", "prototype", "tools/nova-wallpaper"]
