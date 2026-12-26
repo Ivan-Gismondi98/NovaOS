@@ -1,7 +1,10 @@
-//! Prova dei pacchetti. Lo stesso programma fa da accesso, da sessione e da applicazione installata.
+//! Prova dei pacchetti e del gestore delle applicazioni. Lo stesso programma fa da accesso, da sessione, da
+//! scrivania e da applicazione installata.
 
 #![forbid(unsafe_code)]
 
+#[cfg(target_os = "nova")]
+mod desktop;
 #[cfg(target_os = "nova")]
 mod session;
 
@@ -12,6 +15,8 @@ fn main() {
     match arguments[..] {
         ["accesso"] => session::log_in(),
         ["sessione"] => session::run(),
+        ["/programmi/scrivania"] => desktop::run(),
+        [_] => desktop::run_application(),
         [_, "applicazione", version] => println!("Applicazione installata avviata: {version}"),
         _ => panic!("ruolo sconosciuto: {arguments:?}"),
     }
