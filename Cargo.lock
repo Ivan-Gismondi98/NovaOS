@@ -351,6 +351,7 @@ dependencies = [
  "nova-app-manifest",
  "nova-app-protocol",
  "nova-audio-client",
+ "nova-display-client",
  "nova-launcher",
  "nova-net-client",
  "nova-permissions-client",
@@ -424,6 +425,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-backup"
+version = "0.0.0"
+dependencies = [
+ "blake2",
+ "chacha20poly1305",
+ "zeroize",
+]
+
+[[package]]
+name = "nova-backup-test"
+version = "0.0.0"
+dependencies = [
+ "nova-backup",
+]
+
+[[package]]
 name = "nova-block"
 version = "0.0.0"
 
@@ -488,10 +505,15 @@ dependencies = [
  "nova-app-manifest",
  "nova-audio-core",
  "nova-audio-protocol",
+ "nova-backup",
  "nova-boot-slots",
+ "nova-filesystem",
+ "nova-install-plan",
+ "nova-installer",
  "nova-net-simulator",
  "nova-package",
  "nova-partition",
+ "nova-recovery",
  "nova-repository",
  "nova-system-image",
  "nova-system-sounds",
@@ -676,6 +698,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-install-plan"
+version = "0.0.0"
+dependencies = [
+ "nova-boot-slots",
+ "nova-partition",
+]
+
+[[package]]
+name = "nova-installer"
+version = "0.0.0"
+dependencies = [
+ "nova-boot-slots",
+ "nova-filesystem",
+ "nova-install-plan",
+ "nova-package",
+ "nova-partition",
+ "nova-system-image",
+ "nova-vfs",
+]
+
+[[package]]
 name = "nova-kernel"
 version = "0.0.0"
 dependencies = [
@@ -702,6 +745,7 @@ version = "0.0.0"
 dependencies = [
  "nova-app-manifest",
  "nova-audio-client",
+ "nova-display-client",
  "nova-net-client",
  "nova-package",
  "nova-permissions",
@@ -915,6 +959,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-recovery"
+version = "0.0.0"
+dependencies = [
+ "nova-boot-slots",
+ "nova-filesystem",
+ "nova-install-plan",
+ "nova-installer",
+ "nova-package",
+ "nova-partition",
+ "nova-system-image",
+]
+
+[[package]]
 name = "nova-repository"
 version = "0.0.0"
 dependencies = [
@@ -1059,6 +1116,7 @@ version = "0.0.0"
 dependencies = [
  "nova-app-manager",
  "nova-audio-client",
+ "nova-display-client",
  "nova-identity-client",
  "nova-net-client",
  "nova-package-client",
@@ -1306,9 +1364,13 @@ version = "0.0.0"
 name = "nova-windows-test"
 version = "0.0.0"
 dependencies = [
+ "nova-app-client",
  "nova-display-client",
  "nova-display-protocol",
+ "nova-identity-client",
+ "nova-permissions",
  "nova-rt",
+ "nova-supervision",
 ]
 
 [[package]]

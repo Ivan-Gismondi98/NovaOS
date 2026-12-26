@@ -12,6 +12,19 @@ name = "nova-test-program"
 test = false
 bench = false
 
+# Driver veri con un guasto a comando, per lo scenario `riservatezza`.
+[[bin]]
+name = "nova-faulty-screen-driver"
+path = "src/faulty_screen.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "nova-faulty-input-driver"
+path = "src/faulty_input.rs"
+test = false
+bench = false
+
 [dependencies]
 nova-program = { path = "../nova-program" }
 nova-rt = { path = "../nova-rt" }

@@ -16,6 +16,7 @@ bench = false
 nova-app-manifest = { path = "../nova-app-manifest" }
 nova-app-protocol = { path = "../nova-app-protocol" }
 nova-audio-client = { path = "../../audio/nova-audio-client" }
+nova-display-client = { path = "../../display/nova-display-client" }
 nova-launcher = { path = "../../userland/nova-launcher" }
 nova-net-client = { path = "../../network/nova-net-client" }
 nova-permissions-client = { path = "../../services/nova-permissions-client" }

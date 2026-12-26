@@ -1,0 +1,15 @@
+[package]
+name = "nova-install-plan"
+description = "Che cosa cambia in un disco quando si installa NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-boot-slots = { path = "../nova-boot-slots" }
+nova-partition = { path = "../../storage/nova-partition" }
+
+[lints]
+workspace = true

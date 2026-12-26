@@ -9,6 +9,7 @@ use std::path::Path;
 use std::process::Command;
 
 use nova_audio_client::{Access as AudioAccess, Audio};
+use nova_display_client::{Program, ProgramRights};
 use nova_net_client::{Access, Network};
 use nova_permissions::{Resource, Resources};
 use nova_rt::ipc::Channel;
@@ -26,6 +27,10 @@ const COMPATIBILITY: &str = "/programmi/compatibilita";
 const TRANSLATOR: &str = "/programmi/compatibilita/linux";
 /// Memoria di un'applicazione per Linux, che di solito carica anche le proprie librerie.
 const LINUX_MEMORY: u64 = 64 << 20;
+
+/// Memoria di un programma con finestre: due immagini di un intero schermo 4K occupano 64 MiB, leggerlo altri
+/// 32. Se non ce n'è abbastanza ne riceve meno.
+pub const DISPLAY_MEMORY: u64 = 128 << 20;
 
 /// Può eseguire le applicazioni per Linux.
 #[must_use]
@@ -47,6 +52,9 @@ pub fn supports_linux() -> bool {
 /// regolarne il volume e di toglierle il microfono mentre è in uso. L'applicazione lo riceve come servizio
 /// `audio`.
 ///
+/// `display` è l'ingresso al servizio grafico, che l'applicazione riceve come servizio `display`. Dall'altra
+/// parte chi avvia risponde con `nova_display_client::answer_door`, e i diritti di [`display_access`].
+///
 /// L'applicazione vede `/dati`, una cartella soltanto sua, e `/documenti` se concessi. In sola lettura vede i
 /// propri file in `/applicazione` e quelli delle applicazioni che richiede in `/richieste/<nome>`. Non
 /// riceve altre cartelle, né altri canali di chi la avvia, né le sue variabili.
@@ -61,6 +69,7 @@ pub fn command(
     secrets: Option<Secrets>,
     network: Option<&Network>,
     audio: Option<Audio>,
+    display: Option<Channel>,
 ) -> io::Result<Command> {
     let private = home
         .join("applicazioni")
@@ -102,6 +111,10 @@ pub fn command(
     }
     if let Some(audio) = audio.filter(|_| !is_linux) {
         give(&mut command, nova_audio_client::SERVICE, audio.0);
+    }
+    if let Some(display) = display.filter(|_| !is_linux) {
+        command.max_memory(DISPLAY_MEMORY);
+        give(&mut command, nova_display_client::SERVICE, display);
     }
     let access = Access {
         can_listen: allowed.contains(Resource::Listening),
@@ -146,6 +159,19 @@ pub fn audio_access(allowed: Resources) -> AudioAccess {
         can_play: true,
         can_record: allowed.contains(Resource::Microphone),
         can_control: false,
+    }
+}
+
+/// Ciò che un'applicazione può fare sullo schermo. Può sempre mostrare finestre, con il nome del proprio
+/// manifesto.
+#[must_use]
+pub fn display_access(application: &Application, allowed: Resources) -> Program {
+    Program {
+        rights: ProgramRights {
+            can_capture: allowed.contains(Resource::Screen),
+            can_paste: allowed.contains(Resource::Clipboard),
+        },
+        ..Program::new(&application.manifest.title)
     }
 }
 

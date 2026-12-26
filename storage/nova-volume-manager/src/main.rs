@@ -23,8 +23,8 @@ use nova_rt::process::{Launch, Outcome, Process, Program};
 use nova_rt::{CallError, log_format};
 use nova_volumes::{
     ADD_DISK, CLOSE, CLOSED, Catalog, DISK_LOST, DISK_READY, END, Ended, Id, LIST, MAX_ACTIVE,
-    MAX_DISKS, MAX_OPEN, OPEN, OPENED, OpenRequest, PROTOCOL, Phase, REFUSED, Refusal, SET_PROGRAM,
-    VOLUME,
+    MAX_DISKS, MAX_OPEN, OPEN, OPENED, OpenRequest, PROTECT, PROTOCOL, Phase, REFUSED, Refusal,
+    SET_PROGRAM, VOLUME,
 };
 
 #[global_allocator]
@@ -287,6 +287,7 @@ impl Manager {
             (PROTOCOL, LIST, None) => self.describe(data),
             (PROTOCOL, OPEN, None) => self.open(data),
             (PROTOCOL, CLOSE, None) => self.close(data),
+            (PROTOCOL, PROTECT, None) => self.protect(data),
             _ => Err(Refusal::Request),
         };
         if let Err(reason) = result {
@@ -351,15 +352,29 @@ impl Manager {
             let disk = self.disks[entry.disk as usize]
                 .as_ref()
                 .ok_or(Refusal::Missing)?;
-            let partition = disk
-                .share(entry.partition.first, entry.partition.sectors)
-                .map_err(|_| Refusal::Busy)?;
+            let (first, sectors) = (entry.partition.first, entry.partition.sectors);
+            let partition = if entry.is_protected {
+                disk.share_read_only(first, sectors)
+            } else {
+                disk.share(first, sectors)
+            };
+            let partition = partition.map_err(|_| Refusal::Busy)?;
             let service = Service::start(program, partition).map_err(|_| Refusal::Limit)?;
             entry.start(service, now);
         }
         let service = entry.usable(now)?.ok_or(Refusal::Busy)?;
         let client = service.connect(&request).map_err(|_| Refusal::Busy)?;
         self.send(OPENED, &[], Some(client));
+        Ok(())
+    }
+
+    fn protect(&mut self, data: &[u8]) -> Result<(), Refusal> {
+        let id: &Id = data.try_into().map_err(|_| Refusal::Request)?;
+        let entry = self.catalog.find(id).ok_or(Refusal::Missing)?;
+        if matches!(entry.phase, Phase::Active { .. }) {
+            return Err(Refusal::Busy);
+        }
+        entry.is_protected = true;
         Ok(())
     }
 

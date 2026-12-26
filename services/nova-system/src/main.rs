@@ -348,7 +348,7 @@ impl System {
         let Some(program) = Session::start(&self.base.volumes, launch)? else {
             return Ok(Login::Absent);
         };
-        match self.attend(program)? {
+        match self.attend(program, None)? {
             process::Outcome::Exited(0) => {}
             other => return Err(Problem::Ended("accesso", other)),
         }
@@ -456,7 +456,9 @@ impl System {
         let updates = self.services.open_updates(&self.base)?;
         let network = self.services.open_network(&self.base)?;
         let audio = self.services.open_audio(&self.base)?;
-        let display = self.services.open_display(&self.base)?;
+        let has_display = self.services.has_display;
+        // La sessione non riceve direttamente il canale: dopo un'interruzione ne può chiedere un altro.
+        let [door, display] = Channel::pair()?;
         let sounds = self.services.open_sounds(&self.base)?;
         let launch = Launch {
             name: session::SESSION,
@@ -471,15 +473,16 @@ impl System {
                 updates.map(|updates| (nova_update_client::SERVICE, updates.0)),
                 network.map(|network| (nova_net_client::SERVICE, network.0)),
                 audio.map(|audio| (nova_audio_client::SERVICE, audio.0)),
-                display.map(|display| (nova_display_client::SERVICE, display.0)),
+                has_display.then_some((nova_display_client::SERVICE, display)),
                 sounds.map(|sounds| (nova_system_sounds_client::SERVICE, sounds.0)),
             ],
         };
         let program = Session::start(&self.base.volumes, launch)?;
         let program = program.ok_or(Problem::Missing(session::SESSION))?;
+        let door = has_display.then_some(door);
         let audit = &mut self.services.audit;
         audit.record("sessione-avviata", &user.name, Outcome::Success);
-        let outcome = self.attend(program)?;
+        let outcome = self.attend(program, door)?;
         let result = services::result(Some(outcome));
         let audit = &mut self.services.audit;
         audit.record("sessione-terminata", &user.name, result);
@@ -489,12 +492,38 @@ impl System {
         Ok(outcome)
     }
 
-    /// Attende la fine di un programma, controllando gli altri componenti.
-    fn attend(&mut self, mut program: Session) -> Result<process::Outcome, Problem> {
+    /// Risponde alla sessione, se ha chiesto un canale verso il servizio grafico. Falso se non può più farlo.
+    fn answer_door(&mut self, door: &Channel) -> Result<bool, Problem> {
+        let mut problem = None;
+        let is_open = nova_display_client::answer_door(door, || {
+            match self.services.open_display(&self.base) {
+                Ok(Some(control)) => Ok(control.0),
+                Ok(None) => Err(nova_display_client::Error::Unavailable),
+                Err(error) => {
+                    problem = Some(error);
+                    Err(nova_display_client::Error::Unavailable)
+                }
+            }
+        });
+        problem.map_or(Ok(is_open), Err)
+    }
+
+    /// Attende la fine di un programma, controllando gli altri componenti. `door` è il suo ingresso al servizio
+    /// grafico.
+    fn attend(
+        &mut self,
+        mut program: Session,
+        mut door: Option<Channel>,
+    ) -> Result<process::Outcome, Problem> {
         loop {
             self.services.check(&self.base)?;
             self.base.devices.check()?;
             self.base.volumes.check()?;
+            if let Some(channel) = &door
+                && !self.answer_door(channel)?
+            {
+                door = None;
+            }
             program.log_output();
             if let Some(outcome) = program.outcome() {
                 return Ok(outcome);
@@ -502,6 +531,7 @@ impl System {
             let handles = self.base.devices.manager.handles().into_iter();
             let handles = handles.chain(self.base.volumes.manager.handles());
             let handles = handles.chain(self.services.handles());
+            let handles = handles.chain(door.as_ref().map(|door| &door.0));
             wait(&handles.chain(program.handles()).collect::<Vec<_>>(), None)?;
         }
     }

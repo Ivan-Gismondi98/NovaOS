@@ -18,11 +18,21 @@ path = "src/interaction.rs"
 test = false
 bench = false
 
+[[bin]]
+name = "nova-sharing-test"
+path = "src/sharing.rs"
+test = false
+bench = false
+
 # Le usa solo il programma vero: su Linux si controlla che compili il resto.
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-display-client = { path = "../../display/nova-display-client" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-app-client = { path = "../../applications/nova-app-client" }
+nova-identity-client = { path = "../../services/nova-identity-client" }
+nova-permissions = { path = "../../services/nova-permissions" }
 nova-rt = { path = "../nova-rt" }
+nova-supervision = { path = "../../services/nova-supervision" }
 
 [lints]
 workspace = true

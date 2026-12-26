@@ -4,6 +4,9 @@
 //! tramite [`Output`]. A ogni [`Canvas::update`] ridisegna solo le zone cambiate, una riga alla volta e
 //! dalla finestra più vicina alla più lontana: ciò che è coperto non si legge.
 //!
+//! [`Canvas::capture`] legge lo schermo per un programma che ne ha il permesso, e [`Canvas::set_notice`] lo
+//! fa sapere all'utente.
+//!
 //! Il puntatore del mouse fa parte dell'immagine solo sugli schermi che non lo mostrano da soli, vedere
 //! [`Canvas::set_cursor`].
 //!
@@ -19,7 +22,9 @@ mod blend;
 mod canvas;
 mod cursor;
 mod frame;
+mod notice;
 mod spans;
+mod strip;
 mod wallpaper;
 mod zone;
 

@@ -1,9 +1,20 @@
 //! Canali di chi avvia i programmi: ne creano altri, da consegnare insieme al programma.
 //!
 //! Un canale non può aumentare i propri poteri: chi ne riceve uno per le finestre non può crearne.
+//!
+//! Se il servizio si interrompe i suoi canali si chiudono. Per questo un programma non ne riceve uno
+//! direttamente, ma un ingresso presso chi l'ha avviato: con [`RENEW`] ne ottiene uno, e ogni volta un
+//! altro con gli stessi diritti.
+
+use crate::Title;
 
 /// I 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x4443_0001;
+pub const PROTOCOL: u32 = 0x4443_0002;
+/// Byte di una richiesta, al massimo.
+pub const MAX_LENGTH: usize = 1 + Title::MAX_LENGTH;
+
+/// Richiesta a un ingresso, senza dati: un canale con i diritti stabiliti da chi risponde.
+pub const RENEW: u32 = 3;
 
 /// Tipi delle risposte.
 pub mod reply {
@@ -11,32 +22,78 @@ pub mod reply {
     pub const SHARED: u32 = 1;
     /// Troppi canali aperti.
     pub const FULL: u32 = 2;
+    /// Il servizio grafico non esiste o è stato abbandonato.
+    pub const UNAVAILABLE: u32 = 3;
+}
+
+/// Ciò che un programma può fare oltre a mostrare finestre e usare i propri appunti.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rights {
+    /// Leggere lo schermo intero, comprese le finestre degli altri.
+    pub can_capture: bool,
+    /// Leggere ciò che è stato copiato da altri programmi.
+    pub can_paste: bool,
+}
+
+/// Programma a cui è destinato un canale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Program {
+    /// Nome per l'utente. Lo stabilisce chi avvia il programma, non il programma.
+    pub name: Title,
+    pub rights: Rights,
+}
+
+impl Program {
+    /// Programma senza altri diritti.
+    #[must_use]
+    pub fn new(name: &str) -> Self {
+        Self {
+            name: Title::new(name),
+            rights: Rights::default(),
+        }
+    }
 }
 
 /// Che cosa può fare un canale.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "esiste solo per il tempo di una richiesta, e il protocollo non usa memoria dinamica"
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
     /// Mostrare finestre, con [`crate::PROTOCOL`]. Per le applicazioni.
-    Windows,
+    Windows(Program),
     /// Creare altri canali, con questo protocollo. Per la sessione di un utente.
     Control,
 }
 
 impl Access {
-    /// Tipo della richiesta, che non ha dati.
-    #[must_use]
-    pub const fn kind(self) -> u32 {
+    /// Restituisce il tipo della richiesta e la lunghezza dei dati, scritti all'inizio di `data`.
+    pub fn encode(&self, data: &mut [u8; MAX_LENGTH]) -> (u32, usize) {
         match self {
-            Self::Windows => 1,
-            Self::Control => 2,
+            Self::Windows(Program { name, rights }) => {
+                let name = name.as_bytes();
+                data[0] = u8::from(rights.can_capture) | u8::from(rights.can_paste) << 1;
+                data[1..=name.len()].copy_from_slice(name);
+                (1, 1 + name.len())
+            }
+            Self::Control => (2, 0),
         }
     }
 
     #[must_use]
     pub fn decode(kind: u32, data: &[u8]) -> Option<Self> {
-        [Self::Windows, Self::Control]
-            .into_iter()
-            .find(|access| access.kind() == kind && data.is_empty())
+        match (kind, data) {
+            (1, [flags @ 0..4, name @ ..]) => Some(Self::Windows(Program {
+                name: Title::decode(name)?,
+                rights: Rights {
+                    can_capture: flags & 1 != 0,
+                    can_paste: flags & 2 != 0,
+                },
+            })),
+            (2, []) => Some(Self::Control),
+            _ => None,
+        }
     }
 }
 
@@ -46,11 +103,34 @@ mod tests {
 
     #[test]
     fn only_exact_requests_are_accepted() {
-        for access in [Access::Windows, Access::Control] {
-            assert_eq!(Access::decode(access.kind(), &[]), Some(access));
-            assert_eq!(Access::decode(access.kind(), &[0]), None);
+        let longest = str::from_utf8(&[b'z'; Title::MAX_LENGTH]).unwrap();
+        for name in ["", "Editor di testo", longest] {
+            for flags in 0..4 {
+                let access = Access::Windows(Program {
+                    name: Title::new(name),
+                    rights: Rights {
+                        can_capture: flags & 1 != 0,
+                        can_paste: flags & 2 != 0,
+                    },
+                });
+                let mut data = [0; MAX_LENGTH];
+                let (kind, length) = access.encode(&mut data);
+                assert_eq!(Access::decode(kind, &data[..length]), Some(access));
+            }
         }
-        assert_eq!(Access::decode(0, &[]), None);
-        assert_eq!(Access::decode(3, &[]), None);
+        let (kind, length) = Access::Control.encode(&mut [0; MAX_LENGTH]);
+        assert_eq!(Access::decode(kind, &[]), Some(Access::Control));
+        assert_eq!(length, 0);
+        // Diritti sconosciuti o assenti, nome ingannevole, dati di troppo.
+        for (kind, data) in [
+            (1, &[4][..]),
+            (1, &[]),
+            (1, "\0a\u{202e}b".as_bytes()),
+            (2, &[0]),
+            (0, &[]),
+            (RENEW, &[]),
+        ] {
+            assert_eq!(Access::decode(kind, data), None, "{kind} {data:?}");
+        }
     }
 }

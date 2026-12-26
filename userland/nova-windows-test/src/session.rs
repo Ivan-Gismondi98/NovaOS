@@ -8,8 +8,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nova_display_client::{
-    Access, Area, Control, Display, EVENTS_LENGTH, Error, EventKind, SERVICE, Window, WindowId,
+    Access, Area, Control, Display, Door, EVENTS_LENGTH, Error, EventKind, Program, SERVICE,
+    Window, WindowId,
 };
+use nova_display_protocol::control;
 use nova_rt::Rights;
 use nova_rt::ipc::{Channel, Handle, Message};
 use nova_rt::memory::SharedMemory;
@@ -29,7 +31,7 @@ struct Running {
 impl Running {
     /// Avvia un programma con un canale tutto suo e attende la sua finestra.
     fn start(control: &Control, role: &str) -> Self {
-        let channel = control.share(Access::Windows).unwrap();
+        let channel = control.share(windows()).unwrap();
         let mut child = Command::new("/programmi/sessione")
             .arg(role)
             .service(SERVICE, channel.0.raw())
@@ -70,7 +72,8 @@ impl Running {
 
 pub(crate) fn run() {
     let channel = take_service(SERVICE).and_then(Handle::from_raw);
-    let control = Control(Channel(channel.expect("servizio grafico assente")));
+    let door = Door(Channel(channel.expect("servizio grafico assente")));
+    let control = Control(door.open().unwrap());
 
     let mut notes = Running::start(&control, NOTES);
     let colors = Running::start(&control, COLORS);
@@ -103,6 +106,11 @@ pub(crate) fn run() {
     println!("Finestre provate");
 }
 
+/// Programma senza permessi.
+fn windows() -> Access {
+    Access::Windows(Program::new("Prova"))
+}
+
 fn look(message: &str) {
     println!("{message}");
     thread::sleep(PAUSE);
@@ -133,20 +141,15 @@ fn send(display: &Display, protocol: u32, kind: u32, data: &[u8], handle: Option
     display.0.send(&mut message, TIMEOUT).unwrap();
 }
 
-fn refuse_wrong_requests(control: &Control) {
-    let open = || Display(control.share(Access::Windows).unwrap());
+fn refuse_wrong_requests(services: &Control) {
+    let open = || Display(services.share(windows()).unwrap());
     let protocol = nova_display_protocol::PROTOCOL;
 
     // Un programma non può creare canali per altri.
     let display = open();
-    let request = Access::Control.kind();
-    send(
-        &display,
-        nova_display_protocol::control::PROTOCOL,
-        request,
-        &[],
-        None,
-    );
+    let mut data = [0; control::MAX_LENGTH];
+    let (request, length) = Access::Control.encode(&mut data);
+    send(&display, control::PROTOCOL, request, &data[..length], None);
     expect_closed(&display);
 
     let display = open();
@@ -224,7 +227,7 @@ struct Flood {
 
 impl Flood {
     fn start(control: &Control) -> Self {
-        let display = Display(control.share(Access::Windows).unwrap());
+        let display = Display(control.share(windows()).unwrap());
         let (stop, stopped) = std::sync::mpsc::channel();
         let thread = thread::spawn(move || {
             let mut window = window(&display);

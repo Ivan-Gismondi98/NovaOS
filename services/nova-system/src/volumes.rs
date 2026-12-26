@@ -7,8 +7,8 @@ use nova_program::files::Access;
 use nova_rt::ipc::Channel;
 use nova_rt::process::Priority;
 use nova_volumes::{
-    ADD_DISK, DISK_LOST, DISK_READY, Id, MAX_OPEN, OPEN, OPENED, OpenRequest, PROTOCOL, REFUSED,
-    Refusal, SET_PROGRAM, Volume,
+    ADD_DISK, DISK_LOST, DISK_READY, Id, MAX_OPEN, OPEN, OPENED, OpenRequest, PROTECT, PROTOCOL,
+    REFUSED, Refusal, SET_PROGRAM, Volume,
 };
 
 use crate::Problem;
@@ -22,7 +22,7 @@ const STACK_PAGES: u32 = 64;
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Cartelle che ogni versione del sistema porta con sé. Le altre restano da una versione all'altra.
-const SYSTEM_FOLDERS: [&str; 3] = ["servizi", PROGRAMS, "aggiornamenti"];
+const SYSTEM_FOLDERS: [&str; 5] = ["servizi", PROGRAMS, "aggiornamenti", "sfondi", "suoni"];
 pub(crate) const PROGRAMS: &str = "programmi";
 /// Applicazioni installate dagli utenti.
 pub(crate) const APPLICATIONS: &str = "programmi/applicazioni";
@@ -60,6 +60,10 @@ impl Volumes {
             .manager
             .send(ADD_DISK, &0_u32.to_le_bytes(), Some(disk.0))?;
         volumes.answer(DISK_READY)?;
+        if volumes.are_separate() {
+            // Nessun programma, nemmeno il servizio dei file, può alterare il sistema in uso.
+            volumes.manager.send(PROTECT, &volumes.system, None)?;
+        }
         Ok(volumes)
     }
 

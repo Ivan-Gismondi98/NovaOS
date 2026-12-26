@@ -32,6 +32,8 @@ pub(crate) struct Inputs {
     devices: Vec<Device>,
     /// Quanti ne esistono, compresi quelli il cui driver non è pronto.
     expected: usize,
+    /// Quanti ne ha comunicati l'ultimo messaggio. Zero se da allora se n'è perso uno.
+    announced: usize,
     next_id: u16,
 }
 
@@ -45,6 +47,7 @@ impl Inputs {
             manager: InputManager::new(engine, &Layout::ITALIAN),
             devices: Vec::new(),
             expected: 0,
+            announced: 0,
             next_id: 0,
         })
     }
@@ -78,10 +81,11 @@ impl Inputs {
             }
         });
         let expected = usize::from(expected).min(MAX_INPUTS);
-        if self.devices.len() >= expected && self.expected != expected {
+        self.expected = expected;
+        if self.devices.len() >= expected && self.devices.len() != self.announced {
+            self.announced = self.devices.len();
             log!("Dispositivi di input pronti: {}", self.devices.len());
         }
-        self.expected = expected;
     }
 
     /// Manca il driver di qualche dispositivo.
@@ -120,6 +124,7 @@ impl Inputs {
         for _ in 0..BATCH {
             let Ok(events) = device.input.read() else {
                 log!("Dispositivo di input perso");
+                self.announced = 0;
                 let Device { id, .. } = self.devices.remove(index);
                 self.manager.remove(id, windows, nova_rt::now());
                 return;

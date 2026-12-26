@@ -6,6 +6,7 @@ use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use nova_backup::{Archive, Existing, RecoveryKey};
 use nova_package::SecretKey;
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 
@@ -26,6 +27,8 @@ const PATTERN: u8 = 0xa5;
 const FROM_LINUX: &str = "scritto da Linux\n";
 const FROM_NOVA: &str = "scritto da NOVA OS\n";
 const LARGE: usize = 3 << 20;
+/// Dipende dai numeri usati da userland/nova-backup-test.
+const RECOVERY: &str = "TSCW-SSJT-YEDF-CADT-ZFS7-R85T-1GD1-ZN1N-FVNG";
 /// Lo scrive userland/nova-std-test, `files.rs`.
 const FROM_STD: &str = "scritto con la libreria standard\n";
 
@@ -102,7 +105,7 @@ pub(crate) fn separate_contents(
         find(programs, "sessione")?,
         system.join("programmi/sessione"),
     )?;
-    for folder in ["servizi", "aggiornamenti"] {
+    for folder in ["servizi", "aggiornamenti", "sfondi", "suoni"] {
         fs::rename(data.join(folder), system.join(folder))?;
     }
     Ok([system, data])
@@ -262,12 +265,16 @@ pub(crate) fn create_applications(
             fs::write(&program, content)?;
         }
     }
-    create_with_desktop(directory, programs)
+    create_with_desktop(directory, programs, "prova-pacchetti")
 }
 
 /// La vera sessione, con la scrivania di prova.
-fn create_with_desktop(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
-    let test = find(programs, "prova-pacchetti")?;
+fn create_with_desktop(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    test: &str,
+) -> Result<(), Error> {
+    let test = find(programs, test)?;
     add_services(directory)?;
     let session = find(programs, "sessione")?;
     create(
@@ -341,7 +348,7 @@ pub(crate) fn create_linux_applications(
         package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     }
     add_translator(directory, find(linux, "linux")?)?;
-    create_with_desktop(directory, programs)
+    create_with_desktop(directory, programs, "prova-pacchetti")
 }
 
 /// Come sopra, con una sola applicazione che contiene programmi di Ubuntu.
@@ -360,7 +367,7 @@ pub(crate) fn create_linux_tools(
     fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
     package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     add_translator(directory, translator)?;
-    create_with_desktop(directory, programs)
+    create_with_desktop(directory, programs, "prova-pacchetti")
 }
 
 fn add_translator(directory: &Path, translator: &Path) -> Result<(), Error> {
@@ -390,6 +397,24 @@ echo si > avviata.txt
 prova-linux-dinamica rete-negata
 exit 5
 "#;
+
+/// Come [`create_windows`], con la sessione del sistema, una scrivania di prova e un'applicazione che legge
+/// appunti e schermo.
+pub(crate) fn create_sharing(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let test = find(programs, "prova-condivisione")?;
+    let folder = content_path(directory).join("programmi/applicazioni/lettore");
+    fs::create_dir_all(&folder)?;
+    let manifest = "identificativo = lettore\n\
+                    nome = Lettore\n\
+                    versione = 1.0.0\n\
+                    editore = Prova\n\
+                    permesso = schermo: Aggiungere immagini dello schermo\n\
+                    permesso = appunti: Incollare ciò che copi altrove\n";
+    fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+    fs::copy(test, folder.join(nova_app_manifest::PROGRAM))?;
+    package::seal(&folder, &SecretKey::new(&[1; 32]))?;
+    create_with_desktop(directory, programs, "prova-condivisione")
+}
 
 /// Cartella pubblicata dal server di prova.
 pub(crate) fn repository_path(directory: &Path) -> PathBuf {
@@ -546,6 +571,32 @@ pub(crate) fn check_programs(directory: &Path) -> Result<(), Error> {
         "/dati/lavoro",
     ] {
         expect_file(&volume, path, b"")?;
+    }
+    check_backup(directory, &volume)
+}
+
+/// Le copie fatte da NOVA OS si aprono anche su Linux, con la sola chiave di recupero.
+fn check_backup(directory: &Path, volume: &Path) -> Result<(), Error> {
+    let output = Command::new("debugfs")
+        .args(["-R", &format!("rdump /dati/copie {}", directory.display())])
+        .arg(volume)
+        .output()
+        .map_err(|error| format!("impossibile avviare debugfs: {error}"))?;
+    let recovery = RecoveryKey::parse(RECOVERY).ok_or("chiave di recupero errata")?;
+    let mut archive = Archive::open(&directory.join("copie"), &recovery)
+        .map_err(|error| format!("{error}: {}", String::from_utf8_lossy(&output.stderr)))?;
+    let copies = archive.copies()?;
+    let [copy] = copies.as_slice() else {
+        return Err(format!("copie inattese: {copies:?}").into());
+    };
+    let found = archive.check()?;
+    if !(found.copies.is_empty() && found.files.is_empty()) {
+        return Err(format!("copia alterata: {found:?}").into());
+    }
+    let target = directory.join("ripristinati");
+    archive.restore(copy.id, None, &target, Existing::Keep)?;
+    if fs::read(target.join("origine/nota.txt"))? != b"Latte, pane e uova\n" {
+        return Err("contenuto inatteso nella copia".into());
     }
     Ok(())
 }

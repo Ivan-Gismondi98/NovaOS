@@ -345,7 +345,7 @@ pub(crate) struct Services {
     /// sistema sa usare.
     has_network: bool,
     has_audio: bool,
-    has_display: bool,
+    pub(crate) has_display: bool,
     pub(crate) audit: Audit,
     identity: Link,
     permissions: Link,

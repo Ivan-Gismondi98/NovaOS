@@ -31,6 +31,10 @@ pub const OPEN: u32 = 4;
 /// Risposta: [`REFUSED`], oppure [`CLOSED`] quando ha finito.
 pub const CLOSE: u32 = 5;
 
+/// Da ora questo volume si può solo leggere: il driver del disco rifiuta ogni scrittura. Dati:
+/// identificatore. Risposta: nessuna, oppure [`REFUSED`], anche se il volume è già in uso.
+pub const PROTECT: u32 = 13;
+
 /// Dati: numero del disco e numero delle partizioni trovate, 4 byte ciascuno.
 pub const DISK_READY: u32 = 6;
 /// Dati: [`Volume`].

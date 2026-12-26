@@ -245,6 +245,7 @@ fn launch(version: &str) {
         None,
         None,
         None,
+        None,
     );
     let status = command.unwrap().args(["applicazione", version]).status();
     assert!(status.unwrap().success());

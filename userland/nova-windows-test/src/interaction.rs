@@ -22,7 +22,8 @@ mod program {
     use std::time::Duration;
 
     use nova_display_client::{
-        Access, Area, Control, Display, EVENTS_LENGTH, EventKind, SERVICE, Size, Window, WindowId,
+        Access, Area, Control, Display, Door, EVENTS_LENGTH, EventKind, Program, SERVICE, Size,
+        Window, WindowId,
     };
     use nova_display_protocol::{Button, Cursor, Phase, Point, Request};
     use nova_rt::ipc::{Channel, Handle};
@@ -64,10 +65,12 @@ mod program {
 
     pub(crate) fn run() {
         let service = take_service(SERVICE).and_then(Handle::from_raw);
-        let control = Control(Channel(service.expect("servizio grafico assente")));
+        let door = Door(Channel(service.expect("servizio grafico assente")));
+        let control = Control(door.open().unwrap());
         let (sender, shown) = channel();
         let programs = [TEXT, COLORS].map(|content| {
-            let display = Display(control.share(Access::Windows).unwrap());
+            let access = Access::Windows(Program::new(content.title));
+            let display = Display(control.share(access).unwrap());
             let sender = sender.clone();
             let program = thread::spawn(move || show(&display, &content, &sender));
             // La seconda finestra si apre sopra alla prima.

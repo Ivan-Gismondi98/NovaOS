@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use nova_app_manager::Channels;
 use nova_audio_client::Audio;
+use nova_display_client::Door;
 use nova_identity_client::{Identity, Reply, Request, Role};
 use nova_net_client::Network;
 use nova_permissions_client::Permissions;
@@ -34,6 +35,7 @@ fn run_desktop(identity: Channel) -> Result<(), Box<dyn Error>> {
         secrets: Secrets(secrets.ok_or("servizio dei segreti assente")?),
         network: service(nova_net_client::SERVICE).map(Network),
         audio: service(nova_audio_client::SERVICE).map(Audio),
+        display: service(nova_display_client::SERVICE).map(Door),
     };
     let mut services = vec![("identita", identity)];
     services.extend(

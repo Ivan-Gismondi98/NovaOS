@@ -72,6 +72,11 @@ pub(crate) enum Devices {
     Windows,
     /// Come [`Self::Windows`], con tastiera, mouse e schermo tattile.
     Interaction,
+    /// Come [`Self::Interaction`], con la vera sessione, un'applicazione installata e driver che si guastano a
+    /// comando. Se manca una scheda grafica con un driver proprio, lo schermo è quello del firmware.
+    Sharing {
+        has_card: bool,
+    },
     /// Come [`Self::Identity`], con la vera sessione, una scrivania di prova e applicazioni installate.
     Applications,
     /// Come sopra, con applicazioni per Linux e una scheda di rete.
@@ -82,6 +87,10 @@ pub(crate) enum Devices {
     Repository,
     /// Un disco con due versioni del sistema. Il firmware parte da questo disco.
     Slots(Second),
+    /// Un disco su cui NOVA OS è stato installato accanto a un altro sistema.
+    Installed,
+    /// Come [`Self::Installed`], ma danneggiato e poi riparato.
+    Repaired,
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
     Programs,
     /// Come sopra, con programmi per Linux.
@@ -111,6 +120,7 @@ impl Devices {
             Self::System
                 | Self::Windows
                 | Self::Interaction
+                | Self::Sharing { .. }
                 | Self::Identity
                 | Self::Permissions
                 | Self::Packages
@@ -119,12 +129,19 @@ impl Devices {
                 | Self::LinuxTools(_)
                 | Self::Repository
                 | Self::Slots(_)
+                | Self::Installed
+                | Self::Repaired
         )
+    }
+
+    /// Vero se i driver di schermo e input si guastano a comando.
+    pub(crate) fn has_faults(self) -> bool {
+        matches!(self, Self::Sharing { .. })
     }
 
     /// Vero se il disco contiene due versioni del sistema.
     pub(crate) fn has_slots(self) -> bool {
-        matches!(self, Self::Slots(_))
+        matches!(self, Self::Slots(_) | Self::Installed | Self::Repaired)
     }
 }
 
@@ -943,6 +960,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Volumi aperti con permessi",
             "Chiusura di un volume provata",
             "Disco perso e ritrovato",
+            "Volume protetto provato",
             "Servizi interrotti provati",
             KERNEL_FINISHED,
         ],
@@ -1103,6 +1121,38 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "installazione",
+        description: "il sistema parte da un disco su cui è stato installato accanto a un altro",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Installed,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Versione del sistema: 1.0.0",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "riparazione",
+        description: "il sistema riparte da un disco danneggiato e poi riparato",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Repaired,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Versione del sistema: 1.0.0",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "versione-nuova",
         description: "una nuova versione del sistema supera la prova e resta in uso",
         program: Program::Kernel,
@@ -1181,6 +1231,9 @@ pub(crate) const ALL: &[Scenario] = &[
             // Uscita di hexyl, un programma di terze parti.
             "|00000000| 73 63 72 69 74 74 6f 20 | 63 6f 6e 20 6c 61 20 6c |scritto |con la l|",
             "Error: path is outside the folders granted to this program",
+            "Copie eseguite: 2",
+            "Copie ripristinate",
+            "Copie provate",
             KERNEL_FINISHED,
         ],
     },
@@ -1413,6 +1466,51 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "riservatezza",
+        description: "permessi per appunti e schermo, e finestre che tornano dopo un guasto",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Sharing { has_card: true },
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Scrivania pronta",
+            "Appunti e cattura negati",
+            "Permessi concessi",
+            "Appunti letti",
+            "Schermo letto: 1280x800",
+            "Driver degli schermi perso",
+            "Servizio grafico interrotto",
+            "Servizio grafico pronto",
+            "Schermo letto di nuovo",
+            "Dispositivo di input perso",
+            "Lettore: scritto a",
+            "Lettore finito",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "finestre-firmware",
+        description: "finestre e puntatore sullo schermo preparato dal firmware",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Sharing { has_card: false },
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Scrivania pronta",
+            "Schermo letto: 1280x800",
+            "Lettore finito",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "uefi",
         description: "programma UEFI di prova, senza kernel",
         program: Program::Uefi,
@@ -1446,6 +1544,7 @@ pub(crate) fn run_all(options: &VmOptions) -> Result<(), Error> {
     volume::reference_program(&["build"])?;
     volume::reference_windows("schermate", &["build"])?;
     volume::reference_windows("interazione", &["build"])?;
+    volume::reference_windows("riservatezza", &["build"])?;
     let run = |scenario: &Scenario| -> Result<String, Error> {
         vm::boot(options, scenario, &builder.create(scenario)?)
     };

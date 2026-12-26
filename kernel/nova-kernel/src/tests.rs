@@ -113,8 +113,9 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "linux-thread" => check_files(info, Behavior::RunLinuxThreads),
         "volumi" => check_volumes(info),
         "sistema" => check_system(info),
-        "identita" | "finestre" | "interazione" | "permessi" | "pacchetti" | "applicazioni"
-        | "archivio" | "versione-nuova" | "versione-errata" | "aggiornamento"
+        "identita" | "finestre" | "interazione" | "riservatezza" | "finestre-firmware"
+        | "permessi" | "pacchetti" | "applicazioni" | "archivio" | "riparazione"
+        | "installazione" | "versione-nuova" | "versione-errata" | "aggiornamento"
         | "linux-pacchetti" | "linux-comandi" | "linux-strumenti" => check_sessions(info),
         "iommu" => {
             check_boundary(info);

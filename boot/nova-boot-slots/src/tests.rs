@@ -137,3 +137,22 @@ fn damaged_states_are_refused() {
     let read = |_, _: &mut Sector| Err(7);
     assert_eq!(State::read(read), Err(Error::Disk(7)));
 }
+
+#[test]
+fn another_environment_can_go_back() {
+    let mut state = updated().load();
+    // La seconda versione non è mai partita.
+    assert_eq!(state.switch(), Err(NotAllowed));
+    assert_eq!(state.choose(), Slot::B);
+    assert_eq!(state.begin_update(), Err(NotAllowed));
+    state.confirm(Slot::B).unwrap();
+    assert_eq!(state.switch(), Ok(Slot::A));
+    assert_eq!(state.choose(), Slot::A);
+    assert_eq!(state.system(Slot::B).status, Status::Confirmed);
+
+    // Una versione in prova si può sostituire solo da fuori.
+    let mut state = updated().load();
+    assert_eq!(state.choose(), Slot::B);
+    state.stop();
+    assert_eq!(state.begin_update(), Ok(Slot::B));
+}

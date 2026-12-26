@@ -1,6 +1,7 @@
 //! Ciclo del servizio: attende richieste, tasti, clic, driver e gestore, e mostra al massimo un'immagine per ogni
 //! aggiornamento dello schermo.
 
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
@@ -72,6 +73,8 @@ struct Server {
     /// Quando chiedere di nuovo un driver.
     next_request: Option<Duration>,
     request_delay: Duration,
+    /// Quando cambia l'avviso per chi legge lo schermo.
+    notice_end: Option<Duration>,
 }
 
 /// Lavora finché il gestore non chiude il canale.
@@ -91,6 +94,7 @@ pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
         next_image: Duration::ZERO,
         next_request: None,
         request_delay: RETRY,
+        notice_end: None,
     };
     server.connect(driver, inputs)?;
     server.draw()?;
@@ -158,6 +162,7 @@ impl Server {
         self.is_stale |= self.programs.read(&mut self.windows);
         // Un programma può averne cambiato la forma, o la finestra sotto può essere un'altra.
         self.point()?;
+        self.warn()?;
         if self.is_stale && nova_rt::now() >= self.next_image {
             self.draw()?;
         }
@@ -166,14 +171,37 @@ impl Server {
         Ok(true)
     }
 
+    /// Fa vedere all'utente chi ha appena letto lo schermo.
+    fn warn(&mut self) -> Result<(), Problem> {
+        let now = nova_rt::now();
+        self.notice_end = self.windows.next_reader_end(now);
+        let mut readers = self.windows.readers(now);
+        let text = readers.next().map(|name| match readers.count() {
+            0 => format!("«{name}» sta leggendo lo schermo"),
+            others => format!("«{name}» e altri {others} stanno leggendo lo schermo"),
+        });
+        self.is_stale |= self
+            .screens
+            .set_notice(text.as_deref(), &mut self.painter)?;
+        Ok(())
+    }
+
     fn timeout(&self) -> Option<Duration> {
-        let image = self.is_stale.then_some(self.next_image);
+        // Senza schermi non c'è nulla da disegnare: conta solo l'arrivo di un nuovo driver.
+        let can_draw = self.is_stale && self.screens.has_driver();
+        let image = can_draw.then_some(self.next_image);
         let events = self.programs.is_blocked.then(|| nova_rt::now() + RETRY);
-        [image, events, self.next_request, self.inputs.next_turn()]
-            .into_iter()
-            .flatten()
-            .min()
-            .map(|end| end.saturating_sub(nova_rt::now()))
+        [
+            image,
+            events,
+            self.next_request,
+            self.notice_end,
+            self.inputs.next_turn(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+        .map(|end| end.saturating_sub(nova_rt::now()))
     }
 
     fn point(&mut self) -> Result<(), Problem> {
@@ -197,8 +225,13 @@ impl Server {
             self.programs.contents(),
         )?;
         self.windows.shown(nova_rt::now());
+        if self.windows.next_capture().is_some() {
+            self.programs
+                .deliver_capture(&mut self.windows, &mut self.screens);
+        }
         self.programs.clean(&self.windows);
-        self.is_stale = false;
+        // Chi attende un'altra immagine la riceve al prossimo aggiornamento.
+        self.is_stale = self.windows.next_capture().is_some();
         self.next_image = started + self.screens.period();
         Ok(())
     }
@@ -230,7 +263,7 @@ impl Server {
     fn answer_controls(&mut self) {
         let mut index = 0;
         while let Some(control) = self.controls.get(index) {
-            let mut data = [0; 1];
+            let mut data = [0; control::MAX_LENGTH];
             let access = match control.receive(&mut data, NOW) {
                 Err(CallError::TimedOut) => {
                     index += 1;
@@ -242,12 +275,14 @@ impl Server {
                 _ => None,
             };
             let Some(access) = access else {
-                // Chiuso, oppure non segue il protocollo. I canali che ha creato restano validi.
+                // Chiuso, oppure non segue il protocollo. I canali che ha creato restano validi, ma gli
+                // appunti possono essere di un utente che è uscito.
                 self.controls.swap_remove(index);
+                self.windows.clear_clipboard();
                 continue;
             };
             let shared = match access {
-                Access::Windows => self.programs.add(&mut self.windows),
+                Access::Windows(program) => self.programs.add(&mut self.windows, program),
                 Access::Control => self.add_control(),
             };
             let kind = if shared.is_some() {

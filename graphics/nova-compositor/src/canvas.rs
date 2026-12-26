@@ -10,6 +10,7 @@ use nova_window_manager::{Changed, Content, MemoryId, Screen, Window, WindowKey,
 
 use crate::blend::{PIXEL, make_opaque, mask, swap_red_and_blue, under};
 use crate::frame::{Frame, Look, Metrics, style};
+use crate::notice::Notice;
 use crate::spans::{Span, Spans};
 use crate::{CURSOR_SIDE, CursorImage, Damage, Wallpaper, Zone};
 
@@ -53,8 +54,10 @@ pub struct Canvas {
     frames: BTreeMap<WindowKey, Frame>,
     /// Puntatore richiesto e zona che occupa.
     cursor: Option<(CursorImage, Zone)>,
-    /// Zone in cui il puntatore è cambiato dall'ultima immagine.
-    cursor_damage: Vec<Zone>,
+    /// Avviso richiesto.
+    notice: Option<Notice>,
+    /// Zone in cui puntatore o avviso sono cambiati dall'ultima immagine.
+    overlay_damage: Vec<Zone>,
     /// Tutto lo schermo è da ridisegnare.
     is_stale: bool,
     spans: Spans,
@@ -88,7 +91,8 @@ impl Canvas {
             shown: Vec::new(),
             frames: BTreeMap::new(),
             cursor: None,
-            cursor_damage: Vec::new(),
+            notice: None,
+            overlay_damage: Vec::new(),
             is_stale: true,
             spans: Spans::default(),
             row: vec![0; columns * PIXEL],
@@ -126,9 +130,40 @@ impl Canvas {
             return false;
         }
         let zones = [current, cursor].into_iter().flatten();
-        self.cursor_damage.extend(zones.map(|(_, zone)| zone));
+        self.overlay_damage.extend(zones.map(|(_, zone)| zone));
         self.cursor = cursor.map(|(image, zone)| (image.clone(), zone));
         true
+    }
+
+    /// Mostra un avviso sopra alle finestre, in alto al centro, o lo toglie. Vero se è cambiato.
+    pub fn set_notice(
+        &mut self,
+        text: Option<&str>,
+        painter: &mut VelloEngine,
+    ) -> Result<bool, String> {
+        if self.notice.as_ref().map(|notice| notice.text.as_str()) == text {
+            return Ok(false);
+        }
+        let scale = self.metrics().scale;
+        let notice = text.map(|text| Notice::new(text, self.width, scale, &self.theme, painter));
+        let notice = notice.transpose()?;
+        let zones = [&self.notice, &notice].into_iter().flatten();
+        self.overlay_damage.extend(zones.map(|notice| notice.zone));
+        self.notice = notice;
+        Ok(true)
+    }
+
+    /// Consegna a `write` ogni riga dell'ultima immagine, dall'alto: rosso, verde, blu e opacità. Va chiamata
+    /// subito dopo [`Self::update`], finché le memorie dei programmi sono quelle.
+    ///
+    /// Puntatore e avviso non ne fanno parte: chi cattura vuole il contenuto dello schermo.
+    pub fn capture(&mut self, contents: &dyn Contents, mut write: impl FnMut(&[u8])) {
+        let hidden = (self.cursor.take(), self.notice.take());
+        for y in 0..self.height {
+            self.compose_row(contents, y, 0, self.width);
+            write(&self.row);
+        }
+        (self.cursor, self.notice) = hidden;
     }
 
     /// Porta lo schermo allo stato delle finestre. `changed` viene da [`WindowManager::compose`]. Le zone
@@ -143,7 +178,7 @@ impl Canvas {
     ) -> Result<Damage, String> {
         let mut damage = Damage::default();
         self.refresh(manager, changed, painter, &mut damage)?;
-        for zone in self.cursor_damage.drain(..) {
+        for zone in self.overlay_damage.drain(..) {
             damage.add(zone, Zone::new(0, 0, self.width, self.height));
         }
         if core::mem::take(&mut self.is_stale) {
@@ -315,6 +350,7 @@ impl Canvas {
             theme,
             width,
             cursor,
+            notice,
             ..
         } = self;
         let bytes =
@@ -328,6 +364,15 @@ impl Canvas {
             spans.cover(zone.left, zone.right, false, |span| {
                 row[bytes(span)]
                     .copy_from_slice(&image.pixels[offset(span.start)..offset(span.end)]);
+            });
+        }
+        if let Some(Notice { zone, pixels, .. }) = notice
+            && (zone.top..zone.bottom).contains(&y)
+        {
+            let offset = |x: i32| ((y - zone.top) * zone.width() + x - zone.left) as usize * PIXEL;
+            spans.cover(zone.left, zone.right, false, |span| {
+                let source = &pixels[offset(span.start)..offset(span.end)];
+                under(&mut row[bytes(span)], source);
             });
         }
         for window in shown.iter().rev() {
@@ -344,11 +389,12 @@ impl Canvas {
                     continue;
                 }
                 let mut draw = |span: Span| {
-                    let source = strip.row(y - top, span.start - left, span.end - left);
                     let target = &mut row[bytes(span)];
                     if span.is_empty {
-                        target.copy_from_slice(source);
+                        strip.read(y - top, span.start - left, target);
                     } else {
+                        let source = &mut line[..target.len()];
+                        strip.read(y - top, span.start - left, source);
                         under(target, source);
                     }
                 };

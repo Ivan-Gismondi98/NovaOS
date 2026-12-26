@@ -5,6 +5,8 @@
 //!
 //! - gli eventi da inviare a ogni programma, con [`WindowManager::events`];
 //! - le finestre da disegnare, con [`WindowManager::compose`] e [`WindowManager::windows`];
+//! - gli appunti e chi può leggerli, con [`WindowManager::copy`] e [`WindowManager::paste`];
+//! - chi può leggere lo schermo, con [`WindowManager::next_capture`];
 //! - i programmi da scollegare, con [`WindowManager::take_disconnected`].
 //!
 //! Le posizioni sono in punti, comuni a tutti gli schermi. Un programma che non legge i propri eventi
@@ -17,6 +19,7 @@ mod geometry;
 mod input;
 mod manager;
 mod outbox;
+mod sharing;
 mod window;
 
 mod tests;
@@ -25,6 +28,7 @@ pub use geometry::{Bounds, Screen, Style};
 pub use input::{Edges, Part};
 pub use manager::{Changed, MAX_CLIENTS, MAX_WINDOWS, Violation, WindowManager};
 pub use outbox::MAX_WAITING;
+pub use sharing::NOTICE_TIME;
 pub use window::{Content, Window};
 
 use nova_display_protocol::WindowId;

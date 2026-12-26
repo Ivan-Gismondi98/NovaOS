@@ -20,6 +20,7 @@ NOVA OS ── canali dell'utente ──> sessione, con il gestore ──> appli
 - La cartella personale come `/dati` e `/programmi` in sola lettura.
 - I canali per identità, [pacchetti](pacchetti.md) e applicazioni.
 - **Non** riceve quelli di permessi, segreti, rete e audio: può solo chiedere al gestore di usarli per un'applicazione installata.
+- Riceve un ingresso al [servizio grafico](../display/finestre.md#collegamento) per le proprie finestre. Non può leggere lo schermo, né gli appunti copiati da altri.
 
 Oggi la scrivania non esiste. Senza `programmi/scrivania` la sessione saluta l'utente e termina.
 
@@ -54,7 +55,7 @@ Gli altri file si controllano soltanto durante l'installazione: rileggerli a ogn
 
 Il resto dipende dai [permessi](../services/permessi.md).
 
-Un'[applicazione per Linux](pacchetti.md#applicazioni-per-linux) vede in più le cartelle della propria `radice`, in sola lettura, e una `/tmp` soltanto sua. Parte da `/dati`, che è anche la sua cartella personale, e ha 64 MiB di memoria in tutto. Non riceve segreti e audio, che non saprebbe usare. La esegue il traduttore `/programmi/compatibilita/linux`: se manca, l'avvio viene rifiutato e il resto funziona.
+Un'[applicazione per Linux](pacchetti.md#applicazioni-per-linux) vede in più le cartelle della propria `radice`, in sola lettura, e una `/tmp` soltanto sua. Parte da `/dati`, che è anche la sua cartella personale, e ha 64 MiB di memoria in tutto. Non riceve segreti, audio e finestre, che non saprebbe usare. La esegue il traduttore `/programmi/compatibilita/linux`: se manca, l'avvio viene rifiutato e il resto funziona.
 
 ## Prove
 
@@ -66,7 +67,7 @@ Scenario `linux-pacchetti`: una shell per Linux e le sue librerie, installate co
 
 ## Limiti attuali
 
-- Un'applicazione non può ancora sapere che l'utente vuole chiuderla: la richiesta arriverà con le finestre.
+- La scrivania ferma un'applicazione senza avvisarla. Se ha una finestra, l'utente può chiederle di chiudersi dal titolo o con Alt+F4.
 - Se viene aggiornata mentre è in uso, il programma resta quello avviato ma i suoi file sono quelli nuovi.
 - Mancano le associazioni tra file e applicazioni e l'avvio di quelle non installate.
-- Al massimo 32 applicazioni insieme.
+- Al massimo 30 applicazioni insieme.

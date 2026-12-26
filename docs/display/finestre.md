@@ -1,6 +1,6 @@
 # Finestre
 
-Come i programmi mostrano finestre e ricevono l'input. Le scelte e i motivi sono nelle decisioni [0050](../decisions/0050-finestre.md), [0062](../decisions/0062-servizio-grafico.md) e [0075](../decisions/0075-input-delle-finestre.md).
+Come i programmi mostrano finestre e ricevono l'input. Le scelte e i motivi sono nelle decisioni [0050](../decisions/0050-finestre.md), [0062](../decisions/0062-servizio-grafico.md), [0075](../decisions/0075-input-delle-finestre.md) e [0076](../decisions/0076-riservatezza-e-guasti-delle-finestre.md).
 
 | Crate | Contenuto |
 |---|---|
@@ -26,9 +26,40 @@ Come i programmi mostrano finestre e ricevono l'input. Le scelte e i motivi sono
 
 ## Collegamento
 
-Il gestore dei servizi avvia il servizio, che è l'unico a ricevere i driver degli schermi, delle tastiere, dei mouse e del tocco. Chi apre le sessioni ottiene un canale di controllo; da questo la sessione chiede un canale per ogni programma che avvia. Un programma riceve solo il proprio canale: non può crearne altri, vedere altre finestre o raggiungere lo schermo.
+Il gestore dei servizi avvia il servizio, che è l'unico a ricevere i driver degli schermi, delle tastiere, dei mouse e del tocco. Ogni programma riceve un **ingresso**, `Door`, e da questo ottiene il proprio canale:
 
-Quando un programma termina o invia una richiesta errata il canale si chiude e le sue finestre scompaiono. Se si interrompe il driver, le finestre attendono quello nuovo.
+| Chi risponde all'ingresso | A chi | Che cosa consegna |
+|---|---|---|
+| Programma iniziale | Sessione | Un canale di controllo, che crea quelli dei programmi |
+| [Gestore delle applicazioni](../apps/gestore-delle-applicazioni.md) | Scrivania e applicazioni | Un canale con il nome del programma e i diritti concessi dall'utente |
+
+Con il proprio canale un programma non può crearne altri, vedere altre finestre o raggiungere lo schermo.
+
+Quando un programma termina o invia una richiesta errata il canale si chiude e le sue finestre scompaiono.
+
+## Guasti
+
+| Che cosa si interrompe | Che cosa succede |
+|---|---|
+| Driver dello schermo | Le finestre restano dove sono e si rivedono con il driver nuovo. I programmi non se ne accorgono |
+| Driver di un mouse o di una tastiera | I tasti premuti si considerano rilasciati. Il dispositivo riprende con il driver nuovo |
+| Servizio grafico | I canali si chiudono. Ogni programma ne chiede un altro al proprio ingresso, con `Door::open`, e riapre la finestra con `Window::reopen`: ritrova titolo, dimensioni e diritti |
+
+## Appunti e immagini dello schermo
+
+| Operazione | Permesso | Condizioni |
+|---|---|---|
+| Copiare un testo | Nessuno | L'utente sta usando il programma. Al massimo 1 MiB |
+| Incollare | `appunti`, tranne per ciò che il programma stesso ha copiato | L'utente sta usando il programma |
+| Leggere uno schermo | `schermo` | Una immagine per volta |
+
+Chi chiede fornisce la memoria. La risposta è un evento: `Pasted`, `Captured` oppure `Denied` con il motivo.
+
+L'immagine è quella dell'intero schermo, senza puntatore. Per almeno 3 secondi compare in alto l'avviso che il programma sta leggendo lo schermo, che nell'immagine non c'è. Nessuna finestra lo può coprire.
+
+![Avviso mentre un'applicazione di prova legge lo schermo](../design/prototipo/nova-os-avviso.jpg)
+
+Gli appunti restano nella memoria del servizio e si perdono alla fine della sessione.
 
 ## Composizione
 
@@ -78,6 +109,8 @@ Con Alt+F7 e Alt+F8 ogni freccia vale 16 punti, 1 con Maiusc. Invio conferma, Es
 | Lato di una finestra | 8192 pixel |
 | Ingrandimento | Dal 100% al 400% |
 | Eventi di input in attesa | 512 per programma |
+| Appunti | 1 MiB di testo |
+| Memoria di un programma con finestre | 128 MiB, meno se non è disponibile |
 
 ## Prove
 
@@ -88,8 +121,9 @@ Su Linux:
 - focus, ordine, trascinamenti dentro e fuori dalle finestre, tocco, sola tastiera;
 - due schermi con ingrandimenti diversi, uno dei quali viene scollegato;
 - programmi che non leggono, non rispondono, chiedono senza fine o terminano durante un trascinamento;
+- appunti e immagini dello schermo con e senza permesso, in uso e in secondo piano;
 - 60000 azioni casuali di quattro programmi e dell'utente;
-- composizione: dopo ogni cambiamento lo schermo ridisegnato a zone coincide con uno ridisegnato per intero.
+- composizione: dopo ogni cambiamento lo schermo ridisegnato a zone coincide con uno ridisegnato per intero, anche con l'avviso e il puntatore.
 
 In QEMU, scenario `finestre`. Programmi separati aprono finestre nel sistema completo e `cargo nova` confronta ogni punto dello schermo con l'immagine disegnata su Linux dallo stesso codice:
 
@@ -108,6 +142,16 @@ In QEMU, scenario `interazione`. `cargo nova` usa due finestre come farebbe una 
 - tocco: contenuto, trascinamento del titolo, quattro dita verso l'alto. Il programma non vede la fine del gesto;
 - nessuna scorciatoia del sistema raggiunge i programmi.
 
+In QEMU, scenario `riservatezza`, con la vera sessione, una scrivania di prova e un'applicazione installata:
+
+- senza permesso l'applicazione non legge né lo schermo né gli appunti; dopo la scelta dell'utente legge entrambi;
+- l'immagine letta è uguale, punto per punto, a quella attesa dello schermo; l'avviso compare e poi sparisce;
+- si interrompono, uno dopo l'altro, il driver dello schermo, il servizio grafico e il driver della tastiera. Ogni volta lo schermo torna quello atteso e la finestra si può ingrandire, leggere o usare con la tastiera. Dopo il guasto del servizio i permessi sono gli stessi e gli appunti sono vuoti.
+
+I guasti vengono da due driver di prova, che contengono quelli veri: si interrompono quando il puntatore arriva in un angolo o quando si preme F12. Un altro angolo fa dichiarare uno schermo impossibile, che interrompe il servizio.
+
+Scenario `finestre-firmware`: gli stessi programmi su uno schermo preparato dal firmware, senza una scheda grafica con un proprio driver. Il puntatore disegnato dal servizio segue il mouse e non compare nell'immagine letta.
+
 ## Limiti attuali
 
 - I gesti e le scorciatoie che riguardano la Desktop Shell, come la panoramica, vengono riconosciuti ma non hanno ancora effetto (Fase 13).
@@ -116,7 +160,10 @@ In QEMU, scenario `interazione`. `cargo nova` usa due finestre come farebbe una 
 - Il tema è sempre NOVA Pure e le finestre sono opache: la scelta del tema e la trasparenza arrivano con le Impostazioni (Fase 13).
 - Una finestra visibile su due schermi con ingrandimenti diversi appare meno nitida su uno dei due.
 - Si usa una sola scheda grafica. Più schermi sono previsti dal codice, ma si provano nella tappa 12.8.
-- Se si interrompe il servizio, i programmi perdono le finestre.
-- La ripresa dopo un driver interrotto, il distacco di un mouse o di una tastiera e l'uso dello schermo del firmware, con il puntatore disegnato dal servizio, sono scritti ma non ancora provati nel sistema completo: spettano alla tappa 12.7.
+- Dopo un guasto del servizio la posizione delle finestre, il loro ordine e l'ingrandimento a tutto schermo si perdono.
+- È provata l'interruzione del driver di una tastiera, non ancora il distacco fisico: un dispositivo collegato a computer acceso non viene riconosciuto.
+- Un permesso ritirato vale dal prossimo avvio del programma. Gli appunti contengono solo testo.
+- La lettura riguarda uno schermo intero: non si può scegliere una sola finestra.
+- I primi programmi avviati possono ricevere gran parte della memoria libera: ognuno ne riserva fino a 128 MiB.
 - I tempi su un computer reale non sono ancora misurati.
 - Mancano finestre di dialogo legate a un'altra, menu fuori dai bordi, riduzione a icona e affiancamento.
