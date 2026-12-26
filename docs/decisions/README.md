@@ -27,9 +27,9 @@ Ultimo allineamento: REV19, 26 dicembre 2026. "DO" indica il Documento operativo
 | Grafica | Toolkit NOVA in Rust; Graphics Server e Compositor in user-space | Cap. 17 |
 | AI | Facoltativa, senza accesso diretto al kernel né privilegi propri | Cap. 20; REV5 |
 | Autonomia | Funzioni essenziali senza rete, account, cloud o AI | REV5 |
-| Browser | RustyBrowser (era NOVA Browser) su motore web esistente; telemetria e sync disattivati | Cap. 22; REV15 |
+| Browser | NOVA Browser, in Rust, con Servo come motore isolato, che comprende parti in C++; telemetria e sync disattivati. Approvata da Il Señor il 26 dicembre 2026 | Cap. 22; [0089](0089-motore-e-nome-del-browser.md) |
 | Vault | RustyVault (era NOVA Vault), locale e cifrato, con backup su supporto esterno | Cap. 23; REV15 |
-| Nomi delle applicazioni | Famiglia Rusty per le applicazioni native, a partire da RustyFiles; NOVA resta alla piattaforma. Questioni aperte da R-01 a R-06 | REV15 |
+| Nomi delle applicazioni | Famiglia Rusty per le applicazioni native, a partire da RustyFiles; NOVA resta alla piattaforma. Il browser resta NOVA Browser. Questioni aperte da R-02 a R-06 | REV15 |
 | Gestione applicazioni e servizi | Application Manager e Service Manager in user-space | REV4 |
 | Versioni | `MAJOR.MINOR.PATCH`; canali Stable, Beta e Developer | REV7 |
 | Desktop | Struttura della shell e accessibilità integrata | REV8 |
@@ -76,7 +76,8 @@ Ultimo allineamento: REV19, 26 dicembre 2026. "DO" indica il Documento operativo
 | Spegnimento | Registri e valori delle tabelle ACPI, senza eseguire codice del firmware. Approvata per delega, da rivedere | [0083](0083-spegnimento.md) |
 | Diagnostica | Resoconto di testo a ogni avvio, solo locale e senza dati personali. Approvata per delega, da rivedere | [0085](0085-diagnostica-locale.md) |
 | Password | Proposte solo alla stessa origine, 20 caratteri casuali, avvisi che non bloccano. Approvata per delega, da rivedere | [0086](0086-regole-delle-password.md) |
-| Copie di sicurezza | Archivio cifrato a parti, con chiave di recupero su carta. Durata delle copie ancora aperta. Approvata per delega, da rivedere | [0077](0077-copie-di-sicurezza.md) |
+| Dischi NVMe | Stesso driver dei dischi virtuali, una richiesta alla volta, settori da 512 byte. Approvata per delega, da rivedere | [0088](0088-dischi-nvme.md) |
+| Copie di sicurezza | Archivio cifrato a parti, con chiave di recupero su carta. Le copie durano 90 giorni, scelta di Il Señor del 26 dicembre 2026. Approvata per delega, da rivedere | [0077](0077-copie-di-sicurezza.md) |
 | Limiti delle risorse | Per un processo e tutti i suoi discendenti: pagine, thread, tempo e urgenza. Approvata per delega, da rivedere | [0032](0032-limiti-delle-risorse.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata da Il Señor il 26 dicembre 2026 | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
 | Interazione | NOVA Interaction Engine: gesti e clic configurabili, Edit Mode, profili di soli dati; driver di input nella Fase 12, servizio nella 13. Questioni aperte da I-01 a I-03 | [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md); REV19, cap. 3 |
@@ -241,3 +242,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0085](0085-diagnostica-locale.md) | Diagnostica locale | Approvata per delega, da rivedere |
 | [0086](0086-regole-delle-password.md) | Regole delle password di RustyVault | Approvata per delega, da rivedere |
 | [0087](0087-gpu-manager.md) | NOVA GPU Manager iniziale | Tappa approvata, dettagli scelti per delega, da rivedere |
+| [0088](0088-dischi-nvme.md) | Dischi NVMe | Approvata per delega, da rivedere |
+| [0089](0089-motore-e-nome-del-browser.md) | Motore e nome del browser | Approvata |

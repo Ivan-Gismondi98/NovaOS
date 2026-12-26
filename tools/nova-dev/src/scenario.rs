@@ -44,8 +44,8 @@ pub(crate) enum Devices {
     Direct,
     /// Come [`Self::Direct`], ma controllati dall'unità che limita gli accessi alla memoria.
     Isolated,
-    /// Due dischi, il secondo in sola lettura, anch'essi controllati.
-    Disks,
+    /// Due dischi, il secondo in sola lettura e sempre VirtIO, anch'essi controllati.
+    Disks(Interface),
     /// Una scheda di rete, anch'essa controllata, su una rete simulata da QEMU.
     Network,
     /// Due schede audio, anch'esse controllate: la prima scrive il suono in un file, la seconda lo legge.
@@ -91,7 +91,7 @@ pub(crate) enum Devices {
     /// Un disco con due versioni del sistema. Il firmware parte da questo disco.
     Slots(Second),
     /// Un disco su cui NOVA OS è stato installato accanto a un altro sistema.
-    Installed,
+    Installed(Interface),
     /// Come [`Self::Installed`], ma danneggiato e poi riparato.
     Repaired,
     /// Un disco vuoto e il supporto da cui installare NOVA OS.
@@ -106,6 +106,13 @@ pub(crate) enum Devices {
     LinuxNetwork,
     /// Come [`Self::Programs`], con sfondi e icone.
     Graphics,
+}
+
+/// Come il computer raggiunge il disco.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Interface {
+    Virtio,
+    Nvme,
 }
 
 /// La seconda versione del sistema, quella che non è in uso all'inizio.
@@ -137,7 +144,7 @@ impl Devices {
                 | Self::LinuxTools(_)
                 | Self::Repository
                 | Self::Slots(_)
-                | Self::Installed
+                | Self::Installed(_)
                 | Self::Repaired
                 | Self::Blank
                 | Self::Damaged
@@ -151,7 +158,7 @@ impl Devices {
 
     /// Vero se il disco contiene due versioni del sistema.
     pub(crate) fn has_slots(self) -> bool {
-        self.has_medium() || matches!(self, Self::Slots(_) | Self::Installed | Self::Repaired)
+        self.has_medium() || matches!(self, Self::Slots(_) | Self::Installed(_) | Self::Repaired)
     }
 
     /// Vero se il computer parte dal supporto di installazione, quando dal disco non si può.
@@ -816,7 +823,29 @@ pub(crate) const ALL: &[Scenario] = &[
         program: Program::Kernel,
         optional_data: false,
         programs: true,
-        devices: Devices::Disks,
+        devices: Devices::Disks(Interface::Virtio),
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Letture e scritture provate",
+            "Errori del disco provati",
+            "Memoria dei client provata",
+            "Parti del disco provate",
+            "Disco lento atteso",
+            "Contenuto conservato",
+            "Disco in sola lettura provato",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "disco-nvme",
+        description: "le stesse prove con un disco NVMe",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Disks(Interface::Nvme),
         processor: Processor::Basic,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
@@ -1141,7 +1170,23 @@ pub(crate) const ALL: &[Scenario] = &[
         program: Program::Kernel,
         optional_data: false,
         programs: false,
-        devices: Devices::Installed,
+        devices: Devices::Installed(Interface::Virtio),
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Versione del sistema: 1.0.0",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "installazione-nvme",
+        description: "il sistema installato parte da un disco NVMe",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Installed(Interface::Nvme),
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
@@ -1157,7 +1202,7 @@ pub(crate) const ALL: &[Scenario] = &[
         program: Program::Kernel,
         optional_data: false,
         programs: false,
-        devices: Devices::Installed,
+        devices: Devices::Installed(Interface::Virtio),
         processor: Processor::Modern,
         processors: 2,
         // QEMU finisce solo se la macchina si spegne davvero: un riavvio la farebbe ripartire.

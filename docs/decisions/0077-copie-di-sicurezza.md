@@ -1,6 +1,6 @@
 # 0077 — Copie di sicurezza
 
-- **Stato:** Approvata per delega, da rivedere con il responsabile del progetto
+- **Stato:** Approvata per delega, da rivedere con il responsabile del progetto. La durata delle copie è approvata da lui
 - **Data:** 26 dicembre 2026
 - **Approvata da:** Claude, con le opzioni consigliate, come chiesto dal responsabile del progetto per le fasi non grafiche
 - **Riferimenti:** specifica, cap. 22.8; REV6, cap. 6; roadmap, Fase 15
@@ -29,7 +29,7 @@ La Fase 15 chiede copie cifrate su un disco esterno, con ripristino di una parte
 
 Come descritto in [Copie di sicurezza](../storage/copie-di-sicurezza.md). La versione del formato è scritta nell'archivio.
 
-La durata delle copie resta aperta: la proposta della specifica, 7 giornaliere, 4 settimanali e 3 mensili, non è ancora approvata. La libreria elimina solo le copie indicate da chi la usa.
+**Durata: 90 giorni**, decisa da Il Señor il 26 dicembre 2026 al posto della proposta della specifica (7 giornaliere, 4 settimanali e 3 mensili). L'ultima copia completa resta anche dopo, perché altrimenti chi non collega il disco per tre mesi perderebbe tutto. La libreria indica le copie scadute; le elimina chi la usa.
 
 ## Conseguenze
 

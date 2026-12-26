@@ -59,11 +59,25 @@ pub(crate) fn create(directory: &Path) -> Result<(), Error> {
 
 /// Ferma quasi del tutto il primo disco per qualche secondo, quando la prova lo chiede.
 pub(crate) fn slow_down(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    limit_speed(
+        "/machine/peripheral/unita0/virtio-backend",
+        directory,
+        log,
+        end,
+    )
+}
+
+/// Come [`slow_down`], per un disco NVMe.
+pub(crate) fn slow_down_nvme(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    limit_speed("/machine/peripheral/unita0", directory, log, end)
+}
+
+fn limit_speed(device: &str, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     wait_for(log, "Disco da rallentare", end)?;
     let mut qmp = Qmp::connect(&qmp::path(directory))?;
     let mut limit = |bytes: u32| {
         qmp.ask(&format!(
-            r#"{{"execute":"block_set_io_throttle","arguments":{{"id":"/machine/peripheral/unita0/virtio-backend","bps":{bytes},"bps_rd":0,"bps_wr":0,"iops":0,"iops_rd":0,"iops_wr":0}}}}"#
+            r#"{{"execute":"block_set_io_throttle","arguments":{{"id":"{device}","bps":{bytes},"bps_rd":0,"bps_wr":0,"iops":0,"iops_rd":0,"iops_wr":0}}}}"#
         ))
     };
     limit(1)?;

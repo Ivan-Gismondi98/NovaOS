@@ -5,6 +5,7 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use zeroize::Zeroizing;
 
@@ -29,6 +30,9 @@ pub struct Source<'a> {
     pub name: &'a str,
     pub path: &'a Path,
 }
+
+/// Durata delle copie: 90 giorni.
+pub const KEEP_FOR: Duration = Duration::from_hours(90 * 24);
 
 /// Identificativo di una copia: istante e numero casuale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -276,6 +280,34 @@ impl Archive {
         }
         copies.sort_unstable_by_key(|copy| copy.id);
         Ok(copies)
+    }
+
+    /// Copie più vecchie di [`KEEP_FOR`], da eliminare. `now` è in secondi dal 1970.
+    ///
+    /// La più recente completa non scade mai: dopo mesi senza nuove copie, o con l'orologio sbagliato, resta sempre
+    /// qualcosa da ripristinare. Non scadono nemmeno le copie illeggibili, di cui non si conosce la data.
+    pub fn expired(&self, now: u64) -> Result<Vec<CopyId>, Error> {
+        let copies = self.copies()?;
+        let is_complete = |copy: &&Copy| copy.content.is_some_and(|content| content.skipped == 0);
+        let latest = copies.iter().filter(is_complete).max_by_key(|copy| {
+            let time = copy.content.map(|content| content.time);
+            (time, copy.id)
+        });
+        // Senza una copia completa non si rinuncia a nulla.
+        let Some(latest) = latest else {
+            return Ok(Vec::new());
+        };
+        let is_expired = |copy: &&Copy| {
+            let age = copy
+                .content
+                .map_or(0, |content| now.saturating_sub(content.time));
+            copy.id != latest.id && age > KEEP_FOR.as_secs()
+        };
+        Ok(copies
+            .iter()
+            .filter(is_expired)
+            .map(|copy| copy.id)
+            .collect())
     }
 
     /// File e cartelle di una copia.

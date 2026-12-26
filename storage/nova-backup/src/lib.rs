@@ -24,8 +24,8 @@ use std::fmt;
 use std::io;
 
 pub use archive::{
-    Archive, BLOCKS, COPIES, Check, Copy, CopyId, Existing, HEADER, Report, Restored, Source,
-    Totals,
+    Archive, BLOCKS, COPIES, Check, Copy, CopyId, Existing, HEADER, KEEP_FOR, Report, Restored,
+    Source, Totals,
 };
 pub use crypto::Key;
 pub use index::{Entry, Kind};
