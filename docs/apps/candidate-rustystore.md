@@ -3,7 +3,7 @@
 - **Stato:** proposta, nessuna applicazione è approvata, portata o provata su NOVA OS.
 - **Verifica dei dati:** 26 dicembre 2026.
 - **Fonte di partenza:** [awesome-alternatives-in-rust](https://github.com/TaKO8Ki/awesome-alternatives-in-rust), 78 voci, indicata dal responsabile del progetto.
-- **Riferimenti:** specifica REV15, cap. 14, 15 e 19; REV10, cap. 5-6; REV11, cap. 3; DO, cap. 6.
+- **Riferimenti:** specifica REV16, cap. 14, 15 e 19; REV10, cap. 5-6; REV11, cap. 3; DO, cap. 6.
 
 RustyStore non esiste ancora. Questo documento seleziona i programmi di terze parti che potrebbe offrire e indica che cosa serve prima. Ogni programma conserva nome, autori e licenza originali e non si presenta come applicazione NOVA (REV15, cap. 7).
 
@@ -21,9 +21,9 @@ Essere scritto in Rust non basta: questi programmi usano la libreria standard di
 1. **Versione nativa:** richiede il supporto di NOVA OS nella libreria standard di Rust e nei crate di sistema, poi il porting del singolo programma.
 2. **Versione Linux:** passa dal livello di compatibilità (cap. 15). Nello Store resta distinta dalle applicazioni native.
 
-La roadmap a Fasi non assegna una fase a nessuna delle due: la compatibilità Linux compare solo nella Milestone 11, e il supporto alla libreria standard non è citato. Sono due punti da chiarire prima di pianificare i porting.
+La REV16 assegna la prima alla Fase 8, con la rete nella Fase 10, e la seconda alla Fase 14B. La versione nativa è la via preferita.
 
-Le fasi nelle tabelle indicano **la prima prova tecnica realistica**, se una delle due strade è già disponibile. Sono stime:
+Le fasi nelle tabelle indicano **la prima prova tecnica realistica**, per una versione nativa. Sono stime, da rivedere se il programma richiede codice C (REV16, S-02):
 
 | Fase | Che cosa rende possibile |
 |---|---|
