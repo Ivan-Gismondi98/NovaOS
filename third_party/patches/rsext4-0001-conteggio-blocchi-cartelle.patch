@@ -1,0 +1,20 @@
+diff -ru a/src/hashtree/mutation.rs b/src/hashtree/mutation.rs
+--- a/src/hashtree/mutation.rs	2026-12-26 02:38:54.073972216 +0000
++++ b/src/hashtree/mutation.rs	2026-12-26 02:38:54.082546542 +0000
+@@ -1101,6 +1101,8 @@
+     accounting_check.set_blocks_count(updated_blocks, block_size as u32, huge_file_feature)?;
+ 
+     let new_block = fs.alloc_block(device)?;
++    // Before the insertion, which may add the blocks of the extent tree itself.
++    parent_inode.set_blocks_count(updated_blocks, block_size as u32, huge_file_feature)?;
+     if fs.superblock.has_extents() && parent_inode.uses_extents() {
+         let extent = crate::disknode::Ext4Extent::new(new_logical, new_block.raw(), 1);
+         ExtentTree::with_filesystem(parent_inode, fs, parent_ino)
+@@ -1109,7 +1111,6 @@
+         parent_inode.i_block[old_blocks] = new_block.to_u32()?;
+     }
+     parent_inode.set_size(new_size as u64);
+-    parent_inode.set_blocks_count(updated_blocks, block_size as u32, huge_file_feature)?;
+     Ok((new_logical, new_block))
+ }
+ 

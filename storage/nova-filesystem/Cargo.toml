@@ -1,0 +1,16 @@
+[package]
+name = "nova-filesystem"
+description = "Filesystem ext4 per NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-vfs = { path = "../nova-vfs" }
+# Copia corretta in third_party: vedere `patch` nel Cargo.toml principale.
+rsext4 = "=0.9.2"
+
+[lints]
+workspace = true

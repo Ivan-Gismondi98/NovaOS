@@ -1,0 +1,395 @@
+//! Filesystem ext4, tramite `rsext4`.
+//!
+//! Riceve un disco da [`Disk`] e offre l'interfaccia comune [`nova_vfs::FileSystem`].
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+use nova_vfs::{Error, FileSystem, Info, Kind, Name, Node, Position, Space};
+use rsext4::{
+    BlockIo, Clock, DeviceCapabilities, DeviceGeometry, DirectoryCursor, DirectoryEntryType, Ext4,
+    Ext4Error, Ext4ErrorKind, Ext4Result, Ext4Timestamp, FileName, FilePermissions, InodeInfo,
+    InodeNumber, MkfsOptions, MountOptions, MountServices, MountedServices, MutationContext,
+    NoopObserver, RenameOptions, SectorId, UnlinkOutcome,
+};
+
+pub const SECTOR: usize = 512;
+
+/// Il disco non ha eseguito la richiesta.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiskError;
+
+/// Disco, o parte di esso, che contiene il filesystem. I dati sono sempre settori interi.
+pub trait Disk {
+    fn sectors(&self) -> u64;
+    fn is_read_only(&self) -> bool;
+    fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError>;
+    /// La scrittura può restare nella memoria del disco fino a [`Self::flush`].
+    fn write(&mut self, sector: u64, source: &[u8]) -> Result<(), DiskError>;
+    fn flush(&mut self) -> Result<(), DiskError>;
+}
+
+/// Secondi dal 1970.
+pub type Now = fn() -> u64;
+
+struct Device<D>(D);
+
+impl<D: Disk> Device<D> {
+    /// Primo settore, se il disco contiene tutta la parte indicata.
+    fn check(&self, sector: SectorId, length: usize) -> Ext4Result<u64> {
+        let sector = sector.as_usize()? as u64;
+        let end = sector.checked_add(length.div_ceil(SECTOR) as u64);
+        if length.is_multiple_of(SECTOR) && end.is_some_and(|end| end <= self.0.sectors()) {
+            Ok(sector)
+        } else {
+            Err(Ext4Error::new(Ext4ErrorKind::Corrupted))
+        }
+    }
+}
+
+impl<D: Disk> BlockIo for Device<D> {
+    fn write(&mut self, buffer: &[u8], sector: SectorId, _count: u32) -> Ext4Result<()> {
+        let sector = self.check(sector, buffer.len())?;
+        self.0.write(sector, buffer).map_err(|_| Ext4Error::io())
+    }
+
+    fn read(&mut self, buffer: &mut [u8], sector: SectorId, _count: u32) -> Ext4Result<()> {
+        let sector = self.check(sector, buffer.len())?;
+        self.0.read(sector, buffer).map_err(|_| Ext4Error::io())
+    }
+
+    fn flush(&mut self) -> Ext4Result<()> {
+        self.0.flush().map_err(|_| Ext4Error::io())
+    }
+
+    fn geometry(&self) -> DeviceGeometry {
+        DeviceGeometry::new(SECTOR as u32, self.0.sectors())
+    }
+
+    fn capabilities(&self) -> DeviceCapabilities {
+        DeviceCapabilities {
+            read_only: self.0.is_read_only(),
+            flush: true,
+            ..DeviceCapabilities::default()
+        }
+    }
+}
+
+struct Time(Now);
+
+impl Clock for Time {
+    fn now(&self) -> Ext4Result<Ext4Timestamp> {
+        let seconds = i64::try_from((self.0)()).unwrap_or(i64::MAX);
+        Ok(Ext4Timestamp::new(seconds, 0))
+    }
+}
+
+/// Proprietario di ciò che si crea: i permessi di NOVA OS non dipendono da questi campi.
+const OWNER: MutationContext = MutationContext::new(0, 0, 0, 0);
+const FILE_MODE: u16 = 0o644;
+const DIRECTORY_MODE: u16 = 0o755;
+
+type Mounted<D> = Ext4<Device<D>, MountedServices<(), NoopObserver>>;
+
+pub struct Ext4FileSystem<D: Disk>(Mounted<D>);
+
+/// Crea un filesystem vuoto. **Cancella tutto il contenuto del disco.**
+pub fn format<D: Disk>(disk: D, now: Now) -> Result<D, Error> {
+    let device = rsext4::format(Device(disk), Time(now), MkfsOptions::default());
+    device.map(|device| device.0).map_err(error)
+}
+
+impl<D: Disk> Ext4FileSystem<D> {
+    /// Inizia a usare il filesystem. Se l'uso precedente si è interrotto completa le modifiche
+    /// registrate. In sola lettura se il disco lo è, o se contiene errori già segnalati.
+    pub fn mount(disk: D, now: Now) -> Result<Self, Error> {
+        let read_only = disk.is_read_only();
+        let services = MountServices::new(Time(now), (), NoopObserver);
+        let mounted = if read_only {
+            let options = MountOptions::read_only_no_journal_replay();
+            Ext4::mount(Device(disk), services, options)
+        } else {
+            Ext4::mount_with_readonly_fallback(Device(disk), services)
+        };
+        mounted.map(Self).map_err(error)
+    }
+
+    #[must_use]
+    pub fn is_read_only(&self) -> bool {
+        self.0.options().readonly
+    }
+
+    /// Conclude l'uso e rende permanente ogni modifica.
+    pub fn unmount(mut self) -> Result<(), Error> {
+        self.0.unmount().map_err(error)
+    }
+}
+
+fn error(error: Ext4Error) -> Error {
+    match error.kind() {
+        Ext4ErrorKind::NotFound => Error::NotFound,
+        Ext4ErrorKind::AlreadyExists => Error::Exists,
+        Ext4ErrorKind::NotDirectory => Error::NotDirectory,
+        Ext4ErrorKind::IsDirectory => Error::IsDirectory,
+        Ext4ErrorKind::NotEmpty => Error::NotEmpty,
+        Ext4ErrorKind::InvalidInput
+        | Ext4ErrorKind::BadFileDescriptor
+        | Ext4ErrorKind::Overflow => Error::Invalid,
+        Ext4ErrorKind::FileTooLarge | Ext4ErrorKind::TooManyLinks => Error::TooLarge,
+        Ext4ErrorKind::NoSpace | Ext4ErrorKind::QuotaExceeded => Error::Full,
+        Ext4ErrorKind::NoMemory => Error::Memory,
+        Ext4ErrorKind::ReadOnly | Ext4ErrorKind::PermissionDenied => Error::ReadOnly,
+        Ext4ErrorKind::UnsupportedFeature
+        | Ext4ErrorKind::UnsupportedCapability
+        | Ext4ErrorKind::Unsupported => Error::Unsupported,
+        Ext4ErrorKind::Corrupted
+        | Ext4ErrorKind::ChecksumMismatch
+        | Ext4ErrorKind::BadSuperblock
+        | Ext4ErrorKind::InvalidMagic => Error::Damaged,
+        // Dopo un errore di scrittura il registro si ferma e serve un nuovo avvio del filesystem.
+        Ext4ErrorKind::Io
+        | Ext4ErrorKind::JournalAborted
+        | Ext4ErrorKind::Busy
+        | Ext4ErrorKind::Timeout => Error::Device,
+    }
+}
+
+fn inode(node: Node) -> Result<InodeNumber, Error> {
+    InodeNumber::from_u64(node.0).map_err(|_| Error::Invalid)
+}
+
+fn node(inode: InodeNumber) -> Node {
+    Node(inode.raw().into())
+}
+
+fn file_name(name: Name<'_>) -> Result<FileName<'_>, Error> {
+    FileName::new(name.bytes()).map_err(error)
+}
+
+fn kind(kind: DirectoryEntryType) -> Kind {
+    match kind {
+        DirectoryEntryType::RegularFile => Kind::File,
+        DirectoryEntryType::Directory => Kind::Directory,
+        _ => Kind::Other,
+    }
+}
+
+fn info(inode: &InodeInfo) -> Info {
+    Info {
+        node: node(inode.number),
+        kind: kind(inode.file_type()),
+        length: inode.size,
+        modified: inode.mtime.into(),
+    }
+}
+
+fn removed(outcome: UnlinkOutcome) -> Option<Node> {
+    outcome.requires_reap().then(|| node(outcome.inode))
+}
+
+/// Distingue le posizioni delle cartelle con indice da quelle semplici.
+const INDEXED: u64 = 1 << 32;
+
+fn cursor(position: Position) -> Result<DirectoryCursor, Error> {
+    let [first, second] = match position {
+        Position::Start => return Ok(DirectoryCursor::Start),
+        Position::End => return Ok(DirectoryCursor::End),
+        Position::At(values) => values,
+    };
+    match second {
+        0 => Ok(DirectoryCursor::Linear { offset: first }),
+        INDEXED..=0x1_ffff_ffff => Ok(DirectoryCursor::HTree {
+            major: (first >> 32) as u32,
+            minor: first as u32,
+            collision: second as u32,
+        }),
+        _ => Err(Error::Invalid),
+    }
+}
+
+fn position(cursor: DirectoryCursor) -> Position {
+    match cursor {
+        DirectoryCursor::Start => Position::Start,
+        DirectoryCursor::Linear { offset } => Position::At([offset, 0]),
+        DirectoryCursor::HTree {
+            major,
+            minor,
+            collision,
+        } => Position::At([
+            u64::from(major) << 32 | u64::from(minor),
+            INDEXED | u64::from(collision),
+        ]),
+        DirectoryCursor::End => Position::End,
+    }
+}
+
+impl<D: Disk> Ext4FileSystem<D> {
+    fn inspect(&mut self, node: Node) -> Result<InodeInfo, Error> {
+        self.0.inode(inode(node)?).map_err(error)
+    }
+
+    fn directory(&mut self, node: Node) -> Result<InodeNumber, Error> {
+        let inode = self.inspect(node)?;
+        if inode.is_directory() {
+            Ok(inode.number)
+        } else {
+            Err(Error::NotDirectory)
+        }
+    }
+
+    fn file(&mut self, node: Node) -> Result<InodeInfo, Error> {
+        let inode = self.inspect(node)?;
+        match kind(inode.file_type()) {
+            Kind::File => Ok(inode),
+            Kind::Directory => Err(Error::IsDirectory),
+            Kind::Other => Err(Error::Unsupported),
+        }
+    }
+}
+
+impl<D: Disk> FileSystem for Ext4FileSystem<D> {
+    fn root(&self) -> Node {
+        node(self.0.root_inode())
+    }
+
+    fn space(&self) -> Space {
+        let space = self.0.statfs();
+        Space {
+            total: space.total_blocks.saturating_mul(space.block_size),
+            free: space.free_blocks.saturating_mul(space.block_size),
+        }
+    }
+
+    fn info(&mut self, node: Node) -> Result<Info, Error> {
+        self.inspect(node).map(|inode| info(&inode))
+    }
+
+    fn find(&mut self, directory: Node, name: Name<'_>) -> Result<Info, Error> {
+        let directory = self.directory(directory)?;
+        let found = self.0.lookup_child(directory, file_name(name)?);
+        found
+            .map_err(error)?
+            .map(|inode| info(&inode))
+            .ok_or(Error::NotFound)
+    }
+
+    fn list(
+        &mut self,
+        directory: Node,
+        start: Position,
+        visit: &mut dyn FnMut(Name<'_>, Node, Kind) -> bool,
+    ) -> Result<Position, Error> {
+        const BATCH: usize = 32;
+        let directory = self.directory(directory)?;
+        let mut cursor = cursor(start)?;
+        while cursor != DirectoryCursor::End {
+            let entries = self.0.read_directory(directory, cursor, BATCH);
+            let entries = entries.map_err(error)?;
+            if entries.is_empty() {
+                break;
+            }
+            for entry in entries {
+                if entry.name != b"." && entry.name != b".." {
+                    // Un nome che non si può indicare rivela una cartella danneggiata.
+                    let name = Name::new(&entry.name).map_err(|_| Error::Damaged)?;
+                    if !visit(name, node(entry.inode), kind(entry.file_type)) {
+                        return Ok(position(cursor));
+                    }
+                }
+                cursor = entry.next_cursor;
+            }
+        }
+        Ok(Position::End)
+    }
+
+    fn create(&mut self, directory: Node, name: Name<'_>, kind: Kind) -> Result<Info, Error> {
+        let directory = self.directory(directory)?;
+        let name = file_name(name)?;
+        let permissions = |mode| FilePermissions::new(mode).map_err(error);
+        let created = match kind {
+            Kind::File => {
+                self.0
+                    .create_regular_file(OWNER, directory, name, permissions(FILE_MODE)?)
+            }
+            Kind::Directory => {
+                self.0
+                    .create_directory(OWNER, directory, name, permissions(DIRECTORY_MODE)?)
+            }
+            Kind::Other => return Err(Error::Unsupported),
+        };
+        created.map(|inode| info(&inode)).map_err(error)
+    }
+
+    fn remove(&mut self, directory: Node, name: Name<'_>) -> Result<Option<Node>, Error> {
+        let found = self.find(directory, name)?;
+        let (directory, name) = (inode(directory)?, file_name(name)?);
+        let outcome = if found.kind == Kind::Directory {
+            self.0.remove_empty_directory(directory, name)
+        } else {
+            self.0.unlink(directory, name)
+        };
+        outcome.map(removed).map_err(error)
+    }
+
+    fn rename(
+        &mut self,
+        from: (Node, Name<'_>),
+        to: (Node, Name<'_>),
+    ) -> Result<Option<Node>, Error> {
+        let old = self.directory(from.0)?;
+        let new = self.directory(to.0)?;
+        let (old_name, new_name) = (file_name(from.1)?, file_name(to.1)?);
+        let outcome = self
+            .0
+            .rename(old, old_name, new, new_name, RenameOptions::REPLACE)
+            .map_err(error)?;
+        Ok(outcome.replaced.and_then(removed))
+    }
+
+    fn release(&mut self, node: Node) -> Result<(), Error> {
+        self.0.reap_unlinked_inode(inode(node)?).map_err(error)
+    }
+
+    fn read(&mut self, node: Node, position: u64, target: &mut [u8]) -> Result<usize, Error> {
+        let file = self.file(node)?;
+        let left = file.size.saturating_sub(position);
+        let length = target
+            .len()
+            .min(usize::try_from(left).unwrap_or(usize::MAX));
+        let mut done = 0;
+        while done < length {
+            let count = self
+                .0
+                .read_inode(
+                    file.number,
+                    position + done as u64,
+                    &mut target[done..length],
+                )
+                .map_err(error)?;
+            if count == 0 {
+                return Err(Error::Damaged);
+            }
+            done += count;
+        }
+        Ok(done)
+    }
+
+    fn write(&mut self, node: Node, position: u64, source: &[u8]) -> Result<(), Error> {
+        let file = self.file(node)?;
+        if source.is_empty() {
+            return Ok(());
+        }
+        self.0
+            .write_inode(file.number, position, source)
+            .map_err(error)
+    }
+
+    fn set_length(&mut self, node: Node, length: u64) -> Result<(), Error> {
+        let file = self.file(node)?;
+        self.0.truncate_inode(file.number, length).map_err(error)
+    }
+
+    fn sync(&mut self) -> Result<(), Error> {
+        self.0.sync().map_err(error)
+    }
+}

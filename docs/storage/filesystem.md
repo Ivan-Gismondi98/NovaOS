@@ -1,0 +1,44 @@
+# Filesystem
+
+NOVA OS usa ext4 per la prima versione, tramite la libreria Rust `rsext4`. Il confronto con le alternative è nella [decisione 0018](../decisions/0018-filesystem.md).
+
+**Oggi esistono solo le librerie:** il servizio che offre i file ai programmi è il passo successivo.
+
+## Dove si trova
+
+| Parte | Compito |
+|---|---|
+| `storage/nova-vfs` | Interfaccia comune dei filesystem e regole dei nomi |
+| `storage/nova-filesystem` | ext4 dietro quell'interfaccia |
+| `third_party/rsext4` | Copia corretta della libreria |
+
+Chi usa i file dipende solo da `nova-vfs`: si può aggiungere o cambiare filesystem senza modificare i programmi.
+
+## Regole
+
+- **Le modifiche diventano permanenti con `sync`.** Dopo uno spegnimento improvviso resta tutto ciò che precede l'ultimo `sync` riuscito. Di ciò che segue può restare una parte.
+- **La struttura del filesystem resta coerente** anche senza `sync`: al primo uso si completano da sole le modifiche registrate.
+- **Un file rimosso resta utilizzabile** finché chi lo usa non lo rilascia.
+- **Un errore del disco durante una scrittura** ferma le modifiche finché il filesystem non viene riaperto.
+- **I nomi sono byte**, al massimo 255, senza `/`. I nomi `.` e `..` non sono validi, così un percorso non può uscire dalla propria cartella.
+
+## Prove
+
+Su Linux, con dischi in memoria. `e2fsck`, lo strumento ufficiale di ext4, controlla ogni risultato: una libreria che verifica solo sé stessa non dimostra la compatibilità.
+
+- Operazioni ed errori, su filesystem creati da Linux e da NOVA.
+- Cartelle con 900 file, elencate anche a pezzi.
+- Disco pieno, protetto, guasto, troppo piccolo o con altro contenuto.
+- 150 dischi danneggiati a caso: possono dare errori, non interrompere il programma.
+- 90 spegnimenti in punti casuali, anche con cartelle grandi e a disco pieno. Le scritture non ancora svuotate si perdono in parte e in qualsiasi ordine.
+
+Le prove falliscono se si ignora l'ordine degli svuotamenti o se si toglie la correzione a `rsext4`.
+
+## Limiti attuali
+
+- ext4 controlla le proprie strutture, non il contenuto dei file. Snapshot e compressione mancano.
+- Collegamenti simbolici e file speciali compaiono negli elenchi, ma non si possono usare.
+- Ogni lettura aggiorna la data di accesso, quindi causa anche scritture.
+- Un'operazione alla volta per filesystem.
+- La riparazione di un filesystem danneggiato richiede `e2fsck` su Linux.
+- Prove solo su dischi simulati, mai su hardware reale.

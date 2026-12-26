@@ -24,8 +24,9 @@ Rimozione: `sudo apt-get remove <pacchetto>`.
 | `nasm` | assembler | `2.16.01-1build1` | 2.16.01 | BSD-2-Clause |
 | `xorriso` | immagini ISO | `1:1.5.6-1.1ubuntu3` | 1.5.6 | GPL-3.0-or-later |
 | `mtools` | immagini FAT | `4.0.43-1build1` | 4.0.43 | GPL-3.0-or-later |
+| `e2fsprogs` | crea e controlla filesystem ext4 nelle prove | `1.47.0-2.4~exp1ubuntu4.1` | non rilevata | GPL-2.0 |
 
-mtools crea l'immagine FAT di `cargo nova image`. NASM e xorriso non sono ancora usati dal progetto.
+`e2fsprogs` fa già parte di Ubuntu: lo script non lo installa. mtools crea l'immagine FAT di `cargo nova image`. NASM e xorriso non sono ancora usati dal progetto.
 
 Le versioni dei pacchetti non sono bloccate: Ubuntu conserva di norma solo
 l'ultimo aggiornamento, e fissarle escluderebbe le correzioni di sicurezza.
