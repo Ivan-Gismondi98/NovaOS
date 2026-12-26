@@ -4,7 +4,7 @@ use core::time::Duration;
 
 use nova_rt::CallError;
 use nova_rt::device::Control;
-use nova_rt::ipc::{Event, wait};
+use nova_rt::ipc::{Event, Handle, wait};
 use nova_virtio::{Buffer, Completed, Layout, Notifier, QUEUE_BYTES, Queue, Registers, Transport};
 
 use crate::Error;
@@ -62,16 +62,42 @@ impl InterruptQueue {
     /// Come per [`Queue::submit`].
     pub unsafe fn submit(&mut self, buffers: &[Buffer]) -> Option<u16> {
         // SAFETY: garantito da chi chiama.
-        let token = unsafe { self.queue.submit(buffers) }?;
-        self.notifier.notify();
+        let token = unsafe { self.add(buffers) }?;
+        self.notify();
         Some(token)
+    }
+
+    /// Prepara una richiesta, che il dispositivo leggerà dopo [`Self::notify`]. Così un solo avviso
+    /// vale per molte richieste. Restituisce `None` se la coda è piena.
+    ///
+    /// # Safety
+    ///
+    /// Come per [`Queue::submit`].
+    pub unsafe fn add(&mut self, buffers: &[Buffer]) -> Option<u16> {
+        // SAFETY: garantito da chi chiama.
+        unsafe { self.queue.submit(buffers) }
+    }
+
+    pub fn notify(&self) {
+        self.notifier.notify();
+    }
+
+    /// Evento segnalato quando arrivano risposte.
+    #[must_use]
+    pub fn interrupt(&self) -> &Handle {
+        &self.interrupt.0
+    }
+
+    /// Restituisce una risposta già arrivata.
+    pub fn try_complete(&mut self) -> Result<Option<Completed>, Error> {
+        Ok(self.queue.complete()?)
     }
 
     /// Attende la prossima risposta.
     pub fn complete(&mut self, timeout: Duration) -> Result<Completed, Error> {
         let end = nova_rt::now() + timeout;
         loop {
-            if let Some(completed) = self.queue.complete()? {
+            if let Some(completed) = self.try_complete()? {
                 return Ok(completed);
             }
             let left = end.saturating_sub(nova_rt::now());

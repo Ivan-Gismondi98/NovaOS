@@ -308,6 +308,30 @@ name = "nova-elf"
 version = "0.0.0"
 
 [[package]]
+name = "nova-ethernet"
+version = "0.0.0"
+
+[[package]]
+name = "nova-ethernet-driver"
+version = "0.0.0"
+dependencies = [
+ "nova-driver",
+ "nova-driver-manifest",
+ "nova-ethernet",
+ "nova-ethernet-port",
+ "nova-rt",
+ "nova-virtio",
+]
+
+[[package]]
+name = "nova-ethernet-port"
+version = "0.0.0"
+dependencies = [
+ "nova-ethernet",
+ "nova-rt",
+]
+
+[[package]]
 name = "nova-file-protocol"
 version = "0.0.0"
 dependencies = [
@@ -619,6 +643,9 @@ dependencies = [
  "nova-disk-driver",
  "nova-driver",
  "nova-driver-manifest",
+ "nova-ethernet",
+ "nova-ethernet-driver",
+ "nova-ethernet-port",
  "nova-file-protocol",
  "nova-program",
  "nova-random-driver",

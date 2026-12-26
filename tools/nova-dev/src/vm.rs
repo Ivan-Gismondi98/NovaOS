@@ -259,6 +259,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         devices,
         Devices::Isolated
             | Devices::Disks
+            | Devices::Network
             | Devices::Volume
             | Devices::Volumes
             | Devices::Programs
@@ -285,6 +286,18 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             for bus in ["port0", "pcie.0"] {
                 add("-device", format!("virtio-rng-pci,{options},bus={bus}"));
             }
+        }
+        Devices::Network => {
+            // `restrict` esclude ogni contatto con la rete del computer: risponde solo QEMU.
+            // L'indirizzo della scheda è anche in userland/nova-test-program, `network.rs`.
+            add("-device", port(0));
+            add("-netdev", "user,id=rete0,restrict=on".into());
+            add(
+                "-device",
+                format!(
+                    "virtio-net-pci,{isolated},bus=port0,netdev=rete0,mac=52:54:00:4e:4f:56,romfile="
+                ),
+            );
         }
         Devices::Disks
         | Devices::Volume

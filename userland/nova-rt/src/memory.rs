@@ -1,6 +1,7 @@
 //! Memoria condivisa tra programmi e con i dispositivi.
 
 use core::ptr::{self, NonNull};
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use nova_abi::{Call, CallError};
 
@@ -72,6 +73,36 @@ impl Mapping {
                 .is_some_and(|end| end <= self.length),
             "memoria condivisa fuori dai limiti"
         );
+    }
+
+    fn counter(&self, offset: usize) -> &AtomicU32 {
+        self.check(offset, size_of::<u32>());
+        assert!(offset.is_multiple_of(4), "contatore non allineato");
+        let counter = self.start.as_ptr().wrapping_add(offset).cast();
+        // SAFETY: limiti e allineamento sono controllati e la memoria resta mappata finché esiste
+        // `self`. Un valore atomico può cambiare per mano di altri.
+        unsafe { AtomicU32::from_ptr(counter) }
+    }
+
+    /// Legge un contatore condiviso. Ciò che l'altra parte ha scritto prima di [`Self::store`] diventa
+    /// visibile.
+    ///
+    /// # Panics
+    ///
+    /// Se supera i limiti o `offset` non è un multiplo di 4.
+    #[must_use]
+    pub fn load(&self, offset: usize) -> u32 {
+        self.counter(offset).load(Ordering::Acquire)
+    }
+
+    /// Scrive un contatore condiviso, dopo tutto ciò che lo precede.
+    ///
+    /// # Panics
+    ///
+    /// Come [`Self::load`], e se la memoria è in sola lettura.
+    pub fn store(&self, offset: usize, value: u32) {
+        assert!(self.write, "memoria condivisa in sola lettura");
+        self.counter(offset).store(value, Ordering::Release);
     }
 
     /// Copia fuori una parte della memoria.

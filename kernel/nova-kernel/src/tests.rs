@@ -89,6 +89,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "dispositivi" => check_devices(info),
         "driver" => check_drivers(info),
         "disco" => check_disks(info),
+        "rete" => check_network(info),
         "file" => check_files(info, Behavior::UseFiles),
         "std" => check_files(info, Behavior::UsePrograms),
         "volumi" => check_volumes(info),
@@ -1410,6 +1411,28 @@ fn check_disks(info: &BootInfo<'_>) {
     }
     .start();
     expect_success(&test, "dischi");
+    drop((near, test));
+    expect_no_objects();
+}
+
+/// Scheda di rete virtuale usata tramite il gestore dei dispositivi.
+fn check_network(info: &BootInfo<'_>) {
+    let is_card =
+        |device: &Arc<Device>| (device.function.vendor, device.function.device) == (0x1af4, 0x1041);
+    let card = device::all().into_iter().find(is_card);
+    let Some(card) = card.map(Object::Device) else {
+        panic!("scheda di rete assente");
+    };
+    let [manager, driver] = ["dispositivi", "driver-rete"].map(|name| program_object(info, name));
+    let [near, far] = endpoints();
+    send(&near, 0, &[], [manager, driver, card]);
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 8 * PROCESS_PAGES,
+        ..Setup::new(module(info, "programma"), Behavior::UseNetwork, 0)
+    }
+    .start();
+    expect_success(&test, "rete");
     drop((near, test));
     expect_no_objects();
 }

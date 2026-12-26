@@ -22,6 +22,7 @@ pub const FIRST_DEVICE: u16 = 0x1040;
 
 /// Tipi di dispositivo.
 pub mod kind {
+    pub const NETWORK: u16 = 1;
     pub const BLOCK: u16 = 2;
     pub const RANDOM: u16 = 4;
 }

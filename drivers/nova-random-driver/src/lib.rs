@@ -67,11 +67,7 @@ impl Driver for RandomDriver {
             Err(_) => 0,
         };
         if request.kind != GET || !(1..=MAX_MESSAGE).contains(&wanted) {
-            return Ok(Reply {
-                kind: REFUSED,
-                length: 0,
-                share: false,
-            });
+            return Ok(Reply::new(REFUSED));
         }
         let mut done = 0;
         while done < wanted {
@@ -83,9 +79,8 @@ impl Driver for RandomDriver {
             done += count;
         }
         Ok(Reply {
-            kind: DATA,
             length: wanted,
-            share: false,
+            ..Reply::new(DATA)
         })
     }
 }
