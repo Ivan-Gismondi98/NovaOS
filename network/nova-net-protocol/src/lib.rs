@@ -25,6 +25,7 @@ const STATUS: u32 = 1;
 const CONNECT: u32 = 2;
 const SHARE: u32 = 3;
 const RESOLVE: u32 = 4;
+const LISTEN: u32 = 5;
 
 /// Tipi delle risposte.
 pub mod reply {
@@ -41,6 +42,11 @@ pub mod reply {
     pub const RESOLVING: u32 = 5;
     /// Dati: [`super::Addresses`].
     pub const ADDRESSES: u32 = 6;
+    /// Dati: porta, su due byte. Handle: canale da cui si ricevono le connessioni in arrivo, ognuna in
+    /// un messaggio [`ACCEPTED`]. Chiudendolo si smette di ascoltare.
+    pub const LISTENING: u32 = 7;
+    /// Handle: come [`OPENED`]. Dati: indirizzo locale e remoto.
+    pub const ACCEPTED: u32 = 8;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +56,10 @@ pub enum Request<'a> {
     /// Inizia una connessione TCP, che è pronta solo quando lo dice il suo stato.
     Connect(SocketAddrV4),
     /// Chiede un canale da consegnare a un altro programma, che avrà connessioni e limiti propri.
-    Share,
+    /// `can_listen` indica se potrà farsi raggiungere da altri computer.
+    Share { can_listen: bool },
+    /// Accetta connessioni TCP a una porta; con zero la sceglie il servizio.
+    Listen(u16),
     /// Chiede gli indirizzi di un nome.
     Resolve(&'a str),
 }
@@ -61,7 +70,10 @@ impl<'a> Request<'a> {
     pub fn decode(kind: u32, data: &'a [u8]) -> Option<Self> {
         match (kind, data) {
             (STATUS, []) => Some(Self::Status),
-            (SHARE, []) => Some(Self::Share),
+            (SHARE, &[can_listen @ (0 | 1)]) => Some(Self::Share {
+                can_listen: can_listen == 1,
+            }),
+            (LISTEN, &[low, high]) => Some(Self::Listen(u16::from_le_bytes([low, high]))),
             (RESOLVE, data) if (1..=MAX_NAME).contains(&data.len()) => {
                 str::from_utf8(data).ok().map(Self::Resolve)
             }
@@ -75,7 +87,14 @@ impl<'a> Request<'a> {
     pub fn encode(&self, buffer: &mut [u8; MAX_LENGTH]) -> (u32, usize) {
         match self {
             Self::Status => (STATUS, 0),
-            Self::Share => (SHARE, 0),
+            Self::Share { can_listen } => {
+                buffer[0] = u8::from(*can_listen);
+                (SHARE, 1)
+            }
+            Self::Listen(port) => {
+                buffer[..2].copy_from_slice(&port.to_le_bytes());
+                (LISTEN, 2)
+            }
             Self::Resolve(name) => {
                 let name = name.as_bytes();
                 let length = name.len().min(MAX_LENGTH);
@@ -175,6 +194,10 @@ pub enum Refusal {
     Name = 5,
     /// Il nome non esiste, oppure nessun servizio lo ha tradotto.
     NotFound = 6,
+    /// Il programma non può farsi raggiungere da altri computer.
+    Denied = 7,
+    /// La porta è già in uso.
+    InUse = 8,
 }
 
 impl Refusal {
@@ -187,6 +210,8 @@ impl Refusal {
             Self::Full,
             Self::Name,
             Self::NotFound,
+            Self::Denied,
+            Self::InUse,
         ];
         all.into_iter().find(|refusal| data == [*refusal as u8])
     }
@@ -252,7 +277,13 @@ mod tests {
     #[test]
     fn messages_survive_the_round_trip() {
         let address = SocketAddrV4::new(Ipv4Addr::new(10, 0, 2, 100), 0x1234);
-        for request in [Request::Status, Request::Share, Request::Connect(address)] {
+        for request in [
+            Request::Status,
+            Request::Share { can_listen: false },
+            Request::Share { can_listen: true },
+            Request::Connect(address),
+            Request::Listen(0x1234),
+        ] {
             let mut data = [0; MAX_LENGTH];
             let (kind, length) = request.encode(&mut data);
             assert_eq!(Request::decode(kind, &data[..length]), Some(request));
@@ -267,7 +298,7 @@ mod tests {
         for status in [Status::default(), full] {
             assert_eq!(Status::decode(&status.encode()), Some(status));
         }
-        for refusal in [Refusal::Request, Refusal::NotFound] {
+        for refusal in [Refusal::Request, Refusal::InUse] {
             assert_eq!(Refusal::decode(&[refusal as u8]), Some(refusal));
         }
     }
@@ -290,6 +321,7 @@ mod tests {
             assert_eq!(Request::decode(kind, &data[..length]), None);
         }
         assert_eq!(Request::decode(RESOLVE, &[0xff]), None);
+        assert_eq!(Request::decode(SHARE, &[2]), None);
 
         let all = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(|last| Ipv4Addr::new(10, 0, 0, last));
         for count in [1, 8, 9] {
@@ -315,7 +347,7 @@ mod tests {
         data[0] = 10;
         data[20] = 33;
         assert_eq!(Status::decode(&data), None);
-        for data in [&[][..], &[0], &[7], &[1, 0]] {
+        for data in [&[][..], &[0], &[9], &[1, 0]] {
             assert_eq!(Refusal::decode(data), None);
         }
     }

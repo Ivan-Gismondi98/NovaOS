@@ -8,7 +8,7 @@ pub(crate) const LETTER: &str = "/documenti/lettera.txt";
 pub(crate) const CHANGED: &str = "modificata dall'applicazione\n";
 
 /// `documents` è ciò che deve poter fare con i documenti: `nulla`, `lettura` o `modifica`. `network` è
-/// `rete` se la può usare.
+/// `isolata`, `rete` se può collegarsi ad altri computer, `ingresso` se può anche farsi raggiungere.
 pub(crate) fn run(documents: &str, network: &str) {
     let denied = |path: &str| {
         let error = fs::read_dir(path).map(drop).unwrap_err();
@@ -62,6 +62,7 @@ pub(crate) fn run(documents: &str, network: &str) {
     }
     match network {
         "rete" => crate::connections::check(),
+        "ingresso" => crate::connections::check_listening(),
         "isolata" => crate::connections::check_denied(),
         _ => panic!("permesso sconosciuto: {network}"),
     }

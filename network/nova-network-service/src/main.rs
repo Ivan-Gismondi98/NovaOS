@@ -46,7 +46,8 @@ impl Service for Network {
     }
 
     fn connect(&mut self, _: &str) -> Option<Client> {
-        Some(self.add_client())
+        // Chi è collegato dal gestore può tutto: i limiti li decide chi consegna un canale ad altri.
+        Some(self.add_client(true))
     }
 
     fn handle(
@@ -64,7 +65,7 @@ impl Service for Network {
     }
 
     fn events(&self) -> impl Iterator<Item = &Handle> {
-        self.objects().into_iter()
+        self.objects()
     }
 
     fn timeout(&mut self) -> Option<Duration> {

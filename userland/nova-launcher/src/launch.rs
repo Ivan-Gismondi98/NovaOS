@@ -25,7 +25,8 @@ const MAX_THREADS: NonZero<u32> = NonZero::new(64).unwrap();
 /// trova soltanto ciò che vi ha messo lei. L'applicazione lo riceve come servizio `segreti`.
 ///
 /// `network` è il canale verso la rete di chi avvia. L'applicazione ne riceve uno proprio, come servizio
-/// `rete`, solo se il permesso è concesso e la rete è disponibile.
+/// `rete`, solo se il permesso è concesso e la rete è disponibile. Può accettare connessioni solo con il
+/// permesso `connessioni-in-ingresso`.
 ///
 /// L'applicazione vede `/dati`, una cartella soltanto sua, e `/documenti` se concessi. Non riceve altre
 /// cartelle, né altri canali di chi la avvia, né le sue variabili.
@@ -56,7 +57,8 @@ pub fn command(
         give(&mut command, nova_secrets_client::SERVICE, secrets.0);
     }
     if allowed.contains(Resource::Network)
-        && let Some(Ok(network)) = network.map(Network::share)
+        && let Some(Ok(network)) =
+            network.map(|network| network.share(allowed.contains(Resource::Listening)))
     {
         give(&mut command, nova_net_client::SERVICE, network.0);
     }

@@ -66,11 +66,12 @@ fn check_environment() -> Result {
     let root = std::hint::black_box(2.0_f64).sqrt();
     assert_eq!(format!("{root:.6} {:.6}", root.sin()), "1.414214 0.987766");
 
-    // Ciò che manca si deve riconoscere.
-    let network = std::net::TcpListener::bind("127.0.0.1:0");
-    assert_eq!(
-        network.map(drop).map_err(|error| error.kind()),
-        Err(io::ErrorKind::Unsupported)
-    );
+    // Ciò che manca si deve riconoscere: questo programma non ha la rete, e UDP non c'è ancora.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").map(drop);
+    let denied = listener.map_err(|error| error.kind());
+    assert_eq!(denied, Err(io::ErrorKind::PermissionDenied));
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").map(drop);
+    let missing = socket.map_err(|error| error.kind());
+    assert_eq!(missing, Err(io::ErrorKind::Unsupported));
     Ok(())
 }

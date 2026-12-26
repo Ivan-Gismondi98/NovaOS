@@ -108,7 +108,9 @@ impl Session {
     #[track_caller]
     fn launch(&self, application: &Application, documents: &str) {
         let allowed = self.evaluate(application).allowed;
-        let network = if allowed.contains(Resource::Network) {
+        let network = if allowed.contains(Resource::Listening) {
+            "ingresso"
+        } else if allowed.contains(Resource::Network) {
             "rete"
         } else {
             "isolata"
@@ -175,6 +177,7 @@ fn first(session: &Session, editor: &Application) {
         Resource::Documents,
         Resource::DocumentChanges,
         Resource::Network,
+        Resource::Listening,
         Resource::Screen,
     ]);
     let evaluation = session.evaluate(editor);
@@ -186,13 +189,16 @@ fn first(session: &Session, editor: &Application) {
     session
         .choose(editor, Resource::Documents, true, true)
         .unwrap();
+    session
+        .choose(editor, Resource::Network, true, false)
+        .unwrap();
     session.launch(editor, "lettura");
     assert_eq!(fs::read(&letter).unwrap(), b"scritta dall'utente\n");
     session
         .choose(editor, Resource::DocumentChanges, true, false)
         .unwrap();
     session
-        .choose(editor, Resource::Network, true, false)
+        .choose(editor, Resource::Listening, true, false)
         .unwrap();
     session.launch(editor, "modifica");
     assert_eq!(fs::read(&letter).unwrap(), CHANGED.as_bytes());
@@ -231,7 +237,11 @@ fn second(session: &Session, editor: &Application) {
     let evaluation = session.evaluate(editor);
     let allowed = set(&[Resource::Documents, Resource::Notifications]);
     assert_eq!(evaluation.allowed, allowed);
-    let asked = set(&[Resource::DocumentChanges, Resource::Network]);
+    let asked = set(&[
+        Resource::DocumentChanges,
+        Resource::Network,
+        Resource::Listening,
+    ]);
     assert_eq!(evaluation.ask, asked);
     assert_eq!(evaluation.denied, set(&[Resource::Screen]));
     session.launch(editor, "lettura");

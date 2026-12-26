@@ -7,9 +7,11 @@ use core::net::SocketAddrV4;
 use core::time::Duration;
 
 use nova_net_protocol::stream::{self, Broken, Direction, Memory, Receiver, Sender, State, Wish};
-use nova_net_protocol::{MAX_LENGTH, MAX_NAME, PROTOCOL, Request, decode_address, reply};
+use nova_net_protocol::{
+    ADDRESS_LENGTH, MAX_LENGTH, MAX_NAME, PROTOCOL, Request, decode_address, reply,
+};
 use nova_rt::CallError;
-use nova_rt::ipc::{Channel, Event, Message, Received};
+use nova_rt::ipc::{Channel, Event, Handle, Message, Received};
 use nova_rt::memory::{Mapping, SharedMemory};
 
 pub use nova_net_protocol::{Addresses, Refusal, SERVICE, Status};
@@ -69,15 +71,21 @@ impl Network {
     }
 
     /// Chiede un canale da consegnare a un altro programma. Resta valido anche dopo la fine di questo.
-    pub fn share(&self) -> Result<Self, Error> {
-        self.request_share(TIMEOUT)
+    /// `can_listen` indica se quel programma potrà farsi raggiungere da altri computer, e vale solo se
+    /// può farlo anche questo.
+    pub fn share(&self, can_listen: bool) -> Result<Self, Error> {
+        self.request_share(can_listen, TIMEOUT)
             .and_then(|()| self.receive_share(TIMEOUT))
             .unwrap_or(Err(Error::Unavailable))
     }
 
     /// Prima metà di [`Self::share`], per chi intanto deve attendere anche altro.
-    pub fn request_share(&self, timeout: Option<Duration>) -> Result<(), CallError> {
-        self.send(Request::Share, timeout)
+    pub fn request_share(
+        &self,
+        can_listen: bool,
+        timeout: Option<Duration>,
+    ) -> Result<(), CallError> {
+        self.send(Request::Share { can_listen }, timeout)
     }
 
     /// Seconda metà di [`Self::share`]. L'errore esterno riguarda il canale verso il servizio.
@@ -119,24 +127,22 @@ impl Network {
         let received = self.ask(Request::Connect(remote), &mut answer)?;
         let local = decode_address(&answer[..received.length]);
         match (received.kind, received.handles) {
-            (reply::OPENED, [Some(memory), Some(other), Some(channel), None]) => {
-                let memory = SharedMemory(memory)
-                    .map(true)
-                    .ok()
-                    .filter(|memory| memory.length() == stream::LENGTH)
-                    .ok_or(Error::Unavailable)?;
-                let connection = Connection {
-                    memory: Shared(memory),
-                    outgoing: Sender::new(Direction::Outgoing),
-                    incoming: Receiver::new(Direction::Incoming),
-                    other: Event(other),
-                    local: local.ok_or(Error::Unavailable)?,
-                    is_finished: false,
-                    calls: 0,
-                };
-                Ok((connection, Channel(channel)))
-            }
+            (reply::OPENED, handles) => open(handles, local),
             _ => Err(refusal(received.kind, &answer[..received.length])),
+        }
+    }
+
+    /// Accetta connessioni TCP a una porta; con zero la sceglie il servizio.
+    pub fn listen(&self, port: u16) -> Result<Listener, Error> {
+        let mut answer = [0; MAX_LENGTH];
+        let received = self.ask(Request::Listen(port), &mut answer)?;
+        let answer = &answer[..received.length];
+        match (received.kind, received.handles, answer) {
+            (reply::LISTENING, [Some(channel), None, None, None], &[low, high]) => Ok(Listener {
+                channel: Channel(channel),
+                port: u16::from_le_bytes([low, high]),
+            }),
+            _ => Err(refusal(received.kind, answer)),
         }
     }
 
@@ -174,6 +180,31 @@ impl Network {
     }
 }
 
+/// Prepara una connessione consegnata dal servizio.
+fn open(
+    handles: [Option<Handle>; 4],
+    local: Option<SocketAddrV4>,
+) -> Result<(Connection, Channel), Error> {
+    let ([Some(memory), Some(other), Some(channel), None], Some(local)) = (handles, local) else {
+        return Err(Error::Unavailable);
+    };
+    let memory = SharedMemory(memory)
+        .map(true)
+        .ok()
+        .filter(|memory| memory.length() == stream::LENGTH)
+        .ok_or(Error::Unavailable)?;
+    let connection = Connection {
+        memory: Shared(memory),
+        outgoing: Sender::new(Direction::Outgoing),
+        incoming: Receiver::new(Direction::Incoming),
+        other: Event(other),
+        local,
+        is_finished: false,
+        calls: 0,
+    };
+    Ok((connection, Channel(channel)))
+}
+
 /// Errore indicato da una risposta che non è quella attesa.
 fn refusal(kind: u32, data: &[u8]) -> Error {
     (kind == reply::REFUSED)
@@ -200,6 +231,51 @@ impl Lookup {
             return Err(refusal(received.kind, &answer[..received.length]));
         }
         Addresses::decode(&answer[..received.length]).ok_or(Error::Unavailable)
+    }
+}
+
+/// Connessione arrivata a una porta.
+pub struct Accepted {
+    pub connection: Connection,
+    /// Come quello di [`Network::begin`].
+    pub channel: Channel,
+    pub remote: SocketAddrV4,
+}
+
+/// Porta TCP in ascolto, finché esiste. Le connessioni già accettate restano aperte.
+#[derive(Debug)]
+pub struct Listener {
+    channel: Channel,
+    port: u16,
+}
+
+impl Listener {
+    #[must_use]
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// Attende la prossima connessione. Più thread possono attendere insieme.
+    pub fn accept(&self, timeout: Option<Duration>) -> Result<Accepted, Error> {
+        let mut data = [0; 2 * ADDRESS_LENGTH];
+        let received = match self.channel.receive(&mut data, timeout) {
+            Ok(received) => received,
+            Err(CallError::TimedOut) => return Err(Error::TimedOut),
+            Err(_) => return Err(Error::Unavailable),
+        };
+        let (local, remote) = data[..received.length]
+            .split_at_checked(ADDRESS_LENGTH)
+            .ok_or(Error::Unavailable)?;
+        let remote = decode_address(remote).ok_or(Error::Unavailable)?;
+        if (received.protocol, received.kind) != (PROTOCOL, reply::ACCEPTED) {
+            return Err(Error::Unavailable);
+        }
+        let (connection, channel) = open(received.handles, decode_address(local))?;
+        Ok(Accepted {
+            connection,
+            channel,
+            remote,
+        })
     }
 }
 

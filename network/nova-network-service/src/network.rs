@@ -10,7 +10,9 @@ use nova_net_protocol::{
     ADDRESS_LENGTH, Addresses, MAX_LENGTH, PROTOCOL, Refusal, Request as Question, Status,
     encode_address, reply,
 };
-use nova_net_stack::{Link, Query, Refusal as StackRefusal, Stack};
+use nova_net_stack::{
+    Connection as Inner, Link, Listener as InnerListener, Query, Refusal as StackRefusal, Stack,
+};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle, Message};
 use nova_service::{MAX_MESSAGE, Reply, Request, Resources};
@@ -24,6 +26,9 @@ const MAX_PER_CLIENT: usize = 8;
 /// Nomi in corso di traduzione, in tutto e per ogni client.
 const MAX_LOOKUPS: usize = 8;
 const MAX_LOOKUPS_PER_CLIENT: usize = 4;
+/// Porte in ascolto, in tutto e per ogni client. Il servizio attende anche sui loro canali.
+const MAX_LISTENERS: usize = 8;
+const MAX_LISTENERS_PER_CLIENT: usize = 4;
 
 /// Errori dopo i quali il servizio deve ripartire.
 #[derive(Debug)]
@@ -52,9 +57,14 @@ impl From<Broken> for Problem {
     }
 }
 
-/// Client collegato, riconosciuto da un numero mai riutilizzato.
+/// Client collegato.
 #[derive(Debug)]
-pub(crate) struct Client(u64);
+pub(crate) struct Client {
+    /// Mai riutilizzato.
+    number: u64,
+    /// Può farsi raggiungere da altri computer.
+    can_listen: bool,
+}
 
 /// Porta della scheda. I protocolli non prevedono errori: il primo si conserva e poi non passa più
 /// nulla.
@@ -91,6 +101,14 @@ struct Lookup {
     channel: Channel,
 }
 
+struct Listener {
+    /// Numero del client.
+    client: u64,
+    inner: InnerListener,
+    /// Riceve le connessioni. Il client lo chiude quando non le vuole più.
+    channel: Channel,
+}
+
 /// Il driver può non aver ancora notato la fine del servizio precedente.
 fn open_port(interface: &Interface) -> Result<Port, Problem> {
     let end = nova_rt::now() + Duration::from_secs(1);
@@ -110,6 +128,7 @@ pub(crate) struct Network {
     stack: Stack,
     connections: Vec<Connection>,
     lookups: Vec<Lookup>,
+    listeners: Vec<Listener>,
     /// Segnalato da tutti i client: sapere quale non serve, perché le connessioni sono poche.
     wake: Event,
     buffer: Box<[u8; CHUNK]>,
@@ -137,18 +156,23 @@ impl Network {
             stack,
             connections: Vec::new(),
             lookups: Vec::new(),
+            listeners: Vec::new(),
             wake: Event::new()?,
             buffer: Box::new([0; CHUNK]),
             next_client: 0,
         })
     }
 
-    pub(crate) fn objects(&self) -> [&Handle; 3] {
-        [
+    pub(crate) fn objects(&self) -> impl Iterator<Item = &Handle> {
+        let fixed = [
             &self.interface.channel().0,
             self.card.port.event(),
             &self.wake.0,
-        ]
+        ];
+        let listeners = self.listeners.iter();
+        fixed
+            .into_iter()
+            .chain(listeners.map(|listener| &listener.channel.0))
     }
 
     pub(crate) fn next_work(&mut self) -> Option<Duration> {
@@ -169,6 +193,7 @@ impl Network {
         let now = nova_rt::now();
         self.stack.poll(now, &mut self.card);
         self.answer_lookups();
+        self.accept();
         let mut index = 0;
         while index < self.connections.len() {
             let connection = &mut self.connections[index];
@@ -214,23 +239,79 @@ impl Network {
         }
     }
 
-    pub(crate) fn add_client(&mut self) -> Client {
-        let client = Client(self.next_client);
+    /// Consegna le connessioni arrivate, finché il client ne può avere altre. Le altre attendono.
+    fn accept(&mut self) {
+        for mut listener in mem::take(&mut self.listeners) {
+            // Il client non invia messaggi: conta solo la chiusura del canale.
+            let state = listener.channel.receive(&mut [], Some(Duration::ZERO));
+            if state.err() != Some(CallError::TimedOut) {
+                self.stack.stop(listener.inner);
+                continue;
+            }
+            while self.has_room(listener.client)
+                && let Some((inner, _)) = self.stack.accept(&mut listener.inner)
+            {
+                self.deliver(&listener, inner);
+            }
+            self.listeners.push(listener);
+        }
+    }
+
+    /// Senza risorse la connessione si interrompe, e l'altra parte lo viene a sapere.
+    fn deliver(&mut self, listener: &Listener, inner: Inner) {
+        let addresses = self.stack.addresses(&inner);
+        let (Some(addresses), Ok((side, handles))) = (addresses, Connection::share(&self.wake))
+        else {
+            self.stack.abort(inner);
+            return;
+        };
+        let addresses = addresses.map(encode_address);
+        let mut message = Message {
+            protocol: PROTOCOL,
+            kind: reply::ACCEPTED,
+            data: addresses.as_flattened(),
+            handles,
+        };
+        let sent = listener.channel.send(&mut message, Some(Duration::ZERO));
+        if sent.is_ok() {
+            let connection = Connection::new(listener.client, inner, side);
+            self.connections.push(connection);
+        } else {
+            self.stack.abort(inner);
+        }
+    }
+
+    pub(crate) fn add_client(&mut self, can_listen: bool) -> Client {
+        let number = self.next_client;
         self.next_client += 1;
-        client
+        Client { number, can_listen }
+    }
+
+    /// Vero se il client può avere un'altra connessione.
+    fn has_room(&self, client: u64) -> bool {
+        let connections = self.connections.iter();
+        let own = connections.filter(|connection| connection.client == client);
+        self.connections.len() < MAX_CONNECTIONS && own.count() < MAX_PER_CLIENT
     }
 
     /// Chiude le connessioni del client, dopo aver inviato i dati rimasti, e ne annulla le traduzioni.
     pub(crate) fn remove_client(&mut self, client: &Client) {
         let connections = self.connections.iter_mut();
-        for connection in connections.filter(|connection| connection.client == client.0) {
+        for connection in connections.filter(|connection| connection.client == client.number) {
             connection.abandon();
         }
         for lookup in mem::take(&mut self.lookups) {
-            if lookup.client == client.0 {
+            if lookup.client == client.number {
                 self.stack.cancel(lookup.query);
             } else {
                 self.lookups.push(lookup);
+            }
+        }
+        for listener in mem::take(&mut self.listeners) {
+            if listener.client == client.number {
+                self.stack.stop(listener.inner);
+            } else {
+                self.listeners.push(listener);
             }
         }
         // Le attese del ciclo principale non segnalano questa modifica.
@@ -271,9 +352,20 @@ impl Network {
                 }
                 Err(refusal) => refusal,
             },
-            Some(Question::Share) => {
+            Some(Question::Listen(port)) => match self.listen(client, port) {
+                Ok((channel, port)) => {
+                    buffer[..2].copy_from_slice(&port.to_le_bytes());
+                    return Reply {
+                        length: 2,
+                        handles: [Some(channel.0), None, None, None],
+                        ..Reply::new(reply::LISTENING)
+                    };
+                }
+                Err(refusal) => refusal,
+            },
+            Some(Question::Share { can_listen }) => {
                 return Reply {
-                    share: Some(self.add_client()),
+                    share: Some(self.add_client(can_listen && client.can_listen)),
                     ..Reply::new(reply::SHARED)
                 };
             }
@@ -298,7 +390,7 @@ impl Network {
     /// Restituisce il canale su cui il programma riceverà l'esito.
     fn resolve(&mut self, client: &Client, name: &str) -> Result<Channel, Refusal> {
         let lookups = self.lookups.iter();
-        let own = lookups.filter(|lookup| lookup.client == client.0);
+        let own = lookups.filter(|lookup| lookup.client == client.number);
         if self.lookups.len() >= MAX_LOOKUPS || own.count() >= MAX_LOOKUPS_PER_CLIENT {
             return Err(Refusal::Full);
         }
@@ -309,11 +401,36 @@ impl Network {
             _ => Refusal::Name,
         })?;
         self.lookups.push(Lookup {
-            client: client.0,
+            client: client.number,
             query,
             channel,
         });
         Ok(far)
+    }
+
+    /// Restituisce il canale da cui il programma riceverà le connessioni e la porta.
+    fn listen(&mut self, client: &Client, port: u16) -> Result<(Channel, u16), Refusal> {
+        if !client.can_listen {
+            return Err(Refusal::Denied);
+        }
+        let listeners = self.listeners.iter();
+        let own = listeners.filter(|listener| listener.client == client.number);
+        if self.listeners.len() >= MAX_LISTENERS || own.count() >= MAX_LISTENERS_PER_CLIENT {
+            return Err(Refusal::Full);
+        }
+        let [channel, far] = Channel::pair().map_err(|_| Refusal::Full)?;
+        let inner = self.stack.listen(port).map_err(|refusal| match refusal {
+            StackRefusal::InUse => Refusal::InUse,
+            StackRefusal::Full => Refusal::Full,
+            _ => Refusal::Address,
+        })?;
+        let port = self.stack.listening_number(&inner);
+        self.listeners.push(Listener {
+            client: client.number,
+            inner,
+            channel,
+        });
+        Ok((far, port))
     }
 
     /// Restituisce ciò che si consegna al programma e l'indirizzo locale.
@@ -322,9 +439,7 @@ impl Network {
         client: &Client,
         remote: SocketAddrV4,
     ) -> Result<(Resources, SocketAddrV4), Refusal> {
-        let connections = self.connections.iter();
-        let own = connections.filter(|connection| connection.client == client.0);
-        if self.connections.len() >= MAX_CONNECTIONS || own.count() >= MAX_PER_CLIENT {
+        if !self.has_room(client.number) {
             return Err(Refusal::Full);
         }
         let inner = self
@@ -338,7 +453,7 @@ impl Network {
         let local = self.stack.addresses(&inner).map(|[local, _]| local);
         match (Connection::share(&self.wake), local) {
             (Ok((shared, handles)), Some(local)) => {
-                let connection = Connection::new(client.0, inner, shared);
+                let connection = Connection::new(client.number, inner, shared);
                 self.connections.push(connection);
                 Ok((handles, local))
             }

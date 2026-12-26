@@ -168,7 +168,7 @@ impl Remote for Network {
     }
 
     fn send(&self, (): &()) -> Result<(), Problem> {
-        Ok(self.request_share(NOW)?)
+        Ok(self.request_share(true, NOW)?)
     }
 
     fn receive(&self) -> Result<Self, Problem> {
