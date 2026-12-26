@@ -18,6 +18,7 @@ nova-audit-log = { path = "../nova-audit-log" }
 nova-identity-protocol = { path = "../nova-identity-protocol" }
 nova-program = { path = "../../userland/nova-program" }
 nova-rt = { path = "../../userland/nova-rt" }
+nova-secrets-client = { path = "../nova-secrets-client" }
 nova-service = { path = "../nova-service" }
 zeroize = { version = "1.9.2", default-features = false }
 

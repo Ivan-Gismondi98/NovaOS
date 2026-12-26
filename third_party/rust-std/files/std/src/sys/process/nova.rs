@@ -22,7 +22,7 @@ use crate::sys::pal::{Folder, call_error, environment, file_error};
 use crate::sys::pipe::Pipe;
 use crate::sys::unsupported;
 use crate::time::Duration;
-use crate::{env, fmt, fs, io};
+use crate::{env, fmt, fs, io, mem};
 
 /// Pagine concesse a ogni programma avviato, sottratte a questo finché non termina.
 const PAGES: u64 = 2048;
@@ -44,6 +44,7 @@ pub struct Command {
     stderr: Option<Stdio>,
     /// Cartelle concesse al posto di quelle di questo programma.
     folders: Option<Vec<GrantedFolder>>,
+    services: Vec<(OsString, Handle)>,
 }
 
 struct GrantedFolder {
@@ -77,6 +78,7 @@ impl Command {
             stdout: None,
             stderr: None,
             folders: None,
+            services: Vec::new(),
         }
     }
 
@@ -90,6 +92,10 @@ impl Command {
 
     pub fn no_folders(&mut self) {
         self.folders.get_or_insert_default();
+    }
+
+    pub fn service(&mut self, name: &str, handle: u64) {
+        self.services.extend(Handle::from_raw(handle).map(|handle| (name.into(), handle)));
     }
 
     pub fn arg(&mut self, arg: &OsStr) {
@@ -150,6 +156,7 @@ impl Command {
         let null = Stdio::Null;
         let default_input = if needs_stdin { &default } else { &null };
         let environment = environment();
+        let services = mem::take(&mut self.services);
 
         let program = Program::from_file(&self.read_program()?).map_err(call_error)?;
         let directory = match &self.cwd {
@@ -202,6 +209,9 @@ impl Command {
             }
             for (path, handle) in folders {
                 accept(send(Kind::Folder, path.as_os_str(), Some(handle)))?;
+            }
+            for (name, handle) in services {
+                accept(send(Kind::Service, &name, Some(handle)))?;
             }
             accept(send(Kind::Directory, directory.as_os_str(), None))?;
             for (kind, handle) in

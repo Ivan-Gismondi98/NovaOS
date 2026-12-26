@@ -19,6 +19,7 @@ pub(crate) fn run(documents: &str) {
         "/utenti",
         "/permessi",
         "/identita",
+        "/segreti",
     ] {
         denied(path);
     }
@@ -31,6 +32,8 @@ pub(crate) fn run(documents: &str) {
         .map(|entry| entry.unwrap().file_name())
         .collect();
     folders.sort();
+
+    crate::secrets::check_application(!fs::exists("/dati/proprio.txt").unwrap());
 
     // La propria cartella non contiene altro che ciò che vi ha scritto lei.
     for entry in fs::read_dir("/dati").unwrap() {

@@ -10,5 +10,8 @@ publish.workspace = true
 [dependencies]
 nova-permissions = { path = "../../services/nova-permissions" }
 
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-secrets-client = { path = "../../services/nova-secrets-client" }
+
 [lints]
 workspace = true

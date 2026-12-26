@@ -2,20 +2,30 @@
 
 use std::fs;
 use std::io;
+use std::mem;
 use std::os::nova::CommandExt;
 use std::path::Path;
 use std::process::Command;
 
 use nova_permissions::{Resource, Resources};
+use nova_secrets_client::Secrets;
 
 use crate::application::{Application, PROGRAM};
 
 /// Prepara l'avvio. `home` è la cartella personale dell'utente e `allowed` ciò che il servizio dei
 /// permessi ha concesso.
 ///
+/// `secrets` è il canale verso i segreti di questa sola applicazione, che non richiede un permesso: vi
+/// trova soltanto ciò che vi ha messo lei. L'applicazione lo riceve come servizio `segreti`.
+///
 /// L'applicazione vede `/dati`, una cartella soltanto sua, e `/documenti` se concessi. Non riceve altre
-/// cartelle, né i canali di chi la avvia, né le sue variabili.
-pub fn command(application: &Application, home: &Path, allowed: Resources) -> io::Result<Command> {
+/// cartelle, né altri canali di chi la avvia, né le sue variabili.
+pub fn command(
+    application: &Application,
+    home: &Path,
+    allowed: Resources,
+    secrets: Option<Secrets>,
+) -> io::Result<Command> {
     let private = home
         .join("applicazioni")
         .join(application.profile.name())
@@ -28,6 +38,12 @@ pub fn command(application: &Application, home: &Path, allowed: Resources) -> io
         let documents = home.join("documenti");
         fs::create_dir_all(&documents)?;
         command.folder("/documenti", documents, can_change);
+    }
+    if let Some(secrets) = secrets {
+        let handle = secrets.0.0;
+        command.service(nova_secrets_client::SERVICE, handle.raw());
+        // Ora appartiene al comando.
+        mem::forget(handle);
     }
     Ok(command)
 }

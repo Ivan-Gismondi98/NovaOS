@@ -35,6 +35,11 @@ pub trait CommandExt {
     /// Non concede cartelle, tranne quelle indicate con [`Self::folder`].
     #[stable(feature = "nova_services", since = "1.100.0")]
     fn no_folders(&mut self) -> &mut process::Command;
+
+    /// Consegna al programma un canale verso un servizio, che troverà con [`take_service`]. `handle` è
+    /// il numero di un handle, che da ora appartiene al comando; zero si ignora. Vale per un solo avvio.
+    #[stable(feature = "nova_services", since = "1.100.0")]
+    fn service(&mut self, name: &str, handle: u64) -> &mut process::Command;
 }
 
 #[stable(feature = "nova_services", since = "1.100.0")]
@@ -51,6 +56,11 @@ impl CommandExt for process::Command {
 
     fn no_folders(&mut self) -> &mut process::Command {
         self.as_inner_mut().no_folders();
+        self
+    }
+
+    fn service(&mut self, name: &str, handle: u64) -> &mut process::Command {
+        self.as_inner_mut().service(name, handle);
         self
     }
 }

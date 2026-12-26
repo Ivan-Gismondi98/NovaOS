@@ -5,6 +5,8 @@
 #[cfg(target_os = "nova")]
 mod application;
 #[cfg(target_os = "nova")]
+mod secrets;
+#[cfg(target_os = "nova")]
 mod session;
 
 #[cfg(target_os = "nova")]

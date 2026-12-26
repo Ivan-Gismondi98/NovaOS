@@ -5,10 +5,12 @@ use core::fmt;
 
 use argon2::{Algorithm, Argon2, Block, Params, Version};
 use nova_identity_protocol::{MAX_PASSWORD, MIN_PASSWORD};
+use zeroize::Zeroizing;
 
 /// Byte casuali che rendono diverse due password uguali.
 pub const SALT: usize = 16;
 const HASH: usize = 32;
+const KEY: usize = 32;
 /// KiB di memoria e passaggi: il minimo consigliato da OWASP per Argon2id con un solo thread.
 const MEMORY: u32 = 19 << 10;
 const PASSES: u32 = 2;
@@ -23,6 +25,9 @@ pub enum PasswordError {
     /// La memoria è esaurita.
     Memory,
 }
+
+/// Chiave che si ottiene solo con la password giusta. Non viene mai salvata.
+pub type UserKey = Zeroizing<[u8; KEY]>;
 
 /// Risultato da cui non si può ricavare la password. I costi restano con lui: si potranno aumentare
 /// senza perdere quelle esistenti.
@@ -41,8 +46,8 @@ impl fmt::Debug for Password {
 }
 
 impl Password {
-    /// `salt` deve essere casuale e diverso ogni volta.
-    pub fn new(user: &str, text: &str, salt: [u8; SALT]) -> Result<Self, PasswordError> {
+    /// Password nuova e chiave che ne deriva. `salt` deve essere casuale e diverso ogni volta.
+    pub fn new(user: &str, text: &str, salt: [u8; SALT]) -> Result<(Self, UserKey), PasswordError> {
         let is_suitable = text.len() <= MAX_PASSWORD
             && text.chars().count() >= MIN_PASSWORD
             && !text.eq_ignore_ascii_case(user);
@@ -57,13 +62,15 @@ impl Password {
         salt: [u8; SALT],
         memory: u32,
         passes: u32,
-    ) -> Result<Self, PasswordError> {
-        Ok(Self {
+    ) -> Result<(Self, UserKey), PasswordError> {
+        let (hash, key) = derive(text, &salt, memory, passes)?;
+        let password = Self {
             memory,
             passes,
             salt,
-            hash: derive(text, &salt, memory, passes)?,
-        })
+            hash,
+        };
+        Ok((password, key))
     }
 
     /// Password che nessuno conosce: controllarla richiede lo stesso tempo di una vera.
@@ -77,11 +84,13 @@ impl Password {
         }
     }
 
-    pub fn verify(&self, text: &str) -> Result<bool, PasswordError> {
-        let hash = derive(text, &self.salt, self.memory, self.passes)?;
+    /// Chiave che deriva dalla password, o `None` se è sbagliata.
+    pub fn verify(&self, text: &str) -> Result<Option<UserKey>, PasswordError> {
+        let (hash, key) = derive(text, &self.salt, self.memory, self.passes)?;
         // Confronta sempre tutti i byte.
         let pairs = hash.iter().zip(&self.hash);
-        Ok(pairs.fold(0, |difference, (a, b)| difference | (a ^ b)) == 0)
+        let difference = pairs.fold(0, |difference, (a, b)| difference | (a ^ b));
+        Ok((difference == 0).then_some(key))
     }
 
     pub(crate) fn parse(text: &str) -> Option<Self> {
@@ -116,21 +125,33 @@ impl fmt::Display for Password {
     }
 }
 
-fn derive(text: &str, salt: &[u8], memory: u32, passes: u32) -> Result<[u8; HASH], PasswordError> {
+/// Risultato da salvare e chiave. Sono le due metà dello stesso calcolo, che termina con BLAKE2b:
+/// dalla prima non si può ricavare la seconda.
+fn derive(
+    text: &str,
+    salt: &[u8],
+    memory: u32,
+    passes: u32,
+) -> Result<([u8; HASH], UserKey), PasswordError> {
     // Le regole di `parse` escludono parametri non validi: resta la memoria.
     let error = |_| PasswordError::Memory;
-    let parameters = Params::new(memory, passes, 1, Some(HASH)).map_err(error)?;
+    let parameters = Params::new(memory, passes, 1, Some(HASH + KEY)).map_err(error)?;
     let count = parameters.block_count();
     let mut blocks: Vec<Block> = Vec::new();
     blocks
         .try_reserve_exact(count)
         .map_err(|_| PasswordError::Memory)?;
     blocks.resize(count, Block::default());
-    let mut hash = [0; HASH];
+    let mut output = Zeroizing::new([0; HASH + KEY]);
     Argon2::new(Algorithm::Argon2id, Version::V0x13, parameters)
-        .hash_password_into_with_memory(text.as_bytes(), salt, &mut hash, &mut blocks)
+        .hash_password_into_with_memory(text.as_bytes(), salt, &mut *output, &mut blocks)
         .map_err(error)?;
-    Ok(hash)
+    let mut hash = [0; HASH];
+    let mut key = UserKey::default();
+    let (first, second) = output.split_at(HASH);
+    hash.copy_from_slice(first);
+    key.copy_from_slice(second);
+    Ok((hash, key))
 }
 
 fn write_hex(formatter: &mut fmt::Formatter<'_>, data: &[u8]) -> fmt::Result {
@@ -164,22 +185,26 @@ mod tests {
 
     #[test]
     fn results_match_the_reference() {
-        // Dalle prove dell'implementazione di riferimento di Argon2, versione 1.3.
-        let expected = "09316115d5cf24ed5a15a31a3ba326e5cf32edc24702987c02b6566f61913cf7";
-        let hash = derive("password", b"somesalt", 1 << 16, 2).unwrap();
-        assert_eq!(from_hex(expected), Some(hash));
+        // Calcolati con l'implementazione di riferimento di Argon2, versione 1.3, tramite
+        // `argon2-cffi`: 64 byte, gli stessi parametri delle sue prove.
+        let first = "c6d3bda8dd53fe77af559d28367a8cb4b27316029fc92d9d32963aa83ed6940a";
+        let second = "910e61e65e2c02e89a7dce4d8b1d8eed084dd8e96ecbda674bc0ec5892b04136";
+        let (hash, key) = derive("password", b"somesalt", 1 << 16, 2).unwrap();
+        assert_eq!(from_hex(first), Some(hash));
+        assert_eq!(from_hex(second), Some(*key));
     }
 
     #[test]
     fn only_the_right_password_is_accepted() {
-        let password = Password::new("mario", "corretta è questa", [1; SALT]).unwrap();
-        assert_eq!(password.verify("corretta è questa"), Ok(true));
+        let (password, key) = Password::new("mario", "corretta è questa", [1; SALT]).unwrap();
+        assert_eq!(password.verify("corretta è questa"), Ok(Some(key.clone())));
         for wrong in ["", "corretta è quest", "Corretta è questa"] {
-            assert_eq!(password.verify(wrong), Ok(false));
+            assert_eq!(password.verify(wrong), Ok(None));
         }
-        assert_eq!(Password::unknown().verify("corretta è questa"), Ok(false));
-        let other = Password::new("mario", "corretta è questa", [2; SALT]).unwrap();
+        assert_eq!(Password::unknown().verify("corretta è questa"), Ok(None));
+        let (other, other_key) = Password::new("mario", "corretta è questa", [2; SALT]).unwrap();
         assert_ne!(password.hash, other.hash);
+        assert_ne!(key, other_key);
     }
 
     #[test]
@@ -194,7 +219,7 @@ mod tests {
 
     #[test]
     fn the_written_form_is_strict() {
-        let password = Password::with_cost("segreta", [0xa5; SALT], 8, 1).unwrap();
+        let (password, _) = Password::with_cost("segreta", [0xa5; SALT], 8, 1).unwrap();
         let text = password.to_string();
         assert!(text.starts_with("argon2id,8,1,a5a5"));
         assert!(!format!("{password:?}").contains("a5"));

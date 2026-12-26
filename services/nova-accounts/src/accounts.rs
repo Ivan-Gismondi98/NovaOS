@@ -344,7 +344,7 @@ mod tests {
     use super::*;
 
     fn password() -> Password {
-        Password::with_cost("segreta", [1; 16], 8, 1).unwrap()
+        Password::with_cost("segreta", [1; 16], 8, 1).unwrap().0
     }
 
     fn family() -> Accounts {

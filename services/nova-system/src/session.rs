@@ -26,7 +26,7 @@ pub(crate) struct Launch<'a> {
     pub(crate) pages: u64,
     /// Cartella personale, che vede come `/dati`.
     pub(crate) home: Option<Channel>,
-    pub(crate) services: [Option<(&'a str, Channel)>; 2],
+    pub(crate) services: [Option<(&'a str, Channel)>; 3],
 }
 
 /// Programma letto dal disco: quello di accesso o la sessione di un utente.

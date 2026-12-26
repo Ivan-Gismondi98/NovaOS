@@ -18,6 +18,7 @@ nova-identity-client = { path = "../../services/nova-identity-client" }
 nova-launcher = { path = "../nova-launcher" }
 nova-permissions-client = { path = "../../services/nova-permissions-client" }
 nova-rt = { path = "../nova-rt" }
+nova-secrets-client = { path = "../../services/nova-secrets-client" }
 nova-supervision = { path = "../../services/nova-supervision" }
 
 [lints]

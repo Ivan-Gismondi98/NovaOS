@@ -1,0 +1,21 @@
+[package]
+name = "nova-secrets-client"
+description = "Accesso al servizio dei segreti per i programmi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nova-secrets-protocol = { path = "../nova-secrets-protocol" }
+nova-rt = { path = "../../userland/nova-rt" }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+
+[lints]
+workspace = true

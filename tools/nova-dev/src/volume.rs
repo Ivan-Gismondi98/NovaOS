@@ -123,6 +123,10 @@ pub(crate) fn create_permissions(
         find(programs, "prova-permessi")?,
         application.join("programma"),
     )?;
+    // Il primo utente trova un file che nessuna password può aprire.
+    let secrets = content_path(directory).join("segreti");
+    fs::create_dir_all(&secrets)?;
+    fs::write(secrets.join("1000.txt"), "nova-segreti 1\nchiave 00\n")?;
     create_with_test(directory, programs, "prova-permessi")
 }
 
@@ -153,6 +157,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         ("registro", "nova-audit"),
         ("identita", "nova-identity"),
         ("permessi", "nova-permission-engine"),
+        ("segreti", "nova-secrets-service"),
     ] {
         let service = content.join("servizi").join(name);
         fs::create_dir_all(&service)?;
@@ -299,6 +304,7 @@ pub(crate) fn check_identity(directory: &Path) -> Result<(), Error> {
         ("identita account-creato sconosciuto vietata", 4),
         ("identita account-eliminato mario fallita", 1),
         ("identita account-eliminato temporaneo riuscita", 1),
+        ("segreti segreti-eliminati utente-1003 riuscita", 1),
         ("identita amministrazione mario fallita", 1),
         ("identita amministrazione mario riuscita", 1),
         ("identita amministrazione anna vietata", 1),
@@ -333,6 +339,7 @@ pub(crate) fn check_permissions(directory: &Path) -> Result<(), Error> {
     }
     let choices = b"nova-permessi 1\n1000 standard editor schermo nega\n";
     expect_file(&volume, "/permessi/scelte.txt", choices)?;
+    check_secrets(&volume)?;
     let operations = read_operations(&volume)?;
     let found: Vec<&str> = operations
         .iter()
@@ -348,6 +355,14 @@ pub(crate) fn check_permissions(directory: &Path) -> Result<(), Error> {
     ];
     if found != expected {
         return Err(format!("scelte registrate inattese: {found:#?}").into());
+    }
+    for expected in [
+        "segreti segreti-illeggibili utente-1000 fallita",
+        "segreti segreti-eliminati utente-1000 riuscita",
+    ] {
+        if !operations.iter().any(|operation| operation == expected) {
+            return Err(format!("operazione assente: {expected}").into());
+        }
     }
     Ok(())
 }
@@ -392,6 +407,22 @@ fn extract(directory: &Path) -> Result<PathBuf, Error> {
     fs::write(&volume, &data[VOLUME.start as usize..VOLUME.end as usize])?;
     image::execute(Command::new("e2fsck").arg("-fn").arg(&volume))?;
     Ok(volume)
+}
+
+/// I segreti di `nova-permissions-test` sono sul disco, ma non si leggono in alcun suo punto.
+fn check_secrets(volume: &Path) -> Result<(), Error> {
+    let content = read_file(volume, "/segreti/1000.txt")?;
+    if !content.starts_with(b"nova-segreti 1\n") {
+        return Err("file dei segreti assente o inatteso".into());
+    }
+    let data = fs::read(volume)?;
+    for first in [0, 3] {
+        let text: Vec<u8> = (0..24).map(|i| b'a' + (first + i * 7) % 26).collect();
+        if data.windows(text.len()).any(|window| window == text) {
+            return Err("un segreto si legge nel disco".into());
+        }
+    }
+    Ok(())
 }
 
 /// Un file atteso vuoto può anche non esistere.
