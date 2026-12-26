@@ -136,6 +136,7 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::UseVolumes => succeed(|| volumes::use_volumes(handle)),
         Behavior::FaultyStorage => volumes::fail_at_first_client(handle),
         Behavior::UsePrograms => succeed(|| programs::use_programs(handle)),
+        Behavior::DrawInterface => succeed(|| programs::draw_interface(handle)),
         Behavior::UseThreads => succeed(threads::use_threads),
         Behavior::EndWithThreads => threads::end(argument),
         Behavior::SpinThreads => threads::spin(argument),

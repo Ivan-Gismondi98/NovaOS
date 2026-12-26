@@ -183,3 +183,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0050](0050-finestre.md) | Finestre e protocollo del servizio grafico | Scelte principali approvate, dettagli proposti |
 | [0052](0052-registri-vettoriali.md) | Registri vettoriali nei programmi | Approvata per delega, da rivedere |
 | [0054](0054-memoria-condivisa-grande.md) | Memoria condivisa grande | Approvata per delega, da rivedere |
+| [0058](0058-disegno-su-nova-os.md) | Disegno dell'interfaccia su NOVA OS | Librerie approvate, dettagli proposti |

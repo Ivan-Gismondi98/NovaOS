@@ -236,6 +236,11 @@ impl Desktop {
         })
     }
 
+    /// Testo nell'avviso in basso.
+    pub fn show_message(&mut self, message: &str) {
+        self.message = Some(message.into());
+    }
+
     pub fn theme(&self) -> &ResolvedTheme {
         self.manager.current()
     }
