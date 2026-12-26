@@ -9,13 +9,15 @@ Il sistema avvia il servizio se il computer ha una scheda con un driver; altrime
 1. Il servizio dichiara `dispositivo = rete` e riceve dal programma iniziale il canale verso il driver.
 2. Ogni sessione riceve un canale verso il servizio.
 3. Un'applicazione con il [permesso](../services/permessi.md) `rete` ne riceve uno proprio. **Le altre non hanno alcun modo di raggiungere la rete.** I motivi sono nella decisione [0036](../decisions/0036-permesso-di-rete.md).
+4. Con il permesso `connessioni-in-ingresso` può anche farsi raggiungere da altri computer. Per tutte le altre il traffico in ingresso è bloccato: decisione [0039](../decisions/0039-connessioni-in-ingresso.md).
 
 ## Come funziona
 
 | Passaggio | Da che cosa passa |
 |---|---|
-| Configurazione della rete, richiesta di una connessione, di un nome o di un canale per un altro programma | Messaggi, `network/nova-net-protocol` |
+| Configurazione della rete, richiesta di una connessione, di un nome, di una porta in ascolto o di un canale per un altro programma | Messaggi, `network/nova-net-protocol` |
 | Indirizzi di un nome | Un canale per ogni domanda, che riceve un solo messaggio |
+| Connessioni in arrivo | Un canale per ogni porta, con un messaggio per connessione; chiudendolo si smette di ascoltare |
 | Dati di una connessione | Memoria condivisa: 32 KiB per direzione, più lo stato scritto dal servizio e le richieste scritte dal programma |
 | Avvisi al servizio | Un evento, lo stesso per tutti i programmi |
 | Avvisi al programma | Messaggi vuoti su un canale, che si chiude quando il servizio lascia la connessione o si interrompe |
@@ -25,7 +27,7 @@ Chi scrive segnala solo se la fila era vuota, chi legge solo se era piena: negli
 ## Regole
 
 - **Ciò che un programma scrive nella memoria condivisa non è affidabile.** Un valore impossibile chiude la sua connessione, e nient'altro.
-- Al massimo 8 connessioni per programma e 16 in tutto; 4 nomi alla volta per programma e 8 in tutto.
+- Al massimo 8 connessioni per programma e 16 in tutto; 4 nomi alla volta e 4 porte in ascolto per programma, 8 in tutto. Raggiunto il limite, chi si collega attende o viene rifiutato.
 - Una connessione lasciata dal programma invia i dati rimasti e poi si chiude, entro 60 secondi. Lo stesso accade quando il programma termina.
 - Una connessione si chiude insieme al `Network` che l'ha aperta.
 - Se il driver si ferma o non segue il protocollo il servizio termina con un errore, perché il gestore lo riavvii. Le connessioni aperte si perdono e i programmi lo vengono a sapere.
@@ -45,7 +47,7 @@ Scenario `permessi`: la stessa applicazione usa la rete, con la libreria standar
 
 ## Limiti
 
-- Solo connessioni TCP in uscita: mancano quelle in ingresso, UDP e IPv6.
+- Solo connessioni TCP: mancano UDP e IPv6.
 - Il permesso vale per qualsiasi indirizzo: mancano un firewall e regole più precise.
 - Se il servizio si interrompe, le applicazioni già avviate devono ripartire per usare di nuovo la rete.
 - Un programma non può collegarsi a un altro dello stesso computer (`localhost`).

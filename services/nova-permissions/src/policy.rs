@@ -47,6 +47,7 @@ pub enum Resource {
     DocumentChanges,
     /// Dischi e chiavette collegati al computer.
     RemovableStorage,
+    /// Collegarsi ad altri computer.
     Network,
     Microphone,
     Camera,
@@ -63,10 +64,12 @@ pub enum Resource {
     Notifications,
     /// Restare in esecuzione senza finestre, o avviarsi da sola.
     Background,
+    /// Farsi raggiungere da altri computer. Serve anche [`Self::Network`].
+    Listening,
 }
 
 impl Resource {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Documents,
         Self::DocumentChanges,
         Self::RemovableStorage,
@@ -81,6 +84,7 @@ impl Resource {
         Self::Credentials,
         Self::Notifications,
         Self::Background,
+        Self::Listening,
     ];
 
     #[must_use]
@@ -106,6 +110,7 @@ impl Resource {
             Self::Credentials => "credenziali",
             Self::Notifications => "notifiche",
             Self::Background => "secondo-piano",
+            Self::Listening => "connessioni-in-ingresso",
         }
     }
 
@@ -201,7 +206,8 @@ pub fn rule(profile: Profile, resource: Resource) -> Rule {
             | Resource::Microphone
             | Resource::Camera
             | Resource::Clipboard
-            | Resource::Location,
+            | Resource::Location
+            | Resource::Listening,
             Profile::System | Profile::Standard,
         ) => Rule::Ask,
 
@@ -216,7 +222,8 @@ pub fn rule(profile: Profile, resource: Resource) -> Rule {
             | Resource::Microphone
             | Resource::Camera
             | Resource::Clipboard
-            | Resource::Location,
+            | Resource::Location
+            | Resource::Listening,
             Profile::Restricted,
         ) => Rule::AskEachSession,
 
@@ -263,7 +270,7 @@ mod tests {
     }
 
     #[test]
-    fn personal_resources_always_need_the_user() {
+    fn sensitive_resources_always_need_the_user() {
         for resource in [
             Resource::Documents,
             Resource::DocumentChanges,
@@ -273,6 +280,7 @@ mod tests {
             Resource::Clipboard,
             Resource::Location,
             Resource::Credentials,
+            Resource::Listening,
         ] {
             for profile in Profile::ALL {
                 assert_ne!(rule(profile, resource), Rule::Automatic, "{resource:?}");
@@ -287,7 +295,7 @@ mod tests {
             assert_eq!(Resource::from_byte(index as u8), Some(resource));
             assert_eq!(Resource::from_name(resource.name()), Some(resource));
         }
-        assert_eq!(Resource::from_byte(14), None);
+        assert_eq!(Resource::from_byte(15), None);
         assert_eq!(Resource::from_name("Rete"), None);
         for profile in Profile::ALL {
             assert_eq!(Profile::from_byte(profile as u8), Some(profile));
@@ -300,8 +308,8 @@ mod tests {
     fn sets_refuse_unknown_resources() {
         let all: Resources = Resource::ALL.into_iter().collect();
         assert_eq!(Resources::from_bits(all.bits()), Some(all));
-        assert_eq!(all.iter().count(), 14);
-        assert_eq!(Resources::from_bits(1 << 14), None);
+        assert_eq!(all.iter().count(), 15);
+        assert_eq!(Resources::from_bits(1 << 15), None);
         assert_eq!(Resources::from_bits(u32::MAX), None);
         assert!(Resources::default().is_empty());
     }

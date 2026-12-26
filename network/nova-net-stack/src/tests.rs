@@ -424,7 +424,11 @@ fn wrong_destinations_and_too_many_connections_are_refused() {
     }
     let broadcast = SocketAddrV4::new(Ipv4Addr::BROADCAST, 80);
     assert_eq!(stack.connect(broadcast).err(), Some(Refusal::Address));
-    assert_eq!(stack.listen(0).err(), Some(Refusal::Address));
+    let listener = stack.listen(0).unwrap();
+    let number = stack.listening_number(&listener);
+    assert!(number >= 49152);
+    assert_eq!(stack.listen(number).err(), Some(Refusal::InUse));
+    stack.stop(listener);
     let refusal = (0..1000).find_map(|_| stack.connect(ECHO).err());
     assert_eq!(refusal, Some(Refusal::Full));
 }

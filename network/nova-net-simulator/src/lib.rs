@@ -1,10 +1,11 @@
 //! Rete simulata per le prove: un router che assegna gli indirizzi, traduce i nomi e rimanda indietro ciò
-//! che riceve alla porta 7, con TCP e UDP. Le altre porte rifiutano le connessioni, gli altri indirizzi
-//! non rispondono.
+//! che riceve alla porta 7, con TCP e UDP. Alla porta 9 fa da ponte: si collega a sua volta a chi glielo
+//! chiede. Le altre porte rifiutano le connessioni, gli altri indirizzi non rispondono.
 //!
 //! Funziona solo su Linux e non è in contatto con reti vere. **Non è adatto a reti vere**: si interrompe
 //! davanti a messaggi errati, che nelle prove indicano un difetto.
 
+mod bridge;
 mod names;
 
 use std::collections::VecDeque;
@@ -19,12 +20,16 @@ use smoltcp::wire::{
     DhcpMessageType, DhcpPacket, DhcpRepr, EthernetAddress, IpAddress, IpCidr, IpEndpoint,
 };
 
+use bridge::Bridge;
 pub use names::{ADDRESSES, ALIAS, MANY, MISSING, SILENT};
 
 /// Durata di un indirizzo, in secondi.
 pub const LEASE: u32 = 600;
 /// Porta dell'eco.
 pub const ECHO: u16 = 7;
+/// Porta del ponte. I primi due byte indicano, prima il più basso, una porta di chi si collega: il router
+/// vi apre una connessione e trasferisce i dati tra le due, in entrambe le direzioni.
+pub const BRIDGE: u16 = 9;
 const MASK: Ipv4Addr = Ipv4Addr::new(255, 255, 255, 0);
 /// Intestazione e contenuto di un pacchetto Ethernet.
 const MAX_PACKET: usize = 1514;
@@ -87,6 +92,7 @@ pub struct Router {
     names: SocketHandle,
     message_echo: SocketHandle,
     echoes: Vec<SocketHandle>,
+    bridge: Bridge,
     /// Indirizzo e router da assegnare, per prove con valori errati.
     pub forced: Option<Ipv4Addr>,
     pub forced_router: Option<Ipv4Addr>,
@@ -126,6 +132,7 @@ impl Router {
         let echoes = (0..ECHOES)
             .map(|_| sockets.add(tcp::Socket::new(buffer(), buffer())))
             .collect();
+        let bridge = Bridge::new(&mut sockets);
         Self {
             address,
             wire,
@@ -135,6 +142,7 @@ impl Router {
             names,
             message_echo,
             echoes,
+            bridge,
             forced: None,
             forced_router: None,
             acknowledged: 0,
@@ -153,6 +161,7 @@ impl Router {
         while self.assign() {}
         self.answer_names();
         self.echo();
+        self.bridge.poll(&mut self.interface, &mut self.sockets);
         self.interface.poll(now, &mut self.wire, &mut self.sockets);
         std::mem::take(&mut self.wire.outgoing)
     }

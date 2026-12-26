@@ -213,7 +213,7 @@ fn fill(service: &Running, network: &Network) {
     let full = Some(Error::Refused(Refusal::Full));
     let other = Network(service.connect());
     // Un canale ottenuto da un altro client ha limiti propri.
-    let third = done(network.share());
+    let third = done(network.share(false));
     let mut own: [Stream; PER_CLIENT] = core::array::from_fn(|_| open_when_possible(network));
     assert!(network.connect(ECHO, Some(TIMEOUT)).err() == full);
     let mut others: [Stream; TOTAL - PER_CLIENT] =
@@ -251,7 +251,7 @@ fn misbehave(service: &Running) {
         (0, &[][..]),
         (1, &[0]),
         (2, &[0; 5]),
-        (3, &[0]),
+        (3, &[2]),
         (9, &[1; 40]),
     ] {
         assert!(

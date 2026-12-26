@@ -370,11 +370,13 @@ impl Stack {
         Ok(Connection(self.sockets.add(socket)))
     }
 
-    /// Accetta connessioni alla porta indicata.
+    /// Accetta connessioni alla porta indicata; con zero la sceglie il sistema.
     pub fn listen(&mut self, port: u16) -> Result<Listener, Refusal> {
-        if port == 0 {
-            return Err(Refusal::Address);
-        }
+        let port = if port == 0 {
+            self.choose_port(Self::is_tcp_port_used)?
+        } else {
+            port
+        };
         // Le connessioni precedenti, che possono restare per un po', non impediscono di ripartire.
         if self.listening.contains(&port) {
             return Err(Refusal::InUse);
@@ -390,6 +392,12 @@ impl Stack {
         // Riesce sempre: la porta non è zero e la connessione è nuova.
         let _ = socket.listen(port);
         self.sockets.add(socket)
+    }
+
+    /// Numero di una porta in ascolto.
+    #[must_use]
+    pub fn listening_number(&self, listener: &Listener) -> u16 {
+        listener.port
     }
 
     /// Restituisce una connessione arrivata alla porta e il suo mittente, se c'è.

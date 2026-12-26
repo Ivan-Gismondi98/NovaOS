@@ -1,9 +1,9 @@
 //! Connessioni TCP tramite il servizio di rete, che il programma raggiunge solo se chi lo ha avviato
 //! gli ha consegnato il canale.
 //!
-//! Mancano ancora le connessioni in ingresso, UDP e IPv6.
+//! Mancano ancora UDP e IPv6.
 
-use nova_net_client::{Addresses, Connection, Error, Network, Refusal, SERVICE};
+use nova_net_client::{Addresses, Connection, Error, Listener, Network, Refusal, SERVICE};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle};
 
@@ -55,6 +55,15 @@ fn describe_refusal(error: Error) -> io::Error {
         Error::Refused(Refusal::Full) => {
             io::const_error!(ErrorKind::QuotaExceeded, "too many open connections or lookups")
         }
+        Error::Refused(Refusal::Denied) => {
+            io::const_error!(
+                ErrorKind::PermissionDenied,
+                "this program may not accept connections",
+            )
+        }
+        Error::Refused(Refusal::InUse) => {
+            io::const_error!(ErrorKind::AddrInUse, "the port is already in use")
+        }
         Error::Refused(Refusal::Name) => {
             io::const_error!(ErrorKind::InvalidInput, "invalid host name")
         }
@@ -100,6 +109,22 @@ struct Shared {
 }
 
 impl Shared {
+    fn new(connection: Connection, channel: Channel, remote: SocketAddrV4) -> Self {
+        Self {
+            local: connection.local(),
+            connection: Mutex::new(connection),
+            channel,
+            turns: Mutex::default(),
+            turn_ended: Condvar::new(),
+            remote,
+            timeouts: Mutex::new([None; 2]),
+            is_nonblocking: AtomicBool::new(false),
+            is_prompt: AtomicBool::new(false),
+            is_read_closed: AtomicBool::new(false),
+            is_write_closed: AtomicBool::new(false),
+        }
+    }
+
     /// Ripete `action` a ogni novità finché non restituisce un valore. Più thread possono attendere
     /// insieme: uno solo riceve dal canale e poi avvisa gli altri, che riprovano.
     fn wait<T>(
@@ -162,9 +187,7 @@ impl Shared {
             self.timeouts.lock().unwrap()[direction]
         };
         self.wait(timeout, action).map_err(|error| match error {
-            Error::TimedOut if is_nonblocking => {
-                io::const_error!(ErrorKind::WouldBlock, "the operation would block")
-            }
+            Error::TimedOut if is_nonblocking => would_block(),
             error => describe(error, closed()),
         })
     }
@@ -192,6 +215,10 @@ impl Shared {
 const READ: usize = 0;
 const WRITE: usize = 1;
 
+fn would_block() -> io::Error {
+    io::const_error!(ErrorKind::WouldBlock, "the operation would block")
+}
+
 fn reset() -> io::Error {
     io::const_error!(ErrorKind::ConnectionReset, "the connection was closed by the other end")
 }
@@ -215,19 +242,7 @@ impl TcpStream {
             ));
         };
         let (connection, channel) = ask(|network| network.begin(remote))?;
-        let shared = Shared {
-            local: connection.local(),
-            connection: Mutex::new(connection),
-            channel,
-            turns: Mutex::default(),
-            turn_ended: Condvar::new(),
-            remote,
-            timeouts: Mutex::new([None; 2]),
-            is_nonblocking: AtomicBool::new(false),
-            is_prompt: AtomicBool::new(false),
-            is_read_closed: AtomicBool::new(false),
-            is_write_closed: AtomicBool::new(false),
-        };
+        let shared = Shared::new(connection, channel, remote);
         let timeout = Some(timeout.min(CONNECT_LIMIT));
         shared.wait(timeout, |connection| Ok(connection.is_ready()?.then_some(()))).map_err(
             |error| {
@@ -373,55 +388,91 @@ impl fmt::Debug for TcpStream {
     }
 }
 
-/// Le connessioni in ingresso non sono ancora disponibili.
-pub struct TcpListener(!);
+#[derive(Clone)]
+pub struct TcpListener(Arc<Listening>);
+
+struct Listening {
+    listener: Listener,
+    local: SocketAddrV4,
+    is_nonblocking: Atomic<bool>,
+}
 
 impl TcpListener {
-    pub fn bind<A: ToSocketAddrs>(_: A) -> io::Result<TcpListener> {
-        unsupported()
+    pub fn bind<A: ToSocketAddrs>(addr: A) -> io::Result<TcpListener> {
+        each_addr(addr, |addr| {
+            let local = check_local(addr)?;
+            let listener = ask(|network| network.listen(local.port()))?;
+            Ok(Self(Arc::new(Listening {
+                local: SocketAddrV4::new(*local.ip(), listener.port()),
+                listener,
+                is_nonblocking: AtomicBool::new(false),
+            })))
+        })
     }
 
     pub fn socket_addr(&self) -> io::Result<SocketAddr> {
-        self.0
+        Ok(SocketAddr::V4(self.0.local))
     }
 
     pub fn accept(&self) -> io::Result<(TcpStream, SocketAddr)> {
-        self.0
+        let is_nonblocking = self.0.is_nonblocking.load(Ordering::Relaxed);
+        let timeout = is_nonblocking.then_some(Duration::ZERO);
+        let accepted = self.0.listener.accept(timeout).map_err(|error| match error {
+            Error::TimedOut => would_block(),
+            _ => describe(error, reset()),
+        })?;
+        let shared = Shared::new(accepted.connection, accepted.channel, accepted.remote);
+        Ok((TcpStream(Arc::new(shared)), SocketAddr::V4(accepted.remote)))
     }
 
     pub fn duplicate(&self) -> io::Result<TcpListener> {
-        self.0
+        Ok(self.clone())
     }
 
     pub fn set_ttl(&self, _: u32) -> io::Result<()> {
-        self.0
+        unsupported()
     }
 
     pub fn ttl(&self) -> io::Result<u32> {
-        self.0
+        unsupported()
     }
 
     pub fn set_only_v6(&self, _: bool) -> io::Result<()> {
-        self.0
+        unsupported()
     }
 
     pub fn only_v6(&self) -> io::Result<bool> {
-        self.0
+        unsupported()
     }
 
     pub fn take_error(&self) -> io::Result<Option<io::Error>> {
-        self.0
+        Ok(None)
     }
 
-    pub fn set_nonblocking(&self, _: bool) -> io::Result<()> {
-        self.0
+    pub fn set_nonblocking(&self, nonblocking: bool) -> io::Result<()> {
+        self.0.is_nonblocking.store(nonblocking, Ordering::Relaxed);
+        Ok(())
     }
 }
 
 impl fmt::Debug for TcpListener {
-    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TcpListener").field("addr", &self.0.local).finish()
     }
+}
+
+/// Il servizio ascolta sempre su tutta la rete: l'indirizzo può essere quello del computer o `0.0.0.0`.
+fn check_local(addr: &SocketAddr) -> io::Result<SocketAddrV4> {
+    if let SocketAddr::V4(local) = *addr {
+        if local.ip().is_unspecified() {
+            return Ok(local);
+        }
+        let status = ask(|network| network.status())?;
+        if status.address.is_some_and(|(address, _)| address == *local.ip()) {
+            return Ok(local);
+        }
+    }
+    Err(io::const_error!(ErrorKind::AddrNotAvailable, "not an address of this computer"))
 }
 
 pub struct LookupHost {

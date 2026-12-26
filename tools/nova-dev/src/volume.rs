@@ -117,6 +117,7 @@ pub(crate) fn create_permissions(
                     permesso = documenti: Aprire i tuoi file\n\
                     permesso = modifica-documenti: Salvare i tuoi file\n\
                     permesso = rete: Controllare gli aggiornamenti\n\
+                    permesso = connessioni-in-ingresso: Ricevere file dagli altri tuoi computer\n\
                     permesso = schermo: Aggiungere immagini dello schermo\n\
                     permesso = notifiche: Avvisarti alla fine di una stampa\n";
     fs::write(application.join("applicazione.txt"), manifest)?;
@@ -351,8 +352,9 @@ pub(crate) fn check_permissions(directory: &Path) -> Result<(), Error> {
         .collect();
     let expected = [
         "consenti-documenti editor riuscita",
-        "consenti-modifica-documenti editor riuscita",
         "consenti-rete editor riuscita",
+        "consenti-modifica-documenti editor riuscita",
+        "consenti-connessioni-in-ingresso editor riuscita",
         "consenti-schermo editor vietata",
         "nega-schermo editor riuscita",
         "consenti-credenziali editor vietata",

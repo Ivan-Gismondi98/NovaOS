@@ -1,7 +1,7 @@
 //! Rete di un'applicazione, usata soltanto con `std::net`.
 
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpStream, ToSocketAddrs};
+use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpListener, TcpStream, ToSocketAddrs};
 use std::os::nova::take_service;
 use std::sync::mpsc;
 use std::thread;
@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 /// tools/nova-dev, `network.rs`: vanno cambiati insieme.
 const ROUTER: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 2);
 const ECHO: SocketAddrV4 = SocketAddrV4::new(ROUTER, 7);
+/// Porta del router che si collega a sua volta a chi glielo chiede.
+const BRIDGE: SocketAddrV4 = SocketAddrV4::new(ROUTER, 9);
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// Byte scambiati da due thread: più di quanti ne contengano le file.
 const LENGTH: usize = 200_000;
@@ -32,14 +34,20 @@ pub(crate) fn check() {
     ends();
     refusals();
     names();
+    let error = TcpListener::bind("0.0.0.0:0").unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     println!("Rete usata da un'applicazione con il permesso");
 }
 
 /// Il sistema può essere partito da poco, e non avere ancora un indirizzo.
 fn connect() -> TcpStream {
+    connect_to(ECHO)
+}
+
+fn connect_to(remote: SocketAddrV4) -> TcpStream {
     let start = Instant::now();
     loop {
-        match TcpStream::connect(ECHO) {
+        match TcpStream::connect(remote) {
             Err(error) if error.kind() == ErrorKind::NetworkUnreachable => {
                 assert!(start.elapsed() < TIMEOUT, "indirizzo non assegnato");
                 thread::sleep(Duration::from_millis(10));
@@ -202,4 +210,69 @@ fn names() {
         assert_eq!(addresses, [ECHO.into()]);
     }
     assert!(!silent.is_finished(), "risposta inattesa");
+}
+
+/// Chiede al router di collegarsi alla porta indicata. Ciò che si scrive arriva da lì, e viceversa.
+fn call_back(port: u16) -> TcpStream {
+    let mut stream = connect_to(BRIDGE);
+    stream.write_all(&port.to_le_bytes()).unwrap();
+    stream
+}
+
+pub(crate) fn check_listening() {
+    // Attende anche l'indirizzo, se serve.
+    drop(connect());
+    let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 8080)).unwrap();
+    assert_eq!(listener.local_addr().unwrap().port(), 8080);
+    let error = TcpListener::bind((Ipv4Addr::new(10, 0, 2, 0x56), 8080)).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::AddrInUse);
+    for address in ["127.0.0.1:0", "10.0.2.2:0", "[::]:0"] {
+        let error = TcpListener::bind(address).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::AddrNotAvailable, "{address}");
+    }
+    listener.set_nonblocking(true).unwrap();
+    let error = listener.accept().unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::WouldBlock);
+    listener.set_nonblocking(false).unwrap();
+
+    // Un piccolo server: un thread per ogni connessione, che risponde in maiuscolo.
+    const VISITS: usize = 3;
+    let server = thread::spawn(move || {
+        for _ in 0..VISITS {
+            let (mut stream, remote) = listener.accept().unwrap();
+            assert_eq!(remote.ip(), ROUTER);
+            assert_eq!(stream.local_addr().unwrap().port(), 8080);
+            assert_eq!(stream.peer_addr().unwrap(), remote);
+            stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+            thread::spawn(move || {
+                let mut text = String::new();
+                stream.read_to_string(&mut text).unwrap();
+                stream.write_all(text.to_uppercase().as_bytes()).unwrap();
+            });
+        }
+        listener
+    });
+    let mut visitors = [0, 1, 2].map(|_| call_back(8080));
+    for (index, visitor) in visitors.iter_mut().enumerate() {
+        write!(visitor, "visita {index}").unwrap();
+        visitor.shutdown(Shutdown::Write).unwrap();
+    }
+    for (index, visitor) in visitors.iter_mut().enumerate() {
+        let mut text = String::new();
+        visitor.read_to_string(&mut text).unwrap();
+        assert_eq!(text, format!("VISITA {index}"));
+    }
+
+    // Una porta chiusa rifiuta, e si può riaprire subito.
+    drop(server.join().unwrap());
+    let refused = call_back(8080).read(&mut [0; 8]).unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::ConnectionReset);
+    let listener = TcpListener::bind("0.0.0.0:8080").unwrap();
+    let mut visitor = call_back(8080);
+    let (mut stream, _) = listener.accept().unwrap();
+    stream.write_all(b"di nuovo").unwrap();
+    let mut data = [0; 8];
+    visitor.read_exact(&mut data).unwrap();
+    assert_eq!(&data, b"di nuovo");
+    println!("Connessioni in ingresso accettate con il permesso");
 }
