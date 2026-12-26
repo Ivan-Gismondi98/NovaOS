@@ -2,8 +2,8 @@
 //!
 //! Oggi installa la gestione delle eccezioni, riceve i dati di avvio, li controlla, ne scrive un
 //! riepilogo sulla seriale, mostra il logo, prende il controllo di memoria, interrupt, timer e
-//! processori ed esegue thread propri. Sa avviare programmi isolati e concedere loro i dispositivi
-//! PCI, ma oggi lo fa solo nelle prove: non gestisce ancora i file.
+//! processori ed esegue thread propri. Poi avvia il programma iniziale e gli affida i dispositivi: tutto
+//! il resto del sistema è fatto di programmi isolati.
 
 #![no_std]
 #![no_main]
@@ -29,6 +29,7 @@ mod pipe;
 mod process;
 mod processors;
 mod sync;
+mod system;
 mod tests;
 mod threads;
 mod time;
@@ -36,6 +37,7 @@ mod wait;
 
 use alloc::boxed::Box;
 
+use nova_abi::Outcome;
 use nova_boot_protocol::RawBootInfo;
 use nova_hal::Exception;
 use nova_scheduler::{Affinity, Class};
@@ -87,12 +89,21 @@ fn kernel_main() -> ! {
 /// Continua l'avvio in un thread, che a differenza del codice iniziale può attendere.
 fn first_thread(raw: &RawBootInfo) {
     // Già accettati da `kernel_main`.
-    if let Ok(info) = raw.validate()
-        && let Some(name) = tests::requested(&info)
-    {
+    let Ok(info) = raw.validate() else {
+        return;
+    };
+    if let Some(name) = tests::requested(&info) {
         tests::run(name, &info);
     }
-    println!("Nessun'altra attività: il kernel resta in attesa.");
+    let Some(system) = system::start(&info) else {
+        println!("Programma iniziale assente: il kernel resta in attesa.");
+        return;
+    };
+    match system.wait() {
+        // Lo spegnimento non c'è ancora.
+        Outcome::Exited(0) => println!("Si può spegnere il computer."),
+        outcome => panic!("programma iniziale interrotto: {outcome:?}"),
+    }
 }
 
 fn on_exception(exception: &Exception) {

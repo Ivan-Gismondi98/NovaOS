@@ -51,6 +51,8 @@ pub(crate) enum Devices {
     Volume,
     /// Come [`Self::Volume`], usato tramite il gestore dei volumi.
     Volumes,
+    /// Come [`Self::Volume`], usato dal sistema completo, avviato dal suo programma iniziale.
+    System,
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
     Programs,
 }
@@ -568,6 +570,30 @@ pub(crate) const ALL: &[Scenario] = &[
             "Chiusura di un volume provata",
             "Disco perso e ritrovato",
             "Servizi interrotti provati",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "sistema",
+        description: "sistema completo, avviato dal disco, che riparte dopo un'interruzione",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::System,
+        modern_cpu: false,
+        processors: 4,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Fermo un componente: dispositivi",
+            "Sistema interrotto: ",
+            "Fermo un componente: volumi",
+            "Sistema interrotto: ",
+            "Fermo un componente: sessione",
+            "Sistema interrotto: ",
+            "Sistema avviato",
+            "Sessione avviata, numero ",
+            "Sessione terminata",
+            "Sistema chiuso",
             KERNEL_FINISHED,
         ],
     },

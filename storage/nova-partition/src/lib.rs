@@ -41,6 +41,23 @@ impl Guid {
         }
         Self(bytes)
     }
+
+    /// Dalla forma testuale, con lettere maiuscole o minuscole.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut number = 0;
+        for (index, byte) in text.bytes().enumerate() {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                if byte != b'-' {
+                    return None;
+                }
+                continue;
+            }
+            let digit = char::from(byte).to_digit(16)?;
+            number = number << 4 | u128::from(digit);
+        }
+        (text.len() == 36).then(|| Self::new(number))
+    }
 }
 
 /// Tipo delle partizioni con un filesystem Linux, come ext4.

@@ -1,0 +1,25 @@
+[package]
+name = "nova-system"
+description = "Programma iniziale di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-system"
+test = false
+bench = false
+
+[dependencies]
+nova-disk-driver = { path = "../../drivers/nova-disk-driver" }
+nova-driver-manifest = { path = "../../drivers/nova-driver-manifest" }
+nova-partition = { path = "../../storage/nova-partition" }
+nova-program = { path = "../../userland/nova-program" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-supervision = { path = "../nova-supervision" }
+nova-volumes = { path = "../../storage/nova-volumes" }
+
+[lints]
+workspace = true

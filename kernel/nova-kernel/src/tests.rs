@@ -24,7 +24,7 @@ use crate::process::{self, Launch, Process};
 use crate::sync::{Mutex, Semaphore};
 use crate::threads::{self, Handle};
 use crate::wait::wait_for;
-use crate::{boot_data, boot_screen, heap, isolation, panic, time};
+use crate::{boot_data, boot_screen, heap, isolation, panic, system, time};
 
 #[path = "../../../userland/nova-test-program/src/behavior.rs"]
 mod behavior;
@@ -93,6 +93,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "file" => check_files(info, Behavior::UseFiles),
         "std" => check_files(info, Behavior::UsePrograms),
         "volumi" => check_volumes(info),
+        "sistema" => check_system(info),
         "iommu" => {
             check_boundary(info);
             check_devices(info);
@@ -1275,6 +1276,41 @@ fn check_volumes(info: &BootInfo<'_>) {
     .start();
     expect_success(&test, "gestore dei volumi");
     drop((near, test));
+    expect_no_objects();
+}
+
+/// Il sistema completo riparte quando un suo componente si interrompe, poi si chiude da solo.
+fn check_system(info: &BootInfo<'_>) {
+    let Some(system) = system::start(info) else {
+        panic!("programma iniziale assente");
+    };
+    let mut previous = Vec::new();
+    // Nell'ordine di avvio: gestore dei dispositivi, gestore dei volumi, sessione.
+    for (index, name) in ["dispositivi", "volumi", "sessione"]
+        .into_iter()
+        .enumerate()
+    {
+        let components = loop {
+            assert!(!system.has_ended(), "sistema terminato prima del previsto");
+            let components = process::children(&system);
+            let is_new = |process| !previous.iter().any(|old| Arc::ptr_eq(old, process));
+            if components.len() == 3 && components.iter().all(is_new) {
+                break components;
+            }
+            sleep(5);
+        };
+        // Di solito il sistema ha già finito di avviarsi. Deve riprendersi anche in caso contrario.
+        sleep(100);
+        println!("Fermo un componente: {name}");
+        components[index].kill();
+        previous = components;
+    }
+    let outcome = system.wait();
+    assert!(
+        outcome == ProgramOutcome::Exited(0),
+        "programma iniziale interrotto: {outcome:?}"
+    );
+    drop((system, previous));
     expect_no_objects();
 }
 

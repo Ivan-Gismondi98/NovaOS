@@ -25,6 +25,7 @@ members = [
     "kernel/nova-vtd",
     "services/nova-service-manager",
     "services/nova-supervision",
+    "services/nova-system",
     "storage/nova-file-protocol",
     "storage/nova-file-server",
     "storage/nova-filesystem",
@@ -36,6 +37,7 @@ members = [
     "tools/nova-dev",
     "userland/nova-program",
     "userland/nova-rt",
+    "userland/nova-session",
     "userland/nova-std-test",
     "userland/nova-test-program",
 ]

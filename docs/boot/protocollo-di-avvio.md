@@ -48,4 +48,6 @@ Il punto di ingresso passa subito allo stack del kernel e chiama codice Rust con
 
 ## Parametri riconosciuti
 
-`prova=<nome>` esegue una prova e chiude QEMU con il suo esito. I nomi sono quelli degli [scenari](../development/build-e-test.md#scenari). Le prove scrivono sulla porta usata da QEMU per chiudersi, quindi vanno usate solo lì. Senza parametri il kernel scrive i messaggi e resta in attesa.
+`prova=<nome>` esegue una prova e chiude QEMU con il suo esito. I nomi sono quelli degli [scenari](../development/build-e-test.md#scenari). Le prove scrivono sulla porta usata da QEMU per chiudersi, quindi vanno usate solo lì.
+
+`volume=<identificatore>` indica la partizione del sistema, letta dal [programma iniziale](../services/avvio-del-sistema.md). Quest'ultimo è il modulo di nome `sistema`: se manca, il kernel scrive i messaggi e resta in attesa.

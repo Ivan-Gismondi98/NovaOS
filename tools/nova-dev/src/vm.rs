@@ -57,7 +57,7 @@ pub(crate) fn boot(
     match scenario.devices {
         Devices::Disks => disk::create(&work_dir.0)?,
         Devices::Volume | Devices::Volumes => volume::create(&work_dir.0, &[])?,
-        Devices::Programs => {
+        Devices::Programs | Devices::System => {
             let programs = std_library::programs()?;
             volume::create(&work_dir.0, &programs)?;
         }
@@ -81,6 +81,7 @@ pub(crate) fn boot(
         Devices::Volume => volume::check(&work_dir.0)?,
         Devices::Volumes => volume::check_managed(&work_dir.0)?,
         Devices::Programs => volume::check_programs(&work_dir.0)?,
+        Devices::System => volume::check_system(&work_dir.0)?,
         _ => {}
     }
     Ok(format!(
@@ -252,7 +253,12 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     let mut add = |option: &str, value: String| args.extend([option.into(), value.into()]);
     if matches!(
         devices,
-        Devices::Isolated | Devices::Disks | Devices::Volume | Devices::Volumes | Devices::Programs
+        Devices::Isolated
+            | Devices::Disks
+            | Devices::Volume
+            | Devices::Volumes
+            | Devices::Programs
+            | Devices::System
     ) {
         // Va indicata prima dei dispositivi che controlla.
         add("-device", "intel-iommu,intremap=on".into());
@@ -274,7 +280,11 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 add("-device", format!("virtio-rng-pci,{options},bus={bus}"));
             }
         }
-        Devices::Disks | Devices::Volume | Devices::Volumes | Devices::Programs => {
+        Devices::Disks
+        | Devices::Volume
+        | Devices::Volumes
+        | Devices::Programs
+        | Devices::System => {
             let count = if devices == Devices::Disks {
                 disk::COUNT
             } else {
