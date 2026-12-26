@@ -10,14 +10,14 @@ use nova_package::SecretKey;
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 
 use crate::std_library::{self, copy_directory};
-use crate::{Error, cargo, disk, image, package, repository};
+use crate::{Error, cargo, disk, image, linux, package, repository};
 
 const MIB: u64 = 1 << 20;
-const DISK: u64 = 72 * MIB;
+const DISK: u64 = 104 * MIB;
 /// Partizione usata dalla prova.
-const VOLUME: std::ops::Range<u64> = MIB..65 * MIB;
+const VOLUME: std::ops::Range<u64> = MIB..97 * MIB;
 /// Partizione vicina, che non deve cambiare.
-const NEIGHBOR: std::ops::Range<u64> = 65 * MIB..66 * MIB;
+const NEIGHBOR: std::ops::Range<u64> = 97 * MIB..98 * MIB;
 /// Identificatore della partizione, nella forma scritta tra i parametri di avvio.
 pub(crate) const SYSTEM: &str = "00000000-0000-0000-0000-000000000001";
 const PATTERN: u8 = 0xa5;
@@ -240,6 +240,7 @@ pub(crate) fn create_applications(
         ("alterata", "1.0.0", "finire", ""),
         ("non-firmata", "1.0.0", "finire", ""),
         ("incompleta", "1.0.0", "finire", "richiede = motore 2.0.0\n"),
+        ("per-linux", "1.0.0", "finire", "ambiente = linux\n"),
     ] {
         let folder = content_path(directory)
             .join("programmi/applicazioni")
@@ -261,6 +262,12 @@ pub(crate) fn create_applications(
             fs::write(&program, content)?;
         }
     }
+    create_with_desktop(directory, programs)
+}
+
+/// La vera sessione, con la scrivania di prova.
+fn create_with_desktop(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let test = find(programs, "prova-pacchetti")?;
     add_services(directory)?;
     let session = find(programs, "sessione")?;
     create(
@@ -272,6 +279,117 @@ pub(crate) fn create_applications(
         ],
     )
 }
+
+/// Come [`create_applications`], con applicazioni per Linux: una con le librerie, una che le usa e una che
+/// offre una cartella già usata. `linux` contiene i programmi per Linux.
+pub(crate) fn create_linux_applications(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    linux: &[(&str, PathBuf)],
+) -> Result<(), Error> {
+    const NETWORK: &str = "permesso = rete: Provare la rete\n\
+                           permesso = rete-locale: Raggiungere il router\n\
+                           permesso = connessioni-in-ingresso: Rispondere ad altri programmi\n";
+    let needs = "richiede = libreria-c 2.39.0\n";
+    let libraries = [
+        ("ld-linux-x86-64.so.2", "lib64"),
+        ("libc.so.6", "lib/x86_64-linux-gnu"),
+        ("libgcc_s.so.1", "lib/x86_64-linux-gnu"),
+    ];
+    let test: [(&str, &str); 2] = [("dash", "bin"), ("prova-linux-dinamica", "usr/bin")];
+    for (name, version, rest, script, files) in [
+        ("libreria-c", "2.39.0", "", None, &libraries[..]),
+        (
+            "prova-linux",
+            "1.0.0",
+            &format!("{needs}{NETWORK}"),
+            Some(LINUX_SCRIPT),
+            &test,
+        ),
+        (
+            "attesa",
+            "1.0.0",
+            needs,
+            Some("#!/bin/dash\necho In attesa\nread nulla < /dev/zero\n"),
+            &test[..1],
+        ),
+        (
+            "doppia",
+            "1.0.0",
+            needs,
+            Some("#!/bin/dash\n"),
+            &[("dash", "bin"), ("libc.so.6", "lib")],
+        ),
+    ] {
+        let folder = content_path(directory)
+            .join("programmi/applicazioni")
+            .join(name);
+        for (file, target) in files {
+            let target = folder.join(nova_app_manifest::ROOT).join(target);
+            fs::create_dir_all(&target)?;
+            copy_program(find(linux, file)?, &target.join(file))?;
+        }
+        fs::create_dir_all(&folder)?;
+        let manifest = format!(
+            "identificativo = {name}\nnome = {name}\nversione = {version}\neditore = Prova\n\
+             ambiente = linux\n{rest}"
+        );
+        fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+        if let Some(script) = script {
+            fs::write(folder.join(nova_app_manifest::PROGRAM), script)?;
+        }
+        package::seal(&folder, &SecretKey::new(&[1; 32]))?;
+    }
+    add_translator(directory, find(linux, "linux")?)?;
+    create_with_desktop(directory, programs)
+}
+
+/// Come sopra, con una sola applicazione che contiene programmi di Ubuntu.
+pub(crate) fn create_linux_tools(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    translator: &Path,
+    script: &str,
+) -> Result<(), Error> {
+    let folder = content_path(directory).join("programmi/applicazioni/strumenti");
+    linux::copy_tools(&folder.join(nova_app_manifest::ROOT))?;
+    fs::write(folder.join(nova_app_manifest::PROGRAM), script)?;
+    let manifest = "identificativo = strumenti\nnome = Strumenti\nversione = 1.0.0\neditore = Prova\n\
+                    ambiente = linux\npermesso = rete: Provare la rete\n\
+                    permesso = connessioni-in-ingresso: Offrire pagine\n";
+    fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+    package::seal(&folder, &SecretKey::new(&[1; 32]))?;
+    add_translator(directory, translator)?;
+    create_with_desktop(directory, programs)
+}
+
+fn add_translator(directory: &Path, translator: &Path) -> Result<(), Error> {
+    let folder = content_path(directory).join("programmi/compatibilita");
+    fs::create_dir_all(&folder)?;
+    fs::copy(translator, folder.join("linux"))?;
+    Ok(())
+}
+
+/// Al primo avvio la rete è negata, al secondo è concessa.
+const LINUX_SCRIPT: &str = r#"#!/bin/dash
+set -eu
+[ "$HOME $PWD $#" = "/dati /dati 0" ]
+for folder in /segreto /documenti /programmi/applicazioni /applicazione/nuovo /usr/nuovo; do
+    if mkdir "$folder" 2>/dev/null || [ -e "$folder" ]; then
+        echo "Accesso inatteso: $folder"
+        exit 1
+    fi
+done
+echo temporaneo > /tmp/prova.txt
+if [ -e avviata.txt ]; then
+    echo "Shell avviata: secondo avvio"
+    exec prova-linux-dinamica rete 10.0.2.2
+fi
+echo "Shell avviata: primo avvio"
+echo si > avviata.txt
+prova-linux-dinamica rete-negata
+exit 5
+"#;
 
 /// Cartella pubblicata dal server di prova.
 pub(crate) fn repository_path(directory: &Path) -> PathBuf {
@@ -719,6 +837,20 @@ pub(crate) fn check_applications(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
     let choices = b"nova-permessi 1\n1000 standard breve documenti consenti\n";
     expect_file(&volume, "/permessi/scelte.txt", choices)
+}
+
+/// Come [`check`], per ciò che hanno scritto le applicazioni per Linux.
+pub(crate) fn check_linux_applications(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let private = "/utenti/1000/applicazioni/standard/prova-linux";
+    for (path, expected) in [
+        ("avviata.txt", "si\n"),
+        ("tmp/prova.txt", "temporaneo\n"),
+        ("linux.txt", "scritto da un programma per Linux\n"),
+    ] {
+        expect_file(&volume, &format!("{private}/{path}"), expected.as_bytes())?;
+    }
+    Ok(())
 }
 
 /// Confronta senza tenere conto dell'ordine.

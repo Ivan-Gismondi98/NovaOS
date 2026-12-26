@@ -1,0 +1,45 @@
+# Programmi per Linux provati
+
+Programmi di Ubuntu 24.04, copiati senza modifiche in un [pacchetto](../apps/pacchetti.md#applicazioni-per-linux) di prova. Ognuno deve dare lo stesso risultato che dà su Ubuntu. Le prove sono semplici: dimostrano che il programma si avvia e svolge il compito indicato, non che funzioni ogni sua opzione.
+
+| Pacchetto di Ubuntu | Versione | Programmi | Compito provato | Esito |
+|---|---|---|---|---|
+| bash | 5.2.21 | `bash` | Calcoli, elenchi, funzioni, flussi, processi in secondo piano | Riuscito |
+| dash | 0.5.12 | `dash` | Script con cicli, funzioni e segnali | Riuscito |
+| mawk | 1.3.4 | `awk` | Somma di una colonna | Riuscito |
+| sed | 4.9 | `sed` | Sostituzioni | Riuscito |
+| grep | 3.11 | `grep` | Espressioni regolari | Riuscito |
+| coreutils | 9.4 | `base64`, `basename`, `cat`, `chmod`, `cp`, `cut`, `date`, `dirname`, `du`, `env`, `expr`, `head`, `ls`, `md5sum`, `mkdir`, `mktemp`, `mv`, `od`, `realpath`, `rm`, `rmdir`, `seq`, `sha256sum`, `sleep`, `sort`, `split`, `stat`, `tail`, `tee`, `touch`, `tr`, `uname`, `uniq`, `wc`, `yes` | Un uso comune di ciascuno | Riuscito |
+| diffutils | 3.10 | `cmp`, `diff` | File uguali e diversi | Riuscito |
+| findutils | 4.9.0 | `find`, `xargs` | Ricerca per nome e comando sui risultati | Riuscito |
+| gzip | 1.12 | `gzip` | Compressione e ritorno | Riuscito |
+| bzip2 | 1.0.8 | `bzip2` | Compressione e ritorno | Riuscito |
+| xz-utils | 5.4.5 | `xz` | Compressione e ritorno | Riuscito |
+| tar | 1.35 | `tar` | Archivio compresso ed estratto | Riuscito |
+| perl-base | 5.38.2 | `perl` | Un'espressione con elenchi | Riuscito |
+| git | 2.43.0 | `git` | Nuovo archivio, aggiunta, salvataggio e storia | Riuscito |
+| python3.12 | 3.12.3 | `python3.12` | JSON e server HTTP della libreria standard | Riuscito |
+| curl | 8.5.0 | `curl` | Pagina scaricata da `python3.12`, senza TLS | Riuscito |
+
+La libreria C è `glibc` 2.39. I programmi Rust di prova usano anche `musl`.
+
+## Che cosa non funziona
+
+| Programmi | Motivo |
+|---|---|
+| Con finestre, X11 o Wayland | Mancano le finestre |
+| Interattivi, come `vim`, `less` o una shell con il prompt | Manca un terminale |
+| Che dipendono da permessi e proprietari dei file | `chmod` riesce senza effetto, e i valori letti sono fittizi |
+| Che creano collegamenti, come `ln` | I volumi non li offrono |
+| Demoni che copiano sé stessi per ogni connessione | Le prese restano a un solo processo |
+| Che modificano un file tramite la memoria, come alcuni database | `mmap` condiviso in scrittura non disponibile |
+| Contenitori, driver, `strace` e `gdb` | Richiedono il kernel Linux |
+
+## Ripetere le prove
+
+```sh
+cargo nova run --scenario linux-comandi --timeout 120
+cargo nova run --scenario linux-strumenti --timeout 120
+```
+
+Le versioni sono quelle installate sul computer che esegue le prove. Gli script sono in `tools/nova-dev/src/linux/`, e si possono eseguire anche su Ubuntu.

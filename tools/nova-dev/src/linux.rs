@@ -1,47 +1,211 @@
 //! Programmi per Linux da eseguire su NOVA OS.
 
+use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use crate::{Error, cargo, image, volume};
 
 const TARGET: &str = "x86_64-unknown-linux-musl";
 
-/// Compila il programma di prova in due forme e vi aggiunge quello che esegue entrambe, già compilato con il
+/// Come il precedente, con la libreria C più comune, `glibc`, collegata in modo dinamico.
+const DYNAMIC_TARGET: &str = "x86_64-unknown-linux-gnu";
+/// Dove Ubuntu tiene le librerie, e quelle che servono ai programmi in Rust.
+const LIBRARIES: &str = "/lib/x86_64-linux-gnu";
+const NEEDED: [&str; 3] = ["ld-linux-x86-64.so.2", "libc.so.6", "libgcc_s.so.1"];
+
+/// Programmi di Ubuntu già presenti sul computer, che usano solo la libreria C: la shell e alcuni comandi.
+const SYSTEM_PROGRAMS: [&str; 5] = ["dash", "cat", "tr", "wc", "head"];
+
+/// Programmi di Ubuntu della matrice in `docs/compat/programmi-provati.md`, con il file che li prova.
+const TOOLS: [&str; 52] = [
+    "awk",
+    "base64",
+    "bash",
+    "basename",
+    "bzip2",
+    "cat",
+    "chmod",
+    "cmp",
+    "cp",
+    "curl",
+    "cut",
+    "date",
+    "dash",
+    "diff",
+    "dirname",
+    "du",
+    "env",
+    "expr",
+    "find",
+    "git",
+    "grep",
+    "gzip",
+    "head",
+    "ls",
+    "md5sum",
+    "mkdir",
+    "mktemp",
+    "mv",
+    "od",
+    "perl",
+    "python3.12",
+    "realpath",
+    "rm",
+    "rmdir",
+    "sed",
+    "seq",
+    "sha256sum",
+    "sleep",
+    "sort",
+    "split",
+    "stat",
+    "tail",
+    "tar",
+    "tee",
+    "touch",
+    "tr",
+    "uname",
+    "uniq",
+    "wc",
+    "xargs",
+    "xz",
+    "yes",
+];
+/// Elenca i sorgenti e i moduli compilati usati dalla prova.
+const PYTHON_FILES: &str = "
+import argparse, contextlib, encodings.idna, http.server, json, runpy, sys
+for module in list(sys.modules.values()):
+    if not module.__name__.startswith(('_ssl', 'ssl', 'sitecustomize')):
+        for name in ('__file__', '__cached__'):
+            path = getattr(module, name, None) or ''
+            if path.startswith('/usr/lib/python3.12/'):
+                print(path)
+";
+/// Prova i comandi di base.
+pub(crate) const COMMANDS: &str = concat!(
+    include_str!("linux/inizio.sh"),
+    include_str!("linux/comandi.sh"),
+    include_str!("linux/fine.sh"),
+);
+/// Prova compressione, linguaggi, versioni dei file e rete.
+pub(crate) const TOOLKIT: &str = concat!(
+    include_str!("linux/inizio.sh"),
+    include_str!("linux/strumenti.sh"),
+    include_str!("linux/fine.sh"),
+);
+
+/// Copia nella radice `root` di un'applicazione i programmi di Ubuntu da provare, con le loro librerie.
+pub(crate) fn copy_tools(root: &Path) -> Result<(), Error> {
+    let programs = root.join("usr/bin");
+    let libraries = root.join("lib/x86_64-linux-gnu");
+    let loader = root.join("lib64");
+    let shell = root.join("bin");
+    for folder in [&programs, &libraries, &loader, &shell] {
+        fs::create_dir_all(folder)?;
+    }
+    fs::copy("/usr/bin/dash", shell.join("sh"))?;
+    fs::copy(Path::new(LIBRARIES).join(NEEDED[0]), loader.join(NEEDED[0]))?;
+    let mut sources: Vec<PathBuf> = Vec::new();
+    for tool in TOOLS {
+        let source = Path::new("/usr/bin").join(tool);
+        fs::copy(&source, programs.join(tool))
+            .map_err(|error| format!("{}: {error}", source.display()))?;
+        sources.push(source);
+    }
+    // Il disco è piccolo: Python stesso dice quali suoi file servono.
+    let output = Command::new("/usr/bin/python3.12")
+        .args(["-I", "-c", PYTHON_FILES])
+        .output()?;
+    let modules: Vec<PathBuf> = String::from_utf8(output.stdout)?
+        .lines()
+        .map(PathBuf::from)
+        .collect();
+    let is_library = |path: &&PathBuf| path.extension().is_some_and(|extension| extension == "so");
+    sources.extend(modules.iter().filter(is_library).cloned());
+    // I moduli compilati valgono solo se la data dei sorgenti non cambia: `cp` la conserva.
+    let folders = [
+        "/usr/lib/x86_64-linux-gnu/perl-base",
+        "/usr/lib/locale/C.utf8",
+    ]
+    .map(PathBuf::from);
+    image::execute(
+        Command::new("cp")
+            .args(["--archive", "--dereference", "--parents"])
+            .args(modules.iter().chain(&folders))
+            .arg(root),
+    )?;
+    let output = Command::new("ldd").args(&sources).output()?;
+    for line in String::from_utf8(output.stdout)?.lines() {
+        // `nome => percorso (indirizzo)`
+        let Some((name, rest)) = line.trim().split_once(" => ") else {
+            continue;
+        };
+        let path = rest.split(' ').next().unwrap_or_default();
+        let target = libraries.join(name);
+        if !target.exists() {
+            fs::copy(path, target).map_err(|error| format!("libreria {name}: {error}"))?;
+        }
+    }
+    Ok(())
+}
+
+fn target() -> Result<PathBuf, Error> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    Ok(root.join("target").canonicalize()?)
+}
+
+fn output() -> Result<PathBuf, Error> {
+    let output = target()?.join("nova/linux");
+    fs::create_dir_all(&output)?;
+    Ok(output)
+}
+
+/// Programma che esegue quelli per Linux, già compilato con il kernel.
+pub(crate) fn translator() -> Result<PathBuf, Error> {
+    let runtime = target()?.join("x86_64-unknown-none/debug/nova-linux-runtime");
+    let smaller = output()?.join("linux");
+    volume::copy_program(&runtime, &smaller)?;
+    Ok(smaller)
+}
+
+/// Compila il programma di prova in tre forme e vi aggiunge quello che le esegue, già compilato con il
 /// kernel. Un file di testo serve a provare il rifiuto. Restituisce nomi e percorsi.
 pub(crate) fn programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
-    let target = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target")
-        .canonicalize()?;
-    let runtime = target.join("x86_64-unknown-none/debug/nova-linux-runtime");
-    let output = target.join("nova/linux");
-    std::fs::create_dir_all(&output)?;
-    let smaller = output.join("linux");
-    volume::copy_program(&runtime, &smaller)?;
+    let output = output()?;
     let mut programs = vec![
-        ("linux", smaller),
+        ("linux", translator()?),
         (
             "testo",
             Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
         ),
     ];
+    for library in NEEDED {
+        programs.push((library, Path::new(LIBRARIES).join(library)));
+    }
+    for program in SYSTEM_PROGRAMS {
+        programs.push((program, Path::new("/usr/bin").join(program)));
+    }
     // Senza indirizzi fissi il programma si può caricare ovunque: è la forma predefinita di Rust.
-    for (name, model) in [("prova-linux", "pic"), ("prova-linux-fissa", "static")] {
-        let directory = output.join(model);
+    for (name, target, link, model) in [
+        ("prova-linux", TARGET, "+crt-static", "pic"),
+        ("prova-linux-fissa", TARGET, "+crt-static", "static"),
+        ("prova-linux-dinamica", DYNAMIC_TARGET, "-crt-static", "pic"),
+    ] {
+        let directory = output.join(name);
         image::execute(
             cargo::command()
                 .args(["build", "--release", "--locked", "--quiet"])
-                .args(["--package", "nova-linux-test", "--target", TARGET])
+                .args(["--package", "nova-linux-test", "--target", target])
                 .arg("--target-dir")
                 .arg(&directory)
                 .env_remove("CARGO_ENCODED_RUSTFLAGS")
                 .env(
                     "RUSTFLAGS",
-                    format!(
-                        "-Ctarget-feature=+crt-static -Crelocation-model={model} -Cstrip=symbols"
-                    ),
+                    format!("-Ctarget-feature={link} -Crelocation-model={model} -Cstrip=symbols"),
                 ),
         )?;
-        programs.push((name, directory.join(TARGET).join("release/nova-linux-test")));
+        programs.push((name, directory.join(target).join("release/nova-linux-test")));
     }
     Ok(programs)
 }

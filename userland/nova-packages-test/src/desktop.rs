@@ -2,10 +2,13 @@
 //! queste ultime.
 
 use std::os::nova::take_service;
+use std::path::Path;
 use std::time::Duration;
 use std::{fs, process, thread};
 
 use nova_app_client::{Applications, Ended, Error, Outcome, Refusal, Reply, Request, SERVICE};
+use nova_app_manifest::Platform;
+use nova_package_client::Packages;
 use nova_permissions::{Resource, Resources};
 use nova_rt::ipc::{Channel, Handle, wait};
 
@@ -30,6 +33,63 @@ pub(crate) fn run_application() {
     process::exit(CODE);
 }
 
+/// Applicazioni per Linux, che non sanno di trovarsi su NOVA OS.
+fn run_linux() {
+    let channel = |name| take_service(name).and_then(Handle::from_raw).map(Channel);
+    let packages = Packages(channel(nova_package_client::SERVICE).unwrap());
+    let installed: Vec<_> = (0..)
+        .map_while(|index| packages.get(index, TIMEOUT).unwrap())
+        .map(|application| (application.name, application.platform))
+        .collect();
+    if installed == [("strumenti".into(), Platform::Linux)] {
+        return run_linux_tools(Applications::new(channel(SERVICE).unwrap()));
+    }
+    let names = ["attesa", "doppia", "libreria-c", "prova-linux"];
+    assert_eq!(installed, names.map(|name| (name.into(), Platform::Linux)));
+    println!("Applicazioni per Linux riconosciute");
+
+    let mut applications = Applications::new(channel(SERVICE).unwrap());
+    check_refusal(applications.launch("doppia", TIMEOUT), Refusal::Application);
+
+    const NAME: &str = "prova-linux";
+    let id = applications.launch(NAME, TIMEOUT).unwrap();
+    let outcome = Outcome::Exited(5);
+    assert_eq!(next_ended(&mut applications), Ended { id, outcome });
+    allow(&mut applications, NAME, Resource::Network);
+    allow(&mut applications, NAME, Resource::LocalNetwork);
+    allow(&mut applications, NAME, Resource::Listening);
+    let id = applications.launch(NAME, TIMEOUT).unwrap();
+    let outcome = Outcome::Exited(0);
+    assert_eq!(next_ended(&mut applications), Ended { id, outcome });
+
+    let id = applications.launch("attesa", TIMEOUT).unwrap();
+    applications.perform(&Request::Stop(id), TIMEOUT).unwrap();
+    let outcome = Outcome::Interrupted;
+    assert_eq!(next_ended(&mut applications), Ended { id, outcome });
+    println!("Applicazione per Linux fermata");
+}
+
+/// Per questa sessione.
+fn allow(applications: &mut Applications, name: &str, resource: Resource) {
+    let choice = Request::Choose {
+        name,
+        resource,
+        is_allowed: true,
+        is_permanent: false,
+    };
+    applications.perform(&choice, TIMEOUT).unwrap();
+}
+
+fn run_linux_tools(mut applications: Applications) {
+    const NAME: &str = "strumenti";
+    allow(&mut applications, NAME, Resource::Network);
+    allow(&mut applications, NAME, Resource::Listening);
+    let id = applications.launch(NAME, TIMEOUT).unwrap();
+    // Decine di programmi, avviati uno dopo l'altro: il limite è quello dello scenario.
+    let outcome = Outcome::Exited(0);
+    assert_eq!(wait_ended(&mut applications, None), Ended { id, outcome });
+}
+
 fn set(resources: &[Resource]) -> Resources {
     resources.iter().copied().collect()
 }
@@ -41,15 +101,22 @@ fn check_refusal<T: std::fmt::Debug>(result: Result<T, Error>, expected: Refusal
 
 /// Attende la fine della prossima applicazione.
 fn next_ended(applications: &mut Applications) -> Ended {
+    wait_ended(applications, TIMEOUT)
+}
+
+fn wait_ended(applications: &mut Applications, timeout: Option<Duration>) -> Ended {
     loop {
         if let Some(ended) = applications.ended().unwrap() {
             return ended;
         }
-        wait(&[applications.handle()], TIMEOUT).unwrap();
+        wait(&[applications.handle()], timeout).unwrap();
     }
 }
 
 pub(crate) fn run() {
+    if Path::new("/programmi/compatibilita").exists() {
+        return run_linux();
+    }
     // Ciò che serve per avviare un'applicazione resta al gestore.
     for name in ["permessi", "segreti", "rete", "audio"] {
         assert!(take_service(name).is_none(), "servizio {name} ricevuto");
@@ -99,6 +166,9 @@ pub(crate) fn run() {
         check_refusal(applications.launch(name, TIMEOUT), refusal);
     }
     println!("Applicazioni alterate rifiutate");
+    let refused = applications.launch("per-linux", TIMEOUT);
+    check_refusal(refused, Refusal::Compatibility);
+    println!("Il sistema funziona senza il supporto per Linux");
 
     let first = applications.launch("lunga", TIMEOUT).unwrap();
     let second = applications.launch("lunga", TIMEOUT).unwrap();

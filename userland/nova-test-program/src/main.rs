@@ -139,8 +139,12 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::UseScreens => succeed(|| screen::use_screens(handle)),
         Behavior::UseSound => succeed(|| sound::use_sound(handle)),
         Behavior::PlaceMemory => {
-            placed::use_placed(argument);
-            nova_rt::exit(if argument == 0 { 0 } else { NOT_STOPPED });
+            match argument {
+                placed::COPY => services::copy_placed(handle),
+                _ => placed::use_placed(argument),
+            }
+            let must_return = matches!(argument, 0 | placed::CHECK_COPY | placed::COPY);
+            nova_rt::exit(if must_return { 0 } else { NOT_STOPPED });
         }
         Behavior::UseFiles => succeed(|| files::use_files(handle)),
         Behavior::UseVolumes => succeed(|| volumes::use_volumes(handle)),
@@ -148,6 +152,11 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::UsePrograms => succeed(|| programs::use_programs(handle)),
         Behavior::DrawInterface => succeed(|| programs::draw_interface(handle)),
         Behavior::RunLinux => succeed(|| programs::run_linux(handle)),
+        Behavior::RunLinuxSignals => succeed(|| programs::run_linux_signals(handle)),
+        Behavior::RunLinuxNetwork => succeed(|| programs::run_linux_network(handle)),
+        Behavior::RunLinuxShell => succeed(|| programs::run_linux_shell(handle)),
+        Behavior::RunLinuxDynamic => succeed(|| programs::run_linux_dynamic(handle)),
+        Behavior::RunLinuxThreads => succeed(|| programs::run_linux_threads(handle)),
         Behavior::UseThreads => succeed(threads::use_threads),
         Behavior::EndWithThreads => threads::end(argument),
         Behavior::SpinThreads => threads::spin(argument),

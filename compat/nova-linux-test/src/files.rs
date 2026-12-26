@@ -63,7 +63,7 @@ pub(crate) fn check() -> io::Result<()> {
     assert!(!fs::exists("lavoro/copia.txt")?);
     assert!(fs::metadata("lavoro/interna")?.is_dir());
     assert_eq!(names("lavoro")?, ["interna", "righe.txt", "uno.txt"]);
-    assert_eq!(names("/")?, ["dati", "programmi"]);
+    assert_eq!(names("/")?, ["dati", "lib", "lib64", "programmi"]);
     env::set_current_dir("lavoro")?;
     assert_eq!(fs::read_dir("..")?.count(), names("/dati")?.len());
     assert!(fs::exists("interna/copia.txt")?);
@@ -92,9 +92,14 @@ pub(crate) fn check() -> io::Result<()> {
 
     fs::remove_dir_all("lavoro")?;
     assert!(!fs::exists("lavoro")?);
-    fs::write("linux.txt", "scritto da un programma per Linux\n")?;
+    leave_mark()?;
     println!("File provati");
     Ok(())
+}
+
+/// File che `tools/nova-dev` cerca sul disco alla fine della prova.
+pub(crate) fn leave_mark() -> io::Result<()> {
+    fs::write("linux.txt", "scritto da un programma per Linux\n")
 }
 
 fn names(folder: &str) -> io::Result<Vec<String>> {

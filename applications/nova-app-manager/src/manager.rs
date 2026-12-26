@@ -8,6 +8,7 @@ use std::path::Path;
 use std::process::{Child, Command, ExitStatus};
 use std::time::Duration;
 
+use nova_app_manifest::Platform;
 use nova_app_protocol::{Ended, MAX_LENGTH, Outcome, PROTOCOL, Refusal, Reply, Request, SERVICE};
 use nova_audio_client::Audio;
 use nova_launcher::{Application, OpenError};
@@ -234,6 +235,10 @@ impl Manager {
             return Err(Refusal::Limit);
         }
         let application = Application::installed(name).map_err(open_error)?;
+        let is_linux = application.manifest.platform == Platform::Linux;
+        if is_linux && !nova_launcher::supports_linux() {
+            return Err(Refusal::Compatibility);
+        }
         let Channels {
             permissions,
             secrets,
@@ -286,7 +291,7 @@ fn open_error(error: OpenError) -> Refusal {
         OpenError::Name => Refusal::Request,
         OpenError::File(error) if error.kind() == io::ErrorKind::NotFound => Refusal::NotFound,
         OpenError::File(_) => Refusal::Unavailable,
-        OpenError::Manifest(_) | OpenError::Mismatch | OpenError::Requirement => {
+        OpenError::Manifest(_) | OpenError::Mismatch | OpenError::Requirement | OpenError::Root => {
             Refusal::Application
         }
         OpenError::Signature => Refusal::Signature,

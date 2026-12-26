@@ -157,7 +157,8 @@ pub enum Call {
     /// Aggiunge memoria azzerata a un indirizzo scelto dal programma, tra [`PLACED_START`] e
     /// [`PLACED_END`], dove non c'è già altra memoria. Solo per i processi avviati con
     /// [`StartHeader::CAN_PLACE`]. Argomenti: indirizzo e byte, multipli di una pagina, e permessi da
-    /// [`PlacedAccess`]. La toglie [`Call::Unmap`].
+    /// [`PlacedAccess`]. La toglie [`Call::Unmap`]. Ogni pagina si occupa al primo uso, che termina il
+    /// programma se ha finito le proprie.
     PlaceMemory = 40,
     /// Cambia i permessi di memoria ottenuta con [`Call::PlaceMemory`], conservandone il contenuto.
     /// Argomenti come sopra.

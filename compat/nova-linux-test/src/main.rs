@@ -4,7 +4,10 @@
 #![expect(clippy::unwrap_used, reason = "le prove devono fermarsi sui difetti")]
 
 mod files;
+mod network;
 mod processes;
+mod signals;
+mod threads;
 
 use std::collections::HashMap;
 use std::ffi::{c_int, c_long, c_void};
@@ -18,7 +21,6 @@ const PAGE: usize = 4096;
 
 /// Errori di Linux.
 const BAD_FILE: i32 = 9;
-const TRY_AGAIN: i32 = 11;
 const NO_MEMORY: i32 = 12;
 const ACCESS: i32 = 13;
 const FAULT: i32 = 14;
@@ -66,6 +68,30 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("figlio") => processes::act(&arguments[2..]).unwrap(),
+        Some("thread") => {
+            threads::check().unwrap();
+            files::leave_mark().unwrap();
+            // Il programma finisce anche se un thread è ancora attivo.
+            thread::spawn(|| thread::sleep(Duration::from_secs(600)));
+            ExitCode::from(9)
+        }
+        Some("segnali") => {
+            signals::check().unwrap();
+            println!("Segnali provati");
+            files::leave_mark().unwrap();
+            ExitCode::SUCCESS
+        }
+        Some("rete") => {
+            network::check(arguments.get(2).map(String::as_str)).unwrap();
+            files::leave_mark().unwrap();
+            ExitCode::SUCCESS
+        }
+        Some("rete-negata") => {
+            network::check_denied();
+            ExitCode::SUCCESS
+        }
+        Some("chiede") => network::act(&arguments[2]).unwrap(),
+        Some("riceve") => signals::act(&arguments[2..]).unwrap(),
         Some("codice") => ExitCode::from(7),
         Some("interrompi") => abort(),
         Some("accesso") => {
@@ -121,10 +147,6 @@ fn check_library() {
     let result = panic::catch_unwind(|| panic!("prova"));
     drop(panic::take_hook());
     assert!(result.is_err());
-
-    // Su NOVA OS mancano ancora: `musl` lo comunica così.
-    let error = thread::Builder::new().spawn(|| {}).unwrap_err();
-    assert_eq!(error.raw_os_error(), Some(TRY_AGAIN));
     println!("Libreria standard di Linux utilizzabile");
 }
 

@@ -113,6 +113,7 @@ fn first_thread(raw: &RawBootInfo) {
 fn on_exception(exception: &Exception) {
     if exception.is_from_user() {
         process::on_exception(exception);
+        return;
     }
     if exception.is_breakpoint() {
         println!("Eccezione: {exception}");

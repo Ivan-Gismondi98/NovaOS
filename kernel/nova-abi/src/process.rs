@@ -70,7 +70,7 @@ pub struct StartHeader {
     /// [`MAX_STACK_PAGES`].
     pub stack_pages: u32,
     /// Pagine a disposizione del processo e di quelli che avvierà, sottratte a chi lo avvia finché
-    /// non terminano tutti.
+    /// non terminano tutti, salvo [`Self::SHARE_PAGES`].
     pub pages: u64,
     /// Primi due argomenti del processo.
     pub arguments: [u64; 2],
@@ -80,7 +80,7 @@ pub struct StartHeader {
     pub threads: u32,
     pub processor: u32,
     pub priority: u32,
-    /// [`Self::CAN_PLACE`] o zero.
+    /// Unione di [`Self::CAN_PLACE`], [`Self::COPY_PLACED`] e [`Self::SHARE_PAGES`].
     pub flags: u32,
 }
 
@@ -89,6 +89,12 @@ impl StartHeader {
     /// Il processo può scegliere dove mettere la propria memoria e renderla eseguibile. Serve a chi esegue
     /// programmi di altri sistemi.
     pub const CAN_PLACE: u32 = 1;
+    /// Con [`Self::CAN_PLACE`]: il processo parte con una copia della memoria a indirizzi scelti di chi lo avvia,
+    /// che deve averla avuta permessa. Il programma avviato è comunque quello indicato.
+    pub const COPY_PLACED: u32 = 2;
+    /// Le pagine non si sottraggono in anticipo: quelle che il processo usa contano anche per chi lo avvia, che
+    /// può quindi restarne senza.
+    pub const SHARE_PAGES: u32 = 4;
 
     /// Contenuto della struttura in memoria.
     #[must_use]

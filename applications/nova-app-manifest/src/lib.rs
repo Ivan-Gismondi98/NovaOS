@@ -25,6 +25,8 @@ pub const FILE: &str = "applicazione.txt";
 pub const SEAL: &str = "applicazione.firma";
 /// File da eseguire, nella stessa cartella.
 pub const PROGRAM: &str = "programma";
+/// In un'applicazione per Linux, cartella che contiene quelle da mostrarle nella radice, per esempio `usr`.
+pub const ROOT: &str = "radice";
 /// Byte di un manifesto.
 pub const MAX_LENGTH: usize = 16 << 10;
 /// Altre applicazioni di cui una può avere bisogno.
@@ -47,8 +49,17 @@ pub struct Manifest {
     pub description: String,
     /// Versione minima di NOVA OS.
     pub system: Version,
+    pub platform: Platform,
     pub requirements: Vec<Requirement>,
     pub permissions: Vec<Permission>,
+}
+
+/// Sistema per cui è scritta l'applicazione.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Platform {
+    #[default]
+    Nova,
+    Linux,
 }
 
 /// Altra applicazione necessaria, in una versione compatibile con questa.
@@ -88,6 +99,7 @@ impl Manifest {
         let mut publisher = None;
         let mut description = None;
         let mut system = None;
+        let mut platform = None;
         let mut requirements: Vec<Requirement> = Vec::new();
         let mut permissions: Vec<Permission> = Vec::new();
         for (index, line) in text.lines().enumerate() {
@@ -123,6 +135,10 @@ impl Manifest {
                     let value = Version::parse(value).ok_or(error)?;
                     system.replace(value).is_some()
                 }
+                "ambiente" => {
+                    let value = (value == "linux").then_some(Platform::Linux);
+                    platform.replace(value.ok_or(error)?).is_some()
+                }
                 "richiede" => {
                     let new = requirement(value).ok_or(error)?;
                     if requirements.len() == MAX_REQUIREMENTS {
@@ -151,9 +167,18 @@ impl Manifest {
             publisher: publisher.ok_or(Error::Missing("editore"))?,
             description: description.unwrap_or_default(),
             system: system.unwrap_or_default(),
+            platform: platform.unwrap_or_default(),
             requirements,
             permissions,
         })
+    }
+
+    /// Può soddisfare una richiesta di `other`: è adatta la versione, e il sistema è lo stesso.
+    #[must_use]
+    pub fn satisfies(&self, other: &Self, required: &Requirement) -> bool {
+        self.name == required.name
+            && self.platform == other.platform
+            && self.version.satisfies(required.version)
     }
 
     /// Risorse richieste.
@@ -206,7 +231,7 @@ mod tests {
     fn a_manifest_describes_the_application() {
         let text = "# Editor\n\nidentificativo = editor\nnome=Editor di testo\r\n\
                     versione = 1.2.3\neditore = Anna & Figli\ndescrizione = Scrive = bene\n\
-                    sistema = 0.4.0\nrichiede = dizionari 2.0.1\n\
+                    sistema = 0.4.0\nambiente = linux\nrichiede = dizionari 2.0.1\n\
                     permesso = documenti: Aprire i tuoi file\n\
                     permesso=rete : Controllare: aggiornamenti\n";
         let manifest = Manifest::parse(text).unwrap();
@@ -221,6 +246,7 @@ mod tests {
             publisher: "Anna & Figli".into(),
             description: "Scrive = bene".into(),
             system: Version::parse("0.4.0").unwrap(),
+            platform: Platform::Linux,
             requirements: [Requirement {
                 name: "dizionari".into(),
                 version: Version::parse("2.0.1").unwrap(),
@@ -235,7 +261,24 @@ mod tests {
         assert_eq!(manifest, expected);
         let declared = [Resource::Network, Resource::Documents];
         assert_eq!(manifest.declared(), declared.into_iter().collect());
-        assert_eq!(Manifest::parse(BASE).unwrap().system, Version::default());
+        let base = Manifest::parse(BASE).unwrap();
+        assert_eq!(base.system, Version::default());
+        assert_eq!(base.platform, Platform::Nova);
+    }
+
+    #[test]
+    fn only_the_same_platform_satisfies_a_requirement() {
+        let native = Manifest::parse(BASE).unwrap();
+        let foreign = Manifest::parse(&format!("{BASE}ambiente = linux\n")).unwrap();
+        let required = |name: &str, version| Requirement {
+            name: name.into(),
+            version: Version::parse(version).unwrap(),
+        };
+        let editor = required("editor", "1.0.0");
+        assert!(native.satisfies(&native, &editor) && foreign.satisfies(&foreign, &editor));
+        assert!(!native.satisfies(&foreign, &editor) && !foreign.satisfies(&native, &editor));
+        assert!(!native.satisfies(&native, &required("editor", "2.0.0")));
+        assert!(!native.satisfies(&native, &required("altro", "1.0.0")));
     }
 
     #[test]
@@ -251,6 +294,7 @@ mod tests {
             "permesso = rete: a\u{1b}[2J",
             "descrizione =",
             "sistema = 1.0",
+            "ambiente = nova",
             "richiede = dizionari",
             "richiede = ../accesso 1.0.0",
             &long,

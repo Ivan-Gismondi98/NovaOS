@@ -1,0 +1,128 @@
+//! Thread della libreria standard, che usa blocchi e attese di Linux.
+
+use std::io::{Read, Write};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier, Condvar, Mutex, mpsc};
+use std::time::{Duration, Instant};
+use std::{cell, env, io, process, thread};
+
+const THREADS: usize = 6;
+
+thread_local! {
+    static OWN: cell::Cell<usize> = const { cell::Cell::new(0) };
+}
+
+/// Meno del predefinito di Rust, 2 MiB: NOVA OS li occupa subito.
+fn builder() -> thread::Builder {
+    thread::Builder::new().stack_size(64 * 1024)
+}
+
+pub(crate) fn check() -> io::Result<()> {
+    share_a_lock()?;
+    exchange()?;
+    use_calls_together()?;
+
+    // Un errore di un thread non coinvolge gli altri.
+    let failed = builder().spawn(|| {
+        std::panic::resume_unwind(Box::new(5));
+    })?;
+    assert!(failed.join().is_err());
+
+    // Molti più thread di quanti ne esistano insieme: ognuno restituisce le proprie risorse.
+    let ended = Arc::new(AtomicUsize::new(0));
+    for _ in 0..100 {
+        let ended = Arc::clone(&ended);
+        let thread = builder().spawn(move || ended.fetch_add(1, Ordering::Relaxed))?;
+        thread.join().unwrap();
+    }
+    assert_eq!(ended.load(Ordering::Relaxed), 100);
+    println!("Thread provati");
+    Ok(())
+}
+
+fn share_a_lock() -> io::Result<()> {
+    const ROUNDS: usize = 2000;
+    let total = Arc::new(Mutex::new(0));
+    let start = Arc::new(Barrier::new(THREADS));
+    let threads: Vec<_> = (0..THREADS)
+        .map(|index| {
+            let (total, start) = (Arc::clone(&total), Arc::clone(&start));
+            builder().spawn(move || {
+                OWN.set(index);
+                start.wait();
+                for _ in 0..ROUNDS {
+                    *total.lock().unwrap() += 1;
+                }
+                assert_eq!(OWN.get(), index);
+            })
+        })
+        .collect::<io::Result<_>>()?;
+    for thread in threads {
+        thread.join().unwrap();
+    }
+    assert_eq!(*total.lock().unwrap(), THREADS * ROUNDS);
+    assert_eq!(OWN.get(), 0);
+
+    // Attesa che nessuno interrompe.
+    let pair = (Mutex::new(()), Condvar::new());
+    let begin = Instant::now();
+    let limit = Duration::from_millis(50);
+    let (_guard, result) = pair.1.wait_timeout(pair.0.lock().unwrap(), limit).unwrap();
+    assert!(result.timed_out() && begin.elapsed() >= limit);
+    Ok(())
+}
+
+/// Un thread fermo in lettura non deve bloccare quello che scrive.
+fn exchange() -> io::Result<()> {
+    let (mut reader, mut writer) = io::pipe()?;
+    let (sender, receiver) = mpsc::channel();
+    let read = builder().spawn(move || {
+        sender.send(()).unwrap();
+        let mut total = 0;
+        let mut buffer = [0; 1000];
+        loop {
+            match reader.read(&mut buffer).unwrap() {
+                0 => return total,
+                count => total += count,
+            }
+        }
+    })?;
+    receiver.recv().unwrap();
+    thread::sleep(Duration::from_millis(20));
+    // Più di quanto un flusso contenga: anche chi scrive deve attendere.
+    writer.write_all(&vec![1; 300_000])?;
+    drop(writer);
+    assert_eq!(read.join().unwrap(), 300_000);
+    Ok(())
+}
+
+/// Memoria, file e altri programmi, mentre gli altri thread proseguono.
+fn use_calls_together() -> io::Result<()> {
+    let running = Arc::new(AtomicU32::new(1));
+    let mut threads = Vec::new();
+    for index in 0..3 {
+        let running = Arc::clone(&running);
+        threads.push(builder().spawn(move || {
+            let name = format!("thread-{index}");
+            let mut rounds = 0;
+            while rounds == 0 || running.load(Ordering::Relaxed) != 0 {
+                let content = vec![index as u8; 200_000 + rounds];
+                std::fs::write(&name, &content).unwrap();
+                assert!(std::fs::read(&name).unwrap() == content);
+                rounds += 1;
+            }
+            std::fs::remove_file(&name).unwrap();
+        })?);
+    }
+    for _ in 0..3 {
+        let output = process::Command::new(env::current_exe()?)
+            .args(["figlio", "scrivi"])
+            .output()?;
+        assert_eq!(output.stdout, b"riga di un altro programma\n");
+    }
+    running.store(0, Ordering::Relaxed);
+    for thread in threads {
+        thread.join().unwrap();
+    }
+    Ok(())
+}

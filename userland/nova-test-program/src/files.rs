@@ -20,8 +20,8 @@ use crate::ipc::{channel, ok};
 
 // Gli stessi valori sono in tools/nova-dev, `volume.rs`: vanno cambiati insieme.
 /// Settori delle partizioni.
-pub(crate) const VOLUME: Range<u64> = 2048..133_120;
-const NEIGHBOR: Range<u64> = 133_120..135_168;
+pub(crate) const VOLUME: Range<u64> = 2048..198_656;
+const NEIGHBOR: Range<u64> = 198_656..200_704;
 pub(crate) const FROM_LINUX: &[u8] = b"scritto da Linux\n";
 pub(crate) const FROM_NOVA: &[u8] = b"scritto da NOVA OS\n";
 const LARGE: usize = 3 << 20;
@@ -447,7 +447,9 @@ fn limit_clients(service: &Service, client: &Client) {
         missing.receive(&mut [], TIMEOUT).is_err(),
         "client accettato"
     );
-    let others: [Channel; 14] = core::array::from_fn(|_| service.connect("", Access::READ));
+    // Il servizio attende tutti i client insieme.
+    let others: [Channel; nova_rt::MAX_WAIT - 1] =
+        core::array::from_fn(|_| service.connect("", Access::READ));
     let last = &others[others.len() - 1];
     assert!(last.receive(&mut [], TIMEOUT).is_err(), "limite assente");
     drop(others);

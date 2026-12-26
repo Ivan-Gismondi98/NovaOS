@@ -12,7 +12,7 @@ extern crate alloc;
 use alloc::string::String;
 use core::time::Duration;
 
-use nova_app_manifest::Version;
+use nova_app_manifest::{Platform, Version};
 use nova_package::{MAX_HEAD, PublicKey};
 
 /// Identifica il protocollo; i 16 bit bassi sono la versione.
@@ -59,6 +59,7 @@ pub enum Request<'a> {
 pub struct Application {
     pub name: String,
     pub version: Version,
+    pub platform: Platform,
     /// Chi l'ha firmata. Manca se non viene da un pacchetto.
     pub key: Option<PublicKey>,
 }
@@ -255,6 +256,7 @@ impl Reply {
             Self::Application(application) => {
                 writer.version(application.version)?;
                 writer.option(application.key, |writer, key| writer.bytes(&key.0))?;
+                writer.bytes(&[u8::from(application.platform == Platform::Linux)])?;
                 writer.bytes(application.name.as_bytes())?;
                 103
             }
@@ -285,7 +287,13 @@ impl Reply {
                 } else {
                     None
                 };
+                let platform = if reader.flag()? {
+                    Platform::Linux
+                } else {
+                    Platform::Nova
+                };
                 Self::Application(Application {
+                    platform,
                     name: reader.text()?.into(),
                     version,
                     key,
@@ -399,10 +407,12 @@ mod tests {
         let application = Application {
             name: "x".repeat(32),
             version: VERSION,
+            platform: Platform::Linux,
             key: Some(PublicKey([3; 32])),
         };
         let unsigned = Application {
             key: None,
+            platform: Platform::Nova,
             ..application.clone()
         };
         let refusals = [

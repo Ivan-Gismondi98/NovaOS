@@ -5,7 +5,8 @@ use nova_abi::{Call, PlacedAccess};
 
 use crate::{CallError, call};
 
-/// Aggiunge memoria azzerata dove non ce n'è ancora.
+/// Aggiunge memoria azzerata dove non ce n'è ancora. Ogni pagina si occupa al primo uso, che termina il
+/// programma se ha finito le proprie.
 pub fn place(address: usize, length: usize, access: PlacedAccess) -> Result<(), CallError> {
     let arguments = [address as u64, length as u64, access.encode()];
     // SAFETY: la chiamata aggiunge soltanto memoria, in un'area che il resto del programma non usa.

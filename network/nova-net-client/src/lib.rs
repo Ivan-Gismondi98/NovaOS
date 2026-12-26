@@ -244,6 +244,12 @@ fn refusal(kind: u32, data: &[u8]) -> Error {
 pub struct Lookup(Channel);
 
 impl Lookup {
+    /// Da attendere insieme ad altro, prima di [`Self::wait`].
+    #[must_use]
+    pub fn channel(&self) -> &Channel {
+        &self.0
+    }
+
     /// Attende l'esito, che arriva una volta sola. Se nessuno risponde il servizio rinuncia dopo 10
     /// secondi per ogni traduttore indicato dalla rete, al massimo tre.
     pub fn wait(&self, timeout: Option<Duration>) -> Result<Addresses, Error> {
@@ -279,6 +285,12 @@ impl Listener {
     #[must_use]
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// Da attendere insieme ad altro, prima di [`Self::accept`].
+    #[must_use]
+    pub fn channel(&self) -> &Channel {
+        &self.channel
     }
 
     /// Attende la prossima connessione. Più thread possono attendere insieme.
@@ -349,6 +361,12 @@ impl Connection {
             self.notify()?;
         }
         Ok((count > 0).then_some(count))
+    }
+
+    /// Vero se c'è posto per altri dati. Se manca, il canale avvisa quando si libera.
+    #[must_use]
+    pub fn has_room(&self) -> bool {
+        self.outgoing.room(&self.memory).is_ok_and(|room| room > 0)
     }
 
     /// Riceve i dati già arrivati e ne restituisce la quantità. `None` se bisogna attendere; zero se

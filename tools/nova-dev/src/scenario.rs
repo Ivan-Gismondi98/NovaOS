@@ -74,6 +74,10 @@ pub(crate) enum Devices {
     Interaction,
     /// Come [`Self::Identity`], con la vera sessione, una scrivania di prova e applicazioni installate.
     Applications,
+    /// Come sopra, con applicazioni per Linux e una scheda di rete.
+    LinuxApplications,
+    /// Come sopra, con programmi comuni di Ubuntu e lo script che li prova.
+    LinuxTools(&'static str),
     /// Come [`Self::Identity`], con un archivio di pacchetti raggiungibile dalla rete.
     Repository,
     /// Un disco con due versioni del sistema. Il firmware parte da questo disco.
@@ -82,6 +86,8 @@ pub(crate) enum Devices {
     Programs,
     /// Come sopra, con programmi per Linux.
     Linux,
+    /// Come sopra, con una scheda di rete.
+    LinuxNetwork,
     /// Come [`Self::Programs`], con sfondi e icone.
     Graphics,
 }
@@ -109,6 +115,8 @@ impl Devices {
                 | Self::Permissions
                 | Self::Packages
                 | Self::Applications
+                | Self::LinuxApplications
+                | Self::LinuxTools(_)
                 | Self::Repository
                 | Self::Slots(_)
         )
@@ -1061,6 +1069,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Applicazione avviata: finire",
             "Applicazione finita da sola",
             "Applicazioni alterate rifiutate",
+            "Il sistema funziona senza il supporto per Linux",
             "Applicazione avviata: attendere",
             "Applicazione fermata",
             "Scrivania terminata: exit code: 0",
@@ -1201,6 +1210,143 @@ pub(crate) const ALL: &[Scenario] = &[
             "nova-linux: memoria insufficiente",
             KERNEL_FINISHED,
         ],
+    },
+    Scenario {
+        name: "linux-dinamico",
+        description: "programma per Linux con librerie dinamiche",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Linux,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &["Programma Linux provato", KERNEL_FINISHED],
+    },
+    Scenario {
+        name: "linux-pacchetti",
+        description: "applicazioni per Linux da pacchetti firmati, con i soli permessi concessi",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::LinuxApplications,
+        processor: Processor::Modern,
+        processors: 3,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Applicazioni per Linux riconosciute",
+            "Shell avviata: primo avvio",
+            "Rete negata",
+            "Shell avviata: secondo avvio",
+            "Nomi tradotti",
+            "Attese su molti file provate",
+            "Applicazione per Linux fermata",
+            "Scrivania terminata: exit code: 0",
+            "Nessun altro accesso",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "linux-comandi",
+        description: "comandi di base di Ubuntu, mai modificati per NOVA OS",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::LinuxTools(linux::COMMANDS),
+        processor: Processor::Modern,
+        processors: 3,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Tutti i programmi provati",
+            "Scrivania terminata: exit code: 0",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "linux-strumenti",
+        description: "git, perl, python e altri strumenti di Ubuntu, mai modificati per NOVA OS",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::LinuxTools(linux::TOOLKIT),
+        processor: Processor::Modern,
+        processors: 3,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Tutti i programmi provati",
+            "Scrivania terminata: exit code: 0",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "linux-rete",
+        description: "programmi per Linux che usano la rete",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::LinuxNetwork,
+        processor: Processor::Modern,
+        processors: 3,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Rete negata",
+            "Rete esterna provata",
+            "Nomi tradotti",
+            "Connessioni locali provate",
+            "Attese su molti file provate",
+            // Lo stesso programma, con le librerie dinamiche di Ubuntu.
+            "Nomi tradotti",
+            "Attese su molti file provate",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "linux-segnali",
+        description: "segnali tra programmi per Linux e nei loro thread",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Linux,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &["Segnali provati", "Segnali provati", KERNEL_FINISHED],
+    },
+    Scenario {
+        name: "linux-shell",
+        description: "shell e comandi di Ubuntu",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Linux,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "RIGA 1",
+            "RIGA 3",
+            "somma 55",
+            "righe 3",
+            "esito 7",
+            "segnale preso",
+            "sottoshell 143",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "linux-thread",
+        description: "programma per Linux con più thread",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Linux,
+        processor: Processor::Modern,
+        processors: 3,
+        exit_code: KERNEL_SUCCESS,
+        messages: &["Thread provati", KERNEL_FINISHED],
     },
     Scenario {
         name: "grafica",

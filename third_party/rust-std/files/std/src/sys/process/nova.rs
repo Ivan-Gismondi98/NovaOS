@@ -26,6 +26,7 @@ use crate::{env, fmt, fs, io, mem};
 
 /// Pagine concesse a ogni programma avviato, sottratte a questo finché non termina.
 const PAGES: u64 = 2048;
+const PAGE_SIZE: u64 = 4096;
 /// Attesa massima perché il nuovo programma legga ognuno dei propri dati di avvio.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -46,6 +47,8 @@ pub struct Command {
     folders: Option<Vec<GrantedFolder>>,
     services: Vec<(OsString, Handle)>,
     limits: Limits,
+    pages: u64,
+    can_place: bool,
 }
 
 struct GrantedFolder {
@@ -81,6 +84,8 @@ impl Command {
             folders: None,
             services: Vec::new(),
             limits: Limits::NONE,
+            pages: PAGES,
+            can_place: false,
         }
     }
 
@@ -102,6 +107,14 @@ impl Command {
 
     pub fn max_threads(&mut self, count: u32) {
         self.limits.threads = count;
+    }
+
+    pub fn max_memory(&mut self, bytes: u64) {
+        self.pages = (bytes / PAGE_SIZE).max(PAGES);
+    }
+
+    pub fn can_place(&mut self) {
+        self.can_place = true;
     }
 
     pub fn arg(&mut self, arg: &OsStr) {
@@ -197,9 +210,22 @@ impl Command {
                 .collect::<io::Result<_>>()?,
         };
 
-        let launch = Launch { pages: PAGES, limits: self.limits, ..Launch::ORDINARY };
-        let [channel, other] = Channel::pair().map_err(call_error)?;
-        let process = program.start_with(&launch, Some(other.0)).map_err(call_error)?;
+        let mut launch = Launch {
+            pages: self.pages,
+            limits: self.limits,
+            can_place: self.can_place,
+            ..Launch::ORDINARY
+        };
+        let (channel, process) = loop {
+            // Anche un avvio fallito può aver già consegnato il canale.
+            let [channel, other] = Channel::pair().map_err(call_error)?;
+            match program.start_with(&launch, Some(other.0)) {
+                Err(CallError::Memory) if launch.pages > PAGES => {
+                    launch.pages = (launch.pages / 2).max(PAGES);
+                }
+                result => break (channel, result.map_err(call_error)?),
+            }
+        };
         let process = Process(process);
         let send = |kind, data: &OsStr, handle| {
             startup::send(&channel, kind, data.as_encoded_bytes(), handle, Some(TIMEOUT))

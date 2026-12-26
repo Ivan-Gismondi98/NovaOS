@@ -15,6 +15,7 @@ bench = false
 # Le usa solo il programma vero: su Linux si controlla che compili il resto.
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-app-client = { path = "../../applications/nova-app-client" }
+nova-app-manifest = { path = "../../applications/nova-app-manifest" }
 nova-identity-client = { path = "../../services/nova-identity-client" }
 nova-launcher = { path = "../nova-launcher" }
 nova-package = { path = "../../applications/nova-package" }

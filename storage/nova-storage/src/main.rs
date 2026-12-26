@@ -24,7 +24,7 @@ use nova_filesystem::Ext4FileSystem;
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
 use nova_rt::memory::{Mapping, SharedMemory};
-use nova_rt::{CallError, log_format};
+use nova_rt::{CallError, MAX_WAIT, log_format};
 use nova_vfs::Error as FileError;
 
 #[global_allocator]
@@ -35,8 +35,8 @@ const NOW: Option<Duration> = Some(Duration::ZERO);
 const IDLE: Duration = Duration::from_secs(1);
 /// ...o comunque dopo questo tempo dalla prima.
 const LONGEST: Duration = Duration::from_secs(5);
-/// Un'attesa accetta 16 oggetti, compreso il canale del proprietario.
-const MAX_CLIENTS: usize = 15;
+/// Uno degli oggetti di un'attesa è il canale del proprietario.
+const MAX_CLIENTS: usize = MAX_WAIT - 1;
 
 /// Codici di uscita.
 const NOT_MOUNTED: u32 = 1;

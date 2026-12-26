@@ -5,7 +5,9 @@ use core::arch::naked_asm;
 use core::cell::UnsafeCell;
 use core::mem;
 
+use nova_rt::pipe;
 use nova_rt::placed::{place, protect, redirect_calls, remove};
+use nova_rt::process::Outcome;
 use nova_rt::{CallError, PLACED_END, PLACED_START, PlacedAccess};
 
 use crate::PAGE;
@@ -36,6 +38,11 @@ pub(crate) const REACH_HIDDEN: u64 = 1;
 pub(crate) const WRITE_CODE: u64 = 2;
 pub(crate) const EXECUTE_DATA: u64 = 3;
 pub(crate) const CALL_UNHANDLED: u64 = 4;
+pub(crate) const USE_TOO_MUCH: u64 = 5;
+/// Da avviare con una copia di questa memoria, vedere [`prepare_copy`].
+pub(crate) const CHECK_COPY: u64 = 6;
+/// Da avviare con l'handle di questo programma.
+pub(crate) const COPY: u64 = 7;
 
 #[repr(align(16))]
 struct Stack(UnsafeCell<[u8; STACK]>);
@@ -102,12 +109,106 @@ fn first_byte() -> u8 {
     unsafe { core::ptr::with_exposed_provenance::<u8>(ADDRESS).read_volatile() }
 }
 
+/// Prenota più pagine di quante ne abbia il programma e ne usa una ogni tanto, al massimo `count`.
+fn reserve(count: usize) {
+    const START: usize = 1 << 30;
+    const PART: usize = 100;
+    const PARTS: usize = 20;
+    for part in 0..PARTS {
+        ok(place(START + part * PART * PAGE, PART * PAGE, WRITE));
+    }
+    for page in (0..PART * PARTS).rev().take(count) {
+        let address = START + page * PAGE + 5;
+        let target = core::ptr::with_exposed_provenance_mut::<u8>(address);
+        // SAFETY: la memoria è appena stata aggiunta e nessun altro la usa. Se le pagine sono finite il
+        // processo termina, come si aspetta la prova.
+        unsafe {
+            assert!(target.read_volatile() == 0, "memoria non azzerata");
+            target.write_volatile(9);
+        }
+    }
+
+    // Anche il kernel può essere il primo a usare una pagina, o due insieme. I permessi restano quelli.
+    let (reader, writer) = ok(pipe::create());
+    let part = |page: usize| {
+        let address = START + page * PAGE - 16;
+        // SAFETY: come sopra: ogni riferimento finisce con la chiamata a cui serve.
+        unsafe { &mut *core::ptr::with_exposed_provenance_mut::<[u8; 32]>(address) }
+    };
+    ok(writer.write(part(3)));
+    ok(writer.write(&[7; 32]));
+    assert!(
+        reader.read(part(6)) == Ok(32) && *part(6) == [0; 32],
+        "memoria non azzerata"
+    );
+    assert!(
+        reader.read(part(9)) == Ok(32) && *part(9) == [7; 32],
+        "dati assenti"
+    );
+    ok(writer.write(&[7; 32]));
+    // SAFETY: nessuno usa questa pagina.
+    ok(unsafe { protect(START + 12 * PAGE, PAGE, READ) });
+    expect(reader.read(part(12)), CallError::Address);
+    // SAFETY: come sopra.
+    ok(unsafe { remove(START, PART * PARTS * PAGE) });
+}
+
 /// Un programma normale non può scegliere gli indirizzi.
 pub(crate) fn expect_refusal() {
     expect(place(ADDRESS, PAGE, READ), CallError::Address);
 }
 
+const COPIED: usize = 1 << 31;
+
+/// Prepara la memoria di cui [`check_copy`] si aspetta una copia.
+fn prepare_copy() {
+    ok(place(COPIED, 3 * PAGE, WRITE));
+    ok(place(COPIED + 4 * PAGE, PAGE, READ));
+    let target = core::ptr::with_exposed_provenance_mut::<u8>(COPIED + 5);
+    // SAFETY: la memoria è appena stata aggiunta e nessun altro la usa.
+    unsafe { target.write_volatile(77) };
+    // SAFETY: come sopra.
+    ok(unsafe { protect(COPIED, PAGE, NONE) });
+}
+
+fn check_copy() {
+    // SAFETY: questa memoria esiste, e nessun altro la usa.
+    ok(unsafe { protect(COPIED, PAGE, WRITE) });
+    for (offset, expected) in [(5, 77), (6, 0), (PAGE, 0), (4 * PAGE, 0)] {
+        let source = core::ptr::with_exposed_provenance_mut::<u8>(COPIED + offset);
+        // SAFETY: come sopra.
+        let value = unsafe { source.read_volatile() };
+        assert!(value == expected, "copia errata");
+    }
+    // SAFETY: come sopra. L'originale non deve cambiare.
+    unsafe { core::ptr::with_exposed_provenance_mut::<u8>(COPIED + 5).write_volatile(1) };
+    expect(place(COPIED + 2 * PAGE, PAGE, WRITE), CallError::Address);
+    ok(place(COPIED + 3 * PAGE, PAGE, WRITE));
+}
+
+/// Un processo parte con una copia della memoria di questo.
+pub(crate) fn copy_to(start: impl Fn() -> Outcome) {
+    prepare_copy();
+    for _ in 0..2 {
+        assert!(start() == Outcome::Exited(0), "memoria non copiata");
+    }
+    let source = core::ptr::with_exposed_provenance_mut::<u8>(COPIED + 5);
+    // SAFETY: come in `prepare_copy`.
+    ok(unsafe { protect(COPIED, PAGE, READ) });
+    // SAFETY: come sopra.
+    let value = unsafe { source.read_volatile() };
+    assert!(value == 77, "originale modificato");
+    // SAFETY: come sopra.
+    ok(unsafe { remove(COPIED, 3 * PAGE) });
+    // SAFETY: come sopra.
+    ok(unsafe { remove(COPIED + 4 * PAGE, PAGE) });
+}
+
 pub(crate) fn use_placed(misuse: u64) {
+    if misuse == CHECK_COPY {
+        check_copy();
+        return;
+    }
     write_code();
     let change = |access| {
         // SAFETY: nessun riferimento indica questa memoria.
@@ -130,12 +231,17 @@ pub(crate) fn use_placed(misuse: u64) {
             run_code(0);
             return;
         }
+        USE_TOO_MUCH => {
+            reserve(usize::MAX);
+            return;
+        }
         _ => {
             ok(change(EXECUTE));
             run_code(0);
             return;
         }
     }
+    reserve(8);
 
     ok(change(EXECUTE));
     let end = CALL_STACK.0.get().addr() + STACK;
