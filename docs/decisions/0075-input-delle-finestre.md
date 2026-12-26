@@ -1,4 +1,4 @@
-# 0067 — Input delle finestre
+# 0075 — Input delle finestre
 
 - **Stato:** Tappa approvata; dettagli proposti, da approvare con la pull request
 - **Data:** 26 dicembre 2026

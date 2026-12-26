@@ -45,7 +45,7 @@ pub(crate) fn start(info: &BootInfo<'_>) -> Option<Arc<Process>> {
         limits: None,
         charge,
     };
-    let image = match process::load(&program, STACK_PAGES, Budget::new(pages)) {
+    let image = match process::load(&program, STACK_PAGES, false, Budget::new(pages)) {
         Ok(image) => image,
         Err(error) => panic!("programma iniziale non caricato: {error:?}"),
     };

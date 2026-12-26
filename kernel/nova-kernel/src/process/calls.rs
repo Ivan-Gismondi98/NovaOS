@@ -12,10 +12,11 @@ use core::time::Duration;
 use nova_abi::{
     Call, CallError, DEFAULT_STACK_PAGES, FOREVER, MAX_DATA, MAX_HANDLES, MAX_LOG,
     MAX_SHARED_MEMORY, MAX_STACK_PAGES, MAX_WAIT, MESSAGE_VERSION, MessageHeader, Outcome,
-    Priority, Rights, START_VERSION, ScreenMode, StartHeader, THREAD_VERSION, ThreadHeader, encode,
+    PlacedAccess, Priority, Rights, START_VERSION, ScreenMode, StartHeader, THREAD_VERSION,
+    ThreadHeader, encode,
 };
 use nova_elf::Program;
-use nova_hal::{PAGE_SIZE, SystemCall};
+use nova_hal::{PAGE_SIZE, Redirection, SystemCall};
 use nova_memory::RangeError;
 use nova_scheduler::{Class, Limits, WINDOW};
 use nova_speculation::barrier;
@@ -66,6 +67,27 @@ pub(super) fn handle(call: SystemCall) -> u64 {
         Call::Unmap => {
             let result = process.space.lock().remove(first, second);
             result.map(|()| 0).map_err(address_error)
+        }
+        Call::PlaceMemory => {
+            let access = PlacedAccess::decode(third).ok_or(CallError::Argument)?;
+            let result = process.space.lock().place(first, second, access);
+            result.map(|()| 0).map_err(|error| match error {
+                MemoryError::OutOfFrames => CallError::Memory,
+                _ => CallError::Address,
+            })
+        }
+        Call::ProtectMemory => {
+            let access = PlacedAccess::decode(third).ok_or(CallError::Argument)?;
+            let result = process.space.lock().protect(first, second, access);
+            result.map(|()| 0).map_err(address_error)
+        }
+        Call::RedirectCalls => {
+            let redirection = match first {
+                0 => None,
+                entry => Some(Redirection::new(entry, second).ok_or(CallError::Address)?),
+            };
+            threads::set_redirection(redirection);
+            Ok(0)
         }
         Call::Close => {
             let capability = process.handles.lock().remove(first)?;
@@ -278,7 +300,7 @@ impl Process {
         }
         if header.stack_pages > MAX_STACK_PAGES
             || header.handle != 0 && header.handle == program
-            || header.reserved != 0
+            || header.flags & !StartHeader::CAN_PLACE != 0
         {
             return Err(CallError::Argument);
         }
@@ -314,7 +336,9 @@ impl Process {
             .ok()
             .and_then(|pages| self.space.lock().split_budget(pages))
             .ok_or(CallError::Memory)?;
-        let image = load(&file, header.stack_pages, budget).map_err(|_| CallError::Memory)?;
+        let can_place = header.flags & StartHeader::CAN_PLACE != 0;
+        let image =
+            load(&file, header.stack_pages, can_place, budget).map_err(|_| CallError::Memory)?;
         let capability = match header.handle {
             0 => None,
             handle => {

@@ -23,14 +23,40 @@ pub struct SystemCall {
     pub arguments: [u64; 3],
 }
 
+/// Istruzione `syscall`, che il processore rifiuta perché il kernel non la abilita.
+pub const FAST_CALL: [u8; 2] = [0x0f, 0x05];
+
+/// Dove prosegue un programma dopo un'istruzione [`FAST_CALL`].
+#[derive(Clone, Copy, Debug)]
+pub struct Redirection {
+    pub entry: u64,
+    pub stack: u64,
+}
+
+impl Redirection {
+    /// `None` se il processore non accetterebbe gli indirizzi.
+    #[must_use]
+    pub fn new(entry: u64, stack: u64) -> Option<Self> {
+        (entry < USER_END && stack < USER_END).then_some(Self { entry, stack })
+    }
+}
+
 static ON_CALL: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
 static ON_RETURN: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
+static ON_INVALID: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
 
 /// Registra le funzioni del kernel.
 ///
 /// `on_call` riceve ogni chiamata, con gli interrupt disabilitati, e ne restituisce il risultato.
 /// `on_return` viene chiamata dopo un interrupt, prima di tornare a un programma.
-pub fn set_user_handlers(on_call: fn(SystemCall) -> u64, on_return: fn()) {
+/// `on_invalid` riceve l'indirizzo di un'istruzione che il processore non ha eseguito, con gli interrupt
+/// disabilitati, e può far proseguire il programma altrove.
+pub fn set_user_handlers(
+    on_call: fn(SystemCall) -> u64,
+    on_return: fn(),
+    on_invalid: fn(u64) -> Option<Redirection>,
+) {
+    ON_INVALID.store(on_invalid as *mut (), Ordering::Relaxed);
     ON_CALL.store(on_call as *mut (), Ordering::Relaxed);
     ON_RETURN.store(on_return as *mut (), Ordering::Relaxed);
 }
@@ -45,6 +71,16 @@ pub(super) fn system_call(number: u64, arguments: [u64; 3]) -> u64 {
     let _ = disable_interrupts();
     before_return();
     result
+}
+
+pub(super) fn redirection(instruction: u64) -> Option<Redirection> {
+    let handler = ON_INVALID.load(Ordering::Relaxed);
+    if handler.is_null() {
+        return None;
+    }
+    // SAFETY: `set_user_handlers` vi scrive soltanto una funzione di questo tipo.
+    let handler = unsafe { mem::transmute::<*mut (), fn(u64) -> Option<Redirection>>(handler) };
+    handler(instruction)
 }
 
 pub(super) fn before_return() {
