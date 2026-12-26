@@ -17,11 +17,10 @@ macro_rules! log {
 }
 
 mod audit;
-mod child;
 mod devices;
+mod diagnostics;
 mod homes;
 mod programs;
-mod resources;
 mod services;
 mod session;
 mod slots;
@@ -42,16 +41,18 @@ use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::process;
 use nova_secrets_client::{Request as Secret, Secrets};
 use nova_service_declaration::Device as Kind;
+use nova_startup::{DEVICE_PAGES, Resources};
 use nova_supervision::{Failures, system};
 use nova_volumes::Refusal;
 
 use devices::Devices;
-use resources::Resources;
 use services::Services;
 use session::{Launch, Session};
-use slots::Slots;
+use slots::{Disk, Slots};
 use volumes::Volumes;
 
+/// Byte di una pagina.
+const PAGE: u64 = 4096;
 /// Pagine che restano al programma iniziale, che deve leggere i programmi prima di avviarli.
 const OWN_PAGES: u64 = 3000;
 /// Pagine che i servizi devono lasciare alla sessione.
@@ -106,6 +107,17 @@ enum Problem {
 impl From<CallError> for Problem {
     fn from(error: CallError) -> Self {
         Self::Call(error)
+    }
+}
+
+impl From<nova_startup::Error> for Problem {
+    fn from(error: nova_startup::Error) -> Self {
+        match error {
+            nova_startup::Error::Call(error) => Self::Call(error),
+            nova_startup::Error::Ended(name, outcome) => Self::Ended(name, outcome),
+            nova_startup::Error::Reply => Self::Reply,
+            nova_startup::Error::Missing(name) => Self::Missing(name),
+        }
     }
 }
 
@@ -202,11 +214,14 @@ enum End {
 /// All'uscita i componenti si chiudono nell'ordine inverso, così le modifiche ai file raggiungono il
 /// disco. `is_trial` resta vero finché la versione del sistema non ha superato la prova.
 fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Result<End, Problem> {
-    let used = OWN_PAGES + devices::PAGES + volumes::PAGES;
+    let used = OWN_PAGES + DEVICE_PAGES + volumes::PAGES;
     let pages = resources.pages.saturating_sub(used);
     let devices = Devices::start(resources)?;
+    // Con due versioni il volume dipende da quella avviata, indicata dalla partizione di avvio.
+    let known = resources.volume.or(resources.boot);
+    let disk = Disk::find(&devices, known.ok_or(Problem::Missing("volume="))?)?;
     let slots = match resources.boot {
-        Some(boot) => Slots::find(&devices, boot)?,
+        Some(boot) => Slots::find(&disk, boot)?,
         None => None,
     };
     let (system_volume, data_volume) = match &slots {
@@ -222,12 +237,12 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
         let note = if *is_trial { ", in prova" } else { "" };
         log!("Versione del sistema: {major}.{minor}.{patch}{note}");
     }
-    let disk = devices.connect_disk()?;
-    let volumes = Volumes::start(resources, disk, system_volume, data_volume)?;
+    let volumes = Volumes::start(resources, disk.share_all()?, system_volume, data_volume)?;
     let limit = pages.saturating_sub(SESSION_PAGES);
     let base = Base {
         volumes,
         devices,
+        disk,
         slots,
     };
     let mut services = Services::start(resources, &base, limit)?;
@@ -237,11 +252,12 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
         base,
         services,
     };
+    diagnostics::save(&system.base, &mut system.services, resources.pages * PAGE);
     log!("Sistema avviato");
     if *is_trial {
         system.check_health()?;
         if let Some(slots) = &mut system.base.slots {
-            slots.confirm(&system.base.devices)?;
+            slots.confirm(&system.base.disk)?;
         }
         *is_trial = false;
         log!("Versione confermata");
@@ -288,6 +304,7 @@ enum Login {
 struct Base {
     volumes: Volumes,
     devices: Devices,
+    disk: Disk,
     /// Assente se sul disco non ci sono due versioni del sistema.
     slots: Option<Slots>,
 }
@@ -304,7 +321,7 @@ impl Base {
     /// Canali verso una risorsa, vedere [`Devices::connect_service`].
     fn connect_service(&self, kind: Kind, can_wait: bool) -> Result<Vec<Channel>, Problem> {
         match (kind, &self.slots) {
-            (Kind::Versions, Some(slots)) => Ok(slots.free_partitions(&self.devices)?.into()),
+            (Kind::Versions, Some(slots)) => Ok(slots.free_partitions(&self.disk)?.into()),
             _ => self.devices.connect_service(kind, can_wait),
         }
     }

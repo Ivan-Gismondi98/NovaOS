@@ -30,6 +30,26 @@ const MODULE_FILE: &str = "::/nova/prova.txt";
 /// Lo confronta kernel/nova-kernel nella prova `dati`.
 const MODULE: &str = "modulo di prova di NOVA OS\n";
 
+/// Programmi del supporto di installazione: nome, percorso e nome del modulo.
+const MEDIUM_PROGRAMS: [(&str, &str, &str); 4] = [
+    ("nova-rescue", "::/nova/recupero.elf", "sistema"),
+    (
+        "nova-rescue-test",
+        "::/nova/assistente.elf",
+        nova_supervision::rescue::MODULE,
+    ),
+    (
+        "nova-device-manager",
+        "::/nova/dispositivi.elf",
+        "dispositivi",
+    ),
+    (
+        "nova-disk-driver",
+        "::/nova/driver-disco.elf",
+        "driver-disco",
+    ),
+];
+
 const PROGRAM_FILE: &str = "::/nova/programma.elf";
 const MANAGER_FILE: &str = "::/nova/servizi.elf";
 const MANAGER_MODULE: &str = "module_path: boot():/nova/servizi.elf\nmodule_string: servizi\n";
@@ -196,6 +216,23 @@ impl Builder {
                 if scenario.devices.has_system() {
                     files.push((&system, SYSTEM_FILE));
                 }
+                if scenario.devices.has_medium() {
+                    let config = image.with_extension("supporto.conf");
+                    let mut content = loader_start(scenario.name);
+                    content.push('\n');
+                    add_modules(&mut content, &MEDIUM_PROGRAMS);
+                    fs::write(&config, content)?;
+                    let programs =
+                        MEDIUM_PROGRAMS.map(|(name, path, _)| (programs.join(name), path));
+                    let mut files = vec![
+                        (loader.as_path(), BOOT_FILE),
+                        (config.as_path(), CONFIG_FILE),
+                        (kernel.as_path(), KERNEL_FILE),
+                    ];
+                    let programs = programs.iter();
+                    files.extend(programs.map(|(source, path)| (source.as_path(), *path)));
+                    write_installed(&medium_path(&image), &files)?;
+                }
                 if is_installed {
                     write_installed(&image, &files)?;
                 } else {
@@ -212,24 +249,18 @@ pub(crate) fn selector_path(image: &Path) -> PathBuf {
     image.with_extension("scelta.img")
 }
 
+/// Volume di avvio del supporto di installazione.
+pub(crate) fn medium_path(image: &Path) -> PathBuf {
+    image.with_extension("supporto.img")
+}
+
 /// Il gestore dei servizi serve alle prove e al sistema completo.
 fn uses_manager(scenario: &Scenario) -> bool {
     scenario.programs || scenario.devices.has_system()
 }
 
 fn loader_config(scenario: &Scenario) -> String {
-    // Avvio immediato, senza menu. `kaslr` sposta il kernel a ogni avvio.
-    let mut config = format!(
-        "timeout: 0\n\
-         editor_enabled: no\n\
-         \n\
-         /NOVA OS\n\
-         protocol: limine\n\
-         path: boot():/nova/kernel.elf\n\
-         kaslr: yes\n\
-         cmdline: prova={}",
-        scenario.name
-    );
+    let mut config = loader_start(scenario.name);
     if scenario.devices.has_system() {
         // Con due versioni il volume dipende da quella scelta all'avvio.
         if !scenario.devices.has_slots() {
@@ -259,14 +290,33 @@ fn loader_config(scenario: &Scenario) -> String {
         config.push_str(MANAGER_MODULE);
     }
     if scenario.devices != Devices::None {
-        for (_, path, name) in DEVICE_PROGRAMS {
-            let path = path.trim_start_matches("::");
-            config.push_str(&format!(
-                "module_path: boot():{path}\nmodule_string: {name}\n"
-            ));
-        }
+        add_modules(&mut config, &DEVICE_PROGRAMS);
     }
     config
+}
+
+/// Configurazione fino agli argomenti del kernel, che si possono completare sulla stessa riga.
+fn loader_start(scenario: &str) -> String {
+    // Avvio immediato, senza menu. `kaslr` sposta il kernel a ogni avvio.
+    format!(
+        "timeout: 0\n\
+         editor_enabled: no\n\
+         \n\
+         /NOVA OS\n\
+         protocol: limine\n\
+         path: boot():/nova/kernel.elf\n\
+         kaslr: yes\n\
+         cmdline: prova={scenario}"
+    )
+}
+
+fn add_modules(config: &mut String, programs: &[(&str, &str, &str)]) {
+    for (_, path, name) in programs {
+        let path = path.trim_start_matches("::");
+        config.push_str(&format!(
+            "module_path: boot():{path}\nmodule_string: {name}\n"
+        ));
+    }
 }
 
 /// Come [`write_image`], senza i dati per il debugger: un aggiornamento trasporta tutto il contenuto.

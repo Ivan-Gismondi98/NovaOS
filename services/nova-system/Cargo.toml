@@ -13,6 +13,7 @@ test = false
 bench = false
 
 [dependencies]
+nova-diagnostics = { path = "../nova-diagnostics" }
 nova-audit-log = { path = "../nova-audit-log" }
 nova-boot-screen-driver = { path = "../../drivers/nova-boot-screen-driver" }
 nova-display-client = { path = "../../display/nova-display-client" }
@@ -35,8 +36,9 @@ nova-secrets-client = { path = "../nova-secrets-client" }
 nova-program = { path = "../../userland/nova-program" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-service-declaration = { path = "../nova-service-declaration" }
-nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
+nova-startup = { path = "../nova-startup" }
 nova-supervision = { path = "../nova-supervision" }
+nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
 nova-update-client = { path = "../nova-update-client" }
 nova-volumes = { path = "../../storage/nova-volumes" }
 

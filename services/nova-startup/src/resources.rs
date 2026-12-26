@@ -13,21 +13,21 @@ use nova_supervision::system::{
     BOOT_PARTITION, DEVICE, MAX_OPTIONS, OPTIONS, PROGRAM, PROTOCOL, START,
 };
 
-use crate::Problem;
+use crate::Error;
 
-pub(crate) struct Resources {
+pub struct Resources {
     programs: BTreeMap<String, Program>,
-    pub(crate) devices: Vec<Device>,
+    pub devices: Vec<Device>,
     /// Volume da cui leggere i programmi. Lo sceglie la configurazione di avvio: un altro disco
     /// collegato al computer non può sostituirlo.
-    pub(crate) volume: Option<Guid>,
+    pub volume: Option<Guid>,
     /// Partizione da cui viene il kernel.
-    pub(crate) boot: Option<Guid>,
-    pub(crate) pages: u64,
+    pub boot: Option<Guid>,
+    pub pages: u64,
 }
 
 impl Resources {
-    pub(crate) fn receive(kernel: &Channel) -> Result<Self, Problem> {
+    pub fn receive(kernel: &Channel) -> Result<Self, Error> {
         let mut resources = Self {
             programs: BTreeMap::new(),
             devices: Vec::new(),
@@ -42,36 +42,36 @@ impl Resources {
             let [handle, ..] = received.handles;
             match (received.protocol, received.kind, handle) {
                 (PROTOCOL, OPTIONS, None) => {
-                    let options = str::from_utf8(data).map_err(|_| Problem::Reply)?;
+                    let options = str::from_utf8(data).map_err(|_| Error::Reply)?;
                     let mut options = options.split_ascii_whitespace();
                     let volume = options.find_map(|option| option.strip_prefix("volume="));
                     resources.volume = volume.and_then(Guid::parse);
                 }
                 (PROTOCOL, BOOT_PARTITION, None) => {
-                    let id = data.try_into().map_err(|_| Problem::Reply)?;
+                    let id = data.try_into().map_err(|_| Error::Reply)?;
                     resources.boot = Some(Guid(id));
                 }
                 (PROTOCOL, PROGRAM, Some(program)) => {
-                    let name = str::from_utf8(data).map_err(|_| Problem::Reply)?;
+                    let name = str::from_utf8(data).map_err(|_| Error::Reply)?;
                     resources.programs.insert(name.into(), Program(program));
                 }
                 (PROTOCOL, DEVICE, Some(device)) => resources.devices.push(Device(device)),
                 (PROTOCOL, START, None) => {
-                    let pages = data.try_into().map_err(|_| Problem::Reply)?;
+                    let pages = data.try_into().map_err(|_| Error::Reply)?;
                     resources.pages = u64::from_le_bytes(pages);
                     return Ok(resources);
                 }
-                _ => return Err(Problem::Reply),
+                _ => return Err(Error::Reply),
             }
         }
     }
 
-    pub(crate) fn program(&self, name: &'static str) -> Result<&Program, Problem> {
-        self.programs.get(name).ok_or(Problem::Missing(name))
+    pub fn program(&self, name: &'static str) -> Result<&Program, Error> {
+        self.programs.get(name).ok_or(Error::Missing(name))
     }
 
     /// Copia da consegnare a un componente, che può solo avviare il programma.
-    pub(crate) fn share(&self, name: &'static str) -> Result<Handle, Problem> {
+    pub fn share(&self, name: &'static str) -> Result<Handle, Error> {
         let program = self.program(name)?;
         Ok(program.0.duplicate(Rights::START | Rights::TRANSFER)?)
     }

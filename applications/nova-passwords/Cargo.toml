@@ -1,0 +1,14 @@
+[package]
+name = "nova-passwords"
+description = "Regole delle password di RustyVault: generazione, avvisi, siti e blocco automatico"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+
+[lints]
+workspace = true

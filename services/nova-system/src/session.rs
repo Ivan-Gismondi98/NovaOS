@@ -10,9 +10,9 @@ use nova_rt::process::{self, Limits, Outcome, Process};
 use nova_rt::{CallError, MAX_LOG};
 
 use crate::Problem;
-use crate::child::stop;
 use crate::programs::{self, TRANSFER};
 use crate::volumes::{APPLICATIONS, PROGRAMS, Volumes};
+use nova_startup::stop;
 
 /// Programma che chiede nome e password. Se manca si entra come ospite.
 pub(crate) const LOGIN: &str = "accesso";

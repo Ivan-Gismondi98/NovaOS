@@ -522,7 +522,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         &root.join("docs/design/wallpapers"),
         &content.join("sfondi"),
     )?;
-    for folder in ["utenti", "programmi/applicazioni"] {
+    for folder in ["utenti", "programmi/applicazioni", "diagnostica"] {
         fs::create_dir_all(content.join(folder))?;
     }
     copy_directory(&root.join(SOUNDS), &content.join("suoni"))?;
@@ -722,6 +722,20 @@ pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
     let refused = "permessi permessi-alterati permessi fallita";
     if !operations.iter().any(|operation| operation == refused) {
         return Err(format!("scelte alterate non segnalate: {operations:#?}").into());
+    }
+    let report = String::from_utf8(read_file(&volume, "/diagnostica/sistema.txt")?)?;
+    for line in [
+        "- 1af4:1042, disco: disco",
+        "- 8086:2918, collegamento interno: nessun driver necessario",
+        "- 8086:2922, disco: NESSUN DRIVER",
+        "- registro: avviato",
+        "- rete: escluso, manca un dispositivo utilizzabile",
+        "- errato: ESCLUSO, dichiarazione errata o dipendenza mancante",
+        "- vuoto: ESCLUSO, dichiarazione errata o dipendenza mancante",
+    ] {
+        if !report.lines().any(|found| found == line) {
+            return Err(format!("manca \"{line}\" nella diagnostica:\n{report}").into());
+        }
     }
     let damaged = DAMAGED_CHOICES.as_bytes();
     expect_file(&volume, "/permessi/scelte.alterato", damaged)?;

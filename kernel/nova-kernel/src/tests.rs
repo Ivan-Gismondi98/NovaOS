@@ -23,7 +23,7 @@ use crate::object::{self, Account, Capability, Object, Program};
 use crate::process::{self, Launch, Process};
 use crate::sync::{Mutex, Semaphore};
 use crate::threads::{self, Handle};
-use crate::{boot_data, boot_screen, entry, heap, isolation, panic, restart, system, time};
+use crate::{boot_data, boot_screen, entry, heap, isolation, panic, power, system, time};
 
 #[path = "../../../userland/nova-test-program/src/behavior.rs"]
 mod behavior;
@@ -114,9 +114,15 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "volumi" => check_volumes(info),
         "sistema" => check_system(info),
         "identita" | "finestre" | "interazione" | "riservatezza" | "finestre-firmware"
-        | "permessi" | "pacchetti" | "applicazioni" | "archivio" | "riparazione"
-        | "installazione" | "versione-nuova" | "versione-errata" | "aggiornamento"
-        | "linux-pacchetti" | "linux-comandi" | "linux-strumenti" => check_sessions(info),
+        | "permessi" | "pacchetti" | "applicazioni" | "archivio" | "supporto" | "recupero"
+        | "riparazione" | "installazione" | "versione-nuova" | "versione-errata"
+        | "aggiornamento" | "linux-pacchetti" | "linux-comandi" | "linux-strumenti" => {
+            check_sessions(info)
+        }
+        "spegnimento" => {
+            check_sessions(info);
+            power::off()
+        }
         "iommu" => {
             check_boundary(info);
             check_devices(info);
@@ -1579,7 +1585,7 @@ fn check_sessions(info: &BootInfo<'_>) {
     };
     let outcome = system.wait();
     if outcome == ProgramOutcome::Exited(RESTART_CODE) {
-        restart::now();
+        power::restart();
     }
     assert!(
         outcome == ProgramOutcome::Exited(0),

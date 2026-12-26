@@ -42,7 +42,7 @@ Accesso e sessione si alternano finché il programma di accesso termina senza un
 
 - Se un componente si interrompe, si chiude ciò che resta, in ordine inverso, e si riparte da capo.
 - L'attesa cresce a ogni interruzione. Dopo cinque ravvicinate il programma iniziale rinuncia e il kernel si ferma con un errore.
-- Quando la sessione finisce da sola, i servizi dei file salvano le modifiche prima che i driver si fermino. Il kernel scrive che si può spegnere il computer.
+- Quando la sessione finisce da sola, i servizi dei file salvano le modifiche prima che i driver si fermino. Il kernel [spegne il computer](../kernel/alimentazione.md).
 
 Avvii, servizi esclusi o finiti e sessioni finiscono nel [registro delle operazioni](registro-delle-operazioni.md). Il sistema non attende il registro, tranne alla chiusura, per 5 secondi al massimo.
 
@@ -63,7 +63,6 @@ Provati a mano in QEMU:
 
 - Un'interruzione di un gestore fa ripartire tutto, sessione compresa. Con un programma di accesso, l'interruzione di una sessione riporta solo all'accesso.
 - Se si interrompe il gestore dei volumi, i suoi servizi dei file possono perdere il disco prima di aver salvato. Il filesystem resta coerente, ma le ultime modifiche non confermate possono mancare.
-- Si usa un solo disco, e solo con il driver virtuale.
+- Si usa solo il disco con il volume del sistema, riconosciuto dal contenuto, e solo con il driver virtuale. Un secondo disco che non risponde può allungare l'avvio di 30 secondi.
 - Senza disco l'attesa dura 30 secondi per ogni tentativo.
-- Manca lo spegnimento del computer. Il riavvio serve solo alle versioni in prova.
 - La sessione non attende che i servizi siano pronti.

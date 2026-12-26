@@ -2,7 +2,7 @@
 
 `boot/nova-recovery` esamina un disco con NOVA OS e lo rimette in funzione senza toccare i dati. Le scelte e i motivi sono nella [decisione 0081](../decisions/0081-riparazione.md).
 
-**Non esiste ancora l'ambiente da cui usarla:** la libreria è stata provata solo con dischi simulati e in QEMU. Va usata quando il sistema sul disco non è in esecuzione.
+Si usa dal [supporto di installazione](supporto.md), quando il sistema sul disco non è in esecuzione. **Non esiste ancora il programma per l'utente:** tutto è stato provato solo con dischi simulati e in QEMU.
 
 ## Esame
 

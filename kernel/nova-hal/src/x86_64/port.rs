@@ -23,6 +23,24 @@ pub(super) unsafe fn read(port: u16) -> u8 {
 
 /// # Safety
 ///
+/// Come per [`write`].
+pub(super) unsafe fn write_u16(port: u16, value: u16) {
+    // SAFETY: garantito da chi chiama.
+    unsafe { asm!("out dx, ax", in("dx") port, in("ax") value, options(nostack, preserves_flags)) };
+}
+
+/// # Safety
+///
+/// Come per [`read`].
+pub(super) unsafe fn read_u16(port: u16) -> u16 {
+    let value;
+    // SAFETY: garantito da chi chiama.
+    unsafe { asm!("in ax, dx", out("ax") value, in("dx") port, options(nostack, preserves_flags)) };
+    value
+}
+
+/// # Safety
+///
 /// Come per [`read`].
 pub(super) unsafe fn read_u32(port: u16) -> u32 {
     let value;

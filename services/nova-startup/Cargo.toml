@@ -1,0 +1,21 @@
+[package]
+name = "nova-startup"
+description = "Risorse ricevute dal kernel e componenti avviati da un programma iniziale"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+nova-driver-manifest = { path = "../../drivers/nova-driver-manifest" }
+nova-partition = { path = "../../storage/nova-partition" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-supervision = { path = "../nova-supervision" }
+
+[lints]
+workspace = true

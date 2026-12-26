@@ -51,6 +51,9 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `boot/nova-install-plan`: [piano di installazione](../boot/installazione.md);
 - `boot/nova-installer`: installazione su un disco secondo il piano, anche interrotta;
 - `boot/nova-recovery`: diagnosi e [riparazione](../boot/riparazione.md) di un disco che non si avvia;
+- `applications/nova-passwords`: [regole delle password](../decisions/0086-regole-delle-password.md) di RustyVault;
+- `services/nova-diagnostics`: [diagnostica locale](../services/diagnostica.md);
+- `boot/nova-install-medium`: contenuto del [supporto di installazione](../boot/supporto.md);
 - `boot/nova-uefi-app`: programma UEFI di prova della Fase 1, utile per verificare il firmware;
 - `tools/nova-dev`: strumento che esegue controlli, build, test, creazione dell'immagine e avvio della VM.
 
@@ -62,7 +65,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | mtools | verificato con 4.0.43 (Ubuntu 24.04) | `cargo nova image`, `run`, `scenarios` |
-| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `riparazione`, `installazione`, `versione-nuova`, `versione-errata`, `aggiornamento`, `std`, `linux`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-thread`, `grafica`, `finestre`, `finestre-firmware`, `interazione` e `riservatezza` |
+| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `recupero`, `riparazione`, `installazione`, `versione-nuova`, `versione-errata`, `aggiornamento`, `std`, `linux`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-thread`, `grafica`, `finestre`, `finestre-firmware`, `interazione` e `riservatezza` |
 | curl, tar, gzip, sha256sum | quelli di Ubuntu 24.04 | download e verifica di Limine |
 
 Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del repository scarica la versione di Rust corretta, con rustfmt, clippy, i target del kernel e di UEFI e i sorgenti della libreria standard usati da rust-analyzer.
@@ -159,7 +162,10 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `applicazioni` | [Applicazioni firmate](../apps/gestore-delle-applicazioni.md) avviate e fermate per conto della scrivania |
 | `archivio` | Applicazioni e aggiornamenti scaricati da un [archivio](../apps/archivi.md) firmato |
 | `installazione` | Avvio da un disco su cui NOVA OS è stato [installato](../boot/installazione.md) accanto a un altro sistema |
+| `spegnimento` | [Spegnimento](../kernel/alimentazione.md) del computer alla chiusura del sistema |
 | `riparazione` | Avvio da un disco danneggiato e poi [riparato](../boot/riparazione.md) |
+| `supporto` | Il [supporto](../boot/supporto.md) installa NOVA OS su un disco vuoto, da cui il computer riparte |
+| `recupero` | Il supporto ripara un disco che non si avvia più, da cui il computer riparte |
 | `versione-nuova`, `versione-errata` | Avvio di prova di una nuova [versione del sistema](../boot/versioni-del-sistema.md), con conferma o ritorno alla precedente |
 | `aggiornamento` | Installazione di una nuova versione firmata, riavvio e conferma |
 | `grafica` | Interfaccia disegnata nei tre temi dal [prototipo](../../graphics/README.md): ogni schermata deve coincidere con quella di Linux e resta in `target/nova/nova-grafica/` |

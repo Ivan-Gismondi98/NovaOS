@@ -99,10 +99,9 @@ pub(crate) fn boot(
             let programs = std_library::programs()?;
             installed::create(&work_dir.0, image, &programs, second)?;
         }
-        Devices::Installed | Devices::Repaired => {
+        Devices::Installed | Devices::Repaired | Devices::Blank | Devices::Damaged => {
             let programs = std_library::programs()?;
-            let is_repaired = scenario.devices == Devices::Repaired;
-            installation::create(&work_dir.0, image, &programs, is_repaired)?;
+            installation::create(&work_dir.0, image, &programs, scenario.devices)?;
         }
         Devices::Applications => {
             volume::create_applications(&work_dir.0, &std_library::programs()?)?;
@@ -177,7 +176,10 @@ pub(crate) fn boot(
         Devices::LinuxApplications => volume::check_linux_applications(&work_dir.0)?,
         Devices::Repository => volume::check_repository(&work_dir.0)?,
         Devices::Slots(second) => installed::check(&work_dir.0, second)?,
-        Devices::Installed | Devices::Repaired => installation::check(&work_dir.0)?,
+        Devices::Installed | Devices::Repaired | Devices::Damaged => {
+            installation::check(&work_dir.0, true)?;
+        }
+        Devices::Blank => installation::check(&work_dir.0, false)?,
         Devices::Sound => sound::check(&work_dir.0)?,
         _ => {}
     }
@@ -455,6 +457,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Slots(_)
             | Devices::Installed
             | Devices::Repaired
+            | Devices::Blank
+            | Devices::Damaged
     ) {
         // Va indicata prima dei dispositivi che controlla.
         add("-device", "intel-iommu,intremap=on".into());
@@ -529,29 +533,45 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Repository
         | Devices::Slots(_)
         | Devices::Installed
-        | Devices::Repaired => {
+        | Devices::Repaired
+        | Devices::Blank
+        | Devices::Damaged => {
             let count = if devices == Devices::Disks {
                 disk::COUNT
+            } else if devices.has_medium() {
+                2
             } else {
                 1
             };
+            for index in 0..count {
+                add("-device", port(index));
+            }
             for index in 0..count {
                 let path = option_value(&disk::path(directory, index))?;
                 let source = if devices == Devices::Disks {
                     disk::source(index, &path)
                 } else {
-                    format!("driver=raw,node-name=disco0,file.driver=file,file.filename={path}")
+                    format!(
+                        "driver=raw,node-name=disco{index},file.driver=file,file.filename={path}"
+                    )
                 };
-                add("-device", port(index));
                 // I dischi sono temporanei: QEMU non deve attendere la scrittura su quello del computer, che
                 // sotto carico può superare i 5 secondi concessi dal driver.
                 add("-blockdev", format!("{source},cache.no-flush=on"));
-                add(
-                    "-device",
-                    format!(
-                        "virtio-blk-pci,{isolated},bus=port{index},drive=disco{index},id=unita{index}"
-                    ),
+                // Il disco del sistema non deve essere il primo: va riconosciuto dal contenuto.
+                let slot = if devices.has_medium() {
+                    count - 1 - index
+                } else {
+                    index
+                };
+                let mut device = format!(
+                    "virtio-blk-pci,{isolated},bus=port{slot},drive=disco{index},id=unita{index}"
                 );
+                if devices.has_medium() {
+                    // Il firmware prova prima il disco, poi il supporto.
+                    write!(device, ",bootindex={index}")?;
+                }
+                add("-device", device);
             }
             if devices == Devices::Disks {
                 let control = option_value(&qmp::path(directory))?;
