@@ -1,16 +1,18 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::mem;
 use core::net::SocketAddrV4;
 use core::time::Duration;
 
 use nova_ethernet::{Broken, MAX_PACKET};
 use nova_ethernet_port::{Interface, InterfaceError, Port};
 use nova_net_protocol::{
-    ADDRESS_LENGTH, Refusal, Request as Question, Status, encode_address, reply,
+    ADDRESS_LENGTH, Addresses, MAX_LENGTH, PROTOCOL, Refusal, Request as Question, Status,
+    encode_address, reply,
 };
-use nova_net_stack::{Link, Refusal as StackRefusal, Stack};
+use nova_net_stack::{Link, Query, Refusal as StackRefusal, Stack};
 use nova_rt::CallError;
-use nova_rt::ipc::{Channel, Event, Handle};
+use nova_rt::ipc::{Channel, Event, Handle, Message};
 use nova_service::{MAX_MESSAGE, Reply, Request, Resources};
 
 use crate::connection::{CHUNK, Connection};
@@ -19,6 +21,9 @@ use crate::connection::{CHUNK, Connection};
 /// ne usa tre.
 const MAX_CONNECTIONS: usize = 16;
 const MAX_PER_CLIENT: usize = 8;
+/// Nomi in corso di traduzione, in tutto e per ogni client.
+const MAX_LOOKUPS: usize = 8;
+const MAX_LOOKUPS_PER_CLIENT: usize = 4;
 
 /// Errori dopo i quali il servizio deve ripartire.
 #[derive(Debug)]
@@ -78,6 +83,14 @@ impl Link for Card {
     }
 }
 
+struct Lookup {
+    /// Numero del client.
+    client: u64,
+    query: Query,
+    /// Riceve l'esito.
+    channel: Channel,
+}
+
 /// Il driver può non aver ancora notato la fine del servizio precedente.
 fn open_port(interface: &Interface) -> Result<Port, Problem> {
     let end = nova_rt::now() + Duration::from_secs(1);
@@ -96,6 +109,7 @@ pub(crate) struct Network {
     card: Card,
     stack: Stack,
     connections: Vec<Connection>,
+    lookups: Vec<Lookup>,
     /// Segnalato da tutti i client: sapere quale non serve, perché le connessioni sono poche.
     wake: Event,
     buffer: Box<[u8; CHUNK]>,
@@ -114,15 +128,15 @@ impl Network {
             port,
             broken: false,
         };
-        let mut seed = [0; 8];
+        let mut seed = [0; 32];
         nova_rt::random(&mut seed)?;
-        let seed = u64::from_le_bytes(seed);
         let stack = Stack::new(address, seed, nova_rt::now(), &mut card);
         Ok(Self {
             interface,
             card,
             stack,
             connections: Vec::new(),
+            lookups: Vec::new(),
             wake: Event::new()?,
             buffer: Box::new([0; CHUNK]),
             next_client: 0,
@@ -154,6 +168,7 @@ impl Network {
         }
         let now = nova_rt::now();
         self.stack.poll(now, &mut self.card);
+        self.answer_lookups();
         let mut index = 0;
         while index < self.connections.len() {
             let connection = &mut self.connections[index];
@@ -171,17 +186,52 @@ impl Network {
         Ok(())
     }
 
+    /// Consegna gli esiti delle traduzioni concluse.
+    fn answer_lookups(&mut self) {
+        for lookup in mem::take(&mut self.lookups) {
+            let answer = match self.stack.answer(lookup.query) {
+                Ok(answer) => answer.ok().and_then(Addresses::new),
+                Err(query) => {
+                    self.lookups.push(Lookup { query, ..lookup });
+                    continue;
+                }
+            };
+            let mut data = [0; MAX_LENGTH];
+            let (kind, length) = if let Some(addresses) = answer {
+                (reply::ADDRESSES, addresses.encode(&mut data))
+            } else {
+                data[0] = Refusal::NotFound as u8;
+                (reply::REFUSED, 1)
+            };
+            let mut message = Message {
+                protocol: PROTOCOL,
+                kind,
+                data: &data[..length],
+                ..Message::default()
+            };
+            // Chi non attende più ha chiuso il canale.
+            let _ = lookup.channel.send(&mut message, Some(Duration::ZERO));
+        }
+    }
+
     pub(crate) fn add_client(&mut self) -> Client {
         let client = Client(self.next_client);
         self.next_client += 1;
         client
     }
 
-    /// Chiude le connessioni del client, dopo aver inviato i dati rimasti.
+    /// Chiude le connessioni del client, dopo aver inviato i dati rimasti, e ne annulla le traduzioni.
     pub(crate) fn remove_client(&mut self, client: &Client) {
         let connections = self.connections.iter_mut();
         for connection in connections.filter(|connection| connection.client == client.0) {
             connection.abandon();
+        }
+        for lookup in mem::take(&mut self.lookups) {
+            if lookup.client == client.0 {
+                self.stack.cancel(lookup.query);
+            } else {
+                self.lookups.push(lookup);
+            }
         }
         // Le attese del ciclo principale non segnalano questa modifica.
         let _ = self.wake.signal();
@@ -212,6 +262,15 @@ impl Network {
                 }
                 Err(refusal) => refusal,
             },
+            Some(Question::Resolve(name)) => match self.resolve(client, name) {
+                Ok(channel) => {
+                    return Reply {
+                        handles: [Some(channel.0), None, None, None],
+                        ..Reply::new(reply::RESOLVING)
+                    };
+                }
+                Err(refusal) => refusal,
+            },
             Some(Question::Share) => {
                 return Reply {
                     share: Some(self.add_client()),
@@ -234,6 +293,27 @@ impl Network {
             router: new.router,
             name_servers: new.name_servers,
         })
+    }
+
+    /// Restituisce il canale su cui il programma riceverà l'esito.
+    fn resolve(&mut self, client: &Client, name: &str) -> Result<Channel, Refusal> {
+        let lookups = self.lookups.iter();
+        let own = lookups.filter(|lookup| lookup.client == client.0);
+        if self.lookups.len() >= MAX_LOOKUPS || own.count() >= MAX_LOOKUPS_PER_CLIENT {
+            return Err(Refusal::Full);
+        }
+        let [channel, far] = Channel::pair().map_err(|_| Refusal::Full)?;
+        let query = self.stack.resolve(name).map_err(|refusal| match refusal {
+            StackRefusal::NoAddress => Refusal::NoAddress,
+            StackRefusal::Full => Refusal::Full,
+            _ => Refusal::Name,
+        })?;
+        self.lookups.push(Lookup {
+            client: client.0,
+            query,
+            channel,
+        });
+        Ok(far)
     }
 
     /// Restituisce ciò che si consegna al programma e l'indirizzo locale.

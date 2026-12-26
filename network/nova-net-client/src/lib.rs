@@ -7,12 +7,12 @@ use core::net::SocketAddrV4;
 use core::time::Duration;
 
 use nova_net_protocol::stream::{self, Broken, Direction, Memory, Receiver, Sender, State, Wish};
-use nova_net_protocol::{MAX_LENGTH, PROTOCOL, Request, decode_address, reply};
+use nova_net_protocol::{MAX_LENGTH, MAX_NAME, PROTOCOL, Request, decode_address, reply};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Message, Received};
 use nova_rt::memory::{Mapping, SharedMemory};
 
-pub use nova_net_protocol::{Refusal, SERVICE, Status};
+pub use nova_net_protocol::{Addresses, Refusal, SERVICE, Status};
 
 /// Un servizio bloccato viene sostituito prima, e il canale si chiude.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
@@ -117,7 +117,7 @@ impl Network {
     pub fn begin(&self, remote: SocketAddrV4) -> Result<(Connection, Channel), Error> {
         let mut answer = [0; MAX_LENGTH];
         let received = self.ask(Request::Connect(remote), &mut answer)?;
-        let answer = &answer[..received.length];
+        let local = decode_address(&answer[..received.length]);
         match (received.kind, received.handles) {
             (reply::OPENED, [Some(memory), Some(other), Some(channel), None]) => {
                 let memory = SharedMemory(memory)
@@ -130,21 +130,30 @@ impl Network {
                     outgoing: Sender::new(Direction::Outgoing),
                     incoming: Receiver::new(Direction::Incoming),
                     other: Event(other),
-                    local: decode_address(answer).ok_or(Error::Unavailable)?,
+                    local: local.ok_or(Error::Unavailable)?,
                     is_finished: false,
                     calls: 0,
                 };
                 Ok((connection, Channel(channel)))
             }
-            (reply::REFUSED, _) => {
-                let refusal = Refusal::decode(answer);
-                Err(refusal.map_or(Error::Unavailable, Error::Refused))
-            }
-            _ => Err(Error::Unavailable),
+            _ => Err(refusal(received.kind, &answer[..received.length])),
         }
     }
 
-    fn send(&self, request: Request, timeout: Option<Duration>) -> Result<(), CallError> {
+    /// Inizia a tradurre un nome in indirizzi.
+    pub fn resolve(&self, name: &str) -> Result<Lookup, Error> {
+        if name.is_empty() || name.len() > MAX_NAME {
+            return Err(Error::Refused(Refusal::Name));
+        }
+        let mut answer = [0; MAX_LENGTH];
+        let received = self.ask(Request::Resolve(name), &mut answer)?;
+        match (received.kind, received.handles) {
+            (reply::RESOLVING, [Some(channel), None, None, None]) => Ok(Lookup(Channel(channel))),
+            _ => Err(refusal(received.kind, &answer[..received.length])),
+        }
+    }
+
+    fn send(&self, request: Request<'_>, timeout: Option<Duration>) -> Result<(), CallError> {
         let mut data = [0; MAX_LENGTH];
         let (kind, length) = request.encode(&mut data);
         let mut message = Message {
@@ -156,12 +165,41 @@ impl Network {
         self.0.send(&mut message, timeout)
     }
 
-    fn ask(&self, request: Request, answer: &mut [u8; MAX_LENGTH]) -> Result<Received, Error> {
+    fn ask(&self, request: Request<'_>, answer: &mut [u8; MAX_LENGTH]) -> Result<Received, Error> {
         self.send(request, TIMEOUT)
             .and_then(|()| self.0.receive(answer, TIMEOUT))
             .ok()
             .filter(|received| received.protocol == PROTOCOL)
             .ok_or(Error::Unavailable)
+    }
+}
+
+/// Errore indicato da una risposta che non è quella attesa.
+fn refusal(kind: u32, data: &[u8]) -> Error {
+    (kind == reply::REFUSED)
+        .then_some(data)
+        .and_then(Refusal::decode)
+        .map_or(Error::Unavailable, Error::Refused)
+}
+
+/// Nome in corso di traduzione.
+#[derive(Debug)]
+pub struct Lookup(Channel);
+
+impl Lookup {
+    /// Attende l'esito, che arriva una volta sola. Se nessuno risponde il servizio rinuncia dopo 10
+    /// secondi per ogni traduttore indicato dalla rete, al massimo tre.
+    pub fn wait(&self, timeout: Option<Duration>) -> Result<Addresses, Error> {
+        let mut answer = [0; MAX_LENGTH];
+        let received = match self.0.receive(&mut answer, timeout) {
+            Ok(received) if received.protocol == PROTOCOL => received,
+            Err(CallError::TimedOut) => return Err(Error::TimedOut),
+            _ => return Err(Error::Unavailable),
+        };
+        if received.kind != reply::ADDRESSES {
+            return Err(refusal(received.kind, &answer[..received.length]));
+        }
+        Addresses::decode(&answer[..received.length]).ok_or(Error::Unavailable)
     }
 }
 

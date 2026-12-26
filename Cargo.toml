@@ -28,6 +28,7 @@ members = [
     "kernel/nova-vtd",
     "network/nova-net-client",
     "network/nova-net-protocol",
+    "network/nova-net-simulator",
     "network/nova-net-stack",
     "network/nova-network-service",
     "services/nova-accounts",
@@ -119,3 +120,4 @@ opt-level = "s"
 [patch.crates-io]
 argon2 = { path = "third_party/argon2" }
 rsext4 = { path = "third_party/rsext4" }
+smoltcp = { path = "third_party/smoltcp" }

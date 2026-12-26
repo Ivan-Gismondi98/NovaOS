@@ -1,18 +1,18 @@
 //! Connessioni TCP tramite il servizio di rete, che il programma raggiunge solo se chi lo ha avviato
 //! gli ha consegnato il canale.
 //!
-//! Mancano ancora le connessioni in ingresso, UDP, i nomi e IPv6.
+//! Mancano ancora le connessioni in ingresso, UDP e IPv6.
 
-use nova_net_client::{Connection, Error, Network, Refusal, SERVICE};
+use nova_net_client::{Addresses, Connection, Error, Network, Refusal, SERVICE};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle};
 
 use super::each_addr;
-pub use super::unsupported::{LookupHost, UdpSocket, lookup_host};
+pub use super::unsupported::UdpSocket;
 use crate::ffi::OsStr;
 use crate::fmt;
 use crate::io::{self, BorrowedCursor, ErrorKind, IoSlice, IoSliceMut};
-use crate::net::{Shutdown, SocketAddr, SocketAddrV4, ToSocketAddrs};
+use crate::net::{Ipv4Addr, Shutdown, SocketAddr, SocketAddrV4, ToSocketAddrs};
 use crate::sync::atomic::{Atomic, AtomicBool, Ordering};
 use crate::sync::{Arc, Condvar, Mutex};
 use crate::sys::{environment, unsupported};
@@ -22,10 +22,14 @@ use crate::time::{Duration, Instant};
 /// da chi rifiuta.
 const CONNECT_LIMIT: Duration = Duration::from_secs(50);
 
+/// Il servizio rinuncia prima, dopo 10 secondi per ognuno dei traduttori, che sono al massimo tre.
+const LOOKUP_LIMIT: Duration = Duration::from_secs(40);
+
 /// Canale verso il servizio, preso dall'ambiente la prima volta che serve.
 static NETWORK: Mutex<Option<Network>> = Mutex::new(None);
 
-fn begin(remote: SocketAddrV4) -> io::Result<(Connection, Channel)> {
+/// Chiede qualcosa al servizio, che risponde subito.
+fn ask<T>(request: impl FnOnce(&Network) -> Result<T, Error>) -> io::Result<T> {
     let mut network = NETWORK.lock().unwrap();
     if network.is_none() {
         let handle = environment().services.lock().unwrap().remove(OsStr::new(SERVICE));
@@ -37,7 +41,11 @@ fn begin(remote: SocketAddrV4) -> io::Result<(Connection, Channel)> {
             "this program has no access to the network",
         ));
     };
-    network.begin(remote).map_err(|error| match error {
+    request(network).map_err(describe_refusal)
+}
+
+fn describe_refusal(error: Error) -> io::Error {
+    match error {
         Error::Refused(Refusal::NoAddress) => {
             io::const_error!(ErrorKind::NetworkUnreachable, "the network has not assigned an address")
         }
@@ -45,10 +53,17 @@ fn begin(remote: SocketAddrV4) -> io::Result<(Connection, Channel)> {
             io::const_error!(ErrorKind::AddrNotAvailable, "invalid destination address")
         }
         Error::Refused(Refusal::Full) => {
-            io::const_error!(ErrorKind::QuotaExceeded, "too many open connections")
+            io::const_error!(ErrorKind::QuotaExceeded, "too many open connections or lookups")
         }
+        Error::Refused(Refusal::Name) => {
+            io::const_error!(ErrorKind::InvalidInput, "invalid host name")
+        }
+        Error::Refused(Refusal::NotFound) => {
+            io::const_error!(ErrorKind::NotFound, "the host name was not found")
+        }
+        Error::TimedOut => io::const_error!(ErrorKind::TimedOut, "the operation timed out"),
         _ => io::const_error!(ErrorKind::NetworkDown, "the network service is not running"),
-    })
+    }
 }
 
 /// Errore di una connessione già iniziata. `closed` vale se l'altra parte l'ha chiusa.
@@ -199,7 +214,7 @@ impl TcpStream {
                 "IPv6 is not available yet",
             ));
         };
-        let (connection, channel) = begin(remote)?;
+        let (connection, channel) = ask(|network| network.begin(remote))?;
         let shared = Shared {
             local: connection.local(),
             connection: Mutex::new(connection),
@@ -407,4 +422,37 @@ impl fmt::Debug for TcpListener {
     fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0
     }
+}
+
+pub struct LookupHost {
+    addresses: Addresses,
+    next: usize,
+    port: u16,
+}
+
+impl Iterator for LookupHost {
+    type Item = SocketAddr;
+
+    fn next(&mut self) -> Option<SocketAddr> {
+        let address = *self.addresses.as_slice().get(self.next)?;
+        self.next += 1;
+        Some(SocketAddr::V4(SocketAddrV4::new(address, self.port)))
+    }
+}
+
+pub fn lookup_host(host: &str, port: u16) -> io::Result<LookupHost> {
+    let addresses = if is_localhost(host) {
+        Addresses::new([Ipv4Addr::LOCALHOST]).unwrap()
+    } else {
+        let lookup = ask(|network| network.resolve(host))?;
+        lookup.wait(Some(LOOKUP_LIMIT)).map_err(describe_refusal)?
+    };
+    Ok(LookupHost { addresses, next: 0, port })
+}
+
+/// Questo nome indica sempre il computer stesso, e non va chiesto alla rete (RFC 6761).
+fn is_localhost(host: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    let last = host.rsplit('.').next().unwrap_or(host);
+    last.eq_ignore_ascii_case("localhost")
 }

@@ -1,0 +1,22 @@
+[package]
+name = "nova-net-simulator"
+description = "Rete simulata per le prove di NOVA OS, usata solo su Linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+smoltcp = { version = "0.14.0", default-features = false, features = [
+    "alloc",
+    "auto-icmp-echo-reply",
+    "medium-ethernet",
+    "proto-dhcpv4",
+    "proto-dns",
+    "socket-tcp",
+    "socket-udp",
+] }
+
+[lints]
+workspace = true

@@ -24,7 +24,7 @@ I programmi Rust ordinari usano la rete con `std::net`. Deve funzionare senza mo
 
 ## Decisione
 
-`TcpStream` funziona per le connessioni in uscita. `TcpListener`, `UdpSocket`, i nomi e IPv6 seguiranno, e fino ad allora danno un errore.
+`TcpStream` funziona per le connessioni in uscita. `TcpListener`, `UdpSocket`, i nomi (decisione [0038](0038-nomi-di-rete.md)) e IPv6 seguiranno, e fino ad allora danno un errore.
 
 I pacchetti destinati a questo stesso computer (`127.0.0.0/8`) non escono più sulla rete: la richiesta è rifiutata.
 

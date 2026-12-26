@@ -8,9 +8,9 @@ use nova_ethernet::Address;
 use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
 use smoltcp::iface::{PollIngressSingleResult, PollResult};
 use smoltcp::socket::tcp::{self, CongestionControl, State};
-use smoltcp::socket::{dhcpv4, udp};
+use smoltcp::socket::{dhcpv4, dns, udp};
 use smoltcp::time::Instant;
-use smoltcp::wire::{EthernetAddress, IpAddress, IpCidr, IpEndpoint, Ipv4Cidr};
+use smoltcp::wire::{DnsQueryType, EthernetAddress, IpAddress, IpCidr, IpEndpoint, Ipv4Cidr};
 
 use crate::Link;
 use crate::link::{Adapter, Buffers};
@@ -32,6 +32,11 @@ const FIRST_LOCAL_PORT: u16 = 49152;
 const BACKLOG: usize = 4;
 /// Elementi totali, compresi quelli in chiusura.
 const MAX_SOCKETS: usize = 128;
+/// Nomi in corso di traduzione.
+const MAX_QUERIES: usize = 16;
+/// Elementi sempre presenti: DHCP e DNS.
+#[cfg(test)]
+const FIXED: usize = 2;
 
 /// Indirizzo assegnato dalla rete.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,8 +63,10 @@ pub enum Refusal {
     Closed,
     /// L'altra parte ha concluso l'invio.
     Ended,
-    /// Messaggio troppo lungo.
+    /// Messaggio o nome troppo lungo, oppure nome vuoto o con parti vuote.
     Length,
+    /// Il nome non esiste, oppure nessun servizio lo ha tradotto.
+    NotFound,
 }
 
 /// Connessione TCP. Va restituita con [`Stack::close`] o [`Stack::abort`].
@@ -77,10 +84,15 @@ pub struct Listener {
 #[derive(Debug)]
 pub struct Port(SocketHandle);
 
+/// Nome in corso di traduzione. Va restituito con [`Stack::answer`] o [`Stack::cancel`].
+pub struct Query(dns::QueryHandle);
+
 pub struct Stack {
     interface: Interface,
     sockets: SocketSet<'static>,
     dhcp: SocketHandle,
+    dns: SocketHandle,
+    queries: usize,
     configuration: Option<Configuration>,
     /// Connessioni già restituite, che devono finire di inviare i dati, e quando interromperle.
     closing: Vec<(SocketHandle, Duration)>,
@@ -97,12 +109,13 @@ fn instant(now: Duration) -> Instant {
 }
 
 impl Stack {
-    /// `seed` è un numero casuale, diverso a ogni avvio, che chi è sulla rete non deve conoscere.
+    /// `seed` sono byte casuali, diversi a ogni avvio. Chi li conosce può prevedere i numeri che
+    /// proteggono connessioni e traduzioni dei nomi.
     ///
     /// # Panics
     ///
     /// Se l'indirizzo non è quello di una sola scheda.
-    pub fn new(address: Address, seed: u64, now: Duration, link: &mut impl Link) -> Self {
+    pub fn new(address: Address, seed: [u8; 32], now: Duration, link: &mut impl Link) -> Self {
         assert!(address.is_unicast(), "indirizzo della scheda non valido");
         let mut config = Config::new(EthernetAddress(address.0).into());
         config.random_seed = seed;
@@ -114,16 +127,20 @@ impl Stack {
         let interface = Interface::new(config, &mut adapter, instant(now));
         let mut sockets = SocketSet::new(Vec::new());
         let dhcp = sockets.add(dhcpv4::Socket::new());
+        let dns = sockets.add(dns::Socket::new(&[], Vec::new()));
         Self {
             interface,
             sockets,
             dhcp,
+            dns,
+            queries: 0,
             configuration: None,
             closing: Vec::new(),
             now,
             listening: Vec::new(),
             buffers,
-            next_port: FIRST_LOCAL_PORT + (seed >> 32) as u16 % (u16::MAX - FIRST_LOCAL_PORT),
+            next_port: FIRST_LOCAL_PORT
+                + u16::from_le_bytes([seed[0], seed[1]]) % (u16::MAX - FIRST_LOCAL_PORT),
         }
     }
 
@@ -230,6 +247,12 @@ impl Stack {
             return;
         }
         self.configuration = configuration;
+        let servers = configuration.iter().flat_map(|new| new.name_servers);
+        let servers: Vec<_> = servers.flatten().map(IpAddress::Ipv4).collect();
+        // Senza servizi le traduzioni in corso finiscono con un errore.
+        self.sockets
+            .get_mut::<dns::Socket<'_>>(self.dns)
+            .update_servers(&servers);
         self.interface.update_ip_addrs(|addresses| {
             addresses.clear();
             if let Some(new) = configuration {
@@ -248,7 +271,7 @@ impl Stack {
 
     #[cfg(test)]
     pub(crate) fn count(&self) -> usize {
-        self.sockets.iter().count()
+        self.sockets.iter().count() - FIXED
     }
 
     fn check_room(&self, count: usize) -> Result<(), Refusal> {
@@ -288,6 +311,47 @@ impl Stack {
             }
         }
         Err(Refusal::Full)
+    }
+
+    /// Inizia a tradurre un nome in indirizzi. L'esito si chiede con [`Self::answer`].
+    pub fn resolve(&mut self, name: &str) -> Result<Query, Refusal> {
+        self.configuration.ok_or(Refusal::NoAddress)?;
+        if self.queries >= MAX_QUERIES {
+            return Err(Refusal::Full);
+        }
+        let socket = self.sockets.get_mut::<dns::Socket<'_>>(self.dns);
+        // Con uno spazio che cresce quando serve l'unico errore possibile riguarda il nome.
+        let query = socket
+            .start_query(self.interface.context(), name, DnsQueryType::A)
+            .map_err(|_| Refusal::Length)?;
+        self.queries += 1;
+        Ok(Query(query))
+    }
+
+    /// Esito di una traduzione, che termina la richiesta. Restituisce la richiesta stessa se bisogna
+    /// ancora attendere. Gli indirizzi sono almeno uno.
+    pub fn answer(&mut self, query: Query) -> Result<Result<Vec<Ipv4Addr>, Refusal>, Query> {
+        let socket = self.sockets.get_mut::<dns::Socket<'_>>(self.dns);
+        let answer = match socket.get_query_result(query.0) {
+            Err(dns::GetQueryResultError::Pending) => return Err(query),
+            Err(dns::GetQueryResultError::Failed) => Err(Refusal::NotFound),
+            Ok(addresses) => {
+                let addresses = addresses.into_iter().map(|address| {
+                    let IpAddress::Ipv4(address) = address;
+                    address
+                });
+                Ok(addresses.collect())
+            }
+        };
+        self.queries -= 1;
+        Ok(answer)
+    }
+
+    pub fn cancel(&mut self, query: Query) {
+        self.sockets
+            .get_mut::<dns::Socket<'_>>(self.dns)
+            .cancel_query(query.0);
+        self.queries -= 1;
     }
 
     /// Inizia una connessione. È pronta quando [`Self::state`] vale [`State::Established`].

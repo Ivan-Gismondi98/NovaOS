@@ -17,11 +17,14 @@ pub const SERVICE: &str = "rete";
 /// Protocollo delle richieste; i 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x4e54_0001;
 /// Spazio per ogni richiesta e ogni risposta.
-pub const MAX_LENGTH: usize = Status::LENGTH;
+pub const MAX_LENGTH: usize = 256;
+/// Byte di un nome.
+pub const MAX_NAME: usize = 253;
 
 const STATUS: u32 = 1;
 const CONNECT: u32 = 2;
 const SHARE: u32 = 3;
+const RESOLVE: u32 = 4;
 
 /// Tipi delle risposte.
 pub mod reply {
@@ -34,35 +37,51 @@ pub mod reply {
     pub const REFUSED: u32 = 3;
     /// Handle: un nuovo canale, con le proprie connessioni. Nessuno se i client sono troppi.
     pub const SHARED: u32 = 4;
+    /// Handle: canale su cui arriverà un solo messaggio con l'esito, [`ADDRESSES`] o [`REFUSED`].
+    pub const RESOLVING: u32 = 5;
+    /// Dati: [`super::Addresses`].
+    pub const ADDRESSES: u32 = 6;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Request {
+pub enum Request<'a> {
     /// Chiede la configurazione della rete.
     Status,
     /// Inizia una connessione TCP, che è pronta solo quando lo dice il suo stato.
     Connect(SocketAddrV4),
     /// Chiede un canale da consegnare a un altro programma, che avrà connessioni e limiti propri.
     Share,
+    /// Chiede gli indirizzi di un nome.
+    Resolve(&'a str),
 }
 
-impl Request {
+impl<'a> Request<'a> {
     /// Interpreta tipo e dati di un messaggio. `None` se il formato è errato.
     #[must_use]
-    pub fn decode(kind: u32, data: &[u8]) -> Option<Self> {
+    pub fn decode(kind: u32, data: &'a [u8]) -> Option<Self> {
         match (kind, data) {
             (STATUS, []) => Some(Self::Status),
             (SHARE, []) => Some(Self::Share),
+            (RESOLVE, data) if (1..=MAX_NAME).contains(&data.len()) => {
+                str::from_utf8(data).ok().map(Self::Resolve)
+            }
             (CONNECT, data) => decode_address(data).map(Self::Connect),
             _ => None,
         }
     }
 
-    /// Scrive i dati del messaggio. Restituisce tipo e lunghezza.
+    /// Scrive i dati del messaggio. Restituisce tipo e lunghezza. Un nome troppo lungo diventa una
+    /// richiesta non valida.
     pub fn encode(&self, buffer: &mut [u8; MAX_LENGTH]) -> (u32, usize) {
         match self {
             Self::Status => (STATUS, 0),
             Self::Share => (SHARE, 0),
+            Self::Resolve(name) => {
+                let name = name.as_bytes();
+                let length = name.len().min(MAX_LENGTH);
+                buffer[..length].copy_from_slice(&name[..length]);
+                (RESOLVE, length)
+            }
             Self::Connect(address) => {
                 buffer[..ADDRESS_LENGTH].copy_from_slice(&encode_address(*address));
                 (CONNECT, ADDRESS_LENGTH)
@@ -91,7 +110,56 @@ pub fn decode_address(data: &[u8]) -> Option<SocketAddrV4> {
     Some(SocketAddrV4::new([a, b, c, d].into(), port))
 }
 
-/// Motivo per cui il servizio non apre una connessione.
+/// Indirizzi di un nome, almeno uno.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Addresses {
+    list: [Ipv4Addr; Self::MAX],
+    count: usize,
+}
+
+impl Addresses {
+    pub const MAX: usize = 8;
+
+    /// Conserva i primi [`Self::MAX`] indirizzi. `None` se non ce ne sono.
+    pub fn new(addresses: impl IntoIterator<Item = Ipv4Addr>) -> Option<Self> {
+        let mut result = Self {
+            list: [Ipv4Addr::UNSPECIFIED; Self::MAX],
+            count: 0,
+        };
+        for (slot, address) in result.list.iter_mut().zip(addresses) {
+            *slot = address;
+            result.count += 1;
+        }
+        (result.count > 0).then_some(result)
+    }
+
+    #[must_use]
+    pub fn as_slice(&self) -> &[Ipv4Addr] {
+        &self.list[..self.count]
+    }
+
+    /// Scrive i dati del messaggio e ne restituisce la lunghezza.
+    pub fn encode(&self, buffer: &mut [u8; MAX_LENGTH]) -> usize {
+        let slots = buffer.as_chunks_mut::<4>().0;
+        for (slot, address) in slots.iter_mut().zip(self.as_slice()) {
+            *slot = address.octets();
+        }
+        self.count * 4
+    }
+
+    #[must_use]
+    pub fn decode(data: &[u8]) -> Option<Self> {
+        let (addresses, []) = data.as_chunks::<4>() else {
+            return None;
+        };
+        if addresses.len() > Self::MAX {
+            return None;
+        }
+        Self::new(addresses.iter().map(|octets| Ipv4Addr::from(*octets)))
+    }
+}
+
+/// Motivo per cui il servizio non esegue una richiesta.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Refusal {
@@ -103,12 +171,23 @@ pub enum Refusal {
     Address = 3,
     /// Troppe connessioni, del programma o in tutto, oppure memoria esaurita.
     Full = 4,
+    /// Il nome non è valido.
+    Name = 5,
+    /// Il nome non esiste, oppure nessun servizio lo ha tradotto.
+    NotFound = 6,
 }
 
 impl Refusal {
     #[must_use]
     pub fn decode(data: &[u8]) -> Option<Self> {
-        let all = [Self::Request, Self::NoAddress, Self::Address, Self::Full];
+        let all = [
+            Self::Request,
+            Self::NoAddress,
+            Self::Address,
+            Self::Full,
+            Self::Name,
+            Self::NotFound,
+        ];
         all.into_iter().find(|refusal| data == [*refusal as u8])
     }
 }
@@ -188,8 +267,42 @@ mod tests {
         for status in [Status::default(), full] {
             assert_eq!(Status::decode(&status.encode()), Some(status));
         }
-        for refusal in [Refusal::Request, Refusal::Full] {
+        for refusal in [Refusal::Request, Refusal::NotFound] {
             assert_eq!(Refusal::decode(&[refusal as u8]), Some(refusal));
+        }
+    }
+
+    #[test]
+    fn names_and_addresses_survive_the_round_trip() {
+        let encode = |name| {
+            let mut data = [0; MAX_LENGTH];
+            let (kind, length) = Request::Resolve(name).encode(&mut data);
+            (kind, data, length)
+        };
+        let longest = str::from_utf8(&[b'a'; MAX_NAME]).unwrap();
+        for name in ["esempio.it", longest] {
+            let (kind, data, length) = encode(name);
+            let request = Request::decode(kind, &data[..length]);
+            assert_eq!(request, Some(Request::Resolve(name)));
+        }
+        for name in ["", str::from_utf8(&[b'a'; 1000]).unwrap()] {
+            let (kind, data, length) = encode(name);
+            assert_eq!(Request::decode(kind, &data[..length]), None);
+        }
+        assert_eq!(Request::decode(RESOLVE, &[0xff]), None);
+
+        let all = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(|last| Ipv4Addr::new(10, 0, 0, last));
+        for count in [1, 8, 9] {
+            let addresses = Addresses::new(all[..count].iter().copied()).unwrap();
+            let kept = count.min(Addresses::MAX);
+            assert_eq!(addresses.as_slice(), &all[..kept]);
+            let mut data = [0; MAX_LENGTH];
+            let length = addresses.encode(&mut data);
+            assert_eq!(Addresses::decode(&data[..length]), Some(addresses));
+        }
+        assert_eq!(Addresses::new([]), None);
+        for length in [0, 3, 5, 36] {
+            assert_eq!(Addresses::decode(&[1; 36][..length]), None);
         }
     }
 
@@ -202,7 +315,7 @@ mod tests {
         data[0] = 10;
         data[20] = 33;
         assert_eq!(Status::decode(&data), None);
-        for data in [&[][..], &[0], &[5], &[1, 0]] {
+        for data in [&[][..], &[0], &[7], &[1, 0]] {
             assert_eq!(Refusal::decode(data), None);
         }
     }

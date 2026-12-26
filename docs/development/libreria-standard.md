@@ -38,6 +38,7 @@ Queste aggiunte alle funzioni di `std` sono provvisorie. I programmi ordinari no
 - Più thread possono usare la stessa connessione, anche con `try_clone`.
 - `connect` rinuncia dopo 50 secondi. Se il computer non ha ancora un indirizzo l'errore è `NetworkUnreachable`.
 - Un'attesa scaduta dà `TimedOut`.
+- Un nome che non esiste, o che nessuno traduce, dà `NotFound`. `localhost` vale sempre `127.0.0.1`, che per ora nessun programma può usare.
 - `std` prende il canale al primo uso: dopo, `take_service("rete")` non trova nulla, e viceversa.
 
 ## Percorsi
@@ -55,7 +56,7 @@ Queste aggiunte alle funzioni di `std` sono provvisorie. I programmi ordinari no
 | Thread, `Mutex`, `Condvar`, `RwLock`, canali, `thread_local!` | Completi, tranne i limiti qui sotto |
 | File e cartelle | Lettura, scrittura, posizione, lunghezza, elenchi, creazione, eliminazione, spostamento, salvataggio su disco |
 | Processi | Avvio, argomenti, variabili, flussi, attesa, arresto, codice di uscita |
-| Rete | Connessioni TCP in uscita: attese massime, operazioni senza attesa, `peek`, `shutdown`, `nodelay` |
+| Rete | Connessioni TCP in uscita: attese massime, operazioni senza attesa, `peek`, `shutdown`, `nodelay`; nomi, solo con indirizzi IPv4 |
 | Tempo | Orologio, attese e data, precisa al secondo |
 | Panic | Il messaggio va tra gli errori del programma o, se mancano, nel registro del kernel; il programma termina |
 
@@ -65,7 +66,7 @@ Dove è previsto un errore, il tipo è `Unsupported`.
 
 | Funzione | Che cosa accade | Quando |
 |---|---|---|
-| Rete: nomi, `TcpListener`, `UdpSocket`, IPv6, `localhost` | Errore, di tipo diverso per IPv6 e `localhost` | Fase 10 |
+| Rete: `TcpListener`, `UdpSocket`, IPv6, `localhost` | Errore, di tipo diverso per IPv6 e `localhost` | Fase 10 |
 | Rete: `linger`, `keepalive`, `ttl` | Errore | Da definire |
 | Terminale | `is_terminal` risponde sempre no | Con il terminale |
 | `available_parallelism` | Errore; molti programmi usano allora un solo thread | Da definire |
