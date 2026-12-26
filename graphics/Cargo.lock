@@ -618,6 +618,7 @@ dependencies = [
  "nova-input-client",
  "nova-input-manager",
  "nova-interaction",
+ "nova-preferences",
  "nova-program",
  "nova-renderer",
  "nova-rt",
@@ -636,6 +637,21 @@ dependencies = [
  "nova-theme",
  "resvg",
  "tiny-skia",
+]
+
+[[package]]
+name = "nova-identity-client"
+version = "0.0.0"
+dependencies = [
+ "nova-identity-protocol",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-identity-protocol"
+version = "0.0.0"
+dependencies = [
+ "nova-supervision",
 ]
 
 [[package]]
@@ -663,6 +679,31 @@ dependencies = [
 [[package]]
 name = "nova-interaction"
 version = "0.0.0"
+
+[[package]]
+name = "nova-permissions"
+version = "0.0.0"
+dependencies = [
+ "nova-supervision",
+]
+
+[[package]]
+name = "nova-preferences"
+version = "0.0.0"
+dependencies = [
+ "nova-display-protocol",
+ "nova-permissions",
+ "nova-theme",
+]
+
+[[package]]
+name = "nova-preferences-client"
+version = "0.0.0"
+dependencies = [
+ "nova-permissions",
+ "nova-preferences",
+ "nova-rt",
+]
 
 [[package]]
 name = "nova-program"
@@ -731,6 +772,7 @@ dependencies = [
  "nova-display-client",
  "nova-display-protocol",
  "nova-icons",
+ "nova-preferences",
  "nova-renderer",
  "nova-rt",
  "nova-theme",
@@ -763,10 +805,18 @@ dependencies = [
 name = "nova-ui-test"
 version = "0.0.0"
 dependencies = [
+ "nova-compositor",
  "nova-display-client",
  "nova-display-protocol",
+ "nova-identity-client",
+ "nova-preferences",
+ "nova-preferences-client",
+ "nova-renderer",
  "nova-rt",
+ "nova-supervision",
+ "nova-theme",
  "nova-ui",
+ "nova-window-manager",
  "tiny-skia",
 ]
 

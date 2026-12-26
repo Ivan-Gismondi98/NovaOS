@@ -2,6 +2,7 @@
 
 use nova_display_protocol::{Button, Cursor, EventKind, Modifiers, Phase, Scale, Size};
 use nova_icons::IconStore;
+use nova_preferences::appearance::resolve;
 use nova_renderer::{Area, Background, Retained, VelloEngine};
 use nova_theme::{MinuteOfDay, Preferences, ResolvedTheme, ThemeError, themes};
 use nova_ui_core::{
@@ -10,7 +11,7 @@ use nova_ui_core::{
 
 use crate::input;
 
-/// Il tema che cambia con l'ora arriva con il servizio delle preferenze: fino ad allora è sempre mezzogiorno.
+/// Un orario qualsiasi: l'aspetto iniziale non ne dipende.
 const NOON: MinuteOfDay = match MinuteOfDay::new(12, 0) {
     Some(noon) => noon,
     None => panic!("mezzogiorno esiste"),
@@ -28,7 +29,9 @@ pub struct Shortcut {
 /// Programma con una finestra. Conserva il proprio stato: i componenti mostrano solo ciò che riceve
 /// [`Self::layers`].
 pub trait Application {
-    fn preferences(&self) -> Preferences;
+    /// L'utente ha scelto un altro aspetto per il sistema. Serve solo a chi lo mostra: i componenti lo seguono da
+    /// soli. Viene chiamata anche per il primo.
+    fn restyled(&mut self, _theme: &ResolvedTheme) {}
 
     /// Livelli da mostrare in una finestra di queste dimensioni, in punti. Il primo la copre tutta.
     fn layers(&self, theme: &ResolvedTheme, width: f32, height: f32) -> Vec<Layer>;
@@ -61,7 +64,6 @@ pub struct View {
     engine: VelloEngine,
     icons: IconStore,
     theme: ResolvedTheme,
-    preferences: Preferences,
     interaction: Interaction,
     pointer: Point,
     touch: Option<Touch>,
@@ -75,14 +77,14 @@ pub struct View {
 }
 
 impl View {
-    /// `portable` dà lo stesso disegno su ogni processore: serve alle prove.
-    pub fn new(preferences: Preferences, portable: bool) -> Result<Self, ThemeError> {
-        let theme = resolve(&preferences)?;
+    /// Finché non arriva [`EventKind::Styled`] vale l'aspetto iniziale. `portable` dà lo stesso disegno su ogni
+    /// processore: serve alle prove.
+    pub fn new(portable: bool) -> Result<Self, ThemeError> {
+        let theme = Preferences::default().resolve(themes::ALL, NOON)?;
         Ok(Self {
             engine: VelloEngine::new(portable),
             icons: IconStore::new(theme.theme.folder),
             theme,
-            preferences,
             interaction: Interaction::default(),
             pointer: Point::default(),
             touch: None,
@@ -101,15 +103,32 @@ impl View {
                 self.picture = None;
                 self.frame = None;
             }
+            EventKind::Styled(appearance) => {
+                // Un aspetto che non si può applicare lascia quello di prima.
+                if let Some(theme) = resolve(&appearance) {
+                    self.theme = theme;
+                    self.icons = IconStore::new(theme.theme.folder);
+                    // Anche le cartelle cambiano colore, e la scena non lo indica.
+                    self.picture = None;
+                    self.frame = None;
+                    app.restyled(&self.theme);
+                }
+            }
             EventKind::Focused(is_focused) => {
                 self.send(app, UiEvent::WindowFocused(is_focused));
             }
             EventKind::PointerMoved { position, .. } => {
                 self.pointer = point(position);
-                self.send(app, UiEvent::PointerMoved(self.pointer));
+                // Il servizio grafico ripete il posto del mouse quando la finestra cambia: non deve muovere ciò che un
+                // dito tiene premuto.
+                if self.touch.is_none() {
+                    self.send(app, UiEvent::PointerMoved(self.pointer));
+                }
             }
             EventKind::PointerLeft => {
-                self.send(app, UiEvent::PointerLeft);
+                if self.touch.is_none() {
+                    self.send(app, UiEvent::PointerLeft);
+                }
             }
             EventKind::PointerButton {
                 button: Button::Primary,
@@ -284,17 +303,6 @@ impl View {
 
     fn arrange(&mut self, app: &dyn Application) -> Option<Frame> {
         let (size, _) = self.size?;
-        let preferences = app.preferences();
-        if preferences != self.preferences {
-            // Preferenze che non si possono applicare lasciano quelle precedenti.
-            if let Ok(theme) = resolve(&preferences) {
-                self.theme = theme;
-                self.icons = IconStore::new(theme.theme.folder);
-                // Anche le cartelle cambiano colore, e la scena non lo indica.
-                self.picture = None;
-            }
-            self.preferences = preferences;
-        }
         let layers = app.layers(&self.theme, size.width() as f32, size.height() as f32);
         let frame = Frame::new(&self.theme, layers, &self.engine);
         self.interaction.sync(&frame);
@@ -356,10 +364,6 @@ impl View {
             Cursor::default()
         }
     }
-}
-
-fn resolve(preferences: &Preferences) -> Result<ResolvedTheme, ThemeError> {
-    preferences.resolve(themes::ALL, NOON)
 }
 
 /// In punti.

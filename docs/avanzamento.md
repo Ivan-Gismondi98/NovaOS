@@ -169,7 +169,8 @@ Peso 4, conclusa.
 Peso 8, in corso.
 
 - QEMU, `componenti`: componenti delle applicazioni nei tre temi
-- da fare: preferenze comuni, tema e trasparenza delle finestre
+- QEMU, `preferenze`: preferenze di ogni utente, tema comune di applicazioni, cornici e sfondo
+- da fare: trasparenza delle finestre
 - da fare: barra, dock e launcher
 - da fare: notifiche e Controlli rapidi
 - da fare: desktop virtuali e animazioni

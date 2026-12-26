@@ -20,6 +20,12 @@ pub const RENEW: u32 = 3;
 /// Richiesta al servizio, senza dati: i tempi delle immagini dalla richiesta precedente, di chiunque fosse.
 pub const MEASURE: u32 = 4;
 
+/// Richiesta al servizio, solo da chi avvia il sistema: l'aspetto per finestre e programmi. I dati sono le
+/// preferenze dell'utente, nel formato di `services/nova-preferences`.
+pub const STYLE: u32 = 5;
+/// Byte di [`STYLE`], al massimo.
+pub const MAX_STYLE: usize = 1000;
+
 /// Tipi delle risposte.
 pub mod reply {
     /// Handle: il canale.
@@ -30,6 +36,10 @@ pub mod reply {
     pub const UNAVAILABLE: u32 = 3;
     /// Dati: [`super::Timing`].
     pub const MEASURED: u32 = 4;
+    /// L'aspetto è quello richiesto.
+    pub const STYLED: u32 = 5;
+    /// L'aspetto non si può applicare: resta quello di prima.
+    pub const UNCHANGED: u32 = 6;
 }
 
 /// Quanto ha richiesto mostrare le immagini, dalla composizione alla consegna alla scheda. Quando il monitor le
@@ -189,6 +199,7 @@ mod tests {
             (0, &[]),
             (RENEW, &[]),
             (MEASURE, &[]),
+            (STYLE, &[]),
         ] {
             assert_eq!(Access::decode(kind, data), None, "{kind} {data:?}");
         }

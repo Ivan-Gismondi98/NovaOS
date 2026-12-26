@@ -7,7 +7,7 @@ Aggiornato il 26 dicembre 2026.
 | Area | Progettato | Implementato | Testato | Da realizzare |
 |---|---|---|---|---|
 | Riferimenti visivi | Sì | Archiviati | Conversione verificata | |
-| Token e temi | Sì, file JSON | Libreria `nova-theme` | 10 prove, contrasto anche dietro al vetro | Servizio di sistema, salvataggio |
+| Token e temi | Sì, file JSON | Libreria `nova-theme`, [preferenze](../services/preferenze.md) di ogni utente | 10 prove, contrasto anche dietro al vetro; scenario `preferenze` | Pagina per sceglierle |
 | Logo | Sì, master SVG | Esportazioni, schermata di avvio del kernel | Esportazione ripetibile, leggibilità a 16 px, pixel riletti in QEMU | Prova su hardware reale |
 | Icone | 102 disegni | Incluse nei programmi da `nova-icons` | Esame visivo, elenco confrontato con i sorgenti | Conversione in fase di build |
 | Mockup | Tre temi | Solo immagini | Contenuti nei bordi a quattro formati | Pannelli secondari del launcher |
@@ -15,7 +15,7 @@ Aggiornato il 26 dicembre 2026.
 | Componenti | Primo insieme | Librerie `nova-ui-core` e `nova-ui`, usate in una [finestra di NOVA OS](componenti.md) | 36 prove con mouse, tastiera, tocco e semantica; scenario `componenti` | Selezione del testo, schede, selezione multipla, animazioni |
 | Renderer | Sì, `vello_cpu` e `parley` | Libreria `nova-renderer`, usata dal prototipo e dal servizio grafico | 11 prove, immagini di riferimento, tempi, ridisegno parziale | Più thread, movimento fluido in 4K |
 | Interazione e gesti | Sì, [progetto](NOVA_INTERACTION_ENGINE.md) | Libreria `nova-interaction` (I1), prototipo su Linux (I2) e input reale su NOVA OS (I3) | 47 prove, anche con sequenze casuali, e scenario `interazione` | Tappe I4-I6 |
-| Finestre | Sì, [documento](../display/finestre.md) | Servizio grafico su NOVA OS: finestre isolate con cornici e ombre (parte di G7) | Prove su Linux e scenari `finestre`, `interazione`, `riservatezza`, `due-schermi`, `finestre-firmware` e `schermo-riserva`, con lo schermo confrontato punto per punto | Trasparenza, scelta del tema |
+| Finestre | Sì, [documento](../display/finestre.md) | Servizio grafico su NOVA OS: finestre isolate con cornici e ombre (parte di G7) | Prove su Linux e scenari `finestre`, `interazione`, `riservatezza`, `due-schermi`, `finestre-firmware` e `schermo-riserva`, con lo schermo confrontato punto per punto | Trasparenza |
 | Shell e applicazioni | Struttura | **Solo dimostrazione su Linux** | Cartelle reali in sola lettura | Tutto, su NOVA OS |
 
 ## 2. Il vincolo principale
@@ -34,8 +34,8 @@ Le tappe hanno la sigla G per non confonderle con le Fasi della specifica. Il 26
 - **G4:** completata come libreria.
 - **G5:** prototipo completato su Linux; librerie approvate (G-07).
 - **G6:** completata in QEMU a 1280×800. Il kernel mostra il simbolo su sfondo scuro appena controlla la memoria e la prova `dati` rilegge i pixel. L'immagine resta fissa: non indica un avanzamento, perché il kernel non ne misura uno. La memoria video si scrive ora in modalità *write-combining*; quanto basti su schermi 4K reali non è misurato.
-- **G7:** completata in QEMU con le tappe 12.5-12.9. Restano la trasparenza e la scelta del tema, che dipendono dalle Impostazioni. Aspetto e uso delle finestre approvati dal responsabile del progetto.
-- **G8:** iniziata con la tappa 13.1, i componenti nelle finestre.
+- **G7:** completata in QEMU con le tappe 12.5-12.9. Il tema segue le preferenze dalla tappa 13.2; resta la trasparenza. Aspetto e uso delle finestre approvati dal responsabile del progetto.
+- **G8:** iniziata con la tappa 13.1, i componenti nelle finestre, e proseguita con la 13.2, le preferenze.
 
 | Tappa | Risultato | Verifica | Prerequisito |
 |---|---|---|---|

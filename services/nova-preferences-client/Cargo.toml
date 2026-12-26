@@ -1,0 +1,21 @@
+[package]
+name = "nova-preferences-client"
+description = "Accesso al servizio delle preferenze per i programmi di sistema"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nova-permissions = { path = "../nova-permissions" }
+nova-preferences = { path = "../nova-preferences" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true

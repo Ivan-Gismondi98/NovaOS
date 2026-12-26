@@ -36,6 +36,7 @@ nova-partition = { path = "../../storage/nova-partition" }
 nova-permissions-client = { path = "../nova-permissions-client" }
 nova-package-client = { path = "../../applications/nova-package-client" }
 nova-secrets-client = { path = "../nova-secrets-client" }
+nova-preferences-client = { path = "../nova-preferences-client" }
 nova-program = { path = "../../userland/nova-program" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-service-declaration = { path = "../nova-service-declaration" }

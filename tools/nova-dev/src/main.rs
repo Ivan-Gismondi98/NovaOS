@@ -16,6 +16,7 @@ mod limine;
 mod linux;
 mod network;
 mod package;
+mod preferences;
 mod progress;
 mod qmp;
 mod repository;

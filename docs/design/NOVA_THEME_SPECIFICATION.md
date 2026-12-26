@@ -96,7 +96,7 @@ Il riavvio non serve. Un'applicazione che non risponde mantiene il vecchio tema 
 - Vengono controllati sia il tema chiaro sia quello scuro, anche se uno non è attivo: un errore emerge al momento della scelta.
 - L'accento personalizzato riceve automaticamente un'etichetta bianca o nera, quella che si legge meglio. Collegamenti e selezione non cambiano con l'accento.
 - Il contrasto elevato porta la soglia dei testi a 7:1 e rende solidi i materiali.
-- Il salvataggio delle preferenze e l'avviso alle applicazioni attendono filesystem e IPC.
+- Le preferenze si conservano per ogni utente e raggiungono finestre, cornici e sfondo: [come funziona](../services/preferenze.md).
 
 ## 5. Chiaro, scuro e automatico
 

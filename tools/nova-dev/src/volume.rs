@@ -503,6 +503,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         ("identita", "services/nova-identity"),
         ("permessi", "services/nova-permission-engine"),
         ("segreti", "services/nova-secrets-service"),
+        ("preferenze", "services/nova-preferences-service"),
         ("pacchetti", "applications/nova-package-service"),
         ("rete", "network/nova-network-service"),
         ("audio", "audio/nova-audio-service"),
@@ -646,6 +647,70 @@ pub(crate) fn reference_windows(example: &str, arguments: &[&str]) -> Result<(),
     let options = ["--package", "nova-compositor", "--example", example];
     let features = ["--no-default-features", "--features", "libm"];
     graphics_command(arguments, &[&options[..], &features].concat())
+}
+
+/// Come [`create_identity`], con il programma che prova le preferenze, un servizio che si interrompe a comando e un
+/// file rovinato.
+pub(crate) fn create_preferences(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+) -> Result<(), Error> {
+    let content = content_path(directory);
+    fs::create_dir_all(content.join("preferenze"))?;
+    fs::write(content.join("preferenze/1001.txt"), DAMAGED_PREFERENCES)?;
+    // I servizi si aggiungono prima del volume, quindi il loro posto va preparato qui.
+    add_services(directory)?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    copy_program(
+        &root.join("target/x86_64-unknown-none/debug/nova-faulty-preferences-service"),
+        &content.join("servizi/preferenze/programma"),
+    )?;
+    let program = find(programs, "prova-preferenze")?;
+    create(
+        directory,
+        &["accesso", "sessione"].map(|name| (name, program.clone())),
+    )
+}
+
+/// Un salvataggio incompleto fatto con altri strumenti.
+const DAMAGED_PREFERENCES: &str = "versione = 1\ntema-chiaro = pu";
+
+/// Sul disco restano solo le scelte dell'ultimo utente, e il file rovinato di chi è stato eliminato non c'è più.
+pub(crate) fn check_preferences(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let expected = "versione = 1\n\
+                    tema-chiaro = pure\n\
+                    tema-scuro = deep-blue\n\
+                    aspetto = scuro\n\
+                    chiaro-dalle = 07:00\n\
+                    scuro-dalle = 19:00\n\
+                    colore = tema\n\
+                    contrasto = normale\n\
+                    testo = 100%\n\
+                    movimento = completo\n\
+                    trasparenza = auto\n\
+                    dock = tema\n";
+    for (path, expected) in [
+        ("/preferenze/1000.txt", expected),
+        ("/preferenze/1000.alterato", ""),
+        ("/preferenze/1001.txt", ""),
+        ("/preferenze/1001.alterato", ""),
+        ("/preferenze/1.txt", ""),
+    ] {
+        expect_file(&volume, path, expected.as_bytes())?;
+    }
+    let operations = read_operations(&volume)?;
+    let expected = "preferenze preferenze-alterate utente-1001 fallita";
+    if operations.iter().filter(|line| *line == expected).count() != 1 {
+        return Err(format!("operazioni inattese: {operations:?}").into());
+    }
+    Ok(())
+}
+
+/// Le finestre attese dallo scenario `preferenze`.
+pub(crate) fn reference_preferences(arguments: &[&str]) -> Result<(), Error> {
+    let options = ["--package", "nova-ui-test", "--example", "preferenze"];
+    graphics_command(arguments, &options)
 }
 
 /// L'applicazione di prova dei componenti, per Linux.

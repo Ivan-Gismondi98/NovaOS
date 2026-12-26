@@ -1,0 +1,123 @@
+//! Preferenze di un utente.
+//!
+//! [`Preferences`] le conserva e le scrive in un testo leggibile, uguale nel file, nei messaggi del servizio
+//! e in quelli per il servizio grafico. [`protocol`] contiene le richieste al servizio e [`appearance`] ciò che
+//! ricevono i programmi con finestre.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+#[cfg(test)]
+extern crate alloc;
+
+pub mod appearance;
+pub mod protocol;
+mod text;
+
+#[cfg(test)]
+mod tests;
+
+use nova_theme::{
+    Color, DockPlacement, MinuteOfDay, Motion, TextScale, ThemeError, ThemeId, themes,
+};
+
+pub use text::{Error, MAX_TEXT};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Appearance {
+    #[default]
+    Light,
+    Dark,
+    /// Secondo gli orari scelti.
+    Automatic,
+}
+
+/// Per ora si conserva soltanto: le finestre sono opache.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Transparency {
+    /// Decide il sistema, secondo il computer.
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Preferences {
+    pub light_theme: ThemeId,
+    pub dark_theme: ThemeId,
+    pub appearance: Appearance,
+    /// Orari dell'aspetto automatico. Restano anche quando non è in uso.
+    pub light_from: MinuteOfDay,
+    pub dark_from: MinuteOfDay,
+    /// `None` segue il tema.
+    pub accent: Option<Color>,
+    pub increased_contrast: bool,
+    pub text_scale: TextScale,
+    pub motion: Motion,
+    pub transparency: Transparency,
+    /// `None` segue il suggerimento del tema.
+    pub dock: Option<DockPlacement>,
+}
+
+const fn hour(hour: u8) -> MinuteOfDay {
+    match MinuteOfDay::new(hour, 0) {
+        Some(time) => time,
+        None => panic!("ora errata"),
+    }
+}
+
+/// Un orario qualsiasi, per i controlli che non dipendono dall'ora.
+const NOON: MinuteOfDay = hour(12);
+
+impl Default for Preferences {
+    fn default() -> Self {
+        let theme = nova_theme::Preferences::default();
+        Self {
+            light_theme: theme.light_theme,
+            dark_theme: theme.dark_theme,
+            appearance: Appearance::Light,
+            light_from: hour(7),
+            dark_from: hour(19),
+            accent: None,
+            increased_contrast: false,
+            text_scale: TextScale::NORMAL,
+            motion: Motion::Full,
+            transparency: Transparency::Auto,
+            dock: None,
+        }
+    }
+}
+
+impl Preferences {
+    /// Controlla che si possano applicare, a qualsiasi ora: temi esistenti e leggibili, orari diversi.
+    pub fn check(&self) -> Result<(), ThemeError> {
+        if self.light_from == self.dark_from {
+            return Err(ThemeError::EmptySchedule);
+        }
+        self.theme().resolve(themes::ALL, NOON).map(drop)
+    }
+
+    /// La parte che riguarda l'aspetto.
+    #[must_use]
+    pub fn theme(&self) -> nova_theme::Preferences {
+        nova_theme::Preferences {
+            light_theme: self.light_theme,
+            dark_theme: self.dark_theme,
+            appearance: match self.appearance {
+                Appearance::Light => nova_theme::Appearance::Light,
+                Appearance::Dark => nova_theme::Appearance::Dark,
+                Appearance::Automatic => nova_theme::Appearance::Automatic {
+                    light_from: self.light_from,
+                    dark_from: self.dark_from,
+                },
+            },
+            accent: self.accent,
+            increased_contrast: self.increased_contrast,
+            transparency: false,
+            motion: self.motion,
+            text_scale: self.text_scale,
+            dock: self.dock,
+        }
+    }
+}

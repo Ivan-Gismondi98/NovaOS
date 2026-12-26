@@ -18,10 +18,11 @@ Un'applicazione implementa `nova_ui::Application`:
 
 1. `layers` descrive la schermata a partire dallo stato: la finestra e, sopra, un eventuale menu o domanda;
 2. `act` riceve ciò che l'utente ha fatto, per esempio `Activate` o `Scroll`, e cambia lo stato;
-3. `shortcut` riceve le combinazioni di tasti che i componenti non usano;
-4. `close` decide se la finestra si può chiudere subito.
+3. `restyled` riceve il tema dell'utente, prima del primo disegno e a ogni cambiamento;
+4. `shortcut` riceve le combinazioni di tasti che i componenti non usano;
+5. `close` decide se la finestra si può chiudere subito.
 
-`nova_ui::run` apre la finestra e si occupa del resto, anche quando il servizio grafico si interrompe. Un esempio completo è in `graphics/nova-ui-test/src/lib.rs`.
+`nova_ui::run` apre la finestra e si occupa del resto, anche quando il servizio grafico si interrompe. Il tema viene dalle [preferenze dell'utente](../services/preferenze.md): un'applicazione non lo sceglie. Un esempio completo è in `graphics/nova-ui-test/src/lib.rs`.
 
 ## Uso
 
@@ -73,6 +74,5 @@ Il confronto in QEMU ammette una differenza di 2 su 255 per colore e al massimo 
 - Nei campi non si può selezionare il testo né usare gli appunti.
 - Lo scorrimento si ferma appena si solleva il dito, senza inerzia.
 - I menu restano dentro la finestra.
-- Il tema scelto vale solo per la finestra che lo mostra: preferenze comuni con la tappa 13.2.
-- Le finestre sono opache e la barra del titolo resta in NOVA Pure anche con un tema scuro.
+- Le finestre sono opache.
 - Mancano schede, selezione multipla e animazioni.

@@ -11,6 +11,7 @@ use nova_display_protocol::{
 use nova_ui::core::{Action, Command, Interaction, Point, Role, SemanticNode, Toggled, WidgetId};
 use nova_ui::theme::{TextScale, themes};
 use nova_ui::{Application, View};
+use nova_ui_test::choices::Choices;
 use nova_ui_test::script::{Outcome, Script};
 use nova_ui_test::{
     ACTIONS, ADD, CONTRAST, ITEM, LIST, NAME, REMOVE, SIZE, Shopping, TEXT_SIZE, THEME, tour,
@@ -18,11 +19,14 @@ use nova_ui_test::{
 
 type Tour = fn(&mut Script, u32) -> Outcome;
 
-fn in_theme(index: u32) -> Shopping {
-    let mut app = Shopping::default();
-    app.act(Action::Activate(THEME.item(index)));
-    app
+fn in_theme(index: u32) -> Script {
+    let mut script = Script::new().unwrap();
+    script.choose(["aspetto = chiaro", COSMIC, DEEP_BLUE][index as usize]);
+    script
 }
+
+const COSMIC: &str = "tema-scuro = cosmic\naspetto = scuro";
+const DEEP_BLUE: &str = "tema-scuro = deep-blue\naspetto = scuro";
 
 #[test]
 fn every_device_works_in_every_theme() {
@@ -33,7 +37,7 @@ fn every_device_works_in_every_theme() {
     ];
     for theme in 0..themes::ALL.len() as u32 {
         for (device, tour, added) in tours {
-            let mut script = Script::new(in_theme(theme)).unwrap();
+            let mut script = in_theme(theme);
             let before = script.app.items().len();
             let next = (theme + 1) % 3;
             tour(&mut script, next).unwrap();
@@ -44,25 +48,26 @@ fn every_device_works_in_every_theme() {
             assert!(items.iter().any(|item| item == added), "{name}");
             assert!(items.is_sorted_by_key(|item| item.to_lowercase()), "{name}");
             assert_eq!(script.app.selected(), None, "{name}");
-            let preferences = script.app.preferences();
-            assert!(!preferences.increased_contrast, "{name}");
-            assert_eq!(preferences.text_scale, TextScale::NORMAL, "{name}");
-            let chosen = script.app.theme();
-            assert_eq!(chosen, themes::ALL[next as usize].id, "{name}");
+            let theme = script.app.theme();
+            assert!(!theme.increased_contrast, "{name}");
+            assert_eq!(theme.text_scale, TextScale::NORMAL, "{name}");
+            assert_eq!(theme.theme.id, themes::ALL[next as usize].id, "{name}");
         }
     }
 }
 
 struct Bench {
+    choices: Choices,
     app: Shopping,
     view: View,
 }
 
 impl Bench {
     fn new(size: (u32, u32), percent: u16) -> Self {
-        let app = Shopping::default();
-        let view = View::new(app.preferences(), true).unwrap();
-        let mut bench = Self { app, view };
+        let choices = Choices::default();
+        let app = Shopping::new(choices.ask()).unwrap();
+        let view = View::new(true).unwrap();
+        let mut bench = Self { choices, app, view };
         bench.send(EventKind::Configured(Configuration {
             number: 1,
             size: Size::new(size.0, size.1).unwrap(),
@@ -73,6 +78,19 @@ impl Bench {
 
     fn send(&mut self, event: EventKind) {
         self.view.handle(&mut self.app, event);
+        self.follow();
+    }
+
+    fn act(&mut self, action: Action) {
+        self.app.act(action);
+        self.view.invalidate();
+        self.follow();
+    }
+
+    fn follow(&mut self) {
+        if let Some(event) = self.choices.answer() {
+            self.view.handle(&mut self.app, event);
+        }
     }
 
     fn center(&mut self, id: WidgetId) -> Point {
@@ -117,10 +135,10 @@ fn nothing_overflows_at_any_size_of_text() {
         for percent in [100_u16, 150, 200] {
             for size in [SIZE, (1280, 760)] {
                 let mut bench = Bench::new(size, 100);
-                bench.app.act(Action::Activate(THEME.item(theme)));
+                bench.act(Action::Activate(THEME.item(theme)));
                 let value = f32::from(percent - 100) / 100.0;
-                bench.app.act(Action::SetValue(TEXT_SIZE, value));
-                bench.app.act(Action::Activate(ACTIONS));
+                bench.act(Action::SetValue(TEXT_SIZE, value));
+                bench.act(Action::Activate(ACTIONS));
                 bench.view.invalidate();
                 let (frame, _) = bench.view.state(&bench.app).unwrap();
                 assert_eq!(frame.problems(), [], "{percent}% in {size:?}");
@@ -198,6 +216,21 @@ fn a_moving_finger_scrolls_without_choosing() {
     assert!(bench.app.selected().is_some());
 }
 
+#[test]
+fn the_mouse_does_not_move_what_a_finger_holds() {
+    let mut bench = Bench::new(SIZE, 100);
+    let middle = bench.center(TEXT_SIZE);
+    bench.touch(1, Phase::Down, middle);
+    let scale = bench.app.theme().text_scale;
+    assert_ne!(scale, TextScale::NORMAL);
+    bench.point(corner());
+    bench.send(EventKind::PointerLeft);
+    assert_eq!(bench.app.theme().text_scale, scale);
+    // Il dito continua da dove si trova.
+    bench.touch(1, Phase::Moved, corner());
+    assert_eq!(bench.app.theme().text_scale, TextScale::NORMAL);
+}
+
 fn corner() -> Point {
     Point { x: 20.0, y: 500.0 }
 }
@@ -208,7 +241,7 @@ fn closing_a_menu_does_not_use_what_is_below() {
     let field = bench.center(NAME);
     bench.point(field);
     assert_eq!(bench.view.cursor(&bench.app), Cursor::Text);
-    bench.app.act(Action::Activate(ACTIONS));
+    bench.act(Action::Activate(ACTIONS));
     bench.view.invalidate();
     let is_open = |bench: &mut Bench| {
         let (frame, _) = bench.view.state(&bench.app).unwrap();
@@ -270,7 +303,7 @@ fn an_inactive_window_shows_no_caret() {
 #[test]
 fn a_list_can_be_resized_while_scrolled() {
     let mut bench = Bench::new(SIZE, 100);
-    bench.app.act(Action::Scroll(LIST, 10_000.0));
+    bench.act(Action::Scroll(LIST, 10_000.0));
     bench.view.invalidate();
     let last = ITEM.item(bench.app.items().len() as u32 - 1);
     let (frame, _) = bench.view.state(&bench.app).unwrap();
@@ -291,7 +324,7 @@ fn a_still_pointer_is_over_what_moved_below_it() {
     let mut bench = Bench::new(SIZE, 100);
     let item = bench.center(ITEM.item(5));
     bench.point(item);
-    bench.app.act(Action::Scroll(LIST, 100.0));
+    bench.act(Action::Scroll(LIST, 100.0));
     bench.view.invalidate();
     let (frame, interaction) = bench.view.state(&bench.app).unwrap();
     let still = frame.paint(interaction).commands;
@@ -335,7 +368,7 @@ fn a_screen_reader_knows_role_name_and_state_of_every_component() {
     for (name, actions) in situations {
         let mut bench = Bench::new(SIZE, 100);
         for id in actions {
-            bench.app.act(Action::Activate(*id));
+            bench.act(Action::Activate(*id));
         }
         bench.view.invalidate();
         for node in read_with_tab(&mut bench) {
@@ -355,7 +388,7 @@ fn a_screen_reader_knows_role_name_and_state_of_every_component() {
 
     let mut bench = Bench::new(SIZE, 100);
     for id in [CONTRAST, ADD, ITEM.item(2)] {
-        bench.app.act(Action::Activate(id));
+        bench.act(Action::Activate(id));
     }
     bench.view.invalidate();
     let nodes = bench.view.semantics(&bench.app);

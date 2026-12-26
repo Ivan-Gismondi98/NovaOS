@@ -3,7 +3,9 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_display_protocol::control::Program;
-use nova_display_protocol::{Area, Event, EventKind, Point, Refusal, Request, Size, WindowId};
+use nova_display_protocol::{
+    Appearance, Area, Event, EventKind, Point, Refusal, Request, Size, WindowId,
+};
 
 use crate::geometry::{screen_near, screen_of, sides};
 use crate::input::{Pointer, Touch};
@@ -56,6 +58,8 @@ struct Client {
 pub struct WindowManager {
     pub(crate) style: Style,
     screens: Vec<Screen>,
+    /// Aspetto comunicato ai programmi.
+    appearance: Option<Appearance>,
     clients: BTreeMap<ClientId, Client>,
     /// Dalla più lontana alla più vicina.
     pub(crate) windows: Vec<Window>,
@@ -78,6 +82,7 @@ impl WindowManager {
         Self {
             style,
             screens,
+            appearance: None,
             clients: BTreeMap::new(),
             windows: Vec::new(),
             focus: None,
@@ -103,9 +108,13 @@ impl WindowManager {
             return None;
         }
         let client = ClientId(self.number());
+        let mut outbox = Outbox::default();
+        if let Some(appearance) = self.appearance {
+            outbox.style(appearance);
+        }
         let new = Client {
             program,
-            outbox: Outbox::default(),
+            outbox,
             pinged: None,
         };
         self.clients.insert(client, new);
@@ -314,6 +323,23 @@ impl WindowManager {
 
     pub fn screens(&self) -> &[Screen] {
         &self.screens
+    }
+
+    /// L'utente ha cambiato aspetto. Il contenuto delle finestre resta dov'è: cambia la barra del titolo.
+    pub fn set_style(&mut self, style: Style, appearance: Appearance) {
+        if self.appearance != Some(appearance) {
+            self.appearance = Some(appearance);
+            for client in self.clients.values_mut() {
+                client.outbox.style(appearance);
+            }
+        }
+        if self.style != style {
+            self.style = style;
+            for key in self.windows.iter().map(Window::key).collect::<Vec<_>>() {
+                self.settle(key);
+            }
+            self.hover_if_idle();
+        }
     }
 
     /// Schermi collegati, scollegati o cambiati. Le finestre rimaste fuori tornano raggiungibili.
@@ -602,7 +628,7 @@ impl WindowManager {
     }
 
     /// Posto di una nuova finestra: al centro dello schermo del puntatore, un po' più in basso della
-    /// precedente.
+    /// precedente. Su una scrivania vuota si ricomincia dal centro.
     fn first_place(&mut self, size: Size, minimum: Size) -> Bounds {
         let style = self.style;
         let title = style.title_height;
@@ -614,6 +640,9 @@ impl WindowManager {
         let area = screen.area;
         let width = width.min(area.width).max(least_width);
         let height = height.min(area.height - title).max(least_height);
+        if self.windows.is_empty() {
+            self.opened = 0;
+        }
         let step = self.opened % 5 * CASCADE;
         self.opened = self.opened.wrapping_add(1);
         let bounds = Bounds::new(

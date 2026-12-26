@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `█░░░░░░░░░` 17% fatto, 83% da fare.**
 
-Su 145 voci, 4 sono complete, 56 funzionano solo in QEMU e 85 sono da fare.
+Su 146 voci, 4 sono complete, 57 funzionano solo in QEMU e 85 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 145 voci, 4 sono complete, 56 funzionano solo in QEMU e 85 sono da fare.
 | 10 | Rete | `█░░░░░░░░░` 15% | 0 | 3 | 7 | 4 | conclusa |
 | 11 | Audio | `██░░░░░░░░` 25% | 0 | 4 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `░░░░░░░░░░` 3% | 0 | 1 | 12 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `░░░░░░░░░░` 7% | 0 | 2 | 12 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 25% | 0 | 4 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 21% | 0 | 3 | 4 | 3 | in corso |
@@ -166,7 +166,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Se un driver o il servizio grafico si interrompe, le finestre tornano con il loro contenuto.
 - Su un portatile Intel, in QEMU con KVM, comporre un'immagine in Full HD richiede in media da 3 a 6 ms; in 4K, nel caso più pesante, da 12 a 14.
 
-**Limiti:** il disegno usa solo il processore. Le finestre sono opache e la barra del titolo ha un solo tema. La fluidità su un monitor vero non è stata verificata.
+**Limiti:** il disegno usa solo il processore. Le finestre sono opache. La fluidità su un monitor vero non è stata verificata.
 
 **Approfondimenti:** [finestre](docs/display/finestre.md) · [verifica della Fase 12](docs/display/verifica-fase-12.md) · [gesti e clic](docs/design/NOVA_INTERACTION_ENGINE.md)
 <!-- fine area: finestre -->
@@ -182,9 +182,16 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Ogni componente si usa con mouse, tastiera e tocco, nei tre temi, con testo fino al 200%.
 - Ogni elemento dichiara ruolo, nome e stato, pronti per un lettore schermo.
 
-**Limiti:** mancano dock, barra, launcher, notifiche, Impostazioni, gestore dei file e schermata di accesso. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
+![La stessa scrivania di NOVA OS prima e dopo il cambio di tema: due finestre chiare in NOVA Pure, le stesse due scure in NOVA Deep Blue](docs/design/prototipo/nova-os-preferenze.jpg)
 
-**Approfondimenti:** [componenti](docs/design/componenti.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
+*Schermate reali in QEMU, affiancate: una sola scelta dell'utente cambia applicazioni, cornici e sfondo.*
+
+- Tema, colore, contrasto, dimensione del testo e movimento si scelgono una volta e valgono per ogni finestra. L'aspetto può seguire l'ora.
+- Ogni utente ritrova le proprie scelte dopo il riavvio. Un file rovinato o uno spegnimento improvviso non impediscono l'accesso.
+
+**Limiti:** le preferenze si cambiano ancora solo da un programma di prova. Mancano dock, barra, launcher, notifiche, Impostazioni, gestore dei file e schermata di accesso. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
+
+**Approfondimenti:** [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
 <!-- fine area: desktop -->
 
 <!-- area: applicazioni -->

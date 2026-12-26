@@ -14,6 +14,7 @@ use nova_secrets_client::Request as Secret;
 use nova_service::{Audit, Manager};
 
 use crate::files::Files;
+use crate::preferences;
 use crate::secrets::Link;
 
 /// Tempo per usare un [`Ticket`].
@@ -335,6 +336,11 @@ impl Identity {
                     && self.secrets.send(manager, &Secret::Delete(id)) != Some(Ok(()))
                 {
                     let _ = nova_rt::log_format(format_args!("Segreti di {id} non eliminati"));
+                }
+                if let (Ok(()), Some(id)) = (result, id)
+                    && !preferences::delete(manager, id)
+                {
+                    let _ = nova_rt::log_format(format_args!("Preferenze di {id} non eliminate"));
                 }
                 result
             }

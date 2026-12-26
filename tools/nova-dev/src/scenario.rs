@@ -82,6 +82,8 @@ pub(crate) enum Devices {
     Timing,
     /// Come [`Self::Interaction`], con un'applicazione fatta di componenti.
     Components,
+    /// Come [`Self::Windows`], con un programma di accesso, due finestre fatte di componenti e un riavvio.
+    Preferences,
     /// Come [`Self::Interaction`], con la vera sessione, un'applicazione installata e driver che si guastano a
     /// comando. Con zero schermi la scheda grafica non ha un driver proprio, e si usa quello del firmware. Con
     /// tre ce n'è anche un'altra, che si guasta appena la si usa.
@@ -145,6 +147,7 @@ impl Devices {
                 | Self::UsbInteraction
                 | Self::Timing
                 | Self::Components
+                | Self::Preferences
                 | Self::Sharing { .. }
                 | Self::Identity
                 | Self::Permissions
@@ -1672,6 +1675,35 @@ pub(crate) const ALL: &[Scenario] = &[
             "Servizio grafico interrotto",
             "Servizio grafico pronto",
             "Componenti chiusi con 27 voci",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "preferenze",
+        description: "aspetto scelto dall'utente in ogni finestra, dopo guasti, riavvii e cambi di utente",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Preferences,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Aspetto iniziale",
+            "Aspetto leggibile",
+            "Cambiamenti rifiutati",
+            "Servizio delle preferenze interrotto dalla prova",
+            "Servizio interrotto",
+            "Aspetto automatico provato",
+            "Aspetto scuro",
+            "Anna ha i valori iniziali",
+            "Salvataggi continui",
+            "Salvataggio interrotto: ",
+            "Dopo il riavvio mario ritrova il suo aspetto",
+            "L'ospite ha i valori iniziali",
+            "Ospite provato",
+            "Preferenze provate",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

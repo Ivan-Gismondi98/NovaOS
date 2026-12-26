@@ -1,7 +1,7 @@
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
-use nova_display_protocol::{Event, EventKind, MAX_EVENTS};
+use nova_display_protocol::{Appearance, Event, EventKind, MAX_EVENTS, WindowId};
 
 /// Eventi di input in attesa, al massimo, per ogni programma.
 pub const MAX_WAITING: usize = 512;
@@ -19,6 +19,16 @@ pub(crate) struct Outbox {
 impl Outbox {
     pub(crate) fn push(&mut self, event: Event) {
         self.events.push_back(event);
+    }
+
+    /// Conta solo l'ultimo aspetto: chi non legge non ne accumula.
+    pub(crate) fn style(&mut self, appearance: Appearance) {
+        self.events
+            .retain(|event| !matches!(event.kind, EventKind::Styled(_)));
+        self.push(Event {
+            window: WindowId(0),
+            kind: EventKind::Styled(appearance),
+        });
     }
 
     /// L'evento va perso se il programma è rimasto indietro.

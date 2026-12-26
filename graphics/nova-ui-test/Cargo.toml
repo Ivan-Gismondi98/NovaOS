@@ -6,17 +6,38 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
+default-run = "nova-ui-test"
+
+[[bin]]
+name = "nova-ui-test"
+path = "src/main.rs"
+
+[[bin]]
+name = "nova-preferences-test"
+path = "src/preferences.rs"
+test = false
+bench = false
 
 [dependencies]
 nova-ui = { path = "../nova-ui" }
+nova-preferences = { path = "../../services/nova-preferences" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
 
 [target.'cfg(target_os = "nova")'.dependencies]
+nova-preferences-client = { path = "../../services/nova-preferences-client" }
 nova-display-client = { path = "../../display/nova-display-client" }
+nova-identity-client = { path = "../../services/nova-identity-client" }
+nova-supervision = { path = "../../services/nova-supervision" }
 nova-rt = { path = "../../userland/nova-rt" }
 
 [target.'cfg(not(target_os = "nova"))'.dependencies]
 tiny-skia = { version = "=0.12.0", default-features = false, features = ["std", "simd", "png-format"] }
+
+[dev-dependencies]
+nova-compositor = { path = "../nova-compositor", features = ["libm"] }
+nova-renderer = { path = "../nova-renderer" }
+nova-theme = { path = "../nova-theme" }
+nova-window-manager = { path = "../nova-window-manager" }
 
 [lints]
 workspace = true

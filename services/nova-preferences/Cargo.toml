@@ -1,0 +1,16 @@
+[package]
+name = "nova-preferences"
+description = "Preferenze di ogni utente: formato del file, messaggi del servizio e aspetto per i programmi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-permissions = { path = "../nova-permissions" }
+nova-theme = { path = "../../graphics/nova-theme" }
+
+[lints]
+workspace = true

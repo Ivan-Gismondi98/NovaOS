@@ -12,8 +12,8 @@ use crate::check::{Check, Function};
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Interface, Scenario};
 use crate::{
-    Error, components, disk, input, installation, installed, interaction, linux, network, qmp,
-    screen, sharing, sound, std_library, timing, usb, volume, windows,
+    Error, components, disk, input, installation, installed, interaction, linux, network,
+    preferences, qmp, screen, sharing, sound, std_library, timing, usb, volume, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -95,6 +95,10 @@ pub(crate) fn boot(
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-componenti")?;
             components::prepare(&work_dir.0)?;
         }
+        Devices::Preferences => {
+            volume::create_preferences(&work_dir.0, &std_library::programs()?)?;
+            preferences::prepare(&work_dir.0)?;
+        }
         Devices::Sharing { .. } => {
             volume::create_sharing(&work_dir.0, &std_library::programs()?)?;
             sharing::prepare(&work_dir.0)?;
@@ -145,6 +149,7 @@ pub(crate) fn boot(
         Devices::UsbInteraction => Some(interaction::check_usb),
         Devices::Timing => Some(timing::check),
         Devices::Components => Some(components::check),
+        Devices::Preferences => Some(preferences::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
         Devices::Sharing { screens: 1 } => Some(sharing::check),
         Devices::Sharing { .. } => Some(sharing::check_two_screens),
@@ -181,6 +186,7 @@ pub(crate) fn boot(
         Devices::Graphics => volume::check_graphics(&work_dir.0, &log.with_extension(""))?,
         Devices::System => volume::check_system(&work_dir.0)?,
         Devices::Identity => volume::check_identity(&work_dir.0)?,
+        Devices::Preferences => volume::check_preferences(&work_dir.0)?,
         Devices::Packages => volume::check_packages(&work_dir.0)?,
         Devices::Applications => volume::check_applications(&work_dir.0)?,
         Devices::Permissions => {
@@ -388,7 +394,9 @@ fn qemu_args(
     .map(OsString::from)
     .into();
     // Solo dove il riavvio è previsto: altrove nasconderebbe un errore.
-    if !image.is_some_and(|(_, scenario)| scenario.devices.has_slots()) {
+    if !image.is_some_and(|(_, scenario)| {
+        scenario.devices.has_slots() || scenario.devices == Devices::Preferences
+    }) {
         args.push("-no-reboot".into());
     }
     args.push("-drive".into());
@@ -414,6 +422,7 @@ fn qemu_args(
             | Devices::Timing
             | Devices::Components
             | Devices::UsbInteraction
+            | Devices::Preferences
             | Devices::Sharing { .. },
         ) => "1024",
         Some(Devices::Graphics | Devices::LinuxApplications | Devices::LinuxTools(_)) => "512",
@@ -501,6 +510,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::UsbInteraction
             | Devices::Timing
             | Devices::Components
+            | Devices::Preferences
             | Devices::Sharing { .. }
             | Devices::Applications
             | Devices::LinuxApplications
@@ -602,6 +612,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::UsbInteraction
         | Devices::Timing
         | Devices::Components
+        | Devices::Preferences
         | Devices::Sharing { .. }
         | Devices::Applications
         | Devices::LinuxApplications
@@ -673,7 +684,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Components
             | Devices::Sharing { .. }
     );
-    if is_used || devices == Devices::Windows {
+    if is_used || matches!(devices, Devices::Windows | Devices::Preferences) {
         let card = screen::CARD;
         if matches!(screens, 0 | 3) {
             add("-device", format!("VGA,id={card}"));

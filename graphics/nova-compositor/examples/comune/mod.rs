@@ -11,8 +11,8 @@ use std::time::Duration;
 use nova_compositor::{Canvas, Contents, Output, Wallpaper, arrange, draw_cursor, style};
 use nova_display_protocol::control::Program;
 use nova_display_protocol::{
-    Area, Configuration, Cursor, Damage, EventKind, Image, Layout, Request, Scale, Size, Title,
-    WindowId,
+    Appearance, Area, Configuration, Cursor, Damage, EventKind, Image, Layout, Request, Scale,
+    Size, Title, WindowId,
 };
 use nova_renderer::VelloEngine;
 use nova_theme::{MinuteOfDay, Preferences, ResolvedTheme, themes};
@@ -52,6 +52,12 @@ pub(crate) fn colors(x: u32, y: u32) -> [u8; 4] {
     [alpha, alpha / 2, blue as u8, alpha]
 }
 
+fn read_wallpaper(theme: &ResolvedTheme) -> Outcome<Wallpaper> {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/design/wallpapers");
+    let data = std::fs::read(format!("{folder}/{}.jpg", theme.theme.id.0))?;
+    Ok(Wallpaper::decode(&data)?)
+}
+
 pub(crate) struct Desk {
     pub(crate) windows: WindowManager,
     memories: Memories,
@@ -68,9 +74,7 @@ impl Desk {
         let theme = Preferences::default()
             .resolve(themes::ALL, noon)
             .map_err(|error| error.to_string())?;
-        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/design/wallpapers");
-        let data = std::fs::read(format!("{folder}/{}.jpg", theme.theme.id.0))?;
-        let wallpaper = Wallpaper::decode(&data)?;
+        let wallpaper = read_wallpaper(&theme)?;
         let mut desk = Self {
             windows: WindowManager::new(style(&theme), Vec::new()),
             memories: Memories(HashMap::new()),
@@ -81,6 +85,17 @@ impl Desk {
         };
         desk.set_screens(&[]);
         Ok(desk)
+    }
+
+    /// L'utente ha scelto un altro aspetto.
+    pub(crate) fn restyle(&mut self, theme: ResolvedTheme, appearance: Appearance) -> Outcome {
+        self.theme = theme;
+        self.wallpaper = read_wallpaper(&theme)?;
+        for (canvas, _) in &mut self.canvases {
+            canvas.set_theme(theme, Some(Some(&self.wallpaper)));
+        }
+        self.windows.set_style(style(&theme), appearance);
+        Ok(())
     }
 
     /// Collega altri schermi alla destra del primo, o li scollega. Hanno il doppio della sua densità.
@@ -200,6 +215,48 @@ impl Desk {
             .map_err(|_| "memoria rifiutata")?;
         self.memories.0.insert(memory.ok_or("finestra")?, data);
         self.present(client, Image::First, size)
+    }
+
+    /// Eventi per un programma che disegna da sé.
+    pub(crate) fn events(&mut self, client: ClientId) -> Vec<EventKind> {
+        let mut received = Vec::new();
+        loop {
+            let events = self.windows.events(client);
+            if events.is_empty() {
+                return received;
+            }
+            self.windows.sent(client, events.len());
+            received.extend(events.iter().map(|event| event.kind));
+        }
+    }
+
+    /// Consegna un'immagine per la configurazione indicata.
+    pub(crate) fn show(
+        &mut self,
+        client: ClientId,
+        configuration: Configuration,
+        pixels: &[u8],
+    ) -> Outcome<MemoryId> {
+        let size = configuration.size.scaled(configuration.scale);
+        let size = size.ok_or("dimensioni")?;
+        let layout = Layout::new(size);
+        let mut data = vec![0; layout.length()];
+        data[..pixels.len()].copy_from_slice(pixels);
+        let memory = self
+            .windows
+            .attach(client, WINDOW, configuration.number, data.len())
+            .map_err(|_| "memoria rifiutata")?
+            .ok_or("finestra")?;
+        self.memories.0.insert(memory, data);
+        self.present(client, Image::First, size)?;
+        Ok(memory)
+    }
+
+    /// Cambia ciò che un programma ha già consegnato. Si vede quando lo schermo si ridisegna per intero.
+    pub(crate) fn repaint(&mut self, memory: MemoryId, pixels: &[u8]) {
+        if let Some(data) = self.memories.0.get_mut(&memory) {
+            data[..pixels.len()].copy_from_slice(pixels);
+        }
     }
 
     pub(crate) fn present(&mut self, client: ClientId, image: Image, size: Size) -> Outcome {

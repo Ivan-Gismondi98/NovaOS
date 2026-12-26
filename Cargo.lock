@@ -674,6 +674,7 @@ dependencies = [
  "nova-accounts",
  "nova-audit-log",
  "nova-identity-protocol",
+ "nova-preferences-client",
  "nova-program",
  "nova-rt",
  "nova-secrets-client",
@@ -1006,6 +1007,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-preferences"
+version = "0.0.0"
+dependencies = [
+ "nova-display-protocol",
+ "nova-permissions",
+ "nova-theme",
+]
+
+[[package]]
+name = "nova-preferences-client"
+version = "0.0.0"
+dependencies = [
+ "nova-permissions",
+ "nova-preferences",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-preferences-service"
+version = "0.0.0"
+dependencies = [
+ "nova-audit-log",
+ "nova-permissions",
+ "nova-preferences",
+ "nova-program",
+ "nova-rt",
+ "nova-service",
+]
+
+[[package]]
 name = "nova-program"
 version = "0.0.0"
 dependencies = [
@@ -1322,6 +1353,7 @@ dependencies = [
  "nova-package-client",
  "nova-partition",
  "nova-permissions-client",
+ "nova-preferences-client",
  "nova-program",
  "nova-rt",
  "nova-screen-driver",
@@ -1383,12 +1415,15 @@ dependencies = [
  "nova-net-client",
  "nova-net-protocol",
  "nova-net-stack",
+ "nova-preferences",
+ "nova-preferences-service",
  "nova-program",
  "nova-random-driver",
  "nova-rt",
  "nova-screen",
  "nova-screen-client",
  "nova-screen-driver",
+ "nova-service",
  "nova-sound",
  "nova-sound-driver",
  "nova-sound-port",
@@ -1398,6 +1433,10 @@ dependencies = [
  "nova-virtio",
  "nova-volumes",
 ]
+
+[[package]]
+name = "nova-theme"
+version = "0.0.0"
 
 [[package]]
 name = "nova-time"

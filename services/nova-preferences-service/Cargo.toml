@@ -1,0 +1,29 @@
+[package]
+name = "nova-preferences-service"
+description = "Servizio delle preferenze degli utenti"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[[bin]]
+name = "nova-preferences-service"
+test = false
+bench = false
+
+[dependencies]
+nova-audit-log = { path = "../nova-audit-log" }
+nova-permissions = { path = "../nova-permissions" }
+nova-preferences = { path = "../nova-preferences" }
+nova-program = { path = "../../userland/nova-program" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-service = { path = "../nova-service" }
+
+[lints]
+workspace = true

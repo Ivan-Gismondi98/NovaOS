@@ -1,0 +1,237 @@
+use alloc::string::{String, ToString};
+use alloc::vec;
+
+use nova_display_protocol::ThemeName;
+use nova_permissions::Owner;
+use nova_theme::{Color, DockPlacement, MinuteOfDay, Mode, Motion, TextScale, ThemeError, themes};
+
+use crate::protocol::{Refusal, Reply, Request};
+use crate::{Appearance, Error, MAX_TEXT, NOON, Preferences, Transparency, appearance};
+
+fn minute(hour: u8, minute: u8) -> MinuteOfDay {
+    MinuteOfDay::new(hour, minute).unwrap()
+}
+
+fn unusual() -> Preferences {
+    Preferences {
+        light_theme: themes::PURE.id,
+        dark_theme: themes::DEEP_BLUE.id,
+        appearance: Appearance::Automatic,
+        light_from: minute(6, 5),
+        dark_from: minute(23, 59),
+        accent: Some(Color::rgb(0x0a, 0x50, 0xc8)),
+        increased_contrast: true,
+        text_scale: TextScale::from_percent(135).unwrap(),
+        motion: Motion::Reduced,
+        transparency: Transparency::Off,
+        dock: Some(DockPlacement::Side),
+    }
+}
+
+#[test]
+fn a_file_keeps_every_preference() {
+    for preferences in [Preferences::default(), unusual()] {
+        let text = preferences.to_string();
+        assert!(text.len() <= MAX_TEXT, "{}", text.len());
+        assert_eq!(Preferences::parse(&text), Ok(preferences), "{text}");
+    }
+}
+
+#[test]
+fn the_file_is_readable() {
+    assert_eq!(
+        unusual().to_string(),
+        "versione = 1\n\
+         tema-chiaro = pure\n\
+         tema-scuro = deep-blue\n\
+         aspetto = automatico\n\
+         chiaro-dalle = 06:05\n\
+         scuro-dalle = 23:59\n\
+         colore = #0a50c8\n\
+         contrasto = aumentato\n\
+         testo = 135%\n\
+         movimento = ridotto\n\
+         trasparenza = spenta\n\
+         dock = lato\n"
+    );
+}
+
+#[test]
+fn missing_and_newer_preferences_do_not_spoil_a_file() {
+    let text = "# Scritto a mano\n\nversione = 1\naspetto=scuro\nfuturo = si\n";
+    let expected = Preferences {
+        appearance: Appearance::Dark,
+        ..Preferences::default()
+    };
+    assert_eq!(Preferences::parse(text), Ok(expected));
+}
+
+#[test]
+fn damaged_files_are_recognised() {
+    let long = alloc::format!("versione = 1\n#{}", "a".repeat(MAX_TEXT));
+    for (text, expected) in [
+        ("", Error::Version),
+        ("aspetto = scuro\n", Error::Version),
+        ("versione = 2\n", Error::Version),
+        ("versione = 1\naspetto", Error::Line),
+        (
+            "versione = 1\naspetto = scuro\naspetto = chiaro\n",
+            Error::Line,
+        ),
+        ("versione = 1\naspetto = \n", Error::Value),
+        (&long, Error::Length),
+    ] {
+        assert_eq!(Preferences::parse(text), Err(expected), "{text:?}");
+    }
+    // Un file interrotto in un punto qualsiasi non fa mai fermare il programma.
+    let text = unusual().to_string();
+    for end in 0..text.len() {
+        let _ = Preferences::parse(&text[..end]);
+    }
+}
+
+#[test]
+fn changes_apply_together_or_not_at_all() {
+    let start = Preferences::default();
+    let changed = start.changed("tema-scuro = deep-blue\naspetto = scuro\n");
+    let expected = Preferences {
+        dark_theme: themes::DEEP_BLUE.id,
+        appearance: Appearance::Dark,
+        ..start
+    };
+    assert_eq!(changed, Ok(expected));
+    for (text, error) in [
+        ("aspetto = scuro\nsfondo = mare", Error::Name),
+        ("versione = 1", Error::Name),
+        ("tema-chiaro = assente", Error::Value),
+        ("chiaro-dalle = 7:00", Error::Value),
+        ("chiaro-dalle = 24:00", Error::Value),
+        ("chiaro-dalle = +7:00", Error::Value),
+        ("testo = 90%", Error::Value),
+        ("testo = +150%", Error::Value),
+        ("testo = 150", Error::Value),
+        ("colore = #12345", Error::Value),
+        ("colore = #+12345", Error::Value),
+        ("colore = blu", Error::Value),
+    ] {
+        assert_eq!(start.changed(text), Err(error), "{text}");
+    }
+    // Valori giusti presi da soli, che insieme non vanno.
+    for text in [
+        "chiaro-dalle = 19:00",
+        "tema-chiaro = cosmic",
+        "tema-scuro = pure",
+    ] {
+        assert!(
+            matches!(start.changed(text), Err(Error::Theme(_))),
+            "{text}"
+        );
+    }
+    assert_eq!(
+        start.changed("chiaro-dalle = 19:00"),
+        Err(Error::Theme(ThemeError::EmptySchedule))
+    );
+}
+
+#[test]
+fn programs_draw_the_theme_of_the_system() {
+    let mut choices = vec![Preferences::default(), unusual()];
+    for (theme, look) in [
+        ("cosmic", "automatico"),
+        ("deep-blue", "scuro"),
+        ("deep-blue", "chiaro"),
+    ] {
+        let text = alloc::format!("tema-scuro = {theme}\naspetto = {look}\n");
+        choices.push(Preferences::default().changed(&text).unwrap());
+    }
+    for preferences in choices {
+        for hour in 0..24 {
+            let (resolved, sent) = preferences.at(minute(hour, 30)).unwrap();
+            let mut received = appearance::resolve(&sent).unwrap();
+            // Del dock i programmi non sanno nulla.
+            received.dock = resolved.dock;
+            assert_eq!(received, resolved);
+        }
+    }
+}
+
+#[test]
+fn the_time_chooses_the_automatic_theme() {
+    let preferences = Preferences::default()
+        .changed("aspetto = automatico")
+        .unwrap();
+    for (time, mode) in [
+        (minute(6, 59), Mode::Dark),
+        (minute(7, 0), Mode::Light),
+        (minute(18, 59), Mode::Light),
+        (minute(19, 0), Mode::Dark),
+        (minute(0, 0), Mode::Dark),
+    ] {
+        let (resolved, _) = preferences.at(time).unwrap();
+        assert_eq!(resolved.theme.mode, mode, "{time:?}");
+    }
+}
+
+#[test]
+fn an_unknown_theme_keeps_its_brightness() {
+    let (_, mut sent) = Preferences::default().at(NOON).unwrap();
+    sent.theme = ThemeName::new("futuro").unwrap();
+    assert_eq!(
+        appearance::resolve(&sent).unwrap().theme.id,
+        themes::PURE.id
+    );
+    sent.is_dark = true;
+    let resolved = appearance::resolve(&sent).unwrap();
+    assert_eq!(resolved.theme.mode, Mode::Dark);
+}
+
+#[test]
+fn messages_survive_the_trip() {
+    let long = "a".repeat(MAX_TEXT);
+    let mut buffer = [0; MAX_TEXT];
+    for request in [
+        Request::Begin(Owner::Guest),
+        Request::Begin(Owner::User(1000)),
+        Request::Share(Owner::User(1000)),
+        Request::Watch,
+        Request::ReadOf(Owner::Guest),
+        Request::Delete(1000),
+        Request::Read,
+        Request::Change("aspetto = scuro"),
+        Request::Change(&long),
+        Request::Renew,
+    ] {
+        let (kind, data) = request.encode(&mut buffer).unwrap();
+        assert_eq!(Request::decode(kind, data), Some(request));
+    }
+    for reply in [
+        Reply::Done,
+        Reply::Shared,
+        Reply::Text("versione = 1"),
+        Reply::Refused(Refusal::Request),
+        Reply::Refused(Refusal::Denied),
+        Reply::Refused(Refusal::Invalid),
+        Reply::Refused(Refusal::Full),
+        Reply::Refused(Refusal::Unavailable),
+    ] {
+        let (kind, data) = reply.encode(&mut buffer).unwrap();
+        assert_eq!(Reply::decode(kind, data), Some(reply));
+    }
+    let longer = String::from("a") + &long;
+    assert_eq!(Request::Change(&longer).encode(&mut buffer), None);
+    for (kind, data) in [
+        (0, &[][..]),
+        (1, &[1]),
+        (3, &[0]),
+        (10, &[]),
+        (20, &[1]),
+        (21, &[0xff]),
+        (22, &[1]),
+        (100, &[]),
+    ] {
+        assert_eq!(Request::decode(kind, data), None, "{kind}");
+    }
+    for (kind, data) in [(100, &[1][..]), (103, &[5]), (103, &[]), (1, &[])] {
+        assert_eq!(Reply::decode(kind, data), None, "{kind}");
+    }
+}

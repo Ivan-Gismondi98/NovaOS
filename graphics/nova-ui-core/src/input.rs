@@ -1,7 +1,7 @@
 use crate::frame::Element;
 use crate::node::Kind;
 use crate::paint::slider_track;
-use crate::{EditCommand, Frame, Modality, Point, WidgetId};
+use crate::{EditCommand, Frame, Modality, Point, Rect, WidgetId};
 
 const SLIDER_STEP: f32 = 0.05;
 
@@ -66,6 +66,9 @@ pub struct Interaction {
     pressed: Option<WidgetId>,
     /// Distanza tra il punto premuto e l'inizio del cursore della barra di scorrimento.
     grab: f32,
+    /// Binario del cursore premuto, com'era in quel momento: il nuovo valore può cambiare la disposizione, per
+    /// esempio con la dimensione del testo, e il puntatore fermo ne sceglierebbe un altro.
+    track: Rect,
     /// La finestra non riceve la tastiera: focus e cursore non si vedono.
     inactive: bool,
     /// Livello modale aperto e focus da ripristinare alla sua chiusura.
@@ -204,6 +207,9 @@ impl Interaction {
         self.pressed = element
             .filter(|element| element.accepts_input())
             .and_then(|element| element.id);
+        if let Some(element) = element {
+            self.track = slider_track(&frame.theme, element.rect);
+        }
         self.drag(frame, point)
     }
 
@@ -216,8 +222,7 @@ impl Interaction {
             Kind::Scroll { .. } => return element.scroll_for_thumb(point.y - self.grab),
             _ => return None,
         };
-        let track = slider_track(&frame.theme, element.rect);
-        let next = ((point.x - track.x) / track.width).clamp(0.0, 1.0);
+        let next = ((point.x - self.track.x) / self.track.width).clamp(0.0, 1.0);
         (next != value).then_some(Action::SetValue(id, next))
     }
 
