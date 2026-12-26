@@ -10,6 +10,7 @@ PHDRS
     text PT_LOAD FLAGS(5);
     rodata PT_LOAD FLAGS(4);
     data PT_LOAD FLAGS(6);
+    stack PT_LOAD FLAGS(6);
     dynamic PT_DYNAMIC FLAGS(6);
 }
 
@@ -40,6 +41,10 @@ SECTIONS
     } :data
     .dynamic : { *(.dynamic) } :data :dynamic
     .bss : { *(.bss .bss.*) *(COMMON) } :data
+
+    /* Pagina non mappata: se lo stack la raggiunge, il processore lo segnala. */
+    . = ALIGN(4K) + 4K;
+    .stack (NOLOAD) : { *(.kernel_stack) } :stack
 
     . = ALIGN(4K);
     __kernel_end = .;

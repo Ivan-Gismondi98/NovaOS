@@ -19,53 +19,91 @@ const BOOT_FILE: &str = "::/EFI/BOOT/BOOTX64.EFI";
 const CONFIG_FILE: &str = "::/EFI/BOOT/limine.conf";
 const KERNEL_FILE: &str = "::/nova/kernel.elf";
 
-/// Compila ciò che serve allo scenario e ne crea l'immagine in `target/nova/`.
+const MODULE_FILE: &str = "::/nova/prova.txt";
+/// Lo confronta kernel/nova-kernel nella prova `dati`.
+const MODULE: &str = "modulo di prova di NOVA OS\n";
+
+/// Crea l'immagine di un solo scenario.
 pub(crate) fn create(scenario: &Scenario) -> Result<PathBuf, Error> {
-    let target_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
-    let output_dir = target_dir.join("nova");
-    fs::create_dir_all(&output_dir)?;
-    let output_dir = output_dir.canonicalize()?;
-    let image = output_dir.join(format!("nova-{}.img", scenario.name));
+    Builder::prepare(&[scenario.program])?.create(scenario)
+}
 
-    match scenario.program {
-        Program::Uefi => {
-            build(cargo::BUILD_UEFI, &target_dir)?;
-            let program = target_dir.join("x86_64-unknown-uefi/debug/nova-uefi-app.efi");
-            write_image(&image, &[(&program, BOOT_FILE)])?;
+/// Programmi già compilati, da cui si possono creare più immagini in parallelo.
+pub(crate) struct Builder {
+    target_dir: PathBuf,
+    output_dir: PathBuf,
+}
+
+impl Builder {
+    /// Compila i programmi e, se serve il kernel, scarica il loader.
+    pub(crate) fn prepare(programs: &[Program]) -> Result<Self, Error> {
+        let target_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+        let output_dir = target_dir.join("nova");
+        fs::create_dir_all(&output_dir)?;
+        let builder = Self {
+            target_dir: target_dir.canonicalize()?,
+            output_dir: output_dir.canonicalize()?,
+        };
+        for program in programs {
+            match program {
+                Program::Kernel => {
+                    builder.build(cargo::BUILD_KERNEL)?;
+                    limine::program(&builder.output_dir)?;
+                }
+                Program::Uefi => builder.build(cargo::BUILD_UEFI)?,
+            }
         }
-        Program::Kernel { command_line } => {
-            build(cargo::BUILD_KERNEL, &target_dir)?;
-            let kernel = target_dir.join("x86_64-unknown-none/debug/nova-kernel");
-            let loader = limine::program(&output_dir)?;
-            let config = image.with_extension("conf");
-            fs::write(&config, loader_config(command_line))?;
-            write_image(
-                &image,
-                &[
-                    (&loader, BOOT_FILE),
-                    (&config, CONFIG_FILE),
-                    (&kernel, KERNEL_FILE),
-                ],
-            )?;
-        }
+        Ok(builder)
     }
-    Ok(image)
+
+    fn build(&self, args: &[&str]) -> Result<(), Error> {
+        eprintln!("> cargo {}", args.join(" "));
+        // La cartella è esplicita perché CARGO_TARGET_DIR potrebbe spostare il risultato.
+        execute(
+            cargo::command()
+                .args(args)
+                .arg("--target-dir")
+                .arg(&self.target_dir),
+        )
+    }
+
+    /// Crea l'immagine in `target/nova/`.
+    pub(crate) fn create(&self, scenario: &Scenario) -> Result<PathBuf, Error> {
+        let image = self.output_dir.join(format!("nova-{}.img", scenario.name));
+        match scenario.program {
+            Program::Uefi => {
+                let program = self
+                    .target_dir
+                    .join("x86_64-unknown-uefi/debug/nova-uefi-app.efi");
+                write_image(&image, &[(&program, BOOT_FILE)])?;
+            }
+            Program::Kernel => {
+                let kernel = self
+                    .target_dir
+                    .join("x86_64-unknown-none/debug/nova-kernel");
+                let loader = limine::program(&self.output_dir)?;
+                let config = image.with_extension("conf");
+                fs::write(&config, loader_config(scenario))?;
+                let module = image.with_extension("txt");
+                let mut files = vec![
+                    (loader.as_path(), BOOT_FILE),
+                    (config.as_path(), CONFIG_FILE),
+                    (kernel.as_path(), KERNEL_FILE),
+                ];
+                if scenario.optional_data {
+                    fs::write(&module, MODULE)?;
+                    files.push((&module, MODULE_FILE));
+                }
+                write_image(&image, &files)?;
+            }
+        }
+        Ok(image)
+    }
 }
 
-fn build(args: &[&str], target_dir: &Path) -> Result<(), Error> {
-    eprintln!("> cargo {}", args.join(" "));
-    // La cartella è esplicita perché CARGO_TARGET_DIR potrebbe spostare il risultato.
-    execute(
-        cargo::command()
-            .args(args)
-            .arg("--target-dir")
-            .arg(target_dir),
-    )
-}
-
-fn loader_config(command_line: &str) -> String {
+fn loader_config(scenario: &Scenario) -> String {
     // Avvio immediato, senza menu. `kaslr` sposta il kernel a ogni avvio.
-    format!(
+    let mut config = format!(
         "timeout: 0\n\
          editor_enabled: no\n\
          \n\
@@ -73,8 +111,17 @@ fn loader_config(command_line: &str) -> String {
          protocol: limine\n\
          path: boot():/nova/kernel.elf\n\
          kaslr: yes\n\
-         cmdline: {command_line}\n"
-    )
+         cmdline: prova={}\n",
+        scenario.name
+    );
+    if scenario.optional_data {
+        config.push_str(
+            "resolution: 1280x800\n\
+             module_path: boot():/nova/prova.txt\n\
+             module_string: prova\n",
+        );
+    }
+    config
 }
 
 /// Crea il volume e vi copia i file, indicati con percorso di origine e di destinazione.

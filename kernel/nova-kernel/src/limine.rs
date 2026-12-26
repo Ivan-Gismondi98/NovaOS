@@ -13,7 +13,10 @@ use core::ffi::{CStr, c_char};
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 
-use nova_boot_protocol::{RawBootInfo, RawRegion, RegionKind};
+use crate::entry;
+use nova_boot_protocol::{
+    RawBootInfo, RawColorMask, RawFramebuffer, RawModule, RawRegion, RegionKind,
+};
 
 const BASE_REVISION: u64 = 6;
 
@@ -78,6 +81,50 @@ struct CommandLine {
     text: *const c_char,
 }
 
+#[repr(C)]
+struct Framebuffers {
+    revision: u64,
+    count: u64,
+    entries: *const *const Framebuffer,
+}
+
+/// Solo i campi usati: la struttura del loader continua oltre.
+#[repr(C)]
+struct Framebuffer {
+    address: *const u8,
+    width: u64,
+    height: u64,
+    pitch: u64,
+    bits_per_pixel: u16,
+    memory_model: u8,
+    red: RawColorMask,
+    green: RawColorMask,
+    blue: RawColorMask,
+}
+
+#[repr(C)]
+struct RootTable {
+    revision: u64,
+    address: *const u8,
+}
+
+#[repr(C)]
+struct Modules {
+    revision: u64,
+    count: u64,
+    entries: *const *const File,
+}
+
+/// Solo i campi usati: la struttura del loader continua oltre.
+#[repr(C)]
+struct File {
+    revision: u64,
+    address: *const u8,
+    size: u64,
+    path: *const c_char,
+    text: *const c_char,
+}
+
 // `#[used]` impedisce al compilatore di eliminare le richieste e di considerare costante il loro
 // contenuto, che cambia fuori dalla sua vista.
 
@@ -119,6 +166,20 @@ static COMMAND_LINE: Request<CommandLine> =
     Request::new([0x4b16_1536_e598_651e, 0xb390_ad4a_2f1f_303a]);
 
 #[used]
+#[unsafe(link_section = ".limine_requests")]
+static FRAMEBUFFERS: Request<Framebuffers> =
+    Request::new([0x9d58_27dc_d881_dd75, 0xa314_8604_f6fa_b11b]);
+
+#[used]
+#[unsafe(link_section = ".limine_requests")]
+static ROOT_TABLE: Request<RootTable> =
+    Request::new([0xc5e7_7b6b_397e_7b43, 0x2763_7845_accd_cf3c]);
+
+#[used]
+#[unsafe(link_section = ".limine_requests")]
+static MODULES: Request<Modules> = Request::new([0x3e7e_2797_02be_32af, 0xca1c_4f3b_d128_0cee]);
+
+#[used]
 #[unsafe(link_section = ".limine_requests.end")]
 static END_MARKER: [u64; 2] = [0xadc0_e053_1bb1_0d03, 0x9572_709f_3176_4c62];
 
@@ -136,7 +197,7 @@ pub(crate) fn boot_info() -> Result<RawBootInfo, UnsupportedRevision> {
     if let Some(kernel) = KERNEL_ADDRESS.response() {
         info.kernel_physical_base = kernel.physical_base;
         info.kernel_virtual_base = kernel.virtual_base;
-        info.kernel_size = kernel_size();
+        info.kernel_size = entry::image_size();
     }
     if let Some(map) = MEMORY_MAP.response() {
         copy_memory_map(map, &mut info);
@@ -145,9 +206,20 @@ pub(crate) fn boot_info() -> Result<RawBootInfo, UnsupportedRevision> {
         // SAFETY: il protocollo garantisce un testo terminato da zero.
         let text = unsafe { CStr::from_ptr(line.text) }.to_bytes();
         info.command_line_length = saturate(text.len());
-        for (target, byte) in info.command_line.iter_mut().zip(text) {
-            *target = *byte;
-        }
+        copy_text(&mut info.command_line, text);
+    }
+    if let Some(table) = ROOT_TABLE.response() {
+        info.rsdp_physical = physical(table.address, &info);
+    }
+    if let Some(list) = FRAMEBUFFERS.response()
+        && list.count > 0
+    {
+        // SAFETY: il protocollo garantisce `count` puntatori validi, quindi almeno il primo.
+        let framebuffer = unsafe { &**list.entries };
+        info.framebuffer = raw_framebuffer(framebuffer, &info);
+    }
+    if let Some(list) = MODULES.response() {
+        copy_modules(list, &mut info);
     }
     Ok(info)
 }
@@ -168,6 +240,57 @@ fn copy_memory_map(map: &MemoryMap, info: &mut RawBootInfo) {
     }
 }
 
+fn raw_framebuffer(source: &Framebuffer, info: &RawBootInfo) -> RawFramebuffer {
+    /// Unico modello di memoria definito dal protocollo: componenti rosso, verde e blu.
+    const RGB: u8 = 1;
+    RawFramebuffer {
+        physical_base: physical(source.address, info),
+        width: saturate(source.width),
+        height: saturate(source.height),
+        pitch: saturate(source.pitch),
+        // Una profondità nulla fa rifiutare i modelli sconosciuti.
+        bits_per_pixel: if source.memory_model == RGB {
+            source.bits_per_pixel
+        } else {
+            0
+        },
+        red: source.red,
+        green: source.green,
+        blue: source.blue,
+    }
+}
+
+fn copy_modules(list: &Modules, info: &mut RawBootInfo) {
+    let count = usize::try_from(list.count).unwrap_or(usize::MAX);
+    info.module_count = saturate(count);
+    for index in 0..count.min(info.modules.len()) {
+        // SAFETY: il protocollo garantisce `count` puntatori validi ad altrettanti file.
+        let file = unsafe { &**list.entries.add(index) };
+        // SAFETY: il protocollo garantisce un testo terminato da zero.
+        let name = unsafe { CStr::from_ptr(file.text) }.to_bytes();
+        let mut module = RawModule {
+            physical_base: physical(file.address, info),
+            length: file.size,
+            ..RawModule::default()
+        };
+        // Un nome troppo lungo viene troncato: serve solo a riconoscere il modulo.
+        copy_text(&mut module.name, name);
+        info.modules[index] = module;
+    }
+}
+
+fn copy_text(target: &mut [u8], text: &[u8]) {
+    for (target, byte) in target.iter_mut().zip(text) {
+        *target = *byte;
+    }
+}
+
+/// Il loader indica gli indirizzi nella mappa diretta, NOVA quelli fisici. Un indirizzo estraneo
+/// alla mappa dà un valore fuori dai limiti, che la validazione rifiuta.
+fn physical(address: *const u8, info: &RawBootInfo) -> u64 {
+    (address.addr() as u64).wrapping_sub(info.direct_map_offset)
+}
+
 /// I tipi sconosciuti diventano zero, che la validazione rifiuta.
 fn region_kind(limine: u64) -> u32 {
     let kind = match limine {
@@ -185,17 +308,6 @@ fn region_kind(limine: u64) -> u32 {
     kind as u32
 }
 
-fn saturate(value: usize) -> u32 {
-    u32::try_from(value).unwrap_or(u32::MAX)
-}
-
-fn kernel_size() -> u64 {
-    unsafe extern "C" {
-        // Simboli definiti in x86_64.ld: conta solo il loro indirizzo.
-        static __kernel_start: u8;
-        static __kernel_end: u8;
-    }
-    let start = (&raw const __kernel_start).addr();
-    let end = (&raw const __kernel_end).addr();
-    (end - start) as u64
+fn saturate(value: impl TryInto<u32>) -> u32 {
+    value.try_into().unwrap_or(u32::MAX)
 }

@@ -11,6 +11,7 @@ case "$FAKE_QEMU" in
     attesa) echo 'altro testo' > "$log" ;;
     nova|nova-incompleto|nova-errore|nova-muto)
         [ "$FAKE_QEMU" = nova-muto ] || echo "NOVA OS $FAKE_VERSION: kernel avviato" > "$log"
+        printf 'Framebuffer: assente\nACPI: revisione 2\nModuli: 0\n' >> "$log"
         [ "$FAKE_QEMU" = nova-incompleto ] || echo 'NOVA OS: prova completata' >> "$log"
         # Codice di QEMU quando il kernel segnala una prova riuscita.
         [ "$FAKE_QEMU" = nova-errore ] || exit 33

@@ -91,7 +91,8 @@ impl PhysRange {
         self.start < other.end && other.start < self.end
     }
 
-    fn contains(self, other: Self) -> bool {
+    #[must_use]
+    pub fn contains(self, other: Self) -> bool {
         self.start <= other.start && other.end <= self.end
     }
 }

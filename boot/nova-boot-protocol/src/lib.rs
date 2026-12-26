@@ -13,10 +13,12 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod acpi;
 mod framebuffer;
 mod memory;
 mod raw;
 
+pub use acpi::{Rsdp, RsdpError};
 pub use framebuffer::{ColorMask, Framebuffer, FramebufferError};
 pub use memory::{MapError, MemoryMap, PhysRange, Region, RegionKind};
 pub use raw::{RawBootInfo, RawColorMask, RawFramebuffer, RawModule, RawRegion};
@@ -161,20 +163,24 @@ impl<'a> BootInfo<'a> {
         Framebuffer::new(raw, self.memory).map(Some)
     }
 
-    /// Indirizzo fisico della tabella ACPI RSDP. Il contenuto resta da verificare.
-    pub fn rsdp(&self) -> Result<Option<u64>, OptionalError> {
-        /// Lunghezza della RSDP di ACPI 1.0, la più corta.
-        const MIN_RSDP: u64 = 20;
+    /// Memoria che contiene la tabella ACPI RSDP, da leggere e passare a [`Rsdp::parse`].
+    ///
+    /// È lunga quanto la versione estesa della tabella, o meno se l'area del firmware finisce
+    /// prima.
+    pub fn rsdp(&self) -> Result<Option<PhysRange>, OptionalError> {
         let base = self.raw.rsdp_physical;
         if base == 0 {
             return Ok(None);
         }
-        PhysRange::new(base, MIN_RSDP)
-            .filter(|range| {
+        let range = |length: usize| {
+            PhysRange::new(base, length as u64).filter(|range| {
                 self.memory
                     .contains(*range, RegionKind::holds_firmware_tables)
             })
-            .map(|range| Some(range.start()))
+        };
+        range(acpi::EXTENDED)
+            .or_else(|| range(acpi::SHORT))
+            .map(Some)
             .ok_or(OptionalError::Range)
     }
 

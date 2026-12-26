@@ -33,7 +33,7 @@ Gli indirizzi sono fisici, salvo la base virtuale del kernel. Per leggere la mem
 
 Le informazioni sul processore non passano dal loader: il kernel le legge dal processore.
 
-**Stato attuale:** il kernel usa mappa della memoria, mappa diretta, posizione e parametri. Framebuffer, RSDP e moduli sono definiti e provati nel protocollo, ma il kernel non li richiede ancora.
+Il kernel scrive sulla seriale un riepilogo dei dati ricevuti. Della RSDP controlla anche firma e somme di verifica; le tabelle a cui rimanda non vengono ancora lette. Il framebuffer viene riconosciuto ma non usato.
 
 ## Stato della macchina all'ingresso
 
@@ -47,9 +47,4 @@ Il punto di ingresso passa subito allo stack del kernel e chiama codice Rust con
 
 ## Parametri riconosciuti
 
-| Parametro | Effetto |
-|---|---|
-| `prova=avvio` | Conclude la prova e chiude QEMU con esito positivo |
-| `prova=panic` | Provoca un panic e chiude QEMU con esito negativo |
-
-I parametri di prova scrivono sulla porta usata da QEMU per chiudersi e vanno usati solo lì. Senza parametri il kernel scrive i messaggi e si ferma.
+`prova=<nome>` esegue una prova e chiude QEMU con il suo esito. I nomi sono quelli degli [scenari](../development/build-e-test.md#scenari). Le prove scrivono sulla porta usata da QEMU per chiudersi, quindi vanno usate solo lì. Senza parametri il kernel scrive i messaggi e si ferma.

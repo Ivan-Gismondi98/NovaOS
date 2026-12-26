@@ -30,7 +30,8 @@ mod vm {
     const COMPLETE_LOG: &str = concat!(
         "NOVA OS ",
         env!("CARGO_PKG_VERSION"),
-        ": kernel avviato\nNOVA OS: prova completata\n"
+        ": kernel avviato\nFramebuffer: assente\nACPI: revisione 2\nModuli: 0\n",
+        "NOVA OS: prova completata\n"
     );
 
     /// Esegue `vm` con il finto QEMU.

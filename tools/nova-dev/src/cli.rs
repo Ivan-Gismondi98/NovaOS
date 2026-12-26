@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::scenario::{self, Scenario};
 
-pub(crate) const USAGE: &str = "\
+const USAGE: &str = "\
 Uso: cargo nova <comando>
 
 Comandi:
@@ -20,10 +20,7 @@ Comandi:
   help       Mostra questo aiuto
 
 Opzione di image e run:
-  --scenario <nome>    Scenario da usare, predefinito avvio:
-                         avvio  il kernel parte e conclude la prova
-                         panic  un panic voluto del kernel viene segnalato
-                         uefi   programma UEFI di prova, senza kernel
+  --scenario <nome>    Scenario da usare, predefinito avvio
 
 Opzioni di run, scenarios e vm:
   --ovmf-code <file>   Codice del firmware (oppure NOVA_OVMF_CODE)
@@ -35,6 +32,18 @@ Opzione di run:
 
 Variabili di ambiente:
   NOVA_QEMU            Eseguibile di QEMU, predefinito qemu-system-x86_64";
+
+/// Aiuto completo, con l'elenco degli scenari.
+pub(crate) fn usage() -> String {
+    let mut text = format!("{USAGE}\n\nScenari:");
+    for scenario in scenario::ALL {
+        text.push_str(&format!(
+            "\n  {:<13} {}",
+            scenario.name, scenario.description
+        ));
+    }
+    text
+}
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -215,16 +224,11 @@ mod tests {
     }
 
     #[test]
-    fn every_scenario_can_be_selected_and_is_documented() {
+    fn every_scenario_can_be_selected() {
         for scenario in scenario::ALL {
             assert_eq!(
                 parse_text(&["image", "--scenario", scenario.name]),
                 Ok(Command::Image(scenario))
-            );
-            assert!(
-                USAGE.contains(&format!("\n                         {} ", scenario.name)),
-                "{}",
-                scenario.name
             );
         }
     }

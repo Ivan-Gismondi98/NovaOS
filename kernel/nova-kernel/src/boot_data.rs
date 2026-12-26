@@ -1,0 +1,74 @@
+//! Riepilogo dei dati di avvio e lettura della memoria fisica.
+
+use core::fmt::Debug;
+use core::slice;
+
+use nova_boot_protocol::{BootInfo, PhysRange, RegionKind, Rsdp};
+
+pub(crate) fn print_summary(info: &BootInfo<'_>) {
+    let memory = info.memory();
+    println!(
+        "Memoria: {} aree, {} KiB liberi",
+        memory.iter().count(),
+        memory.total(RegionKind::Usable) / 1024
+    );
+    println!(
+        "Kernel: {} KiB, indirizzo fisico {:#x}",
+        info.kernel().physical.length() / 1024,
+        info.kernel().physical.start()
+    );
+
+    match info.framebuffer() {
+        Ok(Some(screen)) => println!("Framebuffer: {}x{}", screen.width, screen.height),
+        Ok(None) => println!("Framebuffer: assente"),
+        Err(error) => ignored("Framebuffer", error),
+    }
+
+    match info.rsdp() {
+        Ok(Some(range)) => match Rsdp::parse(read(info, range)) {
+            Ok(rsdp) => println!("ACPI: revisione {}", rsdp.revision),
+            Err(error) => ignored("ACPI", error),
+        },
+        Ok(None) => println!("ACPI: assente"),
+        Err(error) => ignored("ACPI", error),
+    }
+
+    match info.modules() {
+        Ok(modules) => {
+            let mut count = 0;
+            for module in modules {
+                println!("Modulo: {}, {} byte", module.name, module.range.length());
+                count += 1;
+            }
+            println!("Moduli: {count}");
+        }
+        Err(error) => ignored("Moduli", error),
+    }
+}
+
+/// Un dato facoltativo non valido non impedisce l'avvio.
+fn ignored(name: &str, error: impl Debug) {
+    println!("{name}: dati non validi, ignorati ({error:?})");
+}
+
+/// Memoria fisica letta tramite la mappa diretta. L'intervallo deve provenire da `info`: moduli e
+/// tabelle del firmware stanno in aree mappate, che nessuno modifica.
+pub(crate) fn read<'a>(info: &BootInfo<'a>, range: PhysRange) -> &'a [u8] {
+    assert!(
+        info.memory().iter().any(|region| {
+            matches!(
+                region.kind,
+                RegionKind::AcpiReclaimable
+                    | RegionKind::AcpiNvs
+                    | RegionKind::Firmware
+                    | RegionKind::KernelAndModules
+            ) && region.range.contains(range)
+        }),
+        "intervallo fisico non leggibile"
+    );
+    let address = (info.direct_map_offset() + range.start()) as usize;
+    // SAFETY: l'intervallo sta in un'area che il loader ha mappato, come appena controllato, e la
+    // validazione ha escluso il superamento dello spazio degli indirizzi. In questa fase il kernel
+    // non scrive in quelle aree e le conserva.
+    unsafe { slice::from_raw_parts(address as *const u8, range.length() as usize) }
+}

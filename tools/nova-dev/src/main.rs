@@ -20,14 +20,14 @@ fn main() -> ExitCode {
     let command = match cli::parse(std::env::args_os().skip(1)) {
         Ok(command) => command,
         Err(message) => {
-            eprintln!("errore: {message}\n\n{}", cli::USAGE);
+            eprintln!("errore: {message}\n\n{}", cli::usage());
             return ExitCode::from(2);
         }
     };
 
     let result = match command {
         Command::Help => {
-            println!("{}", cli::USAGE);
+            println!("{}", cli::usage());
             Ok(())
         }
         Command::Check => cargo::run_all(cargo::CHECK),

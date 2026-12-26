@@ -24,7 +24,7 @@ pub(crate) fn run(options: &VmOptions) -> Result<(), Error> {
     let work_dir = WorkDir::create()?;
     let log = work_dir.0.join("serial.log");
     let started = Instant::now();
-    let qemu = start(options, &work_dir, &log, None)?;
+    let qemu = start(options, &work_dir, &log, None, false)?;
     wait_for_firmware(qemu, &log, options.timeout)?;
     println!(
         "Firmware UEFI avviato in QEMU dopo {:.1} s. Nessuna immagine di NOVA OS è stata avviata.",
@@ -55,7 +55,13 @@ pub(crate) fn boot(
 
     let work_dir = WorkDir::create()?;
     let started = Instant::now();
-    let qemu = start(options, &work_dir, &log, Some(image))?;
+    let qemu = start(
+        options,
+        &work_dir,
+        &log,
+        Some(image),
+        scenario.optional_data,
+    )?;
     let status = wait_for_shutdown(qemu, &log, options.timeout)?;
     let output = read_log(&log)?;
     check_messages(scenario, &output)?;
@@ -96,6 +102,7 @@ fn start(
     work_dir: &WorkDir,
     log: &Path,
     image: Option<&Path>,
+    display: bool,
 ) -> Result<Qemu, Error> {
     let firmware = Firmware::locate(
         options
@@ -116,7 +123,7 @@ fn start(
     fs::write(&vars, source)?;
 
     let child = Command::new(&qemu)
-        .args(qemu_args(&firmware.code, &vars, log, image)?)
+        .args(qemu_args(&firmware.code, &vars, log, image, display)?)
         .stdin(Stdio::null())
         .spawn()
         .map_err(|error| {
@@ -169,6 +176,7 @@ fn qemu_args(
     vars: &Path,
     log: &Path,
     image: Option<&Path>,
+    display: bool,
 ) -> Result<Vec<OsString>, Error> {
     let mut args: Vec<OsString> = [
         "-machine",
@@ -200,6 +208,10 @@ fn qemu_args(
     args.push(format!("file,id=serial0,path={}", option_value(log)?).into());
     args.push("-serial".into());
     args.push("chardev:serial0".into());
+    if display {
+        // La scheda grafica esiste, ma nessuna finestra ne mostra il contenuto.
+        args.extend(["-device", "VGA"].map(OsString::from));
+    }
     if let Some(image) = image {
         // Sola lettura: la prova non deve modificare l'immagine.
         args.push("-drive".into());
@@ -356,6 +368,7 @@ mod tests {
             Path::new("vars.fd"),
             Path::new("log"),
             None,
+            false,
         )
         .unwrap();
         assert!(args.contains(&"-nodefaults".into()));
@@ -367,7 +380,7 @@ mod tests {
     #[test]
     fn image_is_attached_read_only() {
         let path = Path::new("x");
-        let args = qemu_args(path, path, path, Some(Path::new("nova.img"))).unwrap();
+        let args = qemu_args(path, path, path, Some(Path::new("nova.img")), true).unwrap();
         assert!(
             args.contains(&"if=none,id=esp,format=raw,readonly=on,file=nova.img".into()),
             "{args:?}"
@@ -383,7 +396,7 @@ mod tests {
         let mut reversed = scenario.messages.to_vec();
         reversed.reverse();
         let reversed = reversed.join("\r\n");
-        for output in ["", scenario.messages[0], scenario.messages[1], &reversed] {
+        for output in ["", scenario.messages[0], &reversed] {
             assert!(
                 check_messages(scenario, output.as_bytes()).is_err(),
                 "{output}"

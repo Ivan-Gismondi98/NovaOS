@@ -1,0 +1,42 @@
+# HAL e gestione delle eccezioni
+
+`kernel/nova-hal` contiene il codice che dipende dal processore. `kernel/nova-kernel` usa solo i nomi esportati dal crate, uguali per ogni architettura. Oggi esiste soltanto x86-64: ARM64 richiederà un nuovo modulo accanto a `x86_64`, con le stesse funzioni, oltre a un punto di ingresso e a uno script del linker.
+
+## Che cosa offre
+
+| Funzione | Effetto |
+|---|---|
+| `init` | Sostituisce segmenti e tabella delle eccezioni del loader con quelli del kernel |
+| `SerialPort` | Scrive su COM1, 115200 baud, senza interrupt |
+| `cpu_info` | Legge produttore e modello del processore |
+| `halt` | Ferma il processore |
+| `provoke`, `exit_emulator` | Servono solo alle prove in QEMU |
+
+## Eccezioni
+
+Il kernel gestisce le 32 eccezioni definite dal processore. Ogni ingresso salva i registri e chiama la funzione indicata a `init`:
+
+- dopo un punto di interruzione il kernel scrive un messaggio e riprende;
+- ogni altra eccezione diventa un panic, con motivo, registri e posizione dell'istruzione.
+
+Doppio errore, interrupt non mascherabile ed errore hardware usano ciascuno uno stack separato da 16 KiB. Sotto lo stack principale, da 64 KiB, c'è una pagina non mappata: se lo stack si esaurisce, il processore segnala un doppio errore invece di sovrascrivere altri dati.
+
+Il kernel cambia posizione a ogni avvio. Per questo il messaggio indica anche l'indirizzo nel file, da cui si risale alla riga di codice:
+
+```sh
+addr2line -fCe target/x86_64-unknown-none/debug/nova-kernel <indirizzo>
+```
+
+## Regole per il codice `unsafe`
+
+- È ammesso in `nova-hal`, nel punto di ingresso (`entry.rs`), nella lettura dei dati del loader (`limine.rs`) e nella lettura tramite la mappa diretta (`boot_data.rs`).
+- Ogni blocco spiega perché è corretto; clippy rifiuta quelli senza spiegazione.
+- Le funzioni chiamate dall'assembly usano la convenzione System V e strutture `repr(C)`.
+- Il kernel non usa registri in virgola mobile o SIMD: il target `x86_64-unknown-none` li esclude.
+
+## Limiti attuali
+
+- Un solo processore e nessun interrupt dei dispositivi: restano disabilitati.
+- Nessun timer. Non fa parte del piano della Fase 2.
+- Gli stack separati non hanno una pagina di protezione propria.
+- Provato solo in QEMU con emulazione software.

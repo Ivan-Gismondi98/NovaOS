@@ -18,8 +18,8 @@ Il cap. 10.2 chiede una struttura stabile, versionata e indipendente dal bootloa
 | Framebuffer | Facoltativo. Il kernel deve funzionare con la sola seriale |
 | Memoria iniziale | Nessun allocatore: solo aree fisse nell'immagine del kernel, compreso lo stack. Nessuna pagina viene assegnata prima della Fase 3 |
 | Memoria del loader | Non si riusa finché il kernel non ha sostituito tutto ciò che contiene, comprese le tabelle di pagina |
-| Tabelle ACPI | Si riceve solo l'indirizzo della RSDP, accettato se si trova in memoria del firmware. L'interpretazione viene dopo |
-| Codice `unsafe` | Solo in `nova-hal`, nel punto di ingresso e nel modulo che legge i dati del loader. `nova-boot-protocol` lo vieta |
+| Tabelle ACPI | Si riceve solo l'indirizzo della RSDP, accettato se si trova in memoria del firmware e se le somme di verifica sono corrette. L'interpretazione delle tabelle viene dopo |
+| Codice `unsafe` | Solo in `nova-hal`, nel punto di ingresso, nella lettura dei dati del loader e in quella della memoria fisica. `nova-boot-protocol` lo vieta |
 
 I dettagli sono nella [descrizione del protocollo](../boot/protocollo-di-avvio.md).
 

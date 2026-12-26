@@ -16,7 +16,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 | Ambiente di sviluppo | Guida Windows/WSL2, script e toolchain fissata |
 | Controlli automatici | CI con formattazione, clippy e test |
 | QEMU | Il firmware OVMF avvia, tramite Limine, un kernel minimo |
-| Kernel | Controlla la mappa della memoria, scrive sulla seriale, segnala i panic e si ferma |
+| Kernel | Gestisce le eccezioni del processore, controlla i dati di avvio, scrive sulla seriale e si ferma |
 | Grafica | Logo, token, icone e mockup statici approvati; nessun codice |
 | Gestione della memoria, processi, driver, desktop, applicazioni | Non iniziati |
 
@@ -68,6 +68,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Ambiente Windows/WSL2](docs/development/ambiente-windows-wsl.md) | Preparazione del computer di sviluppo |
 | [Build e test](docs/development/build-e-test.md) | Comandi disponibili |
 | [Protocollo di avvio](docs/boot/protocollo-di-avvio.md) | Dati consegnati dal loader al kernel |
+| [HAL ed eccezioni](docs/kernel/hal.md) | Codice legato al processore e gestione degli errori |
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |
 | [CLAUDE.md](CLAUDE.md) | Istruzioni per lo sviluppo con Claude Code |
 | [Registro delle decisioni](docs/decisions/README.md) | Decisioni approvate, proposte e punti aperti |

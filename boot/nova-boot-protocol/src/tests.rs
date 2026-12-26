@@ -102,7 +102,7 @@ fn accepts_complete_data() {
     assert_eq!(info.memory().total(RegionKind::Usable), 2 * MIB - PAGE_SIZE);
     assert_eq!(info.kernel().physical.length(), 0x2_0000);
     assert_eq!(info.framebuffer().unwrap().unwrap().width, 1280);
-    assert_eq!(info.rsdp(), Ok(Some(5 * MIB + 0x20)));
+    assert_eq!(info.rsdp(), Ok(PhysRange::new(5 * MIB + 0x20, 36)));
     assert_eq!(info.command_line(), Ok("a=b "));
     let mut modules = info.modules().ok().unwrap();
     assert_eq!(modules.next().unwrap().name, "primo");
@@ -240,6 +240,15 @@ fn rejects_invalid_framebuffers() {
         );
         assert_eq!(result, Err(expected), "caso {index}");
     }
+}
+
+#[test]
+fn rsdp_at_the_end_of_its_region_is_shorter() {
+    let address = 5 * MIB + 0x1800 - 20;
+    assert_eq!(
+        optional(|info| info.rsdp_physical = address, |info| info.rsdp()),
+        Ok(PhysRange::new(address, 20))
+    );
 }
 
 #[test]

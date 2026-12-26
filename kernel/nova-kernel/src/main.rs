@@ -1,27 +1,32 @@
 //! Kernel di NOVA OS.
 //!
-//! Oggi riceve i dati di avvio, li controlla, scrive un messaggio sulla seriale e si ferma. Non
-//! gestisce ancora eccezioni, memoria, processi o dispositivi.
+//! Oggi installa la gestione delle eccezioni, riceve i dati di avvio, li controlla, ne scrive un
+//! riepilogo sulla seriale e si ferma. Non gestisce ancora memoria, processi o dispositivi.
 
 #![no_std]
 #![no_main]
 
 #[macro_use]
 mod console;
+mod boot_data;
 mod entry;
 mod limine;
 mod panic;
+mod tests;
 
-use nova_boot_protocol::{BootInfo, RegionKind};
-use nova_hal::Outcome;
+use nova_hal::Exception;
 
 /// Primo codice Rust eseguito, chiamato da [`entry`] sullo stack del kernel.
 fn kernel_main() -> ! {
     console::init();
     // Il loader può aver lasciato una riga a metà.
     println!("");
-    // tools/nova-dev cerca queste righe: vanno cambiate insieme.
+    // tools/nova-dev cerca le righe scritte dal kernel: vanno cambiate insieme.
     println!("NOVA OS {}: kernel avviato", env!("CARGO_PKG_VERSION"));
+
+    // Prima di leggere i dati del loader, così un puntatore errato viene segnalato.
+    nova_hal::init(on_exception);
+    println!("Processore: {}", nova_hal::cpu_info());
 
     let raw = match limine::boot_info() {
         Ok(raw) => raw,
@@ -31,43 +36,22 @@ fn kernel_main() -> ! {
         Ok(info) => info,
         Err(error) => panic!("dati di avvio non validi: {error:?}"),
     };
-    let memory = info.memory();
-    println!(
-        "Memoria: {} aree, {} KiB liberi",
-        memory.iter().count(),
-        memory.total(RegionKind::Usable) / 1024
-    );
+    boot_data::print_summary(&info);
 
-    match requested_test(&info) {
-        None => {
-            println!("Nessun'altra attività: il kernel si ferma.");
-            nova_hal::halt()
-        }
-        Some(name) => run_test(name),
+    if let Some(name) = tests::requested(&info) {
+        tests::run(name, &info);
     }
+    println!("Nessun'altra attività: il kernel si ferma.");
+    nova_hal::halt()
 }
 
-/// Prova chiesta con il parametro di avvio `prova=<nome>`.
-fn requested_test<'a>(info: &BootInfo<'a>) -> Option<&'a str> {
-    match info.command_line() {
-        Ok(text) => text
-            .split_ascii_whitespace()
-            .find_map(|option| option.strip_prefix("prova=")),
-        Err(error) => {
-            println!("Parametri di avvio ignorati: {error:?}");
-            None
-        }
+fn on_exception(exception: &Exception) {
+    if exception.is_breakpoint() {
+        println!("Eccezione: {exception}");
+        return;
     }
-}
-
-/// Le prove girano solo in QEMU e lo chiudono al termine.
-fn run_test(name: &str) -> ! {
-    panic::exit_emulator_on_panic();
-    match name {
-        "avvio" => {}
-        "panic" => panic!("panic richiesto dalla prova"),
-        _ => panic!("prova sconosciuta: {name}"),
+    match entry::linked_address(exception.instruction()) {
+        Some(address) => panic!("{exception}\n  istruzione nel file del kernel: {address:#x}"),
+        None => panic!("{exception}\n  istruzione fuori dal kernel"),
     }
-    println!("NOVA OS: prova completata");
-    nova_hal::exit_emulator(Outcome::Success)
 }

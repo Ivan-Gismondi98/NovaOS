@@ -2,7 +2,7 @@
 
 Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace contiene cinque crate:
 
-- `kernel/nova-kernel`: kernel minimo, che controlla i dati di avvio, scrive sulla seriale e si ferma;
+- `kernel/nova-kernel`: kernel minimo, che gestisce le eccezioni, controlla i dati di avvio, scrive sulla seriale e si ferma;
 - `kernel/nova-hal`: accesso all'hardware, separato per architettura;
 - `boot/nova-boot-protocol`: dati che il loader consegna al kernel e loro validazione;
 - `boot/nova-uefi-app`: programma UEFI di prova della Fase 1, utile per verificare il firmware;
@@ -53,7 +53,11 @@ Sulla seriale compaiono, tra gli altri:
 
 ```text
 NOVA OS 0.0.0: kernel avviato
-Memoria: 34 aree, 211460 KiB liberi
+Processore: AuthenticAMD, QEMU Virtual CPU version 2.5+
+Memoria: 34 aree, 211224 KiB liberi
+Framebuffer: assente
+ACPI: revisione 2
+Moduli: 0
 NOVA OS: prova completata
 ```
 
@@ -61,11 +65,18 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 
 ### Scenari
 
-| Scenario | Che cosa verifica | Risultato atteso |
-|---|---|---|
-| `avvio` | Il kernel parte, accetta i dati di avvio e conclude la prova | Esito positivo |
-| `panic` | Un panic voluto indica file, riga e motivo | Esito negativo segnalato dal kernel |
-| `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel | Spegnimento tramite il firmware |
+| Scenario | Che cosa verifica |
+|---|---|
+| `avvio` | Il kernel parte con la sola seriale e accetta i dati di avvio |
+| `dati` | Il kernel riceve anche un framebuffer e un modulo, di cui controlla il contenuto |
+| `interruzione` | Dopo un punto di interruzione l'esecuzione riprende |
+| `panic` | Un panic indica file, riga e motivo |
+| `divisione`, `istruzione`, `indirizzo`, `pagina` | Divisione per zero, istruzione non valida, indirizzo non rappresentabile e memoria assente producono il messaggio corretto |
+| `scrittura`, `esecuzione` | Il codice non si può modificare e i dati non si possono eseguire |
+| `stack` | L'esaurimento dello stack viene segnalato, senza riavvii |
+| `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |
+
+`cargo nova scenarios` li esegue tutti, uno per processore. Da `panic` a `stack` il kernel deve segnalare l'errore e chiudere QEMU con esito negativo: è il risultato atteso.
 
 `cargo nova run --scenario panic` ne esegue uno solo. `cargo nova run --image <file>` avvia un'immagine già pronta e scrive il log accanto a essa, con estensione `.log`.
 
@@ -76,8 +87,8 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | Sintomo nella seriale | Causa probabile |
 |---|---|
 | `failed to load Boot0001 ... Not Found`, poi `Shell>` | Manca `EFI/BOOT/BOOTX64.EFI`, oppure il file non è valido |
-| `limine: Loading executable`, poi nulla | Il kernel si è bloccato prima di usare la seriale |
-| `[PANIC]` seguito da un file e una riga | Errore nel kernel o nel programma UEFI: il messaggio indica il punto |
+| `limine: Loading executable`, poi nulla | Il kernel non è partito, oppure si è bloccato prima di usare la seriale |
+| `[PANIC]` | Errore nel kernel o nel programma UEFI: il messaggio indica il punto. Per le eccezioni vedere la [guida della HAL](../kernel/hal.md) |
 | `dati di avvio non validi` | Il kernel ha rifiutato ciò che ha ricevuto: vedere il [protocollo di avvio](../boot/protocollo-di-avvio.md) |
 | Nessun testo | Il firmware non è partito: provare `cargo nova vm` |
 
