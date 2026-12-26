@@ -105,6 +105,8 @@ behaviors! {
     UseDisks,
     /// Usa una scheda di rete tramite il gestore dei dispositivi.
     UseNetwork,
+    /// Usa due schede audio tramite il gestore dei dispositivi.
+    UseSound,
     /// Usa file e cartelle di un disco tramite il servizio dei file.
     UseFiles,
     /// Usa le partizioni di un disco tramite il gestore dei volumi.

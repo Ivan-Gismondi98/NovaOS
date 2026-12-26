@@ -9,6 +9,7 @@ mod image;
 mod limine;
 mod network;
 mod scenario;
+mod sound;
 mod std_library;
 mod vm;
 mod volume;

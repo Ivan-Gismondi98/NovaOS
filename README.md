@@ -8,7 +8,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 
 ## Stato attuale
 
-**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, la Fase 4, interrupt, timer e processori, la Fase 5, thread, processi e scheduler, la Fase 6, comunicazione e servizi isolati, la Fase 7, driver e dispositivi virtuali, la Fase 8, archiviazione, filesystem e libreria standard, e la Fase 9, servizi di base, identità e sicurezza.** È in corso la Fase 10, rete. Non esiste ancora un sistema operativo utilizzabile.
+**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, la Fase 4, interrupt, timer e processori, la Fase 5, thread, processi e scheduler, la Fase 6, comunicazione e servizi isolati, la Fase 7, driver e dispositivi virtuali, la Fase 8, archiviazione, filesystem e libreria standard, la Fase 9, servizi di base, identità e sicurezza, e la Fase 10, rete.** È in corso la Fase 11, audio. Non esiste ancora un sistema operativo utilizzabile.
 
 | Area | Stato |
 |---|---|
@@ -18,9 +18,9 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 | QEMU | Il firmware OVMF avvia, tramite Limine, un kernel minimo |
 | Kernel | Gestisce eccezioni, memoria, interrupt, timer e più processori; esegue thread e programmi isolati, anche con più thread, che si scambiano messaggi. Dopo l'avvio affida tutto al [programma iniziale](docs/services/avvio-del-sistema.md) |
 | Grafica | Logo, token, icone e mockup statici approvati; nessun codice |
-| Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo generatore di numeri casuali, disco e scheda di rete virtuali. Le applicazioni con il permesso aprono connessioni TCP; mancano nomi e `std::net`. Nessun hardware fisico |
+| Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo generatore di numeri casuali, disco, scheda di rete e scheda audio virtuali. Le applicazioni con il permesso usano la rete; l'audio funziona solo nelle prove. Nessun hardware fisico |
 | File | Servizio isolato su partizioni ext4, con permessi per cartella |
-| Programmi | La libreria standard di Rust funziona con file, thread e processi, senza rete. Primo programma di terze parti: `hexyl`. All'avvio ne parte uno solo, letto dal disco |
+| Programmi | La libreria standard di Rust funziona con file, thread, processi e rete. Primo programma di terze parti: `hexyl`. All'avvio ne parte uno solo, letto dal disco |
 | Desktop, applicazioni | Non iniziati |
 
 Una funzione viene indicata come implementata solo quando esistono codice reale, test pertinenti e una verifica documentata.
@@ -82,6 +82,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) | Dichiarazione, avvio, controllo e riavvio dei driver |
 | [Dischi](docs/drivers/dischi.md) | Protocollo dei dischi e driver del disco virtuale |
 | [Schede di rete](docs/drivers/schede-di-rete.md) | Scambio di pacchetti e driver della scheda virtuale |
+| [Schede audio](docs/drivers/schede-audio.md) | Riproduzione, registrazione e driver della scheda virtuale |
 | [Protocolli di rete](docs/network/protocolli.md) | TCP/IP: funzioni, regole e limiti |
 | [Servizio di rete](docs/network/servizio-di-rete.md) | Connessioni dei programmi, isolamento e riavvio |
 | [Filesystem](docs/storage/filesystem.md) | ext4, regole di salvataggio e prove di spegnimento |

@@ -714,6 +714,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-sound"
+version = "0.0.0"
+
+[[package]]
+name = "nova-sound-driver"
+version = "0.0.0"
+dependencies = [
+ "nova-driver",
+ "nova-driver-manifest",
+ "nova-rt",
+ "nova-sound",
+ "nova-sound-port",
+ "nova-virtio",
+]
+
+[[package]]
+name = "nova-sound-port"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "nova-sound",
+]
+
+[[package]]
 name = "nova-std-test"
 version = "0.0.0"
 
@@ -776,6 +800,9 @@ dependencies = [
  "nova-program",
  "nova-random-driver",
  "nova-rt",
+ "nova-sound",
+ "nova-sound-driver",
+ "nova-sound-port",
  "nova-supervision",
  "nova-vfs",
  "nova-virtio",

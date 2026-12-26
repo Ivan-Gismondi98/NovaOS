@@ -1,0 +1,19 @@
+[package]
+name = "nova-sound-port"
+description = "Scambio di suono tra una scheda audio e chi la usa"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+bench = false
+
+[dependencies]
+nova-sound = { path = "../nova-sound" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true
