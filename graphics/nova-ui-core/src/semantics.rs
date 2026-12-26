@@ -1,8 +1,7 @@
-use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::frame::Element;
+use crate::frame::{Element, slider_value};
 use crate::node::Kind;
 use crate::{Availability, Frame, Interaction, Modality, Rect, TextRole, WidgetId};
 
@@ -19,6 +18,7 @@ pub enum Role {
     Slider,
     TextField,
     NavigationItem,
+    ListItem,
     MenuItem,
     DockItem,
 }
@@ -62,6 +62,7 @@ impl Element {
             | Kind::Field { label, .. }
             | Kind::NavItem { label, .. }
             | Kind::MenuItem { label, .. }
+            | Kind::GridItem { label, .. }
             | Kind::DockItem { label, .. } => label,
         }
     }
@@ -80,6 +81,7 @@ impl Element {
             Kind::Field { .. } => Role::TextField,
             Kind::NavItem { .. } => Role::NavigationItem,
             Kind::MenuItem { .. } => Role::MenuItem,
+            Kind::GridItem { .. } => Role::ListItem,
             Kind::DockItem { .. } => Role::DockItem,
         })
     }
@@ -93,7 +95,9 @@ impl Element {
         let value = match &self.kind {
             // Senza servizio non esiste un valore da leggere.
             _ if unavailable => None,
-            Kind::Slider { value, .. } => Some(format!("{}%", (value * 100.0 + 0.5) as u8)),
+            Kind::Slider {
+                value, value_text, ..
+            } => Some(slider_value(*value, value_text.as_deref())),
             Kind::Field { edit, .. } => Some(edit.text().into()),
             Kind::DockItem { running: true, .. } => Some("In esecuzione".into()),
             _ => None,
@@ -123,7 +127,7 @@ impl Element {
             busy: self.availability == Availability::Busy,
             toggled,
             selected: match self.kind {
-                Kind::NavItem { selected, .. } => Some(selected),
+                Kind::NavItem { selected, .. } | Kind::GridItem { selected, .. } => Some(selected),
                 _ => None,
             },
         }

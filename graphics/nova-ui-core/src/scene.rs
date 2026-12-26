@@ -15,6 +15,7 @@ pub enum Paint {
 /// Operazione di disegno, in pixel logici e nell'ordine di esecuzione.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
+    /// Ombra o bagliore, solo all'esterno del rettangolo: sotto al vetro non deve vedersi.
     Shadow {
         rect: Rect,
         radius: f32,

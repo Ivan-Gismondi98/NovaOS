@@ -19,6 +19,8 @@ pub(crate) const TILE_ICON: f32 = 20.0;
 const TILE_FACE_HEIGHT: f32 = 36.0;
 const TILE_FACE_WIDTH: f32 = 72.0;
 const TILE_CIRCLE: f32 = 40.0;
+/// Righe al massimo per il nome di un elemento della griglia.
+const GRID_LINES: usize = 2;
 
 /// Componente già collocato.
 #[derive(Clone, Debug)]
@@ -221,6 +223,11 @@ pub(crate) fn tile_text_top(theme: &ResolvedTheme) -> f32 {
     }
 }
 
+/// Inizio del nome di un elemento della griglia, dal bordo superiore.
+pub(crate) fn grid_text_top(theme: &ResolvedTheme, size: f32) -> f32 {
+    base::SPACE_1 + size * icon_factor(theme) + base::SPACE_1
+}
+
 struct Metrics<'a> {
     theme: &'a ResolvedTheme,
     measurer: &'a dyn TextMeasurer,
@@ -322,6 +329,7 @@ impl Metrics<'_> {
             | Kind::Slider { .. }
             | Kind::Field { .. }
             | Kind::NavItem { .. }
+            | Kind::GridItem { .. }
             | Kind::MenuItem { .. } => available,
         };
         width.min(available)
@@ -399,6 +407,14 @@ impl Metrics<'_> {
                     _ => 0.0,
                 };
                 tile_text_top(self.theme) + lines as f32 * caption + bottom
+            }
+            Kind::GridItem { label, size, .. } => {
+                let style = self.style(TextRole::Caption);
+                let inner = width - 2.0 * base::SPACE_1;
+                let lines = wrap(self.measurer, label, style, inner)
+                    .len()
+                    .min(GRID_LINES);
+                grid_text_top(self.theme, *size) + lines as f32 * caption + base::SPACE_1
             }
             Kind::DockItem { .. } => base::SIZE_DOCK_ICON,
             Kind::Separator => 1.0,
@@ -558,9 +574,22 @@ impl Metrics<'_> {
                     status_width,
                 )
             }
-            Kind::Slider { value, .. } => match node.availability {
+            Kind::GridItem { label, .. } => {
+                let maximum = width - 2.0 * base::SPACE_1;
+                let style = self.style(TextRole::Caption);
+                let mut lines = wrap(self.measurer, label, style, maximum);
+                if lines.len() > GRID_LINES {
+                    // L'ultima riga visibile raccoglie il resto e si accorcia.
+                    let rest = lines.split_off(GRID_LINES - 1).join(" ");
+                    lines.extend(one(&rest, TextRole::Caption, maximum));
+                }
+                lines
+            }
+            Kind::Slider {
+                value, value_text, ..
+            } => match node.availability {
                 Availability::Unavailable(_) => vec!["n/d".into()],
-                _ => vec![format!("{}%", (value * 100.0 + 0.5) as u8)],
+                _ => vec![slider_value(*value, value_text.as_deref())],
             },
             Kind::Field {
                 edit, placeholder, ..
@@ -591,6 +620,11 @@ impl Metrics<'_> {
         };
         (lines, self.status_lines(node, status_width), caret)
     }
+}
+
+/// Valore scritto accanto a un cursore e letto dalle tecnologie assistive.
+pub(crate) fn slider_value(value: f32, text: Option<&str>) -> String {
+    text.map_or_else(|| format!("{}%", (value * 100.0 + 0.5) as u8), String::from)
 }
 
 /// Un pulsante in colonna resta largo quanto il suo testo.

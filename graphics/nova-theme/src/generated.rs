@@ -101,8 +101,8 @@ pub mod themes {
         running_indicator: RunningIndicator::Dot,
         quick_tile: QuickTile::TileOutside,
         colors: Colors {
-            bar: Color::rgba(201, 218, 253, 255),
-            surface: Color::rgba(232, 234, 247, 255),
+            bar: Color::rgba(201, 217, 251, 255),
+            surface: Color::rgba(234, 237, 253, 255),
             surface_raised: Color::rgba(241, 242, 250, 255),
             field: Color::rgba(238, 239, 248, 255),
             selection: Color::rgba(183, 211, 253, 255),
@@ -124,9 +124,9 @@ pub mod themes {
             tab: Color::rgba(47, 143, 245, 255),
         },
         materials: Materials {
-            window: 0.86,
-            panel: 0.84,
-            bar: 0.8,
+            window: 0.9,
+            panel: 0.86,
+            bar: 0.86,
         },
         shadows: Shadows {
             window: Shadow {
@@ -156,8 +156,8 @@ pub mod themes {
         running_indicator: RunningIndicator::Line,
         quick_tile: QuickTile::CircleOutside,
         colors: Colors {
-            bar: Color::rgba(2, 11, 29, 255),
-            surface: Color::rgba(10, 18, 38, 255),
+            bar: Color::rgba(0, 11, 26, 255),
+            surface: Color::rgba(9, 18, 32, 255),
             surface_raised: Color::rgba(23, 31, 56, 255),
             field: Color::rgba(21, 30, 51, 255),
             selection: Color::rgba(11, 47, 119, 255),
@@ -179,9 +179,9 @@ pub mod themes {
             tab: Color::rgba(34, 195, 255, 255),
         },
         materials: Materials {
-            window: 0.86,
-            panel: 0.84,
-            bar: 0.8,
+            window: 0.9,
+            panel: 0.86,
+            bar: 0.9,
         },
         shadows: Shadows {
             window: Shadow {
@@ -211,8 +211,8 @@ pub mod themes {
         running_indicator: RunningIndicator::Dot,
         quick_tile: QuickTile::TileInside,
         colors: Colors {
-            bar: Color::rgba(4, 35, 82, 255),
-            surface: Color::rgba(11, 29, 61, 255),
+            bar: Color::rgba(6, 36, 83, 255),
+            surface: Color::rgba(7, 27, 55, 255),
             surface_raised: Color::rgba(21, 38, 74, 255),
             field: Color::rgba(16, 38, 74, 255),
             selection: Color::rgba(12, 63, 126, 255),
@@ -234,9 +234,9 @@ pub mod themes {
             tab: Color::rgba(34, 195, 255, 255),
         },
         materials: Materials {
-            window: 0.84,
-            panel: 0.84,
-            bar: 0.8,
+            window: 0.9,
+            panel: 0.9,
+            bar: 0.88,
         },
         shadows: Shadows {
             window: Shadow {

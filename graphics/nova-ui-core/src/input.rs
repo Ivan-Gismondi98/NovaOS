@@ -204,14 +204,18 @@ impl Interaction {
     fn move_between_siblings(&mut self, frame: &Frame, element: &Element, key: Key) -> bool {
         let backward = match (&element.kind, key) {
             (Kind::NavItem { .. } | Kind::MenuItem { .. }, Key::Up)
-            | (Kind::DockItem { .. }, Key::Left) => true,
+            | (Kind::DockItem { .. } | Kind::GridItem { .. }, Key::Left) => true,
             (Kind::NavItem { .. } | Kind::MenuItem { .. }, Key::Down)
-            | (Kind::DockItem { .. }, Key::Right) => false,
+            | (Kind::DockItem { .. } | Kind::GridItem { .. }, Key::Right) => false,
             _ => return false,
         };
         let kind = core::mem::discriminant(&element.kind);
+        let grid = matches!(element.kind, Kind::GridItem { .. });
         self.move_focus(frame, backward, |other| {
-            other.parent == element.parent && core::mem::discriminant(&other.kind) == kind
+            // Le righe di una griglia sono contenitori distinti dello stesso elenco.
+            let same_list =
+                other.parent == element.parent || (grid && other.layer == element.layer);
+            same_list && core::mem::discriminant(&other.kind) == kind
         });
         true
     }

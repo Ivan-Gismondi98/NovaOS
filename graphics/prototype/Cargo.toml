@@ -1,0 +1,22 @@
+[package]
+name = "nova-ui-prototype"
+description = "Prototipo del renderer software di NOVA, eseguito su Linux per confrontare le librerie."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-theme = { path = "../nova-theme" }
+nova-ui-core = { path = "../nova-ui-core" }
+# Candidati a confronto: nessuno è adottato (questione G-07).
+cosmic-text = { version = "=0.19.0", default-features = false, features = ["std", "swash"] }
+parley = { version = "=0.14.0", default-features = false, features = ["std"] }
+resvg = { version = "=0.51.0", default-features = false }
+tiny-skia = { version = "=0.12.0", default-features = false, features = ["std", "simd", "png-format"] }
+zune-jpeg = { version = "=0.5.19", default-features = false, features = ["std"] }
+vello_cpu = { version = "=0.5.0", default-features = false, features = ["std", "u8_pipeline", "text"] }
+
+[lints]
+workspace = true

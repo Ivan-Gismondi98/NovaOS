@@ -1,7 +1,7 @@
 // Genera i mockup statici dei tre temi a partire da token, icone e logo.
 // Uso: NOVA_FONT=<Noto Sans variabile .woff2 o .ttf> node genera.mjs <cartella di uscita>
 import { createRequire } from "node:module";
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -62,8 +62,13 @@ function svg(path, size, height) {
   }
   return text.replace("<svg", `<svg width="${size}" height="${height ?? size}"`);
 }
-const sys = (name, size = 18) => svg(`icons/sistema/${name}.svg`, size);
-const app = (name, size = 40) => svg(`icons/applicazioni/${name}.svg`, size);
+const variant = (small, limit, normal, name, size) => {
+  const path = `icons/${small}/${name}.svg`;
+  return size <= limit && existsSync(join(design, path)) ? path : `icons/${normal}/${name}.svg`;
+};
+// Le varianti semplificate valgono fino alla dimensione per cui sono disegnate.
+const sys = (name, size = 18) => svg(variant("sistema-16", 18, "sistema", name, size), size);
+const app = (name, size = 40) => svg(variant("applicazioni-24", 28, "applicazioni", name, size), size);
 const place = (name, size = 56) => svg(`icons/luoghi/${name}.svg`, size);
 const logo = (name, size, height) => svg(`branding/logo/${name}.svg`, size, height);
 const nova = (size) => logo("icona-applicazione", size);
@@ -94,7 +99,7 @@ const FOLDERS = [
 ];
 
 const fileManager = (box, preview) => `<section class="abs window glass" style="${at(box)}">
-  ${titlebar(place("folder", 24), "File Manager")}
+  ${titlebar(place("folder", 24), "RustyFiles")}
   <div class="row toolbar">${["arrow-left", "arrow-right", "arrow-up", "refresh"].map((n) => sys(n)).join("")}
     <div class="row field" style="flex:1.1"><span class="tint">${sys("home", 16)}</span><span class="cut">Home</span></div>
     <div class="row field search" style="flex:1">${sys("search", 16)}<span class="cut sec">Cerca in Home</span></div></div>
@@ -111,7 +116,7 @@ const fileManager = (box, preview) => `<section class="abs window glass" style="
   </div></section>`;
 
 const settings = (box) => `<section class="abs window glass" style="${at(box)}">
-  ${titlebar(app("settings", 24), "Impostazioni")}
+  ${titlebar(app("settings", 24), "RustySettings")}
   <div class="body"><nav class="nav large" style="width:calc(178px * var(--wide))">
     ${[["display", "Sistema"], ["palette", "Aspetto"], ["volume", "Audio"], ["network", "Rete e Internet"], ["bluetooth", "Bluetooth"], ["shield-check", "Privacy e sicurezza"], ["refresh", "Aggiornamenti"], ["info", "Info su NOVA OS"]]
       .map((x, i) => item(x, i === 0)).join("")}</nav>
@@ -143,14 +148,14 @@ const launcher = (box) => `<section class="abs panel glass" style="${at(box)};di
   <div class="body"><nav class="nav large" style="width:calc(178px * var(--wide))">
     ${[["star", "Preferiti"], ["grid", "Tutte"], ["clock", "Recenti"], ["music", "Multimedia"], ["network", "Internet"], ["terminal", "Sviluppo"], ["display", "Sistema"], ["settings", "Impostazioni"]].map((x, i) => item(x, i === 0)).join("")}</nav>
   <div class="main" style="padding:10px 14px"><div class="label" style="margin-bottom:8px">Applicazioni preferite</div>
-    <div class="grid" style="padding:0;gap:16px 4px">${[["browser", "Browser"], ["store", "Store"], ["files", "File Manager"], ["settings", "Impostazioni"], ["terminal", "Terminale"], ["text-editor", "Editor di testo"], ["music", "Musica"], ["video", "Video"], ["photos", "Foto"]]
+    <div class="grid" style="padding:0;gap:16px 4px">${[["browser", "RustyBrowser"], ["store", "RustyStore"], ["files", "RustyFiles"], ["settings", "RustySettings"], ["terminal", "RustyTerminal"], ["text-editor", "Editor di testo"], ["music", "Musica"], ["video", "Video"], ["photos", "Foto"]]
       .map(([i, t]) => `<div class="cell">${app(i, 44)}<span class="caption">${t}</span></div>`).join("")}</div></div></div></section>`;
 
 const dock = (indicator) => `<nav class="abs row dock panel glass ${indicator === "line" ? "line-indicator" : ""}" style="border-radius:var(--radius-dock)">
   <div class="app">${nova(42)}</div>${[["files", 1], ["browser"], ["store"], ["terminal"], ["settings", 1], ["photos"], ["trash"]]
     .map(([n, run]) => `<div class="app ${run ? "run" : ""}">${app(n)}</div>`).join("")}</nav>`;
 
-const sideDock = () => `<nav class="abs panel glass sidedock">${[["files", "File"], ["browser", "Browser"], ["store", "Store"], ["settings", "Impostazioni"], ["music", "Musica"], ["video", "Video"], ["terminal", "Terminale"]]
+const sideDock = () => `<nav class="abs panel glass sidedock">${[["files", "RustyFiles"], ["browser", "RustyBrowser"], ["store", "RustyStore"], ["settings", "RustySettings"], ["music", "Musica"], ["video", "Video"], ["terminal", "RustyTerminal"]]
   .map(([i, t], n) => `<div class="cell ${n === 0 ? "on" : ""}">${app(i, 34)}<span class="caption">${t}</span></div>`).join("")}
   <div class="line" style="height:1px;margin:4px 10px"></div><div class="cell" style="flex:.7">${sys("power", 24)}</div></nav>`;
 
@@ -205,7 +210,7 @@ let problems = 0;
 for (const id of ["pure", "cosmic", "deep-blue"]) {
   theme = JSON.parse(read(`design-system/${id}.theme.tokens.json`));
   const meta = theme.$extensions["os.nova.theme"];
-  const wallpaper = Buffer.from(read(`wallpapers/${id}-provvisorio.svg`)).toString("base64");
+  const wallpaper = readFileSync(join(design, `wallpapers/${id}.jpg`)).toString("base64");
   for (const variant of VARIANTS) {
     const page = await browser.newPage({
       viewport: { width: variant.width, height: variant.height }, deviceScaleFactor: variant.ratio,
@@ -213,7 +218,7 @@ for (const id of ["pure", "cosmic", "deep-blue"]) {
     const wide = variant.scale === 1 ? 1 : 1.7;
     await page.setContent(`<!doctype html><html lang="it"><meta charset="utf-8"><title>Mockup ${meta.name}</title>
       <style>@font-face{font-family:"NOVA UI";src:url(data:font/woff2;base64,${fontData});font-weight:100 900;font-stretch:62.5% 100%}
-      ${css}</style><body class="${meta.mode}" style="${variables(theme)};--scale:${variant.scale};--wide:${wide};background-image:url(data:image/svg+xml;base64,${wallpaper})">
+      ${css}</style><body class="${meta.mode}" style="${variables(theme)};--scale:${variant.scale};--wide:${wide};background-image:url(data:image/jpeg;base64,${wallpaper})">
       ${topbar()}${variant.body(id, meta)}${dock(meta["running-indicator"])}
       <div class="abs mock caption">Mockup statico: nessuna funzione è implementata</div></body></html>`);
     await page.evaluate(() => document.fonts.ready);

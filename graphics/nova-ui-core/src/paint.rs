@@ -1,8 +1,8 @@
 use nova_theme::{Color, QuickTile, ResolvedTheme, RunningIndicator, Shadow, base};
 
 use crate::frame::{
-    Element, ICON, PlacedLayer, SWITCH_HEIGHT, SWITCH_WIDTH, TILE_ICON, icon_factor, style,
-    tile_face, tile_text_top,
+    Element, ICON, PlacedLayer, SWITCH_HEIGHT, SWITCH_WIDTH, TILE_ICON, grid_text_top, icon_factor,
+    style, tile_face, tile_text_top,
 };
 use crate::node::Kind;
 use crate::{
@@ -256,7 +256,9 @@ impl Painter<'_> {
         match &element.kind {
             Kind::Container(_) => {}
             Kind::Separator => self.fill(rect, 0.0, self.quiet_border()),
-            Kind::Icon { icon, .. } => self.icon(icon, rect, Some(colors.text)),
+            Kind::Icon { icon, colored, .. } => {
+                self.icon(icon, rect, (!colored).then_some(colors.text));
+            }
             Kind::Text {
                 role, secondary, ..
             } => {
@@ -346,6 +348,25 @@ impl Painter<'_> {
                     );
                 }
                 self.status(element, x, rect.y + row - 4.0);
+            }
+            Kind::GridItem {
+                icon,
+                size,
+                selected,
+                ..
+            } => {
+                if *selected {
+                    self.fill(rect, base::RADIUS_MD, colors.selection);
+                }
+                self.feedback(element, rect, base::RADIUS_MD);
+                let size_scaled = size * icon_factor(self.theme);
+                let area = Rect::new(rect.x, rect.y + base::SPACE_1, rect.width, size_scaled);
+                self.icon(icon, area.centered(size_scaled, size_scaled), None);
+                let mut y = rect.y + grid_text_top(self.theme, *size);
+                for line in &element.lines {
+                    self.centered_text(line, rect, y, fade(colors.text));
+                    y += self.line_height(TextRole::Caption);
+                }
             }
             Kind::DockItem { icon, running, .. } => {
                 self.feedback(element, rect.inset(-4.0), base::RADIUS_LG);

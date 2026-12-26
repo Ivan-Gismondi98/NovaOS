@@ -105,6 +105,7 @@ pub(crate) enum Kind {
     Icon {
         icon: &'static str,
         size: f32,
+        colored: bool,
     },
     Button {
         label: String,
@@ -124,6 +125,7 @@ pub(crate) enum Kind {
     Slider {
         label: String,
         value: f32,
+        value_text: Option<String>,
     },
     Field {
         label: String,
@@ -140,6 +142,12 @@ pub(crate) enum Kind {
     MenuItem {
         label: String,
         shortcut: Option<String>,
+    },
+    GridItem {
+        label: String,
+        icon: &'static str,
+        size: f32,
+        selected: bool,
     },
     DockItem {
         label: String,
@@ -229,7 +237,26 @@ impl Node {
 
     /// Icona decorativa: le tecnologie assistive la ignorano.
     pub fn icon(icon: &'static str, size: f32) -> Self {
-        Self::with_kind(None, Kind::Icon { icon, size })
+        Self::with_kind(
+            None,
+            Kind::Icon {
+                icon,
+                size,
+                colored: false,
+            },
+        )
+    }
+
+    /// Come [`Node::icon`], per i disegni che hanno colori propri.
+    pub fn picture(icon: &'static str, size: f32) -> Self {
+        Self::with_kind(
+            None,
+            Kind::Icon {
+                icon,
+                size,
+                colored: true,
+            },
+        )
     }
 
     pub fn button(id: WidgetId, label: impl Into<String>, style: ButtonStyle) -> Self {
@@ -288,6 +315,7 @@ impl Node {
             Kind::Slider {
                 label: label.into(),
                 value: value.clamp(0.0, 1.0),
+                value_text: None,
             },
         )
         .width(Length::Fill)
@@ -335,6 +363,26 @@ impl Node {
             Kind::MenuItem {
                 label: label.into(),
                 shortcut: shortcut.map(Into::into),
+            },
+        )
+        .width(Length::Fill)
+    }
+
+    /// Icona grande con il nome sotto, per griglie di file e applicazioni.
+    pub fn grid_item(
+        id: WidgetId,
+        icon: &'static str,
+        size: f32,
+        label: impl Into<String>,
+        selected: bool,
+    ) -> Self {
+        Self::with_kind(
+            Some(id),
+            Kind::GridItem {
+                label: label.into(),
+                icon,
+                size,
+                selected,
             },
         )
         .width(Length::Fill)
@@ -408,6 +456,14 @@ impl Node {
     pub fn leading_icon(mut self, name: &'static str) -> Self {
         if let Kind::Button { icon, .. } | Kind::Field { icon, .. } = &mut self.kind {
             *icon = Some(name);
+        }
+        self
+    }
+
+    /// Valore di un cursore nella sua unità, al posto della percentuale della corsa.
+    pub fn value_text(mut self, text: impl Into<String>) -> Self {
+        if let Kind::Slider { value_text, .. } = &mut self.kind {
+            *value_text = Some(text.into());
         }
         self
     }
