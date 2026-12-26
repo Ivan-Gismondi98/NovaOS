@@ -152,6 +152,10 @@ impl Player {
         Err(problem)
     }
 
+    pub(crate) fn is_playing(&self) -> bool {
+        self.voices.iter().any(Option::is_some)
+    }
+
     pub(crate) fn stop(&mut self, slot: usize) {
         self.voices[slot] = None;
     }

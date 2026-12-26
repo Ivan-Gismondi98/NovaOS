@@ -113,7 +113,7 @@ impl Service for SoundManager {
         Ok(Self {
             folder,
             catalog,
-            sessions: Sessions::new(Files::open(users.ok_or(Problem::Folder)?)?),
+            sessions: Sessions::new(Files::open(users.ok_or(Problem::Folder)?)?)?,
             voices: Voices::default(),
             player: Player::default(),
         })
@@ -192,6 +192,10 @@ impl SoundManager {
             }
             Question::CloseSession(id) if self.sessions.close(id) => Ok((Answer::Done, None)),
             Question::CloseSession(_) => Err(Refusal::NotFound),
+            Question::IsPlaying => {
+                self.player.advance(&mut self.voices);
+                Ok((Answer::Playing(self.player.is_playing()), None))
+            }
             _ => Err(Refusal::Denied),
         })
     }
@@ -274,9 +278,10 @@ impl SoundManager {
                 }
                 Err(refusal) => Err(refusal),
             },
-            Question::Play(_) | Question::OpenSession(_) | Question::CloseSession(_) => {
-                Err(Refusal::Denied)
-            }
+            Question::Play(_)
+            | Question::OpenSession(_)
+            | Question::CloseSession(_)
+            | Question::IsPlaying => Err(Refusal::Denied),
         })
     }
 

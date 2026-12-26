@@ -149,7 +149,8 @@ Peso 2, conclusa.
 - da fare: schede audio fisiche, con ritardo misurato
 - da fare: scelta del dispositivo e collegamento a computer acceso
 - da fare: audio Bluetooth
-- da fare: suoni di sistema collegati agli eventi
+- QEMU, `permessi`: suoni di avvio, spegnimento, accesso, uscita, rete ed errori
+- da fare: suoni degli altri 33 eventi
 
 ## Fase 12: Schermo, finestre e input
 

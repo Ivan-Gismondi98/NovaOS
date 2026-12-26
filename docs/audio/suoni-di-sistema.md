@@ -2,7 +2,7 @@
 
 I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requisiti sono nella REV18, le scelte nella decisione [0059](../decisions/0059-suoni-di-sistema.md).
 
-**Il servizio esiste e riproduce i suoni che gli vengono chiesti, ma nessun evento reale del sistema lo usa ancora.** Ogni utente ha le proprie preferenze, che per ora può cambiare solo un programma: la pagina delle Impostazioni arriva con la Fase 13.
+**Hanno un suono i 7 eventi che il sistema conosce già; gli altri 33 aspettano le funzioni a cui appartengono.** Ogni utente ha le proprie preferenze, che per ora può cambiare solo un programma: la pagina delle Impostazioni arriva con la Fase 13.
 
 | Percorso | Contenuto |
 |---|---|
@@ -51,6 +51,22 @@ Un evento che non è nel catalogo viene rifiutato. Il canale arriva come servizi
 
 Senza scheda audio il servizio funziona e risponde `Unavailable`. Se il servizio audio riparte, il suono in corso si perde e il successivo usa quello nuovo.
 
+## Eventi del sistema
+
+Li segnala il programma iniziale, `services/nova-system`.
+
+| Evento | Quando |
+|---|---|
+| `alimentazione.avvio` | Il sistema è partito |
+| `alimentazione.spegnimento` | Il sistema sta per chiudersi, dopo aver salvato il registro delle operazioni |
+| `sessione.accesso`, `sessione.uscita` | Un utente entra o esce |
+| `rete.persa`, `rete.ripristinata` | Il cavo di rete viene scollegato o ricollegato |
+| `notifiche.errore` | Un servizio si interrompe e non riparte più, o viene escluso, oppure il sistema riparte dopo un errore |
+
+Il programma iniziale non attende mai i suoni: un evento che non si riesce a segnalare entro 5 secondi si perde. L'unica eccezione è lo spegnimento, che attende la fine del saluto, al massimo 11 secondi; se il suono è spento non attende.
+
+Lo stato del cavo arriva dal servizio di rete, a cui si può chiedere un canale che riceve ogni cambiamento.
+
 ## Preferenze
 
 Ogni utente ha un profilo, un volume e un silenzio generale. Accendere o spegnere un singolo evento crea il profilo Personalizzato a partire da quello in uso, sostituendo il precedente. Scegliere un altro profilo non lo cancella.
@@ -66,7 +82,7 @@ spento file.nel-cestino
 
 Il servizio le conserva in `preferenze-suoni/<utente>.txt`, che nessun altro programma vede. Una scelta vale solo dopo essere stata salvata. Un file errato viene rifiutato per intero e messo da parte come `<utente>.alterato`; l'utente riparte da Standard.
 
-Per gli eventi del sistema valgono le preferenze di chi è entrato, altrimenti quelle iniziali. Un ospite può cambiarle, ma si perdono all'uscita.
+Per gli eventi del sistema valgono le preferenze di chi è entrato. Quando nessuno è entrato, quindi anche all'avvio, valgono quelle dell'ultimo utente: chi sceglie Silenzioso non sente nemmeno il suono di avvio. Un ospite può cambiarle, ma si perdono all'uscita.
 
 Il volume riguarda solo i suoni di sistema e cambia anche quelli in corso. Si aggiunge al volume generale.
 
@@ -101,14 +117,14 @@ Su Linux: catalogo valido ed errato, file mancanti o in più, impronte, formato,
 
 In QEMU, nel sistema completo:
 
-- scenario `permessi`: un suono esce identico al suo file, campione per campione; lo stesso evento non si ripete finché non è finito, poi sì; un suono spento non parte, ma si può provare; eventi inesistenti e nomi errati vengono rifiutati; un suono dell'utente esce per intero al volume scelto, mentre un file in un altro formato viene rifiutato; le preferenze si ritrovano nelle sessioni successive; un'applicazione ottiene solo i suoni generici;
+- scenario `permessi`: un suono esce identico al suo file, campione per campione; lo stesso evento non si ripete finché non è finito, poi sì; un suono spento non parte, ma si può provare; eventi inesistenti e nomi errati vengono rifiutati; un suono dell'utente esce per intero al volume scelto, mentre un file in un altro formato viene rifiutato; le preferenze si ritrovano nelle sessioni successive; un'applicazione ottiene solo i suoni generici; il suono di avvio esce per intero e quello di spegnimento arriva fino in fondo; scollegare e ricollegare il cavo di rete, entrare e uscire hanno il proprio suono;
 - scenario `identita`, senza scheda audio: il servizio parte e risponde; un utente non trova le scelte di un altro; un file di preferenze errato non impedisce l'accesso; un ospite non può sostituire suoni.
 
 Non ancora provati: il riavvio del servizio audio durante un suono e l'ascolto su un computer vero.
 
 ## Limiti attuali
 
-- Se il servizio `suoni` riparte durante una sessione, questa perde il proprio canale e fino al prossimo accesso valgono le preferenze iniziali. Quelle salvate restano.
+- Se il servizio `suoni` riparte durante una sessione, questa perde il proprio canale e fino al prossimo accesso non può cambiare le preferenze. Valgono quelle salvate dall'ultimo utente.
 - Eliminare un utente non elimina le sue preferenze. Il numero di un utente non viene riutilizzato, quindi nessun altro le riceve.
 
 ## Tappe
@@ -119,5 +135,5 @@ Non ancora provati: il riavvio del servizio audio durante un suono e l'ascolto s
 | S2 | Regole: profili, preferenze, lettura dei file, limiti alle ripetizioni | Realizzata |
 | S3 | Servizio e interfaccia per i programmi | Realizzata |
 | S4 | Preferenze salvate, anteprima, suoni sostitutivi, applicazioni | Realizzata |
-| S5 | I 7 eventi già presenti nel sistema | Da iniziare |
+| S5 | I 7 eventi già presenti nel sistema | Realizzata |
 | S6 | Pagina nelle Impostazioni | Fase 13 |

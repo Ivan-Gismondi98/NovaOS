@@ -26,6 +26,9 @@ Il progetto ha ricevuto 40 suoni con un catalogo in CSV e JSON. Il catalogo orig
 | Computer senza audio | Dipendenza facoltativa, `audio?` | Il servizio parte e risponde sempre; chi segnala un evento non deve sapere se c'è una scheda |
 | Chi segnala gli eventi | Sistema, servizi e sessione dell'utente; le applicazioni con il permesso `notifiche` solo quattro suoni generici | Un'applicazione non deve poter imitare un avviso del sistema |
 | Preferenze | Le conserva il servizio, un file per utente; per il sistema valgono quelle di chi è entrato | Le applicazioni non possono leggerle o cambiarle, e valgono anche per gli eventi fuori dalla sessione |
+| Eventi del sistema | Li segnala il programma iniziale, che non attende la risposta | Un difetto dei suoni non deve rallentare o fermare il sistema |
+| Prima dell'accesso | Valgono le preferenze dell'ultimo utente | Chi non vuole suoni non ne sente nemmeno all'avvio |
+| Spegnimento | Attende la fine del suono, dopo aver salvato tutto | Altrimenti si interromperebbe subito |
 | Suoni dell'utente | Il servizio ne conserva una copia già controllata | L'originale resta, e spostare o modificare il file dell'utente non ha effetto |
 | Volume | Applicato dal servizio audio a un programma riservato ai suoni di sistema | Nessun secondo calcolo del suono, e vale subito |
 | Lettura dei file | A ogni riproduzione | I 40 suoni occuperebbero sempre 8,5 MB di memoria |

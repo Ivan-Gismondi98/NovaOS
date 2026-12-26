@@ -26,7 +26,8 @@ use nova_supervision::{
     REFUSED, RENEW, UNAVAILABLE, is_valid_name,
 };
 use nova_system_sounds_client::{
-    Error as SoundError, Reply as SoundReply, Request as SoundRequest, SystemSounds,
+    Error as SoundError, Outcome as SoundOutcome, Reply as SoundReply, Request as SoundRequest,
+    SystemSounds,
 };
 use nova_update_client::{
     Error as UpdateError, Reply as UpdateReply, Request as UpdateRequest, Updates,
@@ -34,6 +35,7 @@ use nova_update_client::{
 
 use crate::audit::Audit;
 use crate::programs::{self, TRANSFER};
+use crate::signals::{self, Cable, Signals};
 use crate::{Base, Problem};
 use nova_startup::Child;
 use nova_startup::Resources;
@@ -48,12 +50,19 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(25);
 const AUDIT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Attesa di una risposta: il servizio può dover ripartire.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
+/// Un suono dura al massimo 10 secondi.
+const LONGEST_GOODBYE: Duration = Duration::from_secs(11);
+const GOODBYE_PAUSE: Duration = Duration::from_millis(50);
 const NOW: Option<Duration> = Some(Duration::ZERO);
 
 /// Servizio cercato da questo programma.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Target {
     Audit,
+    /// Suoni per gli eventi del sistema, su un canale diverso da [`Self::Sounds`].
+    Signals,
+    /// Stato del cavo, su un canale diverso da [`Self::Network`].
+    Cable,
     Identity,
     Permissions,
     Secrets,
@@ -69,6 +78,8 @@ impl Target {
     fn name(self) -> &'static str {
         match self {
             Self::Audit => nova_audit_log::SERVICE,
+            Self::Signals => nova_system_sounds_client::SERVICE,
+            Self::Cable => nova_net_client::SERVICE,
             Self::Identity => nova_identity_protocol::SERVICE,
             Self::Permissions => nova_permissions_client::SERVICE,
             Self::Secrets => nova_secrets_client::SERVICE,
@@ -274,11 +285,18 @@ impl Remote for Audio {
     }
 }
 
+pub(crate) enum SoundAnswer {
+    /// Numero e canale di una sessione appena aperta.
+    Session(u32, SystemSounds),
+    /// Un suono è iniziato o è ancora in corso.
+    Playing,
+    Other,
+}
+
 impl Remote for SystemSounds {
     const TARGET: Target = Target::Sounds;
     type Request<'a> = SoundRequest<'a>;
-    /// Numero e canale di una sessione appena aperta.
-    type Reply = Option<(u32, SystemSounds)>;
+    type Reply = SoundAnswer;
 
     fn new(channel: Channel) -> Self {
         Self(channel)
@@ -295,8 +313,11 @@ impl Remote for SystemSounds {
     fn receive(&self) -> Result<Self::Reply, Problem> {
         let mut buffer = [0; nova_system_sounds_client::MAX_LENGTH];
         match Self::receive(self, &mut buffer, NOW).map_err(Problem::Sounds)? {
-            (SoundReply::Session(id), Some(sounds)) => Ok(Some((id, sounds))),
-            _ => Ok(None),
+            (SoundReply::Session(id), Some(sounds)) => Ok(SoundAnswer::Session(id, sounds)),
+            (SoundReply::Outcome(SoundOutcome::Played) | SoundReply::Playing(true), _) => {
+                Ok(SoundAnswer::Playing)
+            }
+            _ => Ok(SoundAnswer::Other),
         }
     }
 }
@@ -355,6 +376,8 @@ pub(crate) struct Services {
     has_audio: bool,
     pub(crate) has_display: bool,
     pub(crate) audit: Audit,
+    pub(crate) signals: Signals,
+    cable: Cable,
     /// Per la diagnostica.
     pub(crate) report: Vec<Service>,
     identity: Link,
@@ -431,6 +454,8 @@ impl Services {
             has_audio: false,
             has_display: false,
             audit,
+            signals: Signals::new(),
+            cable: Cable::new(),
             identity: Link::Closed,
             permissions: Link::Closed,
             secrets: Link::Closed,
@@ -478,7 +503,10 @@ impl Services {
         };
         self.note(name, State::Started);
         let folders = declaration.folders.iter();
-        self.has_network |= name == nova_net_client::SERVICE;
+        if name == nova_net_client::SERVICE {
+            self.has_network = true;
+            self.cable.watch();
+        }
         self.has_audio |= name == nova_audio_client::SERVICE;
         self.has_display |= name == nova_display_client::SERVICE;
         self.needs.push(Needs {
@@ -500,6 +528,8 @@ impl Services {
             .handles()
             .into_iter()
             .chain(self.audit.handle())
+            .chain(self.signals.handle())
+            .chain(self.cable.handle())
     }
 
     /// Risponde al gestore e fa avanzare il registro, senza attendere.
@@ -514,18 +544,24 @@ impl Services {
                 (PROTOCOL, ENDED) => {
                     let (outcome, name) = data.split_first_chunk().ok_or(Problem::Reply)?;
                     let outcome = ProcessOutcome::decode(u64::from_le_bytes(*outcome));
-                    self.audit
-                        .record("servizio-finito", text(name)?, result(outcome));
+                    let result = result(outcome);
+                    self.audit.record("servizio-finito", text(name)?, result);
+                    if result != Outcome::Success {
+                        self.signals.send(signals::FAILED);
+                    }
                 }
                 (PROTOCOL, REFUSED) => {
                     let (_, name) = data.split_first().ok_or(Problem::Reply)?;
                     self.audit
                         .record("servizio-escluso", text(name)?, Outcome::Failure);
+                    self.signals.send(signals::FAILED);
                 }
                 (PROTOCOL, CONNECTED | UNAVAILABLE) => {
                     let channel = handle.map(Channel);
                     match self.connecting.pop_front().ok_or(Problem::Reply)? {
                         Target::Audit => self.audit.connected(channel),
+                        Target::Signals => self.signals.connected(channel),
+                        Target::Cable => self.cable.connected(channel),
                         target => {
                             *self.link(target) = channel.map_or(Link::Unavailable, Link::Open);
                         }
@@ -536,6 +572,12 @@ impl Services {
         }
         if self.audit.advance() {
             self.connect(Target::Audit)?;
+        }
+        if self.cable.advance(&mut self.signals) {
+            self.connect(Target::Cable)?;
+        }
+        if self.signals.advance() {
+            self.connect(Target::Signals)?;
         }
         Ok(())
     }
@@ -556,7 +598,9 @@ impl Services {
             Target::Audio => &mut self.audio,
             Target::Sounds => &mut self.sounds,
             Target::Display => &mut self.display,
-            Target::Audit | Target::Identity => &mut self.identity,
+            Target::Audit | Target::Signals | Target::Cable | Target::Identity => {
+                &mut self.identity
+            }
         }
     }
 
@@ -615,14 +659,34 @@ impl Services {
         self.open_optional(base)
     }
 
-    /// Apre o chiude una sessione nel servizio dei suoni di sistema, che non richiede una scheda audio.
+    /// Richiesta al servizio dei suoni di sistema, che non richiede una scheda audio. Senza risposta il resto
+    /// del sistema prosegue.
     pub(crate) fn ask_sounds(
         &mut self,
         base: &Base,
         request: &SoundRequest<'_>,
-    ) -> Result<Option<(u32, SystemSounds)>, Problem> {
-        self.ask_optional::<SystemSounds>(base, request)
-            .map(Option::flatten)
+    ) -> Result<SoundAnswer, Problem> {
+        match self.ask_optional::<SystemSounds>(base, request) {
+            Ok(answer) => Ok(answer.unwrap_or(SoundAnswer::Other)),
+            Err(Problem::Call(CallError::TimedOut)) => {
+                log!("I suoni di sistema non rispondono");
+                Ok(SoundAnswer::Other)
+            }
+            Err(problem) => Err(problem),
+        }
+    }
+
+    /// Saluto prima dello spegnimento: è l'unico suono di cui si attende la fine.
+    pub(crate) fn say_goodbye(&mut self, base: &Base) -> Result<(), Problem> {
+        let end = nova_rt::now() + LONGEST_GOODBYE;
+        let mut request = SoundRequest::Play(signals::STOPPING);
+        while let SoundAnswer::Playing = self.ask_sounds(base, &request)?
+            && nova_rt::now() < end
+        {
+            nova_rt::sleep(GOODBYE_PAUSE)?;
+            request = SoundRequest::IsPlaying;
+        }
+        Ok(())
     }
 
     /// Canale con cui una sessione apre il servizio grafico alle applicazioni.

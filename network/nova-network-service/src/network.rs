@@ -109,6 +109,15 @@ struct Listener {
     channel: Channel,
 }
 
+/// Client che vuole sapere quando cambia il cavo.
+struct Watcher {
+    /// Numero del client.
+    client: u64,
+    channel: Channel,
+    /// Ultimo stato inviato.
+    sent: Option<bool>,
+}
+
 /// Il driver può non aver ancora notato la fine del servizio precedente.
 fn open_port(interface: &Interface) -> Result<Port, Problem> {
     let end = nova_rt::now() + Duration::from_secs(1);
@@ -132,6 +141,8 @@ pub(crate) struct Network {
     messages: Vec<Messages>,
     lookups: Vec<Lookup>,
     listeners: Vec<Listener>,
+    /// Uno per client.
+    watchers: Vec<Watcher>,
     /// Segnalato da tutti i client: sapere quale non serve, perché le connessioni sono poche.
     wake: Event,
     buffer: Box<[u8; CHUNK]>,
@@ -166,6 +177,7 @@ impl Network {
             messages: Vec::new(),
             lookups: Vec::new(),
             listeners: Vec::new(),
+            watchers: Vec::new(),
             wake: Event::new()?,
             buffer: Box::new([0; CHUNK]),
             has_news: false,
@@ -211,6 +223,7 @@ impl Network {
             self.stack.restart(now);
         }
         self.cable = cable;
+        self.tell_watchers();
         self.stack.poll(now, &mut self.card);
         self.answer_lookups();
         self.transfer(now);
@@ -220,6 +233,43 @@ impl Network {
             return Err(Problem::Card);
         }
         Ok(())
+    }
+
+    fn tell_watchers(&mut self) {
+        let is_connected = self.cable.is_connected;
+        self.watchers.retain_mut(|watcher| {
+            if watcher.sent == Some(is_connected) {
+                return true;
+            }
+            let mut message = Message {
+                protocol: PROTOCOL,
+                kind: reply::CABLE,
+                data: &[is_connected.into()],
+                ..Message::default()
+            };
+            match watcher.channel.send(&mut message, Some(Duration::ZERO)) {
+                Ok(()) => watcher.sent = Some(is_connected),
+                // Non legge: riceverà lo stato di allora.
+                Err(CallError::TimedOut) => {}
+                Err(_) => return false,
+            }
+            true
+        });
+    }
+
+    /// Sostituisce l'eventuale canale precedente dello stesso client.
+    fn watch(&mut self, client: &Client) -> Result<Channel, Refusal> {
+        let [near, far] = Channel::pair().map_err(|_| Refusal::Full)?;
+        self.watchers
+            .retain(|watcher| watcher.client != client.number);
+        self.watchers.push(Watcher {
+            client: client.number,
+            channel: near,
+            sent: None,
+        });
+        // Riceve subito lo stato attuale.
+        self.tell_watchers();
+        Ok(far)
     }
 
     /// Trasferisce ciò che è pronto tra i programmi e i protocolli, e libera ciò che i programmi hanno
@@ -363,6 +413,8 @@ impl Network {
         for messages in messages.filter(|messages| messages.client == client.number) {
             messages.abandon();
         }
+        self.watchers
+            .retain(|watcher| watcher.client != client.number);
         for lookup in mem::take(&mut self.lookups) {
             if lookup.client == client.number {
                 self.stack.cancel(lookup.query);
@@ -399,6 +451,15 @@ impl Network {
                     ..Reply::new(reply::STATUS)
                 };
             }
+            Some(Question::Watch) => match self.watch(client) {
+                Ok(channel) => {
+                    return Reply {
+                        handles: [Some(channel.0), None, None, None],
+                        ..Reply::new(reply::WATCHING)
+                    };
+                }
+                Err(refusal) => refusal,
+            },
             Some(Question::Connect(remote)) => match self.connect(client, remote) {
                 Ok((handles, local)) => {
                     buffer[..ADDRESS_LENGTH].copy_from_slice(&encode_address(local));

@@ -210,6 +210,9 @@ pub(crate) fn boot(
     ))
 }
 
+/// Messaggio del programma iniziale quando fa ripartire tutto.
+const RESTART: &str = "Sistema interrotto";
+
 /// I messaggi devono comparire tutti, nell'ordine indicato.
 fn check_messages(scenario: &Scenario, output: &[u8]) -> Result<(), Error> {
     let text = String::from_utf8_lossy(output);
@@ -222,6 +225,14 @@ fn check_messages(scenario: &Scenario, output: &[u8]) -> Result<(), Error> {
             )
         })?;
         rest = &rest[position + message.len()..];
+    }
+    // Dopo un riavvio imprevisto i messaggi attesi possono comparire comunque.
+    let is_expected = scenario
+        .messages
+        .iter()
+        .any(|message| message.contains(RESTART));
+    if !is_expected && let Some(line) = text.lines().find(|line| line.contains(RESTART)) {
+        return Err(format!("riavvio imprevisto: {line}{}", log_tail(output)).into());
     }
     Ok(())
 }

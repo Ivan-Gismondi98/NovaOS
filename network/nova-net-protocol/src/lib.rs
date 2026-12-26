@@ -28,6 +28,7 @@ const SHARE: u32 = 3;
 const RESOLVE: u32 = 4;
 const LISTEN: u32 = 5;
 const BIND: u32 = 6;
+const WATCH: u32 = 7;
 
 /// Tipi delle risposte.
 pub mod reply {
@@ -51,6 +52,11 @@ pub mod reply {
     pub const ACCEPTED: u32 = 8;
     /// Dati: porta, su due byte. Handle: come [`OPENED`], per i messaggi di [`super::message`].
     pub const BOUND: u32 = 9;
+    /// Handle: canale che riceve un messaggio [`CABLE`] subito e poi a ogni cambiamento. Ne vale uno per
+    /// ogni client.
+    pub const WATCHING: u32 = 10;
+    /// Dati: 1 se il cavo è collegato, altrimenti 0.
+    pub const CABLE: u32 = 11;
 }
 
 /// Che cosa può fare un programma oltre a collegarsi a Internet.
@@ -95,6 +101,8 @@ pub enum Request<'a> {
     Bind(SocketAddr),
     /// Chiede gli indirizzi di un nome.
     Resolve(&'a str),
+    /// Chiede di sapere quando il cavo viene collegato o scollegato.
+    Watch,
 }
 
 impl<'a> Request<'a> {
@@ -103,6 +111,7 @@ impl<'a> Request<'a> {
     pub fn decode(kind: u32, data: &'a [u8]) -> Option<Self> {
         match (kind, data) {
             (STATUS, []) => Some(Self::Status),
+            (WATCH, []) => Some(Self::Watch),
             (SHARE, &[bits @ 0..=3]) => Some(Self::Share(Access {
                 can_listen: bits & 1 != 0,
                 has_local: bits & 2 != 0,
@@ -122,6 +131,7 @@ impl<'a> Request<'a> {
     pub fn encode(&self, buffer: &mut [u8; MAX_LENGTH]) -> (u32, usize) {
         match self {
             Self::Status => (STATUS, 0),
+            Self::Watch => (WATCH, 0),
             Self::Share(access) => {
                 buffer[0] = u8::from(access.can_listen) | u8::from(access.has_local) << 1;
                 (SHARE, 1)
@@ -356,6 +366,7 @@ mod tests {
         let address_v6 = SocketAddr::new(Ipv6Addr::LOCALHOST.into(), 0x1234);
         for request in [
             Request::Status,
+            Request::Watch,
             Request::Share(Access::default()),
             Request::Share(Access::ALL),
             Request::Share(Access {

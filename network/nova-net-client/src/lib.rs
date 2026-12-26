@@ -60,6 +60,18 @@ impl From<Broken> for Error {
     }
 }
 
+/// Attende il prossimo cambiamento del cavo. Vero se è collegato. Un messaggio errato vale come un canale
+/// chiuso.
+pub fn read_cable(channel: &Channel, timeout: Option<Duration>) -> Result<bool, CallError> {
+    let mut data = [0; 1];
+    let received = channel.receive(&mut data, timeout)?;
+    let expected = (PROTOCOL, reply::CABLE, 1);
+    if (received.protocol, received.kind, received.length) != expected {
+        return Err(CallError::Closed);
+    }
+    Ok(data == [1])
+}
+
 /// Servizio di rete.
 #[derive(Debug)]
 pub struct Network(pub Channel);
@@ -101,6 +113,24 @@ impl Network {
                 Ok(Self(Channel(channel)))
             }
             (PROTOCOL, reply::SHARED, _) => Err(Error::Refused(Refusal::Full)),
+            _ => Err(Error::Unavailable),
+        })
+    }
+
+    /// Chiede un canale su cui sapere quando il cavo viene collegato o scollegato, da leggere con
+    /// [`read_cable`].
+    pub fn request_watch(&self, timeout: Option<Duration>) -> Result<(), CallError> {
+        self.send(Request::Watch, timeout)
+    }
+
+    /// Risposta a [`Self::request_watch`]. L'errore esterno riguarda il canale verso il servizio.
+    pub fn receive_watch(
+        &self,
+        timeout: Option<Duration>,
+    ) -> Result<Result<Channel, Error>, CallError> {
+        let received = self.0.receive(&mut [0; MAX_LENGTH], timeout)?;
+        Ok(match (received.protocol, received.kind, received.handles) {
+            (PROTOCOL, reply::WATCHING, [Some(channel), None, None, None]) => Ok(Channel(channel)),
             _ => Err(Error::Unavailable),
         })
     }

@@ -22,12 +22,13 @@ struct Pending {
     result: Outcome,
 }
 
-enum Link {
+/// Collegamento a un servizio che questo programma non attende mai.
+pub(crate) enum Link {
     Closed,
     /// Il gestore dei servizi deve rispondere.
     Connecting,
     Idle(Channel),
-    /// Il servizio deve confermare la prima operazione della coda.
+    /// Il servizio deve rispondere alla prima richiesta della coda.
     Waiting(Channel),
     /// Il servizio non esiste o è stato abbandonato.
     Unavailable,

@@ -20,6 +20,7 @@ Il sistema avvia il servizio se il computer ha una scheda con un driver; altrime
 | Configurazione della rete, richiesta di una connessione, di un nome, di una porta o di un canale per un altro programma | Messaggi, `network/nova-net-protocol` |
 | Indirizzi di un nome | Un canale per ogni domanda, che riceve un solo messaggio |
 | Connessioni in arrivo | Un canale per ogni porta, con un messaggio per connessione; chiudendolo si smette di ascoltare |
+| Stato del cavo | Un canale che riceve lo stato attuale e poi ogni cambiamento |
 | Dati di una connessione | Memoria condivisa: 32 KiB per direzione, più lo stato scritto dal servizio e le richieste scritte dal programma |
 | Messaggi di una porta UDP | La stessa memoria condivisa. Ogni messaggio porta con sé lunghezza e indirizzo |
 | Avvisi al servizio | Un evento, lo stesso per tutti i programmi |

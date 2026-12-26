@@ -1,4 +1,5 @@
-//! Preferenze e suoni scelti da ogni utente: `<utente>.txt` e `<utente>/<evento>.wav`.
+//! Preferenze e suoni scelti da ogni utente: `<utente>.txt` e `<utente>/<evento>.wav`. `ultimo.txt` contiene
+//! il numero dell'ultimo entrato.
 
 use alloc::format;
 use alloc::string::String;
@@ -10,6 +11,8 @@ use nova_rt::ipc::{Channel, Handle};
 use nova_system_sounds::{MAX_FILE, MAX_LENGTH, Preferences};
 
 use crate::TRANSFER;
+
+const LAST_USER: &[u8] = b"ultimo.txt";
 
 /// Legge un file WAV, o `None` se non esiste. Uno troppo grande risulta danneggiato.
 pub(crate) fn read_sound(folder: &mut Folder, path: &str) -> Result<Option<Vec<u8>>, Error> {
@@ -26,6 +29,27 @@ pub(crate) struct Files(Folder);
 impl Files {
     pub(crate) fn open(folder: Handle) -> Result<Self, Error> {
         Folder::new(Channel(folder), TRANSFER).map(Self)
+    }
+
+    /// Ultimo utente entrato, di cui valgono le preferenze quando il sistema si avvia.
+    pub(crate) fn last_user(&mut self) -> Result<Option<u32>, Error> {
+        let mut content = [0; 16];
+        match self.0.read_whole(LAST_USER, &mut content) {
+            Ok(length) => Ok(length
+                .and_then(|length| str::from_utf8(&content[..length]).ok())
+                .and_then(|text| text.trim_end().parse().ok())),
+            Err(Error::Refused(_)) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(crate) fn save_last_user(&mut self, user: u32) -> Result<(), Error> {
+        if self.last_user()? == Some(user) {
+            return Ok(());
+        }
+        let content = format!("{user}\n");
+        self.0
+            .replace(LAST_USER, b"ultimo.nuovo", content.as_bytes())
     }
 
     /// Preferenze salvate, quelle iniziali se non ce ne sono. Un file alterato si mette da parte.

@@ -97,6 +97,8 @@ pub(crate) fn check_first(sounds: &SystemSounds, audio: &Audio) {
     );
     check_status(sounds, Profile::Preset(Preset::Standard), Volume::FULL);
     assert_eq!(list(sounds), (17, Vec::new()));
+    // Quello di avvio dura più dell'accesso.
+    wait_for_silence(audio);
     // I suoni dell'interfaccia sono spenti finché l'utente non li sceglie, ma si possono provare.
     assert_eq!(play("interfaccia.volume"), Ok(Outcome::Disabled));
 
