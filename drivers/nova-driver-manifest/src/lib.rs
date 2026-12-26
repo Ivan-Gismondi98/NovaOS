@@ -108,6 +108,9 @@ pub struct Manifest<'a> {
     pub devices: [Option<Match>; MAX_MATCHES],
     /// Il dispositivo deve raggiungere la memoria o inviare interrupt.
     pub memory_access: bool,
+    /// Il dispositivo si interrompe se il driver non risponde in pochi millisecondi. I suoi thread
+    /// passano davanti ai programmi ordinari.
+    pub is_realtime: bool,
     /// Pagine che il driver può occupare.
     pub pages: u32,
     /// Tempo massimo, in millisecondi, per prepararsi e per rispondere a un controllo.
@@ -144,7 +147,8 @@ impl<'a> Manifest<'a> {
         };
         push(&SCHEMA.to_le_bytes());
         push(&self.framework.to_le_bytes());
-        push(&[self.architectures, self.memory_access.into()]);
+        let needs = u8::from(self.memory_access) | u8::from(self.is_realtime) << 1;
+        push(&[self.architectures, needs]);
         push(&self.response_limit.to_le_bytes());
         for part in self.version {
             push(&part.to_le_bytes());
@@ -174,11 +178,10 @@ impl<'a> Manifest<'a> {
         if short(0) != SCHEMA || !(1..=MAX_MATCHES).contains(&count) {
             return None;
         }
-        let memory_access = match fixed[5] {
-            0 => false,
-            1 => true,
-            _ => return None,
-        };
+        let needs = fixed[5];
+        if needs > 3 {
+            return None;
+        }
         let (matches, name) = rest.split_at_checked(count * MATCH_SIZE)?;
         let mut devices = [None; MAX_MATCHES];
         for (device, bytes) in devices.iter_mut().zip(matches.as_chunks::<MATCH_SIZE>().0) {
@@ -199,7 +202,8 @@ impl<'a> Manifest<'a> {
             framework: short(2),
             architectures: fixed[4],
             devices,
-            memory_access,
+            memory_access: needs & 1 != 0,
+            is_realtime: needs & 2 != 0,
             pages,
             response_limit: short(6),
         })
@@ -262,6 +266,7 @@ mod tests {
             None,
         ],
         memory_access: true,
+        is_realtime: true,
         pages: 70_000,
         response_limit: 2000,
     };
@@ -289,10 +294,10 @@ mod tests {
     fn unknown_values_are_refused() {
         let mut buffer = [0; MAX_MANIFEST];
         let length = MANIFEST.encode(&mut buffer).unwrap().len();
-        // Formato, accesso alla memoria, numero e tipo dei dispositivi, riempimento, nome.
+        // Formato, risorse chieste, numero e tipo dei dispositivi, riempimento, nome.
         for (offset, value) in [
             (0, 2),
-            (5, 2),
+            (5, 4),
             (18, 0),
             (18, 5),
             (19, 2),

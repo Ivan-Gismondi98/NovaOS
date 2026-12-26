@@ -23,6 +23,8 @@ const AHEAD: u32 = 4;
 const IDLE: Duration = Duration::from_secs(1);
 /// Durata di un periodo.
 const DURATION: Duration = Duration::from_micros(PERIOD as u64 * 1_000_000 / RATE as u64);
+/// Pausa oltre la quale il silenzio è voluto. Una più breve è un'interruzione del suono.
+const PAUSE: Duration = Duration::from_millis(100);
 const NOW: Option<Duration> = Some(Duration::ZERO);
 
 /// Errori dopo i quali il servizio deve ripartire.
@@ -78,6 +80,8 @@ pub(crate) struct Sound {
     gain: Gain,
     /// Da quando l'uscita è aperta senza nulla da suonare.
     idle_since: Option<Duration>,
+    /// Vedere [`Status::interruptions`].
+    interruptions: u32,
     /// Quando perdere il prossimo periodo, se non c'è una scheda.
     discarded: Option<Duration>,
     pub(crate) programs: Programs,
@@ -100,6 +104,7 @@ impl Sound {
             input: None,
             gain: Gain::FULL,
             idle_since: None,
+            interruptions: 0,
             discarded: None,
             programs: Programs::default(),
             streams: Vec::new(),
@@ -186,6 +191,8 @@ impl Sound {
     }
 
     fn play(&mut self) {
+        let now = nova_rt::now();
+        let mut is_late = self.idle_since.is_none_or(|since| now - since < PAUSE);
         if self.output.is_none() {
             let has_sound = self.streams.iter().any(|stream| match &stream.port {
                 Port::Playback(port, _) => port.waiting() != Ok(0),
@@ -200,6 +207,8 @@ impl Sound {
                 return;
             }
             self.discarded = None;
+            // La prima volta la scheda è vuota senza che nessuno sia in ritardo.
+            is_late = false;
         }
         let mut waiting = 0;
         let mut output = self.output.take();
@@ -208,10 +217,14 @@ impl Sound {
             // Una scheda che non rispetta il protocollo si scopre qui sotto.
             periods.start = output.port.waiting().unwrap_or(0);
         }
+        is_late &= periods.start == 0;
         for _ in periods {
             let Some(period) = self.mix() else {
                 break;
             };
+            if core::mem::take(&mut is_late) {
+                self.interruptions = self.interruptions.wrapping_add(1);
+            }
             self.cards.with(&mut output, |port| {
                 port.send(&period)?;
                 Ok(())
@@ -227,7 +240,6 @@ impl Sound {
             self.idle_since = None;
             return;
         }
-        let now = nova_rt::now();
         if now - *self.idle_since.get_or_insert(now) >= IDLE
             && let Some(output) = self.output.take()
         {
@@ -468,6 +480,11 @@ impl Sound {
             volume,
             is_playing: has(Direction::Playback),
             is_recording: has(Direction::Capture),
+            interruptions: if target == WHOLE {
+                self.interruptions
+            } else {
+                0
+            },
         })
     }
 }

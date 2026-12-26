@@ -110,6 +110,7 @@ impl<'a> Declaration<'a> {
                         "ordinaria" => Priority::Inherited,
                         "secondo-piano" => Priority::Background,
                         "riposo" => Priority::Idle,
+                        "tempo-reale" => Priority::Realtime,
                         _ => return Err(error),
                     }
                 }

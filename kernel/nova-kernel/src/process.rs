@@ -35,6 +35,7 @@ pub(crate) struct Process {
     id: u64,
     space: Lock<UserSpace>,
     class: Class,
+    is_supervisor: bool,
     area_start: u64,
     handles: Lock<HandleTable<Object>>,
     account: Arc<Account>,
@@ -70,6 +71,8 @@ pub(crate) struct Launch {
     /// Primo handle del processo, che lo riceve come terzo argomento. Senza, riceve zero.
     pub(crate) capability: Option<Capability>,
     pub(crate) class: Class,
+    /// Può avviare processi in tempo reale, vedere [`nova_abi::Priority::Supervisor`].
+    pub(crate) is_supervisor: bool,
     /// Aprono un gruppo per il processo e i suoi discendenti. Altrimenti resta in quello di chi lo
     /// avvia.
     pub(crate) limits: Option<Limits>,
@@ -142,6 +145,7 @@ pub(crate) fn launch(image: Image, launch: Launch) -> Result<Arc<Process>, Proce
         id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
         space: Lock::new(image.space),
         class: launch.class,
+        is_supervisor: launch.is_supervisor,
         _charge: launch.charge,
         area_start: image.area_start,
         handles: Lock::new(handles),
