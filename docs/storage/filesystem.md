@@ -30,13 +30,16 @@ Su Linux, con dischi in memoria. `e2fsck`, lo strumento ufficiale di ext4, contr
 - Cartelle con 900 file, elencate anche a pezzi.
 - Disco pieno, protetto, guasto, troppo piccolo o con altro contenuto.
 - 150 dischi danneggiati a caso: possono dare errori, non interrompere il programma.
+- 60 dischi con otto interruzioni ciascuno, mentre si creano, spostano ed eliminano cartelle, anche durante il ripristino precedente.
 - 90 spegnimenti in punti casuali, anche con cartelle grandi e a disco pieno. Le scritture non ancora svuotate si perdono in parte e in qualsiasi ordine.
 
-Le prove falliscono se si ignora l'ordine degli svuotamenti o se si toglie la correzione a `rsext4`.
+Le prove falliscono se si ignora l'ordine degli svuotamenti o se si toglie una delle correzioni a `rsext4`.
 
 ## Cache
 
 `rsext4` conserva in memoria, per ogni filesystem, blocchi, file e mappe usati di recente. Le modifiche passano dal registro di ext4 e raggiungono il disco al più tardi con `sync`.
+
+Lo spazio di ciò che si elimina risulta subito libero, ma si riusa solo quando l'eliminazione è permanente. Se manca, il filesystem conclude le modifiche e riprova da solo.
 
 ## Limiti attuali
 

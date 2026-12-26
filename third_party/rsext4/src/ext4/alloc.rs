@@ -65,16 +65,28 @@ impl Ext4FileSystem {
                 }
             }
 
+            // Blocks freed by the running transaction only look free: their old
+            // owner still exists on disk until the commit.
+            let deferred = block_dev.deferred_blocks(group_idx).map(<[u8]>::to_vec);
+
             // The actual allocation happens under the bitmap-cache mutation so
             // the updated bitmap bytes remain coherent with cache state.
             self.bitmap_cache
                 .modify(block_dev, cache_key, bitmap_block, |data| {
                     let mut candidate = initialized_bitmap.as_deref().unwrap_or(data).to_vec();
-                    alloc_res = self.block_allocator.alloc_contiguous_blocks(
-                        &mut candidate,
-                        group_idx,
-                        count,
-                    );
+                    let mut search = candidate.clone();
+                    for (byte, deferred) in search.iter_mut().zip(deferred.iter().flatten()) {
+                        *byte |= deferred;
+                    }
+                    alloc_res = self
+                        .block_allocator
+                        .alloc_contiguous_blocks(&mut search, group_idx, count)
+                        .and_then(|alloc| {
+                            BlockBitmap::new(&mut candidate, self.superblock.s_blocks_per_group)
+                                .allocate_range(alloc.block_in_group.raw(), count)
+                                .map_err(crate::bmalloc::map_bitmap_error)?;
+                            Ok(alloc)
+                        });
                     if alloc_res.is_ok() {
                         data.copy_from_slice(&candidate);
                     }
@@ -375,6 +387,7 @@ impl Ext4FileSystem {
         if !did_free {
             return Ok(());
         }
+        block_dev.defer_block_reuse(group_idx, block_in_group);
 
         let desc = self
             .get_group_desc_mut(group_idx)
