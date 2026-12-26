@@ -8,6 +8,9 @@ Codice della grafica, separato dal kernel: questo workspace ha un proprio `Cargo
 | `nova-window-manager` | Posizione, ordine e focus delle finestre, smistamento dell'input: [documento](../docs/display/finestre.md) | `nova-display-protocol`, `no_std` con `alloc` |
 | `nova-interaction` | Clic, pressioni prolungate, gesti e profili: [progetto](../docs/design/NOVA_INTERACTION_ENGINE.md) | Nessuna, `no_std` con `alloc` |
 | `nova-ui-core` | Componenti, disposizione, input, scena da disegnare, albero semantico | Nessuna, `no_std` con `alloc` |
+| `nova-icons` | Icone approvate, incluse nei programmi | `nova-renderer`; `no_std` con `alloc` |
+| `nova-ui` | [Componenti in una finestra](../docs/design/componenti.md): è la libreria delle applicazioni | Le precedenti |
+| `nova-ui-test` | Applicazione di prova dei componenti | `nova-ui` |
 | `nova-renderer` | Disegno di testo, forme e icone, con il carattere dell'interfaccia | `vello_cpu`, `parley`; `no_std` con `alloc` |
 | `nova-input-manager` | Tastiera, puntatore, scorciatoie e gesti: dagli eventi dei dispositivi alle finestre | `nova-input`, `nova-interaction` e `nova-window-manager`, `no_std` con `alloc` |
 | `nova-compositor` | Composizione dello schermo: sfondo, cornici, ombre, contenuto delle finestre, puntatore | `zune-jpeg`; `no_std` con `alloc` |
@@ -15,7 +18,7 @@ Codice della grafica, separato dal kernel: questo workspace ha un proprio `Cargo
 | `prototype` | Interfaccia di prova, con due gruppi di librerie | Sì |
 | `tools/nova-wallpaper` | Generatore degli sfondi | Nessuna |
 
-**Su NOVA OS** il servizio grafico mostra le finestre dei programmi, che si usano con mouse, tastiera e tocco. Il prototipo gira solo nello scenario `grafica`: non apre finestre, riceve eventi dalle prove e scrive immagini. Barra, dock e menu arrivano con la Fase 13.
+**Su NOVA OS** il servizio grafico mostra le finestre dei programmi, che si usano con mouse, tastiera e tocco. Il prototipo gira solo nello scenario `grafica`: non apre finestre, riceve eventi dalle prove e scrive immagini. I componenti si usano in una finestra vera nello scenario `componenti`. Barra e dock arrivano con le prossime tappe della Fase 13.
 
 ## Comandi
 

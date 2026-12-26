@@ -44,6 +44,17 @@ impl Rect {
     }
 
     /// Restringe ogni lato di `amount`; un valore negativo allarga.
+    /// Parte comune, di dimensioni nulle se manca.
+    pub fn intersection(self, other: Self) -> Self {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        Self {
+            x,
+            y,
+            width: (self.right().min(other.right()) - x).max(0.0),
+            height: (self.bottom().min(other.bottom()) - y).max(0.0),
+        }
+    }
+
     pub fn inset(self, amount: f32) -> Self {
         Self {
             x: self.x + amount,

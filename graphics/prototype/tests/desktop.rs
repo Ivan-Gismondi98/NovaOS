@@ -8,15 +8,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use nova_icons::IconStore;
 use nova_interaction::Operation;
 use nova_renderer::VelloEngine;
 use nova_theme::{Appearance, Mode, TextScale, Theme, themes};
 use nova_ui_core::{Action, Frame, Interaction, Key, Point, Rect, UiEvent, WidgetId};
 use nova_ui_prototype::cost::{self, TransparencyCost, TransparencyMode};
 use nova_ui_prototype::desktop::*;
-use nova_ui_prototype::engine::{Engine, Target};
-use nova_ui_prototype::icons::IconStore;
-use nova_ui_prototype::retained::Retained;
+use nova_ui_prototype::engine::{Engine, retained, target};
 use nova_ui_prototype::skia::SkiaEngine;
 use tiny_skia::Pixmap;
 
@@ -295,11 +294,7 @@ fn draw(theme: &Theme, transparency: bool, engine: &mut dyn Engine) -> Pixmap {
     let scene = frame.paint(&interaction);
     let mut pixmap = backdrop(theme);
     let mut icons = IconStore::new(theme.folder);
-    let target = Target {
-        frame: &mut pixmap,
-        scale: 1.0,
-        origin: (0, 0),
-    };
+    let target = target(&mut pixmap, 1.0);
     engine.render(&scene, target, &mut icons).unwrap();
     pixmap
 }
@@ -374,7 +369,7 @@ fn partial_redraws_match_full_ones() {
         let mut desktop = with_transparency(theme, true);
         let mut icons = IconStore::new(theme.folder);
         let mut interaction = Interaction::default();
-        let mut retained = Retained::new(backdrop(theme), 1.0);
+        let mut retained = retained(&backdrop(theme), 1.0);
         let tile = frame(&desktop, engine.as_ref()).rect(DARK).unwrap();
         let steps: [(&str, UiEvent); 5] = [
             ("avvio", UiEvent::PointerMoved(Rect::default().center())),
@@ -393,11 +388,7 @@ fn partial_redraws_match_full_ones() {
             // Il fondo cambia insieme al menu: il vetro sopra deve seguirlo.
             let scene = after.paint(&interaction);
             let mut full = backdrop(theme);
-            let target = Target {
-                frame: &mut full,
-                scale: 1.0,
-                origin: (0, 0),
-            };
+            let target = target(&mut full, 1.0);
             engine.render(&scene, target, &mut icons).unwrap();
             let areas = retained.update(scene, engine.as_mut(), &mut icons).unwrap();
             if step != "avvio" {
@@ -405,7 +396,7 @@ fn partial_redraws_match_full_ones() {
                 assert!(pixels > 0 && pixels < 1536 * 864 / 5, "{step}: {areas:?}");
             }
             // Un contorno curvo può arrotondarsi diversamente in qualche pixel isolato.
-            let pairs = full.data().iter().zip(retained.frame().data());
+            let pairs = full.data().iter().zip(retained.frame());
             let gaps: Vec<u8> = pairs.map(|(a, b)| a.abs_diff(*b)).collect();
             let evident = gaps.iter().filter(|gap| **gap > 2).count();
             let widest = gaps.iter().max().unwrap();

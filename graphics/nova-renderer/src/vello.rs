@@ -292,6 +292,28 @@ impl TextMeasurer for VelloEngine {
     }
 }
 
+/// Libreria che disegna le scene e ne misura i testi.
+pub trait Renderer: TextMeasurer {
+    /// Aggiunge la scena alla memoria. Dopo un errore ne resta disegnata solo una parte.
+    fn render(
+        &mut self,
+        scene: &Scene,
+        target: Target<'_>,
+        icons: &mut dyn Icons,
+    ) -> Result<Timing, String>;
+}
+
+impl Renderer for VelloEngine {
+    fn render(
+        &mut self,
+        scene: &Scene,
+        target: Target<'_>,
+        icons: &mut dyn Icons,
+    ) -> Result<Timing, String> {
+        self.draw(scene, target, icons)
+    }
+}
+
 impl VelloEngine {
     /// Aggiunge la scena alla memoria. Dopo un errore ne resta disegnata solo una parte.
     pub fn draw(

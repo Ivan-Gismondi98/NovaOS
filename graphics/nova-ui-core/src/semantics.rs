@@ -18,6 +18,7 @@ pub enum Role {
     Slider,
     TextField,
     NavigationItem,
+    List,
     ListItem,
     MenuItem,
     DockItem,
@@ -50,6 +51,16 @@ pub struct SemanticNode {
     pub invalid: bool,
     pub toggled: Option<Toggled>,
     pub selected: Option<bool>,
+    /// Posto nell'elenco, nel menu o nel dock.
+    pub position: Option<Position>,
+}
+
+/// "3 di 12".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Position {
+    /// Il primo è 1.
+    pub index: usize,
+    pub count: usize,
 }
 
 impl Element {
@@ -57,7 +68,8 @@ impl Element {
         match &self.kind {
             Kind::Container(_) | Kind::Icon { .. } | Kind::Separator => "",
             Kind::Text { text, .. } => text,
-            Kind::Button { label, .. }
+            Kind::Scroll { label, .. }
+            | Kind::Button { label, .. }
             | Kind::Switch { label, .. }
             | Kind::Tile { label, .. }
             | Kind::Slider { label, .. }
@@ -84,6 +96,7 @@ impl Element {
             Kind::Field { .. } => Role::TextField,
             Kind::NavItem { .. } => Role::NavigationItem,
             Kind::MenuItem { .. } => Role::MenuItem,
+            Kind::Scroll { .. } => Role::List,
             Kind::GridItem { .. } => Role::ListItem,
             Kind::DockItem { .. } => Role::DockItem,
             Kind::Grip { .. } => Role::Component,
@@ -136,6 +149,7 @@ impl Element {
                 | Kind::Grip { selected, .. } => Some(selected),
                 _ => None,
             },
+            position: None,
         }
     }
 }
@@ -164,16 +178,60 @@ impl Frame {
                 invalid: false,
                 toggled: None,
                 selected: None,
+                position: None,
             });
-            nodes.extend(
-                self.elements
+            // Elenchi già incontrati: indice del componente e del suo nodo.
+            let mut lists = Vec::new();
+            for (at, element) in self.elements.iter().enumerate() {
+                let Some(role) = element.role().filter(|_| element.layer == index) else {
+                    continue;
+                };
+                let list = self.list_of(element);
+                let parent = lists
                     .iter()
-                    .filter(|element| element.layer == index)
-                    .filter_map(|element| {
-                        Some(element.semantics(element.role()?, parent, interaction))
-                    }),
-            );
+                    .find(|(list_at, _)| Some(*list_at) == list)
+                    .map_or(parent, |(_, node)| *node);
+                if role == Role::List {
+                    lists.push((at, nodes.len()));
+                }
+                let mut node = element.semantics(role, parent, interaction);
+                node.position = self.position(at, element);
+                nodes.push(node);
+            }
         }
         nodes
+    }
+
+    /// Zona scorrevole più vicina che contiene il componente.
+    fn list_of(&self, element: &Element) -> Option<usize> {
+        let mut parent = element.parent;
+        while let Some(index) = parent {
+            let element = self.elements.get(index)?;
+            if matches!(element.kind, Kind::Scroll { .. }) {
+                return Some(index);
+            }
+            parent = element.parent;
+        }
+        None
+    }
+
+    fn position(&self, at: usize, element: &Element) -> Option<Position> {
+        if !matches!(
+            element.kind,
+            Kind::NavItem { .. }
+                | Kind::MenuItem { .. }
+                | Kind::GridItem { .. }
+                | Kind::DockItem { .. }
+        ) {
+            return None;
+        }
+        let siblings = |elements: &[Element]| {
+            let is_sibling = |other: &&Element| element.is_sibling(other);
+            elements.iter().filter(is_sibling).count()
+        };
+        Some(Position {
+            index: siblings(self.elements.get(..=at)?),
+            count: siblings(&self.elements),
+        })
     }
 }

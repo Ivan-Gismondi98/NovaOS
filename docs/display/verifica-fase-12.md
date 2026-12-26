@@ -1,5 +1,7 @@
 # Fase 12: verifica dei criteri
 
+**Fase conclusa il 26 dicembre 2026**, con i limiti indicati in fondo. Il responsabile del progetto ha approvato l'esame visivo, osservando che c'era ancora poco da provare.
+
 Stato al 26 dicembre 2026. I requisiti sono quelli della Fase 12 e della Milestone 10 della specifica, per la parte che riguarda schermo, finestre e input. Dock, menu, notifiche, Impostazioni e applicazioni spettano alla Fase 13.
 
 | Requisito | Stato | Dove si verifica |
@@ -13,12 +15,32 @@ Stato al 26 dicembre 2026. I requisiti sono quelli della Fase 12 e della Milesto
 | Più schermi e ingrandimento | Raggiunto | Scenario `due-schermi` |
 | Ripresa dopo un guasto e riserva | Raggiunto | Scenari `riservatezza`, `finestre-firmware` e `schermo-riserva` |
 | Tastiera, mouse e tocco | Raggiunto con dispositivi virtuali | Scenari `input` e `interazione` |
-| Tempi per immagine e uso del processore | Misura pronta, **valori reali mancanti** | Scenario `tempi-finestre` con `--kvm` |
+| Tempi per immagine e uso del processore | Misurati con KVM su un computer reale | [Tempi](#tempi) |
+| Aspetto e uso delle finestre visti da una persona | Approvati | [Esame visivo](#esame-visivo) |
 | Limiti dell'hardware documentati | Raggiunto | Sotto, [Schermi](../drivers/schermi.md) e [Finestre](finestre.md#limiti-attuali) |
 
 ## Tempi
 
 `cargo nova run --scenario tempi-finestre --kvm` misura quanto il servizio grafico impiega a comporre un'immagine e a consegnarla alla scheda, e la parte del tempo in cui lavora. Servono un computer con KVM e la compilazione ottimizzata, che il comando usa già.
+
+### Su un computer reale
+
+Misura del 26 dicembre 2026 su `main` 72646c1: Intel i7-13700H, WSL con Ubuntu 24.04, QEMU 8.2.2, KVM, due processori virtuali. Quattro esecuzioni riuscite; per ogni riga l'intervallo delle quattro medie e il massimo assoluto.
+
+| Schermo | Azione | Media | Massimo |
+|---|---|---:|---:|
+| Full HD | Finestra di 960×600 trascinata | 3,2 ms | 11,0 ms |
+| Full HD | La stessa finestra ridisegnata per intero | 2,7-4,1 ms | 6,1 ms |
+| Full HD | Finestra di 1920×1042 ridisegnata per intero | 3,5-5,8 ms | 10,0 ms |
+| 4K | Finestra di 960×600 trascinata | 2,7-3,8 ms | 7,2 ms |
+| 4K | La stessa finestra ridisegnata per intero | 2,6-4,3 ms | 7,9 ms |
+| 4K | Finestra di 3840×2122 ridisegnata per intero | 11,8-14,4 ms | 20,0 ms |
+
+Il servizio grafico lavora per il 15-41% del tempo, e per il 68-78% nell'ultimo caso. In media ogni azione sta nei 16,7 ms di uno schermo a 60 Hz. A 144 Hz (6,9 ms) ci stanno tutte tranne la finestra a tutto schermo in 4K, e i massimi superano quel tempo in quasi tutti i casi.
+
+I 144 Hz del monitor non sono stati provati: lo schermo virtuale dichiara 75 Hz in Full HD e nessuna frequenza in 4K, dove il servizio usa 60 Hz. Le immagini mostrate sono state circa 71-72 al secondo in Full HD e 57 in 4K.
+
+### Senza KVM
 
 Senza KVM ogni istruzione viene tradotta dall'emulatore. I valori ottenuti così provano solo che la misura funziona:
 
@@ -30,9 +52,16 @@ Senza KVM ogni istruzione viene tradotta dall'emulatore. I valori ottenuti così
 
 A 60 Hz un'immagine dura 16,7 ms, a 144 Hz 6,9. Il ritardo fino al monitor non si può misurare in QEMU: la scheda virtuale conferma solo di aver preso l'immagine.
 
-## Che cosa manca
+## Esame visivo
 
-- La misura con KVM su un computer reale e l'esame su un monitor vero.
+Il 26 dicembre 2026 il responsabile del progetto ha provato le finestre dello scenario `interazione` sul portatile usato per le misure. NOVA OS era in QEMU e lo schermo arrivava attraverso VNC, in una finestra del browser. Gli è stato chiesto se testo, ombre e bordi fossero nitidi e se spostare, ridimensionare e ingrandire le finestre funzionasse come previsto: ha approvato.
+
+L'esame vale per aspetto e comportamento, non per la fluidità.
+
+## Che cosa resta fuori
+
+- La fluidità su un monitor vero: le finestre sono state viste solo attraverso il browser.
+- La prova a 144 Hz, che lo schermo virtuale non offre.
 - Schede grafiche fisiche: nessuna è supportata. Spettano alla Milestone 10B.
 - Dispositivi di input fisici e touchpad.
 - Trasparenza delle finestre e scelta del tema, con le Impostazioni (Fase 13).

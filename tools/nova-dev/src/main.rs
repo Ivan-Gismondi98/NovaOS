@@ -5,6 +5,7 @@
 mod cargo;
 mod check;
 mod cli;
+mod components;
 mod disk;
 mod image;
 mod input;

@@ -12,8 +12,8 @@ use crate::check::{Check, Function};
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Interface, Scenario};
 use crate::{
-    Error, disk, input, installation, installed, interaction, linux, network, qmp, screen, sharing,
-    sound, std_library, timing, volume, windows,
+    Error, components, disk, input, installation, installed, interaction, linux, network, qmp,
+    screen, sharing, sound, std_library, timing, volume, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -91,6 +91,10 @@ pub(crate) fn boot(
         Devices::Timing => {
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-tempi")?;
         }
+        Devices::Components => {
+            volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-componenti")?;
+            components::prepare(&work_dir.0)?;
+        }
         Devices::Sharing { .. } => {
             volume::create_sharing(&work_dir.0, &std_library::programs()?)?;
             sharing::prepare(&work_dir.0)?;
@@ -137,6 +141,7 @@ pub(crate) fn boot(
         Devices::Windows => Some(windows::check),
         Devices::Interaction => Some(interaction::check),
         Devices::Timing => Some(timing::check),
+        Devices::Components => Some(components::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
         Devices::Sharing { screens: 1 } => Some(sharing::check),
         Devices::Sharing { .. } => Some(sharing::check_two_screens),
@@ -389,7 +394,11 @@ fn qemu_args(
     // Mebibyte. Ogni programma con finestre ne riserva 128, oltre a quelli del servizio grafico.
     let memory = match image.map(|(_, scenario)| scenario.devices) {
         Some(
-            Devices::Windows | Devices::Interaction | Devices::Timing | Devices::Sharing { .. },
+            Devices::Windows
+            | Devices::Interaction
+            | Devices::Timing
+            | Devices::Components
+            | Devices::Sharing { .. },
         ) => "1024",
         Some(Devices::Graphics | Devices::LinuxTools(_)) => "512",
         _ => "256",
@@ -454,6 +463,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Windows
             | Devices::Interaction
             | Devices::Timing
+            | Devices::Components
             | Devices::Sharing { .. }
             | Devices::Applications
             | Devices::LinuxApplications
@@ -532,6 +542,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Windows
         | Devices::Interaction
         | Devices::Timing
+        | Devices::Components
         | Devices::Sharing { .. }
         | Devices::Applications
         | Devices::LinuxApplications
@@ -597,7 +608,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     };
     let is_used = matches!(
         devices,
-        Devices::Interaction | Devices::Timing | Devices::Sharing { .. }
+        Devices::Interaction | Devices::Timing | Devices::Components | Devices::Sharing { .. }
     );
     if is_used || devices == Devices::Windows {
         let card = screen::CARD;
@@ -624,7 +635,9 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     }
     if is_used {
         for (index, kind) in (10..).zip(["keyboard", "mouse", "multitouch"]) {
-            if kind == "multitouch" && devices != Devices::Interaction {
+            if kind == "multitouch"
+                && !matches!(devices, Devices::Interaction | Devices::Components)
+            {
                 continue;
             }
             add("-device", port(index));

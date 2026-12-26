@@ -1,0 +1,372 @@
+//! Schermata di una finestra: eventi, stato dei componenti e disegno.
+
+use nova_display_protocol::{Button, Cursor, EventKind, Modifiers, Phase, Scale, Size};
+use nova_icons::IconStore;
+use nova_renderer::{Area, Background, Retained, VelloEngine};
+use nova_theme::{MinuteOfDay, Preferences, ResolvedTheme, ThemeError, themes};
+use nova_ui_core::{
+    Action, Frame, Interaction, Key, Layer, Point, SemanticNode, UiEvent, WidgetId,
+};
+
+use crate::input;
+
+/// Il tema che cambia con l'ora arriva con il servizio delle preferenze: fino ad allora è sempre mezzogiorno.
+const NOON: MinuteOfDay = match MinuteOfDay::new(12, 0) {
+    Some(noon) => noon,
+    None => panic!("mezzogiorno esiste"),
+};
+/// Oltre questa distanza un dito che si muove non tocca più: scorre.
+const TOUCH_SLOP: f32 = 10.0;
+
+/// Scorciatoia da tastiera, con un tasto fisico della pagina 7 delle tabelle USB HID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shortcut {
+    pub code: u16,
+    pub modifiers: Modifiers,
+}
+
+/// Programma con una finestra. Conserva il proprio stato: i componenti mostrano solo ciò che riceve
+/// [`Self::layers`].
+pub trait Application {
+    fn preferences(&self) -> Preferences;
+
+    /// Livelli da mostrare in una finestra di queste dimensioni, in punti. Il primo la copre tutta.
+    fn layers(&self, theme: &ResolvedTheme, width: f32, height: f32) -> Vec<Layer>;
+
+    /// L'utente ha usato un componente.
+    fn act(&mut self, action: Action);
+
+    /// L'utente ha premuto una combinazione di tasti. Falso se non ha un effetto.
+    fn shortcut(&mut self, _shortcut: Shortcut) -> bool {
+        false
+    }
+
+    /// L'utente vuole chiudere la finestra. Falso se prima l'applicazione deve chiedere qualcosa.
+    fn close(&mut self) -> bool {
+        true
+    }
+}
+
+/// Dito che sta usando i componenti. Gli altri non contano.
+struct Touch {
+    finger: u16,
+    start: Point,
+    last: Point,
+    is_scrolling: bool,
+    /// Il componente segue il dito, come un cursore.
+    is_dragging: bool,
+}
+
+pub struct View {
+    engine: VelloEngine,
+    icons: IconStore,
+    theme: ResolvedTheme,
+    preferences: Preferences,
+    interaction: Interaction,
+    pointer: Point,
+    touch: Option<Touch>,
+    size: Option<(Size, Scale)>,
+    /// Immagine della finestra. Assente quando è tutta da ridisegnare.
+    picture: Option<Retained>,
+    /// Schermata disposta. Assente quando lo stato dell'applicazione può essere cambiato.
+    frame: Option<Frame>,
+    /// Focus dell'ultima schermata, per portare in vista quello nuovo.
+    focus: Option<WidgetId>,
+}
+
+impl View {
+    /// `portable` dà lo stesso disegno su ogni processore: serve alle prove.
+    pub fn new(preferences: Preferences, portable: bool) -> Result<Self, ThemeError> {
+        let theme = resolve(&preferences)?;
+        Ok(Self {
+            engine: VelloEngine::new(portable),
+            icons: IconStore::new(theme.theme.folder),
+            theme,
+            preferences,
+            interaction: Interaction::default(),
+            pointer: Point::default(),
+            touch: None,
+            size: None,
+            picture: None,
+            frame: None,
+            focus: None,
+        })
+    }
+
+    /// Porta alla schermata un evento della finestra. Gli eventi vanno passati nell'ordine in cui arrivano.
+    pub fn handle(&mut self, app: &mut dyn Application, event: EventKind) {
+        match event {
+            EventKind::Configured(configuration) => {
+                self.size = Some((configuration.size, configuration.scale));
+                self.picture = None;
+                self.frame = None;
+            }
+            EventKind::Focused(is_focused) => {
+                self.send(app, UiEvent::WindowFocused(is_focused));
+            }
+            EventKind::PointerMoved { position, .. } => {
+                self.pointer = point(position);
+                self.send(app, UiEvent::PointerMoved(self.pointer));
+            }
+            EventKind::PointerLeft => {
+                self.send(app, UiEvent::PointerLeft);
+            }
+            EventKind::PointerButton {
+                button: Button::Primary,
+                is_pressed,
+                ..
+            } => {
+                if is_pressed {
+                    self.press(app, self.pointer);
+                } else {
+                    self.send(app, UiEvent::PointerReleased(self.pointer));
+                }
+            }
+            EventKind::Scrolled { amount, .. } => {
+                self.scroll(app, self.pointer, point(amount).y);
+            }
+            EventKind::Touch {
+                finger,
+                phase,
+                position,
+            } => self.touch(app, finger, phase, point(position)),
+            EventKind::Key {
+                code,
+                is_pressed: true,
+                modifiers,
+                ..
+            } => match input::key(code, modifiers) {
+                // Un tasto che ai componenti non serve può essere una scorciatoia, come Canc in un elenco.
+                Some(key) if self.key(app, key) => {}
+                _ => {
+                    if app.shortcut(Shortcut { code, modifiers }) {
+                        self.frame = None;
+                    }
+                }
+            },
+            EventKind::Text(character) => {
+                self.key(app, Key::Character(character));
+            }
+            _ => {}
+        }
+    }
+
+    /// Lo stato dell'applicazione è cambiato senza un'azione dell'utente.
+    pub fn invalidate(&mut self) {
+        self.frame = None;
+    }
+
+    /// Falso se il tasto non ha avuto effetto.
+    fn key(&mut self, app: &mut dyn Application, key: Key) -> bool {
+        let focus = self.interaction.focus();
+        let has_acted = self.send(app, UiEvent::KeyPressed(key));
+        let has_moved = self.interaction.focus() != focus;
+        self.reveal(app);
+        has_acted || has_moved
+    }
+
+    fn press(&mut self, app: &mut dyn Application, at: Point) {
+        self.send(app, UiEvent::PointerPressed(at));
+        // Premere fuori da un menu lo chiude soltanto, anche se sotto c'è un campo.
+        let focus = self.interaction.focus();
+        self.frame(app);
+        let caret = self
+            .frame
+            .as_ref()
+            .filter(|frame| frame.hit_test(at).is_some_and(|hit| hit.widget == focus))
+            .and_then(|frame| frame.place_caret(at, &self.engine));
+        if let Some(action) = caret {
+            self.act(app, action);
+        }
+        // Ciò che si preme è già in vista.
+        self.focus = self.interaction.focus();
+    }
+
+    fn touch(&mut self, app: &mut dyn Application, finger: u16, phase: Phase, at: Point) {
+        if phase == Phase::Down {
+            if self.touch.is_none() {
+                let hit = self.frame(app).and_then(|frame| frame.hit_test(at));
+                self.touch = Some(Touch {
+                    finger,
+                    start: at,
+                    last: at,
+                    is_scrolling: false,
+                    is_dragging: hit.is_some_and(|hit| hit.drags),
+                });
+                self.press(app, at);
+            }
+            return;
+        }
+        let Some(touch) = self.touch.as_mut().filter(|touch| touch.finger == finger) else {
+            return;
+        };
+        let distance = (at.x - touch.start.x).hypot(at.y - touch.start.y);
+        if phase == Phase::Moved && !touch.is_dragging {
+            let begins = !touch.is_scrolling && distance > TOUCH_SLOP;
+            touch.is_scrolling |= begins;
+            if touch.is_scrolling {
+                let (start, moved) = (touch.start, touch.last.y - at.y);
+                touch.last = at;
+                if begins {
+                    self.send(app, UiEvent::PointerLeft);
+                }
+                self.scroll(app, start, moved);
+            }
+            return;
+        }
+        let is_scrolling = touch.is_scrolling;
+        match phase {
+            Phase::Moved => {
+                self.send(app, UiEvent::PointerMoved(at));
+                return;
+            }
+            Phase::Up if !is_scrolling => {
+                self.send(app, UiEvent::PointerReleased(at));
+            }
+            _ => {}
+        }
+        self.touch = None;
+        // Un dito sollevato non resta sopra a nulla.
+        self.send(app, UiEvent::PointerLeft);
+    }
+
+    fn scroll(&mut self, app: &mut dyn Application, at: Point, amount: f32) {
+        let action = self
+            .frame(app)
+            .and_then(|frame| frame.scroll_at(at, amount));
+        if let Some(action) = action {
+            self.act(app, action);
+        }
+    }
+
+    /// Vero se l'evento ha prodotto un'azione.
+    fn send(&mut self, app: &mut dyn Application, event: UiEvent) -> bool {
+        let Some(frame) = self.frame.take().or_else(|| self.arrange(app)) else {
+            // Senza dimensioni non c'è nulla da premere, ma il focus della finestra va ricordato.
+            let empty = Frame::new(&self.theme, Vec::new(), &self.engine);
+            self.interaction.handle(&empty, event);
+            return false;
+        };
+        let action = self.interaction.handle(&frame, event);
+        self.frame = Some(frame);
+        if let Some(action) = action {
+            self.act(app, action);
+        }
+        action.is_some()
+    }
+
+    fn act(&mut self, app: &mut dyn Application, action: Action) {
+        app.act(action);
+        self.frame = None;
+    }
+
+    /// Porta in vista il componente che ha appena ricevuto il focus dalla tastiera.
+    fn reveal(&mut self, app: &mut dyn Application) {
+        self.frame(app);
+        let focus = self.interaction.focus();
+        if focus == self.focus {
+            return;
+        }
+        self.focus = focus;
+        let action = focus.and_then(|id| self.frame(app)?.reveal(id));
+        if let Some(action) = action {
+            self.act(app, action);
+        }
+    }
+
+    /// La schermata attuale, disposta di nuovo se serve.
+    fn frame(&mut self, app: &dyn Application) -> Option<&Frame> {
+        if self.frame.is_none() {
+            self.frame = self.arrange(app);
+        }
+        self.frame.as_ref()
+    }
+
+    fn arrange(&mut self, app: &dyn Application) -> Option<Frame> {
+        let (size, _) = self.size?;
+        let preferences = app.preferences();
+        if preferences != self.preferences {
+            // Preferenze che non si possono applicare lasciano quelle precedenti.
+            if let Ok(theme) = resolve(&preferences) {
+                self.theme = theme;
+                self.icons = IconStore::new(theme.theme.folder);
+                // Anche le cartelle cambiano colore, e la scena non lo indica.
+                self.picture = None;
+            }
+            self.preferences = preferences;
+        }
+        let layers = app.layers(&self.theme, size.width() as f32, size.height() as f32);
+        let frame = Frame::new(&self.theme, layers, &self.engine);
+        self.interaction.sync(&frame);
+        Some(frame)
+    }
+
+    /// Porta l'immagine all'ultimo stato e restituisce le zone cambiate, in pixel. Senza dimensioni non c'è
+    /// un'immagine.
+    pub fn draw(&mut self, app: &dyn Application) -> Result<Vec<Area>, String> {
+        let Some((size, scale)) = self.size else {
+            return Ok(Vec::new());
+        };
+        self.frame(app);
+        let Some(frame) = &self.frame else {
+            return Ok(Vec::new());
+        };
+        let scene = frame.paint(&self.interaction);
+        if self.picture.is_none() {
+            let pixels = size.scaled(scale).ok_or("finestra troppo grande")?;
+            self.picture = Some(Retained::new(
+                Background::Color(self.theme.theme.colors.surface),
+                pixels.width(),
+                pixels.height(),
+                f32::from(scale.percent()) / 100.0,
+            ));
+        }
+        match &mut self.picture {
+            Some(picture) => picture.update(scene, &mut self.engine, &mut self.icons),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Pixel dell'immagine, dopo [`Self::draw`]: rosso, verde, blu e opacità.
+    pub fn image(&self) -> Option<&Retained> {
+        self.picture.as_ref()
+    }
+
+    /// Ciò che un lettore schermo può dire e raggiungere: ruolo, nome e stato di ogni componente. Non serve
+    /// disegnare.
+    pub fn semantics(&mut self, app: &dyn Application) -> Vec<SemanticNode> {
+        self.state(app)
+            .map(|(frame, interaction)| frame.semantics(interaction))
+            .unwrap_or_default()
+    }
+
+    /// La schermata attuale con lo stato dei componenti.
+    pub fn state(&mut self, app: &dyn Application) -> Option<(&Frame, &Interaction)> {
+        self.frame(app)?;
+        Some((self.frame.as_ref()?, &self.interaction))
+    }
+
+    /// Puntatore adatto a ciò che sta sotto.
+    pub fn cursor(&mut self, app: &dyn Application) -> Cursor {
+        let at = self.pointer;
+        let hit = self.frame(app).and_then(|frame| frame.hit_test(at));
+        if hit.is_some_and(|hit| hit.edits) {
+            Cursor::Text
+        } else {
+            Cursor::default()
+        }
+    }
+}
+
+fn resolve(preferences: &Preferences) -> Result<ResolvedTheme, ThemeError> {
+    preferences.resolve(themes::ALL, NOON)
+}
+
+/// In punti.
+fn point(position: nova_display_protocol::Point) -> Point {
+    let unit = nova_display_protocol::Point::UNIT as f32;
+    Point {
+        x: position.x as f32 / unit,
+        y: position.y as f32 / unit,
+    }
+}

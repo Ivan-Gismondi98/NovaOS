@@ -53,8 +53,13 @@ use volumes::Volumes;
 
 /// Byte di una pagina.
 const PAGE: u64 = 4096;
-/// Pagine che restano al programma iniziale, che deve leggere i programmi prima di avviarli.
-const OWN_PAGES: u64 = 3000;
+/// Pagine che restano al programma iniziale. Prima di avviare un programma lo tiene due volte in memoria: quello
+/// che ha letto e la copia del kernel. Con il massimo bastano per 8 MiB ciascuna, con il minimo per circa 5: su un
+/// computer con poca memoria le finestre non trovano comunque posto.
+const MINIMUM_OWN_PAGES: u64 = 3000;
+const MAXIMUM_OWN_PAGES: u64 = 4600;
+/// Parte della memoria del computer da cui si calcolano: un trentaduesimo.
+const OWN_SHARE: u64 = 32;
 /// Pagine che i servizi devono lasciare alla sessione.
 const SESSION_PAGES: u64 = 4000;
 /// Thread della sessione e di tutte le applicazioni: la metà di quelli del kernel. Gli altri restano ai
@@ -214,7 +219,8 @@ enum End {
 /// All'uscita i componenti si chiudono nell'ordine inverso, così le modifiche ai file raggiungono il
 /// disco. `is_trial` resta vero finché la versione del sistema non ha superato la prova.
 fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Result<End, Problem> {
-    let used = OWN_PAGES + DEVICE_PAGES + volumes::PAGES;
+    let own = (resources.pages / OWN_SHARE).clamp(MINIMUM_OWN_PAGES, MAXIMUM_OWN_PAGES);
+    let used = own + DEVICE_PAGES + volumes::PAGES;
     let pages = resources.pages.saturating_sub(used);
     let devices = Devices::start(resources)?;
     // Con due versioni il volume dipende da quella avviata, indicata dalla partizione di avvio.

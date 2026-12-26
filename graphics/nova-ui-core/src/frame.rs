@@ -6,10 +6,12 @@ use alloc::vec::Vec;
 use nova_theme::{QuickTile, ResolvedTheme, TextStyle, base};
 
 use crate::node::{Direction, Kind};
+use crate::paint::{FieldText, field_text};
+use crate::scroll::SCROLL_BAR;
 use crate::text::{fit, wrap};
 use crate::{
-    Align, Availability, Layer, LayerStyle, Length, Modality, Node, Point, Rect, Surface,
-    TextMeasurer, TextRole, WidgetId,
+    Action, Align, Availability, EditCommand, Layer, LayerStyle, Length, Modality, Node, Placement,
+    Point, Rect, Surface, TextMeasurer, TextRole, WidgetId,
 };
 
 pub(crate) const ICON: f32 = 16.0;
@@ -39,16 +41,28 @@ pub(crate) struct Element {
     pub(crate) availability: Availability,
     pub(crate) parent: Option<usize>,
     pub(crate) layer: usize,
+    /// Zona scorrevole fuori dalla quale non si vede.
+    pub(crate) clip: Option<Rect>,
+    /// Altezza del contenuto di una zona scorrevole.
+    pub(crate) extent: f32,
 }
 
 impl Element {
     /// Un controllo non disponibile riceve comunque il focus, così se ne può leggere il motivo.
     pub(crate) fn is_focusable(&self) -> bool {
-        self.id.is_some() && !self.disabled
+        self.id.is_some() && !self.disabled && !matches!(self.kind, Kind::Scroll { .. })
     }
 
     pub(crate) fn accepts_input(&self) -> bool {
         self.is_focusable() && self.availability.accepts_input()
+    }
+
+    /// Voce dello stesso elenco, menu o dock.
+    pub(crate) fn is_sibling(&self, other: &Self) -> bool {
+        // Le righe di una griglia sono contenitori distinti dello stesso elenco.
+        let is_grid = matches!(self.kind, Kind::GridItem { .. });
+        let is_same_list = other.parent == self.parent || (is_grid && other.layer == self.layer);
+        is_same_list && core::mem::discriminant(&other.kind) == core::mem::discriminant(&self.kind)
     }
 }
 
@@ -69,6 +83,8 @@ pub struct Hit {
     pub widget: Option<WidgetId>,
     /// Il componente segue il puntatore mentre è premuto, come un cursore.
     pub drags: bool,
+    /// È un campo in cui si può scrivere.
+    pub edits: bool,
 }
 
 /// Difetto di una schermata, da correggere prima di mostrarla.
@@ -97,17 +113,42 @@ impl Frame {
         let mut elements = Vec::new();
         let mut placed = Vec::new();
         for (index, layer) in layers.into_iter().enumerate() {
-            let covered = layer.cover.and_then(|(target, margin)| {
-                let target = placed
-                    .iter()
-                    .find(|other: &&PlacedLayer| other.id == target)?;
-                Some(target.rect.inset(-margin))
-            });
-            let mut rect = covered.unwrap_or(layer.rect);
+            let mut rect = layer.rect;
+            let area = placed.first().map(|first: &PlacedLayer| first.rect);
+            if let Placement::Cover(target, margin) = layer.place
+                && let Some(target) = placed.iter().find(|other| other.id == target)
+            {
+                rect = target.rect.inset(-margin);
+            }
+            if let (Placement::Below(_) | Placement::Center, Some(area)) = (layer.place, area) {
+                rect.width = rect.width.min(area.width);
+            }
             if rect.height <= 0.0 {
                 rect.height = metrics.height(&layer.root, rect.width);
             }
-            metrics.place(&layer.root, rect, None, index, &mut elements);
+            let target = match layer.place {
+                Placement::Below(opener) => elements
+                    .iter()
+                    .find(|other: &&Element| other.id == Some(opener)),
+                _ => None,
+            };
+            match (layer.place, area) {
+                (Placement::Below(_), Some(area)) => {
+                    let opener = target.map_or(area, |target| target.rect);
+                    rect = below(rect, opener, area);
+                }
+                (Placement::Center, Some(area)) => {
+                    let center = area.centered(rect.width, rect.height);
+                    (rect.x, rect.y) = (snap(center.x), snap(center.y));
+                }
+                _ => {}
+            }
+            let place = Place {
+                parent: None,
+                layer: index,
+                clip: None,
+            };
+            metrics.place(&layer.root, rect, place, &mut elements);
             placed.push(PlacedLayer {
                 id: layer.id,
                 name: layer.name,
@@ -138,11 +179,12 @@ impl Frame {
             let layer = &self.layers[element.layer];
             let (outer, inner) = (layer.rect, element.rect);
             let tolerance = 0.5;
-            if inner.x < outer.x - tolerance
+            let is_outside = inner.x < outer.x - tolerance
                 || inner.y < outer.y - tolerance
                 || inner.right() > outer.right() + tolerance
-                || inner.bottom() > outer.bottom() + tolerance
-            {
+                || inner.bottom() > outer.bottom() + tolerance;
+            // Il contenuto di una zona scorrevole ne esce per forza.
+            if is_outside && element.clip.is_none() {
                 problems.push(Problem::Overflow(element.id.unwrap_or(layer.id), inner));
             }
             let Some(id) = element.id else { continue };
@@ -186,8 +228,44 @@ impl Frame {
         self.is_reachable(layer).then(|| Hit {
             layer: self.layers[layer].id,
             widget: element.and_then(|element| element.id),
-            drags: element.is_some_and(|element| matches!(element.kind, Kind::Slider { .. })),
+            drags: element.is_some_and(|element| match element.kind {
+                Kind::Slider { .. } => true,
+                Kind::Scroll { .. } => element.is_on_bar(point),
+                _ => false,
+            }),
+            edits: element.is_some_and(|element| {
+                matches!(element.kind, Kind::Field { .. }) && element.accepts_input()
+            }),
         })
+    }
+
+    /// Sposta il cursore di testo dove si preme in un campo.
+    pub fn place_caret(&self, point: Point, measurer: &dyn TextMeasurer) -> Option<Action> {
+        let element = self.hit(point).filter(|element| element.accepts_input())?;
+        let Kind::Field { edit, .. } = &element.kind else {
+            return None;
+        };
+        let text = edit.text();
+        let FieldText { visible, scroll } = field_text(&self.theme, element, element.rect);
+        let place = point.x - visible.x + scroll;
+        let style = style(&self.theme, TextRole::Body);
+        let ends: Vec<usize> = text
+            .char_indices()
+            .map(|(index, character)| index + character.len_utf8())
+            .collect();
+        // Primo carattere che finisce dopo il punto: il cursore va dal lato più vicino.
+        let index = ends.partition_point(|end| measurer.width(&text[..*end], style) <= place);
+        let start = index.checked_sub(1).map_or(0, |previous| ends[previous]);
+        let position = ends.get(index).map_or(start, |end| {
+            let left = measurer.width(&text[..start], style);
+            let right = measurer.width(&text[..*end], style);
+            if place - left > right - place {
+                *end
+            } else {
+                start
+            }
+        });
+        Some(Action::Edit(element.id?, EditCommand::MoveTo(position)))
     }
 
     /// Un livello modale trattiene l'input.
@@ -215,10 +293,12 @@ impl Frame {
         if !self.is_reachable(layer) {
             return None;
         }
-        self.elements
-            .iter()
-            .rev()
-            .find(|e| e.layer == layer && e.id.is_some() && e.rect.contains(point))
+        self.elements.iter().rev().find(|e| {
+            e.layer == layer
+                && e.id.is_some()
+                && e.rect.contains(point)
+                && e.clip.is_none_or(|clip| clip.contains(point))
+        })
     }
 }
 
@@ -267,6 +347,32 @@ pub(crate) fn tile_text_top(theme: &ResolvedTheme) -> f32 {
 /// Inizio del nome di un elemento della griglia, dal bordo superiore.
 pub(crate) fn grid_text_top(theme: &ResolvedTheme, size: f32) -> f32 {
     base::SPACE_1 + size * icon_factor(theme) + base::SPACE_1
+}
+
+/// Sposta un menu accanto al componente che lo apre, dentro ad `area`.
+fn below(menu: Rect, opener: Rect, area: Rect) -> Rect {
+    let mut y = opener.bottom() + base::SPACE_1;
+    if y + menu.height > area.bottom() {
+        y = opener.y - base::SPACE_1 - menu.height;
+    }
+    // Se non entra a destra i bordi destri coincidono.
+    let mut x = opener.x;
+    if x + menu.width > area.right() {
+        x = opener.right() - menu.width;
+    }
+    Rect {
+        x: x.min(area.right() - menu.width).max(area.x),
+        y: y.min(area.bottom() - menu.height).max(area.y),
+        ..menu
+    }
+}
+
+/// Dove si colloca un componente.
+#[derive(Clone, Copy)]
+struct Place {
+    parent: Option<usize>,
+    layer: usize,
+    clip: Option<Rect>,
 }
 
 struct Metrics<'a> {
@@ -366,6 +472,7 @@ impl Metrics<'_> {
             Kind::DockItem { .. } => base::SIZE_DOCK_ICON,
             Kind::Separator => 1.0,
             Kind::Grip { .. }
+            | Kind::Scroll { .. }
             | Kind::Switch { .. }
             | Kind::Tile { .. }
             | Kind::Slider { .. }
@@ -460,6 +567,7 @@ impl Metrics<'_> {
             }
             Kind::DockItem { .. } => base::SIZE_DOCK_ICON,
             Kind::Grip { .. } => base::SIZE_HIT_MIN,
+            Kind::Scroll { .. } => self.scroll_extent(node, width),
             Kind::Separator => 1.0,
         }
     }
@@ -492,19 +600,21 @@ impl Metrics<'_> {
         }
     }
 
-    fn place(
-        &self,
-        node: &Node,
-        rect: Rect,
-        parent: Option<usize>,
-        layer: usize,
-        elements: &mut Vec<Element>,
-    ) {
+    fn place(&self, node: &Node, rect: Rect, place: Place, elements: &mut Vec<Element>) {
         let index = elements.len();
+        let extent = match node.kind {
+            Kind::Scroll { .. } => self.scroll_extent(node, rect.width),
+            _ => 0.0,
+        };
+        let mut kind = node.kind.clone();
+        if let Kind::Scroll { offset, .. } = &mut kind {
+            // Il contenuto può essersi accorciato, o la zona allungata.
+            *offset = offset.clamp(0.0, (extent - rect.height).max(0.0));
+        }
         let (lines, status, caret) = self.texts(node, rect.width);
         elements.push(Element {
             id: node.id,
-            kind: node.kind.clone(),
+            kind,
             surface: node.surface,
             rect,
             lines,
@@ -512,11 +622,36 @@ impl Metrics<'_> {
             caret,
             disabled: node.disabled,
             availability: node.availability.clone(),
-            parent,
-            layer,
+            parent: place.parent,
+            layer: place.layer,
+            clip: place.clip,
+            extent,
         });
-        let Kind::Container(direction) = node.kind else {
-            return;
+        let place = Place {
+            parent: Some(index),
+            ..place
+        };
+        let direction = match node.kind {
+            Kind::Container(direction) => direction,
+            Kind::Scroll { .. } => {
+                let offset = elements[index].scroll_offset();
+                let clip = place.clip.map_or(rect, |outer| outer.intersection(rect));
+                let place = Place {
+                    clip: Some(clip),
+                    ..place
+                };
+                let content = Rect {
+                    y: snap(rect.y - offset),
+                    width: (rect.width - SCROLL_BAR).max(0.0),
+                    height: extent,
+                    ..rect
+                };
+                for child in &node.children {
+                    self.place(child, content, place, elements);
+                }
+                return;
+            }
+            _ => return,
         };
         let inner = rect.inset(node.padding);
         match direction {
@@ -536,7 +671,7 @@ impl Metrics<'_> {
                         Align::Start | Align::Stretch => inner.y,
                     };
                     let rect = Rect::new(snap(x), snap(y), width, height);
-                    self.place(child, rect, Some(index), layer, elements);
+                    self.place(child, rect, place, elements);
                     x += width + node.gap;
                 }
             }
@@ -569,11 +704,20 @@ impl Metrics<'_> {
                         Align::Start | Align::Stretch => inner.x,
                     };
                     let rect = Rect::new(snap(x), snap(y), width, height);
-                    self.place(child, rect, Some(index), layer, elements);
+                    self.place(child, rect, place, elements);
                     y += height + node.gap;
                 }
             }
         }
+    }
+
+    /// Altezza del contenuto di una zona scorrevole.
+    fn scroll_extent(&self, node: &Node, width: f32) -> f32 {
+        let width = (width - SCROLL_BAR).max(0.0);
+        node.children
+            .iter()
+            .map(|child| self.height(child, width))
+            .fold(0.0, f32::max)
     }
 
     /// Righe principali, righe di stato e posizione del cursore.
@@ -599,6 +743,7 @@ impl Metrics<'_> {
             | Kind::Icon { .. }
             | Kind::DockItem { .. }
             | Kind::Grip { .. }
+            | Kind::Scroll { .. }
             | Kind::Separator => Vec::new(),
             Kind::Button { label, icon: i, .. } => {
                 let icon = i.map_or(0.0, |_| icon + base::SPACE_2);
@@ -678,7 +823,7 @@ fn is_text_control(node: &Node) -> bool {
 
 /// Allinea ai pixel logici interi, per bordi nitidi. Le coordinate negative capitano solo a
 /// finestre in parte fuori dallo schermo.
-fn snap(value: f32) -> f32 {
+pub(crate) fn snap(value: f32) -> f32 {
     if value >= 0.0 {
         (value + 0.5) as i32 as f32
     } else {

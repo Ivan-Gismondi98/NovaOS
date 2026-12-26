@@ -31,7 +31,7 @@ Queste tre schermate, a differenza delle altre, sono prodotte da NOVA OS in QEMU
 
 ![Cosmic disegnato da NOVA OS](nova-os-cosmic.jpg)
 
-Nella stessa cartella: `nova-os-pure.jpg` e `nova-os-deep-blue.jpg`.
+Nella stessa cartella: `nova-os-pure.jpg` e `nova-os-deep-blue.jpg`. In `nova-os-componenti.jpg` e `nova-os-finestre.jpg` ci sono invece finestre vere, che si usano.
 
 ## Con la trasparenza
 

@@ -591,6 +591,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-display-client"
+version = "0.0.0"
+dependencies = [
+ "nova-display-protocol",
+ "nova-rt",
+]
+
+[[package]]
 name = "nova-display-protocol"
 version = "0.0.0"
 
@@ -618,6 +626,16 @@ dependencies = [
  "nova-service",
  "nova-theme",
  "nova-window-manager",
+]
+
+[[package]]
+name = "nova-icons"
+version = "0.0.0"
+dependencies = [
+ "nova-renderer",
+ "nova-theme",
+ "resvg",
+ "tiny-skia",
 ]
 
 [[package]]
@@ -707,6 +725,19 @@ name = "nova-theme"
 version = "0.0.0"
 
 [[package]]
+name = "nova-ui"
+version = "0.0.0"
+dependencies = [
+ "nova-display-client",
+ "nova-display-protocol",
+ "nova-icons",
+ "nova-renderer",
+ "nova-rt",
+ "nova-theme",
+ "nova-ui-core",
+]
+
+[[package]]
 name = "nova-ui-core"
 version = "0.0.0"
 dependencies = [
@@ -718,6 +749,7 @@ name = "nova-ui-prototype"
 version = "0.0.0"
 dependencies = [
  "cosmic-text",
+ "nova-icons",
  "nova-interaction",
  "nova-renderer",
  "nova-theme",
@@ -725,6 +757,17 @@ dependencies = [
  "resvg",
  "tiny-skia",
  "zune-jpeg",
+]
+
+[[package]]
+name = "nova-ui-test"
+version = "0.0.0"
+dependencies = [
+ "nova-display-client",
+ "nova-display-protocol",
+ "nova-rt",
+ "nova-ui",
+ "tiny-skia",
 ]
 
 [[package]]

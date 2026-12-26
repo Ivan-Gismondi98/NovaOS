@@ -1,0 +1,78 @@
+# Componenti delle applicazioni
+
+Come un programma di NOVA OS mostra pulsanti, menu, campi ed elenchi in una finestra. Le scelte e i motivi sono nella [decisione 0100](../decisions/0100-componenti-nelle-finestre.md), le regole visive nel [Design System](NOVA_DESIGN_SYSTEM.md).
+
+| Crate | Contenuto |
+|---|---|
+| `graphics/nova-ui` | Applicazione, finestra, eventi e ridisegno: è l'unico da cui dipende un programma |
+| `graphics/nova-ui-core` | Componenti, disposizione, focus, albero semantico |
+| `graphics/nova-renderer` | Disegno e aggiornamento delle sole zone cambiate |
+| `graphics/nova-icons` | Icone approvate, incluse nel programma |
+| `graphics/nova-ui-test` | Elenco della spesa usato dalle prove; non è un'applicazione del sistema |
+
+![Elenco della spesa in una finestra di NOVA OS, in QEMU: menu in NOVA Pure, domanda in Cosmic, elenco in Deep Blue](prototipo/nova-os-componenti.jpg)
+
+## Scrivere un'applicazione
+
+Un'applicazione implementa `nova_ui::Application`:
+
+1. `layers` descrive la schermata a partire dallo stato: la finestra e, sopra, un eventuale menu o domanda;
+2. `act` riceve ciò che l'utente ha fatto, per esempio `Activate` o `Scroll`, e cambia lo stato;
+3. `shortcut` riceve le combinazioni di tasti che i componenti non usano;
+4. `close` decide se la finestra si può chiudere subito.
+
+`nova_ui::run` apre la finestra e si occupa del resto, anche quando il servizio grafico si interrompe. Un esempio completo è in `graphics/nova-ui-test/src/lib.rs`.
+
+## Uso
+
+| Azione | Mouse | Tastiera | Tocco |
+|---|---|---|---|
+| Usare un componente | Clic | Tab, poi Invio o Spazio | Tocco |
+| Scegliere in un elenco o in un menu | Clic | Frecce, poi Invio | Tocco |
+| Scorrere | Rotellina o barra | Pag su, Pag giù; il focus resta sempre in vista | Trascinamento |
+| Regolare un cursore | Trascinamento | Frecce, Inizio, Fine | Trascinamento |
+| Chiudere un menu o una domanda | Clic fuori dal menu | Esc | Tocco fuori dal menu |
+
+In una domanda che elimina qualcosa il focus parte da Annulla.
+
+## Lettore schermo
+
+`View::semantics` descrive la schermata senza disegnarla. Ogni componente comunica:
+
+- **ruolo**, come pulsante, interruttore, campo, voce di elenco;
+- **nome**, obbligatorio per ogni controllo;
+- **stato**: valore, acceso o spento, scelto, occupato, non disponibile con il motivo, errore;
+- **posto** nell'elenco o nel menu, e l'elenco che lo contiene, anche per le voci fuori vista.
+
+Il lettore schermo e la voce arrivano nella tappa 13.10: oggi nessun programma legge questa descrizione ad alta voce.
+
+## Che cosa dimostrano le prove
+
+| Verifica | Dove |
+|---|---|
+| Ogni dispositivo usa l'intera applicazione in ognuno dei tre temi | Linux, `nova-ui-test` |
+| Testo fino al 200% senza elementi tagliati | Linux |
+| Ruolo, nome e stato di ogni elemento raggiungibile con Tab | Linux |
+| Il ridisegno parziale coincide con quello completo | Linux |
+| La finestra vera coincide con le immagini attese: mouse in NOVA Pure, tastiera in Cosmic, tocco in Deep Blue | QEMU, scenario `componenti` |
+| Dopo l'interruzione del servizio grafico la finestra torna con lo stesso contenuto e si usa ancora | QEMU, scenario `componenti` |
+
+Il confronto in QEMU ammette una differenza di 2 su 255 per colore e al massimo 8 punti isolati oltre questa soglia: ridisegnare a zone arrotonda alcuni bordi in modo diverso. Bordo e angoli della finestra, disegnati dal servizio grafico, sono esclusi qui e controllati dallo scenario `finestre`.
+
+**Tocco in QEMU:** uno schermo tattile virtuale invia le posizioni esatte di un dito. Sono così verificati tocco, scorrimento e trascinamento di un cursore. Il tocco annullato dal sistema e un secondo dito sono provati solo su Linux.
+
+**Richiedono uno schermo tattile fisico, e non sono verificati:**
+
+- dimensione comoda dei componenti per un dito reale;
+- soglia di 10 punti tra tocco e scorrimento, con il tremore di una mano;
+- fluidità e ritardo dello scorrimento;
+- contatti involontari, come il palmo.
+
+## Limiti attuali
+
+- Nei campi non si può selezionare il testo né usare gli appunti.
+- Lo scorrimento si ferma appena si solleva il dito, senza inerzia.
+- I menu restano dentro la finestra.
+- Il tema scelto vale solo per la finestra che lo mostra: preferenze comuni con la tappa 13.2.
+- Le finestre sono opache e la barra del titolo resta in NOVA Pure anche con un tema scuro.
+- Mancano schede, selezione multipla e animazioni.

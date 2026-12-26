@@ -1,11 +1,13 @@
 //! Conserva l'ultimo fotogramma e ridisegna solo la zona cambiata.
 
-use nova_renderer::blur;
-use nova_ui_core::{Command, Point, Rect, Scene, TextMeasurer};
-use tiny_skia::Pixmap;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
 
-use crate::engine::{Area, Engine, Target};
-use crate::icons::IconStore;
+use nova_theme::Color;
+use nova_ui_core::{Command, Point, Rect, Scene, TextMeasurer};
+
+use crate::{Area, Icons, Renderer, Target, blur};
 
 /// Oltre questa distanza, in deviazioni standard, la sfocatura non porta più colore: tre medie
 /// mobili hanno un'estensione finita, poco maggiore di tre.
@@ -13,44 +15,76 @@ const BLUR_REACH: f32 = 3.2;
 /// Margine per lettere e contorni che escono di poco dal proprio rettangolo.
 const OVERHANG: f32 = 4.0;
 
+/// Ciò che sta sotto alla scena.
+#[derive(Clone, Debug)]
+pub enum Background {
+    /// Tinta unita e opaca.
+    Color(Color),
+    /// Pixel di tutto il fotogramma: rosso, verde, blu e opacità, premoltiplicati.
+    Image(Vec<u8>),
+}
+
+#[derive(Debug)]
 pub struct Retained {
-    background: Pixmap,
-    frame: Pixmap,
+    background: Background,
+    frame: Vec<u8>,
+    width: u32,
+    height: u32,
     scene: Option<Scene>,
     scale: f32,
 }
 
 impl Retained {
-    pub fn new(background: Pixmap, scale: f32) -> Self {
+    /// # Panics
+    ///
+    /// Se l'immagine di sfondo non ha le dimensioni indicate.
+    pub fn new(background: Background, width: u32, height: u32, scale: f32) -> Self {
+        let length = width as usize * height as usize * 4;
+        let frame = match &background {
+            Background::Image(data) => data.clone(),
+            Background::Color(_) => vec![0; length],
+        };
+        assert!(frame.len() == length, "sfondo di dimensioni diverse");
         Self {
-            frame: background.clone(),
             background,
+            frame,
+            width,
+            height,
             scene: None,
             scale,
         }
     }
 
-    pub fn frame(&self) -> &Pixmap {
+    /// Pixel del fotogramma: rosso, verde, blu e opacità, premoltiplicati.
+    pub fn frame(&self) -> &[u8] {
         &self.frame
+    }
+
+    /// Parte di una riga del fotogramma. Vuota se esce dai suoi limiti.
+    pub fn row(&self, x: u32, y: u32, width: u32) -> &[u8] {
+        let start = (y as usize * self.width as usize + x as usize) * 4;
+        self.frame
+            .get(start..start + width as usize * 4)
+            .unwrap_or_default()
     }
 
     /// Porta il fotogramma alla nuova scena e restituisce le zone cambiate.
     pub fn update(
         &mut self,
         scene: Scene,
-        engine: &mut dyn Engine,
-        icons: &mut IconStore,
+        renderer: &mut dyn Renderer,
+        icons: &mut dyn Icons,
     ) -> Result<Vec<Area>, String> {
         let screen = Area {
             x: 0,
             y: 0,
-            width: self.frame.width(),
-            height: self.frame.height(),
+            width: self.width,
+            height: self.height,
         };
         let glass = self.glass(&scene, screen);
         let changed = match &self.scene {
             None => vec![screen],
-            Some(previous) => changed_bounds(previous, &scene, engine)
+            Some(previous) => changed_bounds(previous, &scene, renderer)
                 .into_iter()
                 .filter_map(|rect| Area::covering(rect, self.scale, screen))
                 .collect(),
@@ -69,17 +103,48 @@ impl Retained {
         }
         for area in &damage {
             let needed = needed_by_glass(*area, &glass, screen);
-            let mut part = crop(&self.background, needed)?;
+            let mut part = self.crop(needed);
             let target = Target {
-                frame: &mut part,
+                data: &mut part,
+                width: needed.width,
+                height: needed.height,
                 scale: self.scale,
                 origin: (needed.x, needed.y),
             };
-            engine.render(&scene, target, icons)?;
-            copy(&part, (needed.x, needed.y), &mut self.frame, *area);
+            renderer.render(&scene, target, icons)?;
+            self.copy(&part, needed, *area);
         }
         self.scene = Some(scene);
         Ok(damage)
+    }
+
+    /// Lo sfondo di una zona.
+    fn crop(&self, area: Area) -> Vec<u8> {
+        match &self.background {
+            Background::Color(color) => {
+                [color.r, color.g, color.b, 255].repeat(area.width as usize * area.height as usize)
+            }
+            Background::Image(data) => {
+                let length = area.width as usize * 4;
+                (area.y..area.bottom())
+                    .flat_map(|y| {
+                        let start = offset(self.width, area.x, y);
+                        &data[start..start + length]
+                    })
+                    .copied()
+                    .collect()
+            }
+        }
+    }
+
+    /// Copia nel fotogramma `area`, contenuta in `source`, di cui `part` ha i pixel.
+    fn copy(&mut self, part: &[u8], source: Area, area: Area) {
+        let length = area.width as usize * 4;
+        for y in area.y..area.bottom() {
+            let from = offset(source.width, area.x - source.x, y - source.y);
+            let to = offset(self.width, area.x, y);
+            self.frame[to..to + length].copy_from_slice(&part[from..from + length]);
+        }
     }
 
     /// Zone di vetro con la portata della sfocatura, dal basso verso l'alto.
@@ -88,7 +153,7 @@ impl Retained {
             Command::Backdrop { rect, blur, .. } => {
                 let area = Area::covering(*rect, self.scale, screen)?;
                 let reach = blur * self.scale * BLUR_REACH + 2.0 * blur::GRID as f32;
-                Some((area, reach.ceil() as u32))
+                Some((area, libm::ceilf(reach) as u32))
             }
             _ => None,
         });
@@ -132,25 +197,9 @@ fn grow(area: Area, amount: u32, screen: Area) -> Area {
     }
 }
 
-fn crop(source: &Pixmap, area: Area) -> Result<Pixmap, String> {
-    let mut part = Pixmap::new(area.width, area.height).ok_or("zona da ridisegnare non valida")?;
-    let stride = area.width as usize * 4;
-    for (row, target) in part.data_mut().chunks_exact_mut(stride).enumerate() {
-        let start = ((area.y as usize + row) * source.width() as usize + area.x as usize) * 4;
-        target.copy_from_slice(&source.data()[start..start + stride]);
-    }
-    Ok(part)
-}
-
-/// Copia `area` dello schermo da `part`, che inizia in `origin`.
-fn copy(part: &Pixmap, origin: (u32, u32), frame: &mut Pixmap, area: Area) {
-    let length = area.width as usize * 4;
-    let offset = |pixmap: &Pixmap, x: u32, y: u32| (y * pixmap.width() + x) as usize * 4;
-    for y in area.y..area.bottom() {
-        let from = offset(part, area.x - origin.0, y - origin.1);
-        let to = offset(frame, area.x, y);
-        frame.data_mut()[to..to + length].copy_from_slice(&part.data()[from..from + length]);
-    }
+/// Posizione di un pixel in un'immagine larga `width`.
+fn offset(width: u32, x: u32, y: u32) -> usize {
+    (y as usize * width as usize + x as usize) * 4
 }
 
 /// Rettangoli delle operazioni presenti in una sola delle due scene.
