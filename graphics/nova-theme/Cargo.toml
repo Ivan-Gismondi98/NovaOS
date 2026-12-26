@@ -1,0 +1,11 @@
+[package]
+name = "nova-theme"
+description = "Token dei temi NOVA, preferenze di aspetto e cambio di tema. Senza dipendenze, no_std."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
