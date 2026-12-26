@@ -12,6 +12,7 @@ mod disks;
 mod drivers;
 mod files;
 mod ipc;
+mod managed;
 mod pipes;
 mod programs;
 mod services;
@@ -115,8 +116,8 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::MisuseShared => shared::misuse(argument),
         Behavior::AttachMemory => succeed(|| devices::attach_memory(handle)),
         Behavior::StartPrograms => succeed(|| services::start_programs(handle)),
-        Behavior::ServeManaged => services::serve(handle, argument),
-        Behavior::RequestManaged => succeed(|| services::request(handle, argument)),
+        Behavior::ManageServices => succeed(|| managed::use_manager(handle)),
+        Behavior::ManagedService => managed::play(handle, argument),
         Behavior::UseDevice => succeed(|| devices::use_device(handle)),
         Behavior::AbandonDevice => succeed(|| devices::abandon(handle, argument != 0)),
         Behavior::ReachInterruptTable => devices::reach_interrupt_table(handle),

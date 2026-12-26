@@ -83,11 +83,10 @@ behaviors! {
     MisuseShared,
     /// Avvia, controlla e ferma altri programmi, anche con richieste errate.
     StartPrograms,
-    /// Come `Serve`, ma riceve i client dal gestore dei servizi. Si interrompe dopo il numero di
-    /// richieste indicato.
-    ServeManaged,
-    /// Come `Request`, ma chiede il servizio al gestore e si ricollega se si interrompe.
-    RequestManaged,
+    /// Usa il gestore dei servizi con servizi validi e difettosi.
+    ManageServices,
+    /// Servizio avviato dal gestore, con il ruolo indicato.
+    ManagedService,
     /// Usa un dispositivo, anche con richieste errate.
     UseDevice,
     /// Lascia un dispositivo con richieste in corso. Con un argomento diverso da zero attende di

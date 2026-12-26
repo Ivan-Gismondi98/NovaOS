@@ -24,6 +24,7 @@ members = [
     "kernel/nova-time",
     "kernel/nova-vtd",
     "services/nova-service-manager",
+    "services/nova-service-registry",
     "services/nova-supervision",
     "services/nova-system",
     "storage/nova-file-protocol",

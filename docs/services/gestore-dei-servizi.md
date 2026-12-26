@@ -1,6 +1,12 @@
 # Gestore dei servizi
 
-`nova-service-manager` avvia i servizi, li collega tra loro e li riavvia se si interrompono. È un programma senza privilegi: può avviare solo i programmi che ha ricevuto, con le pagine che gli sono state assegnate. Le scelte e i motivi sono nella [decisione 0011](../decisions/0011-avvio-e-servizi.md).
+`nova-service-manager` avvia i servizi secondo le dipendenze dichiarate, li collega tra loro, controlla che rispondano e li riavvia se si interrompono. È un programma senza privilegi: può avviare solo i programmi che ha ricevuto, con le pagine che gli sono state assegnate. Le scelte e i motivi sono nelle decisioni [0011](../decisions/0011-avvio-e-servizi.md) e [0026](../decisions/0026-servizi-con-dipendenze.md).
+
+| Parte | Compito |
+|---|---|
+| `services/nova-supervision` | Protocollo, definizione di un servizio e regole di riavvio |
+| `services/nova-service-registry` | Stati dei servizi e prossima azione da svolgere; si prova su Linux |
+| `services/nova-service-manager` | Il programma: avvii, messaggi e controlli |
 
 ## Avvio di un programma
 
@@ -15,47 +21,75 @@ Chi vuole avviare un programma ne possiede l'handle, con il diritto `START`. Non
 
 Le pagine concesse si sottraggono a chi avvia, e tornano disponibili quando il processo e tutti quelli che ha avviato sono finiti. Un programma non può quindi superare il proprio limite avviandone altri.
 
+## Definizione di un servizio
+
+| Dato | Significato |
+|---|---|
+| Nome | Lettere minuscole, cifre e trattini |
+| Avvio | Appena possibile, oppure su richiesta |
+| Riavvio | Mai, oppure dopo un errore |
+| Pagine e stack | Memoria che il servizio può occupare |
+| Tempo di risposta | Limite per annunciarsi pronto e per rispondere ai controlli. Zero per i programmi che non inviano messaggi al gestore |
+| Risorse | Se servono, il gestore le chiede a chi ha definito il servizio, a ogni avvio |
+| Dipendenze | Servizi che devono essere pronti prima, fino a 8 |
+
+Le dipendenze vanno definite prima, quindi un ciclo è impossibile. **Un servizio può collegarsi solo alle dipendenze che ha dichiarato.**
+
 ## Protocollo
 
 Provvisorio, definito in `services/nova-supervision`.
 
 | Messaggio | Da | A | Contenuto |
 |---|---|---|---|
-| `DEFINE` | Chi avvia il gestore | Gestore | Nome, pagine, argomenti, regola di riavvio e programma |
+| `DEFINE`, `REFUSED` | Chi avvia il gestore, e risposta | | Definizione e programma; motivo del rifiuto |
+| `NEED`, `GIVE` | Gestore, e risposta | | Risorse per un servizio che sta per partire |
 | `ENDED` | Gestore | Chi lo ha avviato | Servizio finito e non più riavviato, con l'esito |
-| `CONNECT` | Servizio | Gestore | Nome del servizio cercato |
-| `CONNECTED`, `UNAVAILABLE` | Gestore | Servizio | Canale verso il servizio, oppure un rifiuto |
+| `RESOURCES` | Gestore | Servizio | Le sue risorse, come primo messaggio |
+| `READY` | Servizio | Gestore | Può accettare client |
+| `PING`, `PONG` | Gestore, e risposta | | Controllo periodico |
+| `CONNECT` | Servizio, o chi avvia il gestore | Gestore | Nome del servizio cercato |
+| `CONNECTED`, `UNAVAILABLE` | Gestore | Chi ha chiesto | Canale verso il servizio, oppure un rifiuto |
 | `CLIENT` | Gestore | Servizio | Canale verso un nuovo client |
+| `REST` | Servizio su richiesta | Gestore | Non ha più nulla da fare |
 
 Dopo il collegamento i due programmi comunicano direttamente. Se il servizio si interrompe, il client riceve `Closed`, chiede un nuovo canale e ripete la richiesta.
 
-## Riavvii
+## Avvio su richiesta
 
-- Con la regola `OnFailure` un servizio viene riavviato dopo ogni fine diversa dall'uscita con codice zero.
-- L'attesa parte da 10 ms e raddoppia a ogni interruzione.
-- Alla quinta interruzione ravvicinata il gestore rinuncia e lo comunica.
-- Dopo 10 secondi di attività il conteggio riparte.
+Chi cerca un servizio fermo riceve subito il canale: le richieste attendono nella coda finché il servizio non è pronto. Partono anche le sue dipendenze.
+
+Per fermarsi il servizio invia `REST`. Il gestore chiude il canale e trattiene i nuovi client per l'avvio successivo; il servizio conclude con quelli che ha già ricevuto e termina. Così nessuna richiesta si perde nel passaggio.
+
+## Interruzioni e riavvii
+
+- L'attesa parte da 10 ms e raddoppia a ogni interruzione. Alla quinta ravvicinata il gestore rinuncia e lo comunica. Dopo 10 secondi di attività il conteggio riparte.
+- Un servizio che non si annuncia, non risponde a un controllo o chiude il canale senza terminare viene fermato, e conta come interrotto.
+- Se una dipendenza viene abbandonata, chi la attendeva non parte. Chi è già attivo continua: il suo canale si chiude e può decidere che cosa fare.
+- Un servizio che ha finito il proprio lavoro soddisfa chi ne dipende.
+
+Alla chiusura i servizi terminano nell'ordine inverso alle definizioni. Hanno 5 secondi in tutto, poi vengono fermati.
 
 Un servizio lento non blocca il gestore: nessun invio attende e a ogni giro si legge al massimo un messaggio per servizio.
 
 ## Prove
 
-Su Linux: definizioni valide ed errate, attese crescenti, rinuncia e ripresa del conteggio.
+Su Linux: definizioni valide ed errate, ordine di avvio, dipendenze finite o abbandonate, avvio su richiesta, attese crescenti, risorse, controlli periodici e scadenze già passate.
 
 In QEMU, scenario `servizi`:
 
 - un programma ne avvia altri 40 circa, li ferma, ne legge gli esiti e prova a superare le proprie pagine;
-- richieste di avvio errate o senza diritti vengono rifiutate;
-- due client completano 80 richieste mentre il servizio si interrompe e riparte;
-- un servizio sempre difettoso viene abbandonato;
+- definizioni e richieste errate vengono rifiutate;
+- due client completano 80 richieste mentre il servizio si interrompe e riparte; un terzo non raggiunge servizi che non ha dichiarato;
+- servizi che si interrompono sempre, non si annunciano, si bloccano o chiudono il canale vengono abbandonati, con chi ne dipende;
+- un servizio su richiesta riparte ogni volta che serve;
+- le risorse arrivano a ogni avvio e la chiusura segue l'ordine inverso;
 - alla fine nessun oggetto, messaggio o pagina resta occupato.
 
-Riesce anche con il kernel ottimizzato e con 1 e 8 processori. Senza il controllo sulle pagine cedute, la prova fallisce.
+Lo scenario è stato ripetuto 60 volte. Le ripetizioni hanno trovato due difetti rari, poi corretti: una scadenza ignorata se passava appena prima dell'attesa, e un client perso se arrivava mentre il servizio si fermava. Da qui il messaggio `REST`.
 
 ## Limiti attuali
 
-- Al massimo 7 servizi per gestore, perché un'attesa accetta 16 oggetti.
-- Il gestore non si accorge di un servizio attivo che non risponde: mancano i controlli periodici.
-- Mancano dipendenze dichiarate, avvio su richiesta e registri strutturati, previsti con i servizi di base della Fase 9.
-- Qualsiasi servizio può chiedere di collegarsi a qualsiasi altro: le regole di accesso arriveranno con identità e permessi, nella Fase 9.
+- Al massimo 15 servizi per gestore, perché un'attesa accetta 16 oggetti, e 8 client in attesa di servizi non pronti.
+- I canali creati per i client contano tra i 64 oggetti del gestore finché restano aperti: un servizio che ne apre molti può impedire agli altri di collegarsi.
+- Il limite di tempo del processore per servizio non esiste ancora.
 - Funziona solo nelle prove: il [programma iniziale](avvio-del-sistema.md) non lo usa ancora.

@@ -63,6 +63,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Parti dei dischi | Il driver limita ogni client alla parte concessa, per esempio una partizione. Approvata per delega, da rivedere | [0023](0023-parti-dei-dischi.md) |
 | Volumi | Un servizio dei file isolato per ogni volume in uso, nessun albero comune dei percorsi. Approvata per delega, da rivedere | [0024](0024-gestore-dei-volumi.md) |
 | Programma iniziale | Riceve ogni risorsa dal kernel e avvia i gestori e la sessione; volume indicato nei parametri di avvio. Approvata per delega, da rivedere | [0025](0025-programma-iniziale.md) |
+| Servizi con dipendenze | Dipendenze dichiarate, che sono anche i soli servizi raggiungibili; avvio su richiesta con richieste in coda. Approvata per delega, da rivedere | [0026](0026-servizi-con-dipendenze.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata per delega, da rivedere | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
@@ -150,3 +151,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0023](0023-parti-dei-dischi.md) | Parti dei dischi | Approvata per delega, da rivedere |
 | [0024](0024-gestore-dei-volumi.md) | Gestore dei volumi | Approvata per delega, da rivedere |
 | [0025](0025-programma-iniziale.md) | Programma iniziale | Approvata per delega, da rivedere |
+| [0026](0026-servizi-con-dipendenze.md) | Servizi con dipendenze e avvio su richiesta | Approvata per delega, da rivedere |
