@@ -26,6 +26,7 @@ members = [
     "kernel/nova-scheduler",
     "kernel/nova-time",
     "kernel/nova-vtd",
+    "network/nova-net-stack",
     "services/nova-accounts",
     "services/nova-audit",
     "services/nova-audit-log",
@@ -100,6 +101,13 @@ opt-level = 3
 
 [profile.dev.package.poly1305]
 opt-level = 3
+
+# Occupa molta memoria senza ottimizzazioni.
+[profile.dev.package.smoltcp]
+opt-level = "s"
+
+[profile.dev.package.nova-net-stack]
+opt-level = "s"
 
 # Correzioni non ancora presenti nella versione pubblicata: vedere third_party/README.md.
 [patch.crates-io]

@@ -15,6 +15,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `userland/nova-rt`: libreria di base dei programmi;
 - `drivers/nova-block-client`: accesso ai dischi per i programmi;
 - `drivers/nova-ethernet`, `drivers/nova-ethernet-port` e `drivers/nova-ethernet-driver`: [schede di rete](../drivers/schede-di-rete.md);
+- `network/nova-net-stack`: [protocolli di rete](../network/protocolli.md);
 - `storage/nova-volume-manager`: trova le partizioni e avvia i servizi dei file;
 - `userland/nova-program`: ciò che un programma riceve da chi lo avvia e accesso ai file;
 - `userland/nova-test-program`: programma che tenta di violare l'isolamento;
@@ -125,7 +126,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `driver` | Il gestore dei dispositivi sceglie i driver, li controlla e sostituisce quelli interrotti o bloccati, con l'isolamento attivo |
 | `iommu` | Un dispositivo non raggiunge la memoria altrui; poi le stesse prove di `dispositivi` |
 | `disco` | Settori letti, scritti e conservati da un disco virtuale, anche con errori e in sola lettura. Al termine se ne controlla il contenuto |
-| `rete` | Pacchetti scambiati con un router simulato da QEMU, anche in eccesso e con client difettosi, senza contatti con la rete del computer |
+| `rete` | Pacchetti scambiati con un router simulato da QEMU, anche in eccesso e con client difettosi; indirizzo automatico e connessione TCP. Senza contatti con la rete del computer |
 | `file` | File e cartelle di un disco creato da Linux, con permessi, interruzioni e disco che scompare. Al termine li controlla Linux |
 | `volumi` | [Gestore dei volumi](../storage/volumi.md): partizioni aperte, chiuse, perse e ritrovate |
 | `sistema` | [Sistema completo](../services/avvio-del-sistema.md) con i servizi dichiarati sul disco e il [registro delle operazioni](../services/registro-delle-operazioni.md), che riparte dopo ogni interruzione |

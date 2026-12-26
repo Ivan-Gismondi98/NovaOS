@@ -1,0 +1,28 @@
+[package]
+name = "nova-net-stack"
+description = "Protocolli TCP/IP di NOVA OS, indipendenti dal sistema"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-ethernet = { path = "../../drivers/nova-ethernet" }
+smoltcp = { version = "0.14.0", default-features = false, features = [
+    "alloc",
+    "auto-icmp-echo-reply",
+    "dns-max-server-count-3",
+    "iface-max-addr-count-4",
+    "iface-max-route-count-4",
+    "iface-neighbor-cache-count-32",
+    "medium-ethernet",
+    "proto-ipv4-fragmentation",
+    "socket-dhcpv4",
+    "socket-tcp",
+    "socket-tcp-reno",
+    "socket-udp",
+] }
+
+[lints]
+workspace = true
