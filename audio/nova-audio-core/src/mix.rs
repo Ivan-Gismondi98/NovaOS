@@ -1,15 +1,17 @@
 //! Unione dei suoni. Usa solo numeri interi, perché i programmi non hanno registri per quelli con la
 //! virgola.
 
-use nova_audio_protocol::Volume;
-use nova_sound::{CHANNELS, PERIOD, Period, SILENCE};
+use nova_audio_protocol::{Tone, Volume};
+use nova_sound::{CHANNELS, PERIOD, Period};
+
+use crate::effects::{Equalizer, Limiter, Wide};
 
 /// Moltiplicatore di un suono, tra 0 e 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Gain(u32);
 
 /// Valore che corrisponde a 1.
-const ONE: u32 = 1 << 16;
+pub(crate) const ONE: u32 = 1 << 16;
 
 impl Gain {
     pub const FULL: Self = Self(ONE);
@@ -55,7 +57,7 @@ impl Fade {
 
 /// Somma di più suoni per un periodo.
 pub struct Mix {
-    sums: [[i32; CHANNELS]; PERIOD],
+    sums: Wide,
 }
 
 impl Default for Mix {
@@ -77,29 +79,41 @@ impl Mix {
         }
     }
 
-    /// Risultato. Ciò che supera il massimo di un campione si ferma al massimo.
+    /// Risultato, con il volume, i toni e il limite di tutto il computer.
     #[must_use]
-    pub fn finish(&self, fade: Fade) -> Period {
-        let mut period = SILENCE;
-        for (index, (frame, sums)) in period.iter_mut().zip(&self.sums).enumerate() {
+    pub fn finish(mut self, fade: Fade, tone: Tone, master: &mut Master) -> Period {
+        for (index, sums) in self.sums.iter_mut().enumerate() {
             let gain = fade.at(index);
-            for (sample, sum) in frame.iter_mut().zip(sums) {
-                let value = i64::from(*sum) * gain / i64::from(ONE);
-                *sample = value.clamp(i16::MIN.into(), i16::MAX.into()) as i16;
+            for sum in sums {
+                *sum = (i64::from(*sum) * gain / i64::from(ONE)) as i32;
             }
         }
-        period
+        master.equalizer.apply(&mut self.sums, tone);
+        master.limiter.apply(&self.sums)
     }
+}
+
+/// Effetti su tutto il suono, che continuano da un periodo al successivo.
+#[derive(Default)]
+pub struct Master {
+    equalizer: Equalizer,
+    limiter: Limiter,
 }
 
 #[cfg(test)]
 mod tests {
+    use nova_sound::SILENCE;
+
     use super::*;
 
     const STEADY: Fade = Fade {
         from: Gain::FULL,
         to: Gain::FULL,
     };
+
+    fn finish(mix: Mix, fade: Fade) -> Period {
+        mix.finish(fade, Tone::FLAT, &mut Master::default())
+    }
 
     fn gain(level: u8) -> Gain {
         Volume::new(level, false).unwrap().into()
@@ -117,34 +131,37 @@ mod tests {
         assert_eq!(gain(Volume::MAX), Gain::FULL);
         let mut mix = Mix::default();
         mix.add(&period(3), STEADY);
-        assert_eq!(mix.finish(STEADY), period(3));
-        assert_eq!(Mix::default().finish(STEADY), SILENCE);
+        assert_eq!(finish(mix, STEADY), period(3));
+        assert_eq!(finish(Mix::default(), STEADY), SILENCE);
     }
 
     #[test]
     fn sounds_add_up_within_the_limits_of_a_sample() {
+        let quiet = |seed| period(seed).map(|frame| frame.map(|sample| sample / 5));
         let mut mix = Mix::default();
         for seed in 0..5 {
-            mix.add(&period(seed), STEADY);
+            mix.add(&quiet(seed), STEADY);
         }
-        let result = mix.finish(STEADY);
+        let result = finish(mix, STEADY);
         for (index, frame) in result.iter().enumerate() {
             for (channel, sample) in frame.iter().enumerate() {
                 let sum: i32 = (0..5)
-                    .map(|seed| i32::from(period(seed)[index][channel]))
+                    .map(|seed| i32::from(quiet(seed)[index][channel]))
                     .sum();
-                assert_eq!(i32::from(*sample), sum.clamp(-32768, 32767));
+                assert_eq!(i32::from(*sample), sum);
             }
         }
-        // Un picco che il volume generale riporta nei limiti non viene tagliato.
+        // Il volume generale vale prima del limite.
         let loud = [[30_000, -30_000]; PERIOD];
-        let mut mix = Mix::default();
-        for _ in 0..4 {
-            mix.add(&loud, STEADY);
-        }
         let quarter = Gain(ONE / 4);
-        assert_eq!(mix.finish(Fade::new(quarter, quarter)), loud);
-        assert_eq!(mix.finish(STEADY), [[32767, -32768]; PERIOD]);
+        for (gain, last) in [(quarter, 30_000), (Gain::FULL, 32_767)] {
+            let mut mix = Mix::default();
+            for _ in 0..4 {
+                mix.add(&loud, STEADY);
+            }
+            let result = finish(mix, Fade::new(gain, gain));
+            assert!(result[PERIOD - 1][0].abs_diff(last) <= 1);
+        }
     }
 
     #[test]
@@ -165,7 +182,7 @@ mod tests {
         for (from, to) in [(Gain::FULL, Gain(0)), (Gain(0), Gain::FULL)] {
             let mut mix = Mix::default();
             mix.add(&flat, Fade::new(from, to));
-            let result = mix.finish(STEADY);
+            let result = finish(mix, STEADY);
             let last = if to == Gain::FULL { 10_000 } else { 0 };
             assert_eq!(result[PERIOD - 1], [last, -last]);
             let mut previous = if to == Gain::FULL { 0 } else { 10_000 };

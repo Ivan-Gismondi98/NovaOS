@@ -2,7 +2,9 @@
 
 use core::time::Duration;
 
-use nova_audio_client::{Access, Audio, Error, Playback, Recording, Refusal, Volume, WHOLE};
+use nova_audio_client::{
+    Access, Audio, Error, Playback, Position, Recording, Refusal, Tone, Volume, WHOLE,
+};
 use nova_audio_protocol::{PROTOCOL, reply};
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Event, Message};
@@ -28,6 +30,9 @@ const IDLE: Duration = Duration::from_millis(1200);
 const TOGETHER: u32 = 4;
 /// Brano a cui è stato tolto il volume, con i canali scambiati: così non somiglia a parti degli altri.
 const MUTED: u32 = 200;
+
+/// Brano spostato a destra e con i toni cambiati, con i suoi periodi.
+const ALTERED: (u32, u32) = (201, 40);
 
 const PLAY: Access = Access {
     can_play: true,
@@ -58,6 +63,27 @@ fn volume(level: u8, is_muted: bool) -> Volume {
         Some(volume) => volume,
         None => panic!("volume non valido"),
     }
+}
+
+/// Un brano da destra, con i toni cambiati. Poi tutto torna come prima.
+fn play_altered(audio: &Audio, app: &Audio, number: u32) {
+    let (Some(position), Some(tone)) = (Position::new(60), Tone::new(3, -12)) else {
+        panic!("effetti non validi");
+    };
+    done(audio.set_tone(tone));
+    done(audio.set_position(number, position));
+    let mut port = done(app.play());
+    let (piece, count) = ALTERED;
+    for number in 0..count {
+        let period = period(piece, number).map(|frame| frame.map(|sample| sample / 4));
+        done(port.write(&period, Some(TIMEOUT)));
+    }
+    done(port.drain(Some(TIMEOUT)));
+    done(audio.set_position(number, Position::CENTER));
+    done(audio.set_tone(Tone::FLAT));
+    // Il primo periodo dopo una modifica è ancora diverso.
+    done(port.write(&SILENCE, Some(TIMEOUT)));
+    done(port.drain(Some(TIMEOUT)));
 }
 
 /// Riproduce un brano fino alla fine.
@@ -94,6 +120,9 @@ pub(super) fn check_playback(session: &Session, program: &Program) {
     ok(nova_rt::sleep(IDLE));
     play(&helper, 6, PIECES[6]);
     let _ = nova_rt::log("Volumi provati");
+    done(audio.set_volume(number, Volume::FULL));
+    play_altered(&audio, &helper, number);
+    let _ = nova_rt::log("Effetti provati");
 
     check_limits(&audio, &app, number);
     misbehave(&app);
@@ -184,11 +213,13 @@ fn check_limits(audio: &Audio, app: &Audio, number: u32) {
         Refusal::Denied
     ));
     assert!(is_refused(app.status(WHOLE), Refusal::Denied));
+    assert!(is_refused(app.set_tone(Tone::FLAT), Refusal::Denied));
     // Sé stesso, chi lo ha creato e chi non esiste.
     for target in [number, 1, u32::MAX] {
         for result in [
             app.set_volume(target, Volume::FULL),
             app.set_access(target, Access::ALL),
+            app.set_position(target, Position::CENTER),
             app.status(target).map(drop),
         ] {
             assert!(is_refused(result, Refusal::NotFound), "controllo abusivo");
