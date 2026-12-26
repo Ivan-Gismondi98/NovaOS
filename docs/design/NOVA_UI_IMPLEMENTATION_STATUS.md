@@ -92,13 +92,11 @@ Una corrispondenza pixel per pixel non è un obiettivo: le tre immagini divergon
 
 Con l'approvazione del piano sono approvate le voci da G-01 a G-06. G-07, l'aspetto degli sfondi e le tinte dei temi scuri sono stati confermati il 26 dicembre 2026.
 
-## 6. Prove da fare su GhismoPC
+## 6. Prove su GhismoPC
 
-Da eseguire in Ubuntu 24.04 (WSL), dalla cartella `graphics/`:
+Il 26 dicembre 2026, in WSL, sono riusciti i test con le immagini di riferimento e sono stati misurati i [tempi di disegno](NOVA_GRAPHICS_LIBRARIES.md#su-ghismopc).
 
-1. `cargo test --workspace`: le immagini di riferimento devono coincidere anche su un altro processore.
-2. `cargo run --release -p nova-ui-prototype -- misure`: tempi su un computer reale, da aggiungere al confronto.
-3. `cargo run --release -p nova-ui-prototype -- immagini <cartella>`: esame a schermo intero, su un monitor vero, di leggibilità e sfondi.
+Resta l'esame a schermo intero, su un monitor vero, di leggibilità e sfondi. Dalla cartella `graphics/`: `cargo run --release -p nova-ui-prototype -- immagini <cartella>`.
 
 ## 7. Rischi
 

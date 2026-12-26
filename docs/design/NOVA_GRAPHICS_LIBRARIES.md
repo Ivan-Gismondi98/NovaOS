@@ -57,6 +57,18 @@ Con il gruppo A il vetro resta fluido a 1920×1080 anche mentre si sposta una fi
 
 La sfocatura è stata accelerata in due modi: somma per righe intere e quadrati di 8 pixel per gli sfocati più ampi. A 1920×1080 è passata da 12,7 a 6,6 ms, in 4K da 52 a 14 ms.
 
+### Su GhismoPC
+
+Spostamento di una finestra con il gruppo A, in WSL, nei tre temi. Millisecondi; il limite per 60 immagini al secondo è 16,7.
+
+| Schermo e materiale | Mediana | 95° percentile |
+|---|---|---|
+| 1920×1080, vetro | 4,9-6,4 | Non riportato |
+| 3840×2160, vetro | 15,1-18,0 | 16,4-20,6 |
+| 3840×2160, solido | 8,3-8,8 | 9,4-10,0 |
+
+In 4K il vetro è al limite: durante il movimento serve il materiale solido. Sono tempi di disegno, perché il prototipo non apre finestre e la fluidità a schermo non è stata osservata. Tutti i 41 test sono riusciti e le immagini di riferimento coincidono. Il comando `misure` prova solo Cosmic: gli altri temi sono stati misurati con una modifica temporanea.
+
 ## Integrazione
 
 | Aspetto | A: `vello_cpu`, `parley` | B: `tiny-skia`, `cosmic-text` |
@@ -84,7 +96,7 @@ Il prototipo mantiene anche il gruppo B finché la condizione 2 non è verificat
 
 ## Limiti delle prove
 
-- Eseguite in un container Linux, non su GhismoPC né su NOVA OS.
+- Eseguite in un container Linux e in WSL su GhismoPC, non su NOVA OS.
 - Un solo thread; le versioni a più thread non sono state provate.
 - Testi solo in caratteri latini: arabo, cinese, emoji e disposizione da destra a sinistra restano da verificare.
 - Memoria usata e consumo di energia non misurati.
