@@ -98,6 +98,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "disco" => check_disks(info),
         "rete" => check_network(info),
         "audio" => check_sound(info),
+        "schermo-avvio" => check_firmware_screen(info),
         "schermo" => check_screens(info),
         "file" => check_files(info, Behavior::UseFiles),
         "std" => check_files(info, Behavior::UsePrograms),
@@ -1642,6 +1643,61 @@ fn check_screens(info: &BootInfo<'_>) {
     }
     .start();
     expect_success(&test, "schermi");
+    drop((near, test));
+    expect_no_objects();
+}
+
+/// Lo schermo del firmware usato tramite il gestore dei dispositivi. A ogni messaggio del programma il
+/// kernel rilegge la memoria video.
+fn check_firmware_screen(info: &BootInfo<'_>) {
+    const DISPLAY: u8 = 3;
+    let Ok(Some(screen)) = info.framebuffer() else {
+        panic!("schermo assente");
+    };
+    let mut devices = device::all().into_iter();
+    let Some(card) = devices.find(|device| device.function.class == DISPLAY) else {
+        panic!("scheda grafica assente");
+    };
+    let [manager, driver] =
+        ["dispositivi", "driver-schermo-avvio"].map(|name| program_object(info, name));
+    let [near, far] = endpoints();
+    send(&near, 0, &[], [manager, driver, Object::Device(card)]);
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 32 * PROCESS_PAGES,
+        ..Setup::new(module(info, "programma"), Behavior::UseFirmwareScreen, 0)
+    }
+    .start();
+    loop {
+        match near.receive(16, 0) {
+            Received::Message(message) => {
+                let (words, _) = message.data().as_chunks();
+                let [image, width, height, zone] =
+                    [0, 1, 2, 3].map(|index| u32::from_le_bytes(words[index]));
+                // Gli stessi valori sono in userland/nova-test-program, `screen.rs`.
+                let expected = |x: u32, y: u32| {
+                    if x >= width || y >= height {
+                        return 0;
+                    }
+                    let is_zone = (100..400).contains(&x) && (50..250).contains(&y);
+                    let image = if is_zone { zone } else { image };
+                    let value = x.wrapping_mul(0x01_0203) ^ y.wrapping_mul(0x03_0501);
+                    value.wrapping_add(image.wrapping_mul(0x12_3457))
+                };
+                let wrong = boot_screen::compare(&screen, expected);
+                assert!(
+                    matches!(wrong, Ok(0)),
+                    "immagine {image}: punti errati {wrong:?}"
+                );
+                send(&near, 0, &[], []);
+            }
+            Received::Closed => break,
+            _ => {
+                let _ = time::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+    expect_success(&test, "schermo del firmware");
     drop((near, test));
     expect_no_objects();
 }

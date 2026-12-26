@@ -299,6 +299,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     let port = |index| format!("pcie-root-port,id=port{index},chassis={}", index + 1);
     match devices {
         Devices::None | Devices::Network | Devices::Sound => {}
+        Devices::FirmwareScreen => add("-device", "VGA".into()),
         Devices::Screens => {
             add("-device", port(0));
             add(

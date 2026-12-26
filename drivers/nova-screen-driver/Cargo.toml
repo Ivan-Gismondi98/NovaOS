@@ -21,6 +21,7 @@ bench = false
 nova-driver = { path = "../nova-driver" }
 nova-driver-manifest = { path = "../nova-driver-manifest" }
 nova-screen = { path = "../nova-screen" }
+nova-screen-server = { path = "../nova-screen-server" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-virtio = { path = "../nova-virtio" }
 

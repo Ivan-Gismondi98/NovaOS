@@ -1,10 +1,11 @@
 //! Disegna la schermata di avvio nella memoria video, se il loader ne ha fornita una.
 
 use core::ptr;
+use core::sync::atomic::{Ordering, fence};
 
 use nova_boot_protocol::{BootInfo, Framebuffer};
 use nova_boot_screen::BootScreen;
-use nova_hal::PAGE_SIZE;
+use nova_hal::{Cache, PAGE_SIZE};
 
 use crate::memory::{self, MemoryError};
 
@@ -21,15 +22,25 @@ pub(crate) fn show(info: &BootInfo<'_>) {
                 // SAFETY: `each_pixel` fornisce solo indirizzi allineati dentro alla mappatura.
                 unsafe { pixel.write_volatile(image.pixel(x, y)) }
             });
+            // Le scritture possono essere ancora in attesa nel processore.
+            fence(Ordering::SeqCst);
             println!("Schermata di avvio mostrata");
         }
         Err(error) => println!("Schermata di avvio assente: {error:?}"),
     }
 }
 
-/// Rilegge la memoria video e conta i pixel diversi da quelli attesi.
+/// Rilegge la memoria video e conta i pixel diversi da quelli della schermata di avvio.
 pub(crate) fn wrong_pixels(screen: &Framebuffer) -> Result<usize, MemoryError> {
     let image = BootScreen::new(screen);
+    compare(screen, |x, y| image.pixel(x, y))
+}
+
+/// Rilegge la memoria video e conta i pixel diversi da `expected`. Serve alle prove.
+pub(crate) fn compare(
+    screen: &Framebuffer,
+    expected: impl Fn(u32, u32) -> u32,
+) -> Result<usize, MemoryError> {
     let used = [screen.red, screen.green, screen.blue]
         .into_iter()
         .fold(0, |bits, color| {
@@ -40,7 +51,7 @@ pub(crate) fn wrong_pixels(screen: &Framebuffer) -> Result<usize, MemoryError> {
         // SAFETY: come in `show`.
         let found = unsafe { pixel.read_volatile() };
         // I bit che non appartengono a un colore possono avere qualunque valore.
-        wrong += usize::from(found & used != image.pixel(x, y));
+        wrong += usize::from(found & used != expected(x, y) & used);
     });
     Ok(wrong)
 }
@@ -67,7 +78,8 @@ fn map(screen: &Framebuffer) -> Result<Video, MemoryError> {
     let start = screen.range.start();
     let first_page = start & !(PAGE_SIZE - 1);
     let length = (screen.range.end() - first_page).next_multiple_of(PAGE_SIZE);
-    let address = memory::map_device(first_page, length)? + (start - first_page);
+    let address =
+        memory::map_outside(first_page, length, Cache::WriteCombining)? + (start - first_page);
     Ok(Video {
         start: ptr::with_exposed_provenance_mut(address as usize),
         width: screen.width,

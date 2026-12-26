@@ -11,8 +11,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod colors;
 mod edid;
 
+pub use colors::{Bits, Colors};
 pub use edid::Edid;
 
 /// Protocollo delle richieste; i 16 bit bassi sono la versione.

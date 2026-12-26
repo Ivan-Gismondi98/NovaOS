@@ -8,7 +8,7 @@ use core::time::Duration;
 
 use nova_rt::Rights;
 use nova_rt::device::Device;
-use nova_rt::ipc::{Event, wait};
+use nova_rt::ipc::{Channel, Event, Message, wait};
 use nova_rt::memory::{Mapping, SharedMemory};
 use nova_rt::process::Program;
 use nova_screen::{Area, CURSOR_LENGTH, CURSOR_SIDE, Description, MAX_SIDE, PIXEL, Size};
@@ -284,4 +284,102 @@ fn show_two(card: &Card, changes: &Event) {
     done(card.move_cursor(1, 50, 60));
     let _ = nova_rt::log("Secondo schermo mostrato");
     expect_change(card, changes, 1, size(700, 500));
+}
+
+/// Lo schermo del firmware: una sola dimensione, nessun puntatore.
+pub(crate) fn use_firmware_screen(handle: u64) {
+    use nova_boot_screen_driver::MANIFEST;
+
+    let kernel = channel(handle);
+    let received = ok(kernel.receive(&mut [], None));
+    let [Some(manager), Some(driver), Some(device), None] = received.handles else {
+        panic!("risorse assenti");
+    };
+    let (manager, driver) = (Program(manager), Program(driver));
+    let device = Device(device);
+    let start = || {
+        let session = Session::start(&manager, &device);
+        session.add_driver(&MANIFEST, &driver, [0; 2]);
+        session
+    };
+    let session = start();
+    let card = Card::new(session.connect(MANIFEST.name));
+    let found = done(card.describe(0));
+    assert!(
+        found.screens == 1 && found.is_connected() && !found.has_cursor,
+        "descrizione errata"
+    );
+    let full = size(found.width, found.height);
+    refused(card.describe(1));
+    let _changes = done(card.open());
+    let canvas = Canvas::new(full);
+    canvas.draw(1);
+    done(card.attach(0, full, &canvas.memory));
+    canvas.draw(2);
+    expect_screen(&kernel, 1, full, 1);
+    done(card.show(0, AREA));
+    expect_screen(&kernel, 1, full, 2);
+    let _ = nova_rt::log("Schermo del firmware aggiornato");
+
+    // Un'immagine più piccola lascia il resto nero; di una più grande si vede solo l'inizio.
+    let small = Canvas::new(size(500, 300));
+    small.draw(3);
+    done(card.attach(0, small.size, &small.memory));
+    expect_screen(&kernel, 3, small.size, 3);
+    let large = Canvas::new(size(full.width + 100, full.height + 50));
+    large.draw(4);
+    done(card.attach(0, large.size, &large.memory));
+    expect_screen(&kernel, 4, full, 4);
+    let outside = Area {
+        x: full.width + 10,
+        y: full.height + 10,
+        width: 20,
+        height: 20,
+    };
+    done(card.show(0, outside));
+    done(card.show(0, large.whole()));
+
+    refused(card.show(
+        0,
+        Area {
+            x: large.size.width,
+            ..AREA
+        },
+    ));
+    refused(card.show(1, AREA));
+    refused(card.attach(0, full, &small.memory));
+    refused(card.attach(1, full, &large.memory));
+    refused(card.move_cursor(0, 1, 1));
+    refused(card.set_cursor(&large.memory, 0, 0));
+    refused(card.hide_cursor());
+    expect_screen(&kernel, 4, full, 4);
+    done(card.detach(0));
+    expect_screen(&kernel, 0, size(0, 0), 0);
+
+    // La scheda non viene ripristinata, quindi un nuovo driver ritrova lo schermo.
+    done(card.attach(0, full, &canvas.memory));
+    session.close(&device);
+    expect_screen(&kernel, 2, full, 2);
+    let session = start();
+    let card = Card::new(session.connect(MANIFEST.name));
+    done(card.open());
+    canvas.draw(5);
+    done(card.attach(0, full, &canvas.memory));
+    expect_screen(&kernel, 5, full, 5);
+    drop(card);
+    session.close(&device);
+    expect_screen(&kernel, 0, size(0, 0), 0);
+    let _ = nova_rt::log("Driver dello schermo del firmware sostituito");
+}
+
+/// Il kernel rilegge la memoria video: un'immagine di queste dimensioni, con un'altra in [`AREA`], e nero
+/// altrove.
+fn expect_screen(kernel: &Channel, image: u32, size: Size, zone: u32) {
+    let data = [image, size.width, size.height, zone].map(u32::to_le_bytes);
+    let mut message = Message {
+        data: data.as_flattened(),
+        ..Message::default()
+    };
+    ok(kernel.send(&mut message, None));
+    ok(kernel.receive(&mut [], Some(TIMEOUT)));
 }

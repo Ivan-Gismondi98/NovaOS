@@ -13,10 +13,9 @@ use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture};
 use nova_rt::device::Control;
 use nova_rt::ipc::{Event, Handle};
 use nova_rt::memory::SharedMemory;
-use nova_rt::{CONTIGUOUS_MEMORY, CallError, MEMORY_BLOCK, Rights};
-use nova_screen::{
-    Area, CURSOR_LENGTH, CURSOR_SIDE, Description, MAX_SCREENS, PROTOCOL, Request, Size, reply,
-};
+use nova_rt::{CONTIGUOUS_MEMORY, CallError, MEMORY_BLOCK};
+use nova_screen::{Area, CURSOR_LENGTH, CURSOR_SIDE, Description, MAX_SCREENS, PROTOCOL, Size};
+use nova_screen_server::{Card, Owner};
 use nova_virtio::{FIRST_DEVICE, Registers, VENDOR, kind};
 
 use crate::device::{Block, Device, Format, MAX_BLOCKS};
@@ -65,17 +64,20 @@ const _: () = assert!(
 );
 
 pub struct ScreenDriver {
+    card: VirtioCard,
+    owner: Owner,
+    changes: Event,
+    is_changed: bool,
+}
+
+struct VirtioCard {
     device: Device,
     registers: Registers,
     has_edid: bool,
     count: usize,
     descriptions: [Description; MAX_SCREENS],
-    changes: Event,
-    is_changed: bool,
     images: [Option<Image>; MAX_SCREENS],
     cursor: Cursor,
-    /// Client che possiede gli schermi e suo evento.
-    owner: Option<(usize, Event)>,
     control: Control,
 }
 
@@ -122,14 +124,12 @@ impl Driver for ScreenDriver {
         let has_edid = accepted & EDID != 0;
         let count = (registers.read::<u32>(SCREENS) as usize).min(MAX_SCREENS);
         let descriptions = device.describe(count, has_edid)?;
-        Ok(Self {
+        let card = VirtioCard {
             device,
             registers,
             has_edid,
             count,
             descriptions,
-            changes,
-            is_changed: false,
             images: [const { None }; MAX_SCREENS],
             cursor: Cursor {
                 // SAFETY: la memoria resta accessibile fino alla fine del programma e solo questo valore
@@ -138,8 +138,13 @@ impl Driver for ScreenDriver {
                 spot: None,
                 position: None,
             },
-            owner: None,
             control,
+        };
+        Ok(Self {
+            card,
+            owner: Owner::default(),
+            changes,
+            is_changed: false,
         })
     }
 
@@ -148,62 +153,11 @@ impl Driver for ScreenDriver {
         request: nova_driver::Request,
         buffer: &mut [u8; MAX_MESSAGE],
     ) -> Result<Reply, Error> {
-        let client = request.client;
-        let decoded = Request::decode(request.kind, &buffer[..request.length]);
-        if let Some(Request::Describe(screen)) = decoded {
-            let Some(description) = self.descriptions[..self.count].get(screen as usize) else {
-                return Ok(Reply::new(reply::REFUSED));
-            };
-            buffer[..Description::LENGTH].copy_from_slice(&description.encode());
-            return Ok(Reply {
-                length: Description::LENGTH,
-                ..Reply::new(reply::DESCRIPTION)
-            });
-        }
-        if self
-            .owner
-            .as_ref()
-            .is_some_and(|(owner, _)| *owner != client)
-        {
-            return Ok(Reply::new(reply::BUSY));
-        }
-        if decoded == Some(Request::Open) {
-            return Ok(self.open(client));
-        }
-        let (Some(request), Some(_), [memory, ..]) = (decoded, &self.owner, request.handles) else {
-            return Ok(Reply::new(reply::REFUSED));
-        };
-        let memory = memory.map(SharedMemory);
-        let is_done = match (request, memory) {
-            (Request::Attach { screen, size }, Some(memory)) => {
-                self.attach(screen, size, &memory)?
-            }
-            (Request::Detach(screen), None) => self.detach(screen)?,
-            (Request::Show { screen, area }, None) => self.show(screen, area)?,
-            (Request::SetCursor { x, y }, Some(memory)) => self.set_cursor([x, y], &memory)?,
-            (Request::MoveCursor { screen, x, y }, None) => self.move_cursor([screen, x, y])?,
-            (Request::HideCursor, None) => {
-                self.hide_cursor()?;
-                true
-            }
-            _ => false,
-        };
-        Ok(Reply::new(if is_done {
-            reply::DONE
-        } else {
-            reply::REFUSED
-        }))
+        self.owner.handle(&mut self.card, request, buffer)
     }
 
     fn disconnect(&mut self, client: usize) -> Result<(), Error> {
-        if self.owner.take_if(|(owner, _)| *owner == client).is_some() {
-            self.hide_cursor()?;
-            self.cursor.spot = None;
-            for screen in 0..MAX_SCREENS as u32 {
-                self.detach(screen)?;
-            }
-        }
-        Ok(())
+        self.owner.disconnect(&mut self.card, client)
     }
 
     fn events(&self) -> impl Iterator<Item = &Handle> {
@@ -217,38 +171,23 @@ impl Driver for ScreenDriver {
     fn update(&mut self) -> Result<(), Error> {
         const SCREENS_CHANGED: u32 = 1;
         if !core::mem::take(&mut self.is_changed)
-            || self.registers.read::<u32>(CHANGES) & SCREENS_CHANGED == 0
+            || self.card.registers.read::<u32>(CHANGES) & SCREENS_CHANGED == 0
         {
             return Ok(());
         }
         // Prima si azzera: un cambiamento durante la lettura provoca un altro avviso.
-        self.registers.write(CLEAR_CHANGES, SCREENS_CHANGED);
-        self.descriptions = self.device.describe(self.count, self.has_edid)?;
-        if let Some((_, event)) = &self.owner {
-            event.signal()?;
-        }
-        Ok(())
+        let card = &mut self.card;
+        card.registers.write(CLEAR_CHANGES, SCREENS_CHANGED);
+        card.descriptions = card.device.describe(card.count, card.has_edid)?;
+        Ok(self.owner.notify()?)
     }
 }
 
-impl ScreenDriver {
-    /// Una nuova richiesta dello stesso client gli restituisce un nuovo evento, e il precedente non serve più.
-    fn open(&mut self, client: usize) -> Reply {
-        let event = Event::new().and_then(|event| {
-            let copy = event.0.duplicate(Rights::WAIT | Rights::TRANSFER)?;
-            Ok((event, copy))
-        });
-        let Ok((event, copy)) = event else {
-            return Reply::new(reply::REFUSED);
-        };
-        self.owner = Some((client, event));
-        Reply {
-            handles: [Some(copy), None, None, None],
-            ..Reply::new(reply::OPENED)
-        }
+impl Card for VirtioCard {
+    fn screens(&self) -> &[Description] {
+        &self.descriptions[..self.count]
     }
 
-    /// Restituisce `false` se la richiesta va rifiutata, come le funzioni successive.
     fn attach(&mut self, screen: u32, size: Size, memory: &SharedMemory) -> Result<bool, Error> {
         let index = screen as usize;
         let (Some(length), true) = (size.length(), index < self.count) else {
@@ -295,14 +234,9 @@ impl ScreenDriver {
         self.device.select(screen, Some((number, size)))?;
         self.device.update(number, whole)?;
         if let Some(old) = old {
-            self.release(&old)?;
+            self.forget(&old)?;
         }
         Ok(true)
-    }
-
-    fn release(&mut self, image: &Image) -> Result<(), Error> {
-        self.device.delete(image.number)?;
-        Ok(self.control.detach(image.address)?)
     }
 
     fn detach(&mut self, screen: u32) -> Result<bool, Error> {
@@ -318,12 +252,8 @@ impl ScreenDriver {
             self.hide_cursor()?;
         }
         self.device.select(screen, None)?;
-        self.release(&image)?;
+        self.forget(&image)?;
         Ok(true)
-    }
-
-    fn image(&self, screen: u32) -> Option<&Image> {
-        self.images.get(screen as usize)?.as_ref()
     }
 
     fn show(&mut self, screen: u32, area: Area) -> Result<bool, Error> {
@@ -385,11 +315,32 @@ impl ScreenDriver {
         Ok(true)
     }
 
-    fn hide_cursor(&mut self) -> Result<(), Error> {
+    fn hide_cursor(&mut self) -> Result<bool, Error> {
         if let Some(position) = self.cursor.position.take() {
             self.device.set_cursor(position, 0, [0; 2])?;
         }
+        Ok(true)
+    }
+
+    fn release(&mut self) -> Result<(), Error> {
+        self.hide_cursor()?;
+        self.cursor.spot = None;
+        for screen in 0..MAX_SCREENS as u32 {
+            self.detach(screen)?;
+        }
         Ok(())
+    }
+}
+
+impl VirtioCard {
+    fn image(&self, screen: u32) -> Option<&Image> {
+        self.images.get(screen as usize)?.as_ref()
+    }
+
+    /// Elimina un'immagine che nessuno schermo mostra più.
+    fn forget(&mut self, image: &Image) -> Result<(), Error> {
+        self.device.delete(image.number)?;
+        Ok(self.control.detach(image.address)?)
     }
 }
 

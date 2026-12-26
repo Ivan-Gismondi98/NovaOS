@@ -149,6 +149,64 @@ pub enum Call {
     /// [`Call::AttachMemory`]. Vale fino al successivo multiplo di [`MEMORY_BLOCK`] byte dall'inizio
     /// della memoria. Argomenti: handle dell'uso, indirizzo per il dispositivo del primo byte e posizione.
     GetMemoryAddress = 38,
+    /// Rende accessibile l'immagine lasciata sullo schermo dal firmware e ne restituisce l'indirizzo.
+    /// Funziona finché nessuno ha ripristinato la scheda. L'errore è [`CallError::Unavailable`] se il
+    /// dispositivo non ha quell'immagine. Argomenti: handle dell'uso e indirizzo a cui scrivere un
+    /// [`ScreenMode`].
+    MapScreen = 39,
+}
+
+/// Forma dell'immagine di [`Call::MapScreen`]. Ogni punto occupa 32 bit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScreenMode {
+    pub width: u32,
+    pub height: u32,
+    /// Byte tra l'inizio di una riga e la successiva.
+    pub pitch: u32,
+    /// Bit di rosso, verde e blu, e posizione del primo.
+    pub colors: [ColorBits; 3],
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ColorBits {
+    pub size: u8,
+    pub shift: u8,
+}
+
+impl ScreenMode {
+    pub const LENGTH: usize = 18;
+
+    #[must_use]
+    pub fn encode(&self) -> [u8; Self::LENGTH] {
+        let mut data = [0; Self::LENGTH];
+        let (sides, colors) = data.split_at_mut(12);
+        let numbers = [self.width, self.height, self.pitch].map(u32::to_le_bytes);
+        sides.copy_from_slice(numbers.as_flattened());
+        let numbers = self.colors.map(|color| [color.size, color.shift]);
+        colors.copy_from_slice(numbers.as_flattened());
+        data
+    }
+
+    #[must_use]
+    pub fn decode(data: &[u8; Self::LENGTH]) -> Self {
+        let number = |start| {
+            u32::from_le_bytes([
+                data[start],
+                data[start + 1],
+                data[start + 2],
+                data[start + 3],
+            ])
+        };
+        Self {
+            width: number(0),
+            height: number(4),
+            pitch: number(8),
+            colors: [12, 14, 16].map(|start| ColorBits {
+                size: data[start],
+                shift: data[start + 1],
+            }),
+        }
+    }
 }
 
 /// Dimensione massima della memoria condivisa: tre immagini 4K.
@@ -191,6 +249,7 @@ impl Call {
             Self::AttachMemory,
             Self::DetachMemory,
             Self::GetMemoryAddress,
+            Self::MapScreen,
             Self::CreateThread,
             Self::ExitThread,
             Self::WaitAddress,
@@ -288,11 +347,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn screen_modes_survive_the_round_trip() {
+        let mode = ScreenMode {
+            width: 3840,
+            height: 2160,
+            pitch: 16_384,
+            colors: [(10, 20), (10, 10), (9, 1)].map(|(size, shift)| ColorBits { size, shift }),
+        };
+        assert_eq!(ScreenMode::decode(&mode.encode()), mode);
+    }
+
+    #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..39 {
+        for number in 0..40 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(39), None);
+        assert_eq!(Call::from_number(40), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

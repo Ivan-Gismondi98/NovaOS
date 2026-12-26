@@ -1,6 +1,13 @@
 # Schermi
 
-Una scheda grafica porta immagini su uno o più schermi. Chi la usa parla sempre lo stesso protocollo, `drivers/nova-screen`, qualunque sia il driver. Oggi ne esiste uno, `drivers/nova-screen-driver`, per la scheda virtuale VirtIO di QEMU. I programmi usano `drivers/nova-screen-client`. Le scelte e i motivi sono nella decisione [0055](../decisions/0055-schermi.md).
+Una scheda grafica porta immagini su uno o più schermi. Chi la usa parla sempre lo stesso protocollo, `drivers/nova-screen`, qualunque sia il driver. I driver oggi sono due:
+
+| Driver | Uso |
+|---|---|
+| `drivers/nova-screen-driver` | Scheda virtuale VirtIO di QEMU |
+| `drivers/nova-boot-screen-driver` | Riserva: lo schermo preparato dal firmware, per le schede senza un driver proprio |
+
+La parte comune dei driver è in `drivers/nova-screen-server`; i programmi usano `drivers/nova-screen-client`. Le scelte e i motivi sono nelle decisioni [0055](../decisions/0055-schermi.md) e [0056](../decisions/0056-schermo-del-firmware.md).
 
 Il driver non disegna e non conosce le finestre: spettano al servizio grafico, che è l'unico a raggiungerlo. Un'applicazione non deve mai ricevere questo canale. Nessuna scheda fisica è supportata.
 
@@ -23,6 +30,17 @@ Il driver non disegna e non conosce le finestre: spettano al servizio grafico, c
 
 **Un solo proprietario.** Gli altri client ricevono `BUSY` e possono solo leggere le descrizioni. Quando il canale si chiude gli schermi si spengono e tornano liberi, poco dopo.
 
+## Schermo del firmware
+
+Se nessun driver riconosce il modello della scheda, il gestore dei dispositivi avvia quello di riserva. Copia le immagini in quella lasciata dal firmware, senza toccare la scheda.
+
+- Dimensione e frequenza sono quelle scelte all'avvio e non cambiano; la frequenza non si conosce.
+- Il puntatore va disegnato nell'immagine: `has_cursor` è falso.
+- C'è un solo schermo. Di un'immagine più grande si vede l'inizio; attorno a una più piccola resta il nero.
+- Ogni zona viene copiata dal processore: costa più che con un driver vero.
+
+Il kernel offre lo schermo solo a chi usa la scheda senza poterle far raggiungere la memoria, con `MapScreen`, e finché nessuno l'ha ripristinata.
+
 ## Sicurezza
 
 - La scheda raggiunge solo le immagini collegate, e solo in lettura se l'handle non consente altro: `nova-screen-client` ne cede sempre uno così. Con l'[isolamento della memoria](../kernel/dispositivi.md#isolamento-della-memoria) lo garantisce l'hardware.
@@ -41,9 +59,15 @@ In QEMU, scenario `schermo`. Mentre la macchina è accesa, `cargo nova` rilegge 
 - richieste errate, client senza gli schermi, schermi lasciati e ripresi;
 - driver sostituito: quello nuovo riprende con la stessa memoria.
 
+In QEMU, scenario `schermo-avvio`, con una scheda VGA. Il kernel rilegge la memoria video e ne confronta ogni punto:
+
+- immagini grandi come lo schermo, più piccole e più grandi, zone, richieste errate;
+- driver sostituito senza perdere lo schermo, che diventa nero quando il client lo lascia.
+
 ## Limiti attuali
 
 - Al massimo quattro schermi per scheda e immagini di 8192 punti per lato.
 - Nessuna scelta della frequenza o della profondità di colore, nessun calcolo in tre dimensioni.
 - La risposta indica che la zona è stata presa dalla scheda, non l'istante in cui lo schermo la mostra: VirtIO non lo comunica.
+- Lo schermo del firmware è provato solo con la scheda VGA di QEMU, che non prevede il ripristino, e solo con i colori nell'ordine consueto. Gli altri ordini sono provati su Linux.
 - Nessun servizio del sistema completo usa ancora gli schermi.

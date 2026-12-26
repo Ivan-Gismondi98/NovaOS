@@ -796,16 +796,17 @@ impl UserSpace {
         })
     }
 
-    /// Mappa i registri di un dispositivo, tranne le pagine in `reserved`.
+    /// Mappa registri o memoria di un dispositivo, tranne le pagine in `reserved`.
     pub(crate) fn add_registers(
         &mut self,
         control: &Arc<Control>,
         physical: Range<u64>,
         reserved: Range<u64>,
+        cache: Cache,
     ) -> Result<u64, MemoryError> {
         let access = Access {
             user: true,
-            cache: Cache::Device,
+            cache,
             ..Access::READ_WRITE
         };
         let managed = |page| with(|memory| memory.frames.manages(page));
@@ -1077,12 +1078,17 @@ pub(crate) fn map_new(start: u64, length: u64) -> Result<(), MemoryError> {
 }
 
 /// Mappa per sempre i registri di un dispositivo, senza cache. Restituisce l'indirizzo virtuale.
+pub(crate) fn map_device(physical: u64, length: u64) -> Result<u64, MemoryError> {
+    map_outside(physical, length, Cache::Device)
+}
+
+/// Mappa per sempre memoria di un dispositivo.
 ///
 /// Rifiuta la RAM affidata al kernel: un errore nei dati del firmware non deve dare accesso alla
 /// memoria di qualcun altro.
-pub(crate) fn map_device(physical: u64, length: u64) -> Result<u64, MemoryError> {
+pub(crate) fn map_outside(physical: u64, length: u64, cache: Cache) -> Result<u64, MemoryError> {
     let access = Access {
-        cache: Cache::Device,
+        cache,
         ..Access::READ_WRITE
     };
     with(|memory| {

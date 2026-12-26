@@ -52,6 +52,8 @@ pub(crate) enum Devices {
     Sound,
     /// Una scheda grafica con due schermi, il secondo scollegato, controllati da questo programma.
     Screens,
+    /// Una scheda grafica senza un driver proprio, con lo schermo preparato dal firmware.
+    FirmwareScreen,
     /// Un disco con una partizione ext4, anch'esso controllato.
     Volume,
     /// Come [`Self::Volume`], usato tramite il gestore dei volumi.
@@ -809,6 +811,23 @@ pub(crate) const ALL: &[Scenario] = &[
             "Secondo schermo mostrato",
             "Schermi lasciati",
             "Driver dello schermo sostituito",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "schermo-avvio",
+        description: "immagini sullo schermo lasciato dal firmware, senza un driver della scheda",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::FirmwareScreen,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Schermata di avvio mostrata",
+            "Schermo del firmware aggiornato",
+            "Driver dello schermo del firmware sostituito",
             KERNEL_FINISHED,
         ],
     },
