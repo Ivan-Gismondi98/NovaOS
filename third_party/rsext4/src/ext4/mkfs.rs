@@ -528,12 +528,8 @@ fn write_superblock_redundant_backup<B: BlockIo>(
     Ok(())
 }
 
-/// Writes the primary superblock to disk.
-pub(crate) fn write_superblock<B: BlockIo>(
-    block_dev: &mut Jbd2Dev<B>,
-    sb: &Ext4Superblock,
-) -> Ext4Result<()> {
-    let block_size = block_dev.block_size() as usize;
+/// Block and byte range that hold the primary superblock.
+fn superblock_position(block_size: usize) -> Ext4Result<(AbsoluteBN, core::ops::Range<usize>)> {
     let byte_offset = Ext4Superblock::SUPERBLOCK_OFFSET as usize;
     let block = AbsoluteBN::new((byte_offset / block_size) as u64);
     let in_block = byte_offset % block_size;
@@ -543,11 +539,32 @@ pub(crate) fn write_superblock<B: BlockIo>(
     if end > block_size {
         return Err(Ext4Error::bad_superblock().with_operation("superblock:crosses_block"));
     }
+    Ok((block, in_block..end))
+}
 
+/// Writes the primary superblock to disk.
+pub(crate) fn write_superblock<B: BlockIo>(
+    block_dev: &mut Jbd2Dev<B>,
+    sb: &Ext4Superblock,
+) -> Ext4Result<()> {
+    let (block, range) = superblock_position(block_dev.block_size() as usize)?;
     block_dev.update_block(block, true, |buffer| {
-        sb.to_disk_bytes(&mut buffer[in_block..end]);
+        sb.to_disk_bytes(&mut buffer[range]);
         Ok(())
     })
+}
+
+/// Writes the primary superblock in place, bypassing an empty journal.
+pub(crate) fn write_superblock_durable<B: BlockIo>(
+    block_dev: &mut Jbd2Dev<B>,
+    sb: &Ext4Superblock,
+) -> Ext4Result<()> {
+    let block_size = block_dev.block_size() as usize;
+    let (block, range) = superblock_position(block_size)?;
+    let mut buffer = vec![0; block_size];
+    block_dev.read_blocks_uncached(&mut buffer, block, 1)?;
+    sb.to_disk_bytes(&mut buffer[range]);
+    block_dev.write_blocks_durable(&buffer, block, 1)
 }
 
 /// Reads the primary superblock from disk.

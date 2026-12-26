@@ -1,0 +1,99 @@
+diff --git a/src/ext4/mkfs.rs b/src/ext4/mkfs.rs
+--- a/src/ext4/mkfs.rs
++++ b/src/ext4/mkfs.rs
+@@ -528,12 +528,8 @@ fn write_superblock_redundant_backup<B: BlockIo>(
+     Ok(())
+ }
+ 
+-/// Writes the primary superblock to disk.
+-pub(crate) fn write_superblock<B: BlockIo>(
+-    block_dev: &mut Jbd2Dev<B>,
+-    sb: &Ext4Superblock,
+-) -> Ext4Result<()> {
+-    let block_size = block_dev.block_size() as usize;
++/// Block and byte range that hold the primary superblock.
++fn superblock_position(block_size: usize) -> Ext4Result<(AbsoluteBN, core::ops::Range<usize>)> {
+     let byte_offset = Ext4Superblock::SUPERBLOCK_OFFSET as usize;
+     let block = AbsoluteBN::new((byte_offset / block_size) as u64);
+     let in_block = byte_offset % block_size;
+@@ -543,13 +539,34 @@ pub(crate) fn write_superblock<B: BlockIo>(
+     if end > block_size {
+         return Err(Ext4Error::bad_superblock().with_operation("superblock:crosses_block"));
+     }
++    Ok((block, in_block..end))
++}
+ 
++/// Writes the primary superblock to disk.
++pub(crate) fn write_superblock<B: BlockIo>(
++    block_dev: &mut Jbd2Dev<B>,
++    sb: &Ext4Superblock,
++) -> Ext4Result<()> {
++    let (block, range) = superblock_position(block_dev.block_size() as usize)?;
+     block_dev.update_block(block, true, |buffer| {
+-        sb.to_disk_bytes(&mut buffer[in_block..end]);
++        sb.to_disk_bytes(&mut buffer[range]);
+         Ok(())
+     })
+ }
+ 
++/// Writes the primary superblock in place, bypassing an empty journal.
++pub(crate) fn write_superblock_durable<B: BlockIo>(
++    block_dev: &mut Jbd2Dev<B>,
++    sb: &Ext4Superblock,
++) -> Ext4Result<()> {
++    let block_size = block_dev.block_size() as usize;
++    let (block, range) = superblock_position(block_size)?;
++    let mut buffer = vec![0; block_size];
++    block_dev.read_blocks_uncached(&mut buffer, block, 1)?;
++    sb.to_disk_bytes(&mut buffer[range]);
++    block_dev.write_blocks_durable(&buffer, block, 1)
++}
++
+ /// Reads the primary superblock from disk.
+ pub(crate) fn read_superblock<B: BlockIo>(
+     block_dev: &mut Jbd2Dev<B>,
+diff --git a/src/ext4/sync.rs b/src/ext4/sync.rs
+--- a/src/ext4/sync.rs
++++ b/src/ext4/sync.rs
+@@ -1,4 +1,7 @@
+-use super::{mkfs::write_superblock, *};
++use super::{
++    mkfs::{write_superblock, write_superblock_durable},
++    *,
++};
+ 
+ impl Ext4FileSystem {
+     fn clean_state(superblock: &Ext4Superblock) -> u16 {
+@@ -47,16 +50,31 @@ impl Ext4FileSystem {
+ 
+         observer.event(Event::Mount(MountEvent::UnmountStarted));
+ 
++        // A mount ignores the journal when the recovery bit is clear, so the
++        // bit may only be cleared once every transaction is checkpointed.
++        let journaled = block_dev.is_use_journal() && self.superblock.has_journal();
++        if journaled {
++            self.mark_superblock_dirty();
++            self.sync_filesystem_with_observer(block_dev, observer)?;
++            block_dev.umount_commit()?;
++        }
++
+         let previous_superblock = self.superblock;
+         let previous_superblock_dirty = self.superblock_dirty;
+ 
+         // Mark clean in memory first so that sync_filesystem writes the
+-        // superblock with s_state = EXT4_VALID_FS through the journal.
++        // superblock with s_state = EXT4_VALID_FS.
+         self.superblock.s_state = Self::clean_state(&self.superblock);
+         self.superblock.s_feature_incompat &= !Ext4Superblock::EXT4_FEATURE_INCOMPAT_RECOVER;
+         self.mark_superblock_dirty();
+ 
+         let persistence = (|| {
++            if journaled {
++                self.superblock.update_checksum();
++                write_superblock_durable(block_dev, &self.superblock)?;
++                self.superblock_dirty = false;
++                return Ok(());
++            }
+             self.sync_filesystem_with_observer(block_dev, observer)?;
+ 
+             // Commit the journal transaction so all queued metadata (including
