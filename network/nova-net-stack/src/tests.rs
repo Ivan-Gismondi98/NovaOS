@@ -12,20 +12,12 @@ use core::net::{Ipv4Addr, SocketAddrV4};
 use core::time::Duration;
 
 use nova_ethernet::{Address, MAX_PACKET};
-use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
-use smoltcp::socket::{tcp, udp};
-use smoltcp::time::Instant;
-use smoltcp::wire::{
-    DhcpMessageType, DhcpPacket, DhcpRepr, EthernetAddress, IpAddress, IpCidr, IpEndpoint,
-    IpProtocol, Ipv4Packet, TcpPacket, UdpPacket,
-};
+use nova_net_simulator::{ADDRESSES, ALIAS, LEASE, MANY, MISSING, Router as Simulated, SILENT};
+use smoltcp::wire::{IpAddress, IpProtocol, Ipv4Packet, TcpPacket, UdpPacket};
 
-use crate::link::{Adapter, Buffers};
 use crate::{Configuration, Connection, Link, Refusal, Stack, State};
 
 const ROUTER: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 1);
-const MASK: Ipv4Addr = Ipv4Addr::new(255, 255, 255, 0);
-const LEASE: u32 = 600;
 
 /// Cavo comune: ogni pacchetto raggiunge tutti gli altri.
 #[derive(Default)]
@@ -79,135 +71,21 @@ impl Link for Plug {
     }
 }
 
-/// Assegna indirizzi, da .10 in poi, e rimanda indietro ciò che riceve alla porta 7.
+/// Collega al cavo il router simulato.
 struct Router {
     plug: Plug,
-    interface: Interface,
-    sockets: SocketSet<'static>,
-    dhcp: SocketHandle,
-    echo: SocketHandle,
-    message_echo: SocketHandle,
-    buffers: Buffers,
-    /// Indirizzo da assegnare, per prove con valori errati.
-    forced: Option<Ipv4Addr>,
-    forced_router: Option<Ipv4Addr>,
-    acknowledged: usize,
+    inner: Simulated,
 }
 
 impl Router {
-    fn new(cable: &Rc<RefCell<Cable>>) -> Self {
-        let mut plug = Plug::new(cable);
-        let mut buffers = Buffers::EMPTY;
-        let config = Config::new(EthernetAddress([2, 0, 0, 0, 0, 1]).into());
-        let mut adapter = Adapter {
-            link: &mut plug,
-            buffers: &mut buffers,
-        };
-        let mut interface = Interface::new(config, &mut adapter, Instant::ZERO);
-        interface.update_ip_addrs(|list| {
-            list.push(IpCidr::new(IpAddress::Ipv4(ROUTER), 24)).unwrap();
-        });
-        let mut sockets = SocketSet::new(Vec::new());
-        let mut message_port = |port| {
-            let buffer =
-                || udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; 8], vec![0; 8192]);
-            let mut socket = udp::Socket::new(buffer(), buffer());
-            socket.bind(port).unwrap();
-            sockets.add(socket)
-        };
-        let dhcp = message_port(67);
-        let message_echo = message_port(7);
-        let buffer = || tcp::SocketBuffer::new(vec![0; 8192]);
-        let echo = sockets.add(tcp::Socket::new(buffer(), buffer()));
-        Self {
-            plug,
-            interface,
-            sockets,
-            dhcp,
-            echo,
-            message_echo,
-            buffers,
-            forced: None,
-            forced_router: None,
-            acknowledged: 0,
-        }
-    }
-
     fn poll(&mut self, now: Duration) {
-        let now = Instant::from_micros(now.as_micros() as i64);
-        let mut adapter = Adapter {
-            link: &mut self.plug,
-            buffers: &mut self.buffers,
-        };
-        self.interface.poll(now, &mut adapter, &mut self.sockets);
-        self.assign();
-        let socket = self.sockets.get_mut::<udp::Socket<'_>>(self.message_echo);
-        while let Ok((data, sender)) = socket.recv() {
-            let data = data.to_vec();
-            socket.send_slice(&data, sender.endpoint).unwrap();
+        let mut packet = [0; MAX_PACKET];
+        while let Some(length) = self.plug.receive(&mut packet) {
+            self.inner.receive(packet[..length].to_vec());
         }
-        let socket = self.sockets.get_mut::<tcp::Socket<'_>>(self.echo);
-        if !socket.is_open() {
-            socket.listen(7).unwrap();
+        for packet in self.inner.poll(now) {
+            self.plug.send(&packet);
         }
-        if socket.can_recv() && socket.can_send() {
-            let room = socket.send_capacity() - socket.send_queue();
-            let data = socket
-                .recv(|data| {
-                    let count = data.len().min(room);
-                    (count, data[..count].to_vec())
-                })
-                .unwrap();
-            assert_eq!(socket.send_slice(&data), Ok(data.len()));
-        } else if socket.state() == State::CloseWait && socket.recv_queue() == 0 {
-            socket.close();
-        }
-        let mut adapter = Adapter {
-            link: &mut self.plug,
-            buffers: &mut self.buffers,
-        };
-        self.interface.poll(now, &mut adapter, &mut self.sockets);
-    }
-
-    fn assign(&mut self) {
-        let socket = self.sockets.get_mut::<udp::Socket<'_>>(self.dhcp);
-        let Ok((data, _)) = socket.recv() else {
-            return;
-        };
-        let data = data.to_vec();
-        let packet = DhcpPacket::new_checked(&data[..]).unwrap();
-        let request = DhcpRepr::parse(&packet).unwrap();
-        let message_type = match request.message_type {
-            DhcpMessageType::Discover => DhcpMessageType::Offer,
-            DhcpMessageType::Request => {
-                self.acknowledged += 1;
-                DhcpMessageType::Ack
-            }
-            _ => return,
-        };
-        let last = request.client_hardware_address.0[5];
-        let answer = DhcpRepr {
-            message_type,
-            your_ip: self.forced.unwrap_or(Ipv4Addr::new(10, 0, 0, last)),
-            server_ip: ROUTER,
-            router: Some(self.forced_router.unwrap_or(ROUTER)),
-            subnet_mask: Some(MASK),
-            server_identifier: Some(ROUTER),
-            dns_servers: Some(core::iter::once(ROUTER).collect()),
-            lease_duration: Some(LEASE),
-            client_ip: Ipv4Addr::UNSPECIFIED,
-            requested_ip: None,
-            client_identifier: None,
-            parameter_request_list: None,
-            max_size: None,
-            ..request
-        };
-        let mut data = vec![0; answer.buffer_len()];
-        answer
-            .emit(&mut DhcpPacket::new_unchecked(&mut data[..]))
-            .unwrap();
-        let remote = IpEndpoint::new(IpAddress::Ipv4(Ipv4Addr::BROADCAST), 68);
-        socket.send_slice(&data, remote).unwrap();
     }
 }
 
@@ -236,11 +114,14 @@ impl Network {
 
     fn without_addresses(count: u8) -> Self {
         let cable = Rc::default();
-        let router = Router::new(&cable);
+        let router = Router {
+            plug: Plug::new(&cable),
+            inner: Simulated::new(ROUTER),
+        };
         let computers = (0..count).map(|index| {
             let mut plug = Plug::new(&cable);
             let address = Address([2, 0, 0, 0, 0, 10 + index]);
-            let stack = Stack::new(address, u64::from(index) << 40, Duration::ZERO, &mut plug);
+            let stack = Stack::new(address, [index; 32], Duration::ZERO, &mut plug);
             Computer { plug, stack }
         });
         let computers = computers.collect();
@@ -318,9 +199,9 @@ fn addresses_come_from_the_network_and_are_renewed() {
         };
         assert_eq!(computer.stack.configuration(), Some(&expected));
     }
-    let before = network.router.acknowledged;
+    let before = network.router.inner.acknowledged;
     network.run(Duration::from_secs(u64::from(LEASE)));
-    assert!(network.router.acknowledged >= before + 2);
+    assert!(network.router.inner.acknowledged >= before + 2);
     assert!(network.computers[0].stack.configuration().is_some());
 
     // Senza risposte l'indirizzo scade, e torna quando torna il cavo.
@@ -348,7 +229,7 @@ fn unusable_addresses_are_refused() {
         Ipv4Addr::new(10, 0, 0, 255),
     ] {
         let mut network = Network::without_addresses(1);
-        network.router.forced = Some(address);
+        network.router.inner.forced = Some(address);
         network.run(Duration::from_secs(30));
         assert_eq!(
             network.computers[0].stack.configuration(),
@@ -370,7 +251,7 @@ fn unusable_routers_are_ignored() {
         Ipv4Addr::new(224, 0, 0, 5),
     ] {
         let mut network = Network::without_addresses(1);
-        network.router.forced_router = Some(router);
+        network.router.inner.forced_router = Some(router);
         network.run_until("indirizzo", |network| {
             network.computers[0].stack.configuration().is_some()
         });
@@ -405,7 +286,7 @@ fn connections_carry_data_even_when_packets_are_lost() {
         });
         network.computers[0].stack.close(connection);
         network.run(Duration::from_secs(20));
-        assert_eq!(network.computers[0].stack.count(), 1, "solo DHCP");
+        assert_eq!(network.computers[0].stack.count(), 0);
     }
 }
 
@@ -449,7 +330,7 @@ fn computers_accept_connections() {
     network.computers[0].stack.close(client);
     network.run(Duration::from_secs(20));
     for computer in &network.computers {
-        assert_eq!(computer.stack.count(), 1);
+        assert_eq!(computer.stack.count(), 0);
     }
 }
 
@@ -469,10 +350,10 @@ fn abandoned_connections_end() {
     network.computers[0].stack.close(client);
     for _ in 0..70 {
         let sent = network.computers[1].stack.send(&server, &[1; 20_000]);
-        assert!(sent.is_ok_and(|count| count > 0) || network.computers[0].stack.count() == 1);
+        assert!(sent.is_ok_and(|count| count > 0) || network.computers[0].stack.count() == 0);
         network.run(Duration::from_secs(1));
     }
-    assert_eq!(network.computers[0].stack.count(), 1);
+    assert_eq!(network.computers[0].stack.count(), 0);
     assert_eq!(network.computers[1].stack.state(&server), State::Closed);
 }
 
@@ -523,7 +404,7 @@ fn messages_keep_their_boundaries() {
     let sent = (0..100).filter(|_| stack.send_to(&port, &[1; 100], ECHO) == Ok(true));
     assert!((1..100).contains(&sent.count()));
     stack.unbind(port);
-    assert_eq!(stack.count(), 1);
+    assert_eq!(stack.count(), 0);
 }
 
 #[test]
@@ -546,6 +427,110 @@ fn wrong_destinations_and_too_many_connections_are_refused() {
     assert_eq!(stack.listen(0).err(), Some(Refusal::Address));
     let refusal = (0..1000).find_map(|_| stack.connect(ECHO).err());
     assert_eq!(refusal, Some(Refusal::Full));
+}
+
+impl Network {
+    fn resolve(&mut self, name: &str) -> Result<Vec<Ipv4Addr>, Refusal> {
+        let mut query = self.computers[0].stack.resolve(name).ok();
+        let mut answer = None;
+        self.run_until("traduzione", |network| {
+            let stack = &mut network.computers[0].stack;
+            match stack.answer(query.take().unwrap()) {
+                Ok(value) => answer = Some(value),
+                Err(pending) => query = Some(pending),
+            }
+            answer.is_some()
+        });
+        answer.unwrap()
+    }
+}
+
+#[test]
+fn names_become_addresses() {
+    let mut network = Network::new(1);
+    for name in ["qualsiasi.prova", "Finale.Prova.", ALIAS] {
+        assert_eq!(network.resolve(name), Ok(vec![ROUTER]), "{name}");
+    }
+    assert_eq!(network.resolve(MANY), Ok(ADDRESSES.to_vec()));
+    let start = network.now;
+    assert_eq!(network.resolve(MISSING), Err(Refusal::NotFound));
+    assert!(network.now - start < Duration::from_secs(1));
+    // Nessuno risponde: si riprova per un po'.
+    assert_eq!(network.resolve(SILENT), Err(Refusal::NotFound));
+    assert!(network.now - start > Duration::from_secs(5));
+
+    let stack = &mut network.computers[0].stack;
+    let long = ["a"; 128].join(".");
+    let label = "a".repeat(64);
+    for name in ["", ".", "a..b", ".a", &long, &label] {
+        assert_eq!(stack.resolve(name).err(), Some(Refusal::Length), "{name}");
+    }
+    let mut queries: Vec<_> = (0..16).map(|_| stack.resolve(MANY).unwrap()).collect();
+    assert_eq!(stack.resolve(MANY).err(), Some(Refusal::Full));
+    stack.cancel(queries.pop().unwrap());
+    assert!(stack.resolve(MANY).is_ok());
+}
+
+#[test]
+fn queries_end_without_a_network() {
+    let mut network = Network::new(1);
+    network.cable.borrow_mut().disconnected = true;
+    network.run(Duration::from_secs(u64::from(LEASE) - 2));
+    let start = network.now;
+    let query = network.computers[0].stack.resolve(SILENT).unwrap();
+    network.run_until("indirizzo scaduto", |network| {
+        network.computers[0].stack.configuration().is_none()
+    });
+    network.run(Duration::from_millis(10));
+    assert!(network.now - start < Duration::from_secs(5));
+    let stack = &mut network.computers[0].stack;
+    assert_eq!(stack.answer(query).ok(), Some(Err(Refusal::NotFound)));
+    assert_eq!(stack.resolve(MANY).err(), Some(Refusal::NoAddress));
+}
+
+/// Vedere i numeri di alcune connessioni non deve permettere di prevederne altri: qui si controlla solo
+/// che dipendano da tutto il seme e non si ripetano.
+#[test]
+fn secret_numbers_depend_on_the_whole_seed() {
+    let numbers = |seed: [u8; 32]| {
+        let cable = Rc::default();
+        let mut router = Router {
+            plug: Plug::new(&cable),
+            inner: Simulated::new(ROUTER),
+        };
+        let mut plug = Plug::new(&cable);
+        let mut spy = Plug::new(&cable);
+        let address = Address([2, 0, 0, 0, 0, 10]);
+        let mut stack = Stack::new(address, seed, Duration::ZERO, &mut plug);
+        let mut connections = Vec::new();
+        let mut found = Vec::new();
+        for step in 1..500 {
+            let now = Duration::from_millis(step);
+            stack.poll(now, &mut plug);
+            router.poll(now);
+            if stack.configuration().is_some() && connections.len() < 4 {
+                connections.push(stack.connect(ECHO).unwrap());
+            }
+            let mut packet = [0; MAX_PACKET];
+            while let Some(length) = spy.receive(&mut packet) {
+                let ip = Ipv4Packet::new_checked(&packet[14..length]).ok();
+                let ip = ip.filter(|ip| ip.next_header() == IpProtocol::Tcp);
+                let tcp = ip.and_then(|ip| TcpPacket::new_checked(ip.payload()).ok());
+                if let Some(tcp) = tcp.filter(|tcp| tcp.syn() && !tcp.ack()) {
+                    found.push(tcp.seq_number().0);
+                }
+            }
+        }
+        assert_eq!(found.len(), 4);
+        found
+    };
+    let mut other = [0; 32];
+    other[31] = 1;
+    let mut all = [numbers([0; 32]), numbers(other)].concat();
+    assert_eq!(numbers([0; 32]), all[..4]);
+    all.sort_unstable();
+    all.dedup();
+    assert_eq!(all.len(), 8);
 }
 
 fn fix_checksums(packet: &mut [u8]) {
@@ -584,6 +569,11 @@ fn sample_traffic() -> (Network, Vec<Vec<u8>>) {
     let connection = network.connect(ECHO);
     network.computers[0].stack.listen(80).unwrap();
     network.echo(&connection, 20_000);
+    for name in [ALIAS, MANY] {
+        network.resolve(name).unwrap();
+    }
+    // Una domanda resta aperta: le risposte alterate la raggiungono.
+    network.computers[0].stack.resolve(SILENT).unwrap();
     let mut samples = Vec::new();
     let mut packet = [0; MAX_PACKET];
     while let Some(length) = spy.receive(&mut packet) {

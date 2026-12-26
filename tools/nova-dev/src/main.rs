@@ -7,6 +7,7 @@ mod cli;
 mod disk;
 mod image;
 mod limine;
+mod network;
 mod scenario;
 mod std_library;
 mod vm;

@@ -1,20 +1,24 @@
 //! Rete di un'applicazione, usata soltanto con `std::net`.
 
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpStream, ToSocketAddrs};
 use std::os::nova::take_service;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Eco realizzata da QEMU. Lo stesso valore è in tools/nova-dev, `vm.rs`: vanno cambiati insieme.
-const ECHO: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::new(10, 0, 2, 100), 7);
+/// Router simulato, che rimanda indietro ciò che riceve alla porta 7. Lo stesso valore è in
+/// tools/nova-dev, `network.rs`: vanno cambiati insieme.
+const ROUTER: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 2);
+const ECHO: SocketAddrV4 = SocketAddrV4::new(ROUTER, 7);
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// Byte scambiati da due thread: più di quanti ne contengano le file.
 const LENGTH: usize = 200_000;
 
 pub(crate) fn check_denied() {
     let error = TcpStream::connect(ECHO).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+    let error = "eco.prova:7".to_socket_addrs().map(drop).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     assert!(take_service("rete").is_none(), "canale della rete ricevuto");
 }
@@ -27,6 +31,7 @@ pub(crate) fn check() {
     drop(stream);
     ends();
     refusals();
+    names();
     println!("Rete usata da un'applicazione con il permesso");
 }
 
@@ -53,7 +58,7 @@ fn connect() -> TcpStream {
 fn exchange(stream: &mut TcpStream) {
     assert_eq!(stream.peer_addr().unwrap(), ECHO.into());
     let local = stream.local_addr().unwrap();
-    assert_eq!(local.ip(), Ipv4Addr::new(10, 0, 2, 15));
+    assert_eq!(local.ip(), Ipv4Addr::new(10, 0, 2, 0x56));
     assert!(local.port() >= 49152, "porta {local}");
 
     stream.write_all(b"dalla rete").unwrap();
@@ -151,17 +156,50 @@ fn ends() {
 }
 
 fn refusals() {
-    // Chi non risponde, un indirizzo di questo computer, IPv6 e un nome.
+    // Chi non risponde, chi rifiuta, un indirizzo di questo computer e IPv6.
     let silent = (Ipv4Addr::new(10, 0, 2, 99), 80).into();
     let error = TcpStream::connect_timeout(&silent, Duration::from_millis(100)).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::TimedOut);
     for (address, kind) in [
+        ("10.0.2.2:80", ErrorKind::ConnectionRefused),
         ("127.0.0.1:7", ErrorKind::AddrNotAvailable),
-        ("10.0.2.100:0", ErrorKind::AddrNotAvailable),
+        ("localhost:7", ErrorKind::AddrNotAvailable),
+        ("10.0.2.2:0", ErrorKind::AddrNotAvailable),
         ("[::1]:7", ErrorKind::NetworkUnreachable),
-        ("esempio.it:80", ErrorKind::Unsupported),
     ] {
         let error = TcpStream::connect(address).unwrap_err();
         assert_eq!(error.kind(), kind, "{address}: {error}");
     }
+}
+
+/// I nomi e i loro indirizzi sono in network/nova-net-simulator, `names.rs`.
+fn names() {
+    let mut stream = TcpStream::connect("alias.prova:7").unwrap();
+    assert_eq!(stream.peer_addr().unwrap(), ECHO.into());
+    stream.write_all(b"per nome").unwrap();
+    let mut data = [0; 8];
+    stream.read_exact(&mut data).unwrap();
+    assert_eq!(&data, b"per nome");
+
+    let addresses: Vec<_> = "molti.prova:80".to_socket_addrs().unwrap().collect();
+    let expected = [1, 2, 3].map(|last| (Ipv4Addr::new(192, 0, 2, last), 80).into());
+    assert_eq!(addresses, expected);
+    let long = "a".repeat(300);
+    for (name, kind) in [
+        ("nessuno.prova", ErrorKind::NotFound),
+        ("due..punti", ErrorKind::InvalidInput),
+        (&long, ErrorKind::InvalidInput),
+    ] {
+        let error = (name, 80).to_socket_addrs().map(drop).unwrap_err();
+        assert_eq!(error.kind(), kind, "{name}: {error}");
+    }
+
+    // Più traduzioni insieme. Chi non riceve risposta non ferma le altre.
+    let silent = thread::spawn(|| "muto.prova:1".to_socket_addrs().map(drop));
+    let others = [0, 1, 2].map(|_| thread::spawn(|| "eco.prova:7".to_socket_addrs()));
+    for thread in others {
+        let addresses: Vec<_> = thread.join().unwrap().unwrap().collect();
+        assert_eq!(addresses, [ECHO.into()]);
+    }
+    assert!(!silent.is_finished(), "risposta inattesa");
 }

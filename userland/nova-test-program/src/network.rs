@@ -410,10 +410,9 @@ impl Local {
 
 /// Indirizzo assegnato dal router simulato ed eco TCP, realizzata da QEMU.
 fn use_protocols(port: Port) {
-    let mut seed = [0; 8];
+    let mut seed = [0; 32];
     ok(nova_rt::random(&mut seed));
     let mut card = Card(port);
-    let seed = u64::from_le_bytes(seed);
     let stack = Stack::new(ADDRESS, seed, nova_rt::now(), &mut card);
     let mut local = Local { card, stack };
     let configuration = local.run_until(|stack| stack.configuration().copied());

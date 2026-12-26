@@ -15,7 +15,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `userland/nova-rt`: libreria di base dei programmi;
 - `drivers/nova-block-client`: accesso ai dischi per i programmi;
 - `drivers/nova-ethernet`, `drivers/nova-ethernet-port` e `drivers/nova-ethernet-driver`: [schede di rete](../drivers/schede-di-rete.md);
-- `network/nova-net-stack`: [protocolli di rete](../network/protocolli.md);
+- `network/nova-net-stack` e `network/nova-net-simulator`: [protocolli di rete](../network/protocolli.md) e rete simulata per le prove;
 - `network/nova-net-protocol`, `network/nova-net-client` e `network/nova-network-service`: [servizio di rete](../network/servizio-di-rete.md);
 - `storage/nova-volume-manager`: trova le partizioni e avvia i servizi dei file;
 - `userland/nova-program`: ciò che un programma riceve da chi lo avvia e accesso ai file;

@@ -1,0 +1,319 @@
+diff -ru a/src/iface/interface/mod.rs b/src/iface/interface/mod.rs
+--- a/src/iface/interface/mod.rs	2026-12-26 08:07:25.441611830 +0000
++++ b/src/iface/interface/mod.rs	2026-12-26 08:07:25.446539776 +0000
+@@ -165,8 +165,8 @@
+     /// It is strongly recommended that the random seed is different on each boot,
+     /// to avoid problems with TCP port/sequence collisions.
+     ///
+-    /// The seed doesn't have to be cryptographically secure.
+-    pub random_seed: u64,
++    /// The seed must be secret and unpredictable.
++    pub random_seed: [u8; 32],
+ 
+     /// Set the Hardware address the interface will use.
+     ///
+@@ -188,7 +188,7 @@
+ impl Config {
+     pub fn new(hardware_addr: HardwareAddress) -> Self {
+         Config {
+-            random_seed: 0,
++            random_seed: [0; 32],
+             hardware_addr,
+             #[cfg(feature = "medium-ieee802154")]
+             pan_id: None,
+diff -ru a/src/iface/rpl/trickle.rs b/src/iface/rpl/trickle.rs
+--- a/src/iface/rpl/trickle.rs	2026-12-26 08:07:25.441920436 +0000
++++ b/src/iface/rpl/trickle.rs	2026-12-26 08:07:25.449187173 +0000
+@@ -172,7 +172,7 @@
+ 
+     #[test]
+     fn trickle_timer_intervals() {
+-        let mut rand = Rand::new(1234);
++        let mut rand = Rand::new([1; 32]);
+         let mut now = Instant::ZERO;
+         let mut trickle = TrickleTimer::default(now, &mut rand);
+ 
+@@ -200,7 +200,7 @@
+ 
+     #[test]
+     fn trickle_timer_hear_inconsistency() {
+-        let mut rand = Rand::new(1234);
++        let mut rand = Rand::new([1; 32]);
+         let mut now = Instant::ZERO;
+         let mut trickle = TrickleTimer::default(now, &mut rand);
+ 
+@@ -234,7 +234,7 @@
+ 
+     #[test]
+     fn trickle_timer_hear_consistency() {
+-        let mut rand = Rand::new(1234);
++        let mut rand = Rand::new([1; 32]);
+         let mut now = Instant::ZERO;
+         let mut trickle = TrickleTimer::default(now, &mut rand);
+ 
+diff -ru a/src/rand.rs b/src/rand.rs
+--- a/src/rand.rs	2026-12-26 08:07:25.442706446 +0000
++++ b/src/rand.rs	2026-12-26 08:07:25.449256098 +0000
+@@ -1,32 +1,31 @@
+-#![allow(unsafe_code)]
+ #![allow(unused)]
+ 
+-#[derive(Debug)]
+-pub(crate) struct Rand {
+-    state: u64,
++use chacha20::ChaCha20;
++use chacha20::cipher::{KeyIvInit, StreamCipher};
++
++/// NOVA OS: the output is unpredictable even to those who see part of it.
++pub(crate) struct Rand(ChaCha20);
++
++impl core::fmt::Debug for Rand {
++    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
++        f.write_str("Rand")
++    }
+ }
+ 
+ impl Rand {
+-    pub(crate) const fn new(seed: u64) -> Self {
+-        Self { state: seed }
++    pub(crate) fn new(seed: [u8; 32]) -> Self {
++        Self(ChaCha20::new(&seed.into(), &[0; 12].into()))
+     }
+ 
+     pub(crate) fn rand_u32(&mut self) -> u32 {
+-        // sPCG32 from https://www.pcg-random.org/paper.html
+-        // see also https://nullprogram.com/blog/2017/09/21/
+-        const M: u64 = 0xbb2efcec3c39611d;
+-        const A: u64 = 0x7590ef39;
+-
+-        let s = self.state.wrapping_mul(M).wrapping_add(A);
+-        self.state = s;
+-
+-        let shift = 29 - (s >> 61);
+-        (s >> shift) as u32
++        let mut bytes = [0; 4];
++        // Fails only after 256 GiB of output.
++        self.0.apply_keystream(&mut bytes);
++        u32::from_le_bytes(bytes)
+     }
+ 
+     pub(crate) fn rand_u16(&mut self) -> u16 {
+-        let n = self.rand_u32();
+-        (n ^ (n >> 16)) as u16
++        self.rand_u32() as u16
+     }
+ 
+     pub(crate) fn rand_source_port(&mut self) -> u16 {
+--- a/Cargo.toml	2026-12-26 08:07:25.439550118 +0000
++++ b/Cargo.toml	2026-12-26 08:07:25.451344748 +0000
+@@ -302,205 +302,15 @@
+ name = "smoltcp"
+ path = "src/lib.rs"
+ 
+-[[example]]
+-name = "benchmark"
+-path = "examples/benchmark.rs"
+-required-features = [
+-    "std",
+-    "medium-ethernet",
+-    "medium-ip",
+-    "phy-tuntap_interface",
+-    "proto-ipv4",
+-    "socket-raw",
+-    "socket-udp",
+-]
+-
+-[[example]]
+-name = "client"
+-path = "examples/client.rs"
+-required-features = [
+-    "std",
+-    "medium-ethernet",
+-    "medium-ip",
+-    "phy-tuntap_interface",
+-    "proto-ipv4",
+-    "socket-tcp",
+-    "socket-udp",
+-]
+-
+-[[example]]
+-name = "dhcp_client"
+-path = "examples/dhcp_client.rs"
+-required-features = [
+-    "std",
+-    "medium-ethernet",
+-    "medium-ip",
+-    "phy-tuntap_interface",
+-    "proto-ipv4",
+-    "proto-dhcpv4",
+-    "socket-raw",
+-]
+-
+-[[example]]
+-name = "dns"
+-path = "examples/dns.rs"
+-required-features = [
+-    "std",
+-    "medium-ethernet",
+-    "medium-ip",
+-    "phy-tuntap_interface",
+-    "proto-ipv4",
+-    "socket-dns",
+-]
+-
+-[[example]]
+-name = "httpclient"
+-path = "examples/httpclient.rs"
+-required-features = [
+-    "std",
+-    "medium-ethernet",
+-    "medium-ip",
+-    "phy-tuntap_interface",
+-    "proto-ipv4",
+-    "proto-ipv6",
+-    "socket-tcp",
+-]
+-
+-[[example]]
+-name = "loopback"
+-path = "examples/loopback.rs"
+-required-features = [
+-    "log",
+-    "medium-ethernet",
+-    "proto-ipv4",
+-    "socket-tcp",
+-]
+-
+-[[example]]
+-name = "loopback_benchmark"
+-path = "examples/loopback_benchmark.rs"
+-required-features = [
+-    "std",
+-    "log",
+-    "medium-ethernet",
+-    "proto-ipv4",
+-    "socket-tcp",
+-]
+-
+-[[example]]
+-name = "multicast"
+-path = "examples/multicast.rs"
+-required-features = [
+-    "std",
+-    "medium-ethernet",
+-    "medium-ip",
+-    "phy-tuntap_interface",
+-    "proto-ipv4",
+-    "multicast",
+-    "socket-udp",
+-]
+-
+-[[example]]
+-name = "multicast6"
+-path = "examples/multicast6.rs"
+-required-features = [
+-    "std",
+-    "medium-ethernet",
+-    "medium-ip",
+-    "phy-tuntap_interface",
+-    "proto-ipv6",
+-    "socket-udp",
+-]
+-
+-[[example]]
+-name = "packet2pcap"
+-path = "utils/packet2pcap.rs"
+-required-features = ["std"]
+-
+-[[example]]
+-name = "ping"
+-path = "examples/ping.rs"
+-required-features = [
+-    "std",
+-    "medium-ethernet",
+-    "medium-ip",
+-    "phy-tuntap_interface",
+-    "proto-ipv4",
+-    "proto-ipv6",
+-    "socket-icmp",
+-]
+-
+-[[example]]
+-name = "server"
+-path = "examples/server.rs"
+-required-features = [
+-    "std",
+-    "medium-ethernet",
+-    "medium-ip",
+-    "phy-tuntap_interface",
+-    "proto-ipv4",
+-    "socket-tcp",
+-    "socket-udp",
+-]
+-
+-[[example]]
+-name = "sixlowpan"
+-path = "examples/sixlowpan.rs"
+-required-features = [
+-    "std",
+-    "medium-ieee802154",
+-    "phy-raw_socket",
+-    "proto-sixlowpan",
+-    "proto-sixlowpan-fragmentation",
+-    "socket-udp",
+-]
+-
+-[[example]]
+-name = "sixlowpan_benchmark"
+-path = "examples/sixlowpan_benchmark.rs"
+-required-features = [
+-    "std",
+-    "medium-ieee802154",
+-    "phy-raw_socket",
+-    "proto-sixlowpan",
+-    "proto-sixlowpan-fragmentation",
+-    "socket-udp",
+-]
+-
+-[[example]]
+-name = "slaac"
+-path = "examples/slaac.rs"
+-required-features = [
+-    "std",
+-    "medium-ethernet",
+-    "medium-ip",
+-    "phy-tuntap_interface",
+-    "proto-ipv6",
+-    "socket-udp",
+-]
+-
+-[[example]]
+-name = "tcpdump"
+-path = "examples/tcpdump.rs"
+-required-features = [
+-    "std",
+-    "phy-raw_socket",
+-    "proto-ipv4",
+-]
+-
+-[[test]]
+-name = "netsim"
+-path = "tests/netsim.rs"
+-required-features = ["_netsim"]
+-
+-[[bench]]
+-name = "bench"
+-path = "benches/bench.rs"
+-
+ [dependencies.bitflags]
+ version = "1.0"
+ default-features = false
+ 
++[dependencies.chacha20]
++version = "0.10.2"
++features = ["cipher"]
++default-features = false
++
+ [dependencies.byteorder]
+ version = "1.0"
+ default-features = false

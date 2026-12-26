@@ -8,7 +8,7 @@ use std::{env, fs, io, process, thread};
 
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Scenario};
-use crate::{Error, disk, std_library, volume};
+use crate::{Error, disk, network, std_library, volume};
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
 /// Percorsi del pacchetto `ovmf` di Ubuntu 24.04.
@@ -62,6 +62,7 @@ pub(crate) fn boot(
         Devices::Identity => volume::create_identity(&work_dir.0, &std_library::programs()?)?,
         Devices::Permissions => {
             volume::create_permissions(&work_dir.0, &std_library::programs()?)?;
+            network::start(&work_dir.0)?;
         }
         _ => {}
     }
@@ -318,12 +319,16 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     if matches!(devices, Devices::Network | Devices::Permissions) {
         // `restrict` esclude ogni contatto con la rete del computer: risponde solo QEMU. `cat` rimanda
         // indietro ciò che riceve. Il suo indirizzo e quello della scheda sono anche in
-        // userland/nova-test-program, `network.rs`, e in userland/nova-permissions-test.
+        // userland/nova-test-program, `network.rs`. Per i permessi risponde invece la rete simulata da
+        // questo programma, che offre anche i nomi.
+        let network = if devices == Devices::Network {
+            "user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat".into()
+        } else {
+            let path = option_value(&network::path(directory))?;
+            format!("stream,id=rete0,server=off,addr.type=unix,addr.path={path}")
+        };
         add("-device", port(8));
-        add(
-            "-netdev",
-            "user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat".into(),
-        );
+        add("-netdev", network);
         add(
             "-device",
             format!(

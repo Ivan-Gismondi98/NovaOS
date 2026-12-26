@@ -14,7 +14,8 @@ Il sistema avvia il servizio se il computer ha una scheda con un driver; altrime
 
 | Passaggio | Da che cosa passa |
 |---|---|
-| Configurazione della rete, richiesta di una connessione o di un canale per un altro programma | Messaggi, `network/nova-net-protocol` |
+| Configurazione della rete, richiesta di una connessione, di un nome o di un canale per un altro programma | Messaggi, `network/nova-net-protocol` |
+| Indirizzi di un nome | Un canale per ogni domanda, che riceve un solo messaggio |
 | Dati di una connessione | Memoria condivisa: 32 KiB per direzione, più lo stato scritto dal servizio e le richieste scritte dal programma |
 | Avvisi al servizio | Un evento, lo stesso per tutti i programmi |
 | Avvisi al programma | Messaggi vuoti su un canale, che si chiude quando il servizio lascia la connessione o si interrompe |
@@ -24,7 +25,7 @@ Chi scrive segnala solo se la fila era vuota, chi legge solo se era piena: negli
 ## Regole
 
 - **Ciò che un programma scrive nella memoria condivisa non è affidabile.** Un valore impossibile chiude la sua connessione, e nient'altro.
-- Al massimo 8 connessioni per programma e 16 in tutto.
+- Al massimo 8 connessioni per programma e 16 in tutto; 4 nomi alla volta per programma e 8 in tutto.
 - Una connessione lasciata dal programma invia i dati rimasti e poi si chiude, entro 60 secondi. Lo stesso accade quando il programma termina.
 - Una connessione si chiude insieme al `Network` che l'ha aperta.
 - Se il driver si ferma o non segue il protocollo il servizio termina con un errore, perché il gestore lo riavvii. Le connessioni aperte si perdono e i programmi lo vengono a sapere.
@@ -40,11 +41,11 @@ In QEMU, scenario `rete`:
 - richieste e memorie errate, mentre un altro programma continua a usare la rete;
 - servizio fermato e sostituito, poi driver chiuso.
 
-Scenario `permessi`: la stessa applicazione usa la rete solo dopo il consenso dell'utente, con la libreria standard.
+Scenario `permessi`: la stessa applicazione usa la rete, con la libreria standard, solo dopo il consenso dell'utente. Risponde la rete simulata da `network/nova-net-simulator`, che `cargo nova` collega a QEMU con un socket locale.
 
 ## Limiti
 
-- Solo connessioni TCP in uscita: mancano quelle in ingresso, UDP, i nomi e IPv6.
+- Solo connessioni TCP in uscita: mancano quelle in ingresso, UDP e IPv6.
 - Il permesso vale per qualsiasi indirizzo: mancano un firewall e regole più precise.
 - Se il servizio si interrompe, le applicazioni già avviate devono ripartire per usare di nuovo la rete.
 - Un programma non può collegarsi a un altro dello stesso computer (`localhost`).
