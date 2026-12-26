@@ -71,7 +71,7 @@ Ultimo allineamento: REV19, 26 dicembre 2026. "DO" indica il Documento operativo
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata da Il Señor il 26 dicembre 2026 | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
 | Interazione | NOVA Interaction Engine: gesti e clic configurabili, Edit Mode, profili di soli dati; driver di input nella Fase 12, servizio nella 13. Questioni aperte da I-01 a I-03 | [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md); REV19, cap. 3 |
 | Suoni di sistema | 40 suoni ufficiali, NOVA Sound Manager, cinque profili e tappe S1-S6 | [0059](0059-suoni-di-sistema.md); REV18 |
-| Edizioni | NOVA OS Light, Pro e AI Integrated, da un solo codice; sostituiscono l'edizione unica della REV7. Questioni aperte da E-01 a E-06 | REV19 |
+| Edizioni | NOVA OS Light, Pro e AI Integrated, da un solo codice; sostituiscono l'edizione unica della REV7. Approvate anche le proposte da E-01 a E-06 | REV19, cap. 7 |
 | Prestazioni | NOVA Adaptive Performance Engine e gestione progressiva della memoria, tappe P1-P9; i valori di RAM e disco sono obiettivi da misurare | REV19 |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
