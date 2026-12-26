@@ -1,0 +1,16 @@
+[package]
+name = "nova-packages"
+description = "Installazione dei pacchetti, senza stati intermedi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-app-manifest = { path = "../nova-app-manifest" }
+nova-package = { path = "../nova-package" }
+nova-permissions = { path = "../../services/nova-permissions" }
+
+[lints]
+workspace = true

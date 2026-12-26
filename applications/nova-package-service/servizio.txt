@@ -1,0 +1,5 @@
+# Installazione e rimozione delle applicazioni.
+pagine = 4000
+risposta = 30000
+dipendenze = registro identita
+cartella = scrittura programmi/applicazioni

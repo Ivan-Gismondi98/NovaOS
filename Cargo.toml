@@ -3,6 +3,10 @@ resolver = "3"
 members = [
     "applications/nova-app-manifest",
     "applications/nova-package",
+    "applications/nova-package-client",
+    "applications/nova-package-protocol",
+    "applications/nova-package-service",
+    "applications/nova-packages",
     "audio/nova-audio-client",
     "audio/nova-audio-core",
     "audio/nova-audio-protocol",
@@ -82,6 +86,7 @@ members = [
     "tools/nova-dev",
     "userland/nova-identity-test",
     "userland/nova-launcher",
+    "userland/nova-packages-test",
     "userland/nova-permissions-test",
     "userland/nova-program",
     "userland/nova-rt",
@@ -122,6 +127,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.curve25519-dalek]
+opt-level = 3
+
+[profile.dev.package.sha2]
 opt-level = 3
 
 [profile.dev.package.chacha20]

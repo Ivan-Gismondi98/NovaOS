@@ -33,7 +33,8 @@ Il servizio non chiede mai "chi sei?": lo dice il canale da cui arriva la richie
 | Sistema | Programma iniziale | Chiedere un canale di accesso, aprire sessioni |
 | Accesso | Programma che chiede nome e password | Creare il primo utente, accedere, entrare come ospite |
 | Sessione | Sessione dell'utente | Sapere chi è, controllare e cambiare la propria password |
-| Amministrazione | Sessione di un amministratore, dopo la password | Gestire utenti e gruppi |
+| Amministrazione | Sessione di un amministratore, dopo la password | Gestire utenti e gruppi, autorizzare l'[installazione](../apps/pacchetti.md#installazione) di applicazioni |
+| Pacchetti | Servizio dei pacchetti | Sapere quale amministratore ha rilasciato un'autorizzazione |
 
 Il ruolo di un canale non può crescere. Quello di amministrazione viene controllato a ogni richiesta: chi perde il ruolo perde subito i diritti.
 

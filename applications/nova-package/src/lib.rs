@@ -23,6 +23,7 @@ extern crate alloc;
 mod files;
 
 use alloc::vec::Vec;
+use core::fmt;
 
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use nova_app_manifest::Manifest;
@@ -38,6 +39,8 @@ pub const PREFIX: usize = 16;
 const MAX_LIST: usize = 1 << 20;
 const KEY: usize = 32;
 const SIGNATURE: usize = 64;
+/// Byte dell'intestazione più lunga.
+pub const MAX_HEAD: usize = PREFIX + KEY + nova_app_manifest::MAX_LENGTH + MAX_LIST + SIGNATURE;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -55,6 +58,36 @@ pub enum Error {
 /// Chiave pubblica: identifica chi firma i pacchetti.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PublicKey(pub [u8; KEY]);
+
+impl PublicKey {
+    /// Legge la forma scritta da [`fmt::Display`].
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let digit = |byte: u8| match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            _ => None,
+        };
+        let (pairs, []) = text.as_bytes().as_chunks() else {
+            return None;
+        };
+        let pairs: &[[u8; 2]; KEY] = pairs.try_into().ok()?;
+        let mut key = [0; KEY];
+        for (byte, [high, low]) in key.iter_mut().zip(pairs) {
+            *byte = digit(*high)? << 4 | digit(*low)?;
+        }
+        Some(Self(key))
+    }
+}
+
+/// 64 cifre esadecimali.
+impl fmt::Display for PublicKey {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0
+            .iter()
+            .try_for_each(|byte| write!(formatter, "{byte:02x}"))
+    }
+}
 
 /// Chiave con cui si firma. Va conservata al sicuro: chi la possiede può pubblicare aggiornamenti.
 pub struct SecretKey(SigningKey);

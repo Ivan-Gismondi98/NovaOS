@@ -205,3 +205,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0058](0058-disegno-su-nova-os.md) | Disegno dell'interfaccia su NOVA OS | Librerie approvate, dettagli proposti |
 | [0059](0059-suoni-di-sistema.md) | Suoni di sistema | Piano approvato, dettagli proposti |
 | [0060](0060-formato-dei-pacchetti.md) | Formato dei pacchetti | Approvata per delega, da rivedere |
+| [0061](0061-installazione-dei-pacchetti.md) | Installazione dei pacchetti | Approvata per delega, da rivedere |
