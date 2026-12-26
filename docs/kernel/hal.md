@@ -11,6 +11,7 @@
 | `AddressSpace`, `enable_protections` | Tabelle di pagina e protezioni: vedere [Memoria del kernel](memoria.md) |
 | `Lock` | Accesso esclusivo ai dati condivisi, con interrupt disabilitati |
 | `init_interrupts`, `set_timer`, `ReferenceCounter` | Interrupt e timer: vedere [Interrupt e tempo](interrupt-e-tempo.md) |
+| `init_processor`, `flush_all_processors` | Altri processori: vedere [Processori](processori.md) |
 | `cpu_info` | Legge produttore e modello del processore |
 | `halt` | Ferma il processore |
 | `provoke`, `exit_emulator` | Servono solo alle prove in QEMU |
@@ -39,6 +40,6 @@ addr2line -fCe target/x86_64-unknown-none/debug/nova-kernel <indirizzo>
 
 ## Limiti attuali
 
-- Un solo processore e nessun interrupt dei dispositivi.
+- Nessun interrupt dei dispositivi.
 - Gli stack separati non hanno una pagina di protezione propria.
 - Provato solo in QEMU con emulazione software.

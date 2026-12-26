@@ -34,6 +34,8 @@ impl<T> Lock<T> {
             .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
             .is_err()
         {
+            // Chi tiene il blocco può attendere una risposta da questo processore.
+            crate::x86_64::serve_requests();
             hint::spin_loop();
         }
         Guard {

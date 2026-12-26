@@ -10,12 +10,16 @@ use core::mem;
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 
-use super::{port, registers};
-use crate::{Interrupt, InterruptError};
+use super::{port, processors, registers};
+use crate::{Interrupt, InterruptError, disable_interrupts, restore_interrupts};
 
 /// Numeri assegnati agli interrupt. I primi 32 appartengono alle eccezioni.
 pub(super) const TIMER: u8 = 0x40;
 pub(super) const CONTROLLER_ERROR: u8 = 0x41;
+/// Richiesta di scartare le traduzioni degli indirizzi.
+pub(super) const FLUSH: u8 = 0x42;
+/// Risveglia un processore in attesa.
+pub(super) const WAKE: u8 = 0x43;
 /// Segnale che il controller locale può emettere senza motivo.
 pub(super) const SPURIOUS: u8 = 0xff;
 /// Come sopra, per i due chip 8259: succede anche quando tutte le linee sono spente.
@@ -24,10 +28,13 @@ const LEGACY_FIRST: u8 = 0x20;
 
 /// Registri del controller locale, come scostamento in byte.
 mod register {
+    pub(super) const IDENTIFIER: u64 = 0x20;
     pub(super) const TASK_PRIORITY: u64 = 0x80;
     pub(super) const END_OF_INTERRUPT: u64 = 0xb0;
     pub(super) const SPURIOUS_VECTOR: u64 = 0xf0;
     pub(super) const ERROR_STATUS: u64 = 0x280;
+    pub(super) const COMMAND: u64 = 0x300;
+    pub(super) const COMMAND_TARGET: u64 = 0x310;
     pub(super) const TIMER: u64 = 0x320;
     pub(super) const PERFORMANCE: u64 = 0x340;
     pub(super) const LINE_0: u64 = 0x350;
@@ -80,7 +87,12 @@ pub unsafe fn init_interrupts(controller: u64, on_interrupt: fn(Interrupt)) {
     HANDLER.store(on_interrupt as *mut (), Ordering::Relaxed);
     CONTROLLER.store(controller, Ordering::Relaxed);
     disable_legacy_controller();
+    init_local_controller();
+    processors::set_online();
+}
 
+/// Prepara il controller del processore corrente.
+pub(super) fn init_local_controller() {
     // Le linee esterne restano spente, tranne quella degli interrupt non mascherabili.
     write(register::TIMER, MASKED);
     write(register::PERFORMANCE, MASKED);
@@ -91,6 +103,26 @@ pub unsafe fn init_interrupts(controller: u64, on_interrupt: fn(Interrupt)) {
     write(register::TASK_PRIORITY, 0);
     const ENABLED: u32 = 1 << 8;
     write(register::SPURIOUS_VECTOR, ENABLED | u32::from(SPURIOUS));
+}
+
+/// Identificativo del controller del processore corrente.
+#[must_use]
+pub fn controller_id() -> u8 {
+    (read(register::IDENTIFIER) >> 24) as u8
+}
+
+/// Invia un messaggio a un altro processore.
+pub(super) fn send(controller: u8, message: u32) {
+    const ASSERTED: u32 = 1 << 14;
+    const PENDING: u32 = 1 << 12;
+    // I due registri vanno scritti insieme: un interrupt nel mezzo potrebbe inviarne un altro.
+    let enabled = disable_interrupts();
+    while read(register::COMMAND) & PENDING != 0 {
+        hint::spin_loop();
+    }
+    write(register::COMMAND_TARGET, u32::from(controller) << 24);
+    write(register::COMMAND, message | ASSERTED);
+    restore_interrupts(enabled);
 }
 
 /// Sposta i numeri dei due chip 8259, che altrimenti coincidono con quelli delle eccezioni, e ne
@@ -124,6 +156,15 @@ pub(super) fn dispatch(vector: u8) {
             // La scrittura aggiorna il registro, che poi si può leggere.
             write(register::ERROR_STATUS, 0);
             Interrupt::ControllerError(read(register::ERROR_STATUS))
+        }
+        FLUSH => {
+            processors::serve_requests();
+            write(register::END_OF_INTERRUPT, 0);
+            return;
+        }
+        WAKE => {
+            write(register::END_OF_INTERRUPT, 0);
+            return;
         }
         // Un segnale senza motivo non va confermato.
         _ => return,

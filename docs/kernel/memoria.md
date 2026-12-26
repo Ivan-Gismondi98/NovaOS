@@ -57,7 +57,7 @@ Le prove sono state controllate alterando il codice: con la mappa diretta scrivi
 
 ## Limiti attuali
 
-- Un solo spazio di indirizzamento e un solo processore.
+- Un solo spazio di indirizzamento.
 - Lo heap non restituisce pagine; le tabelle di pagina vuote non vengono recuperate.
 - Una pagina da 2 MiB non si può dividere.
 - Mancano demand paging, copy-on-write, swap e conteggio per processo: il DO li rimanda a quando esisteranno i processi.

@@ -37,7 +37,7 @@ La descrizione completa è in [Memoria del kernel](../kernel/memoria.md).
 - `nova-kernel` ha la prima dipendenza esterna, con versione bloccata.
 - Lo heap cresce ma non restituisce pagine; oltre 64 MiB le richieste falliscono.
 - Il tempo di ricerca nello heap cresce con il numero di blocchi liberi.
-- Le modifiche alle tabelle valgono solo per il processore corrente: prima di avviarne altri servirà un avviso tra processori.
+- Le modifiche alle tabelle valgono solo per il processore corrente: agli altri serve un avviso, introdotto con la [decisione 0007](0007-piu-processori.md).
 - Tutte le scelte sono reversibili: nessuna è visibile fuori dal kernel.
 
 ## Verifica

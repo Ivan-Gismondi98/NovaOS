@@ -14,16 +14,20 @@ mod x86_64;
 pub use lock::{Guard, Lock};
 #[cfg(target_arch = "x86_64")]
 pub use x86_64::{
-    AddressSpace, Exception, ReferenceCounter, SerialPort, board_seconds, cpu_info,
-    disable_interrupts, enable_interrupts, enable_protections, exit_emulator, halt, init,
-    init_interrupts, interrupt_controller, measure_timer, provoke, restore_interrupts, set_timer,
-    wait_for_interrupt,
+    AddressSpace, Exception, ProcessorTables, ReferenceCounter, SerialPort, board_seconds,
+    controller_id, cpu_info, disable_interrupts, enable_interrupts, enable_protections,
+    exit_emulator, flush_all_processors, halt, init, init_interrupts, init_processor,
+    interrupt_controller, measure_timer, online_processors, processor_index, provoke,
+    reset_processor, restore_interrupts, set_timer, start_processor, stop_other_processors,
+    wait_for_interrupt, wake_processor, write_startup_page,
 };
 
 #[cfg(not(target_arch = "x86_64"))]
 compile_error!("nova-hal supporta solo x86-64");
 
 pub const PAGE_SIZE: u64 = 4096;
+/// Processori che il kernel può usare.
+pub const MAX_PROCESSORS: usize = 64;
 
 /// Permessi di una pagina. La lettura è sempre consentita al kernel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,6 +103,14 @@ pub enum InterruptError {
     /// Il contatore di riferimento non avanza.
     ReferenceStopped,
     TimerStopped,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartupError {
+    /// La pagina non è allineata o non sta sotto il primo MiB.
+    Page,
+    /// Le tabelle di pagina stanno oltre i primi 4 GiB.
+    PageTables,
 }
 
 /// Esito di una prova, comunicato all'emulatore.

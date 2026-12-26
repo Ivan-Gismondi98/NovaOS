@@ -10,8 +10,8 @@ use core::mem;
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
-use super::interrupts;
 use super::segments::{CODE_SELECTOR, FaultStack, TablePointer};
+use super::{interrupts, processors};
 use crate::Fault;
 
 /// Eccezioni definite dal processore.
@@ -221,15 +221,26 @@ pub(super) unsafe fn load(on_exception: fn(&Exception)) {
         gates[usize::from(vector)] = Gate::new(stub as usize as u64, None);
     }
 
-    let table = GATES.0.get();
+    // SAFETY: per contratto nessun altro accede alla tabella. Le voci indicano codice del kernel, il
+    // suo selettore e stack già registrati.
+    unsafe {
+        GATES.0.get().write(gates);
+        load_table();
+    }
+}
+
+/// Collega la tabella al processore corrente.
+///
+/// # Safety
+///
+/// Va chiamata dopo [`load`] e dopo il caricamento dei segmenti del processore corrente.
+pub(super) unsafe fn load_table() {
     let pointer = TablePointer {
         limit: (size_of::<[Gate; GATES_COUNT]>() - 1) as u16,
-        base: table.addr() as u64,
+        base: GATES.0.get().addr() as u64,
     };
-    // SAFETY: per contratto nessun altro accede alla tabella, che è statica e resta valida. Le
-    // voci indicano codice del kernel, il suo selettore e stack già registrati.
+    // SAFETY: la tabella è statica, completa e non cambia più.
     unsafe {
-        table.write(gates);
         asm!("lidt [{}]", in(reg) &raw const pointer, options(readonly, nostack, preserves_flags));
     }
 }
@@ -307,6 +318,10 @@ unsafe extern "C" fn dispatch(frame: *const Frame) {
         return;
     }
 
+    if vector == NON_MASKABLE {
+        processors::stop_if_requested();
+    }
+
     let address: u64;
     // SAFETY: leggere CR2 non ha effetti. Si legge subito, prima che un altro errore lo cambi.
     unsafe { asm!("mov {}, cr2", out(reg) address, options(nomem, nostack, preserves_flags)) };
@@ -361,9 +376,11 @@ const STUBS: [unsafe extern "C" fn(); VECTORS] = [
     stub::<31, 0>,
 ];
 
-const INTERRUPT_STUBS: [(u8, unsafe extern "C" fn()); 5] = [
+const INTERRUPT_STUBS: [(u8, unsafe extern "C" fn()); 7] = [
     interrupt_stub::<{ interrupts::TIMER }>(),
     interrupt_stub::<{ interrupts::CONTROLLER_ERROR }>(),
+    interrupt_stub::<{ interrupts::FLUSH }>(),
+    interrupt_stub::<{ interrupts::WAKE }>(),
     interrupt_stub::<{ interrupts::SPURIOUS }>(),
     interrupt_stub::<{ interrupts::LEGACY_SPURIOUS[0] }>(),
     interrupt_stub::<{ interrupts::LEGACY_SPURIOUS[1] }>(),

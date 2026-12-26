@@ -86,9 +86,11 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `mappa-codice`, `mappa-dati` | Dalla mappa diretta non si può modificare il codice né eseguire |
 | `utente`, `utente-codice` | Il kernel non può leggere né eseguire pagine utente, con un processore simulato completo |
 | `tempo` | Orologio, timer, lavoro rinviato e interrupt in attesa |
+| `processori` | Quattro processori usano insieme heap, pagine e dati condivisi |
+| `liberata-altro` | Un processore non raggiunge una pagina liberata da un altro |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |
 
-`cargo nova scenarios` li esegue tutti, uno per processore. Da `panic` a `stack` e da `liberata` a `utente-codice` il kernel deve segnalare l'errore e chiudere QEMU con esito negativo: è il risultato atteso.
+`cargo nova scenarios` li esegue tutti, uno per processore. Da `panic` a `stack`, da `liberata` a `utente-codice` e in `liberata-altro` il kernel deve segnalare l'errore e chiudere QEMU con esito negativo: è il risultato atteso.
 
 `cargo nova run --scenario panic` ne esegue uno solo. `cargo nova run --image <file>` avvia un'immagine già pronta e scrive il log accanto a essa, con estensione `.log`.
 

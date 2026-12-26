@@ -4,9 +4,11 @@ mod exceptions;
 mod interrupts;
 mod paging;
 mod port;
+mod processors;
 mod registers;
 mod segments;
 mod serial;
+mod startup;
 
 use core::arch::asm;
 use core::arch::x86_64::__cpuid;
@@ -14,13 +16,19 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 pub use exceptions::{Exception, provoke};
 pub use interrupts::{
-    ReferenceCounter, board_seconds, enable_interrupts, init_interrupts, interrupt_controller,
-    measure_timer, set_timer, wait_for_interrupt,
+    ReferenceCounter, board_seconds, controller_id, enable_interrupts, init_interrupts,
+    interrupt_controller, measure_timer, set_timer, wait_for_interrupt,
 };
 pub use paging::{AddressSpace, enable_protections};
+pub(crate) use processors::serve_requests;
+pub use processors::{
+    flush_all_processors, online_processors, processor_index, stop_other_processors, wake_processor,
+};
+pub use segments::ProcessorTables;
 pub use serial::SerialPort;
+pub use startup::{reset_processor, start_processor, write_startup_page};
 
-use crate::{CpuInfo, Outcome};
+use crate::{CpuInfo, MAX_PROCESSORS, Outcome};
 
 /// Porta del dispositivo `isa-debug-exit` di QEMU, configurata da tools/nova-dev.
 const DEBUG_EXIT: u16 = 0xf4;
@@ -43,9 +51,28 @@ pub fn init(on_exception: fn(&Exception)) {
     // disabilitati dal loader. I segmenti vanno caricati per primi, perché le voci delle
     // eccezioni usano il selettore del codice e gli stack separati.
     unsafe {
-        segments::load();
+        segments::load_first();
         exceptions::load(on_exception);
     }
+}
+
+/// Prepara un processore avviato con [`start_processor`] e lo dichiara attivo.
+///
+/// # Safety
+///
+/// Va chiamata una sola volta dal nuovo processore, dopo [`init_interrupts`] sul primo, con gli
+/// interrupt disabilitati. `tables` deve restare valido per sempre ed essere riservato a questo
+/// processore, `index` deve essere diverso da quello di ogni altro.
+pub unsafe fn init_processor(tables: *mut ProcessorTables, index: usize) {
+    assert!(index < MAX_PROCESSORS, "troppi processori");
+    // SAFETY: garantito da chi chiama.
+    unsafe {
+        segments::load(tables, index);
+        exceptions::load_table();
+    }
+    enable_protections();
+    interrupts::init_local_controller();
+    processors::set_online();
 }
 
 /// Disabilita gli interrupt e indica se erano abilitati.
