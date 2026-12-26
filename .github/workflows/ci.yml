@@ -27,14 +27,16 @@ jobs:
       - name: Formattazione
         run: cargo fmt --all --check
       - name: Clippy
-        run: cargo clippy --workspace --exclude nova-uefi-app --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --exclude nova-kernel --exclude nova-uefi-app --all-targets --locked -- -D warnings
+      - name: Clippy, kernel
+        run: cargo clippy --package nova-kernel --target x86_64-unknown-none --locked -- -D warnings
       - name: Clippy, programma UEFI
         run: cargo clippy --package nova-uefi-app --target x86_64-unknown-uefi --locked -- -D warnings
       - name: Test
-        run: cargo test --workspace --exclude nova-uefi-app --locked
+        run: cargo test --workspace --exclude nova-kernel --exclude nova-uefi-app --locked
 
   avvio:
-    name: Avvio del programma UEFI in QEMU
+    name: Avvio in QEMU
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -47,9 +49,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf mtools
       - name: Installa la toolchain di rust-toolchain.toml
         run: rustup toolchain install
-      - name: Crea l'immagine e la avvia
-        run: cargo nova run
-      # Controprova: senza programma UEFI il comando deve fallire.
+      - name: Esegue tutti gli scenari
+        run: cargo nova scenarios
+      # Controprova: senza loader e kernel il comando deve fallire.
       - name: Rifiuta un'immagine vuota
         run: |
           truncate -s 64M "$RUNNER_TEMP/vuota.img"

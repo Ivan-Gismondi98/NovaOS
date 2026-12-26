@@ -7,12 +7,23 @@ use crate::Error;
 
 type CargoArgs = &'static [&'static str];
 
-// Il programma UEFI non gira su Linux: si controlla e si compila a parte, per il suo target.
+// Kernel e programma UEFI non girano su Linux: si controllano e si compilano a parte, ciascuno per
+// il proprio target.
 const TEST_ARGS: CargoArgs = &[
     "test",
     "--workspace",
     "--exclude",
+    "nova-kernel",
+    "--exclude",
     "nova-uefi-app",
+    "--locked",
+];
+pub(crate) const BUILD_KERNEL: CargoArgs = &[
+    "build",
+    "--package",
+    "nova-kernel",
+    "--target",
+    "x86_64-unknown-none",
     "--locked",
 ];
 pub(crate) const BUILD_UEFI: CargoArgs = &[
@@ -30,8 +41,21 @@ pub(crate) const CHECK: &[CargoArgs] = &[
         "clippy",
         "--workspace",
         "--exclude",
+        "nova-kernel",
+        "--exclude",
         "nova-uefi-app",
         "--all-targets",
+        "--locked",
+        "--",
+        "-D",
+        "warnings",
+    ],
+    &[
+        "clippy",
+        "--package",
+        "nova-kernel",
+        "--target",
+        "x86_64-unknown-none",
         "--locked",
         "--",
         "-D",
@@ -55,9 +79,12 @@ pub(crate) const BUILD: &[CargoArgs] = &[
         "build",
         "--workspace",
         "--exclude",
+        "nova-kernel",
+        "--exclude",
         "nova-uefi-app",
         "--locked",
     ],
+    BUILD_KERNEL,
     BUILD_UEFI,
 ];
 pub(crate) const TEST: &[CargoArgs] = &[TEST_ARGS];
@@ -93,7 +120,7 @@ mod tests {
         let ci: Vec<&str> = workflow
             .lines()
             .filter_map(|line| line.trim().strip_prefix("run: cargo "))
-            // `cargo nova run` è la prova di avvio, che ha un lavoro a parte.
+            // `cargo nova scenarios` avvia QEMU, in un lavoro a parte.
             .filter(|command| !command.starts_with("nova "))
             .collect();
         let local: Vec<String> = CHECK.iter().map(|args| args.join(" ")).collect();

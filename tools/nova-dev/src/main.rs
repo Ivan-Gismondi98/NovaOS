@@ -5,6 +5,8 @@
 mod cargo;
 mod cli;
 mod image;
+mod limine;
+mod scenario;
 mod vm;
 
 use std::process::ExitCode;
@@ -31,10 +33,11 @@ fn main() -> ExitCode {
         Command::Check => cargo::run_all(cargo::CHECK),
         Command::Build => cargo::run_all(cargo::BUILD),
         Command::Test => cargo::run_all(cargo::TEST),
-        Command::Image => {
-            image::create().map(|path| println!("Immagine creata: {}", path.display()))
+        Command::Image(scenario) => {
+            image::create(scenario).map(|path| println!("Immagine creata: {}", path.display()))
         }
         Command::Run(options) => run(&options),
+        Command::Scenarios(options) => scenario::run_all(&options),
         Command::Vm(options) => vm::run(&options),
     };
 
@@ -51,7 +54,9 @@ fn main() -> ExitCode {
 fn run(options: &cli::RunOptions) -> Result<(), Error> {
     let image = match &options.image {
         Some(image) => image.clone(),
-        None => image::create()?,
+        None => image::create(options.scenario)?,
     };
-    vm::boot(&options.vm, &image)
+    let message = vm::boot(&options.vm, options.scenario, &image)?;
+    println!("{message}");
+    Ok(())
 }

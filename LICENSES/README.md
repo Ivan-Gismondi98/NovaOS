@@ -8,7 +8,7 @@ Non ancora scelta: vedere A-01 nel [registro delle decisioni](../docs/decisions/
 
 ## Componenti di terze parti inclusi o collegati
 
-`nova-dev` usa solo la libreria standard di Rust. Le dipendenze seguenti servono a `boot/nova-uefi-app`; le versioni esatte e le impronte sono in `Cargo.lock`. La fonte è crates.io e nessun componente è stato modificato.
+`nova-dev`, `nova-hal`, `nova-boot-protocol` e `nova-kernel` non usano librerie esterne oltre a quelle standard di Rust. Le dipendenze seguenti servono a `boot/nova-uefi-app`; le versioni esatte e le impronte sono in `Cargo.lock`. La fonte è crates.io e nessun componente è stato modificato.
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
 |---|---|---|---|---|---|---|
@@ -28,6 +28,18 @@ Non ancora scelta: vedere A-01 nel [registro delle decisioni](../docs/decisions/
 | `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | https://github.com/dtolnay/unicode-ident | Solo compilazione | Nessuna | 26 dicembre 2026 |
 
 **MPL-2.0 (`ucs2`):** chi distribuisce il programma deve rendere disponibile il sorgente di `ucs2` e delle sue eventuali modifiche. La licenza vale per i file di `ucs2`, non per il codice NOVA. Oggi il programma non viene distribuito.
+
+### Loader nelle immagini di prova
+
+Non è nel repository: `cargo nova` lo scarica e lo copia nelle immagini. Vedere la [decisione 0003](../docs/decisions/0003-limine.md).
+
+| Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
+|---|---|---|---|---|---|---|
+| Limine, `BOOTX64.EFI` | 12.11.3 | BSD-2-Clause; include parti 0BSD, BSD-2-Clause, MIT, Apache-2.0, CC0-1.0 | https://github.com/Limine-Bootloader/Limine | Carica il kernel | Nessuna | 26 dicembre 2026 |
+
+Il file `3RDPARTY.md` del rilascio elenca i componenti di Limine e i loro avvisi. Vi compare anche un decodificatore derivato da codice CC-BY-3.0, ma riguarda la versione per BIOS, che NOVA non usa. Chi distribuisce un'immagine deve includere i file `LICENSE` e `3RDPARTY.md`. Oggi le immagini non vengono distribuite.
+
+Le strutture in `kernel/nova-kernel/src/limine.rs` seguono la specifica del protocollo Limine, pubblicata con licenza 0BSD.
 
 ## Strumenti di sviluppo
 

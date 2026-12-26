@@ -8,16 +8,17 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 
 ## Stato attuale
 
-**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, e la Fase 1, primo avvio UEFI in QEMU. La Fase 2, protocollo di avvio e HAL, è da pianificare.** Non esiste ancora un sistema operativo.
+**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, e la Fase 1, primo avvio UEFI in QEMU. La Fase 2, protocollo di avvio e HAL, è in corso.** Non esiste ancora un sistema operativo utilizzabile.
 
 | Area | Stato |
 |---|---|
 | Specifica (REV15) | Redatta; diverse decisioni sono ancora aperte |
 | Ambiente di sviluppo | Guida Windows/WSL2, script e toolchain fissata |
 | Controlli automatici | CI con formattazione, clippy e test |
-| QEMU | Il firmware OVMF avvia un programma UEFI di prova, che scrive un messaggio e spegne la VM |
+| QEMU | Il firmware OVMF avvia, tramite Limine, un kernel minimo |
+| Kernel | Controlla la mappa della memoria, scrive sulla seriale, segnala i panic e si ferma |
 | Grafica | Logo, token, icone e mockup statici approvati; nessun codice |
-| Kernel, driver, desktop, applicazioni | Non iniziati |
+| Gestione della memoria, processi, driver, desktop, applicazioni | Non iniziati |
 
 Una funzione viene indicata come implementata solo quando esistono codice reale, test pertinenti e una verifica documentata.
 
@@ -56,7 +57,7 @@ Per iniziare, seguire la [guida per Windows e WSL2](docs/development/ambiente-wi
 
 ```sh
 cargo nova check   # formattazione, clippy e test
-cargo nova run     # avvia in QEMU il programma UEFI di prova
+cargo nova run     # avvia in QEMU il kernel minimo
 ```
 
 ## Documenti
@@ -66,6 +67,7 @@ cargo nova run     # avvia in QEMU il programma UEFI di prova
 | [Specifica REV15](NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV15.md) | Riferimento vincolante del progetto |
 | [Ambiente Windows/WSL2](docs/development/ambiente-windows-wsl.md) | Preparazione del computer di sviluppo |
 | [Build e test](docs/development/build-e-test.md) | Comandi disponibili |
+| [Protocollo di avvio](docs/boot/protocollo-di-avvio.md) | Dati consegnati dal loader al kernel |
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |
 | [CLAUDE.md](CLAUDE.md) | Istruzioni per lo sviluppo con Claude Code |
 | [Registro delle decisioni](docs/decisions/README.md) | Decisioni approvate, proposte e punti aperti |
