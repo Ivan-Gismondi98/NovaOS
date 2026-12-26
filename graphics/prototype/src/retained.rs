@@ -1,9 +1,9 @@
 //! Conserva l'ultimo fotogramma e ridisegna solo la zona cambiata.
 
+use nova_renderer::blur;
 use nova_ui_core::{Command, Rect, Scene, TextMeasurer};
 use tiny_skia::Pixmap;
 
-use crate::blur;
 use crate::engine::{Area, Engine, Target};
 use crate::icons::IconStore;
 
@@ -190,6 +190,10 @@ fn bounds(command: &Command, measurer: &dyn TextMeasurer) -> Option<Rect> {
         | Command::Icon { rect, .. }
         | Command::Ring { rect, .. }
         | Command::PushClip { rect, .. } => *rect,
+        Command::Line { from, to, .. } => {
+            let (left, top) = (from.x.min(to.x), from.y.min(to.y));
+            Rect::new(left, top, from.x.max(to.x) - left, from.y.max(to.y) - top)
+        }
         Command::Text {
             text, x, y, style, ..
         } => Rect::new(*x, *y, measurer.width(text, *style), style.line_height),

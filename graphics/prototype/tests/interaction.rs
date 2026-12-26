@@ -8,11 +8,11 @@ use std::fs;
 use std::path::PathBuf;
 
 use nova_interaction::{Button, Key, Millis, Modifiers, Operation};
+use nova_renderer::VelloEngine;
 use nova_theme::{Theme, base, themes};
 use nova_ui_core::{Command, Point, Rect, WidgetId};
 use nova_ui_prototype::desktop::*;
 use nova_ui_prototype::session::{DeviceEvent, Session};
-use nova_ui_prototype::vello::VelloEngine;
 
 const WIDTH: f32 = 1536.0;
 const HEIGHT: f32 = 864.0;

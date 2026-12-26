@@ -2,7 +2,7 @@
 # devono entrare nel Cargo.lock dei componenti di sistema. La toolchain è la stessa.
 [workspace]
 resolver = "3"
-members = ["nova-theme", "nova-interaction", "nova-ui-core", "nova-window-manager", "prototype", "tools/nova-wallpaper"]
+members = ["nova-theme", "nova-compositor", "nova-interaction", "nova-renderer", "nova-ui-core", "nova-window-manager", "prototype", "tools/nova-wallpaper"]
 
 [workspace.package]
 version = "0.0.0"
@@ -26,6 +26,12 @@ todo = "warn"
 
 # Le conversioni di immagini senza ottimizzazione renderebbero lente le prove.
 [profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.nova-renderer]
+opt-level = 2
+
+[profile.dev.package.nova-compositor]
 opt-level = 2
 
 [profile.dev.package.nova-ui-prototype]

@@ -1,0 +1,430 @@
+use alloc::collections::BTreeMap;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use nova_display_protocol::{Area, PIXEL_LENGTH};
+use nova_renderer::VelloEngine;
+use nova_theme::{Color, ResolvedTheme};
+use nova_window_manager::{Changed, Content, MemoryId, Screen, Window, WindowKey, WindowManager};
+
+use crate::blend::{PIXEL, make_opaque, mask, swap_red_and_blue, under};
+use crate::frame::{Frame, Look, Metrics, style};
+use crate::spans::{Span, Spans};
+use crate::{Damage, Wallpaper, Zone};
+
+const _: () = assert!(PIXEL == PIXEL_LENGTH);
+
+/// Memorie consegnate dai programmi, che possono cambiarle in ogni momento.
+pub trait Contents {
+    /// Copia una parte della memoria, che è lunga almeno quanto dichiarato a
+    /// [`WindowManager::attach`].
+    fn read(&self, memory: MemoryId, offset: usize, target: &mut [u8]);
+}
+
+/// Memoria dello schermo: 32 bit per pixel, in ordine blu, verde e rosso. Le righe sono contigue.
+pub trait Output {
+    fn write(&mut self, offset: usize, pixels: &[u8]);
+}
+
+/// Finestra nell'ultima immagine dello schermo.
+#[derive(Clone, Debug, PartialEq)]
+struct Shown {
+    key: WindowKey,
+    /// Finestra intera e suo contenuto, in pixel dello schermo.
+    outer: Zone,
+    content: Zone,
+    /// Comprende l'ombra.
+    reach: Zone,
+    source: Content,
+    /// Un pixel del programma è un pixel dello schermo.
+    is_exact: bool,
+}
+
+/// Uno schermo e ciò che mostra.
+pub struct Canvas {
+    screen: Screen,
+    width: i32,
+    height: i32,
+    theme: ResolvedTheme,
+    background: Vec<u8>,
+    /// Dalla più lontana alla più vicina.
+    shown: Vec<Shown>,
+    frames: BTreeMap<WindowKey, Frame>,
+    /// Tutto lo schermo è da ridisegnare.
+    is_stale: bool,
+    spans: Spans,
+    row: Vec<u8>,
+    line: Vec<u8>,
+    wide: Vec<u8>,
+}
+
+impl Canvas {
+    /// `width` e `height` sono i pixel dello schermo. Senza `wallpaper` lo sfondo ha un colore solo.
+    pub fn new(
+        screen: Screen,
+        (width, height): (u32, u32),
+        theme: ResolvedTheme,
+        wallpaper: Option<&Wallpaper>,
+    ) -> Self {
+        let (columns, rows) = (width as usize, height as usize);
+        let background = match wallpaper {
+            Some(wallpaper) => wallpaper.covering(columns, rows),
+            None => {
+                let Color { r, g, b, .. } = theme.theme.contrast_backdrop;
+                [r, g, b, 255].repeat(columns * rows)
+            }
+        };
+        Self {
+            screen,
+            width: width.cast_signed(),
+            height: height.cast_signed(),
+            theme,
+            background,
+            shown: Vec::new(),
+            frames: BTreeMap::new(),
+            is_stale: true,
+            spans: Spans::default(),
+            row: vec![0; columns * PIXEL],
+            line: vec![0; columns * PIXEL],
+            wide: Vec::new(),
+        }
+    }
+
+    fn area(&self) -> Zone {
+        Zone::new(0, 0, self.width, self.height)
+    }
+
+    /// Ridisegna tutto alla prossima occasione, per esempio dopo aver cambiato memoria.
+    pub fn invalidate(&mut self) {
+        self.is_stale = true;
+    }
+
+    /// Porta lo schermo allo stato delle finestre. `changed` viene da [`WindowManager::compose`]. Le zone
+    /// restituite sono quelle scritte in `output`.
+    pub fn update(
+        &mut self,
+        manager: &WindowManager,
+        changed: &[Changed],
+        painter: &mut VelloEngine,
+        contents: &dyn Contents,
+        output: &mut dyn Output,
+    ) -> Result<Damage, String> {
+        let mut damage = Damage::default();
+        self.refresh(manager, changed, painter, &mut damage)?;
+        if core::mem::take(&mut self.is_stale) {
+            damage.add(self.area(), self.area());
+        }
+        for zone in damage.zones() {
+            for y in zone.top..zone.bottom {
+                self.compose_row(contents, y, zone.left, zone.right);
+                let row = &mut self.row[..zone.width() as usize * PIXEL];
+                swap_red_and_blue(row);
+                let offset = (y * self.width + zone.left) as usize * PIXEL;
+                output.write(offset, row);
+            }
+        }
+        Ok(damage)
+    }
+
+    /// Confronta le finestre con quelle dell'ultima immagine e aggiorna le cornici.
+    fn refresh(
+        &mut self,
+        manager: &WindowManager,
+        changed: &[Changed],
+        painter: &mut VelloEngine,
+        damage: &mut Damage,
+    ) -> Result<(), String> {
+        let area = self.area();
+        let mut next = Vec::new();
+        for window in manager.windows() {
+            let Some((shown, look)) = self.place(manager, window) else {
+                continue;
+            };
+            let is_same_frame = self
+                .frames
+                .get(&shown.key)
+                .is_some_and(|frame| frame.look == look);
+            if !is_same_frame {
+                let metrics = self.metrics();
+                for zone in metrics.zones(&look) {
+                    damage.add(zone.moved(shown.outer.left, shown.outer.top), area);
+                }
+                let frame = metrics.paint(look.clone(), painter).or_else(|_| {
+                    // Un titolo che non si può disegnare riguarda solo chi l'ha scelto.
+                    let title = String::new();
+                    let mut frame = metrics.paint(
+                        Look {
+                            title,
+                            ..look.clone()
+                        },
+                        painter,
+                    )?;
+                    frame.look = look;
+                    Ok::<_, String>(frame)
+                })?;
+                self.frames.insert(shown.key, frame);
+            }
+            next.push(shown);
+        }
+
+        let find = |list: &[Shown], key| list.iter().find(|shown| shown.key == key).cloned();
+        for previous in &self.shown {
+            if find(&next, previous.key).is_none_or(|shown| shown.reach != previous.reach) {
+                damage.add(previous.reach, area);
+            }
+        }
+        for shown in &next {
+            match find(&self.shown, shown.key) {
+                Some(previous)
+                    if (previous.outer, previous.content) == (shown.outer, shown.content) =>
+                {
+                    let areas = changed
+                        .iter()
+                        .filter(|changed| changed.window == shown.key)
+                        .flat_map(|changed| &changed.areas);
+                    for part in areas {
+                        damage.add(shown.on_screen(*part), area);
+                    }
+                }
+                _ => damage.add(shown.reach, area),
+            }
+        }
+        // Dalla prima finestra che ha cambiato posto in poi può cambiare chi copre chi.
+        let is_common = |list: &[Shown], key| list.iter().any(|shown| shown.key == key);
+        let before = self
+            .shown
+            .iter()
+            .filter(|shown| is_common(&next, shown.key));
+        let after = next
+            .iter()
+            .filter(|shown| is_common(&self.shown, shown.key));
+        let moved = before
+            .zip(after)
+            .skip_while(|(before, after)| before.key == after.key);
+        for (_, shown) in moved {
+            damage.add(shown.reach, area);
+        }
+
+        self.frames
+            .retain(|key, _| next.iter().any(|shown| shown.key == *key));
+        self.shown = next;
+        Ok(())
+    }
+
+    fn metrics(&self) -> Metrics<'_> {
+        Metrics {
+            theme: &self.theme,
+            scale: f32::from(self.screen.scale.percent()) / 100.0,
+        }
+    }
+
+    /// Pixel più vicino a una posizione in punti, rispetto all'inizio dello schermo.
+    fn pixels(&self, points: i32) -> i32 {
+        let scaled = i64::from(points) * i64::from(self.screen.scale.percent());
+        (scaled + 50).div_euclid(100) as i32
+    }
+
+    /// `None` se non è visibile su questo schermo.
+    fn place(&self, manager: &WindowManager, window: &Window) -> Option<(Shown, Look)> {
+        let source = window.content()?;
+        let bounds = window.content_bounds();
+        let size = source.layout.size();
+        let left = self.pixels(bounds.x - self.screen.area.x);
+        let top = self.pixels(bounds.y - self.screen.area.y);
+        let title = style(&self.theme).title_height;
+        let is_exact = source.scale == self.screen.scale;
+        let (width, height) = if is_exact {
+            (size.width().cast_signed(), size.height().cast_signed())
+        } else {
+            (
+                self.pixels(bounds.right() - self.screen.area.x) - left,
+                self.pixels(bounds.bottom() - self.screen.area.y) - top,
+            )
+        };
+        let content = Zone::new(left, top, left + width.max(1), top + height.max(1));
+        let outer = Zone {
+            top: self.pixels(bounds.y - title - self.screen.area.y),
+            ..content
+        };
+        let look = Look {
+            title: window.title().into(),
+            width: outer.width(),
+            height: outer.height(),
+            title_height: content.top - outer.top,
+            is_focused: manager.focused() == Some(window.key()),
+            is_maximized: window.is_maximized(),
+        };
+        let reach = outer.grown(self.metrics().margin(&look));
+        reach.intersection(self.area())?;
+        let shown = Shown {
+            key: window.key(),
+            outer,
+            content,
+            reach,
+            source,
+            is_exact,
+        };
+        Some((shown, look))
+    }
+
+    /// Disegna in `self.row` i pixel della riga `y` da `start` a `end`.
+    fn compose_row(&mut self, contents: &dyn Contents, y: i32, start: i32, end: i32) {
+        let Self {
+            shown,
+            frames,
+            spans,
+            row,
+            line,
+            wide,
+            background,
+            theme,
+            width,
+            ..
+        } = self;
+        let bytes =
+            |span: Span| (span.start - start) as usize * PIXEL..(span.end - start) as usize * PIXEL;
+        row[..(end - start) as usize * PIXEL].fill(0);
+        spans.reset(start, end);
+        for window in shown.iter().rev() {
+            if spans.is_done() {
+                return;
+            }
+            let Some(frame) = frames.get(&window.key) else {
+                continue;
+            };
+            let Zone { left, top, .. } = window.outer;
+            for strip in &frame.strips {
+                let zone = strip.zone.moved(left, top);
+                if y < zone.top || y >= zone.bottom {
+                    continue;
+                }
+                let mut draw = |span: Span| {
+                    let source = strip.row(y - top, span.start - left, span.end - left);
+                    let target = &mut row[bytes(span)];
+                    if span.is_empty {
+                        target.copy_from_slice(source);
+                    } else {
+                        under(target, source);
+                    }
+                };
+                let opaque = frame.opaque.moved(left, top);
+                if y >= opaque.top && y < opaque.bottom && opaque.left < opaque.right {
+                    spans.cover(zone.left, opaque.left, false, &mut draw);
+                    spans.cover(opaque.left, opaque.right, true, &mut draw);
+                    spans.cover(opaque.right, zone.right, false, &mut draw);
+                } else {
+                    spans.cover(zone.left, zone.right, false, &mut draw);
+                }
+            }
+            let content = window.content;
+            if y < content.top || y >= content.bottom {
+                continue;
+            }
+            let surface = theme.theme.colors.surface;
+            let mut draw = |span: Span, coverage: Option<&dyn Fn(i32) -> u8>| {
+                let source = &mut line[..(span.end - span.start) as usize * PIXEL];
+                window.read(
+                    contents,
+                    y - content.top,
+                    span.start - content.left,
+                    source,
+                    wide,
+                );
+                make_opaque(source, surface);
+                if let Some(coverage) = coverage {
+                    mask(source, (span.start..span.end).map(coverage));
+                }
+                let target = &mut row[bytes(span)];
+                if span.is_empty {
+                    target.copy_from_slice(source);
+                } else {
+                    under(target, source);
+                }
+            };
+            let radius = frame.radius;
+            let corner = y - (content.bottom - radius);
+            let round = if corner >= 0 { radius } else { 0 };
+            let (first, last) = (content.left + round, content.right - round);
+            spans.cover(content.left, first, false, |span| {
+                draw(span, Some(&|x| frame.corner(x - content.left, corner)));
+            });
+            spans.cover(first, last, true, |span| draw(span, None));
+            spans.cover(last, content.right, false, |span| {
+                draw(span, Some(&|x| frame.corner(content.right - 1 - x, corner)));
+            });
+        }
+        spans.cover(start, end, true, |span| {
+            let offset = |x: i32| (y * *width + x) as usize * PIXEL;
+            let source = &background[offset(span.start)..offset(span.end)];
+            let target = &mut row[bytes(span)];
+            if span.is_empty {
+                target.copy_from_slice(source);
+            } else {
+                under(target, source);
+            }
+        });
+    }
+}
+
+impl Shown {
+    /// Posizione sullo schermo di una parte dell'immagine del programma.
+    fn on_screen(&self, part: Area) -> Zone {
+        let size = self.source.layout.size();
+        let zone = Zone::new(
+            part.x.cast_signed(),
+            part.y.cast_signed(),
+            (part.x + part.size.width()).cast_signed(),
+            (part.y + part.size.height()).cast_signed(),
+        );
+        if self.is_exact {
+            return zone.moved(self.content.left, self.content.top);
+        }
+        let scaled = |value: i32, to: i32, from: u32| {
+            (i64::from(value) * i64::from(to) / i64::from(from)) as i32
+        };
+        let (width, height) = (self.content.width(), self.content.height());
+        Zone::new(
+            scaled(zone.left, width, size.width()),
+            scaled(zone.top, height, size.height()),
+            scaled(zone.right, width, size.width()),
+            scaled(zone.bottom, height, size.height()),
+        )
+        // Ogni pixel dello schermo prende il colore del più vicino.
+        .grown(1)
+        .moved(self.content.left, self.content.top)
+        .intersection(self.content)
+        .unwrap_or_default()
+    }
+
+    /// Legge i pixel della riga `y` del contenuto a partire da `x`.
+    fn read(&self, contents: &dyn Contents, y: i32, x: i32, target: &mut [u8], wide: &mut Vec<u8>) {
+        let Content {
+            memory,
+            image,
+            layout,
+            ..
+        } = self.source;
+        let offset = |x: usize, y: usize| layout.offset(image) + y * layout.stride() + x * PIXEL;
+        if self.is_exact {
+            contents.read(memory, offset(x as usize, y as usize), target);
+            return;
+        }
+        let nearest = |index: i32, count: i32, limit: u32| {
+            let center = (2 * i64::from(index) + 1) * i64::from(limit) / (2 * i64::from(count));
+            center as usize
+        };
+        let size = layout.size();
+        let column = |x: i32| nearest(x, self.content.width(), size.width());
+        let row = nearest(y, self.content.height(), size.height());
+        let pixels = target.as_chunks_mut::<PIXEL>().0;
+        let first = column(x);
+        let last = column(x + pixels.len() as i32 - 1);
+        wide.resize((last - first + 1) * PIXEL, 0);
+        contents.read(memory, offset(first, row), wide);
+        let source = wide.as_chunks::<PIXEL>().0;
+        for (x, pixel) in (x..).zip(pixels) {
+            *pixel = source[column(x) - first];
+        }
+    }
+}
