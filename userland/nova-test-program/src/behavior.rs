@@ -106,6 +106,10 @@ behaviors! {
     UseDisks,
     /// Usa file e cartelle di un disco tramite il servizio dei file.
     UseFiles,
+    /// Usa le partizioni di un disco tramite il gestore dei volumi.
+    UseVolumes,
+    /// Servizio dei file che si interrompe al primo client.
+    FaultyStorage,
     /// Avvia programmi letti da un disco, scritti con la libreria standard di Rust.
     UsePrograms,
     /// Coordina molti thread dello stesso processo, anche con richieste errate.

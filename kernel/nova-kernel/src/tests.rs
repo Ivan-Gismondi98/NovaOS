@@ -92,6 +92,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "disco" => check_disks(info),
         "file" => check_files(info, Behavior::UseFiles),
         "std" => check_files(info, Behavior::UsePrograms),
+        "volumi" => check_volumes(info),
         "iommu" => {
             check_boundary(info);
             check_devices(info);
@@ -1237,8 +1238,8 @@ fn program_object(info: &BootInfo<'_>, name: &str) -> Object {
     Object::Program(Program::from_boot(module(info, name)))
 }
 
-/// Servizio dei file su una partizione, o programmi che vi si trovano. Al termine tools/nova-dev controlla il disco con gli strumenti
-/// di Linux.
+/// Servizio dei file su una partizione, o programmi che vi si trovano. Al termine tools/nova-dev
+/// controlla il disco con gli strumenti di Linux.
 fn check_files(info: &BootInfo<'_>, behavior: Behavior) {
     let [disk] = disks();
     let [manager, driver, storage] =
@@ -1253,6 +1254,26 @@ fn check_files(info: &BootInfo<'_>, behavior: Behavior) {
     }
     .start();
     expect_success(&test, "servizio dei file");
+    drop((near, test));
+    expect_no_objects();
+}
+
+/// Partizioni usate tramite il gestore dei volumi.
+fn check_volumes(info: &BootInfo<'_>) {
+    let [disk] = disks();
+    let [manager, driver, storage, volumes, faulty] =
+        ["dispositivi", "driver-disco", "file", "volumi", "programma"]
+            .map(|name| program_object(info, name));
+    let [near, far] = endpoints();
+    send(&near, 0, &[], [manager, driver, storage, disk]);
+    send(&near, 0, &[], [volumes, faulty]);
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 30 * PROCESS_PAGES,
+        ..Setup::new(module(info, "programma"), Behavior::UseVolumes, 0)
+    }
+    .start();
+    expect_success(&test, "gestore dei volumi");
     drop((near, test));
     expect_no_objects();
 }

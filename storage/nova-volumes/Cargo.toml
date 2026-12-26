@@ -1,0 +1,16 @@
+[package]
+name = "nova-volumes"
+description = "Catalogo dei volumi e protocollo del loro gestore"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-file-protocol = { path = "../nova-file-protocol" }
+nova-partition = { path = "../nova-partition" }
+nova-supervision = { path = "../../services/nova-supervision" }
+
+[lints]
+workspace = true

@@ -1,5 +1,5 @@
-//! Disco degli scenari `file` e `std`: una partizione ext4 creata dagli strumenti di Linux, che al termine ne
-//! controllano anche il contenuto.
+//! Disco degli scenari `file`, `volumi` e `std`: una partizione ext4 creata dagli strumenti di Linux,
+//! che al termine ne controllano anche il contenuto.
 
 use std::fs::{self, File};
 use std::os::unix::fs::FileExt;
@@ -83,6 +83,20 @@ pub(crate) fn check(directory: &Path) -> Result<(), Error> {
     }
     // Eliminato dalla prova.
     expect_file(&volume, "/temporaneo", b"")
+}
+
+/// Come [`check`], per i file scritti tramite il gestore dei volumi.
+pub(crate) fn check_managed(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    for (path, expected) in [
+        ("/documenti/linux.txt", FROM_LINUX),
+        ("/documenti/nova.txt", FROM_NOVA),
+        ("/documenti/ultimo.txt", FROM_NOVA),
+        ("/documenti/prova", ""),
+    ] {
+        expect_file(&volume, path, expected.as_bytes())?;
+    }
+    Ok(())
 }
 
 /// Come [`check`], per i file dei programmi.

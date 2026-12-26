@@ -276,6 +276,7 @@ dependencies = [
  "nova-supervision",
  "nova-vfs",
  "nova-virtio",
+ "nova-volumes",
 ]
 
 [[package]]
@@ -299,6 +300,26 @@ dependencies = [
 [[package]]
 name = "nova-virtio"
 version = "0.0.0"
+
+[[package]]
+name = "nova-volume-manager"
+version = "0.0.0"
+dependencies = [
+ "nova-block-client",
+ "nova-file-protocol",
+ "nova-partition",
+ "nova-rt",
+ "nova-volumes",
+]
+
+[[package]]
+name = "nova-volumes"
+version = "0.0.0"
+dependencies = [
+ "nova-file-protocol",
+ "nova-partition",
+ "nova-supervision",
+]
 
 [[package]]
 name = "nova-vtd"

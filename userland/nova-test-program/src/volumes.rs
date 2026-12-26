@@ -1,0 +1,323 @@
+//! Prove del gestore dei volumi, con un disco vero e con un servizio dei file difettoso.
+
+use core::time::Duration;
+
+use nova_disk_driver::MANIFEST;
+use nova_file_protocol::{Access, Options, Request, owner};
+use nova_rt::Rights;
+use nova_rt::device::Device;
+use nova_rt::ipc::{Channel, Handle, Message, wait};
+use nova_rt::process::{Outcome, Process, Program};
+use nova_supervision::MAX_FAILURES;
+use nova_volumes::{
+    ADD_DISK, CLOSE, CLOSED, DISK_LOST, DISK_READY, END, Id, LIST, MAX_OPEN, OPEN, OPENED,
+    OpenRequest, PROTOCOL, REFUSED, Refusal, SET_PROGRAM, State, VOLUME, Volume,
+};
+
+use crate::behavior::Behavior;
+use crate::drivers::Session;
+use crate::files::{CREATE, Client, DENIED, FROM_LINUX, FROM_NOVA};
+use crate::ipc::{channel, ok};
+
+const LIMIT: Option<Duration> = Some(Duration::from_secs(50));
+/// Pagine del gestore e dei servizi che avvia.
+const PAGES: u64 = 3600;
+const STACK_PAGES: u32 = 64;
+
+/// Gestore dei volumi in esecuzione.
+struct Manager {
+    owner: Channel,
+    process: Process,
+}
+
+struct Answer {
+    kind: u32,
+    data: [u8; Volume::LENGTH],
+    length: usize,
+    handle: Option<Handle>,
+}
+
+impl Answer {
+    fn data(&self) -> &[u8] {
+        &self.data[..self.length]
+    }
+}
+
+impl Manager {
+    fn start(program: &Program, storage: &Program, arguments: [u64; 2]) -> Self {
+        let [near, far] = ok(Channel::pair());
+        let manager = Self {
+            owner: near,
+            process: ok(program.start_with_stack(PAGES, STACK_PAGES, [0; 2], Some(far.0))),
+        };
+        let mut data = [0; 16];
+        data[..8].copy_from_slice(&arguments[0].to_le_bytes());
+        data[8..].copy_from_slice(&arguments[1].to_le_bytes());
+        let copy = ok(storage.0.duplicate(Rights::START | Rights::TRANSFER));
+        manager.send(SET_PROGRAM, &data, Some(copy));
+        manager
+    }
+
+    fn send(&self, kind: u32, data: &[u8], handle: Option<Handle>) {
+        let mut message = Message {
+            protocol: PROTOCOL,
+            kind,
+            data,
+            handles: [handle, None, None, None],
+        };
+        ok(self.owner.send(&mut message, None));
+    }
+
+    fn receive(&self) -> Answer {
+        let mut data = [0; Volume::LENGTH];
+        let received = ok(self.owner.receive(&mut data, LIMIT));
+        assert!(received.protocol == PROTOCOL, "protocollo errato");
+        let [handle, ..] = received.handles;
+        Answer {
+            kind: received.kind,
+            data,
+            length: received.length,
+            handle,
+        }
+    }
+
+    #[track_caller]
+    fn expect_refusal(&self, reason: Refusal) {
+        let answer = self.receive();
+        assert!(
+            answer.kind == REFUSED && answer.data() == [reason as u8],
+            "rifiuto atteso"
+        );
+    }
+
+    fn add_disk(&self, disk: Channel) {
+        self.send(ADD_DISK, &0_u32.to_le_bytes(), Some(disk.0));
+        let answer = self.receive();
+        assert!(
+            answer.kind == DISK_READY && answer.data() == [0, 0, 0, 0, 2, 0, 0, 0],
+            "partizioni errate"
+        );
+    }
+
+    fn volume(&self, index: u32) -> Option<Volume> {
+        self.send(LIST, &index.to_le_bytes(), None);
+        let answer = self.receive();
+        match answer.kind {
+            VOLUME => Volume::decode(answer.data()),
+            END => None,
+            _ => panic!("risposta inattesa"),
+        }
+    }
+
+    #[track_caller]
+    fn expect_states(&self, expected: [State; 2]) {
+        let states = [0, 1].map(|index| self.volume(index).map(|volume| volume.state));
+        assert!(states == expected.map(Some), "stato errato");
+    }
+
+    fn request(&self, id: Id, access: Access, path: &str) {
+        let request = OpenRequest {
+            id,
+            access,
+            path: path.as_bytes(),
+        };
+        let mut buffer = [0; MAX_OPEN];
+        let Some(data) = request.encode(&mut buffer) else {
+            panic!("percorso troppo lungo");
+        };
+        self.send(OPEN, data, None);
+    }
+
+    fn open(&self, id: Id, access: Access, path: &str) -> Channel {
+        self.request(id, access, path);
+        match self.receive() {
+            Answer {
+                kind: OPENED,
+                handle: Some(handle),
+                ..
+            } => Channel(handle),
+            _ => panic!("volume non aperto"),
+        }
+    }
+
+    fn close(&self, id: Id) {
+        self.send(CLOSE, &id, None);
+        let answer = self.receive();
+        let mut expected = [0; 17];
+        expected[..16].copy_from_slice(&id);
+        assert!(
+            answer.kind == CLOSED && answer.data() == expected,
+            "chiusura errata"
+        );
+    }
+
+    fn stop(self) {
+        drop(self.owner);
+        ok(wait(&[&self.process.0], LIMIT));
+        let outcome = ok(self.process.outcome());
+        assert!(
+            outcome == Some(Outcome::Exited(0)),
+            "gestore dei volumi interrotto"
+        );
+    }
+}
+
+fn expect_closed(channel: &Channel) {
+    assert!(channel.receive(&mut [], LIMIT).is_err(), "canale aperto");
+}
+
+pub(crate) fn use_volumes(handle: u64) {
+    let kernel = channel(handle);
+    let [first, second] = [(); 2].map(|()| ok(kernel.receive(&mut [], None)));
+    let [Some(devices), Some(driver), Some(storage), Some(disk)] = first.handles else {
+        panic!("risorse assenti");
+    };
+    let [Some(volumes), Some(faulty), None, None] = second.handles else {
+        panic!("programmi assenti");
+    };
+    let [devices, driver, storage, volumes, faulty] =
+        [devices, driver, storage, volumes, faulty].map(Program);
+    let disk = Device(disk);
+    let connect_disk = || {
+        let session = Session::start(&devices, &disk);
+        session.add_driver(&MANIFEST, &driver, [0; 2]);
+        session
+    };
+
+    let session = connect_disk();
+    let manager = Manager::start(&volumes, &storage, [0; 2]);
+    refuse_bad_requests(&manager);
+    manager.add_disk(session.connect(MANIFEST.name));
+    let [Some(volume), Some(empty), None] = [0, 1, 2].map(|index| manager.volume(index)) else {
+        panic!("volumi errati");
+    };
+    assert!((volume.number, volume.sectors) == (0, 131_072));
+    assert!((empty.number, empty.sectors) == (1, 2048));
+    manager.expect_states([State::Idle; 2]);
+    let _ = nova_rt::log("Volumi trovati");
+
+    use_folders(&manager, volume.id);
+    // La seconda partizione non contiene un filesystem.
+    let channel = manager.open(empty.id, Access::ALL, "");
+    expect_closed(&channel);
+    manager.request(empty.id, Access::ALL, "");
+    manager.expect_refusal(Refusal::Failed);
+    manager.expect_states([State::Active, State::Failed]);
+    let _ = nova_rt::log("Volumi aperti con permessi");
+
+    // Chiudere un volume rende permanente ciò che contiene e scollega chi lo usa.
+    let client = Client::new(manager.open(volume.id, Access::ALL, ""));
+    client.write("documenti/nova.txt", FROM_NOVA);
+    manager.close(volume.id);
+    expect_closed(&client.channel);
+    manager.send(CLOSE, &volume.id, None);
+    manager.expect_refusal(Refusal::Missing);
+    manager.expect_states([State::Idle, State::Failed]);
+    let reader = Client::new(manager.open(volume.id, Access::READ, "documenti"));
+    reader.expect_content("nova.txt", FROM_NOVA);
+    let _ = nova_rt::log("Chiusura di un volume provata");
+
+    // Il disco scompare durante l'uso, poi torna.
+    session.close(&disk);
+    let lost = manager.receive();
+    assert!(lost.kind == DISK_LOST && lost.data() == [0; 4], "avviso");
+    expect_closed(&reader.channel);
+    while manager.volume(0).map(|volume| volume.state) == Some(State::Closing) {
+        ok(nova_rt::sleep(Duration::from_millis(5)));
+    }
+    manager.expect_states([State::Missing; 2]);
+    manager.request(volume.id, Access::READ, "");
+    manager.expect_refusal(Refusal::Missing);
+    let session = connect_disk();
+    manager.add_disk(session.connect(MANIFEST.name));
+    manager.expect_states([State::Idle; 2]);
+    let client = Client::new(manager.open(volume.id, Access::ALL, ""));
+    client.expect_content("documenti/nova.txt", FROM_NOVA);
+    client.write("documenti/ultimo.txt", FROM_NOVA);
+    manager.stop();
+    expect_closed(&client.channel);
+    let _ = nova_rt::log("Disco perso e ritrovato");
+
+    // Un servizio che si interrompe sempre non viene riavviato senza fine.
+    let arguments = [Behavior::FaultyStorage as u64, 0];
+    let manager = Manager::start(&volumes, &faulty, arguments);
+    manager.add_disk(session.connect(MANIFEST.name));
+    let mut failures = 0;
+    loop {
+        manager.request(volume.id, Access::ALL, "");
+        let answer = manager.receive();
+        match (answer.kind, answer.handle, &answer.data[..1]) {
+            (OPENED, Some(handle), _) => {
+                expect_closed(&Channel(handle));
+                failures += 1;
+            }
+            (REFUSED, None, [reason]) if *reason == Refusal::Busy as u8 => {
+                ok(nova_rt::sleep(Duration::from_millis(5)));
+            }
+            (REFUSED, None, [reason]) if *reason == Refusal::Failed as u8 => break,
+            _ => panic!("risposta inattesa"),
+        }
+    }
+    assert!(failures == MAX_FAILURES, "tentativi errati");
+    manager.expect_states([State::Failed, State::Idle]);
+    manager.stop();
+    session.close(&disk);
+    let _ = nova_rt::log("Servizi interrotti provati");
+}
+
+fn refuse_bad_requests(manager: &Manager) {
+    for (kind, data) in [
+        (0, &[][..]),
+        (SET_PROGRAM, &[0; 16]),
+        (ADD_DISK, &[0; 4]),
+        (LIST, &[0; 3]),
+        (OPEN, &[0; 16]),
+        (CLOSE, &[0; 15]),
+        (99, &[0; 40]),
+    ] {
+        manager.send(kind, data, None);
+        manager.expect_refusal(Refusal::Request);
+    }
+    assert!(manager.volume(0).is_none(), "volume inventato");
+    manager.request([1; 16], Access::ALL, "");
+    manager.expect_refusal(Refusal::Missing);
+    // Un canale che non porta a un disco.
+    let [near, far] = ok(Channel::pair());
+    drop(near);
+    manager.send(ADD_DISK, &[0; 4], Some(far.0));
+    manager.expect_refusal(Refusal::Missing);
+}
+
+fn use_folders(manager: &Manager, id: Id) {
+    let client = Client::new(manager.open(id, Access::ALL, ""));
+    client.expect_content("documenti/linux.txt", FROM_LINUX);
+    let reader = Client::new(manager.open(id, Access::READ, "documenti"));
+    reader.expect_content("linux.txt", FROM_LINUX);
+    assert!(reader.try_open(CREATE, "linux.txt") == DENIED);
+    client.write("documenti/prova", b"dati");
+    reader.expect_content("prova", b"dati");
+    client.succeed(Request::Remove {
+        kind: nova_vfs::Kind::File,
+        path: b"documenti/prova",
+    });
+    // Una cartella assente non disturba gli altri.
+    expect_closed(&manager.open(id, Access::READ, "assente"));
+    let opened = reader.try_open(Options::READ, "linux.txt");
+    assert!(matches!(opened, nova_file_protocol::Reply::Opened { .. }));
+}
+
+/// Accetta il filesystem, poi si interrompe quando arriva un client.
+pub(crate) fn fail_at_first_client(handle: u64) -> ! {
+    let owner = channel(handle);
+    let mount = ok(owner.receive(&mut [], None));
+    assert!(mount.kind == owner::MOUNT, "richiesta inattesa");
+    let mut ready = Message {
+        protocol: owner::PROTOCOL,
+        kind: owner::READY,
+        data: &[0],
+        ..Message::default()
+    };
+    ok(owner.send(&mut ready, None));
+    let _client = ok(owner.receive(&mut [0; 16], None));
+    panic!("errore di prova")
+}

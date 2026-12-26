@@ -22,8 +22,8 @@ use crate::ipc::{channel, ok};
 /// Settori delle partizioni.
 pub(crate) const VOLUME: Range<u64> = 2048..133_120;
 const NEIGHBOR: Range<u64> = 133_120..135_168;
-const FROM_LINUX: &[u8] = b"scritto da Linux\n";
-const FROM_NOVA: &[u8] = b"scritto da NOVA OS\n";
+pub(crate) const FROM_LINUX: &[u8] = b"scritto da Linux\n";
+pub(crate) const FROM_NOVA: &[u8] = b"scritto da NOVA OS\n";
 const LARGE: usize = 3 << 20;
 
 const MEMORY: usize = 1 << 20;
@@ -32,12 +32,12 @@ const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
 const PAGES: u64 = 1500;
 const STACK_PAGES: u32 = 128;
 
-const CREATE: Options = Options {
+pub(crate) const CREATE: Options = Options {
     access: Access::ALL,
     create: true,
     ..Options::READ
 };
-const DENIED: Reply = Reply::Error(Error::Denied);
+pub(crate) const DENIED: Reply = Reply::Error(Error::Denied);
 const NOT_FOUND: Reply = Reply::Error(Error::File(FileError::NotFound));
 
 fn large_content(start: usize) -> [u8; PART] {
@@ -126,13 +126,13 @@ pub(crate) fn partition(session: &Session, sectors: Range<u64>) -> Channel {
     }
 }
 
-struct Client {
-    channel: Channel,
+pub(crate) struct Client {
+    pub(crate) channel: Channel,
     memory: Mapping,
 }
 
 impl Client {
-    fn new(channel: Channel) -> Self {
+    pub(crate) fn new(channel: Channel) -> Self {
         let shared = ok(SharedMemory::new(MEMORY));
         let client = Self {
             channel,
@@ -166,16 +166,16 @@ impl Client {
         }
     }
 
-    fn ask(&self, request: Request<'_>) -> Reply {
+    pub(crate) fn ask(&self, request: Request<'_>) -> Reply {
         self.exchange(request, None).0
     }
 
     #[track_caller]
-    fn succeed(&self, request: Request<'_>) {
+    pub(crate) fn succeed(&self, request: Request<'_>) {
         assert!(self.ask(request) == Reply::Done, "richiesta non riuscita");
     }
 
-    fn try_open(&self, options: Options, path: &str) -> Reply {
+    pub(crate) fn try_open(&self, options: Options, path: &str) -> Reply {
         let path = path.as_bytes();
         self.ask(Request::Open { options, path })
     }
@@ -188,7 +188,7 @@ impl Client {
         }
     }
 
-    fn write(&self, path: &str, data: &[u8]) {
+    pub(crate) fn write(&self, path: &str, data: &[u8]) {
         let file = self.open(CREATE, path);
         self.memory.write(0, data);
         let request = Request::Write(transfer(file, 0, data.len()));
@@ -199,7 +199,7 @@ impl Client {
         self.succeed(Request::Close { file });
     }
 
-    fn expect_content(&self, path: &str, expected: &[u8]) {
+    pub(crate) fn expect_content(&self, path: &str, expected: &[u8]) {
         let file = self.open(Options::READ, path);
         // Se il contenuto è già in memoria la lettura non prova nulla.
         self.memory.write(0, &[0; 64]);

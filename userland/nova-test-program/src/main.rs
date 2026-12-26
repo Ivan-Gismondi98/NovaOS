@@ -17,6 +17,7 @@ mod programs;
 mod services;
 mod shared;
 mod threads;
+mod volumes;
 
 use core::arch::{asm, naked_asm};
 use core::hint::{black_box, spin_loop};
@@ -26,6 +27,10 @@ use core::time::Duration;
 
 use behavior::Behavior;
 use nova_rt::{Call, CallError, MAX_LOG};
+
+/// Richiesto da alcune librerie. Finché nessuno lo usa non occupa memoria.
+#[global_allocator]
+static HEAP: nova_rt::heap::Heap = nova_rt::heap::Heap::new();
 
 const PAGE: usize = 4096;
 /// Il kernel non ha fermato un'operazione vietata.
@@ -119,6 +124,8 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::ManageDrivers => succeed(|| drivers::manage(handle)),
         Behavior::UseDisks => succeed(|| disks::use_disks(handle)),
         Behavior::UseFiles => succeed(|| files::use_files(handle)),
+        Behavior::UseVolumes => succeed(|| volumes::use_volumes(handle)),
+        Behavior::FaultyStorage => volumes::fail_at_first_client(handle),
         Behavior::UsePrograms => succeed(|| programs::use_programs(handle)),
         Behavior::UseThreads => succeed(threads::use_threads),
         Behavior::EndWithThreads => threads::end(argument),
