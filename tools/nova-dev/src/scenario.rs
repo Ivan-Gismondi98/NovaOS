@@ -52,6 +52,8 @@ pub(crate) enum Devices {
     Sound,
     /// Una scheda grafica con due schermi, il secondo scollegato, controllati da questo programma.
     Screens,
+    /// Tastiera, mouse, tavoletta e schermo tattile, usati da questo programma.
+    Inputs,
     /// Una scheda grafica senza un driver proprio, con lo schermo preparato dal firmware.
     FirmwareScreen,
     /// Un disco con una partizione ext4, anch'esso controllato.
@@ -811,6 +813,28 @@ pub(crate) const ALL: &[Scenario] = &[
             "Secondo schermo mostrato",
             "Schermi lasciati",
             "Driver dello schermo sostituito",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "input",
+        description: "tastiera, mouse, tavoletta e schermo tattile virtuali",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Inputs,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Tasti ricevuti: 105",
+            "Istanti provati",
+            "Perdita segnalata",
+            "Tastiera provata",
+            "Mouse provato",
+            "Tavoletta provata",
+            "Schermo tattile provato",
             KERNEL_FINISHED,
         ],
     },

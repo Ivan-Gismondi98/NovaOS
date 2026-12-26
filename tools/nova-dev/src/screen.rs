@@ -7,16 +7,15 @@
 use std::io::{self, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use std::{fs, str};
 
 use crate::Error;
+use crate::check::wait_for;
 use crate::qmp::{self, Qmp};
 
 /// Nome della scheda per QEMU.
 pub(crate) const CARD: &str = "schermo0";
-const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 const FIRST: Size = (1280, 800);
 const LARGE: Size = (3840, 2160);
@@ -47,27 +46,7 @@ pub(crate) fn trace(directory: &Path) -> PathBuf {
     directory.join("puntatore.txt")
 }
 
-/// Controllo in corso, in un altro thread.
-pub(crate) struct Check(JoinHandle<Result<(), String>>);
-
-impl Check {
-    /// Attende la fine, che segue quella di QEMU.
-    pub(crate) fn finish(self) -> Result<(), String> {
-        self.0
-            .join()
-            .unwrap_or_else(|_| Err("controllo interrotto".into()))
-    }
-}
-
-pub(crate) fn start(directory: &Path, log: &Path, timeout: Duration) -> Check {
-    let (directory, log) = (directory.to_owned(), log.to_owned());
-    Check(thread::spawn(move || {
-        let end = Instant::now() + timeout;
-        check(&directory, &log, end).map_err(|error| error.to_string())
-    }))
-}
-
-fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     let wait = |message: &str| wait_for(log, message, end);
     wait("Prima immagine mostrata")?;
     let mut qmp = Qmp::connect(&qmp::path(directory))?;
@@ -151,19 +130,6 @@ fn check_positions(trace: &str) -> Result<(), Error> {
         return Err(format!("posizioni del puntatore errate: {found:?}").into());
     }
     Ok(())
-}
-
-fn wait_for(log: &Path, message: &str, end: Instant) -> Result<(), Error> {
-    loop {
-        let output = fs::read(log).unwrap_or_default();
-        if String::from_utf8_lossy(&output).contains(message) {
-            return Ok(());
-        }
-        if Instant::now() >= end {
-            return Err(format!("manca \"{message}\"").into());
-        }
-        thread::sleep(POLL_INTERVAL);
-    }
 }
 
 /// Immagine salvata da QEMU: tre byte per punto, rosso, verde e blu.

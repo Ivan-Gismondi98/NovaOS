@@ -3,9 +3,11 @@
 #![forbid(unsafe_code)]
 
 mod cargo;
+mod check;
 mod cli;
 mod disk;
 mod image;
+mod input;
 mod limine;
 mod network;
 mod qmp;

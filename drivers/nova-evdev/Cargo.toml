@@ -1,0 +1,14 @@
+[package]
+name = "nova-evdev"
+description = "Eventi dei dispositivi di input VirtIO, tradotti per NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-input = { path = "../nova-input" }
+
+[lints]
+workspace = true

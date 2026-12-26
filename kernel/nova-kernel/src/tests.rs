@@ -100,6 +100,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "audio" => check_sound(info),
         "schermo-avvio" => check_firmware_screen(info),
         "schermo" => check_screens(info),
+        "input" => check_inputs(info),
         "file" => check_files(info, Behavior::UseFiles),
         "std" => check_files(info, Behavior::UsePrograms),
         "grafica" => check_files(info, Behavior::DrawInterface),
@@ -1643,6 +1644,31 @@ fn check_screens(info: &BootInfo<'_>) {
     }
     .start();
     expect_success(&test, "schermi");
+    drop((near, test));
+    expect_no_objects();
+}
+
+/// Dispositivi di input usati tramite il gestore dei dispositivi. tools/nova-dev li aziona.
+fn check_inputs(info: &BootInfo<'_>) {
+    let is_input =
+        |device: &Arc<Device>| (device.function.vendor, device.function.device) == (0x1af4, 0x1052);
+    let mut inputs = device::all().into_iter().filter(is_input);
+    let mut next = || match inputs.next() {
+        Some(device) => Object::Device(device),
+        None => panic!("dispositivo di input assente"),
+    };
+    let [manager, driver] = ["dispositivi", "driver-input"].map(|name| program_object(info, name));
+    let [near, far] = endpoints();
+    send(&near, 0, &[], [manager, driver]);
+    send(&near, 0, &[], [next(), next(), next(), next()]);
+    drop(inputs);
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 12 * PROCESS_PAGES,
+        ..Setup::new(module(info, "programma"), Behavior::UseInputs, 0)
+    }
+    .start();
+    expect_success(&test, "input");
     drop((near, test));
     expect_no_objects();
 }

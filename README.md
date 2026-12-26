@@ -18,7 +18,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 | QEMU | Il firmware OVMF avvia, tramite Limine, un kernel minimo |
 | Kernel | Gestisce eccezioni, memoria, interrupt, timer e più processori; esegue thread e programmi isolati, anche con più thread, che si scambiano messaggi. Dopo l'avvio affida tutto al [programma iniziale](docs/services/avvio-del-sistema.md) |
 | Grafica | Logo, token, icone e mockup statici approvati; nessun codice |
-| Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo generatore di numeri casuali, disco, scheda di rete, scheda audio e scheda grafica virtuali. Le applicazioni riproducono suoni e, con il permesso, usano rete e microfono. Nessun hardware fisico |
+| Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo generatore di numeri casuali, disco, scheda di rete, scheda audio, scheda grafica, tastiera, mouse e schermo tattile virtuali. Le applicazioni riproducono suoni e, con il permesso, usano rete e microfono. Nessun hardware fisico |
 | File | Servizio isolato su partizioni ext4, con permessi per cartella |
 | Programmi | La libreria standard di Rust funziona con file, thread, processi e rete. Primo programma di terze parti: `hexyl`. All'avvio ne parte uno solo, letto dal disco |
 | Desktop, applicazioni | Non iniziati |
@@ -84,6 +84,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Dischi](docs/drivers/dischi.md) | Protocollo dei dischi e driver del disco virtuale |
 | [Schede di rete](docs/drivers/schede-di-rete.md) | Scambio di pacchetti e driver della scheda virtuale |
 | [Schede audio](docs/drivers/schede-audio.md) | Riproduzione, registrazione e driver della scheda virtuale |
+| [Tastiere, mouse e schermi tattili](docs/drivers/input.md) | Eventi, istanti e driver dei dispositivi virtuali |
 | [Schermi](docs/drivers/schermi.md) | Immagini, puntatore e driver della scheda grafica virtuale |
 | [Servizio audio](docs/audio/servizio-audio.md) | Suoni di più programmi, volumi e microfono |
 | [Finestre](docs/display/finestre.md) | Protocollo dei programmi, regole delle finestre e dell'input |

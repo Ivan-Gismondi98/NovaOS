@@ -26,6 +26,7 @@ pub mod kind {
     pub const BLOCK: u16 = 2;
     pub const RANDOM: u16 = 4;
     pub const GRAPHICS: u16 = 16;
+    pub const INPUT: u16 = 18;
     pub const SOUND: u16 = 25;
 }
 

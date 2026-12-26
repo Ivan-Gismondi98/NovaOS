@@ -6,9 +6,10 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{env, fs, io, process, thread};
 
+use crate::check::{Check, Function};
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Scenario};
-use crate::{Error, disk, network, qmp, screen, sound, std_library, volume};
+use crate::{Error, disk, input, network, qmp, screen, sound, std_library, volume};
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
 /// Percorsi del pacchetto `ovmf` di Ubuntu 24.04.
@@ -71,14 +72,18 @@ pub(crate) fn boot(
     }
     let started = Instant::now();
     let qemu = start(options, &work_dir, &log, Some((image, scenario)))?;
-    let screens = (scenario.devices == Devices::Screens)
-        .then(|| screen::start(&work_dir.0, &log, options.timeout));
+    let check: Option<Function> = match scenario.devices {
+        Devices::Screens => Some(screen::check),
+        Devices::Inputs => Some(input::check),
+        _ => None,
+    };
+    let check = check.map(|function| Check::start(function, &work_dir.0, &log, options.timeout));
     let status = wait_for_shutdown(qemu, &log, options.timeout);
-    if let Some(screens) = screens {
-        // Se gli schermi sono errati la macchina non prosegue: la causa va indicata per prima.
-        screens.finish().map_err(|error| match &status {
-            Ok(_) => format!("schermi: {error}"),
-            Err(other) => format!("schermi: {error}; {other}"),
+    if let Some(check) = check {
+        // Dopo un controllo fallito la macchina non prosegue: la causa va indicata per prima.
+        check.finish().map_err(|error| match &status {
+            Ok(_) => format!("controllo: {error}"),
+            Err(other) => format!("controllo: {error}; {other}"),
         })?;
     }
     let status = status?;
@@ -282,6 +287,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Network
             | Devices::Sound
             | Devices::Screens
+            | Devices::Inputs
             | Devices::Volume
             | Devices::Volumes
             | Devices::Programs
@@ -321,6 +327,16 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 let card = screen::CARD;
                 add("-vnc", format!("unix:{path},display={card},head={head}"));
             }
+        }
+        Devices::Inputs => {
+            let kinds = ["keyboard", "mouse", "tablet", "multitouch"];
+            for (index, kind) in (0..).zip(kinds) {
+                add("-device", port(index));
+                let device = format!("virtio-{kind}-pci,{isolated},bus=port{index}");
+                add("-device", device);
+            }
+            let control = option_value(&qmp::path(directory))?;
+            add("-qmp", format!("unix:{control},server=on,wait=off"));
         }
         Devices::Direct | Devices::Isolated => {
             let options = if devices == Devices::Isolated {
