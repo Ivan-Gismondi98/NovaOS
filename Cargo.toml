@@ -5,6 +5,7 @@ members = [
     "boot/nova-uefi-app",
     "kernel/nova-hal",
     "kernel/nova-kernel",
+    "kernel/nova-memory",
     "tools/nova-dev",
 ]
 

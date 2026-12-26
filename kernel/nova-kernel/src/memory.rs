@@ -1,0 +1,440 @@
+//! Memoria del kernel: pagine fisiche, tabelle di pagina e intervalli virtuali.
+//!
+//! Disposizione virtuale:
+//!
+//! - **mappa diretta**, allo scostamento scelto dal loader: tutta la memoria utile, mai
+//!   eseguibile, in sola lettura per l'immagine del kernel e le tabelle del firmware;
+//! - **area dinamica**, 512 GiB: heap, stack e altre pagine assegnate dal kernel;
+//! - **kernel**, negli ultimi 2 GiB: ogni segmento con i propri permessi.
+//!
+//! La metà inferiore resta vuota: è destinata ai processi.
+
+use core::{ptr, slice};
+
+use nova_boot_protocol::{BootInfo, PhysRange, RegionKind};
+use nova_hal::{Access, AddressSpace, Cache, Lock, MapError, PAGE_SIZE};
+use nova_memory::{FrameAllocator, RangeAllocator, RangeError, bitmap_words};
+
+use crate::{entry, heap};
+
+/// La memoria più bassa resta fuori dall'allocatore: alcuni firmware la usano senza dichiararlo e
+/// servirà ad avviare gli altri processori.
+const LOW_MEMORY_END: u64 = 1024 * 1024;
+const DYNAMIC_SIZE: u64 = 512 * 1024 * 1024 * 1024;
+/// Primo indirizzo dell'area dinamica preferita, subito sotto quella del kernel.
+const DYNAMIC_START: u64 = 0xffff_ff00_0000_0000;
+
+struct Memory {
+    frames: FrameAllocator<'static>,
+    space: AddressSpace,
+    ranges: RangeAllocator,
+    direct_map: u64,
+}
+
+static MEMORY: Lock<Option<Memory>> = Lock::new(None);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MemoryError {
+    OutOfFrames,
+    Map(MapError),
+    Range(RangeError),
+}
+
+impl From<MapError> for MemoryError {
+    fn from(error: MapError) -> Self {
+        Self::Map(error)
+    }
+}
+
+impl From<RangeError> for MemoryError {
+    fn from(error: RangeError) -> Self {
+        Self::Range(error)
+    }
+}
+
+/// Sostituisce le tabelle di pagina del loader, ne recupera la memoria e prepara lo heap.
+///
+/// # Panics
+///
+/// Se viene chiamata più di una volta o se la memoria non basta: senza memoria il kernel non può
+/// proseguire.
+pub(crate) fn init(info: &BootInfo<'_>) {
+    let mut memory = MEMORY.lock();
+    assert!(memory.is_none(), "memoria già inizializzata");
+
+    let mut frames = frame_allocator(info);
+    let direct_map = info.direct_map_offset();
+    // SAFETY: l'allocatore fornisce solo RAM libera, che la mappa diretta rende scrivibile sia
+    // prima sia dopo il cambio di tabelle.
+    let space = unsafe { AddressSpace::new(direct_map, &mut || frames.allocate()) };
+    let mut space = match space {
+        Ok(space) => space,
+        Err(error) => panic!("tabelle di pagina non create: {error:?}"),
+    };
+    if let Err(error) = map_kernel(info, &mut space, &mut frames) {
+        panic!("kernel non mappato: {error:?}");
+    }
+
+    let protections = nova_hal::enable_protections();
+    // SAFETY: il nuovo spazio contiene il kernel e il suo stack agli stessi indirizzi e la stessa
+    // mappa diretta. Segmenti ed eccezioni stanno nell'immagine del kernel. È attivo un solo
+    // processore.
+    unsafe { space.activate() };
+
+    // Le tabelle del loader non sono più in uso e i suoi dati sono già stati copiati.
+    let reclaimed = add_regions(info, &mut frames, RegionKind::LoaderReclaimable);
+
+    let start = dynamic_start(info);
+    let mut ranges = RangeAllocator::new(start, start + DYNAMIC_SIZE);
+    let heap_start = match ranges.allocate(heap::MAX_SIZE) {
+        Ok(start) => start,
+        Err(error) => panic!("spazio virtuale non disponibile: {error:?}"),
+    };
+    let free = frames.free_count();
+    *memory = Some(Memory {
+        frames,
+        space,
+        ranges,
+        direct_map,
+    });
+    drop(memory);
+
+    // SAFETY: l'intervallo è appena stato riservato e non viene mai restituito.
+    unsafe { heap::init(heap_start) };
+    println!(
+        "Tabelle di pagina attive: {} KiB liberi, {} KiB recuperati dal loader",
+        free as u64 * PAGE_SIZE / 1024,
+        reclaimed as u64 * PAGE_SIZE / 1024
+    );
+    println!(
+        "Protezioni: dati non eseguibili, SMEP {}, SMAP {}",
+        yes_no(protections.user_execution),
+        yes_no(protections.user_access)
+    );
+}
+
+fn yes_no(value: bool) -> &'static str {
+    if value { "attivo" } else { "assente" }
+}
+
+/// Crea l'allocatore con la sola RAM libera. Le sue mappe occupano l'inizio della prima area
+/// abbastanza grande.
+fn frame_allocator(info: &BootInfo<'_>) -> FrameAllocator<'static> {
+    let usable = |range: PhysRange| range.start().max(LOW_MEMORY_END)..range.end();
+    let end = info
+        .memory()
+        .iter()
+        .filter(|region| {
+            matches!(
+                region.kind,
+                RegionKind::Usable | RegionKind::LoaderReclaimable
+            )
+        })
+        .map(|region| region.range.end())
+        .max()
+        .unwrap_or(0);
+    let words = bitmap_words((end / PAGE_SIZE) as usize);
+    let size = (2 * words * size_of::<u64>()) as u64;
+
+    let Some(maps) = info
+        .memory()
+        .iter()
+        .filter(|region| region.kind == RegionKind::Usable)
+        .map(|region| usable(region.range))
+        .find(|range| range.end.saturating_sub(range.start) >= size)
+        .map(|range| range.start)
+    else {
+        panic!("nessuna area di memoria contiene le mappe dell'allocatore");
+    };
+
+    let address = (info.direct_map_offset() + maps) as *mut u64;
+    // SAFETY: le due porzioni sono separate, allineate alla pagina e dentro RAM libera, mappata in
+    // scrittura e non affidata all'allocatore. Un intero accetta qualunque contenuto iniziale.
+    let (managed, free) = unsafe {
+        (
+            slice::from_raw_parts_mut(address, words),
+            slice::from_raw_parts_mut(address.add(words), words),
+        )
+    };
+    let mut frames = FrameAllocator::new(managed, free);
+    for region in info.memory().iter() {
+        if region.kind == RegionKind::Usable {
+            let range = usable(region.range);
+            let start = if range.start == maps {
+                (maps + size).next_multiple_of(PAGE_SIZE)
+            } else {
+                range.start
+            };
+            frames.add(start, range.end);
+        }
+    }
+    frames
+}
+
+fn add_regions(info: &BootInfo<'_>, frames: &mut FrameAllocator<'_>, kind: RegionKind) -> usize {
+    info.memory()
+        .iter()
+        .filter(|region| region.kind == kind)
+        .map(|region| frames.add(region.range.start().max(LOW_MEMORY_END), region.range.end()))
+        .sum()
+}
+
+fn map_kernel(
+    info: &BootInfo<'_>,
+    space: &mut AddressSpace,
+    frames: &mut FrameAllocator<'_>,
+) -> Result<(), MapError> {
+    let kernel = info.kernel();
+    for (start, end, access) in entry::segments() {
+        let physical = kernel.physical.start() + (start - kernel.virtual_base);
+        // SAFETY: stessi indirizzi e stessa memoria delle tabelle del loader.
+        unsafe {
+            space.map(start, physical, end - start, access, &mut || {
+                frames.allocate()
+            })?
+        };
+    }
+
+    for region in info.memory().iter() {
+        let Some(access) = direct_access(region.kind) else {
+            continue;
+        };
+        let start = region.range.start() & !(PAGE_SIZE - 1);
+        let end = region.range.end().next_multiple_of(PAGE_SIZE);
+        // SAFETY: stessi indirizzi e stessa memoria delle tabelle del loader. Le aree in sola
+        // lettura non hanno riferimenti in scrittura tramite la mappa diretta.
+        let result = unsafe {
+            space.map(
+                info.direct_map_offset() + start,
+                start,
+                end - start,
+                access,
+                &mut || frames.allocate(),
+            )
+        };
+        match result {
+            // Le aree del firmware possono toccarsi nella stessa pagina: si procede pagina per
+            // pagina e si conserva il primo permesso.
+            Err(MapError::AlreadyMapped) => map_missing(info, space, frames, start..end, access)?,
+            other => other?,
+        }
+    }
+    Ok(())
+}
+
+fn map_missing(
+    info: &BootInfo<'_>,
+    space: &mut AddressSpace,
+    frames: &mut FrameAllocator<'_>,
+    range: core::ops::Range<u64>,
+    access: Access,
+) -> Result<(), MapError> {
+    for physical in range.step_by(PAGE_SIZE as usize) {
+        let address = info.direct_map_offset() + physical;
+        if space.translate(address).is_none() {
+            // SAFETY: come in `map_kernel`.
+            unsafe {
+                space.map(address, physical, PAGE_SIZE, access, &mut || {
+                    frames.allocate()
+                })?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Permessi nella mappa diretta. Nessuna area è eseguibile; quella del kernel è in sola lettura,
+/// altrimenti da qui si potrebbe modificarne il codice.
+fn direct_access(kind: RegionKind) -> Option<Access> {
+    Some(match kind {
+        RegionKind::Usable | RegionKind::LoaderReclaimable => Access::READ_WRITE,
+        RegionKind::KernelAndModules
+        | RegionKind::AcpiReclaimable
+        | RegionKind::AcpiNvs
+        | RegionKind::Firmware => Access::READ,
+        RegionKind::Framebuffer => Access {
+            cache: Cache::WriteCombining,
+            ..Access::READ_WRITE
+        },
+        RegionKind::Reserved | RegionKind::Bad => return None,
+    })
+}
+
+/// Il loader sceglie la posizione della mappa diretta: l'area dinamica scende finché non la evita.
+fn dynamic_start(info: &BootInfo<'_>) -> u64 {
+    let direct_start = info.direct_map_offset();
+    let direct_end = info
+        .memory()
+        .iter()
+        .map(|region| direct_start + region.range.end())
+        .max()
+        .unwrap_or(direct_start);
+    let mut start = DYNAMIC_START;
+    while start < direct_end && direct_start < start + DYNAMIC_SIZE {
+        start -= DYNAMIC_SIZE;
+    }
+    start
+}
+
+/// Esegue un'operazione sulla memoria già inizializzata.
+fn with<T>(operation: impl FnOnce(&mut Memory) -> T) -> T {
+    match MEMORY.lock().as_mut() {
+        Some(memory) => operation(memory),
+        None => panic!("memoria non ancora inizializzata"),
+    }
+}
+
+impl Memory {
+    /// Mappa pagine fisiche nuove e azzerate. In caso di errore le restituisce tutte.
+    fn map_new(&mut self, start: u64, length: u64, access: Access) -> Result<(), MemoryError> {
+        for offset in (0..length).step_by(PAGE_SIZE as usize) {
+            let result = self.map_new_page(start + offset, access);
+            if result.is_err() {
+                self.unmap(start, offset);
+                return result;
+            }
+        }
+        Ok(())
+    }
+
+    fn map_new_page(&mut self, address: u64, access: Access) -> Result<(), MemoryError> {
+        let frame = self.frames.allocate().ok_or(MemoryError::OutOfFrames)?;
+        // SAFETY: la pagina è appena stata assegnata: nessun altro la usa, e la mappa diretta la
+        // rende scrivibile. Azzerarla evita di esporre dati precedenti.
+        unsafe { ptr::write_bytes((self.direct_map + frame) as *mut u8, 0, PAGE_SIZE as usize) };
+        // SAFETY: la pagina non ha altri riferimenti.
+        let result = unsafe {
+            self.space.map(address, frame, PAGE_SIZE, access, &mut || {
+                self.frames.allocate()
+            })
+        };
+        if let Err(error) = result {
+            self.release(frame);
+            return Err(error.into());
+        }
+        Ok(())
+    }
+
+    /// Rimuove pagine mappate con [`Self::map_new`] e le restituisce.
+    fn unmap(&mut self, start: u64, length: u64) {
+        for address in (start..start + length).step_by(PAGE_SIZE as usize) {
+            // SAFETY: chi chiama rinuncia all'intervallo.
+            match unsafe { self.space.unmap(address) } {
+                Ok(frame) => self.release(frame),
+                Err(error) => panic!("pagina {address:#x} non rimossa: {error:?}"),
+            }
+        }
+    }
+
+    fn release(&mut self, frame: u64) {
+        if let Err(error) = self.frames.free(frame) {
+            panic!("pagina fisica {frame:#x} non restituita: {error:?}");
+        }
+    }
+}
+
+/// Mappa memoria nuova per lo heap, in un intervallo che gli è già riservato.
+pub(crate) fn map_new(start: u64, length: u64) -> Result<(), MemoryError> {
+    with(|memory| memory.map_new(start, length, Access::READ_WRITE))
+}
+
+/// Pagine libere.
+pub(crate) fn free_frames() -> usize {
+    with(|memory| memory.frames.free_count())
+}
+
+/// Pagine virtuali contigue, azzerate, precedute da una pagina non mappata. Si liberano quando il
+/// valore viene eliminato.
+#[derive(Debug)]
+pub(crate) struct Pages {
+    start: u64,
+    length: u64,
+}
+
+impl Pages {
+    pub(crate) fn new(length: u64, access: Access) -> Result<Self, MemoryError> {
+        let length = length
+            .checked_next_multiple_of(PAGE_SIZE)
+            .filter(|length| *length <= DYNAMIC_SIZE)
+            .ok_or(MemoryError::Range(RangeError::Invalid))?;
+        with(|memory| {
+            let guard = memory.ranges.allocate(length + PAGE_SIZE)?;
+            let start = guard + PAGE_SIZE;
+            if let Err(error) = memory.map_new(start, length, access) {
+                memory.ranges.free(guard, length + PAGE_SIZE)?;
+                return Err(error);
+            }
+            Ok(Self { start, length })
+        })
+    }
+
+    pub(crate) fn start(&self) -> u64 {
+        self.start
+    }
+
+    pub(crate) fn bytes_mut(&mut self) -> &mut [u8] {
+        // SAFETY: le pagine sono mappate, inizializzate e appartengono solo a questo valore. Chi
+        // le crea senza permesso di scrittura ottiene un'eccezione, non un accesso indebito.
+        unsafe { slice::from_raw_parts_mut(self.start as *mut u8, self.length as usize) }
+    }
+}
+
+impl Drop for Pages {
+    fn drop(&mut self) {
+        with(|memory| {
+            memory.unmap(self.start, self.length);
+            // Se l'elenco degli intervalli è pieno si perdono indirizzi virtuali, non memoria.
+            if let Err(error) = memory
+                .ranges
+                .free(self.start - PAGE_SIZE, self.length + PAGE_SIZE)
+            {
+                println!("Intervallo virtuale non recuperato: {error:?}");
+            }
+        });
+    }
+}
+
+/// Mappa per una prova una pagina azzerata, accessibile al codice utente.
+pub(crate) fn map_user_test_page(address: u64, access: Access) -> Result<(), MemoryError> {
+    let access = Access {
+        user: true,
+        ..access
+    };
+    with(|memory| memory.map_new(address, PAGE_SIZE, access))
+}
+
+/// Assegna tutte le pagine fisiche, scrive in ciascuna il proprio indirizzo, lo rilegge quando
+/// sono tutte occupate e le restituisce. Serve a una prova: dimostra che nessuna pagina viene
+/// assegnata due volte e che tutte sono RAM scrivibile. Restituisce il numero di pagine.
+pub(crate) fn check_every_frame() -> Result<usize, u64> {
+    with(|memory| {
+        let direct_map = memory.direct_map;
+        let slot = |frame: u64| (direct_map + frame) as *mut [u64; 2];
+        // Le pagine occupate formano un elenco: ognuna contiene il proprio indirizzo e quello
+        // della precedente.
+        let mut last = 0;
+        let mut count = 0;
+        while let Some(frame) = memory.frames.allocate() {
+            // SAFETY: la pagina è appena stata assegnata e la mappa diretta la rende scrivibile.
+            unsafe { slot(frame).write_volatile([frame, last]) };
+            last = frame;
+            count += 1;
+        }
+        let mut result = Ok(count);
+        while last != 0 {
+            // SAFETY: la pagina è ancora assegnata a questa funzione.
+            let [own, previous] = unsafe { slot(last).read_volatile() };
+            if own != last {
+                // L'elenco è alterato: non si può proseguire con la restituzione.
+                return Err(last);
+            }
+            memory.release(last);
+            last = previous;
+            count -= 1;
+        }
+        if count != 0 {
+            result = Err(0);
+        }
+        result
+    })
+}

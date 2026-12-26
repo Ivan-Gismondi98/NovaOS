@@ -3,6 +3,8 @@
 use core::arch::naked_asm;
 use core::cell::UnsafeCell;
 
+use nova_hal::Access;
+
 const STACK_SIZE: usize = 64 * 1024;
 
 #[repr(C, align(4096))]
@@ -47,6 +49,10 @@ const LINKED_BASE: u64 = 0xffff_ffff_8000_0000;
 unsafe extern "C" {
     // Simboli definiti in x86_64.ld: conta solo il loro indirizzo.
     static __kernel_start: u8;
+    static __rodata_start: u8;
+    static __data_start: u8;
+    static __data_end: u8;
+    static __stack_start: u8;
     static __kernel_end: u8;
 }
 
@@ -54,8 +60,27 @@ fn image_start() -> u64 {
     (&raw const __kernel_start).addr() as u64
 }
 
+fn image_end() -> u64 {
+    (&raw const __kernel_end).addr() as u64
+}
+
 pub(crate) fn image_size() -> u64 {
-    (&raw const __kernel_end).addr() as u64 - image_start()
+    image_end() - image_start()
+}
+
+/// Parti del kernel con i rispettivi permessi: inizio, fine, accesso. Tra i dati e lo stack resta
+/// una pagina non mappata.
+pub(crate) fn segments() -> [(u64, u64, Access); 4] {
+    let rodata = (&raw const __rodata_start).addr() as u64;
+    let data = (&raw const __data_start).addr() as u64;
+    let data_end = (&raw const __data_end).addr() as u64;
+    let stack = (&raw const __stack_start).addr() as u64;
+    [
+        (image_start(), rodata, Access::READ_EXECUTE),
+        (rodata, data, Access::READ),
+        (data, data_end, Access::READ_WRITE),
+        (stack, image_end(), Access::READ_WRITE),
+    ]
 }
 
 /// Posizione di un'istruzione nel file del kernel, dove si trovano i simboli di debug.

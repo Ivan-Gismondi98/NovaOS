@@ -11,7 +11,7 @@
 
 use core::ffi::{CStr, c_char};
 use core::ptr;
-use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 
 use crate::entry;
 use nova_boot_protocol::{
@@ -184,7 +184,17 @@ static MODULES: Request<Modules> = Request::new([0x3e7e_2797_02be_32af, 0xca1c_4
 static END_MARKER: [u64; 2] = [0xadc0_e053_1bb1_0d03, 0x9572_709f_3176_4c62];
 
 /// Copia i dati del loader nella struttura di NOVA, ancora da validare.
+///
+/// # Panics
+///
+/// Se viene chiamata più di una volta: in seguito il kernel riusa la memoria del loader.
 pub(crate) fn boot_info() -> Result<RawBootInfo, UnsupportedRevision> {
+    static READ: AtomicBool = AtomicBool::new(false);
+    assert!(
+        !READ.swap(true, Ordering::Relaxed),
+        "dati del loader già letti"
+    );
+
     // Il loader azzera il terzo valore se supporta la revisione richiesta.
     if REVISION[2].load(Ordering::Relaxed) != 0 {
         return Err(UnsupportedRevision);

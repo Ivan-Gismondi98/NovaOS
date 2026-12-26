@@ -2,8 +2,9 @@
 
 Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace contiene cinque crate:
 
-- `kernel/nova-kernel`: kernel minimo, che gestisce le eccezioni, controlla i dati di avvio, scrive sulla seriale e si ferma;
+- `kernel/nova-kernel`: kernel minimo, che gestisce le eccezioni, controlla i dati di avvio, prende il controllo della memoria, scrive sulla seriale e si ferma;
 - `kernel/nova-hal`: accesso all'hardware, separato per architettura;
+- `kernel/nova-memory`: scelta delle pagine fisiche e degli indirizzi virtuali;
 - `boot/nova-boot-protocol`: dati che il loader consegna al kernel e loro validazione;
 - `boot/nova-uefi-app`: programma UEFI di prova della Fase 1, utile per verificare il firmware;
 - `tools/nova-dev`: strumento che esegue controlli, build, test, creazione dell'immagine e avvio della VM.
@@ -58,6 +59,8 @@ Memoria: 34 aree, 211224 KiB liberi
 Framebuffer: assente
 ACPI: revisione 2
 Moduli: 0
+Tabelle di pagina attive: 254636 KiB liberi, 45956 KiB recuperati dal loader
+Protezioni: dati non eseguibili, SMEP assente, SMAP assente
 NOVA OS: prova completata
 ```
 
@@ -74,9 +77,13 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `divisione`, `istruzione`, `indirizzo`, `pagina` | Divisione per zero, istruzione non valida, indirizzo non rappresentabile e memoria assente producono il messaggio corretto |
 | `scrittura`, `esecuzione` | Il codice non si può modificare e i dati non si possono eseguire |
 | `stack` | L'esaurimento dello stack viene segnalato, senza riavvii |
+| `memoria` | Pagine fisiche, blocchi virtuali e heap: nessuna pagina doppia, persa o alterata |
+| `liberata`, `guardia` | Una pagina restituita e quella che precede un blocco non sono accessibili |
+| `mappa-codice`, `mappa-dati` | Dalla mappa diretta non si può modificare il codice né eseguire |
+| `utente`, `utente-codice` | Il kernel non può leggere né eseguire pagine utente, con un processore simulato completo |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |
 
-`cargo nova scenarios` li esegue tutti, uno per processore. Da `panic` a `stack` il kernel deve segnalare l'errore e chiudere QEMU con esito negativo: è il risultato atteso.
+`cargo nova scenarios` li esegue tutti, uno per processore. Da `panic` a `stack` e da `liberata` a `utente-codice` il kernel deve segnalare l'errore e chiudere QEMU con esito negativo: è il risultato atteso.
 
 `cargo nova run --scenario panic` ne esegue uno solo. `cargo nova run --image <file>` avvia un'immagine già pronta e scrive il log accanto a essa, con estensione `.log`.
 

@@ -378,6 +378,7 @@ pub fn provoke(fault: Fault) {
                 asm!("mov byte ptr [{}], 0", in(reg) dispatch as *const u8, options(nostack));
             }
             Fault::ExecuteData => asm!("call {}", in(reg) &raw const DATA),
+            Fault::ExecuteAt(address) => asm!("call {}", in(reg) address),
             Fault::StackOverflow => asm!("2:", "push rax", "jmp 2b", options(noreturn)),
         }
     }

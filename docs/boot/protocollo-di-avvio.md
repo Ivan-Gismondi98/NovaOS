@@ -41,7 +41,7 @@ Su x86-64 vale quello definito dal [protocollo Limine](https://github.com/Limine
 
 Il kernel è un file ELF rilocabile, collegato negli ultimi 2 GiB dello spazio virtuale. Codice, dati costanti e dati modificabili stanno in segmenti distinti: nessuno è insieme scrivibile ed eseguibile. La base cambia a ogni avvio (KASLR).
 
-La mappa diretta creata da Limine è invece scrivibile ed eseguibile. Il kernel la sostituirà con proprie tabelle di pagina nella Fase 3.
+La mappa diretta creata da Limine è invece scrivibile ed eseguibile. Il kernel la sostituisce subito dopo aver letto i dati di avvio: vedere [Memoria del kernel](../kernel/memoria.md).
 
 Il punto di ingresso passa subito allo stack del kernel e chiama codice Rust con la convenzione System V, senza registri in virgola mobile.
 

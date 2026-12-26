@@ -7,13 +7,80 @@
 
 use core::fmt;
 
+mod lock;
+
 #[cfg(target_arch = "x86_64")]
 mod x86_64;
+pub use lock::{Guard, Lock};
 #[cfg(target_arch = "x86_64")]
-pub use x86_64::{Exception, SerialPort, cpu_info, exit_emulator, halt, init, provoke};
+pub use x86_64::{
+    AddressSpace, Exception, SerialPort, cpu_info, disable_interrupts, enable_protections,
+    exit_emulator, halt, init, provoke, restore_interrupts,
+};
 
 #[cfg(not(target_arch = "x86_64"))]
 compile_error!("nova-hal supporta solo x86-64");
+
+pub const PAGE_SIZE: u64 = 4096;
+
+/// Permessi di una pagina. La lettura è sempre consentita al kernel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Access {
+    pub write: bool,
+    pub execute: bool,
+    /// Accessibile anche al codice utente.
+    pub user: bool,
+    pub cache: Cache,
+}
+
+impl Access {
+    pub const READ: Self = Self {
+        write: false,
+        execute: false,
+        user: false,
+        cache: Cache::Normal,
+    };
+    pub const READ_WRITE: Self = Self {
+        write: true,
+        ..Self::READ
+    };
+    pub const READ_EXECUTE: Self = Self {
+        execute: true,
+        ..Self::READ
+    };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cache {
+    Normal,
+    /// Raggruppa le scritture: adatta al framebuffer.
+    WriteCombining,
+    /// Nessuna cache: necessaria per i registri dei dispositivi.
+    Device,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MapError {
+    /// Indirizzo o lunghezza non allineati o fuori dai limiti.
+    Address,
+    /// Memoria insieme scrivibile ed eseguibile.
+    Permissions,
+    AlreadyMapped,
+    NotMapped,
+    /// L'indirizzo appartiene a una pagina grande, che non si può dividere.
+    LargePage,
+    /// Mancano pagine fisiche per le tabelle.
+    OutOfMemory,
+}
+
+/// Protezioni facoltative del processore che sono state attivate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Protections {
+    /// Il kernel non può eseguire pagine utente (SMEP).
+    pub user_execution: bool,
+    /// Il kernel non può leggere o scrivere per errore pagine utente (SMAP).
+    pub user_access: bool,
+}
 
 /// Esito di una prova, comunicato all'emulatore.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +104,8 @@ pub enum Fault {
     WriteToCode,
     /// Esecuzione di dati.
     ExecuteData,
+    /// Esecuzione a un indirizzo scelto.
+    ExecuteAt(u64),
     StackOverflow,
 }
 
