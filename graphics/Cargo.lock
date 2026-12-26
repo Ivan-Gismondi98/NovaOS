@@ -548,6 +548,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-interaction"
+version = "0.0.0"
+
+[[package]]
 name = "nova-theme"
 version = "0.0.0"
 

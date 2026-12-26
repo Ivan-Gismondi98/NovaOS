@@ -129,7 +129,7 @@ Sono valori di partenza: con il [NOVA Interaction Engine](NOVA_INTERACTION_ENGIN
 - Un controllo non disponibile riceve comunque il focus, così se ne può leggere il motivo. Al posto del valore mostra "n/d".
 - Le frecce spostano il focus in menu, navigazione, griglie e dock; Tab passa da un controllo all'altro.
 - Un menu si chiude premendo fuori, un dialogo solo con una scelta o con Esc.
-- Il primo clic su una cartella la seleziona, il secondo la apre. Va sostituito con un vero doppio clic, che il codice non distingue ancora.
+- Il primo clic su una cartella la seleziona, il secondo la apre. Va sostituito con un vero doppio clic, come prevede la tappa I2.
 
 ## 5. Accessibilità
 

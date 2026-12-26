@@ -15,7 +15,7 @@ Aggiornato il 26 dicembre 2026.
 | Componenti | Primo insieme | Libreria `nova-ui-core` | 15 prove: disposizione, tastiera, puntatore, semantica | Scorrimento, schede, selezione multipla, animazioni |
 | Renderer | Sì, `vello_cpu` e `parley` | **Solo prototipo su Linux** | 11 prove, immagini di riferimento, tempi, ridisegno parziale | Più thread, movimento fluido in 4K |
 | Finestre, compositor | Struttura | No | No | Tutto |
-| Interazione e gesti | Sì, [progetto](NOVA_INTERACTION_ENGINE.md) | No | No | Tutto, tappe I1-I6 |
+| Interazione e gesti | Sì, [progetto](NOVA_INTERACTION_ENGINE.md) | Libreria `nova-interaction` (I1) | 29 prove, anche con sequenze casuali | Tappe I2-I6 |
 | Shell e applicazioni | Struttura | **Solo dimostrazione su Linux** | Cartelle reali in sola lettura | Tutto, su NOVA OS |
 
 ## 2. Il vincolo principale

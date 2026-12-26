@@ -1,0 +1,111 @@
+use crate::interaction::{name_of, value_of};
+
+/// Conseguenze di un'operazione, che decidono con quali interazioni si può avviare.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Risk {
+    Free,
+    /// Chi la esegue deve offrire l'annullamento.
+    Reversible,
+    /// Serve una conferma, qualunque sia l'interazione.
+    Sensitive,
+    /// Serve una conferma e nessun clic o gesto la può avviare.
+    Destructive,
+}
+
+/// Operazione assegnabile. L'elenco è chiuso: un profilo non può indicare un programma.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operation {
+    /// Disattiva l'interazione, anche se un ambito più generale la definisce.
+    Nothing,
+    Select,
+    Open,
+    Preview,
+    ContextMenu,
+    SelectMany,
+    EditMode,
+    Scroll,
+    Zoom,
+    Rotate,
+    Back,
+    Forward,
+    PreviousDesktop,
+    NextDesktop,
+    WindowOverview,
+    ApplicationWindows,
+    ShowDesktop,
+    Launcher,
+    Search,
+    Notifications,
+    QuickControls,
+    MinimizeWindow,
+    MaximizeWindow,
+    CloseWindow,
+    MoveToTrash,
+    LockScreen,
+    LogOut,
+    ShutDown,
+    EmptyTrash,
+    DeletePermanently,
+}
+
+const NAMES: [(&str, Operation); 30] = [
+    ("nessuna", Operation::Nothing),
+    ("seleziona", Operation::Select),
+    ("apri", Operation::Open),
+    ("anteprima", Operation::Preview),
+    ("menu-contestuale", Operation::ContextMenu),
+    ("selezione-multipla", Operation::SelectMany),
+    ("modalità-modifica", Operation::EditMode),
+    ("scorri", Operation::Scroll),
+    ("zoom", Operation::Zoom),
+    ("ruota", Operation::Rotate),
+    ("indietro", Operation::Back),
+    ("avanti", Operation::Forward),
+    ("desktop-precedente", Operation::PreviousDesktop),
+    ("desktop-successivo", Operation::NextDesktop),
+    ("panoramica-finestre", Operation::WindowOverview),
+    ("finestre-applicazione", Operation::ApplicationWindows),
+    ("mostra-desktop", Operation::ShowDesktop),
+    ("launcher", Operation::Launcher),
+    ("cerca", Operation::Search),
+    ("notifiche", Operation::Notifications),
+    ("controlli-rapidi", Operation::QuickControls),
+    ("riduci-finestra", Operation::MinimizeWindow),
+    ("ingrandisci-finestra", Operation::MaximizeWindow),
+    ("chiudi-finestra", Operation::CloseWindow),
+    ("sposta-nel-cestino", Operation::MoveToTrash),
+    ("blocca-schermo", Operation::LockScreen),
+    ("termina-sessione", Operation::LogOut),
+    ("arresta", Operation::ShutDown),
+    ("svuota-cestino", Operation::EmptyTrash),
+    ("elimina-definitivamente", Operation::DeletePermanently),
+];
+
+impl Operation {
+    pub fn all() -> impl Iterator<Item = Self> {
+        NAMES.iter().map(|(_, operation)| *operation)
+    }
+
+    /// Nome nei file esportati, stabile fra le versioni.
+    pub fn name(self) -> &'static str {
+        name_of(&NAMES, self)
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        value_of(&NAMES, name)
+    }
+
+    pub fn risk(self) -> Risk {
+        match self {
+            Self::CloseWindow | Self::MoveToTrash => Risk::Reversible,
+            Self::LogOut | Self::ShutDown => Risk::Sensitive,
+            Self::EmptyTrash | Self::DeletePermanently => Risk::Destructive,
+            _ => Risk::Free,
+        }
+    }
+
+    /// Segue il movimento delle dita invece di avvenire una volta sola.
+    pub fn is_continuous(self) -> bool {
+        matches!(self, Self::Scroll | Self::Zoom | Self::Rotate)
+    }
+}
