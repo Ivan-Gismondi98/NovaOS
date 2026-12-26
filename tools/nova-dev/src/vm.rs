@@ -205,6 +205,8 @@ fn qemu_args(
             // La scheda grafica esiste, ma nessuna finestra ne mostra il contenuto.
             args.extend(["-device", "VGA"].map(OsString::from));
         }
+        args.push("-smp".into());
+        args.push(scenario.processors.to_string().into());
         if scenario.modern_cpu {
             args.extend(["-cpu", "max"].map(OsString::from));
         }

@@ -102,7 +102,8 @@ impl AddressSpace {
         Ok(())
     }
 
-    /// Rimuove una pagina da 4 KiB e ne restituisce l'indirizzo fisico.
+    /// Rimuove una pagina da 4 KiB e ne restituisce l'indirizzo fisico. Gli altri processori possono
+    /// ancora raggiungerla fino a [`crate::flush_all_processors`].
     ///
     /// # Safety
     ///
@@ -151,8 +152,7 @@ impl AddressSpace {
     /// # Safety
     ///
     /// Codice in esecuzione, stack, tabelle del processore e ogni riferimento in uso devono essere
-    /// mappati agli stessi indirizzi e con permessi sufficienti. Nessun altro processore può usare
-    /// questo spazio, perché le modifiche aggiornano solo quello corrente.
+    /// mappati agli stessi indirizzi e con permessi sufficienti.
     ///
     /// # Panics
     ///

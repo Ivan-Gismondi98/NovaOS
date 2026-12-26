@@ -51,6 +51,6 @@ In QEMU, scenario `tempo`: l'orologio non torna indietro e coincide con quello d
 
 ## Limiti attuali
 
-- Un solo processore in uso, anche se la macchina ne ha altri.
+- Timer e lavori rinviati restano sul primo processore.
 - Nessun interrupt dai dispositivi.
 - Nessuna data e ora: si misura solo il tempo dall'avvio.

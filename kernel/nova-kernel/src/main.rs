@@ -19,6 +19,7 @@ mod heap;
 mod limine;
 mod memory;
 mod panic;
+mod processors;
 mod tests;
 mod time;
 
@@ -46,7 +47,9 @@ fn kernel_main() -> ! {
     };
     boot_data::print_summary(&info);
     memory::init(&info);
-    time::init(&acpi::read_tables(&info));
+    let tables = acpi::read_tables(&info);
+    time::init(&tables);
+    processors::start(&info, &tables);
 
     if let Some(name) = tests::requested(&info) {
         tests::run(name, &info);

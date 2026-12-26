@@ -3,6 +3,7 @@
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 
 use nova_boot_protocol::BootInfo;
@@ -10,6 +11,7 @@ use nova_hal::{Access, Fault, Lock, Outcome, PAGE_SIZE};
 
 use crate::deferred::{self, Work};
 use crate::memory::{self, Pages};
+use crate::processors;
 use crate::{boot_data, heap, panic, time};
 
 /// Contenuto del modulo che tools/nova-dev aggiunge all'immagine nella prova `dati`.
@@ -56,6 +58,8 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
             panic!("il kernel esegue le pagine utente");
         }
         "tempo" => check_time(),
+        "processori" => check_processors(),
+        "liberata-altro" => read_page_freed_elsewhere(),
         _ => panic!("prova sconosciuta: {name}"),
     }
     println!("NOVA OS: prova completata");
@@ -346,6 +350,92 @@ fn check_disabled_interrupts() {
 fn sleep(milliseconds: u64) {
     if time::sleep(Duration::from_millis(milliseconds)).is_err() {
         panic!("nessun timer disponibile");
+    }
+}
+
+/// Fa lavorare insieme tutti i processori su heap, pagine e dati protetti da un blocco.
+fn check_processors() {
+    const EXPECTED: usize = 4;
+    const ROUNDS: usize = 300;
+    static COUNTER: Lock<usize> = Lock::new(0);
+    static FINISHED: AtomicUsize = AtomicUsize::new(0);
+
+    fn work(index: usize) {
+        assert!(
+            nova_hal::processor_index() == index,
+            "lavoro eseguito dal processore sbagliato"
+        );
+        let value = index.to_le_bytes()[0] + 1;
+        for round in 0..ROUNDS {
+            let block = alloc::vec![value; 1 + round * 7];
+            // La restituzione delle pagine coinvolge tutti gli altri processori.
+            let mut pages = new_pages(1);
+            pages.bytes_mut().fill(value);
+            for _ in 0..20 {
+                *COUNTER.lock() += 1;
+            }
+            assert!(
+                block.iter().all(|byte| *byte == value)
+                    && pages.bytes_mut().iter().all(|byte| *byte == value),
+                "memoria condivisa per errore tra processori"
+            );
+        }
+        FINISHED.fetch_add(1, Ordering::Release);
+    }
+
+    assert!(
+        nova_hal::online_processors() == EXPECTED,
+        "processori attivi: {}",
+        nova_hal::online_processors()
+    );
+    for argument in 1..EXPECTED {
+        assert!(processors::assign(
+            argument,
+            Work {
+                run: work,
+                argument
+            }
+        ));
+    }
+    work(0);
+    while FINISHED.load(Ordering::Acquire) < EXPECTED {
+        core::hint::spin_loop();
+    }
+    assert!(
+        *COUNTER.lock() == EXPECTED * ROUNDS * 20,
+        "incrementi persi: {}",
+        *COUNTER.lock()
+    );
+    println!("Processori provati: {EXPECTED}");
+}
+
+/// Un processore legge una pagina, un altro la libera: il primo non deve più raggiungerla.
+fn read_page_freed_elsewhere() {
+    static STEP: AtomicUsize = AtomicUsize::new(0);
+    fn read_twice(address: usize) {
+        read(address as u64);
+        STEP.store(1, Ordering::Release);
+        while STEP.load(Ordering::Acquire) != 2 {
+            core::hint::spin_loop();
+        }
+        println!("Lettura dal processore {}", nova_hal::processor_index());
+        read(address as u64);
+        panic!("la pagina liberata è ancora accessibile da un altro processore");
+    }
+
+    let pages = new_pages(1);
+    let work = Work {
+        run: read_twice,
+        argument: pages.start() as usize,
+    };
+    assert!(processors::assign(1, work), "secondo processore assente");
+    while STEP.load(Ordering::Acquire) != 1 {
+        core::hint::spin_loop();
+    }
+    drop(pages);
+    STEP.store(2, Ordering::Release);
+    loop {
+        core::hint::spin_loop();
     }
 }
 

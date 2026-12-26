@@ -6,6 +6,8 @@
 use core::arch::asm;
 use core::cell::UnsafeCell;
 
+use super::processors::{self, LocalData};
+
 pub(super) const CODE_SELECTOR: u16 = 0x08;
 const DATA_SELECTOR: u16 = 0x10;
 const TSS_SELECTOR: u16 = 0x18;
@@ -44,18 +46,22 @@ struct TaskState {
 const TSS_LIMIT: u16 = 103;
 const _: () = assert!(size_of::<TaskState>() == TSS_LIMIT as usize + 1);
 
-struct Tables {
+/// Memoria richiesta da ogni processore: segmenti, stack separati e dati propri. Un contenuto nullo
+/// è valido.
+pub struct ProcessorTables {
+    local: LocalData,
     descriptors: [u64; 5],
     task: TaskState,
     stacks: [Stack; STACK_COUNT],
 }
 
-struct SharedTables(UnsafeCell<Tables>);
+struct FirstTables(UnsafeCell<ProcessorTables>);
 
 // SAFETY: le tabelle si modificano solo in `load`, chiamata una volta; poi le legge il processore.
-unsafe impl Sync for SharedTables {}
+unsafe impl Sync for FirstTables {}
 
-static TABLES: SharedTables = SharedTables(UnsafeCell::new(Tables {
+static FIRST: FirstTables = FirstTables(UnsafeCell::new(ProcessorTables {
+    local: LocalData { index: 0 },
     descriptors: [0; 5],
     task: TaskState {
         reserved0: 0,
@@ -76,11 +82,23 @@ pub(super) struct TablePointer {
     pub(super) base: u64,
 }
 
+/// Prepara il primo processore.
+///
 /// # Safety
 ///
 /// Va chiamata una sola volta, nel kernel, con gli interrupt disabilitati e un solo processore.
-pub(super) unsafe fn load() {
-    let tables = TABLES.0.get();
+pub(super) unsafe fn load_first() {
+    // SAFETY: le tabelle sono statiche e questa è l'unica chiamata che le usa.
+    unsafe { load(FIRST.0.get(), 0) };
+}
+
+/// Prepara il processore corrente, a cui assegna il numero `index`.
+///
+/// # Safety
+///
+/// `tables` deve essere valido per sempre e riservato a questo processore. Gli interrupt devono
+/// essere disabilitati.
+pub(super) unsafe fn load(tables: *mut ProcessorTables, index: usize) {
     // SAFETY: per contratto nessun altro accede alle tabelle, che sono statiche e quindi restano
     // valide per il processore. I selettori indicano i descrittori appena scritti.
     unsafe {
@@ -118,6 +136,9 @@ pub(super) unsafe fn load() {
             zero = in(reg) 0_u16,
             task = in(reg) TSS_SELECTOR,
         );
+        // Dopo i segmenti, perché caricare GS ne azzera la base.
+        (*tables).local.index = index as u64;
+        processors::set_local_data(&raw const (*tables).local);
     }
 }
 

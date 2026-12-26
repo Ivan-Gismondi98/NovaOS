@@ -29,6 +29,7 @@ pub(crate) struct Scenario {
     pub(crate) optional_data: bool,
     /// Usa un processore con tutte le protezioni che QEMU sa simulare, invece di quello di base.
     pub(crate) modern_cpu: bool,
+    pub(crate) processors: u32,
     pub(crate) exit_code: i32,
     pub(crate) messages: &'static [&'static str],
 }
@@ -47,6 +48,7 @@ pub(crate) const DEFAULT: Scenario = Scenario {
     program: Program::Kernel,
     optional_data: false,
     modern_cpu: false,
+    processors: 1,
     exit_code: KERNEL_SUCCESS,
     messages: &[
         KERNEL_STARTED,
@@ -72,6 +74,7 @@ const fn fatal(
         program: Program::Kernel,
         optional_data: false,
         modern_cpu: false,
+        processors: 1,
         exit_code: KERNEL_FAILURE,
         messages,
     }
@@ -85,6 +88,7 @@ pub(crate) const ALL: &[Scenario] = &[
         program: Program::Kernel,
         optional_data: true,
         modern_cpu: false,
+        processors: 1,
         exit_code: KERNEL_SUCCESS,
         messages: &[
             KERNEL_STARTED,
@@ -101,6 +105,7 @@ pub(crate) const ALL: &[Scenario] = &[
         program: Program::Kernel,
         optional_data: false,
         modern_cpu: false,
+        processors: 1,
         exit_code: KERNEL_SUCCESS,
         messages: &[KERNEL_STARTED, "Eccezione: ", "(#BP)", KERNEL_FINISHED],
     },
@@ -170,6 +175,7 @@ pub(crate) const ALL: &[Scenario] = &[
         program: Program::Kernel,
         optional_data: false,
         modern_cpu: false,
+        processors: 1,
         exit_code: KERNEL_SUCCESS,
         messages: &[
             KERNEL_STARTED,
@@ -250,6 +256,7 @@ pub(crate) const ALL: &[Scenario] = &[
         program: Program::Kernel,
         optional_data: false,
         modern_cpu: false,
+        processors: 1,
         exit_code: KERNEL_SUCCESS,
         messages: &[
             "Interrupt attivi",
@@ -260,11 +267,39 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "processori",
+        description: "quattro processori usano insieme la memoria",
+        program: Program::Kernel,
+        optional_data: false,
+        modern_cpu: false,
+        processors: 4,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Processori: 4, in uso 4",
+            "Processori provati: 4",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        processors: 2,
+        ..fatal(
+            "liberata-altro",
+            "lettura di una pagina restituita da un altro processore",
+            &[
+                "Lettura dal processore 1",
+                "[PANIC]",
+                "(#PF), lettura all'indirizzo 0xffff",
+                "pagina assente",
+            ],
+        )
+    },
+    Scenario {
         name: "uefi",
         description: "programma UEFI di prova, senza kernel",
         program: Program::Uefi,
         optional_data: false,
         modern_cpu: false,
+        processors: 1,
         // Il programma spegne la macchina tramite il firmware.
         exit_code: 0,
         messages: &[

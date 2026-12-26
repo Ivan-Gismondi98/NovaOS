@@ -317,11 +317,24 @@ impl Memory {
 
     /// Rimuove pagine mappate con [`Self::map_new`] e le restituisce.
     fn unmap(&mut self, start: u64, length: u64) {
-        for address in (start..start + length).step_by(PAGE_SIZE as usize) {
-            // SAFETY: chi chiama rinuncia all'intervallo.
-            match unsafe { self.space.unmap(address) } {
-                Ok(frame) => self.release(frame),
-                Err(error) => panic!("pagina {address:#x} non rimossa: {error:?}"),
+        const BATCH: usize = 64;
+        let mut frames = [0; BATCH];
+        let mut address = start;
+        while address < start + length {
+            let remaining = (start + length - address) / PAGE_SIZE;
+            let count = BATCH.min(remaining as usize);
+            for frame in &mut frames[..count] {
+                // SAFETY: chi chiama rinuncia all'intervallo.
+                *frame = match unsafe { self.space.unmap(address) } {
+                    Ok(frame) => frame,
+                    Err(error) => panic!("pagina {address:#x} non rimossa: {error:?}"),
+                };
+                address += PAGE_SIZE;
+            }
+            // Solo dopo nessun processore può più scrivere nelle pagine, che tornano disponibili.
+            nova_hal::flush_all_processors();
+            for frame in &frames[..count] {
+                self.release(*frame);
             }
         }
     }
@@ -363,11 +376,50 @@ pub(crate) fn map_device(physical: u64, length: u64) -> Result<u64, MemoryError>
             })
         };
         if let Err(error) = result {
+            // Una parte può essere stata mappata per poco tempo.
+            nova_hal::flush_all_processors();
             memory.ranges.free(start, length)?;
             return Err(error.into());
         }
         Ok(start)
     })
+}
+
+/// Cerca una pagina libera sotto il primo MiB, che l'allocatore non usa mai.
+pub(crate) fn low_page(info: &BootInfo<'_>) -> Option<u64> {
+    info.memory()
+        .iter()
+        .filter(|region| region.kind == RegionKind::Usable)
+        // La prima pagina contiene dati del firmware anche quando risulta libera.
+        .map(|region| (region.range.start().max(PAGE_SIZE), region.range.end()))
+        .find(|(start, end)| end.min(&LOW_MEMORY_END).saturating_sub(*start) >= PAGE_SIZE)
+        .map(|(start, _)| start)
+}
+
+/// Rende eseguibile una pagina ottenuta da [`low_page`], allo stesso indirizzo virtuale e fisico,
+/// finché `operation` non termina. `operation` riceve l'indirizzo da cui scriverla.
+pub(crate) fn with_startup_page<T>(
+    page: u64,
+    operation: impl FnOnce(*mut u8) -> T,
+) -> Result<T, MemoryError> {
+    let writable = with(|memory| {
+        // SAFETY: la pagina non ha altri usi e la metà inferiore dello spazio è vuota.
+        unsafe {
+            memory
+                .space
+                .map(page, page, PAGE_SIZE, Access::READ_EXECUTE, &mut || {
+                    memory.frames.allocate()
+                })
+        }?;
+        Ok::<_, MemoryError>((memory.direct_map + page) as *mut u8)
+    })?;
+    let result = operation(writable);
+    with(|memory| {
+        // SAFETY: `operation` è terminata e la pagina non serve più.
+        unsafe { memory.space.unmap(page) }
+    })?;
+    nova_hal::flush_all_processors();
+    Ok(result)
 }
 
 /// Pagine libere.

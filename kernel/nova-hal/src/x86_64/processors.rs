@@ -1,0 +1,144 @@
+//! Processori attivi e messaggi tra loro.
+
+use core::arch::asm;
+use core::hint;
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+
+use super::{halt, interrupts, registers};
+use crate::{MAX_PROCESSORS, disable_interrupts, restore_interrupts};
+
+/// Registro che contiene la base del segmento GS.
+const LOCAL_DATA: u32 = 0xc000_0101;
+
+/// Un bit per ogni processore attivo.
+static ONLINE: AtomicU64 = AtomicU64::new(0);
+const _: () = assert!(MAX_PROCESSORS <= u64::BITS as usize);
+/// Identificativo del controller degli interrupt di ogni processore.
+static CONTROLLERS: [AtomicU8; MAX_PROCESSORS] = [const { AtomicU8::new(0) }; MAX_PROCESSORS];
+
+/// Numero dell'ultima richiesta di scartare le traduzioni degli indirizzi.
+static REQUESTED: AtomicU64 = AtomicU64::new(0);
+/// Ultima richiesta eseguita da ogni processore.
+static COMPLETED: [AtomicU64; MAX_PROCESSORS] = [const { AtomicU64::new(0) }; MAX_PROCESSORS];
+
+static STOPPING: AtomicBool = AtomicBool::new(false);
+
+/// Dati raggiungibili dal processore tramite il segmento GS.
+#[repr(C)]
+pub(super) struct LocalData {
+    pub(super) index: u64,
+}
+
+/// # Safety
+///
+/// `data` deve restare valido per sempre e appartenere al solo processore corrente.
+pub(super) unsafe fn set_local_data(data: *const LocalData) {
+    // SAFETY: garantito da chi chiama; il kernel usa GS solo in `processor_index`.
+    unsafe { registers::write(LOCAL_DATA, data.addr() as u64) };
+}
+
+/// Numero del processore corrente, da zero. Vale solo dopo la preparazione del processore.
+#[must_use]
+pub fn processor_index() -> usize {
+    let index: u64;
+    // SAFETY: `set_local_data` ha collegato a GS una struttura valida, che inizia con il numero.
+    unsafe { asm!("mov {}, gs:[0]", out(reg) index, options(nostack, preserves_flags, readonly)) };
+    index as usize
+}
+
+/// Numero di processori attivi.
+#[must_use]
+pub fn online_processors() -> usize {
+    ONLINE.load(Ordering::Relaxed).count_ones() as usize
+}
+
+/// Dichiara attivo il processore corrente: da qui in poi riceve i messaggi degli altri.
+pub(super) fn set_online() {
+    let index = processor_index();
+    CONTROLLERS[index].store(interrupts::controller_id(), Ordering::Relaxed);
+    ONLINE.fetch_or(1 << index, Ordering::SeqCst);
+    // Una richiesta precedente può non averlo raggiunto.
+    serve_requests();
+    flush_local();
+}
+
+fn others() -> impl Iterator<Item = usize> {
+    let online = ONLINE.load(Ordering::SeqCst) & !(1 << processor_index());
+    (0..MAX_PROCESSORS).filter(move |index| online & (1 << index) != 0)
+}
+
+/// Risveglia un altro processore, se è attivo.
+pub fn wake_processor(index: usize) {
+    if others().any(|other| other == index) {
+        interrupts::send(
+            CONTROLLERS[index].load(Ordering::Relaxed),
+            u32::from(interrupts::WAKE),
+        );
+    }
+}
+
+/// Fa scartare a tutti i processori le traduzioni degli indirizzi memorizzate e attende che lo
+/// abbiano fatto. Serve dopo aver tolto una mappa o un permesso, prima di riusare la memoria.
+///
+/// Gli altri rispondono a un interrupt oppure mentre attendono un blocco. Perciò un processore non
+/// deve mai attendere a lungo con gli interrupt disabilitati, se non dentro [`crate::Lock`].
+pub fn flush_all_processors() {
+    let enabled = disable_interrupts();
+    flush_local();
+    let request = REQUESTED.fetch_add(1, Ordering::SeqCst) + 1;
+    for index in others() {
+        interrupts::send(
+            CONTROLLERS[index].load(Ordering::Relaxed),
+            u32::from(interrupts::FLUSH),
+        );
+    }
+    for index in others() {
+        while COMPLETED[index].load(Ordering::Acquire) < request {
+            // Un altro processore può attendere questo nello stesso momento.
+            serve_requests();
+            hint::spin_loop();
+        }
+    }
+    restore_interrupts(enabled);
+}
+
+/// Esegue le richieste degli altri processori. Va chiamata con gli interrupt disabilitati.
+pub(crate) fn serve_requests() {
+    let request = REQUESTED.load(Ordering::SeqCst);
+    // Prima della prima richiesta il numero del processore può non essere ancora disponibile.
+    if request == 0 {
+        return;
+    }
+    let completed = &COMPLETED[processor_index()];
+    if completed.load(Ordering::Relaxed) < request {
+        flush_local();
+        completed.store(request, Ordering::Release);
+    }
+}
+
+/// Scarta tutte le traduzioni del processore corrente: il kernel non usa pagine globali.
+fn flush_local() {
+    // SAFETY: ricarica le stesse tabelle di pagina.
+    unsafe { asm!("mov {0}, cr3", "mov cr3, {0}", out(reg) _, options(nostack, preserves_flags)) };
+}
+
+/// Ferma per sempre gli altri processori, anche se hanno gli interrupt disabilitati. Da usare solo
+/// dopo un errore da cui il kernel non può riprendere.
+pub fn stop_other_processors() {
+    const NON_MASKABLE: u32 = 0b100 << 8;
+    let online = ONLINE.load(Ordering::SeqCst);
+    // Con un solo processore il numero di quello corrente può non essere disponibile.
+    if online.count_ones() < 2 || STOPPING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    for index in others() {
+        interrupts::send(CONTROLLERS[index].load(Ordering::Relaxed), NON_MASKABLE);
+    }
+}
+
+/// Chiamata per ogni interrupt non mascherabile: si ferma se lo ha chiesto un altro processore.
+pub(super) fn stop_if_requested() {
+    if STOPPING.load(Ordering::SeqCst) {
+        halt();
+    }
+}

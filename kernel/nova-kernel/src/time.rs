@@ -71,9 +71,6 @@ pub(crate) fn init(tables: &AcpiTables<'_>) {
         "Interrupt attivi: contatore ACPI a {bits} bit, timer a {} kHz",
         timer_frequency / 1000
     );
-    if let Some(processors) = &tables.processors {
-        println!("Processori: {}, in uso 1", processors.iter().count());
-    }
 }
 
 impl Time {
