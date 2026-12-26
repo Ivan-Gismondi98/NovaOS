@@ -95,10 +95,11 @@ Peso 4, conclusa.
 - QEMU, `iommu`: isolamento della memoria dei dispositivi con Intel VT-d
 - QEMU, `disco`: disco virtuale
 - QEMU, `disco-nvme`: dischi NVMe
+- QEMU, `usb`: tastiere, mouse e tavolette USB, collegati e tolti a computer acceso
 - da fare: isolamento della memoria con AMD-Vi
-- da fare: controller e dispositivi USB
+- da fare: concentratori, dischi e altri dispositivi USB
 - da fare: dischi SATA
-- da fare: dispositivi collegati e tolti a computer acceso
+- da fare: altri dispositivi collegati e tolti a computer acceso
 - da fare: matrice di compatibilità con computer fisici
 
 ## Fase 8: Archiviazione, filesystem e libreria standard

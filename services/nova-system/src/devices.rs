@@ -20,6 +20,7 @@ use nova_startup::{
 };
 
 use nova_supervision::{GROUP, PROTOCOL as SUPERVISION};
+use nova_usb_driver::MANIFEST as USB;
 
 use crate::Problem;
 
@@ -42,6 +43,9 @@ const SCREENS: [Driver; 2] = [
     },
 ];
 
+/// Driver di tastiere, mouse e schermi tattili, con il loro programma.
+const INPUTS: [(&Manifest<'static>, &str); 2] = [(&INPUT, "driver-input"), (&USB, "driver-usb")];
+
 pub(crate) struct Devices {
     pub(crate) manager: Child,
     /// Ci sono una scheda di rete e una scheda audio con un driver.
@@ -50,8 +54,8 @@ pub(crate) struct Devices {
     disks: u8,
     /// Tutti i dispositivi, con il driver che li usa.
     pub(crate) report: Vec<nova_diagnostics::Device>,
-    /// Tastiere, mouse e schermi tattili, tranne quelli il cui driver è stato abbandonato.
-    inputs: Cell<u8>,
+    /// Dispositivi di ogni driver di [`INPUTS`], tranne quelli il cui driver è stato abbandonato.
+    inputs: [Cell<u8>; INPUTS.len()],
     cards: RefCell<GpuManager<{ SCREENS.len() }>>,
 }
 
@@ -63,12 +67,12 @@ impl Devices {
             report: Vec::new(),
             has_network: false,
             has_audio: false,
-            inputs: Cell::new(0),
+            inputs: Default::default(),
             cards: RefCell::new(GpuManager::new(SCREENS)),
         };
         for device in &resources.devices {
             let identity = identity(device)?;
-            let drivers = [DISK, NETWORK, AUDIO, INPUT, SCREEN, BOOT_SCREEN];
+            let drivers = [DISK, NETWORK, AUDIO, INPUT, USB, SCREEN, BOOT_SCREEN];
             let driver = drivers
                 .iter()
                 .find(|driver| driver.suitability(identity).is_some());
@@ -81,8 +85,10 @@ impl Devices {
             devices.disks += u8::from(DISK.suitability(identity).is_some());
             devices.has_network |= NETWORK.suitability(identity).is_some();
             devices.has_audio |= AUDIO.suitability(identity).is_some();
-            if INPUT.suitability(identity).is_some() {
-                devices.inputs.update(|count| count.saturating_add(1));
+            for ((driver, _), count) in INPUTS.iter().zip(&devices.inputs) {
+                if driver.suitability(identity).is_some() {
+                    count.update(|count| count.saturating_add(1));
+                }
             }
             if nova_gpu_manager::is_card(identity) {
                 let support = devices.cards.borrow_mut().add(identity);
@@ -105,8 +111,10 @@ impl Devices {
         if devices.has_audio {
             devices.add_driver(resources, "driver-audio", &AUDIO)?;
         }
-        if devices.inputs.get() > 0 {
-            devices.add_driver(resources, "driver-input", &INPUT)?;
+        for ((driver, program), count) in INPUTS.iter().zip(&devices.inputs) {
+            if count.get() > 0 {
+                devices.add_driver(resources, program, driver)?;
+            }
         }
         for driver in devices.cards.borrow().needed() {
             devices.add_driver(resources, driver.program, driver.manifest)?;
@@ -206,14 +214,21 @@ impl Devices {
 
     /// Canale con i driver di input già pronti.
     fn inputs(&self) -> Result<Channel, Problem> {
-        let count = self.inputs.get();
         let mut channels = Vec::new();
-        for index in 0..count {
-            match self.connect(&INPUT, index, Duration::ZERO)? {
-                Some(channel) => channels.push(channel.0),
-                None => break,
+        for ((driver, _), count) in INPUTS.iter().zip(&self.inputs) {
+            for index in 0..count.get() {
+                match self.connect(driver, index, Duration::ZERO)? {
+                    Some(channel) => channels.push(channel.0),
+                    None => break,
+                }
             }
         }
+        // Un collegamento può scoprire che un driver è stato abbandonato.
+        let count = self
+            .inputs
+            .iter()
+            .map(Cell::get)
+            .fold(0, u8::saturating_add);
         let [near, far] = Channel::pair()?;
         let mut channels = channels.into_iter().peekable();
         loop {
@@ -236,8 +251,10 @@ impl Devices {
         if name == DISK.name {
             return Err(Problem::NoDisk);
         }
-        if name == INPUT.name {
-            self.inputs.update(|count| count.saturating_sub(1));
+        for ((driver, _), count) in INPUTS.iter().zip(&self.inputs) {
+            if driver.name == name {
+                count.update(|count| count.saturating_sub(1));
+            }
         }
         log!("Driver abbandonato: {name}");
         if self.cards.borrow_mut().abandon(name) {

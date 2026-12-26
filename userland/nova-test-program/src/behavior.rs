@@ -118,6 +118,8 @@ behaviors! {
     UseScreens,
     /// Riceve gli eventi di quattro dispositivi di input, azionati da tools/nova-dev.
     UseInputs,
+    /// Usa tastiere e mouse USB, collegati e tolti mentre il driver lavora.
+    UseUsb,
     /// Usa lo schermo lasciato dal firmware, controllato dal kernel.
     UseFirmwareScreen,
     /// Usa file e cartelle di un disco tramite il servizio dei file.

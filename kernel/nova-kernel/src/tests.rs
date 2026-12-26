@@ -102,6 +102,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "schermo-avvio" => check_firmware_screen(info),
         "schermo" => check_screens(info),
         "input" => check_inputs(info),
+        "usb" => check_usb(info),
         "file" => check_files(info, Behavior::UseFiles),
         "std" => check_files(info, Behavior::UsePrograms),
         "grafica" => check_files(info, Behavior::DrawInterface),
@@ -113,12 +114,12 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "linux-thread" => check_files(info, Behavior::RunLinuxThreads),
         "volumi" => check_volumes(info),
         "sistema" => check_system(info),
-        "identita" | "finestre" | "interazione" | "riservatezza" | "due-schermi"
-        | "schermo-riserva" | "tempi-finestre" | "componenti" | "finestre-firmware"
-        | "permessi" | "pacchetti" | "applicazioni" | "archivio" | "supporto" | "recupero"
-        | "riparazione" | "installazione" | "installazione-nvme" | "versione-nuova"
-        | "versione-errata" | "aggiornamento" | "linux-pacchetti" | "linux-comandi"
-        | "linux-strumenti" => check_sessions(info),
+        "identita" | "finestre" | "interazione" | "interazione-usb" | "riservatezza"
+        | "due-schermi" | "schermo-riserva" | "tempi-finestre" | "componenti"
+        | "finestre-firmware" | "permessi" | "pacchetti" | "applicazioni" | "archivio"
+        | "supporto" | "recupero" | "riparazione" | "installazione" | "installazione-nvme"
+        | "versione-nuova" | "versione-errata" | "aggiornamento" | "linux-pacchetti"
+        | "linux-comandi" | "linux-strumenti" => check_sessions(info),
         "spegnimento" => {
             check_sessions(info);
             power::off()
@@ -1722,6 +1723,30 @@ fn check_inputs(info: &BootInfo<'_>) {
     }
     .start();
     expect_success(&test, "input");
+    drop((near, test));
+    expect_no_objects();
+}
+
+/// Un controller USB usato tramite il gestore dei dispositivi. tools/nova-dev aziona, collega e toglie i
+/// dispositivi.
+fn check_usb(info: &BootInfo<'_>) {
+    let mut devices = device::all().into_iter();
+    let is_usb =
+        |device: &Arc<Device>| (device.function.class, device.function.subclass) == (0x0c, 0x03);
+    let Some(controller) = devices.find(is_usb) else {
+        panic!("controller USB assente");
+    };
+    drop(devices);
+    let [manager, driver] = ["dispositivi", "driver-usb"].map(|name| program_object(info, name));
+    let [near, far] = endpoints();
+    send(&near, 0, &[], [manager, driver, Object::Device(controller)]);
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 12 * PROCESS_PAGES,
+        ..Setup::new(module(info, "programma"), Behavior::UseUsb, 0)
+    }
+    .start();
+    expect_success(&test, "usb");
     drop((near, test));
     expect_no_objects();
 }

@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `█░░░░░░░░░` 16% fatto, 84% da fare.**
+**Totale: `█░░░░░░░░░` 17% fatto, 83% da fare.**
 
-Su 140 voci, 4 sono complete, 52 funzionano solo in QEMU e 84 sono da fare.
+Su 141 voci, 4 sono complete, 53 funzionano solo in QEMU e 84 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -43,7 +43,7 @@ Su 140 voci, 4 sono complete, 52 funzionano solo in QEMU e 84 sono da fare.
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
-| 7 | Driver e dispositivi virtuali | `██░░░░░░░░` 22% | 0 | 4 | 5 | 4 | conclusa |
+| 7 | Driver e dispositivi virtuali | `██░░░░░░░░` 25% | 0 | 5 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 10 | Rete | `█░░░░░░░░░` 15% | 0 | 3 | 7 | 4 | conclusa |
@@ -102,14 +102,14 @@ I driver sono programmi isolati. Un gestore sceglie quello adatto a ogni disposi
 | Rete | Scheda VirtIO |
 | Audio | Scheda VirtIO |
 | Grafica | Scheda VirtIO, con lo schermo preparato dal firmware come riserva |
-| Input | Tastiera, mouse, tavoletta e schermo tattile VirtIO |
+| Input | Tastiera, mouse, tavoletta e schermo tattile VirtIO; tastiere, mouse e tavolette USB, anche collegati a computer acceso, provati con dispositivi simulati |
 | Numeri casuali | Dispositivo VirtIO |
 
 A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dati personali. Nessuno lo invia.
 
-**Limiti:** nessun dispositivo fisico è stato provato. Mancano USB, SATA, Wi-Fi, Bluetooth, touchpad e driver per schede grafiche reali.
+**Limiti:** nessun dispositivo fisico è stato provato. Mancano dischi e altri dispositivi USB, concentratori USB, SATA, Wi-Fi, Bluetooth, touchpad e driver per schede grafiche reali.
 
-**Approfondimenti:** [dispositivi](docs/kernel/dispositivi.md) · [gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) · [dischi](docs/drivers/dischi.md) · [schede di rete](docs/drivers/schede-di-rete.md) · [schede audio](docs/drivers/schede-audio.md) · [tastiere, mouse e schermi tattili](docs/drivers/input.md) · [schermi](docs/drivers/schermi.md) · [diagnostica locale](docs/services/diagnostica.md)
+**Approfondimenti:** [dispositivi](docs/kernel/dispositivi.md) · [gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) · [dischi](docs/drivers/dischi.md) · [schede di rete](docs/drivers/schede-di-rete.md) · [schede audio](docs/drivers/schede-audio.md) · [tastiere, mouse e schermi tattili](docs/drivers/input.md) · [USB](docs/drivers/usb.md) · [schermi](docs/drivers/schermi.md) · [diagnostica locale](docs/services/diagnostica.md)
 <!-- fine area: driver -->
 
 <!-- area: file -->

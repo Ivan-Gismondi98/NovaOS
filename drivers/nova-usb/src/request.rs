@@ -1,0 +1,74 @@
+use crate::descriptor;
+
+/// Richiesta di controllo: ogni dispositivo le accetta sul suo primo canale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Request {
+    kind: u8,
+    code: u8,
+    value: u16,
+    index: u16,
+    length: u16,
+}
+
+impl Request {
+    /// Direzione dal dispositivo al computer.
+    const READ: u8 = 0x80;
+    /// La richiesta riguarda un'interfaccia.
+    const INTERFACE: u8 = 1;
+
+    /// Legge i primi `length` byte di una descrizione. Il dispositivo può inviarne meno.
+    #[must_use]
+    pub fn read_descriptor(descriptor: u8, length: u16) -> Self {
+        Self {
+            kind: Self::READ,
+            code: 6,
+            value: u16::from(descriptor) << 8,
+            index: 0,
+            length,
+        }
+    }
+
+    /// Legge la descrizione dei rapporti di un'interfaccia.
+    #[must_use]
+    pub fn read_report_descriptor(interface: u8, length: u16) -> Self {
+        Self {
+            kind: Self::READ | Self::INTERFACE,
+            index: interface.into(),
+            ..Self::read_descriptor(descriptor::REPORT, length)
+        }
+    }
+
+    /// Attiva una configurazione, con il numero di [`crate::Configuration::number`].
+    #[must_use]
+    pub fn set_configuration(number: u8) -> Self {
+        Self {
+            kind: 0,
+            code: 9,
+            value: number.into(),
+            index: 0,
+            length: 0,
+        }
+    }
+
+    /// Byte dei dati che seguono.
+    #[must_use]
+    pub fn length(&self) -> u16 {
+        self.length
+    }
+
+    /// I dati vanno dal dispositivo al computer.
+    #[must_use]
+    pub fn is_read(&self) -> bool {
+        self.kind & Self::READ != 0
+    }
+
+    /// Gli 8 byte della richiesta, dal meno significativo.
+    #[must_use]
+    pub fn encode(&self) -> u64 {
+        u64::from(self.kind)
+            | u64::from(self.code) << 8
+            | u64::from(self.value) << 16
+            | u64::from(self.index) << 32
+            | u64::from(self.length) << 48
+    }
+}

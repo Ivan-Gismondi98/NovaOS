@@ -17,7 +17,8 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `drivers/nova-block-client`: accesso ai dischi per i programmi;
 - `drivers/nova-ethernet`, `drivers/nova-ethernet-port` e `drivers/nova-ethernet-driver`: [schede di rete](../drivers/schede-di-rete.md);
 - `drivers/nova-sound`, `drivers/nova-sound-port` e `drivers/nova-sound-driver`: [schede audio](../drivers/schede-audio.md);
-- `drivers/nova-input`, `drivers/nova-evdev`, `drivers/nova-input-client` e `drivers/nova-input-driver`: [tastiere, mouse e schermi tattili](../drivers/input.md);
+- `drivers/nova-input`, `drivers/nova-evdev`, `drivers/nova-input-client`, `drivers/nova-input-server` e `drivers/nova-input-driver`: [tastiere, mouse e schermi tattili](../drivers/input.md);
+- `drivers/nova-xhci`, `drivers/nova-usb`, `drivers/nova-hid` e `drivers/nova-usb-driver`: [USB](../drivers/usb.md);
 - `drivers/nova-gpu-manager`: [scelta della scheda grafica](../drivers/schermi.md#scelta-della-scheda);
 - `drivers/nova-screen`, `drivers/nova-screen-client`, `drivers/nova-screen-server`, `drivers/nova-screen-driver` e `drivers/nova-boot-screen-driver`: [schermi](../drivers/schermi.md);
 - `audio/nova-audio-protocol`, `audio/nova-audio-core`, `audio/nova-audio-client` e `audio/nova-audio-service`: [servizio audio](../audio/servizio-audio.md);
@@ -66,7 +67,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | mtools | verificato con 4.0.43 (Ubuntu 24.04) | `cargo nova image`, `run`, `scenarios` |
-| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `recupero`, `riparazione`, `installazione`, `installazione-nvme`, `versione-nuova`, `versione-errata`, `aggiornamento`, `std`, `linux`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-thread`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
+| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `recupero`, `riparazione`, `installazione`, `installazione-nvme`, `versione-nuova`, `versione-errata`, `aggiornamento`, `std`, `linux`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-thread`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
 | curl, tar, gzip, sha256sum | quelli di Ubuntu 24.04 | download e verifica di Limine |
 
 Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del repository scarica la versione di Rust corretta, con rustfmt, clippy, i target del kernel e di UEFI e i sorgenti della libreria standard usati da rust-analyzer.
@@ -155,6 +156,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `audio` | Suono riprodotto e registrato per intero con due [schede audio](../drivers/schede-audio.md) virtuali, che usano file al posto di quelle del computer; [servizio audio](../audio/servizio-audio.md) con più programmi, volumi e permessi |
 | `schermo` | Immagini, zone e puntatore su due [schermi](../drivers/schermi.md) virtuali, riletti punto per punto mentre la macchina è accesa |
 | `input` | [Tastiera, mouse, tavoletta e schermo tattile](../drivers/input.md) virtuali, azionati da `cargo nova` mentre la macchina è accesa |
+| `usb` | [Tastiera, mouse e tavoletta USB](../drivers/usb.md), collegati e tolti mentre la macchina è accesa |
 | `schermo-avvio` | Le stesse immagini sullo schermo lasciato dal firmware, per le schede senza un driver proprio |
 | `file` | File e cartelle di un disco creato da Linux, con permessi, interruzioni e disco che scompare. Al termine li controlla Linux |
 | `volumi` | [Gestore dei volumi](../storage/volumi.md): partizioni aperte, chiuse, perse e ritrovate |
@@ -181,6 +183,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `finestre-firmware` | Le stesse finestre su uno schermo preparato dal firmware, con il puntatore disegnato dal servizio |
 | `interazione` | Le stesse [finestre](../display/finestre.md) usate con mouse, sola tastiera e schermo tattile: schermo, puntatore ed eventi ricevuti dai programmi |
 | `componenti` | [Componenti](../design/componenti.md) di un'applicazione usati con mouse, sola tastiera e schermo tattile, uno per tema, e dopo un guasto del servizio grafico: la finestra deve coincidere con quella disegnata su Linux |
+| `interazione-usb` | Le stesse azioni con tastiera e mouse [USB](../drivers/usb.md), senza schermo tattile |
 | `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati; poi le [copie di sicurezza](../storage/copie-di-sicurezza.md), riaperte anche su Linux |
 | `linux` | [Programmi per Linux](../compat/programmi-linux.md), con richieste errate e usi vietati |
 | `linux-comandi`, `linux-strumenti` | [Programmi di Ubuntu](../compat/programmi-provati.md), da `ls` a `git` e `python` |

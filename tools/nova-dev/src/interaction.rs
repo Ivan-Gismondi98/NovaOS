@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
-use crate::check::{POLL_INTERVAL, wait_for};
+use crate::check::{POLL_INTERVAL, wait_count, wait_for};
 use crate::input::{MAXIMUM, axis, button, key, send, send_to, touch};
 use crate::qmp::{self, Qmp};
 use crate::screen::{CARD, Screenshot, Size, Viewer, path, save, screenshot, trace};
@@ -20,6 +20,10 @@ use crate::{Error, volume};
 pub(crate) const LIMIT: Duration = Duration::from_secs(10);
 /// Più dell'attesa prima di ripetere un tasto.
 const HOLD: Duration = Duration::from_millis(700);
+
+/// QEMU unisce le azioni che il mouse USB non ha ancora inviato: un pulsante premuto e il movimento successivo
+/// arriverebbero insieme. Della tastiera conserva solo 16 codici.
+const USB_PAUSE: Duration = Duration::from_millis(50);
 
 /// Tempo tra due movimenti delle dita, come su uno schermo vero.
 const STEP: Duration = Duration::from_millis(20);
@@ -41,6 +45,8 @@ pub(crate) struct User<'a> {
     viewer: Viewer,
     /// Posizione del puntatore.
     pointer: (i64, i64),
+    /// Tempo dopo ogni azione della tastiera o del mouse.
+    pause: Duration,
 }
 
 impl<'a> User<'a> {
@@ -59,6 +65,7 @@ impl<'a> User<'a> {
             viewer: Viewer::connect(&path(directory, 0))?,
             // Il puntatore compare al centro.
             pointer: (i64::from(SCREEN.0) / 2, i64::from(SCREEN.1) / 2),
+            pause: Duration::ZERO,
         })
     }
 
@@ -78,18 +85,7 @@ impl<'a> User<'a> {
 
     /// Attende che un messaggio sia comparso `count` volte.
     pub(crate) fn wait_count(&self, message: &str, count: usize) -> Result<(), Error> {
-        let end = self.limit();
-        while String::from_utf8_lossy(&fs::read(self.log)?)
-            .matches(message)
-            .count()
-            < count
-        {
-            if Instant::now() >= end {
-                return Err(format!("\"{message}\" comparso meno di {count} volte").into());
-            }
-            thread::sleep(POLL_INTERVAL);
-        }
-        Ok(())
+        wait_count(self.log, message, count, self.limit())
     }
 
     /// Attende un messaggio che può comparire anche prima di un altro, dopo il quale lo si aspetta.
@@ -203,11 +199,17 @@ impl<'a> User<'a> {
     pub(crate) fn point(&mut self, x: i64, y: i64) -> Result<(), Error> {
         let (from_x, from_y) = std::mem::replace(&mut self.pointer, (x, y));
         let moved = [axis("rel", "x", x - from_x), axis("rel", "y", y - from_y)];
-        send_to(&mut self.qmp, CARD, &moved)
+        self.use_pointer(&moved)
     }
 
     pub(crate) fn button(&mut self, name: &str, is_pressed: bool) -> Result<(), Error> {
-        send_to(&mut self.qmp, CARD, &[button(name, is_pressed)])
+        self.use_pointer(&[button(name, is_pressed)])
+    }
+
+    fn use_pointer(&mut self, events: &[String]) -> Result<(), Error> {
+        send_to(&mut self.qmp, CARD, events)?;
+        thread::sleep(self.pause);
+        Ok(())
     }
 
     pub(crate) fn press(&mut self, is_pressed: bool) -> Result<(), Error> {
@@ -236,6 +238,7 @@ impl<'a> User<'a> {
         for name in names.iter().rev() {
             send(&mut self.qmp, &[key(name, false)])?;
         }
+        thread::sleep(self.pause);
         Ok(())
     }
 
@@ -338,24 +341,49 @@ impl<'a> User<'a> {
         self.wait("Colori: tocco annullato")?;
         self.wait("Operazione non ancora disponibile: Panoramica delle finestre")
     }
+
+    /// Chiude le finestre.
+    fn finish(&mut self) -> Result<(), Error> {
+        self.keys(&["alt", "f4"])?;
+        self.wait("Colori: chiusa")?;
+        // Il pulsante di chiusura.
+        self.point(620, 90)?;
+        self.see_pointer(true)?;
+        self.press(true)?;
+        // Dopo l'ultima finestra la macchina si spegne, a volte prima che QEMU risponda: conta il messaggio.
+        let _ = self.press(false);
+        self.wait("Testo: chiusa")
+    }
 }
 
 pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
-    wait_for(log, "Finestre pronte", end)?;
-    wait_for(log, "Dispositivi di input pronti", end)?;
-    let mut user = User::connect("interazione", directory, log, end)?;
-    user.see("aperte")?;
+    let mut user = start("interazione", directory, log, end)?;
     user.use_mouse()?;
     user.use_keyboard()?;
     user.use_touch()?;
+    user.finish()
+}
 
-    user.keys(&["alt", "f4"])?;
-    user.wait("Colori: chiusa")?;
-    // Il pulsante di chiusura.
-    user.point(620, 90)?;
-    user.see_pointer(true)?;
-    user.press(true)?;
-    // Dopo l'ultima finestra la macchina si spegne, a volte prima che QEMU risponda: conta il messaggio.
-    let _ = user.press(false);
-    user.wait("Testo: chiusa")
+/// Come [`check`], con una tastiera e un mouse USB.
+pub(crate) fn check_usb(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    wait_for(log, "0627:0001, tastiera", end)?;
+    wait_for(log, "0627:0001, mouse", end)?;
+    let mut user = start("interazione-usb", directory, log, end)?;
+    user.pause = USB_PAUSE;
+    user.use_mouse()?;
+    user.use_keyboard()?;
+    user.finish()
+}
+
+fn start<'a>(
+    scenario: &'a str,
+    directory: &'a Path,
+    log: &'a Path,
+    end: Instant,
+) -> Result<User<'a>, Error> {
+    wait_for(log, "Finestre pronte", end)?;
+    wait_for(log, "Dispositivi di input pronti", end)?;
+    let mut user = User::connect(scenario, directory, log, end)?;
+    user.see("aperte")?;
+    Ok(user)
 }

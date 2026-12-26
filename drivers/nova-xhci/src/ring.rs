@@ -1,0 +1,134 @@
+use core::sync::atomic::{Ordering, fence};
+
+use nova_registers::Registers;
+
+use crate::{Event, Work};
+
+/// Byte di ogni elemento.
+const SIZE: usize = 16;
+
+/// Coda di lavori per il controller. Occupa memoria circolare: l'ultimo elemento rimanda al primo.
+#[derive(Debug)]
+pub struct Ring {
+    memory: Registers,
+    address: u64,
+    /// Prossimo elemento da scrivere.
+    next: usize,
+    /// Valore che distingue gli elementi nuovi da quelli del giro precedente.
+    cycle: u32,
+}
+
+impl Ring {
+    /// Prepara una coda vuota. `address` è l'indirizzo della memoria per il controller, multiplo di 64.
+    ///
+    /// # Panics
+    ///
+    /// Se la memoria non contiene almeno due elementi.
+    #[must_use]
+    pub fn new(memory: Registers, address: u64) -> Self {
+        assert!(memory.length() >= 2 * SIZE && address.is_multiple_of(64));
+        for word in 0..memory.length() / 4 {
+            memory.write(4 * word, 0_u32);
+        }
+        Self {
+            memory,
+            address,
+            next: 0,
+            cycle: 1,
+        }
+    }
+
+    /// Indirizzo da comunicare al controller, valido finché la coda è vuota e nuova.
+    #[must_use]
+    pub fn address(&self) -> u64 {
+        self.address
+    }
+
+    /// Aggiunge un lavoro e ne restituisce l'indirizzo, che identifica l'avviso della sua fine. Il
+    /// controller lo può eseguire anche prima dell'avviso di [`crate::Controller::notify`].
+    ///
+    /// # Safety
+    ///
+    /// - Fino alla fine del lavoro la memoria che indica deve restare del controller: nessun riferimento Rust può
+    ///   indicarla.
+    /// - I lavori non ancora conclusi devono essere meno degli elementi della coda, esclusi due.
+    pub unsafe fn push(&mut self, work: Work) -> u64 {
+        let position = self.next;
+        self.write(position, work);
+        self.next += 1;
+        let last = self.memory.length() / SIZE - 1;
+        if self.next == last {
+            self.write(last, Work::link(self.address));
+            (self.next, self.cycle) = (0, self.cycle ^ 1);
+        }
+        self.address + (position * SIZE) as u64
+    }
+
+    fn write(&self, position: usize, work: Work) {
+        let start = position * SIZE;
+        self.memory.write_u64(start, work.parameter);
+        self.memory.write(start + 8, work.status);
+        // Il controller deve vedere il resto prima del valore che lo rende valido.
+        fence(Ordering::SeqCst);
+        self.memory.write(start + 12, work.control | self.cycle);
+    }
+}
+
+/// Coda degli avvisi del controller.
+#[derive(Debug)]
+pub struct EventRing {
+    memory: Registers,
+    address: u64,
+    next: usize,
+    cycle: u32,
+}
+
+impl EventRing {
+    /// `memory` è azzerata, e `address` è il suo indirizzo per il controller.
+    #[must_use]
+    pub fn new(memory: Registers, address: u64) -> Self {
+        Self {
+            memory,
+            address,
+            next: 0,
+            cycle: 1,
+        }
+    }
+
+    pub(crate) fn address(&self) -> u64 {
+        self.address
+    }
+
+    /// Elementi della coda.
+    pub(crate) fn length(&self) -> u32 {
+        (self.memory.length() / SIZE) as u32
+    }
+
+    /// Indirizzo del prossimo avviso da leggere, vedere [`crate::Controller::finish_events`].
+    #[must_use]
+    pub fn position(&self) -> u64 {
+        self.address + (self.next * SIZE) as u64
+    }
+}
+
+impl Iterator for EventRing {
+    type Item = Event;
+
+    /// Legge il prossimo avviso, se è già arrivato.
+    fn next(&mut self) -> Option<Event> {
+        let start = self.next * SIZE;
+        let control: u32 = self.memory.read(start + 12);
+        if control & 1 != self.cycle {
+            return None;
+        }
+        // Il resto va letto dopo il valore che lo rende valido.
+        fence(Ordering::Acquire);
+        let parameter = self.memory.read_u64(start);
+        let status = self.memory.read(start + 8);
+        self.next += 1;
+        if self.next == self.memory.length() / SIZE {
+            (self.next, self.cycle) = (0, self.cycle ^ 1);
+        }
+        Some(Event::decode(parameter, status, control))
+    }
+}
