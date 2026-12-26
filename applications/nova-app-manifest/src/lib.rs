@@ -21,6 +21,8 @@ pub use version::Version;
 
 /// File con il manifesto, nella cartella dell'applicazione.
 pub const FILE: &str = "applicazione.txt";
+/// Intestazione firmata del pacchetto da cui viene l'applicazione, nella stessa cartella.
+pub const SEAL: &str = "applicazione.firma";
 /// File da eseguire, nella stessa cartella.
 pub const PROGRAM: &str = "programma";
 /// Byte di un manifesto.

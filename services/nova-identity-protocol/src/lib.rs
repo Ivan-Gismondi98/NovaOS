@@ -49,7 +49,7 @@ impl Role {
     }
 }
 
-/// Prova di un accesso riuscito, valida una sola volta e per poco tempo.
+/// Prova di un accesso riuscito, o dell'autorizzazione di un amministratore, valida una sola volta e per poco tempo.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Ticket(pub [u8; 16]);
 
@@ -69,6 +69,10 @@ pub enum Request<'a> {
     Redeem(Ticket),
     /// Apre una sessione dell'utente ospite.
     OpenGuest,
+
+    // Servizio dei pacchetti.
+    /// Chiede quale amministratore ha autorizzato la modifica delle applicazioni.
+    RedeemInstallation(Ticket),
 
     // Canale di accesso.
     /// Chiede se esiste almeno un utente.
@@ -102,6 +106,9 @@ pub enum Request<'a> {
     },
 
     // Canale di amministrazione.
+    /// Chiede un biglietto da consegnare al servizio dei pacchetti, che lo cambia in
+    /// [`Self::RedeemInstallation`].
+    AuthorizeInstallation,
     /// Utente alla posizione indicata, in ordine di numero.
     GetUser(u32),
     CreateUser {
@@ -306,6 +313,7 @@ impl<'a> Request<'a> {
             Self::ShareLogin => 1,
             Self::Redeem(_) => 2,
             Self::OpenGuest => 3,
+            Self::RedeemInstallation(_) => 4,
             Self::Status => 10,
             Self::SetUp { .. } => 11,
             Self::LogIn { .. } => 12,
@@ -325,6 +333,7 @@ impl<'a> Request<'a> {
             Self::AddMember { .. } => 43,
             Self::RemoveMember { .. } => 44,
             Self::IsMember { .. } => 45,
+            Self::AuthorizeInstallation => 50,
         }
     }
 
@@ -335,9 +344,12 @@ impl<'a> Request<'a> {
             Self::ShareLogin
             | Self::OpenGuest
             | Self::Status
+            | Self::AuthorizeInstallation
             | Self::LogInAsGuest
             | Self::WhoAmI => {}
-            Self::Redeem(Ticket(ticket)) => writer.bytes(ticket)?,
+            Self::Redeem(Ticket(ticket)) | Self::RedeemInstallation(Ticket(ticket)) => {
+                writer.bytes(ticket)?;
+            }
             Self::GetUser(index) | Self::GetGroup(index) => writer.number(*index)?,
             Self::Verify { password: text }
             | Self::Administer { password: text }
@@ -387,6 +399,7 @@ impl<'a> Request<'a> {
             1 => Self::ShareLogin,
             2 => Self::Redeem(Ticket(reader.bytes()?)),
             3 => Self::OpenGuest,
+            4 => Self::RedeemInstallation(Ticket(reader.bytes()?)),
             10 => Self::Status,
             11 => Self::SetUp {
                 name: reader.name()?,
@@ -450,6 +463,7 @@ impl<'a> Request<'a> {
                 group: reader.name()?,
                 user: reader.name()?,
             },
+            50 => Self::AuthorizeInstallation,
             _ => return None,
         };
         reader.end(request)
@@ -548,6 +562,8 @@ mod tests {
             Request::ShareLogin,
             Request::Redeem(Ticket([7; 16])),
             Request::OpenGuest,
+            Request::RedeemInstallation(Ticket([8; 16])),
+            Request::AuthorizeInstallation,
             Request::Status,
             Request::SetUp { name, password },
             Request::LogIn { name, password },

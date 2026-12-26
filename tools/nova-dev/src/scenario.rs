@@ -66,6 +66,8 @@ pub(crate) enum Devices {
     Identity,
     /// Come [`Self::Identity`], con una sessione che avvia applicazioni isolate e una scheda di rete.
     Permissions,
+    /// Come [`Self::Identity`], con pacchetti da installare.
+    Packages,
     /// Come [`Self::System`], con uno schermo e una sessione che apre finestre.
     Windows,
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
@@ -79,7 +81,7 @@ impl Devices {
     pub(crate) fn has_system(self) -> bool {
         matches!(
             self,
-            Self::System | Self::Identity | Self::Permissions | Self::Windows
+            Self::System | Self::Identity | Self::Permissions | Self::Packages | Self::Windows
         )
     }
 }
@@ -976,6 +978,30 @@ pub(crate) const ALL: &[Scenario] = &[
             "Seconda sessione provata",
             "Terza sessione provata",
             "Permessi provati",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "pacchetti",
+        description: "applicazioni installate, aggiornate e rimosse da pacchetti firmati",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Packages,
+        // Serve il generatore di numeri casuali del processore.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Modifiche senza autorizzazione rifiutate",
+            "Applicazione installata avviata: 1.0.0",
+            "Pacchetti installati",
+            "Pacchetti alterati o di altri rifiutati",
+            "Applicazione installata avviata: 2.0.0",
+            "Applicazione aggiornata",
+            "Applicazione rimossa",
+            "Pacchetti provati",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

@@ -10,6 +10,9 @@ use nova_audit_log::Result as Outcome;
 use nova_display_client::{Access as DisplayAccess, Control};
 use nova_identity_client::{Error, Identity};
 use nova_net_client::{Access as NetworkAccess, Network};
+use nova_package_client::{
+    Error as PackageError, Packages, Reply as PackageReply, Request as PackageRequest,
+};
 use nova_permissions_client::{Error as PermissionError, Permissions};
 use nova_program::files::{Access, Folder, Kind, Options, Position, entries};
 use nova_rt::ipc::{Channel, Handle, Message, wait};
@@ -47,6 +50,7 @@ enum Target {
     Identity,
     Permissions,
     Secrets,
+    Packages,
     Network,
     Audio,
     Display,
@@ -59,6 +63,7 @@ impl Target {
             Self::Identity => nova_identity_protocol::SERVICE,
             Self::Permissions => nova_permissions_client::SERVICE,
             Self::Secrets => nova_secrets_client::SERVICE,
+            Self::Packages => nova_package_client::SERVICE,
             Self::Network => nova_net_client::SERVICE,
             Self::Audio => nova_audio_client::SERVICE,
             Self::Display => nova_display_client::SERVICE,
@@ -159,6 +164,32 @@ impl Remote for Secrets {
     }
 }
 
+impl Remote for Packages {
+    const TARGET: Target = Target::Packages;
+    /// Chiede sempre un canale per una sessione.
+    type Request<'a> = ();
+    type Reply = Self;
+
+    fn new(channel: Channel) -> Self {
+        Self(channel)
+    }
+
+    fn into_channel(self) -> Channel {
+        self.0
+    }
+
+    fn send(&self, (): &()) -> Result<(), Problem> {
+        Ok(Self::send(self, &PackageRequest::OpenSession, NOW)?)
+    }
+
+    fn receive(&self) -> Result<Self, Problem> {
+        match Self::receive(self, NOW)? {
+            (PackageReply::Shared, Some(handle)) => Ok(Self(Channel(handle))),
+            _ => Err(Problem::Reply),
+        }
+    }
+}
+
 impl Remote for Network {
     const TARGET: Target = Target::Network;
     /// Chiede sempre un canale per una sessione.
@@ -236,6 +267,7 @@ fn call_error(problem: &Problem) -> Option<CallError> {
         Problem::Identity(Error::Call(error))
         | Problem::Permissions(PermissionError::Call(error))
         | Problem::Secrets(SecretError::Call(error))
+        | Problem::Packages(PackageError::Call(error))
         | Problem::Call(error) => Some(*error),
         _ => None,
     }
@@ -260,6 +292,7 @@ pub(crate) struct Services {
     identity: Link,
     permissions: Link,
     secrets: Link,
+    packages: Link,
     network: Link,
     sound: Link,
     display: Link,
@@ -326,6 +359,7 @@ impl Services {
             identity: Link::Closed,
             permissions: Link::Closed,
             secrets: Link::Closed,
+            packages: Link::Closed,
             network: Link::Closed,
             sound: Link::Closed,
             display: Link::Closed,
@@ -431,6 +465,7 @@ impl Services {
         match target {
             Target::Permissions => &mut self.permissions,
             Target::Secrets => &mut self.secrets,
+            Target::Packages => &mut self.packages,
             Target::Network => &mut self.network,
             Target::Audio => &mut self.sound,
             Target::Display => &mut self.display,
@@ -460,6 +495,19 @@ impl Services {
         request: &nova_secrets_client::Request<'_>,
     ) -> Result<Option<(u32, Secrets)>, Problem> {
         self.ask::<Secrets>(base, request)
+    }
+
+    /// Canale verso il servizio dei pacchetti per una sessione. Se manca le applicazioni già installate
+    /// funzionano comunque.
+    pub(crate) fn open_packages(&mut self, base: &Base) -> Result<Option<Packages>, Problem> {
+        match self.ask::<Packages>(base, &()) {
+            Ok(packages) => Ok(Some(packages)),
+            Err(problem @ (Problem::Missing(_) | Problem::Packages(_))) => {
+                log!("Pacchetti non disponibili: {problem:?}");
+                Ok(None)
+            }
+            Err(problem) => Err(problem),
+        }
     }
 
     /// Canale verso la rete per una sessione. Senza rete il resto del sistema funziona comunque.

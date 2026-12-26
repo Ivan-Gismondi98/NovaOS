@@ -1,0 +1,26 @@
+[package]
+name = "nova-packages-test"
+description = "Prova dell'installazione delle applicazioni"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-packages-test"
+test = false
+bench = false
+
+# Le usa solo il programma vero: su Linux si controlla che compili il resto.
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-identity-client = { path = "../../services/nova-identity-client" }
+nova-launcher = { path = "../nova-launcher" }
+nova-package = { path = "../../applications/nova-package" }
+nova-package-client = { path = "../../applications/nova-package-client" }
+nova-permissions = { path = "../../services/nova-permissions" }
+nova-rt = { path = "../nova-rt" }
+nova-supervision = { path = "../../services/nova-supervision" }
+
+[lints]
+workspace = true

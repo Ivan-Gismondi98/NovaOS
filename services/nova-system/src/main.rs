@@ -78,6 +78,8 @@ enum Problem {
     Permissions(nova_permissions_client::Error),
     /// Il servizio dei segreti ha rifiutato una richiesta o non risponde.
     Secrets(nova_secrets_client::Error),
+    /// Come [`Self::Secrets`], per il servizio dei pacchetti.
+    Packages(nova_package_client::Error),
     /// Il servizio di rete ha rifiutato una richiesta o non risponde.
     Network(#[expect(dead_code, reason = "compare nel registro")] nova_net_client::Error),
     /// Come [`Self::Network`], per il servizio audio.
@@ -114,6 +116,12 @@ impl From<nova_permissions_client::Error> for Problem {
 impl From<nova_secrets_client::Error> for Problem {
     fn from(error: nova_secrets_client::Error) -> Self {
         Self::Secrets(error)
+    }
+}
+
+impl From<nova_package_client::Error> for Problem {
+    fn from(error: nova_package_client::Error) -> Self {
+        Self::Packages(error)
     }
 }
 
@@ -246,6 +254,7 @@ impl System {
                 None,
                 None,
                 None,
+                None,
             ],
         };
         let Some(program) = Session::start(&self.base.volumes, launch)? else {
@@ -326,6 +335,7 @@ impl System {
     ) -> Result<process::Outcome, Problem> {
         let (permissions_id, permissions) = self.open_permissions(user)?;
         let (secrets_id, secrets) = self.open_secrets(user)?;
+        let packages = self.services.open_packages(&self.base)?;
         let network = self.services.open_network(&self.base)?;
         let audio = self.services.open_audio(&self.base)?;
         let display = self.services.open_display(&self.base)?;
@@ -338,6 +348,7 @@ impl System {
                 Some((nova_identity_protocol::SERVICE, identity.0)),
                 Some((nova_permissions_client::SERVICE, permissions.0)),
                 Some((nova_secrets_client::SERVICE, secrets.0)),
+                packages.map(|packages| (nova_package_client::SERVICE, packages.0)),
                 network.map(|network| (nova_net_client::SERVICE, network.0)),
                 audio.map(|audio| (nova_audio_client::SERVICE, audio.0)),
                 display.map(|display| (nova_display_client::SERVICE, display.0)),
