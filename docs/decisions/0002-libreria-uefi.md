@@ -22,10 +22,10 @@ Si usa `uefi` con versione esatta, senza funzionalità facoltative non necessari
 ## Conseguenze
 
 - Ogni aggiornamento richiede una modifica dedicata e una nuova prova in QEMU.
-- Le dipendenze indirette vanno verificate e registrate nell'[inventario delle licenze](../../LICENSES/README.md).
+- Le dipendenze indirette sono registrate nell'[inventario delle licenze](../../LICENSES/README.md). Una di esse, `ucs2`, usa la licenza MPL-2.0: distribuendo il programma va reso disponibile il sorgente di `ucs2`. Il codice NOVA non è coinvolto.
 - La libreria è confinata in un solo crate e si può sostituire.
 - Bootloader e protocollo di avvio restano aperti: questa scelta non li anticipa.
 
 ## Verifica
 
-Il programma si compila con la toolchain fissata e si avvia in QEMU con OVMF.
+`cargo nova run` compila il programma con la toolchain fissata e lo avvia in QEMU con OVMF. Il 26 dicembre 2026 nessuna delle dipendenze compariva nell'elenco degli avvisi di [RustSec](https://rustsec.org/packages/).
