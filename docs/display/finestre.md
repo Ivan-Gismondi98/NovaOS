@@ -11,6 +11,8 @@ Come i programmi mostrano finestre e ricevono l'input. Le scelte e i motivi sono
 | `graphics/nova-compositor` | Composizione dello schermo: sfondo, cornici, ombre e contenuti |
 | `graphics/nova-graphics-server` | Il servizio: canali dei programmi, memorie delle finestre e driver degli schermi |
 
+![Due programmi di prova nello scenario `finestre`](../design/prototipo/nova-os-finestre.jpg)
+
 **NOVA OS mostra le finestre, ma non si possono ancora usare:** mouse, tastiera e tocco arrivano al servizio con la tappa 12.6.
 
 ## Vita di una finestra
