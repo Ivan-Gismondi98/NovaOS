@@ -45,6 +45,8 @@ pub struct Window {
     pub(crate) target: Bounds,
     /// Lati che restano fermi mentre il programma si adegua alle nuove dimensioni.
     pub(crate) holds_right: bool,
+    /// Aperta quando non c'era uno schermo: il suo posto va ancora scelto.
+    pub(crate) needs_place: bool,
     pub(crate) holds_bottom: bool,
     /// Posizione da riprendere quando non è più ingrandita.
     pub(crate) restored: Option<Bounds>,
@@ -78,6 +80,7 @@ impl Window {
             cursor: Cursor::default(),
             target,
             holds_right: false,
+            needs_place: false,
             holds_bottom: false,
             restored: None,
             sent: None,

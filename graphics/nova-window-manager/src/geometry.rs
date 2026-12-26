@@ -42,7 +42,7 @@ impl Bounds {
         x >= self.x && x < self.right() && y >= self.y && y < self.bottom()
     }
 
-    fn common_area(self, other: Self) -> i64 {
+    pub(crate) fn common_area(self, other: Self) -> i64 {
         let width = self.right().min(other.right()) - self.x.max(other.x);
         let height = self.bottom().min(other.bottom()) - self.y.max(other.y);
         i64::from(width.max(0)) * i64::from(height.max(0))

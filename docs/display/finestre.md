@@ -110,6 +110,7 @@ Con Alt+F7 e Alt+F8 ogni freccia vale 16 punti, 1 con Maiusc. Invio conferma, Es
 | Ingrandimento | Dal 100% al 400% |
 | Eventi di input in attesa | 512 per programma |
 | Appunti | 1 MiB di testo |
+| Schermi | Quanti ne ha la scheda, finché bastano 218 MiB: due in 4K. Quelli che non ci stanno restano spenti |
 | Memoria di un programma con finestre | 128 MiB, meno se non è disponibile |
 
 ## Prove
@@ -152,6 +153,17 @@ I guasti vengono da due driver di prova, che contengono quelli veri: si interrom
 
 Scenario `finestre-firmware`: gli stessi programmi su uno schermo preparato dal firmware, senza una scheda grafica con un proprio driver. Il puntatore disegnato dal servizio segue il mouse e non compare nell'immagine letta.
 
+Scenario `due-schermi`: gli stessi programmi con un secondo schermo, collegato, scollegato e sostituito a computer acceso. QEMU dichiara la stessa densità per tutti gli schermi, quindi è il driver di prova a dichiarare il secondo più denso:
+
+- la finestra passa dallo schermo al 100% a quello al 150%, anche a cavallo dei due; ogni punto di entrambi coincide con quello atteso, quindi il testo viene ridisegnato e non ingrandito;
+- scollegato il secondo schermo, la finestra torna intera sul primo;
+- uno schermo troppo grande per la memoria resta spento, e l'altro continua a funzionare;
+- i due schermi passano al 4K uno dopo l'altro e restano entrambi in uso.
+
+Scenario `schermo-riserva`: come `finestre-firmware`, con una seconda scheda che si guasta. Una finestra aperta mentre non c'è uno schermo prende posto al centro appena ne arriva uno.
+
+Scenario `tempi-finestre`: quanto impiega il servizio a mostrare una finestra trascinata o ridisegnata, in Full HD e in 4K. I valori contano solo su un computer reale, con `--kvm`. Il riepilogo dei requisiti è in [Fase 12: verifica dei criteri](verifica-fase-12.md).
+
 ## Limiti attuali
 
 - I gesti e le scorciatoie che riguardano la Desktop Shell, come la panoramica, vengono riconosciuti ma non hanno ancora effetto (Fase 13).
@@ -159,11 +171,14 @@ Scenario `finestre-firmware`: gli stessi programmi su uno schermo preparato dal 
 - Il puntatore di attesa è fermo.
 - Il tema è sempre NOVA Pure e le finestre sono opache: la scelta del tema e la trasparenza arrivano con le Impostazioni (Fase 13).
 - Una finestra visibile su due schermi con ingrandimenti diversi appare meno nitida su uno dei due.
-- Si usa una sola scheda grafica. Più schermi sono previsti dal codice, ma si provano nella tappa 12.8.
+- Gli schermi stanno sempre uno accanto all'altro, da sinistra a destra nell'ordine della scheda: disposizione e ingrandimento non si possono ancora scegliere.
+- Una finestra tornata sul primo schermo ci resta, anche quando il secondo viene ricollegato.
+- Si usa una sola scheda grafica alla volta.
 - Dopo un guasto del servizio la posizione delle finestre, il loro ordine e l'ingrandimento a tutto schermo si perdono.
 - È provata l'interruzione del driver di una tastiera, non ancora il distacco fisico: un dispositivo collegato a computer acceso non viene riconosciuto.
 - Un permesso ritirato vale dal prossimo avvio del programma. Gli appunti contengono solo testo.
 - La lettura riguarda uno schermo intero: non si può scegliere una sola finestra.
+- Il servizio grafico riserva 218 MiB, anche con un solo schermo: con meno di 1 GB di memoria i programmi con finestre possono non trovare posto.
 - I primi programmi avviati possono ricevere gran parte della memoria libera: ognuno ne riserva fino a 128 MiB.
-- I tempi su un computer reale non sono ancora misurati.
+- I tempi su un computer reale non sono ancora misurati: la [misura](verifica-fase-12.md#tempi) è pronta.
 - Mancano finestre di dialogo legate a un'altra, menu fuori dai bordi, riduzione a icona e affiancamento.

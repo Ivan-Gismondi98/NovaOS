@@ -133,6 +133,7 @@ fn check_positions(trace: &str) -> Result<(), Error> {
 }
 
 /// Immagine salvata da QEMU: tre byte per punto, rosso, verde e blu.
+#[derive(PartialEq, Eq)]
 pub(crate) struct Screenshot {
     size: Size,
     pixels: Vec<u8>,
@@ -249,8 +250,8 @@ impl Viewer {
         Ok(data)
     }
 
-    /// Cambia la dimensione consigliata dello schermo.
-    fn resize(&mut self, (width, height): Size) -> io::Result<()> {
+    /// Cambia la dimensione consigliata dello schermo. Zero per zero lo scollega.
+    pub(crate) fn resize(&mut self, (width, height): Size) -> io::Result<()> {
         let size = [width, height].map(|side| (side as u16).to_be_bytes());
         let mut message = vec![251, 0];
         message.extend(size.as_flattened());

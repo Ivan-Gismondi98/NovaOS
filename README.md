@@ -8,7 +8,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 
 ## Stato attuale
 
-**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, la Fase 4, interrupt, timer e processori, la Fase 5, thread, processi e scheduler, la Fase 6, comunicazione e servizi isolati, la Fase 7, driver e dispositivi virtuali, la Fase 8, archiviazione, filesystem e libreria standard, la Fase 9, servizi di base, identità e sicurezza, e la Fase 10, rete.** È in corso la Fase 11, audio. Non esiste ancora un sistema operativo utilizzabile.
+**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, la Fase 4, interrupt, timer e processori, la Fase 5, thread, processi e scheduler, la Fase 6, comunicazione e servizi isolati, la Fase 7, driver e dispositivi virtuali, la Fase 8, archiviazione, filesystem e libreria standard, la Fase 9, servizi di base, identità e sicurezza, la Fase 10, rete, la Fase 11, audio, la Fase 14, pacchetti, e la Fase 14B, compatibilità con Linux.** Della Fase 12, schermo, finestre e input, [manca la misura su un computer reale](docs/display/verifica-fase-12.md). Non esiste ancora un sistema operativo utilizzabile.
 
 | Area | Stato |
 |---|---|
@@ -17,12 +17,12 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 | Controlli automatici | Formattazione, clippy, test e scenari in locale; CI solo a mano |
 | QEMU | Il firmware OVMF avvia, tramite Limine, un kernel minimo |
 | Kernel | Gestisce eccezioni, memoria, interrupt, timer e più processori; esegue thread e programmi isolati, anche con più thread, che si scambiano messaggi. Dopo l'avvio affida tutto al [programma iniziale](docs/services/avvio-del-sistema.md) |
-| Grafica | Logo, token, icone e mockup statici approvati; nessun codice |
+| Grafica | Logo, tre temi e icone approvati. Un [servizio isolato](docs/display/finestre.md) mostra finestre vere su uno o più schermi virtuali, con mouse, tastiera e tocco |
 | Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo generatore di numeri casuali, disco, scheda di rete, scheda audio, scheda grafica, tastiera, mouse e schermo tattile virtuali. Le applicazioni riproducono suoni e, con il permesso, usano rete e microfono. Nessun hardware fisico |
 | File | Servizio isolato su partizioni ext4, con permessi per cartella |
 | Programmi | La libreria standard di Rust funziona con file, thread, processi e rete. Primo programma di terze parti: `hexyl`. All'avvio ne parte uno solo, letto dal disco |
-| Applicazioni | Pacchetti firmati, che si possono creare e controllare ma non ancora installare |
-| Desktop | Non iniziato |
+| Applicazioni | [Pacchetti firmati](docs/apps/pacchetti.md), installati e avviati con i soli permessi concessi, anche per programmi di Linux |
+| Desktop | Dock, menu e Impostazioni non iniziati (Fase 13) |
 
 Una funzione viene indicata come implementata solo quando esistono codice reale, test pertinenti e una verifica documentata.
 

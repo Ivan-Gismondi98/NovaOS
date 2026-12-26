@@ -113,12 +113,11 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "linux-thread" => check_files(info, Behavior::RunLinuxThreads),
         "volumi" => check_volumes(info),
         "sistema" => check_system(info),
-        "identita" | "finestre" | "interazione" | "riservatezza" | "finestre-firmware"
-        | "permessi" | "pacchetti" | "applicazioni" | "archivio" | "supporto" | "recupero"
-        | "riparazione" | "installazione" | "versione-nuova" | "versione-errata"
-        | "aggiornamento" | "linux-pacchetti" | "linux-comandi" | "linux-strumenti" => {
-            check_sessions(info)
-        }
+        "identita" | "finestre" | "interazione" | "riservatezza" | "due-schermi"
+        | "schermo-riserva" | "tempi-finestre" | "finestre-firmware" | "permessi" | "pacchetti"
+        | "applicazioni" | "archivio" | "supporto" | "recupero" | "riparazione"
+        | "installazione" | "versione-nuova" | "versione-errata" | "aggiornamento"
+        | "linux-pacchetti" | "linux-comandi" | "linux-strumenti" => check_sessions(info),
         "spegnimento" => {
             check_sessions(info);
             power::off()

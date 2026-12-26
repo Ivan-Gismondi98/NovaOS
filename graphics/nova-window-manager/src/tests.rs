@@ -466,17 +466,47 @@ fn a_window_adapts_to_the_scale_of_its_screen() {
     let content = manager.windows().next().unwrap().content().unwrap();
     assert_eq!(content.layout.size(), size(1200, 800));
 
-    // Lo schermo viene scollegato: la finestra torna su quello rimasto.
+    // Lo schermo viene scollegato: la finestra torna su quello rimasto, tutta visibile.
     manager.set_screens(vec![Screen {
         area: LEFT,
         scale: scale(100),
     }]);
     let bounds = manager.windows().next().unwrap().content_bounds();
-    assert_eq!(bounds.x, 1920 - 48);
+    assert_eq!(bounds.x, 1920 - 600);
     assert_eq!(program.draw(&mut manager, 1).0.scale, scale(100));
     // Senza schermi non succede nulla.
     manager.set_screens(Vec::new());
     drag(&mut manager, (bounds.x + 5, bounds.y - 5), (0, 0));
+}
+
+#[test]
+fn windows_opened_without_a_screen_find_their_place_later() {
+    let screens = || {
+        vec![Screen {
+            area: LEFT,
+            scale: scale(100),
+        }]
+    };
+    let places = |has_screen: bool| {
+        let mut manager =
+            WindowManager::new(STYLE, if has_screen { screens() } else { Vec::new() });
+        let mut program = Program::new(&mut manager);
+        program.show(&mut manager, 1);
+        program.show(&mut manager, 2);
+        manager.set_screens(screens());
+        let mut bounds: Vec<_> = manager
+            .windows()
+            .map(|window| window.content_bounds())
+            .collect();
+        // Le finestre già aperte non si spostano più.
+        manager.set_screens(Vec::new());
+        manager.set_screens(screens());
+        bounds.extend(manager.windows().map(|window| window.content_bounds()));
+        bounds
+    };
+    let bounds = places(false);
+    assert_eq!(bounds, places(true));
+    assert_ne!(bounds[0], bounds[1]);
 }
 
 #[test]

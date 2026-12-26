@@ -6,6 +6,8 @@
 //! direttamente, ma un ingresso presso chi l'ha avviato: con [`RENEW`] ne ottiene uno, e ogni volta un
 //! altro con gli stessi diritti.
 
+use core::time::Duration;
+
 use crate::Title;
 
 /// I 16 bit bassi sono la versione.
@@ -15,6 +17,8 @@ pub const MAX_LENGTH: usize = 1 + Title::MAX_LENGTH;
 
 /// Richiesta a un ingresso, senza dati: un canale con i diritti stabiliti da chi risponde.
 pub const RENEW: u32 = 3;
+/// Richiesta al servizio, senza dati: i tempi delle immagini dalla richiesta precedente, di chiunque fosse.
+pub const MEASURE: u32 = 4;
 
 /// Tipi delle risposte.
 pub mod reply {
@@ -24,6 +28,61 @@ pub mod reply {
     pub const FULL: u32 = 2;
     /// Il servizio grafico non esiste o è stato abbandonato.
     pub const UNAVAILABLE: u32 = 3;
+    /// Dati: [`super::Timing`].
+    pub const MEASURED: u32 = 4;
+}
+
+/// Quanto ha richiesto mostrare le immagini, dalla composizione alla consegna alla scheda. Quando il monitor le
+/// mostri davvero non si sa.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Timing {
+    pub images: u32,
+    pub total: Duration,
+    pub longest: Duration,
+}
+
+impl Timing {
+    pub const LENGTH: usize = 20;
+
+    /// Aggiunge un'immagine.
+    pub fn add(&mut self, duration: Duration) {
+        self.images = self.images.saturating_add(1);
+        self.total = self.total.saturating_add(duration);
+        self.longest = self.longest.max(duration);
+    }
+
+    #[must_use]
+    pub fn average(&self) -> Duration {
+        self.total.checked_div(self.images).unwrap_or_default()
+    }
+
+    #[must_use]
+    pub fn encode(&self) -> [u8; Self::LENGTH] {
+        let nanoseconds = |duration: Duration| {
+            u64::try_from(duration.as_nanos())
+                .unwrap_or(u64::MAX)
+                .to_le_bytes()
+        };
+        let mut data = [0; Self::LENGTH];
+        data[..4].copy_from_slice(&self.images.to_le_bytes());
+        data[4..12].copy_from_slice(&nanoseconds(self.total));
+        data[12..].copy_from_slice(&nanoseconds(self.longest));
+        data
+    }
+
+    #[must_use]
+    pub fn decode(data: &[u8]) -> Option<Self> {
+        let (images, times) = data.split_first_chunk()?;
+        let ([total, longest], []) = times.as_chunks::<8>() else {
+            return None;
+        };
+        let duration = |bytes: &[u8; 8]| Duration::from_nanos(u64::from_le_bytes(*bytes));
+        Some(Self {
+            images: u32::from_le_bytes(*images),
+            total: duration(total),
+            longest: duration(longest),
+        })
+    }
 }
 
 /// Ciò che un programma può fare oltre a mostrare finestre e usare i propri appunti.
@@ -129,8 +188,24 @@ mod tests {
             (2, &[0]),
             (0, &[]),
             (RENEW, &[]),
+            (MEASURE, &[]),
         ] {
             assert_eq!(Access::decode(kind, data), None, "{kind} {data:?}");
         }
+    }
+
+    #[test]
+    fn times_are_summed() {
+        let mut timing = Timing::default();
+        assert_eq!(timing.average(), Duration::ZERO);
+        for milliseconds in [4, 9, 2] {
+            timing.add(Duration::from_millis(milliseconds));
+        }
+        assert_eq!(timing.average(), Duration::from_millis(5));
+        assert_eq!(timing.longest, Duration::from_millis(9));
+        let data = timing.encode();
+        assert_eq!(Timing::decode(&data), Some(timing));
+        assert_eq!(Timing::decode(&data[1..]), None);
+        assert_eq!(Timing::decode(&[0; Timing::LENGTH + 1]), None);
     }
 }

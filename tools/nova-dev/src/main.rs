@@ -22,6 +22,7 @@ mod screen;
 mod sharing;
 mod sound;
 mod std_library;
+mod timing;
 mod vm;
 mod volume;
 mod windows;
