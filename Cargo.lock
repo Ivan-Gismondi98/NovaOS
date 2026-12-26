@@ -425,6 +425,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-backup"
+version = "0.0.0"
+dependencies = [
+ "blake2",
+ "chacha20poly1305",
+ "zeroize",
+]
+
+[[package]]
+name = "nova-backup-test"
+version = "0.0.0"
+dependencies = [
+ "nova-backup",
+]
+
+[[package]]
 name = "nova-block"
 version = "0.0.0"
 
@@ -489,7 +505,9 @@ dependencies = [
  "nova-app-manifest",
  "nova-audio-core",
  "nova-audio-protocol",
+ "nova-backup",
  "nova-boot-slots",
+ "nova-install-plan",
  "nova-net-simulator",
  "nova-package",
  "nova-partition",
@@ -672,6 +690,14 @@ dependencies = [
  "nova-input",
  "nova-rt",
  "nova-virtio",
+]
+
+[[package]]
+name = "nova-install-plan"
+version = "0.0.0"
+dependencies = [
+ "nova-boot-slots",
+ "nova-partition",
 ]
 
 [[package]]

@@ -6,17 +6,13 @@ use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
 use nova_boot_slots::{COPIES, STATE_PARTITION, Sector, Slot, State, Status};
+use nova_install_plan::{EFI_SYSTEM, SYSTEM_BOOT};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 
 use crate::scenario::Second;
 use crate::{Error, disk, image, volume};
 
 const MIB: u64 = 1 << 20;
-/// Partizione che il firmware cerca su ogni disco.
-const EFI_SYSTEM: Guid = Guid::new(0xc12a_7328_f81f_11d2_ba4b_00a0_c93e_c93b);
-/// Partizione con loader e kernel di una versione. Il firmware non la usa da solo.
-const SYSTEM_BOOT: Guid = Guid::new(0x6b1f_3c52_9a0e_4d77_8f25_4e4f_5641_0002);
-
 /// Partizioni nell'ordine in cui stanno sul disco: tipo, MiB e identificatore.
 const LAYOUT: [(Guid, u64, u128); 7] = [
     (EFI_SYSTEM, 16, 0x11),

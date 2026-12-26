@@ -13,8 +13,13 @@ use crate::{Error, cargo, image};
 
 const TARGET: &str = "x86_64-unknown-nova";
 /// Programmi che la usano: cartella, nome dell'eseguibile e del file sul disco di prova.
-const PROGRAMS: [(&str, &str, &str); 10] = [
+const PROGRAMS: [(&str, &str, &str); 11] = [
     ("userland/nova-std-test", "nova-std-test", "prova"),
+    (
+        "userland/nova-backup-test",
+        "nova-backup-test",
+        "prova-copie",
+    ),
     ("userland/nova-session", "nova-session", "sessione"),
     (
         "userland/nova-identity-test",

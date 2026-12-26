@@ -68,6 +68,8 @@ Ultimo allineamento: REV19, 26 dicembre 2026. "DO" indica il Documento operativo
 | Permessi | Regole fisse per profilo, scelte degli utenti, consegna dei soli handle concessi. Approvata per delega, da rivedere | [0030](0030-permessi.md) |
 | Pacchetti nativi | Un file firmato con Ed25519, senza comandi di installazione. Approvata per delega, da rivedere | [0060](0060-formato-dei-pacchetti.md) |
 | Segreti | Cifrati con una chiave che deriva dalla password; uno spazio per ogni applicazione. Approvata per delega, da rivedere | [0031](0031-segreti.md) |
+| Piano di installazione | Anteprima di ciò che si perde, poi scrittura solo se il disco non è cambiato; accanto ad altri sistemi solo nello spazio libero. Approvata per delega, da rivedere | [0078](0078-piano-di-installazione.md) |
+| Copie di sicurezza | Archivio cifrato a parti, con chiave di recupero su carta. Durata delle copie ancora aperta. Approvata per delega, da rivedere | [0077](0077-copie-di-sicurezza.md) |
 | Limiti delle risorse | Per un processo e tutti i suoi discendenti: pagine, thread, tempo e urgenza. Approvata per delega, da rivedere | [0032](0032-limiti-delle-risorse.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata da Il Señor il 26 dicembre 2026 | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
 | Interazione | NOVA Interaction Engine: gesti e clic configurabili, Edit Mode, profili di soli dati; driver di input nella Fase 12, servizio nella 13. Questioni aperte da I-01 a I-03 | [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md); REV19, cap. 3 |
@@ -221,3 +223,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0074](0074-applicazioni-linux.md) | Applicazioni per Linux nei pacchetti | Approvata per delega, da rivedere |
 | [0075](0075-input-delle-finestre.md) | Input delle finestre | Tappa approvata, dettagli proposti |
 | [0076](0076-riservatezza-e-guasti-delle-finestre.md) | Riservatezza e guasti delle finestre | Tappa approvata, dettagli scelti per delega, da rivedere |
+| [0077](0077-copie-di-sicurezza.md) | Copie di sicurezza | Approvata per delega, da rivedere |
+| [0078](0078-piano-di-installazione.md) | Piano di installazione | Approvata per delega, da rivedere |

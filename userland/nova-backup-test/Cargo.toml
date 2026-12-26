@@ -1,0 +1,19 @@
+[package]
+name = "nova-backup-test"
+description = "Prova delle copie di sicurezza"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-backup-test"
+test = false
+bench = false
+
+[dependencies]
+nova-backup = { path = "../../storage/nova-backup" }
+
+[lints]
+workspace = true

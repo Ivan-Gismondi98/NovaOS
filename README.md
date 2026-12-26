@@ -73,6 +73,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Build e test](docs/development/build-e-test.md) | Comandi disponibili |
 | [Protocollo di avvio](docs/boot/protocollo-di-avvio.md) | Dati consegnati dal loader al kernel |
 | [Versioni del sistema](docs/boot/versioni-del-sistema.md) | Due versioni sul disco, avvio di prova e ritorno alla precedente |
+| [Installazione](docs/boot/installazione.md) | Piano delle partizioni, anteprima e conferma |
 | [HAL ed eccezioni](docs/kernel/hal.md) | Codice legato al processore e gestione degli errori |
 | [Memoria del kernel](docs/kernel/memoria.md) | Allocatori, tabelle di pagina e heap |
 | [Interrupt e tempo](docs/kernel/interrupt-e-tempo.md) | Interrupt, orologio, timer e lavoro rinviato |
@@ -94,6 +95,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Protocolli di rete](docs/network/protocolli.md) | TCP/IP: funzioni, regole e limiti |
 | [Servizio di rete](docs/network/servizio-di-rete.md) | Connessioni dei programmi, isolamento e riavvio |
 | [Filesystem](docs/storage/filesystem.md) | ext4, regole di salvataggio e prove di spegnimento |
+| [Copie di sicurezza](docs/storage/copie-di-sicurezza.md) | Archivio cifrato, chiavi e ripristino |
 | [Volumi](docs/storage/volumi.md) | Partizioni dei dischi, stati e servizi che le usano |
 | [Servizio dei file](docs/storage/servizio-dei-file.md) | Permessi per cartella, uso ed errori |
 | [Avvio del sistema](docs/services/avvio-del-sistema.md) | Programma iniziale, ordine dei componenti e interruzioni |
