@@ -16,6 +16,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `userland/nova-test-program`: programma che tenta di violare l'isolamento;
 - `services/nova-service-manager`: gestore dei servizi;
 - `services/nova-supervision`: suo protocollo e regole di riavvio;
+- `storage/nova-vfs` e `storage/nova-filesystem`: interfaccia dei filesystem ed ext4;
 - `boot/nova-boot-protocol`: dati che il loader consegna al kernel e loro validazione;
 - `boot/nova-uefi-app`: programma UEFI di prova della Fase 1, utile per verificare il firmware;
 - `tools/nova-dev`: strumento che esegue controlli, build, test, creazione dell'immagine e avvio della VM.
@@ -28,6 +29,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | mtools | verificato con 4.0.43 (Ubuntu 24.04) | `cargo nova image`, `run`, `scenarios` |
+| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test` |
 | curl, tar, gzip, sha256sum | quelli di Ubuntu 24.04 | download e verifica di Limine |
 
 Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del repository scarica la versione di Rust corretta, con rustfmt, clippy, i target del kernel e di UEFI e i sorgenti della libreria standard usati da rust-analyzer.

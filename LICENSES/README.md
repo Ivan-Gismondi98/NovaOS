@@ -8,7 +8,7 @@ Non ancora scelta: vedere A-01 nel [registro delle decisioni](../docs/decisions/
 
 ## Componenti di terze parti inclusi o collegati
 
-`nova-dev`, `nova-hal`, `nova-abi`, `nova-acpi`, `nova-boot-screen`, `nova-capability`, `nova-elf`, `nova-block`, `nova-device-manager`, `nova-disk-driver`, `nova-driver`, `nova-driver-manifest`, `nova-random-driver`, `nova-rt`, `nova-service-manager`, `nova-supervision`, `nova-test-program`, `nova-memory`, `nova-pci`, `nova-scheduler`, `nova-time`, `nova-virtio`, `nova-vtd` e `nova-boot-protocol` non usano librerie esterne oltre a quelle standard di Rust. `linked_list_allocator` serve a `nova-kernel`, le altre dipendenze a `boot/nova-uefi-app`. Le versioni esatte e le impronte sono in `Cargo.lock`. La fonte è crates.io e nessun componente è stato modificato.
+`nova-dev`, `nova-hal`, `nova-abi`, `nova-acpi`, `nova-boot-screen`, `nova-capability`, `nova-elf`, `nova-block`, `nova-device-manager`, `nova-disk-driver`, `nova-driver`, `nova-driver-manifest`, `nova-random-driver`, `nova-rt`, `nova-service-manager`, `nova-supervision`, `nova-test-program`, `nova-memory`, `nova-pci`, `nova-scheduler`, `nova-time`, `nova-virtio`, `nova-vfs`, `nova-vtd` e `nova-boot-protocol` non usano librerie esterne oltre a quelle standard di Rust. `linked_list_allocator` serve a `nova-kernel`, `rsext4` e `thiserror` a `nova-filesystem`, le altre dipendenze a `boot/nova-uefi-app`. Le versioni esatte e le impronte sono in `Cargo.lock`. La fonte è crates.io. L'unico componente modificato è `rsext4`: copia e correzioni sono in [`third_party`](../third_party/README.md).
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
 |---|---|---|---|---|---|---|
@@ -17,13 +17,16 @@ Non ancora scelta: vedere A-01 nel [registro delle decisioni](../docs/decisions/
 | `uefi-raw` | 0.18.0 | MIT OR Apache-2.0 | https://github.com/rust-osdev/uefi-rs | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |
 | `ucs2` | 0.3.3 | **MPL-2.0** | https://github.com/rust-osdev/ucs2-rs | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |
 | `bit_field` | 0.10.4 | MIT OR Apache-2.0 | https://github.com/phil-opp/rust-bit-field | Collegato tramite `ucs2` | Nessuna | 26 dicembre 2026 |
-| `bitflags` | 2.13.2 | MIT OR Apache-2.0 | https://github.com/bitflags/bitflags | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |
+| `bitflags` | 2.13.2 | MIT OR Apache-2.0 | https://github.com/bitflags/bitflags | Collegato tramite `uefi` e `rsext4` | Nessuna | 26 dicembre 2026 |
 | `log` | 0.4.35 | MIT OR Apache-2.0 | https://github.com/rust-lang/log | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |
+| `rsext4` | 0.9.2 | Apache-2.0 | https://github.com/Starry-OS/rsext4 | Filesystem ext4 | [Una correzione](../third_party/README.md) | 26 dicembre 2026 |
+| `thiserror` | 2.0.24 | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror | Collegato tramite `rsext4` | Nessuna | 26 dicembre 2026 |
 | `ptr_meta` | 0.3.2 | MIT | https://github.com/rkyv/ptr_meta | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |
 | `uguid` | 2.2.1 | MIT OR Apache-2.0 | https://github.com/google/gpt-disk-rs | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |
 | `uefi-macros` | 0.20.0 | MIT OR Apache-2.0 | https://github.com/rust-osdev/uefi-rs | Solo compilazione | Nessuna | 26 dicembre 2026 |
 | `ptr_meta_derive` | 0.3.2 | MIT | https://github.com/rkyv/ptr_meta | Solo compilazione | Nessuna | 26 dicembre 2026 |
 | `proc-macro2` | 1.0.108 | MIT OR Apache-2.0 | https://github.com/dtolnay/proc-macro2 | Solo compilazione | Nessuna | 26 dicembre 2026 |
+| `thiserror-impl` | 2.0.24 | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror | Solo compilazione | Nessuna | 26 dicembre 2026 |
 | `quote` | 1.0.47 | MIT OR Apache-2.0 | https://github.com/dtolnay/quote | Solo compilazione | Nessuna | 26 dicembre 2026 |
 | `syn` | 3.0.10 | MIT OR Apache-2.0 | https://github.com/dtolnay/syn | Solo compilazione | Nessuna | 26 dicembre 2026 |
 | `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | https://github.com/dtolnay/unicode-ident | Solo compilazione | Nessuna | 26 dicembre 2026 |

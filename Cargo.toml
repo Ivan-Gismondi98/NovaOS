@@ -24,10 +24,13 @@ members = [
     "kernel/nova-vtd",
     "services/nova-service-manager",
     "services/nova-supervision",
+    "storage/nova-filesystem",
+    "storage/nova-vfs",
     "tools/nova-dev",
     "userland/nova-rt",
     "userland/nova-test-program",
 ]
+exclude = ["third_party"]
 
 [workspace.package]
 version = "0.0.0"
@@ -49,3 +52,7 @@ unwrap_used = "warn"
 expect_used = "warn"
 dbg_macro = "warn"
 todo = "warn"
+
+# Correzioni non ancora presenti nella versione pubblicata: vedere third_party/README.md.
+[patch.crates-io]
+rsext4 = { path = "third_party/rsext4" }

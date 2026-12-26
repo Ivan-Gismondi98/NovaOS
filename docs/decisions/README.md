@@ -55,6 +55,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Dischi | Protocollo unico per tutti i dischi, scritture permanenti solo dopo uno svuotamento. Approvata per delega, da rivedere | [0015](0015-dispositivi-a-blocchi.md) |
 | Memoria condivisa | Oggetto del kernel con dimensione fissa, diritti di lettura e scrittura, collegabile a un dispositivo. Approvata per delega, da rivedere | [0016](0016-memoria-condivisa.md) |
 | Trasferimenti dei dischi | Direttamente tra disco e memoria del client, fino a 1 MiB per richiesta. Approvata per delega, da rivedere | [0017](0017-trasferimenti-dei-dischi.md) |
+| Filesystem della prima versione | ext4 tramite `rsext4`, dietro un'interfaccia comune. Approvata per delega, da rivedere | [0018](0018-filesystem.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata per delega, da rivedere | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
@@ -83,7 +84,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Bootloader definitivo (NOVA Boot Manager) e Secure Boot | Cap. 10; DO, cap. 8 |
 | Scheduler definitivo: topologia, core di tipo diverso, profili ed energia | Cap. 7; DO, cap. 8 |
 | ABI, syscall, IPC e revoca delle capability | Cap. 6.7 e 9; DO, cap. 8 |
-| Filesystem e strategia A/B | Cap. 12 e 16; DO, cap. 8 |
+| Filesystem definitivo e strategia A/B; per la prima versione vedere la [0018](0018-filesystem.md) | Cap. 12 e 16; DO, cap. 8 |
 | Backend grafici, GPU e hardware di riferimento | Cap. 17; REV9 |
 | ABI Linux iniziale | Cap. 15 |
 | Motore del browser | Cap. 22 |
@@ -134,3 +135,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0015](0015-dispositivi-a-blocchi.md) | Dischi e protocollo a blocchi | Approvata per delega, da rivedere |
 | [0016](0016-memoria-condivisa.md) | Memoria condivisa | Approvata per delega, da rivedere |
 | [0017](0017-trasferimenti-dei-dischi.md) | Trasferimenti dei dischi | Approvata per delega, da rivedere |
+| [0018](0018-filesystem.md) | Filesystem della prima versione | Approvata per delega, da rivedere |
