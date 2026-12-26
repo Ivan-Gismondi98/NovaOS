@@ -8,7 +8,7 @@ Non ancora scelta: vedere A-01 nel [registro delle decisioni](../docs/decisions/
 
 ## Componenti di terze parti inclusi o collegati
 
-`nova-dev`, `nova-hal`, `nova-abi`, `nova-acpi`, `nova-boot-screen`, `nova-capability`, `nova-elf`, `nova-block`, `nova-block-client`, `nova-device-manager`, `nova-disk-driver`, `nova-driver`, `nova-driver-manifest`, `nova-ethernet`, `nova-ethernet-driver`, `nova-ethernet-port`, `nova-net-client`, `nova-net-protocol`, `nova-net-simulator`, `nova-net-stack`, `nova-network-service`, `nova-random-driver`, `nova-audit`, `nova-audit-log`, `nova-identity`, `nova-identity-client`, `nova-identity-protocol`, `nova-identity-test`, `nova-launcher`, `nova-permission-engine`, `nova-permissions`, `nova-permissions-client`, `nova-permissions-test`, `nova-secrets-client`, `nova-secrets-protocol`, `nova-secrets-service`, `nova-service`, `nova-service-declaration`, `nova-service-manager`, `nova-service-registry`, `nova-supervision`, `nova-system`, `nova-session`, `nova-program`, `nova-std-test`, `nova-test-program`, `nova-memory`, `nova-pci`, `nova-scheduler`, `nova-time`, `nova-virtio`, `nova-vfs`, `nova-file-protocol`, `nova-file-server`, `nova-partition`, `nova-storage`, `nova-volumes`, `nova-volume-manager`, `nova-vtd` e `nova-boot-protocol` non usano direttamente librerie esterne oltre a quelle standard di Rust e, per azzerare i segreti, `zeroize`. `linked_list_allocator` serve a `nova-kernel`, `rsext4` e `thiserror` a `nova-filesystem`, `argon2` a `nova-accounts`, `chacha20poly1305` a `nova-secrets`, `dlmalloc` a `nova-rt`, le altre dipendenze a `boot/nova-uefi-app`. Le versioni esatte e le impronte sono in `Cargo.lock`. La fonte è crates.io. I componenti modificati sono `argon2`, `rsext4`, `smoltcp`, `hexyl` e la libreria standard di Rust: le modifiche sono in [`third_party`](../third_party/README.md). `rustc-std-workspace-core` compare in `Cargo.lock` ma non viene usato: nella compilazione della libreria standard lo sostituisce il codice di Rust.
+`nova-dev`, `nova-app-manifest`, `nova-package`, `nova-packages`, `nova-package-protocol`, `nova-package-client`, `nova-package-service`, `nova-packages-test`, `nova-app-protocol`, `nova-app-client`, `nova-app-manager`, `nova-system-sounds`, `nova-hal`, `nova-abi`, `nova-acpi`, `nova-boot-screen`, `nova-capability`, `nova-elf`, `nova-block`, `nova-block-client`, `nova-device-manager`, `nova-disk-driver`, `nova-driver`, `nova-driver-manifest`, `nova-ethernet`, `nova-ethernet-driver`, `nova-ethernet-port`, `nova-net-client`, `nova-net-protocol`, `nova-net-simulator`, `nova-net-stack`, `nova-network-service`, `nova-random-driver`, `nova-audit`, `nova-audit-log`, `nova-identity`, `nova-identity-client`, `nova-identity-protocol`, `nova-identity-test`, `nova-launcher`, `nova-permission-engine`, `nova-permissions`, `nova-permissions-client`, `nova-permissions-test`, `nova-secrets-client`, `nova-secrets-protocol`, `nova-secrets-service`, `nova-service`, `nova-service-declaration`, `nova-service-manager`, `nova-service-registry`, `nova-supervision`, `nova-system`, `nova-session`, `nova-program`, `nova-std-test`, `nova-test-program`, `nova-memory`, `nova-pci`, `nova-scheduler`, `nova-time`, `nova-virtio`, `nova-vfs`, `nova-file-protocol`, `nova-file-server`, `nova-partition`, `nova-storage`, `nova-volumes`, `nova-volume-manager`, `nova-vtd` e `nova-boot-protocol` non usano direttamente librerie esterne oltre a quelle standard di Rust e, per azzerare i segreti, `zeroize`. `linked_list_allocator` serve a `nova-kernel`, `rsext4` e `thiserror` a `nova-filesystem`, `argon2` a `nova-accounts`, `chacha20poly1305` a `nova-secrets`, `dlmalloc` a `nova-rt`, le altre dipendenze a `boot/nova-uefi-app`. Le versioni esatte e le impronte sono in `Cargo.lock`. La fonte è crates.io. I componenti modificati sono `argon2`, `rsext4`, `smoltcp`, `hexyl` e la libreria standard di Rust: le modifiche sono in [`third_party`](../third_party/README.md). `rustc-std-workspace-core` compare in `Cargo.lock` ma non viene usato: nella compilazione della libreria standard lo sostituisce il codice di Rust.
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
 |---|---|---|---|---|---|---|
@@ -58,6 +58,18 @@ Non ancora scelta: vedere A-01 nel [registro delle decisioni](../docs/decisions/
 | `quote` | 1.0.47 | MIT OR Apache-2.0 | https://github.com/dtolnay/quote | Solo compilazione | Nessuna | 26 dicembre 2026 |
 | `syn` | 3.0.10 | MIT OR Apache-2.0 | https://github.com/dtolnay/syn | Solo compilazione | Nessuna | 26 dicembre 2026 |
 | `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | https://github.com/dtolnay/unicode-ident | Solo compilazione | Nessuna | 26 dicembre 2026 |
+| `ed25519-dalek` | 3.0.0 | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek | Firma dei pacchetti | Nessuna | 26 dicembre 2026 |
+| `curve25519-dalek` | 5.1.0 | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek | Collegato tramite `ed25519-dalek` | Nessuna | 26 dicembre 2026 |
+| `subtle` | 2.6.1 | BSD-3-Clause | https://github.com/dalek-cryptography/subtle | Collegato tramite `ed25519-dalek` | Nessuna | 26 dicembre 2026 |
+| `ed25519` | 3.0.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/signatures | Collegato tramite `ed25519-dalek` | Nessuna | 26 dicembre 2026 |
+| `signature` | 3.0.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/traits | Collegato tramite `ed25519-dalek` | Nessuna | 26 dicembre 2026 |
+| `sha2` | 0.11.3 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes | Impronte dei file nei pacchetti | Nessuna | 26 dicembre 2026 |
+| `curve25519-dalek-derive` | 0.1.1 | MIT OR Apache-2.0 | https://github.com/dalek-cryptography/curve25519-dalek | Solo compilazione | Nessuna | 26 dicembre 2026 |
+| `syn` | 2.0.119 | MIT OR Apache-2.0 | https://github.com/dtolnay/syn | Solo compilazione | Nessuna | 26 dicembre 2026 |
+| `rustc_version` | 0.4.1 | MIT OR Apache-2.0 | https://github.com/djc/rustc-version-rs | Solo compilazione | Nessuna | 26 dicembre 2026 |
+| `semver` | 1.0.28 | MIT OR Apache-2.0 | https://github.com/dtolnay/semver | Solo compilazione | Nessuna | 26 dicembre 2026 |
+
+**BSD-3-Clause (`ed25519-dalek`, `curve25519-dalek`, `subtle`):** chi distribuisce il programma deve riportare il testo della licenza e gli autori.
 
 **MPL-2.0 (`ucs2`):** chi distribuisce il programma deve rendere disponibile il sorgente di `ucs2` e delle sue eventuali modifiche. La licenza vale per i file di `ucs2`, non per il codice NOVA. Oggi il programma non viene distribuito.
 
@@ -99,6 +111,10 @@ Le strutture in `kernel/nova-kernel/src/limine.rs` seguono la specifica del prot
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
 |---|---|---|---|---|---|---|
 | Noto Sans, sottoinsieme latino | pacchetto 6.0.0 | OFL-1.1 | https://github.com/notofonts | Testo del prototipo; [testo della licenza](../graphics/prototype/assets/OFL.txt) | Conversione in TTF; una copia con larghezza fissata | 26 dicembre 2026 |
+
+### Suoni di sistema
+
+I 40 file in `assets/audio/` non sono di terze parti: sono stati creati per NOVA OS, come dichiarato dal responsabile del progetto il 26 dicembre 2026. Il pacchetto ricevuto non indica autore, strumento o licenza. Seguono la licenza del progetto, ancora da scegliere (A-01). Prima di una distribuzione pubblica conviene registrare anche lo strumento usato e le sue condizioni.
 
 ## Strumenti di sviluppo
 

@@ -26,6 +26,13 @@ nova-net-client = { path = "../../network/nova-net-client" }
 nova-net-protocol = { path = "../../network/nova-net-protocol" }
 nova-net-stack = { path = "../../network/nova-net-stack" }
 nova-ethernet-port = { path = "../../drivers/nova-ethernet-port" }
+nova-boot-screen-driver = { path = "../../drivers/nova-boot-screen-driver" }
+nova-input = { path = "../../drivers/nova-input" }
+nova-input-client = { path = "../../drivers/nova-input-client" }
+nova-input-driver = { path = "../../drivers/nova-input-driver" }
+nova-screen = { path = "../../drivers/nova-screen" }
+nova-screen-client = { path = "../../drivers/nova-screen-client" }
+nova-screen-driver = { path = "../../drivers/nova-screen-driver" }
 nova-sound = { path = "../../drivers/nova-sound" }
 nova-sound-driver = { path = "../../drivers/nova-sound-driver" }
 nova-sound-port = { path = "../../drivers/nova-sound-port" }

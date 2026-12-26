@@ -2,7 +2,7 @@
 
 use core::ptr::{self, NonNull};
 
-use nova_abi::{Call, CallError};
+use nova_abi::{Call, CallError, ScreenMode};
 
 use crate::call;
 use crate::ipc::{Event, Handle, simple};
@@ -56,6 +56,17 @@ impl Control {
     pub fn map_registers(&self, region: u8) -> Result<(NonNull<u8>, usize), CallError> {
         let (start, length) = self.map(Call::MapRegisters, region.into())?;
         Ok((start, length as usize))
+    }
+
+    /// Rende accessibile l'immagine lasciata dal firmware e ne restituisce inizio e forma. Dopo averla
+    /// modificata serve una barriera, perché il processore può ritardare le scritture.
+    pub fn map_screen(&self) -> Result<(NonNull<u8>, ScreenMode), CallError> {
+        let mut mode = [0; ScreenMode::LENGTH];
+        let target = mode.as_mut_ptr().addr() as u64;
+        // SAFETY: il kernel aggiunge memoria e scrive soltanto in `mode`.
+        let address = unsafe { call(Call::MapScreen as u64, [self.0.raw(), target, 0]) }?;
+        let start = NonNull::new(ptr::with_exposed_provenance_mut(address as usize));
+        Ok((start.ok_or(CallError::Memory)?, ScreenMode::decode(&mode)))
     }
 
     /// Chiede memoria azzerata e contigua. `length` è in byte, multiplo di 4096.

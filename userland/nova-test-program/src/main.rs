@@ -11,11 +11,13 @@ mod devices;
 mod disks;
 mod drivers;
 mod files;
+mod input;
 mod ipc;
 mod managed;
 mod network;
 mod pipes;
 mod programs;
+mod screen;
 mod services;
 mod serving;
 mod shared;
@@ -131,6 +133,9 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::ManageDrivers => succeed(|| drivers::manage(handle)),
         Behavior::UseDisks => succeed(|| disks::use_disks(handle)),
         Behavior::UseNetwork => succeed(|| network::use_network(handle)),
+        Behavior::UseFirmwareScreen => succeed(|| screen::use_firmware_screen(handle)),
+        Behavior::UseInputs => succeed(|| input::use_inputs(handle)),
+        Behavior::UseScreens => succeed(|| screen::use_screens(handle)),
         Behavior::UseSound => succeed(|| sound::use_sound(handle)),
         Behavior::UseFiles => succeed(|| files::use_files(handle)),
         Behavior::UseVolumes => succeed(|| volumes::use_volumes(handle)),

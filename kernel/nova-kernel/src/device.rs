@@ -14,9 +14,10 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use core::{mem, slice};
 
-use nova_abi::CallError;
+use nova_abi::{CallError, ColorBits, ScreenMode};
 use nova_acpi::{DeviceIsolation, PciConfiguration};
-use nova_hal::{DEVICE_INTERRUPTS, Lock, PAGE_SIZE};
+use nova_boot_protocol::Framebuffer;
+use nova_hal::{Cache, DEVICE_INTERRUPTS, Lock, PAGE_SIZE};
 use nova_memory::Budget;
 use nova_pci::{
     Address, Configuration, ENTRY_MASKED, ENTRY_SIZE, Function, InterruptTable, Kind, Region,
@@ -57,6 +58,8 @@ pub(crate) struct Device {
     lost: AtomicBool,
     /// Indirizzo virtuale della tabella degli interrupt, dopo il primo uso.
     table: Lock<Option<u64>>,
+    /// Immagine lasciata dal firmware, fino al primo ripristino.
+    screen: Lock<Option<Framebuffer>>,
 }
 
 /// Configurazione dei dispositivi, accessibile come memoria.
@@ -105,7 +108,7 @@ impl Configuration for MappedConfiguration {
 
 /// Riconosce i dispositivi e ferma il loro accesso alla memoria, che il firmware può aver lasciato
 /// attivo.
-pub(crate) fn init(area: Option<PciConfiguration>) {
+pub(crate) fn init(area: Option<PciConfiguration>, screen: Option<Framebuffer>) {
     let Some(area) = area else {
         println!("Dispositivi PCI: configurazione non accessibile");
         return;
@@ -161,7 +164,14 @@ pub(crate) fn init(area: Option<PciConfiguration>) {
                 let address = function.address;
                 nova_pci::change_command(&mut configuration, address, command::BUS_MASTER, 0);
             }
+            let usable = function.regions.into_iter().flatten().map(pages);
+            let mut usable = usable.filter(|_| function.kind == Kind::Device);
+            let screen = screen.filter(|screen| {
+                let area = screen_pages(screen);
+                usable.any(|region| region.start <= area.start && area.end <= region.end)
+            });
             Arc::new(Device {
+                screen: Lock::new(screen),
                 identifier,
                 saved: SavedConfiguration::read(&mut configuration, function.address),
                 function,
@@ -182,6 +192,11 @@ pub(crate) fn init(area: Option<PciConfiguration>) {
 fn pages(region: Region) -> Range<u64> {
     let end = region.end().checked_next_multiple_of(PAGE_SIZE);
     region.start & !(PAGE_SIZE - 1)..end.unwrap_or(u64::MAX)
+}
+
+fn screen_pages(screen: &Framebuffer) -> Range<u64> {
+    let range = screen.range;
+    range.start() & !(PAGE_SIZE - 1)..range.end().next_multiple_of(PAGE_SIZE)
 }
 
 fn overlap(first: &Range<u64>, second: &Range<u64>) -> bool {
@@ -291,6 +306,7 @@ impl Device {
         let Some(saved) = &self.saved else {
             return false;
         };
+        *self.screen.lock() = None;
         let address = self.function.address;
         self.change_command(command::BUS_MASTER | command::MEMORY, 0);
         for _ in 0..100 {
@@ -408,14 +424,18 @@ impl Control {
         if device.in_use.swap(true, Ordering::AcqRel) {
             return Err(CallError::Busy);
         }
-        if !device.clean.swap(true, Ordering::Relaxed) {
-            // Senza ripristino resta lo stato lasciato dal firmware: ci pensa il driver.
-            device.reset();
+        // Chi non può usare la memoria vuole l'immagine del firmware, se c'è: la scheda resta com'è.
+        let keeps_screen = !allow_dma && device.screen.lock().is_some();
+        if !keeps_screen {
+            if !device.clean.swap(true, Ordering::Relaxed) {
+                // Senza ripristino resta lo stato lasciato dal firmware: ci pensa il driver.
+                device.reset();
+            }
+            device.change_command(
+                command::BUS_MASTER,
+                command::MEMORY | command::NO_LEGACY_INTERRUPT,
+            );
         }
-        device.change_command(
-            command::BUS_MASTER,
-            command::MEMORY | command::NO_LEGACY_INTERRUPT,
-        );
         Ok(Arc::new(Self {
             device: Arc::clone(device),
             allow_dma,
@@ -453,9 +473,35 @@ impl Control {
         self.state.lock().changed = true;
         let address = space
             .lock()
-            .add_registers(self, pages(region), reserved.unwrap_or(0..0))
+            .add_registers(self, pages(region), reserved.unwrap_or(0..0), Cache::Device)
             .map_err(|_| CallError::Memory)?;
         Ok((address, region.length))
+    }
+
+    /// Rende accessibile l'immagine lasciata dal firmware. Restituisce l'indirizzo del primo punto.
+    pub(crate) fn map_screen(
+        self: &Arc<Self>,
+        space: &Lock<UserSpace>,
+    ) -> Result<(u64, ScreenMode), CallError> {
+        let screen = *self.device.screen.lock();
+        let screen = screen.ok_or(CallError::Unavailable)?;
+        let area = screen_pages(&screen);
+        let offset = screen.range.start() - area.start;
+        // Il processore può unire le scritture: a differenza dei registri, contano solo i valori finali.
+        let address = space
+            .lock()
+            .add_registers(self, area, 0..0, Cache::WriteCombining)
+            .map_err(|_| CallError::Memory)?;
+        let mode = ScreenMode {
+            width: screen.width,
+            height: screen.height,
+            pitch: screen.pitch,
+            colors: [screen.red, screen.green, screen.blue].map(|color| ColorBits {
+                size: color.size,
+                shift: color.shift,
+            }),
+        };
+        Ok((address + offset, mode))
     }
 
     /// Assegna memoria condivisa con il dispositivo. Restituisce l'indirizzo per il programma e
@@ -640,6 +686,13 @@ impl Drop for Control {
             boundary,
             interrupts,
         } = mem::take(&mut *self.state.lock());
+        if active || changed {
+            *device.screen.lock() = None;
+        } else if device.screen.lock().is_some() {
+            // Nessuno ha cambiato la scheda, che continua a mostrare l'immagine del firmware.
+            device.in_use.store(false, Ordering::Release);
+            return;
+        }
         device.change_command(command::BUS_MASTER, 0);
         if let Some(table) = device.function.interrupts {
             with_configuration(|configuration| {

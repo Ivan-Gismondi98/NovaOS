@@ -19,6 +19,7 @@ Una regione di registri resta esclusa se non è allineata a una pagina, se divid
 | `ReadConfiguration` | Legge la configurazione PCI, per riconoscere il dispositivo. La scrittura non è possibile |
 | `OpenDevice` | Inizia l'uso esclusivo |
 | `MapRegisters` | Rende accessibili i registri di una regione |
+| `MapScreen` | Rende accessibile l'immagine lasciata dal firmware, se la scheda ne ha una |
 | `MapDeviceMemory` | Aggiunge memoria contigua condivisa con il dispositivo, contata tra le pagine del processo |
 | `AttachMemory`, `DetachMemory` | Consente e toglie al dispositivo una [memoria condivisa](memoria-condivisa.md) tra programmi |
 | `ConnectInterrupt` | Collega un interrupt del dispositivo a un evento |
@@ -26,6 +27,10 @@ Una regione di registri resta esclusa se non è allineata a una pagina, se divid
 L'handle di un dispositivo ha due diritti: `OPEN` per usarlo e `USE_MEMORY` per fargli raggiungere la memoria. Il secondo serve anche agli interrupt, che sono scritture in memoria.
 
 La **tabella degli interrupt** resta riservata al kernel: chi la modifica può far scrivere il dispositivo ovunque. Le sue pagine mancano tra i registri del programma, che si interrompe se tenta di leggerle.
+
+## Schermo del firmware
+
+Il kernel riconosce la scheda grafica i cui registri contengono l'immagine lasciata dal firmware. Chi la apre senza il diritto `USE_MEMORY` la trova com'era e può ottenere l'immagine con `MapScreen`. Quando finisce, la scheda non viene ripristinata, a meno che ne abbia ottenuto i registri. Dopo un ripristino, o l'uso da parte di un driver vero, l'immagine non è più disponibile.
 
 ## Fine dell'uso
 

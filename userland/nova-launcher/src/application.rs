@@ -4,18 +4,12 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use nova_app_manifest::{FILE, MAX_LENGTH, Manifest, PROGRAM, SEAL};
+use nova_package::{Fingerprint, MAX_HEAD, Package};
 use nova_permissions::Profile;
 
-use crate::manifest::{Manifest, ManifestError};
-
-/// Dichiarazione dell'applicazione.
-pub const MANIFEST: &str = "applicazione.txt";
-/// File da eseguire.
-pub const PROGRAM: &str = "programma";
 /// Applicazioni installate, in una cartella che gli utenti non possono modificare.
 const INSTALLED: &str = "/programmi/applicazioni";
-/// Byte del manifesto.
-const MAX_LENGTH: u64 = 16 << 10;
 
 #[derive(Clone, Debug)]
 pub struct Application {
@@ -24,6 +18,8 @@ pub struct Application {
     pub manifest: Manifest,
     /// Cartella che la contiene.
     pub directory: PathBuf,
+    /// Cartelle delle applicazioni richieste nel manifesto, nello stesso ordine.
+    pub requirements: Vec<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -31,7 +27,13 @@ pub enum OpenError {
     /// Il nome ha lettere minuscole, cifre e trattini, fino a 32 caratteri.
     Name,
     File(io::Error),
-    Manifest(ManifestError),
+    Manifest(nova_app_manifest::Error),
+    /// Il manifesto ha un identificativo diverso dal nome della cartella.
+    Mismatch,
+    /// La firma manca, oppure manifesto o programma sono diversi da quelli firmati.
+    Signature,
+    /// Manca un'applicazione richiesta nel manifesto, o la sua versione non è adatta.
+    Requirement,
 }
 
 impl From<io::Error> for OpenError {
@@ -41,13 +43,55 @@ impl From<io::Error> for OpenError {
 }
 
 impl Application {
-    /// Applicazione installata. Finché non esisteranno le firme, la garanzia è la cartella in cui si
-    /// trova.
+    /// Applicazione installata, dopo aver controllato la firma del manifesto e l'impronta del programma. Gli
+    /// altri file si controllano soltanto durante l'installazione.
     pub fn installed(name: &str) -> Result<Self, OpenError> {
-        Self::open(name, Path::new(INSTALLED), Profile::Standard)
+        Self::signed(name, Path::new(INSTALLED))
     }
 
-    /// Applicazione in una cartella qualsiasi, per esempio scaricata. Il nome è quello della cartella.
+    fn signed(name: &str, parent: &Path) -> Result<Self, OpenError> {
+        let mut application = Self::open(name, parent, Profile::Standard)?;
+        let package = application.verify()?;
+        let program = package.files.iter().find(|file| file.path == PROGRAM);
+        let expected = program.ok_or(OpenError::Signature)?.fingerprint;
+        if fingerprint(&application.directory.join(PROGRAM))? != expected {
+            return Err(OpenError::Signature);
+        }
+        for requirement in &application.manifest.requirements {
+            let other = match Self::open(&requirement.name, parent, Profile::Standard) {
+                Err(OpenError::File(error)) if error.kind() == io::ErrorKind::NotFound => {
+                    return Err(OpenError::Requirement);
+                }
+                result => result?,
+            };
+            other.verify()?;
+            if !other.manifest.version.satisfies(requirement.version) {
+                return Err(OpenError::Requirement);
+            }
+            application.requirements.push(other.directory);
+        }
+        Ok(application)
+    }
+
+    /// Controlla che il manifesto sia quello firmato e restituisce il pacchetto da cui viene.
+    fn verify(&self) -> Result<Package, OpenError> {
+        let mut seal = Vec::new();
+        let file = match File::open(self.directory.join(SEAL)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Err(OpenError::Signature);
+            }
+            result => result?,
+        };
+        file.take(MAX_HEAD as u64 + 1).read_to_end(&mut seal)?;
+        let package = Package::parse(&seal).map_err(|_| OpenError::Signature)?;
+        if package.manifest != self.manifest {
+            return Err(OpenError::Signature);
+        }
+        Ok(package)
+    }
+
+    /// Applicazione in una cartella qualsiasi, per esempio scaricata. Il nome è quello della cartella. La
+    /// firma non conta: riceve sempre il profilo più isolato.
     pub fn external(directory: &Path) -> Result<Self, OpenError> {
         let name = directory.file_name().and_then(|name| name.to_str());
         let parent = directory.parent().ok_or(OpenError::Name)?;
@@ -61,17 +105,19 @@ impl Application {
         }
         let directory = parent.join(name);
         let mut text = String::new();
-        let file = File::open(directory.join(MANIFEST))?;
-        // Un manifesto più lungo è incompleto, quindi quasi certamente errato: lo dice la lettura.
-        file.take(MAX_LENGTH + 1).read_to_string(&mut text)?;
-        if text.len() as u64 > MAX_LENGTH {
-            return Err(io::Error::from(io::ErrorKind::FileTooLarge).into());
+        let file = File::open(directory.join(FILE))?;
+        // Un byte in più basta a rifiutare un manifesto troppo lungo.
+        file.take(MAX_LENGTH as u64 + 1).read_to_string(&mut text)?;
+        let manifest = Manifest::parse(&text).map_err(OpenError::Manifest)?;
+        if manifest.name != name {
+            return Err(OpenError::Mismatch);
         }
         Ok(Self {
             name: name.into(),
             profile,
-            manifest: Manifest::parse(&text).map_err(OpenError::Manifest)?,
+            manifest,
             directory,
+            requirements: Vec::new(),
         })
     }
 
@@ -85,9 +131,23 @@ impl Application {
     }
 }
 
+fn fingerprint(path: &Path) -> io::Result<[u8; 32]> {
+    let mut file = File::open(path)?;
+    let mut fingerprint = Fingerprint::default();
+    let mut buffer = vec![0; 64 << 10];
+    loop {
+        match file.read(&mut buffer)? {
+            0 => return Ok(fingerprint.finish()),
+            count => fingerprint.update(&buffer[..count]),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::{env, fs, process};
+
+    use nova_package::{File as Entry, SecretKey};
 
     use super::*;
 
@@ -96,19 +156,92 @@ mod tests {
         let root = env::temp_dir().join(format!("nova-launcher-{}", process::id()));
         let directory = root.join("gioco");
         fs::create_dir_all(&directory).unwrap();
-        let write = |text: &str| fs::write(directory.join(MANIFEST), text).unwrap();
-        write("permesso = rete: Giocare con gli amici\n");
+        let write = |text: &str| fs::write(directory.join(FILE), text).unwrap();
+        let base = "identificativo = gioco\nnome = Gioco\nversione = 1.0.0\neditore = Anna\n";
+        write(&format!("{base}permesso = rete: Giocare con gli amici\n"));
         let application = Application::external(&directory).unwrap();
         assert_eq!(application.name, "gioco");
         assert_eq!(application.profile, Profile::Restricted);
         assert_eq!(application.manifest.permissions.len(), 1);
 
-        write(&"#\n".repeat(MAX_LENGTH as usize));
+        write(&base.replace("gioco", "altro"));
         assert!(matches!(
             Application::external(&directory),
-            Err(OpenError::File(_))
+            Err(OpenError::Mismatch)
+        ));
+        write(&"#\n".repeat(MAX_LENGTH));
+        assert!(matches!(
+            Application::external(&directory),
+            Err(OpenError::Manifest(nova_app_manifest::Error::Length))
         ));
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Installa in `root` un'applicazione firmata, il cui programma contiene il proprio nome.
+    fn install(root: &Path, name: &str, version: &str, rest: &str) -> PathBuf {
+        let directory = root.join(name);
+        fs::create_dir_all(&directory).unwrap();
+        let manifest = format!(
+            "identificativo = {name}\nnome = {name}\nversione = {version}\neditore = Anna\n{rest}"
+        );
+        let mut hash = Fingerprint::default();
+        hash.update(name.as_bytes());
+        let mut files = [Entry {
+            path: PROGRAM.into(),
+            length: name.len() as u64,
+            fingerprint: hash.finish(),
+        }];
+        let seal = nova_package::build(&manifest, &mut files, &SecretKey::new(&[1; 32]));
+        fs::write(directory.join(FILE), manifest).unwrap();
+        fs::write(directory.join(PROGRAM), name).unwrap();
+        fs::write(directory.join(SEAL), seal.unwrap()).unwrap();
+        directory
+    }
+
+    #[test]
+    fn only_signed_files_are_accepted() {
+        let root = env::temp_dir().join(format!("nova-launcher-signed-{}", process::id()));
+        let needs = "richiede = motore 1.2.0\n";
+        let directory = install(&root, "editor", "1.0.0", needs);
+        let open = || Application::signed("editor", &root);
+        assert!(matches!(open(), Err(OpenError::Requirement)));
+        install(&root, "motore", "1.1.0", "");
+        assert!(matches!(open(), Err(OpenError::Requirement)));
+        let engine = install(&root, "motore", "1.3.0", "");
+        let application = open().unwrap();
+        assert_eq!(application.profile, Profile::Standard);
+        assert_eq!(application.requirements, [engine]);
+
+        // Un permesso aggiunto, un programma sostituito, una firma assente o di un'altra applicazione.
+        let changes = [
+            (FILE, {
+                let mut text = fs::read(directory.join(FILE)).unwrap();
+                text.extend(b"permesso = rete: Nessuno\n");
+                Some(text)
+            }),
+            (PROGRAM, Some(b"editor2".to_vec())),
+            (SEAL, None),
+            (
+                SEAL,
+                Some(fs::read(root.join("motore").join(SEAL)).unwrap()),
+            ),
+        ];
+        for (file, content) in changes {
+            let path = directory.join(file);
+            let original = fs::read(&path).unwrap();
+            match content {
+                Some(content) => fs::write(&path, content).unwrap(),
+                None => fs::remove_file(&path).unwrap(),
+            }
+            assert!(matches!(open(), Err(OpenError::Signature)), "{file}");
+            fs::write(&path, original).unwrap();
+            open().unwrap();
+        }
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn names_cannot_leave_the_folder() {
         for name in ["../accesso", "", "Gioco", ".."] {
             assert!(matches!(Application::installed(name), Err(OpenError::Name)));
         }

@@ -1,8 +1,8 @@
 # Registro delle decisioni
 
-Il registro riassume lo stato delle decisioni di NOVA OS e rimanda alla specifica REV17, che resta la fonte vincolante. In caso di differenze prevale la specifica.
+Il registro riassume lo stato delle decisioni di NOVA OS e rimanda alla specifica REV19, che resta la fonte vincolante. In caso di differenze prevale la specifica.
 
-Ultimo allineamento: REV17, 26 dicembre 2026. "DO" indica il Documento operativo per Claude Code, contenuto nella specifica.
+Ultimo allineamento: REV19, 26 dicembre 2026. "DO" indica il Documento operativo per Claude Code, contenuto nella specifica.
 
 ## Stati
 
@@ -66,10 +66,14 @@ Ultimo allineamento: REV17, 26 dicembre 2026. "DO" indica il Documento operativo
 | Servizi con dipendenze | Dipendenze dichiarate, che sono anche i soli servizi raggiungibili; avvio su richiesta con richieste in coda. Approvata per delega, da rivedere | [0026](0026-servizi-con-dipendenze.md) |
 | Identità | Un canale per ruolo, amministrazione separata e a tempo, password con Argon2id, ospite temporaneo. Approvata per delega, da rivedere | [0029](0029-identita.md) |
 | Permessi | Regole fisse per profilo, scelte degli utenti, consegna dei soli handle concessi. Approvata per delega, da rivedere | [0030](0030-permessi.md) |
+| Pacchetti nativi | Un file firmato con Ed25519, senza comandi di installazione. Approvata per delega, da rivedere | [0060](0060-formato-dei-pacchetti.md) |
 | Segreti | Cifrati con una chiave che deriva dalla password; uno spazio per ogni applicazione. Approvata per delega, da rivedere | [0031](0031-segreti.md) |
 | Limiti delle risorse | Per un processo e tutti i suoi discendenti: pagine, thread, tempo e urgenza. Approvata per delega, da rivedere | [0032](0032-limiti-delle-risorse.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata da Il Señor il 26 dicembre 2026 | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
-| Interazione | NOVA Interaction Engine: gesti e clic configurabili, Edit Mode, profili di soli dati; driver di input nella Fase 12, servizio nella 13. Questioni aperte da I-01 a I-03 | [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md) |
+| Interazione | NOVA Interaction Engine: gesti e clic configurabili, Edit Mode, profili di soli dati; driver di input nella Fase 12, servizio nella 13. Questioni aperte da I-01 a I-03 | [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md); REV19, cap. 3 |
+| Suoni di sistema | 40 suoni ufficiali, NOVA Sound Manager, cinque profili e tappe S1-S6 | [0059](0059-suoni-di-sistema.md); REV18 |
+| Edizioni | NOVA OS Light, Pro e AI Integrated, da un solo codice; sostituiscono l'edizione unica della REV7. Questioni aperte da E-01 a E-06 | REV19, cap. 2.1 e 7 |
+| Prestazioni | NOVA Adaptive Performance Engine e gestione progressiva della memoria; i valori di RAM e disco sono obiettivi da misurare | REV19, cap. 2.1 |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
 ## Proposte
@@ -81,6 +85,16 @@ Ultimo allineamento: REV17, 26 dicembre 2026. "DO" indica il Documento operativo
 | Estensione dei pacchetti | `.nova`, provvisoria | Cap. 14 |
 | Stack TCP/IP | `smoltcp` tra le librerie da valutare | Cap. 13.10 |
 | Struttura del repository | Indicativa, da adattare con ADR | Cap. 24; DO, cap. 4 |
+
+## Proposte della REV19
+
+| ID | Proposta di Claude Code, non approvata | Fonte |
+|---|---|---|
+| T-01, T-02 | Priorità tra regole e profili; profili iniziali modificabili con originale conservato | REV19, cap. 3.8 |
+| T-03 | Unione dei moduli equivalenti della REV4 e della REV19 | REV19, cap. 4.2 |
+| T-04 | Interventi sui componenti esistenti | REV19, cap. 5 |
+| T-05 | Tappe P1-P9, ciascuna con il proprio checkpoint | REV19, cap. 6 |
+| T-06 | Suoni di riscontro tramite NOVA Sound Manager; documenti scritti con la tappa del componente | REV19, cap. 3.8 |
 
 ## Decisioni aperte nate nella Fase 0
 
@@ -115,7 +129,7 @@ Ultimo allineamento: REV17, 26 dicembre 2026. "DO" indica il Documento operativo
 | C-02 | Convivono due classificazioni hardware: Tier 1-4 e NOVA Certified, Compatible, Experimental, Unsupported | Cap. 11.5; REV9, cap. 7 |
 | C-03 | Il DO rimanda a moduli del Vault "elencati nella REV11", ma quella revisione non li contiene; il Vault è descritto nel cap. 23 | DO, cap. 4 |
 | C-04 | La struttura proposta usa un file `LICENSE` nel cap. 24 e una cartella `LICENSES/` nel DO. Qui si usa la cartella, senza scegliere una licenza | Cap. 24; DO, cap. 4 |
-| C-05 | Power Manager e Performance Engine non sono assegnati ad alcuna delle Fasi 0-19 | Cap. 27.3; REV4, cap. 41-42; DO, cap. 6 |
+| C-05 | Power Manager non è assegnato ad alcuna delle Fasi 0-19. Il Performance Engine ha una collocazione solo proposta, le tappe P1-P9 della REV19 | Cap. 27.3; REV4, cap. 41-42; DO, cap. 6; REV19, cap. 6 |
 | C-06 | La Shell (Fase 13) avvia applicazioni, ma l'Application Manager è nella Fase 14 | DO, cap. 6 |
 
 I chiarimenti vanno riportati in una nuova revisione della specifica, senza modificare quelle esistenti.
@@ -181,7 +195,15 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0048](0048-cambio-di-scheda-audio.md) | Cambio di scheda audio | Approvata per delega, da rivedere |
 | [0049](0049-tempo-reale-per-l-audio.md) | Tempo reale per l'audio | Approvata per delega, da rivedere |
 | [0050](0050-finestre.md) | Finestre e protocollo del servizio grafico | Scelte principali approvate, dettagli proposti |
+| [0051](0051-effetti-audio.md) | Effetti audio | Approvata per delega, da rivedere |
 | [0052](0052-registri-vettoriali.md) | Registri vettoriali nei programmi | Approvata per delega, da rivedere |
 | [0053](0053-esecuzione-speculativa.md) | Difese dall'esecuzione speculativa | Approvata per delega, da rivedere |
 | [0054](0054-memoria-condivisa-grande.md) | Memoria condivisa grande | Approvata per delega, da rivedere |
+| [0055](0055-schermi.md) | Schermi | Approvata per delega, da rivedere |
+| [0056](0056-schermo-del-firmware.md) | Schermo del firmware | Approvata per delega, da rivedere |
+| [0057](0057-dispositivi-di-input.md) | Dispositivi di input | Approvata per delega, da rivedere |
 | [0058](0058-disegno-su-nova-os.md) | Disegno dell'interfaccia su NOVA OS | Librerie approvate, dettagli proposti |
+| [0059](0059-suoni-di-sistema.md) | Suoni di sistema | Piano approvato, dettagli proposti |
+| [0060](0060-formato-dei-pacchetti.md) | Formato dei pacchetti | Approvata per delega, da rivedere |
+| [0061](0061-installazione-dei-pacchetti.md) | Installazione dei pacchetti | Approvata per delega, da rivedere |
+| [0063](0063-gestore-delle-applicazioni.md) | Gestore delle applicazioni | Approvata per delega, da rivedere |

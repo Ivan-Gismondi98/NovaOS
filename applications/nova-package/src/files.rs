@@ -1,0 +1,156 @@
+//! Elenco dei file di un pacchetto.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+/// File di un pacchetto.
+pub const MAX_FILES: usize = 4096;
+/// Byte di tutti i contenuti: 16 GiB.
+const MAX_CONTENT: u64 = 16 << 30;
+/// Byte di un percorso e di ogni suo nome.
+const MAX_PATH: usize = 1024;
+const MAX_NAME: usize = 255;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct File {
+    /// Relativo alla cartella dell'applicazione, con `/` tra i nomi.
+    pub path: String,
+    pub length: u64,
+    /// SHA-256 del contenuto.
+    pub fingerprint: [u8; 32],
+}
+
+/// Un percorso resta dentro la cartella dell'applicazione e non prende il posto dei file che vi aggiunge
+/// l'installazione.
+#[must_use]
+pub fn is_valid_path(path: &str) -> bool {
+    let is_valid_name = |name: &str| {
+        (1..=MAX_NAME).contains(&name.len())
+            && !matches!(name, "." | "..")
+            && !name
+                .chars()
+                .any(|character| character.is_control() || character == '\\')
+    };
+    path.len() <= MAX_PATH
+        && path.split('/').all(is_valid_name)
+        && !path.split('/').next().is_some_and(|first| {
+            [nova_app_manifest::FILE, nova_app_manifest::SEAL].contains(&first)
+        })
+}
+
+/// Percorsi ammessi, in ordine e senza ripetizioni. Nessun file è anche una cartella.
+fn are_valid(files: &[File]) -> bool {
+    let is_file = |path: &str| {
+        let search = files.binary_search_by(|file| file.path.as_str().cmp(path));
+        search.is_ok()
+    };
+    let total = files
+        .iter()
+        .try_fold(0_u64, |total, file| total.checked_add(file.length));
+    files.len() <= MAX_FILES
+        && total.is_some_and(|total| total <= MAX_CONTENT)
+        && files.is_sorted_by(|one, other| one.path < other.path)
+        && files.iter().all(|file| {
+            let mut parents = file.path.match_indices('/').map(|(at, _)| &file.path[..at]);
+            is_valid_path(&file.path) && !parents.any(is_file)
+        })
+}
+
+/// Per ogni file: 2 byte per la lunghezza del percorso, 8 per quella del contenuto, l'impronta e il
+/// percorso.
+pub(crate) fn encode(files: &[File]) -> Option<Vec<u8>> {
+    if !are_valid(files) {
+        return None;
+    }
+    let mut list = Vec::new();
+    for file in files {
+        list.extend((file.path.len() as u16).to_le_bytes());
+        list.extend(file.length.to_le_bytes());
+        list.extend(file.fingerprint);
+        list.extend(file.path.as_bytes());
+    }
+    Some(list)
+}
+
+pub(crate) fn decode(mut list: &[u8]) -> Option<Vec<File>> {
+    let mut files = Vec::new();
+    while !list.is_empty() {
+        let (path_length, rest) = list.split_first_chunk()?;
+        let (length, rest) = rest.split_first_chunk()?;
+        let (fingerprint, rest) = rest.split_first_chunk()?;
+        let (path, rest) = rest.split_at_checked(u16::from_le_bytes(*path_length).into())?;
+        files.push(File {
+            path: str::from_utf8(path).ok()?.into(),
+            length: u64::from_le_bytes(*length),
+            fingerprint: *fingerprint,
+        });
+        list = rest;
+    }
+    are_valid(&files).then_some(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::format;
+
+    use super::*;
+
+    fn file(path: &str, length: u64) -> File {
+        File {
+            path: path.into(),
+            length,
+            fingerprint: [7; 32],
+        }
+    }
+
+    #[test]
+    fn a_path_stays_in_its_folder() {
+        for path in ["programma", "immagini/logo 1.png", "a/b/c", "...", "è"] {
+            assert!(is_valid_path(path), "{path}");
+        }
+        let long = "a".repeat(MAX_NAME + 1);
+        for path in [
+            "",
+            "/",
+            "/a",
+            "a/",
+            "a//b",
+            ".",
+            "..",
+            "../a",
+            "a/../b",
+            "a\\b",
+            "a\nb",
+            "a\0",
+            "applicazione.txt",
+            "applicazione.firma",
+            "applicazione.txt/a",
+            &long,
+        ] {
+            assert!(!is_valid_path(path), "{path}");
+        }
+        assert!(!is_valid_path(&"a/".repeat(MAX_PATH)));
+    }
+
+    #[test]
+    fn a_list_has_one_form() {
+        let good = [file("a", 1), file("a-b", 0), file("b/c", 5), file("b/d", 5)];
+        assert_eq!(decode(&encode(&good).unwrap()).unwrap(), good);
+        assert_eq!(decode(&[]), Some(Vec::new()));
+        for bad in [
+            &[file("b", 1), file("a", 1)][..],
+            &[file("a", 1), file("a", 1)],
+            &[file("a", 1), file("a-b", 1), file("a/c", 1)],
+            &[file("a", MAX_CONTENT), file("b", 1)],
+            &[file("a", u64::MAX), file("b", 1)],
+            &[file("../a", 1)],
+        ] {
+            assert_eq!(encode(bad), None);
+        }
+        let many: Vec<_> = (0..=MAX_FILES)
+            .map(|index| file(&format!("{index:05}"), 0))
+            .collect();
+        assert!(encode(&many[1..]).is_some());
+        assert_eq!(encode(&many), None);
+    }
+}

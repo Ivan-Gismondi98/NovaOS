@@ -1,0 +1,101 @@
+# Pacchetti
+
+Un pacchetto è un solo file, con estensione provvisoria `.nova`, che contiene un'applicazione ed è firmato da chi l'ha prodotta. Le scelte e i motivi sono nelle decisioni [0060](../decisions/0060-formato-dei-pacchetti.md) e [0061](../decisions/0061-installazione-dei-pacchetti.md).
+
+| Parte | Compito |
+|---|---|
+| `applications/nova-app-manifest` | Lettura del manifesto e confronto delle versioni |
+| `applications/nova-package` | Formato, firma e impronte |
+| `applications/nova-packages` | Regole dell'installazione, provate su Linux con un disco simulato |
+| `applications/nova-package-service` | Il servizio `pacchetti`, unico a poter modificare le applicazioni |
+| `applications/nova-package-protocol`, `nova-package-client` | Messaggi e accesso al servizio |
+| `cargo nova key`, `cargo nova package` | Creazione di chiavi e pacchetti |
+
+## Creare un pacchetto
+
+```sh
+cargo nova key ~/chiavi/editor
+cargo nova package editor --key ~/chiavi/editor --output editor.nova
+```
+
+La chiave va conservata al sicuro e **mai nel repository**. Chi la possiede può pubblicare aggiornamenti; chi la perde non può più farlo. Il comando non sostituisce una chiave esistente.
+
+## Manifesto
+
+`editor/applicazione.txt`, accanto a `programma` e agli altri file:
+
+```text
+identificativo = editor
+nome = Editor di testo
+versione = 1.2.0
+editore = Esempio
+descrizione = Scrive e corregge testi
+sistema = 0.1.0
+richiede = dizionari 2.0.0
+permesso = documenti: Aprire i tuoi file
+```
+
+| Chiave | Significato |
+|---|---|
+| `identificativo` | Nome della cartella: lettere minuscole, cifre e trattini, fino a 32 caratteri |
+| `nome`, `editore` | Testo per l'utente. L'editore lo dichiara l'applicazione: conta la firma |
+| `versione` | `MAGGIORE.MINORE.CORREZIONE` |
+| `descrizione` | Facoltativa |
+| `sistema` | Versione minima di NOVA OS, facoltativa |
+| `richiede` | Altra applicazione necessaria, in una versione compatibile. Si può ripetere |
+| `permesso` | Risorsa richiesta e motivo, vedere [Permessi](../services/permessi.md). Si può ripetere |
+
+Le altre chiavi sono errori. Una versione è compatibile se non è precedente e ha lo stesso numero maggiore; prima della 1.0.0 deve coincidere anche quello minore.
+
+## Formato
+
+| Byte | Contenuto |
+|---|---|
+| 8 | `NOVAPKG` e versione del formato, 1 |
+| 4 + 4 | Lunghezza del manifesto e dell'elenco |
+| 32 | Chiave pubblica Ed25519 |
+| | Manifesto |
+| | Elenco: per ogni file percorso, lunghezza e impronta SHA-256 |
+| 64 | Firma di tutto ciò che precede |
+| | Contenuto dei file |
+
+- Tutto si controlla prima dell'uso: prima la firma, poi ogni file mentre si legge.
+- Un pacchetto non contiene comandi da eseguire durante l'installazione, collegamenti o percorsi che escono dalla cartella.
+- Al massimo 4096 file e 16 GiB.
+
+**La firma dimostra chi ha prodotto il pacchetto e che nessuno lo ha alterato. Non dimostra che l'applicazione sia affidabile.**
+
+## Installazione
+
+```text
+sessione ── password ──> identita ── canale di amministrazione ──> sessione
+sessione ── autorizzazione ──> identita ── biglietto ──> sessione
+sessione ── biglietto ──> pacchetti ── "chi lo ha chiesto?" ──> identita
+sessione <── canale di amministrazione ── pacchetti
+```
+
+1. Il programma dell'utente invia l'intestazione. Il servizio controlla firma, versioni e dipendenze, e dice se conosce già l'editore e quale versione verrebbe sostituita.
+2. Il programma mostra all'utente nome, editore, chiave e permessi, e intanto invia il contenuto. Il servizio confronta ogni file con la sua impronta.
+3. L'utente accetta quella chiave e l'applicazione prende il proprio posto.
+
+- Il biglietto vale una volta sola e per un minuto. Il canale che se ne ottiene permette di cominciare operazioni per 5 minuti.
+- Senza quel canale una sessione può soltanto leggere l'elenco delle applicazioni, anche se l'utente è un amministratore.
+- **Un identificativo resta di chi l'ha usato per primo**, anche dopo la rimozione: i pacchetti con un'altra chiave vengono rifiutati.
+- Una versione precedente viene rifiutata, così come la rimozione di un'applicazione di cui un'altra ha bisogno.
+- La rimozione non elimina i dati degli utenti.
+- Un'interruzione in qualsiasi momento lascia l'applicazione di prima o quella nuova, per intero. Il servizio completa o annulla il lavoro al riavvio.
+
+Nel [registro delle operazioni](../services/registro-delle-operazioni.md) compaiono `amministrazione`, `applicazione-installata`, `applicazione-rimossa` ed `editore-diverso`, con l'esito.
+
+## Prove
+
+Su Linux: ogni bit alterato e ogni file interrotto dell'intestazione vengono rifiutati, così come una chiave sostituita, percorsi pericolosi, manifesti errati e cartelle con collegamenti. L'installazione, l'aggiornamento e la rimozione si interrompono in ogni punto.
+
+In QEMU, scenario `pacchetti`: un amministratore installa due applicazioni collegate, ne avvia una, la aggiorna e la rimuove. Vengono rifiutati un pacchetto alterato, uno con un'altra firma, un biglietto già usato e ogni modifica senza autorizzazione. Alla fine Linux controlla disco e registro.
+
+## Limiti attuali
+
+- Non c'è ancora un programma con cui l'utente possa installare: serve l'interfaccia grafica.
+- Nessuna compressione.
+- Una chiave persa o rubata non si può sostituire né revocare.
+- Solo x86-64: il manifesto non indica ancora l'architettura.

@@ -167,6 +167,8 @@ impl Session {
     fn add_faulty(&self, resources: &Resources, fault: u64, response_limit: u16) {
         let manifest = Manifest {
             response_limit,
+            // Il driver difettoso è questo programma, più grande di quello vero.
+            pages: 400,
             ..MANIFEST
         };
         let arguments = [Behavior::FaultyDriver as u64, fault];

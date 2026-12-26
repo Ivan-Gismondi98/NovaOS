@@ -7,4 +7,6 @@ nova = "run --quiet --locked --package nova-dev --"
 rustflags = [
     "--cfg", "chacha20_backend=\"soft\"",
     "--cfg", "poly1305_backend=\"soft\"",
+    "--cfg", "sha2_backend=\"soft\"",
+    "--cfg", "curve25519_dalek_backend=\"serial\"",
 ]

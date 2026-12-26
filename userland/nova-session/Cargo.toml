@@ -14,8 +14,14 @@ bench = false
 
 # Le usa solo il programma vero: su Linux si controlla che compili il resto.
 [target.'cfg(target_os = "nova")'.dependencies]
+nova-app-manager = { path = "../../applications/nova-app-manager" }
+nova-audio-client = { path = "../../audio/nova-audio-client" }
 nova-identity-client = { path = "../../services/nova-identity-client" }
+nova-net-client = { path = "../../network/nova-net-client" }
+nova-package-client = { path = "../../applications/nova-package-client" }
+nova-permissions-client = { path = "../../services/nova-permissions-client" }
 nova-rt = { path = "../nova-rt" }
+nova-secrets-client = { path = "../../services/nova-secrets-client" }
 
 [lints]
 workspace = true

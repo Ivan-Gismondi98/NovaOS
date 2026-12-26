@@ -7,9 +7,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{env, fs, io, process, thread};
 
+use crate::check::{Check, Function};
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Scenario};
-use crate::{Error, disk, network, sound, std_library, volume};
+use crate::{Error, disk, input, network, qmp, screen, sound, std_library, volume};
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
 /// Percorsi del pacchetto `ovmf` di Ubuntu 24.04.
@@ -69,12 +70,30 @@ pub(crate) fn boot(
             network::start(&work_dir.0)?;
             sound::create(&work_dir.0)?;
         }
+        Devices::Packages => volume::create_packages(&work_dir.0, &std_library::programs()?)?,
+        Devices::Applications => {
+            volume::create_applications(&work_dir.0, &std_library::programs()?)?;
+        }
         Devices::Sound => sound::create(&work_dir.0)?,
         _ => {}
     }
     let started = Instant::now();
     let qemu = start(options, &work_dir, &log, Some((image, scenario)))?;
-    let status = wait_for_shutdown(qemu, &log, options.timeout)?;
+    let check: Option<Function> = match scenario.devices {
+        Devices::Screens => Some(screen::check),
+        Devices::Inputs => Some(input::check),
+        _ => None,
+    };
+    let check = check.map(|function| Check::start(function, &work_dir.0, &log, options.timeout));
+    let status = wait_for_shutdown(qemu, &log, options.timeout);
+    if let Some(check) = check {
+        // Dopo un controllo fallito la macchina non prosegue: la causa va indicata per prima.
+        check.finish().map_err(|error| match &status {
+            Ok(_) => format!("controllo: {error}"),
+            Err(other) => format!("controllo: {error}; {other}"),
+        })?;
+    }
+    let status = status?;
     let output = read_log(&log)?;
     check_messages(scenario, &output)?;
     if status.code() != Some(scenario.exit_code) {
@@ -94,6 +113,8 @@ pub(crate) fn boot(
         Devices::System => volume::check_system(&work_dir.0)?,
         Devices::Identity => volume::check_identity(&work_dir.0)?,
         Devices::Permissions => volume::check_permissions(&work_dir.0)?,
+        Devices::Packages => volume::check_packages(&work_dir.0)?,
+        Devices::Applications => volume::check_applications(&work_dir.0)?,
         Devices::Sound => sound::check(&work_dir.0)?,
         _ => {}
     }
@@ -333,6 +354,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Disks
             | Devices::Network
             | Devices::Sound
+            | Devices::Screens
+            | Devices::Inputs
             | Devices::Volume
             | Devices::Volumes
             | Devices::Programs
@@ -340,6 +363,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::System
             | Devices::Identity
             | Devices::Permissions
+            | Devices::Packages
+            | Devices::Applications
     ) {
         // Va indicata prima dei dispositivi che controlla.
         add("-device", "intel-iommu,intremap=on".into());
@@ -350,6 +375,39 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     let port = |index| format!("pcie-root-port,id=port{index},chassis={}", index + 1);
     match devices {
         Devices::None | Devices::Network | Devices::Sound => {}
+        Devices::FirmwareScreen => add("-device", "VGA".into()),
+        Devices::Screens => {
+            add("-device", port(0));
+            add(
+                "-device",
+                format!(
+                    "virtio-gpu-pci,{isolated},bus=port0,id={},max_outputs=2,xres=1280,yres=800",
+                    screen::CARD
+                ),
+            );
+            let control = option_value(&qmp::path(directory))?;
+            add("-qmp", format!("unix:{control},server=on,wait=off"));
+            let trace = option_value(&screen::trace(directory))?;
+            add(
+                "-trace",
+                format!("enable=virtio_gpu_update_cursor,file={trace}"),
+            );
+            for head in 0..2 {
+                let path = option_value(&screen::path(directory, head))?;
+                let card = screen::CARD;
+                add("-vnc", format!("unix:{path},display={card},head={head}"));
+            }
+        }
+        Devices::Inputs => {
+            let kinds = ["keyboard", "mouse", "tablet", "multitouch"];
+            for (index, kind) in (0..).zip(kinds) {
+                add("-device", port(index));
+                let device = format!("virtio-{kind}-pci,{isolated},bus=port{index}");
+                add("-device", device);
+            }
+            let control = option_value(&qmp::path(directory))?;
+            add("-qmp", format!("unix:{control},server=on,wait=off"));
+        }
         Devices::Direct | Devices::Isolated => {
             let options = if devices == Devices::Isolated {
                 isolated
@@ -368,7 +426,9 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Graphics
         | Devices::System
         | Devices::Identity
-        | Devices::Permissions => {
+        | Devices::Permissions
+        | Devices::Packages
+        | Devices::Applications => {
             let count = if devices == Devices::Disks {
                 disk::COUNT
             } else {
@@ -401,7 +461,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             "user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat".into()
         } else {
             let path = option_value(&network::path(directory))?;
-            let control = option_value(&network::control_path(directory))?;
+            let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
             format!("stream,id=rete0,server=off,addr.type=unix,addr.path={path}")
         };

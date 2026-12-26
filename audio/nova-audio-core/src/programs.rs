@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use nova_audio_protocol::{Access, Volume};
+use nova_audio_protocol::{Access, Position, Volume};
 
 use crate::Gain;
 
@@ -13,6 +13,7 @@ struct Program {
     parent: Option<u32>,
     access: Access,
     volume: Volume,
+    position: Position,
     /// Volume ereditato da chi lo aveva creato e non c'è più.
     inherited: Gain,
 }
@@ -40,6 +41,7 @@ impl Programs {
             parent,
             access,
             volume: Volume::FULL,
+            position: Position::CENTER,
             inherited: Gain::FULL,
         });
         number
@@ -58,6 +60,7 @@ impl Programs {
                 child.parent = removed.parent;
                 child.access = child.access.and(removed.access);
                 child.inherited = child.inherited.and(gain);
+                child.position = child.position.and(removed.position);
             }
         }
     }
@@ -97,6 +100,19 @@ impl Programs {
         self.line(number).fold(Gain::FULL, |gain, one| {
             gain.and(one.inherited).and(one.volume.into())
         })
+    }
+
+    /// Posizione effettiva: si sommano gli spostamenti di chi lo ha creato.
+    #[must_use]
+    pub fn position(&self, number: u32) -> Position {
+        let all = self.line(number).map(|one| one.position);
+        all.reduce(Position::and).unwrap_or_default()
+    }
+
+    pub fn set_position(&mut self, number: u32, position: Position) {
+        if let Some(one) = self.all.iter_mut().find(|one| one.number == number) {
+            one.position = position;
+        }
     }
 
     /// Volume scelto per questo programma, senza quelli di chi lo ha creato.
@@ -162,8 +178,14 @@ mod tests {
         let app = programs.add(Some(session), PLAY);
         let helper = programs.add(Some(app), Access::ALL);
         programs.set_volume(app, volume(50));
+        let place = |value| Position::new(value).unwrap();
+        programs.set_position(app, place(70));
+        programs.set_position(helper, place(50));
+        assert_eq!(programs.position(helper), place(100));
+        programs.set_position(helper, place(-20));
         let before = programs.gain(helper);
         programs.remove(app);
+        assert_eq!(programs.position(helper), place(50));
         assert_eq!(programs.access(helper), PLAY);
         assert_eq!(programs.gain(helper), before);
         // Ora lo controlla chi aveva creato l'applicazione.

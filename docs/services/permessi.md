@@ -7,7 +7,7 @@ Un'applicazione riceve soltanto ciò che l'utente le ha concesso. Decide il serv
 | `services/nova-permissions` | Regole, scelte degli utenti e protocollo; si prova su Linux |
 | `services/nova-permission-engine` | Il servizio, unico ad avere la cartella `permessi` |
 | `services/nova-permissions-client` | Accesso al servizio per la sessione |
-| `userland/nova-launcher` | Legge un'applicazione e la avvia isolata |
+| `userland/nova-launcher` | Legge un'applicazione e la avvia isolata, per conto del [gestore](../apps/gestore-delle-applicazioni.md) |
 
 ## Dalla dichiarazione all'avvio
 
@@ -31,13 +31,17 @@ Un'applicazione ha 8 MiB di memoria e, insieme ai programmi che avvia, al massim
 Una cartella con il nome dell'applicazione, che contiene `programma` e `applicazione.txt`:
 
 ```text
+identificativo = editor
+nome = Editor di testo
+versione = 1.0.0
+editore = Esempio
 permesso = documenti: Aprire i tuoi file
 permesso = rete: Controllare gli aggiornamenti
 ```
 
-Il motivo è obbligatorio, perché l'utente lo leggerà. Il manifesto non può indicare il profilo e non concede nulla.
+Le altre chiavi sono in [Pacchetti](../apps/pacchetti.md#manifesto). L'identificativo coincide con il nome della cartella. Il motivo è obbligatorio, perché l'utente lo leggerà. Il manifesto non può indicare il profilo e non concede nulla.
 
-L'applicazione vede `/dati`, una cartella soltanto sua per ogni utente, e `/documenti` se concessi, anche in sola lettura.
+L'applicazione vede `/dati`, una cartella soltanto sua per ogni utente, `/documenti` se concessi, anche in sola lettura, e i [propri file](../apps/gestore-delle-applicazioni.md#che-cosa-vede-unapplicazione).
 
 ## Profili
 
@@ -46,7 +50,7 @@ Il profilo dipende da dove si trova l'applicazione, non da ciò che dichiara.
 | Profilo | Per chi |
 |---|---|
 | Sistema | Parti di NOVA OS |
-| Standard | Applicazioni installate in `/programmi/applicazioni`, che gli utenti non possono modificare |
+| Standard | Applicazioni installate in `/programmi/applicazioni`, firmate, che gli utenti non possono modificare |
 | Ristretto | Tutte le altre, per esempio quelle scaricate |
 
 | Risorsa | Sistema | Standard | Ristretto |
@@ -85,7 +89,6 @@ In QEMU:
 
 - **Oggi si applicano solo i permessi su documenti, rete e microfono.** Schermo e le altre risorse non esistono ancora: ognuna rispetterà la risposta quando arriverà.
 - La finestra per chiedere all'utente arriverà con l'interfaccia grafica.
-- Le applicazioni non sono firmate: il profilo dipende dalla cartella.
 - La sessione è fidata: i programmi che avvia senza `nova-launcher` ricevono le sue cartelle.
 - Un permesso ritirato non si toglie a un'applicazione già avviata, tranne il microfono se la sessione lo chiede al servizio audio.
 - I documenti sono una sola cartella: manca la scelta del singolo file.

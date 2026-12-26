@@ -1,0 +1,424 @@
+//! Installazione su una cartella in memoria, anche con interruzioni in ogni punto.
+
+#![allow(
+    clippy::unwrap_used,
+    reason = "le funzioni di appoggio sono parte delle prove"
+)]
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use nova_app_manifest::Version;
+use nova_package::{File, Fingerprint, PublicKey, SecretKey, build};
+use nova_packages::{Error, NEW, OLD, Packages, Refusal, SWAP, Storage};
+
+/// `None` indica una cartella.
+type Tree = BTreeMap<String, Option<Vec<u8>>>;
+
+#[derive(Default)]
+struct State {
+    tree: Tree,
+    /// Stati dopo ogni modifica, che un'interruzione può lasciare. Comprendono quelli che `sync` esclude.
+    history: Option<Vec<Tree>>,
+}
+
+#[derive(Clone, Default)]
+struct Memory(Rc<RefCell<State>>);
+
+#[derive(Debug, PartialEq, Eq)]
+struct Broken;
+
+impl Memory {
+    fn with(tree: Tree) -> Self {
+        let memory = Self::default();
+        memory.0.borrow_mut().tree = tree;
+        memory
+    }
+
+    fn tree(&self) -> Tree {
+        self.0.borrow().tree.clone()
+    }
+
+    fn change(&self, change: impl FnOnce(&mut Tree)) {
+        let mut state = self.0.borrow_mut();
+        change(&mut state.tree);
+        let tree = state.tree.clone();
+        if let Some(history) = &mut state.history {
+            history.push(tree);
+        }
+    }
+
+    fn check_parent(&self, path: &str) -> Result<(), Broken> {
+        match path.rsplit_once('/') {
+            Some((parent, _)) if self.0.borrow().tree.get(parent) != Some(&None) => Err(Broken),
+            _ => Ok(()),
+        }
+    }
+}
+
+fn is_inside(path: &str, folder: &str) -> bool {
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+impl Storage for Memory {
+    type Error = Broken;
+
+    fn exists(&mut self, path: &str) -> Result<bool, Broken> {
+        Ok(self.0.borrow().tree.contains_key(path))
+    }
+
+    fn read(&mut self, path: &str, limit: usize) -> Result<Option<Vec<u8>>, Broken> {
+        let content = self.0.borrow().tree.get(path).cloned().flatten();
+        Ok(content.filter(|content| content.len() <= limit))
+    }
+
+    fn list(&mut self, path: &str) -> Result<Vec<String>, Broken> {
+        assert_eq!(path, "");
+        let state = self.0.borrow();
+        let names = state.tree.keys().filter(|name| !name.contains('/'));
+        Ok(names.cloned().collect())
+    }
+
+    fn create_directory(&mut self, path: &str) -> Result<(), Broken> {
+        self.check_parent(path)?;
+        self.change(|tree| {
+            tree.insert(path.into(), None);
+        });
+        Ok(())
+    }
+
+    fn append(&mut self, path: &str, data: &[u8]) -> Result<(), Broken> {
+        self.check_parent(path)?;
+        self.change(|tree| {
+            let content = tree.entry(path.into()).or_insert_with(|| Some(Vec::new()));
+            content.as_mut().unwrap().extend(data);
+        });
+        Ok(())
+    }
+
+    fn write(&mut self, path: &str, data: &[u8]) -> Result<(), Broken> {
+        self.check_parent(path)?;
+        self.change(|tree| {
+            tree.insert(path.into(), Some(data.into()));
+        });
+        Ok(())
+    }
+
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), Broken> {
+        let state = self.0.borrow().tree.clone();
+        if !state.contains_key(from) || state.contains_key(to) {
+            return Err(Broken);
+        }
+        self.change(|tree| {
+            *tree = state
+                .into_iter()
+                .map(|(path, content)| match path.strip_prefix(from) {
+                    Some(rest) if is_inside(&path, from) => (format!("{to}{rest}"), content),
+                    _ => (path, content),
+                })
+                .collect();
+        });
+        Ok(())
+    }
+
+    /// Un elemento alla volta, come su un vero filesystem.
+    fn remove(&mut self, path: &str) -> Result<(), Broken> {
+        let tree = self.tree();
+        for path in tree.keys().rev().filter(|other| is_inside(other, path)) {
+            self.change(|tree| {
+                tree.remove(path);
+            });
+        }
+        Ok(())
+    }
+
+    fn sync(&mut self) -> Result<(), Broken> {
+        Ok(())
+    }
+}
+
+const SYSTEM: Version = Version {
+    major: 0,
+    minor: 5,
+    patch: 0,
+};
+
+fn key(number: u8) -> SecretKey {
+    SecretKey::new(&[number; 32])
+}
+
+/// Intestazione e contenuto di un pacchetto.
+struct Sample {
+    head: Vec<u8>,
+    content: Vec<u8>,
+    key: PublicKey,
+}
+
+fn sample(name: &str, version: &str, more: &str, signer: u8) -> Sample {
+    let manifest =
+        format!("identificativo = {name}\nnome = X\nversione = {version}\neditore = Y\n{more}");
+    let program = format!("programma {name} {version}").into_bytes();
+    let contents: [(&str, &[u8]); 4] = [
+        ("a/vuoto", b""),
+        ("a/b/testo", b"testo"),
+        ("programma", &program),
+        ("vuoto", b""),
+    ];
+    let mut files = contents.map(|(path, content)| {
+        let mut fingerprint = Fingerprint::default();
+        fingerprint.update(content);
+        File {
+            path: path.into(),
+            length: content.len() as u64,
+            fingerprint: fingerprint.finish(),
+        }
+    });
+    let head = build(&manifest, &mut files, &key(signer)).unwrap();
+    // `build` ordina i file.
+    let content = |file: &File| {
+        contents
+            .iter()
+            .find(|(path, _)| *path == file.path)
+            .unwrap()
+            .1
+    };
+    Sample {
+        head,
+        content: files.iter().flat_map(content).copied().collect(),
+        key: key(signer).public(),
+    }
+}
+
+type Outcome = Result<(), Error<Broken>>;
+
+fn install(packages: &mut Packages<Memory>, sample: &Sample) -> Outcome {
+    packages.begin(&sample.head)?;
+    for part in sample.content.chunks(3) {
+        packages.receive(part)?;
+    }
+    packages.commit(sample.key)
+}
+
+fn refused(refusal: Refusal) -> Outcome {
+    Err(Error::Refused(refusal))
+}
+
+fn versions(packages: &Packages<Memory>) -> Vec<(String, String)> {
+    let installed = packages.installed().iter();
+    installed
+        .map(|application| {
+            let manifest = &application.manifest;
+            (manifest.name.clone(), manifest.version.to_string())
+        })
+        .collect()
+}
+
+#[test]
+fn an_application_is_installed_updated_and_removed() {
+    let memory = Memory::default();
+    let mut packages = Packages::open(memory.clone(), SYSTEM).unwrap();
+    let first = sample("editor", "1.0.0", "", 1);
+    let proposal = packages.begin(&first.head).unwrap();
+    assert!(!proposal.is_known);
+    assert_eq!(proposal.previous, None);
+    assert_eq!(proposal.content_length, first.content.len() as u64);
+    assert_eq!(packages.commit(first.key), refused(Refusal::Content));
+    packages.receive(&first.content).unwrap();
+    assert_eq!(
+        packages.commit(key(2).public()),
+        refused(Refusal::Publisher)
+    );
+    packages.commit(first.key).unwrap();
+
+    let second = sample("editor", "1.1.0", "", 1);
+    let proposal = packages.begin(&second.head).unwrap();
+    assert!(proposal.is_known);
+    assert_eq!(proposal.previous, Version::parse("1.0.0"));
+    assert_eq!(
+        packages.begin(&second.head).err(),
+        refused(Refusal::Order).err()
+    );
+    packages.cancel().unwrap();
+    install(&mut packages, &second).unwrap();
+    assert_eq!(packages.installed()[0].key, Some(second.key));
+
+    let tree = memory.tree();
+    let paths: Vec<_> = tree.keys().map(String::as_str).collect();
+    let expected = [
+        ".editori",
+        "editor",
+        "editor/a",
+        "editor/a/b",
+        "editor/a/b/testo",
+        "editor/a/vuoto",
+        "editor/applicazione.firma",
+        "editor/applicazione.txt",
+        "editor/programma",
+        "editor/vuoto",
+    ];
+    assert_eq!(paths, expected);
+    assert_eq!(
+        tree["editor/programma"],
+        Some(b"programma editor 1.1.0".into())
+    );
+
+    packages.uninstall("editor").unwrap();
+    assert_eq!(packages.uninstall("editor"), refused(Refusal::NotFound));
+    assert_eq!(memory.tree().len(), 1);
+}
+
+#[test]
+fn rules_protect_what_is_installed() {
+    let memory = Memory::default();
+    let mut packages = Packages::open(memory.clone(), SYSTEM).unwrap();
+    let library = sample("dizionari", "1.2.0", "", 1);
+    let editor = sample("editor", "1.0.0", "richiede = dizionari 1.1.0\n", 1);
+    let missing = refused(Refusal::Missing("dizionari".into()));
+    assert_eq!(install(&mut packages, &editor), missing);
+    install(&mut packages, &library).unwrap();
+    install(&mut packages, &editor).unwrap();
+
+    for (name, version, more, signer, refusal) in [
+        (
+            "editor",
+            "0.9.0",
+            "",
+            1,
+            Refusal::Older(Version::parse("1.0.0").unwrap()),
+        ),
+        ("editor", "2.0.0", "", 2, Refusal::Publisher),
+        (
+            "editor",
+            "2.0.0",
+            "sistema = 0.5.1\n",
+            1,
+            Refusal::System(Version::parse("0.5.1").unwrap()),
+        ),
+        (
+            "editor",
+            "2.0.0",
+            "richiede = dizionari 1.3.0\n",
+            1,
+            Refusal::Missing("dizionari".into()),
+        ),
+        (
+            "dizionari",
+            "2.0.0",
+            "",
+            1,
+            Refusal::Needed("editor".into()),
+        ),
+    ] {
+        let sample = sample(name, version, more, signer);
+        assert_eq!(install(&mut packages, &sample), refused(refusal));
+    }
+    let needed = refused(Refusal::Needed("editor".into()));
+    assert_eq!(packages.uninstall("dizionari"), needed);
+
+    // Un altro editore non prende il posto di un'applicazione rimossa, nemmeno dopo un riavvio.
+    packages.uninstall("editor").unwrap();
+    packages.uninstall("dizionari").unwrap();
+    let mut packages = Packages::open(memory, SYSTEM).unwrap();
+    let other = sample("editor", "1.0.0", "", 2);
+    assert_eq!(install(&mut packages, &other), refused(Refusal::Publisher));
+}
+
+#[test]
+fn altered_content_is_abandoned() {
+    let memory = Memory::default();
+    let mut packages = Packages::open(memory.clone(), SYSTEM).unwrap();
+    let mut altered = sample("editor", "1.0.0", "", 1);
+    *altered.content.last_mut().unwrap() ^= 1;
+    assert_eq!(install(&mut packages, &altered), refused(Refusal::Content));
+    let mut long = sample("editor", "1.0.0", "", 1);
+    long.content.push(0);
+    assert_eq!(install(&mut packages, &long), refused(Refusal::Content));
+    assert_eq!(packages.commit(long.key), refused(Refusal::Order));
+    assert!(memory.tree().is_empty());
+    let mut head = sample("editor", "1.0.0", "", 1).head;
+    head[60] ^= 1;
+    assert!(matches!(
+        packages.begin(&head),
+        Err(Error::Refused(Refusal::Package(_)))
+    ));
+}
+
+/// Applicazioni senza un pacchetto: funzionano, ma non hanno un editore.
+#[test]
+fn folders_are_read_even_without_a_seal() {
+    let manifest = |name: &str| {
+        let text = format!("identificativo = {name}\nnome = X\nversione = 1.0.0\neditore = Y\n");
+        Some(text.into_bytes())
+    };
+    let tree = [
+        ("a", None),
+        ("a/applicazione.txt", manifest("a")),
+        ("b", None),
+        ("b/applicazione.txt", manifest("altra")),
+        ("c", None),
+        ("d.txt", Some(vec![0])),
+    ];
+    let tree = tree.map(|(path, content)| (path.to_owned(), content));
+    let mut packages = Packages::open(Memory::with(tree.into()), SYSTEM).unwrap();
+    assert_eq!(versions(&packages), [("a".into(), "1.0.0".into())]);
+    assert_eq!(packages.installed()[0].key, None);
+    let sample = sample("a", "1.0.0", "", 1);
+    install(&mut packages, &sample).unwrap();
+    assert_eq!(packages.installed()[0].key, Some(sample.key));
+}
+
+/// Esegue `action` su `tree` e restituisce tutti gli stati che un'interruzione può lasciare.
+fn interruptions(tree: &Tree, action: impl FnOnce(Memory)) -> Vec<Tree> {
+    let memory = Memory::with(tree.clone());
+    memory.0.borrow_mut().history = Some(vec![tree.clone()]);
+    action(memory.clone());
+    let mut state = memory.0.borrow_mut();
+    state.history.take().unwrap()
+}
+
+#[test]
+fn an_interruption_never_leaves_half_an_application() {
+    let memory = Memory::default();
+    let mut packages = Packages::open(memory.clone(), SYSTEM).unwrap();
+    install(&mut packages, &sample("editor", "1.0.0", "", 1)).unwrap();
+    let old = memory.tree();
+    let update = sample("editor", "2.0.0", "", 1);
+    install(&mut packages, &update).unwrap();
+    let new = memory.tree();
+    packages.uninstall("editor").unwrap();
+    let removed = memory.tree();
+
+    let check = |before: &Tree, after: &Tree, action: &dyn Fn(&mut Packages<Memory>)| {
+        let states = interruptions(before, |memory| {
+            action(&mut Packages::open(memory, SYSTEM).unwrap());
+        });
+        assert_eq!(states.last(), Some(after));
+        let mut results = [0, 0];
+        for state in states {
+            // Anche il completamento può essere interrotto, in ogni punto.
+            let recoveries = interruptions(&state, |memory| {
+                Packages::open(memory, SYSTEM).unwrap();
+            });
+            for state in recoveries {
+                let memory = Memory::with(state);
+                Packages::open(memory.clone(), SYSTEM).unwrap();
+                let tree = memory.tree();
+                assert!(&tree == before || &tree == after, "{:?}", tree.keys());
+                results[usize::from(&tree == after)] += 1;
+            }
+        }
+        assert!(results.iter().all(|count| *count > 0), "{results:?}");
+    };
+    check(&old, &new, &|packages| install(packages, &update).unwrap());
+    check(&new, &removed, &|packages| {
+        packages.uninstall("editor").unwrap()
+    });
+    check(&removed, &new, &|packages| {
+        install(packages, &update).unwrap()
+    });
+    for name in [NEW, OLD, SWAP] {
+        assert!(!new.contains_key(name));
+    }
+}

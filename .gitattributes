@@ -1,0 +1,5 @@
+*.wav binary
+# File originali del pacchetto dei suoni: nessuna conversione delle righe.
+docs/audio/suoni/** -text
+assets/audio/SHA256SUMS text eol=lf
+assets/audio/catalogo.txt text eol=lf

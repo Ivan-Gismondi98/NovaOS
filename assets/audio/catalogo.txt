@@ -1,0 +1,54 @@
+# Suoni di sistema di NOVA OS: identificatore = file profilo
+#
+# L'identificatore non cambia mai, anche se cambia il suono. Il profilo è il più ridotto che attiva il
+# suono: "minimal" lo attiva anche in Standard e Completo, "standard" anche in Completo.
+# Nomi degli eventi e scelte iniziali: docs/audio/suoni/NOVA_SOUND_CATALOG.csv
+
+alimentazione.avvio = boot/NOVA_Awakening.wav standard
+alimentazione.spegnimento = shutdown/NOVA_Farewell.wav standard
+
+sessione.accesso = system/session/NOVA_Login.wav completo
+sessione.uscita = system/session/NOVA_Logout.wav completo
+sessione.blocco = system/session/NOVA_Lock.wav standard
+sessione.sblocco = system/session/NOVA_Unlock.wav standard
+sessione.sospensione = system/session/NOVA_Sleep.wav completo
+sessione.risveglio = system/session/NOVA_Wake.wav completo
+
+notifiche.ordinaria = system/notifications/NOVA_Chime.wav standard
+notifiche.avviso = system/notifications/NOVA_Warning.wav minimal
+notifiche.errore = system/notifications/NOVA_Alert.wav minimal
+notifiche.completata = system/notifications/NOVA_Complete.wav completo
+notifiche.fallita = system/notifications/NOVA_Failure.wav completo
+notifiche.conferma = system/notifications/NOVA_Confirm.wav completo
+
+rete.persa = system/network/NOVA_Network_Lost.wav standard
+rete.ripristinata = system/network/NOVA_Network_Restored.wav completo
+
+dispositivi.usb-collegato = system/devices/NOVA_Connect.wav standard
+dispositivi.usb-rimosso = system/devices/NOVA_Disconnect.wav standard
+dispositivi.non-riconosciuto = system/devices/NOVA_Device_Error.wav standard
+dispositivi.bluetooth-collegato = system/devices/NOVA_Bluetooth_Connect.wav completo
+dispositivi.bluetooth-scollegato = system/devices/NOVA_Bluetooth_Disconnect.wav completo
+dispositivi.alimentatore-collegato = system/devices/NOVA_Power_Connect.wav completo
+dispositivi.alimentatore-scollegato = system/devices/NOVA_Power_Disconnect.wav completo
+
+batteria.scarica = system/battery/NOVA_Battery_Low.wav minimal
+batteria.critica = system/battery/NOVA_Battery_Critical.wav minimal
+batteria.carica = system/battery/NOVA_Battery_Full.wav completo
+
+file.nel-cestino = system/files/NOVA_Recycle.wav standard
+file.cestino-svuotato = system/files/NOVA_Empty_Recycle.wav completo
+file.backup-completato = system/files/NOVA_Backup_Complete.wav completo
+file.backup-fallito = system/files/NOVA_Backup_Failed.wav minimal
+
+aggiornamenti.disponibile = system/updates/NOVA_Update_Available.wav completo
+aggiornamenti.completato = system/updates/NOVA_Evolution.wav standard
+aggiornamenti.fallito = system/updates/NOVA_Update_Failed.wav minimal
+
+interfaccia.finestra-aperta = interface/NOVA_Window_Open.wav completo
+interfaccia.finestra-chiusa = interface/NOVA_Window_Close.wav completo
+interfaccia.finestra-massimizzata = interface/NOVA_Window_Maximize.wav completo
+interfaccia.finestra-minimizzata = interface/NOVA_Window_Minimize.wav completo
+interfaccia.menu-aperto = interface/NOVA_Menu_Open.wav completo
+interfaccia.volume = interface/NOVA_Volume_Change.wav completo
+interfaccia.schermata = interface/NOVA_Screenshot.wav completo

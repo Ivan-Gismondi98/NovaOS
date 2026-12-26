@@ -12,16 +12,17 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 
 | Area | Stato |
 |---|---|
-| Specifica (REV17) | Redatta; diverse decisioni sono ancora aperte |
+| Specifica (REV19) | Redatta; diverse decisioni sono ancora aperte |
 | Ambiente di sviluppo | Guida Windows/WSL2, script e toolchain fissata |
 | Controlli automatici | CI con formattazione, clippy e test |
 | QEMU | Il firmware OVMF avvia, tramite Limine, un kernel minimo |
 | Kernel | Gestisce eccezioni, memoria, interrupt, timer e più processori; esegue thread e programmi isolati, anche con più thread, che si scambiano messaggi. Dopo l'avvio affida tutto al [programma iniziale](docs/services/avvio-del-sistema.md) |
 | Grafica | Logo, token, icone e mockup statici approvati; nessun codice |
-| Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo generatore di numeri casuali, disco, scheda di rete e scheda audio virtuali. Le applicazioni riproducono suoni e, con il permesso, usano rete e microfono. Nessun hardware fisico |
+| Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo generatore di numeri casuali, disco, scheda di rete, scheda audio, scheda grafica, tastiera, mouse e schermo tattile virtuali. Le applicazioni riproducono suoni e, con il permesso, usano rete e microfono. Nessun hardware fisico |
 | File | Servizio isolato su partizioni ext4, con permessi per cartella |
 | Programmi | La libreria standard di Rust funziona con file, thread, processi e rete. Primo programma di terze parti: `hexyl`. All'avvio ne parte uno solo, letto dal disco |
-| Desktop, applicazioni | Non iniziati |
+| Applicazioni | Pacchetti firmati, che si possono creare e controllare ma non ancora installare |
+| Desktop | Non iniziato |
 
 Una funzione viene indicata come implementata solo quando esistono codice reale, test pertinenti e una verifica documentata.
 
@@ -67,7 +68,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 
 | Documento | Contenuto |
 |---|---|
-| [Specifica REV17](NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md) | Riferimento vincolante del progetto |
+| [Specifica REV19](NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV19.md) | Riferimento vincolante del progetto |
 | [Ambiente Windows/WSL2](docs/development/ambiente-windows-wsl.md) | Preparazione del computer di sviluppo |
 | [Build e test](docs/development/build-e-test.md) | Comandi disponibili |
 | [Protocollo di avvio](docs/boot/protocollo-di-avvio.md) | Dati consegnati dal loader al kernel |
@@ -84,7 +85,10 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Dischi](docs/drivers/dischi.md) | Protocollo dei dischi e driver del disco virtuale |
 | [Schede di rete](docs/drivers/schede-di-rete.md) | Scambio di pacchetti e driver della scheda virtuale |
 | [Schede audio](docs/drivers/schede-audio.md) | Riproduzione, registrazione e driver della scheda virtuale |
+| [Tastiere, mouse e schermi tattili](docs/drivers/input.md) | Eventi, istanti e driver dei dispositivi virtuali |
+| [Schermi](docs/drivers/schermi.md) | Immagini, puntatore e driver della scheda grafica virtuale |
 | [Servizio audio](docs/audio/servizio-audio.md) | Suoni di più programmi, volumi e microfono |
+| [Suoni di sistema](docs/audio/suoni-di-sistema.md) | File, catalogo e tappe; nessun evento ancora collegato |
 | [Finestre](docs/display/finestre.md) | Protocollo dei programmi, regole delle finestre e dell'input |
 | [Protocolli di rete](docs/network/protocolli.md) | TCP/IP: funzioni, regole e limiti |
 | [Servizio di rete](docs/network/servizio-di-rete.md) | Connessioni dei programmi, isolamento e riavvio |
@@ -96,6 +100,8 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Registro delle operazioni](docs/services/registro-delle-operazioni.md) | Operazioni importanti per la sicurezza, conservate sul computer |
 | [Identità](docs/services/identita.md) | Utenti, password, sessioni e cartelle personali |
 | [Permessi](docs/services/permessi.md) | Profili, scelte degli utenti e applicazioni isolate |
+| [Pacchetti](docs/apps/pacchetti.md) | Applicazioni firmate: formato, installazione e strumenti |
+| [Gestore delle applicazioni](docs/apps/gestore-delle-applicazioni.md) | Avvio, controllo della firma e fine delle applicazioni |
 | [Segreti](docs/services/segreti.md) | Credenziali cifrate con la password dell'utente |
 | [Libreria standard](docs/development/libreria-standard.md) | Programmi Rust ordinari: funzioni disponibili e mancanti |
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |

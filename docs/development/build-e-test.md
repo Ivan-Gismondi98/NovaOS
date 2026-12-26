@@ -17,7 +17,10 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `drivers/nova-block-client`: accesso ai dischi per i programmi;
 - `drivers/nova-ethernet`, `drivers/nova-ethernet-port` e `drivers/nova-ethernet-driver`: [schede di rete](../drivers/schede-di-rete.md);
 - `drivers/nova-sound`, `drivers/nova-sound-port` e `drivers/nova-sound-driver`: [schede audio](../drivers/schede-audio.md);
+- `drivers/nova-input`, `drivers/nova-evdev`, `drivers/nova-input-client` e `drivers/nova-input-driver`: [tastiere, mouse e schermi tattili](../drivers/input.md);
+- `drivers/nova-screen`, `drivers/nova-screen-client`, `drivers/nova-screen-server`, `drivers/nova-screen-driver` e `drivers/nova-boot-screen-driver`: [schermi](../drivers/schermi.md);
 - `audio/nova-audio-protocol`, `audio/nova-audio-core`, `audio/nova-audio-client` e `audio/nova-audio-service`: [servizio audio](../audio/servizio-audio.md);
+- `audio/nova-system-sounds`: [suoni di sistema](../audio/suoni-di-sistema.md);
 - `display/nova-display-protocol`: [protocollo delle finestre](../display/finestre.md);
 - `network/nova-net-stack` e `network/nova-net-simulator`: [protocolli di rete](../network/protocolli.md) e rete simulata per le prove;
 - `network/nova-net-protocol`, `network/nova-net-client` e `network/nova-network-service`: [servizio di rete](../network/servizio-di-rete.md);
@@ -26,7 +29,8 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `userland/nova-test-program`: programma che tenta di violare l'isolamento;
 - `userland/nova-std-test`: programma di prova della [libreria standard](libreria-standard.md);
 - `userland/nova-session`: sessione provvisoria, letta dal disco;
-- `userland/nova-identity-test` e `userland/nova-permissions-test`: accesso, sessioni e applicazione di prova;
+- `userland/nova-identity-test`, `userland/nova-permissions-test` e `userland/nova-packages-test`: accesso, sessioni e applicazione di prova;
+- `applications/`: manifesto, formato, servizio e client dei [pacchetti](../apps/pacchetti.md), e [gestore delle applicazioni](../apps/gestore-delle-applicazioni.md);
 - `userland/nova-launcher`: avvio delle applicazioni isolate;
 - `services/nova-system`: [programma iniziale](../services/avvio-del-sistema.md);
 - `services/nova-service-manager`: gestore dei servizi;
@@ -51,7 +55,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | mtools | verificato con 4.0.43 (Ubuntu 24.04) | `cargo nova image`, `run`, `scenarios` |
-| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `sistema`, `identita`, `permessi`, `std` e `grafica` |
+| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `std` e `grafica` |
 | curl, tar, gzip, sha256sum | quelli di Ubuntu 24.04 | download e verifica di Limine |
 
 Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del repository scarica la versione di Rust corretta, con rustfmt, clippy, i target del kernel e di UEFI e i sorgenti della libreria standard usati da rust-analyzer.
@@ -136,11 +140,16 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `disco` | Settori letti, scritti e conservati da un disco virtuale, anche con errori e in sola lettura. Al termine se ne controlla il contenuto |
 | `rete` | Pacchetti scambiati con un router simulato da QEMU, anche in eccesso e con client difettosi; indirizzo automatico e connessioni TCP, dirette e tramite il servizio di rete, che viene interrotto e sostituito. Senza contatti con la rete del computer |
 | `audio` | Suono riprodotto e registrato per intero con due [schede audio](../drivers/schede-audio.md) virtuali, che usano file al posto di quelle del computer; [servizio audio](../audio/servizio-audio.md) con più programmi, volumi e permessi |
+| `schermo` | Immagini, zone e puntatore su due [schermi](../drivers/schermi.md) virtuali, riletti punto per punto mentre la macchina è accesa |
+| `input` | [Tastiera, mouse, tavoletta e schermo tattile](../drivers/input.md) virtuali, azionati da `cargo nova` mentre la macchina è accesa |
+| `schermo-avvio` | Le stesse immagini sullo schermo lasciato dal firmware, per le schede senza un driver proprio |
 | `file` | File e cartelle di un disco creato da Linux, con permessi, interruzioni e disco che scompare. Al termine li controlla Linux |
 | `volumi` | [Gestore dei volumi](../storage/volumi.md): partizioni aperte, chiuse, perse e ritrovate |
 | `sistema` | [Sistema completo](../services/avvio-del-sistema.md) con i servizi dichiarati sul disco e il [registro delle operazioni](../services/registro-delle-operazioni.md), che riparte dopo ogni interruzione |
 | `identita` | [Utenti](../services/identita.md): accessi riusciti e rifiutati, sessioni, cartelle personali e amministrazione |
 | `permessi` | [Applicazioni isolate](../services/permessi.md) con i soli permessi scelti dall'utente, e [segreti](../services/segreti.md) |
+| `pacchetti` | [Applicazioni installate](../apps/pacchetti.md), aggiornate e rimosse da un amministratore |
+| `applicazioni` | [Applicazioni firmate](../apps/gestore-delle-applicazioni.md) avviate e fermate per conto della scrivania |
 | `grafica` | Interfaccia disegnata nei tre temi dal [prototipo](../../graphics/README.md): ogni schermata deve coincidere con quella di Linux e resta in `target/nova/nova-grafica/` |
 | `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati |
 | `processori` | Quattro processori usano insieme heap, pagine e dati condivisi |

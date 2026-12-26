@@ -3,12 +3,17 @@
 #![forbid(unsafe_code)]
 
 mod cargo;
+mod check;
 mod cli;
 mod disk;
 mod image;
+mod input;
 mod limine;
 mod network;
+mod package;
+mod qmp;
 mod scenario;
+mod screen;
 mod sound;
 mod std_library;
 mod vm;
@@ -44,6 +49,8 @@ fn main() -> ExitCode {
         Command::Run(options) => run(&options),
         Command::Scenarios(options) => scenario::run_all(&options),
         Command::Vm(options) => vm::run(&options),
+        Command::Key(path) => package::create_key(&path),
+        Command::Package(options) => package::create(&options),
     };
 
     match result {

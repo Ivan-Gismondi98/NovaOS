@@ -50,6 +50,12 @@ pub(crate) enum Devices {
     Network,
     /// Due schede audio, anch'esse controllate: la prima scrive il suono in un file, la seconda lo legge.
     Sound,
+    /// Una scheda grafica con due schermi, il secondo scollegato, controllati da questo programma.
+    Screens,
+    /// Tastiera, mouse, tavoletta e schermo tattile, usati da questo programma.
+    Inputs,
+    /// Una scheda grafica senza un driver proprio, con lo schermo preparato dal firmware.
+    FirmwareScreen,
     /// Un disco con una partizione ext4, anch'esso controllato.
     Volume,
     /// Come [`Self::Volume`], usato tramite il gestore dei volumi.
@@ -60,6 +66,10 @@ pub(crate) enum Devices {
     Identity,
     /// Come [`Self::Identity`], con una sessione che avvia applicazioni isolate e una scheda di rete.
     Permissions,
+    /// Come [`Self::Identity`], con pacchetti da installare.
+    Packages,
+    /// Come [`Self::Identity`], con la vera sessione, una scrivania di prova e applicazioni installate.
+    Applications,
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
     Programs,
     /// Come [`Self::Programs`], con sfondi e icone.
@@ -69,7 +79,10 @@ pub(crate) enum Devices {
 impl Devices {
     /// Vero se il sistema completo parte dal suo programma iniziale.
     pub(crate) fn has_system(self) -> bool {
-        matches!(self, Self::System | Self::Identity | Self::Permissions)
+        matches!(
+            self,
+            Self::System | Self::Identity | Self::Permissions | Self::Packages | Self::Applications
+        )
     }
 }
 
@@ -794,6 +807,67 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "schermo",
+        description: "immagini e puntatore su due schermi virtuali, riletti punto per punto",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Screens,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Prima immagine mostrata",
+            "Immagine 4K mostrata",
+            "Zona aggiornata",
+            "Puntatore mostrato",
+            "Secondo schermo mostrato",
+            "Schermi lasciati",
+            "Driver dello schermo sostituito",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "input",
+        description: "tastiera, mouse, tavoletta e schermo tattile virtuali",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Inputs,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Tasti ricevuti: 105",
+            "Istanti provati",
+            "Perdita segnalata",
+            "Tastiera provata",
+            "Mouse provato",
+            "Tavoletta provata",
+            "Schermo tattile provato",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "schermo-avvio",
+        description: "immagini sullo schermo lasciato dal firmware, senza un driver della scheda",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::FirmwareScreen,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Schermata di avvio mostrata",
+            "Schermo del firmware aggiornato",
+            "Driver dello schermo del firmware sostituito",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "file",
         description: "file e cartelle di una partizione, con permessi per ogni programma",
         program: Program::Kernel,
@@ -909,6 +983,53 @@ pub(crate) const ALL: &[Scenario] = &[
             "Seconda sessione provata",
             "Terza sessione provata",
             "Permessi provati",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "pacchetti",
+        description: "applicazioni installate, aggiornate e rimosse da pacchetti firmati",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Packages,
+        // Serve il generatore di numeri casuali del processore.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Modifiche senza autorizzazione rifiutate",
+            "Applicazione installata avviata: 1.0.0",
+            "Pacchetti installati",
+            "Pacchetti alterati o di altri rifiutati",
+            "Applicazione installata avviata: 2.0.0",
+            "Applicazione aggiornata",
+            "Applicazione rimossa",
+            "Nessun altro accesso",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "applicazioni",
+        description: "applicazioni firmate avviate e fermate dal loro gestore",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Applications,
+        // Serve il generatore di numeri casuali del processore.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Applicazione avviata: finire",
+            "Applicazione finita da sola",
+            "Applicazioni alterate rifiutate",
+            "Applicazione avviata: attendere",
+            "Applicazione fermata",
+            "Scrivania terminata: exit code: 0",
+            "Nessun altro accesso",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

@@ -1,0 +1,15 @@
+[package]
+name = "nova-package-protocol"
+description = "Protocollo del servizio dei pacchetti"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-app-manifest = { path = "../nova-app-manifest" }
+nova-package = { path = "../nova-package" }
+
+[lints]
+workspace = true

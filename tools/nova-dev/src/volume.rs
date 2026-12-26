@@ -6,10 +6,11 @@ use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use nova_package::SecretKey;
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 
 use crate::std_library::copy_directory;
-use crate::{Error, cargo, disk, image};
+use crate::{Error, cargo, disk, image, package};
 
 const MIB: u64 = 1 << 20;
 const DISK: u64 = 72 * MIB;
@@ -115,6 +116,10 @@ pub(crate) fn create_permissions(
     let application = content_path(directory).join("programmi/applicazioni/editor");
     fs::create_dir_all(&application)?;
     let manifest = "# Applicazione di prova\n\
+                    identificativo = editor\n\
+                    nome = Editor\n\
+                    versione = 1.0.0\n\
+                    editore = NOVA OS\n\
                     permesso = documenti: Aprire i tuoi file\n\
                     permesso = modifica-documenti: Salvare i tuoi file\n\
                     permesso = rete: Controllare gli aggiornamenti\n\
@@ -128,11 +133,104 @@ pub(crate) fn create_permissions(
         find(programs, "prova-permessi")?,
         application.join("programma"),
     )?;
+    package::seal(&application, &SecretKey::new(&[1; 32]))?;
     // Il primo utente trova un file che nessuna password può aprire.
     let secrets = content_path(directory).join("segreti");
     fs::create_dir_all(&secrets)?;
     fs::write(secrets.join("1000.txt"), "nova-segreti 1\nchiave 00\n")?;
     create_with_test(directory, programs, "prova-permessi")
+}
+
+/// Come [`create_identity`], con il programma che prova i pacchetti e quelli che installa.
+pub(crate) fn create_packages(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let program = find(programs, "prova-pacchetti")?;
+    let packages = content_path(directory).join("programmi/pacchetti");
+    fs::create_dir_all(&packages)?;
+    let owner = SecretKey::new(&[1; 32]);
+    let stranger = SecretKey::new(&[2; 32]);
+    let create = |file: &str, name: &str, version: &str, key, rest: &str| -> Result<_, Error> {
+        let folder = directory.join("pacchetti").join(file);
+        fs::create_dir_all(folder.join("risorse/immagini"))?;
+        let manifest = format!(
+            "identificativo = {name}\nnome = {name}\nversione = {version}\neditore = Prova\n{rest}"
+        );
+        fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+        if name == "editor" {
+            fs::copy(program, folder.join(nova_app_manifest::PROGRAM))?;
+            // Uno solo supera la memoria con cui arriva un pacchetto: gli altri rallenterebbero la prova.
+            let length = if version == "1.0.0" { 3 << 20 } else { 10_000 };
+            let large: Vec<u8> = (0..length).map(|index| (index % 251) as u8).collect();
+            fs::write(folder.join("risorse/immagini/grande"), large)?;
+            fs::write(folder.join("risorse/vuoto"), "")?;
+        } else {
+            fs::write(folder.join(nova_app_manifest::PROGRAM), "nessuno")?;
+        }
+        let output = packages.join(format!("{file}.nova"));
+        package::write(&folder, key, &output)?;
+        Ok(output)
+    };
+    let needs = "richiede = motore 1.0.0\n";
+    create("motore-1", "motore", "1.0.0", &owner, "")?;
+    create("editor-1", "editor", "1.0.0", &owner, needs)?;
+    create("editor-2", "editor", "2.0.0", &owner, needs)?;
+    create("editor-estraneo", "editor", "3.0.0", &stranger, needs)?;
+    let altered = create("editor-alterato", "editor", "2.1.0", &owner, needs)?;
+    let mut content = fs::read(&altered)?;
+    *content.last_mut().ok_or("pacchetto vuoto")? ^= 1;
+    fs::write(&altered, content)?;
+    create_with_test(directory, programs, "prova-pacchetti")
+}
+
+/// Come [`create_identity`], con la sessione del sistema, una scrivania di prova e applicazioni già
+/// installate.
+pub(crate) fn create_applications(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+) -> Result<(), Error> {
+    let test = find(programs, "prova-pacchetti")?;
+    for (name, version, task, rest) in [
+        ("motore", "1.4.0", "servire", ""),
+        (
+            "breve",
+            "1.0.0",
+            "finire",
+            "richiede = motore 1.2.0\npermesso = documenti: Aprire i tuoi file\n",
+        ),
+        ("lunga", "1.0.0", "attendere", ""),
+        ("alterata", "1.0.0", "finire", ""),
+        ("non-firmata", "1.0.0", "finire", ""),
+        ("incompleta", "1.0.0", "finire", "richiede = motore 2.0.0\n"),
+    ] {
+        let folder = content_path(directory)
+            .join("programmi/applicazioni")
+            .join(name);
+        fs::create_dir_all(folder.join("risorse"))?;
+        let manifest = format!(
+            "identificativo = {name}\nnome = {name}\nversione = {version}\neditore = Prova\n{rest}"
+        );
+        fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+        fs::write(folder.join("risorse/compito"), task)?;
+        let program = folder.join(nova_app_manifest::PROGRAM);
+        fs::copy(test, &program)?;
+        if name != "non-firmata" {
+            package::seal(&folder, &SecretKey::new(&[1; 32]))?;
+        }
+        if name == "alterata" {
+            let mut content = fs::read(&program)?;
+            *content.last_mut().ok_or("programma vuoto")? ^= 1;
+            fs::write(&program, content)?;
+        }
+    }
+    add_services(directory)?;
+    let session = find(programs, "sessione")?;
+    create(
+        directory,
+        &[
+            ("accesso", test.clone()),
+            ("scrivania", test.clone()),
+            ("sessione", session.clone()),
+        ],
+    )
 }
 
 fn create_with_test(
@@ -163,6 +261,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         ("identita", "services/nova-identity"),
         ("permessi", "services/nova-permission-engine"),
         ("segreti", "services/nova-secrets-service"),
+        ("pacchetti", "applications/nova-package-service"),
         ("rete", "network/nova-network-service"),
         ("audio", "audio/nova-audio-service"),
     ] {
@@ -176,7 +275,9 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         let program = root.join("target/x86_64-unknown-none/debug").join(binary);
         copy_program(&program, &service.join("programma"))?;
     }
-    fs::create_dir_all(content.join("utenti"))?;
+    for folder in ["utenti", "programmi/applicazioni"] {
+        fs::create_dir_all(content.join(folder))?;
+    }
     Ok(())
 }
 
@@ -424,6 +525,56 @@ pub(crate) fn check_permissions(directory: &Path) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+/// Come [`check`], per le applicazioni installate e il registro delle operazioni.
+pub(crate) fn check_packages(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let folder = "/programmi/applicazioni";
+    expect_file(&volume, &format!("{folder}/motore/programma"), b"nessuno")?;
+    let owner = SecretKey::new(&[1; 32]).public();
+    let publishers = format!("editor {owner}\nmotore {owner}\n");
+    expect_file(
+        &volume,
+        &format!("{folder}/.editori"),
+        publishers.as_bytes(),
+    )?;
+    for path in ["editor", ".nuova", ".vecchia"] {
+        expect_file(&volume, &format!("{folder}/{path}/applicazione.txt"), b"")?;
+    }
+    expect_file(&volume, &format!("{folder}/.scambio"), b"")?;
+    let operations = read_operations(&volume)?;
+    let found: Vec<&str> = operations
+        .iter()
+        .filter_map(|operation| operation.strip_prefix("pacchetti "))
+        .collect();
+    let expected = [
+        "amministrazione sconosciuto vietata",
+        "amministrazione mario riuscita",
+        "amministrazione sconosciuto vietata",
+        "amministrazione mario riuscita",
+        "amministrazione sconosciuto vietata",
+        "applicazione-installata motore riuscita",
+        "applicazione-installata editor riuscita",
+        "editore-diverso editor vietata",
+        "applicazione-installata editor vietata",
+        "applicazione-installata editor riuscita",
+        "applicazione-rimossa motore fallita",
+        "applicazione-rimossa editor riuscita",
+        "applicazione-rimossa sconosciuto fallita",
+        "editore-diverso editor vietata",
+    ];
+    if found != expected {
+        return Err(format!("operazioni inattese: {found:#?}").into());
+    }
+    Ok(())
+}
+
+/// Come [`check`], per le scelte fatte tramite il gestore delle applicazioni.
+pub(crate) fn check_applications(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let choices = b"nova-permessi 1\n1000 standard breve documenti consenti\n";
+    expect_file(&volume, "/permessi/scelte.txt", choices)
 }
 
 /// Confronta senza tenere conto dell'ordine.

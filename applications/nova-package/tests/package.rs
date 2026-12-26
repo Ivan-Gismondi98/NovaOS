@@ -1,0 +1,102 @@
+//! Creazione e controllo di pacchetti interi.
+
+use nova_package::{
+    Error, File, Fingerprint, MAGIC, PREFIX, Package, PublicKey, SecretKey, build, head_length,
+};
+
+const MANIFEST: &str = "identificativo = editor\nnome = Editor\nversione = 1.0.0\neditore = Anna\n";
+
+fn file(path: &str, content: &[u8]) -> File {
+    let mut fingerprint = Fingerprint::default();
+    fingerprint.update(content);
+    File {
+        path: path.into(),
+        length: content.len() as u64,
+        fingerprint: fingerprint.finish(),
+    }
+}
+
+#[expect(clippy::unwrap_used, reason = "funzione delle prove")]
+fn head() -> Vec<u8> {
+    let mut files = [file("programma", b"codice"), file("aiuto/it.txt", b"")];
+    build(MANIFEST, &mut files, &SecretKey::new(&[1; 32])).unwrap()
+}
+
+#[test]
+fn a_package_is_read_as_it_was_written() {
+    let head = head();
+    let length = head_length(head.first_chunk().unwrap()).unwrap();
+    assert_eq!(length, head.len());
+    let package = Package::parse(&head).unwrap();
+    assert_eq!(package.key, SecretKey::new(&[1; 32]).public());
+    assert_eq!(
+        PublicKey::parse(&package.key.to_string()),
+        Some(package.key)
+    );
+    assert_eq!(PublicKey::parse(&"0".repeat(63)), None);
+    assert_eq!(PublicKey::parse(&"0G".repeat(32)), None);
+    assert_eq!(package.manifest_text, MANIFEST);
+    assert_eq!(package.manifest.name, "editor");
+    let files = [file("aiuto/it.txt", b""), file("programma", b"codice")];
+    assert_eq!(package.files, files);
+    assert_eq!(package.content_length(), 6);
+}
+
+#[test]
+fn fingerprints_are_sha_256() {
+    // Esempio "abc" dello standard FIPS 180-4.
+    let fingerprint = file("a", b"abc").fingerprint;
+    assert_eq!(fingerprint[..4], [0xba, 0x78, 0x16, 0xbf]);
+    assert_eq!(fingerprint[28..], [0xf2, 0x00, 0x15, 0xad]);
+}
+
+#[test]
+fn every_altered_bit_is_noticed() {
+    let head = head();
+    for bit in 0..head.len() * 8 {
+        let mut altered = head.clone();
+        altered[bit / 8] ^= 1 << (bit % 8);
+        assert!(Package::parse(&altered).is_err(), "bit {bit}");
+    }
+    for length in 0..head.len() {
+        assert!(Package::parse(&head[..length]).is_err(), "{length} byte");
+    }
+    assert_eq!(
+        Package::parse(&[&head[..], &[0]].concat()),
+        Err(Error::Length)
+    );
+}
+
+#[test]
+fn another_key_cannot_sign_in_place_of_the_first() {
+    let mut head = head();
+    let other = SecretKey::new(&[2; 32]);
+    head[PREFIX..PREFIX + 32].copy_from_slice(&other.public().0);
+    assert_eq!(Package::parse(&head), Err(Error::Signature));
+    // Punto di ordine piccolo: con un controllo meno severo varrebbe per firme di chiunque.
+    head[PREFIX..PREFIX + 32].fill(0);
+    assert_eq!(Package::parse(&head), Err(Error::Signature));
+}
+
+#[test]
+fn sizes_are_limited_before_the_signature() {
+    let mut prefix = [0; PREFIX];
+    assert_eq!(head_length(&prefix), Err(Error::Format));
+    prefix[..8].copy_from_slice(&MAGIC);
+    assert_eq!(head_length(&prefix), Ok(16 + 32 + 64));
+    prefix[12..].fill(0xff);
+    assert_eq!(head_length(&prefix), Err(Error::Length));
+    prefix[7] = 2;
+    assert_eq!(head_length(&prefix), Err(Error::Format));
+}
+
+#[test]
+fn a_signed_package_can_still_be_wrong() {
+    let key = SecretKey::new(&[1; 32]);
+    assert!(matches!(
+        build("nome = Editor", &mut [], &key),
+        Err(Error::Manifest(_))
+    ));
+    let mut files = [file("../accesso", b"")];
+    assert_eq!(build(MANIFEST, &mut files, &key), Err(Error::Files));
+}

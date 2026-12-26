@@ -12,7 +12,7 @@ use core::time::Duration;
 use nova_abi::{
     Call, CallError, DEFAULT_STACK_PAGES, FOREVER, MAX_DATA, MAX_HANDLES, MAX_LOG,
     MAX_SHARED_MEMORY, MAX_STACK_PAGES, MAX_WAIT, MESSAGE_VERSION, MessageHeader, Outcome,
-    Priority, Rights, START_VERSION, StartHeader, THREAD_VERSION, ThreadHeader, encode,
+    Priority, Rights, START_VERSION, ScreenMode, StartHeader, THREAD_VERSION, ThreadHeader, encode,
 };
 use nova_elf::Program;
 use nova_hal::{PAGE_SIZE, SystemCall};
@@ -112,6 +112,12 @@ pub(super) fn handle(call: SystemCall) -> u64 {
             process.check_writable(third, 8)?;
             let (address, length) = process.control(first)?.map_region(&process.space, second)?;
             process.write(third, &length.to_le_bytes())?;
+            Ok(address)
+        }
+        Call::MapScreen => {
+            process.check_writable(second, ScreenMode::LENGTH)?;
+            let (address, mode) = process.control(first)?.map_screen(&process.space)?;
+            process.write(second, &mode.encode())?;
             Ok(address)
         }
         Call::ConnectInterrupt => {

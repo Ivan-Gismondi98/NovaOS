@@ -17,7 +17,13 @@ Comandi:
   run        Crea l'immagine, la avvia in QEMU e controlla il risultato
   scenarios  Esegue tutti gli scenari, in parallelo
   vm         Verifica che QEMU avvii il firmware UEFI (OVMF), senza immagine
+  key        Crea la chiave con cui firmare i pacchetti
+  package    Crea il pacchetto firmato di un'applicazione
   help       Mostra questo aiuto
+
+Uso di key e package:
+  cargo nova key <file>
+  cargo nova package <cartella> --key <file> --output <file.nova>
 
 Opzione di image e run:
   --scenario <nome>    Scenario da usare, predefinito avvio
@@ -58,6 +64,17 @@ pub(crate) enum Command {
     Run(RunOptions),
     Scenarios(VmOptions),
     Vm(VmOptions),
+    /// File in cui scrivere una nuova chiave.
+    Key(PathBuf),
+    Package(PackageOptions),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct PackageOptions {
+    /// Cartella dell'applicazione, con il manifesto.
+    pub(crate) folder: PathBuf,
+    pub(crate) key: PathBuf,
+    pub(crate) output: PathBuf,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -90,6 +107,8 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         Some("run") => return parse_options(Kind::Run, args),
         Some("scenarios") => return parse_options(Kind::Scenarios, args),
         Some("vm") => return parse_options(Kind::Vm, args),
+        Some("key") => Command::Key(args.next().ok_or("manca il file della chiave")?.into()),
+        Some("package") => return parse_package(args),
         _ => return Err(format!("comando sconosciuto: {}", name.display())),
     };
 
@@ -146,6 +165,28 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
         Kind::Scenarios => Command::Scenarios(vm),
         Kind::Vm => Command::Vm(vm),
     })
+}
+
+fn parse_package(mut args: impl Iterator<Item = OsString>) -> Result<Command, String> {
+    let folder = args.next().ok_or("manca la cartella dell'applicazione")?;
+    let mut key = None;
+    let mut output = None;
+    while let Some(option) = args.next() {
+        let target = match option.to_str() {
+            Some("--key") => &mut key,
+            Some("--output") => &mut output,
+            _ => return Err(format!("opzione sconosciuta: {}", option.display())),
+        };
+        let value = args
+            .next()
+            .ok_or_else(|| format!("manca il valore di {}", option.display()))?;
+        *target = Some(value.into());
+    }
+    Ok(Command::Package(PackageOptions {
+        folder: folder.into(),
+        key: key.ok_or("manca --key")?,
+        output: output.ok_or("manca --output")?,
+    }))
 }
 
 fn parse_scenario(value: &OsString) -> Result<&'static Scenario, String> {
@@ -242,6 +283,22 @@ mod tests {
     }
 
     #[test]
+    fn parses_packages() {
+        assert_eq!(
+            parse_text(&["key", "firma"]),
+            Ok(Command::Key("firma".into()))
+        );
+        assert_eq!(
+            parse_text(&["package", "editor", "--output", "e.nova", "--key", "firma"]),
+            Ok(Command::Package(PackageOptions {
+                folder: "editor".into(),
+                key: "firma".into(),
+                output: "e.nova".into(),
+            }))
+        );
+    }
+
+    #[test]
     fn rejects_invalid_input() {
         for args in [
             &[][..],
@@ -258,6 +315,11 @@ mod tests {
             &["vm", "--timeout", "0"],
             &["vm", "--timeout", "-1"],
             &["vm", "--timeout", "presto"],
+            &["key"],
+            &["key", "uno", "due"],
+            &["package", "editor", "--key", "firma"],
+            &["package", "editor", "--output", "e.nova"],
+            &["package", "editor", "--key"],
         ] {
             assert!(parse_text(args).is_err(), "{args:?}");
         }

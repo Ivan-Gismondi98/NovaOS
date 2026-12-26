@@ -1,15 +1,26 @@
 [workspace]
 resolver = "3"
 members = [
+    "applications/nova-app-client",
+    "applications/nova-app-manager",
+    "applications/nova-app-manifest",
+    "applications/nova-app-protocol",
+    "applications/nova-package",
+    "applications/nova-package-client",
+    "applications/nova-package-protocol",
+    "applications/nova-package-service",
+    "applications/nova-packages",
     "audio/nova-audio-client",
     "audio/nova-audio-core",
     "audio/nova-audio-protocol",
     "audio/nova-audio-service",
+    "audio/nova-system-sounds",
     "boot/nova-boot-protocol",
     "boot/nova-uefi-app",
     "display/nova-display-protocol",
     "drivers/nova-block",
     "drivers/nova-block-client",
+    "drivers/nova-boot-screen-driver",
     "drivers/nova-device-manager",
     "drivers/nova-disk-driver",
     "drivers/nova-driver",
@@ -17,7 +28,15 @@ members = [
     "drivers/nova-ethernet",
     "drivers/nova-ethernet-driver",
     "drivers/nova-ethernet-port",
+    "drivers/nova-evdev",
+    "drivers/nova-input",
+    "drivers/nova-input-client",
+    "drivers/nova-input-driver",
     "drivers/nova-random-driver",
+    "drivers/nova-screen",
+    "drivers/nova-screen-client",
+    "drivers/nova-screen-driver",
+    "drivers/nova-screen-server",
     "drivers/nova-sound",
     "drivers/nova-sound-driver",
     "drivers/nova-sound-port",
@@ -70,6 +89,7 @@ members = [
     "tools/nova-dev",
     "userland/nova-identity-test",
     "userland/nova-launcher",
+    "userland/nova-packages-test",
     "userland/nova-permissions-test",
     "userland/nova-program",
     "userland/nova-rt",
@@ -107,6 +127,12 @@ todo = "warn"
 opt-level = 3
 
 [profile.dev.package.blake2]
+opt-level = 3
+
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+
+[profile.dev.package.sha2]
 opt-level = 3
 
 [profile.dev.package.chacha20]
