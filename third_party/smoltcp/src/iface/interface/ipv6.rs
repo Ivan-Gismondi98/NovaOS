@@ -530,6 +530,7 @@ impl InterfaceInner {
                 lladdr: _,
                 mtu: _,
                 prefix_info,
+                name_servers,
             } if self.slaac_enabled => {
                 if ip_repr.src_addr.is_link_local()
                     && (ip_repr.dst_addr == IPV6_LINK_LOCAL_ALL_NODES
@@ -540,6 +541,7 @@ impl InterfaceInner {
                         &ip_repr.src_addr,
                         router_lifetime,
                         prefix_info,
+                        name_servers,
                         self.now,
                     )
                 }
@@ -633,6 +635,12 @@ impl Interface {
         #[cfg(any(feature = "medium-ethernet", feature = "medium-ieee802154"))]
         self.inner.neighbor_cache.flush();
         self.inner.slaac.restart(deadline);
+    }
+
+    /// Name servers announced by the routers and still valid. They may be link-local addresses.
+    #[cfg(feature = "proto-ipv6-slaac")]
+    pub fn slaac_name_servers(&self, timestamp: Instant) -> impl Iterator<Item = Ipv6Address> + '_ {
+        self.inner.slaac.name_servers(timestamp)
     }
 
     /// Synchronize the slaac address and router state with the interface state.

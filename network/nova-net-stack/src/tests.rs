@@ -13,8 +13,8 @@ use core::time::Duration;
 
 use nova_ethernet::{Address, MAX_PACKET};
 use nova_net_simulator::{
-    ADDRESSES, ADDRESSES_V6, ALIAS, LEASE, MANY, MISSING, ONLY_V6, ROUTER_V6, Router as Simulated,
-    SILENT, SILENT_V6,
+    ADDRESSES, ADDRESSES_V6, ALIAS, LEASE, LOCAL_V6, MANY, MISSING, ONLY_V6, ROUTER_V6,
+    Router as Simulated, SILENT, SILENT_V6,
 };
 use smoltcp::wire::{
     Icmpv6Packet, IpAddress, IpProtocol, Ipv4Packet, Ipv6Packet, TcpPacket, UdpPacket,
@@ -1158,4 +1158,75 @@ fn local_devices_are_recognized() {
     let own_v6 = stack.addresses_v6().next().unwrap();
     assert!(!stack.is_local(own.into()) && !stack.is_local(own_v6.into()));
     assert!(!is_local(&network, "203.0.114.1"));
+}
+
+#[test]
+fn names_work_with_ipv6_alone() {
+    let mut network = Network::without_addresses(1);
+    network.router.inner.has_v4 = false;
+    network.run_until("indirizzo IPv6", |network| {
+        let stack = &network.computers[0].stack;
+        stack.addresses_v6().next().is_some()
+    });
+    assert_eq!(network.computers[0].stack.configuration(), None);
+    assert_eq!(network.resolve(ONLY_V6), Ok(vec![ROUTER_V6.into()]));
+    let connection = network.connect(ECHO_V6);
+    network.echo(&connection, 1000);
+
+    // Un servizio può essere raggiungibile solo sul cavo. Quelli impossibili non prendono il suo posto.
+    let time = Duration::from_secs(100);
+    let own = network.computers[0].stack.addresses_v6().next().unwrap();
+    let mut own_local = LOCAL_V6.octets();
+    own_local[8..].copy_from_slice(&identifier(0));
+    let everyone = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1);
+    network.router.inner.name_servers = vec![ROUTER_V6];
+    network.router.inner.advertise(ROUTER_V6, Duration::ZERO);
+    network.run(Duration::from_millis(5));
+    network.router.inner.name_servers = vec![
+        Ipv6Addr::UNSPECIFIED,
+        Ipv6Addr::LOCALHOST,
+        everyone,
+        LOCAL_V6,
+        own,
+        own_local.into(),
+    ];
+    network.router.inner.advertise(ROUTER_V6, time);
+    network.run(Duration::from_millis(5));
+    let stack = &network.computers[0].stack;
+    assert_eq!(stack.name_servers(), [IpAddr::V6(LOCAL_V6)]);
+    assert_eq!(network.resolve(ONLY_V6), Ok(vec![ROUTER_V6.into()]));
+
+    // Vale per il tempo indicato, anche se l'indirizzo dura di più.
+    network.router.inner.name_servers.clear();
+    network.router.inner.advertise(ROUTER_V6, 3 * time);
+    network.run(time + Duration::from_secs(1));
+    assert!(network.computers[0].stack.name_servers().is_empty());
+    assert_eq!(network.resolve(ONLY_V6), Err(Refusal::NotFound));
+    let stack = &network.computers[0].stack;
+    assert!(stack.addresses_v6().next().is_some());
+}
+
+#[test]
+fn ipv4_name_servers_come_first() {
+    let mut network = Network::new(1);
+    network.run(Duration::from_millis(10));
+    let stack = &network.computers[0].stack;
+    assert_eq!(
+        stack.name_servers(),
+        [IpAddr::V4(ROUTER), IpAddr::V6(ROUTER_V6)]
+    );
+    // Se IPv4 scade resta l'altro.
+    network.router.inner.has_v4 = false;
+    for _ in 0..=LEASE / 60 {
+        // Quello IPv6 si ripete.
+        network
+            .router
+            .inner
+            .advertise(ROUTER_V6, Duration::from_secs(100));
+        network.run(Duration::from_secs(60));
+    }
+    let stack = &network.computers[0].stack;
+    assert_eq!(stack.configuration(), None);
+    assert_eq!(stack.name_servers(), [IpAddr::V6(ROUTER_V6)]);
+    assert_eq!(network.resolve(ONLY_V6), Ok(vec![ROUTER_V6.into()]));
 }

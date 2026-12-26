@@ -3,11 +3,13 @@ use heapless::{LinearMap, Vec};
 
 use crate::config::{IFACE_MAX_PREFIX_COUNT, IFACE_MAX_ROUTE_COUNT};
 use crate::time::{Duration, Instant};
-use crate::wire::NdiscPrefixInfoFlags;
 use crate::wire::{Ipv6Address, Ipv6Cidr, NdiscPrefixInformation, ipv6::AddressExt};
+use crate::wire::{NdiscPrefixInfoFlags, NdiscRecursiveDns};
 
 const MAX_RTR_SOLICITATIONS: u8 = 3;
 const RTR_SOLICITATION_INTERVAL: Duration = Duration::from_secs(4);
+/// Name servers kept. More would be of little use.
+const MAX_NAME_SERVERS: usize = 3;
 const IPV6_DEFAULT: Ipv6Cidr = Ipv6Cidr::new(Ipv6Address::UNSPECIFIED, 0);
 
 /// Router solicitation state machine
@@ -84,6 +86,8 @@ pub struct Slaac {
     prefix: LinearMap<Ipv6Cidr, PrefixInfo, IFACE_MAX_PREFIX_COUNT>,
     /// Set of routes received.
     routes: Vec<Route, IFACE_MAX_ROUTE_COUNT>,
+    /// Name servers received, and until when they are valid.
+    name_servers: Vec<(Ipv6Address, Instant), MAX_NAME_SERVERS>,
     /// Router discovery phase.
     phase: Phase,
     /// Signal for address and route updates.
@@ -99,6 +103,7 @@ impl Slaac {
         Self {
             prefix: LinearMap::new(),
             routes: Vec::new(),
+            name_servers: Vec::new(),
             phase: Phase::Start,
             sync_required: false,
             retry_rs_at: Instant::from_millis(0),
@@ -114,6 +119,9 @@ impl Slaac {
         }
         for route in self.routes.iter_mut() {
             route.valid_until = route.valid_until.min(deadline);
+        }
+        for (_, valid_until) in self.name_servers.iter_mut() {
+            *valid_until = (*valid_until).min(deadline);
         }
         self.phase = Phase::Start;
         self.retry_rs_at = Instant::from_millis(0);
@@ -200,18 +208,47 @@ impl Slaac {
         }
     }
 
+    /// Name servers still valid.
+    pub(super) fn name_servers(&self, now: Instant) -> impl Iterator<Item = Ipv6Address> + '_ {
+        let servers = self.name_servers.iter();
+        let servers = servers.filter(move |(_, valid_until)| *valid_until > now);
+        servers.map(|(address, _)| *address)
+    }
+
+    fn process_name_servers(&mut self, servers: NdiscRecursiveDns<'_>, now: Instant) {
+        self.name_servers
+            .retain(|(_, valid_until)| *valid_until > now);
+        for address in servers.addresses() {
+            if !address.x_is_unicast() || address.is_loopback() {
+                continue;
+            }
+            let valid_until = now + servers.lifetime;
+            let mut known = self.name_servers.iter_mut();
+            if let Some(known) = known.find(|(known, _)| *known == address) {
+                // Zero withdraws it.
+                known.1 = valid_until;
+            } else if servers.lifetime > Duration::ZERO {
+                let _ = self.name_servers.push((address, valid_until));
+            }
+        }
+    }
+
     /// Process a router advertisement's information.
     pub(super) fn process_advertisement(
         &mut self,
         source: &Ipv6Address,
         router_lifetime: Duration,              // default route lifetime
         prefix: Option<NdiscPrefixInformation>, // prefix info
+        name_servers: Option<NdiscRecursiveDns<'_>>,
         now: Instant,
     ) {
         if let Some(prefix) = prefix
             && prefix.is_valid_prefix_info()
         {
             self.process_prefix(prefix, now)
+        }
+        if let Some(name_servers) = name_servers {
+            self.process_name_servers(name_servers, now);
         }
 
         if router_lifetime > Duration::ZERO {
@@ -313,7 +350,12 @@ impl Slaac {
                         None
                     }
                 });
-                prefix_at.chain(routes_at).min()
+                let servers_at = self
+                    .name_servers
+                    .iter()
+                    .map(|(_, valid_until)| *valid_until);
+                let servers_at = servers_at.filter(|valid_until| *valid_until > now);
+                prefix_at.chain(routes_at).chain(servers_at).min()
             }
         }
     }
@@ -391,7 +433,7 @@ mod test {
         assert!(!slaac.has_ra_update());
 
         // Unsolicited advertisement
-        slaac.process_advertisement(&SOURCE, VALID, Some(PREFIX), now);
+        slaac.process_advertisement(&SOURCE, VALID, Some(PREFIX), None, now);
         assert_eq!(slaac.phase, Phase::Start);
         assert!(slaac.has_ra_update());
 
@@ -400,8 +442,8 @@ mod test {
         assert_eq!(slaac.phase, Phase::Discovering);
 
         // Solicited advertisement
-        slaac.process_advertisement(&SOURCE, VALID, Some(PREFIX), now);
-        slaac.process_advertisement(&SOURCE, VALID, Some(PREFIX), now);
+        slaac.process_advertisement(&SOURCE, VALID, Some(PREFIX), None, now);
+        slaac.process_advertisement(&SOURCE, VALID, Some(PREFIX), None, now);
         assert_eq!(slaac.phase, Phase::Maintaining);
         let poll_at = slaac.poll_at(now).unwrap();
         assert_eq!(poll_at, now + VALID);
@@ -464,7 +506,7 @@ mod test {
         let mut slaac = Slaac::new();
         let now = Instant::from_millis(1);
         slaac.rs_sent(now);
-        slaac.process_advertisement(&SOURCE, VALID, Some(PREFIX), now);
+        slaac.process_advertisement(&SOURCE, VALID, Some(PREFIX), None, now);
 
         let now = Instant::from_secs(300);
 
@@ -482,7 +524,7 @@ mod test {
         expire_prefix.valid_lifetime = Duration::ZERO;
 
         // Invalidate the prefix, but not the route
-        slaac.process_advertisement(&SOURCE, VALID, Some(expire_prefix), now);
+        slaac.process_advertisement(&SOURCE, VALID, Some(expire_prefix), None, now);
 
         assert!(slaac.sync_required(now));
         for (_prefix, info) in slaac.prefix() {
@@ -497,7 +539,7 @@ mod test {
 
         assert!(!slaac.sync_required(now));
         // Invalidate also the route
-        slaac.process_advertisement(&SOURCE, Duration::ZERO, Some(expire_prefix), now);
+        slaac.process_advertisement(&SOURCE, Duration::ZERO, Some(expire_prefix), None, now);
         assert!(slaac.sync_required(now));
         for route in slaac.routes() {
             assert!(!route.is_valid(now));

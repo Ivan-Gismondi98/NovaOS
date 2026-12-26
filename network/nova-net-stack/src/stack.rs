@@ -48,6 +48,8 @@ const OWN: IpCidr = IpCidr::Ipv4(Ipv4Cidr::new(Ipv4Addr::LOCALHOST, 8));
 const MAX_SOCKETS: usize = 128;
 /// Nomi in corso di traduzione.
 const MAX_QUERIES: usize = 16;
+/// Servizi dei nomi, quanti ne prevede `smoltcp` con le funzioni scelte in `Cargo.toml`.
+const MAX_NAME_SERVERS: usize = 4;
 /// Ogni nome ha indirizzi di due tipi, chiesti insieme. Arrivati i primi, gli altri si attendono solo fino
 /// a questo tempo dall'inizio: alcuni traduttori non rispondono mai. È poco meno di un secondo, quando
 /// le domande senza risposta si ripetono.
@@ -120,6 +122,8 @@ pub struct Stack {
     dhcp: SocketHandle,
     dns: SocketHandle,
     queries: usize,
+    /// Servizi dei nomi in uso, sia IPv4 sia IPv6.
+    name_servers: Vec<IpAddress>,
     configuration: Option<Configuration>,
     /// Dopo [`Self::restart`], quando rinunciare alla configurazione precedente se nessuno la conferma.
     unconfirmed: Option<Duration>,
@@ -187,6 +191,7 @@ impl Stack {
             dhcp,
             dns,
             queries: 0,
+            name_servers: Vec::new(),
             configuration: None,
             unconfirmed: None,
             closing: Vec::new(),
@@ -233,6 +238,7 @@ impl Stack {
         }
         self.find_stuck(link.has_room());
         self.update_configuration();
+        self.update_name_servers();
         let sockets = &mut self.sockets;
         self.closing.retain(|(handle, _)| {
             let open = sockets.get::<tcp::Socket<'_>>(*handle).is_open();
@@ -401,12 +407,6 @@ impl Stack {
             return;
         }
         self.configuration = configuration;
-        let servers = configuration.iter().flat_map(|new| new.name_servers);
-        let servers: Vec<_> = servers.flatten().map(IpAddress::Ipv4).collect();
-        // Senza servizi le traduzioni in corso finiscono con un errore.
-        self.sockets
-            .get_mut::<dns::Socket<'_>>(self.dns)
-            .update_servers(&servers);
         self.interface.update_ip_addrs(|addresses| {
             addresses.retain(|address| matches!(address, IpCidr::Ipv6(_)));
             if let Some(new) = configuration {
@@ -423,6 +423,36 @@ impl Stack {
             // Il posto manca solo se nella rete ci sono otto router IPv6.
             let _ = routes.add_default_ipv4_route(router);
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn name_servers(&self) -> Vec<IpAddr> {
+        let servers = self.name_servers.iter();
+        servers.map(|server| IpAddr::from(*server)).collect()
+    }
+
+    /// Prima i servizi IPv4: quelli IPv6 servono soprattutto alle reti che hanno solo quelli.
+    fn update_name_servers(&mut self) {
+        let v4 = self.configuration.iter().flat_map(|new| new.name_servers);
+        let v4 = v4.flatten().map(IpAddress::Ipv4);
+        let v6 = self.interface.slaac_name_servers(instant(self.now));
+        // Un router può indicare il proprio indirizzo sul cavo. Gli altri servono a poco senza un indirizzo
+        // con cui raggiungerli, e il computer stesso non traduce nomi.
+        let v6 = v6.filter(|server| {
+            let own = self.interface.ip_addrs();
+            let is_usable = server.is_unicast_link_local() || self.can_reach((*server).into());
+            is_usable && own.iter().all(|own| own.address() != (*server).into())
+        });
+        let mut servers: Vec<_> = v4.chain(v6.map(IpAddress::Ipv6)).collect();
+        servers.truncate(MAX_NAME_SERVERS);
+        if servers == self.name_servers {
+            return;
+        }
+        // Senza servizi le traduzioni in corso finiscono con un errore.
+        self.sockets
+            .get_mut::<dns::Socket<'_>>(self.dns)
+            .update_servers(&servers);
+        self.name_servers = servers;
     }
 
     #[cfg(test)]
