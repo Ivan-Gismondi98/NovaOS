@@ -59,6 +59,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | File e permessi | Servizio isolato; ogni canale vale per una cartella, con diritti di lettura e scrittura. Approvata per delega, da rivedere | [0019](0019-servizio-dei-file.md) |
 | Thread dei programmi | Stack creati e protetti dal kernel, attese sul valore in memoria, fino a 32 per processo. Approvata per delega, da rivedere | [0020](0020-thread-dei-programmi.md) |
 | Flussi, programmi da file e data | Oggetto dedicato ai byte, copia del programma nel kernel, data letta dal loader. Approvata per delega, da rivedere | [0021](0021-flussi-programmi-e-data.md) |
+| Libreria standard | `std` di Rust con modifiche circoscritte, legate alla versione della toolchain (S-01). Approvata per delega, da rivedere | [0022](0022-libreria-standard.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata per delega, da rivedere | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
@@ -142,3 +143,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0019](0019-servizio-dei-file.md) | Servizio dei file e permessi | Approvata per delega, da rivedere |
 | [0020](0020-thread-dei-programmi.md) | Thread dei programmi | Approvata per delega, da rivedere |
 | [0021](0021-flussi-programmi-e-data.md) | Flussi di byte, programmi da un file e data | Approvata per delega, da rivedere |
+| [0022](0022-libreria-standard.md) | Libreria standard di Rust | Approvata per delega, da rivedere |

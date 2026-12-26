@@ -31,7 +31,9 @@ members = [
     "storage/nova-storage",
     "storage/nova-vfs",
     "tools/nova-dev",
+    "userland/nova-program",
     "userland/nova-rt",
+    "userland/nova-std-test",
     "userland/nova-test-program",
 ]
 exclude = ["third_party"]

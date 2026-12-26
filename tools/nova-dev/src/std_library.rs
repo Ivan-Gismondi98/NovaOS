@@ -1,0 +1,222 @@
+//! Libreria standard di Rust per i programmi di NOVA OS.
+//!
+//! Parte dai sorgenti distribuiti con la toolchain, vi applica `third_party/rust-std` e compila il
+//! risultato in `target/nova/std`. Rust non distribuisce questa libreria già pronta per il nostro
+//! sistema: finché è così servono funzioni riservate del compilatore, attivate solo qui.
+
+use std::fs;
+use std::hash::{DefaultHasher, Hasher};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use crate::{Error, cargo, image};
+
+const TARGET: &str = "x86_64-unknown-nova";
+/// Programmi che la usano: nome del pacchetto e del file sul disco di prova.
+const PROGRAMS: [(&str, &str); 1] = [("nova-std-test", "prova")];
+
+/// Compila la libreria, se qualcosa è cambiato, e i programmi. Ne restituisce nomi e percorsi.
+pub(crate) fn programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()?;
+    let sysroot = library(&root)?;
+    let output = root.join("target/nova/programmi");
+    let mut command = cargo_for_nova(&root);
+    command
+        .current_dir(&root)
+        .args(["build", "--release", "--locked", "--target", TARGET])
+        .arg("--target-dir")
+        .arg(&output);
+    for (package, _) in PROGRAMS {
+        command.args(["--package", package]);
+    }
+    // Un elenco vuoto di funzioni ammesse tiene i programmi sul Rust stabile.
+    let flags = [
+        "-Zunstable-options".into(),
+        "-Zallow-features=".into(),
+        format!("--sysroot={}", sysroot.display()),
+        format!("-Clink-arg=-T{}/userland/nova-rt/x86_64.ld", root.display()),
+        "-Cstrip=symbols".into(),
+    ];
+    // Riguardano solo i programmi, non ciò che Cargo esegue durante la compilazione.
+    let name = format!(
+        "CARGO_TARGET_{}_RUSTFLAGS",
+        TARGET.to_uppercase().replace('-', "_")
+    );
+    image::execute(command.env(name, flags.join(" ")))?;
+    let directory = output.join(TARGET).join("release");
+    Ok(PROGRAMS
+        .map(|(package, name)| (name, directory.join(package)))
+        .into())
+}
+
+fn cargo_for_nova(root: &Path) -> Command {
+    let mut command = cargo::command();
+    command
+        .env("RUSTC_BOOTSTRAP", "1")
+        .env("RUST_TARGET_PATH", root.join("userland"))
+        // Avrebbero la precedenza sulle opzioni indicate qui.
+        .env_remove("RUSTFLAGS")
+        .env_remove("CARGO_ENCODED_RUSTFLAGS");
+    command
+}
+
+/// Cartella da indicare al compilatore con `--sysroot`.
+fn library(root: &Path) -> Result<PathBuf, Error> {
+    let output = root.join("target/nova/std");
+    let source = output.join("library");
+    prepare(root, &output, &source)?;
+
+    let messages = cargo_for_nova(root)
+        .current_dir(&source)
+        .args(["build", "--release", "--offline", "--quiet"])
+        .args(["--manifest-path", "sysroot/Cargo.toml"])
+        .args([
+            "--no-default-features",
+            "--features",
+            "compiler-builtins-mem",
+        ])
+        .args([
+            "--target",
+            TARGET,
+            "--message-format",
+            "json-render-diagnostics",
+        ])
+        .arg("--target-dir")
+        .arg(output.join("build"))
+        // Come nella compilazione ufficiale: rende riservato ciò che non è dichiarato stabile.
+        .env(
+            "RUSTFLAGS",
+            "-Zforce-unstable-if-unmarked -Zunstable-options",
+        )
+        // Gli avvisi riguardano il codice di Rust, non il nostro.
+        .env("CARGO_BUILD_WARNINGS", "allow")
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|error| format!("impossibile avviare cargo: {error}"))?;
+    if !messages.status.success() {
+        return Err(format!("libreria standard non compilata ({})", messages.status).into());
+    }
+    assemble(&output, &rlibs(&String::from_utf8(messages.stdout)?))
+}
+
+/// Crea la copia modificata dei sorgenti, se manca o se è cambiato ciò da cui deriva.
+fn prepare(root: &Path, output: &Path, source: &Path) -> Result<(), Error> {
+    let changes = root.join("third_party/rust-std");
+    let rustc = |argument: &str| -> Result<String, Error> {
+        let output = Command::new("rustc").arg(argument).output()?;
+        Ok(String::from_utf8(output.stdout)?)
+    };
+    let mut hasher = DefaultHasher::new();
+    hasher.write(rustc("-vV")?.as_bytes());
+    hash_directory(&changes, &mut hasher)?;
+    let expected = format!("{:016x}", hasher.finish());
+    let stamp = output.join("versione");
+    if fs::read_to_string(&stamp).is_ok_and(|actual| actual == expected) {
+        return Ok(());
+    }
+
+    eprintln!("Preparo i sorgenti della libreria standard");
+    if output.exists() {
+        fs::remove_dir_all(output)?;
+    }
+    let sysroot = rustc("--print=sysroot")?;
+    let original = Path::new(sysroot.trim()).join("lib/rustlib/src/rust/library");
+    if !original.is_dir() {
+        return Err("mancano i sorgenti di Rust: `rustup component add rust-src`".into());
+    }
+    copy_directory(&original, source)?;
+    image::execute(
+        Command::new("git")
+            .current_dir(source)
+            // Senza questo limite Git userebbe il repository del progetto e ignorerebbe i file.
+            .env("GIT_CEILING_DIRECTORIES", output)
+            .args(["apply", "--whitespace=nowarn"])
+            .arg(changes.join("nova.patch")),
+    )?;
+    copy_directory(&changes.join("files"), source)?;
+    fs::write(stamp, expected)?;
+    Ok(())
+}
+
+/// Percorsi delle librerie nei messaggi di Cargo, che sono in formato JSON.
+fn rlibs(messages: &str) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = messages
+        .lines()
+        .filter(|line| line.contains(r#""reason":"compiler-artifact""#))
+        .flat_map(|line| line.split('"'))
+        .filter(|text| text.ends_with(".rlib"))
+        .map(PathBuf::from)
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+/// Riunisce le librerie nella disposizione attesa dal compilatore. Il nome della cartella dipende dal
+/// contenuto, così i programmi si ricompilano quando la libreria cambia.
+fn assemble(output: &Path, libraries: &[PathBuf]) -> Result<PathBuf, Error> {
+    if libraries.is_empty() {
+        return Err("Cargo non ha indicato le librerie compilate".into());
+    }
+    let mut hasher = DefaultHasher::new();
+    for library in libraries {
+        hasher.write(&fs::read(library)?);
+    }
+    let sysroot = output.join(format!("sysroot-{:016x}", hasher.finish()));
+    let complete = sysroot.join("completa");
+    if complete.is_file() {
+        return Ok(sysroot);
+    }
+    let directory = sysroot.join("lib/rustlib").join(TARGET).join("lib");
+    fs::create_dir_all(&directory)?;
+    for library in libraries {
+        let name = library.file_name().ok_or("libreria senza nome")?;
+        fs::copy(library, directory.join(name))?;
+    }
+    fs::write(complete, "")?;
+    Ok(sysroot)
+}
+
+fn copy_directory(from: &Path, to: &Path) -> Result<(), Error> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_directory(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+fn hash_directory(directory: &Path, hasher: &mut DefaultHasher) -> Result<(), Error> {
+    let mut entries = fs::read_dir(directory)?.collect::<Result<Vec<_>, _>>()?;
+    entries.sort_by_key(fs::DirEntry::file_name);
+    for entry in entries {
+        hasher.write(entry.file_name().as_encoded_bytes());
+        if entry.file_type()?.is_dir() {
+            hash_directory(&entry.path(), hasher)?;
+        } else {
+            hasher.write(&fs::read(entry.path())?);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn libraries_are_found_in_cargo_messages() {
+        let messages = r#"{"reason":"compiler-artifact","filenames":["/a/libcore-1.rlib","/a/libcore-1.rmeta"]}
+{"reason":"build-script-executed","out_dir":"/a/x.rlib"}
+{"reason":"compiler-artifact","filenames":["/a/libcore-1.rlib"]}"#;
+        assert_eq!(rlibs(messages), [Path::new("/a/libcore-1.rlib")]);
+        assert!(rlibs("").is_empty());
+    }
+}

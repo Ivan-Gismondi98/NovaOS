@@ -13,6 +13,7 @@ test = false
 bench = false
 
 [dependencies]
+nova-program = { path = "../nova-program" }
 nova-rt = { path = "../nova-rt" }
 nova-block = { path = "../../drivers/nova-block" }
 nova-disk-driver = { path = "../../drivers/nova-disk-driver" }

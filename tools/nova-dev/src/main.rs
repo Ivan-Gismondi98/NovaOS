@@ -8,6 +8,7 @@ mod disk;
 mod image;
 mod limine;
 mod scenario;
+mod std_library;
 mod vm;
 mod volume;
 

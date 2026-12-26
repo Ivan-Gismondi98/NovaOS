@@ -13,6 +13,7 @@ mod drivers;
 mod files;
 mod ipc;
 mod pipes;
+mod programs;
 mod services;
 mod shared;
 mod threads;
@@ -118,6 +119,7 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::ManageDrivers => succeed(|| drivers::manage(handle)),
         Behavior::UseDisks => succeed(|| disks::use_disks(handle)),
         Behavior::UseFiles => succeed(|| files::use_files(handle)),
+        Behavior::UsePrograms => succeed(|| programs::use_programs(handle)),
         Behavior::UseThreads => succeed(threads::use_threads),
         Behavior::EndWithThreads => threads::end(argument),
         Behavior::UseStack => succeed(|| use_stack(argument)),

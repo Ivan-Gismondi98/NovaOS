@@ -1,4 +1,4 @@
-//! Disco dello scenario `file`: una partizione ext4 creata dagli strumenti di Linux, che al termine ne
+//! Disco degli scenari `file` e `std`: una partizione ext4 creata dagli strumenti di Linux, che al termine ne
 //! controllano anche il contenuto.
 
 use std::fs::{self, File};
@@ -22,6 +22,8 @@ const PATTERN: u8 = 0xa5;
 const FROM_LINUX: &str = "scritto da Linux\n";
 const FROM_NOVA: &str = "scritto da NOVA OS\n";
 const LARGE: usize = 3 << 20;
+/// Lo scrive userland/nova-std-test, `files.rs`.
+const FROM_STD: &str = "scritto con la libreria standard\n";
 
 fn large_content() -> Vec<u8> {
     (0..LARGE).map(|index| (index / 7 % 251) as u8).collect()
@@ -31,9 +33,15 @@ fn volume_path(directory: &Path) -> PathBuf {
     directory.join("volume.img")
 }
 
-pub(crate) fn create(directory: &Path) -> Result<(), Error> {
+/// `programs` indica nome e file dei programmi da aggiungere.
+pub(crate) fn create(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
     let content = directory.join("contenuto");
-    fs::create_dir_all(content.join("documenti"))?;
+    for folder in ["documenti", "dati", "programmi"] {
+        fs::create_dir_all(content.join(folder))?;
+    }
+    for (name, program) in programs {
+        fs::copy(program, content.join("programmi").join(name))?;
+    }
     fs::write(content.join("documenti/linux.txt"), FROM_LINUX)?;
     let volume = volume_path(directory);
     File::create(&volume)?.set_len(VOLUME.end - VOLUME.start)?;
@@ -65,6 +73,36 @@ pub(crate) fn create(directory: &Path) -> Result<(), Error> {
 
 /// Controlla la partizione con gli strumenti di Linux e tutto il resto del disco.
 pub(crate) fn check(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    for (path, expected) in [
+        ("/documenti/linux.txt", FROM_LINUX.as_bytes()),
+        ("/documenti/nova.txt", FROM_NOVA.as_bytes()),
+        ("/documenti/grande.bin", &large_content()),
+    ] {
+        expect_file(&volume, path, expected)?;
+    }
+    // Eliminato dalla prova.
+    expect_file(&volume, "/temporaneo", b"")
+}
+
+/// Come [`check`], per i file dei programmi.
+pub(crate) fn check_programs(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    expect_file(&volume, "/dati/std.txt", FROM_STD.as_bytes())?;
+    // Creati da programmi che non ne avevano il diritto, oppure eliminati.
+    for path in [
+        "/programmi/nuovo",
+        "/segreto",
+        "/dati/segreto",
+        "/dati/lavoro",
+    ] {
+        expect_file(&volume, path, b"")?;
+    }
+    Ok(())
+}
+
+/// Copia la partizione in un file, dopo aver controllato tutto il resto del disco.
+fn extract(directory: &Path) -> Result<PathBuf, Error> {
     let data = fs::read(disk::path(directory, 0))?;
     let neighbor = &data[NEIGHBOR.start as usize..NEIGHBOR.end as usize];
     if neighbor.iter().any(|byte| *byte != PATTERN) {
@@ -73,18 +111,13 @@ pub(crate) fn check(directory: &Path) -> Result<(), Error> {
     let volume = volume_path(directory);
     fs::write(&volume, &data[VOLUME.start as usize..VOLUME.end as usize])?;
     image::execute(Command::new("e2fsck").arg("-fn").arg(&volume))?;
-    for (path, expected) in [
-        ("/documenti/linux.txt", FROM_LINUX.as_bytes()),
-        ("/documenti/nova.txt", FROM_NOVA.as_bytes()),
-        ("/documenti/grande.bin", &large_content()),
-    ] {
-        if read_file(&volume, path)? != expected {
-            return Err(format!("contenuto inatteso in {path}").into());
-        }
-    }
-    // Eliminato dalla prova.
-    if !read_file(&volume, "/temporaneo")?.is_empty() {
-        return Err("il file eliminato esiste ancora".into());
+    Ok(volume)
+}
+
+/// Un file atteso vuoto può anche non esistere.
+fn expect_file(volume: &Path, path: &str, expected: &[u8]) -> Result<(), Error> {
+    if read_file(volume, path)? != expected {
+        return Err(format!("contenuto inatteso in {path}").into());
     }
     Ok(())
 }

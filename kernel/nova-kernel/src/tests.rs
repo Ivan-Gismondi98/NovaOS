@@ -89,7 +89,8 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "dispositivi" => check_devices(info),
         "driver" => check_drivers(info),
         "disco" => check_disks(info),
-        "file" => check_files(info),
+        "file" => check_files(info, Behavior::UseFiles),
+        "std" => check_files(info, Behavior::UsePrograms),
         "iommu" => {
             check_boundary(info);
             check_devices(info);
@@ -1230,9 +1231,9 @@ fn program_object(info: &BootInfo<'_>, name: &str) -> Object {
     Object::Program(Program::from_boot(module(info, name)))
 }
 
-/// Servizio dei file su una partizione. Al termine tools/nova-dev controlla il disco con gli strumenti
+/// Servizio dei file su una partizione, o programmi che vi si trovano. Al termine tools/nova-dev controlla il disco con gli strumenti
 /// di Linux.
-fn check_files(info: &BootInfo<'_>) {
+fn check_files(info: &BootInfo<'_>, behavior: Behavior) {
     let [disk] = disks();
     let [manager, driver, storage] =
         ["dispositivi", "driver-disco", "file"].map(|name| program_object(info, name));
@@ -1240,11 +1241,11 @@ fn check_files(info: &BootInfo<'_>) {
     send(&near, 0, &[], [manager, driver, storage, disk]);
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
-        pages: 16 * PROCESS_PAGES,
-        ..Setup::new(module(info, "programma"), Behavior::UseFiles, 0)
+        pages: 40 * PROCESS_PAGES,
+        ..Setup::new(module(info, "programma"), behavior, 0)
     }
     .start();
-    expect_success(&test, "file");
+    expect_success(&test, "servizio dei file");
     drop((near, test));
     expect_no_objects();
 }

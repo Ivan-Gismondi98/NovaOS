@@ -7,6 +7,7 @@
 
 use core::arch::asm;
 use core::fmt;
+#[cfg(not(feature = "rustc-dep-of-std"))]
 use core::panic::PanicInfo;
 use core::ptr::{self, NonNull};
 use core::time::Duration;
@@ -22,6 +23,7 @@ pub mod thread;
 pub use nova_abi::{Call, CallError, MAX_HANDLES, MAX_LOG, Rights};
 
 /// Codice di uscita dopo un panic, lo stesso dei programmi Rust su altri sistemi.
+#[cfg(not(feature = "rustc-dep-of-std"))]
 const PANIC_EXIT_CODE: u32 = 101;
 
 /// Chiama il kernel con valori qualsiasi. Le altre funzioni sono più comode e sicure.
@@ -139,6 +141,8 @@ pub unsafe fn unmap(start: NonNull<u8>, length: usize) -> Result<(), CallError> 
     unsafe { call(Call::Unmap as u64, arguments) }.map(drop)
 }
 
+// La libreria standard ha il proprio.
+#[cfg(not(feature = "rustc-dep-of-std"))]
 #[panic_handler]
 fn on_panic(info: &PanicInfo<'_>) -> ! {
     if let Some(location) = info.location() {
