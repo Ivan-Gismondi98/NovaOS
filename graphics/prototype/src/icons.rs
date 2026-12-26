@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use nova_renderer::Icons;
 use nova_theme::{Color, FolderColors};
 use resvg::usvg;
 use tiny_skia::{Pixmap, Transform};
@@ -91,6 +92,17 @@ impl IconStore {
             }
         }
         Ok(pixmap)
+    }
+}
+
+impl Icons for IconStore {
+    fn get(
+        &mut self,
+        name: &'static str,
+        size: u32,
+        color: Option<Color>,
+    ) -> Result<Vec<u8>, String> {
+        self.get(name, size, color).map(|icon| icon.data().to_vec())
     }
 }
 

@@ -498,6 +498,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-display-client"
+version = "0.0.0"
+dependencies = [
+ "nova-display-protocol",
+ "nova-rt",
+]
+
+[[package]]
 name = "nova-display-protocol"
 version = "0.0.0"
 
@@ -1073,7 +1081,9 @@ version = "0.0.0"
 dependencies = [
  "nova-audio-client",
  "nova-audit-log",
+ "nova-boot-screen-driver",
  "nova-disk-driver",
+ "nova-display-client",
  "nova-driver-manifest",
  "nova-ethernet-driver",
  "nova-identity-client",
@@ -1084,6 +1094,7 @@ dependencies = [
  "nova-permissions-client",
  "nova-program",
  "nova-rt",
+ "nova-screen-driver",
  "nova-secrets-client",
  "nova-service-declaration",
  "nova-sound-driver",
@@ -1094,6 +1105,10 @@ dependencies = [
 [[package]]
 name = "nova-system-sounds"
 version = "0.0.0"
+dependencies = [
+ "nova-audio-protocol",
+ "nova-sound",
+]
 
 [[package]]
 name = "nova-test-program"
@@ -1177,6 +1192,15 @@ dependencies = [
 [[package]]
 name = "nova-vtd"
 version = "0.0.0"
+
+[[package]]
+name = "nova-windows-test"
+version = "0.0.0"
+dependencies = [
+ "nova-display-client",
+ "nova-display-protocol",
+ "nova-rt",
+]
 
 [[package]]
 name = "poly1305"

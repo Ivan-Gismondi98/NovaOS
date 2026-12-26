@@ -13,13 +13,13 @@ use cosmic_text::{
 use nova_theme::{Color, Shadow, TextStyle};
 use nova_ui_core::{Command, Paint, Rect, Scene, TextMeasurer};
 use tiny_skia::{
-    BlendMode, FillRule, FilterQuality, GradientStop, LinearGradient, Mask, Path, PathBuilder,
-    Pattern, Pixmap, PixmapPaint, PixmapRef, Point, SpreadMode, Stroke, Transform,
+    BlendMode, FillRule, FilterQuality, GradientStop, LineCap, LinearGradient, Mask, Path,
+    PathBuilder, Pattern, Pixmap, PixmapPaint, PixmapRef, Point, SpreadMode, Stroke, Transform,
 };
 
-use crate::blur;
 use crate::engine::{Area, Engine, Target, Timing, icon_place};
 use crate::icons::IconStore;
+use nova_renderer::blur;
 
 /// cosmic-text applica solo l'asse del peso, quindi la larghezza 87,5% è già nel file.
 const FONT: &[u8] = include_bytes!("../assets/NotoSans-latin-87.ttf");
@@ -128,7 +128,12 @@ impl SkiaEngine {
             scale,
             None,
         );
-        let blurred = blur::image(&pixmap, shadow.blur * scale / 2.0);
+        let blurred = blur::image(
+            pixmap.data(),
+            pixmap.width(),
+            pixmap.height(),
+            shadow.blur * scale / 2.0,
+        );
         pixmap.data_mut().copy_from_slice(&blurred);
         let mut eraser = solid(Color::BLACK);
         eraser.blend_mode = BlendMode::DestinationOut;
@@ -354,11 +359,11 @@ impl Engine for SkiaEngine {
                     );
                 }
                 Command::Backdrop { rect, radius, blur } => {
-                    let Some(area) = Area::covering(*rect, scale, target.area()) else {
+                    let Some(area) = Area::covering(*rect, scale, target.memory().area()) else {
                         continue;
                     };
                     let started = Instant::now();
-                    let data = target.blurred(area, blur * scale);
+                    let data = target.memory().blurred(area, blur * scale);
                     timing.blur += started.elapsed();
                     let Area {
                         x,
@@ -441,6 +446,28 @@ impl Engine for SkiaEngine {
                         ..Stroke::default()
                     };
                     if let Some(path) = arc(rect.inset(width / 2.0), *share, scale) {
+                        let mut paint = solid(*color);
+                        paint.anti_alias = true;
+                        target
+                            .frame
+                            .stroke_path(&path, &paint, &stroke, place, clip);
+                    }
+                }
+                Command::Line {
+                    from,
+                    to,
+                    width,
+                    color,
+                } => {
+                    let mut path = PathBuilder::new();
+                    path.move_to(from.x * scale, from.y * scale);
+                    path.line_to(to.x * scale, to.y * scale);
+                    let stroke = Stroke {
+                        width: width * scale,
+                        line_cap: LineCap::Round,
+                        ..Stroke::default()
+                    };
+                    if let Some(path) = path.finish() {
                         let mut paint = solid(*color);
                         paint.anti_alias = true;
                         target

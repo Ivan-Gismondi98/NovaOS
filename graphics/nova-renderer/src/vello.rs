@@ -1,32 +1,76 @@
-//! Candidato A: vello_cpu per il disegno, parley per il testo.
+//! Forme disegnate con vello_cpu, testo disposto con parley.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::f64::consts::TAU;
-use std::rc::Rc;
-use std::sync::Arc;
-use std::time::Instant;
+use alloc::borrow::ToOwned;
+use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::cell::RefCell;
+use core::f64::consts::TAU;
+use core::time::Duration;
 
 use nova_theme::{Color, TextStyle};
-use nova_ui_core::{Command, Paint, Rect, Scene, TextMeasurer};
+use nova_ui_core::{Command, Paint, Point, Rect, Scene, TextMeasurer};
 use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
 use parley::{
     FontContext, FontFamily, FontWeight, FontWidth, Layout, LayoutContext, LineHeight,
     PositionedLayoutItem, StyleProperty,
 };
 use vello_cpu::color::{AlphaColor, Srgb};
-use vello_cpu::kurbo::{Affine, Arc as Curve, BezPath, RoundedRect, Shape, Stroke};
+use vello_cpu::kurbo::{Affine, Arc as Curve, BezPath, Cap, Line, RoundedRect, Shape, Stroke};
 use vello_cpu::peniko::{Fill, Gradient, ImageAlphaType, ImageSampler};
 use vello_cpu::{
     Glyph, Image, ImageSource, Level, PixelMetadata, PixmapMut, RasterizerSettings, RenderContext,
     RenderSettings, Resources, TargetInit,
 };
 
-use crate::engine::{Area, Engine, Target, Timing, UI_WIDTH, icon_place};
-use crate::icons::IconStore;
+use crate::{Area, Target};
 
 const FONT: &[u8] = include_bytes!("../assets/NotoSans-latin.ttf");
 const FAMILY: &str = "Noto Sans";
+/// Asse larghezza approvato per l'interfaccia, in percentuale.
+pub const UI_WIDTH: f32 = nova_theme::base::FONT_UI_WIDTH;
+/// Testi già disposti conservati. I titoli li scelgono i programmi: non devono riempire la memoria.
+const MAX_LAYOUTS: usize = 512;
+
+/// Tempo speso per la sfocatura dentro a un disegno. Zero senza la libreria standard.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Timing {
+    pub blur: Duration,
+}
+
+/// Immagini delle icone.
+pub trait Icons {
+    /// Icona quadrata di `size` pixel fisici: rosso, verde, blu e opacità, premoltiplicati.
+    fn get(
+        &mut self,
+        name: &'static str,
+        size: u32,
+        color: Option<Color>,
+    ) -> Result<Vec<u8>, String>;
+}
+
+/// Per le scene senza icone.
+#[derive(Debug)]
+pub struct NoIcons;
+
+impl Icons for NoIcons {
+    fn get(&mut self, name: &'static str, _: u32, _: Option<Color>) -> Result<Vec<u8>, String> {
+        Err(format!("icona assente: {name}"))
+    }
+}
+
+/// Dimensione fisica di un'icona e posizione allineata ai pixel.
+pub fn icon_place(rect: Rect, scale: f32) -> (f32, f32, u32) {
+    let size = libm::roundf(rect.width * scale).max(1.0);
+    (
+        libm::roundf(rect.x * scale),
+        libm::roundf(rect.y * scale),
+        size as u32,
+    )
+}
 
 /// Testo, corpo in centesimi di pixel fisico, interlinea e peso.
 type TextKey = (String, u32, u32, u16);
@@ -34,7 +78,7 @@ type TextKey = (String, u32, u32, u16);
 struct TextState {
     fonts: FontContext,
     layouts: LayoutContext<()>,
-    cache: HashMap<TextKey, Rc<Layout<()>>>,
+    cache: BTreeMap<TextKey, Rc<Layout<()>>>,
 }
 
 pub struct VelloEngine {
@@ -56,7 +100,7 @@ impl VelloEngine {
             level: if portable {
                 Level::baseline()
             } else {
-                Level::new()
+                fastest()
             },
             num_threads: 0,
         };
@@ -67,7 +111,7 @@ impl VelloEngine {
                     source_cache: SourceCache::default(),
                 },
                 layouts: LayoutContext::new(),
-                cache: HashMap::new(),
+                cache: BTreeMap::new(),
             }),
             context: RenderContext::new_with(1, 1, settings),
             resources: Resources::new(),
@@ -88,6 +132,9 @@ impl VelloEngine {
             layouts,
             cache,
         } = state;
+        if cache.len() >= MAX_LAYOUTS {
+            cache.clear();
+        }
         Rc::clone(cache.entry(key).or_insert_with(|| {
             let mut builder = layouts.ranged_builder(fonts, text, scale, false);
             builder.push_default(StyleProperty::FontFamily(FontFamily::named(FAMILY)));
@@ -110,8 +157,8 @@ impl VelloEngine {
     /// Disegna quanto accumulato e svuota il contesto.
     fn flush(&mut self, target: &mut Target<'_>) -> Result<(), String> {
         let (width, height) = (self.context.width(), self.context.height());
-        let pixmap = PixmapMut::new(width, height, target.frame.data_mut())
-            .ok_or("dimensioni del frame non valide")?;
+        let pixmap =
+            PixmapMut::new(width, height, target.data).ok_or("dimensioni del frame non valide")?;
         let settings = RasterizerSettings {
             target_init: TargetInit::SrcOver,
             ..RasterizerSettings::default()
@@ -145,7 +192,7 @@ impl VelloEngine {
                 let PositionedLayoutItem::GlyphRun(run) = item else {
                     continue;
                 };
-                let baseline = (y * scale + run.baseline()).round();
+                let baseline = libm::roundf(y * scale + run.baseline());
                 let glyphs = run.positioned_glyphs().map(|glyph| Glyph {
                     id: glyph.id,
                     x: x * scale + glyph.x,
@@ -198,6 +245,28 @@ impl VelloEngine {
     }
 }
 
+#[cfg(feature = "std")]
+fn fastest() -> Level {
+    Level::new()
+}
+
+/// Senza la libreria standard valgono solo le istruzioni scelte per il programma.
+#[cfg(not(feature = "std"))]
+fn fastest() -> Level {
+    Level::baseline()
+}
+
+#[cfg(feature = "std")]
+fn now() -> Duration {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed()
+}
+
+#[cfg(not(feature = "std"))]
+fn now() -> Duration {
+    Duration::ZERO
+}
+
 fn convert(color: Color) -> AlphaColor<Srgb> {
     AlphaColor::from_rgba8(color.r, color.g, color.b, color.a)
 }
@@ -223,19 +292,16 @@ impl TextMeasurer for VelloEngine {
     }
 }
 
-impl Engine for VelloEngine {
-    fn name(&self) -> &'static str {
-        "vello_cpu + parley"
-    }
-
-    fn render(
+impl VelloEngine {
+    /// Aggiunge la scena alla memoria. Dopo un errore ne resta disegnata solo una parte.
+    pub fn draw(
         &mut self,
         scene: &Scene,
         mut target: Target<'_>,
-        icons: &mut IconStore,
+        icons: &mut dyn Icons,
     ) -> Result<Timing, String> {
         let size = |value: u32| u16::try_from(value).map_err(|_| "frame troppo grande");
-        let (width, height) = (size(target.frame.width())?, size(target.frame.height())?);
+        let (width, height) = (size(target.width)?, size(target.height)?);
         if (self.context.width(), self.context.height()) != (width, height) {
             self.context = RenderContext::new_with(width, height, self.settings);
         }
@@ -277,9 +343,9 @@ impl Engine for VelloEngine {
                     let Some(area) = Area::covering(*rect, scale, target.area()) else {
                         continue;
                     };
-                    let started = Instant::now();
+                    let started = now();
                     let data = target.blurred(area, blur * scale);
-                    timing.blur += started.elapsed();
+                    timing.blur += now().saturating_sub(started);
                     let Area {
                         x,
                         y,
@@ -330,8 +396,7 @@ impl Engine for VelloEngine {
                         (f64::from(x), f64::from(y)),
                         (f64::from(size), f64::from(size)),
                     );
-                    let data = icon.data().to_vec();
-                    self.draw_image(data, size as u16, size as u16, x, y, &area.to_path(0.1));
+                    self.draw_image(icon, size as u16, size as u16, x, y, &area.to_path(0.1));
                 }
                 Command::Ring {
                     rect,
@@ -347,6 +412,24 @@ impl Engine for VelloEngine {
                     self.context
                         .set_stroke(Stroke::new(f64::from(width * scale)));
                     self.context.stroke_path(&arc.to_path(0.05));
+                }
+                Command::Line {
+                    from,
+                    to,
+                    width,
+                    color,
+                } => {
+                    let point = |point: Point| {
+                        vello_cpu::kurbo::Point::new(
+                            f64::from(point.x * scale),
+                            f64::from(point.y * scale),
+                        )
+                    };
+                    self.context.set_paint(convert(*color));
+                    self.context
+                        .set_stroke(Stroke::new(f64::from(width * scale)).with_caps(Cap::Round));
+                    let line = Line::new(point(*from), point(*to));
+                    self.context.stroke_path(&line.to_path(0.05));
                 }
                 Command::Text {
                     text,

@@ -1,6 +1,6 @@
 # Grafica di NOVA OS
 
-Codice della grafica, separato dal kernel: questo workspace ha un proprio `Cargo.lock`, così le librerie del prototipo non entrano nei componenti di sistema.
+Codice della grafica, separato dal kernel: questo workspace ha un proprio `Cargo.lock`, così le librerie esterne restano nel servizio grafico e nel prototipo.
 
 | Cartella | Contenuto | Dipendenze esterne |
 |---|---|---|
@@ -8,10 +8,13 @@ Codice della grafica, separato dal kernel: questo workspace ha un proprio `Cargo
 | `nova-window-manager` | Posizione, ordine e focus delle finestre, smistamento dell'input: [documento](../docs/display/finestre.md) | `nova-display-protocol`, `no_std` con `alloc` |
 | `nova-interaction` | Clic, pressioni prolungate, gesti e profili: [progetto](../docs/design/NOVA_INTERACTION_ENGINE.md) | Nessuna, `no_std` con `alloc` |
 | `nova-ui-core` | Componenti, disposizione, input, scena da disegnare, albero semantico | Nessuna, `no_std` con `alloc` |
-| `prototype` | Renderer di prova, con due gruppi di librerie | Sì, solo qui |
+| `nova-renderer` | Disegno di testo, forme e icone, con il carattere dell'interfaccia | `vello_cpu`, `parley`; `no_std` con `alloc` |
+| `nova-compositor` | Composizione dello schermo: sfondo, cornici, ombre, contenuto delle finestre | `zune-jpeg`; `no_std` con `alloc` |
+| `nova-graphics-server` | [Servizio grafico](../docs/display/finestre.md) di NOVA OS | Le precedenti |
+| `prototype` | Interfaccia di prova, con due gruppi di librerie | Sì |
 | `tools/nova-wallpaper` | Generatore degli sfondi | Nessuna |
 
-**Su NOVA OS questo codice gira solo in una prova**, lo scenario `grafica`, che disegna tre schermate e le confronta con quelle di Linux. Mostrarle e usarle richiede il servizio grafico e i driver video (Fase 12). Il prototipo non apre finestre: riceve eventi dalle prove e scrive immagini.
+**Su NOVA OS** il servizio grafico mostra le finestre dei programmi, senza input fino alla tappa 12.6. Il prototipo gira solo nello scenario `grafica`: non apre finestre, riceve eventi dalle prove e scrive immagini. Barra, dock e menu arrivano con la Fase 13.
 
 ## Comandi
 
@@ -27,7 +30,7 @@ cargo run --release -p nova-ui-prototype -- misure
 cargo run --release -p nova-ui-prototype -- semantica
 ```
 
-`cargo nova check` riguarda solo il workspace principale. I controlli di questa cartella sono nel flusso [`grafica.yml`](../.github/workflows/grafica.yml).
+`cargo nova check` riguarda solo il workspace principale. I controlli di questa cartella sono nel flusso [`grafica.yml`](../.github/workflows/grafica.yml). Il servizio grafico si compila per NOVA OS con lo scenario `finestre`.
 
 ## Immagini di riferimento
 

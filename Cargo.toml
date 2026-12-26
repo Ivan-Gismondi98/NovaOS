@@ -19,6 +19,7 @@ members = [
     "audio/nova-system-sounds",
     "boot/nova-boot-protocol",
     "boot/nova-uefi-app",
+    "display/nova-display-client",
     "display/nova-display-protocol",
     "drivers/nova-block",
     "drivers/nova-block-client",
@@ -98,6 +99,7 @@ members = [
     "userland/nova-session",
     "userland/nova-std-test",
     "userland/nova-test-program",
+    "userland/nova-windows-test",
 ]
 exclude = ["third_party"]
 

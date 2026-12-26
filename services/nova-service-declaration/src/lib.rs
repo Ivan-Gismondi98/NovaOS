@@ -43,6 +43,8 @@ pub enum Device {
     Network,
     /// Scheda audio.
     Audio,
+    /// Scheda grafica, con tutti i suoi schermi.
+    Screen,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,6 +122,7 @@ impl<'a> Declaration<'a> {
                     device = match value {
                         "rete" => Some(Device::Network),
                         "audio" => Some(Device::Audio),
+                        "schermo" => Some(Device::Screen),
                         _ => return Err(error),
                     }
                 }

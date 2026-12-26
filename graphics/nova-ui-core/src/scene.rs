@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 
 use nova_theme::{Color, Shadow, TextStyle};
 
-use crate::Rect;
+use crate::{Point, Rect};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Paint {
@@ -64,6 +64,13 @@ pub enum Command {
     Ring {
         rect: Rect,
         share: f32,
+        width: f32,
+        color: Color,
+    },
+    /// Segmento con le estremità arrotondate.
+    Line {
+        from: Point,
+        to: Point,
         width: f32,
         color: Color,
     },

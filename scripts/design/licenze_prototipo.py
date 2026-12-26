@@ -11,15 +11,28 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / "LICENSES/prototipo-grafico.md"
-HEADER = """# Librerie del prototipo grafico
+HEADER = """# Librerie della grafica
 
 Generato da `scripts/design/licenze_prototipo.py`: non modificare a mano.
 
-Servono solo a `graphics/prototype`, che gira su Linux e nelle prove di NOVA OS e non viene distribuito. La licenza è quella dichiarata da ogni pacchetto su crates.io; il testo nei sorgenti va verificato prima di adottare una libreria.
+Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene distribuito. Quelle con "sì" fanno parte anche di `nova-graphics-server`, il servizio grafico di NOVA OS. La licenza è quella dichiarata da ogni pacchetto su crates.io; il testo nei sorgenti va verificato prima di adottare una libreria.
 
-| Componente | Versione | Licenza (SPDX) | Fonte |
-|---|---|---|---|
+| Componente | Versione | Licenza (SPDX) | Nel servizio grafico | Fonte |
+|---|---|---|---|---|
 """
+
+
+def in_service():
+    """Nomi e versioni delle librerie che finiscono nel servizio grafico.
+
+    Le raggiunge tutte da `nova-compositor`. Cargo conosce il target di NOVA OS solo con la libreria standard
+    preparata da `cargo nova`, quindi si usa quello di Linux con le stesse opzioni.
+    """
+    command = ["cargo", "tree", "--locked", "-p", "nova-compositor", "--no-default-features"]
+    command += ["--features", "libm", "-e", "normal", "--target", "x86_64-unknown-linux-gnu"]
+    command += ["--prefix", "none", "--format", "{p}"]
+    result = subprocess.run(command, cwd=ROOT / "graphics", check=True, capture_output=True, text=True)
+    return {tuple(line.split()[:2]) for line in result.stdout.splitlines() if line}
 
 
 def main():
@@ -29,8 +42,9 @@ def main():
     missing = [p["name"] for p in packages if not p["license"]]
     if missing:
         sys.exit(f"Licenza non dichiarata: {', '.join(missing)}")
+    service = in_service()
     rows = [
-        f"| `{p['name']}` | {p['version']} | {p['license'].replace('/', ' OR ')} | {p['repository'] or 'crates.io'} |\n"
+        f"| `{p['name']}` | {p['version']} | {p['license'].replace('/', ' OR ')} | {'sì' if (p['name'], 'v' + p['version']) in service else ''} | {p['repository'] or 'crates.io'} |\n"
         for p in sorted(packages, key=lambda p: (p["name"], p["version"]))
     ]
     text = HEADER + "".join(rows)
