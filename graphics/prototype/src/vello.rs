@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::f64::consts::TAU;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
@@ -14,7 +15,7 @@ use parley::{
     PositionedLayoutItem, StyleProperty,
 };
 use vello_cpu::color::{AlphaColor, Srgb};
-use vello_cpu::kurbo::{Affine, BezPath, RoundedRect, Shape, Stroke};
+use vello_cpu::kurbo::{Affine, Arc as Curve, BezPath, RoundedRect, Shape, Stroke};
 use vello_cpu::peniko::{Fill, Gradient, ImageAlphaType, ImageSampler};
 use vello_cpu::{
     Glyph, Image, ImageSource, Level, PixelMetadata, PixmapMut, RasterizerSettings, RenderContext,
@@ -331,6 +332,21 @@ impl Engine for VelloEngine {
                     );
                     let data = icon.data().to_vec();
                     self.draw_image(data, size as u16, size as u16, x, y, &area.to_path(0.1));
+                }
+                Command::Ring {
+                    rect,
+                    share,
+                    width,
+                    color,
+                } => {
+                    let area = physical(rect.inset(width / 2.0), scale);
+                    let radii = (area.width() / 2.0, area.height() / 2.0);
+                    let sweep = f64::from(share.clamp(0.0, 1.0)) * TAU;
+                    let arc = Curve::new(area.center(), radii, -TAU / 4.0, sweep, 0.0);
+                    self.context.set_paint(convert(*color));
+                    self.context
+                        .set_stroke(Stroke::new(f64::from(width * scale)));
+                    self.context.stroke_path(&arc.to_path(0.05));
                 }
                 Command::Text {
                     text,

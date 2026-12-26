@@ -13,7 +13,7 @@ blu.600       color.accent        button.primary.background
 2. **Semantici:** i ruoli elencati sotto. Ogni tema deve definirli tutti, altrimenti la verifica fallisce.
 3. **Componente:** solo dove un componente si discosta dal ruolo comune.
 
-Sopra al tema agiscono, nell'ordine: accento scelto dall'utente, contrasto elevato, trasparenze ridotte, movimento ridotto. Le impostazioni di accessibilità prevalgono sempre.
+Sopra al tema agiscono, nell'ordine: accento scelto dall'utente, contrasto elevato, trasparenza, movimento ridotto. Le impostazioni di accessibilità prevalgono sempre.
 
 ## 2. Colori
 

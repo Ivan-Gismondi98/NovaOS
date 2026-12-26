@@ -4,13 +4,18 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use nova_interaction::{Button, Key as GestureKey, Modifiers, Operation};
 use nova_theme::{TextScale, Theme, themes};
-use nova_ui_core::{Action, Frame, Interaction, Key, Scene, UiEvent};
+use nova_ui_core::{Action, Frame, Interaction, Key, Rect, Scene, UiEvent};
 use nova_ui_prototype::boot_logo;
-use nova_ui_prototype::desktop::{DARK, Desktop, Folder, QUICK_BUTTON, SETTINGS};
+use nova_ui_prototype::cost::{self, TransparencyMode};
+use nova_ui_prototype::desktop::{
+    DARK, Desktop, ENTRY, Folder, PAGE, QUICK_BUTTON, SETTINGS, Subject,
+};
 use nova_ui_prototype::engine::{Engine, Target};
 use nova_ui_prototype::icons::IconStore;
 use nova_ui_prototype::retained::Retained;
+use nova_ui_prototype::session::{DeviceEvent, Session};
 use nova_ui_prototype::skia::SkiaEngine;
 use nova_ui_prototype::vello::VelloEngine;
 use nova_ui_prototype::wallpaper;
@@ -20,11 +25,14 @@ type Outcome<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 const USAGE: &str = "Uso:
   nova-ui-prototype immagini <uscita> [cartella da mostrare]
+  nova-ui-prototype interazione <uscita> [cartella da mostrare]
   nova-ui-prototype misure
   nova-ui-prototype semantica
   nova-ui-prototype logo-avvio <file>";
 const SCREEN: (f32, f32) = (1536.0, 864.0);
 const SAMPLES: usize = 60;
+/// Bastano per una mediana stabile, in meno di un secondo.
+const COST_SAMPLES: usize = 21;
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -32,6 +40,8 @@ fn main() -> ExitCode {
     let outcome = match arguments.as_slice() {
         ["immagini", output] => images(Path::new(output), Path::new(".")),
         ["immagini", output, folder] => images(Path::new(output), Path::new(folder)),
+        ["interazione", output] => interactions(Path::new(output), Path::new(".")),
+        ["interazione", output, folder] => interactions(Path::new(output), Path::new(folder)),
         ["misure"] => measure(),
         ["semantica"] => semantics(),
         ["logo-avvio", output] => boot_logo::render()
@@ -68,10 +78,23 @@ fn images(output: &Path, folder: &Path) -> Outcome {
     for (engine_name, mut engine) in engines() {
         for theme in themes::ALL {
             let mut desktop = desktop(theme, folder)?;
-            for percent in [100, 200] {
+            let background = wallpaper::load(theme.id, 1920, 1080)?;
+            let cost = cost::measure(&desktop, engine.as_mut(), &background, SCREEN, COST_SAMPLES)?;
+            desktop.set_transparency_cost(cost)?;
+            let cases = [
+                (100, false, "100"),
+                (100, true, "trasparenza"),
+                (200, false, "200"),
+            ];
+            for (percent, transparency, case) in cases {
                 let mut preferences = desktop.preferences();
                 preferences.text_scale = TextScale::from_percent(percent).ok_or("scala")?;
                 desktop.set_preferences(preferences)?;
+                desktop.set_transparency(if transparency {
+                    TransparencyMode::On
+                } else {
+                    TransparencyMode::Automatic
+                })?;
                 if percent > 100 {
                     // Chiude i Controlli rapidi, che coprirebbero le impostazioni.
                     desktop.apply(Action::Activate(QUICK_BUTTON))?;
@@ -79,10 +102,10 @@ fn images(output: &Path, folder: &Path) -> Outcome {
                 let layers = desktop.layers(SCREEN.0, SCREEN.1);
                 let frame = Frame::new(desktop.theme(), layers, engine.as_ref());
                 for problem in frame.problems() {
-                    println!("{} {percent}% {engine_name}: {problem:?}", theme.name);
+                    println!("{} {case} {engine_name}: {problem:?}", theme.name);
                 }
                 let scene = frame.paint(&Interaction::default());
-                let mut pixmap = wallpaper::load(theme.id, 1920, 1080)?;
+                let mut pixmap = background.clone();
                 let mut icons = IconStore::new(desktop.theme().theme.folder);
                 let target = Target {
                     frame: &mut pixmap,
@@ -90,10 +113,72 @@ fn images(output: &Path, folder: &Path) -> Outcome {
                     origin: (0, 0),
                 };
                 engine.render(&scene, target, &mut icons)?;
-                let name = format!("{}-{percent}-{engine_name}.png", theme.id.0);
+                let name = format!("{}-{case}-{engine_name}.png", theme.id.0);
                 pixmap.save_png(output.join(name))?;
             }
         }
+    }
+    Ok(())
+}
+
+/// Momenti dell'interazione, ottenuti inviando gli stessi eventi di un dispositivo.
+fn interactions(output: &Path, folder: &Path) -> Outcome {
+    std::fs::create_dir_all(output)?;
+    let mut engine = VelloEngine::new(false);
+    for theme in themes::ALL {
+        let background = wallpaper::load(theme.id, 1920, 1080)?;
+        let sample = desktop(theme, folder)?;
+        let cost = cost::measure(&sample, &mut engine, &background, SCREEN, COST_SAMPLES)?;
+        let start = || -> Outcome<Session> {
+            let mut desktop = desktop(theme, folder)?;
+            desktop.set_transparency_cost(cost)?;
+            Ok(Session::new(desktop, SCREEN.0, SCREEN.1))
+        };
+        let center = |session: &Session, engine: &VelloEngine, id| {
+            let rect = session.frame(engine, 0).rect(id);
+            rect.map(Rect::center).ok_or("componente assente")
+        };
+        let save = |session: &Session, engine: &mut VelloEngine, now, name| -> Outcome {
+            let scene = session.scene(engine, now);
+            let mut pixmap = background.clone();
+            let mut icons = IconStore::new(theme.folder);
+            let target = Target {
+                frame: &mut pixmap,
+                scale: 1.25,
+                origin: (0, 0),
+            };
+            engine.render(&scene, target, &mut icons)?;
+            Ok(pixmap.save_png(output.join(format!("{}-{name}.png", theme.id.0)))?)
+        };
+
+        let mut session = start()?;
+        session.desktop.apply(Action::Activate(PAGE.item(1)))?;
+        let entry = center(&session, &engine, ENTRY.item(1))?;
+        let press = DeviceEvent::ButtonPressed(Button::Left, entry);
+        session.handle(&engine, press, 1_000)?;
+        save(&session, &mut engine, 2_900, "pressione")?;
+        let release = DeviceEvent::ButtonReleased(Button::Left, entry);
+        session.handle(&engine, release, 2_900)?;
+        save(&session, &mut engine, 2_900, "menu")?;
+
+        let mut session = start()?;
+        let mut entries = session.desktop.visible_entries();
+        let file = entries.find_map(|(index, entry)| (!entry.folder).then_some(index));
+        drop(entries);
+        if let Some(file) = file {
+            let subject = Subject::Entry(file);
+            session.desktop.perform(Operation::Preview, subject)?;
+            save(&session, &mut engine, 0, "anteprima")?;
+        }
+
+        let mut session = start()?;
+        let edit = DeviceEvent::KeyPressed {
+            modifiers: Modifiers::SYSTEM,
+            key: GestureKey::Character('e'),
+            text: None,
+        };
+        session.handle(&engine, edit, 1_000)?;
+        save(&session, &mut engine, 1_000, "modifica")?;
     }
     Ok(())
 }
@@ -127,6 +212,24 @@ fn measure() -> Outcome {
             measure_updates(engine.as_mut(), size)?;
         }
     }
+    println!("\nCosto della trasparenza mentre si sposta una finestra, mediane.\n");
+    println!("| Tema | Schermo | Senza | Con | Differenza |");
+    println!("|---|---|---:|---:|---:|");
+    let mut engine = VelloEngine::new(false);
+    for theme in themes::ALL {
+        for (width, height) in [(1920, 1080), (3840, 2160)] {
+            let desktop = desktop(theme, Path::new("."))?;
+            let background = wallpaper::load(theme.id, width, height)?;
+            let cost = cost::measure(&desktop, &mut engine, &background, SCREEN, SAMPLES)?;
+            println!(
+                "| {} | {width}×{height} | {:.1} | {:.1} | {:.1} |",
+                theme.name,
+                milliseconds(cost.without),
+                milliseconds(cost.with),
+                milliseconds(cost.with.saturating_sub(cost.without)),
+            );
+        }
+    }
     println!("\n| Librerie | Operazione | Mediana |\n|---|---|---:|");
     for (_, engine) in engines() {
         let desktop = desktop(&themes::COSMIC, Path::new("."))?;
@@ -151,9 +254,9 @@ fn measure() -> Outcome {
 
 fn measure_case(engine: &mut dyn Engine, case: &Case) -> Outcome {
     let mut desktop = desktop(&themes::COSMIC, Path::new("."))?;
-    let mut preferences = desktop.preferences();
-    preferences.reduced_transparency = case.solid;
-    desktop.set_preferences(preferences)?;
+    if !case.solid {
+        desktop.set_transparency(TransparencyMode::On)?;
+    }
     let layers = desktop.layers(SCREEN.0, SCREEN.1);
     let frame = Frame::new(desktop.theme(), layers, engine);
     let scene = frame.paint(&Interaction::default());
@@ -199,7 +302,8 @@ fn measure_case(engine: &mut dyn Engine, case: &Case) -> Outcome {
 
 /// Alterna due stati vicini e misura il passaggio dall'uno all'altro.
 fn measure_updates(engine: &mut dyn Engine, (width, height): (u32, u32)) -> Outcome {
-    let desktop = desktop(&themes::COSMIC, Path::new("."))?;
+    let mut desktop = desktop(&themes::COSMIC, Path::new("."))?;
+    desktop.set_transparency(TransparencyMode::On)?;
     let layers = || desktop.layers(SCREEN.0, SCREEN.1);
     let frame = Frame::new(desktop.theme(), layers(), engine);
     let still = frame.paint(&Interaction::default());
@@ -209,10 +313,7 @@ fn measure_updates(engine: &mut dyn Engine, (width, height): (u32, u32)) -> Outc
     let mut focus = Interaction::default();
     focus.handle(&frame, UiEvent::KeyPressed(Key::Tab));
     let mut moved = layers();
-    for layer in moved.iter_mut().filter(|layer| layer.id == SETTINGS) {
-        layer.rect.x -= 8.0;
-        layer.rect.y += 4.0;
-    }
+    cost::shift(&mut moved, SETTINGS, -8.0, 4.0);
     let moved = Frame::new(desktop.theme(), moved, engine).paint(&Interaction::default());
     let cases = [
         ("Puntatore su un riquadro", frame.paint(&hover)),

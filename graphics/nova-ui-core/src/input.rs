@@ -29,6 +29,8 @@ pub enum UiEvent {
     PointerMoved(Point),
     PointerPressed(Point),
     PointerReleased(Point),
+    /// La pressione è diventata un altro gesto: il rilascio non deve attivare nulla.
+    PointerCancelled,
     KeyPressed(Key),
 }
 
@@ -59,6 +61,15 @@ pub struct Interaction {
 impl Interaction {
     pub fn focus(&self) -> Option<WidgetId> {
         self.focus
+    }
+
+    /// Porta il focus su un componente, per esempio un campo richiamato con una scorciatoia.
+    pub fn set_focus(&mut self, frame: &Frame, id: WidgetId) {
+        self.sync(frame);
+        if frame.focusable().any(|element| element.id == Some(id)) {
+            self.focus = Some(id);
+            self.focus_visible = true;
+        }
     }
 
     pub fn focus_visible(&self) -> bool {
@@ -115,6 +126,10 @@ impl Interaction {
                     && !matches!(element.kind, Kind::Slider { .. } | Kind::Field { .. });
                 activates.then_some(Action::Activate(pressed))
             }
+            UiEvent::PointerCancelled => {
+                self.pressed = None;
+                None
+            }
             UiEvent::KeyPressed(key) => self.key(frame, key),
         }
     }
@@ -122,7 +137,9 @@ impl Interaction {
     fn press(&mut self, frame: &Frame, point: Point) -> Option<Action> {
         self.focus_visible = false;
         if let Some(modal) = frame.modal()
-            && frame.layer_at(point) != Some(modal)
+            && !frame
+                .layer_at(point)
+                .is_some_and(|layer| frame.is_reachable(layer))
         {
             let layer = &frame.layers[modal];
             return (layer.modality == Modality::Popup).then_some(Action::Dismiss(layer.id));

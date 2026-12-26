@@ -55,7 +55,9 @@ pub struct Preferences {
     pub appearance: Appearance,
     pub accent: Option<Color>,
     pub increased_contrast: bool,
-    pub reduced_transparency: bool,
+    /// Spenta finché non si sa se il computer la regge: la decisione spetta a chi applica
+    /// le preferenze.
+    pub transparency: bool,
     pub motion: Motion,
     pub text_scale: TextScale,
     /// `None` segue il suggerimento del tema.
@@ -70,7 +72,7 @@ impl Default for Preferences {
             appearance: Appearance::Light,
             accent: None,
             increased_contrast: false,
-            reduced_transparency: false,
+            transparency: false,
             motion: Motion::Full,
             text_scale: TextScale::NORMAL,
             dock: None,
@@ -176,7 +178,7 @@ impl Preferences {
             theme.colors.border = strongest;
             theme.glow = 0.0;
         }
-        if self.increased_contrast || self.reduced_transparency {
+        if self.increased_contrast || !self.transparency {
             theme.materials = theme.materials.solid();
         }
         let resolved = ResolvedTheme {

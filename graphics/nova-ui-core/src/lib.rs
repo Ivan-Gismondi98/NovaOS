@@ -28,11 +28,12 @@ mod text;
 mod tests;
 
 pub use edit::{EditCommand, TextEdit};
-pub use frame::{Frame, Problem};
+pub use frame::{Frame, Hit, Problem};
 pub use geometry::{Point, Rect};
 pub use input::{Action, Interaction, Key, UiEvent};
 pub use node::{
-    Align, Availability, ButtonStyle, Layer, Length, Modality, Node, Surface, TextRole, WidgetId,
+    Align, Availability, ButtonStyle, Layer, LayerColor, LayerStyle, Length, Modality, Node,
+    Surface, TextRole, WidgetId,
 };
 pub use scene::{Command, Paint, Scene};
 pub use semantics::{Role, SemanticNode, Toggled};

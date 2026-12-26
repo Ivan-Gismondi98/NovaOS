@@ -60,6 +60,13 @@ pub enum Command {
         style: TextStyle,
         color: Color,
     },
+    /// Arco di cerchio dentro al quadrato `rect`, in senso orario dall'alto. `share` va da 0 a 1.
+    Ring {
+        rect: Rect,
+        share: f32,
+        width: f32,
+        color: Color,
+    },
     PushClip {
         rect: Rect,
         radius: f32,

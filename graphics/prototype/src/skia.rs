@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::f32::consts::TAU;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
@@ -290,6 +291,24 @@ fn fill(
     }
 }
 
+/// Arco in senso orario dall'alto, come spezzata: `tiny-skia` non ha archi.
+fn arc(rect: Rect, share: f32, scale: f32) -> Option<Path> {
+    const STEPS: u8 = 64;
+    let (center, radius) = (rect.center(), rect.width / 2.0);
+    let mut path = PathBuilder::new();
+    for step in 0..=STEPS {
+        let angle = share.clamp(0.0, 1.0) * TAU * f32::from(step) / f32::from(STEPS);
+        let x = (center.x + radius * angle.sin()) * scale;
+        let y = (center.y - radius * angle.cos()) * scale;
+        if step == 0 {
+            path.move_to(x, y);
+        } else {
+            path.line_to(x, y);
+        }
+    }
+    path.finish()
+}
+
 impl TextMeasurer for SkiaEngine {
     fn width(&self, text: &str, style: TextStyle) -> f32 {
         self.layout(text, style, 1.0)
@@ -404,6 +423,24 @@ impl Engine for SkiaEngine {
                         ..Stroke::default()
                     };
                     if let Some(path) = path {
+                        let mut paint = solid(*color);
+                        paint.anti_alias = true;
+                        target
+                            .frame
+                            .stroke_path(&path, &paint, &stroke, place, clip);
+                    }
+                }
+                Command::Ring {
+                    rect,
+                    share,
+                    width,
+                    color,
+                } => {
+                    let stroke = Stroke {
+                        width: width * scale,
+                        ..Stroke::default()
+                    };
+                    if let Some(path) = arc(rect.inset(width / 2.0), *share, scale) {
                         let mut paint = solid(*color);
                         paint.anti_alias = true;
                         target

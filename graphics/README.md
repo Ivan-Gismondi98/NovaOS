@@ -5,6 +5,7 @@ Codice della grafica, separato dal kernel: questo workspace ha un proprio `Cargo
 | Cartella | Contenuto | Dipendenze esterne |
 |---|---|---|
 | `nova-theme` | Token tipizzati, preferenze, cambio di tema, verifica del contrasto | Nessuna, `no_std` |
+| `nova-interaction` | Clic, pressioni prolungate, gesti e profili: [progetto](../docs/design/NOVA_INTERACTION_ENGINE.md) | Nessuna, `no_std` con `alloc` |
 | `nova-ui-core` | Componenti, disposizione, input, scena da disegnare, albero semantico | Nessuna, `no_std` con `alloc` |
 | `prototype` | Renderer di prova su Linux, con due gruppi di librerie | Sì, solo qui |
 | `tools/nova-wallpaper` | Generatore degli sfondi | Nessuna |
@@ -19,6 +20,7 @@ Dalla cartella `graphics/`:
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo run --release -p nova-ui-prototype -- immagini <uscita> [cartella da mostrare]
+cargo run --release -p nova-ui-prototype -- interazione <uscita> [cartella da mostrare]
 cargo run --release -p nova-ui-prototype -- misure
 cargo run --release -p nova-ui-prototype -- semantica
 ```

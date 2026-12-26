@@ -1,6 +1,6 @@
 # NOVA Interaction Engine
 
-Progetto del sistema di interazione. I requisiti stanno nella [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md); qui si descrive come realizzarli. **Stato: progetto, nessun codice scritto.**
+Progetto del sistema di interazione. I requisiti stanno nella [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md); qui si descrive come realizzarli. **Stato: tappe I1 e I2 completate, con la libreria [`nova-interaction`](../../graphics/nova-interaction/src/lib.rs) e il [prototipo](prototipo/README.md) su Linux. Nulla gira ancora su NOVA OS.**
 
 ## 1. Percorso di un evento
 
@@ -23,6 +23,8 @@ Se il Gesture Manager non risponde entro un tempo limitato, l'Input Manager cons
 Il clic singolo seleziona **subito**, senza attendere un eventuale secondo clic. Il secondo, se arriva in tempo e nello stesso punto, apre.
 
 Se l'utente sceglie "un clic apre", il doppio clic sullo stesso elemento non ha un'azione propria. Averle entrambe obbligherebbe il sistema ad aspettare circa mezzo secondo a ogni clic.
+
+Il sistema distingue anche il triplo clic, che all'inizio non ha un'azione. "Pressione multipla" nella REV17 indica questi clic ripetuti.
 
 Il prototipo su Linux oggi apre una cartella al secondo clic a qualunque distanza di tempo: va adeguato.
 
@@ -58,6 +60,8 @@ Si applica la prima regola che decide:
 
 Un gesto iniziato non cambia destinatario. Il numero di dita si fissa dopo un breve intervallo, così appoggiarne quattro non produce prima uno swipe a tre. Swipe e pinch si escludono: vince il primo che supera la propria soglia.
 
+Sono riservate Esc, Ctrl+Alt+Canc per la schermata protetta e Ctrl+Alt+Esc per tornare al profilo Standard.
+
 Le Impostazioni rifiutano due azioni per la stessa interazione nello stesso contesto e avvisano quando un'associazione ne nasconde un'altra.
 
 ## 5. Azioni
@@ -85,7 +89,19 @@ Chiudere una finestra è reversibile solo se l'applicazione conserva il lavoro; 
 
 Per macOS il riferimento è la [guida Apple ai gesti](https://support.apple.com/102482). In alcune versioni gli stessi gesti usano tre dita.
 
-Le preferenze sono locali e appartengono all'utente. Il file esportato ha una versione, contiene soltanto associazioni e non include nomi di file o dati personali. Le associazioni per applicazioni assenti restano inattive e vengono segnalate.
+Il clic sinistro può solo selezionare o aprire: un profilo che lo toglie renderebbe il sistema inutilizzabile e viene rifiutato. Le Impostazioni avvisano se un'azione si raggiunge soltanto con un gesto complesso.
+
+Le scorciatoie iniziali usano il tasto Sistema, così non coprono quelle delle applicazioni. Per esempio Sistema+Spazio apre il launcher, Sistema+E apre Edit Mode e Sistema+Tab mostra le finestre. L'elenco completo è in [`presets.rs`](../../graphics/nova-interaction/src/presets.rs).
+
+Le preferenze sono locali e appartengono all'utente. Il file esportato ha una versione, contiene soltanto associazioni e non include nomi di file o dati personali. Il file è testo semplice, una voce per riga, fino a 64 KiB. Si accetta per intero o si rifiuta, indicando la riga sbagliata:
+
+```text
+associa clic:sinistro seleziona
+associa in=shell pressione:3 modalità-modifica
+associa app=org.nova.files tocco:3 cerca
+```
+
+Le associazioni per applicazioni assenti restano inattive e vengono segnalate.
 
 ## 7. Edit Mode
 
@@ -115,6 +131,15 @@ Le preferenze sono locali e appartengono all'utente. Il file esportato ha una ve
 
 I2 mostra regole reali in un prototipo: le preferenze valgono per la prova in corso e non equivalgono a un servizio di NOVA OS.
 
+Nel prototipo:
+
+- funzionano selezione, apertura delle cartelle, anteprima, menu contestuale, selezione multipla, menu Applicazioni, Controlli rapidi, ricerca, chiusura della finestra ed Edit Mode. Le altre operazioni vengono riconosciute e dichiarate assenti;
+- l'indicatore compare dopo 250 ms e solo se una pressione prolungata ha un effetto. Il testo indica che cosa accadrebbe rilasciando;
+- in Edit Mode si modificano dock, dock laterale e Controlli rapidi: posizione, larghezza, opacità, arrotondamento, colore e visibilità dei dock. L'opacità non scende sotto quella del tema, perché oltre quel limite il contrasto non è verificato;
+- da tastiera Invio apre l'elemento con il focus. Con un componente selezionato in Edit Mode, conferma la disposizione.
+
+Restano per le tappe successive: scelta delle associazioni una per una, schede dei gesti, importazione dei profili dalla finestra, widget, più schermi, annunci di Edit Mode allo screen reader e salvataggio.
+
 ## 10. Prestazioni
 
-Obiettivi iniziali, da misurare e correggere: riconoscimento sotto 1 ms per evento, nessuna memoria allocata per evento, nessun ritardo aggiunto a puntatore e tasti. L'attesa necessaria a distinguere un gesto non blocca il movimento del puntatore.
+Obiettivi iniziali, da misurare e correggere: riconoscimento sotto 1 ms per evento, nessuna memoria allocata per evento, nessun ritardo aggiunto a puntatore e tasti. Nelle prove il riconoscimento richiede meno di un microsecondo per evento e non alloca memoria. L'attesa necessaria a distinguere un gesto non blocca il movimento del puntatore.

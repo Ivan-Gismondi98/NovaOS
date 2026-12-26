@@ -6,12 +6,15 @@ use crate::frame::{
 };
 use crate::node::Kind;
 use crate::{
-    Availability, ButtonStyle, Command, Frame, Interaction, Paint, Rect, Scene, Surface, TextRole,
+    Availability, ButtonStyle, Command, Frame, Interaction, LayerColor, Paint, Rect, Scene,
+    Surface, TextRole,
 };
 
 const HOVER: f32 = 0.08;
 const PRESSED: f32 = 0.16;
 const DISABLED: f32 = 0.45;
+/// Diametro dei punti di ridimensionamento.
+const HANDLE: f32 = 12.0;
 
 impl Frame {
     /// Traduce la schermata in operazioni di disegno.
@@ -177,6 +180,19 @@ impl Painter<'_> {
                 colors.panel,
             ),
             Surface::Bar => (0.0, theme.materials.bar, base::BLUR_BAR, None, colors.bar),
+        };
+        // Sotto l'opacità del tema il contrasto non è garantito.
+        let minimum = layer
+            .style
+            .color
+            .map_or(opacity, |color| opacity.max(color.minimum_opacity(theme)));
+        let opacity = layer.style.opacity.unwrap_or(minimum).clamp(minimum, 1.0);
+        let radius = layer.style.radius.unwrap_or(radius);
+        let color = match layer.style.color {
+            None => color,
+            Some(LayerColor::Panel) => colors.panel,
+            Some(LayerColor::Window) => colors.surface,
+            Some(LayerColor::TitleBar) => colors.titlebar,
         };
         let rect = layer.rect;
         if let Some(shadow) = shadow {
@@ -387,6 +403,29 @@ impl Painter<'_> {
                 if *running {
                     self.running_indicator(rect);
                 }
+            }
+            Kind::Grip { selected, .. } => self.grip(rect, *selected),
+        }
+    }
+
+    fn grip(&mut self, rect: Rect, selected: bool) {
+        let colors = self.theme.theme.colors;
+        let outline = rect.inset(HANDLE / 2.0);
+        self.push(Command::Stroke {
+            rect: outline,
+            radius: base::RADIUS_MD,
+            width: if selected { 2.0 } else { 1.0 },
+            color: if selected {
+                colors.link
+            } else {
+                colors.control_border
+            },
+        });
+        if selected {
+            for x in [outline.x, outline.right()] {
+                let handle = Rect::new(x, outline.center().y, 0.0, 0.0).inset(-HANDLE / 2.0);
+                self.fill(handle, HANDLE / 2.0, colors.accent_on);
+                self.fill(handle.inset(2.0), HANDLE / 2.0 - 2.0, colors.accent);
             }
         }
     }

@@ -9,13 +9,13 @@ Aggiornato il 26 dicembre 2026.
 | Riferimenti visivi | Sì | Archiviati | Conversione verificata | |
 | Token e temi | Sì, file JSON | Libreria `nova-theme` | 10 prove, contrasto anche dietro al vetro | Servizio di sistema, salvataggio |
 | Logo | Sì, master SVG | Esportazioni, schermata di avvio del kernel | Esportazione ripetibile, leggibilità a 16 px, pixel riletti in QEMU | Prova su hardware reale |
-| Icone | 101 disegni | Usate dal prototipo | Esame visivo | Conversione in fase di build |
+| Icone | 102 disegni | Usate dal prototipo | Esame visivo | Conversione in fase di build |
 | Mockup | Tre temi | Solo immagini | Contenuti nei bordi a quattro formati | Pannelli secondari del launcher |
 | Sfondi | Tre, originali | Generatore in Rust | Esame visivo, contrasto | Altri formati |
 | Componenti | Primo insieme | Libreria `nova-ui-core` | 15 prove: disposizione, tastiera, puntatore, semantica | Scorrimento, schede, selezione multipla, animazioni |
 | Renderer | Sì, `vello_cpu` e `parley` | **Solo prototipo su Linux** | 11 prove, immagini di riferimento, tempi, ridisegno parziale | Più thread, movimento fluido in 4K |
 | Finestre, compositor | Struttura | No | No | Tutto |
-| Interazione e gesti | Sì, [progetto](NOVA_INTERACTION_ENGINE.md) | No | No | Tutto, tappe I1-I6 |
+| Interazione e gesti | Sì, [progetto](NOVA_INTERACTION_ENGINE.md) | Libreria `nova-interaction` (I1) e prototipo su Linux (I2) | 47 prove, anche con sequenze casuali | Tappe I3-I6 |
 | Shell e applicazioni | Struttura | **Solo dimostrazione su Linux** | Cartelle reali in sola lettura | Tutto, su NOVA OS |
 
 ## 2. Il vincolo principale
