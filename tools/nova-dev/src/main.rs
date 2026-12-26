@@ -10,6 +10,7 @@ mod image;
 mod input;
 mod installed;
 mod limine;
+mod linux;
 mod network;
 mod package;
 mod qmp;

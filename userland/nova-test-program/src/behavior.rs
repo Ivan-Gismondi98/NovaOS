@@ -130,6 +130,8 @@ behaviors! {
     UsePrograms,
     /// Disegna l'interfaccia con un programma letto da un disco.
     DrawInterface,
+    /// Esegue programmi per Linux letti da un disco.
+    RunLinux,
     /// Coordina molti thread dello stesso processo, anche con richieste errate.
     UseThreads,
     /// Termina nel modo indicato mentre altri thread lavorano e attendono.

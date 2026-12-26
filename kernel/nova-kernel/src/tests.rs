@@ -105,6 +105,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "file" => check_files(info, Behavior::UseFiles),
         "std" => check_files(info, Behavior::UsePrograms),
         "grafica" => check_files(info, Behavior::DrawInterface),
+        "linux" => check_files(info, Behavior::RunLinux),
         "volumi" => check_volumes(info),
         "sistema" => check_system(info),
         "identita" | "finestre" | "permessi" | "pacchetti" | "applicazioni" | "archivio"

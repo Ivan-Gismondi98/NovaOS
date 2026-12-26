@@ -24,7 +24,7 @@ const SHIFT: u16 = 0xe1;
 /// Tasti provati, in quest'ordine. 0x32 si trova solo su alcune tastiere, al posto di 0x31.
 const KEYS: [(u16, u16); 3] = [(0x04, 0x31), (0x33, 0x65), (0xe0, 0xe7)];
 /// Dopo questi tasti tools/nova-dev attende: il dispositivo ne può conservare pochi.
-const BATCH: usize = 15;
+const BATCH: usize = 7;
 
 fn done<T>(result: Result<T, InputError>) -> T {
     match result {
