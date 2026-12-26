@@ -54,11 +54,15 @@ Gli altri file si controllano soltanto durante l'installazione: rileggerli a ogn
 
 Il resto dipende dai [permessi](../services/permessi.md).
 
+Un'[applicazione per Linux](pacchetti.md#applicazioni-per-linux) vede in più le cartelle della propria `radice`, in sola lettura, e una `/tmp` soltanto sua. Parte da `/dati`, che è anche la sua cartella personale, e ha 64 MiB di memoria in tutto. Non riceve segreti e audio, che non saprebbe usare. La esegue il traduttore `/programmi/compatibilita/linux`: se manca, l'avvio viene rifiutato e il resto funziona.
+
 ## Prove
 
 Su Linux: messaggi, manifesto, programma e firma sostituiti, applicazione richiesta assente o troppo vecchia.
 
 In QEMU, scenario `applicazioni`: una scrivania di prova concede un permesso, avvia un'applicazione che ne richiede un'altra e ne riceve l'esito, ne ferma una e ne lascia una in corso. Vengono rifiutate un'applicazione alterata, una senza firma e una a cui manca ciò che richiede.
+
+Scenario `linux-pacchetti`: una shell per Linux e le sue librerie, installate come applicazione, vedono solo le proprie cartelle, usano la rete solo dopo il permesso e vengono fermate.
 
 ## Limiti attuali
 

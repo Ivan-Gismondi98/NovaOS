@@ -8,16 +8,20 @@
 
 extern crate alloc;
 
+mod addresses;
 mod areas;
 mod calls;
 mod executable;
+mod names;
 mod paths;
 mod records;
 mod stack;
 
+pub use addresses::{IPV4, IPV6, MAX_ADDRESS, address_family, read_address, write_address};
 pub use areas::{Action, Area, Areas, NoSpace};
 pub use calls::{Errno, encode, name, number};
 pub use executable::{Executable, ProgramError, Segment};
+pub use names::{Failure, Question};
 pub use paths::{MAX_PATH, Paths, Place, absolute};
 pub use records::{FileKind, FileRecord, push_entry};
 pub use stack::{Auxiliary, Start, TooLong};
@@ -42,6 +46,12 @@ impl Access {
             write: bits & 2 != 0,
             execute: bits & 4 != 0,
         })
+    }
+
+    /// Contrario di [`Self::from_protection`].
+    #[must_use]
+    pub fn protection(self) -> u64 {
+        u64::from(self.read) | u64::from(self.write) << 1 | u64::from(self.execute) << 2
     }
 
     #[must_use]

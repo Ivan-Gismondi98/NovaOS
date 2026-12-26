@@ -41,10 +41,15 @@ pub enum Kind {
     /// File già aperto, che un livello di compatibilità passa a un altro processo dello stesso tipo. Il
     /// formato dei dati è suo; gli altri programmi lo ignorano. Handle: solo per i flussi.
     File = 11,
+    /// Stato di un programma già in esecuzione, che un livello di compatibilità passa a un processo con una
+    /// copia della sua memoria. Il formato è suo; gli altri programmi lo ignorano.
+    State = 12,
+    /// Handle con cui due processi di un livello di compatibilità si avvisano. Gli altri programmi lo ignorano.
+    Signals = 13,
 }
 
 impl Kind {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 13] = [
         Self::Part,
         Self::Argument,
         Self::Variable,
@@ -56,6 +61,8 @@ impl Kind {
         Self::End,
         Self::Service,
         Self::File,
+        Self::State,
+        Self::Signals,
     ];
 }
 

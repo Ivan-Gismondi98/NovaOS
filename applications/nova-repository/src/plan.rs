@@ -87,7 +87,7 @@ impl<'a> Plan<'a, '_> {
                 continue;
             }
             let other = self.index.find(&required.name);
-            let other = other.filter(|other| other.manifest.version.satisfies(required.version));
+            let other = other.filter(|other| other.manifest.satisfies(&entry.manifest, required));
             self.add(other.ok_or_else(|| PlanError::NotFound(required.name.clone()))?)?;
         }
         self.open.pop();

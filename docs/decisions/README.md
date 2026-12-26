@@ -213,4 +213,10 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0066](0066-installazione-delle-versioni.md) | Installazione delle versioni del sistema | Approvata per delega, da rivedere |
 | [0067](0067-programmi-linux.md) | Collocazione della compatibilità Linux | Approvata per delega, da rivedere |
 | [0068](0068-processi-dei-programmi-linux.md) | File e processi dei programmi Linux | Approvata per delega, da rivedere |
+| [0069](0069-thread-dei-programmi-linux.md) | Thread dei programmi Linux | Approvata per delega, da rivedere |
+| [0070](0070-librerie-e-memoria-dei-programmi-linux.md) | Librerie dinamiche e memoria dei programmi Linux | Approvata per delega, da rivedere |
+| [0071](0071-copia-dei-processi-linux.md) | Copia dei processi Linux | Approvata per delega, da rivedere |
+| [0072](0072-segnali-dei-programmi-linux.md) | Segnali dei programmi Linux | Approvata per delega, da rivedere |
+| [0073](0073-rete-dei-programmi-linux.md) | Rete dei programmi Linux | Approvata per delega, da rivedere |
+| [0074](0074-applicazioni-linux.md) | Applicazioni per Linux nei pacchetti | Approvata per delega, da rivedere |
 | [0075](0075-input-delle-finestre.md) | Input delle finestre | Tappa approvata, dettagli proposti |

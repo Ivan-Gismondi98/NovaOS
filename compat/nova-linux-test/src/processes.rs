@@ -1,9 +1,12 @@
 //! Programmi avviati da un altro programma.
 
+use std::ffi::c_int;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::{CommandExt, ExitStatusExt, parent_id};
-use std::process::{Child, Command, ExitCode, Stdio};
+use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, process, thread};
 
@@ -25,6 +28,11 @@ pub(crate) fn act(arguments: &[String]) -> io::Result<ExitCode> {
                 env::var("AGGIUNTA").unwrap_or_default()
             );
             eprint!("{}", env::current_dir()?.display());
+        }
+        "rispondi" => {
+            let mut line = String::new();
+            io::stdin().read_line(&mut line)?;
+            print!("{}", line.to_uppercase());
         }
         "scrivi" => println!("riga di un altro programma"),
         "attendi" => {
@@ -101,6 +109,8 @@ pub(crate) fn check() -> io::Result<()> {
     assert_eq!(Command::new("./script").status()?.code(), Some(7));
     fs::remove_file("script")?;
 
+    check_fork()?;
+    check_pair()?;
     check_stop()?;
     let missing = Command::new("/programmi/assente").spawn().unwrap_err();
     assert_eq!(missing.kind(), io::ErrorKind::NotFound);
@@ -108,6 +118,79 @@ pub(crate) fn check() -> io::Result<()> {
     assert_eq!(wrong.raw_os_error(), Some(8));
     println!("Processi provati");
     Ok(())
+}
+
+unsafe extern "C" {
+    fn fork() -> c_int;
+    fn waitpid(process: c_int, status: *mut c_int, options: c_int) -> c_int;
+}
+
+/// Un processo con una copia della memoria, che poi non è più in comune.
+fn check_fork() -> io::Result<()> {
+    let (mut reader, mut writer) = io::pipe()?;
+    let mut file = File::create("comune.txt")?;
+    file.write_all(b"prima,")?;
+    let mut numbers = vec![5_u64; 100_000];
+    // SAFETY: qui il programma ha un solo thread.
+    let child = unsafe { fork() };
+    if child == 0 {
+        drop(reader);
+        numbers[77_777] += 1;
+        let total: u64 = numbers.iter().sum();
+        file.write_all(b"dopo").unwrap();
+        writeln!(writer, "{total} {}", process::id()).unwrap();
+        // Un altro ancora, che esegue un programma.
+        let status = Command::new(env::current_exe().unwrap())
+            .arg("codice")
+            .status()
+            .unwrap();
+        // SAFETY: come sopra.
+        let status = match unsafe { fork() } {
+            0 => process::exit(3),
+            number => status.code().unwrap_or(0) + wait_for(number) * 10,
+        };
+        process::exit(status);
+    }
+    drop(writer);
+    assert!(child > 0, "{}", io::Error::last_os_error());
+    let mut text = String::new();
+    reader.read_to_string(&mut text)?;
+    assert_eq!(text, format!("500001 {child}\n"));
+    assert_eq!((numbers[77_777], wait_for(child)), (5, 37));
+    assert_eq!(fs::read_to_string("comune.txt")?, "prima,dopo");
+    fs::remove_file("comune.txt")?;
+
+    // Con una funzione da eseguire prima del programma la libreria standard usa `fork`.
+    let mut changed = command("eco")?;
+    changed
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // SAFETY: la funzione chiama soltanto il sistema.
+    unsafe { changed.pre_exec(|| std::env::set_current_dir("/programmi")) };
+    assert_eq!(changed.output()?.stderr, b"/programmi");
+    Ok(())
+}
+
+/// Due prese collegate, usate nei due versi da processi diversi.
+fn check_pair() -> io::Result<()> {
+    let (near, far) = UnixStream::pair()?;
+    let [mut near, far] = [near, far].map(|stream| File::from(OwnedFd::from(stream)));
+    let output = far.try_clone()?;
+    let mut child = command("rispondi")?.stdin(far).stdout(output).spawn()?;
+    near.write_all(b"presa\n")?;
+    let mut text = String::new();
+    near.read_to_string(&mut text)?;
+    assert_eq!((text.as_str(), child.wait()?.code()), ("PRESA\n", Some(0)));
+    Ok(())
+}
+
+fn wait_for(process: c_int) -> c_int {
+    let mut status = 0;
+    // SAFETY: scrive solo l'esito.
+    let result = unsafe { waitpid(process, &raw mut status, 0) };
+    assert_eq!(result, process);
+    ExitStatus::from_raw(status).code().unwrap_or(-1)
 }
 
 fn check_stop() -> io::Result<()> {

@@ -123,6 +123,14 @@ impl Exception {
         self.vector
     }
 
+    /// Indirizzo che un programma ha usato in una pagina assente.
+    #[must_use]
+    pub fn missing_page(&self) -> Option<u64> {
+        let is_missing =
+            self.is_from_user() && self.vector == PAGE_FAULT && self.frame.error & 1 == 0;
+        is_missing.then_some(self.address)
+    }
+
     /// Indirizzo dell'istruzione interrotta.
     #[must_use]
     pub fn instruction(&self) -> u64 {
@@ -683,6 +691,9 @@ unsafe extern "C" fn dispatch(frame: *mut Frame) {
         // SAFETY: `load` vi scrive soltanto una funzione di questo tipo.
         let handler = unsafe { mem::transmute::<*mut (), fn(&Exception)>(handler) };
         handler(&exception);
+    }
+    if exception.is_from_user() {
+        user::before_return();
     }
 }
 

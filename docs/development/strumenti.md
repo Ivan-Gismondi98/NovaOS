@@ -41,6 +41,8 @@ l'ultimo aggiornamento, e fissarle escluderebbe le correzioni di sicurezza.
 
 Verifica: `scripts/check-prereqs.sh`. Rimozione: `rustup self uninstall`.
 `rust-toolchain.toml` include i target `x86_64-unknown-uefi` (dalla Fase 1), `x86_64-unknown-none` (dalla Fase 2) e `x86_64-unknown-linux-musl` (dalla Fase 14B), scaricati dalla stessa fonte. L'ultimo contiene la libreria C `musl` (licenza MIT): finisce solo nel programma di prova per Linux, non nel sistema.
+
+Gli scenari `linux-comandi` e `linux-strumenti` copiano nel disco di prova i [programmi di Ubuntu elencati](../compat/programmi-provati.md). `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell` e `linux-thread` copiano dal computer nel disco di prova `glibc` e `libgcc`, la shell `dash` e i comandi `cat`, `tr`, `wc` e `head`, già presenti in Ubuntu 24.04. Restano nella cartella temporanea della prova e non si distribuiscono.
 `rustup` aggiunge la cartella di Cargo al `PATH` nei file di avvio della shell.
 
 ## Windows

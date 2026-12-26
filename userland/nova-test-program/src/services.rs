@@ -136,10 +136,40 @@ fn place_memory(program: &Program) {
         (placed::WRITE_CODE, 14),
         (placed::EXECUTE_DATA, 14),
         (placed::CALL_UNHANDLED, 6),
+        (placed::USE_TOO_MUCH, 14),
     ] {
         let outcome = start(misuse, true);
         assert!(outcome == Outcome::Failed(exception), "uso non fermato");
     }
+
+    // Copia chi può scegliere gli indirizzi, non questo processo.
+    expect(start_copy(program), CallError::Rights);
+    let launch = Launch {
+        pages: 4 * PAGES,
+        arguments: [Behavior::PlaceMemory as u64, placed::COPY],
+        can_place: true,
+        ..Launch::ORDINARY
+    };
+    let copy = ok(program.0.duplicate(Rights::START | Rights::TRANSFER));
+    let process = ok(program.start_with(&launch, Some(copy)));
+    assert!(wait_outcome(&process) == Outcome::Exited(0), "copia errata");
+}
+
+fn start_copy(program: &Program) -> Result<Process, CallError> {
+    let launch = Launch {
+        pages: PAGES,
+        arguments: [Behavior::PlaceMemory as u64, placed::CHECK_COPY],
+        copy_placed: true,
+        ..Launch::ORDINARY
+    };
+    program.start_with(&launch, None)
+}
+
+pub(crate) fn copy_placed(program: u64) {
+    let Some(program) = Handle::from_raw(program).map(Program) else {
+        panic!("programma assente");
+    };
+    placed::copy_to(|| wait_outcome(&ok(start_copy(&program))));
 }
 
 /// Programma completo: intestazione ELF, un segmento e poche istruzioni che escono con il codice 9.

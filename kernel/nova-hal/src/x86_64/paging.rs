@@ -22,6 +22,9 @@ const LARGE: u64 = 1 << 7;
 /// Bit che, con i due precedenti, sceglie la riga della tabella PAT.
 const PAT_SMALL: u64 = 1 << 7;
 const PAT_LARGE: u64 = 1 << 12;
+/// Con [`PRESENT`] spento: pagina prenotata, vedere [`AddressSpace::reserve`]. Il processore ignora questo bit,
+/// e gli altri dicono solo i permessi: nessun indirizzo, che potrebbe usare in anticipo.
+const RESERVED: u64 = 1 << 9;
 const NO_EXECUTE: u64 = 1 << 63;
 const ADDRESS: u64 = 0x000f_ffff_ffff_f000;
 
@@ -217,13 +220,113 @@ impl AddressSpace {
         Ok(physical)
     }
 
-    /// Cambia i permessi di una pagina da 4 KiB. Gli altri processori possono usare quelli precedenti fino a
+    /// Prenota una pagina da 4 KiB, assente finché non si mappa con [`Self::map`]. Fino ad allora si può solo
+    /// leggerne i permessi con [`Self::reserved`], cambiarli e annullarla.
+    ///
+    /// # Safety
+    ///
+    /// Come per [`Self::map`].
+    pub unsafe fn reserve(
+        &mut self,
+        address: u64,
+        access: Access,
+        frames: Frames<'_>,
+    ) -> Result<(), MapError> {
+        if access.write && access.execute {
+            return Err(MapError::Permissions);
+        }
+        check_range(address, PAGE_SIZE)?;
+        if self.reserved(address).is_some() {
+            return Err(MapError::AlreadyMapped);
+        }
+        self.write_entry(address, reservation(access), access.user, false, frames)
+    }
+
+    /// Permessi di una pagina prenotata.
+    #[must_use]
+    pub fn reserved(&self, address: u64) -> Option<Access> {
+        let entry = self.reservation(address)?;
+        // SAFETY: `reservation` restituisce una voce di una tabella di questo spazio.
+        let value = unsafe { entry.read() };
+        Some(Access {
+            write: value & WRITABLE != 0,
+            execute: value & NO_EXECUTE == 0,
+            user: value & USER != 0,
+            cache: Cache::Normal,
+        })
+    }
+
+    /// Prima pagina presente o prenotata da `start` in poi, prima di `end`, con i suoi permessi e l'indirizzo fisico,
+    /// se presente. Vale per la metà inferiore, senza pagine grandi.
+    #[must_use]
+    pub fn next_page(&self, start: u64, end: u64) -> Option<(u64, Option<u64>, Access)> {
+        let mut address = start & !(PAGE_SIZE - 1);
+        'pages: while address < end.min(1 << 47) {
+            let mut table = self.root;
+            for level in (2..=4).rev() {
+                // SAFETY: indica una voce di una tabella di questo spazio.
+                let value = unsafe { self.entry(table, index(address, level)).read() };
+                if value & PRESENT == 0 || value & LARGE != 0 {
+                    let reach = table_reach(level);
+                    address = address / reach * reach + reach;
+                    continue 'pages;
+                }
+                table = value & ADDRESS;
+            }
+            if let Some((physical, access)) = self.translate(address) {
+                return Some((address, Some(physical), access));
+            }
+            if let Some(access) = self.reserved(address) {
+                return Some((address, None, access));
+            }
+            address += PAGE_SIZE;
+        }
+        None
+    }
+
+    /// Annulla una prenotazione. Falso se non c'è.
+    pub fn cancel(&mut self, address: u64) -> bool {
+        let entry = self.reservation(address);
+        if let Some(entry) = entry {
+            // SAFETY: come sopra. Una voce assente non è mai nella cache degli indirizzi.
+            unsafe { entry.write(0) };
+        }
+        entry.is_some()
+    }
+
+    fn reservation(&self, address: u64) -> Option<*mut u64> {
+        check_range(address & !(PAGE_SIZE - 1), PAGE_SIZE).ok()?;
+        let mut table = self.root;
+        for level in (1..=4).rev() {
+            let entry = self.entry(table, index(address, level));
+            // SAFETY: `entry` indica una voce di una tabella di questo spazio.
+            let value = unsafe { entry.read() };
+            if level == 1 {
+                return (value & (PRESENT | RESERVED) == RESERVED).then_some(entry);
+            }
+            if value & PRESENT == 0 || value & LARGE != 0 {
+                return None;
+            }
+            table = value & ADDRESS;
+        }
+        None
+    }
+
+    /// Cambia i permessi di una pagina da 4 KiB, anche solo prenotata. Gli altri processori possono usare quelli precedenti fino a
     /// [`crate::flush_all_processors`].
     ///
     /// # Safety
     ///
     /// Nessuno deve contare sui permessi precedenti.
     pub unsafe fn protect(&mut self, address: u64, access: Access) -> Result<(), MapError> {
+        if let Some(entry) = self.reservation(address) {
+            if access.write && access.execute {
+                return Err(MapError::Permissions);
+            }
+            // SAFETY: `reservation` restituisce una voce di una tabella di questo spazio.
+            unsafe { entry.write(reservation(access)) };
+            return Ok(());
+        }
         // SAFETY: garantito da chi chiama. La pagina torna subito allo stesso indirizzo, e le tabelle
         // necessarie ci sono già.
         unsafe {
@@ -303,6 +406,19 @@ impl AddressSpace {
         large: bool,
         frames: Frames<'_>,
     ) -> Result<(), MapError> {
+        let value = physical | flags(access, large);
+        self.write_entry(address, value, access.user, large, frames)
+    }
+
+    /// Scrive l'ultima voce di un indirizzo, dopo aver creato le tabelle che mancano.
+    fn write_entry(
+        &mut self,
+        address: u64,
+        last_value: u64,
+        user: bool,
+        large: bool,
+        frames: Frames<'_>,
+    ) -> Result<(), MapError> {
         let last = if large { 2 } else { 1 };
         let mut table = self.root;
         for level in (last + 1..=4).rev() {
@@ -315,7 +431,7 @@ impl AddressSpace {
                 return Err(MapError::AlreadyMapped);
             }
             // Le tabelle intermedie sono permissive: decide l'ultima voce.
-            if access.user {
+            if user {
                 value |= USER;
             }
             // SAFETY: come sopra.
@@ -330,7 +446,7 @@ impl AddressSpace {
                 return Err(MapError::AlreadyMapped);
             }
             // Una voce prima assente non è mai nella cache degli indirizzi: non serve svuotarla.
-            entry.write(physical | flags(access, large));
+            entry.write(last_value);
         }
         Ok(())
     }
@@ -439,6 +555,11 @@ fn check_range(start: u64, length: u64) -> Result<(), MapError> {
         return Err(MapError::Address);
     }
     Ok(())
+}
+
+/// Voce di una pagina prenotata.
+fn reservation(access: Access) -> u64 {
+    flags(access, false) & (WRITABLE | USER | NO_EXECUTE) | RESERVED
 }
 
 fn flags(access: Access, large: bool) -> u64 {
@@ -610,6 +731,77 @@ mod tests {
     fn unmap(space: &mut AddressSpace, address: u64) -> Result<u64, MapError> {
         // SAFETY: lo spazio non viene attivato.
         unsafe { space.unmap(address) }
+    }
+
+    #[test]
+    fn a_reserved_page_is_absent_until_used() {
+        let mut memory = Memory::new(16);
+        let mut space = memory.space();
+        let start = 0x40_0000;
+        let user = Access { user: true, ..DATA };
+        let mut reserve = |space: &mut AddressSpace, address, access| {
+            // SAFETY: lo spazio non viene attivato.
+            unsafe { space.reserve(address, access, &mut || memory.frame()) }
+        };
+        reserve(&mut space, start, user).unwrap();
+        assert_eq!(
+            reserve(&mut space, start, user),
+            Err(MapError::AlreadyMapped)
+        );
+        assert_eq!(reserve(&mut space, start + 1, user), Err(MapError::Address));
+        assert_eq!(space.translate(start), None);
+        assert_eq!(space.reserved(start + 5), Some(user));
+        assert_eq!(space.reserved(start + PAGE_SIZE), None);
+        // Il processore non deve trovarvi un indirizzo.
+        let entry = space.reservation(start).unwrap();
+        // SAFETY: indica una voce della memoria simulata.
+        assert_eq!(unsafe { entry.read() } & (ADDRESS | PRESENT), 0);
+
+        let code = Access {
+            execute: true,
+            user: true,
+            ..Access::READ
+        };
+        // SAFETY: come sopra.
+        unsafe { space.protect(start, code) }.unwrap();
+        assert_eq!(space.reserved(start), Some(code));
+        let page = 5 * PAGE_SIZE;
+        memory
+            .map(&mut space, start, page, PAGE_SIZE, code)
+            .unwrap();
+        assert_eq!(space.reserved(start), None);
+        assert_eq!(space.translate(start), Some((page, code)));
+        assert!(!space.cancel(start));
+        // SAFETY: come sopra.
+        let again = unsafe { space.reserve(start, user, &mut || memory.frame()) };
+        assert_eq!(again, Err(MapError::AlreadyMapped));
+
+        let next = start + PAGE_SIZE;
+        // SAFETY: come sopra.
+        unsafe { space.reserve(next, DATA, &mut || memory.frame()) }.unwrap();
+        let far = start + 5 * table_reach(3) + 7 * PAGE_SIZE;
+        // SAFETY: come sopra.
+        unsafe { space.reserve(far, user, &mut || memory.frame()) }.unwrap();
+        let pages = [
+            (start, Some(page), code),
+            (next, None, DATA),
+            (far, None, user),
+        ];
+        let mut from = 0;
+        for expected in pages {
+            assert_eq!(space.next_page(from, u64::MAX), Some(expected));
+            assert_eq!(space.next_page(from, expected.0), None);
+            from = expected.0 + PAGE_SIZE;
+        }
+        assert_eq!(space.next_page(from, u64::MAX), None);
+        assert!(space.cancel(next) && !space.cancel(next));
+        assert_eq!(space.reserved(next), None);
+        let released = memory.used;
+        let mut count = 0;
+        // SAFETY: lo spazio non è attivo.
+        unsafe { space.destroy(&mut |_| count += 1) };
+        // Tabelle e pagina mappata, che qui non viene da `frame`.
+        assert_eq!(count, released + 1);
     }
 
     #[test]

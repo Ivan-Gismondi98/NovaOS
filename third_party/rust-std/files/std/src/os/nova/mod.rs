@@ -47,6 +47,16 @@ pub trait CommandExt {
     /// insieme, il tempo di un solo thread di questo programma.
     #[stable(feature = "nova_services", since = "1.100.0")]
     fn max_threads(&mut self, count: NonZero<u32>) -> &mut process::Command;
+
+    /// Concede al programma e a quelli che avvierà fino a `bytes` di memoria, sottratti a questo finché
+    /// non terminano. Se non ci sono ne concede meno, ma mai meno di quella predefinita.
+    #[stable(feature = "nova_services", since = "1.100.0")]
+    fn max_memory(&mut self, bytes: u64) -> &mut process::Command;
+
+    /// Permette al programma di scegliere gli indirizzi della propria memoria e di ricevere da sé le
+    /// chiamate di altri sistemi. Serve a chi esegue programmi scritti per quelli.
+    #[stable(feature = "nova_services", since = "1.100.0")]
+    fn can_place(&mut self) -> &mut process::Command;
 }
 
 #[stable(feature = "nova_services", since = "1.100.0")]
@@ -73,6 +83,16 @@ impl CommandExt for process::Command {
 
     fn max_threads(&mut self, count: NonZero<u32>) -> &mut process::Command {
         self.as_inner_mut().max_threads(count.get());
+        self
+    }
+
+    fn max_memory(&mut self, bytes: u64) -> &mut process::Command {
+        self.as_inner_mut().max_memory(bytes);
+        self
+    }
+
+    fn can_place(&mut self) -> &mut process::Command {
+        self.as_inner_mut().can_place();
         self
     }
 }

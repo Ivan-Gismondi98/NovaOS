@@ -58,7 +58,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | mtools | verificato con 4.0.43 (Ubuntu 24.04) | `cargo nova image`, `run`, `scenarios` |
-| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `versione-nuova`, `versione-errata`, `aggiornamento`, `std`, `linux`, `grafica`, `finestre` e `interazione` |
+| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `versione-nuova`, `versione-errata`, `aggiornamento`, `std`, `linux`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-thread`, `grafica`, `finestre` e `interazione` |
 | curl, tar, gzip, sha256sum | quelli di Ubuntu 24.04 | download e verifica di Limine |
 
 Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del repository scarica la versione di Rust corretta, con rustfmt, clippy, i target del kernel e di UEFI e i sorgenti della libreria standard usati da rust-analyzer.
@@ -161,6 +161,13 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `interazione` | Le stesse [finestre](../display/finestre.md) usate con mouse, sola tastiera e schermo tattile: schermo, puntatore ed eventi ricevuti dai programmi |
 | `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati |
 | `linux` | [Programmi per Linux](../compat/programmi-linux.md), con richieste errate e usi vietati |
+| `linux-comandi`, `linux-strumenti` | [Programmi di Ubuntu](../compat/programmi-provati.md), da `ls` a `git` e `python` |
+| `linux-dinamico` | Lo stesso programma, con le librerie dinamiche di Ubuntu |
+| `linux-pacchetti` | [Applicazioni per Linux](../apps/pacchetti.md#applicazioni-per-linux) installate e avviate con i permessi |
+| `linux-rete` | Programmi per Linux che usano la rete, i nomi e le attese su molte connessioni insieme |
+| `linux-segnali` | Segnali ricevuti, attesi e inviati tra programmi per Linux e tra i loro thread |
+| `linux-shell` | La shell e alcuni comandi di Ubuntu eseguono uno script |
+| `linux-thread` | Un programma per Linux con più thread, che usano insieme blocchi, file e altri programmi |
 | `processori` | Quattro processori usano insieme heap, pagine e dati condivisi |
 | `liberata-altro` | Un processore non raggiunge una pagina liberata da un altro |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |

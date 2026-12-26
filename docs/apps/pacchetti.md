@@ -43,10 +43,27 @@ permesso = documenti: Aprire i tuoi file
 | `versione` | `MAGGIORE.MINORE.CORREZIONE` |
 | `descrizione` | Facoltativa |
 | `sistema` | Versione minima di NOVA OS, facoltativa |
+| `ambiente` | `linux` per un [programma per Linux](#applicazioni-per-linux). Assente per NOVA OS |
 | `richiede` | Altra applicazione necessaria, in una versione compatibile. Si può ripetere |
 | `permesso` | Risorsa richiesta e motivo, vedere [Permessi](../services/permessi.md). Si può ripetere |
 
 Le altre chiavi sono errori. Una versione è compatibile se non è precedente e ha lo stesso numero maggiore; prima della 1.0.0 deve coincidere anche quello minore.
+
+## Applicazioni per Linux
+
+Con `ambiente = linux` il file `programma` è un programma o uno script per Linux x86-64, vedere [Programmi per Linux](../compat/programmi-linux.md). La cartella facoltativa `radice` contiene ciò che il programma cerca a partire da `/`, di solito le librerie:
+
+```text
+editor/
+├── applicazione.txt
+├── programma
+└── radice/
+    ├── lib64/ld-linux-x86-64.so.2
+    ├── lib/x86_64-linux-gnu/libc.so.6
+    └── usr/bin/…
+```
+
+Le cartelle di `radice` compaiono in sola lettura. Quelle che il sistema offre a ogni applicazione, come `dati`, sono riservate: un pacchetto che le contiene non si avvia. Chi pubblica il pacchetto risponde delle licenze di ciò che vi copia.
 
 ## Formato
 

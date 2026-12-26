@@ -9,6 +9,7 @@ pub enum FileKind {
     /// Come `/dev/null`.
     Characters,
     Pipe,
+    Socket,
     Link,
 }
 
@@ -21,6 +22,7 @@ impl FileKind {
             Self::Directory => 0o040_000,
             Self::Regular => 0o100_000,
             Self::Link => 0o120_000,
+            Self::Socket => 0o140_000,
         }
     }
 }
@@ -49,6 +51,7 @@ impl FileRecord {
                 FileKind::Regular | FileKind::Directory => 0o755,
                 FileKind::Characters => 0o666,
                 FileKind::Pipe => 0o600,
+                FileKind::Socket => 0o777,
                 FileKind::Link => 0o777,
             }
     }

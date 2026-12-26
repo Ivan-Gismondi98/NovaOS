@@ -180,6 +180,13 @@ pub(crate) fn launch(image: Image, launch: Launch) -> Result<Arc<Process>, Proce
     Ok(process)
 }
 
+impl Image {
+    /// Aggiunge una copia della memoria a indirizzi scelti di un altro processo.
+    fn copy_placed(&mut self, source: &Lock<UserSpace>) -> Result<(), MemoryError> {
+        self.space.copy_placed(source)
+    }
+}
+
 /// Indirizzo variabile, multiplo di una pagina, entro 1 TiB dall'inizio indicato.
 fn random_start(start: u64) -> u64 {
     const PAGES: u64 = 1 << 28;
@@ -384,8 +391,14 @@ fn on_invalid(instruction: u64) -> Option<Redirection> {
     (result.is_ok() && bytes == nova_hal::FAST_CALL).then_some(redirection)
 }
 
-/// Termina il programma che ha causato un errore del processore.
-pub(crate) fn on_exception(exception: &Exception) -> ! {
+/// Gestisce un errore del processore causato da un programma. Se era solo una pagina prenotata, il programma
+/// riprende; altrimenti termina.
+pub(crate) fn on_exception(exception: &Exception) {
+    if let Some(address) = exception.missing_page()
+        && threads::with_current_program(|process| process.space.lock().on_missing(address))
+    {
+        return;
+    }
     let id = threads::with_current_program(|process| process.id);
     println!("Processo {id} terminato: {exception}");
     finish_current(Outcome::Failed(exception.vector()))

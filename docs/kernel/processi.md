@@ -42,7 +42,7 @@ Chi avvia un processo ne sceglie i limiti, che non possono superare i propri.
 
 | Risorsa | Limite | Per chi |
 |---|---|---|
-| Pagine di memoria | Obbligatorio, sottratto a chi avvia | Processo e discendenti |
+| Pagine di memoria | Obbligatorio, sottratto a chi avvia. Con `SHARE_PAGES` non si sottrae: ogni pagina usata conta per entrambi | Processo e discendenti |
 | Thread nello stesso momento | Facoltativo, più i 32 di ogni processo | Processo e discendenti |
 | Tempo di processore | Facoltativo, in millesimi di un processore | Processo e discendenti |
 | Urgenza | Uguale a chi avvia, in secondo piano o a riposo. In tempo reale solo se chi avvia ha il permesso | Processo e discendenti |
@@ -85,11 +85,17 @@ Un processo avviato con l'opzione `CAN_PLACE` può eseguire un programma scritto
 
 | Chiamata | Effetto |
 |---|---|
-| `PlaceMemory` | Aggiunge memoria azzerata a un indirizzo scelto dal programma, tra 64 KiB e 64 GiB |
+| `PlaceMemory` | Aggiunge memoria azzerata a un indirizzo scelto dal programma, tra 64 KiB e 64 GiB. Ogni pagina si occupa al primo uso |
 | `ProtectMemory` | Ne cambia i permessi, fino a renderla irraggiungibile, e ne conserva il contenuto |
 | `RedirectCalls` | Fa proseguire le istruzioni `syscall` del thread in una funzione dello stesso programma, su un altro stack |
 
-Il kernel non mette mai nulla in quell'area. La memoria non può essere insieme scrivibile ed eseguibile, conta tra le pagine del processo e si restituisce con `Unmap`. Senza l'opzione i permessi del codice restano quelli del file, e `syscall` termina il programma come ogni istruzione non valida.
+Il kernel non mette mai nulla in quell'area. La memoria non può essere insieme scrivibile ed eseguibile, conta tra le pagine del processo e si restituisce con `Unmap`. 
+
+Una pagina non ancora usata è solo prenotata: la tabella ne conserva i permessi, senza alcun indirizzo, e il processore segnala il primo accesso. Allora il kernel la assegna, azzerata, e il programma riprende. Vale anche quando il primo a usarla è il kernel, per una chiamata. Si può prenotare più di quanto resta, ma una sola richiesta non può superare tutta la memoria concessa al processo. Se le pagine finiscono, il primo accesso termina il programma.
+
+Con l'opzione `COPY_PLACED` un nuovo processo parte con una copia di quest'area di chi lo avvia. Serve a realizzare `fork`. Vale solo tra processi con `CAN_PLACE`; il programma avviato è quello indicato, e il resto della memoria è il suo. La copia avviene una pagina alla volta: se nel frattempo altri thread la modificano può contenerne solo una parte.
+
+Senza l'opzione i permessi del codice restano quelli del file, e `syscall` termina il programma come ogni istruzione non valida.
 
 ## Fine di un processo
 

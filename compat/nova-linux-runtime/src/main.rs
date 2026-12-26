@@ -12,10 +12,14 @@ extern crate alloc;
 
 mod calls;
 mod files;
+mod links;
 mod load;
 mod memory;
+mod polls;
 mod processes;
+mod sockets;
 mod startup;
+mod threads;
 
 use core::arch::naked_asm;
 
@@ -25,6 +29,7 @@ use nova_rt::log_format;
 
 use calls::Linux;
 use files::Files;
+use links::Link;
 use load::Refusal;
 use processes::Processes;
 use startup::Environment;
@@ -58,9 +63,12 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
         folders,
         directory,
         inherited,
+        state,
+        signals,
+        network,
         streams,
     } = environment;
-    let Ok(mut files) = Files::new(folders, &directory, streams) else {
+    let Ok(mut files) = Files::new(folders, &directory, streams, network) else {
         panic!("cartelle non utilizzabili");
     };
     if files.inherit(inherited).is_none() {
@@ -73,7 +81,17 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
         0 => (processes::FIRST, 1),
         _ => (number, parent),
     };
-    let processes = Processes::new(number, parent, translator);
+    let mut processes = Processes::new(number, parent, translator);
+    if !signals.is_empty() {
+        let Some(link) = signals.try_into().ok().and_then(Link::receive) else {
+            panic!("collegamento per i segnali errato");
+        };
+        processes.connect(link);
+    }
+    if !state.is_empty() {
+        files.set_program(&path);
+        Linux::resume(&state, files, processes);
+    }
     let result = load::examine(&mut files, path, arguments.collect())
         .and_then(|image| image.load(&variables, &mut files));
     match result {

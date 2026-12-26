@@ -6,7 +6,7 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use crate::Access;
+use crate::{Access, PAGE};
 
 /// Pagine vicine con gli stessi permessi.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +45,25 @@ impl Areas {
             limits,
             areas: Vec::new(),
         }
+    }
+
+    /// Le stesse parti di un altro valore, vedere [`Self::all`]. `None` se non possono venire da lì.
+    #[must_use]
+    pub fn from_areas(limits: Range<u64>, areas: Vec<Area>) -> Option<Self> {
+        let mut end = limits.start;
+        for Area { range, .. } in &areas {
+            let is_aligned = (range.start | range.end).is_multiple_of(PAGE);
+            if range.start < end || range.end <= range.start || !is_aligned {
+                return None;
+            }
+            end = range.end;
+        }
+        (end <= limits.end).then_some(Self { limits, areas })
+    }
+
+    #[must_use]
+    pub fn limits(&self) -> &Range<u64> {
+        &self.limits
     }
 
     /// Vero se le pagine si possono usare.

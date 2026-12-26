@@ -67,6 +67,10 @@ pub(crate) fn boot(
         Devices::Volume | Devices::Volumes => volume::create(&work_dir.0, &[])?,
         Devices::Programs => volume::create(&work_dir.0, &std_library::programs()?)?,
         Devices::Linux => volume::create(&work_dir.0, &linux::programs()?)?,
+        Devices::LinuxNetwork => {
+            volume::create(&work_dir.0, &linux::programs()?)?;
+            network::start(&work_dir.0)?;
+        }
         Devices::Graphics => volume::create_graphics(&work_dir.0, &std_library::programs()?)?,
         Devices::System => volume::create_system(&work_dir.0, &std_library::programs()?)?,
         Devices::Identity => volume::create_identity(&work_dir.0, &std_library::programs()?)?,
@@ -93,6 +97,23 @@ pub(crate) fn boot(
         }
         Devices::Applications => {
             volume::create_applications(&work_dir.0, &std_library::programs()?)?;
+        }
+        Devices::LinuxApplications => {
+            volume::create_linux_applications(
+                &work_dir.0,
+                &std_library::programs()?,
+                &linux::programs()?,
+            )?;
+            network::start(&work_dir.0)?;
+        }
+        Devices::LinuxTools(script) => {
+            volume::create_linux_tools(
+                &work_dir.0,
+                &std_library::programs()?,
+                &linux::translator()?,
+                script,
+            )?;
+            network::start(&work_dir.0)?;
         }
         Devices::Sound => sound::create(&work_dir.0)?,
         _ => {}
@@ -132,7 +153,7 @@ pub(crate) fn boot(
         Devices::Volume => volume::check(&work_dir.0)?,
         Devices::Volumes => volume::check_managed(&work_dir.0)?,
         Devices::Programs => volume::check_programs(&work_dir.0)?,
-        Devices::Linux => volume::check_linux(&work_dir.0)?,
+        Devices::Linux | Devices::LinuxNetwork => volume::check_linux(&work_dir.0)?,
         Devices::Graphics => volume::check_graphics(&work_dir.0, &log.with_extension(""))?,
         Devices::System => volume::check_system(&work_dir.0)?,
         Devices::Identity => volume::check_identity(&work_dir.0)?,
@@ -142,6 +163,7 @@ pub(crate) fn boot(
             volume::check_permissions(&work_dir.0)?;
             sound::check_system(&work_dir.0)?;
         }
+        Devices::LinuxApplications => volume::check_linux_applications(&work_dir.0)?,
         Devices::Repository => volume::check_repository(&work_dir.0)?,
         Devices::Slots(second) => installed::check(&work_dir.0, second)?,
         Devices::Sound => sound::check(&work_dir.0)?,
@@ -344,13 +366,13 @@ fn qemu_args(
     args.push(format!("file,id=serial0,path={}", option_value(log)?).into());
     args.push("-serial".into());
     args.push("chardev:serial0".into());
-    let has_screens = image.is_some_and(|(_, scenario)| {
+    let needs_memory = image.is_some_and(|(_, scenario)| {
         matches!(
             scenario.devices,
-            Devices::Graphics | Devices::Windows | Devices::Interaction
+            Devices::Graphics | Devices::Windows | Devices::Interaction | Devices::LinuxTools(_)
         )
     });
-    args.extend(["-m", if has_screens { "512" } else { "256" }].map(OsString::from));
+    args.extend(["-m", if needs_memory { "512" } else { "256" }].map(OsString::from));
     if let Some((image, scenario)) = image {
         if scenario.optional_data {
             // La scheda grafica esiste, ma nessuna finestra ne mostra il contenuto.
@@ -401,6 +423,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Volumes
             | Devices::Programs
             | Devices::Linux
+            | Devices::LinuxNetwork
             | Devices::Graphics
             | Devices::System
             | Devices::Identity
@@ -409,6 +432,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Windows
             | Devices::Interaction
             | Devices::Applications
+            | Devices::LinuxApplications
+            | Devices::LinuxTools(_)
             | Devices::Repository
             | Devices::Slots(_)
     ) {
@@ -470,6 +495,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Volumes
         | Devices::Programs
         | Devices::Linux
+        | Devices::LinuxNetwork
         | Devices::Graphics
         | Devices::System
         | Devices::Identity
@@ -478,6 +504,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Windows
         | Devices::Interaction
         | Devices::Applications
+        | Devices::LinuxApplications
+        | Devices::LinuxTools(_)
         | Devices::Repository
         | Devices::Slots(_) => {
             let count = if devices == Devices::Disks {
@@ -541,12 +569,17 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     }
     if matches!(
         devices,
-        Devices::Network | Devices::Permissions | Devices::Repository
+        Devices::Network
+            | Devices::LinuxNetwork
+            | Devices::LinuxApplications
+            | Devices::LinuxTools(_)
+            | Devices::Permissions
+            | Devices::Repository
     ) {
         // `restrict` esclude ogni contatto con la rete del computer: risponde solo QEMU. `cat` rimanda
         // indietro ciò che riceve. Il suo indirizzo e quello della scheda sono anche in
-        // userland/nova-test-program, `network.rs`. Per i permessi risponde invece la rete simulata da
-        // questo programma, che offre anche i nomi.
+        // userland/nova-test-program, `network.rs`. Per i permessi e i programmi per
+        // Linux risponde invece la rete simulata da questo programma, che offre anche i nomi.
         let network = if devices == Devices::Network {
             "user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat".into()
         } else if devices == Devices::Repository {
