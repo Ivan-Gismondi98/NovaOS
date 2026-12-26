@@ -8,7 +8,7 @@ use std::{env, fs, io, process, thread};
 
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Scenario};
-use crate::{Error, disk, network, sound, std_library, volume};
+use crate::{Error, disk, network, qmp, screen, sound, std_library, volume};
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
 /// Percorsi del pacchetto `ovmf` di Ubuntu 24.04.
@@ -71,7 +71,17 @@ pub(crate) fn boot(
     }
     let started = Instant::now();
     let qemu = start(options, &work_dir, &log, Some((image, scenario)))?;
-    let status = wait_for_shutdown(qemu, &log, options.timeout)?;
+    let screens = (scenario.devices == Devices::Screens)
+        .then(|| screen::start(&work_dir.0, &log, options.timeout));
+    let status = wait_for_shutdown(qemu, &log, options.timeout);
+    if let Some(screens) = screens {
+        // Se gli schermi sono errati la macchina non prosegue: la causa va indicata per prima.
+        screens.finish().map_err(|error| match &status {
+            Ok(_) => format!("schermi: {error}"),
+            Err(other) => format!("schermi: {error}; {other}"),
+        })?;
+    }
+    let status = status?;
     let output = read_log(&log)?;
     check_messages(scenario, &output)?;
     if status.code() != Some(scenario.exit_code) {
@@ -271,6 +281,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Disks
             | Devices::Network
             | Devices::Sound
+            | Devices::Screens
             | Devices::Volume
             | Devices::Volumes
             | Devices::Programs
@@ -288,6 +299,28 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     let port = |index| format!("pcie-root-port,id=port{index},chassis={}", index + 1);
     match devices {
         Devices::None | Devices::Network | Devices::Sound => {}
+        Devices::Screens => {
+            add("-device", port(0));
+            add(
+                "-device",
+                format!(
+                    "virtio-gpu-pci,{isolated},bus=port0,id={},max_outputs=2,xres=1280,yres=800",
+                    screen::CARD
+                ),
+            );
+            let control = option_value(&qmp::path(directory))?;
+            add("-qmp", format!("unix:{control},server=on,wait=off"));
+            let trace = option_value(&screen::trace(directory))?;
+            add(
+                "-trace",
+                format!("enable=virtio_gpu_update_cursor,file={trace}"),
+            );
+            for head in 0..2 {
+                let path = option_value(&screen::path(directory, head))?;
+                let card = screen::CARD;
+                add("-vnc", format!("unix:{path},display={card},head={head}"));
+            }
+        }
         Devices::Direct | Devices::Isolated => {
             let options = if devices == Devices::Isolated {
                 isolated
@@ -337,7 +370,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             "user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat".into()
         } else {
             let path = option_value(&network::path(directory))?;
-            let control = option_value(&network::control_path(directory))?;
+            let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
             format!("stream,id=rete0,server=off,addr.type=unix,addr.path={path}")
         };

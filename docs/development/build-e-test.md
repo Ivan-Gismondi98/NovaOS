@@ -17,6 +17,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `drivers/nova-block-client`: accesso ai dischi per i programmi;
 - `drivers/nova-ethernet`, `drivers/nova-ethernet-port` e `drivers/nova-ethernet-driver`: [schede di rete](../drivers/schede-di-rete.md);
 - `drivers/nova-sound`, `drivers/nova-sound-port` e `drivers/nova-sound-driver`: [schede audio](../drivers/schede-audio.md);
+- `drivers/nova-screen`, `drivers/nova-screen-client` e `drivers/nova-screen-driver`: [schermi](../drivers/schermi.md);
 - `audio/nova-audio-protocol`, `audio/nova-audio-core`, `audio/nova-audio-client` e `audio/nova-audio-service`: [servizio audio](../audio/servizio-audio.md);
 - `display/nova-display-protocol`: [protocollo delle finestre](../display/finestre.md);
 - `network/nova-net-stack` e `network/nova-net-simulator`: [protocolli di rete](../network/protocolli.md) e rete simulata per le prove;

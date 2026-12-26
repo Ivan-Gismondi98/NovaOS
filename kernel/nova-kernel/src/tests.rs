@@ -98,6 +98,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "disco" => check_disks(info),
         "rete" => check_network(info),
         "audio" => check_sound(info),
+        "schermo" => check_screens(info),
         "file" => check_files(info, Behavior::UseFiles),
         "std" => check_files(info, Behavior::UsePrograms),
         "grafica" => check_files(info, Behavior::DrawInterface),
@@ -1619,6 +1620,28 @@ fn check_sound(info: &BootInfo<'_>) {
     expect_success(&test, "audio");
     busy.iter().for_each(|process| end(process));
     drop(busy);
+    drop((near, test));
+    expect_no_objects();
+}
+
+/// Schermi virtuali usati tramite il gestore dei dispositivi. tools/nova-dev controlla che cosa mostrano.
+fn check_screens(info: &BootInfo<'_>) {
+    let is_card =
+        |device: &Arc<Device>| (device.function.vendor, device.function.device) == (0x1af4, 0x1050);
+    let Some(card) = device::all().into_iter().find(is_card) else {
+        panic!("scheda grafica assente");
+    };
+    let [manager, driver] =
+        ["dispositivi", "driver-schermo"].map(|name| program_object(info, name));
+    let [near, far] = endpoints();
+    send(&near, 0, &[], [manager, driver, Object::Device(card)]);
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 12 * PROCESS_PAGES + IMAGE_PAGES,
+        ..Setup::new(module(info, "programma"), Behavior::UseScreens, 0)
+    }
+    .start();
+    expect_success(&test, "schermi");
     drop((near, test));
     expect_no_objects();
 }

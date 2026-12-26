@@ -1,0 +1,19 @@
+[package]
+name = "nova-screen-client"
+description = "Schermi raggiunti tramite il loro driver, per NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+bench = false
+
+[dependencies]
+nova-screen = { path = "../nova-screen" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true

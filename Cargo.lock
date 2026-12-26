@@ -675,6 +675,29 @@ name = "nova-scheduler"
 version = "0.0.0"
 
 [[package]]
+name = "nova-screen"
+version = "0.0.0"
+
+[[package]]
+name = "nova-screen-client"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "nova-screen",
+]
+
+[[package]]
+name = "nova-screen-driver"
+version = "0.0.0"
+dependencies = [
+ "nova-driver",
+ "nova-driver-manifest",
+ "nova-rt",
+ "nova-screen",
+ "nova-virtio",
+]
+
+[[package]]
 name = "nova-secrets"
 version = "0.0.0"
 dependencies = [
@@ -852,6 +875,9 @@ dependencies = [
  "nova-program",
  "nova-random-driver",
  "nova-rt",
+ "nova-screen",
+ "nova-screen-client",
+ "nova-screen-driver",
  "nova-sound",
  "nova-sound-driver",
  "nova-sound-port",

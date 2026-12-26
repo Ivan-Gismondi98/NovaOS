@@ -114,6 +114,8 @@ behaviors! {
     UseNetwork,
     /// Usa due schede audio tramite il gestore dei dispositivi.
     UseSound,
+    /// Usa gli schermi di una scheda grafica tramite il gestore dei dispositivi.
+    UseScreens,
     /// Usa file e cartelle di un disco tramite il servizio dei file.
     UseFiles,
     /// Usa le partizioni di un disco tramite il gestore dei volumi.

@@ -50,6 +50,8 @@ pub(crate) enum Devices {
     Network,
     /// Due schede audio, anch'esse controllate: la prima scrive il suono in un file, la seconda lo legge.
     Sound,
+    /// Una scheda grafica con due schermi, il secondo scollegato, controllati da questo programma.
+    Screens,
     /// Un disco con una partizione ext4, anch'esso controllato.
     Volume,
     /// Come [`Self::Volume`], usato tramite il gestore dei volumi.
@@ -785,6 +787,28 @@ pub(crate) const ALL: &[Scenario] = &[
             "Registrazione ripresa",
             "Microfono provato",
             "Cambio di scheda provato",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "schermo",
+        description: "immagini e puntatore su due schermi virtuali, riletti punto per punto",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Screens,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Prima immagine mostrata",
+            "Immagine 4K mostrata",
+            "Zona aggiornata",
+            "Puntatore mostrato",
+            "Secondo schermo mostrato",
+            "Schermi lasciati",
+            "Driver dello schermo sostituito",
             KERNEL_FINISHED,
         ],
     },
