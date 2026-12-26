@@ -1,0 +1,13 @@
+//! Gestore delle applicazioni di una sessione.
+//!
+//! È il programma della sessione: riceve i canali dell'utente e avvia la scrivania, a cui consegna solo
+//! quelli che le servono. La scrivania chiede di avviare le applicazioni, e ognuna riceve da qui ciò che
+//! l'utente le ha concesso.
+
+#![forbid(unsafe_code)]
+
+#[cfg(target_os = "nova")]
+mod manager;
+
+#[cfg(target_os = "nova")]
+pub use manager::{Channels, run};

@@ -95,7 +95,6 @@ In QEMU, scenario `pacchetti`: un amministratore installa due applicazioni colle
 
 ## Limiti attuali
 
-- La firma si controlla durante l'installazione, non ancora a ogni avvio dell'applicazione.
 - Non c'è ancora un programma con cui l'utente possa installare: serve l'interfaccia grafica.
 - Nessuna compressione.
 - Una chiave persa o rubata non si può sostituire né revocare.

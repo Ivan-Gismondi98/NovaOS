@@ -1,22 +1,56 @@
 //! Parte che usa i servizi di NOVA OS.
 
 use std::error::Error;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::Write;
 use std::os::nova::take_service;
+use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
+use nova_app_manager::Channels;
+use nova_audio_client::Audio;
 use nova_identity_client::{Identity, Reply, Request, Role};
+use nova_net_client::Network;
+use nova_permissions_client::Permissions;
 use nova_rt::ipc::{Channel, Handle};
+use nova_secrets_client::Secrets;
 
+/// Programma con cui l'utente usa il computer.
+const DESKTOP: &str = "/programmi/scrivania";
 /// Permette alle prove di interrompere il sistema mentre la sessione è attiva.
 const DURATION: Duration = Duration::from_secs(1);
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 
+fn service(name: &str) -> Option<Channel> {
+    take_service(name).and_then(Handle::from_raw).map(Channel)
+}
+
+fn run_desktop(identity: Channel) -> Result<(), Box<dyn Error>> {
+    let permissions = service(nova_permissions_client::SERVICE);
+    let secrets = service(nova_secrets_client::SERVICE);
+    let channels = Channels {
+        permissions: Permissions(permissions.ok_or("servizio dei permessi assente")?),
+        secrets: Secrets(secrets.ok_or("servizio dei segreti assente")?),
+        network: service(nova_net_client::SERVICE).map(Network),
+        audio: service(nova_audio_client::SERVICE).map(Audio),
+    };
+    let mut services = vec![("identita", identity)];
+    services.extend(
+        service(nova_package_client::SERVICE)
+            .map(|packages| (nova_package_client::SERVICE, packages)),
+    );
+    let status = nova_app_manager::run(Path::new(DESKTOP), channels, services)?;
+    println!("Scrivania terminata: {status}");
+    Ok(())
+}
+
 pub(crate) fn run() -> Result<(), Box<dyn Error>> {
-    let identity = take_service("identita").and_then(Handle::from_raw);
-    let identity = Identity(Channel(identity.ok_or("servizio di identità assente")?));
+    let identity = service("identita").ok_or("servizio di identità assente")?;
+    if fs::exists(DESKTOP)? {
+        return run_desktop(identity);
+    }
+    let identity = Identity(identity);
     let user = match identity.ask(&Request::WhoAmI, TIMEOUT) {
         Ok((Reply::User(user), _)) => user,
         other => return Err(format!("utente sconosciuto: {other:?}").into()),

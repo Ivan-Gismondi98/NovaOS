@@ -36,7 +36,7 @@ La sessione e tutte le sue applicazioni hanno al massimo 128 thread, la metà di
 
 Accesso e sessione si alternano finché il programma di accesso termina senza un utente. Se non è sul disco, si apre una sola sessione come ospite.
 
-`userland/nova-session` tiene il posto della sessione dell'utente: scrive chi è, crea `/dati/appunti.txt` e termina dopo un secondo.
+`userland/nova-session` avvia la scrivania e, con il [gestore delle applicazioni](../apps/gestore-delle-applicazioni.md), i programmi dell'utente. Finché la scrivania non esiste scrive chi è, crea `/dati/appunti.txt` e termina dopo un secondo.
 
 ## Interruzioni e chiusura
 

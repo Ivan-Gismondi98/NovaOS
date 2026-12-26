@@ -38,6 +38,11 @@ pub(crate) fn run(documents: &str, network: &str, microphone: &str) {
 
     crate::secrets::check_application(!fs::exists("/dati/proprio.txt").unwrap());
 
+    // I propri file si leggono soltanto.
+    assert!(fs::exists("/applicazione/programma").unwrap());
+    let error = fs::write("/applicazione/programma", "").unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+
     // La propria cartella non contiene altro che ciò che vi ha scritto lei.
     for entry in fs::read_dir("/dati").unwrap() {
         assert_eq!(entry.unwrap().file_name(), "proprio.txt");
@@ -46,12 +51,12 @@ pub(crate) fn run(documents: &str, network: &str, microphone: &str) {
 
     let change = || File::options().write(true).truncate(true).open(LETTER);
     if documents == "nulla" {
-        assert_eq!(folders, ["dati"]);
+        assert_eq!(folders, ["applicazione", "dati"]);
         denied("/documenti");
         let error = fs::read(LETTER).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     } else {
-        assert_eq!(folders, ["dati", "documenti"]);
+        assert_eq!(folders, ["applicazione", "dati", "documenti"]);
         assert!(!fs::read(LETTER).unwrap().is_empty());
         if documents == "modifica" {
             fs::write(LETTER, CHANGED).unwrap();

@@ -84,6 +84,17 @@ pub(crate) fn write(folder: &Path, key: &SecretKey, output: &Path) -> Result<Pac
     Package::parse(&head).map_err(|error| format!("pacchetto errato: {error:?}").into())
 }
 
+/// Aggiunge a `folder` la firma che avrebbe se venisse da un pacchetto, per installarla senza il servizio.
+pub(crate) fn seal(folder: &Path, key: &SecretKey) -> Result<(), Error> {
+    let manifest = fs::read_to_string(folder.join(nova_app_manifest::FILE))?;
+    let mut files = Vec::new();
+    collect(folder, "", &mut files)?;
+    let head = nova_package::build(&manifest, &mut files, key)
+        .map_err(|error| format!("firma non creata: {error:?}"))?;
+    fs::write(folder.join(nova_app_manifest::SEAL), head)?;
+    Ok(())
+}
+
 /// Aggiunge i file di `folder`, che nel pacchetto si trova in `prefix`.
 fn collect(folder: &Path, prefix: &str, files: &mut Vec<Entry>) -> Result<(), Error> {
     for entry in fs::read_dir(folder)? {
