@@ -75,9 +75,11 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Versioni del sistema](docs/boot/versioni-del-sistema.md) | Due versioni sul disco, avvio di prova e ritorno alla precedente |
 | [Installazione](docs/boot/installazione.md) | Piano delle partizioni, anteprima, conferma e scrittura del sistema |
 | [Riparazione](docs/boot/riparazione.md) | Diagnosi e recupero di un disco che non si avvia |
+| [Supporto di installazione](docs/boot/supporto.md) | Ambiente avviabile da cui installare e riparare NOVA OS |
 | [HAL ed eccezioni](docs/kernel/hal.md) | Codice legato al processore e gestione degli errori |
 | [Memoria del kernel](docs/kernel/memoria.md) | Allocatori, tabelle di pagina e heap |
 | [Interrupt e tempo](docs/kernel/interrupt-e-tempo.md) | Interrupt, orologio, timer e lavoro rinviato |
+| [Spegnimento e riavvio](docs/kernel/alimentazione.md) | Registri del firmware con cui si spegne il computer |
 | [Processori](docs/kernel/processori.md) | Avvio e coordinamento dei processori |
 | [Thread](docs/kernel/thread.md) | Thread del kernel, attese e scheduler |
 | [Processi](docs/kernel/processi.md) | Programmi isolati, invarianti di sicurezza e chiamate |
@@ -102,6 +104,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Avvio del sistema](docs/services/avvio-del-sistema.md) | Programma iniziale, ordine dei componenti e interruzioni |
 | [Gestore dei servizi](docs/services/gestore-dei-servizi.md) | Avvio, collegamento e riavvio dei servizi |
 | [Registro delle operazioni](docs/services/registro-delle-operazioni.md) | Operazioni importanti per la sicurezza, conservate sul computer |
+| [Diagnostica locale](docs/services/diagnostica.md) | Resoconto su dispositivi, driver e servizi, senza dati personali |
 | [Identità](docs/services/identita.md) | Utenti, password, sessioni e cartelle personali |
 | [Permessi](docs/services/permessi.md) | Profili, scelte degli utenti e applicazioni isolate |
 | [Pacchetti](docs/apps/pacchetti.md) | Applicazioni firmate: formato, installazione e strumenti |

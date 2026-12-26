@@ -1,0 +1,16 @@
+[package]
+name = "nova-install-medium"
+description = "Contenuto del supporto da cui si installa e si ripara NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-filesystem = { path = "../../storage/nova-filesystem" }
+nova-package = { path = "../../applications/nova-package" }
+nova-partition = { path = "../../storage/nova-partition" }
+
+[lints]
+workspace = true

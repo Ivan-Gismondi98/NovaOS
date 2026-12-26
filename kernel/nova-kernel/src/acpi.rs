@@ -1,8 +1,8 @@
 //! Ricerca delle tabelle ACPI che servono al kernel.
 
 use nova_acpi::{
-    DeviceIsolation, HEADER_SIZE, PciConfiguration, PowerTimer, Processors, ResetRegister, Table,
-    table_length,
+    DeviceIsolation, HEADER_SIZE, PciConfiguration, PowerOff, PowerRegisters, PowerTimer,
+    Processors, ResetRegister, Table, table_length,
 };
 use nova_boot_protocol::{BootInfo, PhysRange, Rsdp};
 
@@ -13,6 +13,7 @@ use crate::boot_data;
 pub(crate) struct AcpiTables<'a> {
     pub(crate) power_timer: Option<PowerTimer>,
     pub(crate) reset: Option<ResetRegister>,
+    pub(crate) power_off: Option<PowerOff>,
     pub(crate) processors: Option<Processors<'a>>,
     pub(crate) pci: Option<PciConfiguration>,
     pub(crate) isolation: Option<DeviceIsolation<'a>>,
@@ -45,7 +46,9 @@ pub(crate) fn read_tables<'a>(info: &BootInfo<'a>) -> AcpiTables<'a> {
             continue;
         };
         let result = match &table.signature() {
-            b"FACP" => ResetRegister::parse(&table)
+            b"FACP" => PowerRegisters::parse(&table)
+                .map(|registers| tables.power_off = read_power_off(info, registers))
+                .and_then(|()| ResetRegister::parse(&table))
                 .map(|register| tables.reset = register)
                 .and_then(|()| PowerTimer::parse(&table))
                 .map(|timer| tables.power_timer = timer),
@@ -59,6 +62,12 @@ pub(crate) fn read_tables<'a>(info: &BootInfo<'a>) -> AcpiTables<'a> {
         }
     }
     tables
+}
+
+/// I valori da scrivere nei registri stanno in un'altra tabella.
+fn read_power_off(info: &BootInfo<'_>, registers: Option<PowerRegisters>) -> Option<PowerOff> {
+    let registers = registers?;
+    registers.power_off(&read_table(info, registers.definitions)?)
 }
 
 fn read_table<'a>(info: &BootInfo<'a>, address: u64) -> Option<Table<'a>> {

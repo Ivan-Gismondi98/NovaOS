@@ -1,0 +1,29 @@
+[package]
+name = "nova-rescue-test"
+description = "Assistente di prova dell'ambiente di recupero"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-rescue-test"
+test = false
+bench = false
+
+[dependencies]
+nova-block-client = { path = "../../drivers/nova-block-client" }
+nova-boot-slots = { path = "../../boot/nova-boot-slots" }
+nova-filesystem = { path = "../../storage/nova-filesystem" }
+nova-install-medium = { path = "../../boot/nova-install-medium" }
+nova-install-plan = { path = "../../boot/nova-install-plan" }
+nova-installer = { path = "../../boot/nova-installer" }
+nova-partition = { path = "../../storage/nova-partition" }
+nova-recovery = { path = "../../boot/nova-recovery" }
+nova-rt = { path = "../nova-rt" }
+nova-supervision = { path = "../../services/nova-supervision" }
+nova-system-image = { path = "../../boot/nova-system-image" }
+
+[lints]
+workspace = true

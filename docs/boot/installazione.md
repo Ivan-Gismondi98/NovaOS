@@ -2,7 +2,7 @@
 
 `boot/nova-install-plan` decide come usare un disco e mostra che cosa cambierà, prima di cambiarlo. `boot/nova-installer` esegue il piano e rende il disco avviabile. Le scelte e i motivi sono nelle decisioni [0078](../decisions/0078-piano-di-installazione.md) e [0079](../decisions/0079-installazione-su-disco.md).
 
-**Non esiste ancora un programma di installazione:** le due librerie sono state provate solo con dischi simulati e in QEMU. Le prove con dischi veri richiedono un'autorizzazione esplicita.
+Si usa dal [supporto di installazione](supporto.md). **Non esiste ancora il programma per l'utente:** tutto è stato provato solo con dischi simulati e in QEMU. Le prove con dischi veri richiedono un'autorizzazione esplicita.
 
 ## Dal disco al piano
 
@@ -46,12 +46,11 @@ Quando si aggiungono partizioni si scrive prima la seconda copia della tabella, 
 
 ## Limiti attuali
 
-- Mancano il programma per l'utente, il supporto da cui avviarlo e la scelta del disco.
+- Mancano il programma per l'utente e la scelta del disco.
 - Il firmware trova NOVA OS solo dal percorso predefinito della partizione EFI: accanto a un altro sistema, su un computer vero, serve una voce di avvio.
 - Il programma di scelta della versione non è firmato.
 - Solo settori da 512 byte.
 - Una tabella di un disco ingrandito dopo la creazione va prima corretta con un altro strumento.
-- Il programma di scelta della versione usa la prima partizione di stato che trova: due dischi con NOVA OS nello stesso computer si confonderebbero.
 
 ## Prove
 

@@ -1,4 +1,4 @@
-//! Le due versioni del sistema sul disco: quale è in esecuzione e se ha superato la prova.
+//! Il disco del sistema e le due versioni che contiene: quale è in esecuzione e se ha superato la prova.
 
 use alloc::boxed::Box;
 
@@ -24,8 +24,8 @@ pub(crate) struct Slots {
 
 impl Slots {
     /// Riconosce la versione dalla partizione di avvio. `None` se sul disco non ce ne sono due.
-    pub(crate) fn find(devices: &Devices, boot: Guid) -> Result<Option<Self>, Problem> {
-        let Some(mut disk) = open_state(devices)? else {
+    pub(crate) fn find(disk: &Disk, boot: Guid) -> Result<Option<Self>, Problem> {
+        let Some(mut disk) = open_state(disk)? else {
             return Ok(None);
         };
         let state = State::read(|position, sector| disk.read(position, sector));
@@ -50,10 +50,10 @@ impl Slots {
     }
 
     /// Da ora il computer avvia questa versione.
-    pub(crate) fn confirm(&mut self, devices: &Devices) -> Result<(), Problem> {
+    pub(crate) fn confirm(&mut self, disk: &Disk) -> Result<(), Problem> {
         let mut state = self.state;
         state.confirm(self.current).map_err(|_| Problem::Reply)?;
-        let mut disk = open_state(devices)?.ok_or(Problem::DiskLost)?;
+        let mut disk = open_state(disk)?.ok_or(Problem::DiskLost)?;
         let (position, sector) = state.next_copy();
         disk.write(position, &sector)?;
         disk.flush()?;
@@ -63,8 +63,7 @@ impl Slots {
 
     /// Ciò che serve per installare un'altra versione: stato, partizione di avvio e volume del posto che non
     /// è in esecuzione.
-    pub(crate) fn free_partitions(&self, devices: &Devices) -> Result<[Channel; 3], Problem> {
-        let disk = Disk::open(devices)?.ok_or(Problem::DiskLost)?;
+    pub(crate) fn free_partitions(&self, disk: &Disk) -> Result<[Channel; 3], Problem> {
         let System { boot, volume, .. } = *self.state.system(self.current.other());
         let share =
             |accept: &dyn Fn(&Partition) -> bool| disk.share(accept)?.ok_or(Problem::DiskLost);
@@ -76,32 +75,43 @@ impl Slots {
     }
 }
 
-fn open_state(devices: &Devices) -> Result<Option<RemoteDisk>, Problem> {
-    let Some(disk) = Disk::open(devices)? else {
-        return Ok(None);
-    };
+fn open_state(disk: &Disk) -> Result<Option<RemoteDisk>, Problem> {
     let state = disk.share(&|partition| partition.kind == STATE_PARTITION)?;
     Ok(state.map(RemoteDisk::new).transpose()?)
 }
 
-/// Il disco intero, da cui si ottengono canali limitati a una partizione.
-struct Disk {
+/// Il disco con il sistema, da cui si ottengono canali limitati a una partizione.
+pub(crate) struct Disk {
     disk: RemoteDisk,
     table: Box<Table>,
 }
 
 impl Disk {
-    /// `None` se non ci sono partizioni utilizzabili: lo segnala il gestore dei volumi.
-    fn open(devices: &Devices) -> Result<Option<Self>, Problem> {
-        let mut disk = RemoteDisk::new(devices.connect_disk()?)?;
-        let sectors = disk.description().sectors;
-        let table = nova_partition::read(sectors, |sector, data: &mut [u8; SECTOR]| {
-            disk.read(sector, data)
-        });
-        Ok(table.ok().map(|table| Self {
-            disk,
-            table: Box::new(table),
-        }))
+    /// Lo riconosce da una sua partizione: nel computer possono esserci altri dischi, anche con un'altra
+    /// installazione.
+    pub(crate) fn find(devices: &Devices, partition: Guid) -> Result<Self, Problem> {
+        let channels = devices.connect_disks()?;
+        if channels.is_empty() {
+            return Err(Problem::NoDisk);
+        }
+        for channel in channels {
+            let mut disk = RemoteDisk::new(channel)?;
+            let sectors = disk.description().sectors;
+            let read = |sector, data: &mut [u8; SECTOR]| disk.read(sector, data);
+            let Ok(table) = nova_partition::read(sectors, read).map(Box::new) else {
+                continue;
+            };
+            let mut partitions = table.partitions.iter().flatten();
+            if partitions.any(|found| found.id == partition) {
+                return Ok(Self { disk, table });
+            }
+        }
+        Err(Problem::Missing("disco con il volume del sistema"))
+    }
+
+    /// Canale verso tutto il disco.
+    pub(crate) fn share_all(&self) -> Result<Channel, Problem> {
+        Ok(self.disk.share(0, self.disk.description().sectors)?)
     }
 
     fn share(&self, accept: &dyn Fn(&Partition) -> bool) -> Result<Option<Channel>, Problem> {

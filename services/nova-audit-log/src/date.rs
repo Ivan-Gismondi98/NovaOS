@@ -4,7 +4,7 @@ use core::fmt;
 use core::time::Duration;
 
 /// Istante, contato dal 1970, nella forma `2026-12-26T01:02:03Z`. Un trattino se è sconosciuto.
-pub(crate) struct Date(pub(crate) Option<Duration>);
+pub struct Date(pub Option<Duration>);
 
 impl fmt::Display for Date {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -3,9 +3,9 @@
 use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
-use nova_rt::process::{Launch, Limits, Priority, Process, Program};
+use nova_rt::process::{Launch, Limits, Outcome, Priority, Process, Program};
 
-use crate::Problem;
+use crate::Error;
 
 const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Attesa massima di una risposta. Comprende la preparazione di un disco lento.
@@ -14,7 +14,7 @@ const ANSWER_TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const KILL_TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 
 /// Quando si elimina, il componente si chiude: prima con le buone, poi viene fermato.
-pub(crate) struct Child {
+pub struct Child {
     name: &'static str,
     process: Process,
     /// Assente solo durante la chiusura.
@@ -25,14 +25,14 @@ pub(crate) struct Child {
 }
 
 impl Child {
-    pub(crate) fn start(
+    pub fn start(
         name: &'static str,
         program: &Program,
         (pages, stack_pages): (u64, u32),
         priority: Priority,
         protocol: u32,
         close_timeout: Duration,
-    ) -> Result<Self, Problem> {
+    ) -> Result<Self, Error> {
         let [near, far] = Channel::pair()?;
         let launch = Launch {
             pages,
@@ -60,16 +60,11 @@ impl Child {
         }
     }
 
-    pub(crate) fn handles(&self) -> [&Handle; 2] {
+    pub fn handles(&self) -> [&Handle; 2] {
         [&self.process.0, &self.channel().0]
     }
 
-    pub(crate) fn send(
-        &self,
-        kind: u32,
-        data: &[u8],
-        handle: Option<Handle>,
-    ) -> Result<(), Problem> {
+    pub fn send(&self, kind: u32, data: &[u8], handle: Option<Handle>) -> Result<(), Error> {
         self.send_all(&mut Message {
             protocol: self.protocol,
             kind,
@@ -78,24 +73,29 @@ impl Child {
         })
     }
 
-    pub(crate) fn send_all(&self, message: &mut Message<'_>) -> Result<(), Problem> {
+    pub fn send_all(&self, message: &mut Message<'_>) -> Result<(), Error> {
         let result = self.channel().send(message, ANSWER_TIMEOUT);
         result.map_err(|error| self.explain(error.into()))
     }
 
-    pub(crate) fn receive(&self, buffer: &mut [u8]) -> Result<Received, Problem> {
+    pub fn receive(&self, buffer: &mut [u8]) -> Result<Received, Error> {
         let received = self.channel().receive(buffer, ANSWER_TIMEOUT);
         let received = received.map_err(|error| self.explain(error.into()))?;
         if received.protocol != self.protocol {
-            return Err(Problem::Reply);
+            return Err(Error::Reply);
         }
         Ok(received)
     }
 
+    /// Esito, se il componente è finito.
+    pub fn outcome(&self) -> Result<Option<Outcome>, Error> {
+        Ok(self.process.outcome()?)
+    }
+
     /// Messaggio arrivato senza una richiesta, se c'è. Fallisce se il componente è finito.
-    pub(crate) fn news(&self, buffer: &mut [u8]) -> Result<Option<Received>, Problem> {
+    pub fn news(&self, buffer: &mut [u8]) -> Result<Option<Received>, Error> {
         if let Some(outcome) = self.process.outcome()? {
-            return Err(Problem::Ended(self.name, outcome));
+            return Err(Error::Ended(self.name, outcome));
         }
         match self.channel().receive(buffer, NOW) {
             Ok(received) => Ok(Some(received)),
@@ -105,11 +105,11 @@ impl Child {
     }
 
     /// Se il componente è finito, conta il suo esito più dell'errore del canale.
-    fn explain(&self, problem: Problem) -> Problem {
+    fn explain(&self, problem: Error) -> Error {
         // Un canale si chiude poco prima della fine del processo.
         let ended = wait(&[&self.process.0], Some(Duration::from_millis(100)));
         match (ended, self.process.outcome()) {
-            (Ok(_), Ok(Some(outcome))) => Problem::Ended(self.name, outcome),
+            (Ok(_), Ok(Some(outcome))) => Error::Ended(self.name, outcome),
             _ => problem,
         }
     }
@@ -120,16 +120,16 @@ impl Drop for Child {
         // Per tutti i componenti indica di concludere il lavoro e terminare.
         self.channel = None;
         if wait(&[&self.process.0], Some(self.close_timeout)).is_err() {
-            log!("{} non si chiude, viene fermato", self.name);
+            crate::log(format_args!("{} non si chiude, viene fermato", self.name));
             stop(&self.process);
         }
     }
 }
 
 /// Ferma un processo e ne attende la fine.
-pub(crate) fn stop(process: &Process) {
+pub fn stop(process: &Process) {
     let _ = process.stop();
     if wait(&[&process.0], KILL_TIMEOUT).is_err() {
-        log!("Un processo è ancora attivo");
+        crate::log(format_args!("Un processo è ancora attivo"));
     }
 }

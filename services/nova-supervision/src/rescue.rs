@@ -1,0 +1,17 @@
+//! Ciò che l'ambiente di recupero consegna al programma che parla con l'utente, l'assistente.
+
+/// Identifica il protocollo; i 16 bit bassi sono la versione.
+pub const PROTOCOL: u32 = 0x5245_0001;
+
+/// Supporto con il sistema da installare, in sola lettura. Manca se nessun disco ne contiene uno. Handle: un
+/// canale verso la partizione.
+pub const MEDIUM: u32 = 1;
+/// Disco che si può installare o riparare, intero. Handle: un canale verso il disco.
+pub const DISK: u32 = 2;
+/// Non c'è altro.
+pub const START: u32 = 3;
+
+/// Nome del modulo che contiene l'assistente.
+pub const MODULE: &str = "assistente";
+/// Codice con cui l'assistente chiede di riavviare il computer; con zero lo si può spegnere.
+pub const RESTART_CODE: u32 = super::system::RESTART_CODE;
