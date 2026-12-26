@@ -475,6 +475,24 @@ impl Engine for SkiaEngine {
                             .stroke_path(&path, &paint, &stroke, place, clip);
                     }
                 }
+                Command::Polygon { points, color } => {
+                    let mut path = PathBuilder::new();
+                    for (index, point) in points.iter().enumerate() {
+                        if index == 0 {
+                            path.move_to(point.x * scale, point.y * scale);
+                        } else {
+                            path.line_to(point.x * scale, point.y * scale);
+                        }
+                    }
+                    path.close();
+                    if let Some(path) = path.finish() {
+                        let mut paint = solid(*color);
+                        paint.anti_alias = true;
+                        target
+                            .frame
+                            .fill_path(&path, &paint, FillRule::Winding, place, clip);
+                    }
+                }
                 Command::Icon { name, rect, color } => {
                     let (x, y, size) = icon_place(*rect, scale);
                     let icon = icons.get(name, size, *color)?;

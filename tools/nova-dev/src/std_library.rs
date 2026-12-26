@@ -13,7 +13,7 @@ use crate::{Error, cargo, image};
 
 const TARGET: &str = "x86_64-unknown-nova";
 /// Programmi che la usano: cartella, nome dell'eseguibile e del file sul disco di prova.
-const PROGRAMS: [(&str, &str, &str); 8] = [
+const PROGRAMS: [(&str, &str, &str); 9] = [
     ("userland/nova-std-test", "nova-std-test", "prova"),
     ("userland/nova-session", "nova-session", "sessione"),
     (
@@ -35,6 +35,11 @@ const PROGRAMS: [(&str, &str, &str); 8] = [
         "userland/nova-windows-test",
         "nova-windows-test",
         "prova-finestre",
+    ),
+    (
+        "userland/nova-windows-test",
+        "nova-interaction-test",
+        "prova-interazione",
     ),
     ("graphics/prototype", "nova-ui-prototype", "grafica"),
     ("third_party/hexyl", "hexyl", "hexyl"),
@@ -74,7 +79,8 @@ pub(crate) fn programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
         TARGET.to_uppercase().replace('-', "_")
     );
     // Uno alla volta: quelli di terze parti hanno versioni bloccate e opzioni proprie.
-    let programs = PROGRAMS.map(|(directory, _, _)| directory);
+    let mut programs = Vec::from(PROGRAMS.map(|(directory, _, _)| directory));
+    programs.dedup();
     let services = SERVICES.map(|(directory, _)| directory);
     for directory in programs.into_iter().chain(services) {
         let mut command = cargo_for_nova(&root);

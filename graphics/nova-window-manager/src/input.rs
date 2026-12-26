@@ -10,6 +10,8 @@ use crate::{Bounds, Style, Window, WindowKey, WindowManager};
 
 /// Spostamento, in punti, oltre il quale una finestra ingrandita segue il puntatore.
 const DRAG_START: i32 = 8;
+/// Tempo massimo tra due clic sulla barra del titolo.
+const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
 /// Lati trascinati mentre si ridimensiona.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -71,6 +73,8 @@ pub(crate) struct Pointer {
     inside: Option<WindowKey>,
     pressed: Vec<Button>,
     grab: Option<Grab>,
+    /// Ultimo clic sulla barra del titolo, se è finito dov'era iniziato.
+    title_click: Option<(WindowKey, (i32, i32), Duration)>,
 }
 
 #[derive(Debug, Default)]
@@ -172,7 +176,7 @@ impl WindowManager {
             self.pointer.pressed.push(button);
             if self.pointer.grab.is_none() {
                 let grab = self.press(self.pointer.position, button == Button::Primary);
-                self.pointer.grab = Some(grab);
+                self.pointer.grab = Some(self.title_pressed(grab, time));
                 self.hover();
             }
         } else {
@@ -196,6 +200,41 @@ impl WindowManager {
         }
     }
 
+    /// Il secondo clic sulla barra del titolo ingrandisce la finestra, o la riporta com'era.
+    fn title_pressed(&mut self, grab: Grab, time: Duration) -> Grab {
+        let previous = self.pointer.title_click.take();
+        let Grab::Move { window, origin, .. } = grab else {
+            return grab;
+        };
+        if let Some((clicked, (x, y), before)) = previous
+            && clicked == window
+            && time.saturating_sub(before) <= DOUBLE_CLICK
+            && (origin.0 - x).abs().max((origin.1 - y).abs()) < DRAG_START
+        {
+            self.toggle_maximized(window);
+            return Grab::Nothing;
+        }
+        self.pointer.title_click = Some((window, origin, time));
+        grab
+    }
+
+    /// Il mouse non c'è più o ha perso degli eventi: i pulsanti vanno considerati rilasciati, senza che
+    /// ciò equivalga a un clic.
+    pub fn cancel_pointer(&mut self, time: Duration) {
+        self.now = time;
+        self.pointer.pressed.clear();
+        self.pointer.title_click = None;
+        if let Some(grab) = self.pointer.grab.take()
+            && let Grab::Content(window) = grab
+            && self.pointer.inside == Some(window)
+        {
+            // Annulla i pulsanti premuti.
+            self.pointer.inside = None;
+            self.send_input(window, EventKind::PointerLeft);
+        }
+        self.hover();
+    }
+
     /// Rotellina o touchpad.
     pub fn scrolled(&mut self, amount: Point, time: Duration) {
         if let Some(window) = self.pointer.inside {
@@ -213,6 +252,7 @@ impl WindowManager {
         match (phase, known) {
             (Phase::Down, None) => {
                 if self.touch.fingers.is_empty() {
+                    self.pointer.title_click = None;
                     self.touch.grab = Some(self.press(position, true));
                 }
                 self.touch.fingers.push((finger, position));
@@ -367,6 +407,9 @@ impl WindowManager {
                 start,
             } => {
                 let (dx, dy) = (x - origin.0, y - origin.1);
+                if dx.abs().max(dy.abs()) >= DRAG_START {
+                    self.pointer.title_click = None;
+                }
                 let restored = self.window(window).and_then(|window| window.restored);
                 if let Some(restored) = restored {
                     if dx.abs().max(dy.abs()) < DRAG_START {

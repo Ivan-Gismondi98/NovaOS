@@ -70,6 +70,8 @@ pub(crate) enum Devices {
     Packages,
     /// Come [`Self::System`], con uno schermo e una sessione che apre finestre.
     Windows,
+    /// Come [`Self::Windows`], con tastiera, mouse e schermo tattile.
+    Interaction,
     /// Come [`Self::Identity`], con la vera sessione, una scrivania di prova e applicazioni installate.
     Applications,
     /// Come [`Self::Identity`], con un archivio di pacchetti raggiungibile dalla rete.
@@ -102,6 +104,7 @@ impl Devices {
             self,
             Self::System
                 | Self::Windows
+                | Self::Interaction
                 | Self::Identity
                 | Self::Permissions
                 | Self::Packages
@@ -1237,6 +1240,25 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "interazione",
+        description: "finestre usate con mouse, sola tastiera e schermo tattile",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Interaction,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Dispositivi di input pronti: 3",
+            "Finestre pronte",
+            "Testo: chiusa",
+            "Interazione provata",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "uefi",
         description: "programma UEFI di prova, senza kernel",
         program: Program::Uefi,
@@ -1268,7 +1290,8 @@ pub(crate) fn run_all(options: &VmOptions) -> Result<(), Error> {
     std_library::programs()?;
     linux::programs()?;
     volume::reference_program(&["build"])?;
-    volume::reference_windows(&["build"])?;
+    volume::reference_windows("schermate", &["build"])?;
+    volume::reference_windows("interazione", &["build"])?;
     let run = |scenario: &Scenario| -> Result<String, Error> {
         vm::boot(options, scenario, &builder.create(scenario)?)
     };

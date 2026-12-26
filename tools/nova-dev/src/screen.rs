@@ -195,17 +195,17 @@ pub(crate) fn compare(
 }
 
 /// Puntatore ricevuto da QEMU.
-struct Cursor {
-    spot: Size,
+pub(crate) struct Cursor {
+    pub(crate) spot: Size,
     size: Size,
-    pixels: Vec<[u8; 4]>,
+    pub(crate) pixels: Vec<[u8; 4]>,
 }
 
 /// Collegamento VNC a uno schermo. Non chiede mai le immagini.
-struct Viewer(UnixStream);
+pub(crate) struct Viewer(UnixStream);
 
 impl Viewer {
-    fn connect(path: &Path) -> Result<Self, Error> {
+    pub(crate) fn connect(path: &Path) -> Result<Self, Error> {
         const VERSION: &[u8; 12] = b"RFB 003.008\n";
         const NO_PASSWORD: u8 = 1;
         let mut viewer = Self(UnixStream::connect(path)?);
@@ -270,7 +270,7 @@ impl Viewer {
     }
 
     /// Attende l'immagine del puntatore, e tralascia il resto.
-    fn cursor(&mut self, end: Instant) -> Result<Cursor, Error> {
+    pub(crate) fn cursor(&mut self, end: Instant) -> Result<Cursor, Error> {
         const UPDATE: u8 = 0;
         while Instant::now() < end {
             let [kind, _, high, low] = self.read()?;

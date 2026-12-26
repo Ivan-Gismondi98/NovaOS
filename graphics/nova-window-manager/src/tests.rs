@@ -531,6 +531,7 @@ fn a_maximized_window_fills_the_screen_and_returns() {
     // Un piccolo movimento non la stacca, uno più grande sì, e il puntatore resta sulla barra.
     drag(&mut manager, (960, 10), (963, 12));
     assert!(manager.windows().next().unwrap().is_maximized());
+    manager.cancel_pointer(NOW); // Dimentica il clic, che altrimenti sarebbe il primo di due.
     drag(&mut manager, (960, 10), (960, 110));
     let (configuration, _) = program.draw(&mut manager, 1);
     assert_eq!(configuration.size, size(600, 400));
@@ -947,4 +948,60 @@ fn random_sessions_keep_the_rules() {
         }
         assert!(manager.windows.len() <= MAX_WINDOWS);
     }
+}
+
+#[test]
+fn a_double_click_on_the_title_maximizes() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let start = program.show(&mut manager, 1);
+    let is_maximized =
+        |manager: &WindowManager| manager.window(program.key(1)).unwrap().is_maximized();
+    let press = |manager: &mut WindowManager, x: i32, time: Duration| {
+        manager.pointer_moved(at(x, start.y - 20), time);
+        manager.pointer_button(Button::Primary, true, time);
+        manager.pointer_button(Button::Primary, false, time);
+    };
+    // Troppo lenti, poi troppo lontani.
+    press(&mut manager, start.x + 100, NOW);
+    press(
+        &mut manager,
+        start.x + 100,
+        NOW + Duration::from_millis(600),
+    );
+    press(
+        &mut manager,
+        start.x + 200,
+        NOW + Duration::from_millis(700),
+    );
+    assert!(!is_maximized(&manager));
+    press(
+        &mut manager,
+        start.x + 200,
+        NOW + Duration::from_millis(900),
+    );
+    assert!(is_maximized(&manager));
+}
+
+#[test]
+fn a_removed_mouse_does_not_click() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let start = program.show(&mut manager, 1);
+    // Sul pulsante di chiusura.
+    manager.pointer_moved(at(start.right() - 20, start.y - 20), NOW);
+    manager.pointer_button(Button::Primary, true, NOW);
+    manager.cancel_pointer(NOW);
+    manager.pointer_button(Button::Primary, false, NOW);
+    let events = program.take(&mut manager, 1);
+    assert!(!events.contains(&EventKind::CloseRequested), "{events:?}");
+
+    // Trascinando la barra del titolo, la finestra resta dov'è arrivata.
+    manager.pointer_moved(at(start.x + 100, start.y - 20), NOW);
+    manager.pointer_button(Button::Primary, true, NOW);
+    manager.pointer_moved(at(start.x + 150, start.y - 20), NOW);
+    manager.cancel_pointer(NOW);
+    manager.pointer_moved(at(start.x + 300, start.y - 20), NOW);
+    let window = manager.window(program.key(1)).unwrap();
+    assert_eq!(window.normal_bounds().x, start.x + 50);
 }

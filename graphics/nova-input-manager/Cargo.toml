@@ -1,0 +1,20 @@
+[package]
+name = "nova-input-manager"
+description = "Input Manager di NOVA OS: da tastiere, mouse e schermi tattili alle finestre"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+bench = false
+
+[dependencies]
+nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-input = { path = "../../drivers/nova-input" }
+nova-interaction = { path = "../nova-interaction" }
+nova-window-manager = { path = "../nova-window-manager" }
+
+[lints]
+workspace = true

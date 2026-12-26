@@ -1,9 +1,9 @@
-# Unico programma che scrive sugli schermi e che legge le immagini delle finestre. Le pagine bastano a
+# Unico programma che scrive sugli schermi, legge le immagini delle finestre e riceve tasti e clic. Le pagine bastano a
 # uno schermo 4K, con il suo sfondo.
 pagine = 26000
 stack = 256
 thread = 1
 # Leggere lo sfondo può richiedere alcuni secondi, prima che il servizio sia pronto.
 risposta = 30000
-dispositivo = schermo
+dispositivo = schermo input
 cartella = lettura sfondi

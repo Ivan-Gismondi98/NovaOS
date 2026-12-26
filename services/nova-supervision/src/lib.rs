@@ -44,6 +44,10 @@ pub const UNAVAILABLE: u32 = 12;
 
 /// Primo messaggio per un servizio che ha chiesto risorse, e risposta a [`RENEW`]. Handle: le risorse.
 pub const RESOURCES: u32 = 20;
+/// Canali verso i driver di più dispositivi, già in coda su un canale che è una sola risorsa e che chi li
+/// consegna ha chiuso. Dati: quanti dispositivi esistono, su un byte: i driver di alcuni possono non essere
+/// ancora pronti. Handle: i canali. Può arrivare più volte; arriva almeno una volta.
+pub const GROUP: u32 = 26;
 /// Avvisa un servizio di un nuovo client. Dati: nome del servizio che ha chiesto il canale, nessuno se è
 /// chi ha avviato il gestore. Handle: il canale.
 pub const CLIENT: u32 = 21;

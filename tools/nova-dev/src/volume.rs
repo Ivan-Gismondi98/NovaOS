@@ -137,9 +137,13 @@ pub(crate) fn create_identity(directory: &Path, programs: &[(&str, PathBuf)]) ->
     create_with_test(directory, programs, "prova-identita")
 }
 
-/// Come [`create`], con il programma che prova le finestre al posto della sessione.
-pub(crate) fn create_windows(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
-    let program = find(programs, "prova-finestre")?;
+/// Come [`create`], con un programma che apre finestre al posto della sessione.
+pub(crate) fn create_windows(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    session: &str,
+) -> Result<(), Error> {
+    let program = find(programs, session)?;
     add_services(directory)?;
     create(directory, &[("sessione", program.clone())])
 }
@@ -444,10 +448,10 @@ pub(crate) fn reference_program(arguments: &[&str]) -> Result<(), Error> {
     graphics_command(arguments, &["--package", "nova-ui-prototype"])
 }
 
-/// Come [`reference_program`], per il programma che disegna le finestre attese. Usa le stesse funzioni
+/// Come [`reference_program`], per un programma che disegna le finestre attese. Usa le stesse funzioni
 /// matematiche del servizio, per risultati identici.
-pub(crate) fn reference_windows(arguments: &[&str]) -> Result<(), Error> {
-    let options = ["--package", "nova-compositor", "--example", "schermate"];
+pub(crate) fn reference_windows(example: &str, arguments: &[&str]) -> Result<(), Error> {
+    let options = ["--package", "nova-compositor", "--example", example];
     let features = ["--no-default-features", "--features", "libm"];
     graphics_command(arguments, &[&options[..], &features].concat())
 }

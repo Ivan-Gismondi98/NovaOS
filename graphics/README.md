@@ -9,12 +9,13 @@ Codice della grafica, separato dal kernel: questo workspace ha un proprio `Cargo
 | `nova-interaction` | Clic, pressioni prolungate, gesti e profili: [progetto](../docs/design/NOVA_INTERACTION_ENGINE.md) | Nessuna, `no_std` con `alloc` |
 | `nova-ui-core` | Componenti, disposizione, input, scena da disegnare, albero semantico | Nessuna, `no_std` con `alloc` |
 | `nova-renderer` | Disegno di testo, forme e icone, con il carattere dell'interfaccia | `vello_cpu`, `parley`; `no_std` con `alloc` |
-| `nova-compositor` | Composizione dello schermo: sfondo, cornici, ombre, contenuto delle finestre | `zune-jpeg`; `no_std` con `alloc` |
+| `nova-input-manager` | Tastiera, puntatore, scorciatoie e gesti: dagli eventi dei dispositivi alle finestre | `nova-input`, `nova-interaction` e `nova-window-manager`, `no_std` con `alloc` |
+| `nova-compositor` | Composizione dello schermo: sfondo, cornici, ombre, contenuto delle finestre, puntatore | `zune-jpeg`; `no_std` con `alloc` |
 | `nova-graphics-server` | [Servizio grafico](../docs/display/finestre.md) di NOVA OS | Le precedenti |
 | `prototype` | Interfaccia di prova, con due gruppi di librerie | Sì |
 | `tools/nova-wallpaper` | Generatore degli sfondi | Nessuna |
 
-**Su NOVA OS** il servizio grafico mostra le finestre dei programmi, senza input fino alla tappa 12.6. Il prototipo gira solo nello scenario `grafica`: non apre finestre, riceve eventi dalle prove e scrive immagini. Barra, dock e menu arrivano con la Fase 13.
+**Su NOVA OS** il servizio grafico mostra le finestre dei programmi, che si usano con mouse, tastiera e tocco. Il prototipo gira solo nello scenario `grafica`: non apre finestre, riceve eventi dalle prove e scrive immagini. Barra, dock e menu arrivano con la Fase 13.
 
 ## Comandi
 
