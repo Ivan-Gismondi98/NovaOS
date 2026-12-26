@@ -171,6 +171,16 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 
 **Che cosa dimostrano:** firmware, loader e kernel funzionano insieme in QEMU. Le immagini non hanno partizioni, non sono firmate per Secure Boot e non vanno copiate su dischi o chiavette.
 
+### Con il processore reale
+
+Con `--kvm`, `cargo nova run`, `scenarios` e `vm` usano il processore del computer invece dell'emulazione. Serve accesso a `/dev/kvm`: vedere [Accelerazione KVM](ambiente-windows-wsl.md#accelerazione-kvm-facoltativa).
+
+```sh
+cargo nova scenarios --kvm
+```
+
+Gli scenari delle difese, da `difese` a `difese-amd-messaggi`, restano in emulazione, perché richiedono un processore preciso. La CI e i comandi senza l'opzione usano sempre l'emulazione, che dà lo stesso risultato su ogni computer. Per misurare i tempi: `cargo nova run --scenario costo --kvm`.
+
 ### Se la prova non riesce
 
 | Sintomo nella seriale | Causa probabile |
@@ -187,7 +197,7 @@ Il debug con GDB non è ancora configurato. Per ora ci si basa sui messaggi dell
 
 ## Avvio del solo firmware
 
-`cargo nova vm` avvia QEMU in emulazione software, senza finestra, rete o dischi, e osserva la porta seriale. Il comando riesce quando OVMF passa il controllo alla prima voce di avvio (`BdsDxe: starting`), poi chiude QEMU. Se il messaggio non arriva entro 60 secondi, il comando fallisce e mostra le ultime righe della seriale.
+`cargo nova vm` avvia QEMU, senza finestra, rete o dischi, e osserva la porta seriale. Il comando riesce quando OVMF passa il controllo alla prima voce di avvio (`BdsDxe: starting`), poi chiude QEMU. Se il messaggio non arriva entro 60 secondi, il comando fallisce e mostra le ultime righe della seriale.
 
 **Che cosa dimostra:** QEMU e il firmware funzionano. Nessun componente di NOVA OS viene avviato.
 

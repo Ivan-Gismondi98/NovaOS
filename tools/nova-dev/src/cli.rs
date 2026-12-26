@@ -34,6 +34,7 @@ Opzioni di run, scenarios e vm:
   --ovmf-code <file>   Codice del firmware (oppure NOVA_OVMF_CODE)
   --ovmf-vars <file>   Variabili del firmware (oppure NOVA_OVMF_VARS)
   --timeout <secondi>  Attesa massima, predefinita 60
+  --kvm                Usa il processore reale con KVM invece dell'emulazione
 
 Opzione di run:
   --image <file>       Avvia un'immagine già pronta invece di crearla
@@ -96,6 +97,8 @@ pub(crate) struct VmOptions {
     pub(crate) ovmf_code: Option<PathBuf>,
     pub(crate) ovmf_vars: Option<PathBuf>,
     pub(crate) timeout: Duration,
+    /// Usa KVM. Gli scenari che richiedono un processore preciso restano in emulazione.
+    pub(crate) kvm: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -148,6 +151,7 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
         ovmf_code: None,
         ovmf_vars: None,
         timeout: DEFAULT_TIMEOUT,
+        kvm: false,
     };
     let takes_scenario = matches!(kind, Kind::Image | Kind::Run);
     let starts_vm = kind != Kind::Image;
@@ -163,6 +167,7 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
             Some("--ovmf-code") if starts_vm => vm.ovmf_code = Some(value()?.into()),
             Some("--ovmf-vars") if starts_vm => vm.ovmf_vars = Some(value()?.into()),
             Some("--timeout") if starts_vm => vm.timeout = parse_timeout(&value()?)?,
+            Some("--kvm") if starts_vm => vm.kvm = true,
             Some("--help" | "-h") => return Ok(Command::Help),
             _ => return Err(format!("opzione sconosciuta: {}", option.display())),
         }
@@ -274,6 +279,7 @@ mod tests {
             "vars.fd",
             "--timeout",
             "5",
+            "--kvm",
         ]);
         assert_eq!(
             parsed,
@@ -281,6 +287,7 @@ mod tests {
                 ovmf_code: Some("code.fd".into()),
                 ovmf_vars: Some("vars.fd".into()),
                 timeout: Duration::from_secs(5),
+                kvm: true,
             }))
         );
     }
@@ -297,6 +304,7 @@ mod tests {
                     ovmf_code: None,
                     ovmf_vars: None,
                     timeout: Duration::from_secs(5),
+                    kvm: false,
                 },
             }))
         );
@@ -337,6 +345,7 @@ mod tests {
             &["check", "extra"],
             &["image", "extra"],
             &["image", "--timeout", "5"],
+            &["image", "--kvm"],
             &["run", "--image"],
             &["run", "--scenario", "altro"],
             &["scenarios", "--scenario", "avvio"],
