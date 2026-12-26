@@ -17,13 +17,14 @@ use core::time::Duration;
 use nova_abi::CallError;
 use nova_acpi::{DeviceIsolation, PciConfiguration};
 use nova_hal::{DEVICE_INTERRUPTS, Lock, PAGE_SIZE};
+use nova_memory::Budget;
 use nova_pci::{
     Address, Configuration, ENTRY_MASKED, ENTRY_SIZE, Function, InterruptTable, Kind, Region,
     SavedConfiguration, command,
 };
 
 use crate::isolation::{self, Boundary};
-use crate::memory::{self, Budget, ContiguousPages, UserSpace};
+use crate::memory::{self, ContiguousPages, UserSpace};
 use crate::object::{Charge, Event, SharedMemory};
 use crate::{threads, time};
 

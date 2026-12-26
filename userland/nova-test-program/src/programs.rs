@@ -33,7 +33,14 @@ pub(crate) fn use_programs(handle: u64) {
     };
 
     let program = load(&service, b"prova");
-    run(&service, &program, &["prova"]);
+    run(&service, &program, &["prova"], 0);
+
+    // Di terze parti: legge un file scritto dal programma precedente.
+    let program = load(&service, b"hexyl");
+    // Senza colori: il registro non accetta caratteri di controllo.
+    let options = ["hexyl", "--color=never", "--border=ascii", "std.txt"];
+    run(&service, &program, &options, 0);
+    run(&service, &program, &["hexyl", "/documenti/linux.txt"], 1);
 
     service.close();
     session.close(&disk);
@@ -70,8 +77,8 @@ fn load(service: &Service, name: &[u8]) -> Program {
     program
 }
 
-/// Esegue il programma e ne scrive l'uscita nel registro, riga per riga.
-fn run(service: &Service, program: &Program, arguments: &[&str]) {
+/// Esegue il programma e ne scrive l'uscita nel registro, riga per riga. Deve terminare con `code`.
+fn run(service: &Service, program: &Program, arguments: &[&str], code: u32) {
     let (output, writer) = ok(pipe::create());
     let error = ok(writer.try_clone());
     let [near, far] = ok(Channel::pair());
@@ -96,7 +103,7 @@ fn run(service: &Service, program: &Program, arguments: &[&str]) {
     ok(wait(&[&process.0], TIMEOUT));
     let outcome = ok(process.outcome());
     assert!(
-        outcome == Some(Outcome::Exited(0)),
+        outcome == Some(Outcome::Exited(code)),
         "programma non riuscito"
     );
 }

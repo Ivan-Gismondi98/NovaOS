@@ -566,6 +566,9 @@ pub(crate) const ALL: &[Scenario] = &[
             "Thread provati",
             "Processi provati",
             "Libreria standard provata",
+            // Uscita di hexyl, un programma di terze parti.
+            "|00000000| 73 63 72 69 74 74 6f 20 | 63 6f 6e 20 6c 61 20 6c |scritto |con la l|",
+            "Error: path is outside the folders granted to this program",
             KERNEL_FINISHED,
         ],
     },

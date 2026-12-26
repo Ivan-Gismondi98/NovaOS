@@ -14,10 +14,11 @@ use nova_elf::Program;
 use nova_hal::{Access, Exception, Lock, PAGE_SIZE};
 use nova_scheduler::{Affinity, Class, ThreadId};
 
-use crate::memory::{Budget, MemoryError, UserSpace};
+use crate::memory::{MemoryError, UserSpace};
 use crate::object::{Account, Capability, Charge, Object, ThreadEnd};
 use crate::threads::{self, SpawnError};
 use crate::wait::{Waiters, wait_for};
+use nova_memory::Budget;
 
 mod calls;
 

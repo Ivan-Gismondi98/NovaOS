@@ -33,6 +33,8 @@ Ogni processo ha le proprie tabelle di pagina. La metà superiore è quella del 
 
 Le tabelle di pagina contano nel limite del processo. Ogni pagina è azzerata prima della consegna.
 
+Quando un processo termina, le pagine inutilizzate tornano subito a chi lo ha avviato. Quelle ancora in uso, da un suo discendente o come memoria condivisa, tornano appena si liberano.
+
 ## Programmi
 
 `nova-elf` accetta programmi ELF a 64 bit, collegati staticamente e caricabili a qualsiasi indirizzo. Rifiuta segmenti insieme scrivibili ed eseguibili, sovrapposti o oltre 64 MiB. Lo script del linker è in `userland/nova-rt/x86_64.ld`.

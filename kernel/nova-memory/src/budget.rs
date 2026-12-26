@@ -1,0 +1,157 @@
+//! Pagine che un processo può usare.
+
+use alloc::sync::Arc;
+use core::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::FrameAllocator;
+
+/// Segnala, insieme al numero delle pagine in uso, che il processo è terminato.
+const CLOSED: usize = 1 << (usize::BITS - 1);
+
+/// Limite di pagine di un processo. Le pagine concesse a un altro processo restano sottratte finché
+/// questo non termina; dopo, solo quelle ancora in uso, per esempio da un suo discendente o da chi
+/// ha ricevuto la sua memoria condivisa.
+#[derive(Debug)]
+pub struct Budget {
+    parent: Option<Arc<Self>>,
+    limit: usize,
+    used: AtomicUsize,
+}
+
+impl Budget {
+    #[must_use]
+    pub fn new(limit: usize) -> Arc<Self> {
+        Self::with_parent(None, limit)
+    }
+
+    fn with_parent(parent: Option<Arc<Self>>, limit: usize) -> Arc<Self> {
+        Arc::new(Self {
+            parent,
+            limit: limit.min(CLOSED - 1),
+            used: AtomicUsize::new(0),
+        })
+    }
+
+    /// Cede una parte delle pagine a un nuovo processo.
+    #[must_use]
+    pub fn split(self: &Arc<Self>, limit: usize) -> Option<Arc<Self>> {
+        self.take(limit)
+            .then(|| Self::with_parent(Some(Arc::clone(self)), limit))
+    }
+
+    /// Conta altre pagine, se il limite lo consente e il processo non è terminato.
+    #[must_use]
+    pub fn take(&self, pages: usize) -> bool {
+        self.used
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                // Se il processo è terminato, `CLOSED` supera qualunque limite.
+                used.checked_add(pages).filter(|used| *used <= self.limit)
+            })
+            .is_ok()
+    }
+
+    /// Assegna una pagina fisica e la conta.
+    pub fn allocate(&self, frames: &mut FrameAllocator<'_>) -> Option<u64> {
+        if !self.take(1) {
+            return None;
+        }
+        let frame = frames.allocate();
+        if frame.is_none() {
+            self.give_back(1);
+        }
+        frame
+    }
+
+    pub fn give_back(&self, pages: usize) {
+        let before = self.used.fetch_sub(pages, Ordering::Relaxed);
+        if before & CLOSED != 0
+            && let Some(parent) = &self.parent
+        {
+            parent.give_back(pages);
+        }
+    }
+
+    /// Il processo è terminato: le pagine inutilizzate tornano subito a chi le ha cedute, le altre
+    /// appena non servono più.
+    pub fn close(&self) {
+        let before = self.used.fetch_or(CLOSED, Ordering::Relaxed);
+        if before & CLOSED == 0
+            && let Some(parent) = &self.parent
+        {
+            parent.give_back(self.limit - before);
+        }
+    }
+}
+
+impl Drop for Budget {
+    fn drop(&mut self) {
+        // Per un processo mai partito. Nessuno usa più pagine: ognuno conserva un riferimento.
+        self.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn used(budget: &Budget) -> usize {
+        budget.used.load(Ordering::Relaxed) & !CLOSED
+    }
+
+    #[test]
+    fn limit_is_respected() {
+        let budget = Budget::new(10);
+        assert!(budget.take(10));
+        assert!(!budget.take(1));
+        assert!(!budget.take(usize::MAX));
+        budget.give_back(4);
+        assert!(budget.split(5).is_none());
+        assert!(budget.take(4));
+    }
+
+    #[test]
+    fn unused_pages_return_when_the_process_ends() {
+        let parent = Budget::new(100);
+        let Some(child) = parent.split(80) else {
+            panic!("pagine non cedute");
+        };
+        assert!(child.take(30));
+        assert_eq!(used(&parent), 80);
+        child.close();
+        // Ne restano 30, per esempio di memoria condivisa.
+        assert_eq!(used(&parent), 30);
+        assert!(!child.take(1));
+        child.give_back(10);
+        assert_eq!(used(&parent), 20);
+        child.close();
+        child.give_back(20);
+        drop(child);
+        assert_eq!(used(&parent), 0);
+    }
+
+    #[test]
+    fn pages_of_descendants_stay_counted() {
+        let first = Budget::new(100);
+        let second = first.split(50);
+        let third = second.as_ref().and_then(|second| second.split(20));
+        let (Some(second), Some(third)) = (second, third) else {
+            panic!("pagine non cedute");
+        };
+        assert!(third.take(5));
+        second.close();
+        drop(second);
+        assert_eq!(used(&first), 20);
+        third.close();
+        assert_eq!(used(&first), 5);
+        third.give_back(5);
+        drop(third);
+        assert_eq!(used(&first), 0);
+    }
+
+    #[test]
+    fn a_process_that_never_started_returns_everything() {
+        let parent = Budget::new(10);
+        drop(parent.split(10));
+        assert_eq!(used(&parent), 0);
+    }
+}

@@ -68,6 +68,14 @@ Dove è previsto un errore, il tipo è `Unsupported`.
 | File di un programma | 8 MiB |
 | Dati `thread_local!` diversi | 511 |
 
+## Programmi di terze parti
+
+| Programma | Situazione |
+|---|---|
+| [`hexyl`](../../third_party/README.md) 0.17.0 | Funziona; una modifica al codice |
+
+Per aggiungerne uno: compilarlo con lo scenario `std`, indicandolo in `PROGRAMS` (`tools/nova-dev/src/std_library.rs`), poi registrarne versione, licenze e modifiche. Gli ostacoli più comuni sono `libc` e `std::os::unix`.
+
 ## Prove
 
 Scenario `std`: `userland/nova-std-test` usa soltanto `std`, si trova su un disco ext4 e viene avviato con due cartelle, una in sola lettura.
@@ -75,4 +83,5 @@ Scenario `std`: `userland/nova-std-test` usa soltanto `std`, si trova su un disc
 - File, cartelle, errori previsti e percorsi non concessi.
 - Thread, sincronizzazione, dati propri eliminati alla fine.
 - Programmi collegati tra loro, arrestati, interrotti da un panic, con uscite più grandi di un flusso.
+- `hexyl` mostra un file scritto dal programma precedente e segnala un percorso non concesso.
 - Al termine Linux controlla il filesystem, il file scritto e l'assenza di quelli vietati.

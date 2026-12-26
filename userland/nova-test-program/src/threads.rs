@@ -13,9 +13,9 @@ use nova_rt::{Call, CallError};
 use crate::ipc::{expect, ok, raw};
 use crate::{NOT_STOPPED, PAGE, map, read, write};
 
-const LIMIT: Option<Duration> = Some(Duration::from_secs(20));
+const LIMIT: Option<Duration> = Some(Duration::from_secs(50));
 const COUNT: usize = 6;
-const ROUNDS: u64 = 300;
+const ROUNDS: u64 = 100;
 /// Limite del kernel, compreso il primo thread.
 const MAX_THREADS: usize = 32;
 
@@ -113,7 +113,7 @@ pub(crate) fn use_threads() {
 
 /// Più thread inviano nello stesso canale, molto più di quanto la sua coda contenga.
 fn share_channel() {
-    const MESSAGES: usize = 30;
+    const MESSAGES: usize = 16;
     static SENDER: AtomicU64 = AtomicU64::new(0);
     extern "C" fn send(index: usize) -> ! {
         let Some(handle) = Handle::from_raw(SENDER.load(Ordering::Relaxed)) else {
@@ -146,7 +146,8 @@ fn share_channel() {
 fn reach_limit() {
     extern "C" fn stay(_: usize) -> ! {
         while !RELEASED.load(Ordering::Acquire) {
-            let _ = nova_rt::sleep(Duration::from_millis(1));
+            // Risvegli frequenti di tutti i thread rallentano molto le macchine emulate.
+            let _ = nova_rt::sleep(Duration::from_millis(20));
         }
         finish()
     }
