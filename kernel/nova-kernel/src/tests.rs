@@ -7,17 +7,20 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 
+use nova_abi::Outcome as ProgramOutcome;
 use nova_boot_protocol::BootInfo;
 use nova_hal::{Access, Fault, Lock, Outcome, PAGE_SIZE};
 use nova_scheduler::{Affinity, Class};
+use nova_supervision::{DEFINE, Definition, ENDED, MAX_DEFINITION, PROTOCOL, Restart};
 
-use crate::channel::{self, Endpoint};
+use crate::channel::{self, Endpoint, Message, Received};
 use crate::deferred::Work;
-use crate::memory::{self, Pages};
-use crate::object::{self, Account, Capability, Object};
+use crate::memory::{self, Budget, Pages};
+use crate::object::{self, Account, Capability, Object, Program};
 use crate::process::{self, Launch, Process};
 use crate::sync::{Mutex, Semaphore};
 use crate::threads::{self, Handle};
+use crate::wait::wait_for;
 use crate::{boot_data, heap, panic, time};
 
 #[path = "../../../userland/nova-test-program/src/behavior.rs"]
@@ -74,6 +77,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "processo" => check_processes(info),
         "isolamento" => check_isolation(info),
         "messaggi" => check_messages(info),
+        "servizi" => check_services(info),
         "liberata-altro" => read_page_freed_elsewhere(),
         _ => panic!("prova sconosciuta: {name}"),
     }
@@ -632,25 +636,49 @@ impl Random {
 /// Pagine a disposizione di ogni processo di prova.
 const PROCESS_PAGES: usize = 256;
 
-fn launch(file: &[u8], behavior: Behavior, argument: u64) -> Launch<'_> {
-    Launch {
-        file,
-        arguments: [behavior as u64, argument],
-        capability: None,
-        class: Class::Interactive,
-        pages: PROCESS_PAGES,
+/// Processo di prova da avviare.
+struct Setup<'a> {
+    file: &'a [u8],
+    behavior: Behavior,
+    argument: u64,
+    capability: Option<Capability>,
+    pages: usize,
+}
+
+impl<'a> Setup<'a> {
+    fn new(file: &'a [u8], behavior: Behavior, argument: u64) -> Self {
+        Self {
+            file,
+            behavior,
+            argument,
+            capability: None,
+            pages: PROCESS_PAGES,
+        }
+    }
+
+    fn try_start(self) -> Option<Arc<Process>> {
+        let program = nova_elf::Program::parse(self.file).ok()?;
+        let image = process::load(&program, Budget::new(self.pages)).ok()?;
+        let launch = Launch {
+            arguments: [self.behavior as u64, self.argument],
+            capability: self.capability,
+            class: Class::Interactive,
+            charge: Account::new().charge()?,
+        };
+        process::launch(image, launch).ok()
+    }
+
+    fn start(self) -> Arc<Process> {
+        let behavior = self.behavior;
+        match self.try_start() {
+            Some(process) => process,
+            None => panic!("processo non avviato: {behavior:?}"),
+        }
     }
 }
 
 fn start(program: &[u8], behavior: Behavior, argument: u64) -> Arc<Process> {
-    start_with(launch(program, behavior, argument))
-}
-
-fn start_with(launch: Launch<'_>) -> Arc<Process> {
-    match process::spawn(launch) {
-        Ok(process) => process,
-        Err(error) => panic!("processo non avviato: {error:?}"),
-    }
+    Setup::new(program, behavior, argument).start()
 }
 
 /// Attende che la memoria libera torni al valore indicato.
@@ -682,7 +710,9 @@ fn settled_free_frames(program: &[u8]) -> usize {
 fn check_processes(info: &BootInfo<'_>) {
     let program = module(info, "programma");
     assert!(
-        process::spawn(launch(&program[..100], Behavior::Normal, 0)).is_err(),
+        Setup::new(&program[..100], Behavior::Normal, 0)
+            .try_start()
+            .is_none(),
         "programma troncato accettato"
     );
     let free = settled_free_frames(program);
@@ -696,7 +726,7 @@ fn check_processes(info: &BootInfo<'_>) {
             .collect();
         for (handle, code) in handles.into_iter().zip(codes) {
             assert!(
-                handle.wait() == process::Outcome::Exited(code),
+                handle.wait() == ProgramOutcome::Exited(code),
                 "esito diverso da {code}"
             );
             ended += 1;
@@ -704,10 +734,11 @@ fn check_processes(info: &BootInfo<'_>) {
     }
     // Con poche pagine l'avvio fallisce a metà: anche quelle devono tornare.
     for limit in 0..40 {
-        if let Ok(handle) = process::spawn(Launch {
+        let setup = Setup {
             pages: limit,
-            ..launch(program, Behavior::Normal, 0)
-        }) {
+            ..Setup::new(program, Behavior::Normal, 0)
+        };
+        if let Some(handle) = setup.try_start() {
             handle.wait();
         }
     }
@@ -725,7 +756,7 @@ fn check_processes(info: &BootInfo<'_>) {
     for handle in handles {
         handle.kill();
         assert!(
-            handle.wait() == process::Outcome::Killed,
+            handle.wait() == ProgramOutcome::Stopped,
             "processo non fermato"
         );
     }
@@ -734,7 +765,7 @@ fn check_processes(info: &BootInfo<'_>) {
         let handle = start(program, Behavior::Spin, 0);
         handle.kill();
         assert!(
-            handle.wait() == process::Outcome::Killed,
+            handle.wait() == ProgramOutcome::Stopped,
             "processo non fermato"
         );
     }
@@ -761,7 +792,7 @@ fn check_isolation(info: &BootInfo<'_>) {
     ] {
         let outcome = start(program, behavior, argument).wait();
         assert!(
-            outcome == process::Outcome::Exited(0),
+            outcome == ProgramOutcome::Exited(0),
             "{behavior:?} ({argument:#x}): {outcome:?}"
         );
     }
@@ -775,48 +806,53 @@ fn check_isolation(info: &BootInfo<'_>) {
         }
         sleep(1);
     };
+    // Numeri delle eccezioni, definiti dal processore.
+    const DB: u8 = 1;
+    const UD: u8 = 6;
+    const NM: u8 = 7;
+    const GP: u8 = 13;
+    const PF: u8 = 14;
+    const ANY: u8 = u8::MAX;
     for (behavior, argument, error) in [
-        (Behavior::ReadAddress, private, "#PF"),
-        (Behavior::WriteAddress, private, "#PF"),
-        (Behavior::ReadAddress, kernel_code, "#PF"),
-        (Behavior::ReadAddress, kernel_data, "#PF"),
-        (Behavior::ReadAddress, direct_map, "#PF"),
-        (Behavior::WriteAddress, direct_map, "#PF"),
-        (Behavior::ExecuteAddress, kernel_code, "#PF"),
-        (Behavior::ReadAddress, 0, "#PF"),
+        (Behavior::ReadAddress, private, PF),
+        (Behavior::WriteAddress, private, PF),
+        (Behavior::ReadAddress, kernel_code, PF),
+        (Behavior::ReadAddress, kernel_data, PF),
+        (Behavior::ReadAddress, direct_map, PF),
+        (Behavior::WriteAddress, direct_map, PF),
+        (Behavior::ExecuteAddress, kernel_code, PF),
+        (Behavior::ReadAddress, 0, PF),
         // I processori segnalano #GP; QEMU 8.2 senza KVM, per un suo errore, #PF.
-        (Behavior::ReadAddress, 1 << 47, "#"),
-        (Behavior::WriteCode, 0, "#PF"),
-        (Behavior::WriteConstant, 0, "#PF"),
-        (Behavior::ExecuteStack, 0, "#PF"),
-        (Behavior::ExecuteMapped, 0, "#PF"),
-        (Behavior::ReadUnmapped, 0, "#PF"),
-        (Behavior::OverflowStack, 0, "#PF"),
-        (Behavior::Halt, 0, "#GP"),
-        (Behavior::DisableInterrupts, 0, "#GP"),
-        (Behavior::ReadPort, 0, "#GP"),
-        (Behavior::ReadControlRegister, 0, "#GP"),
-        (Behavior::ReadModelRegister, 0, "#GP"),
-        (Behavior::FastCall, 0, "#UD"),
-        (Behavior::RaiseTimer, 0, "#GP"),
-        (Behavior::RaiseDoubleFault, 0, "#GP"),
-        (Behavior::Breakpoint, 0, "#GP"),
-        (Behavior::SingleStep, 0, "#DB"),
-        (Behavior::LeaveUserMemory, 0, "#"),
-        (Behavior::FloatingPoint, 0, "#NM"),
-        (Behavior::VectorRegisters, 0, "#UD"),
+        (Behavior::ReadAddress, 1 << 47, ANY),
+        (Behavior::WriteCode, 0, PF),
+        (Behavior::WriteConstant, 0, PF),
+        (Behavior::ExecuteStack, 0, PF),
+        (Behavior::ExecuteMapped, 0, PF),
+        (Behavior::ReadUnmapped, 0, PF),
+        (Behavior::OverflowStack, 0, PF),
+        (Behavior::Halt, 0, GP),
+        (Behavior::DisableInterrupts, 0, GP),
+        (Behavior::ReadPort, 0, GP),
+        (Behavior::ReadControlRegister, 0, GP),
+        (Behavior::ReadModelRegister, 0, GP),
+        (Behavior::FastCall, 0, UD),
+        (Behavior::RaiseTimer, 0, GP),
+        (Behavior::RaiseDoubleFault, 0, GP),
+        (Behavior::Breakpoint, 0, GP),
+        (Behavior::SingleStep, 0, DB),
+        (Behavior::LeaveUserMemory, 0, ANY),
+        (Behavior::FloatingPoint, 0, NM),
+        (Behavior::VectorRegisters, 0, UD),
     ] {
         let outcome = start(program, behavior, argument).wait();
         assert!(
-            matches!(outcome, process::Outcome::Failed(name) if name.contains(error)),
-            "{behavior:?} ({argument:#x}): {outcome:?}, atteso {error}"
+            error == ANY && matches!(outcome, ProgramOutcome::Failed(_))
+                || outcome == ProgramOutcome::Failed(error),
+            "{behavior:?} ({argument:#x}): {outcome:?}, atteso {error:#x}"
         );
     }
     let outcome = start(program, Behavior::Panic, 0).wait();
-    assert!(
-        outcome == process::Outcome::Exited(101),
-        "Panic: {outcome:?}"
-    );
+    assert!(outcome == ProgramOutcome::Exited(101), "Panic: {outcome:?}");
 
     assert!(
         victim.first_mapped_byte() == Some((private, 0x5a)),
@@ -828,16 +864,17 @@ fn check_isolation(info: &BootInfo<'_>) {
     println!("Isolamento provato");
 }
 
-/// Canale tra due processi, come capability da passare a ciascuno.
-fn channel() -> [Capability; 2] {
-    let Some(pair) = Account::new().charge().and_then(Endpoint::pair) else {
-        panic!("canale non creato");
-    };
-    pair.map(|endpoint| {
-        let object = Object::Endpoint(endpoint);
-        let rights = object.initial_rights();
-        Capability::new(object, rights)
-    })
+fn endpoints() -> [Arc<Endpoint>; 2] {
+    match Account::new().charge().and_then(Endpoint::pair) {
+        Some(pair) => pair,
+        None => panic!("canale non creato"),
+    }
+}
+
+/// Capability con tutti i diritti previsti per l'oggetto.
+fn capability(object: Object) -> Capability {
+    let rights = object.initial_rights();
+    Capability::new(object, rights)
 }
 
 /// Avvia due processi collegati da un canale.
@@ -845,22 +882,20 @@ fn start_connected(
     program: &[u8],
     behaviors: [(Behavior, u64); 2],
 ) -> (Arc<Process>, Arc<Process>) {
-    let [first, second] = channel();
+    let [first, second] = endpoints().map(|endpoint| capability(Object::Endpoint(endpoint)));
     let start = |(behavior, argument), capability| {
-        start_with(Launch {
+        Setup {
             capability: Some(capability),
-            ..launch(program, behavior, argument)
-        })
+            ..Setup::new(program, behavior, argument)
+        }
+        .start()
     };
     (start(behaviors[0], first), start(behaviors[1], second))
 }
 
 fn expect_success(process: &Process, name: &str) {
     let outcome = process.wait();
-    assert!(
-        outcome == process::Outcome::Exited(0),
-        "{name}: {outcome:?}"
-    );
+    assert!(outcome == ProgramOutcome::Exited(0), "{name}: {outcome:?}");
 }
 
 /// Attende che nessun oggetto o messaggio resti in memoria.
@@ -903,8 +938,9 @@ fn check_messages(info: &BootInfo<'_>) {
         expect_success(client, "client");
         expect_success(service, "servizio");
     }
-    expect_no_objects();
     println!("Richieste provate: {}", pairs.len() as u64 * REQUESTS);
+    drop(pairs);
+    expect_no_objects();
 
     // Un servizio che non legge rallenta solo chi gli scrive.
     let (service, client) = start_connected(
@@ -914,6 +950,7 @@ fn check_messages(info: &BootInfo<'_>) {
     expect_success(&client, "servizio lento");
     service.kill();
     service.wait();
+    drop((service, client));
 
     // Un servizio che si interrompe, per errore o a forza, libera chi lo attende.
     for behavior in [Behavior::Panic, Behavior::Halt, Behavior::Spin] {
@@ -928,11 +965,120 @@ fn check_messages(info: &BootInfo<'_>) {
     sleep(10);
     service.kill();
     assert!(
-        service.wait() == process::Outcome::Killed,
+        service.wait() == ProgramOutcome::Stopped,
         "servizio in attesa non fermato"
     );
     client.kill();
     client.wait();
+    drop((service, client));
     expect_no_objects();
     println!("Servizi interrotti provati");
+}
+
+/// Invia un messaggio dal kernel, che non attende: la coda deve avere posto.
+fn send_program(channel: &Endpoint, program: &Arc<Program>, kind: u32, data: &[u8]) {
+    assert!(channel.has_room() == Ok(true), "coda piena o chiusa");
+    let Some(mut message) = Message::new(0, PROTOCOL, kind, data.len()) else {
+        panic!("memoria dei messaggi esaurita");
+    };
+    message.data_mut().copy_from_slice(data);
+    message
+        .capabilities
+        .push(capability(Object::Program(Arc::clone(program))));
+    if let Err((error, _)) = channel.send(message) {
+        panic!("messaggio non inviato: {error:?}");
+    }
+}
+
+fn check_services(info: &BootInfo<'_>) {
+    let file = module(info, "programma");
+    let program = Arc::new(Program {
+        file: file.to_vec(),
+    });
+    let free = settled_free_frames(file);
+    // Comprende le pagine per i processi avviati da altri processi.
+    let pages = 8 * PROCESS_PAGES;
+
+    let [near, far] = endpoints();
+    let parent = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages,
+        ..Setup::new(file, Behavior::StartPrograms, 0)
+    }
+    .start();
+    send_program(&near, &program, DEFINE, &[]);
+    expect_success(&parent, "avvio da un programma");
+    drop((near, parent));
+    expect_no_objects();
+    expect_free_frames(free);
+    println!("Avvio da un programma provato");
+
+    check_manager(module(info, "servizi"), &program, pages);
+    expect_no_objects();
+    expect_free_frames(free);
+    println!("Gestore dei servizi provato");
+}
+
+fn check_manager(manager: &[u8], program: &Arc<Program>, pages: usize) {
+    let [near, far] = endpoints();
+    let manager = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages,
+        ..Setup::new(manager, Behavior::Normal, 0)
+    }
+    .start();
+
+    let define = |name, restart, behavior: Behavior, argument| {
+        let mut buffer = [0; MAX_DEFINITION];
+        let definition = Definition {
+            name,
+            restart,
+            pages: PROCESS_PAGES as u64,
+            arguments: [behavior as u64, argument],
+        };
+        match definition.encode(&mut buffer) {
+            Some(data) => send_program(&near, program, DEFINE, data),
+            None => panic!("definizione non valida: {name}"),
+        }
+    };
+    // Definizioni da ignorare.
+    send_program(&near, program, DEFINE, b"");
+    send_program(&near, program, DEFINE + 100, b"altro");
+    // I client partono prima del servizio, che si interrompe ogni 40 richieste.
+    define("client-1", Restart::Never, Behavior::RequestManaged, 40);
+    define("client-2", Restart::Never, Behavior::RequestManaged, 40);
+    define("eco", Restart::OnFailure, Behavior::ServeManaged, 40);
+    define("eco", Restart::Never, Behavior::Panic, 0);
+    define("difettoso", Restart::OnFailure, Behavior::Halt, 0);
+
+    // Alla fine resta attivo solo il servizio eco.
+    for _ in 0..3 {
+        let limit = Some(Duration::from_secs(20));
+        let received = wait_for(&[near.waiters()], limit, || {
+            match near.receive(usize::MAX, 0) {
+                Received::Empty => None,
+                other => Some(other),
+            }
+        });
+        let Ok(Received::Message(message)) = received else {
+            panic!("nessuna risposta dal gestore dei servizi");
+        };
+        assert!(message.kind == ENDED, "messaggio inatteso");
+        let Some((outcome, name)) = message.data().split_first_chunk::<8>() else {
+            panic!("messaggio troppo corto");
+        };
+        let outcome = ProgramOutcome::decode(u64::from_le_bytes(*outcome));
+        let expected = if name == b"difettoso" {
+            ProgramOutcome::Failed(13)
+        } else {
+            ProgramOutcome::Exited(0)
+        };
+        assert!(
+            outcome == Some(expected),
+            "{:?}: {outcome:?}",
+            core::str::from_utf8(name)
+        );
+    }
+    drop(near);
+    expect_success(&manager, "gestore dei servizi");
 }

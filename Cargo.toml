@@ -12,6 +12,8 @@ members = [
     "kernel/nova-memory",
     "kernel/nova-scheduler",
     "kernel/nova-time",
+    "services/nova-service-manager",
+    "services/nova-supervision",
     "tools/nova-dev",
     "userland/nova-rt",
     "userland/nova-test-program",

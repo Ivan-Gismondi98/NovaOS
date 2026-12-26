@@ -19,6 +19,11 @@ impl Rights {
     /// Ricevere messaggi da un canale.
     pub const RECEIVE: Self = Self(1 << 5);
 
+    /// Avviare un programma.
+    pub const START: Self = Self(1 << 6);
+    /// Fermare un processo.
+    pub const STOP: Self = Self(1 << 7);
+
     #[must_use]
     pub const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0

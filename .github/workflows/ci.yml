@@ -27,13 +27,13 @@ jobs:
       - name: Formattazione
         run: cargo fmt --all --check
       - name: Clippy
-        run: cargo clippy --workspace --exclude nova-kernel --exclude nova-uefi-app --exclude nova-rt --exclude nova-test-program --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --exclude nova-kernel --exclude nova-uefi-app --exclude nova-rt --exclude nova-test-program --exclude nova-service-manager --all-targets --locked -- -D warnings
       - name: Clippy, kernel e programmi
-        run: cargo clippy --package nova-kernel --package nova-rt --package nova-test-program --target x86_64-unknown-none --locked -- -D warnings
+        run: cargo clippy --package nova-kernel --package nova-rt --package nova-test-program --package nova-service-manager --target x86_64-unknown-none --locked -- -D warnings
       - name: Clippy, programma UEFI
         run: cargo clippy --package nova-uefi-app --target x86_64-unknown-uefi --locked -- -D warnings
       - name: Test
-        run: cargo test --workspace --exclude nova-kernel --exclude nova-uefi-app --exclude nova-rt --exclude nova-test-program --locked
+        run: cargo test --workspace --exclude nova-kernel --exclude nova-uefi-app --exclude nova-rt --exclude nova-test-program --exclude nova-service-manager --locked
 
   avvio:
     name: Avvio in QEMU

@@ -8,12 +8,13 @@ use core::time::Duration;
 
 use nova_abi::{
     Call, CallError, FOREVER, MAX_DATA, MAX_HANDLES, MAX_LOG, MAX_WAIT, MESSAGE_VERSION,
-    MessageHeader, Rights, encode,
+    MessageHeader, Outcome, Rights, START_VERSION, StartHeader, encode,
 };
+use nova_elf::Program;
 use nova_hal::SystemCall;
 use nova_memory::RangeError;
 
-use super::{Outcome, Process, finish_current};
+use super::{Launch, Process, finish_current, launch, load};
 use crate::channel::{Endpoint, Message, Received, SendError};
 use crate::memory::MemoryError;
 use crate::object::{Capability, Event, Object};
@@ -69,12 +70,25 @@ pub(super) fn handle(call: SystemCall) -> u64 {
                 event.signal();
                 Ok(0)
             }
-            Object::Endpoint(_) => Err(CallError::Handle),
+            _ => Err(CallError::Handle),
         },
         Call::Wait => process.wait_for_objects(first, second, third),
         Call::CreateChannel => process.create_channel(first),
         Call::Send => process.send(first, second, third),
         Call::Receive => process.receive(first, second, third),
+        Call::Start => process.start(first, second),
+        Call::Stop => {
+            process.child(first, Rights::STOP)?.kill();
+            Ok(0)
+        }
+        Call::GetOutcome => {
+            let child = process.child(first, Rights::WAIT)?;
+            if child.has_ended() {
+                Ok(child.outcome().encode())
+            } else {
+                Err(CallError::Busy)
+            }
+        }
     }))
 }
 
@@ -150,8 +164,62 @@ impl Process {
     fn endpoint(&self, handle: u64, rights: Rights) -> Result<Arc<Endpoint>, CallError> {
         match self.object(handle, rights)? {
             Object::Endpoint(endpoint) => Ok(endpoint),
-            Object::Event(_) => Err(CallError::Handle),
+            _ => Err(CallError::Handle),
         }
+    }
+
+    fn child(&self, handle: u64, rights: Rights) -> Result<Arc<Self>, CallError> {
+        match self.object(handle, rights)? {
+            Object::Process(process) => Ok(process),
+            _ => Err(CallError::Handle),
+        }
+    }
+
+    /// Avvia un programma con risorse sottratte a questo processo. In caso di errore l'handle da
+    /// consegnare resta al suo posto, tranne se manca la memoria per il thread.
+    fn start(&self, program: u64, address: u64) -> Result<u64, CallError> {
+        let mut bytes = [0; StartHeader::SIZE];
+        self.read(address, &mut bytes)?;
+        let header = StartHeader::from_bytes(&bytes);
+        if header.version != START_VERSION {
+            return Err(CallError::Version);
+        }
+        if header.reserved != 0 || header.handle != 0 && header.handle == program {
+            return Err(CallError::Argument);
+        }
+        let Object::Program(program) = self.object(program, Rights::START)? else {
+            return Err(CallError::Handle);
+        };
+        let file = Program::parse(&program.file).map_err(|_| CallError::Program)?;
+        // Senza un handle da cedere serve un posto libero per quello del processo.
+        if header.handle == 0 && self.handles.lock().available() == 0 {
+            return Err(CallError::Limit);
+        }
+        let charge = self.account.charge().ok_or(CallError::Limit)?;
+        let budget = usize::try_from(header.pages)
+            .ok()
+            .and_then(|pages| self.space.lock().split_budget(pages))
+            .ok_or(CallError::Memory)?;
+        let image = load(&file, budget).map_err(|_| CallError::Memory)?;
+        let capability = match header.handle {
+            0 => None,
+            handle => {
+                let mut handles = self.handles.lock();
+                handles.get(handle)?.check(Rights::TRANSFER)?;
+                Some(handles.remove(handle)?)
+            }
+        };
+        let process = launch(
+            image,
+            Launch {
+                arguments: header.arguments,
+                capability,
+                class: self.class,
+                charge,
+            },
+        )
+        .map_err(|_| CallError::Memory)?;
+        self.add_object(Object::Process(process))
     }
 
     fn add_object(&self, object: Object) -> Result<u64, CallError> {
@@ -208,10 +276,10 @@ impl Process {
         for (object, handle) in objects.iter_mut().zip(handles) {
             *object = Some(self.object(*handle, Rights::WAIT)?);
         }
-        static NOBODY: Waiters = Waiters::new();
-        let waiters = objects
-            .each_ref()
-            .map(|object| object.as_ref().map_or(&NOBODY, Object::waiters));
+        let mut waiters = [objects[0].as_ref().ok_or(CallError::Handle)?.waiters(); MAX_WAIT];
+        for (target, object) in waiters.iter_mut().zip(objects.iter().flatten()) {
+            *target = object.waiters();
+        }
         wait(&waiters[..count], nanoseconds, || {
             // Prima gli errori: un segnale consumato non deve andare perso.
             for handle in handles {

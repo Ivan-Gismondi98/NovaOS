@@ -10,6 +10,7 @@ Un handle è un numero che vale solo nel processo che lo possiede. Il kernel lo 
 |---|---|
 | Evento | Un programma segnala, un altro attende |
 | Capo di un canale | Invia e riceve messaggi con chi possiede l'altro capo |
+| Programma e processo | Avvio e controllo di altri programmi: vedere [Gestore dei servizi](../services/gestore-dei-servizi.md) |
 
 Da un handle se ne possono derivare altri, con diritti uguali o minori. Chi possiede l'originale può **revocarli tutti insieme**, ovunque siano finiti: anche in altri processi o in un messaggio in viaggio. I capi dei canali non si duplicano, così la chiusura di uno arriva con certezza all'altro.
 
@@ -29,7 +30,7 @@ Un messaggio contiene fino a 1024 byte e 4 handle, che passano al destinatario. 
 | Risorsa | Limite |
 |---|---|
 | Handle aperti per processo | 64 |
-| Eventi e canali creati da un processo e ancora esistenti | 64 |
+| Eventi, canali e processi creati da un processo e ancora esistenti | 64 |
 | Memoria di tutti i messaggi in coda | 16 MiB |
 
 Un canale può viaggiare in un altro canale. Il kernel rifiuta l'invio se una coda finirebbe per contenere sé stessa: nessuno potrebbe più raggiungerla né liberarne la memoria.
@@ -69,5 +70,4 @@ Riesce anche con il kernel ottimizzato e con 1 e 8 processori. Senza il controll
 
 - Nessuna memoria condivisa: per molti dati servono molti messaggi.
 - Un'attesa non si può annullare da un altro thread, perché ogni processo ne ha uno solo.
-- Un programma non può ancora avviarne un altro.
 - La memoria dei messaggi è comune: molti programmi ostili insieme possono occuparla. Gli altri ricevono un errore e il kernel continua.

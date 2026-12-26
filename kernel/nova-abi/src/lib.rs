@@ -10,9 +10,11 @@
 #![forbid(unsafe_code)]
 
 mod message;
+mod process;
 mod rights;
 
 pub use message::{MAX_DATA, MAX_HANDLES, MESSAGE_VERSION, MessageHeader};
+pub use process::{Outcome, START_VERSION, StartHeader};
 pub use rights::Rights;
 
 pub const VECTOR: u8 = 0x80;
@@ -64,6 +66,14 @@ pub enum Call {
     Send = 14,
     /// Riceve un messaggio, attendendo se non ce ne sono. Argomenti come per [`Call::Send`].
     Receive = 15,
+    /// Avvia un programma e restituisce l'handle del processo. Argomenti: handle del programma e
+    /// indirizzo di una [`StartHeader`].
+    Start = 16,
+    /// Ferma un processo. Argomento: handle.
+    Stop = 17,
+    /// Restituisce l'esito di un processo terminato, vedere [`Outcome`]. Se è ancora attivo l'errore
+    /// è [`CallError::Busy`]. Argomento: handle.
+    GetOutcome = 18,
 }
 
 impl Call {
@@ -86,6 +96,9 @@ impl Call {
             Self::CreateChannel,
             Self::Send,
             Self::Receive,
+            Self::Start,
+            Self::Stop,
+            Self::GetOutcome,
         ]
         .into_iter()
         .find(|call| *call as u64 == number)
@@ -102,7 +115,7 @@ pub enum CallError {
     Address = 3,
     /// Limite del processo raggiunto o memoria esaurita.
     Memory = 4,
-    /// Risorsa temporaneamente esaurita.
+    /// Risorsa temporaneamente esaurita o operazione ancora in corso.
     Busy = 5,
     /// L'handle non esiste, o non è del tipo previsto.
     Handle = 6,
@@ -120,10 +133,12 @@ pub enum CallError {
     Size = 12,
     /// Versione della struttura non supportata.
     Version = 13,
+    /// Il programma non è valido.
+    Program = 14,
 }
 
 impl CallError {
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 14] = [
         Self::UnknownCall,
         Self::Argument,
         Self::Address,
@@ -137,6 +152,7 @@ impl CallError {
         Self::TimedOut,
         Self::Size,
         Self::Version,
+        Self::Program,
     ];
 }
 
@@ -168,10 +184,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..16 {
+        for number in 0..19 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(16), None);
+        assert_eq!(Call::from_number(19), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

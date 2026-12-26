@@ -7,13 +7,14 @@ use alloc::sync::Arc;
 use core::mem;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use nova_abi::Outcome;
 use nova_capability::{CapabilityError, HandleTable};
-use nova_elf::{ElfError, Program};
+use nova_elf::Program;
 use nova_hal::{Access, Exception, Lock, PAGE_SIZE};
 use nova_scheduler::{Affinity, Class, ThreadId};
 
-use crate::memory::{MemoryError, UserSpace};
-use crate::object::{Account, Capability, Object};
+use crate::memory::{Budget, MemoryError, UserSpace};
+use crate::object::{Account, Capability, Charge, Object};
 use crate::threads::{self, SpawnError};
 use crate::wait::{Waiters, wait_for};
 
@@ -24,32 +25,15 @@ const STACK_SIZE: u64 = 64 * 1024;
 const AREA_SIZE: u64 = 16 * 1024 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Outcome {
-    /// Uscita volontaria, con un codice.
-    Exited(u32),
-    /// Errore del processore, con il suo nome.
-    Failed(&'static str),
-    /// Fermato dal kernel.
-    Killed,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ProcessError {
-    Program(ElfError),
-    Memory(MemoryError),
     Thread(SpawnError),
     Handle(CapabilityError),
-}
-
-impl From<MemoryError> for ProcessError {
-    fn from(error: MemoryError) -> Self {
-        Self::Memory(error)
-    }
 }
 
 pub(crate) struct Process {
     id: u64,
     space: Lock<UserSpace>,
+    class: Class,
     area_start: u64,
     handles: Lock<HandleTable<Object>>,
     account: Arc<Account>,
@@ -60,17 +44,17 @@ pub(crate) struct Process {
     ended: AtomicBool,
     /// Thread che attendono la fine.
     waiters: Waiters,
+    _charge: Charge,
 }
 
-/// Che cosa avviare e con quali risorse.
-pub(crate) struct Launch<'a> {
-    pub(crate) file: &'a [u8],
+/// Risorse e argomenti di un nuovo processo.
+pub(crate) struct Launch {
     pub(crate) arguments: [u64; 2],
     /// Primo handle del processo, che lo riceve come terzo argomento. Senza, riceve zero.
     pub(crate) capability: Option<Capability>,
     pub(crate) class: Class,
-    /// Numero massimo di pagine che il processo può occupare.
-    pub(crate) pages: usize,
+    /// Posto tra gli oggetti di chi lo avvia.
+    pub(crate) charge: Charge,
 }
 
 const MAX_OPEN_HANDLES: usize = 64;
@@ -79,15 +63,20 @@ pub(crate) fn init() {
     nova_hal::set_user_handlers(calls::handle, on_return);
 }
 
-pub(crate) fn spawn(launch: Launch<'_>) -> Result<Arc<Process>, ProcessError> {
-    static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+/// Programma già caricato in memoria, pronto a partire.
+pub(crate) struct Image {
+    space: UserSpace,
+    area_start: u64,
+    entry: u64,
+    stack: u64,
+}
 
-    let program = Program::parse(launch.file).map_err(ProcessError::Program)?;
+pub(crate) fn load(program: &Program<'_>, budget: Arc<Budget>) -> Result<Image, MemoryError> {
     let base = random_start(0x0010_0000_0000);
     let area = random_start(0x2000_0000_0000);
     let stack_end = random_start(0x7000_0000_0000);
 
-    let mut space = UserSpace::new(area..area + AREA_SIZE, launch.pages)?;
+    let mut space = UserSpace::new(area..area + AREA_SIZE, budget)?;
     for segment in program.segments() {
         let access = Access {
             write: segment.write,
@@ -103,6 +92,16 @@ pub(crate) fn spawn(launch: Launch<'_>) -> Result<Arc<Process>, ProcessError> {
     }
     // Sotto lo stack non c'è nulla di mappato: esaurirlo provoca un errore.
     space.map(stack_end - STACK_SIZE, STACK_SIZE, Access::READ_WRITE)?;
+    Ok(Image {
+        space,
+        area_start: area,
+        entry: base + program.entry,
+        stack: stack_end,
+    })
+}
+
+pub(crate) fn launch(image: Image, launch: Launch) -> Result<Arc<Process>, ProcessError> {
+    static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
     let mut handles = HandleTable::new(MAX_OPEN_HANDLES);
     let handle = match launch.capability {
@@ -111,8 +110,10 @@ pub(crate) fn spawn(launch: Launch<'_>) -> Result<Arc<Process>, ProcessError> {
     };
     let process = Arc::new(Process {
         id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-        space: Lock::new(space),
-        area_start: area,
+        space: Lock::new(image.space),
+        class: launch.class,
+        _charge: launch.charge,
+        area_start: image.area_start,
         handles: Lock::new(handles),
         account: Account::new(),
         thread: Lock::new(None),
@@ -122,12 +123,13 @@ pub(crate) fn spawn(launch: Launch<'_>) -> Result<Arc<Process>, ProcessError> {
         waiters: Waiters::new(),
     });
     let running = Arc::clone(&process);
-    let entry = base + program.entry;
     let [first, second] = launch.arguments;
     let thread = threads::spawn(launch.class, Affinity::ANY, move || {
         // SAFETY: il punto di ingresso è in un segmento eseguibile e lo stack è appena stato
         // mappato, entrambi nella memoria utente del processo.
-        unsafe { threads::run_program(&running, entry, stack_end, [first, second, handle]) };
+        unsafe {
+            threads::run_program(&running, image.entry, image.stack, [first, second, handle])
+        };
         running.release();
     })
     .map_err(ProcessError::Thread)?;
@@ -176,10 +178,22 @@ impl Process {
 
     /// Attende la fine del processo.
     pub(crate) fn wait(&self) -> Outcome {
-        let ended = || self.ended.load(Ordering::SeqCst).then_some(());
         // Senza scadenza finisce solo con la fine del processo.
-        let _ = wait_for(&[&self.waiters], None, ended);
-        self.outcome.lock().unwrap_or(Outcome::Killed)
+        let _ = wait_for(&[&self.waiters], None, || self.has_ended().then_some(()));
+        self.outcome()
+    }
+
+    pub(crate) fn waiters(&self) -> &Waiters {
+        &self.waiters
+    }
+
+    pub(crate) fn has_ended(&self) -> bool {
+        self.ended.load(Ordering::SeqCst)
+    }
+
+    /// Esito, valido solo dopo la fine.
+    fn outcome(&self) -> Outcome {
+        self.outcome.lock().unwrap_or(Outcome::Stopped)
     }
 
     /// Primo byte della memoria aggiunta dal processo, con il suo indirizzo. Serve alle prove di
@@ -200,7 +214,7 @@ fn finish_current(outcome: Outcome) -> ! {
 /// Chiamata prima di ogni ritorno a un programma, con gli interrupt disabilitati.
 fn on_return() {
     if threads::with_current_program(Process::is_stopping) {
-        finish_current(Outcome::Killed);
+        finish_current(Outcome::Stopped);
     }
 }
 
@@ -208,5 +222,5 @@ fn on_return() {
 pub(crate) fn on_exception(exception: &Exception) -> ! {
     let id = threads::with_current_program(|process| process.id);
     println!("Processo {id} terminato: {exception}");
-    finish_current(Outcome::Failed(exception.name()))
+    finish_current(Outcome::Failed(exception.vector()))
 }

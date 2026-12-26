@@ -1,0 +1,20 @@
+[package]
+name = "nova-service-manager"
+description = "Gestore dei servizi di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-service-manager"
+test = false
+bench = false
+
+[dependencies]
+nova-rt = { path = "../../userland/nova-rt" }
+nova-supervision = { path = "../nova-supervision" }
+
+[lints]
+workspace = true

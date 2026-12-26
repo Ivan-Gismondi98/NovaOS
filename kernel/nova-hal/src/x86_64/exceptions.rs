@@ -116,10 +116,10 @@ impl Exception {
         self.frame.is_user() && !matches!(self.vector, NON_MASKABLE | DOUBLE_FAULT | MACHINE_CHECK)
     }
 
-    /// Nome dell'eccezione, senza i registri.
+    /// Numero dell'eccezione, definito dal processore.
     #[must_use]
-    pub fn name(&self) -> &'static str {
-        NAMES[usize::from(self.vector) % VECTORS]
+    pub fn vector(&self) -> u8 {
+        self.vector
     }
 
     /// Indirizzo dell'istruzione interrotta.

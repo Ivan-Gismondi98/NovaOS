@@ -1,11 +1,13 @@
 //! Oggetti del kernel che un programma può usare tramite un handle.
 
 use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use nova_abi::Rights;
 
 use crate::channel::Endpoint;
+use crate::process::Process;
 use crate::wait::Waiters;
 
 pub(crate) type Capability = nova_capability::Capability<Object>;
@@ -14,6 +16,8 @@ pub(crate) type Capability = nova_capability::Capability<Object>;
 pub(crate) enum Object {
     Event(Arc<Event>),
     Endpoint(Arc<Endpoint>),
+    Process(Arc<Process>),
+    Program(Arc<Program>),
 }
 
 impl Object {
@@ -24,13 +28,18 @@ impl Object {
             Self::Event(_) => common | Rights::DUPLICATE | Rights::SIGNAL,
             // Ogni capo di un canale ha un solo possessore: quando lo chiude, l'altro lo sa.
             Self::Endpoint(_) => common | Rights::SEND | Rights::RECEIVE,
+            Self::Process(_) => common | Rights::DUPLICATE | Rights::STOP,
+            Self::Program(_) => Rights::TRANSFER | Rights::DUPLICATE | Rights::START,
         }
     }
 
     pub(crate) fn waiters(&self) -> &Waiters {
+        static NOBODY: Waiters = Waiters::new();
         match self {
             Self::Event(event) => &event.waiters,
             Self::Endpoint(endpoint) => endpoint.waiters(),
+            Self::Process(process) => process.waiters(),
+            Self::Program(_) => &NOBODY,
         }
     }
 
@@ -39,8 +48,16 @@ impl Object {
         match self {
             Self::Event(event) => event.signaled.swap(false, Ordering::SeqCst),
             Self::Endpoint(endpoint) => endpoint.has_news(),
+            Self::Process(process) => process.has_ended(),
+            Self::Program(_) => false,
         }
     }
+}
+
+/// Programma che si può avviare. Il contenuto non cambia: chi ha il diritto di avviarlo non può
+/// modificarlo.
+pub(crate) struct Program {
+    pub(crate) file: Vec<u8>,
 }
 
 /// Oggetti creati da un processo e non ancora eliminati, ovunque siano gli handle. Il limite

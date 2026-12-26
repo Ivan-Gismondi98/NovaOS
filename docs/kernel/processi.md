@@ -47,11 +47,11 @@ Un programma chiama il kernel con `int 0x80`. **L'interfaccia è provvisoria**: 
 | `Log` | Scrive nel registro del kernel fino a 256 byte di testo, senza caratteri di controllo |
 | `Yield`, `Sleep`, `Now` | Cede il processore, attende, legge il tempo dall'avvio |
 | `Map`, `Unmap` | Aggiunge e restituisce memoria |
-| Le altre | Handle, eventi e canali: vedere [Handle e messaggi](messaggi.md) |
+| Le altre | Handle, eventi e canali: vedere [Handle e messaggi](messaggi.md). Avvio di programmi: vedere [Gestore dei servizi](../services/gestore-dei-servizi.md) |
 
 ## Fine di un processo
 
-Un processo finisce quando esce, quando causa un errore o quando il kernel lo ferma. Nell'ultimo caso la richiesta ha effetto al ritorno al programma successivo: al più tardi al primo interrupt del timer. Memoria e handle tornano al kernel subito.
+Un processo finisce quando esce, quando causa un errore o quando viene fermato. Nell'ultimo caso la richiesta ha effetto al ritorno al programma successivo: al più tardi al primo interrupt del timer. Memoria e handle tornano al kernel subito.
 
 `leave_program` abbandona le funzioni in corso nel kernel. Chi la chiama non deve possedere blocchi o valori da liberare.
 

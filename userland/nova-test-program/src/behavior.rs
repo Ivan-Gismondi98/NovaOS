@@ -74,4 +74,11 @@ behaviors! {
     RequestUnanswered,
     /// Attende una risposta da un servizio che termina.
     RequestAbandoned,
+    /// Avvia, controlla e ferma altri programmi, anche con richieste errate.
+    StartPrograms,
+    /// Come `Serve`, ma riceve i client dal gestore dei servizi. Si interrompe dopo il numero di
+    /// richieste indicato.
+    ServeManaged,
+    /// Come `Request`, ma chiede il servizio al gestore e si ricollega se si interrompe.
+    RequestManaged,
 }
