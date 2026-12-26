@@ -8,7 +8,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 
 ## Stato attuale
 
-**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, e la Fase 1, primo avvio UEFI in QEMU. La Fase 2, protocollo di avvio e HAL, è in corso.** Non esiste ancora un sistema operativo utilizzabile.
+**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, e la Fase 2, protocollo di avvio e HAL. La Fase 3, memoria, è da pianificare.** Non esiste ancora un sistema operativo utilizzabile.
 
 | Area | Stato |
 |---|---|
