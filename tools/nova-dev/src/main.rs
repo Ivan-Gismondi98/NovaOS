@@ -8,6 +8,7 @@ mod cli;
 mod disk;
 mod image;
 mod input;
+mod installation;
 mod installed;
 mod interaction;
 mod limine;

@@ -38,6 +38,7 @@ const READ: u32 = 3;
 const WRITE: u32 = 4;
 const FLUSH: u32 = 5;
 const SHARE: u32 = 6;
+const PROTECT: u32 = 7;
 
 /// Settori consecutivi.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +99,9 @@ pub enum Request {
     /// Chiede un canale limitato a questa parte, da cui non si raggiunge il resto. Le posizioni
     /// partono dalla parte di chi lo chiede.
     Share(Part),
+    /// Da ora questo canale, e quelli che se ne ottengono, consentono solo di leggere. Non si torna
+    /// indietro.
+    Protect,
 }
 
 impl Request {
@@ -117,6 +121,7 @@ impl Request {
             DESCRIBE if data.is_empty() => Some(Self::Describe),
             ATTACH if data.is_empty() => Some(Self::Attach),
             FLUSH if data.is_empty() => Some(Self::Flush),
+            PROTECT if data.is_empty() => Some(Self::Protect),
             READ => transfer().map(Self::Read),
             WRITE => transfer().map(Self::Write),
             SHARE => {
@@ -136,6 +141,7 @@ impl Request {
             Self::Describe => return (DESCRIBE, 0),
             Self::Attach => return (ATTACH, 0),
             Self::Flush => return (FLUSH, 0),
+            Self::Protect => return (PROTECT, 0),
             Self::Share(part) => {
                 buffer[..8].copy_from_slice(&part.first.to_le_bytes());
                 buffer[8..].copy_from_slice(&part.sectors.to_le_bytes());
@@ -210,6 +216,7 @@ mod tests {
             Request::Describe,
             Request::Attach,
             Request::Flush,
+            Request::Protect,
             Request::Read(transfer),
             Request::Write(transfer),
             Request::Share(Part {
@@ -228,7 +235,8 @@ mod tests {
         let data = [0; MAX_LENGTH + 1];
         for (kind, length) in [
             (0, 0),
-            (7, 0),
+            (8, 0),
+            (PROTECT, 1),
             (SHARE, 0),
             (SHARE, 15),
             (SHARE, 17),

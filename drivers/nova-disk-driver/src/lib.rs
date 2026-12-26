@@ -77,6 +77,8 @@ pub struct DiskDriver {
     attached: [Option<Attached>; MAX_CLIENTS],
     /// Parte del disco che ogni client può raggiungere, se non è il disco intero.
     parts: [Option<Part>; MAX_CLIENTS],
+    /// Client che possono solo leggere.
+    protected: [bool; MAX_CLIENTS],
 }
 
 impl Driver for DiskDriver {
@@ -114,6 +116,7 @@ impl Driver for DiskDriver {
             can_flush: accepted & FLUSH != 0,
             attached: [const { None }; MAX_CLIENTS],
             parts: [None; MAX_CLIENTS],
+            protected: [false; MAX_CLIENTS],
             control,
         })
     }
@@ -149,10 +152,15 @@ impl Driver for DiskDriver {
             Some(Request::Share(part)) => match (self.part(client).part(part), request.free) {
                 (Some(part), Some(free)) => {
                     self.parts[free] = Some(part);
+                    self.protected[free] = self.protected[client];
                     reply::SHARED
                 }
                 _ => reply::REFUSED,
             },
+            Some(Request::Protect) => {
+                self.protected[client] = true;
+                reply::DONE
+            }
             None => reply::REFUSED,
         };
         Ok(Reply {
@@ -163,6 +171,7 @@ impl Driver for DiskDriver {
 
     fn disconnect(&mut self, client: usize) -> Result<(), Error> {
         self.parts[client] = None;
+        self.protected[client] = false;
         self.detach(client)
     }
 }
@@ -193,6 +202,7 @@ impl DiskDriver {
     fn describe(&self, client: usize) -> Description {
         Description {
             sectors: self.part(client).sectors,
+            read_only: self.description.read_only || self.protected[client],
             ..self.description
         }
     }
@@ -245,7 +255,7 @@ impl DiskDriver {
             Some(memory) if transfer.fits(&self.describe(client), memory.length) => memory,
             _ => return Ok(reply::REFUSED),
         };
-        if reading && !memory.writable || !reading && self.description.read_only {
+        if reading && !memory.writable || !reading && self.describe(client).read_only {
             return Ok(reply::REFUSED);
         }
         let data = Buffer {

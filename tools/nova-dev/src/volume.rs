@@ -105,7 +105,7 @@ pub(crate) fn separate_contents(
         find(programs, "sessione")?,
         system.join("programmi/sessione"),
     )?;
-    for folder in ["servizi", "aggiornamenti"] {
+    for folder in ["servizi", "aggiornamenti", "sfondi"] {
         fs::rename(data.join(folder), system.join(folder))?;
     }
     Ok([system, data])

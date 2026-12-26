@@ -87,6 +87,10 @@ pub(crate) enum Devices {
     Repository,
     /// Un disco con due versioni del sistema. Il firmware parte da questo disco.
     Slots(Second),
+    /// Un disco su cui NOVA OS è stato installato accanto a un altro sistema.
+    Installed,
+    /// Come [`Self::Installed`], ma danneggiato e poi riparato.
+    Repaired,
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
     Programs,
     /// Come sopra, con programmi per Linux.
@@ -125,6 +129,8 @@ impl Devices {
                 | Self::LinuxTools(_)
                 | Self::Repository
                 | Self::Slots(_)
+                | Self::Installed
+                | Self::Repaired
         )
     }
 
@@ -135,7 +141,7 @@ impl Devices {
 
     /// Vero se il disco contiene due versioni del sistema.
     pub(crate) fn has_slots(self) -> bool {
-        matches!(self, Self::Slots(_))
+        matches!(self, Self::Slots(_) | Self::Installed | Self::Repaired)
     }
 }
 
@@ -954,6 +960,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Volumi aperti con permessi",
             "Chiusura di un volume provata",
             "Disco perso e ritrovato",
+            "Volume protetto provato",
             "Servizi interrotti provati",
             KERNEL_FINISHED,
         ],
@@ -1107,6 +1114,38 @@ pub(crate) const ALL: &[Scenario] = &[
             "Scaricata e installata: editor",
             "Applicazioni aggiornate",
             "Nessun altro accesso",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "installazione",
+        description: "il sistema parte da un disco su cui è stato installato accanto a un altro",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Installed,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Versione del sistema: 1.0.0",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "riparazione",
+        description: "il sistema riparte da un disco danneggiato e poi riparato",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Repaired,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Versione del sistema: 1.0.0",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

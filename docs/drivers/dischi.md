@@ -14,6 +14,7 @@ I dati passano direttamente tra il disco e una [memoria condivisa](../kernel/mem
 | Scrittura | Copia nei settori una parte della memoria |
 | Svuotamento | Rende permanenti le scritture già confermate |
 | Parte | Crea un canale limitato ad alcuni settori consecutivi |
+| Protezione | Da ora il canale, e quelli che se ne ottengono, consentono solo di leggere. Non si può annullare |
 
 Ogni client ha una sola memoria collegata, che un altro client non può usare. La posizione dei dati è multipla di 512 byte. Per leggere dal disco l'handle deve consentire la scrittura in memoria; per scrivere sul disco basta la lettura. Durante una richiesta il client non deve toccare la parte interessata.
 
@@ -31,6 +32,7 @@ Chi raggiunge un disco può chiedere un canale limitato a una sua parte, per ese
 
 - Chi lo riceve vede quella parte come un disco intero, che inizia dal settore zero. Il driver rifiuta tutto il resto.
 - Da una parte se ne può ottenere solo una più piccola.
+- Un canale protetto dalla scrittura resta tale, e così ogni parte ottenuta da quello.
 - Il limite resta anche se chi l'ha concesso chiude il proprio canale.
 - Ogni canale occupa uno degli otto posti del driver. Se sono finiti la richiesta è rifiutata.
 

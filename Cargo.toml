@@ -21,6 +21,8 @@ members = [
     "boot/nova-boot-selector",
     "boot/nova-boot-slots",
     "boot/nova-install-plan",
+    "boot/nova-installer",
+    "boot/nova-recovery",
     "boot/nova-system-image",
     "boot/nova-uefi-app",
     "display/nova-display-client",
@@ -193,6 +195,15 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.nova-partition]
+opt-level = 3
+
+[profile.dev.package.nova-install-plan]
+opt-level = 3
+
+[profile.dev.package.nova-recovery]
+opt-level = 3
+
+[profile.dev.package.nova-installer]
 opt-level = 3
 
 [profile.dev.package.nova-backup]

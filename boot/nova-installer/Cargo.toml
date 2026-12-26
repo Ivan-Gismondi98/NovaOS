@@ -1,0 +1,20 @@
+[package]
+name = "nova-installer"
+description = "Installazione di NOVA OS su un disco, secondo un piano confermato"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-boot-slots = { path = "../nova-boot-slots" }
+nova-filesystem = { path = "../../storage/nova-filesystem" }
+nova-install-plan = { path = "../nova-install-plan" }
+nova-package = { path = "../../applications/nova-package" }
+nova-partition = { path = "../../storage/nova-partition" }
+nova-system-image = { path = "../nova-system-image" }
+nova-vfs = { path = "../../storage/nova-vfs" }
+
+[lints]
+workspace = true

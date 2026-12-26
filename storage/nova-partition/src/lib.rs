@@ -327,13 +327,68 @@ pub fn add<E>(
             write(entries + index, &sector).map_err(Error::Disk)?;
         }
         header[88..92].copy_from_slice(&checksum.to_le_bytes());
-        header[16..20].fill(0);
-        let length = read_u32(&header, 12) as usize;
-        let checksum = crc32(0, &header[..length]);
-        header[16..20].copy_from_slice(&checksum.to_le_bytes());
+        seal(&mut header);
         write(position, &header).map_err(Error::Disk)?;
     }
     Ok(())
+}
+
+/// Ricostruisce la prima copia della tabella dalla seconda, se il disco usa ancora questo formato. `expected` è la tabella letta in precedenza, dalla
+/// seconda copia: se intanto è cambiata non si scrive nulla. La seconda copia non si tocca, quindi dopo
+/// un'interruzione si può riprovare.
+pub fn restore<E>(
+    sectors: u64,
+    expected: &Table,
+    mut read: impl FnMut(u64, &mut Sector) -> Result<(), E>,
+    mut write: impl FnMut(u64, &Sector) -> Result<(), E>,
+) -> Result<(), Error<E>> {
+    let table = self::read(sectors, &mut read)?;
+    if !table.from_backup || table != *expected {
+        return Err(Error::Changed);
+    }
+    let mut record = [0; SECTOR];
+    read(0, &mut record).map_err(Error::Disk)?;
+    let is_valid = record[510..] == [0x55, 0xaa];
+    let kinds = [450, 466, 482, 498].map(|offset| record[offset]);
+    let is_protected = is_valid && kinds.contains(&WHOLE_DISK);
+    if is_valid && !is_protected && kinds != [0; 4] {
+        // Il disco usa ora un altro formato: questa copia è un resto di quello precedente.
+        return Err(Error::Unsupported);
+    }
+    let last = sectors.checked_sub(1).ok_or(Error::Unsupported)?;
+    let mut header = [0; SECTOR];
+    read(last, &mut header).map_err(Error::Disk)?;
+    let [start, there] = [40, 72].map(|offset| read_u64(&header, offset));
+    let here = 2;
+    if start < here + ENTRY_SECTORS {
+        return Err(Error::Unsupported);
+    }
+    for index in 0..ENTRY_SECTORS {
+        let mut sector = [0; SECTOR];
+        read(there + index, &mut sector).map_err(Error::Disk)?;
+        write(here + index, &sector).map_err(Error::Disk)?;
+    }
+    for (offset, value) in [(24, 1), (32, last), (72, here)] {
+        header[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    seal(&mut header);
+    write(1, &header).map_err(Error::Disk)?;
+
+    // Il firmware richiede anche la tabella nel formato precedente. L'eventuale programma di avvio che la
+    // accompagna resta.
+    if !is_protected {
+        record[446..].copy_from_slice(&protective_record(sectors)[446..]);
+        write(0, &record).map_err(Error::Disk)?;
+    }
+    Ok(())
+}
+
+/// Aggiorna il controllo di una descrizione della tabella.
+fn seal(header: &mut Sector) {
+    header[16..20].fill(0);
+    let length = read_u32(header, 12) as usize;
+    let checksum = crc32(0, &header[..length]);
+    header[16..20].copy_from_slice(&checksum.to_le_bytes());
 }
 
 fn write_entry(entry: &mut [u8; ENTRY], partition: &Partition) {
@@ -343,9 +398,11 @@ fn write_entry(entry: &mut [u8; ENTRY], partition: &Partition) {
     entry[40..48].copy_from_slice(&partition.last().to_le_bytes());
 }
 
+/// Tipo di partizione che indica l'intero disco, nel formato precedente.
+const WHOLE_DISK: u8 = 0xee;
+
 /// Tabella nel formato precedente, che segnala il disco come occupato a chi non conosce GPT.
 fn protective_record(sectors: u64) -> Sector {
-    const WHOLE_DISK: u8 = 0xee;
     let mut record = [0; SECTOR];
     let length = u32::try_from(sectors - 1).unwrap_or(u32::MAX);
     record[446..454].copy_from_slice(&[0, 0, 2, 0, WHOLE_DISK, 0xff, 0xff, 0xff]);

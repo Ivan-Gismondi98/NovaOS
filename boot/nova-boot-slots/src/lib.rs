@@ -177,6 +177,21 @@ impl State {
         Ok(())
     }
 
+    /// Il computer è partito da un altro supporto: nessuna delle due versioni è in esecuzione.
+    pub fn stop(&mut self) {
+        self.running = self.active;
+    }
+
+    /// Passa all'altra versione, se in passato ha completato un avvio, e la restituisce.
+    pub fn switch(&mut self) -> Result<Slot, NotAllowed> {
+        let other = self.active.other();
+        if self.system(other).status != Status::Confirmed {
+            return Err(NotAllowed);
+        }
+        self.active = other;
+        Ok(other)
+    }
+
     /// Libera il posto che non si usa e lo restituisce. Lo stato va scritto prima di modificarne le
     /// partizioni. Non si può fare mentre è in esecuzione una versione in prova: quella attiva serve ancora.
     pub fn begin_update(&mut self) -> Result<Slot, NotAllowed> {

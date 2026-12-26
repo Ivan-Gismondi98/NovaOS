@@ -13,6 +13,9 @@ nova-audio-core = { path = "../../audio/nova-audio-core" }
 nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
 nova-backup = { path = "../../storage/nova-backup" }
 nova-boot-slots = { path = "../../boot/nova-boot-slots" }
+nova-filesystem = { path = "../../storage/nova-filesystem" }
+nova-installer = { path = "../../boot/nova-installer" }
+nova-recovery = { path = "../../boot/nova-recovery" }
 nova-install-plan = { path = "../../boot/nova-install-plan" }
 nova-system-image = { path = "../../boot/nova-system-image" }
 nova-net-simulator = { path = "../../network/nova-net-simulator" }

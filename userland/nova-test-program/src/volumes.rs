@@ -3,7 +3,7 @@
 use core::time::Duration;
 
 use nova_disk_driver::MANIFEST;
-use nova_file_protocol::{Access, Options, Request, owner};
+use nova_file_protocol::{Access, Error, Options, Reply, Request, owner};
 use nova_rt::Rights;
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Handle, Message, wait};
@@ -11,7 +11,7 @@ use nova_rt::process::{Launch, Outcome, Process, Program};
 use nova_supervision::MAX_FAILURES;
 use nova_volumes::{
     ADD_DISK, CLOSE, CLOSED, DISK_LOST, DISK_READY, END, Id, LIST, MAX_OPEN, OPEN, OPENED,
-    OpenRequest, PROTOCOL, REFUSED, Refusal, SET_PROGRAM, State, VOLUME, Volume,
+    OpenRequest, PROTECT, PROTOCOL, REFUSED, Refusal, SET_PROGRAM, State, VOLUME, Volume,
 };
 
 use crate::behavior::Behavior;
@@ -19,6 +19,7 @@ use crate::drivers::Session;
 use crate::files::{CREATE, Client, DENIED, FROM_LINUX, FROM_NOVA};
 use crate::ipc::{channel, ok};
 
+const READ_ONLY: Error = Error::File(nova_vfs::Error::ReadOnly);
 const LIMIT: Option<Duration> = Some(Duration::from_secs(50));
 /// Pagine del gestore e dei servizi che avvia.
 const LAUNCH: Launch = Launch {
@@ -247,6 +248,20 @@ pub(crate) fn use_volumes(handle: u64) {
     expect_closed(&client.channel);
     let _ = nova_rt::log("Disco perso e ritrovato");
 
+    // Un volume protetto si può solo leggere, con qualunque permesso.
+    let manager = Manager::start(&volumes, &storage, [0; 2]);
+    manager.add_disk(session.connect(MANIFEST.name));
+    manager.send(PROTECT, &[1; 16], None);
+    manager.expect_refusal(Refusal::Missing);
+    manager.send(PROTECT, &volume.id, None);
+    let client = Client::new(manager.open(volume.id, Access::ALL, ""));
+    client.expect_content("documenti/ultimo.txt", FROM_NOVA);
+    assert!(client.try_open(CREATE, "documenti/altro.txt") == Reply::Error(READ_ONLY));
+    manager.send(PROTECT, &volume.id, None);
+    manager.expect_refusal(Refusal::Busy);
+    manager.stop();
+    let _ = nova_rt::log("Volume protetto provato");
+
     // Un servizio che si interrompe sempre non viene riavviato senza fine.
     let arguments = [Behavior::FaultyStorage as u64, 0];
     let manager = Manager::start(&volumes, &faulty, arguments);
@@ -282,6 +297,7 @@ fn refuse_bad_requests(manager: &Manager) {
         (LIST, &[0; 3]),
         (OPEN, &[0; 16]),
         (CLOSE, &[0; 15]),
+        (PROTECT, &[0; 15]),
         (99, &[0; 40]),
     ] {
         manager.send(kind, data, None);
@@ -312,7 +328,7 @@ fn use_folders(manager: &Manager, id: Id) {
     // Una cartella assente non disturba gli altri.
     expect_closed(&manager.open(id, Access::READ, "assente"));
     let opened = reader.try_open(Options::READ, "linux.txt");
-    assert!(matches!(opened, nova_file_protocol::Reply::Opened { .. }));
+    assert!(matches!(opened, Reply::Opened { .. }));
 }
 
 /// Accetta il filesystem, poi si interrompe quando arriva un client.

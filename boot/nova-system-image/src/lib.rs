@@ -95,6 +95,21 @@ impl Image {
         })
     }
 
+    /// Vero se il blocco `index` di una partizione, 0 per l'avvio e 1 per i programmi, è quello firmato.
+    #[must_use]
+    pub fn matches(&self, part: usize, index: u32, block: &[u8]) -> bool {
+        let before = if part == 0 { 0 } else { self.parts[0] };
+        if index >= self.parts[part] {
+            return false;
+        }
+        let expected = self.fingerprints[(before + index) as usize];
+        if expected == EMPTY {
+            is_empty(block)
+        } else {
+            fingerprint(block) == expected
+        }
+    }
+
     /// Byte che seguono l'intestazione.
     #[must_use]
     pub fn content_length(&self) -> u64 {

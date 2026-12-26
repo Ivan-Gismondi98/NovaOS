@@ -69,6 +69,9 @@ Ultimo allineamento: REV19, 26 dicembre 2026. "DO" indica il Documento operativo
 | Pacchetti nativi | Un file firmato con Ed25519, senza comandi di installazione. Approvata per delega, da rivedere | [0060](0060-formato-dei-pacchetti.md) |
 | Segreti | Cifrati con una chiave che deriva dalla password; uno spazio per ogni applicazione. Approvata per delega, da rivedere | [0031](0031-segreti.md) |
 | Piano di installazione | Anteprima di ciò che si perde, poi scrittura solo se il disco non è cambiato; accanto ad altri sistemi solo nello spazio libero. Approvata per delega, da rivedere | [0078](0078-piano-di-installazione.md) |
+| Installazione su un disco | Stessa immagine firmata degli aggiornamenti; lo stato delle versioni si scrive per ultimo, così un'installazione interrotta non si avvia. Approvata per delega, da rivedere | [0079](0079-installazione-su-disco.md) |
+| Volume del sistema | In sola lettura, garantita dal driver del disco: resta identico all'immagine firmata. Approvata per delega, da rivedere | [0080](0080-volume-del-sistema-in-sola-lettura.md) |
+| Riparazione | Reinstallazione da un'immagine firmata, conservando i dati, oppure ritorno alla versione precedente. Approvata per delega, da rivedere | [0081](0081-riparazione.md) |
 | Copie di sicurezza | Archivio cifrato a parti, con chiave di recupero su carta. Durata delle copie ancora aperta. Approvata per delega, da rivedere | [0077](0077-copie-di-sicurezza.md) |
 | Limiti delle risorse | Per un processo e tutti i suoi discendenti: pagine, thread, tempo e urgenza. Approvata per delega, da rivedere | [0032](0032-limiti-delle-risorse.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata da Il Señor il 26 dicembre 2026 | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
@@ -225,3 +228,6 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0076](0076-riservatezza-e-guasti-delle-finestre.md) | Riservatezza e guasti delle finestre | Tappa approvata, dettagli scelti per delega, da rivedere |
 | [0077](0077-copie-di-sicurezza.md) | Copie di sicurezza | Approvata per delega, da rivedere |
 | [0078](0078-piano-di-installazione.md) | Piano di installazione | Approvata per delega, da rivedere |
+| [0079](0079-installazione-su-disco.md) | Installazione su un disco | Approvata per delega, da rivedere |
+| [0080](0080-volume-del-sistema-in-sola-lettura.md) | Volume del sistema in sola lettura | Approvata per delega, da rivedere |
+| [0081](0081-riparazione.md) | Riparazione di un'installazione | Approvata per delega, da rivedere |

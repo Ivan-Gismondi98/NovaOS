@@ -364,6 +364,16 @@ fn share_parts(session: &Session, disk: &Disk) {
     first_is(&inner, WRITTEN.start + 8);
     drop(inner);
 
+    // Chi rinuncia a scrivere non può tornare indietro, e nemmeno chi dipende da lui.
+    let part = disk.share(WRITTEN);
+    part.expect(Request::Protect, reply::DONE);
+    for part in [&part, &part.share(0..8)] {
+        assert!(part.describe().read_only, "parte ancora scrivibile");
+        first_is(part, WRITTEN.start);
+        part.expect(Request::Write(transfer(&(0..1), 0)), reply::REFUSED);
+    }
+    drop(part);
+
     // Un posto liberato non conserva i limiti di chi lo occupava, né li perde chi resta.
     for _ in 0..3 * MAX_CLIENTS {
         let part = disk.share(WRITTEN);

@@ -1,0 +1,20 @@
+[package]
+name = "nova-recovery"
+description = "Diagnosi e riparazione di un disco con NOVA OS, da un altro ambiente"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-boot-slots = { path = "../nova-boot-slots" }
+nova-filesystem = { path = "../../storage/nova-filesystem" }
+nova-installer = { path = "../nova-installer" }
+nova-install-plan = { path = "../nova-install-plan" }
+nova-package = { path = "../../applications/nova-package" }
+nova-partition = { path = "../../storage/nova-partition" }
+nova-system-image = { path = "../nova-system-image" }
+
+[lints]
+workspace = true
