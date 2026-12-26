@@ -39,6 +39,10 @@ pub const BRIDGE: u16 = 9;
 pub const CABLE: u16 = 10;
 /// Indirizzo IPv6 del router. I primi 64 bit sono quelli della rete.
 pub const ROUTER_V6: Ipv6Addr = Ipv6Addr::new(0x2001, 0xdb8, 0, 1, 0, 0, 0, 1);
+/// Indirizzi che il router usa come se fosse un computer su Internet, con le stesse porte. Quando si collega o
+/// scrive di sua iniziativa usa invece quelli della rete locale.
+pub const PUBLIC: Ipv4Addr = Ipv4Addr::new(198, 51, 100, 1);
+pub const PUBLIC_V6: Ipv6Addr = Ipv6Addr::new(0x2001, 0xdb8, 0, 3, 0, 0, 0, 1);
 /// Indirizzo con cui il router si presenta ai computer sullo stesso cavo.
 const LOCAL_V6: Ipv6Addr = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
 const CARD: EthernetAddress = EthernetAddress([2, 0, 0, 0, 0, 1]);
@@ -139,6 +143,8 @@ impl Router {
                 (IpAddress::Ipv4(address), 24),
                 (IpAddress::Ipv6(LOCAL_V6), 64),
                 (IpAddress::Ipv6(ROUTER_V6), 64),
+                (IpAddress::Ipv4(PUBLIC), 32),
+                (IpAddress::Ipv6(PUBLIC_V6), 128),
             ] {
                 list.push(IpCidr::new(address, prefix)).unwrap();
             }
@@ -276,7 +282,8 @@ impl Router {
         let socket = self.sockets.get_mut::<udp::Socket<'_>>(self.message_echo);
         while let Ok((data, sender)) = socket.recv() {
             let data = data.to_vec();
-            socket.send_slice(&data, sender.endpoint).unwrap();
+            // Anche con lo stesso indirizzo a cui il messaggio era diretto.
+            socket.send_slice(&data, sender).unwrap();
         }
         let socket = self.sockets.get_mut::<udp::Socket<'_>>(self.message_cable);
         while let Ok((data, sender)) = socket.recv() {

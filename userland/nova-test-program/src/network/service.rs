@@ -4,7 +4,7 @@ use core::net::{Ipv4Addr, SocketAddr};
 use core::time::Duration;
 
 use nova_ethernet_driver::MANIFEST;
-use nova_net_client::{Error, Network, Stream};
+use nova_net_client::{Access, Error, Network, Stream};
 use nova_net_protocol::stream::{CAPACITY, LENGTH as MEMORY};
 use nova_net_protocol::{PROTOCOL, Refusal, encode_address, reply};
 use nova_rt::CallError;
@@ -213,7 +213,7 @@ fn fill(service: &Running, network: &Network) {
     let full = Some(Error::Refused(Refusal::Full));
     let other = Network(service.connect());
     // Un canale ottenuto da un altro client ha limiti propri.
-    let third = done(network.share(false));
+    let third = done(network.share(Access::ALL));
     let mut own: [Stream; PER_CLIENT] = core::array::from_fn(|_| open_when_possible(network));
     assert!(network.connect(ECHO, Some(TIMEOUT)).err() == full);
     let mut others: [Stream; TOTAL - PER_CLIENT] =
@@ -251,7 +251,7 @@ fn misbehave(service: &Running) {
         (0, &[][..]),
         (1, &[0]),
         (2, &[0; 5]),
-        (3, &[2]),
+        (3, &[4]),
         (9, &[1; 40]),
     ] {
         assert!(

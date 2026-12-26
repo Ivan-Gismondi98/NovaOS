@@ -1094,3 +1094,68 @@ fn malformed_packets_are_harmless() {
     // I pacchetti arrivano davvero ai protocolli.
     assert!(answers > ROUNDS * 20, "{answers} risposte");
 }
+
+#[test]
+fn local_devices_are_recognized() {
+    let is_local = |network: &Network, address: &str| {
+        let stack = &network.computers[0].stack;
+        stack.is_local(address.parse().unwrap())
+    };
+    // Queste risposte non dipendono dalla rete.
+    let check_fixed = |network: &Network| {
+        for address in [
+            "10.200.0.1",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.168.1.1",
+            "169.254.0.1",
+            "100.64.0.1",
+            "100.127.255.255",
+            "255.255.255.255",
+            "224.0.0.251",
+            "fd00::1",
+            "fe80::1",
+            "ff02::fb",
+            "::ffff:192.168.1.1",
+            "64:ff9b::192.168.1.1",
+            "64:ff9b:1::1",
+        ] {
+            assert!(is_local(network, address), "{address}");
+        }
+        for address in [
+            "127.0.0.1",
+            "::1",
+            "8.8.8.8",
+            "172.32.0.1",
+            "100.63.255.255",
+            "100.128.0.1",
+            "2001:4860::1",
+            "::ffff:8.8.8.8",
+            "64:ff9b::8.8.8.8",
+        ] {
+            assert!(!is_local(network, address), "{address}");
+        }
+    };
+    let mut network = Network::without_addresses(1);
+    check_fixed(&network);
+    // Una rete locale può avere anche indirizzi di Internet.
+    let neighbors = ["203.0.113.9", "203.0.113.255", "2001:db8:0:1::99"];
+    for address in neighbors {
+        assert!(!is_local(&network, address), "{address}");
+    }
+    let own = Ipv4Addr::new(203, 0, 113, 5);
+    network.router.inner.forced = Some(own);
+    network.router.inner.forced_router = Some(Ipv4Addr::new(203, 0, 113, 1));
+    network.run_until("indirizzi", |network| {
+        let stack = &network.computers[0].stack;
+        stack.configuration().is_some() && stack.addresses_v6().next().is_some()
+    });
+    check_fixed(&network);
+    for address in neighbors {
+        assert!(is_local(&network, address), "{address}");
+    }
+    let stack = &network.computers[0].stack;
+    let own_v6 = stack.addresses_v6().next().unwrap();
+    assert!(!stack.is_local(own.into()) && !stack.is_local(own_v6.into()));
+    assert!(!is_local(&network, "203.0.114.1"));
+}

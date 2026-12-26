@@ -53,6 +53,31 @@ pub mod reply {
     pub const BOUND: u32 = 9;
 }
 
+/// Che cosa può fare un programma oltre a collegarsi a Internet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Access {
+    /// Farsi raggiungere da altri computer.
+    pub can_listen: bool,
+    /// Raggiungere i dispositivi della rete locale. Senza, può soltanto rispondere a chi lo ha raggiunto.
+    pub has_local: bool,
+}
+
+impl Access {
+    pub const ALL: Self = Self {
+        can_listen: true,
+        has_local: true,
+    };
+
+    /// Ciò che è concesso da entrambi.
+    #[must_use]
+    pub fn and(self, other: Self) -> Self {
+        Self {
+            can_listen: self.can_listen && other.can_listen,
+            has_local: self.has_local && other.has_local,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request<'a> {
     /// Chiede la configurazione della rete.
@@ -60,8 +85,8 @@ pub enum Request<'a> {
     /// Inizia una connessione TCP, che è pronta solo quando lo dice il suo stato.
     Connect(SocketAddr),
     /// Chiede un canale da consegnare a un altro programma, che avrà connessioni e limiti propri.
-    /// `can_listen` indica se potrà farsi raggiungere da altri computer.
-    Share { can_listen: bool },
+    /// Non può ricevere più di ciò che ha chi lo chiede.
+    Share(Access),
     /// Accetta connessioni TCP a una porta; con zero la sceglie il servizio. L'indirizzo dice soltanto da chi:
     /// `::` da tutti, gli altri da chi usa lo stesso tipo di indirizzi.
     Listen(SocketAddr),
@@ -78,9 +103,10 @@ impl<'a> Request<'a> {
     pub fn decode(kind: u32, data: &'a [u8]) -> Option<Self> {
         match (kind, data) {
             (STATUS, []) => Some(Self::Status),
-            (SHARE, &[can_listen @ (0 | 1)]) => Some(Self::Share {
-                can_listen: can_listen == 1,
-            }),
+            (SHARE, &[bits @ 0..=3]) => Some(Self::Share(Access {
+                can_listen: bits & 1 != 0,
+                has_local: bits & 2 != 0,
+            })),
             (LISTEN, data) => decode_address(data).map(Self::Listen),
             (BIND, data) => decode_address(data).map(Self::Bind),
             (RESOLVE, data) if (1..=MAX_NAME).contains(&data.len()) => {
@@ -96,8 +122,8 @@ impl<'a> Request<'a> {
     pub fn encode(&self, buffer: &mut [u8; MAX_LENGTH]) -> (u32, usize) {
         match self {
             Self::Status => (STATUS, 0),
-            Self::Share { can_listen } => {
-                buffer[0] = u8::from(*can_listen);
+            Self::Share(access) => {
+                buffer[0] = u8::from(access.can_listen) | u8::from(access.has_local) << 1;
                 (SHARE, 1)
             }
             Self::Resolve(name) => {
@@ -330,8 +356,16 @@ mod tests {
         let address_v6 = SocketAddr::new(Ipv6Addr::LOCALHOST.into(), 0x1234);
         for request in [
             Request::Status,
-            Request::Share { can_listen: false },
-            Request::Share { can_listen: true },
+            Request::Share(Access::default()),
+            Request::Share(Access::ALL),
+            Request::Share(Access {
+                can_listen: true,
+                has_local: false,
+            }),
+            Request::Share(Access {
+                can_listen: false,
+                has_local: true,
+            }),
             Request::Connect(address),
             Request::Connect(address_v6),
             Request::Listen(address),
@@ -376,7 +410,7 @@ mod tests {
             assert_eq!(Request::decode(kind, &data[..length]), None);
         }
         assert_eq!(Request::decode(RESOLVE, &[0xff]), None);
-        assert_eq!(Request::decode(SHARE, &[2]), None);
+        assert_eq!(Request::decode(SHARE, &[4]), None);
 
         let all: [IpAddr; 17] = core::array::from_fn(|index| match index {
             0..8 => Ipv4Addr::new(10, 0, 0, index as u8).into(),

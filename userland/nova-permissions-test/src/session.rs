@@ -110,8 +110,10 @@ impl Session {
         let allowed = self.evaluate(application).allowed;
         let network = if allowed.contains(Resource::Listening) {
             "ingresso"
-        } else if allowed.contains(Resource::Network) {
+        } else if allowed.contains(Resource::LocalNetwork) {
             "rete"
+        } else if allowed.contains(Resource::Network) {
+            "internet"
         } else {
             "isolata"
         };
@@ -178,6 +180,7 @@ fn first(session: &Session, editor: &Application) {
         Resource::DocumentChanges,
         Resource::Network,
         Resource::Listening,
+        Resource::LocalNetwork,
         Resource::Screen,
     ]);
     let evaluation = session.evaluate(editor);
@@ -193,12 +196,19 @@ fn first(session: &Session, editor: &Application) {
         .choose(editor, Resource::Network, true, false)
         .unwrap();
     session.launch(editor, "lettura");
+    session
+        .choose(editor, Resource::LocalNetwork, true, false)
+        .unwrap();
+    session.launch(editor, "lettura");
     assert_eq!(fs::read(&letter).unwrap(), b"scritta dall'utente\n");
     session
         .choose(editor, Resource::DocumentChanges, true, false)
         .unwrap();
     session
         .choose(editor, Resource::Listening, true, false)
+        .unwrap();
+    session
+        .choose(editor, Resource::LocalNetwork, false, false)
         .unwrap();
     session.launch(editor, "modifica");
     assert_eq!(fs::read(&letter).unwrap(), CHANGED.as_bytes());
@@ -241,6 +251,7 @@ fn second(session: &Session, editor: &Application) {
         Resource::DocumentChanges,
         Resource::Network,
         Resource::Listening,
+        Resource::LocalNetwork,
     ]);
     assert_eq!(evaluation.ask, asked);
     assert_eq!(evaluation.denied, set(&[Resource::Screen]));

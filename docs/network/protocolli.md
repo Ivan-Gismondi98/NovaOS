@@ -36,6 +36,7 @@ Su Linux, con la rete di `network/nova-net-simulator` e un orologio simulato:
 
 - indirizzo ricevuto, rinnovato, scaduto e ripreso; indirizzi e router impossibili, anche IPv6;
 - 200.000 byte inviati e ricevuti uguali, anche perdendo un pacchetto su 13;
+- indirizzi della rete locale distinti da quelli di Internet e dal computer stesso;
 - connessioni in ingresso, anche con richieste ripetute o false, rifiutate, senza risposta, verso un computer che non esiste; porte già in uso; troppe connessioni;
 - confini dei messaggi UDP, e un destinatario assente che non ferma gli altri;
 - cavo ricollegato alla stessa rete, a un'altra o a una che non risponde;

@@ -333,6 +333,25 @@ impl Stack {
         }
     }
 
+    /// Vero se l'indirizzo appartiene, o può appartenere, a un dispositivo della rete locale: quella a cui il
+    /// computer è collegato e le altre che non fanno parte di Internet. Il computer stesso è escluso.
+    #[must_use]
+    pub fn is_local(&self, remote: IpAddr) -> bool {
+        // Alcune reti raggiungono così gli indirizzi IPv4.
+        if let IpAddr::V6(address) = remote
+            && let [0x64, 0xff9b, 0, 0, 0, 0, high, low] = address.segments()
+        {
+            let address = Ipv4Addr::from(u32::from(high) << 16 | u32::from(low));
+            return self.is_local(address.into());
+        }
+        let address = IpAddress::from(remote);
+        let own = self.interface.ip_addrs();
+        if remote.is_loopback() || own.iter().any(|own| own.address() == address) {
+            return false;
+        }
+        is_private(remote) || own.iter().any(|own| own.contains_addr(&address))
+    }
+
     /// Configurazione IPv4.
     #[must_use]
     pub fn configuration(&self) -> Option<&Configuration> {
@@ -787,6 +806,32 @@ fn endpoint(local: SocketAddr) -> IpListenEndpoint {
 /// Vero se chi ha indicato l'indirizzo locale `local` vuole comunicare anche con `remote`.
 fn is_accepted(local: IpAddr, remote: IpAddr) -> bool {
     local == Ipv6Addr::UNSPECIFIED || local.is_ipv4() == remote.is_ipv4()
+}
+
+/// Vero se l'indirizzo non appartiene a Internet, e quindi indica qualcosa di più vicino.
+fn is_private(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(address) => {
+            // La rete tra il router di casa e quello del fornitore, RFC 6598.
+            let is_shared = address.octets()[0] == 100 && address.octets()[1] & 0xc0 == 64;
+            is_shared
+                || address.is_private()
+                || address.is_link_local()
+                || address.is_broadcast()
+                || address.is_multicast()
+        }
+        IpAddr::V6(address) => {
+            // Traduzione verso IPv4 decisa dalla rete locale, RFC 8215.
+            let is_translated = address.segments()[..3] == [0x64, 0xff9b, 1];
+            is_translated
+                || address.is_unique_local()
+                || address.is_unicast_link_local()
+                || address.is_multicast()
+                || address
+                    .to_ipv4_mapped()
+                    .is_some_and(|address| is_private(address.into()))
+        }
+    }
 }
 
 /// Vero se l'indirizzo può appartenere a un solo computer.

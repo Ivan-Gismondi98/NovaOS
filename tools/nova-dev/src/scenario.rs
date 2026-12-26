@@ -693,6 +693,8 @@ pub(crate) const ALL: &[Scenario] = &[
         exit_code: KERNEL_SUCCESS,
         messages: &[
             "Applicazione isolata, documenti: nulla",
+            "Rete locale esclusa senza il permesso",
+            "Applicazione isolata, documenti: lettura",
             "Rete usata da un'applicazione con il permesso",
             "Applicazione isolata, documenti: lettura",
             "Connessioni in ingresso accettate con il permesso",

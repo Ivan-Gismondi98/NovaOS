@@ -16,7 +16,7 @@ use core::arch::naked_asm;
 use core::time::Duration;
 
 use network::{Client, Network, Problem};
-use nova_net_protocol::PROTOCOL;
+use nova_net_protocol::{Access, PROTOCOL};
 use nova_rt::heap::Heap;
 use nova_rt::ipc::Handle;
 use nova_service::{MAX_MESSAGE, Manager, Reply, Request, Resources, Service};
@@ -48,7 +48,7 @@ impl Service for Network {
 
     fn connect(&mut self, _: &str) -> Option<Client> {
         // Chi è collegato dal gestore può tutto: i limiti li decide chi consegna un canale ad altri.
-        Some(self.add_client(true))
+        Some(self.add_client(Access::ALL))
     }
 
     fn handle(

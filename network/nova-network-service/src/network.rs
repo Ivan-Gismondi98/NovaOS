@@ -7,7 +7,7 @@ use core::time::Duration;
 use nova_ethernet::{Broken, Link as Cable, MAX_PACKET};
 use nova_ethernet_port::{Interface, InterfaceError, Port};
 use nova_net_protocol::{
-    ADDRESS_LENGTH, Addresses, MAX_LENGTH, PROTOCOL, Refusal, Request as Question, Status,
+    ADDRESS_LENGTH, Access, Addresses, MAX_LENGTH, PROTOCOL, Refusal, Request as Question, Status,
     encode_address, reply,
 };
 use nova_net_stack::{
@@ -62,9 +62,8 @@ impl From<Broken> for Problem {
 #[derive(Debug)]
 pub(crate) struct Client {
     /// Mai riutilizzato.
-    number: u64,
-    /// Può farsi raggiungere da altri computer.
-    can_listen: bool,
+    pub(crate) number: u64,
+    pub(crate) access: Access,
 }
 
 /// Porta della scheda. I protocolli non prevedono errori: il primo si conserva e poi non passa più
@@ -339,10 +338,10 @@ impl Network {
         }
     }
 
-    pub(crate) fn add_client(&mut self, can_listen: bool) -> Client {
+    pub(crate) fn add_client(&mut self, access: Access) -> Client {
         let number = self.next_client;
         self.next_client += 1;
-        Client { number, can_listen }
+        Client { number, access }
     }
 
     /// Vero se il client può avere un'altra connessione o porta UDP.
@@ -442,9 +441,9 @@ impl Network {
                 }
                 Err(refusal) => refusal,
             },
-            Some(Question::Share { can_listen }) => {
+            Some(Question::Share(access)) => {
                 return Reply {
-                    share: Some(self.add_client(can_listen && client.can_listen)),
+                    share: Some(self.add_client(access.and(client.access))),
                     ..Reply::new(reply::SHARED)
                 };
             }
@@ -492,7 +491,7 @@ impl Network {
 
     /// Restituisce il canale da cui il programma riceverà le connessioni e la porta.
     fn listen(&mut self, client: &Client, local: SocketAddr) -> Result<(Channel, u16), Refusal> {
-        if !client.can_listen && !local.ip().is_loopback() {
+        if !client.access.can_listen && !local.ip().is_loopback() {
             return Err(Refusal::Denied);
         }
         let listeners = self.listeners.iter();
@@ -517,7 +516,7 @@ impl Network {
 
     /// Restituisce ciò che si consegna al programma e la porta.
     fn bind(&mut self, client: &Client, local: SocketAddr) -> Result<(Resources, u16), Refusal> {
-        let can_listen = client.can_listen || local.ip().is_loopback();
+        let can_listen = client.access.can_listen || local.ip().is_loopback();
         if local.port() != 0 && !can_listen {
             return Err(Refusal::Denied);
         }
@@ -531,7 +530,7 @@ impl Network {
             _ => Refusal::Address,
         })?;
         let port = self.stack.number(&inner);
-        let messages = Messages::new(client.number, inner, side, can_listen, &self.stack);
+        let messages = Messages::new(client, inner, side, can_listen, &self.stack);
         self.messages.push(messages);
         Ok((handles, port))
     }
@@ -542,6 +541,9 @@ impl Network {
         client: &Client,
         remote: SocketAddr,
     ) -> Result<(Resources, SocketAddr), Refusal> {
+        if !client.access.has_local && self.stack.is_local(remote.ip()) {
+            return Err(Refusal::Denied);
+        }
         if !self.has_room(client.number) {
             return Err(Refusal::Full);
         }
