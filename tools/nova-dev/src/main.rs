@@ -16,6 +16,7 @@ mod limine;
 mod linux;
 mod network;
 mod package;
+mod progress;
 mod qmp;
 mod repository;
 mod scenario;
@@ -62,6 +63,7 @@ fn main() -> ExitCode {
         Command::Key(path) => package::create_key(&path),
         Command::Package(options) => package::create(&options),
         Command::Repository(options) => repository::create(&options),
+        Command::Progress => progress::update(),
         Command::Respond(folder) => repository::respond(&folder),
     };
 

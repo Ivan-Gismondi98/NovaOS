@@ -85,6 +85,7 @@ Ultimo allineamento: REV19, 26 dicembre 2026. "DO" indica il Documento operativo
 | Suoni di sistema | 40 suoni ufficiali, NOVA Sound Manager, cinque profili e tappe S1-S6 | [0059](0059-suoni-di-sistema.md); REV18 |
 | Edizioni | NOVA OS Light, Pro e AI Integrated, da un solo codice; sostituiscono l'edizione unica della REV7. Questioni aperte da E-01 a E-06 | REV19, cap. 2.1 e 7 |
 | Prestazioni | NOVA Adaptive Performance Engine e gestione progressiva della memoria; i valori di RAM e disco sono obiettivi da misurare | REV19, cap. 2.1 |
+| Statistica di avanzamento | Chiesta da Il Señor il 26 dicembre 2026. Voci, pesi delle fasi e valore di metà per ciò che funziona solo in QEMU sono scelti per delega, da rivedere | [Avanzamento](../avanzamento.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
 ## Proposte

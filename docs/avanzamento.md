@@ -1,0 +1,268 @@
+# Avanzamento del lavoro
+
+L'elenco di ciò che serve per finire NOVA OS, fase per fase. Da qui `cargo nova progress` calcola la statistica del [README](../README.md#avanzamento), e `cargo nova check` fallisce se le due pagine non coincidono.
+
+**Finito** significa utilizzabile su un computer vero. Le voci vengono dalle attività della specifica REV19: Documento operativo, cap. 6; REV15, REV16, REV17 e REV18; Allegato A. L'elenco e i pesi sono una lettura del progetto, non una misura del tempo: si correggono quando il lavoro si precisa.
+
+## Regole
+
+| Inizio della voce | Significato | Vale |
+|---|---|---:|
+| `da fare` | Manca, è incompleta, oppure è provata solo su Linux | 0 |
+| `QEMU`, con uno scenario | Funziona in NOVA OS in QEMU, e lo verifica lo scenario indicato | Metà |
+| `completa`, con un documento | Verificata su un computer fisico. Per gli strumenti di sviluppo basta il computer su cui si usano | Intera |
+
+- Il peso di una fase indica quanto conta nel totale: 1 preparazione, 2-3 componente circoscritto, 4 componente grande o che dipende dall'hardware, 6-8 le parti più lunghe.
+- Decisioni, progetti e mockup non sono voci: conta ciò che funziona.
+- Una voce realizzata in parte resta `da fare`, oppure si divide in due.
+- Se si scopre un lavoro mancante si aggiunge una voce, anche se la percentuale scende.
+- Lo stato di una fase lo decide il responsabile del progetto. Una fase conclusa può avere voci rinviate.
+
+Dopo una modifica: `cargo nova progress`. Se due rami modificano la statistica, si uniscono le voci di questa pagina e si ripete il comando.
+
+## Fase 0: Fondazioni e ambiente di sviluppo
+
+Peso 1, conclusa.
+
+- completa, `docs/development/strumenti.md`: strumenti installati e verificati su un computer Windows con WSL2
+- completa, `docs/development/build-e-test.md`: toolchain fissata, comandi di build, test e avvio della macchina virtuale
+- completa, `docs/development/ambiente-windows-wsl.md`: guida e controllo dei prerequisiti
+- completa, `CONTRIBUTING.md`: controlli automatici eseguiti in locale prima di ogni unione
+- da fare: preparazione di un computer nuovo da zero seguendo la guida
+- da fare: debug del kernel con GDB
+
+## Fase 1: Primo avvio UEFI in QEMU
+
+Peso 1, conclusa.
+
+- QEMU, `uefi`: programma UEFI in Rust avviato dal firmware
+- QEMU, `avvio`: immagine avviabile creata e controllata senza interventi manuali
+
+## Fase 2: Protocollo di avvio e HAL
+
+Peso 1, conclusa.
+
+- QEMU, `dati`: dati di avvio con versione, controllati dal kernel, e logo sullo schermo
+- QEMU, `interruzione`: gestione delle eccezioni e messaggi di errore
+- da fare: NOVA Boot Manager al posto di Limine
+
+## Fase 3: Memoria
+
+Peso 2, conclusa.
+
+- QEMU, `memoria`: allocatori di pagine e indirizzi, heap del kernel
+- QEMU, `mappa-dati`: codice non modificabile e dati non eseguibili
+- QEMU, `utente`: separazione tra kernel e programmi
+- QEMU, `processo`: memoria propria di ogni programma
+- da fare: pagine assegnate al primo uso e copia in scrittura
+- da fare: swap facoltativo e configurabile
+
+## Fase 4: Processori, interrupt e timer
+
+Peso 2, conclusa.
+
+- QEMU, `tempo`: interrupt, orologio, timer e lavoro rinviato
+- QEMU, `processori`: più processori coordinati
+- QEMU, `difese`: difese da Meltdown, Spectre e attacchi simili
+- QEMU, `spegnimento`: spegnimento del computer
+- da fare: topologia, NUMA e core di tipo diverso
+- da fare: sospensione e risparmio energetico
+
+## Fase 5: Thread, processi e scheduler
+
+Peso 2, conclusa.
+
+- QEMU, `thread`: thread, attese e divisione del tempo tra cinque classi
+- QEMU, `isolamento`: programmi separati, anche ostili
+- QEMU, `thread-programmi`: più thread nello stesso programma
+- QEMU, `quote`: limiti di memoria, thread e tempo
+- da fare: istruzioni AVX nei programmi
+- da fare: profili di sistema, per esempio Efficiency e Gaming
+
+## Fase 6: Comunicazione e servizi isolati
+
+Peso 2, conclusa.
+
+- QEMU, `messaggi`: messaggi, eventi, risorse trasferite e revocate
+- QEMU, `condivisa`: memoria condivisa
+- QEMU, `servizi`: servizi controllati, riavviati e avviati su richiesta
+
+## Fase 7: Driver e dispositivi virtuali
+
+Peso 4, conclusa.
+
+- QEMU, `driver`: driver isolati, scelti e riavviati da un gestore
+- QEMU, `iommu`: isolamento della memoria dei dispositivi con Intel VT-d
+- QEMU, `disco`: disco virtuale
+- QEMU, `disco-nvme`: dischi NVMe
+- QEMU, `usb`: tastiere, mouse e tavolette USB, collegati e tolti a computer acceso
+- da fare: isolamento della memoria con AMD-Vi
+- da fare: concentratori, dischi e altri dispositivi USB
+- da fare: dischi SATA
+- da fare: altri dispositivi collegati e tolti a computer acceso
+- da fare: matrice di compatibilità con computer fisici
+
+## Fase 8: Archiviazione, filesystem e libreria standard
+
+Peso 3, conclusa.
+
+- QEMU, `file`: filesystem ext4 e servizio dei file con permessi
+- QEMU, `volumi`: gestore dei volumi
+- QEMU, `std`: libreria standard di Rust e primo programma di terze parti
+- da fare: cifratura del disco
+- da fare: modifica delle partizioni e riparazione di un filesystem danneggiato
+
+## Fase 9: Servizi di base, identità e sicurezza
+
+Peso 3, conclusa.
+
+- QEMU, `sistema`: avvio dal disco, servizi con dipendenze e registro delle operazioni
+- QEMU, `identita`: utenti, password e sessioni
+- QEMU, `permessi`: applicazioni isolate, permessi e segreti
+- da fare: finestra che chiede i permessi all'utente
+- da fare: avvio protetto con Secure Boot
+
+## Fase 10: Rete
+
+Peso 4, conclusa.
+
+- QEMU, `rete`: scheda Ethernet virtuale, TCP e indirizzo automatico
+- QEMU, `permessi`: UDP, IPv6 e nomi DNS
+- QEMU, `permessi`: rete, rete locale e connessioni in ingresso solo con il permesso
+- da fare: schede di rete fisiche
+- da fare: Wi-Fi con WPA2 e WPA3
+- da fare: Bluetooth
+- da fare: VPN
+- da fare: firewall con regole e profili di rete
+- da fare: nomi DNS cifrati e altre protezioni della riservatezza
+- da fare: Network Performance Engine
+
+## Fase 11: Audio
+
+Peso 2, conclusa.
+
+- QEMU, `audio`: riproduzione, registrazione, volumi ed effetti di più programmi
+- QEMU, `permessi`: microfono solo con il permesso, suoni di sistema riprodotti su richiesta
+- QEMU, `identita`: preferenze dei suoni di ogni utente
+- da fare: schede audio fisiche, con ritardo misurato
+- da fare: scelta del dispositivo e collegamento a computer acceso
+- da fare: audio Bluetooth
+- da fare: suoni di sistema collegati agli eventi
+
+## Fase 12: Schermo, finestre e input
+
+Peso 4, conclusa.
+
+- QEMU, `schermo`: scheda grafica virtuale
+- QEMU, `finestre`: servizio grafico con finestre isolate
+- QEMU, `interazione`: finestre usate con mouse, tastiera e tocco
+- QEMU, `riservatezza`: permessi per schermo e appunti, ripresa dopo un guasto
+- QEMU, `due-schermi`: più schermi e ingrandimenti
+- da fare: prima scheda grafica fisica con accelerazione
+- da fare: tastiere, mouse, touchpad e schermi tattili fisici
+
+## Fase 13: Desktop e applicazioni native
+
+Peso 8, in corso.
+
+- QEMU, `componenti`: componenti delle applicazioni nei tre temi
+- da fare: preferenze comuni, tema e trasparenza delle finestre
+- da fare: barra, dock e launcher
+- da fare: notifiche e Controlli rapidi
+- da fare: desktop virtuali e animazioni
+- da fare: schermata di accesso e blocco dello schermo
+- da fare: RustySettings, con audio, schermi, energia, account e accessibilità
+- da fare: RustyFiles
+- da fare: RustyTerminal
+- da fare: RustyMonitor e RustySecurity
+- da fare: profili dei gesti salvati ed Edit Mode
+- da fare: lettore schermo e verifica dell'accessibilità
+- da fare: NOVA Adaptive Performance Engine e gestione progressiva della memoria
+
+## Fase 14: Pacchetti, applicazioni e aggiornamenti
+
+Peso 3, conclusa.
+
+- QEMU, `pacchetti`: applicazioni firmate installate, aggiornate e rimosse
+- QEMU, `archivio`: applicazioni e aggiornamenti dalla rete
+- QEMU, `aggiornamento`: nuova versione del sistema firmata, con avvio di prova
+- QEMU, `versione-errata`: ritorno automatico alla versione precedente
+- da fare: RustyStore
+- da fare: ricerca e scaricamento delle nuove versioni del sistema
+- da fare: SDK per sviluppatori esterni
+- da fare: edizioni Light e Pro
+
+## Fase 14B: Compatibilità con Linux
+
+Peso 3, conclusa.
+
+- QEMU, `linux`: programmi statici da riga di comando
+- QEMU, `linux-dinamico`: librerie dinamiche
+- QEMU, `linux-rete`: rete
+- QEMU, `linux-strumenti`: strumenti come `git` e `python`
+- QEMU, `linux-pacchetti`: programmi Linux installati come applicazioni
+- da fare: programmi interattivi nel terminale
+- da fare: programmi con finestre
+- da fare: audio e periferiche
+
+## Fase 15: Installazione, riparazione e copie di sicurezza
+
+Peso 3, in corso.
+
+- QEMU, `supporto`: installazione da un supporto avviabile su un disco vuoto
+- QEMU, `installazione`: installazione accanto a un altro sistema
+- QEMU, `recupero`: riparazione di un disco che non si avvia
+- da fare: programma grafico di installazione e riparazione
+- da fare: chiavetta USB avviabile con sistema Live
+- da fare: programma delle copie di sicurezza, con dischi esterni
+- da fare: installazione provata su computer fisici
+
+## Fase 16: Browser e gestore delle password
+
+Peso 8, in corso.
+
+- da fare: Servo funzionante su NOVA OS
+- da fare: interfaccia di NOVA Browser
+- da fare: schede isolate e permessi per sito
+- da fare: Web Shield
+- da fare: siti reali provati
+- da fare: archivio cifrato di RustyVault, con revisione esperta
+- da fare: interfaccia di RustyVault e uso nel browser
+- da fare: copia cifrata e chiave di recupero di RustyVault
+
+## Fase 17: AI facoltativa
+
+Peso 6, non iniziata.
+
+- da fare: NOVA Intelligence Core e Context Engine
+- da fare: AI locale
+- da fare: assistente
+- da fare: consigli su risorse e sicurezza
+- da fare: permessi e riservatezza dell'AI
+- da fare: automazioni
+- da fare: AI nel cloud, facoltativa
+- da fare: strumenti per sviluppatori
+- da fare: edizione AI Integrated
+
+## Fase 18: ARM64
+
+Peso 4, non iniziata.
+
+- da fare: avvio e HAL
+- da fare: memoria, interrupt e più processori
+- da fare: driver
+- da fare: sistema completo in emulazione
+- da fare: prove su dispositivi fisici
+
+## Fase 19: Qualità, sicurezza, distribuzione e supporto
+
+Peso 6, non iniziata.
+
+- da fare: sistema completo avviato su un primo computer fisico
+- da fare: prove su più computer fisici ed elenco pubblico dei modelli
+- da fare: prove sistematiche con dati casuali su formati, messaggi e driver
+- da fare: controllo automatico delle dipendenze e revisione di sicurezza esterna
+- da fare: prestazioni, energia e accessibilità misurate
+- da fare: versioni firmate e riproducibili
+- da fare: licenza e canale per le vulnerabilità
+- da fare: distribuzione pubblica, documentazione per l'utente e supporto

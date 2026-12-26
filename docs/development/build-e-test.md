@@ -83,6 +83,7 @@ Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del 
 | `cargo nova run` | Crea l'immagine del kernel, la avvia in QEMU e controlla il risultato |
 | `cargo nova scenarios` | Esegue tutti gli scenari di prova, in parallelo, senza usare più processori virtuali di quelli reali |
 | `cargo nova vm` | Verifica che QEMU avvii il solo firmware UEFI |
+| `cargo nova progress` | Ricalcola la statistica del README dalle voci di [Avanzamento](../avanzamento.md) |
 | `cargo nova help` | Mostra comandi e opzioni |
 
 Prima di aprire una pull request è sufficiente `cargo nova check`. Per correggere la formattazione: `cargo fmt --all`.
