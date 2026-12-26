@@ -48,7 +48,6 @@ nova-rt = { path = "../nova-rt" }
 nova-audio-client = { path = "../../audio/nova-audio-client" }
 nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
 nova-audio-service = { path = "../../audio/nova-audio-service" }
-nova-service = { path = "../../services/nova-service" }
 nova-block = { path = "../../drivers/nova-block" }
 nova-block-client = { path = "../../drivers/nova-block-client" }
 nova-disk-driver = { path = "../../drivers/nova-disk-driver" }
