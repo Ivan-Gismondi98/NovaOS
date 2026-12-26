@@ -2,7 +2,7 @@
 
 I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requisiti sono nella REV18, le scelte nella decisione [0059](../decisions/0059-suoni-di-sistema.md).
 
-**Hanno un suono i 7 eventi che il sistema conosce già; gli altri 33 aspettano le funzioni a cui appartengono.** Ogni utente ha le proprie preferenze, che per ora può cambiare solo un programma: la pagina delle Impostazioni arriva con la Fase 13.
+**Hanno un suono gli 8 eventi che il sistema conosce già; gli altri 32 aspettano le funzioni a cui appartengono.** Ogni utente ha le proprie preferenze, che per ora può cambiare solo un programma: la pagina delle Impostazioni arriva con la Fase 13.
 
 | Percorso | Contenuto |
 |---|---|
@@ -58,6 +58,7 @@ Li segnala il programma iniziale, `services/nova-system`.
 | Evento | Quando |
 |---|---|
 | `alimentazione.avvio` | Il sistema è partito |
+| `aggiornamenti.completato` | Una nuova versione del sistema ha superato la prova: prende il posto del suono di avvio |
 | `alimentazione.spegnimento` | Il sistema sta per chiudersi, dopo aver salvato il registro delle operazioni |
 | `sessione.accesso`, `sessione.uscita` | Un utente entra o esce |
 | `rete.persa`, `rete.ripristinata` | Il cavo di rete viene scollegato o ricollegato |
@@ -136,5 +137,5 @@ Non ancora provato: l'ascolto su un computer vero.
 | S2 | Regole: profili, preferenze, lettura dei file, limiti alle ripetizioni | Realizzata |
 | S3 | Servizio e interfaccia per i programmi | Realizzata |
 | S4 | Preferenze salvate, anteprima, suoni sostitutivi, applicazioni | Realizzata |
-| S5 | I 7 eventi già presenti nel sistema | Realizzata |
+| S5 | I 7 eventi già presenti nel sistema, poi un aggiornamento completato | Realizzata |
 | S6 | Pagina nelle Impostazioni | Fase 13 |

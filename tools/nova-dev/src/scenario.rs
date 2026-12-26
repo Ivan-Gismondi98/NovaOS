@@ -1363,6 +1363,7 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "Versione del sistema: 1.1.0, in prova",
             "Versione confermata",
+            "Suono aggiornamenti.completato: Unavailable",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

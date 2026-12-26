@@ -33,7 +33,7 @@ pub enum Problem {
     /// Nessuna scheda all'avvio.
     NoCard,
     /// Il kernel ha rifiutato una richiesta.
-    Call(#[expect(dead_code, reason = "compare nel registro")] CallError),
+    Call(CallError),
 }
 
 impl From<CallError> for Problem {
