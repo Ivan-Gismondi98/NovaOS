@@ -186,7 +186,7 @@ Le stesse opzioni valgono per `cargo nova run` e `cargo nova scenarios`. In alte
 Il workflow `.github/workflows/ci.yml` si esegue su Ubuntu 24.04 a ogni pull request e a ogni modifica di `main`, con due lavori:
 
 - formattazione, clippy e test, con un sostituto di QEMU;
-- avvio reale di tutti gli scenari con `cargo nova scenarios`, seguito dalla controprova con un'immagine vuota, che deve fallire.
+- avvio reale di tutti gli scenari con `cargo nova scenarios --timeout 120`, perché queste macchine a volte sono molto più lente, seguito dalla controprova con un'immagine vuota, che deve fallire.
 
 ## Aggiornare la toolchain
 

@@ -50,7 +50,8 @@ jobs:
       - name: Installa la toolchain di rust-toolchain.toml
         run: rustup toolchain install
       - name: Esegue tutti gli scenari
-        run: cargo nova scenarios
+        # Il limite serve solo a scoprire i blocchi: queste macchine a volte sono tre volte più lente.
+        run: cargo nova scenarios --timeout 120
       # Controprova: senza loader e kernel il comando deve fallire.
       - name: Rifiuta un'immagine vuota
         run: |
