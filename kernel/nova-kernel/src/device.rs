@@ -49,7 +49,7 @@ pub(crate) struct Device {
     pub(crate) function: Function,
     /// Diverso per ogni dispositivo, mai zero.
     identifier: u16,
-    /// Assente se il dispositivo non si può ripristinare da solo.
+    /// Assente se il dispositivo non si può ripristinare senza toccare gli altri.
     saved: Option<SavedConfiguration>,
     in_use: AtomicBool,
     /// Vero se il dispositivo si trova nello stato iniziale.
@@ -131,10 +131,15 @@ pub(crate) fn init(area: Option<PciConfiguration>, screen: Option<Framebuffer>) 
         })
         .collect();
     let configuration_area = area.base..area.base + ((u64::from(area.last_bus) + 1) << 20);
+    let saved: Vec<_> = functions
+        .iter()
+        .map(|function| SavedConfiguration::read(&mut configuration, function.address, &functions))
+        .collect();
     let list = functions
         .into_iter()
+        .zip(saved)
         .zip(1..)
-        .map(|(mut function, identifier)| {
+        .map(|((mut function, saved), identifier)| {
             println!(
                 "  {} {:04x}:{:04x} classe {:02x}.{:02x}",
                 function.address,
@@ -173,7 +178,7 @@ pub(crate) fn init(area: Option<PciConfiguration>, screen: Option<Framebuffer>) 
             Arc::new(Device {
                 screen: Lock::new(screen),
                 identifier,
-                saved: SavedConfiguration::read(&mut configuration, function.address),
+                saved,
                 function,
                 in_use: AtomicBool::new(false),
                 clean: AtomicBool::new(false),
@@ -301,6 +306,7 @@ impl Device {
     /// Riporta il dispositivo allo stato iniziale, interrompendo anche i trasferimenti in corso.
     /// Falso se non è possibile.
     fn reset(&self) -> bool {
+        const START: Duration = Duration::from_millis(2);
         const SETTLE: Duration = Duration::from_millis(100);
         const ATTEMPTS: usize = 10;
         let Some(saved) = &self.saved else {
@@ -316,6 +322,8 @@ impl Device {
             pause(Duration::from_millis(1));
         }
         with_configuration(|configuration| saved.start_reset(configuration, address));
+        pause(START);
+        with_configuration(|configuration| saved.finish_reset(configuration));
         for _ in 0..ATTEMPTS {
             pause(SETTLE);
             if with_configuration(|configuration| saved.restore(configuration, address)) {

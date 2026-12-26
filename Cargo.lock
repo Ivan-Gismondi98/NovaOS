@@ -651,6 +651,13 @@ name = "nova-hal"
 version = "0.0.0"
 
 [[package]]
+name = "nova-hid"
+version = "0.0.0"
+dependencies = [
+ "nova-input",
+]
+
+[[package]]
 name = "nova-identity"
 version = "0.0.0"
 dependencies = [
@@ -709,8 +716,18 @@ dependencies = [
  "nova-driver-manifest",
  "nova-evdev",
  "nova-input",
+ "nova-input-server",
  "nova-rt",
  "nova-virtio",
+]
+
+[[package]]
+name = "nova-input-server"
+version = "0.0.0"
+dependencies = [
+ "nova-driver",
+ "nova-input",
+ "nova-rt",
 ]
 
 [[package]]
@@ -1304,6 +1321,7 @@ dependencies = [
  "nova-supervision",
  "nova-system-sounds-client",
  "nova-update-client",
+ "nova-usb-driver",
  "nova-volumes",
 ]
 
@@ -1364,6 +1382,7 @@ dependencies = [
  "nova-sound-driver",
  "nova-sound-port",
  "nova-supervision",
+ "nova-usb-driver",
  "nova-vfs",
  "nova-virtio",
  "nova-volumes",
@@ -1411,6 +1430,25 @@ dependencies = [
  "nova-service",
  "nova-system-image",
  "nova-update-protocol",
+]
+
+[[package]]
+name = "nova-usb"
+version = "0.0.0"
+
+[[package]]
+name = "nova-usb-driver"
+version = "0.0.0"
+dependencies = [
+ "nova-driver",
+ "nova-driver-manifest",
+ "nova-hid",
+ "nova-input",
+ "nova-input-server",
+ "nova-registers",
+ "nova-rt",
+ "nova-usb",
+ "nova-xhci",
 ]
 
 [[package]]
@@ -1462,6 +1500,14 @@ dependencies = [
  "nova-permissions",
  "nova-rt",
  "nova-supervision",
+]
+
+[[package]]
+name = "nova-xhci"
+version = "0.0.0"
+dependencies = [
+ "nova-registers",
+ "nova-usb",
 ]
 
 [[package]]

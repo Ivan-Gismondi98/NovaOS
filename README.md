@@ -18,7 +18,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 | QEMU | Il firmware OVMF avvia, tramite Limine, un kernel minimo |
 | Kernel | Gestisce eccezioni, memoria, interrupt, timer e più processori; esegue thread e programmi isolati, anche con più thread, che si scambiano messaggi. Dopo l'avvio affida tutto al [programma iniziale](docs/services/avvio-del-sistema.md) |
 | Grafica | Logo, tre temi e icone approvati. Un [servizio isolato](docs/display/finestre.md) mostra finestre vere su uno o più schermi virtuali, con mouse, tastiera e tocco |
-| Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo generatore di numeri casuali, disco, scheda di rete, scheda audio, scheda grafica, tastiera, mouse e schermo tattile virtuali. Le applicazioni riproducono suoni e, con il permesso, usano rete e microfono. Nessun hardware fisico |
+| Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo generatore di numeri casuali, disco, scheda di rete, scheda audio, scheda grafica, tastiera, mouse e schermo tattile virtuali. [Tastiere, mouse e tavolette USB](docs/drivers/usb.md) simulati da QEMU funzionano con le finestre e si possono collegare e togliere a sistema acceso. Le applicazioni riproducono suoni e, con il permesso, usano rete e microfono. Nessun hardware fisico |
 | File | Servizio isolato su partizioni ext4, con permessi per cartella |
 | Programmi | La libreria standard di Rust funziona con file, thread, processi e rete. Primo programma di terze parti: `hexyl`. All'avvio ne parte uno solo, letto dal disco |
 | Applicazioni | [Pacchetti firmati](docs/apps/pacchetti.md), installati e avviati con i soli permessi concessi, anche per programmi di Linux |
@@ -91,6 +91,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Schede di rete](docs/drivers/schede-di-rete.md) | Scambio di pacchetti e driver della scheda virtuale |
 | [Schede audio](docs/drivers/schede-audio.md) | Riproduzione, registrazione e driver della scheda virtuale |
 | [Tastiere, mouse e schermi tattili](docs/drivers/input.md) | Eventi, istanti e driver dei dispositivi virtuali |
+| [USB](docs/drivers/usb.md) | Tastiere, mouse e tavolette USB, collegati anche a sistema acceso |
 | [Schermi](docs/drivers/schermi.md) | Immagini, puntatore e driver della scheda grafica virtuale |
 | [Servizio audio](docs/audio/servizio-audio.md) | Suoni di più programmi, volumi e microfono |
 | [Suoni di sistema](docs/audio/suoni-di-sistema.md) | I 40 suoni ufficiali; profilo, volume e suoni sostitutivi di ogni utente; nessun evento ancora collegato |

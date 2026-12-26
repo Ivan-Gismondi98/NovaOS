@@ -112,6 +112,11 @@ pub trait Driver: Sized {
     /// allora la prossima attesa finisce subito.
     fn signaled(&mut self, _event: usize) {}
 
+    /// Istante in cui serve [`Self::update`] anche se nel frattempo non accade nulla.
+    fn deadline(&self) -> Option<Duration> {
+        None
+    }
+
     /// Dopo ogni attesa, qualunque ne sia il motivo, esegue il lavoro indipendente dalle richieste.
     /// Non deve durare a lungo, perché le richieste attendono.
     fn update(&mut self) -> Result<(), Error> {
@@ -160,9 +165,16 @@ fn serve<D: Driver>(manager: &Channel) -> Result<(), Error> {
             handles[count] = handle;
             count += 1;
         }
-        let ready = wait(&handles[..count], None)?;
-        if let Some(event) = ready.checked_sub(events) {
-            driver.signaled(event);
+        let deadline = driver.deadline();
+        let timeout = deadline.map(|deadline| deadline.saturating_sub(nova_rt::now()));
+        match wait(&handles[..count], timeout) {
+            Ok(ready) => {
+                if let Some(event) = ready.checked_sub(events) {
+                    driver.signaled(event);
+                }
+            }
+            Err(CallError::TimedOut) => {}
+            Err(error) => return Err(error.into()),
         }
         driver.update()?;
 

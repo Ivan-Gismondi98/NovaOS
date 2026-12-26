@@ -54,6 +54,8 @@ pub(crate) enum Devices {
     Screens,
     /// Tastiera, mouse, tavoletta e schermo tattile, usati da questo programma.
     Inputs,
+    /// Un controller USB, con tastiera e mouse, usati da questo programma.
+    Usb,
     /// Una scheda grafica senza un driver proprio, con lo schermo preparato dal firmware.
     FirmwareScreen,
     /// Un disco con una partizione ext4, anch'esso controllato.
@@ -72,6 +74,8 @@ pub(crate) enum Devices {
     Windows,
     /// Come [`Self::Windows`], con tastiera, mouse e schermo tattile.
     Interaction,
+    /// Come [`Self::Interaction`], ma tastiera e mouse sono USB e lo schermo tattile manca.
+    UsbInteraction,
     /// Come [`Self::Interaction`], con una finestra di cui si misurano i tempi.
     Timing,
     /// Come [`Self::Interaction`], con un'applicazione fatta di componenti.
@@ -136,6 +140,7 @@ impl Devices {
             Self::System
                 | Self::Windows
                 | Self::Interaction
+                | Self::UsbInteraction
                 | Self::Timing
                 | Self::Components
                 | Self::Sharing { .. }
@@ -958,6 +963,28 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "usb",
+        description: "tastiera e mouse USB, collegati e tolti a macchina accesa",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Usb,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Tastiera USB provata",
+            "Mouse USB provato",
+            "Mouse USB tolto",
+            "Tavoletta USB provata",
+            "concentratore non supportato",
+            "Tastiera USB ricollegata",
+            "Driver USB sostituito",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "schermo-avvio",
         description: "immagini sullo schermo lasciato dal firmware, senza un driver della scheda",
         program: Program::Kernel,
@@ -1575,6 +1602,25 @@ pub(crate) const ALL: &[Scenario] = &[
         exit_code: KERNEL_SUCCESS,
         messages: &[
             "Dispositivi di input pronti: 3",
+            "Finestre pronte",
+            "Testo: chiusa",
+            "Interazione provata",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "interazione-usb",
+        description: "finestre usate con tastiera e mouse USB",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::UsbInteraction,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "0627:0001, tastiera",
             "Finestre pronte",
             "Testo: chiusa",
             "Interazione provata",
