@@ -729,7 +729,7 @@ impl<'a> Setup<'a> {
 
     fn try_start(self) -> Option<Arc<Process>> {
         let program = nova_elf::Program::parse(self.file).ok()?;
-        let image = process::load(&program, 0, Budget::new(self.pages)).ok()?;
+        let image = process::load(&program, 0, false, Budget::new(self.pages)).ok()?;
         let launch = Launch {
             arguments: [self.behavior as u64, self.argument],
             capability: self.capability,

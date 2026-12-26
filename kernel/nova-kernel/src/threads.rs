@@ -9,7 +9,7 @@ use alloc::sync::Arc;
 use core::mem;
 use core::ptr;
 
-use nova_hal::{Access, Context, Guard, Lock, MAX_PROCESSORS, VectorState};
+use nova_hal::{Access, Context, Guard, Lock, MAX_PROCESSORS, Redirection, VectorState};
 use nova_scheduler::{Affinity, Class, Leave, Limits, Scheduler, ThreadId};
 
 use crate::memory::{self, MemoryError, Pages};
@@ -35,6 +35,8 @@ struct Threads {
     programs: [*const Arc<Process>; MAX_THREADS],
     /// Indirizzo dei dati del programma propri di ogni thread.
     pointers: [u64; MAX_THREADS],
+    /// Destinazione delle istruzioni `syscall` di ogni thread.
+    redirections: [Option<Redirection>; MAX_THREADS],
     /// Numero del processo in esecuzione in ogni thread.
     owners: [u64; MAX_THREADS],
     /// Registri vettoriali del programma di ogni thread, quando non è in esecuzione.
@@ -61,6 +63,7 @@ static THREADS: Lock<Threads> = Lock::new(Threads {
     returns: [Context::EMPTY; MAX_THREADS],
     programs: [ptr::null(); MAX_THREADS],
     pointers: [0; MAX_THREADS],
+    redirections: [None; MAX_THREADS],
     owners: [0; MAX_THREADS],
     vectors: [VectorState::INITIAL; MAX_THREADS],
     active: [0; MAX_PROCESSORS],
@@ -312,6 +315,7 @@ pub(crate) unsafe fn run_program(
     threads.programs[id.slot()] = process;
     threads.owners[id.slot()] = process.id();
     threads.pointers[id.slot()] = 0;
+    threads.redirections[id.slot()] = None;
     // Nei registri ci sono ancora i dati dell'ultimo programma eseguito da questo processore.
     threads.vectors[id.slot()] = VectorState::INITIAL;
     threads.vectors[id.slot()].restore();
@@ -355,6 +359,17 @@ pub(crate) fn set_pointer(address: u64) {
     let mut threads = THREADS.lock();
     threads.pointers[id.slot()] = address;
     nova_hal::set_thread_pointer(address);
+}
+
+/// Cambia la destinazione delle istruzioni `syscall` del thread corrente.
+pub(crate) fn set_redirection(redirection: Option<Redirection>) {
+    let id = current();
+    THREADS.lock().redirections[id.slot()] = redirection;
+}
+
+pub(crate) fn redirection() -> Option<Redirection> {
+    let id = current();
+    THREADS.lock().redirections[id.slot()]
 }
 
 /// Esegue un'operazione sul processo del programma in corso nel thread corrente.
