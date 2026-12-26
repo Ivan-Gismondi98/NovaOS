@@ -166,3 +166,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0034](0034-protocolli-di-rete.md) | Libreria per i protocolli di rete | Approvata per delega, da rivedere |
 | [0035](0035-collocazione-della-rete.md) | Collocazione dei protocolli di rete | Approvata per delega, da rivedere |
 | [0036](0036-permesso-di-rete.md) | Permesso di rete | Approvata per delega, da rivedere |
+| [0037](0037-rete-nella-libreria-standard.md) | Rete nella libreria standard di Rust | Approvata per delega, da rivedere |

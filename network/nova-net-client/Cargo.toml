@@ -11,7 +11,16 @@ publish.workspace = true
 test = false
 bench = false
 
+[features]
+# Usata solo per compilare la libreria standard di Rust, che contiene questo crate.
+rustc-dep-of-std = [
+    "dep:core",
+    "nova-net-protocol/rustc-dep-of-std",
+    "nova-rt/rustc-dep-of-std",
+]
+
 [dependencies]
+core = { version = "1.0.0", optional = true, package = "rustc-std-workspace-core" }
 nova-net-protocol = { path = "../nova-net-protocol" }
 nova-rt = { path = "../../userland/nova-rt" }
 
