@@ -6,7 +6,7 @@ Stai lavorando a NOVA OS, un sistema operativo desktop originale, progettato pri
 
 La specifica tecnica completa e vincolante del progetto è:
 
-`NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV14.md`
+`NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV15.md`
 
 ## 2. Regola fondamentale
 
@@ -107,6 +107,7 @@ Questa parte integra le istruzioni qui sopra senza sostituirle. "DO" indica il "
 | Build, test e avvio VM | [`docs/development/build-e-test.md`](docs/development/build-e-test.md) |
 | Ambiente e strumenti | [`ambiente-windows-wsl.md`](docs/development/ambiente-windows-wsl.md), [`strumenti.md`](docs/development/strumenti.md) |
 | Interfaccia, temi e marchio | REV8 e REV14; [`docs/design/README.md`](docs/design/README.md) |
+| Applicazioni: linguaggio e nomi | REV15 |
 | Sicurezza del repository | [`SECURITY.md`](SECURITY.md) |
 | Branch, commit, revisione | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 

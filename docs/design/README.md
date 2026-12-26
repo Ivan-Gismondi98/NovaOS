@@ -20,4 +20,4 @@ Direzione visiva, Design System e marchio di NOVA OS. **Stato: logo, temi, icone
 | [`wallpapers/`](wallpapers/README.md) | Sfondi provvisori |
 | [`mockups/`](mockups/README.md) | Studi statici e confronto con i riferimenti |
 
-Le immagini definiscono la direzione artistica. In caso di conflitto su architettura, sicurezza o accessibilità prevale la [specifica REV14](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV14.md).
+Le immagini definiscono la direzione artistica. In caso di conflitto su architettura, sicurezza o accessibilità prevale la [specifica REV15](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV15.md).

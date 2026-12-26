@@ -12,7 +12,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 
 | Area | Stato |
 |---|---|
-| Specifica (REV14) | Redatta; diverse decisioni sono ancora aperte |
+| Specifica (REV15) | Redatta; diverse decisioni sono ancora aperte |
 | Ambiente di sviluppo | Guida Windows/WSL2, script e toolchain fissata |
 | Controlli automatici | CI con formattazione, clippy e test |
 | QEMU | Si avvia solo il firmware OVMF, non ancora un componente NOVA |
@@ -63,7 +63,7 @@ cargo nova vm      # verifica che QEMU avvii il firmware UEFI
 
 | Documento | Contenuto |
 |---|---|
-| [Specifica REV14](NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV14.md) | Riferimento vincolante del progetto |
+| [Specifica REV15](NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV15.md) | Riferimento vincolante del progetto |
 | [Ambiente Windows/WSL2](docs/development/ambiente-windows-wsl.md) | Preparazione del computer di sviluppo |
 | [Build e test](docs/development/build-e-test.md) | Comandi disponibili |
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |

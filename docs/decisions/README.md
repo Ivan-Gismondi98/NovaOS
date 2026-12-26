@@ -1,8 +1,8 @@
 # Registro delle decisioni
 
-Il registro riassume lo stato delle decisioni di NOVA OS e rimanda alla specifica REV14, che resta la fonte vincolante. In caso di differenze prevale la specifica.
+Il registro riassume lo stato delle decisioni di NOVA OS e rimanda alla specifica REV15, che resta la fonte vincolante. In caso di differenze prevale la specifica.
 
-Ultimo allineamento: REV14, 26 dicembre 2026. "DO" indica il Documento operativo per Claude Code, contenuto nella specifica.
+Ultimo allineamento: REV15, 26 dicembre 2026. "DO" indica il Documento operativo per Claude Code, contenuto nella specifica.
 
 ## Stati
 
@@ -14,7 +14,7 @@ Ultimo allineamento: REV14, 26 dicembre 2026. "DO" indica il Documento operativo
 
 | Area | Decisione | Fonte |
 |---|---|---|
-| Linguaggio | Rust come linguaggio principale; altri solo se motivati | Cap. 2; REV13, cap. 3 |
+| Linguaggio | Rust come linguaggio principale; sempre Rust per i programmi del progetto, altri linguaggi solo se motivati nel resto | Cap. 2; REV13, cap. 3; REV15 |
 | Architetture | x86-64 per prima, ARM64 per seconda | Cap. 4; REV9 |
 | Kernel | Ibrido e modulare | Cap. 5 |
 | Processi | Spazi di indirizzamento separati, capability e sandbox | Cap. 6 |
@@ -27,8 +27,9 @@ Ultimo allineamento: REV14, 26 dicembre 2026. "DO" indica il Documento operativo
 | Grafica | Toolkit NOVA in Rust; Graphics Server e Compositor in user-space | Cap. 17 |
 | AI | Facoltativa, senza accesso diretto al kernel né privilegi propri | Cap. 20; REV5 |
 | Autonomia | Funzioni essenziali senza rete, account, cloud o AI | REV5 |
-| Browser | NOVA Browser su motore web esistente; telemetria e sync disattivati | Cap. 22 |
-| Vault | Locale e cifrato, con backup su supporto esterno | Cap. 23 |
+| Browser | RustyBrowser (era NOVA Browser) su motore web esistente; telemetria e sync disattivati | Cap. 22; REV15 |
+| Vault | RustyVault (era NOVA Vault), locale e cifrato, con backup su supporto esterno | Cap. 23; REV15 |
+| Nomi delle applicazioni | Famiglia Rusty per le applicazioni native, a partire da RustyFiles; NOVA resta alla piattaforma. Questioni aperte da R-01 a R-06 | REV15 |
 | Gestione applicazioni e servizi | Application Manager e Service Manager in user-space | REV4 |
 | Versioni | `MAJOR.MINOR.PATCH`; canali Stable, Beta e Developer | REV7 |
 | Desktop | Struttura della shell e accessibilità integrata | REV8 |
