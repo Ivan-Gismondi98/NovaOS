@@ -32,6 +32,11 @@ const PROGRAMS: [(&str, &str, &str); 14] = [
         "prova-permessi",
     ),
     (
+        "userland/nova-permissions-test",
+        "nova-sound-fault-test",
+        "prova-guasto-audio",
+    ),
+    (
         "userland/nova-packages-test",
         "nova-packages-test",
         "prova-pacchetti",

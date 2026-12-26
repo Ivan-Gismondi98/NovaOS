@@ -12,6 +12,12 @@ name = "nova-permissions-test"
 test = false
 bench = false
 
+[[bin]]
+name = "nova-sound-fault-test"
+path = "src/sound_fault.rs"
+test = false
+bench = false
+
 # Le usa solo il programma vero: su Linux si controlla che compili il resto.
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-audio-client = { path = "../../audio/nova-audio-client" }

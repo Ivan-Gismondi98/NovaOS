@@ -166,6 +166,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `sistema` | [Sistema completo](../services/avvio-del-sistema.md) con i servizi dichiarati sul disco e il [registro delle operazioni](../services/registro-delle-operazioni.md), che riparte dopo ogni interruzione |
 | `identita` | [Utenti](../services/identita.md): accessi riusciti e rifiutati, sessioni, cartelle personali e amministrazione |
 | `permessi` | [Applicazioni isolate](../services/permessi.md) con i soli permessi scelti dall'utente, e [segreti](../services/segreti.md) |
+| `suoni-guasto` | Il servizio audio si interrompe durante un [suono di sistema](../audio/suoni-di-sistema.md), poi i suoni riprendono |
 | `pacchetti` | [Applicazioni installate](../apps/pacchetti.md), aggiornate e rimosse da un amministratore |
 | `applicazioni` | [Applicazioni firmate](../apps/gestore-delle-applicazioni.md) avviate e fermate per conto della scrivania |
 | `archivio` | Applicazioni e aggiornamenti scaricati da un [archivio](../apps/archivi.md) firmato |

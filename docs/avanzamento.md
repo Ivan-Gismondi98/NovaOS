@@ -150,6 +150,7 @@ Peso 2, conclusa.
 - da fare: scelta del dispositivo e collegamento a computer acceso
 - da fare: audio Bluetooth
 - QEMU, `permessi`: suoni di avvio, spegnimento, accesso, uscita, rete ed errori
+- QEMU, `suoni-guasto`: suoni ripresi dopo un guasto del servizio audio
 - da fare: suoni degli altri 33 eventi
 
 ## Fase 12: Schermo, finestre e input

@@ -98,23 +98,15 @@ fn read_played(directory: &Path) -> Result<Vec<Frame>, Error> {
 /// Come [`check`], per i suoni di sistema chiesti da userland/nova-permissions-test, `sounds.rs`, e
 /// per quelli di avvio e spegnimento: uno deve uscire identico al suo file, poi quello scelto dall'utente a volume 50, cioè un ottavo.
 pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
-    let assets = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(SOUNDS);
-    let read = |path: &str| -> Result<Vec<Frame>, Error> {
-        let file = fs::read(assets.join(path))?;
-        let wave = Wave::parse(&file).map_err(|error| format!("{path}: {error:?}"))?;
-        Ok(wave.periods().flatten().collect())
-    };
     let played = read_played(directory)?;
-    let start = find(&played, &read(START_SOUND)?)
+    let start = find(&played, &read_asset(START_SOUND)?)
         .map_err(|found| format!("suono di avvio non riprodotto per intero: {found}"))?;
     // All'inizio può coprirlo in parte quello dell'uscita, ma si deve sentire fino in fondo.
-    let goodbye = read(GOODBYE_SOUND)?;
+    let goodbye = read_asset(GOODBYE_SOUND)?;
     let goodbye = &goodbye[goodbye.len() / 2..];
     let played = &played[start.end..];
     find(played, goodbye).map_err(|found| format!("suono di spegnimento interrotto: {found}"))?;
-    let range = find(played, &read(SYSTEM_SOUND)?)
+    let range = find(played, &read_asset(SYSTEM_SOUND)?)
         .map_err(|found| format!("suono di sistema non riprodotto per intero: {found}"))?;
     let custom: Vec<Frame> = (0..CUSTOM_FRAMES)
         .map(|index| (index * 97) as i16 | 1)
@@ -123,6 +115,34 @@ pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
     find(&played[range.end..], &custom)
         .map_err(|found| format!("suono dell'utente non riprodotto per intero: {found}"))?;
     Ok(())
+}
+
+/// Dopo quello dell'avvio un suono si interrompe con il servizio audio: i successivi devono uscire.
+pub(crate) fn check_fault(directory: &Path) -> Result<(), Error> {
+    let played = read_played(directory)?;
+    let start = read_asset(START_SOUND)?;
+    let first = find(&played, &start)
+        .map_err(|found| format!("suono di avvio non riprodotto per intero: {found}"))?;
+    let played = &played[first.end..];
+    if find(played, &start).is_ok() {
+        return Err("il servizio audio si è interrotto dopo il suono, non durante".into());
+    }
+    let next = find(played, &read_asset(SYSTEM_SOUND)?)
+        .map_err(|found| format!("nessun suono dopo il riavvio dell'audio: {found}"))?;
+    let goodbye = read_asset(GOODBYE_SOUND)?;
+    find(&played[next.end..], &goodbye[goodbye.len() / 2..])
+        .map_err(|found| format!("suono di spegnimento interrotto: {found}"))?;
+    Ok(())
+}
+
+/// Campioni di un suono di sistema.
+fn read_asset(path: &str) -> Result<Vec<Frame>, Error> {
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(SOUNDS);
+    let file = fs::read(assets.join(path))?;
+    let wave = Wave::parse(&file).map_err(|error| format!("{path}: {error:?}"))?;
+    Ok(wave.periods().flatten().collect())
 }
 
 /// Campioni attesi di un brano.

@@ -47,7 +47,7 @@ Su 146 voci, 4 sono complete, 57 funzionano solo in QEMU e 85 sono da fare.
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 10 | Rete | `█░░░░░░░░░` 15% | 0 | 3 | 7 | 4 | conclusa |
-| 11 | Audio | `██░░░░░░░░` 25% | 0 | 4 | 4 | 2 | conclusa |
+| 11 | Audio | `██░░░░░░░░` 27% | 0 | 5 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `░░░░░░░░░░` 7% | 0 | 2 | 12 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 25% | 0 | 4 | 4 | 3 | conclusa |
