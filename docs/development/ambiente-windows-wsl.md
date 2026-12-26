@@ -187,6 +187,8 @@ sudo usermod -aG kvm "$USER"
 Chiudi Ubuntu con `wsl --terminate Ubuntu-24.04` da PowerShell e riaprilo. Per
 annullare: `sudo gpasswd -d "$USER" kvm`.
 
+Le prove usano KVM solo se lo chiedi: `cargo nova scenarios --kvm`.
+
 ## Rimozione
 
 - **Rust:** `rustup self uninstall`.

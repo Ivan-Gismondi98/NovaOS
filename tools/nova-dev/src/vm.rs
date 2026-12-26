@@ -16,6 +16,8 @@ const UBUNTU_OVMF_CODE: &str = "/usr/share/OVMF/OVMF_CODE_4M.fd";
 const UBUNTU_OVMF_VARS: &str = "/usr/share/OVMF/OVMF_VARS_4M.fd";
 /// OVMF lo scrive sulla seriale quando passa il controllo alla prima voce di avvio.
 const FIRMWARE_READY: &[u8] = b"BdsDxe: starting";
+/// Dispositivo con cui Linux offre KVM.
+const KVM_DEVICE: &str = "/dev/kvm";
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const LOG_TAIL_LINES: usize = 20;
 
@@ -94,8 +96,13 @@ pub(crate) fn boot(
         Devices::Sound => sound::check(&work_dir.0)?,
         _ => {}
     }
+    let accelerator = match Accelerator::choose(options.kvm, Some(scenario)) {
+        Accelerator::Kvm => " con KVM",
+        Accelerator::Tcg if options.kvm => " in emulazione",
+        Accelerator::Tcg => "",
+    };
     Ok(format!(
-        "Scenario {}: risultato atteso in {:.1} s. Log: {}",
+        "Scenario {}: risultato atteso in {:.1} s{accelerator}. Log: {}",
         scenario.name,
         started.elapsed().as_secs_f32(),
         log.display()
@@ -134,6 +141,10 @@ fn start(
             .clone()
             .or_else(|| env_path("NOVA_OVMF_VARS")),
     )?;
+    let accelerator = Accelerator::choose(options.kvm, image.map(|(_, scenario)| scenario));
+    if accelerator == Accelerator::Kvm {
+        check_kvm()?;
+    }
     let qemu = env::var_os("NOVA_QEMU").unwrap_or_else(|| DEFAULT_QEMU.into());
 
     // Il firmware scrive nelle proprie variabili: si lavora su una copia, mai sull'originale.
@@ -147,7 +158,7 @@ fn start(
         command.env("ALSA_CONFIG_PATH", sound::configuration(&work_dir.0));
     }
     let child = command
-        .args(qemu_args(&firmware.code, &vars, log, image)?)
+        .args(qemu_args(accelerator, &firmware.code, &vars, log, image)?)
         .stdin(Stdio::null())
         .spawn()
         .map_err(|error| {
@@ -158,6 +169,55 @@ fn start(
         })?;
 
     Ok(Qemu(child))
+}
+
+/// Come QEMU esegue il codice della macchina.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Accelerator {
+    /// Emulazione: funziona ovunque e non dipende dal processore reale.
+    Tcg,
+    /// Il codice gira sul processore reale.
+    Kvm,
+}
+
+impl Accelerator {
+    fn choose(kvm: bool, scenario: Option<&Scenario>) -> Self {
+        if kvm && !scenario.is_some_and(|scenario| scenario.processor.is_specific()) {
+            Self::Kvm
+        } else {
+            Self::Tcg
+        }
+    }
+
+    fn machine(self) -> &'static str {
+        match self {
+            Self::Tcg => "q35,accel=tcg",
+            // `split` serve all'IOMMU per controllare gli interrupt.
+            Self::Kvm => "q35,accel=kvm,kernel-irqchip=split",
+        }
+    }
+
+    /// Valore dell'opzione `-cpu`; se manca, QEMU usa il processore predefinito.
+    fn processor(self, scenario: &Scenario) -> Option<&'static str> {
+        match self {
+            Self::Tcg => scenario.processor.model(),
+            Self::Kvm => Some("host"),
+        }
+    }
+}
+
+fn check_kvm() -> Result<(), Error> {
+    fs::File::options()
+        .read(true)
+        .write(true)
+        .open(KVM_DEVICE)
+        .map_err(|error| {
+            format!(
+                "KVM non disponibile ({KVM_DEVICE}: {error}). Vedi \"Accelerazione KVM\" in \
+                 docs/development/ambiente-windows-wsl.md, oppure togli --kvm"
+            )
+        })?;
+    Ok(())
 }
 
 fn env_path(name: &str) -> Option<PathBuf> {
@@ -196,6 +256,7 @@ impl Firmware {
 }
 
 fn qemu_args(
+    accelerator: Accelerator,
     code: &Path,
     vars: &Path,
     log: &Path,
@@ -203,7 +264,7 @@ fn qemu_args(
 ) -> Result<Vec<OsString>, Error> {
     let mut args: Vec<OsString> = [
         "-machine",
-        "q35,accel=tcg",
+        accelerator.machine(),
         // Nessun dispositivo implicito: in particolare, nessuna scheda di rete.
         "-nodefaults",
         // Il kernel lo usa per chiudere QEMU con un esito: indirizzo in kernel/nova-hal.
@@ -244,7 +305,7 @@ fn qemu_args(
         )?);
         args.push("-smp".into());
         args.push(scenario.processors.to_string().into());
-        if let Some(model) = scenario.processor.model() {
+        if let Some(model) = accelerator.processor(scenario) {
             args.extend(["-cpu", model].map(OsString::from));
         }
         // Sola lettura: la prova non deve modificare l'immagine.
@@ -527,6 +588,7 @@ mod tests {
     #[test]
     fn qemu_gets_read_only_code_and_no_default_devices() {
         let args = qemu_args(
+            Accelerator::Tcg,
             Path::new("a,b.fd"),
             Path::new("vars.fd"),
             Path::new("log"),
@@ -543,6 +605,7 @@ mod tests {
     fn image_is_attached_read_only() {
         let path = Path::new("x");
         let args = qemu_args(
+            Accelerator::Tcg,
             path,
             path,
             path,
@@ -553,6 +616,26 @@ mod tests {
             args.contains(&"if=none,id=esp,format=raw,readonly=on,file=nova.img".into()),
             "{args:?}"
         );
+    }
+
+    #[test]
+    fn kvm_is_optional_and_never_replaces_a_specific_processor() {
+        for scenario in crate::scenario::ALL {
+            assert_eq!(Accelerator::choose(false, Some(scenario)), Accelerator::Tcg);
+            let expected = if scenario.processor.is_specific() {
+                Accelerator::Tcg
+            } else {
+                Accelerator::Kvm
+            };
+            assert_eq!(Accelerator::choose(true, Some(scenario)), expected);
+        }
+        assert_eq!(Accelerator::choose(true, None), Accelerator::Kvm);
+
+        let path = Path::new("x");
+        let image = Some((path, &crate::scenario::DEFAULT));
+        let args = qemu_args(Accelerator::Kvm, path, path, path, image).unwrap();
+        assert!(args.contains(&"q35,accel=kvm,kernel-irqchip=split".into()));
+        assert!(args.contains(&"host".into()));
     }
 
     #[test]
