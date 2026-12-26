@@ -208,3 +208,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0061](0061-installazione-dei-pacchetti.md) | Installazione dei pacchetti | Approvata per delega, da rivedere |
 | [0062](0062-servizio-grafico.md) | Servizio grafico | Scelte principali approvate, dettagli proposti |
 | [0063](0063-gestore-delle-applicazioni.md) | Gestore delle applicazioni | Approvata per delega, da rivedere |
+| [0064](0064-archivi-di-pacchetti.md) | Archivi di pacchetti e aggiornamenti | Approvata per delega, da rivedere |

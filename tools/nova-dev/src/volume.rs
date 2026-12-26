@@ -10,7 +10,7 @@ use nova_package::SecretKey;
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 
 use crate::std_library::{self, copy_directory};
-use crate::{Error, cargo, disk, image, package};
+use crate::{Error, cargo, disk, image, package, repository};
 
 const MIB: u64 = 1 << 20;
 const DISK: u64 = 72 * MIB;
@@ -238,6 +238,51 @@ pub(crate) fn create_applications(
             ("sessione", session.clone()),
         ],
     )
+}
+
+/// Cartella pubblicata dal server di prova.
+pub(crate) fn repository_path(directory: &Path) -> PathBuf {
+    directory.join("archivio")
+}
+
+/// Come [`create_identity`], con un'applicazione installata e un archivio che ne ha una versione successiva.
+pub(crate) fn create_repository(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+) -> Result<(), Error> {
+    let owner = SecretKey::new(&[1; 32]);
+    let write = |folder: &Path, name: &str, version: &str, rest: &str| -> Result<(), Error> {
+        fs::create_dir_all(folder)?;
+        let manifest = format!(
+            "identificativo = {name}\nnome = {name}\nversione = {version}\neditore = Prova\n{rest}"
+        );
+        fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+        fs::write(folder.join(nova_app_manifest::PROGRAM), version)?;
+        Ok(())
+    };
+    let installed = content_path(directory).join("programmi/applicazioni/editor");
+    write(&installed, "editor", "1.0.0", "")?;
+    package::seal(&installed, &owner)?;
+
+    let archive = repository_path(directory);
+    fs::create_dir_all(&archive)?;
+    for (name, version, rest) in [
+        ("motore", "1.5.0", ""),
+        ("disegno", "1.0.0", "richiede = motore 1.0.0\n"),
+        ("editor", "1.1.0", ""),
+        ("editor", "2.0.0", ""),
+    ] {
+        let file = format!("{name}-{version}");
+        let folder = directory.join("pacchetti").join(&file);
+        write(&folder, name, version, rest)?;
+        package::write(&folder, &owner, &archive.join(format!("{file}.nova")))?;
+    }
+    let manager = SecretKey::new(&[3; 32]);
+    repository::write(&archive, "Prova", 1, &manager)?;
+    let programs_folder = content_path(directory).join("programmi");
+    let source = format!("http://10.0.2.100/archivio {}\n", manager.public());
+    fs::write(programs_folder.join("archivio.txt"), source)?;
+    create_with_test(directory, programs, "prova-pacchetti")
 }
 
 fn create_with_test(
@@ -595,6 +640,20 @@ pub(crate) fn check_packages(directory: &Path) -> Result<(), Error> {
     ];
     if found != expected {
         return Err(format!("operazioni inattese: {found:#?}").into());
+    }
+    Ok(())
+}
+
+/// Come [`check`], per le applicazioni scaricate.
+pub(crate) fn check_repository(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    for (name, version) in [
+        ("motore", "1.5.0"),
+        ("disegno", "1.0.0"),
+        ("editor", "2.0.0"),
+    ] {
+        let path = format!("/programmi/applicazioni/{name}/programma");
+        expect_file(&volume, &path, version.as_bytes())?;
     }
     Ok(())
 }

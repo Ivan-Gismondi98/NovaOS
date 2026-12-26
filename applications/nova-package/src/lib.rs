@@ -38,7 +38,8 @@ pub const PREFIX: usize = 16;
 /// Byte dell'elenco dei file.
 const MAX_LIST: usize = 1 << 20;
 const KEY: usize = 32;
-const SIGNATURE: usize = 64;
+/// Byte di una firma.
+pub const SIGNATURE: usize = 64;
 /// Byte dell'intestazione più lunga.
 pub const MAX_HEAD: usize = PREFIX + KEY + nova_app_manifest::MAX_LENGTH + MAX_LIST + SIGNATURE;
 
@@ -78,6 +79,15 @@ impl PublicKey {
         }
         Some(Self(key))
     }
+
+    /// Controlla la firma di un messaggio, fatta con [`SecretKey::sign`].
+    #[must_use]
+    pub fn verify(&self, message: &[u8], signature: &[u8; SIGNATURE]) -> bool {
+        // La variante severa rifiuta le chiavi e le firme che più chiavi potrebbero avere in comune.
+        VerifyingKey::from_bytes(&self.0)
+            .and_then(|key| key.verify_strict(message, &Signature::from_bytes(signature)))
+            .is_ok()
+    }
 }
 
 /// 64 cifre esadecimali.
@@ -102,6 +112,13 @@ impl SecretKey {
     #[must_use]
     pub fn public(&self) -> PublicKey {
         PublicKey(self.0.verifying_key().to_bytes())
+    }
+
+    /// Firma un messaggio, che deve cominciare con un testo diverso per ogni uso: così la firma di un
+    /// pacchetto, che comincia con [`MAGIC`], non vale per altro.
+    #[must_use]
+    pub fn sign(&self, message: &[u8]) -> [u8; SIGNATURE] {
+        self.0.sign(message).to_bytes()
     }
 }
 
@@ -142,14 +159,14 @@ impl Package {
         let (key, rest) = signed[PREFIX..]
             .split_first_chunk::<KEY>()
             .ok_or(Error::Length)?;
-        // La variante severa rifiuta le chiavi e le firme che più chiavi potrebbero avere in comune.
-        VerifyingKey::from_bytes(key)
-            .and_then(|key| key.verify_strict(signed, &Signature::from_bytes(signature)))
-            .map_err(|_| Error::Signature)?;
+        let key = PublicKey(*key);
+        if !key.verify(signed, signature) {
+            return Err(Error::Signature);
+        }
         let (text, list) = rest.split_at(manifest_length);
         let text = str::from_utf8(text).map_err(|_| Error::Format)?;
         Ok(Self {
-            key: PublicKey(*key),
+            key,
             manifest: Manifest::parse(text).map_err(Error::Manifest)?,
             manifest_text: text.into(),
             files: files::decode(list).ok_or(Error::Files)?,
@@ -201,7 +218,7 @@ pub fn build(manifest: &str, files: &mut [File], key: &SecretKey) -> Result<Vec<
     head.extend(key.public().0);
     head.extend(manifest.as_bytes());
     head.extend(list);
-    let signature = key.0.sign(&head);
-    head.extend(signature.to_bytes());
+    let signature = key.sign(&head);
+    head.extend(signature);
     Ok(head)
 }

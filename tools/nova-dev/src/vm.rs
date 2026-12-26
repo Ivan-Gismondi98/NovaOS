@@ -72,6 +72,9 @@ pub(crate) fn boot(
             volume::create_windows(&work_dir.0, &std_library::programs()?)?;
             windows::prepare(&work_dir.0)?;
         }
+        Devices::Repository => {
+            volume::create_repository(&work_dir.0, &std_library::programs()?)?;
+        }
         Devices::Applications => {
             volume::create_applications(&work_dir.0, &std_library::programs()?)?;
         }
@@ -117,6 +120,7 @@ pub(crate) fn boot(
         Devices::Permissions => volume::check_permissions(&work_dir.0)?,
         Devices::Packages => volume::check_packages(&work_dir.0)?,
         Devices::Applications => volume::check_applications(&work_dir.0)?,
+        Devices::Repository => volume::check_repository(&work_dir.0)?,
         Devices::Sound => sound::check(&work_dir.0)?,
         _ => {}
     }
@@ -311,6 +315,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Packages
             | Devices::Windows
             | Devices::Applications
+            | Devices::Repository
     ) {
         // Va indicata prima dei dispositivi che controlla.
         add("-device", "intel-iommu,intremap=on".into());
@@ -375,7 +380,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Permissions
         | Devices::Packages
         | Devices::Windows
-        | Devices::Applications => {
+        | Devices::Applications
+        | Devices::Repository => {
             let count = if devices == Devices::Disks {
                 disk::COUNT
             } else {
@@ -409,13 +415,23 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         let control = option_value(&qmp::path(directory))?;
         add("-qmp", format!("unix:{control},server=on,wait=off"));
     }
-    if matches!(devices, Devices::Network | Devices::Permissions) {
+    if matches!(
+        devices,
+        Devices::Network | Devices::Permissions | Devices::Repository
+    ) {
         // `restrict` esclude ogni contatto con la rete del computer: risponde solo QEMU. `cat` rimanda
         // indietro ciò che riceve. Il suo indirizzo e quello della scheda sono anche in
         // userland/nova-test-program, `network.rs`. Per i permessi risponde invece la rete simulata da
         // questo programma, che offre anche i nomi.
         let network = if devices == Devices::Network {
             "user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat".into()
+        } else if devices == Devices::Repository {
+            // Per ogni connessione QEMU avvia di nuovo questo programma, che risponde con un file.
+            let program = std::env::current_exe()?;
+            let folder = volume::repository_path(directory);
+            let command = format!("'{}' respond '{}'", program.display(), folder.display());
+            let command = option_value(Path::new(&command))?;
+            format!("user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:80-cmd:{command}")
         } else {
             let path = option_value(&network::path(directory))?;
             let control = option_value(&qmp::path(directory))?;

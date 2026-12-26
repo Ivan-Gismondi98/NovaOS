@@ -20,6 +20,8 @@ nova-launcher = { path = "../nova-launcher" }
 nova-package = { path = "../../applications/nova-package" }
 nova-package-client = { path = "../../applications/nova-package-client" }
 nova-permissions = { path = "../../services/nova-permissions" }
+nova-repository = { path = "../../applications/nova-repository" }
+nova-repository-client = { path = "../../applications/nova-repository-client" }
 nova-rt = { path = "../nova-rt" }
 nova-supervision = { path = "../../services/nova-supervision" }
 

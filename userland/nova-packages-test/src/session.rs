@@ -125,6 +125,10 @@ fn check_refusal<T: std::fmt::Debug>(result: Result<T, Error>, expected: Refusal
 pub(crate) fn run() {
     let identity = Identity(service("identita"));
     let packages = Packages(service(nova_package_client::SERVICE));
+    if let Ok(source) = fs::read_to_string("/programmi/archivio.txt") {
+        let administrator = administer(&identity, &packages);
+        return crate::archive::run(&source, &packages, &administrator);
+    }
     assert_eq!(list(&packages), []);
 
     // Una sessione da sola non può modificare nulla, nemmeno se l'utente è un amministratore.
