@@ -4,8 +4,7 @@
 use std::fs;
 use std::os::nova::take_service;
 use std::path::Path;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use nova_audio_client::{Audio, WHOLE};
 use nova_identity_client::{Identity, Refusal as LoginRefusal, Reply as Login, Request as Ask};
@@ -17,9 +16,7 @@ use nova_permissions_client::{
 use nova_rt::ipc::{Channel, Handle, Message};
 use nova_secrets_client::Secrets;
 use nova_supervision::system::{OPEN_SESSION, PROTOCOL, SERVICE};
-use nova_system_sounds_client::{
-    Error as SoundError, Outcome, Refusal as SoundRefusal, SystemSounds,
-};
+use nova_system_sounds_client::SystemSounds;
 
 use crate::application::{CHANGED, LETTER};
 
@@ -82,6 +79,7 @@ struct Session {
     secrets: Secrets,
     network: Network,
     audio: Audio,
+    sounds: SystemSounds,
 }
 
 impl Session {
@@ -128,6 +126,11 @@ impl Session {
         } else {
             "muta"
         };
+        let sounds = if allowed.contains(Resource::Notifications) {
+            "notifiche"
+        } else {
+            "silenziosa"
+        };
         let request = nova_secrets_client::Request::ShareApplication(application.identity());
         let secrets = self.secrets.share(&request, TIMEOUT).unwrap();
         let access = nova_launcher::audio_access(allowed);
@@ -141,11 +144,12 @@ impl Session {
             Some(secrets),
             Some(&self.network),
             Some(audio),
+            Some(&self.sounds),
             None,
         )
         .unwrap();
         let status = command
-            .args(["applicazione", documents, network, microphone])
+            .args(["applicazione", documents, network, microphone, sounds])
             .status()
             .unwrap();
         assert!(status.success(), "applicazione interrotta: {status}");
@@ -161,6 +165,7 @@ pub(crate) fn run() {
         secrets: crate::secrets::connect(),
         network: Network(service(nova_net_client::SERVICE)),
         audio: Audio(service(nova_audio_client::SERVICE)),
+        sounds: SystemSounds(service(nova_system_sounds_client::SERVICE)),
     };
     let error = session.permissions.ask(&Request::CloseSession(1), TIMEOUT);
     assert_eq!(error.unwrap_err(), Error::Refused(Refusal::Denied));
@@ -174,41 +179,21 @@ pub(crate) fn run() {
         identity.perform(&request, TIMEOUT)
     };
     if is_first {
-        check_sounds();
+        crate::sounds::check_first(&session.sounds, &session.audio);
         first(&session, &editor);
         println!("Prima sessione provata");
     } else if !fs::exists(CHANGED_PASSWORD).unwrap() {
         change(FIRST, SECOND).unwrap();
         fs::write(CHANGED_PASSWORD, "").unwrap();
+        crate::sounds::check_second(&session.sounds);
         second(&session, &editor);
         crate::secrets::check_session(&session.secrets, false);
         println!("Seconda sessione provata");
     } else {
         change(SECOND, THIRD).unwrap();
+        crate::sounds::check_third(&session.sounds);
         println!("Terza sessione provata");
     }
-}
-
-/// Il primo suono esce per intero: lo controlla tools/nova-dev, `sound.rs`.
-fn check_sounds() {
-    let sounds = SystemSounds(service(nova_system_sounds_client::SERVICE));
-    let play = |id| sounds.play(id, TIMEOUT);
-    let missing = Err(SoundError::Refused(SoundRefusal::NotFound));
-    assert_eq!(play("rete.inventata"), missing);
-    let wrong = Err(SoundError::Refused(SoundRefusal::Request));
-    assert_eq!(play("../catalogo"), wrong);
-    // I suoni dell'interfaccia sono spenti finché l'utente non li sceglie.
-    assert_eq!(play("interfaccia.volume"), Ok(Outcome::Disabled));
-
-    assert_eq!(play("rete.persa"), Ok(Outcome::Played));
-    // Lo stesso evento non si ripete finché il suo suono non è finito.
-    assert_eq!(play("rete.persa"), Ok(Outcome::Limited));
-    let end = Instant::now() + Duration::from_secs(60);
-    while play("rete.persa").unwrap() == Outcome::Limited {
-        assert!(Instant::now() < end, "suono mai finito");
-        thread::sleep(Duration::from_millis(50));
-    }
-    println!("Suoni di sistema provati");
 }
 
 fn first(session: &Session, editor: &Application) {

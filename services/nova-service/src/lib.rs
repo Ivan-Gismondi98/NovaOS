@@ -34,10 +34,12 @@ const FAILURE: u32 = 1;
 pub type Resources = [Option<Handle>; MAX_HANDLES];
 
 /// Richiesta di un client. I dati sono all'inizio dello spazio ricevuto da [`Service::handle`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Request {
     pub kind: u32,
     pub length: usize,
+    /// Quelli che il client ha inviato, che possono non essere ciò che dice.
+    pub handles: [Option<Handle>; MAX_HANDLES],
 }
 
 /// Risposta a un client. I dati sono all'inizio dello spazio ricevuto da [`Service::handle`].
@@ -201,6 +203,7 @@ fn serve<S: Service>(manager: &mut Manager) -> Result<(), Error<S::Error>> {
                 Ok(request) if request.protocol == S::PROTOCOL => Request {
                     kind: request.kind,
                     length: request.length,
+                    handles: request.handles,
                 },
                 Err(CallError::TimedOut) => continue,
                 // Chiuso, oppure non segue il protocollo.

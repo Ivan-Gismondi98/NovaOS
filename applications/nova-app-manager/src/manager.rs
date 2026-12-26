@@ -20,6 +20,7 @@ use nova_permissions_client::{
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_secrets_client::Secrets;
+use nova_system_sounds_client::SystemSounds;
 
 use crate::display::{Display, Entrance};
 
@@ -43,6 +44,8 @@ pub struct Channels {
     /// Assenti se il computer non ha una scheda adatta.
     pub network: Option<Network>,
     pub audio: Option<Audio>,
+    /// Assente se il servizio non funziona.
+    pub sounds: Option<SystemSounds>,
     /// Ingresso al servizio grafico. Anche la scrivania ne riceve uno, per le proprie finestre.
     pub display: Option<Door>,
 }
@@ -289,6 +292,7 @@ impl Manager {
             secrets,
             network,
             audio,
+            sounds,
             ..
         } = &self.channels;
         let identity = application.identity();
@@ -308,6 +312,7 @@ impl Manager {
             secrets,
             network.as_ref(),
             audio.map(|(audio, _)| audio),
+            sounds.as_ref(),
             channel,
         );
         let child = command.and_then(|mut command| command.spawn());

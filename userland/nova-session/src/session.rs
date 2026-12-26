@@ -16,6 +16,7 @@ use nova_net_client::Network;
 use nova_permissions_client::Permissions;
 use nova_rt::ipc::{Channel, Handle};
 use nova_secrets_client::Secrets;
+use nova_system_sounds_client::SystemSounds;
 
 /// Programma con cui l'utente usa il computer.
 const DESKTOP: &str = "/programmi/scrivania";
@@ -35,6 +36,7 @@ fn run_desktop(identity: Channel) -> Result<(), Box<dyn Error>> {
         secrets: Secrets(secrets.ok_or("servizio dei segreti assente")?),
         network: service(nova_net_client::SERVICE).map(Network),
         audio: service(nova_audio_client::SERVICE).map(Audio),
+        sounds: service(nova_system_sounds_client::SERVICE).map(SystemSounds),
         display: service(nova_display_client::SERVICE).map(Door),
     };
     let mut services = vec![("identita", identity)];
