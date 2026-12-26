@@ -106,6 +106,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Archivi](docs/apps/archivi.md) | Pacchetti e aggiornamenti scaricati dalla rete |
 | [Segreti](docs/services/segreti.md) | Credenziali cifrate con la password dell'utente |
 | [Libreria standard](docs/development/libreria-standard.md) | Programmi Rust ordinari: funzioni disponibili e mancanti |
+| [Programmi per Linux](docs/compat/programmi-linux.md) | Funzionamento, chiamate tradotte e limiti |
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |
 | [CLAUDE.md](CLAUDE.md) | Istruzioni per lo sviluppo con Claude Code |
 | [Registro delle decisioni](docs/decisions/README.md) | Decisioni approvate, proposte e punti aperti |

@@ -43,4 +43,6 @@ La Fase 14B procede così:
 
 ## Verifica
 
+`cargo nova run --scenario linux`: un programma Rust ordinario per Linux, vedere [Programmi per Linux](../compat/programmi-linux.md).
+
 `cargo nova run --scenario servizi`: mille chiamate tradotte, indirizzi e permessi errati, uso da un programma non autorizzato.

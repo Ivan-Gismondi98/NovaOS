@@ -1,0 +1,276 @@
+//! Programma ordinario per Linux. Le prove di `tools/nova-dev` lo eseguono su NOVA OS, dove non sa di
+//! trovarsi, collegato in modo statico con la libreria C `musl`.
+
+#![expect(clippy::unwrap_used, reason = "le prove devono fermarsi sui difetti")]
+
+use std::collections::HashMap;
+use std::ffi::{c_int, c_long, c_void};
+use std::io::{self, IsTerminal, Read, Write};
+use std::ops::Range;
+use std::process::{ExitCode, abort};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::{env, hint, panic, ptr, slice, thread};
+
+const PAGE: usize = 4096;
+
+/// Errori di Linux.
+const BAD_FILE: i32 = 9;
+const TRY_AGAIN: i32 = 11;
+const NO_MEMORY: i32 = 12;
+const ACCESS: i32 = 13;
+const FAULT: i32 = 14;
+const EXISTS: i32 = 17;
+const INVALID: i32 = 22;
+const NO_CALL: i32 = 38;
+
+const READ: c_int = 1;
+const WRITE: c_int = 2;
+const EXECUTE: c_int = 4;
+/// Memoria privata senza file.
+const ANONYMOUS: c_int = 0x22;
+const FIXED_NO_REPLACE: c_int = 0x10_0000;
+const MAY_MOVE: c_int = 1;
+const DISCARD: c_int = 4;
+
+unsafe extern "C" {
+    fn syscall(number: c_long, ...) -> c_long;
+    fn mmap(
+        address: *mut c_void,
+        length: usize,
+        protection: c_int,
+        flags: c_int,
+        file: c_int,
+        offset: i64,
+    ) -> *mut c_void;
+    fn munmap(address: *mut c_void, length: usize) -> c_int;
+    fn mprotect(address: *mut c_void, length: usize, protection: c_int) -> c_int;
+    fn mremap(address: *mut c_void, old: usize, new: usize, flags: c_int, ...) -> *mut c_void;
+    fn madvise(address: *mut c_void, length: usize, advice: c_int) -> c_int;
+}
+
+fn main() -> ExitCode {
+    let arguments: Vec<String> = env::args().collect();
+    match arguments.get(1).map(String::as_str) {
+        Some("tutto") => {
+            check_environment(&arguments);
+            check_library();
+            check_time();
+            check_memory();
+            check_errors();
+            println!("Programma Linux provato");
+            ExitCode::SUCCESS
+        }
+        Some("codice") => ExitCode::from(7),
+        Some("interrompi") => abort(),
+        Some("accesso") => {
+            // SAFETY: l'accesso è vietato: il processo termina qui, come si aspetta la prova.
+            let value = unsafe { ptr::without_provenance::<u8>(8).read_volatile() };
+            println!("Letto ciò che non esiste: {value}");
+            ExitCode::SUCCESS
+        }
+        Some("stack") => {
+            println!("Stack senza fine: {}", use_stack(0));
+            ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!("prova sconosciuta");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn use_stack(depth: u64) -> u64 {
+    let space = hint::black_box([depth; 64]);
+    if hint::black_box(true) {
+        use_stack(depth + 1) + space[0]
+    } else {
+        depth
+    }
+}
+
+fn check_environment(arguments: &[String]) {
+    assert_eq!(arguments[2..], ["due parole", "", "però"]);
+    assert_eq!(env::var("LINGUA").as_deref(), Ok("italiano"));
+    let mut input = String::new();
+    io::stdin().read_to_string(&mut input).unwrap();
+    assert!(input.is_empty() && !io::stdout().is_terminal());
+    println!("Argomenti e variabili ricevuti");
+}
+
+fn check_library() {
+    // Le tabelle usano numeri casuali, le stampe i registri vettoriali.
+    let squares: HashMap<u32, f64> = (0..5000).map(|n| (n, f64::from(n).powi(2))).collect();
+    let total: f64 = squares.values().sum();
+    assert_eq!(format!("{:.3}", total / 7.0), "5950595357.143");
+    let mut words: Vec<String> = (0..20_000)
+        .map(|n| format!("{:05}", n * 7919 % 20_000))
+        .collect();
+    words.sort();
+    assert_eq!(
+        (words[0].as_str(), words[19_999].as_str()),
+        ("00000", "19999")
+    );
+
+    panic::set_hook(Box::new(|_| {}));
+    let result = panic::catch_unwind(|| panic!("prova"));
+    drop(panic::take_hook());
+    assert!(result.is_err());
+
+    // Su NOVA OS mancano ancora: `musl` lo comunica così.
+    let error = thread::Builder::new().spawn(|| {}).unwrap_err();
+    assert_eq!(error.raw_os_error(), Some(TRY_AGAIN));
+    println!("Libreria standard di Linux utilizzabile");
+}
+
+fn check_time() {
+    let start = Instant::now();
+    thread::sleep(Duration::from_millis(30));
+    let passed = start.elapsed();
+    assert!((30..5000).contains(&passed.as_millis()), "{passed:?}");
+    // Dopo il 2025.
+    let date = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    assert!(date.as_secs() > 1_750_000_000, "{date:?}");
+    println!("Tempo e attese provati");
+}
+
+/// Memoria ottenuta dal sistema.
+struct Pages(*mut c_void, usize);
+
+impl Pages {
+    fn new(length: usize, protection: c_int) -> io::Result<Self> {
+        Self::at(ptr::null_mut(), length, protection, ANONYMOUS)
+    }
+
+    fn at(
+        address: *mut c_void,
+        length: usize,
+        protection: c_int,
+        flags: c_int,
+    ) -> io::Result<Self> {
+        // SAFETY: nessuna prova chiede di sostituire memoria già in uso.
+        let start = unsafe { mmap(address, length, protection, flags, -1, 0) };
+        if start.addr() == usize::MAX {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self(start, length))
+    }
+
+    fn protect(&self, range: Range<usize>, protection: c_int) -> io::Result<()> {
+        // SAFETY: riguarda solo questa memoria, senza riferimenti attivi.
+        done(unsafe { mprotect(self.0.byte_add(range.start), range.len(), protection) })
+    }
+
+    /// Richiede i permessi di lettura e scrittura.
+    fn content(&mut self) -> &mut [u8] {
+        // SAFETY: la memoria esiste, è azzerata all'inizio e appartiene a questo valore.
+        unsafe { slice::from_raw_parts_mut(self.0.cast(), self.1) }
+    }
+
+    fn resize(&mut self, length: usize, flags: c_int) -> io::Result<()> {
+        // SAFETY: nessun riferimento è attivo e il nuovo indirizzo sostituisce il precedente.
+        let start = unsafe { mremap(self.0, self.1, length, flags) };
+        if start.addr() == usize::MAX {
+            return Err(io::Error::last_os_error());
+        }
+        (self.0, self.1) = (start, length);
+        Ok(())
+    }
+}
+
+impl Drop for Pages {
+    fn drop(&mut self) {
+        // SAFETY: nessuno la usa più.
+        done(unsafe { munmap(self.0, self.1) }).unwrap();
+    }
+}
+
+fn done(result: c_int) -> io::Result<()> {
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+fn code<T>(result: io::Result<T>) -> i32 {
+    match result {
+        Ok(_) => 0,
+        Err(error) => error.raw_os_error().unwrap_or(-1),
+    }
+}
+
+fn check_memory() {
+    let mut pages = Pages::new(8 * PAGE, READ | WRITE).unwrap();
+    pages.content().fill(5);
+    // Permessi diversi per parti della stessa memoria, che resta intatta.
+    pages.protect(PAGE..3 * PAGE, 0).unwrap();
+    pages.protect(2 * PAGE..4 * PAGE, READ).unwrap();
+    pages.protect(0..8 * PAGE, READ | WRITE).unwrap();
+    assert!(pages.content().iter().all(|byte| *byte == 5));
+
+    // SAFETY: la parte resta valida, ma torna azzerata.
+    done(unsafe { madvise(pages.0.byte_add(PAGE), PAGE, DISCARD) }).unwrap();
+    assert_eq!(pages.content()[PAGE - 1..=PAGE], [5, 0]);
+    assert_eq!(pages.content()[2 * PAGE - 1..=2 * PAGE], [0, 5]);
+
+    let next = pages.0.wrapping_byte_add(8 * PAGE);
+    let blocker = Pages::at(next, PAGE, READ, ANONYMOUS | FIXED_NO_REPLACE);
+    assert_eq!(code(pages.resize(16 * PAGE, 0)), NO_MEMORY);
+    pages.resize(16 * PAGE, MAY_MOVE).unwrap();
+    let content = pages.content();
+    assert_eq!((content[0], content[PAGE], content[8 * PAGE]), (5, 0, 0));
+    pages.resize(PAGE, 0).unwrap();
+    pages.resize(4 * PAGE, 0).unwrap();
+    assert_eq!(pages.content()[PAGE - 1..=PAGE], [5, 0]);
+    drop(blocker);
+
+    let taken = Pages::at(pages.0, PAGE, READ, ANONYMOUS | FIXED_NO_REPLACE);
+    assert_eq!(code(taken), EXISTS);
+    // Lo spazio senza permessi non occupa memoria: qui ce n'è più di quella concessa al programma.
+    let mut reserved = Pages::new(1 << 30, 0).unwrap();
+    reserved.protect(0..PAGE, READ | WRITE).unwrap();
+    reserved.1 = PAGE;
+    reserved.content()[7] = 1;
+    reserved.1 = 1 << 30;
+    drop(reserved);
+    assert_eq!(code(Pages::new(1 << 30, READ | WRITE)), NO_MEMORY);
+    assert_eq!(code(Pages::new(PAGE, WRITE | EXECUTE)), ACCESS);
+    assert_eq!(code(pages.protect(0..PAGE, WRITE | EXECUTE)), ACCESS);
+    assert_eq!(code(Pages::new(0, READ)), INVALID);
+    println!("Memoria provata");
+}
+
+/// Richieste errate: ricevono un errore e il programma prosegue.
+fn check_errors() {
+    const WRITE_CALL: c_long = 1;
+    const CLOCK_GETTIME: c_long = 228;
+    const NOT_EXISTING: c_long = 5000;
+    const IO_URING_SETUP: c_long = 425;
+    let call = |number: c_long, first: usize, second: usize, third: usize| {
+        // SAFETY: gli indirizzi sono errati o assenti: nessuna memoria valida viene modificata.
+        let result = unsafe { syscall(number, first, second, third) };
+        if result == -1 {
+            io::Error::last_os_error().raw_os_error().unwrap_or(-1)
+        } else {
+            0
+        }
+    };
+    let text = b"testo";
+    let start = text.as_ptr().expose_provenance();
+    for address in [0, 8, 1 << 47, usize::MAX - 2, usize::MAX / 2] {
+        assert_eq!(call(WRITE_CALL, 1, address, 5), FAULT);
+        assert_eq!(call(CLOCK_GETTIME, 1, address, 0), FAULT);
+    }
+    assert_eq!(call(WRITE_CALL, 1, start, usize::MAX), FAULT);
+    // Un testo costante si può leggere, ma non modificare.
+    assert_eq!(call(CLOCK_GETTIME, 1, start & !7, 0), FAULT);
+    assert_eq!(call(WRITE_CALL, 77, start, 5), BAD_FILE);
+    assert_eq!(call(WRITE_CALL, 0, start, 5), 0);
+    for _ in 0..3 {
+        assert_eq!(call(IO_URING_SETUP, 1, 0, 0), NO_CALL);
+        assert_eq!(call(NOT_EXISTING, 0, 0, 0), NO_CALL);
+    }
+    io::stderr()
+        .write_all(b"Richieste errate rifiutate\n")
+        .unwrap();
+}
