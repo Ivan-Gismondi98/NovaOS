@@ -67,6 +67,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Identità | Un canale per ruolo, amministrazione separata e a tempo, password con Argon2id, ospite temporaneo. Approvata per delega, da rivedere | [0029](0029-identita.md) |
 | Permessi | Regole fisse per profilo, scelte degli utenti, consegna dei soli handle concessi. Approvata per delega, da rivedere | [0030](0030-permessi.md) |
 | Segreti | Cifrati con una chiave che deriva dalla password; uno spazio per ogni applicazione. Approvata per delega, da rivedere | [0031](0031-segreti.md) |
+| Limiti delle risorse | Per un processo e tutti i suoi discendenti: pagine, thread, tempo e urgenza. Approvata per delega, da rivedere | [0032](0032-limiti-delle-risorse.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata per delega, da rivedere | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
@@ -160,3 +161,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0029](0029-identita.md) | Utenti, accesso e sessioni | Approvata per delega, da rivedere |
 | [0030](0030-permessi.md) | Permessi delle applicazioni | Approvata per delega, da rivedere |
 | [0031](0031-segreti.md) | Segreti degli utenti | Approvata per delega, da rivedere |
+| [0032](0032-limiti-delle-risorse.md) | Limiti delle risorse di processi e gruppi | Approvata per delega, da rivedere |

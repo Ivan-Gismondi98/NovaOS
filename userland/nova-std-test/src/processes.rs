@@ -3,6 +3,7 @@
 use std::io::{self, BufRead, ErrorKind, Read, Write};
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 use std::{env, fs, thread};
 
@@ -19,6 +20,7 @@ pub(crate) fn play(role: &str, arguments: &[String]) -> ExitCode {
         "maiuscole" => to_uppercase(),
         "ambiente" => describe(arguments),
         "lungo" => write_long(),
+        "thread" => count_threads(),
         "attesa" => loop {
             thread::sleep(Duration::from_secs(60));
         },
@@ -49,6 +51,27 @@ fn describe(arguments: &[String]) -> io::Result<()> {
     let error = fs::write("/programmi/nuovo", "").map_err(|error| error.kind());
     println!("{error:?}");
     Ok(())
+}
+
+/// Avvia thread finché il sistema lo consente e ne scrive il numero.
+fn count_threads() -> io::Result<()> {
+    let (sender, receiver) = mpsc::channel::<()>();
+    let receiver = Arc::new(Mutex::new(receiver));
+    let threads: Vec<_> = std::iter::from_fn(|| {
+        let receiver = Arc::clone(&receiver);
+        let wait = move || {
+            if let Ok(receiver) = receiver.lock() {
+                let _ = receiver.recv();
+            }
+        };
+        thread::Builder::new().spawn(wait).ok()
+    })
+    .collect();
+    println!("{}", threads.len());
+    // Tutti attendono la chiusura di questo capo.
+    drop(sender);
+    let is_ok = threads.into_iter().all(|thread| thread.join().is_ok());
+    is_ok.then_some(()).ok_or(ErrorKind::Other.into())
 }
 
 fn write_long() -> io::Result<()> {
@@ -115,9 +138,23 @@ pub(crate) fn check() -> Result {
     assert!(second.status.success() && second.stdout.is_empty());
     first.wait()?;
 
+    #[cfg(target_os = "nova")]
+    check_thread_limit(command("thread"))?;
+
     let start = |path: &Path| Command::new(path).spawn().map(drop);
     expect(start(Path::new("/dati/assente")), ErrorKind::NotFound);
     expect(start(Path::new("/dati/std.txt")), ErrorKind::InvalidData);
     expect(start(Path::new("/altro")), ErrorKind::PermissionDenied);
+    Ok(())
+}
+
+#[cfg(target_os = "nova")]
+fn check_thread_limit(mut command: Command) -> Result {
+    use std::os::nova::CommandExt;
+
+    let limit = std::num::NonZero::new(3).ok_or("limite nullo")?;
+    let output = command.max_threads(limit).output()?;
+    // Il primo thread è quello principale.
+    assert_eq!(output.stdout, b"2\n");
     Ok(())
 }

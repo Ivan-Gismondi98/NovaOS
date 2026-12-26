@@ -3,6 +3,7 @@
 use std::fs;
 use std::io;
 use std::mem;
+use std::num::NonZero;
 use std::os::nova::CommandExt;
 use std::path::Path;
 use std::process::Command;
@@ -11,6 +12,9 @@ use nova_permissions::{Resource, Resources};
 use nova_secrets_client::Secrets;
 
 use crate::application::{Application, PROGRAM};
+
+/// Thread di un'applicazione e dei programmi che avvia: la metà di quelli della sessione.
+const MAX_THREADS: NonZero<u32> = NonZero::new(64).unwrap();
 
 /// Prepara l'avvio. `home` è la cartella personale dell'utente e `allowed` ciò che il servizio dei
 /// permessi ha concesso.
@@ -32,7 +36,10 @@ pub fn command(
         .join(&application.name);
     fs::create_dir_all(&private)?;
     let mut command = Command::new(application.directory.join(PROGRAM));
-    command.env_clear().folder("/dati", private, true);
+    command
+        .env_clear()
+        .max_threads(MAX_THREADS)
+        .folder("/dati", private, true);
     let can_change = allowed.contains(Resource::DocumentChanges);
     if can_change || allowed.contains(Resource::Documents) {
         let documents = home.join("documenti");

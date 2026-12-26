@@ -16,7 +16,7 @@ Chi vuole avviare un programma ne possiede l'handle, con il diritto `START`. Non
 
 | Chiamata | Effetto |
 |---|---|
-| `Start` | Avvia il programma con un numero di pagine, di cui alcune per lo stack, due argomenti e, se serve, un handle |
+| `Start` | Avvia il programma con un numero di pagine, di cui alcune per lo stack, due argomenti, altri [limiti](../kernel/processi.md#limiti) e, se serve, un handle |
 | `Wait` | Attende anche la fine di un processo |
 | `GetOutcome` | Restituisce l'esito: codice di uscita, errore del processore o arresto |
 | `Stop` | Ferma il processo, se l'handle ha il diritto `STOP` |
@@ -52,6 +52,9 @@ cartella = scrittura registro
 |---|---|---|
 | `pagine` | Numero di pagine da 4 KiB | È obbligatoria |
 | `stack` | Pagine dello stack | Dimensione predefinita |
+| `thread` | Thread nello stesso momento, compresi i programmi che avvia | 8 |
+| `processore` | Percentuale di un processore: 200 ne indica due | Nessun limite |
+| `priorita` | `ordinaria`, `secondo-piano` o `riposo` | `ordinaria` |
 | `avvio` | `sistema` o `richiesta` | `sistema` |
 | `riavvio` | `errore` o `mai` | `errore` |
 | `risposta` | Millisecondi, almeno 100 | Il servizio non comunica con il gestore |
@@ -118,6 +121,6 @@ Lo scenario è stato ripetuto 60 volte. Le ripetizioni hanno trovato due difetti
 
 - Al massimo 15 servizi per gestore, perché un'attesa accetta 16 oggetti, e 8 client in attesa di servizi non pronti.
 - I canali creati per i client contano tra i 64 oggetti del gestore finché restano aperti: un servizio che ne apre molti può impedire agli altri di collegarsi.
-- Il limite di tempo del processore per servizio non esiste ancora.
+- Un servizio non ha limiti per l'uso del disco.
 - Le dichiarazioni e i programmi non sono firmati.
 - La sessione riceve soltanto i canali di [identità](identita.md), [permessi](permessi.md) e [segreti](segreti.md); un'applicazione solo quello dei propri segreti.

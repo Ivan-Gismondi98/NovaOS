@@ -10,7 +10,7 @@ use core::mem;
 use core::ptr;
 
 use nova_hal::{Access, Context, Guard, Lock, MAX_PROCESSORS};
-use nova_scheduler::{Affinity, Class, Leave, SLICE, Scheduler, ThreadId};
+use nova_scheduler::{Affinity, Class, Leave, Limits, Scheduler, ThreadId};
 
 use crate::memory::{self, MemoryError, Pages};
 use crate::process::Process;
@@ -109,10 +109,21 @@ impl Handle {
     }
 }
 
-/// Avvia un thread. Il lavoro comincia appena un processore è libero.
+/// Avvia un thread, nello stesso gruppo di quello corrente. Il lavoro comincia appena un processore
+/// è libero.
 pub(crate) fn spawn(
     class: Class,
     affinity: Affinity,
+    work: impl FnOnce() + Send + 'static,
+) -> Result<Handle, SpawnError> {
+    spawn_in_group(class, affinity, None, work)
+}
+
+/// Come [`spawn`]. Con `limits` il thread apre un nuovo gruppo, interno a quello corrente.
+pub(crate) fn spawn_in_group(
+    class: Class,
+    affinity: Affinity,
+    limits: Option<Limits>,
     work: impl FnOnce() + Send + 'static,
 ) -> Result<Handle, SpawnError> {
     if !(0..MAX_PROCESSORS).any(|index| nova_hal::is_online(index) && affinity.0 >> index & 1 != 0)
@@ -130,9 +141,11 @@ pub(crate) fn spawn(
     let work = Box::new(work);
 
     let mut threads = THREADS.lock();
+    let current = threads.scheduler.running(nova_hal::processor_index());
+    let group = current.and_then(|id| threads.scheduler.group(id));
     let id = threads
         .scheduler
-        .add(class, affinity)
+        .add(class, affinity, group, limits)
         .map_err(|_| SpawnError::TooManyThreads)?;
     let argument = Box::into_raw(work).addr();
     // SAFETY: lo stack è nuovo, allineato alla pagina e resta assegnato al thread fino alla fine.
@@ -180,7 +193,8 @@ fn switch(leave: Leave) {
     {
         threads.scheduler.wake(cleaner);
     }
-    time::set_turn_end(processor, next.map(|_| now + SLICE), now);
+    let next_choice = threads.scheduler.next_choice(processor, now);
+    time::set_turn_end(processor, next_choice, now);
     if let Some(other) = threads.scheduler.processor_to_notify() {
         nova_hal::wake_processor(other);
     }

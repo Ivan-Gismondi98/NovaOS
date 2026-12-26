@@ -39,6 +39,7 @@ pub(crate) fn start(info: &BootInfo<'_>) -> Option<Arc<Process>> {
         arguments: [0; 2],
         capability: Some(capability(Object::Endpoint(far))),
         class: Class::Interactive,
+        limits: None,
         charge,
     };
     let image = match process::load(&program, STACK_PAGES, Budget::new(pages)) {

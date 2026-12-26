@@ -12,7 +12,7 @@ extern crate alloc;
 use alloc::vec::Vec;
 
 use nova_file_protocol::Access;
-use nova_supervision::{Activation, Definition, Restart};
+use nova_supervision::{Activation, Definition, Priority, Restart};
 
 /// File con la dichiarazione.
 pub const FILE: &str = "servizio.txt";
@@ -22,6 +22,10 @@ pub const PROGRAM: &str = "programma";
 pub const MAX_LENGTH: usize = 4096;
 /// Le cartelle arrivano al servizio in un solo messaggio, che trasporta 4 handle.
 pub const MAX_FOLDERS: usize = 4;
+/// Thread di un servizio che non ne dichiara il numero.
+const DEFAULT_THREADS: u32 = 8;
+/// Percentuale di un processore che si può dichiarare: più di quanti il sistema ne può usare.
+const MAX_PROCESSOR: u32 = 6400;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Declaration<'a> {
@@ -45,6 +49,7 @@ pub enum Error {
 impl<'a> Declaration<'a> {
     pub fn parse(name: &'a str, text: &'a str) -> Result<Self, Error> {
         let mut definition = Definition::new(name, 0);
+        definition.limits.threads = DEFAULT_THREADS;
         let mut folders = Vec::new();
         let mut keys = Vec::new();
         for (index, line) in text.lines().enumerate() {
@@ -83,6 +88,19 @@ impl<'a> Declaration<'a> {
                 }
                 "pagine" => definition.pages = value.parse().map_err(|_| error)?,
                 "stack" => definition.stack_pages = value.parse().map_err(|_| error)?,
+                "thread" => definition.limits.threads = positive(value, u32::MAX).ok_or(error)?,
+                "processore" => {
+                    let percent = positive(value, MAX_PROCESSOR).ok_or(error)?;
+                    definition.limits.processor = percent * 10;
+                }
+                "priorita" => {
+                    definition.limits.priority = match value {
+                        "ordinaria" => Priority::Inherited,
+                        "secondo-piano" => Priority::Background,
+                        "riposo" => Priority::Idle,
+                        _ => return Err(error),
+                    }
+                }
                 "risposta" => definition.response_limit = value.parse().map_err(|_| error)?,
                 "dipendenze" => definition.dependencies = value,
                 _ => return Err(error),
@@ -100,6 +118,12 @@ impl<'a> Declaration<'a> {
             folders,
         })
     }
+}
+
+/// Numero da 1 a `limit`.
+fn positive(value: &str, limit: u32) -> Option<u32> {
+    let value = value.parse().ok()?;
+    (1..=limit).contains(&value).then_some(value)
 }
 
 /// Diritti e percorso, che può contenere spazi. Un percorso vuoto indicherebbe l'intero volume.
@@ -161,12 +185,14 @@ pub fn select(
 
 #[cfg(test)]
 mod tests {
+    use nova_supervision::Limits;
+
     use super::*;
 
     #[test]
     fn a_complete_declaration_is_read() {
         let text = "# Servizio di prova\n\navvio = richiesta\nriavvio=mai\r\n  pagine = 300\n\
-                    stack = 20\nrisposta = 5000\ndipendenze = registro utenti\n\
+                    stack = 20\nthread = 3\nprocessore = 25\npriorita = secondo-piano\nrisposta = 5000\ndipendenze = registro utenti\n\
                     cartella = scrittura dati/con spazi\ncartella = lettura programmi";
         let declaration = Declaration::parse("prova", text).unwrap();
         assert_eq!(
@@ -176,6 +202,11 @@ mod tests {
                 restart: Restart::Never,
                 has_resources: true,
                 stack_pages: 20,
+                limits: Limits {
+                    threads: 3,
+                    processor: 250,
+                    priority: Priority::Background,
+                },
                 response_limit: 5000,
                 dependencies: "registro utenti",
                 ..Definition::new("prova", 300)
@@ -188,7 +219,9 @@ mod tests {
     #[test]
     fn omitted_values_have_defaults() {
         let declaration = Declaration::parse("prova", "pagine = 1\ndipendenze =").unwrap();
-        assert_eq!(declaration.definition, Definition::new("prova", 1));
+        let mut definition = Definition::new("prova", 1);
+        definition.limits.threads = DEFAULT_THREADS;
+        assert_eq!(declaration.definition, definition);
         assert!(declaration.folders.is_empty());
     }
 
@@ -203,6 +236,10 @@ mod tests {
             "avvio = subito",
             "riavvio = sempre",
             "limite = 3",
+            "thread = 0",
+            "processore = 0",
+            "processore = 6401",
+            "priorita = massima",
             "cartella = dati",
             "cartella = tutto dati",
             "cartella = lettura ",

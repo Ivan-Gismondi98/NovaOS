@@ -9,7 +9,7 @@ use nova_program::startup::{self, Kind};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::pipe::{self, Reader, Writer};
-use nova_rt::process::{self, Outcome, Program};
+use nova_rt::process::{self, Launch, Limits, Outcome, Program};
 
 use super::env::{CommandEnv, CommandEnvs, CommandResolvedEnvs};
 pub use crate::ffi::OsString as EnvKey;
@@ -45,6 +45,7 @@ pub struct Command {
     /// Cartelle concesse al posto di quelle di questo programma.
     folders: Option<Vec<GrantedFolder>>,
     services: Vec<(OsString, Handle)>,
+    limits: Limits,
 }
 
 struct GrantedFolder {
@@ -79,6 +80,7 @@ impl Command {
             stderr: None,
             folders: None,
             services: Vec::new(),
+            limits: Limits::NONE,
         }
     }
 
@@ -96,6 +98,10 @@ impl Command {
 
     pub fn service(&mut self, name: &str, handle: u64) {
         self.services.extend(Handle::from_raw(handle).map(|handle| (name.into(), handle)));
+    }
+
+    pub fn max_threads(&mut self, count: u32) {
+        self.limits.threads = count;
     }
 
     pub fn arg(&mut self, arg: &OsStr) {
@@ -191,8 +197,9 @@ impl Command {
                 .collect::<io::Result<_>>()?,
         };
 
+        let launch = Launch { pages: PAGES, limits: self.limits, ..Launch::ORDINARY };
         let [channel, other] = Channel::pair().map_err(call_error)?;
-        let process = program.start(PAGES, [0; 2], Some(other.0)).map_err(call_error)?;
+        let process = program.start_with(&launch, Some(other.0)).map_err(call_error)?;
         let process = Process(process);
         let send = |kind, data: &OsStr, handle| {
             startup::send(&channel, kind, data.as_encoded_bytes(), handle, Some(TIMEOUT))

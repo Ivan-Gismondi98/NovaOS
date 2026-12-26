@@ -32,6 +32,8 @@ Nessun altro programma riceve qualcosa dal kernel: ogni diritto parte da qui.
 
 Il parametro `volume=<identificatore>` indica la partizione da cui leggere servizi e sessione. Un altro disco collegato al computer non la può sostituire, a meno che non sia una copia con lo stesso identificatore: finché i programmi non saranno firmati, il controllo si ferma qui.
 
+La sessione e tutte le sue applicazioni hanno al massimo 128 thread, la metà di quelli del kernel: anche se un programma ne avvia senza fine, i servizi continuano a lavorare.
+
 Accesso e sessione si alternano finché il programma di accesso termina senza un utente. Se non è sul disco, si apre una sola sessione come ospite.
 
 `userland/nova-session` tiene il posto della sessione dell'utente: scrive chi è, crea `/dati/appunti.txt` e termina dopo un secondo.

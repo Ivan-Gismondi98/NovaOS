@@ -52,6 +52,10 @@ use volumes::Volumes;
 const OWN_PAGES: u64 = 3000;
 /// Pagine che i servizi devono lasciare alla sessione.
 const SESSION_PAGES: u64 = 4000;
+/// Thread della sessione e di tutte le applicazioni: la metà di quelli del kernel. Gli altri restano ai
+/// servizi, qualunque cosa faccia l'utente.
+const SESSION_THREADS: u32 = 128;
+const LOGIN_THREADS: u32 = 16;
 
 #[global_allocator]
 static HEAP: Heap = Heap::new();
@@ -222,6 +226,7 @@ impl System {
         let launch = Launch {
             name: session::LOGIN,
             pages: self.pages,
+            threads: LOGIN_THREADS,
             home: None,
             services: [
                 Some((nova_identity_protocol::SERVICE, identity.0)),
@@ -310,6 +315,7 @@ impl System {
         let launch = Launch {
             name: session::SESSION,
             pages: self.pages,
+            threads: SESSION_THREADS,
             home: Some(homes::open(&self.volumes, user)?),
             services: [
                 Some((nova_identity_protocol::SERVICE, identity.0)),

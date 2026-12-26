@@ -386,6 +386,23 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "quote",
+        description: "limiti di thread e di tempo di programmi che ne avviano altri",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::None,
+        modern_cpu: false,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Limite di tempo provato",
+            "Tempo diviso tra i gruppi",
+            "Limite di thread provato",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "messaggi",
         description: "handle, eventi e messaggi tra programmi",
         program: Program::Kernel,

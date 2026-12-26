@@ -14,7 +14,7 @@ fn scheduler(processors: usize) -> Small {
 }
 
 fn add(scheduler: &mut Small, class: Class) -> ThreadId {
-    scheduler.add(class, Affinity::ANY).unwrap()
+    scheduler.add(class, Affinity::ANY, None, None).unwrap()
 }
 
 /// Esegue turni completi su ogni processore, senza attese, per `turns` volte.
@@ -129,7 +129,9 @@ fn sleeping_does_not_accumulate_credit() {
 #[test]
 fn affinity_is_respected() {
     let mut scheduler = scheduler(2);
-    let pinned = scheduler.add(Class::Critical, Affinity::only(1)).unwrap();
+    let pinned = scheduler
+        .add(Class::Critical, Affinity::only(1), None, None)
+        .unwrap();
     assert_eq!(scheduler.switch(0, Leave::TurnEnded, 0, 0), None);
     assert_eq!(scheduler.processor_to_notify(), Some(1));
     assert_eq!(scheduler.switch(1, Leave::TurnEnded, 0, 0), Some(pinned));
@@ -171,5 +173,180 @@ fn ended_threads_free_their_place_once() {
     for _ in 1..16 {
         add(&mut scheduler, Class::Idle);
     }
-    assert_eq!(scheduler.add(Class::Idle, Affinity::ANY), Err(Full));
+    assert_eq!(
+        scheduler.add(Class::Idle, Affinity::ANY, None, None),
+        Err(Full)
+    );
+}
+
+const UNLIMITED: Limits = Limits {
+    threads: usize::MAX,
+    time: None,
+};
+
+/// Il primo thread di un nuovo gruppo.
+fn add_group(scheduler: &mut Small, parent: Option<GroupId>, limits: Limits) -> ThreadId {
+    let result = scheduler.add(Class::Interactive, Affinity::ANY, parent, Some(limits));
+    result.unwrap()
+}
+
+/// Un altro thread nel gruppo di `first`.
+fn join(scheduler: &mut Small, first: ThreadId) -> Result<ThreadId, Full> {
+    let group = scheduler.group(first);
+    scheduler.add(Class::Interactive, Affinity::ANY, group, None)
+}
+
+#[test]
+fn a_group_counts_as_one_thread() {
+    for processors in 1..=2 {
+        let mut scheduler = scheduler(processors);
+        // Con due processori serve un altro thread perché il tempo sia conteso.
+        let mut single: Vec<_> = (0..processors)
+            .map(|_| add(&mut scheduler, Class::Interactive))
+            .collect();
+        let first = add_group(&mut scheduler, None, UNLIMITED);
+        for _ in 0..5 {
+            join(&mut scheduler, first).unwrap();
+        }
+        // Un gruppo interno non aumenta la quota di quello che lo contiene.
+        let group = scheduler.group(first);
+        for _ in 0..3 {
+            add_group(&mut scheduler, group, UNLIMITED);
+        }
+        let turns = 4000;
+        run(&mut scheduler, processors, turns);
+        let expected = turns * processors as u64 / (processors as u64 + 1);
+        for thread in single.drain(..) {
+            let share = used(&scheduler, thread);
+            assert!(share.abs_diff(expected) < 20, "{share}, atteso {expected}");
+        }
+    }
+}
+
+#[test]
+fn a_waiting_group_leaves_its_time() {
+    let mut scheduler = scheduler(1);
+    let first = add_group(&mut scheduler, None, UNLIMITED);
+    let second = join(&mut scheduler, first).unwrap();
+    let single = add(&mut scheduler, Class::Interactive);
+    // Restano in due, uno per parte.
+    while scheduler.switch(0, Leave::TurnEnded, 0, 0) != Some(second) {}
+    scheduler.switch(0, Leave::Waiting, 0, 0);
+    run(&mut scheduler, 1, 1000);
+    assert!((498..=502).contains(&used(&scheduler, first)));
+    assert!((498..=502).contains(&used(&scheduler, single)));
+}
+
+#[test]
+fn time_limits_hold_on_every_processor() {
+    let mut scheduler = scheduler(4);
+    // Mezzo processore in tutto, ma un gruppo interno può usarne solo un quinto.
+    let limits = |time| Limits {
+        threads: 8,
+        time: Some(time),
+    };
+    let outer = add_group(&mut scheduler, None, limits(WINDOW / 2));
+    let group = scheduler.group(outer);
+    let mut threads: Vec<_> = (0..3)
+        .map(|_| join(&mut scheduler, outer).unwrap())
+        .collect();
+    let inner = add_group(&mut scheduler, group, limits(WINDOW / 5));
+    let turns = 100 * WINDOW / SLICE;
+    run(&mut scheduler, 4, turns);
+    threads.extend([outer, inner]);
+    let time: u64 = threads.iter().map(|id| used(&scheduler, *id)).sum();
+    // L'eccesso di una finestra si sconta nella successiva.
+    assert!(time.abs_diff(turns / 2) <= 8, "{time} di {turns}");
+    assert!(used(&scheduler, inner) <= turns / 5 + 4);
+
+    // Il resto del tempo resta agli altri.
+    let other = add(&mut scheduler, Class::Idle);
+    for turn in 1..=100 {
+        scheduler.switch(0, Leave::TurnEnded, (turns + turn) * SLICE, SLICE);
+    }
+    assert!(used(&scheduler, other) >= 49);
+}
+
+#[test]
+fn an_exhausted_group_resumes_with_the_next_window() {
+    let mut scheduler = scheduler(1);
+    let limits = Limits {
+        threads: 1,
+        time: Some(SLICE / 2),
+    };
+    let thread = add_group(&mut scheduler, None, limits);
+    assert_eq!(scheduler.next_choice(0, 0), None);
+    assert_eq!(scheduler.switch(0, Leave::Preempted, 0, 0), Some(thread));
+    // Il turno finisce insieme al tempo concesso.
+    assert_eq!(scheduler.next_choice(0, 0), Some(SLICE / 2));
+    let now = SLICE / 2;
+    assert_eq!(scheduler.switch(0, Leave::Waiting, now, now), None);
+    assert_eq!(scheduler.next_choice(0, now), Some(WINDOW));
+    // Anche un risveglio attende.
+    scheduler.wake(thread);
+    assert_eq!(scheduler.processor_to_notify(), None);
+    assert_eq!(scheduler.switch(0, Leave::Preempted, WINDOW - 1, 0), None);
+    assert_eq!(
+        scheduler.switch(0, Leave::Preempted, WINDOW, 0),
+        Some(thread)
+    );
+    scheduler.switch(0, Leave::Waiting, WINDOW, 0);
+    assert_eq!(scheduler.next_choice(0, WINDOW), None);
+}
+
+#[test]
+fn thread_limits_include_inner_groups() {
+    let mut scheduler = scheduler(1);
+    let limits = |threads| Limits {
+        threads,
+        time: None,
+    };
+    let outer = add_group(&mut scheduler, None, limits(4));
+    let group = scheduler.group(outer);
+    let inner = add_group(&mut scheduler, group, limits(2));
+    join(&mut scheduler, inner).unwrap();
+    assert_eq!(join(&mut scheduler, inner), Err(Full), "limite interno");
+    join(&mut scheduler, outer).unwrap();
+    assert_eq!(join(&mut scheduler, outer), Err(Full), "limite esterno");
+    let more = Some(limits(100));
+    let result = scheduler.add(Class::Idle, Affinity::ANY, group, more);
+    assert_eq!(result, Err(Full), "un gruppo interno non aumenta il limite");
+    add(&mut scheduler, Class::Idle);
+
+    // Un thread terminato lascia il posto prima di essere rimosso.
+    while scheduler.switch(0, Leave::TurnEnded, 0, 0) != Some(inner) {}
+    scheduler.switch(0, Leave::Ended, 0, 0);
+    assert!(join(&mut scheduler, outer).is_ok());
+}
+
+#[test]
+fn groups_end_with_their_last_thread() {
+    let mut scheduler = scheduler(1);
+    let end = |scheduler: &mut Small, id| {
+        while scheduler.switch(0, Leave::TurnEnded, 0, 0) != Some(id) {}
+        scheduler.switch(0, Leave::Ended, 0, 0);
+        assert!(scheduler.remove(id));
+    };
+    for _ in 0..100 {
+        let outer = add_group(&mut scheduler, None, UNLIMITED);
+        let group = scheduler.group(outer);
+        let inner = add_group(&mut scheduler, group, UNLIMITED);
+        assert_ne!(scheduler.group(inner), group);
+        // Il gruppo esterno resta finché ne contiene un altro.
+        end(&mut scheduler, outer);
+        join(&mut scheduler, inner).unwrap();
+        end(&mut scheduler, inner);
+        let last = scheduler.running(0).or_else(|| scheduler.at(0)).unwrap();
+        end(&mut scheduler, last);
+        assert!((0..16).all(|slot| scheduler.at(slot).is_none()));
+        assert!(scheduler.groups.is_empty());
+    }
+
+    let mut group = None;
+    for _ in 0..MAX_DEPTH {
+        let thread = add_group(&mut scheduler, group, UNLIMITED);
+        group = scheduler.group(thread);
+    }
+    let result = scheduler.add(Class::Idle, Affinity::ANY, group, Some(UNLIMITED));
+    assert_eq!(result, Err(Full));
 }

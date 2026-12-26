@@ -3,7 +3,7 @@
 use core::ptr;
 
 use nova_rt::ipc::{Channel, Event, wait};
-use nova_rt::process::{Outcome, Process, Program};
+use nova_rt::process::{Launch, Limits, Outcome, Priority, Process, Program};
 use nova_rt::{Call, CallError, Rights};
 
 use crate::behavior::Behavior;
@@ -90,7 +90,13 @@ pub(crate) fn start_programs(handle: u64) {
     // Ogni passo ne usa fino al triplo di quanto conta.
     const STACK: u64 = 64 * 1024;
     let start = |pages, stack_pages| {
-        program.start_with_stack(pages, stack_pages, [Behavior::UseStack as u64, STACK], None)
+        let launch = Launch {
+            pages,
+            stack_pages,
+            arguments: [Behavior::UseStack as u64, STACK],
+            ..Launch::ORDINARY
+        };
+        program.start_with(&launch, None)
     };
     let large = ok(start(PAGES + 64, 64));
     assert!(wait_outcome(&large) == Outcome::Exited(0), "stack scarso");
@@ -165,17 +171,20 @@ fn refuse_bad_requests(program: &Program) {
     }
     let fixed = ok(event.0.duplicate(Rights::SIGNAL));
     for (words, error) in [
-        ([0, PAGES, 0, 0, 0], CallError::Version),
-        ([2, PAGES, 0, 0, 0], CallError::Version),
-        ([1 | 2049 << 32, PAGES, 0, 0, 0], CallError::Argument),
-        ([1, PAGES, 0, 0, number], CallError::Argument),
-        ([1, PAGES, 0, 0, 12345], CallError::Handle),
-        ([1, PAGES, 0, 0, fixed.raw()], CallError::Rights),
+        ([1, PAGES, 0, 0, 0, 0, 0], CallError::Version),
+        ([3, PAGES, 0, 0, 0, 0, 0], CallError::Version),
+        ([2 | 2049 << 32, PAGES, 0, 0, 0, 0, 0], CallError::Argument),
+        ([2, PAGES, 0, 0, number, 0, 0], CallError::Argument),
+        ([2, PAGES, 0, 0, 12345, 0, 0], CallError::Handle),
+        ([2, PAGES, 0, 0, fixed.raw(), 0, 0], CallError::Rights),
+        // Urgenza sconosciuta e campo riservato.
+        ([2, PAGES, 0, 0, 0, 0, 3], CallError::Argument),
+        ([2, PAGES, 0, 0, 0, 0, 1 << 32], CallError::Argument),
     ] {
         let address = ptr::from_ref(&words).addr() as u64;
         expect(raw(Call::Start, [number, address, 0]), error);
     }
-    let words = [1, PAGES, 0, 0, 0_u64];
+    let words = [2, PAGES, 0, 0, 0, 0, 0_u64];
     let address = ptr::from_ref(&words).addr() as u64;
     expect(raw(Call::Start, [0, address, 0]), CallError::Handle);
     expect(
@@ -192,4 +201,46 @@ fn refuse_bad_requests(program: &Program) {
         raw(Call::GetOutcome, [event.0.raw(), 0, 0]),
         CallError::Handle,
     );
+}
+
+/// Avvia programmi che ne avviano altri, ognuno con limiti molto più ampi di quello di questo, poi
+/// thread. In tutto non devono superare `limit`.
+pub(crate) fn multiply(handle: u64, limit: u64) {
+    let owner = channel(handle);
+    let program = Program(one_handle(ok(owner.receive(&mut [], None))));
+    let launch = Launch {
+        pages: PAGES,
+        arguments: [Behavior::Wait as u64, 0],
+        limits: Limits {
+            threads: 1000,
+            ..Limits::NONE
+        },
+        ..Launch::ORDINARY
+    };
+    let children: [Process; 8] = core::array::from_fn(|_| ok(program.start_with(&launch, None)));
+    // Il primo thread è quello in corso.
+    let threads = crate::threads::start_all();
+    assert!(
+        1 + children.len() + threads == limit as usize,
+        "limite errato"
+    );
+    expect(program.start_with(&launch, None), CallError::Limit);
+    ok(owner.send(&mut text(&[]), None));
+    ok(owner.receive(&mut [], None));
+
+    // Un posto liberato si può usare di nuovo.
+    for child in children {
+        ok(child.stop());
+        wait_outcome(&child);
+        let next = Launch {
+            arguments: [Behavior::Normal as u64, 3],
+            limits: Limits {
+                priority: Priority::Idle,
+                ..Limits::NONE
+            },
+            ..launch
+        };
+        let next = ok(program.start_with(&next, None));
+        assert!(wait_outcome(&next) == Outcome::Exited(3), "esito errato");
+    }
 }

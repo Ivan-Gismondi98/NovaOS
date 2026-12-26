@@ -16,7 +16,7 @@ use core::time::Duration;
 
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
-use nova_rt::process::{Outcome, Process, Program};
+use nova_rt::process::{Launch, Outcome, Process, Program};
 use nova_rt::{CallError, MAX_HANDLES};
 use nova_service_registry::{Check, MAX_SERVICES, Registry, Step, Verdict};
 use nova_supervision::{
@@ -68,9 +68,7 @@ extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
 /// Come avviare un servizio.
 struct Recipe {
     program: Program,
-    pages: u64,
-    stack_pages: u32,
-    arguments: [u64; 2],
+    launch: Launch,
 }
 
 impl Recipe {
@@ -84,12 +82,7 @@ impl Recipe {
             };
             near.send(&mut message, NOW)?;
         }
-        let process = self.program.start_with_stack(
-            self.pages,
-            self.stack_pages,
-            self.arguments,
-            Some(far.0),
-        )?;
+        let process = self.program.start_with(&self.launch, Some(far.0))?;
         Ok(Running {
             process,
             channel: Some(near),
@@ -199,9 +192,12 @@ impl Manager {
             (Some(definition), [Some(program), None, None, None]) => {
                 let recipe = Recipe {
                     program: Program(program),
-                    pages: definition.pages,
-                    stack_pages: definition.stack_pages,
-                    arguments: definition.arguments,
+                    launch: Launch {
+                        pages: definition.pages,
+                        stack_pages: definition.stack_pages,
+                        arguments: definition.arguments,
+                        limits: definition.limits,
+                    },
                 };
                 self.services.define(definition, recipe)
             }

@@ -12,7 +12,7 @@ use nova_rt::Rights;
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::memory::{Mapping, SharedMemory};
-use nova_rt::process::{Outcome, Process, Program};
+use nova_rt::process::{Launch, Outcome, Process, Program};
 use nova_vfs::{Error as FileError, Kind, Position};
 
 use crate::drivers::Session;
@@ -29,8 +29,11 @@ const LARGE: usize = 3 << 20;
 const MEMORY: usize = 1 << 20;
 const PART: usize = 4096;
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
-const PAGES: u64 = 1500;
-const STACK_PAGES: u32 = 128;
+const LAUNCH: Launch = Launch {
+    pages: 1500,
+    stack_pages: 128,
+    ..Launch::ORDINARY
+};
 
 pub(crate) const CREATE: Options = Options {
     access: Access::ALL,
@@ -53,7 +56,7 @@ pub(crate) struct Service {
 impl Service {
     pub(crate) fn start(program: &Program, partition: Channel) -> Result<Self, u8> {
         let [near, far] = ok(Channel::pair());
-        let process = ok(program.start_with_stack(PAGES, STACK_PAGES, [0; 2], Some(far.0)));
+        let process = ok(program.start_with(&LAUNCH, Some(far.0)));
         let mut mount = Message {
             protocol: owner::PROTOCOL,
             kind: owner::MOUNT,
