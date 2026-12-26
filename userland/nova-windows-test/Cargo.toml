@@ -1,0 +1,22 @@
+[package]
+name = "nova-windows-test"
+description = "Prova delle finestre: programmi corretti, interrotti e scorretti"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-windows-test"
+test = false
+bench = false
+
+# Le usa solo il programma vero: su Linux si controlla che compili il resto.
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-display-client = { path = "../../display/nova-display-client" }
+nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-rt = { path = "../nova-rt" }
+
+[lints]
+workspace = true

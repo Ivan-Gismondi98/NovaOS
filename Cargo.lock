@@ -1005,6 +1005,15 @@ name = "nova-vtd"
 version = "0.0.0"
 
 [[package]]
+name = "nova-windows-test"
+version = "0.0.0"
+dependencies = [
+ "nova-display-client",
+ "nova-display-protocol",
+ "nova-rt",
+]
+
+[[package]]
 name = "poly1305"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

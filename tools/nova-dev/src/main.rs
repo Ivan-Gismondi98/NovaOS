@@ -17,6 +17,7 @@ mod sound;
 mod std_library;
 mod vm;
 mod volume;
+mod windows;
 
 use std::process::ExitCode;
 

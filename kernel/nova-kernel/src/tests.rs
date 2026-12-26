@@ -106,7 +106,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "grafica" => check_files(info, Behavior::DrawInterface),
         "volumi" => check_volumes(info),
         "sistema" => check_system(info),
-        "identita" | "permessi" => check_sessions(info),
+        "identita" | "permessi" | "finestre" => check_sessions(info),
         "iommu" => {
             check_boundary(info);
             check_devices(info);

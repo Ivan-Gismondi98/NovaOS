@@ -66,6 +66,8 @@ pub(crate) enum Devices {
     Identity,
     /// Come [`Self::Identity`], con una sessione che avvia applicazioni isolate e una scheda di rete.
     Permissions,
+    /// Come [`Self::System`], con uno schermo e una sessione che apre finestre.
+    Windows,
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
     Programs,
     /// Come [`Self::Programs`], con sfondi e icone.
@@ -75,7 +77,10 @@ pub(crate) enum Devices {
 impl Devices {
     /// Vero se il sistema completo parte dal suo programma iniziale.
     pub(crate) fn has_system(self) -> bool {
-        matches!(self, Self::System | Self::Identity | Self::Permissions)
+        matches!(
+            self,
+            Self::System | Self::Identity | Self::Permissions | Self::Windows
+        )
     }
 }
 
@@ -1017,6 +1022,31 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "finestre",
+        description: "finestre di più programmi, uno dei quali si interrompe e altri sbagliano",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Windows,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Schermo 1: 1280x800",
+            "Servizio grafico pronto",
+            "Due finestre mostrate",
+            "Programma interrotto",
+            "Programma scollegato: richiesta grafica errata",
+            "Richieste errate rifiutate",
+            "Programmi invadenti chiusi",
+            "Zona aggiornata",
+            "Finestre chiuse",
+            "Finestre provate",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "uefi",
         description: "programma UEFI di prova, senza kernel",
         program: Program::Uefi,
@@ -1047,6 +1077,7 @@ pub(crate) fn run_all(options: &VmOptions) -> Result<(), Error> {
     // Compilati prima, per non togliere processori alle macchine virtuali.
     std_library::programs()?;
     volume::reference_program(&["build"])?;
+    volume::reference_windows(&["build"])?;
     let run = |scenario: &Scenario| -> Result<String, Error> {
         vm::boot(options, scenario, &builder.create(scenario)?)
     };

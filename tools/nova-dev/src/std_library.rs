@@ -13,7 +13,7 @@ use crate::{Error, cargo, image};
 
 const TARGET: &str = "x86_64-unknown-nova";
 /// Programmi che la usano: cartella, nome dell'eseguibile e del file sul disco di prova.
-const PROGRAMS: [(&str, &str, &str); 6] = [
+const PROGRAMS: [(&str, &str, &str); 7] = [
     ("userland/nova-std-test", "nova-std-test", "prova"),
     ("userland/nova-session", "nova-session", "sessione"),
     (
@@ -26,9 +26,27 @@ const PROGRAMS: [(&str, &str, &str); 6] = [
         "nova-permissions-test",
         "prova-permessi",
     ),
+    (
+        "userland/nova-windows-test",
+        "nova-windows-test",
+        "prova-finestre",
+    ),
     ("graphics/prototype", "nova-ui-prototype", "grafica"),
     ("third_party/hexyl", "hexyl", "hexyl"),
 ];
+
+/// Servizi che ne hanno bisogno per essere compilati, ma non la usano: cartella ed eseguibile.
+const SERVICES: [(&str, &str); 1] = [("graphics/nova-graphics-server", GRAPHICS_SERVER)];
+const GRAPHICS_SERVER: &str = "nova-graphics-server";
+
+/// Il servizio grafico, compilato da [`programs`].
+pub(crate) fn graphics_server() -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    root.join("target/nova/programmi")
+        .join(TARGET)
+        .join("release")
+        .join(GRAPHICS_SERVER)
+}
 
 /// Compila la libreria, se qualcosa è cambiato, e i programmi. Ne restituisce nomi e percorsi.
 pub(crate) fn programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
@@ -51,7 +69,9 @@ pub(crate) fn programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
         TARGET.to_uppercase().replace('-', "_")
     );
     // Uno alla volta: quelli di terze parti hanno versioni bloccate e opzioni proprie.
-    for (directory, _, _) in PROGRAMS {
+    let programs = PROGRAMS.map(|(directory, _, _)| directory);
+    let services = SERVICES.map(|(directory, _)| directory);
+    for directory in programs.into_iter().chain(services) {
         let mut command = cargo_for_nova(&root);
         command
             .current_dir(root.join(directory))

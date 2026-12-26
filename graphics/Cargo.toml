@@ -15,6 +15,7 @@ publish = false
 rust_2018_idioms = { level = "warn", priority = -1 }
 unsafe_code = "deny"
 unreachable_pub = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("nova"))'] }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

@@ -87,6 +87,7 @@ members = [
     "userland/nova-session",
     "userland/nova-std-test",
     "userland/nova-test-program",
+    "userland/nova-windows-test",
 ]
 exclude = ["third_party"]
 

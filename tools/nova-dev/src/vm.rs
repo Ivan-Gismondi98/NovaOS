@@ -9,7 +9,7 @@ use std::{env, fs, io, process, thread};
 use crate::check::{Check, Function};
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Scenario};
-use crate::{Error, disk, input, network, qmp, screen, sound, std_library, volume};
+use crate::{Error, disk, input, network, qmp, screen, sound, std_library, volume, windows};
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
 /// Percorsi del pacchetto `ovmf` di Ubuntu 24.04.
@@ -67,6 +67,10 @@ pub(crate) fn boot(
             network::start(&work_dir.0)?;
             sound::create(&work_dir.0)?;
         }
+        Devices::Windows => {
+            volume::create_windows(&work_dir.0, &std_library::programs()?)?;
+            windows::prepare(&work_dir.0)?;
+        }
         Devices::Sound => sound::create(&work_dir.0)?,
         _ => {}
     }
@@ -75,6 +79,7 @@ pub(crate) fn boot(
     let check: Option<Function> = match scenario.devices {
         Devices::Screens => Some(screen::check),
         Devices::Inputs => Some(input::check),
+        Devices::Windows => Some(windows::check),
         _ => None,
     };
     let check = check.map(|function| Check::start(function, &work_dir.0, &log, options.timeout));
@@ -244,7 +249,9 @@ fn qemu_args(
     args.push(format!("file,id=serial0,path={}", option_value(log)?).into());
     args.push("-serial".into());
     args.push("chardev:serial0".into());
-    let has_screens = image.is_some_and(|(_, scenario)| scenario.devices == Devices::Graphics);
+    let has_screens = image.is_some_and(|(_, scenario)| {
+        matches!(scenario.devices, Devices::Graphics | Devices::Windows)
+    });
     args.extend(["-m", if has_screens { "512" } else { "256" }].map(OsString::from));
     if let Some((image, scenario)) = image {
         if scenario.optional_data {
@@ -295,6 +302,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::System
             | Devices::Identity
             | Devices::Permissions
+            | Devices::Windows
     ) {
         // Va indicata prima dei dispositivi che controlla.
         add("-device", "intel-iommu,intremap=on".into());
@@ -356,7 +364,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Graphics
         | Devices::System
         | Devices::Identity
-        | Devices::Permissions => {
+        | Devices::Permissions
+        | Devices::Windows => {
             let count = if devices == Devices::Disks {
                 disk::COUNT
             } else {
@@ -377,6 +386,18 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 );
             }
         }
+    }
+    if devices == Devices::Windows {
+        add("-device", port(9));
+        add(
+            "-device",
+            format!(
+                "virtio-gpu-pci,{isolated},bus=port9,id={},xres=1280,yres=800",
+                screen::CARD
+            ),
+        );
+        let control = option_value(&qmp::path(directory))?;
+        add("-qmp", format!("unix:{control},server=on,wait=off"));
     }
     if matches!(devices, Devices::Network | Devices::Permissions) {
         // `restrict` esclude ogni contatto con la rete del computer: risponde solo QEMU. `cat` rimanda
