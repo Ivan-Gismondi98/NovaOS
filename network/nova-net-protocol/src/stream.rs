@@ -17,6 +17,8 @@ pub use nova_ethernet::{Broken, Memory};
 pub const CAPACITY: u32 = 32 * 1024;
 const STATE: usize = 256;
 const WISHES: usize = 320;
+const PROMPT: usize = 324;
+const CALLS: usize = 328;
 const CONTENT: usize = 4096;
 /// Byte della memoria di una connessione.
 pub const LENGTH: usize = CONTENT + 2 * CAPACITY as usize;
@@ -74,6 +76,29 @@ pub fn wish(memory: &impl Memory) -> Result<Wish, Broken> {
     all.into_iter()
         .find(|wish| *wish as u32 == value)
         .ok_or(Broken)
+}
+
+/// Con `true` i dati partono subito, anche se pochi, senza attendere la conferma dei precedenti.
+pub fn set_prompt(memory: &impl Memory, is_prompt: bool) {
+    memory.store(PROMPT, is_prompt.into());
+}
+
+pub fn is_prompt(memory: &impl Memory) -> Result<bool, Broken> {
+    match memory.load(PROMPT) {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(Broken),
+    }
+}
+
+/// Numero di volte in cui il programma ha chiesto al servizio di svegliarlo, per fermare un proprio
+/// thread in attesa.
+pub fn set_calls(memory: &impl Memory, count: u32) {
+    memory.store(CALLS, count);
+}
+
+pub fn calls(memory: &impl Memory) -> u32 {
+    memory.load(CALLS)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -403,12 +428,14 @@ mod tests {
         memory.store(Direction::Incoming.consumed(), 1);
         memory.store(STATE, 5);
         memory.store(WISHES, 3);
+        memory.store(PROMPT, 2);
         let receiver = Receiver::new(Direction::Outgoing);
         assert_eq!(receiver.peek(&memory, &mut [0; 10]), Err(Broken));
         let mut sender = Sender::new(Direction::Incoming);
         assert_eq!(sender.push(&memory, &[1]), Err(Broken));
         assert_eq!(state(&memory), Err(Broken));
         assert_eq!(wish(&memory), Err(Broken));
+        assert_eq!(is_prompt(&memory), Err(Broken));
     }
 
     #[test]
@@ -422,5 +449,11 @@ mod tests {
             set_wish(&memory, value);
             assert_eq!(wish(&memory), Ok(value));
         }
+        for value in [true, false] {
+            set_prompt(&memory, value);
+            assert_eq!(is_prompt(&memory), Ok(value));
+        }
+        set_calls(&memory, 7);
+        assert_eq!((calls(&memory), wish(&memory)), (7, Ok(Wish::Use)));
     }
 }

@@ -534,6 +534,7 @@ fn wrong_destinations_and_too_many_connections_are_refused() {
     for (address, number) in [
         (Ipv4Addr::UNSPECIFIED, 80),
         (Ipv4Addr::new(224, 0, 0, 1), 80),
+        (Ipv4Addr::LOCALHOST, 80),
         (ROUTER, 0),
     ] {
         let remote = SocketAddrV4::new(address, number);

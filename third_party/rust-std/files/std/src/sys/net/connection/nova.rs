@@ -1,0 +1,410 @@
+//! Connessioni TCP tramite il servizio di rete, che il programma raggiunge solo se chi lo ha avviato
+//! gli ha consegnato il canale.
+//!
+//! Mancano ancora le connessioni in ingresso, UDP, i nomi e IPv6.
+
+use nova_net_client::{Connection, Error, Network, Refusal, SERVICE};
+use nova_rt::CallError;
+use nova_rt::ipc::{Channel, Handle};
+
+use super::each_addr;
+pub use super::unsupported::{LookupHost, UdpSocket, lookup_host};
+use crate::ffi::OsStr;
+use crate::fmt;
+use crate::io::{self, BorrowedCursor, ErrorKind, IoSlice, IoSliceMut};
+use crate::net::{Shutdown, SocketAddr, SocketAddrV4, ToSocketAddrs};
+use crate::sync::atomic::{Atomic, AtomicBool, Ordering};
+use crate::sync::{Arc, Condvar, Mutex};
+use crate::sys::{environment, unsupported};
+use crate::time::{Duration, Instant};
+
+/// Il servizio rinuncia dopo 60 secondi senza dire perché. Rinunciando prima si distingue chi non risponde
+/// da chi rifiuta.
+const CONNECT_LIMIT: Duration = Duration::from_secs(50);
+
+/// Canale verso il servizio, preso dall'ambiente la prima volta che serve.
+static NETWORK: Mutex<Option<Network>> = Mutex::new(None);
+
+fn begin(remote: SocketAddrV4) -> io::Result<(Connection, Channel)> {
+    let mut network = NETWORK.lock().unwrap();
+    if network.is_none() {
+        let handle = environment().services.lock().unwrap().remove(OsStr::new(SERVICE));
+        *network = handle.and_then(Handle::from_raw).map(|handle| Network(Channel(handle)));
+    }
+    let Some(network) = &*network else {
+        return Err(io::const_error!(
+            ErrorKind::PermissionDenied,
+            "this program has no access to the network",
+        ));
+    };
+    network.begin(remote).map_err(|error| match error {
+        Error::Refused(Refusal::NoAddress) => {
+            io::const_error!(ErrorKind::NetworkUnreachable, "the network has not assigned an address")
+        }
+        Error::Refused(Refusal::Address) => {
+            io::const_error!(ErrorKind::AddrNotAvailable, "invalid destination address")
+        }
+        Error::Refused(Refusal::Full) => {
+            io::const_error!(ErrorKind::QuotaExceeded, "too many open connections")
+        }
+        _ => io::const_error!(ErrorKind::NetworkDown, "the network service is not running"),
+    })
+}
+
+/// Errore di una connessione già iniziata. `closed` vale se l'altra parte l'ha chiusa.
+fn describe(error: Error, closed: io::Error) -> io::Error {
+    match error {
+        Error::Closed => closed,
+        Error::TimedOut => io::const_error!(ErrorKind::TimedOut, "the operation timed out"),
+        _ => io::const_error!(ErrorKind::ConnectionAborted, "the network service has stopped"),
+    }
+}
+
+/// Turni di chi attende sul canale, che consegna ogni messaggio a un solo thread.
+#[derive(Default)]
+struct Turns {
+    is_taken: bool,
+    /// Volte in cui un'attesa sul canale è finita.
+    ended: u64,
+}
+
+struct Shared {
+    connection: Mutex<Connection>,
+    channel: Channel,
+    turns: Mutex<Turns>,
+    turn_ended: Condvar,
+    local: SocketAddrV4,
+    remote: SocketAddrV4,
+    /// Tempo massimo per ricevere e per inviare.
+    timeouts: Mutex<[Option<Duration>; 2]>,
+    is_nonblocking: Atomic<bool>,
+    is_prompt: Atomic<bool>,
+    /// Direzioni chiuse da questo programma.
+    is_read_closed: Atomic<bool>,
+    is_write_closed: Atomic<bool>,
+}
+
+impl Shared {
+    /// Ripete `action` a ogni novità finché non restituisce un valore. Più thread possono attendere
+    /// insieme: uno solo riceve dal canale e poi avvisa gli altri, che riprovano.
+    fn wait<T>(
+        &self,
+        timeout: Option<Duration>,
+        mut action: impl FnMut(&mut Connection) -> Result<Option<T>, Error>,
+    ) -> Result<T, Error> {
+        let end = timeout.and_then(|timeout| Instant::now().checked_add(timeout));
+        loop {
+            // Va letto prima di provare: le novità successive faranno riprovare.
+            let seen = self.turns.lock().unwrap().ended;
+            if let Some(value) = action(&mut self.connection.lock().unwrap())? {
+                return Ok(value);
+            }
+            let left = end.map(|end| end.saturating_duration_since(Instant::now()));
+            let mut turns = self.turns.lock().unwrap();
+            if turns.ended != seen {
+                continue;
+            }
+            if turns.is_taken {
+                match left {
+                    None => drop(self.turn_ended.wait(turns).unwrap()),
+                    Some(Duration::ZERO) => return Err(Error::TimedOut),
+                    Some(left) => drop(self.turn_ended.wait_timeout(turns, left).unwrap()),
+                }
+                continue;
+            }
+            turns.is_taken = true;
+            drop(turns);
+            let received = self.channel.receive(&mut [], left);
+            let mut turns = self.turns.lock().unwrap();
+            turns.is_taken = false;
+            turns.ended += 1;
+            drop(turns);
+            self.turn_ended.notify_all();
+            match received {
+                Ok(_) => {}
+                Err(CallError::TimedOut) => return Err(Error::TimedOut),
+                // Il servizio può averne scritto il motivo prima di lasciare la connessione.
+                Err(_) => {
+                    let last = action(&mut self.connection.lock().unwrap())?;
+                    return last.ok_or(Error::Unavailable);
+                }
+            }
+        }
+    }
+
+    /// Come [`Self::wait`], secondo le opzioni scelte dal programma. `direction` è l'indice in
+    /// `timeouts`.
+    fn perform<T>(
+        &self,
+        direction: usize,
+        closed: impl FnOnce() -> io::Error,
+        action: impl FnMut(&mut Connection) -> Result<Option<T>, Error>,
+    ) -> io::Result<T> {
+        let is_nonblocking = self.is_nonblocking.load(Ordering::Relaxed);
+        let timeout = if is_nonblocking {
+            Some(Duration::ZERO)
+        } else {
+            self.timeouts.lock().unwrap()[direction]
+        };
+        self.wait(timeout, action).map_err(|error| match error {
+            Error::TimedOut if is_nonblocking => {
+                io::const_error!(ErrorKind::WouldBlock, "the operation would block")
+            }
+            error => describe(error, closed()),
+        })
+    }
+
+    fn receive(
+        &self,
+        mut action: impl FnMut(&mut Connection) -> Result<Option<usize>, Error>,
+    ) -> io::Result<usize> {
+        self.perform(READ, reset, |connection| {
+            let received = action(connection)?;
+            let is_closed = self.is_read_closed.load(Ordering::Relaxed);
+            Ok(received.or(is_closed.then_some(0)))
+        })
+    }
+
+    fn set_timeout(&self, direction: usize, timeout: Option<Duration>) -> io::Result<()> {
+        if timeout == Some(Duration::ZERO) {
+            return Err(io::Error::ZERO_TIMEOUT);
+        }
+        self.timeouts.lock().unwrap()[direction] = timeout;
+        Ok(())
+    }
+}
+
+const READ: usize = 0;
+const WRITE: usize = 1;
+
+fn reset() -> io::Error {
+    io::const_error!(ErrorKind::ConnectionReset, "the connection was closed by the other end")
+}
+
+#[derive(Clone)]
+pub struct TcpStream(Arc<Shared>);
+
+impl TcpStream {
+    pub fn connect<A: ToSocketAddrs>(addr: A) -> io::Result<TcpStream> {
+        each_addr(addr, |addr| Self::connect_timeout(addr, CONNECT_LIMIT))
+    }
+
+    pub fn connect_timeout(addr: &SocketAddr, timeout: Duration) -> io::Result<TcpStream> {
+        if timeout.is_zero() {
+            return Err(io::Error::ZERO_TIMEOUT);
+        }
+        let SocketAddr::V4(remote) = *addr else {
+            return Err(io::const_error!(
+                ErrorKind::NetworkUnreachable,
+                "IPv6 is not available yet",
+            ));
+        };
+        let (connection, channel) = begin(remote)?;
+        let shared = Shared {
+            local: connection.local(),
+            connection: Mutex::new(connection),
+            channel,
+            turns: Mutex::default(),
+            turn_ended: Condvar::new(),
+            remote,
+            timeouts: Mutex::new([None; 2]),
+            is_nonblocking: AtomicBool::new(false),
+            is_prompt: AtomicBool::new(false),
+            is_read_closed: AtomicBool::new(false),
+            is_write_closed: AtomicBool::new(false),
+        };
+        let timeout = Some(timeout.min(CONNECT_LIMIT));
+        shared.wait(timeout, |connection| Ok(connection.is_ready()?.then_some(()))).map_err(
+            |error| {
+                let refused = io::const_error!(
+                    ErrorKind::ConnectionRefused,
+                    "the other end refused the connection",
+                );
+                describe(error, refused)
+            },
+        )?;
+        Ok(Self(Arc::new(shared)))
+    }
+
+    pub fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+        self.0.set_timeout(READ, timeout)
+    }
+
+    pub fn set_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+        self.0.set_timeout(WRITE, timeout)
+    }
+
+    pub fn read_timeout(&self) -> io::Result<Option<Duration>> {
+        Ok(self.0.timeouts.lock().unwrap()[READ])
+    }
+
+    pub fn write_timeout(&self) -> io::Result<Option<Duration>> {
+        Ok(self.0.timeouts.lock().unwrap()[WRITE])
+    }
+
+    pub fn peek(&self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.receive(|connection| connection.peek(buf))
+    }
+
+    pub fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.receive(|connection| connection.receive(buf))
+    }
+
+    pub fn read_buf(&self, cursor: BorrowedCursor<'_, u8>) -> io::Result<()> {
+        io::default_read_buf(|buf| self.read(buf), cursor)
+    }
+
+    pub fn read_vectored(&self, bufs: &mut [IoSliceMut<'_>]) -> io::Result<usize> {
+        io::default_read_vectored(|buf| self.read(buf), bufs)
+    }
+
+    pub fn is_read_vectored(&self) -> bool {
+        false
+    }
+
+    pub fn write(&self, buf: &[u8]) -> io::Result<usize> {
+        let closed = || {
+            if self.0.is_write_closed.load(Ordering::Relaxed) {
+                io::const_error!(ErrorKind::BrokenPipe, "the connection is closed for writing")
+            } else {
+                reset()
+            }
+        };
+        self.0.perform(WRITE, closed, |connection| connection.send(buf))
+    }
+
+    pub fn write_vectored(&self, bufs: &[IoSlice<'_>]) -> io::Result<usize> {
+        io::default_write_vectored(|buf| self.write(buf), bufs)
+    }
+
+    pub fn is_write_vectored(&self) -> bool {
+        false
+    }
+
+    pub fn peer_addr(&self) -> io::Result<SocketAddr> {
+        Ok(SocketAddr::V4(self.0.remote))
+    }
+
+    pub fn socket_addr(&self) -> io::Result<SocketAddr> {
+        Ok(SocketAddr::V4(self.0.local))
+    }
+
+    pub fn shutdown(&self, how: Shutdown) -> io::Result<()> {
+        let mut connection = self.0.connection.lock().unwrap();
+        if matches!(how, Shutdown::Read | Shutdown::Both) {
+            self.0.is_read_closed.store(true, Ordering::Relaxed);
+        }
+        let mut result = Ok(());
+        if matches!(how, Shutdown::Write | Shutdown::Both) {
+            self.0.is_write_closed.store(true, Ordering::Relaxed);
+            result = connection.finish();
+        }
+        // Chi sta attendendo in un altro thread deve accorgersene.
+        result.and_then(|()| connection.call()).map_err(|error| describe(error, reset()))
+    }
+
+    pub fn duplicate(&self) -> io::Result<TcpStream> {
+        Ok(self.clone())
+    }
+
+    pub fn set_linger(&self, linger: Option<Duration>) -> io::Result<()> {
+        if linger.is_some() { unsupported() } else { Ok(()) }
+    }
+
+    pub fn linger(&self) -> io::Result<Option<Duration>> {
+        Ok(None)
+    }
+
+    pub fn set_keepalive(&self, keepalive: bool) -> io::Result<()> {
+        if keepalive { unsupported() } else { Ok(()) }
+    }
+
+    pub fn keepalive(&self) -> io::Result<bool> {
+        Ok(false)
+    }
+
+    pub fn set_nodelay(&self, nodelay: bool) -> io::Result<()> {
+        let mut connection = self.0.connection.lock().unwrap();
+        connection.set_prompt(nodelay).map_err(|error| describe(error, reset()))?;
+        self.0.is_prompt.store(nodelay, Ordering::Relaxed);
+        Ok(())
+    }
+
+    pub fn nodelay(&self) -> io::Result<bool> {
+        Ok(self.0.is_prompt.load(Ordering::Relaxed))
+    }
+
+    pub fn set_ttl(&self, _: u32) -> io::Result<()> {
+        unsupported()
+    }
+
+    pub fn ttl(&self) -> io::Result<u32> {
+        unsupported()
+    }
+
+    pub fn take_error(&self) -> io::Result<Option<io::Error>> {
+        Ok(None)
+    }
+
+    pub fn set_nonblocking(&self, nonblocking: bool) -> io::Result<()> {
+        self.0.is_nonblocking.store(nonblocking, Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+impl fmt::Debug for TcpStream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TcpStream").field("addr", &self.0.local).field("peer", &self.0.remote).finish()
+    }
+}
+
+/// Le connessioni in ingresso non sono ancora disponibili.
+pub struct TcpListener(!);
+
+impl TcpListener {
+    pub fn bind<A: ToSocketAddrs>(_: A) -> io::Result<TcpListener> {
+        unsupported()
+    }
+
+    pub fn socket_addr(&self) -> io::Result<SocketAddr> {
+        self.0
+    }
+
+    pub fn accept(&self) -> io::Result<(TcpStream, SocketAddr)> {
+        self.0
+    }
+
+    pub fn duplicate(&self) -> io::Result<TcpListener> {
+        self.0
+    }
+
+    pub fn set_ttl(&self, _: u32) -> io::Result<()> {
+        self.0
+    }
+
+    pub fn ttl(&self) -> io::Result<u32> {
+        self.0
+    }
+
+    pub fn set_only_v6(&self, _: bool) -> io::Result<()> {
+        self.0
+    }
+
+    pub fn only_v6(&self) -> io::Result<bool> {
+        self.0
+    }
+
+    pub fn take_error(&self) -> io::Result<Option<io::Error>> {
+        self.0
+    }
+
+    pub fn set_nonblocking(&self, _: bool) -> io::Result<()> {
+        self.0
+    }
+}
+
+impl fmt::Debug for TcpListener {
+    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0
+    }
+}

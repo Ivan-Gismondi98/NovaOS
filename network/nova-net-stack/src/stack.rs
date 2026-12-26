@@ -293,7 +293,7 @@ impl Stack {
     /// Inizia una connessione. È pronta quando [`Self::state`] vale [`State::Established`].
     pub fn connect(&mut self, remote: SocketAddrV4) -> Result<Connection, Refusal> {
         let source = self.configuration.ok_or(Refusal::NoAddress)?.address;
-        if !is_destination(*remote.ip()) || remote.ip().is_broadcast() || remote.port() == 0 {
+        if !is_computer(*remote.ip()) || remote.port() == 0 {
             return Err(Refusal::Address);
         }
         self.check_room(1)?;
@@ -402,6 +402,14 @@ impl Stack {
         }
     }
 
+    /// Con `true` i dati partono subito, anche se pochi. Altrimenti, finché i precedenti non sono
+    /// confermati, si attende di riempire un pacchetto.
+    pub fn set_prompt(&mut self, connection: &Connection, is_prompt: bool) {
+        self.sockets
+            .get_mut::<tcp::Socket<'_>>(connection.0)
+            .set_nagle_enabled(!is_prompt);
+    }
+
     /// Conclude l'invio: l'altra parte riceve i dati rimasti e poi la fine. Si può ancora ricevere.
     pub fn finish(&mut self, connection: &Connection) {
         self.sockets
@@ -496,7 +504,7 @@ impl Stack {
 
 /// Vero se l'indirizzo può appartenere a un solo computer.
 fn is_computer(address: Ipv4Addr) -> bool {
-    is_destination(address) && !address.is_broadcast() && !address.is_loopback()
+    is_destination(address) && !address.is_broadcast()
 }
 
 /// Vero se l'indirizzo può appartenere a un computer di quella rete.
@@ -512,7 +520,8 @@ fn is_host(address: Ipv4Addr, network: Ipv4Cidr) -> bool {
 
 /// Vero se l'indirizzo può indicare un computer o, per UDP, tutti quelli della rete locale.
 fn is_destination(address: Ipv4Addr) -> bool {
-    !address.is_unspecified() && !address.is_multicast()
+    // Un pacchetto diretto a questo computer non deve uscire sulla rete.
+    !address.is_unspecified() && !address.is_multicast() && !address.is_loopback()
 }
 
 fn new_tcp() -> tcp::Socket<'static> {

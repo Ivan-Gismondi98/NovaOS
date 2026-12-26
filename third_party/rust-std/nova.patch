@@ -2,11 +2,12 @@ diff --git a/std/Cargo.toml b/std/Cargo.toml
 index 1d35b42..2ecaa5b 100644
 --- a/std/Cargo.toml
 +++ b/std/Cargo.toml
-@@ -73,6 +73,10 @@ fortanix-sgx-abi = { version = "0.6.1", features = [
+@@ -73,6 +73,11 @@ fortanix-sgx-abi = { version = "0.6.1", features = [
  [target.'cfg(target_os = "motor")'.dependencies]
  moto-rt = { version = "0.17", features = ['rustc-dep-of-std'], public = true }
  
 +[target.'cfg(target_os = "nova")'.dependencies]
++nova-net-client = { path = "../../../../../network/nova-net-client", features = ['rustc-dep-of-std'], public = true }
 +nova-program = { path = "../../../../../userland/nova-program", features = ['rustc-dep-of-std'], public = true }
 +nova-rt = { path = "../../../../../userland/nova-rt", features = ['rustc-dep-of-std'], public = true }
 +
@@ -179,6 +180,21 @@ index 88d9d42..6a9fdb3 100644
      target_os = "motor" => {
          mod motor;
          pub use self::motor::*;
+diff --git a/std/src/sys/net/connection/mod.rs b/std/src/sys/net/connection/mod.rs
+--- a/std/src/sys/net/connection/mod.rs
++++ b/std/src/sys/net/connection/mod.rs
+@@ -18,6 +18,11 @@ cfg_select! {
+         mod wasip1;
+         pub use wasip1::*;
+     }
++    target_os = "nova" => {
++        mod nova;
++        mod unsupported;
++        pub use nova::*;
++    }
+     target_os = "motor" => {
+         mod motor;
+         pub use motor::*;
 diff --git a/std/src/sys/paths/mod.rs b/std/src/sys/paths/mod.rs
 index 69c814e..e37f4a4 100644
 --- a/std/src/sys/paths/mod.rs

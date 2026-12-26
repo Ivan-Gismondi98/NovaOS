@@ -5,7 +5,9 @@ use core::time::Duration;
 
 use nova_ethernet::{Broken, MAX_PACKET};
 use nova_ethernet_port::{Interface, InterfaceError, Port};
-use nova_net_protocol::{Refusal, Request as Question, Status, reply};
+use nova_net_protocol::{
+    ADDRESS_LENGTH, Refusal, Request as Question, Status, encode_address, reply,
+};
 use nova_net_stack::{Link, Refusal as StackRefusal, Stack};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle};
@@ -200,8 +202,10 @@ impl Network {
                 };
             }
             Some(Question::Connect(remote)) => match self.connect(client, remote) {
-                Ok(handles) => {
+                Ok((handles, local)) => {
+                    buffer[..ADDRESS_LENGTH].copy_from_slice(&encode_address(local));
                     return Reply {
+                        length: ADDRESS_LENGTH,
                         handles,
                         ..Reply::new(reply::OPENED)
                     };
@@ -232,7 +236,12 @@ impl Network {
         })
     }
 
-    fn connect(&mut self, client: &Client, remote: SocketAddrV4) -> Result<Resources, Refusal> {
+    /// Restituisce ciò che si consegna al programma e l'indirizzo locale.
+    fn connect(
+        &mut self,
+        client: &Client,
+        remote: SocketAddrV4,
+    ) -> Result<(Resources, SocketAddrV4), Refusal> {
         let connections = self.connections.iter();
         let own = connections.filter(|connection| connection.client == client.0);
         if self.connections.len() >= MAX_CONNECTIONS || own.count() >= MAX_PER_CLIENT {
@@ -246,13 +255,14 @@ impl Network {
                 StackRefusal::Full => Refusal::Full,
                 _ => Refusal::Address,
             })?;
-        match Connection::share(&self.wake) {
-            Ok((shared, handles)) => {
+        let local = self.stack.addresses(&inner).map(|[local, _]| local);
+        match (Connection::share(&self.wake), local) {
+            (Ok((shared, handles)), Some(local)) => {
                 let connection = Connection::new(client.0, inner, shared);
                 self.connections.push(connection);
-                Ok(handles)
+                Ok((handles, local))
             }
-            Err(_) => {
+            _ => {
                 self.stack.abort(inner);
                 Err(Refusal::Full)
             }

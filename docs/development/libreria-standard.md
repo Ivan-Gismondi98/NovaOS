@@ -1,15 +1,17 @@
 # Libreria standard di Rust
 
-Un programma Rust ordinario, che usa solo `std`, può leggere e scrivere file, creare thread e avviare altri programmi su NOVA OS. Le scelte e i motivi sono nella [decisione 0022](../decisions/0022-libreria-standard.md).
+Un programma Rust ordinario, che usa solo `std`, può leggere e scrivere file, creare thread, avviare altri programmi e usare la rete su NOVA OS. Le scelte e i motivi sono nella [decisione 0022](../decisions/0022-libreria-standard.md).
 
 ```text
-programma ── std ── nova-program ── nova-rt ── kernel e servizio dei file
+programma ── std ─┬─ nova-program ──── nova-rt ── kernel e servizio dei file
+                  └─ nova-net-client ─ nova-rt ── servizio di rete
 ```
 
 | Parte | Compito |
 |---|---|
 | `third_party/rust-std` | Modifiche alla libreria di Rust |
 | `userland/nova-program` | Dati di avvio e accesso ai file, utili anche a chi avvia programmi |
+| `network/nova-net-client` | Accesso al [servizio di rete](../network/servizio-di-rete.md) |
 | `userland/nova-rt` | Chiamate al kernel |
 | `userland/x86_64-unknown-nova.json` | Descrizione del sistema per il compilatore |
 
@@ -29,6 +31,15 @@ I programmi che avvia a sua volta ricevono le stesse cartelle, con gli stessi di
 
 Queste aggiunte alle funzioni di `std` sono provvisorie. I programmi ordinari non ne hanno bisogno.
 
+## Rete
+
+`std::net::TcpStream` funziona se chi avvia il programma gli ha consegnato il canale `rete`, cioè, per un'applicazione, se ne ha il [permesso](../services/permessi.md). Altrimenti l'errore è `PermissionDenied`. I motivi delle scelte sono nella [decisione 0037](../decisions/0037-rete-nella-libreria-standard.md).
+
+- Più thread possono usare la stessa connessione, anche con `try_clone`.
+- `connect` rinuncia dopo 50 secondi. Se il computer non ha ancora un indirizzo l'errore è `NetworkUnreachable`.
+- Un'attesa scaduta dà `TimedOut`.
+- `std` prende il canale al primo uso: dopo, `take_service("rete")` non trova nulla, e viceversa.
+
 ## Percorsi
 
 - Ogni cartella concessa ha un percorso assoluto, per esempio `/dati`. Le cartelle intermedie e `/` si possono solo elencare.
@@ -44,6 +55,7 @@ Queste aggiunte alle funzioni di `std` sono provvisorie. I programmi ordinari no
 | Thread, `Mutex`, `Condvar`, `RwLock`, canali, `thread_local!` | Completi, tranne i limiti qui sotto |
 | File e cartelle | Lettura, scrittura, posizione, lunghezza, elenchi, creazione, eliminazione, spostamento, salvataggio su disco |
 | Processi | Avvio, argomenti, variabili, flussi, attesa, arresto, codice di uscita |
+| Rete | Connessioni TCP in uscita: attese massime, operazioni senza attesa, `peek`, `shutdown`, `nodelay` |
 | Tempo | Orologio, attese e data, precisa al secondo |
 | Panic | Il messaggio va tra gli errori del programma o, se mancano, nel registro del kernel; il programma termina |
 
@@ -53,7 +65,8 @@ Dove è previsto un errore, il tipo è `Unsupported`.
 
 | Funzione | Che cosa accade | Quando |
 |---|---|---|
-| Rete (`std::net`) | Errore | Fase 10 |
+| Rete: nomi, `TcpListener`, `UdpSocket`, IPv6, `localhost` | Errore, di tipo diverso per IPv6 e `localhost` | Fase 10 |
+| Rete: `linger`, `keepalive`, `ttl` | Errore | Da definire |
 | Terminale | `is_terminal` risponde sempre no | Con il terminale |
 | `available_parallelism` | Errore; molti programmi usano allora un solo thread | Da definire |
 | Blocco dei file, collegamenti, date e permessi da modificare | Errore | Da definire |
@@ -85,6 +98,8 @@ Dove è previsto un errore, il tipo è `Unsupported`.
 Per aggiungerne uno: compilarlo con lo scenario `std`, indicandolo in `PROGRAMS` (`tools/nova-dev/src/std_library.rs`), poi registrarne versione, licenze e modifiche. Gli ostacoli più comuni sono `libc` e `std::os::unix`.
 
 ## Prove
+
+La rete si prova nello scenario `permessi`.
 
 Scenario `std`: `userland/nova-std-test` usa soltanto `std`, si trova su un disco ext4 e viene avviato con due cartelle, una in sola lettura.
 

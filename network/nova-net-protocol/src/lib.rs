@@ -28,7 +28,7 @@ pub mod reply {
     /// Dati: [`super::Status`].
     pub const STATUS: u32 = 1;
     /// Handle, nell'ordine: memoria della connessione, evento da segnalare al servizio, canale
-    /// da cui si ricevono i suoi segnali.
+    /// da cui si ricevono i suoi segnali. Dati: indirizzo locale, come in [`super::encode_address`].
     pub const OPENED: u32 = 2;
     /// Dati: [`super::Refusal`], su un byte.
     pub const REFUSED: u32 = 3;
@@ -53,10 +53,7 @@ impl Request {
         match (kind, data) {
             (STATUS, []) => Some(Self::Status),
             (SHARE, []) => Some(Self::Share),
-            (CONNECT, &[a, b, c, d, low, high]) => {
-                let port = u16::from_le_bytes([low, high]);
-                Some(Self::Connect(SocketAddrV4::new([a, b, c, d].into(), port)))
-            }
+            (CONNECT, data) => decode_address(data).map(Self::Connect),
             _ => None,
         }
     }
@@ -67,12 +64,31 @@ impl Request {
             Self::Status => (STATUS, 0),
             Self::Share => (SHARE, 0),
             Self::Connect(address) => {
-                buffer[..4].copy_from_slice(&address.ip().octets());
-                buffer[4..6].copy_from_slice(&address.port().to_le_bytes());
-                (CONNECT, 6)
+                buffer[..ADDRESS_LENGTH].copy_from_slice(&encode_address(*address));
+                (CONNECT, ADDRESS_LENGTH)
             }
         }
     }
+}
+
+/// Byte di indirizzo e porta.
+pub const ADDRESS_LENGTH: usize = 6;
+
+#[must_use]
+pub fn encode_address(address: SocketAddrV4) -> [u8; ADDRESS_LENGTH] {
+    let [a, b, c, d] = address.ip().octets();
+    let [low, high] = address.port().to_le_bytes();
+    [a, b, c, d, low, high]
+}
+
+/// `None` se la lunghezza è errata.
+#[must_use]
+pub fn decode_address(data: &[u8]) -> Option<SocketAddrV4> {
+    let &[a, b, c, d, low, high] = data else {
+        return None;
+    };
+    let port = u16::from_le_bytes([low, high]);
+    Some(SocketAddrV4::new([a, b, c, d].into(), port))
 }
 
 /// Motivo per cui il servizio non apre una connessione.

@@ -7,7 +7,7 @@ use core::net::SocketAddrV4;
 use core::time::Duration;
 
 use nova_net_protocol::stream::{self, Broken, Direction, Memory, Receiver, Sender, State, Wish};
-use nova_net_protocol::{MAX_LENGTH, PROTOCOL, Request, reply};
+use nova_net_protocol::{MAX_LENGTH, PROTOCOL, Request, decode_address, reply};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Message, Received};
 use nova_rt::memory::{Mapping, SharedMemory};
@@ -101,35 +101,47 @@ impl Network {
         remote: SocketAddrV4,
         timeout: Option<Duration>,
     ) -> Result<Stream, Error> {
+        let (connection, channel) = self.begin(remote)?;
+        let mut stream = Stream {
+            connection,
+            channel,
+        };
+        stream.wait_until(timeout, |connection| {
+            Ok(connection.is_ready()?.then_some(()))
+        })?;
+        Ok(stream)
+    }
+
+    /// Inizia una connessione TCP. Il canale riceve un messaggio vuoto a ogni novità e si chiude quando il
+    /// servizio la lascia.
+    pub fn begin(&self, remote: SocketAddrV4) -> Result<(Connection, Channel), Error> {
         let mut answer = [0; MAX_LENGTH];
         let received = self.ask(Request::Connect(remote), &mut answer)?;
-        let mut stream = match (received.kind, received.handles) {
+        let answer = &answer[..received.length];
+        match (received.kind, received.handles) {
             (reply::OPENED, [Some(memory), Some(other), Some(channel), None]) => {
                 let memory = SharedMemory(memory)
                     .map(true)
                     .ok()
                     .filter(|memory| memory.length() == stream::LENGTH)
                     .ok_or(Error::Unavailable)?;
-                Stream {
+                let connection = Connection {
                     memory: Shared(memory),
                     outgoing: Sender::new(Direction::Outgoing),
                     incoming: Receiver::new(Direction::Incoming),
                     other: Event(other),
-                    channel: Channel(channel),
-                }
+                    local: decode_address(answer).ok_or(Error::Unavailable)?,
+                    is_finished: false,
+                    calls: 0,
+                };
+                Ok((connection, Channel(channel)))
             }
             (reply::REFUSED, _) => {
-                let refusal = Refusal::decode(&answer[..received.length]);
-                return Err(refusal.map_or(Error::Unavailable, Error::Refused));
+                let refusal = Refusal::decode(answer);
+                Err(refusal.map_or(Error::Unavailable, Error::Refused))
             }
-            _ => return Err(Error::Unavailable),
-        };
-        stream.wait_until(timeout, |stream| match stream::state(&stream.memory)? {
-            State::Connecting => Ok(None),
-            State::Closed => Err(Error::Closed),
-            _ => Ok(Some(())),
-        })?;
-        Ok(stream)
+            _ => Err(Error::Unavailable),
+        }
     }
 
     fn send(&self, request: Request, timeout: Option<Duration>) -> Result<(), CallError> {
@@ -153,15 +165,117 @@ impl Network {
     }
 }
 
-/// Connessione TCP. Alla fine il servizio invia i dati rimasti e la chiude. Si chiude anche insieme al
+/// Connessione TCP usata senza attendere: chi la usa riprova a ogni novità segnalata dal canale di
+/// [`Network::begin`]. Alla fine il servizio invia i dati rimasti e la chiude. Si chiude anche insieme al
 /// [`Network`] che l'ha aperta.
-pub struct Stream {
+pub struct Connection {
     memory: Shared,
     outgoing: Sender,
     incoming: Receiver,
     /// Sveglia il servizio.
     other: Event,
-    /// Riceve un messaggio vuoto a ogni novità.
+    local: SocketAddrV4,
+    is_finished: bool,
+    calls: u32,
+}
+
+impl Connection {
+    /// Indirizzo locale.
+    #[must_use]
+    pub fn local(&self) -> SocketAddrV4 {
+        self.local
+    }
+
+    /// Falso finché l'altra parte non risponde; [`Error::Closed`] se ha rifiutato o non lo farà più.
+    pub fn is_ready(&self) -> Result<bool, Error> {
+        match stream::state(&self.memory)? {
+            State::Connecting => Ok(false),
+            State::Closed => Err(Error::Closed),
+            _ => Ok(true),
+        }
+    }
+
+    /// Invia ciò per cui c'è posto e ne restituisce la quantità. `None` se bisogna attendere.
+    pub fn send(&mut self, data: &[u8]) -> Result<Option<usize>, Error> {
+        if data.is_empty() {
+            return Ok(Some(0));
+        }
+        let state = stream::state(&self.memory)?;
+        if self.is_finished || matches!(state, State::Finished | State::Closed) {
+            return Err(Error::Closed);
+        }
+        let count = self.outgoing.push(&self.memory, data)?;
+        if self.outgoing.take_signal() {
+            self.notify()?;
+        }
+        Ok((count > 0).then_some(count))
+    }
+
+    /// Riceve i dati già arrivati e ne restituisce la quantità. `None` se bisogna attendere; zero se
+    /// l'altra parte ha concluso l'invio, o se `target` è vuoto.
+    pub fn receive(&mut self, target: &mut [u8]) -> Result<Option<usize>, Error> {
+        let count = self.peek(target)?;
+        if let Some(count @ 1..) = count {
+            self.incoming.advance(&self.memory, count);
+            if self.incoming.take_signal() {
+                self.notify()?;
+            }
+        }
+        Ok(count)
+    }
+
+    /// Come [`Self::receive`], ma i dati restano da leggere.
+    pub fn peek(&self, target: &mut [u8]) -> Result<Option<usize>, Error> {
+        if target.is_empty() {
+            return Ok(Some(0));
+        }
+        // Lo stato va letto prima dei dati, che lo precedono.
+        let state = stream::state(&self.memory)?;
+        match (self.incoming.peek(&self.memory, target)?, state) {
+            (0, State::Connecting | State::Open) => Ok(None),
+            (0, State::Ended | State::Finished) => Ok(Some(0)),
+            (0, State::Closed) => Err(Error::Closed),
+            (count, _) => Ok(Some(count)),
+        }
+    }
+
+    /// Conclude l'invio: l'altra parte riceve i dati rimasti e poi la fine. Si può ancora ricevere, ma
+    /// non più inviare.
+    pub fn finish(&mut self) -> Result<(), Error> {
+        self.is_finished = true;
+        stream::set_wish(&self.memory, Wish::Finish);
+        self.notify()
+    }
+
+    /// Con `true` i dati partono subito, anche se pochi.
+    pub fn set_prompt(&mut self, is_prompt: bool) -> Result<(), Error> {
+        stream::set_prompt(&self.memory, is_prompt);
+        self.notify()
+    }
+
+    /// Chiede un messaggio sul canale, per svegliare un altro thread del programma.
+    pub fn call(&mut self) -> Result<(), Error> {
+        self.calls = self.calls.wrapping_add(1);
+        stream::set_calls(&self.memory, self.calls);
+        self.notify()
+    }
+
+    fn notify(&self) -> Result<(), Error> {
+        self.other.signal().map_err(|_| Error::Unavailable)
+    }
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        stream::set_wish(&self.memory, Wish::Close);
+        // Se il servizio non c'è più la connessione è già chiusa.
+        let _ = self.notify();
+    }
+}
+
+/// Connessione TCP usata da un solo thread, che attende quando serve.
+pub struct Stream {
+    connection: Connection,
     channel: Channel,
 }
 
@@ -169,22 +283,7 @@ impl Stream {
     /// Invia dati, attendendo se non c'è posto, e ne restituisce la quantità accettata, mai zero se
     /// `data` non è vuoto.
     pub fn send(&mut self, data: &[u8], timeout: Option<Duration>) -> Result<usize, Error> {
-        if data.is_empty() {
-            return Ok(0);
-        }
-        self.wait_until(timeout, |stream| {
-            if matches!(
-                stream::state(&stream.memory)?,
-                State::Finished | State::Closed
-            ) {
-                return Err(Error::Closed);
-            }
-            let count = stream.outgoing.push(&stream.memory, data)?;
-            if stream.outgoing.take_signal() {
-                stream.notify()?;
-            }
-            Ok((count > 0).then_some(count))
-        })
+        self.wait_until(timeout, |connection| connection.send(data))
     }
 
     /// Riceve dati, attendendo se non ce ne sono, e ne restituisce la quantità. Zero indica che l'altra
@@ -194,48 +293,23 @@ impl Stream {
         target: &mut [u8],
         timeout: Option<Duration>,
     ) -> Result<usize, Error> {
-        if target.is_empty() {
-            return Ok(0);
-        }
-        self.wait_until(timeout, |stream| {
-            // Lo stato va letto prima dei dati, che lo precedono.
-            let state = stream::state(&stream.memory)?;
-            let count = stream.incoming.peek(&stream.memory, target)?;
-            if count > 0 {
-                stream.incoming.advance(&stream.memory, count);
-                if stream.incoming.take_signal() {
-                    stream.notify()?;
-                }
-                return Ok(Some(count));
-            }
-            match state {
-                State::Connecting | State::Open => Ok(None),
-                State::Ended | State::Finished => Ok(Some(0)),
-                State::Closed => Err(Error::Closed),
-            }
-        })
+        self.wait_until(timeout, |connection| connection.receive(target))
     }
 
-    /// Conclude l'invio: l'altra parte riceve i dati rimasti e poi la fine. Si può ancora ricevere, ma
-    /// non più inviare.
+    /// Come [`Connection::finish`].
     pub fn finish(&mut self) -> Result<(), Error> {
-        stream::set_wish(&self.memory, Wish::Finish);
-        self.notify()
-    }
-
-    fn notify(&self) -> Result<(), Error> {
-        self.other.signal().map_err(|_| Error::Unavailable)
+        self.connection.finish()
     }
 
     /// Ripete `action` a ogni novità finché non restituisce un valore.
     fn wait_until<T>(
         &mut self,
         timeout: Option<Duration>,
-        mut action: impl FnMut(&mut Self) -> Result<Option<T>, Error>,
+        mut action: impl FnMut(&mut Connection) -> Result<Option<T>, Error>,
     ) -> Result<T, Error> {
         let end = timeout.map(|timeout| nova_rt::now().saturating_add(timeout));
         loop {
-            if let Some(value) = action(self)? {
+            if let Some(value) = action(&mut self.connection)? {
                 return Ok(value);
             }
             let left = end.map(|end| end.saturating_sub(nova_rt::now()));
@@ -243,16 +317,8 @@ impl Stream {
                 Ok(_) => {}
                 Err(CallError::TimedOut) => return Err(Error::TimedOut),
                 // Il servizio può averne scritto il motivo prima di lasciare la connessione.
-                Err(_) => return action(self)?.ok_or(Error::Unavailable),
+                Err(_) => return action(&mut self.connection)?.ok_or(Error::Unavailable),
             }
         }
-    }
-}
-
-impl Drop for Stream {
-    fn drop(&mut self) {
-        stream::set_wish(&self.memory, Wish::Close);
-        // Se il servizio non c'è più la connessione è già chiusa.
-        let _ = self.notify();
     }
 }

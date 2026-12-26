@@ -31,6 +31,9 @@ pub(crate) struct Connection {
     outgoing: Receiver,
     incoming: Sender,
     state: State,
+    /// Ultimi valori scritti dal programma.
+    is_prompt: bool,
+    calls: u32,
     /// La fine dell'invio è già stata comunicata all'altra parte.
     finished: bool,
     abandoned: bool,
@@ -64,6 +67,8 @@ impl Connection {
             outgoing: Receiver::new(Direction::Outgoing),
             incoming: Sender::new(Direction::Incoming),
             state: State::Connecting,
+            is_prompt: false,
+            calls: 0,
             finished: false,
             abandoned: false,
             end: None,
@@ -115,6 +120,11 @@ impl Connection {
         if wish == Wish::Close && now >= *self.end.get_or_insert(now + CLOSING) {
             return Ok(false);
         }
+        let is_prompt = stream::is_prompt(memory)?;
+        if is_prompt != self.is_prompt {
+            self.is_prompt = is_prompt;
+            stack.set_prompt(&self.inner, is_prompt);
+        }
         let mut can_send = true;
         while !self.finished {
             let count = self.outgoing.peek(memory, buffer)?;
@@ -162,6 +172,11 @@ impl Connection {
         if state != self.state {
             self.state = state;
             stream::set_state(memory, state);
+            signal = true;
+        }
+        let calls = stream::calls(memory);
+        if calls != self.calls {
+            self.calls = calls;
             signal = true;
         }
         if signal {

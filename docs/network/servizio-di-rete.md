@@ -1,6 +1,6 @@
 # Servizio di rete
 
-`network/nova-network-service` è l'unico programma che usa la scheda di rete e i [protocolli TCP/IP](protocolli.md). Gli altri gli chiedono le connessioni tramite `network/nova-net-client`. I motivi e le misure sono nella decisione [0035](../decisions/0035-collocazione-della-rete.md).
+`network/nova-network-service` è l'unico programma che usa la scheda di rete e i [protocolli TCP/IP](protocolli.md). Gli altri gli chiedono le connessioni con [`std::net`](../development/libreria-standard.md#rete) o, senza la libreria standard, con `network/nova-net-client`. I motivi e le misure sono nella decisione [0035](../decisions/0035-collocazione-della-rete.md).
 
 ## Chi può usarla
 
@@ -40,12 +40,12 @@ In QEMU, scenario `rete`:
 - richieste e memorie errate, mentre un altro programma continua a usare la rete;
 - servizio fermato e sostituito, poi driver chiuso.
 
-Scenario `permessi`: la stessa applicazione usa la rete solo dopo il consenso dell'utente.
+Scenario `permessi`: la stessa applicazione usa la rete solo dopo il consenso dell'utente, con la libreria standard.
 
 ## Limiti
 
 - Solo connessioni TCP in uscita: mancano quelle in ingresso, UDP, i nomi e IPv6.
 - Il permesso vale per qualsiasi indirizzo: mancano un firewall e regole più precise.
 - Se il servizio si interrompe, le applicazioni già avviate devono ripartire per usare di nuovo la rete.
-- La libreria standard di Rust non usa ancora il servizio: `std::net` non funziona.
+- Un programma non può collegarsi a un altro dello stesso computer (`localhost`).
 - Il servizio non reagisce ancora quando si scollega il cavo.
