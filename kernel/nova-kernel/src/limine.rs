@@ -121,6 +121,12 @@ struct Modules {
     entries: *const *const File,
 }
 
+#[repr(C)]
+struct ExecutableFile {
+    revision: u64,
+    file: *const File,
+}
+
 /// Solo i campi usati: la struttura del loader continua oltre.
 #[repr(C)]
 struct File {
@@ -129,6 +135,10 @@ struct File {
     size: u64,
     path: *const c_char,
     text: *const c_char,
+    /// Tipo di supporto, indirizzi di rete e numeri che il kernel non usa.
+    origin: [u32; 6],
+    disk_id: [u8; 16],
+    partition_id: [u8; 16],
 }
 
 // `#[used]` impedisce al compilatore di eliminare le richieste e di considerare costante il loro
@@ -187,6 +197,11 @@ static MODULES: Request<Modules> = Request::new([0x3e7e_2797_02be_32af, 0xca1c_4
 
 #[used]
 #[unsafe(link_section = ".limine_requests")]
+static EXECUTABLE_FILE: Request<ExecutableFile> =
+    Request::new([0xad97_e90e_83f1_ed67, 0x31eb_5d1c_5ff2_3b69]);
+
+#[used]
+#[unsafe(link_section = ".limine_requests")]
 static BOOT_DATE: Request<BootDate> = Request::new([0x5027_46e1_84c0_88aa, 0xfbc5_ec83_e632_7893]);
 
 #[used]
@@ -240,6 +255,10 @@ pub(crate) fn boot_info() -> Result<RawBootInfo, UnsupportedRevision> {
     }
     if let Some(date) = BOOT_DATE.response() {
         info.date = date.seconds;
+    }
+    if let Some(executable) = EXECUTABLE_FILE.response() {
+        // SAFETY: il protocollo garantisce un puntatore valido alla descrizione del file.
+        info.boot_partition = unsafe { &*executable.file }.partition_id;
     }
     if let Some(list) = MODULES.response() {
         copy_modules(list, &mut info);

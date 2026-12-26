@@ -8,6 +8,7 @@ use nova_rt::{Call, CallError, Rights};
 
 use crate::behavior::Behavior;
 use crate::ipc::{NOW, REQUEST, channel, expect, ok, one_handle, raw, text};
+use crate::placed;
 
 /// Pagine sufficienti a un programma che non chiede memoria.
 const PAGES: u64 = 320;
@@ -86,6 +87,7 @@ pub(crate) fn start_programs(handle: u64) {
     refuse_bad_requests(&program);
     grant_priority(&program);
     create_program();
+    place_memory(&program);
 
     // Lo stack ha la dimensione chiesta, che conta tra le pagine del processo.
     // Ogni passo ne usa fino al triplo di quanto conta.
@@ -113,6 +115,31 @@ pub(crate) fn start_programs(handle: u64) {
     expect(copy.start(PAGES, [0; 2], None), CallError::Revoked);
     // La revoca riguarda gli avvii futuri.
     assert!(wait_outcome(&child) == Outcome::Exited(5), "esito errato");
+}
+
+/// Memoria a indirizzi scelti: solo per chi è stato avviato apposta.
+fn place_memory(program: &Program) {
+    placed::expect_refusal();
+    let start = |argument, can_place| {
+        let launch = Launch {
+            pages: PAGES,
+            arguments: [Behavior::PlaceMemory as u64, argument],
+            can_place,
+            ..Launch::ORDINARY
+        };
+        wait_outcome(&ok(program.start_with(&launch, None)))
+    };
+    assert!(start(0, true) == Outcome::Exited(0), "memoria non gestita");
+    assert!(start(0, false) != Outcome::Exited(0), "memoria concessa");
+    for (misuse, exception) in [
+        (placed::REACH_HIDDEN, 14),
+        (placed::WRITE_CODE, 14),
+        (placed::EXECUTE_DATA, 14),
+        (placed::CALL_UNHANDLED, 6),
+    ] {
+        let outcome = start(misuse, true);
+        assert!(outcome == Outcome::Failed(exception), "uso non fermato");
+    }
 }
 
 /// Programma completo: intestazione ELF, un segmento e poche istruzioni che escono con il codice 9.
@@ -178,9 +205,9 @@ fn refuse_bad_requests(program: &Program) {
         ([2, PAGES, 0, 0, number, 0, 0], CallError::Argument),
         ([2, PAGES, 0, 0, 12345, 0, 0], CallError::Handle),
         ([2, PAGES, 0, 0, fixed.raw(), 0, 0], CallError::Rights),
-        // Urgenza sconosciuta e campo riservato.
+        // Urgenza e opzioni sconosciute.
         ([2, PAGES, 0, 0, 0, 0, 5], CallError::Argument),
-        ([2, PAGES, 0, 0, 0, 0, 1 << 32], CallError::Argument),
+        ([2, PAGES, 0, 0, 0, 0, 2 << 32], CallError::Argument),
     ] {
         let address = ptr::from_ref(&words).addr() as u64;
         expect(raw(Call::Start, [number, address, 0]), error);

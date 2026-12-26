@@ -10,6 +10,8 @@ members = [
     "applications/nova-package-protocol",
     "applications/nova-package-service",
     "applications/nova-packages",
+    "applications/nova-repository",
+    "applications/nova-repository-client",
     "audio/nova-audio-client",
     "audio/nova-audio-core",
     "audio/nova-audio-protocol",
@@ -18,6 +20,9 @@ members = [
     "audio/nova-system-sounds",
     "audio/nova-system-sounds-client",
     "boot/nova-boot-protocol",
+    "boot/nova-boot-selector",
+    "boot/nova-boot-slots",
+    "boot/nova-system-image",
     "boot/nova-uefi-app",
     "display/nova-display-client",
     "display/nova-display-protocol",
@@ -81,6 +86,9 @@ members = [
     "services/nova-service-registry",
     "services/nova-supervision",
     "services/nova-system",
+    "services/nova-update-client",
+    "services/nova-update-protocol",
+    "services/nova-update-service",
     "storage/nova-file-protocol",
     "storage/nova-file-server",
     "storage/nova-filesystem",
@@ -143,6 +151,13 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.poly1305]
+opt-level = 3
+
+# Copiano e controllano molti dati.
+[profile.dev.package.nova-rt]
+opt-level = 3
+
+[profile.dev.package.nova-system-image]
 opt-level = 3
 
 # Occupano molta memoria senza ottimizzazioni.

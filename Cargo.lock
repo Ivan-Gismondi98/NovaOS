@@ -457,6 +457,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-boot-selector"
+version = "0.0.0"
+dependencies = [
+ "nova-boot-slots",
+ "nova-partition",
+ "uefi",
+]
+
+[[package]]
+name = "nova-boot-slots"
+version = "0.0.0"
+dependencies = [
+ "nova-partition",
+]
+
+[[package]]
 name = "nova-capability"
 version = "0.0.0"
 dependencies = [
@@ -471,9 +487,12 @@ dependencies = [
  "nova-app-manifest",
  "nova-audio-core",
  "nova-audio-protocol",
+ "nova-boot-slots",
  "nova-net-simulator",
  "nova-package",
  "nova-partition",
+ "nova-repository",
+ "nova-system-image",
  "nova-system-sounds",
 ]
 
@@ -798,8 +817,12 @@ dependencies = [
  "nova-package",
  "nova-package-client",
  "nova-permissions",
+ "nova-repository",
+ "nova-repository-client",
  "nova-rt",
  "nova-supervision",
+ "nova-system-image",
+ "nova-update-client",
 ]
 
 [[package]]
@@ -869,6 +892,24 @@ dependencies = [
  "nova-driver-manifest",
  "nova-rt",
  "nova-virtio",
+]
+
+[[package]]
+name = "nova-repository"
+version = "0.0.0"
+dependencies = [
+ "nova-app-manifest",
+ "nova-package",
+]
+
+[[package]]
+name = "nova-repository-client"
+version = "0.0.0"
+dependencies = [
+ "nova-app-manifest",
+ "nova-package",
+ "nova-package-client",
+ "nova-repository",
 ]
 
 [[package]]
@@ -1074,7 +1115,9 @@ version = "0.0.0"
 dependencies = [
  "nova-audio-client",
  "nova-audit-log",
+ "nova-block-client",
  "nova-boot-screen-driver",
+ "nova-boot-slots",
  "nova-disk-driver",
  "nova-display-client",
  "nova-driver-manifest",
@@ -1093,7 +1136,17 @@ dependencies = [
  "nova-sound-driver",
  "nova-supervision",
  "nova-system-sounds-client",
+ "nova-update-client",
  "nova-volumes",
+]
+
+[[package]]
+name = "nova-system-image"
+version = "0.0.0"
+dependencies = [
+ "nova-boot-slots",
+ "nova-package",
+ "nova-partition",
 ]
 
 [[package]]
@@ -1158,6 +1211,39 @@ name = "nova-uefi-app"
 version = "0.0.0"
 dependencies = [
  "uefi",
+]
+
+[[package]]
+name = "nova-update-client"
+version = "0.0.0"
+dependencies = [
+ "nova-boot-slots",
+ "nova-rt",
+ "nova-update-protocol",
+]
+
+[[package]]
+name = "nova-update-protocol"
+version = "0.0.0"
+dependencies = [
+ "nova-boot-slots",
+ "nova-system-image",
+]
+
+[[package]]
+name = "nova-update-service"
+version = "0.0.0"
+dependencies = [
+ "nova-audit-log",
+ "nova-block-client",
+ "nova-boot-slots",
+ "nova-identity-client",
+ "nova-package",
+ "nova-program",
+ "nova-rt",
+ "nova-service",
+ "nova-system-image",
+ "nova-update-protocol",
 ]
 
 [[package]]

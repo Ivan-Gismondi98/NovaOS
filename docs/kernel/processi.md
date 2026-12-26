@@ -79,6 +79,18 @@ Un programma parte con un thread e può averne fino a 32, che condividono memori
 - **I dati propri di un thread** si raggiungono con il registro `fs`, che il kernel ripristina a ogni ripresa.
 - `Exit` e ogni errore terminano tutto il processo. `ExitThread` termina solo il thread; con l'ultimo finisce il processo.
 
+## Programmi di altri sistemi
+
+Un processo avviato con l'opzione `CAN_PLACE` può eseguire un programma scritto per un altro sistema, traducendone le chiamate. Il motivo è nella decisione [0067](../decisions/0067-programmi-linux.md). Il kernel non conosce l'altro sistema.
+
+| Chiamata | Effetto |
+|---|---|
+| `PlaceMemory` | Aggiunge memoria azzerata a un indirizzo scelto dal programma, tra 64 KiB e 64 GiB |
+| `ProtectMemory` | Ne cambia i permessi, fino a renderla irraggiungibile, e ne conserva il contenuto |
+| `RedirectCalls` | Fa proseguire le istruzioni `syscall` del thread in una funzione dello stesso programma, su un altro stack |
+
+Il kernel non mette mai nulla in quell'area. La memoria non può essere insieme scrivibile ed eseguibile, conta tra le pagine del processo e si restituisce con `Unmap`. Senza l'opzione i permessi del codice restano quelli del file, e `syscall` termina il programma come ogni istruzione non valida.
+
 ## Fine di un processo
 
 Un processo finisce quando esce, quando causa un errore o quando viene fermato. Nell'ultimo caso la richiesta ha effetto al ritorno al programma successivo: al più tardi al primo interrupt del timer. Memoria e handle tornano al kernel subito.
@@ -93,6 +105,7 @@ In QEMU:
 
 - `processo`: 200 programmi con memoria propria, avvii interrotti dal limite di memoria, 38 programmi fermati a forza; alla fine la memoria libera è quella iniziale;
 - `isolamento`: ogni riga della tabella iniziale, mentre un altro processo resta attivo e deve ritrovare i propri dati;
+- `servizi`: mille istruzioni `syscall` tradotte, indirizzi errati o occupati, pagine nascoste, codice scritto e dati eseguiti;
 - `quote`: limite di tempo, tempo diviso tra gruppi, e un programma che ne avvia altri fino al proprio limite mentre gli altri lavorano;
 - `thread-programmi`: thread che si coordinano mentre la memoria cambia, limiti, richieste errate e processi che terminano mentre altri thread lavorano, attendono o leggono una pagina appena tolta.
 

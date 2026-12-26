@@ -189,6 +189,8 @@ pub(crate) fn use_disks(handle: u64) {
         share_parts(session, disk);
         let _ = nova_rt::log("Parti del disco provate");
         measure(disk);
+        wait_for_slow_disk(disk);
+        let _ = nova_rt::log("Disco lento atteso");
     });
     // Un nuovo driver, dopo il ripristino del dispositivo.
     with_disk(&disk, &|_, disk| {
@@ -377,6 +379,23 @@ fn share_parts(session: &Session, disk: &Disk) {
     }
     assert!((1..MAX_CLIENTS).contains(&given), "posti errati");
     disk.expect_content(0..2, ORIGINAL);
+}
+
+/// Un disco che risponde tardi non è guasto: il driver lo aspetta e nessuna richiesta fallisce.
+fn wait_for_slow_disk(disk: &Disk) {
+    const EXPECTED: Duration = Duration::from_secs(6);
+    let _ = nova_rt::log("Disco da rallentare");
+    let start = nova_rt::now();
+    loop {
+        let before = nova_rt::now();
+        disk.expect_content(WRITTEN, REWRITTEN);
+        let end = nova_rt::now();
+        if end - before >= EXPECTED {
+            return;
+        }
+        assert!(end - start < 5 * EXPECTED, "disco mai rallentato");
+        let _ = nova_rt::sleep(Duration::from_millis(50));
+    }
 }
 
 /// Tempi a scopo informativo: in una macchina emulata non provano nulla sull'hardware.

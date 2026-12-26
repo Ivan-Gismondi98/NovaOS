@@ -1,0 +1,6 @@
+# Installazione di nuove versioni del sistema.
+pagine = 2500
+risposta = 60000
+dispositivo = versioni
+dipendenze = registro identita
+cartella = lettura aggiornamenti

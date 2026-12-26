@@ -2,8 +2,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use crate::Error;
+use crate::check::wait_for;
+use crate::qmp::{self, Qmp};
 
 pub(crate) const COUNT: u32 = 2;
 
@@ -16,6 +20,8 @@ const UNREADABLE: u64 = 1000;
 const WRITTEN: std::ops::Range<u64> = 100..164;
 const ORIGINAL: u8 = 1;
 const REWRITTEN: u8 = 2;
+/// Durata del rallentamento.
+const SLOW: Duration = Duration::from_secs(10);
 
 fn content(sector: u64, seed: u8) -> [u8; SECTOR] {
     let mut data = std::array::from_fn(|index| (sector as usize * 31 + index * 7) as u8 ^ seed);
@@ -48,6 +54,21 @@ pub(crate) fn create(directory: &Path) -> Result<(), Error> {
     for index in 0..COUNT {
         fs::write(path(directory, index), &data)?;
     }
+    Ok(())
+}
+
+/// Ferma quasi del tutto il primo disco per qualche secondo, quando la prova lo chiede.
+pub(crate) fn slow_down(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    wait_for(log, "Disco da rallentare", end)?;
+    let mut qmp = Qmp::connect(&qmp::path(directory))?;
+    let mut limit = |bytes: u32| {
+        qmp.ask(&format!(
+            r#"{{"execute":"block_set_io_throttle","arguments":{{"id":"/machine/peripheral/unita0/virtio-backend","bps":{bytes},"bps_rd":0,"bps_wr":0,"iops":0,"iops_rd":0,"iops_wr":0}}}}"#
+        ))
+    };
+    limit(1)?;
+    thread::sleep(SLOW);
+    limit(0)?;
     Ok(())
 }
 

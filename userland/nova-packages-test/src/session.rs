@@ -16,12 +16,12 @@ use nova_permissions::Resources;
 use nova_rt::ipc::{Channel, Handle, Message};
 use nova_supervision::system::{OPEN_SESSION, PROTOCOL, SERVICE};
 
-const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
+pub(crate) const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
 const NAME: &str = "mario";
 const PASSWORD: &str = "cavallo batteria graffetta";
 const INSTALLED: &str = "/programmi/applicazioni";
 
-fn service(name: &str) -> Channel {
+pub(crate) fn service(name: &str) -> Channel {
     let handle = take_service(name).and_then(Handle::from_raw);
     Channel(handle.unwrap_or_else(|| panic!("servizio {name} assente")))
 }
@@ -30,8 +30,7 @@ fn service(name: &str) -> Channel {
 pub(crate) fn log_in() {
     let identity = Identity(service("identita"));
     let Ok((Login::Answer(false), _)) = identity.ask(&Ask::Status, TIMEOUT) else {
-        println!("Nessun altro accesso");
-        return;
+        return crate::update::leave();
     };
     let request = Ask::SetUp {
         name: NAME,
@@ -49,8 +48,8 @@ pub(crate) fn log_in() {
     service(SERVICE).send(&mut message, TIMEOUT).unwrap();
 }
 
-/// Canale con cui modificare le applicazioni, dopo aver ripetuto la password.
-fn administer(identity: &Identity, packages: &Packages) -> Packages {
+/// Biglietto per un'installazione, dopo aver ripetuto la password.
+pub(crate) fn authorize(identity: &Identity) -> [u8; 16] {
     let request = Ask::Administer { password: PASSWORD };
     let (_, administration) = identity.ask(&request, TIMEOUT).unwrap();
     let request = Ask::AuthorizeInstallation;
@@ -58,9 +57,15 @@ fn administer(identity: &Identity, packages: &Packages) -> Packages {
     let (Login::Ticket(ticket), _) = answer else {
         panic!("risposta inattesa: {answer:?}");
     };
-    let administrator = packages.administer(ticket.0, TIMEOUT).unwrap();
+    ticket.0
+}
+
+/// Canale con cui modificare le applicazioni.
+fn administer(identity: &Identity, packages: &Packages) -> Packages {
+    let ticket = authorize(identity);
+    let administrator = packages.administer(ticket, TIMEOUT).unwrap();
     // Il biglietto vale una volta sola.
-    let error = packages.administer(ticket.0, TIMEOUT).unwrap_err();
+    let error = packages.administer(ticket, TIMEOUT).unwrap_err();
     assert_eq!(error, Error::Refused(Refusal::Denied));
     administrator
 }
@@ -124,7 +129,14 @@ fn check_refusal<T: std::fmt::Debug>(result: Result<T, Error>, expected: Refusal
 
 pub(crate) fn run() {
     let identity = Identity(service("identita"));
+    if fs::exists(crate::update::IMAGE).unwrap() {
+        return crate::update::run(&identity);
+    }
     let packages = Packages(service(nova_package_client::SERVICE));
+    if let Ok(source) = fs::read_to_string("/programmi/archivio.txt") {
+        let administrator = administer(&identity, &packages);
+        return crate::archive::run(&source, &packages, &administrator);
+    }
     assert_eq!(list(&packages), []);
 
     // Una sessione da sola non può modificare nulla, nemmeno se l'utente è un amministratore.

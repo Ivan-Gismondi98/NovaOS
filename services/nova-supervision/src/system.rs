@@ -12,6 +12,11 @@ pub const PROGRAM: u32 = 2;
 pub const DEVICE: u32 = 3;
 /// Non c'è altro. Dati: pagine a disposizione del programma, su 8 byte.
 pub const START: u32 = 4;
+/// Partizione da cui viene il kernel, se è nota. Dati: identificatore GPT, 16 byte.
+pub const BOOT_PARTITION: u32 = 5;
+
+/// Codice con cui il programma iniziale chiede al kernel di riavviare il computer.
+pub const RESTART_CODE: u32 = 2;
 
 /// Byte dei parametri di avvio; oltre questa lunghezza il kernel non li consegna.
 pub const MAX_OPTIONS: usize = 1024;
@@ -22,5 +27,7 @@ pub const MODULE: &str = "sistema";
 /// programma di accesso, sul canale con nome [`SERVICE`], prima di terminare. Se termina senza, il
 /// sistema si chiude.
 pub const OPEN_SESSION: u32 = 10;
+/// Chiede di riavviare il computer, al posto di [`OPEN_SESSION`].
+pub const RESTART: u32 = 11;
 /// Nome del canale verso il programma iniziale.
 pub const SERVICE: &str = "sistema";

@@ -1,0 +1,21 @@
+[package]
+name = "nova-repository-client"
+description = "Scaricamento e installazione dei pacchetti di un archivio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-package = { path = "../nova-package" }
+nova-repository = { path = "../nova-repository" }
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-package-client = { path = "../nova-package-client" }
+
+[dev-dependencies]
+nova-app-manifest = { path = "../nova-app-manifest" }
+
+[lints]
+workspace = true

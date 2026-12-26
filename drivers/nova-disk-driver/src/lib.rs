@@ -30,11 +30,12 @@ pub const MANIFEST: Manifest<'_> = Manifest {
     memory_access: true,
     is_realtime: false,
     pages: 256,
-    response_limit: 10_000,
+    response_limit: 25_000,
 };
 
-/// Tempo concesso al disco, inferiore a quello del gestore. Uno svuotamento può essere lento.
-const TIMEOUT: Duration = Duration::from_secs(5);
+/// Tempo concesso al disco: uno meccanico può doversi riavviare o rileggere più volte un settore. È inferiore
+/// a quello del gestore, così chi aspetta riceve un errore.
+const TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Byte di una richiesta. QEMU divide i dati in pagine e ne accetta al massimo 1024.
 const MAX_TRANSFER: u32 = 1024 * 1024;

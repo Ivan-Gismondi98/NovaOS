@@ -1,0 +1,51 @@
+//! Memoria a indirizzi scelti dal programma e istruzioni `syscall`: servono a chi esegue programmi di altri
+//! sistemi, in un processo avviato con [`crate::process::Launch::can_place`].
+
+use nova_abi::{Call, PlacedAccess};
+
+use crate::{CallError, call};
+
+/// Aggiunge memoria azzerata dove non ce n'è ancora.
+pub fn place(address: usize, length: usize, access: PlacedAccess) -> Result<(), CallError> {
+    let arguments = [address as u64, length as u64, access.encode()];
+    // SAFETY: la chiamata aggiunge soltanto memoria, in un'area che il resto del programma non usa.
+    unsafe { call(Call::PlaceMemory as u64, arguments) }.map(drop)
+}
+
+/// Cambia i permessi di memoria ottenuta con [`place`].
+///
+/// # Safety
+///
+/// Nessun riferimento deve contare sui permessi precedenti.
+pub unsafe fn protect(
+    address: usize,
+    length: usize,
+    access: PlacedAccess,
+) -> Result<(), CallError> {
+    let arguments = [address as u64, length as u64, access.encode()];
+    // SAFETY: garantito da chi chiama.
+    unsafe { call(Call::ProtectMemory as u64, arguments) }.map(drop)
+}
+
+/// Toglie memoria ottenuta con [`place`], anche solo in parte.
+///
+/// # Safety
+///
+/// Nessuno deve più usarla.
+pub unsafe fn remove(address: usize, length: usize) -> Result<(), CallError> {
+    // SAFETY: garantito da chi chiama.
+    unsafe { call(Call::Unmap as u64, [address as u64, length as u64, 0]) }.map(drop)
+}
+
+/// Porta a `entry` le istruzioni `syscall` di questo thread, vedere [`Call::RedirectCalls`]. Con zero
+/// tornano a essere un errore.
+///
+/// # Safety
+///
+/// `entry` deve rispettare le regole della chiamata. `stack` deve essere la fine di uno stack riservato a
+/// `entry` e allineato come questa richiede.
+pub unsafe fn redirect_calls(entry: usize, stack: usize) -> Result<(), CallError> {
+    let arguments = [entry as u64, stack as u64, 0];
+    // SAFETY: garantito da chi chiama.
+    unsafe { call(Call::RedirectCalls as u64, arguments) }.map(drop)
+}

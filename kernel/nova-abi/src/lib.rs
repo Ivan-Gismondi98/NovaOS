@@ -154,6 +154,55 @@ pub enum Call {
     /// dispositivo non ha quell'immagine. Argomenti: handle dell'uso e indirizzo a cui scrivere un
     /// [`ScreenMode`].
     MapScreen = 39,
+    /// Aggiunge memoria azzerata a un indirizzo scelto dal programma, tra [`PLACED_START`] e
+    /// [`PLACED_END`], dove non c'è già altra memoria. Solo per i processi avviati con
+    /// [`StartHeader::CAN_PLACE`]. Argomenti: indirizzo e byte, multipli di una pagina, e permessi da
+    /// [`PlacedAccess`]. La toglie [`Call::Unmap`].
+    PlaceMemory = 40,
+    /// Cambia i permessi di memoria ottenuta con [`Call::PlaceMemory`], conservandone il contenuto.
+    /// Argomenti come sopra.
+    ProtectMemory = 41,
+    /// Porta le istruzioni `syscall` di questo thread, che il kernel non gestisce, a una funzione dello
+    /// stesso programma. Argomenti: indirizzo della funzione e fine dello stack su cui parte. Con un
+    /// indirizzo nullo tornano a essere un errore.
+    ///
+    /// La funzione trova in `rcx` l'istruzione successiva e in `r11` lo stack precedente; gli altri
+    /// registri non cambiano.
+    RedirectCalls = 42,
+}
+
+/// Primo indirizzo per [`Call::PlaceMemory`]: un puntatore nullo resta sempre un errore.
+pub const PLACED_START: u64 = 0x1_0000;
+/// Fine degli indirizzi per [`Call::PlaceMemory`]. Il kernel non vi mette mai nulla.
+pub const PLACED_END: u64 = 0x10_0000_0000;
+
+/// Permessi di [`Call::PlaceMemory`]. Senza alcun permesso il contenuto resta, ma nessuno lo raggiunge.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlacedAccess {
+    pub read: bool,
+    /// Comprende la lettura.
+    pub write: bool,
+    /// Comprende la lettura. Escluso insieme alla scrittura.
+    pub execute: bool,
+}
+
+impl PlacedAccess {
+    #[must_use]
+    pub fn encode(self) -> u64 {
+        u64::from(self.read) | u64::from(self.write) << 1 | u64::from(self.execute) << 2
+    }
+
+    /// `None` se il valore non è valido.
+    #[must_use]
+    pub fn decode(value: u64) -> Option<Self> {
+        let has = |bit: u64| value & bit != 0;
+        let access = Self {
+            read: has(1),
+            write: has(2),
+            execute: has(4),
+        };
+        (value < 8 && !(access.write && access.execute)).then_some(access)
+    }
 }
 
 /// Forma dell'immagine di [`Call::MapScreen`]. Ogni punto occupa 32 bit.
@@ -250,6 +299,9 @@ impl Call {
             Self::DetachMemory,
             Self::GetMemoryAddress,
             Self::MapScreen,
+            Self::PlaceMemory,
+            Self::ProtectMemory,
+            Self::RedirectCalls,
             Self::CreateThread,
             Self::ExitThread,
             Self::WaitAddress,
@@ -347,6 +399,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn placed_access_is_never_writable_and_executable() {
+        let valid = (0..16).filter_map(PlacedAccess::decode);
+        assert!(
+            valid
+                .clone()
+                .all(|access| !(access.write && access.execute))
+        );
+        assert!(valid.map(PlacedAccess::encode).eq(0..6));
+        assert_eq!(PlacedAccess::decode(1 << 32), None);
+    }
+
+    #[test]
     fn screen_modes_survive_the_round_trip() {
         let mode = ScreenMode {
             width: 3840,
@@ -359,10 +423,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..40 {
+        for number in 0..43 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(40), None);
+        assert_eq!(Call::from_number(43), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

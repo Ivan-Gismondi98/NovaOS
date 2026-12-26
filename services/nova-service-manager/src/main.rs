@@ -197,6 +197,7 @@ impl Manager {
                         stack_pages: definition.stack_pages,
                         arguments: definition.arguments,
                         limits: definition.limits,
+                        ..Launch::ORDINARY
                     },
                 };
                 self.services.define(definition, recipe)
