@@ -8,7 +8,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 
 ## Stato attuale
 
-**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, e la Fase 4, interrupt, timer e processori. La Fase 5, thread, processi e scheduler, è quasi conclusa: mancano gli handle, con cui un programma indicherà le risorse del kernel.** Non esiste ancora un sistema operativo utilizzabile.
+**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, la Fase 4, interrupt, timer e processori, e la Fase 5, thread, processi e scheduler. La Fase 6, comunicazione e servizi isolati, è in corso.** Non esiste ancora un sistema operativo utilizzabile.
 
 | Area | Stato |
 |---|---|
@@ -16,9 +16,9 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 | Ambiente di sviluppo | Guida Windows/WSL2, script e toolchain fissata |
 | Controlli automatici | CI con formattazione, clippy e test |
 | QEMU | Il firmware OVMF avvia, tramite Limine, un kernel minimo |
-| Kernel | Gestisce eccezioni, memoria, interrupt, timer e più processori; esegue thread e programmi isolati, questi ultimi solo nelle prove |
+| Kernel | Gestisce eccezioni, memoria, interrupt, timer e più processori; esegue thread e programmi isolati che si scambiano messaggi, per ora solo nelle prove |
 | Grafica | Logo, token, icone e mockup statici approvati; nessun codice |
-| Comunicazione tra processi, driver, desktop, applicazioni | Non iniziati |
+| Driver, desktop, applicazioni | Non iniziati |
 
 Una funzione viene indicata come implementata solo quando esistono codice reale, test pertinenti e una verifica documentata.
 
@@ -74,6 +74,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Processori](docs/kernel/processori.md) | Avvio e coordinamento dei processori |
 | [Thread](docs/kernel/thread.md) | Thread del kernel, attese e scheduler |
 | [Processi](docs/kernel/processi.md) | Programmi isolati, invarianti di sicurezza e chiamate |
+| [Handle e messaggi](docs/kernel/messaggi.md) | Diritti, revoca, eventi e canali tra programmi |
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |
 | [CLAUDE.md](CLAUDE.md) | Istruzioni per lo sviluppo con Claude Code |
 | [Registro delle decisioni](docs/decisions/README.md) | Decisioni approvate, proposte e punti aperti |

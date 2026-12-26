@@ -9,7 +9,7 @@ use alloc::sync::Arc;
 use core::mem;
 use core::ptr;
 
-use nova_hal::{Access, Context, Lock, MAX_PROCESSORS};
+use nova_hal::{Access, Context, Guard, Lock, MAX_PROCESSORS};
 use nova_scheduler::{Affinity, Class, Leave, SLICE, Scheduler, ThreadId};
 
 use crate::memory::{self, MemoryError, Pages};
@@ -249,7 +249,7 @@ fn clean() {
 /// # Safety
 ///
 /// `entry` e `stack` devono appartenere alla memoria utente di `process`.
-pub(crate) unsafe fn run_program(process: &Process, entry: u64, stack: u64, arguments: [u64; 2]) {
+pub(crate) unsafe fn run_program(process: &Process, entry: u64, stack: u64, arguments: [u64; 3]) {
     let _ = nova_hal::disable_interrupts();
     let processor = nova_hal::processor_index();
     let id = current();
@@ -304,6 +304,14 @@ pub(crate) fn with_current_program<T>(operation: impl FnOnce(&Process) -> T) -> 
     operation(unsafe { &*process })
 }
 
+/// Indica se il programma del thread corrente deve terminare. Falso per i thread del kernel.
+pub(crate) fn is_program_stopping() -> bool {
+    let id = current();
+    let process = THREADS.lock().programs[id.slot()];
+    // SAFETY: come in `with_current_program`.
+    !process.is_null() && unsafe { &*process }.is_stopping()
+}
+
 /// Il thread in esecuzione su questo processore.
 ///
 /// # Panics
@@ -340,7 +348,21 @@ fn check_can_switch() {
 /// Risveglia un thread. Se non è ancora in attesa, la sua prossima attesa finisce subito. Si può
 /// chiamare durante un interrupt.
 pub(crate) fn unpark(id: ThreadId) {
-    let mut threads = THREADS.lock();
+    wake(THREADS.lock(), Some(id));
+}
+
+/// Come [`unpark`], ma per il thread che occupa ora il posto indicato: può essere diverso da quello
+/// atteso, che riceve allora un risveglio di troppo.
+pub(crate) fn unpark_slot(slot: usize) {
+    let threads = THREADS.lock();
+    let id = threads.scheduler.at(slot);
+    wake(threads, id);
+}
+
+fn wake(mut threads: Guard<'_, Threads>, id: Option<ThreadId>) {
+    let Some(id) = id else {
+        return;
+    };
     threads.scheduler.wake(id);
     let notify = threads.scheduler.processor_to_notify();
     drop(threads);

@@ -8,6 +8,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `kernel/nova-scheduler`: regole dello scheduler;
 - `kernel/nova-time`: calcoli dell'orologio e coda dei timer;
 - `kernel/nova-memory`: scelta delle pagine fisiche e degli indirizzi virtuali;
+- `kernel/nova-capability`: handle, diritti e revoca;
 - `kernel/nova-elf`: lettura e controllo dei programmi;
 - `kernel/nova-abi`: numeri ed errori delle chiamate al kernel;
 - `userland/nova-rt`: libreria di base dei programmi;
@@ -94,6 +95,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `thread` | Creazione e fine dei thread, attese, suddivisione del tempo tra le classi |
 | `processo` | Programmi con memoria propria: avvio, fine, limite di memoria, chiusura forzata |
 | `isolamento` | Programmi ostili: ogni tentativo viene fermato e il resto continua |
+| `messaggi` | Handle, eventi e canali tra programmi, anche errati, lenti o interrotti |
 | `processori` | Quattro processori usano insieme heap, pagine e dati condivisi |
 | `liberata-altro` | Un processore non raggiunge una pagina liberata da un altro |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |

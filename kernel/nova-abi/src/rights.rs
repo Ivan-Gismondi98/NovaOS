@@ -1,0 +1,34 @@
+use core::ops::BitOr;
+
+/// Diritti associati a un handle, un bit ciascuno.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rights(pub u32);
+
+impl Rights {
+    pub const NONE: Self = Self(0);
+    /// Creare handle derivati e revocarli.
+    pub const DUPLICATE: Self = Self(1 << 0);
+    /// Inviare l'handle a un altro processo.
+    pub const TRANSFER: Self = Self(1 << 1);
+    /// Attendere che l'oggetto sia pronto.
+    pub const WAIT: Self = Self(1 << 2);
+    /// Segnalare un evento.
+    pub const SIGNAL: Self = Self(1 << 3);
+    /// Inviare messaggi in un canale.
+    pub const SEND: Self = Self(1 << 4);
+    /// Ricevere messaggi da un canale.
+    pub const RECEIVE: Self = Self(1 << 5);
+
+    #[must_use]
+    pub const fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+
+impl BitOr for Rights {
+    type Output = Self;
+
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
