@@ -241,6 +241,21 @@ fn position(cursor: DirectoryCursor) -> Position {
 }
 
 impl<D: Disk> Ext4FileSystem<D> {
+    /// Lo spazio di ciò che si elimina torna disponibile dopo un [`FileSystem::sync`]: se manca, lo si
+    /// recupera e si riprova una volta.
+    fn with_space<T>(
+        &mut self,
+        mut operation: impl FnMut(&mut Mounted<D>) -> Ext4Result<T>,
+    ) -> Result<T, Error> {
+        match operation(&mut self.0).map_err(error) {
+            Err(Error::Full) => {
+                self.0.sync().map_err(error)?;
+                operation(&mut self.0).map_err(error)
+            }
+            result => result,
+        }
+    }
+
     fn inspect(&mut self, node: Node) -> Result<InodeInfo, Error> {
         self.0.inode(inode(node)?).map_err(error)
     }
@@ -323,18 +338,16 @@ impl<D: Disk> FileSystem for Ext4FileSystem<D> {
         let directory = self.directory(directory)?;
         let name = file_name(name)?;
         let permissions = |mode| FilePermissions::new(mode).map_err(error);
-        let created = match kind {
-            Kind::File => {
-                self.0
-                    .create_regular_file(OWNER, directory, name, permissions(FILE_MODE)?)
-            }
-            Kind::Directory => {
-                self.0
-                    .create_directory(OWNER, directory, name, permissions(DIRECTORY_MODE)?)
-            }
+        let mode = match kind {
+            Kind::File => permissions(FILE_MODE)?,
+            Kind::Directory => permissions(DIRECTORY_MODE)?,
             Kind::Other => return Err(Error::Unsupported),
         };
-        created.map(|inode| info(&inode)).map_err(error)
+        let created = self.with_space(|volume| match kind {
+            Kind::Directory => volume.create_directory(OWNER, directory, name, mode),
+            _ => volume.create_regular_file(OWNER, directory, name, mode),
+        })?;
+        Ok(info(&created))
     }
 
     fn remove(&mut self, directory: Node, name: Name<'_>) -> Result<Option<Node>, Error> {
@@ -356,10 +369,9 @@ impl<D: Disk> FileSystem for Ext4FileSystem<D> {
         let old = self.directory(from.0)?;
         let new = self.directory(to.0)?;
         let (old_name, new_name) = (file_name(from.1)?, file_name(to.1)?);
-        let outcome = self
-            .0
-            .rename(old, old_name, new, new_name, RenameOptions::REPLACE)
-            .map_err(error)?;
+        let outcome = self.with_space(|volume| {
+            volume.rename(old, old_name, new, new_name, RenameOptions::REPLACE)
+        })?;
         Ok(outcome.replaced.and_then(removed))
     }
 
@@ -396,9 +408,7 @@ impl<D: Disk> FileSystem for Ext4FileSystem<D> {
         if source.is_empty() {
             return Ok(());
         }
-        self.0
-            .write_inode(file.number, position, source)
-            .map_err(error)
+        self.with_space(|volume| volume.write_inode(file.number, position, source))
     }
 
     fn set_length(&mut self, node: Node, length: u64) -> Result<(), Error> {

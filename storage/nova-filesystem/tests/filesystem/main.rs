@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod directories;
 mod disk;
 mod interruptions;
 mod operations;
