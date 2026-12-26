@@ -11,13 +11,18 @@ Comandi:
   check   Esegue formattazione, clippy e test, come la CI
   build   Compila il workspace
   test    Esegue i test del workspace
-  vm      Verifica che QEMU avvii il firmware UEFI (OVMF)
+  image   Crea l'immagine FAT avviabile con il programma UEFI
+  run     Crea l'immagine, la avvia in QEMU e controlla il messaggio di NOVA OS
+  vm      Verifica che QEMU avvii il firmware UEFI (OVMF), senza immagine
   help    Mostra questo aiuto
 
-Opzioni di vm:
+Opzioni di run e vm:
   --ovmf-code <file>   Codice del firmware (oppure NOVA_OVMF_CODE)
   --ovmf-vars <file>   Variabili del firmware (oppure NOVA_OVMF_VARS)
   --timeout <secondi>  Attesa massima, predefinita 60
+
+Opzione di run:
+  --image <file>       Avvia un'immagine già pronta invece di crearla
 
 Variabili di ambiente:
   NOVA_QEMU            Eseguibile di QEMU, predefinito qemu-system-x86_64";
@@ -30,6 +35,8 @@ pub(crate) enum Command {
     Check,
     Build,
     Test,
+    Image,
+    Run(RunOptions),
     Vm(VmOptions),
 }
 
@@ -38,6 +45,13 @@ pub(crate) struct VmOptions {
     pub(crate) ovmf_code: Option<PathBuf>,
     pub(crate) ovmf_vars: Option<PathBuf>,
     pub(crate) timeout: Duration,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct RunOptions {
+    /// Immagine già pronta; se manca, viene creata.
+    pub(crate) image: Option<PathBuf>,
+    pub(crate) vm: VmOptions,
 }
 
 pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
@@ -49,7 +63,9 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         Some("check") => Command::Check,
         Some("build") => Command::Build,
         Some("test") => Command::Test,
-        Some("vm") => return parse_vm(args),
+        Some("image") => Command::Image,
+        Some("run") => return parse_vm(args, true),
+        Some("vm") => return parse_vm(args, false),
         _ => return Err(format!("comando sconosciuto: {}", name.display())),
     };
 
@@ -59,7 +75,9 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
     }
 }
 
-fn parse_vm(mut args: impl Iterator<Item = OsString>) -> Result<Command, String> {
+/// Legge le opzioni di `vm` e, con `run`, anche `--image`.
+fn parse_vm(mut args: impl Iterator<Item = OsString>, run: bool) -> Result<Command, String> {
+    let mut image = None;
     let mut options = VmOptions {
         ovmf_code: None,
         ovmf_vars: None,
@@ -74,12 +92,17 @@ fn parse_vm(mut args: impl Iterator<Item = OsString>) -> Result<Command, String>
         match option.to_str() {
             Some("--ovmf-code") => options.ovmf_code = Some(value()?.into()),
             Some("--ovmf-vars") => options.ovmf_vars = Some(value()?.into()),
+            Some("--image") if run => image = Some(value()?.into()),
             Some("--timeout") => options.timeout = parse_timeout(&value()?)?,
             Some("--help" | "-h") => return Ok(Command::Help),
             _ => return Err(format!("opzione sconosciuta: {}", option.display())),
         }
     }
-    Ok(Command::Vm(options))
+    Ok(if run {
+        Command::Run(RunOptions { image, vm: options })
+    } else {
+        Command::Vm(options)
+    })
 }
 
 fn parse_timeout(value: &OsString) -> Result<Duration, String> {
@@ -109,6 +132,7 @@ mod tests {
         assert_eq!(parse_text(&["check"]), Ok(Command::Check));
         assert_eq!(parse_text(&["build"]), Ok(Command::Build));
         assert_eq!(parse_text(&["test"]), Ok(Command::Test));
+        assert_eq!(parse_text(&["image"]), Ok(Command::Image));
         assert_eq!(parse_text(&["--help"]), Ok(Command::Help));
     }
 
@@ -134,11 +158,30 @@ mod tests {
     }
 
     #[test]
+    fn only_run_accepts_an_image() {
+        let parsed = parse_text(&["run", "--image", "nova.img", "--timeout", "5"]);
+        assert_eq!(
+            parsed,
+            Ok(Command::Run(RunOptions {
+                image: Some("nova.img".into()),
+                vm: VmOptions {
+                    ovmf_code: None,
+                    ovmf_vars: None,
+                    timeout: Duration::from_secs(5),
+                },
+            }))
+        );
+        assert!(parse_text(&["vm", "--image", "nova.img"]).is_err());
+    }
+
+    #[test]
     fn rejects_invalid_input() {
         for args in [
             &[][..],
             &["avvia"],
             &["check", "extra"],
+            &["image", "extra"],
+            &["run", "--image"],
             &["vm", "--disk", "x"],
             &["vm", "--timeout"],
             &["vm", "--timeout", "0"],
