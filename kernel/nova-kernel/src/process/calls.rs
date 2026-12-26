@@ -11,14 +11,14 @@ use nova_abi::{
     MessageHeader, Outcome, Rights, START_VERSION, StartHeader, encode,
 };
 use nova_elf::Program;
-use nova_hal::SystemCall;
+use nova_hal::{PAGE_SIZE, SystemCall};
 use nova_memory::RangeError;
 
 use super::{Launch, Process, finish_current, launch, load};
 use crate::channel::{Endpoint, Message, Received, SendError};
 use crate::device::Control;
 use crate::memory::MemoryError;
-use crate::object::{Capability, Event, Object};
+use crate::object::{Capability, Event, Object, SharedMemory};
 use crate::threads;
 use crate::time;
 use crate::wait::{WaitError, Waiters, wait_for};
@@ -116,6 +116,18 @@ pub(super) fn handle(call: SystemCall) -> u64 {
             let (address, target) = process.control(first)?.allocate(&process.space, second)?;
             process.write(third, &target.to_le_bytes())?;
             Ok(address)
+        }
+        Call::CreateMemory => process.create_memory(first),
+        Call::MapMemory => process.map_memory(first, second, third),
+        Call::AttachMemory => {
+            let control = process.control(first)?;
+            let (memory, write) = process.memory(second)?;
+            let budget = process.space.lock().budget().ok_or(CallError::Memory)?;
+            control.attach(memory, write, budget)
+        }
+        Call::DetachMemory => {
+            process.control(first)?.detach(second)?;
+            Ok(0)
         }
     }))
 }
@@ -276,6 +288,48 @@ impl Process {
             Object::Control(control) => Ok(control),
             _ => Err(CallError::Handle),
         }
+    }
+
+    fn create_memory(&self, length: u64) -> Result<u64, CallError> {
+        const MAX_LENGTH: u64 = 4 * 1024 * 1024;
+        if length == 0 || length > MAX_LENGTH || !length.is_multiple_of(PAGE_SIZE) {
+            return Err(CallError::Argument);
+        }
+        if self.handles.lock().available() == 0 {
+            return Err(CallError::Limit);
+        }
+        let charge = self.account.charge().ok_or(CallError::Limit)?;
+        let pages = self.space.lock().allocate_contiguous(length);
+        let pages = pages.map_err(|_| CallError::Memory)?;
+        self.add_object(Object::Memory(SharedMemory::new(pages, charge)))
+    }
+
+    /// Memoria condivisa leggibile con l'handle indicato, e se si può anche scrivere.
+    fn memory(&self, handle: u64) -> Result<(Arc<SharedMemory>, bool), CallError> {
+        let handles = self.handles.lock();
+        let capability = handles.get(handle)?;
+        match capability.check(Rights::READ)? {
+            Object::Memory(memory) => {
+                let write = capability.rights().contains(Rights::WRITE);
+                Ok((Arc::clone(memory), write))
+            }
+            _ => Err(CallError::Handle),
+        }
+    }
+
+    fn map_memory(&self, handle: u64, write: u64, target: u64) -> Result<u64, CallError> {
+        self.check_writable(target, 8)?;
+        let (memory, can_write) = self.memory(handle)?;
+        let write = match write {
+            0 => false,
+            1 if can_write => true,
+            1 => return Err(CallError::Rights),
+            _ => return Err(CallError::Argument),
+        };
+        let address = self.space.lock().add_shared_memory(&memory, write);
+        let address = address.map_err(|_| CallError::Memory)?;
+        self.write(target, &memory.pages.length().to_le_bytes())?;
+        Ok(address)
     }
 
     fn add_object(&self, object: Object) -> Result<u64, CallError> {

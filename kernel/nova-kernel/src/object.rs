@@ -8,6 +8,7 @@ use nova_abi::Rights;
 
 use crate::channel::Endpoint;
 use crate::device::{Control, Device};
+use crate::memory::ContiguousPages;
 use crate::process::Process;
 use crate::wait::Waiters;
 
@@ -21,6 +22,7 @@ pub(crate) enum Object {
     Program(Arc<Program>),
     Device(Arc<Device>),
     Control(Arc<Control>),
+    Memory(Arc<SharedMemory>),
 }
 
 impl Object {
@@ -36,6 +38,7 @@ impl Object {
             Self::Device(_) => {
                 Rights::TRANSFER | Rights::DUPLICATE | Rights::OPEN | Rights::USE_MEMORY
             }
+            Self::Memory(_) => Rights::TRANSFER | Rights::DUPLICATE | Rights::READ | Rights::WRITE,
             // L'uso è esclusivo e non si può passare ad altri.
             Self::Control(_) => Rights::NONE,
         }
@@ -47,7 +50,7 @@ impl Object {
             Self::Event(event) => &event.waiters,
             Self::Endpoint(endpoint) => endpoint.waiters(),
             Self::Process(process) => process.waiters(),
-            Self::Program(_) | Self::Device(_) | Self::Control(_) => &NOBODY,
+            Self::Program(_) | Self::Device(_) | Self::Control(_) | Self::Memory(_) => &NOBODY,
         }
     }
 
@@ -57,7 +60,7 @@ impl Object {
             Self::Event(event) => event.signaled.swap(false, Ordering::SeqCst),
             Self::Endpoint(endpoint) => endpoint.has_news(),
             Self::Process(process) => process.has_ended(),
-            Self::Program(_) | Self::Device(_) | Self::Control(_) => false,
+            Self::Program(_) | Self::Device(_) | Self::Control(_) | Self::Memory(_) => false,
         }
     }
 }
@@ -66,6 +69,21 @@ impl Object {
 /// modificarlo.
 pub(crate) struct Program {
     pub(crate) file: Vec<u8>,
+}
+
+/// Memoria che più processi e dispositivi possono usare insieme.
+pub(crate) struct SharedMemory {
+    pub(crate) pages: ContiguousPages,
+    _charge: Charge,
+}
+
+impl SharedMemory {
+    pub(crate) fn new(pages: ContiguousPages, charge: Charge) -> Arc<Self> {
+        Arc::new(Self {
+            pages,
+            _charge: charge,
+        })
+    }
 }
 
 /// Oggetti creati da un processo e non ancora eliminati, ovunque siano gli handle. Il limite

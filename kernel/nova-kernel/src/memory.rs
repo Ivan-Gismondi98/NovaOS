@@ -22,6 +22,7 @@ use nova_memory::{FrameAllocator, RangeAllocator, RangeError, bitmap_words};
 use nova_vtd::Tables;
 
 use crate::device::Control;
+use crate::object::SharedMemory;
 use crate::{entry, heap};
 
 /// La memoria più bassa resta fuori dall'allocatore: alcuni firmware la usano senza dichiararlo e
@@ -425,27 +426,36 @@ pub(crate) struct UserSpace {
     pages: usize,
     /// Assente dopo [`Self::clear`], così le pagine tornano subito a chi le ha cedute.
     budget: Option<Arc<Budget>>,
-    /// Registri e memoria di dispositivi visibili al processo.
-    devices: Vec<DeviceMapping>,
+    /// Parti del processo che appartengono a qualcun altro.
+    mappings: Vec<Mapping>,
 }
 
-/// Parte di un processo che appartiene a un dispositivo: le sue pagine non tornano al kernel insieme
-/// alle altre.
-struct DeviceMapping {
+/// Parte di un processo che non gli appartiene: le sue pagine non tornano al kernel insieme alle altre.
+struct Mapping {
     range: Range<u64>,
-    /// Il dispositivo resta assegnato finché il processo può raggiungerlo.
-    control: Arc<Control>,
+    owner: Owner,
 }
 
-/// Pagine contigue condivise con un dispositivo. Tornano libere quando il valore viene eliminato:
-/// deve succedere dopo che il dispositivo ha smesso di usarle.
-pub(crate) struct DeviceMemory {
+/// Resta in uso finché il processo può raggiungerlo.
+pub(crate) enum Owner {
+    /// Registri e memoria di un dispositivo.
+    Device {
+        _control: Arc<Control>,
+    },
+    Memory {
+        _memory: Arc<SharedMemory>,
+    },
+}
+
+/// Pagine contigue, che un processo può condividere. Tornano libere quando il valore viene eliminato:
+/// deve succedere dopo che processi e dispositivi hanno smesso di usarle.
+pub(crate) struct ContiguousPages {
     start: u64,
     pages: usize,
     budget: Arc<Budget>,
 }
 
-impl DeviceMemory {
+impl ContiguousPages {
     /// Indirizzo per il dispositivo.
     pub(crate) fn address(&self) -> u64 {
         self.start
@@ -454,14 +464,9 @@ impl DeviceMemory {
     pub(crate) fn length(&self) -> u64 {
         self.pages as u64 * PAGE_SIZE
     }
-
-    /// Pagine del processo che la usa.
-    pub(crate) fn budget(&self) -> &Arc<Budget> {
-        &self.budget
-    }
 }
 
-impl Drop for DeviceMemory {
+impl Drop for ContiguousPages {
     fn drop(&mut self) {
         with(|memory| {
             for page in 0..self.pages as u64 {
@@ -554,8 +559,12 @@ impl UserSpace {
             area,
             pages,
             budget: Some(budget),
-            devices: Vec::new(),
+            mappings: Vec::new(),
         })
+    }
+
+    pub(crate) fn budget(&self) -> Option<Arc<Budget>> {
+        self.budget.clone()
     }
 
     /// Cede una parte delle pagine a un nuovo processo.
@@ -656,12 +665,22 @@ impl UserSpace {
     pub(crate) fn remove(&mut self, start: u64, length: u64) -> Result<(), MemoryError> {
         let invalid = MemoryError::Range(RangeError::Invalid);
         let end = start.checked_add(length).ok_or(invalid)?;
+        let shared = self.mappings.iter().position(|mapping| {
+            mapping.range == (start..end) && matches!(mapping.owner, Owner::Memory { .. })
+        });
+        if let Some(index) = shared {
+            self.ranges.free(start, length)?;
+            // La memoria si elimina solo dopo aver tolto le pagine.
+            let mapping = self.mappings.swap_remove(index);
+            self.unmap_shared_pages(&mapping.range);
+            return Ok(());
+        }
         if length == 0
             || !(start | length).is_multiple_of(PAGE_SIZE)
             || start < self.area.start
             || end > self.area.end
             || self
-                .devices
+                .mappings
                 .iter()
                 .any(|mapping| mapping.range.start < end && start < mapping.range.end)
         {
@@ -693,11 +712,14 @@ impl UserSpace {
         if physical.clone().step_by(PAGE_SIZE as usize).any(managed) {
             return Err(MemoryError::Map(MapError::Address));
         }
-        self.add_device_pages(control, physical, reserved, access)
+        let owner = Owner::Device {
+            _control: Arc::clone(control),
+        };
+        self.add_mapping(owner, physical, reserved, access)
     }
 
     /// Assegna al processo memoria azzerata e contigua per un dispositivo, ancora da mappare.
-    pub(crate) fn allocate_device_memory(&self, length: u64) -> Result<DeviceMemory, MemoryError> {
+    pub(crate) fn allocate_contiguous(&self, length: u64) -> Result<ContiguousPages, MemoryError> {
         let pages = (length / PAGE_SIZE) as usize;
         let budget = self.budget.as_ref().ok_or(MemoryError::OutOfFrames)?;
         if !budget.take(pages) {
@@ -716,7 +738,7 @@ impl UserSpace {
             budget.give_back(pages);
             return Err(MemoryError::OutOfFrames);
         };
-        Ok(DeviceMemory {
+        Ok(ContiguousPages {
             start,
             pages,
             budget: Arc::clone(budget),
@@ -733,16 +755,46 @@ impl UserSpace {
             user: true,
             ..Access::READ_WRITE
         };
-        self.add_device_pages(control, physical, 0..0, access)
+        self.add_mapping(
+            Owner::Device {
+                _control: Arc::clone(control),
+            },
+            physical,
+            0..0,
+            access,
+        )
     }
 
-    fn add_device_pages(
+    /// Rende accessibile memoria condivisa.
+    pub(crate) fn add_shared_memory(
         &mut self,
-        control: &Arc<Control>,
+        memory: &Arc<SharedMemory>,
+        write: bool,
+    ) -> Result<u64, MemoryError> {
+        let start = memory.pages.address();
+        let access = Access {
+            user: true,
+            write,
+            ..Access::READ
+        };
+        let owner = Owner::Memory {
+            _memory: Arc::clone(memory),
+        };
+        self.add_mapping(owner, start..start + memory.pages.length(), 0..0, access)
+    }
+
+    fn add_mapping(
+        &mut self,
+        owner: Owner,
         physical: Range<u64>,
         reserved: Range<u64>,
         access: Access,
     ) -> Result<u64, MemoryError> {
+        /// L'elenco sta nella memoria del kernel, che un processo non deve poter esaurire.
+        const MAX_MAPPINGS: usize = 64;
+        if self.mappings.len() == MAX_MAPPINGS {
+            return Err(MemoryError::OutOfFrames);
+        }
         let length = physical.end - physical.start;
         let start = self.ranges.allocate(length)?;
         let result = physical
@@ -750,21 +802,21 @@ impl UserSpace {
             .step_by(PAGE_SIZE as usize)
             .filter(|page| !reserved.contains(page))
             .try_for_each(|page| {
-                self.map_device_page(start + (page - physical.start), page, access)
+                self.map_shared_page(start + (page - physical.start), page, access)
             });
         if let Err(error) = result {
-            self.unmap_device_pages(&(start..start + length));
+            self.unmap_shared_pages(&(start..start + length));
             self.ranges.free(start, length)?;
             return Err(error);
         }
-        self.devices.push(DeviceMapping {
+        self.mappings.push(Mapping {
             range: start..start + length,
-            control: Arc::clone(control),
+            owner,
         });
         Ok(start)
     }
 
-    fn map_device_page(
+    fn map_shared_page(
         &mut self,
         address: u64,
         physical: u64,
@@ -776,27 +828,34 @@ impl UserSpace {
         };
         with(|memory| {
             let mut allocate = || budget.allocate(&mut memory.frames).inspect(|_| *pages += 1);
-            // SAFETY: l'indirizzo è nella metà inferiore. La pagina appartiene a un dispositivo di cui
-            // il processo ha l'uso esclusivo, oppure è stata assegnata per lui.
+            // SAFETY: l'indirizzo è nella metà inferiore. La pagina appartiene al
+            // proprietario di questa parte, che resta in uso finché è mappata.
             unsafe { space.map(address, physical, PAGE_SIZE, access, &mut allocate) }
         })?;
         Ok(())
     }
 
-    fn unmap_device_pages(&mut self, range: &Range<u64>) {
+    fn unmap_shared_pages(&mut self, range: &Range<u64>) {
         let Some(space) = &mut self.space else {
             return;
         };
         for address in range.clone().step_by(PAGE_SIZE as usize) {
             // SAFETY: come in `unmap`. Le pagine mai mappate si ignorano; le altre restano del
-            // dispositivo o di `DeviceMemory`.
+            // loro proprietario.
             let _ = unsafe { space.unmap(address) };
         }
     }
 
-    /// Indirizzo fisico e permessi di memoria normale del processo. I registri dei dispositivi sono
-    /// esclusi: il kernel non deve leggerli o scriverli per conto di un programma.
+    /// Indirizzo fisico e permessi di memoria normale del processo. Sono esclusi i registri dei
+    /// dispositivi, che il kernel non deve leggere o scrivere per conto di un programma, e la memoria
+    /// condivisa, che un altro processo potrebbe modificare durante la copia.
     fn translate(&self, address: u64) -> Option<(u64, Access)> {
+        let is_shared = |mapping: &Mapping| {
+            mapping.range.contains(&address) && matches!(mapping.owner, Owner::Memory { .. })
+        };
+        if self.mappings.iter().any(is_shared) {
+            return None;
+        }
         self.space
             .as_ref()?
             .translate(address)
@@ -873,12 +932,12 @@ impl UserSpace {
 impl UserSpace {
     /// Restituisce subito tutta la memoria. Il programma deve essere terminato.
     ///
-    /// Il risultato riunisce i dispositivi in uso: va eliminato senza tenere blocchi.
+    /// Il risultato riunisce dispositivi e memoria di altri: va eliminato senza tenere blocchi.
     #[must_use]
-    pub(crate) fn clear(&mut self) -> Vec<Arc<Control>> {
-        let devices = mem::take(&mut self.devices);
-        for mapping in &devices {
-            self.unmap_device_pages(&mapping.range);
+    pub(crate) fn clear(&mut self) -> Vec<Owner> {
+        let mappings = mem::take(&mut self.mappings);
+        for mapping in &mappings {
+            self.unmap_shared_pages(&mapping.range);
         }
         if let Some(space) = self.space.take() {
             // SAFETY: il programma è terminato o mai partito, e il suo thread è tornato allo spazio del kernel,
@@ -889,7 +948,7 @@ impl UserSpace {
                 budget.give_back(mem::take(&mut self.pages));
             }
         }
-        devices.into_iter().map(|mapping| mapping.control).collect()
+        mappings.into_iter().map(|mapping| mapping.owner).collect()
     }
 }
 

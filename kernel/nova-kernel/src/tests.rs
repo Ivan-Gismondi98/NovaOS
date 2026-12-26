@@ -82,6 +82,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "processo" => check_processes(info),
         "isolamento" => check_isolation(info),
         "messaggi" => check_messages(info),
+        "condivisa" => check_shared_memory(info),
         "servizi" => check_services(info),
         "dispositivi" => check_devices(info),
         "driver" => check_drivers(info),
@@ -1004,6 +1005,36 @@ fn check_messages(info: &BootInfo<'_>) {
     println!("Servizi interrotti provati");
 }
 
+fn check_shared_memory(info: &BootInfo<'_>) {
+    let program = module(info, "programma");
+    let free = settled_free_frames(program);
+    for _ in 0..20 {
+        let pairs: Vec<_> = (0..3)
+            .map(|_| {
+                start_connected(
+                    program,
+                    [(Behavior::ShareMemory, 0), (Behavior::UseShared, 0)],
+                )
+            })
+            .collect();
+        for (first, second) in pairs {
+            expect_success(&first, "memoria creata");
+            expect_success(&second, "memoria ricevuta");
+        }
+    }
+    println!("Memoria condivisa provata");
+    for fault in [0, 1] {
+        let outcome = start(program, Behavior::MisuseShared, fault).wait();
+        assert!(
+            outcome == ProgramOutcome::Failed(14),
+            "uso vietato {fault}: {outcome:?}"
+        );
+    }
+    expect_no_objects();
+    expect_free_frames(free);
+    println!("Usi vietati provati");
+}
+
 fn send_program(channel: &Endpoint, program: &Arc<Program>, kind: u32, data: &[u8]) {
     send(channel, kind, data, [Object::Program(Arc::clone(program))]);
 }
@@ -1177,6 +1208,12 @@ fn check_boundary(info: &BootInfo<'_>) {
         ..Setup::new(program, Behavior::ReachOtherMemory, page)
     };
     expect_success(&reach.start(), "memoria altrui");
+    let attach = Setup {
+        capability: Some(capability(Object::Device(Arc::clone(&device)))),
+        ..Setup::new(program, Behavior::AttachMemory, 0)
+    };
+    expect_success(&attach.start(), "memoria condivisa");
+    println!("Memoria condivisa con un dispositivo provata");
     assert!(
         words().all(|address| tables.read(address) == PATTERN),
         "memoria altrui modificata"

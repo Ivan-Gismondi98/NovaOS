@@ -4,6 +4,7 @@ use core::time::Duration;
 
 use nova_rt::device::{Control, Device, DeviceMemory};
 use nova_rt::ipc::{Event, Handle, wait};
+use nova_rt::memory::SharedMemory;
 use nova_rt::{Call, CallError, Rights};
 use nova_virtio::{Buffer, Layout, Notifier, QUEUE_BYTES, Queue, Registers, Transport};
 
@@ -238,6 +239,49 @@ pub(crate) fn reach_other_memory(handle: u64, address: u64) {
     generator.request(64);
     // Il dispositivo può dichiarare conclusa la richiesta: gli accessi vietati si perdono.
     let _ = wait(&[&generator.interrupt.0], Some(Duration::from_millis(200)));
+}
+
+/// Il dispositivo usa memoria condivisa finché resta collegata, e la scrive solo se è permesso.
+pub(crate) fn attach_memory(handle: u64) {
+    let control = ok(device(handle).open());
+    let mut generator = Generator::start(&control);
+    let memory = ok(SharedMemory::new(2 * PAGE));
+    let mapping = ok(memory.map(false));
+    // Vero se il dispositivo ha scritto in memoria.
+    let mut fill = |address: u64| {
+        let mut before = [0; 64];
+        mapping.read(PAGE - 32, &mut before);
+        generator.buffer.address = address + PAGE as u64 - 32;
+        generator.request(64);
+        let _ = wait(&[&generator.interrupt.0], Some(Duration::from_millis(200)));
+        while matches!(generator.queue.complete(), Ok(Some(_))) {}
+        let mut after = [0; 64];
+        mapping.read(PAGE - 32, &mut after);
+        before != after
+    };
+
+    let read_only = SharedMemory(ok(memory.0.duplicate(Rights::READ)));
+    let address = ok(control.attach(&read_only));
+    expect(control.attach(&memory), CallError::Busy);
+    assert!(!fill(address), "memoria in sola lettura modificata");
+    ok(control.detach(address));
+    expect(control.detach(address), CallError::Argument);
+
+    let address = ok(control.attach(&memory));
+    assert!(fill(address), "memoria condivisa non scritta");
+    ok(control.detach(address));
+    assert!(!fill(address), "memoria tolta ancora modificata");
+
+    let event = ok(Event::new());
+    for (control, memory, error) in [
+        (control.0.raw(), event.0.raw(), CallError::Rights),
+        (event.0.raw(), memory.0.raw(), CallError::Handle),
+        (control.0.raw(), 12345, CallError::Handle),
+    ] {
+        expect(raw(Call::AttachMemory, [control, memory, 0]), error);
+    }
+    // Resta collegata: il kernel la toglie alla fine del programma.
+    ok(control.attach(&memory));
 }
 
 /// Il dispositivo è stato lasciato in uno stato incerto: non deve più essere concesso.

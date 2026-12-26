@@ -13,6 +13,7 @@ use core::time::Duration;
 
 pub mod device;
 pub mod ipc;
+pub mod memory;
 pub mod process;
 
 pub use nova_abi::{Call, CallError, MAX_LOG, Rights};

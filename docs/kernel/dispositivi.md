@@ -20,6 +20,7 @@ Una regione di registri resta esclusa se non è allineata a una pagina, se divid
 | `OpenDevice` | Inizia l'uso esclusivo |
 | `MapRegisters` | Rende accessibili i registri di una regione |
 | `MapDeviceMemory` | Aggiunge memoria contigua condivisa con il dispositivo, contata tra le pagine del processo |
+| `AttachMemory`, `DetachMemory` | Consente e toglie al dispositivo una [memoria condivisa](memoria-condivisa.md) tra programmi |
 | `ConnectInterrupt` | Collega un interrupt del dispositivo a un evento |
 
 L'handle di un dispositivo ha due diritti: `OPEN` per usarlo e `USE_MEMORY` per fargli raggiungere la memoria. Il secondo serve anche agli interrupt, che sono scritture in memoria.
@@ -41,7 +42,7 @@ Se il dispositivo non prevede il ripristino e ha avuto accesso alla memoria, res
 
 Se il computer ha un'unità Intel VT-d adatta, il kernel la attiva all'avvio e lo scrive sulla seriale. Da quel momento:
 
-- un dispositivo raggiunge soltanto la memoria ottenuta dal suo driver con `MapDeviceMemory`;
+- un dispositivo raggiunge soltanto la memoria che il suo driver ha ottenuto con `MapDeviceMemory` o collegato con `AttachMemory`;
 - un dispositivo che nessuno usa non raggiunge nulla;
 - un interrupt arriva solo se è stato assegnato, e solo dal dispositivo a cui è stato assegnato;
 - a fine uso l'accesso termina prima che la memoria torni disponibile.

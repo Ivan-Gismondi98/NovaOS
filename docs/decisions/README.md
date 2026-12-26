@@ -53,6 +53,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Gestore dei dispositivi | Programma senza privilegi; dichiarazione dei driver con soli campi verificati; controlli periodici e riavvii limitati. Approvata per delega, da rivedere | [0013](0013-gestore-dei-dispositivi.md) |
 | Isolamento dai dispositivi | Intel VT-d: ogni dispositivo raggiunge solo la memoria del proprio driver; se l'unità manca il kernel lo segnala. Approvata per delega, da rivedere | [0014](0014-isolamento-dei-dispositivi.md) |
 | Dischi | Protocollo unico per tutti i dischi, scritture permanenti solo dopo uno svuotamento. Approvata per delega, da rivedere | [0015](0015-dispositivi-a-blocchi.md) |
+| Memoria condivisa | Oggetto del kernel con dimensione fissa, diritti di lettura e scrittura, collegabile a un dispositivo. Approvata per delega, da rivedere | [0016](0016-memoria-condivisa.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata per delega, da rivedere | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
@@ -130,3 +131,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0013](0013-gestore-dei-dispositivi.md) | Gestore dei dispositivi e dichiarazione dei driver | Approvata per delega, da rivedere |
 | [0014](0014-isolamento-dei-dispositivi.md) | Isolamento della memoria dai dispositivi | Approvata per delega, da rivedere |
 | [0015](0015-dispositivi-a-blocchi.md) | Dischi e protocollo a blocchi | Approvata per delega, da rivedere |
+| [0016](0016-memoria-condivisa.md) | Memoria condivisa | Approvata per delega, da rivedere |

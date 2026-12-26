@@ -92,6 +92,22 @@ pub enum Call {
     /// l'indirizzo. Argomenti: handle dell'uso, byte e indirizzo a cui scrivere, su 8 byte,
     /// l'indirizzo da comunicare al dispositivo.
     MapDeviceMemory = 23,
+    /// Crea memoria azzerata da condividere e ne restituisce l'handle. Conta tra le pagine di chi la
+    /// crea finché qualcuno la usa. Argomento: byte, multiplo di una pagina.
+    CreateMemory = 24,
+    /// Rende accessibile tutta la memoria condivisa e ne restituisce l'indirizzo. Argomenti: handle,
+    /// uno per poterla anche scrivere oppure zero, e indirizzo a cui scrivere la lunghezza su 8 byte.
+    ///
+    /// Gli altri possono modificarla in ogni momento, perciò il kernel non accetta indirizzi in
+    /// questa memoria. [`Call::Unmap`] la toglie solo per intero.
+    MapMemory = 25,
+    /// Consente a un dispositivo di accedere a memoria condivisa e restituisce l'indirizzo da
+    /// comunicargli. Il dispositivo la può scrivere solo se l'handle lo permette. Argomenti: handle
+    /// dell'uso e handle della memoria.
+    AttachMemory = 26,
+    /// Toglie a un dispositivo la memoria ottenuta con [`Call::AttachMemory`]. Argomenti: handle
+    /// dell'uso e indirizzo per il dispositivo.
+    DetachMemory = 27,
 }
 
 impl Call {
@@ -122,6 +138,10 @@ impl Call {
             Self::MapRegisters,
             Self::ConnectInterrupt,
             Self::MapDeviceMemory,
+            Self::CreateMemory,
+            Self::MapMemory,
+            Self::AttachMemory,
+            Self::DetachMemory,
         ]
         .into_iter()
         .find(|call| *call as u64 == number)
@@ -207,10 +227,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..24 {
+        for number in 0..28 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(24), None);
+        assert_eq!(Call::from_number(28), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

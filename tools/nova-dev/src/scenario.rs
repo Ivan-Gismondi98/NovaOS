@@ -364,6 +364,22 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "condivisa",
+        description: "memoria condivisa tra programmi",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::None,
+        modern_cpu: false,
+        processors: 4,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Memoria condivisa provata",
+            "Usi vietati provati",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "servizi",
         description: "servizi avviati, collegati e riavviati dal loro gestore",
         program: Program::Kernel,
@@ -461,6 +477,7 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "Isolamento dei dispositivi: attivo",
             "Accesso alla memoria rifiutato",
+            "Memoria condivisa con un dispositivo provata",
             "Memoria altrui protetta",
             "Dispositivo provato",
             "Uso di un dispositivo provato",

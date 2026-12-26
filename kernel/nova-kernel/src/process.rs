@@ -155,9 +155,9 @@ impl Process {
 
     /// Restituisce memoria e handle, che altri processi possono attendere.
     fn release(&self) {
-        let devices = self.space.lock().clear();
+        let owners = self.space.lock().clear();
         // Fuori dal blocco: rilasciare un dispositivo richiede un'attesa.
-        drop(devices);
+        drop(owners);
         // Fuori dal blocco: eliminare una capability può risvegliare altri thread.
         let handles = mem::replace(&mut *self.handles.lock(), HandleTable::new(0));
         drop(handles);

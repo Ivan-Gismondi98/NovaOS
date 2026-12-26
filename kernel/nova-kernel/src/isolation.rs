@@ -15,7 +15,7 @@ use nova_hal::{InterruptMessage, Lock, PAGE_SIZE};
 use nova_vtd::{Domain, Fault, Features, Tables, command, invalidate, register};
 
 use crate::device;
-use crate::memory::{self, Budget, DeviceMemory, TablePages};
+use crate::memory::{self, Budget, ContiguousPages, TablePages};
 use crate::time;
 
 static UNIT: Lock<Option<Unit>> = Lock::new(None);
@@ -280,17 +280,29 @@ impl Boundary {
         Ok(boundary)
     }
 
-    /// Consente l'accesso a `memory`, che va conservata fino a [`Self::remove`] anche in caso di
-    /// errore.
-    pub(crate) fn allow(&mut self, memory: &DeviceMemory) -> Result<(), CallError> {
-        let result = self
-            .domain
-            .allow(memory.address(), memory.length(), &mut self.tables);
+    /// Consente l'accesso a `memory`, che va conservata fino a [`Self::deny`] o [`Self::remove`]. Se le
+    /// tabelle non bastano l'accesso resta vietato; con [`CallError::Closed`] non è più noto.
+    pub(crate) fn allow(&mut self, memory: &ContiguousPages, write: bool) -> Result<(), CallError> {
+        let (start, length) = (memory.address(), memory.length());
+        let result = self.domain.allow(start, length, write, &mut self.tables);
+        if result.is_err() {
+            self.domain.deny(start, length, &mut self.tables);
+        }
         // Alcune unità ricordano anche le voci assenti.
         let mut unit = UNIT.lock();
         let unit = unit.as_mut().ok_or(CallError::Closed)?;
         unit.invalidate().map_err(|_| CallError::Closed)?;
         result.map_err(|_| CallError::Memory)
+    }
+
+    /// Vieta di nuovo l'accesso a `memory`. Falso se l'unità non lo conferma: allora la memoria non
+    /// si può riutilizzare.
+    pub(crate) fn deny(&mut self, memory: &ContiguousPages) -> bool {
+        self.domain
+            .deny(memory.address(), memory.length(), &mut self.tables);
+        UNIT.lock()
+            .as_mut()
+            .is_some_and(|unit| unit.invalidate().is_ok())
     }
 
     /// Toglie al dispositivo ogni accesso alla memoria, anche se ha trasferimenti in corso. Falso

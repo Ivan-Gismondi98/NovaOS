@@ -74,6 +74,11 @@ behaviors! {
     RequestUnanswered,
     /// Attende una risposta da un servizio che termina.
     RequestAbandoned,
+    /// Crea memoria condivisa e la scambia con [`Self::UseShared`], anche con richieste errate.
+    ShareMemory,
+    UseShared,
+    /// Usa memoria condivisa in un modo vietato, scelto dall'argomento.
+    MisuseShared,
     /// Avvia, controlla e ferma altri programmi, anche con richieste errate.
     StartPrograms,
     /// Come `Serve`, ma riceve i client dal gestore dei servizi. Si interrompe dopo il numero di
@@ -91,6 +96,8 @@ behaviors! {
     ReachOtherMemory,
     /// Tenta di usare un dispositivo che il kernel non ha potuto ripristinare.
     FindLostDevice,
+    /// Fa usare memoria condivisa a un dispositivo.
+    AttachMemory,
     /// Usa il gestore dei dispositivi con driver validi e difettosi.
     ManageDrivers,
     /// Usa due dischi, il secondo in sola lettura, tramite il gestore dei dispositivi.
