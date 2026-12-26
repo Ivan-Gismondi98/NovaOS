@@ -20,10 +20,11 @@ Scritti prima del codice, come chiede la specifica (cap. 6.7). Ogni invariante h
 | P-10 | Un processo non impedisce agli altri di girare e può essere fermato in ogni momento | `Spin`, `CallForever`, `Wait` nello scenario `processo` |
 | P-11 | Nessun dato del kernel o di altri processi resta nei registri o nelle pagine consegnate | `Registers`; `Normal` per le pagine |
 | P-12 | Le istruzioni che usano registri non ancora salvati dal kernel sono disabilitate | `FloatingPoint`, `VectorRegisters` |
+| P-13 | Sui processori esposti a Meltdown, le tabelle di un processo non contengono dati del kernel o di altri | Scenario `difese` |
 
 ## Memoria
 
-Ogni processo ha le proprie tabelle di pagina. La metà superiore è quella del kernel, visibile al processore ma vietata al programma; la metà inferiore appartiene solo al processo.
+Ogni processo ha le proprie tabelle di pagina. La metà inferiore appartiene solo al processo. Quella superiore è vietata al programma: contiene il kernel oppure, sui processori esposti a Meltdown, solo ciò che serve a [entrarvi](esecuzione-speculativa.md#tabelle-separate).
 
 | Area | Posizione | Permessi |
 |---|---|---|
@@ -101,7 +102,7 @@ QEMU 8.2 senza KVM segnala un errore di pagina, e non di protezione generale, qu
 
 ## Limiti attuali
 
-- **Nessuna difesa dagli attacchi basati sull'esecuzione speculativa**, come Meltdown e Spectre: la memoria del kernel resta mappata, anche se vietata, durante l'esecuzione dei programmi. Va affrontato prima di eseguire programmi non fidati.
+- Le [difese dall'esecuzione speculativa](esecuzione-speculativa.md) dipendono dal processore e hanno limiti propri.
 - Un risveglio può riguardare più thread del necessario: con molta contesa costa tempo, non correttezza.
 - Un processo senza gruppo proprio ottiene più tempo se ha più thread: riguarda solo i componenti di base.
 - I limiti si scelgono all'avvio e non si possono cambiare dopo. Non riguardano disco e rete.

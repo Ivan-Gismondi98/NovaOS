@@ -9,6 +9,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `kernel/nova-scheduler`: regole dello scheduler;
 - `kernel/nova-time`: calcoli dell'orologio e coda dei timer;
 - `kernel/nova-memory`: scelta delle pagine fisiche e degli indirizzi virtuali;
+- `kernel/nova-speculation`: controlli validi anche durante l'[esecuzione speculativa](../kernel/esecuzione-speculativa.md);
 - `kernel/nova-capability`: handle, diritti e revoca;
 - `kernel/nova-elf`: lettura e controllo dei programmi;
 - `kernel/nova-abi`: numeri ed errori delle chiamate al kernel;
@@ -94,6 +95,7 @@ ACPI: revisione 2
 Moduli: 0
 Tabelle di pagina attive: 254636 KiB liberi, 45956 KiB recuperati dal loader
 Protezioni: dati non eseguibili, SMEP assente, SMAP assente
+Esecuzione speculativa: tabelle separate non necessarie, salti NON PROTETTI, [...]
 Interrupt attivi: contatore ACPI a 24 bit, timer a 62568 kHz
 Processori: 1, in uso 1
 NOVA OS: prova completata
@@ -120,6 +122,8 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `thread` | Creazione e fine dei thread, attese, suddivisione del tempo tra le classi |
 | `processo` | Programmi con memoria propria: avvio, fine, limite di memoria, chiusura forzata |
 | `isolamento` | Programmi ostili: ogni tentativo viene fermato e il resto continua |
+| `difese`, `difese-amd` | [Difese dall'esecuzione speculativa](../kernel/esecuzione-speculativa.md) con processori Intel e AMD esposti: contenuto delle tabelle dei programmi, poi isolamento, thread e messaggi. QEMU avvisa che non simula alcuni comandi: è previsto |
+| `costo` | Tempo di una chiamata e di una richiesta tra programmi, significativo solo su un processore reale |
 | `thread-programmi` | Più thread nello stesso programma, coordinati e terminati insieme in ogni modo possibile |
 | `quote` | [Limiti](../kernel/processi.md#limiti) di thread e di tempo di programmi che ne avviano altri |
 | `messaggi` | Handle, eventi, canali e flussi tra programmi, anche errati, lenti o interrotti |

@@ -1,0 +1,11 @@
+[package]
+name = "nova-speculation"
+description = "Controlli del kernel validi anche durante l'esecuzione speculativa"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

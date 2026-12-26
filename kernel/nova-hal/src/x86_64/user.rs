@@ -1,7 +1,7 @@
 //! Passaggio al codice utente e ritorno.
 //!
 //! Un programma rientra nel kernel in tre modi: una chiamata, un errore o un interrupt. In tutti e
-//! tre il processore passa allo stack del kernel del thread, sotto il punto salvato da
+//! tre il codice di ingresso passa allo stack del kernel del thread, sotto il punto salvato da
 //! [`run_user`]. Per chiudere il programma, [`leave_user`] torna a quel punto.
 
 use core::arch::{asm, naked_asm};
@@ -11,7 +11,7 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 
 use super::registers;
 use super::segments::{self, USER_CODE_SELECTOR, USER_DATA_SELECTOR};
-use super::{Context, disable_interrupts};
+use super::{Context, disable_interrupts, exceptions};
 
 /// Numero con cui un programma chiama il kernel. Lo indica anche `nova-abi`.
 pub(super) const SYSTEM_CALL: u8 = 0x80;
@@ -68,7 +68,7 @@ pub unsafe fn set_user_stack(saved: &Context, thread_pointer: u64) {
     // esecuzione. A 64 bit i registri di segmento azzerati non servono né al kernel né ai
     // programmi, che possono però modificarli: così un programma non trova i valori di un altro.
     unsafe {
-        segments::set_interrupt_stack(saved.stack_pointer());
+        segments::set_kernel_stack(saved.stack_pointer());
         asm!(
             "mov ds, {zero:x}",
             "mov es, {zero:x}",
@@ -135,7 +135,7 @@ pub unsafe fn run_user(saved: *mut Context, entry: u64, stack: u64, arguments: [
 extern "C" fn prepare(saved: &Context) {
     // SAFETY: chiamata da `enter`, con gli interrupt disabilitati e il punto appena salvato. Lo
     // stack usato da questa funzione è già libero quando il programma parte.
-    unsafe { segments::set_interrupt_stack(saved.stack_pointer()) };
+    unsafe { segments::set_kernel_stack(saved.stack_pointer()) };
 }
 
 /// Salva i registri come [`super::switch_context`], poi passa al livello di privilegio 3.
@@ -171,26 +171,31 @@ unsafe extern "C" fn enter(
         "push {flags}",
         "push {code}",
         "push r12",
-        // Nessun valore del kernel deve restare visibile al programma.
-        "xor eax, eax",
-        "xor ebx, ebx",
-        "xor ecx, ecx",
-        "mov rdi, r14",
-        "mov rsi, r15",
-        "mov rdx, rbp",
-        "xor ebp, ebp",
-        "xor r8d, r8d",
-        "xor r9d, r9d",
-        "xor r10d, r10d",
-        "xor r11d, r11d",
-        "xor r12d, r12d",
-        "xor r13d, r13d",
-        "xor r14d, r14d",
-        "xor r15d, r15d",
-        "iretq",
+        // Codice di errore e numero, che qui non servono.
+        "push 0",
+        "push 0",
+        // Nessun valore del kernel deve restare visibile al programma: tutti gli altri registri sono
+        // nulli, nell'ordine di `Frame`.
+        "push 0",
+        "push 0",
+        "push 0",
+        "push rbp",
+        "push r15",
+        "push r14",
+        "push 0",
+        "push 0",
+        "push 0",
+        "push 0",
+        "push 0",
+        "push 0",
+        "push 0",
+        "push 0",
+        "push 0",
+        "jmp {return_to_user}",
         data = const USER_DATA_SELECTOR,
         code = const USER_CODE_SELECTOR,
         flags = const FLAGS,
+        return_to_user = sym exceptions::return_to_user,
     )
 }
 

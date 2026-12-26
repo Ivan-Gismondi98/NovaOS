@@ -22,6 +22,7 @@ use nova_pci::{
     Address, Configuration, ENTRY_MASKED, ENTRY_SIZE, Function, InterruptTable, Kind, Region,
     SavedConfiguration, command,
 };
+use nova_speculation::{barrier, confine};
 
 use crate::isolation::{self, Boundary};
 use crate::memory::{self, ContiguousPages, UserSpace};
@@ -430,7 +431,8 @@ impl Control {
         let function = &self.device.function;
         let region = usize::try_from(index)
             .ok()
-            .and_then(|index| *function.regions.get(index)?)
+            .filter(|index| *index < function.regions.len())
+            .and_then(|index| function.regions[confine(index, function.regions.len())])
             .filter(|region| region.length <= MAX_LENGTH)
             .ok_or(CallError::Argument)?;
         let reserved = function.interrupts.map(|table| {
@@ -552,6 +554,8 @@ impl Control {
             .ok()
             .filter(|index| *index < table.count)
             .ok_or(CallError::Argument)?;
+        // Il numero sceglie dove scrivere tra i registri del dispositivo.
+        barrier();
         let state = self.state.lock();
         if state.interrupts.iter().any(|(used, _)| *used == entry) {
             return Err(CallError::Busy);

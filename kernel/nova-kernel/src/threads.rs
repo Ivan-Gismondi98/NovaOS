@@ -35,8 +35,12 @@ struct Threads {
     programs: [*const Arc<Process>; MAX_THREADS],
     /// Indirizzo dei dati del programma propri di ogni thread.
     pointers: [u64; MAX_THREADS],
+    /// Numero del processo in esecuzione in ogni thread.
+    owners: [u64; MAX_THREADS],
     /// Spazio attivo su ogni processore, zero per quello del kernel.
     active: [u64; MAX_PROCESSORS],
+    /// Ultimo processo eseguito da ogni processore, anche se è già terminato.
+    last_owners: [u64; MAX_PROCESSORS],
     /// Thread che recupera le risorse di quelli terminati.
     cleaner: Option<ThreadId>,
 }
@@ -55,12 +59,15 @@ static THREADS: Lock<Threads> = Lock::new(Threads {
     returns: [Context::EMPTY; MAX_THREADS],
     programs: [ptr::null(); MAX_THREADS],
     pointers: [0; MAX_THREADS],
+    owners: [0; MAX_THREADS],
     active: [0; MAX_PROCESSORS],
+    last_owners: [0; MAX_PROCESSORS],
     cleaner: None,
 });
 
 impl Threads {
-    /// Passa allo spazio di indirizzamento del thread scelto. Un thread del kernel non usa mai lo
+    /// Prepara il processore per il thread scelto, prima di riprenderlo: spazio di indirizzamento e
+    /// previsioni. Un thread del kernel non usa mai lo
     /// spazio di un processo, che potrebbe terminare.
     fn activate_space(&mut self, processor: usize, thread: Option<ThreadId>) {
         let space = thread.map_or(0, |id| self.spaces[id.slot()]);
@@ -71,13 +78,19 @@ impl Threads {
             } else {
                 space
             };
-            // SAFETY: ogni spazio contiene la stessa metà superiore, con kernel e stack. Quello di
-            // un programma esiste finché il suo thread non esce da `run_program`.
+            // SAFETY: gli interrupt sono disabilitati. Lo spazio di un programma esiste finché il suo
+            // thread non esce da `run_program`.
             unsafe { nova_hal::activate_space(root) };
         }
         if let Some(id) = thread
             && space != 0
         {
+            // Il numero non si riusa, a differenza dello spazio: due processi non si confondono mai.
+            let owner = self.owners[id.slot()];
+            if self.last_owners[processor] != owner {
+                self.last_owners[processor] = owner;
+                nova_hal::forget_predictions();
+            }
             // SAFETY: gli interrupt sono disabilitati. Prima che il programma parta il valore non
             // conta, poi è quello salvato da `run_user`.
             unsafe { nova_hal::set_user_stack(&self.returns[id.slot()], self.pointers[id.slot()]) };
@@ -202,6 +215,7 @@ fn switch(leave: Leave) {
     if previous == next {
         drop(guard);
     } else {
+        nova_hal::forget_returns();
         threads.activate_space(processor, next);
         let mut context = |id: Option<ThreadId>| match id {
             Some(id) => &raw mut threads.contexts[id.slot()],
@@ -279,6 +293,7 @@ pub(crate) unsafe fn run_program(
     let mut threads = THREADS.lock();
     threads.spaces[id.slot()] = process.root();
     threads.programs[id.slot()] = process;
+    threads.owners[id.slot()] = process.id();
     threads.pointers[id.slot()] = 0;
     threads.activate_space(processor, Some(id));
     let saved = &raw mut threads.returns[id.slot()];

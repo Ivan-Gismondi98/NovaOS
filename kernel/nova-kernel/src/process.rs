@@ -181,6 +181,11 @@ fn random_start(start: u64) -> u64 {
 }
 
 impl Process {
+    /// Numero mai riusato, diverso da zero.
+    pub(crate) fn id(&self) -> u64 {
+        self.id
+    }
+
     pub(crate) fn root(&self) -> u64 {
         self.space.lock().root()
     }
@@ -318,6 +323,14 @@ impl Process {
     pub(crate) fn processor_time(&self) -> u64 {
         let threads = self.threads.lock();
         threads.iter().filter_map(|id| threads::used(*id)).sum()
+    }
+
+    /// Pagine del kernel presenti nelle tabelle del processo. Serve alle prove.
+    pub(crate) fn kernel_pages(&self) -> Vec<(u64, Access)> {
+        let mut pages = Vec::new();
+        let space = self.space.lock();
+        space.visit_kernel_pages(&mut |address, access| pages.push((address, access)));
+        pages
     }
 
     /// Primo byte della memoria aggiunta dal processo, con il suo indirizzo. Serve alle prove di

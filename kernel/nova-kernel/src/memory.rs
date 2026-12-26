@@ -7,8 +7,9 @@
 //! - **area dinamica**, 512 GiB: heap, stack e altre pagine assegnate dal kernel;
 //! - **kernel**, negli ultimi 2 GiB: ogni segmento con i propri permessi.
 //!
-//! La metà inferiore è vuota nel kernel. Ogni processo ha la propria, vedere [`UserSpace`], e
-//! condivide quella superiore senza potervi accedere.
+//! La metà inferiore è vuota nel kernel. Ogni processo ha la propria, vedere [`UserSpace`]. Quella
+//! superiore gli è sempre vietata e contiene tutto il kernel oppure, sui processori esposti a Meltdown,
+//! solo ciò che serve a entrarvi: vedere [`separate_programs`].
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -19,6 +20,7 @@ use core::{mem, ptr, slice};
 use nova_boot_protocol::{BootInfo, PhysRange, RegionKind};
 use nova_hal::{Access, AddressSpace, Cache, Lock, MapError, PAGE_SIZE};
 use nova_memory::{Budget, FrameAllocator, RangeAllocator, RangeError, bitmap_words};
+use nova_speculation::{barrier, confine};
 use nova_vtd::Tables;
 
 use crate::device::Control;
@@ -35,6 +37,8 @@ const DYNAMIC_START: u64 = 0xffff_ff00_0000_0000;
 struct Memory {
     frames: FrameAllocator<'static>,
     space: AddressSpace,
+    /// Ciò che del kernel resta nelle tabelle dei programmi, se sono separate.
+    entry: Option<AddressSpace>,
     ranges: RangeAllocator,
     direct_map: u64,
 }
@@ -90,6 +94,8 @@ pub(crate) fn init(info: &BootInfo<'_>) {
     // processore.
     unsafe { space.activate() };
     KERNEL_ROOT.store(space.root(), Ordering::Relaxed);
+    // SAFETY: gli interrupt sono ancora disabilitati e le tabelle attive sono quelle definitive.
+    let defenses = unsafe { nova_hal::enable_defenses() };
 
     // Le tabelle del loader non sono più in uso e i suoi dati sono già stati copiati.
     let reclaimed = add_regions(info, &mut frames, RegionKind::LoaderReclaimable);
@@ -104,6 +110,7 @@ pub(crate) fn init(info: &BootInfo<'_>) {
     *memory = Some(Memory {
         frames,
         space,
+        entry: None,
         ranges,
         direct_map,
     });
@@ -121,6 +128,37 @@ pub(crate) fn init(info: &BootInfo<'_>) {
         yes_no(protections.user_execution),
         yes_no(protections.user_access)
     );
+    println!("Esecuzione speculativa: {defenses}");
+}
+
+/// Prepara ciò che i programmi condividono con il kernel, se il processore richiede tabelle separate.
+/// Va chiamata dopo l'avvio di tutti i processori e prima del primo processo.
+///
+/// # Panics
+///
+/// Se la memoria non basta.
+pub(crate) fn separate_programs() {
+    if !nova_hal::has_separate_tables() {
+        return;
+    }
+    let result = with(|memory| {
+        let (direct_map, frames) = (memory.direct_map, &mut memory.frames);
+        // SAFETY: come per lo spazio del kernel, in `init`.
+        let mut entry = unsafe { AddressSpace::new(direct_map, &mut || frames.allocate()) }?;
+        let code = entry::entry_code().step_by(PAGE_SIZE as usize);
+        let code = code.map(|page| (page, Access::READ_EXECUTE));
+        for (page, access) in code.chain(nova_hal::entry_pages()) {
+            let (physical, _) = memory.space.translate(page).ok_or(MapError::NotMapped)?;
+            // SAFETY: stesso indirizzo e stessa memoria dello spazio del kernel, con permessi non
+            // maggiori.
+            unsafe { entry.map(page, physical, PAGE_SIZE, access, &mut || frames.allocate()) }?;
+        }
+        memory.entry = Some(entry);
+        Ok::<_, MapError>(())
+    });
+    if let Err(error) = result {
+        panic!("tabelle separate non preparate: {error:?}");
+    }
 }
 
 fn yes_no(value: bool) -> &'static str {
@@ -507,10 +545,11 @@ impl UserSpace {
         assert!(area.end <= USER_END, "area oltre la memoria utente");
         let mut pages = 0;
         let space = with(|memory| {
+            let shared = memory.entry.as_ref().unwrap_or(&memory.space);
             // SAFETY: l'allocatore fornisce pagine libere, scrivibili dalla mappa diretta. Lo
             // spazio del kernel non viene mai eliminato.
             unsafe {
-                AddressSpace::for_process(&memory.space, &mut || {
+                AddressSpace::for_process(shared, &mut || {
                     budget.allocate(&mut memory.frames).inspect(|_| pages += 1)
                 })
             }
@@ -537,6 +576,13 @@ impl UserSpace {
 
     pub(crate) fn root(&self) -> u64 {
         self.space.as_ref().map_or(0, AddressSpace::root)
+    }
+
+    /// Pagine del kernel presenti nelle tabelle del processo. Serve alle prove.
+    pub(crate) fn visit_kernel_pages(&self, visit: &mut dyn FnMut(u64, Access)) {
+        if let Some(space) = &self.space {
+            space.visit_kernel_pages(visit);
+        }
     }
 
     /// Mappa pagine azzerate all'indirizzo indicato.
@@ -876,12 +922,15 @@ impl UserSpace {
         if self.mappings.iter().any(is_shared) {
             return None;
         }
+        if address >= USER_END {
+            return None;
+        }
+        // Nemmeno in anticipo la ricerca deve toccare le tabelle del kernel.
+        let address = confine(address as usize, USER_END as usize) as u64;
         self.space
             .as_ref()?
             .translate(address)
-            .filter(|(_, access)| {
-                address < USER_END && access.user && access.cache == Cache::Normal
-            })
+            .filter(|(_, access)| access.user && access.cache == Cache::Normal)
     }
 
     /// Copia nel kernel memoria del processo, solo se tutta leggibile dal processo.
@@ -951,6 +1000,8 @@ impl UserSpace {
         if write && !access.write {
             return Err(missing);
         }
+        // L'indirizzo viene da un programma: fino a qui il processore può aver ignorato i controlli.
+        barrier();
         let direct_map = with(|memory| memory.direct_map);
         Ok((
             (direct_map + physical) as *mut u8,

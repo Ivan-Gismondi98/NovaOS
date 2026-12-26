@@ -18,6 +18,7 @@ use nova_elf::Program;
 use nova_hal::{PAGE_SIZE, SystemCall};
 use nova_memory::RangeError;
 use nova_scheduler::{Class, Limits, WINDOW};
+use nova_speculation::barrier;
 
 use super::{Launch, Process, ProcessError, finish_current, launch, load};
 use crate::channel::{Endpoint, Message, Received, SendError};
@@ -36,6 +37,8 @@ pub(super) fn handle(call: SystemCall) -> u64 {
     let Some(number) = Call::from_number(call.number) else {
         return encode(Err(CallError::UnknownCall));
     };
+    // La chiamata si sceglie da una tabella: un numero errato non deve uscirne nemmeno in anticipo.
+    barrier();
     if number == Call::Exit {
         finish_current(Outcome::Exited(first as u32));
     }
