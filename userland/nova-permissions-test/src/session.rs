@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use nova_identity_client::{Identity, Refusal as LoginRefusal, Reply as Login, Request as Ask};
 use nova_launcher::{Application, MANIFEST, PROGRAM};
+use nova_net_client::Network;
 use nova_permissions_client::{
     Error, Evaluation, Permissions, Profile, Refusal, Reply, Request, Resource, Resources,
 };
@@ -74,6 +75,7 @@ fn set(resources: &[Resource]) -> Resources {
 struct Session {
     permissions: Permissions,
     secrets: Secrets,
+    network: Network,
 }
 
 impl Session {
@@ -106,12 +108,26 @@ impl Session {
     #[track_caller]
     fn launch(&self, application: &Application, documents: &str) {
         let allowed = self.evaluate(application).allowed;
+        let network = if allowed.contains(Resource::Network) {
+            "rete"
+        } else {
+            "isolata"
+        };
         let request = nova_secrets_client::Request::ShareApplication(application.identity());
         let secrets = self.secrets.share(&request, TIMEOUT).unwrap();
         let home = Path::new(HOME);
-        let mut command =
-            nova_launcher::command(application, home, allowed, Some(secrets)).unwrap();
-        let status = command.args(["applicazione", documents]).status().unwrap();
+        let mut command = nova_launcher::command(
+            application,
+            home,
+            allowed,
+            Some(secrets),
+            Some(&self.network),
+        )
+        .unwrap();
+        let status = command
+            .args(["applicazione", documents, network])
+            .status()
+            .unwrap();
         assert!(status.success(), "applicazione interrotta: {status}");
     }
 }
@@ -121,6 +137,7 @@ pub(crate) fn run() {
     let session = Session {
         permissions: Permissions(service("permessi")),
         secrets: crate::secrets::connect(),
+        network: Network(service(nova_net_client::SERVICE)),
     };
     let error = session.permissions.ask(&Request::CloseSession(1), TIMEOUT);
     assert_eq!(error.unwrap_err(), Error::Refused(Refusal::Denied));
@@ -157,6 +174,7 @@ fn first(session: &Session, editor: &Application) {
     let asked = set(&[
         Resource::Documents,
         Resource::DocumentChanges,
+        Resource::Network,
         Resource::Screen,
     ]);
     let evaluation = session.evaluate(editor);
@@ -172,6 +190,9 @@ fn first(session: &Session, editor: &Application) {
     assert_eq!(fs::read(&letter).unwrap(), b"scritta dall'utente\n");
     session
         .choose(editor, Resource::DocumentChanges, true, false)
+        .unwrap();
+    session
+        .choose(editor, Resource::Network, true, false)
         .unwrap();
     session.launch(editor, "modifica");
     assert_eq!(fs::read(&letter).unwrap(), CHANGED.as_bytes());
@@ -210,7 +231,8 @@ fn second(session: &Session, editor: &Application) {
     let evaluation = session.evaluate(editor);
     let allowed = set(&[Resource::Documents, Resource::Notifications]);
     assert_eq!(evaluation.allowed, allowed);
-    assert_eq!(evaluation.ask, set(&[Resource::DocumentChanges]));
+    let asked = set(&[Resource::DocumentChanges, Resource::Network]);
+    assert_eq!(evaluation.ask, asked);
     assert_eq!(evaluation.denied, set(&[Resource::Screen]));
     session.launch(editor, "lettura");
 

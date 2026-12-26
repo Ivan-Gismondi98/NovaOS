@@ -490,7 +490,9 @@ dependencies = [
 name = "nova-launcher"
 version = "0.0.0"
 dependencies = [
+ "nova-net-client",
  "nova-permissions",
+ "nova-rt",
  "nova-secrets-client",
 ]
 
@@ -574,6 +576,7 @@ version = "0.0.0"
 dependencies = [
  "nova-identity-client",
  "nova-launcher",
+ "nova-net-client",
  "nova-permissions-client",
  "nova-rt",
  "nova-secrets-client",
@@ -726,8 +729,10 @@ dependencies = [
  "nova-audit-log",
  "nova-disk-driver",
  "nova-driver-manifest",
+ "nova-ethernet-driver",
  "nova-identity-client",
  "nova-identity-protocol",
+ "nova-net-client",
  "nova-partition",
  "nova-permissions-client",
  "nova-program",

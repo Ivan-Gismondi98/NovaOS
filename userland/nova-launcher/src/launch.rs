@@ -8,7 +8,9 @@ use std::os::nova::CommandExt;
 use std::path::Path;
 use std::process::Command;
 
+use nova_net_client::Network;
 use nova_permissions::{Resource, Resources};
+use nova_rt::ipc::Channel;
 use nova_secrets_client::Secrets;
 
 use crate::application::{Application, PROGRAM};
@@ -22,6 +24,9 @@ const MAX_THREADS: NonZero<u32> = NonZero::new(64).unwrap();
 /// `secrets` è il canale verso i segreti di questa sola applicazione, che non richiede un permesso: vi
 /// trova soltanto ciò che vi ha messo lei. L'applicazione lo riceve come servizio `segreti`.
 ///
+/// `network` è il canale verso la rete di chi avvia. L'applicazione ne riceve uno proprio, come servizio
+/// `rete`, solo se il permesso è concesso e la rete è disponibile.
+///
 /// L'applicazione vede `/dati`, una cartella soltanto sua, e `/documenti` se concessi. Non riceve altre
 /// cartelle, né altri canali di chi la avvia, né le sue variabili.
 pub fn command(
@@ -29,6 +34,7 @@ pub fn command(
     home: &Path,
     allowed: Resources,
     secrets: Option<Secrets>,
+    network: Option<&Network>,
 ) -> io::Result<Command> {
     let private = home
         .join("applicazioni")
@@ -47,10 +53,18 @@ pub fn command(
         command.folder("/documenti", documents, can_change);
     }
     if let Some(secrets) = secrets {
-        let handle = secrets.0.0;
-        command.service(nova_secrets_client::SERVICE, handle.raw());
-        // Ora appartiene al comando.
-        mem::forget(handle);
+        give(&mut command, nova_secrets_client::SERVICE, secrets.0);
+    }
+    if allowed.contains(Resource::Network)
+        && let Some(Ok(network)) = network.map(Network::share)
+    {
+        give(&mut command, nova_net_client::SERVICE, network.0);
     }
     Ok(command)
+}
+
+fn give(command: &mut Command, name: &str, channel: Channel) {
+    command.service(name, channel.0.raw());
+    // Ora appartiene al comando.
+    mem::forget(channel);
 }

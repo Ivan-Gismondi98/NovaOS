@@ -16,7 +16,7 @@ fn main() {
     match arguments[..] {
         ["accesso"] => session::log_in(),
         ["sessione"] => session::run(),
-        [_, "applicazione", documents] => application::run(documents),
+        [_, "applicazione", documents, network] => application::run(documents, network),
         _ => panic!("ruolo sconosciuto: {arguments:?}"),
     }
 }

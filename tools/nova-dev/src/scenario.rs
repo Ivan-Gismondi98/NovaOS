@@ -57,7 +57,7 @@ pub(crate) enum Devices {
     System,
     /// Come [`Self::System`], con un programma di accesso e una sessione che provano le identità.
     Identity,
-    /// Come [`Self::Identity`], con una sessione che avvia applicazioni isolate.
+    /// Come [`Self::Identity`], con una sessione che avvia applicazioni isolate e una scheda di rete.
     Permissions,
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
     Programs,
@@ -694,6 +694,7 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "Applicazione isolata, documenti: nulla",
             "Applicazione isolata, documenti: lettura",
+            "Rete usata da un'applicazione con il permesso",
             "Applicazione isolata, documenti: modifica",
             "Applicazione isolata, documenti: nulla",
             "Prima sessione provata",

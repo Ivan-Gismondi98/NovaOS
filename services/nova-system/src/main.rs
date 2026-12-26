@@ -63,7 +63,7 @@ static HEAP: Heap = Heap::new();
 /// Motivo per cui il sistema non parte o si interrompe.
 #[derive(Debug)]
 enum Problem {
-    Call(#[expect(dead_code, reason = "compare nel registro")] CallError),
+    Call(CallError),
     File(files::Error),
     /// Un componente è finito prima del previsto.
     Ended(
@@ -78,6 +78,8 @@ enum Problem {
     Permissions(nova_permissions_client::Error),
     /// Il servizio dei segreti ha rifiutato una richiesta o non risponde.
     Secrets(nova_secrets_client::Error),
+    /// Il servizio di rete ha rifiutato una richiesta o non risponde.
+    Network(#[expect(dead_code, reason = "compare nel registro")] nova_net_client::Error),
     /// Un componente non segue il protocollo.
     Reply,
     /// Manca un programma o un parametro di avvio.
@@ -163,12 +165,12 @@ fn run(resources: &Resources, action: &'static str) -> Result<(), Problem> {
     let devices = Devices::start(resources)?;
     let volumes = Volumes::start(resources, devices.connect_disk()?)?;
     let limit = pages.saturating_sub(SESSION_PAGES);
-    let mut services = Services::start(resources, &volumes, limit)?;
+    let base = Base { volumes, devices };
+    let mut services = Services::start(resources, &base, limit)?;
     services.audit.record(action, "sistema", Outcome::Success);
     let mut system = System {
         pages: pages.saturating_sub(services.pages),
-        devices,
-        volumes,
+        base,
         services,
     };
     log!("Sistema avviato");
@@ -191,7 +193,7 @@ fn run(resources: &Resources, action: &'static str) -> Result<(), Problem> {
         }
         // Con un programma di accesso una sessione interrotta riguarda solo il suo utente.
     }
-    system.services.finish(&system.volumes)
+    system.services.finish(&system.base)
 }
 
 enum Login {
@@ -204,11 +206,16 @@ enum Login {
     Finished,
 }
 
+/// Componenti da cui i servizi ricevono le loro risorse. Si chiudono nell'ordine in cui compaiono qui.
+struct Base {
+    volumes: Volumes,
+    devices: Devices,
+}
+
 /// Componenti in esecuzione. Si chiudono nell'ordine in cui compaiono qui.
 struct System {
     services: Services,
-    volumes: Volumes,
-    devices: Devices,
+    base: Base,
     /// Pagine per il programma di un utente.
     pages: u64,
 }
@@ -218,7 +225,7 @@ impl System {
     fn log_in(&mut self) -> Result<Login, Problem> {
         let (reply, channel) = self
             .services
-            .ask_identity(&self.volumes, &Request::ShareLogin)?;
+            .ask_identity(&self.base, &Request::ShareLogin)?;
         let (Reply::Shared, Some(identity)) = (reply, channel) else {
             return Err(Problem::Reply);
         };
@@ -232,9 +239,10 @@ impl System {
                 Some((nova_identity_protocol::SERVICE, identity.0)),
                 Some((system::SERVICE, far)),
                 None,
+                None,
             ],
         };
-        let Some(program) = Session::start(&self.volumes, launch)? else {
+        let Some(program) = Session::start(&self.base.volumes, launch)? else {
             return Ok(Login::Absent);
         };
         match self.attend(program)? {
@@ -263,7 +271,7 @@ impl System {
 
     /// Apre una sessione nel servizio di identità.
     fn open(&mut self, request: &Request<'_>) -> Result<(User, Identity), Problem> {
-        match self.services.ask_identity(&self.volumes, request)? {
+        match self.services.ask_identity(&self.base, request)? {
             (Reply::Session(user), Some(identity)) => Ok((user, identity)),
             _ => Err(Problem::Reply),
         }
@@ -272,7 +280,7 @@ impl System {
     /// Apre una sessione nel servizio dei permessi e ne restituisce il numero.
     fn open_permissions(&mut self, user: &User) -> Result<(u32, Permissions), Problem> {
         let question = Question::OpenSession(owner(user));
-        match self.services.ask_permissions(&self.volumes, &question)? {
+        match self.services.ask_permissions(&self.base, &question)? {
             (Answer::Session(id), Some(permissions)) => Ok((id, permissions)),
             _ => Err(Problem::Reply),
         }
@@ -281,7 +289,7 @@ impl System {
     /// Dimentica le scelte che valevano per la sessione.
     fn close_permissions(&mut self, id: u32) -> Result<(), Problem> {
         let question = Question::CloseSession(id);
-        match self.services.ask_permissions(&self.volumes, &question) {
+        match self.services.ask_permissions(&self.base, &question) {
             // Se il servizio è ripartito le ha già dimenticate.
             Ok(_) | Err(Problem::Permissions(nova_permissions_client::Error::Refused(_))) => Ok(()),
             Err(problem) => Err(problem),
@@ -291,14 +299,14 @@ impl System {
     /// Come [`Self::open_permissions`], per il servizio dei segreti.
     fn open_secrets(&mut self, user: &User) -> Result<(u32, Secrets), Problem> {
         let request = Secret::OpenSession(owner(user));
-        let session = self.services.ask_secrets(&self.volumes, &request)?;
+        let session = self.services.ask_secrets(&self.base, &request)?;
         session.ok_or(Problem::Reply)
     }
 
     /// Azzera le chiavi dell'utente.
     fn close_secrets(&mut self, id: u32) -> Result<(), Problem> {
         let request = Secret::CloseSession(id);
-        match self.services.ask_secrets(&self.volumes, &request) {
+        match self.services.ask_secrets(&self.base, &request) {
             // Se il servizio è ripartito non ne ha più.
             Ok(_) | Err(Problem::Secrets(nova_secrets_client::Error::Refused(_))) => Ok(()),
             Err(problem) => Err(problem),
@@ -312,18 +320,20 @@ impl System {
     ) -> Result<process::Outcome, Problem> {
         let (permissions_id, permissions) = self.open_permissions(user)?;
         let (secrets_id, secrets) = self.open_secrets(user)?;
+        let network = self.services.open_network(&self.base)?;
         let launch = Launch {
             name: session::SESSION,
             pages: self.pages,
             threads: SESSION_THREADS,
-            home: Some(homes::open(&self.volumes, user)?),
+            home: Some(homes::open(&self.base.volumes, user)?),
             services: [
                 Some((nova_identity_protocol::SERVICE, identity.0)),
                 Some((nova_permissions_client::SERVICE, permissions.0)),
                 Some((nova_secrets_client::SERVICE, secrets.0)),
+                network.map(|network| (nova_net_client::SERVICE, network.0)),
             ],
         };
-        let program = Session::start(&self.volumes, launch)?;
+        let program = Session::start(&self.base.volumes, launch)?;
         let program = program.ok_or(Problem::Missing(session::SESSION))?;
         let audit = &mut self.services.audit;
         audit.record("sessione-avviata", &user.name, Outcome::Success);
@@ -333,22 +343,22 @@ impl System {
         audit.record("sessione-terminata", &user.name, result);
         self.close_secrets(secrets_id)?;
         self.close_permissions(permissions_id)?;
-        homes::close(&self.volumes, user)?;
+        homes::close(&self.base.volumes, user)?;
         Ok(outcome)
     }
 
     /// Attende la fine di un programma, controllando gli altri componenti.
     fn attend(&mut self, mut program: Session) -> Result<process::Outcome, Problem> {
         loop {
-            self.services.check(&self.volumes)?;
-            self.devices.check()?;
-            self.volumes.check()?;
+            self.services.check(&self.base)?;
+            self.base.devices.check()?;
+            self.base.volumes.check()?;
             program.log_output();
             if let Some(outcome) = program.outcome() {
                 return Ok(outcome);
             }
-            let handles = self.devices.0.handles().into_iter();
-            let handles = handles.chain(self.volumes.0.handles());
+            let handles = self.base.devices.manager.handles().into_iter();
+            let handles = handles.chain(self.base.volumes.0.handles());
             let handles = handles.chain(self.services.handles());
             wait(&handles.chain(program.handles()).collect::<Vec<_>>(), None)?;
         }

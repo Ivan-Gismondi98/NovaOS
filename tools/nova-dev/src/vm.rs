@@ -275,7 +275,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     // Solo dietro una porta PCI Express un dispositivo offre il ripristino.
     let port = |index| format!("pcie-root-port,id=port{index},chassis={}", index + 1);
     match devices {
-        Devices::None => {}
+        Devices::None | Devices::Network => {}
         Devices::Direct | Devices::Isolated => {
             let options = if devices == Devices::Isolated {
                 isolated
@@ -286,22 +286,6 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             for bus in ["port0", "pcie.0"] {
                 add("-device", format!("virtio-rng-pci,{options},bus={bus}"));
             }
-        }
-        Devices::Network => {
-            // `restrict` esclude ogni contatto con la rete del computer: risponde solo QEMU.
-            // `cat` rimanda indietro ciò che riceve. Il suo indirizzo e quello della scheda sono anche
-            // in userland/nova-test-program, `network.rs`.
-            add("-device", port(0));
-            add(
-                "-netdev",
-                "user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat".into(),
-            );
-            add(
-                "-device",
-                format!(
-                    "virtio-net-pci,{isolated},bus=port0,netdev=rete0,mac=52:54:00:4e:4f:56,romfile="
-                ),
-            );
         }
         Devices::Disks
         | Devices::Volume
@@ -330,6 +314,22 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 );
             }
         }
+    }
+    if matches!(devices, Devices::Network | Devices::Permissions) {
+        // `restrict` esclude ogni contatto con la rete del computer: risponde solo QEMU. `cat` rimanda
+        // indietro ciò che riceve. Il suo indirizzo e quello della scheda sono anche in
+        // userland/nova-test-program, `network.rs`, e in userland/nova-permissions-test.
+        add("-device", port(8));
+        add(
+            "-netdev",
+            "user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat".into(),
+        );
+        add(
+            "-device",
+            format!(
+                "virtio-net-pci,{isolated},bus=port8,netdev=rete0,mac=52:54:00:4e:4f:56,romfile="
+            ),
+        );
     }
     Ok(args)
 }

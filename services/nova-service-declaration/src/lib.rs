@@ -20,8 +20,8 @@ pub const FILE: &str = "servizio.txt";
 pub const PROGRAM: &str = "programma";
 /// Byte di una dichiarazione.
 pub const MAX_LENGTH: usize = 4096;
-/// Le cartelle arrivano al servizio in un solo messaggio, che trasporta 4 handle.
-pub const MAX_FOLDERS: usize = 4;
+/// Dispositivo e cartelle arrivano al servizio in un solo messaggio, che trasporta 4 handle.
+pub const MAX_RESOURCES: usize = 4;
 /// Thread di un servizio che non ne dichiara il numero.
 const DEFAULT_THREADS: u32 = 8;
 /// Percentuale di un processore che si può dichiarare: più di quanti il sistema ne può usare.
@@ -30,8 +30,17 @@ const MAX_PROCESSOR: u32 = 6400;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Declaration<'a> {
     pub definition: Definition<'a>,
+    /// Dispositivo di cui il servizio riceve il driver, prima delle cartelle.
+    pub device: Option<Device>,
     /// Cartelle del volume di sistema consegnate al servizio, nell'ordine in cui sono scritte.
     pub folders: Vec<(Access, &'a str)>,
+}
+
+/// Tipo di dispositivo che si può affidare a un servizio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Device {
+    /// Scheda di rete.
+    Network,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +59,7 @@ impl<'a> Declaration<'a> {
     pub fn parse(name: &'a str, text: &'a str) -> Result<Self, Error> {
         let mut definition = Definition::new(name, 0);
         definition.limits.threads = DEFAULT_THREADS;
+        let mut device = None;
         let mut folders = Vec::new();
         let mut keys = Vec::new();
         for (index, line) in text.lines().enumerate() {
@@ -61,7 +71,7 @@ impl<'a> Declaration<'a> {
             let (key, value) = line.split_once('=').ok_or(error)?;
             let (key, value) = (key.trim_end(), value.trim_start());
             if key == "cartella" {
-                if folders.len() == MAX_FOLDERS {
+                if folders.len() == MAX_RESOURCES {
                     return Err(error);
                 }
                 folders.push(folder(value).ok_or(error)?);
@@ -103,18 +113,26 @@ impl<'a> Declaration<'a> {
                 }
                 "risposta" => definition.response_limit = value.parse().map_err(|_| error)?,
                 "dipendenze" => definition.dependencies = value,
+                "dispositivo" => {
+                    device = match value {
+                        "rete" => Some(Device::Network),
+                        _ => return Err(error),
+                    }
+                }
                 _ => return Err(error),
             }
         }
-        definition.has_resources = !folders.is_empty();
+        let resources = folders.len() + usize::from(device.is_some());
+        definition.has_resources = resources > 0;
         if definition.pages == 0 {
             return Err(Error::Pages);
         }
-        if !definition.is_valid() {
+        if resources > MAX_RESOURCES || !definition.is_valid() {
             return Err(Error::Definition);
         }
         Ok(Self {
             definition,
+            device,
             folders,
         })
     }
@@ -193,7 +211,7 @@ mod tests {
     fn a_complete_declaration_is_read() {
         let text = "# Servizio di prova\n\navvio = richiesta\nriavvio=mai\r\n  pagine = 300\n\
                     stack = 20\nthread = 3\nprocessore = 25\npriorita = secondo-piano\nrisposta = 5000\ndipendenze = registro utenti\n\
-                    cartella = scrittura dati/con spazi\ncartella = lettura programmi";
+                    dispositivo = rete\ncartella = scrittura dati/con spazi\ncartella = lettura programmi";
         let declaration = Declaration::parse("prova", text).unwrap();
         assert_eq!(
             declaration.definition,
@@ -212,6 +230,7 @@ mod tests {
                 ..Definition::new("prova", 300)
             }
         );
+        assert_eq!(declaration.device, Some(Device::Network));
         let folders = [(Access::ALL, "dati/con spazi"), (Access::READ, "programmi")];
         assert_eq!(declaration.folders, folders);
     }
@@ -222,7 +241,7 @@ mod tests {
         let mut definition = Definition::new("prova", 1);
         definition.limits.threads = DEFAULT_THREADS;
         assert_eq!(declaration.definition, definition);
-        assert!(declaration.folders.is_empty());
+        assert!(declaration.folders.is_empty() && declaration.device.is_none());
     }
 
     #[test]
@@ -240,6 +259,7 @@ mod tests {
             "processore = 0",
             "processore = 6401",
             "priorita = massima",
+            "dispositivo = disco",
             "cartella = dati",
             "cartella = tutto dati",
             "cartella = lettura ",
@@ -257,6 +277,9 @@ mod tests {
         assert_eq!(parse("pagine = 1\nrisposta = 1"), Error::Definition);
         assert_eq!(parse("pagine = 1\ndipendenze = a  b"), Error::Definition);
         assert_eq!(parse(&"cartella = lettura a\n".repeat(5)), Error::Line(5));
+        let mut text = "cartella = lettura a\n".repeat(4);
+        text += "dispositivo = rete\npagine = 1";
+        assert_eq!(Declaration::parse("prova", &text), Err(Error::Definition));
         assert_eq!(
             Declaration::parse("Prova", "pagine = 1"),
             Err(Error::Definition)

@@ -59,9 +59,10 @@ cartella = scrittura registro
 | `riavvio` | `errore` o `mai` | `errore` |
 | `risposta` | Millisecondi, almeno 100 | Il servizio non comunica con il gestore |
 | `dipendenze` | Nomi separati da uno spazio | Nessuna |
-| `cartella` | `lettura` o `scrittura`, poi il percorso nel volume. Si può ripetere fino a 4 volte | Nessuna |
+| `cartella` | `lettura` o `scrittura`, poi il percorso nel volume. Si può ripetere fino a 4 volte, 3 con un dispositivo | Nessuna |
+| `dispositivo` | `rete`: il canale verso il driver della scheda. Senza una scheda utilizzabile il servizio non parte | Nessuno |
 
-Una chiave sconosciuta è un errore. Un servizio non riceve altro che le cartelle dichiarate. Chi può scrivere in `servizi` decide quindi che cosa può fare ogni servizio: oggi nessun programma, dopo l'avvio, ha questo diritto.
+Una chiave sconosciuta è un errore. Un servizio non riceve altro che il dispositivo e le cartelle dichiarati. Chi può scrivere in `servizi` decide quindi che cosa può fare ogni servizio: oggi nessun programma, dopo l'avvio, ha questo diritto.
 
 Il [programma iniziale](avvio-del-sistema.md) legge le dichiarazioni, le ordina ed esclude quelle errate, senza dipendenze o con troppe pagine. Gli altri servizi partono comunque.
 
@@ -123,4 +124,4 @@ Lo scenario è stato ripetuto 60 volte. Le ripetizioni hanno trovato due difetti
 - I canali creati per i client contano tra i 64 oggetti del gestore finché restano aperti: un servizio che ne apre molti può impedire agli altri di collegarsi.
 - Un servizio non ha limiti per l'uso del disco.
 - Le dichiarazioni e i programmi non sono firmati.
-- La sessione riceve soltanto i canali di [identità](identita.md), [permessi](permessi.md) e [segreti](segreti.md); un'applicazione solo quello dei propri segreti.
+- La sessione riceve soltanto i canali di [identità](identita.md), [permessi](permessi.md) e [segreti](segreti.md) e quello verso la [rete](../network/servizio-di-rete.md); un'applicazione solo quello dei propri segreti e, con il permesso, della rete.
