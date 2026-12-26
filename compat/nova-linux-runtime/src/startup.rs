@@ -3,17 +3,24 @@
 use alloc::vec::Vec;
 
 use nova_program::startup::{Kind, MAX_LENGTH, receive};
-use nova_rt::ipc::Channel;
+use nova_rt::ipc::{Channel, Handle};
 use nova_rt::pipe::{Reader, Writer};
 
-use crate::streams::{Stream, Streams};
+use crate::files::Source;
+
+/// Descrizione di un file aperto, vedere `Files::inheritance`, con l'eventuale capo di un flusso.
+pub(crate) type Inherited = (Vec<u8>, Option<Handle>);
 
 pub(crate) struct Environment {
     pub(crate) arguments: Vec<Vec<u8>>,
     pub(crate) variables: Vec<Vec<u8>>,
     /// Percorso assoluto e canale.
     pub(crate) folders: Vec<(Vec<u8>, Channel)>,
-    pub(crate) streams: Streams,
+    pub(crate) directory: Vec<u8>,
+    /// File aperti da un altro programma per Linux, con il loro numero.
+    pub(crate) inherited: Vec<Inherited>,
+    /// Ingresso, uscita ed errori.
+    pub(crate) streams: [Source; 3],
 }
 
 impl Environment {
@@ -23,7 +30,9 @@ impl Environment {
             arguments: Vec::new(),
             variables: Vec::new(),
             folders: Vec::new(),
-            streams: Streams([const { Stream::Nothing }; 3]),
+            directory: b"/".to_vec(),
+            inherited: Vec::new(),
+            streams: [const { Source::Null }; 3],
         };
         let mut buffer = [0; MAX_LENGTH];
         let mut data = Vec::new();
@@ -34,17 +43,19 @@ impl Environment {
                 continue;
             }
             let data = core::mem::take(&mut data);
-            let streams = &mut environment.streams.0;
+            let streams = &mut environment.streams;
             match kind {
                 Kind::Argument => environment.arguments.push(data),
                 Kind::Variable => environment.variables.push(data),
                 Kind::Folder => environment.folders.push((data, Channel(handle?))),
-                Kind::Input => streams[0] = Stream::Reader(Reader(handle?)),
-                Kind::Output => streams[1] = Stream::Writer(Writer(handle?)),
-                Kind::Error => streams[2] = Stream::Writer(Writer(handle?)),
+                Kind::Input => streams[0] = Source::Reader(Reader(handle?)),
+                Kind::Output => streams[1] = Source::Writer(Writer(handle?)),
+                Kind::Error => streams[2] = Source::Writer(Writer(handle?)),
                 Kind::End => return Some(environment),
+                Kind::Directory => environment.directory = data,
+                Kind::File => environment.inherited.push((data, handle)),
                 // Il programma non saprebbe usare i servizi di NOVA OS.
-                Kind::Part | Kind::Directory | Kind::Service => {}
+                Kind::Part | Kind::Service => {}
             }
         }
     }

@@ -1189,6 +1189,8 @@ pub(crate) const ALL: &[Scenario] = &[
             "Libreria standard di Linux utilizzabile",
             "Tempo e attese provati",
             "Memoria provata",
+            "File provati",
+            "Processi provati",
             "Chiamata di Linux non supportata: io_uring_setup (425)",
             "Chiamata di Linux non supportata: sconosciuta (5000)",
             "Richieste errate rifiutate",

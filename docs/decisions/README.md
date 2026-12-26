@@ -212,4 +212,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0065](0065-versioni-del-sistema.md) | Due versioni del sistema | Approvata per delega, da rivedere |
 | [0066](0066-installazione-delle-versioni.md) | Installazione delle versioni del sistema | Approvata per delega, da rivedere |
 | [0067](0067-programmi-linux.md) | Collocazione della compatibilità Linux | Approvata per delega, da rivedere |
+| [0068](0068-processi-dei-programmi-linux.md) | File e processi dei programmi Linux | Approvata per delega, da rivedere |
 | [0075](0075-input-delle-finestre.md) | Input delle finestre | Tappa approvata, dettagli proposti |

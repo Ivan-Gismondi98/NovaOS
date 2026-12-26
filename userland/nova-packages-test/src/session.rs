@@ -4,6 +4,7 @@
 use std::fs;
 use std::os::nova::take_service;
 use std::path::Path;
+use std::thread;
 use std::time::Duration;
 
 use nova_identity_client::{
@@ -201,7 +202,13 @@ pub(crate) fn run() {
     update.send(&installer).unwrap();
     drop(installer);
     drop(administrator);
-    let installer = other.installer(TIMEOUT).unwrap();
+    // Il servizio può leggere questa richiesta prima di accorgersi della chiusura.
+    let installer = loop {
+        match other.installer(TIMEOUT) {
+            Err(Error::Refused(Refusal::Busy)) => thread::sleep(Duration::from_millis(10)),
+            result => break result.unwrap(),
+        }
+    };
     let remove = |name| other.perform(&uninstall(name), TIMEOUT);
     check_refusal(remove("motore"), Refusal::Needed("editor".into()));
     remove("editor").unwrap();

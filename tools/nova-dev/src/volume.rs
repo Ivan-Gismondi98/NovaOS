@@ -427,10 +427,19 @@ pub(crate) fn check_programs(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// I programmi per Linux non hanno lasciato nulla.
+/// I programmi per Linux hanno scritto solo dove potevano.
 pub(crate) fn check_linux(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
-    expect_file(&volume, "/documenti/linux.txt", FROM_LINUX.as_bytes())
+    for (path, expected) in [
+        ("/documenti/linux.txt", FROM_LINUX),
+        ("/dati/linux.txt", "scritto da un programma per Linux\n"),
+        ("/dati/lavoro", ""),
+        ("/programmi/nuovo", ""),
+        ("/segreto", ""),
+    ] {
+        expect_file(&volume, path, expected.as_bytes())?;
+    }
+    Ok(())
 }
 
 /// Come [`create`], con ciò che serve al prototipo grafico.

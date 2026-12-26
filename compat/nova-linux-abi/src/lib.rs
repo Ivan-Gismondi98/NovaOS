@@ -11,11 +11,15 @@ extern crate alloc;
 mod areas;
 mod calls;
 mod executable;
+mod paths;
+mod records;
 mod stack;
 
 pub use areas::{Action, Area, Areas, NoSpace};
 pub use calls::{Errno, encode, name, number};
 pub use executable::{Executable, ProgramError, Segment};
+pub use paths::{MAX_PATH, Paths, Place, absolute};
+pub use records::{FileKind, FileRecord, push_entry};
 pub use stack::{Auxiliary, Start, TooLong};
 
 /// Byte di una pagina.
