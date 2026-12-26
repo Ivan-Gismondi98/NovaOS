@@ -15,4 +15,12 @@ Dopo ogni modifica:
 python3 scripts/design/verifica_token.py
 ```
 
-Il controllo usa solo la libreria standard di Python. Verifica che i temi definiscano gli stessi token, che i riferimenti esistano e che il contrasto rispetti le soglie anche dietro al vetro. Non è ancora eseguito dalla CI.
+Il controllo usa solo la libreria standard di Python. Verifica che i temi definiscano gli stessi token, che i riferimenti esistano e che il contrasto rispetti le soglie anche dietro al vetro. Lo stesso controllo è nella CI.
+
+Poi si aggiorna il codice Rust di `nova-theme`, che nasce da questi file:
+
+```sh
+python3 scripts/design/genera_tema.py
+```
+
+Con `--check` lo script segnala soltanto se il codice non è allineato.

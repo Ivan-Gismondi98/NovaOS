@@ -1,6 +1,6 @@
 # Progettazione grafica di NOVA OS
 
-Direzione visiva, Design System e marchio di NOVA OS. **Stato: logo, temi, icone e mockup approvati il 26 dicembre 2026.** Nessun componente grafico è implementato.
+Direzione visiva, Design System e marchio di NOVA OS. **Stato: logo, temi, icone e mockup approvati il 26 dicembre 2026.** Temi e componenti esistono come librerie Rust e come prototipo su Linux; nulla gira ancora su NOVA OS.
 
 | Documento | Contenuto |
 |---|---|
@@ -9,6 +9,7 @@ Direzione visiva, Design System e marchio di NOVA OS. **Stato: logo, temi, icone
 | [Marchio](NOVA_BRAND_GUIDELINES.md) | Logo, varianti, ricostruzione in SVG |
 | [Desktop Shell](NOVA_DESKTOP_SHELL.md) | Barra, dock, launcher, finestre e servizi necessari |
 | [Icone](NOVA_ICON_GUIDELINES.md) | Famiglie, griglia, formati |
+| [Librerie grafiche](NOVA_GRAPHICS_LIBRARIES.md) | Confronto e proposta per G-07 |
 | [Stato e piano](NOVA_UI_IMPLEMENTATION_STATUS.md) | Stato reale, tappe, punti da decidere |
 
 | Cartella | Contenuto |
@@ -17,7 +18,8 @@ Direzione visiva, Design System e marchio di NOVA OS. **Stato: logo, temi, icone
 | [`branding/`](branding/README.md) | Logo: master, esportazioni e studio iniziale |
 | [`design-system/`](design-system/README.md) | Token in formato leggibile dalle macchine |
 | [`icons/`](icons/README.md) | Sorgenti delle icone |
-| [`wallpapers/`](wallpapers/README.md) | Sfondi provvisori |
+| [`wallpapers/`](wallpapers/README.md) | Sfondi originali, uno per tema |
 | [`mockups/`](mockups/README.md) | Studi statici e confronto con i riferimenti |
+| [`prototipo/`](prototipo/README.md) | Schermate disegnate dal codice Rust su Linux |
 
 Le immagini definiscono la direzione artistica. In caso di conflitto su architettura, sicurezza o accessibilità prevale la [specifica REV16](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV16.md).

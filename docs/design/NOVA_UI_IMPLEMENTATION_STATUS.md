@@ -7,28 +7,31 @@ Aggiornato il 26 dicembre 2026.
 | Area | Progettato | Implementato | Testato | Da realizzare |
 |---|---|---|---|---|
 | Riferimenti visivi | Sì | Archiviati | Conversione verificata | |
-| Token e temi | Sì, file JSON | Nessun codice | Completezza e contrasto | `nova-theme` |
+| Token e temi | Sì, file JSON | Libreria `nova-theme` | 10 prove, contrasto anche dietro al vetro | Servizio di sistema, salvataggio |
 | Logo | Sì, master SVG | Solo esportazioni | Esportazione ripetibile, leggibilità a 16 px | Uso all'avvio |
-| Icone | 75 disegni | Nessun codice | Esame visivo | Varianti sotto i 24 px |
+| Icone | 101 disegni | Usate dal prototipo | Esame visivo | Conversione in fase di build |
 | Mockup | Tre temi | Solo immagini | Contenuti nei bordi a quattro formati | Pannelli secondari del launcher |
-| Sfondi | Provvisori | Nessun codice | Uso nei mockup | Versioni definitive |
-| Toolkit e renderer | Candidati valutati | No | No | Tutto |
+| Sfondi | Tre, originali | Generatore in Rust | Esame visivo, contrasto | Approvazione visiva, altri formati |
+| Componenti | Primo insieme | Libreria `nova-ui-core` | 15 prove: disposizione, tastiera, puntatore, semantica | Scorrimento, schede, selezione multipla, animazioni |
+| Renderer | Due candidati | **Solo prototipo su Linux** | 10 prove, immagini di riferimento, tempi | Scelta G-07, ridisegno parziale |
 | Finestre, compositor | Struttura | No | No | Tutto |
-| Shell e applicazioni | Struttura | No | No | Tutto |
+| Shell e applicazioni | Struttura | **Solo dimostrazione su Linux** | Cartelle reali in sola lettura | Tutto, su NOVA OS |
 
 ## 2. Il vincolo principale
 
-Il progetto è nella Fase 0. L'interfaccia reale dipende da kernel, processi, IPC, driver e storage: nella roadmap la grafica è la **Fase 12** e la Shell la **Fase 13**. Prima di allora un "desktop NOVA funzionante" sarebbe una simulazione, che la richiesta e la specifica escludono.
+L'interfaccia reale dipende da processi, IPC, driver e storage: nella roadmap la grafica è la **Fase 12** e la Shell la **Fase 13**. Il kernel è alla Fase 5. Prima di allora un "desktop NOVA funzionante" sarebbe una simulazione, che la richiesta e la specifica escludono.
 
-Si possono però completare e verificare le parti indipendenti dal kernel: marchio, token, icone e, con approvazione, librerie Rust provate sul computer di sviluppo.
+Si completano però le parti indipendenti dal kernel, provate sul computer di sviluppo: marchio, token, icone, temi, componenti e disegno software.
 
 ## 3. Tappe
 
-Le tappe hanno la sigla G per non confonderle con le Fasi della specifica. Il 26 dicembre 2026 il responsabile del progetto ha approvato G1, G2 e G3; le altre restano da autorizzare.
+Le tappe hanno la sigla G per non confonderle con le Fasi della specifica. Il 26 dicembre 2026 il responsabile del progetto ha approvato G1, G2 e G3, poi ha chiesto di proseguire con le scelte consigliate: G4 e G5 sono state svolte su questa base e le scelte restano da rivedere.
 
 - **G1:** completata.
-- **G2:** completata, logo approvato. Restano le icone semplificate sotto i 24 px.
-- **G3:** completata, mockup approvati. Restano gli sfondi definitivi.
+- **G2:** completata, logo approvato. Le icone semplificate sono state aggiunte dopo.
+- **G3:** completata, mockup approvati. Gli sfondi definitivi attendono l'approvazione visiva.
+- **G4:** completata come libreria.
+- **G5:** prototipo completato su Linux; resta la scelta delle librerie (G-07).
 
 | Tappa | Risultato | Verifica | Prerequisito |
 |---|---|---|---|
@@ -56,19 +59,17 @@ L'ordine segue quello richiesto, con due modifiche: l'accessibilità è un crite
 4. Sfondi, fotografie e dati dimostrativi esclusi dal confronto.
 5. Approvazione visiva del responsabile del progetto.
 
-### Risultato dei primi mockup
+### Risultato con gli sfondi definitivi
 
-Colore misurato in otto punti per tema, sulle superfici corrispondenti:
+Colore misurato in otto punti per tema, sulle superfici corrispondenti, dopo il ritocco di superfici e opacità:
 
 | Tema | Entro la soglia di 3 | Differenza massima | Punti oltre la soglia |
 |---|---|---|---|
-| Pure | 6 su 8 | 4,3 | Barra superiore, barra laterale |
-| Cosmic | 3 su 8 | 5,7 | Titolo, barra laterale, contenuto, Controlli Rapidi, scheda |
-| Deep Blue | 5 su 8 | 4,6 | Titolo, Controlli Rapidi, launcher |
+| Pure | 8 su 8 | 2,7 | Nessuno |
+| Cosmic | 5 su 8 | 5,0 | Titolo, barra laterale, scheda |
+| Deep Blue | 5 su 8 | 5,5 | Titolo, Controlli Rapidi, launcher |
 
-La soglia **non è quindi rispettata ovunque**. Incidono lo sfondo provvisorio dietro al vetro, l'uso di un solo colore di superficie dove i riferimenti ne hanno diversi e la maggiore opacità dei pannelli. Conviene ripetere la misura con gli sfondi definitivi prima di ritoccare i token. Le posizioni sono state confrontate a vista: la tolleranza di 2 px non è ancora verificata con uno strumento.
-
-Con il testo al 200% le icone non crescono: la scala delle icone va definita nella tappa G5.
+Prima del ritocco i punti entro la soglia erano 12 su 24, ora sono 18. **La soglia non è ancora rispettata ovunque:** nei riferimenti scuri barra del titolo, pannelli e contenuto hanno tinte diverse, mentre i temi usano un solo colore di superficie. Per arrivare a 24 servirebbero colori distinti per titolo e pannelli. Le posizioni sono state confrontate a vista: la tolleranza di 2 px non è ancora verificata con uno strumento.
 
 Una corrispondenza pixel per pixel non è un obiettivo: le tre immagini divergono già fra loro.
 
@@ -76,18 +77,26 @@ Una corrispondenza pixel per pixel non è un obiettivo: le tre immagini divergon
 
 | ID | Questione | Scelta |
 |---|---|---|
-| G-01 | Avvio del piano e ammissione di codice prima della Fase 12 | Avviate G1-G3; G4-G5 rinviate finché la Fase 1 non è conclusa |
+| G-01 | Avvio del piano e ammissione di codice prima della Fase 12 | Avviate G1-G3; G4-G5 svolte dopo la Fase 2, per delega |
 | G-02 | Carattere dell'interfaccia | Noto Sans, larghezza 87,5% |
 | G-03 | Voci della barra superiore | Applicazioni, Finestre, Aiuto |
 | G-04 | Modalità chiara e scura | Un tema chiaro e uno scuro scelti dall'utente |
 | G-05 | Dock e temi | Impostazione indipendente, suggerita dal tema |
 | G-06 | Motto | Nessuno finché non viene scelto |
-| G-07 | Librerie grafiche | ADR dopo i prototipi, nella tappa G5 |
+| G-07 | Librerie grafiche | **Da scegliere:** [confronto](NOVA_GRAPHICS_LIBRARIES.md) con proposta `vello_cpu` e `parley` |
 | G-08 | Aggiornamento della specifica | [REV14](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV14.md), nuovo file; la REV13 resta invariata |
 
 Con l'approvazione del piano sono approvate le voci da G-01 a G-06. G-07 resta aperta.
 
-## 6. Rischi
+## 6. Prove da fare su GhismoPC
+
+Da eseguire in Ubuntu 24.04 (WSL), dalla cartella `graphics/`:
+
+1. `cargo test --workspace`: le immagini di riferimento devono coincidere anche su un altro processore.
+2. `cargo run --release -p nova-ui-prototype -- misure`: tempi su un computer reale, da aggiungere al confronto.
+3. `cargo run --release -p nova-ui-prototype -- immagini <cartella>`: esame a schermo intero, su un monitor vero, di leggibilità e sfondi.
+
+## 7. Rischi
 
 | Rischio | Contromisura |
 |---|---|

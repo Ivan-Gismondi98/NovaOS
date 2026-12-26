@@ -1,0 +1,30 @@
+# Prototipo su Linux
+
+**Immagini prodotte da codice Rust in esecuzione su Linux, non da NOVA OS.** Le disegna [`graphics/prototype`](../../../graphics/README.md) con `vello_cpu` e `parley`, a 1920×1080 e scala 125%.
+
+| Funziona davvero | Non esiste ancora |
+|---|---|
+| Lettura e navigazione delle cartelle di Linux, ricerca per nome | Creare, copiare o cancellare file; preferiti |
+| Cambio di tema, contrasto elevato, trasparenze, testo dal 100% al 200% | Salvataggio delle preferenze |
+| Focus, frecce, Esc, puntatore, descrizione per le tecnologie assistive | Collegamento a un lettore di schermo |
+| Apertura e chiusura di finestre, menu e pannelli | Spostamento e ridimensionamento delle finestre |
+| | Scorrimento: gli elementi che non entrano vengono contati |
+| | Wi-Fi, Bluetooth, VPN, energia, luminosità, volume: mostrati come "Servizio assente" |
+
+## NOVA Pure
+
+![NOVA Pure](pure-100.jpg)
+
+## NOVA Cosmic
+
+![NOVA Cosmic](cosmic-100.jpg)
+
+## NOVA Deep Blue
+
+![NOVA Deep Blue](deep-blue-100.jpg)
+
+## Testo al 200%
+
+![Pure, testo al 200%](pure-200.jpg)
+
+Nella stessa cartella: `cosmic-200.jpg` e `deep-blue-200.jpg`.

@@ -1,0 +1,51 @@
+# Il workspace di `graphics/` è separato da quello del kernel, quindi ha i propri controlli.
+name: Grafica
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - graphics/**
+      - docs/design/**
+      - scripts/design/**
+      - LICENSES/prototipo-grafico.md
+      - rust-toolchain.toml
+      - .github/workflows/grafica.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  controlli:
+    name: Token, componenti e prototipo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: graphics
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installa la toolchain di rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Token dei temi
+        run: |
+          python3 ../scripts/design/verifica_token.py
+          python3 ../scripts/design/genera_tema.py --check
+      - name: Elenco delle licenze
+        run: python3 ../scripts/design/licenze_prototipo.py --check
+      - name: Formattazione
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --workspace --locked
+      # Temi e componenti devono restare utilizzabili senza la libreria standard.
+      - name: Compilazione senza libreria standard
+        run: cargo build -p nova-theme -p nova-ui-core --target x86_64-unknown-uefi --locked

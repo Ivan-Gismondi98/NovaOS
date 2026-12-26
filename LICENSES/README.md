@@ -42,6 +42,14 @@ Il file `3RDPARTY.md` del rilascio elenca i componenti di Limine e i loro avvisi
 
 Le strutture in `kernel/nova-kernel/src/limine.rs` seguono la specifica del protocollo Limine, pubblicata con licenza 0BSD.
 
+### Grafica
+
+`nova-theme`, `nova-ui-core` e `nova-wallpaper` non usano librerie esterne. Il prototipo in `graphics/prototype` confronta librerie non adottate: l'elenco completo, con le dipendenze transitive, è in [prototipo-grafico.md](prototipo-grafico.md). Tutte ammettono una licenza permissiva; dove è offerta anche la GPL si sceglie Apache-2.0.
+
+| Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
+|---|---|---|---|---|---|---|
+| Noto Sans, sottoinsieme latino | pacchetto 6.0.0 | OFL-1.1 | https://github.com/notofonts | Testo del prototipo; [testo della licenza](../graphics/prototype/assets/OFL.txt) | Conversione in TTF; una copia con larghezza fissata | 26 dicembre 2026 |
+
 ## Strumenti di sviluppo
 
 Gli strumenti installati sul computer sono nel [registro degli strumenti](../docs/development/strumenti.md). Vanno distinti dai componenti distribuiti con il sistema, perché gli obblighi possono essere diversi. Qui si registrano quelli usati solo dalla CI.

@@ -43,7 +43,7 @@ Il seme è fisso: sulla stessa macchina gli stessi argomenti danno sempre la ste
 
 - Sono immagini di sintesi, non fotografie: da vicino rocce, alberi e città restano semplificati.
 - Esiste solo il formato 16:9. Per schermi ultralarghi o verticali serve un'inquadratura dedicata.
-- Il contrasto dietro al vetro dei pannelli va verificato nei mockup con questi sfondi.
+- Il contrasto dietro al vetro è stato misurato su tutta la superficie di queste immagini: nel punto peggiore testi e collegamenti restano oltre 5:1 e i bordi dei controlli oltre 3,7:1. Uno sfondo scelto dall'utente può essere più sfavorevole.
 
 ## Versioni provvisorie
 

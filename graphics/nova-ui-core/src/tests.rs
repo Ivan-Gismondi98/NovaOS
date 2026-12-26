@@ -441,3 +441,46 @@ fn the_caret_never_splits_a_character() {
     edit.apply(EditCommand::Delete);
     assert_eq!(edit.text(), "");
 }
+
+#[test]
+fn grid_arrows_cross_the_rows() {
+    let item = |index| Node::grid_item(ENTRY.item(index), "folder", 56.0, "Cartella", false);
+    let root = Node::column([
+        Node::row([item(0), item(1)]),
+        Node::row([item(2), item(3)]),
+        Node::button(SAVE, "Salva", ButtonStyle::Primary),
+    ]);
+    let layer = Layer::new(WINDOW, "Griglia", Rect::new(0.0, 0.0, 300.0, 300.0), root);
+    let frame = Frame::new(&light(), vec![layer], &Fixed);
+    let mut interaction = Interaction::default();
+    interaction.handle(&frame, UiEvent::KeyPressed(Key::Tab));
+    let mut visited = Vec::new();
+    for _ in 0..4 {
+        interaction.handle(&frame, UiEvent::KeyPressed(Key::Right));
+        visited.push(interaction.focus());
+    }
+    // Dopo l'ultimo elemento si torna al primo, senza passare dal pulsante.
+    assert_eq!(visited, [1, 2, 3, 0].map(|index| Some(ENTRY.item(index))));
+}
+
+#[test]
+fn long_grid_names_stop_at_two_lines() {
+    let name = "un nome molto lungo che non entra in due righe di testo";
+    let root = Node::grid_item(ENTRY, "file", 56.0, name, true);
+    let layer = Layer::new(WINDOW, "Griglia", Rect::new(0.0, 0.0, 92.0, 0.0), root);
+    let frame = Frame::new(&light(), vec![layer], &Fixed);
+    assert_eq!(frame.problems(), []);
+    let scene = frame.paint(&Interaction::default());
+    let lines: Vec<&str> = scene
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            Command::CenteredText { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[1].ends_with('…'));
+    // Chi usa un lettore di schermo riceve comunque il nome intero.
+    assert_eq!(frame.semantics(&Interaction::default())[1].name, name);
+}
