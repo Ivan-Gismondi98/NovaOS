@@ -93,7 +93,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Tastiere, mouse e schermi tattili](docs/drivers/input.md) | Eventi, istanti e driver dei dispositivi virtuali |
 | [Schermi](docs/drivers/schermi.md) | Immagini, puntatore e driver della scheda grafica virtuale |
 | [Servizio audio](docs/audio/servizio-audio.md) | Suoni di più programmi, volumi e microfono |
-| [Suoni di sistema](docs/audio/suoni-di-sistema.md) | File, catalogo e tappe; nessun evento ancora collegato |
+| [Suoni di sistema](docs/audio/suoni-di-sistema.md) | I 40 suoni ufficiali; profilo, volume e suoni sostitutivi di ogni utente; nessun evento ancora collegato |
 | [Finestre](docs/display/finestre.md) | Protocollo dei programmi, regole delle finestre e dell'input |
 | [Componenti](docs/design/componenti.md) | Pulsanti, menu, campi ed elenchi delle applicazioni; dati per il lettore schermo |
 | [Protocolli di rete](docs/network/protocolli.md) | TCP/IP: funzioni, regole e limiti |
