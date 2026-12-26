@@ -31,6 +31,7 @@ timer del processore → nova-hal → time → coda dei lavori → thread dei la
 - Un lavoro rinviato può allocare e attendere. I lavori si eseguono uno alla volta: uno lungo ritarda gli altri.
 - Un blocco (`Lock`) disabilita gli interrupt finché è in uso: va tenuto per poco tempo.
 - Ordine dei blocchi: prima l'orologio, poi la coda dei lavori.
+- L'orologio e il controller sono lenti da raggiungere, soprattutto in una macchina virtuale. Chi trova subito ciò che attende non legge l'ora, e il timer non si riprogramma se scatterà già prima della nuova scadenza.
 - Un timer non scatta mai in anticipo; può scattare in ritardo.
 
 ## Errori

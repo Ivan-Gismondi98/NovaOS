@@ -65,7 +65,7 @@ pub struct Server<F> {
 
 impl<F: FileSystem> Server<F> {
     /// Byte copiati alla volta tra il filesystem e la memoria condivisa.
-    const BUFFER: usize = 64 * 1024;
+    const BUFFER: usize = 256 * 1024;
 
     pub fn new(files: F) -> Self {
         Self {

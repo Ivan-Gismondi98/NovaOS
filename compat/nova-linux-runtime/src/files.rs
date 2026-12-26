@@ -18,7 +18,7 @@ use crate::calls::USER;
 use crate::startup::Inherited;
 
 /// Memoria per i contenuti dei file, per ogni cartella concessa.
-const TRANSFER: usize = 64 * 1024;
+const TRANSFER: usize = 256 * 1024;
 /// Descrittori di un programma.
 pub(crate) const MAX_FILES: usize = 1024;
 

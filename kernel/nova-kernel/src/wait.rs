@@ -52,7 +52,8 @@ pub(crate) fn wait_for<T>(
     mut check: impl FnMut() -> Option<T>,
 ) -> Result<T, WaitError> {
     let thread = threads::current();
-    let end = timeout.map(|timeout| time::now().saturating_add(timeout));
+    // L'orologio è lento da leggere: chi trova subito ciò che attende non lo usa.
+    let mut end = None;
     let mut timer = None;
     let result = loop {
         for object in objects {
@@ -64,8 +65,15 @@ pub(crate) fn wait_for<T>(
         if threads::is_program_stopping() {
             break Err(WaitError::Stopped);
         }
-        if let Some(end) = end {
-            let left = end.saturating_sub(time::now());
+        if let Some(timeout) = timeout {
+            let left = match (timeout, end) {
+                (Duration::ZERO, _) => Duration::ZERO,
+                (_, Some(end)) => Duration::saturating_sub(end, time::now()),
+                (_, None) => {
+                    end = Some(time::now().saturating_add(timeout));
+                    timeout
+                }
+            };
             if left.is_zero() {
                 break Err(WaitError::TimedOut);
             }
