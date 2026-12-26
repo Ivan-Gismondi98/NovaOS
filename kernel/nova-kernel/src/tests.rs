@@ -108,8 +108,10 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "linux" => check_files(info, Behavior::RunLinux),
         "volumi" => check_volumes(info),
         "sistema" => check_system(info),
-        "identita" | "finestre" | "permessi" | "pacchetti" | "applicazioni" | "archivio"
-        | "versione-nuova" | "versione-errata" | "aggiornamento" => check_sessions(info),
+        "identita" | "finestre" | "interazione" | "permessi" | "pacchetti" | "applicazioni"
+        | "archivio" | "versione-nuova" | "versione-errata" | "aggiornamento" => {
+            check_sessions(info)
+        }
         "iommu" => {
             check_boundary(info);
             check_devices(info);

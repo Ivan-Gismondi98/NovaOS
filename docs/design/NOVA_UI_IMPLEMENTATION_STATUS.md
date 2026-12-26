@@ -14,8 +14,8 @@ Aggiornato il 26 dicembre 2026.
 | Sfondi | Tre, originali | Generatore in Rust | Esame visivo, contrasto | Altri formati |
 | Componenti | Primo insieme | Libreria `nova-ui-core` | 15 prove: disposizione, tastiera, puntatore, semantica | Scorrimento, schede, selezione multipla, animazioni |
 | Renderer | Sì, `vello_cpu` e `parley` | Libreria `nova-renderer`, usata dal prototipo e dal servizio grafico | 11 prove, immagini di riferimento, tempi, ridisegno parziale | Più thread, movimento fluido in 4K |
-| Interazione e gesti | Sì, [progetto](NOVA_INTERACTION_ENGINE.md) | Libreria `nova-interaction` (I1) e prototipo su Linux (I2) | 47 prove, anche con sequenze casuali | Tappe I3-I6 |
-| Finestre | Sì, [documento](../display/finestre.md) | Servizio grafico su NOVA OS: finestre isolate con cornici e ombre (parte di G7) | Prove su Linux e scenario `finestre`, con lo schermo confrontato punto per punto | Input reale (12.6), trasparenza, scelta del tema |
+| Interazione e gesti | Sì, [progetto](NOVA_INTERACTION_ENGINE.md) | Libreria `nova-interaction` (I1), prototipo su Linux (I2) e input reale su NOVA OS (I3) | 47 prove, anche con sequenze casuali, e scenario `interazione` | Tappe I4-I6 |
+| Finestre | Sì, [documento](../display/finestre.md) | Servizio grafico su NOVA OS: finestre isolate con cornici e ombre (parte di G7) | Prove su Linux e scenari `finestre` e `interazione`, con lo schermo confrontato punto per punto | Trasparenza, scelta del tema |
 | Shell e applicazioni | Struttura | **Solo dimostrazione su Linux** | Cartelle reali in sola lettura | Tutto, su NOVA OS |
 
 ## 2. Il vincolo principale

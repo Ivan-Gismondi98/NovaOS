@@ -91,7 +91,7 @@ Per macOS il riferimento è la [guida Apple ai gesti](https://support.apple.com/
 
 Il clic sinistro può solo selezionare o aprire: un profilo che lo toglie renderebbe il sistema inutilizzabile e viene rifiutato. Le Impostazioni avvisano se un'azione si raggiunge soltanto con un gesto complesso.
 
-Le scorciatoie iniziali usano il tasto Sistema, così non coprono quelle delle applicazioni. Per esempio Sistema+Spazio apre il launcher, Sistema+E apre Edit Mode e Sistema+Tab mostra le finestre. L'elenco completo è in [`presets.rs`](../../graphics/nova-interaction/src/presets.rs).
+Le scorciatoie iniziali usano il tasto Sistema, così non coprono quelle delle applicazioni. Per esempio Sistema+Spazio apre il launcher, Sistema+E apre Edit Mode e Sistema+Tab mostra le finestre. Fanno eccezione quelle ormai abituali per le finestre: Alt+Tab, Alt+F4, Alt+F7 e Alt+F8. L'elenco completo è in [`presets.rs`](../../graphics/nova-interaction/src/presets.rs).
 
 Le preferenze sono locali e appartengono all'utente. Il file esportato ha una versione, contiene soltanto associazioni e non include nomi di file o dati personali. Il file è testo semplice, una voce per riga, fino a 64 KiB. Si accetta per intero o si rifiuta, indicando la riga sbagliata:
 
@@ -128,6 +128,8 @@ Le associazioni per applicazioni assenti restano inattive e vengono segnalate.
 | **I4** Servizio | Gesture Manager isolato, profili salvati | Arresto e riavvio senza perdere clic e tasti; persistenza dopo il riavvio | Fase 13 |
 | **I5** Desktop | Impostazioni ed Edit Mode nella Desktop Shell | Criteri della REV17, cap. 11 | I4, tappa G8 |
 | **I6** Dispositivi fisici | Touchpad e touchscreen reali | Prove per modello | Hardware e autorizzazione |
+
+I3 è in funzione con il [servizio grafico](../display/finestre.md) (tappa 12.6) per finestre, scorciatoie e gesti. Le operazioni della Desktop Shell vengono riconosciute ma non hanno ancora effetto.
 
 I2 mostra regole reali in un prototipo: le preferenze valgono per la prova in corso e non equivalgono a un servizio di NOVA OS.
 

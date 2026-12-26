@@ -21,8 +21,8 @@ use nova_rt::process::{Launch, Limits, Outcome, Priority, Process, Program};
 use nova_rt::{CallError, Rights};
 use nova_supervision::Failures;
 
-/// Ogni driver attivo occupa due posti in un'attesa, che ne accetta 16 in tutto.
-const MAX_ACTIVE: usize = 7;
+/// Ogni driver attivo occupa due posti in un'attesa, che ne accetta 64 in tutto.
+const MAX_ACTIVE: usize = 12;
 const MAX_DEVICES: usize = 16;
 const MAX_DRIVERS: usize = 8;
 const ARGUMENTS_SIZE: usize = 16;

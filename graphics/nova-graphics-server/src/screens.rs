@@ -5,13 +5,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use nova_compositor::{Canvas, Contents, Output, Wallpaper, arrange};
+use nova_compositor::{Canvas, Contents, CursorImage, Output, Wallpaper, arrange, draw_cursor};
+use nova_display_protocol::{Cursor, Point, Scale};
 use nova_program::files::{Folder, Options};
 use nova_renderer::VelloEngine;
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle};
 use nova_rt::memory::{Mapping, SharedMemory};
-use nova_screen::{Area, Description, Size};
+use nova_screen::{Area, CURSOR_LENGTH, Description, Size};
 use nova_screen_client::{Card, ScreenError};
 use nova_theme::ResolvedTheme;
 use nova_window_manager::{Changed, Screen, WindowManager};
@@ -54,18 +55,40 @@ struct Driver {
     changes: Event,
 }
 
+/// Puntatore del mouse.
+struct Pointer {
+    /// Immagine disegnata, con la forma e l'ingrandimento a cui corrisponde.
+    image: Option<(Cursor, Scale, CursorImage)>,
+    /// Consegnata alla scheda per i puntatori che mostra da sola.
+    memory: SharedMemory,
+    mapping: Mapping,
+    /// La scheda ha l'immagine attuale.
+    is_given: bool,
+    /// Schermo e pixel in cui la scheda lo mostra.
+    place: Option<(u32, u32, u32)>,
+}
+
 pub(crate) struct Screens {
     driver: Option<Driver>,
     surfaces: Vec<Surface>,
+    pointer: Pointer,
     wallpapers: Folder,
     theme: ResolvedTheme,
 }
 
 impl Screens {
     pub(crate) fn new(wallpapers: Channel, theme: ResolvedTheme) -> Result<Self, Problem> {
+        let memory = SharedMemory::new(CURSOR_LENGTH.next_multiple_of(PAGE))?;
         Ok(Self {
             driver: None,
             surfaces: Vec::new(),
+            pointer: Pointer {
+                image: None,
+                mapping: memory.map(true)?,
+                memory,
+                is_given: false,
+                place: None,
+            },
             wallpapers: Folder::new(wallpapers, TRANSFER).map_err(|_| Problem::Files)?,
             theme,
         })
@@ -112,6 +135,8 @@ impl Screens {
             }
         };
         self.driver = Some(Driver { card, changes });
+        self.pointer.is_given = false;
+        self.pointer.place = None;
         self.refresh(windows)
     }
 
@@ -203,6 +228,86 @@ impl Screens {
             windows.set_screens(screens);
         }
         Ok(())
+    }
+
+    /// Mostra il puntatore in una posizione, o lo nasconde. Restituisce vero se per vederlo va ridisegnato lo
+    /// schermo, perché la scheda non ne ha uno proprio.
+    pub(crate) fn point(
+        &mut self,
+        cursor: Option<Cursor>,
+        position: Point,
+        painter: &mut VelloEngine,
+    ) -> Result<bool, Problem> {
+        let Self {
+            driver: Some(driver),
+            surfaces,
+            pointer,
+            ..
+        } = self
+        else {
+            return Ok(false);
+        };
+        let place = |value: i32, start: i32, scale: Scale| {
+            let points = i64::from(value) - i64::from(start) * i64::from(Point::UNIT);
+            let pixels = points * i64::from(scale.percent());
+            pixels.div_euclid(100 * i64::from(Point::UNIT)) as i32
+        };
+        let target = surfaces.iter().position(|surface| {
+            let area = surface.canvas.screen().area;
+            (area.x..area.right()).contains(&position.x.div_euclid(Point::UNIT))
+                && (area.y..area.bottom()).contains(&position.y.div_euclid(Point::UNIT))
+        });
+        let mut is_stale = false;
+        let mut shown = None;
+        if let (Some(cursor), Some(index)) = (cursor, target) {
+            let surface = &mut surfaces[index];
+            let Screen { area, scale } = surface.canvas.screen();
+            let is_same =
+                |(kind, size, _): &(Cursor, Scale, CursorImage)| (*kind, *size) == (cursor, scale);
+            if !pointer.image.as_ref().is_some_and(is_same) {
+                let image = draw_cursor(cursor, scale, painter).map_err(Problem::Drawing)?;
+                pointer.image = image.map(|image| (cursor, scale, image));
+                pointer.is_given = false;
+            }
+            let (x, y) = (
+                place(position.x, area.x, scale),
+                place(position.y, area.y, scale),
+            );
+            if let Some((_, _, image)) = &pointer.image {
+                if surface.description.has_cursor {
+                    shown = Some((surface.number, x.cast_unsigned(), y.cast_unsigned()));
+                } else {
+                    is_stale |= surface.canvas.set_cursor(Some((image, (x, y))));
+                }
+            }
+        }
+        for (index, surface) in surfaces.iter_mut().enumerate() {
+            if cursor.is_none() || target != Some(index) {
+                is_stale |= surface.canvas.set_cursor(None);
+            }
+        }
+        if pointer.place == shown && (pointer.is_given || shown.is_none()) {
+            return Ok(is_stale);
+        }
+        let is_done = match (shown, &pointer.image) {
+            (Some((screen, x, y)), Some((_, _, image))) => {
+                let is_given = pointer.is_given || {
+                    let mut pixels = image.pixels.clone();
+                    for pixel in pixels.as_chunks_mut::<4>().0 {
+                        pixel.swap(0, 2);
+                    }
+                    pointer.mapping.write(0, &pixels);
+                    let (x, y) = image.spot;
+                    driver.card.set_cursor(&pointer.memory, x, y).is_ok()
+                };
+                is_given && driver.card.move_cursor(screen, x, y).is_ok()
+            }
+            _ => driver.card.hide_cursor().is_ok(),
+        };
+        // Un errore del solo puntatore non toglie lo schermo: la prossima richiesta dirà se il driver c'è.
+        pointer.is_given = is_done && shown.is_some();
+        pointer.place = shown;
+        Ok(is_stale)
     }
 
     /// Porta ogni schermo allo stato delle finestre.

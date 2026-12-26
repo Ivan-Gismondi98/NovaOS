@@ -124,6 +124,11 @@ impl Window {
         bounds
     }
 
+    /// Contenuto richiesto quando la finestra non è ingrandita.
+    pub fn normal_bounds(&self) -> Bounds {
+        self.restored.unwrap_or(self.target)
+    }
+
     /// Finestra intera, con la barra del titolo.
     pub fn bounds(&self, style: Style) -> Bounds {
         let content = self.content_bounds();

@@ -11,7 +11,7 @@ use nova_window_manager::{Changed, Content, MemoryId, Screen, Window, WindowKey,
 use crate::blend::{PIXEL, make_opaque, mask, swap_red_and_blue, under};
 use crate::frame::{Frame, Look, Metrics, style};
 use crate::spans::{Span, Spans};
-use crate::{Damage, Wallpaper, Zone};
+use crate::{CURSOR_SIDE, CursorImage, Damage, Wallpaper, Zone};
 
 const _: () = assert!(PIXEL == PIXEL_LENGTH);
 
@@ -51,6 +51,10 @@ pub struct Canvas {
     /// Dalla più lontana alla più vicina.
     shown: Vec<Shown>,
     frames: BTreeMap<WindowKey, Frame>,
+    /// Puntatore richiesto e zona che occupa.
+    cursor: Option<(CursorImage, Zone)>,
+    /// Zone in cui il puntatore è cambiato dall'ultima immagine.
+    cursor_damage: Vec<Zone>,
     /// Tutto lo schermo è da ridisegnare.
     is_stale: bool,
     spans: Spans,
@@ -83,6 +87,8 @@ impl Canvas {
             background,
             shown: Vec::new(),
             frames: BTreeMap::new(),
+            cursor: None,
+            cursor_damage: Vec::new(),
             is_stale: true,
             spans: Spans::default(),
             row: vec![0; columns * PIXEL],
@@ -104,6 +110,27 @@ impl Canvas {
         self.is_stale = true;
     }
 
+    /// Mostra un puntatore sopra a tutto, con il punto che indica in `(x, y)`, in pixel. Serve agli schermi
+    /// che non ne hanno uno proprio. Vero se è cambiato.
+    pub fn set_cursor(&mut self, cursor: Option<(&CursorImage, (i32, i32))>) -> bool {
+        let cursor = cursor.map(|(image, (x, y))| {
+            let (left, top) = (
+                x - image.spot.0.cast_signed(),
+                y - image.spot.1.cast_signed(),
+            );
+            let side = CURSOR_SIDE.cast_signed();
+            (image, Zone::new(left, top, left + side, top + side))
+        });
+        let current = self.cursor.as_ref().map(|(image, zone)| (image, *zone));
+        if cursor == current {
+            return false;
+        }
+        let zones = [current, cursor].into_iter().flatten();
+        self.cursor_damage.extend(zones.map(|(_, zone)| zone));
+        self.cursor = cursor.map(|(image, zone)| (image.clone(), zone));
+        true
+    }
+
     /// Porta lo schermo allo stato delle finestre. `changed` viene da [`WindowManager::compose`]. Le zone
     /// restituite sono quelle scritte in `output`.
     pub fn update(
@@ -116,6 +143,9 @@ impl Canvas {
     ) -> Result<Damage, String> {
         let mut damage = Damage::default();
         self.refresh(manager, changed, painter, &mut damage)?;
+        for zone in self.cursor_damage.drain(..) {
+            damage.add(zone, Zone::new(0, 0, self.width, self.height));
+        }
         if core::mem::take(&mut self.is_stale) {
             damage.add(self.area(), self.area());
         }
@@ -284,12 +314,22 @@ impl Canvas {
             background,
             theme,
             width,
+            cursor,
             ..
         } = self;
         let bytes =
             |span: Span| (span.start - start) as usize * PIXEL..(span.end - start) as usize * PIXEL;
         row[..(end - start) as usize * PIXEL].fill(0);
         spans.reset(start, end);
+        if let Some((image, zone)) = cursor
+            && (zone.top..zone.bottom).contains(&y)
+        {
+            let offset = |x: i32| ((y - zone.top) * zone.width() + x - zone.left) as usize * PIXEL;
+            spans.cover(zone.left, zone.right, false, |span| {
+                row[bytes(span)]
+                    .copy_from_slice(&image.pixels[offset(span.start)..offset(span.end)]);
+            });
+        }
         for window in shown.iter().rev() {
             if spans.is_done() {
                 return;

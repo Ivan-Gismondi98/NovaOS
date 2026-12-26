@@ -9,6 +9,7 @@ mod disk;
 mod image;
 mod input;
 mod installed;
+mod interaction;
 mod limine;
 mod linux;
 mod network;

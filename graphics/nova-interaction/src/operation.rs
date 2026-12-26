@@ -39,6 +39,11 @@ pub enum Operation {
     QuickControls,
     MinimizeWindow,
     MaximizeWindow,
+    NextWindow,
+    /// Dopo questa operazione le frecce spostano la finestra.
+    MoveWindow,
+    /// Come [`Self::MoveWindow`], per le dimensioni.
+    ResizeWindow,
     CloseWindow,
     MoveToTrash,
     LockScreen,
@@ -48,7 +53,7 @@ pub enum Operation {
     DeletePermanently,
 }
 
-const NAMES: [(&str, Operation); 30] = [
+const NAMES: [(&str, Operation); 33] = [
     ("nessuna", Operation::Nothing),
     ("seleziona", Operation::Select),
     ("apri", Operation::Open),
@@ -72,6 +77,9 @@ const NAMES: [(&str, Operation); 30] = [
     ("controlli-rapidi", Operation::QuickControls),
     ("riduci-finestra", Operation::MinimizeWindow),
     ("ingrandisci-finestra", Operation::MaximizeWindow),
+    ("finestra-successiva", Operation::NextWindow),
+    ("sposta-finestra", Operation::MoveWindow),
+    ("ridimensiona-finestra", Operation::ResizeWindow),
     ("chiudi-finestra", Operation::CloseWindow),
     ("sposta-nel-cestino", Operation::MoveToTrash),
     ("blocca-schermo", Operation::LockScreen),
@@ -117,6 +125,9 @@ impl Operation {
             Self::QuickControls => "Controlli rapidi",
             Self::MinimizeWindow => "Riduci a icona",
             Self::MaximizeWindow => "Ingrandisci la finestra",
+            Self::NextWindow => "Passa a un'altra finestra",
+            Self::MoveWindow => "Sposta la finestra con la tastiera",
+            Self::ResizeWindow => "Ridimensiona la finestra con la tastiera",
             Self::CloseWindow => "Chiudi la finestra",
             Self::MoveToTrash => "Sposta nel Cestino",
             Self::LockScreen => "Blocca lo schermo",

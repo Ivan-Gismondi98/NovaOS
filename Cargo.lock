@@ -1141,6 +1141,7 @@ dependencies = [
  "nova-ethernet-driver",
  "nova-identity-client",
  "nova-identity-protocol",
+ "nova-input-driver",
  "nova-net-client",
  "nova-package-client",
  "nova-partition",

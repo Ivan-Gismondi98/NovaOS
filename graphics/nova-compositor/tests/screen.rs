@@ -8,10 +8,12 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::Duration;
 
-use nova_compositor::{Canvas, Contents, Damage, Output, Wallpaper, Zone, style};
+use nova_compositor::{
+    Canvas, Contents, CursorImage, Damage, Output, Wallpaper, Zone, draw_cursor, style,
+};
 use nova_display_protocol::{
-    Area, Button, Damage as Changes, EventKind, Image, Layout, Point, Request, Scale, Size, Title,
-    WindowId,
+    Area, Button, Cursor, Damage as Changes, EventKind, Image, Layout, Point, Request, Scale, Size,
+    Title, WindowId,
 };
 use nova_renderer::VelloEngine;
 use nova_theme::{MinuteOfDay, Preferences, ResolvedTheme, themes};
@@ -62,6 +64,7 @@ struct Computer {
     memory: Memory,
     screen: Screen,
     pixels: (u32, u32),
+    cursor: Option<(CursorImage, (i32, i32))>,
 }
 
 impl Computer {
@@ -86,6 +89,7 @@ impl Computer {
             memory: Memory(vec![0; (pixels.0 * pixels.1 * 4) as usize]),
             screen,
             pixels,
+            cursor: None,
         }
     }
 
@@ -177,6 +181,9 @@ impl Computer {
     }
 
     fn update(&mut self) -> Damage {
+        let cursor = self.cursor.as_ref();
+        self.canvas
+            .set_cursor(cursor.map(|(image, place)| (image, *place)));
         let changed = self.manager.compose(NOW);
         let damage = self
             .canvas
@@ -196,6 +203,8 @@ impl Computer {
     /// Lo schermo, disegnato da zero.
     fn redrawn(&mut self) -> Vec<u8> {
         let mut canvas = Canvas::new(self.screen, self.pixels, theme(), None);
+        let cursor = self.cursor.as_ref();
+        canvas.set_cursor(cursor.map(|(image, place)| (image, *place)));
         let mut memory = Memory(vec![0; self.memory.0.len()]);
         canvas
             .update(
@@ -240,6 +249,17 @@ fn partial_updates_match_a_full_redraw() {
         for step in 0..250_u32 {
             let window = next(5);
             let is_open = computer.manager.window(computer.key(window)).is_some();
+            if next(3) == 0 {
+                let kind = [Cursor::Arrow, Cursor::Hidden, Cursor::Hand][next(3) as usize];
+                let scale = computer.screen.scale;
+                let image = draw_cursor(kind, scale, &mut computer.painter).unwrap();
+                // Anche ai bordi, dove se ne vede solo una parte.
+                let place = (
+                    next(computer.pixels.0) as i32,
+                    next(computer.pixels.1) as i32,
+                );
+                computer.cursor = image.map(|image| (image, place));
+            }
             match next(9) {
                 _ if !is_open => {
                     let wanted = size(60 + next(300), 60 + next(200));
@@ -317,6 +337,39 @@ fn only_what_changed_is_drawn() {
     computer.request(&Request::SetTitle(WindowId(1), title));
     assert!(!computer.update().is_empty());
     assert!(computer.memories.read.get() < 600 * 40 * 4);
+}
+
+#[test]
+fn cursors_point_where_they_should() {
+    let mut painter = VelloEngine::new(true);
+    let all = [
+        Cursor::Arrow,
+        Cursor::Text,
+        Cursor::Hand,
+        Cursor::Wait,
+        Cursor::Forbidden,
+        Cursor::ResizeHorizontal,
+        Cursor::ResizeVertical,
+        Cursor::ResizeFalling,
+        Cursor::ResizeRising,
+    ];
+    for percent in [100, 150, 250, 400] {
+        let scale = Scale::new(percent).unwrap();
+        let mut images = Vec::new();
+        for cursor in all {
+            let image = draw_cursor(cursor, scale, &mut painter).unwrap().unwrap();
+            let (x, y) = image.spot;
+            assert!(x < 64 && y < 64);
+            // La punta di freccia e mano tocca il disegno.
+            if matches!(cursor, Cursor::Arrow | Cursor::Hand) {
+                let start = (y * 64 + x) as usize * 4;
+                assert!(image.pixels[start + 3] > 100, "{cursor:?} {percent}%");
+            }
+            assert!(!images.contains(&image));
+            images.push(image);
+        }
+        assert_eq!(draw_cursor(Cursor::Hidden, scale, &mut painter), Ok(None));
+    }
 }
 
 #[test]
