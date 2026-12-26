@@ -35,7 +35,7 @@ Le pagine concesse si sottraggono a chi avvia, e tornano disponibili quando il p
 | Risorse | Se servono, il gestore le chiede a chi ha definito il servizio, a ogni avvio |
 | Dipendenze | Servizi che devono essere pronti prima, fino a 8 |
 
-Le dipendenze vanno definite prima, quindi un ciclo è impossibile. **Un servizio può collegarsi solo alle dipendenze che ha dichiarato.**
+Le dipendenze vanno definite prima, quindi un ciclo è impossibile. **Un servizio può collegarsi solo alle dipendenze che ha dichiarato.** Una dipendenza facoltativa, come `audio?`, viene attesa se c'è; se manca o è stata abbandonata il servizio parte comunque.
 
 ## Dichiarazione sul disco
 
@@ -58,7 +58,7 @@ cartella = scrittura registro
 | `avvio` | `sistema` o `richiesta` | `sistema` |
 | `riavvio` | `errore` o `mai` | `errore` |
 | `risposta` | Millisecondi, almeno 100 | Il servizio non comunica con il gestore |
-| `dipendenze` | Nomi separati da uno spazio | Nessuna |
+| `dipendenze` | Nomi separati da uno spazio. Con `?` dopo il nome la dipendenza è facoltativa | Nessuna |
 | `cartella` | `lettura` o `scrittura`, poi il percorso nel volume. Si può ripetere fino a 4 volte, una in meno per ogni dispositivo | Nessuna |
 | `dispositivo` | `rete`, `audio`, `schermo` o `input`, anche più di uno separati da uno spazio: i canali verso i driver, nello stesso ordine e prima delle cartelle. Senza una scheda utilizzabile il servizio non parte. `input` indica tastiere, mouse e schermi tattili, che sono una sola risorsa e possono anche mancare. `versioni` indica i canali verso lo stato delle [versioni del sistema](../boot/versioni-del-sistema.md) e il posto libero | Nessuno |
 
@@ -105,7 +105,7 @@ Un servizio lento non blocca il gestore: nessun invio attende e a ogni giro si l
 
 ## Prove
 
-Su Linux: definizioni valide ed errate, ordine di avvio, dipendenze finite o abbandonate, avvio su richiesta, attese crescenti, risorse, controlli periodici e scadenze già passate.
+Su Linux: definizioni valide ed errate, ordine di avvio, dipendenze finite, abbandonate o facoltative, avvio su richiesta, attese crescenti, risorse, controlli periodici e scadenze già passate.
 
 In QEMU, scenario `servizi`:
 

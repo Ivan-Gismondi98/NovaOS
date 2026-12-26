@@ -105,7 +105,7 @@ pub(crate) fn separate_contents(
         find(programs, "sessione")?,
         system.join("programmi/sessione"),
     )?;
-    for folder in ["servizi", "aggiornamenti", "sfondi"] {
+    for folder in ["servizi", "aggiornamenti", "sfondi", "suoni"] {
         fs::rename(data.join(folder), system.join(folder))?;
     }
     Ok([system, data])
@@ -480,6 +480,9 @@ pub(crate) fn find<'a>(programs: &'a [(&str, PathBuf)], test: &str) -> Result<&'
     Ok(program)
 }
 
+/// Suoni di sistema e loro catalogo.
+pub(crate) const SOUNDS: &str = "assets/audio";
+
 /// Firma le versioni del sistema.
 pub(crate) fn system_key() -> SecretKey {
     SecretKey::new(&[4; 32])
@@ -497,6 +500,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         ("pacchetti", "applications/nova-package-service"),
         ("rete", "network/nova-network-service"),
         ("audio", "audio/nova-audio-service"),
+        ("suoni", "audio/nova-sound-manager"),
         ("aggiornamenti", "services/nova-update-service"),
     ] {
         let package = Path::new(package);
@@ -521,6 +525,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
     for folder in ["utenti", "programmi/applicazioni", "diagnostica"] {
         fs::create_dir_all(content.join(folder))?;
     }
+    copy_directory(&root.join(SOUNDS), &content.join("suoni"))?;
     let key = system_key().public().to_string();
     fs::write(content.join("aggiornamenti/chiave.txt"), key)?;
     Ok(())

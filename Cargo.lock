@@ -518,6 +518,7 @@ dependencies = [
  "nova-repository",
  "nova-supervision",
  "nova-system-image",
+ "nova-system-sounds",
 ]
 
 [[package]]
@@ -684,6 +685,7 @@ dependencies = [
  "nova-identity-client",
  "nova-rt",
  "nova-supervision",
+ "nova-system-sounds-client",
 ]
 
 [[package]]
@@ -971,6 +973,7 @@ dependencies = [
  "nova-rt",
  "nova-secrets-client",
  "nova-supervision",
+ "nova-system-sounds-client",
 ]
 
 [[package]]
@@ -1211,6 +1214,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-sound-manager"
+version = "0.0.0"
+dependencies = [
+ "nova-audio-client",
+ "nova-program",
+ "nova-rt",
+ "nova-service",
+ "nova-system-sounds",
+]
+
+[[package]]
 name = "nova-sound-port"
 version = "0.0.0"
 dependencies = [
@@ -1285,6 +1299,7 @@ dependencies = [
  "nova-sound-driver",
  "nova-startup",
  "nova-supervision",
+ "nova-system-sounds-client",
  "nova-update-client",
  "nova-volumes",
 ]
@@ -1304,6 +1319,14 @@ version = "0.0.0"
 dependencies = [
  "nova-audio-protocol",
  "nova-sound",
+]
+
+[[package]]
+name = "nova-system-sounds-client"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "nova-system-sounds",
 ]
 
 [[package]]

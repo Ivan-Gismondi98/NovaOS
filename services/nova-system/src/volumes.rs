@@ -22,7 +22,7 @@ const STACK_PAGES: u32 = 64;
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Cartelle che ogni versione del sistema porta con sé. Le altre restano da una versione all'altra.
-const SYSTEM_FOLDERS: [&str; 4] = ["servizi", PROGRAMS, "aggiornamenti", "sfondi"];
+const SYSTEM_FOLDERS: [&str; 5] = ["servizi", PROGRAMS, "aggiornamenti", "sfondi", "suoni"];
 pub(crate) const PROGRAMS: &str = "programmi";
 /// Applicazioni installate dagli utenti.
 pub(crate) const APPLICATIONS: &str = "programmi/applicazioni";

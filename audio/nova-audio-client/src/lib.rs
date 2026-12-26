@@ -189,6 +189,13 @@ impl Playback {
         self.port.notify().map_err(|_| Error::Closed)
     }
 
+    /// Oggetti da attendere, per chi intanto fa altro: uno cambia quando c'è di nuovo posto o quando la
+    /// porta si chiude.
+    #[must_use]
+    pub fn handles(&self) -> [&Handle; 2] {
+        [self.port.event(), &self.channel.0]
+    }
+
     /// Periodi che il servizio non ha ancora preso.
     pub fn waiting(&self) -> Result<u32, Error> {
         Ok(self.port.waiting()?)

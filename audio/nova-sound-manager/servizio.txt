@@ -1,0 +1,6 @@
+# Suoni di sistema. Le pagine bastano a due suoni della durata massima. L'audio è facoltativo: senza, gli
+# eventi non si sentono, ma chi li segnala riceve comunque una risposta.
+pagine = 1500
+risposta = 20000
+dipendenze = audio?
+cartella = lettura suoni

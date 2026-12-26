@@ -12,6 +12,7 @@ nova-app-manifest = { path = "../../applications/nova-app-manifest" }
 nova-audio-core = { path = "../../audio/nova-audio-core" }
 nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
 nova-backup = { path = "../../storage/nova-backup" }
+nova-system-sounds = { path = "../../audio/nova-system-sounds" }
 nova-boot-slots = { path = "../../boot/nova-boot-slots" }
 nova-filesystem = { path = "../../storage/nova-filesystem" }
 nova-install-medium = { path = "../../boot/nova-install-medium" }

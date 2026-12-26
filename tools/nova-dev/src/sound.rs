@@ -1,4 +1,4 @@
-//! Suono dello scenario `audio`: quello da registrare e il controllo di quello riprodotto.
+//! Suono degli scenari `audio` e `permessi`: quello da registrare e il controllo di quello riprodotto.
 
 use std::fs;
 use std::ops::Range;
@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 use nova_audio_core::{Fade, Gain, Master, Mix, Placement};
 use nova_audio_protocol::{Position, Tone};
 
+use nova_system_sounds::Wave;
+
 use crate::Error;
+use crate::volume::SOUNDS;
 
 // Gli stessi valori sono in userland/nova-test-program, `sound.rs`: vanno cambiati insieme.
 const PERIOD: u32 = 240;
@@ -22,6 +25,8 @@ const MUTED: u32 = 200;
 
 /// Brano spostato a destra e con i toni cambiati, con i suoi periodi.
 const ALTERED: (u32, u32) = (201, 40);
+
+const SYSTEM_SOUND: &str = "system/network/NOVA_Network_Lost.wav";
 
 type Frame = [i16; 2];
 
@@ -74,15 +79,29 @@ pub(crate) fn create(directory: &Path) -> Result<(), Error> {
 /// Ogni brano deve essere uscito per intero e nell'ordine. Le pause tra due periodi non si vedono: QEMU
 /// scrive solo ciò che viene suonato.
 pub(crate) fn check(directory: &Path) -> Result<(), Error> {
+    find_pieces(&read_played(directory)?).map_err(Into::into)
+}
+
+fn read_played(directory: &Path) -> Result<Vec<Frame>, Error> {
     let data = fs::read(played(directory))?;
     let samples = data.get(HEADER..).ok_or("nessun suono riprodotto")?;
-    let frames: Vec<Frame> = samples
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|&[a, b, c, d]| [i16::from_le_bytes([a, b]), i16::from_le_bytes([c, d])])
-        .collect();
-    find_pieces(&frames).map_err(Into::into)
+    let frames = samples.as_chunks::<4>().0.iter();
+    let frame = |&[a, b, c, d]: &[u8; 4]| [i16::from_le_bytes([a, b]), i16::from_le_bytes([c, d])];
+    Ok(frames.map(frame).collect())
+}
+
+/// Come [`check`], per il suono di sistema chiesto da userland/nova-permissions-test, `session.rs`: deve
+/// uscire identico al suo file.
+pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(SOUNDS);
+    let file = fs::read(assets.join(SYSTEM_SOUND))?;
+    let wave = Wave::parse(&file).map_err(|error| format!("{SYSTEM_SOUND}: {error:?}"))?;
+    let expected: Vec<Frame> = wave.periods().flatten().collect();
+    find(&read_played(directory)?, &expected)
+        .map_err(|found| format!("suono di sistema non riprodotto per intero: {found}"))?;
+    Ok(())
 }
 
 /// Campioni attesi di un brano.

@@ -16,6 +16,7 @@ bench = false
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-identity-client = { path = "../../services/nova-identity-client" }
 nova-rt = { path = "../nova-rt" }
+nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
 nova-supervision = { path = "../../services/nova-supervision" }
 
 [lints]

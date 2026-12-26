@@ -39,6 +39,7 @@ nova-rt = { path = "../../userland/nova-rt" }
 nova-service-declaration = { path = "../nova-service-declaration" }
 nova-startup = { path = "../nova-startup" }
 nova-supervision = { path = "../nova-supervision" }
+nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
 nova-update-client = { path = "../nova-update-client" }
 nova-volumes = { path = "../../storage/nova-volumes" }
 
