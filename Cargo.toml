@@ -10,6 +10,7 @@ members = [
     "applications/nova-package-protocol",
     "applications/nova-package-service",
     "applications/nova-packages",
+    "applications/nova-passwords",
     "applications/nova-repository",
     "applications/nova-repository-client",
     "audio/nova-audio-client",

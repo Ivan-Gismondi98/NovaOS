@@ -907,6 +907,13 @@ name = "nova-partition"
 version = "0.0.0"
 
 [[package]]
+name = "nova-passwords"
+version = "0.0.0"
+dependencies = [
+ "zeroize",
+]
+
+[[package]]
 name = "nova-pci"
 version = "0.0.0"
 

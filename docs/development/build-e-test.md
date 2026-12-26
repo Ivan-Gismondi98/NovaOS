@@ -51,6 +51,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `boot/nova-install-plan`: [piano di installazione](../boot/installazione.md);
 - `boot/nova-installer`: installazione su un disco secondo il piano, anche interrotta;
 - `boot/nova-recovery`: diagnosi e [riparazione](../boot/riparazione.md) di un disco che non si avvia;
+- `applications/nova-passwords`: [regole delle password](../decisions/0086-regole-delle-password.md) di RustyVault;
 - `services/nova-diagnostics`: [diagnostica locale](../services/diagnostica.md);
 - `boot/nova-install-medium`: contenuto del [supporto di installazione](../boot/supporto.md);
 - `boot/nova-uefi-app`: programma UEFI di prova della Fase 1, utile per verificare il firmware;
