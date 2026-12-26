@@ -1,8 +1,8 @@
 # Preparare l'ambiente su Windows con WSL2
 
 Questa guida porta un PC Windows a compilare e provare il progetto dentro
-Ubuntu 24.04 su WSL2. Riguarda solo la Fase 0: per ora la macchina virtuale
-dimostra che QEMU carica il firmware OVMF, non che esiste un sistema avviabile.
+Ubuntu 24.04 su WSL2. Per ora la macchina virtuale avvia un programma UEFI di
+prova: non esiste ancora un sistema operativo.
 
 Non serve modificare partizioni, bootloader o Secure Boot. Se la
 virtualizzazione è disattivata nel firmware del PC, fermati e valuta il
@@ -156,10 +156,10 @@ Quando entrambi indicano che l'ambiente è pronto, prova il progetto:
 
 ```bash
 cargo nova check
-cargo nova vm
+cargo nova run
 ```
 
-`vm` riesce quando il firmware OVMF parte dentro QEMU. Gli altri comandi sono
+`run` riesce quando il programma UEFI di prova parte dentro QEMU e si conclude. Gli altri comandi sono
 descritti in [build-e-test.md](build-e-test.md).
 
 Riporta le versioni trovate in [strumenti.md](strumenti.md).
@@ -177,7 +177,7 @@ Riporta le versioni trovate in [strumenti.md](strumenti.md).
 
 ## Accelerazione KVM (facoltativa)
 
-Senza KVM QEMU usa l'emulazione software, sufficiente per la Fase 0. Se
+Senza KVM QEMU usa l'emulazione software, sufficiente per le prove attuali. Se
 `/dev/kvm` esiste, puoi dare l'accesso al tuo utente di Ubuntu:
 
 ```bash

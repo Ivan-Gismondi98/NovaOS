@@ -32,3 +32,29 @@ jobs:
         run: cargo clippy --package nova-uefi-app --target x86_64-unknown-uefi --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --exclude nova-uefi-app --locked
+
+  avvio:
+    name: Avvio del programma UEFI in QEMU
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installa QEMU, OVMF e mtools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf mtools
+      - name: Installa la toolchain di rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Crea l'immagine e la avvia
+        run: cargo nova run
+      # Controprova: senza programma UEFI il comando deve fallire.
+      - name: Rifiuta un'immagine vuota
+        run: |
+          truncate -s 64M "$RUNNER_TEMP/vuota.img"
+          mformat -i "$RUNNER_TEMP/vuota.img" -F -T 131072 ::
+          if cargo nova run --image "$RUNNER_TEMP/vuota.img" --timeout 20; then
+            echo "La prova è riuscita con un'immagine vuota." >&2
+            exit 1
+          fi
