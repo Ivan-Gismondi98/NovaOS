@@ -31,6 +31,8 @@ members = [
     "storage/nova-partition",
     "storage/nova-storage",
     "storage/nova-vfs",
+    "storage/nova-volume-manager",
+    "storage/nova-volumes",
     "tools/nova-dev",
     "userland/nova-program",
     "userland/nova-rt",

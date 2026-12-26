@@ -49,6 +49,8 @@ pub(crate) enum Devices {
     Disks,
     /// Un disco con una partizione ext4, anch'esso controllato.
     Volume,
+    /// Come [`Self::Volume`], usato tramite il gestore dei volumi.
+    Volumes,
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
     Programs,
 }
@@ -547,6 +549,25 @@ pub(crate) const ALL: &[Scenario] = &[
             "Permessi per cartella provati",
             "Interruzione del servizio provata",
             "Assenza del disco provata",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "volumi",
+        description: "partizioni di un disco aperte, chiuse, perse e ritrovate",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Volumes,
+        modern_cpu: false,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Volumi trovati",
+            "Volumi aperti con permessi",
+            "Chiusura di un volume provata",
+            "Disco perso e ritrovato",
+            "Servizi interrotti provati",
             KERNEL_FINISHED,
         ],
     },

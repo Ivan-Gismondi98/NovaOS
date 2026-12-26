@@ -1,0 +1,23 @@
+[package]
+name = "nova-volume-manager"
+description = "Gestore dei volumi di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-volume-manager"
+test = false
+bench = false
+
+[dependencies]
+nova-block-client = { path = "../../drivers/nova-block-client" }
+nova-file-protocol = { path = "../nova-file-protocol" }
+nova-partition = { path = "../nova-partition" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-volumes = { path = "../nova-volumes" }
+
+[lints]
+workspace = true

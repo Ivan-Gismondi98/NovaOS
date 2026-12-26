@@ -19,6 +19,7 @@ nova-block = { path = "../../drivers/nova-block" }
 nova-block-client = { path = "../../drivers/nova-block-client" }
 nova-disk-driver = { path = "../../drivers/nova-disk-driver" }
 nova-file-protocol = { path = "../../storage/nova-file-protocol" }
+nova-volumes = { path = "../../storage/nova-volumes" }
 nova-vfs = { path = "../../storage/nova-vfs" }
 nova-driver = { path = "../../drivers/nova-driver" }
 nova-driver-manifest = { path = "../../drivers/nova-driver-manifest" }

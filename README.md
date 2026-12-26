@@ -8,7 +8,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 
 ## Stato attuale
 
-**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, la Fase 4, interrupt, timer e processori, la Fase 5, thread, processi e scheduler, la Fase 6, comunicazione e servizi isolati, e la Fase 7, driver e dispositivi virtuali.** È in corso la Fase 8, archiviazione e filesystem. Non esiste ancora un sistema operativo utilizzabile.
+**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, la Fase 4, interrupt, timer e processori, la Fase 5, thread, processi e scheduler, la Fase 6, comunicazione e servizi isolati, la Fase 7, driver e dispositivi virtuali, e la Fase 8, archiviazione, filesystem e libreria standard.** La prossima è la Fase 9, servizi di base, identità e sicurezza. Non esiste ancora un sistema operativo utilizzabile.
 
 | Area | Stato |
 |---|---|
@@ -82,6 +82,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) | Dichiarazione, avvio, controllo e riavvio dei driver |
 | [Dischi](docs/drivers/dischi.md) | Protocollo dei dischi e driver del disco virtuale |
 | [Filesystem](docs/storage/filesystem.md) | ext4, regole di salvataggio e prove di spegnimento |
+| [Volumi](docs/storage/volumi.md) | Partizioni dei dischi, stati e servizi che le usano |
 | [Servizio dei file](docs/storage/servizio-dei-file.md) | Permessi per cartella, uso ed errori |
 | [Gestore dei servizi](docs/services/gestore-dei-servizi.md) | Avvio, collegamento e riavvio dei servizi |
 | [Libreria standard](docs/development/libreria-standard.md) | Programmi Rust ordinari: funzioni disponibili e mancanti |

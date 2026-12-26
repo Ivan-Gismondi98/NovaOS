@@ -41,7 +41,7 @@ Un file eliminato resta utilizzabile per chi lo ha già aperto e libera lo spazi
 
 - Una richiesta errata riceve un rifiuto; un protocollo diverso chiude solo quel canale.
 - Chi non legge le risposte perde il canale, senza rallentare gli altri.
-- Dopo un errore del disco durante una modifica **il servizio termina**. Un nuovo avvio riparte dall'ultimo stato coerente: riavviarlo spetta a chi lo ha avviato.
+- Dopo un errore del disco durante una modifica **il servizio termina**. Un nuovo avvio riparte dall'ultimo stato coerente: riavviarlo spetta a chi lo ha avviato, di norma il [gestore dei volumi](volumi.md).
 
 ## Prove
 
