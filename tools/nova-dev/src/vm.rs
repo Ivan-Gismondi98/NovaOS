@@ -10,7 +10,7 @@ use std::{env, fs, io, process, thread};
 
 use crate::check::{Check, Function};
 use crate::cli::VmOptions;
-use crate::scenario::{Devices, Scenario};
+use crate::scenario::{Devices, Interface, Scenario};
 use crate::{
     Error, disk, input, installation, installed, interaction, linux, network, qmp, screen, sharing,
     sound, std_library, timing, volume, windows,
@@ -63,7 +63,7 @@ pub(crate) fn boot(
 
     let work_dir = WorkDir::create()?;
     match scenario.devices {
-        Devices::Disks => disk::create(&work_dir.0)?,
+        Devices::Disks(_) => disk::create(&work_dir.0)?,
         Devices::Volume | Devices::Volumes => volume::create(&work_dir.0, &[])?,
         Devices::Programs => volume::create(&work_dir.0, &std_library::programs()?)?,
         Devices::Linux => volume::create(&work_dir.0, &linux::programs()?)?,
@@ -102,7 +102,7 @@ pub(crate) fn boot(
             let programs = std_library::programs()?;
             installed::create(&work_dir.0, image, &programs, second)?;
         }
-        Devices::Installed | Devices::Repaired | Devices::Blank | Devices::Damaged => {
+        Devices::Installed(_) | Devices::Repaired | Devices::Blank | Devices::Damaged => {
             let programs = std_library::programs()?;
             installation::create(&work_dir.0, image, &programs, scenario.devices)?;
         }
@@ -140,7 +140,8 @@ pub(crate) fn boot(
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
         Devices::Sharing { screens: 1 } => Some(sharing::check),
         Devices::Sharing { .. } => Some(sharing::check_two_screens),
-        Devices::Disks => Some(disk::slow_down),
+        Devices::Disks(Interface::Virtio) => Some(disk::slow_down),
+        Devices::Disks(Interface::Nvme) => Some(disk::slow_down_nvme),
         _ => None,
     };
     let check = check.map(|function| Check::start(function, &work_dir.0, &log, options.timeout));
@@ -164,7 +165,7 @@ pub(crate) fn boot(
         .into());
     }
     match scenario.devices {
-        Devices::Disks => disk::check(&work_dir.0)?,
+        Devices::Disks(_) => disk::check(&work_dir.0)?,
         Devices::Volume => volume::check(&work_dir.0)?,
         Devices::Volumes => volume::check_managed(&work_dir.0)?,
         Devices::Programs => volume::check_programs(&work_dir.0)?,
@@ -178,7 +179,7 @@ pub(crate) fn boot(
         Devices::LinuxApplications => volume::check_linux_applications(&work_dir.0)?,
         Devices::Repository => volume::check_repository(&work_dir.0)?,
         Devices::Slots(second) => installed::check(&work_dir.0, second)?,
-        Devices::Installed | Devices::Repaired | Devices::Damaged => {
+        Devices::Installed(_) | Devices::Repaired | Devices::Damaged => {
             installation::check(&work_dir.0, true)?;
         }
         Devices::Blank => installation::check(&work_dir.0, false)?,
@@ -432,7 +433,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     if matches!(
         devices,
         Devices::Isolated
-            | Devices::Disks
+            | Devices::Disks(_)
             | Devices::Network
             | Devices::Sound
             | Devices::Screens
@@ -456,7 +457,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::LinuxTools(_)
             | Devices::Repository
             | Devices::Slots(_)
-            | Devices::Installed
+            | Devices::Installed(_)
             | Devices::Repaired
             | Devices::Blank
             | Devices::Damaged
@@ -514,7 +515,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 add("-device", format!("virtio-rng-pci,{options},bus={bus}"));
             }
         }
-        Devices::Disks
+        Devices::Disks(_)
         | Devices::Volume
         | Devices::Volumes
         | Devices::Programs
@@ -534,11 +535,12 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::LinuxTools(_)
         | Devices::Repository
         | Devices::Slots(_)
-        | Devices::Installed
+        | Devices::Installed(_)
         | Devices::Repaired
         | Devices::Blank
         | Devices::Damaged => {
-            let count = if devices == Devices::Disks {
+            let is_test = matches!(devices, Devices::Disks(_));
+            let count = if is_test {
                 disk::COUNT
             } else if devices.has_medium() {
                 2
@@ -550,7 +552,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             }
             for index in 0..count {
                 let path = option_value(&disk::path(directory, index))?;
-                let source = if devices == Devices::Disks {
+                let source = if is_test {
                     disk::source(index, &path)
                 } else {
                     format!(
@@ -566,16 +568,21 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 } else {
                     index
                 };
-                let mut device = format!(
-                    "virtio-blk-pci,{isolated},bus=port{slot},drive=disco{index},id=unita{index}"
-                );
+                let kind = match devices {
+                    // Con 2^8 pagine accetta le stesse richieste del disco VirtIO.
+                    Devices::Disks(Interface::Nvme) if index == 0 => "nvme,serial=prova,mdts=8",
+                    Devices::Installed(Interface::Nvme) => "nvme,serial=prova",
+                    _ => &format!("virtio-blk-pci,{isolated}"),
+                };
+                let mut device =
+                    format!("{kind},bus=port{slot},drive=disco{index},id=unita{index}");
                 if devices.has_medium() {
                     // Il firmware prova prima il disco, poi il supporto.
                     write!(device, ",bootindex={index}")?;
                 }
                 add("-device", device);
             }
-            if devices == Devices::Disks {
+            if is_test {
                 let control = option_value(&qmp::path(directory))?;
                 add("-qmp", format!("unix:{control},server=on,wait=off"));
             }

@@ -540,6 +540,8 @@ dependencies = [
  "nova-block",
  "nova-driver",
  "nova-driver-manifest",
+ "nova-nvme",
+ "nova-registers",
  "nova-rt",
  "nova-virtio",
 ]
@@ -842,6 +844,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-nvme"
+version = "0.0.0"
+dependencies = [
+ "nova-registers",
+]
+
+[[package]]
 name = "nova-package"
 version = "0.0.0"
 dependencies = [
@@ -996,6 +1005,10 @@ dependencies = [
  "nova-partition",
  "nova-system-image",
 ]
+
+[[package]]
+name = "nova-registers"
+version = "0.0.0"
 
 [[package]]
 name = "nova-repository"
@@ -1384,6 +1397,9 @@ dependencies = [
 [[package]]
 name = "nova-virtio"
 version = "0.0.0"
+dependencies = [
+ "nova-registers",
+]
 
 [[package]]
 name = "nova-volume-manager"

@@ -7,12 +7,11 @@
 
 mod layout;
 mod queue;
-mod registers;
 mod transport;
 
 pub use layout::{Layout, Location};
+pub use nova_registers::Registers;
 pub use queue::{Buffer, Completed, MAX_QUEUE_SIZE, QUEUE_BYTES, Queue};
-pub use registers::Registers;
 pub use transport::{Notifier, Transport};
 
 /// Produttore di tutti i dispositivi VirtIO.

@@ -1,3 +1,9 @@
+//! Registri dei dispositivi e memoria condivisa con loro.
+//!
+//! Il crate non dipende dal sistema: riceve memoria già accessibile.
+
+#![no_std]
+
 use core::marker::PhantomData;
 use core::ptr::NonNull;
 
@@ -87,6 +93,12 @@ impl Registers {
         unsafe { self.pointer::<T>(offset).write_volatile(value) }
     }
 
+    /// Legge 64 bit in due parti. Il valore è coerente solo se il dispositivo non lo cambia nel frattempo.
+    #[must_use]
+    pub fn read_u64(&self, offset: usize) -> u64 {
+        u64::from(self.read::<u32>(offset)) | u64::from(self.read::<u32>(offset + 4)) << 32
+    }
+
     /// Copia fuori una parte della memoria. `offset` è un multiplo di 4.
     pub fn read_bytes(&self, offset: usize, target: &mut [u8]) {
         let (words, rest) = target.as_chunks_mut::<4>();
@@ -111,7 +123,7 @@ impl Registers {
         }
     }
 
-    /// Scrive 64 bit in due parti, come prevede VirtIO.
+    /// Scrive 64 bit in due parti, prima quella bassa. VirtIO e NVMe lo consentono.
     pub fn write_u64(&self, offset: usize, value: u64) {
         self.write(offset, value as u32);
         self.write(offset + 4, (value >> 32) as u32);

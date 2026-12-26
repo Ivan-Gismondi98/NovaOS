@@ -96,7 +96,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "quote" => check_quotas(info),
         "dispositivi" => check_devices(info),
         "driver" => check_drivers(info),
-        "disco" => check_disks(info),
+        "disco" | "disco-nvme" => check_disks(info),
         "rete" => check_network(info),
         "audio" => check_sound(info),
         "schermo-avvio" => check_firmware_screen(info),
@@ -116,8 +116,10 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "identita" | "finestre" | "interazione" | "riservatezza" | "due-schermi"
         | "schermo-riserva" | "tempi-finestre" | "finestre-firmware" | "permessi" | "pacchetti"
         | "applicazioni" | "archivio" | "supporto" | "recupero" | "riparazione"
-        | "installazione" | "versione-nuova" | "versione-errata" | "aggiornamento"
-        | "linux-pacchetti" | "linux-comandi" | "linux-strumenti" => check_sessions(info),
+        | "installazione" | "installazione-nvme" | "versione-nuova" | "versione-errata"
+        | "aggiornamento" | "linux-pacchetti" | "linux-comandi" | "linux-strumenti" => {
+            check_sessions(info)
+        }
         "spegnimento" => {
             check_sessions(info);
             power::off()
@@ -1457,8 +1459,11 @@ fn generators() -> [Arc<Device>; 2] {
 
 /// Dischi virtuali, nell'ordine in cui li collega tools/nova-dev.
 fn disks<const N: usize>() -> [Object; N] {
-    let is_disk =
-        |device: &Arc<Device>| (device.function.vendor, device.function.device) == (0x1af4, 0x1042);
+    let is_disk = |device: &Arc<Device>| {
+        let function = &device.function;
+        (function.vendor, function.device) == (0x1af4, 0x1042)
+            || (function.class, function.subclass) == (1, 8)
+    };
     let mut disks: Vec<_> = device::all().into_iter().filter(is_disk).collect();
     disks.sort_by_key(|device| device.function.address.bus);
     match <[_; N]>::try_from(disks) {

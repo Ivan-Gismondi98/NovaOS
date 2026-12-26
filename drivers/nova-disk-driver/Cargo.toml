@@ -1,6 +1,6 @@
 [package]
 name = "nova-disk-driver"
-description = "Driver del disco virtuale VirtIO per NOVA OS"
+description = "Driver dei dischi NVMe e VirtIO per NOVA OS"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -21,6 +21,8 @@ bench = false
 nova-block = { path = "../nova-block" }
 nova-driver = { path = "../nova-driver" }
 nova-driver-manifest = { path = "../nova-driver-manifest" }
+nova-nvme = { path = "../nova-nvme" }
+nova-registers = { path = "../nova-registers" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-virtio = { path = "../nova-virtio" }
 

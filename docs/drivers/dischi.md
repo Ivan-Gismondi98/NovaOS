@@ -1,6 +1,6 @@
 # Dischi
 
-Un disco è una sequenza di settori da 512 byte. Chi lo usa parla sempre lo stesso protocollo, `drivers/nova-block`, qualunque sia il driver. Oggi ne esiste uno, `drivers/nova-disk-driver`, per il disco virtuale VirtIO di QEMU. I programmi possono usare `drivers/nova-block-client`, che divide le richieste e scambia i dati. Le scelte e i motivi sono nelle decisioni [0015](../decisions/0015-dispositivi-a-blocchi.md), [0017](../decisions/0017-trasferimenti-dei-dischi.md) e [0023](../decisions/0023-parti-dei-dischi.md).
+Un disco è una sequenza di settori da 512 byte. Chi lo usa parla sempre lo stesso protocollo, `drivers/nova-block`, qualunque sia il driver. Oggi ne esiste uno, `drivers/nova-disk-driver`, per i dischi NVMe e per il disco virtuale VirtIO di QEMU. Ogni disco ha il proprio processo. I programmi possono usare `drivers/nova-block-client`, che divide le richieste e scambia i dati. Le scelte e i motivi sono nelle decisioni [0015](../decisions/0015-dispositivi-a-blocchi.md), [0017](../decisions/0017-trasferimenti-dei-dischi.md), [0023](../decisions/0023-parti-dei-dischi.md) e [0088](../decisions/0088-dischi-nvme.md).
 
 I dati passano direttamente tra il disco e una [memoria condivisa](../kernel/memoria-condivisa.md) del client: né il driver né il kernel li copiano. Partizioni e filesystem spettano al [servizio dei file](../storage/servizio-dei-file.md).
 
@@ -36,11 +36,20 @@ Chi raggiunge un disco può chiedere un canale limitato a una sua parte, per ese
 - Il limite resta anche se chi l'ha concesso chiude il proprio canale.
 - Ogni canale occupa uno degli otto posti del driver. Se sono finiti la richiesta è rifiutata.
 
+## Dischi NVMe
+
+Il protocollo è in `drivers/nova-nvme`, che non dipende dal sistema. Il driver usa il primo spazio di dati del disco e lo rifiuta, scrivendo il motivo nel registro, se:
+
+- i settori non sono da 512 byte o contengono altre informazioni;
+- il controller non accetta pagine da 4096 byte.
+
+Quando il sistema si chiude, il driver avvisa il disco e ne attende la conferma per mezzo secondo.
+
 ## Prove
 
-Su Linux: formato di richieste e risposte, anche errate.
+Su Linux: formato di richieste e risposte, anche errate. Per NVMe anche code, elenchi delle pagine, controller e formati non compatibili.
 
-In QEMU, scenario `disco`, con l'[isolamento della memoria](../kernel/dispositivi.md#isolamento-della-memoria) attivo:
+In QEMU, scenari `disco` e `disco-nvme`, con l'[isolamento della memoria](../kernel/dispositivi.md#isolamento-della-memoria) attivo:
 
 - letture da uno a 2048 settori, 64 settori scritti in una richiesta e riletti, svuotamento;
 - nessuna modifica alla memoria fuori dalla parte richiesta;
@@ -52,7 +61,9 @@ In QEMU, scenario `disco`, con l'[isolamento della memoria](../kernel/dispositiv
 - disco in sola lettura;
 - a macchina spenta, `nova-dev` confronta ogni settore dei due dischi con quello atteso.
 
-Riesce anche con il kernel ottimizzato e con 1 e 8 processori. Fallisce se il driver ignora la posizione dei dati o i diritti sulla memoria, o se non la scollega alla chiusura.
+Lo scenario `installazione-nvme` avvia il sistema installato da un disco NVMe.
+
+Lo scenario `disco` riesce anche con il kernel ottimizzato e con 1 e 8 processori. Fallisce se il driver ignora la posizione dei dati o i diritti sulla memoria, o se non la scollega alla chiusura.
 
 Tempi misurati in QEMU senza virtualizzazione hardware, con il kernel ottimizzato, in microsecondi per richiesta: 334 senza disco, 584 per un settore, 831 per 1 MiB. Servono a confrontare le scelte, non a prevedere l'hardware reale.
 
@@ -60,5 +71,6 @@ Tempi misurati in QEMU senza virtualizzazione hardware, con il kernel ottimizzat
 
 - Una richiesta alla volta, al massimo di 1 MiB.
 - Mancata alimentazione non simulata: la durata dopo lo svuotamento dipende dalla conferma del disco.
-- Mancano TRIM, settori da 4096 byte, cambio di dimensione e dischi fisici (NVMe, SATA, USB).
+- NVMe provato solo con il disco simulato da QEMU, mai con uno vero.
+- Mancano TRIM, settori da 4096 byte, cambio di dimensione, più spazi di dati NVMe e dischi SATA e USB.
 - Lo svuotamento chiesto da un client riguarda tutto il disco.
