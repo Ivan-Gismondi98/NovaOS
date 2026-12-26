@@ -26,6 +26,7 @@ members = [
     "kernel/nova-scheduler",
     "kernel/nova-time",
     "kernel/nova-vtd",
+    "network/nova-net-stack",
     "services/nova-accounts",
     "services/nova-audit",
     "services/nova-audit-log",

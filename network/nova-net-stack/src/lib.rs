@@ -1,0 +1,22 @@
+//! Protocolli TCP/IP su una scheda di rete, con la libreria `smoltcp`.
+//!
+//! Non dipende da NOVA OS: chi la usa fornisce la scheda ([`Link`]), l'ora e un numero casuale. Nulla
+//! avviene da solo: [`Stack::poll`] esegue il lavoro pronto e [`Stack::next_poll`] dice quando
+//! servirà di nuovo.
+//!
+//! L'indirizzo arriva dalla rete, con DHCP. Finché manca nessuna connessione è possibile, e quando
+//! cambia quelle aperte si chiudono.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+mod link;
+mod stack;
+#[cfg(test)]
+mod tests;
+
+pub use link::Link;
+pub use smoltcp::socket::tcp::State;
+pub use stack::{Configuration, Connection, Listener, Port, Refusal, Stack};

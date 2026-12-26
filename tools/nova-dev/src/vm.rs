@@ -289,9 +289,13 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         }
         Devices::Network => {
             // `restrict` esclude ogni contatto con la rete del computer: risponde solo QEMU.
-            // L'indirizzo della scheda è anche in userland/nova-test-program, `network.rs`.
+            // `cat` rimanda indietro ciò che riceve. Il suo indirizzo e quello della scheda sono anche
+            // in userland/nova-test-program, `network.rs`.
             add("-device", port(0));
-            add("-netdev", "user,id=rete0,restrict=on".into());
+            add(
+                "-netdev",
+                "user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat".into(),
+            );
             add(
                 "-device",
                 format!(

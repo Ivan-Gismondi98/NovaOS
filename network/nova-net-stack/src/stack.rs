@@ -1,0 +1,507 @@
+use alloc::boxed::Box;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::net::{Ipv4Addr, SocketAddrV4};
+use core::time::Duration;
+
+use nova_ethernet::Address;
+use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
+use smoltcp::iface::{PollIngressSingleResult, PollResult};
+use smoltcp::socket::tcp::{self, CongestionControl, State};
+use smoltcp::socket::{dhcpv4, udp};
+use smoltcp::time::Instant;
+use smoltcp::wire::{EthernetAddress, IpAddress, IpCidr, IpEndpoint, Ipv4Cidr};
+
+use crate::Link;
+use crate::link::{Adapter, Buffers};
+
+/// Byte in attesa per direzione, per ogni connessione TCP.
+const TCP_BUFFER: usize = 32 * 1024;
+/// Byte e messaggi in attesa per direzione, per ogni porta UDP.
+const UDP_BUFFER: usize = 16 * 1024;
+const UDP_MESSAGES: usize = 16;
+/// Tempo dopo il quale una connessione che non riceve risposte si considera persa.
+const SILENCE: smoltcp::time::Duration = smoltcp::time::Duration::from_secs(60);
+/// Pacchetti ricevuti a ogni chiamata: un traffico continuo non deve impedire il resto del lavoro.
+const BATCH: usize = 64;
+/// Porte locali scelte dal sistema, come consigliato dalla IANA.
+const FIRST_LOCAL_PORT: u16 = 49152;
+/// Connessioni in attesa di essere accettate, per ogni porta in ascolto.
+const BACKLOG: usize = 4;
+/// Elementi totali, compresi quelli in chiusura.
+const MAX_SOCKETS: usize = 128;
+
+/// Indirizzo assegnato dalla rete.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Configuration {
+    pub address: Ipv4Addr,
+    /// Bit dell'indirizzo che indicano la rete locale.
+    pub prefix: u8,
+    pub router: Option<Ipv4Addr>,
+    /// Servizi che traducono i nomi in indirizzi.
+    pub name_servers: [Option<Ipv4Addr>; 3],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// La rete non ha ancora assegnato un indirizzo.
+    NoAddress,
+    /// Indirizzo o porta non utilizzabili.
+    Address,
+    /// La porta locale è già in uso.
+    InUse,
+    /// Troppe connessioni aperte.
+    Full,
+    /// La connessione è chiusa in quella direzione.
+    Closed,
+    /// Messaggio troppo lungo.
+    Length,
+}
+
+/// Connessione TCP. Va restituita con [`Stack::close`] o [`Stack::abort`].
+#[derive(Debug)]
+pub struct Connection(SocketHandle);
+
+/// Porta TCP in ascolto. Va restituita con [`Stack::stop`].
+#[derive(Debug)]
+pub struct Listener {
+    port: u16,
+    waiting: Vec<SocketHandle>,
+}
+
+/// Porta UDP. Va restituita con [`Stack::unbind`].
+#[derive(Debug)]
+pub struct Port(SocketHandle);
+
+pub struct Stack {
+    interface: Interface,
+    sockets: SocketSet<'static>,
+    dhcp: SocketHandle,
+    configuration: Option<Configuration>,
+    /// Connessioni già restituite, che devono finire di inviare i dati.
+    closing: Vec<SocketHandle>,
+    /// Porte TCP in ascolto.
+    listening: Vec<u16>,
+    buffers: Box<Buffers>,
+    next_port: u16,
+}
+
+fn instant(now: Duration) -> Instant {
+    Instant::from_micros(i64::try_from(now.as_micros()).unwrap_or(i64::MAX))
+}
+
+impl Stack {
+    /// `seed` è un numero casuale, diverso a ogni avvio, che chi è sulla rete non deve conoscere.
+    ///
+    /// # Panics
+    ///
+    /// Se l'indirizzo non è quello di una sola scheda.
+    pub fn new(address: Address, seed: u64, now: Duration, link: &mut impl Link) -> Self {
+        assert!(address.is_unicast(), "indirizzo della scheda non valido");
+        let mut config = Config::new(EthernetAddress(address.0).into());
+        config.random_seed = seed;
+        let mut buffers = Box::new(Buffers::EMPTY);
+        let mut adapter = Adapter {
+            link,
+            buffers: &mut buffers,
+        };
+        let interface = Interface::new(config, &mut adapter, instant(now));
+        let mut sockets = SocketSet::new(Vec::new());
+        let dhcp = sockets.add(dhcpv4::Socket::new());
+        Self {
+            interface,
+            sockets,
+            dhcp,
+            configuration: None,
+            closing: Vec::new(),
+            listening: Vec::new(),
+            buffers,
+            next_port: FIRST_LOCAL_PORT + (seed >> 32) as u16 % (u16::MAX - FIRST_LOCAL_PORT),
+        }
+    }
+
+    /// Riceve, elabora e invia ciò che è pronto. `now` non torna mai indietro.
+    pub fn poll(&mut self, now: Duration, link: &mut impl Link) {
+        let now = instant(now);
+        let mut adapter = Adapter {
+            link,
+            buffers: &mut self.buffers,
+        };
+        self.interface.poll_maintenance(now);
+        for _ in 0..BATCH {
+            let result = self
+                .interface
+                .poll_ingress_single(now, &mut adapter, &mut self.sockets);
+            if matches!(result, PollIngressSingleResult::None) {
+                break;
+            }
+        }
+        for _ in 0..BATCH {
+            let result = self
+                .interface
+                .poll_egress(now, &mut adapter, &mut self.sockets);
+            if matches!(result, PollResult::None) {
+                break;
+            }
+        }
+        self.update_configuration();
+        let sockets = &mut self.sockets;
+        self.closing.retain(|handle| {
+            let open = sockets.get::<tcp::Socket<'_>>(*handle).is_open();
+            if !open {
+                sockets.remove(*handle);
+            }
+            open
+        });
+    }
+
+    /// Tempo massimo prima della prossima chiamata a [`Self::poll`], se nel frattempo non succede
+    /// altro. Se la scheda non ha posto bisogna solo aspettare che si liberi.
+    pub fn next_poll(&mut self, now: Duration, link: &impl Link) -> Option<Duration> {
+        if !link.has_room() {
+            return None;
+        }
+        let delay = self.interface.poll_delay(instant(now), &self.sockets)?;
+        Some(delay.into())
+    }
+
+    #[must_use]
+    pub fn configuration(&self) -> Option<&Configuration> {
+        self.configuration.as_ref()
+    }
+
+    /// Dimentica l'indirizzo e ne chiede un altro, per esempio dopo aver ricollegato il cavo.
+    pub fn restart(&mut self) {
+        self.sockets
+            .get_mut::<dhcpv4::Socket<'_>>(self.dhcp)
+            .reset();
+    }
+
+    fn update_configuration(&mut self) {
+        let socket = self.sockets.get_mut::<dhcpv4::Socket<'_>>(self.dhcp);
+        let configuration = match socket.poll() {
+            None => return,
+            Some(dhcpv4::Event::Deconfigured) => None,
+            Some(dhcpv4::Event::Configured(config)) => {
+                let servers = config.dns_servers.iter().copied();
+                let mut servers = servers.filter(|server| is_computer(*server));
+                let network = config.address;
+                Some(Configuration {
+                    address: network.address(),
+                    prefix: network.prefix_len(),
+                    // `smoltcp` si interrompe se deve inviare a un router impossibile.
+                    router: config
+                        .router
+                        .filter(|router| is_host(*router, network) && *router != network.address()),
+                    name_servers: core::array::from_fn(|_| servers.next()),
+                })
+            }
+        };
+        // Una risposta può contenere qualsiasi valore.
+        let configuration = configuration
+            .filter(|new| is_host(new.address, Ipv4Cidr::new(new.address, new.prefix)));
+        if configuration == self.configuration {
+            return;
+        }
+        self.configuration = configuration;
+        self.interface.update_ip_addrs(|addresses| {
+            addresses.clear();
+            if let Some(new) = configuration {
+                let address = Ipv4Cidr::new(new.address, new.prefix);
+                // L'elenco è appena stato svuotato.
+                let _ = addresses.push(IpCidr::Ipv4(address));
+            }
+        });
+        let routes = self.interface.routes_mut();
+        routes.remove_default_ipv4_route();
+        if let Some(router) = configuration.and_then(|new| new.router) {
+            // Anche qui c'è posto.
+            let _ = routes.add_default_ipv4_route(router);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn count(&self) -> usize {
+        self.sockets.iter().count()
+    }
+
+    fn check_room(&self, count: usize) -> Result<(), Refusal> {
+        if self.sockets.iter().count() + count > MAX_SOCKETS {
+            Err(Refusal::Full)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn is_tcp_port_used(&self, port: u16) -> bool {
+        let is_local = |socket: &tcp::Socket<'_>| {
+            let local = socket.local_endpoint();
+            local.is_some_and(|local| local.port == port)
+        };
+        self.listening.contains(&port)
+            || self.sockets.iter().any(|(_, socket)| match socket {
+                smoltcp::socket::Socket::Tcp(socket) => is_local(socket),
+                _ => false,
+            })
+    }
+
+    fn is_udp_port_used(&self, port: u16) -> bool {
+        self.sockets.iter().any(|(_, socket)| match socket {
+            smoltcp::socket::Socket::Udp(socket) => socket.endpoint().port == port,
+            _ => false,
+        })
+    }
+
+    /// Sceglie una porta locale libera.
+    fn choose_port(&mut self, is_used: fn(&Self, u16) -> bool) -> Result<u16, Refusal> {
+        for _ in FIRST_LOCAL_PORT..=u16::MAX {
+            let port = self.next_port;
+            self.next_port = port.checked_add(1).unwrap_or(FIRST_LOCAL_PORT);
+            if !is_used(self, port) {
+                return Ok(port);
+            }
+        }
+        Err(Refusal::Full)
+    }
+
+    /// Inizia una connessione. È pronta quando [`Self::state`] vale [`State::Established`].
+    pub fn connect(&mut self, remote: SocketAddrV4) -> Result<Connection, Refusal> {
+        let source = self.configuration.ok_or(Refusal::NoAddress)?.address;
+        if !is_destination(*remote.ip()) || remote.ip().is_broadcast() || remote.port() == 0 {
+            return Err(Refusal::Address);
+        }
+        self.check_room(1)?;
+        let port = self.choose_port(Self::is_tcp_port_used)?;
+        let mut socket = new_tcp();
+        let local = IpEndpoint::new(IpAddress::Ipv4(source), port);
+        socket
+            .connect(self.interface.context(), endpoint(remote), local)
+            .map_err(|_| Refusal::Address)?;
+        Ok(Connection(self.sockets.add(socket)))
+    }
+
+    /// Accetta connessioni alla porta indicata.
+    pub fn listen(&mut self, port: u16) -> Result<Listener, Refusal> {
+        if port == 0 {
+            return Err(Refusal::Address);
+        }
+        // Le connessioni precedenti, che possono restare per un po', non impediscono di ripartire.
+        if self.listening.contains(&port) {
+            return Err(Refusal::InUse);
+        }
+        self.check_room(BACKLOG)?;
+        self.listening.push(port);
+        let waiting = (0..BACKLOG).map(|_| self.add_listening(port)).collect();
+        Ok(Listener { port, waiting })
+    }
+
+    fn add_listening(&mut self, port: u16) -> SocketHandle {
+        let mut socket = new_tcp();
+        // Riesce sempre: la porta non è zero e la connessione è nuova.
+        let _ = socket.listen(port);
+        self.sockets.add(socket)
+    }
+
+    /// Restituisce una connessione arrivata alla porta e il suo mittente, se c'è.
+    pub fn accept(&mut self, listener: &mut Listener) -> Option<(Connection, SocketAddrV4)> {
+        for index in 0..listener.waiting.len() {
+            let handle = listener.waiting[index];
+            let socket = self.sockets.get::<tcp::Socket<'_>>(handle);
+            // Una connessione abbandonata prima di essere accettata lascia il posto a un'altra.
+            if !socket.is_open() {
+                self.sockets.remove(handle);
+                listener.waiting[index] = self.add_listening(listener.port);
+                continue;
+            }
+            if matches!(socket.state(), State::Listen | State::SynReceived) {
+                continue;
+            }
+            let Some(remote) = socket.remote_endpoint().and_then(address) else {
+                continue;
+            };
+            // Senza posto per un'altra attesa la connessione rimane qui.
+            self.check_room(1).ok()?;
+            listener.waiting[index] = self.add_listening(listener.port);
+            return Some((Connection(handle), remote));
+        }
+        None
+    }
+
+    /// Smette di ascoltare e interrompe le connessioni non ancora accettate.
+    pub fn stop(&mut self, listener: Listener) {
+        self.listening.retain(|port| *port != listener.port);
+        for handle in listener.waiting {
+            self.abort(Connection(handle));
+        }
+    }
+
+    #[must_use]
+    pub fn state(&self, connection: &Connection) -> State {
+        self.sockets.get::<tcp::Socket<'_>>(connection.0).state()
+    }
+
+    /// Indirizzo locale e remoto, finché la connessione esiste.
+    #[must_use]
+    pub fn addresses(&self, connection: &Connection) -> Option<[SocketAddrV4; 2]> {
+        let socket = self.sockets.get::<tcp::Socket<'_>>(connection.0);
+        let local = socket.local_endpoint().and_then(address)?;
+        let remote = socket.remote_endpoint().and_then(address)?;
+        Some([local, remote])
+    }
+
+    /// Accoda dati da inviare e ne restituisce la quantità accettata, zero se non c'è posto.
+    pub fn send(&mut self, connection: &Connection, data: &[u8]) -> Result<usize, Refusal> {
+        let socket = self.sockets.get_mut::<tcp::Socket<'_>>(connection.0);
+        match socket.state() {
+            State::SynSent | State::SynReceived => Ok(0),
+            _ => socket.send_slice(data).map_err(|_| Refusal::Closed),
+        }
+    }
+
+    /// Copia i dati ricevuti e ne restituisce la quantità, zero se non ce ne sono ancora.
+    /// [`Refusal::Closed`] indica che non ne arriveranno altri.
+    pub fn receive(
+        &mut self,
+        connection: &Connection,
+        target: &mut [u8],
+    ) -> Result<usize, Refusal> {
+        let socket = self.sockets.get_mut::<tcp::Socket<'_>>(connection.0);
+        match socket.state() {
+            State::SynSent | State::SynReceived => Ok(0),
+            _ => socket.recv_slice(target).map_err(|_| Refusal::Closed),
+        }
+    }
+
+    /// Conclude l'invio: l'altra parte riceve i dati rimasti e poi la fine. Si può ancora ricevere.
+    pub fn finish(&mut self, connection: &Connection) {
+        self.sockets
+            .get_mut::<tcp::Socket<'_>>(connection.0)
+            .close();
+    }
+
+    /// Chiude la connessione dopo aver inviato i dati rimasti.
+    pub fn close(&mut self, connection: Connection) {
+        self.finish(&connection);
+        self.closing.push(connection.0);
+    }
+
+    /// Interrompe la connessione e lo comunica all'altra parte.
+    pub fn abort(&mut self, connection: Connection) {
+        self.sockets
+            .get_mut::<tcp::Socket<'_>>(connection.0)
+            .abort();
+        // Resta fino alla prossima chiamata a `poll`, che invia l'avviso.
+        self.closing.push(connection.0);
+    }
+
+    /// Apre una porta UDP; con zero la sceglie il sistema.
+    pub fn bind(&mut self, port: u16) -> Result<Port, Refusal> {
+        self.check_room(1)?;
+        let port = if port == 0 {
+            self.choose_port(Self::is_udp_port_used)?
+        } else if self.is_udp_port_used(port) {
+            return Err(Refusal::InUse);
+        } else {
+            port
+        };
+        let buffer = || {
+            let messages = vec![udp::PacketMetadata::EMPTY; UDP_MESSAGES];
+            udp::PacketBuffer::new(messages, vec![0; UDP_BUFFER])
+        };
+        let mut socket = udp::Socket::new(buffer(), buffer());
+        socket.bind(port).map_err(|_| Refusal::Address)?;
+        Ok(Port(self.sockets.add(socket)))
+    }
+
+    /// Numero di una porta UDP.
+    #[must_use]
+    pub fn number(&self, port: &Port) -> u16 {
+        self.sockets.get::<udp::Socket<'_>>(port.0).endpoint().port
+    }
+
+    /// Accoda un messaggio. Restituisce `false` se non c'è posto.
+    pub fn send_to(
+        &mut self,
+        port: &Port,
+        data: &[u8],
+        remote: SocketAddrV4,
+    ) -> Result<bool, Refusal> {
+        self.configuration.ok_or(Refusal::NoAddress)?;
+        if !is_destination(*remote.ip()) || remote.port() == 0 {
+            return Err(Refusal::Address);
+        }
+        if data.len() > Self::MAX_MESSAGE {
+            return Err(Refusal::Length);
+        }
+        let socket = self.sockets.get_mut::<udp::Socket<'_>>(port.0);
+        match socket.send_slice(data, endpoint(remote)) {
+            Ok(()) => Ok(true),
+            Err(udp::SendError::BufferFull) => Ok(false),
+            Err(udp::SendError::Unaddressable) => Err(Refusal::Address),
+        }
+    }
+
+    /// Byte di un messaggio UDP: ciò che entra in un pacchetto senza dividerlo.
+    pub const MAX_MESSAGE: usize = nova_ethernet::MAX_PAYLOAD - 20 - 8;
+
+    /// Copia il prossimo messaggio ricevuto. Restituisce lunghezza e mittente. Ciò che non entra in
+    /// `target` va perso.
+    pub fn receive_from(
+        &mut self,
+        port: &Port,
+        target: &mut [u8],
+    ) -> Option<(usize, SocketAddrV4)> {
+        let socket = self.sockets.get_mut::<udp::Socket<'_>>(port.0);
+        let (data, metadata) = socket.recv().ok()?;
+        let length = data.len().min(target.len());
+        target[..length].copy_from_slice(&data[..length]);
+        Some((length, address(metadata.endpoint)?))
+    }
+
+    /// Chiude una porta UDP. I messaggi non ancora inviati si perdono.
+    pub fn unbind(&mut self, port: Port) {
+        self.sockets.remove(port.0);
+    }
+}
+
+/// Vero se l'indirizzo può appartenere a un solo computer.
+fn is_computer(address: Ipv4Addr) -> bool {
+    is_destination(address) && !address.is_broadcast() && !address.is_loopback()
+}
+
+/// Vero se l'indirizzo può appartenere a un computer di quella rete.
+fn is_host(address: Ipv4Addr, network: Ipv4Cidr) -> bool {
+    // Il primo e l'ultimo indirizzo indicano la rete e tutti i suoi computer.
+    let is_reserved = network.prefix_len() < 31
+        && (Some(address) == network.broadcast() || address == network.network().address());
+    network.prefix_len() > 0
+        && network.contains_addr(&address)
+        && is_computer(address)
+        && !is_reserved
+}
+
+/// Vero se l'indirizzo può indicare un computer o, per UDP, tutti quelli della rete locale.
+fn is_destination(address: Ipv4Addr) -> bool {
+    !address.is_unspecified() && !address.is_multicast()
+}
+
+fn new_tcp() -> tcp::Socket<'static> {
+    let buffer = || tcp::SocketBuffer::new(vec![0; TCP_BUFFER]);
+    let mut socket = tcp::Socket::new(buffer(), buffer());
+    socket.set_congestion_control(CongestionControl::Reno);
+    socket.set_timeout(Some(SILENCE));
+    socket
+}
+
+fn endpoint(address: SocketAddrV4) -> IpEndpoint {
+    IpEndpoint::new(IpAddress::Ipv4(*address.ip()), address.port())
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "con IPv6 non tutti gli indirizzi saranno validi"
+)]
+fn address(endpoint: IpEndpoint) -> Option<SocketAddrV4> {
+    let IpAddress::Ipv4(address) = endpoint.addr;
+    Some(SocketAddrV4::new(address, endpoint.port))
+}

@@ -576,7 +576,8 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::Network,
-        modern_cpu: false,
+        // Per i numeri casuali.
+        modern_cpu: true,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -585,6 +586,8 @@ pub(crate) const ALL: &[Scenario] = &[
             "Pacchetti in eccesso provati",
             "Porte sostituite",
             "Client difettosi provati",
+            "Indirizzo ricevuto dalla rete",
+            "Connessione TCP provata",
             KERNEL_FINISHED,
         ],
     },

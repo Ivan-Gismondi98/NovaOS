@@ -3,11 +3,14 @@
 //! La rete è simulata da QEMU, senza contatti con quella del computer. Risponde come farebbe un router
 //! all'indirizzo 10.0.2.2.
 
+use core::net::{Ipv4Addr, SocketAddrV4};
 use core::time::Duration;
 
 use nova_ethernet::{Address, HEADER, MAX_PACKET, PORT_LENGTH, PROTOCOL, SLOTS, reply};
 use nova_ethernet_driver::MANIFEST;
 use nova_ethernet_port::{Interface, InterfaceError, Port};
+use nova_net_stack::{Connection, Link, Stack, State};
+use nova_rt::CallError;
 use nova_rt::device::Device;
 use nova_rt::ipc::{Event, Message, wait};
 use nova_rt::memory::SharedMemory;
@@ -175,7 +178,8 @@ pub(crate) fn use_network(handle: u64) {
     };
     find_router(&mut port);
     measure(&mut port, router);
-    drop((port, interface));
+    use_protocols(port);
+    drop(interface);
     session.close(&card);
 }
 
@@ -310,5 +314,124 @@ fn measure(port: &mut Port, router: [u8; 6]) {
     });
     let _ = nova_rt::log_format(format_args!(
         "Microsecondi per un'eco: {short} con 60 byte, {long} con {MAX_PACKET}"
+    ));
+}
+
+struct Card(Port);
+
+impl Link for Card {
+    fn has_room(&self) -> bool {
+        done(self.0.has_room())
+    }
+
+    fn send(&mut self, packet: &[u8]) {
+        assert!(done(self.0.send(packet)), "fila piena");
+    }
+
+    fn receive(&mut self, target: &mut [u8; MAX_PACKET]) -> Option<usize> {
+        done(self.0.receive(target))
+    }
+}
+
+/// Protocolli nello stesso programma che li usa, senza altri passaggi.
+struct Local {
+    card: Card,
+    stack: Stack,
+}
+
+impl Local {
+    /// Lavora finché `action` non restituisce un valore.
+    fn run_until<T>(&mut self, mut action: impl FnMut(&mut Stack) -> Option<T>) -> T {
+        let end = nova_rt::now() + TIMEOUT;
+        loop {
+            let now = nova_rt::now();
+            assert!(now < end, "rete senza risposta");
+            self.stack.poll(now, &mut self.card);
+            if let Some(value) = action(&mut self.stack) {
+                // Invia subito ciò che l'azione ha preparato.
+                self.stack.poll(now, &mut self.card);
+                ok(self.card.0.notify());
+                return value;
+            }
+            self.stack.poll(now, &mut self.card);
+            ok(self.card.0.notify());
+            let next = self.stack.next_poll(now, &self.card);
+            let timeout = next.unwrap_or(TIMEOUT).min(TIMEOUT);
+            match wait(&[self.card.0.event()], Some(timeout)) {
+                Ok(_) | Err(CallError::TimedOut) => {}
+                Err(_) => panic!("attesa non riuscita"),
+            }
+        }
+    }
+
+    /// Invia dati all'eco e controlla che tornino uguali.
+    fn echo(&mut self, connection: &Connection, length: usize) {
+        let content = |index: usize| ((index * 31) >> 3) as u8;
+        let (mut sent, mut received) = (0, 0);
+        self.run_until(|stack| {
+            while sent < length {
+                let count = (length - sent).min(1000);
+                let data: [u8; 1000] = core::array::from_fn(|index| content(sent + index));
+                match stack.send(connection, &data[..count]) {
+                    Ok(0) => break,
+                    Ok(count) => sent += count,
+                    Err(_) => panic!("connessione interrotta"),
+                }
+            }
+            let mut data = [0; 1000];
+            loop {
+                match stack.receive(connection, &mut data) {
+                    Ok(0) => break,
+                    Ok(count) => {
+                        for byte in &data[..count] {
+                            assert!(*byte == content(received), "eco diversa");
+                            received += 1;
+                        }
+                    }
+                    Err(_) => panic!("connessione interrotta"),
+                }
+            }
+            (received == length).then_some(())
+        });
+    }
+}
+
+/// Indirizzo assegnato dal router simulato ed eco TCP, realizzata da QEMU.
+fn use_protocols(port: Port) {
+    // Lo stesso valore è in tools/nova-dev, `vm.rs`: vanno cambiati insieme.
+    const ECHO: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::new(10, 0, 2, 100), 7);
+    const LENGTH: usize = 256 * 1024;
+    const REQUESTS: u32 = 64;
+    let mut seed = [0; 8];
+    ok(nova_rt::random(&mut seed));
+    let mut card = Card(port);
+    let seed = u64::from_le_bytes(seed);
+    let stack = Stack::new(ADDRESS, seed, nova_rt::now(), &mut card);
+    let mut local = Local { card, stack };
+    let configuration = local.run_until(|stack| stack.configuration().copied());
+    assert!(
+        configuration.address.octets() == LOCAL && configuration.prefix == 24,
+        "indirizzo assegnato errato"
+    );
+    // Una rete chiusa non ha un router verso l'esterno: QEMU non lo indica.
+    assert!(configuration.router.is_none(), "router inatteso");
+    let _ = nova_rt::log("Indirizzo ricevuto dalla rete");
+
+    let connection = done(local.stack.connect(ECHO));
+    local.run_until(|stack| (stack.state(&connection) == State::Established).then_some(()));
+    local.echo(&connection, 1);
+    let start = nova_rt::now();
+    for _ in 0..REQUESTS {
+        local.echo(&connection, 1);
+    }
+    let answer = (nova_rt::now() - start).as_micros() / u128::from(REQUESTS);
+    let start = nova_rt::now();
+    local.echo(&connection, LENGTH);
+    let time = (nova_rt::now() - start).as_micros().max(1);
+    local.stack.close(connection);
+    let _ = nova_rt::log("Connessione TCP provata");
+    let _ = nova_rt::log_format(format_args!(
+        "Eco TCP nello stesso programma: {answer} microsecondi per un byte, {} KiB al secondo",
+        LENGTH as u128 * 1_000_000 / 1024 / time
     ));
 }
