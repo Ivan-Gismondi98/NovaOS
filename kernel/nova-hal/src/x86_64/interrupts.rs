@@ -1,7 +1,7 @@
 //! Interrupt: controller locale del processore, timer e contatore di riferimento.
 //!
-//! Il controller tradizionale, a due chip 8259, viene spento. Gli interrupt dei dispositivi non
-//! sono ancora previsti.
+//! Il controller tradizionale, a due chip 8259, viene spento. I dispositivi inviano i propri
+//! interrupt come messaggi, scrivendo direttamente al controller locale di un processore.
 
 use core::arch::asm;
 use core::arch::x86_64::__cpuid;
@@ -11,7 +11,10 @@ use core::ptr;
 use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 
 use super::{port, processors, registers};
-use crate::{Interrupt, InterruptError, disable_interrupts, restore_interrupts};
+use crate::{
+    DEVICE_INTERRUPTS, Interrupt, InterruptError, InterruptMessage, disable_interrupts,
+    restore_interrupts,
+};
 
 /// Numeri assegnati agli interrupt. I primi 32 appartengono alle eccezioni.
 pub(super) const TIMER: u8 = 0x40;
@@ -20,6 +23,9 @@ pub(super) const CONTROLLER_ERROR: u8 = 0x41;
 pub(super) const FLUSH: u8 = 0x42;
 /// Risveglia un processore in attesa.
 pub(super) const WAKE: u8 = 0x43;
+/// Primo dei [`DEVICE_INTERRUPTS`] numeri riservati ai dispositivi.
+pub(super) const FIRST_DEVICE: u8 = 0x50;
+const LAST_DEVICE: u8 = FIRST_DEVICE + (DEVICE_INTERRUPTS - 1) as u8;
 /// Segnale che il controller locale può emettere senza motivo.
 pub(super) const SPURIOUS: u8 = 0xff;
 /// Come sopra, per i due chip 8259: succede anche quando tutte le linee sono spente.
@@ -113,6 +119,20 @@ pub fn controller_id() -> u8 {
     (read(register::IDENTIFIER) >> 24) as u8
 }
 
+/// Messaggio con cui un dispositivo genera [`Interrupt::Device`] sul processore corrente.
+///
+/// # Panics
+///
+/// Se `index` non è minore di [`DEVICE_INTERRUPTS`].
+#[must_use]
+pub fn device_message(index: usize) -> InterruptMessage {
+    assert!(index < DEVICE_INTERRUPTS, "interrupt inesistente");
+    InterruptMessage {
+        address: 0xfee0_0000 | u64::from(controller_id()) << 12,
+        value: u32::from(FIRST_DEVICE) + index as u32,
+    }
+}
+
 /// Invia un messaggio a un altro processore.
 pub(super) fn send(controller: u8, message: u32) {
     const ASSERTED: u32 = 1 << 14;
@@ -165,6 +185,7 @@ pub(super) fn dispatch(vector: u8) {
             return;
         }
         WAKE => Interrupt::Wake,
+        FIRST_DEVICE..=LAST_DEVICE => Interrupt::Device(usize::from(vector - FIRST_DEVICE)),
         // Un segnale senza motivo non va confermato.
         _ => return,
     };

@@ -74,6 +74,24 @@ pub enum Call {
     /// Restituisce l'esito di un processo terminato, vedere [`Outcome`]. Se è ancora attivo l'errore
     /// è [`CallError::Busy`]. Argomento: handle.
     GetOutcome = 18,
+    /// Inizia l'uso esclusivo di un dispositivo e ne restituisce l'handle. Finisce quando l'handle è
+    /// chiuso e il processo non ne vede più registri e memoria. Argomento: handle del dispositivo.
+    OpenDevice = 19,
+    /// Legge 32 bit di configurazione PCI. Argomenti: handle del dispositivo o del suo uso, e
+    /// posizione in byte, multipla di 4.
+    ReadConfiguration = 20,
+    /// Rende accessibili i registri di una regione e ne restituisce l'indirizzo. Argomenti: handle
+    /// dell'uso, numero della regione e indirizzo a cui scrivere la lunghezza su 8 byte.
+    ///
+    /// Le pagine con la tabella degli interrupt mancano: accedervi termina il programma.
+    MapRegisters = 21,
+    /// Crea un evento segnalato da un interrupt del dispositivo e ne restituisce l'handle. Argomenti:
+    /// handle dell'uso e numero dell'interrupt.
+    ConnectInterrupt = 22,
+    /// Aggiunge memoria azzerata e contigua, condivisa con il dispositivo, e ne restituisce
+    /// l'indirizzo. Argomenti: handle dell'uso, byte e indirizzo a cui scrivere, su 8 byte,
+    /// l'indirizzo da comunicare al dispositivo.
+    MapDeviceMemory = 23,
 }
 
 impl Call {
@@ -99,6 +117,11 @@ impl Call {
             Self::Start,
             Self::Stop,
             Self::GetOutcome,
+            Self::OpenDevice,
+            Self::ReadConfiguration,
+            Self::MapRegisters,
+            Self::ConnectInterrupt,
+            Self::MapDeviceMemory,
         ]
         .into_iter()
         .find(|call| *call as u64 == number)
@@ -184,10 +207,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..19 {
+        for number in 0..24 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(19), None);
+        assert_eq!(Call::from_number(24), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

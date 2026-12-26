@@ -13,7 +13,7 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 use super::segments::{CODE_SELECTOR, FaultStack, TablePointer};
 use super::user::{self, SYSTEM_CALL};
 use super::{interrupts, processors};
-use crate::Fault;
+use crate::{DEVICE_INTERRUPTS, Fault};
 
 /// Eccezioni definite dal processore.
 const VECTORS: usize = 32;
@@ -242,7 +242,7 @@ pub(super) unsafe fn load(on_exception: fn(&Exception)) {
         *gate = Gate::new(stub as usize as u64, stack);
     }
 
-    for (vector, stub) in INTERRUPT_STUBS {
+    for (vector, stub) in INTERRUPT_STUBS.into_iter().chain(DEVICE_STUBS) {
         gates[usize::from(vector)] = Gate::new(stub as usize as u64, None);
     }
 
@@ -427,6 +427,18 @@ const INTERRUPT_STUBS: [(u8, unsafe extern "C" fn()); 7] = [
     interrupt_stub::<{ interrupts::LEGACY_SPURIOUS[0] }>(),
     interrupt_stub::<{ interrupts::LEGACY_SPURIOUS[1] }>(),
 ];
+
+macro_rules! device_stubs {
+    ($($index:literal)*) => {
+        [$(interrupt_stub::<{ interrupts::FIRST_DEVICE + $index }>(),)*]
+    };
+}
+
+#[rustfmt::skip]
+const DEVICE_STUBS: [(u8, unsafe extern "C" fn()); DEVICE_INTERRUPTS] = device_stubs!(
+    0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
+    16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31
+);
 
 const fn interrupt_stub<const VECTOR: u8>() -> (u8, unsafe extern "C" fn()) {
     (VECTOR, stub::<VECTOR, 0>)

@@ -43,6 +43,5 @@ addr2line -fCe target/x86_64-unknown-none/debug/nova-kernel <indirizzo>
 
 ## Limiti attuali
 
-- Nessun interrupt dei dispositivi.
 - Gli stack separati non hanno una pagina di protezione propria.
 - Provato solo in QEMU con emulazione software.

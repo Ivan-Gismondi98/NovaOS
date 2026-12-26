@@ -1,6 +1,6 @@
 //! Ricerca delle tabelle ACPI che servono al kernel.
 
-use nova_acpi::{HEADER_SIZE, PowerTimer, Processors, Table, table_length};
+use nova_acpi::{HEADER_SIZE, PciConfiguration, PowerTimer, Processors, Table, table_length};
 use nova_boot_protocol::{BootInfo, PhysRange, Rsdp};
 
 use crate::boot_data;
@@ -10,6 +10,7 @@ use crate::boot_data;
 pub(crate) struct AcpiTables<'a> {
     pub(crate) power_timer: Option<PowerTimer>,
     pub(crate) processors: Option<Processors<'a>>,
+    pub(crate) pci: Option<PciConfiguration>,
 }
 
 /// Legge le tabelle. Ignora quelle non valide, segnalandole.
@@ -41,6 +42,7 @@ pub(crate) fn read_tables<'a>(info: &BootInfo<'a>) -> AcpiTables<'a> {
         let result = match &table.signature() {
             b"FACP" => PowerTimer::parse(&table).map(|timer| tables.power_timer = timer),
             b"APIC" => Processors::parse(&table).map(|list| tables.processors = Some(list)),
+            b"MCFG" => PciConfiguration::parse(&table).map(|area| tables.pci = area),
             _ => Ok(()),
         };
         if let Err(error) = result {

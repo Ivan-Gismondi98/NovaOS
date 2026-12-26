@@ -15,6 +15,7 @@ use nova_supervision::{DEFINE, Definition, ENDED, MAX_DEFINITION, PROTOCOL, Rest
 
 use crate::channel::{self, Endpoint, Message, Received};
 use crate::deferred::Work;
+use crate::device::{self, Device};
 use crate::memory::{self, Budget, Pages};
 use crate::object::{self, Account, Capability, Object, Program};
 use crate::process::{self, Launch, Process};
@@ -81,6 +82,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "isolamento" => check_isolation(info),
         "messaggi" => check_messages(info),
         "servizi" => check_services(info),
+        "dispositivi" => check_devices(info),
         "liberata-altro" => read_page_freed_elsewhere(),
         _ => panic!("prova sconosciuta: {name}"),
     }
@@ -137,8 +139,7 @@ fn check_memory() {
 
 /// Assegna e libera pagine virtuali di dimensioni diverse, in ordine sparso.
 fn check_pages() {
-    // La prima assegnazione crea tabelle di pagina che restano: si misura da qui in poi.
-    drop(new_pages(1));
+    prepare_tables();
     let before = memory::free_frames();
     let mut kept: Vec<(Pages, u8)> = Vec::with_capacity(64);
     let mut random = Random(1);
@@ -176,6 +177,12 @@ fn check_pages() {
         "pagine perse dopo un errore"
     );
     println!("Pagine virtuali provate");
+}
+
+/// Le tabelle di pagina del kernel restano dopo il primo uso. Creandole qui per 4 MiB, le prove che
+/// contano le pagine non dipendono da quanto spazio era già occupato.
+fn prepare_tables() {
+    drop(new_pages(1024));
 }
 
 fn new_pages(count: u64) -> Pages {
@@ -711,6 +718,7 @@ fn expect_free_frames(expected: usize) {
 
 /// Memoria libera a riposo, dopo che le strutture riutilizzate hanno raggiunto la dimensione finale.
 fn settled_free_frames(program: &[u8]) -> usize {
+    prepare_tables();
     let handles: Vec<_> = (0..20)
         .map(|_| start(program, Behavior::Normal, 0))
         .collect();
@@ -1095,4 +1103,67 @@ fn check_manager(manager: &[u8], program: &Arc<Program>, pages: usize) {
     }
     drop(near);
     expect_success(&manager, "gestore dei servizi");
+}
+
+/// Generatori di numeri casuali virtuali: il primo si può ripristinare, il secondo no.
+fn generators() -> [Arc<Device>; 2] {
+    let is_generator =
+        |device: &Arc<Device>| (device.function.vendor, device.function.device) == (0x1af4, 0x1044);
+    let mut found: Vec<_> = device::all().into_iter().filter(is_generator).collect();
+    found.sort_by_key(|device| !device.can_reset());
+    let resettable: Vec<_> = found.iter().map(|device| device.can_reset()).collect();
+    match <[_; 2]>::try_from(found) {
+        Ok(found) if resettable == [true, false] => found,
+        _ => panic!("dispositivi di prova diversi da quelli attesi"),
+    }
+}
+
+fn check_devices(info: &BootInfo<'_>) {
+    let program = module(info, "programma");
+    let [device, fixed] = generators();
+    let start = |device: &Arc<Device>, behavior, argument| {
+        Setup {
+            capability: Some(capability(Object::Device(Arc::clone(device)))),
+            ..Setup::new(program, behavior, argument)
+        }
+        .start()
+    };
+    // Il primo uso mappa per sempre la tabella degli interrupt.
+    expect_success(&start(&device, Behavior::UseDevice, 0), "uso");
+    let free = settled_free_frames(program);
+    for _ in 0..2 {
+        expect_success(&start(&device, Behavior::UseDevice, 0), "uso ripetuto");
+        assert!(!device::can_access_memory(&device), "dispositivo attivo");
+        expect_free_frames(free);
+    }
+    println!("Uso di un dispositivo provato");
+
+    let outcome = start(&device, Behavior::ReachInterruptTable, 0).wait();
+    assert!(
+        outcome == ProgramOutcome::Failed(14),
+        "tabella degli interrupt: {outcome:?}"
+    );
+    for round in 0..4 {
+        let forced = round % 2;
+        let process = start(&device, Behavior::AbandonDevice, forced);
+        if forced != 0 {
+            while !device::can_access_memory(&device) {
+                sleep(1);
+            }
+            sleep(5);
+            process.kill();
+        }
+        process.wait();
+        assert!(!device::can_access_memory(&device), "dispositivo attivo");
+        expect_free_frames(free);
+        expect_success(&start(&device, Behavior::UseDevice, 0), "uso successivo");
+    }
+    expect_no_objects();
+    println!("Dispositivo abbandonato e ripreso");
+
+    expect_success(&start(&fixed, Behavior::AbandonDevice, 0), "abbandono");
+    expect_success(&start(&fixed, Behavior::FindLostDevice, 0), "rifiuto");
+    assert!(!device::can_access_memory(&fixed), "dispositivo attivo");
+    expect_no_objects();
+    println!("Dispositivo senza ripristino provato");
 }

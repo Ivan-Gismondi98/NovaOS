@@ -81,4 +81,12 @@ behaviors! {
     ServeManaged,
     /// Come `Request`, ma chiede il servizio al gestore e si ricollega se si interrompe.
     RequestManaged,
+    /// Usa un dispositivo, anche con richieste errate.
+    UseDevice,
+    /// Lascia un dispositivo con richieste in corso. Con un argomento diverso da zero attende di
+    /// essere fermato.
+    AbandonDevice,
+    ReachInterruptTable,
+    /// Tenta di usare un dispositivo che il kernel non ha potuto ripristinare.
+    FindLostDevice,
 }

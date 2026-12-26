@@ -11,6 +11,7 @@
 //! condivide quella superiore senza potervi accedere.
 
 use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::ops::Range;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use core::{mem, ptr, slice};
@@ -19,6 +20,7 @@ use nova_boot_protocol::{BootInfo, PhysRange, RegionKind};
 use nova_hal::{Access, AddressSpace, Cache, Lock, MapError, PAGE_SIZE};
 use nova_memory::{FrameAllocator, RangeAllocator, RangeError, bitmap_words};
 
+use crate::device::Control;
 use crate::{entry, heap};
 
 /// La memoria più bassa resta fuori dall'allocatore: alcuni firmware la usano senza dichiararlo e
@@ -422,6 +424,42 @@ pub(crate) struct UserSpace {
     pages: usize,
     /// Assente dopo [`Self::clear`], così le pagine tornano subito a chi le ha cedute.
     budget: Option<Arc<Budget>>,
+    /// Registri e memoria di dispositivi visibili al processo.
+    devices: Vec<DeviceMapping>,
+}
+
+/// Parte di un processo che appartiene a un dispositivo: le sue pagine non tornano al kernel insieme
+/// alle altre.
+struct DeviceMapping {
+    range: Range<u64>,
+    /// Il dispositivo resta assegnato finché il processo può raggiungerlo.
+    control: Arc<Control>,
+}
+
+/// Pagine contigue condivise con un dispositivo. Tornano libere quando il valore viene eliminato:
+/// deve succedere dopo che il dispositivo ha smesso di usarle.
+pub(crate) struct DeviceMemory {
+    start: u64,
+    pages: usize,
+    budget: Arc<Budget>,
+}
+
+impl DeviceMemory {
+    /// Indirizzo per il dispositivo.
+    pub(crate) fn address(&self) -> u64 {
+        self.start
+    }
+}
+
+impl Drop for DeviceMemory {
+    fn drop(&mut self) {
+        with(|memory| {
+            for page in 0..self.pages as u64 {
+                memory.release(self.start + page * PAGE_SIZE);
+            }
+        });
+        self.budget.give_back(self.pages);
+    }
 }
 
 /// Fine degli indirizzi utilizzabili dai programmi. L'ultima pagina resta libera: alcuni processori
@@ -448,6 +486,7 @@ impl UserSpace {
             area,
             pages,
             budget: Some(budget),
+            devices: Vec::new(),
         })
     }
 
@@ -553,6 +592,10 @@ impl UserSpace {
             || !(start | length).is_multiple_of(PAGE_SIZE)
             || start < self.area.start
             || end > self.area.end
+            || self
+                .devices
+                .iter()
+                .any(|mapping| mapping.range.start < end && start < mapping.range.end)
         {
             return Err(invalid);
         }
@@ -566,11 +609,130 @@ impl UserSpace {
         Ok(())
     }
 
+    /// Mappa i registri di un dispositivo, tranne le pagine in `reserved`.
+    pub(crate) fn add_registers(
+        &mut self,
+        control: &Arc<Control>,
+        physical: Range<u64>,
+        reserved: Range<u64>,
+    ) -> Result<u64, MemoryError> {
+        let access = Access {
+            user: true,
+            cache: Cache::Device,
+            ..Access::READ_WRITE
+        };
+        let managed = |page| with(|memory| memory.frames.manages(page));
+        if physical.clone().step_by(PAGE_SIZE as usize).any(managed) {
+            return Err(MemoryError::Map(MapError::Address));
+        }
+        self.add_device_pages(control, physical, reserved, access)
+    }
+
+    /// Aggiunge memoria azzerata e contigua, condivisa con un dispositivo.
+    pub(crate) fn add_device_memory(
+        &mut self,
+        control: &Arc<Control>,
+        length: u64,
+    ) -> Result<(u64, DeviceMemory), MemoryError> {
+        let pages = (length / PAGE_SIZE) as usize;
+        let budget = self.budget.as_ref().ok_or(MemoryError::OutOfFrames)?;
+        if !budget.take(pages) {
+            return Err(MemoryError::OutOfFrames);
+        }
+        let align = pages.next_power_of_two();
+        let start = with(|memory| {
+            let start = memory.frames.allocate_contiguous(pages, align)?;
+            // SAFETY: le pagine sono appena state assegnate e la mappa diretta le rende scrivibili.
+            unsafe {
+                ptr::write_bytes((memory.direct_map + start) as *mut u8, 0, length as usize);
+            }
+            Some(start)
+        });
+        let Some(start) = start else {
+            budget.give_back(pages);
+            return Err(MemoryError::OutOfFrames);
+        };
+        // Da qui in poi le restituisce il valore, anche in caso di errore.
+        let memory = DeviceMemory {
+            start,
+            pages,
+            budget: Arc::clone(budget),
+        };
+        let access = Access {
+            user: true,
+            ..Access::READ_WRITE
+        };
+        let address = self.add_device_pages(control, start..start + length, 0..0, access)?;
+        Ok((address, memory))
+    }
+
+    fn add_device_pages(
+        &mut self,
+        control: &Arc<Control>,
+        physical: Range<u64>,
+        reserved: Range<u64>,
+        access: Access,
+    ) -> Result<u64, MemoryError> {
+        let length = physical.end - physical.start;
+        let start = self.ranges.allocate(length)?;
+        let result = physical
+            .clone()
+            .step_by(PAGE_SIZE as usize)
+            .filter(|page| !reserved.contains(page))
+            .try_for_each(|page| {
+                self.map_device_page(start + (page - physical.start), page, access)
+            });
+        if let Err(error) = result {
+            self.unmap_device_pages(&(start..start + length));
+            self.ranges.free(start, length)?;
+            return Err(error);
+        }
+        self.devices.push(DeviceMapping {
+            range: start..start + length,
+            control: Arc::clone(control),
+        });
+        Ok(start)
+    }
+
+    fn map_device_page(
+        &mut self,
+        address: u64,
+        physical: u64,
+        access: Access,
+    ) -> Result<(), MemoryError> {
+        let (Some(space), pages, Some(budget)) = (&mut self.space, &mut self.pages, &self.budget)
+        else {
+            return Err(MemoryError::OutOfFrames);
+        };
+        with(|memory| {
+            let mut allocate = || budget.allocate(&mut memory.frames).inspect(|_| *pages += 1);
+            // SAFETY: l'indirizzo è nella metà inferiore. La pagina appartiene a un dispositivo di cui
+            // il processo ha l'uso esclusivo, oppure è stata assegnata per lui.
+            unsafe { space.map(address, physical, PAGE_SIZE, access, &mut allocate) }
+        })?;
+        Ok(())
+    }
+
+    fn unmap_device_pages(&mut self, range: &Range<u64>) {
+        let Some(space) = &mut self.space else {
+            return;
+        };
+        for address in range.clone().step_by(PAGE_SIZE as usize) {
+            // SAFETY: come in `unmap`. Le pagine mai mappate si ignorano; le altre restano del
+            // dispositivo o di `DeviceMemory`.
+            let _ = unsafe { space.unmap(address) };
+        }
+    }
+
+    /// Indirizzo fisico e permessi di memoria normale del processo. I registri dei dispositivi sono
+    /// esclusi: il kernel non deve leggerli o scriverli per conto di un programma.
     fn translate(&self, address: u64) -> Option<(u64, Access)> {
         self.space
             .as_ref()?
             .translate(address)
-            .filter(|(_, access)| address < USER_END && access.user)
+            .filter(|(_, access)| {
+                address < USER_END && access.user && access.cache == Cache::Normal
+            })
     }
 
     /// Copia nel kernel memoria del processo, solo se tutta leggibile dal processo.
@@ -640,7 +802,14 @@ impl UserSpace {
 
 impl UserSpace {
     /// Restituisce subito tutta la memoria. Il programma deve essere terminato.
-    pub(crate) fn clear(&mut self) {
+    ///
+    /// Il risultato riunisce i dispositivi in uso: va eliminato senza tenere blocchi.
+    #[must_use]
+    pub(crate) fn clear(&mut self) -> Vec<Arc<Control>> {
+        let devices = mem::take(&mut self.devices);
+        for mapping in &devices {
+            self.unmap_device_pages(&mapping.range);
+        }
         if let Some(space) = self.space.take() {
             // SAFETY: il programma è terminato o mai partito, e il suo thread è tornato allo spazio del kernel,
             // come ogni processore che lo aveva eseguito. Le pagine appartengono solo a questo
@@ -650,12 +819,13 @@ impl UserSpace {
                 budget.give_back(mem::take(&mut self.pages));
             }
         }
+        devices.into_iter().map(|mapping| mapping.control).collect()
     }
 }
 
 impl Drop for UserSpace {
     fn drop(&mut self) {
-        self.clear();
+        drop(self.clear());
     }
 }
 
