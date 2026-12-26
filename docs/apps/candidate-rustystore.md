@@ -3,7 +3,7 @@
 - **Stato:** proposta, nessuna applicazione è approvata, portata o provata su NOVA OS.
 - **Verifica dei dati:** 26 dicembre 2026.
 - **Fonte di partenza:** [awesome-alternatives-in-rust](https://github.com/TaKO8Ki/awesome-alternatives-in-rust), 78 voci, indicata dal responsabile del progetto.
-- **Riferimenti:** specifica REV16, cap. 14, 15 e 19; REV10, cap. 5-6; REV11, cap. 3; DO, cap. 6.
+- **Riferimenti:** specifica REV17, cap. 14, 15 e 19; REV10, cap. 5-6; REV11, cap. 3; DO, cap. 6.
 
 RustyStore non esiste ancora. Questo documento seleziona i programmi di terze parti che potrebbe offrire e indica che cosa serve prima. Ogni programma conserva nome, autori e licenza originali e non si presenta come applicazione NOVA (REV15, cap. 7).
 

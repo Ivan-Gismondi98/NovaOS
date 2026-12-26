@@ -1,8 +1,8 @@
 # Registro delle decisioni
 
-Il registro riassume lo stato delle decisioni di NOVA OS e rimanda alla specifica REV16, che resta la fonte vincolante. In caso di differenze prevale la specifica.
+Il registro riassume lo stato delle decisioni di NOVA OS e rimanda alla specifica REV17, che resta la fonte vincolante. In caso di differenze prevale la specifica.
 
-Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo per Claude Code, contenuto nella specifica.
+Ultimo allineamento: REV17, 26 dicembre 2026. "DO" indica il Documento operativo per Claude Code, contenuto nella specifica.
 
 ## Stati
 
@@ -69,6 +69,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Segreti | Cifrati con una chiave che deriva dalla password; uno spazio per ogni applicazione. Approvata per delega, da rivedere | [0031](0031-segreti.md) |
 | Limiti delle risorse | Per un processo e tutti i suoi discendenti: pagine, thread, tempo e urgenza. Approvata per delega, da rivedere | [0032](0032-limiti-delle-risorse.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata da Il Señor il 26 dicembre 2026 | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
+| Interazione | NOVA Interaction Engine: gesti e clic configurabili, Edit Mode, profili di soli dati; driver di input nella Fase 12, servizio nella 13. Questioni aperte da I-01 a I-03 | [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
 ## Proposte
