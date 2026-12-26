@@ -548,6 +548,10 @@ impl UdpSocket {
                 "broadcast is not enabled on this socket",
             ));
         }
+        // Chi parla solo con questo computer non ha un indirizzo che gli altri possano usare.
+        if self.0.local.lock().unwrap().is_loopback() && !remote.ip().is_loopback() {
+            return Err(describe_refusal(Error::Refused(Refusal::Address)));
+        }
         self.0.shared.perform(WRITE, describe_refusal, |port| port.send(buf, remote))?;
         Ok(buf.len())
     }
@@ -656,6 +660,7 @@ impl UdpSocket {
             // Da qui in poi l'indirizzo locale è quello vero: alcuni programmi lo chiedono così.
             let status = ask(|network| network.status())?;
             let address = match remote.ip() {
+                ip if ip.is_loopback() => Some(ip),
                 IpAddr::V4(_) => status.address.map(|(address, _)| IpAddr::V4(address)),
                 IpAddr::V6(_) => status.addresses_v6[0].map(IpAddr::V6),
             };
@@ -681,11 +686,13 @@ fn canonical(addr: &SocketAddr) -> SocketAddr {
     SocketAddr::new(addr.ip().to_canonical(), addr.port())
 }
 
-/// Il servizio ascolta sempre su tutta la rete: l'indirizzo può essere quello del computer, `0.0.0.0` o
-/// `::`.
+/// L'indirizzo può essere `0.0.0.0`, `::` o quello del computer, e il servizio ascolta tutta la rete. Con
+/// `127.0.0.1` e `::1` ascolta solo i programmi di questo computer.
 fn check_local(addr: &SocketAddr) -> io::Result<SocketAddr> {
     let local = canonical(addr);
-    let is_own = local.ip().is_unspecified() || {
+    let ip = local.ip();
+    let is_local = ip == Ipv4Addr::LOCALHOST || ip == Ipv6Addr::LOCALHOST;
+    let is_own = ip.is_unspecified() || is_local || {
         let status = ask(|network| network.status())?;
         match local.ip() {
             IpAddr::V4(local) => status.address.is_some_and(|(address, _)| address == local),

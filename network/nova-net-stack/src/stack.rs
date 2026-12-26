@@ -12,7 +12,8 @@ use smoltcp::socket::tcp::{self, CongestionControl, State};
 use smoltcp::socket::{dhcpv4, dns, udp};
 use smoltcp::time::Instant;
 use smoltcp::wire::{
-    DnsQueryType, EthernetAddress, IpAddress, IpCidr, IpEndpoint, Ipv4Cidr, Ipv6Cidr,
+    DnsQueryType, EthernetAddress, IpAddress, IpCidr, IpEndpoint, IpListenEndpoint, Ipv4Cidr,
+    Ipv6Cidr,
 };
 
 use crate::Link;
@@ -39,6 +40,8 @@ const SEARCH: Duration = Duration::from_millis(1900);
 const DHCP_PORT: u16 = 68;
 /// Connessioni in attesa di essere accettate, per ogni porta in ascolto.
 const BACKLOG: usize = 4;
+/// Indirizzo con cui il computer chiama sé stesso. Per IPv6 `smoltcp` lo prevede già.
+const OWN: IpCidr = IpCidr::Ipv4(Ipv4Cidr::new(Ipv4Addr::LOCALHOST, 8));
 /// Elementi totali, compresi quelli in chiusura.
 const MAX_SOCKETS: usize = 128;
 /// Nomi in corso di traduzione.
@@ -125,6 +128,8 @@ pub struct Stack {
     /// Porte TCP in ascolto.
     listening: Vec<u16>,
     buffers: Box<Buffers>,
+    /// Indirizzo della scheda.
+    address: EthernetAddress,
     next_port: u16,
 }
 
@@ -158,6 +163,7 @@ impl Stack {
         let mut adapter = Adapter {
             link,
             buffers: &mut buffers,
+            address: EthernetAddress(address.0),
         };
         let mut interface = Box::new(Interface::new(config, &mut adapter, instant(now)));
         // Serve a parlare con i router, e resta per sempre.
@@ -166,6 +172,7 @@ impl Stack {
         interface.update_ip_addrs(|addresses| {
             // L'elenco è vuoto.
             let _ = addresses.push(IpCidr::Ipv6(Ipv6Cidr::new(local.into(), 64)));
+            let _ = addresses.push(OWN);
         });
         let mut sockets = SocketSet::new(Vec::new());
         let dhcp = sockets.add(dhcpv4::Socket::new());
@@ -182,13 +189,15 @@ impl Stack {
             now,
             listening: Vec::new(),
             buffers,
+            address: EthernetAddress(address.0),
             next_port: FIRST_LOCAL_PORT
                 + u16::from_le_bytes([seed[0], seed[1]]) % (u16::MAX - FIRST_LOCAL_PORT),
         }
     }
 
-    /// Riceve, elabora e invia ciò che è pronto. `now` non torna mai indietro.
-    pub fn poll(&mut self, now: Duration, link: &mut impl Link) {
+    /// Riceve, elabora e invia ciò che è pronto. `now` non torna mai indietro. Vero se è arrivato qualcosa,
+    /// e quindi connessioni e porte possono avere novità.
+    pub fn poll(&mut self, now: Duration, link: &mut impl Link) -> bool {
         self.now = now;
         self.end_abandoned();
         self.discard_stuck();
@@ -196,8 +205,10 @@ impl Stack {
         let mut adapter = Adapter {
             link,
             buffers: &mut self.buffers,
+            address: self.address,
         };
         self.interface.poll_maintenance(now);
+        let mut has_received = false;
         for _ in 0..BATCH {
             let result = self
                 .interface
@@ -205,6 +216,7 @@ impl Stack {
             if matches!(result, PollIngressSingleResult::None) {
                 break;
             }
+            has_received = true;
         }
         for _ in 0..BATCH {
             let result = self
@@ -224,6 +236,7 @@ impl Stack {
             }
             open
         });
+        has_received
     }
 
     /// Nessuno legge più dalle connessioni restituite: i dati in arrivo si scartano, così l'altra parte
@@ -282,6 +295,9 @@ impl Stack {
         if !link.has_room() {
             return None;
         }
+        if self.buffers.has_own() {
+            return Some(Duration::ZERO);
+        }
         let delay = self.interface.poll_delay(instant(now), &self.sockets);
         let end = self.closing.iter().map(|(_, end)| end.saturating_sub(now));
         end.chain(delay.map(Duration::from)).min()
@@ -303,6 +319,7 @@ impl Stack {
     #[must_use]
     pub fn can_reach(&self, remote: IpAddr) -> bool {
         match remote {
+            _ if remote.is_loopback() => true,
             IpAddr::V4(_) => self.configuration.is_some(),
             IpAddr::V6(_) => self.addresses_v6().next().is_some(),
         }
@@ -328,7 +345,7 @@ impl Stack {
             Some(dhcpv4::Event::Deconfigured) => None,
             Some(dhcpv4::Event::Configured(config)) => {
                 let servers = config.dns_servers.iter().copied();
-                let mut servers = servers.filter(|server| is_computer((*server).into()));
+                let mut servers = servers.filter(|server| is_other(*server));
                 let network = config.address;
                 Some(Configuration {
                     address: network.address(),
@@ -358,9 +375,11 @@ impl Stack {
             addresses.retain(|address| matches!(address, IpCidr::Ipv6(_)));
             if let Some(new) = configuration {
                 let address = Ipv4Cidr::new(new.address, new.prefix);
-                // Gli indirizzi IPv6 sono al massimo tre.
+                // Gli indirizzi IPv6 sono al massimo tre, e in tutto ne servono cinque.
                 let _ = addresses.push(IpCidr::Ipv4(address));
             }
+            // Per ultimo: verso gli altri computer si usa il primo.
+            let _ = addresses.push(OWN);
         });
         let routes = self.interface.routes_mut();
         routes.remove_default_ipv4_route();
@@ -453,7 +472,11 @@ impl Stack {
             match socket.get_query_result(handle) {
                 Err(dns::GetQueryResultError::Pending) => continue,
                 Err(dns::GetQueryResultError::Failed) => {}
-                Ok(addresses) => found.extend(addresses.into_iter().map(IpAddr::from)),
+                // Chi gestisce un nome non deve poter indirizzare i programmi verso questo stesso computer.
+                Ok(addresses) => {
+                    let addresses = addresses.into_iter().map(IpAddr::from);
+                    found.extend(addresses.filter(|address| !address.is_loopback()));
+                }
             }
             *pending = None;
         }
@@ -514,15 +537,15 @@ impl Stack {
         }
         self.check_room(BACKLOG)?;
         self.listening.push(port);
-        let waiting = (0..BACKLOG).map(|_| self.add_listening(port)).collect();
         let local = SocketAddr::new(local.ip(), port);
+        let waiting = (0..BACKLOG).map(|_| self.add_listening(local)).collect();
         Ok(Listener { local, waiting })
     }
 
-    fn add_listening(&mut self, port: u16) -> SocketHandle {
+    fn add_listening(&mut self, local: SocketAddr) -> SocketHandle {
         let mut socket = new_tcp();
         // Riesce sempre: la porta non è zero e la connessione è nuova.
-        let _ = socket.listen(port);
+        let _ = socket.listen(endpoint(local));
         self.sockets.add(socket)
     }
 
@@ -540,7 +563,7 @@ impl Stack {
             // Una connessione abbandonata prima di essere accettata lascia il posto a un'altra.
             if !socket.is_open() {
                 self.sockets.remove(handle);
-                listener.waiting[index] = self.add_listening(listener.local.port());
+                listener.waiting[index] = self.add_listening(listener.local);
                 continue;
             }
             if matches!(socket.state(), State::Listen | State::SynReceived) {
@@ -551,7 +574,7 @@ impl Stack {
             };
             // Senza posto per un'altra attesa la connessione rimane qui.
             self.check_room(1).ok()?;
-            listener.waiting[index] = self.add_listening(listener.local.port());
+            listener.waiting[index] = self.add_listening(listener.local);
             if is_accepted(listener.local.ip(), remote.ip()) {
                 return Some((Connection(handle), remote));
             }
@@ -653,7 +676,8 @@ impl Stack {
             udp::PacketBuffer::new(messages, vec![0; UDP_BUFFER])
         };
         let mut socket = udp::Socket::new(buffer(), buffer());
-        socket.bind(port).map_err(|_| Refusal::Address)?;
+        let local = SocketAddr::new(local.ip(), port);
+        socket.bind(endpoint(local)).map_err(|_| Refusal::Address)?;
         Ok(Port {
             handle: self.sockets.add(socket),
             local: local.ip(),
@@ -682,6 +706,10 @@ impl Stack {
         }
         if !self.can_reach(remote.ip()) {
             return Err(Refusal::NoAddress);
+        }
+        // Il mittente sarebbe un indirizzo che gli altri computer usano per sé stessi.
+        if port.local.is_loopback() && !remote.ip().is_loopback() {
+            return Err(Refusal::Address);
         }
         if data.len() > max_message(remote.ip()) {
             return Err(Refusal::Length);
@@ -730,6 +758,15 @@ pub fn max_message(remote: IpAddr) -> usize {
     nova_ethernet::MAX_PAYLOAD - header - 8
 }
 
+/// Dove attendere. Chi indica l'indirizzo con cui il computer chiama sé stesso è raggiungibile solo da lì; gli
+/// altri indirizzi li controlla [`is_accepted`].
+fn endpoint(local: SocketAddr) -> IpListenEndpoint {
+    IpListenEndpoint {
+        addr: local.ip().is_loopback().then(|| local.ip().into()),
+        port: local.port(),
+    }
+}
+
 /// Vero se chi ha indicato l'indirizzo locale `local` vuole comunicare anche con `remote`.
 fn is_accepted(local: IpAddr, remote: IpAddr) -> bool {
     local == Ipv6Addr::UNSPECIFIED || local.is_ipv4() == remote.is_ipv4()
@@ -740,24 +777,27 @@ fn is_computer(address: IpAddr) -> bool {
     is_destination(address) && address != Ipv4Addr::BROADCAST
 }
 
+/// Vero se l'indirizzo può appartenere a un altro computer.
+fn is_other(address: Ipv4Addr) -> bool {
+    is_computer(address.into()) && !address.is_loopback()
+}
+
 /// Vero se l'indirizzo può appartenere a un computer di quella rete.
 fn is_host(address: Ipv4Addr, network: Ipv4Cidr) -> bool {
     // Il primo e l'ultimo indirizzo indicano la rete e tutti i suoi computer.
     let is_reserved = network.prefix_len() < 31
         && (Some(address) == network.broadcast() || address == network.network().address());
-    network.prefix_len() > 0
-        && network.contains_addr(&address)
-        && is_computer(address.into())
-        && !is_reserved
+    network.prefix_len() > 0 && network.contains_addr(&address) && is_other(address) && !is_reserved
 }
 
 /// Vero se l'indirizzo può indicare un computer o, per UDP con IPv4, tutti quelli della rete locale.
 fn is_destination(address: IpAddr) -> bool {
-    // Un pacchetto diretto a questo computer non deve uscire sulla rete.
-    if address.is_unspecified() || address.is_multicast() || address.is_loopback() {
+    if address.is_unspecified() || address.is_multicast() {
         return false;
     }
     match address {
+        // Gli altri indirizzi di questo tipo non portano da nessuna parte.
+        IpAddr::V4(address) if address.is_loopback() => address == Ipv4Addr::LOCALHOST,
         IpAddr::V4(_) => true,
         // Gli indirizzi che valgono solo sul cavo richiedono di indicare la scheda. Un indirizzo IPv4 scritto
         // come IPv6 non deve uscire sulla rete.

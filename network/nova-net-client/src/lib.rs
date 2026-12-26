@@ -3,7 +3,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use core::net::SocketAddr;
+use core::net::{IpAddr, Ipv4Addr, SocketAddr};
 use core::time::Duration;
 
 use nova_net_protocol::message::{MAX_MESSAGE, MessageReceiver, MessageSender, Reach, max_message};
@@ -437,7 +437,11 @@ impl Port {
     /// Invia un messaggio. `None` se bisogna attendere.
     pub fn send(&mut self, data: &[u8], remote: SocketAddr) -> Result<Option<()>, Error> {
         let ip = remote.ip();
-        if remote.port() == 0 || ip.is_unspecified() || ip.is_multicast() || ip.is_loopback() {
+        let is_unused = match ip {
+            IpAddr::V4(ip) => ip.is_loopback() && ip != Ipv4Addr::LOCALHOST,
+            IpAddr::V6(ip) => ip.is_unicast_link_local(),
+        };
+        if remote.port() == 0 || ip.is_unspecified() || ip.is_multicast() || is_unused {
             return Err(Error::Refused(Refusal::Address));
         }
         if data.len() > max_message(ip) {

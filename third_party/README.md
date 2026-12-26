@@ -7,7 +7,7 @@ Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare.
 | `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch); tolti esempi e test, che non servono alla compilazione |
 | `hexyl` | 0.17.0 | [crates.io](https://crates.io/crates/hexyl/0.17.0), MIT OR Apache-2.0 | [`hexyl-0001`](patches/hexyl-0001-nova-os.patch); tolti esempi, prove e materiale della documentazione; librerie aggiornate |
 | `argon2` | 0.6.0 | [crates.io](https://crates.io/crates/argon2/0.6.0), MIT OR Apache-2.0 | [`argon2-0001`](patches/argon2-0001-senza-sse2.patch); tolti i test, che richiedono altre librerie |
-| `smoltcp` | 0.14.0 | [crates.io](https://crates.io/crates/smoltcp/0.14.0), 0BSD | [`smoltcp-0001`](patches/smoltcp-0001-numeri-imprevedibili.patch), [`smoltcp-0002`](patches/smoltcp-0002-messaggi-in-attesa.patch) e [`smoltcp-0003`](patches/smoltcp-0003-indirizzi-ipv6.patch); tolti esempi, prove separate e misure |
+| `smoltcp` | 0.14.0 | [crates.io](https://crates.io/crates/smoltcp/0.14.0), 0BSD | [`smoltcp-0001`](patches/smoltcp-0001-numeri-imprevedibili.patch), [`smoltcp-0002`](patches/smoltcp-0002-messaggi-in-attesa.patch), [`smoltcp-0003`](patches/smoltcp-0003-indirizzi-ipv6.patch) e [`smoltcp-0004`](patches/smoltcp-0004-questo-computer.patch); tolti esempi, prove separate e misure |
 | Libreria standard di Rust | 1.100.1 | Componente `rust-src` della toolchain, MIT OR Apache-2.0 | [Supporto di NOVA OS](rust-std/README.md); nel repository ci sono solo le modifiche |
 
 ## `rsext4-0001`: conteggio dei blocchi delle cartelle
@@ -40,6 +40,12 @@ La modifica usa ChaCha20, con 32 byte casuali forniti da chi usa la libreria. Il
 - Un annuncio con una rete di oltre 128 bit, o con indirizzi non assegnabili a un computer, interrompeva il programma. Chiunque sulla stessa rete poteva inviarlo.
 - Senza router IPv6 la libreria chiedeva di essere richiamata subito, per sempre.
 - Quando IPv6 non aveva scadenze si perdevano anche quelle di TCP e DHCP.
+
+## `smoltcp-0004`: pacchetti per questo stesso computer
+
+Con una scheda Ethernet `smoltcp` cerca sulla rete anche chi ha un indirizzo del computer stesso, e non lo trova mai. La modifica indirizza quei pacchetti alla scheda del computer, così chi la usa li riconosce e li restituisce, e mantiene aperte le connessioni con `::1`. Il motivo è nella decisione [0042](../docs/decisions/0042-collegamenti-locali.md).
+
+Corregge anche un difetto: una richiesta di connessione ripetuta poteva essere presa da chi era ancora in attesa sulla stessa porta, che poi riceveva i pacchetti della connessione già aperta e la interrompeva. Chiunque poteva provocarlo falsificando il mittente.
 
 Gli ultimi tre sono difetti che si potrebbero segnalare agli autori: lo decide il responsabile del progetto. Il contesto è nella decisione [0041](../docs/decisions/0041-ipv6.md).
 

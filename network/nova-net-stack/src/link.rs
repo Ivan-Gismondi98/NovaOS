@@ -1,6 +1,13 @@
+use alloc::collections::VecDeque;
+use alloc::vec::Vec;
+
 use nova_ethernet::MAX_PACKET;
 use smoltcp::phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken};
 use smoltcp::time::Instant;
+use smoltcp::wire::{EthernetAddress, EthernetFrame, EthernetProtocol, Ipv4Packet, Ipv6Packet};
+
+/// Pacchetti diretti a questo stesso computer in attesa di essere elaborati.
+const MAX_OWN: usize = 64;
 
 /// Scheda di rete.
 pub trait Link {
@@ -16,19 +23,29 @@ pub trait Link {
 pub(crate) struct Buffers {
     incoming: [u8; MAX_PACKET],
     outgoing: [u8; MAX_PACKET],
+    /// Pacchetti diretti a questo stesso computer, che non passano dalla scheda.
+    own: VecDeque<Vec<u8>>,
 }
 
 impl Buffers {
     pub(crate) const EMPTY: Self = Self {
         incoming: [0; MAX_PACKET],
         outgoing: [0; MAX_PACKET],
+        own: VecDeque::new(),
     };
+
+    /// Vero se ci sono già pacchetti da elaborare.
+    pub(crate) fn has_own(&self) -> bool {
+        !self.own.is_empty()
+    }
 }
 
 /// Unisce scheda e spazio nel modo previsto da `smoltcp`.
 pub(crate) struct Adapter<'a, L> {
     pub(crate) link: &'a mut L,
     pub(crate) buffers: &'a mut Buffers,
+    /// Indirizzo della scheda.
+    pub(crate) address: EthernetAddress,
 }
 
 pub(crate) struct Incoming<'a>(&'a [u8]);
@@ -42,6 +59,8 @@ impl RxToken for Incoming<'_> {
 pub(crate) struct Outgoing<'a, L> {
     link: &'a mut L,
     buffer: &'a mut [u8; MAX_PACKET],
+    own: &'a mut VecDeque<Vec<u8>>,
+    address: EthernetAddress,
 }
 
 impl<L: Link> TxToken for Outgoing<'_, L> {
@@ -49,7 +68,11 @@ impl<L: Link> TxToken for Outgoing<'_, L> {
         // `smoltcp` rispetta il limite dichiarato in `capabilities`.
         let packet = &mut self.buffer[..length];
         let result = action(packet);
-        self.link.send(packet);
+        if EthernetFrame::new_unchecked(&*packet).dst_addr() == self.address {
+            self.own.push_back(packet.to_vec());
+        } else {
+            self.link.send(packet);
+        }
         result
     }
 }
@@ -69,18 +92,38 @@ impl<L: Link> Device for Adapter<'_, L> {
         if !self.link.has_room() {
             return None;
         }
-        let length = self.link.receive(&mut self.buffers.incoming)?;
+        let Buffers {
+            incoming,
+            outgoing,
+            own,
+        } = self.buffers;
+        let length = if let Some(packet) = own.pop_front() {
+            incoming[..packet.len()].copy_from_slice(&packet);
+            packet.len()
+        } else {
+            loop {
+                let length = self.link.receive(incoming)?;
+                if !claims_to_be_local(&incoming[..length]) {
+                    break length;
+                }
+            }
+        };
         let outgoing = Outgoing {
             link: self.link,
-            buffer: &mut self.buffers.outgoing,
+            buffer: outgoing,
+            own,
+            address: self.address,
         };
-        Some((Incoming(&self.buffers.incoming[..length]), outgoing))
+        Some((Incoming(&incoming[..length]), outgoing))
     }
 
     fn transmit(&mut self, _: Instant) -> Option<Outgoing<'_, L>> {
-        self.link.has_room().then_some(Outgoing {
+        let has_room = self.link.has_room() && self.buffers.own.len() < MAX_OWN;
+        has_room.then_some(Outgoing {
             link: self.link,
             buffer: &mut self.buffers.outgoing,
+            own: &mut self.buffers.own,
+            address: self.address,
         })
     }
 
@@ -89,5 +132,19 @@ impl<L: Link> Device for Adapter<'_, L> {
         capabilities.medium = Medium::Ethernet;
         capabilities.max_transmission_unit = MAX_PACKET;
         capabilities
+    }
+}
+
+/// Vero se un pacchetto arrivato dalla rete usa gli indirizzi riservati a chi è su questo computer.
+fn claims_to_be_local(packet: &[u8]) -> bool {
+    let Ok(frame) = EthernetFrame::new_checked(packet) else {
+        return false;
+    };
+    match frame.ethertype() {
+        EthernetProtocol::Ipv4 => Ipv4Packet::new_checked(frame.payload())
+            .is_ok_and(|packet| packet.src_addr().is_loopback() || packet.dst_addr().is_loopback()),
+        EthernetProtocol::Ipv6 => Ipv6Packet::new_checked(frame.payload())
+            .is_ok_and(|packet| packet.src_addr().is_loopback() || packet.dst_addr().is_loopback()),
+        _ => false,
     }
 }
