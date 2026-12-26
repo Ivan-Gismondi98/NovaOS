@@ -1,0 +1,151 @@
+//! Tastiere, mouse e schermi tattili collegati.
+
+use alloc::vec::Vec;
+use core::time::Duration;
+
+use nova_display_protocol::Cursor;
+use nova_input_client::{Input, InputError};
+use nova_input_manager::{DeviceId, InputManager, Layout};
+use nova_interaction::{Assistance, Engine, Preset};
+use nova_rt::ipc::{Event, Handle};
+use nova_service::read_group;
+use nova_window_manager::WindowManager;
+
+use crate::server::Problem;
+
+/// Dispositivi usati insieme. Ognuno occupa due posti in un'attesa.
+const MAX_INPUTS: usize = 10;
+/// Letture di seguito da un dispositivo, prima di mostrare ciò che è cambiato.
+const BATCH: usize = 16;
+
+struct Device {
+    id: DeviceId,
+    input: Input,
+    /// Segnalato quando ci sono eventi da leggere.
+    news: Event,
+    /// Ha altri eventi da leggere subito.
+    has_more: bool,
+}
+
+pub(crate) struct Inputs {
+    manager: InputManager,
+    devices: Vec<Device>,
+    /// Quanti ne esistono, compresi quelli il cui driver non è pronto.
+    expected: usize,
+    next_id: u16,
+}
+
+impl Inputs {
+    /// Finché non c'è un'applicazione per le impostazioni valgono la tastiera italiana e il profilo
+    /// predefinito.
+    pub(crate) fn new() -> Result<Self, Problem> {
+        let engine = Engine::new(Preset::Standard.profile(), Assistance::default());
+        let engine = engine.map_err(|_| Problem::Interaction)?;
+        Ok(Self {
+            manager: InputManager::new(engine, &Layout::ITALIAN),
+            devices: Vec::new(),
+            expected: 0,
+            next_id: 0,
+        })
+    }
+
+    /// Prende i dispositivi appena consegnati. Quelli già in uso rifiutano un secondo collegamento.
+    pub(crate) fn connect(&mut self, group: Option<Handle>) {
+        let Some(group) = group else {
+            return;
+        };
+        let expected = read_group(group, |channel| {
+            if self.devices.len() == MAX_INPUTS {
+                return;
+            }
+            let input = Input::new(channel);
+            match input.open() {
+                Ok(news) => {
+                    let id = DeviceId(self.next_id);
+                    self.next_id = self.next_id.wrapping_add(1);
+                    self.manager.add(id);
+                    self.devices.push(Device {
+                        id,
+                        input,
+                        news,
+                        has_more: false,
+                    });
+                }
+                Err(InputError::Busy) => {}
+                Err(error) => {
+                    log!("Dispositivo di input non disponibile: {error:?}");
+                }
+            }
+        });
+        let expected = usize::from(expected).min(MAX_INPUTS);
+        if self.devices.len() >= expected && self.expected != expected {
+            log!("Dispositivi di input pronti: {}", self.devices.len());
+        }
+        self.expected = expected;
+    }
+
+    /// Manca il driver di qualche dispositivo.
+    pub(crate) fn is_incomplete(&self) -> bool {
+        self.devices.len() < self.expected
+    }
+
+    /// Oggetti da attendere, vedere [`Self::read`].
+    pub(crate) fn handles(&self) -> impl Iterator<Item = &Handle> {
+        self.devices
+            .iter()
+            .flat_map(|device| [&device.news.0, &device.input.channel().0])
+    }
+
+    /// Esegue gli eventi arrivati. `ready` è l'oggetto pronto tra quelli di [`Self::handles`]. Falso se nulla
+    /// può essere cambiato.
+    pub(crate) fn read(&mut self, ready: Option<usize>, windows: &mut WindowManager) -> bool {
+        let now = nova_rt::now();
+        let mut has_news = self.manager.next_tick().is_some_and(|tick| tick <= now);
+        if has_news {
+            self.manager.tick(now, windows);
+        }
+        // Dall'ultimo: togliere un dispositivo sposta quelli che lo seguono.
+        for index in (0..self.devices.len()).rev() {
+            // L'attesa ha consumato l'avviso, quindi si legge tutto.
+            if ready.is_some_and(|ready| ready / 2 == index) || self.devices[index].has_more {
+                has_news = true;
+                self.read_device(index, windows);
+            }
+        }
+        has_news
+    }
+
+    fn read_device(&mut self, index: usize, windows: &mut WindowManager) {
+        let device = &mut self.devices[index];
+        for _ in 0..BATCH {
+            let Ok(events) = device.input.read() else {
+                log!("Dispositivo di input perso");
+                let Device { id, .. } = self.devices.remove(index);
+                self.manager.remove(id, windows, nova_rt::now());
+                return;
+            };
+            device.has_more = events.is_full();
+            for event in events {
+                if let Some(operation) = self.manager.event(device.id, event, windows) {
+                    log!("Operazione non ancora disponibile: {}", operation.label());
+                }
+            }
+            if !device.has_more {
+                return;
+            }
+        }
+    }
+
+    /// Quando chiamare di nuovo [`Self::read`], anche senza eventi.
+    pub(crate) fn next_turn(&self) -> Option<Duration> {
+        if self.devices.iter().any(|device| device.has_more) {
+            return Some(Duration::ZERO);
+        }
+        self.manager.next_tick()
+    }
+
+    /// Forma del puntatore, se va mostrato.
+    pub(crate) fn cursor(&self, windows: &WindowManager) -> Option<Cursor> {
+        self.manager.cursor(windows)
+    }
+}

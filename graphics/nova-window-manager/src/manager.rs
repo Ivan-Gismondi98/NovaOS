@@ -452,6 +452,17 @@ impl WindowManager {
         }
     }
 
+    /// Riporta una finestra com'era, per annullare un cambiamento. `bounds` viene da
+    /// [`Window::normal_bounds`].
+    pub fn put_back(&mut self, key: WindowKey, bounds: Bounds, is_maximized: bool) {
+        if let Some(window) = self.window_mut(key) {
+            window.target = bounds;
+            window.restored = is_maximized.then_some(bounds);
+            self.settle(key);
+            self.hover_if_idle();
+        }
+    }
+
     /// Mette il contenuto in una posizione, sullo schermo più vicino a `near`.
     pub(crate) fn place(&mut self, key: WindowKey, x: i32, y: i32, near: Point) {
         let screen = screen_near(&self.screens, near);

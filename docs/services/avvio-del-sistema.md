@@ -24,7 +24,7 @@ Nessun altro programma riceve qualcosa dal kernel: ogni diritto parte da qui.
 
 | Passo | Riceve |
 |---|---|
-| Gestore dei dispositivi | Tutti i dispositivi, il driver del disco e, se ci sono schede adatte, quelli della rete, dell'audio e dello schermo. Senza un driver per la scheda grafica si usa lo [schermo del firmware](../drivers/schermi.md#schermo-del-firmware) |
+| Gestore dei dispositivi | Tutti i dispositivi, il driver del disco e, se ci sono schede adatte, quelli della rete, dell'audio, dello schermo, delle tastiere, dei mouse e degli schermi tattili. Senza un driver per la scheda grafica si usa lo [schermo del firmware](../drivers/schermi.md#schermo-del-firmware) |
 | Gestore dei volumi | Un canale verso il disco e il programma del servizio dei file |
 | Gestore dei servizi | I programmi [dichiarati sul disco](gestore-dei-servizi.md#dichiarazione-sul-disco) e, a ogni avvio, le loro cartelle |
 | Accesso, da `programmi/accesso` | Un canale di accesso alle [identità](identita.md), `/programmi` in sola lettura e un flusso per l'uscita |

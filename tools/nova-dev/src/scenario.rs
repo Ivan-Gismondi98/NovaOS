@@ -5,7 +5,7 @@ use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread;
 
 use crate::cli::VmOptions;
-use crate::{Error, image, std_library, vm, volume};
+use crate::{Error, image, linux, std_library, vm, volume};
 
 /// Codici con cui QEMU termina quando il kernel usa `exit_emulator`, in kernel/nova-hal.
 const KERNEL_SUCCESS: i32 = 33;
@@ -70,6 +70,8 @@ pub(crate) enum Devices {
     Packages,
     /// Come [`Self::System`], con uno schermo e una sessione che apre finestre.
     Windows,
+    /// Come [`Self::Windows`], con tastiera, mouse e schermo tattile.
+    Interaction,
     /// Come [`Self::Identity`], con la vera sessione, una scrivania di prova e applicazioni installate.
     Applications,
     /// Come [`Self::Identity`], con un archivio di pacchetti raggiungibile dalla rete.
@@ -78,6 +80,8 @@ pub(crate) enum Devices {
     Slots(Second),
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
     Programs,
+    /// Come sopra, con programmi per Linux.
+    Linux,
     /// Come [`Self::Programs`], con sfondi e icone.
     Graphics,
 }
@@ -100,6 +104,7 @@ impl Devices {
             self,
             Self::System
                 | Self::Windows
+                | Self::Interaction
                 | Self::Identity
                 | Self::Permissions
                 | Self::Packages
@@ -1169,6 +1174,34 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "linux",
+        description: "programmi per Linux, le cui chiamate sono tradotte fuori dal kernel",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Linux,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Argomenti e variabili ricevuti",
+            "Chiamata di Linux non supportata: clone",
+            "Libreria standard di Linux utilizzabile",
+            "Tempo e attese provati",
+            "Memoria provata",
+            "Chiamata di Linux non supportata: io_uring_setup (425)",
+            "Chiamata di Linux non supportata: sconosciuta (5000)",
+            "Richieste errate rifiutate",
+            "Programma Linux provato",
+            // Lo stesso programma, a indirizzi fissi.
+            "Programma Linux provato",
+            "nova-linux: programma non trovato",
+            "nova-linux: non è un programma per Linux x86-64",
+            "nova-linux: memoria insufficiente",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "grafica",
         description: "interfaccia disegnata nei tre temi, identica a quella di Linux",
         program: Program::Kernel,
@@ -1212,6 +1245,25 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "interazione",
+        description: "finestre usate con mouse, sola tastiera e schermo tattile",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Interaction,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Dispositivi di input pronti: 3",
+            "Finestre pronte",
+            "Testo: chiusa",
+            "Interazione provata",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "uefi",
         description: "programma UEFI di prova, senza kernel",
         program: Program::Uefi,
@@ -1241,8 +1293,10 @@ pub(crate) fn run_all(options: &VmOptions) -> Result<(), Error> {
     let builder = image::Builder::prepare(&[Program::Kernel, Program::Uefi])?;
     // Compilati prima, per non togliere processori alle macchine virtuali.
     std_library::programs()?;
+    linux::programs()?;
     volume::reference_program(&["build"])?;
-    volume::reference_windows(&["build"])?;
+    volume::reference_windows("schermate", &["build"])?;
+    volume::reference_windows("interazione", &["build"])?;
     let run = |scenario: &Scenario| -> Result<String, Error> {
         vm::boot(options, scenario, &builder.create(scenario)?)
     };

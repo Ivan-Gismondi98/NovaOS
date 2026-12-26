@@ -149,7 +149,7 @@ impl Metrics<'_> {
         let margin = self.margin(&look);
         let mut strips = Vec::new();
         for zone in self.zones(&look) {
-            let pixels = draw(painter, &scene, zone.moved(margin, margin))?;
+            let pixels = draw(painter, &scene, zone.moved(margin, margin), 1.0)?;
             strips.push(Strip { zone, pixels });
         }
         let radius = self.radius(&look);
@@ -163,7 +163,7 @@ impl Metrics<'_> {
             }],
         };
         let corner = if radius > 0 {
-            draw(painter, &shape, Zone::new(0, 0, radius, radius))?
+            draw(painter, &shape, Zone::new(0, 0, radius, radius), 1.0)?
         } else {
             Vec::new()
         };
@@ -311,14 +311,20 @@ impl Frame {
     }
 }
 
-fn draw(painter: &mut VelloEngine, scene: &Scene, zone: Zone) -> Result<Vec<u8>, String> {
+/// Disegna una zona della scena in una memoria nuova.
+pub(crate) fn draw(
+    painter: &mut VelloEngine,
+    scene: &Scene,
+    zone: Zone,
+    scale: f32,
+) -> Result<Vec<u8>, String> {
     let (width, height) = (zone.width() as u32, zone.height() as u32);
     let mut pixels = vec![0; width as usize * height as usize * PIXEL];
     let target = Target {
         data: &mut pixels,
         width,
         height,
-        scale: 1.0,
+        scale,
         origin: (zone.left as u32, zone.top as u32),
     };
     painter.draw(scene, target, &mut NoIcons)?;

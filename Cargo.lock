@@ -707,6 +707,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-linux-abi"
+version = "0.0.0"
+
+[[package]]
+name = "nova-linux-runtime"
+version = "0.0.0"
+dependencies = [
+ "nova-linux-abi",
+ "nova-program",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-linux-test"
+version = "0.0.0"
+
+[[package]]
 name = "nova-memory"
 version = "0.0.0"
 
@@ -1101,8 +1118,8 @@ version = "0.0.0"
 dependencies = [
  "nova-audio-client",
  "nova-audit-log",
- "nova-boot-screen-driver",
  "nova-block-client",
+ "nova-boot-screen-driver",
  "nova-boot-slots",
  "nova-disk-driver",
  "nova-display-client",
@@ -1110,6 +1127,7 @@ dependencies = [
  "nova-ethernet-driver",
  "nova-identity-client",
  "nova-identity-protocol",
+ "nova-input-driver",
  "nova-net-client",
  "nova-package-client",
  "nova-partition",

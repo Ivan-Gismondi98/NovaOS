@@ -1,4 +1,4 @@
-//! Ciclo del servizio: attende richieste, driver e gestore, e mostra al massimo un'immagine per ogni
+//! Ciclo del servizio: attende richieste, tasti, clic, driver e gestore, e mostra al massimo un'immagine per ogni
 //! aggiornamento dello schermo.
 
 use alloc::string::String;
@@ -14,6 +14,7 @@ use nova_service::{Manager, Resources};
 use nova_theme::{MinuteOfDay, Preferences, ResolvedTheme, ThemeError, themes};
 use nova_window_manager::WindowManager;
 
+use crate::inputs::Inputs;
 use crate::programs::Programs;
 use crate::screens::Screens;
 
@@ -21,6 +22,8 @@ use crate::screens::Screens;
 const MAX_CONTROLS: usize = 8;
 /// Attesa tra due richieste di un nuovo driver, e tra due invii a chi non legge.
 const RETRY: Duration = Duration::from_millis(100);
+/// Attesa massima tra due richieste di un driver di input.
+const MAX_RETRY: Duration = Duration::from_secs(2);
 const NOW: Option<Duration> = Some(Duration::ZERO);
 
 /// Motivo per cui il servizio si interrompe. Il gestore lo riavvia.
@@ -34,6 +37,8 @@ pub(crate) enum Problem {
     Files,
     /// Uno schermo ha dimensioni che non si possono usare.
     Screen,
+    /// Le regole per clic, tasti e gesti non sono utilizzabili.
+    Interaction,
     Theme(#[expect(dead_code, reason = "compare nel registro")] ThemeError),
     Drawing(#[expect(dead_code, reason = "compare nel registro")] String),
 }
@@ -58,6 +63,7 @@ struct Server {
     programs: Programs,
     controls: Vec<Channel>,
     screens: Screens,
+    inputs: Inputs,
     painter: VelloEngine,
     /// Qualcosa può essere cambiato dall'ultima immagine.
     is_stale: bool,
@@ -65,12 +71,13 @@ struct Server {
     next_image: Duration,
     /// Quando chiedere di nuovo un driver.
     next_request: Option<Duration>,
+    request_delay: Duration,
 }
 
 /// Lavora finché il gestore non chiude il canale.
 pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
     let resources = manager.first_resources()?.ok_or(Problem::Resources)?;
-    let [driver, wallpapers, ..] = resources;
+    let [driver, inputs, wallpapers, _] = resources;
     let theme = theme()?;
     let mut server = Server {
         manager,
@@ -78,12 +85,14 @@ pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
         programs: Programs::default(),
         controls: Vec::new(),
         screens: Screens::new(Channel(wallpapers.ok_or(Problem::Resources)?), theme)?,
+        inputs: Inputs::new()?,
         painter: VelloEngine::new(true),
         is_stale: true,
         next_image: Duration::ZERO,
         next_request: None,
+        request_delay: RETRY,
     };
-    server.connect(driver)?;
+    server.connect(driver, inputs)?;
     server.draw()?;
     server.manager.announce()?;
     log!("Servizio grafico pronto");
@@ -92,12 +101,15 @@ pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
 }
 
 impl Server {
-    fn connect(&mut self, driver: Option<Handle>) -> Result<(), Problem> {
-        if let Some(driver) = driver {
+    /// Usa i driver appena consegnati, tranne quelli già in uso.
+    fn connect(&mut self, driver: Option<Handle>, inputs: Option<Handle>) -> Result<(), Problem> {
+        if let Some(driver) = driver
+            && !self.screens.has_driver()
+        {
             self.screens.connect(Channel(driver), &mut self.windows)?;
             self.is_stale = true;
         }
-        self.next_request = (!self.screens.has_driver()).then(|| nova_rt::now() + RETRY);
+        self.inputs.connect(inputs);
         Ok(())
     }
 
@@ -106,9 +118,11 @@ impl Server {
         let handles: Vec<&Handle> = [&self.manager.channel().0]
             .into_iter()
             .chain(self.screens.handles())
+            .chain(self.inputs.handles())
             .chain(self.controls.iter().map(|control| &control.0))
             .chain(self.programs.handles())
             .collect();
+        let first_input = 1 + self.screens.handles().count();
         let ready = match wait(&handles, self.timeout()) {
             Ok(ready) => Some(ready),
             Err(CallError::TimedOut) => None,
@@ -125,8 +139,14 @@ impl Server {
             }
         }
         if let Some(resources) = self.manager.take_resources() {
-            let [driver, ..]: Resources = resources;
-            self.connect(driver)?;
+            let [driver, inputs, ..]: Resources = resources;
+            self.connect(driver, inputs)?;
+        }
+        // Prima di tutto il resto: il puntatore deve seguire la mano.
+        let input = ready.and_then(|ready| ready.checked_sub(first_input));
+        if self.inputs.read(input, &mut self.windows) {
+            self.is_stale = true;
+            self.point()?;
         }
         // L'avviso di un cambiamento segue il canale del gestore, e chi lo attende lo consuma.
         if ready == Some(1) && self.screens.has_driver() {
@@ -136,6 +156,8 @@ impl Server {
         self.screens.check();
         self.answer_controls();
         self.is_stale |= self.programs.read(&mut self.windows);
+        // Un programma può averne cambiato la forma, o la finestra sotto può essere un'altra.
+        self.point()?;
         if self.is_stale && nova_rt::now() >= self.next_image {
             self.draw()?;
         }
@@ -147,11 +169,18 @@ impl Server {
     fn timeout(&self) -> Option<Duration> {
         let image = self.is_stale.then_some(self.next_image);
         let events = self.programs.is_blocked.then(|| nova_rt::now() + RETRY);
-        [image, events, self.next_request]
+        [image, events, self.next_request, self.inputs.next_turn()]
             .into_iter()
             .flatten()
             .min()
             .map(|end| end.saturating_sub(nova_rt::now()))
+    }
+
+    fn point(&mut self) -> Result<(), Problem> {
+        let cursor = self.inputs.cursor(&self.windows);
+        let position = self.windows.pointer_position();
+        self.is_stale |= self.screens.point(cursor, position, &mut self.painter)?;
+        Ok(())
     }
 
     /// Mostra lo stato attuale. Senza schermi i programmi attendono: nessuno vedrebbe ciò che disegnano.
@@ -174,14 +203,27 @@ impl Server {
         Ok(())
     }
 
-    /// Se il driver si è interrotto ne chiede un altro, finché non arriva.
+    /// Se manca un driver ne chiede un altro, finché non arriva. Senza schermo non si vede nulla, quindi si
+    /// riprova spesso; un dispositivo di input può non tornare più.
     fn request_driver(&mut self) {
         let now = nova_rt::now();
-        if self.screens.has_driver() {
+        let delay = if !self.screens.has_driver() {
+            RETRY
+        } else if self.inputs.is_incomplete() {
+            self.request_delay
+        } else {
             self.next_request = None;
-        } else if self.next_request.is_none_or(|next| now >= next) {
-            self.manager.ask_resources();
-            self.next_request = Some(now + RETRY);
+            self.request_delay = RETRY;
+            return;
+        };
+        match self.next_request {
+            None => self.next_request = Some(now + delay),
+            Some(next) if now >= next => {
+                self.manager.ask_resources();
+                self.request_delay = (2 * delay).min(MAX_RETRY);
+                self.next_request = Some(now + self.request_delay);
+            }
+            Some(_) => {}
         }
     }
 

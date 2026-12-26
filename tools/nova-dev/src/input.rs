@@ -20,30 +20,31 @@ const KEYS: &str = "a b c d e f g h i j k l m n o p q r s t u v w x y z 1 2 3 4 
     num_lock kp_divide kp_multiply kp_subtract kp_add kp_enter \
     kp_1 kp_2 kp_3 kp_4 kp_5 kp_6 kp_7 kp_8 kp_9 kp_0 kp_decimal less compose \
     ctrl shift alt meta_l ctrl_r shift_r alt_r meta_r";
-/// Tasti dopo i quali si attende: il dispositivo ne può conservare pochi.
-const BATCH: usize = 15;
+/// Tasti dopo i quali si attende. Ognuno occupa 4 dei 64 posti del dispositivo, e il driver segnala una
+/// possibile perdita se, in ritardo, ne trova occupati più di 48.
+const BATCH: usize = 7;
 /// Molti più di quanti un client lento possa leggere.
 const FLOOD: usize = 1000;
 /// Valore massimo di una posizione per QEMU.
-const MAXIMUM: u32 = 0x7fff;
+pub(crate) const MAXIMUM: u32 = 0x7fff;
 
-fn key(name: &str, is_pressed: bool) -> String {
+pub(crate) fn key(name: &str, is_pressed: bool) -> String {
     format!(
         r#"{{"type":"key","data":{{"down":{is_pressed},"key":{{"type":"qcode","data":"{name}"}}}}}}"#
     )
 }
 
-fn button(name: &str, is_pressed: bool) -> String {
+pub(crate) fn button(name: &str, is_pressed: bool) -> String {
     format!(r#"{{"type":"btn","data":{{"down":{is_pressed},"button":"{name}"}}}}"#)
 }
 
 /// Movimento (`rel`) o posizione (`abs`).
-fn axis(kind: &str, axis: &str, value: i64) -> String {
+pub(crate) fn axis(kind: &str, axis: &str, value: i64) -> String {
     format!(r#"{{"type":"{kind}","data":{{"axis":"{axis}","value":{value}}}}}"#)
 }
 
 /// Cambiamento di un dito. L'asse conta solo per il tipo `data`.
-fn touch(kind: &str, finger: u32, axis: &str, value: u32) -> String {
+pub(crate) fn touch(kind: &str, finger: u32, axis: &str, value: u32) -> String {
     let contact = if kind == "end" {
         -1
     } else {
@@ -55,10 +56,19 @@ fn touch(kind: &str, finger: u32, axis: &str, value: u32) -> String {
 }
 
 /// Invia cambiamenti che avvengono insieme.
-fn send(qmp: &mut Qmp, events: &[String]) -> Result<(), Error> {
+pub(crate) fn send(qmp: &mut Qmp, events: &[String]) -> Result<(), Error> {
     let events = events.join(",");
     qmp.ask(&format!(
         r#"{{"execute":"input-send-event","arguments":{{"events":[{events}]}}}}"#
+    ))?;
+    Ok(())
+}
+
+/// Come [`send`], prima di tutto ai dispositivi assegnati a uno schermo.
+pub(crate) fn send_to(qmp: &mut Qmp, screen: &str, events: &[String]) -> Result<(), Error> {
+    let events = events.join(",");
+    qmp.ask(&format!(
+        r#"{{"execute":"input-send-event","arguments":{{"device":"{screen}","events":[{events}]}}}}"#
     ))?;
     Ok(())
 }

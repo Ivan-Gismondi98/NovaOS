@@ -431,6 +431,22 @@ impl VelloEngine {
                     let line = Line::new(point(*from), point(*to));
                     self.context.stroke_path(&line.to_path(0.05));
                 }
+                Command::Polygon { points, color } => {
+                    let mut path = BezPath::new();
+                    for (index, point) in points.iter().enumerate() {
+                        let point = (f64::from(point.x * scale), f64::from(point.y * scale));
+                        if index == 0 {
+                            path.move_to(point);
+                        } else {
+                            path.line_to(point);
+                        }
+                    }
+                    if !points.is_empty() {
+                        path.close_path();
+                        self.context.set_paint(convert(*color));
+                        self.context.fill_path(&path);
+                    }
+                }
                 Command::Text {
                     text,
                     x,

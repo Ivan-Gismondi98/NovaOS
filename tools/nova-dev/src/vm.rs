@@ -1,6 +1,7 @@
 //! Avvio di QEMU con il firmware OVMF, da solo o con un'immagine di NOVA OS.
 
 use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -11,7 +12,8 @@ use crate::check::{Check, Function};
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Scenario};
 use crate::{
-    Error, disk, input, installed, network, qmp, screen, sound, std_library, volume, windows,
+    Error, disk, input, installed, interaction, linux, network, qmp, screen, sound, std_library,
+    volume, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -64,6 +66,7 @@ pub(crate) fn boot(
         Devices::Disks => disk::create(&work_dir.0)?,
         Devices::Volume | Devices::Volumes => volume::create(&work_dir.0, &[])?,
         Devices::Programs => volume::create(&work_dir.0, &std_library::programs()?)?,
+        Devices::Linux => volume::create(&work_dir.0, &linux::programs()?)?,
         Devices::Graphics => volume::create_graphics(&work_dir.0, &std_library::programs()?)?,
         Devices::System => volume::create_system(&work_dir.0, &std_library::programs()?)?,
         Devices::Identity => volume::create_identity(&work_dir.0, &std_library::programs()?)?,
@@ -74,8 +77,12 @@ pub(crate) fn boot(
         }
         Devices::Packages => volume::create_packages(&work_dir.0, &std_library::programs()?)?,
         Devices::Windows => {
-            volume::create_windows(&work_dir.0, &std_library::programs()?)?;
+            volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-finestre")?;
             windows::prepare(&work_dir.0)?;
+        }
+        Devices::Interaction => {
+            volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-interazione")?;
+            interaction::prepare(&work_dir.0)?;
         }
         Devices::Repository => {
             volume::create_repository(&work_dir.0, &std_library::programs()?)?;
@@ -96,6 +103,7 @@ pub(crate) fn boot(
         Devices::Screens => Some(screen::check),
         Devices::Inputs => Some(input::check),
         Devices::Windows => Some(windows::check),
+        Devices::Interaction => Some(interaction::check),
         Devices::Disks => Some(disk::slow_down),
         _ => None,
     };
@@ -124,6 +132,7 @@ pub(crate) fn boot(
         Devices::Volume => volume::check(&work_dir.0)?,
         Devices::Volumes => volume::check_managed(&work_dir.0)?,
         Devices::Programs => volume::check_programs(&work_dir.0)?,
+        Devices::Linux => volume::check_linux(&work_dir.0)?,
         Devices::Graphics => volume::check_graphics(&work_dir.0, &log.with_extension(""))?,
         Devices::System => volume::check_system(&work_dir.0)?,
         Devices::Identity => volume::check_identity(&work_dir.0)?,
@@ -333,7 +342,10 @@ fn qemu_args(
     args.push("-serial".into());
     args.push("chardev:serial0".into());
     let has_screens = image.is_some_and(|(_, scenario)| {
-        matches!(scenario.devices, Devices::Graphics | Devices::Windows)
+        matches!(
+            scenario.devices,
+            Devices::Graphics | Devices::Windows | Devices::Interaction
+        )
     });
     args.extend(["-m", if has_screens { "512" } else { "256" }].map(OsString::from));
     if let Some((image, scenario)) = image {
@@ -385,12 +397,14 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Volume
             | Devices::Volumes
             | Devices::Programs
+            | Devices::Linux
             | Devices::Graphics
             | Devices::System
             | Devices::Identity
             | Devices::Permissions
             | Devices::Packages
             | Devices::Windows
+            | Devices::Interaction
             | Devices::Applications
             | Devices::Repository
             | Devices::Slots(_)
@@ -452,12 +466,14 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Volume
         | Devices::Volumes
         | Devices::Programs
+        | Devices::Linux
         | Devices::Graphics
         | Devices::System
         | Devices::Identity
         | Devices::Permissions
         | Devices::Packages
         | Devices::Windows
+        | Devices::Interaction
         | Devices::Applications
         | Devices::Repository
         | Devices::Slots(_) => {
@@ -490,7 +506,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             }
         }
     }
-    if devices == Devices::Windows {
+    if matches!(devices, Devices::Windows | Devices::Interaction) {
         add("-device", port(9));
         add(
             "-device",
@@ -501,6 +517,24 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         );
         let control = option_value(&qmp::path(directory))?;
         add("-qmp", format!("unix:{control},server=on,wait=off"));
+    }
+    if devices == Devices::Interaction {
+        for (index, kind) in (10..).zip(["keyboard", "mouse", "multitouch"]) {
+            add("-device", port(index));
+            let mut device = format!("virtio-{kind}-pci,{isolated},bus=port{index}");
+            if kind == "mouse" {
+                // Anche lo schermo tattile accetta i pulsanti, e altrimenti li riceve l'ultimo pronto.
+                write!(device, ",display={}", screen::CARD)?;
+            }
+            add("-device", device);
+        }
+        let trace = option_value(&screen::trace(directory))?;
+        add(
+            "-trace",
+            format!("enable=virtio_gpu_update_cursor,file={trace}"),
+        );
+        let path = option_value(&screen::path(directory, 0))?;
+        add("-vnc", format!("unix:{path},display={}", screen::CARD));
     }
     if matches!(
         devices,

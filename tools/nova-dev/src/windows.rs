@@ -9,10 +9,10 @@ use std::{fs, thread};
 
 use crate::check::{POLL_INTERVAL, wait_for};
 use crate::qmp::{self, Qmp};
-use crate::screen::{Size, compare, save, screenshot};
+use crate::screen::{Screenshot, Size, compare, save, screenshot};
 use crate::{Error, volume};
 
-const SCREEN: Size = (1280, 800);
+pub(crate) const SCREEN: Size = (1280, 800);
 /// Messaggi e immagini attese.
 const STEPS: [(&str, &str); 6] = [
     ("Due finestre mostrate", "due"),
@@ -23,10 +23,24 @@ const STEPS: [(&str, &str); 6] = [
     ("Finestre chiuse", "vuoto"),
 ];
 
+/// Immagine attesa, disegnata su Linux.
+pub(crate) struct Expected(Vec<u8>);
+
+impl Expected {
+    pub(crate) fn read(directory: &Path, name: &str) -> Result<Self, Error> {
+        Ok(Self(fs::read(directory.join(format!("{name}.bgrx")))?))
+    }
+
+    pub(crate) fn compare(&self, found: &Screenshot) -> Result<(), Error> {
+        let pixels = self.0.as_chunks().0;
+        compare(found, SCREEN, &|x, y| pixels[(y * SCREEN.0 + x) as usize])
+    }
+}
+
 /// Disegna le immagini attese, prima che la macchina virtuale parta.
 pub(crate) fn prepare(directory: &Path) -> Result<(), Error> {
     let path = directory.to_str().ok_or("percorso temporaneo non valido")?;
-    volume::reference_windows(&["run", "--", path])
+    volume::reference_windows("schermate", &["run", "--", path])
 }
 
 pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
@@ -37,12 +51,10 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
             Some(qmp) => qmp,
             None => qmp.insert(Qmp::connect(&qmp::path(directory))?),
         };
-        let expected = fs::read(directory.join(format!("{name}.bgrx")))?;
-        let pixels = expected.as_chunks().0;
-        let expected = |x: u32, y: u32| pixels[(y * SCREEN.0 + x) as usize];
+        let expected = Expected::read(directory, name)?;
         loop {
             let found = screenshot(qmp, directory, 0)?;
-            let Err(error) = compare(&found, SCREEN, &expected) else {
+            let Err(error) = expected.compare(&found) else {
                 save(
                     &found,
                     &log.with_file_name(format!("nova-finestre-{name}.ppm")),

@@ -1,6 +1,6 @@
 [package]
 name = "nova-windows-test"
-description = "Prova delle finestre: programmi corretti, interrotti e scorretti"
+description = "Prova delle finestre: programmi corretti, interrotti e scorretti, e azioni dell'utente"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,12 @@ publish.workspace = true
 
 [[bin]]
 name = "nova-windows-test"
+test = false
+bench = false
+
+[[bin]]
+name = "nova-interaction-test"
+path = "src/interaction.rs"
 test = false
 bench = false
 
