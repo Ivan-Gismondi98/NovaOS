@@ -54,7 +54,7 @@ La descrizione indica:
 
 Prima dell'integrazione:
 
-- `cargo nova check` e la CI passano, senza disattivare test;
+- `cargo nova check` e gli scenari passano in locale, senza disattivare test. I controlli di GitHub partono solo a mano;
 - documentazione, registro e inventario delle licenze sono aggiornati;
 - il responsabile del progetto ha approvato la modifica.
 

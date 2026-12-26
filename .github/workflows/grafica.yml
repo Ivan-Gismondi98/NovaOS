@@ -1,20 +1,10 @@
 # Il workspace di `graphics/` è separato da quello del kernel, quindi ha i propri controlli.
 name: Grafica
 
+# Solo a mano: in un repository privato ogni esecuzione consuma una quota mensile. I controlli si eseguono in
+# locale, vedere docs/development/build-e-test.md.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    paths:
-      - graphics/**
-      - display/**
-      - drivers/nova-input/**
-      - kernel/nova-boot-screen/assets/**
-      - docs/design/**
-      - scripts/design/**
-      - LICENSES/prototipo-grafico.md
-      - rust-toolchain.toml
-      - .github/workflows/grafica.yml
+  workflow_dispatch:
 
 permissions:
   contents: read

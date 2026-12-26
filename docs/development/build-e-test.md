@@ -232,7 +232,14 @@ Le stesse opzioni valgono per `cargo nova run` e `cargo nova scenarios`. In alte
 
 ## CI
 
-Il workflow `.github/workflows/ci.yml` si esegue su Ubuntu 24.04 a ogni pull request e a ogni modifica di `main`, con due lavori:
+Il repository è privato e ogni esecuzione su GitHub consuma una quota mensile. Per questo i controlli si eseguono **in locale**, prima di ogni unione, sul contenuto esatto da unire:
+
+- `cargo nova check` e `cargo nova scenarios --timeout 120`;
+- se cambia la grafica, anche i passaggi di `.github/workflows/grafica.yml`, dalla cartella `graphics/`.
+
+I risultati si riportano nella pull request.
+
+I workflow partono soltanto a mano, dalla pagina **Actions** del repository. `.github/workflows/ci.yml` usa Ubuntu 24.04 e ha due lavori:
 
 - formattazione, clippy e test, con un sostituto di QEMU;
 - avvio reale di tutti gli scenari con `cargo nova scenarios --timeout 120`, perché queste macchine a volte sono molto più lente, seguito dalla controprova con un'immagine vuota, che deve fallire.
