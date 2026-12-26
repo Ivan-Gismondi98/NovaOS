@@ -27,6 +27,8 @@ pub enum Request<'a> {
     /// Usa le preferenze di un utente, o quelle iniziali per un ospite, che non può salvarle.
     OpenSession(Option<u32>),
     CloseSession(u32),
+    /// Chiede se un suono è in corso, per attenderne la fine prima dello spegnimento.
+    IsPlaying,
 
     // Sessione.
     /// Chiede un canale per un'applicazione.
@@ -91,6 +93,7 @@ pub enum Reply<'a> {
     Shared,
     /// Numero della sessione. Handle: come [`Self::Shared`].
     Session(u32),
+    Playing(bool),
     Status {
         profile: Profile,
         volume: Volume,
@@ -194,6 +197,7 @@ impl<'a> Request<'a> {
             Self::Replace { id, length } => put(11, &length.to_le_bytes(), id),
             Self::Restore(id) => put(12, &[], id),
             Self::Reset => put(13, &[], ""),
+            Self::IsPlaying => put(14, &[], ""),
         }
     }
 
@@ -223,6 +227,7 @@ impl<'a> Request<'a> {
             }
             (12, data) => Self::Restore(id(data)?),
             (13, []) => Self::Reset,
+            (14, []) => Self::IsPlaying,
             _ => return None,
         })
     }
@@ -250,6 +255,7 @@ impl<'a> Reply<'a> {
                 is_replaced,
             } => put(6, &[is_enabled.into(), is_replaced.into()], id),
             Self::Refused(refusal) => put(7, &[refusal as u8], ""),
+            Self::Playing(is_playing) => put(8, &[is_playing.into()], ""),
         }
     }
 
@@ -270,6 +276,7 @@ impl<'a> Reply<'a> {
                 is_replaced: flag(*is_replaced)?,
             },
             (7, &[code]) => Self::Refused(get(&REFUSALS, code)?),
+            (8, &[is_playing]) => Self::Playing(flag(is_playing)?),
             _ => return None,
         })
     }
@@ -307,6 +314,7 @@ mod tests {
             },
             Request::Restore(id),
             Request::Reset,
+            Request::IsPlaying,
         ]);
         requests
     }
@@ -322,6 +330,7 @@ mod tests {
             Reply::Done,
             Reply::Shared,
             Reply::Session(3),
+            Reply::Playing(true),
             Reply::Sound {
                 id,
                 is_enabled: false,
@@ -384,7 +393,8 @@ mod tests {
             (8, b"\x02rete.persa"),
             (9, b"12345"),
             (11, b"123"),
-            (14, b""),
+            (14, b"a"),
+            (15, b""),
         ] {
             assert_eq!(Request::decode(kind, data), None, "{kind}");
         }
@@ -396,7 +406,8 @@ mod tests {
             (5, &[5, 0, 0]),
             (6, &[0]),
             (7, &[5]),
-            (8, &[]),
+            (8, &[2]),
+            (9, &[]),
         ] {
             assert_eq!(Reply::decode(kind, data), None, "{kind}");
         }

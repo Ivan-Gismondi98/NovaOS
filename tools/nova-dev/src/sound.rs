@@ -26,6 +26,8 @@ const MUTED: u32 = 200;
 /// Brano spostato a destra e con i toni cambiati, con i suoi periodi.
 const ALTERED: (u32, u32) = (201, 40);
 
+const START_SOUND: &str = "boot/NOVA_Awakening.wav";
+const GOODBYE_SOUND: &str = "shutdown/NOVA_Farewell.wav";
 const SYSTEM_SOUND: &str = "system/network/NOVA_Network_Lost.wav";
 
 /// Campioni del suono scelto dall'utente, scritti anche in userland/nova-permissions-test, `sounds.rs`.
@@ -93,17 +95,26 @@ fn read_played(directory: &Path) -> Result<Vec<Frame>, Error> {
     Ok(frames.map(frame).collect())
 }
 
-/// Come [`check`], per i suoni di sistema chiesti da userland/nova-permissions-test, `sounds.rs`: uno deve
-/// uscire identico al suo file, poi quello scelto dall'utente a volume 50, cioè un ottavo.
+/// Come [`check`], per i suoni di sistema chiesti da userland/nova-permissions-test, `sounds.rs`, e
+/// per quelli di avvio e spegnimento: uno deve uscire identico al suo file, poi quello scelto dall'utente a volume 50, cioè un ottavo.
 pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
     let assets = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join(SOUNDS);
-    let file = fs::read(assets.join(SYSTEM_SOUND))?;
-    let wave = Wave::parse(&file).map_err(|error| format!("{SYSTEM_SOUND}: {error:?}"))?;
-    let expected: Vec<Frame> = wave.periods().flatten().collect();
+    let read = |path: &str| -> Result<Vec<Frame>, Error> {
+        let file = fs::read(assets.join(path))?;
+        let wave = Wave::parse(&file).map_err(|error| format!("{path}: {error:?}"))?;
+        Ok(wave.periods().flatten().collect())
+    };
     let played = read_played(directory)?;
-    let range = find(&played, &expected)
+    let start = find(&played, &read(START_SOUND)?)
+        .map_err(|found| format!("suono di avvio non riprodotto per intero: {found}"))?;
+    // All'inizio può coprirlo in parte quello dell'uscita, ma si deve sentire fino in fondo.
+    let goodbye = read(GOODBYE_SOUND)?;
+    let goodbye = &goodbye[goodbye.len() / 2..];
+    let played = &played[start.end..];
+    find(played, goodbye).map_err(|found| format!("suono di spegnimento interrotto: {found}"))?;
+    let range = find(played, &read(SYSTEM_SOUND)?)
         .map_err(|found| format!("suono di sistema non riprodotto per intero: {found}"))?;
     let custom: Vec<Frame> = (0..CUSTOM_FRAMES)
         .map(|index| (index * 97) as i16 | 1)

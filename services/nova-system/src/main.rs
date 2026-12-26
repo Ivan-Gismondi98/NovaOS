@@ -23,6 +23,7 @@ mod homes;
 mod programs;
 mod services;
 mod session;
+mod signals;
 mod slots;
 mod volumes;
 
@@ -47,7 +48,7 @@ use nova_system_sounds_client::Request as Sound;
 use nova_volumes::Refusal;
 
 use devices::Devices;
-use services::Services;
+use services::{Services, SoundAnswer};
 use session::{Launch, Session};
 use slots::{Disk, Slots};
 use volumes::Volumes;
@@ -179,7 +180,7 @@ extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
         Err(problem) => panic!("risorse non ricevute: {problem:?}"),
     };
     let mut failures = Failures::default();
-    let mut action = "sistema-avviato";
+    let mut action = STARTED;
     loop {
         let started = nova_rt::now();
         let mut is_trial = false;
@@ -209,6 +210,9 @@ extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
         let _ = nova_rt::sleep(delay);
     }
 }
+
+/// Operazione da registrare al primo avvio.
+const STARTED: &str = "sistema-avviato";
 
 /// Che cosa fare dopo aver chiuso tutto.
 enum End {
@@ -259,6 +263,11 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
         base,
         services,
     };
+    system.services.signals.send(if action == STARTED {
+        signals::STARTED
+    } else {
+        signals::FAILED
+    });
     diagnostics::save(&system.base, &mut system.services, resources.pages * PAGE);
     log!("Sistema avviato");
     if *is_trial {
@@ -292,6 +301,7 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
         // Con un programma di accesso una sessione interrotta riguarda solo il suo utente.
     };
     system.services.finish(&system.base)?;
+    system.services.say_goodbye(&system.base)?;
     Ok(end)
 }
 
@@ -487,8 +497,10 @@ impl System {
             Role::Guest => None,
             Role::Standard | Role::Administrator => Some(user.id),
         });
-        let sounds = self.services.ask_sounds(&self.base, &sound)?;
-        let (sounds_id, sounds) = sounds.unzip();
+        let (sounds_id, sounds) = match self.services.ask_sounds(&self.base, &sound)? {
+            SoundAnswer::Session(id, sounds) => (Some(id), Some(sounds)),
+            _ => (None, None),
+        };
         let launch = Launch {
             name: session::SESSION,
             pages: self.pages,
@@ -511,10 +523,14 @@ impl System {
         let door = has_display.then_some(door);
         let audit = &mut self.services.audit;
         audit.record("sessione-avviata", &user.name, Outcome::Success);
+        self.services.signals.send(signals::LOGGED_IN);
         let outcome = self.attend(program, door)?;
         let result = services::result(Some(outcome));
         let audit = &mut self.services.audit;
         audit.record("sessione-terminata", &user.name, result);
+        self.services.signals.send(signals::LOGGED_OUT);
+        // Parte con le preferenze della sessione.
+        self.services.check(&self.base)?;
         if let Some(id) = sounds_id {
             let close = Sound::CloseSession(id);
             self.services.ask_sounds(&self.base, &close)?;

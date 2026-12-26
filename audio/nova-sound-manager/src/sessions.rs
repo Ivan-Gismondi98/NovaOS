@@ -20,24 +20,38 @@ pub(crate) struct Sessions {
     files: Files,
     open: Vec<Session>,
     last: u32,
-    /// Valgono finché nessuno è entrato.
+    /// Valgono mentre nessuno è entrato: quelle dell'ultimo utente, ospiti esclusi.
+    last_user: Option<(u32, Preferences)>,
     initial: Preferences,
 }
 
 impl Sessions {
-    pub(crate) fn new(files: Files) -> Self {
-        Self {
+    pub(crate) fn new(mut files: Files) -> Result<Self, Error> {
+        let last_user = match files.last_user()? {
+            Some(user) => Some((user, files.load(user)?)),
+            None => None,
+        };
+        Ok(Self {
             files,
             open: Vec::new(),
             last: 0,
+            last_user,
             initial: Preferences::default(),
-        }
+        })
     }
 
     /// Restituisce il numero della sessione, mai riutilizzato.
     pub(crate) fn open(&mut self, user: Option<u32>) -> Result<u32, Error> {
         let preferences = match user {
-            Some(user) => self.files.load(user)?,
+            Some(user) => {
+                match self.files.save_last_user(user) {
+                    Err(problem @ Error::Refused(_)) => {
+                        log!("Ultimo utente non salvato: {problem:?}");
+                    }
+                    result => result?,
+                }
+                self.files.load(user)?
+            }
             None => Preferences::default(),
         };
         self.last += 1;
@@ -51,15 +65,28 @@ impl Sessions {
 
     /// Falso se la sessione non esiste.
     pub(crate) fn close(&mut self, id: u32) -> bool {
-        let count = self.open.len();
-        self.open.retain(|session| session.id != id);
-        self.open.len() < count
+        let Some(index) = self.open.iter().position(|session| session.id == id) else {
+            return false;
+        };
+        let session = self.open.remove(index);
+        if let Some(user) = session.user {
+            self.last_user = Some((user, session.preferences));
+        }
+        true
     }
 
     /// Preferenze di chi usa il computer: valgono anche per gli eventi del sistema.
     pub(crate) fn current(&self) -> &Preferences {
-        let session = self.open.last();
-        session.map_or(&self.initial, |session| &session.preferences)
+        self.active().1
+    }
+
+    /// Utente e preferenze che valgono ora.
+    fn active(&self) -> (Option<u32>, &Preferences) {
+        match (self.open.last(), &self.last_user) {
+            (Some(session), _) => (session.user, &session.preferences),
+            (None, Some((user, preferences))) => (Some(*user), preferences),
+            (None, None) => (None, &self.initial),
+        }
     }
 
     pub(crate) fn preferences(&self, id: u32) -> Option<&Preferences> {
@@ -70,11 +97,8 @@ impl Sessions {
     /// File scelto dall'utente per un suono. `None` se vale quello originale, anche perché l'altro non si
     /// può leggere.
     pub(crate) fn replacement(&mut self, sound: &Sound<'_>) -> Option<Vec<u8>> {
-        let session = self.open.last()?;
-        let user = session.user?;
-        if !session.preferences.is_replaced(sound) {
-            return None;
-        }
+        let (user, preferences) = self.active();
+        let user = user.filter(|_| preferences.is_replaced(sound))?;
         match self.files.sound(user, sound.id) {
             Ok(Some(file)) => Some(file),
             problem => {

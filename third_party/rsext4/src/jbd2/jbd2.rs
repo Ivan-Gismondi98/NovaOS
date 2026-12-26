@@ -1004,6 +1004,19 @@ impl JBD2DEVSYSTEM {
         }
         self.sequence = transaction.sequence.wrapping_add(1);
 
+        // A checkpoint writes only the latest version of a block, and reads see
+        // only that one: older images would just occupy memory until the log
+        // is full. The log itself still contains them.
+        let updated = transaction.updates.iter().map(|update| update.0);
+        let superseded: BTreeSet<_> = updated
+            .chain(transaction.revoked_blocks.iter().copied())
+            .collect();
+        for earlier in &mut self.checkpoint_transactions {
+            earlier
+                .updates
+                .retain(|update| !superseded.contains(&update.0));
+        }
+
         self.checkpoint_transactions
             .push(Jbd2CheckpointTransaction {
                 sequence: transaction.sequence,
