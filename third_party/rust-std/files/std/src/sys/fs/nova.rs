@@ -4,6 +4,7 @@
 //! consultare il disco: `..` toglie l'ultimo nome.
 
 use nova_program::files::{Access, Info, Kind, Options, Position, entries};
+use nova_rt::ipc::Handle;
 
 use crate::ffi::OsString;
 use crate::fs::TryLockError;
@@ -54,6 +55,14 @@ fn find(path: &Path) -> io::Result<(&'static Arc<Folder>, &[u8])> {
         io::ErrorKind::PermissionDenied,
         "path is outside the folders granted to this program",
     ))
+}
+
+/// Canale per una cartella accessibile, da concedere a un altro programma.
+pub(crate) fn share(path: &Path, access: Access) -> io::Result<Handle> {
+    let path = absolute(path)?;
+    let (folder, inner) = find(&path)?;
+    let mut files = folder.files.lock().unwrap();
+    files.share(access, inner).map(|channel| channel.0).map_err(file_error)
 }
 
 /// Nomi che portano da `path` alle cartelle concesse. Le cartelle intermedie, come `/`, non esistono

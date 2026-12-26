@@ -1,0 +1,89 @@
+# Permessi delle applicazioni
+
+Un'applicazione riceve soltanto ciò che l'utente le ha concesso. Decide il servizio `permessi`, con regole fisse: la stessa domanda ha sempre la stessa risposta. Un'AI potrà spiegare o suggerire, non concedere. Le scelte e i motivi sono nella [decisione 0030](../decisions/0030-permessi.md).
+
+| Parte | Compito |
+|---|---|
+| `services/nova-permissions` | Regole, scelte degli utenti e protocollo; si prova su Linux |
+| `services/nova-permission-engine` | Il servizio, unico ad avere la cartella `permessi` |
+| `services/nova-permissions-client` | Accesso al servizio per la sessione |
+| `userland/nova-launcher` | Legge un'applicazione e la avvia isolata |
+
+## Dalla dichiarazione all'avvio
+
+```text
+manifesto ── risorse richieste ──> permessi ── concesse, da chiedere, negate
+                                      ^                    │
+                    scelta dell'utente┘                    v
+                                              avvio con le sole risorse concesse
+```
+
+1. La sessione legge il manifesto e chiede che cosa è concesso.
+2. Se manca una scelta, la chiede all'utente e la registra.
+3. Avvia l'applicazione consegnandole solo le risorse concesse.
+
+**Una risorsa non concessa non è vietata da un controllo: l'applicazione non ne ha l'handle, quindi non la raggiunge in alcun modo.** Non riceve nemmeno canali verso i servizi, variabili o altre cartelle della sessione.
+
+## Applicazione sul disco
+
+Una cartella con il nome dell'applicazione, che contiene `programma` e `applicazione.txt`:
+
+```text
+permesso = documenti: Aprire i tuoi file
+permesso = rete: Controllare gli aggiornamenti
+```
+
+Il motivo è obbligatorio, perché l'utente lo leggerà. Il manifesto non può indicare il profilo e non concede nulla.
+
+L'applicazione vede `/dati`, una cartella soltanto sua per ogni utente, e `/documenti` se concessi, anche in sola lettura.
+
+## Profili
+
+Il profilo dipende da dove si trova l'applicazione, non da ciò che dichiara.
+
+| Profilo | Per chi |
+|---|---|
+| Sistema | Parti di NOVA OS |
+| Standard | Applicazioni installate in `/programmi/applicazioni`, che gli utenti non possono modificare |
+| Ristretto | Tutte le altre, per esempio quelle scaricate |
+
+| Risorsa | Sistema | Standard | Ristretto |
+|---|---|---|---|
+| `notifiche`, `gpu` | Automatica | Automatica | Da chiedere |
+| `rete` | Automatica | Da chiedere | Da chiedere |
+| `dischi-esterni` | Automatica | Da chiedere | A ogni sessione |
+| `dispositivi-usb` | Automatica | A ogni sessione | Mai |
+| `secondo-piano` | Automatica | Da chiedere | Mai |
+| `documenti`, `modifica-documenti`, `microfono`, `fotocamera`, `appunti`, `posizione` | Da chiedere | Da chiedere | A ogni sessione |
+| `schermo` | A ogni sessione | A ogni sessione | A ogni sessione |
+| `credenziali` | A ogni sessione | A ogni sessione | Mai |
+
+Una risorsa automatica va comunque dichiarata, e l'utente la può negare.
+
+## Scelte
+
+- Valgono per un utente, un profilo, un'applicazione e una risorsa. Un'applicazione scaricata non eredita ciò che è stato concesso a una installata con lo stesso nome.
+- Durano per la sessione oppure per sempre, dove la regola lo permette. Un rifiuto si può sempre rendere permanente. L'ospite sceglie solo per la sessione.
+- L'utente può vederle e ritirarle. Il ritiro vale dall'avvio successivo.
+- Ogni scelta finisce nel [registro delle operazioni](registro-delle-operazioni.md), per esempio `consenti-documenti editor riuscita`.
+
+Quelle permanenti sono in `permessi/scelte.txt`, 512 al massimo per utente. Un file alterato viene messo da parte e si riparte senza scelte: le domande si ripetono, ma nessuno ottiene qualcosa in più.
+
+## Prove
+
+Su Linux: ogni risorsa ha una sola risposta, un profilo più isolato non è mai più permissivo, utenti e applicazioni separati, limiti, file e messaggi alterati, manifesti errati.
+
+In QEMU:
+
+- scenario `permessi`: un'applicazione viene avviata sei volte, senza documenti, in sola lettura e con il diritto di modificarli, e ogni volta tenta anche ciò che non le spetta. La seconda sessione ritrova solo le scelte permanenti. Linux controlla documenti, scelte e registro;
+- scenario `sistema`: un file delle scelte alterato viene messo da parte.
+
+## Limiti attuali
+
+- **Oggi si applicano solo i permessi sui documenti.** Rete, microfono, schermo e le altre risorse non esistono ancora: ognuna rispetterà la risposta quando arriverà.
+- La finestra per chiedere all'utente arriverà con l'interfaccia grafica.
+- Le applicazioni non sono firmate: il profilo dipende dalla cartella.
+- La sessione è fidata: i programmi che avvia senza `nova-launcher` ricevono le sue cartelle.
+- Un permesso ritirato non si toglie a un'applicazione già avviata.
+- I documenti sono una sola cartella: manca la scelta del singolo file.
+- Un amministratore non può ancora imporre regole a tutti gli utenti.

@@ -1,0 +1,206 @@
+//! Due sessioni dello stesso utente: la seconda ritrova solo le scelte permanenti.
+
+use std::fs;
+use std::os::nova::take_service;
+use std::path::Path;
+use std::time::Duration;
+
+use nova_identity_client::{Identity, Refusal as LoginRefusal, Reply as Login, Request as Ask};
+use nova_launcher::{Application, MANIFEST, PROGRAM};
+use nova_permissions_client::{
+    Error, Evaluation, Permissions, Profile, Refusal, Reply, Request, Resource, Resources,
+};
+use nova_rt::ipc::{Channel, Handle, Message};
+use nova_supervision::system::{OPEN_SESSION, PROTOCOL, SERVICE};
+
+use crate::application::{CHANGED, LETTER};
+
+const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
+const NAME: &str = "mario";
+const FIRST: &str = "cavallo batteria graffetta";
+const SECOND: &str = "pioggia sul tetto";
+const HOME: &str = "/dati";
+/// Applicazione non installata, con lo stesso nome di quella installata.
+const EXTERNAL: &str = "/dati/scaricati/editor";
+
+fn service(name: &str) -> Channel {
+    let handle = take_service(name).and_then(Handle::from_raw);
+    Channel(handle.unwrap_or_else(|| panic!("servizio {name} assente")))
+}
+
+/// Crea l'utente, poi accede finché la sessione non cambia la password.
+pub(crate) fn log_in() {
+    let identity = Identity(service("identita"));
+    let request = match identity.ask(&Ask::Status, TIMEOUT) {
+        Ok((Login::Answer(false), _)) => Ask::SetUp {
+            name: NAME,
+            password: FIRST,
+        },
+        _ => Ask::LogIn {
+            name: NAME,
+            password: FIRST,
+        },
+    };
+    let ticket = match identity.ask(&request, TIMEOUT) {
+        Ok((Login::Ticket(ticket), _)) => ticket,
+        Err(nova_identity_client::Error::Refused(LoginRefusal::Wrong)) => {
+            println!("Permessi provati");
+            return;
+        }
+        other => panic!("risposta inattesa: {other:?}"),
+    };
+    let mut message = Message {
+        protocol: PROTOCOL,
+        kind: OPEN_SESSION,
+        data: &ticket.0,
+        ..Message::default()
+    };
+    service(SERVICE).send(&mut message, TIMEOUT).unwrap();
+}
+
+fn set(resources: &[Resource]) -> Resources {
+    resources.iter().copied().collect()
+}
+
+struct Session(Permissions);
+
+impl Session {
+    #[track_caller]
+    fn evaluate(&self, application: &Application) -> Evaluation {
+        let declared = application.manifest.declared();
+        let result = self.0.evaluate(application.identity(), declared, TIMEOUT);
+        result.unwrap_or_else(|error| panic!("{error:?}"))
+    }
+
+    fn choose(
+        &self,
+        application: &Application,
+        resource: Resource,
+        is_allowed: bool,
+        is_permanent: bool,
+    ) -> Result<(), Error> {
+        let request = Request::Choose {
+            application: application.identity(),
+            resource,
+            is_allowed,
+            is_permanent,
+        };
+        self.0.perform(&request, TIMEOUT)
+    }
+
+    /// Avvia l'applicazione con ciò che risulta concesso.
+    #[track_caller]
+    fn launch(&self, application: &Application, documents: &str) {
+        let allowed = self.evaluate(application).allowed;
+        let mut command = nova_launcher::command(application, Path::new(HOME), allowed).unwrap();
+        let status = command.args(["applicazione", documents]).status().unwrap();
+        assert!(status.success(), "applicazione interrotta: {status}");
+    }
+}
+
+pub(crate) fn run() {
+    let identity = Identity(service("identita"));
+    let session = Session(Permissions(service("permessi")));
+    let error = session.0.ask(&Request::CloseSession(1), TIMEOUT);
+    assert_eq!(error.unwrap_err(), Error::Refused(Refusal::Denied));
+
+    let editor = Application::installed("editor").unwrap();
+    assert_eq!(editor.profile, Profile::Standard);
+    if fs::exists("/dati/documenti").unwrap() {
+        second(&session, &editor);
+        let request = Ask::ChangePassword {
+            old: FIRST,
+            new: SECOND,
+        };
+        identity.perform(&request, TIMEOUT).unwrap();
+        println!("Seconda sessione provata");
+    } else {
+        first(&session, &editor);
+        println!("Prima sessione provata");
+    }
+}
+
+fn first(session: &Session, editor: &Application) {
+    let letter = Path::new(HOME).join(LETTER.trim_start_matches('/'));
+    fs::create_dir(letter.parent().unwrap()).unwrap();
+    fs::write(&letter, "scritta dall'utente\n").unwrap();
+
+    // Nulla è concesso prima di una scelta, tranne ciò che la regola dà a tutti.
+    let asked = set(&[
+        Resource::Documents,
+        Resource::DocumentChanges,
+        Resource::Screen,
+    ]);
+    let evaluation = session.evaluate(editor);
+    assert_eq!(evaluation.allowed, set(&[Resource::Notifications]));
+    assert_eq!(evaluation.ask, asked);
+    assert_eq!(evaluation.session_only, set(&[Resource::Screen]));
+    session.launch(editor, "nulla");
+
+    session
+        .choose(editor, Resource::Documents, true, true)
+        .unwrap();
+    session.launch(editor, "lettura");
+    assert_eq!(fs::read(&letter).unwrap(), b"scritta dall'utente\n");
+    session
+        .choose(editor, Resource::DocumentChanges, true, false)
+        .unwrap();
+    session.launch(editor, "modifica");
+    assert_eq!(fs::read(&letter).unwrap(), CHANGED.as_bytes());
+    assert_eq!(
+        session.choose(editor, Resource::Screen, true, true),
+        Err(Error::Refused(Refusal::SessionOnly))
+    );
+    session
+        .choose(editor, Resource::Screen, false, true)
+        .unwrap();
+
+    // Un'applicazione scaricata non eredita nulla da quella installata con lo stesso nome.
+    let directory = Path::new(EXTERNAL);
+    fs::create_dir_all(directory).unwrap();
+    fs::copy(
+        "/programmi/applicazioni/editor/programma",
+        directory.join(PROGRAM),
+    )
+    .unwrap();
+    let manifest = "permesso = documenti: Aprire i tuoi file\n\
+                    permesso = credenziali: Accedere al posto tuo\n";
+    fs::write(directory.join(MANIFEST), manifest).unwrap();
+    let external = Application::external(directory).unwrap();
+    let evaluation = session.evaluate(&external);
+    assert_eq!(evaluation.ask, set(&[Resource::Documents]));
+    assert_eq!(evaluation.denied, set(&[Resource::Credentials]));
+    assert!(evaluation.allowed.is_empty());
+    assert_eq!(
+        session.choose(&external, Resource::Credentials, true, false),
+        Err(Error::Refused(Refusal::Forbidden))
+    );
+    session.launch(&external, "nulla");
+}
+
+fn second(session: &Session, editor: &Application) {
+    let evaluation = session.evaluate(editor);
+    let allowed = set(&[Resource::Documents, Resource::Notifications]);
+    assert_eq!(evaluation.allowed, allowed);
+    assert_eq!(evaluation.ask, set(&[Resource::DocumentChanges]));
+    assert_eq!(evaluation.denied, set(&[Resource::Screen]));
+    session.launch(editor, "lettura");
+
+    // L'utente vede le proprie scelte e può ritirarle.
+    let mut choices = Vec::new();
+    for index in 0.. {
+        match session.0.ask(&Request::GetChoice(index), TIMEOUT) {
+            Ok((Reply::Choice(saved), _)) => {
+                assert!(saved.is_permanent);
+                choices.push((saved.choice.resource, saved.choice.is_allowed));
+            }
+            Err(Error::Refused(Refusal::NotFound)) => break,
+            other => panic!("risposta inattesa: {other:?}"),
+        }
+    }
+    let expected = [(Resource::Documents, true), (Resource::Screen, false)];
+    assert_eq!(choices, expected);
+    let forget = Request::Forget(editor.identity(), Resource::Documents);
+    session.0.perform(&forget, TIMEOUT).unwrap();
+    session.launch(editor, "nulla");
+}

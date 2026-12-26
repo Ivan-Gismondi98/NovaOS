@@ -92,7 +92,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "std" => check_files(info, Behavior::UsePrograms),
         "volumi" => check_volumes(info),
         "sistema" => check_system(info),
-        "identita" => check_identity(info),
+        "identita" | "permessi" => check_sessions(info),
         "iommu" => {
             check_boundary(info);
             check_devices(info);
@@ -1261,8 +1261,8 @@ fn check_system(info: &BootInfo<'_>) {
     expect_no_objects();
 }
 
-/// Il sistema completo gestisce le sessioni di più utenti, poi si chiude da solo.
-fn check_identity(info: &BootInfo<'_>) {
+/// Il sistema completo gestisce più sessioni, poi si chiude da solo.
+fn check_sessions(info: &BootInfo<'_>) {
     let Some(system) = system::start(info) else {
         panic!("programma iniziale assente");
     };

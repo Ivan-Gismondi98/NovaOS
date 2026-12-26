@@ -338,6 +338,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-launcher"
+version = "0.0.0"
+dependencies = [
+ "nova-permissions",
+]
+
+[[package]]
 name = "nova-memory"
 version = "0.0.0"
 
@@ -348,6 +355,43 @@ version = "0.0.0"
 [[package]]
 name = "nova-pci"
 version = "0.0.0"
+
+[[package]]
+name = "nova-permission-engine"
+version = "0.0.0"
+dependencies = [
+ "nova-audit-log",
+ "nova-permissions",
+ "nova-program",
+ "nova-rt",
+ "nova-service",
+]
+
+[[package]]
+name = "nova-permissions"
+version = "0.0.0"
+dependencies = [
+ "nova-supervision",
+]
+
+[[package]]
+name = "nova-permissions-client"
+version = "0.0.0"
+dependencies = [
+ "nova-permissions",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-permissions-test"
+version = "0.0.0"
+dependencies = [
+ "nova-identity-client",
+ "nova-launcher",
+ "nova-permissions-client",
+ "nova-rt",
+ "nova-supervision",
+]
 
 [[package]]
 name = "nova-program"
@@ -453,6 +497,7 @@ dependencies = [
  "nova-identity-client",
  "nova-identity-protocol",
  "nova-partition",
+ "nova-permissions-client",
  "nova-program",
  "nova-rt",
  "nova-service-declaration",

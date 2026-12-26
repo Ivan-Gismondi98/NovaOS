@@ -1,0 +1,5 @@
+# Permessi delle applicazioni e scelte degli utenti.
+pagine = 1500
+risposta = 10000
+dipendenze = registro
+cartella = scrittura permessi
