@@ -12,7 +12,7 @@ NOVA OS è un sistema operativo desktop originale, scritto principalmente in Rus
 
 *Schermata reale di NOVA OS in QEMU, con due programmi di prova.*
 
-**In questa pagina:** [Stato](#stato) · [Che cosa sa fare oggi](#che-cosa-sa-fare-oggi) · [Direzione visiva](#direzione-visiva) · [Architettura](#architettura) · [Provarlo](#compilare-e-provare) · [Documenti](#documenti-generali) · [Aggiornare il README](#come-si-aggiorna-questa-pagina)
+**In questa pagina:** [Stato](#stato) · [Avanzamento](#avanzamento) · [Che cosa sa fare oggi](#che-cosa-sa-fare-oggi) · [Direzione visiva](#direzione-visiva) · [Architettura](#architettura) · [Provarlo](#compilare-e-provare) · [Documenti](#documenti-generali) · [Aggiornare il README](#come-si-aggiorna-questa-pagina)
 
 ## Stato
 
@@ -27,35 +27,41 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 | QEMU, processore reale tramite KVM | I 41 scenari disponibili alla fine della Fase 10 e, in seguito, i [tempi delle finestre](docs/display/verifica-fase-12.md#tempi), su un portatile Intel |
 | Computer fisico, senza macchina virtuale | **Mai provato.** Dischi, schede di rete, audio e grafiche sono sempre stati virtuali |
 
-### Fasi della roadmap
+### Avanzamento
 
-<!-- Una fase cambia riga solo quando inizia o si conclude: i dettagli vanno nella sezione dell'area. -->
+<!-- avanzamento: inizio, scritto da `cargo nova progress` -->
+**Totale: `█░░░░░░░░░` 16% fatto, 84% da fare.**
 
-| Fase | Contenuto | Stato |
-|---|---|---|
-| 0 | Fondazioni e ambiente di sviluppo | Conclusa |
-| 1 | Primo avvio UEFI in QEMU | Conclusa |
-| 2 | Protocollo di avvio e HAL | Conclusa |
-| 3 | Memoria | Conclusa |
-| 4 | Processori, interrupt e timer | Conclusa |
-| 5 | Thread, processi e scheduler | Conclusa |
-| 6 | Comunicazione e servizi isolati | Conclusa |
-| 7 | Driver e dispositivi virtuali | Conclusa |
-| 8 | Archiviazione, filesystem e libreria standard | Conclusa |
-| 9 | Servizi di base, identità e sicurezza | Conclusa |
-| 10 | Rete | Conclusa |
-| 11 | Audio | Conclusa |
-| 12 | Schermo, finestre e input | Conclusa, con [limiti documentati](docs/display/verifica-fase-12.md#che-cosa-resta-fuori) |
-| 13 | Desktop e applicazioni native | In corso |
-| 14 | Pacchetti, applicazioni e aggiornamenti | Conclusa |
-| 14B | Compatibilità con Linux | Conclusa per la riga di comando |
-| 15 | Installazione, riparazione e copie di sicurezza | In corso: mancano i programmi per l'utente |
-| 16 | Browser e gestore delle password | In corso: solo le prime regole e la scelta del motore |
-| 17 | AI facoltativa | Non iniziata |
-| 18 | ARM64 | Non iniziata |
-| 19 | Qualità, sicurezza, distribuzione e supporto | Non iniziata |
+Su 140 voci, 4 sono complete, 52 funzionano solo in QEMU e 84 sono da fare.
 
-"Conclusa" vuol dire verificata in QEMU, non pronta per un computer fisico.
+| Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
+|---|---|---|---:|---:|---:|---:|---|
+| 0 | Fondazioni e ambiente di sviluppo | `██████░░░░` 66% | 4 | 0 | 2 | 1 | conclusa |
+| 1 | Primo avvio UEFI in QEMU | `█████░░░░░` 50% | 0 | 2 | 0 | 1 | conclusa |
+| 2 | Protocollo di avvio e HAL | `███░░░░░░░` 33% | 0 | 2 | 1 | 1 | conclusa |
+| 3 | Memoria | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
+| 4 | Processori, interrupt e timer | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
+| 5 | Thread, processi e scheduler | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
+| 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
+| 7 | Driver e dispositivi virtuali | `██░░░░░░░░` 22% | 0 | 4 | 5 | 4 | conclusa |
+| 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
+| 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
+| 10 | Rete | `█░░░░░░░░░` 15% | 0 | 3 | 7 | 4 | conclusa |
+| 11 | Audio | `█░░░░░░░░░` 16% | 0 | 2 | 4 | 2 | conclusa |
+| 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
+| 13 | Desktop e applicazioni native | `░░░░░░░░░░` 3% | 0 | 1 | 12 | 8 | in corso |
+| 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 25% | 0 | 4 | 4 | 3 | conclusa |
+| 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
+| 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 21% | 0 | 3 | 4 | 3 | in corso |
+| 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
+| 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
+| 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
+| 19 | Qualità, sicurezza, distribuzione e supporto | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 6 | non iniziata |
+<!-- avanzamento: fine -->
+
+**Come si legge.** Finito significa utilizzabile su un computer vero. Una voce completa vale uno; una che funziona solo in QEMU vale metà, perché va ancora provata su un computer fisico. Ogni fase conta nel totale secondo il proprio peso. Una fase "conclusa" è stata verificata in QEMU e può avere voci rinviate.
+
+Le percentuali contano le voci dell'[elenco del lavoro](docs/avanzamento.md), con pesi scelti dal progetto: non misurano il tempo che manca. L'elenco cambia a ogni pull request.
 
 ## Che cosa sa fare oggi
 
@@ -336,6 +342,7 @@ I documenti di ogni area sono nella sua sezione.
 | Documento | Contenuto |
 |---|---|
 | [Specifica REV19](NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV19.md) | Riferimento vincolante del progetto |
+| [Avanzamento del lavoro](docs/avanzamento.md) | Voci fatte e da fare, fase per fase |
 | [Registro delle decisioni](docs/decisions/README.md) | Decisioni approvate, proposte e punti aperti |
 | [Ambiente Windows/WSL2](docs/development/ambiente-windows-wsl.md) | Preparazione del computer di sviluppo |
 | [Build e test](docs/development/build-e-test.md) | Comandi e scenari |
@@ -348,7 +355,7 @@ I documenti di ogni area sono nella sua sezione.
 
 ## Come si aggiorna questa pagina
 
-Ogni pull request aggiorna il README, con un'immagine o una descrizione di ciò che cambia. Le regole sono in [CONTRIBUTING.md](CONTRIBUTING.md#readme).
+Ogni pull request aggiorna il README, con un'immagine o una descrizione di ciò che cambia, e la statistica di avanzamento. Le regole sono in [CONTRIBUTING.md](CONTRIBUTING.md#readme).
 
 ## Licenza
 

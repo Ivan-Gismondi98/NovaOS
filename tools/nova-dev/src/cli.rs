@@ -20,6 +20,7 @@ Comandi:
   key        Crea la chiave con cui firmare i pacchetti
   package    Crea il pacchetto firmato di un'applicazione
   repository Crea l'indice firmato di una cartella di pacchetti
+  progress   Ricalcola la statistica di avanzamento del README
   help       Mostra questo aiuto
 
 Uso di key, package e repository:
@@ -70,6 +71,8 @@ pub(crate) enum Command {
     Key(PathBuf),
     Package(PackageOptions),
     Repository(RepositoryOptions),
+    /// Ricalcola la statistica del README.
+    Progress,
     /// Cartella da cui rispondere a una richiesta HTTP. Lo usano solo gli scenari.
     Respond(PathBuf),
 }
@@ -125,6 +128,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         Some("key") => Command::Key(args.next().ok_or("manca il file della chiave")?.into()),
         Some("package") => return parse_package(args),
         Some("repository") => return parse_repository(args),
+        Some("progress") => Command::Progress,
         Some("respond") => Command::Respond(args.next().ok_or("manca la cartella")?.into()),
         _ => return Err(format!("comando sconosciuto: {}", name.display())),
     };
@@ -262,6 +266,7 @@ mod tests {
         assert_eq!(parse_text(&["check"]), Ok(Command::Check));
         assert_eq!(parse_text(&["build"]), Ok(Command::Build));
         assert_eq!(parse_text(&["test"]), Ok(Command::Test));
+        assert_eq!(parse_text(&["progress"]), Ok(Command::Progress));
         assert_eq!(
             parse_text(&["image"]),
             Ok(Command::Image(&scenario::DEFAULT))

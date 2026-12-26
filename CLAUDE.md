@@ -121,11 +121,12 @@ Prima di ogni pull request eseguire `cargo nova check`.
 
 ## README a ogni pull request
 
-Regola permanente del responsabile del progetto, 26 dicembre 2026: ogni pull request completata aggiorna il [README](README.md), con un'immagine o una descrizione.
+Regola permanente del responsabile del progetto, 26 dicembre 2026: ogni pull request completata aggiorna il [README](README.md), con un'immagine o una descrizione, e la statistica di avanzamento.
 
 - Modificare solo la sezione della propria area, tra `<!-- area: nome -->` e `<!-- fine area: nome -->`.
 - Scrivere solo ciò che esiste ed è provato, distinguendo QEMU da computer fisico.
 - Se cambia qualcosa di visibile, aggiungere o sostituire una schermata reale.
+- Aggiornare le voci in [`docs/avanzamento.md`](docs/avanzamento.md) ed eseguire `cargo nova progress`. Mai scrivere le percentuali a mano. Se si scopre un lavoro mancante, aggiungere la voce anche se la percentuale scende.
 - Aree, immagini e parti comuni: [`CONTRIBUTING.md`](CONTRIBUTING.md#readme).
 
 ## Precedenze
