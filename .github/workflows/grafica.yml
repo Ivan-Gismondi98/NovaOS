@@ -8,6 +8,7 @@ on:
     paths:
       - graphics/**
       - display/**
+      - drivers/nova-input/**
       - kernel/nova-boot-screen/assets/**
       - docs/design/**
       - scripts/design/**
