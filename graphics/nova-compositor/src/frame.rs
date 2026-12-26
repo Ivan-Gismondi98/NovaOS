@@ -11,6 +11,7 @@ use nova_window_manager::Style;
 
 use crate::Zone;
 use crate::blend::PIXEL;
+use crate::strip::Strip;
 
 /// Spazio sopra e sotto al titolo, in punti, quando il testo è ingrandito.
 const TITLE_PADDING: f32 = 5.0;
@@ -41,23 +42,6 @@ pub(crate) struct Look {
     pub(crate) is_focused: bool,
     /// Copre tutto lo schermo: niente ombra, bordo né angoli arrotondati.
     pub(crate) is_maximized: bool,
-}
-
-/// Parte di una cornice.
-#[derive(Debug)]
-pub(crate) struct Strip {
-    /// Posizione rispetto alla finestra.
-    pub(crate) zone: Zone,
-    pixels: Vec<u8>,
-}
-
-impl Strip {
-    /// Pixel da `start` a `end` della riga `y`, tutti dentro a [`Self::zone`].
-    pub(crate) fn row(&self, y: i32, start: i32, end: i32) -> &[u8] {
-        let row = (y - self.zone.top) * self.zone.width();
-        let offset = |x: i32| (row + x - self.zone.left) as usize * PIXEL;
-        &self.pixels[offset(start)..offset(end)]
-    }
 }
 
 /// Cornice già disegnata.
@@ -150,7 +134,7 @@ impl Metrics<'_> {
         let mut strips = Vec::new();
         for zone in self.zones(&look) {
             let pixels = draw(painter, &scene, zone.moved(margin, margin), 1.0)?;
-            strips.push(Strip { zone, pixels });
+            strips.push(Strip::new(zone, &pixels));
         }
         let radius = self.radius(&look);
         let side = radius as f32;
@@ -329,4 +313,37 @@ pub(crate) fn draw(
     };
     painter.draw(scene, target, &mut NoIcons)?;
     Ok(pixels)
+}
+
+#[cfg(test)]
+mod tests {
+    use nova_theme::{MinuteOfDay, Preferences, themes};
+
+    use super::*;
+
+    /// Un programma può chiedere molte finestre larghissime: le loro cornici non devono esaurire la memoria
+    /// del servizio.
+    #[test]
+    fn huge_windows_have_small_frames() {
+        let noon = MinuteOfDay::new(12, 0).unwrap();
+        let theme = Preferences::default().resolve(themes::ALL, noon).unwrap();
+        let metrics = Metrics {
+            theme: &theme,
+            scale: 2.0,
+        };
+        let look = Look {
+            title: "Un titolo di lunghezza ordinaria".into(),
+            width: 8192,
+            height: 8192,
+            title_height: 88,
+            is_focused: true,
+            is_maximized: false,
+        };
+        let zones = metrics.zones(&look);
+        let area = |zone: &Zone| zone.width() as usize * zone.height() as usize * PIXEL;
+        let whole: usize = zones.iter().map(area).sum();
+        let frame = metrics.paint(look, &mut VelloEngine::new(true)).unwrap();
+        let size: usize = frame.strips.iter().map(Strip::size).sum();
+        assert!(size < 1 << 20, "{size} byte su {whole}");
+    }
 }

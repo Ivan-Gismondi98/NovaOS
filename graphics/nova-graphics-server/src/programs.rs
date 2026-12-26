@@ -1,15 +1,21 @@
 //! Programmi collegati e memorie delle loro finestre.
 
 use alloc::collections::BTreeMap;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_compositor::Contents;
-use nova_display_protocol::{EVENTS, MAX_EVENTS, PROTOCOL, Request, encode_events};
+use nova_display_protocol::control;
+use nova_display_protocol::{
+    EVENTS, MAX_CLIPBOARD, MAX_EVENTS, PIXEL_LENGTH, PROTOCOL, Request, encode_events,
+};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, Received};
 use nova_rt::memory::{Mapping, SharedMemory};
 use nova_window_manager::{ClientId, MemoryId, WindowManager};
+
+use crate::screens::Screens;
 
 /// Messaggi letti di seguito da un programma, prima di passare agli altri.
 const BATCH: usize = 32;
@@ -24,8 +30,10 @@ struct Memories(BTreeMap<MemoryId, Mapping>);
 
 impl Contents for Memories {
     fn read(&self, memory: MemoryId, offset: usize, target: &mut [u8]) {
-        if let Some(memory) = self.0.get(&memory) {
-            memory.read(offset, target);
+        match self.0.get(&memory) {
+            Some(memory) => memory.read(offset, target),
+            // Non deve accadere. Ciò che c'era prima può essere di un'altra finestra.
+            None => target.fill(0),
         }
     }
 }
@@ -33,6 +41,8 @@ impl Contents for Memories {
 struct Program {
     client: ClientId,
     channel: Channel,
+    /// Dove scrivere l'immagine dello schermo che attende.
+    capture: Option<Mapping>,
 }
 
 /// Motivo per cui un programma viene scollegato.
@@ -61,10 +71,18 @@ impl Programs {
     }
 
     /// Restituisce il canale da consegnare a un nuovo programma, se c'è posto.
-    pub(crate) fn add(&mut self, windows: &mut WindowManager) -> Option<Channel> {
+    pub(crate) fn add(
+        &mut self,
+        windows: &mut WindowManager,
+        program: control::Program,
+    ) -> Option<Channel> {
         let [channel, far] = Channel::pair().ok()?;
-        let client = windows.connect()?;
-        self.programs.push(Program { client, channel });
+        let client = windows.connect(program)?;
+        self.programs.push(Program {
+            client,
+            channel,
+            capture: None,
+        });
         Some(far)
     }
 
@@ -74,7 +92,7 @@ impl Programs {
         let Self {
             programs, memories, ..
         } = self;
-        programs.retain(|program| {
+        programs.retain_mut(|program| {
             for _ in 0..BATCH {
                 match program.read(windows, memories) {
                     Ok(true) => has_news = true,
@@ -95,6 +113,30 @@ impl Programs {
             self.clean(windows);
         }
         has_news
+    }
+
+    /// Consegna l'immagine di uno schermo al programma che attende da più tempo. Va
+    /// chiamata subito dopo aver disegnato: solo allora le memorie sono quelle dell'ultima immagine.
+    pub(crate) fn deliver_capture(&mut self, windows: &mut WindowManager, screens: &mut Screens) {
+        let Some((client, screen)) = windows.next_capture() else {
+            return;
+        };
+        let mut programs = self.programs.iter_mut();
+        let program = programs.find(|program| program.client == client);
+        let target = program.and_then(|program| program.capture.take());
+        let size = target.and_then(|target| {
+            let size = screens.pixels(screen as usize)?;
+            let stride = size.width() as usize * PIXEL_LENGTH;
+            if stride * size.height() as usize <= target.length() {
+                let mut offset = 0;
+                screens.capture(screen as usize, &self.memories, |row| {
+                    target.write(offset, row);
+                    offset += row.len();
+                });
+            }
+            Some(size)
+        });
+        windows.captured(client, size, nova_rt::now());
     }
 
     /// Lascia le memorie che nessuna finestra usa più.
@@ -139,7 +181,11 @@ impl Programs {
 
 impl Program {
     /// Esegue una richiesta. `Ok(false)` se non ce ne sono.
-    fn read(&self, windows: &mut WindowManager, memories: &mut Memories) -> Result<bool, Reason> {
+    fn read(
+        &mut self,
+        windows: &mut WindowManager,
+        memories: &mut Memories,
+    ) -> Result<bool, Reason> {
         let mut data = [0; MAX_MESSAGE];
         let received = match self.channel.receive(&mut data, NOW) {
             Ok(received) => received,
@@ -168,6 +214,37 @@ impl Program {
                 if let Some(id) = id {
                     memories.0.insert(id, memory);
                 }
+            }
+            (Request::Copy(length), Some(memory)) => {
+                let length = length as usize;
+                let memory = SharedMemory(memory).map(false).map_err(|_| Reason::Wrong)?;
+                if length > MAX_CLIPBOARD || length > memory.length() {
+                    return Err(Reason::Wrong);
+                }
+                let read = || {
+                    let mut text = vec![0; length];
+                    memory.read(0, &mut text);
+                    text
+                };
+                windows.copy(self.client, read).map_err(|_| Reason::Wrong)?;
+            }
+            (Request::Paste, Some(memory)) => {
+                let memory = SharedMemory(memory).map(true).map_err(|_| Reason::Wrong)?;
+                let write = |text: &[u8]| {
+                    if text.len() <= memory.length() {
+                        memory.write(0, text);
+                    }
+                };
+                windows
+                    .paste(self.client, write)
+                    .map_err(|_| Reason::Wrong)?;
+            }
+            (Request::Capture(screen), Some(memory)) => {
+                let memory = SharedMemory(memory).map(true).map_err(|_| Reason::Wrong)?;
+                let is_accepted = windows
+                    .request_capture(self.client, screen)
+                    .map_err(|_| Reason::Wrong)?;
+                self.capture = is_accepted.then_some(memory);
             }
             _ => windows
                 .request(self.client, &request)

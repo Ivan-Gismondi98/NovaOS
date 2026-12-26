@@ -12,5 +12,5 @@ mod launch;
 
 pub use application::{Application, OpenError};
 #[cfg(target_os = "nova")]
-pub use launch::{audio_access, command, supports_linux};
+pub use launch::{DISPLAY_MEMORY, audio_access, command, display_access, supports_linux};
 pub use nova_app_manifest::{FILE as MANIFEST, PROGRAM};

@@ -81,6 +81,12 @@ const DEVICE_PROGRAMS: [(&str, &str, &str); 12] = [
     ("nova-volume-manager", "::/nova/volumi.elf", "volumi"),
 ];
 
+/// Driver sostituiti da altri che si guastano a comando, vedere [`Devices::has_faults`].
+const FAULTY_PROGRAMS: [(&str, &str); 2] = [
+    ("nova-input-driver", "nova-faulty-input-driver"),
+    ("nova-screen-driver", "nova-faulty-screen-driver"),
+];
+
 /// Programma iniziale, aggiunto solo dove serve il sistema completo.
 const SYSTEM_FILE: &str = "::/nova/sistema.elf";
 
@@ -175,8 +181,14 @@ impl Builder {
                 if uses_manager(scenario) {
                     files.push((&manager, MANAGER_FILE));
                 }
-                let device_programs =
-                    DEVICE_PROGRAMS.map(|(name, path, _)| (programs.join(name), path));
+                let device_programs = DEVICE_PROGRAMS.map(|(name, path, _)| {
+                    let faulty = FAULTY_PROGRAMS.iter().find(|(good, _)| *good == name);
+                    let faulty = faulty.filter(|_| scenario.devices.has_faults());
+                    (
+                        programs.join(faulty.map_or(name, |(_, faulty)| faulty)),
+                        path,
+                    )
+                });
                 if scenario.devices != Devices::None {
                     let files_to_add = device_programs.iter();
                     files.extend(files_to_add.map(|(source, path)| (source.as_path(), *path)));

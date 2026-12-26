@@ -11,6 +11,7 @@ use std::time::Duration;
 use nova_compositor::{
     Canvas, Contents, CursorImage, Damage, Output, Wallpaper, Zone, draw_cursor, style,
 };
+use nova_display_protocol::control::Program;
 use nova_display_protocol::{
     Area, Button, Cursor, Damage as Changes, EventKind, Image, Layout, Point, Request, Scale, Size,
     Title, WindowId,
@@ -65,6 +66,7 @@ struct Computer {
     screen: Screen,
     pixels: (u32, u32),
     cursor: Option<(CursorImage, (i32, i32))>,
+    notice: Option<&'static str>,
 }
 
 impl Computer {
@@ -80,7 +82,7 @@ impl Computer {
         let pixels = (pixels.width(), pixels.height());
         let mut manager = WindowManager::new(style(&theme()), vec![screen]);
         Self {
-            client: manager.connect().unwrap(),
+            client: manager.connect(Program::new("Prova")).unwrap(),
             manager,
             memories: Memories::default(),
             windows: HashMap::new(),
@@ -90,6 +92,7 @@ impl Computer {
             screen,
             pixels,
             cursor: None,
+            notice: None,
         }
     }
 
@@ -205,6 +208,7 @@ impl Computer {
         let mut canvas = Canvas::new(self.screen, self.pixels, theme(), None);
         let cursor = self.cursor.as_ref();
         canvas.set_cursor(cursor.map(|(image, place)| (image, *place)));
+        canvas.set_notice(self.notice, &mut self.painter).unwrap();
         let mut memory = Memory(vec![0; self.memory.0.len()]);
         canvas
             .update(
@@ -259,6 +263,12 @@ fn partial_updates_match_a_full_redraw() {
                     next(computer.pixels.1) as i32,
                 );
                 computer.cursor = image.map(|image| (image, place));
+            }
+            if next(6) == 0 {
+                let text = [None, Some("Un programma"), Some("Due")][next(3) as usize];
+                let painter = &mut computer.painter;
+                computer.canvas.set_notice(text, painter).unwrap();
+                computer.notice = text;
             }
             match next(9) {
                 _ if !is_open => {
@@ -495,4 +505,47 @@ fn the_wallpaper_is_decoded_and_shown() {
                 .any(|pixel| pixel[0] != first[2])
         );
     }
+}
+
+#[test]
+fn a_captured_screen_has_no_cursor_and_no_notice() {
+    let mut computer = Computer::new((640, 400), 150);
+    computer.open(1, size(300, 200), "Prova");
+    computer.update();
+    let clean = computer.memory.0.clone();
+    let image = draw_cursor(Cursor::Arrow, computer.screen.scale, &mut computer.painter);
+    computer.cursor = image.unwrap().map(|image| (image, (300, 300)));
+    let text =
+        "Un nome troppo lungo per stare tutto dentro a un avviso, quindi va accorciato dal sistema";
+    let painter = &mut computer.painter;
+    assert_eq!(computer.canvas.set_notice(Some(text), painter), Ok(true));
+    assert_eq!(computer.canvas.set_notice(Some(text), painter), Ok(false));
+    computer.notice = Some(text);
+    computer.update();
+    assert_ne!(computer.memory.0, clean);
+    let expected = computer.redrawn();
+    assert!(computer.memory.0 == expected);
+    let surface = theme().theme.colors.surface;
+    let middle = computer.pixels.0 as i32 / 2;
+    // Sopra al testo, vicino al bordo dell'avviso.
+    assert_eq!(
+        computer.pixel(middle, 18),
+        [surface.r, surface.g, surface.b]
+    );
+
+    let mut captured = Vec::new();
+    computer.canvas.capture(&computer.memories, |row| {
+        for [red, green, blue, alpha] in row.as_chunks().0 {
+            captured.extend([*blue, *green, *red, *alpha]);
+        }
+    });
+    assert!(captured == clean);
+
+    // Tolti entrambi, lo schermo torna com'era.
+    computer.cursor = None;
+    computer.notice = None;
+    let painter = &mut computer.painter;
+    assert_eq!(computer.canvas.set_notice(None, painter), Ok(true));
+    computer.update();
+    assert!(computer.memory.0 == clean);
 }

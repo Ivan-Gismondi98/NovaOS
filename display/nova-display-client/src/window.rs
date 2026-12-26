@@ -14,6 +14,10 @@ use crate::{Display, Error};
 #[derive(Debug)]
 pub struct Window {
     id: WindowId,
+    /// Ciò che serve per aprirla di nuovo.
+    size: Size,
+    minimum: Size,
+    title: Title,
     /// Assente finché il servizio non indica le dimensioni.
     canvas: Option<Canvas>,
 }
@@ -35,14 +39,33 @@ impl Window {
         minimum: Size,
         title: &str,
     ) -> Result<Self, Error> {
-        let request = Request::Open {
-            window: id,
+        let mut window = Self {
+            id,
             size,
             minimum,
             title: Title::new(title),
+            canvas: None,
         };
-        display.send(&request, None)?;
-        Ok(Self { id, canvas: None })
+        window.reopen(display)?;
+        Ok(window)
+    }
+
+    /// Apre di nuovo la finestra su un altro canale, dopo che il servizio si è interrotto. Mantiene titolo e
+    /// dimensioni; la posizione la sceglie il servizio, e tutto il contenuto è da ridisegnare.
+    pub fn reopen(&mut self, display: &Display) -> Result<(), Error> {
+        self.canvas = None;
+        let request = Request::Open {
+            window: self.id,
+            size: self.size,
+            minimum: self.minimum,
+            title: self.title,
+        };
+        display.send(&request, None)
+    }
+
+    pub fn set_title(&mut self, display: &Display, title: &str) -> Result<(), Error> {
+        self.title = Title::new(title);
+        display.send(&Request::SetTitle(self.id, self.title), None)
     }
 
     #[must_use]
@@ -72,6 +95,7 @@ impl Window {
     }
 
     fn configure(&mut self, display: &Display, configuration: Configuration) -> Result<(), Error> {
+        self.size = configuration.size;
         let size = configuration.size.scaled(configuration.scale);
         let layout = Layout::new(size.ok_or(Error::Closed)?);
         // La memoria precedente non serve più: liberarla prima ne riduce il massimo.

@@ -310,6 +310,38 @@ impl Screens {
         Ok(is_stale)
     }
 
+    /// Dimensioni di uno schermo, nell'ordine di [`WindowManager::screens`].
+    pub(crate) fn pixels(&self, index: usize) -> Option<nova_display_protocol::Size> {
+        let Description { width, height, .. } = self.surfaces.get(index)?.description;
+        nova_display_protocol::Size::new(width, height)
+    }
+
+    /// Consegna le righe dell'ultima immagine di uno schermo, subito dopo [`Self::draw`].
+    pub(crate) fn capture(
+        &mut self,
+        index: usize,
+        contents: &dyn Contents,
+        write: impl FnMut(&[u8]),
+    ) {
+        if let Some(surface) = self.surfaces.get_mut(index) {
+            surface.canvas.capture(contents, write);
+        }
+    }
+
+    /// Mostra o toglie l'avviso che un programma sta leggendo lo schermo. Vero se è cambiato.
+    pub(crate) fn set_notice(
+        &mut self,
+        text: Option<&str>,
+        painter: &mut VelloEngine,
+    ) -> Result<bool, Problem> {
+        let mut is_changed = false;
+        for surface in &mut self.surfaces {
+            let result = surface.canvas.set_notice(text, painter);
+            is_changed |= result.map_err(Problem::Drawing)?;
+        }
+        Ok(is_changed)
+    }
+
     /// Porta ogni schermo allo stato delle finestre.
     pub(crate) fn draw(
         &mut self,

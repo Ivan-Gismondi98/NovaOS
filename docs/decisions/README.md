@@ -220,3 +220,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0073](0073-rete-dei-programmi-linux.md) | Rete dei programmi Linux | Approvata per delega, da rivedere |
 | [0074](0074-applicazioni-linux.md) | Applicazioni per Linux nei pacchetti | Approvata per delega, da rivedere |
 | [0075](0075-input-delle-finestre.md) | Input delle finestre | Tappa approvata, dettagli proposti |
+| [0076](0076-riservatezza-e-guasti-delle-finestre.md) | Riservatezza e guasti delle finestre | Tappa approvata, dettagli scelti per delega, da rivedere |

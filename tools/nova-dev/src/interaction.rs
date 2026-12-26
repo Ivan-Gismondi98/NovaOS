@@ -4,6 +4,7 @@
 //! Le finestre sono di `userland/nova-windows-test`, `interaction.rs`, che scrive ciò che riceve. Le immagini
 //! attese vengono da `graphics/nova-compositor/examples/interazione.rs`. Vanno cambiati insieme.
 
+use std::fmt::Write as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use std::{fs, thread};
@@ -30,7 +31,9 @@ pub(crate) fn prepare(directory: &Path) -> Result<(), Error> {
 }
 
 /// Chi usa la macchina virtuale.
-struct User<'a> {
+pub(crate) struct User<'a> {
+    /// Nome dello scenario, per le schermate conservate.
+    scenario: &'a str,
     directory: &'a Path,
     log: &'a Path,
     end: Instant,
@@ -40,27 +43,80 @@ struct User<'a> {
     pointer: (i64, i64),
 }
 
-impl User<'_> {
+impl<'a> User<'a> {
+    pub(crate) fn connect(
+        scenario: &'a str,
+        directory: &'a Path,
+        log: &'a Path,
+        end: Instant,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            scenario,
+            directory,
+            log,
+            end,
+            qmp: Qmp::connect(&qmp::path(directory))?,
+            viewer: Viewer::connect(&path(directory, 0))?,
+            // Il puntatore compare al centro.
+            pointer: (i64::from(SCREEN.0) / 2, i64::from(SCREEN.1) / 2),
+        })
+    }
+
     fn limit(&self) -> Instant {
         self.end.min(Instant::now() + LIMIT)
     }
 
-    fn wait(&self, message: &str) -> Result<(), Error> {
+    pub(crate) fn wait(&self, message: &str) -> Result<(), Error> {
         wait_for(self.log, message, self.limit())
     }
 
+    /// Attende un messaggio che può comparire anche prima di un altro, dopo il quale lo si aspetta.
+    pub(crate) fn wait_after(&self, first: &str, message: &str) -> Result<(), Error> {
+        self.wait(first)?;
+        let end = self.limit();
+        loop {
+            let output = fs::read(self.log)?;
+            let output = String::from_utf8_lossy(&output);
+            if output
+                .split_once(first)
+                .is_some_and(|(_, rest)| rest.contains(message))
+            {
+                return Ok(());
+            }
+            if Instant::now() >= end {
+                return Err(format!("manca \"{message}\" dopo \"{first}\"").into());
+            }
+            thread::sleep(POLL_INTERVAL);
+        }
+    }
+
     /// Attende che lo schermo sia uguale a un'immagine attesa.
-    fn see(&mut self, name: &str) -> Result<(), Error> {
-        let expected = Expected::read(self.directory, name)?;
+    pub(crate) fn see(&mut self, name: &str) -> Result<(), Error> {
+        self.see_one_of(&[name]).map(drop)
+    }
+
+    /// Attende che lo schermo sia uguale a una delle immagini attese, e ne restituisce il nome.
+    pub(crate) fn see_one_of<'b>(&mut self, names: &[&'b str]) -> Result<&'b str, Error> {
+        let mut expected = Vec::new();
+        for name in names {
+            expected.push((*name, Expected::read(self.directory, name)?));
+        }
         let end = self.limit();
         loop {
             let found = screenshot(&mut self.qmp, self.directory, 0)?;
-            let result = expected.compare(&found);
-            if result.is_ok() || Instant::now() >= end {
-                let name = if result.is_ok() { name } else { "errata" };
-                let file = format!("nova-interazione-{name}.ppm");
+            let mut errors = String::new();
+            let mut seen = None;
+            for (name, expected) in &expected {
+                match expected.compare(&found) {
+                    Ok(()) => seen = Some(*name),
+                    Err(error) => write!(errors, " schermata \"{name}\": {error}.")?,
+                }
+            }
+            if seen.is_some() || Instant::now() >= end {
+                let name = seen.unwrap_or("errata");
+                let file = format!("nova-{}-{name}.ppm", self.scenario);
                 save(&found, &self.log.with_file_name(file))?;
-                return result.map_err(|error| format!("schermata \"{name}\": {error}").into());
+                return seen.ok_or_else(|| errors.trim_start().into());
             }
             thread::sleep(POLL_INTERVAL);
         }
@@ -89,7 +145,7 @@ impl User<'_> {
     }
 
     /// Attende che la scheda grafica mostri il puntatore dov'è, o che non lo mostri.
-    fn see_pointer(&self, is_shown: bool) -> Result<(), Error> {
+    pub(crate) fn see_pointer(&self, is_shown: bool) -> Result<(), Error> {
         let end = self.limit();
         let place = format!("x {}, y {},", self.pointer.0, self.pointer.1);
         loop {
@@ -109,7 +165,7 @@ impl User<'_> {
         }
     }
 
-    fn point(&mut self, x: i64, y: i64) -> Result<(), Error> {
+    pub(crate) fn point(&mut self, x: i64, y: i64) -> Result<(), Error> {
         let (from_x, from_y) = std::mem::replace(&mut self.pointer, (x, y));
         let moved = [axis("rel", "x", x - from_x), axis("rel", "y", y - from_y)];
         send_to(&mut self.qmp, CARD, &moved)
@@ -138,7 +194,7 @@ impl User<'_> {
     }
 
     /// Preme i tasti uno dopo l'altro e li rilascia al contrario.
-    fn keys(&mut self, names: &[&str]) -> Result<(), Error> {
+    pub(crate) fn keys(&mut self, names: &[&str]) -> Result<(), Error> {
         for name in names {
             send(&mut self.qmp, &[key(name, true)])?;
         }
@@ -247,15 +303,7 @@ impl User<'_> {
 pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     wait_for(log, "Finestre pronte", end)?;
     wait_for(log, "Dispositivi di input pronti", end)?;
-    let mut user = User {
-        directory,
-        log,
-        end,
-        qmp: Qmp::connect(&qmp::path(directory))?,
-        viewer: Viewer::connect(&path(directory, 0))?,
-        // Il puntatore compare al centro.
-        pointer: (i64::from(SCREEN.0) / 2, i64::from(SCREEN.1) / 2),
-    };
+    let mut user = User::connect("interazione", directory, log, end)?;
     user.see("aperte")?;
     user.use_mouse()?;
     user.use_keyboard()?;

@@ -59,7 +59,9 @@ impl Desk {
                 screen(Bounds::new(1920, 0, 1280, 720)),
             ],
         );
-        let client = windows.connect().unwrap();
+        let client = windows
+            .connect(nova_display_protocol::control::Program::new("Prova"))
+            .unwrap();
         let mut desk = Self {
             input,
             windows,

@@ -31,6 +31,15 @@ impl Expected {
         Ok(Self(fs::read(directory.join(format!("{name}.bgrx")))?))
     }
 
+    /// Somma dei pixel come la calcola `userland/nova-windows-test`, `sharing.rs`.
+    pub(crate) fn sum(&self) -> u32 {
+        let pixels = self.0.as_chunks().0.iter();
+        pixels.fold(0, |sum: u32, [blue, green, red, _]| {
+            let value = u32::from_le_bytes([*red, *green, *blue, 255]);
+            sum.rotate_left(5).wrapping_add(value)
+        })
+    }
+
     pub(crate) fn compare(&self, found: &Screenshot) -> Result<(), Error> {
         let pixels = self.0.as_chunks().0;
         compare(found, SCREEN, &|x, y| pixels[(y * SCREEN.0 + x) as usize])

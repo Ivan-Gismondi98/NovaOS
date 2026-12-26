@@ -72,6 +72,11 @@ pub(crate) enum Devices {
     Windows,
     /// Come [`Self::Windows`], con tastiera, mouse e schermo tattile.
     Interaction,
+    /// Come [`Self::Interaction`], con la vera sessione, un'applicazione installata e driver che si guastano a
+    /// comando. Se manca una scheda grafica con un driver proprio, lo schermo è quello del firmware.
+    Sharing {
+        has_card: bool,
+    },
     /// Come [`Self::Identity`], con la vera sessione, una scrivania di prova e applicazioni installate.
     Applications,
     /// Come sopra, con applicazioni per Linux e una scheda di rete.
@@ -111,6 +116,7 @@ impl Devices {
             Self::System
                 | Self::Windows
                 | Self::Interaction
+                | Self::Sharing { .. }
                 | Self::Identity
                 | Self::Permissions
                 | Self::Packages
@@ -120,6 +126,11 @@ impl Devices {
                 | Self::Repository
                 | Self::Slots(_)
         )
+    }
+
+    /// Vero se i driver di schermo e input si guastano a comando.
+    pub(crate) fn has_faults(self) -> bool {
+        matches!(self, Self::Sharing { .. })
     }
 
     /// Vero se il disco contiene due versioni del sistema.
@@ -1411,6 +1422,51 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "riservatezza",
+        description: "permessi per appunti e schermo, e finestre che tornano dopo un guasto",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Sharing { has_card: true },
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Scrivania pronta",
+            "Appunti e cattura negati",
+            "Permessi concessi",
+            "Appunti letti",
+            "Schermo letto: 1280x800",
+            "Driver degli schermi perso",
+            "Servizio grafico interrotto",
+            "Servizio grafico pronto",
+            "Schermo letto di nuovo",
+            "Dispositivo di input perso",
+            "Lettore: scritto a",
+            "Lettore finito",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "finestre-firmware",
+        description: "finestre e puntatore sullo schermo preparato dal firmware",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Sharing { has_card: false },
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Scrivania pronta",
+            "Schermo letto: 1280x800",
+            "Lettore finito",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "uefi",
         description: "programma UEFI di prova, senza kernel",
         program: Program::Uefi,
@@ -1444,6 +1500,7 @@ pub(crate) fn run_all(options: &VmOptions) -> Result<(), Error> {
     volume::reference_program(&["build"])?;
     volume::reference_windows("schermate", &["build"])?;
     volume::reference_windows("interazione", &["build"])?;
+    volume::reference_windows("riservatezza", &["build"])?;
     let run = |scenario: &Scenario| -> Result<String, Error> {
         vm::boot(options, scenario, &builder.create(scenario)?)
     };
