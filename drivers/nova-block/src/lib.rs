@@ -3,12 +3,15 @@
 //! Un disco è una sequenza di settori di [`SECTOR`] byte. Il client consegna al driver una memoria
 //! condivisa con [`Request::Attach`], poi indica quali settori leggere o scrivere e in quale punto
 //! della memoria. I dati passano direttamente tra il disco e la memoria.
+//!
+//! Un canale può valere per una sola parte del disco: [`Request::Share`] ne crea uno, e chi lo riceve
+//! vede quella parte come se fosse un disco intero.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
 /// Protocollo delle richieste; i 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x424b_0002;
+pub const PROTOCOL: u32 = 0x424b_0003;
 pub const SECTOR: usize = 512;
 /// Spazio per ogni richiesta e ogni risposta.
 pub const MAX_LENGTH: usize = 16;
@@ -25,6 +28,8 @@ pub mod reply {
     /// Il disco non è riuscito a eseguire la richiesta. Il contenuto della destinazione è incerto:
     /// la memoria dopo una lettura, i settori dopo una scrittura.
     pub const FAILED: u32 = 4;
+    /// Handle: un canale verso la parte richiesta.
+    pub const SHARED: u32 = 5;
 }
 
 const DESCRIBE: u32 = 1;
@@ -32,6 +37,24 @@ const ATTACH: u32 = 2;
 const READ: u32 = 3;
 const WRITE: u32 = 4;
 const FLUSH: u32 = 5;
+const SHARE: u32 = 6;
+
+/// Settori consecutivi.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub first: u64,
+    pub sectors: u64,
+}
+
+impl Part {
+    /// Posizione, sul disco intero, di una parte di questa. `None` se è vuota o ne esce.
+    #[must_use]
+    pub fn part(&self, inner: Self) -> Option<Self> {
+        let end = inner.first.checked_add(inner.sectors)?;
+        let first = self.first.checked_add(inner.first)?;
+        (inner.sectors > 0 && end <= self.sectors).then_some(Self { first, ..inner })
+    }
+}
 
 /// Settori consecutivi e posizione dei loro dati nella memoria condivisa.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +95,9 @@ pub enum Request {
     Write(Transfer),
     /// Rende permanenti le scritture già concluse.
     Flush,
+    /// Chiede un canale limitato a questa parte, da cui non si raggiunge il resto. Le posizioni
+    /// partono dalla parte di chi lo chiede.
+    Share(Part),
 }
 
 impl Request {
@@ -93,6 +119,13 @@ impl Request {
             FLUSH if data.is_empty() => Some(Self::Flush),
             READ => transfer().map(Self::Read),
             WRITE => transfer().map(Self::Write),
+            SHARE => {
+                let (first, sectors) = data.split_first_chunk()?;
+                Some(Self::Share(Part {
+                    first: u64::from_le_bytes(*first),
+                    sectors: u64::from_le_bytes(sectors.try_into().ok()?),
+                }))
+            }
             _ => None,
         }
     }
@@ -103,6 +136,11 @@ impl Request {
             Self::Describe => return (DESCRIBE, 0),
             Self::Attach => return (ATTACH, 0),
             Self::Flush => return (FLUSH, 0),
+            Self::Share(part) => {
+                buffer[..8].copy_from_slice(&part.first.to_le_bytes());
+                buffer[8..].copy_from_slice(&part.sectors.to_le_bytes());
+                return (SHARE, MAX_LENGTH);
+            }
             Self::Read(transfer) => (READ, transfer),
             Self::Write(transfer) => (WRITE, transfer),
         };
@@ -174,6 +212,10 @@ mod tests {
             Request::Flush,
             Request::Read(transfer),
             Request::Write(transfer),
+            Request::Share(Part {
+                first: 0x0102_0304_0506_0708,
+                sectors: 0x090a_0b0c_0d0e_0f10,
+            }),
         ] {
             let mut buffer = [0; MAX_LENGTH];
             let (kind, length) = request.encode(&mut buffer);
@@ -186,7 +228,10 @@ mod tests {
         let data = [0; MAX_LENGTH + 1];
         for (kind, length) in [
             (0, 0),
-            (6, 0),
+            (7, 0),
+            (SHARE, 0),
+            (SHARE, 15),
+            (SHARE, 17),
             (DESCRIBE, 1),
             (ATTACH, 16),
             (FLUSH, 8),
@@ -238,6 +283,25 @@ mod tests {
             offset: 0,
         };
         assert!(!transfer.fits(&DISK, 0));
+    }
+
+    #[test]
+    fn parts_stay_inside_the_outer_one() {
+        let part = |first, sectors| Part { first, sectors };
+        let outer = part(100, 50);
+        assert_eq!(outer.part(part(0, 50)), Some(outer));
+        assert_eq!(outer.part(part(49, 1)), Some(part(149, 1)));
+        for inner in [
+            part(0, 0),
+            part(0, 51),
+            part(50, 1),
+            part(49, 2),
+            part(u64::MAX, 1),
+            part(1, u64::MAX),
+        ] {
+            assert_eq!(outer.part(inner), None);
+        }
+        assert_eq!(part(u64::MAX, 5).part(part(1, 1)), None);
     }
 
     #[test]

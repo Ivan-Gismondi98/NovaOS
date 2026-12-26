@@ -60,6 +60,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Thread dei programmi | Stack creati e protetti dal kernel, attese sul valore in memoria, fino a 32 per processo. Approvata per delega, da rivedere | [0020](0020-thread-dei-programmi.md) |
 | Flussi, programmi da file e data | Oggetto dedicato ai byte, copia del programma nel kernel, data letta dal loader. Approvata per delega, da rivedere | [0021](0021-flussi-programmi-e-data.md) |
 | Libreria standard | `std` di Rust con modifiche circoscritte, legate alla versione della toolchain (S-01). Approvata per delega, da rivedere | [0022](0022-libreria-standard.md) |
+| Parti dei dischi | Il driver limita ogni client alla parte concessa, per esempio una partizione. Approvata per delega, da rivedere | [0023](0023-parti-dei-dischi.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata per delega, da rivedere | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
@@ -144,3 +145,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0020](0020-thread-dei-programmi.md) | Thread dei programmi | Approvata per delega, da rivedere |
 | [0021](0021-flussi-programmi-e-data.md) | Flussi di byte, programmi da un file e data | Approvata per delega, da rivedere |
 | [0022](0022-libreria-standard.md) | Libreria standard di Rust | Approvata per delega, da rivedere |
+| [0023](0023-parti-dei-dischi.md) | Parti dei dischi | Approvata per delega, da rivedere |

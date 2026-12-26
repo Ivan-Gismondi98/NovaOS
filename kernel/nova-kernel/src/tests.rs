@@ -1247,7 +1247,8 @@ fn check_files(info: &BootInfo<'_>, behavior: Behavior) {
     send(&near, 0, &[], [manager, driver, storage, disk]);
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
-        pages: 40 * PROCESS_PAGES,
+        // Con margine: la memoria condivisa di un programma finito torna libera poco dopo.
+        pages: 48 * PROCESS_PAGES,
         ..Setup::new(module(info, "programma"), behavior, 0)
     }
     .start();

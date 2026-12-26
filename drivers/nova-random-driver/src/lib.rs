@@ -70,6 +70,7 @@ impl Driver for RandomDriver {
             return Ok(Reply {
                 kind: REFUSED,
                 length: 0,
+                share: false,
             });
         }
         let mut done = 0;
@@ -84,6 +85,7 @@ impl Driver for RandomDriver {
         Ok(Reply {
             kind: DATA,
             length: wanted,
+            share: false,
         })
     }
 }

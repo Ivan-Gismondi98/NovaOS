@@ -13,6 +13,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `kernel/nova-elf`: lettura e controllo dei programmi;
 - `kernel/nova-abi`: numeri ed errori delle chiamate al kernel;
 - `userland/nova-rt`: libreria di base dei programmi;
+- `drivers/nova-block-client`: accesso ai dischi per i programmi;
 - `userland/nova-program`: ciò che un programma riceve da chi lo avvia e accesso ai file;
 - `userland/nova-test-program`: programma che tenta di violare l'isolamento;
 - `userland/nova-std-test`: programma di prova della [libreria standard](libreria-standard.md);

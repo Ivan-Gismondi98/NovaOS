@@ -4,7 +4,7 @@
 
 use core::time::Duration;
 
-use nova_block::{Description, PROTOCOL, Request, SECTOR, Transfer, reply};
+use nova_block::{Description, PROTOCOL, Part, Request, SECTOR, Transfer, reply};
 use nova_driver::virtio::{InterruptQueue, transport};
 use nova_driver::{Driver, Error, MAX_CLIENTS, MAX_MESSAGE, Reply};
 use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture};
@@ -73,6 +73,8 @@ pub struct DiskDriver {
     description: Description,
     can_flush: bool,
     attached: [Option<Attached>; MAX_CLIENTS],
+    /// Parte del disco che ogni client può raggiungere, se non è il disco intero.
+    parts: [Option<Part>; MAX_CLIENTS],
 }
 
 impl Driver for DiskDriver {
@@ -109,6 +111,7 @@ impl Driver for DiskDriver {
             },
             can_flush: accepted & FLUSH != 0,
             attached: [const { None }; MAX_CLIENTS],
+            parts: [None; MAX_CLIENTS],
             control,
         })
     }
@@ -121,15 +124,16 @@ impl Driver for DiskDriver {
         let client = request.client;
         let kind = match Request::decode(request.kind, &buffer[..request.length]) {
             Some(Request::Describe) => {
-                buffer[..Description::LENGTH].copy_from_slice(&self.description.encode());
+                buffer[..Description::LENGTH].copy_from_slice(&self.describe(client).encode());
                 return Ok(Reply {
                     kind: reply::DESCRIPTION,
                     length: Description::LENGTH,
+                    share: false,
                 });
             }
             Some(Request::Attach) => {
                 let [memory, ..] = request.handles;
-                self.disconnect(client)?;
+                self.detach(client)?;
                 match memory {
                     Some(memory) => self.attach(client, &SharedMemory(memory))?,
                     None => reply::REFUSED,
@@ -141,17 +145,25 @@ impl Driver for DiskDriver {
             // permanente.
             Some(Request::Flush) if !self.can_flush => reply::DONE,
             Some(Request::Flush) => self.execute(Operation::Flush, 0, None)?,
+            Some(Request::Share(part)) => match (self.part(client).part(part), request.free) {
+                (Some(part), Some(free)) => {
+                    self.parts[free] = Some(part);
+                    reply::SHARED
+                }
+                _ => reply::REFUSED,
+            },
             None => reply::REFUSED,
         };
-        Ok(Reply { kind, length: 0 })
+        Ok(Reply {
+            kind,
+            length: 0,
+            share: kind == reply::SHARED,
+        })
     }
 
     fn disconnect(&mut self, client: usize) -> Result<(), Error> {
-        // Tra una richiesta e l'altra il disco non usa nessuna memoria dei client.
-        if let Some(memory) = self.attached[client].take() {
-            self.control.detach(memory.address)?;
-        }
-        Ok(())
+        self.parts[client] = None;
+        self.detach(client)
     }
 }
 
@@ -169,6 +181,30 @@ fn read_sectors(registers: &Registers) -> u64 {
 }
 
 impl DiskDriver {
+    /// Parte del disco che il client può raggiungere.
+    fn part(&self, client: usize) -> Part {
+        self.parts[client].unwrap_or(Part {
+            first: 0,
+            sectors: self.description.sectors,
+        })
+    }
+
+    /// Descrizione della parte raggiungibile, come se fosse un disco.
+    fn describe(&self, client: usize) -> Description {
+        Description {
+            sectors: self.part(client).sectors,
+            ..self.description
+        }
+    }
+
+    fn detach(&mut self, client: usize) -> Result<(), Error> {
+        // Tra una richiesta e l'altra il disco non usa nessuna memoria dei client.
+        if let Some(memory) = self.attached[client].take() {
+            self.control.detach(memory.address)?;
+        }
+        Ok(())
+    }
+
     /// Collega al disco la memoria di un client. Restituisce il tipo della risposta.
     fn attach(&mut self, client: usize, memory: &SharedMemory) -> Result<u32, Error> {
         // Renderla accessibile per un momento ne rivela lunghezza e diritti. Il disco va protetto da
@@ -202,7 +238,7 @@ impl DiskDriver {
     ) -> Result<u32, Error> {
         let reading = operation == Operation::Read;
         let memory = match &self.attached[client] {
-            Some(memory) if transfer.fits(&self.description, memory.length) => memory,
+            Some(memory) if transfer.fits(&self.describe(client), memory.length) => memory,
             _ => return Ok(reply::REFUSED),
         };
         if reading && !memory.writable || !reading && self.description.read_only {
@@ -214,7 +250,8 @@ impl DiskDriver {
             length: transfer.length() as u32,
             writable: reading,
         };
-        self.execute(operation, transfer.sector, Some(data))
+        let sector = self.part(client).first + transfer.sector;
+        self.execute(operation, sector, Some(data))
     }
 
     /// Esegue un'operazione e ne attende la fine. Restituisce il tipo della risposta.

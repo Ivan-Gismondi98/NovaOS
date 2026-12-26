@@ -34,6 +34,10 @@ Su Linux, con dischi in memoria. `e2fsck`, lo strumento ufficiale di ext4, contr
 
 Le prove falliscono se si ignora l'ordine degli svuotamenti o se si toglie la correzione a `rsext4`.
 
+## Cache
+
+`rsext4` conserva in memoria, per ogni filesystem, blocchi, file e mappe usati di recente. Le modifiche passano dal registro di ext4 e raggiungono il disco al più tardi con `sync`.
+
 ## Limiti attuali
 
 - ext4 controlla le proprie strutture, non il contenuto dei file. Snapshot e compressione mancano.

@@ -3,7 +3,7 @@
 use core::ops::Range;
 use core::time::Duration;
 
-use nova_block::{Description, MAX_LENGTH, PROTOCOL, Request, SECTOR, Transfer, reply};
+use nova_block::{Description, MAX_LENGTH, PROTOCOL, Part, Request, SECTOR, Transfer, reply};
 use nova_disk_driver::MANIFEST;
 use nova_driver::MAX_CLIENTS;
 use nova_rt::Rights;
@@ -25,6 +25,8 @@ const ORIGINAL: u8 = 1;
 const REWRITTEN: u8 = 2;
 /// Memoria di ogni client, pari alla richiesta più grande.
 const MEMORY: usize = 1 << 20;
+/// Memoria dei client che leggono pochi settori.
+const SMALL: usize = 4096;
 
 fn content(sector: u64, seed: u8) -> [u8; SECTOR] {
     let mut data = core::array::from_fn(|index| (sector as usize * 31 + index * 7) as u8 ^ seed);
@@ -41,7 +43,11 @@ struct Disk {
 
 impl Disk {
     fn new(channel: Channel) -> Self {
-        let memory = ok(SharedMemory::new(MEMORY));
+        Self::with_memory(channel, MEMORY)
+    }
+
+    fn with_memory(channel: Channel, length: usize) -> Self {
+        let memory = ok(SharedMemory::new(length));
         let mapping = ok(memory.map(true));
         let disk = Self {
             channel,
@@ -91,6 +97,35 @@ impl Disk {
             self.ask(Request::Attach, Some(copy)) == kind,
             "collegamento errato"
         );
+    }
+
+    fn try_share(&self, sectors: Range<u64>) -> Result<Channel, u32> {
+        let mut data = [0; MAX_LENGTH];
+        let part = Part {
+            first: sectors.start,
+            sectors: sectors.end - sectors.start,
+        };
+        let (kind, length) = Request::Share(part).encode(&mut data);
+        let mut message = Message {
+            protocol: PROTOCOL,
+            kind,
+            data: &data[..length],
+            ..Message::default()
+        };
+        ok(self.channel.send(&mut message, None));
+        let received = ok(self.channel.receive(&mut [], Some(Duration::from_secs(20))));
+        match (received.kind, received.handles) {
+            (reply::SHARED, [Some(channel), None, None, None]) => Ok(Channel(channel)),
+            (kind, _) => Err(kind),
+        }
+    }
+
+    /// Client che raggiunge solo una parte dei settori visti da questo.
+    fn share(&self, sectors: Range<u64>) -> Self {
+        match self.try_share(sectors) {
+            Ok(channel) => Self::with_memory(channel, SMALL),
+            Err(_) => panic!("parte non concessa"),
+        }
     }
 
     fn describe(&self) -> Description {
@@ -151,6 +186,8 @@ pub(crate) fn use_disks(handle: u64) {
         let _ = nova_rt::log("Errori del disco provati");
         replace_clients(session, disk);
         let _ = nova_rt::log("Memoria dei client provata");
+        share_parts(session, disk);
+        let _ = nova_rt::log("Parti del disco provate");
         measure(disk);
     });
     // Un nuovo driver, dopo il ripristino del dispositivo.
@@ -282,6 +319,60 @@ fn replace_clients(session: &Session, disk: &Disk) {
         let answer = other.ask(Request::Attach, Some(copy));
         assert!(answer == reply::REFUSED, "memoria di un altro accettata");
     }
+}
+
+/// Chi riceve una parte del disco non deve raggiungere il resto.
+fn share_parts(session: &Session, disk: &Disk) {
+    let whole = disk.describe();
+    let part = disk.share(WRITTEN);
+    let expected = Description {
+        sectors: WRITTEN.end - WRITTEN.start,
+        ..whole
+    };
+    assert!(part.describe() == expected, "dimensione errata");
+    let read = |disk: &Disk, sectors, kind| {
+        disk.expect(Request::Read(transfer(&sectors, 0)), kind);
+    };
+    let first_is = |disk: &Disk, sector| {
+        read(disk, 0..1, reply::DONE);
+        let mut data = [0; SECTOR];
+        disk.mapping.read(0, &mut data);
+        assert!(data == content(sector, REWRITTEN), "settore errato");
+    };
+    first_is(&part, WRITTEN.start);
+    read(&part, 63..65, reply::REFUSED);
+    read(&part, 64..65, reply::REFUSED);
+    read(&part, u64::MAX - 1..u64::MAX, reply::REFUSED);
+    part.expect(Request::Write(transfer(&(64..65), 0)), reply::REFUSED);
+
+    // Una parte ne può concedere solo di più piccole.
+    let inner = part.share(8..16);
+    first_is(&inner, WRITTEN.start + 8);
+    read(&inner, 7..9, reply::REFUSED);
+    for sectors in [0..0, 0..9, 8..9, 1..u64::MAX] {
+        assert!(inner.try_share(sectors).err() == Some(reply::REFUSED));
+    }
+    // Il limite resta anche senza chi lo ha concesso.
+    drop(part);
+    read(&inner, 8..9, reply::REFUSED);
+    first_is(&inner, WRITTEN.start + 8);
+    drop(inner);
+
+    // Un posto liberato non conserva i limiti di chi lo occupava, né li perde chi resta.
+    for _ in 0..3 * MAX_CLIENTS {
+        let part = disk.share(WRITTEN);
+        let other = Disk::with_memory(session.connect(MANIFEST.name), SMALL);
+        assert!(other.describe() == whole, "limite di un altro client");
+        first_is(&part, WRITTEN.start);
+    }
+    let mut parts = [const { None }; MAX_CLIENTS];
+    let mut given = 0;
+    while let Ok(channel) = disk.try_share(WRITTEN) {
+        parts[given] = Some(channel);
+        given += 1;
+    }
+    assert!((1..MAX_CLIENTS).contains(&given), "posti errati");
+    disk.expect_content(0..2, ORIGINAL);
 }
 
 /// Tempi a scopo informativo: in una macchina emulata non provano nulla sull'hardware.

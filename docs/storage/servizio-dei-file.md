@@ -1,9 +1,9 @@
 # Servizio dei file
 
-Un programma isolato, `nova-storage`, usa il disco per conto degli altri. I programmi non vedono mai il disco: ricevono un canale che dà accesso a **una cartella**, con diritti precisi. Le scelte e i motivi sono nella [decisione 0019](../decisions/0019-servizio-dei-file.md).
+Un programma isolato, `nova-storage`, usa il disco per conto degli altri. I programmi non vedono mai il disco: ricevono un canale che dà accesso a **una cartella**, con diritti precisi. Il servizio stesso raggiunge soltanto la propria [partizione](../drivers/dischi.md#parti-di-un-disco). Le scelte e i motivi sono nella [decisione 0019](../decisions/0019-servizio-dei-file.md).
 
 ```text
-programma ── canale con una cartella ── nova-storage ── canale del disco ── driver ── disco
+programma ── canale con una cartella ── nova-storage ── canale della partizione ── driver ── disco
 ```
 
 | Parte | Compito |
@@ -11,7 +11,7 @@ programma ── canale con una cartella ── nova-storage ── canale del d
 | `storage/nova-file-protocol` | Richieste e risposte |
 | `storage/nova-file-server` | Diritti, percorsi e file aperti; si prova su Linux |
 | `storage/nova-partition` | Tabelle delle partizioni GPT |
-| `storage/nova-storage` | Il programma: canali, memoria condivisa, disco |
+| `storage/nova-storage` | Il programma: canali, memoria condivisa, partizione |
 
 ## Permessi
 

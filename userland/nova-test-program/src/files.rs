@@ -1,7 +1,9 @@
 //! Prove del servizio dei file, con un disco vero e il suo driver.
 
+use core::ops::Range;
 use core::time::Duration;
 
+use nova_block_client::RemoteDisk;
 use nova_disk_driver::MANIFEST;
 use nova_file_protocol::{
     Access, Error, MAX_LENGTH, Options, PROTOCOL, Reply, Request, Transfer, entries, owner,
@@ -17,6 +19,9 @@ use crate::drivers::Session;
 use crate::ipc::{channel, ok};
 
 // Gli stessi valori sono in tools/nova-dev, `volume.rs`: vanno cambiati insieme.
+/// Settori delle partizioni.
+pub(crate) const VOLUME: Range<u64> = 2048..133_120;
+const NEIGHBOR: Range<u64> = 133_120..135_168;
 const FROM_LINUX: &[u8] = b"scritto da Linux\n";
 const FROM_NOVA: &[u8] = b"scritto da NOVA OS\n";
 const LARGE: usize = 3 << 20;
@@ -46,14 +51,14 @@ pub(crate) struct Service {
 }
 
 impl Service {
-    pub(crate) fn start(program: &Program, disk: Channel, partition: u32) -> Result<Self, u8> {
+    pub(crate) fn start(program: &Program, partition: Channel) -> Result<Self, u8> {
         let [near, far] = ok(Channel::pair());
         let process = ok(program.start_with_stack(PAGES, STACK_PAGES, [0; 2], Some(far.0)));
         let mut mount = Message {
             protocol: owner::PROTOCOL,
             kind: owner::MOUNT,
-            data: &partition.to_le_bytes(),
-            handles: [Some(disk.0), None, None, None],
+            data: &[],
+            handles: [Some(partition.0), None, None, None],
         };
         ok(near.send(&mut mount, None));
         let mut answer = [0];
@@ -107,6 +112,17 @@ impl Service {
         ok(wait(&[&process.0], TIMEOUT));
         let outcome = ok(process.outcome());
         assert!(outcome == Some(Outcome::Exited(0)), "chiusura errata");
+    }
+}
+
+/// Canale limitato a una partizione.
+pub(crate) fn partition(session: &Session, sectors: Range<u64>) -> Channel {
+    let Ok(disk) = RemoteDisk::new(session.connect(MANIFEST.name)) else {
+        panic!("disco non raggiungibile");
+    };
+    match disk.share(sectors.start, sectors.end - sectors.start) {
+        Ok(channel) => channel,
+        Err(_) => panic!("partizione non concessa"),
     }
 }
 
@@ -251,13 +267,15 @@ pub(crate) fn use_files(handle: u64) {
     let disk = Device(disk);
     let session = Session::start(&manager, &disk);
     session.add_driver(&MANIFEST, &driver, [0; 2]);
-    let start = |partition| Service::start(&storage, session.connect(MANIFEST.name), partition);
-
-    // Il disco intero non è un filesystem, la seconda partizione è vuota e la terza non esiste.
-    for partition in [owner::WHOLE_DISK, 1, 2, 128] {
-        assert!(start(partition).is_err(), "filesystem inventato");
+    // Il disco intero non è un filesystem e la seconda partizione è vuota.
+    for channel in [
+        session.connect(MANIFEST.name),
+        partition(&session, NEIGHBOR),
+    ] {
+        let service = Service::start(&storage, channel);
+        assert!(service.is_err(), "filesystem inventato");
     }
-    let start = || match start(0) {
+    let start = || match Service::start(&storage, partition(&session, VOLUME)) {
         Ok(service) => service,
         Err(_) => panic!("filesystem non riconosciuto"),
     };
