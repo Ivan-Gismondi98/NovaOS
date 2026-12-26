@@ -6,6 +6,7 @@ use nova_abi::{Call, CallError};
 
 use crate::call;
 use crate::ipc::{Event, Handle, simple};
+use crate::memory::SharedMemory;
 
 /// Dispositivo che si può usare.
 #[derive(Debug)]
@@ -74,6 +75,18 @@ impl Control {
         let address = unsafe { call(number as u64, [self.0.raw(), argument, target]) }?;
         let start = NonNull::new(ptr::with_exposed_provenance_mut(address as usize));
         Ok((start.ok_or(CallError::Memory)?, value))
+    }
+
+    /// Consente al dispositivo di raggiungere memoria condivisa e restituisce l'indirizzo da
+    /// comunicargli. Il dispositivo la può scrivere solo se l'handle ha [`nova_abi::Rights::WRITE`].
+    pub fn attach(&self, memory: &SharedMemory) -> Result<u64, CallError> {
+        simple(Call::AttachMemory, self.0.raw(), memory.0.raw())
+    }
+
+    /// Toglie al dispositivo la memoria di [`Self::attach`], dall'indirizzo ricevuto allora. Il
+    /// dispositivo deve aver concluso le richieste che la usano.
+    pub fn detach(&self, address: u64) -> Result<(), CallError> {
+        simple(Call::DetachMemory, self.0.raw(), address).map(drop)
     }
 
     /// Crea un evento segnalato a ogni interrupt del dispositivo con il numero indicato.

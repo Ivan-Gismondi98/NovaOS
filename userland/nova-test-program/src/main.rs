@@ -12,6 +12,7 @@ mod disks;
 mod drivers;
 mod ipc;
 mod services;
+mod shared;
 
 use core::arch::{asm, naked_asm};
 use core::hint::{black_box, spin_loop};
@@ -99,6 +100,10 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::Request => succeed(|| ipc::request(handle, argument)),
         Behavior::RequestUnanswered => succeed(|| ipc::request_unanswered(handle)),
         Behavior::RequestAbandoned => succeed(|| ipc::request_abandoned(handle)),
+        Behavior::ShareMemory => succeed(|| shared::share(handle)),
+        Behavior::UseShared => succeed(|| shared::use_shared(handle)),
+        Behavior::MisuseShared => shared::misuse(argument),
+        Behavior::AttachMemory => succeed(|| devices::attach_memory(handle)),
         Behavior::StartPrograms => succeed(|| services::start_programs(handle)),
         Behavior::ServeManaged => services::serve(handle, argument),
         Behavior::RequestManaged => succeed(|| services::request(handle, argument)),
@@ -331,7 +336,10 @@ fn pass_bad_arguments(kernel: u64) {
     const PAGE: u64 = self::PAGE as u64;
     let page = map().as_ptr().addr() as u64;
 
-    for number in [24, 0x100, 1 << 32, u64::MAX] {
+    let first_unused = (0..)
+        .find(|number| Call::from_number(*number).is_none())
+        .unwrap_or(u64::MAX);
+    for number in [first_unused, 0x100, 1 << 32, u64::MAX] {
         expect(number, 0, 0, CallError::UnknownCall);
     }
     let log = Call::Log as u64;

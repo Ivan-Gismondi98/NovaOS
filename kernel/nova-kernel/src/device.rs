@@ -23,8 +23,8 @@ use nova_pci::{
 };
 
 use crate::isolation::{self, Boundary};
-use crate::memory::{self, DeviceMemory, UserSpace};
-use crate::object::{Charge, Event};
+use crate::memory::{self, Budget, ContiguousPages, UserSpace};
+use crate::object::{Charge, Event, SharedMemory};
 use crate::{threads, time};
 
 /// Interrupt dei processori e loro controller: nessun dispositivo può avere registri qui.
@@ -356,13 +356,29 @@ pub(crate) struct Control {
     _charge: Charge,
 }
 
+/// Memoria che il dispositivo può raggiungere.
+enum Buffer {
+    /// Solo del suo driver.
+    Own(ContiguousPages),
+    Shared(Arc<SharedMemory>),
+}
+
+impl Buffer {
+    fn pages(&self) -> &ContiguousPages {
+        match self {
+            Self::Own(pages) => pages,
+            Self::Shared(memory) => &memory.pages,
+        }
+    }
+}
+
 #[derive(Default)]
 struct State {
     /// Il dispositivo può accedere alla memoria.
     active: bool,
     /// Il programma può aver modificato i registri.
     changed: bool,
-    buffers: Vec<DeviceMemory>,
+    buffers: Vec<Buffer>,
     /// Limita gli accessi a `buffers`. Assente senza isolamento o finché non c'è memoria condivisa.
     boundary: Option<Boundary>,
     /// Voce della tabella del dispositivo e interrupt assegnato.
@@ -442,12 +458,13 @@ impl Control {
             return Err(CallError::Argument);
         }
         self.activate()?;
-        let memory = space
-            .lock()
-            .allocate_device_memory(length)
-            .map_err(|_| CallError::Memory)?;
+        let (memory, budget) = {
+            let space = space.lock();
+            let memory = space.allocate_contiguous(length);
+            memory.ok().zip(space.budget()).ok_or(CallError::Memory)?
+        };
         let physical = memory.address();
-        self.share(memory)?;
+        self.share(Buffer::Own(memory), true, budget)?;
         let address = space
             .lock()
             .add_device_memory(self, physical..physical + length)
@@ -455,26 +472,76 @@ impl Control {
         Ok((address, physical))
     }
 
-    /// Rende la memoria accessibile al dispositivo. Resta assegnata fino alla fine dell'uso, anche
-    /// in caso di errore.
-    fn share(&self, memory: DeviceMemory) -> Result<(), CallError> {
+    /// Consente al dispositivo di raggiungere memoria condivisa, anche per scriverla con `write`.
+    /// Restituisce l'indirizzo da comunicargli. Le tabelle contano tra le pagine di `budget`.
+    pub(crate) fn attach(
+        &self,
+        memory: Arc<SharedMemory>,
+        write: bool,
+        budget: Arc<Budget>,
+    ) -> Result<u64, CallError> {
+        self.activate()?;
+        let address = memory.pages.address();
+        self.share(Buffer::Shared(memory), write, budget)?;
+        Ok(address)
+    }
+
+    /// Toglie al dispositivo la memoria condivisa che inizia a `address`. Senza isolamento è il driver
+    /// a garantire che il dispositivo non la usi più.
+    pub(crate) fn detach(&self, address: u64) -> Result<(), CallError> {
+        let mut state = self.state.lock();
+        let is_target = |buffer: &Buffer| matches!(buffer, Buffer::Shared(memory) if memory.pages.address() == address);
+        let index = state.buffers.iter().position(is_target);
+        let buffer = state.buffers.swap_remove(index.ok_or(CallError::Argument)?);
+        let removed = match &mut state.boundary {
+            Some(boundary) => boundary.deny(buffer.pages()),
+            None => true,
+        };
+        if !removed {
+            // Resta assegnata al dispositivo, che potrebbe ancora raggiungerla.
+            state.buffers.push(buffer);
+            return Err(CallError::Closed);
+        }
+        drop(state);
+        drop(buffer);
+        Ok(())
+    }
+
+    fn share(&self, buffer: Buffer, write: bool, budget: Arc<Budget>) -> Result<(), CallError> {
+        /// L'elenco sta nella memoria del kernel, che un processo non deve poter esaurire.
+        const MAX_BUFFERS: usize = 64;
         let isolated = isolation::is_active();
         let mut state = self.state.lock();
-        let result = if isolated {
+        if state.buffers.len() == MAX_BUFFERS {
+            return Err(CallError::Limit);
+        }
+        let address = buffer.pages().address();
+        let is_known = |known: &Buffer| known.pages().address() == address;
+        if state.buffers.iter().any(is_known) {
+            return Err(CallError::Busy);
+        }
+        if isolated {
             if state.boundary.is_none() {
-                let budget = Arc::clone(memory.budget());
                 let device = &self.device;
                 state.boundary = Some(Boundary::new(device.source(), device.identifier, budget)?);
             }
-            match &mut state.boundary {
-                Some(boundary) => boundary.allow(&memory),
-                None => Err(CallError::Closed),
+            let State {
+                boundary, buffers, ..
+            } = &mut *state;
+            let Some(boundary) = boundary else {
+                return Err(CallError::Closed);
+            };
+            let result = boundary.allow(buffer.pages(), write);
+            // Se l'unità non risponde l'accesso potrebbe essere già consentito: la memoria resta
+            // assegnata.
+            if matches!(result, Ok(()) | Err(CallError::Closed)) {
+                buffers.push(buffer);
             }
+            result?;
         } else {
-            Ok(())
-        };
-        state.buffers.push(memory);
-        result
+            state.buffers.push(buffer);
+        }
+        Ok(())
     }
 
     /// Collega un interrupt del dispositivo a un evento.

@@ -99,6 +99,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `processo` | Programmi con memoria propria: avvio, fine, limite di memoria, chiusura forzata |
 | `isolamento` | Programmi ostili: ogni tentativo viene fermato e il resto continua |
 | `messaggi` | Handle, eventi e canali tra programmi, anche errati, lenti o interrotti |
+| `condivisa` | Memoria condivisa tra programmi, diritti, richieste errate e usi vietati |
 | `servizi` | Programmi avviati da altri programmi, gestore dei servizi, riavvii e ricollegamenti |
 | `dispositivi` | Un programma usa un dispositivo virtuale, lo abbandona a metà e un altro lo riprende |
 | `driver` | Il gestore dei dispositivi sceglie i driver, li controlla e sostituisce quelli interrotti o bloccati, con l'isolamento attivo |

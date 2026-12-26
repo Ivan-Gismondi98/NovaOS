@@ -45,11 +45,18 @@ impl Domain {
         self.levels
     }
 
-    /// Consente lettura e scrittura di `length` byte. Inizio e lunghezza sono multipli di una pagina.
+    /// Consente la lettura di `length` byte e, con `write`, anche la scrittura. Inizio e lunghezza sono multipli di una pagina.
     ///
     /// In caso di errore una parte può restare accessibile: il chiamante deve eliminare il dominio
     /// prima di riutilizzare quella memoria.
-    pub fn allow(&self, start: u64, length: u64, tables: &mut impl Tables) -> Result<(), Full> {
+    pub fn allow(
+        &self,
+        start: u64,
+        length: u64,
+        write: bool,
+        tables: &mut impl Tables,
+    ) -> Result<(), Full> {
+        let access = if write { READ | WRITE } else { READ };
         let limit = 1 << (12 + 9 * self.levels);
         let end = start.checked_add(length).ok_or(Full)?;
         if end > limit || !(start | length).is_multiple_of(PAGE_SIZE) {
@@ -68,9 +75,27 @@ impl Domain {
                     value & ADDRESS
                 };
             }
-            tables.write(entry(table, page, 1), page | READ | WRITE);
+            tables.write(entry(table, page, 1), page | access);
         }
         Ok(())
+    }
+
+    /// Vieta di nuovo pagine consentite con [`Self::allow`]. Le tabelle restano assegnate.
+    pub fn deny(&self, start: u64, length: u64, tables: &mut impl Tables) {
+        for page in (start..start + length).step_by(PAGE_SIZE as usize) {
+            let mut table = self.root;
+            for level in (1..=self.levels).rev() {
+                let entry = entry(table, page, level);
+                let value = tables.read(entry);
+                if value & (READ | WRITE) == 0 {
+                    break;
+                }
+                if level == 1 {
+                    tables.write(entry, 0);
+                }
+                table = value & ADDRESS;
+            }
+        }
     }
 
     /// Restituisce le tabelle. L'unità non deve più usarle.
@@ -157,7 +182,7 @@ mod tests {
             };
             let domain = Domain::new(levels, &mut memory).unwrap();
             // Attraversa il confine tra due tabelle dell'ultimo livello.
-            domain.allow(0x3f_e000, 0x4000, &mut memory).unwrap();
+            domain.allow(0x3f_e000, 0x4000, true, &mut memory).unwrap();
             for page in [0x3f_e000, 0x3f_f000, 0x40_0000, 0x40_1000] {
                 assert_eq!(reach(&domain, &memory, page), Some(page));
             }
@@ -171,6 +196,38 @@ mod tests {
     }
 
     #[test]
+    fn access_can_be_limited_and_removed() {
+        let mut memory = Memory {
+            limit: 100,
+            ..Memory::default()
+        };
+        let domain = Domain::new(3, &mut memory).unwrap();
+        domain.allow(0x1f_f000, 0x2000, true, &mut memory).unwrap();
+        domain.allow(0x20_1000, 0x1000, false, &mut memory).unwrap();
+        // Presente, ma senza scrittura.
+        assert_eq!(reach(&domain, &memory, 0x20_1000), None);
+        assert!(
+            memory
+                .words
+                .values()
+                .any(|value| *value == 0x20_1000 | READ)
+        );
+
+        // Comprende pagine mai consentite, anche senza tabelle.
+        domain.deny(0x20_0000, 0x40_0000, &mut memory);
+        assert_eq!(reach(&domain, &memory, 0x1f_f000), Some(0x1f_f000));
+        assert_eq!(reach(&domain, &memory, 0x20_0000), None);
+        assert!(
+            !memory
+                .words
+                .values()
+                .any(|value| *value == 0x20_1000 | READ)
+        );
+        domain.destroy(&mut memory);
+        assert!(memory.pages.is_empty());
+    }
+
+    #[test]
     fn wrong_ranges_and_missing_memory_are_refused() {
         let mut memory = Memory {
             limit: 2,
@@ -178,9 +235,9 @@ mod tests {
         };
         let domain = Domain::new(3, &mut memory).unwrap();
         for (start, length) in [(1, 4096), (0, 1), (1 << 39, 4096), (u64::MAX - 4095, 4096)] {
-            assert_eq!(domain.allow(start, length, &mut memory), Err(Full));
+            assert_eq!(domain.allow(start, length, true, &mut memory), Err(Full));
         }
-        assert_eq!(domain.allow(0, 4096, &mut memory), Err(Full));
+        assert_eq!(domain.allow(0, 4096, true, &mut memory), Err(Full));
         domain.destroy(&mut memory);
         assert!(memory.pages.is_empty());
     }

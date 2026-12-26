@@ -1,0 +1,123 @@
+//! Memoria condivisa tra programmi e con i dispositivi.
+
+use core::ptr::{self, NonNull};
+
+use nova_abi::{Call, CallError};
+
+use crate::ipc::{Handle, simple};
+use crate::{call, unmap};
+
+/// Memoria che si può consegnare ad altri. I diritti `READ` e `WRITE` dell'handle dicono che cosa se
+/// ne può fare.
+#[derive(Debug)]
+pub struct SharedMemory(pub Handle);
+
+impl SharedMemory {
+    /// Crea memoria azzerata. `length` è in byte, multiplo di 4096, al massimo 4 MiB.
+    pub fn new(length: usize) -> Result<Self, CallError> {
+        let number = simple(Call::CreateMemory, length as u64, 0)?;
+        Handle::from_raw(number).map(Self).ok_or(CallError::Handle)
+    }
+
+    /// Rende accessibile tutta la memoria, anche per scriverla con `write`.
+    pub fn map(&self, write: bool) -> Result<Mapping, CallError> {
+        let mut length = 0_u64;
+        let target = ptr::from_mut(&mut length).addr() as u64;
+        let arguments = [self.0.raw(), write.into(), target];
+        // SAFETY: il kernel aggiunge memoria e scrive soltanto in `length`.
+        let address = unsafe { call(Call::MapMemory as u64, arguments) }?;
+        let start = NonNull::new(ptr::with_exposed_provenance_mut(address as usize));
+        Ok(Mapping {
+            start: start.ok_or(CallError::Memory)?,
+            length: length as usize,
+            write,
+        })
+    }
+}
+
+/// Memoria condivisa accessibile al programma, finché esiste questo valore.
+///
+/// Gli altri possono modificarla in ogni momento: si copia fuori **prima** di controllarne il
+/// contenuto, e non se ne ottengono mai riferimenti.
+#[derive(Debug)]
+pub struct Mapping {
+    start: NonNull<u8>,
+    length: usize,
+    write: bool,
+}
+
+impl Mapping {
+    #[must_use]
+    pub fn start(&self) -> NonNull<u8> {
+        self.start
+    }
+
+    #[must_use]
+    pub fn length(&self) -> usize {
+        self.length
+    }
+
+    fn check(&self, offset: usize, length: usize) {
+        assert!(
+            offset
+                .checked_add(length)
+                .is_some_and(|end| end <= self.length),
+            "memoria condivisa fuori dai limiti"
+        );
+    }
+
+    /// Copia fuori una parte della memoria.
+    ///
+    /// # Panics
+    ///
+    /// Se la parte supera i limiti.
+    pub fn read(&self, offset: usize, target: &mut [u8]) {
+        self.check(offset, target.len());
+        let source = self.start.as_ptr().wrapping_add(offset);
+        let (words, rest) = target.as_chunks_mut::<8>();
+        let done = words.len() * 8;
+        for (index, word) in words.iter_mut().enumerate() {
+            // SAFETY: `check` garantisce i limiti e la memoria resta mappata finché esiste `self`.
+            let value = unsafe { source.add(index * 8).cast::<[u8; 8]>().read_volatile() };
+            *word = value;
+        }
+        for (index, byte) in rest.iter_mut().enumerate() {
+            // SAFETY: come sopra.
+            *byte = unsafe { source.add(done + index).read_volatile() };
+        }
+    }
+
+    /// Copia dati nella memoria.
+    ///
+    /// # Panics
+    ///
+    /// Se la parte supera i limiti o se la memoria è in sola lettura.
+    pub fn write(&self, offset: usize, source: &[u8]) {
+        assert!(self.write, "memoria condivisa in sola lettura");
+        self.check(offset, source.len());
+        let target = self.start.as_ptr().wrapping_add(offset);
+        let (words, rest) = source.as_chunks::<8>();
+        let done = words.len() * 8;
+        for (index, word) in words.iter().enumerate() {
+            // SAFETY: come in `read`; la memoria è scrivibile.
+            unsafe {
+                target
+                    .add(index * 8)
+                    .cast::<[u8; 8]>()
+                    .write_volatile(*word)
+            };
+        }
+        for (index, byte) in rest.iter().enumerate() {
+            // SAFETY: come sopra.
+            unsafe { target.add(done + index).write_volatile(*byte) };
+        }
+    }
+}
+
+impl Drop for Mapping {
+    fn drop(&mut self) {
+        // SAFETY: gli accessi passano solo da questo valore o da puntatori che non lo superano.
+        // Un errore lascerebbe soltanto la memoria mappata.
+        let _ = unsafe { unmap(self.start, self.length) };
+    }
+}
