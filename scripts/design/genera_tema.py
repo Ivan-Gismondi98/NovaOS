@@ -14,7 +14,7 @@ from verifica_token import TOKEN_DIR, leaves, rgb
 
 OUTPUT = Path(__file__).resolve().parents[2] / "graphics/nova-theme/src/generated.rs"
 THEMES = ("pure", "cosmic", "deep-blue")
-DOCK = {"bottom": "Bottom", "side": "Side", "both": "Both"}
+DOCK = {"bottom": "Bottom", "side": "Side"}
 INDICATOR = {"dot": "Dot", "line": "Line"}
 QUICK_TILE = {
     "tile-outside": "TileOutside",

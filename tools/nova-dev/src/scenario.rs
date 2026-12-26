@@ -5,7 +5,7 @@ use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread;
 
 use crate::cli::VmOptions;
-use crate::{Error, image, std_library, vm};
+use crate::{Error, image, std_library, vm, volume};
 
 /// Codici con cui QEMU termina quando il kernel usa `exit_emulator`, in kernel/nova-hal.
 const KERNEL_SUCCESS: i32 = 33;
@@ -62,6 +62,8 @@ pub(crate) enum Devices {
     Permissions,
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
     Programs,
+    /// Come [`Self::Programs`], con sfondi e icone.
+    Graphics,
 }
 
 impl Devices {
@@ -930,6 +932,24 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "grafica",
+        description: "interfaccia disegnata nei tre temi, identica a quella di Linux",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Graphics,
+        processor: Processor::Basic,
+        processors: 3,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "NOVA Pure: sfondo",
+            "Cosmic: sfondo",
+            "Deep Blue: sfondo",
+            "Schermate disegnate",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "uefi",
         description: "programma UEFI di prova, senza kernel",
         program: Program::Uefi,
@@ -959,6 +979,7 @@ pub(crate) fn run_all(options: &VmOptions) -> Result<(), Error> {
     let builder = image::Builder::prepare(&[Program::Kernel, Program::Uefi])?;
     // Compilati prima, per non togliere processori alle macchine virtuali.
     std_library::programs()?;
+    volume::reference_program(&["build"])?;
     let run = |scenario: &Scenario| -> Result<String, Error> {
         vm::boot(options, scenario, &builder.create(scenario)?)
     };

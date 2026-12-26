@@ -8,7 +8,8 @@ use std::process::Command;
 
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 
-use crate::{Error, disk, image};
+use crate::std_library::copy_directory;
+use crate::{Error, cargo, disk, image};
 
 const MIB: u64 = 1 << 20;
 const DISK: u64 = 72 * MIB;
@@ -219,6 +220,50 @@ pub(crate) fn check_programs(directory: &Path) -> Result<(), Error> {
         "/dati/lavoro",
     ] {
         expect_file(&volume, path, b"")?;
+    }
+    Ok(())
+}
+
+/// Come [`create`], con ciò che serve al prototipo grafico.
+pub(crate) fn create_graphics(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let design = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/design");
+    let resources = content_path(directory).join("programmi/risorse");
+    for folder in ["wallpapers", "icons", "branding/logo"] {
+        copy_directory(&design.join(folder), &resources.join(folder))?;
+    }
+    create(directory, programs)
+}
+
+/// Il prototipo grafico per Linux: `arguments` sono il comando di Cargo e ciò che lo segue.
+pub(crate) fn reference_program(arguments: &[&str]) -> Result<(), Error> {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../graphics/Cargo.toml");
+    let (command, rest) = arguments.split_first().ok_or("comando assente")?;
+    image::execute(
+        cargo::command()
+            .arg(command)
+            .args(["--release", "--locked", "--quiet"])
+            .args(["--package", "nova-ui-prototype", "--manifest-path"])
+            .arg(manifest)
+            .args(rest),
+    )
+}
+
+/// Confronta le schermate con quelle che lo stesso programma disegna su Linux. Le copia nella cartella
+/// `output`, così si possono guardare.
+pub(crate) fn check_graphics(directory: &Path, output: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let expected = directory.join("linux");
+    fs::create_dir_all(&expected)?;
+    fs::create_dir_all(output)?;
+    let path = expected.to_str().ok_or("percorso temporaneo non valido")?;
+    reference_program(&["run", "--", "schermate", path])?;
+    for theme in ["pure", "cosmic", "deep-blue"] {
+        let name = format!("{theme}.png");
+        let drawn = read_file(&volume, &format!("/dati/{name}"))?;
+        fs::write(output.join(&name), &drawn)?;
+        if drawn != fs::read(expected.join(&name))? {
+            return Err(format!("{name} non coincide con quella di Linux").into());
+        }
     }
     Ok(())
 }

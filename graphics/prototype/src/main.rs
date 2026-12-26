@@ -26,10 +26,12 @@ type Outcome<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const USAGE: &str = "Uso:
   nova-ui-prototype immagini <uscita> [cartella da mostrare]
   nova-ui-prototype interazione <uscita> [cartella da mostrare]
+  nova-ui-prototype schermate <uscita>
   nova-ui-prototype misure
   nova-ui-prototype semantica
   nova-ui-prototype logo-avvio <file>";
 const SCREEN: (f32, f32) = (1536.0, 864.0);
+const DRAWING_STACK: usize = 2 << 20;
 const SAMPLES: usize = 60;
 /// Bastano per una mediana stabile, in meno di un secondo.
 const COST_SAMPLES: usize = 21;
@@ -42,6 +44,7 @@ fn main() -> ExitCode {
         ["immagini", output, folder] => images(Path::new(output), Path::new(folder)),
         ["interazione", output] => interactions(Path::new(output), Path::new(".")),
         ["interazione", output, folder] => interactions(Path::new(output), Path::new(folder)),
+        ["schermate", output] => screens(Path::new(output)),
         ["misure"] => measure(),
         ["semantica"] => semantics(),
         ["logo-avvio", output] => boot_logo::render()
@@ -119,6 +122,74 @@ fn images(output: &Path, folder: &Path) -> Outcome {
         }
     }
     Ok(())
+}
+
+/// La stessa schermata in ogni tema, uguale su Linux e su NOVA OS: serve a confrontare i due sistemi.
+///
+/// Un thread per tema: la prova dura meno e più calcoli vettoriali si alternano sui processori.
+fn screens(output: &Path) -> Outcome {
+    let drawn = std::thread::scope(|scope| {
+        let threads: Vec<_> = themes::ALL
+            .iter()
+            .map(|theme| {
+                std::thread::Builder::new()
+                    .stack_size(DRAWING_STACK)
+                    // Gli errori non passano tra thread: basta il loro testo.
+                    .spawn_scoped(scope, || {
+                        screen(theme, output).map_err(|error| error.to_string())
+                    })
+            })
+            .collect();
+        let join = |thread: std::io::Result<std::thread::ScopedJoinHandle<'_, _>>| {
+            thread
+                .map_err(|error| error.to_string())?
+                .join()
+                .unwrap_or_else(|_| Err("disegno interrotto".into()))
+        };
+        threads.into_iter().map(join).collect::<Vec<_>>()
+    });
+    for line in drawn {
+        println!("{}", line?);
+    }
+    println!("Schermate disegnate");
+    Ok(())
+}
+
+/// Disegna due volte la schermata di un tema e descrive i tempi.
+fn screen(theme: &Theme, output: &Path) -> Outcome<String> {
+    let entries = [("Documenti", true), ("Progetti", true), ("note.txt", false)];
+    let mut desktop = Desktop::new(theme.id, Folder::fixed("Prova", &entries))?;
+    // La scelta automatica dipende dalla velocità del computer.
+    desktop.set_transparency(TransparencyMode::On)?;
+    desktop.show_message("Prova di disegno: nessun servizio NOVA");
+    let started = Instant::now();
+    let background = wallpaper::load(theme.id, 1920, 1080)?;
+    let loaded = started.elapsed();
+    // Le istruzioni di ogni processore a 64 bit: con altre pochi pixel cambiano di un'unità.
+    let mut engine = VelloEngine::new(true);
+    let layers = desktop.layers(SCREEN.0, SCREEN.1);
+    let scene = Frame::new(desktop.theme(), layers, &engine).paint(&Interaction::default());
+    let mut icons = IconStore::new(theme.folder);
+    let mut pixmap = background.clone();
+    let mut times = [Duration::ZERO; 2];
+    for time in &mut times {
+        pixmap.data_mut().copy_from_slice(background.data());
+        let target = Target {
+            frame: &mut pixmap,
+            scale: 1.25,
+            origin: (0, 0),
+        };
+        let started = Instant::now();
+        engine.render(&scene, target, &mut icons)?;
+        *time = started.elapsed();
+    }
+    pixmap.save_png(output.join(format!("{}.png", theme.id.0)))?;
+    let [first, second] = times.map(milliseconds);
+    Ok(format!(
+        "{}: sfondo {:.0} ms, primo disegno {first:.0} ms, secondo {second:.0} ms",
+        theme.name,
+        milliseconds(loaded)
+    ))
 }
 
 /// Momenti dell'interazione, ottenuti inviando gli stessi eventi di un dispositivo.

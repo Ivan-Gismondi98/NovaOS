@@ -13,7 +13,7 @@ use crate::{Error, cargo, image};
 
 const TARGET: &str = "x86_64-unknown-nova";
 /// Programmi che la usano: cartella, nome dell'eseguibile e del file sul disco di prova.
-const PROGRAMS: [(&str, &str, &str); 5] = [
+const PROGRAMS: [(&str, &str, &str); 6] = [
     ("userland/nova-std-test", "nova-std-test", "prova"),
     ("userland/nova-session", "nova-session", "sessione"),
     (
@@ -26,6 +26,7 @@ const PROGRAMS: [(&str, &str, &str); 5] = [
         "nova-permissions-test",
         "prova-permessi",
     ),
+    ("graphics/prototype", "nova-ui-prototype", "grafica"),
     ("third_party/hexyl", "hexyl", "hexyl"),
 ];
 
@@ -198,7 +199,7 @@ fn assemble(output: &Path, libraries: &[PathBuf]) -> Result<PathBuf, Error> {
     Ok(sysroot)
 }
 
-fn copy_directory(from: &Path, to: &Path) -> Result<(), Error> {
+pub(crate) fn copy_directory(from: &Path, to: &Path) -> Result<(), Error> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;

@@ -10,11 +10,11 @@ pub enum Mode {
     Dark,
 }
 
+/// Posizione del dock: sullo schermo ce n'è sempre uno solo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DockPlacement {
     Bottom,
     Side,
-    Both,
 }
 
 /// Segno sotto le applicazioni aperte nel dock.

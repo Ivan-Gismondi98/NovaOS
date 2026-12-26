@@ -1,12 +1,14 @@
 //! Icone SVG convertite alla dimensione richiesta e conservate.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use nova_theme::{Color, FolderColors};
 use resvg::usvg;
 use tiny_skia::{Pixmap, Transform};
+
+use crate::resources;
 
 /// Colori scritti nei sorgenti delle cartelle, sostituiti con quelli del tema.
 const FOLDER_SOURCE: [&str; 3] = ["#49B3FD", "#526CFA", "#2F8FF5"];
@@ -25,7 +27,7 @@ pub struct IconStore {
 impl IconStore {
     pub fn new(folder: FolderColors) -> Self {
         Self {
-            root: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/design/icons"),
+            root: resources::path("icons"),
             folder: [folder.top, folder.bottom, folder.tab],
             cache: HashMap::new(),
         }

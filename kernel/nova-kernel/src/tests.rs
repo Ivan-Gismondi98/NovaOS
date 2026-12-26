@@ -100,6 +100,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "audio" => check_sound(info),
         "file" => check_files(info, Behavior::UseFiles),
         "std" => check_files(info, Behavior::UsePrograms),
+        "grafica" => check_files(info, Behavior::DrawInterface),
         "volumi" => check_volumes(info),
         "sistema" => check_system(info),
         "identita" | "permessi" => check_sessions(info),
@@ -1462,8 +1463,12 @@ fn check_files(info: &BootInfo<'_>, behavior: Behavior) {
     send(&near, 0, &[], [manager, driver, storage, disk]);
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
-        // Con margine: la memoria condivisa di un programma finito torna libera poco dopo.
-        pages: 48 * PROCESS_PAGES,
+        // Con margine: la memoria condivisa di un programma finito torna libera poco dopo. Le immagini
+        // di uno schermo occupano da sole oltre 100 MiB.
+        pages: match behavior {
+            Behavior::DrawInterface => 210 * PROCESS_PAGES,
+            _ => 48 * PROCESS_PAGES,
+        },
         ..Setup::new(module(info, "programma"), behavior, 0)
     }
     .start();

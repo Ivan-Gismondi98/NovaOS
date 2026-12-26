@@ -5,7 +5,7 @@
       "id": "cosmic",
       "name": "NOVA Cosmic",
       "mode": "dark",
-      "dock-suggested": "both",
+      "dock-suggested": "side",
       "running-indicator": "line",
       "quick-tile": "circle-outside",
       "contrast-backdrop": "#e08bd0"

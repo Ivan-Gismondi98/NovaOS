@@ -1,6 +1,6 @@
 # Librerie grafiche: confronto per G-07
 
-**Stato: gruppo A approvato da Il Señor il 26 dicembre 2026.** Per ora si usa solo nel prototipo su Linux. Prove eseguite il 26 dicembre 2026 con Rust 1.100.1.
+**Stato: gruppo A approvato da Il Señor il 26 dicembre 2026.** Funziona anche su NOVA OS, per ora in una prova. Prove eseguite il 26 dicembre 2026 con Rust 1.100.1.
 
 ## Domanda
 
@@ -70,6 +70,17 @@ Spostamento di una finestra con il gruppo A, in WSL, nei tre temi. Millisecondi;
 
 Il vetro costa circa 2,5-4 ms in più a 1920×1080 e 6,5-10 ms in 4K, dove è al limite. Con questi tempi Auto la accenderebbe a 1920×1080 e la terrebbe spenta in 4K. Sono tempi di disegno, perché il prototipo non apre finestre e la fluidità a schermo non è stata osservata. Tutti i 41 test sono riusciti e le immagini di riferimento coincidono. Gli altri temi e il solido in movimento sono stati misurati con una modifica temporanea; ora il comando `misure` li confronta in tutti i temi.
 
+### Su NOVA OS
+
+Lo scenario `grafica` disegna una schermata 1920×1080 per tema, con la trasparenza, dentro NOVA OS in QEMU. **Le tre immagini coincidono byte per byte con quelle di Linux.** Millisecondi, con tre disegni contemporanei e le sole istruzioni SSE2:
+
+| Sistema | Sfondo dal JPEG | Primo disegno | Secondo disegno |
+|---|---:|---:|---:|
+| NOVA OS, QEMU senza accelerazione | 2473-3120 | 3731-4021 | 620-815 |
+| Linux, stesso computer | 135-166 | 24-36 | 21-23 |
+
+I tempi di NOVA OS misurano soprattutto l'emulatore, che traduce ogni istruzione: non dicono quanto sarà fluido. Serve una misura con KVM. Il primo disegno comprende la conversione delle icone SVG.
+
 ## Integrazione
 
 | Aspetto | A: `vello_cpu`, `parley` | B: `tiny-skia`, `cosmic-text` |
@@ -90,14 +101,14 @@ I due target che falliscono non usano i registri SIMD. L'errore non riguarda le 
 **Gruppo A**, per tre motivi: è circa il 30-40% più veloce, vieta `unsafe` nel renderer e usa direttamente il carattere approvato. Condizioni:
 
 1. Versioni fissate e accesso solo attraverso la scena di `nova-ui-core`: cambiare libreria non tocca componenti e applicazioni.
-2. Prova sul target dei programmi NOVA appena disponibile. Se fallisce, B è già scritto e provato.
+2. Prova sul target dei programmi NOVA appena disponibile: **riuscita**, vedere sopra.
 3. `resvg` resta fuori dal sistema: le icone si convertono in fase di build.
 
-Il prototipo mantiene anche il gruppo B finché la condizione 2 non è verificata.
+Il gruppo B resta nel prototipo solo per i confronti e si può togliere.
 
 ## Limiti delle prove
 
-- Eseguite in un container Linux e in WSL su GhismoPC, non su NOVA OS.
+- Tempi significativi solo in un container Linux e in WSL su GhismoPC; su NOVA OS manca una misura con KVM.
 - Un solo thread; le versioni a più thread non sono state provate.
 - Testi solo in caratteri latini: arabo, cinese, emoji e disposizione da destra a sinistra restano da verificare.
 - Memoria usata e consumo di energia non misurati.

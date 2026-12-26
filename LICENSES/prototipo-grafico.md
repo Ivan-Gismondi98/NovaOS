@@ -2,7 +2,7 @@
 
 Generato da `scripts/design/licenze_prototipo.py`: non modificare a mano.
 
-Servono solo a `graphics/prototype`, che gira su Linux e non viene distribuito. La licenza è quella dichiarata da ogni pacchetto su crates.io; il testo nei sorgenti va verificato prima di adottare una libreria.
+Servono solo a `graphics/prototype`, che gira su Linux e nelle prove di NOVA OS e non viene distribuito. La licenza è quella dichiarata da ogni pacchetto su crates.io; il testo nei sorgenti va verificato prima di adottare una libreria.
 
 | Componente | Versione | Licenza (SPDX) | Fonte |
 |---|---|---|---|

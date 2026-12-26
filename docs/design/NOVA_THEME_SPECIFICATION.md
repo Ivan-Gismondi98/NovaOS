@@ -73,7 +73,7 @@ In Deep Blue il riempimento con l'accento si stacca poco dal pannello nel caso p
 | Superfici | Bianco azzurrato, vetro chiaro | Blu quasi nero, vetro scuro | Blu profondo, vetro bluastro |
 | Accento | Blu, sfumatura verso il viola | Azzurro elettrico e viola | Blu e ciano |
 | Bagliore | Nessuno | Controllato: dock, logo, cursori | Leggero: logo, icone |
-| Dock proposto | Inferiore | Laterale e inferiore | Inferiore |
+| Dock proposto | Inferiore | Laterale | Inferiore |
 | Indicatore di applicazione aperta | Punto (non visibile nel riferimento) | Linea luminosa | Punto |
 | Riquadri dei Controlli Rapidi | Rettangolo con etichetta esterna | Cerchio con etichetta esterna | Riquadro con etichetta interna |
 | Cartelle | Azzurro verso viola | Azzurro verso blu | Azzurro uniforme |

@@ -58,6 +58,7 @@ pub(crate) fn boot(
         Devices::Disks => disk::create(&work_dir.0)?,
         Devices::Volume | Devices::Volumes => volume::create(&work_dir.0, &[])?,
         Devices::Programs => volume::create(&work_dir.0, &std_library::programs()?)?,
+        Devices::Graphics => volume::create_graphics(&work_dir.0, &std_library::programs()?)?,
         Devices::System => volume::create_system(&work_dir.0, &std_library::programs()?)?,
         Devices::Identity => volume::create_identity(&work_dir.0, &std_library::programs()?)?,
         Devices::Permissions => {
@@ -86,6 +87,7 @@ pub(crate) fn boot(
         Devices::Volume => volume::check(&work_dir.0)?,
         Devices::Volumes => volume::check_managed(&work_dir.0)?,
         Devices::Programs => volume::check_programs(&work_dir.0)?,
+        Devices::Graphics => volume::check_graphics(&work_dir.0, &log.with_extension(""))?,
         Devices::System => volume::check_system(&work_dir.0)?,
         Devices::Identity => volume::check_identity(&work_dir.0)?,
         Devices::Permissions => volume::check_permissions(&work_dir.0)?,
@@ -202,8 +204,6 @@ fn qemu_args(
     let mut args: Vec<OsString> = [
         "-machine",
         "q35,accel=tcg",
-        "-m",
-        "256",
         // Nessun dispositivo implicito: in particolare, nessuna scheda di rete.
         "-nodefaults",
         // Il kernel lo usa per chiudere QEMU con un esito: indirizzo in kernel/nova-hal.
@@ -229,6 +229,8 @@ fn qemu_args(
     args.push(format!("file,id=serial0,path={}", option_value(log)?).into());
     args.push("-serial".into());
     args.push("chardev:serial0".into());
+    let has_screens = image.is_some_and(|(_, scenario)| scenario.devices == Devices::Graphics);
+    args.extend(["-m", if has_screens { "512" } else { "256" }].map(OsString::from));
     if let Some((image, scenario)) = image {
         if scenario.optional_data {
             // La scheda grafica esiste, ma nessuna finestra ne mostra il contenuto.
@@ -272,6 +274,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Volume
             | Devices::Volumes
             | Devices::Programs
+            | Devices::Graphics
             | Devices::System
             | Devices::Identity
             | Devices::Permissions
@@ -300,6 +303,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Volume
         | Devices::Volumes
         | Devices::Programs
+        | Devices::Graphics
         | Devices::System
         | Devices::Identity
         | Devices::Permissions => {
