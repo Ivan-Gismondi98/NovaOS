@@ -5337,7 +5337,7 @@ Un evento si dichiara collegato solo dopo una prova che parte dalla funzione rea
 
 # REV19 — Edizioni, prestazioni adattive e completamento dell'Interaction Engine
 
-**Stato:** requisiti approvati dal responsabile del progetto e consegnati il 26 dicembre 2026. Il raccordo con le revisioni precedenti, la collocazione nella roadmap e le proposte del cap. 7 diventano approvati con l'unione della relativa pull request. Specifica progettuale, non implementazione.  
+**Stato:** contiene decisioni approvate dal responsabile del progetto e proposte tecniche di Claude Code, distinte nel cap. 2. L'unione della pull request aggiunge il documento al repository: non approva le proposte né le questioni E-01–E-06, e non avvia alcuna tappa. Specifica progettuale, non implementazione.  
 **Regola di continuità:** questa revisione conserva integralmente la REV18 e aggiunge le decisioni successive. Il file della REV18 rimane invariato.
 
 ## 1. Origine
@@ -5351,33 +5351,60 @@ Il responsabile del progetto ha consegnato un documento che parte dalla REV13 e 
 
 Il documento ricevuto non contiene le REV14-REV18 del progetto perché nasce prima di esse: non le annulla.
 
-## 2. Decisioni precedenti che cambiano
+## 2. Che cosa è approvato e che cosa è proposto
 
-| Decisione | Prima | Da questa revisione |
+Ogni capitolo riporta il proprio stato:
+
+- **Approvato:** deciso dal responsabile del progetto nel documento consegnato.
+- **Requisito ricevuto:** contenuto nel documento consegnato; i dettagli di realizzazione vanno verificati durante lo sviluppo.
+- **Proposta di Claude Code:** da approvare in modo esplicito. Il merge non basta.
+
+### 2.1 Decisioni approvate dal responsabile del progetto
+
+1. Tre edizioni: NOVA OS Light, con desktop grafico minimale, NOVA OS Pro e NOVA OS AI Integrated.
+2. Pro adatta grafica e prestazioni all'hardware; l'utente può controllare e bloccare le preferenze.
+3. AI Integrated usa soprattutto AI locale; il sistema essenziale non dipende dal cloud.
+4. NOVA Adaptive Performance Engine applica da solo ottimizzazioni consentite, reversibili e verificabili.
+5. Se la RAM scarseggia, la risposta è progressiva e può arrivare a sospendere le applicazioni inattive, conservandone lo stato quando possibile.
+6. Gli obiettivi di RAM sono ambiziosi e da misurare, non risultati.
+7. Distribuzione e installazione sono modulari.
+8. L'idoneità dell'hardware per AI Integrated si valuta automaticamente.
+9. La personalizzazione delle interazioni è massima, globale e per singola applicazione, dalle Impostazioni e da strumenti visuali, nel rispetto di sicurezza, stabilità, accessibilità e prestazioni. Le applicazioni di terze parti espongono i propri punti di personalizzazione tramite API autorizzate.
+
+La decisione 1 sostituisce l'edizione unica iniziale della REV7, cap. 2. Le altre decisioni precedenti restano valide.
+
+### 2.2 Proposte tecniche di Claude Code, non approvate
+
+| ID | Proposta | Dove |
 |---|---|---|
-| Edizioni (REV7, cap. 2) | Una sola edizione desktop iniziale, modulare | Tre edizioni: **NOVA OS Light**, **NOVA OS Pro**, **NOVA OS AI Integrated**. Resta la modularità: un solo codice e un solo sistema di pacchetti |
-| Profili di interazione (REV17, cap. 7) | I profili iniziali si duplicano ma non si modificano | L'utente può modificarli. Il sistema conserva l'originale, quindi il ripristino resta sempre possibile |
-| Performance Engine (REV4, cap. 41) | Non assegnato ad alcuna fase | Si chiama NOVA Adaptive Performance Engine, è lo stesso componente e segue le tappe del cap. 6 |
-
-Tutte le altre decisioni restano valide.
+| T-01 | Ordine di priorità completo tra regole, profili assegnati e regole temporanee | Cap. 3.8 |
+| T-02 | Modo in cui i profili iniziali diventano modificabili | Cap. 3.8 |
+| T-03 | Unione dei moduli equivalenti e significato di "NOVA Memory Manager" | Cap. 4.2 |
+| T-04 | Interventi sui componenti esistenti | Cap. 5 |
+| T-05 | Tappe P1-P9, loro ordine e fase | Cap. 6 |
+| T-06 | Suoni di riscontro tramite NOVA Sound Manager e momento in cui scrivere i documenti | Cap. 3.8 |
+| E-01–E-06 | Questioni aperte, con una soluzione suggerita | Cap. 7 |
 
 ## 3. Interaction Engine: aggiunte alla REV17
+
+**Stato:** requisiti ricevuti, tranne il cap. 3.8, che contiene proposte di Claude Code.
 
 La massima personalizzazione, globale e per singola applicazione, è un requisito ufficiale. La REV17 ne copriva già la maggior parte: clic, pressioni, gesti, priorità, Edit Mode, profili di soli dati, sicurezza e accessibilità. Si aggiunge quanto segue.
 
 ### 3.1 Regole
 
 - Un'applicazione può avere sensibilità, velocità e soglie proprie, oltre alle azioni.
-- Un profilo si può assegnare a un'applicazione o a un contesto.
+- Un profilo si può assegnare a un'applicazione o a un contesto, se supportato.
+- I profili iniziali sono configurazioni modificabili e ripristinabili. La REV17, cap. 7, permetteva solo di duplicarli.
 - Una regola si può duplicare e disattivare senza cancellarla.
 - L'utente vede quale regola è attiva in un punto, da dove proviene, e può tornare a quella globale.
-- La priorità della REV17, cap. 8, vale anche per i profili assegnati: regola dell'applicazione, profilo assegnato all'applicazione, regola globale del profilo attivo, comportamento predefinito NOVA. Le regole temporanee valgono solo durante la modalità che le ha create. Vincoli di sicurezza e accessibilità prevalgono sempre.
+- Le regole di un'applicazione prevalgono su quelle globali solo nel contesto dichiarato. I vincoli di sicurezza e accessibilità prevalgono sempre.
 - La regola di un'applicazione si lega alla sua identità verificata, non al nome mostrato.
 
 ### 3.2 Dispositivi e gesti
 
 - Penne, gesti del mouse, trascinamento con più dita e sequenze miste di tasti e puntatore, quando il dispositivo li supporta.
-- Riscontro visivo, sonoro o aptico, configurabile. I suoni passano da NOVA Sound Manager (REV18).
+- Riscontro visivo, sonoro o aptico, configurabile.
 - Protezione dagli input ripetuti involontari.
 - Le funzioni che il dispositivo non supporta sono indicate come tali.
 
@@ -5395,22 +5422,30 @@ Si aggiungono le categorie **Penna e dispositivi compatibili** e **Feedback**, u
 
 Interfacce pubbliche e versionate permettono alle applicazioni di dichiarare contesti, azioni, gesti e componenti modificabili, di ricevere gli eventi autorizzati e di mostrare anteprime. Le applicazioni Linux restano nei limiti dell'ambiente di compatibilità: non si promette la personalizzazione del loro interno.
 
-### 3.6 Configurazioni
+### 3.6 Configurazioni, verifiche e documenti
 
 Il formato ha una versione e una migrazione. Una configurazione non valida non impedisce l'avvio della Desktop Shell né blocca i dispositivi: si torna al profilo Standard e si annota il motivo nel registro locale. Il ripristino deve riuscire anche quando il puntatore non è utilizzabile.
+
+Le verifiche comprendono anche carico e latenza dell'input, isolamento tra applicazioni, dispositivi con capacità diverse e migrazione delle configurazioni.
+
+Documenti richiesti, in `docs/design/`: `NOVA_INTERACTION_ENGINE.md`, già presente, `NOVA_GESTURE_MANAGER.md`, `NOVA_EDIT_MODE.md`, `NOVA_INTERACTION_SETTINGS.md`, `NOVA_INTERACTION_API.md` e `NOVA_INTERACTION_TEST_PLAN.md`.
 
 ### 3.7 Punti in cui prevale la REV17
 
 - **Azioni distruttive:** il testo ricevuto le esclude solo come valore predefinito delle pressioni prolungate. Resta il divieto della REV17, cap. 8, più prudente.
 - **Pressione di 10 secondi:** nessuna azione finché l'utente non la assegna, in entrambi i testi.
 
-### 3.8 Prove e documenti
+### 3.8 Proposte di Claude Code
 
-Alle verifiche della REV17 si aggiungono carico e latenza dell'input, isolamento tra applicazioni, dispositivi con capacità diverse e migrazione delle configurazioni.
-
-`NOVA_INTERACTION_ENGINE.md` esiste. `NOVA_GESTURE_MANAGER.md`, `NOVA_EDIT_MODE.md`, `NOVA_INTERACTION_SETTINGS.md`, `NOVA_INTERACTION_API.md` e `NOVA_INTERACTION_TEST_PLAN.md` si scrivono con la tappa che realizza il rispettivo componente, in `docs/design/`.
+- **T-01, priorità:** vincoli di sicurezza e accessibilità; regola dell'applicazione; profilo assegnato all'applicazione; regola globale del profilo attivo; comportamento predefinito NOVA. Le regole temporanee valgono solo durante la modalità che le ha create.
+- **T-02, profili iniziali:** l'utente modifica una copia con lo stesso nome; il sistema conserva l'originale per il ripristino.
+- **T-06, suoni e documenti:** i suoni di riscontro passano da NOVA Sound Manager (REV18); ogni documento mancante si scrive con la tappa che realizza il rispettivo componente.
 
 ## 4. Edizioni e prestazioni: come leggere l'Allegato A
+
+### 4.1 Testo ricevuto
+
+**Stato:** decisioni approvate e requisiti ricevuti. Nell'Allegato A le decisioni approvate sono nei cap. 1 e 15; valori numerici, moduli e soglie restano obiettivi o candidati, come il testo stesso indica.
 
 L'Allegato A riporta il capitolo ricevuto. Sono stati adeguati solo i nomi delle applicazioni, secondo la REV15, e i rimandi al numero di revisione:
 
@@ -5422,7 +5457,11 @@ L'Allegato A riporta il capitolo ricevuto. Sono stati adeguati solo i nomi delle
 | NOVA Store | RustyStore |
 | REV14 e REV15 come numero del documento | REV18 e REV19 |
 
-I moduli dell'Allegato A, cap. 13, si sommano a quelli della REV4, cap. 41.7, senza duplicarli:
+### 4.2 Raccordo con la REV4 (T-03)
+
+**Stato:** proposta di Claude Code.
+
+Il Performance Engine della REV4, cap. 41, e NOVA Adaptive Performance Engine sono lo stesso componente. I moduli dell'Allegato A, cap. 13, si sommano a quelli della REV4, cap. 41.7, senza duplicarli:
 
 | Allegato A | REV4 | Regola |
 |---|---|---|
@@ -5438,11 +5477,13 @@ I profili Balanced, Efficiency, Performance, Gaming, Creative e Development rest
 
 ## 5. Confronto con il lavoro già completato
 
-Nessuna parte realizzata va eliminata. Questi punti richiedono un intervento, ciascuno con piano e approvazione propri prima della modifica:
+**Stato:** la colonna "Situazione" descrive il codice attuale; "Intervento" e "Quando" sono proposte di Claude Code (T-04).
+
+Questa revisione non modifica né elimina codice. Ogni intervento richiede un piano e un'approvazione propri:
 
 | Componente | Situazione | Intervento | Quando |
 |---|---|---|---|
-| Memoria del kernel (0005, 0032) | Limiti per gruppo già presenti. Mancano recupero, compressione, swap e avviso di pressione | Tappe P2 e P5 | Prima di P4 |
+| Memoria del kernel (0005, 0032) | Limiti per gruppo già presenti. Mancano recupero, compressione, swap e avviso di pressione | Avviso di pressione e rilascio delle cache nella tappa P2; compressione e swap, se utili, nella tappa P5 | P2 prima di P4; P5 dopo P4 |
 | Processi (0009, 0011) | Si avviano e si fermano, ma non si sospendono | Sospensione cooperativa, tappa P4 | Fase 14 |
 | Finestre (0050, 0054) | Una finestra a schermo intero in 4K usa 64 MiB; in Full HD circa 16 MiB | Dichiarare la risoluzione di ogni misura. In 4K poche finestre assorbono buona parte dell'obiettivo RAM di Light: valutare il rilascio delle immagini delle finestre nascoste | Fase 12 |
 | Trasparenza Auto | Già automatica, con regola fissa, misura reale e scelta manuale che la blocca: è conforme | Aggiungere isteresi e tempi minimi quando l'adattamento sarà continuo | Tappa P3 |
@@ -5450,9 +5491,11 @@ Nessuna parte realizzata va eliminata. Questi punti richiedono un intervento, ci
 | Servizi (0026) | Avvio su richiesta già presente: è conforme | Nessuno | — |
 | Compatibilità Linux (Fase 14B) | I programmi Linux non possono salvare lo stato su richiesta | Non sospenderli automaticamente senza una garanzia equivalente | Fase 14B |
 
-I lavori in corso delle Fasi 11 e 12 non si fermano.
+I lavori già approvati delle Fasi 11 e 12 proseguono senza variazioni.
 
-## 6. Collocazione nella roadmap
+## 6. Collocazione nella roadmap (T-05)
+
+**Stato:** proposta di Claude Code. Nessuna tappa inizia senza il proprio checkpoint: piano, approvazione esplicita del responsabile del progetto, poi implementazione.
 
 | Tappa | Contenuto | Fase | Prerequisiti |
 |---|---|---|---|
@@ -5464,7 +5507,11 @@ I lavori in corso delle Fasi 11 e 12 non si fermano.
 | **P6** Installazione | Scelta dell'edizione e dei componenti, verifica dell'idoneità hardware | 15 | P3, P4 |
 | **P7** Schede | Collaborazione tra RustyBrowser e gestione della memoria | 16 | P4 |
 | **P8** AI Integrated | Runtime locale, modelli caricati su richiesta, AI Advisor Bridge | 17 | P3, P6 |
-| **P9** Convalida | Obiettivi misurati su più computer reali; solo allora diventano requisiti | 19 | Tutte le precedenti |
+| **P9** Convalida | Obiettivi misurati su più computer reali; solo allora diventano requisiti | 19 | Le tappe precedenti approvate e svolte |
+
+Le dipendenze sono a senso unico: P1 → P2 → P4 → P5. P4 non richiede P5: la sospensione cooperativa funziona anche senza compressione e swap. P5 viene dopo perché solo con P4 si può misurare quanta memoria resta da recuperare.
+
+L'Allegato A, cap. 8.1, descrive un ordine diverso, quello in cui il sistema interviene mentre è in uso: lì la compressione precede la sospensione. Non è l'ordine di sviluppo. Finché P5 non esiste, il sistema salta quel passaggio; quando esiste, lo applica nella posizione prevista.
 
 Power Coordinator e consumi su batteria seguono il Power Manager, che dipende dall'hardware fisico. Le aggiunte del cap. 3 seguono le tappe I3-I6 dell'Interaction Engine.
 
@@ -5472,7 +5519,9 @@ I documenti dell'Allegato A, cap. 13, si creano con la tappa che li riguarda. No
 
 ## 7. Questioni aperte
 
-| ID | Questione | Proposta | Quando serve |
+**Stato:** aperte. La colonna "Suggerimento" è di Claude Code e non è una decisione. Ogni questione si chiude solo con una risposta esplicita del responsabile del progetto.
+
+| ID | Questione | Suggerimento | Quando serve |
 |---|---|---|---|
 | E-01 | Ordine di pubblicazione delle tre edizioni | Light e Pro insieme, perché differiscono solo per i componenti; AI Integrated dopo la Fase 17 | Fase 14 |
 | E-02 | L'Allegato A elenca l'Interaction Engine solo in Pro, ma la personalizzazione è un requisito di tutto NOVA OS | Clic, gesti, regole e Impostazioni in tutte le edizioni; Edit Mode incluso da Pro e installabile in Light | Fase 13 |
@@ -5485,7 +5534,7 @@ Restano da definire con prove, come indicato nell'Allegato A: valori finali di R
 
 ## 8. Registro revisioni
 
-- REV19: tre edizioni, NOVA Adaptive Performance Engine, gestione progressiva della memoria, tappe P1-P9; aggiunte all'Interaction Engine; registrate le questioni E-01–E-06. REV18 e tutto il contenuto precedente sono conservati integralmente.
+- REV19: tre edizioni, NOVA Adaptive Performance Engine, gestione progressiva della memoria e aggiunte all'Interaction Engine; proposte T-01–T-06, comprese le tappe P1-P9, e questioni aperte E-01–E-06. REV18 e tutto il contenuto precedente sono conservati integralmente.
 - Nessuna di queste decisioni implica che un componente sia già implementato: l'avvio di ogni fase richiede le approvazioni previste.
 
 ---

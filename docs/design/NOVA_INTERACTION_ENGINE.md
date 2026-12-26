@@ -140,7 +140,7 @@ Nel prototipo:
 
 Restano per le tappe successive: scelta delle associazioni una per una, schede dei gesti, importazione dei profili dalla finestra, widget, più schermi, annunci di Edit Mode allo screen reader e salvataggio.
 
-La REV19 aggiunge requisiti non ancora realizzati. Ogni voce richiede l'approvazione prima di modificare il codice:
+La REV19 aggiunge requisiti non ancora realizzati. La colonna "Tappa" è una proposta; ogni voce richiede un piano e l'approvazione prima di modificare il codice:
 
 | Aggiunta | Situazione in `nova-interaction` | Tappa |
 |---|---|---|
