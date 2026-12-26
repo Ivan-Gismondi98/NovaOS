@@ -25,6 +25,7 @@ const MODULE: &str = "modulo di prova di NOVA OS\n";
 
 const PROGRAM_FILE: &str = "::/nova/programma.elf";
 const MANAGER_FILE: &str = "::/nova/servizi.elf";
+const MANAGER_MODULE: &str = "module_path: boot():/nova/servizi.elf\nmodule_string: servizi\n";
 /// Moduli aggiunti agli scenari con dispositivi: nome del programma, percorso e nome del modulo.
 const DEVICE_PROGRAMS: [(&str, &str, &str); 5] = [
     (
@@ -124,6 +125,8 @@ impl Builder {
                 }
                 if scenario.programs {
                     files.push((&program, PROGRAM_FILE));
+                }
+                if uses_manager(scenario) {
                     files.push((&manager, MANAGER_FILE));
                 }
                 let device_programs =
@@ -140,6 +143,11 @@ impl Builder {
         }
         Ok(image)
     }
+}
+
+/// Il gestore dei servizi serve alle prove e al sistema completo.
+fn uses_manager(scenario: &Scenario) -> bool {
+    scenario.programs || scenario.devices == Devices::System
 }
 
 fn loader_config(scenario: &Scenario) -> String {
@@ -174,10 +182,11 @@ fn loader_config(scenario: &Scenario) -> String {
     if scenario.programs {
         config.push_str(
             "module_path: boot():/nova/programma.elf\n\
-             module_string: programma\n\
-             module_path: boot():/nova/servizi.elf\n\
-             module_string: servizi\n",
+             module_string: programma\n",
         );
+    }
+    if uses_manager(scenario) {
+        config.push_str(MANAGER_MODULE);
     }
     if scenario.devices != Devices::None {
         for (_, path, name) in DEVICE_PROGRAMS {

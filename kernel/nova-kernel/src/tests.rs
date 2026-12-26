@@ -1230,8 +1230,9 @@ fn check_system(info: &BootInfo<'_>) {
         panic!("programma iniziale assente");
     };
     let mut previous = Vec::new();
-    // Nell'ordine di avvio: gestore dei dispositivi, gestore dei volumi, sessione.
-    for (index, name) in ["dispositivi", "volumi", "sessione"]
+    // Nell'ordine di avvio: gestore dei dispositivi, gestore dei volumi, gestore dei servizi,
+    // sessione.
+    for (index, name) in ["dispositivi", "volumi", "servizi", "sessione"]
         .into_iter()
         .enumerate()
     {
@@ -1239,7 +1240,7 @@ fn check_system(info: &BootInfo<'_>) {
             assert!(!system.has_ended(), "sistema terminato prima del previsto");
             let components = process::children(&system);
             let is_new = |process| !previous.iter().any(|old| Arc::ptr_eq(old, process));
-            if components.len() == 3 && components.iter().all(is_new) {
+            if components.len() == 4 && components.iter().all(is_new) {
                 break components;
             }
             sleep(5);

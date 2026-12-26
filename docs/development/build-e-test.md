@@ -22,6 +22,8 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `services/nova-system`: [programma iniziale](../services/avvio-del-sistema.md);
 - `services/nova-service-manager`: gestore dei servizi;
 - `services/nova-supervision` e `services/nova-service-registry`: suo protocollo, stati dei servizi e regole di riavvio;
+- `services/nova-service-declaration` e `services/nova-service`: dichiarazione di un servizio sul disco e base comune dei programmi;
+- `services/nova-audit-log` e `services/nova-audit`: formato e programma del [registro delle operazioni](../services/registro-delle-operazioni.md);
 - `storage/nova-vfs` e `storage/nova-filesystem`: interfaccia dei filesystem ed ext4;
 - `storage/nova-file-protocol`, `storage/nova-file-server` e `storage/nova-storage`: protocollo, regole e programma del servizio dei file;
 - `storage/nova-partition`: tabelle delle partizioni;
@@ -118,7 +120,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `disco` | Settori letti, scritti e conservati da un disco virtuale, anche con errori e in sola lettura. Al termine se ne controlla il contenuto |
 | `file` | File e cartelle di un disco creato da Linux, con permessi, interruzioni e disco che scompare. Al termine li controlla Linux |
 | `volumi` | [Gestore dei volumi](../storage/volumi.md): partizioni aperte, chiuse, perse e ritrovate |
-| `sistema` | [Sistema completo](../services/avvio-del-sistema.md) avviato dal disco, che riparte dopo ogni interruzione |
+| `sistema` | [Sistema completo](../services/avvio-del-sistema.md) con i servizi dichiarati sul disco e il [registro delle operazioni](../services/registro-delle-operazioni.md), che riparte dopo ogni interruzione |
 | `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati |
 | `processori` | Quattro processori usano insieme heap, pagine e dati condivisi |
 | `liberata-altro` | Un processore non raggiunge una pagina liberata da un altro |

@@ -1,0 +1,20 @@
+[package]
+name = "nova-service"
+description = "Base comune dei servizi di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nova-rt = { path = "../../userland/nova-rt" }
+nova-supervision = { path = "../nova-supervision" }
+
+[lints]
+workspace = true

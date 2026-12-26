@@ -13,7 +13,7 @@ use core::time::Duration;
 pub mod system;
 
 /// Identifica il protocollo; i 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x5356_0002;
+pub const PROTOCOL: u32 = 0x5356_0003;
 
 /// Definisce un servizio. Dati: [`Definition`]. Handle: il programma. Le dipendenze vanno definite
 /// prima, quindi non possono formare cicli.
@@ -38,7 +38,8 @@ pub const UNAVAILABLE: u32 = 12;
 
 /// Primo messaggio per un servizio che ha chiesto risorse. Handle: le risorse.
 pub const RESOURCES: u32 = 20;
-/// Avvisa un servizio di un nuovo client. Handle: il canale.
+/// Avvisa un servizio di un nuovo client. Dati: nome del servizio che ha chiesto il canale, nessuno se è
+/// chi ha avviato il gestore. Handle: il canale.
 pub const CLIENT: u32 = 21;
 /// Il servizio è pronto ad accettare client.
 pub const READY: u32 = 22;

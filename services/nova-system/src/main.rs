@@ -16,26 +16,37 @@ macro_rules! log {
     };
 }
 
+mod audit;
 mod child;
 mod devices;
+mod programs;
 mod resources;
+mod services;
 mod session;
 mod volumes;
 
+use alloc::vec::Vec;
 use core::arch::naked_asm;
 
+use nova_audit_log::Result as Outcome;
 use nova_program::files;
 use nova_rt::CallError;
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle, wait};
-use nova_rt::process::Outcome;
+use nova_rt::process;
 use nova_supervision::Failures;
 use nova_volumes::Refusal;
 
 use devices::Devices;
 use resources::Resources;
+use services::Services;
 use session::Session;
 use volumes::Volumes;
+
+/// Pagine che restano al programma iniziale, che deve leggere i programmi prima di avviarli.
+const OWN_PAGES: u64 = 3000;
+/// Pagine che i servizi devono lasciare alla sessione.
+const SESSION_PAGES: u64 = 4000;
 
 #[global_allocator]
 static HEAP: Heap = Heap::new();
@@ -48,10 +59,10 @@ enum Problem {
     /// Un componente è finito prima del previsto.
     Ended(
         #[expect(dead_code, reason = "compare nel registro")] &'static str,
-        #[expect(dead_code, reason = "compare nel registro")] Outcome,
+        #[expect(dead_code, reason = "compare nel registro")] process::Outcome,
     ),
     /// Il gestore dei volumi ha rifiutato una richiesta.
-    Refused(#[expect(dead_code, reason = "compare nel registro")] Refusal),
+    Refused(Refusal),
     /// Un componente non segue il protocollo.
     Reply,
     /// Manca un programma o un parametro di avvio.
@@ -89,15 +100,17 @@ extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
         Err(problem) => panic!("risorse non ricevute: {problem:?}"),
     };
     let mut failures = Failures::default();
+    let mut action = "sistema-avviato";
     loop {
         let started = nova_rt::now();
-        let problem = match run(&resources) {
+        let problem = match run(&resources, action) {
             Ok(()) => {
                 log!("Sistema chiuso");
                 nova_rt::exit(0)
             }
             Err(problem) => problem,
         };
+        action = "sistema-ripartito";
         let active = nova_rt::now().saturating_sub(started);
         let Some(delay) = failures.record(active) else {
             log!("Sistema abbandonato: {problem:?}");
@@ -108,34 +121,37 @@ extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
     }
 }
 
-/// Avvia tutto e attende la fine della sessione. All'uscita i componenti si chiudono nell'ordine
-/// inverso, così le modifiche ai file raggiungono il disco.
-fn run(resources: &Resources) -> Result<(), Problem> {
+/// Avvia tutto e attende la fine della sessione. `action` è l'operazione da registrare. All'uscita i
+/// componenti si chiudono nell'ordine inverso, così le modifiche ai file raggiungono il disco.
+fn run(resources: &Resources, action: &'static str) -> Result<(), Problem> {
+    let used = OWN_PAGES + devices::PAGES + volumes::PAGES;
+    let pages = resources.pages.saturating_sub(used);
     let devices = Devices::start(resources)?;
     let volumes = Volumes::start(resources, devices.connect_disk()?)?;
-    let mut session = Session::start(resources, &volumes)?;
+    let limit = pages.saturating_sub(SESSION_PAGES);
+    let mut services = Services::start(resources, &volumes, limit)?;
+    services.audit.record(action, "sistema", Outcome::Success);
+    let mut session = Session::start(&volumes, pages.saturating_sub(services.pages))?;
+    let audit = &mut services.audit;
+    audit.record("sessione-avviata", session::NAME, Outcome::Success);
+    services.check(&volumes)?;
     log!("Sistema avviato");
     loop {
-        let [device_process, device_channel] = devices.0.handles();
-        let [volume_process, volume_channel] = volumes.0.handles();
-        let mut handles = [device_process; 6];
-        handles[1] = device_channel;
-        handles[2] = volume_process;
-        handles[3] = volume_channel;
-        handles[4] = session.process();
-        let mut count = 5;
-        if let Some(output) = session.output() {
-            handles[count] = output;
-            count += 1;
-        }
-        wait(&handles[..count], None)?;
+        let handles = devices.0.handles().into_iter().chain(volumes.0.handles());
+        let handles = handles.chain(services.handles()).chain(session.handles());
+        wait(&handles.collect::<Vec<_>>(), None)?;
 
         session.log_output();
         devices.check()?;
         volumes.check()?;
+        services.check(&volumes)?;
         if let Some(outcome) = session.outcome() {
+            let result = services::result(Some(outcome));
+            let audit = &mut services.audit;
+            audit.record("sessione-terminata", session::NAME, result);
+            services.finish(&volumes)?;
             return match outcome {
-                Outcome::Exited(0) => Ok(()),
+                process::Outcome::Exited(0) => Ok(()),
                 other => Err(Problem::Ended("sessione", other)),
             };
         }

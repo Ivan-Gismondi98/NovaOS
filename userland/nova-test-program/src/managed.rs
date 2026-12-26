@@ -452,6 +452,12 @@ fn serve(manager: &Channel, role: Role) {
 
         match manager.receive(&mut buffer, NOW) {
             Ok(received) if received.kind == CLIENT => {
+                let name = &buffer[..received.length];
+                let is_known = match role {
+                    Role::Echo => name == b"client-1" || name == b"client-2",
+                    _ => name.is_empty(),
+                };
+                assert!(is_known, "nome del client errato");
                 let client = Channel(one_handle(received));
                 // Senza posto il canale si chiude e il client lo viene a sapere.
                 if let Some(slot) = clients.iter_mut().find(|slot| slot.is_none()) {

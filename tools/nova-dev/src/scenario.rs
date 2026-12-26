@@ -591,6 +591,8 @@ pub(crate) const ALL: &[Scenario] = &[
             "Sistema interrotto: ",
             "Fermo un componente: volumi",
             "Sistema interrotto: ",
+            "Fermo un componente: servizi",
+            "Sistema interrotto: ",
             "Fermo un componente: sessione",
             "Sistema interrotto: ",
             "Sistema avviato",

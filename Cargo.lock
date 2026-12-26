@@ -62,6 +62,23 @@ name = "nova-acpi"
 version = "0.0.0"
 
 [[package]]
+name = "nova-audit"
+version = "0.0.0"
+dependencies = [
+ "nova-audit-log",
+ "nova-program",
+ "nova-rt",
+ "nova-service",
+]
+
+[[package]]
+name = "nova-audit-log"
+version = "0.0.0"
+dependencies = [
+ "nova-supervision",
+]
+
+[[package]]
 name = "nova-block"
 version = "0.0.0"
 
@@ -233,6 +250,22 @@ name = "nova-scheduler"
 version = "0.0.0"
 
 [[package]]
+name = "nova-service"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "nova-supervision",
+]
+
+[[package]]
+name = "nova-service-declaration"
+version = "0.0.0"
+dependencies = [
+ "nova-file-protocol",
+ "nova-supervision",
+]
+
+[[package]]
 name = "nova-service-manager"
 version = "0.0.0"
 dependencies = [
@@ -276,11 +309,13 @@ version = "0.0.0"
 name = "nova-system"
 version = "0.0.0"
 dependencies = [
+ "nova-audit-log",
  "nova-disk-driver",
  "nova-driver-manifest",
  "nova-partition",
  "nova-program",
  "nova-rt",
+ "nova-service-declaration",
  "nova-supervision",
  "nova-volumes",
 ]

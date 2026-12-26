@@ -1,0 +1,4 @@
+# Registro locale delle operazioni
+pagine = 200
+risposta = 10000
+cartella = scrittura registro

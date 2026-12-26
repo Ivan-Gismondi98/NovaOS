@@ -152,3 +152,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0024](0024-gestore-dei-volumi.md) | Gestore dei volumi | Approvata per delega, da rivedere |
 | [0025](0025-programma-iniziale.md) | Programma iniziale | Approvata per delega, da rivedere |
 | [0026](0026-servizi-con-dipendenze.md) | Servizi con dipendenze e avvio su richiesta | Approvata per delega, da rivedere |
+| [0027](0027-servizi-sul-disco.md) | Servizi dichiarati sul disco | Approvata per delega, da rivedere |
+| [0028](0028-registro-delle-operazioni.md) | Registro locale delle operazioni | Approvata per delega, da rivedere |
