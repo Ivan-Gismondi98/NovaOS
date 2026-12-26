@@ -217,6 +217,21 @@ impl AddressSpace {
         Ok(physical)
     }
 
+    /// Cambia i permessi di una pagina da 4 KiB. Gli altri processori possono usare quelli precedenti fino a
+    /// [`crate::flush_all_processors`].
+    ///
+    /// # Safety
+    ///
+    /// Nessuno deve contare sui permessi precedenti.
+    pub unsafe fn protect(&mut self, address: u64, access: Access) -> Result<(), MapError> {
+        // SAFETY: garantito da chi chiama. La pagina torna subito allo stesso indirizzo, e le tabelle
+        // necessarie ci sono già.
+        unsafe {
+            let physical = self.unmap(address)?;
+            self.map(address, physical, PAGE_SIZE, access, &mut || None)
+        }
+    }
+
     /// Indirizzo fisico e permessi di un indirizzo virtuale.
     #[must_use]
     pub fn translate(&self, address: u64) -> Option<(u64, Access)> {

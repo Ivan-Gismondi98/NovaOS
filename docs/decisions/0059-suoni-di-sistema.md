@@ -19,18 +19,26 @@ Il progetto ha ricevuto 40 suoni con un catalogo in CSV e JSON. Il catalogo orig
 | Profili | Ogni riga indica il profilo più ridotto che attiva il suono | Ogni profilo comprende il precedente: basta un valore, e non può essere incoerente |
 | Integrità | `SHA256SUMS`, controllato da `cargo nova check` | Una modifica accidentale si vede subito |
 | Nome del crate | `nova-system-sounds` | `nova-sound` è già il protocollo delle schede audio |
+| Preferenze | Testo con versione, un profilo in uso e un solo profilo personalizzato, che ricorda la base e le differenze | Leggibile, e un suono nuovo segue il profilo di base |
+| Eventi sconosciuti nelle preferenze | Conservati | Le scelte dell'utente non si perdono cambiando versione del sistema |
+| Formati accettati | Solo WAV a 48 kHz, stereo, 16 bit, fino a 10 secondi | Nessuna conversione, quindi un lettore piccolo |
+| Ripetizioni | Lo stesso evento non si ripete per 500 ms, né mentre il suo suono è in corso | Più eventi uguali insieme indicano una cosa sola |
+| Raffiche | Al massimo 4 suoni iniziati in 2 secondi; quelli di Minimal non hanno questo limite | Avvisi ed errori si devono sentire |
+| Suoni insieme | Al massimo 2; quello più importante, secondo il profilo, sostituisce il meno importante | Restano riconoscibili e non serve una coda |
 
 ## Alternative
 
 - **Leggere il JSON originale:** un solo catalogo, ma serve una libreria nei programmi e mancano identificatori e profili.
 - **Catalogo scritto nel codice Rust:** nessuna lettura, ma ogni modifica richiede di ricompilare il servizio.
 - **Formato compresso:** meno spazio degli attuali 8,5 MB, ma richiede un decodificatore e modifica i file ricevuti.
+- **Coda dei suoni:** nessun suono si perde, ma si sentono in ritardo, quando non indicano più l'evento giusto.
 
 ## Conseguenze
 
 - Il repository cresce di circa 4 MB compressi.
 - Un evento nuovo richiede il file, la sua impronta e una riga nel catalogo.
 - I livelli dei suoni sono molto diversi: in media da -9 a -29 dB. La correzione, senza modificare i file, si decide all'ascolto.
+- I limiti alle ripetizioni sono valori di partenza, da confermare all'ascolto.
 
 ## Verifica
 

@@ -15,14 +15,16 @@ use crate::{MAX_CLIENTS, NOW, Resources};
 const CONNECT_TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 
 /// Client annunciato dal gestore.
-pub(crate) struct NewClient {
-    pub(crate) channel: Channel,
+pub struct NewClient {
+    pub channel: Channel,
     name: [u8; MAX_NAME],
     length: usize,
 }
 
 impl NewClient {
-    pub(crate) fn name(&self) -> &str {
+    /// Nome garantito dal gestore: è quello di un servizio, oppure è vuoto per chi ha avviato il gestore.
+    #[must_use]
+    pub fn name(&self) -> &str {
         str::from_utf8(&self.name[..self.length]).unwrap_or_default()
     }
 }
@@ -36,7 +38,9 @@ pub struct Manager {
 }
 
 impl Manager {
-    pub(crate) fn new(channel: Channel) -> Self {
+    /// `channel` è il canale ricevuto all'avvio.
+    #[must_use]
+    pub fn new(channel: Channel) -> Self {
         Self {
             channel,
             clients: [const { None }; MAX_CLIENTS],
@@ -44,29 +48,42 @@ impl Manager {
         }
     }
 
-    pub(crate) fn channel(&self) -> &Channel {
+    /// Riceve le risorse della dichiarazione, che arrivano prima di ogni altra cosa. `None` se il gestore non
+    /// ha seguito il protocollo.
+    pub fn first_resources(&self) -> Result<Option<Resources>, CallError> {
+        let received = self.channel.receive(&mut [], None)?;
+        let is_expected = (received.protocol, received.kind) == (PROTOCOL, RESOURCES);
+        Ok(is_expected.then_some(received.handles))
+    }
+
+    /// Da attendere insieme al resto; poi va chiamato [`Self::answer`].
+    #[must_use]
+    pub fn channel(&self) -> &Channel {
         &self.channel
     }
 
-    pub(crate) fn announce(&self) -> Result<(), CallError> {
+    /// Comunica che il servizio è pronto.
+    pub fn announce(&self) -> Result<(), CallError> {
         self.channel.send(&mut message(READY, &[]), None)
     }
 
-    pub(crate) fn take_client(&mut self) -> Option<NewClient> {
+    /// Client arrivato di recente.
+    pub fn take_client(&mut self) -> Option<NewClient> {
         self.clients.iter_mut().find_map(Option::take)
     }
 
     /// Chiede di nuovo le risorse. Se la coda è piena la richiesta va persa.
-    pub(crate) fn ask_resources(&self) {
+    pub fn ask_resources(&self) {
         let _ = self.channel.send(&mut message(RENEW, &[]), NOW);
     }
 
-    pub(crate) fn take_resources(&mut self) -> Option<Resources> {
+    /// Risorse arrivate dopo [`Self::ask_resources`]: quelle disponibili ora, anche nessuna.
+    pub fn take_resources(&mut self) -> Option<Resources> {
         self.resources.take()
     }
 
     /// Legge al massimo un messaggio. Falso se il canale è chiuso.
-    pub(crate) fn answer(&mut self) -> Result<bool, CallError> {
+    pub fn answer(&mut self) -> Result<bool, CallError> {
         match self.receive(NOW) {
             Ok(_) | Err(CallError::TimedOut) => Ok(true),
             Err(CallError::Closed) => Ok(false),

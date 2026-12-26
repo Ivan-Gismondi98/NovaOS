@@ -9,8 +9,8 @@ use std::process::Command;
 use nova_package::SecretKey;
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 
-use crate::std_library::copy_directory;
-use crate::{Error, cargo, disk, image, package};
+use crate::std_library::{self, copy_directory};
+use crate::{Error, cargo, disk, image, package, repository};
 
 const MIB: u64 = 1 << 20;
 const DISK: u64 = 72 * MIB;
@@ -52,13 +52,7 @@ pub(crate) fn create(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(
     }
     fs::write(content.join("documenti/linux.txt"), FROM_LINUX)?;
     let volume = volume_path(directory);
-    File::create(&volume)?.set_len(VOLUME.end - VOLUME.start)?;
-    image::execute(
-        Command::new("mkfs.ext4")
-            .args(["-q", "-F", "-b", "4096", "-d"])
-            .arg(&content)
-            .arg(&volume),
-    )?;
+    format(&content, &volume, VOLUME.end - VOLUME.start)?;
 
     let disk = File::create(disk::path(directory, 0))?;
     disk.set_len(DISK)?;
@@ -77,6 +71,41 @@ pub(crate) fn create(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(
     let neighbor = vec![PATTERN; (NEIGHBOR.end - NEIGHBOR.start) as usize];
     disk.write_all_at(&neighbor, NEIGHBOR.start)?;
     Ok(())
+}
+
+/// Crea un volume ext4 con il contenuto di una cartella.
+pub(crate) fn format(content: &Path, volume: &Path, size: u64) -> Result<(), Error> {
+    File::create(volume)?.set_len(size)?;
+    image::execute(
+        Command::new("mkfs.ext4")
+            .args(["-q", "-F", "-b", "4096", "-d"])
+            .arg(content)
+            .arg(volume),
+    )
+}
+
+pub(crate) fn check_filesystem(volume: &Path) -> Result<(), Error> {
+    image::execute(Command::new("e2fsck").arg("-fn").arg(volume))
+}
+
+/// Cartelle con il contenuto del volume del sistema e di quello dei dati, per la sessione dell'ospite.
+pub(crate) fn separate_contents(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+) -> Result<[PathBuf; 2], Error> {
+    add_services(directory)?;
+    let data = content_path(directory);
+    let system = directory.join("sistema");
+    // Il punto in cui compaiono le applicazioni, che stanno tra i dati.
+    fs::create_dir_all(system.join("programmi/applicazioni"))?;
+    fs::copy(
+        find(programs, "sessione")?,
+        system.join("programmi/sessione"),
+    )?;
+    for folder in ["servizi", "aggiornamenti"] {
+        fs::rename(data.join(folder), system.join(folder))?;
+    }
+    Ok([system, data])
 }
 
 /// Scelte dei permessi incomplete, che il servizio deve mettere da parte.
@@ -106,6 +135,13 @@ pub(crate) fn create_system(directory: &Path, programs: &[(&str, PathBuf)]) -> R
 /// Come [`create`], con il programma che prova gli accessi al posto di quelli del sistema.
 pub(crate) fn create_identity(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
     create_with_test(directory, programs, "prova-identita")
+}
+
+/// Come [`create`], con il programma che prova le finestre al posto della sessione.
+pub(crate) fn create_windows(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let program = find(programs, "prova-finestre")?;
+    add_services(directory)?;
+    create(directory, &[("sessione", program.clone())])
 }
 
 /// Come [`create_identity`], con il programma che prova i permessi e un'applicazione installata.
@@ -233,6 +269,51 @@ pub(crate) fn create_applications(
     )
 }
 
+/// Cartella pubblicata dal server di prova.
+pub(crate) fn repository_path(directory: &Path) -> PathBuf {
+    directory.join("archivio")
+}
+
+/// Come [`create_identity`], con un'applicazione installata e un archivio che ne ha una versione successiva.
+pub(crate) fn create_repository(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+) -> Result<(), Error> {
+    let owner = SecretKey::new(&[1; 32]);
+    let write = |folder: &Path, name: &str, version: &str, rest: &str| -> Result<(), Error> {
+        fs::create_dir_all(folder)?;
+        let manifest = format!(
+            "identificativo = {name}\nnome = {name}\nversione = {version}\neditore = Prova\n{rest}"
+        );
+        fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+        fs::write(folder.join(nova_app_manifest::PROGRAM), version)?;
+        Ok(())
+    };
+    let installed = content_path(directory).join("programmi/applicazioni/editor");
+    write(&installed, "editor", "1.0.0", "")?;
+    package::seal(&installed, &owner)?;
+
+    let archive = repository_path(directory);
+    fs::create_dir_all(&archive)?;
+    for (name, version, rest) in [
+        ("motore", "1.5.0", ""),
+        ("disegno", "1.0.0", "richiede = motore 1.0.0\n"),
+        ("editor", "1.1.0", ""),
+        ("editor", "2.0.0", ""),
+    ] {
+        let file = format!("{name}-{version}");
+        let folder = directory.join("pacchetti").join(&file);
+        write(&folder, name, version, rest)?;
+        package::write(&folder, &owner, &archive.join(format!("{file}.nova")))?;
+    }
+    let manager = SecretKey::new(&[3; 32]);
+    repository::write(&archive, "Prova", 1, &manager)?;
+    let programs_folder = content_path(directory).join("programmi");
+    let source = format!("http://10.0.2.100/archivio {}\n", manager.public());
+    fs::write(programs_folder.join("archivio.txt"), source)?;
+    create_with_test(directory, programs, "prova-pacchetti")
+}
+
 fn create_with_test(
     directory: &Path,
     programs: &[(&str, PathBuf)],
@@ -246,10 +327,15 @@ fn create_with_test(
     )
 }
 
-fn find<'a>(programs: &'a [(&str, PathBuf)], test: &str) -> Result<&'a PathBuf, Error> {
+pub(crate) fn find<'a>(programs: &'a [(&str, PathBuf)], test: &str) -> Result<&'a PathBuf, Error> {
     let program = programs.iter().find(|(name, _)| *name == test);
     let (_, program) = program.ok_or_else(|| format!("programma {test} assente"))?;
     Ok(program)
+}
+
+/// Firma le versioni del sistema.
+pub(crate) fn system_key() -> SecretKey {
+    SecretKey::new(&[4; 32])
 }
 
 /// Aggiunge i servizi del sistema e le cartelle che usano.
@@ -264,6 +350,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         ("pacchetti", "applications/nova-package-service"),
         ("rete", "network/nova-network-service"),
         ("audio", "audio/nova-audio-service"),
+        ("aggiornamenti", "services/nova-update-service"),
     ] {
         let package = Path::new(package);
         let binary = package.file_name().unwrap_or_default();
@@ -275,9 +362,20 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         let program = root.join("target/x86_64-unknown-none/debug").join(binary);
         copy_program(&program, &service.join("programma"))?;
     }
+    let service = content.join("servizi/display");
+    fs::create_dir_all(&service)?;
+    let declaration = root.join("graphics/nova-graphics-server/servizio.txt");
+    fs::copy(declaration, service.join("servizio.txt"))?;
+    fs::copy(std_library::graphics_server(), service.join("programma"))?;
+    copy_directory(
+        &root.join("docs/design/wallpapers"),
+        &content.join("sfondi"),
+    )?;
     for folder in ["utenti", "programmi/applicazioni"] {
         fs::create_dir_all(content.join(folder))?;
     }
+    let key = system_key().public().to_string();
+    fs::write(content.join("aggiornamenti/chiave.txt"), key)?;
     Ok(())
 }
 
@@ -337,13 +435,26 @@ pub(crate) fn create_graphics(directory: &Path, programs: &[(&str, PathBuf)]) ->
 
 /// Il prototipo grafico per Linux: `arguments` sono il comando di Cargo e ciò che lo segue.
 pub(crate) fn reference_program(arguments: &[&str]) -> Result<(), Error> {
+    graphics_command(arguments, &["--package", "nova-ui-prototype"])
+}
+
+/// Come [`reference_program`], per il programma che disegna le finestre attese. Usa le stesse funzioni
+/// matematiche del servizio, per risultati identici.
+pub(crate) fn reference_windows(arguments: &[&str]) -> Result<(), Error> {
+    let options = ["--package", "nova-compositor", "--example", "schermate"];
+    let features = ["--no-default-features", "--features", "libm"];
+    graphics_command(arguments, &[&options[..], &features].concat())
+}
+
+fn graphics_command(arguments: &[&str], options: &[&str]) -> Result<(), Error> {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../graphics/Cargo.toml");
     let (command, rest) = arguments.split_first().ok_or("comando assente")?;
     image::execute(
         cargo::command()
             .arg(command)
             .args(["--release", "--locked", "--quiet"])
-            .args(["--package", "nova-ui-prototype", "--manifest-path"])
+            .args(options)
+            .arg("--manifest-path")
             .arg(manifest)
             .args(rest),
     )
@@ -371,7 +482,7 @@ pub(crate) fn check_graphics(directory: &Path, output: &Path) -> Result<(), Erro
 
 /// Copia un programma senza le informazioni di debug, che ne sono quasi tutto il contenuto: il sistema
 /// lo legge per intero a ogni avvio.
-fn copy_program(source: &Path, target: &Path) -> Result<(), Error> {
+pub(crate) fn copy_program(source: &Path, target: &Path) -> Result<(), Error> {
     let output = Command::new("rustc")
         .args(["--print", "target-libdir"])
         .output()
@@ -570,6 +681,20 @@ pub(crate) fn check_packages(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// Come [`check`], per le applicazioni scaricate.
+pub(crate) fn check_repository(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    for (name, version) in [
+        ("motore", "1.5.0"),
+        ("disegno", "1.0.0"),
+        ("editor", "2.0.0"),
+    ] {
+        let path = format!("/programmi/applicazioni/{name}/programma");
+        expect_file(&volume, &path, version.as_bytes())?;
+    }
+    Ok(())
+}
+
 /// Come [`check`], per le scelte fatte tramite il gestore delle applicazioni.
 pub(crate) fn check_applications(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
@@ -587,7 +712,7 @@ fn same_operations(found: &[String], expected: &[&str]) -> bool {
 }
 
 /// Operazioni registrate, senza numero e data. I numeri devono essere consecutivi.
-fn read_operations(volume: &Path) -> Result<Vec<String>, Error> {
+pub(crate) fn read_operations(volume: &Path) -> Result<Vec<String>, Error> {
     let log = String::from_utf8(read_file(volume, "/registro/operazioni.txt")?)?;
     let mut operations = Vec::new();
     for (index, line) in log.lines().enumerate() {
@@ -615,7 +740,7 @@ fn extract(directory: &Path) -> Result<PathBuf, Error> {
     }
     let volume = volume_path(directory);
     fs::write(&volume, &data[VOLUME.start as usize..VOLUME.end as usize])?;
-    image::execute(Command::new("e2fsck").arg("-fn").arg(&volume))?;
+    check_filesystem(&volume)?;
     Ok(volume)
 }
 

@@ -39,8 +39,8 @@ pub use segments::ProcessorTables;
 pub use serial::SerialPort;
 pub use startup::{reset_processor, start_processor, write_startup_page};
 pub use user::{
-    SystemCall, copy_shared, leave_user, run_user, set_thread_pointer, set_user_handlers,
-    set_user_stack,
+    FAST_CALL, Redirection, SystemCall, copy_shared, leave_user, run_user, set_thread_pointer,
+    set_user_handlers, set_user_stack,
 };
 pub use vectors::VectorState;
 
@@ -177,6 +177,36 @@ pub fn halt() -> ! {
         // SAFETY: disabilitare gli interrupt e fermarsi non tocca la memoria. Il ciclo copre gli
         // interrupt non mascherabili, che possono risvegliare il processore.
         unsafe { asm!("cli", "hlt", options(nomem, nostack)) };
+    }
+}
+
+/// Riavvia il computer con la porta e il valore indicati dal firmware, poi con quelli usati da quasi tutti
+/// i PC. Se nessuno funziona si ferma.
+///
+/// # Safety
+///
+/// `register` deve essere il registro di riavvio descritto dal firmware.
+pub unsafe fn restart(register: Option<(u16, u8)>) -> ! {
+    const RESET_CONTROL: u16 = 0xcf9;
+    const PREPARE: u8 = 0x02;
+    const RESET: u8 = 0x06;
+    // SAFETY: il primo registro è garantito da chi chiama, il secondo è dei PC x86-64. Il riavvio
+    // interrompe anche i dispositivi.
+    unsafe {
+        if let Some((port, value)) = register {
+            port::write(port, value);
+            wait_for_reset();
+        }
+        port::write(RESET_CONTROL, PREPARE);
+        port::write(RESET_CONTROL, RESET);
+    }
+    halt()
+}
+
+/// Lascia al riavvio il tempo di avvenire.
+fn wait_for_reset() {
+    for _ in 0..1_000_000 {
+        core::hint::spin_loop();
     }
 }
 

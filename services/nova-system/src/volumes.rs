@@ -2,6 +2,7 @@
 
 use core::time::Duration;
 
+use nova_partition::Guid;
 use nova_program::files::Access;
 use nova_rt::ipc::Channel;
 use nova_rt::process::Priority;
@@ -20,11 +21,26 @@ const STACK_PAGES: u32 = 64;
 /// Supera il tempo che il gestore concede ai servizi dei file.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(15);
 
-pub(crate) struct Volumes(pub(crate) Child, Id);
+/// Cartelle che ogni versione del sistema porta con sé. Le altre restano da una versione all'altra.
+const SYSTEM_FOLDERS: [&str; 3] = ["servizi", PROGRAMS, "aggiornamenti"];
+pub(crate) const PROGRAMS: &str = "programmi";
+/// Applicazioni installate dagli utenti.
+pub(crate) const APPLICATIONS: &str = "programmi/applicazioni";
+
+pub(crate) struct Volumes {
+    pub(crate) manager: Child,
+    system: Id,
+    data: Id,
+}
 
 impl Volumes {
-    pub(crate) fn start(resources: &Resources, disk: Channel) -> Result<Self, Problem> {
-        let id = resources.volume.ok_or(Problem::Missing("volume="))?.0;
+    /// `system` e `data` possono essere lo stesso volume.
+    pub(crate) fn start(
+        resources: &Resources,
+        disk: Channel,
+        system: Guid,
+        data: Guid,
+    ) -> Result<Self, Problem> {
         let manager = Child::start(
             "gestore dei volumi",
             resources.program("volumi")?,
@@ -35,9 +51,13 @@ impl Volumes {
         )?;
         // Due argomenti che il servizio dei file non usa.
         manager.send(SET_PROGRAM, &[0; 16], Some(resources.share("file")?))?;
-        let volumes = Self(manager, id);
+        let volumes = Self {
+            manager,
+            system: system.0,
+            data: data.0,
+        };
         volumes
-            .0
+            .manager
             .send(ADD_DISK, &0_u32.to_le_bytes(), Some(disk.0))?;
         volumes.answer(DISK_READY)?;
         Ok(volumes)
@@ -46,7 +66,7 @@ impl Volumes {
     /// Attende la risposta indicata.
     fn answer(&self, expected: u32) -> Result<Option<Channel>, Problem> {
         let mut data = [0; Volume::LENGTH];
-        let received = self.0.receive(&mut data)?;
+        let received = self.manager.receive(&mut data)?;
         match received.kind {
             REFUSED => Err(Refusal::from_byte(data[0]).map_or(Problem::Reply, Problem::Refused)),
             DISK_LOST => Err(Problem::DiskLost),
@@ -58,21 +78,30 @@ impl Volumes {
         }
     }
 
-    /// Apre una cartella del volume di sistema.
+    /// Vero se le applicazioni non stanno nel volume dei programmi del sistema.
+    pub(crate) fn are_separate(&self) -> bool {
+        self.system != self.data
+    }
+
+    /// Apre una cartella, del sistema o dei dati.
     pub(crate) fn open(&self, access: Access, path: &str) -> Result<Channel, Problem> {
         let request = OpenRequest {
-            id: self.1,
+            id: if SYSTEM_FOLDERS.contains(&path) {
+                self.system
+            } else {
+                self.data
+            },
             access,
             path: path.as_bytes(),
         };
         let mut buffer = [0; MAX_OPEN];
         let data = request.encode(&mut buffer).ok_or(Problem::Reply)?;
-        self.0.send(OPEN, data, None)?;
+        self.manager.send(OPEN, data, None)?;
         self.answer(OPENED)?.ok_or(Problem::Reply)
     }
 
     pub(crate) fn check(&self) -> Result<(), Problem> {
-        match self.0.news(&mut [0; Volume::LENGTH])? {
+        match self.manager.news(&mut [0; Volume::LENGTH])? {
             Some(received) if received.kind == DISK_LOST => Err(Problem::DiskLost),
             Some(_) => Err(Problem::Reply),
             None => Ok(()),

@@ -19,11 +19,13 @@ Comandi:
   vm         Verifica che QEMU avvii il firmware UEFI (OVMF), senza immagine
   key        Crea la chiave con cui firmare i pacchetti
   package    Crea il pacchetto firmato di un'applicazione
+  repository Crea l'indice firmato di una cartella di pacchetti
   help       Mostra questo aiuto
 
-Uso di key e package:
+Uso di key, package e repository:
   cargo nova key <file>
   cargo nova package <cartella> --key <file> --output <file.nova>
+  cargo nova repository <cartella> --key <file> --name <nome> --days <validità>
 
 Opzione di image e run:
   --scenario <nome>    Scenario da usare, predefinito avvio
@@ -67,6 +69,9 @@ pub(crate) enum Command {
     /// File in cui scrivere una nuova chiave.
     Key(PathBuf),
     Package(PackageOptions),
+    Repository(RepositoryOptions),
+    /// Cartella da cui rispondere a una richiesta HTTP. Lo usano solo gli scenari.
+    Respond(PathBuf),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -75,6 +80,16 @@ pub(crate) struct PackageOptions {
     pub(crate) folder: PathBuf,
     pub(crate) key: PathBuf,
     pub(crate) output: PathBuf,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct RepositoryOptions {
+    /// Cartella dei pacchetti, da pubblicare insieme all'indice.
+    pub(crate) folder: PathBuf,
+    pub(crate) key: PathBuf,
+    pub(crate) name: String,
+    /// Validità dell'indice, che va creato di nuovo prima della scadenza.
+    pub(crate) days: u32,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -109,6 +124,8 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         Some("vm") => return parse_options(Kind::Vm, args),
         Some("key") => Command::Key(args.next().ok_or("manca il file della chiave")?.into()),
         Some("package") => return parse_package(args),
+        Some("repository") => return parse_repository(args),
+        Some("respond") => Command::Respond(args.next().ok_or("manca la cartella")?.into()),
         _ => return Err(format!("comando sconosciuto: {}", name.display())),
     };
 
@@ -186,6 +203,28 @@ fn parse_package(mut args: impl Iterator<Item = OsString>) -> Result<Command, St
         folder: folder.into(),
         key: key.ok_or("manca --key")?,
         output: output.ok_or("manca --output")?,
+    }))
+}
+
+fn parse_repository(mut args: impl Iterator<Item = OsString>) -> Result<Command, String> {
+    let folder = args.next().ok_or("manca la cartella dei pacchetti")?;
+    let (mut key, mut name, mut days) = (None, None, None);
+    while let Some(option) = args.next() {
+        let value = args
+            .next()
+            .ok_or_else(|| format!("manca il valore di {}", option.display()))?;
+        match option.to_str() {
+            Some("--key") => key = Some(value.into()),
+            Some("--name") => name = value.into_string().ok(),
+            Some("--days") => days = value.to_str().and_then(|text| text.parse().ok()),
+            _ => return Err(format!("opzione sconosciuta: {}", option.display())),
+        }
+    }
+    Ok(Command::Repository(RepositoryOptions {
+        folder: folder.into(),
+        key: key.ok_or("manca --key")?,
+        name: name.ok_or("manca --name, o non è un testo")?,
+        days: days.ok_or("manca --days, o non è un numero")?,
     }))
 }
 

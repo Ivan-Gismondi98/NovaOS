@@ -70,4 +70,4 @@ In QEMU, scenario `schermo-avvio`, con una scheda VGA. Il kernel rilegge la memo
 - Nessuna scelta della frequenza o della profondità di colore, nessun calcolo in tre dimensioni.
 - La risposta indica che la zona è stata presa dalla scheda, non l'istante in cui lo schermo la mostra: VirtIO non lo comunica.
 - Lo schermo del firmware è provato solo con la scheda VGA di QEMU, che non prevede il ripristino, e solo con i colori nell'ordine consueto. Gli altri ordini sono provati su Linux.
-- Nessun servizio del sistema completo usa ancora gli schermi.
+- Nel sistema completo gli schermi sono usati dal [servizio grafico](../display/finestre.md), provato solo con la scheda virtuale.

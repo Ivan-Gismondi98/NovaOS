@@ -1,0 +1,53 @@
+# Archivi e aggiornamenti
+
+Un archivio è una cartella di [pacchetti](pacchetti.md) con un indice firmato, pubblicata da un server HTTP. Le scelte e i motivi sono nella decisione [0064](../decisions/0064-archivi-di-pacchetti.md).
+
+| Parte | Compito |
+|---|---|
+| `applications/nova-repository` | Formato dell'indice, dipendenze e aggiornamenti |
+| `applications/nova-repository-client` | Scaricamento, e installazione tramite il servizio `pacchetti` |
+| `cargo nova repository` | Creazione dell'indice |
+
+## Creare un archivio
+
+```sh
+cargo nova key ~/chiavi/archivio
+cargo nova repository archivio --key ~/chiavi/archivio --name "Il mio archivio" --days 30
+```
+
+Il comando legge i file `.nova` della cartella, sceglie la versione più recente di ogni applicazione e scrive `indice.nova`. Va ripetuto quando i pacchetti cambiano e prima della scadenza. I nomi dei file possono contenere solo lettere non accentate, cifre, `-`, `.` e `_`.
+
+## Uso
+
+1. Si scarica l'indice, che deve avere la firma dell'archivio, non essere scaduto e non precedere l'ultimo visto. Contiene i manifesti: per scegliere non serve altro.
+2. `Index::plan` elenca che cosa installare, prima ciò che serve alle altre applicazioni. `Index::updates` elenca le nuove versioni di quelle installate, solo se firmate dalla stessa chiave.
+3. L'utente accetta gli editori e un amministratore [autorizza](pacchetti.md#installazione).
+4. Ogni pacchetto passa dalla rete al servizio `pacchetti` senza un file intermedio. Manifesto, chiave e lunghezza devono essere quelli dell'indice, poi il servizio ripete i propri controlli.
+
+Il programma che scarica non può modificare le applicazioni: al massimo propone un pacchetto errato, che il servizio rifiuta.
+
+## Formato dell'indice
+
+| Byte | Contenuto |
+|---|---|
+| 8 | `NOVAIDX` e versione del formato, 1 |
+| 64 | Firma Ed25519 di tutto il resto, preceduto dai primi 8 byte |
+| 8 + 8 | Numero, che cresce a ogni modifica, e scadenza in secondi dal 1970 |
+| 1 | Lunghezza del nome dell'archivio, poi il nome |
+| | Per ogni applicazione: chiave, lunghezza del pacchetto (8), lunghezza del percorso (2) e del manifesto (4), percorso, manifesto |
+
+Al massimo 2 MiB, in ordine di identificativo.
+
+## Prove
+
+Su Linux: ogni bit alterato e ogni interruzione dell'indice vengono rifiutati, così come indici vecchi o scaduti, pacchetti diversi da quelli elencati, risposte HTTP ambigue e dipendenze circolari o mancanti.
+
+In QEMU, scenario `archivio`: da un server di prova arrivano un'applicazione con ciò che le serve e l'aggiornamento di una già installata. Vengono rifiutati una chiave diversa e un pacchetto al posto di un altro. Alla fine Linux controlla il disco.
+
+## Limiti attuali
+
+- **La connessione non è cifrata**: chi la osserva può vedere che cosa si scarica, ma non cambiarlo.
+- Manca il programma per l'utente, che dovrà conservare indirizzo, chiave e ultimo numero di ogni archivio.
+- Si installa solo la versione più recente, e uno scaricamento interrotto ricomincia da capo.
+- La scadenza dipende dall'orologio del computer.
+- Risposte HTTP a pezzi e rinvii ad altri indirizzi non sono previsti.

@@ -150,4 +150,7 @@ behaviors! {
     AskPriority,
     /// Driver con il difetto indicato.
     FaultyDriver,
+    /// Sceglie dove mettere la propria memoria e gestisce le istruzioni `syscall`. Con un argomento diverso
+    /// da zero ne fa un uso vietato.
+    PlaceMemory,
 }

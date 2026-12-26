@@ -47,7 +47,7 @@ impl Service for Identity {
     fn connect(&mut self, name: &str) -> Option<Client> {
         match name {
             "" => Some(Client::System),
-            "pacchetti" => Some(Client::Packages),
+            "pacchetti" | "aggiornamenti" => Some(Client::Packages),
             _ => None,
         }
     }

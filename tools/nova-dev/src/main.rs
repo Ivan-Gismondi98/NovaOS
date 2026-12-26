@@ -8,16 +8,19 @@ mod cli;
 mod disk;
 mod image;
 mod input;
+mod installed;
 mod limine;
 mod network;
 mod package;
 mod qmp;
+mod repository;
 mod scenario;
 mod screen;
 mod sound;
 mod std_library;
 mod vm;
 mod volume;
+mod windows;
 
 use std::process::ExitCode;
 
@@ -51,6 +54,8 @@ fn main() -> ExitCode {
         Command::Vm(options) => vm::run(&options),
         Command::Key(path) => package::create_key(&path),
         Command::Package(options) => package::create(&options),
+        Command::Repository(options) => repository::create(&options),
+        Command::Respond(folder) => repository::respond(&folder),
     };
 
     match result {

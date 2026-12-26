@@ -10,6 +10,7 @@ Un pacchetto è un solo file, con estensione provvisoria `.nova`, che contiene u
 | `applications/nova-package-service` | Il servizio `pacchetti`, unico a poter modificare le applicazioni |
 | `applications/nova-package-protocol`, `nova-package-client` | Messaggi e accesso al servizio |
 | `cargo nova key`, `cargo nova package` | Creazione di chiavi e pacchetti |
+| `applications/nova-repository`, `nova-repository-client` | [Archivi e aggiornamenti](archivi.md) |
 
 ## Creare un pacchetto
 

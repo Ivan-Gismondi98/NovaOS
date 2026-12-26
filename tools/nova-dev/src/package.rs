@@ -48,7 +48,7 @@ pub(crate) fn create(options: &PackageOptions) -> Result<(), Error> {
     Ok(())
 }
 
-fn read_key(path: &Path) -> Result<SecretKey, Error> {
+pub(crate) fn read_key(path: &Path) -> Result<SecretKey, Error> {
     let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let bytes = from_hex(text.trim())
         .ok_or_else(|| format!("{} non contiene una chiave", path.display()))?;

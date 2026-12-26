@@ -116,6 +116,43 @@ impl PowerTimer {
     }
 }
 
+/// Registro con cui riavviare il computer, descritto dalla tabella FADT.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResetRegister {
+    /// Porta di I/O e valore da scrivere.
+    pub port: u16,
+    pub value: u8,
+}
+
+impl ResetRegister {
+    /// Restituisce `None` se la macchina non ha il registro, o non lo offre su una porta di I/O.
+    pub fn parse(table: &Table<'_>) -> Result<Option<Self>, AcpiError> {
+        const FLAGS: usize = 112;
+        const REGISTER: usize = 116;
+        const VALUE: usize = 128;
+        const SUPPORTED: u32 = 1 << 10;
+        const IO_SPACE: u8 = 1;
+
+        if &table.signature() != b"FACP" {
+            return Err(AcpiError::Signature);
+        }
+        let (Some(register), Some(value)) =
+            (table.0.get(REGISTER..REGISTER + 12), table.0.get(VALUE))
+        else {
+            // Tabella precedente alla revisione 2.
+            return Ok(None);
+        };
+        if read_u32(table.0, FLAGS)? & SUPPORTED == 0 || register[0] != IO_SPACE {
+            return Ok(None);
+        }
+        let port = u64::from(read_u32(register, 8)?) << 32 | u64::from(read_u32(register, 4)?);
+        Ok(Some(Self {
+            port: u16::try_from(port).map_err(|_| AcpiError::Unsupported)?,
+            value: *value,
+        }))
+    }
+}
+
 /// Tabella MADT: processori e controller degli interrupt.
 #[derive(Clone, Copy, Debug)]
 pub struct Processors<'a>(&'a [u8]);
@@ -344,6 +381,31 @@ mod tests {
         let mut bytes = good;
         bytes[40] ^= 1;
         assert_eq!(Table::parse(&bytes).unwrap_err(), AcpiError::Checksum);
+    }
+
+    #[test]
+    fn the_reset_register_must_be_a_port() {
+        let parse = |edit: fn(&mut [u8])| {
+            let mut bytes = table(b"FACP", &[0; 244 - HEADER_SIZE]);
+            bytes[113] = 1 << 2;
+            bytes[116] = 1;
+            bytes[120..122].copy_from_slice(&0xcf9_u16.to_le_bytes());
+            bytes[128] = 6;
+            edit(&mut bytes);
+            fix_sum(&mut bytes);
+            ResetRegister::parse(&Table::parse(&bytes).unwrap())
+        };
+        let register = ResetRegister {
+            port: 0xcf9,
+            value: 6,
+        };
+        assert_eq!(parse(|_| {}), Ok(Some(register)));
+        assert_eq!(parse(|bytes| bytes[113] = 0), Ok(None));
+        assert_eq!(parse(|bytes| bytes[116] = 0), Ok(None));
+        assert_eq!(parse(|bytes| bytes[124] = 1), Err(AcpiError::Unsupported));
+        let short = table(b"FACP", &[0; 116 - HEADER_SIZE]);
+        let short = Table::parse(&short).unwrap();
+        assert_eq!(ResetRegister::parse(&short), Ok(None));
     }
 
     #[test]

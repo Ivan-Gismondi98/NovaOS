@@ -80,12 +80,15 @@ pub struct StartHeader {
     pub threads: u32,
     pub processor: u32,
     pub priority: u32,
-    /// Vale zero.
-    pub reserved: u32,
+    /// [`Self::CAN_PLACE`] o zero.
+    pub flags: u32,
 }
 
 impl StartHeader {
     pub const SIZE: usize = 56;
+    /// Il processo può scegliere dove mettere la propria memoria e renderla eseguibile. Serve a chi esegue
+    /// programmi di altri sistemi.
+    pub const CAN_PLACE: u32 = 1;
 
     /// Contenuto della struttura in memoria.
     #[must_use]
@@ -97,7 +100,7 @@ impl StartHeader {
             self.arguments[1],
             self.handle,
             u64::from(self.threads) | u64::from(self.processor) << 32,
-            u64::from(self.priority) | u64::from(self.reserved) << 32,
+            u64::from(self.priority) | u64::from(self.flags) << 32,
         ];
         let mut bytes = [0; Self::SIZE];
         for (target, word) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(words) {
@@ -121,7 +124,7 @@ impl StartHeader {
             threads: words[5] as u32,
             processor: (words[5] >> 32) as u32,
             priority: words[6] as u32,
-            reserved: (words[6] >> 32) as u32,
+            flags: (words[6] >> 32) as u32,
         }
     }
 }
@@ -176,7 +179,7 @@ mod tests {
             threads: 7,
             processor: 8,
             priority: 9,
-            reserved: 10,
+            flags: 10,
         };
         let bytes = header.to_bytes();
         assert_eq!(StartHeader::from_bytes(&bytes), header);
@@ -188,7 +191,7 @@ mod tests {
         assert_eq!(bytes[offset_of!(StartHeader, threads)], 7);
         assert_eq!(bytes[offset_of!(StartHeader, processor)], 8);
         assert_eq!(bytes[offset_of!(StartHeader, priority)], 9);
-        assert_eq!(bytes[offset_of!(StartHeader, reserved)], 10);
+        assert_eq!(bytes[offset_of!(StartHeader, flags)], 10);
     }
 
     #[test]

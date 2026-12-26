@@ -28,6 +28,7 @@ mod panic;
 mod pipe;
 mod process;
 mod processors;
+mod restart;
 mod sync;
 mod system;
 mod tests;
@@ -66,6 +67,7 @@ fn kernel_main() -> ! {
     memory::init(&info);
     boot_screen::show(&info);
     let tables = acpi::read_tables(&info);
+    restart::init(tables.reset);
     time::init(&tables, info.date());
     processors::start(&info, &tables);
     memory::separate_programs();
@@ -103,6 +105,7 @@ fn first_thread(raw: &RawBootInfo) {
     match system.wait() {
         // Lo spegnimento non c'è ancora.
         Outcome::Exited(0) => println!("Si può spegnere il computer."),
+        Outcome::Exited(nova_supervision::system::RESTART_CODE) => restart::now(),
         outcome => panic!("programma iniziale interrotto: {outcome:?}"),
     }
 }

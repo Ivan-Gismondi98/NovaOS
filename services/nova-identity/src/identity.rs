@@ -43,7 +43,7 @@ impl From<files::Error> for Problem {
 pub(crate) enum Client {
     /// Avvia il sistema.
     System,
-    /// Installa le applicazioni per conto degli amministratori.
+    /// Installa le applicazioni o una versione del sistema per conto degli amministratori.
     Packages,
     /// Chiede nome e password.
     Login,

@@ -11,7 +11,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering
 use nova_abi::{DEFAULT_STACK_PAGES, Outcome};
 use nova_capability::{CapabilityError, HandleTable};
 use nova_elf::Program;
-use nova_hal::{Access, Exception, Lock, PAGE_SIZE};
+use nova_hal::{Access, Exception, Lock, PAGE_SIZE, Redirection};
 use nova_scheduler::{Affinity, Class, Limits, ThreadId};
 
 use crate::memory::{MemoryError, UserSpace};
@@ -83,7 +83,7 @@ pub(crate) struct Launch {
 const MAX_OPEN_HANDLES: usize = 256;
 
 pub(crate) fn init() {
-    nova_hal::set_user_handlers(calls::handle, on_return);
+    nova_hal::set_user_handlers(calls::handle, on_return, on_invalid);
 }
 
 /// Programma già caricato in memoria, pronto a partire.
@@ -94,17 +94,19 @@ pub(crate) struct Image {
     stack: u64,
 }
 
-/// `stack_pages` vale zero per la dimensione predefinita.
+/// `stack_pages` vale zero per la dimensione predefinita. `can_place` indica se il programma può scegliere
+/// dove mettere la propria memoria.
 pub(crate) fn load(
     program: &Program<'_>,
     stack_pages: u32,
+    can_place: bool,
     budget: Arc<Budget>,
 ) -> Result<Image, MemoryError> {
     let base = random_start(0x0010_0000_0000);
     let area = random_start(0x2000_0000_0000);
     let stack_end = random_start(0x7000_0000_0000);
 
-    let mut space = UserSpace::new(area..area + AREA_SIZE, budget)?;
+    let mut space = UserSpace::new(area..area + AREA_SIZE, can_place, budget)?;
     for segment in program.segments() {
         let access = Access {
             write: segment.write,
@@ -371,6 +373,15 @@ fn on_return() {
     if threads::with_current_program(|process| process.is_stopping()) {
         finish_current(Outcome::Stopped);
     }
+}
+
+/// Prosecuzione di un programma dopo un'istruzione `syscall`, se l'ha chiesta.
+fn on_invalid(instruction: u64) -> Option<Redirection> {
+    let redirection = threads::redirection()?;
+    let mut bytes = [0; nova_hal::FAST_CALL.len()];
+    let result =
+        threads::with_current_program(|process| process.space.lock().read(instruction, &mut bytes));
+    (result.is_ok() && bytes == nova_hal::FAST_CALL).then_some(redirection)
 }
 
 /// Termina il programma che ha causato un errore del processore.

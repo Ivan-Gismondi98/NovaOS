@@ -28,7 +28,7 @@ const CURSOR_SIDE: u32 = 64;
 const SPOT: Size = (3, 5);
 
 /// Larghezza e altezza, o una posizione.
-type Size = (u32, u32);
+pub(crate) type Size = (u32, u32);
 
 /// Punto di un'immagine di prova: blu, verde, rosso e un byte che lo schermo ignora.
 fn pixel(image: u32, x: u32, y: u32) -> [u8; 4] {
@@ -133,12 +133,16 @@ fn check_positions(trace: &str) -> Result<(), Error> {
 }
 
 /// Immagine salvata da QEMU: tre byte per punto, rosso, verde e blu.
-struct Screenshot {
+pub(crate) struct Screenshot {
     size: Size,
     pixels: Vec<u8>,
 }
 
-fn screenshot(qmp: &mut Qmp, directory: &Path, head: usize) -> Result<Screenshot, Error> {
+pub(crate) fn screenshot(
+    qmp: &mut Qmp,
+    directory: &Path,
+    head: usize,
+) -> Result<Screenshot, Error> {
     let file = directory.join("immagine.ppm");
     let name = file.to_str().filter(|name| !name.contains(['"', '\\']));
     let name = name.ok_or("il percorso non si può indicare a QEMU")?;
@@ -162,7 +166,15 @@ fn screenshot(qmp: &mut Qmp, directory: &Path, head: usize) -> Result<Screenshot
     Ok(Screenshot { size, pixels })
 }
 
-fn compare(
+/// Salva l'immagine in un file, per guardarla.
+pub(crate) fn save(image: &Screenshot, path: &Path) -> Result<(), Error> {
+    let (width, height) = image.size;
+    let mut data = format!("P6 {width} {height} 255\n").into_bytes();
+    data.extend(&image.pixels);
+    Ok(fs::write(path, data)?)
+}
+
+pub(crate) fn compare(
     found: &Screenshot,
     size: Size,
     expected: &dyn Fn(u32, u32) -> [u8; 4],

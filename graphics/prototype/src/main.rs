@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use nova_interaction::{Button, Key as GestureKey, Modifiers, Operation};
+use nova_renderer::VelloEngine;
 use nova_theme::{TextScale, Theme, themes};
 use nova_ui_core::{Action, Frame, Interaction, Key, Rect, Scene, UiEvent};
 use nova_ui_prototype::boot_logo;
@@ -17,7 +18,6 @@ use nova_ui_prototype::icons::IconStore;
 use nova_ui_prototype::retained::Retained;
 use nova_ui_prototype::session::{DeviceEvent, Session};
 use nova_ui_prototype::skia::SkiaEngine;
-use nova_ui_prototype::vello::VelloEngine;
 use nova_ui_prototype::wallpaper;
 use tiny_skia::Pixmap;
 

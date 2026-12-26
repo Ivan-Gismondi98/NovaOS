@@ -12,9 +12,16 @@ use crate::scenario::{Devices, Program, Scenario};
 use crate::{Error, cargo, limine, volume};
 
 const IMAGE_BYTES: u64 = 128 * 1024 * 1024;
+/// Volume di avvio di una versione installata.
+const INSTALLED_BYTES: u64 = 64 * 1024 * 1024;
+/// Volume con il solo programma che sceglie la versione.
+const SELECTOR_BYTES: u64 = 16 * 1024 * 1024;
 const SECTOR_BYTES: u64 = 512;
 /// Percorso che il firmware x86-64 cerca su un supporto senza voci di avvio registrate.
 const BOOT_FILE: &str = "::/EFI/BOOT/BOOTX64.EFI";
+/// Loader di una delle due versioni installate. Lo stesso percorso è in boot/nova-boot-selector.
+const SLOT_BOOT_FILE: &str = "::/nova/avvio.efi";
+const SLOT_CONFIG_FILE: &str = "::/nova/limine.conf";
 /// Limine cerca la configurazione prima di tutto accanto a sé.
 const CONFIG_FILE: &str = "::/EFI/BOOT/limine.conf";
 const KERNEL_FILE: &str = "::/nova/kernel.elf";
@@ -102,6 +109,7 @@ impl Builder {
             match program {
                 Program::Kernel => {
                     builder.build(cargo::BUILD_KERNEL)?;
+                    builder.build(cargo::BUILD_UEFI)?;
                     limine::program(&builder.output_dir)?;
                 }
                 Program::Uefi => builder.build(cargo::BUILD_UEFI)?,
@@ -129,7 +137,7 @@ impl Builder {
                 let program = self
                     .target_dir
                     .join("x86_64-unknown-uefi/debug/nova-uefi-app.efi");
-                write_image(&image, &[(&program, BOOT_FILE)])?;
+                write_image(&image, IMAGE_BYTES, &[(&program, BOOT_FILE)])?;
             }
             Program::Kernel => {
                 let programs = self.target_dir.join("x86_64-unknown-none/debug");
@@ -141,9 +149,20 @@ impl Builder {
                 let config = image.with_extension("conf");
                 fs::write(&config, loader_config(scenario))?;
                 let module = image.with_extension("txt");
+                let is_installed = scenario.devices.has_slots();
+                let (boot_file, config_file) = if is_installed {
+                    let selector = self
+                        .target_dir
+                        .join("x86_64-unknown-uefi/debug/nova-boot-selector.efi");
+                    let files = [(selector.as_path(), BOOT_FILE)];
+                    write_image(&selector_path(&image), SELECTOR_BYTES, &files)?;
+                    (SLOT_BOOT_FILE, SLOT_CONFIG_FILE)
+                } else {
+                    (BOOT_FILE, CONFIG_FILE)
+                };
                 let mut files = vec![
-                    (loader.as_path(), BOOT_FILE),
-                    (config.as_path(), CONFIG_FILE),
+                    (loader.as_path(), boot_file),
+                    (config.as_path(), config_file),
                     (kernel.as_path(), KERNEL_FILE),
                 ];
                 if scenario.optional_data {
@@ -165,11 +184,20 @@ impl Builder {
                 if scenario.devices.has_system() {
                     files.push((&system, SYSTEM_FILE));
                 }
-                write_image(&image, &files)?;
+                if is_installed {
+                    write_installed(&image, &files)?;
+                } else {
+                    write_image(&image, IMAGE_BYTES, &files)?;
+                }
             }
         }
         Ok(image)
     }
+}
+
+/// Volume che il firmware avvia prima di `image`.
+pub(crate) fn selector_path(image: &Path) -> PathBuf {
+    image.with_extension("scelta.img")
 }
 
 /// Il gestore dei servizi serve alle prove e al sistema completo.
@@ -191,12 +219,15 @@ fn loader_config(scenario: &Scenario) -> String {
         scenario.name
     );
     if scenario.devices.has_system() {
-        config.push_str(&format!(
-            " volume={}\n\
+        // Con due versioni il volume dipende da quella scelta all'avvio.
+        if !scenario.devices.has_slots() {
+            config.push_str(&format!(" volume={}", volume::SYSTEM));
+        }
+        config.push_str(
+            "\n\
              module_path: boot():/nova/sistema.elf\n\
              module_string: sistema",
-            volume::SYSTEM
-        ));
+        );
     }
     config.push('\n');
     if scenario.optional_data {
@@ -226,19 +257,43 @@ fn loader_config(scenario: &Scenario) -> String {
     config
 }
 
+/// Come [`write_image`], senza i dati per il debugger: un aggiornamento trasporta tutto il contenuto.
+fn write_installed(image: &Path, files: &[(&Path, &str)]) -> Result<(), Error> {
+    let folder = image.with_extension("programmi");
+    fs::create_dir_all(&folder)?;
+    let mut smaller = Vec::new();
+    for (source, destination) in files {
+        if !destination.ends_with(".elf") {
+            smaller.push((source.to_path_buf(), *destination));
+            continue;
+        }
+        let program = folder.join(source.file_name().ok_or("programma senza nome")?);
+        volume::copy_program(source, &program)?;
+        smaller.push((program, *destination));
+    }
+    let files: Vec<_> = smaller
+        .iter()
+        .map(|(source, destination)| (source.as_path(), *destination))
+        .collect();
+    write_image(image, INSTALLED_BYTES, &files)
+}
+
 /// Crea il volume e vi copia i file, indicati con percorso di origine e di destinazione.
-fn write_image(image: &Path, files: &[(&Path, &str)]) -> Result<(), Error> {
+fn write_image(image: &Path, size: u64, files: &[(&Path, &str)]) -> Result<(), Error> {
     // Si prepara un file a parte: un errore a metà non lascia un'immagine incompleta.
     let partial = image.with_extension("img.part");
     // File::create svuota un eventuale residuo; set_len lo riempie di zeri.
-    File::create(&partial)?.set_len(IMAGE_BYTES)?;
+    File::create(&partial)?.set_len(size)?;
 
-    let sectors = (IMAGE_BYTES / SECTOR_BYTES).to_string();
-    mtools(
-        "mformat",
-        &partial,
-        ["-F", "-T", &sectors, "-v", "NOVA", "::"],
-    )?;
+    let sectors = (size / SECTOR_BYTES).to_string();
+    // FAT32 richiede più spazio di quello del volume più piccolo.
+    let format = if size < INSTALLED_BYTES {
+        [].as_slice()
+    } else {
+        &["-F"]
+    };
+    let options = ["-T", &sectors, "-v", "NOVA", "::"];
+    mtools("mformat", &partial, format.iter().chain(&options))?;
     mtools("mmd", &partial, ["::/EFI", "::/EFI/BOOT", "::/nova"])?;
     for (source, destination) in files {
         mtools(

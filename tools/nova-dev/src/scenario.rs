@@ -68,12 +68,29 @@ pub(crate) enum Devices {
     Permissions,
     /// Come [`Self::Identity`], con pacchetti da installare.
     Packages,
+    /// Come [`Self::System`], con uno schermo e una sessione che apre finestre.
+    Windows,
     /// Come [`Self::Identity`], con la vera sessione, una scrivania di prova e applicazioni installate.
     Applications,
+    /// Come [`Self::Identity`], con un archivio di pacchetti raggiungibile dalla rete.
+    Repository,
+    /// Un disco con due versioni del sistema. Il firmware parte da questo disco.
+    Slots(Second),
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
     Programs,
     /// Come [`Self::Programs`], con sfondi e icone.
     Graphics,
+}
+
+/// La seconda versione del sistema, quella che non è in uso all'inizio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Second {
+    /// Già sul disco, da provare.
+    Works,
+    /// Come [`Self::Works`], ma le manca un servizio indispensabile.
+    Broken,
+    /// Da installare: la prima ne ha solo l'immagine firmata.
+    Downloaded,
 }
 
 impl Devices {
@@ -81,8 +98,20 @@ impl Devices {
     pub(crate) fn has_system(self) -> bool {
         matches!(
             self,
-            Self::System | Self::Identity | Self::Permissions | Self::Packages | Self::Applications
+            Self::System
+                | Self::Windows
+                | Self::Identity
+                | Self::Permissions
+                | Self::Packages
+                | Self::Applications
+                | Self::Repository
+                | Self::Slots(_)
         )
+    }
+
+    /// Vero se il disco contiene due versioni del sistema.
+    pub(crate) fn has_slots(self) -> bool {
+        matches!(self, Self::Slots(_))
     }
 }
 
@@ -752,6 +781,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Errori del disco provati",
             "Memoria dei client provata",
             "Parti del disco provate",
+            "Disco lento atteso",
             "Contenuto conservato",
             "Disco in sola lettura provato",
             KERNEL_FINISHED,
@@ -1035,6 +1065,87 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "archivio",
+        description: "applicazioni e aggiornamenti scaricati da un archivio firmato",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Repository,
+        // Serve il generatore di numeri casuali del processore.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Indice scaricato: Prova",
+            "Scaricata e installata: motore",
+            "Scaricata e installata: disegno",
+            "Scaricata e installata: editor",
+            "Applicazioni aggiornate",
+            "Nessun altro accesso",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "versione-nuova",
+        description: "una nuova versione del sistema supera la prova e resta in uso",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Slots(Second::Works),
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Versione del sistema: 1.1.0, in prova",
+            "Versione confermata",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "versione-errata",
+        description: "una nuova versione che non si avvia lascia il posto a quella precedente",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Slots(Second::Broken),
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Versione del sistema: 1.1.0, in prova",
+            "Riavvio del computer",
+            "Versione del sistema: 1.1.0, in prova",
+            "Riavvio del computer",
+            "Versione del sistema: 1.0.0",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "aggiornamento",
+        description: "un amministratore installa una nuova versione firmata del sistema",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Slots(Second::Downloaded),
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Versione del sistema: 1.0.0",
+            "Immagini alterate rifiutate",
+            "Nuova versione installata: 1.1.0",
+            "Riavvio del computer",
+            "Versione del sistema: 1.1.0, in prova",
+            "Versione confermata",
+            "Nessun altro accesso",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "std",
         description: "programmi letti dal disco che usano la libreria standard di Rust",
         program: Program::Kernel,
@@ -1076,6 +1187,31 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "finestre",
+        description: "finestre di più programmi, uno dei quali si interrompe e altri sbagliano",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Windows,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Schermo 1: 1280x800",
+            "Servizio grafico pronto",
+            "Due finestre mostrate",
+            "Programma interrotto",
+            "Programma scollegato: richiesta grafica errata",
+            "Richieste errate rifiutate",
+            "Programmi invadenti chiusi",
+            "Zona aggiornata",
+            "Finestre chiuse",
+            "Finestre provate",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "uefi",
         description: "programma UEFI di prova, senza kernel",
         program: Program::Uefi,
@@ -1106,6 +1242,7 @@ pub(crate) fn run_all(options: &VmOptions) -> Result<(), Error> {
     // Compilati prima, per non togliere processori alle macchine virtuali.
     std_library::programs()?;
     volume::reference_program(&["build"])?;
+    volume::reference_windows(&["build"])?;
     let run = |scenario: &Scenario| -> Result<String, Error> {
         vm::boot(options, scenario, &builder.create(scenario)?)
     };

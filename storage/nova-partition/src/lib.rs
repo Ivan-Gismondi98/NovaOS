@@ -287,7 +287,8 @@ fn overlap(partitions: &[Option<Partition>]) -> bool {
 }
 
 /// Continua il controllo CRC-32 da `previous`, zero per iniziare.
-fn crc32(previous: u32, bytes: &[u8]) -> u32 {
+#[must_use]
+pub fn crc32(previous: u32, bytes: &[u8]) -> u32 {
     let mut value = !previous;
     for byte in bytes {
         value ^= u32::from(*byte);

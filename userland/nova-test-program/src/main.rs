@@ -16,6 +16,7 @@ mod ipc;
 mod managed;
 mod network;
 mod pipes;
+mod placed;
 mod programs;
 mod screen;
 mod services;
@@ -137,6 +138,10 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::UseInputs => succeed(|| input::use_inputs(handle)),
         Behavior::UseScreens => succeed(|| screen::use_screens(handle)),
         Behavior::UseSound => succeed(|| sound::use_sound(handle)),
+        Behavior::PlaceMemory => {
+            placed::use_placed(argument);
+            nova_rt::exit(if argument == 0 { 0 } else { NOT_STOPPED });
+        }
         Behavior::UseFiles => succeed(|| files::use_files(handle)),
         Behavior::UseVolumes => succeed(|| volumes::use_volumes(handle)),
         Behavior::FaultyStorage => volumes::fail_at_first_client(handle),

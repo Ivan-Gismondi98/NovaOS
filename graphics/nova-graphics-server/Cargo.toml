@@ -1,0 +1,29 @@
+[package]
+name = "nova-graphics-server"
+description = "Servizio grafico di NOVA OS: riceve le finestre dei programmi e compone gli schermi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-graphics-server"
+test = false
+bench = false
+
+# Le usa solo il programma vero: su Linux si controlla che compili il resto.
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-compositor = { path = "../nova-compositor", default-features = false, features = ["libm"] }
+nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-program = { path = "../../userland/nova-program" }
+nova-renderer = { path = "../nova-renderer", default-features = false, features = ["libm"] }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-screen = { path = "../../drivers/nova-screen" }
+nova-screen-client = { path = "../../drivers/nova-screen-client" }
+nova-service = { path = "../../services/nova-service" }
+nova-theme = { path = "../nova-theme" }
+nova-window-manager = { path = "../nova-window-manager" }
+
+[lints]
+workspace = true
