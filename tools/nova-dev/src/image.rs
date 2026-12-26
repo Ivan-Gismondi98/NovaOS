@@ -27,7 +27,7 @@ const PROGRAM_FILE: &str = "::/nova/programma.elf";
 const MANAGER_FILE: &str = "::/nova/servizi.elf";
 const MANAGER_MODULE: &str = "module_path: boot():/nova/servizi.elf\nmodule_string: servizi\n";
 /// Moduli aggiunti agli scenari con dispositivi: nome del programma, percorso e nome del modulo.
-const DEVICE_PROGRAMS: [(&str, &str, &str); 6] = [
+const DEVICE_PROGRAMS: [(&str, &str, &str); 7] = [
     (
         "nova-device-manager",
         "::/nova/dispositivi.elf",
@@ -48,6 +48,7 @@ const DEVICE_PROGRAMS: [(&str, &str, &str); 6] = [
         "::/nova/driver-rete.elf",
         "driver-rete",
     ),
+    ("nova-network-service", "::/nova/rete.elf", "rete"),
     ("nova-storage", "::/nova/file.elf", "file"),
     ("nova-volume-manager", "::/nova/volumi.elf", "volumi"),
 ];

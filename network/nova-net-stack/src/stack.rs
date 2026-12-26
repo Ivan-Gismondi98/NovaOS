@@ -22,6 +22,8 @@ const UDP_BUFFER: usize = 16 * 1024;
 const UDP_MESSAGES: usize = 16;
 /// Tempo dopo il quale una connessione che non riceve risposte si considera persa.
 const SILENCE: smoltcp::time::Duration = smoltcp::time::Duration::from_secs(60);
+/// Tempo concesso a una connessione restituita per concludersi.
+const CLOSING: Duration = Duration::from_secs(60);
 /// Pacchetti ricevuti a ogni chiamata: un traffico continuo non deve impedire il resto del lavoro.
 const BATCH: usize = 64;
 /// Porte locali scelte dal sistema, come consigliato dalla IANA.
@@ -54,6 +56,8 @@ pub enum Refusal {
     Full,
     /// La connessione è chiusa in quella direzione.
     Closed,
+    /// L'altra parte ha concluso l'invio.
+    Ended,
     /// Messaggio troppo lungo.
     Length,
 }
@@ -78,8 +82,10 @@ pub struct Stack {
     sockets: SocketSet<'static>,
     dhcp: SocketHandle,
     configuration: Option<Configuration>,
-    /// Connessioni già restituite, che devono finire di inviare i dati.
-    closing: Vec<SocketHandle>,
+    /// Connessioni già restituite, che devono finire di inviare i dati, e quando interromperle.
+    closing: Vec<(SocketHandle, Duration)>,
+    /// Ora dell'ultima chiamata a [`Self::poll`].
+    now: Duration,
     /// Porte TCP in ascolto.
     listening: Vec<u16>,
     buffers: Box<Buffers>,
@@ -114,6 +120,7 @@ impl Stack {
             dhcp,
             configuration: None,
             closing: Vec::new(),
+            now,
             listening: Vec::new(),
             buffers,
             next_port: FIRST_LOCAL_PORT + (seed >> 32) as u16 % (u16::MAX - FIRST_LOCAL_PORT),
@@ -122,6 +129,8 @@ impl Stack {
 
     /// Riceve, elabora e invia ciò che è pronto. `now` non torna mai indietro.
     pub fn poll(&mut self, now: Duration, link: &mut impl Link) {
+        self.now = now;
+        self.end_abandoned();
         let now = instant(now);
         let mut adapter = Adapter {
             link,
@@ -146,7 +155,7 @@ impl Stack {
         }
         self.update_configuration();
         let sockets = &mut self.sockets;
-        self.closing.retain(|handle| {
+        self.closing.retain(|(handle, _)| {
             let open = sockets.get::<tcp::Socket<'_>>(*handle).is_open();
             if !open {
                 sockets.remove(*handle);
@@ -155,14 +164,31 @@ impl Stack {
         });
     }
 
+    /// Nessuno legge più dalle connessioni restituite: i dati in arrivo si scartano, così l'altra parte
+    /// può concludere. Se non lo fa in tempo si interrompono.
+    fn end_abandoned(&mut self) {
+        for (handle, end) in &self.closing {
+            let socket = self.sockets.get_mut::<tcp::Socket<'_>>(*handle);
+            if self.now >= *end {
+                socket.abort();
+                continue;
+            }
+            while socket
+                .recv(|data| (data.len(), data.len()))
+                .is_ok_and(|count| count > 0)
+            {}
+        }
+    }
+
     /// Tempo massimo prima della prossima chiamata a [`Self::poll`], se nel frattempo non succede
     /// altro. Se la scheda non ha posto bisogna solo aspettare che si liberi.
     pub fn next_poll(&mut self, now: Duration, link: &impl Link) -> Option<Duration> {
         if !link.has_room() {
             return None;
         }
-        let delay = self.interface.poll_delay(instant(now), &self.sockets)?;
-        Some(delay.into())
+        let delay = self.interface.poll_delay(instant(now), &self.sockets);
+        let end = self.closing.iter().map(|(_, end)| end.saturating_sub(now));
+        end.chain(delay.map(Duration::from)).min()
     }
 
     #[must_use]
@@ -359,7 +385,8 @@ impl Stack {
     }
 
     /// Copia i dati ricevuti e ne restituisce la quantità, zero se non ce ne sono ancora.
-    /// [`Refusal::Closed`] indica che non ne arriveranno altri.
+    /// Quando non ne arriveranno altri restituisce [`Refusal::Ended`] se l'altra parte ha concluso,
+    /// [`Refusal::Closed`] se la connessione si è interrotta.
     pub fn receive(
         &mut self,
         connection: &Connection,
@@ -368,7 +395,10 @@ impl Stack {
         let socket = self.sockets.get_mut::<tcp::Socket<'_>>(connection.0);
         match socket.state() {
             State::SynSent | State::SynReceived => Ok(0),
-            _ => socket.recv_slice(target).map_err(|_| Refusal::Closed),
+            _ => socket.recv_slice(target).map_err(|error| match error {
+                tcp::RecvError::Finished => Refusal::Ended,
+                tcp::RecvError::InvalidState => Refusal::Closed,
+            }),
         }
     }
 
@@ -382,7 +412,7 @@ impl Stack {
     /// Chiude la connessione dopo aver inviato i dati rimasti.
     pub fn close(&mut self, connection: Connection) {
         self.finish(&connection);
-        self.closing.push(connection.0);
+        self.closing.push((connection.0, self.now + CLOSING));
     }
 
     /// Interrompe la connessione e lo comunica all'altra parte.
@@ -391,7 +421,7 @@ impl Stack {
             .get_mut::<tcp::Socket<'_>>(connection.0)
             .abort();
         // Resta fino alla prossima chiamata a `poll`, che invia l'avviso.
-        self.closing.push(connection.0);
+        self.closing.push((connection.0, self.now + CLOSING));
     }
 
     /// Apre una porta UDP; con zero la sceglie il sistema.

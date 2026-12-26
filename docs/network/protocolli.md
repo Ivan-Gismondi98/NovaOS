@@ -2,7 +2,7 @@
 
 `network/nova-net-stack` realizza i protocolli TCP/IP sopra una [scheda di rete](../drivers/schede-di-rete.md). Usa la libreria `smoltcp`: scelta e motivi sono nella decisione [0034](../decisions/0034-protocolli-di-rete.md).
 
-Per ora è una libreria, provata ma non ancora collegata al sistema: **le applicazioni non possono ancora usare la rete**. Dove eseguirla, e come i programmi la useranno, sono le prossime tappe.
+È una libreria: la esegue il [servizio di rete](servizio-di-rete.md), a cui i programmi chiedono le connessioni.
 
 ## Che cosa offre
 
@@ -20,7 +20,7 @@ Nulla avviene da solo: chi usa la libreria la chiama quando arriva un pacchetto 
 
 - Senza un indirizzo nessuna connessione parte. Quando l'indirizzo cambia o scade, quelle aperte si chiudono.
 - **Ciò che arriva dalla rete non è affidabile.** Indirizzo, router e servizi dei nomi proposti da DHCP si usano solo se possono appartenere a un computer; il router deve stare nella rete locale.
-- Una connessione senza risposte finisce dopo 60 secondi.
+- Una connessione senza risposte finisce dopo 60 secondi. Lo stesso tempo ha per concludersi quella che il programma ha lasciato.
 - Al massimo 128 tra connessioni e porte, con 32 KiB per direzione per ogni connessione TCP. Una porta in ascolto tiene in attesa fino a quattro connessioni.
 - A ogni chiamata si elaborano al massimo 64 pacchetti: un traffico continuo non blocca il resto.
 

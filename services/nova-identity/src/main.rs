@@ -74,6 +74,7 @@ impl Service for Identity {
             kind,
             length,
             share,
+            handles: Default::default(),
         })
     }
 }

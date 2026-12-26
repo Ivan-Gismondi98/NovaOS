@@ -164,3 +164,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0032](0032-limiti-delle-risorse.md) | Limiti delle risorse di processi e gruppi | Approvata per delega, da rivedere |
 | [0033](0033-schede-di-rete.md) | Schede di rete | Approvata per delega, da rivedere |
 | [0034](0034-protocolli-di-rete.md) | Libreria per i protocolli di rete | Approvata per delega, da rivedere |
+| [0035](0035-collocazione-della-rete.md) | Collocazione dei protocolli di rete | Approvata per delega, da rivedere |

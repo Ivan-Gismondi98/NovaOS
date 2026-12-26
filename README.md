@@ -18,7 +18,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 | QEMU | Il firmware OVMF avvia, tramite Limine, un kernel minimo |
 | Kernel | Gestisce eccezioni, memoria, interrupt, timer e più processori; esegue thread e programmi isolati, anche con più thread, che si scambiano messaggi. Dopo l'avvio affida tutto al [programma iniziale](docs/services/avvio-del-sistema.md) |
 | Grafica | Logo, token, icone e mockup statici approvati; nessun codice |
-| Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo generatore di numeri casuali, disco e scheda di rete virtuali. I protocolli TCP/IP sono provati ma non ancora collegati al sistema. Nessun hardware fisico |
+| Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo generatore di numeri casuali, disco e scheda di rete virtuali. I protocolli TCP/IP e il servizio di rete sono provati, ma il sistema non li avvia ancora. Nessun hardware fisico |
 | File | Servizio isolato su partizioni ext4, con permessi per cartella |
 | Programmi | La libreria standard di Rust funziona con file, thread e processi, senza rete. Primo programma di terze parti: `hexyl`. All'avvio ne parte uno solo, letto dal disco |
 | Desktop, applicazioni | Non iniziati |
@@ -83,6 +83,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Dischi](docs/drivers/dischi.md) | Protocollo dei dischi e driver del disco virtuale |
 | [Schede di rete](docs/drivers/schede-di-rete.md) | Scambio di pacchetti e driver della scheda virtuale |
 | [Protocolli di rete](docs/network/protocolli.md) | TCP/IP: funzioni, regole e limiti |
+| [Servizio di rete](docs/network/servizio-di-rete.md) | Connessioni dei programmi, isolamento e riavvio |
 | [Filesystem](docs/storage/filesystem.md) | ext4, regole di salvataggio e prove di spegnimento |
 | [Volumi](docs/storage/volumi.md) | Partizioni dei dischi, stati e servizi che le usano |
 | [Servizio dei file](docs/storage/servizio-dei-file.md) | Permessi per cartella, uso ed errori |

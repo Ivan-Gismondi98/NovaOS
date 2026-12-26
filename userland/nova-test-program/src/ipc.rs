@@ -137,7 +137,7 @@ pub(crate) fn use_handles() {
 
     let list = event.0.raw();
     let address = ptr::from_ref(&list).addr() as u64;
-    for count in [0, 17, u64::MAX] {
+    for count in [0, 33, u64::MAX] {
         expect(raw(Call::Wait, [address, count, 0]), CallError::Argument);
     }
     for address in [0, 1 << 47, u64::MAX - 7] {

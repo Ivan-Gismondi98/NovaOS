@@ -58,7 +58,7 @@ Riesce anche con il kernel ottimizzato e con 1 e 8 processori. Senza i controlli
 
 ## Limiti attuali
 
-- Al massimo 7 driver attivi per gestore, perché un'attesa accetta 16 oggetti.
+- Al massimo 7 driver attivi per gestore.
 - Se più dispositivi usano lo stesso driver, un client raggiunge il primo pronto.
 - La dichiarazione non è firmata: provenienza, firmware e dipendenze arriveranno con i pacchetti.
 - Mancano sospensione e ripresa, rimozione di un dispositivo a sistema acceso e driver nel kernel.

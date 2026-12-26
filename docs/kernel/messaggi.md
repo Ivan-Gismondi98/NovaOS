@@ -25,7 +25,7 @@ Un messaggio contiene fino a 1024 byte e 4 handle, che passano al destinatario. 
 - **Canale chiuso:** arrivano prima i messaggi già inviati, poi l'errore `Closed`. Vale anche quando un programma si interrompe.
 - **Errore di invio:** gli handle tornano al mittente, con un numero nuovo.
 
-`Wait` attende fino a 16 oggetti insieme.
+`Wait` attende fino a 32 oggetti insieme.
 
 ## Flussi di byte
 

@@ -27,7 +27,7 @@ pub const VECTOR: u8 = 0x80;
 pub const FOREVER: u64 = u64::MAX;
 
 /// Numero massimo di handle in una [`Call::Wait`].
-pub const MAX_WAIT: usize = 16;
+pub const MAX_WAIT: usize = 32;
 
 /// Lunghezza massima di un messaggio di [`Call::Log`].
 pub const MAX_LOG: usize = 256;
