@@ -31,7 +31,7 @@ L'attesa prima di ogni riavvio cresce. Alla quinta interruzione ravvicinata il g
 
 ## Scrivere un driver
 
-Un driver realizza `Driver` di `drivers/nova-driver`: una funzione prepara il dispositivo, l'altra esegue una richiesta. La libreria gestisce controlli, client e chiusura. `drivers/nova-random-driver` è l'esempio completo.
+Un driver realizza `Driver` di `drivers/nova-driver`: una funzione prepara il dispositivo, l'altra esegue una richiesta. Una terza, facoltativa, libera ciò che apparteneva a un client uscito. La libreria gestisce controlli, client e chiusura. `drivers/nova-random-driver` è l'esempio completo.
 
 - Una richiesta errata riceve una risposta che lo dice. Un errore della funzione significa che il dispositivo non è più affidabile: il driver termina e viene riavviato.
 - Ogni attesa del dispositivo ha un limite, più breve del tempo di risposta dichiarato.

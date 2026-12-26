@@ -3,10 +3,13 @@
 use core::ops::Range;
 use core::time::Duration;
 
-use nova_block::{Description, MAX_LENGTH, PROTOCOL, Request, SECTOR, reply};
+use nova_block::{Description, MAX_LENGTH, PROTOCOL, Request, SECTOR, Transfer, reply};
 use nova_disk_driver::MANIFEST;
+use nova_driver::MAX_CLIENTS;
+use nova_rt::Rights;
 use nova_rt::device::Device;
-use nova_rt::ipc::{Channel, Message};
+use nova_rt::ipc::{Channel, Event, Handle, Message};
+use nova_rt::memory::{Mapping, SharedMemory};
 use nova_rt::process::Program;
 
 use crate::drivers::Session;
@@ -20,6 +23,8 @@ const UNREADABLE: u64 = 1000;
 const WRITTEN: Range<u64> = 100..164;
 const ORIGINAL: u8 = 1;
 const REWRITTEN: u8 = 2;
+/// Memoria di ogni client, pari alla richiesta più grande.
+const MEMORY: usize = 1 << 20;
 
 fn content(sector: u64, seed: u8) -> [u8; SECTOR] {
     let mut data = core::array::from_fn(|index| (sector as usize * 31 + index * 7) as u8 ^ seed);
@@ -27,60 +32,101 @@ fn content(sector: u64, seed: u8) -> [u8; SECTOR] {
     data
 }
 
-struct Disk(Channel);
+/// Un client con la propria memoria.
+struct Disk {
+    channel: Channel,
+    memory: SharedMemory,
+    mapping: Mapping,
+}
 
 impl Disk {
+    fn new(channel: Channel) -> Self {
+        let memory = ok(SharedMemory::new(MEMORY));
+        let mapping = ok(memory.map(true));
+        let disk = Self {
+            channel,
+            memory,
+            mapping,
+        };
+        disk.attach(Rights::READ | Rights::WRITE, reply::DONE);
+        disk
+    }
+
     /// Restituisce il tipo della risposta e i suoi dati.
     fn send<'a>(
         &self,
         kind: u32,
         data: &[u8],
-        answer: &'a mut [u8; MAX_LENGTH],
+        handle: Option<Handle>,
+        answer: &'a mut [u8; Description::LENGTH],
     ) -> (u32, &'a [u8]) {
         let mut message = Message {
             protocol: PROTOCOL,
             kind,
             data,
-            ..Message::default()
+            handles: [handle, None, None, None],
         };
-        ok(self.0.send(&mut message, None));
-        let received = ok(self.0.receive(answer, Some(Duration::from_secs(20))));
+        ok(self.channel.send(&mut message, None));
+        let received = ok(self.channel.receive(answer, Some(Duration::from_secs(20))));
         assert!(received.protocol == PROTOCOL, "protocollo errato");
         (received.kind, &answer[..received.length])
     }
 
-    fn ask<'a>(&self, request: Request<'_>, answer: &'a mut [u8; MAX_LENGTH]) -> (u32, &'a [u8]) {
+    fn ask(&self, request: Request, handle: Option<Handle>) -> u32 {
         let mut data = [0; MAX_LENGTH];
         let (kind, length) = request.encode(&mut data);
-        self.send(kind, &data[..length], answer)
+        let mut answer = [0; Description::LENGTH];
+        let (kind, answer) = self.send(kind, &data[..length], handle, &mut answer);
+        assert!(answer.is_empty(), "dati inattesi");
+        kind
     }
 
-    fn expect(&self, request: Request<'_>, kind: u32) {
-        let mut answer = [0; MAX_LENGTH];
-        let (found, data) = self.ask(request, &mut answer);
-        assert!(found == kind && data.is_empty(), "risposta errata");
+    fn expect(&self, request: Request, kind: u32) {
+        assert!(self.ask(request, None) == kind, "risposta errata");
     }
 
-    fn expect_description(&self, read_only: bool) {
-        let mut answer = [0; MAX_LENGTH];
-        let (kind, data) = self.ask(Request::Describe, &mut answer);
-        let expected = Description {
-            sectors: SECTORS,
-            read_only,
-        };
+    fn attach(&self, rights: Rights, kind: u32) {
+        let copy = ok(self.memory.0.duplicate(rights | Rights::TRANSFER));
         assert!(
-            kind == reply::DESCRIPTION && Description::decode(data) == Some(expected),
-            "descrizione errata"
+            self.ask(Request::Attach, Some(copy)) == kind,
+            "collegamento errato"
         );
     }
 
-    fn expect_content(&self, sector: u64, seed: u8) {
-        let mut answer = [0; MAX_LENGTH];
-        let (kind, data) = self.ask(Request::Read { sector }, &mut answer);
-        assert!(
-            kind == reply::DATA && data == content(sector, seed),
-            "contenuto errato"
-        );
+    fn describe(&self) -> Description {
+        let (kind, length) = Request::Describe.encode(&mut [0; MAX_LENGTH]);
+        let mut answer = [0; Description::LENGTH];
+        let (kind, data) = self.send(kind, &[][..length], None, &mut answer);
+        match Description::decode(data) {
+            Some(description) if kind == reply::DESCRIPTION => description,
+            _ => panic!("descrizione errata"),
+        }
+    }
+
+    /// Legge i settori in una sola richiesta e ne controlla il contenuto.
+    fn expect_content(&self, sectors: Range<u64>, seed: u8) {
+        self.expect(Request::Read(transfer(&sectors, SECTOR)), reply::DONE);
+        for (index, sector) in sectors.enumerate() {
+            let mut data = [0; SECTOR];
+            self.mapping.read((index + 1) * SECTOR, &mut data);
+            assert!(data == content(sector, seed), "contenuto errato");
+        }
+    }
+
+    /// Prepara in memoria il contenuto dei settori da scrivere.
+    fn fill(&self, sectors: Range<u64>, seed: u8) {
+        for (index, sector) in sectors.enumerate() {
+            self.mapping
+                .write((index + 1) * SECTOR, &content(sector, seed));
+        }
+    }
+}
+
+fn transfer(sectors: &Range<u64>, offset: usize) -> Transfer {
+    Transfer {
+        sector: sectors.start,
+        count: (sectors.end - sectors.start) as u32,
+        offset: offset as u32,
     }
 }
 
@@ -90,77 +136,170 @@ pub(crate) fn use_disks(handle: u64) {
         panic!("risorse assenti");
     };
     let (manager, driver) = (Program(manager), Program(driver));
-    let with_disk = |device: &Device, test: &dyn Fn(&Disk)| {
+    let with_disk = |device: &Device, test: &dyn Fn(&Session, &Disk)| {
         let session = Session::start(&manager, device);
         session.add_driver(&MANIFEST, &driver, [0; 2]);
-        test(&Disk(session.connect(MANIFEST.name)));
+        test(&session, &Disk::new(session.connect(MANIFEST.name)));
         session.close(device);
     };
 
     let disk = Device(disk);
-    with_disk(&disk, &|disk| {
+    with_disk(&disk, &|session, disk| {
         write_and_read(disk);
         let _ = nova_rt::log("Letture e scritture provate");
         provoke_errors(disk);
         let _ = nova_rt::log("Errori del disco provati");
+        replace_clients(session, disk);
+        let _ = nova_rt::log("Memoria dei client provata");
+        measure(disk);
     });
     // Un nuovo driver, dopo il ripristino del dispositivo.
-    with_disk(&disk, &|disk| {
-        WRITTEN.for_each(|sector| disk.expect_content(sector, REWRITTEN));
+    with_disk(&disk, &|_, disk| {
+        disk.expect_content(WRITTEN, REWRITTEN);
         let _ = nova_rt::log("Contenuto conservato");
     });
-    with_disk(&Device(read_only), &|disk| {
-        disk.expect_description(true);
-        let data = content(WRITTEN.start, REWRITTEN);
-        let sector = WRITTEN.start;
-        let write = Request::Write {
-            sector,
-            data: &data,
-        };
+    with_disk(&Device(read_only), &|_, disk| {
+        assert!(disk.describe().read_only, "disco scrivibile");
+        disk.fill(WRITTEN, REWRITTEN);
+        let write = Request::Write(transfer(&WRITTEN, SECTOR));
         disk.expect(write, reply::REFUSED);
-        disk.expect_content(sector, ORIGINAL);
+        disk.expect_content(WRITTEN, ORIGINAL);
         let _ = nova_rt::log("Disco in sola lettura provato");
     });
 }
 
 fn write_and_read(disk: &Disk) {
-    disk.expect_description(false);
-    for sector in [0, 1, WRITTEN.start, SECTORS - 1] {
-        disk.expect_content(sector, ORIGINAL);
+    let description = disk.describe();
+    assert!(
+        description.sectors == SECTORS && !description.read_only,
+        "descrizione errata"
+    );
+    assert!(description.largest as usize == MEMORY / SECTOR, "limite");
+    for sectors in [0..1, 1..10, 90..200, SECTORS - 1..SECTORS] {
+        disk.expect_content(sectors, ORIGINAL);
     }
-    for sector in WRITTEN {
-        let data = content(sector, REWRITTEN);
-        let write = Request::Write {
-            sector,
-            data: &data,
-        };
-        disk.expect(write, reply::DONE);
-    }
+    disk.fill(WRITTEN, REWRITTEN);
+    let write = Request::Write(transfer(&WRITTEN, SECTOR));
+    disk.expect(write, reply::DONE);
     disk.expect(Request::Flush, reply::DONE);
-    WRITTEN.for_each(|sector| disk.expect_content(sector, REWRITTEN));
+    // La memoria conteneva già questi dati: vanno riletti dal disco.
+    disk.fill(WRITTEN, ORIGINAL);
+    disk.expect_content(WRITTEN, REWRITTEN);
     for sector in [WRITTEN.start - 1, WRITTEN.end] {
-        disk.expect_content(sector, ORIGINAL);
+        disk.expect_content(sector..sector + 1, ORIGINAL);
+    }
+
+    // Tutta la memoria in una richiesta: niente prima, niente dopo.
+    let largest = 4096..4096 + (MEMORY / SECTOR) as u64;
+    disk.expect(Request::Read(transfer(&largest, 0)), reply::DONE);
+    for (index, sector) in largest.enumerate() {
+        let mut data = [0; SECTOR];
+        disk.mapping.read(index * SECTOR, &mut data);
+        assert!(data == content(sector, ORIGINAL), "contenuto errato");
+    }
+    // Una lettura breve non tocca il resto della memoria.
+    let before = [0xa5; SECTOR];
+    for offset in [0, 2 * SECTOR] {
+        disk.mapping.write(offset, &before);
+    }
+    disk.expect_content(7..8, ORIGINAL);
+    for offset in [0, 2 * SECTOR] {
+        let mut data = [0; SECTOR];
+        disk.mapping.read(offset, &mut data);
+        assert!(data == before, "memoria modificata fuori dalla richiesta");
     }
 }
 
 fn provoke_errors(disk: &Disk) {
-    let data = [0; SECTOR];
-    for sector in [SECTORS, SECTORS + 1, 1 << 55, u64::MAX] {
-        disk.expect(Request::Read { sector }, reply::REFUSED);
-        let write = Request::Write {
+    const LAST: u32 = (MEMORY - SECTOR) as u32;
+    for (sector, count, offset) in [
+        (SECTORS, 1, 0),
+        (SECTORS - 1, 2, 0),
+        (1 << 55, 1, 0),
+        (u64::MAX, 1, 0),
+        (0, 0, 0),
+        (0, 2, LAST),
+        (0, 1, LAST + 512),
+        (0, 1, 1),
+        (0, u32::MAX, 0),
+        (0, 1, u32::MAX - 511),
+    ] {
+        let transfer = Transfer {
             sector,
-            data: &data,
+            count,
+            offset,
         };
-        disk.expect(write, reply::REFUSED);
+        disk.expect(Request::Read(transfer), reply::REFUSED);
+        disk.expect(Request::Write(transfer), reply::REFUSED);
     }
-    for (kind, length) in [(0, 0), (1, 8), (2, 7), (3, 8), (4, 1), (99, 0)] {
-        let (kind, _) = disk.send(kind, &data[..length], &mut [0; MAX_LENGTH]);
+    for (kind, length) in [(0, 0), (1, 8), (2, 1), (3, 15), (4, 8), (5, 1), (99, 0)] {
+        let data = [0; MAX_LENGTH];
+        let mut answer = [0; Description::LENGTH];
+        let (kind, _) = disk.send(kind, &data[..length], None, &mut answer);
         assert!(kind == reply::REFUSED, "richiesta errata accettata");
     }
-    // Un errore di lettura riguarda solo quel settore.
+    // Un errore di lettura riguarda solo le richieste con quel settore.
     for _ in 0..2 {
-        let sector = UNREADABLE;
-        disk.expect(Request::Read { sector }, reply::FAILED);
-        disk.expect_content(UNREADABLE + 1, ORIGINAL);
+        let sectors = UNREADABLE - 3..UNREADABLE + 3;
+        disk.expect(Request::Read(transfer(&sectors, 0)), reply::FAILED);
+        disk.expect_content(UNREADABLE + 1..UNREADABLE + 9, ORIGINAL);
     }
+}
+
+/// Memoria senza diritti sufficienti, già usata, assente o sostituita.
+fn replace_clients(session: &Session, disk: &Disk) {
+    let read = Request::Read(transfer(&(0..1), 0));
+    let write = Request::Write(transfer(&WRITTEN, SECTOR));
+    // Il disco legge questa memoria ma non la può modificare.
+    disk.attach(Rights::READ, reply::DONE);
+    disk.expect(read, reply::REFUSED);
+    disk.fill(WRITTEN, REWRITTEN);
+    disk.expect(write, reply::DONE);
+    disk.expect(Request::Flush, reply::DONE);
+
+    // Handle assente o di altro tipo: la memoria precedente non vale più.
+    disk.expect(Request::Attach, reply::REFUSED);
+    disk.expect(write, reply::REFUSED);
+    let event = ok(Event::new());
+    assert!(
+        disk.ask(Request::Attach, Some(event.0)) == reply::REFUSED,
+        "evento accettato come memoria"
+    );
+    disk.attach(Rights::WRITE, reply::REFUSED);
+    disk.attach(Rights::READ | Rights::WRITE, reply::DONE);
+    disk.expect_content(0..1, ORIGINAL);
+
+    // Più client di quanti il driver ne accolga insieme: ogni chiusura libera posto e memoria.
+    for _ in 0..3 * MAX_CLIENTS {
+        let other = Disk::new(session.connect(MANIFEST.name));
+        other.expect_content(0..2, ORIGINAL);
+        disk.expect_content(2..4, ORIGINAL);
+        // La stessa memoria non serve due client.
+        let copy = ok(disk
+            .memory
+            .0
+            .duplicate(Rights::READ | Rights::WRITE | Rights::TRANSFER));
+        let answer = other.ask(Request::Attach, Some(copy));
+        assert!(answer == reply::REFUSED, "memoria di un altro accettata");
+    }
+}
+
+/// Tempi a scopo informativo: in una macchina emulata non provano nulla sull'hardware.
+fn measure(disk: &Disk) {
+    const REQUESTS: u32 = 64;
+    let average = |action: &dyn Fn()| {
+        let start = nova_rt::now();
+        (0..REQUESTS).for_each(|_| action());
+        (nova_rt::now() - start).as_micros() / u128::from(REQUESTS)
+    };
+    let message = average(&|| {
+        disk.describe();
+    });
+    let [one, all] = [1, (MEMORY / SECTOR) as u64].map(|count| {
+        let read = Request::Read(transfer(&(8192..8192 + count), 0));
+        average(&|| disk.expect(read, reply::DONE))
+    });
+    let _ = nova_rt::log_format(format_args!(
+        "Microsecondi per richiesta: {message} senza disco, {one} per un settore, {all} per 1 MiB"
+    ));
 }

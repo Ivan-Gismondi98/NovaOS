@@ -4,11 +4,13 @@
 
 use core::time::Duration;
 
-use nova_block::{Description, PROTOCOL, Request, SECTOR, reply};
+use nova_block::{Description, PROTOCOL, Request, SECTOR, Transfer, reply};
 use nova_driver::virtio::{InterruptQueue, transport};
-use nova_driver::{Driver, Error, MAX_MESSAGE, Reply};
+use nova_driver::{Driver, Error, MAX_CLIENTS, MAX_MESSAGE, Reply};
 use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture};
+use nova_rt::CallError;
 use nova_rt::device::Control;
+use nova_rt::memory::SharedMemory;
 use nova_virtio::{Buffer, FIRST_DEVICE, Registers, VENDOR, kind};
 
 pub const MANIFEST: Manifest<'_> = Manifest {
@@ -33,14 +35,17 @@ pub const MANIFEST: Manifest<'_> = Manifest {
 /// Tempo concesso al disco, inferiore a quello del gestore. Uno svuotamento può essere lento.
 const TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Byte di una richiesta. QEMU divide i dati in pagine e ne accetta al massimo 1024.
+const MAX_TRANSFER: u32 = 1024 * 1024;
+
 /// Funzioni VirtIO.
+const LARGEST_BUFFER: u64 = 1 << 1;
 const READ_ONLY: u64 = 1 << 5;
 const FLUSH: u64 = 1 << 9;
 
-/// Memoria condivisa: intestazione della richiesta, esito e settore.
+/// Memoria del driver: intestazione della richiesta ed esito.
 const HEADER_LENGTH: u32 = 16;
 const STATUS: usize = 16;
-const DATA: usize = 512;
 const SHARED: usize = 4096;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -51,13 +56,23 @@ enum Operation {
     Flush = 4,
 }
 
+/// Memoria di un client, raggiungibile dal disco.
+struct Attached {
+    address: u64,
+    length: u64,
+    /// Il disco la può scrivere.
+    writable: bool,
+}
+
 pub struct DiskDriver {
+    control: Control,
     queue: InterruptQueue,
     memory: Registers,
     /// Indirizzo di `memory` per il dispositivo.
     address: u64,
     description: Description,
     can_flush: bool,
+    attached: [Option<Attached>; MAX_CLIENTS],
 }
 
 impl Driver for DiskDriver {
@@ -65,12 +80,20 @@ impl Driver for DiskDriver {
 
     fn start(control: Control) -> Result<Self, Error> {
         let transport = transport(&control)?;
-        let accepted = transport.start(READ_ONLY | FLUSH)?;
+        let accepted = transport.start(READ_ONLY | FLUSH | LARGEST_BUFFER)?;
         let queue = InterruptQueue::new(&control, &transport, 0, 8)?;
         let registers = transport
             .device_registers()
-            .filter(|registers| registers.length() >= 8)
+            .filter(|registers| registers.length() >= 12)
             .ok_or(nova_virtio::Error::Layout)?;
+        let mut largest = MAX_TRANSFER;
+        if accepted & LARGEST_BUFFER != 0 {
+            largest = largest.min(registers.read(8));
+        }
+        let largest = largest / SECTOR as u32;
+        if largest == 0 {
+            return Err(nova_virtio::Error::Layout.into());
+        }
         let memory = control.map_memory(SHARED)?;
         transport.finish();
         Ok(Self {
@@ -81,20 +104,22 @@ impl Driver for DiskDriver {
             address: memory.address,
             description: Description {
                 sectors: read_sectors(&registers),
+                largest,
                 read_only: accepted & READ_ONLY != 0,
             },
             can_flush: accepted & FLUSH != 0,
+            attached: [const { None }; MAX_CLIENTS],
+            control,
         })
     }
 
     fn handle(
         &mut self,
-        kind: u32,
+        request: nova_driver::Request,
         buffer: &mut [u8; MAX_MESSAGE],
-        length: usize,
     ) -> Result<Reply, Error> {
-        let Description { sectors, read_only } = self.description;
-        let kind = match Request::decode(kind, &buffer[..length]) {
+        let client = request.client;
+        let kind = match Request::decode(request.kind, &buffer[..request.length]) {
             Some(Request::Describe) => {
                 buffer[..Description::LENGTH].copy_from_slice(&self.description.encode());
                 return Ok(Reply {
@@ -102,36 +127,32 @@ impl Driver for DiskDriver {
                     length: Description::LENGTH,
                 });
             }
-            Some(Request::Read { sector }) if sector < sectors => {
-                if self.execute(Operation::Read, sector)? {
-                    for (index, byte) in buffer[..SECTOR].iter_mut().enumerate() {
-                        *byte = self.memory.read(DATA + index);
-                    }
-                    return Ok(Reply {
-                        kind: reply::DATA,
-                        length: SECTOR,
-                    });
+            Some(Request::Attach) => {
+                let [memory, ..] = request.handles;
+                self.disconnect(client)?;
+                match memory {
+                    Some(memory) => self.attach(client, &SharedMemory(memory))?,
+                    None => reply::REFUSED,
                 }
-                reply::FAILED
             }
-            Some(Request::Write { sector, data }) if sector < sectors && !read_only => {
-                for (index, byte) in data.iter().enumerate() {
-                    self.memory.write(DATA + index, *byte);
-                }
-                outcome(self.execute(Operation::Write, sector)?)
-            }
+            Some(Request::Read(transfer)) => self.transfer(client, Operation::Read, transfer)?,
+            Some(Request::Write(transfer)) => self.transfer(client, Operation::Write, transfer)?,
             // Senza questa funzione il disco non conclude una scrittura prima di averla resa
             // permanente.
             Some(Request::Flush) if !self.can_flush => reply::DONE,
-            Some(Request::Flush) => outcome(self.execute(Operation::Flush, 0)?),
-            _ => reply::REFUSED,
+            Some(Request::Flush) => self.execute(Operation::Flush, 0, None)?,
+            None => reply::REFUSED,
         };
         Ok(Reply { kind, length: 0 })
     }
-}
 
-fn outcome(success: bool) -> u32 {
-    if success { reply::DONE } else { reply::FAILED }
+    fn disconnect(&mut self, client: usize) -> Result<(), Error> {
+        // Tra una richiesta e l'altra il disco non usa nessuna memoria dei client.
+        if let Some(memory) = self.attached[client].take() {
+            self.control.detach(memory.address)?;
+        }
+        Ok(())
+    }
 }
 
 /// La dimensione occupa due registri: si rilegge finché è stabile, perché può cambiare.
@@ -148,8 +169,61 @@ fn read_sectors(registers: &Registers) -> u64 {
 }
 
 impl DiskDriver {
-    /// Esegue un'operazione e ne attende la fine. Falso se il disco segnala un errore.
-    fn execute(&mut self, operation: Operation, sector: u64) -> Result<bool, Error> {
+    /// Collega al disco la memoria di un client. Restituisce il tipo della risposta.
+    fn attach(&mut self, client: usize, memory: &SharedMemory) -> Result<u32, Error> {
+        // Renderla accessibile per un momento ne rivela lunghezza e diritti. Il disco va protetto da
+        // richieste oltre la memoria o contrarie ai diritti: può reagire bloccandosi per tutti.
+        let (mapping, writable) = match memory.map(true) {
+            Err(CallError::Rights) => (memory.map(false), false),
+            mapping => (mapping, true),
+        };
+        let Ok(mapping) = mapping else {
+            return Ok(reply::REFUSED);
+        };
+        let address = match self.control.attach(memory) {
+            Ok(address) => address,
+            Err(CallError::Closed) => return Err(CallError::Closed.into()),
+            // Già collegata per un altro client, oppure memoria del driver esaurita.
+            Err(_) => return Ok(reply::REFUSED),
+        };
+        self.attached[client] = Some(Attached {
+            address,
+            length: mapping.length() as u64,
+            writable,
+        });
+        Ok(reply::DONE)
+    }
+
+    fn transfer(
+        &mut self,
+        client: usize,
+        operation: Operation,
+        transfer: Transfer,
+    ) -> Result<u32, Error> {
+        let reading = operation == Operation::Read;
+        let memory = match &self.attached[client] {
+            Some(memory) if transfer.fits(&self.description, memory.length) => memory,
+            _ => return Ok(reply::REFUSED),
+        };
+        if reading && !memory.writable || !reading && self.description.read_only {
+            return Ok(reply::REFUSED);
+        }
+        let data = Buffer {
+            address: memory.address + u64::from(transfer.offset),
+            // `fits` limita la lunghezza a quella massima.
+            length: transfer.length() as u32,
+            writable: reading,
+        };
+        self.execute(operation, transfer.sector, Some(data))
+    }
+
+    /// Esegue un'operazione e ne attende la fine. Restituisce il tipo della risposta.
+    fn execute(
+        &mut self,
+        operation: Operation,
+        sector: u64,
+        data: Option<Buffer>,
+    ) -> Result<u32, Error> {
         const SUCCESS: u8 = 0;
         const FAILURE: u8 = 1;
         /// Nessun esito valido: rivela un dispositivo che non lo ha scritto.
@@ -164,32 +238,30 @@ impl DiskDriver {
             length: HEADER_LENGTH,
             writable: false,
         };
-        let data = Buffer {
-            address: self.address + DATA as u64,
-            length: SECTOR as u32,
-            writable: operation == Operation::Read,
-        };
         let status = Buffer {
             address: self.address + STATUS as u64,
             length: 1,
             writable: true,
         };
-        let buffers = if operation == Operation::Flush {
-            &[header, status][..]
-        } else {
-            &[header, data, status][..]
-        };
-        // SAFETY: nessun riferimento indica mai la memoria condivisa. Se la risposta non arriva il
-        // driver termina senza più usarla.
-        unsafe { self.queue.submit(buffers) }.ok_or(nova_virtio::Error::Queue)?;
+        let mut buffers = [header, status, status];
+        let mut count = 2;
+        let mut expected = status.length;
+        if let Some(data) = data {
+            buffers[1] = data;
+            count = 3;
+            if data.writable {
+                expected += data.length;
+            }
+        }
+        // SAFETY: nessun riferimento Rust indica mai la memoria usata, qui o nei client. Se la
+        // risposta non arriva il driver termina e il kernel ripristina il disco prima di liberarla.
+        unsafe { self.queue.submit(&buffers[..count]) }.ok_or(nova_virtio::Error::Queue)?;
         let completed = self.queue.complete(TIMEOUT)?;
         match self.memory.read(STATUS) {
-            // Un settore letto solo in parte conterrebbe dati di una richiesta precedente.
-            SUCCESS if operation == Operation::Read && completed.length <= SECTOR as u32 => {
-                Err(nova_virtio::Error::Response.into())
-            }
-            SUCCESS => Ok(true),
-            FAILURE => Ok(false),
+            // Una lettura parziale lascerebbe nella memoria dati precedenti.
+            SUCCESS if completed.length < expected => Err(nova_virtio::Error::Response.into()),
+            SUCCESS => Ok(reply::DONE),
+            FAILURE => Ok(reply::FAILED),
             _ => Err(nova_virtio::Error::Response.into()),
         }
     }

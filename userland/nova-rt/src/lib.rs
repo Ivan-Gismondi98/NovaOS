@@ -16,7 +16,7 @@ pub mod ipc;
 pub mod memory;
 pub mod process;
 
-pub use nova_abi::{Call, CallError, MAX_LOG, Rights};
+pub use nova_abi::{Call, CallError, MAX_HANDLES, MAX_LOG, Rights};
 
 /// Codice di uscita dopo un panic, lo stesso dei programmi Rust su altri sistemi.
 const PANIC_EXIT_CODE: u32 = 101;

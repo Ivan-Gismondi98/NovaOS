@@ -5,7 +5,7 @@
 use core::time::Duration;
 
 use nova_driver::virtio::{InterruptQueue, transport};
-use nova_driver::{Driver, Error, MAX_MESSAGE, Reply};
+use nova_driver::{Driver, Error, MAX_MESSAGE, Reply, Request};
 use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture};
 use nova_rt::device::{Control, DeviceMemory};
 use nova_virtio::{Buffer, FIRST_DEVICE, VENDOR, kind};
@@ -61,17 +61,12 @@ impl Driver for RandomDriver {
         })
     }
 
-    fn handle(
-        &mut self,
-        kind: u32,
-        buffer: &mut [u8; MAX_MESSAGE],
-        length: usize,
-    ) -> Result<Reply, Error> {
-        let wanted = match buffer[..length].try_into().map(u32::from_le_bytes) {
+    fn handle(&mut self, request: Request, buffer: &mut [u8; MAX_MESSAGE]) -> Result<Reply, Error> {
+        let wanted = match buffer[..request.length].try_into().map(u32::from_le_bytes) {
             Ok(wanted) => wanted as usize,
             Err(_) => 0,
         };
-        if kind != GET || !(1..=MAX_MESSAGE).contains(&wanted) {
+        if request.kind != GET || !(1..=MAX_MESSAGE).contains(&wanted) {
             return Ok(Reply {
                 kind: REFUSED,
                 length: 0,
