@@ -53,7 +53,7 @@ A 60 Hz un fotogramma dura 16,7 ms, quindi ridisegnare ogni volta tutto lo scher
 | B | 3840×2160 | Focus sul menu | 1,9 | 2,1 | 1,0% |
 | B | 3840×2160 | Spostamento di una finestra | 37,1 | 38,9 | 23,3% |
 
-Con il gruppo A il vetro resta fluido a 1920×1080 anche mentre si sposta una finestra. In 4K lo spostamento supera ancora il limite: lì serve il materiale solido durante il movimento, oppure più thread o la GPU. Nessuna delle tre soluzioni è scritta.
+Con il gruppo A il vetro resta fluido a 1920×1080 anche mentre si sposta una finestra. In 4K lo spostamento supera ancora il limite. Per questo la modalità Auto accende la trasparenza solo dove la misura lo consente: [regola](NOVA_DESIGN_SYSTEM.md#materiali-e-trasparenza).
 
 La sfocatura è stata accelerata in due modi: somma per righe intere e quadrati di 8 pixel per gli sfocati più ampi. A 1920×1080 è passata da 12,7 a 6,6 ms, in 4K da 52 a 14 ms.
 
@@ -63,11 +63,12 @@ Spostamento di una finestra con il gruppo A, in WSL, nei tre temi. Millisecondi;
 
 | Schermo e materiale | Mediana | 95° percentile |
 |---|---|---|
-| 1920×1080, vetro | 4,9-6,4 | Non riportato |
+| 1920×1080, vetro | 4,9-6,4 | 5,5-11,2 |
+| 1920×1080, solido | 2,5 | 2,8-3,0 |
 | 3840×2160, vetro | 15,1-18,0 | 16,4-20,6 |
 | 3840×2160, solido | 8,3-8,8 | 9,4-10,0 |
 
-In 4K il vetro è al limite: durante il movimento serve il materiale solido. Sono tempi di disegno, perché il prototipo non apre finestre e la fluidità a schermo non è stata osservata. Tutti i 41 test sono riusciti e le immagini di riferimento coincidono. Il comando `misure` prova solo Cosmic: gli altri temi sono stati misurati con una modifica temporanea.
+Il vetro costa circa 2,5-4 ms in più a 1920×1080 e 6,5-10 ms in 4K, dove è al limite. Con questi tempi Auto la accenderebbe a 1920×1080 e la terrebbe spenta in 4K. Sono tempi di disegno, perché il prototipo non apre finestre e la fluidità a schermo non è stata osservata. Tutti i 41 test sono riusciti e le immagini di riferimento coincidono. Gli altri temi e il solido in movimento sono stati misurati con una modifica temporanea; ora il comando `misure` li confronta in tutti i temi.
 
 ## Integrazione
 

@@ -89,7 +89,21 @@ I riferimenti scendono a circa 10 px per i testi minori. Il minimo proposto è 1
 
 Le superfici sono più opache dei riferimenti. Con gli sfondi definitivi opacità più basse spostavano troppo i colori; inoltre a 0,78 dieci coppie di colori scendevano sotto la soglia di contrasto.
 
-`material.solid` è obbligatorio: sostituisce gli altri quando manca l'accelerazione grafica, quando l'utente disattiva le trasparenze e con il contrasto elevato.
+**La trasparenza ha tre modalità**, scelte dal responsabile del progetto il 26 dicembre 2026:
+
+| Modalità | Effetto |
+|---|---|
+| **Auto**, predefinita | Accende la trasparenza se il computer la disegna abbastanza in fretta |
+| **Accesa** | Sempre, anche se rallenta |
+| **Spenta** | Superfici piene |
+
+Le Impostazioni mostrano di quanto rallenta il movimento delle finestre, misurato sul computer in uso. Prima della misura non compare alcun numero e Auto la tiene spenta.
+
+Auto applica una regola fissa: con la trasparenza, spostare una finestra deve richiedere al massimo 8,3 ms per immagine, metà del tempo disponibile a 60 Hz. Il limite è una proposta da confermare su altri computer. Vicino al limite due misure possono dare risultati opposti: quando le preferenze verranno salvate, si conserverà la prima scelta finché non cambiano schermo o hardware. **Non è ancora l'AI a decidere:** NOVA Intelligence arriva con la Fase 17. Allora potrà spiegare la scelta e consigliarne un'altra, mentre la regola resterà deterministica, come chiede il cap. 41.5 della specifica. La scelta manuale prevale sempre.
+
+Oggi Auto riguarda soltanto la trasparenza. Ombre, bagliori e animazioni potranno seguire la stessa regola quando esisterà un compositore su cui misurarli.
+
+`material.solid` è obbligatorio: sostituisce gli altri quando manca l'accelerazione grafica, quando la trasparenza è spenta e con il contrasto elevato.
 
 ### Bordi e ombre
 

@@ -4,6 +4,7 @@
 pub mod arrangement;
 pub mod blur;
 pub mod boot_logo;
+pub mod cost;
 pub mod desktop;
 pub mod engine;
 pub mod icons;

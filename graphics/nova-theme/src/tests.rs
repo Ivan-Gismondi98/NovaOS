@@ -23,19 +23,19 @@ fn contrast_matches_known_values() {
 fn official_themes_are_valid_with_every_accessibility_option() {
     for dark in [themes::COSMIC.id, themes::DEEP_BLUE.id] {
         for appearance in [Appearance::Light, Appearance::Dark] {
-            for (increased_contrast, reduced_transparency) in
+            for (increased_contrast, transparency) in
                 [(false, false), (false, true), (true, false), (true, true)]
             {
                 let preferences = Preferences {
                     dark_theme: dark,
                     appearance,
                     increased_contrast,
-                    reduced_transparency,
+                    transparency,
                     ..Preferences::default()
                 };
                 let resolved = preferences.resolve(themes::ALL, NOON).unwrap();
                 let solid = resolved.theme.materials == resolved.theme.materials.solid();
-                assert_eq!(solid, increased_contrast || reduced_transparency);
+                assert_eq!(solid, increased_contrast || !transparency);
             }
         }
     }

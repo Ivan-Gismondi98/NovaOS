@@ -485,6 +485,7 @@ fn edit_mode_works_with_the_keyboard_alone() {
 #[test]
 fn opacity_never_goes_below_the_theme() {
     let mut user = User::with_files(&themes::COSMIC);
+    user.click(TRANSPARENCY.item(1));
     user.key(Modifiers::SYSTEM, Key::Character('e'));
     let minimum = user.session.desktop.theme().theme.materials.panel;
     for x in [1.0_f32, 0.0] {

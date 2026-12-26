@@ -6,10 +6,12 @@
 )]
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use nova_interaction::Operation;
 use nova_theme::{Appearance, Mode, TextScale, Theme, themes};
 use nova_ui_core::{Action, Frame, Interaction, Key, Point, Rect, UiEvent, WidgetId};
+use nova_ui_prototype::cost::{self, TransparencyCost, TransparencyMode};
 use nova_ui_prototype::desktop::*;
 use nova_ui_prototype::engine::{Engine, Target};
 use nova_ui_prototype::icons::IconStore;
@@ -176,10 +178,51 @@ fn settings_change_the_whole_desktop() {
     session.click(DARK);
     assert_eq!(session.desktop.theme().theme.mode, Mode::Light);
     assert_eq!(session.desktop.preferences().appearance, Appearance::Light);
-    session.click(TRANSPARENCY);
     assert_eq!(session.desktop.theme().theme.materials.window, 1.0);
+    session.click(TRANSPARENCY.item(1));
+    assert!(session.desktop.theme().theme.materials.window < 1.0);
     session.click(CONTRAST);
     assert!(session.desktop.theme().increased_contrast);
+}
+
+#[test]
+fn the_cost_of_transparency_is_measured_not_assumed() {
+    let mut session = Session::new(&themes::PURE, sample());
+    let note = |session: &Session| {
+        let frame = frame(&session.desktop, &session.engine);
+        let nodes = frame.semantics(&session.interaction);
+        let note = nodes
+            .into_iter()
+            .find(|node| node.name.starts_with("Rallenta"));
+        note.unwrap().name
+    };
+    assert!(note(&session).contains("non è ancora stata misurata"));
+    let background = Pixmap::new(480, 270).unwrap();
+    let size = (WIDTH, HEIGHT);
+    let measured = cost::measure(&session.desktop, &mut session.engine, &background, size, 3);
+    assert!(measured.unwrap().without > Duration::ZERO);
+    let slow = TransparencyCost {
+        without: Duration::from_micros(8_300),
+        with: Duration::from_micros(15_120),
+    };
+    session.desktop.set_transparency_cost(slow).unwrap();
+    assert!(note(&session).contains("6,8 millisecondi in più per immagine, da 8,3 a 15,1"));
+    // Auto è la modalità iniziale e segue la misura.
+    assert!(!session.desktop.preferences().transparency);
+    assert!(note(&session).ends_with("Auto la tiene spenta: il limite è 8,3."));
+    let fast = TransparencyCost {
+        without: Duration::from_micros(2_500),
+        with: Duration::from_micros(4_900),
+    };
+    session.desktop.set_transparency_cost(fast).unwrap();
+    assert!(session.desktop.preferences().transparency);
+    // La scelta dell'utente prevale.
+    session.click(TRANSPARENCY.item(2));
+    assert!(!session.desktop.preferences().transparency);
+    // Con il contrasto elevato la scelta non ha effetto, quindi non è disponibile.
+    session.click(CONTRAST);
+    session.click(TRANSPARENCY.item(1));
+    assert!(!session.desktop.preferences().transparency);
 }
 
 #[test]
@@ -232,8 +275,16 @@ fn backdrop(theme: &Theme) -> Pixmap {
     pixmap
 }
 
-fn draw(theme: &Theme, engine: &mut dyn Engine) -> Pixmap {
+fn with_transparency(theme: &Theme, transparency: bool) -> Desktop {
     let mut desktop = Desktop::new(theme.id, sample()).unwrap();
+    if transparency {
+        desktop.set_transparency(TransparencyMode::On).unwrap();
+    }
+    desktop
+}
+
+fn draw(theme: &Theme, transparency: bool, engine: &mut dyn Engine) -> Pixmap {
+    let mut desktop = with_transparency(theme, transparency);
     desktop
         .perform(Operation::Select, Subject::Entry(1))
         .unwrap();
@@ -275,38 +326,39 @@ fn compare(first: &Pixmap, second: &Pixmap) -> (f64, f64) {
     (sum as f64 / (pixels * 3.0), different as f64 / pixels)
 }
 
-fn reference(theme: &Theme) -> PathBuf {
+fn reference(theme: &Theme, transparency: bool) -> PathBuf {
+    let suffix = if transparency { "-trasparenza" } else { "" };
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/riferimenti")
-        .join(format!("{}.png", theme.id.0))
+        .join(format!("{}{suffix}.png", theme.id.0))
 }
 
 /// Con `NOVA_AGGIORNA_RIFERIMENTI=1` riscrive le immagini: vanno guardate prima del commit.
 #[test]
 fn screens_match_the_references() {
     let update = std::env::var_os("NOVA_AGGIORNA_RIFERIMENTI").is_some();
-    for theme in themes::ALL {
-        let first = draw(theme, &mut VelloEngine::new(true));
+    let cases = themes::ALL
+        .iter()
+        .flat_map(|theme| [(theme, false), (theme, true)]);
+    for (theme, transparency) in cases {
+        let path = reference(theme, transparency);
+        let name = path.file_name().unwrap().display();
+        let first = draw(theme, transparency, &mut VelloEngine::new(true));
         if update {
-            first.save_png(reference(theme)).unwrap();
+            first.save_png(&path).unwrap();
         }
-        let expected = Pixmap::load_png(reference(theme)).unwrap();
+        let expected = Pixmap::load_png(&path).unwrap();
         let (mean, different) = compare(&first, &expected);
-        println!("{}: riferimento {mean:.3} {different:.5}", theme.name);
+        println!("{name}: riferimento {mean:.3} {different:.5}");
         assert!(
             mean < 0.1 && different < 0.0005,
-            "{}: {mean} {different}",
-            theme.name
+            "{name}: {mean} {different}"
         );
         // Il secondo candidato può differire solo nei contorni e nei caratteri.
-        let second = draw(theme, &mut SkiaEngine::new());
+        let second = draw(theme, transparency, &mut SkiaEngine::new());
         let (mean, different) = compare(&second, &expected);
-        println!("{}: fra i candidati {mean:.3} {different:.5}", theme.name);
-        assert!(
-            mean < 1.5 && different < 0.03,
-            "{}: {mean} {different}",
-            theme.name
-        );
+        println!("{name}: fra i candidati {mean:.3} {different:.5}");
+        assert!(mean < 1.5 && different < 0.03, "{name}: {mean} {different}");
     }
 }
 
@@ -318,7 +370,8 @@ fn partial_redraws_match_full_ones() {
     ];
     for mut engine in engines {
         let theme = &themes::COSMIC;
-        let mut desktop = Desktop::new(theme.id, sample()).unwrap();
+        // Il vetro è il caso difficile: dipende da ciò che ha sotto.
+        let mut desktop = with_transparency(theme, true);
         let mut icons = IconStore::new(theme.folder);
         let mut interaction = Interaction::default();
         let mut retained = Retained::new(backdrop(theme), 1.0);

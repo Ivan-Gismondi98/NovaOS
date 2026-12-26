@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use nova_interaction::{
     Assistance, Button, Engine as Rules, Interaction as Gesture, Operation, Preset, ProfileLibrary,
@@ -23,6 +24,7 @@ use nova_ui_core::{
 };
 
 use crate::arrangement::{Arrangement, Editor, MAX_GROWTH};
+use crate::cost::{AUTOMATIC_LIMIT, TransparencyCost, TransparencyMode};
 
 pub const FILES: WidgetId = WidgetId::new("rusty-files");
 pub const ENTRY: WidgetId = WidgetId::new("elemento");
@@ -200,6 +202,8 @@ pub struct Desktop {
     preview: Option<Preview>,
     arrangement: Arrangement,
     editor: Option<Editor>,
+    transparency_mode: TransparencyMode,
+    transparency_cost: Option<TransparencyCost>,
 }
 
 impl Desktop {
@@ -227,6 +231,8 @@ impl Desktop {
             preview: None,
             arrangement: Arrangement::default(),
             editor: None,
+            transparency_mode: TransparencyMode::default(),
+            transparency_cost: None,
         })
     }
 
@@ -243,6 +249,33 @@ impl Desktop {
             .apply(preferences, NOON)
             .map(|_| ())
             .map_err(DesktopError::Theme)
+    }
+
+    /// Tema attivo come sarebbe con o senza trasparenza.
+    pub fn theme_with_transparency(
+        &self,
+        transparency: bool,
+    ) -> Result<ResolvedTheme, DesktopError> {
+        let preferences = Preferences {
+            transparency,
+            ..self.preferences()
+        };
+        preferences
+            .resolve(themes::ALL, NOON)
+            .map_err(DesktopError::Theme)
+    }
+
+    /// Mostra nelle Impostazioni il costo misurato su questo computer.
+    pub fn set_transparency_cost(&mut self, cost: TransparencyCost) -> Result<(), DesktopError> {
+        self.transparency_cost = Some(cost);
+        self.set_transparency(self.transparency_mode)
+    }
+
+    pub fn set_transparency(&mut self, mode: TransparencyMode) -> Result<(), DesktopError> {
+        self.transparency_mode = mode;
+        let mut preferences = self.preferences();
+        preferences.transparency = mode.is_on(self.transparency_cost);
+        self.set_preferences(preferences)
     }
 
     pub fn folder_name(&self) -> &str {
@@ -268,9 +301,6 @@ impl Desktop {
             }
             Action::Activate(CONTRAST) => {
                 preferences.increased_contrast = !preferences.increased_contrast;
-            }
-            Action::Activate(TRANSPARENCY) => {
-                preferences.reduced_transparency = !preferences.reduced_transparency;
             }
             Action::SetValue(TEXT_SIZE, value) => {
                 // Passi del 5%, per evitare dimensioni intermedie illeggibili.
@@ -315,7 +345,13 @@ impl Desktop {
                 self.adjust(action, value);
             }
             Action::Activate(id) => {
-                if let Some(theme) = (0..)
+                let mode = (0..)
+                    .zip(TransparencyMode::ALL)
+                    .find_map(|(index, mode)| (id == TRANSPARENCY.item(index)).then_some(mode));
+                if let Some(mode) = mode {
+                    self.transparency_mode = mode;
+                    preferences.transparency = mode.is_on(self.transparency_cost);
+                } else if let Some(theme) = (0..)
                     .zip(themes::ALL)
                     .find_map(|(index, theme)| (id == THEME.item(index)).then_some(theme.id))
                 {
@@ -943,6 +979,24 @@ impl Desktop {
             })
             .collect();
         let factor = preferences.text_scale.factor();
+        let modes: Vec<Node> = (0..)
+            .zip(TransparencyMode::ALL)
+            .map(|(index, mode)| {
+                let selected = mode == self.transparency_mode;
+                let item = choice(TRANSPARENCY.item(index), "display", mode.label(), selected);
+                if preferences.increased_contrast {
+                    let reason = "Il contrasto elevato usa superfici piene";
+                    item.availability(Availability::Unavailable(reason.into()))
+                } else {
+                    item
+                }
+            })
+            .collect();
+        let modes = if factor > 1.3 {
+            Node::column(modes)
+        } else {
+            Node::row(modes)
+        };
         Node::column([
             card(choices),
             Node::switch(
@@ -950,16 +1004,42 @@ impl Desktop {
                 "Contrasto elevato",
                 preferences.increased_contrast,
             ),
-            Node::switch(
-                TRANSPARENCY,
-                "Riduci trasparenza",
-                preferences.reduced_transparency,
-            ),
+            Node::text("Trasparenza", TextRole::Body),
+            card(vec![modes.gap(2.0)]),
+            Node::paragraph(self.transparency_note(), TextRole::Caption).secondary(),
             Node::text("Dimensione del testo", TextRole::Body),
             Node::slider(TEXT_SIZE, "Dimensione del testo", factor - 1.0)
                 .value_text(format!("{}%", (factor * 100.0).round())),
         ])
         .gap(6.0)
+    }
+
+    fn transparency_note(&self) -> String {
+        let Some(cost) = self.transparency_cost else {
+            return "Rallenta il movimento delle finestre. La differenza su questo computer \
+                    non è ancora stata misurata: fino ad allora Auto la tiene spenta."
+                .into();
+        };
+        // La differenza si calcola sui valori mostrati, altrimenti i conti non tornerebbero.
+        let tenths = |time: Duration| (time.as_secs_f64() * 10_000.0).round();
+        let number = |tenths: f64| format!("{:.1}", tenths / 10.0).replace('.', ",");
+        let (without, with) = (tenths(cost.without), tenths(cost.with));
+        let extra = number((with - without).max(0.0));
+        let (without, with) = (number(without), number(with));
+        let cost = format!(
+            "Rallenta il movimento delle finestre: su questo computer {extra} millisecondi \
+             in più per immagine, da {without} a {with}."
+        );
+        if self.transparency_mode != TransparencyMode::Automatic {
+            return cost;
+        }
+        let state = if self.preferences().transparency {
+            "accesa"
+        } else {
+            "spenta"
+        };
+        let limit = number(tenths(AUTOMATIC_LIMIT));
+        format!("{cost} Auto la tiene {state}: il limite è {limit}.")
     }
 
     fn interaction_settings(&self) -> Node {
@@ -1096,7 +1176,7 @@ impl Desktop {
         )
         .value_text(format!("{}%", (opacity * 100.0).round()));
         if minimum >= 1.0 {
-            let reason = "La trasparenza è ridotta nelle impostazioni";
+            let reason = "La trasparenza è spenta nelle impostazioni";
             opacity_slider = opacity_slider.availability(Availability::Unavailable(reason.into()));
         }
         let default_radius = if editor.selected == DOCK {

@@ -5,7 +5,7 @@
 | Funziona davvero | Non esiste ancora |
 |---|---|
 | Lettura e navigazione delle cartelle di Linux, ricerca per nome | Creare, copiare o cancellare file; preferiti |
-| Cambio di tema, contrasto elevato, trasparenze, testo dal 100% al 200% | Salvataggio delle preferenze |
+| Cambio di tema, contrasto elevato, trasparenza automatica o manuale con il suo costo misurato, testo dal 100% al 200% | Salvataggio delle preferenze |
 | Focus, frecce, Esc, puntatore, descrizione per le tecnologie assistive | Collegamento a un lettore di schermo |
 | Apertura e chiusura di finestre, menu e pannelli | Spostamento e ridimensionamento delle finestre |
 | Doppio clic, pressione prolungata, menu contestuale, anteprima, selezione multipla | Associazioni modificabili una per una |
@@ -24,6 +24,14 @@
 ## NOVA Deep Blue
 
 ![NOVA Deep Blue](deep-blue-100.jpg)
+
+## Con la trasparenza
+
+Nelle Impostazioni si sceglie fra Auto, Accesa e Spenta. Auto decide in base alla velocità misurata. I millisecondi mostrati sono quelli del computer che ha prodotto le immagini.
+
+![Cosmic con la trasparenza](cosmic-trasparenza.jpg)
+
+Nella stessa cartella: `pure-trasparenza.jpg` e `deep-blue-trasparenza.jpg`.
 
 ## Clic, gesti ed Edit Mode
 

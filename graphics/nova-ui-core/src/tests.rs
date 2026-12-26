@@ -378,11 +378,13 @@ fn solid_materials_never_request_a_blur() {
             .filter(|command| matches!(command, Command::Backdrop { .. }))
             .count()
     };
-    assert_eq!(blurs(&light()), 1);
-    let solid = theme(Preferences {
-        reduced_transparency: true,
+    let glass = theme(Preferences {
+        transparency: true,
         ..Preferences::default()
     });
+    assert_eq!(blurs(&glass), 1);
+    // Senza una scelta dell'utente le superfici sono piene.
+    let solid = light();
     assert_eq!(solid.theme.materials, solid.theme.materials.solid());
     assert_eq!(blurs(&solid), 0);
 }
