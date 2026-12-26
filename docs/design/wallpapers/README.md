@@ -1,6 +1,6 @@
 # Sfondi
 
-Tre sfondi originali, uno per tema. **Adottati per delega il 26 dicembre 2026, da rivedere con Il Señor.**
+Tre sfondi originali, uno per tema. **Approvati da Il Señor il 26 dicembre 2026.**
 
 | File | Tema | Soggetto |
 |---|---|---|

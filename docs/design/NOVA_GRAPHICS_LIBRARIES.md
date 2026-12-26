@@ -1,6 +1,6 @@
 # Librerie grafiche: confronto per G-07
 
-**Stato: gruppo A adottato per delega il 26 dicembre 2026, da rivedere con Il Señor.** Per ora si usa solo nel prototipo su Linux. Prove eseguite il 26 dicembre 2026 con Rust 1.100.1.
+**Stato: gruppo A approvato da Il Señor il 26 dicembre 2026.** Per ora si usa solo nel prototipo su Linux. Prove eseguite il 26 dicembre 2026 con Rust 1.100.1.
 
 ## Domanda
 

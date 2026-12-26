@@ -143,7 +143,7 @@ La richiesta colloca l'accessibilità al quattordicesimo posto, ma la specifica 
 
 ## 6. Tecnologie
 
-Verificate il 26 dicembre 2026 su crates.io e nei sorgenti pubblicati. Per renderer software e testo sono state scelte `vello_cpu` e `parley`, per delega e da rivedere: prove e motivi sono nel [confronto delle librerie](NOVA_GRAPHICS_LIBRARIES.md).
+Verificate il 26 dicembre 2026 su crates.io e nei sorgenti pubblicati. Per renderer software e testo sono state scelte `vello_cpu` e `parley`, confermate da Il Señor il 26 dicembre 2026: prove e motivi sono nel [confronto delle librerie](NOVA_GRAPHICS_LIBRARIES.md).
 
 | Livello | Candidato | `no_std` | Licenza | Valutazione |
 |---|---|---|---|---|
