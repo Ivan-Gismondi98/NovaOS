@@ -1,0 +1,72 @@
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use nova_theme::{Color, Shadow, TextStyle};
+
+use crate::Rect;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Paint {
+    Solid(Color),
+    /// Sfumatura lineare da sinistra a destra.
+    Horizontal(Color, Color),
+}
+
+/// Operazione di disegno, in pixel logici e nell'ordine di esecuzione.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Command {
+    Shadow {
+        rect: Rect,
+        radius: f32,
+        shadow: Shadow,
+    },
+    /// Sfoca ciò che è già stato disegnato dentro il rettangolo.
+    Backdrop {
+        rect: Rect,
+        radius: f32,
+        blur: f32,
+    },
+    Fill {
+        rect: Rect,
+        radius: f32,
+        paint: Paint,
+    },
+    /// Contorno interno al rettangolo.
+    Stroke {
+        rect: Rect,
+        radius: f32,
+        width: f32,
+        color: Color,
+    },
+    /// Icona per nome. `color` vale per quelle monocromatiche; `None` lascia i colori propri.
+    Icon {
+        name: &'static str,
+        rect: Rect,
+        color: Option<Color>,
+    },
+    /// Riga di testo già adattata: il testo è centrato in verticale nell'interlinea.
+    Text {
+        text: String,
+        x: f32,
+        y: f32,
+        style: TextStyle,
+        color: Color,
+    },
+    /// Riga di testo centrata in orizzontale nel rettangolo.
+    CenteredText {
+        text: String,
+        rect: Rect,
+        style: TextStyle,
+        color: Color,
+    },
+    PushClip {
+        rect: Rect,
+        radius: f32,
+    },
+    PopClip,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Scene {
+    pub commands: Vec<Command>,
+}

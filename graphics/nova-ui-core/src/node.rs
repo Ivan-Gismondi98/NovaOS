@@ -1,0 +1,469 @@
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::{Rect, TextEdit};
+
+/// Identifica un componente fra un frame e l'altro.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WidgetId {
+    name: &'static str,
+    item: u32,
+}
+
+impl WidgetId {
+    pub const fn new(name: &'static str) -> Self {
+        Self { name, item: 0 }
+    }
+
+    /// Identificatore per la riga `item` di un elenco.
+    pub const fn item(self, item: u32) -> Self {
+        Self { item, ..self }
+    }
+}
+
+/// Stato del servizio dietro a un controllo.
+///
+/// I motivi sono testi per l'utente: un controllo non disponibile li mostra al posto di un
+/// valore inventato.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Availability {
+    #[default]
+    Ready,
+    Busy,
+    Error(String),
+    Unavailable(String),
+}
+
+impl Availability {
+    pub fn accepts_input(&self) -> bool {
+        matches!(self, Self::Ready | Self::Error(_))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Length {
+    /// Quanto serve al contenuto.
+    Content,
+    /// Divide in parti uguali lo spazio rimasto.
+    Fill,
+    Fixed(f32),
+}
+
+/// Allineamento dei figli sull'asse secondario.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Align {
+    #[default]
+    Start,
+    Center,
+    Stretch,
+}
+
+/// Superficie disegnata dietro a un contenitore.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Surface {
+    #[default]
+    None,
+    Window,
+    Panel,
+    Bar,
+    Dock,
+    Card,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextRole {
+    Caption,
+    Body,
+    Label,
+    Heading,
+    Title,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonStyle {
+    Primary,
+    Secondary,
+    /// Senza fondo finché il puntatore non passa sopra.
+    Plain,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Direction {
+    Row,
+    Column,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Kind {
+    Container(Direction),
+    Text {
+        text: String,
+        role: TextRole,
+        secondary: bool,
+        wrap: bool,
+    },
+    Icon {
+        icon: &'static str,
+        size: f32,
+    },
+    Button {
+        label: String,
+        icon: Option<&'static str>,
+        icon_only: bool,
+        style: ButtonStyle,
+    },
+    Switch {
+        label: String,
+        on: bool,
+    },
+    Tile {
+        label: String,
+        icon: &'static str,
+        on: bool,
+    },
+    Slider {
+        label: String,
+        value: f32,
+    },
+    Field {
+        label: String,
+        placeholder: String,
+        edit: TextEdit,
+        icon: Option<&'static str>,
+        error: Option<String>,
+    },
+    NavItem {
+        label: String,
+        icon: &'static str,
+        selected: bool,
+    },
+    MenuItem {
+        label: String,
+        shortcut: Option<String>,
+    },
+    DockItem {
+        label: String,
+        icon: &'static str,
+        running: bool,
+    },
+    Separator,
+}
+
+/// Descrizione di un componente e dei suoi figli, ricreata a ogni frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Node {
+    pub(crate) id: Option<WidgetId>,
+    pub(crate) kind: Kind,
+    pub(crate) width: Length,
+    pub(crate) height: Length,
+    pub(crate) padding: f32,
+    pub(crate) gap: f32,
+    pub(crate) align: Align,
+    pub(crate) surface: Surface,
+    pub(crate) disabled: bool,
+    pub(crate) availability: Availability,
+    pub(crate) children: Vec<Self>,
+}
+
+impl Node {
+    fn with_kind(id: Option<WidgetId>, kind: Kind) -> Self {
+        Self {
+            id,
+            kind,
+            width: Length::Content,
+            height: Length::Content,
+            padding: 0.0,
+            gap: 0.0,
+            align: Align::Start,
+            surface: Surface::None,
+            disabled: false,
+            availability: Availability::Ready,
+            children: Vec::new(),
+        }
+    }
+
+    pub fn row(children: impl Into<Vec<Self>>) -> Self {
+        let mut node = Self::with_kind(None, Kind::Container(Direction::Row));
+        node.children = children.into();
+        node.align = Align::Center;
+        node
+    }
+
+    pub fn column(children: impl Into<Vec<Self>>) -> Self {
+        let mut node = Self::with_kind(None, Kind::Container(Direction::Column));
+        node.children = children.into();
+        node.align = Align::Stretch;
+        node
+    }
+
+    /// Spazio elastico.
+    pub fn spacer() -> Self {
+        Self::row([]).width(Length::Fill).height(Length::Fill)
+    }
+
+    pub fn separator() -> Self {
+        Self::with_kind(None, Kind::Separator)
+    }
+
+    /// Riga singola, accorciata con i puntini se non entra.
+    pub fn text(text: impl Into<String>, role: TextRole) -> Self {
+        Self::with_kind(
+            None,
+            Kind::Text {
+                text: text.into(),
+                role,
+                secondary: false,
+                wrap: false,
+            },
+        )
+    }
+
+    /// Testo su più righe, largo quanto lo spazio disponibile.
+    pub fn paragraph(text: impl Into<String>, role: TextRole) -> Self {
+        let mut node = Self::text(text, role).width(Length::Fill);
+        if let Kind::Text { wrap, .. } = &mut node.kind {
+            *wrap = true;
+        }
+        node
+    }
+
+    /// Icona decorativa: le tecnologie assistive la ignorano.
+    pub fn icon(icon: &'static str, size: f32) -> Self {
+        Self::with_kind(None, Kind::Icon { icon, size })
+    }
+
+    pub fn button(id: WidgetId, label: impl Into<String>, style: ButtonStyle) -> Self {
+        Self::with_kind(
+            Some(id),
+            Kind::Button {
+                label: label.into(),
+                icon: None,
+                icon_only: false,
+                style,
+            },
+        )
+    }
+
+    /// Pulsante con la sola icona; `name` serve alle tecnologie assistive.
+    pub fn icon_button(id: WidgetId, icon: &'static str, name: impl Into<String>) -> Self {
+        Self::with_kind(
+            Some(id),
+            Kind::Button {
+                label: name.into(),
+                icon: Some(icon),
+                icon_only: true,
+                style: ButtonStyle::Plain,
+            },
+        )
+    }
+
+    pub fn switch(id: WidgetId, label: impl Into<String>, on: bool) -> Self {
+        Self::with_kind(
+            Some(id),
+            Kind::Switch {
+                label: label.into(),
+                on,
+            },
+        )
+        .width(Length::Fill)
+    }
+
+    /// Interruttore dei Controlli Rapidi, disegnato secondo il tema.
+    pub fn tile(id: WidgetId, icon: &'static str, label: impl Into<String>, on: bool) -> Self {
+        Self::with_kind(
+            Some(id),
+            Kind::Tile {
+                label: label.into(),
+                icon,
+                on,
+            },
+        )
+        .width(Length::Fill)
+    }
+
+    /// Cursore; `value` va da 0 a 1.
+    pub fn slider(id: WidgetId, label: impl Into<String>, value: f32) -> Self {
+        Self::with_kind(
+            Some(id),
+            Kind::Slider {
+                label: label.into(),
+                value: value.clamp(0.0, 1.0),
+            },
+        )
+        .width(Length::Fill)
+    }
+
+    pub fn field(
+        id: WidgetId,
+        label: impl Into<String>,
+        placeholder: impl Into<String>,
+        edit: &TextEdit,
+    ) -> Self {
+        Self::with_kind(
+            Some(id),
+            Kind::Field {
+                label: label.into(),
+                placeholder: placeholder.into(),
+                edit: edit.clone(),
+                icon: None,
+                error: None,
+            },
+        )
+        .width(Length::Fill)
+    }
+
+    pub fn nav_item(
+        id: WidgetId,
+        icon: &'static str,
+        label: impl Into<String>,
+        selected: bool,
+    ) -> Self {
+        Self::with_kind(
+            Some(id),
+            Kind::NavItem {
+                label: label.into(),
+                icon,
+                selected,
+            },
+        )
+        .width(Length::Fill)
+    }
+
+    pub fn menu_item(id: WidgetId, label: impl Into<String>, shortcut: Option<&str>) -> Self {
+        Self::with_kind(
+            Some(id),
+            Kind::MenuItem {
+                label: label.into(),
+                shortcut: shortcut.map(Into::into),
+            },
+        )
+        .width(Length::Fill)
+    }
+
+    pub fn dock_item(
+        id: WidgetId,
+        icon: &'static str,
+        label: impl Into<String>,
+        running: bool,
+    ) -> Self {
+        Self::with_kind(
+            Some(id),
+            Kind::DockItem {
+                label: label.into(),
+                icon,
+                running,
+            },
+        )
+    }
+
+    pub fn width(mut self, width: Length) -> Self {
+        self.width = width;
+        self
+    }
+
+    pub fn height(mut self, height: Length) -> Self {
+        self.height = height;
+        self
+    }
+
+    pub fn padding(mut self, padding: f32) -> Self {
+        self.padding = padding;
+        self
+    }
+
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = gap;
+        self
+    }
+
+    pub fn align(mut self, align: Align) -> Self {
+        self.align = align;
+        self
+    }
+
+    pub fn surface(mut self, surface: Surface) -> Self {
+        self.surface = surface;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn availability(mut self, availability: Availability) -> Self {
+        self.availability = availability;
+        self
+    }
+
+    /// Usa il colore secondario; vale solo per i testi.
+    pub fn secondary(mut self) -> Self {
+        if let Kind::Text { secondary, .. } = &mut self.kind {
+            *secondary = true;
+        }
+        self
+    }
+
+    /// Icona a sinistra; vale per pulsanti e campi.
+    pub fn leading_icon(mut self, name: &'static str) -> Self {
+        if let Kind::Button { icon, .. } | Kind::Field { icon, .. } = &mut self.kind {
+            *icon = Some(name);
+        }
+        self
+    }
+
+    /// Messaggio di errore sotto al campo.
+    pub fn error(mut self, message: Option<String>) -> Self {
+        if let Kind::Field { error, .. } = &mut self.kind {
+            *error = message;
+        }
+        self
+    }
+}
+
+/// Un livello modale riceve tutto l'input e trattiene il focus finché è aperto.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Modality {
+    #[default]
+    None,
+    /// Si chiude solo con una scelta esplicita o con Esc.
+    Dialog,
+    /// Menu: si chiude anche premendo fuori.
+    Popup,
+}
+
+/// Finestra, pannello o menu collocato sullo schermo. L'ultimo livello sta sopra gli altri.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layer {
+    pub id: WidgetId,
+    pub name: String,
+    pub rect: Rect,
+    pub root: Node,
+    pub modality: Modality,
+    /// Finestra attiva; quelle inattive hanno il titolo attenuato e un'ombra più leggera.
+    pub active: bool,
+}
+
+impl Layer {
+    /// Un'altezza pari a zero in `rect` adatta il livello al contenuto.
+    pub fn new(id: WidgetId, name: impl Into<String>, rect: Rect, root: Node) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            rect,
+            root,
+            modality: Modality::None,
+            active: true,
+        }
+    }
+
+    pub fn modality(mut self, modality: Modality) -> Self {
+        self.modality = modality;
+        self
+    }
+
+    pub fn inactive(mut self) -> Self {
+        self.active = false;
+        self
+    }
+}

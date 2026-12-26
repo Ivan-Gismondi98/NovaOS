@@ -7,5 +7,12 @@ name = "nova-theme"
 version = "0.0.0"
 
 [[package]]
+name = "nova-ui-core"
+version = "0.0.0"
+dependencies = [
+ "nova-theme",
+]
+
+[[package]]
 name = "nova-wallpaper"
 version = "0.0.0"

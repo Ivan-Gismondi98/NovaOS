@@ -1,0 +1,238 @@
+use crate::frame::Element;
+use crate::node::Kind;
+use crate::paint::slider_track;
+use crate::{EditCommand, Frame, Modality, Point, WidgetId};
+
+const SLIDER_STEP: f32 = 0.05;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    Tab,
+    /// Maiusc+Tab.
+    BackTab,
+    Enter,
+    Escape,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    Backspace,
+    Delete,
+    /// Carattere già tradotto dalla disposizione di tastiera; lo spazio è un carattere.
+    Character(char),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum UiEvent {
+    PointerMoved(Point),
+    PointerPressed(Point),
+    PointerReleased(Point),
+    KeyPressed(Key),
+}
+
+/// Richiesta all'applicazione, che decide se e come cambiare il proprio stato.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Action {
+    Activate(WidgetId),
+    SetValue(WidgetId, f32),
+    Edit(WidgetId, EditCommand),
+    /// Invio in un campo di testo.
+    Submit(WidgetId),
+    /// Chiusura del livello modale indicato.
+    Dismiss(WidgetId),
+}
+
+/// Focus e puntatore: è l'unico stato che il toolkit conserva fra i frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Interaction {
+    focus: Option<WidgetId>,
+    /// Il contorno compare solo quando si usa la tastiera.
+    focus_visible: bool,
+    hover: Option<WidgetId>,
+    pressed: Option<WidgetId>,
+    /// Livello modale aperto e focus da ripristinare alla sua chiusura.
+    modal: Option<(WidgetId, Option<WidgetId>)>,
+}
+
+impl Interaction {
+    pub fn focus(&self) -> Option<WidgetId> {
+        self.focus
+    }
+
+    pub fn focus_visible(&self) -> bool {
+        self.focus_visible
+    }
+
+    pub(crate) fn is_hovered(&self, id: Option<WidgetId>) -> bool {
+        id.is_some() && self.hover == id
+    }
+
+    pub(crate) fn is_pressed(&self, id: Option<WidgetId>) -> bool {
+        id.is_some() && self.pressed == id && self.hover == id
+    }
+
+    /// Allinea il focus alla schermata: entra nei livelli modali, torna dov'era alla loro
+    /// chiusura e abbandona i componenti spariti. Va chiamato dopo ogni nuovo [`Frame`].
+    pub fn sync(&mut self, frame: &Frame) {
+        let open = frame.modal().map(|index| frame.layers[index].id);
+        match (self.modal, open) {
+            (Some((current, _)), Some(id)) if current == id => {}
+            (previous, Some(id)) => {
+                // Con due livelli modali in successione si conserva il primo focus.
+                let restore = previous.map_or(self.focus, |(_, restore)| restore);
+                self.modal = Some((id, restore));
+                self.focus = frame.focusable().next().and_then(|element| element.id);
+            }
+            (Some((_, restore)), None) => {
+                self.modal = None;
+                self.focus = restore;
+            }
+            (None, None) => {}
+        }
+        if !frame.focusable().any(|element| element.id == self.focus) {
+            self.focus = None;
+        }
+        let exists = |id: &WidgetId| frame.find(*id).is_some();
+        self.hover = self.hover.filter(exists);
+        self.pressed = self.pressed.filter(exists);
+    }
+
+    pub fn handle(&mut self, frame: &Frame, event: UiEvent) -> Option<Action> {
+        self.sync(frame);
+        match event {
+            UiEvent::PointerMoved(point) => {
+                self.hover = frame.hit(point).and_then(|element| element.id);
+                self.drag(frame, point)
+            }
+            UiEvent::PointerPressed(point) => self.press(frame, point),
+            UiEvent::PointerReleased(point) => {
+                let pressed = self.pressed.take()?;
+                let element = frame.hit(point)?;
+                let activates = element.id == Some(pressed)
+                    && element.accepts_input()
+                    && !matches!(element.kind, Kind::Slider { .. } | Kind::Field { .. });
+                activates.then_some(Action::Activate(pressed))
+            }
+            UiEvent::KeyPressed(key) => self.key(frame, key),
+        }
+    }
+
+    fn press(&mut self, frame: &Frame, point: Point) -> Option<Action> {
+        self.focus_visible = false;
+        if let Some(modal) = frame.modal()
+            && frame.layer_at(point) != Some(modal)
+        {
+            let layer = &frame.layers[modal];
+            return (layer.modality == Modality::Popup).then_some(Action::Dismiss(layer.id));
+        }
+        let element = frame.hit(point);
+        self.hover = element.and_then(|element| element.id);
+        let element = element.filter(|element| element.is_focusable());
+        self.focus = element.and_then(|element| element.id);
+        self.pressed = element
+            .filter(|element| element.accepts_input())
+            .and_then(|element| element.id);
+        self.drag(frame, point)
+    }
+
+    /// Aggiorna il cursore tenuto premuto, anche se il puntatore ne è uscito.
+    fn drag(&self, frame: &Frame, point: Point) -> Option<Action> {
+        let id = self.pressed?;
+        let element = frame.find(id)?;
+        let Kind::Slider { value, .. } = element.kind else {
+            return None;
+        };
+        let track = slider_track(&frame.theme, element.rect);
+        let next = ((point.x - track.x) / track.width).clamp(0.0, 1.0);
+        (next != value).then_some(Action::SetValue(id, next))
+    }
+
+    fn key(&mut self, frame: &Frame, key: Key) -> Option<Action> {
+        match key {
+            Key::Tab | Key::BackTab => {
+                self.move_focus(frame, key == Key::BackTab, |_| true);
+                return None;
+            }
+            Key::Escape => {
+                let layer = &frame.layers[frame.modal()?];
+                return Some(Action::Dismiss(layer.id));
+            }
+            _ => {}
+        }
+        let element = frame.find(self.focus?)?;
+        let id = element.id?;
+        self.focus_visible = true;
+        if self.move_between_siblings(frame, element, key) || !element.accepts_input() {
+            return None;
+        }
+        match (&element.kind, key) {
+            (Kind::Slider { value, .. }, _) => {
+                let next = match key {
+                    Key::Left | Key::Down => value - SLIDER_STEP,
+                    Key::Right | Key::Up => value + SLIDER_STEP,
+                    Key::Home => 0.0,
+                    Key::End => 1.0,
+                    _ => return None,
+                }
+                .clamp(0.0, 1.0);
+                (next != *value).then_some(Action::SetValue(id, next))
+            }
+            (Kind::Field { .. }, Key::Enter) => Some(Action::Submit(id)),
+            (Kind::Field { .. }, _) => {
+                let command = match key {
+                    Key::Character(character) if !character.is_control() => {
+                        EditCommand::Insert(character)
+                    }
+                    Key::Backspace => EditCommand::Backspace,
+                    Key::Delete => EditCommand::Delete,
+                    Key::Left => EditCommand::Left,
+                    Key::Right => EditCommand::Right,
+                    Key::Home => EditCommand::Start,
+                    Key::End => EditCommand::End,
+                    _ => return None,
+                };
+                Some(Action::Edit(id, command))
+            }
+            (_, Key::Enter | Key::Character(' ')) => Some(Action::Activate(id)),
+            _ => None,
+        }
+    }
+
+    /// Frecce negli elenchi: in verticale per menu e navigazione, in orizzontale nel dock.
+    fn move_between_siblings(&mut self, frame: &Frame, element: &Element, key: Key) -> bool {
+        let backward = match (&element.kind, key) {
+            (Kind::NavItem { .. } | Kind::MenuItem { .. }, Key::Up)
+            | (Kind::DockItem { .. }, Key::Left) => true,
+            (Kind::NavItem { .. } | Kind::MenuItem { .. }, Key::Down)
+            | (Kind::DockItem { .. }, Key::Right) => false,
+            _ => return false,
+        };
+        let kind = core::mem::discriminant(&element.kind);
+        self.move_focus(frame, backward, |other| {
+            other.parent == element.parent && core::mem::discriminant(&other.kind) == kind
+        });
+        true
+    }
+
+    /// Sposta il focus fra i componenti ammessi, ricominciando da capo alla fine.
+    fn move_focus(&mut self, frame: &Frame, backward: bool, allowed: impl Fn(&Element) -> bool) {
+        self.focus_visible = true;
+        let order = || frame.focusable().filter(|element| allowed(element));
+        let count = order().count();
+        if count == 0 {
+            return;
+        }
+        let next = match (
+            order().position(|element| element.id == self.focus),
+            backward,
+        ) {
+            (Some(index), true) => (index + count - 1) % count,
+            (Some(index), false) => (index + 1) % count,
+            (None, true) => count - 1,
+            (None, false) => 0,
+        };
+        self.focus = order().nth(next).and_then(|element| element.id);
+    }
+}

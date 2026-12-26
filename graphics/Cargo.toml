@@ -2,7 +2,7 @@
 # devono entrare nel Cargo.lock dei componenti di sistema. La toolchain è la stessa.
 [workspace]
 resolver = "3"
-members = ["nova-theme", "tools/nova-wallpaper"]
+members = ["nova-theme", "nova-ui-core", "tools/nova-wallpaper"]
 
 [workspace.package]
 version = "0.0.0"

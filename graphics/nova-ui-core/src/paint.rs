@@ -1,0 +1,660 @@
+use nova_theme::{Color, QuickTile, ResolvedTheme, RunningIndicator, Shadow, base};
+
+use crate::frame::{
+    Element, ICON, PlacedLayer, SWITCH_HEIGHT, SWITCH_WIDTH, TILE_ICON, icon_factor, style,
+    tile_face, tile_text_top,
+};
+use crate::node::Kind;
+use crate::{
+    Availability, ButtonStyle, Command, Frame, Interaction, Paint, Rect, Scene, Surface, TextRole,
+};
+
+const HOVER: f32 = 0.08;
+const PRESSED: f32 = 0.16;
+const DISABLED: f32 = 0.45;
+
+impl Frame {
+    /// Traduce la schermata in operazioni di disegno.
+    pub fn paint(&self, interaction: &Interaction) -> Scene {
+        let mut painter = Painter {
+            theme: &self.theme,
+            interaction,
+            scene: Scene::default(),
+        };
+        let mut start = 0;
+        for (index, layer) in self.layers.iter().enumerate() {
+            let count = self.elements[start..]
+                .iter()
+                .take_while(|element| element.layer == index)
+                .count();
+            painter.layer(layer, &self.elements[start..start + count]);
+            start += count;
+        }
+        painter.scene
+    }
+}
+
+/// Binario di un cursore, a sinistra del valore scritto.
+pub(crate) fn slider_track(theme: &ResolvedTheme, rect: Rect) -> Rect {
+    let value_width = 40.0 * theme.text_scale.factor();
+    let knob = base::SIZE_SLIDER_KNOB;
+    Rect::new(
+        rect.x + knob / 2.0,
+        rect.y + (base::SIZE_HIT_MIN - base::SIZE_SLIDER_TRACK) / 2.0,
+        (rect.width - value_width - knob).max(1.0),
+        base::SIZE_SLIDER_TRACK,
+    )
+}
+
+struct Painter<'a> {
+    theme: &'a ResolvedTheme,
+    interaction: &'a Interaction,
+    scene: Scene,
+}
+
+impl Painter<'_> {
+    fn push(&mut self, command: Command) {
+        self.scene.commands.push(command);
+    }
+
+    fn fill(&mut self, rect: Rect, radius: f32, color: Color) {
+        self.push(Command::Fill {
+            rect,
+            radius,
+            paint: Paint::Solid(color),
+        });
+    }
+
+    fn stroke(&mut self, rect: Rect, radius: f32, color: Color) {
+        let width = if self.theme.increased_contrast {
+            2.0
+        } else {
+            1.0
+        };
+        self.push(Command::Stroke {
+            rect,
+            radius,
+            width,
+            color,
+        });
+    }
+
+    fn icon(&mut self, name: &'static str, rect: Rect, color: Option<Color>) {
+        self.push(Command::Icon { name, rect, color });
+    }
+
+    fn text(&mut self, text: &str, x: f32, y: f32, role: TextRole, color: Color) {
+        if !text.is_empty() {
+            self.push(Command::Text {
+                text: text.into(),
+                x,
+                y,
+                style: style(self.theme, role),
+                color,
+            });
+        }
+    }
+
+    fn line_height(&self, role: TextRole) -> f32 {
+        style(self.theme, role).line_height
+    }
+
+    fn glow(&mut self, rect: Rect, radius: f32, color: Color) {
+        let strength = self.theme.theme.glow;
+        if strength > 0.0 {
+            self.push(Command::Shadow {
+                rect,
+                radius,
+                shadow: Shadow {
+                    color: color.with_opacity(strength),
+                    offset_x: 0.0,
+                    offset_y: 0.0,
+                    blur: 14.0,
+                    spread: 0.0,
+                },
+            });
+        }
+    }
+
+    fn layer(&mut self, layer: &PlacedLayer, elements: &[Element]) {
+        let surface = elements.first().map_or(Surface::None, |e| e.surface);
+        let radius = self.layer_surface(layer, surface);
+        self.push(Command::PushClip {
+            rect: layer.rect,
+            radius,
+        });
+        for (index, element) in elements.iter().enumerate() {
+            // La superficie della radice è già stata disegnata.
+            if index > 0 && element.surface != Surface::None {
+                self.card(element.rect);
+            }
+            self.element(element);
+        }
+        self.push(Command::PopClip);
+        // Il contorno del focus può uscire dal livello, quindi si disegna senza ritaglio.
+        if self.interaction.focus_visible()
+            && let Some(focused) = elements
+                .iter()
+                .find(|e| e.id.is_some() && e.id == self.interaction.focus())
+        {
+            self.focus_ring(focused);
+        }
+    }
+
+    fn layer_surface(&mut self, layer: &PlacedLayer, surface: Surface) -> f32 {
+        let theme = &self.theme.theme;
+        let colors = theme.colors;
+        let (radius, opacity, blur, shadow, color) = match surface {
+            Surface::None => return 0.0,
+            Surface::Window => (
+                base::RADIUS_XL,
+                theme.materials.window,
+                base::BLUR_WINDOW,
+                Some(if layer.active {
+                    theme.shadows.window
+                } else {
+                    theme.shadows.panel
+                }),
+                colors.surface,
+            ),
+            Surface::Panel | Surface::Card => (
+                base::RADIUS_XL,
+                theme.materials.panel,
+                base::BLUR_PANEL,
+                Some(theme.shadows.panel),
+                colors.surface,
+            ),
+            Surface::Dock => (
+                theme.dock_radius,
+                theme.materials.panel,
+                base::BLUR_PANEL,
+                Some(theme.shadows.panel),
+                colors.surface,
+            ),
+            Surface::Bar => (0.0, theme.materials.bar, base::BLUR_BAR, None, colors.bar),
+        };
+        let rect = layer.rect;
+        if let Some(shadow) = shadow {
+            self.push(Command::Shadow {
+                rect,
+                radius,
+                shadow,
+            });
+        }
+        if surface == Surface::Dock {
+            self.glow(rect, radius, colors.accent_alt.with_opacity(0.5));
+        }
+        // Il materiale solido evita del tutto la sfocatura, che è l'operazione più costosa.
+        if opacity < 1.0 {
+            self.push(Command::Backdrop { rect, radius, blur });
+        }
+        self.fill(rect, radius, color.with_opacity(opacity));
+        if surface != Surface::Bar {
+            self.stroke(rect, radius, colors.border.with_opacity(0.75));
+        }
+        radius
+    }
+
+    fn card(&mut self, rect: Rect) {
+        let colors = self.theme.theme.colors;
+        self.fill(rect, base::RADIUS_LG, colors.surface_raised);
+        self.stroke(rect, base::RADIUS_LG, self.quiet_border());
+    }
+
+    /// Bordo decorativo: diventa pieno solo con il contrasto elevato.
+    fn quiet_border(&self) -> Color {
+        let border = self.theme.theme.colors.control_border;
+        if self.theme.increased_contrast {
+            border
+        } else {
+            border.with_opacity(0.35)
+        }
+    }
+
+    fn focus_ring(&mut self, element: &Element) {
+        let distance = base::SIZE_FOCUS_GAP + base::SIZE_FOCUS_RING;
+        let radius = match element.kind {
+            Kind::Slider { .. } | Kind::Switch { .. } => base::RADIUS_SM,
+            _ => base::RADIUS_MD,
+        };
+        self.push(Command::Stroke {
+            rect: element.rect.inset(-distance),
+            radius: radius + distance,
+            width: base::SIZE_FOCUS_RING,
+            color: self.theme.theme.colors.link,
+        });
+    }
+
+    /// Velo sopra al componente quando il puntatore è sopra o preme.
+    fn feedback(&mut self, element: &Element, rect: Rect, radius: f32) {
+        if !element.accepts_input() {
+            return;
+        }
+        let strength = if self.interaction.is_pressed(element.id) {
+            PRESSED
+        } else if self.interaction.is_hovered(element.id) {
+            HOVER
+        } else {
+            return;
+        };
+        let color = self.theme.theme.colors.text.with_opacity(strength);
+        self.fill(rect, radius, color);
+    }
+
+    fn element(&mut self, element: &Element) {
+        let colors = self.theme.theme.colors;
+        let rect = element.rect;
+        let fade = |color: Color| {
+            if element.disabled {
+                color.with_opacity(DISABLED)
+            } else {
+                color
+            }
+        };
+        let icon_size = ICON * icon_factor(self.theme);
+        let body = self.line_height(TextRole::Body);
+        match &element.kind {
+            Kind::Container(_) => {}
+            Kind::Separator => self.fill(rect, 0.0, self.quiet_border()),
+            Kind::Icon { icon, .. } => self.icon(icon, rect, Some(colors.text)),
+            Kind::Text {
+                role, secondary, ..
+            } => {
+                let color = if *secondary {
+                    colors.text_secondary
+                } else {
+                    colors.text
+                };
+                let height = self.line_height(*role);
+                for (index, line) in element.lines.iter().enumerate() {
+                    self.text(line, rect.x, rect.y + index as f32 * height, *role, color);
+                }
+            }
+            Kind::Button {
+                icon,
+                icon_only,
+                style: kind,
+                ..
+            } => self.button(element, *icon, *icon_only, *kind),
+            Kind::Switch { on, .. } => {
+                let factor = icon_factor(self.theme);
+                let (width, height) = (SWITCH_WIDTH * factor, SWITCH_HEIGHT * factor);
+                let row = rect.height - self.status_height(element);
+                self.text(
+                    &element.lines[0],
+                    rect.x,
+                    rect.y + (row - body) / 2.0,
+                    TextRole::Body,
+                    fade(colors.text),
+                );
+                let track = Rect::new(
+                    rect.right() - width,
+                    rect.y + (row - height) / 2.0,
+                    width,
+                    height,
+                );
+                self.toggle(element, track, *on);
+                self.status(element, rect.x, rect.y + row);
+            }
+            Kind::Tile { icon, on, .. } => self.tile(element, icon, *on),
+            Kind::Slider { value, .. } => self.slider(element, *value),
+            Kind::Field {
+                edit, icon, error, ..
+            } => self.field(element, edit.text().is_empty(), *icon, error.is_some()),
+            Kind::NavItem { icon, selected, .. } => {
+                if *selected {
+                    self.fill(rect, base::RADIUS_MD, colors.selection);
+                }
+                self.feedback(element, rect, base::RADIUS_MD);
+                let tint = if *selected { colors.text } else { colors.link };
+                let x = rect.x + base::SPACE_2;
+                let row = Rect::new(x, rect.y, icon_size, rect.height);
+                self.icon(icon, row.centered(icon_size, icon_size), Some(fade(tint)));
+                self.text(
+                    &element.lines[0],
+                    x + icon_size + base::SPACE_3,
+                    rect.y + (rect.height - body) / 2.0,
+                    if *selected {
+                        TextRole::Label
+                    } else {
+                        TextRole::Body
+                    },
+                    fade(colors.text),
+                );
+            }
+            Kind::MenuItem { shortcut, .. } => {
+                let row = rect.height - self.status_height(element);
+                self.feedback(element, rect, base::RADIUS_SM);
+                let x = rect.x + base::SPACE_3;
+                self.text(
+                    &element.lines[0],
+                    x,
+                    rect.y + (row - body) / 2.0,
+                    TextRole::Body,
+                    fade(colors.text),
+                );
+                if shortcut.is_some() {
+                    // Le scorciatoie sono allineate a sinistra in una colonna fissa.
+                    let caption = self.line_height(TextRole::Caption);
+                    let width = 64.0 * self.theme.text_scale.factor();
+                    self.text(
+                        &element.lines[1],
+                        rect.right() - width,
+                        rect.y + (row - caption) / 2.0,
+                        TextRole::Caption,
+                        fade(colors.text_secondary),
+                    );
+                }
+                self.status(element, x, rect.y + row - 4.0);
+            }
+            Kind::DockItem { icon, running, .. } => {
+                self.feedback(element, rect.inset(-4.0), base::RADIUS_LG);
+                self.icon(icon, rect, None);
+                if *running {
+                    self.running_indicator(rect);
+                }
+            }
+        }
+    }
+
+    fn running_indicator(&mut self, icon: Rect) {
+        let color = self.theme.theme.colors.link;
+        let center = icon.center().x;
+        let y = icon.bottom() + 3.0;
+        match self.theme.theme.running_indicator {
+            RunningIndicator::Dot => self.fill(Rect::new(center - 2.5, y, 5.0, 5.0), 2.5, color),
+            RunningIndicator::Line => {
+                let line = Rect::new(center - 14.0, y + 2.0, 28.0, 3.0);
+                self.glow(line, 1.5, color);
+                self.fill(line, 1.5, color);
+            }
+        }
+    }
+
+    fn button(
+        &mut self,
+        element: &Element,
+        icon: Option<&'static str>,
+        icon_only: bool,
+        kind: ButtonStyle,
+    ) {
+        let colors = self.theme.theme.colors;
+        let status = self.status_height(element);
+        let rect = Rect {
+            height: element.rect.height - status,
+            ..element.rect
+        };
+        let opacity = if element.disabled { DISABLED } else { 1.0 };
+        let foreground = match kind {
+            ButtonStyle::Primary => {
+                self.fill(rect, base::RADIUS_MD, colors.accent.with_opacity(opacity));
+                colors.accent_on
+            }
+            ButtonStyle::Secondary => {
+                self.fill(
+                    rect,
+                    base::RADIUS_MD,
+                    colors.surface_raised.with_opacity(opacity),
+                );
+                colors.text
+            }
+            ButtonStyle::Plain => colors.text,
+        }
+        .with_opacity(opacity);
+        self.feedback(element, rect, base::RADIUS_MD);
+        if kind != ButtonStyle::Plain {
+            let border = colors.control_border.with_opacity(opacity);
+            self.stroke(rect, base::RADIUS_MD, border);
+        }
+        let size = ICON * icon_factor(self.theme);
+        if icon_only {
+            if let Some(name) = icon {
+                self.icon(name, rect.centered(size, size), Some(foreground));
+            }
+            return;
+        }
+        let mut x = rect.x + base::SPACE_4;
+        if let Some(name) = icon {
+            let row = Rect::new(x, rect.y, size, rect.height);
+            self.icon(name, row.centered(size, size), Some(foreground));
+            x += size + base::SPACE_2;
+        }
+        let y = rect.y + (rect.height - self.line_height(TextRole::Label)) / 2.0;
+        self.text(&element.lines[0], x, y, TextRole::Label, foreground);
+        self.status(element, rect.x, rect.bottom());
+    }
+
+    fn toggle(&mut self, element: &Element, track: Rect, on: bool) {
+        let colors = self.theme.theme.colors;
+        let radius = track.height / 2.0;
+        let unavailable = matches!(element.availability, Availability::Unavailable(_));
+        let active = on && !unavailable;
+        let opacity = if element.disabled || unavailable {
+            DISABLED
+        } else {
+            1.0
+        };
+        let (fill, knob) = if active {
+            self.glow(track, radius, colors.accent.with_opacity(opacity));
+            (colors.accent, colors.accent_on)
+        } else {
+            (colors.field, colors.control_border)
+        };
+        self.fill(track, radius, fill.with_opacity(opacity));
+        self.feedback(element, track, radius);
+        self.stroke(track, radius, colors.control_border.with_opacity(opacity));
+        // Lo stato si riconosce dalla posizione, non solo dal colore.
+        let size = track.height - 6.0;
+        let x = if active {
+            track.right() - size - 3.0
+        } else {
+            track.x + 3.0
+        };
+        self.fill(
+            Rect::new(x, track.y + 3.0, size, size),
+            size / 2.0,
+            knob.with_opacity(opacity),
+        );
+    }
+
+    fn tile(&mut self, element: &Element, icon: &'static str, on: bool) {
+        let theme = &self.theme.theme;
+        let colors = theme.colors;
+        let kind = theme.quick_tile;
+        let face = tile_face(self.theme, element.rect);
+        let radius = match kind {
+            QuickTile::CircleOutside => face.height / 2.0,
+            QuickTile::TileInside => base::RADIUS_LG,
+            QuickTile::TileOutside => base::RADIUS_MD,
+        };
+        let unavailable = matches!(element.availability, Availability::Unavailable(_));
+        let active = on && !unavailable;
+        // In Deep Blue il testo sta dentro al riquadro: serve il colore di selezione, su cui
+        // il testo resta leggibile.
+        let (fill, foreground) = match (active, kind) {
+            (true, QuickTile::TileInside) => (colors.selection, colors.text),
+            (true, _) => (colors.accent, colors.accent_on),
+            (false, _) => (colors.surface_raised, colors.text),
+        };
+        if active {
+            self.glow(face, radius, colors.accent);
+        }
+        self.fill(face, radius, fill);
+        self.feedback(element, face, radius);
+        let border = if active {
+            colors.link
+        } else {
+            colors.control_border
+        };
+        self.stroke(face, radius, border);
+
+        let size = TILE_ICON * icon_factor(self.theme);
+        let icon_area = match kind {
+            QuickTile::TileInside => Rect::new(face.x, face.y + base::SPACE_3, face.width, size),
+            _ => face,
+        };
+        let tint = if unavailable {
+            colors.text_secondary
+        } else {
+            foreground
+        };
+        let place = icon_area.centered(size, size);
+        self.icon(icon, place, Some(tint));
+
+        let caption = self.line_height(TextRole::Caption);
+        let mut y = element.rect.y + tile_text_top(self.theme);
+        for (line, color) in
+            element
+                .lines
+                .iter()
+                .map(|line| (line, colors.text))
+                .chain(element.status.iter().map(|line| {
+                    let color = match element.availability {
+                        Availability::Error(_) => colors.danger,
+                        // Sul riquadro selezionato il testo secondario non è verificato.
+                        _ if active && kind == QuickTile::TileInside => colors.text,
+                        _ => colors.text_secondary,
+                    };
+                    (line, color)
+                }))
+        {
+            self.centered_text(line, element.rect, y, color);
+            y += caption;
+        }
+    }
+
+    /// Il centro dipende dalla larghezza del testo, che conosce chi disegna: la scena la
+    /// riceve come rettangolo.
+    fn centered_text(&mut self, line: &str, rect: Rect, y: f32, color: Color) {
+        self.push(Command::CenteredText {
+            text: line.into(),
+            rect: Rect::new(rect.x, y, rect.width, self.line_height(TextRole::Caption)),
+            style: style(self.theme, TextRole::Caption),
+            color,
+        });
+    }
+
+    fn slider(&mut self, element: &Element, value: f32) {
+        let colors = self.theme.theme.colors;
+        let track = slider_track(self.theme, element.rect);
+        let radius = track.height / 2.0;
+        let unavailable = matches!(element.availability, Availability::Unavailable(_));
+        self.fill(track, radius, colors.control_border.with_opacity(0.45));
+        let caption = self.line_height(TextRole::Caption);
+        let row = element.rect.height - self.status_height(element);
+        self.text(
+            &element.lines[0],
+            track.right() + base::SIZE_SLIDER_KNOB,
+            element.rect.y + (row - caption) / 2.0,
+            TextRole::Caption,
+            colors.text,
+        );
+        // Senza servizio non c'è una posizione da mostrare.
+        if !unavailable {
+            let filled = Rect {
+                width: track.width * value,
+                ..track
+            };
+            self.push(Command::Fill {
+                rect: filled,
+                radius,
+                paint: Paint::Horizontal(colors.accent, colors.accent_alt),
+            });
+            let size = base::SIZE_SLIDER_KNOB;
+            let knob = Rect::new(
+                filled.right() - size / 2.0,
+                track.center().y - size / 2.0,
+                size,
+                size,
+            );
+            self.glow(knob, size / 2.0, colors.accent_alt);
+            self.fill(knob, size / 2.0, colors.accent);
+            self.feedback(element, knob, size / 2.0);
+            self.fill(knob.inset(3.0), size / 2.0 - 3.0, colors.accent_on);
+        }
+        self.status(element, element.rect.x, element.rect.y + row);
+    }
+
+    fn field(&mut self, element: &Element, empty: bool, icon: Option<&'static str>, invalid: bool) {
+        let colors = self.theme.theme.colors;
+        let status = self.status_height(element);
+        let gap = if status > 0.0 { base::SPACE_1 } else { 0.0 };
+        let rect = Rect {
+            height: element.rect.height - status - gap,
+            ..element.rect
+        };
+        let opacity = if element.disabled { DISABLED } else { 1.0 };
+        let focused = element.id.is_some() && element.id == self.interaction.focus();
+        self.fill(rect, base::RADIUS_MD, colors.field.with_opacity(opacity));
+        let border = match (invalid, focused) {
+            (true, _) => colors.danger,
+            (false, true) => colors.link,
+            (false, false) => colors.control_border,
+        };
+        self.stroke(rect, base::RADIUS_MD, border.with_opacity(opacity));
+
+        let size = ICON * icon_factor(self.theme);
+        let mut x = rect.x + base::SPACE_3;
+        if let Some(name) = icon {
+            let area = Rect::new(x, rect.y, size, rect.height);
+            let tint = colors.text_secondary.with_opacity(opacity);
+            self.icon(name, area.centered(size, size), Some(tint));
+            x += size + base::SPACE_2;
+        }
+        let body = self.line_height(TextRole::Body);
+        let y = rect.y + (rect.height - body) / 2.0;
+        let visible = Rect::new(x, rect.y, rect.right() - base::SPACE_3 - x, rect.height);
+        // Il testo scorre quanto basta per tenere visibile il cursore.
+        let scroll = (element.caret + 2.0 - visible.width).max(0.0);
+        self.push(Command::PushClip {
+            rect: visible,
+            radius: 0.0,
+        });
+        let color = if empty {
+            colors.text_secondary
+        } else {
+            colors.text
+        };
+        self.text(
+            &element.lines[0],
+            x - scroll,
+            y,
+            TextRole::Body,
+            color.with_opacity(opacity),
+        );
+        if focused {
+            self.fill(
+                Rect::new(x + element.caret - scroll, y + 1.0, 1.5, body - 2.0),
+                0.0,
+                colors.link,
+            );
+        }
+        self.push(Command::PopClip);
+        self.status(element, element.rect.x, rect.bottom() + gap);
+    }
+
+    fn status_height(&self, element: &Element) -> f32 {
+        element.status.len() as f32 * self.line_height(TextRole::Caption)
+    }
+
+    fn status(&mut self, element: &Element, x: f32, top: f32) {
+        let colors = self.theme.theme.colors;
+        let invalid = matches!(element.kind, Kind::Field { error: Some(_), .. })
+            || matches!(element.availability, Availability::Error(_));
+        let color = if invalid {
+            colors.danger
+        } else {
+            colors.text_secondary
+        };
+        let height = self.line_height(TextRole::Caption);
+        for (index, line) in element.status.iter().enumerate() {
+            self.text(
+                line,
+                x,
+                top + index as f32 * height,
+                TextRole::Caption,
+                color,
+            );
+        }
+    }
+}
