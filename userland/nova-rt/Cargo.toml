@@ -13,6 +13,7 @@ doctest = false
 bench = false
 
 [dependencies]
+dlmalloc = { version = "0.2.14", default-features = false }
 nova-abi = { path = "../../kernel/nova-abi" }
 
 [lints]

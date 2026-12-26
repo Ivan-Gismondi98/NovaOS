@@ -102,6 +102,10 @@ behaviors! {
     ManageDrivers,
     /// Usa due dischi, il secondo in sola lettura, tramite il gestore dei dispositivi.
     UseDisks,
+    /// Usa file e cartelle di un disco tramite il servizio dei file.
+    UseFiles,
+    /// Usa almeno i byte di stack indicati.
+    UseStack,
     /// Driver con il difetto indicato.
     FaultyDriver,
 }

@@ -1,0 +1,65 @@
+# Servizio dei file
+
+Un programma isolato, `nova-storage`, usa il disco per conto degli altri. I programmi non vedono mai il disco: ricevono un canale che dà accesso a **una cartella**, con diritti precisi. Le scelte e i motivi sono nella [decisione 0019](../decisions/0019-servizio-dei-file.md).
+
+```text
+programma ── canale con una cartella ── nova-storage ── canale del disco ── driver ── disco
+```
+
+| Parte | Compito |
+|---|---|
+| `storage/nova-file-protocol` | Richieste e risposte |
+| `storage/nova-file-server` | Diritti, percorsi e file aperti; si prova su Linux |
+| `storage/nova-partition` | Tabelle delle partizioni GPT |
+| `storage/nova-storage` | Il programma: canali, memoria condivisa, disco |
+
+## Permessi
+
+- **Il canale è il permesso.** Non esistono percorsi validi per tutto il sistema né utenti privilegiati: senza canale non si raggiunge nulla.
+- **I diritti sono lettura e scrittura**, separati. La lettura riguarda file ed elenchi; la scrittura anche creazione, eliminazione e spostamento.
+- **I percorsi partono dalla cartella del canale** e non ne escono: `..`, `.` e la barra iniziale non sono validi, i collegamenti simbolici non vengono seguiti.
+- **Chi ha una cartella può concederne una interna**, con diritti uguali o minori, mai maggiori.
+
+## Uso
+
+Un programma collega una memoria condivisa, apre un file e ne scambia i dati con quella memoria. Le letture più corte del richiesto indicano la fine del file.
+
+Il contenuto diventa permanente con `Sync`, oppure da solo: dopo un secondo senza richieste, o al più tardi cinque secondi dopo la prima modifica.
+
+Un file eliminato resta utilizzabile per chi lo ha già aperto e libera lo spazio alla chiusura.
+
+## Limiti per programma
+
+| Risorsa | Limite |
+|---|---|
+| File aperti per canale | 64 |
+| Canali serviti insieme | 15 |
+| Percorso | 960 byte |
+| Memoria condivisa | Una per canale, fino a 4 MiB |
+
+## Errori
+
+- Una richiesta errata riceve un rifiuto; un protocollo diverso chiude solo quel canale.
+- Chi non legge le risposte perde il canale, senza rallentare gli altri.
+- Dopo un errore del disco durante una modifica **il servizio termina**. Un nuovo avvio riparte dall'ultimo stato coerente: riavviarlo spetta a chi lo ha avviato.
+
+## Prove
+
+Su Linux: regole del servizio su un vero filesystem ext4, protocollo e tabelle delle partizioni, confrontate con quelle di `sfdisk`.
+
+In QEMU, scenario `file`: un disco con due partizioni, creato dagli strumenti di Linux.
+
+- File scritti da Linux e letti da NOVA, e viceversa.
+- Percorsi che tentano di uscire dalla cartella, diritti insufficienti, richieste casuali, troppi client.
+- Servizio fermato all'improvviso e disco che scompare durante l'uso.
+- Al termine Linux controlla il filesystem e i contenuti; la partizione vicina deve essere intatta.
+
+Nello stesso scenario, senza virtualizzazione hardware e con programmi non ottimizzati, scrivere e rendere permanenti 3 MiB ha richiesto 1,6 secondi, rileggerli 0,9. Sono tempi per confrontare le scelte, non per prevedere l'hardware reale.
+
+## Limiti attuali
+
+- **Il sistema non conosce la data:** quelle dei file partono dal 1970 a ogni avvio.
+- Una richiesta alla volta per filesystem.
+- Il servizio non parte ancora all'avvio: lo usa solo la prova.
+- Nessuna notifica dei cambiamenti e nessun limite di spazio per programma: chi può scrivere può riempire il disco.
+- NOVA legge e crea tabelle GPT, ma nessun programma le modifica ancora.

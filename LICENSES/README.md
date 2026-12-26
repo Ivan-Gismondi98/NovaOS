@@ -8,7 +8,7 @@ Non ancora scelta: vedere A-01 nel [registro delle decisioni](../docs/decisions/
 
 ## Componenti di terze parti inclusi o collegati
 
-`nova-dev`, `nova-hal`, `nova-abi`, `nova-acpi`, `nova-boot-screen`, `nova-capability`, `nova-elf`, `nova-block`, `nova-device-manager`, `nova-disk-driver`, `nova-driver`, `nova-driver-manifest`, `nova-random-driver`, `nova-rt`, `nova-service-manager`, `nova-supervision`, `nova-test-program`, `nova-memory`, `nova-pci`, `nova-scheduler`, `nova-time`, `nova-virtio`, `nova-vfs`, `nova-vtd` e `nova-boot-protocol` non usano librerie esterne oltre a quelle standard di Rust. `linked_list_allocator` serve a `nova-kernel`, `rsext4` e `thiserror` a `nova-filesystem`, le altre dipendenze a `boot/nova-uefi-app`. Le versioni esatte e le impronte sono in `Cargo.lock`. La fonte è crates.io. L'unico componente modificato è `rsext4`: copia e correzioni sono in [`third_party`](../third_party/README.md).
+`nova-dev`, `nova-hal`, `nova-abi`, `nova-acpi`, `nova-boot-screen`, `nova-capability`, `nova-elf`, `nova-block`, `nova-device-manager`, `nova-disk-driver`, `nova-driver`, `nova-driver-manifest`, `nova-random-driver`, `nova-service-manager`, `nova-supervision`, `nova-test-program`, `nova-memory`, `nova-pci`, `nova-scheduler`, `nova-time`, `nova-virtio`, `nova-vfs`, `nova-file-protocol`, `nova-file-server`, `nova-partition`, `nova-storage`, `nova-vtd` e `nova-boot-protocol` non usano librerie esterne oltre a quelle standard di Rust. `linked_list_allocator` serve a `nova-kernel`, `rsext4` e `thiserror` a `nova-filesystem`, `dlmalloc` a `nova-rt`, le altre dipendenze a `boot/nova-uefi-app`. Le versioni esatte e le impronte sono in `Cargo.lock`. La fonte è crates.io. L'unico componente modificato è `rsext4`: copia e correzioni sono in [`third_party`](../third_party/README.md).
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
 |---|---|---|---|---|---|---|
@@ -21,6 +21,8 @@ Non ancora scelta: vedere A-01 nel [registro delle decisioni](../docs/decisions/
 | `log` | 0.4.35 | MIT OR Apache-2.0 | https://github.com/rust-lang/log | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |
 | `rsext4` | 0.9.2 | Apache-2.0 | https://github.com/Starry-OS/rsext4 | Filesystem ext4 | [Una correzione](../third_party/README.md) | 26 dicembre 2026 |
 | `thiserror` | 2.0.24 | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror | Collegato tramite `rsext4` | Nessuna | 26 dicembre 2026 |
+| `dlmalloc` | 0.2.14 | MIT OR Apache-2.0 | https://github.com/alexcrichton/dlmalloc-rs | Memoria dinamica dei programmi | Nessuna | 26 dicembre 2026 |
+| `cfg-if` | 1.0.5 | MIT OR Apache-2.0 | https://github.com/rust-lang/cfg-if | Collegato tramite `dlmalloc` | Nessuna | 26 dicembre 2026 |
 | `ptr_meta` | 0.3.2 | MIT | https://github.com/rkyv/ptr_meta | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |
 | `uguid` | 2.2.1 | MIT OR Apache-2.0 | https://github.com/google/gpt-disk-rs | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |
 | `uefi-macros` | 0.20.0 | MIT OR Apache-2.0 | https://github.com/rust-osdev/uefi-rs | Solo compilazione | Nessuna | 26 dicembre 2026 |

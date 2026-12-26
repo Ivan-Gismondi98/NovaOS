@@ -183,8 +183,10 @@ fn protected_broken_and_foreign_disks_are_recognized() {
     // Troppo piccolo per il registro delle modifiche.
     let small = Memory::new(vec![0; LENGTH]);
     assert!(nova_filesystem::format(small, now).is_err());
-    let empty = Memory::new(vec![0; LENGTH]);
-    assert!(Volume::mount(empty, now).is_err());
+    for (length, byte) in [(LENGTH, 0), (LENGTH, 0xa5), (1024, 0), (0, 0)] {
+        let foreign = Memory::new(vec![byte; length]);
+        assert_eq!(Volume::mount(foreign, now).err(), Some(Error::Damaged));
+    }
 
     let disk = Memory::new(linux_format(LENGTH));
     let mut volume = disk.mount();

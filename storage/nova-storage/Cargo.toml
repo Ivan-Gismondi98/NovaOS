@@ -1,0 +1,25 @@
+[package]
+name = "nova-storage"
+description = "Servizio dei file di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-storage"
+test = false
+bench = false
+
+[dependencies]
+nova-block = { path = "../../drivers/nova-block" }
+nova-file-protocol = { path = "../nova-file-protocol" }
+nova-file-server = { path = "../nova-file-server" }
+nova-filesystem = { path = "../nova-filesystem" }
+nova-partition = { path = "../nova-partition" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-vfs = { path = "../nova-vfs" }
+
+[lints]
+workspace = true

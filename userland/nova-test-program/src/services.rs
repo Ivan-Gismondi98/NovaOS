@@ -87,6 +87,19 @@ pub(crate) fn start_programs(handle: u64) {
 
     refuse_bad_requests(&program);
 
+    // Lo stack ha la dimensione chiesta, che conta tra le pagine del processo.
+    // Ogni passo ne usa fino al triplo di quanto conta.
+    const STACK: u64 = 64 * 1024;
+    let start = |pages, stack_pages| {
+        program.start_with_stack(pages, stack_pages, [Behavior::UseStack as u64, STACK], None)
+    };
+    let large = ok(start(PAGES + 64, 64));
+    assert!(wait_outcome(&large) == Outcome::Exited(0), "stack scarso");
+    let default = ok(start(PAGES, 0));
+    let overflowed = matches!(wait_outcome(&default), Outcome::Failed(_));
+    assert!(overflowed, "stack illimitato");
+    expect(start(PAGES, PAGES as u32), CallError::Memory);
+
     // Un programma si può concedere e revocare.
     let copy = Program(ok(program.0.duplicate(Rights::START)));
     let child = ok(copy.start(PAGES, [Behavior::Normal as u64, 5], None));
@@ -106,7 +119,7 @@ fn refuse_bad_requests(program: &Program) {
     for (words, error) in [
         ([0, PAGES, 0, 0, 0], CallError::Version),
         ([2, PAGES, 0, 0, 0], CallError::Version),
-        ([1 | 1 << 32, PAGES, 0, 0, 0], CallError::Argument),
+        ([1 | 2049 << 32, PAGES, 0, 0, 0], CallError::Argument),
         ([1, PAGES, 0, 0, number], CallError::Argument),
         ([1, PAGES, 0, 0, 12345], CallError::Handle),
         ([1, PAGES, 0, 0, fixed.raw()], CallError::Rights),

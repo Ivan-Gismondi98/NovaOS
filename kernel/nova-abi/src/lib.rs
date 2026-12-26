@@ -14,7 +14,7 @@ mod process;
 mod rights;
 
 pub use message::{MAX_DATA, MAX_HANDLES, MESSAGE_VERSION, MessageHeader};
-pub use process::{Outcome, START_VERSION, StartHeader};
+pub use process::{DEFAULT_STACK_PAGES, MAX_STACK_PAGES, Outcome, START_VERSION, StartHeader};
 pub use rights::Rights;
 
 pub const VECTOR: u8 = 0x80;

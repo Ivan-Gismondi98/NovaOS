@@ -2,7 +2,7 @@
 
 Un disco è una sequenza di settori da 512 byte. Chi lo usa parla sempre lo stesso protocollo, `drivers/nova-block`, qualunque sia il driver. Oggi ne esiste uno, `drivers/nova-disk-driver`, per il disco virtuale VirtIO di QEMU. Le scelte e i motivi sono nelle decisioni [0015](../decisions/0015-dispositivi-a-blocchi.md) e [0017](../decisions/0017-trasferimenti-dei-dischi.md).
 
-I dati passano direttamente tra il disco e una [memoria condivisa](../kernel/memoria-condivisa.md) del client: né il driver né il kernel li copiano. Non esistono ancora partizioni, filesystem e cache.
+I dati passano direttamente tra il disco e una [memoria condivisa](../kernel/memoria-condivisa.md) del client: né il driver né il kernel li copiano. Partizioni e filesystem spettano al [servizio dei file](../storage/servizio-dei-file.md).
 
 ## Richieste
 

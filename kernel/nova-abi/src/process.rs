@@ -1,13 +1,18 @@
 /// Versione di [`StartHeader`].
 pub const START_VERSION: u32 = 1;
+/// Pagine di stack di un processo, se chi lo avvia non ne chiede altre.
+pub const DEFAULT_STACK_PAGES: u32 = 16;
+/// Numero massimo di pagine di stack.
+pub const MAX_STACK_PAGES: u32 = 2048;
 
 /// Descrive un processo da avviare nella chiamata `Start`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct StartHeader {
     pub version: u32,
-    /// Deve valere zero.
-    pub reserved: u32,
+    /// Pagine di stack, comprese in [`Self::pages`]. Zero indica [`DEFAULT_STACK_PAGES`]; il massimo è
+    /// [`MAX_STACK_PAGES`].
+    pub stack_pages: u32,
     /// Pagine a disposizione del processo e di quelli che avvierà, sottratte a chi lo avvia finché
     /// non terminano tutti.
     pub pages: u64,
@@ -24,7 +29,7 @@ impl StartHeader {
     #[must_use]
     pub fn to_bytes(&self) -> [u8; Self::SIZE] {
         let words = [
-            u64::from(self.version) | u64::from(self.reserved) << 32,
+            u64::from(self.version) | u64::from(self.stack_pages) << 32,
             self.pages,
             self.arguments[0],
             self.arguments[1],
@@ -45,7 +50,7 @@ impl StartHeader {
         }
         Self {
             version: words[0] as u32,
-            reserved: (words[0] >> 32) as u32,
+            stack_pages: (words[0] >> 32) as u32,
             pages: words[1],
             arguments: [words[2], words[3]],
             handle: words[4],
@@ -96,7 +101,7 @@ mod tests {
     fn bytes_match_the_structure() {
         let header = StartHeader {
             version: 1,
-            reserved: 2,
+            stack_pages: 2,
             pages: 3,
             arguments: [4, 5],
             handle: 6,
@@ -104,7 +109,7 @@ mod tests {
         let bytes = header.to_bytes();
         assert_eq!(StartHeader::from_bytes(&bytes), header);
         assert_eq!(size_of::<StartHeader>(), StartHeader::SIZE);
-        assert_eq!(bytes[offset_of!(StartHeader, reserved)], 2);
+        assert_eq!(bytes[offset_of!(StartHeader, stack_pages)], 2);
         assert_eq!(bytes[offset_of!(StartHeader, pages)], 3);
         assert_eq!(bytes[offset_of!(StartHeader, arguments)], 4);
         assert_eq!(bytes[offset_of!(StartHeader, handle)], 6);

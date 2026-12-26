@@ -8,7 +8,7 @@ Chi vuole avviare un programma ne possiede l'handle, con il diritto `START`. Non
 
 | Chiamata | Effetto |
 |---|---|
-| `Start` | Avvia il programma con un numero di pagine, due argomenti e, se serve, un handle |
+| `Start` | Avvia il programma con un numero di pagine, di cui alcune per lo stack, due argomenti e, se serve, un handle |
 | `Wait` | Attende anche la fine di un processo |
 | `GetOutcome` | Restituisce l'esito: codice di uscita, errore del processore o arresto |
 | `Stop` | Ferma il processo, se l'handle ha il diritto `STOP` |

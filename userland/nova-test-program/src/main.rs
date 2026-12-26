@@ -10,6 +10,7 @@ mod behavior;
 mod devices;
 mod disks;
 mod drivers;
+mod files;
 mod ipc;
 mod services;
 mod shared;
@@ -113,6 +114,8 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::ReachOtherMemory => succeed(|| devices::reach_other_memory(handle, argument)),
         Behavior::ManageDrivers => succeed(|| drivers::manage(handle)),
         Behavior::UseDisks => succeed(|| disks::use_disks(handle)),
+        Behavior::UseFiles => succeed(|| files::use_files(handle)),
+        Behavior::UseStack => succeed(|| use_stack(argument)),
         Behavior::FaultyDriver => drivers::run_faulty(handle, argument),
         Behavior::FindLostDevice => succeed(|| devices::find_lost(handle)),
         Behavior::OverflowStack => {
@@ -222,6 +225,19 @@ fn overflow(depth: u64) -> u64 {
         return 0;
     }
     overflow(depth + 1) + frame[1]
+}
+
+/// Usa almeno i byte di stack indicati.
+fn use_stack(bytes: u64) {
+    #[inline(never)]
+    fn descend(remaining: u64) -> u64 {
+        let frame = black_box([remaining; 64]);
+        match remaining.checked_sub(size_of_val(&frame) as u64) {
+            Some(remaining) => descend(remaining) + frame[1],
+            None => 0,
+        }
+    }
+    black_box(descend(bytes));
 }
 
 fn map() -> ptr::NonNull<u8> {

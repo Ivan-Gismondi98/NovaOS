@@ -8,7 +8,7 @@ use std::{env, fs, io, process, thread};
 
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Scenario};
-use crate::{Error, disk};
+use crate::{Error, disk, volume};
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
 /// Percorsi del pacchetto `ovmf` di Ubuntu 24.04.
@@ -54,9 +54,10 @@ pub(crate) fn boot(
     }
 
     let work_dir = WorkDir::create()?;
-    let has_disks = scenario.devices == Devices::Disks;
-    if has_disks {
-        disk::create(&work_dir.0)?;
+    match scenario.devices {
+        Devices::Disks => disk::create(&work_dir.0)?,
+        Devices::Volume => volume::create(&work_dir.0)?,
+        _ => {}
     }
     let started = Instant::now();
     let qemu = start(options, &work_dir, &log, Some((image, scenario)))?;
@@ -71,8 +72,10 @@ pub(crate) fn boot(
         )
         .into());
     }
-    if has_disks {
-        disk::check(&work_dir.0)?;
+    match scenario.devices {
+        Devices::Disks => disk::check(&work_dir.0)?,
+        Devices::Volume => volume::check(&work_dir.0)?,
+        _ => {}
     }
     Ok(format!(
         "Scenario {}: risultato atteso in {:.1} s. Log: {}",
@@ -239,7 +242,10 @@ fn qemu_args(
 fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Error> {
     let mut args = Vec::new();
     let mut add = |option: &str, value: String| args.extend([option.into(), value.into()]);
-    if matches!(devices, Devices::Isolated | Devices::Disks) {
+    if matches!(
+        devices,
+        Devices::Isolated | Devices::Disks | Devices::Volume
+    ) {
         // Va indicata prima dei dispositivi che controlla.
         add("-device", "intel-iommu,intremap=on".into());
     }
@@ -260,11 +266,21 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 add("-device", format!("virtio-rng-pci,{options},bus={bus}"));
             }
         }
-        Devices::Disks => {
-            for index in 0..disk::COUNT {
-                let path = disk::path(directory, index);
+        Devices::Disks | Devices::Volume => {
+            let count = if devices == Devices::Disks {
+                disk::COUNT
+            } else {
+                1
+            };
+            for index in 0..count {
+                let path = option_value(&disk::path(directory, index))?;
+                let source = if devices == Devices::Disks {
+                    disk::source(index, &path)
+                } else {
+                    format!("driver=raw,node-name=disco0,file.driver=file,file.filename={path}")
+                };
                 add("-device", port(index));
-                add("-blockdev", disk::source(index, &option_value(&path)?));
+                add("-blockdev", source);
                 add(
                     "-device",
                     format!("virtio-blk-pci,{isolated},bus=port{index},drive=disco{index}"),

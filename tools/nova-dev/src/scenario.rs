@@ -47,6 +47,8 @@ pub(crate) enum Devices {
     Isolated,
     /// Due dischi, il secondo in sola lettura, anch'essi controllati.
     Disks,
+    /// Un disco con una partizione ext4, anch'esso controllato.
+    Volume,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -504,6 +506,24 @@ pub(crate) const ALL: &[Scenario] = &[
             "Memoria dei client provata",
             "Contenuto conservato",
             "Disco in sola lettura provato",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "file",
+        description: "file e cartelle di una partizione, con permessi per ogni programma",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Volume,
+        modern_cpu: false,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "File e cartelle provati",
+            "Permessi per cartella provati",
+            "Interruzione del servizio provata",
+            "Assenza del disco provata",
             KERNEL_FINISHED,
         ],
     },

@@ -102,7 +102,8 @@ pub fn format<D: Disk>(disk: D, now: Now) -> Result<D, Error> {
 impl<D: Disk> Ext4FileSystem<D> {
     /// Inizia a usare il filesystem. Se l'uso precedente si è interrotto completa le modifiche
     /// registrate. In sola lettura se il disco lo è, o se contiene errori già segnalati.
-    pub fn mount(disk: D, now: Now) -> Result<Self, Error> {
+    pub fn mount(mut disk: D, now: Now) -> Result<Self, Error> {
+        check_signature(&mut disk)?;
         let read_only = disk.is_read_only();
         let services = MountServices::new(Time(now), (), NoopObserver);
         let mounted = if read_only {
@@ -122,6 +123,22 @@ impl<D: Disk> Ext4FileSystem<D> {
     /// Conclude l'uso e rende permanente ogni modifica.
     pub fn unmount(mut self) -> Result<(), Error> {
         self.0.unmount().map_err(error)
+    }
+}
+
+/// `rsext4` descrive come errore del disco anche un disco con altro contenuto: il caso si riconosce
+/// prima.
+fn check_signature<D: Disk>(disk: &mut D) -> Result<(), Error> {
+    // La descrizione del filesystem inizia al byte 1024.
+    let mut sector = [0; SECTOR];
+    if disk.sectors() <= 2 {
+        return Err(Error::Damaged);
+    }
+    disk.read(2, &mut sector).map_err(|_| Error::Device)?;
+    if sector[56..58] == [0x53, 0xef] {
+        Ok(())
+    } else {
+        Err(Error::Damaged)
     }
 }
 
@@ -146,7 +163,7 @@ fn error(error: Ext4Error) -> Error {
         | Ext4ErrorKind::ChecksumMismatch
         | Ext4ErrorKind::BadSuperblock
         | Ext4ErrorKind::InvalidMagic => Error::Damaged,
-        // Dopo un errore di scrittura il registro si ferma e serve un nuovo avvio del filesystem.
+        // Dopo un errore di scrittura il registro si ferma.
         Ext4ErrorKind::Io
         | Ext4ErrorKind::JournalAborted
         | Ext4ErrorKind::Busy

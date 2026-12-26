@@ -12,6 +12,7 @@ use core::ptr::{self, NonNull};
 use core::time::Duration;
 
 pub mod device;
+pub mod heap;
 pub mod ipc;
 pub mod memory;
 pub mod process;

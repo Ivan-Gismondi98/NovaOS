@@ -7,8 +7,8 @@ use alloc::sync::Arc;
 use core::time::Duration;
 
 use nova_abi::{
-    Call, CallError, FOREVER, MAX_DATA, MAX_HANDLES, MAX_LOG, MAX_WAIT, MESSAGE_VERSION,
-    MessageHeader, Outcome, Rights, START_VERSION, StartHeader, encode,
+    Call, CallError, FOREVER, MAX_DATA, MAX_HANDLES, MAX_LOG, MAX_STACK_PAGES, MAX_WAIT,
+    MESSAGE_VERSION, MessageHeader, Outcome, Rights, START_VERSION, StartHeader, encode,
 };
 use nova_elf::Program;
 use nova_hal::{PAGE_SIZE, SystemCall};
@@ -224,7 +224,7 @@ impl Process {
         if header.version != START_VERSION {
             return Err(CallError::Version);
         }
-        if header.reserved != 0 || header.handle != 0 && header.handle == program {
+        if header.stack_pages > MAX_STACK_PAGES || header.handle != 0 && header.handle == program {
             return Err(CallError::Argument);
         }
         let Object::Program(program) = self.object(program, Rights::START)? else {
@@ -240,7 +240,7 @@ impl Process {
             .ok()
             .and_then(|pages| self.space.lock().split_budget(pages))
             .ok_or(CallError::Memory)?;
-        let image = load(&file, budget).map_err(|_| CallError::Memory)?;
+        let image = load(&file, header.stack_pages, budget).map_err(|_| CallError::Memory)?;
         let capability = match header.handle {
             0 => None,
             handle => {

@@ -28,7 +28,8 @@ pub enum Error {
     Unsupported,
     /// Il contenuto del disco non è coerente.
     Damaged,
-    /// Il disco non risponde o segnala un errore.
+    /// Il disco non risponde o segnala un errore. Dopo una modifica o un [`FileSystem::sync`] non
+    /// riusciti il filesystem va riaperto.
     Device,
 }
 
