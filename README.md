@@ -14,7 +14,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 |---|---|
 | Specifica (REV19) | Redatta; diverse decisioni sono ancora aperte |
 | Ambiente di sviluppo | Guida Windows/WSL2, script e toolchain fissata |
-| Controlli automatici | CI con formattazione, clippy e test |
+| Controlli automatici | Formattazione, clippy, test e scenari in locale; CI solo a mano |
 | QEMU | Il firmware OVMF avvia, tramite Limine, un kernel minimo |
 | Kernel | Gestisce eccezioni, memoria, interrupt, timer e più processori; esegue thread e programmi isolati, anche con più thread, che si scambiano messaggi. Dopo l'avvio affida tutto al [programma iniziale](docs/services/avvio-del-sistema.md) |
 | Grafica | Logo, token, icone e mockup statici approvati; nessun codice |
