@@ -20,7 +20,7 @@ La specifica decide handle con diritti, permessi non falsificabili e revocabili,
 | Versione | Una per la struttura del kernel, una scelta dal servizio | Possono cambiare in momenti diversi |
 | Capi dei canali | Non duplicabili | Quando un programma termina, l'altro lo sa subito |
 | Canali dentro altri canali | Permessi, tranne i cicli | Un ciclo lascerebbe memoria occupata per sempre |
-| Limiti | 64 handle e 64 oggetti per processo, 8 messaggi per coda | Valori iniziali prudenti, da rivedere con l'uso |
+| Limiti | 64 handle e 64 oggetti per processo, 8 messaggi per coda | Valori iniziali prudenti, da rivedere con l'uso: la [0054](0054-memoria-condivisa-grande.md) porta handle e oggetti a 256 |
 
 La descrizione è in [Handle e messaggi](../kernel/messaggi.md).
 

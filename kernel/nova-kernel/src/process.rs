@@ -80,7 +80,7 @@ pub(crate) struct Launch {
     pub(crate) charge: Charge,
 }
 
-const MAX_OPEN_HANDLES: usize = 64;
+const MAX_OPEN_HANDLES: usize = 256;
 
 pub(crate) fn init() {
     nova_hal::set_user_handlers(calls::handle, on_return);

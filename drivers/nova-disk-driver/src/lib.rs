@@ -8,9 +8,9 @@ use nova_block::{Description, PROTOCOL, Part, Request, SECTOR, Transfer, reply};
 use nova_driver::virtio::{InterruptQueue, transport};
 use nova_driver::{Driver, Error, MAX_CLIENTS, MAX_MESSAGE, Reply};
 use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture};
-use nova_rt::CallError;
 use nova_rt::device::Control;
 use nova_rt::memory::SharedMemory;
+use nova_rt::{CONTIGUOUS_MEMORY, CallError};
 use nova_virtio::{Buffer, FIRST_DEVICE, Registers, VENDOR, kind};
 
 pub const MANIFEST: Manifest<'_> = Manifest {
@@ -215,6 +215,10 @@ impl DiskDriver {
         let Ok(mapping) = mapping else {
             return Ok(reply::REFUSED);
         };
+        // Il disco riceve un solo indirizzo: oltre questa dimensione raggiungerebbe memoria altrui.
+        if mapping.length() as u64 > CONTIGUOUS_MEMORY {
+            return Ok(reply::REFUSED);
+        }
         let address = match self.control.attach(memory) {
             Ok(address) => address,
             Err(CallError::Closed) => return Err(CallError::Closed.into()),

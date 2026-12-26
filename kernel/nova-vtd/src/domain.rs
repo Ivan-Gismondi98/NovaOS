@@ -4,6 +4,9 @@ const PAGE_SIZE: u64 = 4096;
 const ENTRIES: u64 = 512;
 const READ: u64 = 1;
 const WRITE: u64 = 2;
+/// La voce, al secondo livello, descrive direttamente 2 MiB.
+const LARGE: u64 = 1 << 7;
+const LARGE_PAGE_SIZE: u64 = PAGE_SIZE * ENTRIES;
 
 /// Memoria in cui stanno le tabelle, indicata con indirizzi fisici.
 pub trait Tables {
@@ -25,14 +28,19 @@ pub struct Full;
 pub struct Domain {
     root: u64,
     levels: u32,
+    has_large_pages: bool,
 }
 
 impl Domain {
-    /// Crea un dominio vuoto.
-    pub fn new(levels: u32, tables: &mut impl Tables) -> Result<Self, Full> {
+    /// Crea un dominio vuoto. `has_large_pages` indica se l'unità accetta pagine da 2 MiB.
+    pub fn new(levels: u32, has_large_pages: bool, tables: &mut impl Tables) -> Result<Self, Full> {
         assert!(matches!(levels, 3 | 4), "livelli non previsti");
         let root = tables.allocate().ok_or(Full)?;
-        Ok(Self { root, levels })
+        Ok(Self {
+            root,
+            levels,
+            has_large_pages,
+        })
     }
 
     #[must_use]
@@ -62,11 +70,21 @@ impl Domain {
         if end > limit || !(start | length).is_multiple_of(PAGE_SIZE) {
             return Err(Full);
         }
-        for page in (start..end).step_by(PAGE_SIZE as usize) {
+        let mut page = start;
+        'pages: while page < end {
+            let is_large = self.has_large_pages
+                && page.is_multiple_of(LARGE_PAGE_SIZE)
+                && end - page >= LARGE_PAGE_SIZE;
             let mut table = self.root;
             for level in (2..=self.levels).rev() {
                 let entry = entry(table, page, level);
                 let value = tables.read(entry);
+                // Una tabella rimasta da pagine piccole si continua a usare.
+                if level == 2 && is_large && value & (READ | WRITE) == 0 {
+                    tables.write(entry, page | LARGE | access);
+                    page += LARGE_PAGE_SIZE;
+                    continue 'pages;
+                }
                 table = if value & (READ | WRITE) == 0 {
                     let next = tables.allocate().ok_or(Full)?;
                     tables.write(entry, next | READ | WRITE);
@@ -76,11 +94,13 @@ impl Domain {
                 };
             }
             tables.write(entry(table, page, 1), page | access);
+            page += PAGE_SIZE;
         }
         Ok(())
     }
 
-    /// Vieta di nuovo pagine consentite con [`Self::allow`]. Le tabelle restano assegnate.
+    /// Vieta di nuovo pagine consentite con [`Self::allow`], tutte quelle aggiunte insieme. Le tabelle
+    /// restano assegnate.
     pub fn deny(&self, start: u64, length: u64, tables: &mut impl Tables) {
         for page in (start..start + length).step_by(PAGE_SIZE as usize) {
             let mut table = self.root;
@@ -90,8 +110,9 @@ impl Domain {
                 if value & (READ | WRITE) == 0 {
                     break;
                 }
-                if level == 1 {
+                if level == 1 || value & LARGE != 0 {
                     tables.write(entry, 0);
+                    break;
                 }
                 table = value & ADDRESS;
             }
@@ -108,7 +129,7 @@ fn release(table: u64, level: u32, tables: &mut impl Tables) {
     if level > 1 {
         for index in 0..ENTRIES {
             let value = tables.read(table + index * 8);
-            if value & (READ | WRITE) != 0 {
+            if value & (READ | WRITE) != 0 && value & LARGE == 0 {
                 release(value & ADDRESS, level - 1, tables);
             }
         }
@@ -168,6 +189,10 @@ mod tests {
             if value & (READ | WRITE) != READ | WRITE {
                 return None;
             }
+            if value & LARGE != 0 {
+                assert_eq!(level, 2);
+                return Some((value & ADDRESS) + address % LARGE_PAGE_SIZE);
+            }
             table = value & ADDRESS;
         }
         Some(table)
@@ -180,7 +205,7 @@ mod tests {
                 limit: 100,
                 ..Memory::default()
             };
-            let domain = Domain::new(levels, &mut memory).unwrap();
+            let domain = Domain::new(levels, false, &mut memory).unwrap();
             // Attraversa il confine tra due tabelle dell'ultimo livello.
             domain.allow(0x3f_e000, 0x4000, true, &mut memory).unwrap();
             for page in [0x3f_e000, 0x3f_f000, 0x40_0000, 0x40_1000] {
@@ -201,7 +226,7 @@ mod tests {
             limit: 100,
             ..Memory::default()
         };
-        let domain = Domain::new(3, &mut memory).unwrap();
+        let domain = Domain::new(3, false, &mut memory).unwrap();
         domain.allow(0x1f_f000, 0x2000, true, &mut memory).unwrap();
         domain.allow(0x20_1000, 0x1000, false, &mut memory).unwrap();
         // Presente, ma senza scrittura.
@@ -228,12 +253,44 @@ mod tests {
     }
 
     #[test]
+    fn large_pages_replace_whole_tables() {
+        let mut memory = Memory {
+            limit: 100,
+            ..Memory::default()
+        };
+        let domain = Domain::new(3, true, &mut memory).unwrap();
+        // Una pagina piccola lascia una tabella, che resta in uso.
+        domain.allow(0x40_0000, 0x1000, true, &mut memory).unwrap();
+        domain.deny(0x40_0000, 0x1000, &mut memory);
+        domain
+            .allow(0x20_0000, 0x60_1000, true, &mut memory)
+            .unwrap();
+        for address in [0x20_0000, 0x3f_f000, 0x40_0000, 0x7f_f000, 0x80_0000] {
+            assert_eq!(reach(&domain, &memory, address), Some(address));
+        }
+        for address in [0x1f_f000, 0x80_1000] {
+            assert_eq!(reach(&domain, &memory, address), None);
+        }
+        // Radice, livello intermedio e le tabelle delle pagine da 4 KiB.
+        assert_eq!(memory.pages.len(), 4);
+        domain.deny(0x20_0000, 0x60_1000, &mut memory);
+        for address in [0x20_0000, 0x40_0000, 0x7f_f000, 0x80_0000] {
+            assert_eq!(reach(&domain, &memory, address), None);
+        }
+        domain
+            .allow(0x20_0000, 0x20_0000, true, &mut memory)
+            .unwrap();
+        domain.destroy(&mut memory);
+        assert!(memory.pages.is_empty());
+    }
+
+    #[test]
     fn wrong_ranges_and_missing_memory_are_refused() {
         let mut memory = Memory {
             limit: 2,
             ..Memory::default()
         };
-        let domain = Domain::new(3, &mut memory).unwrap();
+        let domain = Domain::new(3, false, &mut memory).unwrap();
         for (start, length) in [(1, 4096), (0, 1), (1 << 39, 4096), (u64::MAX - 4095, 4096)] {
             assert_eq!(domain.allow(start, length, true, &mut memory), Err(Full));
         }

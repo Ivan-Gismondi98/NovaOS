@@ -39,7 +39,7 @@ addr2line -fCe target/x86_64-unknown-none/debug/nova-kernel <indirizzo>
 - È ammesso in `nova-hal`, nel punto di ingresso (`entry.rs`), nella lettura dei dati del loader (`limine.rs`) e nella lettura tramite la mappa diretta (`boot_data.rs`), nella gestione della memoria (`memory.rs`, `heap.rs`), nell'avvio dei processori (`processors.rs`), nei thread, nei processi e nelle attese (`threads.rs`, `process.rs`, `sync.rs`), nell'avvio dell'orologio (`time.rs`) e nelle prove (`tests.rs`).
 - Ogni blocco spiega perché è corretto; clippy rifiuta quelli senza spiegazione.
 - Le funzioni chiamate dall'assembly usano la convenzione System V e strutture `repr(C)`.
-- Il kernel non usa registri in virgola mobile o SIMD: il target `x86_64-unknown-none` li esclude e il processore rifiuta le istruzioni relative.
+- Il kernel non usa registri in virgola mobile o SIMD: il target `x86_64-unknown-none` li esclude. Contengono sempre i valori dell'ultimo programma eseguito, che il kernel salva solo quando passa a un altro.
 
 ## Limiti attuali
 

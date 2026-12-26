@@ -21,6 +21,7 @@ mod serving;
 mod shared;
 mod sound;
 mod threads;
+mod vectors;
 mod volumes;
 
 use core::arch::{asm, naked_asm};
@@ -116,6 +117,8 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::RequestAbandoned => succeed(|| ipc::request_abandoned(handle)),
         Behavior::ShareMemory => succeed(|| shared::share(handle)),
         Behavior::UseShared => succeed(|| shared::use_shared(handle)),
+        Behavior::ShareImage => succeed(|| shared::share_image(handle)),
+        Behavior::ReceiveImage => succeed(|| shared::receive_image(handle)),
         Behavior::MisuseShared => shared::misuse(argument),
         Behavior::AttachMemory => succeed(|| devices::attach_memory(handle)),
         Behavior::StartPrograms => succeed(|| services::start_programs(handle)),
@@ -138,6 +141,7 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::SpinThreads => threads::spin(argument),
         Behavior::Multiply => succeed(|| services::multiply(handle, argument)),
         Behavior::UseStack => succeed(|| use_stack(argument)),
+        Behavior::KeepVectors => succeed(|| vectors::keep(argument)),
         Behavior::AskPriority => succeed(|| services::ask_priority(handle)),
         Behavior::FaultyDriver => drivers::run_faulty(handle, argument),
         Behavior::FindLostDevice => succeed(|| devices::find_lost(handle)),
@@ -182,8 +186,8 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         | Behavior::Breakpoint
         | Behavior::SingleStep
         | Behavior::LeaveUserMemory
-        | Behavior::FloatingPoint
-        | Behavior::VectorRegisters => run_forbidden_instruction(*behavior),
+        | Behavior::CalculationError
+        | Behavior::ExtendedRegisters => run_forbidden_instruction(*behavior),
     }
     nova_rt::exit(NOT_STOPPED)
 }
@@ -219,8 +223,12 @@ fn run_forbidden_instruction(behavior: Behavior) {
             Behavior::LeaveUserMemory => {
                 asm!("jmp {}", in(reg) 0x8000_0000_0000_0000_u64);
             }
-            Behavior::FloatingPoint => asm!("fninit"),
-            Behavior::VectorRegisters => asm!("xorps xmm0, xmm0"),
+            // Uno diviso zero, con gli errori x87 attivi.
+            Behavior::CalculationError => {
+                let control = 0x0340_u16;
+                asm!("fldcw [{}]", "fld1", "fldz", "fdivp", "fwait", in(reg) &raw const control);
+            }
+            Behavior::ExtendedRegisters => asm!("vxorps ymm0, ymm0, ymm0"),
             _ => {}
         }
     }

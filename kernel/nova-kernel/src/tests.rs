@@ -685,6 +685,8 @@ impl Random {
 
 /// Pagine a disposizione di ogni processo di prova.
 const PROCESS_PAGES: usize = 320;
+/// Pagine di un'immagine 4K con quattro byte per punto.
+const IMAGE_PAGES: usize = 3840 * 2160 * 4 / PAGE_SIZE as usize;
 
 /// Processo di prova da avviare.
 struct Setup<'a> {
@@ -868,9 +870,9 @@ fn check_isolation(info: &BootInfo<'_>) {
     // Numeri delle eccezioni, definiti dal processore.
     const DB: u8 = 1;
     const UD: u8 = 6;
-    const NM: u8 = 7;
     const GP: u8 = 13;
     const PF: u8 = 14;
+    const MF: u8 = 16;
     const ANY: u8 = u8::MAX;
     for (behavior, argument, error) in [
         (Behavior::ReadAddress, private, PF),
@@ -900,8 +902,8 @@ fn check_isolation(info: &BootInfo<'_>) {
         (Behavior::Breakpoint, 0, GP),
         (Behavior::SingleStep, 0, DB),
         (Behavior::LeaveUserMemory, 0, ANY),
-        (Behavior::FloatingPoint, 0, NM),
-        (Behavior::VectorRegisters, 0, UD),
+        (Behavior::CalculationError, 0, MF),
+        (Behavior::ExtendedRegisters, 0, UD),
     ] {
         let outcome = start(program, behavior, argument).wait();
         assert!(
@@ -919,6 +921,17 @@ fn check_isolation(info: &BootInfo<'_>) {
     );
     victim.kill();
     victim.wait();
+    // Più programmi che processori, due volte: i secondi non devono trovare i valori dei primi.
+    for round in 0..2 {
+        let count = 3 * nova_hal::online_processors() as u64;
+        let programs: Vec<_> = (0..count)
+            .map(|index| start(program, Behavior::KeepVectors, round * count + index + 1))
+            .collect();
+        for process in programs {
+            expect_success(&process, "registri vettoriali");
+        }
+    }
+    println!("Registri vettoriali provati");
     expect_free_frames(free);
     println!("Isolamento provato");
 }
@@ -1100,6 +1113,23 @@ fn check_shared_memory(info: &BootInfo<'_>) {
         }
     }
     println!("Memoria condivisa provata");
+    for _ in 0..2 {
+        let [first, second] = endpoints().map(|endpoint| capability(Object::Endpoint(endpoint)));
+        let share = Setup {
+            capability: Some(first),
+            pages: PROCESS_PAGES + IMAGE_PAGES,
+            ..Setup::new(program, Behavior::ShareImage, 0)
+        };
+        // Chi riceve l'immagine non paga le sue pagine.
+        let receive = Setup {
+            capability: Some(second),
+            ..Setup::new(program, Behavior::ReceiveImage, 0)
+        };
+        let (share, receive) = (share.start(), receive.start());
+        expect_success(&share, "immagine creata");
+        expect_success(&receive, "immagine ricevuta");
+    }
+    println!("Immagine 4K condivisa");
     for fault in [0, 1] {
         let outcome = start(program, Behavior::MisuseShared, fault).wait();
         assert!(
@@ -1411,7 +1441,8 @@ fn check_disks(info: &BootInfo<'_>) {
     send(&near, 0, &[], [manager, driver, disk, read_only]);
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
-        pages: 8 * PROCESS_PAGES,
+        // Compresa la memoria non contigua, che il driver deve rifiutare.
+        pages: 12 * PROCESS_PAGES,
         ..Setup::new(module(info, "programma"), Behavior::UseDisks, 0)
     }
     .start();
@@ -1499,6 +1530,7 @@ fn check_boundary(info: &BootInfo<'_>) {
     expect_success(&reach.start(), "memoria altrui");
     let attach = Setup {
         capability: Some(capability(Object::Device(Arc::clone(&device)))),
+        pages: PROCESS_PAGES + IMAGE_PAGES,
         ..Setup::new(program, Behavior::AttachMemory, 0)
     };
     expect_success(&attach.start(), "memoria condivisa");

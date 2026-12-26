@@ -52,6 +52,8 @@ pub struct Features {
     pub domains: u32,
     /// L'unità non legge la cache del processore: le tabelle vanno scritte fino in memoria.
     pub needs_flush: bool,
+    /// L'unità accetta pagine da 2 MiB.
+    pub has_large_pages: bool,
     /// Posizione e numero dei registri che descrivono gli accessi rifiutati.
     pub faults: u64,
     pub fault_count: u64,
@@ -64,6 +66,7 @@ impl Features {
     pub fn new(capability: u64, extended: u64) -> Option<Self> {
         const THREE_LEVELS: u64 = 1 << 9;
         const FOUR_LEVELS: u64 = 1 << 10;
+        const LARGE_PAGES: u64 = 1 << 34;
         const COHERENT: u64 = 1 << 0;
         const QUEUE: u64 = 1 << 1;
         const INTERRUPTS: u64 = 1 << 3;
@@ -80,6 +83,7 @@ impl Features {
         Some(Self {
             levels,
             domains: 1 << (4 + 2 * (capability & 7).min(6)),
+            has_large_pages: capability & LARGE_PAGES != 0,
             needs_flush: extended & COHERENT == 0,
             faults: (capability >> 24 & 0x3ff) * 16,
             fault_count: (capability >> 40 & 0xff) + 1,

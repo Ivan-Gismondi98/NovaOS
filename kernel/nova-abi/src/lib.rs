@@ -97,7 +97,8 @@ pub enum Call {
     /// l'indirizzo da comunicare al dispositivo.
     MapDeviceMemory = 23,
     /// Crea memoria azzerata da condividere e ne restituisce l'handle. Conta tra le pagine di chi la
-    /// crea finché qualcuno la usa. Argomento: byte, multiplo di una pagina.
+    /// crea finché qualcuno la usa. Argomento: byte, multiplo di una pagina, al massimo
+    /// [`MAX_SHARED_MEMORY`].
     CreateMemory = 24,
     /// Rende accessibile tutta la memoria condivisa e ne restituisce l'indirizzo. Argomenti: handle,
     /// uno per poterla anche scrivere oppure zero, e indirizzo a cui scrivere la lunghezza su 8 byte.
@@ -144,7 +145,18 @@ pub enum Call {
     /// Restituisce i nanosecondi dal 1970, con la precisione di un secondo. L'errore è
     /// [`CallError::Unavailable`] se la macchina non conosce la data.
     Date = 37,
+    /// Restituisce l'indirizzo per il dispositivo di un byte della memoria ottenuta con
+    /// [`Call::AttachMemory`]. Vale fino al successivo multiplo di [`MEMORY_BLOCK`] byte dall'inizio
+    /// della memoria. Argomenti: handle dell'uso, indirizzo per il dispositivo del primo byte e posizione.
+    GetMemoryAddress = 38,
 }
+
+/// Dimensione massima della memoria condivisa: tre immagini 4K.
+pub const MAX_SHARED_MEMORY: u64 = 128 * 1024 * 1024;
+/// Fino a questa dimensione la memoria condivisa è tutta contigua per i dispositivi.
+pub const CONTIGUOUS_MEMORY: u64 = 4 * 1024 * 1024;
+/// Quella più grande è divisa in blocchi contigui di questa dimensione.
+pub const MEMORY_BLOCK: u64 = 2 * 1024 * 1024;
 
 impl Call {
     #[must_use]
@@ -178,6 +190,7 @@ impl Call {
             Self::MapMemory,
             Self::AttachMemory,
             Self::DetachMemory,
+            Self::GetMemoryAddress,
             Self::CreateThread,
             Self::ExitThread,
             Self::WaitAddress,
@@ -276,10 +289,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..38 {
+        for number in 0..39 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(38), None);
+        assert_eq!(Call::from_number(39), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

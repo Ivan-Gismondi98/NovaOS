@@ -57,8 +57,12 @@ behaviors! {
     Breakpoint,
     SingleStep,
     LeaveUserMemory,
-    FloatingPoint,
-    VectorRegisters,
+    /// Provoca un errore di calcolo dopo aver chiesto che venga segnalato.
+    CalculationError,
+    /// Usa registri vettoriali che il kernel non salva.
+    ExtendedRegisters,
+    /// Riempie i registri vettoriali di valori che dipendono dall'argomento, e controlla di ritrovarli.
+    KeepVectors,
     Panic,
     /// Usa handle ed eventi, anche chiusi, revocati o inventati.
     Handles,
@@ -79,6 +83,9 @@ behaviors! {
     /// Crea memoria condivisa e la scambia con [`Self::UseShared`], anche con richieste errate.
     ShareMemory,
     UseShared,
+    /// Passa a [`Self::ReceiveImage`] un'immagine 4K in memoria condivisa.
+    ShareImage,
+    ReceiveImage,
     /// Usa memoria condivisa in un modo vietato, scelto dall'argomento.
     MisuseShared,
     /// Avvia, controlla e ferma altri programmi, anche con richieste errate.

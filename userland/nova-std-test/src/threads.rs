@@ -25,7 +25,21 @@ thread_local! {
     static OWNED: RefCell<Vec<Counted>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Somma di molti termini, che il compilatore calcola con i registri vettoriali. L'ordine non cambia mai,
+/// quindi neanche l'ultima cifra.
+fn series(seed: u32) -> f64 {
+    (1..200_000)
+        .map(|index| f64::from(std::hint::black_box(index ^ seed)).sqrt().recip())
+        .sum()
+}
+
 pub(crate) fn check() -> Result {
+    let calculations = (0..8).map(|seed| thread::spawn(move || series(seed)));
+    for (seed, one) in (0..).zip(calculations.collect::<Vec<_>>()) {
+        let result = one.join().map_err(|_| "calcolo interrotto")?;
+        assert_eq!(result.to_bits(), series(seed).to_bits(), "calcolo alterato");
+    }
+
     let total = Arc::new(Mutex::new(0));
     let barrier = Arc::new(Barrier::new(4));
     let handles: Vec<_> = (0..4)

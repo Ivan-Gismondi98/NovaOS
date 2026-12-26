@@ -14,7 +14,8 @@ use crate::{call, unmap};
 pub struct SharedMemory(pub Handle);
 
 impl SharedMemory {
-    /// Crea memoria azzerata. `length` è in byte, multiplo di 4096, al massimo 4 MiB.
+    /// Crea memoria azzerata. `length` è in byte, multiplo di 4096, al massimo
+    /// [`nova_abi::MAX_SHARED_MEMORY`].
     pub fn new(length: usize) -> Result<Self, CallError> {
         let number = simple(Call::CreateMemory, length as u64, 0)?;
         Handle::from_raw(number).map(Self).ok_or(CallError::Handle)

@@ -18,7 +18,7 @@ La specifica chiede processi isolati e invarianti di sicurezza scritti prima del
 | Memoria del processo letta dal kernel | Pagina per pagina, dopo averne controllato i permessi | Nessun indirizzo del programma viene usato direttamente |
 | Formato dei programmi | ELF statico e rilocabile | Lo produce già la toolchain di Rust |
 | Posizione in memoria | Casuale per programma, dati e stack | Rende più difficile sfruttare un errore |
-| Virgola mobile e istruzioni vettoriali | Disabilitate nei programmi | Finché il kernel non salva quei registri, un programma leggerebbe i dati di un altro |
+| Virgola mobile e istruzioni vettoriali | Disabilitate nei programmi | Finché il kernel non salva quei registri, un programma leggerebbe i dati di un altro. Superata dalla [0052](0052-registri-vettoriali.md) |
 | Numero del processore corrente | Limite di un segmento riservato al kernel, invece del registro GS | I programmi possono cambiare GS: così non serve scambiarlo a ogni ingresso |
 | Thread per processo | Uno | Basta alle prove; il resto con la Fase 6 |
 

@@ -122,7 +122,7 @@ Lo scenario è stato ripetuto 60 volte. Le ripetizioni hanno trovato due difetti
 ## Limiti attuali
 
 - Al massimo 15 servizi per gestore e 8 client in attesa di servizi non pronti.
-- I canali creati per i client contano tra i 64 oggetti del gestore finché restano aperti: un servizio che ne apre molti può impedire agli altri di collegarsi.
+- I canali creati per i client contano tra i 256 oggetti del gestore finché restano aperti: un servizio che ne apre molti può impedire agli altri di collegarsi.
 - Un servizio non ha limiti per l'uso del disco.
 - Le dichiarazioni e i programmi non sono firmati.
 - La sessione riceve soltanto i canali di [identità](identita.md), [permessi](permessi.md) e [segreti](segreti.md) e quello verso la [rete](../network/servizio-di-rete.md); un'applicazione solo quello dei propri segreti e, con il permesso, della rete.
