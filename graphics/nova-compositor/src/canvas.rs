@@ -105,6 +105,13 @@ impl Canvas {
         self.screen
     }
 
+    /// Sposta lo schermo rispetto agli altri. Pixel e ingrandimento restano gli stessi, e con loro lo sfondo.
+    pub fn move_to(&mut self, x: i32, y: i32) {
+        let area = &mut self.screen.area;
+        (area.x, area.y) = (x, y);
+        self.is_stale = true;
+    }
+
     fn area(&self) -> Zone {
         Zone::new(0, 0, self.width, self.height)
     }

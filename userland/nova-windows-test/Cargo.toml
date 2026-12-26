@@ -24,6 +24,12 @@ path = "src/sharing.rs"
 test = false
 bench = false
 
+[[bin]]
+name = "nova-timing-test"
+path = "src/timing.rs"
+test = false
+bench = false
+
 # Le usa solo il programma vero: su Linux si controlla che compili il resto.
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-display-client = { path = "../../display/nova-display-client" }

@@ -41,8 +41,16 @@ impl Expected {
     }
 
     pub(crate) fn compare(&self, found: &Screenshot) -> Result<(), Error> {
+        self.compare_size(found, SCREEN)
+    }
+
+    /// Come [`Self::compare`], per uno schermo di altre dimensioni.
+    pub(crate) fn compare_size(&self, found: &Screenshot, size: Size) -> Result<(), Error> {
         let pixels = self.0.as_chunks().0;
-        compare(found, SCREEN, &|x, y| pixels[(y * SCREEN.0 + x) as usize])
+        if pixels.len() != (size.0 * size.1) as usize {
+            return Err("immagine attesa di dimensioni diverse".into());
+        }
+        compare(found, size, &|x, y| pixels[(y * size.0 + x) as usize])
     }
 }
 

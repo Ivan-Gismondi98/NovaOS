@@ -164,7 +164,9 @@ impl WindowManager {
                 let (width, height) = sides(minimum);
                 let minimum = crate::geometry::size(width.max(least), height);
                 let target = self.first_place(size, minimum);
-                self.windows.push(Window::new(key, title, minimum, target));
+                let mut window = Window::new(key, title, minimum, target);
+                window.needs_place = self.screens.is_empty();
+                self.windows.push(window);
                 self.configure(key);
             }
             Request::Close(window) => self.remove(key(window)),
@@ -317,6 +319,7 @@ impl WindowManager {
     /// Schermi collegati, scollegati o cambiati. Le finestre rimaste fuori tornano raggiungibili.
     pub fn set_screens(&mut self, screens: Vec<Screen>) {
         self.screens = screens;
+        self.place_waiting();
         for key in self.windows.iter().map(Window::key).collect::<Vec<_>>() {
             self.settle(key);
         }
@@ -550,7 +553,17 @@ impl WindowManager {
             return;
         };
         let area = screen.area;
-        let (x, y) = reachable(area, bounds, style);
+        // Se il suo schermo non c'è più deve tornare in vista per intero, non solo per un lembo.
+        let (x, y) = if area.common_area(bounds) > 0 {
+            reachable(area, bounds, style)
+        } else {
+            let right = area.right() - bounds.width;
+            let bottom = area.bottom() - bounds.height;
+            (
+                bounds.x.min(right).max(area.x),
+                bounds.y.min(bottom).max(area.y + title),
+            )
+        };
         if let Some(window) = self.window_mut(key) {
             let settled = Bounds { x, y, ..bounds };
             window.holds_right = false;
@@ -564,6 +577,28 @@ impl WindowManager {
             }
         }
         self.configure(key);
+    }
+
+    /// Al primo schermo dà un posto alle finestre aperte quando non ce n'erano.
+    fn place_waiting(&mut self) {
+        if self.screens.is_empty() {
+            return;
+        }
+        for index in 0..self.windows.len() {
+            let window = &mut self.windows[index];
+            if !core::mem::take(&mut window.needs_place) {
+                continue;
+            }
+            let (target, minimum) = (window.restored.unwrap_or(window.target), window.minimum);
+            let place =
+                self.first_place(crate::geometry::size(target.width, target.height), minimum);
+            let window = &mut self.windows[index];
+            if window.is_maximized() {
+                window.restored = Some(place);
+            } else {
+                window.target = place;
+            }
+        }
     }
 
     /// Posto di una nuova finestra: al centro dello schermo del puntatore, un po' più in basso della

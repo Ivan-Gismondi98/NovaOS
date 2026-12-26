@@ -12,12 +12,12 @@ use std::{fs, thread};
 use crate::check::{POLL_INTERVAL, wait_for};
 use crate::input::{MAXIMUM, axis, button, key, send, send_to, touch};
 use crate::qmp::{self, Qmp};
-use crate::screen::{CARD, Viewer, path, save, screenshot, trace};
+use crate::screen::{CARD, Screenshot, Size, Viewer, path, save, screenshot, trace};
 use crate::windows::{Expected, SCREEN};
 use crate::{Error, volume};
 
 /// Tempo concesso al sistema per mostrare l'effetto di un'azione.
-const LIMIT: Duration = Duration::from_secs(10);
+pub(crate) const LIMIT: Duration = Duration::from_secs(10);
 /// Più dell'attesa prima di ripetere un tasto.
 const HOLD: Duration = Duration::from_millis(700);
 
@@ -70,6 +70,22 @@ impl<'a> User<'a> {
         wait_for(self.log, message, self.limit())
     }
 
+    /// Attende che un messaggio sia comparso `count` volte.
+    pub(crate) fn wait_count(&self, message: &str, count: usize) -> Result<(), Error> {
+        let end = self.limit();
+        while String::from_utf8_lossy(&fs::read(self.log)?)
+            .matches(message)
+            .count()
+            < count
+        {
+            if Instant::now() >= end {
+                return Err(format!("\"{message}\" comparso meno di {count} volte").into());
+            }
+            thread::sleep(POLL_INTERVAL);
+        }
+        Ok(())
+    }
+
     /// Attende un messaggio che può comparire anche prima di un altro, dopo il quale lo si aspetta.
     pub(crate) fn wait_after(&self, first: &str, message: &str) -> Result<(), Error> {
         self.wait(first)?;
@@ -95,19 +111,28 @@ impl<'a> User<'a> {
         self.see_one_of(&[name]).map(drop)
     }
 
+    /// Come [`Self::see`], sul secondo schermo.
+    pub(crate) fn see_second(&mut self, name: &str, size: Size) -> Result<(), Error> {
+        self.see_on(1, size, &[name]).map(drop)
+    }
+
     /// Attende che lo schermo sia uguale a una delle immagini attese, e ne restituisce il nome.
     pub(crate) fn see_one_of<'b>(&mut self, names: &[&'b str]) -> Result<&'b str, Error> {
+        self.see_on(0, SCREEN, names)
+    }
+
+    fn see_on<'b>(&mut self, head: usize, size: Size, names: &[&'b str]) -> Result<&'b str, Error> {
         let mut expected = Vec::new();
         for name in names {
             expected.push((*name, Expected::read(self.directory, name)?));
         }
         let end = self.limit();
         loop {
-            let found = screenshot(&mut self.qmp, self.directory, 0)?;
+            let found = screenshot(&mut self.qmp, self.directory, head)?;
             let mut errors = String::new();
             let mut seen = None;
             for (name, expected) in &expected {
-                match expected.compare(&found) {
+                match expected.compare_size(&found, size) {
                     Ok(()) => seen = Some(*name),
                     Err(error) => write!(errors, " schermata \"{name}\": {error}.")?,
                 }
@@ -120,6 +145,11 @@ impl<'a> User<'a> {
             }
             thread::sleep(POLL_INTERVAL);
         }
+    }
+
+    /// Il primo schermo com'è ora, senza il puntatore.
+    pub(crate) fn photo(&mut self) -> Result<Screenshot, Error> {
+        screenshot(&mut self.qmp, self.directory, 0)
     }
 
     /// Attende un puntatore con la forma indicata.
@@ -175,7 +205,7 @@ impl<'a> User<'a> {
         send_to(&mut self.qmp, CARD, &[button(name, is_pressed)])
     }
 
-    fn press(&mut self, is_pressed: bool) -> Result<(), Error> {
+    pub(crate) fn press(&mut self, is_pressed: bool) -> Result<(), Error> {
         self.button("left", is_pressed)
     }
 
@@ -185,7 +215,7 @@ impl<'a> User<'a> {
         self.press(false)
     }
 
-    fn drag(&mut self, from: (i64, i64), to: (i64, i64)) -> Result<(), Error> {
+    pub(crate) fn drag(&mut self, from: (i64, i64), to: (i64, i64)) -> Result<(), Error> {
         self.point(from.0, from.1)?;
         self.press(true)?;
         self.point(i64::midpoint(from.0, to.0), i64::midpoint(from.1, to.1))?;

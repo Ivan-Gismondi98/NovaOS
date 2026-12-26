@@ -40,6 +40,7 @@ members = [
     "drivers/nova-ethernet-driver",
     "drivers/nova-ethernet-port",
     "drivers/nova-evdev",
+    "drivers/nova-gpu-manager",
     "drivers/nova-input",
     "drivers/nova-input-client",
     "drivers/nova-input-driver",
