@@ -19,7 +19,7 @@ Non ancora scelta: vedere A-01 nel [registro delle decisioni](../docs/decisions/
 | `bit_field` | 0.10.4 | MIT OR Apache-2.0 | https://github.com/phil-opp/rust-bit-field | Collegato tramite `ucs2` | Nessuna | 26 dicembre 2026 |
 | `bitflags` | 2.13.2 | MIT OR Apache-2.0 | https://github.com/bitflags/bitflags | Collegato tramite `uefi` e `rsext4` | Nessuna | 26 dicembre 2026 |
 | `log` | 0.4.35 | MIT OR Apache-2.0 | https://github.com/rust-lang/log | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |
-| `rsext4` | 0.9.2 | Apache-2.0 | https://github.com/Starry-OS/rsext4 | Filesystem ext4 | [Una correzione](../third_party/README.md) | 26 dicembre 2026 |
+| `rsext4` | 0.9.2 | Apache-2.0 | https://github.com/Starry-OS/rsext4 | Filesystem ext4 | [Tre correzioni](../third_party/README.md) | 26 dicembre 2026 |
 | `thiserror` | 2.0.24 | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror | Collegato tramite `rsext4` | Nessuna | 26 dicembre 2026 |
 | `dlmalloc` | 0.2.14 | MIT OR Apache-2.0 | https://github.com/alexcrichton/dlmalloc-rs | Memoria dinamica dei programmi | Nessuna | 26 dicembre 2026 |
 | `argon2` | 0.6.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/password-hashes | Password degli utenti | [Una modifica](../third_party/README.md) | 26 dicembre 2026 |

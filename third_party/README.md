@@ -4,7 +4,7 @@ Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare.
 
 | Componente | Versione | Origine | Modifiche |
 |---|---|---|---|
-| `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch); tolti esempi e test, che non servono alla compilazione |
+| `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch), [`rsext4-0002`](patches/rsext4-0002-riuso-dei-blocchi.patch) e [`rsext4-0003`](patches/rsext4-0003-ordine-del-ripristino.patch); tolti esempi e test, che non servono alla compilazione |
 | `hexyl` | 0.17.0 | [crates.io](https://crates.io/crates/hexyl/0.17.0), MIT OR Apache-2.0 | [`hexyl-0001`](patches/hexyl-0001-nova-os.patch); tolti esempi, prove e materiale della documentazione; librerie aggiornate |
 | `argon2` | 0.6.0 | [crates.io](https://crates.io/crates/argon2/0.6.0), MIT OR Apache-2.0 | [`argon2-0001`](patches/argon2-0001-senza-sse2.patch); tolti i test, che richiedono altre librerie |
 | `smoltcp` | 0.14.0 | [crates.io](https://crates.io/crates/smoltcp/0.14.0), 0BSD | [`smoltcp-0001`](patches/smoltcp-0001-numeri-imprevedibili.patch), [`smoltcp-0002`](patches/smoltcp-0002-messaggi-in-attesa.patch), [`smoltcp-0003`](patches/smoltcp-0003-indirizzi-ipv6.patch), [`smoltcp-0004`](patches/smoltcp-0004-questo-computer.patch), [`smoltcp-0005`](patches/smoltcp-0005-cavo-ricollegato.patch) e [`smoltcp-0006`](patches/smoltcp-0006-traduttori-ipv6.patch); tolti esempi, prove separate e misure |
@@ -17,6 +17,18 @@ Quando una cartella con indice cresce, `append_directory_block` calcola il nuovo
 La correzione scrive il conteggio prima dell'aggiornamento, come fa già l'altra funzione che allunga le cartelle, in `dir/insert.rs`. Senza, la prova `large_directories_are_listed_completely` fallisce.
 
 Gli autori hanno già corretto il difetto allo stesso modo nel [ramo di sviluppo](https://github.com/rcore-os/tgoskits/blob/dev/fs/rsext4/src/hashtree/mutation.rs) della versione 0.10.0, non ancora pubblicata il 26 dicembre 2026. La modifica si potrà togliere passando a quella versione.
+
+## `rsext4-0002`: riuso dei blocchi eliminati
+
+Eliminare un file o una cartella rende subito liberi i suoi blocchi in memoria, ma sul disco l'eliminazione vale solo quando il registro la conclude. La libreria poteva scrivere nel frattempo un nuovo file negli stessi blocchi: dopo un'interruzione ricompariva la vecchia cartella, con dentro i dati del nuovo file. NOVA OS non riusciva più ad avviarsi.
+
+La modifica rimanda il riuso alla conclusione, come fa Linux. Lo spazio risulta libero subito, quindi un'operazione può non trovarne: `nova-filesystem` in quel caso conclude le modifiche e riprova.
+
+## `rsext4-0003`: ordine del ripristino
+
+Dopo aver completato le modifiche interrotte, la libreria svuotava il registro senza attendere che fossero permanenti sul disco. Uno spegnimento durante l'avvio poteva perderle. La modifica attende prima lo svuotamento del disco.
+
+Senza una delle due correzioni la prova `moved_directories_survive_interruptions` fallisce. Il 26 dicembre 2026 il ramo di sviluppo degli autori aveva ancora entrambi i difetti. Si potrebbero segnalare: lo decide il responsabile del progetto.
 
 ## `argon2-0001`: programmi senza registri vettoriali
 

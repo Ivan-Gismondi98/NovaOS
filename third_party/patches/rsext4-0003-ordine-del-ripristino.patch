@@ -1,0 +1,20 @@
+diff --git a/src/jbd2/jbd2.rs b/src/jbd2/jbd2.rs
+--- a/src/jbd2/jbd2.rs
++++ b/src/jbd2/jbd2.rs
+@@ -1654,10 +1654,14 @@ impl JBD2DEVSYSTEM {
+ 
+         self.head = self.jbd2_super_block.s_first;
+ 
++        // The replayed home blocks must be durable before the superblock
++        // discards the log: the device may persist the two in any order.
++        //
+         // Preserve the replay cause if recording progress also fails. The
+         // persistence error is secondary and must not replace the first error.
+-        match self
+-            .write_journal_superblock_with_mapping(block_dev, journal_blocks)
++        match block_dev
++            .flush()
++            .and_then(|()| self.write_journal_superblock_with_mapping(block_dev, journal_blocks))
+             .and_then(|()| block_dev.flush())
+         {
+             Ok(()) => status,
