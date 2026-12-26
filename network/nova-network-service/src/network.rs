@@ -18,8 +18,9 @@ use nova_rt::ipc::{Channel, Event, Handle, Message};
 use nova_service::{MAX_MESSAGE, Reply, Request, Resources};
 
 use crate::connection::{CHUNK, Connection};
+use crate::messages::Messages;
 
-/// Connessioni aperte, in tutto e per ogni client. Il kernel concede 64 oggetti a processo e ciascuna
+/// Connessioni e porte UDP aperte, in tutto e per ogni client. Il kernel concede 64 oggetti a processo e ciascuna
 /// ne usa tre.
 const MAX_CONNECTIONS: usize = 16;
 const MAX_PER_CLIENT: usize = 8;
@@ -127,6 +128,7 @@ pub(crate) struct Network {
     card: Card,
     stack: Stack,
     connections: Vec<Connection>,
+    messages: Vec<Messages>,
     lookups: Vec<Lookup>,
     listeners: Vec<Listener>,
     /// Segnalato da tutti i client: sapere quale non serve, perché le connessioni sono poche.
@@ -155,6 +157,7 @@ impl Network {
             card,
             stack,
             connections: Vec::new(),
+            messages: Vec::new(),
             lookups: Vec::new(),
             listeners: Vec::new(),
             wake: Event::new()?,
@@ -180,7 +183,9 @@ impl Network {
         let stack = self.stack.next_poll(now, &self.card);
         let connections = self.connections.iter();
         let ends = connections.filter_map(|connection| connection.time_left(now));
-        ends.chain(stack).min()
+        let messages = self.messages.iter();
+        let messages = messages.filter_map(|messages| messages.time_left(now, &mut self.stack));
+        ends.chain(messages).chain(stack).min()
     }
 
     /// Elabora ciò che è arrivato dalla rete e dai programmi.
@@ -201,6 +206,14 @@ impl Network {
                 index += 1;
             } else {
                 self.connections.swap_remove(index).end(&mut self.stack);
+            }
+        }
+        let mut index = 0;
+        while index < self.messages.len() {
+            if self.messages[index].work(now, &mut self.stack) {
+                index += 1;
+            } else {
+                self.messages.swap_remove(index).end(&mut self.stack);
             }
         }
         self.stack.poll(now, &mut self.card);
@@ -287,18 +300,24 @@ impl Network {
         Client { number, can_listen }
     }
 
-    /// Vero se il client può avere un'altra connessione.
+    /// Vero se il client può avere un'altra connessione o porta UDP.
     fn has_room(&self, client: u64) -> bool {
-        let connections = self.connections.iter();
-        let own = connections.filter(|connection| connection.client == client);
-        self.connections.len() < MAX_CONNECTIONS && own.count() < MAX_PER_CLIENT
+        let connections = self.connections.iter().map(|connection| connection.client);
+        let messages = self.messages.iter().map(|messages| messages.client);
+        let all = connections.chain(messages);
+        let own = all.clone().filter(|owner| *owner == client);
+        all.count() < MAX_CONNECTIONS && own.count() < MAX_PER_CLIENT
     }
 
-    /// Chiude le connessioni del client, dopo aver inviato i dati rimasti, e ne annulla le traduzioni.
+    /// Chiude connessioni e porte del client, dopo aver inviato i dati rimasti, e ne annulla le traduzioni.
     pub(crate) fn remove_client(&mut self, client: &Client) {
         let connections = self.connections.iter_mut();
         for connection in connections.filter(|connection| connection.client == client.number) {
             connection.abandon();
+        }
+        let messages = self.messages.iter_mut();
+        for messages in messages.filter(|messages| messages.client == client.number) {
+            messages.abandon();
         }
         for lookup in mem::take(&mut self.lookups) {
             if lookup.client == client.number {
@@ -359,6 +378,17 @@ impl Network {
                         length: 2,
                         handles: [Some(channel.0), None, None, None],
                         ..Reply::new(reply::LISTENING)
+                    };
+                }
+                Err(refusal) => refusal,
+            },
+            Some(Question::Bind(port)) => match self.bind(client, port) {
+                Ok((handles, port)) => {
+                    buffer[..2].copy_from_slice(&port.to_le_bytes());
+                    return Reply {
+                        length: 2,
+                        handles,
+                        ..Reply::new(reply::BOUND)
                     };
                 }
                 Err(refusal) => refusal,
@@ -431,6 +461,26 @@ impl Network {
             channel,
         });
         Ok((far, port))
+    }
+
+    /// Restituisce ciò che si consegna al programma e la porta.
+    fn bind(&mut self, client: &Client, port: u16) -> Result<(Resources, u16), Refusal> {
+        if port != 0 && !client.can_listen {
+            return Err(Refusal::Denied);
+        }
+        if !self.has_room(client.number) {
+            return Err(Refusal::Full);
+        }
+        let (side, handles) = Connection::share(&self.wake).map_err(|_| Refusal::Full)?;
+        let inner = self.stack.bind(port).map_err(|refusal| match refusal {
+            StackRefusal::InUse => Refusal::InUse,
+            StackRefusal::Full => Refusal::Full,
+            _ => Refusal::Address,
+        })?;
+        let port = self.stack.number(&inner);
+        let messages = Messages::new(client.number, inner, side, client.can_listen, &self.stack);
+        self.messages.push(messages);
+        Ok((handles, port))
     }
 
     /// Restituisce ciò che si consegna al programma e l'indirizzo locale.

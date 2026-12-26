@@ -169,3 +169,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0037](0037-rete-nella-libreria-standard.md) | Rete nella libreria standard di Rust | Approvata per delega, da rivedere |
 | [0038](0038-nomi-di-rete.md) | Traduzione dei nomi e numeri imprevedibili | Approvata per delega, da rivedere |
 | [0039](0039-connessioni-in-ingresso.md) | Connessioni in ingresso | Approvata per delega, da rivedere |
+| [0040](0040-messaggi-udp.md) | Messaggi UDP | Approvata per delega, da rivedere |

@@ -9,6 +9,7 @@
 extern crate alloc;
 
 mod connection;
+mod messages;
 mod network;
 
 use core::arch::naked_asm;

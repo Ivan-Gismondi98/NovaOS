@@ -1,6 +1,7 @@
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::mem;
 use core::net::{Ipv4Addr, SocketAddrV4};
 use core::time::Duration;
 
@@ -28,6 +29,12 @@ const CLOSING: Duration = Duration::from_secs(60);
 const BATCH: usize = 64;
 /// Porte locali scelte dal sistema, come consigliato dalla IANA.
 const FIRST_LOCAL_PORT: u16 = 49152;
+/// Tempo concesso a un computer della rete locale per farsi trovare, prima di scartare i messaggi UDP che gli
+/// sono diretti: nel frattempo gli altri messaggi della stessa porta attendono. Le ricerche partono
+/// ogni secondo: ce ne stanno due, e alla terza la porta è già libera.
+const SEARCH: Duration = Duration::from_millis(1900);
+/// Porta usata per ottenere l'indirizzo.
+const DHCP_PORT: u16 = 68;
 /// Connessioni in attesa di essere accettate, per ogni porta in ascolto.
 const BACKLOG: usize = 4;
 /// Elementi totali, compresi quelli in chiusura.
@@ -96,6 +103,8 @@ pub struct Stack {
     configuration: Option<Configuration>,
     /// Connessioni già restituite, che devono finire di inviare i dati, e quando interromperle.
     closing: Vec<(SocketHandle, Duration)>,
+    /// Porte UDP i cui messaggi non partono perché il destinatario non si trova, e da quando.
+    stuck: Vec<(SocketHandle, IpAddress, Duration)>,
     /// Ora dell'ultima chiamata a [`Self::poll`].
     now: Duration,
     /// Porte TCP in ascolto.
@@ -136,6 +145,7 @@ impl Stack {
             queries: 0,
             configuration: None,
             closing: Vec::new(),
+            stuck: Vec::new(),
             now,
             listening: Vec::new(),
             buffers,
@@ -148,6 +158,7 @@ impl Stack {
     pub fn poll(&mut self, now: Duration, link: &mut impl Link) {
         self.now = now;
         self.end_abandoned();
+        self.discard_stuck();
         let now = instant(now);
         let mut adapter = Adapter {
             link,
@@ -170,6 +181,7 @@ impl Stack {
                 break;
             }
         }
+        self.find_stuck(link.has_room());
         self.update_configuration();
         let sockets = &mut self.sockets;
         self.closing.retain(|(handle, _)| {
@@ -194,6 +206,40 @@ impl Stack {
                 .recv(|data| (data.len(), data.len()))
                 .is_ok_and(|count| count > 0)
             {}
+        }
+    }
+
+    /// Se la scheda ha posto, i messaggi rimasti attendono solo di trovare il destinatario.
+    fn find_stuck(&mut self, has_room: bool) {
+        let old = mem::take(&mut self.stuck);
+        if !has_room {
+            return;
+        }
+        for (handle, socket) in self.sockets.iter_mut() {
+            let smoltcp::socket::Socket::Udp(socket) = socket else {
+                continue;
+            };
+            if let Some(remote) = socket.next_destination() {
+                let mut same = old.iter();
+                let same = same.find(|(old, address, _)| (*old, *address) == (handle, remote.addr));
+                let since = same.map_or(self.now, |(_, _, since)| *since);
+                self.stuck.push((handle, remote.addr, since));
+            }
+        }
+    }
+
+    fn discard_stuck(&mut self) {
+        for (handle, address, since) in &self.stuck {
+            if self.now.saturating_sub(*since) < SEARCH {
+                continue;
+            }
+            let socket = self.sockets.get_mut::<udp::Socket<'_>>(*handle);
+            while socket
+                .next_destination()
+                .is_some_and(|remote| remote.addr == *address)
+            {
+                socket.discard_next();
+            }
         }
     }
 
@@ -295,10 +341,11 @@ impl Stack {
     }
 
     fn is_udp_port_used(&self, port: u16) -> bool {
-        self.sockets.iter().any(|(_, socket)| match socket {
-            smoltcp::socket::Socket::Udp(socket) => socket.endpoint().port == port,
-            _ => false,
-        })
+        port == DHCP_PORT
+            || self.sockets.iter().any(|(_, socket)| match socket {
+                smoltcp::socket::Socket::Udp(socket) => socket.endpoint().port == port,
+                _ => false,
+            })
     }
 
     /// Sceglie una porta locale libera.
@@ -529,7 +576,8 @@ impl Stack {
         self.sockets.get::<udp::Socket<'_>>(port.0).endpoint().port
     }
 
-    /// Accoda un messaggio. Restituisce `false` se non c'è posto.
+    /// Accoda un messaggio. Restituisce `false` se non c'è posto. Si perde se il destinatario, o il router
+    /// che porta fino a lui, non si trova.
     pub fn send_to(
         &mut self,
         port: &Port,
@@ -568,8 +616,16 @@ impl Stack {
         Some((length, address(metadata.endpoint)?))
     }
 
+    /// Vero se restano messaggi da inviare.
+    #[must_use]
+    pub fn has_unsent(&mut self, port: &Port) -> bool {
+        let socket = self.sockets.get_mut::<udp::Socket<'_>>(port.0);
+        socket.next_destination().is_some()
+    }
+
     /// Chiude una porta UDP. I messaggi non ancora inviati si perdono.
     pub fn unbind(&mut self, port: Port) {
+        self.stuck.retain(|(handle, ..)| *handle != port.0);
         self.sockets.remove(port.0);
     }
 }

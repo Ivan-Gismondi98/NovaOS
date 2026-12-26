@@ -1,7 +1,9 @@
 //! Rete di un'applicazione, usata soltanto con `std::net`.
 
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{
+    Ipv4Addr, Shutdown, SocketAddrV4, TcpListener, TcpStream, ToSocketAddrs, UdpSocket,
+};
 use std::os::nova::take_service;
 use std::sync::mpsc;
 use std::thread;
@@ -11,7 +13,7 @@ use std::time::{Duration, Instant};
 /// tools/nova-dev, `network.rs`: vanno cambiati insieme.
 const ROUTER: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 2);
 const ECHO: SocketAddrV4 = SocketAddrV4::new(ROUTER, 7);
-/// Porta del router che si collega a sua volta a chi glielo chiede.
+/// Porta del router che si collega a sua volta a chi glielo chiede, o gli invia un messaggio.
 const BRIDGE: SocketAddrV4 = SocketAddrV4::new(ROUTER, 9);
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// Byte scambiati da due thread: più di quanti ne contengano le file.
@@ -19,6 +21,8 @@ const LENGTH: usize = 200_000;
 
 pub(crate) fn check_denied() {
     let error = TcpStream::connect(ECHO).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+    let error = UdpSocket::bind("0.0.0.0:0").unwrap_err();
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     let error = "eco.prova:7".to_socket_addrs().map(drop).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
@@ -34,6 +38,10 @@ pub(crate) fn check() {
     ends();
     refusals();
     names();
+    messages();
+    let error = UdpSocket::bind("0.0.0.0:8080").unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+    assert!(!is_reachable(), "messaggio non richiesto");
     let error = TcpListener::bind("0.0.0.0:0").unwrap_err();
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     println!("Rete usata da un'applicazione con il permesso");
@@ -212,6 +220,127 @@ fn names() {
     assert!(!silent.is_finished(), "risposta inattesa");
 }
 
+/// La rete simulata non perde messaggi.
+fn messages() {
+    let socket = bind();
+    let local = socket.local_addr().unwrap();
+    assert_eq!(local.ip(), Ipv4Addr::UNSPECIFIED);
+    assert!(local.port() >= 49152, "porta {local}");
+    let mut data = [0; 2000];
+    let long: Vec<u8> = (0..1472).map(|index| index as u8).collect();
+    for message in [&b"messaggio"[..], &[], &long] {
+        assert_eq!(socket.send_to(message, ECHO).unwrap(), message.len());
+        let expected = (message.len(), ECHO.into());
+        assert_eq!(socket.peek_from(&mut data).unwrap(), expected);
+        assert_eq!(socket.recv_from(&mut data).unwrap(), expected);
+        assert_eq!(&data[..message.len()], message);
+    }
+    // Ciò che non entra va perso, e non finisce nel messaggio successivo.
+    socket.send_to(b"tagliato", ECHO).unwrap();
+    socket.send_to(b"intero", ECHO).unwrap();
+    assert_eq!(socket.recv_from(&mut data[..3]).unwrap().0, 3);
+    assert_eq!(&data[..3], b"tag");
+    assert_eq!(socket.recv_from(&mut data).unwrap().0, 6);
+
+    for (error, kind) in [
+        (socket.send_to(&[0; 1473], ECHO), ErrorKind::InvalidInput),
+        (
+            socket.send_to(&[], "10.0.2.2:0"),
+            ErrorKind::AddrNotAvailable,
+        ),
+        (
+            socket.send_to(&[], "127.0.0.1:7"),
+            ErrorKind::AddrNotAvailable,
+        ),
+        (
+            socket.send_to(&[], "[::1]:7"),
+            ErrorKind::NetworkUnreachable,
+        ),
+        (
+            socket.send_to(&[], "255.255.255.255:7"),
+            ErrorKind::PermissionDenied,
+        ),
+        (socket.send(&[]), ErrorKind::NotConnected),
+    ] {
+        assert_eq!(error.unwrap_err().kind(), kind);
+    }
+    socket.set_nonblocking(true).unwrap();
+    let error = socket.recv_from(&mut data).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::WouldBlock);
+    socket.set_nonblocking(false).unwrap();
+    let short = Duration::from_millis(30);
+    socket.set_read_timeout(Some(short)).unwrap();
+    let start = Instant::now();
+    let error = socket.recv_from(&mut data).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::TimedOut);
+    assert!(start.elapsed() >= short);
+    socket.set_read_timeout(Some(TIMEOUT)).unwrap();
+
+    // Molti più messaggi di quanti ne entrino nelle file, da un altro thread. Il ricevente può restare
+    // indietro, e allora qualcuno si perde: ciascuno attende il precedente.
+    let other = socket.try_clone().unwrap();
+    let thread = thread::spawn(move || {
+        let mut data = [0; 1000];
+        for index in 0..100_u32 {
+            other.send_to(&[index as u8; 1000], ECHO).unwrap();
+            assert_eq!(other.recv(&mut data).unwrap(), 1000);
+            assert_eq!(data, [index as u8; 1000]);
+        }
+    });
+    thread.join().unwrap();
+    for _ in 0..200 {
+        // Non può restare in attesa per sempre, anche se nessuno legge le risposte.
+        socket.send_to(&[1; 1400], ECHO).unwrap();
+    }
+
+    // Con `connect` si scambiano messaggi con un solo indirizzo, qui per nome.
+    let socket = bind();
+    socket.connect("eco.prova:7").unwrap();
+    assert_eq!(socket.peer_addr().unwrap(), ECHO.into());
+    let address = Ipv4Addr::new(10, 0, 2, 0x56);
+    assert_eq!(socket.local_addr().unwrap().ip(), address);
+    let port = socket.local_addr().unwrap().port().to_le_bytes();
+    socket.send_to(&port, BRIDGE).unwrap();
+    socket.send(b"solo da qui").unwrap();
+    assert_eq!(socket.recv(&mut data).unwrap(), 11);
+    assert_eq!(&data[..11], b"solo da qui");
+}
+
+fn bind() -> UdpSocket {
+    let socket = UdpSocket::bind("0.0.0.0:0").unwrap();
+    socket.set_read_timeout(Some(TIMEOUT)).unwrap();
+    socket.set_write_timeout(Some(TIMEOUT)).unwrap();
+    socket
+}
+
+/// Vero se arrivano messaggi da un indirizzo mai contattato.
+fn is_reachable() -> bool {
+    let target = bind();
+    let port = target.local_addr().unwrap().port();
+    let socket = bind();
+    let mut message = port.to_le_bytes().to_vec();
+    message.extend_from_slice(b"sorpresa");
+    socket.send_to(&message, BRIDGE).unwrap();
+    // L'eco parte dopo, quindi al suo arrivo il messaggio è già passato.
+    socket.send_to(b"dopo", ECHO).unwrap();
+    socket.recv(&mut [0; 8]).unwrap();
+    target
+        .set_read_timeout(Some(Duration::from_millis(50)))
+        .unwrap();
+    let mut data = [0; 20];
+    match target.recv_from(&mut data) {
+        Ok(received) => {
+            assert_eq!(received, (8, BRIDGE.into()));
+            assert_eq!(&data[..8], b"sorpresa");
+            true
+        }
+        Err(error) => {
+            assert_eq!(error.kind(), ErrorKind::TimedOut);
+            false
+        }
+    }
+}
+
 /// Chiede al router di collegarsi alla porta indicata. Ciò che si scrive arriva da lì, e viceversa.
 fn call_back(port: u16) -> TcpStream {
     let mut stream = connect_to(BRIDGE);
@@ -274,5 +403,11 @@ pub(crate) fn check_listening() {
     let mut data = [0; 8];
     visitor.read_exact(&mut data).unwrap();
     assert_eq!(&data, b"di nuovo");
+
+    assert!(is_reachable(), "messaggio mai arrivato");
+    let socket = UdpSocket::bind("0.0.0.0:8080").unwrap();
+    assert_eq!(socket.local_addr().unwrap().port(), 8080);
+    let error = UdpSocket::bind("0.0.0.0:8080").unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::AddrInUse);
     println!("Connessioni in ingresso accettate con il permesso");
 }

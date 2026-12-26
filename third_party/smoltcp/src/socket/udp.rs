@@ -474,6 +474,19 @@ impl<'a> Socket<'a> {
         self.rx_buffer.payload_bytes_count()
     }
 
+    /// Return the destination of the next packet waiting to be transmitted, if any.
+    pub fn next_destination(&mut self) -> Option<IpEndpoint> {
+        self.tx_buffer
+            .peek()
+            .ok()
+            .map(|(metadata, _)| metadata.endpoint)
+    }
+
+    /// Drop the next packet waiting to be transmitted, if any.
+    pub fn discard_next(&mut self) {
+        let _ = self.tx_buffer.dequeue();
+    }
+
     pub(crate) fn accepts(&self, cx: &mut Context, ip_repr: &IpRepr, repr: &UdpRepr) -> bool {
         if self.endpoint.port != repr.dst_port {
             return false;

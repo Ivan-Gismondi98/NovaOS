@@ -9,27 +9,29 @@ Il sistema avvia il servizio se il computer ha una scheda con un driver; altrime
 1. Il servizio dichiara `dispositivo = rete` e riceve dal programma iniziale il canale verso il driver.
 2. Ogni sessione riceve un canale verso il servizio.
 3. Un'applicazione con il [permesso](../services/permessi.md) `rete` ne riceve uno proprio. **Le altre non hanno alcun modo di raggiungere la rete.** I motivi sono nella decisione [0036](../decisions/0036-permesso-di-rete.md).
-4. Con il permesso `connessioni-in-ingresso` può anche farsi raggiungere da altri computer. Per tutte le altre il traffico in ingresso è bloccato: decisione [0039](../decisions/0039-connessioni-in-ingresso.md).
+4. Con il permesso `connessioni-in-ingresso` può anche farsi raggiungere da altri computer. Per tutte le altre il traffico in ingresso è bloccato, e con UDP arrivano solo le risposte: decisioni [0039](../decisions/0039-connessioni-in-ingresso.md) e [0040](../decisions/0040-messaggi-udp.md).
 
 ## Come funziona
 
 | Passaggio | Da che cosa passa |
 |---|---|
-| Configurazione della rete, richiesta di una connessione, di un nome, di una porta in ascolto o di un canale per un altro programma | Messaggi, `network/nova-net-protocol` |
+| Configurazione della rete, richiesta di una connessione, di un nome, di una porta o di un canale per un altro programma | Messaggi, `network/nova-net-protocol` |
 | Indirizzi di un nome | Un canale per ogni domanda, che riceve un solo messaggio |
 | Connessioni in arrivo | Un canale per ogni porta, con un messaggio per connessione; chiudendolo si smette di ascoltare |
 | Dati di una connessione | Memoria condivisa: 32 KiB per direzione, più lo stato scritto dal servizio e le richieste scritte dal programma |
+| Messaggi di una porta UDP | La stessa memoria condivisa. Ogni messaggio porta con sé lunghezza e indirizzo |
 | Avvisi al servizio | Un evento, lo stesso per tutti i programmi |
 | Avvisi al programma | Messaggi vuoti su un canale, che si chiude quando il servizio lascia la connessione o si interrompe |
 
-Chi scrive segnala solo se la fila era vuota, chi legge solo se era piena: negli altri casi l'altra parte non può essersi fermata.
+Chi scrive segnala solo se la fila era vuota, chi legge solo se era piena, o senza posto per un altro messaggio UDP: negli altri casi l'altra parte non può essersi fermata.
 
 ## Regole
 
-- **Ciò che un programma scrive nella memoria condivisa non è affidabile.** Un valore impossibile chiude la sua connessione, e nient'altro.
-- Al massimo 8 connessioni per programma e 16 in tutto; 4 nomi alla volta e 4 porte in ascolto per programma, 8 in tutto. Raggiunto il limite, chi si collega attende o viene rifiutato.
+- **Ciò che un programma scrive nella memoria condivisa non è affidabile.** Un valore impossibile chiude la sua connessione o porta, e nient'altro.
+- Al massimo 8 connessioni e porte UDP per programma e 16 in tutto; 4 nomi alla volta e 4 porte in ascolto per programma, 8 in tutto. Raggiunto il limite, chi si collega attende o viene rifiutato.
 - Una connessione lasciata dal programma invia i dati rimasti e poi si chiude, entro 60 secondi. Lo stesso accade quando il programma termina.
-- Una connessione si chiude insieme al `Network` che l'ha aperta.
+- Una connessione o una porta si chiude insieme al `Network` che l'ha aperta.
+- Un messaggio UDP che non può partire si perde, senza errori. Se il destinatario è nella rete locale e non si trova, gli altri messaggi della stessa porta attendono fino a due secondi.
 - Se il driver si ferma o non segue il protocollo il servizio termina con un errore, perché il gestore lo riavvii. Le connessioni aperte si perdono e i programmi lo vengono a sapere.
 
 ## Prove
@@ -47,7 +49,7 @@ Scenario `permessi`: la stessa applicazione usa la rete, con la libreria standar
 
 ## Limiti
 
-- Solo connessioni TCP: mancano UDP e IPv6.
+- Mancano IPv6 e i messaggi UDP a gruppi di computer (multicast).
 - Il permesso vale per qualsiasi indirizzo: mancano un firewall e regole più precise.
 - Se il servizio si interrompe, le applicazioni già avviate devono ripartire per usare di nuovo la rete.
 - Un programma non può collegarsi a un altro dello stesso computer (`localhost`).

@@ -408,6 +408,36 @@ fn messages_keep_their_boundaries() {
 }
 
 #[test]
+fn a_missing_computer_does_not_stop_the_other_messages() {
+    let mut network = Network::new(1);
+    let stack = &mut network.computers[0].stack;
+    assert_eq!(stack.bind(68).err(), Some(Refusal::InUse));
+    let port = stack.bind(0).unwrap();
+    let missing = SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 99), 7);
+    // Anche vuoti: un messaggio in attesa non sempre occupa posto.
+    for data in [&b"perso"[..], &[], &[]] {
+        assert_eq!(stack.send_to(&port, data, missing), Ok(true));
+    }
+    assert_eq!(stack.send_to(&port, b"arriva", ECHO), Ok(true));
+    assert!(stack.has_unsent(&port));
+    let start = network.now;
+    let mut target = [0; 10];
+    let mut received = None;
+    network.run_until("messaggio", |network| {
+        let stack = &mut network.computers[0].stack;
+        received = stack.receive_from(&port, &mut target);
+        received.is_some()
+    });
+    assert_eq!(received, Some((6, ECHO)));
+    assert_eq!(&target[..6], b"arriva");
+    let elapsed = network.now - start;
+    let expected = Duration::from_millis(1900)..Duration::from_secs(3);
+    assert!(expected.contains(&elapsed), "{elapsed:?}");
+    let stack = &mut network.computers[0].stack;
+    assert!(!stack.has_unsent(&port));
+}
+
+#[test]
 fn wrong_destinations_and_too_many_connections_are_refused() {
     let mut network = Network::new(1);
     let stack = &mut network.computers[0].stack;
