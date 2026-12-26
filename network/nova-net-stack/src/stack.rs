@@ -2,7 +2,7 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::mem;
-use core::net::{Ipv4Addr, SocketAddrV4};
+use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use core::time::Duration;
 
 use nova_ethernet::Address;
@@ -11,7 +11,9 @@ use smoltcp::iface::{PollIngressSingleResult, PollResult};
 use smoltcp::socket::tcp::{self, CongestionControl, State};
 use smoltcp::socket::{dhcpv4, dns, udp};
 use smoltcp::time::Instant;
-use smoltcp::wire::{DnsQueryType, EthernetAddress, IpAddress, IpCidr, IpEndpoint, Ipv4Cidr};
+use smoltcp::wire::{
+    DnsQueryType, EthernetAddress, IpAddress, IpCidr, IpEndpoint, Ipv4Cidr, Ipv6Cidr,
+};
 
 use crate::Link;
 use crate::link::{Adapter, Buffers};
@@ -41,11 +43,15 @@ const BACKLOG: usize = 4;
 const MAX_SOCKETS: usize = 128;
 /// Nomi in corso di traduzione.
 const MAX_QUERIES: usize = 16;
+/// Ogni nome ha indirizzi di due tipi, chiesti insieme. Arrivati i primi, gli altri si attendono solo fino
+/// a questo tempo dall'inizio: alcuni traduttori non rispondono mai. È poco meno di un secondo, quando
+/// le domande senza risposta si ripetono.
+const OTHER_ANSWER: Duration = Duration::from_millis(900);
 /// Elementi sempre presenti: DHCP e DNS.
 #[cfg(test)]
 const FIXED: usize = 2;
 
-/// Indirizzo assegnato dalla rete.
+/// Indirizzo IPv4 assegnato dalla rete.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Configuration {
     pub address: Ipv4Addr,
@@ -58,7 +64,7 @@ pub struct Configuration {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// La rete non ha ancora assegnato un indirizzo.
+    /// La rete non ha ancora assegnato un indirizzo dello stesso tipo, IPv4 o IPv6.
     NoAddress,
     /// Indirizzo o porta non utilizzabili.
     Address,
@@ -83,19 +89,28 @@ pub struct Connection(SocketHandle);
 /// Porta TCP in ascolto. Va restituita con [`Stack::stop`].
 #[derive(Debug)]
 pub struct Listener {
-    port: u16,
+    local: SocketAddr,
     waiting: Vec<SocketHandle>,
 }
 
 /// Porta UDP. Va restituita con [`Stack::unbind`].
 #[derive(Debug)]
-pub struct Port(SocketHandle);
+pub struct Port {
+    handle: SocketHandle,
+    local: IpAddr,
+}
 
 /// Nome in corso di traduzione. Va restituito con [`Stack::answer`] o [`Stack::cancel`].
-pub struct Query(dns::QueryHandle);
+pub struct Query {
+    /// Domande in corso: prima gli indirizzi IPv4, poi quelli IPv6.
+    pending: [Option<dns::QueryHandle>; 2],
+    found: [Vec<IpAddr>; 2],
+    start: Duration,
+}
 
 pub struct Stack {
-    interface: Interface,
+    /// Occupa alcuni KiB, che passando da una funzione all'altra peserebbero sullo stack.
+    interface: Box<Interface>,
     sockets: SocketSet<'static>,
     dhcp: SocketHandle,
     dns: SocketHandle,
@@ -118,22 +133,40 @@ fn instant(now: Duration) -> Instant {
 }
 
 impl Stack {
-    /// `seed` sono byte casuali, diversi a ogni avvio. Chi li conosce può prevedere i numeri che
-    /// proteggono connessioni e traduzioni dei nomi.
+    /// `seed` e `identifier` sono byte casuali, diversi a ogni avvio. Chi conosce il primo può prevedere i
+    /// numeri che proteggono connessioni e traduzioni dei nomi. Il secondo è pubblico: diventa parte degli
+    /// indirizzi IPv6.
     ///
     /// # Panics
     ///
     /// Se l'indirizzo non è quello di una sola scheda.
-    pub fn new(address: Address, seed: [u8; 32], now: Duration, link: &mut impl Link) -> Self {
+    pub fn new(
+        address: Address,
+        seed: [u8; 32],
+        identifier: [u8; 8],
+        now: Duration,
+        link: &mut impl Link,
+    ) -> Self {
         assert!(address.is_unicast(), "indirizzo della scheda non valido");
         let mut config = Config::new(EthernetAddress(address.0).into());
         config.random_seed = seed;
+        // Una parte dell'indirizzo IPv6 la sceglie il computer. Se fosse quella della scheda, come in
+        // passato, permetterebbe di riconoscerlo su ogni rete.
+        config.slaac = true;
+        config.slaac_identifier = Some(identifier);
         let mut buffers = Box::new(Buffers::EMPTY);
         let mut adapter = Adapter {
             link,
             buffers: &mut buffers,
         };
-        let interface = Interface::new(config, &mut adapter, instant(now));
+        let mut interface = Box::new(Interface::new(config, &mut adapter, instant(now)));
+        // Serve a parlare con i router, e resta per sempre.
+        let mut local = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        local[8..].copy_from_slice(&identifier);
+        interface.update_ip_addrs(|addresses| {
+            // L'elenco è vuoto.
+            let _ = addresses.push(IpCidr::Ipv6(Ipv6Cidr::new(local.into(), 64)));
+        });
         let mut sockets = SocketSet::new(Vec::new());
         let dhcp = sockets.add(dhcpv4::Socket::new());
         let dns = sockets.add(dns::Socket::new(&[], Vec::new()));
@@ -254,6 +287,28 @@ impl Stack {
         end.chain(delay.map(Duration::from)).min()
     }
 
+    /// Indirizzi IPv6 con cui raggiungere altre reti. Li compongono i router, che ne indicano una parte, e il
+    /// computer.
+    pub fn addresses_v6(&self) -> impl Iterator<Item = Ipv6Addr> {
+        let addresses = self.interface.ip_addrs().iter();
+        addresses.filter_map(|address| match address {
+            IpCidr::Ipv6(address) => {
+                Some(address.address()).filter(|address| !address.is_unicast_link_local())
+            }
+            IpCidr::Ipv4(_) => None,
+        })
+    }
+
+    /// Vero se si può comunicare con indirizzi di quel tipo.
+    #[must_use]
+    pub fn can_reach(&self, remote: IpAddr) -> bool {
+        match remote {
+            IpAddr::V4(_) => self.configuration.is_some(),
+            IpAddr::V6(_) => self.addresses_v6().next().is_some(),
+        }
+    }
+
+    /// Configurazione IPv4.
     #[must_use]
     pub fn configuration(&self) -> Option<&Configuration> {
         self.configuration.as_ref()
@@ -273,7 +328,7 @@ impl Stack {
             Some(dhcpv4::Event::Deconfigured) => None,
             Some(dhcpv4::Event::Configured(config)) => {
                 let servers = config.dns_servers.iter().copied();
-                let mut servers = servers.filter(|server| is_computer(*server));
+                let mut servers = servers.filter(|server| is_computer((*server).into()));
                 let network = config.address;
                 Some(Configuration {
                     address: network.address(),
@@ -300,17 +355,17 @@ impl Stack {
             .get_mut::<dns::Socket<'_>>(self.dns)
             .update_servers(&servers);
         self.interface.update_ip_addrs(|addresses| {
-            addresses.clear();
+            addresses.retain(|address| matches!(address, IpCidr::Ipv6(_)));
             if let Some(new) = configuration {
                 let address = Ipv4Cidr::new(new.address, new.prefix);
-                // L'elenco è appena stato svuotato.
+                // Gli indirizzi IPv6 sono al massimo tre.
                 let _ = addresses.push(IpCidr::Ipv4(address));
             }
         });
         let routes = self.interface.routes_mut();
         routes.remove_default_ipv4_route();
         if let Some(router) = configuration.and_then(|new| new.router) {
-            // Anche qui c'è posto.
+            // Il posto manca solo se nella rete ci sono otto router IPv6.
             let _ = routes.add_default_ipv4_route(router);
         }
     }
@@ -362,67 +417,96 @@ impl Stack {
 
     /// Inizia a tradurre un nome in indirizzi. L'esito si chiede con [`Self::answer`].
     pub fn resolve(&mut self, name: &str) -> Result<Query, Refusal> {
-        self.configuration.ok_or(Refusal::NoAddress)?;
+        if self.configuration.is_none() && self.addresses_v6().next().is_none() {
+            return Err(Refusal::NoAddress);
+        }
         if self.queries >= MAX_QUERIES {
             return Err(Refusal::Full);
         }
+        let has_v6 = self.addresses_v6().next().is_some();
         let socket = self.sockets.get_mut::<dns::Socket<'_>>(self.dns);
+        let context = self.interface.context();
         // Con uno spazio che cresce quando serve l'unico errore possibile riguarda il nome.
-        let query = socket
-            .start_query(self.interface.context(), name, DnsQueryType::A)
-            .map_err(|_| Refusal::Length)?;
+        let mut ask = |kind| {
+            let query = socket.start_query(context, name, kind);
+            query.map_err(|_| Refusal::Length)
+        };
+        let first = ask(DnsQueryType::A)?;
+        let second = has_v6.then(|| ask(DnsQueryType::Aaaa)).transpose()?;
         self.queries += 1;
-        Ok(Query(query))
+        Ok(Query {
+            pending: [Some(first), second],
+            found: [Vec::new(), Vec::new()],
+            start: self.now,
+        })
     }
 
     /// Esito di una traduzione, che termina la richiesta. Restituisce la richiesta stessa se bisogna
-    /// ancora attendere. Gli indirizzi sono almeno uno.
-    pub fn answer(&mut self, query: Query) -> Result<Result<Vec<Ipv4Addr>, Refusal>, Query> {
+    /// ancora attendere. Gli indirizzi sono almeno uno, prima quelli del tipo più adatto a questa rete.
+    pub fn answer(&mut self, mut query: Query) -> Result<Result<Vec<IpAddr>, Refusal>, Query> {
         let socket = self.sockets.get_mut::<dns::Socket<'_>>(self.dns);
-        let answer = match socket.get_query_result(query.0) {
-            Err(dns::GetQueryResultError::Pending) => return Err(query),
-            Err(dns::GetQueryResultError::Failed) => Err(Refusal::NotFound),
-            Ok(addresses) => {
-                let addresses = addresses.into_iter().map(|address| {
-                    let IpAddress::Ipv4(address) = address;
-                    address
-                });
-                Ok(addresses.collect())
+        let is_late = self.now.saturating_sub(query.start) >= OTHER_ANSWER;
+        for (pending, found) in query.pending.iter_mut().zip(&mut query.found) {
+            let Some(handle) = *pending else {
+                continue;
+            };
+            match socket.get_query_result(handle) {
+                Err(dns::GetQueryResultError::Pending) => continue,
+                Err(dns::GetQueryResultError::Failed) => {}
+                Ok(addresses) => found.extend(addresses.into_iter().map(IpAddr::from)),
             }
+            *pending = None;
+        }
+        let is_found = query.found.iter().any(|found| !found.is_empty());
+        if query.pending.iter().any(Option::is_some) && !(is_found && is_late) {
+            return Err(query);
+        }
+        let [first, second] = mem::take(&mut query.found);
+        self.cancel(query);
+        if !is_found {
+            return Ok(Err(Refusal::NotFound));
+        }
+        // Con IPv6 non si scoprono ancora i percorsi che accettano solo pacchetti più piccoli: se c'è, è
+        // preferibile IPv4.
+        let all = if self.configuration.is_some() {
+            [first, second]
+        } else {
+            [second, first]
         };
-        self.queries -= 1;
-        Ok(answer)
+        Ok(Ok(all.concat()))
     }
 
     pub fn cancel(&mut self, query: Query) {
-        self.sockets
-            .get_mut::<dns::Socket<'_>>(self.dns)
-            .cancel_query(query.0);
+        let socket = self.sockets.get_mut::<dns::Socket<'_>>(self.dns);
+        for handle in query.pending.into_iter().flatten() {
+            socket.cancel_query(handle);
+        }
         self.queries -= 1;
     }
 
     /// Inizia una connessione. È pronta quando [`Self::state`] vale [`State::Established`].
-    pub fn connect(&mut self, remote: SocketAddrV4) -> Result<Connection, Refusal> {
-        let source = self.configuration.ok_or(Refusal::NoAddress)?.address;
-        if !is_computer(*remote.ip()) || remote.port() == 0 {
+    pub fn connect(&mut self, remote: SocketAddr) -> Result<Connection, Refusal> {
+        if !is_computer(remote.ip()) || remote.port() == 0 {
             return Err(Refusal::Address);
+        }
+        if !self.can_reach(remote.ip()) {
+            return Err(Refusal::NoAddress);
         }
         self.check_room(1)?;
         let port = self.choose_port(Self::is_tcp_port_used)?;
         let mut socket = new_tcp();
-        let local = IpEndpoint::new(IpAddress::Ipv4(source), port);
         socket
-            .connect(self.interface.context(), endpoint(remote), local)
+            .connect(self.interface.context(), IpEndpoint::from(remote), port)
             .map_err(|_| Refusal::Address)?;
         Ok(Connection(self.sockets.add(socket)))
     }
 
-    /// Accetta connessioni alla porta indicata; con zero la sceglie il sistema.
-    pub fn listen(&mut self, port: u16) -> Result<Listener, Refusal> {
-        let port = if port == 0 {
-            self.choose_port(Self::is_tcp_port_used)?
-        } else {
-            port
+    /// Accetta connessioni alla porta indicata; con zero la sceglie il sistema. L'indirizzo dice soltanto da
+    /// chi: `::` da tutti, gli altri da chi usa lo stesso tipo di indirizzi.
+    pub fn listen(&mut self, local: SocketAddr) -> Result<Listener, Refusal> {
+        let port = match local.port() {
+            0 => self.choose_port(Self::is_tcp_port_used)?,
+            port => port,
         };
         // Le connessioni precedenti, che possono restare per un po', non impediscono di ripartire.
         if self.listening.contains(&port) {
@@ -431,7 +515,8 @@ impl Stack {
         self.check_room(BACKLOG)?;
         self.listening.push(port);
         let waiting = (0..BACKLOG).map(|_| self.add_listening(port)).collect();
-        Ok(Listener { port, waiting })
+        let local = SocketAddr::new(local.ip(), port);
+        Ok(Listener { local, waiting })
     }
 
     fn add_listening(&mut self, port: u16) -> SocketHandle {
@@ -444,37 +529,40 @@ impl Stack {
     /// Numero di una porta in ascolto.
     #[must_use]
     pub fn listening_number(&self, listener: &Listener) -> u16 {
-        listener.port
+        listener.local.port()
     }
 
     /// Restituisce una connessione arrivata alla porta e il suo mittente, se c'è.
-    pub fn accept(&mut self, listener: &mut Listener) -> Option<(Connection, SocketAddrV4)> {
+    pub fn accept(&mut self, listener: &mut Listener) -> Option<(Connection, SocketAddr)> {
         for index in 0..listener.waiting.len() {
             let handle = listener.waiting[index];
             let socket = self.sockets.get::<tcp::Socket<'_>>(handle);
             // Una connessione abbandonata prima di essere accettata lascia il posto a un'altra.
             if !socket.is_open() {
                 self.sockets.remove(handle);
-                listener.waiting[index] = self.add_listening(listener.port);
+                listener.waiting[index] = self.add_listening(listener.local.port());
                 continue;
             }
             if matches!(socket.state(), State::Listen | State::SynReceived) {
                 continue;
             }
-            let Some(remote) = socket.remote_endpoint().and_then(address) else {
+            let Some(remote) = socket.remote_endpoint().map(SocketAddr::from) else {
                 continue;
             };
             // Senza posto per un'altra attesa la connessione rimane qui.
             self.check_room(1).ok()?;
-            listener.waiting[index] = self.add_listening(listener.port);
-            return Some((Connection(handle), remote));
+            listener.waiting[index] = self.add_listening(listener.local.port());
+            if is_accepted(listener.local.ip(), remote.ip()) {
+                return Some((Connection(handle), remote));
+            }
+            self.abort(Connection(handle));
         }
         None
     }
 
     /// Smette di ascoltare e interrompe le connessioni non ancora accettate.
     pub fn stop(&mut self, listener: Listener) {
-        self.listening.retain(|port| *port != listener.port);
+        self.listening.retain(|port| *port != listener.local.port());
         for handle in listener.waiting {
             self.abort(Connection(handle));
         }
@@ -487,11 +575,11 @@ impl Stack {
 
     /// Indirizzo locale e remoto, finché la connessione esiste.
     #[must_use]
-    pub fn addresses(&self, connection: &Connection) -> Option<[SocketAddrV4; 2]> {
+    pub fn addresses(&self, connection: &Connection) -> Option<[SocketAddr; 2]> {
         let socket = self.sockets.get::<tcp::Socket<'_>>(connection.0);
-        let local = socket.local_endpoint().and_then(address)?;
-        let remote = socket.remote_endpoint().and_then(address)?;
-        Some([local, remote])
+        let local = socket.local_endpoint()?;
+        let remote = socket.remote_endpoint()?;
+        Some([local.into(), remote.into()])
     }
 
     /// Accoda dati da inviare e ne restituisce la quantità accettata, zero se non c'è posto.
@@ -551,15 +639,14 @@ impl Stack {
         self.closing.push((connection.0, self.now + CLOSING));
     }
 
-    /// Apre una porta UDP; con zero la sceglie il sistema.
-    pub fn bind(&mut self, port: u16) -> Result<Port, Refusal> {
+    /// Apre una porta UDP; con zero la sceglie il sistema. L'indirizzo ha lo stesso significato che in
+    /// [`Self::listen`].
+    pub fn bind(&mut self, local: SocketAddr) -> Result<Port, Refusal> {
         self.check_room(1)?;
-        let port = if port == 0 {
-            self.choose_port(Self::is_udp_port_used)?
-        } else if self.is_udp_port_used(port) {
-            return Err(Refusal::InUse);
-        } else {
-            port
+        let port = match local.port() {
+            0 => self.choose_port(Self::is_udp_port_used)?,
+            port if self.is_udp_port_used(port) => return Err(Refusal::InUse),
+            port => port,
         };
         let buffer = || {
             let messages = vec![udp::PacketMetadata::EMPTY; UDP_MESSAGES];
@@ -567,13 +654,19 @@ impl Stack {
         };
         let mut socket = udp::Socket::new(buffer(), buffer());
         socket.bind(port).map_err(|_| Refusal::Address)?;
-        Ok(Port(self.sockets.add(socket)))
+        Ok(Port {
+            handle: self.sockets.add(socket),
+            local: local.ip(),
+        })
     }
 
     /// Numero di una porta UDP.
     #[must_use]
     pub fn number(&self, port: &Port) -> u16 {
-        self.sockets.get::<udp::Socket<'_>>(port.0).endpoint().port
+        self.sockets
+            .get::<udp::Socket<'_>>(port.handle)
+            .endpoint()
+            .port
     }
 
     /// Accoda un messaggio. Restituisce `false` se non c'è posto. Si perde se il destinatario, o il router
@@ -582,57 +675,69 @@ impl Stack {
         &mut self,
         port: &Port,
         data: &[u8],
-        remote: SocketAddrV4,
+        remote: SocketAddr,
     ) -> Result<bool, Refusal> {
-        self.configuration.ok_or(Refusal::NoAddress)?;
-        if !is_destination(*remote.ip()) || remote.port() == 0 {
+        if !is_destination(remote.ip()) || remote.port() == 0 {
             return Err(Refusal::Address);
         }
-        if data.len() > Self::MAX_MESSAGE {
+        if !self.can_reach(remote.ip()) {
+            return Err(Refusal::NoAddress);
+        }
+        if data.len() > max_message(remote.ip()) {
             return Err(Refusal::Length);
         }
-        let socket = self.sockets.get_mut::<udp::Socket<'_>>(port.0);
-        match socket.send_slice(data, endpoint(remote)) {
+        let socket = self.sockets.get_mut::<udp::Socket<'_>>(port.handle);
+        match socket.send_slice(data, IpEndpoint::from(remote)) {
             Ok(()) => Ok(true),
             Err(udp::SendError::BufferFull) => Ok(false),
             Err(udp::SendError::Unaddressable) => Err(Refusal::Address),
         }
     }
 
-    /// Byte di un messaggio UDP: ciò che entra in un pacchetto senza dividerlo.
-    pub const MAX_MESSAGE: usize = nova_ethernet::MAX_PAYLOAD - 20 - 8;
-
     /// Copia il prossimo messaggio ricevuto. Restituisce lunghezza e mittente. Ciò che non entra in
     /// `target` va perso.
-    pub fn receive_from(
-        &mut self,
-        port: &Port,
-        target: &mut [u8],
-    ) -> Option<(usize, SocketAddrV4)> {
-        let socket = self.sockets.get_mut::<udp::Socket<'_>>(port.0);
-        let (data, metadata) = socket.recv().ok()?;
-        let length = data.len().min(target.len());
-        target[..length].copy_from_slice(&data[..length]);
-        Some((length, address(metadata.endpoint)?))
+    pub fn receive_from(&mut self, port: &Port, target: &mut [u8]) -> Option<(usize, SocketAddr)> {
+        let socket = self.sockets.get_mut::<udp::Socket<'_>>(port.handle);
+        loop {
+            let (data, metadata) = socket.recv().ok()?;
+            let sender = SocketAddr::from(metadata.endpoint);
+            if is_accepted(port.local, sender.ip()) {
+                let length = data.len().min(target.len());
+                target[..length].copy_from_slice(&data[..length]);
+                return Some((length, sender));
+            }
+        }
     }
 
     /// Vero se restano messaggi da inviare.
     #[must_use]
     pub fn has_unsent(&mut self, port: &Port) -> bool {
-        let socket = self.sockets.get_mut::<udp::Socket<'_>>(port.0);
+        let socket = self.sockets.get_mut::<udp::Socket<'_>>(port.handle);
         socket.next_destination().is_some()
     }
 
     /// Chiude una porta UDP. I messaggi non ancora inviati si perdono.
     pub fn unbind(&mut self, port: Port) {
-        self.stuck.retain(|(handle, ..)| *handle != port.0);
-        self.sockets.remove(port.0);
+        self.stuck.retain(|(handle, ..)| *handle != port.handle);
+        self.sockets.remove(port.handle);
     }
 }
 
+/// Byte di un messaggio UDP: ciò che entra in un pacchetto senza dividerlo.
+#[must_use]
+pub fn max_message(remote: IpAddr) -> usize {
+    let header = if remote.is_ipv4() { 20 } else { 40 };
+    nova_ethernet::MAX_PAYLOAD - header - 8
+}
+
+/// Vero se chi ha indicato l'indirizzo locale `local` vuole comunicare anche con `remote`.
+fn is_accepted(local: IpAddr, remote: IpAddr) -> bool {
+    local == Ipv6Addr::UNSPECIFIED || local.is_ipv4() == remote.is_ipv4()
+}
+
 /// Vero se l'indirizzo può appartenere a un solo computer.
-fn is_computer(address: Ipv4Addr) -> bool {
-    is_destination(address) && !address.is_broadcast()
+fn is_computer(address: IpAddr) -> bool {
+    is_destination(address) && address != Ipv4Addr::BROADCAST
 }
 
 /// Vero se l'indirizzo può appartenere a un computer di quella rete.
@@ -642,14 +747,24 @@ fn is_host(address: Ipv4Addr, network: Ipv4Cidr) -> bool {
         && (Some(address) == network.broadcast() || address == network.network().address());
     network.prefix_len() > 0
         && network.contains_addr(&address)
-        && is_computer(address)
+        && is_computer(address.into())
         && !is_reserved
 }
 
-/// Vero se l'indirizzo può indicare un computer o, per UDP, tutti quelli della rete locale.
-fn is_destination(address: Ipv4Addr) -> bool {
+/// Vero se l'indirizzo può indicare un computer o, per UDP con IPv4, tutti quelli della rete locale.
+fn is_destination(address: IpAddr) -> bool {
     // Un pacchetto diretto a questo computer non deve uscire sulla rete.
-    !address.is_unspecified() && !address.is_multicast() && !address.is_loopback()
+    if address.is_unspecified() || address.is_multicast() || address.is_loopback() {
+        return false;
+    }
+    match address {
+        IpAddr::V4(_) => true,
+        // Gli indirizzi che valgono solo sul cavo richiedono di indicare la scheda. Un indirizzo IPv4 scritto
+        // come IPv6 non deve uscire sulla rete.
+        IpAddr::V6(address) => {
+            !address.is_unicast_link_local() && address.to_ipv4_mapped().is_none()
+        }
+    }
 }
 
 fn new_tcp() -> tcp::Socket<'static> {
@@ -658,17 +773,4 @@ fn new_tcp() -> tcp::Socket<'static> {
     socket.set_congestion_control(CongestionControl::Reno);
     socket.set_timeout(Some(SILENCE));
     socket
-}
-
-fn endpoint(address: SocketAddrV4) -> IpEndpoint {
-    IpEndpoint::new(IpAddress::Ipv4(*address.ip()), address.port())
-}
-
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "con IPv6 non tutti gli indirizzi saranno validi"
-)]
-fn address(endpoint: IpEndpoint) -> Option<SocketAddrV4> {
-    let IpAddress::Ipv4(address) = endpoint.addr;
-    Some(SocketAddrV4::new(address, endpoint.port))
 }

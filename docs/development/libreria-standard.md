@@ -36,7 +36,7 @@ Queste aggiunte alle funzioni di `std` sono provvisorie. I programmi ordinari no
 `std::net` funziona se chi avvia il programma gli ha consegnato il canale `rete`, cioè, per un'applicazione, se ne ha il [permesso](../services/permessi.md). Altrimenti l'errore è `PermissionDenied`. I motivi delle scelte sono nella [decisione 0037](../decisions/0037-rete-nella-libreria-standard.md).
 
 - Più thread possono usare la stessa connessione, anche con `try_clone`.
-- `TcpListener` richiede anche il permesso `connessioni-in-ingresso`; altrimenti `bind` dà `PermissionDenied`. Accetta `0.0.0.0` o l'indirizzo del computer.
+- `TcpListener` richiede anche il permesso `connessioni-in-ingresso`; altrimenti `bind` dà `PermissionDenied`. Accetta `0.0.0.0`, `::` o un indirizzo del computer. Con `::` riceve sia IPv4 sia IPv6, e gli indirizzi IPv4 restano tali.
 - `UdpSocket` senza quel permesso può usare solo la porta 0, scelta dal sistema, e riceve messaggi solo da indirizzi a cui ha scritto. `connect` rende noto anche l'indirizzo locale.
 - `connect` rinuncia dopo 50 secondi. Se il computer non ha ancora un indirizzo l'errore è `NetworkUnreachable`.
 - Un'attesa scaduta dà `TimedOut`.
@@ -58,7 +58,7 @@ Queste aggiunte alle funzioni di `std` sono provvisorie. I programmi ordinari no
 | Thread, `Mutex`, `Condvar`, `RwLock`, canali, `thread_local!` | Completi, tranne i limiti qui sotto |
 | File e cartelle | Lettura, scrittura, posizione, lunghezza, elenchi, creazione, eliminazione, spostamento, salvataggio su disco |
 | Processi | Avvio, argomenti, variabili, flussi, attesa, arresto, codice di uscita |
-| Rete | Connessioni TCP in uscita e in ingresso: attese massime, operazioni senza attesa, `peek`, `shutdown`, `nodelay`; nomi, solo con indirizzi IPv4 |
+| Rete | Connessioni TCP in uscita e in ingresso: attese massime, operazioni senza attesa, `peek`, `shutdown`, `nodelay`; messaggi UDP; nomi; IPv4 e IPv6 |
 | Tempo | Orologio, attese e data, precisa al secondo |
 | Panic | Il messaggio va tra gli errori del programma o, se mancano, nel registro del kernel; il programma termina |
 
@@ -68,7 +68,7 @@ Dove è previsto un errore, il tipo è `Unsupported`.
 
 | Funzione | Che cosa accade | Quando |
 |---|---|---|
-| Rete: IPv6, `localhost`, multicast | Errore, di tipo diverso per IPv6 e `localhost` | Fase 10 |
+| Rete: `localhost`, multicast, indirizzi `fe80::` | Errore | Fase 10 |
 | Rete: `linger`, `keepalive`, `ttl` | Errore | Da definire |
 | Terminale | `is_terminal` risponde sempre no | Con il terminale |
 | `available_parallelism` | Errore; molti programmi usano allora un solo thread | Da definire |

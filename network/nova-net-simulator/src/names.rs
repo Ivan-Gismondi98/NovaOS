@@ -1,8 +1,10 @@
 //! Traduzione dei nomi, nel formato della RFC 1035. Ogni altro nome indica il router.
 
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, Ipv6Addr};
 
-/// Nome con più indirizzi, [`ADDRESSES`].
+use crate::ROUTER_V6;
+
+/// Nome con più indirizzi, [`ADDRESSES`] e [`ADDRESSES_V6`].
 pub const MANY: &str = "molti.prova";
 /// Nome che ne indica un altro, quello del router.
 pub const ALIAS: &str = "alias.prova";
@@ -10,10 +12,19 @@ pub const ALIAS: &str = "alias.prova";
 pub const MISSING: &str = "nessuno.prova";
 /// Nome a cui il router non risponde.
 pub const SILENT: &str = "muto.prova";
+/// Nome del router, con il solo indirizzo IPv6.
+pub const ONLY_V6: &str = "sei.prova";
+/// Nome del router. Alla domanda sull'indirizzo IPv6 non risponde nessuno.
+pub const SILENT_V6: &str = "quattro.prova";
 pub const ADDRESSES: [Ipv4Addr; 3] = [
     Ipv4Addr::new(192, 0, 2, 1),
     Ipv4Addr::new(192, 0, 2, 2),
     Ipv4Addr::new(192, 0, 2, 3),
+];
+
+pub const ADDRESSES_V6: [Ipv6Addr; 2] = [
+    Ipv6Addr::new(0x2001, 0xdb8, 0, 2, 0, 0, 0, 1),
+    Ipv6Addr::new(0x2001, 0xdb8, 0, 2, 0, 0, 0, 2),
 ];
 
 const HEADER: usize = 12;
@@ -21,6 +32,7 @@ const HEADER: usize = 12;
 const QUESTION_NAME: [u8; 2] = [0xc0, HEADER as u8];
 const A: u16 = 1;
 const CNAME: u16 = 5;
+const AAAA: u16 = 28;
 
 /// Risposta a una domanda. `None` se non bisogna rispondere.
 pub(crate) fn answer(question: &[u8], router: Ipv4Addr) -> Option<Vec<u8>> {
@@ -42,7 +54,8 @@ pub(crate) fn answer(question: &[u8], router: Ipv4Addr) -> Option<Vec<u8>> {
     let end = question.len() - rest.len() + 4;
     let question = question.get(..end)?;
     let name = name.to_lowercase();
-    if name == SILENT {
+    let kind = u16::from_be_bytes([rest[0], rest[1]]);
+    if name == SILENT || name == SILENT_V6 && kind == AAAA {
         return None;
     }
 
@@ -57,19 +70,27 @@ pub(crate) fn answer(question: &[u8], router: Ipv4Addr) -> Option<Vec<u8>> {
         records.extend_from_slice(&(data.len() as u16).to_be_bytes());
         records.extend_from_slice(data);
     };
+    let (many, own): (Vec<Vec<u8>>, Vec<u8>) = if kind == AAAA {
+        let many = ADDRESSES_V6.map(|address| address.octets().to_vec());
+        (many.into(), ROUTER_V6.octets().into())
+    } else {
+        let many = ADDRESSES.map(|address| address.octets().to_vec());
+        (many.into(), router.octets().into())
+    };
     match &*name {
         MISSING => {}
+        ONLY_V6 if kind == A => {}
         MANY => {
-            for address in ADDRESSES {
-                add(&QUESTION_NAME, A, &address.octets());
+            for address in many {
+                add(&QUESTION_NAME, kind, &address);
             }
         }
         ALIAS => {
             let other = b"\x06router\x05prova\0";
             add(&QUESTION_NAME, CNAME, other);
-            add(other, A, &router.octets());
+            add(other, kind, &own);
         }
-        _ => add(&QUESTION_NAME, A, &router.octets()),
+        _ => add(&QUESTION_NAME, kind, &own),
     }
     let mut answer = question.to_vec();
     // Risposta, con ricerca completa; 3 indica un nome che non esiste.

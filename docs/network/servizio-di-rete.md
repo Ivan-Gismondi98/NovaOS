@@ -29,6 +29,7 @@ Chi scrive segnala solo se la fila era vuota, chi legge solo se era piena, o sen
 
 - **Ciò che un programma scrive nella memoria condivisa non è affidabile.** Un valore impossibile chiude la sua connessione o porta, e nient'altro.
 - Al massimo 8 connessioni e porte UDP per programma e 16 in tutto; 4 nomi alla volta e 4 porte in ascolto per programma, 8 in tutto. Raggiunto il limite, chi si collega attende o viene rifiutato.
+- Le porte UDP lasciate dal programma fanno subito posto a quelle nuove, anche a costo di perdere gli ultimi messaggi.
 - Una connessione lasciata dal programma invia i dati rimasti e poi si chiude, entro 60 secondi. Lo stesso accade quando il programma termina.
 - Una connessione o una porta si chiude insieme al `Network` che l'ha aperta.
 - Un messaggio UDP che non può partire si perde, senza errori. Se il destinatario è nella rete locale e non si trova, gli altri messaggi della stessa porta attendono fino a due secondi.
@@ -49,7 +50,7 @@ Scenario `permessi`: la stessa applicazione usa la rete, con la libreria standar
 
 ## Limiti
 
-- Mancano IPv6 e i messaggi UDP a gruppi di computer (multicast).
+- Mancano i messaggi UDP a gruppi di computer (multicast) e gli indirizzi IPv6 validi solo sul cavo (`fe80::`).
 - Il permesso vale per qualsiasi indirizzo: mancano un firewall e regole più precise.
 - Se il servizio si interrompe, le applicazioni già avviate devono ripartire per usare di nuovo la rete.
 - Un programma non può collegarsi a un altro dello stesso computer (`localhost`).

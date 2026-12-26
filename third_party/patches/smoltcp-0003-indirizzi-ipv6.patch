@@ -1,0 +1,142 @@
+diff -ru a/src/iface/interface/ipv6.rs b/src/iface/interface/ipv6.rs
+--- a/src/iface/interface/ipv6.rs	2026-12-26 08:42:57.115626112 +0000
++++ b/src/iface/interface/ipv6.rs	2026-12-26 08:53:04.312276256 +0000
+@@ -169,6 +169,20 @@
+         })
+     }
+ 
++    /// Address configured with SLAAC for the given prefix.
++    #[cfg(feature = "proto-ipv6-slaac")]
++    fn slaac_address(&self, prefix: &Ipv6Cidr) -> Option<Ipv6Cidr> {
++        let Some(identifier) = self.slaac_identifier else {
++            return Ipv6Cidr::from_link_prefix(prefix, self.hardware_addr);
++        };
++        if prefix.prefix_len() != 64 {
++            return None;
++        }
++        let mut octets = prefix.address().octets();
++        octets[8..].copy_from_slice(&identifier);
++        Some(Ipv6Cidr::new(octets.into(), 64))
++    }
++
+     /// Get the first link-local IPv6 address of the interface, if present.
+     fn link_local_ipv6_address(&self) -> Option<Ipv6Address> {
+         self.ip_addrs.iter().find_map(|addr| match *addr {
+@@ -622,7 +636,7 @@
+             .iter()
+             .filter_map(|(prefix, prefixinfo)| {
+                 if prefixinfo.is_valid(timestamp) {
+-                    Ipv6Cidr::from_link_prefix(prefix, self.inner.hardware_addr())
++                    self.inner.slaac_address(prefix)
+                 } else {
+                     None
+                 }
+@@ -635,7 +649,7 @@
+             .iter()
+             .filter_map(|(prefix, prefixinfo)| {
+                 if !prefixinfo.is_valid(timestamp) {
+-                    Ipv6Cidr::from_link_prefix(prefix, self.inner.hardware_addr())
++                    self.inner.slaac_address(prefix)
+                 } else {
+                     None
+                 }
+diff -ru a/src/iface/interface/mod.rs b/src/iface/interface/mod.rs
+--- a/src/iface/interface/mod.rs	2026-12-26 08:42:57.115697366 +0000
++++ b/src/iface/interface/mod.rs	2026-12-26 08:53:04.312401354 +0000
+@@ -149,6 +149,8 @@
+     #[cfg(feature = "proto-ipv6-slaac")]
+     slaac_enabled: bool,
+     #[cfg(feature = "proto-ipv6-slaac")]
++    slaac_identifier: Option<[u8; 8]>,
++    #[cfg(feature = "proto-ipv6-slaac")]
+     slaac: Slaac,
+     #[cfg(feature = "proto-ipv6-slaac")]
+     slaac_updated: Instant,
+@@ -183,6 +185,11 @@
+     /// Enable stateless address autoconfiguration on the interface.
+     #[cfg(feature = "proto-ipv6")]
+     pub slaac: bool,
++
++    /// Lower half of the addresses configured with SLAAC. If absent, it is derived from the
++    /// hardware address, which lets others recognize this device on every network.
++    #[cfg(feature = "proto-ipv6")]
++    pub slaac_identifier: Option<[u8; 8]>,
+ }
+ 
+ impl Config {
+@@ -194,6 +201,8 @@
+             pan_id: None,
+             #[cfg(feature = "proto-ipv6")]
+             slaac: false,
++            #[cfg(feature = "proto-ipv6")]
++            slaac_identifier: None,
+         }
+     }
+ }
+@@ -293,6 +302,8 @@
+                 #[cfg(feature = "proto-ipv6-slaac")]
+                 slaac_enabled: config.slaac,
+                 #[cfg(feature = "proto-ipv6-slaac")]
++                slaac_identifier: config.slaac_identifier,
++                #[cfg(feature = "proto-ipv6-slaac")]
+                 slaac: Slaac::new(),
+                 #[cfg(feature = "proto-ipv6-slaac")]
+                 slaac_updated: Instant::from_millis(0),
+@@ -618,7 +629,9 @@
+ 
+         #[cfg(feature = "proto-ipv6-slaac")]
+         if self.inner.slaac_enabled {
+-            res = res.min(self.inner.slaac.poll_at(timestamp));
++            // `None` is less than any `Some`: comparing them would lose the other deadline.
++            let slaac = self.inner.slaac.poll_at(timestamp);
++            res = res.into_iter().chain(slaac).min();
+         }
+ 
+         res
+diff -ru a/src/iface/slaac.rs b/src/iface/slaac.rs
+--- a/src/iface/slaac.rs	2026-12-26 08:42:57.115216170 +0000
++++ b/src/iface/slaac.rs	2026-12-26 08:53:04.311979286 +0000
+@@ -125,7 +125,9 @@
+     }
+ 
+     fn add_prefix(&mut self, cidr: &Ipv6Cidr, prefix: &NdiscPrefixInformation, now: Instant) {
+-        if cidr.address().is_link_local() {
++        // The interface panics if one of its addresses is not unicast.
++        let address = cidr.address();
++        if address.is_link_local() || address.is_loopback() || !address.x_is_unicast() {
+             return;
+         }
+         let prefix_info = PrefixInfo::from_prefix(prefix, now);
+@@ -171,6 +173,10 @@
+             return;
+         }
+ 
++        // Addresses are made of two halves. Besides, `Ipv6Cidr::new` panics with more than 128 bits.
++        if prefix.prefix_len != 64 {
++            return;
++        }
+         let cidr = Ipv6Cidr::new(prefix.prefix, prefix.prefix_len);
+ 
+         if prefix.valid_lifetime > Duration::ZERO {
+@@ -274,8 +280,11 @@
+     /// Get the next time the SLAAC state must be polled for updates.
+     pub(crate) fn poll_at(&self, now: Instant) -> Option<Instant> {
+         match self.phase {
+-            Phase::Discovering | Phase::Start => Some(self.retry_rs_at),
+-            Phase::Maintaining => {
++            // After the last solicitation there is nothing left to do at `retry_rs_at`.
++            Phase::Discovering | Phase::Start if self.num_solicitations > 0 => {
++                Some(self.retry_rs_at)
++            }
++            _ => {
+                 let prefix_at = self.prefix.values().filter_map(|prefix_info| {
+                     if prefix_info.is_valid(now) {
+                         Some(prefix_info.valid_until)
+@@ -292,7 +301,6 @@
+                 });
+                 prefix_at.chain(routes_at).min()
+             }
+-            _ => None,
+         }
+     }
+ }
