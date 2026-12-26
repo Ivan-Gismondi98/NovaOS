@@ -133,13 +133,7 @@ pub(crate) fn use_screens(handle: u64) {
     // Chi chiude lascia gli schermi, che si spengono, a chi viene dopo.
     drop((card, changes));
     let card = Card::new(session.connect(MANIFEST.name));
-    // Il driver può accorgersi della chiusura poco dopo il nuovo collegamento.
-    let changes = loop {
-        match card.open() {
-            Err(ScreenError::Busy) => ok(nova_rt::sleep(Duration::from_millis(10))),
-            result => break done(result),
-        }
-    };
+    let changes = open_after_another(&card);
     let _ = nova_rt::log("Schermi lasciati");
     let next = size(1280, 720);
     expect_change(&card, &changes, 0, next);
@@ -367,9 +361,21 @@ pub(crate) fn use_firmware_screen(handle: u64) {
     done(card.attach(0, full, &canvas.memory));
     expect_screen(&kernel, 5, full, 5);
     drop(card);
+    // Il driver annerisce lo schermo quando si accorge della chiusura: prima non va fermato.
+    open_after_another(&Card::new(session.connect(MANIFEST.name)));
     session.close(&device);
     expect_screen(&kernel, 0, size(0, 0), 0);
     let _ = nova_rt::log("Driver dello schermo del firmware sostituito");
+}
+
+/// Il driver può accorgersi della chiusura del client precedente poco dopo il nuovo collegamento.
+fn open_after_another(card: &Card) -> Event {
+    loop {
+        match card.open() {
+            Err(ScreenError::Busy) => ok(nova_rt::sleep(Duration::from_millis(10))),
+            result => return done(result),
+        }
+    }
 }
 
 /// Il kernel rilegge la memoria video: un'immagine di queste dimensioni, con un'altra in [`AREA`], e nero

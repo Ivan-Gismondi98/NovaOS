@@ -168,6 +168,12 @@ opt-level = "s"
 [profile.dev.package.nova-net-stack]
 opt-level = "s"
 
+[profile.dev.package.nova-linux-abi]
+opt-level = "s"
+
+[profile.dev.package.nova-linux-runtime]
+opt-level = "s"
+
 [profile.dev.package.nova-test-program]
 opt-level = "s"
 

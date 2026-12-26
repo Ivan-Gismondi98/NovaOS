@@ -38,10 +38,13 @@ pub enum Kind {
     End = 9,
     /// Canale verso un servizio. Dati: nome con cui il programma lo cerca. Handle: il canale.
     Service = 10,
+    /// File già aperto, che un livello di compatibilità passa a un altro processo dello stesso tipo. Il
+    /// formato dei dati è suo; gli altri programmi lo ignorano. Handle: solo per i flussi.
+    File = 11,
 }
 
 impl Kind {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::Part,
         Self::Argument,
         Self::Variable,
@@ -52,6 +55,7 @@ impl Kind {
         Self::Error,
         Self::End,
         Self::Service,
+        Self::File,
     ];
 }
 

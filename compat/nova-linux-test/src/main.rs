@@ -3,6 +3,9 @@
 
 #![expect(clippy::unwrap_used, reason = "le prove devono fermarsi sui difetti")]
 
+mod files;
+mod processes;
+
 use std::collections::HashMap;
 use std::ffi::{c_int, c_long, c_void};
 use std::io::{self, IsTerminal, Read, Write};
@@ -56,10 +59,13 @@ fn main() -> ExitCode {
             check_library();
             check_time();
             check_memory();
+            files::check().unwrap();
+            processes::check().unwrap();
             check_errors();
             println!("Programma Linux provato");
             ExitCode::SUCCESS
         }
+        Some("figlio") => processes::act(&arguments[2..]).unwrap(),
         Some("codice") => ExitCode::from(7),
         Some("interrompi") => abort(),
         Some("accesso") => {
@@ -147,8 +153,19 @@ impl Pages {
         protection: c_int,
         flags: c_int,
     ) -> io::Result<Self> {
+        Self::map(address, length, protection, flags, -1, 0)
+    }
+
+    fn map(
+        address: *mut c_void,
+        length: usize,
+        protection: c_int,
+        flags: c_int,
+        file: c_int,
+        position: usize,
+    ) -> io::Result<Self> {
         // SAFETY: nessuna prova chiede di sostituire memoria già in uso.
-        let start = unsafe { mmap(address, length, protection, flags, -1, 0) };
+        let start = unsafe { mmap(address, length, protection, flags, file, position as i64) };
         if start.addr() == usize::MAX {
             return Err(io::Error::last_os_error());
         }
@@ -162,7 +179,7 @@ impl Pages {
 
     /// Richiede i permessi di lettura e scrittura.
     fn content(&mut self) -> &mut [u8] {
-        // SAFETY: la memoria esiste, è azzerata all'inizio e appartiene a questo valore.
+        // SAFETY: la memoria esiste, ha un contenuto e appartiene a questo valore.
         unsafe { slice::from_raw_parts_mut(self.0.cast(), self.1) }
     }
 

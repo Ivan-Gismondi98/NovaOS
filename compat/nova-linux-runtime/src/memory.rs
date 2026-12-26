@@ -5,14 +5,14 @@ use alloc::vec::Vec;
 use core::ops::Range;
 use core::{ptr, slice};
 
-use nova_linux_abi::{Access, Action, Areas, Errno, PAGE, round_up};
+use nova_linux_abi::{Access, Action, Areas, Errno, MAX_PATH, PAGE, round_up};
 use nova_rt::placed::{place, protect, remove};
-use nova_rt::{PLACED_START, PlacedAccess};
+use nova_rt::{PLACED_END, PLACED_START, PlacedAccess};
 
 const FIXED: u64 = 0x10;
-const ANONYMOUS: u64 = 0x20;
+pub(crate) const ANONYMOUS: u64 = 0x20;
 const FIXED_NO_REPLACE: u64 = 0x10_0000;
-const SHARING: u64 = 3;
+pub(crate) const SHARING: u64 = 3;
 
 pub(crate) const READ_WRITE: Access = Access {
     read: true,
@@ -147,6 +147,26 @@ impl Memory {
         is_valid.then_some(()).ok_or(Errno::Fault)
     }
 
+    pub(crate) fn read_path(&self, address: u64) -> Result<Vec<u8>, Errno> {
+        self.read_text(address, MAX_PATH)?.ok_or(Errno::NameTooLong)
+    }
+
+    /// Testo che termina con uno zero, o `None` se non finisce prima di `limit` byte.
+    pub(crate) fn read_text(&self, address: u64, limit: usize) -> Result<Option<Vec<u8>>, Errno> {
+        let mut path = Vec::new();
+        while path.len() < limit {
+            let start = address.checked_add(path.len() as u64).ok_or(Errno::Fault)?;
+            // La pagina successiva potrebbe non esistere.
+            let part = self.read(start, PAGE - start % PAGE)?;
+            if let Some(end) = part.iter().position(|byte| *byte == 0) {
+                path.extend_from_slice(&part[..end]);
+                break;
+            }
+            path.extend_from_slice(part);
+        }
+        Ok((path.len() < limit).then_some(path))
+    }
+
     pub(crate) fn read_words<const N: usize>(&self, address: u64) -> Result<[u64; N], Errno> {
         let data = self.read(address, 8 * N as u64)?;
         let mut words = [0; N];
@@ -173,9 +193,6 @@ impl Memory {
         }
         if access.is_writable_code() {
             return Err(Errno::Access);
-        }
-        if flags & ANONYMOUS == 0 {
-            return Err(Errno::NoDevice);
         }
         let wanted = pages(address / PAGE * PAGE, length).map_err(|_| Errno::NoMemory)?;
         let range = if is_fixed {
@@ -223,6 +240,11 @@ impl Memory {
             self.protect(&range, access)?;
         }
         Ok(0)
+    }
+
+    /// Toglie tutto ciò che appartiene al programma, prima di eseguirne un altro.
+    pub(crate) fn clear(&mut self) -> Result<(), Errno> {
+        self.remove(&(PLACED_START..PLACED_END))
     }
 
     /// Restituisce sempre la fine attuale: se non è quella chiesta, l'operazione non è riuscita.

@@ -61,10 +61,10 @@ pub(crate) fn run_linux(handle: u64) {
             ..self::launch(PAGES)
         };
         let start = |name: &str, arguments: &[&str], outcome| {
-            let mut options = [""; 6];
-            options[..2].copy_from_slice(&["linux", name]);
-            options[2..][..arguments.len()].copy_from_slice(arguments);
-            let options = &options[..2 + arguments.len()];
+            let mut options = [""; 7];
+            options[..3].copy_from_slice(&["/programmi/linux", name, name]);
+            options[3..][..arguments.len()].copy_from_slice(arguments);
+            let options = &options[..3 + arguments.len()];
             run(service, &runtime, &launch, options, outcome);
         };
         let all = ["tutto", "due parole", "", "però"];
@@ -74,7 +74,7 @@ pub(crate) fn run_linux(handle: u64) {
         let program = "/programmi/prova-linux";
         start(program, &["codice"], Outcome::Exited(7));
         // Interrotto da sé, con il segnale 6.
-        start(program, &["interrompi"], Outcome::Exited(128 + 6));
+        start(program, &["interrompi"], Outcome::Exited(256 + 6));
         // Accesso vietato, segnalato dal processore.
         for misuse in ["accesso", "stack"] {
             start(program, &[misuse], Outcome::Failed(PAGE_FAULT));
@@ -84,7 +84,7 @@ pub(crate) fn run_linux(handle: u64) {
         start("/programmi/testo", &[], Outcome::Exited(126));
 
         // Senza il permesso di scegliere gli indirizzi non può eseguire nulla.
-        let options = ["linux", program, "codice"];
+        let options = ["linux", program, program, "codice"];
         run(
             service,
             &runtime,
