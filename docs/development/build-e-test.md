@@ -123,7 +123,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `thread` | Creazione e fine dei thread, attese, suddivisione del tempo tra le classi |
 | `processo` | Programmi con memoria propria: avvio, fine, limite di memoria, chiusura forzata |
 | `isolamento` | Programmi ostili: ogni tentativo viene fermato e il resto continua |
-| `difese`, `difese-amd` | [Difese dall'esecuzione speculativa](../kernel/esecuzione-speculativa.md) con processori Intel e AMD esposti: contenuto delle tabelle dei programmi, poi isolamento, thread e messaggi. QEMU avvisa che non simula alcuni comandi: è previsto |
+| `difese`, `difese-thread`, `difese-messaggi`; gli stessi con `difese-amd` | [Difese dall'esecuzione speculativa](../kernel/esecuzione-speculativa.md) con processori Intel e AMD esposti: contenuto delle tabelle dei programmi, poi isolamento, thread e messaggi. QEMU avvisa che non simula alcuni comandi: è previsto |
 | `costo` | Tempo di una chiamata e di una richiesta tra programmi, significativo solo su un processore reale |
 | `thread-programmi` | Più thread nello stesso programma, coordinati e terminati insieme in ogni modo possibile |
 | `quote` | [Limiti](../kernel/processi.md#limiti) di thread e di tempo di programmi che ne avviano altri |

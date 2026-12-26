@@ -78,8 +78,8 @@ Su Linux: scelta delle difese per i principali tipi di processore, limiti degli 
 
 In QEMU:
 
-- `difese`: processore Intel esposto. Elenca le pagine del kernel in un processo e le confronta con quelle previste, controlla che i registri di un programma non vi restino, poi ripete le prove di isolamento, thread e messaggi;
-- `difese-amd`: le stesse prove con un processore AMD, senza tabelle separate ma con IBPB a ogni ingresso;
+- `difese`: processore Intel esposto. Elenca le pagine del kernel in un processo e le confronta con quelle previste, controlla che i registri di un programma non vi restino, poi ripete le prove di isolamento. `difese-thread` e `difese-messaggi` ripetono quelle di thread e messaggi;
+- `difese-amd`, `difese-amd-thread` e `difese-amd-messaggi`: le stesse prove con un processore AMD, senza tabelle separate ma con IBPB a ogni ingresso;
 - `costo`: tempo di una chiamata e di una richiesta tra programmi. Conta solo su un processore reale.
 
 **Che cosa non dimostrano.** L'emulazione di QEMU non esegue nulla in anticipo e ignora i registri di controllo. Con KVM, su un processore reale, si verifica anche che i registri conservino i valori scelti. In nessun caso le prove dimostrano che le difese fermino un attacco: servirebbe tentarlo su un processore esposto.

@@ -38,7 +38,7 @@ pub(crate) fn usage() -> String {
     let mut text = format!("{USAGE}\n\nScenari:");
     for scenario in scenario::ALL {
         text.push_str(&format!(
-            "\n  {:<13} {}",
+            "\n  {:<20} {}",
             scenario.name, scenario.description
         ));
     }

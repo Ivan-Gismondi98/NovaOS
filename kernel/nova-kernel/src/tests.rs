@@ -81,7 +81,12 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "processori" => check_processors(),
         "processo" => check_processes(info),
         "isolamento" => check_isolation(info),
-        "difese" | "difese-amd" => check_defenses(info, name == "difese"),
+        "difese" => check_defenses(info, true, check_isolation),
+        "difese-thread" => check_defenses(info, true, check_program_threads),
+        "difese-messaggi" => check_defenses(info, true, check_messages),
+        "difese-amd" => check_defenses(info, false, check_isolation),
+        "difese-amd-thread" => check_defenses(info, false, check_program_threads),
+        "difese-amd-messaggi" => check_defenses(info, false, check_messages),
         "costo" => measure_costs(info),
         "thread-programmi" => check_program_threads(info),
         "messaggi" => check_messages(info),
@@ -938,9 +943,9 @@ fn check_isolation(info: &BootInfo<'_>) {
     println!("Isolamento provato");
 }
 
-/// Ripete le prove più esigenti con un processore esposto e controlla che le difese siano attive. Che
-/// resistano a un attacco vero si può provare solo su un processore reale.
-fn check_defenses(info: &BootInfo<'_>, separate: bool) {
+/// Controlla che le difese siano attive con un processore esposto, poi ripete `check`. Che resistano a
+/// un attacco vero si può provare solo su un processore reale.
+fn check_defenses(info: &BootInfo<'_>, separate: bool, check: fn(&BootInfo<'_>)) {
     assert!(
         nova_hal::has_separate_tables() == separate,
         "tabelle separate: scelta inattesa"
@@ -949,9 +954,7 @@ fn check_defenses(info: &BootInfo<'_>, separate: bool) {
         check_separate_tables(info);
     }
     check_speculation_control();
-    check_isolation(info);
-    check_program_threads(info);
-    check_messages(info);
+    check(info);
     println!("Difese provate");
 }
 
