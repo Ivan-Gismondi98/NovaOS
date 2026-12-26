@@ -13,6 +13,8 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `kernel/nova-abi`: numeri ed errori delle chiamate al kernel;
 - `userland/nova-rt`: libreria di base dei programmi;
 - `userland/nova-test-program`: programma che tenta di violare l'isolamento;
+- `services/nova-service-manager`: gestore dei servizi;
+- `services/nova-supervision`: suo protocollo e regole di riavvio;
 - `boot/nova-boot-protocol`: dati che il loader consegna al kernel e loro validazione;
 - `boot/nova-uefi-app`: programma UEFI di prova della Fase 1, utile per verificare il firmware;
 - `tools/nova-dev`: strumento che esegue controlli, build, test, creazione dell'immagine e avvio della VM.
@@ -52,7 +54,7 @@ I comandi Cargo generici, come `cargo build --workspace`, non funzionano sull'in
 
 `cargo nova run` ripete tutta la catena senza interventi manuali:
 
-1. compila per x86-64 il kernel e il programma di prova;
+1. compila per x86-64 il kernel, il programma di prova e il gestore dei servizi;
 2. scarica Limine, se non è già in `target/nova/`, e ne controlla l'impronta SHA-256;
 3. crea un volume FAT32 da 64 MiB con loader, configurazione e kernel;
 4. avvia QEMU con OVMF e con l'immagine in sola lettura, senza finestra né rete;
@@ -96,6 +98,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `processo` | Programmi con memoria propria: avvio, fine, limite di memoria, chiusura forzata |
 | `isolamento` | Programmi ostili: ogni tentativo viene fermato e il resto continua |
 | `messaggi` | Handle, eventi e canali tra programmi, anche errati, lenti o interrotti |
+| `servizi` | Programmi avviati da altri programmi, gestore dei servizi, riavvii e ricollegamenti |
 | `processori` | Quattro processori usano insieme heap, pagine e dati condivisi |
 | `liberata-altro` | Un processore non raggiunge una pagina liberata da un altro |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |

@@ -48,6 +48,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Thread e scheduler iniziale | Precedenza limitata per Critical e Realtime, tempo proporzionale per le altre classi, elenco unico. Approvata per delega, da rivedere | [0008](0008-thread-e-scheduler.md) |
 | Processi | Memoria separata, programmi ELF rilocabili, chiamate provvisorie. Approvata per delega, da rivedere | [0009](0009-processi-e-chiamate.md) |
 | Handle e messaggi | Diritti revocabili, canali con code limitate, mittente garantito dal kernel. Approvata per delega, da rivedere | [0010](0010-handle-e-messaggi.md) |
+| Avvio di programmi e servizi | Avvio diretto con risorse esplicite, gestore senza privilegi, riavvii limitati. Approvata per delega, da rivedere | [0011](0011-avvio-e-servizi.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
 ## Proposte
@@ -119,3 +120,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0008](0008-thread-e-scheduler.md) | Thread del kernel e scheduler iniziale | Approvata per delega, da rivedere |
 | [0009](0009-processi-e-chiamate.md) | Processi e prime chiamate al kernel | Approvata per delega, da rivedere |
 | [0010](0010-handle-e-messaggi.md) | Handle, permessi revocabili e messaggi | Approvata per delega, da rivedere |
+| [0011](0011-avvio-e-servizi.md) | Avvio di programmi e gestore dei servizi | Approvata per delega, da rivedere |

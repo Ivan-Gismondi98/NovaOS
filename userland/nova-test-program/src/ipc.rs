@@ -6,14 +6,14 @@ use core::time::Duration;
 use nova_rt::ipc::{Channel, Event, Handle, Message, Received, wait};
 use nova_rt::{Call, CallError, Rights};
 
-const NOW: Option<Duration> = Some(Duration::ZERO);
-const PROTOCOL: u32 = 0x4e4f_0001;
+pub(crate) const NOW: Option<Duration> = Some(Duration::ZERO);
+pub(crate) const PROTOCOL: u32 = 0x4e4f_0001;
 /// Capienza della coda di un canale, stabilita dal kernel.
 const QUEUE: usize = 8;
 
 /// Come `Result::unwrap`, ma indica la riga che ha chiamato.
 #[track_caller]
-fn ok<T>(result: Result<T, CallError>) -> T {
+pub(crate) fn ok<T>(result: Result<T, CallError>) -> T {
     match result {
         Ok(value) => value,
         Err(error) => fail(error),
@@ -21,14 +21,14 @@ fn ok<T>(result: Result<T, CallError>) -> T {
 }
 
 #[track_caller]
-fn fail(error: CallError) -> ! {
+pub(crate) fn fail(error: CallError) -> ! {
     let line = core::panic::Location::caller().line();
     let _ = nova_rt::log("chiamata non riuscita: il codice di uscita indica riga ed errore");
     nova_rt::exit(line * 100 + error as u32)
 }
 
 #[track_caller]
-fn expect<T>(result: Result<T, CallError>, error: CallError) {
+pub(crate) fn expect<T>(result: Result<T, CallError>, error: CallError) {
     match result {
         Err(actual) if actual == error => {}
         Err(actual) => fail(actual),
@@ -40,7 +40,7 @@ fn expect<T>(result: Result<T, CallError>, error: CallError) {
 }
 
 /// Chiamata con argomenti qualsiasi.
-fn raw(call: Call, arguments: [u64; 3]) -> Result<u64, CallError> {
+pub(crate) fn raw(call: Call, arguments: [u64; 3]) -> Result<u64, CallError> {
     // SAFETY: le prove passano indirizzi errati oppure memoria propria.
     unsafe { nova_rt::call(call as u64, arguments) }
 }
@@ -49,7 +49,7 @@ fn all_rights() -> Rights {
     Rights::DUPLICATE | Rights::TRANSFER | Rights::WAIT | Rights::SIGNAL
 }
 
-fn channel(handle: u64) -> Channel {
+pub(crate) fn channel(handle: u64) -> Channel {
     match Handle::from_raw(handle) {
         Some(handle) => Channel(handle),
         None => panic!("canale iniziale assente"),
@@ -163,7 +163,7 @@ fn header(handles: &[u64]) -> u64 {
     WORDS.as_ptr().addr() as u64
 }
 
-fn text(data: &[u8]) -> Message<'_> {
+pub(crate) fn text(data: &[u8]) -> Message<'_> {
     Message {
         protocol: PROTOCOL,
         kind: data.len() as u32,
@@ -172,7 +172,7 @@ fn text(data: &[u8]) -> Message<'_> {
     }
 }
 
-fn one_handle(received: Received) -> Handle {
+pub(crate) fn one_handle(received: Received) -> Handle {
     match received.handles {
         [Some(handle), None, None, None] => handle,
         _ => panic!("un solo handle atteso"),
@@ -354,8 +354,8 @@ pub(crate) fn leave_objects() {
     core::mem::forget((near, inner));
 }
 
-const REQUEST: u32 = 1;
-const REPLY: u32 = 2;
+pub(crate) const REQUEST: u32 = 1;
+pub(crate) const REPLY: u32 = 2;
 
 pub(crate) fn serve(handle: u64) {
     let channel = channel(handle);

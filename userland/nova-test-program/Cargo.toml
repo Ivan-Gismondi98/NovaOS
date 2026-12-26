@@ -14,6 +14,7 @@ bench = false
 
 [dependencies]
 nova-rt = { path = "../nova-rt" }
+nova-supervision = { path = "../../services/nova-supervision" }
 
 [lints]
 workspace = true

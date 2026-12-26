@@ -6,11 +6,13 @@
 #![no_std]
 
 use core::arch::asm;
+use core::fmt;
 use core::panic::PanicInfo;
 use core::ptr::{self, NonNull};
 use core::time::Duration;
 
 pub mod ipc;
+pub mod process;
 
 pub use nova_abi::{Call, CallError, MAX_LOG, Rights};
 
@@ -57,6 +59,35 @@ pub fn log(text: &str) -> Result<(), CallError> {
     unsafe { call(Call::Log as u64, arguments) }.map(drop)
 }
 
+/// Come [`log`], ma compone il testo. Ciò che supera [`MAX_LOG`] byte viene tagliato.
+pub fn log_format(arguments: fmt::Arguments<'_>) -> Result<(), CallError> {
+    let mut line = Line {
+        buffer: [0; MAX_LOG],
+        length: 0,
+    };
+    // L'errore indica solo che il testo è stato tagliato.
+    let _ = fmt::write(&mut line, arguments);
+    log(core::str::from_utf8(&line.buffer[..line.length]).unwrap_or_default())
+}
+
+struct Line {
+    buffer: [u8; MAX_LOG],
+    length: usize,
+}
+
+impl fmt::Write for Line {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let end = text.floor_char_boundary(MAX_LOG - self.length);
+        self.buffer[self.length..self.length + end].copy_from_slice(&text.as_bytes()[..end]);
+        self.length += end;
+        if end == text.len() {
+            Ok(())
+        } else {
+            Err(fmt::Error)
+        }
+    }
+}
+
 pub fn yield_now() {
     // SAFETY: la chiamata non usa memoria. Non può fallire.
     let _ = unsafe { call(Call::Yield as u64, [0; 3]) };
@@ -96,10 +127,8 @@ pub unsafe fn unmap(start: NonNull<u8>, length: usize) -> Result<(), CallError> 
 
 #[panic_handler]
 fn on_panic(info: &PanicInfo<'_>) -> ! {
-    // Il messaggio completo richiederebbe memoria in cui comporlo.
-    let _ = log(info.message().as_str().unwrap_or("panic"));
     if let Some(location) = info.location() {
-        let _ = log(location.file());
+        let _ = log_format(format_args!("[PANIC] {location}: {}", info.message()));
     }
     exit(PANIC_EXIT_CODE)
 }

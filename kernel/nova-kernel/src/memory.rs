@@ -10,9 +10,10 @@
 //! La metà inferiore è vuota nel kernel. Ogni processo ha la propria, vedere [`UserSpace`], e
 //! condivide quella superiore senza potervi accedere.
 
+use alloc::sync::Arc;
 use core::ops::Range;
-use core::sync::atomic::{AtomicU64, Ordering};
-use core::{ptr, slice};
+use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use core::{mem, ptr, slice};
 
 use nova_boot_protocol::{BootInfo, PhysRange, RegionKind};
 use nova_hal::{Access, AddressSpace, Cache, Lock, MapError, PAGE_SIZE};
@@ -351,15 +352,76 @@ impl Memory {
     }
 }
 
-/// Memoria di un processo: spazio di indirizzamento, pagine e limite.
+/// Pagine che un processo può usare. Quelle concesse a un altro processo restano sottratte finché
+/// questo e tutti i suoi discendenti non sono terminati.
+pub(crate) struct Budget {
+    parent: Option<Arc<Budget>>,
+    limit: usize,
+    used: AtomicUsize,
+}
+
+impl Budget {
+    pub(crate) fn new(limit: usize) -> Arc<Self> {
+        Arc::new(Self {
+            parent: None,
+            limit,
+            used: AtomicUsize::new(0),
+        })
+    }
+
+    fn split(self: &Arc<Self>, limit: usize) -> Option<Arc<Self>> {
+        self.take(limit).then(|| {
+            Arc::new(Self {
+                parent: Some(Arc::clone(self)),
+                limit,
+                used: AtomicUsize::new(0),
+            })
+        })
+    }
+
+    fn take(&self, pages: usize) -> bool {
+        self.used
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                used.checked_add(pages).filter(|used| *used <= self.limit)
+            })
+            .is_ok()
+    }
+
+    fn allocate(&self, frames: &mut FrameAllocator<'static>) -> Option<u64> {
+        if !self.take(1) {
+            return None;
+        }
+        let frame = frames.allocate();
+        if frame.is_none() {
+            self.give_back(1);
+        }
+        frame
+    }
+
+    fn give_back(&self, pages: usize) {
+        self.used.fetch_sub(pages, Ordering::Relaxed);
+    }
+}
+
+impl Drop for Budget {
+    fn drop(&mut self) {
+        if let Some(parent) = &self.parent {
+            parent.give_back(self.limit);
+        }
+    }
+}
+
+/// Memoria di un processo: spazio di indirizzamento e pagine.
 pub(crate) struct UserSpace {
-    /// Assente solo durante l'eliminazione.
+    /// Assente dopo [`Self::clear`].
     space: Option<AddressSpace>,
     /// Area in cui il processo può aggiungere memoria.
     ranges: RangeAllocator,
     area: Range<u64>,
+    /// Pagine in uso, comprese le tabelle, già sottratte dal budget.
     pages: usize,
-    limit: usize,
+    /// Assente dopo [`Self::clear`], così le pagine tornano subito a chi le ha cedute.
+    budget: Option<Arc<Budget>>,
 }
 
 /// Fine degli indirizzi utilizzabili dai programmi. L'ultima pagina resta libera: alcuni processori
@@ -367,9 +429,8 @@ pub(crate) struct UserSpace {
 const USER_END: u64 = 0x7fff_ffff_f000;
 
 impl UserSpace {
-    /// `limit` è il numero massimo di pagine, comprese le tabelle. `area` è riservata a
-    /// [`Self::add`].
-    pub(crate) fn new(area: Range<u64>, limit: usize) -> Result<Self, MemoryError> {
+    /// `area` è riservata a [`Self::add`].
+    pub(crate) fn new(area: Range<u64>, budget: Arc<Budget>) -> Result<Self, MemoryError> {
         assert!(area.end <= USER_END, "area oltre la memoria utente");
         let mut pages = 0;
         let space = with(|memory| {
@@ -377,7 +438,7 @@ impl UserSpace {
             // spazio del kernel non viene mai eliminato.
             unsafe {
                 AddressSpace::for_process(&memory.space, &mut || {
-                    memory.frames.allocate().inspect(|_| pages += 1)
+                    budget.allocate(&mut memory.frames).inspect(|_| pages += 1)
                 })
             }
         })?;
@@ -386,8 +447,13 @@ impl UserSpace {
             ranges: RangeAllocator::new(area.start, area.end),
             area,
             pages,
-            limit,
+            budget: Some(budget),
         })
+    }
+
+    /// Cede una parte delle pagine a un nuovo processo.
+    pub(crate) fn split_budget(&self, pages: usize) -> Option<Arc<Budget>> {
+        self.budget.as_ref()?.split(pages)
     }
 
     pub(crate) fn root(&self) -> u64 {
@@ -420,16 +486,12 @@ impl UserSpace {
     }
 
     fn map_page(&mut self, address: u64, access: Access) -> Result<(), MemoryError> {
-        let (Some(space), pages, limit) = (&mut self.space, &mut self.pages, self.limit) else {
+        let (Some(space), pages, Some(budget)) = (&mut self.space, &mut self.pages, &self.budget)
+        else {
             return Err(MemoryError::OutOfFrames);
         };
         with(|memory| {
-            let mut allocate = || {
-                if *pages >= limit {
-                    return None;
-                }
-                memory.frames.allocate().inspect(|_| *pages += 1)
-            };
+            let mut allocate = || budget.allocate(&mut memory.frames).inspect(|_| *pages += 1);
             let frame = allocate().ok_or(MemoryError::OutOfFrames)?;
             // SAFETY: la pagina è appena stata assegnata e la mappa diretta la rende scrivibile.
             unsafe {
@@ -443,6 +505,7 @@ impl UserSpace {
             let result = unsafe { space.map(address, frame, PAGE_SIZE, access, &mut allocate) };
             if let Err(error) = result {
                 memory.release(frame);
+                budget.give_back(1);
                 *pages -= 1;
                 return Err(error.into());
             }
@@ -465,7 +528,11 @@ impl UserSpace {
                 }
             }
         });
-        self.pages -= (length / PAGE_SIZE) as usize;
+        let pages = (length / PAGE_SIZE) as usize;
+        self.pages -= pages;
+        if let Some(budget) = &self.budget {
+            budget.give_back(pages);
+        }
     }
 
     /// Aggiunge memoria leggibile e scrivibile, a un indirizzo scelto dal kernel.
@@ -579,6 +646,9 @@ impl UserSpace {
             // come ogni processore che lo aveva eseguito. Le pagine appartengono solo a questo
             // spazio.
             with(|memory| unsafe { space.destroy(&mut |frame| memory.release(frame)) });
+            if let Some(budget) = self.budget.take() {
+                budget.give_back(mem::take(&mut self.pages));
+            }
         }
     }
 }

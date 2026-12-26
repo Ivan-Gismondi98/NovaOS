@@ -24,6 +24,7 @@ const MODULE_FILE: &str = "::/nova/prova.txt";
 const MODULE: &str = "modulo di prova di NOVA OS\n";
 
 const PROGRAM_FILE: &str = "::/nova/programma.elf";
+const MANAGER_FILE: &str = "::/nova/servizi.elf";
 
 /// Crea l'immagine di un solo scenario.
 pub(crate) fn create(scenario: &Scenario) -> Result<PathBuf, Error> {
@@ -83,6 +84,7 @@ impl Builder {
                 let programs = self.target_dir.join("x86_64-unknown-none/debug");
                 let kernel = programs.join("nova-kernel");
                 let program = programs.join("nova-test-program");
+                let manager = programs.join("nova-service-manager");
                 let loader = limine::program(&self.output_dir)?;
                 let config = image.with_extension("conf");
                 fs::write(&config, loader_config(scenario))?;
@@ -96,8 +98,9 @@ impl Builder {
                     fs::write(&module, MODULE)?;
                     files.push((&module, MODULE_FILE));
                 }
-                if scenario.test_program {
+                if scenario.programs {
                     files.push((&program, PROGRAM_FILE));
+                    files.push((&manager, MANAGER_FILE));
                 }
                 write_image(&image, &files)?;
             }
@@ -126,10 +129,12 @@ fn loader_config(scenario: &Scenario) -> String {
              module_string: prova\n",
         );
     }
-    if scenario.test_program {
+    if scenario.programs {
         config.push_str(
             "module_path: boot():/nova/programma.elf\n\
-             module_string: programma\n",
+             module_string: programma\n\
+             module_path: boot():/nova/servizi.elf\n\
+             module_string: servizi\n",
         );
     }
     config

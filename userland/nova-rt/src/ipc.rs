@@ -48,7 +48,7 @@ impl Drop for Handle {
 }
 
 /// Chiamata che non usa memoria del programma.
-fn simple(number: Call, first: u64, second: u64) -> Result<u64, CallError> {
+pub(crate) fn simple(number: Call, first: u64, second: u64) -> Result<u64, CallError> {
     // SAFETY: chi la usa sceglie solo chiamate che non leggono né tolgono memoria.
     unsafe { call(number as u64, [first, second, 0]) }
 }

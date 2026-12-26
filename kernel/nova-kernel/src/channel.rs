@@ -80,7 +80,7 @@ impl Message {
             .iter()
             .filter_map(|capability| match capability.object() {
                 Object::Endpoint(endpoint) => Some(endpoint),
-                Object::Event(_) => None,
+                _ => None,
             })
     }
 }

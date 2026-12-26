@@ -8,6 +8,7 @@
 
 mod behavior;
 mod ipc;
+mod services;
 
 use core::arch::{asm, naked_asm};
 use core::hint::{black_box, spin_loop};
@@ -95,6 +96,9 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::Request => succeed(|| ipc::request(handle, argument)),
         Behavior::RequestUnanswered => succeed(|| ipc::request_unanswered(handle)),
         Behavior::RequestAbandoned => succeed(|| ipc::request_abandoned(handle)),
+        Behavior::StartPrograms => succeed(|| services::start_programs(handle)),
+        Behavior::ServeManaged => services::serve(handle, argument),
+        Behavior::RequestManaged => succeed(|| services::request(handle, argument)),
         Behavior::OverflowStack => {
             overflow(0);
         }
@@ -316,7 +320,7 @@ fn pass_bad_arguments(kernel: u64) {
     const PAGE: u64 = self::PAGE as u64;
     let page = map().as_ptr().addr() as u64;
 
-    for number in [16, 0x100, 1 << 32, u64::MAX] {
+    for number in [19, 0x100, 1 << 32, u64::MAX] {
         expect(number, 0, 0, CallError::UnknownCall);
     }
     let log = Call::Log as u64;

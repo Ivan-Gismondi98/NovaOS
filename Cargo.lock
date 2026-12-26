@@ -70,6 +70,7 @@ dependencies = [
  "nova-hal",
  "nova-memory",
  "nova-scheduler",
+ "nova-supervision",
  "nova-time",
 ]
 
@@ -89,10 +90,23 @@ name = "nova-scheduler"
 version = "0.0.0"
 
 [[package]]
+name = "nova-service-manager"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "nova-supervision",
+]
+
+[[package]]
+name = "nova-supervision"
+version = "0.0.0"
+
+[[package]]
 name = "nova-test-program"
 version = "0.0.0"
 dependencies = [
  "nova-rt",
+ "nova-supervision",
 ]
 
 [[package]]
