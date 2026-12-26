@@ -24,6 +24,7 @@ const DOUBLE_FAULT: u8 = 8;
 const PAGE_FAULT: u8 = 14;
 const MACHINE_CHECK: u8 = 18;
 const BREAKPOINT: u8 = 3;
+const INVALID_INSTRUCTION: u8 = 6;
 
 /// Nome di ogni eccezione, secondo il numero assegnato dal processore.
 const NAMES: [&str; VECTORS] = [
@@ -648,6 +649,22 @@ unsafe extern "C" fn dispatch(frame: *mut Frame) {
 
     if vector == NON_MASKABLE {
         processors::stop_if_requested();
+    }
+
+    if vector == INVALID_INSTRUCTION {
+        // SAFETY: garantito da chi chiama; il riferimento non sopravvive al blocco.
+        let frame = unsafe { &mut *frame };
+        if frame.is_user()
+            && let Some(redirection) = user::redirection(frame.rip)
+        {
+            // Come l'istruzione `syscall` nei sistemi che la gestiscono, tranne `r11`.
+            frame.rcx = frame.rip + user::FAST_CALL.len() as u64;
+            frame.r11 = frame.rsp;
+            frame.rip = redirection.entry;
+            frame.rsp = redirection.stack;
+            user::before_return();
+            return;
+        }
     }
 
     let address: u64;

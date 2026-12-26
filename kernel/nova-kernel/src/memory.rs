@@ -18,6 +18,7 @@ use core::ops::Range;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use core::{mem, ptr, slice};
 
+use nova_abi::{PLACED_END, PLACED_START, PlacedAccess};
 use nova_boot_protocol::{BootInfo, PhysRange, RegionKind};
 use nova_hal::{Access, AddressSpace, Cache, Lock, MapError, PAGE_SIZE};
 use nova_memory::{Budget, FrameAllocator, RangeAllocator, RangeError, bitmap_words};
@@ -411,6 +412,8 @@ pub(crate) struct UserSpace {
     /// Il processo ha, o ha avuto, più di un thread: altri processori possono conservarne le
     /// traduzioni.
     threaded: bool,
+    /// Può usare [`Self::place`].
+    can_place: bool,
 }
 
 /// Parte di un processo con regole proprie. Le sue pagine, tranne quelle degli stack, appartengono a
@@ -574,9 +577,22 @@ const MAX_FREE_RANGES: usize = MAX_MAPPINGS + 128;
 
 const LARGE_PAGE_SIZE: u64 = 2 * 1024 * 1024;
 
+fn placed_access(access: PlacedAccess) -> Access {
+    Access {
+        write: access.write,
+        execute: access.execute,
+        user: access != PlacedAccess::default(),
+        ..Access::READ
+    }
+}
+
 impl UserSpace {
     /// `area` è riservata a [`Self::add`].
-    pub(crate) fn new(area: Range<u64>, budget: Arc<Budget>) -> Result<Self, MemoryError> {
+    pub(crate) fn new(
+        area: Range<u64>,
+        can_place: bool,
+        budget: Arc<Budget>,
+    ) -> Result<Self, MemoryError> {
         assert!(area.end <= USER_END, "area oltre la memoria utente");
         let mut pages = 0;
         let space = with(|memory| {
@@ -597,6 +613,7 @@ impl UserSpace {
             budget: Some(budget),
             mappings: Vec::new(),
             threaded: false,
+            can_place,
         })
     }
 
@@ -723,6 +740,11 @@ impl UserSpace {
     pub(crate) fn remove(&mut self, start: u64, length: u64) -> Result<(), MemoryError> {
         let invalid = MemoryError::Range(RangeError::Invalid);
         let end = start.checked_add(length).ok_or(invalid)?;
+        if end <= PLACED_END {
+            self.check_placed(start, length)?;
+            self.unmap(start, length);
+            return Ok(());
+        }
         let shared = self.mappings.iter().position(|mapping| {
             mapping.range == (start..end) && matches!(mapping.owner, Owner::Memory { .. })
         });
@@ -752,6 +774,69 @@ impl UserSpace {
         self.ranges.free(start, length)?;
         self.unmap(start, length);
         Ok(())
+    }
+
+    /// Aggiunge memoria azzerata a un indirizzo scelto dal programma.
+    pub(crate) fn place(
+        &mut self,
+        start: u64,
+        length: u64,
+        access: PlacedAccess,
+    ) -> Result<(), MemoryError> {
+        self.check_place(start, length)?;
+        self.map(start, length, placed_access(access))?;
+        if access == PlacedAccess::default() {
+            self.protect(start, length, access)?;
+        }
+        Ok(())
+    }
+
+    /// Cambia i permessi di memoria ottenuta con [`Self::place`].
+    pub(crate) fn protect(
+        &mut self,
+        start: u64,
+        length: u64,
+        access: PlacedAccess,
+    ) -> Result<(), MemoryError> {
+        self.check_placed(start, length)?;
+        let access = placed_access(access);
+        let space = self.space.as_mut().ok_or(MemoryError::OutOfFrames)?;
+        for page in (start..start + length).step_by(PAGE_SIZE as usize) {
+            // SAFETY: la pagina appartiene al programma. Se la usa un altro suo thread, vale uno dei due
+            // permessi.
+            unsafe { space.protect(page, access) }?;
+        }
+        if self.threaded {
+            nova_hal::flush_all_processors();
+        }
+        Ok(())
+    }
+
+    /// Controlla che il programma possa mettere memoria in questi indirizzi.
+    fn check_place(&self, start: u64, length: u64) -> Result<(), MemoryError> {
+        let is_valid = self.can_place
+            && length != 0
+            && (start | length).is_multiple_of(PAGE_SIZE)
+            && start >= PLACED_START
+            && start
+                .checked_add(length)
+                .is_some_and(|end| end <= PLACED_END);
+        is_valid
+            .then_some(())
+            .ok_or(MemoryError::Map(MapError::Address))
+    }
+
+    /// Come [`Self::check_place`], per memoria già presente.
+    fn check_placed(&self, start: u64, length: u64) -> Result<(), MemoryError> {
+        self.check_place(start, length)?;
+        let space = self.space.as_ref().ok_or(MemoryError::OutOfFrames)?;
+        // Indirizzi scelti da un programma: nemmeno in anticipo la ricerca deve uscirne.
+        barrier();
+        let mut pages = (start..start + length).step_by(PAGE_SIZE as usize);
+        pages
+            .all(|page| space.translate(page).is_some())
+            .then_some(())
+            .ok_or(MemoryError::Map(MapError::NotMapped))
     }
 
     /// Aggiunge lo stack di un nuovo thread e ne restituisce la fine. Sotto resta una pagina assente:

@@ -39,8 +39,8 @@ pub use segments::ProcessorTables;
 pub use serial::SerialPort;
 pub use startup::{reset_processor, start_processor, write_startup_page};
 pub use user::{
-    SystemCall, copy_shared, leave_user, run_user, set_thread_pointer, set_user_handlers,
-    set_user_stack,
+    FAST_CALL, Redirection, SystemCall, copy_shared, leave_user, run_user, set_thread_pointer,
+    set_user_handlers, set_user_stack,
 };
 pub use vectors::VectorState;
 

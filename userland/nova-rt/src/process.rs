@@ -51,7 +51,11 @@ impl Program {
             threads: launch.limits.threads,
             processor: launch.limits.processor,
             priority: launch.limits.priority as u32,
-            reserved: 0,
+            flags: if launch.can_place {
+                StartHeader::CAN_PLACE
+            } else {
+                0
+            },
         };
         let address = core::ptr::from_ref(&header).addr() as u64;
         // SAFETY: il kernel legge soltanto la struttura.
@@ -74,6 +78,8 @@ pub struct Launch {
     pub stack_pages: u32,
     pub arguments: [u64; 2],
     pub limits: Limits,
+    /// Può scegliere dove mettere la propria memoria, vedere [`crate::placed`].
+    pub can_place: bool,
 }
 
 impl Launch {
@@ -83,6 +89,7 @@ impl Launch {
         stack_pages: 0,
         arguments: [0; 2],
         limits: Limits::NONE,
+        can_place: false,
     };
 }
 
