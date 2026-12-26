@@ -19,6 +19,7 @@ use core::{mem, ptr, slice};
 use nova_boot_protocol::{BootInfo, PhysRange, RegionKind};
 use nova_hal::{Access, AddressSpace, Cache, Lock, MapError, PAGE_SIZE};
 use nova_memory::{FrameAllocator, RangeAllocator, RangeError, bitmap_words};
+use nova_vtd::Tables;
 
 use crate::device::Control;
 use crate::{entry, heap};
@@ -449,6 +450,15 @@ impl DeviceMemory {
     pub(crate) fn address(&self) -> u64 {
         self.start
     }
+
+    pub(crate) fn length(&self) -> u64 {
+        self.pages as u64 * PAGE_SIZE
+    }
+
+    /// Pagine del processo che la usa.
+    pub(crate) fn budget(&self) -> &Arc<Budget> {
+        &self.budget
+    }
 }
 
 impl Drop for DeviceMemory {
@@ -459,6 +469,64 @@ impl Drop for DeviceMemory {
             }
         });
         self.budget.give_back(self.pages);
+    }
+}
+
+/// Pagine per le tabelle lette dall'unità che isola i dispositivi.
+pub(crate) struct TablePages {
+    direct_map: u64,
+    /// Assente per le tabelle del kernel.
+    budget: Option<Arc<Budget>>,
+    /// L'unità non legge la cache del processore.
+    write_back: bool,
+}
+
+impl TablePages {
+    pub(crate) fn new(budget: Option<Arc<Budget>>, write_back: bool) -> Self {
+        Self {
+            direct_map: with(|memory| memory.direct_map),
+            budget,
+            write_back,
+        }
+    }
+}
+
+/// `nova-vtd` e `isolation` usano solo indirizzi dentro pagine ottenute da `allocate`.
+impl Tables for TablePages {
+    fn allocate(&mut self) -> Option<u64> {
+        let page = with(|memory| match &self.budget {
+            Some(budget) => budget.allocate(&mut memory.frames),
+            None => memory.frames.allocate(),
+        })?;
+        let start = (self.direct_map + page) as *mut u8;
+        // SAFETY: la pagina è appena stata assegnata e la mappa diretta la rende scrivibile.
+        unsafe { ptr::write_bytes(start, 0, PAGE_SIZE as usize) };
+        if self.write_back {
+            nova_hal::write_back(start, PAGE_SIZE as usize);
+        }
+        Some(page)
+    }
+
+    fn release(&mut self, page: u64) {
+        with(|memory| memory.release(page));
+        if let Some(budget) = &self.budget {
+            budget.give_back(1);
+        }
+    }
+
+    fn read(&self, address: u64) -> u64 {
+        // SAFETY: l'indirizzo, allineato, sta in una pagina di `allocate`. L'unità può modificarla,
+        // perciò la lettura è volatile.
+        unsafe { ((self.direct_map + address) as *const u64).read_volatile() }
+    }
+
+    fn write(&mut self, address: u64, value: u64) {
+        let target = (self.direct_map + address) as *mut u64;
+        // SAFETY: come sopra. Nessun riferimento a queste pagine esiste mai.
+        unsafe { target.write_volatile(value) };
+        if self.write_back {
+            nova_hal::write_back(target.cast(), size_of::<u64>());
+        }
     }
 }
 
@@ -628,12 +696,8 @@ impl UserSpace {
         self.add_device_pages(control, physical, reserved, access)
     }
 
-    /// Aggiunge memoria azzerata e contigua, condivisa con un dispositivo.
-    pub(crate) fn add_device_memory(
-        &mut self,
-        control: &Arc<Control>,
-        length: u64,
-    ) -> Result<(u64, DeviceMemory), MemoryError> {
+    /// Assegna al processo memoria azzerata e contigua per un dispositivo, ancora da mappare.
+    pub(crate) fn allocate_device_memory(&self, length: u64) -> Result<DeviceMemory, MemoryError> {
         let pages = (length / PAGE_SIZE) as usize;
         let budget = self.budget.as_ref().ok_or(MemoryError::OutOfFrames)?;
         if !budget.take(pages) {
@@ -652,18 +716,24 @@ impl UserSpace {
             budget.give_back(pages);
             return Err(MemoryError::OutOfFrames);
         };
-        // Da qui in poi le restituisce il valore, anche in caso di errore.
-        let memory = DeviceMemory {
+        Ok(DeviceMemory {
             start,
             pages,
             budget: Arc::clone(budget),
-        };
+        })
+    }
+
+    /// Rende accessibile al programma memoria che resta di `control`.
+    pub(crate) fn add_device_memory(
+        &mut self,
+        control: &Arc<Control>,
+        physical: Range<u64>,
+    ) -> Result<u64, MemoryError> {
         let access = Access {
             user: true,
             ..Access::READ_WRITE
         };
-        let address = self.add_device_pages(control, start..start + length, 0..0, access)?;
-        Ok((address, memory))
+        self.add_device_pages(control, physical, 0..0, access)
     }
 
     fn add_device_pages(

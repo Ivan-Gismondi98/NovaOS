@@ -34,7 +34,7 @@ La descrizione è in [Dispositivi](../kernel/dispositivi.md).
 
 - Ogni interrupt risveglia un processo: per dispositivi molto veloci serviranno misure e, forse, un percorso diverso.
 - Rilasciare un dispositivo dura almeno 100 ms.
-- Finché manca l'IOMMU i driver con accesso alla memoria vanno considerati fidati.
+- Senza isolamento della memoria i driver che la usano vanno considerati fidati: vedere la decisione [0014](0014-isolamento-dei-dispositivi.md).
 
 ## Verifica
 

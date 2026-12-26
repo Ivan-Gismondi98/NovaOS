@@ -87,6 +87,8 @@ behaviors! {
     /// essere fermato.
     AbandonDevice,
     ReachInterruptTable,
+    /// Chiede al dispositivo di scrivere all'indirizzo fisico indicato, di altri.
+    ReachOtherMemory,
     /// Tenta di usare un dispositivo che il kernel non ha potuto ripristinare.
     FindLostDevice,
     /// Usa il gestore dei dispositivi con driver validi e difettosi.

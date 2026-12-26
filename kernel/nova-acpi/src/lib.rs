@@ -197,6 +197,86 @@ impl PciConfiguration {
     }
 }
 
+/// Unità che controlla gli accessi in memoria dei dispositivi, dalla tabella DMAR di Intel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceIsolation<'a> {
+    /// Indirizzo fisico dei registri.
+    pub registers: u64,
+    all_devices: bool,
+    scopes: &'a [u8],
+}
+
+impl<'a> DeviceIsolation<'a> {
+    /// Accetta una sola unità. Con più unità, o se il firmware chiede di lasciare ad alcuni
+    /// dispositivi aree di memoria proprie, l'errore è [`AcpiError::Unsupported`].
+    pub fn parse(table: &Table<'a>) -> Result<Self, AcpiError> {
+        const FIRST_ENTRY: usize = HEADER_SIZE + 12;
+        const UNIT: u16 = 0;
+        const RESERVED_MEMORY: u16 = 1;
+        const ALL_DEVICES: u8 = 1;
+        if &table.signature() != b"DMAR" {
+            return Err(AcpiError::Signature);
+        }
+        let mut entries = table.0.get(FIRST_ENTRY..).ok_or(AcpiError::Length)?;
+        let mut found = None;
+        while !entries.is_empty() {
+            let header = read_u32(entries, 0)?;
+            let length = (header >> 16) as usize;
+            if length < 4 {
+                return Err(AcpiError::Length);
+            }
+            let (entry, rest) = entries.split_at_checked(length).ok_or(AcpiError::Length)?;
+            entries = rest;
+            match header as u16 {
+                UNIT => {
+                    let flags = read_u32(entry, 4)?;
+                    let registers =
+                        u64::from(read_u32(entry, 8)?) | u64::from(read_u32(entry, 12)?) << 32;
+                    // La parte alta di `flags` è il segmento PCI.
+                    let usable =
+                        flags >> 16 == 0 && registers != 0 && registers.is_multiple_of(4096);
+                    if !usable || found.is_some() {
+                        return Err(AcpiError::Unsupported);
+                    }
+                    let scopes = &entry[16..];
+                    let mut rest = scopes;
+                    while !rest.is_empty() {
+                        (_, rest) = split_entry(rest).ok_or(AcpiError::Length)?;
+                    }
+                    found = Some(Self {
+                        registers,
+                        all_devices: flags as u8 & ALL_DEVICES != 0,
+                        scopes,
+                    });
+                }
+                RESERVED_MEMORY => return Err(AcpiError::Unsupported),
+                _ => {}
+            }
+        }
+        found.ok_or(AcpiError::Unsupported)
+    }
+
+    /// Indica se l'unità controlla la funzione PCI indicata e, se è un collegamento tra bus, tutto
+    /// ciò che sta oltre.
+    #[must_use]
+    pub fn includes(&self, bus: u8, device: u8, function: u8) -> bool {
+        const DEVICE: u8 = 1;
+        const BRIDGE: u8 = 2;
+        let mut scopes = self.scopes;
+        let listed = core::iter::from_fn(move || {
+            let (scope, rest) = split_entry(scopes)?;
+            scopes = rest;
+            Some(scope)
+        })
+        // Ignora i percorsi con più passaggi, più lunghi, che richiedono i numeri dei bus.
+        .any(|scope| {
+            matches!(scope, [DEVICE | BRIDGE, 8, _, _, _, start, path @ ..]
+                if *start == bus && path == [device, function])
+        });
+        self.all_devices || listed
+    }
+}
+
 /// Separa la prima voce: il primo byte è il tipo, il secondo la lunghezza.
 fn split_entry(entries: &[u8]) -> Option<(&[u8], &[u8])> {
     let length = usize::from(*entries.get(1)?);
@@ -348,5 +428,74 @@ mod tests {
         let short = table(b"MCFG", &[0; 4]);
         let result = PciConfiguration::parse(&Table::parse(&short).unwrap());
         assert_eq!(result, Err(AcpiError::Length));
+    }
+
+    #[test]
+    fn only_one_isolation_unit_is_accepted() {
+        fn unit(flags: u8, segment: u8, registers: u64) -> Vec<u8> {
+            let mut bytes = std::vec![0, 0, 16, 0, flags, 0, segment, 0];
+            bytes.extend(registers.to_le_bytes());
+            bytes
+        }
+        let parse = |parts: &[Vec<u8>]| {
+            let mut body = std::vec![0; 12];
+            body.extend(parts.concat());
+            let bytes = table(b"DMAR", &body);
+            DeviceIsolation::parse(&Table::parse(&bytes).unwrap())
+                .map(|unit| (unit.registers, unit.all_devices))
+        };
+        let good = unit(1, 0, 0xfed9_0000);
+        let listed = |scopes: &[u8]| {
+            let mut bytes = unit(0, 0, 0xfed9_0000);
+            bytes.extend(scopes);
+            bytes[2] = bytes.len() as u8;
+            bytes
+        };
+        let other = std::vec![2, 0, 8, 0, 0, 0, 0, 0];
+        let expected = Ok((0xfed9_0000, true));
+        assert_eq!(parse(core::slice::from_ref(&good)), expected);
+        assert_eq!(parse(&[other, good.clone()]), expected);
+        let reserved = std::vec![1, 0, 4, 0];
+        for parts in [
+            &[][..],
+            &[good.clone(), good.clone()],
+            &[good.clone(), reserved],
+            &[unit(1, 1, 0xfed9_0000)],
+            &[unit(1, 0, 0xfed9_0010)],
+            &[unit(1, 0, 0)],
+        ] {
+            assert_eq!(parse(parts), Err(AcpiError::Unsupported));
+        }
+        for part in [
+            listed(&[1, 0]),
+            listed(&[1, 9, 0, 0, 0, 0, 1, 0]),
+            std::vec![0, 0, 0, 0],
+            std::vec![0, 0, 99, 0],
+            std::vec![0, 0],
+        ] {
+            assert_eq!(parse(&[part]), Err(AcpiError::Length));
+        }
+    }
+
+    #[test]
+    fn isolated_devices_are_listed() {
+        let mut body = std::vec![0; 12];
+        // Un controller degli interrupt, un dispositivo, un collegamento e un percorso più lungo.
+        let scopes = [
+            &[3, 8, 0, 0, 0, 0, 9, 0][..],
+            &[1, 8, 0, 0, 0, 0, 2, 1],
+            &[2, 8, 0, 0, 0, 0, 1, 0],
+            &[1, 10, 0, 0, 0, 0, 4, 0, 5, 0],
+        ]
+        .concat();
+        body.extend([0, 0, 16 + scopes.len() as u8, 0, 0, 0, 0, 0]);
+        body.extend(0xfed9_0000_u64.to_le_bytes());
+        body.extend(scopes);
+        let bytes = table(b"DMAR", &body);
+        let unit = DeviceIsolation::parse(&Table::parse(&bytes).unwrap()).unwrap();
+        assert!(unit.includes(0, 2, 1) && unit.includes(0, 1, 0));
+        for (bus, device, function) in [(0, 9, 0), (0, 2, 0), (1, 2, 1), (0, 4, 0), (0, 5, 0)] {
+            assert!(!unit.includes(bus, device, function));
+        }
     }
 }

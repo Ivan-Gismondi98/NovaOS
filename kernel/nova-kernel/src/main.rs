@@ -20,6 +20,7 @@ mod deferred;
 mod device;
 mod entry;
 mod heap;
+mod isolation;
 mod limine;
 mod memory;
 mod object;
@@ -69,6 +70,8 @@ fn kernel_main() -> ! {
     threads::init();
     deferred::init();
     device::init(tables.pci);
+    // Dopo aver spento l'accesso alla memoria dei dispositivi.
+    isolation::init(tables.isolation);
     let raw = Box::new(raw);
     let main = threads::spawn(Class::Interactive, Affinity::ANY, move || {
         first_thread(&raw)
