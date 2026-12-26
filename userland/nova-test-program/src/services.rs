@@ -2,7 +2,7 @@
 
 use core::ptr;
 
-use nova_rt::ipc::{Channel, Event, wait};
+use nova_rt::ipc::{Channel, Event, Handle, wait};
 use nova_rt::process::{Launch, Limits, Outcome, Priority, Process, Program};
 use nova_rt::{Call, CallError, Rights};
 
@@ -84,6 +84,7 @@ pub(crate) fn start_programs(handle: u64) {
     }
 
     refuse_bad_requests(&program);
+    grant_priority(&program);
     create_program();
 
     // Lo stack ha la dimensione chiesta, che conta tra le pagine del processo.
@@ -178,7 +179,7 @@ fn refuse_bad_requests(program: &Program) {
         ([2, PAGES, 0, 0, 12345, 0, 0], CallError::Handle),
         ([2, PAGES, 0, 0, fixed.raw(), 0, 0], CallError::Rights),
         // Urgenza sconosciuta e campo riservato.
-        ([2, PAGES, 0, 0, 0, 0, 3], CallError::Argument),
+        ([2, PAGES, 0, 0, 0, 0, 5], CallError::Argument),
         ([2, PAGES, 0, 0, 0, 0, 1 << 32], CallError::Argument),
     ] {
         let address = ptr::from_ref(&words).addr() as u64;
@@ -201,6 +202,60 @@ fn refuse_bad_requests(program: &Program) {
         raw(Call::GetOutcome, [event.0.raw(), 0, 0]),
         CallError::Handle,
     );
+}
+
+fn start_with_priority(
+    program: &Program,
+    behavior: Behavior,
+    priority: Priority,
+    handle: Option<Handle>,
+) -> Result<Process, CallError> {
+    let launch = Launch {
+        pages: PAGES,
+        arguments: [behavior as u64, 0],
+        limits: Limits {
+            priority,
+            ..Limits::NONE
+        },
+        ..Launch::ORDINARY
+    };
+    program.start_with(&launch, handle)
+}
+
+/// Il permesso di assegnare il tempo reale vale solo per chi lo riceve espressamente.
+fn grant_priority(program: &Program) {
+    for priority in [Priority::Realtime, Priority::Supervisor] {
+        let child = start_with_priority(program, Behavior::Normal, priority, None);
+        assert!(
+            wait_outcome(&ok(child)) == Outcome::Exited(0),
+            "esito errato"
+        );
+    }
+    for priority in [
+        Priority::Inherited,
+        Priority::Background,
+        Priority::Idle,
+        Priority::Realtime,
+    ] {
+        let copy = ok(program.0.duplicate(Rights::START | Rights::TRANSFER));
+        let child = start_with_priority(program, Behavior::AskPriority, priority, Some(copy));
+        assert!(
+            wait_outcome(&ok(child)) == Outcome::Exited(0),
+            "priorità non concessa ottenuta"
+        );
+    }
+}
+
+pub(crate) fn ask_priority(handle: u64) {
+    let Some(program) = Handle::from_raw(handle).map(Program) else {
+        panic!("programma assente");
+    };
+    for priority in [Priority::Realtime, Priority::Supervisor] {
+        expect(
+            start_with_priority(&program, Behavior::Normal, priority, None),
+            CallError::Rights,
+        );
+    }
 }
 
 /// Avvia programmi che ne avviano altri, ognuno con limiti molto più ampi di quello di questo, poi

@@ -4,6 +4,7 @@ use core::time::Duration;
 
 use nova_program::files::Access;
 use nova_rt::ipc::Channel;
+use nova_rt::process::Priority;
 use nova_volumes::{
     ADD_DISK, DISK_LOST, DISK_READY, Id, MAX_OPEN, OPEN, OPENED, OpenRequest, PROTOCOL, REFUSED,
     Refusal, SET_PROGRAM, Volume,
@@ -28,6 +29,7 @@ impl Volumes {
             "gestore dei volumi",
             resources.program("volumi")?,
             (PAGES, STACK_PAGES),
+            Priority::Inherited,
             PROTOCOL,
             CLOSE_TIMEOUT,
         )?;

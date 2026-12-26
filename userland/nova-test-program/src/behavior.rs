@@ -125,6 +125,8 @@ behaviors! {
     SpinThreads,
     /// Avvia thread e programmi finché il kernel lo consente: l'argomento è il limite atteso.
     Multiply,
+    /// Chiede priorità che chi lo ha avviato non gli ha concesso. Riceve un programma da avviare.
+    AskPriority,
     /// Driver con il difetto indicato.
     FaultyDriver,
 }

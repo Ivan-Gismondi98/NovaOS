@@ -272,8 +272,14 @@ impl Process {
         {
             return Err(CallError::Argument);
         }
-        let class = match Priority::from_number(header.priority).ok_or(CallError::Argument)? {
-            Priority::Inherited => self.class,
+        let priority = Priority::from_number(header.priority).ok_or(CallError::Argument)?;
+        let is_supervisor = priority == Priority::Supervisor;
+        let class = match priority {
+            Priority::Realtime | Priority::Supervisor if !self.is_supervisor => {
+                return Err(CallError::Rights);
+            }
+            Priority::Realtime => Class::Realtime,
+            Priority::Inherited | Priority::Supervisor => self.class,
             // Una classe maggiore è meno urgente.
             Priority::Background => self.class.max(Class::Background),
             Priority::Idle => Class::Idle,
@@ -313,6 +319,7 @@ impl Process {
                 arguments: header.arguments,
                 capability,
                 class,
+                is_supervisor,
                 limits,
                 charge,
             },

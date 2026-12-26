@@ -138,6 +138,7 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::SpinThreads => threads::spin(argument),
         Behavior::Multiply => succeed(|| services::multiply(handle, argument)),
         Behavior::UseStack => succeed(|| use_stack(argument)),
+        Behavior::AskPriority => succeed(|| services::ask_priority(handle)),
         Behavior::FaultyDriver => drivers::run_faulty(handle, argument),
         Behavior::FindLostDevice => succeed(|| devices::find_lost(handle)),
         Behavior::OverflowStack => {

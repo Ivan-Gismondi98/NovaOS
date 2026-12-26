@@ -3,7 +3,7 @@
 use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
-use nova_rt::process::{Launch, Process, Program};
+use nova_rt::process::{Launch, Limits, Priority, Process, Program};
 
 use crate::Problem;
 
@@ -29,6 +29,7 @@ impl Child {
         name: &'static str,
         program: &Program,
         (pages, stack_pages): (u64, u32),
+        priority: Priority,
         protocol: u32,
         close_timeout: Duration,
     ) -> Result<Self, Problem> {
@@ -36,6 +37,10 @@ impl Child {
         let launch = Launch {
             pages,
             stack_pages,
+            limits: Limits {
+                priority,
+                ..Limits::NONE
+            },
             ..Launch::ORDINARY
         };
         let process = program.start_with(&launch, Some(far.0))?;

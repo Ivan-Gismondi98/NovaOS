@@ -17,7 +17,7 @@ use nova_driver_manifest::{
 };
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
-use nova_rt::process::{Outcome, Process, Program};
+use nova_rt::process::{Launch, Limits, Outcome, Priority, Process, Program};
 use nova_rt::{CallError, Rights};
 use nova_supervision::Failures;
 
@@ -423,8 +423,20 @@ fn start_driver(entry: &Entry, driver: usize, device: &Device) -> Result<Active,
     let [near, far] = Channel::pair()?;
     // Il messaggio parte prima del driver: lo troverà nella coda.
     near.send(&mut message(DEVICE, Some(device)), NOW)?;
-    let pages = manifest.pages.into();
-    let process = entry.program.start(pages, entry.arguments, Some(far.0))?;
+    let launch = Launch {
+        pages: manifest.pages.into(),
+        arguments: entry.arguments,
+        limits: Limits {
+            priority: if manifest.is_realtime {
+                Priority::Realtime
+            } else {
+                Priority::Inherited
+            },
+            ..Limits::NONE
+        },
+        ..Launch::ORDINARY
+    };
+    let process = entry.program.start_with(&launch, Some(far.0))?;
     let now = nova_rt::now();
     Ok(Active {
         driver,

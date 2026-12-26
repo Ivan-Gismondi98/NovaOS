@@ -207,24 +207,39 @@ pub struct Status {
     pub is_playing: bool,
     /// Sta usando il microfono.
     pub is_recording: bool,
+    /// Per tutto il computer, quante volte la scheda è rimasta senza suono per un momento, perché un
+    /// programma o il servizio erano in ritardo. Dopo il massimo ricomincia da zero.
+    pub interruptions: u32,
 }
 
 impl Status {
-    pub const LENGTH: usize = 4;
+    pub const LENGTH: usize = 8;
 
     #[must_use]
     pub fn encode(self) -> [u8; Self::LENGTH] {
+        let [a, b, c, d] = self.interruptions.to_le_bytes();
         [
             self.access.encode(),
             self.volume.level,
             self.volume.is_muted.into(),
             u8::from(self.is_playing) | u8::from(self.is_recording) << 1,
+            a,
+            b,
+            c,
+            d,
         ]
     }
 
     #[must_use]
     pub fn decode(data: &[u8]) -> Option<Self> {
-        let &[access, level, muted @ 0..=1, activity @ 0..=3] = data else {
+        let &[
+            access,
+            level,
+            muted @ 0..=1,
+            activity @ 0..=3,
+            ref interruptions @ ..,
+        ] = data
+        else {
             return None;
         };
         Some(Self {
@@ -232,6 +247,7 @@ impl Status {
             volume: Volume::new(level, muted == 1)?,
             is_playing: activity & 1 != 0,
             is_recording: activity & 2 != 0,
+            interruptions: u32::from_le_bytes(interruptions.try_into().ok()?),
         })
     }
 }
@@ -292,15 +308,17 @@ mod tests {
                 volume: MUTED,
                 is_playing,
                 is_recording,
+                interruptions: 0x0102_0304,
             };
             assert_eq!(Status::decode(&status.encode()), Some(status));
         }
         for data in [
-            &[0; 3][..],
-            &[8, 0, 0, 0],
-            &[0, 101, 0, 0],
-            &[0, 0, 2, 0],
-            &[0, 0, 0, 4],
+            &[0; 7][..],
+            &[0; 9],
+            &[8, 0, 0, 0, 0, 0, 0, 0],
+            &[0, 101, 0, 0, 0, 0, 0, 0],
+            &[0, 0, 2, 0, 0, 0, 0, 0],
+            &[0, 0, 0, 4, 0, 0, 0, 0],
         ] {
             assert_eq!(Status::decode(data), None);
         }
