@@ -30,6 +30,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `userland/nova-std-test`: programma di prova della [libreria standard](libreria-standard.md);
 - `userland/nova-session`: sessione provvisoria, letta dal disco;
 - `userland/nova-identity-test` e `userland/nova-permissions-test`: accesso, sessioni e applicazione di prova;
+- `applications/nova-app-manifest` e `applications/nova-package`: [pacchetti](../apps/pacchetti.md);
 - `userland/nova-launcher`: avvio delle applicazioni isolate;
 - `services/nova-system`: [programma iniziale](../services/avvio-del-sistema.md);
 - `services/nova-service-manager`: gestore dei servizi;

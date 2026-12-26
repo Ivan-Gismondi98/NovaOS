@@ -9,9 +9,8 @@
 mod application;
 #[cfg(target_os = "nova")]
 mod launch;
-mod manifest;
 
-pub use application::{Application, MANIFEST, OpenError, PROGRAM};
+pub use application::{Application, OpenError};
 #[cfg(target_os = "nova")]
 pub use launch::{audio_access, command};
-pub use manifest::{Manifest, ManifestError, Permission};
+pub use nova_app_manifest::{FILE as MANIFEST, PROGRAM};

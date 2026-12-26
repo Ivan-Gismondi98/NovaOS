@@ -4,18 +4,11 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use nova_app_manifest::{FILE, MAX_LENGTH, Manifest};
 use nova_permissions::Profile;
 
-use crate::manifest::{Manifest, ManifestError};
-
-/// Dichiarazione dell'applicazione.
-pub const MANIFEST: &str = "applicazione.txt";
-/// File da eseguire.
-pub const PROGRAM: &str = "programma";
 /// Applicazioni installate, in una cartella che gli utenti non possono modificare.
 const INSTALLED: &str = "/programmi/applicazioni";
-/// Byte del manifesto.
-const MAX_LENGTH: u64 = 16 << 10;
 
 #[derive(Clone, Debug)]
 pub struct Application {
@@ -31,7 +24,9 @@ pub enum OpenError {
     /// Il nome ha lettere minuscole, cifre e trattini, fino a 32 caratteri.
     Name,
     File(io::Error),
-    Manifest(ManifestError),
+    Manifest(nova_app_manifest::Error),
+    /// Il manifesto ha un identificativo diverso dal nome della cartella.
+    Mismatch,
 }
 
 impl From<io::Error> for OpenError {
@@ -61,16 +56,17 @@ impl Application {
         }
         let directory = parent.join(name);
         let mut text = String::new();
-        let file = File::open(directory.join(MANIFEST))?;
-        // Un manifesto più lungo è incompleto, quindi quasi certamente errato: lo dice la lettura.
-        file.take(MAX_LENGTH + 1).read_to_string(&mut text)?;
-        if text.len() as u64 > MAX_LENGTH {
-            return Err(io::Error::from(io::ErrorKind::FileTooLarge).into());
+        let file = File::open(directory.join(FILE))?;
+        // Un byte in più basta a rifiutare un manifesto troppo lungo.
+        file.take(MAX_LENGTH as u64 + 1).read_to_string(&mut text)?;
+        let manifest = Manifest::parse(&text).map_err(OpenError::Manifest)?;
+        if manifest.name != name {
+            return Err(OpenError::Mismatch);
         }
         Ok(Self {
             name: name.into(),
             profile,
-            manifest: Manifest::parse(&text).map_err(OpenError::Manifest)?,
+            manifest,
             directory,
         })
     }
@@ -96,17 +92,23 @@ mod tests {
         let root = env::temp_dir().join(format!("nova-launcher-{}", process::id()));
         let directory = root.join("gioco");
         fs::create_dir_all(&directory).unwrap();
-        let write = |text: &str| fs::write(directory.join(MANIFEST), text).unwrap();
-        write("permesso = rete: Giocare con gli amici\n");
+        let write = |text: &str| fs::write(directory.join(FILE), text).unwrap();
+        let base = "identificativo = gioco\nnome = Gioco\nversione = 1.0.0\neditore = Anna\n";
+        write(&format!("{base}permesso = rete: Giocare con gli amici\n"));
         let application = Application::external(&directory).unwrap();
         assert_eq!(application.name, "gioco");
         assert_eq!(application.profile, Profile::Restricted);
         assert_eq!(application.manifest.permissions.len(), 1);
 
-        write(&"#\n".repeat(MAX_LENGTH as usize));
+        write(&base.replace("gioco", "altro"));
         assert!(matches!(
             Application::external(&directory),
-            Err(OpenError::File(_))
+            Err(OpenError::Mismatch)
+        ));
+        write(&"#\n".repeat(MAX_LENGTH));
+        assert!(matches!(
+            Application::external(&directory),
+            Err(OpenError::Manifest(nova_app_manifest::Error::Length))
         ));
         fs::remove_dir_all(&root).unwrap();
         for name in ["../accesso", "", "Gioco", ".."] {
