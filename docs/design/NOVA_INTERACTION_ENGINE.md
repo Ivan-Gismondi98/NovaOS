@@ -1,0 +1,120 @@
+# NOVA Interaction Engine
+
+Progetto del sistema di interazione. I requisiti stanno nella [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md); qui si descrive come realizzarli. **Stato: progetto, nessun codice scritto.**
+
+## 1. Percorso di un evento
+
+```mermaid
+flowchart LR
+  D[Driver] --> I[Input Manager]
+  I --> G[Gesture Manager]
+  A[Accessibility Service] --> G
+  P[(Profilo)] --> G
+  G --> S[Desktop Shell e Window Manager]
+  G --> F[Finestra attiva]
+```
+
+L'Input Manager trasforma i dati dei driver in contatti con posizione e istante. Il Gesture Manager riconosce i gesti e cerca l'azione nel profilo. La posizione delle finestre serve a decidere a chi appartiene un tocco sullo schermo: la fornisce il Window Manager.
+
+Se il Gesture Manager non risponde entro un tempo limitato, l'Input Manager consegna direttamente clic e tasti.
+
+## 2. Clic e doppio clic
+
+Il clic singolo seleziona **subito**, senza attendere un eventuale secondo clic. Il secondo, se arriva in tempo e nello stesso punto, apre.
+
+Se l'utente sceglie "un clic apre", il doppio clic sullo stesso elemento non ha un'azione propria. Averle entrambe obbligherebbe il sistema ad aspettare circa mezzo secondo a ogni clic.
+
+Il prototipo su Linux oggi apre una cartella al secondo clic a qualunque distanza di tempo: va adeguato.
+
+## 3. Pressione prolungata
+
+I gradi 0,5, 1, 3 e 10 secondi si attraversano in ordine. Se ciascuno scattasse alla propria soglia, per arrivare a Edit Mode si aprirebbero prima anteprima e menu. Perciò:
+
+1. durante la pressione un anello mostra il grado raggiunto e il nome dell'azione;
+2. l'azione parte al **rilascio**, per il grado raggiunto;
+3. l'ultimo grado configurato parte da solo alla soglia, senza attendere il rilascio;
+4. Esc o uno spostamento oltre la soglia annullano;
+5. se l'oggetto è trascinabile, lo spostamento avvia il trascinamento.
+
+Nel profilo iniziale i 10 secondi non hanno un'azione, quindi Edit Mode si apre appena si raggiungono i 3 secondi.
+
+A tre secondi l'azione dipende dal componente:
+
+| Componente | Azione |
+|---|---|
+| Dock, pannelli, widget, launcher, Controlli Rapidi | Edit Mode |
+| File, cartelle, elenchi | Selezione multipla |
+| Contenuto di un'applicazione | Decide l'applicazione |
+
+## 4. Conflitti
+
+Si applica la prima regola che decide:
+
+1. interazioni riservate al sistema;
+2. regole di accessibilità attive;
+3. modalità in corso, come Edit Mode o un trascinamento;
+4. associazione dell'applicazione attiva;
+5. associazione globale del profilo.
+
+Un gesto iniziato non cambia destinatario. Il numero di dita si fissa dopo un breve intervallo, così appoggiarne quattro non produce prima uno swipe a tre. Swipe e pinch si escludono: vince il primo che supera la propria soglia.
+
+Le Impostazioni rifiutano due azioni per la stessa interazione nello stesso contesto e avvisano quando un'associazione ne nasconde un'altra.
+
+## 5. Azioni
+
+Ogni azione appartiene a un elenco noto e dichiara una categoria:
+
+| Categoria | Esempi | Gesti ammessi |
+|---|---|---|
+| Libera | Scorrere, cambiare desktop, mostrare un'anteprima | Tutti |
+| Reversibile | Chiudere una finestra, spostare nel Cestino | Tutti, con annullamento disponibile |
+| Sensibile | Arrestare il computer, terminare la sessione | Tutti, con conferma |
+| Distruttiva | Svuotare il Cestino, eliminare definitivamente | Nessun gesto; solo menu o tastiera, con conferma |
+
+Chiudere una finestra è reversibile solo se l'applicazione conserva il lavoro; altrimenti è l'applicazione a chiedere conferma.
+
+## 6. Profili
+
+| Profilo | Differenze rispetto a Standard |
+|---|---|
+| **Standard** | Valori iniziali della REV17, cap. 4 |
+| **macOS-like** | Panoramica con quattro dita verso l'alto, finestre dell'applicazione verso il basso, desktop con quattro dita di lato, scorrimento naturale |
+| **Touch** | Un tocco apre, aree attive più grandi, pressione prolungata al posto del clic destro |
+| **Minimal** | Solo clic, scorrimento e tastiera; nessun gesto con più dita |
+| **Personalizzato** | Copia di Standard modificabile |
+
+Per macOS il riferimento è la [guida Apple ai gesti](https://support.apple.com/102482). In alcune versioni gli stessi gesti usano tre dita.
+
+Le preferenze sono locali e appartengono all'utente. Il file esportato ha una versione, contiene soltanto associazioni e non include nomi di file o dati personali. Le associazioni per applicazioni assenti restano inattive e vengono segnalate.
+
+## 7. Edit Mode
+
+- Una griglia guida l'allineamento; i componenti non possono uscire dallo schermo né sovrapporsi in modo da nascondere un comando essenziale.
+- "Annulla", "Ripristina" e "Fine" sono sempre visibili. Un layout non confermato torna al precedente dopo un arresto.
+- Forma e colori restano nei limiti dei token: contrasto minimo e area attiva di 28×28 non si possono ridurre.
+- Da tastiera: Tab sceglie il componente, le frecce lo spostano, Maiusc e frecce lo ridimensionano, Invio conferma, Esc annulla.
+- Le schermate fornite dal responsabile del progetto mostrano due soluzioni utili: le impostazioni del pannello accanto all'elemento modificato, con anteprime di posizione, larghezza e opacità; schede dei gesti con disegno del movimento, attivazione, azione e interruttore. Sono riferimenti funzionali: grafica e testi NOVA restano originali.
+
+## 8. Accessibilità
+
+- L'azione al rilascio e la possibilità di annullare seguono il criterio [WCAG 2.5.2](https://www.w3.org/WAI/WCAG22/Understanding/pointer-cancellation).
+- Ogni gesto con più dita o con un percorso ha un'alternativa a clic singolo e una da tastiera.
+- Le durate si possono moltiplicare o sostituire: una pressione di tre secondi può diventare un comando nel menu.
+- Lo screen reader annuncia ingresso e uscita da Edit Mode, il grado raggiunto e l'azione eseguita. I suoi gesti hanno la precedenza.
+
+## 9. Tappe
+
+| Tappa | Risultato | Verifica | Prerequisito |
+|---|---|---|---|
+| **I1** Regole | Libreria Rust `nova-interaction`, `no_std`: gesti, durate, conflitti, profili, formato di esportazione | Sequenze di eventi registrate, casi limite, file importati non validi | Approvazione |
+| **I2** Prototipo | Doppio clic, pressione prolungata, Edit Mode e pagina Impostazioni nel prototipo su Linux | Immagini di confronto, tastiera, albero semantico | I1 |
+| **I3** Input reale | Driver di tastiera, mouse e multitouch virtuali, Input Manager | Eventi inviati da QEMU | Fase 12 |
+| **I4** Servizio | Gesture Manager isolato, profili salvati | Arresto e riavvio senza perdere clic e tasti; persistenza dopo il riavvio | Fase 13 |
+| **I5** Desktop | Impostazioni ed Edit Mode nella Desktop Shell | Criteri della REV17, cap. 11 | I4, tappa G8 |
+| **I6** Dispositivi fisici | Touchpad e touchscreen reali | Prove per modello | Hardware e autorizzazione |
+
+I2 mostra regole reali in un prototipo: le preferenze valgono per la prova in corso e non equivalgono a un servizio di NOVA OS.
+
+## 10. Prestazioni
+
+Obiettivi iniziali, da misurare e correggere: riconoscimento sotto 1 ms per evento, nessuna memoria allocata per evento, nessun ritardo aggiunto a puntatore e tasti. L'attesa necessaria a distinguere un gesto non blocca il movimento del puntatore.

@@ -15,6 +15,7 @@ Aggiornato il 26 dicembre 2026.
 | Componenti | Primo insieme | Libreria `nova-ui-core` | 15 prove: disposizione, tastiera, puntatore, semantica | Scorrimento, schede, selezione multipla, animazioni |
 | Renderer | Sì, `vello_cpu` e `parley` | **Solo prototipo su Linux** | 11 prove, immagini di riferimento, tempi, ridisegno parziale | Più thread, movimento fluido in 4K |
 | Finestre, compositor | Struttura | No | No | Tutto |
+| Interazione e gesti | Sì, [progetto](NOVA_INTERACTION_ENGINE.md) | No | No | Tutto, tappe I1-I6 |
 | Shell e applicazioni | Struttura | **Solo dimostrazione su Linux** | Cartelle reali in sola lettura | Tutto, su NOVA OS |
 
 ## 2. Il vincolo principale
@@ -25,7 +26,7 @@ Si completano però le parti indipendenti dal kernel, provate sul computer di sv
 
 ## 3. Tappe
 
-Le tappe hanno la sigla G per non confonderle con le Fasi della specifica. Il 26 dicembre 2026 il responsabile del progetto ha approvato G1, G2 e G3, poi ha chiesto di proseguire con le scelte consigliate: G4 e G5 sono state svolte su questa base. Lo stesso giorno ha confermato sfondi, tinte dei temi scuri e librerie grafiche; restano da rivedere le [scelte di comportamento](NOVA_DESIGN_SYSTEM.md#scelte-fatte-nel-codice).
+Le tappe hanno la sigla G per non confonderle con le Fasi della specifica. Il 26 dicembre 2026 il responsabile del progetto ha approvato G1, G2 e G3, poi ha chiesto di proseguire con le scelte consigliate: G4 e G5 sono state svolte su questa base. Lo stesso giorno ha confermato sfondi, tinte dei temi scuri e librerie grafiche; le [scelte di comportamento](NOVA_DESIGN_SYSTEM.md#scelte-fatte-nel-codice) diventano valori configurabili con la REV17.
 
 - **G1:** completata.
 - **G2:** completata, logo approvato. Le icone semplificate sono state aggiunte dopo.
@@ -49,6 +50,8 @@ Le tappe hanno la sigla G per non confonderle con le Fasi della specifica. Il 26
 | **G11** Controlli Rapidi e notifiche | Collegati ai servizi disponibili | Stati di errore e assenza del servizio | Fasi 10, 11 e 13 |
 | **G12** Desktop virtuali e animazioni | Transizioni complete | Tempo dei frame, movimento ridotto | G8 |
 | **G13** Verifica finale | Accessibilità, prestazioni, regressioni | Screen reader, tastiera, percentili | Tutte |
+
+Le tappe del NOVA Interaction Engine, da I1 a I6, sono nel [suo progetto](NOVA_INTERACTION_ENGINE.md#9-tappe).
 
 L'ordine segue quello richiesto, con due modifiche: l'accessibilità è un criterio di ogni tappa e non solo la penultima voce; i mockup anticipano il controllo di fedeltà, prima di scrivere codice.
 
@@ -89,13 +92,11 @@ Una corrispondenza pixel per pixel non è un obiettivo: le tre immagini divergon
 
 Con l'approvazione del piano sono approvate le voci da G-01 a G-06. G-07, l'aspetto degli sfondi e le tinte dei temi scuri sono stati confermati il 26 dicembre 2026.
 
-## 6. Prove da fare su GhismoPC
+## 6. Prove su GhismoPC
 
-Da eseguire in Ubuntu 24.04 (WSL), dalla cartella `graphics/`:
+Il 26 dicembre 2026, in WSL, sono riusciti i test con le immagini di riferimento e sono stati misurati i [tempi di disegno](NOVA_GRAPHICS_LIBRARIES.md#su-ghismopc).
 
-1. `cargo test --workspace`: le immagini di riferimento devono coincidere anche su un altro processore.
-2. `cargo run --release -p nova-ui-prototype -- misure`: tempi su un computer reale, da aggiungere al confronto.
-3. `cargo run --release -p nova-ui-prototype -- immagini <cartella>`: esame a schermo intero, su un monitor vero, di leggibilità e sfondi.
+Resta l'esame a schermo intero, su un monitor vero, di leggibilità e sfondi. Dalla cartella `graphics/`: `cargo run --release -p nova-ui-prototype -- immagini <cartella>`.
 
 ## 7. Rischi
 

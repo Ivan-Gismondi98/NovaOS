@@ -71,4 +71,4 @@ Finché un servizio manca, la sua voce non compare oppure è "Non disponibile" c
 
 ## 5. Tastiera
 
-Ogni funzione è raggiungibile senza mouse: launcher, passaggio fra finestre, affiancamento, cambio di desktop, Controlli Rapidi, notifiche. Le combinazioni si definiscono con i prototipi.
+Ogni funzione è raggiungibile senza mouse: launcher, passaggio fra finestre, affiancamento, cambio di desktop, Controlli Rapidi, notifiche. Le combinazioni si definiscono con i prototipi e l'utente può cambiarle: vedere [NOVA Interaction Engine](NOVA_INTERACTION_ENGINE.md).
