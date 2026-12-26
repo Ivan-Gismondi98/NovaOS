@@ -18,7 +18,7 @@ use nova_secrets_client::{Error as SecretError, Secrets};
 use nova_service_declaration::{Declaration, Device, FILE, MAX_LENGTH, PROGRAM, select};
 use nova_supervision::{
     CONNECT, CONNECTED, DEFINE, Definition, ENDED, GIVE, MAX_DEFINITION, MAX_NAME, NEED, PROTOCOL,
-    REFUSED, UNAVAILABLE, is_valid_name,
+    REFUSED, RENEW, UNAVAILABLE, is_valid_name,
 };
 
 use crate::audit::Audit;
@@ -356,7 +356,8 @@ impl Services {
             let data = &data[..received.length];
             let [handle, ..] = received.handles;
             match (received.protocol, received.kind) {
-                (PROTOCOL, NEED) => self.give(base, data)?,
+                (PROTOCOL, NEED) => self.give(base, data, true)?,
+                (PROTOCOL, RENEW) => self.give(base, data, false)?,
                 (PROTOCOL, ENDED) => {
                     let (outcome, name) = data.split_first_chunk().ok_or(Problem::Reply)?;
                     let outcome = ProcessOutcome::decode(u64::from_le_bytes(*outcome));
@@ -518,20 +519,24 @@ impl Services {
         }
     }
 
-    /// Consegna a un servizio le sue risorse, o nessuna se una cartella non si può aprire.
-    fn give(&self, base: &Base, name: &[u8]) -> Result<(), Problem> {
+    /// Consegna a un servizio le sue risorse, o nessuna se una cartella non si può aprire. Con `is_starting`
+    /// attende che il dispositivo sia pronto.
+    fn give(&self, base: &Base, name: &[u8], is_starting: bool) -> Result<(), Problem> {
         let mut services = self.needs.iter();
         let service = services.find(|needs| needs.service.as_bytes() == name);
         let service = service.ok_or(Problem::Reply)?;
         let mut handles = [const { None }; MAX_HANDLES];
-        let mut free = &mut handles[..];
+        let mut free = handles.iter_mut();
         if let Some(device) = service.device {
-            // Senza driver il servizio lo capisce da sé e termina.
-            let driver = base.devices.connect_service(device)?;
-            free[0] = driver.map(|channel| channel.0);
-            free = &mut free[1..];
+            // Le cartelle seguono sempre il primo posto, anche senza driver: il servizio lo capisce da sé e
+            // termina.
+            let channels = base.devices.connect_service(device, is_starting)?;
+            let count = channels.len().max(1);
+            for (handle, channel) in free.by_ref().take(count).zip(channels) {
+                *handle = Some(channel.0);
+            }
         }
-        for (handle, (access, path)) in free.iter_mut().zip(&service.folders) {
+        for (handle, (access, path)) in free.zip(&service.folders) {
             match base.volumes.open(*access, path) {
                 Ok(folder) => *handle = Some(folder.0),
                 Err(Problem::Refused(refusal)) => {

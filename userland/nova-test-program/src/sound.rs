@@ -27,7 +27,7 @@ const SHORT: Duration = Duration::from_millis(200);
 
 // Gli stessi valori sono in tools/nova-dev, `sound.rs`: vanno cambiati insieme.
 /// Periodi di ogni brano riprodotto per intero.
-const PIECES: [u32; 8] = [200, 7, 60, 100, 60, 60, 40, 20];
+const PIECES: [u32; 9] = [200, 7, 60, 100, 60, 60, 40, 20, 50];
 /// Brani interrotti, di cui può suonare solo l'inizio.
 const INTERRUPTED: u32 = 100;
 
@@ -131,7 +131,8 @@ pub(crate) fn use_sound(handle: u64) {
     session.add_driver(&MANIFEST, &driver, [0; 2]);
     record(&session);
     service::check_recording(&session, &service);
-    session.close(&microphone);
+    let sessions = [(start(), &speaker), (session, &microphone)];
+    service::check_switch(sessions, start, &service);
 }
 
 /// Due brani separati da una pausa. Il primo dura quanto deve.

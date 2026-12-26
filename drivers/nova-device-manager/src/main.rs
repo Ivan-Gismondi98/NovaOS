@@ -249,8 +249,10 @@ impl Manager {
         });
     }
 
-    /// Risponde con un canale verso il primo driver pronto con il nome indicato.
-    fn connect(&mut self, name: &[u8]) {
+    /// Risponde con un canale verso uno dei driver pronti con il nome indicato.
+    fn connect(&mut self, data: &[u8]) {
+        let (skipped, name) = data.split_first().unwrap_or((&0, &[]));
+        let mut left = *skipped;
         let connection = self.devices.iter().flatten().find_map(|managed| {
             let State::Active(Active {
                 driver,
@@ -263,6 +265,10 @@ impl Manager {
             };
             let entry = self.drivers[*driver].as_ref()?;
             if entry.manifest().name.as_bytes() != name {
+                return None;
+            }
+            if left > 0 {
+                left -= 1;
                 return None;
             }
             let [near, far] = Channel::pair().ok()?;

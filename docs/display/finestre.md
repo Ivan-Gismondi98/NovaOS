@@ -1,6 +1,6 @@
 # Finestre
 
-Come i programmi mostrano finestre e ricevono l'input. Le scelte e i motivi sono nella decisione [0048](../decisions/0048-finestre.md).
+Come i programmi mostrano finestre e ricevono l'input. Le scelte e i motivi sono nella decisione [0050](../decisions/0050-finestre.md).
 
 | Crate | Contenuto |
 |---|---|

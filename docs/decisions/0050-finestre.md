@@ -1,4 +1,4 @@
-# 0048 — Finestre e protocollo del servizio grafico
+# 0050 — Finestre e protocollo del servizio grafico
 
 - **Stato:** Scelte principali approvate; dettagli proposti, da approvare con la pull request
 - **Data:** 26 dicembre 2026

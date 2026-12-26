@@ -8,8 +8,10 @@ use nova_audio_protocol::{
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle};
 use nova_service::{MAX_MESSAGE, Reply, Request, Resources};
-use nova_sound::{Broken, Description, Direction};
-use nova_sound_port::{Card, CardError, Handles, Receiver, Sender};
+use nova_sound::{Broken, Direction, PERIOD, Period, RATE};
+use nova_sound_port::{Handles, Receiver, Sender};
+
+use crate::cards::{self, Cards};
 
 /// Porte aperte, in tutto e per ogni programma. Il servizio attende anche sui loro canali.
 const MAX_STREAMS: usize = 12;
@@ -19,13 +21,15 @@ const MAX_PER_PROGRAM: usize = 4;
 const AHEAD: u32 = 4;
 /// Silenzio dopo il quale la scheda si ferma.
 const IDLE: Duration = Duration::from_secs(1);
+/// Durata di un periodo.
+const DURATION: Duration = Duration::from_micros(PERIOD as u64 * 1_000_000 / RATE as u64);
 const NOW: Option<Duration> = Some(Duration::ZERO);
 
 /// Errori dopo i quali il servizio deve ripartire.
 #[derive(Debug)]
 pub(crate) enum Problem {
-    /// Il driver non c'è, si è fermato o non segue il protocollo.
-    Card,
+    /// Nessuna scheda all'avvio.
+    NoCard,
     /// Il kernel ha rifiutato una richiesta.
     Call(#[expect(dead_code, reason = "compare nel registro")] CallError),
 }
@@ -33,18 +37,6 @@ pub(crate) enum Problem {
 impl From<CallError> for Problem {
     fn from(error: CallError) -> Self {
         Self::Call(error)
-    }
-}
-
-impl From<CardError> for Problem {
-    fn from(_: CardError) -> Self {
-        Self::Card
-    }
-}
-
-impl From<Broken> for Problem {
-    fn from(_: Broken) -> Self {
-        Self::Card
     }
 }
 
@@ -78,20 +70,16 @@ impl Stream {
     }
 }
 
-/// Uscita della scheda, in uso.
-struct Output {
-    port: Sender,
-    /// Volume alla fine dell'ultimo periodo.
-    gain: Gain,
-    /// Da quando non c'è nulla da suonare.
-    idle_since: Option<Duration>,
-}
-
 pub(crate) struct Sound {
-    card: Card,
-    offers: Description,
-    output: Option<Output>,
-    input: Option<Receiver>,
+    pub(crate) cards: Cards,
+    output: Option<cards::Port<Sender>>,
+    input: Option<cards::Port<Receiver>>,
+    /// Volume generale alla fine dell'ultimo periodo.
+    gain: Gain,
+    /// Da quando l'uscita è aperta senza nulla da suonare.
+    idle_since: Option<Duration>,
+    /// Quando perdere il prossimo periodo, se non c'è una scheda.
+    discarded: Option<Duration>,
     pub(crate) programs: Programs,
     streams: Vec<Stream>,
     /// Volume di tutto il computer.
@@ -100,27 +88,19 @@ pub(crate) struct Sound {
     wake: Event,
 }
 
-/// Il driver può non aver ancora notato la fine del servizio precedente.
-fn retry<T>(mut open: impl FnMut() -> Result<T, CardError>) -> Result<T, Problem> {
-    let end = nova_rt::now() + Duration::from_secs(1);
-    loop {
-        match open() {
-            Err(CardError::Busy) if nova_rt::now() < end => {
-                nova_rt::sleep(Duration::from_millis(5))?;
-            }
-            port => return Ok(port?),
-        }
-    }
-}
-
 impl Sound {
-    pub(crate) fn open(card: Handle) -> Result<Self, Problem> {
-        let card = Card::new(Channel(card));
+    pub(crate) fn open(resources: Resources) -> Result<Self, Problem> {
+        let cards = Cards::new(resources);
+        if cards.is_empty() {
+            return Err(Problem::NoCard);
+        }
         Ok(Self {
-            offers: card.describe()?,
-            card,
+            cards,
             output: None,
             input: None,
+            gain: Gain::FULL,
+            idle_since: None,
+            discarded: None,
             programs: Programs::default(),
             streams: Vec::new(),
             volume: Volume::FULL,
@@ -130,29 +110,42 @@ impl Sound {
 
     pub(crate) fn objects(&self) -> impl Iterator<Item = &Handle> {
         let output = self.output.as_ref().map(|output| output.port.event());
-        let input = self.input.as_ref().map(Receiver::event);
-        [&self.card.channel().0, &self.wake.0]
+        let input = self.input.as_ref().map(|input| input.port.event());
+        [&self.wake.0]
             .into_iter()
+            .chain(self.cards.channels())
             .chain(output)
             .chain(input)
             .chain(self.streams.iter().map(|stream| &stream.channel.0))
     }
 
     pub(crate) fn next_work(&self) -> Option<Duration> {
-        let idle_since = self.output.as_ref()?.idle_since?;
-        Some((idle_since + IDLE).saturating_sub(nova_rt::now()))
+        let now = nova_rt::now();
+        let idle = self.idle_since.map(|since| since + IDLE);
+        let deadlines = [idle, self.discarded].into_iter().flatten();
+        deadlines
+            .map(|deadline| deadline.saturating_sub(now))
+            .chain(self.cards.next_request())
+            .min()
+    }
+
+    /// Schede arrivate dopo una richiesta di [`Cards::take_request`].
+    pub(crate) fn give(&mut self, resources: Resources) {
+        if self.cards.replace(resources) {
+            self.output = None;
+            self.input = None;
+        }
     }
 
     /// Trasferisce ciò che è pronto tra i programmi e la scheda.
-    pub(crate) fn work(&mut self) -> Result<(), Problem> {
-        // Il driver non invia messaggi di sua iniziativa: quando si ferma il canale si chiude.
-        let driver = self.card.channel();
-        if driver.receive(&mut [], NOW).err() != Some(CallError::TimedOut) {
-            return Err(Problem::Card);
-        }
+    pub(crate) fn work(&mut self) {
+        self.cards.check();
+        let cards = &self.cards;
+        self.output.take_if(|output| !cards.has(output));
+        self.input.take_if(|input| !cards.has(input));
         self.forget_closed();
-        self.play()?;
-        self.record()
+        self.play();
+        self.record();
     }
 
     /// Toglie le porte che i programmi hanno lasciato.
@@ -162,100 +155,141 @@ impl Sound {
         });
     }
 
-    fn play(&mut self) -> Result<(), Problem> {
+    /// Prende un periodo da ogni programma che suona e li unisce. `None` se tacciono tutti.
+    fn mix(&mut self) -> Option<Period> {
+        let mut mix = Mix::default();
+        let mut is_silent = true;
+        let programs = &self.programs;
+        self.streams.retain_mut(|stream| {
+            let Port::Playback(port, last) = &mut stream.port else {
+                return true;
+            };
+            let gain = programs.gain(stream.program);
+            match port.receive() {
+                Ok(Some(period)) => {
+                    mix.add(&period, Fade::new(*last, gain));
+                    is_silent = false;
+                }
+                Ok(None) => {}
+                // Chi non rispetta il protocollo perde la porta.
+                Err(Broken) => return false,
+            }
+            *last = gain;
+            // Se il programma non c'è più, il suo canale è chiuso.
+            let _ = port.notify();
+            true
+        });
+        let gain = self.volume.into();
+        let fade = Fade::new(self.gain, gain);
+        self.gain = gain;
+        (!is_silent).then(|| mix.finish(fade))
+    }
+
+    fn play(&mut self) {
         if self.output.is_none() {
             let has_sound = self.streams.iter().any(|stream| match &stream.port {
                 Port::Playback(port, _) => port.waiting() != Ok(0),
                 Port::Recording(_) => false,
             });
-            if !has_sound {
-                return Ok(());
+            self.idle_since = None;
+            if has_sound {
+                self.output = self.cards.play();
             }
-            self.output = Some(Output {
-                port: retry(|| self.card.play())?,
-                gain: self.volume.into(),
-                idle_since: None,
-            });
+            if !has_sound || self.output.is_none() {
+                self.discard(has_sound);
+                return;
+            }
+            self.discarded = None;
         }
-        let Some(output) = &mut self.output else {
-            return Ok(());
-        };
-        for _ in output.port.waiting()?..AHEAD {
-            let mut mix = Mix::default();
-            let mut is_silent = true;
-            let programs = &self.programs;
-            self.streams.retain_mut(|stream| {
-                let Port::Playback(port, last) = &mut stream.port else {
-                    return true;
-                };
-                let gain = programs.gain(stream.program);
-                match port.receive() {
-                    Ok(Some(period)) => {
-                        mix.add(&period, Fade::new(*last, gain));
-                        is_silent = false;
-                    }
-                    Ok(None) => {}
-                    // Chi non rispetta il protocollo perde la porta.
-                    Err(Broken) => return false,
-                }
-                *last = gain;
-                // Se il programma non c'è più, il suo canale è chiuso.
-                let _ = port.notify();
-                true
-            });
-            let gain = self.volume.into();
-            let fade = Fade::new(output.gain, gain);
-            output.gain = gain;
-            if is_silent {
+        let mut waiting = 0;
+        let mut output = self.output.take();
+        let mut periods = 0..AHEAD;
+        if let Some(output) = &output {
+            // Una scheda che non rispetta il protocollo si scopre qui sotto.
+            periods.start = output.port.waiting().unwrap_or(0);
+        }
+        for _ in periods {
+            let Some(period) = self.mix() else {
                 break;
-            }
-            output.port.send(&mix.finish(fade))?;
-            output.idle_since = None;
+            };
+            self.cards.with(&mut output, |port| {
+                port.send(&period)?;
+                Ok(())
+            });
         }
-        output.port.notify()?;
-        if output.port.waiting()? == 0 {
-            let now = nova_rt::now();
-            if now - *output.idle_since.get_or_insert(now) >= IDLE {
-                self.output = None;
-                self.card.close(Direction::Playback)?;
-            }
+        self.cards.with(&mut output, |port| {
+            port.notify()?;
+            waiting = port.waiting()?;
+            Ok(())
+        });
+        self.output = output;
+        if waiting > 0 {
+            self.idle_since = None;
+            return;
         }
-        Ok(())
+        let now = nova_rt::now();
+        if now - *self.idle_since.get_or_insert(now) >= IDLE
+            && let Some(output) = self.output.take()
+        {
+            self.idle_since = None;
+            self.cards.close(output, Direction::Playback);
+        }
     }
 
-    fn record(&mut self) -> Result<(), Problem> {
+    /// Senza una scheda i suoni vanno persi, ma nel tempo che avrebbero richiesto: i programmi continuano
+    /// come se si sentissero.
+    fn discard(&mut self, has_sound: bool) {
+        if !has_sound {
+            self.discarded = None;
+            return;
+        }
+        let now = nova_rt::now();
+        let mut next = self.discarded.unwrap_or(now);
+        // Dopo un'attesa lunga non si recupera tutto insieme.
+        for _ in 0..AHEAD {
+            if next > now {
+                break;
+            }
+            self.mix();
+            next += DURATION;
+        }
+        self.discarded = Some(next.max(now));
+    }
+
+    fn record(&mut self) {
         let mut streams = self.streams.iter();
         let is_wanted = streams.any(|stream| stream.direction() == Direction::Capture);
         if !is_wanted {
             // Il microfono non resta acceso senza un programma che lo usa.
-            if self.input.take().is_some() {
-                self.card.close(Direction::Capture)?;
+            if let Some(input) = self.input.take() {
+                self.cards.close(input, Direction::Capture);
             }
-            return Ok(());
+            return;
         }
-        let input = match &mut self.input {
-            Some(input) => input,
-            None => self.input.insert(retry(|| self.card.record())?),
-        };
-        // Solo quelli già pronti: con una scheda molto veloce ne arriverebbero sempre altri, e i programmi
-        // non verrebbero mai avvisati. Chi li aggiunge dopo questo punto segnala di nuovo l'evento.
-        for _ in 0..input.waiting()? {
-            let Some(period) = input.receive()? else {
-                break;
-            };
-            self.streams.retain_mut(|stream| match &mut stream.port {
-                // Senza posto il periodo va perso.
-                Port::Recording(port) => port.send(&period).is_ok(),
-                Port::Playback(..) => true,
-            });
+        if self.input.is_none() {
+            self.input = self.cards.record();
         }
-        input.notify()?;
+        let streams = &mut self.streams;
+        self.cards.with(&mut self.input, |input| {
+            // Solo quelli già pronti: con una scheda molto veloce ne arriverebbero sempre altri, e i
+            // programmi non verrebbero mai avvisati. Chi li aggiunge dopo segnala di nuovo l'evento.
+            for _ in 0..input.waiting()? {
+                let Some(period) = input.receive()? else {
+                    break;
+                };
+                streams.retain_mut(|stream| match &mut stream.port {
+                    // Senza posto il periodo va perso.
+                    Port::Recording(port) => port.send(&period).is_ok(),
+                    Port::Playback(..) => true,
+                });
+            }
+            Ok(input.notify()?)
+        });
         for stream in &mut self.streams {
             if let Port::Recording(port) = &mut stream.port {
                 let _ = port.notify();
             }
         }
-        Ok(())
     }
 
     pub(crate) fn remove(&mut self, program: u32) {
@@ -319,7 +353,7 @@ impl Sound {
         if !is_allowed {
             return Err(Refusal::Denied);
         }
-        if !self.offers.has(direction) {
+        if !self.cards.can(direction) {
             return Err(Refusal::NoDevice);
         }
         self.forget_closed();
@@ -412,8 +446,8 @@ impl Sound {
                 return Err(Refusal::Denied);
             }
             let access = Access {
-                can_play: self.offers.playback,
-                can_record: self.offers.capture,
+                can_play: self.cards.can(Direction::Playback),
+                can_record: self.cards.can(Direction::Capture),
                 can_control: true,
             };
             (access, self.volume)

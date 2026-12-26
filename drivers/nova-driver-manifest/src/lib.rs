@@ -23,7 +23,8 @@ pub const ADD_DRIVER: u32 = 2;
 /// Il gestore rinuncia a un driver che continua a interrompersi. Dati: ultimo esito, su 8 byte, e nome
 /// del driver.
 pub const ABANDONED: u32 = 3;
-/// Chiede un canale verso un driver. Dati: nome.
+/// Chiede un canale verso un driver. Dati: quanti dispositivi con quel driver pronto saltare, su un byte, e
+/// nome.
 pub const CONNECT: u32 = 4;
 /// Risposta a [`CONNECT`]. Handle: il canale.
 pub const CONNECTED: u32 = 5;

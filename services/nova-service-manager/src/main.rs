@@ -21,7 +21,7 @@ use nova_rt::{CallError, MAX_HANDLES};
 use nova_service_registry::{Check, MAX_SERVICES, Registry, Step, Verdict};
 use nova_supervision::{
     CLIENT, CONNECT, CONNECTED, DEFINE, Definition, ENDED, GIVE, MAX_DEFINITION, MAX_NAME, NEED,
-    PING, PONG, PROTOCOL, READY, REFUSED, RESOURCES, REST, Refusal, UNAVAILABLE,
+    PING, PONG, PROTOCOL, READY, REFUSED, RENEW, RESOURCES, REST, Refusal, UNAVAILABLE,
 };
 
 #[global_allocator]
@@ -223,8 +223,17 @@ impl Manager {
                 log!("Risorse di {} assenti", self.services.name(index));
                 self.end(index, Outcome::Stopped);
             }
-            // Arrivate troppo tardi: serviranno altre risorse.
-            None => {}
+            // Le ha chieste un servizio in corso; se nel frattempo è finito non servono più.
+            None => {
+                let running = index.and_then(|index| self.services.running(index));
+                if let Some(channel) = running.and_then(|running| running.channel.as_ref()) {
+                    let mut message = Message {
+                        handles: resources,
+                        ..message(RESOURCES, &[], None)
+                    };
+                    let _ = channel.send(&mut message, NOW);
+                }
+            }
         }
     }
 
@@ -368,6 +377,11 @@ impl Manager {
             // Senza canale nessun client può più raggiungerlo: chi arriva attende il prossimo avvio.
             (PROTOCOL, REST) if self.services.is_on_demand(index) => {
                 self.close(index);
+            }
+            (PROTOCOL, RENEW) if self.services.has_resources(index) => {
+                let name = self.services.name(index).as_bytes();
+                // Se la richiesta non parte, il servizio la ripeterà.
+                let _ = self.owner.send(&mut message(RENEW, name, None), NOW);
             }
             (PROTOCOL, CONNECT) => {
                 let target = find(&self.services, &buffer[..received.length]);

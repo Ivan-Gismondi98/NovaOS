@@ -5,8 +5,8 @@ use core::time::Duration;
 
 use nova_driver::{Driver, Error, MAX_MESSAGE, Reply, Request};
 use nova_driver_manifest::{
-    ABANDONED, ADD_DEVICE, ADD_DRIVER, CONNECT, CONNECTED, MAX_MANIFEST, Manifest, Match, PROTOCOL,
-    UNAVAILABLE,
+    ABANDONED, ADD_DEVICE, ADD_DRIVER, CONNECT, CONNECTED, MAX_MANIFEST, MAX_NAME, Manifest, Match,
+    PROTOCOL, UNAVAILABLE,
 };
 use nova_random_driver::{DATA, GET, MANIFEST, PROTOCOL as RANDOM, REFUSED, RandomDriver};
 use nova_rt::device::{Control, Device};
@@ -168,8 +168,7 @@ impl Session {
     /// Collega un client al driver, appena è pronto.
     pub(crate) fn connect(&self, name: &str) -> Channel {
         for _ in 0..1000 {
-            self.send(CONNECT, name.as_bytes(), None);
-            let received = self.receive(&mut []);
+            let received = self.ask(0, name);
             if received.kind == CONNECTED {
                 return Channel(one_handle(received));
             }
@@ -177,6 +176,14 @@ impl Session {
             ok(nova_rt::sleep(Duration::from_millis(10)));
         }
         panic!("driver mai pronto")
+    }
+
+    /// Chiede un canale verso un driver con questo nome, dopo averne saltati alcuni.
+    fn ask(&self, skipped: u8, name: &str) -> Received {
+        let mut data = [skipped; 1 + MAX_NAME];
+        data[1..=name.len()].copy_from_slice(name.as_bytes());
+        self.send(CONNECT, &data[..=name.len()], None);
+        self.receive(&mut [])
     }
 
     /// Attende che il gestore rinunci al driver.
@@ -294,9 +301,8 @@ fn use_real_driver(resources: &Resources) {
         ..MANIFEST
     };
     // Il dispositivo resta senza driver finché non arriva quello giusto.
-    session.send(CONNECT, MANIFEST.name.as_bytes(), None);
     assert!(
-        session.receive(&mut []).kind == UNAVAILABLE,
+        session.ask(0, MANIFEST.name).kind == UNAVAILABLE,
         "driver assente"
     );
     session.add_driver(&MANIFEST, &resources.random, [0; 2]);

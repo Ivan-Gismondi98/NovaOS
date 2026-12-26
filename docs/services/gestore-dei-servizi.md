@@ -75,7 +75,8 @@ Provvisorio, definito in `services/nova-supervision`.
 | `DEFINE`, `REFUSED` | Chi avvia il gestore, e risposta | | Definizione e programma; motivo del rifiuto |
 | `NEED`, `GIVE` | Gestore, e risposta | | Risorse per un servizio che sta per partire |
 | `ENDED` | Gestore | Chi lo ha avviato | Servizio finito e non più riavviato, con l'esito |
-| `RESOURCES` | Gestore | Servizio | Le sue risorse, come primo messaggio |
+| `RESOURCES` | Gestore | Servizio | Le sue risorse, come primo messaggio e in risposta a `RENEW` |
+| `RENEW` | Servizio, poi gestore | Gestore, poi chi lo ha avviato | Chiede di nuovo le risorse, senza fermarsi; la risposta è `GIVE` |
 | `READY` | Servizio | Gestore | Può accettare client |
 | `PING`, `PONG` | Gestore, e risposta | | Controllo periodico |
 | `CONNECT` | Servizio, o chi avvia il gestore | Gestore | Nome del servizio cercato |
