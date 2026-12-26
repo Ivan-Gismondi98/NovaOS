@@ -1,8 +1,8 @@
 # Registro delle decisioni
 
-Il registro riassume lo stato delle decisioni di NOVA OS e rimanda alla specifica REV18, che resta la fonte vincolante. In caso di differenze prevale la specifica.
+Il registro riassume lo stato delle decisioni di NOVA OS e rimanda alla specifica REV19, che resta la fonte vincolante. In caso di differenze prevale la specifica.
 
-Ultimo allineamento: REV18, 26 dicembre 2026. "DO" indica il Documento operativo per Claude Code, contenuto nella specifica.
+Ultimo allineamento: REV19, 26 dicembre 2026. "DO" indica il Documento operativo per Claude Code, contenuto nella specifica.
 
 ## Stati
 
@@ -69,8 +69,10 @@ Ultimo allineamento: REV18, 26 dicembre 2026. "DO" indica il Documento operativo
 | Segreti | Cifrati con una chiave che deriva dalla password; uno spazio per ogni applicazione. Approvata per delega, da rivedere | [0031](0031-segreti.md) |
 | Limiti delle risorse | Per un processo e tutti i suoi discendenti: pagine, thread, tempo e urgenza. Approvata per delega, da rivedere | [0032](0032-limiti-delle-risorse.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata da Il Señor il 26 dicembre 2026 | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
-| Interazione | NOVA Interaction Engine: gesti e clic configurabili, Edit Mode, profili di soli dati; driver di input nella Fase 12, servizio nella 13. Questioni aperte da I-01 a I-03 | [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md) |
+| Interazione | NOVA Interaction Engine: gesti e clic configurabili, Edit Mode, profili di soli dati; driver di input nella Fase 12, servizio nella 13. Questioni aperte da I-01 a I-03 | [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md); REV19, cap. 3 |
 | Suoni di sistema | 40 suoni ufficiali, NOVA Sound Manager, cinque profili e tappe S1-S6 | [0059](0059-suoni-di-sistema.md); REV18 |
+| Edizioni | NOVA OS Light, Pro e AI Integrated, da un solo codice; sostituiscono l'edizione unica della REV7. Questioni aperte da E-01 a E-06 | REV19 |
+| Prestazioni | NOVA Adaptive Performance Engine e gestione progressiva della memoria, tappe P1-P9; i valori di RAM e disco sono obiettivi da misurare | REV19 |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
 ## Proposte
@@ -116,7 +118,7 @@ Ultimo allineamento: REV18, 26 dicembre 2026. "DO" indica il Documento operativo
 | C-02 | Convivono due classificazioni hardware: Tier 1-4 e NOVA Certified, Compatible, Experimental, Unsupported | Cap. 11.5; REV9, cap. 7 |
 | C-03 | Il DO rimanda a moduli del Vault "elencati nella REV11", ma quella revisione non li contiene; il Vault è descritto nel cap. 23 | DO, cap. 4 |
 | C-04 | La struttura proposta usa un file `LICENSE` nel cap. 24 e una cartella `LICENSES/` nel DO. Qui si usa la cartella, senza scegliere una licenza | Cap. 24; DO, cap. 4 |
-| C-05 | Power Manager e Performance Engine non sono assegnati ad alcuna delle Fasi 0-19 | Cap. 27.3; REV4, cap. 41-42; DO, cap. 6 |
+| C-05 | Power Manager non è assegnato ad alcuna delle Fasi 0-19. Il Performance Engine segue le tappe P1-P9 della REV19 | Cap. 27.3; REV4, cap. 41-42; DO, cap. 6; REV19, cap. 6 |
 | C-06 | La Shell (Fase 13) avvia applicazioni, ma l'Application Manager è nella Fase 14 | DO, cap. 6 |
 
 I chiarimenti vanno riportati in una nuova revisione della specifica, senza modificare quelle esistenti.

@@ -1,6 +1,6 @@
 # NOVA Interaction Engine
 
-Progetto del sistema di interazione. I requisiti stanno nella [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md); qui si descrive come realizzarli. **Stato: tappe I1 e I2 completate, con la libreria [`nova-interaction`](../../graphics/nova-interaction/src/lib.rs) e il [prototipo](prototipo/README.md) su Linux. Nulla gira ancora su NOVA OS.**
+Progetto del sistema di interazione. I requisiti stanno nella [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md) e nel cap. 3 della [REV19](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV19.md); qui si descrive come realizzarli. **Stato: tappe I1 e I2 completate, con la libreria [`nova-interaction`](../../graphics/nova-interaction/src/lib.rs) e il [prototipo](prototipo/README.md) su Linux. Nulla gira ancora su NOVA OS.**
 
 ## 1. Percorso di un evento
 
@@ -139,6 +139,18 @@ Nel prototipo:
 - da tastiera Invio apre l'elemento con il focus. Con un componente selezionato in Edit Mode, conferma la disposizione.
 
 Restano per le tappe successive: scelta delle associazioni una per una, schede dei gesti, importazione dei profili dalla finestra, widget, più schermi, annunci di Edit Mode allo screen reader e salvataggio.
+
+La REV19 aggiunge requisiti non ancora realizzati. Ogni voce richiede l'approvazione prima di modificare il codice:
+
+| Aggiunta | Situazione in `nova-interaction` | Tappa |
+|---|---|---|
+| Soglie e velocità per applicazione | Le soglie valgono per l'intero profilo | Prima di I4 |
+| Profilo assegnato a un'applicazione o a un contesto | Un solo profilo attivo | Prima di I4 |
+| Regole disattivate senza cancellarle | Una regola esiste oppure no | Prima di I4 |
+| Profili iniziali modificabili e ripristinabili | Si possono solo duplicare | Prima di I4 |
+| Migrazione del formato tra versioni | Il formato ha una versione, senza migrazione | I4 |
+| Penne, riscontro sonoro e aptico | Assenti | I5 e I6 |
+| Allineamento, margini e dichiarazione dei componenti | Edit Mode regola posizione, larghezza e aspetto | I5 |
 
 ## 10. Prestazioni
 
