@@ -1,24 +1,37 @@
 //! Accesso dei programmi ai suoni di sistema.
 //!
-//! Un programma segnala un evento; il servizio decide se si sente, secondo le scelte dell'utente.
+//! Un programma segnala un evento; il servizio decide se si sente, secondo le scelte dell'utente. Il canale
+//! di una sessione permette anche di cambiarle.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
 use core::time::Duration;
 
-use nova_rt::CallError;
-use nova_rt::ipc::{Channel, Message};
-use nova_system_sounds::protocol::{PROTOCOL, Reply, Request};
+use nova_rt::ipc::{Channel, Handle, Message};
+use nova_rt::memory::SharedMemory;
+use nova_rt::{CallError, Rights};
 
-pub use nova_system_sounds::protocol::{Outcome, Refusal, SERVICE};
+use nova_system_sounds::protocol::PROTOCOL;
+pub use nova_system_sounds::protocol::{MAX_LENGTH, Outcome, Refusal, Reply, Request, SERVICE};
+pub use nova_system_sounds::{MAX_FILE, Preset, Profile, Volume};
+
+const PAGE: usize = 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     /// Il servizio ha rifiutato la richiesta.
     Refused(Refusal),
-    /// Il servizio non risponde, non rispetta il protocollo oppure non c'è più.
-    Unavailable,
+    /// Il kernel ha rifiutato l'invio o la ricezione, anche perché è scaduto il tempo.
+    Call(CallError),
+    /// Il servizio non rispetta il protocollo.
+    Protocol,
+}
+
+impl From<CallError> for Error {
+    fn from(error: CallError) -> Self {
+        Self::Call(error)
+    }
 }
 
 /// Servizio dei suoni di sistema.
@@ -28,56 +41,99 @@ pub struct SystemSounds(pub Channel);
 impl SystemSounds {
     /// Segnala un evento e attende che il suono inizi, non che finisca.
     pub fn play(&self, id: &str, timeout: Option<Duration>) -> Result<Outcome, Error> {
-        self.send(Request::Play(id), timeout)
-            .and_then(|()| self.receive(timeout))
-            .map_err(|_| Error::Unavailable)
-            .and_then(|(reply, _)| match reply? {
-                Reply::Outcome(outcome) => Ok(outcome),
-                _ => Err(Error::Unavailable),
-            })
+        self.start(&Request::Play(id), timeout)
     }
 
-    /// Chiede un canale da consegnare a un altro programma. La risposta arriva con
-    /// [`Self::receive_share`].
-    pub fn request_share(&self, timeout: Option<Duration>) -> Result<(), CallError> {
-        self.send(Request::Share, timeout)
+    /// Fa sentire un suono, anche se è spento.
+    pub fn preview(&self, id: &str, timeout: Option<Duration>) -> Result<Outcome, Error> {
+        self.start(&Request::Preview(id), timeout)
     }
 
-    /// L'errore esterno riguarda il canale verso il servizio.
-    pub fn receive_share(
+    fn start(&self, request: &Request<'_>, timeout: Option<Duration>) -> Result<Outcome, Error> {
+        match self.ask(request, &mut [0; MAX_LENGTH], timeout)? {
+            (Reply::Outcome(outcome), _) => Ok(outcome),
+            _ => Err(Error::Protocol),
+        }
+    }
+
+    /// Esegue una richiesta che non restituisce nulla.
+    pub fn perform(&self, request: &Request<'_>, timeout: Option<Duration>) -> Result<(), Error> {
+        match self.ask(request, &mut [0; MAX_LENGTH], timeout)? {
+            (Reply::Done, _) => Ok(()),
+            _ => Err(Error::Protocol),
+        }
+    }
+
+    /// Usa il contenuto di un file WAV al posto del suono di un evento.
+    pub fn replace(&self, id: &str, file: &[u8], timeout: Option<Duration>) -> Result<(), Error> {
+        if file.is_empty() || file.len() > MAX_FILE {
+            return Err(Error::Refused(Refusal::Wave));
+        }
+        let memory = SharedMemory::new(file.len().next_multiple_of(PAGE))?;
+        memory.map(true)?.write(0, file);
+        let handle = memory.0.duplicate(Rights::READ | Rights::TRANSFER)?;
+        let length = file.len() as u32;
+        self.send_with(&Request::Replace { id, length }, Some(handle), timeout)?;
+        match self.receive(&mut [0; MAX_LENGTH], timeout)? {
+            (Reply::Done, _) => Ok(()),
+            _ => Err(Error::Protocol),
+        }
+    }
+
+    /// Chiede un canale da consegnare a un'applicazione, che potrà chiedere solo i suoni generici.
+    pub fn share_application(&self, timeout: Option<Duration>) -> Result<Self, Error> {
+        match self.ask(&Request::ShareApplication, &mut [0; MAX_LENGTH], timeout)? {
+            (Reply::Shared, Some(channel)) => Ok(channel),
+            _ => Err(Error::Protocol),
+        }
+    }
+
+    /// Invia una richiesta e attende la risposta, con il canale che eventualmente contiene.
+    pub fn ask<'a>(
         &self,
+        request: &Request<'_>,
+        buffer: &'a mut [u8; MAX_LENGTH],
         timeout: Option<Duration>,
-    ) -> Result<Result<Self, Error>, CallError> {
-        let (reply, channel) = self.receive(timeout)?;
-        Ok(reply.and_then(|reply| match (reply, channel) {
-            (Reply::Shared, Some(channel)) => Ok(Self(channel)),
-            _ => Err(Error::Unavailable),
-        }))
+    ) -> Result<(Reply<'a>, Option<Self>), Error> {
+        self.send(request, timeout)?;
+        self.receive(buffer, timeout)
     }
 
-    fn send(&self, request: Request<'_>, timeout: Option<Duration>) -> Result<(), CallError> {
-        let (kind, data) = request.encode();
+    /// Prima metà di [`Self::ask`], per chi intanto deve attendere anche altro.
+    pub fn send(&self, request: &Request<'_>, timeout: Option<Duration>) -> Result<(), Error> {
+        self.send_with(request, None, timeout)
+    }
+
+    fn send_with(
+        &self,
+        request: &Request<'_>,
+        handle: Option<Handle>,
+        timeout: Option<Duration>,
+    ) -> Result<(), Error> {
+        let mut data = [0; MAX_LENGTH];
+        let (kind, length) = request.encode(&mut data);
         let mut message = Message {
             protocol: PROTOCOL,
             kind,
-            data,
-            ..Message::default()
+            data: &data[..length],
+            handles: [handle, None, None, None],
         };
-        self.0.send(&mut message, timeout)
+        Ok(self.0.send(&mut message, timeout)?)
     }
 
-    fn receive(
+    /// Seconda metà di [`Self::ask`].
+    pub fn receive<'a>(
         &self,
+        buffer: &'a mut [u8; MAX_LENGTH],
         timeout: Option<Duration>,
-    ) -> Result<(Result<Reply, Error>, Option<Channel>), CallError> {
-        let mut data = [0; 8];
-        let received = self.0.receive(&mut data, timeout)?;
-        let reply = Reply::decode(received.kind, &data[..received.length]);
-        let reply = match reply.filter(|_| received.protocol == PROTOCOL) {
-            Some(Reply::Refused(refusal)) => Err(Error::Refused(refusal)),
-            reply => reply.ok_or(Error::Unavailable),
-        };
+    ) -> Result<(Reply<'a>, Option<Self>), Error> {
+        let received = self.0.receive(buffer, timeout)?;
         let [channel, ..] = received.handles;
-        Ok((reply, channel.map(Channel)))
+        let reply = Reply::decode(received.kind, &buffer[..received.length]);
+        match reply.filter(|_| received.protocol == PROTOCOL) {
+            Some(Reply::Refused(refusal)) => Err(Error::Refused(refusal)),
+            Some(reply) => Ok((reply, channel.map(|channel| Self(Channel(channel))))),
+            None => Err(Error::Protocol),
+        }
     }
 }

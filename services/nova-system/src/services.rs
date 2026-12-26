@@ -25,7 +25,9 @@ use nova_supervision::{
     CONNECT, CONNECTED, DEFINE, Definition, ENDED, GIVE, MAX_DEFINITION, MAX_NAME, NEED, PROTOCOL,
     REFUSED, RENEW, UNAVAILABLE, is_valid_name,
 };
-use nova_system_sounds_client::SystemSounds;
+use nova_system_sounds_client::{
+    Error as SoundError, Reply as SoundReply, Request as SoundRequest, SystemSounds,
+};
 use nova_update_client::{
     Error as UpdateError, Reply as UpdateReply, Request as UpdateRequest, Updates,
 };
@@ -274,9 +276,9 @@ impl Remote for Audio {
 
 impl Remote for SystemSounds {
     const TARGET: Target = Target::Sounds;
-    /// Chiede sempre un canale per una sessione.
-    type Request<'a> = ();
-    type Reply = Self;
+    type Request<'a> = SoundRequest<'a>;
+    /// Numero e canale di una sessione appena aperta.
+    type Reply = Option<(u32, SystemSounds)>;
 
     fn new(channel: Channel) -> Self {
         Self(channel)
@@ -286,12 +288,16 @@ impl Remote for SystemSounds {
         self.0
     }
 
-    fn send(&self, (): &()) -> Result<(), Problem> {
-        Ok(self.request_share(NOW)?)
+    fn send(&self, request: &Self::Request<'_>) -> Result<(), Problem> {
+        Self::send(self, request, NOW).map_err(Problem::Sounds)
     }
 
-    fn receive(&self) -> Result<Self, Problem> {
-        self.receive_share(NOW)?.map_err(Problem::Sounds)
+    fn receive(&self) -> Result<Self::Reply, Problem> {
+        let mut buffer = [0; nova_system_sounds_client::MAX_LENGTH];
+        match Self::receive(self, &mut buffer, NOW).map_err(Problem::Sounds)? {
+            (SoundReply::Session(id), Some(sounds)) => Ok(Some((id, sounds))),
+            _ => Ok(None),
+        }
     }
 }
 
@@ -326,6 +332,7 @@ fn call_error(problem: &Problem) -> Option<CallError> {
         | Problem::Permissions(PermissionError::Call(error))
         | Problem::Secrets(SecretError::Call(error))
         | Problem::Packages(PackageError::Call(error))
+        | Problem::Sounds(SoundError::Call(error))
         | Problem::Updates(UpdateError::Call(error))
         | Problem::Call(error) => Some(*error),
         _ => None,
@@ -608,9 +615,14 @@ impl Services {
         self.open_optional(base)
     }
 
-    /// Canale con cui una sessione segnala gli eventi che hanno un suono. Non serve una scheda audio.
-    pub(crate) fn open_sounds(&mut self, base: &Base) -> Result<Option<SystemSounds>, Problem> {
-        self.open_optional(base)
+    /// Apre o chiude una sessione nel servizio dei suoni di sistema, che non richiede una scheda audio.
+    pub(crate) fn ask_sounds(
+        &mut self,
+        base: &Base,
+        request: &SoundRequest<'_>,
+    ) -> Result<Option<(u32, SystemSounds)>, Problem> {
+        self.ask_optional::<SystemSounds>(base, request)
+            .map(Option::flatten)
     }
 
     /// Canale con cui una sessione apre il servizio grafico alle applicazioni.
@@ -621,13 +633,22 @@ impl Services {
         self.open_optional(base)
     }
 
-    /// Canale per una sessione verso un servizio senza il quale il resto del sistema funziona comunque.
+    /// Canale per una sessione verso un servizio facoltativo.
     fn open_optional<R>(&mut self, base: &Base) -> Result<Option<R>, Problem>
     where
         R: for<'a> Remote<Request<'a> = (), Reply = R>,
     {
-        match self.ask::<R>(base, &()) {
-            Ok(service) => Ok(Some(service)),
+        self.ask_optional::<R>(base, &())
+    }
+
+    /// Come [`Self::ask`], per un servizio senza il quale il resto del sistema funziona comunque.
+    fn ask_optional<R: Remote>(
+        &mut self,
+        base: &Base,
+        request: &R::Request<'_>,
+    ) -> Result<Option<R::Reply>, Problem> {
+        match self.ask::<R>(base, request) {
+            Ok(reply) => Ok(Some(reply)),
             Err(
                 problem @ (Problem::Missing(_)
                 | Problem::Packages(_)

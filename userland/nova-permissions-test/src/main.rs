@@ -12,6 +12,8 @@ mod connections;
 mod secrets;
 #[cfg(target_os = "nova")]
 mod session;
+#[cfg(target_os = "nova")]
+mod sounds;
 
 #[cfg(target_os = "nova")]
 fn main() {
@@ -20,8 +22,8 @@ fn main() {
     match arguments[..] {
         ["accesso"] => session::log_in(),
         ["sessione"] => session::run(),
-        [_, "applicazione", documents, network, microphone] => {
-            application::run(documents, network, microphone);
+        [_, "applicazione", documents, network, microphone, sounds] => {
+            application::run(documents, network, microphone, sounds);
         }
         _ => panic!("ruolo sconosciuto: {arguments:?}"),
     }

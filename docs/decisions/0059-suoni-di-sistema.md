@@ -24,7 +24,10 @@ Il progetto ha ricevuto 40 suoni con un catalogo in CSV e JSON. Il catalogo orig
 | Formati accettati | Solo WAV a 48 kHz, stereo, 16 bit, fino a 10 secondi | Nessuna conversione, quindi un lettore piccolo |
 | Servizio | NOVA Sound Manager è un servizio a parte, `suoni`, che usa quello audio come ogni programma | Il servizio audio lavora in tempo reale: non deve leggere file |
 | Computer senza audio | Dipendenza facoltativa, `audio?` | Il servizio parte e risponde sempre; chi segnala un evento non deve sapere se c'è una scheda |
-| Chi segnala gli eventi | Sistema, servizi e sessione dell'utente; le applicazioni non ricevono il canale | Un'applicazione non deve poter imitare un avviso del sistema |
+| Chi segnala gli eventi | Sistema, servizi e sessione dell'utente; le applicazioni con il permesso `notifiche` solo quattro suoni generici | Un'applicazione non deve poter imitare un avviso del sistema |
+| Preferenze | Le conserva il servizio, un file per utente; per il sistema valgono quelle di chi è entrato | Le applicazioni non possono leggerle o cambiarle, e valgono anche per gli eventi fuori dalla sessione |
+| Suoni dell'utente | Il servizio ne conserva una copia già controllata | L'originale resta, e spostare o modificare il file dell'utente non ha effetto |
+| Volume | Applicato dal servizio audio a un programma riservato ai suoni di sistema | Nessun secondo calcolo del suono, e vale subito |
 | Lettura dei file | A ogni riproduzione | I 40 suoni occuperebbero sempre 8,5 MB di memoria |
 | Ripetizioni | Lo stesso evento non si ripete per 500 ms, né mentre il suo suono è in corso | Più eventi uguali insieme indicano una cosa sola |
 | Raffiche | Al massimo 4 suoni iniziati in 2 secondi; quelli di Minimal non hanno questo limite | Avvisi ed errori si devono sentire |

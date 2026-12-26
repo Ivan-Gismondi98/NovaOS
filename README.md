@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `█░░░░░░░░░` 17% fatto, 83% da fare.**
 
-Su 141 voci, 4 sono complete, 53 funzionano solo in QEMU e 84 sono da fare.
+Su 142 voci, 4 sono complete, 54 funzionano solo in QEMU e 84 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -47,7 +47,7 @@ Su 141 voci, 4 sono complete, 53 funzionano solo in QEMU e 84 sono da fare.
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 10 | Rete | `█░░░░░░░░░` 15% | 0 | 3 | 7 | 4 | conclusa |
-| 11 | Audio | `█░░░░░░░░░` 16% | 0 | 2 | 4 | 2 | conclusa |
+| 11 | Audio | `██░░░░░░░░` 21% | 0 | 3 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `░░░░░░░░░░` 3% | 0 | 1 | 12 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 25% | 0 | 4 | 4 | 3 | conclusa |
@@ -144,8 +144,9 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Unisce i suoni di più programmi, con volume generale e per programma, bassi, acuti e posizione tra sinistra e destra.
 - Registra dal microfono solo con il permesso dell'utente, che si può ritirare durante l'uso.
 - Contiene i 40 suoni ufficiali di NOVA OS. NOVA Sound Manager li riproduce ed evita ripetizioni e raffiche.
+- Ogni utente ha profilo, volume e suoni sostitutivi propri, conservati tra una sessione e l'altra.
 
-**Limiti:** nessun evento del sistema è ancora collegato ai suoni, e mancano le preferenze dell'utente. L'audio non è mai stato ascoltato su un computer fisico: le prove confrontano i campioni prodotti da schede virtuali.
+**Limiti:** nessun evento del sistema è ancora collegato ai suoni, e manca la pagina delle Impostazioni per scegliere le preferenze. L'audio non è mai stato ascoltato su un computer fisico: le prove confrontano i campioni prodotti da schede virtuali.
 
 **Approfondimenti:** [servizio audio](docs/audio/servizio-audio.md) · [suoni di sistema](docs/audio/suoni-di-sistema.md)
 <!-- fine area: audio -->

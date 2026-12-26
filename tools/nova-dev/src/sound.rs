@@ -28,6 +28,9 @@ const ALTERED: (u32, u32) = (201, 40);
 
 const SYSTEM_SOUND: &str = "system/network/NOVA_Network_Lost.wav";
 
+/// Campioni del suono scelto dall'utente, scritti anche in userland/nova-permissions-test, `sounds.rs`.
+const CUSTOM_FRAMES: u32 = 9600;
+
 type Frame = [i16; 2];
 
 fn frame(piece: u32, index: u32) -> Frame {
@@ -90,8 +93,8 @@ fn read_played(directory: &Path) -> Result<Vec<Frame>, Error> {
     Ok(frames.map(frame).collect())
 }
 
-/// Come [`check`], per il suono di sistema chiesto da userland/nova-permissions-test, `session.rs`: deve
-/// uscire identico al suo file.
+/// Come [`check`], per i suoni di sistema chiesti da userland/nova-permissions-test, `sounds.rs`: uno deve
+/// uscire identico al suo file, poi quello scelto dall'utente a volume 50, cioè un ottavo.
 pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
     let assets = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -99,8 +102,15 @@ pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
     let file = fs::read(assets.join(SYSTEM_SOUND))?;
     let wave = Wave::parse(&file).map_err(|error| format!("{SYSTEM_SOUND}: {error:?}"))?;
     let expected: Vec<Frame> = wave.periods().flatten().collect();
-    find(&read_played(directory)?, &expected)
+    let played = read_played(directory)?;
+    let range = find(&played, &expected)
         .map_err(|found| format!("suono di sistema non riprodotto per intero: {found}"))?;
+    let custom: Vec<Frame> = (0..CUSTOM_FRAMES)
+        .map(|index| (index * 97) as i16 | 1)
+        .map(|value| [value / 8, value.wrapping_neg() / 8])
+        .collect();
+    find(&played[range.end..], &custom)
+        .map_err(|found| format!("suono dell'utente non riprodotto per intero: {found}"))?;
     Ok(())
 }
 

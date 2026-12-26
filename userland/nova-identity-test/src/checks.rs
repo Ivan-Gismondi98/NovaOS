@@ -9,7 +9,10 @@ use std::time::{Duration, Instant};
 use nova_identity_client::{Error, Identity, Refusal, Reply, Request, Role, Ticket};
 use nova_rt::ipc::{Channel, Handle, Message};
 use nova_supervision::system::{OPEN_SESSION, PROTOCOL, SERVICE};
-use nova_system_sounds_client::{Outcome, SystemSounds};
+use nova_system_sounds_client::{
+    Error as SoundError, Outcome, Preset, Profile, Refusal as SoundRefusal, Reply as SoundReply,
+    Request as SoundRequest, SystemSounds,
+};
 
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
 const MARIO: &str = "cavallo batteria graffetta";
@@ -194,25 +197,55 @@ pub(crate) fn use_session() {
         Role::Standard => {
             assert_eq!((user.id, user.name.as_str()), (1001, "anna"));
             use_standard(&identity);
+            // Le scelte di un altro utente non contano, e un file alterato non impedisce l'accesso.
+            check_profile(&sounds(), Preset::Standard);
         }
         Role::Guest => {
             assert_eq!((user.id, user.name.as_str()), (1, "ospite"));
             use_guest(&identity);
+            let sounds = sounds();
+            check_profile(&sounds, Preset::Standard);
+            let select = SoundRequest::SetProfile(Profile::Preset(Preset::Complete));
+            sounds.perform(&select, TIMEOUT).unwrap();
+            check_profile(&sounds, Preset::Complete);
+            let reply = sounds.replace("rete.persa", SMALLEST_WAVE, TIMEOUT);
+            assert_eq!(reply, Err(SoundError::Refused(SoundRefusal::Denied)));
         }
     }
     fs::write("/dati/personale.txt", &user.name).unwrap();
     println!("Sessione di {} provata", user.name);
 }
 
+fn sounds() -> SystemSounds {
+    SystemSounds(service(nova_system_sounds_client::SERVICE))
+}
+
+#[track_caller]
+fn check_profile(sounds: &SystemSounds, expected: Preset) {
+    let mut buffer = [0; nova_system_sounds_client::MAX_LENGTH];
+    let reply = sounds.ask(&SoundRequest::Status, &mut buffer, TIMEOUT);
+    let (SoundReply::Status { profile, .. }, _) = reply.unwrap() else {
+        panic!("stato atteso");
+    };
+    assert_eq!(profile, Profile::Preset(expected));
+}
+
+/// Un solo campione, a 48 kHz, stereo, 16 bit.
+const SMALLEST_WAVE: &[u8] =
+    b"RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x02\0\x80\xbb\0\0\0\xee\x02\0\
+      \x04\0\x10\0data\x04\0\0\0\0\0\0\0";
+
 /// Il computer di questa prova non ha una scheda audio: gli eventi non si sentono, ma si possono segnalare.
 fn check_sounds() {
-    let sounds = SystemSounds(service(nova_system_sounds_client::SERVICE));
+    let sounds = sounds();
     for _ in 0..2 {
         let outcome = sounds.play("notifiche.avviso", TIMEOUT);
         assert_eq!(outcome, Ok(Outcome::Unavailable));
         // Oltre il tempo in cui lo stesso evento non si ripete.
         std::thread::sleep(Duration::from_secs(1));
     }
+    let select = SoundRequest::SetProfile(Profile::Preset(Preset::Silent));
+    sounds.perform(&select, TIMEOUT).unwrap();
     println!("Suoni senza scheda audio provati");
 }
 
