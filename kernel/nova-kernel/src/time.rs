@@ -16,7 +16,7 @@ use nova_time::{Clock, Full, TimerId, TimerQueue};
 
 use crate::acpi::AcpiTables;
 use crate::deferred::{self, Work};
-use crate::{memory, threads};
+use crate::{device, memory, threads};
 
 /// Uno per ogni thread, più quelli dei lavori rinviati.
 pub(crate) const MAX_TIMERS: usize = threads::MAX_THREADS + 64;
@@ -188,6 +188,7 @@ fn on_interrupt(interrupt: Interrupt) {
             arm(processor, now_nanos());
             threads::on_wake();
         }
+        Interrupt::Device(index) => device::on_interrupt(index),
         Interrupt::ControllerError(status) => {
             // Se la coda è piena il messaggio si perde, ma l'errore non blocca il kernel.
             let _ = deferred::push(Work {

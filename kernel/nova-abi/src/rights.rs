@@ -18,11 +18,15 @@ impl Rights {
     pub const SEND: Self = Self(1 << 4);
     /// Ricevere messaggi da un canale.
     pub const RECEIVE: Self = Self(1 << 5);
-
     /// Avviare un programma.
     pub const START: Self = Self(1 << 6);
     /// Fermare un processo.
     pub const STOP: Self = Self(1 << 7);
+    /// Usare un dispositivo.
+    pub const OPEN: Self = Self(1 << 8);
+    /// Far leggere e scrivere la memoria a un dispositivo, che senza un controllo hardware può
+    /// raggiungerla tutta. Serve anche agli interrupt.
+    pub const USE_MEMORY: Self = Self(1 << 9);
 
     #[must_use]
     pub const fn contains(self, other: Self) -> bool {

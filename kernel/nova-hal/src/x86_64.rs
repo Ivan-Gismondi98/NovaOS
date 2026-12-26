@@ -19,8 +19,9 @@ use core::sync::atomic::{AtomicBool, Ordering};
 pub use context::{Context, switch_context};
 pub use exceptions::{Exception, provoke};
 pub use interrupts::{
-    ReferenceCounter, board_seconds, controller_id, enable_interrupts, init_interrupts,
-    interrupt_controller, measure_timer, set_timer, stop_timer, wait_for_interrupt,
+    ReferenceCounter, board_seconds, controller_id, device_message, enable_interrupts,
+    init_interrupts, interrupt_controller, measure_timer, set_timer, stop_timer,
+    wait_for_interrupt,
 };
 pub use paging::{AddressSpace, activate_space, enable_protections};
 pub(crate) use processors::serve_requests;

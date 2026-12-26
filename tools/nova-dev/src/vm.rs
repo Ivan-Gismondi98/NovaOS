@@ -205,6 +205,20 @@ fn qemu_args(
             // La scheda grafica esiste, ma nessuna finestra ne mostra il contenuto.
             args.extend(["-device", "VGA"].map(OsString::from));
         }
+        if scenario.devices {
+            // Solo dietro una porta PCI Express il dispositivo offre il ripristino.
+            args.extend(
+                [
+                    "-device",
+                    "pcie-root-port,id=port0,chassis=1",
+                    "-device",
+                    "virtio-rng-pci,bus=port0",
+                    "-device",
+                    "virtio-rng-pci,disable-legacy=on,bus=pcie.0",
+                ]
+                .map(OsString::from),
+            );
+        }
         args.push("-smp".into());
         args.push(scenario.processors.to_string().into());
         if scenario.modern_cpu {

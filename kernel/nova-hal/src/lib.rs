@@ -15,13 +15,13 @@ pub use lock::{Guard, Lock};
 #[cfg(target_arch = "x86_64")]
 pub use x86_64::{
     AddressSpace, Context, Exception, ProcessorTables, ReferenceCounter, SerialPort, SystemCall,
-    activate_space, board_seconds, controller_id, cpu_info, disable_interrupts, enable_interrupts,
-    enable_protections, exit_emulator, flush_all_processors, halt, init, init_interrupts,
-    init_processor, interrupt_controller, interrupts_enabled, is_online, leave_user, measure_timer,
-    online_processors, processor_index, provoke, random_address_bits, reset_processor,
-    restore_interrupts, run_user, set_timer, set_user_handlers, set_user_stack, start_processor,
-    stop_other_processors, stop_timer, switch_context, wait_for_interrupt, wake_processor,
-    write_startup_page,
+    activate_space, board_seconds, controller_id, cpu_info, device_message, disable_interrupts,
+    enable_interrupts, enable_protections, exit_emulator, flush_all_processors, halt, init,
+    init_interrupts, init_processor, interrupt_controller, interrupts_enabled, is_online,
+    leave_user, measure_timer, online_processors, processor_index, provoke, random_address_bits,
+    reset_processor, restore_interrupts, run_user, set_timer, set_user_handlers, set_user_stack,
+    start_processor, stop_other_processors, stop_timer, switch_context, wait_for_interrupt,
+    wake_processor, write_startup_page,
 };
 
 #[cfg(not(target_arch = "x86_64"))]
@@ -30,6 +30,8 @@ compile_error!("nova-hal supporta solo x86-64");
 pub const PAGE_SIZE: u64 = 4096;
 /// Processori che il kernel può usare.
 pub const MAX_PROCESSORS: usize = 64;
+/// Interrupt disponibili per i dispositivi.
+pub const DEVICE_INTERRUPTS: usize = 32;
 
 /// Permessi di una pagina. La lettura è sempre consentita al kernel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +100,15 @@ pub enum Interrupt {
     Wake,
     /// Il controller segnala un errore, descritto dal valore del suo registro.
     ControllerError(u32),
+    /// Un dispositivo ha inviato il messaggio di [`device_message`] con questo indice.
+    Device(usize),
+}
+
+/// Scrittura con cui un dispositivo genera un interrupt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InterruptMessage {
+    pub address: u64,
+    pub value: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -21,6 +21,7 @@ nova-capability = { path = "../nova-capability" }
 nova-elf = { path = "../nova-elf" }
 nova-hal = { path = "../nova-hal" }
 nova-memory = { path = "../nova-memory" }
+nova-pci = { path = "../nova-pci" }
 nova-scheduler = { path = "../nova-scheduler" }
 nova-supervision = { path = "../../services/nova-supervision" }
 nova-time = { path = "../nova-time" }
