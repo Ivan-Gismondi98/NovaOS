@@ -140,6 +140,7 @@ pub(crate) fn create_permissions(
         find(programs, "prova-permessi")?,
         application.join("programma"),
     )?;
+    package::seal(&application, &SecretKey::new(&[1; 32]))?;
     // Il primo utente trova un file che nessuna password può aprire.
     let secrets = content_path(directory).join("segreti");
     fs::create_dir_all(&secrets)?;
@@ -185,6 +186,58 @@ pub(crate) fn create_packages(directory: &Path, programs: &[(&str, PathBuf)]) ->
     *content.last_mut().ok_or("pacchetto vuoto")? ^= 1;
     fs::write(&altered, content)?;
     create_with_test(directory, programs, "prova-pacchetti")
+}
+
+/// Come [`create_identity`], con la sessione del sistema, una scrivania di prova e applicazioni già
+/// installate.
+pub(crate) fn create_applications(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+) -> Result<(), Error> {
+    let test = find(programs, "prova-pacchetti")?;
+    for (name, version, task, rest) in [
+        ("motore", "1.4.0", "servire", ""),
+        (
+            "breve",
+            "1.0.0",
+            "finire",
+            "richiede = motore 1.2.0\npermesso = documenti: Aprire i tuoi file\n",
+        ),
+        ("lunga", "1.0.0", "attendere", ""),
+        ("alterata", "1.0.0", "finire", ""),
+        ("non-firmata", "1.0.0", "finire", ""),
+        ("incompleta", "1.0.0", "finire", "richiede = motore 2.0.0\n"),
+    ] {
+        let folder = content_path(directory)
+            .join("programmi/applicazioni")
+            .join(name);
+        fs::create_dir_all(folder.join("risorse"))?;
+        let manifest = format!(
+            "identificativo = {name}\nnome = {name}\nversione = {version}\neditore = Prova\n{rest}"
+        );
+        fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+        fs::write(folder.join("risorse/compito"), task)?;
+        let program = folder.join(nova_app_manifest::PROGRAM);
+        fs::copy(test, &program)?;
+        if name != "non-firmata" {
+            package::seal(&folder, &SecretKey::new(&[1; 32]))?;
+        }
+        if name == "alterata" {
+            let mut content = fs::read(&program)?;
+            *content.last_mut().ok_or("programma vuoto")? ^= 1;
+            fs::write(&program, content)?;
+        }
+    }
+    add_services(directory)?;
+    let session = find(programs, "sessione")?;
+    create(
+        directory,
+        &[
+            ("accesso", test.clone()),
+            ("scrivania", test.clone()),
+            ("sessione", session.clone()),
+        ],
+    )
 }
 
 fn create_with_test(
@@ -544,6 +597,13 @@ pub(crate) fn check_packages(directory: &Path) -> Result<(), Error> {
         return Err(format!("operazioni inattese: {found:#?}").into());
     }
     Ok(())
+}
+
+/// Come [`check`], per le scelte fatte tramite il gestore delle applicazioni.
+pub(crate) fn check_applications(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let choices = b"nova-permessi 1\n1000 standard breve documenti consenti\n";
+    expect_file(&volume, "/permessi/scelte.txt", choices)
 }
 
 /// Confronta senza tenere conto dell'ordine.

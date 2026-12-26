@@ -1,0 +1,68 @@
+# Gestore delle applicazioni
+
+Avvia, controlla e ferma le applicazioni di una sessione. È il programma della sessione: riceve i canali dell'utente e avvia la scrivania, cioè il programma con cui l'utente usa il computer. Le scelte e i motivi sono nella [decisione 0063](../decisions/0063-gestore-delle-applicazioni.md).
+
+| Parte | Compito |
+|---|---|
+| `applications/nova-app-manager` | Il gestore, eseguito da `userland/nova-session` |
+| `applications/nova-app-protocol`, `nova-app-client` | Messaggi e accesso per la scrivania |
+| `userland/nova-launcher` | Controllo della firma e avvio isolato di un'applicazione |
+
+```text
+NOVA OS ── canali dell'utente ──> sessione, con il gestore ──> applicazioni, ognuna isolata
+                                       ^        │
+                    "avvia questa"     │        v
+                                       └── scrivania
+```
+
+## Che cosa riceve la scrivania
+
+- La cartella personale come `/dati` e `/programmi` in sola lettura.
+- I canali per identità, [pacchetti](pacchetti.md) e applicazioni.
+- **Non** riceve quelli di permessi, segreti, rete e audio: può solo chiedere al gestore di usarli per un'applicazione installata.
+
+Oggi la scrivania non esiste. Senza `programmi/scrivania` la sessione saluta l'utente e termina.
+
+## Richieste
+
+| Richiesta | Risultato |
+|---|---|
+| Valutare | Che cosa un'applicazione può usare e che cosa va ancora chiesto all'utente |
+| Scegliere | Registra la risposta dell'utente, solo per le risorse che il manifesto dichiara |
+| Avviare | Numero dell'applicazione avviata, con ciò che risulta concesso in quel momento |
+| Elencare | Applicazioni avviate |
+| Fermare | Interrompe subito l'applicazione, che può perdere ciò che non ha salvato |
+
+Quando un'applicazione finisce la scrivania riceve un avviso, con il codice di uscita o l'indicazione che è stata interrotta. Quando finisce la scrivania il gestore ferma tutto e la sessione si chiude.
+
+## Controlli a ogni avvio
+
+1. La firma del pacchetto è valida e il manifesto è quello firmato.
+2. Il programma ha l'impronta indicata nel pacchetto.
+3. Le applicazioni richieste sono presenti, firmate e in una versione adatta.
+
+Gli altri file si controllano soltanto durante l'installazione: rileggerli a ogni avvio rallenterebbe le applicazioni grandi. **La firma protegge da file alterati, non da chi può riscrivere l'intero disco**, che potrebbe sostituire anche la firma: servirà la cifratura del disco.
+
+## Che cosa vede un'applicazione
+
+| Percorso | Contenuto |
+|---|---|
+| `/dati` | Cartella soltanto sua, per ogni utente |
+| `/applicazione` | I propri file, in sola lettura |
+| `/richieste/<nome>` | File delle applicazioni che richiede, in sola lettura |
+| `/documenti` | Documenti dell'utente, se concessi |
+
+Il resto dipende dai [permessi](../services/permessi.md).
+
+## Prove
+
+Su Linux: messaggi, manifesto, programma e firma sostituiti, applicazione richiesta assente o troppo vecchia.
+
+In QEMU, scenario `applicazioni`: una scrivania di prova concede un permesso, avvia un'applicazione che ne richiede un'altra e ne riceve l'esito, ne ferma una e ne lascia una in corso. Vengono rifiutate un'applicazione alterata, una senza firma e una a cui manca ciò che richiede.
+
+## Limiti attuali
+
+- Un'applicazione non può ancora sapere che l'utente vuole chiuderla: la richiesta arriverà con le finestre.
+- Se viene aggiornata mentre è in uso, il programma resta quello avviato ma i suoi file sono quelli nuovi.
+- Mancano le associazioni tra file e applicazioni e l'avvio di quelle non installate.
+- Al massimo 32 applicazioni insieme.

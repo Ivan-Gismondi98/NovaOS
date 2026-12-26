@@ -72,6 +72,9 @@ pub(crate) fn boot(
             volume::create_windows(&work_dir.0, &std_library::programs()?)?;
             windows::prepare(&work_dir.0)?;
         }
+        Devices::Applications => {
+            volume::create_applications(&work_dir.0, &std_library::programs()?)?;
+        }
         Devices::Sound => sound::create(&work_dir.0)?,
         _ => {}
     }
@@ -113,6 +116,7 @@ pub(crate) fn boot(
         Devices::Identity => volume::check_identity(&work_dir.0)?,
         Devices::Permissions => volume::check_permissions(&work_dir.0)?,
         Devices::Packages => volume::check_packages(&work_dir.0)?,
+        Devices::Applications => volume::check_applications(&work_dir.0)?,
         Devices::Sound => sound::check(&work_dir.0)?,
         _ => {}
     }
@@ -306,6 +310,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Permissions
             | Devices::Packages
             | Devices::Windows
+            | Devices::Applications
     ) {
         // Va indicata prima dei dispositivi che controlla.
         add("-device", "intel-iommu,intremap=on".into());
@@ -369,7 +374,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Identity
         | Devices::Permissions
         | Devices::Packages
-        | Devices::Windows => {
+        | Devices::Windows
+        | Devices::Applications => {
             let count = if devices == Devices::Disks {
                 disk::COUNT
             } else {

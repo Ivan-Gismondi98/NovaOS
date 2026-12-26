@@ -30,7 +30,7 @@ fn service(name: &str) -> Channel {
 pub(crate) fn log_in() {
     let identity = Identity(service("identita"));
     let Ok((Login::Answer(false), _)) = identity.ask(&Ask::Status, TIMEOUT) else {
-        println!("Pacchetti provati");
+        println!("Nessun altro accesso");
         return;
     };
     let request = Ask::SetUp {

@@ -1,7 +1,10 @@
 [workspace]
 resolver = "3"
 members = [
+    "applications/nova-app-client",
+    "applications/nova-app-manager",
     "applications/nova-app-manifest",
+    "applications/nova-app-protocol",
     "applications/nova-package",
     "applications/nova-package-client",
     "applications/nova-package-protocol",

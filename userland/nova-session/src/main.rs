@@ -1,4 +1,6 @@
-//! Sessione minima, in attesa dell'interfaccia: saluta l'utente, prova la sua cartella e termina.
+//! Sessione di un utente: avvia la scrivania e, per suo conto, le applicazioni.
+//!
+//! Finché la scrivania non è sul disco saluta l'utente, prova la sua cartella e termina.
 
 #![forbid(unsafe_code)]
 

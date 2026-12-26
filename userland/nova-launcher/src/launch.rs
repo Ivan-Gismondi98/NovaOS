@@ -35,8 +35,9 @@ const MAX_THREADS: NonZero<u32> = NonZero::new(64).unwrap();
 /// regolarne il volume e di toglierle il microfono mentre è in uso. L'applicazione lo riceve come servizio
 /// `audio`.
 ///
-/// L'applicazione vede `/dati`, una cartella soltanto sua, e `/documenti` se concessi. Non riceve altre
-/// cartelle, né altri canali di chi la avvia, né le sue variabili.
+/// L'applicazione vede `/dati`, una cartella soltanto sua, e `/documenti` se concessi. In sola lettura vede i
+/// propri file in `/applicazione` e quelli delle applicazioni che richiede in `/richieste/<nome>`. Non
+/// riceve altre cartelle, né altri canali di chi la avvia, né le sue variabili.
 pub fn command(
     application: &Application,
     home: &Path,
@@ -54,7 +55,20 @@ pub fn command(
     command
         .env_clear()
         .max_threads(MAX_THREADS)
-        .folder("/dati", private, true);
+        .folder("/dati", private, true)
+        .folder("/applicazione", &application.directory, false);
+    for (requirement, directory) in application
+        .manifest
+        .requirements
+        .iter()
+        .zip(&application.requirements)
+    {
+        command.folder(
+            Path::new("/richieste").join(&requirement.name),
+            directory,
+            false,
+        );
+    }
     let can_change = allowed.contains(Resource::DocumentChanges);
     if can_change || allowed.contains(Resource::Documents) {
         let documents = home.join("documenti");

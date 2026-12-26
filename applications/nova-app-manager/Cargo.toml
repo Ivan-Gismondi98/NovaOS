@@ -1,0 +1,25 @@
+[package]
+name = "nova-app-manager"
+description = "Avvio e ciclo di vita delle applicazioni di una sessione"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-app-protocol = { path = "../nova-app-protocol" }
+nova-audio-client = { path = "../../audio/nova-audio-client" }
+nova-launcher = { path = "../../userland/nova-launcher" }
+nova-net-client = { path = "../../network/nova-net-client" }
+nova-permissions-client = { path = "../../services/nova-permissions-client" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-secrets-client = { path = "../../services/nova-secrets-client" }
+
+[lints]
+workspace = true

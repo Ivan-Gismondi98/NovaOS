@@ -337,7 +337,35 @@ name = "nova-acpi"
 version = "0.0.0"
 
 [[package]]
+name = "nova-app-client"
+version = "0.0.0"
+dependencies = [
+ "nova-app-protocol",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-app-manager"
+version = "0.0.0"
+dependencies = [
+ "nova-app-protocol",
+ "nova-audio-client",
+ "nova-launcher",
+ "nova-net-client",
+ "nova-permissions-client",
+ "nova-rt",
+ "nova-secrets-client",
+]
+
+[[package]]
 name = "nova-app-manifest"
+version = "0.0.0"
+dependencies = [
+ "nova-permissions",
+]
+
+[[package]]
+name = "nova-app-protocol"
 version = "0.0.0"
 dependencies = [
  "nova-permissions",
@@ -653,6 +681,7 @@ dependencies = [
  "nova-app-manifest",
  "nova-audio-client",
  "nova-net-client",
+ "nova-package",
  "nova-permissions",
  "nova-rt",
  "nova-secrets-client",
@@ -761,6 +790,7 @@ dependencies = [
 name = "nova-packages-test"
 version = "0.0.0"
 dependencies = [
+ "nova-app-client",
  "nova-identity-client",
  "nova-launcher",
  "nova-package",
@@ -963,8 +993,14 @@ dependencies = [
 name = "nova-session"
 version = "0.0.0"
 dependencies = [
+ "nova-app-manager",
+ "nova-audio-client",
  "nova-identity-client",
+ "nova-net-client",
+ "nova-package-client",
+ "nova-permissions-client",
  "nova-rt",
+ "nova-secrets-client",
 ]
 
 [[package]]

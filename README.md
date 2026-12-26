@@ -101,6 +101,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Identità](docs/services/identita.md) | Utenti, password, sessioni e cartelle personali |
 | [Permessi](docs/services/permessi.md) | Profili, scelte degli utenti e applicazioni isolate |
 | [Pacchetti](docs/apps/pacchetti.md) | Applicazioni firmate: formato, installazione e strumenti |
+| [Gestore delle applicazioni](docs/apps/gestore-delle-applicazioni.md) | Avvio, controllo della firma e fine delle applicazioni |
 | [Segreti](docs/services/segreti.md) | Credenziali cifrate con la password dell'utente |
 | [Libreria standard](docs/development/libreria-standard.md) | Programmi Rust ordinari: funzioni disponibili e mancanti |
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |
