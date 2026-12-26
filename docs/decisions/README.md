@@ -75,6 +75,7 @@ Ultimo allineamento: REV19, 26 dicembre 2026. "DO" indica il Documento operativo
 | Supporto di installazione | Un solo supporto per installare e riparare, con un ambiente minimo e il supporto in sola lettura. Approvata per delega, da rivedere | [0082](0082-supporto-di-installazione.md) |
 | Spegnimento | Registri e valori delle tabelle ACPI, senza eseguire codice del firmware. Approvata per delega, da rivedere | [0083](0083-spegnimento.md) |
 | Diagnostica | Resoconto di testo a ogni avvio, solo locale e senza dati personali. Approvata per delega, da rivedere | [0085](0085-diagnostica-locale.md) |
+| Password | Proposte solo alla stessa origine, 20 caratteri casuali, avvisi che non bloccano. Approvata per delega, da rivedere | [0086](0086-regole-delle-password.md) |
 | Copie di sicurezza | Archivio cifrato a parti, con chiave di recupero su carta. Durata delle copie ancora aperta. Approvata per delega, da rivedere | [0077](0077-copie-di-sicurezza.md) |
 | Limiti delle risorse | Per un processo e tutti i suoi discendenti: pagine, thread, tempo e urgenza. Approvata per delega, da rivedere | [0032](0032-limiti-delle-risorse.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata da Il Señor il 26 dicembre 2026 | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
@@ -237,3 +238,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0082](0082-supporto-di-installazione.md) | Supporto di installazione e di recupero | Approvata per delega, da rivedere |
 | [0083](0083-spegnimento.md) | Spegnimento del computer | Approvata per delega, da rivedere |
 | [0085](0085-diagnostica-locale.md) | Diagnostica locale | Approvata per delega, da rivedere |
+| [0086](0086-regole-delle-password.md) | Regole delle password di RustyVault | Approvata per delega, da rivedere |
