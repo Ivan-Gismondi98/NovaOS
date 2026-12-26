@@ -3,6 +3,10 @@ resolver = "3"
 members = [
     "boot/nova-boot-protocol",
     "boot/nova-uefi-app",
+    "drivers/nova-device-manager",
+    "drivers/nova-driver",
+    "drivers/nova-driver-manifest",
+    "drivers/nova-random-driver",
     "drivers/nova-virtio",
     "kernel/nova-abi",
     "kernel/nova-acpi",

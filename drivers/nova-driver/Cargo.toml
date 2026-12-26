@@ -1,0 +1,21 @@
+[package]
+name = "nova-driver"
+description = "Base comune dei driver isolati di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nova-driver-manifest = { path = "../nova-driver-manifest" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-virtio = { path = "../nova-virtio" }
+
+[lints]
+workspace = true

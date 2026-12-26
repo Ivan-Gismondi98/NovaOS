@@ -100,6 +100,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `messaggi` | Handle, eventi e canali tra programmi, anche errati, lenti o interrotti |
 | `servizi` | Programmi avviati da altri programmi, gestore dei servizi, riavvii e ricollegamenti |
 | `dispositivi` | Un programma usa un dispositivo virtuale, lo abbandona a metà e un altro lo riprende |
+| `driver` | Il gestore dei dispositivi sceglie i driver, li controlla e sostituisce quelli interrotti o bloccati |
 | `processori` | Quattro processori usano insieme heap, pagine e dati condivisi |
 | `liberata-altro` | Un processore non raggiunge una pagina liberata da un altro |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |

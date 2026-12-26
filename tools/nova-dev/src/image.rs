@@ -25,6 +25,19 @@ const MODULE: &str = "modulo di prova di NOVA OS\n";
 
 const PROGRAM_FILE: &str = "::/nova/programma.elf";
 const MANAGER_FILE: &str = "::/nova/servizi.elf";
+/// Moduli aggiunti agli scenari con dispositivi: nome del programma, percorso e nome del modulo.
+const DEVICE_PROGRAMS: [(&str, &str, &str); 2] = [
+    (
+        "nova-device-manager",
+        "::/nova/dispositivi.elf",
+        "dispositivi",
+    ),
+    (
+        "nova-random-driver",
+        "::/nova/driver-casuale.elf",
+        "driver-casuale",
+    ),
+];
 
 /// Crea l'immagine di un solo scenario.
 pub(crate) fn create(scenario: &Scenario) -> Result<PathBuf, Error> {
@@ -102,6 +115,12 @@ impl Builder {
                     files.push((&program, PROGRAM_FILE));
                     files.push((&manager, MANAGER_FILE));
                 }
+                let device_programs =
+                    DEVICE_PROGRAMS.map(|(name, path, _)| (programs.join(name), path));
+                if scenario.devices {
+                    let files_to_add = device_programs.iter();
+                    files.extend(files_to_add.map(|(source, path)| (source.as_path(), *path)));
+                }
                 write_image(&image, &files)?;
             }
         }
@@ -136,6 +155,14 @@ fn loader_config(scenario: &Scenario) -> String {
              module_path: boot():/nova/servizi.elf\n\
              module_string: servizi\n",
         );
+    }
+    if scenario.devices {
+        for (_, path, name) in DEVICE_PROGRAMS {
+            let path = path.trim_start_matches("::");
+            config.push_str(&format!(
+                "module_path: boot():{path}\nmodule_string: {name}\n"
+            ));
+        }
     }
     config
 }

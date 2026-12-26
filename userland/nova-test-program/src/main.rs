@@ -8,6 +8,7 @@
 
 mod behavior;
 mod devices;
+mod drivers;
 mod ipc;
 mod services;
 
@@ -103,6 +104,8 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::UseDevice => succeed(|| devices::use_device(handle)),
         Behavior::AbandonDevice => succeed(|| devices::abandon(handle, argument != 0)),
         Behavior::ReachInterruptTable => devices::reach_interrupt_table(handle),
+        Behavior::ManageDrivers => succeed(|| drivers::manage(handle)),
+        Behavior::FaultyDriver => drivers::run_faulty(handle, argument),
         Behavior::FindLostDevice => succeed(|| devices::find_lost(handle)),
         Behavior::OverflowStack => {
             overflow(0);
