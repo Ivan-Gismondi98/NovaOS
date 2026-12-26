@@ -3,6 +3,7 @@
 Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace contiene questi crate:
 
 - `kernel/nova-kernel`: kernel minimo, che gestisce le eccezioni, controlla i dati di avvio, prende il controllo di memoria, interrupt, timer e processori, esegue thread propri e programmi isolati e scrive sulla seriale;
+- `kernel/nova-boot-screen`: immagine mostrata durante l'avvio;
 - `kernel/nova-hal`: accesso all'hardware, separato per architettura;
 - `kernel/nova-acpi`: lettura delle tabelle del firmware;
 - `kernel/nova-scheduler`: regole dello scheduler;
@@ -83,7 +84,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | Scenario | Che cosa verifica |
 |---|---|
 | `avvio` | Il kernel parte con la sola seriale e accetta i dati di avvio |
-| `dati` | Il kernel riceve anche un framebuffer e un modulo, di cui controlla il contenuto |
+| `dati` | Il kernel riceve anche un modulo, di cui controlla il contenuto, e uno schermo, su cui mostra il logo e rilegge ogni pixel |
 | `interruzione` | Dopo un punto di interruzione l'esecuzione riprende |
 | `panic` | Un panic indica file, riga e motivo |
 | `divisione`, `istruzione`, `indirizzo`, `pagina` | Divisione per zero, istruzione non valida, indirizzo non rappresentabile e memoria assente producono il messaggio corretto |

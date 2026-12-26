@@ -8,7 +8,7 @@ Aggiornato il 26 dicembre 2026.
 |---|---|---|---|---|
 | Riferimenti visivi | Sì | Archiviati | Conversione verificata | |
 | Token e temi | Sì, file JSON | Libreria `nova-theme` | 10 prove, contrasto anche dietro al vetro | Servizio di sistema, salvataggio |
-| Logo | Sì, master SVG | Solo esportazioni | Esportazione ripetibile, leggibilità a 16 px | Uso all'avvio |
+| Logo | Sì, master SVG | Esportazioni, schermata di avvio del kernel | Esportazione ripetibile, leggibilità a 16 px, pixel riletti in QEMU | Prova su hardware reale |
 | Icone | 101 disegni | Usate dal prototipo | Esame visivo | Conversione in fase di build |
 | Mockup | Tre temi | Solo immagini | Contenuti nei bordi a quattro formati | Pannelli secondari del launcher |
 | Sfondi | Tre, originali | Generatore in Rust | Esame visivo, contrasto | Approvazione visiva, altri formati |
@@ -32,6 +32,7 @@ Le tappe hanno la sigla G per non confonderle con le Fasi della specifica. Il 26
 - **G3:** completata, mockup approvati. Gli sfondi definitivi sono stati adottati per delega.
 - **G4:** completata come libreria.
 - **G5:** prototipo completato su Linux; librerie scelte per delega (G-07).
+- **G6:** completata in QEMU a 1280×800. Il kernel mostra il simbolo su sfondo scuro appena controlla la memoria e la prova `dati` rilegge i pixel. L'immagine resta fissa: non indica un avanzamento, perché il kernel non ne misura uno. La memoria video è scritta senza cache, quindi su schermi 4K reali il disegno può essere lento: la modalità *write-combining* spetta alla Fase 12.
 
 | Tappa | Risultato | Verifica | Prerequisito |
 |---|---|---|---|
@@ -40,7 +41,7 @@ Le tappe hanno la sigla G per non confonderle con le Fasi della specifica. Il 26
 | **G3** Mockup | Desktop statico nei tre temi, a 1366×768, 1920×1080 e 3840×2160 | Confronto affiancato, testo al 200% | G1, G2 |
 | **G4** `nova-theme` | Crate `no_std` con token tipizzati e cambio di tema | Test unitari sul computer di sviluppo | G1; autorizzazione al codice |
 | **G5** Renderer e componenti | Prototipo software con finestre, pulsanti, menu e campi | Immagini di confronto, misure, albero semantico | G4; ADR sulle librerie |
-| **G6** Logo all'avvio | Simbolo sul framebuffer in QEMU | Cattura automatica dello schermo | Fase 2 |
+| **G6** Logo all'avvio | Simbolo sul framebuffer in QEMU | Confronto automatico di ogni pixel | Fase 2 |
 | **G7** Finestre reali | Superfici isolate, compositor, focus | Arresto di un'applicazione senza effetti sulle altre | Fase 12 |
 | **G8** Shell | Barra, dock, launcher | Test in QEMU nei tre temi | Fase 13 |
 | **G9** File Manager | Operazioni reali su volumi di prova | Integrità, permessi, errori | Fasi 8, 9 e 13 |

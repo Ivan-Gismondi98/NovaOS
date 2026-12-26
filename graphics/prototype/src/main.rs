@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use nova_theme::{TextScale, Theme, themes};
 use nova_ui_core::{Action, Frame, Interaction, Key, Scene, UiEvent};
+use nova_ui_prototype::boot_logo;
 use nova_ui_prototype::desktop::{DARK, Desktop, Folder, QUICK_BUTTON, SETTINGS};
 use nova_ui_prototype::engine::{Engine, Target};
 use nova_ui_prototype::icons::IconStore;
@@ -20,7 +21,8 @@ type Outcome<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const USAGE: &str = "Uso:
   nova-ui-prototype immagini <uscita> [cartella da mostrare]
   nova-ui-prototype misure
-  nova-ui-prototype semantica";
+  nova-ui-prototype semantica
+  nova-ui-prototype logo-avvio <file>";
 const SCREEN: (f32, f32) = (1536.0, 864.0);
 const SAMPLES: usize = 60;
 
@@ -32,6 +34,9 @@ fn main() -> ExitCode {
         ["immagini", output, folder] => images(Path::new(output), Path::new(folder)),
         ["misure"] => measure(),
         ["semantica"] => semantics(),
+        ["logo-avvio", output] => boot_logo::render()
+            .map_err(Into::into)
+            .and_then(|image| Ok(std::fs::write(output, image)?)),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
