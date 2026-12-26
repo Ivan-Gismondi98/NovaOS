@@ -14,6 +14,7 @@ Ogni driver ha una dichiarazione (`Manifest`, in `drivers/nova-driver-manifest`)
 | Interfaccia e architetture | Un driver incompatibile viene rifiutato |
 | Dispositivi | Modelli precisi o classi intere, fino a 4 |
 | Accesso alla memoria | Senza, il driver riceve il dispositivo ma non può usare memoria condivisa né interrupt |
+| Tempo reale | Il driver passa davanti ai programmi ordinari. Solo per dispositivi che si interrompono se non ricevono risposta in pochi millisecondi |
 | Pagine | Memoria che il driver può occupare |
 | Tempo di risposta | Limite per prepararsi e per rispondere ai controlli |
 

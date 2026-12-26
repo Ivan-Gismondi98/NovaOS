@@ -9,7 +9,7 @@ use nova_rt::CallError;
 use nova_rt::device::Device;
 use nova_rt::ipc::{Event, Message, wait};
 use nova_rt::memory::SharedMemory;
-use nova_rt::process::Program;
+use nova_rt::process::{Priority, Program};
 use nova_sound::{
     Description, Direction, Frame, OPEN, PERIOD, PORT_LENGTH, PROTOCOL, Period, RATE, SLOTS, reply,
 };
@@ -89,7 +89,7 @@ pub(crate) fn use_sound(handle: u64) {
     let (manager, driver) = (Program(manager), Program(driver));
     let speaker = Device(speaker);
     let start = || {
-        let session = Session::start(&manager, &speaker);
+        let session = Session::start_with(&manager, &speaker, Priority::Supervisor);
         session.add_driver(&MANIFEST, &driver, [0; 2]);
         session
     };
@@ -127,7 +127,7 @@ pub(crate) fn use_sound(handle: u64) {
     session.close(&speaker);
 
     let microphone = Device(microphone);
-    let session = Session::start(&manager, &microphone);
+    let session = Session::start_with(&manager, &microphone, Priority::Supervisor);
     session.add_driver(&MANIFEST, &driver, [0; 2]);
     record(&session);
     service::check_recording(&session, &service);

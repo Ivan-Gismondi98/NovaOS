@@ -696,6 +696,7 @@ struct Setup<'a> {
     capability: Option<Capability>,
     pages: usize,
     class: Class,
+    is_supervisor: bool,
     limits: Option<Limits>,
 }
 
@@ -708,6 +709,7 @@ impl<'a> Setup<'a> {
             capability: None,
             pages: PROCESS_PAGES,
             class: Class::Interactive,
+            is_supervisor: false,
             limits: None,
         }
     }
@@ -719,6 +721,7 @@ impl<'a> Setup<'a> {
             arguments: [self.behavior as u64, self.argument],
             capability: self.capability,
             class: self.class,
+            is_supervisor: self.is_supervisor,
             limits: self.limits,
             charge: Account::new().charge()?,
         };
@@ -1246,6 +1249,7 @@ fn check_services(info: &BootInfo<'_>) {
     let parent = Setup {
         capability: Some(capability(Object::Endpoint(far))),
         pages,
+        is_supervisor: true,
         ..Setup::new(file, Behavior::StartPrograms, 0)
     }
     .start();
@@ -1560,15 +1564,22 @@ fn check_sound(info: &BootInfo<'_>) {
     let [near, far] = endpoints();
     let cards = [speaker, microphone].map(Object::Device);
     let [speaker, microphone] = cards;
+    // Programmi che non lasciano mai liberi i processori.
+    let busy: Vec<_> = (0..4)
+        .map(|_| spin(module(info, "programma"), 2, Class::Interactive, UNLIMITED))
+        .collect();
     send(&near, 0, &[], [manager, driver, speaker, microphone]);
     send(&near, 0, &[], [service]);
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
         pages: 16 * PROCESS_PAGES,
+        is_supervisor: true,
         ..Setup::new(module(info, "programma"), Behavior::UseSound, 0)
     }
     .start();
     expect_success(&test, "audio");
+    busy.iter().for_each(|process| end(process));
+    drop(busy);
     drop((near, test));
     expect_no_objects();
 }

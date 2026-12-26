@@ -3,7 +3,7 @@
 use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Message, wait};
-use nova_rt::process::{Outcome, Process, Program};
+use nova_rt::process::{Launch, Limits, Outcome, Priority, Process, Program};
 use nova_supervision::{CLIENT, PROTOCOL, READY, RENEW, RESOURCES};
 
 use crate::ipc::ok;
@@ -17,9 +17,17 @@ pub(crate) struct Running {
 
 impl Running {
     /// Avvia un servizio che usa un dispositivo, raggiunto da `driver`.
-    pub(crate) fn start(driver: Channel, program: &Program) -> Self {
+    pub(crate) fn start(driver: Channel, program: &Program, priority: Priority) -> Self {
         let [owner, far] = ok(Channel::pair());
-        let process = ok(program.start(1500, [0; 2], Some(far.0)));
+        let launch = Launch {
+            pages: 1500,
+            limits: Limits {
+                priority,
+                ..Limits::NONE
+            },
+            ..Launch::ORDINARY
+        };
+        let process = ok(program.start_with(&launch, Some(far.0)));
         let running = Self { owner, process };
         running.give(Some(driver));
         let received = ok(running.owner.receive(&mut [], Some(TIMEOUT)));

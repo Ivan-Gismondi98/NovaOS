@@ -54,7 +54,7 @@ cartella = scrittura registro
 | `stack` | Pagine dello stack | Dimensione predefinita |
 | `thread` | Thread nello stesso momento, compresi i programmi che avvia | 8 |
 | `processore` | Percentuale di un processore: 200 ne indica due | Nessun limite |
-| `priorita` | `ordinaria`, `secondo-piano` o `riposo` | `ordinaria` |
+| `priorita` | `ordinaria`, `secondo-piano`, `riposo` o `tempo-reale` | `ordinaria` |
 | `avvio` | `sistema` o `richiesta` | `sistema` |
 | `riavvio` | `errore` o `mai` | `errore` |
 | `risposta` | Millisecondi, almeno 100 | Il servizio non comunica con il gestore |

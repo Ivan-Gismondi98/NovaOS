@@ -34,6 +34,7 @@ pub const MANIFEST: Manifest<'_> = Manifest {
         None,
     ],
     memory_access: true,
+    is_realtime: false,
     pages: 256,
     response_limit: 2000,
 };

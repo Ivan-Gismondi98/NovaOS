@@ -2,3 +2,4 @@
 pagine = 600
 risposta = 5000
 dispositivo = audio
+priorita = tempo-reale

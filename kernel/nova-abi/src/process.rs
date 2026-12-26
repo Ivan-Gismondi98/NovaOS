@@ -5,7 +5,8 @@ pub const DEFAULT_STACK_PAGES: u32 = 16;
 /// Numero massimo di pagine di stack.
 pub const MAX_STACK_PAGES: u32 = 2048;
 
-/// Urgenza dei thread di un processo rispetto a quelli di chi lo avvia, che non può mai superare.
+/// Urgenza dei thread di un processo. Non può superare quella di chi lo avvia, se non con il permesso
+/// dato da [`Self::Supervisor`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Priority {
@@ -16,14 +17,26 @@ pub enum Priority {
     Background,
     /// Lavora quasi solo quando nessun altro ne ha bisogno.
     Idle,
+    /// Passa davanti ai programmi ordinari, ma se altri attendono usa solo una parte del processore. È
+    /// per chi ha una scadenza, come il suono. Serve il permesso.
+    Realtime,
+    /// La stessa di chi lo avvia, con il permesso di assegnare [`Self::Realtime`] e di concedere questo
+    /// permesso, che non si eredita. Può darlo solo chi lo ha.
+    Supervisor,
 }
 
 impl Priority {
     #[must_use]
     pub fn from_number(number: u32) -> Option<Self> {
-        [Self::Inherited, Self::Background, Self::Idle]
-            .into_iter()
-            .find(|priority| *priority as u32 == number)
+        [
+            Self::Inherited,
+            Self::Background,
+            Self::Idle,
+            Self::Realtime,
+            Self::Supervisor,
+        ]
+        .into_iter()
+        .find(|priority| *priority as u32 == number)
     }
 }
 
@@ -180,10 +193,16 @@ mod tests {
 
     #[test]
     fn unknown_priorities_are_refused() {
-        for priority in [Priority::Inherited, Priority::Background, Priority::Idle] {
+        for priority in [
+            Priority::Inherited,
+            Priority::Background,
+            Priority::Idle,
+            Priority::Realtime,
+            Priority::Supervisor,
+        ] {
             assert_eq!(Priority::from_number(priority as u32), Some(priority));
         }
-        assert_eq!(Priority::from_number(3), None);
+        assert_eq!(Priority::from_number(5), None);
     }
 
     #[test]

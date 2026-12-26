@@ -141,6 +141,7 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::MeasureCalls => succeed(measure_calls),
         Behavior::MeasureMessages => succeed(|| ipc::measure(handle)),
         Behavior::UseStack => succeed(|| use_stack(argument)),
+        Behavior::AskPriority => succeed(|| services::ask_priority(handle)),
         Behavior::FaultyDriver => drivers::run_faulty(handle, argument),
         Behavior::FindLostDevice => succeed(|| devices::find_lost(handle)),
         Behavior::OverflowStack => {

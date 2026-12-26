@@ -131,6 +131,8 @@ behaviors! {
     MeasureCalls,
     /// Misura il tempo di una richiesta a un altro programma, con la risposta.
     MeasureMessages,
+    /// Chiede priorità che chi lo ha avviato non gli ha concesso. Riceve un programma da avviare.
+    AskPriority,
     /// Driver con il difetto indicato.
     FaultyDriver,
 }

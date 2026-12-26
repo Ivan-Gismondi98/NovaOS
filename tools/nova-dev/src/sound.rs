@@ -65,7 +65,8 @@ pub(crate) fn create(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Ogni brano deve essere uscito per intero, nell'ordine e senza interruzioni.
+/// Ogni brano deve essere uscito per intero e nell'ordine. Le pause tra due periodi non si vedono: QEMU
+/// scrive solo ciò che viene suonato.
 pub(crate) fn check(directory: &Path) -> Result<(), Error> {
     let data = fs::read(played(directory))?;
     let samples = data.get(HEADER..).ok_or("nessun suono riprodotto")?;

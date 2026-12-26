@@ -11,6 +11,7 @@ use nova_driver_manifest::{
 use nova_ethernet_driver::MANIFEST as NETWORK;
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Received};
+use nova_rt::process::Priority;
 use nova_rt::{MAX_HANDLES, Rights};
 use nova_service_declaration::Device as Kind;
 use nova_sound_driver::MANIFEST as AUDIO;
@@ -42,6 +43,7 @@ impl Devices {
             "gestore dei dispositivi",
             resources.program("dispositivi")?,
             (PAGES, 0),
+            Priority::Supervisor,
             PROTOCOL,
             CLOSE_TIMEOUT,
         )?;

@@ -30,6 +30,8 @@ Il suono ha il formato della scheda: 48000 campioni al secondo, due canali, 16 b
 
 **Riprodurre.** `write` aggiunge un periodo e attende quando non c'è posto; `drain` attende che il servizio abbia preso tutto. Un programma in ritardo tace, senza fermare gli altri.
 
+**Ritardo.** Il servizio prepara 20 millisecondi di suono in anticipo. Lui e il driver lavorano in tempo reale, quindi passano davanti ai programmi ordinari; un programma che suona no, e per non tacere deve scrivere in anticipo. `status`, con `WHOLE`, conta quante volte la scheda è rimasta senza suono per meno di 100 millisecondi. Le misure e i motivi sono nella decisione [0049](../decisions/0049-tempo-reale-per-l-audio.md).
+
 **Registrare.** Tutti i programmi che registrano ricevono lo stesso suono. Chi non legge in tempo perde periodi interi.
 
 **Fine della porta.** Quando il permesso viene tolto o il servizio si interrompe, le funzioni restituiscono `Closed`.
@@ -61,8 +63,11 @@ In QEMU, scenario `audio`, confrontando campione per campione il suono uscito:
 - la scheda si ferma nel silenzio e riparte;
 - due programmi registrano lo stesso suono; tolto il permesso il microfono si spegne e la scheda torna libera;
 - una scheda si ferma mentre un programma suona: il programma continua in silenzio, poi con un'altra scheda, infine con quella tornata, sempre con la stessa porta;
+- una pausa di 40 millisecondi viene contata tra le interruzioni;
 - permessi, limiti delle porte, richieste errate e tentativi di controllare altri programmi;
 - servizio interrotto mentre suona: il client lo viene a sapere e il servizio successivo riparte.
+
+Per tutta la prova otto thread di altri programmi tengono occupati i due processori. Il registro riporta le interruzioni in due secondi di suono, senza un limite: dipendono dal computer che esegue la prova. Il file scritto da QEMU contiene solo ciò che è stato suonato, quindi dimostra contenuto e ordine, non l'assenza di pause.
 
 Lo scenario `permessi` avvia un'applicazione nel sistema completo: riproduce sempre, registra soltanto con il permesso e non controlla l'audio degli altri.
 
@@ -74,4 +79,5 @@ Lo scenario `permessi` avvia un'applicazione nel sistema completo: riproduce sem
 - Dopo il riavvio del servizio la sessione e le applicazioni già avviate restano senza audio.
 - I volumi scelti non si conservano.
 - I programmi scritti con la libreria standard usano `nova-audio-client`: la libreria non prevede funzioni per l'audio.
-- Ritardo e interruzioni non sono ancora misurati su hardware reale.
+- Ritardo e interruzioni sono misurati solo in QEMU, non su hardware reale.
+- Un programma che suona non può avere la priorità in tempo reale.

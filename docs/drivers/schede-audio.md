@@ -42,4 +42,4 @@ In QEMU, scenario `audio`, senza usare le schede del computer. La prima scheda v
 - Una sola uscita e un solo ingresso per scheda, un solo formato, nessun avviso quando si collegano le cuffie.
 - Una copia per ogni periodo.
 - In QEMU, se il driver viene interrotto di colpo mentre suona, la scheda virtuale può scrivere pochi byte in memoria non più sua: vedere la decisione 0045.
-- Ritardo e interruzioni del suono non sono ancora misurati: in una macchina emulata direbbero poco.
+- Ritardo e interruzioni sono misurati solo in QEMU, tramite il servizio audio: vedere la decisione [0049](../decisions/0049-tempo-reale-per-l-audio.md).

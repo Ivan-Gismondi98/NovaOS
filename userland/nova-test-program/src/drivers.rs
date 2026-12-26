@@ -11,7 +11,7 @@ use nova_driver_manifest::{
 use nova_random_driver::{DATA, GET, MANIFEST, PROTOCOL as RANDOM, REFUSED, RandomDriver};
 use nova_rt::device::{Control, Device};
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
-use nova_rt::process::{Outcome, Process, Program};
+use nova_rt::process::{Launch, Limits, Outcome, Priority, Process, Program};
 use nova_rt::{CallError, Rights};
 
 use crate::behavior::Behavior;
@@ -112,8 +112,20 @@ impl Resources {
 impl Session {
     /// Avvia il gestore con un solo dispositivo.
     pub(crate) fn start(manager: &Program, device: &Device) -> Self {
+        Self::start_with(manager, device, Priority::Inherited)
+    }
+
+    pub(crate) fn start_with(manager: &Program, device: &Device, priority: Priority) -> Self {
         let [near, far] = ok(Channel::pair());
-        let process = ok(manager.start(1300, [0; 2], Some(far.0)));
+        let launch = Launch {
+            pages: 1300,
+            limits: Limits {
+                priority,
+                ..Limits::NONE
+            },
+            ..Launch::ORDINARY
+        };
+        let process = ok(manager.start_with(&launch, Some(far.0)));
         let session = Self {
             owner: near,
             process,
@@ -263,6 +275,7 @@ pub(crate) fn manage(handle: u64) {
     let session = resources.start();
     let manifest = Manifest {
         memory_access: false,
+        is_realtime: false,
         ..MANIFEST
     };
     session.add_driver(&manifest, &resources.random, [0; 2]);

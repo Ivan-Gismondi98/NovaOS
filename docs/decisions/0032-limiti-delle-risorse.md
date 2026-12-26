@@ -21,7 +21,7 @@ Un processo aveva già un limite di pagine, sottratte a chi lo avvia, e di ogget
 | Thread | **Numero massimo, senza riservarli** | Le applicazioni ferme non tolgono posti alle altre |
 | Divisione del tempo | **Ogni gruppo vale quanto un thread di chi lo ha avviato** | Il tempo non dipende da quanti thread si avviano |
 | Limite di tempo | **Nanosecondi per ogni finestra di 100 ms; l'eccesso si sconta dopo** | Semplice, e la media è esatta anche con più processori |
-| Urgenza | **Si può solo abbassare** | Un programma non può passare davanti a chi lo ha avviato |
+| Urgenza | **Si può solo abbassare**, tranne con il permesso introdotto dalla decisione [0049](0049-tempo-reale-per-l-audio.md) | Un programma non può passare davanti a chi lo ha avviato |
 
 ## Decisione
 

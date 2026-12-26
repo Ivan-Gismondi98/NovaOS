@@ -12,7 +12,7 @@ use nova_net_client::{Access as NetworkAccess, Network};
 use nova_permissions_client::{Error as PermissionError, Permissions};
 use nova_program::files::{Access, Folder, Kind, Options, Position, entries};
 use nova_rt::ipc::{Channel, Handle, Message, wait};
-use nova_rt::process::Outcome as ProcessOutcome;
+use nova_rt::process::{Outcome as ProcessOutcome, Priority};
 use nova_rt::{CallError, MAX_HANDLES};
 use nova_secrets_client::{Error as SecretError, Secrets};
 use nova_service_declaration::{Declaration, Device, FILE, MAX_LENGTH, PROGRAM, select};
@@ -282,6 +282,7 @@ impl Services {
             "gestore dei servizi",
             resources.program("servizi")?,
             (pages, 0),
+            Priority::Supervisor,
             PROTOCOL,
             CLOSE_TIMEOUT,
         )?;

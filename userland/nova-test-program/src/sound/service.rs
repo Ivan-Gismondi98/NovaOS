@@ -7,7 +7,7 @@ use nova_audio_protocol::{PROTOCOL, reply};
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Event, Message};
 use nova_rt::memory::SharedMemory;
-use nova_rt::process::{Outcome, Program};
+use nova_rt::process::{Outcome, Priority, Program};
 use nova_sound::{SILENCE, SLOTS};
 use nova_sound_driver::MANIFEST;
 use nova_sound_port::{Card, CardError};
@@ -71,12 +71,13 @@ fn play(audio: &Audio, piece: u32, count: u32) {
 
 /// Prove con la scheda che sa solo riprodurre.
 pub(super) fn check_playback(session: &Session, program: &Program) {
-    let service = Running::start(session.connect(MANIFEST.name), program);
+    let service = Running::start(session.connect(MANIFEST.name), program, Priority::Realtime);
     let audio = Audio(service.connect());
     let (app, number) = done(audio.share(PLAY));
     play(&app, 3, PIECES[3]);
     play_together(&audio);
     let _ = nova_rt::log("Suoni uniti");
+    count_interruptions(&audio);
 
     // Il volume scelto vale anche per i programmi creati dall'applicazione.
     let (helper, _) = done(app.share(Access::ALL));
@@ -105,7 +106,7 @@ pub(super) fn check_playback(session: &Session, program: &Program) {
     assert!(service.end().is_some(), "servizio ancora attivo");
     assert!(end_of(&mut port) == Error::Closed, "fine non segnalata");
     assert!(audio.status(WHOLE) == Err(Error::Unavailable));
-    let service = Running::start(session.connect(MANIFEST.name), program);
+    let service = Running::start(session.connect(MANIFEST.name), program, Priority::Realtime);
     let audio = Audio(service.connect());
     play(&audio, 7, PIECES[7]);
     ok(nova_rt::sleep(SHORT));
@@ -113,6 +114,31 @@ pub(super) fn check_playback(session: &Session, program: &Program) {
     ok(service.process.stop());
     service.end();
     let _ = nova_rt::log("Servizio audio sostituito");
+}
+
+/// Suona due secondi e riferisce quante volte la scheda è rimasta senza suono. Dipende dal computer che
+/// esegue la prova, quindi si controlla solo che un ritardo voluto venga contato.
+fn count_interruptions(audio: &Audio) {
+    let count = || done(audio.status(WHOLE)).interruptions;
+    ok(nova_rt::sleep(IDLE));
+    let before = count();
+    let start = nova_rt::now();
+    play(audio, INTERRUPTED + 6, 400);
+    let elapsed = (nova_rt::now() - start).as_millis();
+    let _ = nova_rt::log_format(format_args!(
+        "Due secondi suonati in {elapsed} millisecondi, interruzioni: {}",
+        count() - before
+    ));
+    let before = count();
+    let mut port = done(audio.play());
+    // Su un computer lento una pausa può durare molto di più, e allora non conta.
+    let is_counted = (0..20).any(|_| {
+        done(port.write(&SILENCE, Some(TIMEOUT)));
+        done(port.drain(Some(TIMEOUT)));
+        ok(nova_rt::sleep(Duration::from_millis(40)));
+        count() > before
+    });
+    assert!(is_counted, "interruzione non contata");
 }
 
 /// Scrive finché la porta non si chiude.
@@ -234,7 +260,7 @@ fn misbehave(app: &Audio) {
 
 /// Prove con la scheda che ha un microfono.
 pub(super) fn check_recording(session: &Session, program: &Program) {
-    let service = Running::start(session.connect(MANIFEST.name), program);
+    let service = Running::start(session.connect(MANIFEST.name), program, Priority::Realtime);
     let audio = Audio(service.connect());
     let ears = Access {
         can_record: true,
@@ -289,7 +315,7 @@ pub(super) fn check_switch(
     start: impl Fn() -> Session,
     program: &Program,
 ) {
-    let service = Running::start(speaker.connect(MANIFEST.name), program);
+    let service = Running::start(speaker.connect(MANIFEST.name), program, Priority::Realtime);
     let audio = Audio(service.connect());
     let mut port = done(audio.play());
     let mut play = |piece, count| {
