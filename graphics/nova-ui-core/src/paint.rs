@@ -126,11 +126,16 @@ impl Painter<'_> {
         for (index, element) in elements.iter().enumerate() {
             // La superficie della radice è già stata disegnata.
             if index > 0 && element.surface != Surface::None {
-                self.card(element.rect);
+                self.section(element);
             }
             self.element(element);
         }
         self.push(Command::PopClip);
+        // Per ultimo: titolo e barra laterale arrivano fino al bordo.
+        if !matches!(surface, Surface::None | Surface::Bar) {
+            let border = self.theme.theme.colors.border.with_opacity(0.75);
+            self.stroke(layer.rect, radius, border);
+        }
         // Il contorno del focus può uscire dal livello, quindi si disegna senza ritaglio.
         if self.interaction.focus_visible()
             && let Some(focused) = elements
@@ -145,7 +150,7 @@ impl Painter<'_> {
         let theme = &self.theme.theme;
         let colors = theme.colors;
         let (radius, opacity, blur, shadow, color) = match surface {
-            Surface::None => return 0.0,
+            Surface::None | Surface::TitleBar | Surface::Sidebar => return 0.0,
             Surface::Window => (
                 base::RADIUS_XL,
                 theme.materials.window,
@@ -162,14 +167,14 @@ impl Painter<'_> {
                 theme.materials.panel,
                 base::BLUR_PANEL,
                 Some(theme.shadows.panel),
-                colors.surface,
+                colors.panel,
             ),
             Surface::Dock => (
                 theme.dock_radius,
                 theme.materials.panel,
                 base::BLUR_PANEL,
                 Some(theme.shadows.panel),
-                colors.surface,
+                colors.panel,
             ),
             Surface::Bar => (0.0, theme.materials.bar, base::BLUR_BAR, None, colors.bar),
         };
@@ -189,10 +194,18 @@ impl Painter<'_> {
             self.push(Command::Backdrop { rect, radius, blur });
         }
         self.fill(rect, radius, color.with_opacity(opacity));
-        if surface != Surface::Bar {
-            self.stroke(rect, radius, colors.border.with_opacity(0.75));
-        }
         radius
+    }
+
+    fn section(&mut self, element: &Element) {
+        let colors = self.theme.theme.colors;
+        let color = match element.surface {
+            Surface::TitleBar => colors.titlebar,
+            Surface::Sidebar => colors.sidebar,
+            _ => return self.card(element.rect),
+        };
+        let tint = self.theme.theme.materials.tint;
+        self.fill(element.rect, 0.0, color.with_opacity(tint));
     }
 
     fn card(&mut self, rect: Rect) {

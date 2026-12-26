@@ -19,7 +19,7 @@ svg { display: block; flex: none; }
 .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 .glass { border: 1px solid var(--color-border); backdrop-filter: blur(var(--blur-panel)); }
-.panel { background: rgb(var(--rgb-surface) / var(--material-panel)); border-radius: var(--radius-xl); box-shadow: var(--shadow-panel); }
+.panel { background: rgb(var(--rgb-panel) / var(--material-panel)); border-radius: var(--radius-xl); box-shadow: var(--shadow-panel); }
 .window { display: flex; flex-direction: column; overflow: hidden; background: rgb(var(--rgb-surface) / var(--material-window)); border-radius: var(--radius-xl); box-shadow: var(--shadow-window); }
 .dark .glass { border-color: rgb(var(--rgb-border) / .75); }
 .line { background: rgb(var(--rgb-control-border) / .28); }
@@ -36,14 +36,15 @@ svg { display: block; flex: none; }
 .desk { color: #fff; text-shadow: 0 1px 3px #000c, 0 0 8px #0008; font-weight: 500; }
 .light .desk { color: var(--color-text); text-shadow: 0 0 3px #fff, 0 0 8px #fffc; }
 
-.titlebar { min-height: 38px; padding: 0 14px 0 16px; gap: 12px; border-bottom: 1px solid rgb(var(--rgb-control-border) / .2); }
+.titlebar { min-height: 38px; background: rgb(var(--rgb-titlebar) / var(--material-tint)); padding: 0 14px 0 16px; gap: 12px; border-bottom: 1px solid rgb(var(--rgb-control-border) / .2); }
 .controls { margin-left: auto; gap: 18px; }
 .toolbar { min-height: 44px; padding: 6px 14px; gap: 12px; border-bottom: 1px solid rgb(var(--rgb-control-border) / .2); }
 .field { min-height: 30px; padding: 0 12px; gap: 8px; background: var(--color-field); border: 1px solid rgb(var(--rgb-control-border) / .35); border-radius: var(--radius-md); min-width: 0; }
 .search { border-radius: 999px; }
 .body { flex: 1; display: flex; min-height: 0; }
-.nav { flex: none; padding: 8px; border-right: 1px solid rgb(var(--rgb-control-border) / .25); overflow: hidden; }
+.nav { flex: none; background: rgb(var(--rgb-sidebar) / var(--material-tint)); padding: 8px; border-right: 1px solid rgb(var(--rgb-control-border) / .25); overflow: hidden; }
 .nav .item { min-height: 30px; padding: 0 10px; gap: 12px; border-radius: var(--radius-md); }
+.panel .nav { background: none; }
 .nav.large .item { min-height: 34px; }
 .nav .on { background: var(--color-selection); font-weight: 500; }
 .nav h4 { padding: 8px 10px 4px; font-size: calc(12px * var(--scale)); font-weight: 600; }

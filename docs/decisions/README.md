@@ -50,6 +50,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Handle e messaggi | Diritti revocabili, canali con code limitate, mittente garantito dal kernel. Approvata per delega, da rivedere | [0010](0010-handle-e-messaggi.md) |
 | Avvio di programmi e servizi | Avvio diretto con risorse esplicite, gestore senza privilegi, riavvii limitati. Approvata per delega, da rivedere | [0011](0011-avvio-e-servizi.md) |
 | Dispositivi e driver | Primi driver in programmi isolati, uso esclusivo, ripristino a fine uso, VirtIO. Approvata per delega, da rivedere | [0012](0012-dispositivi-e-driver.md) |
+| Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata per delega, da rivedere | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
 ## Proposte

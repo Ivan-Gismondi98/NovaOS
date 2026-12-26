@@ -5,10 +5,12 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use nova_theme::{TextScale, Theme, themes};
-use nova_ui_core::{Action, Frame, Interaction, Scene};
-use nova_ui_prototype::desktop::{Desktop, Folder, QUICK_BUTTON};
+use nova_ui_core::{Action, Frame, Interaction, Key, Scene, UiEvent};
+use nova_ui_prototype::boot_logo;
+use nova_ui_prototype::desktop::{DARK, Desktop, Folder, QUICK_BUTTON, SETTINGS};
 use nova_ui_prototype::engine::{Engine, Target};
 use nova_ui_prototype::icons::IconStore;
+use nova_ui_prototype::retained::Retained;
 use nova_ui_prototype::skia::SkiaEngine;
 use nova_ui_prototype::vello::VelloEngine;
 use nova_ui_prototype::wallpaper;
@@ -19,7 +21,8 @@ type Outcome<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const USAGE: &str = "Uso:
   nova-ui-prototype immagini <uscita> [cartella da mostrare]
   nova-ui-prototype misure
-  nova-ui-prototype semantica";
+  nova-ui-prototype semantica
+  nova-ui-prototype logo-avvio <file>";
 const SCREEN: (f32, f32) = (1536.0, 864.0);
 const SAMPLES: usize = 60;
 
@@ -31,6 +34,9 @@ fn main() -> ExitCode {
         ["immagini", output, folder] => images(Path::new(output), Path::new(folder)),
         ["misure"] => measure(),
         ["semantica"] => semantics(),
+        ["logo-avvio", output] => boot_logo::render()
+            .map_err(Into::into)
+            .and_then(|image| Ok(std::fs::write(output, image)?)),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -81,6 +87,7 @@ fn images(output: &Path, folder: &Path) -> Outcome {
                 let target = Target {
                     frame: &mut pixmap,
                     scale: 1.25,
+                    origin: (0, 0),
                 };
                 engine.render(&scene, target, &mut icons)?;
                 let name = format!("{}-{percent}-{engine_name}.png", theme.id.0);
@@ -110,6 +117,14 @@ fn measure() -> Outcome {
     for (_, mut engine) in engines() {
         for (name, size, solid) in cases {
             measure_case(engine.as_mut(), &Case { name, size, solid })?;
+        }
+    }
+    println!("\nRidisegno parziale, con il vetro.\n");
+    println!("| Librerie | Schermo | Interazione | Mediana | 95° | Pixel ridisegnati |");
+    println!("|---|---|---|---:|---:|---:|");
+    for (_, mut engine) in engines() {
+        for size in [(1920, 1080), (3840, 2160)] {
+            measure_updates(engine.as_mut(), size)?;
         }
     }
     println!("\n| Librerie | Operazione | Mediana |\n|---|---|---:|");
@@ -155,6 +170,7 @@ fn measure_case(engine: &mut dyn Engine, case: &Case) -> Outcome {
         let target = Target {
             frame: &mut pixmap,
             scale: width as f32 / SCREEN.0,
+            origin: (0, 0),
         };
         let timing = engine.render(&scene, target, &mut icons)?;
         let total = started.elapsed();
@@ -178,6 +194,53 @@ fn measure_case(engine: &mut dyn Engine, case: &Case) -> Outcome {
         milliseconds(percentile(&mut blurs, 50)),
         milliseconds(percentile(&mut copies, 50)),
     );
+    Ok(())
+}
+
+/// Alterna due stati vicini e misura il passaggio dall'uno all'altro.
+fn measure_updates(engine: &mut dyn Engine, (width, height): (u32, u32)) -> Outcome {
+    let desktop = desktop(&themes::COSMIC, Path::new("."))?;
+    let layers = || desktop.layers(SCREEN.0, SCREEN.1);
+    let frame = Frame::new(desktop.theme(), layers(), engine);
+    let still = frame.paint(&Interaction::default());
+    let mut hover = Interaction::default();
+    let tile = frame.rect(DARK).ok_or("riquadro assente")?;
+    hover.handle(&frame, UiEvent::PointerMoved(tile.center()));
+    let mut focus = Interaction::default();
+    focus.handle(&frame, UiEvent::KeyPressed(Key::Tab));
+    let mut moved = layers();
+    for layer in moved.iter_mut().filter(|layer| layer.id == SETTINGS) {
+        layer.rect.x -= 8.0;
+        layer.rect.y += 4.0;
+    }
+    let moved = Frame::new(desktop.theme(), moved, engine).paint(&Interaction::default());
+    let cases = [
+        ("Puntatore su un riquadro", frame.paint(&hover)),
+        ("Focus sul menu", frame.paint(&focus)),
+        ("Spostamento di una finestra", moved),
+    ];
+    let mut icons = IconStore::new(desktop.theme().theme.folder);
+    let background = wallpaper::load(themes::COSMIC.id, width, height)?;
+    let mut retained = Retained::new(background, width as f32 / SCREEN.0);
+    for (name, changed) in cases {
+        retained.update(still.clone(), engine, &mut icons)?;
+        let (mut times, mut pixels) = (Vec::new(), 0);
+        for sample in 0..SAMPLES {
+            let scene = if sample % 2 == 0 { &changed } else { &still };
+            let scene = scene.clone();
+            let started = Instant::now();
+            let areas = retained.update(scene, engine, &mut icons)?;
+            times.push(started.elapsed());
+            pixels = areas.iter().map(|area| area.width * area.height).sum();
+        }
+        println!(
+            "| {} | {width}×{height} | {name} | {:.1} | {:.1} | {:.1}% |",
+            engine.name(),
+            milliseconds(percentile(&mut times, 50)),
+            milliseconds(percentile(&mut times, 95)),
+            f64::from(pixels) * 100.0 / f64::from(width * height),
+        );
+    }
     Ok(())
 }
 

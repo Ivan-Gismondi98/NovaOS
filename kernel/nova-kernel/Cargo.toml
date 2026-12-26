@@ -15,6 +15,7 @@ bench = false
 
 [dependencies]
 nova-boot-protocol = { path = "../../boot/nova-boot-protocol" }
+nova-boot-screen = { path = "../nova-boot-screen" }
 nova-abi = { path = "../nova-abi" }
 nova-acpi = { path = "../nova-acpi" }
 nova-capability = { path = "../nova-capability" }

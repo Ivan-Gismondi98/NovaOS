@@ -39,6 +39,13 @@ name = "nova-boot-protocol"
 version = "0.0.0"
 
 [[package]]
+name = "nova-boot-screen"
+version = "0.0.0"
+dependencies = [
+ "nova-boot-protocol",
+]
+
+[[package]]
 name = "nova-capability"
 version = "0.0.0"
 dependencies = [
@@ -65,6 +72,7 @@ dependencies = [
  "nova-abi",
  "nova-acpi",
  "nova-boot-protocol",
+ "nova-boot-screen",
  "nova-capability",
  "nova-elf",
  "nova-hal",

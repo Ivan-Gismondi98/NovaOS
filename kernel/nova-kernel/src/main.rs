@@ -1,9 +1,9 @@
 //! Kernel di NOVA OS.
 //!
 //! Oggi installa la gestione delle eccezioni, riceve i dati di avvio, li controlla, ne scrive un
-//! riepilogo sulla seriale, prende il controllo di memoria, interrupt, timer e processori ed esegue
-//! thread propri. Sa avviare programmi isolati e concedere loro i dispositivi PCI, ma oggi lo fa solo
-//! nelle prove: non gestisce ancora i file.
+//! riepilogo sulla seriale, mostra il logo, prende il controllo di memoria, interrupt, timer e
+//! processori ed esegue thread propri. Sa avviare programmi isolati e concedere loro i dispositivi
+//! PCI, ma oggi lo fa solo nelle prove: non gestisce ancora i file.
 
 #![no_std]
 #![no_main]
@@ -14,6 +14,7 @@ extern crate alloc;
 mod console;
 mod acpi;
 mod boot_data;
+mod boot_screen;
 mod channel;
 mod deferred;
 mod device;
@@ -59,6 +60,7 @@ fn kernel_main() -> ! {
     };
     boot_data::print_summary(&info);
     memory::init(&info);
+    boot_screen::show(&info);
     let tables = acpi::read_tables(&info);
     time::init(&tables);
     processors::start(&info, &tables);

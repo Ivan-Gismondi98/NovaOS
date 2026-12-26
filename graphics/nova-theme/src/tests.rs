@@ -34,7 +34,7 @@ fn official_themes_are_valid_with_every_accessibility_option() {
                     ..Preferences::default()
                 };
                 let resolved = preferences.resolve(themes::ALL, NOON).unwrap();
-                let solid = resolved.theme.materials == Materials::SOLID;
+                let solid = resolved.theme.materials == resolved.theme.materials.solid();
                 assert_eq!(solid, increased_contrast || reduced_transparency);
             }
         }

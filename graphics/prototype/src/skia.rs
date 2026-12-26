@@ -17,7 +17,7 @@ use tiny_skia::{
 };
 
 use crate::blur;
-use crate::engine::{Engine, Target, Timing, icon_place, pixel_area};
+use crate::engine::{Area, Engine, Target, Timing, icon_place};
 use crate::icons::IconStore;
 
 /// cosmic-text applica solo l'asse del peso, quindi la larghezza 87,5% è già nel file.
@@ -118,12 +118,28 @@ impl SkiaEngine {
             ..local
         }
         .inset(-shadow.spread);
-        fill(&mut pixmap, moved, radius, solid(shadow.color), scale, None);
+        fill(
+            &mut pixmap,
+            Transform::identity(),
+            moved,
+            radius,
+            solid(shadow.color),
+            scale,
+            None,
+        );
         let blurred = blur::image(&pixmap, shadow.blur * scale / 2.0);
         pixmap.data_mut().copy_from_slice(&blurred);
         let mut eraser = solid(Color::BLACK);
         eraser.blend_mode = BlendMode::DestinationOut;
-        fill(&mut pixmap, local, radius, eraser, scale, None);
+        fill(
+            &mut pixmap,
+            Transform::identity(),
+            local,
+            radius,
+            eraser,
+            scale,
+            None,
+        );
         let pixmap = Rc::new(pixmap);
         self.shadows.insert(key, Rc::clone(&pixmap));
         Ok((pixmap, margin))
@@ -135,15 +151,17 @@ impl SkiaEngine {
     )]
     fn draw_text(
         &self,
-        frame: &mut Pixmap,
+        target: &mut Target<'_>,
         clip: Option<&Mask>,
         text: &str,
         x: f32,
         y: f32,
         style: TextStyle,
         color: Color,
-        scale: f32,
     ) {
+        let scale = target.scale;
+        let origin = (target.origin.0 as i32, target.origin.1 as i32);
+        let frame = &mut *target.frame;
         let buffer = self.layout(text, style, scale);
         let state = &mut *self.text.borrow_mut();
         let (width, height) = (frame.width() as i32, frame.height() as i32);
@@ -158,8 +176,8 @@ impl SkiaEngine {
                 if image.content != SwashContent::Mask {
                     continue;
                 }
-                let left = placed.x + image.placement.left;
-                let top = placed.y - image.placement.top;
+                let left = placed.x + image.placement.left - origin.0;
+                let top = placed.y - image.placement.top - origin.1;
                 let columns = image.placement.width as usize;
                 if columns == 0 {
                     continue;
@@ -259,6 +277,7 @@ fn rounded(rect: Rect, radius: f32, scale: f32) -> Option<Path> {
 
 fn fill(
     frame: &mut Pixmap,
+    place: Transform,
     rect: Rect,
     radius: f32,
     mut paint: tiny_skia::Paint<'_>,
@@ -267,13 +286,7 @@ fn fill(
 ) {
     paint.anti_alias = true;
     if let Some(path) = rounded(rect, radius, scale) {
-        frame.fill_path(
-            &path,
-            &paint,
-            FillRule::Winding,
-            Transform::identity(),
-            clip,
-        );
+        frame.fill_path(&path, &paint, FillRule::Winding, place, clip);
     }
 }
 
@@ -294,10 +307,13 @@ impl Engine for SkiaEngine {
     fn render(
         &mut self,
         scene: &Scene,
-        target: Target<'_>,
+        mut target: Target<'_>,
         icons: &mut IconStore,
     ) -> Result<Timing, String> {
-        let Target { frame, scale } = target;
+        let scale = target.scale;
+        // Le scene usano coordinate dello schermo, anche quando se ne disegna una parte.
+        let (left, top) = (target.origin.0 as f32, target.origin.1 as f32);
+        let place = Transform::from_translate(-left, -top);
         let mut timing = Timing::default();
         let mut clips: Vec<Mask> = Vec::new();
         for command in &scene.commands {
@@ -309,22 +325,28 @@ impl Engine for SkiaEngine {
                     shadow,
                 } => {
                     let (pixmap, margin) = self.shadow(*rect, *radius, *shadow, scale)?;
-                    frame.draw_pixmap(
+                    target.frame.draw_pixmap(
                         (rect.x * scale - margin).round() as i32,
                         (rect.y * scale - margin).round() as i32,
                         (*pixmap).as_ref(),
                         &PixmapPaint::default(),
-                        Transform::identity(),
+                        place,
                         clip,
                     );
                 }
                 Command::Backdrop { rect, radius, blur } => {
-                    let Some((x, y, width, height)) = pixel_area(*rect, scale, frame) else {
+                    let Some(area) = Area::covering(*rect, scale, target.area()) else {
                         continue;
                     };
                     let started = Instant::now();
-                    let data = blur::backdrop(frame, x, y, width, height, blur * scale);
+                    let data = target.blurred(area, blur * scale);
                     timing.blur += started.elapsed();
+                    let Area {
+                        x,
+                        y,
+                        width,
+                        height,
+                    } = area;
                     let image = PixmapRef::from_bytes(&data, width, height)
                         .ok_or("sfocatura non valida")?;
                     let paint = tiny_skia::Paint {
@@ -337,7 +359,7 @@ impl Engine for SkiaEngine {
                         ),
                         ..tiny_skia::Paint::default()
                     };
-                    fill(frame, *rect, *radius, paint, scale, clip);
+                    fill(target.frame, place, *rect, *radius, paint, scale, clip);
                 }
                 Command::Fill {
                     rect,
@@ -367,7 +389,7 @@ impl Engine for SkiaEngine {
                             }
                         }
                     };
-                    fill(frame, *rect, *radius, paint, scale, clip);
+                    fill(target.frame, place, *rect, *radius, paint, scale, clip);
                 }
                 Command::Stroke {
                     rect,
@@ -384,18 +406,20 @@ impl Engine for SkiaEngine {
                     if let Some(path) = path {
                         let mut paint = solid(*color);
                         paint.anti_alias = true;
-                        frame.stroke_path(&path, &paint, &stroke, Transform::identity(), clip);
+                        target
+                            .frame
+                            .stroke_path(&path, &paint, &stroke, place, clip);
                     }
                 }
                 Command::Icon { name, rect, color } => {
                     let (x, y, size) = icon_place(*rect, scale);
                     let icon = icons.get(name, size, *color)?;
-                    frame.draw_pixmap(
+                    target.frame.draw_pixmap(
                         x as i32,
                         y as i32,
                         (*icon).as_ref(),
                         &PixmapPaint::default(),
-                        Transform::identity(),
+                        place,
                         clip,
                     );
                 }
@@ -405,7 +429,7 @@ impl Engine for SkiaEngine {
                     y,
                     style,
                     color,
-                } => self.draw_text(frame, clip, text, *x, *y, *style, *color, scale),
+                } => self.draw_text(&mut target, clip, text, *x, *y, *style, *color),
                 Command::CenteredText {
                     text,
                     rect,
@@ -413,25 +437,20 @@ impl Engine for SkiaEngine {
                     color,
                 } => {
                     let x = rect.x + (rect.width - self.width(text, *style)) / 2.0;
-                    self.draw_text(frame, clip, text, x, rect.y, *style, *color, scale);
+                    self.draw_text(&mut target, clip, text, x, rect.y, *style, *color);
                 }
                 Command::PushClip { rect, radius } => {
                     let path = rounded(*rect, *radius, scale).ok_or("ritaglio non valido")?;
                     let mask = match clips.last() {
                         Some(current) => {
                             let mut mask = current.clone();
-                            mask.intersect_path(
-                                &path,
-                                FillRule::Winding,
-                                true,
-                                Transform::identity(),
-                            );
+                            mask.intersect_path(&path, FillRule::Winding, true, place);
                             mask
                         }
                         None => {
-                            let mut mask = Mask::new(frame.width(), frame.height())
+                            let mut mask = Mask::new(target.frame.width(), target.frame.height())
                                 .ok_or("ritaglio non valido")?;
-                            mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+                            mask.fill_path(&path, FillRule::Winding, true, place);
                             mask
                         }
                     };

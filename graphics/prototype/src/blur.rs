@@ -1,9 +1,17 @@
-//! Sfocatura approssimata: riduzione a un quarto, tre medie mobili e ingrandimento.
+//! Sfocatura approssimata: riduzione, tre medie mobili e ingrandimento.
 
 use tiny_skia::Pixmap;
 
-const REDUCTION: usize = 4;
+/// Le zone sfocate iniziano su multipli di questo valore, il lato più grande dei quadrati di
+/// cui si calcola la media.
+pub const GRID: usize = 8;
 const CHANNELS: usize = 4;
+
+/// Una sfocatura ampia, tipica degli schermi 4K, non ha dettagli da perdere con quadrati più
+/// grandi e costa molto meno.
+fn step(sigma: f32) -> usize {
+    if sigma >= 48.0 { GRID } else { GRID / 2 }
+}
 
 struct Buffer {
     width: usize,
@@ -13,15 +21,17 @@ struct Buffer {
 
 /// Copia sfocata della parte di `source` indicata, in pixel fisici.
 pub fn backdrop(source: &Pixmap, x: u32, y: u32, width: u32, height: u32, sigma: f32) -> Vec<u8> {
+    let step = step(sigma);
     let small = reduce(
         source,
+        step,
         x as usize,
         y as usize,
         width as usize,
         height as usize,
     );
-    let small = blur(small, sigma / REDUCTION as f32);
-    enlarge(&small, width as usize, height as usize)
+    let small = blur(small, sigma / step as f32);
+    enlarge(&small, step, width as usize, height as usize)
 }
 
 /// Sfoca un'intera immagine, per le ombre.
@@ -29,27 +39,34 @@ pub fn image(source: &Pixmap, sigma: f32) -> Vec<u8> {
     backdrop(source, 0, 0, source.width(), source.height(), sigma)
 }
 
-fn reduce(source: &Pixmap, x: usize, y: usize, width: usize, height: usize) -> Buffer {
+/// Media di quadrati di pixel. Prima si sommano le righe intere: il compilatore può così usare
+/// le istruzioni vettoriali.
+fn reduce(source: &Pixmap, step: usize, x: usize, y: usize, width: usize, height: usize) -> Buffer {
     let stride = source.width() as usize * CHANNELS;
     let data = source.data();
-    let (small_width, small_height) = (width.div_ceil(REDUCTION), height.div_ceil(REDUCTION));
+    let (small_width, small_height) = (width.div_ceil(step), height.div_ceil(step));
     let mut result = Vec::with_capacity(small_width * small_height * CHANNELS);
+    let mut sums = vec![0_u16; width * CHANNELS];
     for row in 0..small_height {
-        let rows = (row * REDUCTION)..((row + 1) * REDUCTION).min(height);
-        for column in 0..small_width {
-            let columns = (column * REDUCTION)..((column + 1) * REDUCTION).min(width);
-            let mut sum = [0_u32; CHANNELS];
-            for line in rows.clone() {
-                let start = (y + line) * stride + (x + columns.start) * CHANNELS;
-                let end = start + columns.len() * CHANNELS;
-                for pixel in data[start..end].as_chunks::<CHANNELS>().0 {
-                    for (total, value) in sum.iter_mut().zip(pixel) {
-                        *total += u32::from(*value);
-                    }
+        let lines = (row * step)..((row + 1) * step).min(height);
+        let count = lines.len();
+        sums.fill(0);
+        for line in lines {
+            let start = (y + line) * stride + x * CHANNELS;
+            let pixels = &data[start..start + width * CHANNELS];
+            for (total, value) in sums.iter_mut().zip(pixels) {
+                *total += u16::from(*value);
+            }
+        }
+        for group in sums.chunks(step * CHANNELS) {
+            let mut total = [0_u32; CHANNELS];
+            for pixel in group.as_chunks::<CHANNELS>().0 {
+                for (total, value) in total.iter_mut().zip(pixel) {
+                    *total += u32::from(*value);
                 }
             }
-            let count = (rows.len() * columns.len()) as u32;
-            result.extend(sum.map(|total| ((total + count / 2) / count) as u8));
+            let count = (count * group.len() / CHANNELS) as u32;
+            result.extend(total.map(|total| ((total + count / 2) / count) as u8));
         }
     }
     Buffer {
@@ -116,31 +133,35 @@ fn blur_rows_transposed(source: &Buffer, radius: usize) -> Buffer {
     }
 }
 
-/// Ingrandimento bilineare in virgola fissa.
-fn enlarge(small: &Buffer, width: usize, height: usize) -> Vec<u8> {
-    const ONE: usize = 256;
+/// Ingrandimento bilineare in virgola fissa: prima in orizzontale, poi fra coppie di righe.
+fn enlarge(small: &Buffer, step: usize, width: usize, height: usize) -> Vec<u8> {
+    const ONE: usize = 128;
     let position = |index: usize, limit: usize| {
-        let scaled = ((2 * index + 1) * ONE / (2 * REDUCTION)).saturating_sub(ONE / 2);
+        let scaled = ((2 * index + 1) * ONE / (2 * step)).saturating_sub(ONE / 2);
         let first = (scaled / ONE).min(limit - 1);
-        (first, (first + 1).min(limit - 1), (scaled % ONE) as u32)
+        (first, (first + 1).min(limit - 1), (scaled % ONE) as u16)
     };
     let columns: Vec<_> = (0..width).map(|x| position(x, small.width)).collect();
-    let mut result = Vec::with_capacity(width * height * CHANNELS);
-    for y in 0..height {
-        let (top, bottom, weight_y) = position(y, small.height);
-        let row = |index: usize| {
-            &small.data[index * small.width * CHANNELS..(index + 1) * small.width * CHANNELS]
-        };
-        let (top, bottom) = (row(top), row(bottom));
-        for &(left, right, weight_x) in &columns {
-            for channel in 0..CHANNELS {
-                let mix = |line: &[u8]| {
-                    u32::from(line[left * CHANNELS + channel]) * (256 - weight_x)
-                        + u32::from(line[right * CHANNELS + channel]) * weight_x
-                };
-                let value = mix(top) * (256 - weight_y) + mix(bottom) * weight_y;
-                result.push(((value + (1 << 15)) >> 16) as u8);
-            }
+    // Valori fino a 255 × 128: entrano in 16 bit.
+    let mut wide = Vec::with_capacity(width * small.height * CHANNELS);
+    for line in small.data.chunks_exact(small.width * CHANNELS) {
+        let pixels = line.as_chunks::<CHANNELS>().0;
+        for &(left, right, weight) in &columns {
+            let (left, right) = (pixels[left], pixels[right]);
+            wide.extend::<[u16; CHANNELS]>(std::array::from_fn(|channel| {
+                u16::from(left[channel]) * (128 - weight) + u16::from(right[channel]) * weight
+            }));
+        }
+    }
+    let row_length = width * CHANNELS;
+    let mut result = vec![0; row_length * height];
+    for (y, target) in result.chunks_exact_mut(row_length).enumerate() {
+        let (top, bottom, weight) = position(y, small.height);
+        let row = |index: usize| &wide[index * row_length..(index + 1) * row_length];
+        let weight = u32::from(weight);
+        for ((target, top), bottom) in target.iter_mut().zip(row(top)).zip(row(bottom)) {
+            let value = u32::from(*top) * (128 - weight) + u32::from(*bottom) * weight;
+            *target = ((value + (1 << 13)) >> 14) as u8;
         }
     }
     result
