@@ -9,8 +9,8 @@ use nova_rt::ipc::{Channel, Event, Handle, Message, Received};
 use nova_rt::memory::{Mapping, SharedMemory};
 use nova_rt::{CallError, MAX_HANDLES, Rights};
 use nova_sound::{
-    Broken, Consumer, DESCRIBE, Description, Direction, Memory, OPEN, PERIOD_LENGTH, PORT_LENGTH,
-    PROTOCOL, Period, Producer, decode, encode, reply,
+    Broken, CLOSE, Consumer, DESCRIBE, Description, Direction, Memory, OPEN, PERIOD_LENGTH,
+    PORT_LENGTH, PROTOCOL, Period, Producer, decode, encode, reply,
 };
 
 /// Un driver bloccato viene sostituito prima, e il canale si chiude.
@@ -39,14 +39,33 @@ impl Memory for Shared {
 /// Memoria ed eventi, uguali per ogni lato e direzione.
 struct Shares {
     memory: Shared,
-    /// Segnalato dall'altra parte.
-    wake: Event,
+    /// Segnalato dall'altra parte. Assente se è un evento comune a più porte.
+    wake: Option<Event>,
     /// Da segnalare all'altra parte.
     other: Event,
     changed: bool,
 }
 
 impl Shares {
+    /// Usa gli handle ricevuti da chi ha creato la porta: memoria, evento da segnalare ed evento da
+    /// attendere.
+    fn accept([memory, other, wake]: [Handle; 3]) -> Option<Self> {
+        let memory = SharedMemory(memory).map(true).ok()?;
+        (memory.length() == PORT_LENGTH).then_some(Self {
+            memory: Shared(memory),
+            wake: Some(Event(wake)),
+            other: Event(other),
+            changed: false,
+        })
+    }
+
+    fn event(&self) -> &Handle {
+        match &self.wake {
+            Some(event) => &event.0,
+            None => panic!("la porta usa un evento comune"),
+        }
+    }
+
     fn notify(&mut self) -> Result<(), CallError> {
         if core::mem::take(&mut self.changed) {
             self.other.signal()?;
@@ -58,15 +77,23 @@ impl Shares {
 /// Handle da inviare al client con [`reply::OPENED`].
 pub type Handles = [Option<Handle>; MAX_HANDLES];
 
-fn create() -> Result<(Shares, Handles), CallError> {
+/// Con `common` la porta non ha un proprio evento da attendere.
+fn create(common: Option<&Event>) -> Result<(Shares, Handles), CallError> {
     let memory = SharedMemory::new(PORT_LENGTH)?;
     let mapping = memory.map(true)?;
-    let [wake, other] = [Event::new()?, Event::new()?];
+    let other = Event::new()?;
+    let wake = match common {
+        Some(_) => None,
+        None => Some(Event::new()?),
+    };
     // Ciascuna parte può solo svegliare l'altra, non consumarne i segnali.
     let give = |handle: &Handle, right| handle.duplicate(right | Rights::TRANSFER).map(Some);
     let handles = [
         give(&memory.0, Rights::READ | Rights::WRITE)?,
-        give(&wake.0, Rights::SIGNAL)?,
+        match wake.as_ref().or(common) {
+            Some(wake) => give(&wake.0, Rights::SIGNAL)?,
+            None => None,
+        },
         give(&other.0, Rights::WAIT)?,
         None,
     ];
@@ -88,7 +115,19 @@ pub struct Sender {
 impl Sender {
     /// Crea la porta dal lato del driver.
     pub fn create() -> Result<(Self, Handles), CallError> {
-        create().map(|(shares, handles)| (Self::new(shares), handles))
+        create(None).map(|(shares, handles)| (Self::new(shares), handles))
+    }
+
+    /// Come [`Self::create`], ma l'altra parte segnala `event`, comune a più porte.
+    pub fn create_with(event: &Event) -> Result<(Self, Handles), CallError> {
+        create(Some(event)).map(|(shares, handles)| (Self::new(shares), handles))
+    }
+
+    /// Lato del client, dai primi tre handle di [`Self::create`] dell'altro lato. `None` se la memoria
+    /// non è quella di una porta.
+    #[must_use]
+    pub fn accept(handles: [Handle; 3]) -> Option<Self> {
+        Shares::accept(handles).map(Self::new)
     }
 
     fn new(shares: Shares) -> Self {
@@ -99,9 +138,13 @@ impl Sender {
     }
 
     /// Evento da attendere: l'altra parte ha concluso dei periodi. Più segnali possono unirsi in uno.
+    ///
+    /// # Panics
+    ///
+    /// Se la porta usa un evento comune.
     #[must_use]
     pub fn event(&self) -> &Handle {
-        &self.shares.wake.0
+        self.shares.event()
     }
 
     /// Periodi inviati e non ancora conclusi. Chi riproduce sa così quanto suono deve ancora uscire.
@@ -137,7 +180,19 @@ pub struct Receiver {
 impl Receiver {
     /// Crea la porta dal lato del driver.
     pub fn create() -> Result<(Self, Handles), CallError> {
-        create().map(|(shares, handles)| (Self::new(shares), handles))
+        create(None).map(|(shares, handles)| (Self::new(shares), handles))
+    }
+
+    /// Come [`Self::create`], ma l'altra parte segnala `event`, comune a più porte.
+    pub fn create_with(event: &Event) -> Result<(Self, Handles), CallError> {
+        create(Some(event)).map(|(shares, handles)| (Self::new(shares), handles))
+    }
+
+    /// Lato del client, dai primi tre handle di [`Self::create`] dell'altro lato. `None` se la memoria
+    /// non è quella di una porta.
+    #[must_use]
+    pub fn accept(handles: [Handle; 3]) -> Option<Self> {
+        Shares::accept(handles).map(Self::new)
     }
 
     fn new(shares: Shares) -> Self {
@@ -148,9 +203,13 @@ impl Receiver {
     }
 
     /// Evento da attendere: ci sono periodi. Più segnali possono unirsi in uno.
+    ///
+    /// # Panics
+    ///
+    /// Se la porta usa un evento comune.
     #[must_use]
     pub fn event(&self) -> &Handle {
-        &self.shares.wake.0
+        self.shares.event()
     }
 
     /// Riceve e conclude un periodo, se c'è.
@@ -161,6 +220,11 @@ impl Receiver {
             self.finish();
         }
         Ok(taken.then(|| decode(&data)))
+    }
+
+    /// Periodi che si possono ricevere.
+    pub fn waiting(&self) -> Result<u32, Broken> {
+        self.ring.waiting(&self.shares.memory)
     }
 
     /// Copia un periodo, se c'è, senza concluderlo.
@@ -223,31 +287,31 @@ impl Card {
     /// La scheda suona i periodi appena arrivano. Quando la porta o il canale si chiudono, ciò che non
     /// è ancora uscito va perso.
     pub fn play(&self) -> Result<Sender, CardError> {
-        self.open(Direction::Playback).map(Sender::new)
+        Sender::accept(self.open(Direction::Playback)?).ok_or(CardError::Refused)
     }
 
     /// Apre la porta per registrare. Quella precedente non funziona più.
     ///
     /// La registrazione comincia subito. Se il client non legge in tempo, i periodi vanno persi.
     pub fn record(&self) -> Result<Receiver, CardError> {
-        self.open(Direction::Capture).map(Receiver::new)
+        Receiver::accept(self.open(Direction::Capture)?).ok_or(CardError::Refused)
     }
 
-    fn open(&self, direction: Direction) -> Result<Shares, CardError> {
+    /// Chiude la porta di questa scheda, se è aperta: la scheda smette subito di suonare o di registrare.
+    pub fn close(&self, direction: Direction) -> Result<(), CardError> {
+        let received = self.ask(CLOSE, &direction.encode(), &mut [])?;
+        if received.kind == reply::CLOSED {
+            Ok(())
+        } else {
+            Err(CardError::Refused)
+        }
+    }
+
+    fn open(&self, direction: Direction) -> Result<[Handle; 3], CardError> {
         let received = self.ask(OPEN, &direction.encode(), &mut [])?;
         match (received.kind, received.handles) {
             (reply::OPENED, [Some(memory), Some(other), Some(wake), None]) => {
-                let memory = SharedMemory(memory)
-                    .map(true)
-                    .ok()
-                    .filter(|memory| memory.length() == PORT_LENGTH)
-                    .ok_or(CardError::Refused)?;
-                Ok(Shares {
-                    memory: Shared(memory),
-                    wake: Event(wake),
-                    other: Event(other),
-                    changed: false,
-                })
+                Ok([memory, other, wake])
             }
             (reply::BUSY, _) => Err(CardError::Busy),
             _ => Err(CardError::Refused),

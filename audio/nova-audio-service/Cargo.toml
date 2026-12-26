@@ -1,0 +1,24 @@
+[package]
+name = "nova-audio-service"
+description = "Servizio audio di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-audio-service"
+test = false
+bench = false
+
+[dependencies]
+nova-audio-core = { path = "../nova-audio-core" }
+nova-audio-protocol = { path = "../nova-audio-protocol" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-service = { path = "../../services/nova-service" }
+nova-sound = { path = "../../drivers/nova-sound" }
+nova-sound-port = { path = "../../drivers/nova-sound-port" }
+
+[lints]
+workspace = true

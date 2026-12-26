@@ -14,7 +14,9 @@ use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture};
 use nova_rt::CallError;
 use nova_rt::device::Control;
 use nova_rt::ipc::Handle;
-use nova_sound::{Broken, DESCRIBE, Description, Direction, OPEN, PERIOD_LENGTH, PROTOCOL, reply};
+use nova_sound::{
+    Broken, CLOSE, DESCRIBE, Description, Direction, OPEN, PERIOD_LENGTH, PROTOCOL, reply,
+};
 use nova_sound_port::{Handles, Receiver, Sender};
 use nova_virtio::{FIRST_DEVICE, Transport, VENDOR, kind};
 
@@ -144,13 +146,24 @@ impl Driver for SoundDriver {
                 })
             }
             (OPEN, Some(direction)) => self.open(request.client, direction),
+            (CLOSE, Some(direction)) => {
+                let commands = &mut self.commands;
+                let stream = match direction {
+                    Direction::Playback => &mut self.playback,
+                    Direction::Capture => &mut self.capture,
+                };
+                if stream.belongs_to(request.client) {
+                    stream.close(commands, &mut self.data)?;
+                }
+                Ok(Reply::new(reply::CLOSED))
+            }
             _ => Ok(Reply::new(reply::REFUSED)),
         }
     }
 
     fn disconnect(&mut self, client: usize) -> Result<(), Error> {
         for stream in [&mut self.playback, &mut self.capture] {
-            if stream.client.as_ref().is_some_and(|c| c.number == client) {
+            if stream.belongs_to(client) {
                 stream.close(&mut self.commands, &mut self.data)?;
             }
         }
@@ -226,6 +239,11 @@ impl Stream {
             periods: Periods::new(control, transport, direction)?,
             client: None,
         })
+    }
+
+    fn belongs_to(&self, number: usize) -> bool {
+        let client = self.client.as_ref();
+        client.is_some_and(|client| client.number == number)
     }
 
     /// Ferma il suono e libera la direzione.

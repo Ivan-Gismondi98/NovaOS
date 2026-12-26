@@ -25,6 +25,9 @@ pub const DESCRIBE: u32 = 1;
 /// [`reply::BUSY`] se quella direzione è di un altro client. Una nuova porta sostituisce quella
 /// precedente dello stesso client nella stessa direzione.
 pub const OPEN: u32 = 2;
+/// Chiude la porta di questo client, se c'è, e la scheda smette di suonare o di registrare. Dati:
+/// [`Direction`]. Risposta: [`reply::CLOSED`].
+pub const CLOSE: u32 = 3;
 
 /// Tipi delle risposte.
 pub mod reply {
@@ -36,6 +39,7 @@ pub mod reply {
     pub const BUSY: u32 = 3;
     /// Richiesta errata, direzione assente oppure memoria esaurita.
     pub const REFUSED: u32 = 4;
+    pub const CLOSED: u32 = 5;
 }
 
 /// Campioni al secondo per canale.

@@ -9,59 +9,18 @@ use nova_net_protocol::stream::{CAPACITY, LENGTH as MEMORY};
 use nova_net_protocol::{PROTOCOL, Refusal, encode_address, reply};
 use nova_rt::CallError;
 use nova_rt::device::Device;
-use nova_rt::ipc::{Channel, Event, Message, wait};
+use nova_rt::ipc::{Channel, Event, Message};
 use nova_rt::memory::SharedMemory;
-use nova_rt::process::{Outcome, Process, Program};
-use nova_supervision::{CLIENT, PROTOCOL as SUPERVISION, READY, RESOURCES};
+use nova_rt::process::{Outcome, Program};
 
 use super::{ECHO, LENGTH, LOCAL, REQUESTS, TIMEOUT, content, report};
 use crate::drivers::Session;
 use crate::ipc::ok;
+use crate::serving::Running;
 
 /// Connessioni concesse a ogni client e in tutto.
 const PER_CLIENT: usize = 8;
 const TOTAL: usize = 16;
-
-struct Running {
-    owner: Channel,
-    process: Process,
-}
-
-impl Running {
-    fn start(session: &Session, program: &Program) -> Self {
-        let [owner, far] = ok(Channel::pair());
-        let process = ok(program.start(1500, [0; 2], Some(far.0)));
-        let running = Self { owner, process };
-        running.send(RESOURCES, session.connect(MANIFEST.name));
-        let received = ok(running.owner.receive(&mut [], Some(TIMEOUT)));
-        assert!(
-            (received.protocol, received.kind) == (SUPERVISION, READY),
-            "servizio di rete non pronto"
-        );
-        running
-    }
-
-    fn send(&self, kind: u32, channel: Channel) {
-        let mut message = Message {
-            protocol: SUPERVISION,
-            kind,
-            handles: [Some(channel.0), None, None, None],
-            ..Message::default()
-        };
-        ok(self.owner.send(&mut message, None));
-    }
-
-    fn connect(&self) -> Channel {
-        let [near, far] = ok(Channel::pair());
-        self.send(CLIENT, far);
-        near
-    }
-
-    fn end(&self) -> Option<Outcome> {
-        ok(wait(&[&self.process.0], Some(TIMEOUT)));
-        ok(self.process.outcome())
-    }
-}
 
 fn done<T>(result: Result<T, Error>) -> T {
     match result {
@@ -112,7 +71,7 @@ fn echo(stream: &mut Stream, length: usize) {
 }
 
 pub(super) fn check(session: Session, program: &Program, card: &Device) {
-    let service = Running::start(&session, program);
+    let service = Running::start(session.connect(MANIFEST.name), program);
     let network = Network(service.connect());
     configure(&network);
     measure(&network);
@@ -131,7 +90,7 @@ pub(super) fn check(session: Session, program: &Program, card: &Device) {
     assert!(lost == Err(Error::Unavailable), "fine non segnalata");
     assert!(network.status() == Err(Error::Unavailable));
     let start = nova_rt::now();
-    let service = Running::start(&session, program);
+    let service = Running::start(session.connect(MANIFEST.name), program);
     let network = Network(service.connect());
     configure(&network);
     echo(&mut open(&network), 1000);

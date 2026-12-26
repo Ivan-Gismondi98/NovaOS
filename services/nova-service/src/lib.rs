@@ -46,7 +46,7 @@ pub struct Reply<C> {
     pub kind: u32,
     pub length: usize,
     /// Consegna un canale nuovo, come primo handle, che appartiene al client indicato. Se non c'è posto
-    /// la risposta parte senza canale.
+    /// la risposta parte senza canale e per il client si chiama [`Service::disconnect`].
     pub share: Option<C>,
     pub handles: [Option<Handle>; MAX_HANDLES],
 }
@@ -209,8 +209,12 @@ fn serve<S: Service>(manager: &mut Manager) -> Result<(), Error<S::Error>> {
             } = reply;
             // Il posto si trova prima di rispondere, così il canale consegnato funziona sempre.
             let free = clients.iter().position(Option::is_none);
-            let shared = share.zip(free).and_then(|(state, free)| {
-                let [channel, far] = Channel::pair().ok()?;
+            let shared = share.and_then(|state| {
+                let place = free.and_then(|free| Some((free, Channel::pair().ok()?)));
+                let Some((free, [channel, far])) = place else {
+                    service.disconnect(state);
+                    return None;
+                };
                 clients[free] = Some(Client { channel, state });
                 Some((free, far.0))
             });

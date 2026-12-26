@@ -2,7 +2,7 @@
 
 Una scheda audio riproduce e registra suono. Chi la usa parla sempre lo stesso protocollo, `drivers/nova-sound`, qualunque sia il driver. Oggi ne esiste uno, `drivers/nova-sound-driver`, per la scheda virtuale VirtIO di QEMU. I programmi usano `drivers/nova-sound-port`. Le scelte e i motivi sono nella decisione [0045](../decisions/0045-schede-audio.md).
 
-Mixer, volume e permesso del microfono non spettano al driver: arriveranno con il servizio audio. Per ora il sistema completo non avvia questo driver, che si usa solo nelle prove. Nessuna scheda fisica è supportata.
+Mixer, volume e permesso del microfono spettano al [servizio audio](../audio/servizio-audio.md), non al driver. Per ora il sistema completo non avvia questo driver, che si usa solo nelle prove. Nessuna scheda fisica è supportata.
 
 ## Uso
 
@@ -13,7 +13,7 @@ Mixer, volume e permesso del microfono non spettano al driver: arriveranno con i
 
 Il suono ha un solo formato: 48000 campioni al secondo, due canali, 16 bit con segno. Un periodo contiene 240 campioni per canale, cioè 5 millisecondi.
 
-Ogni direzione è di un solo client alla volta; gli altri ricevono `BUSY`. Se lo stesso client apre di nuovo la porta, la precedente smette di funzionare. Quando il client chiude il canale, la direzione torna libera.
+Ogni direzione è di un solo client alla volta; gli altri ricevono `BUSY`. Se lo stesso client apre di nuovo la porta, la precedente smette di funzionare. La direzione torna libera quando il client la chiude, con `close` o lasciando il canale.
 
 **Riprodurre.** La scheda suona i periodi appena li riceve. `waiting` indica quanti devono ancora uscire: chi vuole un ritardo basso ne tiene pochi in attesa, chi teme interruzioni ne tiene di più, fino a 160 millisecondi. Se la fila si svuota la scheda tace e riprende con il periodo successivo. Chiudere la porta interrompe subito il suono: per farlo uscire tutto si attende che `waiting` sia zero.
 
@@ -23,7 +23,7 @@ Ogni direzione è di un solo client alla volta; gli altri ricevono `BUSY`. Se lo
 
 - La scheda raggiunge solo la memoria del driver, mai quella del client. Con l'[isolamento della memoria](../kernel/dispositivi.md#isolamento-della-memoria) lo garantisce l'hardware.
 - I contatori scritti dall'altra parte si controllano prima dell'uso. Un client che scrive valori impossibili perde la porta; il driver continua.
-- Chi raggiunge il driver può registrare dal microfono: spetterà solo al servizio audio, mai a un'applicazione.
+- Chi raggiunge il driver può registrare dal microfono: spetta solo al servizio audio, mai a un'applicazione.
 
 ## Prove
 

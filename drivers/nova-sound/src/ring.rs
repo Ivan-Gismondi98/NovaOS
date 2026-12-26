@@ -77,19 +77,23 @@ pub struct Consumer {
 }
 
 impl Consumer {
+    /// Periodi che si possono leggere.
+    pub fn waiting(&self, memory: &impl Memory) -> Result<u32, Broken> {
+        let held = self.taken.wrapping_sub(self.finished);
+        let waiting = memory.load(PRODUCED).wrapping_sub(self.taken);
+        if waiting > SLOTS - held {
+            return Err(Broken);
+        }
+        Ok(waiting)
+    }
+
     /// Copia il prossimo periodo. Restituisce `false` se non ce ne sono.
     pub fn take(
         &mut self,
         memory: &impl Memory,
         target: &mut [u8; PERIOD_LENGTH],
     ) -> Result<bool, Broken> {
-        let produced = memory.load(PRODUCED);
-        let held = self.taken.wrapping_sub(self.finished);
-        let waiting = produced.wrapping_sub(self.taken);
-        if waiting > SLOTS - held {
-            return Err(Broken);
-        }
-        if waiting == 0 {
+        if self.waiting(memory)? == 0 {
             return Ok(false);
         }
         memory.read(slot(self.taken), target);

@@ -19,13 +19,15 @@ use nova_sound_port::{Card, CardError, Receiver, Sender};
 use crate::drivers::Session;
 use crate::ipc::{channel, ok};
 
+mod service;
+
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Tempo entro cui qualcosa accade di sicuro, se accade.
 const SHORT: Duration = Duration::from_millis(200);
 
 // Gli stessi valori sono in tools/nova-dev, `sound.rs`: vanno cambiati insieme.
 /// Periodi di ogni brano riprodotto per intero.
-const PIECES: [u32; 3] = [200, 7, 60];
+const PIECES: [u32; 8] = [200, 7, 60, 100, 60, 60, 40, 20];
 /// Brani interrotti, di cui può suonare solo l'inizio.
 const INTERRUPTED: u32 = 100;
 
@@ -75,10 +77,15 @@ fn drain(port: &Sender) {
 }
 
 pub(crate) fn use_sound(handle: u64) {
-    let received = ok(channel(handle).receive(&mut [], None));
+    let owner = channel(handle);
+    let received = ok(owner.receive(&mut [], None));
     let [Some(manager), Some(driver), Some(speaker), Some(microphone)] = received.handles else {
         panic!("risorse assenti");
     };
+    let [Some(service), ..] = ok(owner.receive(&mut [], None)).handles else {
+        panic!("servizio assente");
+    };
+    let service = Program(service);
     let (manager, driver) = (Program(manager), Program(driver));
     let speaker = Device(speaker);
     let start = || {
@@ -114,14 +121,16 @@ pub(crate) fn use_sound(handle: u64) {
     drain(&port);
     // La scheda conserva ancora un po' di suono, che perderebbe se la macchina si spegnesse subito.
     ok(nova_rt::sleep(SHORT));
-    drop(port);
-    session.close(&speaker);
+    drop((port, card));
     let _ = nova_rt::log("Driver sostituito durante il suono");
+    service::check_playback(&session, &service);
+    session.close(&speaker);
 
     let microphone = Device(microphone);
     let session = Session::start(&manager, &microphone);
     session.add_driver(&MANIFEST, &driver, [0; 2]);
     record(&session);
+    service::check_recording(&session, &service);
     session.close(&microphone);
 }
 
@@ -218,6 +227,15 @@ fn misbehave(session: &Session, card: &Card) {
     }
 }
 
+/// Controlla un periodo registrato e ne restituisce il punto di inizio.
+fn check_recorded(period: &Period) -> u32 {
+    let first = recorded(period[0]);
+    for (frame, expected) in period.iter().zip(first..) {
+        assert!(recorded(*frame) == expected, "suono registrato errato");
+    }
+    first
+}
+
 /// Riceve `count` periodi e restituisce quanti ne sono andati persi, oltre al punto successivo.
 fn receive(port: &mut Receiver, count: u32, mut next: Option<u32>) -> (u32, u32) {
     let mut lost = 0;
@@ -228,10 +246,7 @@ fn receive(port: &mut Receiver, count: u32, mut next: Option<u32>) -> (u32, u32)
                 None => ok(wait(&[port.event()], Some(TIMEOUT))),
             };
         };
-        let first = recorded(period[0]);
-        for (frame, expected) in period.iter().zip(first..) {
-            assert!(recorded(*frame) == expected, "suono registrato errato");
-        }
+        let first = check_recorded(&period);
         // Si perdono solo periodi interi.
         let missing = first - next.unwrap_or(first);
         assert!(missing.is_multiple_of(PERIOD as u32), "periodo spezzato");

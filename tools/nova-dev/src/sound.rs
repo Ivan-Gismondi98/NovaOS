@@ -1,6 +1,7 @@
 //! Suono dello scenario `audio`: quello da registrare e il controllo di quello riprodotto.
 
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use crate::Error;
@@ -8,7 +9,13 @@ use crate::Error;
 // Gli stessi valori sono in userland/nova-test-program, `sound.rs`: vanno cambiati insieme.
 const PERIOD: u32 = 240;
 /// Periodi di ogni brano riprodotto per intero.
-const PIECES: [u32; 3] = [200, 7, 60];
+const PIECES: [u32; 8] = [200, 7, 60, 100, 60, 60, 40, 20];
+/// Primo dei brani riprodotti insieme: il numero 4 solo a sinistra, il 5 solo a destra.
+const TOGETHER: usize = 4;
+/// Brano a volume 50, che il servizio riduce a un ottavo.
+const QUIET: usize = 6;
+/// Brano a cui è stato tolto il volume, con i canali scambiati: così non somiglia a parti degli altri.
+const MUTED: u32 = 200;
 
 type Frame = [i16; 2];
 
@@ -18,7 +25,7 @@ fn frame(piece: u32, index: u32) -> Frame {
 }
 
 /// Campioni da registrare: più di quanti la prova ne possa consumare.
-const RECORDED: u32 = 48_000 * 60;
+const RECORDED: u32 = 48_000 * 120;
 /// Byte prima dei campioni nel file scritto da QEMU.
 const HEADER: usize = 44;
 
@@ -71,41 +78,98 @@ pub(crate) fn check(directory: &Path) -> Result<(), Error> {
     find_pieces(&frames).map_err(Into::into)
 }
 
+/// Campioni attesi di un brano.
+fn piece(number: usize) -> Vec<Frame> {
+    let volume = if number == QUIET { 8 } else { 1 };
+    (0..PIECES[number] * PERIOD)
+        .map(|index| frame(number as u32, index).map(|sample| sample / volume))
+        .collect()
+}
+
+fn muted_period() -> Vec<Frame> {
+    let frames = (0..PERIOD).map(|index| frame(MUTED, index));
+    frames.map(|[left, right]| [right, left]).collect()
+}
+
 fn find_pieces(mut frames: &[Frame]) -> Result<(), String> {
-    for (piece, periods) in (0..).zip(PIECES) {
-        let expected: Vec<_> = (0..periods * PERIOD)
-            .map(|index| frame(piece, index))
-            .collect();
-        let start = frames
-            .windows(expected.len())
-            .position(|window| window == expected)
-            .ok_or_else(|| {
-                // Quanto è uscito prima della differenza aiuta a capire il motivo.
-                let longest = (0..frames.len())
-                    .map(|start| {
-                        let pairs = frames[start..].iter().zip(&expected);
-                        pairs.take_while(|(found, wanted)| found == wanted).count()
-                    })
-                    .max();
-                format!(
-                    "il brano {piece} non è stato riprodotto per intero: {} campioni su {}",
-                    longest.unwrap_or(0),
-                    expected.len()
-                )
-            })?;
-        frames = &frames[start + expected.len()..];
+    let muted = muted_period();
+    if find(frames, &muted).is_ok() {
+        return Err("il brano senza volume si sente".into());
+    }
+    for number in 0..PIECES.len() {
+        let missing =
+            |found| format!("il brano {number} non è stato riprodotto per intero: {found}");
+        let end = if number == TOGETHER {
+            find_together(frames).map_err(missing)?
+        } else if number == TOGETHER + 1 {
+            continue;
+        } else {
+            find(frames, &piece(number)).map_err(missing)?.end
+        };
+        frames = &frames[end..];
     }
     Ok(())
+}
+
+/// Trova `expected` tra i campioni riprodotti. L'errore dice quanto ne è uscito prima della differenza,
+/// per aiutare a capire il motivo.
+fn find<T: PartialEq>(played: &[T], expected: &[T]) -> Result<Range<usize>, String> {
+    let mut longest = 0;
+    for start in 0..played.len() {
+        let pairs = played[start..].iter().zip(expected);
+        let count = pairs.take_while(|(found, wanted)| found == wanted).count();
+        if count == expected.len() {
+            return Ok(start..start + count);
+        }
+        longest = longest.max(count);
+    }
+    Err(format!("{longest} campioni su {}", expected.len()))
+}
+
+/// Cerca i due brani riprodotti insieme, ciascuno sul proprio canale. Se un programma è in ritardo il
+/// suo canale tace mentre l'altro continua: il silenzio non conta. Restituisce la fine di entrambi.
+fn find_together(frames: &[Frame]) -> Result<usize, String> {
+    let mut ranges = Vec::new();
+    for side in 0..2 {
+        let (places, samples): (Vec<_>, Vec<_>) = frames
+            .iter()
+            .enumerate()
+            .filter(|(_, frame)| frame[side] != 0)
+            .map(|(place, frame)| (place, frame[side]))
+            .unzip();
+        let expected = piece(TOGETHER + side);
+        let expected: Vec<_> = expected.iter().map(|frame| frame[side]).collect();
+        let found = find(&samples, &expected)?;
+        ranges.push(places[found.start]..places[found.end - 1] + 1);
+    }
+    let start = ranges[0].start.max(ranges[1].start);
+    let end = ranges[0].end.min(ranges[1].end);
+    if end.saturating_sub(start) < piece(TOGETHER).len() / 2 {
+        return Err("i due suoni non sono usciti insieme".into());
+    }
+    Ok(ranges[0].end.max(ranges[1].end))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// I due brani insieme sono sfasati di un periodo.
     fn pieces() -> Vec<Frame> {
         let mut frames = vec![[0; 2]; 100];
-        for (piece, periods) in (0..).zip(PIECES) {
-            frames.extend((0..periods * PERIOD).map(|index| frame(piece, index)));
+        for number in 0..PIECES.len() {
+            let next = piece(number);
+            if number == TOGETHER {
+                let other = piece(number + 1);
+                let delay = PERIOD as usize;
+                frames.extend((0..next.len() + delay).map(|index| {
+                    let left = next.get(index).map_or(0, |frame| frame[0]);
+                    let right = index.checked_sub(delay).and_then(|index| other.get(index));
+                    [left, right.map_or(0, |frame| frame[1])]
+                }));
+            } else if number != TOGETHER + 1 {
+                frames.extend(next);
+            }
             frames.extend([[0; 2]; 50]);
         }
         frames
@@ -126,7 +190,9 @@ mod tests {
         for frame in &mut swapped {
             frame.reverse();
         }
-        for frames in [missing, silent, swapped, vec![]] {
+        let mut audible = pieces();
+        audible.extend(muted_period());
+        for frames in [missing, silent, swapped, audible, vec![]] {
             assert!(find_pieces(&frames).is_err());
         }
     }

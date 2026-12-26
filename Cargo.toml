@@ -1,6 +1,10 @@
 [workspace]
 resolver = "3"
 members = [
+    "audio/nova-audio-client",
+    "audio/nova-audio-core",
+    "audio/nova-audio-protocol",
+    "audio/nova-audio-service",
     "boot/nova-boot-protocol",
     "boot/nova-uefi-app",
     "drivers/nova-block",

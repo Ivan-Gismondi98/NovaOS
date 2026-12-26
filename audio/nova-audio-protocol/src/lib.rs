@@ -1,0 +1,318 @@
+//! Protocollo tra il servizio audio e i programmi che lo usano.
+//!
+//! I programmi formano un albero: chi ha un canale ne può chiedere altri con [`Request::Share`], e ne
+//! controlla volume e permessi. Volume e permessi di un programma valgono anche per tutti quelli che ha
+//! creato, che quindi non possono aggirarli.
+//!
+//! Il suono passa da porte uguali a quelle delle schede, vedere `nova-sound`, più un canale senza
+//! messaggi: chi lo chiude lascia la porta.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+/// Nome del servizio.
+pub const SERVICE: &str = "audio";
+/// I 16 bit bassi sono la versione.
+pub const PROTOCOL: u32 = 0x4155_0001;
+/// Byte di una richiesta o di una risposta, al massimo.
+pub const MAX_LENGTH: usize = 8;
+
+/// Tipi delle risposte.
+pub mod reply {
+    /// Handle: memoria della porta, evento da segnalare al servizio, evento segnalato dal servizio e
+    /// canale che indica la chiusura.
+    pub const OPENED: u32 = 1;
+    /// Dati: numero del nuovo programma, su 4 byte. Handle: il suo canale, assente se non c'è posto.
+    pub const SHARED: u32 = 2;
+    /// Dati: [`super::Status`].
+    pub const STATUS: u32 = 3;
+    /// Richiesta eseguita.
+    pub const DONE: u32 = 4;
+    /// Dati: [`super::Refusal`], su un byte.
+    pub const REFUSED: u32 = 5;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// Richiesta errata.
+    Request = 1,
+    /// Il programma non ha il permesso.
+    Denied = 2,
+    /// Troppe porte aperte.
+    Full = 3,
+    /// Il computer non ha un'uscita o un ingresso adatto.
+    NoDevice = 4,
+    /// Il programma indicato non esiste o non è stato creato da chi lo indica.
+    NotFound = 5,
+}
+
+impl Refusal {
+    #[must_use]
+    pub fn decode(data: &[u8]) -> Option<Self> {
+        let all = [
+            Self::Request,
+            Self::Denied,
+            Self::Full,
+            Self::NoDevice,
+            Self::NotFound,
+        ];
+        let &[code] = data else {
+            return None;
+        };
+        all.into_iter().find(|refusal| *refusal as u8 == code)
+    }
+}
+
+/// Che cosa può fare un programma.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Access {
+    pub can_play: bool,
+    /// Usare il microfono.
+    pub can_record: bool,
+    /// Cambiare il volume di tutto il computer.
+    pub can_control: bool,
+}
+
+impl Access {
+    pub const ALL: Self = Self {
+        can_play: true,
+        can_record: true,
+        can_control: true,
+    };
+
+    /// Solo ciò che entrambi consentono.
+    #[must_use]
+    pub fn and(self, other: Self) -> Self {
+        Self {
+            can_play: self.can_play && other.can_play,
+            can_record: self.can_record && other.can_record,
+            can_control: self.can_control && other.can_control,
+        }
+    }
+
+    fn encode(self) -> u8 {
+        u8::from(self.can_play) | u8::from(self.can_record) << 1 | u8::from(self.can_control) << 2
+    }
+
+    fn decode(flags: u8) -> Option<Self> {
+        (flags < 8).then_some(Self {
+            can_play: flags & 1 != 0,
+            can_record: flags & 2 != 0,
+            can_control: flags & 4 != 0,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Volume {
+    /// Da 0 a [`Self::MAX`].
+    level: u8,
+    pub is_muted: bool,
+}
+
+impl Volume {
+    pub const MAX: u8 = 100;
+    /// Il suono passa senza modifiche.
+    pub const FULL: Self = Self {
+        level: Self::MAX,
+        is_muted: false,
+    };
+
+    /// `None` se `level` supera [`Self::MAX`].
+    #[must_use]
+    pub fn new(level: u8, is_muted: bool) -> Option<Self> {
+        (level <= Self::MAX).then_some(Self { level, is_muted })
+    }
+
+    #[must_use]
+    pub fn level(self) -> u8 {
+        self.level
+    }
+}
+
+/// Indica tutto il computer, al posto del numero di un programma.
+pub const WHOLE: u32 = 0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// Apre una porta per riprodurre. Risposta: [`reply::OPENED`].
+    Play,
+    /// Apre una porta per registrare. Risposta: [`reply::OPENED`].
+    Record,
+    /// Crea un programma, con al massimo i permessi di chi lo chiede. Risposta: [`reply::SHARED`].
+    Share(Access),
+    /// Cambia il volume di un programma creato da chi lo chiede, oppure di [`WHOLE`]. Risposta:
+    /// [`reply::DONE`].
+    SetVolume(u32, Volume),
+    /// Cambia i permessi di un programma creato da chi lo chiede. Le porte non più permesse si chiudono
+    /// subito. Risposta: [`reply::DONE`].
+    SetAccess(u32, Access),
+    /// Chiede lo stato di un programma creato da chi lo chiede, oppure di [`WHOLE`]. Risposta:
+    /// [`reply::STATUS`].
+    Status(u32),
+}
+
+impl Request {
+    /// Restituisce il tipo del messaggio e la lunghezza dei dati, scritti all'inizio di `data`.
+    pub fn encode(self, data: &mut [u8; MAX_LENGTH]) -> (u32, usize) {
+        let mut with_target = |target: u32, rest: &[u8]| {
+            data[..4].copy_from_slice(&target.to_le_bytes());
+            data[4..4 + rest.len()].copy_from_slice(rest);
+            4 + rest.len()
+        };
+        match self {
+            Self::Play => (1, 0),
+            Self::Record => (2, 0),
+            Self::Share(access) => {
+                data[0] = access.encode();
+                (3, 1)
+            }
+            Self::SetVolume(target, volume) => (
+                4,
+                with_target(target, &[volume.level, volume.is_muted.into()]),
+            ),
+            Self::SetAccess(target, access) => (5, with_target(target, &[access.encode()])),
+            Self::Status(target) => (6, with_target(target, &[])),
+        }
+    }
+
+    #[must_use]
+    pub fn decode(kind: u32, data: &[u8]) -> Option<Self> {
+        match (kind, data) {
+            (1, []) => return Some(Self::Play),
+            (2, []) => return Some(Self::Record),
+            (3, &[flags]) => return Access::decode(flags).map(Self::Share),
+            _ => {}
+        }
+        let (target, rest) = data.split_first_chunk()?;
+        let target = u32::from_le_bytes(*target);
+        match (kind, rest) {
+            (4, &[level, muted @ 0..=1]) => {
+                Volume::new(level, muted == 1).map(|volume| Self::SetVolume(target, volume))
+            }
+            (5, &[flags]) => Access::decode(flags).map(|access| Self::SetAccess(target, access)),
+            (6, []) => Some(Self::Status(target)),
+            _ => None,
+        }
+    }
+}
+
+/// Stato di un programma e di quelli che ha creato, oppure di tutto il computer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Status {
+    /// Per tutto il computer, ciò che la scheda consente.
+    pub access: Access,
+    pub volume: Volume,
+    /// Ha porte aperte per riprodurre.
+    pub is_playing: bool,
+    /// Sta usando il microfono.
+    pub is_recording: bool,
+}
+
+impl Status {
+    pub const LENGTH: usize = 4;
+
+    #[must_use]
+    pub fn encode(self) -> [u8; Self::LENGTH] {
+        [
+            self.access.encode(),
+            self.volume.level,
+            self.volume.is_muted.into(),
+            u8::from(self.is_playing) | u8::from(self.is_recording) << 1,
+        ]
+    }
+
+    #[must_use]
+    pub fn decode(data: &[u8]) -> Option<Self> {
+        let &[access, level, muted @ 0..=1, activity @ 0..=3] = data else {
+            return None;
+        };
+        Some(Self {
+            access: Access::decode(access)?,
+            volume: Volume::new(level, muted == 1)?,
+            is_playing: activity & 1 != 0,
+            is_recording: activity & 2 != 0,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MUTED: Volume = Volume {
+        level: 30,
+        is_muted: true,
+    };
+    const PLAY: Access = Access {
+        can_play: true,
+        can_record: false,
+        can_control: false,
+    };
+
+    #[test]
+    fn requests_survive_the_round_trip() {
+        for request in [
+            Request::Play,
+            Request::Record,
+            Request::Share(PLAY),
+            Request::SetVolume(7, MUTED),
+            Request::SetVolume(WHOLE, Volume::FULL),
+            Request::SetAccess(u32::MAX, Access::ALL),
+            Request::Status(3),
+        ] {
+            let mut data = [0; MAX_LENGTH];
+            let (kind, length) = request.encode(&mut data);
+            assert_eq!(Request::decode(kind, &data[..length]), Some(request));
+            assert_eq!(Request::decode(kind, &data[..length + 1]), None);
+        }
+    }
+
+    #[test]
+    fn wrong_requests_are_refused() {
+        for (kind, data) in [
+            (0, &[][..]),
+            (7, &[0; 4]),
+            (3, &[8]),
+            (3, &[]),
+            (4, &[1, 0, 0, 0, 101, 0]),
+            (4, &[1, 0, 0, 0, 100, 2]),
+            (5, &[1, 0, 0, 0, 255]),
+            (6, &[1, 0, 0]),
+        ] {
+            assert_eq!(Request::decode(kind, data), None);
+        }
+    }
+
+    #[test]
+    fn statuses_and_refusals_survive_the_round_trip() {
+        for (is_playing, is_recording) in [(false, true), (true, false), (true, true)] {
+            let status = Status {
+                access: PLAY,
+                volume: MUTED,
+                is_playing,
+                is_recording,
+            };
+            assert_eq!(Status::decode(&status.encode()), Some(status));
+        }
+        for data in [
+            &[0; 3][..],
+            &[8, 0, 0, 0],
+            &[0, 101, 0, 0],
+            &[0, 0, 2, 0],
+            &[0, 0, 0, 4],
+        ] {
+            assert_eq!(Status::decode(data), None);
+        }
+        assert_eq!(Refusal::decode(&[2]), Some(Refusal::Denied));
+        assert_eq!(Refusal::decode(&[0]), None);
+        assert_eq!(Refusal::decode(&[6]), None);
+    }
+
+    #[test]
+    fn access_can_only_shrink() {
+        assert_eq!(Access::ALL.and(PLAY), PLAY);
+        assert_eq!(PLAY.and(Access::ALL), PLAY);
+        assert_eq!(PLAY.and(Access::default()), Access::default());
+    }
+}

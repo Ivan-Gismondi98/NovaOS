@@ -1448,14 +1448,16 @@ fn check_sound(info: &BootInfo<'_>) {
     let (Some(speaker), Some(microphone)) = (cards.next(), cards.next()) else {
         panic!("schede audio assenti");
     };
-    let [manager, driver] = ["dispositivi", "driver-audio"].map(|name| program_object(info, name));
+    let [manager, driver, service] =
+        ["dispositivi", "driver-audio", "audio"].map(|name| program_object(info, name));
     let [near, far] = endpoints();
     let cards = [speaker, microphone].map(Object::Device);
     let [speaker, microphone] = cards;
     send(&near, 0, &[], [manager, driver, speaker, microphone]);
+    send(&near, 0, &[], [service]);
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
-        pages: 8 * PROCESS_PAGES,
+        pages: 16 * PROCESS_PAGES,
         ..Setup::new(module(info, "programma"), Behavior::UseSound, 0)
     }
     .start();
