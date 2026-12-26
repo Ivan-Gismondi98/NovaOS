@@ -7,7 +7,7 @@ use nova_rt::process::{Outcome, Process, Program};
 use nova_rt::{CallError, Rights};
 use nova_supervision::{
     Activation, CLIENT, CONNECT, CONNECTED, DEFINE, Definition, ENDED, GIVE, MAX_DEFINITION,
-    MAX_NAME, NEED, PING, PONG, PROTOCOL, READY, REFUSED, RESOURCES, REST, Refusal, Restart,
+    MAX_NAME, NEED, PING, PONG, PROTOCOL, READY, REFUSED, RENEW, RESOURCES, REST, Refusal, Restart,
     UNAVAILABLE,
 };
 
@@ -307,14 +307,15 @@ fn start_on_demand(manager: Manager<'_>) {
 
 /// Le risorse arrivano a ogni avvio, e alla chiusura chi dipende da un altro termina per primo.
 fn give_resources(manager: Manager<'_>) {
-    let expect_need = |name: &str| {
+    let expect = |kind, name: &str| {
         let answer = manager.receive();
         let data = &answer.data[..answer.length];
         assert!(
-            answer.kind == NEED && data == name.as_bytes(),
+            answer.kind == kind && data == name.as_bytes(),
             "richiesta di risorse attesa"
         );
     };
+    let expect_need = |name: &str| expect(NEED, name);
     let give = |name: &str| {
         let [near, far] = ok(Channel::pair());
         manager.send(GIVE, name.as_bytes(), Some(far.0));
@@ -335,12 +336,18 @@ fn give_resources(manager: Manager<'_>) {
     expect_need("primo");
     let resource = give("primo");
     receive_time(&resource);
+    expect(RENEW, "primo");
+    let resource = give("primo");
+    receive_time(&resource);
     manager.define(&Definition {
         name: "secondo",
         dependencies: "primo",
         ..first
     });
     expect_need("secondo");
+    let other = give("secondo");
+    receive_time(&other);
+    expect(RENEW, "secondo");
     let other = give("secondo");
     receive_time(&other);
 
@@ -414,9 +421,16 @@ pub(crate) fn play(handle: u64, role: u64) -> ! {
         Role::Resourceful => {
             let received = ok(manager.receive(&mut [], None));
             assert!(received.kind == RESOURCES, "risorsa attesa");
-            let resource = Channel(one_handle(received));
+            let mut resource = Channel(one_handle(received));
             send_time(&resource);
+            // Chiede una seconda risorsa senza fermarsi.
+            ok(manager.send(&mut message(RENEW, &[]), None));
             while let Ok(received) = manager.receive(&mut [], None) {
+                if received.kind == RESOURCES {
+                    resource = Channel(one_handle(received));
+                    send_time(&resource);
+                    continue;
+                }
                 assert!(received.kind == PING, "messaggio inatteso");
                 ok(manager.send(&mut message(PONG, &[]), None));
             }

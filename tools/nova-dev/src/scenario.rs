@@ -616,6 +616,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Registrazione provata",
             "Registrazione ripresa",
             "Microfono provato",
+            "Cambio di scheda provato",
             KERNEL_FINISHED,
         ],
     },

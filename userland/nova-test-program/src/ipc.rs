@@ -4,7 +4,7 @@ use core::ptr;
 use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Event, Handle, Message, Received, wait};
-use nova_rt::{Call, CallError, Rights};
+use nova_rt::{Call, CallError, MAX_WAIT, Rights};
 
 pub(crate) const NOW: Option<Duration> = Some(Duration::ZERO);
 pub(crate) const PROTOCOL: u32 = 0x4e4f_0001;
@@ -137,7 +137,7 @@ pub(crate) fn use_handles() {
 
     let list = event.0.raw();
     let address = ptr::from_ref(&list).addr() as u64;
-    for count in [0, 33, u64::MAX] {
+    for count in [0, MAX_WAIT as u64 + 1, u64::MAX] {
         expect(raw(Call::Wait, [address, count, 0]), CallError::Argument);
     }
     for address in [0, 1 << 47, u64::MAX - 7] {

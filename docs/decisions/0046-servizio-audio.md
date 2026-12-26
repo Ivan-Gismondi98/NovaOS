@@ -31,7 +31,7 @@ Il driver di una scheda audio serve un solo client per direzione. Più programmi
 | Microfono | Acceso solo mentre un programma registra, con un indicatore leggibile da chi controlla l'audio | L'utente deve poter sapere quando è in uso |
 | Suono preparato in anticipo | 20 millisecondi | Compromesso provvisorio, da misurare su hardware reale |
 | Uscita | Si ferma dopo un secondo di silenzio | Risparmia lavoro senza interrompere suoni vicini tra loro |
-| Scheda o driver fermi | Il servizio termina e viene riavviato; le porte si chiudono | Riparte sempre da uno stato noto |
+| Scheda o driver fermi | Il servizio termina e viene riavviato; le porte si chiudono. Sostituita dalla decisione [0048](0048-cambio-di-scheda-audio.md) | Riparte sempre da uno stato noto |
 
 ## Conseguenze
 

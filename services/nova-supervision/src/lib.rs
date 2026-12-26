@@ -28,6 +28,10 @@ pub const ENDED: u32 = 3;
 pub const NEED: u32 = 4;
 /// Consegna le risorse di un servizio. Dati: nome. Handle: le risorse; nessuno se non ci sono.
 pub const GIVE: u32 = 5;
+/// Un servizio in corso ha bisogno di nuove risorse, per esempio perché un dispositivo si è interrotto. Il
+/// servizio lo invia senza dati, il gestore lo inoltra con il nome. Risposta: [`GIVE`], con le risorse
+/// disponibili in quel momento, e per il servizio [`RESOURCES`].
+pub const RENEW: u32 = 6;
 
 /// Chiede un canale verso un servizio. Dati: nome.
 pub const CONNECT: u32 = 10;
@@ -38,7 +42,7 @@ pub const CONNECTED: u32 = 11;
 /// sono troppe richieste in attesa.
 pub const UNAVAILABLE: u32 = 12;
 
-/// Primo messaggio per un servizio che ha chiesto risorse. Handle: le risorse.
+/// Primo messaggio per un servizio che ha chiesto risorse, e risposta a [`RENEW`]. Handle: le risorse.
 pub const RESOURCES: u32 = 20;
 /// Avvisa un servizio di un nuovo client. Dati: nome del servizio che ha chiesto il canale, nessuno se è
 /// chi ha avviato il gestore. Handle: il canale.

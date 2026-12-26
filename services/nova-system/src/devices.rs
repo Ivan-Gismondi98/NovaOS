@@ -1,5 +1,6 @@
 //! Gestore dei dispositivi e suoi driver.
 
+use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_disk_driver::MANIFEST as DISK;
@@ -8,9 +9,9 @@ use nova_driver_manifest::{
     Manifest, PROTOCOL, UNAVAILABLE,
 };
 use nova_ethernet_driver::MANIFEST as NETWORK;
-use nova_rt::Rights;
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Received};
+use nova_rt::{MAX_HANDLES, Rights};
 use nova_service_declaration::Device as Kind;
 use nova_sound_driver::MANIFEST as AUDIO;
 
@@ -88,7 +89,7 @@ impl Devices {
 
     /// Attende che il disco sia pronto e restituisce un canale verso il suo driver.
     pub(crate) fn connect_disk(&self) -> Result<Channel, Problem> {
-        self.connect(&DISK, DISK_TIMEOUT)?.ok_or(Problem::NoDisk)
+        self.connect(&DISK, 0, DISK_TIMEOUT)?.ok_or(Problem::NoDisk)
     }
 
     /// Vero se c'è un dispositivo di questo tipo che il sistema sa usare.
@@ -99,23 +100,45 @@ impl Devices {
         }
     }
 
-    /// Canale verso il driver di un dispositivo, se è pronto in tempo.
-    pub(crate) fn connect_service(&self, kind: Kind) -> Result<Option<Channel>, Problem> {
-        let driver = match kind {
-            Kind::Network => &NETWORK,
-            Kind::Audio => &AUDIO,
+    /// Canali verso i driver dei dispositivi di questo tipo. Il primo si attende, se `can_wait`; degli
+    /// altri contano solo quelli già pronti.
+    pub(crate) fn connect_service(
+        &self,
+        kind: Kind,
+        can_wait: bool,
+    ) -> Result<Vec<Channel>, Problem> {
+        let (driver, count) = match kind {
+            // Il servizio di rete usa una sola scheda.
+            Kind::Network => (&NETWORK, 1),
+            Kind::Audio => (&AUDIO, MAX_HANDLES as u8),
         };
-        self.connect(driver, SERVICE_TIMEOUT)
+        let mut channels = Vec::new();
+        for skipped in 0..count {
+            let timeout = if can_wait && skipped == 0 {
+                SERVICE_TIMEOUT
+            } else {
+                Duration::ZERO
+            };
+            match self.connect(driver, skipped, timeout)? {
+                Some(channel) => channels.push(channel),
+                None => break,
+            }
+        }
+        Ok(channels)
     }
 
     fn connect(
         &self,
         driver: &Manifest<'_>,
+        skipped: u8,
         timeout: Duration,
     ) -> Result<Option<Channel>, Problem> {
         let end = nova_rt::now() + timeout;
-        while nova_rt::now() < end {
-            self.manager.send(CONNECT, driver.name.as_bytes(), None)?;
+        let mut request = [skipped; 1 + MAX_NAME];
+        let length = 1 + driver.name.len();
+        request[1..length].copy_from_slice(driver.name.as_bytes());
+        loop {
+            self.manager.send(CONNECT, &request[..length], None)?;
             let received = loop {
                 let mut data = [0; 8 + MAX_NAME];
                 let received = self.manager.receive(&mut data)?;
@@ -126,11 +149,11 @@ impl Devices {
             };
             match (received.kind, received.handles) {
                 (CONNECTED, [Some(channel), ..]) => return Ok(Some(Channel(channel))),
+                (UNAVAILABLE, _) if nova_rt::now() >= end => return Ok(None),
                 (UNAVAILABLE, _) => nova_rt::sleep(RETRY)?,
                 _ => return Err(Problem::Reply),
             }
         }
-        Ok(None)
     }
 
     pub(crate) fn check(&self) -> Result<(), Problem> {
