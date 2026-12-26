@@ -1,0 +1,19 @@
+[package]
+name = "nova-rt"
+description = "Libreria di base dei programmi di NOVA OS: chiamate al kernel e gestione dei panic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nova-abi = { path = "../../kernel/nova-abi" }
+
+[lints]
+workspace = true

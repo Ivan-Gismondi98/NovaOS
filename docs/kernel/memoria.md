@@ -18,7 +18,7 @@ All'avvio il kernel sostituisce le tabelle di pagina del loader con le proprie, 
 
 | Area | Permessi |
 |---|---|
-| Metà inferiore | Vuota, destinata ai processi |
+| Metà inferiore | Vuota nel kernel; ogni processo ha la propria, vedere [Processi](processi.md) |
 | Mappa diretta: memoria libera e del loader | Lettura e scrittura |
 | Mappa diretta: kernel, moduli, tabelle del firmware | Sola lettura |
 | Mappa diretta: framebuffer | Lettura e scrittura, con scritture raggruppate |

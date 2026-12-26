@@ -7,8 +7,11 @@
 //! - **area dinamica**, 512 GiB: heap, stack e altre pagine assegnate dal kernel;
 //! - **kernel**, negli ultimi 2 GiB: ogni segmento con i propri permessi.
 //!
-//! La metà inferiore resta vuota: è destinata ai processi.
+//! La metà inferiore è vuota nel kernel. Ogni processo ha la propria, vedere [`UserSpace`], e
+//! condivide quella superiore senza potervi accedere.
 
+use core::ops::Range;
+use core::sync::atomic::{AtomicU64, Ordering};
 use core::{ptr, slice};
 
 use nova_boot_protocol::{BootInfo, PhysRange, RegionKind};
@@ -31,6 +34,7 @@ struct Memory {
     direct_map: u64,
 }
 
+static KERNEL_ROOT: AtomicU64 = AtomicU64::new(0);
 static MEMORY: Lock<Option<Memory>> = Lock::new(None);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +84,7 @@ pub(crate) fn init(info: &BootInfo<'_>) {
     // mappa diretta. Segmenti ed eccezioni stanno nell'immagine del kernel. È attivo un solo
     // processore.
     unsafe { space.activate() };
+    KERNEL_ROOT.store(space.root(), Ordering::Relaxed);
 
     // Le tabelle del loader non sono più in uso e i suoi dati sono già stati copiati.
     let reclaimed = add_regions(info, &mut frames, RegionKind::LoaderReclaimable);
@@ -226,7 +231,7 @@ fn map_missing(
     info: &BootInfo<'_>,
     space: &mut AddressSpace,
     frames: &mut FrameAllocator<'_>,
-    range: core::ops::Range<u64>,
+    range: Range<u64>,
     access: Access,
 ) -> Result<(), MapError> {
     for physical in range.step_by(PAGE_SIZE as usize) {
@@ -344,6 +349,219 @@ impl Memory {
             panic!("pagina fisica {frame:#x} non restituita: {error:?}");
         }
     }
+}
+
+/// Memoria di un processo: spazio di indirizzamento, pagine e limite.
+pub(crate) struct UserSpace {
+    /// Assente solo durante l'eliminazione.
+    space: Option<AddressSpace>,
+    /// Area in cui il processo può aggiungere memoria.
+    ranges: RangeAllocator,
+    area: Range<u64>,
+    pages: usize,
+    limit: usize,
+}
+
+/// Fine degli indirizzi utilizzabili dai programmi. L'ultima pagina resta libera: alcuni processori
+/// gestiscono male un'istruzione che termina esattamente al confine.
+const USER_END: u64 = 0x7fff_ffff_f000;
+
+impl UserSpace {
+    /// `limit` è il numero massimo di pagine, comprese le tabelle. `area` è riservata a
+    /// [`Self::add`].
+    pub(crate) fn new(area: Range<u64>, limit: usize) -> Result<Self, MemoryError> {
+        assert!(area.end <= USER_END, "area oltre la memoria utente");
+        let mut pages = 0;
+        let space = with(|memory| {
+            // SAFETY: l'allocatore fornisce pagine libere, scrivibili dalla mappa diretta. Lo
+            // spazio del kernel non viene mai eliminato.
+            unsafe {
+                AddressSpace::for_process(&memory.space, &mut || {
+                    memory.frames.allocate().inspect(|_| pages += 1)
+                })
+            }
+        })?;
+        Ok(Self {
+            space: Some(space),
+            ranges: RangeAllocator::new(area.start, area.end),
+            area,
+            pages,
+            limit,
+        })
+    }
+
+    pub(crate) fn root(&self) -> u64 {
+        self.space.as_ref().map_or(0, AddressSpace::root)
+    }
+
+    /// Mappa pagine azzerate all'indirizzo indicato.
+    pub(crate) fn map(
+        &mut self,
+        start: u64,
+        length: u64,
+        access: Access,
+    ) -> Result<(), MemoryError> {
+        let end = start.checked_add(length);
+        if !end.is_some_and(|end| end <= USER_END) || !length.is_multiple_of(PAGE_SIZE) {
+            return Err(MemoryError::Map(MapError::Address));
+        }
+        let access = Access {
+            user: true,
+            ..access
+        };
+        for offset in (0..length).step_by(PAGE_SIZE as usize) {
+            let result = self.map_page(start + offset, access);
+            if result.is_err() {
+                self.unmap(start, offset);
+                return result;
+            }
+        }
+        Ok(())
+    }
+
+    fn map_page(&mut self, address: u64, access: Access) -> Result<(), MemoryError> {
+        let (Some(space), pages, limit) = (&mut self.space, &mut self.pages, self.limit) else {
+            return Err(MemoryError::OutOfFrames);
+        };
+        with(|memory| {
+            let mut allocate = || {
+                if *pages >= limit {
+                    return None;
+                }
+                memory.frames.allocate().inspect(|_| *pages += 1)
+            };
+            let frame = allocate().ok_or(MemoryError::OutOfFrames)?;
+            // SAFETY: la pagina è appena stata assegnata e la mappa diretta la rende scrivibile.
+            unsafe {
+                ptr::write_bytes(
+                    (memory.direct_map + frame) as *mut u8,
+                    0,
+                    PAGE_SIZE as usize,
+                );
+            }
+            // SAFETY: la pagina non ha altri riferimenti; l'indirizzo è nella metà inferiore.
+            let result = unsafe { space.map(address, frame, PAGE_SIZE, access, &mut allocate) };
+            if let Err(error) = result {
+                memory.release(frame);
+                *pages -= 1;
+                return Err(error.into());
+            }
+            Ok(())
+        })
+    }
+
+    /// Rimuove pagine sicuramente mappate con [`Self::map`].
+    fn unmap(&mut self, start: u64, length: u64) {
+        let Some(space) = &mut self.space else {
+            return;
+        };
+        with(|memory| {
+            for address in (start..start + length).step_by(PAGE_SIZE as usize) {
+                // SAFETY: il processo ha un solo thread, che sta eseguendo questa funzione o non è
+                // ancora partito: nessun altro processore ha traduzioni di questo spazio.
+                match unsafe { space.unmap(address) } {
+                    Ok(frame) => memory.release(frame),
+                    Err(error) => panic!("pagina utente {address:#x} non rimossa: {error:?}"),
+                }
+            }
+        });
+        self.pages -= (length / PAGE_SIZE) as usize;
+    }
+
+    /// Aggiunge memoria leggibile e scrivibile, a un indirizzo scelto dal kernel.
+    pub(crate) fn add(&mut self, length: u64) -> Result<u64, MemoryError> {
+        let start = self.ranges.allocate(length)?;
+        if let Err(error) = self.map(start, length, Access::READ_WRITE) {
+            self.ranges.free(start, length)?;
+            return Err(error);
+        }
+        Ok(start)
+    }
+
+    /// Restituisce memoria ottenuta con [`Self::add`], anche solo in parte.
+    pub(crate) fn remove(&mut self, start: u64, length: u64) -> Result<(), MemoryError> {
+        let invalid = MemoryError::Range(RangeError::Invalid);
+        let end = start.checked_add(length).ok_or(invalid)?;
+        if length == 0
+            || !(start | length).is_multiple_of(PAGE_SIZE)
+            || start < self.area.start
+            || end > self.area.end
+        {
+            return Err(invalid);
+        }
+        // Prima di cambiare qualcosa: dopo, le due operazioni devono riuscire entrambe.
+        let mut pages = (start..end).step_by(PAGE_SIZE as usize);
+        if !pages.all(|page| self.translate(page).is_some()) {
+            return Err(MemoryError::Map(MapError::NotMapped));
+        }
+        self.ranges.free(start, length)?;
+        self.unmap(start, length);
+        Ok(())
+    }
+
+    fn translate(&self, address: u64) -> Option<(u64, Access)> {
+        self.space
+            .as_ref()?
+            .translate(address)
+            .filter(|(_, access)| address < USER_END && access.user)
+    }
+
+    /// Copia nel kernel memoria del processo, solo se tutta leggibile dal processo.
+    pub(crate) fn read(&self, start: u64, target: &mut [u8]) -> Result<(), MemoryError> {
+        let mut done = 0;
+        while done < target.len() {
+            let (source, available) = self.page_part(start, done)?;
+            let count = available.min(target.len() - done);
+            // SAFETY: `page_part` indica RAM del processo, visibile dalla mappa diretta. L'unico
+            // thread del processo è fermo in questa chiamata, quindi nessuno la modifica.
+            unsafe { ptr::copy_nonoverlapping(source, target[done..].as_mut_ptr(), count) };
+            done += count;
+        }
+        Ok(())
+    }
+
+    /// Scrive il contenuto iniziale di un programma, anche in pagine per lui di sola lettura. Va
+    /// usata solo prima che parta.
+    pub(crate) fn write(&mut self, start: u64, source: &[u8]) -> Result<(), MemoryError> {
+        let mut done = 0;
+        while done < source.len() {
+            let (target, available) = self.page_part(start, done)?;
+            let count = available.min(source.len() - done);
+            // SAFETY: come in `read`; il riferimento esclusivo impedisce altri accessi.
+            unsafe { ptr::copy_nonoverlapping(source[done..].as_ptr(), target, count) };
+            done += count;
+        }
+        Ok(())
+    }
+
+    /// Puntatore del kernel al byte `start + offset` del processo e byte rimasti nella sua pagina.
+    fn page_part(&self, start: u64, offset: usize) -> Result<(*mut u8, usize), MemoryError> {
+        let missing = MemoryError::Map(MapError::NotMapped);
+        let address = start.checked_add(offset as u64).ok_or(missing)?;
+        let (physical, _) = self.translate(address).ok_or(missing)?;
+        let direct_map = with(|memory| memory.direct_map);
+        Ok((
+            (direct_map + physical) as *mut u8,
+            (PAGE_SIZE - address % PAGE_SIZE) as usize,
+        ))
+    }
+}
+
+impl Drop for UserSpace {
+    fn drop(&mut self) {
+        if let Some(space) = self.space.take() {
+            // SAFETY: il programma è terminato e il suo thread è tornato allo spazio del kernel,
+            // come ogni processore che lo aveva eseguito. Le pagine appartengono solo a questo
+            // spazio.
+            with(|memory| unsafe { space.destroy(&mut |frame| memory.release(frame)) });
+        }
+    }
+}
+
+/// Radice delle tabelle di pagina del kernel. Si legge durante il cambio di thread, dove il blocco
+/// della memoria non si può prendere.
+pub(crate) fn kernel_root() -> u64 {
+    KERNEL_ROOT.load(Ordering::Relaxed)
 }
 
 /// Mappa memoria nuova per lo heap, in un intervallo che gli è già riservato.

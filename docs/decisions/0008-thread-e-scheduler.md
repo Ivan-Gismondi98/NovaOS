@@ -18,7 +18,7 @@ La specifica decide uno scheduler ibrido con cinque classi, ma non l'algoritmo. 
 | Interactive, Background, Idle | Tempo diviso in proporzione ai pesi 64, 8 e 1 | Nessun thread resta escluso, nemmeno in Idle |
 | Turno | 4 ms | Compromesso iniziale, da rivedere con le misure |
 | Thread pronti | Un solo elenco per tutti i processori | Bilanciamento automatico e regole più semplici da verificare |
-| Regole separate dal kernel | `nova-sched`, senza `unsafe` né accesso all'orologio | A parità di eventi la scelta è la stessa: si prova su Linux |
+| Regole separate dal kernel | `nova-scheduler`, senza `unsafe` né accesso all'orologio | A parità di eventi la scelta è la stessa: si prova su Linux |
 | Attese | `park` e `unpark`; sopra, semafori e mutex in ordine di arrivo | Un risveglio anticipato non va perso |
 | Numero massimo | 256 thread, con stack da 64 KiB | Tabelle fisse, leggibili durante un interrupt |
 
@@ -39,4 +39,4 @@ La descrizione è in [Thread](../kernel/thread.md).
 
 ## Verifica
 
-I test di `nova-sched` simulano migliaia di turni. Lo scenario `thread` misura la suddivisione reale del tempo in QEMU.
+I test di `nova-scheduler` simulano migliaia di turni. Lo scenario `thread` misura la suddivisione reale del tempo in QEMU.

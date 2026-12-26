@@ -11,7 +11,7 @@ use core::time::Duration;
 
 use nova_acpi::PowerTimer;
 use nova_hal::{Interrupt, Lock, MAX_PROCESSORS, PAGE_SIZE, ReferenceCounter};
-use nova_sched::ThreadId;
+use nova_scheduler::ThreadId;
 use nova_time::{Clock, Full, TimerId, TimerQueue};
 
 use crate::acpi::AcpiTables;

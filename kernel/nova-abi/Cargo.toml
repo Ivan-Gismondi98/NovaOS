@@ -1,6 +1,6 @@
 [package]
-name = "nova-sched"
-description = "Regole dello scheduler per il kernel di NOVA OS"
+name = "nova-abi"
+description = "Numeri ed errori delle chiamate al kernel di NOVA OS"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

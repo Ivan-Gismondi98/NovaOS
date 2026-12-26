@@ -22,7 +22,7 @@ pronto ⇄ in esecuzione → terminato
 
 | Parte | Dove | Compito |
 |---|---|---|
-| `Scheduler` | `kernel/nova-sched` | Sceglie thread, processore e durata |
+| `Scheduler` | `kernel/nova-scheduler` | Sceglie thread, processore e durata |
 | `Context`, `switch_context` | `kernel/nova-hal` | Salva e riprende i registri |
 | `threads` | `kernel/nova-kernel` | `spawn`, `join`, `park`, `unpark`, `yield_now` |
 | `sync` | `kernel/nova-kernel` | `Semaphore` e `Mutex` |
@@ -47,7 +47,6 @@ Controprove: senza interruzione a fine turno o ignorando i risvegli anticipati, 
 
 ## Limiti attuali
 
-- Nessun processo e nessun codice utente.
 - Nessuna eredità della priorità nei mutex.
 - I registri in virgola mobile non vengono salvati: il kernel non li usa.
 - Un errore in un thread del kernel ferma tutto il sistema.

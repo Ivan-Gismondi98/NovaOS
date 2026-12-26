@@ -11,6 +11,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
 use super::segments::{CODE_SELECTOR, FaultStack, TablePointer};
+use super::user::{self, SYSTEM_CALL};
 use super::{interrupts, processors};
 use crate::Fault;
 
@@ -88,6 +89,12 @@ struct Frame {
     ss: u64,
 }
 
+impl Frame {
+    fn is_user(&self) -> bool {
+        self.cs & 3 == 3
+    }
+}
+
 /// Eccezione da segnalare. Il testo comprende il motivo e i registri.
 pub struct Exception {
     vector: u8,
@@ -100,6 +107,19 @@ impl Exception {
     #[must_use]
     pub fn is_breakpoint(&self) -> bool {
         self.vector == BREAKPOINT
+    }
+
+    /// Indica se l'errore viene da un programma e non dal kernel. Gli errori hardware e i doppi
+    /// errori restano del kernel in ogni caso.
+    #[must_use]
+    pub fn is_from_user(&self) -> bool {
+        self.frame.is_user() && !matches!(self.vector, NON_MASKABLE | DOUBLE_FAULT | MACHINE_CHECK)
+    }
+
+    /// Nome dell'eccezione, senza i registri.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        NAMES[usize::from(self.vector) % VECTORS]
     }
 
     /// Indirizzo dell'istruzione interrotta.
@@ -176,14 +196,19 @@ impl Gate {
     const EMPTY: Self = Self([0; 2]);
 
     fn new(handler: u64, stack: Option<FaultStack>) -> Self {
-        /// Presente, riservata al kernel, con gli interrupt disabilitati durante la gestione.
+        Self::with_privilege(handler, stack, 0)
+    }
+
+    /// `privilege` indica chi può usare la voce con un'istruzione: 0 solo il kernel, 3 chiunque.
+    fn with_privilege(handler: u64, stack: Option<FaultStack>, privilege: u64) -> Self {
+        /// Presente, con gli interrupt disabilitati durante la gestione.
         const INTERRUPT_GATE: u64 = 0x8e;
         let stack = stack.map_or(0, |stack| stack as u64);
         Self([
             handler & 0xffff
                 | u64::from(CODE_SELECTOR) << 16
                 | stack << 32
-                | INTERRUPT_GATE << 40
+                | (INTERRUPT_GATE | privilege << 5) << 40
                 | (handler >> 16 & 0xffff) << 48,
             handler >> 32,
         ])
@@ -220,6 +245,10 @@ pub(super) unsafe fn load(on_exception: fn(&Exception)) {
     for (vector, stub) in INTERRUPT_STUBS {
         gates[usize::from(vector)] = Gate::new(stub as usize as u64, None);
     }
+
+    // L'unica voce che i programmi possono richiamare.
+    gates[usize::from(SYSTEM_CALL)] =
+        Gate::with_privilege(stub::<SYSTEM_CALL, 0> as *const () as usize as u64, None, 3);
 
     // SAFETY: per contratto nessun altro accede alla tabella. Le voci indicano codice del kernel, il
     // suo selettore e stack già registrati.
@@ -283,7 +312,10 @@ unsafe extern "C" fn save_and_dispatch() {
         "push r14",
         "push r15",
         "mov rdi, rsp",
-        "cld",
+        // Il codice interrotto può aver cambiato i flag, per esempio quello che sospende la
+        // protezione delle pagine utente: si riparte da valori noti, a interrupt disabilitati.
+        "push 2",
+        "popfq",
         "call {dispatch}",
         "pop r15",
         "pop r14",
@@ -310,11 +342,21 @@ unsafe extern "C" fn save_and_dispatch() {
 /// # Safety
 ///
 /// `frame` deve indicare i registri salvati da [`save_and_dispatch`].
-unsafe extern "C" fn dispatch(frame: *const Frame) {
+unsafe extern "C" fn dispatch(frame: *mut Frame) {
     // SAFETY: garantito da chi chiama.
     let vector = unsafe { (*frame).vector } as u8;
+    if vector == SYSTEM_CALL {
+        // SAFETY: garantito da chi chiama; il riferimento non sopravvive alla chiamata.
+        let frame = unsafe { &mut *frame };
+        frame.rax = user::system_call(frame.rax, [frame.rdi, frame.rsi, frame.rdx]);
+        return;
+    }
     if usize::from(vector) >= VECTORS {
         interrupts::dispatch(vector);
+        // SAFETY: garantito da chi chiama.
+        if unsafe { (*frame).is_user() } {
+            user::before_return();
+        }
         return;
     }
 

@@ -15,10 +15,12 @@ bench = false
 
 [dependencies]
 nova-boot-protocol = { path = "../../boot/nova-boot-protocol" }
+nova-abi = { path = "../nova-abi" }
 nova-acpi = { path = "../nova-acpi" }
+nova-elf = { path = "../nova-elf" }
 nova-hal = { path = "../nova-hal" }
 nova-memory = { path = "../nova-memory" }
-nova-sched = { path = "../nova-sched" }
+nova-scheduler = { path = "../nova-scheduler" }
 nova-time = { path = "../nova-time" }
 # Le funzioni facoltative servono solo al blocco integrato, che il kernel non usa.
 linked_list_allocator = { version = "=0.10.6", default-features = false }

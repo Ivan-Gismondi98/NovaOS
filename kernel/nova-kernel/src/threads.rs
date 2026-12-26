@@ -1,17 +1,19 @@
 //! Thread del kernel.
 //!
-//! Le regole di scelta stanno in `nova-sched`; qui si applicano: stack, cambio di contesto,
+//! Le regole di scelta stanno in `nova-scheduler`; qui si applicano: stack, cambio di contesto,
 //! risvegli e scadenza dei turni. Un thread può essere interrotto in ogni punto in cui gli
 //! interrupt sono abilitati, quindi mai mentre usa un [`Lock`].
 
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use core::mem;
+use core::ptr;
 
 use nova_hal::{Access, Context, Lock, MAX_PROCESSORS};
-use nova_sched::{Affinity, Class, Leave, SLICE, Scheduler, ThreadId};
+use nova_scheduler::{Affinity, Class, Leave, SLICE, Scheduler, ThreadId};
 
-use crate::memory::{MemoryError, Pages};
+use crate::memory::{self, MemoryError, Pages};
+use crate::process::Process;
 use crate::sync::Semaphore;
 use crate::time;
 
@@ -26,9 +28,20 @@ struct Threads {
     idle: [Context; MAX_PROCESSORS],
     /// Istante da cui il processore esegue il thread attuale.
     since: [u64; MAX_PROCESSORS],
+    /// Spazio di indirizzamento del programma in esecuzione in ogni thread, zero per il kernel.
+    spaces: [u64; MAX_THREADS],
+    /// Punto del kernel a cui torna ogni programma.
+    returns: [Context; MAX_THREADS],
+    programs: [*const Process; MAX_THREADS],
+    /// Spazio attivo su ogni processore, zero per quello del kernel.
+    active: [u64; MAX_PROCESSORS],
     /// Thread che recupera le risorse di quelli terminati.
     cleaner: Option<ThreadId>,
 }
+
+// SAFETY: i puntatori in `programs` si usano solo dal thread corrispondente, vedere
+// `with_current_program`.
+unsafe impl Send for Threads {}
 
 static THREADS: Lock<Threads> = Lock::new(Threads {
     scheduler: Scheduler::new(),
@@ -36,8 +49,38 @@ static THREADS: Lock<Threads> = Lock::new(Threads {
     stacks: [const { None }; MAX_THREADS],
     idle: [Context::EMPTY; MAX_PROCESSORS],
     since: [0; MAX_PROCESSORS],
+    spaces: [0; MAX_THREADS],
+    returns: [Context::EMPTY; MAX_THREADS],
+    programs: [ptr::null(); MAX_THREADS],
+    active: [0; MAX_PROCESSORS],
     cleaner: None,
 });
+
+impl Threads {
+    /// Passa allo spazio di indirizzamento del thread scelto. Un thread del kernel non usa mai lo
+    /// spazio di un processo, che potrebbe terminare.
+    fn activate_space(&mut self, processor: usize, thread: Option<ThreadId>) {
+        let space = thread.map_or(0, |id| self.spaces[id.slot()]);
+        if self.active[processor] != space {
+            self.active[processor] = space;
+            let root = if space == 0 {
+                memory::kernel_root()
+            } else {
+                space
+            };
+            // SAFETY: ogni spazio contiene la stessa metà superiore, con kernel e stack. Quello di
+            // un programma esiste finché il suo thread non esce da `run_program`.
+            unsafe { nova_hal::activate_space(root) };
+        }
+        if let Some(id) = thread
+            && space != 0
+        {
+            // SAFETY: gli interrupt sono disabilitati. Prima che il programma parta il valore non
+            // conta, poi è quello salvato da `run_user`.
+            unsafe { nova_hal::set_user_stack(&self.returns[id.slot()]) };
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SpawnError {
@@ -142,6 +185,7 @@ fn switch(leave: Leave) {
     if previous == next {
         drop(guard);
     } else {
+        threads.activate_space(processor, next);
         let mut context = |id: Option<ThreadId>| match id {
             Some(id) => &raw mut threads.contexts[id.slot()],
             None => &raw mut threads.idle[processor],
@@ -198,6 +242,66 @@ fn clean() {
         drop(threads);
         drop(stack);
     }
+}
+
+/// Esegue un programma nel thread corrente e ritorna quando [`leave_program`] lo chiude.
+///
+/// # Safety
+///
+/// `entry` e `stack` devono appartenere alla memoria utente di `process`.
+pub(crate) unsafe fn run_program(process: &Process, entry: u64, stack: u64, arguments: [u64; 2]) {
+    let _ = nova_hal::disable_interrupts();
+    let processor = nova_hal::processor_index();
+    let id = current();
+
+    let mut threads = THREADS.lock();
+    threads.spaces[id.slot()] = process.root();
+    threads.programs[id.slot()] = process;
+    threads.activate_space(processor, Some(id));
+    let saved = &raw mut threads.returns[id.slot()];
+    drop(threads);
+    // SAFETY: gli interrupt sono disabilitati e lo spazio è attivo. Il punto di ritorno sta in una
+    // tabella statica, nel posto di questo thread, e `switch` lo usa a ogni ripresa.
+    unsafe { nova_hal::run_user(saved, entry, stack, arguments) };
+
+    // Il programma può essere finito su un altro processore.
+    let mut threads = THREADS.lock();
+    threads.spaces[id.slot()] = 0;
+    threads.programs[id.slot()] = ptr::null();
+    threads.activate_space(nova_hal::processor_index(), Some(id));
+    drop(threads);
+    nova_hal::enable_interrupts();
+}
+
+/// Chiude il programma del thread corrente. Le funzioni in corso vengono abbandonate, quindi non
+/// devono possedere valori da eliminare.
+pub(crate) fn leave_program() -> ! {
+    let _ = nova_hal::disable_interrupts();
+    let id = current();
+    let threads = THREADS.lock();
+    assert!(
+        threads.spaces[id.slot()] != 0,
+        "nessun programma da chiudere"
+    );
+    let saved = &raw const threads.returns[id.slot()];
+    drop(threads);
+    // SAFETY: il programma è in corso, quindi il punto di ritorno è valido. Chi chiama rispetta la
+    // condizione sui valori.
+    unsafe { nova_hal::leave_user(saved) }
+}
+
+/// Esegue un'operazione sul processo del programma in corso nel thread corrente.
+///
+/// # Panics
+///
+/// Se il thread non sta eseguendo un programma.
+pub(crate) fn with_current_program<T>(operation: impl FnOnce(&Process) -> T) -> T {
+    let id = current();
+    let process = THREADS.lock().programs[id.slot()];
+    assert!(!process.is_null(), "nessun programma in corso");
+    // SAFETY: `run_program` tiene un riferimento al processo finché il programma è in corso, e solo
+    // questo thread può chiuderlo.
+    operation(unsafe { &*process })
 }
 
 /// Il thread in esecuzione su questo processore.

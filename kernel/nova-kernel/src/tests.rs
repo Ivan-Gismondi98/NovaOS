@@ -9,13 +9,19 @@ use core::time::Duration;
 
 use nova_boot_protocol::BootInfo;
 use nova_hal::{Access, Fault, Lock, Outcome, PAGE_SIZE};
-use nova_sched::{Affinity, Class};
+use nova_scheduler::{Affinity, Class};
 
 use crate::deferred::Work;
 use crate::memory::{self, Pages};
+use crate::process;
 use crate::sync::{Mutex, Semaphore};
 use crate::threads::{self, Handle};
 use crate::{boot_data, heap, panic, time};
+
+#[path = "../../../userland/nova-test-program/src/behavior.rs"]
+mod behavior;
+
+use behavior::Behavior;
 
 /// Contenuto del modulo che tools/nova-dev aggiunge all'immagine nella prova `dati`.
 const TEST_MODULE: &[u8] = b"modulo di prova di NOVA OS\n";
@@ -63,6 +69,8 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "tempo" => check_time(),
         "thread" => check_threads(),
         "processori" => check_processors(),
+        "processo" => check_processes(info),
+        "isolamento" => check_isolation(info),
         "liberata-altro" => read_page_freed_elsewhere(),
         _ => panic!("prova sconosciuta: {name}"),
     }
@@ -76,17 +84,21 @@ fn expect_exception(fault: Fault) {
 }
 
 fn check_module(info: &BootInfo<'_>) {
+    assert!(
+        module(info, "prova") == TEST_MODULE,
+        "contenuto del modulo diverso da quello atteso"
+    );
+}
+
+fn module<'a>(info: &BootInfo<'a>, name: &str) -> &'a [u8] {
     let mut modules = match info.modules() {
         Ok(modules) => modules,
         Err(error) => panic!("moduli non validi: {error:?}"),
     };
-    let Some(module) = modules.find(|module| module.name == "prova") else {
-        panic!("modulo di prova assente");
-    };
-    assert!(
-        boot_data::read(info, module.range) == TEST_MODULE,
-        "contenuto del modulo diverso da quello atteso"
-    );
+    match modules.find(|module| module.name == name) {
+        Some(module) => boot_data::read(info, module.range),
+        None => panic!("modulo assente: {name}"),
+    }
 }
 
 fn check_memory() {
@@ -612,4 +624,187 @@ impl Random {
     fn below(&mut self, limit: usize) -> usize {
         self.next() as usize % limit
     }
+}
+
+/// Pagine a disposizione di ogni processo di prova.
+const PROCESS_PAGES: usize = 256;
+
+fn start(program: &[u8], behavior: Behavior, argument: u64) -> process::Handle {
+    let arguments = [behavior as u64, argument];
+    match process::spawn(program, arguments, Class::Interactive, PROCESS_PAGES) {
+        Ok(handle) => handle,
+        Err(error) => panic!("processo non avviato: {error:?}"),
+    }
+}
+
+/// Attende che la memoria libera torni al valore indicato.
+fn expect_free_frames(expected: usize) {
+    for _ in 0..200 {
+        if memory::free_frames() == expected {
+            return;
+        }
+        sleep(5);
+    }
+    panic!(
+        "pagine libere: {}, attese {expected}",
+        memory::free_frames()
+    );
+}
+
+/// Memoria libera a riposo, dopo che le strutture riutilizzate hanno raggiunto la dimensione finale.
+fn settled_free_frames(program: &[u8]) -> usize {
+    let handles: Vec<_> = (0..20)
+        .map(|_| start(program, Behavior::Normal, 0))
+        .collect();
+    handles.into_iter().for_each(|handle| {
+        handle.wait();
+    });
+    sleep(200);
+    memory::free_frames()
+}
+
+fn check_processes(info: &BootInfo<'_>) {
+    let program = module(info, "programma");
+    assert!(
+        process::spawn(&program[..100], [0; 2], Class::Interactive, PROCESS_PAGES).is_err(),
+        "programma troncato accettato"
+    );
+    let free = settled_free_frames(program);
+
+    let mut ended = 0;
+    for round in 0..10 {
+        let codes: Vec<u32> = (0..20).map(|index| round * 100 + index).collect();
+        let handles: Vec<_> = codes
+            .iter()
+            .map(|code| start(program, Behavior::Normal, (*code).into()))
+            .collect();
+        for (handle, code) in handles.into_iter().zip(codes) {
+            assert!(
+                handle.wait() == process::Outcome::Exited(code),
+                "esito diverso da {code}"
+            );
+            ended += 1;
+        }
+    }
+    // Con poche pagine l'avvio fallisce a metà: anche quelle devono tornare.
+    for limit in 0..40 {
+        if let Ok(handle) = process::spawn(program, [0; 2], Class::Interactive, limit) {
+            handle.wait();
+        }
+    }
+    expect_free_frames(free);
+    println!("Processi provati: {ended}");
+
+    // Più programmi che processori, nessuno dei quali termina da solo.
+    let handles: Vec<_> = [Behavior::Spin, Behavior::CallForever, Behavior::Wait]
+        .into_iter()
+        .cycle()
+        .take(18)
+        .map(|behavior| start(program, behavior, 0))
+        .collect();
+    sleep(50);
+    for handle in handles {
+        handle.kill();
+        assert!(
+            handle.wait() == process::Outcome::Killed,
+            "processo non fermato"
+        );
+    }
+    // Fermato prima ancora di partire.
+    for _ in 0..20 {
+        let handle = start(program, Behavior::Spin, 0);
+        handle.kill();
+        assert!(
+            handle.wait() == process::Outcome::Killed,
+            "processo non fermato"
+        );
+    }
+    expect_free_frames(free);
+    println!("Fine forzata provata");
+}
+
+fn check_isolation(info: &BootInfo<'_>) {
+    let program = module(info, "programma");
+    let free = settled_free_frames(program);
+
+    static KERNEL_VALUE: AtomicUsize = AtomicUsize::new(0);
+    let kernel_code = check_isolation as *const () as u64;
+    let kernel_data = (&raw const KERNEL_VALUE).addr() as u64;
+    let direct_map = info.direct_map_offset();
+
+    for (behavior, argument) in [
+        (Behavior::Registers, 0),
+        (Behavior::BadArguments, kernel_code),
+        (Behavior::BadArguments, kernel_data & !(PAGE_SIZE - 1)),
+        (Behavior::BadArguments, direct_map),
+        (Behavior::MemoryLimit, 0),
+        (Behavior::ChangeFlags, 0),
+    ] {
+        let outcome = start(program, behavior, argument).wait();
+        assert!(
+            outcome == process::Outcome::Exited(0),
+            "{behavior:?} ({argument:#x}): {outcome:?}"
+        );
+    }
+    println!("Chiamate provate");
+
+    // Resta attivo durante tutte le altre prove, che non devono danneggiarlo.
+    let victim = start(program, Behavior::Wait, 0);
+    let private = loop {
+        if let Some((address, 0x5a)) = victim.first_mapped_byte() {
+            break address;
+        }
+        sleep(1);
+    };
+    for (behavior, argument, error) in [
+        (Behavior::ReadAddress, private, "#PF"),
+        (Behavior::WriteAddress, private, "#PF"),
+        (Behavior::ReadAddress, kernel_code, "#PF"),
+        (Behavior::ReadAddress, kernel_data, "#PF"),
+        (Behavior::ReadAddress, direct_map, "#PF"),
+        (Behavior::WriteAddress, direct_map, "#PF"),
+        (Behavior::ExecuteAddress, kernel_code, "#PF"),
+        (Behavior::ReadAddress, 0, "#PF"),
+        // I processori segnalano #GP; QEMU 8.2 senza KVM, per un suo errore, #PF.
+        (Behavior::ReadAddress, 1 << 47, "#"),
+        (Behavior::WriteCode, 0, "#PF"),
+        (Behavior::WriteConstant, 0, "#PF"),
+        (Behavior::ExecuteStack, 0, "#PF"),
+        (Behavior::ExecuteMapped, 0, "#PF"),
+        (Behavior::ReadUnmapped, 0, "#PF"),
+        (Behavior::OverflowStack, 0, "#PF"),
+        (Behavior::Halt, 0, "#GP"),
+        (Behavior::DisableInterrupts, 0, "#GP"),
+        (Behavior::ReadPort, 0, "#GP"),
+        (Behavior::ReadControlRegister, 0, "#GP"),
+        (Behavior::ReadModelRegister, 0, "#GP"),
+        (Behavior::FastCall, 0, "#UD"),
+        (Behavior::RaiseTimer, 0, "#GP"),
+        (Behavior::RaiseDoubleFault, 0, "#GP"),
+        (Behavior::Breakpoint, 0, "#GP"),
+        (Behavior::SingleStep, 0, "#DB"),
+        (Behavior::LeaveUserMemory, 0, "#"),
+        (Behavior::FloatingPoint, 0, "#NM"),
+        (Behavior::VectorRegisters, 0, "#UD"),
+    ] {
+        let outcome = start(program, behavior, argument).wait();
+        assert!(
+            matches!(outcome, process::Outcome::Failed(name) if name.contains(error)),
+            "{behavior:?} ({argument:#x}): {outcome:?}, atteso {error}"
+        );
+    }
+    let outcome = start(program, Behavior::Panic, 0).wait();
+    assert!(
+        outcome == process::Outcome::Exited(101),
+        "Panic: {outcome:?}"
+    );
+
+    assert!(
+        victim.first_mapped_byte() == Some((private, 0x5a)),
+        "memoria di un altro processo alterata"
+    );
+    victim.kill();
+    victim.wait();
+    expect_free_frames(free);
+    println!("Isolamento provato");
 }

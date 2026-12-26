@@ -5,16 +5,28 @@
 
 use core::arch::asm;
 use core::cell::UnsafeCell;
+use core::ptr;
+use core::sync::atomic::{AtomicPtr, Ordering};
 
-use super::processors::{self, LocalData};
+use crate::MAX_PROCESSORS;
 
 pub(super) const CODE_SELECTOR: u16 = 0x08;
 const DATA_SELECTOR: u16 = 0x10;
-const TSS_SELECTOR: u16 = 0x18;
+/// Segmenti del codice utente, con il livello di privilegio 3 nei due bit bassi.
+pub(super) const USER_DATA_SELECTOR: u16 = 0x18 | 3;
+pub(super) const USER_CODE_SELECTOR: u16 = 0x20 | 3;
+/// Non descrive memoria: il suo limite è il numero del processore.
+pub(super) const INDEX_SELECTOR: u16 = 0x28;
+const TSS_SELECTOR: u16 = 0x30;
 
 /// Codice a 64 bit e dati, entrambi per il solo kernel.
 const CODE_DESCRIPTOR: u64 = 0x00af_9a00_0000_ffff;
 const DATA_DESCRIPTOR: u64 = 0x00cf_9200_0000_ffff;
+const USER_DATA_DESCRIPTOR: u64 = 0x00cf_f200_0000_ffff;
+const USER_CODE_DESCRIPTOR: u64 = 0x00af_fa00_0000_ffff;
+/// Dati in sola lettura per il solo kernel, limite in byte.
+const INDEX_DESCRIPTOR: u64 = 0x0040_9000_0000_0000;
+const DESCRIPTORS: usize = 8;
 
 /// Stack separato, numerato come nelle voci delle eccezioni. Serve quando quello in uso potrebbe
 /// non essere valido.
@@ -46,11 +58,10 @@ struct TaskState {
 const TSS_LIMIT: u16 = 103;
 const _: () = assert!(size_of::<TaskState>() == TSS_LIMIT as usize + 1);
 
-/// Memoria richiesta da ogni processore: segmenti, stack separati e dati propri. Un contenuto nullo
+/// Memoria richiesta da ogni processore: segmenti e stack separati. Un contenuto nullo
 /// è valido.
 pub struct ProcessorTables {
-    local: LocalData,
-    descriptors: [u64; 5],
+    descriptors: [u64; DESCRIPTORS],
     task: TaskState,
     stacks: [Stack; STACK_COUNT],
 }
@@ -61,8 +72,7 @@ struct FirstTables(UnsafeCell<ProcessorTables>);
 unsafe impl Sync for FirstTables {}
 
 static FIRST: FirstTables = FirstTables(UnsafeCell::new(ProcessorTables {
-    local: LocalData { index: 0 },
-    descriptors: [0; 5],
+    descriptors: [0; DESCRIPTORS],
     task: TaskState {
         reserved0: 0,
         privilege_stacks: [0; 3],
@@ -109,10 +119,19 @@ pub(super) unsafe fn load(tables: *mut ProcessorTables, index: usize) {
         }
         (*tables).task.io_map = TSS_LIMIT + 1;
         let [task_low, task_high] = task_descriptor((&raw const (*tables).task).addr() as u64);
-        (*tables).descriptors = [0, CODE_DESCRIPTOR, DATA_DESCRIPTOR, task_low, task_high];
+        (*tables).descriptors = [
+            0,
+            CODE_DESCRIPTOR,
+            DATA_DESCRIPTOR,
+            USER_DATA_DESCRIPTOR,
+            USER_CODE_DESCRIPTOR,
+            INDEX_DESCRIPTOR | index as u64,
+            task_low,
+            task_high,
+        ];
 
         let pointer = TablePointer {
-            limit: 5 * 8 - 1,
+            limit: (size_of::<[u64; DESCRIPTORS]>() - 1) as u16,
             base: (&raw const (*tables).descriptors).addr() as u64,
         };
         asm!(
@@ -136,10 +155,27 @@ pub(super) unsafe fn load(tables: *mut ProcessorTables, index: usize) {
             zero = in(reg) 0_u16,
             task = in(reg) TSS_SELECTOR,
         );
-        // Dopo i segmenti, perché caricare GS ne azzera la base.
-        (*tables).local.index = index as u64;
-        processors::set_local_data(&raw const (*tables).local);
+        TASKS[index].store(&raw mut (*tables).task, Ordering::Release);
     }
+}
+
+/// Struttura TSS di ogni processore, per aggiornare lo stack usato dagli interrupt che arrivano dal
+/// codice utente.
+static TASKS: [AtomicPtr<TaskState>; MAX_PROCESSORS] =
+    [const { AtomicPtr::new(ptr::null_mut()) }; MAX_PROCESSORS];
+
+/// Stabilisce lo stack su cui il processore corrente passa quando interrompe codice utente.
+///
+/// # Safety
+///
+/// Gli interrupt devono essere disabilitati. Lo stack sotto `top` deve essere libero e restare
+/// valido finché questo processore può eseguire codice utente.
+pub(super) unsafe fn set_interrupt_stack(top: u64) {
+    let task = TASKS[super::processor_index()].load(Ordering::Acquire);
+    assert!(!task.is_null(), "processore non ancora preparato");
+    // SAFETY: `load` vi ha scritto la struttura di questo processore, valida per sempre; con gli
+    // interrupt disabilitati nessun altro la usa.
+    unsafe { (&raw mut (*task).privilege_stacks[0]).write_unaligned(top) };
 }
 
 /// Descrittore di 16 byte della struttura TSS.
