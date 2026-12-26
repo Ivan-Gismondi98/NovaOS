@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = [
+    "applications/nova-app-manifest",
+    "applications/nova-package",
     "audio/nova-audio-client",
     "audio/nova-audio-core",
     "audio/nova-audio-protocol",
@@ -117,6 +119,9 @@ todo = "warn"
 opt-level = 3
 
 [profile.dev.package.blake2]
+opt-level = 3
+
+[profile.dev.package.curve25519-dalek]
 opt-level = 3
 
 [profile.dev.package.chacha20]

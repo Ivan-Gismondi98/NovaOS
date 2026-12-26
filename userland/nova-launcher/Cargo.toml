@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+nova-app-manifest = { path = "../../applications/nova-app-manifest" }
 nova-permissions = { path = "../../services/nova-permissions" }
 
 [target.'cfg(target_os = "nova")'.dependencies]

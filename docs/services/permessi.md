@@ -31,11 +31,15 @@ Un'applicazione ha 8 MiB di memoria e, insieme ai programmi che avvia, al massim
 Una cartella con il nome dell'applicazione, che contiene `programma` e `applicazione.txt`:
 
 ```text
+identificativo = editor
+nome = Editor di testo
+versione = 1.0.0
+editore = Esempio
 permesso = documenti: Aprire i tuoi file
 permesso = rete: Controllare gli aggiornamenti
 ```
 
-Il motivo è obbligatorio, perché l'utente lo leggerà. Il manifesto non può indicare il profilo e non concede nulla.
+Le altre chiavi sono in [Pacchetti](../apps/pacchetti.md#manifesto). L'identificativo coincide con il nome della cartella. Il motivo è obbligatorio, perché l'utente lo leggerà. Il manifesto non può indicare il profilo e non concede nulla.
 
 L'applicazione vede `/dati`, una cartella soltanto sua per ogni utente, e `/documenti` se concessi, anche in sola lettura.
 
