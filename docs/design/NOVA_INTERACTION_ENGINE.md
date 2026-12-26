@@ -1,6 +1,6 @@
 # NOVA Interaction Engine
 
-Progetto del sistema di interazione. I requisiti stanno nella [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md); qui si descrive come realizzarli. **Stato: tappa I1 completata con la libreria [`nova-interaction`](../../graphics/nova-interaction/src/lib.rs), provata sul computer di sviluppo. Nulla gira ancora su NOVA OS.**
+Progetto del sistema di interazione. I requisiti stanno nella [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md); qui si descrive come realizzarli. **Stato: tappe I1 e I2 completate, con la libreria [`nova-interaction`](../../graphics/nova-interaction/src/lib.rs) e il [prototipo](prototipo/README.md) su Linux. Nulla gira ancora su NOVA OS.**
 
 ## 1. Percorso di un evento
 
@@ -130,6 +130,15 @@ Le associazioni per applicazioni assenti restano inattive e vengono segnalate.
 | **I6** Dispositivi fisici | Touchpad e touchscreen reali | Prove per modello | Hardware e autorizzazione |
 
 I2 mostra regole reali in un prototipo: le preferenze valgono per la prova in corso e non equivalgono a un servizio di NOVA OS.
+
+Nel prototipo:
+
+- funzionano selezione, apertura delle cartelle, anteprima, menu contestuale, selezione multipla, menu Applicazioni, Controlli rapidi, ricerca, chiusura della finestra ed Edit Mode. Le altre operazioni vengono riconosciute e dichiarate assenti;
+- l'indicatore compare dopo 250 ms e solo se una pressione prolungata ha un effetto. Il testo indica che cosa accadrebbe rilasciando;
+- in Edit Mode si modificano dock, dock laterale e Controlli rapidi: posizione, larghezza, opacità, arrotondamento, colore e visibilità dei dock. L'opacità non scende sotto quella del tema, perché oltre quel limite il contrasto non è verificato;
+- da tastiera Invio apre l'elemento con il focus. Con un componente selezionato in Edit Mode, conferma la disposizione.
+
+Restano per le tappe successive: scelta delle associazioni una per una, schede dei gesti, importazione dei profili dalla finestra, widget, più schermi, annunci di Edit Mode allo screen reader e salvataggio.
 
 ## 10. Prestazioni
 

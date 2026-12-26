@@ -8,8 +8,8 @@ use nova_theme::{QuickTile, ResolvedTheme, TextStyle, base};
 use crate::node::{Direction, Kind};
 use crate::text::{fit, wrap};
 use crate::{
-    Align, Availability, Layer, Length, Modality, Node, Point, Rect, Surface, TextMeasurer,
-    TextRole, WidgetId,
+    Align, Availability, Layer, LayerStyle, Length, Modality, Node, Point, Rect, Surface,
+    TextMeasurer, TextRole, WidgetId,
 };
 
 pub(crate) const ICON: f32 = 16.0;
@@ -59,6 +59,16 @@ pub(crate) struct PlacedLayer {
     pub(crate) rect: Rect,
     pub(crate) modality: Modality,
     pub(crate) active: bool,
+    pub(crate) style: LayerStyle,
+}
+
+/// Livello e componente sotto a un punto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hit {
+    pub layer: WidgetId,
+    pub widget: Option<WidgetId>,
+    /// Il componente segue il puntatore mentre è premuto, come un cursore.
+    pub drags: bool,
 }
 
 /// Difetto di una schermata, da correggere prima di mostrarla.
@@ -87,7 +97,13 @@ impl Frame {
         let mut elements = Vec::new();
         let mut placed = Vec::new();
         for (index, layer) in layers.into_iter().enumerate() {
-            let mut rect = layer.rect;
+            let covered = layer.cover.and_then(|(target, margin)| {
+                let target = placed
+                    .iter()
+                    .find(|other: &&PlacedLayer| other.id == target)?;
+                Some(target.rect.inset(-margin))
+            });
+            let mut rect = covered.unwrap_or(layer.rect);
             if rect.height <= 0.0 {
                 rect.height = metrics.height(&layer.root, rect.width);
             }
@@ -98,6 +114,7 @@ impl Frame {
                 rect,
                 modality: layer.modality,
                 active: layer.active,
+                style: layer.style,
             });
         }
         Self {
@@ -153,12 +170,36 @@ impl Frame {
             .rposition(|layer| layer.modality != Modality::None)
     }
 
+    /// Il livello riceve l'input: non ce ne sono di modali, oppure è fra quelli.
+    pub(crate) fn is_reachable(&self, layer: usize) -> bool {
+        self.modal().is_none_or(|modal| {
+            layer == modal
+                || (self.layers[modal].modality == Modality::Edit
+                    && self.layers[layer].modality == Modality::Edit)
+        })
+    }
+
+    /// Che cosa si trova in un punto. `None` se è lo sfondo o se un livello modale lo blocca.
+    pub fn hit_test(&self, point: Point) -> Option<Hit> {
+        let layer = self.layer_at(point)?;
+        let element = self.hit(point);
+        self.is_reachable(layer).then(|| Hit {
+            layer: self.layers[layer].id,
+            widget: element.and_then(|element| element.id),
+            drags: element.is_some_and(|element| matches!(element.kind, Kind::Slider { .. })),
+        })
+    }
+
+    /// Un livello modale trattiene l'input.
+    pub fn is_modal(&self) -> bool {
+        self.modal().is_some()
+    }
+
     /// Componenti raggiungibili con la tastiera, nell'ordine di lettura.
     pub(crate) fn focusable(&self) -> impl Iterator<Item = &Element> {
-        let modal = self.modal();
         self.elements
             .iter()
-            .filter(move |e| e.is_focusable() && modal.is_none_or(|layer| e.layer == layer))
+            .filter(|element| element.is_focusable() && self.is_reachable(element.layer))
     }
 
     pub(crate) fn layer_at(&self, point: Point) -> Option<usize> {
@@ -171,7 +212,7 @@ impl Frame {
     /// dove sono vuoti.
     pub(crate) fn hit(&self, point: Point) -> Option<&Element> {
         let layer = self.layer_at(point)?;
-        if self.modal().is_some_and(|modal| modal != layer) {
+        if !self.is_reachable(layer) {
             return None;
         }
         self.elements
@@ -324,7 +365,8 @@ impl Metrics<'_> {
             }
             Kind::DockItem { .. } => base::SIZE_DOCK_ICON,
             Kind::Separator => 1.0,
-            Kind::Switch { .. }
+            Kind::Grip { .. }
+            | Kind::Switch { .. }
             | Kind::Tile { .. }
             | Kind::Slider { .. }
             | Kind::Field { .. }
@@ -417,6 +459,7 @@ impl Metrics<'_> {
                 grid_text_top(self.theme, *size) + lines as f32 * caption + base::SPACE_1
             }
             Kind::DockItem { .. } => base::SIZE_DOCK_ICON,
+            Kind::Grip { .. } => base::SIZE_HIT_MIN,
             Kind::Separator => 1.0,
         }
     }
@@ -555,6 +598,7 @@ impl Metrics<'_> {
             | Kind::Container(_)
             | Kind::Icon { .. }
             | Kind::DockItem { .. }
+            | Kind::Grip { .. }
             | Kind::Separator => Vec::new(),
             Kind::Button { label, icon: i, .. } => {
                 let icon = i.map_or(0.0, |_| icon + base::SPACE_2);

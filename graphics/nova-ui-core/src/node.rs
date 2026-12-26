@@ -1,6 +1,8 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use nova_theme::Theme;
+
 use crate::{Rect, TextEdit};
 
 /// Identifica un componente fra un frame e l'altro.
@@ -156,6 +158,10 @@ pub(crate) enum Kind {
         label: String,
         icon: &'static str,
         running: bool,
+    },
+    Grip {
+        label: String,
+        selected: bool,
     },
     Separator,
 }
@@ -407,6 +413,19 @@ impl Node {
         )
     }
 
+    /// Copre un componente mentre lo si modifica e mostra i punti di ridimensionamento.
+    pub fn grip(id: WidgetId, label: impl Into<String>, selected: bool) -> Self {
+        Self::with_kind(
+            Some(id),
+            Kind::Grip {
+                label: label.into(),
+                selected,
+            },
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+    }
+
     pub fn width(mut self, width: Length) -> Self {
         self.width = width;
         self
@@ -489,7 +508,40 @@ pub enum Modality {
     Dialog,
     /// Menu: si chiude anche premendo fuori.
     Popup,
+    /// Modifica della disposizione: i livelli di questo tipo ricevono l'input insieme.
+    Edit,
 }
+
+/// Colori ammessi per una superficie: su ciascuno la leggibilità del testo è verificata.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LayerColor {
+    #[default]
+    Panel,
+    Window,
+    TitleBar,
+}
+
+impl LayerColor {
+    /// Opacità sotto alla quale il contrasto non è garantito: `nova-theme` la verifica.
+    pub fn minimum_opacity(self, theme: &Theme) -> f32 {
+        match self {
+            Self::Panel | Self::Window => theme.materials.panel,
+            Self::TitleBar => theme.materials.window.max(theme.materials.panel),
+        }
+    }
+}
+
+/// Aspetto scelto dall'utente per un livello. `None` segue il tema.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LayerStyle {
+    pub radius: Option<f32>,
+    /// Non scende sotto quella del tema, che garantisce il contrasto.
+    pub opacity: Option<f32>,
+    pub color: Option<LayerColor>,
+}
+
+/// Spazio fra un componente e il contorno che lo evidenzia.
+const GRIP_MARGIN: f32 = 8.0;
 
 /// Finestra, pannello o menu collocato sullo schermo. L'ultimo livello sta sopra gli altri.
 #[derive(Clone, Debug, PartialEq)]
@@ -501,6 +553,9 @@ pub struct Layer {
     pub modality: Modality,
     /// Finestra attiva; quelle inattive hanno il titolo attenuato e un'ombra più leggera.
     pub active: bool,
+    pub style: LayerStyle,
+    /// Livello da coprire, con il margine attorno: sostituisce `rect`.
+    pub cover: Option<(WidgetId, f32)>,
 }
 
 impl Layer {
@@ -513,12 +568,21 @@ impl Layer {
             root,
             modality: Modality::None,
             active: true,
+            style: LayerStyle::default(),
+            cover: None,
         }
     }
 
     pub fn modality(mut self, modality: Modality) -> Self {
         self.modality = modality;
         self
+    }
+
+    /// Copre un livello già presente, qualunque sia la sua altezza.
+    pub fn covering(id: WidgetId, name: impl Into<String>, target: WidgetId, root: Node) -> Self {
+        let mut layer = Self::new(id, name, Rect::default(), root);
+        layer.cover = Some((target, GRIP_MARGIN));
+        layer
     }
 
     pub fn inactive(mut self) -> Self {

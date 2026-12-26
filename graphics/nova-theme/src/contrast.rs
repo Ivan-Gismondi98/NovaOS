@@ -46,6 +46,8 @@ pub(crate) fn verify(resolved: &ResolvedTheme) -> Result<(), ContrastFailure> {
         tint(colors.sidebar, window),
         colors.panel,
         glass(colors.panel, theme.materials.panel),
+        // Colori che l'utente può dare a un pannello in Edit Mode.
+        glass(colors.sidebar, theme.materials.panel),
     ];
     let bars = [colors.bar, glass(colors.bar, theme.materials.bar)];
     let raised = [colors.surface_raised];

@@ -20,6 +20,7 @@ Dalla cartella `graphics/`:
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo run --release -p nova-ui-prototype -- immagini <uscita> [cartella da mostrare]
+cargo run --release -p nova-ui-prototype -- interazione <uscita> [cartella da mostrare]
 cargo run --release -p nova-ui-prototype -- misure
 cargo run --release -p nova-ui-prototype -- semantica
 ```

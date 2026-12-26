@@ -4,13 +4,17 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use nova_interaction::{Button, Key as GestureKey, Modifiers, Operation};
 use nova_theme::{TextScale, Theme, themes};
-use nova_ui_core::{Action, Frame, Interaction, Key, Scene, UiEvent};
+use nova_ui_core::{Action, Frame, Interaction, Key, Rect, Scene, UiEvent};
 use nova_ui_prototype::boot_logo;
-use nova_ui_prototype::desktop::{DARK, Desktop, Folder, QUICK_BUTTON, SETTINGS};
+use nova_ui_prototype::desktop::{
+    DARK, Desktop, ENTRY, Folder, PAGE, QUICK_BUTTON, SETTINGS, Subject,
+};
 use nova_ui_prototype::engine::{Engine, Target};
 use nova_ui_prototype::icons::IconStore;
 use nova_ui_prototype::retained::Retained;
+use nova_ui_prototype::session::{DeviceEvent, Session};
 use nova_ui_prototype::skia::SkiaEngine;
 use nova_ui_prototype::vello::VelloEngine;
 use nova_ui_prototype::wallpaper;
@@ -20,6 +24,7 @@ type Outcome<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 const USAGE: &str = "Uso:
   nova-ui-prototype immagini <uscita> [cartella da mostrare]
+  nova-ui-prototype interazione <uscita> [cartella da mostrare]
   nova-ui-prototype misure
   nova-ui-prototype semantica
   nova-ui-prototype logo-avvio <file>";
@@ -32,6 +37,8 @@ fn main() -> ExitCode {
     let outcome = match arguments.as_slice() {
         ["immagini", output] => images(Path::new(output), Path::new(".")),
         ["immagini", output, folder] => images(Path::new(output), Path::new(folder)),
+        ["interazione", output] => interactions(Path::new(output), Path::new(".")),
+        ["interazione", output, folder] => interactions(Path::new(output), Path::new(folder)),
         ["misure"] => measure(),
         ["semantica"] => semantics(),
         ["logo-avvio", output] => boot_logo::render()
@@ -94,6 +101,63 @@ fn images(output: &Path, folder: &Path) -> Outcome {
                 pixmap.save_png(output.join(name))?;
             }
         }
+    }
+    Ok(())
+}
+
+/// Momenti dell'interazione, ottenuti inviando gli stessi eventi di un dispositivo.
+fn interactions(output: &Path, folder: &Path) -> Outcome {
+    std::fs::create_dir_all(output)?;
+    let mut engine = VelloEngine::new(false);
+    for theme in themes::ALL {
+        let start = || -> Outcome<Session> {
+            Ok(Session::new(desktop(theme, folder)?, SCREEN.0, SCREEN.1))
+        };
+        let center = |session: &Session, engine: &VelloEngine, id| {
+            let rect = session.frame(engine, 0).rect(id);
+            rect.map(Rect::center).ok_or("componente assente")
+        };
+        let save = |session: &Session, engine: &mut VelloEngine, now, name| -> Outcome {
+            let scene = session.scene(engine, now);
+            let mut pixmap = wallpaper::load(theme.id, 1920, 1080)?;
+            let mut icons = IconStore::new(theme.folder);
+            let target = Target {
+                frame: &mut pixmap,
+                scale: 1.25,
+                origin: (0, 0),
+            };
+            engine.render(&scene, target, &mut icons)?;
+            Ok(pixmap.save_png(output.join(format!("{}-{name}.png", theme.id.0)))?)
+        };
+
+        let mut session = start()?;
+        session.desktop.apply(Action::Activate(PAGE.item(1)))?;
+        let entry = center(&session, &engine, ENTRY.item(1))?;
+        let press = DeviceEvent::ButtonPressed(Button::Left, entry);
+        session.handle(&engine, press, 1_000)?;
+        save(&session, &mut engine, 2_900, "pressione")?;
+        let release = DeviceEvent::ButtonReleased(Button::Left, entry);
+        session.handle(&engine, release, 2_900)?;
+        save(&session, &mut engine, 2_900, "menu")?;
+
+        let mut session = start()?;
+        let mut entries = session.desktop.visible_entries();
+        let file = entries.find_map(|(index, entry)| (!entry.folder).then_some(index));
+        drop(entries);
+        if let Some(file) = file {
+            let subject = Subject::Entry(file);
+            session.desktop.perform(Operation::Preview, subject)?;
+            save(&session, &mut engine, 0, "anteprima")?;
+        }
+
+        let mut session = start()?;
+        let edit = DeviceEvent::KeyPressed {
+            modifiers: Modifiers::SYSTEM,
+            key: GestureKey::Character('e'),
+            text: None,
+        };
+        session.handle(&engine, edit, 1_000)?;
+        save(&session, &mut engine, 1_000, "modifica")?;
     }
     Ok(())
 }

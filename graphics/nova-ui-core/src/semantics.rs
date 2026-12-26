@@ -21,6 +21,8 @@ pub enum Role {
     ListItem,
     MenuItem,
     DockItem,
+    /// Parte della Desktop Shell che si può spostare e ridimensionare.
+    Component,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,7 +65,8 @@ impl Element {
             | Kind::NavItem { label, .. }
             | Kind::MenuItem { label, .. }
             | Kind::GridItem { label, .. }
-            | Kind::DockItem { label, .. } => label,
+            | Kind::DockItem { label, .. }
+            | Kind::Grip { label, .. } => label,
         }
     }
 
@@ -83,6 +86,7 @@ impl Element {
             Kind::MenuItem { .. } => Role::MenuItem,
             Kind::GridItem { .. } => Role::ListItem,
             Kind::DockItem { .. } => Role::DockItem,
+            Kind::Grip { .. } => Role::Component,
         })
     }
 
@@ -127,7 +131,9 @@ impl Element {
             busy: self.availability == Availability::Busy,
             toggled,
             selected: match self.kind {
-                Kind::NavItem { selected, .. } | Kind::GridItem { selected, .. } => Some(selected),
+                Kind::NavItem { selected, .. }
+                | Kind::GridItem { selected, .. }
+                | Kind::Grip { selected, .. } => Some(selected),
                 _ => None,
             },
         }
@@ -145,7 +151,7 @@ impl Frame {
                 parent: None,
                 role: match layer.modality {
                     Modality::None => Role::Window,
-                    Modality::Dialog => Role::Dialog,
+                    Modality::Dialog | Modality::Edit => Role::Dialog,
                     Modality::Popup => Role::Menu,
                 },
                 name: layer.name.clone(),
@@ -153,7 +159,7 @@ impl Frame {
                 description: None,
                 bounds: layer.rect,
                 focused: false,
-                disabled: self.modal().is_some_and(|modal| modal != index),
+                disabled: !self.is_reachable(index),
                 busy: false,
                 invalid: false,
                 toggled: None,

@@ -188,6 +188,7 @@ fn bounds(command: &Command, measurer: &dyn TextMeasurer) -> Option<Rect> {
         | Command::Fill { rect, .. }
         | Command::Stroke { rect, .. }
         | Command::Icon { rect, .. }
+        | Command::Ring { rect, .. }
         | Command::PushClip { rect, .. } => *rect,
         Command::Text {
             text, x, y, style, ..

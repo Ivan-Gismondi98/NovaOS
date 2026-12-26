@@ -91,6 +91,42 @@ impl Operation {
         name_of(&NAMES, self)
     }
 
+    /// Testo per l'utente.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Nothing => "Nessuna azione",
+            Self::Select => "Seleziona",
+            Self::Open => "Apri",
+            Self::Preview => "Anteprima",
+            Self::ContextMenu => "Menu contestuale",
+            Self::SelectMany => "Selezione multipla",
+            Self::EditMode => "Modifica disposizione",
+            Self::Scroll => "Scorri",
+            Self::Zoom => "Zoom",
+            Self::Rotate => "Ruota",
+            Self::Back => "Indietro",
+            Self::Forward => "Avanti",
+            Self::PreviousDesktop => "Desktop precedente",
+            Self::NextDesktop => "Desktop successivo",
+            Self::WindowOverview => "Panoramica delle finestre",
+            Self::ApplicationWindows => "Finestre dell'applicazione",
+            Self::ShowDesktop => "Mostra il desktop",
+            Self::Launcher => "Applicazioni",
+            Self::Search => "Cerca",
+            Self::Notifications => "Notifiche",
+            Self::QuickControls => "Controlli rapidi",
+            Self::MinimizeWindow => "Riduci a icona",
+            Self::MaximizeWindow => "Ingrandisci la finestra",
+            Self::CloseWindow => "Chiudi la finestra",
+            Self::MoveToTrash => "Sposta nel Cestino",
+            Self::LockScreen => "Blocca lo schermo",
+            Self::LogOut => "Termina la sessione",
+            Self::ShutDown => "Arresta il computer",
+            Self::EmptyTrash => "Svuota il Cestino",
+            Self::DeletePermanently => "Elimina definitivamente",
+        }
+    }
+
     pub fn from_name(name: &str) -> Option<Self> {
         value_of(&NAMES, name)
     }

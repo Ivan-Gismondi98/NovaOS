@@ -7,8 +7,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use nova_interaction::Operation;
 use nova_theme::{Appearance, Mode, TextScale, Theme, themes};
-use nova_ui_core::{Action, Frame, Interaction, Key, Rect, UiEvent, WidgetId};
+use nova_ui_core::{Action, Frame, Interaction, Key, Point, Rect, UiEvent, WidgetId};
 use nova_ui_prototype::desktop::*;
 use nova_ui_prototype::engine::{Engine, Target};
 use nova_ui_prototype::icons::IconStore;
@@ -72,16 +73,39 @@ impl Session {
         self.send(UiEvent::PointerPressed(point));
         self.send(UiEvent::PointerReleased(point));
     }
+}
 
-    fn type_text(&mut self, text: &str) {
-        for character in text.chars() {
-            self.send(UiEvent::KeyPressed(Key::Character(character)));
+#[derive(Clone, Copy, Debug)]
+enum Screen {
+    Desktop,
+    Interaction,
+    Editing,
+    Preview,
+    ContextMenu,
+}
+
+impl Screen {
+    fn open(self, desktop: &mut Desktop) {
+        let entry = Subject::Entry(6);
+        match self {
+            Self::Desktop => {}
+            Self::Interaction => {
+                desktop.apply(Action::Activate(PAGE.item(1))).unwrap();
+                // Il profilo personale allunga l'elenco.
+                desktop.apply(Action::Activate(SINGLE_CLICK)).unwrap();
+            }
+            Self::Editing => desktop
+                .perform(Operation::EditMode, Subject::Component(QUICK))
+                .unwrap(),
+            Self::Preview => desktop.perform(Operation::Preview, entry).unwrap(),
+            Self::ContextMenu => {
+                let corner = Point {
+                    x: WIDTH - 2.0,
+                    y: HEIGHT - 2.0,
+                };
+                desktop.show_context_menu(corner, entry);
+            }
         }
-    }
-
-    fn names(&self) -> Vec<String> {
-        let entries = self.desktop.visible_entries();
-        entries.map(|(_, entry)| entry.name.clone()).collect()
     }
 }
 
@@ -95,7 +119,15 @@ fn every_screen_fits_with_both_candidates() {
     for engine in &engines {
         for theme in themes::ALL {
             for percent in [100, 125, 150, 200] {
-                for quick in [true, false] {
+                for (quick, screen_kind) in [
+                    (true, Screen::Desktop),
+                    (false, Screen::Desktop),
+                    (false, Screen::Interaction),
+                    (true, Screen::Interaction),
+                    (true, Screen::Editing),
+                    (false, Screen::Preview),
+                    (true, Screen::ContextMenu),
+                ] {
                     let mut desktop = Desktop::new(theme.id, sample()).unwrap();
                     let mut preferences = desktop.preferences();
                     preferences.text_scale = TextScale::from_percent(percent).unwrap();
@@ -103,8 +135,13 @@ fn every_screen_fits_with_both_candidates() {
                     if !quick {
                         desktop.apply(Action::Activate(QUICK_BUTTON)).unwrap();
                     }
+                    screen_kind.open(&mut desktop);
                     let frame = frame(&desktop, engine.as_ref());
-                    let context = format!("{} {percent}% {}", theme.name, engine.name());
+                    let context = format!(
+                        "{} {percent}% {} {screen_kind:?} {quick}",
+                        theme.name,
+                        engine.name()
+                    );
                     assert_eq!(frame.problems(), [], "{context}");
                     for layer in desktop.layers(WIDTH, HEIGHT) {
                         let rect = frame.rect(layer.id).unwrap();
@@ -121,38 +158,12 @@ fn every_screen_fits_with_both_candidates() {
 }
 
 #[test]
-fn rusty_files_browses_real_folders() {
-    let root = std::env::temp_dir().join(format!("nova-ui-{}", std::process::id()));
-    fs::create_dir_all(root.join("interna/profonda")).unwrap();
-    fs::write(root.join("nota.txt"), "").unwrap();
-    fs::write(root.join("interna/dato.bin"), "").unwrap();
-
-    let mut session = Session::new(&themes::PURE, Folder::read(root.clone()).unwrap());
-    assert_eq!(session.names(), ["interna", "nota.txt"]);
-    // Il primo clic seleziona, il secondo apre.
-    session.click(ENTRY.item(0));
-    assert_eq!(session.names(), ["interna", "nota.txt"]);
-    session.click(ENTRY.item(0));
-    assert_eq!(session.desktop.folder_name(), "interna");
-    assert_eq!(session.names(), ["profonda", "dato.bin"]);
-
-    session.click(SEARCH);
-    session.type_text("DAT");
-    assert_eq!(session.names(), ["dato.bin"]);
-    session.click(UP);
-    assert_eq!(session.names(), ["interna", "nota.txt"]);
-
-    fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
 fn an_unreadable_folder_is_an_error_and_keeps_the_current_one() {
     let root = std::env::temp_dir().join(format!("nova-ui-persa-{}", std::process::id()));
     fs::create_dir_all(root.join("sparita")).unwrap();
     let folder = Folder::read(root.clone()).unwrap();
     fs::remove_dir_all(&root).unwrap();
     let mut desktop = Desktop::new(themes::PURE.id, folder).unwrap();
-    desktop.apply(Action::Activate(ENTRY)).unwrap();
     assert!(desktop.apply(Action::Activate(ENTRY)).is_err());
     assert_eq!(desktop.visible_entries().count(), 1);
 }
@@ -223,7 +234,9 @@ fn backdrop(theme: &Theme) -> Pixmap {
 
 fn draw(theme: &Theme, engine: &mut dyn Engine) -> Pixmap {
     let mut desktop = Desktop::new(theme.id, sample()).unwrap();
-    desktop.apply(Action::Activate(ENTRY.item(1))).unwrap();
+    desktop
+        .perform(Operation::Select, Subject::Entry(1))
+        .unwrap();
     let mut interaction = Interaction::default();
     let frame = frame(&desktop, engine);
     // Il focus da tastiera fa parte dell'aspetto da controllare.

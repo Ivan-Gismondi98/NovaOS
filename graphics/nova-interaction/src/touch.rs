@@ -115,16 +115,22 @@ impl TouchRecognizer {
         None
     }
 
-    pub fn moved(&mut self, id: u32, position: Position, now: Millis) -> Option<TouchEvent> {
+    /// Aggiorna un dito. Il gesto si valuta in [`Self::frame`], quando si conoscono tutti:
+    /// a metà di un aggiornamento uno swipe sembrerebbe un pinch.
+    pub fn moved(&mut self, id: u32, position: Position) {
         let before = self.pair();
-        self.contacts
-            .iter_mut()
-            .flatten()
-            .find(|contact| contact.id == id)?
-            .position = position;
+        let mut contacts = self.contacts.iter_mut().flatten();
+        let Some(contact) = contacts.find(|contact| contact.id == id) else {
+            return;
+        };
+        contact.position = position;
         if let (Some(before), Some(after)) = (before, self.pair()) {
             self.rotation += turn(before, after);
         }
+    }
+
+    /// Da chiamare dopo gli spostamenti di uno stesso istante.
+    pub fn frame(&mut self, now: Millis) -> Option<TouchEvent> {
         match self.phase {
             Phase::Undecided => self.decide(now),
             Phase::Swipe(_) => Some(TouchEvent::SwipeMoved(self.offset())),

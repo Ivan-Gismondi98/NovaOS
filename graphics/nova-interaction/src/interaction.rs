@@ -1,5 +1,7 @@
 //! Interazioni a cui si può assegnare un'operazione, con il loro nome nei file esportati.
 
+use alloc::format;
+use alloc::string::{String, ToString};
 use core::fmt;
 use core::str::FromStr;
 
@@ -109,6 +111,44 @@ impl Interaction {
         Self::shortcut(CONTROL_ALT, Key::Delete),
         Self::shortcut(CONTROL_ALT, Key::Escape),
     ];
+
+    /// Testo per l'utente. Il nome nei file esportati si ottiene con `Display`.
+    pub fn label(self) -> String {
+        match self {
+            Self::Click {
+                button,
+                count,
+                modifiers,
+            } if modifiers == Modifiers::NONE => {
+                let count = match count {
+                    1 => "clic",
+                    2 => "doppio clic",
+                    _ => "triplo clic",
+                };
+                match button {
+                    Button::Left => count.into(),
+                    Button::Right => format!("{count} destro"),
+                    Button::Middle => format!("{count} centrale"),
+                    Button::Back => format!("{count} sul pulsante Indietro"),
+                    Button::Forward => format!("{count} sul pulsante Avanti"),
+                }
+            }
+            Self::Hold(stage) => format!("pressione prolungata, grado {stage}"),
+            Self::Tap(fingers) => format!("tocco con {fingers} dita"),
+            Self::Swipe { fingers, direction } => {
+                let direction = match direction {
+                    Direction::Up => "l'alto",
+                    Direction::Down => "il basso",
+                    Direction::Left => "sinistra",
+                    Direction::Right => "destra",
+                };
+                format!("{fingers} dita verso {direction}")
+            }
+            Self::Pinch => "due dita che si avvicinano o si allontanano".into(),
+            Self::Rotate => "rotazione con due dita".into(),
+            Self::Click { .. } | Self::Shortcut { .. } => self.to_string(),
+        }
+    }
 
     /// Richiede più dita, un percorso o una durata, quindi non è alla portata di tutti.
     pub fn is_complex(self) -> bool {

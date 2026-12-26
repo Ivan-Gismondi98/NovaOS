@@ -186,8 +186,9 @@ fn slide(
         for (id, position) in (0..).zip(positions.iter_mut()) {
             position.x += delta.x / 10.0;
             position.y += delta.y / 10.0;
-            events.extend(recognizer.moved(id, *position, start + step * 10));
+            recognizer.moved(id, *position);
         }
+        events.extend(recognizer.frame(start + step * 10));
     }
     events
 }
@@ -239,8 +240,9 @@ fn the_number_of_fingers_is_decided_before_the_movement() {
     let (mut recognizer, mut positions) = touch(3);
     for (id, position) in (0..).zip(positions.iter_mut()) {
         position.y -= 60.0;
-        assert_eq!(recognizer.moved(id, *position, 40), None);
+        recognizer.moved(id, *position);
     }
+    assert_eq!(recognizer.frame(40), None);
     positions.push(Position::new(280.0, 240.0));
     assert_eq!(recognizer.down(3, positions[3], 50), None);
     let events = slide(
@@ -265,7 +267,8 @@ fn a_new_finger_does_not_change_a_running_gesture() {
         200,
     );
     assert_eq!(recognizer.down(9, Position::new(500.0, 500.0), 310), None);
-    let event = recognizer.moved(0, positions[0], 320);
+    recognizer.moved(0, positions[0]);
+    let event = recognizer.frame(320);
     assert!(matches!(
         event,
         Some(TouchEvent::SwipeMoved(offset)) if (offset.x + 100.0).abs() < 0.1
@@ -274,14 +277,30 @@ fn a_new_finger_does_not_change_a_running_gesture() {
 }
 
 #[test]
+fn a_fast_swipe_with_close_fingers_is_not_a_pinch() {
+    let (mut recognizer, positions) = touch(3);
+    for (id, position) in (0..).zip(positions) {
+        recognizer.moved(id, Position::new(position.x - 80.0, position.y));
+    }
+    let event = recognizer.frame(200);
+    let left = Direction::Left;
+    assert!(
+        matches!(event, Some(TouchEvent::SwipeStarted { fingers: 3, direction, .. }) if direction == left),
+        "{event:?}"
+    );
+}
+
+#[test]
 fn pinch_and_rotation_are_distinct() {
     let (mut recognizer, _) = touch(2);
-    let event = recognizer.moved(0, Position::new(85.0, 300.0), 200);
+    recognizer.moved(0, Position::new(85.0, 300.0));
+    let event = recognizer.frame(200);
     assert!(
         matches!(event, Some(TouchEvent::PinchStarted { fingers: 2, scale }) if scale > 1.2),
         "{event:?}"
     );
-    let event = recognizer.moved(1, Position::new(205.0, 300.0), 220);
+    recognizer.moved(1, Position::new(205.0, 300.0));
+    let event = recognizer.frame(220);
     assert!(matches!(event, Some(TouchEvent::PinchMoved(scale)) if (scale - 2.0).abs() < 0.001));
 
     // Le due dita girano attorno al loro centro, di 3 gradi alla volta.
@@ -291,8 +310,9 @@ fn pinch_and_rotation_are_distinct() {
         let (sine, cosine) = sine_and_cosine(3.0 * f32::from(step));
         for (id, side) in [(0, -30.0), (1, 30.0)] {
             let position = Position::new(130.0 + side * cosine, 300.0 + side * sine);
-            events.extend(recognizer.moved(id, position, 200 + u64::from(step) * 10));
+            recognizer.moved(id, position);
         }
+        events.extend(recognizer.frame(200 + u64::from(step) * 10));
     }
     assert!(matches!(events.first(), Some(TouchEvent::RotateStarted(_))));
     assert!(
@@ -357,7 +377,10 @@ fn random_sequences_always_finish() {
         let id = random(7) as u32;
         let event = match random(12) {
             0..=2 => touch.down(id, position, now),
-            3..=8 => touch.moved(id, position, now),
+            3..=8 => {
+                touch.moved(id, position);
+                touch.frame(now)
+            }
             9 | 10 => touch.up(id, now),
             _ => touch.cancel(),
         };
