@@ -119,6 +119,7 @@ pub(crate) fn create_permissions(
                     permesso = rete: Controllare gli aggiornamenti\n\
                     permesso = rete-locale: Trovare le stampanti\n\
                     permesso = connessioni-in-ingresso: Ricevere file dagli altri tuoi computer\n\
+                    permesso = microfono: Dettare un testo\n\
                     permesso = schermo: Aggiungere immagini dello schermo\n\
                     permesso = notifiche: Avvisarti alla fine di una stampa\n";
     fs::write(application.join("applicazione.txt"), manifest)?;
@@ -162,6 +163,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         ("permessi", "services/nova-permission-engine"),
         ("segreti", "services/nova-secrets-service"),
         ("rete", "network/nova-network-service"),
+        ("audio", "audio/nova-audio-service"),
     ] {
         let package = Path::new(package);
         let binary = package.file_name().unwrap_or_default();
@@ -355,9 +357,11 @@ pub(crate) fn check_permissions(directory: &Path) -> Result<(), Error> {
         "consenti-documenti editor riuscita",
         "consenti-rete editor riuscita",
         "consenti-rete-locale editor riuscita",
+        "consenti-microfono editor riuscita",
         "consenti-modifica-documenti editor riuscita",
         "consenti-connessioni-in-ingresso editor riuscita",
         "nega-rete-locale editor riuscita",
+        "nega-microfono editor riuscita",
         "consenti-schermo editor vietata",
         "nega-schermo editor riuscita",
         "consenti-credenziali editor vietata",

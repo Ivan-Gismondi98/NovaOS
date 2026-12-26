@@ -1,0 +1,4 @@
+# Unico programma che usa la scheda audio. Le pagine bastano a tutte le porte che concede.
+pagine = 600
+risposta = 5000
+dispositivo = audio

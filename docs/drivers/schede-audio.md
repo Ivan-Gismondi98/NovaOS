@@ -2,7 +2,7 @@
 
 Una scheda audio riproduce e registra suono. Chi la usa parla sempre lo stesso protocollo, `drivers/nova-sound`, qualunque sia il driver. Oggi ne esiste uno, `drivers/nova-sound-driver`, per la scheda virtuale VirtIO di QEMU. I programmi usano `drivers/nova-sound-port`. Le scelte e i motivi sono nella decisione [0045](../decisions/0045-schede-audio.md).
 
-Mixer, volume e permesso del microfono spettano al [servizio audio](../audio/servizio-audio.md), non al driver. Per ora il sistema completo non avvia questo driver, che si usa solo nelle prove. Nessuna scheda fisica è supportata.
+Mixer, volume e permesso del microfono spettano al [servizio audio](../audio/servizio-audio.md), non al driver. Nessuna scheda fisica è supportata.
 
 ## Uso
 

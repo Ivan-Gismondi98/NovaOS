@@ -80,6 +80,8 @@ enum Problem {
     Secrets(nova_secrets_client::Error),
     /// Il servizio di rete ha rifiutato una richiesta o non risponde.
     Network(#[expect(dead_code, reason = "compare nel registro")] nova_net_client::Error),
+    /// Come [`Self::Network`], per il servizio audio.
+    Audio(#[expect(dead_code, reason = "compare nel registro")] nova_audio_client::Error),
     /// Un componente non segue il protocollo.
     Reply,
     /// Manca un programma o un parametro di avvio.
@@ -240,6 +242,7 @@ impl System {
                 Some((system::SERVICE, far)),
                 None,
                 None,
+                None,
             ],
         };
         let Some(program) = Session::start(&self.base.volumes, launch)? else {
@@ -321,6 +324,7 @@ impl System {
         let (permissions_id, permissions) = self.open_permissions(user)?;
         let (secrets_id, secrets) = self.open_secrets(user)?;
         let network = self.services.open_network(&self.base)?;
+        let audio = self.services.open_audio(&self.base)?;
         let launch = Launch {
             name: session::SESSION,
             pages: self.pages,
@@ -331,6 +335,7 @@ impl System {
                 Some((nova_permissions_client::SERVICE, permissions.0)),
                 Some((nova_secrets_client::SERVICE, secrets.0)),
                 network.map(|network| (nova_net_client::SERVICE, network.0)),
+                audio.map(|audio| (nova_audio_client::SERVICE, audio.0)),
             ],
         };
         let program = Session::start(&self.base.volumes, launch)?;

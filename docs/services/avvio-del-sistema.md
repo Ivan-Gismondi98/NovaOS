@@ -24,7 +24,7 @@ Nessun altro programma riceve qualcosa dal kernel: ogni diritto parte da qui.
 
 | Passo | Riceve |
 |---|---|
-| Gestore dei dispositivi | Tutti i dispositivi, il driver del disco e, se c'è una scheda adatta, quello della rete |
+| Gestore dei dispositivi | Tutti i dispositivi, il driver del disco e, se ci sono schede adatte, quelli della rete e dell'audio |
 | Gestore dei volumi | Un canale verso il disco e il programma del servizio dei file |
 | Gestore dei servizi | I programmi [dichiarati sul disco](gestore-dei-servizi.md#dichiarazione-sul-disco) e, a ogni avvio, le loro cartelle |
 | Accesso, da `programmi/accesso` | Un canale di accesso alle [identità](identita.md), `/programmi` in sola lettura e un flusso per l'uscita |

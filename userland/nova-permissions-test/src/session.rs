@@ -6,6 +6,7 @@ use std::os::nova::take_service;
 use std::path::Path;
 use std::time::Duration;
 
+use nova_audio_client::{Audio, WHOLE};
 use nova_identity_client::{Identity, Refusal as LoginRefusal, Reply as Login, Request as Ask};
 use nova_launcher::{Application, MANIFEST, PROGRAM};
 use nova_net_client::Network;
@@ -76,6 +77,7 @@ struct Session {
     permissions: Permissions,
     secrets: Secrets,
     network: Network,
+    audio: Audio,
 }
 
 impl Session {
@@ -117,8 +119,16 @@ impl Session {
         } else {
             "isolata"
         };
+        let microphone = if allowed.contains(Resource::Microphone) {
+            "microfono"
+        } else {
+            "muta"
+        };
         let request = nova_secrets_client::Request::ShareApplication(application.identity());
         let secrets = self.secrets.share(&request, TIMEOUT).unwrap();
+        let access = nova_launcher::audio_access(allowed);
+        let (audio, number) = self.audio.share(access).unwrap();
+        assert_eq!(self.audio.status(number).unwrap().access, access);
         let home = Path::new(HOME);
         let mut command = nova_launcher::command(
             application,
@@ -126,13 +136,16 @@ impl Session {
             allowed,
             Some(secrets),
             Some(&self.network),
+            Some(audio),
         )
         .unwrap();
         let status = command
-            .args(["applicazione", documents, network])
+            .args(["applicazione", documents, network, microphone])
             .status()
             .unwrap();
         assert!(status.success(), "applicazione interrotta: {status}");
+        let status = self.audio.status(WHOLE).unwrap();
+        assert!(!status.is_recording, "microfono ancora acceso");
     }
 }
 
@@ -142,6 +155,7 @@ pub(crate) fn run() {
         permissions: Permissions(service("permessi")),
         secrets: crate::secrets::connect(),
         network: Network(service(nova_net_client::SERVICE)),
+        audio: Audio(service(nova_audio_client::SERVICE)),
     };
     let error = session.permissions.ask(&Request::CloseSession(1), TIMEOUT);
     assert_eq!(error.unwrap_err(), Error::Refused(Refusal::Denied));
@@ -182,6 +196,7 @@ fn first(session: &Session, editor: &Application) {
         Resource::Listening,
         Resource::LocalNetwork,
         Resource::Screen,
+        Resource::Microphone,
     ]);
     let evaluation = session.evaluate(editor);
     assert_eq!(evaluation.allowed, set(&[Resource::Notifications]));
@@ -199,6 +214,9 @@ fn first(session: &Session, editor: &Application) {
     session
         .choose(editor, Resource::LocalNetwork, true, false)
         .unwrap();
+    session
+        .choose(editor, Resource::Microphone, true, false)
+        .unwrap();
     session.launch(editor, "lettura");
     assert_eq!(fs::read(&letter).unwrap(), b"scritta dall'utente\n");
     session
@@ -209,6 +227,9 @@ fn first(session: &Session, editor: &Application) {
         .unwrap();
     session
         .choose(editor, Resource::LocalNetwork, false, false)
+        .unwrap();
+    session
+        .choose(editor, Resource::Microphone, false, false)
         .unwrap();
     session.launch(editor, "modifica");
     assert_eq!(fs::read(&letter).unwrap(), CHANGED.as_bytes());
@@ -252,6 +273,7 @@ fn second(session: &Session, editor: &Application) {
         Resource::Network,
         Resource::Listening,
         Resource::LocalNetwork,
+        Resource::Microphone,
     ]);
     assert_eq!(evaluation.ask, asked);
     assert_eq!(evaluation.denied, set(&[Resource::Screen]));

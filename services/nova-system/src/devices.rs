@@ -11,6 +11,8 @@ use nova_ethernet_driver::MANIFEST as NETWORK;
 use nova_rt::Rights;
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Received};
+use nova_service_declaration::Device as Kind;
+use nova_sound_driver::MANIFEST as AUDIO;
 
 use crate::Problem;
 use crate::child::Child;
@@ -23,13 +25,14 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 const RETRY: Duration = Duration::from_millis(20);
 /// Tempo concesso al driver del disco, che può dover ripartire.
 const DISK_TIMEOUT: Duration = Duration::from_secs(30);
-/// Tempo concesso al driver della scheda di rete. Il servizio che lo aspetta può riprovare.
-const NETWORK_TIMEOUT: Duration = Duration::from_secs(2);
+/// Tempo concesso agli altri driver. Il servizio che li aspetta può riprovare.
+const SERVICE_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub(crate) struct Devices {
     pub(crate) manager: Child,
-    /// C'è una scheda di rete con un driver.
-    pub(crate) has_network: bool,
+    /// Ci sono una scheda di rete e una scheda audio con un driver.
+    has_network: bool,
+    has_audio: bool,
 }
 
 impl Devices {
@@ -44,11 +47,14 @@ impl Devices {
         let mut devices = Self {
             manager,
             has_network: false,
+            has_audio: false,
         };
         for device in &resources.devices {
             // Ciò che resta dell'uso precedente non deve più raggiungere il dispositivo.
             device.0.revoke_derived()?;
-            devices.has_network |= NETWORK.suitability(identity(device)?).is_some();
+            let identity = identity(device)?;
+            devices.has_network |= NETWORK.suitability(identity).is_some();
+            devices.has_audio |= AUDIO.suitability(identity).is_some();
             let rights = Rights::OPEN | Rights::USE_MEMORY | Rights::DUPLICATE | Rights::TRANSFER;
             let device = device.0.duplicate(rights)?;
             devices.manager.send(ADD_DEVICE, &[], Some(device))?;
@@ -56,6 +62,9 @@ impl Devices {
         devices.add_driver(resources, "driver-disco", &DISK)?;
         if devices.has_network {
             devices.add_driver(resources, "driver-rete", &NETWORK)?;
+        }
+        if devices.has_audio {
+            devices.add_driver(resources, "driver-audio", &AUDIO)?;
         }
         Ok(devices)
     }
@@ -82,9 +91,21 @@ impl Devices {
         self.connect(&DISK, DISK_TIMEOUT)?.ok_or(Problem::NoDisk)
     }
 
-    /// Canale verso il driver della scheda di rete, se è pronto in tempo.
-    pub(crate) fn connect_network(&self) -> Result<Option<Channel>, Problem> {
-        self.connect(&NETWORK, NETWORK_TIMEOUT)
+    /// Vero se c'è un dispositivo di questo tipo che il sistema sa usare.
+    pub(crate) fn has(&self, kind: Kind) -> bool {
+        match kind {
+            Kind::Network => self.has_network,
+            Kind::Audio => self.has_audio,
+        }
+    }
+
+    /// Canale verso il driver di un dispositivo, se è pronto in tempo.
+    pub(crate) fn connect_service(&self, kind: Kind) -> Result<Option<Channel>, Problem> {
+        let driver = match kind {
+            Kind::Network => &NETWORK,
+            Kind::Audio => &AUDIO,
+        };
+        self.connect(driver, SERVICE_TIMEOUT)
     }
 
     fn connect(

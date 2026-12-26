@@ -41,6 +41,8 @@ pub struct Declaration<'a> {
 pub enum Device {
     /// Scheda di rete.
     Network,
+    /// Scheda audio.
+    Audio,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +118,7 @@ impl<'a> Declaration<'a> {
                 "dispositivo" => {
                     device = match value {
                         "rete" => Some(Device::Network),
+                        "audio" => Some(Device::Audio),
                         _ => return Err(error),
                     }
                 }

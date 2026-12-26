@@ -63,6 +63,7 @@ pub(crate) fn boot(
         Devices::Permissions => {
             volume::create_permissions(&work_dir.0, &std_library::programs()?)?;
             network::start(&work_dir.0)?;
+            sound::create(&work_dir.0)?;
         }
         Devices::Sound => sound::create(&work_dir.0)?,
         _ => {}
@@ -140,7 +141,7 @@ fn start(
     fs::write(&vars, source)?;
 
     let mut command = Command::new(&qemu);
-    if image.is_some_and(|(_, scenario)| scenario.devices == Devices::Sound) {
+    if image.is_some_and(|(_, scenario)| has_sound(scenario.devices)) {
         command.env("ALSA_CONFIG_PATH", sound::configuration(&work_dir.0));
     }
     let child = command
@@ -346,7 +347,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             ),
         );
     }
-    if devices == Devices::Sound {
+    if has_sound(devices) {
         let path = option_value(&sound::played(directory))?;
         // Lo stesso formato dei programmi: QEMU non converte nulla.
         let format = |side| format!("{side}.frequency=48000,{side}.channels=2,{side}.format=s16");
@@ -364,9 +365,10 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 format("out")
             ),
         );
-        // La prima scheda ha una sola uscita; la seconda un'uscita e un ingresso. Ogni coda ha il proprio
-        // interrupt.
-        for (index, streams) in [1, 2].into_iter().enumerate() {
+        // La prima scheda ha una sola uscita; la seconda, presente in ogni caso, un'uscita e un ingresso.
+        // Ogni coda ha il proprio interrupt.
+        let first = usize::from(devices != Devices::Sound);
+        for (index, streams) in [1, 2].into_iter().enumerate().skip(first) {
             let bus = 9 + index as u32;
             add("-device", port(bus));
             add(
@@ -379,6 +381,10 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         }
     }
     Ok(args)
+}
+
+fn has_sound(devices: Devices) -> bool {
+    matches!(devices, Devices::Sound | Devices::Permissions)
 }
 
 /// Nelle opzioni di QEMU la virgola separa i campi: in un valore va raddoppiata.
