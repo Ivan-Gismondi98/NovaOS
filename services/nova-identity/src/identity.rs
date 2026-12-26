@@ -18,7 +18,7 @@ use crate::secrets::Link;
 
 /// Tempo per usare un [`Ticket`].
 const TICKET_LIFE: Duration = Duration::from_secs(60);
-/// Accessi riusciti in attesa della loro sessione.
+/// Biglietti in attesa di essere usati, per ogni [`Purpose`].
 const MAX_TICKETS: usize = 8;
 /// Oggetto delle operazioni su un nome che non esiste: potrebbe essere una password scritta nel posto
 /// sbagliato.
@@ -43,6 +43,8 @@ impl From<files::Error> for Problem {
 pub(crate) enum Client {
     /// Avvia il sistema.
     System,
+    /// Installa le applicazioni per conto degli amministratori.
+    Packages,
     /// Chiede nome e password.
     Login,
     /// Sessione aperta dell'utente con questo numero.
@@ -51,8 +53,16 @@ pub(crate) enum Client {
     Administrator(u32, Duration),
 }
 
+/// A che cosa serve un biglietto: non vale per altro.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Purpose {
+    Session,
+    Installation,
+}
+
 struct Pending {
     ticket: Ticket,
+    purpose: Purpose,
     user: u32,
     until: Duration,
 }
@@ -89,6 +99,7 @@ impl Identity {
     ) -> Result<Answer, Problem> {
         let result = match *client {
             Client::System => self.answer_system(manager, request),
+            Client::Packages => self.answer_packages(request),
             Client::Login => self.answer_login(manager, request)?,
             Client::Session(user) => self.answer_session(manager, user, request)?,
             Client::Administrator(user, until) => {
@@ -96,7 +107,7 @@ impl Identity {
                 let account = self.accounts.get(user);
                 let role = account.map(|account| account.user.role);
                 if role == Some(Role::Administrator) && nova_rt::now() < until {
-                    let reply = self.administer(manager, request)?;
+                    let reply = self.administer(manager, user, request)?;
                     reply.map(|reply| (reply, None))
                 } else {
                     Err(Refusal::Denied)
@@ -119,14 +130,11 @@ impl Identity {
                 Ok((Reply::Session(guest()), Some(Client::Session(GUEST))))
             }
             Request::Redeem(ticket) => {
-                let now = nova_rt::now();
-                self.pending.retain(|pending| now < pending.until);
-                let position = self.pending.iter().position(|known| known.ticket == ticket);
-                let pending = self.pending.swap_remove(position.ok_or(Refusal::Wrong)?);
-                let user = if pending.user == GUEST {
+                let user = self.redeem(ticket, Purpose::Session)?;
+                let user = if user == GUEST {
                     guest()
                 } else {
-                    let account = self.accounts.get(pending.user);
+                    let account = self.accounts.get(user);
                     account.ok_or(Refusal::NotFound)?.user.clone()
                 };
                 let session = Client::Session(user.id);
@@ -134,6 +142,19 @@ impl Identity {
             }
             _ => Err(Refusal::Denied),
         }
+    }
+
+    fn answer_packages(&mut self, request: Request<'_>) -> Result<Answer, Refusal> {
+        let Request::RedeemInstallation(ticket) = request else {
+            return Err(Refusal::Denied);
+        };
+        let user = self.redeem(ticket, Purpose::Installation)?;
+        let user = &self.accounts.get(user).ok_or(Refusal::NotFound)?.user;
+        // Può non essere più amministratore.
+        if user.role != Role::Administrator {
+            return Err(Refusal::Denied);
+        }
+        Ok((Reply::User(user.clone()), None))
     }
 
     fn answer_login(
@@ -175,23 +196,37 @@ impl Identity {
             _ => return Ok(Err(Refusal::Denied)),
         };
         Ok(self
-            .issue(user.id)
+            .issue(user.id, Purpose::Session)
             .map(|ticket| (Reply::Ticket(ticket), None)))
     }
 
-    fn issue(&mut self, user: u32) -> Result<Ticket, Refusal> {
+    fn issue(&mut self, user: u32, purpose: Purpose) -> Result<Ticket, Refusal> {
         let now = nova_rt::now();
         self.pending.retain(|pending| now < pending.until);
-        if self.pending.len() == MAX_TICKETS {
+        let same = self.pending.iter().filter(|known| known.purpose == purpose);
+        if same.count() == MAX_TICKETS {
             return Err(Refusal::Limit);
         }
         let ticket = Ticket(random()?);
         self.pending.push(Pending {
             ticket,
+            purpose,
             user,
             until: now + TICKET_LIFE,
         });
         Ok(ticket)
+    }
+
+    /// Utente a cui è stato rilasciato il biglietto, che da ora non vale più.
+    fn redeem(&mut self, ticket: Ticket, purpose: Purpose) -> Result<u32, Refusal> {
+        let now = nova_rt::now();
+        self.pending.retain(|pending| now < pending.until);
+        let mut pending = self.pending.iter();
+        let position = pending.position(|known| (known.ticket, known.purpose) == (ticket, purpose));
+        Ok(self
+            .pending
+            .swap_remove(position.ok_or(Refusal::Wrong)?)
+            .user)
     }
 
     fn answer_session(
@@ -246,9 +281,14 @@ impl Identity {
     fn administer(
         &mut self,
         manager: &mut Manager,
+        administrator: u32,
         request: Request<'_>,
     ) -> Result<Result<Reply, Refusal>, Problem> {
         let (action, subject) = match request {
+            Request::AuthorizeInstallation => {
+                let ticket = self.issue(administrator, Purpose::Installation);
+                return Ok(ticket.map(Reply::Ticket));
+            }
             Request::GetUser(index) => {
                 let account = self.accounts.users().get(index as usize);
                 let user = account.map(|account| Reply::User(account.user.clone()));

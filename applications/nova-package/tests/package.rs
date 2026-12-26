@@ -1,7 +1,7 @@
 //! Creazione e controllo di pacchetti interi.
 
 use nova_package::{
-    Error, File, Fingerprint, MAGIC, PREFIX, Package, SecretKey, build, head_length,
+    Error, File, Fingerprint, MAGIC, PREFIX, Package, PublicKey, SecretKey, build, head_length,
 };
 
 const MANIFEST: &str = "identificativo = editor\nnome = Editor\nversione = 1.0.0\neditore = Anna\n";
@@ -29,6 +29,12 @@ fn a_package_is_read_as_it_was_written() {
     assert_eq!(length, head.len());
     let package = Package::parse(&head).unwrap();
     assert_eq!(package.key, SecretKey::new(&[1; 32]).public());
+    assert_eq!(
+        PublicKey::parse(&package.key.to_string()),
+        Some(package.key)
+    );
+    assert_eq!(PublicKey::parse(&"0".repeat(63)), None);
+    assert_eq!(PublicKey::parse(&"0G".repeat(32)), None);
     assert_eq!(package.manifest_text, MANIFEST);
     assert_eq!(package.manifest.name, "editor");
     let files = [file("aiuto/it.txt", b""), file("programma", b"codice")];

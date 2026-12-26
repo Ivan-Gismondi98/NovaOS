@@ -45,8 +45,11 @@ impl Service for Identity {
     }
 
     fn connect(&mut self, name: &str) -> Option<Client> {
-        // Gli altri servizi non ne hanno ancora bisogno.
-        name.is_empty().then_some(Client::System)
+        match name {
+            "" => Some(Client::System),
+            "pacchetti" => Some(Client::Packages),
+            _ => None,
+        }
     }
 
     fn handle(

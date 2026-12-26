@@ -1,0 +1,344 @@
+//! Applicazioni installate: installazione, aggiornamento e rimozione.
+//!
+//! Tutto avviene in una sola cartella, che contiene una cartella per ogni applicazione e i file di lavoro,
+//! con nomi che nessuna applicazione può avere:
+//!
+//! | Nome | Contenuto |
+//! |---|---|
+//! | [`NEW`] | Applicazione in arrivo |
+//! | [`SWAP`] | Identificativo di quella che sta per prendere il proprio posto |
+//! | [`OLD`] | Applicazione da eliminare |
+//! | [`PUBLISHERS`] | Chiave di chi ha pubblicato ogni applicazione |
+//!
+//! Dopo un'interruzione [`Packages::open`] completa o annulla ciò che era in corso: ogni applicazione è
+//! quella di prima o quella nuova, per intero.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+mod incoming;
+mod publishers;
+mod storage;
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use incoming::Incoming;
+use nova_app_manifest::{FILE, Manifest, SEAL, Version};
+use nova_package::{Package, PublicKey};
+use publishers::Publishers;
+
+pub use storage::Storage;
+
+pub const NEW: &str = ".nuova";
+pub const OLD: &str = ".vecchia";
+pub const SWAP: &str = ".scambio";
+pub const PUBLISHERS: &str = ".editori";
+/// Applicazioni installate, e identificativi di cui si ricorda la chiave.
+pub const MAX_APPLICATIONS: usize = 1024;
+
+/// Motivo per cui non si può procedere. Nulla è cambiato.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    Package(nova_package::Error),
+    /// Il contenuto non corrisponde all'elenco firmato, o non è completo.
+    Content,
+    /// Richiede una versione più recente di NOVA OS.
+    System(Version),
+    /// È firmato da una chiave diversa da quella dell'applicazione con lo stesso identificativo, oppure da
+    /// quella accettata dall'utente.
+    Publisher,
+    /// È già installata una versione successiva.
+    Older(Version),
+    /// Manca un'applicazione necessaria, o la sua versione non è compatibile.
+    Missing(String),
+    /// Quest'altra applicazione ne ha bisogno.
+    Needed(String),
+    NotFound,
+    /// Prima va concluso o annullato ciò che è in corso, o non c'è nulla in corso.
+    Order,
+    /// Troppe applicazioni.
+    Limit,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error<E> {
+    Refused(Refusal),
+    /// Lo stato sul disco non è più noto: serve [`Packages::open`].
+    Storage(E),
+}
+
+impl<E> From<E> for Error<E> {
+    fn from(error: E) -> Self {
+        Self::Storage(error)
+    }
+}
+
+/// Applicazione installata.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Installed {
+    pub manifest: Manifest,
+    /// Chi l'ha firmata. Manca se non viene da un pacchetto.
+    pub key: Option<PublicKey>,
+}
+
+/// Ciò che l'utente deve sapere prima di accettare un pacchetto.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Proposal {
+    pub manifest: Manifest,
+    pub key: PublicKey,
+    /// La stessa chiave ha già pubblicato questa applicazione su questo computer.
+    pub is_known: bool,
+    /// Versione che verrebbe sostituita.
+    pub previous: Option<Version>,
+    /// Byte da ricevere dopo l'intestazione.
+    pub content_length: u64,
+}
+
+pub struct Packages<S> {
+    storage: S,
+    /// Versione di NOVA OS.
+    system: Version,
+    /// In ordine di identificativo.
+    installed: Vec<Installed>,
+    publishers: Publishers,
+    incoming: Option<Incoming>,
+}
+
+impl<S: Storage> Packages<S> {
+    /// Completa o annulla ciò che un'interruzione ha lasciato a metà e legge le applicazioni installate.
+    /// Quelle con un manifesto errato non compaiono.
+    pub fn open(mut storage: S, system: Version) -> Result<Self, S::Error> {
+        let name = storage.read(SWAP, nova_app_manifest::MAX_LENGTH)?;
+        if let Some(name) = name.and_then(|name| String::from_utf8(name).ok())
+            && storage.exists(NEW)?
+        {
+            swap(&mut storage, &name)?;
+        }
+        // Se resta qualcosa in arrivo non va installato. Si libera spazio prima di scrivere: il disco può
+        // essere pieno.
+        if storage.exists(NEW)? {
+            storage.remove(SWAP)?;
+            storage.sync()?;
+            storage.remove(NEW)?;
+        }
+        storage.remove(OLD)?;
+        let mut publishers = Publishers::load(&mut storage)?;
+        let mut installed = Vec::new();
+        for name in storage.list("")? {
+            if let Some(application) = read(&mut storage, &name)? {
+                installed.push(application);
+            }
+        }
+        installed.sort_by(|one, other| one.manifest.name.cmp(&other.manifest.name));
+        // L'interruzione può essere avvenuta prima di ricordare la chiave.
+        for application in &installed {
+            if let Some(key) = application.key {
+                publishers.remember(&application.manifest.name, key);
+            }
+        }
+        publishers.save(&mut storage)?;
+        storage.remove(SWAP)?;
+        storage.sync()?;
+        Ok(Self {
+            storage,
+            system,
+            installed,
+            publishers,
+            incoming: None,
+        })
+    }
+
+    /// In ordine di identificativo.
+    #[must_use]
+    pub fn installed(&self) -> &[Installed] {
+        &self.installed
+    }
+
+    /// Applicazione che si sta ricevendo.
+    #[must_use]
+    pub fn incoming(&self) -> Option<&Manifest> {
+        let incoming = self.incoming.as_ref();
+        incoming.map(|incoming| &incoming.package().manifest)
+    }
+
+    /// Comincia a ricevere un pacchetto dalla sua intestazione.
+    pub fn begin(&mut self, head: &[u8]) -> Result<Proposal, Error<S::Error>> {
+        if self.incoming.is_some() {
+            return Err(Error::Refused(Refusal::Order));
+        }
+        let package =
+            Package::parse(head).map_err(|error| Error::Refused(Refusal::Package(error)))?;
+        self.check(&package).map_err(Error::Refused)?;
+        let name = &package.manifest.name;
+        let proposal = Proposal {
+            manifest: package.manifest.clone(),
+            key: package.key,
+            is_known: self.publishers.get(name).is_some(),
+            previous: self.find(name).map(|known| known.manifest.version),
+            content_length: package.content_length(),
+        };
+        self.incoming = Some(Incoming::start(&mut self.storage, package, head)?);
+        // Conclude i file vuoti con cui può iniziare l'elenco.
+        self.receive(&[])?;
+        Ok(proposal)
+    }
+
+    /// Riceve la parte successiva del contenuto. Se è errata il pacchetto viene abbandonato.
+    pub fn receive(&mut self, data: &[u8]) -> Result<(), Error<S::Error>> {
+        let incoming = self.incoming.as_mut();
+        let incoming = incoming.ok_or(Error::Refused(Refusal::Order))?;
+        if !incoming.receive(&mut self.storage, data)? {
+            self.cancel()?;
+            return Err(Error::Refused(Refusal::Content));
+        }
+        Ok(())
+    }
+
+    /// Mette l'applicazione al suo posto, se l'utente ha accettato proprio questa chiave.
+    ///
+    /// Un rifiuto non abbandona il pacchetto: si può riprovare, per esempio dopo aver installato ciò che
+    /// manca.
+    pub fn commit(&mut self, accepted: PublicKey) -> Result<(), Error<S::Error>> {
+        let incoming = self.incoming.as_ref();
+        let incoming = incoming.ok_or(Error::Refused(Refusal::Order))?;
+        if !incoming.is_complete() {
+            return Err(Error::Refused(Refusal::Content));
+        }
+        let package = incoming.package();
+        if package.key != accepted {
+            return Err(Error::Refused(Refusal::Publisher));
+        }
+        self.check(package).map_err(Error::Refused)?;
+        let new = Installed {
+            manifest: package.manifest.clone(),
+            key: Some(package.key),
+        };
+        let name = new.manifest.name.clone();
+
+        self.storage.sync()?;
+        self.storage.write(SWAP, name.as_bytes())?;
+        self.storage.sync()?;
+        // Da qui un'interruzione completa l'installazione invece di annullarla.
+        swap(&mut self.storage, &name)?;
+        self.publishers.remember(&name, accepted);
+        self.publishers.save(&mut self.storage)?;
+        self.storage.remove(SWAP)?;
+        self.storage.sync()?;
+        self.storage.remove(OLD)?;
+
+        self.incoming = None;
+        match self.position(&name) {
+            Ok(index) => self.installed[index] = new,
+            Err(index) => self.installed.insert(index, new),
+        }
+        Ok(())
+    }
+
+    /// Abbandona il pacchetto in arrivo, se c'è.
+    pub fn cancel(&mut self) -> Result<(), S::Error> {
+        self.incoming = None;
+        self.storage.remove(NEW)
+    }
+
+    /// Rimuove un'applicazione. I dati degli utenti e la chiave di chi l'ha pubblicata restano: nessun
+    /// altro potrà usarne l'identificativo per leggere quei dati.
+    pub fn uninstall(&mut self, name: &str) -> Result<(), Error<S::Error>> {
+        let index = self.position(name);
+        let index = index.map_err(|_| Error::Refused(Refusal::NotFound))?;
+        let needs = |other: &&Installed| {
+            let mut requirements = other.manifest.requirements.iter();
+            other.manifest.name != name && requirements.any(|required| required.name == name)
+        };
+        if let Some(other) = self.installed.iter().find(needs) {
+            return Err(Error::Refused(Refusal::Needed(other.manifest.name.clone())));
+        }
+        self.storage.remove(OLD)?;
+        self.storage.rename(name, OLD)?;
+        self.storage.sync()?;
+        self.storage.remove(OLD)?;
+        self.installed.remove(index);
+        Ok(())
+    }
+
+    fn position(&self, name: &str) -> Result<usize, usize> {
+        self.installed
+            .binary_search_by(|application| application.manifest.name.as_str().cmp(name))
+    }
+
+    fn find(&self, name: &str) -> Option<&Installed> {
+        self.position(name).ok().map(|index| &self.installed[index])
+    }
+
+    /// Regole che dipendono da ciò che è già installato.
+    fn check(&self, package: &Package) -> Result<(), Refusal> {
+        let new = &package.manifest;
+        if new.system > self.system {
+            return Err(Refusal::System(new.system));
+        }
+        match self.publishers.get(&new.name) {
+            Some(key) if key != package.key => return Err(Refusal::Publisher),
+            None if self.publishers.is_full() => return Err(Refusal::Limit),
+            _ => {}
+        }
+        if let Some(old) = self.find(&new.name)
+            && old.manifest.version > new.version
+        {
+            return Err(Refusal::Older(old.manifest.version));
+        }
+        for required in &new.requirements {
+            let is_available = self
+                .find(&required.name)
+                .is_some_and(|other| other.manifest.version.satisfies(required.version));
+            if !is_available {
+                return Err(Refusal::Missing(required.name.clone()));
+            }
+        }
+        for other in &self.installed {
+            let mut requirements = other.manifest.requirements.iter();
+            let is_broken = other.manifest.name != new.name
+                && requirements.any(|required| {
+                    required.name == new.name && !new.version.satisfies(required.version)
+                });
+            if is_broken {
+                return Err(Refusal::Needed(other.manifest.name.clone()));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Sostituisce `name` con [`NEW`]. Si può ripetere dopo un'interruzione in qualsiasi punto.
+fn swap<S: Storage>(storage: &mut S, name: &str) -> Result<(), S::Error> {
+    if storage.exists(name)? {
+        storage.remove(OLD)?;
+        storage.rename(name, OLD)?;
+    }
+    storage.rename(NEW, name)?;
+    storage.sync()
+}
+
+fn read<S: Storage>(storage: &mut S, name: &str) -> Result<Option<Installed>, S::Error> {
+    if name.starts_with('.') {
+        return Ok(None);
+    }
+    let text = storage.read(&join(name, FILE), nova_app_manifest::MAX_LENGTH)?;
+    let manifest = text
+        .and_then(|text| String::from_utf8(text).ok())
+        .and_then(|text| Manifest::parse(&text).ok());
+    let Some(manifest) = manifest.filter(|manifest| manifest.name == name) else {
+        return Ok(None);
+    };
+    let seal = storage.read(&join(name, SEAL), nova_package::MAX_HEAD)?;
+    let key = seal
+        .and_then(|seal| Package::parse(&seal).ok())
+        .filter(|package| package.manifest == manifest)
+        .map(|package| package.key);
+    Ok(Some(Installed { manifest, key }))
+}
+
+fn join(folder: &str, path: &str) -> String {
+    alloc::format!("{folder}/{path}")
+}

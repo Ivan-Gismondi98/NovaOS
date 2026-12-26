@@ -20,8 +20,8 @@ pub struct File {
     pub fingerprint: [u8; 32],
 }
 
-/// Un percorso resta dentro la cartella dell'applicazione e non prende il posto del manifesto, che è già
-/// nell'intestazione.
+/// Un percorso resta dentro la cartella dell'applicazione e non prende il posto dei file che vi aggiunge
+/// l'installazione.
 #[must_use]
 pub fn is_valid_path(path: &str) -> bool {
     let is_valid_name = |name: &str| {
@@ -33,7 +33,9 @@ pub fn is_valid_path(path: &str) -> bool {
     };
     path.len() <= MAX_PATH
         && path.split('/').all(is_valid_name)
-        && path.split('/').next() != Some(nova_app_manifest::FILE)
+        && !path.split('/').next().is_some_and(|first| {
+            [nova_app_manifest::FILE, nova_app_manifest::SEAL].contains(&first)
+        })
 }
 
 /// Percorsi ammessi, in ordine e senza ripetizioni. Nessun file è anche una cartella.
@@ -121,6 +123,7 @@ mod tests {
             "a\nb",
             "a\0",
             "applicazione.txt",
+            "applicazione.firma",
             "applicazione.txt/a",
             &long,
         ] {

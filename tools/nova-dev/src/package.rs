@@ -29,7 +29,7 @@ pub(crate) fn create_key(path: &Path) -> Result<(), Error> {
     println!(
         "Chiave creata: {}\nChiave pubblica: {}\nConservala al sicuro e fuori dal repository: serve per ogni aggiornamento.",
         path.display(),
-        hex(&SecretKey::new(&bytes).public().0)
+        SecretKey::new(&bytes).public()
     );
     Ok(())
 }
@@ -43,7 +43,7 @@ pub(crate) fn create(options: &PackageOptions) -> Result<(), Error> {
         package.manifest.name,
         package.manifest.version,
         package.files.len(),
-        hex(&package.key.0)
+        package.key
     );
     Ok(())
 }
@@ -56,7 +56,7 @@ fn read_key(path: &Path) -> Result<SecretKey, Error> {
 }
 
 /// Crea in `output` il pacchetto dell'applicazione in `folder`.
-fn write(folder: &Path, key: &SecretKey, output: &Path) -> Result<Package, Error> {
+pub(crate) fn write(folder: &Path, key: &SecretKey, output: &Path) -> Result<Package, Error> {
     let manifest = folder.join(nova_app_manifest::FILE);
     let manifest = fs::read_to_string(&manifest)
         .map_err(|error| format!("{}: {error}", manifest.display()))?;
