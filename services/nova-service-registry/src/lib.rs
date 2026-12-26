@@ -10,7 +10,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use nova_supervision::{Activation, Definition, Failures, Refusal, Restart};
+use nova_supervision::{Activation, Definition, Dependency, Failures, Refusal, Restart};
 
 /// Un'attesa accetta 16 oggetti: uno per servizio e uno per chi ha avviato il gestore.
 pub const MAX_SERVICES: usize = 15;
@@ -61,6 +61,13 @@ impl<R> Phase<R> {
     }
 }
 
+/// Dipendenza da un servizio definito prima.
+#[derive(Clone, Copy, Debug)]
+struct Link {
+    index: usize,
+    is_optional: bool,
+}
+
 #[derive(Debug)]
 struct Service<P, R> {
     name: String,
@@ -69,8 +76,7 @@ struct Service<P, R> {
     restart: Restart,
     has_resources: bool,
     response_limit: Duration,
-    /// Posizioni di servizi definiti prima.
-    dependencies: Vec<usize>,
+    dependencies: Vec<Link>,
     phase: Phase<R>,
     failures: Failures,
 }
@@ -133,8 +139,14 @@ impl<P, R> Registry<P, R> {
         if self.services.len() == MAX_SERVICES {
             return Err(Refusal::Limit);
         }
-        let dependencies = definition.dependencies().map(|name| self.find(name));
-        let dependencies: Option<Vec<_>> = dependencies.collect();
+        let mut dependencies = Vec::new();
+        for Dependency { name, is_optional } in definition.dependencies() {
+            match self.find(name) {
+                Some(index) => dependencies.push(Link { index, is_optional }),
+                None if is_optional => {}
+                None => return Err(Refusal::Dependency),
+            }
+        }
         self.services.push(Service {
             name: definition.name.into(),
             program,
@@ -142,7 +154,7 @@ impl<P, R> Registry<P, R> {
             restart: definition.restart,
             has_resources: definition.has_resources,
             response_limit: Duration::from_millis(definition.response_limit.into()),
-            dependencies: dependencies.ok_or(Refusal::Dependency)?,
+            dependencies,
             phase: Phase::Idle,
             failures: Failures::default(),
         });
@@ -181,7 +193,8 @@ impl<P, R> Registry<P, R> {
     /// Un servizio può usare solo le dipendenze che ha dichiarato.
     #[must_use]
     pub fn may_use(&self, client: usize, target: usize) -> bool {
-        self.services[client].dependencies.contains(&target)
+        let mut dependencies = self.services[client].dependencies.iter();
+        dependencies.any(|link| link.index == target)
     }
 
     /// Chiede che il servizio parta, con ciò da cui dipende. Falso se è finito e non ripartirà.
@@ -192,7 +205,7 @@ impl<P, R> Registry<P, R> {
                 self.services[index].phase = Phase::Wanted(Duration::ZERO);
                 // Definite prima, quindi la ricorsione finisce.
                 for position in 0..self.services[index].dependencies.len() {
-                    self.request(self.services[index].dependencies[position]);
+                    self.request(self.services[index].dependencies[position].index);
                 }
                 true
             }
@@ -205,17 +218,22 @@ impl<P, R> Registry<P, R> {
         for index in 0..self.services.len() {
             match self.services[index].phase {
                 Phase::Wanted(from) => {
-                    if self.dependencies(index).any(Phase::is_abandoned) {
+                    if self
+                        .dependencies(index)
+                        .any(|(phase, is_optional)| phase.is_abandoned() && !is_optional)
+                    {
                         self.services[index].phase = Phase::Abandoned;
                         return Some(Step::Orphan(index));
                     }
                     // Una dipendenza su richiesta può essersi fermata nel frattempo.
-                    let idle = self.dependencies(index).position(Phase::is_idle);
+                    let idle = self
+                        .dependencies(index)
+                        .position(|(phase, _)| phase.is_idle());
                     if let Some(position) = idle {
-                        self.request(self.services[index].dependencies[position]);
+                        self.request(self.services[index].dependencies[position].index);
                         return self.step(now);
                     }
-                    if now < from || !self.dependencies(index).all(Phase::is_available) {
+                    if now < from || !self.can_start(index) {
                         continue;
                     }
                     if !self.services[index].has_resources {
@@ -231,9 +249,16 @@ impl<P, R> Registry<P, R> {
         None
     }
 
-    fn dependencies(&self, index: usize) -> impl Iterator<Item = &Phase<R>> {
-        let positions = self.services[index].dependencies.iter();
-        positions.map(|position| &self.services[*position].phase)
+    /// Le dipendenze sono pronte, oppure sono facoltative e non lo saranno più.
+    fn can_start(&self, index: usize) -> bool {
+        self.dependencies(index)
+            .all(|(phase, is_optional)| phase.is_available() || is_optional && phase.is_abandoned())
+    }
+
+    /// Stato delle dipendenze, con vero per quelle facoltative.
+    fn dependencies(&self, index: usize) -> impl Iterator<Item = (&Phase<R>, bool)> {
+        let links = self.services[index].dependencies.iter();
+        links.map(|link| (&self.services[link.index].phase, link.is_optional))
     }
 
     /// Indica se il servizio attende le proprie risorse.
@@ -370,9 +395,7 @@ impl<P, R> Registry<P, R> {
         let deadlines = (0..self.services.len()).flat_map(|index| {
             let found = match &self.services[index].phase {
                 // Altrimenti attende le dipendenze, non il tempo.
-                Phase::Wanted(from) if self.dependencies(index).all(Phase::is_available) => {
-                    [Some(*from), None]
-                }
+                Phase::Wanted(from) if self.can_start(index) => [Some(*from), None],
                 Phase::Preparing(limit) => [Some(*limit), None],
                 Phase::Active(active) => [active.answer_by, active.next_check],
                 _ => [None, None],

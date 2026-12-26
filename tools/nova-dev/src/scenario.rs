@@ -946,6 +946,7 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "Primo utente creato",
             "Amministrazione provata",
+            "Suoni senza scheda audio provati",
             "Sessione di mario provata",
             "Accesso con password riuscito",
             "Sessione di anna provata",
@@ -970,6 +971,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
+            "Suoni di sistema provati",
             "Applicazione isolata, documenti: nulla",
             "Rete locale esclusa senza il permesso",
             "Applicazione isolata, documenti: lettura",

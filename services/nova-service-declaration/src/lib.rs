@@ -173,7 +173,8 @@ pub enum Exclusion {
 }
 
 /// Servizi che possono partire, in un ordine in cui ognuno segue le proprie dipendenze, e quelli
-/// esclusi. Insieme i primi occupano al massimo `pages` pagine.
+/// esclusi. Insieme i primi occupano al massimo `pages` pagine. Una dipendenza facoltativa conta solo per
+/// l'ordine.
 #[must_use]
 pub fn select(
     services: &[Definition<'_>],
@@ -182,14 +183,22 @@ pub fn select(
     let mut selected: Vec<usize> = Vec::with_capacity(services.len());
     let mut excluded = Vec::new();
     let mut remaining: Vec<usize> = (0..services.len()).collect();
+    // Falso quando chi resta attende solo servizi che non possono partire prima.
+    let mut awaits_optional = true;
     loop {
-        let before = remaining.len();
+        let waiting = remaining.clone();
         remaining.retain(|index| {
             let service = &services[*index];
-            let is_selected = |name| selected.iter().any(|other| services[*other].name == name);
-            if !service.dependencies().all(is_selected) {
+            let contains =
+                |list: &[usize], name| list.iter().any(|one| services[*one].name == name);
+            let is_blocked = service.dependencies().any(|other| match other.is_optional {
+                true => awaits_optional && contains(&waiting, other.name),
+                false => !contains(&selected, other.name),
+            });
+            if is_blocked {
                 return true;
             }
+            awaits_optional = true;
             match pages.checked_sub(service.pages) {
                 Some(rest) => {
                     pages = rest;
@@ -199,8 +208,11 @@ pub fn select(
             }
             false
         });
-        if remaining.len() == before {
-            break;
+        if remaining.len() == waiting.len() {
+            if !awaits_optional {
+                break;
+            }
+            awaits_optional = false;
         }
     }
     let remaining = remaining.into_iter();
@@ -308,9 +320,14 @@ mod tests {
             service("solo", "solo"),
             service("orfano", "assente"),
             service("figlio", "orfano"),
+            service("suoni", "audio? assente? orfano?"),
+            service("audio", "registro"),
+            service("giro-a", "giro-b?"),
+            service("giro-b", "giro-a?"),
         ];
         let (selected, excluded) = select(&services, 100);
-        assert_eq!(selected, [2, 1, 0]);
+        // Chi attende solo un servizio escluso, o un giro di attese, parte per ultimo.
+        assert_eq!(selected, [2, 9, 1, 0, 8, 10, 11]);
         let expected = [3, 4, 5, 6, 7].map(|index| (index, Exclusion::Dependency));
         assert_eq!(excluded, expected);
         assert_eq!(select(&[], 0), (Vec::new(), Vec::new()));

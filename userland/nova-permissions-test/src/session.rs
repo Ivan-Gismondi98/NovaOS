@@ -4,7 +4,8 @@
 use std::fs;
 use std::os::nova::take_service;
 use std::path::Path;
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use nova_audio_client::{Audio, WHOLE};
 use nova_identity_client::{Identity, Refusal as LoginRefusal, Reply as Login, Request as Ask};
@@ -16,6 +17,9 @@ use nova_permissions_client::{
 use nova_rt::ipc::{Channel, Handle, Message};
 use nova_secrets_client::Secrets;
 use nova_supervision::system::{OPEN_SESSION, PROTOCOL, SERVICE};
+use nova_system_sounds_client::{
+    Error as SoundError, Outcome, Refusal as SoundRefusal, SystemSounds,
+};
 
 use crate::application::{CHANGED, LETTER};
 
@@ -169,6 +173,7 @@ pub(crate) fn run() {
         identity.perform(&request, TIMEOUT)
     };
     if is_first {
+        check_sounds();
         first(&session, &editor);
         println!("Prima sessione provata");
     } else if !fs::exists(CHANGED_PASSWORD).unwrap() {
@@ -181,6 +186,28 @@ pub(crate) fn run() {
         change(SECOND, THIRD).unwrap();
         println!("Terza sessione provata");
     }
+}
+
+/// Il primo suono esce per intero: lo controlla tools/nova-dev, `sound.rs`.
+fn check_sounds() {
+    let sounds = SystemSounds(service(nova_system_sounds_client::SERVICE));
+    let play = |id| sounds.play(id, TIMEOUT);
+    let missing = Err(SoundError::Refused(SoundRefusal::NotFound));
+    assert_eq!(play("rete.inventata"), missing);
+    let wrong = Err(SoundError::Refused(SoundRefusal::Request));
+    assert_eq!(play("../catalogo"), wrong);
+    // I suoni dell'interfaccia sono spenti finché l'utente non li sceglie.
+    assert_eq!(play("interfaccia.volume"), Ok(Outcome::Disabled));
+
+    assert_eq!(play("rete.persa"), Ok(Outcome::Played));
+    // Lo stesso evento non si ripete finché il suo suono non è finito.
+    assert_eq!(play("rete.persa"), Ok(Outcome::Limited));
+    let end = Instant::now() + Duration::from_secs(60);
+    while play("rete.persa").unwrap() == Outcome::Limited {
+        assert!(Instant::now() < end, "suono mai finito");
+        thread::sleep(Duration::from_millis(50));
+    }
+    println!("Suoni di sistema provati");
 }
 
 fn first(session: &Session, editor: &Application) {

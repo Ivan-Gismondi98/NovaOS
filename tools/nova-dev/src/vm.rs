@@ -114,9 +114,12 @@ pub(crate) fn boot(
         Devices::Graphics => volume::check_graphics(&work_dir.0, &log.with_extension(""))?,
         Devices::System => volume::check_system(&work_dir.0)?,
         Devices::Identity => volume::check_identity(&work_dir.0)?,
-        Devices::Permissions => volume::check_permissions(&work_dir.0)?,
         Devices::Packages => volume::check_packages(&work_dir.0)?,
         Devices::Applications => volume::check_applications(&work_dir.0)?,
+        Devices::Permissions => {
+            volume::check_permissions(&work_dir.0)?;
+            sound::check_system(&work_dir.0)?;
+        }
         Devices::Sound => sound::check(&work_dir.0)?,
         _ => {}
     }
@@ -450,10 +453,9 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 format("out")
             ),
         );
-        // La prima scheda ha una sola uscita; la seconda, presente in ogni caso, un'uscita e un ingresso.
+        // La prima scheda ha una sola uscita; la seconda un'uscita e un ingresso.
         // Ogni coda ha il proprio interrupt.
-        let first = usize::from(devices != Devices::Sound);
-        for (index, streams) in [1, 2].into_iter().enumerate().skip(first) {
+        for (index, streams) in [1, 2].into_iter().enumerate() {
             let bus = 9 + index as u32;
             add("-device", port(bus));
             add(

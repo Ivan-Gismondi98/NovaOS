@@ -20,7 +20,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `drivers/nova-input`, `drivers/nova-evdev`, `drivers/nova-input-client` e `drivers/nova-input-driver`: [tastiere, mouse e schermi tattili](../drivers/input.md);
 - `drivers/nova-screen`, `drivers/nova-screen-client`, `drivers/nova-screen-server`, `drivers/nova-screen-driver` e `drivers/nova-boot-screen-driver`: [schermi](../drivers/schermi.md);
 - `audio/nova-audio-protocol`, `audio/nova-audio-core`, `audio/nova-audio-client` e `audio/nova-audio-service`: [servizio audio](../audio/servizio-audio.md);
-- `audio/nova-system-sounds`: [suoni di sistema](../audio/suoni-di-sistema.md);
+- `audio/nova-system-sounds`, `audio/nova-system-sounds-client` e `audio/nova-sound-manager`: [suoni di sistema](../audio/suoni-di-sistema.md);
 - `display/nova-display-protocol`: [protocollo delle finestre](../display/finestre.md);
 - `network/nova-net-stack` e `network/nova-net-simulator`: [protocolli di rete](../network/protocolli.md) e rete simulata per le prove;
 - `network/nova-net-protocol`, `network/nova-net-client` e `network/nova-network-service`: [servizio di rete](../network/servizio-di-rete.md);

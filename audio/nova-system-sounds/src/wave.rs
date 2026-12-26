@@ -75,14 +75,19 @@ impl<'a> Wave<'a> {
     }
 
     /// Il suono diviso in periodi, l'ultimo completato con il silenzio.
-    pub fn periods(&self) -> impl Iterator<Item = Period> + use<'a> {
-        self.frames.chunks(PERIOD).map(|frames| {
-            let mut period = SILENCE;
-            for (target, frame) in period.iter_mut().zip(frames) {
-                *target = decode(*frame);
-            }
-            period
-        })
+    pub fn periods(&self) -> impl Iterator<Item = Period> {
+        (0..).map_while(|index| self.period(index))
+    }
+
+    /// Un solo periodo, o `None` dopo la fine.
+    #[must_use]
+    pub fn period(&self, index: usize) -> Option<Period> {
+        let frames = self.frames.chunks(PERIOD).nth(index)?;
+        let mut period = SILENCE;
+        for (target, frame) in period.iter_mut().zip(frames) {
+            *target = decode(*frame);
+        }
+        Some(period)
     }
 }
 

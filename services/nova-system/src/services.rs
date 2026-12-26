@@ -24,6 +24,7 @@ use nova_supervision::{
     CONNECT, CONNECTED, DEFINE, Definition, ENDED, GIVE, MAX_DEFINITION, MAX_NAME, NEED, PROTOCOL,
     REFUSED, RENEW, UNAVAILABLE, is_valid_name,
 };
+use nova_system_sounds_client::SystemSounds;
 
 use crate::audit::Audit;
 use crate::child::Child;
@@ -53,6 +54,7 @@ enum Target {
     Packages,
     Network,
     Audio,
+    Sounds,
     Display,
 }
 
@@ -66,6 +68,7 @@ impl Target {
             Self::Packages => nova_package_client::SERVICE,
             Self::Network => nova_net_client::SERVICE,
             Self::Audio => nova_audio_client::SERVICE,
+            Self::Sounds => nova_system_sounds_client::SERVICE,
             Self::Display => nova_display_client::SERVICE,
         }
     }
@@ -237,6 +240,29 @@ impl Remote for Audio {
     }
 }
 
+impl Remote for SystemSounds {
+    const TARGET: Target = Target::Sounds;
+    /// Chiede sempre un canale per una sessione.
+    type Request<'a> = ();
+    type Reply = Self;
+
+    fn new(channel: Channel) -> Self {
+        Self(channel)
+    }
+
+    fn into_channel(self) -> Channel {
+        self.0
+    }
+
+    fn send(&self, (): &()) -> Result<(), Problem> {
+        Ok(self.request_share(NOW)?)
+    }
+
+    fn receive(&self) -> Result<Self, Problem> {
+        self.receive_share(NOW)?.map_err(Problem::Sounds)
+    }
+}
+
 impl Remote for Control {
     const TARGET: Target = Target::Display;
     /// Chiede sempre un canale per una sessione, che potrà crearne per le applicazioni.
@@ -294,7 +320,8 @@ pub(crate) struct Services {
     secrets: Link,
     packages: Link,
     network: Link,
-    sound: Link,
+    audio: Link,
+    sounds: Link,
     display: Link,
     /// Richieste di collegamento a cui il gestore deve ancora rispondere, in ordine.
     connecting: VecDeque<Target>,
@@ -361,7 +388,8 @@ impl Services {
             secrets: Link::Closed,
             packages: Link::Closed,
             network: Link::Closed,
-            sound: Link::Closed,
+            audio: Link::Closed,
+            sounds: Link::Closed,
             display: Link::Closed,
             connecting: VecDeque::new(),
             pages,
@@ -467,7 +495,8 @@ impl Services {
             Target::Secrets => &mut self.secrets,
             Target::Packages => &mut self.packages,
             Target::Network => &mut self.network,
-            Target::Audio => &mut self.sound,
+            Target::Audio => &mut self.audio,
+            Target::Sounds => &mut self.sounds,
             Target::Display => &mut self.display,
             Target::Audit | Target::Identity => &mut self.identity,
         }
@@ -500,57 +529,54 @@ impl Services {
     /// Canale verso il servizio dei pacchetti per una sessione. Se manca le applicazioni già installate
     /// funzionano comunque.
     pub(crate) fn open_packages(&mut self, base: &Base) -> Result<Option<Packages>, Problem> {
-        match self.ask::<Packages>(base, &()) {
-            Ok(packages) => Ok(Some(packages)),
-            Err(problem @ (Problem::Missing(_) | Problem::Packages(_))) => {
-                log!("Pacchetti non disponibili: {problem:?}");
-                Ok(None)
-            }
-            Err(problem) => Err(problem),
-        }
+        self.open_optional(base)
     }
 
-    /// Canale verso la rete per una sessione. Senza rete il resto del sistema funziona comunque.
+    /// Canale verso la rete per una sessione.
     pub(crate) fn open_network(&mut self, base: &Base) -> Result<Option<Network>, Problem> {
         if !self.has_network {
             return Ok(None);
         }
-        match self.ask::<Network>(base, &()) {
-            Ok(network) => Ok(Some(network)),
-            Err(problem @ (Problem::Missing(_) | Problem::Network(_))) => {
-                log!("Rete non disponibile: {problem:?}");
-                Ok(None)
-            }
-            Err(problem) => Err(problem),
-        }
+        self.open_optional(base)
     }
 
-    /// Canale verso l'audio per una sessione, che controlla anche il volume generale. Senza audio il resto
-    /// del sistema funziona comunque.
+    /// Canale verso l'audio per una sessione, che controlla anche il volume generale.
     pub(crate) fn open_audio(&mut self, base: &Base) -> Result<Option<Audio>, Problem> {
         if !self.has_audio {
             return Ok(None);
         }
-        match self.ask::<Audio>(base, &()) {
-            Ok(audio) => Ok(Some(audio)),
-            Err(problem @ (Problem::Missing(_) | Problem::Audio(_))) => {
-                log!("Audio non disponibile: {problem:?}");
-                Ok(None)
-            }
-            Err(problem) => Err(problem),
-        }
+        self.open_optional(base)
     }
 
-    /// Canale con cui una sessione apre il servizio grafico alle applicazioni. Senza schermi il resto del
-    /// sistema funziona comunque.
+    /// Canale con cui una sessione segnala gli eventi che hanno un suono. Non serve una scheda audio.
+    pub(crate) fn open_sounds(&mut self, base: &Base) -> Result<Option<SystemSounds>, Problem> {
+        self.open_optional(base)
+    }
+
+    /// Canale con cui una sessione apre il servizio grafico alle applicazioni.
     pub(crate) fn open_display(&mut self, base: &Base) -> Result<Option<Control>, Problem> {
         if !self.has_display {
             return Ok(None);
         }
-        match self.ask::<Control>(base, &()) {
-            Ok(display) => Ok(Some(display)),
-            Err(problem @ (Problem::Missing(_) | Problem::Display(_))) => {
-                log!("Schermi non disponibili: {problem:?}");
+        self.open_optional(base)
+    }
+
+    /// Canale per una sessione verso un servizio senza il quale il resto del sistema funziona comunque.
+    fn open_optional<R>(&mut self, base: &Base) -> Result<Option<R>, Problem>
+    where
+        R: for<'a> Remote<Request<'a> = (), Reply = R>,
+    {
+        match self.ask::<R>(base, &()) {
+            Ok(service) => Ok(Some(service)),
+            Err(
+                problem @ (Problem::Missing(_)
+                | Problem::Packages(_)
+                | Problem::Network(_)
+                | Problem::Audio(_)
+                | Problem::Sounds(_)
+                | Problem::Display(_)),
+            ) => {
+                log!("Servizio {} non disponibile: {problem:?}", R::TARGET.name());
                 Ok(None)
             }
             Err(problem) => Err(problem),

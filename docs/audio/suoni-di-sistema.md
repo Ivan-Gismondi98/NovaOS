@@ -2,7 +2,7 @@
 
 I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requisiti sono nella REV18, le scelte nella decisione [0059](../decisions/0059-suoni-di-sistema.md).
 
-**Oggi esistono i file, il catalogo e una libreria con le regole. Nessun programma la usa ancora e nessun evento riproduce un suono.**
+**Il servizio esiste e riproduce i suoni che gli vengono chiesti, ma nessun evento reale del sistema lo usa ancora.** Valgono sempre le preferenze predefinite: non si possono ancora cambiare.
 
 | Percorso | Contenuto |
 |---|---|
@@ -10,7 +10,9 @@ I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requis
 | `assets/audio/catalogo.txt` | Identificatore, file e profilo di ogni evento |
 | `assets/audio/SHA256SUMS` | Impronte dei file |
 | `docs/audio/suoni/` | Documenti ricevuti con i suoni, invariati |
-| `audio/nova-system-sounds` | Catalogo, preferenze, lettura dei WAV e limiti alla riproduzione |
+| `audio/nova-system-sounds` | Catalogo, preferenze, lettura dei WAV, limiti alla riproduzione e messaggi |
+| `audio/nova-sound-manager` | NOVA Sound Manager, il servizio `suoni` |
+| `audio/nova-system-sounds-client` | Accesso dei programmi |
 
 ## Catalogo
 
@@ -26,6 +28,19 @@ L'ultima parola è il profilo più ridotto che attiva il suono.
 | Minimal | 6, `minimal` |
 | Standard, predefinito | 17, `minimal` e `standard` |
 | Completo | Tutti i 40 |
+
+## Uso
+
+Un programma segnala un evento con `play` e il suo identificatore, per esempio `rete.persa`. Il servizio risponde appena il suono inizia:
+
+| Risposta | Significato |
+|---|---|
+| `Played` | Il suono è iniziato |
+| `Disabled` | Le preferenze lo escludono |
+| `Limited` | Troppi suoni, o lo stesso, in poco tempo |
+| `Unavailable` | Manca l'audio, oppure il file non si può leggere |
+
+Un evento che non è nel catalogo viene rifiutato. Il canale arriva alla sessione dell'utente come servizio `suoni`; le applicazioni non lo ricevono. Senza scheda audio il servizio funziona e risponde `Unavailable`. Se il servizio audio riparte, il suono in corso si perde e il successivo usa quello nuovo.
 
 ## Preferenze
 
@@ -64,13 +79,20 @@ Un testo errato viene rifiutato per intero. Il salvataggio su disco arriva con l
 
 Su Linux: catalogo valido ed errato, file mancanti o in più, impronte, formato, stato iniziale uguale al catalogo originale e suoni dell'interfaccia attivi solo in Completo. Per le regole: profili e modifiche, preferenze salvate e rilette, testi errati, WAV danneggiati, incompleti o in altri formati, 200.000 file alterati a caso, ripetizioni e raffiche.
 
+In QEMU, nel sistema completo:
+
+- scenario `permessi`: un suono esce identico al suo file, campione per campione; lo stesso evento non si ripete finché non è finito, poi sì; un suono spento non parte; eventi inesistenti e nomi errati vengono rifiutati;
+- scenario `identita`, senza scheda audio: il servizio parte e risponde.
+
+Non ancora provati: il riavvio del servizio audio durante un suono e l'ascolto su un computer vero.
+
 ## Tappe
 
 | Tappa | Contenuto | Stato |
 |---|---|---|
 | S1 | File, catalogo e controlli | Realizzata |
-| S2 | Regole: profili, preferenze, lettura dei file, limiti alle ripetizioni | Realizzata, non ancora usata dal sistema |
-| S3 | Servizio e interfaccia per i programmi | Da iniziare |
+| S2 | Regole: profili, preferenze, lettura dei file, limiti alle ripetizioni | Realizzata |
+| S3 | Servizio e interfaccia per i programmi | Realizzata |
 | S4 | Preferenze salvate, anteprima, suoni sostitutivi | Da iniziare |
 | S5 | I 7 eventi già presenti nel sistema | Da iniziare |
 | S6 | Pagina nelle Impostazioni | Fase 13 |

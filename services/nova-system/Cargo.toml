@@ -32,6 +32,7 @@ nova-secrets-client = { path = "../nova-secrets-client" }
 nova-program = { path = "../../userland/nova-program" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-service-declaration = { path = "../nova-service-declaration" }
+nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
 nova-supervision = { path = "../nova-supervision" }
 nova-volumes = { path = "../../storage/nova-volumes" }
 

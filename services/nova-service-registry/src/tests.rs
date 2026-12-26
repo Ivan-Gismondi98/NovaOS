@@ -98,6 +98,25 @@ fn a_completed_dependency_is_enough() {
 }
 
 #[test]
+fn an_optional_dependency_is_awaited_only_while_it_can_start() {
+    let once = Definition {
+        restart: Restart::Never,
+        ..supervised("a")
+    };
+    let mut services = define(&[once, definition("b", "a?"), definition("c", "assente?")]);
+    // Chi non trova l'altro servizio parte subito.
+    assert_eq!(start_all(&mut services, NOW), [0, 2]);
+    assert!(services.may_use(1, 0));
+    assert_eq!(services.ended(0, false, NOW), Verdict::Abandoned);
+    assert_eq!(start_all(&mut services, NOW), [1]);
+
+    let mut services = define(&[supervised("a"), definition("b", "a?")]);
+    assert_eq!(start_all(&mut services, NOW), [0]);
+    assert!(services.set_ready(0, NOW));
+    assert_eq!(start_all(&mut services, NOW), [1]);
+}
+
+#[test]
 fn an_abandoned_dependency_stops_who_waits() {
     let once = Definition {
         restart: Restart::Never,

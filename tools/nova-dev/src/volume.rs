@@ -259,6 +259,9 @@ fn find<'a>(programs: &'a [(&str, PathBuf)], test: &str) -> Result<&'a PathBuf, 
     Ok(program)
 }
 
+/// Suoni di sistema e loro catalogo.
+pub(crate) const SOUNDS: &str = "assets/audio";
+
 /// Aggiunge i servizi del sistema e le cartelle che usano.
 fn add_services(directory: &Path) -> Result<(), Error> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -271,6 +274,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         ("pacchetti", "applications/nova-package-service"),
         ("rete", "network/nova-network-service"),
         ("audio", "audio/nova-audio-service"),
+        ("suoni", "audio/nova-sound-manager"),
     ] {
         let package = Path::new(package);
         let binary = package.file_name().unwrap_or_default();
@@ -294,6 +298,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
     for folder in ["utenti", "programmi/applicazioni"] {
         fs::create_dir_all(content.join(folder))?;
     }
+    copy_directory(&root.join(SOUNDS), &content.join("suoni"))?;
     Ok(())
 }
 

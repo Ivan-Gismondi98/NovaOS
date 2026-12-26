@@ -15,10 +15,10 @@ pub use nova_abi::{Limits, Priority};
 pub mod system;
 
 /// Identifica il protocollo; i 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x5356_0004;
+pub const PROTOCOL: u32 = 0x5356_0005;
 
 /// Definisce un servizio. Dati: [`Definition`]. Handle: il programma. Le dipendenze vanno definite
-/// prima, quindi non possono formare cicli.
+/// prima, quindi non possono formare cicli; quelle facoltative non definite si ignorano.
 pub const DEFINE: u32 = 1;
 /// Risposta a [`DEFINE`], solo se la definizione non va bene. Dati: [`Refusal`] su un byte e nome.
 pub const REFUSED: u32 = 2;
@@ -93,8 +93,18 @@ pub struct Definition<'a> {
     pub response_limit: u16,
     pub arguments: [u64; 2],
     /// Nomi dei servizi che devono essere pronti prima di questo e che può usare, separati da uno
-    /// spazio.
+    /// spazio. Con [`OPTIONAL`] dopo il nome il servizio parte anche se l'altro manca o è stato
+    /// abbandonato; se c'è, lo attende.
     pub dependencies: &'a str,
+}
+
+/// Segue il nome di una dipendenza facoltativa.
+pub const OPTIONAL: char = '?';
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dependency<'a> {
+    pub name: &'a str,
+    pub is_optional: bool,
 }
 
 pub const MAX_DEPENDENCIES: usize = 8;
@@ -102,7 +112,7 @@ pub const MAX_DEPENDENCIES: usize = 8;
 pub const MIN_RESPONSE_LIMIT: u16 = 100;
 const FIXED_SIZE: usize = 48;
 /// Byte occupati al massimo da una [`Definition`].
-pub const MAX_DEFINITION: usize = FIXED_SIZE + (1 + MAX_DEPENDENCIES) * (MAX_NAME + 1);
+pub const MAX_DEFINITION: usize = FIXED_SIZE + (1 + MAX_DEPENDENCIES) * (MAX_NAME + 2);
 
 impl<'a> Definition<'a> {
     /// Servizio che parte subito e non invia messaggi al gestore.
@@ -122,10 +132,17 @@ impl<'a> Definition<'a> {
         }
     }
 
-    pub fn dependencies(&self) -> impl Iterator<Item = &'a str> + use<'a> {
+    pub fn dependencies(&self) -> impl Iterator<Item = Dependency<'a>> + use<'a> {
         let names = self.dependencies;
         // Un testo vuoto non contiene nomi, ma `split` ne restituirebbe uno vuoto.
-        names.split(' ').filter(move |_| !names.is_empty())
+        let names = names.split(' ').filter(move |_| !names.is_empty());
+        names.map(|name| {
+            let optional = name.strip_suffix(OPTIONAL);
+            Dependency {
+                name: optional.unwrap_or(name),
+                is_optional: optional.is_some(),
+            }
+        })
     }
 
     #[must_use]
@@ -133,7 +150,7 @@ impl<'a> Definition<'a> {
         is_valid_name(self.name)
             && (self.response_limit == 0 || self.response_limit >= MIN_RESPONSE_LIMIT)
             && self.dependencies().count() <= MAX_DEPENDENCIES
-            && self.dependencies().all(is_valid_name)
+            && self.dependencies().all(|other| is_valid_name(other.name))
     }
 
     /// Scrive la definizione e restituisce la parte usata, o `None` se non è valida.
@@ -265,12 +282,14 @@ mod tests {
             },
             response_limit: 0x0506,
             arguments: [7, u64::MAX],
-            dependencies: "registro utenti",
+            dependencies: "registro utenti?",
         };
         let mut buffer = [0; MAX_DEFINITION];
         let data = definition.encode(&mut buffer).unwrap();
         assert_eq!(Definition::decode(data), Some(definition));
-        assert!(definition.dependencies().eq(["registro", "utenti"]));
+        let expected = [("registro", false), ("utenti", true)];
+        let expected = expected.map(|(name, is_optional)| Dependency { name, is_optional });
+        assert!(definition.dependencies().eq(expected));
         for length in 0..FIXED_SIZE + definition.name.len() {
             assert_eq!(Definition::decode(&data[..length]), None);
         }
@@ -294,6 +313,10 @@ mod tests {
             " a",
             "a  b",
             "a\tb",
+            "?",
+            "a??",
+            "?a",
+            "a ?",
             longest,
             "a b c d e f g h i",
         ] {

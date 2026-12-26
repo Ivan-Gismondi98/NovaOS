@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use nova_identity_client::{Error, Identity, Refusal, Reply, Request, Role, Ticket};
 use nova_rt::ipc::{Channel, Handle, Message};
 use nova_supervision::system::{OPEN_SESSION, PROTOCOL, SERVICE};
+use nova_system_sounds_client::{Outcome, SystemSounds};
 
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
 const MARIO: &str = "cavallo batteria graffetta";
@@ -188,6 +189,7 @@ pub(crate) fn use_session() {
         Role::Administrator => {
             assert_eq!((user.id, user.name.as_str()), (1000, "mario"));
             administer(&identity);
+            check_sounds();
         }
         Role::Standard => {
             assert_eq!((user.id, user.name.as_str()), (1001, "anna"));
@@ -200,6 +202,18 @@ pub(crate) fn use_session() {
     }
     fs::write("/dati/personale.txt", &user.name).unwrap();
     println!("Sessione di {} provata", user.name);
+}
+
+/// Il computer di questa prova non ha una scheda audio: gli eventi non si sentono, ma si possono segnalare.
+fn check_sounds() {
+    let sounds = SystemSounds(service(nova_system_sounds_client::SERVICE));
+    for _ in 0..2 {
+        let outcome = sounds.play("notifiche.avviso", TIMEOUT);
+        assert_eq!(outcome, Ok(Outcome::Unavailable));
+        // Oltre il tempo in cui lo stesso evento non si ripete.
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    println!("Suoni senza scheda audio provati");
 }
 
 fn administer(session: &Identity) {

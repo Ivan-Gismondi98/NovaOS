@@ -1,5 +1,5 @@
-//! Regole dei suoni di sistema: catalogo, preferenze dell'utente, lettura dei file e limiti alla
-//! riproduzione. Non accede al sistema.
+//! Regole dei suoni di sistema: catalogo, preferenze dell'utente, lettura dei file, limiti alla
+//! riproduzione e messaggi del servizio. Non accede al sistema.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -8,6 +8,7 @@ extern crate alloc;
 
 mod catalog;
 mod preferences;
+pub mod protocol;
 mod voices;
 mod wave;
 

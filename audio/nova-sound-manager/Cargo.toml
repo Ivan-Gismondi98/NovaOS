@@ -1,0 +1,23 @@
+[package]
+name = "nova-sound-manager"
+description = "NOVA Sound Manager, il servizio dei suoni di sistema"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-sound-manager"
+test = false
+bench = false
+
+[dependencies]
+nova-audio-client = { path = "../nova-audio-client" }
+nova-program = { path = "../../userland/nova-program" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-service = { path = "../../services/nova-service" }
+nova-system-sounds = { path = "../nova-system-sounds" }
+
+[lints]
+workspace = true
