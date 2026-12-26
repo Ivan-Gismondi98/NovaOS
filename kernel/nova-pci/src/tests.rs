@@ -183,12 +183,14 @@ fn reset_restores_the_configuration() {
     machine.set(FIRST, 0x34, 0x40, 0);
     machine.set(FIRST, 0x40, 0x0010, 0);
     machine.set(FIRST, 0x44, 0, 0);
-    assert!(SavedConfiguration::read(&mut machine, FIRST).is_none());
+    assert!(SavedConfiguration::read(&mut machine, FIRST, &[]).is_none());
     machine.set(FIRST, 0x44, 1 << 28, 0);
     machine.set(FIRST, 0x48, 0x2810, 0xffff);
-    let saved = SavedConfiguration::read(&mut machine, FIRST).unwrap();
+    let saved = SavedConfiguration::read(&mut machine, FIRST, &[]).unwrap();
     assert!(!saved.is_busy(&mut machine, FIRST));
     saved.start_reset(&mut machine, FIRST);
+    assert_eq!(machine.read(FIRST, 0x48), 0xa810);
+    saved.finish_reset(&mut machine);
     assert_eq!(machine.read(FIRST, 0x48), 0xa810);
 
     // Il dispositivo dimentica tutto e per un po' non risponde.
@@ -201,4 +203,51 @@ fn reset_restores_the_configuration() {
     assert_eq!(machine.read(FIRST, 0x10), 0xfe00_1000);
     assert_eq!(machine.read(FIRST, 0x48), 0x2810);
     assert_eq!(machine.read(FIRST, 0x04) & 0xffff, 0);
+}
+
+#[test]
+fn a_device_alone_on_its_bus_is_reset_by_the_bridge() {
+    let device = Address {
+        bus: 5,
+        device: 0,
+        function: 0,
+    };
+    let mut machine = Machine::default();
+    machine.add_device(device);
+    machine.set(device, 0x34, 0x40, 0);
+    machine.set(device, 0x40, 0x0010, 0);
+    // Non sa ripristinarsi da solo.
+    machine.set(device, 0x44, 0, 0);
+    machine.set(device, 0x48, 0x2810, 0xffff);
+    let function = |address, kind| Function {
+        address,
+        vendor: 0,
+        device: 0,
+        class: 0,
+        subclass: 0,
+        kind,
+        regions: [None; 6],
+        interrupts: None,
+    };
+    let itself = function(device, Kind::Device);
+    let bridge = function(FIRST, Kind::Bridge(5));
+    let mut read = |all: &[Function]| SavedConfiguration::read(&mut machine, device, all);
+    // Il collegamento manca, porta altrove, oppure porta anche a un'altra funzione.
+    assert!(read(&[itself]).is_none());
+    assert!(read(&[itself, function(FIRST, Kind::Bridge(4))]).is_none());
+    let other = Address {
+        function: 1,
+        ..device
+    };
+    assert!(read(&[bridge, itself, function(other, Kind::Device)]).is_none());
+    let saved = read(&[bridge, itself]).unwrap();
+
+    machine.set(FIRST, 0x3c, 0x0013_010b, u32::MAX);
+    saved.start_reset(&mut machine, device);
+    assert_eq!(machine.read(FIRST, 0x3c), 0x0053_010b);
+    saved.finish_reset(&mut machine);
+    assert_eq!(machine.read(FIRST, 0x3c), 0x0013_010b);
+    machine.set(device, 0x48, 0, 0xffff);
+    assert!(saved.restore(&mut machine, device));
+    assert_eq!(machine.read(device, 0x48), 0x2810);
 }

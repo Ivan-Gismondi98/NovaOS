@@ -21,8 +21,9 @@ const KEYS: &str = "a b c d e f g h i j k l m n o p q r s t u v w x y z 1 2 3 4 
     kp_1 kp_2 kp_3 kp_4 kp_5 kp_6 kp_7 kp_8 kp_9 kp_0 kp_decimal less compose \
     ctrl shift alt meta_l ctrl_r shift_r alt_r meta_r";
 /// Tasti dopo i quali si attende. Ognuno occupa 4 dei 64 posti del dispositivo, e il driver segnala una
-/// possibile perdita se, in ritardo, ne trova occupati più di 48.
-const BATCH: usize = 7;
+/// possibile perdita se, in ritardo, ne trova occupati più di 48. La tastiera USB di QEMU conserva solo 16 codici, e
+/// ogni tasto ne usa fino a sei.
+const BATCH: usize = 3;
 /// Molti più di quanti un client lento possa leggere.
 const FLOOD: usize = 1000;
 /// Valore massimo di una posizione per QEMU.
@@ -73,19 +74,24 @@ pub(crate) fn send_to(qmp: &mut Qmp, screen: &str, events: &[String]) -> Result<
     Ok(())
 }
 
+/// Preme e rilascia ogni tasto.
+pub(crate) fn press_keys(qmp: &mut Qmp, log: &Path, end: Instant) -> Result<(), Error> {
+    for (index, name) in KEYS.split_ascii_whitespace().enumerate() {
+        send(qmp, &[key(name, true)])?;
+        send(qmp, &[key(name, false)])?;
+        if (index + 1) % BATCH == 0 {
+            wait_for(log, &format!("Tasti ricevuti: {}", index + 1), end)?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     let wait = |message: &str| wait_for(log, message, end);
     wait("Tastiera pronta")?;
     let mut qmp = Qmp::connect(&qmp::path(directory))?;
+    press_keys(&mut qmp, log, end)?;
     let mut send = |events: &[String]| send(&mut qmp, events);
-
-    for (index, name) in KEYS.split_ascii_whitespace().enumerate() {
-        send(&[key(name, true)])?;
-        send(&[key(name, false)])?;
-        if (index + 1) % BATCH == 0 {
-            wait(&format!("Tasti ricevuti: {}", index + 1))?;
-        }
-    }
     wait("Istanti da provare")?;
     send(&[key("a", true)])?;
     thread::sleep(Duration::from_millis(400));

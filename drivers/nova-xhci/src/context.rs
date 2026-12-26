@@ -1,0 +1,179 @@
+//! Descrizioni dei dispositivi per il controller.
+
+use nova_registers::Registers;
+use nova_usb::{Endpoint, Transfer};
+
+use crate::{Controller, Ring};
+
+/// Posto del canale di controllo.
+const CONTROL: u8 = 1;
+/// Tentativi per ogni pacchetto (`CErr`).
+const ATTEMPTS: u32 = 3 << 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Speed {
+    Full = 1,
+    Low = 2,
+    High = 3,
+    Super = 4,
+    SuperPlus = 5,
+}
+
+impl Speed {
+    pub(crate) fn decode(value: u32) -> Option<Self> {
+        Some(match value {
+            1 => Self::Full,
+            2 => Self::Low,
+            3 => Self::High,
+            4 => Self::Super,
+            5 => Self::SuperPlus,
+            _ => return None,
+        })
+    }
+
+    /// Byte di un pacchetto di controllo, prima di leggere quelli dichiarati. Solo a velocità
+    /// [`Self::Full`] possono essere diversi.
+    #[must_use]
+    pub fn control_size(self) -> u16 {
+        match self {
+            Self::Low | Self::Full => 8,
+            Self::High => 64,
+            Self::Super | Self::SuperPlus => 512,
+        }
+    }
+
+    /// Intervallo tra due trasferimenti, come esponente di 2 in unità di 125 microsecondi.
+    fn interval(self, endpoint: &Endpoint) -> u32 {
+        let value = endpoint.interval.max(1);
+        match (endpoint.transfer, self) {
+            (Transfer::Bulk | Transfer::Control, _) => 0,
+            // Il dispositivo indica i millisecondi: conta la potenza di 2 non superiore.
+            (Transfer::Interrupt, Self::Low | Self::Full) => (u32::from(value) * 8).ilog2(),
+            (Transfer::Isochronous, Self::Low | Self::Full) => u32::from(value.min(16)) + 2,
+            _ => u32::from(value.min(16)) - 1,
+        }
+    }
+}
+
+/// Posto di un canale tra quelli del dispositivo (`DCI`).
+#[must_use]
+pub fn address_of(endpoint: &Endpoint) -> u8 {
+    2 * endpoint.number + u8::from(endpoint.is_input)
+}
+
+/// Memoria con cui si descrive un dispositivo al controller, per un comando alla volta.
+#[derive(Clone, Copy, Debug)]
+pub struct Contexts {
+    memory: Registers,
+    /// Byte di ogni descrizione.
+    size: usize,
+}
+
+impl Contexts {
+    /// Una pagina, che il controller legge durante i comandi.
+    ///
+    /// # Panics
+    ///
+    /// Se la memoria è più corta di una pagina.
+    #[must_use]
+    pub fn new(controller: &Controller, memory: Registers) -> Self {
+        assert!(memory.length() >= crate::PAGE);
+        Self {
+            memory,
+            size: controller.context_size(),
+        }
+    }
+
+    /// Descrive un dispositivo a cui assegnare un indirizzo.
+    pub fn describe(&self, port: u8, speed: Speed, control: &Ring) {
+        self.clear();
+        self.include(0);
+        self.include(CONTROL);
+        self.write_device(port, speed, CONTROL);
+        self.write_control(speed.control_size());
+        self.write_ring(CONTROL, control);
+    }
+
+    /// Descrive la nuova dimensione dei pacchetti di controllo.
+    pub fn describe_control(&self, size: u16) {
+        self.clear();
+        self.include(CONTROL);
+        self.write_control(size);
+    }
+
+    /// Descrive i canali da aggiungere, ciascuno con la propria coda.
+    pub fn describe_endpoints<'a>(
+        &self,
+        port: u8,
+        speed: Speed,
+        endpoints: impl Iterator<Item = (Endpoint, &'a Ring)>,
+    ) {
+        self.clear();
+        self.include(0);
+        let mut last = CONTROL;
+        for (endpoint, ring) in endpoints {
+            let place = address_of(&endpoint);
+            last = last.max(place);
+            self.include(place);
+            let start = self.start(place);
+            let kind = match endpoint.transfer {
+                Transfer::Control => 0,
+                Transfer::Isochronous => 1,
+                Transfer::Bulk => 2,
+                Transfer::Interrupt => 3,
+            } + if endpoint.is_input { 4 } else { 0 };
+            let (packet, burst) = (u32::from(endpoint.packet), u32::from(endpoint.burst));
+            // Byte trasferiti in ogni intervallo; il controller riserva altrettanto tempo.
+            let payload = match endpoint.transfer {
+                Transfer::Interrupt | Transfer::Isochronous => packet * (burst + 1),
+                _ => 0,
+            };
+            self.memory.write(start, speed.interval(&endpoint) << 16);
+            self.memory
+                .write(start + 4, ATTEMPTS | kind << 3 | burst << 8 | packet << 16);
+            let average = if payload == 0 { packet } else { payload };
+            self.memory
+                .write(start + 16, average | (payload & 0xffff) << 16);
+            self.write_ring(place, ring);
+        }
+        self.write_device(port, speed, last);
+    }
+
+    fn clear(&self) {
+        for word in 0..self.memory.length() / 4 {
+            self.memory.write(4 * word, 0_u32);
+        }
+    }
+
+    /// Posizione della descrizione di un canale; quella zero riguarda il dispositivo. La prima parte della
+    /// memoria indica quali sono presenti.
+    fn start(&self, place: u8) -> usize {
+        (1 + usize::from(place)) * self.size
+    }
+
+    fn include(&self, place: u8) {
+        let known: u32 = self.memory.read(4);
+        self.memory.write(4, known | 1 << place);
+    }
+
+    fn write_device(&self, port: u8, speed: Speed, last: u8) {
+        let start = self.start(0);
+        self.memory
+            .write(start, (speed as u32) << 20 | u32::from(last) << 27);
+        self.memory.write(start + 4, u32::from(port) << 16);
+    }
+
+    fn write_control(&self, size: u16) {
+        const KIND: u32 = 4 << 3;
+        let start = self.start(CONTROL);
+        self.memory
+            .write(start + 4, ATTEMPTS | KIND | u32::from(size) << 16);
+        self.memory.write(start + 16, 8_u32);
+    }
+
+    fn write_ring(&self, place: u8, ring: &Ring) {
+        // Il bit più basso è il valore degli elementi nuovi.
+        self.memory
+            .write_u64(self.start(place) + 8, ring.address() | 1);
+    }
+}
