@@ -89,4 +89,8 @@ behaviors! {
     ReachInterruptTable,
     /// Tenta di usare un dispositivo che il kernel non ha potuto ripristinare.
     FindLostDevice,
+    /// Usa il gestore dei dispositivi con driver validi e difettosi.
+    ManageDrivers,
+    /// Driver con il difetto indicato.
+    FaultyDriver,
 }

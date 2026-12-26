@@ -1,0 +1,65 @@
+# Gestore dei dispositivi e driver
+
+`nova-device-manager` sceglie un driver per ogni dispositivo, lo avvia, controlla che risponda e lo riavvia se si interrompe. È un programma senza privilegi: usa solo i dispositivi e i programmi che ha ricevuto. Le scelte e i motivi sono nella [decisione 0013](../decisions/0013-gestore-dei-dispositivi.md).
+
+Il modo in cui il kernel concede registri, interrupt e memoria è descritto in [Dispositivi](../kernel/dispositivi.md).
+
+## Dichiarazione di un driver
+
+Ogni driver ha una dichiarazione (`Manifest`, in `drivers/nova-driver-manifest`), consegnata insieme al programma.
+
+| Campo | Uso |
+|---|---|
+| Nome e versione | Identificano il driver |
+| Interfaccia e architetture | Un driver incompatibile viene rifiutato |
+| Dispositivi | Modelli precisi o classi intere, fino a 4 |
+| Accesso alla memoria | Senza, il driver riceve il dispositivo ma non può usare memoria condivisa né interrupt |
+| Pagine | Memoria che il driver può occupare |
+| Tempo di risposta | Limite per prepararsi e per rispondere ai controlli |
+
+La dichiarazione **non concede nulla da sola**. Il gestore la controlla e assegna solo ciò che contiene; il kernel verifica ogni richiesta del driver.
+
+## Ciclo di vita
+
+1. Il gestore sceglie il driver più adatto: un modello preciso prevale su una classe.
+2. Avvia il driver e gli consegna un handle revocabile del dispositivo.
+3. Il driver prepara il dispositivo e risponde `READY` entro il tempo dichiarato.
+4. Il gestore gli inoltra i client e controlla periodicamente che risponda.
+5. Quando il driver si interrompe o viene fermato, il kernel ripristina il dispositivo. Il gestore revoca gli handle e avvia un nuovo driver.
+
+L'attesa prima di ogni riavvio cresce. Alla quinta interruzione ravvicinata il gestore rinuncia e lo comunica, come il [gestore dei servizi](../services/gestore-dei-servizi.md). Chi usava il dispositivo riceve `Closed`, chiede un nuovo canale e ripete la richiesta.
+
+## Scrivere un driver
+
+Un driver realizza `Driver` di `drivers/nova-driver`: una funzione prepara il dispositivo, l'altra esegue una richiesta. La libreria gestisce controlli, client e chiusura. `drivers/nova-random-driver` è l'esempio completo.
+
+- Una richiesta errata riceve una risposta che lo dice. Un errore della funzione significa che il dispositivo non è più affidabile: il driver termina e viene riavviato.
+- Ogni attesa del dispositivo ha un limite, più breve del tempo di risposta dichiarato.
+- Le richieste si eseguono una alla volta.
+
+## Driver disponibili
+
+| Driver | Dispositivo | Ambiente | Stato |
+|---|---|---|---|
+| `nova-random-driver` | Generatore di numeri casuali VirtIO 1.x (`1af4:1044`) | QEMU 8.2, macchina Q35 | Richieste, interruzione, blocco e riavvio provati |
+
+## Prove
+
+Su Linux: dichiarazioni valide, errate e incompatibili, scelta del driver.
+
+In QEMU, scenario `driver`:
+
+- due client chiedono numeri casuali al driver vero, anche con richieste errate;
+- un driver che si interrompe con un errore e uno che si blocca vengono sostituiti: tutte le richieste riescono, ripetendo quella interrotta;
+- driver che non partono, non rispondono o usano memoria non dichiarata vengono abbandonati;
+- dopo ogni chiusura il dispositivo è di nuovo libero e, alla fine, nessuna pagina manca.
+
+Riesce anche con il kernel ottimizzato e con 1 e 8 processori. Senza i controlli periodici, o concedendo sempre l'accesso alla memoria, la prova fallisce.
+
+## Limiti attuali
+
+- Al massimo 7 driver attivi per gestore, perché un'attesa accetta 16 oggetti.
+- Se più dispositivi usano lo stesso driver, un client raggiunge il primo pronto.
+- La dichiarazione non è firmata: provenienza, firmware e dipendenze arriveranno con i pacchetti.
+- Mancano sospensione e ripresa, rimozione di un dispositivo a sistema acceso e driver nel kernel.
+- Il kernel avvia il gestore solo nelle prove.

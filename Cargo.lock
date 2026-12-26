@@ -57,6 +57,31 @@ name = "nova-dev"
 version = "0.0.0"
 
 [[package]]
+name = "nova-device-manager"
+version = "0.0.0"
+dependencies = [
+ "nova-driver-manifest",
+ "nova-rt",
+ "nova-supervision",
+]
+
+[[package]]
+name = "nova-driver"
+version = "0.0.0"
+dependencies = [
+ "nova-driver-manifest",
+ "nova-rt",
+ "nova-virtio",
+]
+
+[[package]]
+name = "nova-driver-manifest"
+version = "0.0.0"
+dependencies = [
+ "nova-supervision",
+]
+
+[[package]]
 name = "nova-elf"
 version = "0.0.0"
 
@@ -92,6 +117,16 @@ name = "nova-pci"
 version = "0.0.0"
 
 [[package]]
+name = "nova-random-driver"
+version = "0.0.0"
+dependencies = [
+ "nova-driver",
+ "nova-driver-manifest",
+ "nova-rt",
+ "nova-virtio",
+]
+
+[[package]]
 name = "nova-rt"
 version = "0.0.0"
 dependencies = [
@@ -118,6 +153,9 @@ version = "0.0.0"
 name = "nova-test-program"
 version = "0.0.0"
 dependencies = [
+ "nova-driver",
+ "nova-driver-manifest",
+ "nova-random-driver",
  "nova-rt",
  "nova-supervision",
  "nova-virtio",

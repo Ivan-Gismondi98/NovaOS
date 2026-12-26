@@ -4,6 +4,8 @@ Il kernel non contiene driver: riconosce i dispositivi PCI e ne concede l'uso a 
 
 **L'interfaccia è provvisoria** e provata solo con dispositivi virtuali di QEMU. Non indica compatibilità con hardware fisico.
 
+La scelta, l'avvio e il riavvio dei driver sono descritti in [Gestore dei dispositivi e driver](../drivers/gestore-dei-dispositivi.md).
+
 ## Riconoscimento
 
 All'avvio il kernel legge la configurazione PCI Express indicata dal firmware (tabella MCFG), attraversa i collegamenti tra bus e scrive l'elenco sulla seriale. Spegne poi l'accesso alla memoria dei dispositivi, che il firmware può aver lasciato attivo; fanno eccezione le schede grafiche.

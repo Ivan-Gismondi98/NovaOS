@@ -83,6 +83,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "messaggi" => check_messages(info),
         "servizi" => check_services(info),
         "dispositivi" => check_devices(info),
+        "driver" => check_drivers(info),
         "liberata-altro" => read_page_freed_elsewhere(),
         _ => panic!("prova sconosciuta: {name}"),
     }
@@ -997,16 +998,18 @@ fn check_messages(info: &BootInfo<'_>) {
     println!("Servizi interrotti provati");
 }
 
-/// Invia un messaggio dal kernel, che non attende: la coda deve avere posto.
 fn send_program(channel: &Endpoint, program: &Arc<Program>, kind: u32, data: &[u8]) {
+    send(channel, kind, data, [Object::Program(Arc::clone(program))]);
+}
+
+/// Invia un messaggio dal kernel, che non attende: la coda deve avere posto.
+fn send<const N: usize>(channel: &Endpoint, kind: u32, data: &[u8], objects: [Object; N]) {
     assert!(channel.has_room() == Ok(true), "coda piena o chiusa");
     let Some(mut message) = Message::new(0, PROTOCOL, kind, data.len()) else {
         panic!("memoria dei messaggi esaurita");
     };
     message.data_mut().copy_from_slice(data);
-    message
-        .capabilities
-        .push(capability(Object::Program(Arc::clone(program))));
+    message.capabilities.extend(objects.map(capability));
     if let Err((error, _)) = channel.send(message) {
         panic!("messaggio non inviato: {error:?}");
     }
@@ -1166,4 +1169,43 @@ fn check_devices(info: &BootInfo<'_>) {
     assert!(!device::can_access_memory(&fixed), "dispositivo attivo");
     expect_no_objects();
     println!("Dispositivo senza ripristino provato");
+}
+
+fn check_drivers(info: &BootInfo<'_>) {
+    let program = module(info, "programma");
+    let [device, _] = generators();
+    let use_device = || {
+        let setup = Setup {
+            capability: Some(capability(Object::Device(Arc::clone(&device)))),
+            ..Setup::new(program, Behavior::UseDevice, 0)
+        };
+        expect_success(&setup.start(), "uso diretto");
+    };
+    use_device();
+    // Prima della misura: lo heap cresce per contenerli e non si riduce più.
+    let load = |name| {
+        Object::Program(Arc::new(Program {
+            file: module(info, name).to_vec(),
+        }))
+    };
+    let programs = ["dispositivi", "driver-casuale", "programma"].map(load);
+    let free = settled_free_frames(program);
+
+    let [near, far] = endpoints();
+    let [manager, driver, faulty] = programs;
+    let device_object = Object::Device(Arc::clone(&device));
+    send(&near, 0, &[], [manager, driver, faulty, device_object]);
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 8 * PROCESS_PAGES,
+        ..Setup::new(program, Behavior::ManageDrivers, 0)
+    }
+    .start();
+    expect_success(&test, "gestore dei dispositivi");
+    drop((near, test));
+    assert!(!device::can_access_memory(&device), "dispositivo attivo");
+    expect_no_objects();
+    expect_free_frames(free);
+    use_device();
+    println!("Gestore dei dispositivi provato");
 }

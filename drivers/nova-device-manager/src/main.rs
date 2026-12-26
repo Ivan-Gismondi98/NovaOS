@@ -1,0 +1,472 @@
+//! Gestore dei dispositivi: sceglie un driver per ogni dispositivo, lo avvia con le sole risorse
+//! dichiarate, controlla che risponda e lo riavvia se si interrompe.
+//!
+//! Non contiene driver e non usa i dispositivi: ne legge l'identità e ne cede l'uso. Non attende mai
+//! un singolo driver, così uno bloccato non ferma gli altri.
+
+#![no_std]
+#![no_main]
+
+use core::arch::naked_asm;
+use core::fmt;
+use core::time::Duration;
+
+use nova_driver_manifest::{
+    ABANDONED, ADD_DEVICE, ADD_DRIVER, CLIENT, CONNECT, CONNECTED, DEVICE, Identity, MAX_MANIFEST,
+    MAX_NAME, Manifest, PING, PONG, PROTOCOL, READY, UNAVAILABLE,
+};
+use nova_rt::device::Device;
+use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
+use nova_rt::process::{Outcome, Process, Program};
+use nova_rt::{CallError, Rights};
+use nova_supervision::Failures;
+
+/// Ogni driver attivo occupa due posti in un'attesa, che ne accetta 16 in tutto.
+const MAX_ACTIVE: usize = 7;
+const MAX_DEVICES: usize = 16;
+const MAX_DRIVERS: usize = 8;
+const ARGUMENTS_SIZE: usize = 16;
+const NOW: Option<Duration> = Some(Duration::ZERO);
+/// Tempo concesso ai driver per terminare quando il gestore si chiude. Comprende il ripristino dei
+/// dispositivi.
+const STOP_TIMEOUT: Duration = Duration::from_secs(3);
+
+macro_rules! log {
+    ($($argument:tt)*) => {
+        // Il registro serve a capire che cosa è successo: un errore non deve fermare il gestore.
+        let _ = nova_rt::log_format(format_args!($($argument)*));
+    };
+}
+
+/// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
+#[unsafe(no_mangle)]
+#[unsafe(naked)]
+unsafe extern "C" fn _start() -> ! {
+    naked_asm!("call {start}", "ud2", start = sym start)
+}
+
+extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
+    let Some(channel) = Handle::from_raw(channel) else {
+        panic!("canale iniziale assente");
+    };
+    let mut manager = Manager {
+        owner: Channel(channel),
+        drivers: [const { None }; MAX_DRIVERS],
+        devices: [const { None }; MAX_DEVICES],
+    };
+    manager.run();
+    manager.stop();
+    nova_rt::exit(0)
+}
+
+/// Driver disponibile.
+struct Entry {
+    program: Program,
+    arguments: [u64; 2],
+    manifest: [u8; MAX_MANIFEST],
+    length: usize,
+}
+
+impl Entry {
+    fn manifest(&self) -> Manifest<'_> {
+        match Manifest::decode(&self.manifest[..self.length]) {
+            Some(manifest) => manifest,
+            // Controllata prima di conservarla.
+            None => panic!("dichiarazione alterata"),
+        }
+    }
+}
+
+struct Managed {
+    device: Device,
+    identity: Identity,
+    state: State,
+    failures: Failures,
+}
+
+enum State {
+    /// Nessun driver adatto, oppure troppi driver attivi.
+    Idle,
+    Active(Active),
+    /// Da riavviare a partire dall'istante indicato.
+    Paused {
+        driver: usize,
+        until: Duration,
+    },
+    /// Il driver si interrompe sempre.
+    Abandoned,
+}
+
+struct Active {
+    driver: usize,
+    process: Process,
+    /// Assente se il driver lo ha chiuso o è stato fermato.
+    channel: Option<Channel>,
+    since: Duration,
+    ready: bool,
+    /// Limite per la risposta attesa.
+    answer_by: Option<Duration>,
+    next_check: Duration,
+}
+
+struct Manager {
+    /// Verso chi ha avviato il gestore.
+    owner: Channel,
+    drivers: [Option<Entry>; MAX_DRIVERS],
+    devices: [Option<Managed>; MAX_DEVICES],
+}
+
+impl fmt::Display for Managed {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Identity { vendor, device, .. } = self.identity;
+        write!(formatter, "{vendor:04x}:{device:04x}")
+    }
+}
+
+impl Manager {
+    /// Lavora finché chi ha avviato il gestore non chiude il canale.
+    fn run(&mut self) {
+        loop {
+            self.wait();
+            if !self.answer_owner() {
+                return;
+            }
+            self.assign();
+            for index in 0..MAX_DEVICES {
+                self.check(index);
+            }
+        }
+    }
+
+    /// Attende la prima novità, la prossima scadenza o il prossimo riavvio.
+    fn wait(&self) {
+        let mut handles = [&self.owner.0; 1 + 2 * MAX_ACTIVE];
+        let mut count = 1;
+        let mut next = Duration::MAX;
+        for managed in self.devices.iter().flatten() {
+            match &managed.state {
+                State::Active(active) => {
+                    let channel = active.channel.as_ref().map(|channel| &channel.0);
+                    for handle in [Some(&active.process.0), channel].into_iter().flatten() {
+                        handles[count] = handle;
+                        count += 1;
+                    }
+                    if channel.is_some() {
+                        next = next.min(active.answer_by.unwrap_or(active.next_check));
+                    }
+                }
+                State::Paused { until, .. } => next = next.min(*until),
+                State::Idle | State::Abandoned => {}
+            }
+        }
+        let timeout = (next != Duration::MAX).then(|| next.saturating_sub(nova_rt::now()));
+        match wait(&handles[..count], timeout) {
+            Ok(_) | Err(CallError::TimedOut) => {}
+            // Risorsa esaurita per un momento: si riprova tra poco.
+            Err(_) => nova_rt::yield_now(),
+        }
+    }
+
+    /// Esegue al massimo una richiesta. Falso se il canale è chiuso.
+    fn answer_owner(&mut self) -> bool {
+        let mut buffer = [0; ARGUMENTS_SIZE + MAX_MANIFEST];
+        let received = match self.owner.receive(&mut buffer, NOW) {
+            Ok(received) => received,
+            Err(CallError::TimedOut) => return true,
+            Err(_) => return false,
+        };
+        let data = &buffer[..received.length];
+        let Received {
+            protocol,
+            kind,
+            handles: [handle, ..],
+            ..
+        } = received;
+        match (protocol, kind, handle) {
+            (PROTOCOL, ADD_DEVICE, Some(device)) => self.add_device(Device(device)),
+            (PROTOCOL, ADD_DRIVER, Some(program)) => self.add_driver(Program(program), data),
+            (PROTOCOL, CONNECT, _) => self.connect(data),
+            _ => {
+                log!("Richiesta non valida, ignorata");
+            }
+        }
+        true
+    }
+
+    fn add_device(&mut self, device: Device) {
+        let identity = device
+            .read_configuration(0)
+            .and_then(|first| Ok((first, device.read_configuration(8)?)));
+        let Ok((identifiers, class)) = identity else {
+            log!("Dispositivo non leggibile, ignorato");
+            return;
+        };
+        let Some(slot) = self.devices.iter_mut().find(|slot| slot.is_none()) else {
+            log!("Dispositivo rifiutato: sono troppi");
+            return;
+        };
+        *slot = Some(Managed {
+            device,
+            identity: Identity::from_configuration(identifiers, class),
+            state: State::Idle,
+            failures: Failures::default(),
+        });
+    }
+
+    fn add_driver(&mut self, program: Program, data: &[u8]) {
+        let decoded = data
+            .split_first_chunk::<ARGUMENTS_SIZE>()
+            .and_then(|(arguments, manifest)| Some((arguments, Manifest::decode(manifest)?)));
+        let Some((arguments, manifest)) = decoded else {
+            log!("Dichiarazione non valida, driver ignorato");
+            return;
+        };
+        let name = manifest.name;
+        if let Err(reason) = manifest.check() {
+            log!("Driver {name} non utilizzabile: {reason:?}");
+            return;
+        }
+        let mut known = self.drivers.iter().flatten();
+        if known.any(|entry| entry.manifest().name == name) {
+            log!("Driver {name} già presente");
+            return;
+        }
+        let Some(slot) = self.drivers.iter_mut().find(|slot| slot.is_none()) else {
+            log!("Driver {name} rifiutato: sono troppi");
+            return;
+        };
+        let data = &data[ARGUMENTS_SIZE..];
+        let mut copy = [0; MAX_MANIFEST];
+        copy[..data.len()].copy_from_slice(data);
+        let (words, _) = arguments.as_chunks::<8>();
+        *slot = Some(Entry {
+            program,
+            arguments: [u64::from_le_bytes(words[0]), u64::from_le_bytes(words[1])],
+            manifest: copy,
+            length: data.len(),
+        });
+    }
+
+    /// Risponde con un canale verso il primo driver pronto con il nome indicato.
+    fn connect(&mut self, name: &[u8]) {
+        let connection = self.devices.iter().flatten().find_map(|managed| {
+            let State::Active(Active {
+                driver,
+                channel: Some(channel),
+                ready: true,
+                ..
+            }) = &managed.state
+            else {
+                return None;
+            };
+            let entry = self.drivers[*driver].as_ref()?;
+            if entry.manifest().name.as_bytes() != name {
+                return None;
+            }
+            let [near, far] = Channel::pair().ok()?;
+            channel.send(&mut message(CLIENT, Some(far.0)), NOW).ok()?;
+            Some(near.0)
+        });
+        let kind = if connection.is_some() {
+            CONNECTED
+        } else {
+            UNAVAILABLE
+        };
+        // Se la coda è piena il client non legge le risposte: perde questa.
+        let _ = self.owner.send(&mut message(kind, connection), NOW);
+    }
+
+    /// Sceglie il driver più adatto per i dispositivi che ne sono privi.
+    fn assign(&mut self) {
+        let is_used =
+            |managed: &&Managed| matches!(managed.state, State::Active(_) | State::Paused { .. });
+        let mut used = self.devices.iter().flatten().filter(is_used).count();
+        for managed in self.devices.iter_mut().flatten() {
+            if !matches!(managed.state, State::Idle) || used == MAX_ACTIVE {
+                continue;
+            }
+            let best = self
+                .drivers
+                .iter()
+                .enumerate()
+                .filter_map(|(index, entry)| {
+                    let manifest = entry.as_ref()?.manifest();
+                    Some((manifest.suitability(managed.identity)?, index))
+                })
+                // A parità di precisione vale il primo aggiunto.
+                .max_by_key(|(score, index)| (*score, MAX_DRIVERS - index));
+            if let Some((_, driver)) = best {
+                managed.state = State::Paused {
+                    driver,
+                    until: Duration::ZERO,
+                };
+                used += 1;
+            }
+        }
+    }
+
+    /// Avvia, controlla, riavvia o abbandona il driver di un dispositivo.
+    fn check(&mut self, index: usize) {
+        let Some(managed) = &mut self.devices[index] else {
+            return;
+        };
+        let now = nova_rt::now();
+        let driver = match managed.state {
+            State::Idle | State::Abandoned => return,
+            State::Paused { driver, .. } | State::Active(Active { driver, .. }) => driver,
+        };
+        let Some(entry) = &self.drivers[driver] else {
+            return;
+        };
+        let manifest = entry.manifest();
+        let name = manifest.name;
+        let (outcome, active) = match &mut managed.state {
+            State::Idle | State::Abandoned => return,
+            State::Paused { until, .. } if now < *until => return,
+            State::Paused { .. } => match start_driver(entry, driver, &managed.device) {
+                Ok(active) => {
+                    log!("Driver {name} avviato per {managed}");
+                    managed.state = State::Active(active);
+                    return;
+                }
+                // Equivale a un driver che si interrompe subito.
+                Err(error) => {
+                    log!("Driver {name} non avviato: {error:?}");
+                    (Outcome::Stopped, Duration::ZERO)
+                }
+            },
+            State::Active(active) => match active.process.outcome() {
+                Ok(Some(outcome)) => (outcome, now.saturating_sub(active.since)),
+                _ => {
+                    active.supervise(&manifest, now);
+                    return;
+                }
+            },
+        };
+
+        // Il dispositivo non deve restare raggiungibile da ciò che il driver ha ceduto ad altri.
+        let _ = managed.device.0.revoke_derived();
+        if let Some(delay) = managed.failures.record(active) {
+            log!("Driver {name} interrotto: {outcome:?}, riavvio tra {delay:?}");
+            managed.state = State::Paused {
+                driver,
+                until: now + delay,
+            };
+            return;
+        }
+        log!("Driver {name} abbandonato per {managed}: {outcome:?}");
+        managed.state = State::Abandoned;
+        let mut data = [0; 8 + MAX_NAME];
+        let length = 8 + name.len();
+        data[..8].copy_from_slice(&outcome.encode().to_le_bytes());
+        data[8..length].copy_from_slice(name.as_bytes());
+        let mut report = Message {
+            data: &data[..length],
+            ..message(ABANDONED, None)
+        };
+        if self.owner.send(&mut report, NOW).is_err() {
+            log!("Rinuncia a {name} non comunicata");
+        }
+    }
+
+    /// Ferma tutti i driver e ne attende la fine.
+    fn stop(&self) {
+        let end = nova_rt::now() + STOP_TIMEOUT;
+        let active = || {
+            let states = self.devices.iter().flatten().map(|managed| &managed.state);
+            states.filter_map(|state| match state {
+                State::Active(active) => Some(active),
+                _ => None,
+            })
+        };
+        for active in active() {
+            let _ = active.process.stop();
+        }
+        for active in active() {
+            let left = end.saturating_sub(nova_rt::now());
+            if wait(&[&active.process.0], Some(left)).is_err() {
+                log!("Un driver è ancora attivo");
+            }
+        }
+    }
+}
+
+fn start_driver(entry: &Entry, driver: usize, device: &Device) -> Result<Active, CallError> {
+    let manifest = entry.manifest();
+    // TRANSFER serve a consegnare l'handle: se il driver lo cede, la revoca lo raggiunge.
+    let rights = if manifest.memory_access {
+        Rights::OPEN | Rights::USE_MEMORY
+    } else {
+        Rights::OPEN
+    };
+    let device = device.0.duplicate(rights | Rights::TRANSFER)?;
+    let [near, far] = Channel::pair()?;
+    // Il messaggio parte prima del driver: lo troverà nella coda.
+    near.send(&mut message(DEVICE, Some(device)), NOW)?;
+    let pages = manifest.pages.into();
+    let process = entry.program.start(pages, entry.arguments, Some(far.0))?;
+    let now = nova_rt::now();
+    Ok(Active {
+        driver,
+        process,
+        channel: Some(near),
+        since: now,
+        ready: false,
+        answer_by: Some(now + manifest.response_time()),
+        next_check: Duration::MAX,
+    })
+}
+
+impl Active {
+    /// Legge al massimo una risposta e controlla le scadenze.
+    fn supervise(&mut self, manifest: &Manifest<'_>, now: Duration) {
+        let Some(channel) = &self.channel else {
+            return;
+        };
+        let limit = manifest.response_time();
+        let name = manifest.name;
+        match channel.receive(&mut [], NOW) {
+            Ok(received) => match (received.protocol, received.kind) {
+                (PROTOCOL, READY) if !self.ready => {
+                    log!("Driver {name} pronto");
+                    self.ready = true;
+                    self.answer_by = None;
+                    self.next_check = now + limit;
+                }
+                (PROTOCOL, PONG) if self.ready => self.answer_by = None,
+                _ => {}
+            },
+            Err(CallError::TimedOut) => {}
+            // Senza canale il driver non si può più controllare.
+            Err(_) => {
+                self.stop();
+                return;
+            }
+        }
+        if self.answer_by.is_some_and(|limit| now >= limit) {
+            log!("Driver {name} fermato: non risponde");
+            self.stop();
+        } else if self.answer_by.is_none() && now >= self.next_check {
+            // Una coda piena ha lo stesso effetto di una mancata risposta.
+            let _ = channel.send(&mut message(PING, None), NOW);
+            self.answer_by = Some(now + limit);
+            self.next_check = now + 2 * limit;
+        }
+    }
+
+    /// Chiede di fermarlo. La fine si vedrà dal suo esito.
+    fn stop(&mut self) {
+        let _ = self.process.stop();
+        self.channel = None;
+        self.ready = false;
+    }
+}
+
+fn message(kind: u32, handle: Option<Handle>) -> Message<'static> {
+    Message {
+        protocol: PROTOCOL,
+        kind,
+        data: &[],
+        handles: [handle, None, None, None],
+    }
+}

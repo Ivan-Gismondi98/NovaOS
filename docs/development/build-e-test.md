@@ -41,7 +41,7 @@ Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del 
 | `cargo nova test` | Esegue i test che girano su Linux |
 | `cargo nova image` | Crea l'immagine di uno scenario in `target/nova/` |
 | `cargo nova run` | Crea l'immagine del kernel, la avvia in QEMU e controlla il risultato |
-| `cargo nova scenarios` | Esegue tutti gli scenari di prova, in parallelo |
+| `cargo nova scenarios` | Esegue tutti gli scenari di prova, in parallelo, senza usare più processori virtuali di quelli reali |
 | `cargo nova vm` | Verifica che QEMU avvii il solo firmware UEFI |
 | `cargo nova help` | Mostra comandi e opzioni |
 
@@ -101,6 +101,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `messaggi` | Handle, eventi e canali tra programmi, anche errati, lenti o interrotti |
 | `servizi` | Programmi avviati da altri programmi, gestore dei servizi, riavvii e ricollegamenti |
 | `dispositivi` | Un programma usa un dispositivo virtuale, lo abbandona a metà e un altro lo riprende |
+| `driver` | Il gestore dei dispositivi sceglie i driver, li controlla e sostituisce quelli interrotti o bloccati |
 | `processori` | Quattro processori usano insieme heap, pagine e dati condivisi |
 | `liberata-altro` | Un processore non raggiunge una pagina liberata da un altro |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |

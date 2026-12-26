@@ -18,7 +18,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 | QEMU | Il firmware OVMF avvia, tramite Limine, un kernel minimo |
 | Kernel | Gestisce eccezioni, memoria, interrupt, timer e più processori; esegue thread e programmi isolati che si scambiano messaggi, per ora solo nelle prove |
 | Grafica | Logo, token, icone e mockup statici approvati; nessun codice |
-| Driver | Un programma isolato può usare un dispositivo virtuale; mancano driver completi e hardware fisico |
+| Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo il generatore di numeri casuali virtuale. Nessun hardware fisico |
 | Desktop, applicazioni | Non iniziati |
 
 Una funzione viene indicata come implementata solo quando esistono codice reale, test pertinenti e una verifica documentata.
@@ -77,6 +77,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Processi](docs/kernel/processi.md) | Programmi isolati, invarianti di sicurezza e chiamate |
 | [Handle e messaggi](docs/kernel/messaggi.md) | Diritti, revoca, eventi e canali tra programmi |
 | [Dispositivi](docs/kernel/dispositivi.md) | Riconoscimento PCI e uso dei dispositivi da parte dei driver |
+| [Gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) | Dichiarazione, avvio, controllo e riavvio dei driver |
 | [Gestore dei servizi](docs/services/gestore-dei-servizi.md) | Avvio, collegamento e riavvio dei servizi |
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |
 | [CLAUDE.md](CLAUDE.md) | Istruzioni per lo sviluppo con Claude Code |

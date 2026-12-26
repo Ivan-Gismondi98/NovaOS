@@ -318,6 +318,8 @@ pub(crate) struct Control {
 struct State {
     /// Il dispositivo può accedere alla memoria.
     active: bool,
+    /// Il programma può aver modificato i registri.
+    changed: bool,
     buffers: Vec<DeviceMemory>,
     /// Voce della tabella del dispositivo e interrupt assegnato.
     interrupts: Vec<(u16, usize)>,
@@ -376,6 +378,7 @@ impl Control {
                 length: table.end() - table.start,
             })
         });
+        self.state.lock().changed = true;
         let address = space
             .lock()
             .add_registers(self, pages(region), reserved.unwrap_or(0..0))
@@ -468,6 +471,7 @@ impl Drop for Control {
         let device = &self.device;
         let State {
             active,
+            changed,
             buffers,
             interrupts,
         } = mem::take(&mut *self.state.lock());
@@ -482,8 +486,10 @@ impl Drop for Control {
             // Fuori dal blocco, perché può restituire memoria.
             drop(event);
         }
-        // Prima di riutilizzare la memoria, i trasferimenti già avviati devono essere interrotti.
-        if active && !device.reset() {
+        // Il programma successivo deve trovare lo stato iniziale. Soprattutto, i trasferimenti già
+        // avviati devono essere interrotti prima di riutilizzare la memoria.
+        let reset = (active || changed) && device.reset();
+        if active && !reset {
             println!(
                 "Dispositivo {} non ripristinabile: resta spento, {} aree di memoria perse",
                 device.function.address,

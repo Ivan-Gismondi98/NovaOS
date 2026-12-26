@@ -14,6 +14,9 @@ bench = false
 
 [dependencies]
 nova-rt = { path = "../nova-rt" }
+nova-driver = { path = "../../drivers/nova-driver" }
+nova-driver-manifest = { path = "../../drivers/nova-driver-manifest" }
+nova-random-driver = { path = "../../drivers/nova-random-driver" }
 nova-virtio = { path = "../../drivers/nova-virtio" }
 nova-supervision = { path = "../../services/nova-supervision" }
 
