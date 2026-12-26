@@ -12,8 +12,8 @@ use crate::check::{Check, Function};
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Scenario};
 use crate::{
-    Error, disk, input, installed, interaction, linux, network, qmp, screen, sharing, sound,
-    std_library, volume, windows,
+    Error, disk, input, installation, installed, interaction, linux, network, qmp, screen, sharing,
+    sound, std_library, volume, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -99,6 +99,11 @@ pub(crate) fn boot(
             let programs = std_library::programs()?;
             installed::create(&work_dir.0, image, &programs, second)?;
         }
+        Devices::Installed | Devices::Repaired => {
+            let programs = std_library::programs()?;
+            let is_repaired = scenario.devices == Devices::Repaired;
+            installation::create(&work_dir.0, image, &programs, is_repaired)?;
+        }
         Devices::Applications => {
             volume::create_applications(&work_dir.0, &std_library::programs()?)?;
         }
@@ -169,6 +174,7 @@ pub(crate) fn boot(
         Devices::LinuxApplications => volume::check_linux_applications(&work_dir.0)?,
         Devices::Repository => volume::check_repository(&work_dir.0)?,
         Devices::Slots(second) => installed::check(&work_dir.0, second)?,
+        Devices::Installed | Devices::Repaired => installation::check(&work_dir.0)?,
         Devices::Sound => sound::check(&work_dir.0)?,
         _ => {}
     }
@@ -397,7 +403,7 @@ fn qemu_args(
             args.extend(["-cpu", model].map(OsString::from));
         }
         if scenario.devices.has_slots() {
-            // Il firmware parte dal disco preparato con `installed`.
+            // Il firmware parte dal disco preparato con `installed` o `installation`.
             return Ok(args);
         }
         // Sola lettura: la prova non deve modificare l'immagine.
@@ -444,6 +450,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::LinuxTools(_)
             | Devices::Repository
             | Devices::Slots(_)
+            | Devices::Installed
+            | Devices::Repaired
     ) {
         // Va indicata prima dei dispositivi che controlla.
         add("-device", "intel-iommu,intremap=on".into());
@@ -516,7 +524,9 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::LinuxApplications
         | Devices::LinuxTools(_)
         | Devices::Repository
-        | Devices::Slots(_) => {
+        | Devices::Slots(_)
+        | Devices::Installed
+        | Devices::Repaired => {
             let count = if devices == Devices::Disks {
                 disk::COUNT
             } else {

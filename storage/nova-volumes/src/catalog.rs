@@ -30,6 +30,8 @@ pub struct Entry<S> {
     pub number: u32,
     pub partition: Partition,
     pub phase: Phase<S>,
+    /// Si può solo leggere.
+    pub is_protected: bool,
     /// Il disco c'è e la sua tabella contiene ancora la partizione.
     present: bool,
     failures: Failures,
@@ -191,6 +193,7 @@ impl<S> Catalog<S> {
                         number,
                         partition,
                         phase: initial(&partition, is_duplicate),
+                        is_protected: false,
                         present: true,
                         failures: Failures::default(),
                     });

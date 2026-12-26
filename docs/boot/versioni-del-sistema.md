@@ -20,10 +20,12 @@ Il disco contiene due posti per il sistema, A e B. Una nuova versione va nel pos
 | EFI | `nova-boot-selector`, che gli aggiornamenti non modificano |
 | Stato | Due copie dello stato, scritte a turno |
 | Avvio A e B | Loader, kernel e programmi caricati con esso |
-| Sistema A e B | Cartelle `servizi`, `programmi` e `aggiornamenti`, con la chiave di chi firma |
+| Sistema A e B | Cartelle `servizi`, `programmi`, `sfondi` e `aggiornamenti`, con la chiave di chi firma |
 | Dati | Utenti, applicazioni, permessi, segreti e registro |
 
 I dati non dipendono dalla versione, quindi tornare indietro non li tocca. Una versione nuova non deve perciò renderli illeggibili a quella precedente.
+
+Il volume della versione in uso è in sola lettura: lo garantisce il driver del disco, qualunque programma chieda di scrivere. Resta quindi identico, byte per byte, all'immagine firmata da cui proviene.
 
 Lo stato indica la versione attiva e, per ogni posto, partizioni, numero e condizione: vuoto, in prova, confermato o fallito.
 

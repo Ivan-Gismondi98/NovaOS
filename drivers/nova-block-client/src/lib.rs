@@ -67,6 +67,14 @@ impl RemoteDisk {
         }
     }
 
+    /// Come [`Self::share`], ma chi riceve il canale può solo leggere.
+    pub fn share_read_only(&self, first: u64, sectors: u64) -> Result<Channel, DiskError> {
+        let channel = self.share(first, sectors)?;
+        let answer = &mut [0; Description::LENGTH];
+        expect_done(ask(&channel, Request::Protect, None, answer)?.0)?;
+        Ok(channel)
+    }
+
     fn request(&self, request: Request) -> Result<(), DiskError> {
         let mut answer = [0; Description::LENGTH];
         expect_done(ask(&self.channel, request, None, &mut answer)?.0)

@@ -507,10 +507,13 @@ dependencies = [
  "nova-audio-protocol",
  "nova-backup",
  "nova-boot-slots",
+ "nova-filesystem",
  "nova-install-plan",
+ "nova-installer",
  "nova-net-simulator",
  "nova-package",
  "nova-partition",
+ "nova-recovery",
  "nova-repository",
  "nova-system-image",
 ]
@@ -698,6 +701,19 @@ version = "0.0.0"
 dependencies = [
  "nova-boot-slots",
  "nova-partition",
+]
+
+[[package]]
+name = "nova-installer"
+version = "0.0.0"
+dependencies = [
+ "nova-boot-slots",
+ "nova-filesystem",
+ "nova-install-plan",
+ "nova-package",
+ "nova-partition",
+ "nova-system-image",
+ "nova-vfs",
 ]
 
 [[package]]
@@ -937,6 +953,19 @@ dependencies = [
  "nova-driver-manifest",
  "nova-rt",
  "nova-virtio",
+]
+
+[[package]]
+name = "nova-recovery"
+version = "0.0.0"
+dependencies = [
+ "nova-boot-slots",
+ "nova-filesystem",
+ "nova-install-plan",
+ "nova-installer",
+ "nova-package",
+ "nova-partition",
+ "nova-system-image",
 ]
 
 [[package]]

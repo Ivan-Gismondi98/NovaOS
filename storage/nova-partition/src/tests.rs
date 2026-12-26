@@ -348,3 +348,66 @@ fn identifiers_are_read_from_text() {
         assert_eq!(Guid::parse(wrong), None, "{wrong}");
     }
 }
+
+/// Ricostruisce la prima copia e si ferma dopo `limit` scritture.
+fn restore_disk(disk: &mut Disk, limit: usize) -> Result<(), Error<()>> {
+    let expected = read_disk(disk).unwrap();
+    let disk = RefCell::new(disk);
+    let mut count = 0;
+    restore(
+        SECTORS,
+        &expected,
+        |position, target| {
+            let disk = disk.borrow();
+            *target = disk.get(&position).copied().unwrap_or([0; SECTOR]);
+            Ok(())
+        },
+        |position, source| {
+            if count == limit {
+                return Err(());
+            }
+            count += 1;
+            disk.borrow_mut().insert(position, *source);
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn the_first_copy_is_restored() {
+    let mut damaged = foreign_disk();
+    damaged.remove(&1);
+    damaged.insert(2, [7; SECTOR]);
+    // Un programma di avvio, che resta.
+    let mut record = [0; SECTOR];
+    record[..446].fill(9);
+    damaged.insert(0, record);
+
+    let writes = ENTRY_SECTORS as usize + 2;
+    for limit in 0..writes {
+        let mut disk = damaged.clone();
+        assert_eq!(restore_disk(&mut disk, limit), Err(Error::Disk(())));
+        let table = read_disk(&disk).unwrap();
+        assert_eq!(table.partitions[..2], [Some(BOOT), Some(DATA)]);
+    }
+    restore_disk(&mut damaged, writes).unwrap();
+    expect(&read_disk(&damaged).unwrap(), false);
+    // Come l'aveva scritta l'altro sistema.
+    assert_eq!(damaged[&1], sector(HEADER));
+    assert_eq!(damaged[&2], sector(ENTRIES));
+    let record = damaged[&0];
+    assert_eq!(record[..446], [9; 446]);
+    assert_eq!(record[446..], protective_record(SECTORS)[446..]);
+    // Non c'è più nulla da ricostruire.
+    assert_eq!(restore_disk(&mut damaged, 0), Err(Error::Changed));
+}
+
+#[test]
+fn a_leftover_copy_is_not_restored() {
+    let mut disk = foreign_disk();
+    disk.remove(&1);
+    let mut record = protective_record(SECTORS);
+    record[450] = 0x83;
+    disk.insert(0, record);
+    assert_eq!(restore_disk(&mut disk, 0), Err(Error::Unsupported));
+}

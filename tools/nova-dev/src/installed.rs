@@ -174,7 +174,6 @@ pub(crate) fn check(directory: &Path, second: Second) -> Result<(), Error> {
         volume::check_filesystem(&path)?;
     }
     // I dati non dipendono dalla versione: il registro li comprende tutti.
-    let operations = volume::read_operations(&file(directory, DATA))?;
     let mut expected = Vec::new();
     if second == Second::Downloaded {
         expected.extend([
@@ -193,6 +192,12 @@ pub(crate) fn check(directory: &Path, second: Second) -> Result<(), Error> {
     if second != Second::Downloaded {
         expected.push("NOVA sessione-terminata ospite riuscita");
     }
+    check_operations(&file(directory, DATA), &expected)
+}
+
+/// Controlla le operazioni registrate su versioni e sessioni.
+pub(crate) fn check_operations(volume: &Path, expected: &[&str]) -> Result<(), Error> {
+    let operations = volume::read_operations(volume)?;
     let is_relevant = |operation: &&str| {
         [
             "aggiornamenti ",

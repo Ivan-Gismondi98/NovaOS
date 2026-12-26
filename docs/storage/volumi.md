@@ -20,6 +20,7 @@ programma iniziale ── gestore dei volumi ─┬─ servizio dei file ── 
 | Elenca | Descrive un volume: identificatore, tipo, dimensione, disco e stato |
 | Apri | Restituisce un canale verso una cartella, con i diritti indicati. Se il volume non era in uso avvia il servizio |
 | Chiudi | Rende permanenti le modifiche, scollega chi usa il volume e avvisa quando ha finito |
+| Proteggi | Da ora il volume si può solo leggere: ogni scrittura è rifiutata dal driver del disco. Va chiesto prima di aprirlo |
 
 Un volume si riconosce dall'identificatore della partizione, quindi resta lo stesso se il disco cambia posto.
 
