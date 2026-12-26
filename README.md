@@ -89,6 +89,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Registro delle operazioni](docs/services/registro-delle-operazioni.md) | Operazioni importanti per la sicurezza, conservate sul computer |
 | [Identità](docs/services/identita.md) | Utenti, password, sessioni e cartelle personali |
 | [Permessi](docs/services/permessi.md) | Profili, scelte degli utenti e applicazioni isolate |
+| [Segreti](docs/services/segreti.md) | Credenziali cifrate con la password dell'utente |
 | [Libreria standard](docs/development/libreria-standard.md) | Programmi Rust ordinari: funzioni disponibili e mancanti |
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |
 | [CLAUDE.md](CLAUDE.md) | Istruzioni per lo sviluppo con Claude Code |

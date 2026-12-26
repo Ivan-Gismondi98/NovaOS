@@ -1,2 +1,10 @@
 [alias]
 nova = "run --quiet --locked --package nova-dev --"
+
+# Nei programmi non si possono usare i registri vettoriali: le librerie di cifratura devono usare solo
+# istruzioni ordinarie.
+[target.x86_64-unknown-none]
+rustflags = [
+    "--cfg", "chacha20_backend=\"soft\"",
+    "--cfg", "poly1305_backend=\"soft\"",
+]

@@ -75,6 +75,9 @@ pub trait Service: Sized {
         request: Request,
         buffer: &mut [u8; MAX_MESSAGE],
     ) -> Result<Reply<Self::Client>, Self::Error>;
+
+    /// Chiamata a ogni richiesta e a ogni controllo periodico del gestore, per ciò che scade.
+    fn update(&mut self) {}
 }
 
 #[derive(Debug)]
@@ -142,6 +145,7 @@ fn serve<S: Service>(manager: &mut Manager) -> Result<(), Error<S::Error>> {
         while let Some(new) = manager.take_client() {
             add(&mut service, &mut clients, new);
         }
+        service.update();
         for index in 0..MAX_CLIENTS {
             let Some(client) = &mut clients[index] else {
                 continue;

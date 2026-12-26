@@ -38,6 +38,7 @@ use nova_rt::CallError;
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::process;
+use nova_secrets_client::{Request as Secret, Secrets};
 use nova_supervision::{Failures, system};
 use nova_volumes::Refusal;
 
@@ -71,6 +72,8 @@ enum Problem {
     Identity(nova_identity_client::Error),
     /// Il servizio dei permessi ha rifiutato una richiesta o non risponde.
     Permissions(nova_permissions_client::Error),
+    /// Il servizio dei segreti ha rifiutato una richiesta o non risponde.
+    Secrets(nova_secrets_client::Error),
     /// Un componente non segue il protocollo.
     Reply,
     /// Manca un programma o un parametro di avvio.
@@ -95,6 +98,12 @@ impl From<nova_identity_client::Error> for Problem {
 impl From<nova_permissions_client::Error> for Problem {
     fn from(error: nova_permissions_client::Error) -> Self {
         Self::Permissions(error)
+    }
+}
+
+impl From<nova_secrets_client::Error> for Problem {
+    fn from(error: nova_secrets_client::Error) -> Self {
+        Self::Secrets(error)
     }
 }
 
@@ -217,6 +226,7 @@ impl System {
             services: [
                 Some((nova_identity_protocol::SERVICE, identity.0)),
                 Some((system::SERVICE, far)),
+                None,
             ],
         };
         let Some(program) = Session::start(&self.volumes, launch)? else {
@@ -256,11 +266,7 @@ impl System {
 
     /// Apre una sessione nel servizio dei permessi e ne restituisce il numero.
     fn open_permissions(&mut self, user: &User) -> Result<(u32, Permissions), Problem> {
-        let owner = match user.role {
-            Role::Guest => Owner::Guest,
-            Role::Standard | Role::Administrator => Owner::User(user.id),
-        };
-        let question = Question::OpenSession(owner);
+        let question = Question::OpenSession(owner(user));
         match self.services.ask_permissions(&self.volumes, &question)? {
             (Answer::Session(id), Some(permissions)) => Ok((id, permissions)),
             _ => Err(Problem::Reply),
@@ -277,12 +283,30 @@ impl System {
         }
     }
 
+    /// Come [`Self::open_permissions`], per il servizio dei segreti.
+    fn open_secrets(&mut self, user: &User) -> Result<(u32, Secrets), Problem> {
+        let request = Secret::OpenSession(owner(user));
+        let session = self.services.ask_secrets(&self.volumes, &request)?;
+        session.ok_or(Problem::Reply)
+    }
+
+    /// Azzera le chiavi dell'utente.
+    fn close_secrets(&mut self, id: u32) -> Result<(), Problem> {
+        let request = Secret::CloseSession(id);
+        match self.services.ask_secrets(&self.volumes, &request) {
+            // Se il servizio è ripartito non ne ha più.
+            Ok(_) | Err(Problem::Secrets(nova_secrets_client::Error::Refused(_))) => Ok(()),
+            Err(problem) => Err(problem),
+        }
+    }
+
     fn run_session(
         &mut self,
         user: &User,
         identity: Identity,
     ) -> Result<process::Outcome, Problem> {
-        let (id, permissions) = self.open_permissions(user)?;
+        let (permissions_id, permissions) = self.open_permissions(user)?;
+        let (secrets_id, secrets) = self.open_secrets(user)?;
         let launch = Launch {
             name: session::SESSION,
             pages: self.pages,
@@ -290,6 +314,7 @@ impl System {
             services: [
                 Some((nova_identity_protocol::SERVICE, identity.0)),
                 Some((nova_permissions_client::SERVICE, permissions.0)),
+                Some((nova_secrets_client::SERVICE, secrets.0)),
             ],
         };
         let program = Session::start(&self.volumes, launch)?;
@@ -300,7 +325,8 @@ impl System {
         let result = services::result(Some(outcome));
         let audit = &mut self.services.audit;
         audit.record("sessione-terminata", &user.name, result);
-        self.close_permissions(id)?;
+        self.close_secrets(secrets_id)?;
+        self.close_permissions(permissions_id)?;
         homes::close(&self.volumes, user)?;
         Ok(outcome)
     }
@@ -320,5 +346,13 @@ impl System {
             let handles = handles.chain(self.services.handles());
             wait(&handles.chain(program.handles()).collect::<Vec<_>>(), None)?;
         }
+    }
+}
+
+/// Per chi valgono permessi e segreti di una sessione.
+fn owner(user: &User) -> Owner {
+    match user.role {
+        Role::Guest => Owner::Guest,
+        Role::Standard | Role::Administrator => Owner::User(user.id),
     }
 }

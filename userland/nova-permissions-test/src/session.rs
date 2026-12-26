@@ -1,4 +1,5 @@
-//! Due sessioni dello stesso utente: la seconda ritrova solo le scelte permanenti.
+//! Tre sessioni dello stesso utente: la seconda ritrova i segreti e solo le scelte permanenti, la terza i
+//! segreti dopo il cambio della password.
 
 use std::fs;
 use std::os::nova::take_service;
@@ -11,6 +12,7 @@ use nova_permissions_client::{
     Error, Evaluation, Permissions, Profile, Refusal, Reply, Request, Resource, Resources,
 };
 use nova_rt::ipc::{Channel, Handle, Message};
+use nova_secrets_client::Secrets;
 use nova_supervision::system::{OPEN_SESSION, PROTOCOL, SERVICE};
 
 use crate::application::{CHANGED, LETTER};
@@ -19,7 +21,10 @@ const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
 const NAME: &str = "mario";
 const FIRST: &str = "cavallo batteria graffetta";
 const SECOND: &str = "pioggia sul tetto";
+const THIRD: &str = "finestra sul cortile";
 const HOME: &str = "/dati";
+/// Lo crea la seconda sessione.
+const CHANGED_PASSWORD: &str = "/dati/password-cambiata";
 /// Applicazione non installata, con lo stesso nome di quella installata.
 const EXTERNAL: &str = "/dati/scaricati/editor";
 
@@ -28,26 +33,30 @@ fn service(name: &str) -> Channel {
     Channel(handle.unwrap_or_else(|| panic!("servizio {name} assente")))
 }
 
-/// Crea l'utente, poi accede finché la sessione non cambia la password.
+/// Crea l'utente, poi accede finché l'ultima sessione non sceglie una password che questo programma non
+/// prova.
 pub(crate) fn log_in() {
     let identity = Identity(service("identita"));
-    let request = match identity.ask(&Ask::Status, TIMEOUT) {
-        Ok((Login::Answer(false), _)) => Ask::SetUp {
-            name: NAME,
+    let name = NAME;
+    let requests = match identity.ask(&Ask::Status, TIMEOUT) {
+        Ok((Login::Answer(false), _)) => vec![Ask::SetUp {
+            name,
             password: FIRST,
-        },
-        _ => Ask::LogIn {
-            name: NAME,
-            password: FIRST,
-        },
+        }],
+        _ => [FIRST, SECOND]
+            .map(|password| Ask::LogIn { name, password })
+            .into(),
     };
-    let ticket = match identity.ask(&request, TIMEOUT) {
-        Ok((Login::Ticket(ticket), _)) => ticket,
-        Err(nova_identity_client::Error::Refused(LoginRefusal::Wrong)) => {
-            println!("Permessi provati");
-            return;
-        }
-        other => panic!("risposta inattesa: {other:?}"),
+    let ticket = requests
+        .iter()
+        .find_map(|request| match identity.ask(request, TIMEOUT) {
+            Ok((Login::Ticket(ticket), _)) => Some(ticket),
+            Err(nova_identity_client::Error::Refused(LoginRefusal::Wrong)) => None,
+            other => panic!("risposta inattesa: {other:?}"),
+        });
+    let Some(ticket) = ticket else {
+        println!("Permessi provati");
+        return;
     };
     let mut message = Message {
         protocol: PROTOCOL,
@@ -62,13 +71,18 @@ fn set(resources: &[Resource]) -> Resources {
     resources.iter().copied().collect()
 }
 
-struct Session(Permissions);
+struct Session {
+    permissions: Permissions,
+    secrets: Secrets,
+}
 
 impl Session {
     #[track_caller]
     fn evaluate(&self, application: &Application) -> Evaluation {
         let declared = application.manifest.declared();
-        let result = self.0.evaluate(application.identity(), declared, TIMEOUT);
+        let result = self
+            .permissions
+            .evaluate(application.identity(), declared, TIMEOUT);
         result.unwrap_or_else(|error| panic!("{error:?}"))
     }
 
@@ -85,14 +99,18 @@ impl Session {
             is_allowed,
             is_permanent,
         };
-        self.0.perform(&request, TIMEOUT)
+        self.permissions.perform(&request, TIMEOUT)
     }
 
     /// Avvia l'applicazione con ciò che risulta concesso.
     #[track_caller]
     fn launch(&self, application: &Application, documents: &str) {
         let allowed = self.evaluate(application).allowed;
-        let mut command = nova_launcher::command(application, Path::new(HOME), allowed).unwrap();
+        let request = nova_secrets_client::Request::ShareApplication(application.identity());
+        let secrets = self.secrets.share(&request, TIMEOUT).unwrap();
+        let home = Path::new(HOME);
+        let mut command =
+            nova_launcher::command(application, home, allowed, Some(secrets)).unwrap();
         let status = command.args(["applicazione", documents]).status().unwrap();
         assert!(status.success(), "applicazione interrotta: {status}");
     }
@@ -100,23 +118,33 @@ impl Session {
 
 pub(crate) fn run() {
     let identity = Identity(service("identita"));
-    let session = Session(Permissions(service("permessi")));
-    let error = session.0.ask(&Request::CloseSession(1), TIMEOUT);
+    let session = Session {
+        permissions: Permissions(service("permessi")),
+        secrets: crate::secrets::connect(),
+    };
+    let error = session.permissions.ask(&Request::CloseSession(1), TIMEOUT);
     assert_eq!(error.unwrap_err(), Error::Refused(Refusal::Denied));
 
     let editor = Application::installed("editor").unwrap();
     assert_eq!(editor.profile, Profile::Standard);
-    if fs::exists("/dati/documenti").unwrap() {
-        second(&session, &editor);
-        let request = Ask::ChangePassword {
-            old: FIRST,
-            new: SECOND,
-        };
-        identity.perform(&request, TIMEOUT).unwrap();
-        println!("Seconda sessione provata");
-    } else {
+    let is_first = !fs::exists("/dati/documenti").unwrap();
+    crate::secrets::check_session(&session.secrets, is_first);
+    let change = |old, new| {
+        let request = Ask::ChangePassword { old, new };
+        identity.perform(&request, TIMEOUT)
+    };
+    if is_first {
         first(&session, &editor);
         println!("Prima sessione provata");
+    } else if !fs::exists(CHANGED_PASSWORD).unwrap() {
+        change(FIRST, SECOND).unwrap();
+        fs::write(CHANGED_PASSWORD, "").unwrap();
+        second(&session, &editor);
+        crate::secrets::check_session(&session.secrets, false);
+        println!("Seconda sessione provata");
+    } else {
+        change(SECOND, THIRD).unwrap();
+        println!("Terza sessione provata");
     }
 }
 
@@ -189,7 +217,7 @@ fn second(session: &Session, editor: &Application) {
     // L'utente vede le proprie scelte e può ritirarle.
     let mut choices = Vec::new();
     for index in 0.. {
-        match session.0.ask(&Request::GetChoice(index), TIMEOUT) {
+        match session.permissions.ask(&Request::GetChoice(index), TIMEOUT) {
             Ok((Reply::Choice(saved), _)) => {
                 assert!(saved.is_permanent);
                 choices.push((saved.choice.resource, saved.choice.is_allowed));
@@ -201,6 +229,6 @@ fn second(session: &Session, editor: &Application) {
     let expected = [(Resource::Documents, true), (Resource::Screen, false)];
     assert_eq!(choices, expected);
     let forget = Request::Forget(editor.identity(), Resource::Documents);
-    session.0.perform(&forget, TIMEOUT).unwrap();
+    session.permissions.perform(&forget, TIMEOUT).unwrap();
     session.launch(editor, "nulla");
 }

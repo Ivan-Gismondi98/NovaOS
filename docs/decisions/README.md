@@ -66,6 +66,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Servizi con dipendenze | Dipendenze dichiarate, che sono anche i soli servizi raggiungibili; avvio su richiesta con richieste in coda. Approvata per delega, da rivedere | [0026](0026-servizi-con-dipendenze.md) |
 | Identità | Un canale per ruolo, amministrazione separata e a tempo, password con Argon2id, ospite temporaneo. Approvata per delega, da rivedere | [0029](0029-identita.md) |
 | Permessi | Regole fisse per profilo, scelte degli utenti, consegna dei soli handle concessi. Approvata per delega, da rivedere | [0030](0030-permessi.md) |
+| Segreti | Cifrati con una chiave che deriva dalla password; uno spazio per ogni applicazione. Approvata per delega, da rivedere | [0031](0031-segreti.md) |
 | Librerie grafiche | `vello_cpu` e `parley` per il renderer software e il testo, dietro la scena di `nova-ui-core`; per ora solo nel prototipo su Linux. Approvata per delega, da rivedere | [Confronto](../design/NOVA_GRAPHICS_LIBRARIES.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
@@ -158,3 +159,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0028](0028-registro-delle-operazioni.md) | Registro locale delle operazioni | Approvata per delega, da rivedere |
 | [0029](0029-identita.md) | Utenti, accesso e sessioni | Approvata per delega, da rivedere |
 | [0030](0030-permessi.md) | Permessi delle applicazioni | Approvata per delega, da rivedere |
+| [0031](0031-segreti.md) | Segreti degli utenti | Approvata per delega, da rivedere |

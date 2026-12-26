@@ -54,7 +54,8 @@ Se `programmi/accesso` non è sul disco si apre una sola sessione come ospite: �
 ## Password
 
 - Da 8 caratteri a 128 byte, diverse dal nome.
-- Si conserva solo il risultato di Argon2id: 19 MiB di memoria, 2 passaggi, 16 byte casuali per utente. I costi sono salvati con ogni password, quindi si potranno aumentare.
+- Si conserva solo metà del risultato di Argon2id: 19 MiB di memoria, 2 passaggi, 16 byte casuali per utente. I costi sono salvati con ogni password, quindi si potranno aumentare.
+- L'altra metà è la chiave che apre i [segreti](segreti.md) dell'utente: non viene mai salvata.
 - Dopo 5 errori sullo stesso nome si attende: 30 secondi, poi il doppio a ogni errore, fino a 15 minuti. Gli altri utenti non sono coinvolti.
 - Per un nome inventato valgono gli stessi tempi, le stesse risposte e le stesse attese: così non si scopre quali utenti esistono.
 - La memoria dei messaggi viene azzerata dopo ogni risposta.
@@ -90,6 +91,6 @@ In QEMU, scenario `identita`: `userland/nova-identity-test` sostituisce accesso 
 - Chiunque possa tentare l'accesso può far scattare l'attesa per un utente di cui conosce il nome.
 - Il servizio risponde a una richiesta per volta: durante il controllo di una password, circa un quarto di secondo in QEMU, gli altri attendono.
 - La cartella di un utente eliminato resta sul disco.
-- Non si può recuperare una password dimenticata: solo un altro amministratore può sostituirla.
+- Non si può recuperare una password dimenticata: solo un altro amministratore può sostituirla, e i segreti dell'utente vanno persi.
 - C'è una sola sessione alla volta, senza cambio rapido.
-- Gli altri servizi non possono chiedere chi è un utente. Quello dei [permessi](permessi.md) lo sa dal programma iniziale.
+- Gli altri servizi non possono chiedere chi è un utente. Quelli dei [permessi](permessi.md) e dei [segreti](segreti.md) lo sanno dal programma iniziale.

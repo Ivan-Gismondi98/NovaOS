@@ -45,6 +45,7 @@ Dopo un'interruzione chi non ha ricevuto conferma può ripetere la richiesta: la
 | `servizio-finito` | Un servizio è terminato o è stato abbandonato |
 | `accesso`, `account-creato` e altre | Dal servizio di [identità](identita.md#operazioni-registrate) |
 | `consenti-…`, `nega-…`, `dimentica-…`, `permessi-alterati` | Dal servizio dei [permessi](permessi.md) |
+| `segreti-illeggibili`, `segreti-eliminati` | Dal servizio dei [segreti](segreti.md) |
 
 ## Prove
 

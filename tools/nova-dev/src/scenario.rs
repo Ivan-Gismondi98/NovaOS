@@ -641,7 +641,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "permessi",
-        description: "applicazioni isolate, con i soli permessi scelti dall'utente",
+        description: "applicazioni isolate, con i soli permessi scelti dall'utente, e segreti",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -659,6 +659,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Applicazione isolata, documenti: lettura",
             "Applicazione isolata, documenti: nulla",
             "Seconda sessione provata",
+            "Terza sessione provata",
             "Permessi provati",
             "Sistema chiuso",
             KERNEL_FINISHED,

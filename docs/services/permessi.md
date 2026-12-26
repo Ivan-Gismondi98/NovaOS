@@ -22,7 +22,7 @@ manifesto ── risorse richieste ──> permessi ── concesse, da chiedere
 2. Se manca una scelta, la chiede all'utente e la registra.
 3. Avvia l'applicazione consegnandole solo le risorse concesse.
 
-**Una risorsa non concessa non è vietata da un controllo: l'applicazione non ne ha l'handle, quindi non la raggiunge in alcun modo.** Non riceve nemmeno canali verso i servizi, variabili o altre cartelle della sessione.
+**Una risorsa non concessa non è vietata da un controllo: l'applicazione non ne ha l'handle, quindi non la raggiunge in alcun modo.** Non riceve nemmeno variabili o altre cartelle della sessione. L'unico servizio che raggiunge è quello dei [segreti](segreti.md), dove trova soltanto i propri.
 
 ## Applicazione sul disco
 

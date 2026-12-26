@@ -12,6 +12,7 @@ use nova_program::files::{Access, Folder, Kind, Options, Position, entries};
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::process::Outcome as ProcessOutcome;
 use nova_rt::{CallError, MAX_HANDLES};
+use nova_secrets_client::{Error as SecretError, Secrets};
 use nova_service_declaration::{Declaration, FILE, MAX_LENGTH, PROGRAM, select};
 use nova_supervision::{
     CONNECT, CONNECTED, DEFINE, Definition, ENDED, GIVE, MAX_DEFINITION, MAX_NAME, NEED, PROTOCOL,
@@ -43,6 +44,7 @@ enum Target {
     Audit,
     Identity,
     Permissions,
+    Secrets,
 }
 
 impl Target {
@@ -51,6 +53,7 @@ impl Target {
             Self::Audit => nova_audit_log::SERVICE,
             Self::Identity => nova_identity_protocol::SERVICE,
             Self::Permissions => nova_permissions_client::SERVICE,
+            Self::Secrets => nova_secrets_client::SERVICE,
         }
     }
 }
@@ -120,11 +123,38 @@ impl Remote for Permissions {
     }
 }
 
+impl Remote for Secrets {
+    const TARGET: Target = Target::Secrets;
+    type Request<'a> = nova_secrets_client::Request<'a>;
+    /// Numero e canale di una sessione appena aperta.
+    type Reply = Option<(u32, Secrets)>;
+
+    fn new(channel: Channel) -> Self {
+        Self(channel)
+    }
+
+    fn into_channel(self) -> Channel {
+        self.0
+    }
+
+    fn send(&self, request: &Self::Request<'_>) -> Result<(), Problem> {
+        Ok(Self::send(self, request, NOW)?)
+    }
+
+    fn receive(&self) -> Result<Self::Reply, Problem> {
+        match Self::receive(self, &mut nova_secrets_client::buffer(), NOW)? {
+            (nova_secrets_client::Reply::Session(id), Some(secrets)) => Ok(Some((id, secrets))),
+            _ => Ok(None),
+        }
+    }
+}
+
 /// Errore del kernel nel collegamento, distinto dai rifiuti del servizio.
 fn call_error(problem: &Problem) -> Option<CallError> {
     match problem {
         Problem::Identity(Error::Call(error))
-        | Problem::Permissions(PermissionError::Call(error)) => Some(*error),
+        | Problem::Permissions(PermissionError::Call(error))
+        | Problem::Secrets(SecretError::Call(error)) => Some(*error),
         _ => None,
     }
 }
@@ -141,6 +171,7 @@ pub(crate) struct Services {
     pub(crate) audit: Audit,
     identity: Link,
     permissions: Link,
+    secrets: Link,
     /// Richieste di collegamento a cui il gestore deve ancora rispondere, in ordine.
     connecting: VecDeque<Target>,
     /// Pagine tolte al resto del sistema.
@@ -197,6 +228,7 @@ impl Services {
             audit,
             identity: Link::Closed,
             permissions: Link::Closed,
+            secrets: Link::Closed,
             connecting: VecDeque::new(),
             pages,
         };
@@ -294,6 +326,7 @@ impl Services {
     fn link(&mut self, target: Target) -> &mut Link {
         match target {
             Target::Permissions => &mut self.permissions,
+            Target::Secrets => &mut self.secrets,
             Target::Audit | Target::Identity => &mut self.identity,
         }
     }
@@ -312,6 +345,14 @@ impl Services {
         request: &nova_permissions_client::Request<'_>,
     ) -> Result<(nova_permissions_client::Reply, Option<Permissions>), Problem> {
         self.ask::<Permissions>(volumes, request)
+    }
+
+    pub(crate) fn ask_secrets(
+        &mut self,
+        volumes: &Volumes,
+        request: &nova_secrets_client::Request<'_>,
+    ) -> Result<Option<(u32, Secrets)>, Problem> {
+        self.ask::<Secrets>(volumes, request)
     }
 
     /// Invia una richiesta a un servizio e ne attende la risposta. Intanto continua a servire il

@@ -32,6 +32,10 @@ members = [
     "services/nova-permission-engine",
     "services/nova-permissions",
     "services/nova-permissions-client",
+    "services/nova-secrets",
+    "services/nova-secrets-client",
+    "services/nova-secrets-protocol",
+    "services/nova-secrets-service",
     "services/nova-service",
     "services/nova-service-declaration",
     "services/nova-service-manager",
@@ -86,6 +90,12 @@ todo = "warn"
 opt-level = 3
 
 [profile.dev.package.blake2]
+opt-level = 3
+
+[profile.dev.package.chacha20]
+opt-level = 3
+
+[profile.dev.package.poly1305]
 opt-level = 3
 
 # Correzioni non ancora presenti nella versione pubblicata: vedere third_party/README.md.

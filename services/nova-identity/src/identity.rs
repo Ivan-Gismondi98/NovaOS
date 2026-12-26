@@ -3,16 +3,18 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use nova_accounts::{Accounts, Error, Password, PasswordError, SALT, Throttle};
+use nova_accounts::{Accounts, Error, Password, PasswordError, SALT, Throttle, UserKey};
 use nova_audit_log::Result as Outcome;
 use nova_identity_protocol::{
     ADMINISTRATION, GUEST, GUEST_NAME, Refusal, Reply, Request, Role, Ticket, User,
 };
 use nova_program::files;
 use nova_rt::ipc::Handle;
+use nova_secrets_client::Request as Secret;
 use nova_service::{Audit, Manager};
 
 use crate::files::Files;
+use crate::secrets::Link;
 
 /// Tempo per usare un [`Ticket`].
 const TICKET_LIFE: Duration = Duration::from_secs(60);
@@ -61,6 +63,7 @@ pub(crate) struct Identity {
     throttle: Throttle,
     pending: Vec<Pending>,
     audit: Audit,
+    secrets: Link,
 }
 
 type Answer = (Reply, Option<Client>);
@@ -74,6 +77,7 @@ impl Identity {
             throttle: Throttle::default(),
             pending: Vec::new(),
             audit: Audit::default(),
+            secrets: Link::default(),
         })
     }
 
@@ -150,7 +154,10 @@ impl Identity {
                 }
                 let role = Role::Administrator;
                 match self.create_user(manager, name, password, role)? {
-                    Ok(user) => user,
+                    Ok((user, key)) => {
+                        self.unlock(manager, user.id, key);
+                        user
+                    }
                     Err(refusal) => return Ok(Err(refusal)),
                 }
             }
@@ -212,8 +219,8 @@ impl Identity {
             Request::ChangePassword { old, new } => {
                 let action = "password-modificata";
                 match self.verify(manager, action, &name, old) {
-                    Ok(_) => {
-                        let result = self.set_password(&name, new)?;
+                    Ok((user, old)) => {
+                        let result = self.change_password(manager, &user, &old, new)?;
                         self.audit.record(manager, action, &name, outcome(&result));
                         result.map(|()| (Reply::Done, None))
                     }
@@ -269,7 +276,7 @@ impl Identity {
                 role,
             } => {
                 let user = self.create_user(manager, name, password, role)?;
-                return Ok(user.map(Reply::User));
+                return Ok(user.map(|(user, _)| Reply::User(user)));
             }
             Request::DeleteUser { name } => ("account-eliminato", name),
             Request::SetRole { name, .. } => ("ruolo-modificato", name),
@@ -281,11 +288,24 @@ impl Identity {
             _ => return Ok(Err(Refusal::Denied)),
         };
         let result = match request {
-            Request::DeleteUser { name } => self.change(|accounts| accounts.delete_user(name))?,
+            Request::DeleteUser { name } => {
+                let id = self.accounts.find(name).map(|account| account.user.id);
+                let result = self.change(|accounts| accounts.delete_user(name))?;
+                if let (Ok(()), Some(id)) = (result, id)
+                    && self.secrets.send(manager, &Secret::Delete(id)) != Some(Ok(()))
+                {
+                    let _ = nova_rt::log_format(format_args!("Segreti di {id} non eliminati"));
+                }
+                result
+            }
             Request::SetRole { name, role } => {
                 self.change(|accounts| accounts.set_role(name, role))?
             }
-            Request::SetPassword { name, password } => self.set_password(name, password)?,
+            Request::SetPassword { name, password } => match new_password(name, password) {
+                // Senza la password precedente i segreti di questo utente restano chiusi.
+                Ok((password, _)) => self.set_password(name, password)?,
+                Err(refusal) => Err(refusal),
+            },
             Request::CreateGroup { name } => {
                 self.change(|accounts| accounts.create_group(name).map(drop))?
             }
@@ -314,11 +334,11 @@ impl Identity {
         name: &str,
         password: &str,
         role: Role,
-    ) -> Result<Result<User, Refusal>, Problem> {
+    ) -> Result<Result<(User, UserKey), Refusal>, Problem> {
         if let Err(error) = self.accounts.check_name(name) {
             return Ok(Err(error.into()));
         }
-        let password = match new_password(name, password) {
+        let (password, key) = match new_password(name, password) {
             Ok(password) => password,
             Err(refusal) => return Ok(Err(refusal)),
         };
@@ -327,17 +347,56 @@ impl Identity {
             .record(manager, "account-creato", name, outcome(&result));
         Ok(result.and_then(|id| {
             let account = self.accounts.get(id).ok_or(Refusal::NotFound)?;
-            Ok(account.user.clone())
+            Ok((account.user.clone(), key))
         }))
     }
 
-    fn set_password(&mut self, name: &str, text: &str) -> Result<Result<(), Refusal>, Problem> {
-        match new_password(name, text) {
-            Ok(password) => {
-                self.throttle.succeeded(name);
-                self.change(|accounts| accounts.set_password(name, password))
-            }
-            Err(refusal) => Ok(Err(refusal)),
+    fn set_password(
+        &mut self,
+        name: &str,
+        password: Password,
+    ) -> Result<Result<(), Refusal>, Problem> {
+        self.throttle.succeeded(name);
+        self.change(|accounts| accounts.set_password(name, password))
+    }
+
+    /// Cambia la password di chi conosce la precedente, senza perdere i suoi segreti.
+    fn change_password(
+        &mut self,
+        manager: &mut Manager,
+        user: &User,
+        old: &UserKey,
+        text: &str,
+    ) -> Result<Result<(), Refusal>, Problem> {
+        let (password, key) = match new_password(&user.name, text) {
+            Ok(password) => password,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        // Un'interruzione prima o dopo il salvataggio lascia una chiave valida: fino al prossimo
+        // controllo della password i segreti si aprono con entrambe.
+        let request = Secret::AddKey {
+            user: user.id,
+            old: old.clone(),
+            new: key.clone(),
+        };
+        match self.secrets.send(manager, &request) {
+            // Se erano già illeggibili non c'è nulla da conservare.
+            Some(Ok(()) | Err(nova_secrets_client::Refusal::Locked)) => {}
+            _ => return Ok(Err(Refusal::Unavailable)),
+        }
+        let result = self.set_password(&user.name, password)?;
+        if result.is_ok() {
+            self.unlock(manager, user.id, key);
+        }
+        Ok(result)
+    }
+
+    /// Permette al servizio dei segreti di aprire quelli dell'utente. Se non è disponibile l'accesso
+    /// riesce lo stesso.
+    fn unlock(&mut self, manager: &mut Manager, user: u32, key: UserKey) {
+        let result = self.secrets.send(manager, &Secret::Unlock { user, key });
+        if result != Some(Ok(())) {
+            let _ = nova_rt::log_format(format_args!("Segreti di {user} non aperti: {result:?}"));
         }
     }
 
@@ -365,7 +424,8 @@ impl Identity {
         name: &str,
         text: &str,
     ) -> Result<User, Refusal> {
-        let user = self.verify(manager, action, name, text)?;
+        let (user, key) = self.verify(manager, action, name, text)?;
+        self.unlock(manager, user.id, key);
         self.audit
             .record(manager, action, &user.name, Outcome::Success);
         Ok(user)
@@ -378,7 +438,7 @@ impl Identity {
         action: &str,
         name: &str,
         text: &str,
-    ) -> Result<User, Refusal> {
+    ) -> Result<(User, UserKey), Refusal> {
         let account = self.accounts.find(name).cloned();
         let subject = account
             .as_ref()
@@ -393,11 +453,11 @@ impl Identity {
         let password = account
             .as_ref()
             .map_or(&unknown, |account| &account.password);
-        let is_right = password.verify(text).map_err(Refusal::from)?;
-        match &account {
-            Some(account) if is_right => {
+        let key = password.verify(text).map_err(Refusal::from)?;
+        match (&account, key) {
+            (Some(account), Some(key)) => {
                 self.throttle.succeeded(name);
-                Ok(account.user.clone())
+                Ok((account.user.clone(), key))
             }
             _ => {
                 self.throttle.failed(name, nova_rt::now());
@@ -417,7 +477,7 @@ fn guest() -> User {
     }
 }
 
-fn new_password(name: &str, text: &str) -> Result<Password, Refusal> {
+fn new_password(name: &str, text: &str) -> Result<(Password, UserKey), Refusal> {
     let salt: [u8; SALT] = random()?;
     Password::new(name, text, salt).map_err(|error: PasswordError| error.into())
 }

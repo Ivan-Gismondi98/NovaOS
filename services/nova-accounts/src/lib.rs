@@ -10,5 +10,5 @@ mod password;
 mod throttle;
 
 pub use accounts::{Account, Accounts, Error, Group, MAX_ACCOUNTS};
-pub use password::{Password, PasswordError, SALT};
+pub use password::{Password, PasswordError, SALT, UserKey};
 pub use throttle::Throttle;
