@@ -3,8 +3,8 @@
 `nova-volume-manager` trova le partizioni dei dischi e avvia un [servizio dei file](servizio-dei-file.md) per ognuna di quelle in uso. Le scelte e i motivi sono nella [decisione 0024](../decisions/0024-gestore-dei-volumi.md).
 
 ```text
-chi avvia il sistema ── gestore dei volumi ─┬─ servizio dei file ── partizione 1
-                                            └─ servizio dei file ── partizione 2
+programma iniziale ── gestore dei volumi ─┬─ servizio dei file ── partizione 1
+                                          └─ servizio dei file ── partizione 2
 ```
 
 | Parte | Compito |
@@ -66,7 +66,6 @@ In QEMU, scenario `volumi`:
 
 ## Limiti attuali
 
-- Il gestore non parte ancora all'avvio: lo usa solo la prova.
 - Serve una tabella GPT: un disco con un solo filesystem, senza partizioni, non viene riconosciuto.
 - Nessun programma crea o modifica partizioni.
 - La lettura delle partizioni e la concessione di una parte attendono il driver. Se questo si blocca, il gestore dei volumi resta fermo finché il driver non viene sostituito.

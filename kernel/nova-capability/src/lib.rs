@@ -168,6 +168,15 @@ impl<T> HandleTable<T> {
         self.limit - self.used
     }
 
+    /// Tutti gli oggetti, senza controlli.
+    pub fn objects(&self) -> impl Iterator<Item = &T> {
+        let capabilities = self
+            .slots
+            .iter()
+            .filter_map(|slot| slot.capability.as_ref());
+        capabilities.map(Capability::object)
+    }
+
     /// Aggiunge una capability e restituisce il suo handle, mai zero. Se non c'è posto la elimina.
     pub fn insert(&mut self, capability: Capability<T>) -> Result<u64, CapabilityError> {
         if self.used == self.limit {

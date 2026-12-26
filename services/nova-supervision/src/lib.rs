@@ -9,6 +9,8 @@
 
 use core::time::Duration;
 
+pub mod system;
+
 /// Identifica il protocollo; i 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x5356_0001;
 

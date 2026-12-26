@@ -1,5 +1,5 @@
-//! Disco degli scenari `file`, `volumi` e `std`: una partizione ext4 creata dagli strumenti di Linux,
-//! che al termine ne controllano anche il contenuto.
+//! Disco degli scenari che usano i file: una partizione ext4 creata dagli strumenti di Linux, che al
+//! termine ne controllano anche il contenuto.
 
 use std::fs::{self, File};
 use std::os::unix::fs::FileExt;
@@ -16,6 +16,8 @@ const DISK: u64 = 72 * MIB;
 const VOLUME: std::ops::Range<u64> = MIB..65 * MIB;
 /// Partizione vicina, che non deve cambiare.
 const NEIGHBOR: std::ops::Range<u64> = 65 * MIB..66 * MIB;
+/// Identificatore della partizione, nella forma scritta tra i parametri di avvio.
+pub(crate) const SYSTEM: &str = "00000000-0000-0000-0000-000000000001";
 const PATTERN: u8 = 0xa5;
 
 // Gli stessi valori sono in userland/nova-test-program, `files.rs`: vanno cambiati insieme.
@@ -113,6 +115,17 @@ pub(crate) fn check_programs(directory: &Path) -> Result<(), Error> {
         expect_file(&volume, path, b"")?;
     }
     Ok(())
+}
+
+/// Come [`check`], per il contatore scritto da userland/nova-session: ogni avvio può essere stato
+/// interrotto prima di aggiornarlo, tranne l'ultimo.
+pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let count = String::from_utf8(read_file(&volume, "/dati/avvii.txt")?)?;
+    match count.trim().parse() {
+        Ok(1..=4) => Ok(()),
+        _ => Err(format!("avvii contati: {count:?}").into()),
+    }
 }
 
 /// Copia la partizione in un file, dopo aver controllato tutto il resto del disco.

@@ -92,4 +92,3 @@ QEMU 8.2 senza KVM segnala un errore di pagina, e non di protezione generale, qu
 - Nessuna istruzione in virgola mobile o vettoriale nei programmi.
 - Gli indirizzi casuali dipendono dal processore: senza un generatore proprio si usa il contatore dei cicli, meno imprevedibile.
 - Una richiesta di molta memoria tiene occupato il blocco del processo e ritarda gli interrupt di quel processore.
-- Il kernel avvia programmi solo nelle prove.

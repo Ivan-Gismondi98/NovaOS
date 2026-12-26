@@ -8,7 +8,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 
 ## Stato attuale
 
-**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, la Fase 4, interrupt, timer e processori, la Fase 5, thread, processi e scheduler, la Fase 6, comunicazione e servizi isolati, la Fase 7, driver e dispositivi virtuali, e la Fase 8, archiviazione, filesystem e libreria standard.** La prossima è la Fase 9, servizi di base, identità e sicurezza. Non esiste ancora un sistema operativo utilizzabile.
+**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, la Fase 4, interrupt, timer e processori, la Fase 5, thread, processi e scheduler, la Fase 6, comunicazione e servizi isolati, la Fase 7, driver e dispositivi virtuali, e la Fase 8, archiviazione, filesystem e libreria standard.** È in corso la Fase 9, servizi di base, identità e sicurezza. Non esiste ancora un sistema operativo utilizzabile.
 
 | Area | Stato |
 |---|---|
@@ -16,11 +16,11 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 | Ambiente di sviluppo | Guida Windows/WSL2, script e toolchain fissata |
 | Controlli automatici | CI con formattazione, clippy e test |
 | QEMU | Il firmware OVMF avvia, tramite Limine, un kernel minimo |
-| Kernel | Gestisce eccezioni, memoria, interrupt, timer e più processori; esegue thread e programmi isolati, anche con più thread, che si scambiano messaggi, per ora solo nelle prove |
+| Kernel | Gestisce eccezioni, memoria, interrupt, timer e più processori; esegue thread e programmi isolati, anche con più thread, che si scambiano messaggi. Dopo l'avvio affida tutto al [programma iniziale](docs/services/avvio-del-sistema.md) |
 | Grafica | Logo, token, icone e mockup statici approvati; nessun codice |
 | Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo il generatore di numeri casuali e il disco virtuali. Nessun hardware fisico |
-| File | Servizio isolato su partizioni ext4, con permessi per cartella; per ora solo nelle prove |
-| Programmi | La libreria standard di Rust funziona con file, thread e processi, senza rete. Primo programma di terze parti: `hexyl`. Per ora solo nelle prove |
+| File | Servizio isolato su partizioni ext4, con permessi per cartella |
+| Programmi | La libreria standard di Rust funziona con file, thread e processi, senza rete. Primo programma di terze parti: `hexyl`. All'avvio ne parte uno solo, letto dal disco |
 | Desktop, applicazioni | Non iniziati |
 
 Una funzione viene indicata come implementata solo quando esistono codice reale, test pertinenti e una verifica documentata.
@@ -84,6 +84,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Filesystem](docs/storage/filesystem.md) | ext4, regole di salvataggio e prove di spegnimento |
 | [Volumi](docs/storage/volumi.md) | Partizioni dei dischi, stati e servizi che le usano |
 | [Servizio dei file](docs/storage/servizio-dei-file.md) | Permessi per cartella, uso ed errori |
+| [Avvio del sistema](docs/services/avvio-del-sistema.md) | Programma iniziale, ordine dei componenti e interruzioni |
 | [Gestore dei servizi](docs/services/gestore-dei-servizi.md) | Avvio, collegamento e riavvio dei servizi |
 | [Libreria standard](docs/development/libreria-standard.md) | Programmi Rust ordinari: funzioni disponibili e mancanti |
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |

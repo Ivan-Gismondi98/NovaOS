@@ -58,4 +58,4 @@ Riesce anche con il kernel ottimizzato e con 1 e 8 processori. Senza il controll
 - Il gestore non si accorge di un servizio attivo che non risponde: mancano i controlli periodici.
 - Mancano dipendenze dichiarate, avvio su richiesta e registri strutturati, previsti con i servizi di base della Fase 9.
 - Qualsiasi servizio può chiedere di collegarsi a qualsiasi altro: le regole di accesso arriveranno con identità e permessi, nella Fase 9.
-- Il kernel lo avvia solo nelle prove.
+- Funziona solo nelle prove: il [programma iniziale](avvio-del-sistema.md) non lo usa ancora.

@@ -241,6 +241,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-session"
+version = "0.0.0"
+
+[[package]]
 name = "nova-std-test"
 version = "0.0.0"
 
@@ -259,6 +263,19 @@ dependencies = [
 [[package]]
 name = "nova-supervision"
 version = "0.0.0"
+
+[[package]]
+name = "nova-system"
+version = "0.0.0"
+dependencies = [
+ "nova-disk-driver",
+ "nova-driver-manifest",
+ "nova-partition",
+ "nova-program",
+ "nova-rt",
+ "nova-supervision",
+ "nova-volumes",
+]
 
 [[package]]
 name = "nova-test-program"

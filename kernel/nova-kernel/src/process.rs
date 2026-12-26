@@ -320,6 +320,20 @@ impl Process {
     }
 }
 
+/// Processi avviati da questo e ancora attivi, dal meno recente. Serve alle prove.
+pub(crate) fn children(process: &Process) -> Vec<Arc<Process>> {
+    let handles = process.handles.lock();
+    let mut children: Vec<_> = handles
+        .objects()
+        .filter_map(|object| match object {
+            Object::Process(child) if !child.has_ended() => Some(Arc::clone(child)),
+            _ => None,
+        })
+        .collect();
+    children.sort_by_key(|child| child.id);
+    children
+}
+
 /// Chiude il programma corrente con l'esito indicato.
 fn finish_current(outcome: Outcome) -> ! {
     threads::with_current_program(|process| process.finish(outcome));

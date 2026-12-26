@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::scenario::{Devices, Program, Scenario};
-use crate::{Error, cargo, limine};
+use crate::{Error, cargo, limine, volume};
 
 const IMAGE_BYTES: u64 = 64 * 1024 * 1024;
 const SECTOR_BYTES: u64 = 512;
@@ -45,6 +45,9 @@ const DEVICE_PROGRAMS: [(&str, &str, &str); 5] = [
     ("nova-storage", "::/nova/file.elf", "file"),
     ("nova-volume-manager", "::/nova/volumi.elf", "volumi"),
 ];
+
+/// Programma iniziale, aggiunto solo dove serve il sistema completo.
+const SYSTEM_FILE: &str = "::/nova/sistema.elf";
 
 /// Crea l'immagine di un solo scenario.
 pub(crate) fn create(scenario: &Scenario) -> Result<PathBuf, Error> {
@@ -105,6 +108,7 @@ impl Builder {
                 let kernel = programs.join("nova-kernel");
                 let program = programs.join("nova-test-program");
                 let manager = programs.join("nova-service-manager");
+                let system = programs.join("nova-system");
                 let loader = limine::program(&self.output_dir)?;
                 let config = image.with_extension("conf");
                 fs::write(&config, loader_config(scenario))?;
@@ -128,6 +132,9 @@ impl Builder {
                     let files_to_add = device_programs.iter();
                     files.extend(files_to_add.map(|(source, path)| (source.as_path(), *path)));
                 }
+                if scenario.devices == Devices::System {
+                    files.push((&system, SYSTEM_FILE));
+                }
                 write_image(&image, &files)?;
             }
         }
@@ -145,9 +152,18 @@ fn loader_config(scenario: &Scenario) -> String {
          protocol: limine\n\
          path: boot():/nova/kernel.elf\n\
          kaslr: yes\n\
-         cmdline: prova={}\n",
+         cmdline: prova={}",
         scenario.name
     );
+    if scenario.devices == Devices::System {
+        config.push_str(&format!(
+            " volume={}\n\
+             module_path: boot():/nova/sistema.elf\n\
+             module_string: sistema",
+            volume::SYSTEM
+        ));
+    }
+    config.push('\n');
     if scenario.optional_data {
         config.push_str(
             "resolution: 1280x800\n\

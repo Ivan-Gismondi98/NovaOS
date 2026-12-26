@@ -203,3 +203,21 @@ fn small_disks_have_no_table() {
         assert!(result.is_err());
     }
 }
+
+#[test]
+fn identifiers_are_read_from_text() {
+    let text = "0FC63DAF-8483-4772-8E79-3D69D8477DE4";
+    assert_eq!(Guid::parse(text), Some(LINUX_DATA));
+    assert_eq!(Guid::parse(&text.to_lowercase()), Some(LINUX_DATA));
+    for wrong in [
+        "",
+        "0FC63DAF",
+        "0FC63DAF-8483-4772-8E79-3D69D8477DE",
+        "0FC63DAF-8483-4772-8E79-3D69D8477DE44",
+        "0FC63DAF08483047720 8E7903D69D8477DE4",
+        "0FC63DAF-8483-4772-8E79-3D69D8477DG4",
+        "0FC63DAF-8483-4772-8E79-3D69D8477D\u{e8}",
+    ] {
+        assert_eq!(Guid::parse(wrong), None, "{wrong}");
+    }
+}
