@@ -1,4 +1,4 @@
-//! Immagine FAT avviabile con il programma UEFI.
+//! Immagine FAT avviabile, con il kernel o con il programma UEFI di prova.
 //!
 //! È un volume senza tabella delle partizioni: basta al firmware della VM, non è un disco
 //! installabile.
@@ -8,37 +8,124 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{Error, cargo};
+use crate::scenario::{Program, Scenario};
+use crate::{Error, cargo, limine};
 
 const IMAGE_BYTES: u64 = 64 * 1024 * 1024;
 const SECTOR_BYTES: u64 = 512;
 /// Percorso che il firmware x86-64 cerca su un supporto senza voci di avvio registrate.
 const BOOT_FILE: &str = "::/EFI/BOOT/BOOTX64.EFI";
+/// Limine cerca la configurazione prima di tutto accanto a sé.
+const CONFIG_FILE: &str = "::/EFI/BOOT/limine.conf";
+const KERNEL_FILE: &str = "::/nova/kernel.elf";
 
-/// Compila il programma UEFI e crea l'immagine in `target/nova/`.
-pub(crate) fn create() -> Result<PathBuf, Error> {
-    let target_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
-    eprintln!("> cargo {}", cargo::BUILD_UEFI.join(" "));
-    // La cartella è esplicita perché CARGO_TARGET_DIR potrebbe spostare il risultato.
-    let mut build = cargo::command();
-    build
-        .args(cargo::BUILD_UEFI)
-        .arg("--target-dir")
-        .arg(&target_dir);
-    execute(&mut build)?;
+const MODULE_FILE: &str = "::/nova/prova.txt";
+/// Lo confronta kernel/nova-kernel nella prova `dati`.
+const MODULE: &str = "modulo di prova di NOVA OS\n";
 
-    let output_dir = target_dir.join("nova");
-    fs::create_dir_all(&output_dir)?;
-    let output_dir = output_dir.canonicalize()?;
-    let image = output_dir.join("nova-uefi.img");
-    write_image(
-        &target_dir.join("x86_64-unknown-uefi/debug/nova-uefi-app.efi"),
-        &image,
-    )?;
-    Ok(image)
+/// Crea l'immagine di un solo scenario.
+pub(crate) fn create(scenario: &Scenario) -> Result<PathBuf, Error> {
+    Builder::prepare(&[scenario.program])?.create(scenario)
 }
 
-fn write_image(program: &Path, image: &Path) -> Result<(), Error> {
+/// Programmi già compilati, da cui si possono creare più immagini in parallelo.
+pub(crate) struct Builder {
+    target_dir: PathBuf,
+    output_dir: PathBuf,
+}
+
+impl Builder {
+    /// Compila i programmi e, se serve il kernel, scarica il loader.
+    pub(crate) fn prepare(programs: &[Program]) -> Result<Self, Error> {
+        let target_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+        let output_dir = target_dir.join("nova");
+        fs::create_dir_all(&output_dir)?;
+        let builder = Self {
+            target_dir: target_dir.canonicalize()?,
+            output_dir: output_dir.canonicalize()?,
+        };
+        for program in programs {
+            match program {
+                Program::Kernel => {
+                    builder.build(cargo::BUILD_KERNEL)?;
+                    limine::program(&builder.output_dir)?;
+                }
+                Program::Uefi => builder.build(cargo::BUILD_UEFI)?,
+            }
+        }
+        Ok(builder)
+    }
+
+    fn build(&self, args: &[&str]) -> Result<(), Error> {
+        eprintln!("> cargo {}", args.join(" "));
+        // La cartella è esplicita perché CARGO_TARGET_DIR potrebbe spostare il risultato.
+        execute(
+            cargo::command()
+                .args(args)
+                .arg("--target-dir")
+                .arg(&self.target_dir),
+        )
+    }
+
+    /// Crea l'immagine in `target/nova/`.
+    pub(crate) fn create(&self, scenario: &Scenario) -> Result<PathBuf, Error> {
+        let image = self.output_dir.join(format!("nova-{}.img", scenario.name));
+        match scenario.program {
+            Program::Uefi => {
+                let program = self
+                    .target_dir
+                    .join("x86_64-unknown-uefi/debug/nova-uefi-app.efi");
+                write_image(&image, &[(&program, BOOT_FILE)])?;
+            }
+            Program::Kernel => {
+                let kernel = self
+                    .target_dir
+                    .join("x86_64-unknown-none/debug/nova-kernel");
+                let loader = limine::program(&self.output_dir)?;
+                let config = image.with_extension("conf");
+                fs::write(&config, loader_config(scenario))?;
+                let module = image.with_extension("txt");
+                let mut files = vec![
+                    (loader.as_path(), BOOT_FILE),
+                    (config.as_path(), CONFIG_FILE),
+                    (kernel.as_path(), KERNEL_FILE),
+                ];
+                if scenario.optional_data {
+                    fs::write(&module, MODULE)?;
+                    files.push((&module, MODULE_FILE));
+                }
+                write_image(&image, &files)?;
+            }
+        }
+        Ok(image)
+    }
+}
+
+fn loader_config(scenario: &Scenario) -> String {
+    // Avvio immediato, senza menu. `kaslr` sposta il kernel a ogni avvio.
+    let mut config = format!(
+        "timeout: 0\n\
+         editor_enabled: no\n\
+         \n\
+         /NOVA OS\n\
+         protocol: limine\n\
+         path: boot():/nova/kernel.elf\n\
+         kaslr: yes\n\
+         cmdline: prova={}\n",
+        scenario.name
+    );
+    if scenario.optional_data {
+        config.push_str(
+            "resolution: 1280x800\n\
+             module_path: boot():/nova/prova.txt\n\
+             module_string: prova\n",
+        );
+    }
+    config
+}
+
+/// Crea il volume e vi copia i file, indicati con percorso di origine e di destinazione.
+fn write_image(image: &Path, files: &[(&Path, &str)]) -> Result<(), Error> {
     // Si prepara un file a parte: un errore a metà non lascia un'immagine incompleta.
     let partial = image.with_extension("img.part");
     // File::create svuota un eventuale residuo; set_len lo riempie di zeri.
@@ -50,12 +137,14 @@ fn write_image(program: &Path, image: &Path) -> Result<(), Error> {
         &partial,
         ["-F", "-T", &sectors, "-v", "NOVA", "::"],
     )?;
-    mtools("mmd", &partial, ["::/EFI", "::/EFI/BOOT"])?;
-    mtools(
-        "mcopy",
-        &partial,
-        [program.as_os_str(), OsStr::new(BOOT_FILE)],
-    )?;
+    mtools("mmd", &partial, ["::/EFI", "::/EFI/BOOT", "::/nova"])?;
+    for (source, destination) in files {
+        mtools(
+            "mcopy",
+            &partial,
+            [source.as_os_str(), OsStr::new(destination)],
+        )?;
+    }
     fs::rename(&partial, image)?;
     Ok(())
 }
@@ -68,7 +157,7 @@ fn mtools<S: AsRef<OsStr>>(
     execute(Command::new(tool).arg("-i").arg(image).args(args))
 }
 
-fn execute(command: &mut Command) -> Result<(), Error> {
+pub(crate) fn execute(command: &mut Command) -> Result<(), Error> {
     let name = command.get_program().display().to_string();
     let status = command
         .status()

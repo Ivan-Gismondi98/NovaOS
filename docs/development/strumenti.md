@@ -39,7 +39,7 @@ l'ultimo aggiornamento, e fissarle escluderebbe le correzioni di sicurezza.
 | Rust, Cargo, rustfmt, clippy | quella in `rust-toolchain.toml` | `static.rust-lang.org`, tramite rustup | `rustup toolchain install` | Rust e Cargo 1.100.1 | MIT o Apache-2.0 |
 
 Verifica: `scripts/check-prereqs.sh`. Rimozione: `rustup self uninstall`.
-Dalla Fase 1 `rust-toolchain.toml` include il target `x86_64-unknown-uefi`, scaricato dalla stessa fonte.
+`rust-toolchain.toml` include i target `x86_64-unknown-uefi` (dalla Fase 1) e `x86_64-unknown-none` (dalla Fase 2), scaricati dalla stessa fonte.
 `rustup` aggiunge la cartella di Cargo al `PATH` nei file di avvio della shell.
 
 ## Windows

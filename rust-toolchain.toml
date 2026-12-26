@@ -4,5 +4,5 @@ channel = "1.100.1"
 profile = "minimal"
 # rust-src serve a rust-analyzer per la libreria standard.
 components = ["rustfmt", "clippy", "rust-src"]
-# Programma UEFI in boot/nova-uefi-app.
-targets = ["x86_64-unknown-uefi"]
+# Kernel e programma UEFI di prova.
+targets = ["x86_64-unknown-none", "x86_64-unknown-uefi"]

@@ -1,8 +1,8 @@
 # Preparare l'ambiente su Windows con WSL2
 
 Questa guida porta un PC Windows a compilare e provare il progetto dentro
-Ubuntu 24.04 su WSL2. Per ora la macchina virtuale avvia un programma UEFI di
-prova: non esiste ancora un sistema operativo.
+Ubuntu 24.04 su WSL2. Per ora la macchina virtuale avvia un kernel
+minimo, che scrive un messaggio e si ferma: non esiste ancora un sistema operativo.
 
 Non serve modificare partizioni, bootloader o Secure Boot. Se la
 virtualizzazione è disattivata nel firmware del PC, fermati e valuta il
@@ -159,7 +159,7 @@ cargo nova check
 cargo nova run
 ```
 
-`run` riesce quando il programma UEFI di prova parte dentro QEMU e si conclude. Gli altri comandi sono
+`run` riesce quando il kernel minimo parte dentro QEMU e conclude la prova. Gli altri comandi sono
 descritti in [build-e-test.md](build-e-test.md).
 
 Riporta le versioni trovate in [strumenti.md](strumenti.md).

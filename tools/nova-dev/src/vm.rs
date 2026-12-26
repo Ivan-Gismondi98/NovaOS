@@ -8,6 +8,7 @@ use std::{env, fs, io, process, thread};
 
 use crate::Error;
 use crate::cli::VmOptions;
+use crate::scenario::Scenario;
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
 /// Percorsi del pacchetto `ovmf` di Ubuntu 24.04.
@@ -15,9 +16,6 @@ const UBUNTU_OVMF_CODE: &str = "/usr/share/OVMF/OVMF_CODE_4M.fd";
 const UBUNTU_OVMF_VARS: &str = "/usr/share/OVMF/OVMF_VARS_4M.fd";
 /// OVMF lo scrive sulla seriale quando passa il controllo alla prima voce di avvio.
 const FIRMWARE_READY: &[u8] = b"BdsDxe: starting";
-/// Prima e ultima riga di boot/nova-uefi-app, che ha la stessa versione del workspace.
-const APP_STARTED: &str = concat!("NOVA OS ", env!("CARGO_PKG_VERSION"));
-const APP_FINISHED: &str = "NOVA OS: prova di avvio completata";
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const LOG_TAIL_LINES: usize = 20;
 
@@ -26,7 +24,7 @@ pub(crate) fn run(options: &VmOptions) -> Result<(), Error> {
     let work_dir = WorkDir::create()?;
     let log = work_dir.0.join("serial.log");
     let started = Instant::now();
-    let qemu = start(options, &work_dir, &log, None)?;
+    let qemu = start(options, &work_dir, &log, None, false)?;
     wait_for_firmware(qemu, &log, options.timeout)?;
     println!(
         "Firmware UEFI avviato in QEMU dopo {:.1} s. Nessuna immagine di NOVA OS è stata avviata.",
@@ -35,9 +33,13 @@ pub(crate) fn run(options: &VmOptions) -> Result<(), Error> {
     Ok(())
 }
 
-/// Avvia l'immagine, attende che la macchina si spenga e controlla i messaggi del programma.
+/// Avvia l'immagine, attende che la macchina si spenga e controlla il risultato dello scenario.
 /// Il log della seriale resta accanto all'immagine, con estensione `.log`.
-pub(crate) fn boot(options: &VmOptions, image: &Path) -> Result<(), Error> {
+pub(crate) fn boot(
+    options: &VmOptions,
+    scenario: &Scenario,
+    image: &Path,
+) -> Result<String, Error> {
     if !image.is_file() {
         return Err(format!("immagine non trovata: {}", image.display()).into());
     }
@@ -53,39 +55,44 @@ pub(crate) fn boot(options: &VmOptions, image: &Path) -> Result<(), Error> {
 
     let work_dir = WorkDir::create()?;
     let started = Instant::now();
-    let qemu = start(options, &work_dir, &log, Some(image))?;
+    let qemu = start(
+        options,
+        &work_dir,
+        &log,
+        Some(image),
+        scenario.optional_data,
+    )?;
     let status = wait_for_shutdown(qemu, &log, options.timeout)?;
     let output = read_log(&log)?;
-    if !status.success() {
+    check_messages(scenario, &output)?;
+    if status.code() != Some(scenario.exit_code) {
         return Err(format!(
-            "QEMU è terminato con un errore ({status}){}",
+            "QEMU è terminato in modo inatteso ({status}, atteso il codice {}){}",
+            scenario.exit_code,
             log_tail(&output)
         )
         .into());
     }
-    check_messages(&output)?;
-    println!(
-        "{APP_STARTED}: programma UEFI avviato e concluso in QEMU in {:.1} s. Log: {}",
+    Ok(format!(
+        "Scenario {}: risultato atteso in {:.1} s. Log: {}",
+        scenario.name,
         started.elapsed().as_secs_f32(),
         log.display()
-    );
-    Ok(())
+    ))
 }
 
-fn check_messages(output: &[u8]) -> Result<(), Error> {
+/// I messaggi devono comparire tutti, nell'ordine indicato.
+fn check_messages(scenario: &Scenario, output: &[u8]) -> Result<(), Error> {
     let text = String::from_utf8_lossy(output);
-    let start = text.find(APP_STARTED).ok_or_else(|| {
-        format!(
-            "la macchina si è spenta senza il messaggio \"{APP_STARTED}\"{}",
-            log_tail(output)
-        )
-    })?;
-    if !text[start..].contains(APP_FINISHED) {
-        return Err(format!(
-            "il programma UEFI è partito ma non si è concluso{}",
-            log_tail(output)
-        )
-        .into());
+    let mut rest = &*text;
+    for message in scenario.messages {
+        let position = rest.find(message).ok_or_else(|| {
+            format!(
+                "la macchina si è spenta senza il messaggio \"{message}\"{}",
+                log_tail(output)
+            )
+        })?;
+        rest = &rest[position + message.len()..];
     }
     Ok(())
 }
@@ -95,6 +102,7 @@ fn start(
     work_dir: &WorkDir,
     log: &Path,
     image: Option<&Path>,
+    display: bool,
 ) -> Result<Qemu, Error> {
     let firmware = Firmware::locate(
         options
@@ -115,7 +123,7 @@ fn start(
     fs::write(&vars, source)?;
 
     let child = Command::new(&qemu)
-        .args(qemu_args(&firmware.code, &vars, log, image)?)
+        .args(qemu_args(&firmware.code, &vars, log, image, display)?)
         .stdin(Stdio::null())
         .spawn()
         .map_err(|error| {
@@ -168,6 +176,7 @@ fn qemu_args(
     vars: &Path,
     log: &Path,
     image: Option<&Path>,
+    display: bool,
 ) -> Result<Vec<OsString>, Error> {
     let mut args: Vec<OsString> = [
         "-machine",
@@ -176,6 +185,9 @@ fn qemu_args(
         "256",
         // Nessun dispositivo implicito: in particolare, nessuna scheda di rete.
         "-nodefaults",
+        // Il kernel lo usa per chiudere QEMU con un esito: indirizzo in kernel/nova-hal.
+        "-device",
+        "isa-debug-exit,iobase=0xf4,iosize=0x04",
         "-display",
         "none",
         "-no-reboot",
@@ -196,6 +208,10 @@ fn qemu_args(
     args.push(format!("file,id=serial0,path={}", option_value(log)?).into());
     args.push("-serial".into());
     args.push("chardev:serial0".into());
+    if display {
+        // La scheda grafica esiste, ma nessuna finestra ne mostra il contenuto.
+        args.extend(["-device", "VGA"].map(OsString::from));
+    }
     if let Some(image) = image {
         // Sola lettura: la prova non deve modificare l'immagine.
         args.push("-drive".into());
@@ -352,18 +368,19 @@ mod tests {
             Path::new("vars.fd"),
             Path::new("log"),
             None,
+            false,
         )
         .unwrap();
         assert!(args.contains(&"-nodefaults".into()));
         assert!(args.contains(&"if=pflash,format=raw,unit=0,readonly=on,file=a,,b.fd".into()));
         assert!(args.contains(&"if=pflash,format=raw,unit=1,file=vars.fd".into()));
-        assert!(!args.contains(&"-device".into()));
+        assert!(!args.iter().any(|arg| arg == "virtio-blk-pci,drive=esp"));
     }
 
     #[test]
     fn image_is_attached_read_only() {
         let path = Path::new("x");
-        let args = qemu_args(path, path, path, Some(Path::new("nova.img"))).unwrap();
+        let args = qemu_args(path, path, path, Some(Path::new("nova.img")), true).unwrap();
         assert!(
             args.contains(&"if=none,id=esp,format=raw,readonly=on,file=nova.img".into()),
             "{args:?}"
@@ -371,12 +388,19 @@ mod tests {
     }
 
     #[test]
-    fn both_messages_are_required_in_order() {
-        let complete = format!("BdsDxe\r\n{APP_STARTED}\r\n{APP_FINISHED}\r\n");
-        assert!(check_messages(complete.as_bytes()).is_ok());
-        let reversed = format!("{APP_FINISHED}\r\n{APP_STARTED}\r\n");
-        for output in ["", APP_STARTED, APP_FINISHED, &reversed] {
-            assert!(check_messages(output.as_bytes()).is_err(), "{output}");
+    fn all_messages_are_required_in_order() {
+        let scenario = &crate::scenario::DEFAULT;
+        let complete = format!("BdsDxe\r\n{}\r\n", scenario.messages.join("\r\n"));
+        assert!(check_messages(scenario, complete.as_bytes()).is_ok());
+
+        let mut reversed = scenario.messages.to_vec();
+        reversed.reverse();
+        let reversed = reversed.join("\r\n");
+        for output in ["", scenario.messages[0], &reversed] {
+            assert!(
+                check_messages(scenario, output.as_bytes()).is_err(),
+                "{output}"
+            );
         }
     }
 

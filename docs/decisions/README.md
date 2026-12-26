@@ -40,6 +40,8 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Direzione grafica | Logo, tre temi, Noto Sans e tappe G1-G3; voci da G-01 a G-06 in [Stato e piano](../design/NOVA_UI_IMPLEMENTATION_STATUS.md) | REV14 |
 | Roadmap | Fasi 0-19 del DO, cap. 6 (era A-02); `std` di Rust nella Fase 8 e compatibilità Linux nella Fase 14B. Questioni aperte da S-01 a S-03 | [0001](0001-roadmap-a-fasi.md); REV16 |
 | Accesso a UEFI | Libreria `uefi`, versione bloccata, solo per il programma della Fase 1 | [0002](0002-libreria-uefi.md) |
+| Loader iniziale | Limine 12.11.3, eccezione temporanea alla regola dei programmi in Rust, fino a NOVA Boot Manager | [0003](0003-limine.md) |
+| Protocollo di avvio | Struttura NOVA versionata, copiata e validata dal kernel; nessun allocatore prima della Fase 3 | [0004](0004-protocollo-di-avvio.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
 ## Proposte
@@ -64,7 +66,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 
 | Tema | Fonte |
 |---|---|
-| Bootloader e protocollo di boot definitivo | Cap. 10; DO, cap. 8 |
+| Bootloader definitivo (NOVA Boot Manager) e Secure Boot | Cap. 10; DO, cap. 8 |
 | Algoritmo dello scheduler | Cap. 7; DO, cap. 8 |
 | ABI, syscall, IPC e revoca delle capability | Cap. 6.7 e 9; DO, cap. 8 |
 | Filesystem e strategia A/B | Cap. 12 e 16; DO, cap. 8 |
@@ -103,3 +105,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 |---|---|---|
 | [0001](0001-roadmap-a-fasi.md) | Roadmap a Fasi | Approvata |
 | [0002](0002-libreria-uefi.md) | Libreria `uefi` per il programma della Fase 1 | Approvata |
+| [0003](0003-limine.md) | Limine come loader iniziale | Approvata |
+| [0004](0004-protocollo-di-avvio.md) | Protocollo di avvio e proprietà iniziale della memoria | Approvata |

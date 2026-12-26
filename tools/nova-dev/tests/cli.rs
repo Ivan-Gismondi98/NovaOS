@@ -30,7 +30,8 @@ mod vm {
     const COMPLETE_LOG: &str = concat!(
         "NOVA OS ",
         env!("CARGO_PKG_VERSION"),
-        "\nNOVA OS: prova di avvio completata\n"
+        ": kernel avviato\nFramebuffer: assente\nACPI: revisione 2\nModuli: 0\n",
+        "NOVA OS: prova completata\n"
     );
 
     /// Esegue `vm` con il finto QEMU.
@@ -117,8 +118,8 @@ mod vm {
     fn run_fails_without_the_complete_output_and_ignores_the_old_log() {
         for (behavior, message) in [
             ("nova-muto", "senza il messaggio"),
-            ("nova-incompleto", "non si è concluso"),
-            ("nova-errore", "con un errore"),
+            ("nova-incompleto", "senza il messaggio"),
+            ("nova-errore", "modo inatteso"),
         ] {
             let output = boot(behavior);
             assert_eq!(output.status.code(), Some(1), "{behavior}");

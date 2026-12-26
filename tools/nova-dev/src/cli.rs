@@ -4,19 +4,25 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub(crate) const USAGE: &str = "\
+use crate::scenario::{self, Scenario};
+
+const USAGE: &str = "\
 Uso: cargo nova <comando>
 
 Comandi:
-  check   Esegue formattazione, clippy e test, come la CI
-  build   Compila il workspace
-  test    Esegue i test del workspace
-  image   Crea l'immagine FAT avviabile con il programma UEFI
-  run     Crea l'immagine, la avvia in QEMU e controlla il messaggio di NOVA OS
-  vm      Verifica che QEMU avvii il firmware UEFI (OVMF), senza immagine
-  help    Mostra questo aiuto
+  check      Esegue formattazione, clippy e test, come la CI
+  build      Compila il workspace
+  test       Esegue i test del workspace
+  image      Crea l'immagine FAT avviabile di uno scenario
+  run        Crea l'immagine, la avvia in QEMU e controlla il risultato
+  scenarios  Esegue tutti gli scenari, in parallelo
+  vm         Verifica che QEMU avvii il firmware UEFI (OVMF), senza immagine
+  help       Mostra questo aiuto
 
-Opzioni di run e vm:
+Opzione di image e run:
+  --scenario <nome>    Scenario da usare, predefinito avvio
+
+Opzioni di run, scenarios e vm:
   --ovmf-code <file>   Codice del firmware (oppure NOVA_OVMF_CODE)
   --ovmf-vars <file>   Variabili del firmware (oppure NOVA_OVMF_VARS)
   --timeout <secondi>  Attesa massima, predefinita 60
@@ -27,6 +33,18 @@ Opzione di run:
 Variabili di ambiente:
   NOVA_QEMU            Eseguibile di QEMU, predefinito qemu-system-x86_64";
 
+/// Aiuto completo, con l'elenco degli scenari.
+pub(crate) fn usage() -> String {
+    let mut text = format!("{USAGE}\n\nScenari:");
+    for scenario in scenario::ALL {
+        text.push_str(&format!(
+            "\n  {:<13} {}",
+            scenario.name, scenario.description
+        ));
+    }
+    text
+}
+
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, PartialEq, Eq)]
@@ -35,8 +53,9 @@ pub(crate) enum Command {
     Check,
     Build,
     Test,
-    Image,
+    Image(&'static Scenario),
     Run(RunOptions),
+    Scenarios(VmOptions),
     Vm(VmOptions),
 }
 
@@ -49,6 +68,7 @@ pub(crate) struct VmOptions {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct RunOptions {
+    pub(crate) scenario: &'static Scenario,
     /// Immagine già pronta; se manca, viene creata.
     pub(crate) image: Option<PathBuf>,
     pub(crate) vm: VmOptions,
@@ -63,9 +83,10 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         Some("check") => Command::Check,
         Some("build") => Command::Build,
         Some("test") => Command::Test,
-        Some("image") => Command::Image,
-        Some("run") => return parse_vm(args, true),
-        Some("vm") => return parse_vm(args, false),
+        Some("image") => return parse_options(Kind::Image, args),
+        Some("run") => return parse_options(Kind::Run, args),
+        Some("scenarios") => return parse_options(Kind::Scenarios, args),
+        Some("vm") => return parse_options(Kind::Vm, args),
         _ => return Err(format!("comando sconosciuto: {}", name.display())),
     };
 
@@ -75,14 +96,25 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
     }
 }
 
-/// Legge le opzioni di `vm` e, con `run`, anche `--image`.
-fn parse_vm(mut args: impl Iterator<Item = OsString>, run: bool) -> Result<Command, String> {
+/// Comandi con opzioni.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Image,
+    Run,
+    Scenarios,
+    Vm,
+}
+
+fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result<Command, String> {
+    let mut scenario = &scenario::DEFAULT;
     let mut image = None;
-    let mut options = VmOptions {
+    let mut vm = VmOptions {
         ovmf_code: None,
         ovmf_vars: None,
         timeout: DEFAULT_TIMEOUT,
     };
+    let takes_scenario = matches!(kind, Kind::Image | Kind::Run);
+    let starts_vm = kind != Kind::Image;
 
     while let Some(option) = args.next() {
         let mut value = || {
@@ -90,19 +122,32 @@ fn parse_vm(mut args: impl Iterator<Item = OsString>, run: bool) -> Result<Comma
                 .ok_or_else(|| format!("manca il valore di {}", option.display()))
         };
         match option.to_str() {
-            Some("--ovmf-code") => options.ovmf_code = Some(value()?.into()),
-            Some("--ovmf-vars") => options.ovmf_vars = Some(value()?.into()),
-            Some("--image") if run => image = Some(value()?.into()),
-            Some("--timeout") => options.timeout = parse_timeout(&value()?)?,
+            Some("--scenario") if takes_scenario => scenario = parse_scenario(&value()?)?,
+            Some("--image") if kind == Kind::Run => image = Some(value()?.into()),
+            Some("--ovmf-code") if starts_vm => vm.ovmf_code = Some(value()?.into()),
+            Some("--ovmf-vars") if starts_vm => vm.ovmf_vars = Some(value()?.into()),
+            Some("--timeout") if starts_vm => vm.timeout = parse_timeout(&value()?)?,
             Some("--help" | "-h") => return Ok(Command::Help),
             _ => return Err(format!("opzione sconosciuta: {}", option.display())),
         }
     }
-    Ok(if run {
-        Command::Run(RunOptions { image, vm: options })
-    } else {
-        Command::Vm(options)
+    Ok(match kind {
+        Kind::Image => Command::Image(scenario),
+        Kind::Run => Command::Run(RunOptions {
+            scenario,
+            image,
+            vm,
+        }),
+        Kind::Scenarios => Command::Scenarios(vm),
+        Kind::Vm => Command::Vm(vm),
     })
+}
+
+fn parse_scenario(value: &OsString) -> Result<&'static Scenario, String> {
+    value
+        .to_str()
+        .and_then(scenario::find)
+        .ok_or_else(|| format!("scenario sconosciuto: {}", value.display()))
 }
 
 fn parse_timeout(value: &OsString) -> Result<Duration, String> {
@@ -132,7 +177,10 @@ mod tests {
         assert_eq!(parse_text(&["check"]), Ok(Command::Check));
         assert_eq!(parse_text(&["build"]), Ok(Command::Build));
         assert_eq!(parse_text(&["test"]), Ok(Command::Test));
-        assert_eq!(parse_text(&["image"]), Ok(Command::Image));
+        assert_eq!(
+            parse_text(&["image"]),
+            Ok(Command::Image(&scenario::DEFAULT))
+        );
         assert_eq!(parse_text(&["--help"]), Ok(Command::Help));
     }
 
@@ -163,6 +211,7 @@ mod tests {
         assert_eq!(
             parsed,
             Ok(Command::Run(RunOptions {
+                scenario: &scenario::DEFAULT,
                 image: Some("nova.img".into()),
                 vm: VmOptions {
                     ovmf_code: None,
@@ -175,13 +224,26 @@ mod tests {
     }
 
     #[test]
+    fn every_scenario_can_be_selected() {
+        for scenario in scenario::ALL {
+            assert_eq!(
+                parse_text(&["image", "--scenario", scenario.name]),
+                Ok(Command::Image(scenario))
+            );
+        }
+    }
+
+    #[test]
     fn rejects_invalid_input() {
         for args in [
             &[][..],
             &["avvia"],
             &["check", "extra"],
             &["image", "extra"],
+            &["image", "--timeout", "5"],
             &["run", "--image"],
+            &["run", "--scenario", "altro"],
+            &["scenarios", "--scenario", "avvio"],
             &["vm", "--disk", "x"],
             &["vm", "--timeout"],
             &["vm", "--timeout", "0"],

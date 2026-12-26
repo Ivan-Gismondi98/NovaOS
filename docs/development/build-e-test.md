@@ -1,8 +1,11 @@
 # Build e test
 
-Questa pagina descrive i comandi di sviluppo disponibili oggi. NOVA OS non ha ancora un kernel. Il workspace contiene due crate:
+Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace contiene cinque crate:
 
-- `boot/nova-uefi-app`: programma UEFI di prova, che scrive un messaggio e spegne la macchina virtuale;
+- `kernel/nova-kernel`: kernel minimo, che gestisce le eccezioni, controlla i dati di avvio, scrive sulla seriale e si ferma;
+- `kernel/nova-hal`: accesso all'hardware, separato per architettura;
+- `boot/nova-boot-protocol`: dati che il loader consegna al kernel e loro validazione;
+- `boot/nova-uefi-app`: programma UEFI di prova della Fase 1, utile per verificare il firmware;
 - `tools/nova-dev`: strumento che esegue controlli, build, test, creazione dell'immagine e avvio della VM.
 
 ## Requisiti
@@ -10,21 +13,23 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. NOVA OS non ha an
 | Strumento | Versione | Serve per |
 |---|---|---|
 | Rust | 1.100.1, fissata in `rust-toolchain.toml` | tutti i comandi |
-| QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova run`, `cargo nova vm` |
-| OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `cargo nova vm` |
-| mtools | verificato con 4.0.43 (Ubuntu 24.04) | `cargo nova image`, `cargo nova run` |
+| QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
+| OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
+| mtools | verificato con 4.0.43 (Ubuntu 24.04) | `cargo nova image`, `run`, `scenarios` |
+| curl, tar, gzip, sha256sum | quelli di Ubuntu 24.04 | download e verifica di Limine |
 
-Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del repository scarica la versione di Rust corretta, con rustfmt, clippy, il target UEFI e i sorgenti della libreria standard usati da rust-analyzer.
+Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del repository scarica la versione di Rust corretta, con rustfmt, clippy, i target del kernel e di UEFI e i sorgenti della libreria standard usati da rust-analyzer.
 
 ## Comandi
 
 | Comando | Effetto |
 |---|---|
 | `cargo nova check` | Formattazione, clippy e test, con gli stessi comandi della CI |
-| `cargo nova build` | Compila lo strumento e il programma UEFI |
+| `cargo nova build` | Compila strumento, librerie, kernel e programma UEFI |
 | `cargo nova test` | Esegue i test che girano su Linux |
-| `cargo nova image` | Crea `target/nova/nova-uefi.img` con il programma UEFI |
-| `cargo nova run` | Crea l'immagine, la avvia in QEMU e controlla i messaggi |
+| `cargo nova image` | Crea l'immagine di uno scenario in `target/nova/` |
+| `cargo nova run` | Crea l'immagine del kernel, la avvia in QEMU e controlla il risultato |
+| `cargo nova scenarios` | Esegue tutti gli scenari di prova, in parallelo |
 | `cargo nova vm` | Verifica che QEMU avvii il solo firmware UEFI |
 | `cargo nova help` | Mostra comandi e opzioni |
 
@@ -32,42 +37,64 @@ Prima di aprire una pull request è sufficiente `cargo nova check`. Per corregge
 
 I comandi terminano con codice 0 se tutto è riuscito, 1 se un controllo fallisce e 2 se gli argomenti non sono validi.
 
-I comandi Cargo generici, come `cargo build --workspace`, non funzionano sull'intero workspace: il programma UEFI si compila solo per `x86_64-unknown-uefi`. `cargo nova` usa per ogni crate il target corretto.
+I comandi Cargo generici, come `cargo build --workspace`, non funzionano sull'intero workspace: il kernel si compila solo per `x86_64-unknown-none` e il programma UEFI per `x86_64-unknown-uefi`. `cargo nova` usa per ogni crate il target corretto.
 
 ## Avvio di NOVA OS in QEMU
 
 `cargo nova run` ripete tutta la catena senza interventi manuali:
 
-1. compila `boot/nova-uefi-app` in un eseguibile EFI per x86-64;
-2. crea un volume FAT32 da 64 MiB con il programma in `EFI/BOOT/BOOTX64.EFI`, il percorso che il firmware cerca sui supporti senza voci di avvio;
-3. avvia QEMU con OVMF e con l'immagine in sola lettura, senza finestra né rete;
-4. attende che la macchina si spenga e controlla la seriale.
+1. compila il kernel per x86-64;
+2. scarica Limine, se non è già in `target/nova/`, e ne controlla l'impronta SHA-256;
+3. crea un volume FAT32 da 64 MiB con loader, configurazione e kernel;
+4. avvia QEMU con OVMF e con l'immagine in sola lettura, senza finestra né rete;
+5. attende che il kernel chiuda QEMU, poi controlla codice di uscita e messaggi sulla seriale.
 
-Il risultato atteso sulla seriale è:
+Sulla seriale compaiono, tra gli altri:
 
 ```text
-NOVA OS 0.0.0
-Programma UEFI di prova, nessun kernel presente
-NOVA OS: prova di avvio completata
+NOVA OS 0.0.0: kernel avviato
+Processore: AuthenticAMD, QEMU Virtual CPU version 2.5+
+Memoria: 34 aree, 211224 KiB liberi
+Framebuffer: assente
+ACPI: revisione 2
+Moduli: 0
+NOVA OS: prova completata
 ```
 
-La prova riesce solo se compaiono la prima e l'ultima riga e QEMU termina senza errori. Se la macchina non si spegne entro 60 secondi, il comando fallisce. Il log completo resta in `target/nova/nova-uefi.log`, anche in caso di errore.
+I numeri della memoria possono cambiare. Se la macchina non termina entro 60 secondi, il comando fallisce. Il log completo resta accanto all'immagine, per esempio in `target/nova/nova-avvio.log`, anche in caso di errore.
 
-`cargo nova run --image <file>` avvia un'immagine già pronta e scrive il log accanto a essa, con estensione `.log`.
+### Scenari
 
-**Che cosa dimostra:** il firmware trova ed esegue codice NOVA. Il programma non è il kernel e non è un bootloader. L'immagine non ha partizioni, non è firmata per Secure Boot e non va copiata su dischi o chiavette.
+| Scenario | Che cosa verifica |
+|---|---|
+| `avvio` | Il kernel parte con la sola seriale e accetta i dati di avvio |
+| `dati` | Il kernel riceve anche un framebuffer e un modulo, di cui controlla il contenuto |
+| `interruzione` | Dopo un punto di interruzione l'esecuzione riprende |
+| `panic` | Un panic indica file, riga e motivo |
+| `divisione`, `istruzione`, `indirizzo`, `pagina` | Divisione per zero, istruzione non valida, indirizzo non rappresentabile e memoria assente producono il messaggio corretto |
+| `scrittura`, `esecuzione` | Il codice non si può modificare e i dati non si possono eseguire |
+| `stack` | L'esaurimento dello stack viene segnalato, senza riavvii |
+| `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |
+
+`cargo nova scenarios` li esegue tutti, uno per processore. Da `panic` a `stack` il kernel deve segnalare l'errore e chiudere QEMU con esito negativo: è il risultato atteso.
+
+`cargo nova run --scenario panic` ne esegue uno solo. `cargo nova run --image <file>` avvia un'immagine già pronta e scrive il log accanto a essa, con estensione `.log`.
+
+**Che cosa dimostrano:** firmware, loader e kernel funzionano insieme in QEMU. Le immagini non hanno partizioni, non sono firmate per Secure Boot e non vanno copiate su dischi o chiavette.
 
 ### Se la prova non riesce
 
 | Sintomo nella seriale | Causa probabile |
 |---|---|
 | `failed to load Boot0001 ... Not Found`, poi `Shell>` | Manca `EFI/BOOT/BOOTX64.EFI`, oppure il file non è valido |
-| `[PANIC]` seguito da un file e una riga | Errore nel programma UEFI: il messaggio indica il punto. La macchina si spegne dopo 10 secondi |
+| `limine: Loading executable`, poi nulla | Il kernel non è partito, oppure si è bloccato prima di usare la seriale |
+| `[PANIC]` | Errore nel kernel o nel programma UEFI: il messaggio indica il punto. Per le eccezioni vedere la [guida della HAL](../kernel/hal.md) |
+| `dati di avvio non validi` | Il kernel ha rifiutato ciò che ha ricevuto: vedere il [protocollo di avvio](../boot/protocollo-di-avvio.md) |
 | Nessun testo | Il firmware non è partito: provare `cargo nova vm` |
 
-Per vedere il contenuto dell'immagine: `mdir -/ -i target/nova/nova-uefi.img ::/`.
+Per vedere il contenuto dell'immagine: `mdir -/ -i target/nova/nova-avvio.img ::/`.
 
-Il debug con GDB non è ancora configurato: il target UEFI produce simboli in formato PDB. Per ora ci si basa sui messaggi della seriale.
+Il debug con GDB non è ancora configurato. Per ora ci si basa sui messaggi della seriale.
 
 ## Avvio del solo firmware
 
@@ -81,15 +108,15 @@ I percorsi predefiniti sono quelli del pacchetto `ovmf` di Ubuntu 24.04. Altrove
 cargo nova vm --ovmf-code <file> --ovmf-vars <file>
 ```
 
-Le stesse opzioni valgono per `cargo nova run`. In alternativa si usano le variabili `NOVA_OVMF_CODE` e `NOVA_OVMF_VARS`. `NOVA_QEMU` indica un eseguibile di QEMU diverso da `qemu-system-x86_64`. Il file delle variabili viene copiato in una cartella temporanea e l'originale non cambia.
+Le stesse opzioni valgono per `cargo nova run` e `cargo nova scenarios`. In alternativa si usano le variabili `NOVA_OVMF_CODE` e `NOVA_OVMF_VARS`. `NOVA_QEMU` indica un eseguibile di QEMU diverso da `qemu-system-x86_64`. Il file delle variabili viene copiato in una cartella temporanea e l'originale non cambia.
 
 ## CI
 
 Il workflow `.github/workflows/ci.yml` si esegue su Ubuntu 24.04 a ogni pull request e a ogni modifica di `main`, con due lavori:
 
 - formattazione, clippy e test, con un sostituto di QEMU;
-- avvio reale del programma UEFI con `cargo nova run`, seguito dalla controprova con un'immagine vuota, che deve fallire.
+- avvio reale di tutti gli scenari con `cargo nova scenarios`, seguito dalla controprova con un'immagine vuota, che deve fallire.
 
 ## Aggiornare la toolchain
 
-Si modifica `channel` in `rust-toolchain.toml` con una pull request dedicata, insieme a `rust-version` in `Cargo.toml` e alla tabella dei requisiti, dopo aver eseguito `cargo nova check` e `cargo nova run`.
+Si modifica `channel` in `rust-toolchain.toml` con una pull request dedicata, insieme a `rust-version` in `Cargo.toml` e alla tabella dei requisiti, dopo aver eseguito `cargo nova check` e `cargo nova scenarios`.

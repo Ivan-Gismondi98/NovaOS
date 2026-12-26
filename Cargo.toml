@@ -1,6 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["boot/nova-uefi-app", "tools/nova-dev"]
+members = [
+    "boot/nova-boot-protocol",
+    "boot/nova-uefi-app",
+    "kernel/nova-hal",
+    "kernel/nova-kernel",
+    "tools/nova-dev",
+]
 
 [workspace.package]
 version = "0.0.0"

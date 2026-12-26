@@ -1,0 +1,21 @@
+[package]
+name = "nova-kernel"
+description = "Kernel di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-kernel"
+# Il kernel non gira su Linux: la prova è l'avvio in QEMU.
+test = false
+bench = false
+
+[dependencies]
+nova-boot-protocol = { path = "../../boot/nova-boot-protocol" }
+nova-hal = { path = "../nova-hal" }
+
+[lints]
+workspace = true
