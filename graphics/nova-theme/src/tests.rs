@@ -157,18 +157,19 @@ fn the_dock_choice_survives_a_theme_change() {
         ..Preferences::default()
     };
     manager.apply(dark, NOON).unwrap();
-    assert_eq!(manager.current().dock, DockPlacement::Both);
+    assert_eq!(manager.current().dock, DockPlacement::Side);
     let chosen = Preferences {
-        dock: Some(DockPlacement::Side),
+        dock: Some(DockPlacement::Bottom),
         ..dark
     };
     manager.apply(chosen, NOON).unwrap();
+    assert_eq!(manager.current().dock, DockPlacement::Bottom);
     let light = Preferences {
         appearance: Appearance::Light,
         ..chosen
     };
     manager.apply(light, NOON).unwrap();
-    assert_eq!(manager.current().dock, DockPlacement::Side);
+    assert_eq!(manager.current().dock, DockPlacement::Bottom);
 }
 
 #[test]

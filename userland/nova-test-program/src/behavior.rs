@@ -122,6 +122,8 @@ behaviors! {
     FaultyStorage,
     /// Avvia programmi letti da un disco, scritti con la libreria standard di Rust.
     UsePrograms,
+    /// Disegna l'interfaccia con un programma letto da un disco.
+    DrawInterface,
     /// Coordina molti thread dello stesso processo, anche con richieste errate.
     UseThreads,
     /// Termina nel modo indicato mentre altri thread lavorano e attendono.

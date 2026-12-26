@@ -1,7 +1,5 @@
 //! Sfondo del tema, ritagliato e ridotto alla dimensione dello schermo.
 
-use std::path::Path;
-
 use nova_theme::ThemeId;
 use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 use zune_jpeg::JpegDecoder;
@@ -9,10 +7,10 @@ use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
+use crate::resources;
+
 pub fn load(theme: ThemeId, width: u32, height: u32) -> Result<Pixmap, String> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/design/wallpapers")
-        .join(format!("{}.jpg", theme.0));
+    let path = resources::path(&format!("wallpapers/{}.jpg", theme.0));
     let fail = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
     let data = std::fs::read(&path).map_err(|error| fail(&error))?;
     let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);

@@ -8,10 +8,10 @@ Codice della grafica, separato dal kernel: questo workspace ha un proprio `Cargo
 | `nova-window-manager` | Posizione, ordine e focus delle finestre, smistamento dell'input: [documento](../docs/display/finestre.md) | `nova-display-protocol`, `no_std` con `alloc` |
 | `nova-interaction` | Clic, pressioni prolungate, gesti e profili: [progetto](../docs/design/NOVA_INTERACTION_ENGINE.md) | Nessuna, `no_std` con `alloc` |
 | `nova-ui-core` | Componenti, disposizione, input, scena da disegnare, albero semantico | Nessuna, `no_std` con `alloc` |
-| `prototype` | Renderer di prova su Linux, con due gruppi di librerie | Sì, solo qui |
+| `prototype` | Renderer di prova, con due gruppi di librerie | Sì, solo qui |
 | `tools/nova-wallpaper` | Generatore degli sfondi | Nessuna |
 
-**Nulla di questo codice gira su NOVA OS.** Il collegamento al sistema richiede compositor, IPC e driver video (Fase 12). Il prototipo non apre finestre: riceve eventi dalle prove e scrive immagini.
+**Su NOVA OS questo codice gira solo in una prova**, lo scenario `grafica`, che disegna tre schermate e le confronta con quelle di Linux. Mostrarle e usarle richiede il servizio grafico e i driver video (Fase 12). Il prototipo non apre finestre: riceve eventi dalle prove e scrive immagini.
 
 ## Comandi
 
@@ -22,6 +22,7 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo run --release -p nova-ui-prototype -- immagini <uscita> [cartella da mostrare]
 cargo run --release -p nova-ui-prototype -- interazione <uscita> [cartella da mostrare]
+cargo run --release -p nova-ui-prototype -- schermate <uscita>
 cargo run --release -p nova-ui-prototype -- misure
 cargo run --release -p nova-ui-prototype -- semantica
 ```

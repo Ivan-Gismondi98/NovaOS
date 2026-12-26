@@ -19,7 +19,34 @@ const TRANSFER: usize = 1 << 20;
 const PAGES: u64 = 7000;
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 
+/// Pagine del programma che disegna insieme tre schermate Full HD.
+const DRAWING_PAGES: u64 = 60_000;
+
 pub(crate) fn use_programs(handle: u64) {
+    with_files(handle, |service| {
+        let program = load(service, b"prova");
+        run(service, &program, PAGES, &["prova"], 0);
+
+        // Di terze parti: legge un file scritto dal programma precedente.
+        let program = load(service, b"hexyl");
+        // Senza colori: il registro non accetta caratteri di controllo.
+        let options = ["hexyl", "--color=never", "--border=ascii", "std.txt"];
+        run(service, &program, PAGES, &options, 0);
+        let options = ["hexyl", "/documenti/linux.txt"];
+        run(service, &program, PAGES, &options, 1);
+    });
+}
+
+/// Lo stesso programma disegna le schermate anche su Linux: `tools/nova-dev` confronta i risultati.
+pub(crate) fn draw_interface(handle: u64) {
+    with_files(handle, |service| {
+        let program = load(service, b"grafica");
+        let options = ["grafica", "schermate", "/dati"];
+        run(service, &program, DRAWING_PAGES, &options, 0);
+    });
+}
+
+fn with_files(handle: u64, test: impl FnOnce(&Service)) {
     let received = ok(channel(handle).receive(&mut [], None));
     let [Some(manager), Some(driver), Some(storage), Some(disk)] = received.handles else {
         panic!("risorse assenti");
@@ -32,15 +59,7 @@ pub(crate) fn use_programs(handle: u64) {
         panic!("filesystem non riconosciuto");
     };
 
-    let program = load(&service, b"prova");
-    run(&service, &program, &["prova"], 0);
-
-    // Di terze parti: legge un file scritto dal programma precedente.
-    let program = load(&service, b"hexyl");
-    // Senza colori: il registro non accetta caratteri di controllo.
-    let options = ["hexyl", "--color=never", "--border=ascii", "std.txt"];
-    run(&service, &program, &options, 0);
-    run(&service, &program, &["hexyl", "/documenti/linux.txt"], 1);
+    test(&service);
 
     service.close();
     session.close(&disk);
@@ -78,11 +97,11 @@ fn load(service: &Service, name: &[u8]) -> Program {
 }
 
 /// Esegue il programma e ne scrive l'uscita nel registro, riga per riga. Deve terminare con `code`.
-fn run(service: &Service, program: &Program, arguments: &[&str], code: u32) {
+fn run(service: &Service, program: &Program, pages: u64, arguments: &[&str], code: u32) {
     let (output, writer) = ok(pipe::create());
     let error = ok(writer.try_clone());
     let [near, far] = ok(Channel::pair());
-    let process = ok(program.start(PAGES, [0; 2], Some(far.0)));
+    let process = ok(program.start(pages, [0; 2], Some(far.0)));
     let give = |kind, data: &str, handle: Option<Handle>| {
         ok(send(&near, kind, data.as_bytes(), handle, TIMEOUT));
     };
@@ -90,6 +109,7 @@ fn run(service: &Service, program: &Program, arguments: &[&str], code: u32) {
         give(Kind::Argument, argument, None);
     }
     give(Kind::Variable, "LINGUA=italiano", None);
+    give(Kind::Variable, "NOVA_RISORSE=/programmi/risorse", None);
     let data = service.connect("dati", Access::ALL);
     give(Kind::Folder, "/dati", Some(data.0));
     let programs = service.connect("programmi", Access::READ);

@@ -192,10 +192,11 @@ const LAYOUTS = {
       + quick({ right: 15, top: 55, width: 307 }, m) + launcher({ left: 13, top: 347, width: 483, height: 431 }) + workspaces() + toast(),
   },
 };
-const compact = (m) => (m["dock-suggested"] === "both" ? sideDock() : desktopIcons(DESK.slice(0, 3)))
+const compact = (m) => (m["dock-suggested"] === "side" ? sideDock() : desktopIcons(DESK.slice(0, 3)))
   + fileManager({ left: 120, top: 96, width: 700, height: 470 }) + settings({ right: 14, top: 396, width: 416, height: 340 })
-  + quick({ right: 14, top: 54, width: 320 }, m) + workspaces(m["dock-suggested"] === "both" ? 112 : 16);
-const enlarged = (m) => fileManager({ left: 24, top: 104, width: 900, height: 620 }) + quick({ right: 16, top: 104, width: 540 }, m);
+  + quick({ right: 14, top: 54, width: 320 }, m) + workspaces(m["dock-suggested"] === "side" ? 112 : 16);
+const enlarged = (m) => (m["dock-suggested"] === "side" ? sideDock() : "")
+  + fileManager(m["dock-suggested"] === "side" ? { left: 172, top: 104, width: 792, height: 620 } : { left: 24, top: 104, width: 900, height: 620 }) + quick({ right: 16, top: 104, width: 540 }, m);
 
 const VARIANTS = [
   { name: "1920x1080", width: 1536, height: 864, ratio: 1.25, scale: 1, body: (id, m) => LAYOUTS[id].full(m) },
@@ -219,7 +220,7 @@ for (const id of ["pure", "cosmic", "deep-blue"]) {
     await page.setContent(`<!doctype html><html lang="it"><meta charset="utf-8"><title>Mockup ${meta.name}</title>
       <style>@font-face{font-family:"NOVA UI";src:url(data:font/woff2;base64,${fontData});font-weight:100 900;font-stretch:62.5% 100%}
       ${css}</style><body class="${meta.mode}" style="${variables(theme)};--scale:${variant.scale};--wide:${wide};background-image:url(data:image/jpeg;base64,${wallpaper})">
-      ${topbar()}${variant.body(id, meta)}${dock(meta["running-indicator"])}
+      ${topbar()}${variant.body(id, meta)}${meta["dock-suggested"] === "side" ? "" : dock(meta["running-indicator"])}
       <div class="abs mock caption">Mockup statico: nessuna funzione è implementata</div></body></html>`);
     await page.evaluate(() => document.fonts.ready);
     const clipped = await page.evaluate(() => [...document.querySelectorAll("section, .nav, .main, .tile, .topbar, .button, .sidedock")]

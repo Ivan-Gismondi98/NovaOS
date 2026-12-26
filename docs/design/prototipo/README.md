@@ -1,6 +1,6 @@
 # Prototipo su Linux
 
-**Immagini prodotte da codice Rust in esecuzione su Linux, non da NOVA OS.** Le disegna [`graphics/prototype`](../../../graphics/README.md) con `vello_cpu` e `parley`, a 1920×1080 e scala 125%.
+**Immagini prodotte da codice Rust in esecuzione su Linux, tranne quelle [indicate](#disegnate-da-nova-os).** Le disegna [`graphics/prototype`](../../../graphics/README.md) con `vello_cpu` e `parley`, a 1920×1080 e scala 125%.
 
 | Funziona davvero | Non esiste ancora |
 |---|---|
@@ -24,6 +24,14 @@
 ## NOVA Deep Blue
 
 ![NOVA Deep Blue](deep-blue-100.jpg)
+
+## Disegnate da NOVA OS
+
+Queste tre schermate, a differenza delle altre, sono prodotte da NOVA OS in QEMU e coincidono con quelle di Linux. Sono salvate in un file: NOVA OS non le mostra ancora sullo schermo e non si possono usare.
+
+![Cosmic disegnato da NOVA OS](nova-os-cosmic.jpg)
+
+Nella stessa cartella: `nova-os-pure.jpg` e `nova-os-deep-blue.jpg`.
 
 ## Con la trasparenza
 
