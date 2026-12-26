@@ -382,7 +382,9 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     format!("driver=raw,node-name=disco0,file.driver=file,file.filename={path}")
                 };
                 add("-device", port(index));
-                add("-blockdev", source);
+                // I dischi sono temporanei: QEMU non deve attendere la scrittura su quello del computer, che
+                // sotto carico può superare i 5 secondi concessi dal driver.
+                add("-blockdev", format!("{source},cache.no-flush=on"));
                 add(
                     "-device",
                     format!("virtio-blk-pci,{isolated},bus=port{index},drive=disco{index}"),
