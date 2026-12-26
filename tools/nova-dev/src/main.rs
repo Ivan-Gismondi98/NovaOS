@@ -11,6 +11,7 @@ mod input;
 mod installed;
 mod interaction;
 mod limine;
+mod linux;
 mod network;
 mod package;
 mod qmp;

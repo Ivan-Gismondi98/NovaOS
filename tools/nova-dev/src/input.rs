@@ -20,8 +20,9 @@ const KEYS: &str = "a b c d e f g h i j k l m n o p q r s t u v w x y z 1 2 3 4 
     num_lock kp_divide kp_multiply kp_subtract kp_add kp_enter \
     kp_1 kp_2 kp_3 kp_4 kp_5 kp_6 kp_7 kp_8 kp_9 kp_0 kp_decimal less compose \
     ctrl shift alt meta_l ctrl_r shift_r alt_r meta_r";
-/// Tasti dopo i quali si attende: il dispositivo ne può conservare pochi.
-const BATCH: usize = 15;
+/// Tasti dopo i quali si attende. Ognuno occupa 4 dei 64 posti del dispositivo, e il driver segnala una
+/// possibile perdita se, in ritardo, ne trova occupati più di 48.
+const BATCH: usize = 7;
 /// Molti più di quanti un client lento possa leggere.
 const FLOOD: usize = 1000;
 /// Valore massimo di una posizione per QEMU.

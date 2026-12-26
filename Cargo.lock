@@ -707,6 +707,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-linux-abi"
+version = "0.0.0"
+
+[[package]]
+name = "nova-linux-runtime"
+version = "0.0.0"
+dependencies = [
+ "nova-linux-abi",
+ "nova-program",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-linux-test"
+version = "0.0.0"
+
+[[package]]
 name = "nova-memory"
 version = "0.0.0"
 

@@ -11,8 +11,8 @@ use crate::check::{Check, Function};
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Scenario};
 use crate::{
-    Error, disk, input, installed, interaction, network, qmp, screen, sound, std_library, volume,
-    windows,
+    Error, disk, input, installed, interaction, linux, network, qmp, screen, sound, std_library,
+    volume, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -63,6 +63,7 @@ pub(crate) fn boot(
         Devices::Disks => disk::create(&work_dir.0)?,
         Devices::Volume | Devices::Volumes => volume::create(&work_dir.0, &[])?,
         Devices::Programs => volume::create(&work_dir.0, &std_library::programs()?)?,
+        Devices::Linux => volume::create(&work_dir.0, &linux::programs()?)?,
         Devices::Graphics => volume::create_graphics(&work_dir.0, &std_library::programs()?)?,
         Devices::System => volume::create_system(&work_dir.0, &std_library::programs()?)?,
         Devices::Identity => volume::create_identity(&work_dir.0, &std_library::programs()?)?,
@@ -128,6 +129,7 @@ pub(crate) fn boot(
         Devices::Volume => volume::check(&work_dir.0)?,
         Devices::Volumes => volume::check_managed(&work_dir.0)?,
         Devices::Programs => volume::check_programs(&work_dir.0)?,
+        Devices::Linux => volume::check_linux(&work_dir.0)?,
         Devices::Graphics => volume::check_graphics(&work_dir.0, &log.with_extension(""))?,
         Devices::System => volume::check_system(&work_dir.0)?,
         Devices::Identity => volume::check_identity(&work_dir.0)?,
@@ -333,6 +335,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Volume
             | Devices::Volumes
             | Devices::Programs
+            | Devices::Linux
             | Devices::Graphics
             | Devices::System
             | Devices::Identity
@@ -401,6 +404,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Volume
         | Devices::Volumes
         | Devices::Programs
+        | Devices::Linux
         | Devices::Graphics
         | Devices::System
         | Devices::Identity

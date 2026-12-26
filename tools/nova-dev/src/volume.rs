@@ -427,6 +427,12 @@ pub(crate) fn check_programs(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// I programmi per Linux non hanno lasciato nulla.
+pub(crate) fn check_linux(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    expect_file(&volume, "/documenti/linux.txt", FROM_LINUX.as_bytes())
+}
+
 /// Come [`create`], con ciò che serve al prototipo grafico.
 pub(crate) fn create_graphics(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
     let design = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/design");
