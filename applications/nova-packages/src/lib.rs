@@ -291,7 +291,7 @@ impl<S: Storage> Packages<S> {
         for required in &new.requirements {
             let is_available = self
                 .find(&required.name)
-                .is_some_and(|other| other.manifest.version.satisfies(required.version));
+                .is_some_and(|other| other.manifest.satisfies(new, required));
             if !is_available {
                 return Err(Refusal::Missing(required.name.clone()));
             }
@@ -300,7 +300,7 @@ impl<S: Storage> Packages<S> {
             let mut requirements = other.manifest.requirements.iter();
             let is_broken = other.manifest.name != new.name
                 && requirements.any(|required| {
-                    required.name == new.name && !new.version.satisfies(required.version)
+                    required.name == new.name && !new.satisfies(&other.manifest, required)
                 });
             if is_broken {
                 return Err(Refusal::Needed(other.manifest.name.clone()));

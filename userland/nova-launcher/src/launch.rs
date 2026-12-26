@@ -14,12 +14,24 @@ use nova_permissions::{Resource, Resources};
 use nova_rt::ipc::Channel;
 use nova_secrets_client::Secrets;
 
-use nova_app_manifest::PROGRAM;
+use nova_app_manifest::{PROGRAM, Platform};
 
 use crate::application::Application;
 
 /// Thread di un'applicazione e dei programmi che avvia: la metà di quelli della sessione.
 const MAX_THREADS: NonZero<u32> = NonZero::new(64).unwrap();
+
+/// Cartella con il programma che esegue quelli per Linux, e il suo percorso.
+const COMPATIBILITY: &str = "/programmi/compatibilita";
+const TRANSLATOR: &str = "/programmi/compatibilita/linux";
+/// Memoria di un'applicazione per Linux, che di solito carica anche le proprie librerie.
+const LINUX_MEMORY: u64 = 64 << 20;
+
+/// Può eseguire le applicazioni per Linux.
+#[must_use]
+pub fn supports_linux() -> bool {
+    Path::new(TRANSLATOR).exists()
+}
 
 /// Prepara l'avvio. `home` è la cartella personale dell'utente e `allowed` ciò che il servizio dei
 /// permessi ha concesso.
@@ -38,6 +50,10 @@ const MAX_THREADS: NonZero<u32> = NonZero::new(64).unwrap();
 /// L'applicazione vede `/dati`, una cartella soltanto sua, e `/documenti` se concessi. In sola lettura vede i
 /// propri file in `/applicazione` e quelli delle applicazioni che richiede in `/richieste/<nome>`. Non
 /// riceve altre cartelle, né altri canali di chi la avvia, né le sue variabili.
+///
+/// Un'applicazione per Linux è eseguita dal traduttore delle sue chiamate, che si trova nel suo stesso
+/// processo. In più vede le cartelle di [`Application::roots`] e `/tmp`, e parte dalla cartella `/dati`. Tra i
+/// servizi riceve soltanto la rete: non saprebbe usare gli altri.
 pub fn command(
     application: &Application,
     home: &Path,
@@ -51,9 +67,15 @@ pub fn command(
         .join(application.profile.name())
         .join(&application.name);
     fs::create_dir_all(&private)?;
-    let mut command = Command::new(application.directory.join(PROGRAM));
+    let is_linux = application.manifest.platform == Platform::Linux;
+    let mut command = if is_linux {
+        linux_command(application, &private)?
+    } else {
+        let mut command = Command::new(application.directory.join(PROGRAM));
+        command.env_clear();
+        command
+    };
     command
-        .env_clear()
         .max_threads(MAX_THREADS)
         .folder("/dati", private, true)
         .folder("/applicazione", &application.directory, false);
@@ -75,10 +97,10 @@ pub fn command(
         fs::create_dir_all(&documents)?;
         command.folder("/documenti", documents, can_change);
     }
-    if let Some(secrets) = secrets {
+    if let Some(secrets) = secrets.filter(|_| !is_linux) {
         give(&mut command, nova_secrets_client::SERVICE, secrets.0);
     }
-    if let Some(audio) = audio {
+    if let Some(audio) = audio.filter(|_| !is_linux) {
         give(&mut command, nova_audio_client::SERVICE, audio.0);
     }
     let access = Access {
@@ -89,6 +111,29 @@ pub fn command(
         && let Some(Ok(network)) = network.map(|network| network.share(access))
     {
         give(&mut command, nova_net_client::SERVICE, network.0);
+    }
+    Ok(command)
+}
+
+fn linux_command(application: &Application, private: &Path) -> io::Result<Command> {
+    let temporary = private.join("tmp");
+    fs::create_dir_all(&temporary)?;
+    let program = Path::new("/applicazione").join(PROGRAM);
+    let mut command = Command::new(TRANSLATOR);
+    command
+        .args([&program, &program])
+        .env_clear()
+        .env("HOME", "/dati")
+        .env("PATH", "/usr/bin:/bin")
+        .env("LANG", "C.UTF-8")
+        .current_dir("/dati")
+        .max_memory(LINUX_MEMORY)
+        .can_place()
+        // Lo stesso percorso che ha qui: il traduttore si riavvia per ogni programma avviato da questo.
+        .folder(COMPATIBILITY, COMPATIBILITY, false)
+        .folder("/tmp", temporary, true);
+    for (name, directory) in &application.roots {
+        command.folder(Path::new("/").join(name), directory, false);
     }
     Ok(command)
 }

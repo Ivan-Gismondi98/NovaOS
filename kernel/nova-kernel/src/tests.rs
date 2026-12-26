@@ -106,12 +106,16 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "std" => check_files(info, Behavior::UsePrograms),
         "grafica" => check_files(info, Behavior::DrawInterface),
         "linux" => check_files(info, Behavior::RunLinux),
+        "linux-dinamico" => check_files(info, Behavior::RunLinuxDynamic),
+        "linux-rete" => check_linux_network(info),
+        "linux-segnali" => check_files(info, Behavior::RunLinuxSignals),
+        "linux-shell" => check_files(info, Behavior::RunLinuxShell),
+        "linux-thread" => check_files(info, Behavior::RunLinuxThreads),
         "volumi" => check_volumes(info),
         "sistema" => check_system(info),
         "identita" | "finestre" | "interazione" | "permessi" | "pacchetti" | "applicazioni"
-        | "archivio" | "versione-nuova" | "versione-errata" | "aggiornamento" => {
-            check_sessions(info)
-        }
+        | "archivio" | "versione-nuova" | "versione-errata" | "aggiornamento"
+        | "linux-pacchetti" | "linux-comandi" | "linux-strumenti" => check_sessions(info),
         "iommu" => {
             check_boundary(info);
             check_devices(info);
@@ -1475,12 +1479,38 @@ fn check_files(info: &BootInfo<'_>, behavior: Behavior) {
         // di uno schermo occupano da sole oltre 100 MiB.
         pages: match behavior {
             Behavior::DrawInterface => 210 * PROCESS_PAGES,
+            Behavior::RunLinuxDynamic
+            | Behavior::RunLinuxThreads
+            | Behavior::RunLinuxShell
+            | Behavior::RunLinuxSignals => 96 * PROCESS_PAGES,
             _ => 48 * PROCESS_PAGES,
         },
         ..Setup::new(module(info, "programma"), behavior, 0)
     }
     .start();
     expect_success(&test, "servizio dei file");
+    drop((near, test));
+    expect_no_objects();
+}
+
+/// Un programma per Linux, con un disco e la rete.
+fn check_linux_network(info: &BootInfo<'_>) {
+    let [disk] = disks();
+    let program = |name| program_object(info, name);
+    let [near, far] = endpoints();
+    let files = ["dispositivi", "driver-disco", "file"].map(program);
+    let [manager, driver, storage] = files;
+    send(&near, 0, &[], [manager, driver, storage, disk]);
+    let network = ["dispositivi", "driver-rete", "rete"].map(program);
+    let [manager, driver, service] = network;
+    send(&near, 0, &[], [manager, driver, service, network_card()]);
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 112 * PROCESS_PAGES,
+        ..Setup::new(module(info, "programma"), Behavior::RunLinuxNetwork, 0)
+    }
+    .start();
+    expect_success(&test, "programmi per Linux in rete");
     drop((near, test));
     expect_no_objects();
 }
@@ -1577,14 +1607,19 @@ fn check_disks(info: &BootInfo<'_>) {
     expect_no_objects();
 }
 
-/// Scheda di rete virtuale usata tramite il gestore dei dispositivi.
-fn check_network(info: &BootInfo<'_>) {
+fn network_card() -> Object {
     let is_card =
         |device: &Arc<Device>| (device.function.vendor, device.function.device) == (0x1af4, 0x1041);
     let card = device::all().into_iter().find(is_card);
     let Some(card) = card.map(Object::Device) else {
         panic!("scheda di rete assente");
     };
+    card
+}
+
+/// Scheda di rete virtuale usata tramite il gestore dei dispositivi.
+fn check_network(info: &BootInfo<'_>) {
+    let card = network_card();
     let [manager, driver, service] =
         ["dispositivi", "driver-rete", "rete"].map(|name| program_object(info, name));
     let [near, far] = endpoints();

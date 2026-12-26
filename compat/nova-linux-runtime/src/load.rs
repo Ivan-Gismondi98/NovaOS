@@ -4,14 +4,15 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::arch::x86_64::__cpuid;
 
-use nova_linux_abi::{Auxiliary, Errno, Executable, PAGE, ProgramError, Start, absolute};
+use nova_linux_abi::{Auxiliary, Errno, Executable, MAX_PATH, PAGE, ProgramError, Start, absolute};
 use nova_rt::{PLACED_END, PLACED_START};
 
 use crate::calls;
 use crate::files::{Files, flags};
 use crate::memory::{Memory, READ_WRITE};
 
-/// Più piccolo che su Linux, dove cresce con l'uso: qui le pagine sono subito occupate.
+/// Più piccolo che su Linux: una sola richiesta non può superare le pagine concesse al processo, che sono poche
+/// in quelli avviati da altri.
 pub(crate) const STACK: u64 = 1 << 20;
 /// Da qui iniziano i programmi che si possono spostare...
 const MOVABLE_START: u64 = 0x4_0000_0000;
@@ -24,8 +25,8 @@ pub(crate) enum Refusal {
     /// Il file c'è, ma non si legge.
     Unreadable,
     Program(ProgramError),
-    /// Richiede librerie dinamiche.
-    Dynamic,
+    /// Manca il programma che carica le librerie dinamiche, o non è valido.
+    Interpreter,
     Memory,
     Arguments,
     /// Il processore non offre numeri casuali, da cui dipendono le difese del programma.
@@ -42,7 +43,7 @@ impl Refusal {
                 "il programma ha memoria scrivibile ed eseguibile insieme, non permessa"
             }
             Self::Program(ProgramError::Address) => "indirizzi del programma non disponibili",
-            Self::Dynamic => "le librerie dinamiche non sono ancora supportate",
+            Self::Interpreter => "manca il programma che ne carica le librerie dinamiche",
             Self::Memory => "memoria insufficiente",
             Self::Arguments => "argomenti troppo lunghi",
             Self::NoRandom => "numeri casuali non disponibili",
@@ -69,9 +70,10 @@ fn random_shift() -> Result<u64, Refusal> {
 
 /// Programma che si può eseguire.
 pub(crate) struct Image {
-    program: Executable,
-    /// Descrittore del file.
-    file: u64,
+    /// Con il descrittore del file, come sotto.
+    program: (Executable, u64),
+    /// Programma che ne carica le librerie dinamiche. Parte al suo posto.
+    interpreter: Option<(Executable, u64)>,
     path: Vec<u8>,
     arguments: Vec<Vec<u8>>,
 }
@@ -99,21 +101,50 @@ pub(crate) fn examine(
         files.close(file).map_err(|_| Refusal::Unreadable)?;
         (file, head, length) = open(files, &path)?;
     }
-    let result = Executable::parse(&head, length, PLACED_START..MOVABLE_START);
-    let result = match result {
-        Ok(program) if program.interpreter.is_some() => Err(Refusal::Dynamic),
-        result => result.map_err(Refusal::Program),
-    };
+    let result = Executable::parse(&head, length, PLACED_START..MOVABLE_START)
+        .map_err(Refusal::Program)
+        .and_then(|program| {
+            let interpreter = find_interpreter(files, &program, file)?;
+            Ok((program, interpreter))
+        });
     match result {
-        Ok(program) => Ok(Image {
-            program,
-            file,
+        Ok((program, interpreter)) => Ok(Image {
+            program: (program, file),
+            interpreter,
             path,
             arguments,
         }),
         Err(refusal) => {
             files.close(file).map_err(|_| Refusal::Unreadable)?;
             Err(refusal)
+        }
+    }
+}
+
+fn find_interpreter(
+    files: &mut Files,
+    program: &Executable,
+    file: u64,
+) -> Result<Option<(Executable, u64)>, Refusal> {
+    let Some(name) = &program.interpreter else {
+        return Ok(None);
+    };
+    let length = (name.end - name.start) as usize;
+    if length > MAX_PATH {
+        return Err(Refusal::Interpreter);
+    }
+    let mut path = vec![0; length];
+    read(files, file, name.start, &mut path)?;
+    // Il nome termina con uno zero.
+    let path = path.split(|byte| *byte == 0).next().unwrap_or_default();
+    let (file, head, length) = open(files, path).map_err(|_| Refusal::Interpreter)?;
+    match Executable::parse(&head, length, 0..PLACED_END) {
+        Ok(program) if program.is_movable && program.interpreter.is_none() => {
+            Ok(Some((program, file)))
+        }
+        _ => {
+            files.close(file).map_err(|_| Refusal::Unreadable)?;
+            Err(Refusal::Interpreter)
         }
     }
 }
@@ -138,7 +169,10 @@ fn open(files: &mut Files, path: &[u8]) -> Result<(u64, Vec<u8>, u64), Refusal> 
 impl Image {
     /// Rinuncia a eseguirlo.
     pub(crate) fn close(self, files: &mut Files) -> Result<(), Errno> {
-        files.close(self.file)
+        if let Some((_, file)) = self.interpreter {
+            files.close(file)?;
+        }
+        files.close(self.program.1)
     }
 
     /// Mette il programma in memoria, che dev'essere libera, e ne prepara lo stack.
@@ -148,8 +182,8 @@ impl Image {
         files: &mut Files,
     ) -> Result<(Memory, Entry), Refusal> {
         let Self {
-            program,
-            file,
+            program: (program, file),
+            interpreter,
             path,
             arguments,
         } = self;
@@ -160,25 +194,22 @@ impl Image {
         } else {
             0
         };
-        let mut end = 0;
-        for segment in &program.segments {
-            let pages = segment.pages();
-            let pages = pages.start + shift..pages.end + shift;
-            end = pages.end;
-            memory
-                .add(pages.clone(), READ_WRITE)
-                .map_err(|_| Refusal::Memory)?;
-            let length = segment.file.end - segment.file.start;
-            let target = memory
-                .write(segment.address + shift, length)
-                .map_err(|_| Refusal::Memory)?;
-            read(files, file, segment.file.start, target)?;
-            memory
-                .protect(&pages, segment.access)
-                .map_err(|_| Refusal::Memory)?;
-        }
-        files.close(file).map_err(|_| Refusal::Unreadable)?;
+        let end = place(files, &mut memory, &program, file, shift)?;
         memory.start_heap(end);
+
+        let entry = program.entry + shift;
+        // Quanto è stato spostato il secondo programma, e il primo indirizzo da eseguire.
+        let (base, address) = match interpreter {
+            Some((interpreter, file)) => {
+                let pages = interpreter.pages().ok_or(Refusal::Interpreter)?;
+                let space = memory.areas.find_free(pages.end - pages.start);
+                let base = space.map_err(|_| Refusal::Memory)?;
+                let base = base.checked_sub(pages.start).ok_or(Refusal::Memory)?;
+                place(files, &mut memory, &interpreter, file, base)?;
+                (base, interpreter.entry + base)
+            }
+            None => (0, entry),
+        };
 
         let space = memory.areas.find_free(STACK + PAGE);
         let guard = space.map_err(|_| Refusal::Memory)?;
@@ -189,14 +220,13 @@ impl Image {
             .and_then(|()| memory.add(stack.clone(), READ_WRITE))
             .map_err(|_| Refusal::Memory)?;
 
-        let entry = program.entry + shift;
         let (entries, count) = program.entries;
         let auxiliary = [
             (Auxiliary::Entries, entries + shift),
             (Auxiliary::EntrySize, 56),
             (Auxiliary::EntryCount, count),
             (Auxiliary::PageSize, PAGE),
-            (Auxiliary::Interpreter, 0),
+            (Auxiliary::Interpreter, base),
             (Auxiliary::Entry, entry),
             (Auxiliary::User, calls::USER),
             (Auxiliary::EffectiveUser, calls::USER),
@@ -214,21 +244,45 @@ impl Image {
             auxiliary: &auxiliary,
         };
         // Come su Linux gli argomenti occupano al massimo un quarto dello stack.
-        let (address, content) = start
+        let (stack, content) = start
             .build(stack.end, STACK as usize / 4)
             .map_err(|_| Refusal::Arguments)?;
         memory
-            .write(address, content.len() as u64)
+            .write(stack, content.len() as u64)
             .map_err(|_| Refusal::Memory)?
             .copy_from_slice(&content);
-        Ok((
-            memory,
-            Entry {
-                address: entry,
-                stack: address,
-            },
-        ))
+        Ok((memory, Entry { address, stack }))
     }
+}
+
+/// Copia le parti del programma, aumentando gli indirizzi di `shift`, e chiude il file. Restituisce la fine
+/// dell'ultima.
+fn place(
+    files: &mut Files,
+    memory: &mut Memory,
+    program: &Executable,
+    file: u64,
+    shift: u64,
+) -> Result<u64, Refusal> {
+    let mut end = 0;
+    for segment in &program.segments {
+        let pages = segment.pages();
+        let pages = pages.start + shift..pages.end + shift;
+        end = pages.end;
+        memory
+            .add(pages.clone(), READ_WRITE)
+            .map_err(|_| Refusal::Memory)?;
+        let length = segment.file.end - segment.file.start;
+        let target = memory
+            .write(segment.address + shift, length)
+            .map_err(|_| Refusal::Memory)?;
+        read(files, file, segment.file.start, target)?;
+        memory
+            .protect(&pages, segment.access)
+            .map_err(|_| Refusal::Memory)?;
+    }
+    files.close(file).map_err(|_| Refusal::Unreadable)?;
+    Ok(end)
 }
 
 /// Legge tutto, o rinuncia.

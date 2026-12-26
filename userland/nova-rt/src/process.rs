@@ -51,11 +51,17 @@ impl Program {
             threads: launch.limits.threads,
             processor: launch.limits.processor,
             priority: launch.limits.priority as u32,
-            flags: if launch.can_place {
-                StartHeader::CAN_PLACE
-            } else {
-                0
-            },
+            flags: [
+                (launch.can_place, StartHeader::CAN_PLACE),
+                (
+                    launch.copy_placed,
+                    StartHeader::CAN_PLACE | StartHeader::COPY_PLACED,
+                ),
+                (launch.share_pages, StartHeader::SHARE_PAGES),
+            ]
+            .iter()
+            .filter(|(is_set, _)| *is_set)
+            .fold(0, |flags, (_, flag)| flags | flag),
         };
         let address = core::ptr::from_ref(&header).addr() as u64;
         // SAFETY: il kernel legge soltanto la struttura.
@@ -72,24 +78,30 @@ impl Program {
 /// Risorse e argomenti di un nuovo processo.
 #[derive(Clone, Copy, Debug)]
 pub struct Launch {
-    /// Sottratte a chi lo avvia, vedere [`Program::start`].
+    /// Sottratte a chi lo avvia, vedere [`Program::start`], salvo `share_pages`.
     pub pages: u64,
+    /// `pages` è solo un limite: quelle usate contano anche per chi lo avvia, che può restarne senza.
+    pub share_pages: bool,
     /// Pagine dello stack, comprese in `pages`. Zero indica la dimensione predefinita.
     pub stack_pages: u32,
     pub arguments: [u64; 2],
     pub limits: Limits,
     /// Può scegliere dove mettere la propria memoria, vedere [`crate::placed`].
     pub can_place: bool,
+    /// Come sopra, e parte con una copia di quella di chi lo avvia.
+    pub copy_placed: bool,
 }
 
 impl Launch {
     /// Senza limiti propri, con lo stack predefinito. Mancano le pagine, da indicare sempre.
     pub const ORDINARY: Self = Self {
         pages: 0,
+        share_pages: false,
         stack_pages: 0,
         arguments: [0; 2],
         limits: Limits::NONE,
         can_place: false,
+        copy_placed: false,
     };
 }
 

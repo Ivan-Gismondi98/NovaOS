@@ -1,11 +1,12 @@
 //! Memoria del programma. Ogni indirizzo che arriva da lui si controlla prima dell'uso: uno sbagliato
 //! diventa un errore, come su Linux.
 
+use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
 use core::{ptr, slice};
 
-use nova_linux_abi::{Access, Action, Areas, Errno, MAX_PATH, PAGE, round_up};
+use nova_linux_abi::{Access, Action, Area, Areas, Errno, MAX_PATH, PAGE, round_up};
 use nova_rt::placed::{place, protect, remove};
 use nova_rt::{PLACED_END, PLACED_START, PlacedAccess};
 
@@ -50,6 +51,32 @@ impl Memory {
             areas: Areas::new(PLACED_START..end),
             heap: 0..0,
         }
+    }
+
+    /// Descrizione della memoria, per un processo che ne ha una copia. La legge [`Self::from_words`].
+    pub(crate) fn to_words(&self) -> Vec<u64> {
+        let limits = self.areas.limits();
+        let mut words = vec![limits.end, self.heap.start, self.heap.end];
+        for area in self.areas.all() {
+            let access = area.access.protection() | u64::from(area.is_present) << 3;
+            words.extend([area.range.start, area.range.end, access]);
+        }
+        words
+    }
+
+    pub(crate) fn from_words(words: &[u64]) -> Option<Self> {
+        let (&[end, heap_start, heap_end], areas) = words.split_first_chunk()?;
+        let areas = areas.as_chunks().0.iter().map(|&[start, end, access]| {
+            Some(Area {
+                range: start..end,
+                access: Access::from_protection(access & !8)?,
+                is_present: access & 8 != 0,
+            })
+        });
+        Some(Self {
+            areas: Areas::from_areas(PLACED_START..end, areas.collect::<Option<_>>()?)?,
+            heap: heap_start..heap_end,
+        })
     }
 
     pub(crate) fn start_heap(&mut self, address: u64) {
@@ -118,8 +145,9 @@ impl Memory {
         }
         self.check(address, length, |access| access.read)?;
         let start = ptr::with_exposed_provenance(address as usize);
-        // SAFETY: la memoria esiste ed è leggibile. Il programma ha un solo thread, fermo finché la
-        // chiamata non finisce, e modificarla da qui richiede un accesso esclusivo a questo valore.
+        // SAFETY: la memoria esiste, è leggibile e lo resta: toglierla o modificarla da qui richiede un accesso
+        // esclusivo a questo valore. Un altro thread del programma che la modifica durante la chiamata
+        // sbaglia, e i byte sono suoi: ogni valore va bene, perché chi lo usa lo controlla dopo averlo copiato.
         Ok(unsafe { slice::from_raw_parts(start, length as usize) })
     }
 

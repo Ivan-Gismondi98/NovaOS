@@ -1,31 +1,42 @@
 //! Chiamate del programma: arrivano qui dal kernel, che non le conosce, e diventano chiamate a NOVA OS.
 
+mod events;
+mod network;
+mod signals;
+
 use alloc::boxed::Box;
+use alloc::rc::Rc;
+use alloc::vec;
 use alloc::vec::Vec;
-use core::arch::{asm, naked_asm};
-use core::cell::UnsafeCell;
+use core::arch::naked_asm;
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 use core::time::Duration;
 
 use nova_linux_abi::{Access, Errno, FileRecord, PAGE, encode, name, number};
-use nova_rt::ipc::wait;
-use nova_rt::{CallError, log_format, placed, thread};
+use nova_rt::{log_format, placed, thread};
 
-use crate::files::{Files, MAX_FILES, Saved, flags};
+use crate::files::{Files, INPUT, MAX_FILES, OUTPUT, Saved, Source, flags};
+use crate::links::SIGNALS;
 use crate::load::{self, Entry, Refusal, STACK};
 use crate::memory::{ANONYMOUS, Memory, READ_WRITE, SHARING};
-use crate::processes::{Processes, Status};
+use crate::processes::{Check, Content, Processes, Status};
+use crate::threads::{
+    Event, Futexes, Lock, Pause, Progress, ThreadSignals, ThreadState, announce_join, is_past,
+};
+use signals::{KILL, PIPE, Signals};
 
 /// Utente e gruppo comunicati al programma. Non corrispondono a nulla in NOVA OS.
 pub(crate) const USER: u64 = 1000;
 
-const SIGNALS: usize = 64;
-const PIPE_SIGNAL: u64 = 13;
-const KILL: u64 = 9;
-/// Azione che ignora un segnale.
-const IGNORE: u64 = 1;
+/// Richieste di `clone`.
+const SET_DATA: u64 = 0x8_0000;
+const TELL_PARENT: u64 = 0x10_0000;
+const CLEAR_AT_END: u64 = 0x20_0000;
+const TELL_CHILD: u64 = 0x100_0000;
 const NANOSECONDS: u64 = 1_000_000_000;
+/// Segnale per un accesso vietato.
+const BAD_ACCESS: u8 = 11;
 /// Il più lungo elenco di parti di `readv` e `writev`.
 const MAX_PARTS: u64 = 1024;
 /// Più di quelle di Linux. Le chiamate successive contano come una sola.
@@ -36,27 +47,25 @@ const HERE: u64 = -100_i64 as u64;
 /// Il collegamento stesso, non la sua destinazione.
 const NO_FOLLOW: u64 = 0x100;
 
-const CALL_STACK: usize = 64 * 1024;
+/// Pagine dello stack con cui NOVA OS avvia un thread: serve solo a tradurne le chiamate.
+const CALL_STACK_PAGES: u32 = 16;
 
-#[repr(align(16))]
-struct Stack(UnsafeCell<[u8; CALL_STACK]>);
-
-// SAFETY: lo usa solo `receive`, dall'unico thread, mai tramite riferimenti.
-unsafe impl Sync for Stack {}
-
-/// Separato da quello del programma, che può essere piccolo o esaurito.
-static STACK_FOR_CALLS: Stack = Stack(UnsafeCell::new([0; CALL_STACK]));
-
-/// Impostato una volta, prima che il programma inizi.
+/// Stato di tutto il processo, impostato una volta, prima che il programma inizi. Si usa solo con [`LOCK`].
 static LINUX: AtomicPtr<Linux> = AtomicPtr::new(ptr::null_mut());
+static LOCK: Lock = Lock::new();
 
 /// Stato del programma.
 pub(crate) struct Linux {
     memory: Memory,
     files: Files,
-    /// Ciò che il programma ha chiesto per ogni segnale, a partire dal numero 1.
-    actions: [[u64; 4]; SIGNALS],
-    blocked: u64,
+    signals: Signals,
+    /// Quello che esegue la chiamata in corso.
+    thread: ThreadState,
+    /// Thread del programma.
+    threads: u64,
+    futexes: Futexes,
+    /// La chiamata deve attendere e poi ripetersi.
+    pause: Option<Pause>,
     /// Chiamate non supportate già segnalate nel registro.
     reported: [bool; NUMBERS + 1],
     processes: Processes,
@@ -68,13 +77,43 @@ pub(crate) struct Linux {
 
 /// Stato da ripristinare quando il nuovo processo esegue un programma o finisce.
 struct Original {
+    /// Numero del thread che ne ha preso il posto. Gli altri attendono.
+    thread: u64,
     registers: Registers,
     files: Saved,
     actions: [[u64; 4]; SIGNALS],
     blocked: u64,
+    /// Segnali in attesa per il processo e per il thread.
+    pending: [u64; 2],
     /// Numeri dell'originale e di chi lo ha avviato.
     number: u64,
+    number_of_thread: u64,
     parent: u64,
+}
+
+/// Istruzioni che riportano nel processore i [`Registers`] in cima allo stack e riprendono il programma.
+macro_rules! restore_registers {
+    () => {
+        concat!(
+            "pop rax\n",
+            "pop rdi\n",
+            "pop rsi\n",
+            "pop rdx\n",
+            "pop r10\n",
+            "pop r8\n",
+            "pop r9\n",
+            "pop rbx\n",
+            "pop rbp\n",
+            "pop r12\n",
+            "pop r13\n",
+            "pop r14\n",
+            "pop r15\n",
+            "popfq\n",
+            "pop rcx\n",
+            "pop rsp\n",
+            "jmp rcx\n",
+        )
+    };
 }
 
 /// Registri del programma, nell'ordine in cui `receive` li salva.
@@ -89,6 +128,100 @@ struct Registers {
     flags: u64,
     instruction: u64,
     stack: u64,
+}
+
+impl Registers {
+    fn to_words(self) -> [u64; 16] {
+        let mut words = [0; 16];
+        words[0] = self.value;
+        words[1..7].copy_from_slice(&self.arguments);
+        words[7..13].copy_from_slice(&self.others);
+        words[13..].copy_from_slice(&[self.flags, self.instruction, self.stack]);
+        words
+    }
+
+    fn from_words(words: &[u64; 16]) -> Self {
+        let mut registers = Self {
+            value: words[0],
+            flags: words[13],
+            instruction: words[14],
+            stack: words[15],
+            ..Self::default()
+        };
+        registers.arguments.copy_from_slice(&words[1..7]);
+        registers.others.copy_from_slice(&words[7..13]);
+        registers
+    }
+
+    /// Da `r8` a `rip`, nell'ordine in cui una funzione che riceve un segnale li può leggere e modificare. `rcx` e
+    /// `r11` valgono quanto dopo ogni chiamata.
+    fn to_context(self) -> [u64; 17] {
+        let [rdi, rsi, rdx, r10, r8, r9] = self.arguments;
+        let [rbx, rbp, r12, r13, r14, r15] = self.others;
+        let (rax, rcx, r11) = (self.value, self.instruction, self.flags);
+        [
+            r8,
+            r9,
+            r10,
+            r11,
+            r12,
+            r13,
+            r14,
+            r15,
+            rdi,
+            rsi,
+            rbp,
+            rbx,
+            rdx,
+            rax,
+            rcx,
+            self.stack,
+            self.instruction,
+        ]
+    }
+
+    /// Tranne `flags`.
+    fn from_context(words: &[u64; 17]) -> Self {
+        let [
+            r8,
+            r9,
+            r10,
+            _,
+            r12,
+            r13,
+            r14,
+            r15,
+            rdi,
+            rsi,
+            rbp,
+            rbx,
+            rdx,
+            rax,
+            _,
+            rsp,
+            rip,
+        ] = *words;
+        Self {
+            value: rax,
+            arguments: [rdi, rsi, rdx, r10, r8, r9],
+            others: [rbx, rbp, r12, r13, r14, r15],
+            flags: 0,
+            instruction: rip,
+            stack: rsp,
+        }
+    }
+
+    /// Per l'inizio di un programma: il resto è azzerato, come su Linux.
+    fn new(entry: Entry) -> Self {
+        /// Interrupt attivi, l'unica possibilità, e il bit sempre acceso.
+        const FLAGS: u64 = 0x202;
+        Self {
+            instruction: entry.address,
+            stack: entry.stack,
+            flags: FLAGS,
+            ..Self::default()
+        }
+    }
 }
 
 /// Riceve le istruzioni `syscall`, vedere `nova_rt::placed::redirect_calls`. Tornano come prima tutti i
@@ -116,72 +249,97 @@ unsafe extern "C" fn receive() {
         "push rax",
         "mov rdi, rsp",
         "call {answer}",
-        "pop rax",
-        "pop rdi",
-        "pop rsi",
-        "pop rdx",
-        "pop r10",
-        "pop r8",
-        "pop r9",
-        "pop rbx",
-        "pop rbp",
-        "pop r12",
-        "pop r13",
-        "pop r14",
-        "pop r15",
-        "popfq",
-        "pop rcx",
-        "pop rsp",
-        "jmp rcx",
+        restore_registers!(),
         answer = sym answer,
     )
 }
+
+/// Thread del programma. Si trova alla fine dello stack su cui arrivano le sue chiamate, quindi subito dopo i
+/// registri salvati da `receive`.
+#[repr(align(16))]
+struct Thread(ThreadState);
 
 /// # Safety
 ///
 /// Solo da `receive`, con registri validi.
 unsafe extern "C" fn answer(registers: *mut Registers) {
+    // SAFETY: lo stack indicato da `run_thread` finisce dove inizia il valore `Thread`.
+    let thread = unsafe { &mut *registers.add(1).cast::<Thread>() };
     // SAFETY: garantito da chi chiama.
     let registers = unsafe { &mut *registers };
-    // SAFETY: `run` lo ha impostato e non lo usa più. Il programma ha un solo thread e una chiamata finisce
-    // prima della successiva.
-    let linux = unsafe { &mut *LINUX.load(Ordering::Relaxed) };
-    linux.serve(registers);
+    thread.0.progress = Progress::default();
+    let mut previous = None;
+    loop {
+        LOCK.lock();
+        // I riferimenti ai file si contano solo con il blocco.
+        drop(previous.take());
+        // SAFETY: `run` ha impostato l'indirizzo e il blocco esclude gli altri thread.
+        let linux = unsafe { &mut *LINUX.load(Ordering::Relaxed) };
+        let next = linux.serve(registers, &mut thread.0);
+        LOCK.unlock();
+        match next {
+            Next::Resume => return,
+            Next::Wait(pause) => {
+                pause.wait();
+                previous = Some(pause);
+            }
+            // SAFETY: nessuno ha riferimenti a questo stack.
+            Next::Leave => unsafe { thread::exit() },
+        }
+    }
 }
 
-/// Il primo ingresso nel programma, con i registri azzerati come su Linux.
+enum Next {
+    /// Il programma prosegue con i registri attuali.
+    Resume,
+    /// La chiamata va ripetuta dopo la pausa.
+    Wait(Pause),
+    /// Il thread è finito.
+    Leave,
+}
+
+/// Primo ingresso di un thread nel programma.
 ///
 /// # Safety
 ///
-/// Gli indirizzi devono essere quelli di un programma caricato.
-unsafe fn enter(entry: Entry) -> ! {
-    // SAFETY: garantito da chi chiama. Da qui il thread esegue solo il programma e `receive`.
-    unsafe {
-        asm!(
-            "mov rsp, {stack}",
-            "push {address}",
-            "xor eax, eax",
-            "xor ebx, ebx",
-            "xor ecx, ecx",
-            "xor edx, edx",
-            "xor esi, esi",
-            "xor edi, edi",
-            "xor ebp, ebp",
-            "xor r8d, r8d",
-            "xor r9d, r9d",
-            "xor r10d, r10d",
-            "xor r11d, r11d",
-            "xor r12d, r12d",
-            "xor r13d, r13d",
-            "xor r14d, r14d",
-            "xor r15d, r15d",
-            "cld",
-            "ret",
-            stack = in(reg) entry.stack,
-            address = in(reg) entry.address,
-            options(noreturn),
-        )
+/// I registri devono indicare codice e stack del programma. Da qui il thread esegue solo il programma e
+/// `receive`: le funzioni in corso non riprendono.
+unsafe fn run_thread(state: ThreadState, registers: &Registers) -> ! {
+    if state.data != 0 {
+        let data = ptr::with_exposed_provenance_mut(state.data as usize);
+        // SAFETY: `fs` appartiene al programma, che ha scelto l'indirizzo. Uno errato resta zero.
+        let _ = unsafe { thread::set_pointer(data) };
     }
+    let thread = Thread(state);
+    let stack = (&raw const thread).addr();
+    // SAFETY: `receive` rispetta le regole della chiamata. Usa lo stack sotto `thread`, dove restano solo
+    // valori che nessuno leggerà più dopo `resume`.
+    let result = unsafe { placed::redirect_calls(receive as *const () as usize, stack) };
+    if let Err(error) = result {
+        panic!("chiamate del programma non ricevute: {error:?}");
+    }
+    // SAFETY: garantito da chi chiama.
+    unsafe { resume(registers) }
+}
+
+/// Imposta tutti i registri come fa la fine di `receive`.
+#[unsafe(naked)]
+unsafe extern "C" fn resume(registers: *const Registers) -> ! {
+    naked_asm!("mov rsp, rdi", restore_registers!())
+}
+
+/// Dati di un nuovo thread.
+struct Beginning {
+    state: ThreadState,
+    registers: Registers,
+}
+
+extern "C" fn begin_thread(beginning: usize) -> ! {
+    let beginning = ptr::with_exposed_provenance_mut::<Beginning>(beginning);
+    // SAFETY: `create_thread` ha consegnato qui il valore, che nessun altro usa.
+    let beginning = *unsafe { Box::from_raw(beginning) };
+    // SAFETY: i registri sono quelli del thread che lo ha creato, con lo stack indicato per questo.
+    unsafe { run_thread(beginning.state, &beginning.registers) }
 }
 
 fn seconds_and_nanoseconds(time: Duration) -> [u64; 2] {
@@ -211,8 +369,11 @@ impl Linux {
         Self {
             memory,
             files,
-            actions: [[0; 4]; SIGNALS],
-            blocked: 0,
+            signals: Signals::new(),
+            thread: ThreadState::default(),
+            threads: 1,
+            futexes: Futexes::default(),
+            pause: None,
             reported: [false; NUMBERS + 1],
             processes,
             original: None,
@@ -221,43 +382,305 @@ impl Linux {
     }
 
     /// Passa l'esecuzione al programma.
-    pub(crate) fn run(self, entry: Entry) -> ! {
+    pub(crate) fn run(mut self, entry: Entry) -> ! {
+        let [ignored, blocked] = self.processes.sets;
+        self.signals.ignore(ignored);
+        let state = self.new_thread(self.processes.number, blocked);
+        self.publish();
         LINUX.store(Box::into_raw(Box::new(self)), Ordering::Relaxed);
-        let stack = STACK_FOR_CALLS.0.get().addr() + CALL_STACK;
-        // SAFETY: `receive` rispetta le regole della chiamata e lo stack serve solo a lei.
-        let result = unsafe { placed::redirect_calls(receive as *const () as usize, stack) };
-        if let Err(error) = result {
-            panic!("chiamate del programma non ricevute: {error:?}");
-        }
         // SAFETY: `load` ha preparato il programma e il suo stack.
-        unsafe { enter(entry) }
+        unsafe { run_thread(state, &Registers::new(entry)) }
     }
 
-    /// Esegue la chiamata e modifica i registri con cui il programma riprende.
-    fn serve(&mut self, registers: &mut Registers) {
-        match registers.value {
+    /// Esegue la chiamata di `thread`.
+    fn serve(&mut self, registers: &mut Registers, thread: &mut ThreadState) -> Next {
+        if let Some(original) = &self.original
+            && original.thread != thread.number
+        {
+            return Next::Wait(Pause::join());
+        }
+        core::mem::swap(&mut self.thread, thread);
+        let next = self.perform(registers);
+        core::mem::swap(&mut self.thread, thread);
+        if matches!(next, Next::Leave) {
+            // Lo stack che lo contiene sparisce senza liberarlo.
+            drop(core::mem::take(thread));
+        }
+        next
+    }
+
+    fn new_thread(&mut self, number: u64, blocked: u64) -> ThreadState {
+        let signals = ThreadSignals::new(number, blocked);
+        self.signals.threads.push(Rc::clone(&signals));
+        ThreadState {
+            number,
+            signals,
+            ..ThreadState::default()
+        }
+    }
+
+    /// Modifica i registri con cui il programma riprende.
+    fn perform(&mut self, registers: &mut Registers) -> Next {
+        let call = registers.value;
+        match call {
             number::CLONE => {
                 /// La memoria resta in comune e l'originale attende: l'unico caso realizzabile così.
                 const SHARED_AND_WAITING: u64 = 0x4100;
                 /// Segnale alla fine, che qui non arriva comunque.
                 const SIGNAL: u64 = 0xff;
+                /// Memoria, file, segnali e numero di processo in comune, con dati propri: un thread.
+                const THREAD: u64 = 0x9_0d00;
+                /// Un processo separato, con eventuali dati propri.
+                const FORK: u64 = SET_DATA | TELL_PARENT | CLEAR_AT_END | TELL_CHILD;
                 let [options, stack, ..] = registers.arguments;
                 if options & !SIGNAL == SHARED_AND_WAITING {
                     self.split(registers, stack);
+                } else if options & THREAD == THREAD {
+                    registers.value = encode(self.create_thread(registers));
+                } else if options & !(SIGNAL | FORK) == 0 {
+                    registers.value = encode(self.fork(registers, registers.arguments));
                 } else {
                     registers.value = encode(Err(self.refuse(number::CLONE)));
                 }
             }
             number::VFORK => self.split(registers, 0),
+            number::FORK => registers.value = encode(self.fork(registers, [0; 6])),
             number::EXECVE => {
                 if let Err(error) = self.execute(registers) {
                     registers.value = encode(Err(error));
                 }
             }
+            number::EXIT if self.threads > 1 && self.original.is_none() => {
+                self.leave();
+                return Next::Leave;
+            }
+            number::RT_SIGRETURN => {
+                if self.leave_signal(registers).is_err() {
+                    self.ending = Some(Status::Signal(BAD_ACCESS));
+                }
+            }
+            number::SIGALTSTACK => registers.value = encode(self.set_stack(registers)),
             call => registers.value = encode(self.answer(call, registers.arguments)),
         }
         if let Some(status) = self.ending.take() {
             self.end(status, registers);
+        }
+        let mut pause = self.pause.take();
+        if pause.is_some() {
+            registers.value = call;
+        } else {
+            self.restore_blocked();
+        }
+        // Il nuovo processo di `vfork` non riceve quelli dell'originale.
+        if self.original.is_none() {
+            self.collect();
+            if self.ending.is_none() {
+                self.deliver(registers, &mut pause);
+            }
+            if let Some(status) = self.ending.take() {
+                self.end(status, registers);
+            }
+        }
+        // Una chiamata che attende ancora non ha cambiato nulla: avvisare gli altri potrebbe non finire mai.
+        let has_used = self.files.used.take() && pause.is_none();
+        if (self.files.changed.take() || has_used) && self.threads > 1 {
+            self.wake_all();
+        }
+        match pause {
+            Some(pause) => Next::Wait(self.listen(pause)),
+            None => Next::Resume,
+        }
+    }
+
+    /// Crea un processo con una copia di memoria e file. Prosegue solo il thread che lo ha chiesto.
+    /// Gli argomenti sono quelli di `clone`.
+    fn fork(&mut self, registers: &Registers, arguments: [u64; 6]) -> Result<u64, Errno> {
+        if self.original.is_some() {
+            return Err(self.refuse(number::FORK));
+        }
+        let [options, stack, parent, child, data, _] = arguments;
+        let has = |option| options & option != 0;
+        let number = self.processes.reserve()?;
+        if has(TELL_PARENT) {
+            let target = self.memory.write(parent, 4)?;
+            target.copy_from_slice(&(number as u32).to_le_bytes());
+        }
+        let mut copy = *registers;
+        copy.value = 0;
+        if stack != 0 {
+            copy.stack = stack;
+        }
+        let mut words = vec![
+            self.thread.signals.blocked.get(),
+            if has(CLEAR_AT_END) { child } else { 0 },
+            if has(TELL_CHILD) { child } else { 0 },
+            if has(SET_DATA) {
+                data
+            } else {
+                self.thread.data
+            },
+        ];
+        words.extend(self.thread.stack);
+        words.extend(copy.to_words());
+        words.extend(self.signals.actions.as_flattened());
+        words.extend(self.memory.to_words());
+        let state: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+        let program = self.files.program().to_vec();
+        let content = Content::Copy(&state);
+        self.processes
+            .start(number, &program, &content, &mut self.files, [0; 2])?;
+        Ok(number)
+    }
+
+    /// Prosegue il programma di cui questo processo ha una copia, creata da [`Self::fork`].
+    pub(crate) fn resume(state: &[u8], files: Files, processes: Processes) -> ! {
+        let words: Vec<u64> = state
+            .as_chunks()
+            .0
+            .iter()
+            .map(|word| u64::from_le_bytes(*word))
+            .collect();
+        let parts = words.split_first_chunk().and_then(|(thread, rest)| {
+            let (registers, rest) = rest.split_first_chunk()?;
+            let (actions, memory) = rest.split_at_checked(4 * SIGNALS)?;
+            Some((thread, registers, actions, Memory::from_words(memory)?))
+        });
+        let Some((&[blocked, clear, tell, data, start, options, size], registers, actions, memory)) =
+            parts
+        else {
+            panic!("stato del programma errato");
+        };
+        let mut linux = Self::new(memory, files, processes);
+        linux
+            .signals
+            .actions
+            .as_flattened_mut()
+            .copy_from_slice(actions);
+        let number = linux.processes.number;
+        if tell != 0
+            && let Ok(target) = linux.memory.write(tell, 4)
+        {
+            target.copy_from_slice(&(number as u32).to_le_bytes());
+        }
+        let state = ThreadState {
+            clear,
+            data,
+            stack: [start, options, size],
+            ..linux.new_thread(number, blocked)
+        };
+        linux.publish();
+        LINUX.store(Box::into_raw(Box::new(linux)), Ordering::Relaxed);
+        // SAFETY: i registri sono quelli dell'altro processo, e questo ha una copia della sua memoria.
+        unsafe { run_thread(state, &Registers::from_words(registers)) }
+    }
+
+    fn create_thread(&mut self, registers: &Registers) -> Result<u64, Errno> {
+        let [options, stack, parent, child, data, _] = registers.arguments;
+        let has = |option| options & option != 0;
+        if stack == 0 || self.original.is_some() {
+            return Err(Errno::Invalid);
+        }
+        let number = self.processes.new_number();
+        for (option, address) in [(TELL_PARENT, parent), (TELL_CHILD, child)] {
+            if has(option) {
+                let target = self.memory.write(address, 4)?;
+                target.copy_from_slice(&(number as u32).to_le_bytes());
+            }
+        }
+        let blocked = self.thread.signals.blocked.get();
+        let beginning = Box::new(Beginning {
+            state: ThreadState {
+                clear: if has(CLEAR_AT_END) { child } else { 0 },
+                data: if has(SET_DATA) { data } else { 0 },
+                ..self.new_thread(number, blocked)
+            },
+            registers: Registers {
+                value: 0,
+                stack,
+                ..*registers
+            },
+        });
+        let beginning = Box::into_raw(beginning);
+        let argument = beginning.expose_provenance();
+        // SAFETY: il valore passa al nuovo thread, che è il solo a usarlo.
+        let result = unsafe { thread::Thread::start(CALL_STACK_PAGES, begin_thread, argument) };
+        if result.is_err() {
+            // SAFETY: il thread non esiste: il valore è ancora di questo.
+            drop(unsafe { Box::from_raw(beginning) });
+            self.signals.threads.pop();
+            return Err(Errno::TryAgain);
+        }
+        self.threads += 1;
+        Ok(number)
+    }
+
+    /// Il thread finisce mentre altri proseguono.
+    fn leave(&mut self) {
+        self.threads -= 1;
+        self.remove_thread();
+        let address = self.thread.clear;
+        // L'indirizzo potrebbe non esistere più.
+        if address != 0
+            && let Ok(target) = self.memory.write(address, 4)
+        {
+            target.fill(0);
+            self.futexes.wake(address, 1, u32::MAX);
+        }
+    }
+
+    fn futex(&mut self, arguments: [u64; 6]) -> Result<u64, Errno> {
+        const PRIVATE: u64 = 128;
+        const DATE: u64 = 256;
+        const WAIT: u64 = 0;
+        const WAKE: u64 = 1;
+        const MOVE: u64 = 3;
+        const COMPARE_AND_MOVE: u64 = 4;
+        const WAIT_WITH_BITS: u64 = 9;
+        const WAKE_WITH_BITS: u64 = 10;
+        let [address, operation, value, time, target, last] = arguments;
+        let is_date = operation & DATE != 0;
+        let operation = operation & !(PRIVATE | DATE);
+        let bits = match operation {
+            WAIT_WITH_BITS | WAKE_WITH_BITS => last as u32,
+            _ => u32::MAX,
+        };
+        if !address.is_multiple_of(4) || bits == 0 {
+            return Err(Errno::Invalid);
+        }
+        let count = u64::from(value as u32);
+        let current = |memory: &Memory, expected: u64| {
+            let bytes = memory.read(address, 4)?;
+            Ok(bytes == (expected as u32).to_le_bytes())
+        };
+        match operation {
+            WAIT | WAIT_WITH_BITS => {
+                let is_equal = current(&self.memory, value)?;
+                let deadline = self.thread.progress.deadline(|| {
+                    if time == 0 {
+                        return Ok(None);
+                    }
+                    let time = duration(self.memory.read_words(time)?)?;
+                    Ok(Some(if operation == WAIT {
+                        time
+                    } else {
+                        time.saturating_sub(clock(if is_date { 0 } else { 1 })?)
+                    }))
+                })?;
+                let thread = &mut self.thread;
+                self.pause = self
+                    .futexes
+                    .wait(thread, address, bits, is_equal, deadline)?;
+                Ok(0)
+            }
+            WAKE | WAKE_WITH_BITS => Ok(self.futexes.wake(address, count, bits)),
+            MOVE | COMPARE_AND_MOVE => {
+                if operation == COMPARE_AND_MOVE && !current(&self.memory, last)? {
+                    return Err(Errno::TryAgain);
+                }
+                let woken = self.futexes.wake(address, count, bits);
+                Ok(woken + self.futexes.move_to(address, time, target))
+            }
+            _ => Err(self.refuse(number::FUTEX)),
         }
     }
 
@@ -276,15 +699,19 @@ impl Linux {
             }
         };
         self.original = Some(Box::new(Original {
+            thread: new,
             registers: *registers,
             files: self.files.save(),
-            actions: self.actions,
-            blocked: self.blocked,
+            actions: self.signals.actions,
+            blocked: self.thread.signals.blocked.get(),
+            pending: [self.signals.pending, self.thread.signals.pending.get()],
             number: self.processes.number,
+            number_of_thread: self.thread.number,
             parent: self.processes.parent,
         }));
         self.processes.parent = self.processes.number;
         self.processes.number = new;
+        self.thread.number = new;
         registers.value = 0;
         if stack != 0 {
             registers.stack = stack;
@@ -296,10 +723,15 @@ impl Linux {
         *registers = original.registers;
         registers.value = self.processes.number;
         self.files.restore(original.files);
-        self.actions = original.actions;
-        self.blocked = original.blocked;
+        self.signals.actions = original.actions;
+        self.thread.signals.blocked.set(original.blocked);
+        let [process, thread] = original.pending;
+        self.signals.pending = process;
+        self.thread.signals.pending.set(thread);
+        self.thread.number = original.number_of_thread;
         self.processes.number = original.number;
         self.processes.parent = original.parent;
+        announce_join();
     }
 
     fn end(&mut self, status: Status, registers: &mut Registers) {
@@ -314,6 +746,10 @@ impl Linux {
 
     fn execute(&mut self, registers: &mut Registers) -> Result<(), Errno> {
         let [path, arguments, variables, ..] = registers.arguments;
+        // Gli altri thread dovrebbero sparire, ma nessuno può fermarli.
+        if self.threads > 1 && self.original.is_none() {
+            return Err(self.refuse(number::EXECVE));
+        }
         let path = self.path(HERE, path)?;
         let arguments = self.texts(arguments)?;
         let variables = self.texts(variables)?;
@@ -327,11 +763,14 @@ impl Linux {
             image.close(&mut self.files)?;
             let new = self.processes.number;
             let files = &mut self.files;
+            let content = Content::Program {
+                arguments: &arguments,
+                variables: &variables,
+            };
             // Chi lo avvia è l'originale.
             self.processes.number = original.number;
-            let result = self
-                .processes
-                .start(new, &path, &arguments, &variables, files);
+            let sets = [self.signals.ignored(), self.thread.signals.blocked.get()];
+            let result = self.processes.start(new, &path, &content, files, sets);
             self.processes.number = new;
             if let Err(error) = result {
                 self.original = Some(original);
@@ -356,18 +795,8 @@ impl Linux {
         };
         self.memory = memory;
         self.files.close_on_exec();
-        // Le funzioni che ricevevano i segnali non esistono più.
-        for action in &mut self.actions {
-            if action[0] != IGNORE {
-                *action = [0; 4];
-            }
-        }
-        *registers = Registers {
-            instruction: entry.address,
-            stack: entry.stack,
-            flags: registers.flags,
-            ..Registers::default()
-        };
+        self.reset_signals();
+        *registers = Registers::new(entry);
         Ok(())
     }
 
@@ -406,8 +835,13 @@ impl Linux {
             .ok()
             .filter(|wanted| *wanted != 0);
         let waits = options & DO_NOT_WAIT == 0;
-        let Some((number, value)) = self.processes.wait(wanted, waits)? else {
-            return Ok(0);
+        let (number, value) = match self.processes.check(wanted)? {
+            Check::Ended(number, value) => (number, value),
+            Check::Running(_) if !waits => return Ok(0),
+            Check::Running(handles) => {
+                self.pause = Some(Pause::new(Event::Handles(handles), None));
+                return Ok(0);
+            }
         };
         if status != 0 {
             let target = self.memory.write(status, 4)?;
@@ -420,14 +854,14 @@ impl Linux {
     }
 
     fn answer(&mut self, call: u64, arguments: [u64; 6]) -> Result<u64, Errno> {
-        let [first, second, third, fourth, fifth, _] = arguments;
+        let [first, second, third, fourth, fifth, sixth] = arguments;
         match call {
             number::READ => self.read(first, second, third),
             number::WRITE => self.write(first, second, third),
-            number::READV => self.each_part(second, third, |linux, address, length| {
+            number::READV => self.first_part(second, third, |linux, address, length| {
                 linux.read(first, address, length)
             }),
-            number::WRITEV => self.each_part(second, third, |linux, address, length| {
+            number::WRITEV => self.first_part(second, third, |linux, address, length| {
                 linux.write(first, address, length)
             }),
             number::PREAD64 => {
@@ -452,6 +886,23 @@ impl Linux {
             }
             number::PIPE => self.pipe(first, 0),
             number::PIPE2 => self.pipe(first, second),
+            number::SOCKET => self.create_socket(first, second, third),
+            number::SOCKETPAIR => self.pair(first, second, fourth),
+            number::CONNECT => self.connect(first, second, third),
+            number::BIND => self.bind(first, second, third),
+            number::LISTEN => self.listen_on(first),
+            number::ACCEPT => self.accept(first, second, third, 0),
+            number::ACCEPT4 => self.accept(first, second, third, fourth),
+            number::SENDTO => self.send_to(arguments),
+            number::RECVFROM => self.receive_from(arguments),
+            number::SENDMSG => self.send_header(first, second, third),
+            number::SENDMMSG => self.send_headers(first, second, third, fourth),
+            number::RECVMSG => self.receive_header(first, second, third),
+            number::SHUTDOWN => self.shut_down(first, second),
+            number::GETSOCKNAME => self.socket_name(first, second, third, false),
+            number::GETPEERNAME => self.socket_name(first, second, third, true),
+            number::SETSOCKOPT => self.set_socket_option(first, [second, third], fourth, fifth),
+            number::GETSOCKOPT => self.socket_option(first, [second, third], fourth, fifth),
 
             number::OPEN => self.open(HERE, first, second),
             number::OPENAT => self.open(first, second, third),
@@ -475,6 +926,8 @@ impl Linux {
             number::FACCESSAT | number::FACCESSAT2 => self.record(first, second, 0).map(|_| 0),
             // NOVA OS non ha permessi per file e aggiorna da sé le date: la richiesta non ha effetto.
             number::CHMOD => self.record(HERE, first, 0).map(|_| 0),
+            // Solo un consiglio su come il file sarà letto.
+            number::FADVISE64 => self.files.get(first).map(|_| 0),
             number::FCHMOD => self.files.get(first).map(|_| 0),
             number::FCHMODAT => self.record(first, second, 0).map(|_| 0),
             number::UTIMENSAT if second == 0 => self.files.get(first).map(|_| 0),
@@ -532,7 +985,42 @@ impl Linux {
             number::FTRUNCATE => self.files.set_length(first, second).map(|()| 0),
             number::FSYNC | number::FDATASYNC => self.files.sync(first).map(|()| 0),
             number::SYNC => self.files.sync_all().map(|()| 0),
-            number::POLL => self.poll(first, second, third),
+            number::POLL => self.poll(first, second, Self::milliseconds(third)),
+            number::PPOLL => {
+                self.block_with(fourth)?;
+                let timeout = self.optional_time(third)?;
+                self.poll(first, second, timeout)
+            }
+            number::SELECT => {
+                let timeout = match fifth {
+                    0 => None,
+                    _ => {
+                        let [seconds, microseconds] = self.memory.read_words(fifth)?;
+                        Some(duration([seconds, microseconds.saturating_mul(1000)])?)
+                    }
+                };
+                self.select(first, [second, third, fourth], timeout)
+            }
+            number::PSELECT6 => {
+                if sixth != 0 {
+                    let [set] = self.memory.read_words(sixth)?;
+                    self.block_with(set)?;
+                }
+                let timeout = self.optional_time(fifth)?;
+                self.select(first, [second, third, fourth], timeout)
+            }
+            number::EPOLL_CREATE => self.create_poll(0),
+            number::EPOLL_CREATE1 => self.create_poll(first),
+            number::EPOLL_CTL => self.change_poll(first, second, third, fourth),
+            number::EPOLL_WAIT => {
+                self.wait_for_events(first, second, third, Self::milliseconds(fourth))
+            }
+            number::EPOLL_PWAIT => {
+                self.block_with(fifth)?;
+                self.wait_for_events(first, second, third, Self::milliseconds(fourth))
+            }
+            number::EVENTFD => self.create_counter(first, 0),
+            number::EVENTFD2 => self.create_counter(first, second),
             number::IOCTL => self.control_device(first, second, third),
             number::FCNTL => self.control(first, second, third),
 
@@ -579,14 +1067,20 @@ impl Linux {
                 Ok(0)
             }
             number::WAIT4 => self.wait(first, second, third, fourth),
-            number::GETPID | number::GETTID | number::SET_TID_ADDRESS => Ok(self.processes.number),
+            number::GETPID => Ok(self.processes.number),
+            number::GETTID => Ok(self.thread.number),
+            number::SET_TID_ADDRESS => {
+                self.thread.clear = first;
+                Ok(self.thread.number)
+            }
+            number::FUTEX => self.futex(arguments),
             number::GETPPID => Ok(self.processes.parent),
             // Senza terminali i gruppi di processi non servono: ognuno crede di guidare il proprio.
             number::SETSID | number::GETPGRP | number::GETPGID => Ok(self.processes.number),
             number::SETPGID => Ok(0),
             number::GETUID | number::GETGID | number::GETEUID | number::GETEGID => Ok(USER),
             number::ARCH_PRCTL => self.set_thread_data(first, second),
-            // Riguarda la fine di un thread mentre altri attendono: qui ce n'è uno solo.
+            // Riguarda i blocchi lasciati da un thread interrotto, che qui non esistono.
             number::SET_ROBUST_LIST => Ok(0),
             number::PRCTL => Self::control_process(first),
             number::SCHED_GETAFFINITY => {
@@ -608,16 +1102,16 @@ impl Linux {
 
             number::RT_SIGACTION => self.set_action(first, second, third),
             number::RT_SIGPROCMASK => self.block_signals(first, second, third),
-            // Nessun segnale interrompe il programma: lo stack per riceverli non serve.
-            number::SIGALTSTACK => {
-                const DISABLED: u64 = 2;
-                if second != 0 {
-                    self.memory.write_words(second, &[0, DISABLED, 0])?;
-                }
-                Ok(0)
-            }
-            number::KILL | number::TKILL => self.signal(first, second),
-            number::TGKILL if first == self.processes.number => self.signal(second, third),
+            number::RT_SIGPENDING => self.write_pending(first),
+            number::RT_SIGTIMEDWAIT => self.take_signal(arguments),
+            number::RT_SIGSUSPEND => self.wait_for_signal(Some(first)),
+            number::PAUSE => self.wait_for_signal(None),
+            number::ALARM => Ok(self.set_alarm(first)),
+            number::SETITIMER => self.control_timer(first, second, third),
+            number::GETITIMER => self.control_timer(first, 0, second),
+            number::KILL => self.send_signal(first, second),
+            number::TKILL => self.send_to_thread(first, second),
+            number::TGKILL if first == self.processes.number => self.send_to_thread(second, third),
             number::TGKILL => Err(Errno::Search),
             _ => Err(self.refuse(call)),
         }
@@ -635,50 +1129,100 @@ impl Linux {
         Errno::NoCall
     }
 
-    fn read(&mut self, file: u64, address: u64, length: u64) -> Result<u64, Errno> {
-        self.files.get(file)?;
+    fn read_file(
+        &mut self,
+        file: u64,
+        address: u64,
+        length: u64,
+        waits: bool,
+    ) -> Result<u64, Errno> {
+        let open = self.files.get(file)?;
         let target = self.memory.write(address, length)?;
-        self.files.read(file, target).map(|count| count as u64)
+        match self.files.read(file, target) {
+            Err(Errno::TryAgain) if open.waits() && waits => {
+                let timeout = open.timeout(false);
+                let deadline = self.thread.progress.deadline(|| Ok(timeout))?;
+                if is_past(deadline) {
+                    return Err(Errno::TryAgain);
+                }
+                self.pause = Some(Files::pause(vec![(open, INPUT)], deadline));
+                Ok(0)
+            }
+            result => result.map(|count| count as u64),
+        }
+    }
+
+    /// Un flusso che può attendere riceve tutto, anche in più riprese.
+    fn write_file(
+        &mut self,
+        file: u64,
+        address: u64,
+        length: u64,
+        waits: bool,
+    ) -> Result<u64, Errno> {
+        let open = self.files.get(file)?;
+        // Prima di trasferire qualcosa.
+        self.memory.read(address, length)?;
+        let mut done = self.thread.progress.done;
+        loop {
+            let source = self.memory.read(address + done, length - done)?;
+            match self.files.write(file, source) {
+                Ok(count) if open.waits() && waits => {
+                    done += count as u64;
+                    if done == length || count == 0 {
+                        break Ok(done);
+                    }
+                }
+                Err(Errno::TryAgain) if open.waits() && waits => {
+                    let timeout = open.timeout(true);
+                    let deadline = self.thread.progress.deadline(|| Ok(timeout))?;
+                    if is_past(deadline) {
+                        break if done > 0 {
+                            Ok(done)
+                        } else {
+                            Err(Errno::TryAgain)
+                        };
+                    }
+                    self.thread.progress.done = done;
+                    self.pause = Some(Files::pause(vec![(open, OUTPUT)], deadline));
+                    return Ok(0);
+                }
+                Err(_) if done > 0 => break Ok(done),
+                result => break result.map(|count| count as u64),
+            }
+        }
+    }
+
+    fn read(&mut self, file: u64, address: u64, length: u64) -> Result<u64, Errno> {
+        self.read_file(file, address, length, true)
     }
 
     fn write(&mut self, file: u64, address: u64, length: u64) -> Result<u64, Errno> {
-        self.files.get(file)?;
-        let source = self.memory.read(address, length)?;
-        let result = self.files.write(file, source);
+        let result = self.write_file(file, address, length, true);
         if result == Err(Errno::Pipe) {
-            self.raise(PIPE_SIGNAL)?;
+            self.raise(PIPE);
         }
-        result.map(|count| count as u64)
+        result
     }
 
-    /// Ripete l'operazione per ogni parte di un elenco, finché una non è incompleta.
-    fn each_part(
+    /// Esegue l'operazione sulla prima parte non vuota di un elenco. Il programma ripete la chiamata per il
+    /// resto, come dopo ogni trasferimento incompleto.
+    fn first_part(
         &mut self,
         list: u64,
         count: u64,
-        mut operation: impl FnMut(&mut Self, u64, u64) -> Result<u64, Errno>,
+        operation: impl FnOnce(&mut Self, u64, u64) -> Result<u64, Errno>,
     ) -> Result<u64, Errno> {
         if count > MAX_PARTS {
             return Err(Errno::Invalid);
         }
-        let mut total = 0;
         for index in 0..count {
             let [address, length] = self.memory.read_words(list.wrapping_add(index * 16))?;
-            if length == 0 {
-                continue;
-            }
-            match operation(self, address, length) {
-                Ok(done) => {
-                    total += done;
-                    if done < length {
-                        break;
-                    }
-                }
-                Err(_) if total > 0 => break,
-                Err(error) => return Err(error),
+            if length != 0 {
+                return operation(self, address, length);
             }
         }
-        Ok(total)
+        Ok(0)
     }
 
     /// Percorso assoluto dal testo del programma. `base` è la cartella da cui parte, se è relativo.
@@ -692,10 +1236,14 @@ impl Linux {
     }
 
     fn pipe(&mut self, address: u64, options: u64) -> Result<u64, Errno> {
-        let [input, output] = self.files.pipe(options)?;
-        let words = [input | output << 32];
+        let files = self.files.pipe(options)?;
+        self.write_files(address, files)
+    }
+
+    fn write_files(&mut self, address: u64, files: [u64; 2]) -> Result<u64, Errno> {
+        let words = [files[0] | files[1] << 32];
         self.memory.write_words(address, &words).inspect_err(|_| {
-            for file in [input, output] {
+            for file in files {
                 // Sono appena stati creati.
                 let _ = self.files.close(file);
             }
@@ -792,53 +1340,23 @@ impl Linux {
         Ok(start)
     }
 
-    /// Attende che almeno un file sia pronto. `timeout` è in millisecondi, senza limite se negativo.
-    fn poll(&mut self, list: u64, count: u64, timeout: u64) -> Result<u64, Errno> {
-        if count > MAX_PARTS {
-            return Err(Errno::Invalid);
-        }
-        let deadline = u64::try_from(timeout as i32)
-            .ok()
-            .map(|timeout| nova_rt::now() + Duration::from_millis(timeout));
-        loop {
-            let mut ready = 0;
-            let mut pending = Vec::new();
-            for entry in self.memory.write(list, count * 8)?.as_chunks_mut::<8>().0 {
-                let [a, b, c, d, wanted @ .., _, _] = *entry;
-                let mut answer = 0;
-                // Un numero negativo si ignora.
-                if let Ok(file) = u64::try_from(i32::from_le_bytes([a, b, c, d])) {
-                    answer = self.files.readiness(file, u16::from_le_bytes(wanted));
-                    if answer == 0 {
-                        pending.push(self.files.get(file)?);
-                    }
-                }
-                entry[6..].copy_from_slice(&answer.to_le_bytes());
-                ready += u64::from(answer != 0);
-            }
-            let rest = deadline.map(|deadline| deadline.saturating_sub(nova_rt::now()));
-            if ready > 0 || rest == Some(Duration::ZERO) {
-                return Ok(ready);
-            }
-            let handles: Vec<_> = pending.iter().filter_map(|open| open.handle()).collect();
-            let result = if handles.is_empty() {
-                nova_rt::sleep(rest.unwrap_or(Duration::MAX)).map(|()| 0)
-            } else {
-                wait(&handles, rest)
-            };
-            match result {
-                Ok(_) | Err(CallError::TimedOut) => {}
-                Err(_) => return Err(Errno::Invalid),
-            }
-        }
-    }
-
     fn control_device(&mut self, file: u64, command: u64, value: u64) -> Result<u64, Errno> {
+        const AVAILABLE: u64 = 0x541b;
         const SET_NO_WAIT: u64 = 0x5421;
         const KEEP_ON_EXEC: u64 = 0x5450;
         const CLOSE_ON_EXEC: u64 = 0x5451;
         let open = self.files.get(file)?;
         match command {
+            AVAILABLE if matches!(open.source, Source::Socket(_)) => {
+                let count = self
+                    .files
+                    .with_socket(file, 0, |socket, network, changed| {
+                        socket.available(network, changed)
+                    })?;
+                let target = self.memory.write(value, 4)?;
+                target.copy_from_slice(&(count as u32).to_le_bytes());
+                Ok(0)
+            }
             SET_NO_WAIT => {
                 let is_set = self.memory.read(value, 4)?.iter().any(|byte| *byte != 0);
                 open.set_flags(if is_set { flags::NO_WAIT } else { 0 });
@@ -885,14 +1403,18 @@ impl Linux {
     }
 
     fn sleep(&mut self, id: u64, is_date: bool, address: u64) -> Result<u64, Errno> {
-        let time = duration(self.memory.read_words(address)?)?;
-        let time = if is_date {
-            time.saturating_sub(clock(id)?)
-        } else {
-            clock(id)?;
-            time
-        };
-        nova_rt::sleep(time).map_err(|_| Errno::Invalid)?;
+        let deadline = self.thread.progress.deadline(|| {
+            let time = duration(self.memory.read_words(address)?)?;
+            let now = clock(id)?;
+            Ok(Some(if is_date {
+                time.saturating_sub(now)
+            } else {
+                time
+            }))
+        })?;
+        if !is_past(deadline) {
+            self.pause = Some(Pause::new(Event::Nothing, deadline));
+        }
         Ok(0)
     }
 
@@ -907,6 +1429,7 @@ impl Linux {
         let pointer = ptr::with_exposed_provenance_mut(address as usize);
         // SAFETY: `fs` appartiene al programma: qui non si usano dati per thread.
         unsafe { thread::set_pointer(pointer) }.map_err(|_| Errno::Fault)?;
+        self.thread.data = address;
         Ok(0)
     }
 
@@ -947,71 +1470,5 @@ impl Linux {
         self.memory
             .write_words(address, &[limit, limit])
             .map(|()| 0)
-    }
-
-    /// Conserva l'azione chiesta. Nessun segnale arriva dall'esterno: contano solo quelli che il programma
-    /// invia a sé stesso.
-    fn set_action(&mut self, signal: u64, new: u64, old: u64) -> Result<u64, Errno> {
-        const STOP: u64 = 19;
-        let index = signal.wrapping_sub(1) as usize;
-        if index >= SIGNALS || new != 0 && [KILL, STOP].contains(&signal) {
-            return Err(Errno::Invalid);
-        }
-        let action = match new {
-            0 => self.actions[index],
-            _ => self.memory.read_words(new)?,
-        };
-        if old != 0 {
-            self.memory.write_words(old, &self.actions[index])?;
-        }
-        self.actions[index] = action;
-        Ok(0)
-    }
-
-    fn block_signals(&mut self, how: u64, new: u64, old: u64) -> Result<u64, Errno> {
-        let mut blocked = self.blocked;
-        if new != 0 {
-            let [set] = self.memory.read_words(new)?;
-            blocked = match how {
-                0 => blocked | set,
-                1 => blocked & !set,
-                2 => set,
-                _ => return Err(Errno::Invalid),
-            };
-        }
-        if old != 0 {
-            self.memory.write_words(old, &[self.blocked])?;
-        }
-        self.blocked = blocked;
-        Ok(0)
-    }
-
-    fn signal(&mut self, target: u64, signal: u64) -> Result<u64, Errno> {
-        match signal {
-            0..=64 if target != self.processes.number => {
-                let result = self.processes.signal(target, signal as u8);
-                result.map(|()| 0)
-            }
-            0 => Ok(0),
-            1..=64 => self.raise(signal).map(|()| 0),
-            _ => Err(Errno::Invalid),
-        }
-    }
-
-    /// Un segnale inviato dal programma a sé stesso: lo ignora o lo termina. Le funzioni che li ricevono non
-    /// sono ancora supportate.
-    fn raise(&mut self, signal: u64) -> Result<(), Errno> {
-        const DEFAULT: u64 = 0;
-        // Figlio terminato, ripresa, dati urgenti e finestra ridimensionata.
-        const HARMLESS: [u64; 4] = [17, 18, 23, 28];
-        match self.actions[signal as usize - 1][0] {
-            IGNORE => Ok(()),
-            DEFAULT if HARMLESS.contains(&signal) => Ok(()),
-            DEFAULT => {
-                self.ending = Some(Status::Signal(signal as u8));
-                Ok(())
-            }
-            _ => Err(self.refuse(number::KILL)),
-        }
     }
 }

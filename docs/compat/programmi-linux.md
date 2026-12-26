@@ -2,7 +2,7 @@
 
 NOVA OS può eseguire alcuni programmi scritti per Linux x86-64, senza modificarli e senza un kernel Linux. Il motivo delle scelte è nella decisione [0067](../decisions/0067-programmi-linux.md).
 
-**Stato:** funzionano programmi statici da riga di comando con un solo thread, che usano file e avviano altri programmi. Thread, librerie dinamiche e rete seguono le tappe della decisione. Le scelte su file e processi sono nella decisione [0068](../decisions/0068-processi-dei-programmi-linux.md).
+**Stato:** funzionano programmi statici da riga di comando anche con più thread e librerie dinamiche, che usano file e avviano altri programmi. Anche una shell può eseguire script, e con il permesso i programmi usano la rete. Le scelte su file e processi sono nella decisione [0068](../decisions/0068-processi-dei-programmi-linux.md), quelle sui thread nella [0069](../decisions/0069-thread-dei-programmi-linux.md), quelle su librerie e memoria nella [0070](../decisions/0070-librerie-e-memoria-dei-programmi-linux.md), quelle su `fork` nella [0071](../decisions/0071-copia-dei-processi-linux.md), quelle sui segnali nella [0072](../decisions/0072-segnali-dei-programmi-linux.md), quelle sulla rete nella [0073](../decisions/0073-rete-dei-programmi-linux.md), quelle sui pacchetti nella [0074](../decisions/0074-applicazioni-linux.md). Un programma si può installare come [applicazione](../apps/pacchetti.md#applicazioni-per-linux). Ecco [quelli provati](programmi-provati.md).
 
 ## Come funziona
 
@@ -15,6 +15,8 @@ NOVA OS può eseguire alcuni programmi scritti per Linux x86-64, senza modificar
 
 Chi avvia un programma Linux esegue `nova-linux-runtime` con [`Launch::can_place`](../../userland/nova-rt/src/process.rs). Il primo argomento è il percorso di `nova-linux-runtime`, il secondo quello del programma; seguono gli argomenti del programma, compreso il primo, che di solito ne ripete il nome. Se questo non si può eseguire l'esito è 126, se non si trova 127, e il motivo compare tra gli errori. Un programma finito per un segnale ha come esito 256 più il numero del segnale.
 
+Ogni thread del programma è un thread di NOVA OS. Il traduttore esegue una chiamata alla volta, ma non fa attendere gli altri mentre un thread aspetta dati, tempo, un blocco o la fine di un programma: lascia il proprio stato libero e poi ripete la chiamata da capo, con tutti i controlli.
+
 ## Isolamento
 
 Il traduttore e il programma stanno nello stesso processo. Il programma può quindi danneggiare il traduttore, ma non ottiene nulla: il processo possiede soltanto le cartelle e i flussi ricevuti da chi lo ha avviato, e il kernel lo controlla come ogni altro.
@@ -25,22 +27,63 @@ Il traduttore verifica comunque ogni indirizzo ricevuto: uno sbagliato diventa l
 
 | Gruppo | Chiamate | Limiti |
 |---|---|---|
-| File aperti | `open`, `openat`, `creat`, `close`, `read`, `readv`, `pread64`, `write`, `writev`, `pwrite64`, `lseek`, `truncate`, `ftruncate`, `fsync`, `fdatasync`, `sync`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2`, `poll`, `fcntl`, `ioctl` | 64 file aperti insieme per cartella concessa. Nessun terminale e nessun blocco dei file |
+| File aperti | `open`, `openat`, `creat`, `close`, `read`, `readv`, `pread64`, `write`, `writev`, `pwrite64`, `lseek`, `truncate`, `ftruncate`, `fsync`, `fdatasync`, `sync`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2`, `poll`, `ppoll`, `select`, `pselect6`, `fcntl`, `ioctl` | 64 file aperti insieme per cartella concessa. Nessun terminale e nessun blocco dei file |
+| Attese su molti file | `epoll_create`, `epoll_create1`, `epoll_ctl`, `epoll_wait`, `epoll_pwait`, `eventfd`, `eventfd2` | Con `EPOLLET` un evento già comunicato può ripetersi |
+| Prese | `socket`, `socketpair`, `connect`, `bind`, `listen`, `accept`, `accept4`, `sendto`, `sendmsg`, `sendmmsg`, `recvfrom`, `recvmsg`, `shutdown`, `getsockname`, `getpeername`, `setsockopt`, `getsockopt` | TCP e UDP, vedere [Rete](#rete). Tra programmi dello stesso computer solo coppie già collegate, senza confini tra i messaggi |
 | Cartelle | `stat`, `lstat`, `fstat`, `newfstatat`, `statx`, `access`, `faccessat`, `faccessat2`, `getdents64`, `getcwd`, `chdir`, `fchdir`, `mkdir`, `mkdirat`, `rmdir`, `unlink`, `unlinkat`, `rename`, `renameat`, `renameat2`, `readlink`, `readlinkat` | Nessun collegamento, simbolico o no |
-| Permessi e date | `chmod`, `fchmod`, `fchmodat`, `umask`, `utimensat` | Accettate senza effetto |
+| Permessi e date | `chmod`, `fchmod`, `fchmodat`, `umask`, `utimensat`, `fadvise64` | Accettate senza effetto |
 | Memoria | `mmap`, `munmap`, `mprotect`, `mremap`, `madvise`, `brk` | Di un file si ottiene una copia: le modifiche condivise danno `ENODEV`. Mai scrivibile ed eseguibile insieme: l'errore è `EACCES` |
 | Tempo | `clock_gettime`, `clock_getres`, `gettimeofday`, `time`, `nanosleep`, `clock_nanosleep` | Data, tempo dall'avvio |
 | Processo | `exit`, `exit_group`, `getpid`, `gettid`, `getppid`, `getuid`, `getgid`, `geteuid`, `getegid`, `arch_prctl`, `prctl`, `set_tid_address`, `set_robust_list`, `sched_yield`, `sched_getaffinity`, `uname`, `getrlimit`, `prlimit64`, `getrandom` | Numeri fittizi per processo e utente |
-| Altri programmi | `vfork`, `clone` con lo stesso effetto, `execve`, `wait4`, `setsid`, `setpgid`, `getpgid`, `getpgrp` | Non `fork`. Gli script indicano nella prima riga il programma che li legge |
-| Segnali | `rt_sigaction`, `rt_sigprocmask`, `sigaltstack`, `kill`, `tkill`, `tgkill` | Il programma può terminare o ignorare i propri e fermare i programmi che ha avviato. Non può ancora riceverli in una funzione |
+| Altri programmi | `fork`, `vfork`, `clone` con gli stessi effetti, `execve`, `wait4`, `setsid`, `setpgid`, `getpgid`, `getpgrp` | Gli script indicano nella prima riga il programma che li legge |
+| Thread | `clone` con memoria, file e segnali in comune, `futex` per attese, risvegli, spostamenti e gruppi | Nessun blocco con priorità ereditata. `execve` riesce solo con un thread, o dopo `vfork` |
+| Segnali | `rt_sigaction`, `rt_sigprocmask`, `rt_sigpending`, `rt_sigsuspend`, `rt_sigtimedwait`, `rt_sigreturn`, `sigaltstack`, `kill`, `tkill`, `tgkill`, `pause`, `alarm`, `getitimer`, `setitimer` | Vedere [Segnali](#segnali) |
 
 Ogni altra chiamata restituisce `ENOSYS` e compare una volta nel registro, con nome e numero.
 
 Differenze da ricordare:
 
-- la memoria chiesta è occupata subito, non al primo uso; quella senza permessi non ne occupa;
+- una sola richiesta di memoria non può superare quella concessa al programma; finita quella, il primo uso di una nuova pagina lo termina;
+- i file messi in memoria si copiano per intero, anche se poi se ne usa poco;
 - lo stack è di 1 MiB e non cresce;
-- un accesso vietato termina il processo senza passare dal programma.
+- un accesso vietato termina sempre il programma.
+
+## Segnali
+
+Un programma può ricevere i segnali in una propria funzione, ignorarli, bloccarli o attenderli. Raggiungono un solo thread o tutto il processo, e interrompono le attese come su Linux; con `SA_RESTART` la chiamata ricomincia.
+
+Li può inviare a sé stesso, ai programmi che ha avviato e a quello che ha avviato lui. Il kernel non li conosce: i due processi hanno in comune una pagina con un contatore per segnale, e un evento per avvisarsi. Un segnale che termina il programma ha effetto subito, anche se il programma non chiama più il sistema.
+
+Limiti:
+
+- la funzione inizia alla fine di una chiamata o durante un'attesa: un thread che calcola senza chiamare il sistema la esegue solo alla prima chiamata;
+- un accesso vietato o un altro errore del processore termina il programma, anche se una funzione dovrebbe riceverlo;
+- nessun segnale sospende un programma: quelli che lo farebbero lo terminano, se non li riceve o ignora;
+- più segnali uguali in attesa contano come uno, anche per i numeri da 32 a 64;
+- `kill` con un gruppo raggiunge solo il processo e quelli che ha avviato.
+
+## Copia di un processo
+
+`fork` crea un processo di NOVA OS con lo stesso traduttore. Il kernel gli consegna una copia della memoria a indirizzi scelti, comprese le pagine solo prenotate; il traduttore invia il resto: registri, file aperti, azioni dei segnali e descrizione della memoria. Prosegue solo il thread che lo ha chiesto, come su Linux. I due processi non hanno più nulla in comune, tranne i flussi.
+
+La memoria si copia subito. Un programma e quelli che avvia si dividono la stessa quantità di memoria. Quando basta avviare un programma, `vfork` costa meno, e le librerie C lo preferiscono.
+
+## Librerie dinamiche
+
+Un programma collegato in modo dinamico indica un altro programma, di solito `/lib64/ld-linux-x86-64.so.2`, che ne carica le librerie. Il traduttore li mette in memoria entrambi e fa partire il secondo, come Linux. NOVA OS non fornisce queste librerie: chi avvia il programma gli concede le cartelle in cui le cerca, per Ubuntu `/lib64` e `/lib/x86_64-linux-gnu`. Funzionano `glibc` e `musl`.
+
+## Rete
+
+Un programma usa la rete solo se chi lo avvia gli consegna un canale verso il [servizio di rete](../network/servizio-di-rete.md); senza, `socket` dà `EACCES`. Valgono le regole di ogni altro programma: permessi, numero di connessioni, limiti sulla rete locale e sulle connessioni in ingresso. I programmi che avvia ricevono un canale proprio, con gli stessi diritti.
+
+**Nomi.** Le librerie C traducono i nomi da sé, inviando domande a un traduttore. Se nessun file di configurazione ne indica uno, `glibc` e `musl` le inviano a questo computer, alla porta 53. Il traduttore delle chiamate le riconosce e chiede gli indirizzi al servizio di rete, quindi un programma non ha bisogno di raggiungere il router per conoscerli. Un programma non può perciò offrire un proprio traduttore a quella porta.
+
+Limiti:
+
+- prese, `epoll` ed `eventfd` appartengono a un solo processo: quelli avviati e le copie create con `fork` non li ricevono;
+- la porta locale scelta con `bind` prima di `connect` si ignora;
+- una porta TCP occupata si scopre con `listen`, non con `bind`;
+- le opzioni che cambiano solo tempi e spazio si accettano senza effetto, le altre danno `ENOPROTOOPT`.
 
 ## File
 
@@ -49,4 +92,11 @@ Il programma vede solo le cartelle ricevute, nei percorsi scelti da chi lo avvia
 ## Prove
 
 - `cargo test --package nova-linux-abi`: programmi malformati, stack, regole della memoria confrontate pagina per pagina con un modello, nomi delle chiamate;
-- `cargo nova run --scenario linux`: lo stesso programma, compilato per Linux con indirizzi variabili e fissi, usa libreria standard, memoria, tempo, file, altri programmi e richieste errate; poi codici di uscita, accessi vietati, stack esaurito, file inadatti e avvio senza autorizzazione.
+- `cargo nova run --scenario linux`: lo stesso programma, compilato per Linux con indirizzi variabili e fissi, usa libreria standard, memoria, tempo, file, altri programmi e richieste errate; poi codici di uscita, accessi vietati, stack esaurito, file inadatti e avvio senza autorizzazione;
+- `cargo nova run --scenario linux-dinamico`: le stesse prove con la libreria C di Ubuntu, `glibc`, collegata in modo dinamico;
+- `cargo nova run --scenario linux-pacchetti`: la shell e le sue librerie installate come applicazione, con e senza il permesso di usare la rete;
+- `cargo nova run --scenario linux-comandi` e `linux-strumenti`: i [programmi di Ubuntu](programmi-provati.md), avviati da `bash`;
+- `cargo nova run --scenario linux-shell`: la shell `dash` e i comandi `cat`, `tr`, `wc` e `head` di Ubuntu eseguono uno script con cicli, funzioni, flussi, sostituzioni e segnali;
+- `cargo nova run --scenario linux-rete`: con entrambe le librerie C e una rete simulata, connessioni e messaggi verso l'esterno, tempi massimi, connessioni rifiutate, nomi, servizi locali con IPv4 e IPv6 usati anche da un altro processo, un solo thread che serve più connessioni con `epoll`, e `select`; senza il canale la rete è negata;
+- `cargo nova run --scenario linux-segnali`: con entrambe le librerie C, funzioni con registri vettoriali e stack propri, segnali bloccati e attesi, letture e attese interrotte o ricominciate, timer, invii tra thread, verso programmi avviati e verso chi li ha avviati;
+- `cargo nova run --scenario linux-thread`: con entrambe le librerie C, blocchi contesi, attese con scadenza, flussi tra thread, file e altri programmi usati insieme, 100 thread in successione, fine del programma con un thread ancora attivo.

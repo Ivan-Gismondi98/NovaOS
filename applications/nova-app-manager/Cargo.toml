@@ -13,6 +13,7 @@ doctest = false
 bench = false
 
 [target.'cfg(target_os = "nova")'.dependencies]
+nova-app-manifest = { path = "../nova-app-manifest" }
 nova-app-protocol = { path = "../nova-app-protocol" }
 nova-audio-client = { path = "../../audio/nova-audio-client" }
 nova-launcher = { path = "../../userland/nova-launcher" }

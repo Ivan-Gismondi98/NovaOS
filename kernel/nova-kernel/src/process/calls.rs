@@ -254,7 +254,7 @@ impl Process {
     }
 
     fn read(&self, address: u64, target: &mut [u8]) -> Result<(), CallError> {
-        let space = self.space.lock();
+        let mut space = self.space.lock();
         space.read(address, target).map_err(address_error)
     }
 
@@ -264,7 +264,7 @@ impl Process {
     }
 
     fn check_writable(&self, address: u64, length: usize) -> Result<(), CallError> {
-        let space = self.space.lock();
+        let mut space = self.space.lock();
         space.check_writable(address, length).map_err(address_error)
     }
 
@@ -292,17 +292,26 @@ impl Process {
     /// Avvia un programma con risorse sottratte a questo processo. In caso di errore l'handle da
     /// consegnare resta al suo posto, tranne se il primo thread non parte.
     fn start(&self, program: u64, address: u64) -> Result<u64, CallError> {
+        const KNOWN: u32 =
+            StartHeader::CAN_PLACE | StartHeader::COPY_PLACED | StartHeader::SHARE_PAGES;
         let mut bytes = [0; StartHeader::SIZE];
         self.read(address, &mut bytes)?;
         let header = StartHeader::from_bytes(&bytes);
         if header.version != START_VERSION {
             return Err(CallError::Version);
         }
+        let has = |flag| header.flags & flag != 0;
+        let can_place = has(StartHeader::CAN_PLACE);
+        let is_copy = has(StartHeader::COPY_PLACED);
         if header.stack_pages > MAX_STACK_PAGES
             || header.handle != 0 && header.handle == program
-            || header.flags & !StartHeader::CAN_PLACE != 0
+            || header.flags & !KNOWN != 0
+            || is_copy && !can_place
         {
             return Err(CallError::Argument);
+        }
+        if is_copy && !self.space.lock().can_place() {
+            return Err(CallError::Rights);
         }
         let priority = Priority::from_number(header.priority).ok_or(CallError::Argument)?;
         let is_supervisor = priority == Priority::Supervisor;
@@ -334,11 +343,22 @@ impl Process {
         let charge = self.account.charge().ok_or(CallError::Limit)?;
         let budget = usize::try_from(header.pages)
             .ok()
-            .and_then(|pages| self.space.lock().split_budget(pages))
+            .and_then(|pages| {
+                let space = self.space.lock();
+                if has(StartHeader::SHARE_PAGES) {
+                    space.share_budget(pages)
+                } else {
+                    space.split_budget(pages)
+                }
+            })
             .ok_or(CallError::Memory)?;
-        let can_place = header.flags & StartHeader::CAN_PLACE != 0;
-        let image =
+        let mut image =
             load(&file, header.stack_pages, can_place, budget).map_err(|_| CallError::Memory)?;
+        if is_copy {
+            image
+                .copy_placed(&self.space)
+                .map_err(|_| CallError::Memory)?;
+        }
         let capability = match header.handle {
             0 => None,
             handle => {

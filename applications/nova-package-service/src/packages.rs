@@ -128,6 +128,7 @@ impl PackageService {
                     Reply::Application(Application {
                         name: application.manifest.name.clone(),
                         version: application.manifest.version,
+                        platform: application.manifest.platform,
                         key: application.key,
                     })
                 });

@@ -132,6 +132,16 @@ behaviors! {
     DrawInterface,
     /// Esegue programmi per Linux letti da un disco.
     RunLinux,
+    /// Come sopra, con più thread.
+    RunLinuxThreads,
+    /// Come sopra, con librerie dinamiche.
+    RunLinuxDynamic,
+    /// Una shell per Linux.
+    RunLinuxShell,
+    /// Segnali tra programmi per Linux e nei loro thread.
+    RunLinuxSignals,
+    /// Programmi per Linux che usano la rete.
+    RunLinuxNetwork,
     /// Coordina molti thread dello stesso processo, anche con richieste errate.
     UseThreads,
     /// Termina nel modo indicato mentre altri thread lavorano e attendono.

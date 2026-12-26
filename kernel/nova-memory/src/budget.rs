@@ -11,9 +11,14 @@ const CLOSED: usize = 1 << (usize::BITS - 1);
 /// Limite di pagine di un processo. Le pagine concesse a un altro processo restano sottratte finché
 /// questo non termina; dopo, solo quelle ancora in uso, per esempio da un suo discendente o da chi
 /// ha ricevuto la sua memoria condivisa.
+///
+/// Con [`Self::share`] invece non si sottrae nulla in anticipo: ogni pagina usata conta anche per chi lo ha
+/// avviato.
 #[derive(Debug)]
 pub struct Budget {
     parent: Option<Arc<Self>>,
+    /// Le pagine sono già state sottratte a `parent`.
+    is_reserved: bool,
     limit: usize,
     used: AtomicUsize,
 }
@@ -21,12 +26,13 @@ pub struct Budget {
 impl Budget {
     #[must_use]
     pub fn new(limit: usize) -> Arc<Self> {
-        Self::with_parent(None, limit)
+        Self::with_parent(None, true, limit)
     }
 
-    fn with_parent(parent: Option<Arc<Self>>, limit: usize) -> Arc<Self> {
+    fn with_parent(parent: Option<Arc<Self>>, is_reserved: bool, limit: usize) -> Arc<Self> {
         Arc::new(Self {
             parent,
+            is_reserved,
             limit: limit.min(CLOSED - 1),
             used: AtomicUsize::new(0),
         })
@@ -36,18 +42,47 @@ impl Budget {
     #[must_use]
     pub fn split(self: &Arc<Self>, limit: usize) -> Option<Arc<Self>> {
         self.take(limit)
-            .then(|| Self::with_parent(Some(Arc::clone(self)), limit))
+            .then(|| Self::with_parent(Some(Arc::clone(self)), true, limit))
+    }
+
+    /// Permette a un nuovo processo di usare fino a `limit` pagine, insieme a questo.
+    #[must_use]
+    pub fn share(self: &Arc<Self>, limit: usize) -> Arc<Self> {
+        Self::with_parent(Some(Arc::clone(self)), false, limit)
+    }
+
+    /// Chi conta ogni pagina insieme a questo.
+    fn companion(&self) -> Option<&Arc<Self>> {
+        self.parent.as_ref().filter(|_| !self.is_reserved)
+    }
+
+    /// Tutte le pagine concesse, comprese quelle in uso.
+    #[must_use]
+    pub fn limit(&self) -> usize {
+        self.limit
     }
 
     /// Conta altre pagine, se il limite lo consente e il processo non è terminato.
     #[must_use]
     pub fn take(&self, pages: usize) -> bool {
-        self.used
+        if let Some(companion) = self.companion()
+            && !companion.take(pages)
+        {
+            return false;
+        }
+        let is_taken = self
+            .used
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
                 // Se il processo è terminato, `CLOSED` supera qualunque limite.
                 used.checked_add(pages).filter(|used| *used <= self.limit)
             })
-            .is_ok()
+            .is_ok();
+        if let Some(companion) = self.companion()
+            && !is_taken
+        {
+            companion.give_back(pages);
+        }
+        is_taken
     }
 
     /// Assegna una pagina fisica e la conta.
@@ -64,7 +99,7 @@ impl Budget {
 
     pub fn give_back(&self, pages: usize) {
         let before = self.used.fetch_sub(pages, Ordering::Relaxed);
-        if before & CLOSED != 0
+        if (before & CLOSED != 0 || !self.is_reserved)
             && let Some(parent) = &self.parent
         {
             parent.give_back(pages);
@@ -76,6 +111,7 @@ impl Budget {
     pub fn close(&self) {
         let before = self.used.fetch_or(CLOSED, Ordering::Relaxed);
         if before & CLOSED == 0
+            && self.is_reserved
             && let Some(parent) = &self.parent
         {
             parent.give_back(self.limit - before);
@@ -146,6 +182,29 @@ mod tests {
         third.give_back(5);
         drop(third);
         assert_eq!(used(&first), 0);
+    }
+
+    #[test]
+    fn shared_pages_count_for_both() {
+        let parent = Budget::new(100);
+        let child = parent.share(60);
+        let other = child.share(usize::MAX);
+        assert_eq!(used(&parent), 0);
+        assert!(child.take(30) && other.take(20) && parent.take(40));
+        assert_eq!((used(&parent), used(&child), used(&other)), (90, 50, 20));
+        // Prima manca al padre, poi al figlio. Un rifiuto non lascia nulla in conto.
+        assert!(!other.take(11));
+        parent.give_back(40);
+        assert!(!other.take(11));
+        assert_eq!((used(&parent), used(&child), used(&other)), (50, 50, 20));
+        child.close();
+        assert!(!other.take(1) && !child.take(1));
+        assert_eq!(used(&parent), 50);
+        other.close();
+        other.give_back(20);
+        child.give_back(30);
+        drop((other, child));
+        assert_eq!(used(&parent), 0);
     }
 
     #[test]

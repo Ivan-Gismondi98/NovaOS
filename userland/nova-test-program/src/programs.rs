@@ -3,21 +3,26 @@
 use core::time::Duration;
 
 use nova_disk_driver::MANIFEST;
+use nova_net_client::Network;
 use nova_program::files::{self, Access, Folder, Options};
 use nova_program::startup::{Kind, send};
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::pipe::{self, Reader};
-use nova_rt::process::{Launch, Outcome, Program};
+use nova_rt::process::{Launch, Outcome, Priority, Program};
 
 use crate::drivers::Session;
 use crate::files::{Service, VOLUME, partition};
 use crate::ipc::{channel, ok};
+use crate::serving::Running;
 
 const TRANSFER: usize = 1 << 20;
 /// Pagine del programma e di quelli che avvia.
 const PAGES: u64 = 7000;
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
+
+/// Come sopra, se ognuno carica anche la libreria C più comune, di oltre 2 MiB.
+const DYNAMIC_PAGES: u64 = 20_000;
 
 /// Pagine del programma che disegna insieme tre schermate Full HD.
 const DRAWING_PAGES: u64 = 60_000;
@@ -95,6 +100,118 @@ pub(crate) fn run_linux(handle: u64) {
     });
 }
 
+pub(crate) fn run_linux_threads(handle: u64) {
+    with_files(handle, |service| {
+        let runtime = load(service, b"linux");
+        let launch = Launch {
+            can_place: true,
+            ..launch(DYNAMIC_PAGES)
+        };
+        for program in ["/programmi/prova-linux", "/programmi/prova-linux-dinamica"] {
+            let options = ["/programmi/linux", program, program, "thread"];
+            run(service, &runtime, &launch, &options, Outcome::Exited(9));
+        }
+    });
+}
+
+pub(crate) fn run_linux_signals(handle: u64) {
+    with_files(handle, |service| {
+        let runtime = load(service, b"linux");
+        let launch = Launch {
+            can_place: true,
+            ..launch(DYNAMIC_PAGES)
+        };
+        for program in ["/programmi/prova-linux", "/programmi/prova-linux-dinamica"] {
+            let options = ["/programmi/linux", program, program, "segnali"];
+            run(service, &runtime, &launch, &options, DONE);
+        }
+    });
+}
+
+/// La rete è quella simulata da `network/nova-net-simulator`.
+pub(crate) fn run_linux_network(handle: u64) {
+    const ROUTER: &str = "10.0.2.2";
+    with_files_and(handle, |service, [manager, driver, program, card]| {
+        let (manager, card) = (Program(manager), Device(card));
+        let session = Session::start(&manager, &card);
+        session.add_driver(&nova_ethernet_driver::MANIFEST, &Program(driver), [0; 2]);
+        let channel = session.connect(nova_ethernet_driver::MANIFEST.name);
+        let running = Running::start(channel, &Program(program), Priority::Inherited);
+
+        let runtime = load(service, b"linux");
+        let launch = Launch {
+            can_place: true,
+            ..launch(DYNAMIC_PAGES)
+        };
+        let fixed = "/programmi/prova-linux";
+        let options = ["/programmi/linux", fixed, fixed, "rete-negata"];
+        run(service, &runtime, &launch, &options, DONE);
+        for program in [fixed, "/programmi/prova-linux-dinamica"] {
+            let options = ["/programmi/linux", program, program, "rete", ROUTER];
+            let network = Network(running.connect());
+            run_with(service, &runtime, &launch, &options, DONE, Some(network));
+        }
+        drop(running);
+        session.close(&card);
+    });
+}
+
+/// Le righe attese sono in `tools/nova-dev`.
+pub(crate) fn run_linux_shell(handle: u64) {
+    const SCRIPT: &str = "\
+        PATH=/programmi
+        for n in 1 2 3; do echo \"riga $n\"; done | tr a-z A-Z
+        somma=0; n=0
+        while [ $n -lt 10 ]; do n=$((n + 1)); somma=$((somma + n)); done
+        echo \"somma $somma\"
+        (cd /dati && echo uno > lista && echo due >> lista && echo tre >> lista)
+        echo \"righe $(cat /dati/lista | wc -l)\"
+        cat <<fine | head -n 1
+testo di $(cat /dati/lista | head -n 2 | tail_non_esiste 2>/dev/null || echo ripiego)
+altro
+fine
+        rm() { /programmi/prova-linux codice; }
+        rm; echo \"esito $?\"
+        trap 'echo segnale preso' USR1; dash -c 'kill -USR1 $PPID'; trap - USR1
+        dash -c 'kill -TERM $$; echo mai'
+        echo \"sottoshell $?\"
+        echo 'scritto da un programma per Linux' > /dati/linux.txt
+        exec /programmi/prova-linux codice";
+    with_files(handle, |service| {
+        let runtime = load(service, b"linux");
+        let launch = Launch {
+            can_place: true,
+            ..launch(DYNAMIC_PAGES)
+        };
+        let options = ["/programmi/linux", "/programmi/dash", "dash", "-c", SCRIPT];
+        run(service, &runtime, &launch, &options, Outcome::Exited(7));
+    });
+}
+
+pub(crate) fn run_linux_dynamic(handle: u64) {
+    with_files(handle, |service| {
+        let runtime = load(service, b"linux");
+        let launch = Launch {
+            can_place: true,
+            ..launch(DYNAMIC_PAGES)
+        };
+        let program = "/programmi/prova-linux-dinamica";
+        let mut options = [
+            "/programmi/linux",
+            program,
+            program,
+            "tutto",
+            "due parole",
+            "",
+            "però",
+        ];
+        run(service, &runtime, &launch, &options, DONE);
+        // Una libreria non è un programma.
+        options[1] = "/programmi/libgcc_s.so.1";
+        run(service, &runtime, &launch, &options, Outcome::Exited(126));
+    });
+}
+
 const DONE: Outcome = Outcome::Exited(0);
 const PAGE_FAULT: u8 = 14;
 
@@ -106,10 +223,27 @@ fn launch(pages: u64) -> Launch {
 }
 
 fn with_files(handle: u64, test: impl FnOnce(&Service)) {
-    let received = ok(channel(handle).receive(&mut [], None));
-    let [Some(manager), Some(driver), Some(storage), Some(disk)] = received.handles else {
-        panic!("risorse assenti");
-    };
+    let channel = channel(handle);
+    use_disk(receive_all(&channel), test);
+}
+
+/// Come [`with_files`], con altre quattro risorse che arrivano dopo le prime.
+fn with_files_and(handle: u64, test: impl FnOnce(&Service, [Handle; 4])) {
+    let channel = channel(handle);
+    let disk = receive_all(&channel);
+    let others = receive_all(&channel);
+    use_disk(disk, |service| test(service, others));
+}
+
+fn receive_all(channel: &Channel) -> [Handle; 4] {
+    let received = ok(channel.receive(&mut [], None));
+    received.handles.map(|handle| match handle {
+        Some(handle) => handle,
+        None => panic!("risorse assenti"),
+    })
+}
+
+fn use_disk([manager, driver, storage, disk]: [Handle; 4], test: impl FnOnce(&Service)) {
     let [manager, driver, storage] = [manager, driver, storage].map(Program);
     let disk = Device(disk);
     let session = Session::start(&manager, &disk);
@@ -163,6 +297,18 @@ fn run(
     arguments: &[&str],
     outcome: Outcome,
 ) {
+    run_with(service, program, launch, arguments, outcome, None);
+}
+
+/// Come [`run`], con un canale verso il servizio di rete.
+fn run_with(
+    service: &Service,
+    program: &Program,
+    launch: &Launch,
+    arguments: &[&str],
+    outcome: Outcome,
+    network: Option<Network>,
+) {
     let (output, writer) = ok(pipe::create());
     let error = ok(writer.try_clone());
     let [near, far] = ok(Channel::pair());
@@ -179,6 +325,16 @@ fn run(
     give(Kind::Folder, "/dati", Some(data.0));
     let programs = service.connect("programmi", Access::READ);
     give(Kind::Folder, "/programmi", Some(programs.0));
+    if launch.can_place {
+        // Dove i programmi per Linux cercano le librerie.
+        for path in ["/lib64", "/lib/x86_64-linux-gnu"] {
+            let libraries = service.connect("programmi", Access::READ);
+            give(Kind::Folder, path, Some(libraries.0));
+        }
+    }
+    if let Some(network) = network {
+        give(Kind::Service, nova_net_client::SERVICE, Some(network.0.0));
+    }
     give(Kind::Directory, "/dati", None);
     give(Kind::Output, "", Some(writer.0));
     give(Kind::Error, "", Some(error.0));

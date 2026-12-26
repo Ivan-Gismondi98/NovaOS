@@ -77,6 +77,8 @@ pub enum Refusal {
     NotFound,
     /// Manifesto errato, oppure manca qualcosa di cui l'applicazione ha bisogno.
     Application,
+    /// È per Linux, e il supporto a quei programmi non è installato.
+    Compatibility,
     /// I file sono diversi da quelli firmati.
     Signature,
     /// La scelta non si può fare per questa risorsa.
@@ -87,10 +89,11 @@ pub enum Refusal {
     Unavailable,
 }
 
-const REFUSALS: [Refusal; 7] = [
+const REFUSALS: [Refusal; 8] = [
     Refusal::Request,
     Refusal::NotFound,
     Refusal::Application,
+    Refusal::Compatibility,
     Refusal::Signature,
     Refusal::Forbidden,
     Refusal::Limit,
@@ -325,7 +328,7 @@ mod tests {
                 assert_eq!(Reply::decode(kind, &buffer[..length + 1]), None);
             }
         }
-        assert_eq!(Reply::decode(104, &[7]), None);
+        assert_eq!(Reply::decode(104, &[8]), None);
     }
 
     #[test]

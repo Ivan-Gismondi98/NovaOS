@@ -25,7 +25,7 @@ Un programma per Linux si aspetta un solo albero di file, permessi per ogni file
 ## Conseguenze
 
 - Ogni programma avviato è un processo di NOVA OS con le stesse cartelle, mai di più, e con risorse sottratte a chi lo avvia.
-- Una shell per Linux non funziona ancora, perché usa `fork`.
+- Una shell per Linux usa `fork`: vedere la decisione [0071](0071-copia-dei-processi-linux.md).
 - Chi avvia un programma Linux deve rendere leggibile il file del traduttore, altrimenti quel programma non può avviarne altri.
 
 ## Verifica

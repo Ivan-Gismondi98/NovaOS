@@ -4,12 +4,23 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use nova_app_manifest::{FILE, MAX_LENGTH, Manifest, PROGRAM, SEAL};
+use nova_app_manifest::{FILE, MAX_LENGTH, Manifest, PROGRAM, Platform, ROOT, SEAL};
 use nova_package::{Fingerprint, MAX_HEAD, Package};
 use nova_permissions::Profile;
 
 /// Applicazioni installate, in una cartella che gli utenti non possono modificare.
 const INSTALLED: &str = "/programmi/applicazioni";
+/// Cartelle della radice che un'applicazione per Linux riceve dal sistema.
+const RESERVED: [&str; 8] = [
+    "applicazione",
+    "dati",
+    "dev",
+    "documenti",
+    "proc",
+    "programmi",
+    "richieste",
+    "tmp",
+];
 
 #[derive(Clone, Debug)]
 pub struct Application {
@@ -20,6 +31,8 @@ pub struct Application {
     pub directory: PathBuf,
     /// Cartelle delle applicazioni richieste nel manifesto, nello stesso ordine.
     pub requirements: Vec<PathBuf>,
+    /// Cartelle che un'applicazione per Linux vede nella radice, con il loro nome.
+    pub roots: Vec<(String, PathBuf)>,
 }
 
 #[derive(Debug)]
@@ -34,6 +47,8 @@ pub enum OpenError {
     Signature,
     /// Manca un'applicazione richiesta nel manifesto, o la sua versione non è adatta.
     Requirement,
+    /// Due applicazioni offrono la stessa cartella della radice, oppure il suo nome è riservato.
+    Root,
 }
 
 impl From<io::Error> for OpenError {
@@ -57,7 +72,8 @@ impl Application {
         if fingerprint(&application.directory.join(PROGRAM))? != expected {
             return Err(OpenError::Signature);
         }
-        for requirement in &application.manifest.requirements {
+        application.add_roots(&application.directory.join(ROOT))?;
+        for requirement in &application.manifest.requirements.clone() {
             let other = match Self::open(&requirement.name, parent, Profile::Standard) {
                 Err(OpenError::File(error)) if error.kind() == io::ErrorKind::NotFound => {
                     return Err(OpenError::Requirement);
@@ -65,12 +81,35 @@ impl Application {
                 result => result?,
             };
             other.verify()?;
-            if !other.manifest.version.satisfies(requirement.version) {
+            if !other.manifest.satisfies(&application.manifest, requirement) {
                 return Err(OpenError::Requirement);
             }
+            application.add_roots(&other.directory.join(ROOT))?;
             application.requirements.push(other.directory);
         }
         Ok(application)
+    }
+
+    /// Aggiunge le cartelle contenute in `source`, se esiste.
+    fn add_roots(&mut self, source: &Path) -> Result<(), OpenError> {
+        if self.manifest.platform != Platform::Linux {
+            return Ok(());
+        }
+        let entries = match source.read_dir() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            result => result?,
+        };
+        for entry in entries {
+            let entry = entry?;
+            let name = entry.file_name().into_string();
+            let name = name.map_err(|_| OpenError::Root)?;
+            let is_used = self.roots.iter().any(|(used, _)| *used == name);
+            if is_used || RESERVED.contains(&&*name) || !entry.file_type()?.is_dir() {
+                return Err(OpenError::Root);
+            }
+            self.roots.push((name, entry.path()));
+        }
+        Ok(())
     }
 
     /// Controlla che il manifesto sia quello firmato e restituisce il pacchetto da cui viene.
@@ -118,6 +157,7 @@ impl Application {
             manifest,
             directory,
             requirements: Vec::new(),
+            roots: Vec::new(),
         })
     }
 
@@ -237,6 +277,36 @@ mod tests {
             fs::write(&path, original).unwrap();
             open().unwrap();
         }
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn linux_applications_share_the_root() {
+        let root = env::temp_dir().join(format!("nova-launcher-linux-{}", process::id()));
+        let linux = "ambiente = linux\n";
+        let needs = format!("{linux}richiede = libreria-c 1.0.0\n");
+        let directory = install(&root, "calcolo", "1.0.0", &needs);
+        let library = install(&root, "libreria-c", "1.0.0", linux);
+        let open = || Application::signed("calcolo", &root);
+        for path in [directory.join("radice/usr/bin"), library.join("radice/lib")] {
+            fs::create_dir_all(path).unwrap();
+        }
+        let expected = [
+            ("usr".into(), directory.join("radice/usr")),
+            ("lib".into(), library.join("radice/lib")),
+        ];
+        assert_eq!(open().unwrap().roots, expected);
+
+        for wrong in [directory.join("radice/lib"), library.join("radice/dati")] {
+            fs::create_dir(&wrong).unwrap();
+            assert!(matches!(open(), Err(OpenError::Root)), "{wrong:?}");
+            fs::remove_dir(&wrong).unwrap();
+        }
+        // Un'applicazione di NOVA OS non può usare quelle per Linux, né il contrario.
+        install(&root, "libreria-c", "1.0.0", "");
+        assert!(matches!(open(), Err(OpenError::Requirement)));
+        install(&root, "calcolo", "1.0.0", "richiede = libreria-c 1.0.0\n");
+        assert!(open().unwrap().roots.is_empty());
         fs::remove_dir_all(&root).unwrap();
     }
 

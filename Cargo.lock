@@ -348,6 +348,7 @@ dependencies = [
 name = "nova-app-manager"
 version = "0.0.0"
 dependencies = [
+ "nova-app-manifest",
  "nova-app-protocol",
  "nova-audio-client",
  "nova-launcher",
@@ -715,6 +716,7 @@ name = "nova-linux-runtime"
 version = "0.0.0"
 dependencies = [
  "nova-linux-abi",
+ "nova-net-client",
  "nova-program",
  "nova-rt",
 ]
@@ -827,6 +829,7 @@ name = "nova-packages-test"
 version = "0.0.0"
 dependencies = [
  "nova-app-client",
+ "nova-app-manifest",
  "nova-identity-client",
  "nova-launcher",
  "nova-package",
