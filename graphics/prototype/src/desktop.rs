@@ -576,16 +576,8 @@ impl Desktop {
     pub fn components(&self) -> Vec<(WidgetId, &'static str)> {
         let dock = self.theme().dock;
         [
-            (
-                DOCK,
-                "Dock",
-                matches!(dock, DockPlacement::Bottom | DockPlacement::Both),
-            ),
-            (
-                SIDE_DOCK,
-                "Dock laterale",
-                matches!(dock, DockPlacement::Side | DockPlacement::Both),
-            ),
+            (DOCK, "Dock", dock == DockPlacement::Bottom),
+            (SIDE_DOCK, "Dock laterale", dock == DockPlacement::Side),
             (QUICK, "Controlli rapidi", self.quick_open),
         ]
         .into_iter()
@@ -730,7 +722,7 @@ impl Desktop {
     pub fn layers(&self, width: f32, height: f32) -> Vec<Layer> {
         let theme = self.theme();
         let mut layers = vec![self.bar(width)];
-        let side = matches!(theme.dock, DockPlacement::Side | DockPlacement::Both);
+        let side = theme.dock == DockPlacement::Side;
         let left = if side {
             layers.push(self.side_dock());
             base::SIZE_DOCK_SIDE + 2.0 * base::SPACE_4
@@ -764,7 +756,7 @@ impl Desktop {
         if self.quick_open {
             layers.push(self.quick(Rect::new(quick_left, top - 8.0, quick_width, 0.0)));
         }
-        if matches!(theme.dock, DockPlacement::Bottom | DockPlacement::Both) {
+        if !side {
             layers.push(self.dock(width, height));
         }
         let notice_height = theme.text(base::TYPE_CAPTION).line_height + 12.0;

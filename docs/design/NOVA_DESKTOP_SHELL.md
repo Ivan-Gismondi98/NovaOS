@@ -8,7 +8,7 @@
 |---|---|---|
 | Barra superiore | Logo, menu, stato, orologio, profilo | In alto, 40 px |
 | Desktop | Icone, menu contestuale, selezione, widget facoltativi | Area libera |
-| Dock | Preferite, applicazioni aperte, cestino | Inferiore, laterale o entrambi |
+| Dock | Preferite, applicazioni aperte, cestino | Inferiore o laterale, mai entrambi |
 | Selettore dei desktop | Panoramica e numeri | In basso a sinistra |
 | Launcher | Ricerca, categorie, preferite, recenti, arresto | Pannello da 488×424 |
 | Controlli Rapidi | Interruttori e cursori | In alto a destra |
@@ -23,7 +23,7 @@ Ordine dei livelli, dal basso: sfondo, icone, widget, finestre, dock e barra, pa
 | Tema | Pure | Cosmic | Deep Blue | Proposta |
 |---|---|---|---|---|
 | Menu | Applicazioni, Finestre, Aiuto | Applicazioni, File, Vista, Aiuto | Applicazioni, Finestre, Impostazioni, Aiuto | Applicazioni, Finestre, Aiuto, come nella richiesta |
-| Dock laterale | No | Sì | No | Opzione disponibile in ogni tema |
+| Dock laterale | No | Sì, insieme a quello inferiore | No | Uno solo, inferiore o laterale, in ogni tema |
 | Controlli Rapidi | 6 | 4 | 6 | 6, configurabili |
 | Percentuali dei cursori | No | Sì | Sì | Sì |
 | Anteprima nel File Manager | No | Sì | No | Pannello attivabile |

@@ -33,6 +33,7 @@ Servono Playwright con Chromium e Noto Sans: versioni e licenze sono nel [regist
 - Sfondi originali al posto delle fotografie.
 - Nomi delle applicazioni della famiglia Rusty, come stabilito nella REV15.
 - Nessun nome, foto, dato hardware o messaggio "Sistema protetto": sarebbero funzioni simulate.
+- In Cosmic solo il dock laterale: il riferimento mostra anche quello in basso.
 - Motto assente e voci di menu uguali nei tre temi.
 - Una sola geometria delle icone; il browser non usa più la bussola.
 - Alcuni pannelli del launcher (progetti recenti, profilo) non sono ancora disegnati.

@@ -86,7 +86,7 @@ Una corrispondenza pixel per pixel non è un obiettivo: le tre immagini divergon
 | G-02 | Carattere dell'interfaccia | Noto Sans, larghezza 87,5% |
 | G-03 | Voci della barra superiore | Applicazioni, Finestre, Aiuto |
 | G-04 | Modalità chiara e scura | Un tema chiaro e uno scuro scelti dall'utente |
-| G-05 | Dock e temi | Impostazione indipendente, suggerita dal tema |
+| G-05 | Dock e temi | Impostazione indipendente, suggerita dal tema; un solo dock alla volta |
 | G-06 | Motto | Nessuno finché non viene scelto |
 | G-07 | Librerie grafiche | `vello_cpu` e `parley`, approvate: [confronto](NOVA_GRAPHICS_LIBRARIES.md) |
 | G-08 | Aggiornamento della specifica | [REV14](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV14.md), nuovo file; la REV13 resta invariata |

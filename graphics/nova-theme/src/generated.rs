@@ -156,7 +156,7 @@ pub mod themes {
         id: ThemeId("cosmic"),
         name: "NOVA Cosmic",
         mode: Mode::Dark,
-        suggested_dock: DockPlacement::Both,
+        suggested_dock: DockPlacement::Side,
         running_indicator: RunningIndicator::Line,
         quick_tile: QuickTile::CircleOutside,
         colors: Colors {
