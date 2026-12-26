@@ -1,0 +1,41 @@
+file,event,category,default_enabled
+audio/system/updates/NOVA_Evolution.wav,Aggiornamento di sistema completato,Aggiornamenti,True
+audio/system/updates/NOVA_Update_Available.wav,Aggiornamento disponibile,Aggiornamenti,False
+audio/system/updates/NOVA_Update_Failed.wav,Aggiornamento fallito,Aggiornamenti,True
+audio/boot/NOVA_Awakening.wav,Avvio completato,Alimentazione,True
+audio/shutdown/NOVA_Farewell.wav,Spegnimento,Alimentazione,True
+audio/system/battery/NOVA_Battery_Full.wav,Batteria carica,Batteria,False
+audio/system/battery/NOVA_Battery_Critical.wav,Batteria critica,Batteria,True
+audio/system/battery/NOVA_Battery_Low.wav,Batteria scarica,Batteria,True
+audio/system/devices/NOVA_Power_Connect.wav,Alimentatore collegato,Dispositivi,False
+audio/system/devices/NOVA_Power_Disconnect.wav,Alimentatore scollegato,Dispositivi,False
+audio/system/devices/NOVA_Bluetooth_Connect.wav,Dispositivo Bluetooth collegato,Dispositivi,False
+audio/system/devices/NOVA_Bluetooth_Disconnect.wav,Dispositivo Bluetooth scollegato,Dispositivi,False
+audio/system/devices/NOVA_Connect.wav,Dispositivo USB collegato,Dispositivi,True
+audio/system/devices/NOVA_Disconnect.wav,Dispositivo USB rimosso,Dispositivi,True
+audio/system/devices/NOVA_Device_Error.wav,Dispositivo non riconosciuto,Dispositivi,True
+audio/system/files/NOVA_Backup_Complete.wav,Backup completato,File e backup,False
+audio/system/files/NOVA_Backup_Failed.wav,Backup fallito,File e backup,True
+audio/system/files/NOVA_Empty_Recycle.wav,Cestino svuotato,File e backup,False
+audio/system/files/NOVA_Recycle.wav,Elemento spostato nel cestino,File e backup,True
+audio/interface/NOVA_Window_Open.wav,Apertura finestra,Interfaccia,False
+audio/interface/NOVA_Menu_Open.wav,Apertura menu,Interfaccia,False
+audio/interface/NOVA_Window_Close.wav,Chiusura finestra,Interfaccia,False
+audio/interface/NOVA_Window_Maximize.wav,Massimizzazione finestra,Interfaccia,False
+audio/interface/NOVA_Window_Minimize.wav,Minimizzazione finestra,Interfaccia,False
+audio/interface/NOVA_Volume_Change.wav,Modifica volume,Interfaccia,False
+audio/interface/NOVA_Screenshot.wav,Screenshot completato,Interfaccia,False
+audio/system/notifications/NOVA_Warning.wav,Avviso importante,Notifiche,True
+audio/system/notifications/NOVA_Alert.wav,Errore di sistema,Notifiche,True
+audio/system/notifications/NOVA_Chime.wav,Notifica ordinaria,Notifiche,True
+audio/system/notifications/NOVA_Complete.wav,Operazione completata,Notifiche,False
+audio/system/notifications/NOVA_Failure.wav,Operazione fallita,Notifiche,False
+audio/system/notifications/NOVA_Confirm.wav,Richiesta di conferma,Notifiche,False
+audio/system/network/NOVA_Network_Lost.wav,Connessione di rete persa,Rete,True
+audio/system/network/NOVA_Network_Restored.wav,Connessione di rete ripristinata,Rete,False
+audio/system/session/NOVA_Login.wav,Accesso utente completato,Sessione,False
+audio/system/session/NOVA_Logout.wav,Disconnessione utente,Sessione,False
+audio/system/session/NOVA_Lock.wav,Schermo bloccato,Sessione,True
+audio/system/session/NOVA_Unlock.wav,Schermo sbloccato,Sessione,True
+audio/system/session/NOVA_Sleep.wav,Sistema in sospensione,Sessione,False
+audio/system/session/NOVA_Wake.wav,Sistema risvegliato,Sessione,False

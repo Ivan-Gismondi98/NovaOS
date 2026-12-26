@@ -1,0 +1,242 @@
+[
+  {
+    "file": "audio/system/updates/NOVA_Evolution.wav",
+    "event": "Aggiornamento di sistema completato",
+    "category": "Aggiornamenti",
+    "default_enabled": true
+  },
+  {
+    "file": "audio/system/updates/NOVA_Update_Available.wav",
+    "event": "Aggiornamento disponibile",
+    "category": "Aggiornamenti",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/system/updates/NOVA_Update_Failed.wav",
+    "event": "Aggiornamento fallito",
+    "category": "Aggiornamenti",
+    "default_enabled": true
+  },
+  {
+    "file": "audio/boot/NOVA_Awakening.wav",
+    "event": "Avvio completato",
+    "category": "Alimentazione",
+    "default_enabled": true
+  },
+  {
+    "file": "audio/shutdown/NOVA_Farewell.wav",
+    "event": "Spegnimento",
+    "category": "Alimentazione",
+    "default_enabled": true
+  },
+  {
+    "file": "audio/system/battery/NOVA_Battery_Full.wav",
+    "event": "Batteria carica",
+    "category": "Batteria",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/system/battery/NOVA_Battery_Critical.wav",
+    "event": "Batteria critica",
+    "category": "Batteria",
+    "default_enabled": true
+  },
+  {
+    "file": "audio/system/battery/NOVA_Battery_Low.wav",
+    "event": "Batteria scarica",
+    "category": "Batteria",
+    "default_enabled": true
+  },
+  {
+    "file": "audio/system/devices/NOVA_Power_Connect.wav",
+    "event": "Alimentatore collegato",
+    "category": "Dispositivi",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/system/devices/NOVA_Power_Disconnect.wav",
+    "event": "Alimentatore scollegato",
+    "category": "Dispositivi",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/system/devices/NOVA_Bluetooth_Connect.wav",
+    "event": "Dispositivo Bluetooth collegato",
+    "category": "Dispositivi",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/system/devices/NOVA_Bluetooth_Disconnect.wav",
+    "event": "Dispositivo Bluetooth scollegato",
+    "category": "Dispositivi",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/system/devices/NOVA_Connect.wav",
+    "event": "Dispositivo USB collegato",
+    "category": "Dispositivi",
+    "default_enabled": true
+  },
+  {
+    "file": "audio/system/devices/NOVA_Disconnect.wav",
+    "event": "Dispositivo USB rimosso",
+    "category": "Dispositivi",
+    "default_enabled": true
+  },
+  {
+    "file": "audio/system/devices/NOVA_Device_Error.wav",
+    "event": "Dispositivo non riconosciuto",
+    "category": "Dispositivi",
+    "default_enabled": true
+  },
+  {
+    "file": "audio/system/files/NOVA_Backup_Complete.wav",
+    "event": "Backup completato",
+    "category": "File e backup",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/system/files/NOVA_Backup_Failed.wav",
+    "event": "Backup fallito",
+    "category": "File e backup",
+    "default_enabled": true
+  },
+  {
+    "file": "audio/system/files/NOVA_Empty_Recycle.wav",
+    "event": "Cestino svuotato",
+    "category": "File e backup",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/system/files/NOVA_Recycle.wav",
+    "event": "Elemento spostato nel cestino",
+    "category": "File e backup",
+    "default_enabled": true
+  },
+  {
+    "file": "audio/interface/NOVA_Window_Open.wav",
+    "event": "Apertura finestra",
+    "category": "Interfaccia",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/interface/NOVA_Menu_Open.wav",
+    "event": "Apertura menu",
+    "category": "Interfaccia",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/interface/NOVA_Window_Close.wav",
+    "event": "Chiusura finestra",
+    "category": "Interfaccia",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/interface/NOVA_Window_Maximize.wav",
+    "event": "Massimizzazione finestra",
+    "category": "Interfaccia",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/interface/NOVA_Window_Minimize.wav",
+    "event": "Minimizzazione finestra",
+    "category": "Interfaccia",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/interface/NOVA_Volume_Change.wav",
+    "event": "Modifica volume",
+    "category": "Interfaccia",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/interface/NOVA_Screenshot.wav",
+    "event": "Screenshot completato",
+    "category": "Interfaccia",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/system/notifications/NOVA_Warning.wav",
+    "event": "Avviso importante",
+    "category": "Notifiche",
+    "default_enabled": true
+  },
+  {
+    "file": "audio/system/notifications/NOVA_Alert.wav",
+    "event": "Errore di sistema",
+    "category": "Notifiche",
+    "default_enabled": true
+  },
+  {
+    "file": "audio/system/notifications/NOVA_Chime.wav",
+    "event": "Notifica ordinaria",
+    "category": "Notifiche",
+    "default_enabled": true
+  },
+  {
+    "file": "audio/system/notifications/NOVA_Complete.wav",
+    "event": "Operazione completata",
+    "category": "Notifiche",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/system/notifications/NOVA_Failure.wav",
+    "event": "Operazione fallita",
+    "category": "Notifiche",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/system/notifications/NOVA_Confirm.wav",
+    "event": "Richiesta di conferma",
+    "category": "Notifiche",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/system/network/NOVA_Network_Lost.wav",
+    "event": "Connessione di rete persa",
+    "category": "Rete",
+    "default_enabled": true
+  },
+  {
+    "file": "audio/system/network/NOVA_Network_Restored.wav",
+    "event": "Connessione di rete ripristinata",
+    "category": "Rete",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/system/session/NOVA_Login.wav",
+    "event": "Accesso utente completato",
+    "category": "Sessione",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/system/session/NOVA_Logout.wav",
+    "event": "Disconnessione utente",
+    "category": "Sessione",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/system/session/NOVA_Lock.wav",
+    "event": "Schermo bloccato",
+    "category": "Sessione",
+    "default_enabled": true
+  },
+  {
+    "file": "audio/system/session/NOVA_Unlock.wav",
+    "event": "Schermo sbloccato",
+    "category": "Sessione",
+    "default_enabled": true
+  },
+  {
+    "file": "audio/system/session/NOVA_Sleep.wav",
+    "event": "Sistema in sospensione",
+    "category": "Sessione",
+    "default_enabled": false
+  },
+  {
+    "file": "audio/system/session/NOVA_Wake.wav",
+    "event": "Sistema risvegliato",
+    "category": "Sessione",
+    "default_enabled": false
+  }
+]
