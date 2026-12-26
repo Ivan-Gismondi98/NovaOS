@@ -548,15 +548,20 @@ struct WorkDir(PathBuf);
 
 impl WorkDir {
     fn create() -> Result<Self, Error> {
-        // Gli scenari in parallelo hanno lo stesso numero di processo e possono leggere la stessa ora.
-        static COUNT: AtomicUsize = AtomicUsize::new(0);
-        let count = COUNT.fetch_add(1, Ordering::Relaxed);
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let path = env::temp_dir().join(format!("nova-vm-{}-{nanos}-{count}", process::id()));
+        let path = env::temp_dir().join(Self::name(nanos));
         // create_dir fallisce se il percorso esiste già, quindi non si riusano cartelle altrui.
         fs::create_dir(&path)
             .map_err(|error| format!("impossibile creare {}: {error}", path.display()))?;
         Ok(Self(path))
+    }
+
+    /// Gli scenari in parallelo hanno lo stesso numero di processo e possono leggere la stessa ora: li
+    /// distingue un contatore.
+    fn name(nanos: u128) -> String {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        format!("nova-vm-{}-{nanos}-{count}", process::id())
     }
 }
 
@@ -576,13 +581,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parallel_runs_use_different_directories() {
-        let create = || (0..200).map(|_| WorkDir::create().unwrap()).collect();
-        thread::scope(|scope| {
-            let threads: [_; 8] = std::array::from_fn(|_| scope.spawn(create));
-            let directories = threads.map(|thread| -> Vec<_> { thread.join().unwrap() });
-            assert!(directories.iter().flatten().all(|item| item.0.is_dir()));
-        });
+    fn runs_started_at_the_same_time_use_different_directories() {
+        assert_ne!(WorkDir::name(1), WorkDir::name(1));
     }
 
     #[test]
