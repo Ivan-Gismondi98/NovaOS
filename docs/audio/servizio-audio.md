@@ -9,7 +9,13 @@ Unisce i suoni dei programmi, ne regola il volume e concede il microfono. È l'u
 | `audio/nova-audio-service` | Il servizio |
 | `audio/nova-audio-client` | Accesso dei programmi |
 
-Per ora il sistema completo non lo avvia: si usa solo nelle prove.
+## Nel sistema completo
+
+1. Se c'è una scheda adatta, il programma iniziale avvia il suo driver e il servizio, che dichiara `dispositivo = audio`.
+2. La sessione dell'utente riceve un canale con tutti i permessi, compreso il volume generale.
+3. Per ogni applicazione la sessione ne chiede uno con `share` e conserva il numero ricevuto. L'applicazione può sempre riprodurre; può registrare solo con il permesso [`microfono`](../services/permessi.md).
+
+I motivi sono nella decisione [0047](../decisions/0047-permessi-audio.md).
 
 ## Uso
 
@@ -55,9 +61,13 @@ In QEMU, scenario `audio`, confrontando campione per campione il suono uscito:
 - permessi, limiti delle porte, richieste errate e tentativi di controllare altri programmi;
 - servizio interrotto mentre suona: il client lo viene a sapere e il servizio successivo riparte.
 
+Lo scenario `permessi` avvia un'applicazione nel sistema completo: riproduce sempre, registra soltanto con il permesso e non controlla l'audio degli altri.
+
 ## Limiti attuali
 
 - Una sola scheda, un solo formato, nessuna conversione e nessun effetto.
 - Più suoni forti insieme possono superare il massimo e distorcersi.
-- Dopo il riavvio del servizio i programmi devono riaprire le porte.
+- Dopo il riavvio del servizio la sessione e le applicazioni già avviate restano senza audio.
+- I volumi scelti non si conservano.
+- I programmi scritti con la libreria standard usano `nova-audio-client`: la libreria non prevede funzioni per l'audio.
 - Ritardo e interruzioni non sono ancora misurati su hardware reale.

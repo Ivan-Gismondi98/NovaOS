@@ -8,6 +8,7 @@ use std::os::nova::CommandExt;
 use std::path::Path;
 use std::process::Command;
 
+use nova_audio_client::{Access as AudioAccess, Audio};
 use nova_net_client::{Access, Network};
 use nova_permissions::{Resource, Resources};
 use nova_rt::ipc::Channel;
@@ -28,6 +29,10 @@ const MAX_THREADS: NonZero<u32> = NonZero::new(64).unwrap();
 /// `rete`, solo se il permesso è concesso e la rete è disponibile. Può accettare connessioni solo con il
 /// permesso `connessioni-in-ingresso`, e raggiungere i dispositivi della rete locale solo con `rete-locale`.
 ///
+/// `audio` è il canale che chi avvia le ha riservato con [`audio_access`], e il cui numero permette di
+/// regolarne il volume e di toglierle il microfono mentre è in uso. L'applicazione lo riceve come servizio
+/// `audio`.
+///
 /// L'applicazione vede `/dati`, una cartella soltanto sua, e `/documenti` se concessi. Non riceve altre
 /// cartelle, né altri canali di chi la avvia, né le sue variabili.
 pub fn command(
@@ -36,6 +41,7 @@ pub fn command(
     allowed: Resources,
     secrets: Option<Secrets>,
     network: Option<&Network>,
+    audio: Option<Audio>,
 ) -> io::Result<Command> {
     let private = home
         .join("applicazioni")
@@ -56,6 +62,9 @@ pub fn command(
     if let Some(secrets) = secrets {
         give(&mut command, nova_secrets_client::SERVICE, secrets.0);
     }
+    if let Some(audio) = audio {
+        give(&mut command, nova_audio_client::SERVICE, audio.0);
+    }
     let access = Access {
         can_listen: allowed.contains(Resource::Listening),
         has_local: allowed.contains(Resource::LocalNetwork),
@@ -66,6 +75,17 @@ pub fn command(
         give(&mut command, nova_net_client::SERVICE, network.0);
     }
     Ok(command)
+}
+
+/// Ciò che un'applicazione può fare con l'audio. Può sempre riprodurre: chi non vuole sentirla ne abbassa
+/// il volume.
+#[must_use]
+pub fn audio_access(allowed: Resources) -> AudioAccess {
+    AudioAccess {
+        can_play: true,
+        can_record: allowed.contains(Resource::Microphone),
+        can_control: false,
+    }
 }
 
 fn give(command: &mut Command, name: &str, channel: Channel) {

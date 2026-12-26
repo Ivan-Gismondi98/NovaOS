@@ -56,12 +56,34 @@ impl Audio {
     /// Chiede un canale da consegnare a un altro programma, e il numero con cui controllarlo. Di `access`
     /// vale solo ciò che può fare anche questo.
     pub fn share(&self, access: Access) -> Result<(Self, u32), Error> {
-        let (received, data) = self.ask(Request::Share(access), reply::SHARED)?;
-        let [channel, ..] = received.handles;
-        let number = data[..received.length].try_into();
-        let number = number.map_err(|_| Error::Unavailable)?;
-        let channel = channel.ok_or(Error::Refused(Refusal::Full))?;
-        Ok((Self(Channel(channel)), u32::from_le_bytes(number)))
+        self.request_share(access, TIMEOUT)
+            .and_then(|()| self.receive_share(TIMEOUT))
+            .unwrap_or(Err(Error::Unavailable))
+    }
+
+    /// Prima metà di [`Self::share`], per chi intanto deve attendere anche altro.
+    pub fn request_share(
+        &self,
+        access: Access,
+        timeout: Option<Duration>,
+    ) -> Result<(), CallError> {
+        self.send(Request::Share(access), timeout)
+    }
+
+    /// Seconda metà di [`Self::share`]. L'errore esterno riguarda il canale verso il servizio.
+    pub fn receive_share(
+        &self,
+        timeout: Option<Duration>,
+    ) -> Result<Result<(Self, u32), Error>, CallError> {
+        let mut data = [0; MAX_LENGTH];
+        let received = self.0.receive(&mut data, timeout)?;
+        Ok(check(&received, &data, reply::SHARED).and_then(|()| {
+            let [channel, ..] = received.handles;
+            let number = data[..received.length].try_into();
+            let number = number.map_err(|_| Error::Unavailable)?;
+            let channel = channel.ok_or(Error::Refused(Refusal::Full))?;
+            Ok((Self(Channel(channel)), u32::from_le_bytes(number)))
+        }))
     }
 
     /// Cambia il volume di un programma creato da questo, oppure di tutto il computer con [`WHOLE`].
@@ -93,6 +115,16 @@ impl Audio {
 
     /// Invia una richiesta e attende la risposta del tipo `expected`.
     fn ask(&self, request: Request, expected: u32) -> Result<(Received, [u8; MAX_LENGTH]), Error> {
+        let mut answer = [0; MAX_LENGTH];
+        let received = self
+            .send(request, TIMEOUT)
+            .and_then(|()| self.0.receive(&mut answer, TIMEOUT))
+            .map_err(|_| Error::Unavailable)?;
+        check(&received, &answer, expected)?;
+        Ok((received, answer))
+    }
+
+    fn send(&self, request: Request, timeout: Option<Duration>) -> Result<(), CallError> {
         let mut data = [0; MAX_LENGTH];
         let (kind, length) = request.encode(&mut data);
         let mut message = Message {
@@ -101,21 +133,21 @@ impl Audio {
             data: &data[..length],
             ..Message::default()
         };
-        let mut answer = [0; MAX_LENGTH];
-        let received = self
-            .0
-            .send(&mut message, TIMEOUT)
-            .and_then(|()| self.0.receive(&mut answer, TIMEOUT))
-            .ok()
-            .filter(|received| received.protocol == PROTOCOL)
-            .ok_or(Error::Unavailable)?;
-        if received.kind == expected {
-            return Ok((received, answer));
-        }
-        let refusal = Refusal::decode(&answer[..received.length]);
-        let refusal = refusal.filter(|_| received.kind == reply::REFUSED);
-        Err(refusal.map_or(Error::Unavailable, Error::Refused))
+        self.0.send(&mut message, timeout)
     }
+}
+
+/// Controlla che la risposta sia del tipo `expected`.
+fn check(received: &Received, data: &[u8], expected: u32) -> Result<(), Error> {
+    if received.protocol != PROTOCOL {
+        return Err(Error::Unavailable);
+    }
+    if received.kind == expected {
+        return Ok(());
+    }
+    let refusal = Refusal::decode(&data[..received.length]);
+    let refusal = refusal.filter(|_| received.kind == reply::REFUSED);
+    Err(refusal.map_or(Error::Unavailable, Error::Refused))
 }
 
 /// Attende una novità sulla porta.

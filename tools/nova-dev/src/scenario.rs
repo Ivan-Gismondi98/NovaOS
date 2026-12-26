@@ -724,6 +724,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Rete locale esclusa senza il permesso",
             "Applicazione isolata, documenti: lettura",
             "Rete usata da un'applicazione con il permesso",
+            "Microfono usato da un'applicazione con il permesso",
             "Applicazione isolata, documenti: lettura",
             "Connessioni in ingresso accettate con il permesso",
             "Applicazione isolata, documenti: modifica",

@@ -5,6 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use nova_audio_client::{Access as AudioAccess, Audio};
 use nova_audit_log::Result as Outcome;
 use nova_identity_client::{Error, Identity};
 use nova_net_client::{Access as NetworkAccess, Network};
@@ -46,6 +47,7 @@ enum Target {
     Permissions,
     Secrets,
     Network,
+    Audio,
 }
 
 impl Target {
@@ -56,6 +58,7 @@ impl Target {
             Self::Permissions => nova_permissions_client::SERVICE,
             Self::Secrets => nova_secrets_client::SERVICE,
             Self::Network => nova_net_client::SERVICE,
+            Self::Audio => nova_audio_client::SERVICE,
         }
     }
 }
@@ -176,6 +179,30 @@ impl Remote for Network {
     }
 }
 
+impl Remote for Audio {
+    const TARGET: Target = Target::Audio;
+    /// Chiede sempre un canale per una sessione.
+    type Request<'a> = ();
+    type Reply = Self;
+
+    fn new(channel: Channel) -> Self {
+        Self(channel)
+    }
+
+    fn into_channel(self) -> Channel {
+        self.0
+    }
+
+    fn send(&self, (): &()) -> Result<(), Problem> {
+        Ok(self.request_share(AudioAccess::ALL, NOW)?)
+    }
+
+    fn receive(&self) -> Result<Self, Problem> {
+        let shared = self.receive_share(NOW)?.map_err(Problem::Audio);
+        shared.map(|(audio, _)| audio)
+    }
+}
+
 /// Errore del kernel nel collegamento, distinto dai rifiuti del servizio.
 fn call_error(problem: &Problem) -> Option<CallError> {
     match problem {
@@ -197,13 +224,15 @@ struct Needs {
 pub(crate) struct Services {
     manager: Child,
     needs: Vec<Needs>,
-    /// Il servizio di rete esiste e il computer ha una scheda che il sistema sa usare.
+    /// Il servizio di rete e quello audio esistono, e il computer ha una scheda che il sistema sa usare.
     has_network: bool,
+    has_audio: bool,
     pub(crate) audit: Audit,
     identity: Link,
     permissions: Link,
     secrets: Link,
     network: Link,
+    sound: Link,
     /// Richieste di collegamento a cui il gestore deve ancora rispondere, in ordine.
     connecting: VecDeque<Target>,
     /// Pagine tolte al resto del sistema.
@@ -223,9 +252,10 @@ impl Services {
         for (name, text) in &texts {
             match Declaration::parse(name, text) {
                 Ok(declaration)
-                    if declaration.device == Some(Device::Network) && !base.devices.has_network =>
+                    if let Some(device) = declaration.device
+                        && !base.devices.has(device) =>
                 {
-                    log!("Servizio {name} escluso: nessuna scheda di rete utilizzabile");
+                    log!("Servizio {name} escluso: nessun dispositivo utilizzabile");
                 }
                 Ok(declaration) => declarations.push(declaration),
                 Err(error) => {
@@ -259,11 +289,13 @@ impl Services {
             manager,
             needs: Vec::new(),
             has_network: false,
+            has_audio: false,
             audit,
             identity: Link::Closed,
             permissions: Link::Closed,
             secrets: Link::Closed,
             network: Link::Closed,
+            sound: Link::Closed,
             connecting: VecDeque::new(),
             pages,
         };
@@ -295,6 +327,7 @@ impl Services {
         };
         let folders = declaration.folders.iter();
         self.has_network |= name == nova_net_client::SERVICE;
+        self.has_audio |= name == nova_audio_client::SERVICE;
         self.needs.push(Needs {
             service: name.into(),
             device: declaration.device,
@@ -364,6 +397,7 @@ impl Services {
             Target::Permissions => &mut self.permissions,
             Target::Secrets => &mut self.secrets,
             Target::Network => &mut self.network,
+            Target::Audio => &mut self.sound,
             Target::Audit | Target::Identity => &mut self.identity,
         }
     }
@@ -401,6 +435,22 @@ impl Services {
             Ok(network) => Ok(Some(network)),
             Err(problem @ (Problem::Missing(_) | Problem::Network(_))) => {
                 log!("Rete non disponibile: {problem:?}");
+                Ok(None)
+            }
+            Err(problem) => Err(problem),
+        }
+    }
+
+    /// Canale verso l'audio per una sessione, che controlla anche il volume generale. Senza audio il resto
+    /// del sistema funziona comunque.
+    pub(crate) fn open_audio(&mut self, base: &Base) -> Result<Option<Audio>, Problem> {
+        if !self.has_audio {
+            return Ok(None);
+        }
+        match self.ask::<Audio>(base, &()) {
+            Ok(audio) => Ok(Some(audio)),
+            Err(problem @ (Problem::Missing(_) | Problem::Audio(_))) => {
+                log!("Audio non disponibile: {problem:?}");
                 Ok(None)
             }
             Err(problem) => Err(problem),
@@ -475,9 +525,10 @@ impl Services {
         let service = service.ok_or(Problem::Reply)?;
         let mut handles = [const { None }; MAX_HANDLES];
         let mut free = &mut handles[..];
-        if let Some(Device::Network) = service.device {
+        if let Some(device) = service.device {
             // Senza driver il servizio lo capisce da sé e termina.
-            free[0] = base.devices.connect_network()?.map(|channel| channel.0);
+            let driver = base.devices.connect_service(device)?;
+            free[0] = driver.map(|channel| channel.0);
             free = &mut free[1..];
         }
         for (handle, (access, path)) in free.iter_mut().zip(&service.folders) {
