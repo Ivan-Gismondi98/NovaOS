@@ -532,6 +532,7 @@ dependencies = [
  "nova-audio-protocol",
  "nova-backup",
  "nova-boot-slots",
+ "nova-diagnostics",
  "nova-filesystem",
  "nova-install-medium",
  "nova-install-plan",

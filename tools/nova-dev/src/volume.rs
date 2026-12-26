@@ -1134,7 +1134,7 @@ fn check_secrets(volume: &Path) -> Result<(), Error> {
 }
 
 /// Un file atteso vuoto può anche non esistere.
-fn expect_file(volume: &Path, path: &str, expected: &[u8]) -> Result<(), Error> {
+pub(crate) fn expect_file(volume: &Path, path: &str, expected: &[u8]) -> Result<(), Error> {
     if read_file(volume, path)? != expected {
         return Err(format!("contenuto inatteso in {path}").into());
     }

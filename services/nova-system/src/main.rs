@@ -286,7 +286,14 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
         system.services.signals.send(signals::FAILED);
     } else if !*is_trial {
         // Per una versione in prova si attende l'esito, che ha un proprio suono.
-        system.services.signals.send(signals::STARTED);
+        // Come l'esito, un fallimento non ancora segnalato prende il posto del suono di avvio.
+        let has_failed = diagnostics::take_update_failure(&system.base);
+        let sound = if has_failed {
+            signals::UPDATE_FAILED
+        } else {
+            signals::STARTED
+        };
+        system.services.signals.send(sound);
     }
     diagnostics::save(&system.base, &mut system.services, resources.pages * PAGE);
     log!("Sistema avviato");

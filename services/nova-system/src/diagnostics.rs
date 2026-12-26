@@ -4,9 +4,10 @@ use alloc::string::{String, ToString};
 use core::arch::x86_64::__cpuid;
 
 use nova_audit_log::date::Date;
-use nova_diagnostics::{FILE, FOLDER, Report};
+use nova_diagnostics::{FILE, FOLDER, REPORTED_FAILURE, Report};
 use nova_program::files::{Access, Folder};
 
+use crate::slots::Slots;
 use crate::{Base, Problem, Services};
 
 const TRANSFER: usize = 16 << 10;
@@ -23,7 +24,7 @@ pub(crate) fn save(base: &Base, services: &mut Services, memory: u64) {
         services: core::mem::take(&mut services.report),
     };
     if let Err(problem) = write(base, &report) {
-        let _ = nova_rt::log_format(format_args!("Diagnostica non salvata: {problem:?}"));
+        log!("Diagnostica non salvata: {problem:?}");
     }
 }
 
@@ -33,6 +34,35 @@ fn write(base: &Base, report: &Report) -> Result<(), Problem> {
     let mut folder = Folder::new(channel, TRANSFER)?;
     folder.replace(FILE.as_bytes(), b"nuovo", content.as_bytes())?;
     Ok(())
+}
+
+/// Vero se una nuova versione del sistema è fallita e nessun avvio lo ha ancora segnalato. Da ora risulta
+/// segnalato. Se non si può ricordare la risposta è falso, altrimenti si ripeterebbe a ogni avvio.
+pub(crate) fn take_update_failure(base: &Base) -> bool {
+    let failure = base.slots.as_ref().and_then(Slots::failure);
+    failure.is_some_and(|failure| match remember(base, failure) {
+        Ok(is_new) => is_new,
+        Err(problem) => {
+            log!("Aggiornamento fallito non segnalato: {problem:?}");
+            false
+        }
+    })
+}
+
+/// Vero se `failure` non è quello già scritto.
+fn remember(base: &Base, failure: u64) -> Result<bool, Problem> {
+    let path = REPORTED_FAILURE.as_bytes();
+    let content = failure.to_string();
+    let mut folder = Folder::new(base.volumes.open(Access::ALL, FOLDER)?, TRANSFER)?;
+    let mut known = [0; 20];
+    // Un file più lungo di un numero è danneggiato, e si riscrive.
+    if let Ok(Some(length)) = folder.read_whole(path, &mut known)
+        && known[..length] == *content.as_bytes()
+    {
+        return Ok(false);
+    }
+    folder.replace(path, b"nuovo", content.as_bytes())?;
+    Ok(true)
 }
 
 /// Nome commerciale del processore.

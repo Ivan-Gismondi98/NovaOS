@@ -64,7 +64,8 @@ Su Linux: ogni passaggio tra versioni, la scrittura interrotta in ogni byte e og
 In QEMU, dal firmware in poi:
 
 - `versione-nuova`: la nuova versione supera la prova e diventa quella attiva;
-- `versione-errata`: alla nuova versione manca un servizio. Dopo due tentativi parte quella precedente;
+- `versione-errata`: alla nuova versione manca un servizio. Dopo due tentativi parte quella precedente, e un suono lo segnala;
+- `versione-fallita`: agli avvii successivi il fallimento non si segnala di nuovo;
 - `aggiornamento`: un amministratore installa un'immagine firmata, dopo che due alterate sono state rifiutate. Il computer si riavvia, prova la nuova versione e la conferma.
 
 Alla fine Linux controlla stato, volumi e registro.

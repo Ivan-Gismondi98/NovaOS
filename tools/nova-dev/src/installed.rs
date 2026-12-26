@@ -6,6 +6,7 @@ use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
 use nova_boot_slots::{COPIES, STATE_PARTITION, Sector, Slot, State, Status};
+use nova_diagnostics::REPORTED_FAILURE;
 use nova_install_plan::{EFI_SYSTEM, SYSTEM_BOOT};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 
@@ -68,7 +69,7 @@ pub(crate) fn create(
     }
     format(SYSTEMS[0][1], &system)?;
     match second {
-        Second::Works => {}
+        Second::Works | Second::Failed => {}
         Second::Broken => fs::remove_dir_all(system.join("servizi/identita"))?,
         Second::Downloaded => fs::write(&version_file, "1.1.0")?,
     }
@@ -84,6 +85,21 @@ pub(crate) fn create(
         let home = data.join("utenti/1000");
         fs::create_dir_all(&home)?;
         fs::write(home.join("sistema.nova"), image)?;
+    }
+    let systems = SYSTEMS.map(|[boot, volume]| (id(boot), id(volume)));
+    let mut state = State::new(systems, FIRST, id(DATA));
+    let refused = |_| "stato delle versioni non preparato";
+    if second != Second::Downloaded {
+        state.begin_update().map_err(refused)?;
+        state.finish_update(SECOND).map_err(refused)?;
+    }
+    if second == Second::Failed {
+        state.reject(Slot::B).map_err(refused)?;
+    }
+    let copies = COPIES.map(|_| state.next_copy());
+    if let Some(failure) = state.failure() {
+        let folder = data.join(nova_diagnostics::FOLDER);
+        fs::write(folder.join(REPORTED_FAILURE), failure.to_string())?;
     }
     format(DATA, &data)?;
 
@@ -137,15 +153,7 @@ pub(crate) fn create(
         copy(SYSTEMS[1][1], &file(directory, SYSTEMS[1][1]))?;
     }
 
-    let systems = SYSTEMS.map(|[boot, volume]| (id(boot), id(volume)));
-    let mut state = State::new(systems, FIRST, id(DATA));
-    if second != Second::Downloaded {
-        let refused = |_| "stato delle versioni non preparato";
-        state.begin_update().map_err(refused)?;
-        state.finish_update(SECOND).map_err(refused)?;
-    }
-    for _ in COPIES {
-        let (sector, data) = state.next_copy();
+    for (sector, data) in copies {
         disk.write_all_at(&data, range(STATE).start + sector * SECTOR as u64)?;
     }
     Ok(())
@@ -155,7 +163,7 @@ pub(crate) fn create(
 pub(crate) fn check(directory: &Path, second: Second) -> Result<(), Error> {
     let (expected, status) = match second {
         Second::Works | Second::Downloaded => (Slot::B, Status::Confirmed),
-        Second::Broken => (Slot::A, Status::Failed),
+        Second::Broken | Second::Failed => (Slot::A, Status::Failed),
     };
     let disk = File::open(disk::path(directory, 0))?;
     let state = State::read(|sector, data: &mut Sector| {
@@ -172,6 +180,14 @@ pub(crate) fn check(directory: &Path, second: Second) -> Result<(), Error> {
         let path = file(directory, index);
         fs::write(&path, content)?;
         volume::check_filesystem(&path)?;
+    }
+    if let Some(failure) = state.failure() {
+        let path = format!("/{}/{REPORTED_FAILURE}", nova_diagnostics::FOLDER);
+        volume::expect_file(
+            &file(directory, DATA),
+            &path,
+            failure.to_string().as_bytes(),
+        )?;
     }
     // I dati non dipendono dalla versione: il registro li comprende tutti.
     let mut expected = Vec::new();

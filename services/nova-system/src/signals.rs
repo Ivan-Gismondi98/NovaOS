@@ -15,6 +15,7 @@ use crate::audit::Link;
 
 pub(crate) const STARTED: &str = "alimentazione.avvio";
 pub(crate) const UPDATED: &str = "aggiornamenti.completato";
+pub(crate) const UPDATE_FAILED: &str = "aggiornamenti.fallito";
 pub(crate) const STOPPING: &str = "alimentazione.spegnimento";
 pub(crate) const LOGGED_IN: &str = "sessione.accesso";
 pub(crate) const LOGGED_OUT: &str = "sessione.uscita";

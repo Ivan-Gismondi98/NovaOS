@@ -50,6 +50,11 @@ impl Slots {
         self.state.is_trial(self.current)
     }
 
+    /// Vedere [`State::failure`].
+    pub(crate) fn failure(&self) -> Option<u64> {
+        self.state.failure()
+    }
+
     /// Da ora il computer avvia questa versione.
     pub(crate) fn confirm(&mut self, disk: &Disk) -> Result<(), Problem> {
         let mut state = self.state;
