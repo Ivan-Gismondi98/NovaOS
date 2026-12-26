@@ -243,6 +243,8 @@ impl Refusal {
 /// Configurazione della rete.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Status {
+    /// Il cavo è collegato. Dopo averlo scollegato gli indirizzi restano validi per un po'.
+    pub is_connected: bool,
     /// Indirizzo IPv4 e bit che indicano la rete locale, se assegnati.
     pub address: Option<(Ipv4Addr, u8)>,
     pub router: Option<Ipv4Addr>,
@@ -252,7 +254,7 @@ pub struct Status {
 }
 
 impl Status {
-    pub const LENGTH: usize = 53;
+    pub const LENGTH: usize = 54;
 
     #[must_use]
     pub fn encode(&self) -> [u8; Self::LENGTH] {
@@ -277,11 +279,16 @@ impl Status {
         {
             *target = address.unwrap_or(Ipv6Addr::UNSPECIFIED).octets();
         }
+        data[53] = self.is_connected.into();
         data
     }
 
     #[must_use]
     pub fn decode(data: &[u8]) -> Option<Self> {
+        let (&connected, data) = data.split_last()?;
+        if connected > 1 {
+            return None;
+        }
         let (data, others) = data.split_first_chunk::<21>()?;
         let (addresses, &[prefix]) = data.as_chunks::<4>() else {
             return None;
@@ -304,6 +311,7 @@ impl Status {
             address: address.map(|address| (address, prefix)),
             router,
             name_servers: [first, second, third],
+            is_connected: connected == 1,
             addresses_v6: others.map(|octets| {
                 let address = Ipv6Addr::from(octets);
                 (!address.is_unspecified()).then_some(address)
@@ -336,6 +344,7 @@ mod tests {
             assert_eq!(Request::decode(99, &data[..length]), None);
         }
         let full = Status {
+            is_connected: true,
             address: Some((Ipv4Addr::new(10, 0, 2, 15), 24)),
             router: Some(Ipv4Addr::new(10, 0, 2, 2)),
             name_servers: [Some(Ipv4Addr::new(10, 0, 2, 3)), None, None],

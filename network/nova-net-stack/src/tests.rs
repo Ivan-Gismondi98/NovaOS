@@ -629,6 +629,50 @@ fn ipv6_addresses_follow_the_routers() {
 }
 
 #[test]
+fn a_reconnected_cable_keeps_connections_only_on_the_same_network() {
+    let mut network = Network::new(1);
+    let first = network.connect(ECHO);
+    let second = network.connect(ECHO_V6);
+    let unplug = |network: &mut Network| {
+        network.cable.borrow_mut().disconnected = true;
+        network.run(Duration::from_secs(5));
+        network.cable.borrow_mut().disconnected = false;
+        network.computers[0].stack.restart(network.now);
+    };
+    let assigned = network.router.inner.acknowledged;
+    unplug(&mut network);
+    network.run_until("conferma", |network| {
+        network.router.inner.acknowledged > assigned
+    });
+    network.run(Duration::from_secs(30));
+    for connection in [&first, &second] {
+        network.echo(connection, 5000);
+    }
+    assert_eq!(network.computers[0].stack.addresses_v6().count(), 1);
+
+    // Un'altra rete, che assegna un altro indirizzo e non ha IPv6.
+    let new = Ipv4Addr::new(10, 0, 0, 77);
+    network.router.inner.forced = Some(new);
+    network.router.inner.has_v6 = false;
+    unplug(&mut network);
+    network.run(Duration::from_secs(21));
+    let stack = &network.computers[0].stack;
+    assert_eq!(stack.configuration().unwrap().address, new);
+    assert_eq!(stack.addresses_v6().count(), 0);
+    for connection in [&first, &second] {
+        assert_eq!(stack.state(connection), State::Closed);
+    }
+
+    // Una rete che non risponde. L'indirizzo vale ancora per poco.
+    network.computers[0].stack.restart(network.now);
+    network.cable.borrow_mut().disconnected = true;
+    network.run(Duration::from_secs(19));
+    assert!(network.computers[0].stack.configuration().is_some());
+    network.run(Duration::from_secs(2));
+    assert!(network.computers[0].stack.configuration().is_none());
+}
+
+#[test]
 fn a_computer_talks_to_itself() {
     // Non serve una rete, e nulla deve uscire.
     let mut network = Network::without_addresses(2);
@@ -976,7 +1020,7 @@ fn fix_checksums(packet: &mut [u8]) {
 fn sample_traffic() -> (Network, Vec<Vec<u8>>) {
     let mut network = Network::new(1);
     let mut spy = Plug::new(&network.cable);
-    network.computers[0].stack.restart();
+    network.computers[0].stack.restart(network.now);
     network
         .router
         .inner

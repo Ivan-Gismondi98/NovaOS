@@ -20,6 +20,8 @@ const ECHO_V6: SocketAddr = SocketAddr::new(IpAddr::V6(ROUTER_V6), 7);
 /// Porta del router che si collega a sua volta a chi glielo chiede, o gli invia un messaggio.
 const BRIDGE: SocketAddr = SocketAddr::new(IpAddr::V4(ROUTER), 9);
 const BRIDGE_V6: SocketAddr = SocketAddr::new(IpAddr::V6(ROUTER_V6), 9);
+/// Porta del router che scollega il cavo a chi glielo chiede, e indica quanti indirizzi ha assegnato.
+const CABLE: SocketAddr = SocketAddr::new(IpAddr::V4(ROUTER), 10);
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// Byte scambiati da due thread: più di quanti ne contengano le file.
 const LENGTH: usize = 200_000;
@@ -45,6 +47,7 @@ pub(crate) fn check() {
     refusals();
     ipv6();
     own_computer();
+    cable();
     names();
     messages();
     let error = UdpSocket::bind("0.0.0.0:8080").unwrap_err();
@@ -428,6 +431,35 @@ fn own_computer() {
         assert_eq!(&data[..6], b"vicino");
         let error = target.send_to(b"lontano", ECHO).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::AddrNotAvailable);
+    }
+}
+
+/// Una connessione sopravvive al cavo scollegato per poco, e il computer chiede di nuovo l'indirizzo.
+fn cable() {
+    let mut stream = connect();
+    let mut stream_v6 = connect_to(ECHO_V6);
+    let socket = bind();
+    socket.connect(CABLE).unwrap();
+    let mut before = [0];
+    socket.send(b"scollega").unwrap();
+    socket.recv(&mut before).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    let start = Instant::now();
+    let mut count = before;
+    while count == before {
+        assert!(start.elapsed() < TIMEOUT, "indirizzo mai richiesto");
+        thread::sleep(Duration::from_millis(20));
+        // Con il cavo scollegato i messaggi si perdono.
+        socket.send(&[]).unwrap();
+        let _ = socket.recv(&mut count);
+    }
+    for stream in [&mut stream, &mut stream_v6] {
+        stream.write_all(b"ancora qui").unwrap();
+        let mut data = [0; 10];
+        stream.read_exact(&mut data).unwrap();
+        assert_eq!(&data, b"ancora qui");
     }
 }
 

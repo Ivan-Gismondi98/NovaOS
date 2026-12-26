@@ -145,6 +145,17 @@ impl Transport {
         })
     }
 
+    /// Collega a un interrupt le modifiche ai registri propri del dispositivo, dopo [`Self::start`].
+    pub fn connect_changes(&self, interrupt: u16) -> Result<(), Error> {
+        self.common
+            .write(register::CONFIGURATION_INTERRUPT, interrupt);
+        if self.common.read::<u16>(register::CONFIGURATION_INTERRUPT) == interrupt {
+            Ok(())
+        } else {
+            Err(Error::Queue)
+        }
+    }
+
     /// Dopo aver attivato le code, avvia il dispositivo.
     pub fn finish(&self) {
         self.add_status(status::READY);

@@ -106,6 +106,20 @@ impl Slaac {
         }
     }
 
+    /// Look for routers again. What they do not confirm before `deadline` expires.
+    pub(super) fn restart(&mut self, deadline: Instant) {
+        for info in self.prefix.values_mut() {
+            info.valid_until = info.valid_until.min(deadline);
+            info.preferred_until = info.preferred_until.min(deadline);
+        }
+        for route in self.routes.iter_mut() {
+            route.valid_until = route.valid_until.min(deadline);
+        }
+        self.phase = Phase::Start;
+        self.retry_rs_at = Instant::from_millis(0);
+        self.num_solicitations = MAX_RTR_SOLICITATIONS;
+    }
+
     /// Get whether router advertisement information is updated.
     ///
     /// This flags whether new prefixes or routes have been received, or current prefixes and

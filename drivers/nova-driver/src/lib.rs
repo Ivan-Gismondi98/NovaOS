@@ -106,6 +106,10 @@ pub trait Driver: Sized {
         iter::empty()
     }
 
+    /// È stato segnalato l'oggetto di [`Self::events`] in quella posizione. Gli altri possono esserlo già, e
+    /// allora la prossima attesa finisce subito.
+    fn signaled(&mut self, _event: usize) {}
+
     /// Dopo ogni attesa, qualunque ne sia il motivo, esegue il lavoro indipendente dalle richieste.
     /// Non deve durare a lungo, perché le richieste attendono.
     fn update(&mut self) -> Result<(), Error> {
@@ -145,11 +149,19 @@ fn serve<D: Driver>(manager: &Channel) -> Result<(), Error> {
         let mut handles = [&manager.0; MAX_WAIT];
         let mut count = 1;
         let clients_handles = clients.iter().flatten().map(|client| &client.0);
-        for handle in clients_handles.chain(driver.events().take(MAX_EVENTS)) {
+        for handle in clients_handles {
             handles[count] = handle;
             count += 1;
         }
-        wait(&handles[..count], None)?;
+        let events = count;
+        for handle in driver.events().take(MAX_EVENTS) {
+            handles[count] = handle;
+            count += 1;
+        }
+        let ready = wait(&handles[..count], None)?;
+        if let Some(event) = ready.checked_sub(events) {
+            driver.signaled(event);
+        }
         driver.update()?;
 
         match manager.receive(&mut buffer, NOW) {

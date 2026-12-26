@@ -15,6 +15,8 @@ La porta è di un solo client alla volta; gli altri ricevono `BUSY`. Se lo stess
 
 Dopo l'apertura i pacchetti passano solo dalla porta, senza messaggi. Ogni pacchetto va da 14 a 1514 byte: destinatario, mittente, tipo e fino a 1500 byte di dati. Un evento avvisa il client che ci sono pacchetti o nuovo spazio, l'altro avvisa il driver; più segnali possono unirsi in uno.
 
+La stessa memoria indica se il cavo è collegato e quante volte lo stato è cambiato. A ogni modifica il driver avvisa il client.
+
 **Un pacchetto può andare perso**, come in ogni rete: succede se il client non legge abbastanza in fretta. In uscita invece il client si accorge che la fila è piena e può attendere.
 
 ## Sicurezza
@@ -35,10 +37,11 @@ In QEMU, scenario `rete`, con una rete simulata che non raggiunge quella del com
 - porta occupata, sostituita e lasciata a un altro client;
 - richieste errate, contatori e lunghezze impossibili.
 
+Nello scenario `permessi` QEMU scollega e ricollega il cavo.
+
 Fallisce se il driver non controlla le lunghezze o concede la porta a due client.
 
 ## Limiti attuali
 
-- Il cambio di stato del cavo non viene segnalato: si legge solo con una nuova descrizione, e la prova copre solo il cavo collegato.
 - Nessuna funzione della scheda per alleggerire il processore, e una copia per ogni pacchetto in ciascuna direzione.
 - Nessun pacchetto oltre 1514 byte e nessuna VLAN.

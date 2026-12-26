@@ -626,6 +626,15 @@ impl InterfaceInner {
 }
 
 impl Interface {
+    /// The link may now lead to another network: forget the neighbors and look for routers again.
+    /// The addresses that no router confirms before `deadline` expire.
+    #[cfg(feature = "proto-ipv6-slaac")]
+    pub fn restart_link(&mut self, deadline: Instant) {
+        #[cfg(any(feature = "medium-ethernet", feature = "medium-ieee802154"))]
+        self.inner.neighbor_cache.flush();
+        self.inner.slaac.restart(deadline);
+    }
+
     /// Synchronize the slaac address and router state with the interface state.
     #[cfg(feature = "proto-ipv6-slaac")]
     pub(super) fn sync_slaac_state(&mut self, timestamp: Instant) {

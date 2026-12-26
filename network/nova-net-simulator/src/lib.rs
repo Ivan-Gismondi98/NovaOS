@@ -34,6 +34,9 @@ pub const ECHO: u16 = 7;
 /// vi apre una connessione e trasferisce i dati tra le due, in entrambe le direzioni. Con UDP rimanda il
 /// resto del messaggio a quella porta.
 pub const BRIDGE: u16 = 9;
+/// Porta UDP a cui chiedere, con un messaggio non vuoto, di scollegare e ricollegare il cavo. Risponde sempre
+/// con [`Router::acknowledged`], su un byte.
+pub const CABLE: u16 = 10;
 /// Indirizzo IPv6 del router. I primi 64 bit sono quelli della rete.
 pub const ROUTER_V6: Ipv6Addr = Ipv6Addr::new(0x2001, 0xdb8, 0, 1, 0, 0, 0, 1);
 /// Indirizzo con cui il router si presenta ai computer sullo stesso cavo.
@@ -101,6 +104,7 @@ pub struct Router {
     names: SocketHandle,
     message_echo: SocketHandle,
     message_bridge: SocketHandle,
+    message_cable: SocketHandle,
     echoes: Vec<SocketHandle>,
     bridge: Bridge,
     /// Indirizzo e router da assegnare, per prove con valori errati.
@@ -113,6 +117,8 @@ pub struct Router {
     pub prefix_length: u8,
     /// Indirizzi assegnati o rinnovati finora.
     pub acknowledged: usize,
+    /// Qualcuno ha chiesto di scollegare il cavo. Lo fa chi usa il router, che poi azzera la richiesta.
+    pub is_unplug_requested: bool,
 }
 
 fn instant(now: Duration) -> Instant {
@@ -149,6 +155,7 @@ impl Router {
         let names = message_port(53);
         let message_echo = message_port(ECHO);
         let message_bridge = message_port(BRIDGE);
+        let message_cable = message_port(CABLE);
         let buffer = || tcp::SocketBuffer::new(vec![0; 8192]);
         let echoes = (0..ECHOES)
             .map(|_| sockets.add(tcp::Socket::new(buffer(), buffer())))
@@ -163,6 +170,7 @@ impl Router {
             names,
             message_echo,
             message_bridge,
+            message_cable,
             echoes,
             bridge,
             forced: None,
@@ -171,6 +179,7 @@ impl Router {
             is_searched: false,
             prefix_length: 64,
             acknowledged: 0,
+            is_unplug_requested: false,
         }
     }
 
@@ -268,6 +277,12 @@ impl Router {
         while let Ok((data, sender)) = socket.recv() {
             let data = data.to_vec();
             socket.send_slice(&data, sender.endpoint).unwrap();
+        }
+        let socket = self.sockets.get_mut::<udp::Socket<'_>>(self.message_cable);
+        while let Ok((data, sender)) = socket.recv() {
+            self.is_unplug_requested |= !data.is_empty();
+            let answer = [self.acknowledged as u8];
+            socket.send_slice(&answer, sender.endpoint).unwrap();
         }
         for handle in &self.echoes {
             let socket = self.sockets.get_mut::<tcp::Socket<'_>>(*handle);
