@@ -8,14 +8,14 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 
 ## Stato attuale
 
-**Il progetto è nella Fase 0: fondazioni e ambiente di sviluppo.** Esiste una specifica, non ancora un sistema operativo.
+**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, e la Fase 1, primo avvio UEFI in QEMU. La Fase 2, protocollo di avvio e HAL, è da pianificare.** Non esiste ancora un sistema operativo.
 
 | Area | Stato |
 |---|---|
 | Specifica (REV14) | Redatta; diverse decisioni sono ancora aperte |
 | Ambiente di sviluppo | Guida Windows/WSL2, script e toolchain fissata |
 | Controlli automatici | CI con formattazione, clippy e test |
-| QEMU | Si avvia solo il firmware OVMF, non ancora un componente NOVA |
+| QEMU | Il firmware OVMF avvia un programma UEFI di prova, che scrive un messaggio e spegne la VM |
 | Grafica | Logo, token, icone e mockup statici approvati; nessun codice |
 | Kernel, driver, desktop, applicazioni | Non iniziati |
 
@@ -56,7 +56,7 @@ Per iniziare, seguire la [guida per Windows e WSL2](docs/development/ambiente-wi
 
 ```sh
 cargo nova check   # formattazione, clippy e test
-cargo nova vm      # verifica che QEMU avvii il firmware UEFI
+cargo nova run     # avvia in QEMU il programma UEFI di prova
 ```
 
 ## Documenti

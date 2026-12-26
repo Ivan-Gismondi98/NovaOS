@@ -37,6 +37,8 @@ Ultimo allineamento: REV14, 26 dicembre 2026. "DO" indica il Documento operativo
 | Sviluppo | Prima in QEMU, a fasi incrementali con test | Cap. 25 |
 | Toolchain | Rust 1.100.1, fissata in `rust-toolchain.toml` (era A-04) | PR 1, 26 dicembre 2026 |
 | Direzione grafica | Logo, tre temi, Noto Sans e tappe G1-G3; voci da G-01 a G-06 in [Stato e piano](../design/NOVA_UI_IMPLEMENTATION_STATUS.md) | REV14 |
+| Roadmap | Fasi 0-19 del DO, cap. 6 (era A-02) | [0001](0001-roadmap-a-fasi.md) |
+| Accesso a UEFI | Libreria `uefi`, versione bloccata, solo per il programma della Fase 1 | [0002](0002-libreria-uefi.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
 ## Proposte
@@ -49,12 +51,11 @@ Ultimo allineamento: REV14, 26 dicembre 2026. "DO" indica il Documento operativo
 | Stack TCP/IP | `smoltcp` tra le librerie da valutare | Cap. 13.10 |
 | Struttura del repository | Indicativa, da adattare con ADR | Cap. 24; DO, cap. 4 |
 
-## Decisioni aperte che riguardano la Fase 0
+## Decisioni aperte nate nella Fase 0
 
 | ID | Questione | Situazione | Quando serve |
 |---|---|---|---|
 | A-01 | Licenza del codice e della documentazione | La REV11 rinvia la scelta a un'analisi tecnica e legale | Prima di accettare contributi esterni o distribuire |
-| A-02 | Rapporto tra Milestone 0-14 e Fasi 0-19 | Le due roadmap non coincidono: la Milestone 1 avvia un kernel minimo, la Fase 1 un'applicazione UEFI. Proposta: seguire le Fasi, più recenti, integrando nella Fase 0 le attività documentali della Milestone 0 | Prima della Fase 1 |
 | A-03 | Condivisione di `.vscode/` | `.gitignore` esclude la cartella, mentre la Fase 0 chiede di configurare VS Code. La guida descrive la configurazione; resta da decidere se condividere anche alcuni file | Quando servirà una configurazione comune |
 | A-05 | Canale per segnalare vulnerabilità | Richiesto dalla REV11, non ancora definito | Prima di una distribuzione pubblica |
 
@@ -95,4 +96,9 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 3. Attendere l'approvazione esplicita del responsabile del progetto.
 4. Aggiornare stato e registro. Una decisione superata resta nel repository, con il rimando a quella che la sostituisce.
 
-Nessun ADR è stato ancora registrato.
+## Decisioni registrate
+
+| Numero | Decisione | Stato |
+|---|---|---|
+| [0001](0001-roadmap-a-fasi.md) | Roadmap a Fasi | Approvata |
+| [0002](0002-libreria-uefi.md) | Libreria `uefi` per il programma della Fase 1 | Approvata |

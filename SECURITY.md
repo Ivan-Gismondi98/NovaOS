@@ -1,6 +1,6 @@
 # Sicurezza
 
-NOVA OS è nella Fase 0: non esistono versioni pubblicate né software da supportare con aggiornamenti di sicurezza. Questo documento riguarda il lavoro nel repository.
+NOVA OS è nelle prime fasi di sviluppo: non esistono versioni pubblicate né software da supportare con aggiornamenti di sicurezza. Questo documento riguarda il lavoro nel repository.
 
 ## Segnalare una vulnerabilità
 

@@ -1,5 +1,5 @@
 //! Prove dell'eseguibile completo. QEMU è sostituito da `fake-qemu.sh`: il firmware reale si
-//! verifica a mano con `cargo nova vm`.
+//! verifica con `cargo nova run`.
 
 #![allow(
     clippy::unwrap_used,
@@ -27,9 +27,26 @@ mod vm {
 
     use super::nova_dev;
 
-    /// Esegue `vm` con il finto QEMU e controlla che non restino file temporanei.
+    const COMPLETE_LOG: &str = concat!(
+        "NOVA OS ",
+        env!("CARGO_PKG_VERSION"),
+        "\nNOVA OS: prova di avvio completata\n"
+    );
+
+    /// Esegue `vm` con il finto QEMU.
     fn run(behavior: &str) -> Output {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(behavior);
+        nova_with_fake_qemu("vm", behavior)
+    }
+
+    /// Esegue `run` con il finto QEMU e un'immagine accanto alla quale c'è un log precedente
+    /// riuscito.
+    fn boot(behavior: &str) -> Output {
+        nova_with_fake_qemu("run", behavior)
+    }
+
+    /// Controlla anche che non restino file temporanei.
+    fn nova_with_fake_qemu(command: &str, behavior: &str) -> Output {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{command}-{behavior}"));
         if dir.exists() {
             fs::remove_dir_all(&dir).unwrap();
         }
@@ -39,8 +56,16 @@ mod vm {
         fs::write(&code, "originale").unwrap();
         fs::write(&vars, "originale").unwrap();
 
-        let output = nova_dev()
-            .args(["vm", "--timeout", "2", "--ovmf-code"])
+        let mut nova = nova_dev();
+        nova.arg(command);
+        if command == "run" {
+            let image = dir.join("nova.img");
+            fs::write(&image, "immagine").unwrap();
+            fs::write(image.with_extension("log"), COMPLETE_LOG).unwrap();
+            nova.arg("--image").arg(image);
+        }
+        let output = nova
+            .args(["--timeout", "2", "--ovmf-code"])
             .arg(&code)
             .arg("--ovmf-vars")
             .arg(&vars)
@@ -49,6 +74,7 @@ mod vm {
                 concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-qemu.sh"),
             )
             .env("FAKE_QEMU", behavior)
+            .env("FAKE_VERSION", env!("CARGO_PKG_VERSION"))
             .env("TMPDIR", &temp)
             .output()
             .unwrap();
@@ -79,5 +105,36 @@ mod vm {
         assert_eq!(output.status.code(), Some(1));
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains("terminato prima"), "{stderr}");
+    }
+
+    #[test]
+    fn run_succeeds_when_the_program_completes() {
+        let output = boot("nova");
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    #[test]
+    fn run_fails_without_the_complete_output_and_ignores_the_old_log() {
+        for (behavior, message) in [
+            ("nova-muto", "senza il messaggio"),
+            ("nova-incompleto", "non si è concluso"),
+            ("nova-errore", "con un errore"),
+        ] {
+            let output = boot(behavior);
+            assert_eq!(output.status.code(), Some(1), "{behavior}");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(stderr.contains(message), "{behavior}: {stderr}");
+        }
+    }
+
+    #[test]
+    fn run_fails_when_the_machine_stays_on() {
+        let output = boot("attesa");
+        assert_eq!(output.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("non si è spenta entro 2 secondi"),
+            "{stderr}"
+        );
     }
 }

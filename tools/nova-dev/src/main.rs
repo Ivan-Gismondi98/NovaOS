@@ -4,6 +4,7 @@
 
 mod cargo;
 mod cli;
+mod image;
 mod vm;
 
 use std::process::ExitCode;
@@ -30,6 +31,10 @@ fn main() -> ExitCode {
         Command::Check => cargo::run_all(cargo::CHECK),
         Command::Build => cargo::run_all(cargo::BUILD),
         Command::Test => cargo::run_all(cargo::TEST),
+        Command::Image => {
+            image::create().map(|path| println!("Immagine creata: {}", path.display()))
+        }
+        Command::Run(options) => run(&options),
         Command::Vm(options) => vm::run(&options),
     };
 
@@ -40,4 +45,13 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Prova completa: crea l'immagine, se non è indicata, e la avvia.
+fn run(options: &cli::RunOptions) -> Result<(), Error> {
+    let image = match &options.image {
+        Some(image) => image.clone(),
+        None => image::create()?,
+    };
+    vm::boot(&options.vm, &image)
 }

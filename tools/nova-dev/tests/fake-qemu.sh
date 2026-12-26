@@ -9,6 +9,12 @@ done
 case "$FAKE_QEMU" in
     avvio) echo 'BdsDxe: starting Boot0001' > "$log" ;;
     attesa) echo 'altro testo' > "$log" ;;
+    nova|nova-incompleto|nova-errore|nova-muto)
+        [ "$FAKE_QEMU" = nova-muto ] || echo "NOVA OS $FAKE_VERSION" > "$log"
+        [ "$FAKE_QEMU" = nova-incompleto ] || echo 'NOVA OS: prova di avvio completata' >> "$log"
+        [ "$FAKE_QEMU" = nova-errore ] && exit 1
+        exit 0
+        ;;
     *) exit 3 ;;
 esac
 exec sleep 30

@@ -1,10 +1,8 @@
-//! Avvio di QEMU con il firmware OVMF.
-//!
-//! Non esiste ancora un'immagine avviabile di NOVA OS: la verifica riguarda solo il firmware.
+//! Avvio di QEMU con il firmware OVMF, da solo o con un'immagine di NOVA OS.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{env, fs, io, process, thread};
 
@@ -17,10 +15,87 @@ const UBUNTU_OVMF_CODE: &str = "/usr/share/OVMF/OVMF_CODE_4M.fd";
 const UBUNTU_OVMF_VARS: &str = "/usr/share/OVMF/OVMF_VARS_4M.fd";
 /// OVMF lo scrive sulla seriale quando passa il controllo alla prima voce di avvio.
 const FIRMWARE_READY: &[u8] = b"BdsDxe: starting";
+/// Prima e ultima riga di boot/nova-uefi-app, che ha la stessa versione del workspace.
+const APP_STARTED: &str = concat!("NOVA OS ", env!("CARGO_PKG_VERSION"));
+const APP_FINISHED: &str = "NOVA OS: prova di avvio completata";
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const LOG_TAIL_LINES: usize = 20;
 
+/// Verifica che il firmware parta, senza immagine.
 pub(crate) fn run(options: &VmOptions) -> Result<(), Error> {
+    let work_dir = WorkDir::create()?;
+    let log = work_dir.0.join("serial.log");
+    let started = Instant::now();
+    let qemu = start(options, &work_dir, &log, None)?;
+    wait_for_firmware(qemu, &log, options.timeout)?;
+    println!(
+        "Firmware UEFI avviato in QEMU dopo {:.1} s. Nessuna immagine di NOVA OS è stata avviata.",
+        started.elapsed().as_secs_f32()
+    );
+    Ok(())
+}
+
+/// Avvia l'immagine, attende che la macchina si spenga e controlla i messaggi del programma.
+/// Il log della seriale resta accanto all'immagine, con estensione `.log`.
+pub(crate) fn boot(options: &VmOptions, image: &Path) -> Result<(), Error> {
+    if !image.is_file() {
+        return Err(format!("immagine non trovata: {}", image.display()).into());
+    }
+    let log = image.with_extension("log");
+    if log == image {
+        return Err("l'immagine non può avere estensione .log: è riservata alla seriale".into());
+    }
+    // Un log precedente non deve poter far riuscire la prova.
+    match fs::remove_file(&log) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+        _ => {}
+    }
+
+    let work_dir = WorkDir::create()?;
+    let started = Instant::now();
+    let qemu = start(options, &work_dir, &log, Some(image))?;
+    let status = wait_for_shutdown(qemu, &log, options.timeout)?;
+    let output = read_log(&log)?;
+    if !status.success() {
+        return Err(format!(
+            "QEMU è terminato con un errore ({status}){}",
+            log_tail(&output)
+        )
+        .into());
+    }
+    check_messages(&output)?;
+    println!(
+        "{APP_STARTED}: programma UEFI avviato e concluso in QEMU in {:.1} s. Log: {}",
+        started.elapsed().as_secs_f32(),
+        log.display()
+    );
+    Ok(())
+}
+
+fn check_messages(output: &[u8]) -> Result<(), Error> {
+    let text = String::from_utf8_lossy(output);
+    let start = text.find(APP_STARTED).ok_or_else(|| {
+        format!(
+            "la macchina si è spenta senza il messaggio \"{APP_STARTED}\"{}",
+            log_tail(output)
+        )
+    })?;
+    if !text[start..].contains(APP_FINISHED) {
+        return Err(format!(
+            "il programma UEFI è partito ma non si è concluso{}",
+            log_tail(output)
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn start(
+    options: &VmOptions,
+    work_dir: &WorkDir,
+    log: &Path,
+    image: Option<&Path>,
+) -> Result<Qemu, Error> {
     let firmware = Firmware::locate(
         options
             .ovmf_code
@@ -33,16 +108,14 @@ pub(crate) fn run(options: &VmOptions) -> Result<(), Error> {
     )?;
     let qemu = env::var_os("NOVA_QEMU").unwrap_or_else(|| DEFAULT_QEMU.into());
 
-    let work_dir = WorkDir::create()?;
     // Il firmware scrive nelle proprie variabili: si lavora su una copia, mai sull'originale.
     let vars = work_dir.0.join("vars.fd");
     let source = fs::read(&firmware.vars)
         .map_err(|error| format!("impossibile leggere {}: {error}", firmware.vars.display()))?;
     fs::write(&vars, source)?;
-    let log = work_dir.0.join("serial.log");
 
     let child = Command::new(&qemu)
-        .args(qemu_args(&firmware.code, &vars, &log)?)
+        .args(qemu_args(&firmware.code, &vars, log, image)?)
         .stdin(Stdio::null())
         .spawn()
         .map_err(|error| {
@@ -52,13 +125,7 @@ pub(crate) fn run(options: &VmOptions) -> Result<(), Error> {
             )
         })?;
 
-    let started = Instant::now();
-    wait_for_firmware(Qemu(child), &log, options.timeout)?;
-    println!(
-        "Firmware UEFI avviato in QEMU dopo {:.1} s. Nessuna immagine di NOVA OS è stata avviata.",
-        started.elapsed().as_secs_f32()
-    );
-    Ok(())
+    Ok(Qemu(child))
 }
 
 fn env_path(name: &str) -> Option<PathBuf> {
@@ -96,7 +163,12 @@ impl Firmware {
     }
 }
 
-fn qemu_args(code: &Path, vars: &Path, log: &Path) -> Result<Vec<OsString>, Error> {
+fn qemu_args(
+    code: &Path,
+    vars: &Path,
+    log: &Path,
+    image: Option<&Path>,
+) -> Result<Vec<OsString>, Error> {
     let mut args: Vec<OsString> = [
         "-machine",
         "q35,accel=tcg",
@@ -124,6 +196,19 @@ fn qemu_args(code: &Path, vars: &Path, log: &Path) -> Result<Vec<OsString>, Erro
     args.push(format!("file,id=serial0,path={}", option_value(log)?).into());
     args.push("-serial".into());
     args.push("chardev:serial0".into());
+    if let Some(image) = image {
+        // Sola lettura: la prova non deve modificare l'immagine.
+        args.push("-drive".into());
+        args.push(
+            format!(
+                "if=none,id=esp,format=raw,readonly=on,file={}",
+                option_value(image)?
+            )
+            .into(),
+        );
+        args.push("-device".into());
+        args.push("virtio-blk-pci,drive=esp".into());
+    }
     Ok(args)
 }
 
@@ -166,6 +251,24 @@ fn wait_for_firmware(mut qemu: Qemu, log: &Path, timeout: Duration) -> Result<()
     }
 }
 
+fn wait_for_shutdown(mut qemu: Qemu, log: &Path, timeout: Duration) -> Result<ExitStatus, Error> {
+    let started = Instant::now();
+    loop {
+        if let Some(status) = qemu.0.try_wait()? {
+            return Ok(status);
+        }
+        if started.elapsed() >= timeout {
+            return Err(format!(
+                "la macchina non si è spenta entro {} secondi{}",
+                timeout.as_secs(),
+                log_tail(&read_log(log)?)
+            )
+            .into());
+        }
+        thread::sleep(POLL_INTERVAL);
+    }
+}
+
 fn read_log(log: &Path) -> io::Result<Vec<u8>> {
     match fs::read(log) {
         // QEMU crea il file dopo l'avvio.
@@ -175,7 +278,11 @@ fn read_log(log: &Path) -> io::Result<Vec<u8>> {
 }
 
 fn log_tail(output: &[u8]) -> String {
-    let text = String::from_utf8_lossy(output);
+    // Il firmware scrive sequenze che cancellano lo schermo: si tolgono i caratteri di controllo.
+    let text: String = String::from_utf8_lossy(output)
+        .chars()
+        .filter(|character| *character == '\n' || !character.is_control())
+        .collect();
     let lines: Vec<&str> = text.lines().collect();
     if lines.is_empty() {
         return ". La seriale è vuota".into();
@@ -240,10 +347,42 @@ mod tests {
 
     #[test]
     fn qemu_gets_read_only_code_and_no_default_devices() {
-        let args = qemu_args(Path::new("a,b.fd"), Path::new("vars.fd"), Path::new("log")).unwrap();
+        let args = qemu_args(
+            Path::new("a,b.fd"),
+            Path::new("vars.fd"),
+            Path::new("log"),
+            None,
+        )
+        .unwrap();
         assert!(args.contains(&"-nodefaults".into()));
         assert!(args.contains(&"if=pflash,format=raw,unit=0,readonly=on,file=a,,b.fd".into()));
         assert!(args.contains(&"if=pflash,format=raw,unit=1,file=vars.fd".into()));
+        assert!(!args.contains(&"-device".into()));
+    }
+
+    #[test]
+    fn image_is_attached_read_only() {
+        let path = Path::new("x");
+        let args = qemu_args(path, path, path, Some(Path::new("nova.img"))).unwrap();
+        assert!(
+            args.contains(&"if=none,id=esp,format=raw,readonly=on,file=nova.img".into()),
+            "{args:?}"
+        );
+    }
+
+    #[test]
+    fn both_messages_are_required_in_order() {
+        let complete = format!("BdsDxe\r\n{APP_STARTED}\r\n{APP_FINISHED}\r\n");
+        assert!(check_messages(complete.as_bytes()).is_ok());
+        let reversed = format!("{APP_FINISHED}\r\n{APP_STARTED}\r\n");
+        for output in ["", APP_STARTED, APP_FINISHED, &reversed] {
+            assert!(check_messages(output.as_bytes()).is_err(), "{output}");
+        }
+    }
+
+    #[test]
+    fn log_tail_removes_terminal_sequences() {
+        assert!(!log_tail(b"\x1b[2Jriga\r\n").contains(['\x1b', '\r']));
     }
 
     #[test]

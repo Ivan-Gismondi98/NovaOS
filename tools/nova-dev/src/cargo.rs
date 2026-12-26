@@ -7,14 +7,42 @@ use crate::Error;
 
 type CargoArgs = &'static [&'static str];
 
-const TEST_ARGS: CargoArgs = &["test", "--workspace", "--locked"];
+// Il programma UEFI non gira su Linux: si controlla e si compila a parte, per il suo target.
+const TEST_ARGS: CargoArgs = &[
+    "test",
+    "--workspace",
+    "--exclude",
+    "nova-uefi-app",
+    "--locked",
+];
+pub(crate) const BUILD_UEFI: CargoArgs = &[
+    "build",
+    "--package",
+    "nova-uefi-app",
+    "--target",
+    "x86_64-unknown-uefi",
+    "--locked",
+];
 
 pub(crate) const CHECK: &[CargoArgs] = &[
     &["fmt", "--all", "--check"],
     &[
         "clippy",
         "--workspace",
+        "--exclude",
+        "nova-uefi-app",
         "--all-targets",
+        "--locked",
+        "--",
+        "-D",
+        "warnings",
+    ],
+    &[
+        "clippy",
+        "--package",
+        "nova-uefi-app",
+        "--target",
+        "x86_64-unknown-uefi",
         "--locked",
         "--",
         "-D",
@@ -22,18 +50,29 @@ pub(crate) const CHECK: &[CargoArgs] = &[
     ],
     TEST_ARGS,
 ];
-pub(crate) const BUILD: &[CargoArgs] = &[&["build", "--workspace", "--locked"]];
+pub(crate) const BUILD: &[CargoArgs] = &[
+    &[
+        "build",
+        "--workspace",
+        "--exclude",
+        "nova-uefi-app",
+        "--locked",
+    ],
+    BUILD_UEFI,
+];
 pub(crate) const TEST: &[CargoArgs] = &[TEST_ARGS];
+
+/// Cargo imposta CARGO quando avvia lo strumento: così si usa la stessa toolchain.
+pub(crate) fn command() -> Command {
+    Command::new(std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo")))
+}
 
 /// Esegue i comandi in ordine e si ferma al primo che fallisce.
 pub(crate) fn run_all(commands: &[CargoArgs]) -> Result<(), Error> {
-    // Cargo imposta CARGO quando avvia lo strumento: così si usa la stessa toolchain.
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
-
     for args in commands {
         let line = args.join(" ");
         eprintln!("> cargo {line}");
-        let status = Command::new(&cargo)
+        let status = command()
             .args(*args)
             .status()
             .map_err(|error| format!("impossibile avviare cargo: {error}"))?;
@@ -54,6 +93,8 @@ mod tests {
         let ci: Vec<&str> = workflow
             .lines()
             .filter_map(|line| line.trim().strip_prefix("run: cargo "))
+            // `cargo nova run` è la prova di avvio, che ha un lavoro a parte.
+            .filter(|command| !command.starts_with("nova "))
             .collect();
         let local: Vec<String> = CHECK.iter().map(|args| args.join(" ")).collect();
         assert_eq!(ci, local);

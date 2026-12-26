@@ -25,7 +25,7 @@ Rimozione: `sudo apt-get remove <pacchetto>`.
 | `xorriso` | immagini ISO | `1:1.5.6-1.1ubuntu3` | 1.5.6 | GPL-3.0-or-later |
 | `mtools` | immagini FAT | `4.0.43-1build1` | 4.0.43 | GPL-3.0-or-later |
 
-NASM, xorriso e mtools serviranno a generare immagini avviabili dalla Fase 1.
+mtools crea l'immagine FAT di `cargo nova image`. NASM e xorriso non sono ancora usati dal progetto.
 
 Le versioni dei pacchetti non sono bloccate: Ubuntu conserva di norma solo
 l'ultimo aggiornamento, e fissarle escluderebbe le correzioni di sicurezza.
@@ -39,6 +39,7 @@ l'ultimo aggiornamento, e fissarle escluderebbe le correzioni di sicurezza.
 | Rust, Cargo, rustfmt, clippy | quella in `rust-toolchain.toml` | `static.rust-lang.org`, tramite rustup | `rustup toolchain install` | Rust e Cargo 1.100.1 | MIT o Apache-2.0 |
 
 Verifica: `scripts/check-prereqs.sh`. Rimozione: `rustup self uninstall`.
+Dalla Fase 1 `rust-toolchain.toml` include il target `x86_64-unknown-uefi`, scaricato dalla stessa fonte.
 `rustup` aggiunge la cartella di Cargo al `PATH` nei file di avvio della shell.
 
 ## Windows

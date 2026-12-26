@@ -8,10 +8,26 @@ Non ancora scelta: vedere A-01 nel [registro delle decisioni](../docs/decisions/
 
 ## Componenti di terze parti inclusi o collegati
 
-Nessuno: `nova-dev`, l'unico crate presente, usa solo la libreria standard di Rust.
+`nova-dev` usa solo la libreria standard di Rust. Le dipendenze seguenti servono a `boot/nova-uefi-app`; le versioni esatte e le impronte sono in `Cargo.lock`. La fonte è crates.io e nessun componente è stato modificato.
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
 |---|---|---|---|---|---|---|
+| `uefi` | 0.42.0 | MIT OR Apache-2.0 | https://github.com/rust-osdev/uefi-rs | Accesso ai servizi UEFI | Nessuna | 26 dicembre 2026 |
+| `uefi-raw` | 0.18.0 | MIT OR Apache-2.0 | https://github.com/rust-osdev/uefi-rs | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |
+| `ucs2` | 0.3.3 | **MPL-2.0** | https://github.com/rust-osdev/ucs2-rs | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |
+| `bit_field` | 0.10.4 | MIT OR Apache-2.0 | https://github.com/phil-opp/rust-bit-field | Collegato tramite `ucs2` | Nessuna | 26 dicembre 2026 |
+| `bitflags` | 2.13.2 | MIT OR Apache-2.0 | https://github.com/bitflags/bitflags | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |
+| `log` | 0.4.35 | MIT OR Apache-2.0 | https://github.com/rust-lang/log | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |
+| `ptr_meta` | 0.3.2 | MIT | https://github.com/rkyv/ptr_meta | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |
+| `uguid` | 2.2.1 | MIT OR Apache-2.0 | https://github.com/google/gpt-disk-rs | Collegato tramite `uefi` | Nessuna | 26 dicembre 2026 |
+| `uefi-macros` | 0.20.0 | MIT OR Apache-2.0 | https://github.com/rust-osdev/uefi-rs | Solo compilazione | Nessuna | 26 dicembre 2026 |
+| `ptr_meta_derive` | 0.3.2 | MIT | https://github.com/rkyv/ptr_meta | Solo compilazione | Nessuna | 26 dicembre 2026 |
+| `proc-macro2` | 1.0.108 | MIT OR Apache-2.0 | https://github.com/dtolnay/proc-macro2 | Solo compilazione | Nessuna | 26 dicembre 2026 |
+| `quote` | 1.0.47 | MIT OR Apache-2.0 | https://github.com/dtolnay/quote | Solo compilazione | Nessuna | 26 dicembre 2026 |
+| `syn` | 3.0.10 | MIT OR Apache-2.0 | https://github.com/dtolnay/syn | Solo compilazione | Nessuna | 26 dicembre 2026 |
+| `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | https://github.com/dtolnay/unicode-ident | Solo compilazione | Nessuna | 26 dicembre 2026 |
+
+**MPL-2.0 (`ucs2`):** chi distribuisce il programma deve rendere disponibile il sorgente di `ucs2` e delle sue eventuali modifiche. La licenza vale per i file di `ucs2`, non per il codice NOVA. Oggi il programma non viene distribuito.
 
 ## Strumenti di sviluppo
 
@@ -33,4 +49,4 @@ La voce si aggiunge nella stessa pull request che introduce il componente, dopo 
 
 Un componente con licenza assente, incerta o con obblighi rilevanti richiede l'approvazione del responsabile del progetto prima dell'integrazione.
 
-Con le prime dipendenze Cargo si potrà valutare la generazione automatica dell'inventario e di una distinta dei componenti (SBOM), come previsto dalla REV11.
+Ora che esistono dipendenze Cargo si può valutare la generazione automatica dell'inventario e di una distinta dei componenti (SBOM), come previsto dalla REV11.
