@@ -134,6 +134,8 @@ impl Devices {
             // Se ne può collegare uno in seguito, e ciò che si vede sullo schermo serve comunque.
             Kind::Input => true,
             Kind::Screen => self.screen.is_some(),
+            // Non è un driver: le partizioni le trova `slots`.
+            Kind::Versions => false,
         }
     }
 
@@ -154,6 +156,7 @@ impl Devices {
                 Some(screen) => (screen, 1),
                 None => return Ok(Vec::new()),
             },
+            Kind::Versions => return Ok(Vec::new()),
         };
         let mut channels = Vec::new();
         for skipped in 0..count {

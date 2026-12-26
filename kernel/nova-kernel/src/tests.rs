@@ -12,6 +12,7 @@ use nova_boot_protocol::BootInfo;
 use nova_hal::{Access, Fault, Lock, Outcome, PAGE_SIZE};
 use nova_memory::Budget;
 use nova_scheduler::{Affinity, Class, Limits, WINDOW};
+use nova_supervision::system::RESTART_CODE;
 use nova_vtd::Tables;
 
 use crate::channel::{self, Endpoint, Message, Received};
@@ -22,7 +23,7 @@ use crate::object::{self, Account, Capability, Object, Program};
 use crate::process::{self, Launch, Process};
 use crate::sync::{Mutex, Semaphore};
 use crate::threads::{self, Handle};
-use crate::{boot_data, boot_screen, entry, heap, isolation, panic, system, time};
+use crate::{boot_data, boot_screen, entry, heap, isolation, panic, restart, system, time};
 
 #[path = "../../../userland/nova-test-program/src/behavior.rs"]
 mod behavior;
@@ -106,7 +107,8 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "grafica" => check_files(info, Behavior::DrawInterface),
         "volumi" => check_volumes(info),
         "sistema" => check_system(info),
-        "identita" | "finestre" | "interazione" | "permessi" | "pacchetti" | "applicazioni" => {
+        "identita" | "finestre" | "interazione" | "permessi" | "pacchetti" | "applicazioni"
+        | "archivio" | "versione-nuova" | "versione-errata" | "aggiornamento" => {
             check_sessions(info)
         }
         "iommu" => {
@@ -1544,6 +1546,9 @@ fn check_sessions(info: &BootInfo<'_>) {
         panic!("programma iniziale assente");
     };
     let outcome = system.wait();
+    if outcome == ProgramOutcome::Exited(RESTART_CODE) {
+        restart::now();
+    }
     assert!(
         outcome == ProgramOutcome::Exited(0),
         "programma iniziale interrotto: {outcome:?}"

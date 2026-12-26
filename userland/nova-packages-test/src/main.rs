@@ -4,9 +4,13 @@
 #![forbid(unsafe_code)]
 
 #[cfg(target_os = "nova")]
+mod archive;
+#[cfg(target_os = "nova")]
 mod desktop;
 #[cfg(target_os = "nova")]
 mod session;
+#[cfg(target_os = "nova")]
+mod update;
 
 #[cfg(target_os = "nova")]
 fn main() {

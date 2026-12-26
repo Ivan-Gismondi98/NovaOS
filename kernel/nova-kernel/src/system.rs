@@ -8,7 +8,9 @@ use alloc::sync::Arc;
 use nova_boot_protocol::BootInfo;
 use nova_memory::Budget;
 use nova_scheduler::Class;
-use nova_supervision::system::{DEVICE, MAX_OPTIONS, MODULE, OPTIONS, PROGRAM, PROTOCOL, START};
+use nova_supervision::system::{
+    BOOT_PARTITION, DEVICE, MAX_OPTIONS, MODULE, OPTIONS, PROGRAM, PROTOCOL, START,
+};
 
 use crate::channel::{Endpoint, Message, SendError};
 use crate::object::{Account, Capability, Object, Program};
@@ -57,6 +59,9 @@ pub(crate) fn start(info: &BootInfo<'_>) -> Option<Arc<Process>> {
     // Se il programma si interrompe prima di ricevere tutto, chi ne attende la fine lo scopre.
     let _ = (|| {
         send(&near, OPTIONS, options.unwrap_or_default().as_bytes(), None)?;
+        if let Some(partition) = info.boot_partition() {
+            send(&near, BOOT_PARTITION, &partition, None)?;
+        }
         let modules = info.modules().into_iter().flatten();
         for module in modules.filter(|module| module.name != MODULE) {
             let program = Program::from_boot(boot_data::read(info, module.range));

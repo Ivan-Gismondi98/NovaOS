@@ -1,0 +1,15 @@
+[package]
+name = "nova-update-protocol"
+description = "Protocollo del servizio che installa nuove versioni del sistema"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-boot-slots = { path = "../../boot/nova-boot-slots" }
+nova-system-image = { path = "../../boot/nova-system-image" }
+
+[lints]
+workspace = true

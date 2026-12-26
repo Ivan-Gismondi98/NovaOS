@@ -72,6 +72,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Ambiente Windows/WSL2](docs/development/ambiente-windows-wsl.md) | Preparazione del computer di sviluppo |
 | [Build e test](docs/development/build-e-test.md) | Comandi disponibili |
 | [Protocollo di avvio](docs/boot/protocollo-di-avvio.md) | Dati consegnati dal loader al kernel |
+| [Versioni del sistema](docs/boot/versioni-del-sistema.md) | Due versioni sul disco, avvio di prova e ritorno alla precedente |
 | [HAL ed eccezioni](docs/kernel/hal.md) | Codice legato al processore e gestione degli errori |
 | [Memoria del kernel](docs/kernel/memoria.md) | Allocatori, tabelle di pagina e heap |
 | [Interrupt e tempo](docs/kernel/interrupt-e-tempo.md) | Interrupt, orologio, timer e lavoro rinviato |
@@ -102,6 +103,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Permessi](docs/services/permessi.md) | Profili, scelte degli utenti e applicazioni isolate |
 | [Pacchetti](docs/apps/pacchetti.md) | Applicazioni firmate: formato, installazione e strumenti |
 | [Gestore delle applicazioni](docs/apps/gestore-delle-applicazioni.md) | Avvio, controllo della firma e fine delle applicazioni |
+| [Archivi](docs/apps/archivi.md) | Pacchetti e aggiornamenti scaricati dalla rete |
 | [Segreti](docs/services/segreti.md) | Credenziali cifrate con la password dell'utente |
 | [Libreria standard](docs/development/libreria-standard.md) | Programmi Rust ordinari: funzioni disponibili e mancanti |
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |

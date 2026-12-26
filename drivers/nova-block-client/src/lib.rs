@@ -5,7 +5,8 @@
 
 use core::time::Duration;
 
-use nova_block::{Description, MAX_LENGTH, PROTOCOL, Part, Request, SECTOR, Transfer, reply};
+pub use nova_block::SECTOR;
+use nova_block::{Description, MAX_LENGTH, PROTOCOL, Part, Request, Transfer, reply};
 use nova_rt::Rights;
 use nova_rt::ipc::{Channel, Handle, Message};
 use nova_rt::memory::{Mapping, SharedMemory};

@@ -11,7 +11,8 @@ use crate::check::{Check, Function};
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Scenario};
 use crate::{
-    Error, disk, input, interaction, network, qmp, screen, sound, std_library, volume, windows,
+    Error, disk, input, installed, interaction, network, qmp, screen, sound, std_library, volume,
+    windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -79,6 +80,13 @@ pub(crate) fn boot(
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-interazione")?;
             interaction::prepare(&work_dir.0)?;
         }
+        Devices::Repository => {
+            volume::create_repository(&work_dir.0, &std_library::programs()?)?;
+        }
+        Devices::Slots(second) => {
+            let programs = std_library::programs()?;
+            installed::create(&work_dir.0, image, &programs, second)?;
+        }
         Devices::Applications => {
             volume::create_applications(&work_dir.0, &std_library::programs()?)?;
         }
@@ -92,6 +100,7 @@ pub(crate) fn boot(
         Devices::Inputs => Some(input::check),
         Devices::Windows => Some(windows::check),
         Devices::Interaction => Some(interaction::check),
+        Devices::Disks => Some(disk::slow_down),
         _ => None,
     };
     let check = check.map(|function| Check::start(function, &work_dir.0, &log, options.timeout));
@@ -125,6 +134,8 @@ pub(crate) fn boot(
         Devices::Permissions => volume::check_permissions(&work_dir.0)?,
         Devices::Packages => volume::check_packages(&work_dir.0)?,
         Devices::Applications => volume::check_applications(&work_dir.0)?,
+        Devices::Repository => volume::check_repository(&work_dir.0)?,
+        Devices::Slots(second) => installed::check(&work_dir.0, second)?,
         Devices::Sound => sound::check(&work_dir.0)?,
         _ => {}
     }
@@ -245,10 +256,13 @@ fn qemu_args(
         "isa-debug-exit,iobase=0xf4,iosize=0x04",
         "-display",
         "none",
-        "-no-reboot",
     ]
     .map(OsString::from)
     .into();
+    // Solo dove il riavvio è previsto: altrove nasconderebbe un errore.
+    if !image.is_some_and(|(_, scenario)| scenario.devices.has_slots()) {
+        args.push("-no-reboot".into());
+    }
     args.push("-drive".into());
     args.push(
         format!(
@@ -285,6 +299,10 @@ fn qemu_args(
         args.push(scenario.processors.to_string().into());
         if let Some(model) = scenario.processor.model() {
             args.extend(["-cpu", model].map(OsString::from));
+        }
+        if scenario.devices.has_slots() {
+            // Il firmware parte dal disco preparato con `installed`.
+            return Ok(args);
         }
         // Sola lettura: la prova non deve modificare l'immagine.
         args.push("-drive".into());
@@ -323,6 +341,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Windows
             | Devices::Interaction
             | Devices::Applications
+            | Devices::Repository
+            | Devices::Slots(_)
     ) {
         // Va indicata prima dei dispositivi che controlla.
         add("-device", "intel-iommu,intremap=on".into());
@@ -388,7 +408,9 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Packages
         | Devices::Windows
         | Devices::Interaction
-        | Devices::Applications => {
+        | Devices::Applications
+        | Devices::Repository
+        | Devices::Slots(_) => {
             let count = if devices == Devices::Disks {
                 disk::COUNT
             } else {
@@ -405,8 +427,14 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 add("-blockdev", source);
                 add(
                     "-device",
-                    format!("virtio-blk-pci,{isolated},bus=port{index},drive=disco{index}"),
+                    format!(
+                        "virtio-blk-pci,{isolated},bus=port{index},drive=disco{index},id=unita{index}"
+                    ),
                 );
+            }
+            if devices == Devices::Disks {
+                let control = option_value(&qmp::path(directory))?;
+                add("-qmp", format!("unix:{control},server=on,wait=off"));
             }
         }
     }
@@ -440,13 +468,23 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         let path = option_value(&screen::path(directory, 0))?;
         add("-vnc", format!("unix:{path},display={}", screen::CARD));
     }
-    if matches!(devices, Devices::Network | Devices::Permissions) {
+    if matches!(
+        devices,
+        Devices::Network | Devices::Permissions | Devices::Repository
+    ) {
         // `restrict` esclude ogni contatto con la rete del computer: risponde solo QEMU. `cat` rimanda
         // indietro ciò che riceve. Il suo indirizzo e quello della scheda sono anche in
         // userland/nova-test-program, `network.rs`. Per i permessi risponde invece la rete simulata da
         // questo programma, che offre anche i nomi.
         let network = if devices == Devices::Network {
             "user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat".into()
+        } else if devices == Devices::Repository {
+            // Per ogni connessione QEMU avvia di nuovo questo programma, che risponde con un file.
+            let program = std::env::current_exe()?;
+            let folder = volume::repository_path(directory);
+            let command = format!("'{}' respond '{}'", program.display(), folder.display());
+            let command = option_value(Path::new(&command))?;
+            format!("user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:80-cmd:{command}")
         } else {
             let path = option_value(&network::path(directory))?;
             let control = option_value(&qmp::path(directory))?;

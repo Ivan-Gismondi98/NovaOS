@@ -48,6 +48,8 @@ pub enum Device {
     Input,
     /// Scheda grafica, con tutti i suoi schermi.
     Screen,
+    /// Stato delle versioni del sistema, poi partizione di avvio e volume di quella non in esecuzione.
+    Versions,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,6 +130,7 @@ impl<'a> Declaration<'a> {
                             "audio" => Device::Audio,
                             "input" => Device::Input,
                             "schermo" => Device::Screen,
+                            "versioni" => Device::Versions,
                             _ => return Err(error),
                         };
                         if devices.contains(&device) {

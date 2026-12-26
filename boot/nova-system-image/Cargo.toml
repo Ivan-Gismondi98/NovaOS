@@ -1,0 +1,18 @@
+[package]
+name = "nova-system-image"
+description = "Immagine firmata di una versione del sistema e sua installazione"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-boot-slots = { path = "../nova-boot-slots" }
+nova-package = { path = "../../applications/nova-package" }
+
+[dev-dependencies]
+nova-partition = { path = "../../storage/nova-partition" }
+
+[lints]
+workspace = true

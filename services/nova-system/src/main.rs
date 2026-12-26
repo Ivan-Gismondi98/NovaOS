@@ -24,8 +24,10 @@ mod programs;
 mod resources;
 mod services;
 mod session;
+mod slots;
 mod volumes;
 
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::arch::naked_asm;
 use core::time::Duration;
@@ -33,12 +35,13 @@ use core::time::Duration;
 use nova_audit_log::Result as Outcome;
 use nova_identity_client::{Error, Identity, Reply, Request, Role, Ticket, User};
 use nova_permissions_client::{Owner, Permissions, Reply as Answer, Request as Question};
-use nova_program::files;
+use nova_program::files::{self, Access, Folder};
 use nova_rt::CallError;
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::process;
 use nova_secrets_client::{Request as Secret, Secrets};
+use nova_service_declaration::Device as Kind;
 use nova_supervision::{Failures, system};
 use nova_volumes::Refusal;
 
@@ -46,6 +49,7 @@ use devices::Devices;
 use resources::Resources;
 use services::Services;
 use session::{Launch, Session};
+use slots::Slots;
 use volumes::Volumes;
 
 /// Pagine che restano al programma iniziale, che deve leggere i programmi prima di avviarli.
@@ -80,6 +84,8 @@ enum Problem {
     Secrets(nova_secrets_client::Error),
     /// Come [`Self::Secrets`], per il servizio dei pacchetti.
     Packages(nova_package_client::Error),
+    /// Come [`Self::Secrets`], per il servizio degli aggiornamenti.
+    Updates(nova_update_client::Error),
     /// Il servizio di rete ha rifiutato una richiesta o non risponde.
     Network(#[expect(dead_code, reason = "compare nel registro")] nova_net_client::Error),
     /// Come [`Self::Network`], per il servizio audio.
@@ -125,6 +131,12 @@ impl From<nova_package_client::Error> for Problem {
     }
 }
 
+impl From<nova_update_client::Error> for Problem {
+    fn from(error: nova_update_client::Error) -> Self {
+        Self::Updates(error)
+    }
+}
+
 impl From<files::Error> for Problem {
     fn from(error: files::Error) -> Self {
         Self::File(error)
@@ -150,13 +162,23 @@ extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
     let mut action = "sistema-avviato";
     loop {
         let started = nova_rt::now();
-        let problem = match run(&resources, action) {
-            Ok(()) => {
+        let mut is_trial = false;
+        let problem = match run(&resources, action, &mut is_trial) {
+            Ok(end) => {
                 log!("Sistema chiuso");
-                nova_rt::exit(0)
+                nova_rt::exit(match end {
+                    End::Closed => 0,
+                    End::Restart => system::RESTART_CODE,
+                })
             }
             Err(problem) => problem,
         };
+        if is_trial {
+            // Una versione nuova deve riuscire subito. Al prossimo avvio si riprova o si torna a quella di
+            // prima.
+            log!("Versione in prova interrotta: {problem:?}");
+            nova_rt::exit(system::RESTART_CODE)
+        }
         action = "sistema-ripartito";
         let active = nova_rt::now().saturating_sub(started);
         let Some(delay) = failures.record(active) else {
@@ -168,16 +190,44 @@ extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
     }
 }
 
+/// Che cosa fare dopo aver chiuso tutto.
+enum End {
+    Closed,
+    Restart,
+}
+
 /// Avvia tutto e gestisce le sessioni, una alla volta. `action` è l'operazione da registrare.
 /// All'uscita i componenti si chiudono nell'ordine inverso, così le modifiche ai file raggiungono il
-/// disco.
-fn run(resources: &Resources, action: &'static str) -> Result<(), Problem> {
+/// disco. `is_trial` resta vero finché la versione del sistema non ha superato la prova.
+fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Result<End, Problem> {
     let used = OWN_PAGES + devices::PAGES + volumes::PAGES;
     let pages = resources.pages.saturating_sub(used);
     let devices = Devices::start(resources)?;
-    let volumes = Volumes::start(resources, devices.connect_disk()?)?;
+    let slots = match resources.boot {
+        Some(boot) => Slots::find(&devices, boot)?,
+        None => None,
+    };
+    let (system_volume, data_volume) = match &slots {
+        Some(slots) => (slots.system().volume, slots.data()),
+        None => {
+            let volume = resources.volume.ok_or(Problem::Missing("volume="))?;
+            (volume, volume)
+        }
+    };
+    if let Some(slots) = &slots {
+        let [major, minor, patch] = slots.system().version;
+        *is_trial = slots.is_trial();
+        let note = if *is_trial { ", in prova" } else { "" };
+        log!("Versione del sistema: {major}.{minor}.{patch}{note}");
+    }
+    let disk = devices.connect_disk()?;
+    let volumes = Volumes::start(resources, disk, system_volume, data_volume)?;
     let limit = pages.saturating_sub(SESSION_PAGES);
-    let base = Base { volumes, devices };
+    let base = Base {
+        volumes,
+        devices,
+        slots,
+    };
     let mut services = Services::start(resources, &base, limit)?;
     services.audit.record(action, "sistema", Outcome::Success);
     let mut system = System {
@@ -186,7 +236,17 @@ fn run(resources: &Resources, action: &'static str) -> Result<(), Problem> {
         services,
     };
     log!("Sistema avviato");
-    loop {
+    if *is_trial {
+        system.check_health()?;
+        if let Some(slots) = &mut system.base.slots {
+            slots.confirm(&system.base.devices)?;
+        }
+        *is_trial = false;
+        log!("Versione confermata");
+        let audit = &mut system.services.audit;
+        audit.record("versione-confermata", "sistema", Outcome::Success);
+    }
+    let end = loop {
         let (user, identity, has_login) = match system.log_in()? {
             Login::Entered(user, identity) => (user, identity, true),
             Login::Absent => {
@@ -194,18 +254,20 @@ fn run(resources: &Resources, action: &'static str) -> Result<(), Problem> {
                 (user, identity, false)
             }
             Login::Rejected => continue,
-            Login::Finished => break,
+            Login::Finished => break End::Closed,
+            Login::Restart => break End::Restart,
         };
         let outcome = system.run_session(&user, identity)?;
         if !has_login {
             if outcome != process::Outcome::Exited(0) {
                 return Err(Problem::Ended("sessione", outcome));
             }
-            break;
+            break End::Closed;
         }
         // Con un programma di accesso una sessione interrotta riguarda solo il suo utente.
-    }
-    system.services.finish(&system.base)
+    };
+    system.services.finish(&system.base)?;
+    Ok(end)
 }
 
 enum Login {
@@ -216,12 +278,34 @@ enum Login {
     Absent,
     /// È terminato senza aprire una sessione.
     Finished,
+    /// Ha chiesto di riavviare il computer.
+    Restart,
 }
 
 /// Componenti da cui i servizi ricevono le loro risorse. Si chiudono nell'ordine in cui compaiono qui.
 struct Base {
     volumes: Volumes,
     devices: Devices,
+    /// Assente se sul disco non ci sono due versioni del sistema.
+    slots: Option<Slots>,
+}
+
+impl Base {
+    /// Vero se un servizio può ricevere questa risorsa.
+    fn has(&self, kind: Kind) -> bool {
+        match kind {
+            Kind::Versions => self.slots.is_some(),
+            kind => self.devices.has(kind),
+        }
+    }
+
+    /// Canali verso una risorsa, vedere [`Devices::connect_service`].
+    fn connect_service(&self, kind: Kind, can_wait: bool) -> Result<Vec<Channel>, Problem> {
+        match (kind, &self.slots) {
+            (Kind::Versions, Some(slots)) => Ok(slots.free_partitions(&self.devices)?.into()),
+            _ => self.devices.connect_service(kind, can_wait),
+        }
+    }
 }
 
 /// Componenti in esecuzione. Si chiudono nell'ordine in cui compaiono qui.
@@ -255,6 +339,7 @@ impl System {
                 None,
                 None,
                 None,
+                None,
             ],
         };
         let Some(program) = Session::start(&self.base.volumes, launch)? else {
@@ -270,6 +355,11 @@ impl System {
             Err(CallError::Closed) => return Ok(Login::Finished),
             Err(error) => return Err(error.into()),
         };
+        if (received.protocol, received.kind, received.length)
+            == (system::PROTOCOL, system::RESTART, 0)
+        {
+            return Ok(Login::Restart);
+        }
         let expected = (system::PROTOCOL, system::OPEN_SESSION, ticket.len());
         if (received.protocol, received.kind, received.length) != expected {
             return Err(Problem::Reply);
@@ -282,6 +372,30 @@ impl System {
             }
             Err(problem) => Err(problem),
         }
+    }
+
+    /// Prova ciò che serve per usare il computer: i servizi indispensabili rispondono e un utente può
+    /// entrare.
+    fn check_health(&mut self) -> Result<(), Problem> {
+        let user = User {
+            id: 0,
+            role: Role::Guest,
+            name: String::new(),
+        };
+        self.services
+            .ask_identity(&self.base, &Request::ShareLogin)?;
+        let (permissions, _) = self.open_permissions(&user)?;
+        self.close_permissions(permissions)?;
+        let (secrets, _) = self.open_secrets(&user)?;
+        self.close_secrets(secrets)?;
+        homes::open(&self.base.volumes, &user)?;
+        homes::close(&self.base.volumes, &user)?;
+        let mut programs = Folder::new(
+            self.base.volumes.open(Access::READ, volumes::PROGRAMS)?,
+            programs::TRANSFER,
+        )?;
+        programs::load(&mut programs, session::SESSION)?;
+        Ok(())
     }
 
     /// Apre una sessione nel servizio di identità.
@@ -336,6 +450,7 @@ impl System {
         let (permissions_id, permissions) = self.open_permissions(user)?;
         let (secrets_id, secrets) = self.open_secrets(user)?;
         let packages = self.services.open_packages(&self.base)?;
+        let updates = self.services.open_updates(&self.base)?;
         let network = self.services.open_network(&self.base)?;
         let audio = self.services.open_audio(&self.base)?;
         let display = self.services.open_display(&self.base)?;
@@ -349,6 +464,7 @@ impl System {
                 Some((nova_permissions_client::SERVICE, permissions.0)),
                 Some((nova_secrets_client::SERVICE, secrets.0)),
                 packages.map(|packages| (nova_package_client::SERVICE, packages.0)),
+                updates.map(|updates| (nova_update_client::SERVICE, updates.0)),
                 network.map(|network| (nova_net_client::SERVICE, network.0)),
                 audio.map(|audio| (nova_audio_client::SERVICE, audio.0)),
                 display.map(|display| (nova_display_client::SERVICE, display.0)),
@@ -379,7 +495,7 @@ impl System {
                 return Ok(outcome);
             }
             let handles = self.base.devices.manager.handles().into_iter();
-            let handles = handles.chain(self.base.volumes.0.handles());
+            let handles = handles.chain(self.base.volumes.manager.handles());
             let handles = handles.chain(self.services.handles());
             wait(&handles.chain(program.handles()).collect::<Vec<_>>(), None)?;
         }

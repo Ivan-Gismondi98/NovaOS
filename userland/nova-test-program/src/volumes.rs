@@ -203,6 +203,12 @@ pub(crate) fn use_volumes(handle: u64) {
     // La seconda partizione non contiene un filesystem.
     let channel = manager.open(empty.id, Access::ALL, "");
     expect_closed(&channel);
+    // Il canale si chiude poco prima che il gestore veda la fine del servizio.
+    let end = nova_rt::now() + Duration::from_secs(10);
+    while manager.volume(1).map(|volume| volume.state) == Some(State::Active) {
+        assert!(nova_rt::now() < end, "servizio ancora attivo");
+        ok(nova_rt::sleep(Duration::from_millis(10)));
+    }
     manager.request(empty.id, Access::ALL, "");
     manager.expect_refusal(Refusal::Failed);
     manager.expect_states([State::Active, State::Failed]);

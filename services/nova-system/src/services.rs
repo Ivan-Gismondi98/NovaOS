@@ -24,6 +24,9 @@ use nova_supervision::{
     CONNECT, CONNECTED, DEFINE, Definition, ENDED, GIVE, MAX_DEFINITION, MAX_NAME, NEED, PROTOCOL,
     REFUSED, RENEW, UNAVAILABLE, is_valid_name,
 };
+use nova_update_client::{
+    Error as UpdateError, Reply as UpdateReply, Request as UpdateRequest, Updates,
+};
 
 use crate::audit::Audit;
 use crate::child::Child;
@@ -51,6 +54,7 @@ enum Target {
     Permissions,
     Secrets,
     Packages,
+    Updates,
     Network,
     Audio,
     Display,
@@ -64,6 +68,7 @@ impl Target {
             Self::Permissions => nova_permissions_client::SERVICE,
             Self::Secrets => nova_secrets_client::SERVICE,
             Self::Packages => nova_package_client::SERVICE,
+            Self::Updates => nova_update_client::SERVICE,
             Self::Network => nova_net_client::SERVICE,
             Self::Audio => nova_audio_client::SERVICE,
             Self::Display => nova_display_client::SERVICE,
@@ -190,6 +195,32 @@ impl Remote for Packages {
     }
 }
 
+impl Remote for Updates {
+    const TARGET: Target = Target::Updates;
+    /// Chiede sempre un canale per una sessione.
+    type Request<'a> = ();
+    type Reply = Self;
+
+    fn new(channel: Channel) -> Self {
+        Self(channel)
+    }
+
+    fn into_channel(self) -> Channel {
+        self.0
+    }
+
+    fn send(&self, (): &()) -> Result<(), Problem> {
+        Ok(Self::send(self, &UpdateRequest::OpenSession, NOW)?)
+    }
+
+    fn receive(&self) -> Result<Self, Problem> {
+        match Self::receive(self, NOW)? {
+            (UpdateReply::Shared, Some(handle)) => Ok(Self(Channel(handle))),
+            _ => Err(Problem::Reply),
+        }
+    }
+}
+
 impl Remote for Network {
     const TARGET: Target = Target::Network;
     /// Chiede sempre un canale per una sessione.
@@ -268,6 +299,7 @@ fn call_error(problem: &Problem) -> Option<CallError> {
         | Problem::Permissions(PermissionError::Call(error))
         | Problem::Secrets(SecretError::Call(error))
         | Problem::Packages(PackageError::Call(error))
+        | Problem::Updates(UpdateError::Call(error))
         | Problem::Call(error) => Some(*error),
         _ => None,
     }
@@ -293,6 +325,7 @@ pub(crate) struct Services {
     permissions: Link,
     secrets: Link,
     packages: Link,
+    updates: Link,
     network: Link,
     sound: Link,
     display: Link,
@@ -314,12 +347,7 @@ impl Services {
         let mut declarations = Vec::new();
         for (name, text) in &texts {
             match Declaration::parse(name, text) {
-                Ok(declaration)
-                    if !declaration
-                        .devices
-                        .iter()
-                        .all(|device| base.devices.has(*device)) =>
-                {
+                Ok(declaration) if !declaration.devices.iter().all(|device| base.has(*device)) => {
                     log!("Servizio {name} escluso: nessun dispositivo utilizzabile");
                 }
                 Ok(declaration) => declarations.push(declaration),
@@ -362,6 +390,7 @@ impl Services {
             permissions: Link::Closed,
             secrets: Link::Closed,
             packages: Link::Closed,
+            updates: Link::Closed,
             network: Link::Closed,
             sound: Link::Closed,
             display: Link::Closed,
@@ -468,6 +497,7 @@ impl Services {
             Target::Permissions => &mut self.permissions,
             Target::Secrets => &mut self.secrets,
             Target::Packages => &mut self.packages,
+            Target::Updates => &mut self.updates,
             Target::Network => &mut self.network,
             Target::Audio => &mut self.sound,
             Target::Display => &mut self.display,
@@ -506,6 +536,22 @@ impl Services {
             Ok(packages) => Ok(Some(packages)),
             Err(problem @ (Problem::Missing(_) | Problem::Packages(_))) => {
                 log!("Pacchetti non disponibili: {problem:?}");
+                Ok(None)
+            }
+            Err(problem) => Err(problem),
+        }
+    }
+
+    /// Canale verso il servizio degli aggiornamenti per una sessione. Manca se il disco non ha due versioni
+    /// del sistema.
+    pub(crate) fn open_updates(&mut self, base: &Base) -> Result<Option<Updates>, Problem> {
+        if !base.has(Device::Versions) {
+            return Ok(None);
+        }
+        match self.ask::<Updates>(base, &()) {
+            Ok(updates) => Ok(Some(updates)),
+            Err(problem @ (Problem::Missing(_) | Problem::Updates(_))) => {
+                log!("Aggiornamenti non disponibili: {problem:?}");
                 Ok(None)
             }
             Err(problem) => Err(problem),
@@ -630,7 +676,7 @@ impl Services {
         let mut free = handles.iter_mut();
         for device in &service.devices {
             // Ogni dispositivo occupa almeno un posto, anche senza driver: il servizio lo capisce da sé.
-            let channels = base.devices.connect_service(*device, is_starting)?;
+            let channels = base.connect_service(*device, is_starting)?;
             let count = channels.len().max(1);
             for (handle, channel) in free.by_ref().take(count).zip(channels) {
                 *handle = Some(channel.0);
