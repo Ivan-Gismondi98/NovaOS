@@ -20,6 +20,8 @@ nova-block-client = { path = "../../drivers/nova-block-client" }
 nova-disk-driver = { path = "../../drivers/nova-disk-driver" }
 nova-ethernet = { path = "../../drivers/nova-ethernet" }
 nova-ethernet-driver = { path = "../../drivers/nova-ethernet-driver" }
+nova-net-client = { path = "../../network/nova-net-client" }
+nova-net-protocol = { path = "../../network/nova-net-protocol" }
 nova-net-stack = { path = "../../network/nova-net-stack" }
 nova-ethernet-port = { path = "../../drivers/nova-ethernet-port" }
 nova-file-protocol = { path = "../../storage/nova-file-protocol" }

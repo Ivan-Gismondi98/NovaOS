@@ -120,6 +120,7 @@ impl Service for Engine {
             kind,
             length,
             share,
+            handles: Default::default(),
         })
     }
 }

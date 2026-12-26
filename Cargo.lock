@@ -499,11 +499,39 @@ name = "nova-memory"
 version = "0.0.0"
 
 [[package]]
+name = "nova-net-client"
+version = "0.0.0"
+dependencies = [
+ "nova-net-protocol",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-net-protocol"
+version = "0.0.0"
+dependencies = [
+ "nova-ethernet",
+]
+
+[[package]]
 name = "nova-net-stack"
 version = "0.0.0"
 dependencies = [
  "nova-ethernet",
  "smoltcp",
+]
+
+[[package]]
+name = "nova-network-service"
+version = "0.0.0"
+dependencies = [
+ "nova-ethernet",
+ "nova-ethernet-port",
+ "nova-net-client",
+ "nova-net-protocol",
+ "nova-net-stack",
+ "nova-rt",
+ "nova-service",
 ]
 
 [[package]]
@@ -723,6 +751,8 @@ dependencies = [
  "nova-ethernet-driver",
  "nova-ethernet-port",
  "nova-file-protocol",
+ "nova-net-client",
+ "nova-net-protocol",
  "nova-net-stack",
  "nova-program",
  "nova-random-driver",

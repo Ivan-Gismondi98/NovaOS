@@ -401,7 +401,7 @@ fn connections_carry_data_even_when_packets_are_lost() {
         assert_eq!(stack.send(&connection, b"altro"), Err(Refusal::Closed));
         network.run_until("fine", |network| {
             let stack = &mut network.computers[0].stack;
-            stack.receive(&connection, &mut [0; 8]) == Err(Refusal::Closed)
+            stack.receive(&connection, &mut [0; 8]) == Err(Refusal::Ended)
         });
         network.computers[0].stack.close(connection);
         network.run(Duration::from_secs(20));
@@ -451,6 +451,29 @@ fn computers_accept_connections() {
     for computer in &network.computers {
         assert_eq!(computer.stack.count(), 1);
     }
+}
+
+#[test]
+fn abandoned_connections_end() {
+    let mut network = Network::new(2);
+    let mut listener = network.computers[1].stack.listen(80).unwrap();
+    let server = SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 11), 80);
+    let client = network.connect(server);
+    let mut accepted = None;
+    network.run_until("accettazione", |network| {
+        accepted = network.computers[1].stack.accept(&mut listener);
+        accepted.is_some()
+    });
+    let (server, _) = accepted.unwrap();
+    // L'altra parte continua a inviare e non conclude mai.
+    network.computers[0].stack.close(client);
+    for _ in 0..70 {
+        let sent = network.computers[1].stack.send(&server, &[1; 20_000]);
+        assert!(sent.is_ok_and(|count| count > 0) || network.computers[0].stack.count() == 1);
+        network.run(Duration::from_secs(1));
+    }
+    assert_eq!(network.computers[0].stack.count(), 1);
+    assert_eq!(network.computers[1].stack.state(&server), State::Closed);
 }
 
 #[test]

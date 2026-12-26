@@ -26,7 +26,10 @@ members = [
     "kernel/nova-scheduler",
     "kernel/nova-time",
     "kernel/nova-vtd",
+    "network/nova-net-client",
+    "network/nova-net-protocol",
     "network/nova-net-stack",
+    "network/nova-network-service",
     "services/nova-accounts",
     "services/nova-audit",
     "services/nova-audit-log",
@@ -102,11 +105,14 @@ opt-level = 3
 [profile.dev.package.poly1305]
 opt-level = 3
 
-# Occupa molta memoria senza ottimizzazioni.
+# Occupano molta memoria senza ottimizzazioni.
 [profile.dev.package.smoltcp]
 opt-level = "s"
 
 [profile.dev.package.nova-net-stack]
+opt-level = "s"
+
+[profile.dev.package.nova-test-program]
 opt-level = "s"
 
 # Correzioni non ancora presenti nella versione pubblicata: vedere third_party/README.md.

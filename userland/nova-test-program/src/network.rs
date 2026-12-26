@@ -1,4 +1,5 @@
-//! Prove del driver della scheda di rete, avviato dal gestore dei dispositivi.
+//! Prove del driver della scheda di rete, avviato dal gestore dei dispositivi, dei protocolli e del
+//! servizio di rete.
 //!
 //! La rete è simulata da QEMU, senza contatti con quella del computer. Risponde come farebbe un router
 //! all'indirizzo 10.0.2.2.
@@ -19,6 +20,8 @@ use nova_rt::process::Program;
 use crate::drivers::Session;
 use crate::ipc::{channel, ok};
 
+mod service;
+
 // Lo stesso valore è in tools/nova-dev, `vm.rs`: vanno cambiati insieme.
 const ADDRESS: Address = Address([0x52, 0x54, 0, 0x4e, 0x4f, 0x56]);
 const LOCAL: [u8; 4] = [10, 0, 2, 15];
@@ -26,6 +29,11 @@ const ROUTER: [u8; 4] = [10, 0, 2, 2];
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Tempo entro cui una risposta arriva di sicuro, se arriva.
 const SILENCE: Duration = Duration::from_millis(200);
+/// Eco TCP realizzata da QEMU. Lo stesso valore è in tools/nova-dev, `vm.rs`: vanno cambiati insieme.
+const ECHO: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::new(10, 0, 2, 100), 7);
+/// Quantità di dati e numero di richieste nelle misure con TCP.
+const LENGTH: usize = 256 * 1024;
+const REQUESTS: u32 = 64;
 const BROADCAST: [u8; 6] = [0xff; 6];
 
 fn done<T, E>(result: Result<T, E>) -> T {
@@ -148,7 +156,7 @@ fn is_echo(packet: &[u8]) -> bool {
 
 pub(crate) fn use_network(handle: u64) {
     let received = ok(channel(handle).receive(&mut [], None));
-    let [Some(manager), Some(driver), Some(card), None] = received.handles else {
+    let [Some(manager), Some(driver), Some(card), Some(service)] = received.handles else {
         panic!("risorse assenti");
     };
     let (manager, driver, card) = (Program(manager), Program(driver), Device(card));
@@ -180,7 +188,7 @@ pub(crate) fn use_network(handle: u64) {
     measure(&mut port, router);
     use_protocols(port);
     drop(interface);
-    session.close(&card);
+    service::check(session, &Program(service), &card);
 }
 
 /// Pacchetti di ogni lunghezza tornano uguali.
@@ -317,6 +325,11 @@ fn measure(port: &mut Port, router: [u8; 6]) {
     ));
 }
 
+/// Contenuto delle eco TCP.
+fn content(index: usize) -> u8 {
+    ((index * 31) >> 3) as u8
+}
+
 struct Card(Port);
 
 impl Link for Card {
@@ -366,7 +379,6 @@ impl Local {
 
     /// Invia dati all'eco e controlla che tornino uguali.
     fn echo(&mut self, connection: &Connection, length: usize) {
-        let content = |index: usize| ((index * 31) >> 3) as u8;
         let (mut sent, mut received) = (0, 0);
         self.run_until(|stack| {
             while sent < length {
@@ -398,10 +410,6 @@ impl Local {
 
 /// Indirizzo assegnato dal router simulato ed eco TCP, realizzata da QEMU.
 fn use_protocols(port: Port) {
-    // Lo stesso valore è in tools/nova-dev, `vm.rs`: vanno cambiati insieme.
-    const ECHO: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::new(10, 0, 2, 100), 7);
-    const LENGTH: usize = 256 * 1024;
-    const REQUESTS: u32 = 64;
     let mut seed = [0; 8];
     ok(nova_rt::random(&mut seed));
     let mut card = Card(port);
@@ -424,14 +432,20 @@ fn use_protocols(port: Port) {
     for _ in 0..REQUESTS {
         local.echo(&connection, 1);
     }
-    let answer = (nova_rt::now() - start).as_micros() / u128::from(REQUESTS);
+    let short = nova_rt::now() - start;
     let start = nova_rt::now();
     local.echo(&connection, LENGTH);
-    let time = (nova_rt::now() - start).as_micros().max(1);
+    let long = nova_rt::now() - start;
     local.stack.close(connection);
     let _ = nova_rt::log("Connessione TCP provata");
+    report("nello stesso programma", short, long);
+}
+
+/// Tempi di [`REQUESTS`] eco di un byte e di una lunga [`LENGTH`].
+fn report(place: &str, short: Duration, long: Duration) {
     let _ = nova_rt::log_format(format_args!(
-        "Eco TCP nello stesso programma: {answer} microsecondi per un byte, {} KiB al secondo",
-        LENGTH as u128 * 1_000_000 / 1024 / time
+        "Eco TCP {place}: {} microsecondi per un byte, {} KiB al secondo",
+        short.as_micros() / u128::from(REQUESTS),
+        LENGTH as u128 * 1_000_000 / 1024 / long.as_micros().max(1)
     ));
 }

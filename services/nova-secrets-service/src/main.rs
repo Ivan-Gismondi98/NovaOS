@@ -76,10 +76,12 @@ impl Service for Secrets {
             kind,
             length,
             share,
+            handles: Default::default(),
         })
     }
 
-    fn update(&mut self) {
+    fn update(&mut self) -> Result<(), Problem> {
         self.close_unused();
+        Ok(())
     }
 }

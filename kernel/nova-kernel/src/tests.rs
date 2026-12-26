@@ -1423,12 +1423,13 @@ fn check_network(info: &BootInfo<'_>) {
     let Some(card) = card.map(Object::Device) else {
         panic!("scheda di rete assente");
     };
-    let [manager, driver] = ["dispositivi", "driver-rete"].map(|name| program_object(info, name));
+    let [manager, driver, service] =
+        ["dispositivi", "driver-rete", "rete"].map(|name| program_object(info, name));
     let [near, far] = endpoints();
-    send(&near, 0, &[], [manager, driver, card]);
+    send(&near, 0, &[], [manager, driver, card, service]);
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
-        pages: 8 * PROCESS_PAGES,
+        pages: 16 * PROCESS_PAGES,
         ..Setup::new(module(info, "programma"), Behavior::UseNetwork, 0)
     }
     .start();

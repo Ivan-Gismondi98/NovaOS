@@ -174,6 +174,7 @@ impl Service for Audit {
                     kind: RECORDED,
                     length: 8,
                     share: None,
+                    handles: Default::default(),
                 }
             }
             Err(refusal) => {
@@ -182,6 +183,7 @@ impl Service for Audit {
                     kind: REFUSED,
                     length: 1,
                     share: None,
+                    handles: Default::default(),
                 }
             }
         })

@@ -11,18 +11,19 @@ mod audit;
 mod manager;
 
 use core::fmt::Debug;
+use core::iter;
 use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Handle, Message, wait};
-use nova_rt::{CallError, MAX_HANDLES};
+use nova_rt::{CallError, MAX_HANDLES, MAX_WAIT};
 use nova_supervision::{PROTOCOL, RESOURCES};
 
 pub use audit::Audit;
 pub use manager::Manager;
 use manager::NewClient;
 
-/// Un'attesa accetta 16 oggetti, compreso il canale del gestore.
 pub const MAX_CLIENTS: usize = 15;
+pub const MAX_EVENTS: usize = MAX_WAIT - 1 - MAX_CLIENTS;
 /// Byte di una richiesta o di una risposta.
 pub const MAX_MESSAGE: usize = 1024;
 const NOW: Option<Duration> = Some(Duration::ZERO);
@@ -40,13 +41,27 @@ pub struct Request {
 }
 
 /// Risposta a un client. I dati sono all'inizio dello spazio ricevuto da [`Service::handle`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Reply<C> {
     pub kind: u32,
     pub length: usize,
-    /// Consegna un canale nuovo, che appartiene al client indicato. Se non c'è posto la risposta parte
-    /// senza canale.
+    /// Consegna un canale nuovo, come primo handle, che appartiene al client indicato. Se non c'è posto
+    /// la risposta parte senza canale.
     pub share: Option<C>,
+    pub handles: [Option<Handle>; MAX_HANDLES],
+}
+
+impl<C> Reply<C> {
+    /// Risposta senza dati né handle.
+    #[must_use]
+    pub fn new(kind: u32) -> Self {
+        Self {
+            kind,
+            length: 0,
+            share: None,
+            handles: Default::default(),
+        }
+    }
 }
 
 pub trait Service: Sized {
@@ -76,8 +91,24 @@ pub trait Service: Sized {
         buffer: &mut [u8; MAX_MESSAGE],
     ) -> Result<Reply<Self::Client>, Self::Error>;
 
-    /// Chiamata a ogni richiesta e a ogni controllo periodico del gestore, per ciò che scade.
-    fn update(&mut self) {}
+    /// Il client ha chiuso il canale o non segue il protocollo.
+    fn disconnect(&mut self, _client: Self::Client) {}
+
+    /// Oggetti da attendere, oltre alle richieste: al massimo [`MAX_EVENTS`].
+    fn events(&self) -> impl Iterator<Item = &Handle> {
+        iter::empty()
+    }
+
+    /// Tempo massimo prima della prossima chiamata a [`Self::update`], se non succede altro.
+    fn timeout(&mut self) -> Option<Duration> {
+        None
+    }
+
+    /// Chiamata dopo ogni attesa, qualunque ne sia il motivo, compresi i controlli periodici del
+    /// gestore. Non deve durare a lungo, perché le richieste attendono.
+    fn update(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
 }
 
 #[derive(Debug)]
@@ -131,13 +162,18 @@ fn serve<S: Service>(manager: &mut Manager) -> Result<(), Error<S::Error>> {
     let mut clients = [const { None::<Client<S::Client>> }; MAX_CLIENTS];
     let mut buffer = [0; MAX_MESSAGE];
     loop {
-        let mut handles = [&manager.channel().0; 1 + MAX_CLIENTS];
+        let timeout = service.timeout();
+        let mut handles = [&manager.channel().0; MAX_WAIT];
         let mut count = 1;
-        for client in clients.iter().flatten() {
-            handles[count] = &client.channel.0;
+        let channels = clients.iter().flatten().map(|client| &client.channel.0);
+        for handle in channels.chain(service.events().take(MAX_EVENTS)) {
+            handles[count] = handle;
             count += 1;
         }
-        wait(&handles[..count], None)?;
+        match wait(&handles[..count], timeout) {
+            Ok(_) | Err(CallError::TimedOut) => {}
+            Err(error) => return Err(error.into()),
+        }
 
         if !manager.answer()? {
             return Ok(());
@@ -145,7 +181,7 @@ fn serve<S: Service>(manager: &mut Manager) -> Result<(), Error<S::Error>> {
         while let Some(new) = manager.take_client() {
             add(&mut service, &mut clients, new);
         }
-        service.update();
+        service.update().map_err(Error::Service)?;
         for index in 0..MAX_CLIENTS {
             let Some(client) = &mut clients[index] else {
                 continue;
@@ -158,7 +194,7 @@ fn serve<S: Service>(manager: &mut Manager) -> Result<(), Error<S::Error>> {
                 Err(CallError::TimedOut) => continue,
                 // Chiuso, oppure non segue il protocollo.
                 _ => {
-                    clients[index] = None;
+                    disconnect(&mut service, &mut clients[index]);
                     continue;
                 }
             };
@@ -169,6 +205,7 @@ fn serve<S: Service>(manager: &mut Manager) -> Result<(), Error<S::Error>> {
                 kind,
                 length,
                 share,
+                mut handles,
             } = reply;
             // Il posto si trova prima di rispondere, così il canale consegnato funziona sempre.
             let free = clients.iter().position(Option::is_none);
@@ -177,12 +214,15 @@ fn serve<S: Service>(manager: &mut Manager) -> Result<(), Error<S::Error>> {
                 clients[free] = Some(Client { channel, state });
                 Some((free, far.0))
             });
-            let (shared, handle) = shared.unzip();
+            let shared = shared.map(|(shared, handle)| {
+                handles[0] = Some(handle);
+                shared
+            });
             let mut reply = Message {
                 protocol: S::PROTOCOL,
                 kind,
                 data: &buffer[..length],
-                handles: [handle, None, None, None],
+                handles,
             };
             // Un client che non legge le risposte non deve fermare gli altri.
             let sent = clients[index]
@@ -190,12 +230,18 @@ fn serve<S: Service>(manager: &mut Manager) -> Result<(), Error<S::Error>> {
                 .is_some_and(|client| client.channel.send(&mut reply, NOW).is_ok());
             buffer.fill(0);
             if !sent {
-                clients[index] = None;
+                disconnect(&mut service, &mut clients[index]);
                 if let Some(shared) = shared {
-                    clients[shared] = None;
+                    disconnect(&mut service, &mut clients[shared]);
                 }
             }
         }
+    }
+}
+
+fn disconnect<S: Service>(service: &mut S, slot: &mut Option<Client<S::Client>>) {
+    if let Some(client) = slot.take() {
+        service.disconnect(client.state);
     }
 }
 

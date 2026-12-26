@@ -1,0 +1,19 @@
+[package]
+name = "nova-net-client"
+description = "Accesso dei programmi al servizio di rete"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+bench = false
+
+[dependencies]
+nova-net-protocol = { path = "../nova-net-protocol" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true
