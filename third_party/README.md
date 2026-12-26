@@ -1,10 +1,11 @@
 # Componenti di terze parti modificati
 
-Qui si conservano solo le librerie che NOVA OS ha dovuto correggere. Le altre arrivano da crates.io, senza modifiche. Licenze e fonti sono nell'[inventario](../LICENSES/README.md).
+Qui si conservano solo le librerie che NOVA OS ha dovuto correggere o adattare. Le altre arrivano da crates.io, senza modifiche. Licenze e fonti sono nell'[inventario](../LICENSES/README.md).
 
 | Componente | Versione | Origine | Modifiche |
 |---|---|---|---|
 | `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch); tolti esempi e test, che non servono alla compilazione |
+| Libreria standard di Rust | 1.100.1 | Componente `rust-src` della toolchain, MIT OR Apache-2.0 | [Supporto di NOVA OS](rust-std/README.md); nel repository ci sono solo le modifiche |
 
 ## `rsext4-0001`: conteggio dei blocchi delle cartelle
 

@@ -20,6 +20,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 | Grafica | Logo, token, icone e mockup statici approvati; nessun codice |
 | Driver | Driver isolati, scelti e riavviati da un gestore; per ora solo il generatore di numeri casuali e il disco virtuali. Nessun hardware fisico |
 | File | Servizio isolato su partizioni ext4, con permessi per cartella; per ora solo nelle prove |
+| Programmi | La libreria standard di Rust funziona con file, thread e processi, senza rete; per ora solo nelle prove |
 | Desktop, applicazioni | Non iniziati |
 
 Una funzione viene indicata come implementata solo quando esistono codice reale, test pertinenti e una verifica documentata.
@@ -83,6 +84,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Filesystem](docs/storage/filesystem.md) | ext4, regole di salvataggio e prove di spegnimento |
 | [Servizio dei file](docs/storage/servizio-dei-file.md) | Permessi per cartella, uso ed errori |
 | [Gestore dei servizi](docs/services/gestore-dei-servizi.md) | Avvio, collegamento e riavvio dei servizi |
+| [Libreria standard](docs/development/libreria-standard.md) | Programmi Rust ordinari: funzioni disponibili e mancanti |
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |
 | [CLAUDE.md](CLAUDE.md) | Istruzioni per lo sviluppo con Claude Code |
 | [Registro delle decisioni](docs/decisions/README.md) | Decisioni approvate, proposte e punti aperti |

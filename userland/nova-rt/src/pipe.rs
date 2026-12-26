@@ -2,7 +2,7 @@
 
 use core::ptr;
 
-use nova_abi::{Call, CallError};
+use nova_abi::{Call, CallError, Rights};
 
 use crate::call;
 use crate::ipc::{Handle, wait};
@@ -26,7 +26,14 @@ pub fn create() -> Result<(Reader, Writer), CallError> {
     }
 }
 
+const COMMON: Rights = Rights(Rights::TRANSFER.0 | Rights::WAIT.0 | Rights::DUPLICATE.0);
+
 impl Reader {
+    /// Altro handle per lo stesso capo.
+    pub fn try_clone(&self) -> Result<Self, CallError> {
+        self.0.duplicate(COMMON | Rights::RECEIVE).map(Self)
+    }
+
     /// Attende almeno un byte. Restituisce quanti ne ha letti, zero se nessuno può più scriverne o se
     /// `target` è vuoto.
     pub fn read(&self, target: &mut [u8]) -> Result<usize, CallError> {
@@ -58,6 +65,11 @@ impl Reader {
 }
 
 impl Writer {
+    /// Altro handle per lo stesso capo.
+    pub fn try_clone(&self) -> Result<Self, CallError> {
+        self.0.duplicate(COMMON | Rights::SEND).map(Self)
+    }
+
     /// Attende che almeno un byte trovi posto e restituisce quanti ne ha scritti. Se nessuno può più
     /// leggerli l'errore è [`CallError::Closed`].
     pub fn write(&self, source: &[u8]) -> Result<usize, CallError> {

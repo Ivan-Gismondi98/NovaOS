@@ -1,0 +1,16 @@
+[package]
+name = "nova-std-test"
+description = "Programma di prova della libreria standard di Rust su NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-std-test"
+test = false
+bench = false
+
+[lints]
+workspace = true

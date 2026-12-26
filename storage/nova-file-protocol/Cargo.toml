@@ -7,7 +7,12 @@ rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Usata solo per compilare la libreria standard di Rust, che contiene questo crate.
+rustc-dep-of-std = ["dep:core", "nova-vfs/rustc-dep-of-std"]
+
 [dependencies]
+core = { version = "1.0.0", optional = true, package = "rustc-std-workspace-core" }
 nova-vfs = { path = "../nova-vfs" }
 
 [lints]

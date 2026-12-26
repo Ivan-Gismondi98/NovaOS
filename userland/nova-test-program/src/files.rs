@@ -40,13 +40,13 @@ fn large_content(start: usize) -> [u8; PART] {
 }
 
 /// Servizio in esecuzione.
-struct Service {
+pub(crate) struct Service {
     owner: Channel,
     process: Process,
 }
 
 impl Service {
-    fn start(program: &Program, disk: Channel, partition: u32) -> Result<Self, u8> {
+    pub(crate) fn start(program: &Program, disk: Channel, partition: u32) -> Result<Self, u8> {
         let [near, far] = ok(Channel::pair());
         let process = ok(program.start_with_stack(PAGES, STACK_PAGES, [0; 2], Some(far.0)));
         let mut mount = Message {
@@ -81,7 +81,7 @@ impl Service {
         assert!(actual == Some(outcome), "esito errato");
     }
 
-    fn connect(&self, path: &str, access: Access) -> Channel {
+    pub(crate) fn connect(&self, path: &str, access: Access) -> Channel {
         let [near, far] = ok(Channel::pair());
         let mut data = [0; 64];
         data[0] = access.to_byte();
@@ -101,7 +101,7 @@ impl Service {
     }
 
     /// Conclude il lavoro senza perdere nulla.
-    fn close(self) {
+    pub(crate) fn close(self) {
         let Self { owner, process } = self;
         drop(owner);
         ok(wait(&[&process.0], TIMEOUT));

@@ -12,7 +12,12 @@ test = false
 doctest = false
 bench = false
 
+[features]
+# Usata solo per compilare la libreria standard di Rust, che contiene questo crate.
+rustc-dep-of-std = ["dep:core", "dlmalloc/rustc-dep-of-std", "nova-abi/rustc-dep-of-std"]
+
 [dependencies]
+core = { version = "1.0.0", optional = true, package = "rustc-std-workspace-core" }
 dlmalloc = { version = "0.2.14", default-features = false }
 nova-abi = { path = "../../kernel/nova-abi" }
 

@@ -46,6 +46,9 @@ pub struct Mapping {
     write: bool,
 }
 
+// SAFETY: la memoria appartiene al processo, non al thread che l'ha chiesta.
+unsafe impl Send for Mapping {}
+
 impl Mapping {
     #[must_use]
     pub fn start(&self) -> NonNull<u8> {

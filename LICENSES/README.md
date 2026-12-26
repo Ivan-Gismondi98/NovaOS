@@ -8,7 +8,7 @@ Non ancora scelta: vedere A-01 nel [registro delle decisioni](../docs/decisions/
 
 ## Componenti di terze parti inclusi o collegati
 
-`nova-dev`, `nova-hal`, `nova-abi`, `nova-acpi`, `nova-boot-screen`, `nova-capability`, `nova-elf`, `nova-block`, `nova-device-manager`, `nova-disk-driver`, `nova-driver`, `nova-driver-manifest`, `nova-random-driver`, `nova-service-manager`, `nova-supervision`, `nova-test-program`, `nova-memory`, `nova-pci`, `nova-scheduler`, `nova-time`, `nova-virtio`, `nova-vfs`, `nova-file-protocol`, `nova-file-server`, `nova-partition`, `nova-storage`, `nova-vtd` e `nova-boot-protocol` non usano librerie esterne oltre a quelle standard di Rust. `linked_list_allocator` serve a `nova-kernel`, `rsext4` e `thiserror` a `nova-filesystem`, `dlmalloc` a `nova-rt`, le altre dipendenze a `boot/nova-uefi-app`. Le versioni esatte e le impronte sono in `Cargo.lock`. La fonte è crates.io. L'unico componente modificato è `rsext4`: copia e correzioni sono in [`third_party`](../third_party/README.md).
+`nova-dev`, `nova-hal`, `nova-abi`, `nova-acpi`, `nova-boot-screen`, `nova-capability`, `nova-elf`, `nova-block`, `nova-device-manager`, `nova-disk-driver`, `nova-driver`, `nova-driver-manifest`, `nova-random-driver`, `nova-service-manager`, `nova-supervision`, `nova-program`, `nova-std-test`, `nova-test-program`, `nova-memory`, `nova-pci`, `nova-scheduler`, `nova-time`, `nova-virtio`, `nova-vfs`, `nova-file-protocol`, `nova-file-server`, `nova-partition`, `nova-storage`, `nova-vtd` e `nova-boot-protocol` non usano librerie esterne oltre a quelle standard di Rust. `linked_list_allocator` serve a `nova-kernel`, `rsext4` e `thiserror` a `nova-filesystem`, `dlmalloc` a `nova-rt`, le altre dipendenze a `boot/nova-uefi-app`. Le versioni esatte e le impronte sono in `Cargo.lock`. La fonte è crates.io. I componenti modificati sono `rsext4` e la libreria standard di Rust: le modifiche sono in [`third_party`](../third_party/README.md). `rustc-std-workspace-core` compare in `Cargo.lock` ma non viene usato: nella compilazione della libreria standard lo sostituisce il codice di Rust.
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
 |---|---|---|---|---|---|---|
@@ -34,6 +34,21 @@ Non ancora scelta: vedere A-01 nel [registro delle decisioni](../docs/decisions/
 | `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | https://github.com/dtolnay/unicode-ident | Solo compilazione | Nessuna | 26 dicembre 2026 |
 
 **MPL-2.0 (`ucs2`):** chi distribuisce il programma deve rendere disponibile il sorgente di `ucs2` e delle sue eventuali modifiche. La licenza vale per i file di `ucs2`, non per il codice NOVA. Oggi il programma non viene distribuito.
+
+### Libreria standard di Rust
+
+Sorgenti del componente `rust-src` della toolchain, compilati per i programmi di NOVA OS. Finiscono solo nei programmi che usano `std`. I testi delle licenze sono nella toolchain, in `share/doc/rust`.
+
+| Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
+|---|---|---|---|---|---|---|
+| `std`, `core`, `alloc` e crate interni | 1.100.1 | MIT OR Apache-2.0 | https://github.com/rust-lang/rust | Libreria standard dei programmi | [Supporto di NOVA OS](../third_party/rust-std/README.md) | 26 dicembre 2026 |
+| `compiler_builtins` | quella di Rust 1.100.1 | MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0) | https://github.com/rust-lang/compiler-builtins | Calcoli in virgola mobile e copie di memoria | Nessuna | 26 dicembre 2026 |
+| `hashbrown` | 0.17.1 | MIT OR Apache-2.0 | https://github.com/rust-lang/hashbrown | Tabelle hash | Nessuna | 26 dicembre 2026 |
+| `rustc-demangle` | 0.1.28 | MIT OR Apache-2.0 | https://github.com/rust-lang/rustc-demangle | Nomi delle funzioni negli errori | Nessuna | 26 dicembre 2026 |
+| `cfg-if` | 1.0.4 | MIT OR Apache-2.0 | https://github.com/rust-lang/cfg-if | Collegato tramite `std` | Nessuna | 26 dicembre 2026 |
+| `libc` | 0.2.189 | MIT OR Apache-2.0 | https://github.com/rust-lang/libc | Richiesto da `std`; per NOVA OS non contiene funzioni | Nessuna | 26 dicembre 2026 |
+
+`dlmalloc` è la stessa versione usata da `nova-rt`.
 
 ### Loader nelle immagini di prova
 

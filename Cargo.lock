@@ -28,6 +28,7 @@ checksum = "ad5208a115eaba24916f7456929832e310a81518c641f93fee4f89aa93aa3675"
 dependencies = [
  "cfg-if",
  "libc",
+ "rustc-std-workspace-core",
  "windows-sys",
 ]
 
@@ -52,6 +53,9 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "nova-abi"
 version = "0.0.0"
+dependencies = [
+ "rustc-std-workspace-core",
+]
 
 [[package]]
 name = "nova-acpi"
@@ -131,6 +135,7 @@ name = "nova-file-protocol"
 version = "0.0.0"
 dependencies = [
  "nova-vfs",
+ "rustc-std-workspace-core",
 ]
 
 [[package]]
@@ -187,6 +192,16 @@ name = "nova-pci"
 version = "0.0.0"
 
 [[package]]
+name = "nova-program"
+version = "0.0.0"
+dependencies = [
+ "nova-file-protocol",
+ "nova-rt",
+ "nova-vfs",
+ "rustc-std-workspace-core",
+]
+
+[[package]]
 name = "nova-random-driver"
 version = "0.0.0"
 dependencies = [
@@ -202,6 +217,7 @@ version = "0.0.0"
 dependencies = [
  "dlmalloc",
  "nova-abi",
+ "rustc-std-workspace-core",
 ]
 
 [[package]]
@@ -215,6 +231,10 @@ dependencies = [
  "nova-rt",
  "nova-supervision",
 ]
+
+[[package]]
+name = "nova-std-test"
+version = "0.0.0"
 
 [[package]]
 name = "nova-storage"
@@ -242,6 +262,7 @@ dependencies = [
  "nova-driver",
  "nova-driver-manifest",
  "nova-file-protocol",
+ "nova-program",
  "nova-random-driver",
  "nova-rt",
  "nova-supervision",
@@ -263,6 +284,9 @@ dependencies = [
 [[package]]
 name = "nova-vfs"
 version = "0.0.0"
+dependencies = [
+ "rustc-std-workspace-core",
+]
 
 [[package]]
 name = "nova-virtio"
@@ -317,6 +341,12 @@ dependencies = [
  "bitflags",
  "thiserror",
 ]
+
+[[package]]
+name = "rustc-std-workspace-core"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa9c45b374136f52f2d6311062c7146bff20fec063c3f5d46a410bd937746955"
 
 [[package]]
 name = "syn"

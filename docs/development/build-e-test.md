@@ -13,7 +13,9 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `kernel/nova-elf`: lettura e controllo dei programmi;
 - `kernel/nova-abi`: numeri ed errori delle chiamate al kernel;
 - `userland/nova-rt`: libreria di base dei programmi;
+- `userland/nova-program`: ciò che un programma riceve da chi lo avvia e accesso ai file;
 - `userland/nova-test-program`: programma che tenta di violare l'isolamento;
+- `userland/nova-std-test`: programma di prova della [libreria standard](libreria-standard.md);
 - `services/nova-service-manager`: gestore dei servizi;
 - `services/nova-supervision`: suo protocollo e regole di riavvio;
 - `storage/nova-vfs` e `storage/nova-filesystem`: interfaccia dei filesystem ed ext4;
@@ -31,7 +33,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | mtools | verificato con 4.0.43 (Ubuntu 24.04) | `cargo nova image`, `run`, `scenarios` |
-| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenario `file` |
+| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file` e `std` |
 | curl, tar, gzip, sha256sum | quelli di Ubuntu 24.04 | download e verifica di Limine |
 
 Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del repository scarica la versione di Rust corretta, con rustfmt, clippy, i target del kernel e di UEFI e i sorgenti della libreria standard usati da rust-analyzer.
@@ -111,6 +113,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `iommu` | Un dispositivo non raggiunge la memoria altrui; poi le stesse prove di `dispositivi` |
 | `disco` | Settori letti, scritti e conservati da un disco virtuale, anche con errori e in sola lettura. Al termine se ne controlla il contenuto |
 | `file` | File e cartelle di un disco creato da Linux, con permessi, interruzioni e disco che scompare. Al termine li controlla Linux |
+| `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati |
 | `processori` | Quattro processori usano insieme heap, pagine e dati condivisi |
 | `liberata-altro` | Un processore non raggiunge una pagina liberata da un altro |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |
@@ -158,4 +161,4 @@ Il workflow `.github/workflows/ci.yml` si esegue su Ubuntu 24.04 a ogni pull req
 
 ## Aggiornare la toolchain
 
-Si modifica `channel` in `rust-toolchain.toml` con una pull request dedicata, insieme a `rust-version` in `Cargo.toml` e alla tabella dei requisiti, dopo aver eseguito `cargo nova check` e `cargo nova scenarios`.
+Si modifica `channel` in `rust-toolchain.toml` con una pull request dedicata, insieme a `rust-version` in `Cargo.toml` e alla tabella dei requisiti, dopo aver eseguito `cargo nova check` e `cargo nova scenarios`. Le modifiche alla libreria standard vanno [riportate sulla nuova versione](../../third_party/rust-std/README.md).

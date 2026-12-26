@@ -5,7 +5,7 @@ use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread;
 
 use crate::cli::VmOptions;
-use crate::{Error, image, vm};
+use crate::{Error, image, std_library, vm};
 
 /// Codici con cui QEMU termina quando il kernel usa `exit_emulator`, in kernel/nova-hal.
 const KERNEL_SUCCESS: i32 = 33;
@@ -49,6 +49,8 @@ pub(crate) enum Devices {
     Disks,
     /// Un disco con una partizione ext4, anch'esso controllato.
     Volume,
+    /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
+    Programs,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -548,6 +550,26 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "std",
+        description: "programmi letti dal disco che usano la libreria standard di Rust",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Programs,
+        modern_cpu: false,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Ambiente e tempo provati",
+            "File provati",
+            "Accessi non autorizzati rifiutati",
+            "Thread provati",
+            "Processi provati",
+            "Libreria standard provata",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "uefi",
         description: "programma UEFI di prova, senza kernel",
         program: Program::Uefi,
@@ -575,6 +597,8 @@ pub(crate) fn find(name: &str) -> Option<&'static Scenario> {
 /// processore virtuale resta fermo a lungo e le prove possono superare il tempo massimo.
 pub(crate) fn run_all(options: &VmOptions) -> Result<(), Error> {
     let builder = image::Builder::prepare(&[Program::Kernel, Program::Uefi])?;
+    // Compilati prima, per non togliere processori alle macchine virtuali.
+    std_library::programs()?;
     let run = |scenario: &Scenario| -> Result<String, Error> {
         vm::boot(options, scenario, &builder.create(scenario)?)
     };
