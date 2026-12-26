@@ -4,6 +4,7 @@
 
 mod cargo;
 mod cli;
+mod disk;
 mod image;
 mod limine;
 mod scenario;

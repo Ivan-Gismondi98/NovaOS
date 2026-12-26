@@ -6,9 +6,9 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{env, fs, io, process, thread};
 
-use crate::Error;
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Scenario};
+use crate::{Error, disk};
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
 /// Percorsi del pacchetto `ovmf` di Ubuntu 24.04.
@@ -54,6 +54,10 @@ pub(crate) fn boot(
     }
 
     let work_dir = WorkDir::create()?;
+    let has_disks = scenario.devices == Devices::Disks;
+    if has_disks {
+        disk::create(&work_dir.0)?;
+    }
     let started = Instant::now();
     let qemu = start(options, &work_dir, &log, Some((image, scenario)))?;
     let status = wait_for_shutdown(qemu, &log, options.timeout)?;
@@ -66,6 +70,9 @@ pub(crate) fn boot(
             log_tail(&output)
         )
         .into());
+    }
+    if has_disks {
+        disk::check(&work_dir.0)?;
     }
     Ok(format!(
         "Scenario {}: risultato atteso in {:.1} s. Log: {}",
@@ -205,21 +212,10 @@ fn qemu_args(
             // La scheda grafica esiste, ma nessuna finestra ne mostra il contenuto.
             args.extend(["-device", "VGA"].map(OsString::from));
         }
-        if scenario.devices != Devices::None {
-            let mut generator = "virtio-rng-pci,disable-legacy=on".to_owned();
-            if scenario.devices == Devices::Isolated {
-                // Va indicata prima dei dispositivi che controlla. Senza l'altra opzione i
-                // dispositivi virtuali la ignorano.
-                args.extend(["-device", "intel-iommu,intremap=on"].map(OsString::from));
-                generator.push_str(",iommu_platform=on");
-            }
-            // Solo dietro una porta PCI Express il dispositivo offre il ripristino.
-            args.extend(["-device", "pcie-root-port,id=port0,chassis=1"].map(OsString::from));
-            for bus in ["port0", "pcie.0"] {
-                args.push("-device".into());
-                args.push(format!("{generator},bus={bus}").into());
-            }
-        }
+        args.extend(device_args(
+            scenario.devices,
+            vars.parent().unwrap_or(vars),
+        )?);
         args.push("-smp".into());
         args.push(scenario.processors.to_string().into());
         if scenario.modern_cpu {
@@ -236,6 +232,45 @@ fn qemu_args(
         );
         args.push("-device".into());
         args.push("virtio-blk-pci,drive=esp".into());
+    }
+    Ok(args)
+}
+
+fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Error> {
+    let mut args = Vec::new();
+    let mut add = |option: &str, value: String| args.extend([option.into(), value.into()]);
+    if matches!(devices, Devices::Isolated | Devices::Disks) {
+        // Va indicata prima dei dispositivi che controlla.
+        add("-device", "intel-iommu,intremap=on".into());
+    }
+    // Un dispositivo virtuale rispetta l'isolamento solo con `iommu_platform`.
+    let isolated = "disable-legacy=on,iommu_platform=on";
+    // Solo dietro una porta PCI Express un dispositivo offre il ripristino.
+    let port = |index| format!("pcie-root-port,id=port{index},chassis={}", index + 1);
+    match devices {
+        Devices::None => {}
+        Devices::Direct | Devices::Isolated => {
+            let options = if devices == Devices::Isolated {
+                isolated
+            } else {
+                "disable-legacy=on"
+            };
+            add("-device", port(0));
+            for bus in ["port0", "pcie.0"] {
+                add("-device", format!("virtio-rng-pci,{options},bus={bus}"));
+            }
+        }
+        Devices::Disks => {
+            for index in 0..disk::COUNT {
+                let path = disk::path(directory, index);
+                add("-device", port(index));
+                add("-blockdev", disk::source(index, &option_value(&path)?));
+                add(
+                    "-device",
+                    format!("virtio-blk-pci,{isolated},bus=port{index},drive=disco{index}"),
+                );
+            }
+        }
     }
     Ok(args)
 }

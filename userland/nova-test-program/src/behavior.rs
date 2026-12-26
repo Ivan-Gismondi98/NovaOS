@@ -93,6 +93,8 @@ behaviors! {
     FindLostDevice,
     /// Usa il gestore dei dispositivi con driver validi e difettosi.
     ManageDrivers,
+    /// Usa due dischi, il secondo in sola lettura, tramite il gestore dei dispositivi.
+    UseDisks,
     /// Driver con il difetto indicato.
     FaultyDriver,
 }

@@ -1,0 +1,106 @@
+//! Dischi dello scenario `disco`: contenuto iniziale e controllo di ciò che la prova ha scritto.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::Error;
+
+pub(crate) const COUNT: u32 = 2;
+
+// Gli stessi valori sono in userland/nova-test-program, `disks.rs`: vanno cambiati insieme.
+const SECTOR: usize = 512;
+const SECTORS: u64 = 16384;
+/// Settore del primo disco che non si riesce a leggere.
+const UNREADABLE: u64 = 1000;
+/// Settori del primo disco riscritti dalla prova.
+const WRITTEN: std::ops::Range<u64> = 100..164;
+const ORIGINAL: u8 = 1;
+const REWRITTEN: u8 = 2;
+
+fn content(sector: u64, seed: u8) -> [u8; SECTOR] {
+    let mut data = std::array::from_fn(|index| (sector as usize * 31 + index * 7) as u8 ^ seed);
+    data[..8].copy_from_slice(&sector.to_le_bytes());
+    data
+}
+
+pub(crate) fn path(directory: &Path, index: u32) -> PathBuf {
+    directory.join(format!("disco{index}.img"))
+}
+
+/// Opzioni di QEMU per aprire il disco. `path` ha già le virgole raddoppiate.
+pub(crate) fn source(index: u32, path: &str) -> String {
+    let name = format!("driver=raw,node-name=disco{index}");
+    if index == 0 {
+        format!(
+            "{name},file.driver=blkdebug,file.image.driver=file,file.image.filename={path},\
+             file.inject-error.0.event=none,file.inject-error.0.iotype=read,\
+             file.inject-error.0.sector={UNREADABLE}"
+        )
+    } else {
+        format!("{name},read-only=on,file.driver=file,file.filename={path}")
+    }
+}
+
+pub(crate) fn create(directory: &Path) -> Result<(), Error> {
+    let data: Vec<u8> = (0..SECTORS)
+        .flat_map(|sector| content(sector, ORIGINAL))
+        .collect();
+    for index in 0..COUNT {
+        fs::write(path(directory, index), &data)?;
+    }
+    Ok(())
+}
+
+/// Controlla ogni settore, anche quelli che la prova non doveva toccare.
+pub(crate) fn check(directory: &Path) -> Result<(), Error> {
+    for index in 0..COUNT {
+        let data = fs::read(path(directory, index))?;
+        if data.len() as u64 != SECTORS * SECTOR as u64 {
+            return Err(format!("il disco {index} ha cambiato dimensione").into());
+        }
+        for (sector, found) in (0..).zip(data.as_chunks::<SECTOR>().0) {
+            let written = index == 0 && WRITTEN.contains(&sector);
+            let seed = if written { REWRITTEN } else { ORIGINAL };
+            if *found != content(sector, seed) {
+                return Err(format!(
+                    "disco {index}: contenuto inatteso nel settore {sector}{}",
+                    if written { ", da riscrivere" } else { "" }
+                )
+                .into());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::FileExt;
+    use std::{env, process};
+
+    use super::*;
+
+    #[test]
+    fn missing_and_misplaced_writes_are_found() {
+        let directory = env::temp_dir().join(format!("nova-disk-{}", process::id()));
+        fs::create_dir(&directory).unwrap();
+        create(&directory).unwrap();
+        let file = fs::File::options()
+            .write(true)
+            .open(path(&directory, 0))
+            .unwrap();
+        let write = |sector: u64, data: [u8; SECTOR]| {
+            file.write_all_at(&data, sector * SECTOR as u64).unwrap();
+            check(&directory).is_ok()
+        };
+
+        let results: Vec<_> = WRITTEN
+            .map(|sector| write(sector, content(sector, REWRITTEN)))
+            .collect();
+        let misplaced = write(WRITTEN.end, content(WRITTEN.end, REWRITTEN));
+        fs::remove_dir_all(&directory).unwrap();
+        // Il controllo riesce solo dopo l'ultima scrittura prevista.
+        assert_eq!(results.iter().position(|ok| *ok), Some(results.len() - 1));
+        assert!(!misplaced);
+    }
+}
