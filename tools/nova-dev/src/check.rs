@@ -39,13 +39,24 @@ impl Check {
 
 /// Attende un messaggio della macchina virtuale.
 pub(crate) fn wait_for(log: &Path, message: &str, end: Instant) -> Result<(), Error> {
+    wait_count(log, message, 1, end)
+}
+
+/// Attende che un messaggio sia comparso `count` volte.
+pub(crate) fn wait_count(
+    log: &Path,
+    message: &str,
+    count: usize,
+    end: Instant,
+) -> Result<(), Error> {
     loop {
         let output = fs::read(log).unwrap_or_default();
-        if String::from_utf8_lossy(&output).contains(message) {
+        let found = String::from_utf8_lossy(&output).matches(message).count();
+        if found >= count {
             return Ok(());
         }
         if Instant::now() >= end {
-            return Err(format!("manca \"{message}\"").into());
+            return Err(format!("\"{message}\" comparso {found} volte su {count}").into());
         }
         thread::sleep(POLL_INTERVAL);
     }

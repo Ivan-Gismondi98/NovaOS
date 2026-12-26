@@ -24,6 +24,7 @@ mod sharing;
 mod sound;
 mod std_library;
 mod timing;
+mod usb;
 mod vm;
 mod volume;
 mod windows;

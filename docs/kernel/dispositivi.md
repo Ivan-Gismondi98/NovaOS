@@ -41,7 +41,9 @@ L'uso finisce quando il programma ha chiuso l'handle e non vede più registri e 
 3. restituisce la memoria condivisa;
 4. rende il dispositivo disponibile al programma successivo.
 
-Se il dispositivo non prevede il ripristino e ha avuto accesso alla memoria, resta spento fino al riavvio. Senza isolamento **quella memoria non viene più riutilizzata**; con l'isolamento attivo torna disponibile, perché il dispositivo non può più raggiungerla.
+Se il dispositivo non sa ripristinarsi da solo, il kernel ripristina l'intero bus tramite il collegamento che lo precede, ma soltanto se non vi si trova nessun'altra funzione.
+
+Se nemmeno questo è possibile, e il dispositivo ha avuto accesso alla memoria, resta spento fino al riavvio. Senza isolamento **quella memoria non viene più riutilizzata**; con l'isolamento attivo torna disponibile, perché il dispositivo non può più raggiungerla.
 
 ## Isolamento della memoria
 

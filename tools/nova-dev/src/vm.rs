@@ -13,7 +13,7 @@ use crate::cli::VmOptions;
 use crate::scenario::{Devices, Interface, Scenario};
 use crate::{
     Error, components, disk, input, installation, installed, interaction, linux, network, qmp,
-    screen, sharing, sound, std_library, timing, volume, windows,
+    screen, sharing, sound, std_library, timing, usb, volume, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -84,7 +84,7 @@ pub(crate) fn boot(
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-finestre")?;
             windows::prepare(&work_dir.0)?;
         }
-        Devices::Interaction => {
+        Devices::Interaction | Devices::UsbInteraction => {
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-interazione")?;
             interaction::prepare(&work_dir.0)?;
         }
@@ -138,8 +138,10 @@ pub(crate) fn boot(
     let check: Option<Function> = match scenario.devices {
         Devices::Screens => Some(screen::check),
         Devices::Inputs => Some(input::check),
+        Devices::Usb => Some(usb::check),
         Devices::Windows => Some(windows::check),
         Devices::Interaction => Some(interaction::check),
+        Devices::UsbInteraction => Some(interaction::check_usb),
         Devices::Timing => Some(timing::check),
         Devices::Components => Some(components::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
@@ -398,6 +400,7 @@ fn qemu_args(
             | Devices::Interaction
             | Devices::Timing
             | Devices::Components
+            | Devices::UsbInteraction
             | Devices::Sharing { .. },
         ) => "1024",
         Some(Devices::Graphics | Devices::LinuxTools(_)) => "512",
@@ -439,6 +442,19 @@ fn qemu_args(
     Ok(args)
 }
 
+/// Un controller USB con una tastiera e un mouse, dietro un collegamento tutto suo.
+fn add_usb(add: &mut impl FnMut(&str, String), port: String, index: usize) {
+    let controller = usb::CONTROLLER;
+    add("-device", port);
+    add(
+        "-device",
+        format!("qemu-xhci,id={controller},bus=port{index}"),
+    );
+    for (name, kind) in usb::DEVICES {
+        add("-device", format!("{kind},id={name},bus={controller}.0"));
+    }
+}
+
 fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Error> {
     let mut args = Vec::new();
     let mut add = |option: &str, value: String| args.extend([option.into(), value.into()]);
@@ -450,6 +466,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Sound
             | Devices::Screens
             | Devices::Inputs
+            | Devices::Usb
             | Devices::Volume
             | Devices::Volumes
             | Devices::Programs
@@ -462,6 +479,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Packages
             | Devices::Windows
             | Devices::Interaction
+            | Devices::UsbInteraction
             | Devices::Timing
             | Devices::Components
             | Devices::Sharing { .. }
@@ -517,6 +535,11 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
         }
+        Devices::Usb => {
+            add_usb(&mut add, port(0), 0);
+            let control = option_value(&qmp::path(directory))?;
+            add("-qmp", format!("unix:{control},server=on,wait=off"));
+        }
         Devices::Direct | Devices::Isolated => {
             let options = if devices == Devices::Isolated {
                 isolated
@@ -541,6 +564,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Packages
         | Devices::Windows
         | Devices::Interaction
+        | Devices::UsbInteraction
         | Devices::Timing
         | Devices::Components
         | Devices::Sharing { .. }
@@ -608,7 +632,11 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     };
     let is_used = matches!(
         devices,
-        Devices::Interaction | Devices::Timing | Devices::Components | Devices::Sharing { .. }
+        Devices::Interaction
+            | Devices::UsbInteraction
+            | Devices::Timing
+            | Devices::Components
+            | Devices::Sharing { .. }
     );
     if is_used || devices == Devices::Windows {
         let card = screen::CARD;
@@ -634,15 +662,18 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         add("-qmp", format!("unix:{control},server=on,wait=off"));
     }
     if is_used {
-        for (index, kind) in (10..).zip(["keyboard", "mouse", "multitouch"]) {
-            if kind == "multitouch"
-                && !matches!(devices, Devices::Interaction | Devices::Components)
-            {
-                continue;
-            }
+        let kinds: &[&str] = match devices {
+            Devices::UsbInteraction => &[],
+            Devices::Interaction | Devices::Components => &["keyboard", "mouse", "multitouch"],
+            _ => &["keyboard", "mouse"],
+        };
+        if devices == Devices::UsbInteraction {
+            add_usb(&mut add, port(10), 10);
+        }
+        for (index, kind) in (10..).zip(kinds) {
             add("-device", port(index));
             let mut device = format!("virtio-{kind}-pci,{isolated},bus=port{index}");
-            if kind == "mouse" {
+            if *kind == "mouse" {
                 // Anche lo schermo tattile accetta i pulsanti, e altrimenti li riceve l'ultimo pronto.
                 write!(device, ",display={}", screen::CARD)?;
             }

@@ -1,8 +1,8 @@
 # Tastiere, mouse e schermi tattili
 
-Un dispositivo di input invia eventi: tasti, pulsanti, movimenti, posizioni, rotellina e dita. Chi li riceve parla sempre lo stesso protocollo, `drivers/nova-input`, qualunque sia il driver. Oggi l'unico è `drivers/nova-input-driver`, per i dispositivi virtuali VirtIO di QEMU; `drivers/nova-evdev` ne traduce gli eventi. I programmi usano `drivers/nova-input-client`. Le scelte e i motivi sono nella decisione [0057](../decisions/0057-dispositivi-di-input.md).
+Un dispositivo di input invia eventi: tasti, pulsanti, movimenti, posizioni, rotellina e dita. Chi li riceve parla sempre lo stesso protocollo, `drivers/nova-input`, qualunque sia il driver. `drivers/nova-input-driver` serve i dispositivi virtuali VirtIO di QEMU, i cui eventi sono tradotti da `drivers/nova-evdev`; `drivers/nova-usb-driver` serve quelli [USB](usb.md). La consegna al client è in comune, in `drivers/nova-input-server`. I programmi usano `drivers/nova-input-client`. Le scelte e i motivi sono nella decisione [0057](../decisions/0057-dispositivi-di-input.md).
 
-Il driver non conosce finestre, disposizione della tastiera né gesti: spettano al servizio grafico, che è l'unico a raggiungerlo: vedere [Finestre](../display/finestre.md#input). Un'applicazione non deve mai ricevere questo canale, perché vedrebbe tutto ciò che l'utente scrive. Nessun dispositivo fisico è supportato.
+Il driver non conosce finestre, disposizione della tastiera né gesti: spettano al servizio grafico, che è l'unico a raggiungerlo: vedere [Finestre](../display/finestre.md#input). Un'applicazione non deve mai ricevere questo canale, perché vedrebbe tutto ciò che l'utente scrive. Nessun dispositivo fisico è stato provato.
 
 ## Uso
 
@@ -40,4 +40,4 @@ In QEMU, scenario `input`. Mentre la macchina è accesa, `cargo nova` aziona qua
 - Mancano i tasti multimediali che non fanno parte della pagina 7, come quelli di riproduzione.
 - QEMU scarta un gruppo di cambiamenti se il driver non ha lasciato abbastanza posti, e non lo comunica. Il driver lo suppone quando ne restano pochi, e in quel caso segnala una perdita; un solo gruppo con più di 64 cambiamenti sparirebbe senza avviso.
 - Pressione, inclinazione della penna e dimensione delle dita vengono ignorate.
-- I dispositivi si cercano solo all'avvio: collegarne uno dopo non ha effetto.
+- I dispositivi VirtIO e i controller USB si cercano solo all'avvio. Tastiere e mouse USB si possono invece collegare in qualsiasi momento.

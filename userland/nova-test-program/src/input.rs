@@ -17,16 +17,16 @@ use crate::ipc::{channel, ok};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
-const A: u16 = 0x04;
-const B: u16 = 0x05;
+pub(crate) const A: u16 = 0x04;
+pub(crate) const B: u16 = 0x05;
 const F24: u16 = 0x73;
 const SHIFT: u16 = 0xe1;
 /// Tasti provati, in quest'ordine. 0x32 si trova solo su alcune tastiere, al posto di 0x31.
 const KEYS: [(u16, u16); 3] = [(0x04, 0x31), (0x33, 0x65), (0xe0, 0xe7)];
 /// Dopo questi tasti tools/nova-dev attende: il dispositivo ne può conservare pochi.
-const BATCH: usize = 7;
+const BATCH: usize = 3;
 
-fn done<T>(result: Result<T, InputError>) -> T {
+pub(crate) fn done<T>(result: Result<T, InputError>) -> T {
     match result {
         Ok(value) => value,
         Err(_) => panic!("dispositivo di input non utilizzabile"),
@@ -34,14 +34,14 @@ fn done<T>(result: Result<T, InputError>) -> T {
 }
 
 /// Riceve gli eventi uno alla volta.
-struct Reader {
-    input: Input,
+pub(crate) struct Reader {
+    pub(crate) input: Input,
     changes: ipc::Event,
     events: Option<Events>,
 }
 
 impl Reader {
-    fn open(input: Input) -> Self {
+    pub(crate) fn open(input: Input) -> Self {
         // Il driver può accorgersi della chiusura del client precedente poco dopo.
         let changes = loop {
             match input.open() {
@@ -82,7 +82,7 @@ impl Reader {
     }
 
     /// Eventi avvenuti insieme: solo l'ultimo lo indica, e l'istante è lo stesso.
-    fn expect(&mut self, kinds: &[EventKind]) {
+    pub(crate) fn expect(&mut self, kinds: &[EventKind]) {
         let mut time = None;
         for (index, kind) in kinds.iter().enumerate() {
             let event = self.next();
@@ -98,11 +98,11 @@ impl Reader {
     }
 }
 
-fn key(code: u16, is_pressed: bool) -> EventKind {
+pub(crate) fn key(code: u16, is_pressed: bool) -> EventKind {
     EventKind::Key { code, is_pressed }
 }
 
-fn button(button: Button, is_pressed: bool) -> EventKind {
+pub(crate) fn button(button: Button, is_pressed: bool) -> EventKind {
     EventKind::Button { button, is_pressed }
 }
 
@@ -150,6 +150,25 @@ fn use_keyboard(session: &Session) -> Input {
     assert!(done(reader.input.read()).next().is_none());
 
     let _ = nova_rt::log("Tastiera pronta");
+    check_keys(&mut reader);
+    check_times(&mut reader);
+    check_loss(&mut reader);
+
+    // Un nuovo client non sa nulla dei tasti premuti per il precedente.
+    let _ = nova_rt::log("Tasti da tenere premuti");
+    reader.expect(&[key(SHIFT, true)]);
+    reader.expect(&[key(A, true)]);
+    drop(reader);
+    let mut reader = Reader::open(other);
+    let _ = nova_rt::log("Nuovo client pronto");
+    reader.expect(&[key(B, true)]);
+    reader.expect(&[key(SHIFT, true)]);
+    let _ = nova_rt::log("Tastiera provata");
+    reader.input
+}
+
+/// Ogni tasto, premuto e rilasciato, nell'ordine e con istanti che non tornano indietro.
+pub(crate) fn check_keys(reader: &mut Reader) {
     let mut count = 0;
     let mut last = nova_rt::now();
     for (first, end) in KEYS {
@@ -168,20 +187,6 @@ fn use_keyboard(session: &Session) -> Input {
             }
         }
     }
-    check_times(&mut reader);
-    check_loss(&mut reader);
-
-    // Un nuovo client non sa nulla dei tasti premuti per il precedente.
-    let _ = nova_rt::log("Tasti da tenere premuti");
-    reader.expect(&[key(SHIFT, true)]);
-    reader.expect(&[key(A, true)]);
-    drop(reader);
-    let mut reader = Reader::open(other);
-    let _ = nova_rt::log("Nuovo client pronto");
-    reader.expect(&[key(B, true)]);
-    reader.expect(&[key(SHIFT, true)]);
-    let _ = nova_rt::log("Tastiera provata");
-    reader.input
 }
 
 /// L'istante è quello dell'evento, non della lettura.
