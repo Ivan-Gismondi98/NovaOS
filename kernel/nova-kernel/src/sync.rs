@@ -9,7 +9,7 @@ use core::ops::{Deref, DerefMut};
 use core::time::Duration;
 
 use nova_hal::Lock;
-use nova_sched::ThreadId;
+use nova_scheduler::ThreadId;
 
 use crate::{threads, time};
 

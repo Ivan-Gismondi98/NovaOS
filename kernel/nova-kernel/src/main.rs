@@ -2,7 +2,8 @@
 //!
 //! Oggi installa la gestione delle eccezioni, riceve i dati di avvio, li controlla, ne scrive un
 //! riepilogo sulla seriale, prende il controllo di memoria, interrupt, timer e processori ed esegue
-//! thread propri. Non gestisce ancora processi o dispositivi.
+//! thread propri. Sa avviare programmi isolati, ma oggi lo fa solo nelle prove: non gestisce ancora
+//! file e dispositivi.
 
 #![no_std]
 #![no_main]
@@ -19,6 +20,7 @@ mod heap;
 mod limine;
 mod memory;
 mod panic;
+mod process;
 mod processors;
 mod sync;
 mod tests;
@@ -29,7 +31,7 @@ use alloc::boxed::Box;
 
 use nova_boot_protocol::RawBootInfo;
 use nova_hal::Exception;
-use nova_sched::{Affinity, Class};
+use nova_scheduler::{Affinity, Class};
 
 /// Primo codice Rust eseguito, chiamato da [`entry`] sullo stack del kernel.
 fn kernel_main() -> ! {
@@ -57,6 +59,7 @@ fn kernel_main() -> ! {
     time::init(&tables);
     processors::start(&info, &tables);
 
+    process::init();
     threads::init();
     deferred::init();
     let raw = Box::new(raw);
@@ -82,6 +85,9 @@ fn first_thread(raw: &RawBootInfo) {
 }
 
 fn on_exception(exception: &Exception) {
+    if exception.is_from_user() {
+        process::on_exception(exception);
+    }
     if exception.is_breakpoint() {
         println!("Eccezione: {exception}");
         return;

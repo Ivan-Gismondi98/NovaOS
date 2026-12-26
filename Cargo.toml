@@ -3,13 +3,17 @@ resolver = "3"
 members = [
     "boot/nova-boot-protocol",
     "boot/nova-uefi-app",
+    "kernel/nova-abi",
     "kernel/nova-acpi",
+    "kernel/nova-elf",
     "kernel/nova-hal",
     "kernel/nova-kernel",
     "kernel/nova-memory",
-    "kernel/nova-sched",
+    "kernel/nova-scheduler",
     "kernel/nova-time",
     "tools/nova-dev",
+    "userland/nova-rt",
+    "userland/nova-test-program",
 ]
 
 [workspace.package]

@@ -13,6 +13,10 @@ impl Context {
     /// Contesto da riempire con [`switch_context`]. Non si può riprendere prima.
     pub const EMPTY: Self = Self { stack: 0 };
 
+    pub(super) fn stack_pointer(&self) -> u64 {
+        self.stack
+    }
+
     /// Prepara uno stack nuovo: alla prima ripresa viene chiamata `entry` con `argument`, con gli
     /// interrupt disabilitati.
     ///

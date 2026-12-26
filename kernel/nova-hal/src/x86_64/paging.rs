@@ -61,6 +61,66 @@ impl AddressSpace {
         Ok(space)
     }
 
+    /// Crea lo spazio di un processo: condivide la metà superiore con `kernel`, la metà inferiore è
+    /// vuota.
+    ///
+    /// Le aree che il kernel aggiunge in seguito compaiono qui solo se la loro voce di primo livello
+    /// esisteva già.
+    ///
+    /// # Safety
+    ///
+    /// Come per [`Self::new`]. Le tabelle di `kernel` devono esistere più a lungo.
+    pub unsafe fn for_process(kernel: &Self, frames: Frames<'_>) -> Result<Self, MapError> {
+        // SAFETY: garantito da chi chiama.
+        let mut space = unsafe { Self::new(kernel.direct_map, frames)? };
+        for index in ENTRIES / 2..ENTRIES {
+            // SAFETY: entrambe le tabelle esistono e l'indice è valido.
+            unsafe {
+                space
+                    .entry(space.root, index)
+                    .write(kernel.entry(kernel.root, index).read());
+            }
+        }
+        // Può essere in uso su questo processore: le rimozioni devono scartare le traduzioni.
+        space.active = true;
+        Ok(space)
+    }
+
+    /// Smonta lo spazio di un processo e restituisce ogni pagina della metà inferiore, tabelle
+    /// comprese.
+    ///
+    /// # Safety
+    ///
+    /// Lo spazio viene da [`Self::for_process`] e nessun processore lo sta usando. Le pagine mappate
+    /// nella metà inferiore devono appartenere solo a questo spazio ed essere da 4 KiB.
+    pub unsafe fn destroy(self, release: &mut dyn FnMut(u64)) {
+        for index in 0..ENTRIES / 2 {
+            self.release_entry(self.root, index, 4, release);
+        }
+        release(self.root);
+    }
+
+    fn release_entry(&self, table: u64, index: usize, level: u32, release: &mut dyn FnMut(u64)) {
+        // SAFETY: indica una voce di una tabella di questo spazio.
+        let value = unsafe { self.entry(table, index).read() };
+        if value & PRESENT == 0 {
+            return;
+        }
+        if level > 1 {
+            assert!(value & LARGE == 0, "pagina grande in un processo");
+            for index in 0..ENTRIES {
+                self.release_entry(value & ADDRESS, index, level - 1, release);
+            }
+        }
+        release(value & ADDRESS);
+    }
+
+    /// Identifica lo spazio in [`activate_space`].
+    #[must_use]
+    pub fn root(&self) -> u64 {
+        self.root
+    }
+
     /// Mappa `length` byte da `physical` a `virtual_start`, entrambi allineati alla pagina.
     ///
     /// In caso di errore rimuove ciò che aveva già mappato. Rifiuta la memoria insieme scrivibile
@@ -266,6 +326,16 @@ impl AddressSpace {
     }
 }
 
+/// Passa allo spazio con la radice indicata.
+///
+/// # Safety
+///
+/// Come per [`AddressSpace::activate`]. Lo spazio deve esistere finché resta in uso.
+pub unsafe fn activate_space(root: u64) {
+    // SAFETY: garantito da chi chiama.
+    unsafe { asm!("mov cr3, {}", in(reg) root, options(nostack, preserves_flags)) };
+}
+
 fn index(address: u64, level: u32) -> usize {
     (address >> (12 + 9 * (level - 1))) as usize % ENTRIES
 }
@@ -319,6 +389,15 @@ pub fn enable_protections() -> Protections {
     const FEATURE_REGISTER: u32 = 0xc000_0080;
     const NO_EXECUTE_ENABLE: u64 = 1 << 11;
     const WRITE_PROTECT: u64 = 1 << 16;
+    /// Rende non valide le istruzioni in virgola mobile e vettoriali. Finché il kernel non ne salva
+    /// i registri, un programma potrebbe leggervi i dati di un altro.
+    const NO_FLOATING_POINT: u64 = 1 << 2;
+    const VECTOR_FEATURES: u64 = 1 << 9 | 1 << 10 | 1 << 18;
+    /// Lettura dei contatori di prestazioni e scrittura delle basi dei segmenti da parte dei
+    /// programmi.
+    const USER_FEATURES: u64 = 1 << 8 | 1 << 16;
+    /// Istruzione alternativa per le chiamate, che il kernel non gestisce.
+    const FAST_SYSTEM_CALL: u64 = 1 << 0;
     const USER_INSTRUCTION_PREVENTION: u64 = 1 << 11;
     const SUPERVISOR_EXECUTION_PREVENTION: u64 = 1 << 20;
     const SUPERVISOR_ACCESS_PREVENTION: u64 = 1 << 21;
@@ -352,13 +431,14 @@ pub fn enable_protections() -> Protections {
         control |= SUPERVISOR_ACCESS_PREVENTION;
     }
 
-    // SAFETY: i bit attivati sono supportati e aggiungono soltanto restrizioni: il kernel non
+    // SAFETY: i bit attivati sono supportati e quelli spenti riguardano funzioni non usate: il
+    // risultato aggiunge soltanto restrizioni. il kernel non
     // esegue dati, non scrive in pagine di sola lettura e non ha pagine utente in uso. La tabella
     // PAT coincide con quella impostata dal loader, quindi le mappe attuali non cambiano tipo.
     unsafe {
         registers::write(
             FEATURE_REGISTER,
-            registers::read(FEATURE_REGISTER) | NO_EXECUTE_ENABLE,
+            registers::read(FEATURE_REGISTER) & !FAST_SYSTEM_CALL | NO_EXECUTE_ENABLE,
         );
         registers::write(PAT_REGISTER, PAT);
         asm!(
@@ -370,9 +450,9 @@ pub fn enable_protections() -> Protections {
             "and {value}, {kept}",
             "mov cr4, {value}",
             value = out(reg) _,
-            bits = in(reg) WRITE_PROTECT,
+            bits = in(reg) WRITE_PROTECT | NO_FLOATING_POINT,
             control = in(reg) control,
-            kept = in(reg) !GLOBAL_PAGES,
+            kept = in(reg) !(GLOBAL_PAGES | VECTOR_FEATURES | USER_FEATURES),
             options(nostack)
         );
     }
@@ -518,6 +598,35 @@ mod tests {
             Err(MapError::OutOfMemory)
         );
         assert_eq!(space.translate(start), None);
+    }
+
+    #[test]
+    fn process_spaces_share_only_the_kernel_half() {
+        let mut memory = Memory::new(32);
+        let mut kernel = memory.space();
+        memory.map(&mut kernel, KERNEL, 0, PAGE_SIZE, DATA).unwrap();
+        let first = memory.used as u64;
+        // SAFETY: `frame` fornisce pagine del vettore, ciascuna una sola volta.
+        let mut process =
+            unsafe { AddressSpace::for_process(&kernel, &mut || memory.frame()).unwrap() };
+        assert_eq!(process.translate(KERNEL), Some((0, DATA)));
+
+        let user = Access { user: true, ..DATA };
+        for address in [0x1000, 0x7fff_ffff_f000 - PAGE_SIZE] {
+            let page = memory.frame().unwrap();
+            memory
+                .map(&mut process, address, page, PAGE_SIZE, user)
+                .unwrap();
+            assert_eq!(kernel.translate(address), None);
+        }
+
+        // Tornano tutte le pagine del processo, una volta ciascuna, e nessuna del kernel.
+        let mut released = Vec::new();
+        // SAFETY: lo spazio non è mai stato attivato.
+        unsafe { process.destroy(&mut |frame| released.push(frame / PAGE_SIZE)) };
+        released.sort_unstable();
+        assert_eq!(released, (first..memory.used as u64).collect::<Vec<_>>());
+        assert_eq!(kernel.translate(KERNEL), Some((0, DATA)));
     }
 
     #[test]

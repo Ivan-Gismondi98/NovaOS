@@ -46,6 +46,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Interrupt e tempo | APIC locale, orologio dal contatore ACPI, timer su richiesta, lavoro rinviato. Approvata per delega, da rivedere | [0006](0006-interrupt-e-tempo.md) |
 | Processori | Avvio con codice proprio, fino a 64, coordinati da messaggi. Approvata per delega, da rivedere | [0007](0007-piu-processori.md) |
 | Thread e scheduler iniziale | Precedenza limitata per Critical e Realtime, tempo proporzionale per le altre classi, elenco unico. Approvata per delega, da rivedere | [0008](0008-thread-e-scheduler.md) |
+| Processi | Memoria separata, programmi ELF rilocabili, chiamate provvisorie. Approvata per delega, da rivedere | [0009](0009-processi-e-chiamate.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
 ## Proposte
@@ -115,3 +116,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0006](0006-interrupt-e-tempo.md) | Interrupt, orologio e timer | Approvata per delega, da rivedere |
 | [0007](0007-piu-processori.md) | Avvio e coordinamento dei processori | Approvata per delega, da rivedere |
 | [0008](0008-thread-e-scheduler.md) | Thread del kernel e scheduler iniziale | Approvata per delega, da rivedere |
+| [0009](0009-processi-e-chiamate.md) | Processi e prime chiamate al kernel | Approvata per delega, da rivedere |

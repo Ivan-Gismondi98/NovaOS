@@ -10,6 +10,7 @@ mod registers;
 mod segments;
 mod serial;
 mod startup;
+mod user;
 
 use core::arch::asm;
 use core::arch::x86_64::__cpuid;
@@ -21,7 +22,7 @@ pub use interrupts::{
     ReferenceCounter, board_seconds, controller_id, enable_interrupts, init_interrupts,
     interrupt_controller, measure_timer, set_timer, stop_timer, wait_for_interrupt,
 };
-pub use paging::{AddressSpace, enable_protections};
+pub use paging::{AddressSpace, activate_space, enable_protections};
 pub(crate) use processors::serve_requests;
 pub use processors::{
     flush_all_processors, is_online, online_processors, processor_index, stop_other_processors,
@@ -30,6 +31,7 @@ pub use processors::{
 pub use segments::ProcessorTables;
 pub use serial::SerialPort;
 pub use startup::{reset_processor, start_processor, write_startup_page};
+pub use user::{SystemCall, leave_user, run_user, set_user_handlers, set_user_stack};
 
 use crate::{CpuInfo, MAX_PROCESSORS, Outcome};
 
@@ -60,6 +62,33 @@ pub fn init(on_exception: fn(&Exception)) {
         segments::load_first();
         exceptions::load(on_exception);
     }
+}
+
+/// Numero difficile da prevedere, per scegliere gli indirizzi dei programmi.
+///
+/// Se il processore non ha un generatore proprio il valore dipende solo dall'istante: non è adatto a
+/// chiavi o segreti.
+#[must_use]
+pub fn random_address_bits() -> u64 {
+    const GENERATOR: u32 = 1 << 30;
+    if __cpuid(1).ecx & GENERATOR != 0 {
+        for _ in 0..10 {
+            let (value, valid): (u64, u8);
+            // SAFETY: il processore supporta l'istruzione, che scrive solo i registri indicati.
+            unsafe {
+                asm!("rdrand {}", "setc {}", out(reg) value, out(reg_byte) valid, options(nomem, nostack));
+            }
+            if valid != 0 {
+                return value;
+            }
+        }
+    }
+    // SAFETY: legge un contatore presente su ogni processore a 64 bit.
+    let mut value = unsafe { core::arch::x86_64::_rdtsc() };
+    // Distribuisce i bit bassi, i più variabili, su tutto il valore.
+    value = (value ^ value >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    value = (value ^ value >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
+    value ^ value >> 31
 }
 
 /// Prepara un processore avviato con [`start_processor`] e lo dichiara attivo.

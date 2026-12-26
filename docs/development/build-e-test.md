@@ -1,13 +1,17 @@
 # Build e test
 
-Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace contiene cinque crate:
+Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace contiene questi crate:
 
-- `kernel/nova-kernel`: kernel minimo, che gestisce le eccezioni, controlla i dati di avvio, prende il controllo di memoria, interrupt, timer e processori, esegue thread propri e scrive sulla seriale;
+- `kernel/nova-kernel`: kernel minimo, che gestisce le eccezioni, controlla i dati di avvio, prende il controllo di memoria, interrupt, timer e processori, esegue thread propri e programmi isolati e scrive sulla seriale;
 - `kernel/nova-hal`: accesso all'hardware, separato per architettura;
 - `kernel/nova-acpi`: lettura delle tabelle del firmware;
-- `kernel/nova-sched`: regole dello scheduler;
+- `kernel/nova-scheduler`: regole dello scheduler;
 - `kernel/nova-time`: calcoli dell'orologio e coda dei timer;
 - `kernel/nova-memory`: scelta delle pagine fisiche e degli indirizzi virtuali;
+- `kernel/nova-elf`: lettura e controllo dei programmi;
+- `kernel/nova-abi`: numeri ed errori delle chiamate al kernel;
+- `userland/nova-rt`: libreria di base dei programmi;
+- `userland/nova-test-program`: programma che tenta di violare l'isolamento;
 - `boot/nova-boot-protocol`: dati che il loader consegna al kernel e loro validazione;
 - `boot/nova-uefi-app`: programma UEFI di prova della Fase 1, utile per verificare il firmware;
 - `tools/nova-dev`: strumento che esegue controlli, build, test, creazione dell'immagine e avvio della VM.
@@ -47,7 +51,7 @@ I comandi Cargo generici, come `cargo build --workspace`, non funzionano sull'in
 
 `cargo nova run` ripete tutta la catena senza interventi manuali:
 
-1. compila il kernel per x86-64;
+1. compila per x86-64 il kernel e il programma di prova;
 2. scarica Limine, se non è già in `target/nova/`, e ne controlla l'impronta SHA-256;
 3. crea un volume FAT32 da 64 MiB con loader, configurazione e kernel;
 4. avvia QEMU con OVMF e con l'immagine in sola lettura, senza finestra né rete;
@@ -88,6 +92,8 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `utente`, `utente-codice` | Il kernel non può leggere né eseguire pagine utente, con un processore simulato completo |
 | `tempo` | Orologio, timer, lavoro rinviato e interrupt in attesa |
 | `thread` | Creazione e fine dei thread, attese, suddivisione del tempo tra le classi |
+| `processo` | Programmi con memoria propria: avvio, fine, limite di memoria, chiusura forzata |
+| `isolamento` | Programmi ostili: ogni tentativo viene fermato e il resto continua |
 | `processori` | Quattro processori usano insieme heap, pagine e dati condivisi |
 | `liberata-altro` | Un processore non raggiunge una pagina liberata da un altro |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |

@@ -1,0 +1,102 @@
+//! Libreria di base dei programmi di NOVA OS.
+//!
+//! **Interfaccia provvisoria.** Il kernel non esegue ancora programmi installati: oggi la usa solo
+//! il programma di prova.
+
+#![no_std]
+
+use core::arch::asm;
+use core::panic::PanicInfo;
+use core::ptr::{self, NonNull};
+use core::time::Duration;
+
+pub use nova_abi::{Call, CallError, MAX_LOG};
+
+/// Codice di uscita dopo un panic, lo stesso dei programmi Rust su altri sistemi.
+const PANIC_EXIT_CODE: u32 = 101;
+
+/// Chiama il kernel con valori qualsiasi. Le altre funzioni sono più comode e sicure.
+///
+/// # Safety
+///
+/// La chiamata non deve togliere memoria ancora in uso: può farlo solo [`Call::Unmap`].
+pub unsafe fn call(number: u64, arguments: [u64; 3]) -> Result<u64, CallError> {
+    let result: u64;
+    // SAFETY: il kernel conserva tutti i registri tranne rax e legge soltanto la memoria indicata.
+    // Per il resto garantisce chi chiama.
+    unsafe {
+        asm!(
+            "int {vector}",
+            vector = const nova_abi::VECTOR,
+            inlateout("rax") number => result,
+            in("rdi") arguments[0],
+            in("rsi") arguments[1],
+            in("rdx") arguments[2],
+        );
+    }
+    nova_abi::decode(result)
+}
+
+pub fn exit(code: u32) -> ! {
+    // SAFETY: la chiamata non toglie memoria: il programma finisce qui.
+    let _ = unsafe { call(Call::Exit as u64, [code.into(), 0, 0]) };
+    // Il kernel non ritorna da questa chiamata.
+    loop {
+        core::hint::spin_loop();
+    }
+}
+
+/// Scrive un messaggio nel registro del kernel, al massimo [`MAX_LOG`] byte senza caratteri di
+/// controllo.
+pub fn log(text: &str) -> Result<(), CallError> {
+    let arguments = [text.as_ptr().addr() as u64, text.len() as u64, 0];
+    // SAFETY: la chiamata legge soltanto il testo.
+    unsafe { call(Call::Log as u64, arguments) }.map(drop)
+}
+
+pub fn yield_now() {
+    // SAFETY: la chiamata non usa memoria. Non può fallire.
+    let _ = unsafe { call(Call::Yield as u64, [0; 3]) };
+}
+
+pub fn sleep(duration: Duration) -> Result<(), CallError> {
+    let nanoseconds = u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX);
+    // SAFETY: la chiamata non usa memoria.
+    unsafe { call(Call::Sleep as u64, [nanoseconds, 0, 0]) }.map(drop)
+}
+
+/// Tempo trascorso dall'avvio del sistema.
+#[must_use]
+pub fn now() -> Duration {
+    // SAFETY: la chiamata non usa memoria.
+    let result = unsafe { call(Call::Now as u64, [0; 3]) };
+    Duration::from_nanos(result.unwrap_or(0))
+}
+
+/// Chiede memoria azzerata. `length` è in byte, multiplo di 4096.
+pub fn map(length: usize) -> Result<NonNull<u8>, CallError> {
+    // SAFETY: la chiamata aggiunge soltanto memoria.
+    let address = unsafe { call(Call::Map as u64, [length as u64, 0, 0]) }?;
+    NonNull::new(ptr::with_exposed_provenance_mut(address as usize)).ok_or(CallError::Memory)
+}
+
+/// Restituisce memoria ottenuta con [`map`].
+///
+/// # Safety
+///
+/// Nessuno deve più usarla.
+pub unsafe fn unmap(start: NonNull<u8>, length: usize) -> Result<(), CallError> {
+    let arguments = [start.addr().get() as u64, length as u64, 0];
+    // SAFETY: garantito da chi chiama.
+    unsafe { call(Call::Unmap as u64, arguments) }.map(drop)
+}
+
+#[panic_handler]
+fn on_panic(info: &PanicInfo<'_>) -> ! {
+    // Il messaggio completo richiederebbe memoria in cui comporlo.
+    let _ = log(info.message().as_str().unwrap_or("panic"));
+    if let Some(location) = info.location() {
+        let _ = log(location.file());
+    }
+    exit(PANIC_EXIT_CODE)
+}

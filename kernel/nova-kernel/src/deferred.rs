@@ -4,7 +4,7 @@
 //! subito dopo. Un lavoro può allocare e attendere, ma ritarda quelli successivi.
 
 use nova_hal::Lock;
-use nova_sched::{Affinity, Class, ThreadId};
+use nova_scheduler::{Affinity, Class, ThreadId};
 
 use crate::threads;
 

@@ -1,0 +1,79 @@
+# Processi
+
+Un processo è un programma con memoria propria, eseguito senza privilegi. Le scelte e i motivi sono nella [decisione 0009](../decisions/0009-processi-e-chiamate.md).
+
+## Invarianti di sicurezza
+
+Scritti prima del codice, come chiede la specifica (cap. 6.7). Ogni invariante ha almeno una prova che tenta di violarlo. I nomi sono quelli di `userland/nova-test-program/src/behavior.rs`.
+
+| ID | Invariante | Prova |
+|---|---|---|
+| P-1 | Un processo non legge, scrive o esegue memoria del kernel | `ReadAddress`, `WriteAddress`, `ExecuteAddress` |
+| P-2 | Un processo non raggiunge la memoria di un altro | `ReadAddress`, `WriteAddress` con un altro processo attivo |
+| P-3 | Nessuna pagina utente è insieme scrivibile ed eseguibile | `WriteCode`, `WriteConstant`, `ExecuteStack`, `ExecuteMapped`; il caricatore rifiuta i programmi che lo chiedono |
+| P-4 | Un processo non esegue istruzioni riservate e non usa porte di I/O | `Halt`, `DisableInterrupts`, `ReadPort`, `ReadControlRegister`, `ReadModelRegister`, `RaiseTimer` |
+| P-5 | Un errore di un processo termina solo quel processo | Tutte: il kernel prosegue |
+| P-6 | Ogni puntatore e ogni lunghezza ricevuti da un processo sono verificati prima dell'uso | `BadArguments` |
+| P-7 | Il kernel non legge la memoria utente dagli indirizzi del processo, ma pagina per pagina dopo averne controllato i permessi | Per costruzione; SMAP la protegge da errori |
+| P-8 | Un processo non supera il proprio limite di memoria | `MemoryLimit` |
+| P-9 | Alla fine di un processo tutta la sua memoria torna al kernel | Scenario `processo` |
+| P-10 | Un processo non impedisce agli altri di girare e può essere fermato in ogni momento | `Spin`, `CallForever`, `Wait` nello scenario `processo` |
+| P-11 | Nessun dato del kernel o di altri processi resta nei registri o nelle pagine consegnate | `Registers`; `Normal` per le pagine |
+| P-12 | Le istruzioni che usano registri non ancora salvati dal kernel sono disabilitate | `FloatingPoint`, `VectorRegisters` |
+
+## Memoria
+
+Ogni processo ha le proprie tabelle di pagina. La metà superiore è quella del kernel, visibile al processore ma vietata al programma; la metà inferiore appartiene solo al processo.
+
+| Area | Posizione | Permessi |
+|---|---|---|
+| Programma | Scelta a ogni avvio | Secondo il segmento: codice, costanti o dati |
+| Memoria aggiunta | Scelta a ogni avvio, fino a 16 GiB | Lettura e scrittura |
+| Stack, 64 KiB | Scelta a ogni avvio | Lettura e scrittura; sotto non c'è nulla |
+
+Le tabelle di pagina contano nel limite del processo. Ogni pagina è azzerata prima della consegna.
+
+## Programmi
+
+`nova-elf` accetta programmi ELF a 64 bit, collegati staticamente e caricabili a qualsiasi indirizzo. Rifiuta segmenti insieme scrivibili ed eseguibili, sovrapposti o oltre 64 MiB. Lo script del linker è in `userland/nova-rt/x86_64.ld`.
+
+## Chiamate al kernel
+
+Un programma chiama il kernel con `int 0x80`. **L'interfaccia è provvisoria**: numeri ed errori sono in `kernel/nova-abi`, i programmi usano le funzioni di `userland/nova-rt`.
+
+| Chiamata | Effetto |
+|---|---|
+| `Exit` | Termina il processo con un codice |
+| `Log` | Scrive nel registro del kernel fino a 256 byte di testo, senza caratteri di controllo |
+| `Yield`, `Sleep`, `Now` | Cede il processore, attende, legge il tempo dall'avvio |
+| `Map`, `Unmap` | Aggiunge e restituisce memoria |
+
+## Fine di un processo
+
+Un processo finisce quando esce, quando causa un errore o quando il kernel lo ferma. Nell'ultimo caso la richiesta ha effetto al ritorno al programma successivo: al più tardi al primo interrupt del timer. La memoria torna al kernel quando nessuno fa più riferimento al processo.
+
+`leave_program` abbandona le funzioni in corso nel kernel. Chi la chiama non deve possedere blocchi o valori da liberare.
+
+## Prove
+
+Su Linux: lettura dei programmi, anche malformati, spazi di indirizzamento e codifica dei risultati.
+
+In QEMU:
+
+- `processo`: 200 programmi con memoria propria, avvii interrotti dal limite di memoria, 38 programmi fermati a forza; alla fine la memoria libera è quella iniziale;
+- `isolamento`: ogni riga della tabella iniziale, mentre un altro processo resta attivo e deve ritrovare i propri dati.
+
+Entrambe riescono anche con il kernel ottimizzato e con 1 e 8 processori. Lasciando apposta un difetto, la prova fallisce: puntatori non controllati, istruzioni vettoriali permesse, flag del programma lasciati attivi nel kernel, pagine non restituite.
+
+QEMU 8.2 senza KVM segnala un errore di pagina, e non di protezione generale, quando un programma legge un indirizzo non rappresentabile. Le prove accettano entrambi.
+
+## Limiti attuali
+
+- **Nessuna difesa dagli attacchi basati sull'esecuzione speculativa**, come Meltdown e Spectre: la memoria del kernel resta mappata, anche se vietata, durante l'esecuzione dei programmi. Va affrontato prima di eseguire programmi non fidati.
+- Un solo thread per processo.
+- Nessuna istruzione in virgola mobile o vettoriale nei programmi.
+- Gli indirizzi casuali dipendono dal processore: senza un generatore proprio si usa il contatore dei cicli, meno imprevedibile.
+- Un programma non può ancora indicare risorse del kernel: mancano gli handle, ultimo punto della Fase 5.
+- I processi non comunicano tra loro e non hanno permessi: arriveranno con la Fase 6.
+- Una richiesta di molta memoria tiene occupato il blocco del processo e ritarda gli interrupt di quel processore.
+- Il kernel avvia programmi solo nelle prove.

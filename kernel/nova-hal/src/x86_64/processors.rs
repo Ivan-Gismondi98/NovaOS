@@ -4,11 +4,9 @@ use core::arch::asm;
 use core::hint;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
-use super::{halt, interrupts, registers};
+use super::segments::INDEX_SELECTOR;
+use super::{halt, interrupts};
 use crate::{MAX_PROCESSORS, disable_interrupts, restore_interrupts};
-
-/// Registro che contiene la base del segmento GS.
-const LOCAL_DATA: u32 = 0xc000_0101;
 
 /// Un bit per ogni processore attivo.
 static ONLINE: AtomicU64 = AtomicU64::new(0);
@@ -23,26 +21,22 @@ static COMPLETED: [AtomicU64; MAX_PROCESSORS] = [const { AtomicU64::new(0) }; MA
 
 static STOPPING: AtomicBool = AtomicBool::new(false);
 
-/// Dati raggiungibili dal processore tramite il segmento GS.
-#[repr(C)]
-pub(super) struct LocalData {
-    pub(super) index: u64,
-}
-
-/// # Safety
-///
-/// `data` deve restare valido per sempre e appartenere al solo processore corrente.
-pub(super) unsafe fn set_local_data(data: *const LocalData) {
-    // SAFETY: garantito da chi chiama; il kernel usa GS solo in `processor_index`.
-    unsafe { registers::write(LOCAL_DATA, data.addr() as u64) };
-}
-
 /// Numero del processore corrente, da zero. Vale solo dopo la preparazione del processore.
+///
+/// Il numero è il limite di un segmento riservato al kernel. Così non serve il registro GS, che il
+/// codice utente può modificare.
 #[must_use]
 pub fn processor_index() -> usize {
     let index: u64;
-    // SAFETY: `set_local_data` ha collegato a GS una struttura valida, che inizia con il numero.
-    unsafe { asm!("mov {}, gs:[0]", out(reg) index, options(nostack, preserves_flags, readonly)) };
+    // SAFETY: legge soltanto la tabella dei segmenti, caricata dalla preparazione del processore.
+    unsafe {
+        asm!(
+            "lsl {index}, {selector}",
+            index = out(reg) index,
+            selector = in(reg) u64::from(INDEX_SELECTOR),
+            options(nostack, readonly)
+        );
+    }
     index as usize
 }
 

@@ -1,0 +1,63 @@
+//! Comportamenti del programma di prova. Il kernel include questo stesso file e ne sceglie uno
+//! all'avvio.
+
+macro_rules! behaviors {
+    ($($(#[$text:meta])* $name:ident,)*) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[repr(u64)]
+        pub(crate) enum Behavior {
+            $($(#[$text])* $name,)*
+        }
+
+        impl Behavior {
+            /// Serve solo al programma.
+            #[allow(dead_code)]
+            pub(crate) const ALL: &[Self] = &[$(Self::$name,)*];
+        }
+    };
+}
+
+behaviors! {
+    /// Usa ogni chiamata nel modo previsto, poi esce con il codice ricevuto.
+    Normal,
+    /// Controlla che il kernel conservi i registri e non vi lasci dati propri.
+    Registers,
+    /// Passa argomenti errati a ogni chiamata.
+    BadArguments,
+    /// Chiede memoria fino al limite.
+    MemoryLimit,
+    /// Chiama il kernel dopo avere alterato i flag del processore.
+    ChangeFlags,
+    /// Scrive in una pagina propria, poi attende per sempre.
+    Wait,
+    /// Non cede mai il processore.
+    Spin,
+    /// Chiama il kernel senza pausa.
+    CallForever,
+    ReadAddress,
+    WriteAddress,
+    ExecuteAddress,
+    WriteCode,
+    WriteConstant,
+    ExecuteStack,
+    ExecuteMapped,
+    ReadUnmapped,
+    OverflowStack,
+    Halt,
+    DisableInterrupts,
+    ReadPort,
+    ReadControlRegister,
+    ReadModelRegister,
+    /// Usa l'istruzione alternativa per le chiamate, che il kernel non abilita.
+    FastCall,
+    /// Simula l'interrupt del timer.
+    RaiseTimer,
+    /// Simula un doppio errore.
+    RaiseDoubleFault,
+    Breakpoint,
+    SingleStep,
+    LeaveUserMemory,
+    FloatingPoint,
+    VectorRegisters,
+    Panic,
+}

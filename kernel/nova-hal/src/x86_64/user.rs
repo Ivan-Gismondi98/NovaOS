@@ -1,0 +1,184 @@
+//! Passaggio al codice utente e ritorno.
+//!
+//! Un programma rientra nel kernel in tre modi: una chiamata, un errore o un interrupt. In tutti e
+//! tre il processore passa allo stack del kernel del thread, sotto il punto salvato da
+//! [`run_user`]. Per chiudere il programma, [`leave_user`] torna a quel punto.
+
+use core::arch::{asm, naked_asm};
+use core::mem;
+use core::ptr;
+use core::sync::atomic::{AtomicPtr, Ordering};
+
+use super::segments::{self, USER_CODE_SELECTOR, USER_DATA_SELECTOR};
+use super::{Context, disable_interrupts};
+
+/// Numero con cui un programma chiama il kernel. Lo indica anche `nova-abi`.
+pub(super) const SYSTEM_CALL: u8 = 0x80;
+
+/// Chiamata di un programma: numero e argomenti, tutti da verificare.
+#[derive(Clone, Copy, Debug)]
+pub struct SystemCall {
+    pub number: u64,
+    pub arguments: [u64; 3],
+}
+
+static ON_CALL: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
+static ON_RETURN: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
+
+/// Registra le funzioni del kernel.
+///
+/// `on_call` riceve ogni chiamata, con gli interrupt disabilitati, e ne restituisce il risultato.
+/// `on_return` viene chiamata dopo un interrupt, prima di tornare a un programma.
+pub fn set_user_handlers(on_call: fn(SystemCall) -> u64, on_return: fn()) {
+    ON_CALL.store(on_call as *mut (), Ordering::Relaxed);
+    ON_RETURN.store(on_return as *mut (), Ordering::Relaxed);
+}
+
+pub(super) fn system_call(number: u64, arguments: [u64; 3]) -> u64 {
+    let handler = ON_CALL.load(Ordering::Relaxed);
+    assert!(!handler.is_null(), "chiamata prima dell'avvio dei processi");
+    // SAFETY: `set_user_handlers` vi scrive soltanto una funzione di questo tipo.
+    let handler = unsafe { mem::transmute::<*mut (), fn(SystemCall) -> u64>(handler) };
+    let result = handler(SystemCall { number, arguments });
+    // Il ritorno ripristina registri e flag: un interrupt nel mezzo non deve trovarli a metà.
+    let _ = disable_interrupts();
+    before_return();
+    result
+}
+
+pub(super) fn before_return() {
+    let handler = ON_RETURN.load(Ordering::Relaxed);
+    if !handler.is_null() {
+        // SAFETY: `set_user_handlers` vi scrive soltanto una funzione di questo tipo.
+        let handler = unsafe { mem::transmute::<*mut (), fn()>(handler) };
+        handler();
+    }
+}
+
+/// Prepara il processore corrente a interrompere il programma del thread che sta per riprendere.
+///
+/// # Safety
+///
+/// `saved` deve venire dalla chiamata a [`run_user`] di quel thread, ancora in corso. Gli interrupt
+/// devono essere disabilitati.
+pub unsafe fn set_user_stack(saved: &Context) {
+    // SAFETY: sotto il punto salvato lo stack del thread è libero mentre il programma è in
+    // esecuzione. A 64 bit i registri di segmento azzerati non servono né al kernel né ai
+    // programmi, che possono però modificarli: così un programma non trova i valori di un altro.
+    unsafe {
+        segments::set_interrupt_stack(saved.stack_pointer());
+        asm!(
+            "mov ds, {zero:x}",
+            "mov es, {zero:x}",
+            "mov fs, {zero:x}",
+            "mov gs, {zero:x}",
+            zero = in(reg) 0,
+            options(nostack, preserves_flags)
+        );
+    }
+}
+
+/// Esegue un programma dall'indirizzo `entry`, con lo stack indicato. I primi due argomenti
+/// sono `arguments`, tutti gli altri registri valgono zero.
+/// Ritorna, con gli interrupt disabilitati, quando [`leave_user`] riceve lo stesso `saved`.
+///
+/// # Safety
+///
+/// Gli interrupt devono essere disabilitati e lo spazio di indirizzamento del programma attivo.
+/// `entry` e `stack` devono appartenere alla metà inferiore. `saved` deve restare valido e
+/// riservato a questa chiamata; il kernel deve usarlo in [`set_user_stack`] a ogni ripresa del
+/// thread.
+pub unsafe fn run_user(saved: *mut Context, entry: u64, stack: u64, arguments: [u64; 2]) {
+    // SAFETY: garantito da chi chiama. `enter` salva il punto di ritorno, poi `prepare` lo indica al
+    // processore prima del passaggio.
+    unsafe { enter(saved, entry, stack, prepare, arguments[0], arguments[1]) };
+}
+
+extern "C" fn prepare(saved: &Context) {
+    // SAFETY: chiamata da `enter`, con gli interrupt disabilitati e il punto appena salvato. Lo
+    // stack usato da questa funzione è già libero quando il programma parte.
+    unsafe { set_user_stack(saved) };
+}
+
+/// Salva i registri come [`super::switch_context`], poi passa al livello di privilegio 3.
+#[unsafe(naked)]
+unsafe extern "C" fn enter(
+    saved: *mut Context,
+    entry: u64,
+    stack: u64,
+    prepare: extern "C" fn(&Context),
+    first: u64,
+    second: u64,
+) {
+    /// Interrupt abilitati, più il bit sempre attivo.
+    const FLAGS: u64 = 1 << 9 | 1 << 1;
+    naked_asm!(
+        "push rbp",
+        "push rbx",
+        "push r12",
+        "push r13",
+        "push r14",
+        "push r15",
+        "mov [rdi], rsp",
+        "mov r12, rsi",
+        "mov r13, rdx",
+        "mov r14, r8",
+        "mov r15, r9",
+        // Sei registri e l'indirizzo di ritorno: per la chiamata mancano 8 byte.
+        "sub rsp, 8",
+        "call rcx",
+        "add rsp, 8",
+        "push {data}",
+        "push r13",
+        "push {flags}",
+        "push {code}",
+        "push r12",
+        // Nessun valore del kernel deve restare visibile al programma.
+        "xor eax, eax",
+        "xor ebx, ebx",
+        "xor ecx, ecx",
+        "xor edx, edx",
+        "mov rdi, r14",
+        "mov rsi, r15",
+        "xor ebp, ebp",
+        "xor r8d, r8d",
+        "xor r9d, r9d",
+        "xor r10d, r10d",
+        "xor r11d, r11d",
+        "xor r12d, r12d",
+        "xor r13d, r13d",
+        "xor r14d, r14d",
+        "xor r15d, r15d",
+        "iretq",
+        data = const USER_DATA_SELECTOR,
+        code = const USER_CODE_SELECTOR,
+        flags = const FLAGS,
+    )
+}
+
+/// Chiude il programma del thread corrente: l'esecuzione riprende dopo la sua [`run_user`].
+///
+/// # Safety
+///
+/// `saved` deve venire dalla chiamata a [`run_user`] di questo thread, ancora in corso. Le funzioni
+/// attive tra il rientro nel kernel e questo punto vengono abbandonate: non devono possedere
+/// valori da eliminare né blocchi.
+pub unsafe fn leave_user(saved: *const Context) -> ! {
+    let _ = disable_interrupts();
+    // SAFETY: garantito da chi chiama.
+    unsafe { leave(saved) }
+}
+
+#[unsafe(naked)]
+unsafe extern "C" fn leave(saved: *const Context) -> ! {
+    naked_asm!(
+        "mov rsp, [rdi]",
+        "pop r15",
+        "pop r14",
+        "pop r13",
+        "pop r12",
+        "pop rbx",
+        "pop rbp",
+        "ret",
+    )
+}

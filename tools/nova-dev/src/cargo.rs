@@ -7,8 +7,8 @@ use crate::Error;
 
 type CargoArgs = &'static [&'static str];
 
-// Kernel e programma UEFI non girano su Linux: si controllano e si compilano a parte, ciascuno per
-// il proprio target.
+// Kernel, programmi di NOVA OS e programma UEFI non girano su Linux: si controllano e si compilano a
+// parte, ciascuno per il proprio target.
 const TEST_ARGS: CargoArgs = &[
     "test",
     "--workspace",
@@ -16,12 +16,18 @@ const TEST_ARGS: CargoArgs = &[
     "nova-kernel",
     "--exclude",
     "nova-uefi-app",
+    "--exclude",
+    "nova-rt",
+    "--exclude",
+    "nova-test-program",
     "--locked",
 ];
 pub(crate) const BUILD_KERNEL: CargoArgs = &[
     "build",
     "--package",
     "nova-kernel",
+    "--package",
+    "nova-test-program",
     "--target",
     "x86_64-unknown-none",
     "--locked",
@@ -44,6 +50,10 @@ pub(crate) const CHECK: &[CargoArgs] = &[
         "nova-kernel",
         "--exclude",
         "nova-uefi-app",
+        "--exclude",
+        "nova-rt",
+        "--exclude",
+        "nova-test-program",
         "--all-targets",
         "--locked",
         "--",
@@ -54,6 +64,10 @@ pub(crate) const CHECK: &[CargoArgs] = &[
         "clippy",
         "--package",
         "nova-kernel",
+        "--package",
+        "nova-rt",
+        "--package",
+        "nova-test-program",
         "--target",
         "x86_64-unknown-none",
         "--locked",
@@ -82,6 +96,10 @@ pub(crate) const BUILD: &[CargoArgs] = &[
         "nova-kernel",
         "--exclude",
         "nova-uefi-app",
+        "--exclude",
+        "nova-rt",
+        "--exclude",
+        "nova-test-program",
         "--locked",
     ],
     BUILD_KERNEL,
