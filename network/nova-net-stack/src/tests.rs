@@ -474,7 +474,8 @@ fn wrong_destinations_and_too_many_connections_are_refused() {
     for (address, number) in [
         (Ipv4Addr::UNSPECIFIED, 80),
         (Ipv4Addr::new(224, 0, 0, 1), 80),
-        (Ipv4Addr::LOCALHOST, 80),
+        (Ipv4Addr::new(127, 0, 0, 2), 80),
+        (Ipv4Addr::new(127, 255, 255, 255), 80),
         (ROUTER, 0),
     ] {
         let remote = SocketAddr::new(address.into(), number);
@@ -628,11 +629,197 @@ fn ipv6_addresses_follow_the_routers() {
 }
 
 #[test]
+fn a_computer_talks_to_itself() {
+    // Non serve una rete, e nulla deve uscire.
+    let mut network = Network::without_addresses(2);
+    network.cable.borrow_mut().disconnected = true;
+    let locals = [
+        IpAddr::from(Ipv4Addr::LOCALHOST),
+        Ipv6Addr::LOCALHOST.into(),
+    ];
+    for ip in locals {
+        talk_to_itself(&mut network, ip, ip);
+    }
+    let mut network = Network::new(2);
+    let own = Ipv4Addr::new(10, 0, 0, 10);
+    let own_v6 = network.computers[0].stack.addresses_v6().next().unwrap();
+    for ip in [own.into(), own_v6.into()] {
+        talk_to_itself(&mut network, ip, Ipv6Addr::UNSPECIFIED.into());
+    }
+    // Chi ascolta solo questo computer non è raggiungibile dagli altri, nemmeno per errore.
+    let stack = &mut network.computers[0].stack;
+    let mut listener = stack.listen((Ipv4Addr::LOCALHOST, 80).into()).unwrap();
+    let port = stack.bind((Ipv4Addr::LOCALHOST, 80).into()).unwrap();
+    assert_eq!(stack.send_to(&port, &[1], ECHO), Err(Refusal::Address));
+    let other = &mut network.computers[1].stack;
+    let client = other.connect((own, 80).into()).unwrap();
+    let sender = other.bind(any(0)).unwrap();
+    assert_eq!(other.send_to(&sender, &[1], (own, 80).into()), Ok(true));
+    network.run_until("rifiuto", |network| {
+        network.computers[1].stack.state(&client) == State::Closed
+    });
+    network.run(Duration::from_secs(1));
+    let stack = &mut network.computers[0].stack;
+    assert!(stack.accept(&mut listener).is_none());
+    assert!(stack.receive_from(&port, &mut [0; 8]).is_none());
+}
+
+/// Il primo computer comunica con sé stesso all'indirizzo `ip`, in attesa su `local`.
+fn talk_to_itself(network: &mut Network, ip: IpAddr, local: IpAddr) {
+    let sent = network.cable.borrow().sent;
+    let stack = &mut network.computers[0].stack;
+    let mut listener = stack.listen((local, 0).into()).unwrap();
+    let server = SocketAddr::new(ip, stack.listening_number(&listener));
+    let client = stack.connect(server).unwrap();
+    let mut accepted = None;
+    network.run_until("accettazione", |network| {
+        accepted = network.computers[0].stack.accept(&mut listener);
+        accepted.is_some()
+    });
+    let (connection, sender) = accepted.unwrap();
+    assert_eq!(sender.ip(), ip);
+    let data: Vec<u8> = (0..200_000_u32).map(|index| index as u8).collect();
+    let (mut count, mut received) = (0, Vec::new());
+    network.run_until("dati", |network| {
+        let stack = &mut network.computers[0].stack;
+        count += stack.send(&client, &data[count..]).unwrap();
+        let mut target = [0; 5000];
+        while let Ok(length @ 1..) = stack.receive(&connection, &mut target) {
+            received.extend_from_slice(&target[..length]);
+        }
+        received.len() == data.len()
+    });
+    assert_eq!(received, data);
+
+    let stack = &mut network.computers[0].stack;
+    let port = stack.bind((local, 0).into()).unwrap();
+    let to = SocketAddr::new(ip, stack.number(&port));
+    assert_eq!(stack.send_to(&port, &data[..1000], to), Ok(true));
+    let mut target = [0; 2000];
+    network.run_until("messaggio", |network| {
+        let stack = &mut network.computers[0].stack;
+        stack.receive_from(&port, &mut target) == Some((1000, to))
+    });
+    assert_eq!(target[..1000], data[..1000]);
+
+    let stack = &mut network.computers[0].stack;
+    stack.unbind(port);
+    stack.close(client);
+    stack.close(connection);
+    stack.stop(listener);
+    network.run_until("fine", |network| network.computers[0].stack.count() == 0);
+    if network.cable.borrow().disconnected {
+        return;
+    }
+    // Solo il traffico di servizio: rinnovi, annunci e ricerche.
+    assert!(network.cable.borrow().sent - sent < 20);
+}
+
+#[test]
+fn a_repeated_request_does_not_disturb_an_open_connection() {
+    let mut network = Network::new(2);
+    let server = SocketAddr::new(Ipv4Addr::new(10, 0, 0, 11).into(), 80);
+    let mut listener = network.computers[1].stack.listen(any(80)).unwrap();
+    let mut connections = Vec::new();
+    for _ in 0..2 {
+        let client = network.computers[0].stack.connect(server).unwrap();
+        let mut accepted = None;
+        network.run_until("accettazione", |network| {
+            accepted = network.computers[1].stack.accept(&mut listener);
+            accepted.is_some()
+        });
+        connections.push((client, accepted.unwrap().0));
+    }
+    let (client, connection) = connections.pop().unwrap();
+    // La prima lascia il suo posto a chi ricomincia ad attendere, che così viene prima della seconda.
+    let (first, first_accepted) = connections.pop().unwrap();
+    network.computers[0].stack.abort(first);
+    network.computers[1].stack.abort(first_accepted);
+    network.computers[1].stack.stop(listener);
+    network.run(Duration::from_secs(1));
+    let listener = network.computers[1].stack.listen(any(80)).unwrap();
+
+    let [local, _] = network.computers[0].stack.addresses(&client).unwrap();
+    network.computers[0]
+        .plug
+        .send(&request_packet(local.port()));
+    network.run(Duration::from_secs(1));
+    let sent = network.computers[0].stack.send(&client, b"ancora qui");
+    assert_eq!(sent, Ok(10));
+    let mut data = [0; 20];
+    network.run_until("dati", |network| {
+        network.computers[1].stack.receive(&connection, &mut data) == Ok(10)
+    });
+    network.computers[1].stack.stop(listener);
+}
+
+/// Richiesta di collegarsi alla porta 80 del secondo computer, dalla porta indicata del primo.
+fn request_packet(port: u16) -> Vec<u8> {
+    let mut packet = vec![2, 0, 0, 0, 0, 11, 2, 0, 0, 0, 0, 10];
+    packet.extend([8, 0, 0x45, 0, 0, 40, 0, 0, 0, 0, 64, 6, 0, 0]);
+    packet.extend([10, 0, 0, 10, 10, 0, 0, 11]);
+    packet.extend(port.to_be_bytes());
+    packet.extend([0, 80, 0, 0, 0, 1, 0, 0, 0, 0, 0x50, 2, 4, 0, 0, 0, 0, 0]);
+    fix_checksums(&mut packet[14..]);
+    packet
+}
+
+#[test]
+fn others_cannot_pretend_to_be_this_computer() {
+    let mut network = Network::new(2);
+    let own = network.computers[0].stack.addresses_v6().next().unwrap();
+    let other = network.computers[1].stack.addresses_v6().next().unwrap();
+    let v4 = [[10, 0, 0, 11], [10, 0, 0, 10], [127, 0, 0, 1]].map(|ip| IpAddr::V4(ip.into()));
+    let v6 = [other, own, Ipv6Addr::LOCALHOST].map(IpAddr::V6);
+    for [other, own, local] in [v4, v6] {
+        for (source, destination, is_received) in [
+            (other, own, true),
+            (other, local, false),
+            (local, own, false),
+            (local, local, false),
+        ] {
+            let stack = &mut network.computers[0].stack;
+            let port = stack.bind(any(80)).unwrap();
+            network.computers[1]
+                .plug
+                .send(&message_packet(source, destination));
+            network.run(Duration::from_millis(10));
+            let stack = &mut network.computers[0].stack;
+            let received = stack.receive_from(&port, &mut [0; 8]);
+            let expected = is_received.then_some((4, SocketAddr::new(source, 80)));
+            assert_eq!(received, expected, "da {source} a {destination}");
+            stack.unbind(port);
+        }
+    }
+}
+
+/// Pacchetto per la scheda del primo computer con un messaggio UDP di quattro byte, dalla porta 80 alla 80.
+fn message_packet(source: IpAddr, destination: IpAddr) -> Vec<u8> {
+    let mut packet = vec![2, 0, 0, 0, 0, 10, 2, 0, 0, 0, 0, 11];
+    match (source, destination) {
+        (IpAddr::V4(source), IpAddr::V4(destination)) => {
+            packet.extend([8, 0, 0x45, 0, 0, 32, 0, 0, 0, 0, 64, 17, 0, 0]);
+            packet.extend(source.octets());
+            packet.extend(destination.octets());
+        }
+        (IpAddr::V6(source), IpAddr::V6(destination)) => {
+            packet.extend([0x86, 0xdd, 0x60, 0, 0, 0, 0, 12, 17, 64]);
+            packet.extend(source.octets());
+            packet.extend(destination.octets());
+        }
+        _ => unreachable!(),
+    }
+    packet.extend([0, 80, 0, 80, 0, 12, 0, 0, 1, 2, 3, 4]);
+    fix_checksums(&mut packet[14..]);
+    packet
+}
+
+#[test]
 fn unusable_ipv6_destinations_are_refused() {
     let mut network = Network::new(1);
     let stack = &mut network.computers[0].stack;
     let port = stack.bind(any(0)).unwrap();
-    for address in ["::", "::1", "ff02::1", "fe80::1", "::ffff:10.0.0.1"] {
+    for address in ["::", "ff02::1", "fe80::1", "::ffff:10.0.0.1"] {
         let remote = SocketAddr::new(address.parse().unwrap(), 7);
         assert_eq!(stack.connect(remote).err(), Some(Refusal::Address));
         assert_eq!(stack.send_to(&port, &[], remote), Err(Refusal::Address));

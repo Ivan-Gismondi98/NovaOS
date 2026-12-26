@@ -1,0 +1,69 @@
+diff -ru a/src/iface/interface/mod.rs b/src/iface/interface/mod.rs
+--- a/src/iface/interface/mod.rs	2026-12-26 09:32:16.938444017 +0000
++++ b/src/iface/interface/mod.rs	2026-12-26 09:42:34.308291627 +0000
+@@ -1137,6 +1137,11 @@
+             return Ok((hardware_addr, tx_token));
+         }
+ 
++        // Packets to this same host never need a neighbor: the device sends them back.
++        if core::net::IpAddr::from(*dst_addr).is_loopback() || self.has_ip_addr(*dst_addr) {
++            return Ok((self.hardware_addr, tx_token));
++        }
++
+         let dst_addr = self
+             .route(dst_addr, self.now)
+             .ok_or(DispatchError::NoRoute)?;
+diff -ru a/src/iface/interface/tcp.rs b/src/iface/interface/tcp.rs
+--- a/src/iface/interface/tcp.rs	2026-12-26 09:32:16.938723835 +0000
++++ b/src/iface/interface/tcp.rs	2026-12-26 09:42:34.308341244 +0000
+@@ -1,6 +1,6 @@
+ use super::*;
+ 
+-use crate::socket::tcp::Socket;
++use crate::socket::tcp::{Socket, State};
+ 
+ impl InterfaceInner {
+     pub(crate) fn process_tcp<'frame>(
+@@ -29,14 +29,19 @@
+             &self.caps.checksum
+         ));
+ 
+-        for tcp_socket in sockets
+-            .items_mut()
+-            .filter_map(|i| Socket::downcast_mut(&mut i.socket))
+-        {
+-            if tcp_socket.accepts(self, &ip_repr, &tcp_repr) {
+-                return tcp_socket
+-                    .process(self, &ip_repr, &tcp_repr)
+-                    .map(|(ip, tcp)| Packet::new(ip, IpPayload::Tcp(tcp)));
++        // A repeated SYN belongs to the connection it opened, not to a socket that is still
++        // listening: that one would then receive every other segment of the connection.
++        for is_listening in [false, true] {
++            for tcp_socket in sockets
++                .items_mut()
++                .filter_map(|i| Socket::downcast_mut(&mut i.socket))
++                .filter(|socket| (socket.state() == State::Listen) == is_listening)
++            {
++                if tcp_socket.accepts(self, &ip_repr, &tcp_repr) {
++                    return tcp_socket
++                        .process(self, &ip_repr, &tcp_repr)
++                        .map(|(ip, tcp)| Packet::new(ip, IpPayload::Tcp(tcp)));
++                }
+             }
+         }
+ 
+diff -ru a/src/socket/tcp.rs b/src/socket/tcp.rs
+--- a/src/socket/tcp.rs	2026-12-26 09:32:16.941952888 +0000
++++ b/src/socket/tcp.rs	2026-12-26 09:42:34.310298902 +0000
+@@ -2445,7 +2445,10 @@
+         // If not (e.g. the interface's IP changed), reset the socket.
+         // We use reset() instead of set_state(Closed) to avoid sending
+         // an RST packet with the now-invalid source IP.
+-        if !cx.has_ip_addr(tuple.local.addr) {
++        // Loopback addresses never go away, even if they are not listed.
++        if !cx.has_ip_addr(tuple.local.addr)
++            && !core::net::IpAddr::from(tuple.local.addr).is_loopback()
++        {
+             net_debug!("source IP address no longer available, closing socket");
+             self.reset();
+             return Ok(());

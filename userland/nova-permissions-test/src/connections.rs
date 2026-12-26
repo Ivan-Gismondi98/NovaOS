@@ -1,6 +1,6 @@
 //! Rete di un'applicazione, usata soltanto con `std::net`.
 
-use std::io::{ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::net::{
     IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs,
     UdpSocket,
@@ -44,6 +44,7 @@ pub(crate) fn check() {
     quick_turnover();
     refusals();
     ipv6();
+    own_computer();
     names();
     messages();
     let error = UdpSocket::bind("0.0.0.0:8080").unwrap_err();
@@ -200,10 +201,10 @@ fn refusals() {
     assert_eq!(error.kind(), ErrorKind::TimedOut);
     for (address, kind) in [
         ("10.0.2.2:80", ErrorKind::ConnectionRefused),
-        ("127.0.0.1:7", ErrorKind::AddrNotAvailable),
-        ("localhost:7", ErrorKind::AddrNotAvailable),
+        ("localhost:7", ErrorKind::ConnectionRefused),
+        ("127.0.0.2:7", ErrorKind::AddrNotAvailable),
         ("10.0.2.2:0", ErrorKind::AddrNotAvailable),
-        ("[::1]:7", ErrorKind::AddrNotAvailable),
+        ("[::1]:7", ErrorKind::ConnectionRefused),
         ("[fe80::1]:7", ErrorKind::AddrNotAvailable),
     ] {
         let error = TcpStream::connect(address).unwrap_err();
@@ -275,10 +276,13 @@ fn messages() {
             ErrorKind::AddrNotAvailable,
         ),
         (
-            socket.send_to(&[], "127.0.0.1:7"),
+            socket.send_to(&[], "127.0.0.2:7"),
             ErrorKind::AddrNotAvailable,
         ),
-        (socket.send_to(&[], "[::1]:7"), ErrorKind::AddrNotAvailable),
+        (
+            socket.send_to(&[], "[fe80::1]:7"),
+            ErrorKind::AddrNotAvailable,
+        ),
         (
             socket.send_to(&[], "255.255.255.255:7"),
             ErrorKind::PermissionDenied,
@@ -395,6 +399,38 @@ fn ipv6() {
     assert_eq!(socket.local_addr().unwrap().ip(), local);
 }
 
+/// I programmi dello stesso computer comunicano senza il permesso di farsi raggiungere dagli altri.
+fn own_computer() {
+    for address in ["localhost:0", "[::1]:0"] {
+        let listener = TcpListener::bind(address).unwrap();
+        let local = listener.local_addr().unwrap();
+        assert!(local.ip().is_loopback(), "{local}");
+        let mut client = connect_to(local);
+        let (server, remote) = listener.accept().unwrap();
+        assert_eq!(server.local_addr().unwrap(), local);
+        assert_eq!(client.local_addr().unwrap(), remote);
+        // Il doppio dei dati di una fila, in entrambe le direzioni.
+        let echo = thread::spawn(move || io::copy(&mut &server, &mut &server).unwrap());
+        two_threads(&client);
+        client.shutdown(Shutdown::Write).unwrap();
+        assert_eq!(client.read(&mut [0; 8]).unwrap(), 0);
+        assert_eq!(echo.join().unwrap(), LENGTH as u64);
+
+        // Un messaggio non richiesto arriva, perché viene da questo computer.
+        let target = UdpSocket::bind(SocketAddr::new(local.ip(), 8080)).unwrap();
+        target.set_read_timeout(Some(TIMEOUT)).unwrap();
+        let sender = UdpSocket::bind("[::]:0").unwrap();
+        sender.connect(target.local_addr().unwrap()).unwrap();
+        sender.send(b"vicino").unwrap();
+        let mut data = [0; 8];
+        let received = target.recv_from(&mut data).unwrap();
+        assert_eq!(received, (6, sender.local_addr().unwrap()));
+        assert_eq!(&data[..6], b"vicino");
+        let error = target.send_to(b"lontano", ECHO).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::AddrNotAvailable);
+    }
+}
+
 /// Chiede al router di collegarsi alla porta indicata. Ciò che si scrive arriva da lì, e viceversa.
 fn call_back(port: u16) -> TcpStream {
     call_back_from(BRIDGE, port)
@@ -413,7 +449,7 @@ pub(crate) fn check_listening() {
     assert_eq!(listener.local_addr().unwrap().port(), 8080);
     let error = TcpListener::bind((Ipv4Addr::new(10, 0, 2, 0x56), 8080)).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::AddrInUse);
-    for address in ["127.0.0.1:0", "10.0.2.2:0", "[::1]:0"] {
+    for address in ["127.0.0.2:0", "10.0.2.2:0", "[fe80::1]:0"] {
         let error = TcpListener::bind(address).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::AddrNotAvailable, "{address}");
     }

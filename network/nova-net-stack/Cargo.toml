@@ -14,7 +14,7 @@ smoltcp = { version = "0.14.0", default-features = false, features = [
     "auto-icmp-echo-reply",
     "dns-max-result-count-8",
     "dns-max-server-count-3",
-    "iface-max-addr-count-4",
+    "iface-max-addr-count-5",
     "iface-max-prefix-count-2",
     "iface-max-route-count-8",
     "iface-neighbor-cache-count-32",

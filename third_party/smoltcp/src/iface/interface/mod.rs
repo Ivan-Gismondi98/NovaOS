@@ -1137,6 +1137,11 @@ impl InterfaceInner {
             return Ok((hardware_addr, tx_token));
         }
 
+        // Packets to this same host never need a neighbor: the device sends them back.
+        if core::net::IpAddr::from(*dst_addr).is_loopback() || self.has_ip_addr(*dst_addr) {
+            return Ok((self.hardware_addr, tx_token));
+        }
+
         let dst_addr = self
             .route(dst_addr, self.now)
             .ok_or(DispatchError::NoRoute)?;

@@ -49,6 +49,7 @@ impl Reach {
     #[must_use]
     pub fn contains(self, remote: IpAddr) -> bool {
         match remote {
+            _ if remote.is_loopback() => true,
             IpAddr::V4(_) => self.v4,
             IpAddr::V6(_) => self.v6,
         }
@@ -207,8 +208,12 @@ mod tests {
             let reach = Reach { v4, v6 };
             reach.write(&memory);
             assert_eq!(Reach::read(&memory), reach);
-            assert_eq!(reach.contains(address(0).ip()), v4);
-            assert_eq!(reach.contains(address(1).ip()), v6);
+            assert_eq!(reach.contains("192.0.2.1".parse().unwrap()), v4);
+            assert_eq!(reach.contains("2001:db8::1".parse().unwrap()), v6);
+        }
+        // Questo computer si raggiunge sempre.
+        for local in ["127.0.0.1", "::1"] {
+            assert!(Reach::default().contains(local.parse().unwrap()));
         }
     }
 

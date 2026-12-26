@@ -26,7 +26,7 @@ Nulla avviene da solo: chi usa la libreria la chiama quando arriva un pacchetto 
 - Tra gli indirizzi di un nome quelli IPv4 vengono prima, se il computer ne ha uno.
 - Una connessione senza risposte finisce dopo 60 secondi. Lo stesso tempo ha per concludersi quella che il programma ha lasciato.
 - Numeri iniziali TCP, numeri e porte delle domande DNS vengono da un generatore ChaCha20 con 32 byte casuali: vederne alcuni non permette di prevedere gli altri.
-- Un pacchetto per questo stesso computer (`127.0.0.0/8`, `::1`) non esce sulla rete.
+- Un pacchetto per questo stesso computer (`127.0.0.1`, `::1` o un suo indirizzo) non passa dalla scheda. Uno arrivato dalla rete che usa `127.0.0.0/8` o `::1` è falso e si scarta, come questi indirizzi nelle risposte DNS e DHCP.
 - Al massimo 128 tra connessioni e porte, con 32 KiB per direzione per ogni connessione TCP. Una porta in ascolto tiene in attesa fino a quattro connessioni.
 - A ogni chiamata si elaborano al massimo 64 pacchetti: un traffico continuo non blocca il resto.
 
@@ -36,8 +36,9 @@ Su Linux, con la rete di `network/nova-net-simulator` e un orologio simulato:
 
 - indirizzo ricevuto, rinnovato, scaduto e ripreso; indirizzi e router impossibili, anche IPv6;
 - 200.000 byte inviati e ricevuti uguali, anche perdendo un pacchetto su 13;
-- connessioni in ingresso, rifiutate, senza risposta, verso un computer che non esiste; porte già in uso; troppe connessioni;
+- connessioni in ingresso, anche con richieste ripetute o false, rifiutate, senza risposta, verso un computer che non esiste; porte già in uso; troppe connessioni;
 - confini dei messaggi UDP, e un destinatario assente che non ferma gli altri;
+- un computer che comunica con sé stesso, anche senza rete, e altri che fingono di esserlo;
 - nomi con uno o più indirizzi, che ne indicano altri, inesistenti, senza risposta o errati; traduzioni interrotte dalla perdita dell'indirizzo;
 - 40.000 pacchetti alterati, troncati o ripetuti, con i codici di controllo ricalcolati. Con IPv6 ne sono stati provati, una volta sola, 250 milioni.
 

@@ -2445,7 +2445,10 @@ impl<'a> Socket<'a> {
         // If not (e.g. the interface's IP changed), reset the socket.
         // We use reset() instead of set_state(Closed) to avoid sending
         // an RST packet with the now-invalid source IP.
-        if !cx.has_ip_addr(tuple.local.addr) {
+        // Loopback addresses never go away, even if they are not listed.
+        if !cx.has_ip_addr(tuple.local.addr)
+            && !core::net::IpAddr::from(tuple.local.addr).is_loopback()
+        {
             net_debug!("source IP address no longer available, closing socket");
             self.reset();
             return Ok(());

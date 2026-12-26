@@ -134,6 +134,8 @@ pub(crate) struct Network {
     /// Segnalato da tutti i client: sapere quale non serve, perché le connessioni sono poche.
     wake: Event,
     buffer: Box<[u8; CHUNK]>,
+    /// Vero se dopo l'ultimo trasferimento è arrivato altro, che i programmi non conoscono ancora.
+    has_news: bool,
     next_client: u64,
 }
 
@@ -164,6 +166,7 @@ impl Network {
             listeners: Vec::new(),
             wake: Event::new()?,
             buffer: Box::new([0; CHUNK]),
+            has_news: false,
             next_client: 0,
         })
     }
@@ -181,6 +184,9 @@ impl Network {
     }
 
     pub(crate) fn next_work(&mut self) -> Option<Duration> {
+        if self.has_news {
+            return Some(Duration::ZERO);
+        }
         let now = nova_rt::now();
         let stack = self.stack.next_poll(now, &self.card);
         let connections = self.connections.iter();
@@ -201,7 +207,7 @@ impl Network {
         self.stack.poll(now, &mut self.card);
         self.answer_lookups();
         self.transfer(now);
-        self.stack.poll(now, &mut self.card);
+        self.has_news = self.stack.poll(now, &mut self.card);
         self.card.port.notify()?;
         if self.card.broken {
             return Err(Problem::Card);
@@ -241,7 +247,7 @@ impl Network {
         if !self.messages.iter().any(Messages::is_closing) {
             return;
         }
-        self.stack.poll(now, &mut self.card);
+        self.has_news |= self.stack.poll(now, &mut self.card);
         self.card.broken |= self.card.port.notify().is_err();
         self.transfer(now);
         let mut index = 0;
@@ -477,7 +483,7 @@ impl Network {
 
     /// Restituisce il canale da cui il programma riceverà le connessioni e la porta.
     fn listen(&mut self, client: &Client, local: SocketAddr) -> Result<(Channel, u16), Refusal> {
-        if !client.can_listen {
+        if !client.can_listen && !local.ip().is_loopback() {
             return Err(Refusal::Denied);
         }
         let listeners = self.listeners.iter();
@@ -502,7 +508,8 @@ impl Network {
 
     /// Restituisce ciò che si consegna al programma e la porta.
     fn bind(&mut self, client: &Client, local: SocketAddr) -> Result<(Resources, u16), Refusal> {
-        if local.port() != 0 && !client.can_listen {
+        let can_listen = client.can_listen || local.ip().is_loopback();
+        if local.port() != 0 && !can_listen {
             return Err(Refusal::Denied);
         }
         if !self.has_room(client.number) {
@@ -515,7 +522,7 @@ impl Network {
             _ => Refusal::Address,
         })?;
         let port = self.stack.number(&inner);
-        let messages = Messages::new(client.number, inner, side, client.can_listen, &self.stack);
+        let messages = Messages::new(client.number, inner, side, can_listen, &self.stack);
         self.messages.push(messages);
         Ok((handles, port))
     }
