@@ -31,7 +31,8 @@ use core::arch::naked_asm;
 use core::time::Duration;
 
 use nova_audit_log::Result as Outcome;
-use nova_identity_client::{Error, Identity, Reply, Request, Ticket, User};
+use nova_identity_client::{Error, Identity, Reply, Request, Role, Ticket, User};
+use nova_permissions_client::{Owner, Permissions, Reply as Answer, Request as Question};
 use nova_program::files;
 use nova_rt::CallError;
 use nova_rt::heap::Heap;
@@ -68,6 +69,8 @@ enum Problem {
     Refused(Refusal),
     /// Il servizio di identità ha rifiutato una richiesta o non risponde.
     Identity(nova_identity_client::Error),
+    /// Il servizio dei permessi ha rifiutato una richiesta o non risponde.
+    Permissions(nova_permissions_client::Error),
     /// Un componente non segue il protocollo.
     Reply,
     /// Manca un programma o un parametro di avvio.
@@ -86,6 +89,12 @@ impl From<CallError> for Problem {
 impl From<nova_identity_client::Error> for Problem {
     fn from(error: nova_identity_client::Error) -> Self {
         Self::Identity(error)
+    }
+}
+
+impl From<nova_permissions_client::Error> for Problem {
+    fn from(error: nova_permissions_client::Error) -> Self {
+        Self::Permissions(error)
     }
 }
 
@@ -194,7 +203,9 @@ struct System {
 impl System {
     /// Esegue il programma che chiede nome e password.
     fn log_in(&mut self) -> Result<Login, Problem> {
-        let (reply, channel) = self.services.ask(&self.volumes, &Request::ShareLogin)?;
+        let (reply, channel) = self
+            .services
+            .ask_identity(&self.volumes, &Request::ShareLogin)?;
         let (Reply::Shared, Some(identity)) = (reply, channel) else {
             return Err(Problem::Reply);
         };
@@ -237,9 +248,32 @@ impl System {
 
     /// Apre una sessione nel servizio di identità.
     fn open(&mut self, request: &Request<'_>) -> Result<(User, Identity), Problem> {
-        match self.services.ask(&self.volumes, request)? {
+        match self.services.ask_identity(&self.volumes, request)? {
             (Reply::Session(user), Some(identity)) => Ok((user, identity)),
             _ => Err(Problem::Reply),
+        }
+    }
+
+    /// Apre una sessione nel servizio dei permessi e ne restituisce il numero.
+    fn open_permissions(&mut self, user: &User) -> Result<(u32, Permissions), Problem> {
+        let owner = match user.role {
+            Role::Guest => Owner::Guest,
+            Role::Standard | Role::Administrator => Owner::User(user.id),
+        };
+        let question = Question::OpenSession(owner);
+        match self.services.ask_permissions(&self.volumes, &question)? {
+            (Answer::Session(id), Some(permissions)) => Ok((id, permissions)),
+            _ => Err(Problem::Reply),
+        }
+    }
+
+    /// Dimentica le scelte che valevano per la sessione.
+    fn close_permissions(&mut self, id: u32) -> Result<(), Problem> {
+        let question = Question::CloseSession(id);
+        match self.services.ask_permissions(&self.volumes, &question) {
+            // Se il servizio è ripartito le ha già dimenticate.
+            Ok(_) | Err(Problem::Permissions(nova_permissions_client::Error::Refused(_))) => Ok(()),
+            Err(problem) => Err(problem),
         }
     }
 
@@ -248,11 +282,15 @@ impl System {
         user: &User,
         identity: Identity,
     ) -> Result<process::Outcome, Problem> {
+        let (id, permissions) = self.open_permissions(user)?;
         let launch = Launch {
             name: session::SESSION,
             pages: self.pages,
             home: Some(homes::open(&self.volumes, user)?),
-            services: [Some((nova_identity_protocol::SERVICE, identity.0)), None],
+            services: [
+                Some((nova_identity_protocol::SERVICE, identity.0)),
+                Some((nova_permissions_client::SERVICE, permissions.0)),
+            ],
         };
         let program = Session::start(&self.volumes, launch)?;
         let program = program.ok_or(Problem::Missing(session::SESSION))?;
@@ -262,6 +300,7 @@ impl System {
         let result = services::result(Some(outcome));
         let audit = &mut self.services.audit;
         audit.record("sessione-terminata", &user.name, result);
+        self.close_permissions(id)?;
         homes::close(&self.volumes, user)?;
         Ok(outcome)
     }

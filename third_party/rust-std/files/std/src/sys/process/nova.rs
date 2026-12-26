@@ -1,7 +1,8 @@
 //! Avvio di altri programmi.
 //!
 //! Il nuovo processo riceve argomenti, variabili, cartelle e flussi con il protocollo di
-//! `nova_program::startup`. Le cartelle sono quelle di questo programma, con gli stessi diritti.
+//! `nova_program::startup`. Le cartelle sono quelle di questo programma, con gli stessi diritti, oppure
+//! quelle indicate con `std::os::nova::CommandExt`.
 
 use nova_program::files::{self, Access};
 use nova_program::startup::{self, Kind};
@@ -16,7 +17,7 @@ use crate::ffi::{OsStr, OsString};
 use crate::num::NonZero;
 use crate::path::{Path, PathBuf};
 use crate::process::StdioPipes;
-use crate::sys::fs::File;
+use crate::sys::fs::{File, normalize, share as fs_share};
 use crate::sys::pal::{Folder, call_error, environment, file_error};
 use crate::sys::pipe::Pipe;
 use crate::sys::unsupported;
@@ -41,6 +42,16 @@ pub struct Command {
     stdin: Option<Stdio>,
     stdout: Option<Stdio>,
     stderr: Option<Stdio>,
+    /// Cartelle concesse al posto di quelle di questo programma.
+    folders: Option<Vec<GrantedFolder>>,
+}
+
+struct GrantedFolder {
+    /// Percorso in cui il nuovo programma la vede.
+    path: PathBuf,
+    /// Percorso in questo programma.
+    source: PathBuf,
+    is_writable: bool,
 }
 
 #[derive(Debug)]
@@ -65,7 +76,20 @@ impl Command {
             stdin: None,
             stdout: None,
             stderr: None,
+            folders: None,
         }
+    }
+
+    pub fn folder(&mut self, path: &Path, source: &Path, is_writable: bool) {
+        self.folders.get_or_insert_default().push(GrantedFolder {
+            path: normalize(Path::new("/"), path),
+            source: source.to_owned(),
+            is_writable,
+        });
+    }
+
+    pub fn no_folders(&mut self) {
+        self.folders.get_or_insert_default();
     }
 
     pub fn arg(&mut self, arg: &OsStr) {
@@ -130,6 +154,8 @@ impl Command {
         let program = Program::from_file(&self.read_program()?).map_err(call_error)?;
         let directory = match &self.cwd {
             Some(directory) => fs::canonicalize(directory)?,
+            // Quella di questo programma potrebbe non esistere per il nuovo.
+            None if self.folders.is_some() => PathBuf::from("/"),
             None => env::current_dir()?,
         };
         let variables = self.env.capture();
@@ -142,6 +168,21 @@ impl Command {
         let (output, stdout) = output.writer(&environment.output)?;
         let error = self.stderr.as_ref().unwrap_or(&default);
         let (error, stderr) = error.writer(&environment.error)?;
+
+        let folders: Vec<(&Path, Handle)> = match &self.folders {
+            Some(folders) => folders
+                .iter()
+                .map(|folder| {
+                    let access = if folder.is_writable { Access::ALL } else { Access::READ };
+                    Ok((folder.path.as_path(), fs_share(&folder.source, access)?))
+                })
+                .collect::<io::Result<_>>()?,
+            None => environment
+                .folders
+                .iter()
+                .map(|folder| Ok((folder.path.as_path(), share(folder)?)))
+                .collect::<io::Result<_>>()?,
+        };
 
         let [channel, other] = Channel::pair().map_err(call_error)?;
         let process = program.start(PAGES, [0; 2], Some(other.0)).map_err(call_error)?;
@@ -159,8 +200,8 @@ impl Command {
                 variable.push(value);
                 accept(send(Kind::Variable, &variable, None))?;
             }
-            for folder in &environment.folders {
-                accept(send(Kind::Folder, folder.path.as_os_str(), Some(share(folder)?)))?;
+            for (path, handle) in folders {
+                accept(send(Kind::Folder, path.as_os_str(), Some(handle)))?;
             }
             accept(send(Kind::Directory, directory.as_os_str(), None))?;
             for (kind, handle) in

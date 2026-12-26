@@ -120,4 +120,4 @@ Lo scenario è stato ripetuto 60 volte. Le ripetizioni hanno trovato due difetti
 - I canali creati per i client contano tra i 64 oggetti del gestore finché restano aperti: un servizio che ne apre molti può impedire agli altri di collegarsi.
 - Il limite di tempo del processore per servizio non esiste ancora.
 - Le dichiarazioni e i programmi non sono firmati.
-- La sessione riceve soltanto il canale di [identità](identita.md); i programmi che avvia non ricevono servizi.
+- La sessione riceve soltanto i canali di [identità](identita.md) e [permessi](permessi.md); i programmi che avvia non ricevono servizi.

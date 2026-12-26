@@ -3,7 +3,9 @@
 #![stable(feature = "nova_services", since = "1.100.0")]
 
 use crate::ffi::OsStr;
-use crate::sys::environment;
+use crate::path::Path;
+use crate::process;
+use crate::sys::{AsInnerMut, environment};
 
 /// Consegna il canale verso un servizio ricevuto da chi ha avviato il programma, come numero di un
 /// handle che ora appartiene al chiamante. La seconda richiesta dello stesso nome non trova nulla.
@@ -12,4 +14,43 @@ use crate::sys::environment;
 #[stable(feature = "nova_services", since = "1.100.0")]
 pub fn take_service(name: &str) -> Option<u64> {
     environment().services.lock().unwrap().remove(OsStr::new(name))
+}
+
+/// Aggiunte a [`process::Command`].
+#[stable(feature = "nova_services", since = "1.100.0")]
+pub trait CommandExt {
+    /// Concede al programma una cartella, che vedrà nel percorso assoluto `path`. `source` è una
+    /// cartella accessibile a questo programma.
+    ///
+    /// Dalla prima chiamata il programma riceve soltanto le cartelle indicate così, invece di tutte
+    /// quelle di questo.
+    #[stable(feature = "nova_services", since = "1.100.0")]
+    fn folder(
+        &mut self,
+        path: impl AsRef<Path>,
+        source: impl AsRef<Path>,
+        is_writable: bool,
+    ) -> &mut process::Command;
+
+    /// Non concede cartelle, tranne quelle indicate con [`Self::folder`].
+    #[stable(feature = "nova_services", since = "1.100.0")]
+    fn no_folders(&mut self) -> &mut process::Command;
+}
+
+#[stable(feature = "nova_services", since = "1.100.0")]
+impl CommandExt for process::Command {
+    fn folder(
+        &mut self,
+        path: impl AsRef<Path>,
+        source: impl AsRef<Path>,
+        is_writable: bool,
+    ) -> &mut process::Command {
+        self.as_inner_mut().folder(path.as_ref(), source.as_ref(), is_writable);
+        self
+    }
+
+    fn no_folders(&mut self) -> &mut process::Command {
+        self.as_inner_mut().no_folders();
+        self
+    }
 }

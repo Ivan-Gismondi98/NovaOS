@@ -55,6 +55,8 @@ pub(crate) enum Devices {
     System,
     /// Come [`Self::System`], con un programma di accesso e una sessione che provano le identità.
     Identity,
+    /// Come [`Self::Identity`], con una sessione che avvia applicazioni isolate.
+    Permissions,
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
     Programs,
 }
@@ -62,7 +64,7 @@ pub(crate) enum Devices {
 impl Devices {
     /// Vero se il sistema completo parte dal suo programma iniziale.
     pub(crate) fn has_system(self) -> bool {
-        matches!(self, Self::System | Self::Identity)
+        matches!(self, Self::System | Self::Identity | Self::Permissions)
     }
 }
 
@@ -633,6 +635,31 @@ pub(crate) const ALL: &[Scenario] = &[
             "Biglietto falso inviato",
             "Accesso non valido: Wrong",
             "Accessi provati",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "permessi",
+        description: "applicazioni isolate, con i soli permessi scelti dall'utente",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Permissions,
+        // Serve il generatore di numeri casuali del processore.
+        modern_cpu: true,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Applicazione isolata, documenti: nulla",
+            "Applicazione isolata, documenti: lettura",
+            "Applicazione isolata, documenti: modifica",
+            "Applicazione isolata, documenti: nulla",
+            "Prima sessione provata",
+            "Applicazione isolata, documenti: lettura",
+            "Applicazione isolata, documenti: nulla",
+            "Seconda sessione provata",
+            "Permessi provati",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

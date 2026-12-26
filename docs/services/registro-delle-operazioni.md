@@ -44,6 +44,7 @@ Dopo un'interruzione chi non ha ricevuto conferma può ripetere la richiesta: la
 | `servizio-escluso` | Una dichiarazione errata, senza dipendenze o con troppe pagine, oppure un programma illeggibile |
 | `servizio-finito` | Un servizio è terminato o è stato abbandonato |
 | `accesso`, `account-creato` e altre | Dal servizio di [identità](identita.md#operazioni-registrate) |
+| `consenti-…`, `nega-…`, `dimentica-…`, `permessi-alterati` | Dal servizio dei [permessi](permessi.md) |
 
 ## Prove
 

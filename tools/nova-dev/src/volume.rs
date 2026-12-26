@@ -77,6 +77,9 @@ pub(crate) fn create(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(
     Ok(())
 }
 
+/// Scelte dei permessi incomplete, che il servizio deve mettere da parte.
+const DAMAGED_CHOICES: &str = "nova-permessi 1\n1000 standard editor rete";
+
 /// Come [`create`], con i servizi dichiarati nel repository e altri quattro che il sistema deve
 /// escludere.
 pub(crate) fn create_system(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
@@ -91,15 +94,44 @@ pub(crate) fn create_system(directory: &Path, programs: &[(&str, PathBuf)]) -> R
         fs::write(services.join(name).join("servizio.txt"), declaration)?;
     }
     add_services(directory)?;
+    fs::write(
+        content_path(directory).join("permessi/scelte.txt"),
+        DAMAGED_CHOICES,
+    )?;
     create(directory, programs)
 }
 
 /// Come [`create`], con il programma che prova gli accessi al posto di quelli del sistema.
 pub(crate) fn create_identity(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
-    let (_, program) = programs
-        .iter()
-        .find(|(name, _)| *name == "prova-identita")
-        .ok_or("programma di prova assente")?;
+    create_with_test(directory, programs, "prova-identita")
+}
+
+/// Come [`create_identity`], con il programma che prova i permessi e un'applicazione installata.
+pub(crate) fn create_permissions(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+) -> Result<(), Error> {
+    let application = content_path(directory).join("programmi/applicazioni/editor");
+    fs::create_dir_all(&application)?;
+    let manifest = "# Applicazione di prova\n\
+                    permesso = documenti: Aprire i tuoi file\n\
+                    permesso = modifica-documenti: Salvare i tuoi file\n\
+                    permesso = schermo: Aggiungere immagini dello schermo\n\
+                    permesso = notifiche: Avvisarti alla fine di una stampa\n";
+    fs::write(application.join("applicazione.txt"), manifest)?;
+    fs::copy(
+        find(programs, "prova-permessi")?,
+        application.join("programma"),
+    )?;
+    create_with_test(directory, programs, "prova-permessi")
+}
+
+fn create_with_test(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    test: &str,
+) -> Result<(), Error> {
+    let program = find(programs, test)?;
     add_services(directory)?;
     create(
         directory,
@@ -107,11 +139,21 @@ pub(crate) fn create_identity(directory: &Path, programs: &[(&str, PathBuf)]) ->
     )
 }
 
+fn find<'a>(programs: &'a [(&str, PathBuf)], test: &str) -> Result<&'a PathBuf, Error> {
+    let program = programs.iter().find(|(name, _)| *name == test);
+    let (_, program) = program.ok_or_else(|| format!("programma {test} assente"))?;
+    Ok(program)
+}
+
 /// Aggiunge i servizi del sistema e le cartelle che usano.
 fn add_services(directory: &Path) -> Result<(), Error> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let content = content_path(directory);
-    for (name, package) in [("registro", "nova-audit"), ("identita", "nova-identity")] {
+    for (name, package) in [
+        ("registro", "nova-audit"),
+        ("identita", "nova-identity"),
+        ("permessi", "nova-permission-engine"),
+    ] {
         let service = content.join("servizi").join(name);
         fs::create_dir_all(&service)?;
         fs::create_dir_all(content.join(name))?;
@@ -214,6 +256,13 @@ pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
     if !same_operations(last, &expected) {
         return Err(format!("operazioni inattese: {operations:#?}").into());
     }
+    let refused = "permessi permessi-alterati permessi fallita";
+    if !operations.iter().any(|operation| operation == refused) {
+        return Err(format!("scelte alterate non segnalate: {operations:#?}").into());
+    }
+    let damaged = DAMAGED_CHOICES.as_bytes();
+    expect_file(&volume, "/permessi/scelte.alterato", damaged)?;
+    expect_file(&volume, "/permessi/scelte.txt", b"")?;
     expect_file(&volume, "/utenti/ospite/appunti.txt", b"")
 }
 
@@ -267,6 +316,38 @@ pub(crate) fn check_identity(directory: &Path) -> Result<(), Error> {
                 format!("\"{operation}\" non compare {count} volte: {operations:#?}").into(),
             );
         }
+    }
+    Ok(())
+}
+
+/// Come [`check`], per documenti, scelte e cartelle delle applicazioni.
+pub(crate) fn check_permissions(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let home = "/utenti/1000";
+    for (path, expected) in [
+        ("documenti/lettera.txt", "modificata dall'applicazione\n"),
+        ("applicazioni/standard/editor/proprio.txt", "nulla"),
+        ("applicazioni/ristretto/editor/proprio.txt", "nulla"),
+    ] {
+        expect_file(&volume, &format!("{home}/{path}"), expected.as_bytes())?;
+    }
+    let choices = b"nova-permessi 1\n1000 standard editor schermo nega\n";
+    expect_file(&volume, "/permessi/scelte.txt", choices)?;
+    let operations = read_operations(&volume)?;
+    let found: Vec<&str> = operations
+        .iter()
+        .filter_map(|operation| operation.strip_prefix("permessi "))
+        .collect();
+    let expected = [
+        "consenti-documenti editor riuscita",
+        "consenti-modifica-documenti editor riuscita",
+        "consenti-schermo editor vietata",
+        "nega-schermo editor riuscita",
+        "consenti-credenziali editor vietata",
+        "dimentica-documenti editor riuscita",
+    ];
+    if found != expected {
+        return Err(format!("scelte registrate inattese: {found:#?}").into());
     }
     Ok(())
 }

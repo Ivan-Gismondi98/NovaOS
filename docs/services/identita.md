@@ -92,4 +92,4 @@ In QEMU, scenario `identita`: `userland/nova-identity-test` sostituisce accesso 
 - La cartella di un utente eliminato resta sul disco.
 - Non si può recuperare una password dimenticata: solo un altro amministratore può sostituirla.
 - C'è una sola sessione alla volta, senza cambio rapido.
-- Gli altri servizi non possono ancora chiedere chi è un utente: arriverà con il motore dei permessi.
+- Gli altri servizi non possono chiedere chi è un utente. Quello dei [permessi](permessi.md) lo sa dal programma iniziale.

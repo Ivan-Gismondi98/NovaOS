@@ -19,6 +19,7 @@ nova-driver-manifest = { path = "../../drivers/nova-driver-manifest" }
 nova-identity-client = { path = "../nova-identity-client" }
 nova-identity-protocol = { path = "../nova-identity-protocol" }
 nova-partition = { path = "../../storage/nova-partition" }
+nova-permissions-client = { path = "../nova-permissions-client" }
 nova-program = { path = "../../userland/nova-program" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-service-declaration = { path = "../nova-service-declaration" }

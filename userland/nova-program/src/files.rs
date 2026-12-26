@@ -179,6 +179,54 @@ impl Folder {
         self.perform(Request::Sync)
     }
 
+    /// Legge un file intero e ne restituisce la lunghezza, o `None` se non esiste. Un file più lungo di
+    /// `target` è [`FileError::Damaged`].
+    pub fn read_whole(&mut self, path: &[u8], target: &mut [u8]) -> Result<Option<usize>, Error> {
+        let damaged = Error::Refused(FileError::Damaged.into());
+        let (file, info) = match self.open(Options::READ, path) {
+            Ok(opened) => opened,
+            Err(Error::Refused(Refusal::File(FileError::NotFound))) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let length = usize::try_from(info.length).unwrap_or(usize::MAX);
+        let Some(content) = target.get_mut(..length) else {
+            self.close(file)?;
+            return Err(damaged);
+        };
+        let mut done = 0;
+        while done < length {
+            match self.read(file, done as u64, &mut content[done..])? {
+                0 => return Err(damaged),
+                count => done += count,
+            }
+        }
+        self.close(file)?;
+        Ok(Some(length))
+    }
+
+    /// Sostituisce il contenuto di un file in un solo passo, passando da `temporary`. Dopo
+    /// un'interruzione resta il contenuto vecchio oppure quello nuovo, sempre per intero.
+    pub fn replace(&mut self, path: &[u8], temporary: &[u8], content: &[u8]) -> Result<(), Error> {
+        let options = Options {
+            access: Access::ALL,
+            create: true,
+            truncate: true,
+            ..Options::READ
+        };
+        let (file, _) = self.open(options, temporary)?;
+        let mut done = 0;
+        while done < content.len() {
+            match self.write(file, done as u64, &content[done..])? {
+                0 => return Err(Error::Refused(FileError::Full.into())),
+                count => done += count,
+            }
+        }
+        self.close(file)?;
+        self.sync()?;
+        self.rename(temporary, path)?;
+        self.sync()
+    }
+
     /// Canale per una cartella interna, con diritti uguali o minori, da passare a un altro programma.
     pub fn share(&mut self, access: Access, path: &[u8]) -> Result<Channel, Error> {
         match self.exchange(Request::Share { access, path }, None)? {

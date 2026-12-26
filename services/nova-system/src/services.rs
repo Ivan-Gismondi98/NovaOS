@@ -6,7 +6,8 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_audit_log::Result as Outcome;
-use nova_identity_client::{Error, Identity, Reply, Request};
+use nova_identity_client::{Error, Identity};
+use nova_permissions_client::{Error as PermissionError, Permissions};
 use nova_program::files::{Access, Folder, Kind, Options, Position, entries};
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::process::Outcome as ProcessOutcome;
@@ -32,8 +33,8 @@ const OWN_PAGES: u64 = 600;
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(25);
 /// Attesa delle ultime conferme del registro.
 const AUDIT_TIMEOUT: Duration = Duration::from_secs(5);
-/// Attesa del servizio di identità, che può dover ripartire.
-const IDENTITY_TIMEOUT: Duration = Duration::from_secs(60);
+/// Attesa di una risposta: il servizio può dover ripartire.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
 const NOW: Option<Duration> = Some(Duration::ZERO);
 
 /// Servizio cercato da questo programma.
@@ -41,14 +42,91 @@ const NOW: Option<Duration> = Some(Duration::ZERO);
 enum Target {
     Audit,
     Identity,
+    Permissions,
 }
 
-/// Collegamento al servizio di identità.
+impl Target {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Audit => nova_audit_log::SERVICE,
+            Self::Identity => nova_identity_protocol::SERVICE,
+            Self::Permissions => nova_permissions_client::SERVICE,
+        }
+    }
+}
+
+/// Collegamento a un servizio che risponde a questo programma.
 #[derive(Debug)]
 enum Link {
     Closed,
     Connecting,
-    Open(Identity),
+    Open(Channel),
+}
+
+/// Servizio a cui si possono fare richieste, una alla volta.
+trait Remote {
+    const TARGET: Target;
+    type Request<'a>;
+    type Reply;
+
+    fn new(channel: Channel) -> Self;
+    fn into_channel(self) -> Channel;
+    fn send(&self, request: &Self::Request<'_>) -> Result<(), Problem>;
+    /// Risposta già arrivata, oppure [`CallError::TimedOut`].
+    fn receive(&self) -> Result<Self::Reply, Problem>;
+}
+
+impl Remote for Identity {
+    const TARGET: Target = Target::Identity;
+    type Request<'a> = nova_identity_client::Request<'a>;
+    type Reply = (nova_identity_client::Reply, Option<Identity>);
+
+    fn new(channel: Channel) -> Self {
+        Self(channel)
+    }
+
+    fn into_channel(self) -> Channel {
+        self.0
+    }
+
+    fn send(&self, request: &Self::Request<'_>) -> Result<(), Problem> {
+        Ok(Self::send(self, request, NOW)?)
+    }
+
+    fn receive(&self) -> Result<Self::Reply, Problem> {
+        Ok(Self::receive(self, NOW)?)
+    }
+}
+
+impl Remote for Permissions {
+    const TARGET: Target = Target::Permissions;
+    type Request<'a> = nova_permissions_client::Request<'a>;
+    type Reply = (nova_permissions_client::Reply, Option<Permissions>);
+
+    fn new(channel: Channel) -> Self {
+        Self(channel)
+    }
+
+    fn into_channel(self) -> Channel {
+        self.0
+    }
+
+    fn send(&self, request: &Self::Request<'_>) -> Result<(), Problem> {
+        Ok(Self::send(self, request, NOW)?)
+    }
+
+    fn receive(&self) -> Result<Self::Reply, Problem> {
+        Ok(Self::receive(self, NOW)?)
+    }
+}
+
+/// Errore del kernel nel collegamento, distinto dai rifiuti del servizio.
+fn call_error(problem: &Problem) -> Option<CallError> {
+    match problem {
+        Problem::Identity(Error::Call(error))
+        | Problem::Permissions(PermissionError::Call(error)) => Some(*error),
+        _ => None,
+    }
 }
 
 /// Cartelle da consegnare a un servizio a ogni avvio.
@@ -62,6 +140,7 @@ pub(crate) struct Services {
     folders: Vec<Folders>,
     pub(crate) audit: Audit,
     identity: Link,
+    permissions: Link,
     /// Richieste di collegamento a cui il gestore deve ancora rispondere, in ordine.
     connecting: VecDeque<Target>,
     /// Pagine tolte al resto del sistema.
@@ -117,6 +196,7 @@ impl Services {
             folders: Vec::new(),
             audit,
             identity: Link::Closed,
+            permissions: Link::Closed,
             connecting: VecDeque::new(),
             pages,
         };
@@ -190,9 +270,9 @@ impl Services {
                     let channel = handle.map(Channel);
                     match self.connecting.pop_front().ok_or(Problem::Reply)? {
                         Target::Audit => self.audit.connected(channel),
-                        Target::Identity => {
-                            let channel = channel.ok_or(Problem::Missing("identita"))?;
-                            self.identity = Link::Open(Identity(channel));
+                        target => {
+                            let channel = channel.ok_or(Problem::Missing(target.name()))?;
+                            *self.link(target) = Link::Open(channel);
                         }
                     }
                 }
@@ -206,64 +286,90 @@ impl Services {
     }
 
     fn connect(&mut self, target: Target) -> Result<(), Problem> {
-        let name = match target {
-            Target::Audit => nova_audit_log::SERVICE,
-            Target::Identity => nova_identity_protocol::SERVICE,
-        };
-        self.manager.send(CONNECT, name.as_bytes(), None)?;
+        self.manager.send(CONNECT, target.name().as_bytes(), None)?;
         self.connecting.push_back(target);
         Ok(())
     }
 
-    /// Invia una richiesta al servizio di identità e ne attende la risposta. Intanto continua a
-    /// servire il gestore: il servizio potrebbe dover ancora ricevere le proprie cartelle.
-    pub(crate) fn ask(
+    fn link(&mut self, target: Target) -> &mut Link {
+        match target {
+            Target::Permissions => &mut self.permissions,
+            Target::Audit | Target::Identity => &mut self.identity,
+        }
+    }
+
+    pub(crate) fn ask_identity(
         &mut self,
         volumes: &Volumes,
-        request: &Request<'_>,
-    ) -> Result<(Reply, Option<Identity>), Problem> {
-        let end = nova_rt::now() + IDENTITY_TIMEOUT;
+        request: &nova_identity_client::Request<'_>,
+    ) -> Result<(nova_identity_client::Reply, Option<Identity>), Problem> {
+        self.ask::<Identity>(volumes, request)
+    }
+
+    pub(crate) fn ask_permissions(
+        &mut self,
+        volumes: &Volumes,
+        request: &nova_permissions_client::Request<'_>,
+    ) -> Result<(nova_permissions_client::Reply, Option<Permissions>), Problem> {
+        self.ask::<Permissions>(volumes, request)
+    }
+
+    /// Invia una richiesta a un servizio e ne attende la risposta. Intanto continua a servire il
+    /// gestore: il servizio potrebbe dover ancora ricevere le proprie cartelle.
+    fn ask<R: Remote>(
+        &mut self,
+        volumes: &Volumes,
+        request: &R::Request<'_>,
+    ) -> Result<R::Reply, Problem> {
+        let end = nova_rt::now() + ANSWER_TIMEOUT;
         let mut is_sent = false;
         loop {
             self.check(volumes)?;
-            match &self.identity {
+            // Se il servizio si interrompe la richiesta si ripete a quello nuovo.
+            let channel = match core::mem::replace(self.link(R::TARGET), Link::Closed) {
                 Link::Closed => {
-                    self.connect(Target::Identity)?;
-                    self.identity = Link::Connecting;
+                    self.connect(R::TARGET)?;
+                    *self.link(R::TARGET) = Link::Connecting;
                     is_sent = false;
                     continue;
                 }
-                Link::Connecting => {}
-                Link::Open(identity) => {
+                Link::Connecting => {
+                    *self.link(R::TARGET) = Link::Connecting;
+                    None
+                }
+                Link::Open(channel) => {
+                    let remote = R::new(channel);
                     let result = if is_sent {
-                        identity.receive(NOW)
+                        remote.receive().map(Some)
                     } else {
                         is_sent = true;
-                        identity
-                            .send(request, NOW)
-                            .and(Err(CallError::TimedOut.into()))
+                        remote.send(request).map(|()| None)
                     };
-                    match result {
-                        Err(Error::Call(CallError::TimedOut)) => {}
-                        // Il servizio si è interrotto: la richiesta si ripete a quello nuovo.
-                        Err(Error::Call(_)) => {
-                            self.identity = Link::Closed;
-                            continue;
+                    match (result, remote.into_channel()) {
+                        (Ok(Some(reply)), channel) => {
+                            *self.link(R::TARGET) = Link::Open(channel);
+                            return Ok(reply);
                         }
-                        result => return Ok(result?),
+                        (Ok(None), channel) => Some(channel),
+                        (Err(problem), channel) => match call_error(&problem) {
+                            Some(CallError::TimedOut) => Some(channel),
+                            Some(_) => continue,
+                            None => {
+                                *self.link(R::TARGET) = Link::Open(channel);
+                                return Err(problem);
+                            }
+                        },
                     }
                 }
-            }
-            let identity = match &self.identity {
-                Link::Open(identity) => Some(&identity.0.0),
-                _ => None,
             };
-            let handles: Vec<_> = self.handles().chain(identity).collect();
+            let answer = channel.as_ref().map(|channel| &channel.0);
+            let handles: Vec<_> = self.handles().chain(answer).collect();
             let left = end.saturating_sub(nova_rt::now());
-            if let Err(error) = wait(&handles, Some(left)) {
-                // Una risposta in ritardo non deve sembrare quella della prossima richiesta.
-                self.identity = Link::Closed;
-                return Err(error.into());
+            // Dopo un errore il canale si chiude: una risposta in ritardo non deve sembrare quella
+            // della prossima richiesta.
+            wait(&handles, Some(left))?;
+            if let Some(channel) = channel {
+                *self.link(R::TARGET) = Link::Open(channel);
             }
         }
     }
