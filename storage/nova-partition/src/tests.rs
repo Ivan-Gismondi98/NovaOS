@@ -1,0 +1,205 @@
+extern crate std;
+use core::convert::Infallible;
+use std::collections::BTreeMap;
+use std::vec::Vec;
+
+use super::*;
+
+// Tabella creata da `sfdisk` 2.39.3 su un disco di 16 MiB.
+const SECTORS: u64 = 32768;
+const HEADER: &str = "\
+    4546492050415254000001005c00000035f01b55000000000100000000000000\
+    ff7f0000000000000008000000000000de7f0000000000001111111122223333\
+    445566778899aabb020000000000000080000000800000001a8fe523";
+const ENTRIES: &str = "\
+    28732ac11ff8d211ba4b00a0c93ec93baaaaaaaa000000000000000000000001\
+    0008000000000000ff1700000000000000000000000000006100760076006900\
+    6f00000000000000000000000000000000000000000000000000000000000000\
+    0000000000000000000000000000000000000000000000000000000000000000\
+    af3dc60f838472478e793d69d8477de4aaaaaaaa000000000000000000000002\
+    0020000000000000ff5f00000000000000000000000000006400610074006900\
+    0000000000000000000000000000000000000000000000000000000000000000\
+    0000000000000000000000000000000000000000000000000000000000000000";
+const BACKUP: &str = "\
+    4546492050415254000001005c0000008ba1edac00000000ff7f000000000000\
+    01000000000000000008000000000000de7f0000000000001111111122223333\
+    445566778899aabbdf7f00000000000080000000800000001a8fe523";
+const DISK: Guid = Guid::new(0x11111111_2222_3333_4455_66778899aabb);
+const BOOT: Partition = Partition {
+    kind: Guid::new(0xc12a7328_f81f_11d2_ba4b_00a0c93ec93b),
+    id: Guid::new(0xaaaaaaaa_0000_0000_0000_000000000001),
+    first: 2048,
+    sectors: 4096,
+};
+const DATA: Partition = Partition {
+    kind: LINUX_DATA,
+    id: Guid::new(0xaaaaaaaa_0000_0000_0000_000000000002),
+    first: 8192,
+    sectors: 16384,
+};
+
+/// Settori diversi da zero.
+type Disk = BTreeMap<u64, Sector>;
+
+fn sector(text: &str) -> Sector {
+    let digits: Vec<u8> = text.bytes().filter(u8::is_ascii_hexdigit).collect();
+    let mut sector = [0; SECTOR];
+    for (byte, digits) in sector.iter_mut().zip(digits.as_chunks::<2>().0) {
+        let digits = str::from_utf8(digits).unwrap();
+        *byte = u8::from_str_radix(digits, 16).unwrap();
+    }
+    sector
+}
+
+fn foreign_disk() -> Disk {
+    let entries = sector(ENTRIES);
+    Disk::from([
+        (1, sector(HEADER)),
+        (2, entries),
+        (SECTORS - 33, entries),
+        (SECTORS - 1, sector(BACKUP)),
+    ])
+}
+
+fn read_disk(disk: &Disk) -> Result<Table, Error<Infallible>> {
+    read(SECTORS, |position, target| {
+        assert!(position < SECTORS);
+        *target = disk.get(&position).copied().unwrap_or([0; SECTOR]);
+        Ok(())
+    })
+}
+
+fn create_disk(sectors: u64, partitions: &[Partition]) -> Result<Disk, Error<Infallible>> {
+    let mut disk = Disk::new();
+    create(sectors, DISK, partitions, |position, source| {
+        assert!(position < sectors && disk.insert(position, *source).is_none());
+        Ok(())
+    })?;
+    Ok(disk)
+}
+
+fn expect(table: &Table, from_backup: bool) {
+    let found: Vec<_> = table.partitions.iter().flatten().collect();
+    assert_eq!(found, [&BOOT, &DATA]);
+    assert_eq!(table.partitions[1], Some(DATA));
+    assert_eq!(table.from_backup, from_backup);
+}
+
+/// Modifica un'intestazione e ne ricalcola il controllo.
+fn edit(sector: &mut Sector, offset: usize, bytes: &[u8]) {
+    sector[offset..offset + bytes.len()].copy_from_slice(bytes);
+    sector[16..20].fill(0);
+    let checksum = crc32(0, &sector[..HEADER_LENGTH]);
+    sector[16..20].copy_from_slice(&checksum.to_le_bytes());
+}
+
+const HEADER_LENGTH: usize = super::HEADER;
+
+#[test]
+fn tables_of_other_systems_are_read() {
+    expect(&read_disk(&foreign_disk()).unwrap(), false);
+}
+
+#[test]
+fn damage_to_one_copy_is_recovered() {
+    for position in [1, 2] {
+        for offset in [0, 8, 16, 40, 57, 72, 88] {
+            let mut disk = foreign_disk();
+            disk.get_mut(&position).unwrap()[offset] ^= 1;
+            expect(&read_disk(&disk).unwrap(), true);
+        }
+    }
+    let mut disk = foreign_disk();
+    disk.get_mut(&1).unwrap()[40] ^= 1;
+    disk.get_mut(&(SECTORS - 33)).unwrap()[40] ^= 1;
+    assert_eq!(read_disk(&disk), Err(Error::Damaged));
+    // Una copia assente non nasconde che l'altra è danneggiata.
+    disk.remove(&(SECTORS - 1));
+    assert_eq!(read_disk(&disk), Err(Error::Damaged));
+    assert_eq!(read_disk(&Disk::new()), Err(Error::Missing));
+}
+
+#[test]
+fn false_values_with_a_valid_checksum_are_refused() {
+    for (offset, bytes) in [
+        // Posizione, altra copia, primo e ultimo settore, elenco.
+        (24, 2_u64),
+        (32, SECTORS),
+        (40, u64::MAX),
+        (48, SECTORS),
+        (72, 0),
+        (72, 1),
+        (72, 3000),
+        (72, u64::MAX),
+        (72, SECTORS - 1),
+    ] {
+        let mut disk = foreign_disk();
+        disk.remove(&(SECTORS - 1));
+        edit(disk.get_mut(&1).unwrap(), offset, &bytes.to_le_bytes());
+        assert_eq!(read_disk(&disk), Err(Error::Damaged), "{offset} {bytes}");
+    }
+    for (offset, value) in [(8, 0x0002_0000_u32), (80, 129), (84, 256)] {
+        let mut disk = foreign_disk();
+        edit(disk.get_mut(&1).unwrap(), offset, &value.to_le_bytes());
+        assert_eq!(read_disk(&disk), Err(Error::Unsupported));
+    }
+    // Partizioni fuori dal disco, al contrario o sovrapposte.
+    for (offset, value) in [
+        (32, 5_u64),
+        (40, SECTORS),
+        (32, 7000),
+        (160, 6000),
+        (168, 8191),
+        (168, u64::MAX),
+    ] {
+        let mut disk = foreign_disk();
+        disk.remove(&(SECTORS - 1));
+        let entries = disk.get_mut(&2).unwrap();
+        entries[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+        let empty = [0; SECTOR];
+        let checksum = (0..ENTRY_SECTORS).fold(0, |checksum, index| {
+            crc32(checksum, disk.get(&(2 + index)).unwrap_or(&empty))
+        });
+        edit(disk.get_mut(&1).unwrap(), 88, &checksum.to_le_bytes());
+        assert_eq!(read_disk(&disk), Err(Error::Damaged), "{offset} {value}");
+    }
+}
+
+#[test]
+fn created_tables_are_read_back() {
+    let disk = create_disk(SECTORS, &[BOOT, DATA]).unwrap();
+    expect(&read_disk(&disk).unwrap(), false);
+    let record = disk[&0];
+    assert_eq!(record[450], 0xee);
+    assert_eq!(record[510..], [0x55, 0xaa]);
+
+    let moved = |first, sectors| Partition {
+        first,
+        sectors,
+        ..DATA
+    };
+    for partitions in [
+        &[moved(33, 1)][..],
+        &[moved(2048, 0)],
+        &[moved(2048, SECTORS)],
+        &[moved(u64::MAX, 2)],
+        &[BOOT, moved(6143, 10)],
+        &[BOOT; MAX_PARTITIONS + 1],
+    ] {
+        assert_eq!(create_disk(SECTORS, partitions), Err(Error::Layout));
+    }
+    assert_eq!(create_disk(67, &[]), Err(Error::Unsupported));
+    assert!(create_disk(68, &[]).is_ok());
+}
+
+#[test]
+fn small_disks_have_no_table() {
+    for sectors in 0..40 {
+        let result = read(sectors, |position, target: &mut Sector| {
+            assert!(position < sectors);
+            target.fill(0xff);
+            Ok::<_, Infallible>(())
+        });
+        assert!(result.is_err());
+    }
+}

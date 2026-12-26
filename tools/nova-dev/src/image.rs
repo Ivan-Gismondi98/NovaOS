@@ -26,7 +26,7 @@ const MODULE: &str = "modulo di prova di NOVA OS\n";
 const PROGRAM_FILE: &str = "::/nova/programma.elf";
 const MANAGER_FILE: &str = "::/nova/servizi.elf";
 /// Moduli aggiunti agli scenari con dispositivi: nome del programma, percorso e nome del modulo.
-const DEVICE_PROGRAMS: [(&str, &str, &str); 3] = [
+const DEVICE_PROGRAMS: [(&str, &str, &str); 4] = [
     (
         "nova-device-manager",
         "::/nova/dispositivi.elf",
@@ -42,6 +42,7 @@ const DEVICE_PROGRAMS: [(&str, &str, &str); 3] = [
         "::/nova/driver-disco.elf",
         "driver-disco",
     ),
+    ("nova-storage", "::/nova/file.elf", "file"),
 ];
 
 /// Crea l'immagine di un solo scenario.

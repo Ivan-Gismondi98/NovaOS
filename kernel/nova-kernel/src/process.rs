@@ -7,7 +7,7 @@ use alloc::sync::Arc;
 use core::mem;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use nova_abi::Outcome;
+use nova_abi::{DEFAULT_STACK_PAGES, Outcome};
 use nova_capability::{CapabilityError, HandleTable};
 use nova_elf::Program;
 use nova_hal::{Access, Exception, Lock, PAGE_SIZE};
@@ -20,7 +20,6 @@ use crate::wait::{Waiters, wait_for};
 
 mod calls;
 
-const STACK_SIZE: u64 = 64 * 1024;
 /// Area in cui un processo può aggiungere memoria.
 const AREA_SIZE: u64 = 16 * 1024 * 1024 * 1024;
 
@@ -71,7 +70,12 @@ pub(crate) struct Image {
     stack: u64,
 }
 
-pub(crate) fn load(program: &Program<'_>, budget: Arc<Budget>) -> Result<Image, MemoryError> {
+/// `stack_pages` vale zero per la dimensione predefinita.
+pub(crate) fn load(
+    program: &Program<'_>,
+    stack_pages: u32,
+    budget: Arc<Budget>,
+) -> Result<Image, MemoryError> {
     let base = random_start(0x0010_0000_0000);
     let area = random_start(0x2000_0000_0000);
     let stack_end = random_start(0x7000_0000_0000);
@@ -91,7 +95,12 @@ pub(crate) fn load(program: &Program<'_>, budget: Arc<Budget>) -> Result<Image, 
         space.load(base + target, &value.to_le_bytes())?;
     }
     // Sotto lo stack non c'è nulla di mappato: esaurirlo provoca un errore.
-    space.map(stack_end - STACK_SIZE, STACK_SIZE, Access::READ_WRITE)?;
+    let stack_pages = match stack_pages {
+        0 => DEFAULT_STACK_PAGES,
+        pages => pages,
+    };
+    let stack_size = u64::from(stack_pages) * PAGE_SIZE;
+    space.map(stack_end - stack_size, stack_size, Access::READ_WRITE)?;
     Ok(Image {
         space,
         area_start: area,

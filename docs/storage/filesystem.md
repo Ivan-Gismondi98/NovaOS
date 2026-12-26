@@ -2,7 +2,7 @@
 
 NOVA OS usa ext4 per la prima versione, tramite la libreria Rust `rsext4`. Il confronto con le alternative è nella [decisione 0018](../decisions/0018-filesystem.md).
 
-**Oggi esistono solo le librerie:** il servizio che offre i file ai programmi è il passo successivo.
+I programmi non usano queste librerie direttamente, ma il [servizio dei file](servizio-dei-file.md).
 
 ## Dove si trova
 

@@ -9,6 +9,7 @@ mod image;
 mod limine;
 mod scenario;
 mod vm;
+mod volume;
 
 use std::process::ExitCode;
 

@@ -20,9 +20,21 @@ impl Program {
         arguments: [u64; 2],
         handle: Option<Handle>,
     ) -> Result<Process, CallError> {
+        self.start_with_stack(pages, 0, arguments, handle)
+    }
+
+    /// Come [`Self::start`], con uno stack di `stack_pages` pagine, comprese in `pages`. Zero indica
+    /// la dimensione predefinita.
+    pub fn start_with_stack(
+        &self,
+        pages: u64,
+        stack_pages: u32,
+        arguments: [u64; 2],
+        handle: Option<Handle>,
+    ) -> Result<Process, CallError> {
         let header = StartHeader {
             version: START_VERSION,
-            reserved: 0,
+            stack_pages,
             pages,
             arguments,
             handle: handle.as_ref().map_or(0, Handle::raw),

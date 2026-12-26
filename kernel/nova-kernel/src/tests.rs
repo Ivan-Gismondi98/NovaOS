@@ -87,6 +87,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "dispositivi" => check_devices(info),
         "driver" => check_drivers(info),
         "disco" => check_disks(info),
+        "file" => check_files(info),
         "iommu" => {
             check_boundary(info);
             check_devices(info);
@@ -687,7 +688,7 @@ impl<'a> Setup<'a> {
 
     fn try_start(self) -> Option<Arc<Process>> {
         let program = nova_elf::Program::parse(self.file).ok()?;
-        let image = process::load(&program, Budget::new(self.pages)).ok()?;
+        let image = process::load(&program, 0, Budget::new(self.pages)).ok()?;
         let launch = Launch {
             arguments: [self.behavior as u64, self.argument],
             capability: self.capability,
@@ -1158,24 +1159,49 @@ fn generators() -> [Arc<Device>; 2] {
     }
 }
 
-/// Dischi virtuali usati tramite il gestore dei dispositivi. Al termine tools/nova-dev ne controlla
-/// il contenuto.
-fn check_disks(info: &BootInfo<'_>) {
+/// Dischi virtuali, nell'ordine in cui li collega tools/nova-dev.
+fn disks<const N: usize>() -> [Object; N] {
     let is_disk =
         |device: &Arc<Device>| (device.function.vendor, device.function.device) == (0x1af4, 0x1042);
     let mut disks: Vec<_> = device::all().into_iter().filter(is_disk).collect();
     disks.sort_by_key(|device| device.function.address.bus);
-    let Ok([disk, read_only]) = <[_; 2]>::try_from(disks) else {
-        panic!("dischi di prova diversi da quelli attesi");
-    };
-    let [manager, driver] = ["dispositivi", "driver-disco"].map(|name| {
-        Object::Program(Arc::new(Program {
-            file: module(info, name).to_vec(),
-        }))
-    });
+    match <[_; N]>::try_from(disks) {
+        Ok(disks) => disks.map(Object::Device),
+        Err(_) => panic!("dischi di prova diversi da quelli attesi"),
+    }
+}
+
+fn program_object(info: &BootInfo<'_>, name: &str) -> Object {
+    Object::Program(Arc::new(Program {
+        file: module(info, name).to_vec(),
+    }))
+}
+
+/// Servizio dei file su una partizione. Al termine tools/nova-dev controlla il disco con gli strumenti
+/// di Linux.
+fn check_files(info: &BootInfo<'_>) {
+    let [disk] = disks();
+    let [manager, driver, storage] =
+        ["dispositivi", "driver-disco", "file"].map(|name| program_object(info, name));
     let [near, far] = endpoints();
-    let devices = [disk, read_only].map(Object::Device);
-    let [disk, read_only] = devices;
+    send(&near, 0, &[], [manager, driver, storage, disk]);
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 16 * PROCESS_PAGES,
+        ..Setup::new(module(info, "programma"), Behavior::UseFiles, 0)
+    }
+    .start();
+    expect_success(&test, "file");
+    drop((near, test));
+    expect_no_objects();
+}
+
+/// Dischi virtuali usati tramite il gestore dei dispositivi. Al termine tools/nova-dev ne controlla
+/// il contenuto.
+fn check_disks(info: &BootInfo<'_>) {
+    let [disk, read_only] = disks();
+    let [manager, driver] = ["dispositivi", "driver-disco"].map(|name| program_object(info, name));
+    let [near, far] = endpoints();
     send(&near, 0, &[], [manager, driver, disk, read_only]);
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),

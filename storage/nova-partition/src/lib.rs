@@ -1,0 +1,301 @@
+//! Partizioni dei dischi, nel formato GPT.
+//!
+//! Il disco può essere danneggiato o preparato da altri: ogni valore si controlla prima dell'uso. Se
+//! la prima copia della tabella non è valida si usa la seconda, alla fine del disco.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+pub const SECTOR: usize = 512;
+pub const MAX_PARTITIONS: usize = 128;
+
+const SIGNATURE: &[u8; 8] = b"EFI PART";
+const REVISION: u32 = 0x0001_0000;
+const HEADER: usize = 92;
+const ENTRY: usize = 128;
+const ENTRIES_PER_SECTOR: usize = SECTOR / ENTRY;
+const ENTRY_SECTORS: u64 = (MAX_PARTITIONS / ENTRIES_PER_SECTOR) as u64;
+
+type Sector = [u8; SECTOR];
+
+/// Identificatore nella forma usata sul disco.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Guid(pub [u8; 16]);
+
+impl Guid {
+    /// Dai numeri della forma testuale: `C12A7328-F81F-11D2-BA4B-00A0C93EC93B` è
+    /// `0xc12a7328_f81f_11d2_ba4b_00a0c93ec93b`.
+    #[must_use]
+    pub const fn new(number: u128) -> Self {
+        let mut bytes = number.to_be_bytes();
+        // I primi tre gruppi sono memorizzati al contrario.
+        let mut index = 0;
+        while index < 8 {
+            let source = match index {
+                0..4 => 3 - index,
+                4..6 => 9 - index,
+                _ => 13 - index,
+            };
+            bytes[index] = number.to_be_bytes()[source];
+            index += 1;
+        }
+        Self(bytes)
+    }
+}
+
+/// Tipo delle partizioni con un filesystem Linux, come ext4.
+pub const LINUX_DATA: Guid = Guid::new(0x0fc6_3daf_8483_4772_8e79_3d69_d847_7de4);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Partition {
+    pub kind: Guid,
+    pub id: Guid,
+    pub first: u64,
+    pub sectors: u64,
+}
+
+impl Partition {
+    fn last(&self) -> u64 {
+        self.first + (self.sectors - 1)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Table {
+    /// La posizione è il numero della partizione, da zero.
+    pub partitions: [Option<Partition>; MAX_PARTITIONS],
+    /// La prima copia era danneggiata.
+    pub from_backup: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error<E> {
+    /// Lettura o scrittura non riuscita.
+    Disk(E),
+    /// Nessuna delle due copie è presente.
+    Missing,
+    /// La tabella esiste ma non è valida.
+    Damaged,
+    /// Dimensioni non previste, oppure disco troppo piccolo.
+    Unsupported,
+    /// Le partizioni chieste non stanno nel disco o si sovrappongono.
+    Layout,
+}
+
+/// Legge le partizioni di un disco di `sectors` settori.
+pub fn read<E>(
+    sectors: u64,
+    mut read: impl FnMut(u64, &mut Sector) -> Result<(), E>,
+) -> Result<Table, Error<E>> {
+    let last = sectors.checked_sub(1).ok_or(Error::Unsupported)?;
+    let first = match read_copy(sectors, 1, last, &mut read) {
+        Err(error) if !matches!(error, Error::Unsupported) => error,
+        result => return result,
+    };
+    match read_copy(sectors, last, 1, &mut read) {
+        Ok(table) => Ok(Table {
+            from_backup: true,
+            ..table
+        }),
+        Err(Error::Missing) => Err(first),
+        Err(error) => Err(error),
+    }
+}
+
+/// Legge la copia descritta dal settore `position`. L'altra è descritta da `other`.
+fn read_copy<E>(
+    sectors: u64,
+    position: u64,
+    other: u64,
+    read: &mut impl FnMut(u64, &mut Sector) -> Result<(), E>,
+) -> Result<Table, Error<E>> {
+    let mut header = [0; SECTOR];
+    if position == 0 || position >= sectors {
+        return Err(Error::Unsupported);
+    }
+    read(position, &mut header).map_err(Error::Disk)?;
+    if &header[..8] != SIGNATURE {
+        return Err(Error::Missing);
+    }
+    let length = read_u32(&header, 12) as usize;
+    let checksum = read_u32(&header, 16);
+    header[16..20].fill(0);
+    if !(HEADER..=SECTOR).contains(&length) || crc32(0, &header[..length]) != checksum {
+        return Err(Error::Damaged);
+    }
+    if read_u32(&header, 8) != REVISION
+        || read_u32(&header, 80) as usize != MAX_PARTITIONS
+        || read_u32(&header, 84) as usize != ENTRY
+    {
+        return Err(Error::Unsupported);
+    }
+    let [current, backup, first, last] = [24, 32, 40, 48].map(|offset| read_u64(&header, offset));
+    let entries = read_u64(&header, 72);
+    // Il disco può essere stato ingrandito dopo la creazione: allora la copia non è più alla fine.
+    let is_consistent = current == position
+        && (backup == other || position == 1 && backup < sectors)
+        && first <= last
+        && last < sectors
+        && entries > 1
+        && entries
+            .checked_add(ENTRY_SECTORS)
+            .is_some_and(|end| end <= first || entries > last && end <= sectors);
+    if !is_consistent {
+        return Err(Error::Damaged);
+    }
+
+    let mut partitions = [None; MAX_PARTITIONS];
+    let mut checksum = 0;
+    for (index, slots) in partitions.chunks_mut(ENTRIES_PER_SECTOR).enumerate() {
+        let mut sector = [0; SECTOR];
+        read(entries + index as u64, &mut sector).map_err(Error::Disk)?;
+        checksum = crc32(checksum, &sector);
+        for (slot, entry) in slots.iter_mut().zip(sector.as_chunks::<ENTRY>().0) {
+            let kind = read_guid(entry, 0);
+            if kind.0 == [0; 16] {
+                continue;
+            }
+            let (start, end) = (read_u64(entry, 32), read_u64(entry, 40));
+            if start < first || end > last || start > end {
+                return Err(Error::Damaged);
+            }
+            *slot = Some(Partition {
+                kind,
+                id: read_guid(entry, 16),
+                first: start,
+                sectors: end - start + 1,
+            });
+        }
+    }
+    if checksum != read_u32(&header, 88) || overlap(&partitions) {
+        return Err(Error::Damaged);
+    }
+    Ok(Table {
+        partitions,
+        from_backup: false,
+    })
+}
+
+/// Scrive una nuova tabella con le partizioni indicate. **Sostituisce quella esistente.**
+///
+/// `id` identifica il disco e deve essere diverso per ogni disco.
+pub fn create<E>(
+    sectors: u64,
+    id: Guid,
+    partitions: &[Partition],
+    mut write: impl FnMut(u64, &Sector) -> Result<(), E>,
+) -> Result<(), Error<E>> {
+    let first = 2 + ENTRY_SECTORS;
+    let last = sectors
+        .checked_sub(first)
+        .filter(|last| *last >= first)
+        .ok_or(Error::Unsupported)?;
+    let mut slots = [None; MAX_PARTITIONS];
+    for (index, partition) in partitions.iter().enumerate() {
+        let is_inside = partition.sectors > 0
+            && partition.first >= first
+            && last
+                .checked_sub(partition.first)
+                .is_some_and(|room| partition.sectors - 1 <= room);
+        let slot = slots.get_mut(index).filter(|_| is_inside);
+        *slot.ok_or(Error::Layout)? = Some(*partition);
+    }
+    if overlap(&slots) {
+        return Err(Error::Layout);
+    }
+
+    let mut checksum = 0;
+    for (index, slots) in (0..).zip(slots.chunks(ENTRIES_PER_SECTOR)) {
+        let mut sector = [0; SECTOR];
+        for (partition, entry) in slots.iter().zip(sector.as_chunks_mut::<ENTRY>().0) {
+            if let Some(partition) = partition {
+                entry[..16].copy_from_slice(&partition.kind.0);
+                entry[16..32].copy_from_slice(&partition.id.0);
+                entry[32..40].copy_from_slice(&partition.first.to_le_bytes());
+                entry[40..48].copy_from_slice(&partition.last().to_le_bytes());
+            }
+        }
+        checksum = crc32(checksum, &sector);
+        write(2 + index, &sector).map_err(Error::Disk)?;
+        write(last + 1 + index, &sector).map_err(Error::Disk)?;
+    }
+    for (position, other, entries) in [(sectors - 1, 1, last + 1), (1, sectors - 1, 2)] {
+        let mut header = [0; SECTOR];
+        header[..8].copy_from_slice(SIGNATURE);
+        for (offset, value) in [
+            (8, REVISION),
+            (12, HEADER as u32),
+            (80, MAX_PARTITIONS as u32),
+            (84, ENTRY as u32),
+            (88, checksum),
+        ] {
+            header[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        for (offset, value) in [
+            (24, position),
+            (32, other),
+            (40, first),
+            (48, last),
+            (72, entries),
+        ] {
+            header[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+        }
+        header[56..72].copy_from_slice(&id.0);
+        let checksum = crc32(0, &header[..HEADER]);
+        header[16..20].copy_from_slice(&checksum.to_le_bytes());
+        write(position, &header).map_err(Error::Disk)?;
+    }
+    write(0, &protective_record(sectors)).map_err(Error::Disk)
+}
+
+/// Tabella nel formato precedente, che segnala il disco come occupato a chi non conosce GPT.
+fn protective_record(sectors: u64) -> Sector {
+    const WHOLE_DISK: u8 = 0xee;
+    let mut record = [0; SECTOR];
+    let length = u32::try_from(sectors - 1).unwrap_or(u32::MAX);
+    record[446..454].copy_from_slice(&[0, 0, 2, 0, WHOLE_DISK, 0xff, 0xff, 0xff]);
+    record[454..458].copy_from_slice(&1_u32.to_le_bytes());
+    record[458..462].copy_from_slice(&length.to_le_bytes());
+    record[510..].copy_from_slice(&[0x55, 0xaa]);
+    record
+}
+
+fn overlap(partitions: &[Option<Partition>]) -> bool {
+    let present = || partitions.iter().flatten().enumerate();
+    present().any(|(index, a)| {
+        present()
+            .skip(index + 1)
+            .any(|(_, b)| a.first <= b.last() && b.first <= a.last())
+    })
+}
+
+/// Continua il controllo CRC-32 da `previous`, zero per iniziare.
+fn crc32(previous: u32, bytes: &[u8]) -> u32 {
+    let mut value = !previous;
+    for byte in bytes {
+        value ^= u32::from(*byte);
+        for _ in 0..8 {
+            value = value >> 1 ^ if value & 1 != 0 { 0xedb8_8320 } else { 0 };
+        }
+    }
+    !value
+}
+
+fn read_bytes<const N: usize>(bytes: &[u8], offset: usize) -> [u8; N] {
+    core::array::from_fn(|index| bytes[offset + index])
+}
+
+fn read_u32(bytes: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes(read_bytes(bytes, offset))
+}
+
+fn read_u64(bytes: &[u8], offset: usize) -> u64 {
+    u64::from_le_bytes(read_bytes(bytes, offset))
+}
+
+fn read_guid(bytes: &[u8], offset: usize) -> Guid {
+    Guid(read_bytes(bytes, offset))
+}
+
+#[cfg(test)]
+mod tests;

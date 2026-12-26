@@ -1,0 +1,18 @@
+[package]
+name = "nova-file-server"
+description = "Regole del servizio dei file"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-file-protocol = { path = "../nova-file-protocol" }
+nova-vfs = { path = "../nova-vfs" }
+
+[dev-dependencies]
+nova-filesystem = { path = "../nova-filesystem" }
+
+[lints]
+workspace = true

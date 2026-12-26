@@ -57,6 +57,11 @@ impl Mapping {
         self.length
     }
 
+    #[must_use]
+    pub fn is_writable(&self) -> bool {
+        self.write
+    }
+
     fn check(&self, offset: usize, length: usize) {
         assert!(
             offset
