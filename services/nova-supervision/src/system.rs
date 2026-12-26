@@ -1,4 +1,5 @@
-//! Ciò che il kernel consegna al programma iniziale, tramite il suo primo canale.
+//! Ciò che il programma iniziale riceve: dal kernel, tramite il primo canale, e dal programma che
+//! chiede nome e password.
 
 /// Identifica il protocollo; i 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x5359_0001;
@@ -16,3 +17,10 @@ pub const START: u32 = 4;
 pub const MAX_OPTIONS: usize = 1024;
 /// Nome del modulo che contiene il programma iniziale.
 pub const MODULE: &str = "sistema";
+
+/// Apre la sessione di un accesso riuscito. Dati: il biglietto del servizio di identità. Lo invia il
+/// programma di accesso, sul canale con nome [`SERVICE`], prima di terminare. Se termina senza, il
+/// sistema si chiude.
+pub const OPEN_SESSION: u32 = 10;
+/// Nome del canale verso il programma iniziale.
+pub const SERVICE: &str = "sistema";

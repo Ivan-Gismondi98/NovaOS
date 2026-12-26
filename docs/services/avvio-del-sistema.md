@@ -5,8 +5,8 @@ Dopo aver preparato memoria, processori e dispositivi, il kernel avvia un solo p
 ```text
 kernel ── programma iniziale ─┬─ gestore dei dispositivi ── driver
                               ├─ gestore dei volumi ── servizi dei file
-                              ├─ gestore dei servizi ── registro delle operazioni
-                              └─ sessione, letta dal disco
+                              ├─ gestore dei servizi ── registro delle operazioni, identità
+                              └─ programma di accesso, poi sessione, letti dal disco
 ```
 
 ## Che cosa riceve
@@ -27,11 +27,14 @@ Nessun altro programma riceve qualcosa dal kernel: ogni diritto parte da qui.
 | Gestore dei dispositivi | Tutti i dispositivi e il driver del disco |
 | Gestore dei volumi | Un canale verso il disco e il programma del servizio dei file |
 | Gestore dei servizi | I programmi [dichiarati sul disco](gestore-dei-servizi.md#dichiarazione-sul-disco) e, a ogni avvio, le loro cartelle |
-| Sessione, da `programmi/sessione` | `/dati` completa, `/programmi` in sola lettura e un flusso per l'uscita |
+| Accesso, da `programmi/accesso` | Un canale di accesso alle [identità](identita.md), `/programmi` in sola lettura e un flusso per l'uscita |
+| Sessione, da `programmi/sessione` | La cartella personale come `/dati`, `/programmi` in sola lettura, il canale dell'utente e un flusso per l'uscita |
 
 Il parametro `volume=<identificatore>` indica la partizione da cui leggere servizi e sessione. Un altro disco collegato al computer non la può sostituire, a meno che non sia una copia con lo stesso identificatore: finché i programmi non saranno firmati, il controllo si ferma qui.
 
-`userland/nova-session` tiene il posto della sessione dell'utente: conta gli avvii in `/dati/avvii.txt` e termina dopo un secondo.
+Accesso e sessione si alternano finché il programma di accesso termina senza un utente. Se non è sul disco, si apre una sola sessione come ospite.
+
+`userland/nova-session` tiene il posto della sessione dell'utente: scrive chi è, crea `/dati/appunti.txt` e termina dopo un secondo.
 
 ## Interruzioni e chiusura
 
@@ -43,16 +46,18 @@ Avvii, servizi esclusi o finiti e sessioni finiscono nel [registro delle operazi
 
 ## Prove
 
-Scenario `sistema`: la prova ferma a turno i quattro componenti e il sistema riparte ogni volta. Sul disco ci sono anche quattro servizi non validi, che vengono esclusi. Poi la sessione termina, nessun oggetto resta occupato e Linux controlla filesystem, contatore e registro delle operazioni.
+Scenario `sistema`: la prova ferma a turno i quattro componenti e il sistema riparte ogni volta. Sul disco ci sono anche quattro servizi non validi, che vengono esclusi. Poi la sessione termina, nessun oggetto resta occupato e Linux controlla filesystem, cartella dell'ospite e registro delle operazioni.
+
+Scenario `identita`: accessi e sessioni di più utenti.
 
 Provati a mano in QEMU:
 
-- avvio senza parametri di prova, due volte con lo stesso disco: il contatore passa da 1 a 2;
+- avvio senza parametri di prova, due volte con lo stesso disco, prima dell'arrivo degli utenti;
 - identificatore di un volume assente: rinuncia dopo cinque tentativi, con il motivo nel registro.
 
 ## Limiti attuali
 
-- Un'interruzione fa ripartire tutto, sessione compresa.
+- Un'interruzione di un gestore fa ripartire tutto, sessione compresa. Con un programma di accesso, l'interruzione di una sessione riporta solo all'accesso.
 - Se si interrompe il gestore dei volumi, i suoi servizi dei file possono perdere il disco prima di aver salvato. Il filesystem resta coerente, ma le ultime modifiche non confermate possono mancare.
 - Si usa un solo disco, e solo con il driver virtuale.
 - Senza disco l'attesa dura 30 secondi per ogni tentativo.

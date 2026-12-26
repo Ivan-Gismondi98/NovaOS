@@ -2,7 +2,7 @@
 //!
 //! È l'unico a possedere ogni risorsa, quindi fa il meno possibile: avvia i gestori, consegna a
 //! ciascuno solo ciò che gli serve e, se uno si interrompe, fa ripartire tutto in ordine. Termina con
-//! codice zero quando la sessione finisce da sola.
+//! codice zero quando l'ultima sessione finisce da sola.
 
 #![no_std]
 #![no_main]
@@ -19,6 +19,7 @@ macro_rules! log {
 mod audit;
 mod child;
 mod devices;
+mod homes;
 mod programs;
 mod resources;
 mod services;
@@ -27,20 +28,22 @@ mod volumes;
 
 use alloc::vec::Vec;
 use core::arch::naked_asm;
+use core::time::Duration;
 
 use nova_audit_log::Result as Outcome;
+use nova_identity_client::{Error, Identity, Reply, Request, Ticket, User};
 use nova_program::files;
 use nova_rt::CallError;
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::process;
-use nova_supervision::Failures;
+use nova_supervision::{Failures, system};
 use nova_volumes::Refusal;
 
 use devices::Devices;
 use resources::Resources;
 use services::Services;
-use session::Session;
+use session::{Launch, Session};
 use volumes::Volumes;
 
 /// Pagine che restano al programma iniziale, che deve leggere i programmi prima di avviarli.
@@ -55,7 +58,7 @@ static HEAP: Heap = Heap::new();
 #[derive(Debug)]
 enum Problem {
     Call(#[expect(dead_code, reason = "compare nel registro")] CallError),
-    File(#[expect(dead_code, reason = "compare nel registro")] files::Error),
+    File(files::Error),
     /// Un componente è finito prima del previsto.
     Ended(
         #[expect(dead_code, reason = "compare nel registro")] &'static str,
@@ -63,6 +66,8 @@ enum Problem {
     ),
     /// Il gestore dei volumi ha rifiutato una richiesta.
     Refused(Refusal),
+    /// Il servizio di identità ha rifiutato una richiesta o non risponde.
+    Identity(nova_identity_client::Error),
     /// Un componente non segue il protocollo.
     Reply,
     /// Manca un programma o un parametro di avvio.
@@ -75,6 +80,12 @@ enum Problem {
 impl From<CallError> for Problem {
     fn from(error: CallError) -> Self {
         Self::Call(error)
+    }
+}
+
+impl From<nova_identity_client::Error> for Problem {
+    fn from(error: nova_identity_client::Error) -> Self {
+        Self::Identity(error)
     }
 }
 
@@ -121,8 +132,9 @@ extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
     }
 }
 
-/// Avvia tutto e attende la fine della sessione. `action` è l'operazione da registrare. All'uscita i
-/// componenti si chiudono nell'ordine inverso, così le modifiche ai file raggiungono il disco.
+/// Avvia tutto e gestisce le sessioni, una alla volta. `action` è l'operazione da registrare.
+/// All'uscita i componenti si chiudono nell'ordine inverso, così le modifiche ai file raggiungono il
+/// disco.
 fn run(resources: &Resources, action: &'static str) -> Result<(), Problem> {
     let used = OWN_PAGES + devices::PAGES + volumes::PAGES;
     let pages = resources.pages.saturating_sub(used);
@@ -131,29 +143,143 @@ fn run(resources: &Resources, action: &'static str) -> Result<(), Problem> {
     let limit = pages.saturating_sub(SESSION_PAGES);
     let mut services = Services::start(resources, &volumes, limit)?;
     services.audit.record(action, "sistema", Outcome::Success);
-    let mut session = Session::start(&volumes, pages.saturating_sub(services.pages))?;
-    let audit = &mut services.audit;
-    audit.record("sessione-avviata", session::NAME, Outcome::Success);
-    services.check(&volumes)?;
+    let mut system = System {
+        pages: pages.saturating_sub(services.pages),
+        devices,
+        volumes,
+        services,
+    };
     log!("Sistema avviato");
     loop {
-        let handles = devices.0.handles().into_iter().chain(volumes.0.handles());
-        let handles = handles.chain(services.handles()).chain(session.handles());
-        wait(&handles.collect::<Vec<_>>(), None)?;
+        let (user, identity, has_login) = match system.log_in()? {
+            Login::Entered(user, identity) => (user, identity, true),
+            Login::Absent => {
+                let (user, identity) = system.open(&Request::OpenGuest)?;
+                (user, identity, false)
+            }
+            Login::Rejected => continue,
+            Login::Finished => break,
+        };
+        let outcome = system.run_session(&user, identity)?;
+        if !has_login {
+            if outcome != process::Outcome::Exited(0) {
+                return Err(Problem::Ended("sessione", outcome));
+            }
+            break;
+        }
+        // Con un programma di accesso una sessione interrotta riguarda solo il suo utente.
+    }
+    system.services.finish(&system.volumes)
+}
 
-        session.log_output();
-        devices.check()?;
-        volumes.check()?;
-        services.check(&volumes)?;
-        if let Some(outcome) = session.outcome() {
-            let result = services::result(Some(outcome));
-            let audit = &mut services.audit;
-            audit.record("sessione-terminata", session::NAME, result);
-            services.finish(&volumes)?;
-            return match outcome {
-                process::Outcome::Exited(0) => Ok(()),
-                other => Err(Problem::Ended("sessione", other)),
-            };
+enum Login {
+    Entered(User, Identity),
+    /// Il biglietto è falso, scaduto o già usato.
+    Rejected,
+    /// Il programma di accesso non è sul disco.
+    Absent,
+    /// È terminato senza aprire una sessione.
+    Finished,
+}
+
+/// Componenti in esecuzione. Si chiudono nell'ordine in cui compaiono qui.
+struct System {
+    services: Services,
+    volumes: Volumes,
+    devices: Devices,
+    /// Pagine per il programma di un utente.
+    pages: u64,
+}
+
+impl System {
+    /// Esegue il programma che chiede nome e password.
+    fn log_in(&mut self) -> Result<Login, Problem> {
+        let (reply, channel) = self.services.ask(&self.volumes, &Request::ShareLogin)?;
+        let (Reply::Shared, Some(identity)) = (reply, channel) else {
+            return Err(Problem::Reply);
+        };
+        let [near, far] = Channel::pair()?;
+        let launch = Launch {
+            name: session::LOGIN,
+            pages: self.pages,
+            home: None,
+            services: [
+                Some((nova_identity_protocol::SERVICE, identity.0)),
+                Some((system::SERVICE, far)),
+            ],
+        };
+        let Some(program) = Session::start(&self.volumes, launch)? else {
+            return Ok(Login::Absent);
+        };
+        match self.attend(program)? {
+            process::Outcome::Exited(0) => {}
+            other => return Err(Problem::Ended("accesso", other)),
+        }
+        let mut ticket = [0; 16];
+        let received = match near.receive(&mut ticket, Some(Duration::ZERO)) {
+            Ok(received) => received,
+            Err(CallError::Closed) => return Ok(Login::Finished),
+            Err(error) => return Err(error.into()),
+        };
+        let expected = (system::PROTOCOL, system::OPEN_SESSION, ticket.len());
+        if (received.protocol, received.kind, received.length) != expected {
+            return Err(Problem::Reply);
+        }
+        match self.open(&Request::Redeem(Ticket(ticket))) {
+            Ok((user, identity)) => Ok(Login::Entered(user, identity)),
+            Err(Problem::Identity(Error::Refused(refusal))) => {
+                log!("Accesso non valido: {refusal:?}");
+                Ok(Login::Rejected)
+            }
+            Err(problem) => Err(problem),
+        }
+    }
+
+    /// Apre una sessione nel servizio di identità.
+    fn open(&mut self, request: &Request<'_>) -> Result<(User, Identity), Problem> {
+        match self.services.ask(&self.volumes, request)? {
+            (Reply::Session(user), Some(identity)) => Ok((user, identity)),
+            _ => Err(Problem::Reply),
+        }
+    }
+
+    fn run_session(
+        &mut self,
+        user: &User,
+        identity: Identity,
+    ) -> Result<process::Outcome, Problem> {
+        let launch = Launch {
+            name: session::SESSION,
+            pages: self.pages,
+            home: Some(homes::open(&self.volumes, user)?),
+            services: [Some((nova_identity_protocol::SERVICE, identity.0)), None],
+        };
+        let program = Session::start(&self.volumes, launch)?;
+        let program = program.ok_or(Problem::Missing(session::SESSION))?;
+        let audit = &mut self.services.audit;
+        audit.record("sessione-avviata", &user.name, Outcome::Success);
+        let outcome = self.attend(program)?;
+        let result = services::result(Some(outcome));
+        let audit = &mut self.services.audit;
+        audit.record("sessione-terminata", &user.name, result);
+        homes::close(&self.volumes, user)?;
+        Ok(outcome)
+    }
+
+    /// Attende la fine di un programma, controllando gli altri componenti.
+    fn attend(&mut self, mut program: Session) -> Result<process::Outcome, Problem> {
+        loop {
+            self.services.check(&self.volumes)?;
+            self.devices.check()?;
+            self.volumes.check()?;
+            program.log_output();
+            if let Some(outcome) = program.outcome() {
+                return Ok(outcome);
+            }
+            let handles = self.devices.0.handles().into_iter();
+            let handles = handles.chain(self.volumes.0.handles());
+            let handles = handles.chain(self.services.handles());
+            wait(&handles.chain(program.handles()).collect::<Vec<_>>(), None)?;
         }
     }
 }

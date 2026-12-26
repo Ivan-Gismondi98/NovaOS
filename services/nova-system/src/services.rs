@@ -1,18 +1,20 @@
 //! Servizi dichiarati sul volume di sistema e loro gestore.
 
+use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_audit_log::Result as Outcome;
+use nova_identity_client::{Error, Identity, Reply, Request};
 use nova_program::files::{Access, Folder, Kind, Options, Position, entries};
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::process::Outcome as ProcessOutcome;
 use nova_rt::{CallError, MAX_HANDLES};
 use nova_service_declaration::{Declaration, FILE, MAX_LENGTH, PROGRAM, select};
 use nova_supervision::{
-    CONNECTED, DEFINE, Definition, ENDED, GIVE, MAX_DEFINITION, MAX_NAME, NEED, PROTOCOL, REFUSED,
-    UNAVAILABLE, is_valid_name,
+    CONNECT, CONNECTED, DEFINE, Definition, ENDED, GIVE, MAX_DEFINITION, MAX_NAME, NEED, PROTOCOL,
+    REFUSED, UNAVAILABLE, is_valid_name,
 };
 
 use crate::Problem;
@@ -30,6 +32,24 @@ const OWN_PAGES: u64 = 600;
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(25);
 /// Attesa delle ultime conferme del registro.
 const AUDIT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Attesa del servizio di identità, che può dover ripartire.
+const IDENTITY_TIMEOUT: Duration = Duration::from_secs(60);
+const NOW: Option<Duration> = Some(Duration::ZERO);
+
+/// Servizio cercato da questo programma.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Target {
+    Audit,
+    Identity,
+}
+
+/// Collegamento al servizio di identità.
+#[derive(Debug)]
+enum Link {
+    Closed,
+    Connecting,
+    Open(Identity),
+}
 
 /// Cartelle da consegnare a un servizio a ogni avvio.
 struct Folders {
@@ -41,6 +61,9 @@ pub(crate) struct Services {
     manager: Child,
     folders: Vec<Folders>,
     pub(crate) audit: Audit,
+    identity: Link,
+    /// Richieste di collegamento a cui il gestore deve ancora rispondere, in ordine.
+    connecting: VecDeque<Target>,
     /// Pagine tolte al resto del sistema.
     pub(crate) pages: u64,
 }
@@ -93,6 +116,8 @@ impl Services {
             manager,
             folders: Vec::new(),
             audit,
+            identity: Link::Closed,
+            connecting: VecDeque::new(),
             pages,
         };
         if let Some(folder) = &mut folder {
@@ -161,13 +186,86 @@ impl Services {
                     self.audit
                         .record("servizio-escluso", text(name)?, Outcome::Failure);
                 }
-                // L'unico servizio cercato da questo programma è il registro.
-                (PROTOCOL, CONNECTED) => self.audit.connected(handle.map(Channel)),
-                (PROTOCOL, UNAVAILABLE) => self.audit.connected(None),
+                (PROTOCOL, CONNECTED | UNAVAILABLE) => {
+                    let channel = handle.map(Channel);
+                    match self.connecting.pop_front().ok_or(Problem::Reply)? {
+                        Target::Audit => self.audit.connected(channel),
+                        Target::Identity => {
+                            let channel = channel.ok_or(Problem::Missing("identita"))?;
+                            self.identity = Link::Open(Identity(channel));
+                        }
+                    }
+                }
                 _ => return Err(Problem::Reply),
             }
         }
-        self.audit.advance(&self.manager)
+        if self.audit.advance() {
+            self.connect(Target::Audit)?;
+        }
+        Ok(())
+    }
+
+    fn connect(&mut self, target: Target) -> Result<(), Problem> {
+        let name = match target {
+            Target::Audit => nova_audit_log::SERVICE,
+            Target::Identity => nova_identity_protocol::SERVICE,
+        };
+        self.manager.send(CONNECT, name.as_bytes(), None)?;
+        self.connecting.push_back(target);
+        Ok(())
+    }
+
+    /// Invia una richiesta al servizio di identità e ne attende la risposta. Intanto continua a
+    /// servire il gestore: il servizio potrebbe dover ancora ricevere le proprie cartelle.
+    pub(crate) fn ask(
+        &mut self,
+        volumes: &Volumes,
+        request: &Request<'_>,
+    ) -> Result<(Reply, Option<Identity>), Problem> {
+        let end = nova_rt::now() + IDENTITY_TIMEOUT;
+        let mut is_sent = false;
+        loop {
+            self.check(volumes)?;
+            match &self.identity {
+                Link::Closed => {
+                    self.connect(Target::Identity)?;
+                    self.identity = Link::Connecting;
+                    is_sent = false;
+                    continue;
+                }
+                Link::Connecting => {}
+                Link::Open(identity) => {
+                    let result = if is_sent {
+                        identity.receive(NOW)
+                    } else {
+                        is_sent = true;
+                        identity
+                            .send(request, NOW)
+                            .and(Err(CallError::TimedOut.into()))
+                    };
+                    match result {
+                        Err(Error::Call(CallError::TimedOut)) => {}
+                        // Il servizio si è interrotto: la richiesta si ripete a quello nuovo.
+                        Err(Error::Call(_)) => {
+                            self.identity = Link::Closed;
+                            continue;
+                        }
+                        result => return Ok(result?),
+                    }
+                }
+            }
+            let identity = match &self.identity {
+                Link::Open(identity) => Some(&identity.0.0),
+                _ => None,
+            };
+            let handles: Vec<_> = self.handles().chain(identity).collect();
+            let left = end.saturating_sub(nova_rt::now());
+            if let Err(error) = wait(&handles, Some(left)) {
+                // Una risposta in ritardo non deve sembrare quella della prossima richiesta.
+                self.identity = Link::Closed;
+                return Err(error.into());
+            }
+        }
     }
 
     /// Consegna a un servizio le sue cartelle, o nessuna se una non si può aprire.

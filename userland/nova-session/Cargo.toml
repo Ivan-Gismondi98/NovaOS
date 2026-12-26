@@ -12,5 +12,10 @@ name = "nova-session"
 test = false
 bench = false
 
+# Le usa solo il programma vero: su Linux si controlla che compili il resto.
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-identity-client = { path = "../../services/nova-identity-client" }
+nova-rt = { path = "../nova-rt" }
+
 [lints]
 workspace = true

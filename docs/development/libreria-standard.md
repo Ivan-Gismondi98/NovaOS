@@ -19,7 +19,11 @@ La versione è quella di `rust-toolchain.toml`. `cargo nova run --scenario std` 
 
 Chi lo avvia gli consegna un canale con argomenti, variabili, cartelle, cartella corrente e flussi di ingresso, uscita ed errori. **Il programma ha soltanto questo.** Senza cartelle non raggiunge alcun file; con una cartella in sola lettura non la può modificare.
 
-I programmi che avvia a sua volta ricevono le stesse cartelle, con gli stessi diritti, e mai di più.
+I programmi che avvia a sua volta ricevono le stesse cartelle, con gli stessi diritti, e mai di più. I servizi non vengono trasmessi.
+
+## Servizi
+
+`std::os::nova::take_service(nome)` consegna, una volta sola, il canale verso un servizio che il programma ha ricevuto. È l'unica aggiunta alle funzioni di `std`, provvisoria: i programmi ordinari non ne hanno bisogno.
 
 ## Percorsi
 

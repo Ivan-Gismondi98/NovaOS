@@ -8,7 +8,7 @@
 | `services/nova-service-registry` | Stati dei servizi e prossima azione da svolgere; si prova su Linux |
 | `services/nova-service-manager` | Il programma: avvii, messaggi e controlli |
 | `services/nova-service-declaration` | Lettura delle dichiarazioni sul disco e scelta dei servizi che possono partire; si prova su Linux |
-| `services/nova-service` | Base comune dei servizi: risorse, controlli e client |
+| `services/nova-service` | Base comune dei servizi: risorse, controlli, client e collegamento ad altri servizi |
 
 ## Avvio di un programma
 
@@ -120,4 +120,4 @@ Lo scenario è stato ripetuto 60 volte. Le ripetizioni hanno trovato due difetti
 - I canali creati per i client contano tra i 64 oggetti del gestore finché restano aperti: un servizio che ne apre molti può impedire agli altri di collegarsi.
 - Il limite di tempo del processore per servizio non esiste ancora.
 - Le dichiarazioni e i programmi non sono firmati.
-- Un programma avviato dalla sessione non può ancora usare i servizi.
+- La sessione riceve soltanto il canale di [identità](identita.md); i programmi che avvia non ricevono servizi.

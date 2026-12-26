@@ -1,7 +1,7 @@
 //! Dati che un programma riceve da chi lo avvia.
 //!
-//! Il primo handle del programma è un canale su cui arrivano argomenti, variabili, cartelle e flussi,
-//! un messaggio per ciascuno, fino a [`Kind::End`]. Un programma ha soltanto ciò che trova qui: senza
+//! Il primo handle del programma è un canale su cui arrivano argomenti, variabili, cartelle, servizi e
+//! flussi, un messaggio per ciascuno, fino a [`Kind::End`]. Un programma ha soltanto ciò che trova qui: senza
 //! cartelle non raggiunge alcun file.
 
 use core::time::Duration;
@@ -36,10 +36,12 @@ pub enum Kind {
     Error = 8,
     /// Fine dei dati: il canale non serve più.
     End = 9,
+    /// Canale verso un servizio. Dati: nome con cui il programma lo cerca. Handle: il canale.
+    Service = 10,
 }
 
 impl Kind {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Part,
         Self::Argument,
         Self::Variable,
@@ -49,6 +51,7 @@ impl Kind {
         Self::Output,
         Self::Error,
         Self::End,
+        Self::Service,
     ];
 }
 

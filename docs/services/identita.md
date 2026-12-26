@@ -1,0 +1,95 @@
+# Identità: utenti, gruppi e accesso
+
+Il servizio `identita` conosce gli utenti, controlla le password e dice a ogni programma per conto di chi lavora. Tutto resta sul computer: non servono rete né account esterni. Le scelte e i motivi sono nella [decisione 0029](../decisions/0029-identita.md).
+
+| Parte | Compito |
+|---|---|
+| `services/nova-accounts` | Elenco di utenti e gruppi, password, attese dopo gli errori; si prova su Linux |
+| `services/nova-identity-protocol` | Messaggi, ruoli e motivi di rifiuto |
+| `services/nova-identity` | Il servizio, unico ad avere la cartella `identita` |
+| `services/nova-identity-client` | Accesso al servizio per i programmi |
+| `userland/nova-session` | Sessione provvisoria |
+
+## Utenti e ruoli
+
+| Ruolo | Che cosa può fare |
+|---|---|
+| Amministratore | Ciò che fa un utente standard e, ripetendo la password, gestire utenti e gruppi per 5 minuti |
+| Standard | Usare la propria sessione e cambiare la propria password |
+| Ospite | Una sessione senza password, che alla fine non lascia nulla |
+
+- Il primo utente creato è amministratore. Ne resta sempre almeno uno.
+- **Essere amministratore non dà diritti alla sessione**: servono solo per il canale di amministrazione, che è separato e scade.
+- Ogni utente ha un numero che non viene mai riusato, nemmeno dopo l'eliminazione.
+- Un nome ha lettere minuscole, cifre e trattini. `ospite`, `sistema`, `amministratore` e `sconosciuto` sono riservati.
+- Utenti e gruppi sono al massimo 64 per tipo.
+
+## Un canale, un ruolo
+
+Il servizio non chiede mai "chi sei?": lo dice il canale da cui arriva la richiesta.
+
+| Canale | Lo riceve | Permette |
+|---|---|---|
+| Sistema | Programma iniziale | Chiedere un canale di accesso, aprire sessioni |
+| Accesso | Programma che chiede nome e password | Creare il primo utente, accedere, entrare come ospite |
+| Sessione | Sessione dell'utente | Sapere chi è, controllare e cambiare la propria password |
+| Amministrazione | Sessione di un amministratore, dopo la password | Gestire utenti e gruppi |
+
+Il ruolo di un canale non può crescere. Quello di amministrazione viene controllato a ogni richiesta: chi perde il ruolo perde subito i diritti.
+
+## Accesso
+
+```text
+programma di accesso ── nome e password ──> identita
+        │ <──────────── biglietto ─────────────┘
+        └── biglietto ──> programma iniziale ── biglietto ──> identita
+                                 │ <── utente e canale della sessione ──┘
+                                 └── avvia la sessione
+```
+
+Il biglietto è un numero casuale di 16 byte, vale una volta sola e per un minuto. Il programma di accesso non può quindi aprire una sessione senza una password corretta, e non riceve il canale dell'utente.
+
+Se `programmi/accesso` non è sul disco si apre una sola sessione come ospite: è la situazione attuale, perché la schermata di accesso arriverà con l'interfaccia grafica.
+
+## Password
+
+- Da 8 caratteri a 128 byte, diverse dal nome.
+- Si conserva solo il risultato di Argon2id: 19 MiB di memoria, 2 passaggi, 16 byte casuali per utente. I costi sono salvati con ogni password, quindi si potranno aumentare.
+- Dopo 5 errori sullo stesso nome si attende: 30 secondi, poi il doppio a ogni errore, fino a 15 minuti. Gli altri utenti non sono coinvolti.
+- Per un nome inventato valgono gli stessi tempi, le stesse risposte e le stesse attese: così non si scopre quali utenti esistono.
+- La memoria dei messaggi viene azzerata dopo ogni risposta.
+
+I numeri casuali arrivano dal processore. Se non li offre, il servizio rifiuta di creare password e biglietti.
+
+## Cartelle personali
+
+La sessione vede come `/dati` solo la cartella del proprio utente, `utenti/<numero>` sul volume. Non riceve quella degli altri, quindi non può chiederla.
+
+La cartella dell'ospite viene eliminata prima e dopo ogni sessione. Se il computer si spegne nel mezzo, l'eliminazione si completa alla sessione successiva dell'ospite.
+
+## File degli utenti
+
+`identita/account.txt` è un testo. Una modifica si scrive in un secondo file, che poi sostituisce il primo: un'interruzione lascia l'elenco precedente o quello nuovo.
+
+Un file alterato ferma il servizio. Non diventa mai un elenco vuoto, che permetterebbe a chiunque di creare un nuovo amministratore.
+
+## Operazioni registrate
+
+Nel [registro delle operazioni](registro-delle-operazioni.md), con l'esito: `accesso`, `sblocco`, `amministrazione`, `password-modificata`, `password-sostituita`, `account-creato`, `account-eliminato`, `ruolo-modificato`, `gruppo-creato`, `gruppo-eliminato`, `membro-aggiunto`, `membro-tolto`. Un nome che non esiste compare come `sconosciuto`, perché potrebbe essere una password scritta nel posto sbagliato.
+
+## Prove
+
+Su Linux: nomi e password non validi, elenco salvato e riletto, file alterati in ogni riga, ultimo amministratore, numeri mai riusati, attese crescenti, messaggi errati, un risultato di riferimento di Argon2id.
+
+In QEMU, scenario `identita`: `userland/nova-identity-test` sostituisce accesso e sessione. Crea due utenti e un gruppo, usa ogni ruolo e tenta ciò che gli è vietato, provoca le attese, presenta un biglietto falso. Alla fine Linux controlla elenco, cartelle personali e registro. Lo scenario `sistema` prova la sessione dell'ospite e i riavvii.
+
+## Limiti attuali
+
+- **Il disco non è cifrato.** Chi lo legge da un altro computer vede i file di tutti, e può cambiare l'elenco degli utenti.
+- Se il servizio si riavvia, le attese dopo gli errori ripartono da zero.
+- Chiunque possa tentare l'accesso può far scattare l'attesa per un utente di cui conosce il nome.
+- Il servizio risponde a una richiesta per volta: durante il controllo di una password, circa un quarto di secondo in QEMU, gli altri attendono.
+- La cartella di un utente eliminato resta sul disco.
+- Non si può recuperare una password dimenticata: solo un altro amministratore può sostituirla.
+- C'è una sola sessione alla volta, senza cambio rapido.
+- Gli altri servizi non possono ancora chiedere chi è un utente: arriverà con il motore dei permessi.

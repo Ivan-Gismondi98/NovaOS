@@ -135,7 +135,7 @@ impl Builder {
                     let files_to_add = device_programs.iter();
                     files.extend(files_to_add.map(|(source, path)| (source.as_path(), *path)));
                 }
-                if scenario.devices == Devices::System {
+                if scenario.devices.has_system() {
                     files.push((&system, SYSTEM_FILE));
                 }
                 write_image(&image, &files)?;
@@ -147,7 +147,7 @@ impl Builder {
 
 /// Il gestore dei servizi serve alle prove e al sistema completo.
 fn uses_manager(scenario: &Scenario) -> bool {
-    scenario.programs || scenario.devices == Devices::System
+    scenario.programs || scenario.devices.has_system()
 }
 
 fn loader_config(scenario: &Scenario) -> String {
@@ -163,7 +163,7 @@ fn loader_config(scenario: &Scenario) -> String {
          cmdline: prova={}",
         scenario.name
     );
-    if scenario.devices == Devices::System {
+    if scenario.devices.has_system() {
         config.push_str(&format!(
             " volume={}\n\
              module_path: boot():/nova/sistema.elf\n\
