@@ -11,7 +11,7 @@ Aggiornato il 26 dicembre 2026.
 | Logo | Sì, master SVG | Esportazioni, schermata di avvio del kernel | Esportazione ripetibile, leggibilità a 16 px, pixel riletti in QEMU | Prova su hardware reale |
 | Icone | 101 disegni | Usate dal prototipo | Esame visivo | Conversione in fase di build |
 | Mockup | Tre temi | Solo immagini | Contenuti nei bordi a quattro formati | Pannelli secondari del launcher |
-| Sfondi | Tre, originali | Generatore in Rust | Esame visivo, contrasto | Approvazione visiva, altri formati |
+| Sfondi | Tre, originali | Generatore in Rust | Esame visivo, contrasto | Altri formati |
 | Componenti | Primo insieme | Libreria `nova-ui-core` | 15 prove: disposizione, tastiera, puntatore, semantica | Scorrimento, schede, selezione multipla, animazioni |
 | Renderer | Sì, `vello_cpu` e `parley` | **Solo prototipo su Linux** | 11 prove, immagini di riferimento, tempi, ridisegno parziale | Più thread, movimento fluido in 4K |
 | Finestre, compositor | Struttura | No | No | Tutto |
@@ -25,13 +25,13 @@ Si completano però le parti indipendenti dal kernel, provate sul computer di sv
 
 ## 3. Tappe
 
-Le tappe hanno la sigla G per non confonderle con le Fasi della specifica. Il 26 dicembre 2026 il responsabile del progetto ha approvato G1, G2 e G3, poi ha chiesto di proseguire con le scelte consigliate: G4 e G5 sono state svolte su questa base e le scelte restano da rivedere.
+Le tappe hanno la sigla G per non confonderle con le Fasi della specifica. Il 26 dicembre 2026 il responsabile del progetto ha approvato G1, G2 e G3, poi ha chiesto di proseguire con le scelte consigliate: G4 e G5 sono state svolte su questa base. Lo stesso giorno ha confermato sfondi, tinte dei temi scuri e librerie grafiche; restano da rivedere le [scelte di comportamento](NOVA_DESIGN_SYSTEM.md#scelte-fatte-nel-codice).
 
 - **G1:** completata.
 - **G2:** completata, logo approvato. Le icone semplificate sono state aggiunte dopo.
-- **G3:** completata, mockup approvati. Gli sfondi definitivi sono stati adottati per delega.
+- **G3:** completata, mockup approvati. Approvati anche gli sfondi definitivi.
 - **G4:** completata come libreria.
-- **G5:** prototipo completato su Linux; librerie scelte per delega (G-07).
+- **G5:** prototipo completato su Linux; librerie approvate (G-07).
 - **G6:** completata in QEMU a 1280×800. Il kernel mostra il simbolo su sfondo scuro appena controlla la memoria e la prova `dati` rilegge i pixel. L'immagine resta fissa: non indica un avanzamento, perché il kernel non ne misura uno. La memoria video è scritta senza cache, quindi su schermi 4K reali il disegno può essere lento: la modalità *write-combining* spetta alla Fase 12.
 
 | Tappa | Risultato | Verifica | Prerequisito |
@@ -84,10 +84,10 @@ Una corrispondenza pixel per pixel non è un obiettivo: le tre immagini divergon
 | G-04 | Modalità chiara e scura | Un tema chiaro e uno scuro scelti dall'utente |
 | G-05 | Dock e temi | Impostazione indipendente, suggerita dal tema |
 | G-06 | Motto | Nessuno finché non viene scelto |
-| G-07 | Librerie grafiche | `vello_cpu` e `parley`, per delega: [confronto](NOVA_GRAPHICS_LIBRARIES.md) |
+| G-07 | Librerie grafiche | `vello_cpu` e `parley`, approvate: [confronto](NOVA_GRAPHICS_LIBRARIES.md) |
 | G-08 | Aggiornamento della specifica | [REV14](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV14.md), nuovo file; la REV13 resta invariata |
 
-Con l'approvazione del piano sono approvate le voci da G-01 a G-06. G-07 è stata scelta per delega e resta da rivedere, come l'aspetto degli sfondi.
+Con l'approvazione del piano sono approvate le voci da G-01 a G-06. G-07, l'aspetto degli sfondi e le tinte dei temi scuri sono stati confermati il 26 dicembre 2026.
 
 ## 6. Prove da fare su GhismoPC
 
