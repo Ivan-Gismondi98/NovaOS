@@ -83,6 +83,15 @@ impl Control {
         simple(Call::AttachMemory, self.0.raw(), memory.0.raw())
     }
 
+    /// Indirizzo per il dispositivo del byte `offset` della memoria collegata con [`Self::attach`], che
+    /// ne ha restituito `address`. Vale fino alla fine del blocco di [`nova_abi::MEMORY_BLOCK`] byte.
+    /// Serve solo per memoria più grande di [`nova_abi::CONTIGUOUS_MEMORY`].
+    pub fn memory_address(&self, address: u64, offset: usize) -> Result<u64, CallError> {
+        let arguments = [self.0.raw(), address, offset as u64];
+        // SAFETY: il kernel non accede alla memoria del programma.
+        unsafe { call(Call::GetMemoryAddress as u64, arguments) }
+    }
+
     /// Toglie al dispositivo la memoria di [`Self::attach`], dall'indirizzo ricevuto allora. Il
     /// dispositivo deve aver concluso le richieste che la usano.
     pub fn detach(&self, address: u64) -> Result<(), CallError> {

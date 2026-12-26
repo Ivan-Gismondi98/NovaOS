@@ -45,7 +45,7 @@ Chi avvia un processo ne sceglie i limiti, che non possono superare i propri.
 | Thread nello stesso momento | Facoltativo, più i 32 di ogni processo | Processo e discendenti |
 | Tempo di processore | Facoltativo, in millesimi di un processore | Processo e discendenti |
 | Urgenza | Uguale a chi avvia, in secondo piano o a riposo. In tempo reale solo se chi avvia ha il permesso | Processo e discendenti |
-| Handle e oggetti del kernel | 64 e 64 | Ogni processo |
+| Handle e oggetti del kernel | 256 e 256 | Ogni processo |
 
 Con un limite di thread o di tempo il processo apre un [gruppo](thread.md#gruppi), quindi non ottiene più tempo avviando altri thread o altri programmi. Superato il limite di thread, l'avvio fallisce e nient'altro cambia.
 

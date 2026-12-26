@@ -152,7 +152,8 @@ impl AddressSpace {
             let (address, target) = (virtual_start + done, physical + done);
             let large = address.is_multiple_of(LARGE_PAGE_SIZE)
                 && target.is_multiple_of(LARGE_PAGE_SIZE)
-                && length - done >= LARGE_PAGE_SIZE;
+                && length - done >= LARGE_PAGE_SIZE
+                && !self.has_small_pages(address);
             if let Err(error) = self.map_page(address, target, access, large, frames) {
                 self.remove(virtual_start, done);
                 return Err(error);
@@ -232,6 +233,17 @@ impl AddressSpace {
         unsafe { asm!("mov cr3, {}", in(reg) self.root, options(nostack, preserves_flags)) };
     }
 
+    /// Vero se all'indirizzo resta una tabella di pagine da 4 KiB, anche vuota.
+    fn has_small_pages(&self, address: u64) -> bool {
+        let mut table = self.root;
+        (2..=4).rev().all(|level| {
+            // SAFETY: la voce appartiene a una tabella di questo spazio.
+            let value = unsafe { self.entry(table, index(address, level)).read() };
+            table = value & ADDRESS;
+            value & PRESENT != 0 && value & LARGE == 0
+        })
+    }
+
     fn map_page(
         &mut self,
         address: u64,
@@ -272,12 +284,25 @@ impl AddressSpace {
         Ok(())
     }
 
-    /// Annulla una mappa incompleta appena creata da [`Self::map`].
+    /// Rimuove un intervallo, senza restituirne le pagine. Quelle assenti si ignorano; quelle grandi
+    /// devono essere comprese per intero. Gli altri processori possono ancora raggiungerlo fino a
+    /// [`crate::flush_all_processors`].
+    ///
+    /// # Safety
+    ///
+    /// Nessuno deve più usare gli indirizzi virtuali.
+    pub unsafe fn unmap_range(&mut self, start: u64, length: u64) -> Result<(), MapError> {
+        check_range(start, length)?;
+        self.remove(start, length);
+        Ok(())
+    }
+
     fn remove(&mut self, start: u64, length: u64) {
         let mut done = 0;
         while done < length {
             let Some((entry, large)) = self.find(start + done) else {
-                return;
+                done += PAGE_SIZE;
+                continue;
             };
             // SAFETY: `find` restituisce una voce di una tabella di questo spazio.
             unsafe { entry.write(0) };

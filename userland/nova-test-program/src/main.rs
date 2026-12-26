@@ -117,6 +117,8 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::RequestAbandoned => succeed(|| ipc::request_abandoned(handle)),
         Behavior::ShareMemory => succeed(|| shared::share(handle)),
         Behavior::UseShared => succeed(|| shared::use_shared(handle)),
+        Behavior::ShareImage => succeed(|| shared::share_image(handle)),
+        Behavior::ReceiveImage => succeed(|| shared::receive_image(handle)),
         Behavior::MisuseShared => shared::misuse(argument),
         Behavior::AttachMemory => succeed(|| devices::attach_memory(handle)),
         Behavior::StartPrograms => succeed(|| services::start_programs(handle)),

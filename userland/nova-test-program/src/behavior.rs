@@ -83,6 +83,9 @@ behaviors! {
     /// Crea memoria condivisa e la scambia con [`Self::UseShared`], anche con richieste errate.
     ShareMemory,
     UseShared,
+    /// Passa a [`Self::ReceiveImage`] un'immagine 4K in memoria condivisa.
+    ShareImage,
+    ReceiveImage,
     /// Usa memoria condivisa in un modo vietato, scelto dall'argomento.
     MisuseShared,
     /// Avvia, controlla e ferma altri programmi, anche con richieste errate.

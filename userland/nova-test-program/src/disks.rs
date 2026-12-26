@@ -6,11 +6,11 @@ use core::time::Duration;
 use nova_block::{Description, MAX_LENGTH, PROTOCOL, Part, Request, SECTOR, Transfer, reply};
 use nova_disk_driver::MANIFEST;
 use nova_driver::MAX_CLIENTS;
-use nova_rt::Rights;
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Event, Handle, Message};
 use nova_rt::memory::{Mapping, SharedMemory};
 use nova_rt::process::Program;
+use nova_rt::{CONTIGUOUS_MEMORY, Rights};
 
 use crate::drivers::Session;
 use crate::ipc::{channel, ok};
@@ -303,6 +303,10 @@ fn replace_clients(session: &Session, disk: &Disk) {
         "evento accettato come memoria"
     );
     disk.attach(Rights::WRITE, reply::REFUSED);
+    // Oltre questa dimensione la memoria non è contigua.
+    let large = ok(SharedMemory::new(CONTIGUOUS_MEMORY as usize + SMALL));
+    let answer = disk.ask(Request::Attach, Some(large.0));
+    assert!(answer == reply::REFUSED, "memoria non contigua accettata");
     disk.attach(Rights::READ | Rights::WRITE, reply::DONE);
     disk.expect_content(0..1, ORIGINAL);
 

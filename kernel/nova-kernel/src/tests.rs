@@ -685,6 +685,8 @@ impl Random {
 
 /// Pagine a disposizione di ogni processo di prova.
 const PROCESS_PAGES: usize = 320;
+/// Pagine di un'immagine 4K con quattro byte per punto.
+const IMAGE_PAGES: usize = 3840 * 2160 * 4 / PAGE_SIZE as usize;
 
 /// Processo di prova da avviare.
 struct Setup<'a> {
@@ -1111,6 +1113,23 @@ fn check_shared_memory(info: &BootInfo<'_>) {
         }
     }
     println!("Memoria condivisa provata");
+    for _ in 0..2 {
+        let [first, second] = endpoints().map(|endpoint| capability(Object::Endpoint(endpoint)));
+        let share = Setup {
+            capability: Some(first),
+            pages: PROCESS_PAGES + IMAGE_PAGES,
+            ..Setup::new(program, Behavior::ShareImage, 0)
+        };
+        // Chi riceve l'immagine non paga le sue pagine.
+        let receive = Setup {
+            capability: Some(second),
+            ..Setup::new(program, Behavior::ReceiveImage, 0)
+        };
+        let (share, receive) = (share.start(), receive.start());
+        expect_success(&share, "immagine creata");
+        expect_success(&receive, "immagine ricevuta");
+    }
+    println!("Immagine 4K condivisa");
     for fault in [0, 1] {
         let outcome = start(program, Behavior::MisuseShared, fault).wait();
         assert!(
@@ -1422,7 +1441,8 @@ fn check_disks(info: &BootInfo<'_>) {
     send(&near, 0, &[], [manager, driver, disk, read_only]);
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
-        pages: 8 * PROCESS_PAGES,
+        // Compresa la memoria non contigua, che il driver deve rifiutare.
+        pages: 12 * PROCESS_PAGES,
         ..Setup::new(module(info, "programma"), Behavior::UseDisks, 0)
     }
     .start();
@@ -1510,6 +1530,7 @@ fn check_boundary(info: &BootInfo<'_>) {
     expect_success(&reach.start(), "memoria altrui");
     let attach = Setup {
         capability: Some(capability(Object::Device(Arc::clone(&device)))),
+        pages: PROCESS_PAGES + IMAGE_PAGES,
         ..Setup::new(program, Behavior::AttachMemory, 0)
     };
     expect_success(&attach.start(), "memoria condivisa");

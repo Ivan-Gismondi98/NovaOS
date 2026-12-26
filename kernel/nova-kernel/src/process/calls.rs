@@ -10,9 +10,9 @@ use core::sync::atomic::Ordering;
 use core::time::Duration;
 
 use nova_abi::{
-    Call, CallError, DEFAULT_STACK_PAGES, FOREVER, MAX_DATA, MAX_HANDLES, MAX_LOG, MAX_STACK_PAGES,
-    MAX_WAIT, MESSAGE_VERSION, MessageHeader, Outcome, Priority, Rights, START_VERSION,
-    StartHeader, THREAD_VERSION, ThreadHeader, encode,
+    Call, CallError, DEFAULT_STACK_PAGES, FOREVER, MAX_DATA, MAX_HANDLES, MAX_LOG,
+    MAX_SHARED_MEMORY, MAX_STACK_PAGES, MAX_WAIT, MESSAGE_VERSION, MessageHeader, Outcome,
+    Priority, Rights, START_VERSION, StartHeader, THREAD_VERSION, ThreadHeader, encode,
 };
 use nova_elf::Program;
 use nova_hal::{PAGE_SIZE, SystemCall};
@@ -138,6 +138,7 @@ pub(super) fn handle(call: SystemCall) -> u64 {
             process.control(first)?.detach(second)?;
             Ok(0)
         }
+        Call::GetMemoryAddress => process.control(first)?.translate(second, third),
         Call::CreateThread => process.create_thread(first),
         Call::WaitAddress => process.wait_address(first, second, third),
         Call::WakeAddress => {
@@ -413,17 +414,16 @@ impl Process {
     }
 
     fn create_memory(&self, length: u64) -> Result<u64, CallError> {
-        const MAX_LENGTH: u64 = 4 * 1024 * 1024;
-        if length == 0 || length > MAX_LENGTH || !length.is_multiple_of(PAGE_SIZE) {
+        if length == 0 || length > MAX_SHARED_MEMORY || !length.is_multiple_of(PAGE_SIZE) {
             return Err(CallError::Argument);
         }
         if self.handles.lock().available() == 0 {
             return Err(CallError::Limit);
         }
         let charge = self.account.charge().ok_or(CallError::Limit)?;
-        let pages = self.space.lock().allocate_contiguous(length);
-        let pages = pages.map_err(|_| CallError::Memory)?;
-        self.add_object(Object::Memory(SharedMemory::new(pages, charge)))
+        let budget = self.space.lock().budget().ok_or(CallError::Memory)?;
+        let memory = SharedMemory::new(length, &budget, charge).map_err(|_| CallError::Memory)?;
+        self.add_object(Object::Memory(memory))
     }
 
     /// Memoria condivisa leggibile con l'handle indicato, e se si può anche scrivere.
@@ -450,7 +450,7 @@ impl Process {
         };
         let address = self.space.lock().add_shared_memory(&memory, write);
         let address = address.map_err(|_| CallError::Memory)?;
-        self.write(target, &memory.pages.length().to_le_bytes())?;
+        self.write(target, &memory.length().to_le_bytes())?;
         Ok(address)
     }
 
