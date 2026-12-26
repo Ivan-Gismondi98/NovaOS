@@ -1,6 +1,6 @@
 # Difese dall'esecuzione speculativa
 
-Per essere veloci, i processori eseguono in anticipo istruzioni che poi possono annullare. L'annullamento non cancella le tracce nella cache, da cui un programma può ricostruire dati che non potrebbe leggere: la memoria del kernel (Meltdown) o quella raggiunta ingannando le previsioni del processore (Spectre). Il kernel rileva il processore, sceglie le difese e le applica a ogni passaggio. Le scelte e i motivi sono nella [decisione 0050](../decisions/0050-esecuzione-speculativa.md).
+Per essere veloci, i processori eseguono in anticipo istruzioni che poi possono annullare. L'annullamento non cancella le tracce nella cache, da cui un programma può ricostruire dati che non potrebbe leggere: la memoria del kernel (Meltdown) o quella raggiunta ingannando le previsioni del processore (Spectre). Il kernel rileva il processore, sceglie le difese e le applica a ogni passaggio. Le scelte e i motivi sono nella [decisione 0053](../decisions/0053-esecuzione-speculativa.md).
 
 ## Come si scelgono
 
@@ -82,7 +82,22 @@ In QEMU:
 - `difese-amd`: le stesse prove con un processore AMD, senza tabelle separate ma con IBPB a ogni ingresso;
 - `costo`: tempo di una chiamata e di una richiesta tra programmi. Conta solo su un processore reale.
 
-**Che cosa non dimostrano.** L'emulazione di QEMU non esegue nulla in anticipo e ignora i registri di controllo: le prove verificano che le difese siano scelte e applicate senza danneggiare il resto, non che fermino un attacco. Per questo serve un processore reale.
+**Che cosa non dimostrano.** L'emulazione di QEMU non esegue nulla in anticipo e ignora i registri di controllo. Con KVM, su un processore reale, si verifica anche che i registri conservino i valori scelti. In nessun caso le prove dimostrano che le difese fermino un attacco: servirebbe tentarlo su un processore esposto.
+
+## Costo misurato
+
+Misure del 26 dicembre 2026 con lo scenario `costo` e KVM, su un Intel Core i7-13700H, dentro WSL 2. Ogni valore è la mediana di nove misure, in tre avvii. Il processore dichiarato alla macchina virtuale determina le difese.
+
+| Difese attive | Chiamata | Richiesta e risposta tra programmi |
+|---|---|---|
+| Nessuna di quelle che dipendono da comandi del processore | 636 ns | 92,6 µs |
+| Quelle scelte per l'i7-13700H: IBRS permanente, cronologia cancellata, IBPB, STIBP | 712 ns | 93,8 µs |
+| Le stesse, più tabelle separate | 1224 ns | 97,9 µs |
+| Processore Intel esposto: tabelle separate, IBRS a ogni ingresso, buffer cancellati, IBPB, STIBP | 1834 ns | 98,0 µs |
+
+Su questo processore le difese aggiungono circa 76 ns a una chiamata; su uno esposto, circa 1,2 µs. Per richiesta e risposta le differenze piccole rientrano nella variabilità delle misure.
+
+I valori servono per i confronti, non come tempi assoluti: il kernel è compilato senza ottimizzazioni e la virtualizzazione è annidata. Un processore esposto è solo dichiarato, quindi su uno vero il costo può essere diverso. Manca la misura su un AMD reale, dove l'IBPB a ogni ingresso dovrebbe pesare di più.
 
 ## Limiti attuali
 

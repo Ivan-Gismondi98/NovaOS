@@ -27,7 +27,7 @@ La descrizione è in [Processi](../kernel/processi.md).
 ## Alternative
 
 - **`syscall` da subito:** è l'istruzione più veloce. Si potrà adottare dopo aver misurato, cambiando solo `nova-rt` e l'ingresso nel kernel.
-- **Tabelle di pagina separate per kernel e programmi:** proteggono i processori esposti a Meltdown, con un costo a ogni chiamata. Rimandate, ma necessarie prima di eseguire programmi non fidati. Aggiunte con la decisione [0050](0050-esecuzione-speculativa.md).
+- **Tabelle di pagina separate per kernel e programmi:** proteggono i processori esposti a Meltdown, con un costo a ogni chiamata. Rimandate, ma necessarie prima di eseguire programmi non fidati. Aggiunte con la decisione [0053](0053-esecuzione-speculativa.md).
 - **Salvare subito i registri vettoriali:** richiede uno spazio diverso per ogni modello di processore. Serve prima delle applicazioni grafiche.
 
 ## Conseguenze

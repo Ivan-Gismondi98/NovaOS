@@ -16,6 +16,7 @@ Aggiornato il 26 dicembre 2026.
 | Renderer | Sì, `vello_cpu` e `parley` | **Solo prototipo su Linux** | 11 prove, immagini di riferimento, tempi, ridisegno parziale | Più thread, movimento fluido in 4K |
 | Finestre, compositor | Struttura | No | No | Tutto |
 | Interazione e gesti | Sì, [progetto](NOVA_INTERACTION_ENGINE.md) | Libreria `nova-interaction` (I1) e prototipo su Linux (I2) | 47 prove, anche con sequenze casuali | Tappe I3-I6 |
+| Finestre | Sì, [documento](../display/finestre.md) | Protocollo e regole, senza disegno né collegamento al sistema (parte di G7) | 36 prove su Linux, anche con azioni casuali | Servizio grafico, tappa 12.5 |
 | Shell e applicazioni | Struttura | **Solo dimostrazione su Linux** | Cartelle reali in sola lettura | Tutto, su NOVA OS |
 
 ## 2. Il vincolo principale

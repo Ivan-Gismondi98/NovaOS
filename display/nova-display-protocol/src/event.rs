@@ -1,0 +1,482 @@
+use core::time::Duration;
+
+use crate::{Image, Point, Scale, Size, WindowId, word};
+
+/// Byte di un evento.
+const LENGTH: usize = 24;
+/// Eventi di un messaggio, al massimo.
+pub const MAX_EVENTS: usize = 1024 / LENGTH;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Event {
+    /// Per [`EventKind::Ping`] non ha significato.
+    pub window: WindowId,
+    pub kind: EventKind,
+}
+
+/// Come deve apparire una finestra.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Configuration {
+    /// Da ripetere in [`crate::Request::Attach`].
+    pub number: u32,
+    /// Dimensioni del contenuto, in punti. La barra del titolo, disegnata dal servizio, è esclusa.
+    pub size: Size,
+    pub scale: Scale,
+}
+
+/// Gli istanti sono misurati dall'orologio monotono del sistema.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventKind {
+    Configured(Configuration),
+    /// La finestra non è stata aperta.
+    Refused(Refusal),
+    /// Il programma può di nuovo modificare l'immagine, se appartiene alla memoria attuale: l'evento può
+    /// arrivare quando il programma ne ha già consegnata un'altra.
+    Released {
+        image: Image,
+        /// Configurazione della memoria.
+        configuration: u32,
+    },
+    /// L'ultima immagine è sullo schermo: è il momento di disegnare la successiva.
+    Shown(Duration),
+    /// L'utente vuole chiudere la finestra. Il programma decide, per esempio dopo aver chiesto se
+    /// salvare.
+    CloseRequested,
+    /// Il servizio controlla che il programma risponda. Va restituito [`crate::Request::Pong`].
+    Ping,
+    /// La finestra riceve la tastiera, oppure non più: in questo caso i tasti premuti vanno considerati
+    /// rilasciati, perché il loro rilascio non arriva.
+    Focused(bool),
+    /// Il puntatore è entrato nella finestra o si è mosso.
+    PointerMoved {
+        position: Point,
+        time: Duration,
+    },
+    /// Il puntatore è uscito dalla finestra. I pulsanti premuti vanno considerati annullati.
+    PointerLeft,
+    /// Un pulsante è cambiato nell'ultima posizione comunicata.
+    PointerButton {
+        button: Button,
+        is_pressed: bool,
+        time: Duration,
+    },
+    /// Rotellina o touchpad, in 256esimi di punto. Valori positivi mostrano ciò che sta a destra e in
+    /// basso.
+    Scrolled {
+        amount: Point,
+        time: Duration,
+    },
+    /// Un dito sullo schermo. Tutti i cambiamenti di uno stesso istante precedono
+    /// [`Self::TouchFrame`].
+    Touch {
+        finger: u16,
+        phase: Phase,
+        position: Point,
+    },
+    TouchFrame(Duration),
+    /// Tasto fisico, con il codice della pagina 7 delle tabelle USB HID. Il testo arriva a parte.
+    Key {
+        code: u16,
+        is_pressed: bool,
+        is_repeated: bool,
+        modifiers: Modifiers,
+        time: Duration,
+    },
+    /// Carattere prodotto dalla tastiera, secondo la disposizione scelta. Mai un carattere di controllo.
+    Text(char),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// Troppe finestre.
+    Full = 1,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    Primary,
+    Secondary,
+    Middle,
+    Back,
+    Forward,
+}
+
+impl Button {
+    pub const ALL: [Self; 5] = [
+        Self::Primary,
+        Self::Secondary,
+        Self::Middle,
+        Self::Back,
+        Self::Forward,
+    ];
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Down,
+    Moved,
+    Up,
+    /// Il gesto è diventato del sistema: ciò che il programma aveva iniziato va annullato.
+    Cancelled,
+}
+
+impl Phase {
+    pub const ALL: [Self; 4] = [Self::Down, Self::Moved, Self::Up, Self::Cancelled];
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modifiers {
+    pub shift: bool,
+    pub control: bool,
+    pub alt: bool,
+    /// Il tasto con il logo.
+    pub system: bool,
+}
+
+impl Modifiers {
+    fn encode(self) -> u8 {
+        u8::from(self.shift)
+            | u8::from(self.control) << 1
+            | u8::from(self.alt) << 2
+            | u8::from(self.system) << 3
+    }
+
+    fn decode(flags: u8) -> Option<Self> {
+        (flags < 16).then_some(Self {
+            shift: flags & 1 != 0,
+            control: flags & 2 != 0,
+            alt: flags & 4 != 0,
+            system: flags & 8 != 0,
+        })
+    }
+}
+
+/// Campi di un evento come si trovano nel messaggio. Quelli che un evento non usa valgono zero.
+#[derive(Default, PartialEq)]
+struct Record {
+    kind: u8,
+    flag: u8,
+    small: u16,
+    first: u32,
+    second: u32,
+    long: u64,
+}
+
+impl Record {
+    fn encode(&self, window: WindowId) -> [u8; LENGTH] {
+        let mut data = [0; LENGTH];
+        data[0] = self.kind;
+        data[1] = self.flag;
+        data[2..4].copy_from_slice(&self.small.to_le_bytes());
+        data[4..8].copy_from_slice(&window.0.to_le_bytes());
+        data[8..12].copy_from_slice(&self.first.to_le_bytes());
+        data[12..16].copy_from_slice(&self.second.to_le_bytes());
+        data[16..].copy_from_slice(&self.long.to_le_bytes());
+        data
+    }
+
+    fn decode(data: &[u8; LENGTH]) -> Option<(WindowId, Self)> {
+        let record = Self {
+            kind: data[0],
+            flag: data[1],
+            small: u16::from_le_bytes([data[2], data[3]]),
+            first: word(data, 8)?,
+            second: word(data, 12)?,
+            long: u64::from(word(data, 16)?) | u64::from(word(data, 20)?) << 32,
+        };
+        Some((WindowId(word(data, 4)?), record))
+    }
+
+    fn point(&self) -> Point {
+        Point {
+            x: self.first.cast_signed(),
+            y: self.second.cast_signed(),
+        }
+    }
+
+    fn time(&self) -> Duration {
+        Duration::from_nanos(self.long)
+    }
+}
+
+/// Bastano per 584 anni.
+fn nanoseconds(time: Duration) -> u64 {
+    u64::try_from(time.as_nanos()).unwrap_or(u64::MAX)
+}
+
+fn flag(value: u8) -> Option<bool> {
+    (value < 2).then_some(value == 1)
+}
+
+impl EventKind {
+    fn record(self) -> Record {
+        let at = |kind: u8, point: Point, time: Duration| Record {
+            kind,
+            first: point.x.cast_unsigned(),
+            second: point.y.cast_unsigned(),
+            long: nanoseconds(time),
+            ..Record::default()
+        };
+        let plain = |kind: u8, flag: u8| Record {
+            kind,
+            flag,
+            ..Record::default()
+        };
+        match self {
+            Self::Configured(configuration) => Record {
+                kind: 1,
+                small: configuration.scale.percent(),
+                first: configuration.size.width(),
+                second: configuration.size.height(),
+                long: configuration.number.into(),
+                ..Record::default()
+            },
+            Self::Refused(refusal) => plain(2, refusal as u8),
+            Self::Released {
+                image,
+                configuration,
+            } => Record {
+                first: configuration,
+                ..plain(3, image as u8)
+            },
+            Self::Shown(time) => at(4, Point::default(), time),
+            Self::CloseRequested => plain(5, 0),
+            Self::Ping => plain(6, 0),
+            Self::Focused(is_focused) => plain(7, is_focused.into()),
+            Self::PointerMoved { position, time } => at(8, position, time),
+            Self::PointerLeft => plain(9, 0),
+            Self::PointerButton {
+                button,
+                is_pressed,
+                time,
+            } => Record {
+                flag: is_pressed.into(),
+                small: button as u16,
+                ..at(10, Point::default(), time)
+            },
+            Self::Scrolled { amount, time } => at(11, amount, time),
+            Self::Touch {
+                finger,
+                phase,
+                position,
+            } => Record {
+                flag: phase as u8,
+                small: finger,
+                ..at(12, position, Duration::ZERO)
+            },
+            Self::TouchFrame(time) => at(13, Point::default(), time),
+            Self::Key {
+                code,
+                is_pressed,
+                is_repeated,
+                modifiers,
+                time,
+            } => Record {
+                flag: u8::from(is_pressed) | u8::from(is_repeated) << 1,
+                small: code,
+                first: modifiers.encode().into(),
+                ..at(14, Point::default(), time)
+            },
+            Self::Text(character) => Record {
+                kind: 15,
+                first: character.into(),
+                ..Record::default()
+            },
+        }
+    }
+
+    fn from_record(record: &Record) -> Option<Self> {
+        let kind = match record.kind {
+            1 => Self::Configured(Configuration {
+                number: record.long.try_into().ok()?,
+                size: Size::new(record.first, record.second)?,
+                scale: Scale::new(record.small)?,
+            }),
+            2 if record.flag == Refusal::Full as u8 => Self::Refused(Refusal::Full),
+            3 => Self::Released {
+                image: Image::decode(record.flag)?,
+                configuration: record.first,
+            },
+            4 => Self::Shown(record.time()),
+            5 => Self::CloseRequested,
+            6 => Self::Ping,
+            7 => Self::Focused(flag(record.flag)?),
+            8 => Self::PointerMoved {
+                position: record.point(),
+                time: record.time(),
+            },
+            9 => Self::PointerLeft,
+            10 => Self::PointerButton {
+                button: *Button::ALL.get(usize::from(record.small))?,
+                is_pressed: flag(record.flag)?,
+                time: record.time(),
+            },
+            11 => Self::Scrolled {
+                amount: record.point(),
+                time: record.time(),
+            },
+            12 => Self::Touch {
+                finger: record.small,
+                phase: *Phase::ALL.get(usize::from(record.flag))?,
+                position: record.point(),
+            },
+            13 => Self::TouchFrame(record.time()),
+            14 => Self::Key {
+                code: record.small,
+                is_pressed: record.flag & 1 != 0,
+                is_repeated: record.flag & 2 != 0,
+                modifiers: Modifiers::decode(record.first.try_into().ok()?)?,
+                time: record.time(),
+            },
+            15 => {
+                let character = char::from_u32(record.first)?;
+                (!character.is_control()).then_some(Self::Text(character))?
+            }
+            _ => return None,
+        };
+        // Un campo che questo evento non usa appartiene a una versione diversa.
+        (kind.record() == *record).then_some(kind)
+    }
+}
+
+/// Scrive i primi eventi all'inizio di `data`. Restituisce quanti ne ha scritti, al massimo
+/// [`MAX_EVENTS`], e i byte occupati.
+pub fn encode_events(events: &[Event], data: &mut [u8; MAX_EVENTS * LENGTH]) -> (usize, usize) {
+    let (records, _) = data.as_chunks_mut();
+    let count = events.len().min(MAX_EVENTS);
+    for (record, event) in records.iter_mut().zip(events) {
+        *record = event.kind.record().encode(event.window);
+    }
+    (count, count * LENGTH)
+}
+
+/// Gli eventi di un messaggio, nell'ordine in cui sono avvenuti. `None` al posto di un evento errato.
+/// Il messaggio è errato anche se la lunghezza non è quella di eventi interi: il risultato è `None`.
+pub fn decode_events(data: &[u8]) -> Option<impl Iterator<Item = Option<Event>> + '_> {
+    let (records, rest) = data.as_chunks();
+    if !rest.is_empty() || records.is_empty() {
+        return None;
+    }
+    Some(records.iter().map(|record| {
+        let (window, record) = Record::decode(record)?;
+        let kind = EventKind::from_record(&record)?;
+        Some(Event { window, kind })
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TIME: Duration = Duration::from_nanos(0x0102_0304_0506_0708);
+    const FAR: Point = Point {
+        x: i32::MIN,
+        y: i32::MAX,
+    };
+
+    fn events() -> [Event; 19] {
+        let key = |is_pressed, is_repeated| EventKind::Key {
+            code: 0x04,
+            is_pressed,
+            is_repeated,
+            modifiers: Modifiers {
+                control: true,
+                system: true,
+                ..Modifiers::default()
+            },
+            time: TIME,
+        };
+        let kinds = [
+            EventKind::Configured(Configuration {
+                number: u32::MAX,
+                size: Size::new(800, 600).unwrap(),
+                scale: Scale::new(125).unwrap(),
+            }),
+            EventKind::Refused(Refusal::Full),
+            EventKind::Released {
+                image: Image::Second,
+                configuration: 7,
+            },
+            EventKind::Shown(TIME),
+            EventKind::CloseRequested,
+            EventKind::Ping,
+            EventKind::Focused(true),
+            EventKind::Focused(false),
+            EventKind::PointerMoved {
+                position: FAR,
+                time: TIME,
+            },
+            EventKind::PointerLeft,
+            EventKind::PointerButton {
+                button: Button::Forward,
+                is_pressed: true,
+                time: TIME,
+            },
+            EventKind::Scrolled {
+                amount: Point { x: 0, y: -256 },
+                time: TIME,
+            },
+            EventKind::Touch {
+                finger: 9,
+                phase: Phase::Cancelled,
+                position: FAR,
+            },
+            EventKind::TouchFrame(TIME),
+            key(true, true),
+            key(true, false),
+            key(false, false),
+            EventKind::Text('è'),
+            EventKind::Text('🦀'),
+        ];
+        let mut number = 0;
+        kinds.map(|kind| {
+            number += 1;
+            Event {
+                window: WindowId(number),
+                kind,
+            }
+        })
+    }
+
+    #[test]
+    fn events_survive_the_round_trip_in_order() {
+        let mut data = [0; MAX_EVENTS * LENGTH];
+        let events = events();
+        let (count, length) = encode_events(&events, &mut data);
+        assert_eq!(count, events.len());
+        let decoded = decode_events(&data[..length]).unwrap();
+        assert!(decoded.eq(events.map(Some)));
+    }
+
+    #[test]
+    fn a_message_holds_a_limited_number_of_events() {
+        let mut data = [0; MAX_EVENTS * LENGTH];
+        let many = [events()[0]; MAX_EVENTS + 5];
+        assert_eq!(encode_events(&many, &mut data), (MAX_EVENTS, data.len()));
+        assert!(data.len() <= 1024);
+        assert!(decode_events(&[]).is_none());
+        assert!(decode_events(&data[..LENGTH + 1]).is_none());
+    }
+
+    #[test]
+    fn wrong_events_are_recognised_one_by_one() {
+        let mut data = [0; MAX_EVENTS * LENGTH];
+        let events = events();
+        for (index, event) in events.into_iter().enumerate() {
+            encode_events(&[event], &mut data);
+            // Nessun evento usa tutti i campi con ogni valore: tipo sconosciuto e indicatore errato.
+            for (offset, value) in [(0, 0), (0, 16), (1, 9)] {
+                let mut wrong = data;
+                wrong[offset] = value;
+                let decoded = decode_events(&wrong[..LENGTH]).unwrap().next();
+                assert_eq!(decoded, Some(None), "evento {index}, byte {offset}");
+            }
+        }
+        // Caratteri inesistenti o di controllo.
+        for code in [0xd800_u32, 0x11_0000, 0x0a] {
+            encode_events(&events[17..18], &mut data);
+            data[8..12].copy_from_slice(&code.to_le_bytes());
+            assert_eq!(decode_events(&data[..LENGTH]).unwrap().next(), Some(None));
+        }
+    }
+}

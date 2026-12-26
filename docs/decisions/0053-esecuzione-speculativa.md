@@ -1,4 +1,4 @@
-# 0050 — Difese dall'esecuzione speculativa
+# 0053 — Difese dall'esecuzione speculativa
 
 - **Stato:** Approvata per delega, da rivedere con il responsabile del progetto
 - **Data:** 26 dicembre 2026
@@ -33,11 +33,11 @@ Come descritto in [Difese dall'esecuzione speculativa](../kernel/esecuzione-spec
 
 ## Conseguenze
 
-- Chiamate e messaggi costano di più, in misura diversa per ogni processore. Il costo maggiore è sui processori AMD fino a Zen 4, dove ogni ingresso scarta le previsioni.
+- Chiamate e messaggi costano di più, in misura diversa per ogni processore: su un Intel recente circa 76 ns per chiamata, su uno esposto circa 1,2 µs ([misure](../kernel/esecuzione-speculativa.md#costo-misurato)). Il costo maggiore è atteso, ma non misurato, sui processori AMD fino a Zen 4, dove ogni ingresso scarta le previsioni.
 - Il codice di ingresso è più lungo e ha regole proprie su ciò che può usare.
 - I registri vettoriali dovranno essere salvati subito a ogni cambio di thread.
 - Le scelte non cambiano l'interfaccia dei programmi e si possono modificare una per una.
 
 ## Verifica
 
-Prove di `kernel/nova-hal`, `kernel/nova-speculation` e `kernel/nova-capability`; `cargo nova run --scenario difese`, `--scenario difese-amd` e `--scenario costo`. L'emulazione dimostra che le difese sono applicate, non che fermino un attacco.
+Prove di `kernel/nova-hal`, `kernel/nova-speculation` e `kernel/nova-capability`; `cargo nova run --scenario difese`, `--scenario difese-amd` e `--scenario costo`. Le prove, in emulazione e con KVM su un Intel Core i7-13700H, dimostrano che le difese sono applicate, non che fermino un attacco.
