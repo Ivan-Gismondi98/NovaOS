@@ -23,6 +23,7 @@ pub(crate) enum Object {
     Device(Arc<Device>),
     Control(Arc<Control>),
     Memory(Arc<SharedMemory>),
+    Thread(Arc<ThreadEnd>),
 }
 
 impl Object {
@@ -39,6 +40,8 @@ impl Object {
                 Rights::TRANSFER | Rights::DUPLICATE | Rights::OPEN | Rights::USE_MEMORY
             }
             Self::Memory(_) => Rights::TRANSFER | Rights::DUPLICATE | Rights::READ | Rights::WRITE,
+            // Serve solo al processo del thread.
+            Self::Thread(_) => Rights::WAIT,
             // L'uso è esclusivo e non si può passare ad altri.
             Self::Control(_) => Rights::NONE,
         }
@@ -50,6 +53,7 @@ impl Object {
             Self::Event(event) => &event.waiters,
             Self::Endpoint(endpoint) => endpoint.waiters(),
             Self::Process(process) => process.waiters(),
+            Self::Thread(thread) => &thread.waiters,
             Self::Program(_) | Self::Device(_) | Self::Control(_) | Self::Memory(_) => &NOBODY,
         }
     }
@@ -60,6 +64,7 @@ impl Object {
             Self::Event(event) => event.signaled.swap(false, Ordering::SeqCst),
             Self::Endpoint(endpoint) => endpoint.has_news(),
             Self::Process(process) => process.has_ended(),
+            Self::Thread(thread) => thread.ended.load(Ordering::SeqCst),
             Self::Program(_) | Self::Device(_) | Self::Control(_) | Self::Memory(_) => false,
         }
     }
@@ -69,6 +74,28 @@ impl Object {
 /// modificarlo.
 pub(crate) struct Program {
     pub(crate) file: Vec<u8>,
+}
+
+/// Fine di un thread di un programma, che gli altri suoi thread possono attendere.
+pub(crate) struct ThreadEnd {
+    ended: AtomicBool,
+    waiters: Waiters,
+    _charge: Charge,
+}
+
+impl ThreadEnd {
+    pub(crate) fn new(charge: Charge) -> Arc<Self> {
+        Arc::new(Self {
+            ended: AtomicBool::new(false),
+            waiters: Waiters::new(),
+            _charge: charge,
+        })
+    }
+
+    pub(crate) fn set(&self) {
+        self.ended.store(true, Ordering::SeqCst);
+        self.waiters.wake_all();
+    }
 }
 
 /// Memoria che più processi e dispositivi possono usare insieme.

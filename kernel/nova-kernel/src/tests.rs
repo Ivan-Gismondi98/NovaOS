@@ -81,6 +81,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "processori" => check_processors(),
         "processo" => check_processes(info),
         "isolamento" => check_isolation(info),
+        "thread-programmi" => check_program_threads(info),
         "messaggi" => check_messages(info),
         "condivisa" => check_shared_memory(info),
         "servizi" => check_services(info),
@@ -922,6 +923,48 @@ fn start_connected(
         .start()
     };
     (start(behaviors[0], first), start(behaviors[1], second))
+}
+
+/// Processi con più thread, che terminano in tutti i modi possibili.
+fn check_program_threads(info: &BootInfo<'_>) {
+    let program = module(info, "programma");
+    let free = settled_free_frames(program);
+    // Le pagine bastano a 32 thread, contando gli stack che il kernel usa per loro.
+    let start = |behavior, argument| {
+        Setup {
+            pages: 6 * PROCESS_PAGES,
+            ..Setup::new(program, behavior, argument)
+        }
+        .start()
+    };
+    for _ in 0..3 {
+        expect_success(&start(Behavior::UseThreads, 0), "thread di un programma");
+    }
+    expect_no_objects();
+    println!("Thread di un programma provati");
+
+    const NOTHING: u64 = 99;
+    for round in 0..5 {
+        let processes = [0, 1, 2, 3, 4, NOTHING]
+            .map(|manner| (manner, start(Behavior::EndWithThreads, manner)));
+        for (manner, process) in processes {
+            if manner == NOTHING {
+                sleep(3 * round);
+                process.kill();
+            }
+            let outcome = process.wait();
+            let is_expected = match manner {
+                0 => outcome == ProgramOutcome::Exited(7),
+                4 => outcome == ProgramOutcome::Exited(0),
+                NOTHING => outcome == ProgramOutcome::Stopped,
+                _ => outcome == ProgramOutcome::Failed(14),
+            };
+            assert!(is_expected, "fine {manner}: {outcome:?}");
+        }
+    }
+    expect_no_objects();
+    expect_free_frames(free);
+    println!("Fine di programmi con più thread provata");
 }
 
 fn expect_success(process: &Process, name: &str) {

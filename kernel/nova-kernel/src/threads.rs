@@ -18,7 +18,7 @@ use crate::sync::Semaphore;
 use crate::time;
 
 pub(crate) const MAX_THREADS: usize = 256;
-const STACK_SIZE: u64 = 64 * 1024;
+pub(crate) const STACK_SIZE: u64 = 64 * 1024;
 
 struct Threads {
     scheduler: Scheduler<MAX_THREADS, MAX_PROCESSORS>,
@@ -32,7 +32,9 @@ struct Threads {
     spaces: [u64; MAX_THREADS],
     /// Punto del kernel a cui torna ogni programma.
     returns: [Context; MAX_THREADS],
-    programs: [*const Process; MAX_THREADS],
+    programs: [*const Arc<Process>; MAX_THREADS],
+    /// Indirizzo dei dati del programma propri di ogni thread.
+    pointers: [u64; MAX_THREADS],
     /// Spazio attivo su ogni processore, zero per quello del kernel.
     active: [u64; MAX_PROCESSORS],
     /// Thread che recupera le risorse di quelli terminati.
@@ -52,6 +54,7 @@ static THREADS: Lock<Threads> = Lock::new(Threads {
     spaces: [0; MAX_THREADS],
     returns: [Context::EMPTY; MAX_THREADS],
     programs: [ptr::null(); MAX_THREADS],
+    pointers: [0; MAX_THREADS],
     active: [0; MAX_PROCESSORS],
     cleaner: None,
 });
@@ -77,7 +80,7 @@ impl Threads {
         {
             // SAFETY: gli interrupt sono disabilitati. Prima che il programma parta il valore non
             // conta, poi è quello salvato da `run_user`.
-            unsafe { nova_hal::set_user_stack(&self.returns[id.slot()]) };
+            unsafe { nova_hal::set_user_stack(&self.returns[id.slot()], self.pointers[id.slot()]) };
         }
     }
 }
@@ -249,7 +252,12 @@ fn clean() {
 /// # Safety
 ///
 /// `entry` e `stack` devono appartenere alla memoria utente di `process`.
-pub(crate) unsafe fn run_program(process: &Process, entry: u64, stack: u64, arguments: [u64; 3]) {
+pub(crate) unsafe fn run_program(
+    process: &Arc<Process>,
+    entry: u64,
+    stack: u64,
+    arguments: [u64; 3],
+) {
     let _ = nova_hal::disable_interrupts();
     let processor = nova_hal::processor_index();
     let id = current();
@@ -257,6 +265,7 @@ pub(crate) unsafe fn run_program(process: &Process, entry: u64, stack: u64, argu
     let mut threads = THREADS.lock();
     threads.spaces[id.slot()] = process.root();
     threads.programs[id.slot()] = process;
+    threads.pointers[id.slot()] = 0;
     threads.activate_space(processor, Some(id));
     let saved = &raw mut threads.returns[id.slot()];
     drop(threads);
@@ -290,12 +299,21 @@ pub(crate) fn leave_program() -> ! {
     unsafe { nova_hal::leave_user(saved) }
 }
 
+/// Cambia l'indirizzo dei dati propri del thread corrente, che sta eseguendo un programma.
+pub(crate) fn set_pointer(address: u64) {
+    let id = current();
+    // Con gli interrupt disabilitati il thread non cambia processore tra le due operazioni.
+    let mut threads = THREADS.lock();
+    threads.pointers[id.slot()] = address;
+    nova_hal::set_thread_pointer(address);
+}
+
 /// Esegue un'operazione sul processo del programma in corso nel thread corrente.
 ///
 /// # Panics
 ///
 /// Se il thread non sta eseguendo un programma.
-pub(crate) fn with_current_program<T>(operation: impl FnOnce(&Process) -> T) -> T {
+pub(crate) fn with_current_program<T>(operation: impl FnOnce(&Arc<Process>) -> T) -> T {
     let id = current();
     let process = THREADS.lock().programs[id.slot()];
     assert!(!process.is_null(), "nessun programma in corso");

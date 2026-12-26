@@ -12,10 +12,12 @@
 mod message;
 mod process;
 mod rights;
+mod thread;
 
 pub use message::{MAX_DATA, MAX_HANDLES, MESSAGE_VERSION, MessageHeader};
 pub use process::{DEFAULT_STACK_PAGES, MAX_STACK_PAGES, Outcome, START_VERSION, StartHeader};
 pub use rights::Rights;
+pub use thread::{THREAD_VERSION, ThreadHeader};
 
 pub const VECTOR: u8 = 0x80;
 
@@ -31,13 +33,13 @@ pub const MAX_LOG: usize = 256;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u64)]
 pub enum Call {
-    /// Termina il processo. Argomento: codice di uscita, di cui contano 32 bit.
+    /// Termina il processo con tutti i suoi thread. Argomento: codice di uscita, di cui contano 32 bit.
     Exit = 0,
     /// Scrive un messaggio UTF-8 nel registro del kernel. Argomenti: indirizzo e lunghezza.
     Log = 1,
     /// Cede il processore.
     Yield = 2,
-    /// Sospende il processo. Argomento: nanosecondi.
+    /// Sospende il thread. Argomento: nanosecondi.
     Sleep = 3,
     /// Restituisce i nanosecondi dall'avvio.
     Now = 4,
@@ -108,6 +110,21 @@ pub enum Call {
     /// Toglie a un dispositivo la memoria ottenuta con [`Call::AttachMemory`]. Argomenti: handle
     /// dell'uso e indirizzo per il dispositivo.
     DetachMemory = 27,
+    /// Avvia un altro thread di questo processo e ne restituisce l'handle, pronto quando il thread è
+    /// finito. Argomento: indirizzo di un [`ThreadHeader`].
+    CreateThread = 28,
+    /// Termina il thread e ne restituisce lo stack. Il processo finisce con l'ultimo thread, con
+    /// codice zero.
+    ExitThread = 29,
+    /// Attende che un altro thread del processo chiami [`Call::WakeAddress`], ma solo se la memoria
+    /// contiene il valore indicato. Può finire anche senza motivo. Argomenti: indirizzo, multiplo di
+    /// 4, valore su 32 bit e nanosecondi.
+    WaitAddress = 30,
+    /// Risveglia i thread del processo in attesa a un indirizzo. Argomento: indirizzo.
+    WakeAddress = 31,
+    /// Stabilisce la base del registro `fs` per questo thread, che la usa per i propri dati.
+    /// Argomento: indirizzo.
+    SetThreadPointer = 32,
 }
 
 impl Call {
@@ -142,6 +159,11 @@ impl Call {
             Self::MapMemory,
             Self::AttachMemory,
             Self::DetachMemory,
+            Self::CreateThread,
+            Self::ExitThread,
+            Self::WaitAddress,
+            Self::WakeAddress,
+            Self::SetThreadPointer,
         ]
         .into_iter()
         .find(|call| *call as u64 == number)
@@ -227,10 +249,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..28 {
+        for number in 0..33 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(28), None);
+        assert_eq!(Call::from_number(33), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

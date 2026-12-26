@@ -1,14 +1,17 @@
 //! Chiamate dei programmi. Ogni argomento può essere errato o ostile.
 //!
-//! Le funzioni lavorano sul processo corrente, che ha un solo thread: finché una chiamata è in
-//! corso nessun altro può cambiarne memoria e handle.
+//! Le funzioni lavorano sul processo corrente. I suoi altri thread possono cambiarne memoria e handle
+//! anche durante una chiamata: ogni controllo vale solo finché si tiene il blocco, e ciò che fallisce
+//! dopo danneggia soltanto il programma.
 
 use alloc::sync::Arc;
+use core::sync::atomic::Ordering;
 use core::time::Duration;
 
 use nova_abi::{
-    Call, CallError, FOREVER, MAX_DATA, MAX_HANDLES, MAX_LOG, MAX_STACK_PAGES, MAX_WAIT,
-    MESSAGE_VERSION, MessageHeader, Outcome, Rights, START_VERSION, StartHeader, encode,
+    Call, CallError, DEFAULT_STACK_PAGES, FOREVER, MAX_DATA, MAX_HANDLES, MAX_LOG, MAX_STACK_PAGES,
+    MAX_WAIT, MESSAGE_VERSION, MessageHeader, Outcome, Rights, START_VERSION, StartHeader,
+    THREAD_VERSION, ThreadHeader, encode,
 };
 use nova_elf::Program;
 use nova_hal::{PAGE_SIZE, SystemCall};
@@ -17,8 +20,8 @@ use nova_memory::RangeError;
 use super::{Launch, Process, finish_current, launch, load};
 use crate::channel::{Endpoint, Message, Received, SendError};
 use crate::device::Control;
-use crate::memory::MemoryError;
-use crate::object::{Capability, Event, Object, SharedMemory};
+use crate::memory::{MemoryError, USER_END};
+use crate::object::{Capability, Event, Object, SharedMemory, ThreadEnd};
 use crate::threads;
 use crate::time;
 use crate::wait::{WaitError, Waiters, wait_for};
@@ -33,9 +36,12 @@ pub(super) fn handle(call: SystemCall) -> u64 {
     if number == Call::Exit {
         finish_current(Outcome::Exited(first as u32));
     }
+    if number == Call::ExitThread {
+        threads::leave_program();
+    }
     encode(threads::with_current_program(|process| match number {
-        // Già gestita: non può terminare qui, dove il processo è in uso.
-        Call::Exit => Ok(0),
+        // Già gestite: non possono terminare qui, dove il processo è in uso.
+        Call::Exit | Call::ExitThread => Ok(0),
         Call::Log => process.log(first, second),
         Call::Yield => {
             threads::yield_now();
@@ -127,6 +133,21 @@ pub(super) fn handle(call: SystemCall) -> u64 {
         }
         Call::DetachMemory => {
             process.control(first)?.detach(second)?;
+            Ok(0)
+        }
+        Call::CreateThread => process.create_thread(first),
+        Call::WaitAddress => process.wait_address(first, second, third),
+        Call::WakeAddress => {
+            let group = process.address_waiters(first);
+            group.round.fetch_add(1, Ordering::SeqCst);
+            group.waiters.wake_all();
+            Ok(0)
+        }
+        Call::SetThreadPointer => {
+            if first >= USER_END {
+                return Err(CallError::Address);
+            }
+            threads::set_pointer(first);
             Ok(0)
         }
     }))
@@ -260,6 +281,59 @@ impl Process {
         )
         .map_err(|_| CallError::Memory)?;
         self.add_object(Object::Process(process))
+    }
+
+    fn create_thread(self: &Arc<Self>, address: u64) -> Result<u64, CallError> {
+        let mut bytes = [0; ThreadHeader::SIZE];
+        self.read(address, &mut bytes)?;
+        let header = ThreadHeader::from_bytes(&bytes);
+        if header.version != THREAD_VERSION {
+            return Err(CallError::Version);
+        }
+        if header.stack_pages > MAX_STACK_PAGES {
+            return Err(CallError::Argument);
+        }
+        // Il processore rifiuterebbe altri indirizzi quando è ancora nel kernel.
+        if header.entry >= USER_END {
+            return Err(CallError::Address);
+        }
+        let stack_pages = match header.stack_pages {
+            0 => DEFAULT_STACK_PAGES,
+            pages => pages,
+        };
+        // Prima l'handle: se poi il thread non parte si può ancora togliere.
+        let end = ThreadEnd::new(self.account.charge().ok_or(CallError::Limit)?);
+        let handle = self.add_object(Object::Thread(Arc::clone(&end)))?;
+        let stack_size = u64::from(stack_pages) * PAGE_SIZE;
+        let result = self.start_thread(header.entry, header.arguments, stack_size, end);
+        if result.is_err() {
+            let capability = self.handles.lock().remove(handle);
+            drop(capability);
+            return Err(CallError::Memory);
+        }
+        Ok(handle)
+    }
+
+    fn wait_address(
+        &self,
+        address: u64,
+        expected: u64,
+        nanoseconds: u64,
+    ) -> Result<u64, CallError> {
+        let expected = u32::try_from(expected).map_err(|_| CallError::Argument)?;
+        let group = self.address_waiters(address);
+        // Prima di leggere il valore: chi lo cambia lo fa prima di aumentare il numero.
+        let round = group.round.load(Ordering::SeqCst);
+        wait(&[&group.waiters], nanoseconds, || {
+            if group.round.load(Ordering::SeqCst) != round {
+                return Some(Ok(0));
+            }
+            match self.space.lock().read_atomic(address) {
+                Ok(value) if value == expected => None,
+                Ok(_) => Some(Ok(0)),
+                Err(error) => Some(Err(address_error(error))),
+            }
+        })
     }
 
     fn open_device(&self, handle: u64) -> Result<u64, CallError> {
@@ -441,29 +515,50 @@ impl Process {
         }
         let endpoint = self.endpoint(handle, Rights::SEND)?;
 
+        let end = time::now_nanos().saturating_add(nanoseconds);
+        let wait_for_room = || {
+            let left = match nanoseconds {
+                FOREVER => FOREVER,
+                _ => end.saturating_sub(time::now_nanos()),
+            };
+            wait(&[endpoint.waiters()], left, || {
+                if let Err(error) = self.endpoint(handle, Rights::SEND) {
+                    return Some(Err(error));
+                }
+                match endpoint.has_room() {
+                    Ok(true) => Some(Ok(())),
+                    Ok(false) => None,
+                    Err(error) => Some(Err(error.into())),
+                }
+            })
+        };
+
         // La memoria si riserva solo quando c'è posto nella coda.
-        wait(&[endpoint.waiters()], nanoseconds, || {
-            if let Err(error) = self.endpoint(handle, Rights::SEND) {
-                return Some(Err(error));
-            }
-            match endpoint.has_room() {
-                Ok(true) => Some(Ok(())),
-                Ok(false) => None,
-                Err(error) => Some(Err(error.into())),
-            }
-        })?;
+        wait_for_room()?;
 
         let mut message =
             Message::new(self.id, header.protocol, header.kind, length).ok_or(CallError::Memory)?;
         self.read(header.data, message.data_mut())?;
         self.take_capabilities(handle, handles, &mut message)?;
-        endpoint.send(message).map_err(|(error, mut message)| {
+        loop {
+            let Err((error, returned)) = endpoint.send(message) else {
+                return Ok(0);
+            };
+            message = returned;
+            let error = match error {
+                // Un altro thread ha preso il posto.
+                SendError::Full => match wait_for_room() {
+                    Ok(()) => continue,
+                    Err(error) => error,
+                },
+                SendError::Closed => CallError::Closed,
+                SendError::Cycle => CallError::Argument,
+            };
             // Gli handle tornano a chi li ha inviati, ma con un altro numero: lo scrive
             // nell'intestazione. I posti sono quelli appena liberati.
             self.give_back(address, header, &mut message);
-            CallError::from(error)
-        })?;
-        Ok(0)
+            return Err(error);
+        }
     }
 
     /// Sposta nel messaggio le capability indicate, tutte o nessuna.
@@ -556,6 +651,7 @@ impl From<SendError> for CallError {
         match error {
             SendError::Closed => Self::Closed,
             SendError::Cycle => Self::Argument,
+            SendError::Full => Self::Busy,
         }
     }
 }
