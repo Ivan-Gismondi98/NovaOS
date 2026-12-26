@@ -25,6 +25,7 @@ mod limine;
 mod memory;
 mod object;
 mod panic;
+mod pipe;
 mod process;
 mod processors;
 mod sync;
@@ -63,7 +64,7 @@ fn kernel_main() -> ! {
     memory::init(&info);
     boot_screen::show(&info);
     let tables = acpi::read_tables(&info);
-    time::init(&tables);
+    time::init(&tables, info.date());
     processors::start(&info, &tables);
 
     process::init();

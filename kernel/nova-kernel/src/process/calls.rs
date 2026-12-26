@@ -5,6 +5,7 @@
 //! dopo danneggia soltanto il programma.
 
 use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 use core::time::Duration;
 
@@ -21,7 +22,8 @@ use super::{Launch, Process, finish_current, launch, load};
 use crate::channel::{Endpoint, Message, Received, SendError};
 use crate::device::Control;
 use crate::memory::{MemoryError, USER_END};
-use crate::object::{Capability, Event, Object, SharedMemory, ThreadEnd};
+use crate::object::{self, Capability, ContentCharge, Event, Object, SharedMemory, ThreadEnd};
+use crate::pipe::{self, Closed};
 use crate::threads;
 use crate::time;
 use crate::wait::{WaitError, Waiters, wait_for};
@@ -143,6 +145,11 @@ pub(super) fn handle(call: SystemCall) -> u64 {
             group.waiters.wake_all();
             Ok(0)
         }
+        Call::CreatePipe => process.create_pipe(first),
+        Call::ReadPipe => process.read_pipe(first, second, third),
+        Call::WritePipe => process.write_pipe(first, second, third),
+        Call::CreateProgram => process.create_program(first, second),
+        Call::Date => time::date().ok_or(CallError::Unavailable),
         Call::SetThreadPointer => {
             if first >= USER_END {
                 return Err(CallError::Address);
@@ -172,6 +179,19 @@ fn wait<T>(
         Ok(result) => result,
         Err(WaitError::TimedOut | WaitError::Stopped) => Err(CallError::TimedOut),
         Err(WaitError::Busy) => Err(CallError::Busy),
+    }
+}
+
+/// Byte copiati insieme tra un flusso e un programma.
+const PART: usize = 1024;
+/// Dimensione massima del file di un programma.
+const MAX_PROGRAM: usize = 8 * 1024 * 1024;
+
+/// Byte da trasferire in una chiamata: chi ne chiede di più continua con un'altra.
+fn pipe_length(length: u64) -> Result<usize, CallError> {
+    match usize::try_from(length).unwrap_or(usize::MAX) {
+        0 => Err(CallError::Argument),
+        length => Ok(length.min(pipe::CAPACITY)),
     }
 }
 
@@ -251,7 +271,7 @@ impl Process {
         let Object::Program(program) = self.object(program, Rights::START)? else {
             return Err(CallError::Handle);
         };
-        let file = Program::parse(&program.file).map_err(|_| CallError::Program)?;
+        let file = Program::parse(program.file()).map_err(|_| CallError::Program)?;
         // Senza un handle da cedere serve un posto libero per quello del processo.
         if header.handle == 0 && self.handles.lock().available() == 0 {
             return Err(CallError::Limit);
@@ -491,6 +511,115 @@ impl Process {
         self.write(address, &handles[0].to_le_bytes())?;
         self.write(address + 8, &handles[1].to_le_bytes())?;
         Ok(0)
+    }
+
+    fn create_pipe(&self, address: u64) -> Result<u64, CallError> {
+        self.check_writable(address, 16)?;
+        if self.handles.lock().available() < 2 {
+            return Err(CallError::Limit);
+        }
+        let charge = self.account.charge().ok_or(CallError::Limit)?;
+        let pages = self
+            .space
+            .lock()
+            .reserve(pipe::CAPACITY / PAGE_SIZE as usize);
+        let (reader, writer) = pages
+            .and_then(|pages| pipe::create(charge, pages))
+            .ok_or(CallError::Memory)?;
+        let handles = [
+            self.add_object(Object::Reader(reader))?,
+            self.add_object(Object::Writer(writer))?,
+        ];
+        self.write(address, &handles[0].to_le_bytes())?;
+        self.write(address + 8, &handles[1].to_le_bytes())?;
+        Ok(0)
+    }
+
+    fn read_pipe(&self, handle: u64, address: u64, length: u64) -> Result<u64, CallError> {
+        let Object::Reader(reader) = self.object(handle, Rights::RECEIVE)? else {
+            return Err(CallError::Handle);
+        };
+        let length = pipe_length(length)?;
+        self.check_writable(address, length)?;
+        let mut done = 0;
+        while done < length {
+            let mut part = [0; PART];
+            let part = &mut part[..PART.min(length - done)];
+            let count = match reader.read(part) {
+                Ok(count) => count,
+                Err(Closed) if done == 0 => return Err(CallError::Closed),
+                Err(Closed) => 0,
+            };
+            if count == 0 {
+                break;
+            }
+            self.write(address + done as u64, &part[..count])?;
+            done += count;
+        }
+        if done == 0 {
+            return Err(CallError::Busy);
+        }
+        Ok(done as u64)
+    }
+
+    fn write_pipe(&self, handle: u64, address: u64, length: u64) -> Result<u64, CallError> {
+        let Object::Writer(writer) = self.object(handle, Rights::SEND)? else {
+            return Err(CallError::Handle);
+        };
+        let length = pipe_length(length)?;
+        let mut done = 0;
+        while done < length {
+            let mut part = [0; PART];
+            let part = &mut part[..PART.min(length - done)];
+            // Ciò che è già scritto resta valido: l'errore si vedrà alla prossima chiamata.
+            let result = self.read(address + done as u64, part);
+            let count = match result.map(|()| writer.write(part)) {
+                Ok(Ok(count)) => count,
+                Ok(Err(Closed)) if done == 0 => return Err(CallError::Closed),
+                Err(error) if done == 0 => return Err(error),
+                Ok(Err(Closed)) | Err(_) => break,
+            };
+            done += count;
+            if count < part.len() {
+                break;
+            }
+        }
+        if done == 0 {
+            return Err(CallError::Busy);
+        }
+        Ok(done as u64)
+    }
+
+    /// Copia un programma nel kernel, così che chi lo ha creato non possa più cambiarlo.
+    fn create_program(&self, address: u64, length: u64) -> Result<u64, CallError> {
+        const STEP: usize = 64 * 1024;
+        let length = usize::try_from(length)
+            .ok()
+            .filter(|length| (1..=MAX_PROGRAM).contains(length))
+            .ok_or(CallError::Size)?;
+        if self.handles.lock().available() == 0 {
+            return Err(CallError::Limit);
+        }
+        let charge = self.account.charge().ok_or(CallError::Limit)?;
+        let pages = self
+            .space
+            .lock()
+            .reserve(length.div_ceil(PAGE_SIZE as usize));
+        let pages = pages.ok_or(CallError::Memory)?;
+        let content = ContentCharge::take(length).ok_or(CallError::Memory)?;
+        let mut file = Vec::new();
+        file.try_reserve_exact(length)
+            .map_err(|_| CallError::Memory)?;
+        file.resize(length, 0);
+        // A parti, per non tenere a lungo il blocco della memoria.
+        for (index, part) in file.chunks_mut(STEP).enumerate() {
+            let start = address.checked_add((index * STEP) as u64);
+            self.read(start.ok_or(CallError::Address)?, part)?;
+        }
+        Program::parse(&file).map_err(|_| CallError::Program)?;
+        self.add_object(Object::Program(object::Program::new(
+            file, charge, content, pages,
+        )))
     }
 
     fn read_header(&self, address: u64) -> Result<MessageHeader, CallError> {

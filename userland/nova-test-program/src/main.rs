@@ -12,6 +12,7 @@ mod disks;
 mod drivers;
 mod files;
 mod ipc;
+mod pipes;
 mod services;
 mod shared;
 mod threads;
@@ -97,6 +98,7 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::Panic => panic!("panic richiesto dalla prova"),
         Behavior::Handles => succeed(ipc::use_handles),
         Behavior::Channels => succeed(ipc::use_channels),
+        Behavior::Pipes => succeed(pipes::use_pipes),
         Behavior::LeaveObjects => succeed(ipc::leave_objects),
         Behavior::Serve => succeed(|| ipc::serve(handle)),
         Behavior::Request => succeed(|| ipc::request(handle, argument)),

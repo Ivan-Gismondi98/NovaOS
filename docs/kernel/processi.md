@@ -37,6 +37,8 @@ Le tabelle di pagina contano nel limite del processo. Ogni pagina è azzerata pr
 
 `nova-elf` accetta programmi ELF a 64 bit, collegati staticamente e caricabili a qualsiasi indirizzo. Rifiuta segmenti insieme scrivibili ed eseguibili, sovrapposti o oltre 64 MiB. Lo script del linker è in `userland/nova-rt/x86_64.ld`.
 
+Un processo può creare un programma dal contenuto di un file, fino a 8 MiB, con `CreateProgram`. Il kernel ne fa una copia e la controlla prima di accettarla. Da lì in poi si avvia come ogni altro: vedere [Gestore dei servizi](../services/gestore-dei-servizi.md).
+
 ## Chiamate al kernel
 
 Un programma chiama il kernel con `int 0x80`. **L'interfaccia è provvisoria**: numeri ed errori sono in `kernel/nova-abi`, i programmi usano le funzioni di `userland/nova-rt`.
@@ -46,9 +48,9 @@ Un programma chiama il kernel con `int 0x80`. **L'interfaccia è provvisoria**: 
 | `Exit` | Termina il processo con un codice |
 | `Log` | Scrive nel registro del kernel fino a 256 byte di testo, senza caratteri di controllo |
 | `CreateThread`, `ExitThread`, `WaitAddress`, `WakeAddress`, `SetThreadPointer` | Vedere [Thread](#thread) |
-| `Yield`, `Sleep`, `Now` | Cede il processore, attende, legge il tempo dall'avvio |
+| `Yield`, `Sleep`, `Now`, `Date` | Cede il processore, attende, legge il tempo dall'avvio e la data |
 | `Map`, `Unmap` | Aggiunge e restituisce memoria |
-| Le altre | Handle, eventi e canali: vedere [Handle e messaggi](messaggi.md). Avvio di programmi: vedere [Gestore dei servizi](../services/gestore-dei-servizi.md). Uso dei dispositivi: vedere [Dispositivi](dispositivi.md) |
+| Le altre | Handle, eventi, canali e flussi: vedere [Handle e messaggi](messaggi.md). Avvio di programmi: vedere [Gestore dei servizi](../services/gestore-dei-servizi.md). Uso dei dispositivi: vedere [Dispositivi](dispositivi.md) |
 
 ## Thread
 

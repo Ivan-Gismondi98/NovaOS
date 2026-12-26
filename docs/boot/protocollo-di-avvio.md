@@ -1,6 +1,6 @@
 # Protocollo di avvio di NOVA OS
 
-Contratto tra chi carica il kernel e il kernel stesso, versione 1. Il codice è in `boot/nova-boot-protocol`, che fa fede per nomi e valori dei campi.
+Contratto tra chi carica il kernel e il kernel stesso, versione 2. Il codice è in `boot/nova-boot-protocol`, che fa fede per nomi e valori dei campi.
 
 ## Percorso dei dati
 
@@ -18,13 +18,14 @@ Un futuro loader NOVA potrà produrre direttamente `RawBootInfo`.
 
 | Dato | Obbligatorio | Condizioni principali |
 |---|---|---|
-| Intestazione | Sì | Firma `NOVABOOT`, versione 1, dimensione esatta |
+| Intestazione | Sì | Firma `NOVABOOT`, versione 2, dimensione esatta |
 | Mappa della memoria | Sì | Al massimo 256 aree, in ordine di indirizzo, non vuote ed entro 52 bit. RAM libera e memoria del loader sono allineate a 4 KiB e non toccano altre aree. Esiste almeno un'area libera |
 | Mappa diretta | Sì | Scostamento nella metà superiore dello spazio virtuale, allineato a 4 KiB |
 | Posizione del kernel | Sì | Allineata a 4 KiB e contenuta in un'area di tipo "kernel e moduli" |
 | Framebuffer | No | 32 bit per pixel, colori non sovrapposti, righe abbastanza lunghe, fuori dalla memoria assegnabile |
 | RSDP | No | Dentro un'area di tabelle del firmware |
 | Moduli | No | Al massimo 16, allineati, separati tra loro e dal kernel; nome ASCII fino a 32 byte |
+| Data di avvio | No | Secondi dal 1970, tra il 2025 e il 2500 |
 | Parametri di avvio | No | Testo ASCII stampabile fino a 256 byte |
 
 Se manca o non è valido un dato obbligatorio, il kernel scrive il motivo sulla seriale e si ferma. Un dato facoltativo non valido viene ignorato e segnalato.

@@ -18,6 +18,8 @@ pub struct RawBootInfo {
     pub kernel_size: u64,
     /// Zero se il firmware non fornisce tabelle ACPI.
     pub rsdp_physical: u64,
+    /// Secondi dal 1970 all'avvio, zero se il loader non li conosce.
+    pub date: i64,
     pub framebuffer: RawFramebuffer,
     pub region_count: u32,
     pub module_count: u32,
@@ -89,6 +91,7 @@ impl RawBootInfo {
             kernel_virtual_base: 0,
             kernel_size: 0,
             rsdp_physical: 0,
+            date: 0,
             framebuffer: RawFramebuffer::default(),
             region_count: 0,
             module_count: 0,

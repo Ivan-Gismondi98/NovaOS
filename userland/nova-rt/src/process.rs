@@ -12,6 +12,14 @@ use crate::ipc::{Handle, simple};
 pub struct Program(pub Handle);
 
 impl Program {
+    /// Crea un programma da una copia del suo file, che conta tra le pagine di questo processo.
+    pub fn from_file(content: &[u8]) -> Result<Self, CallError> {
+        let arguments = [content.as_ptr().addr() as u64, content.len() as u64, 0];
+        // SAFETY: il kernel legge soltanto il contenuto.
+        let number = unsafe { call(Call::CreateProgram as u64, arguments) }?;
+        Handle::from_raw(number).map(Self).ok_or(CallError::Handle)
+    }
+
     /// Avvia il programma. `pages` si sottraggono a questo processo finché l'altro, con tutti
     /// quelli che avrà avviato, non termina. `handle` passa al nuovo processo.
     pub fn start(

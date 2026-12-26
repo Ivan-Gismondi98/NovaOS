@@ -52,6 +52,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "avvio" => {}
         "dati" => {
             check_module(info);
+            check_date(info);
             check_boot_screen(info);
         }
         "panic" => panic!("panic richiesto dalla prova"),
@@ -110,6 +111,18 @@ fn check_module(info: &BootInfo<'_>) {
         module(info, "prova") == TEST_MODULE,
         "contenuto del modulo diverso da quello atteso"
     );
+}
+
+fn check_date(info: &BootInfo<'_>) {
+    let Some((start, now)) = info.date().zip(time::date().map(Duration::from_nanos)) else {
+        panic!("data assente");
+    };
+    let passed = now.checked_sub(start);
+    assert!(
+        passed.is_some_and(|passed| passed < Duration::from_secs(60)),
+        "data errata: {passed:?}"
+    );
+    println!("Data provata");
 }
 
 fn check_boot_screen(info: &BootInfo<'_>) {
@@ -992,6 +1005,7 @@ fn check_messages(info: &BootInfo<'_>) {
     for (behavior, name) in [
         (Behavior::Handles, "handle"),
         (Behavior::Channels, "canali"),
+        (Behavior::Pipes, "flussi"),
         (Behavior::LeaveObjects, "oggetti lasciati"),
     ] {
         expect_success(&start(program, behavior, 0), name);
@@ -1098,9 +1112,7 @@ fn send<const N: usize>(channel: &Endpoint, kind: u32, data: &[u8], objects: [Ob
 
 fn check_services(info: &BootInfo<'_>) {
     let file = module(info, "programma");
-    let program = Arc::new(Program {
-        file: file.to_vec(),
-    });
+    let program = Program::from_boot(file);
     let free = settled_free_frames(file);
     // Comprende le pagine per i processi avviati da altri processi.
     let pages = 8 * PROCESS_PAGES;
@@ -1215,9 +1227,7 @@ fn disks<const N: usize>() -> [Object; N] {
 }
 
 fn program_object(info: &BootInfo<'_>, name: &str) -> Object {
-    Object::Program(Arc::new(Program {
-        file: module(info, name).to_vec(),
-    }))
+    Object::Program(Program::from_boot(module(info, name)))
 }
 
 /// Servizio dei file su una partizione. Al termine tools/nova-dev controlla il disco con gli strumenti
@@ -1355,11 +1365,7 @@ fn check_drivers(info: &BootInfo<'_>) {
     };
     use_device();
     // Prima della misura: lo heap cresce per contenerli e non si riduce più.
-    let load = |name| {
-        Object::Program(Arc::new(Program {
-            file: module(info, name).to_vec(),
-        }))
-    };
+    let load = |name| Object::Program(Program::from_boot(module(info, name)));
     let programs = ["dispositivi", "driver-casuale", "programma"].map(load);
     let free = settled_free_frames(program);
 

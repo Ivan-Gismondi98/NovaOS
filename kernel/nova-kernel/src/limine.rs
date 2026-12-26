@@ -109,6 +109,12 @@ struct RootTable {
 }
 
 #[repr(C)]
+struct BootDate {
+    revision: u64,
+    seconds: i64,
+}
+
+#[repr(C)]
 struct Modules {
     revision: u64,
     count: u64,
@@ -180,6 +186,10 @@ static ROOT_TABLE: Request<RootTable> =
 static MODULES: Request<Modules> = Request::new([0x3e7e_2797_02be_32af, 0xca1c_4f3b_d128_0cee]);
 
 #[used]
+#[unsafe(link_section = ".limine_requests")]
+static BOOT_DATE: Request<BootDate> = Request::new([0x5027_46e1_84c0_88aa, 0xfbc5_ec83_e632_7893]);
+
+#[used]
 #[unsafe(link_section = ".limine_requests.end")]
 static END_MARKER: [u64; 2] = [0xadc0_e053_1bb1_0d03, 0x9572_709f_3176_4c62];
 
@@ -227,6 +237,9 @@ pub(crate) fn boot_info() -> Result<RawBootInfo, UnsupportedRevision> {
         // SAFETY: il protocollo garantisce `count` puntatori validi, quindi almeno il primo.
         let framebuffer = unsafe { &**list.entries };
         info.framebuffer = raw_framebuffer(framebuffer, &info);
+    }
+    if let Some(date) = BOOT_DATE.response() {
+        info.date = date.seconds;
     }
     if let Some(list) = MODULES.response() {
         copy_modules(list, &mut info);

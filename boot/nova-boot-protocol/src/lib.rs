@@ -18,6 +18,8 @@ mod framebuffer;
 mod memory;
 mod raw;
 
+use core::time::Duration;
+
 pub use acpi::{Rsdp, RsdpError};
 pub use framebuffer::{ColorMask, Framebuffer, FramebufferError};
 pub use memory::{MapError, MemoryMap, PhysRange, Region, RegionKind};
@@ -26,7 +28,7 @@ pub use raw::{RawBootInfo, RawColorMask, RawFramebuffer, RawModule, RawRegion};
 /// Primi otto byte della struttura.
 pub const MAGIC: u64 = u64::from_le_bytes(*b"NOVABOOT");
 /// Cambia a ogni modifica della struttura: non c'è compatibilità tra versioni diverse.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 pub const MAX_REGIONS: usize = 256;
 pub const MAX_MODULES: usize = 16;
@@ -137,6 +139,18 @@ impl RawBootInfo {
 }
 
 impl<'a> BootInfo<'a> {
+    /// Data dell'avvio, dal 1970. Assente se manca o non è verosimile: non prima di questo progetto e
+    /// non oltre ciò che il kernel sa contare in nanosecondi.
+    #[must_use]
+    pub fn date(&self) -> Option<Duration> {
+        const START_OF_2025: u64 = 1_735_689_600;
+        const START_OF_2500: u64 = 16_725_225_600;
+        u64::try_from(self.raw.date)
+            .ok()
+            .filter(|seconds| (START_OF_2025..START_OF_2500).contains(seconds))
+            .map(Duration::from_secs)
+    }
+
     #[must_use]
     pub fn memory(&self) -> MemoryMap<'a> {
         self.memory

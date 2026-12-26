@@ -88,7 +88,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | Scenario | Che cosa verifica |
 |---|---|
 | `avvio` | Il kernel parte con la sola seriale e accetta i dati di avvio |
-| `dati` | Il kernel riceve anche un modulo, di cui controlla il contenuto, e uno schermo, su cui mostra il logo e rilegge ogni pixel |
+| `dati` | Il kernel riceve anche un modulo, di cui controlla il contenuto, la data e uno schermo, su cui mostra il logo e rilegge ogni pixel |
 | `interruzione` | Dopo un punto di interruzione l'esecuzione riprende |
 | `panic` | Un panic indica file, riga e motivo |
 | `divisione`, `istruzione`, `indirizzo`, `pagina` | Divisione per zero, istruzione non valida, indirizzo non rappresentabile e memoria assente producono il messaggio corretto |
@@ -103,9 +103,9 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `processo` | Programmi con memoria propria: avvio, fine, limite di memoria, chiusura forzata |
 | `isolamento` | Programmi ostili: ogni tentativo viene fermato e il resto continua |
 | `thread-programmi` | Più thread nello stesso programma, coordinati e terminati insieme in ogni modo possibile |
-| `messaggi` | Handle, eventi e canali tra programmi, anche errati, lenti o interrotti |
+| `messaggi` | Handle, eventi, canali e flussi tra programmi, anche errati, lenti o interrotti |
 | `condivisa` | Memoria condivisa tra programmi, diritti, richieste errate e usi vietati |
-| `servizi` | Programmi avviati da altri programmi, gestore dei servizi, riavvii e ricollegamenti |
+| `servizi` | Programmi avviati da altri programmi, anche creati da un file, gestore dei servizi, riavvii e ricollegamenti |
 | `dispositivi` | Un programma usa un dispositivo virtuale, lo abbandona a metà e un altro lo riprende |
 | `driver` | Il gestore dei dispositivi sceglie i driver, li controlla e sostituisce quelli interrotti o bloccati, con l'isolamento attivo |
 | `iommu` | Un dispositivo non raggiunge la memoria altrui; poi le stesse prove di `dispositivi` |

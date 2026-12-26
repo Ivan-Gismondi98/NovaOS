@@ -125,6 +125,23 @@ pub enum Call {
     /// Stabilisce la base del registro `fs` per questo thread, che la usa per i propri dati.
     /// Argomento: indirizzo.
     SetThreadPointer = 32,
+    /// Crea un flusso di byte. Argomento: indirizzo a cui scrivere l'handle per leggere e quello per
+    /// scrivere, che si possono duplicare.
+    CreatePipe = 33,
+    /// Legge da un flusso senza attendere e restituisce i byte letti, almeno uno. Se per ora non ce ne
+    /// sono l'errore è [`CallError::Busy`]; se nessuno può più scriverne, [`CallError::Closed`].
+    /// Argomenti: handle, indirizzo e byte.
+    ReadPipe = 34,
+    /// Scrive in un flusso senza attendere e restituisce i byte accettati, almeno uno. Se non c'è posto
+    /// l'errore è [`CallError::Busy`]; se nessuno può più leggerli, [`CallError::Closed`]. Argomenti:
+    /// handle, indirizzo e byte.
+    WritePipe = 35,
+    /// Crea un programma da una copia del suo file e ne restituisce l'handle. Conta tra le pagine di
+    /// chi lo crea finché qualcuno ne ha un handle. Argomenti: indirizzo e byte.
+    CreateProgram = 36,
+    /// Restituisce i nanosecondi dal 1970, con la precisione di un secondo. L'errore è
+    /// [`CallError::Unavailable`] se la macchina non conosce la data.
+    Date = 37,
 }
 
 impl Call {
@@ -164,6 +181,11 @@ impl Call {
             Self::WaitAddress,
             Self::WakeAddress,
             Self::SetThreadPointer,
+            Self::CreatePipe,
+            Self::ReadPipe,
+            Self::WritePipe,
+            Self::CreateProgram,
+            Self::Date,
         ]
         .into_iter()
         .find(|call| *call as u64 == number)
@@ -200,10 +222,12 @@ pub enum CallError {
     Version = 13,
     /// Il programma non è valido.
     Program = 14,
+    /// La macchina non dispone di ciò che è richiesto.
+    Unavailable = 15,
 }
 
 impl CallError {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 15] = [
         Self::UnknownCall,
         Self::Argument,
         Self::Address,
@@ -218,6 +242,7 @@ impl CallError {
         Self::Size,
         Self::Version,
         Self::Program,
+        Self::Unavailable,
     ];
 }
 
@@ -249,10 +274,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..33 {
+        for number in 0..38 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(33), None);
+        assert_eq!(Call::from_number(38), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

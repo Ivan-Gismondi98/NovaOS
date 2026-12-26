@@ -86,6 +86,7 @@ pub(crate) fn start_programs(handle: u64) {
     }
 
     refuse_bad_requests(&program);
+    create_program();
 
     // Lo stack ha la dimensione chiesta, che conta tra le pagine del processo.
     // Ogni passo ne usa fino al triplo di quanto conta.
@@ -107,6 +108,55 @@ pub(crate) fn start_programs(handle: u64) {
     expect(copy.start(PAGES, [0; 2], None), CallError::Revoked);
     // La revoca riguarda gli avvii futuri.
     assert!(wait_outcome(&child) == Outcome::Exited(5), "esito errato");
+}
+
+/// Programma completo: intestazione ELF, un segmento e poche istruzioni che escono con il codice 9.
+fn small_program() -> [u8; 131] {
+    const CODE: [u8; 11] = [0x31, 0xc0, 0xbf, 9, 0, 0, 0, 0xcd, 0x80, 0x0f, 0x0b];
+    let mut file = [0; 131];
+    file[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+    for (offset, value) in [
+        (16, 3_u16),
+        (18, 62),
+        (54, 56),
+        (56, 1),
+        // Segmento da caricare, che si può leggere ed eseguire.
+        (64, 1),
+        (68, 5),
+        (24, 120),
+        (32, 64),
+        (96, 131),
+        (104, 131),
+    ] {
+        file[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+    }
+    file[120..].copy_from_slice(&CODE);
+    file
+}
+
+fn create_program() {
+    let mut file = small_program();
+    let program = ok(Program::from_file(&file));
+    // Il kernel ne ha una copia.
+    file[120..].fill(0xcc);
+    let child = ok(program.start(PAGES, [0; 2], None));
+    assert!(wait_outcome(&child) == Outcome::Exited(9), "esito errato");
+    file[0] = 0;
+    expect(Program::from_file(&file), CallError::Program);
+    expect(
+        Program::from_file(&small_program()[..100]),
+        CallError::Program,
+    );
+    expect(Program::from_file(&[]), CallError::Size);
+    for (address, length, error) in [
+        (0, 100, CallError::Address),
+        (u64::MAX - 7, 100, CallError::Address),
+        (4096, u64::MAX, CallError::Size),
+        // Più pagine di quelle del processo.
+        (4096, 8 << 20, CallError::Memory),
+    ] {
+        expect(raw(Call::CreateProgram, [address, length, 0]), error);
+    }
 }
 
 fn refuse_bad_requests(program: &Program) {

@@ -90,7 +90,7 @@ fn layout_has_no_hidden_padding() {
     assert_eq!(size_of::<RawFramebuffer>(), 32);
     assert_eq!(
         size_of::<RawBootInfo>(),
-        56 + 32 + 16 + MAX_REGIONS * 24 + MAX_MODULES * 48 + MAX_COMMAND_LINE
+        64 + 32 + 16 + MAX_REGIONS * 24 + MAX_MODULES * 48 + MAX_COMMAND_LINE
     );
 }
 
@@ -122,6 +122,16 @@ fn optional_data_can_be_missing() {
     assert_eq!(info.rsdp(), Ok(None));
     assert_eq!(info.modules().ok().unwrap().count(), 0);
     assert_eq!(info.command_line(), Ok(""));
+}
+
+#[test]
+fn implausible_dates_are_ignored() {
+    let date = |seconds| optional(|info| info.date = seconds, |info| info.date());
+    let now = 1_790_000_000;
+    assert_eq!(date(now), Some(Duration::from_secs(now as u64)));
+    for seconds in [0, -1, i64::MIN, i64::MAX, 1_000_000_000] {
+        assert_eq!(date(seconds), None);
+    }
 }
 
 #[test]

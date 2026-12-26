@@ -115,11 +115,14 @@ pub(crate) const ALL: &[Scenario] = &[
         exit_code: KERNEL_SUCCESS,
         messages: &[
             KERNEL_STARTED,
+            // L'inizio del numero di secondi impostato da `vm.rs`.
+            "Data di avvio: 18935534",
             "Framebuffer: 1280x800",
             "ACPI: revisione",
             "Modulo: prova, 27 byte",
             "Moduli: 1",
             "Schermata di avvio mostrata",
+            "Data provata",
             "Schermata di avvio verificata",
             KERNEL_FINISHED,
         ],
