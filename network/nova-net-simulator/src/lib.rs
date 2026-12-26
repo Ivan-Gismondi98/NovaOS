@@ -257,17 +257,17 @@ impl Router {
     }
 
     fn echo(&mut self) {
-        let socket = self.sockets.get_mut::<udp::Socket<'_>>(self.message_echo);
-        while let Ok((data, sender)) = socket.recv() {
-            let data = data.to_vec();
-            socket.send_slice(&data, sender.endpoint).unwrap();
-        }
         let socket = self.sockets.get_mut::<udp::Socket<'_>>(self.message_bridge);
         while let Ok((data, sender)) = socket.recv() {
             let (port, data) = data.split_first_chunk().unwrap();
             let target = IpEndpoint::new(sender.endpoint.addr, u16::from_le_bytes(*port));
             let data = data.to_vec();
             socket.send_slice(&data, target).unwrap();
+        }
+        let socket = self.sockets.get_mut::<udp::Socket<'_>>(self.message_echo);
+        while let Ok((data, sender)) = socket.recv() {
+            let data = data.to_vec();
+            socket.send_slice(&data, sender.endpoint).unwrap();
         }
         for handle in &self.echoes {
             let socket = self.sockets.get_mut::<tcp::Socket<'_>>(*handle);

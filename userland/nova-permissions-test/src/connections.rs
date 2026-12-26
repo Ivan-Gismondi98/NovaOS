@@ -41,13 +41,15 @@ pub(crate) fn check() {
     two_threads(&stream);
     drop(stream);
     ends();
+    quick_turnover();
     refusals();
     ipv6();
     names();
     messages();
     let error = UdpSocket::bind("0.0.0.0:8080").unwrap_err();
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
-    assert!(!is_reachable(), "messaggio non richiesto");
+    let short = Duration::from_millis(50);
+    assert!(!is_reachable(short), "messaggio non richiesto");
     let error = TcpListener::bind("0.0.0.0:0").unwrap_err();
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     println!("Rete usata da un'applicazione con il permesso");
@@ -175,6 +177,20 @@ fn ends() {
         start.elapsed() < TIMEOUT / 4,
         "attesa finita solo per il tempo"
     );
+}
+
+/// Ciò che si lascia non conta più, nemmeno se si ricomincia subito.
+fn quick_turnover() {
+    for _ in 0..10 {
+        // Quante un programma ne può avere insieme.
+        let sockets = [(); 8].map(|()| UdpSocket::bind("0.0.0.0:0").unwrap());
+        let error = UdpSocket::bind("0.0.0.0:0").unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::QuotaExceeded);
+        for socket in &sockets {
+            socket.send_to(b"ultimo", ECHO).unwrap();
+        }
+        drop(sockets);
+    }
 }
 
 fn refusals() {
@@ -321,19 +337,17 @@ fn bind() -> UdpSocket {
 }
 
 /// Vero se arrivano messaggi da un indirizzo mai contattato.
-fn is_reachable() -> bool {
+fn is_reachable(timeout: Duration) -> bool {
     let target = bind();
     let port = target.local_addr().unwrap().port();
     let socket = bind();
     let mut message = port.to_le_bytes().to_vec();
     message.extend_from_slice(b"sorpresa");
     socket.send_to(&message, BRIDGE).unwrap();
-    // L'eco parte dopo, quindi al suo arrivo il messaggio è già passato.
+    // L'eco parte dopo, quindi al suo arrivo il messaggio è già passato dal router.
     socket.send_to(b"dopo", ECHO).unwrap();
     socket.recv(&mut [0; 8]).unwrap();
-    target
-        .set_read_timeout(Some(Duration::from_millis(50)))
-        .unwrap();
+    target.set_read_timeout(Some(timeout)).unwrap();
     let mut data = [0; 20];
     match target.recv_from(&mut data) {
         Ok(received) => {
@@ -462,7 +476,7 @@ pub(crate) fn check_listening() {
     let error = refused.read(&mut data).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::ConnectionReset);
 
-    assert!(is_reachable(), "messaggio mai arrivato");
+    assert!(is_reachable(TIMEOUT), "messaggio mai arrivato");
     let socket = UdpSocket::bind("0.0.0.0:8080").unwrap();
     assert_eq!(socket.local_addr().unwrap().port(), 8080);
     let error = UdpSocket::bind("0.0.0.0:8080").unwrap_err();

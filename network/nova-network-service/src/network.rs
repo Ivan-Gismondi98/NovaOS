@@ -200,6 +200,18 @@ impl Network {
         let now = nova_rt::now();
         self.stack.poll(now, &mut self.card);
         self.answer_lookups();
+        self.transfer(now);
+        self.stack.poll(now, &mut self.card);
+        self.card.port.notify()?;
+        if self.card.broken {
+            return Err(Problem::Card);
+        }
+        Ok(())
+    }
+
+    /// Trasferisce ciò che è pronto tra i programmi e i protocolli, e libera ciò che i programmi hanno
+    /// lasciato.
+    fn transfer(&mut self, now: Duration) {
         self.accept();
         let mut index = 0;
         while index < self.connections.len() {
@@ -218,12 +230,29 @@ impl Network {
                 self.messages.swap_remove(index).end(&mut self.stack);
             }
         }
-        self.stack.poll(now, &mut self.card);
-        self.card.port.notify()?;
-        if self.card.broken {
-            return Err(Problem::Card);
+    }
+
+    /// Prima di una nuova richiesta: ciò che il programma ha appena lasciato non deve contare nei limiti, né
+    /// occupare una porta.
+    fn release(&mut self, client: u64) {
+        let now = nova_rt::now();
+        self.transfer(now);
+        // Le porte UDP lasciate attendono di inviare gli ultimi messaggi.
+        if !self.messages.iter().any(Messages::is_closing) {
+            return;
         }
-        Ok(())
+        self.stack.poll(now, &mut self.card);
+        self.card.broken |= self.card.port.notify().is_err();
+        self.transfer(now);
+        let mut index = 0;
+        while !self.has_room(client) && index < self.messages.len() {
+            // Se la scheda non ha posto quei messaggi si perdono, come può succedere lungo la strada.
+            if self.messages[index].is_closing() {
+                self.messages.swap_remove(index).end(&mut self.stack);
+            } else {
+                index += 1;
+            }
+        }
     }
 
     /// Consegna gli esiti delle traduzioni concluse.
@@ -345,7 +374,11 @@ impl Network {
         request: Request,
         buffer: &mut [u8; MAX_MESSAGE],
     ) -> Reply<Client> {
-        let refusal = match Question::decode(request.kind, &buffer[..request.length]) {
+        let question = Question::decode(request.kind, &buffer[..request.length]);
+        if let Some(Question::Connect(_) | Question::Listen(_) | Question::Bind(_)) = question {
+            self.release(client.number);
+        }
+        let refusal = match question {
             Some(Question::Status) => {
                 buffer[..Status::LENGTH].copy_from_slice(&self.status().encode());
                 return Reply {

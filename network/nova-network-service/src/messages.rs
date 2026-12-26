@@ -65,6 +65,11 @@ impl Messages {
         self.end.map(|end| end.saturating_sub(now))
     }
 
+    /// Vero se il programma l'ha lasciata.
+    pub(crate) fn is_closing(&self) -> bool {
+        self.end.is_some()
+    }
+
     pub(crate) fn end(self, stack: &mut Stack) {
         stack.unbind(self.port);
     }
