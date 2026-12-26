@@ -10,6 +10,7 @@ Un handle è un numero che vale solo nel processo che lo possiede. Il kernel lo 
 |---|---|
 | Evento | Un programma segnala, un altro attende |
 | Capo di un canale | Invia e riceve messaggi con chi possiede l'altro capo |
+| Capo di un flusso | Legge o scrive byte: vedere [Flussi di byte](#flussi-di-byte) |
 | Memoria condivisa | Pagine usate da più programmi: vedere [Memoria condivisa](memoria-condivisa.md) |
 | Programma e processo | Avvio e controllo di altri programmi: vedere [Gestore dei servizi](../services/gestore-dei-servizi.md) |
 
@@ -26,13 +27,22 @@ Un messaggio contiene fino a 1024 byte e 4 handle, che passano al destinatario. 
 
 `Wait` attende fino a 16 oggetti insieme.
 
+## Flussi di byte
+
+Un flusso collega chi scrive a chi legge, per esempio l'uscita di un programma all'ingresso di un altro. Conserva fino a 16 KiB, nell'ordine e senza confini tra una scrittura e l'altra; non trasporta handle.
+
+- I due capi si possono duplicare. Un capo si chiude quando ne scompaiono tutti gli handle.
+- Lettura e scrittura non attendono: se manca il contenuto o il posto l'errore è `Busy`, e si attende con `Wait`. Le funzioni di `nova-rt` lo fanno da sole.
+- Dopo la chiusura di chi scrive si leggono i byte rimasti, poi arriva l'errore `Closed`. Chi scrive lo riceve appena nessuno può più leggere.
+
 ## Limiti di risorse
 
 | Risorsa | Limite |
 |---|---|
 | Handle aperti per processo | 64 |
-| Eventi, canali e processi creati da un processo e ancora esistenti | 64 |
+| Eventi, canali, flussi, programmi e processi creati da un processo e ancora esistenti | 64 |
 | Memoria di tutti i messaggi in coda | 16 MiB |
+| Memoria di tutti i flussi e dei programmi creati da un file | 16 MiB, contata anche tra le pagine di chi li crea |
 
 Un canale può viaggiare in un altro canale. Il kernel rifiuta l'invio se una coda finirebbe per contenere sé stessa: nessuno potrebbe più raggiungerla né liberarne la memoria.
 
@@ -41,7 +51,7 @@ Un canale può viaggiare in un altro canale. Il kernel rifiuta l'invio se una co
 | Parte | Compito |
 |---|---|
 | `kernel/nova-capability` | Diritti, revoca e tabella degli handle, senza `unsafe` |
-| `kernel/nova-kernel`: `object.rs`, `channel.rs`, `wait.rs` | Oggetti, canali e attese |
+| `kernel/nova-kernel`: `object.rs`, `channel.rs`, `pipe.rs`, `wait.rs` | Oggetti, canali, flussi e attese |
 | `kernel/nova-kernel`: `process/calls.rs` | Controllo degli argomenti dei programmi |
 | `kernel/nova-abi` | Numeri, errori e struttura dei messaggi |
 | `userland/nova-rt`: `ipc.rs` | Funzioni per i programmi |
@@ -62,6 +72,7 @@ In QEMU, scenario `messaggi`:
 - messaggi con indirizzi, lunghezze, versioni o numero di handle errati;
 - coda piena, scadenze, ordine e contenuto;
 - canali annidati e abbandonati, con la verifica che nessun oggetto resti in memoria;
+- flussi pieni, chiusi, duplicati e con richieste errate;
 - 1200 richieste tra sei coppie di programmi;
 - servizi che non leggono, che si interrompono per errore o che vengono fermati.
 
@@ -69,5 +80,5 @@ Riesce anche con il kernel ottimizzato e con 1 e 8 processori. Senza il controll
 
 ## Limiti attuali
 
-- Un'attesa non si può annullare da un altro thread, perché ogni processo ne ha uno solo.
+- Chiudere un handle non annulla l'attesa di un altro thread che lo sta usando.
 - La memoria dei messaggi è comune: molti programmi ostili insieme possono occuparla. Gli altri ricevono un errore e il kernel continua.

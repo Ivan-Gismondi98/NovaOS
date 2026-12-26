@@ -71,9 +71,9 @@ extern "C" fn start(_: u64, _: u64, owner: u64) -> ! {
     }
 }
 
-/// Secondi dal 1970. Il sistema non conosce ancora la data: parte da zero a ogni avvio.
+/// Secondi dal 1970. Se la macchina non conosce la data parte da zero a ogni avvio.
 fn now() -> u64 {
-    nova_rt::now().as_secs()
+    nova_rt::date().unwrap_or_else(nova_rt::now).as_secs()
 }
 
 fn mount(owner: &Channel) -> Result<Files, Error> {

@@ -214,6 +214,8 @@ fn qemu_args(
         if scenario.optional_data {
             // La scheda grafica esiste, ma nessuna finestra ne mostra il contenuto.
             args.extend(["-device", "VGA"].map(OsString::from));
+            // Data verificata dallo scenario.
+            args.extend(["-rtc", "base=2030-01-02T03:04:00"].map(OsString::from));
         }
         args.extend(device_args(
             scenario.devices,

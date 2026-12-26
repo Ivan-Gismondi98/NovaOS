@@ -8,7 +8,8 @@ use nova_abi::Rights;
 
 use crate::channel::Endpoint;
 use crate::device::{Control, Device};
-use crate::memory::ContiguousPages;
+use crate::memory::{ContiguousPages, Reserved};
+use crate::pipe::{Reader, Writer};
 use crate::process::Process;
 use crate::wait::Waiters;
 
@@ -24,6 +25,8 @@ pub(crate) enum Object {
     Control(Arc<Control>),
     Memory(Arc<SharedMemory>),
     Thread(Arc<ThreadEnd>),
+    Reader(Arc<Reader>),
+    Writer(Arc<Writer>),
 }
 
 impl Object {
@@ -40,6 +43,8 @@ impl Object {
                 Rights::TRANSFER | Rights::DUPLICATE | Rights::OPEN | Rights::USE_MEMORY
             }
             Self::Memory(_) => Rights::TRANSFER | Rights::DUPLICATE | Rights::READ | Rights::WRITE,
+            Self::Reader(_) => common | Rights::DUPLICATE | Rights::RECEIVE,
+            Self::Writer(_) => common | Rights::DUPLICATE | Rights::SEND,
             // Serve solo al processo del thread.
             Self::Thread(_) => Rights::WAIT,
             // L'uso è esclusivo e non si può passare ad altri.
@@ -54,6 +59,8 @@ impl Object {
             Self::Endpoint(endpoint) => endpoint.waiters(),
             Self::Process(process) => process.waiters(),
             Self::Thread(thread) => &thread.waiters,
+            Self::Reader(reader) => reader.waiters(),
+            Self::Writer(writer) => writer.waiters(),
             Self::Program(_) | Self::Device(_) | Self::Control(_) | Self::Memory(_) => &NOBODY,
         }
     }
@@ -65,6 +72,8 @@ impl Object {
             Self::Endpoint(endpoint) => endpoint.has_news(),
             Self::Process(process) => process.has_ended(),
             Self::Thread(thread) => thread.ended.load(Ordering::SeqCst),
+            Self::Reader(reader) => reader.is_ready(),
+            Self::Writer(writer) => writer.is_ready(),
             Self::Program(_) | Self::Device(_) | Self::Control(_) | Self::Memory(_) => false,
         }
     }
@@ -73,7 +82,61 @@ impl Object {
 /// Programma che si può avviare. Il contenuto non cambia: chi ha il diritto di avviarlo non può
 /// modificarlo.
 pub(crate) struct Program {
-    pub(crate) file: Vec<u8>,
+    file: Vec<u8>,
+    /// Assente per i programmi caricati all'avvio.
+    _owner: Option<(Charge, ContentCharge, Reserved)>,
+}
+
+impl Program {
+    pub(crate) fn from_boot(file: &[u8]) -> Arc<Self> {
+        Arc::new(Self {
+            file: file.to_vec(),
+            _owner: None,
+        })
+    }
+
+    /// Programma creato da un processo, a cui contano le pagine.
+    pub(crate) fn new(
+        file: Vec<u8>,
+        charge: Charge,
+        content: ContentCharge,
+        pages: Reserved,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            file,
+            _owner: Some((charge, content, pages)),
+        })
+    }
+
+    pub(crate) fn file(&self) -> &[u8] {
+        &self.file
+    }
+}
+
+/// Memoria del kernel occupata da contenuti dei programmi, diversi dai messaggi. Un limite comune
+/// protegge lo heap, che è di 64 MiB.
+pub(crate) struct ContentCharge(usize);
+
+const MAX_CONTENT: usize = 16 * 1024 * 1024;
+
+static CONTENT_BYTES: AtomicUsize = AtomicUsize::new(0);
+
+impl ContentCharge {
+    pub(crate) fn take(bytes: usize) -> Option<Self> {
+        CONTENT_BYTES
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                used.checked_add(bytes)
+                    .filter(|total| *total <= MAX_CONTENT)
+            })
+            .ok()?;
+        Some(Self(bytes))
+    }
+}
+
+impl Drop for ContentCharge {
+    fn drop(&mut self) {
+        CONTENT_BYTES.fetch_sub(self.0, Ordering::Relaxed);
+    }
 }
 
 /// Fine di un thread di un programma, che gli altri suoi thread possono attendere.

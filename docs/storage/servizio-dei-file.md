@@ -58,7 +58,6 @@ Nello stesso scenario, senza virtualizzazione hardware e con programmi non ottim
 
 ## Limiti attuali
 
-- **Il sistema non conosce la data:** quelle dei file partono dal 1970 a ogni avvio.
 - Una richiesta alla volta per filesystem.
 - Il servizio non parte ancora all'avvio: lo usa solo la prova.
 - Nessuna notifica dei cambiamenti e nessun limite di spazio per programma: chi può scrivere può riempire il disco.

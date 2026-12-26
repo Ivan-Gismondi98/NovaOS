@@ -54,4 +54,4 @@ In QEMU, scenario `tempo`: l'orologio non torna indietro e coincide con quello d
 
 - Tutte le scadenze passano dal primo processore.
 - I dispositivi possono inviare solo interrupt MSI-X: vedere [Dispositivi](dispositivi.md).
-- Nessuna data e ora: si misura solo il tempo dall'avvio.
+- La data è quella letta dal loader all'avvio, con la precisione di un secondo e senza fuso orario; non si può ancora regolare.

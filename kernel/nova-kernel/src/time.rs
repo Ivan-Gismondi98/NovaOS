@@ -52,6 +52,8 @@ static TURN_END: [AtomicU64; MAX_PROCESSORS] = [const { AtomicU64::new(NEVER) };
 static TIMER_FREQUENCY: AtomicU64 = AtomicU64::new(0);
 /// Attesa massima del primo processore: l'orologio va letto prima che il contatore ricominci.
 static LONGEST_WAIT: AtomicU64 = AtomicU64::new(0);
+/// Nanosecondi dal 1970 al momento in cui l'orologio segnava zero, oppure zero se la data è ignota.
+static START_DATE: AtomicU64 = AtomicU64::new(0);
 static INTERRUPTS: AtomicU64 = AtomicU64::new(0);
 
 static TIME: Lock<Time> = Lock::new(Time {
@@ -64,7 +66,7 @@ static TIME: Lock<Time> = Lock::new(Time {
 /// # Panics
 ///
 /// Se la macchina non ha i dispositivi necessari: senza timer il kernel non può proseguire.
-pub(crate) fn init(tables: &AcpiTables<'_>) {
+pub(crate) fn init(tables: &AcpiTables<'_>, date: Option<Duration>) {
     let Some(PowerTimer { port, bits }) = tables.power_timer else {
         panic!("contatore ACPI assente");
     };
@@ -91,6 +93,11 @@ pub(crate) fn init(tables: &AcpiTables<'_>) {
     TIMER_FREQUENCY.store(timer_frequency, Ordering::Relaxed);
     LONGEST_WAIT.store(clock.period() / 4, Ordering::Relaxed);
     TIME.lock().source = Some(Source { counter, clock });
+    if let Some(date) = date {
+        // Tra la lettura del loader e questo punto passa meno della precisione, che è di un secondo.
+        let start = u64::try_from(date.as_nanos()).unwrap_or(0);
+        START_DATE.store(start.saturating_sub(now_nanos()), Ordering::Relaxed);
+    }
     arm(0, now_nanos());
     nova_hal::enable_interrupts();
 
@@ -98,6 +105,14 @@ pub(crate) fn init(tables: &AcpiTables<'_>) {
         "Interrupt attivi: contatore ACPI a {bits} bit, timer a {} kHz",
         timer_frequency / 1000
     );
+}
+
+/// Nanosecondi dal 1970, secondo la data che il loader ha letto all'avvio.
+pub(crate) fn date() -> Option<u64> {
+    match START_DATE.load(Ordering::Relaxed) {
+        0 => None,
+        start => Some(start.saturating_add(now_nanos())),
+    }
 }
 
 impl Time {

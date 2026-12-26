@@ -15,6 +15,7 @@ pub mod device;
 pub mod heap;
 pub mod ipc;
 pub mod memory;
+pub mod pipe;
 pub mod process;
 pub mod thread;
 
@@ -109,6 +110,15 @@ pub fn now() -> Duration {
     // SAFETY: la chiamata non usa memoria.
     let result = unsafe { call(Call::Now as u64, [0; 3]) };
     Duration::from_nanos(result.unwrap_or(0))
+}
+
+/// Tempo trascorso dal 1970, con la precisione di un secondo. Assente se la macchina non conosce la
+/// data.
+#[must_use]
+pub fn date() -> Option<Duration> {
+    // SAFETY: la chiamata non usa memoria.
+    let result = unsafe { call(Call::Date as u64, [0; 3]) };
+    result.ok().map(Duration::from_nanos)
 }
 
 /// Chiede memoria azzerata. `length` è in byte, multiplo di 4096.

@@ -18,6 +18,11 @@ pub(crate) fn print_summary(info: &BootInfo<'_>) {
         info.kernel().physical.start()
     );
 
+    match info.date() {
+        Some(date) => println!("Data di avvio: {} s dal 1970", date.as_secs()),
+        None => println!("Data di avvio: ignota"),
+    }
+
     match info.framebuffer() {
         Ok(Some(screen)) => println!("Framebuffer: {}x{}", screen.width, screen.height),
         Ok(None) => println!("Framebuffer: assente"),
