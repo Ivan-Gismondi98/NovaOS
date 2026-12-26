@@ -8,7 +8,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 
 ## Stato attuale
 
-**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, e la Fase 4, interrupt, timer e processori. Segue la Fase 5, thread, processi e scheduler.** Non esiste ancora un sistema operativo utilizzabile.
+**Sono concluse la Fase 0, fondazioni e ambiente di sviluppo, la Fase 1, primo avvio UEFI in QEMU, la Fase 2, protocollo di avvio e HAL, la Fase 3, memoria, e la Fase 4, interrupt, timer e processori. La Fase 5, thread, processi e scheduler, è in corso.** Non esiste ancora un sistema operativo utilizzabile.
 
 | Area | Stato |
 |---|---|
@@ -16,7 +16,7 @@ NOVA OS è il progetto di un sistema operativo desktop originale, scritto princi
 | Ambiente di sviluppo | Guida Windows/WSL2, script e toolchain fissata |
 | Controlli automatici | CI con formattazione, clippy e test |
 | QEMU | Il firmware OVMF avvia, tramite Limine, un kernel minimo |
-| Kernel | Gestisce eccezioni, memoria, interrupt, timer e più processori |
+| Kernel | Gestisce eccezioni, memoria, interrupt, timer e più processori; esegue thread propri, non ancora programmi |
 | Grafica | Logo, token, icone e mockup statici approvati; nessun codice |
 | Gestione della memoria, processi, driver, desktop, applicazioni | Non iniziati |
 
@@ -72,6 +72,7 @@ cargo nova run     # avvia in QEMU il kernel minimo
 | [Memoria del kernel](docs/kernel/memoria.md) | Allocatori, tabelle di pagina e heap |
 | [Interrupt e tempo](docs/kernel/interrupt-e-tempo.md) | Interrupt, orologio, timer e lavoro rinviato |
 | [Processori](docs/kernel/processori.md) | Avvio e coordinamento dei processori |
+| [Thread](docs/kernel/thread.md) | Thread del kernel, attese e scheduler |
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |
 | [CLAUDE.md](CLAUDE.md) | Istruzioni per lo sviluppo con Claude Code |
 | [Registro delle decisioni](docs/decisions/README.md) | Decisioni approvate, proposte e punti aperti |

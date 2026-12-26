@@ -1,5 +1,6 @@
 //! Implementazione per x86-64.
 
+mod context;
 mod exceptions;
 mod interrupts;
 mod paging;
@@ -14,15 +15,17 @@ use core::arch::asm;
 use core::arch::x86_64::__cpuid;
 use core::sync::atomic::{AtomicBool, Ordering};
 
+pub use context::{Context, switch_context};
 pub use exceptions::{Exception, provoke};
 pub use interrupts::{
     ReferenceCounter, board_seconds, controller_id, enable_interrupts, init_interrupts,
-    interrupt_controller, measure_timer, set_timer, wait_for_interrupt,
+    interrupt_controller, measure_timer, set_timer, stop_timer, wait_for_interrupt,
 };
 pub use paging::{AddressSpace, enable_protections};
 pub(crate) use processors::serve_requests;
 pub use processors::{
-    flush_all_processors, online_processors, processor_index, stop_other_processors, wake_processor,
+    flush_all_processors, is_online, online_processors, processor_index, stop_other_processors,
+    wake_processor,
 };
 pub use segments::ProcessorTables;
 pub use serial::SerialPort;
@@ -32,6 +35,9 @@ use crate::{CpuInfo, MAX_PROCESSORS, Outcome};
 
 /// Porta del dispositivo `isa-debug-exit` di QEMU, configurata da tools/nova-dev.
 const DEBUG_EXIT: u16 = 0xf4;
+
+/// Bit dei flag: interrupt abilitati.
+const INTERRUPT_FLAG: u64 = 1 << 9;
 
 /// Installa segmenti e gestione delle eccezioni del kernel al posto di quelli del loader.
 ///
@@ -75,10 +81,17 @@ pub unsafe fn init_processor(tables: *mut ProcessorTables, index: usize) {
     processors::set_online();
 }
 
+#[must_use]
+pub fn interrupts_enabled() -> bool {
+    let flags: u64;
+    // SAFETY: legge soltanto lo stato del processore.
+    unsafe { asm!("pushfq", "pop {}", out(reg) flags, options(preserves_flags)) };
+    flags & INTERRUPT_FLAG != 0
+}
+
 /// Disabilita gli interrupt e indica se erano abilitati.
 #[must_use]
 pub fn disable_interrupts() -> bool {
-    const INTERRUPT_FLAG: u64 = 1 << 9;
     let flags: u64;
     // SAFETY: rimanda gli interrupt e non modifica dati. Senza `nomem`, il compilatore non sposta
     // gli accessi alla memoria prima di questo punto.

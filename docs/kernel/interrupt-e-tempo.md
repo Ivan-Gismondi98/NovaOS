@@ -5,12 +5,13 @@ Le scelte e i motivi sono nella [decisione 0006](../decisions/0006-interrupt-e-t
 ## Percorso di un interrupt
 
 ```text
-timer del processore → nova-hal → time::on_timer → coda dei lavori → deferred::run_or_wait
+timer del processore → nova-hal → time → coda dei lavori → thread dei lavori rinviati
+                                           └→ risveglio di un thread o fine del turno
 ```
 
 1. `nova-hal` salva i registri, conferma l'interrupt e chiama il gestore del kernel.
-2. Il gestore estrae i timer scaduti e ne mette i lavori in coda, poi programma la scadenza successiva.
-3. Fuori dall'interrupt, `run_or_wait` esegue i lavori in ordine. Se non ce ne sono, ferma il processore.
+2. Il gestore estrae i timer scaduti: risveglia i thread in attesa e mette i lavori in coda, poi programma la scadenza successiva.
+3. Un [thread](thread.md) dedicato, di classe Critical, esegue i lavori in ordine.
 
 ## Componenti
 
@@ -27,7 +28,7 @@ timer del processore → nova-hal → time::on_timer → coda dei lavori → def
 ## Regole
 
 - Un gestore di interrupt non alloca, non scrive sulla seriale e non attende.
-- Un lavoro rinviato può allocare. Per ora i lavori si eseguono uno alla volta: uno lungo ritarda gli altri.
+- Un lavoro rinviato può allocare e attendere. I lavori si eseguono uno alla volta: uno lungo ritarda gli altri.
 - Un blocco (`Lock`) disabilita gli interrupt finché è in uso: va tenuto per poco tempo.
 - Ordine dei blocchi: prima l'orologio, poi la coda dei lavori.
 - Un timer non scatta mai in anticipo; può scattare in ritardo.
@@ -51,6 +52,6 @@ In QEMU, scenario `tempo`: l'orologio non torna indietro e coincide con quello d
 
 ## Limiti attuali
 
-- Timer e lavori rinviati restano sul primo processore.
+- Tutte le scadenze passano dal primo processore.
 - Nessun interrupt dai dispositivi.
 - Nessuna data e ora: si misura solo il tempo dall'avvio.

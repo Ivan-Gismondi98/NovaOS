@@ -14,12 +14,13 @@ mod x86_64;
 pub use lock::{Guard, Lock};
 #[cfg(target_arch = "x86_64")]
 pub use x86_64::{
-    AddressSpace, Exception, ProcessorTables, ReferenceCounter, SerialPort, board_seconds,
+    AddressSpace, Context, Exception, ProcessorTables, ReferenceCounter, SerialPort, board_seconds,
     controller_id, cpu_info, disable_interrupts, enable_interrupts, enable_protections,
     exit_emulator, flush_all_processors, halt, init, init_interrupts, init_processor,
-    interrupt_controller, measure_timer, online_processors, processor_index, provoke,
-    reset_processor, restore_interrupts, set_timer, start_processor, stop_other_processors,
-    wait_for_interrupt, wake_processor, write_startup_page,
+    interrupt_controller, interrupts_enabled, is_online, measure_timer, online_processors,
+    processor_index, provoke, reset_processor, restore_interrupts, set_timer, start_processor,
+    stop_other_processors, stop_timer, switch_context, wait_for_interrupt, wake_processor,
+    write_startup_page,
 };
 
 #[cfg(not(target_arch = "x86_64"))]
@@ -92,6 +93,8 @@ pub struct Protections {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Interrupt {
     Timer,
+    /// Un altro processore, o questo stesso, ha chiesto di controllare se c'è altro da fare.
+    Wake,
     /// Il controller segnala un errore, descritto dal valore del suo registro.
     ControllerError(u32),
 }

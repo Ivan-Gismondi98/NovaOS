@@ -7,6 +7,7 @@ members = [
     "kernel/nova-hal",
     "kernel/nova-kernel",
     "kernel/nova-memory",
+    "kernel/nova-sched",
     "kernel/nova-time",
     "tools/nova-dev",
 ]

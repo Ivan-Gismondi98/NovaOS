@@ -17,7 +17,7 @@ Un processore che non risponde entro mezzo secondo viene segnalato e ignorato. S
 | Messaggio | Effetto |
 |---|---|
 | Scarta le traduzioni | Chi lo riceve dimentica gli indirizzi memorizzati e conferma |
-| Risveglio | Un processore in attesa controlla se ha un lavoro |
+| Risveglio | Il processore controlla se un thread pronto deve prendere il posto di quello attuale |
 | Arresto | Dopo un panic ferma gli altri, anche con gli interrupt disabilitati |
 
 ## Regole
@@ -35,6 +35,6 @@ Le prove sono state controllate alterando il codice: senza la richiesta di scart
 
 ## Limiti attuali
 
-- Il primo processore gestisce timer e lavori rinviati; gli altri eseguono un lavoro alla volta, finché non ci sarà lo scheduler.
+- Il primo processore gestisce tutte le scadenze.
 - Nessuna informazione su topologia, NUMA o core di tipo diverso.
 - Provato solo in QEMU con emulazione software.

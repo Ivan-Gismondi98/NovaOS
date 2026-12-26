@@ -2,9 +2,10 @@
 
 Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace contiene cinque crate:
 
-- `kernel/nova-kernel`: kernel minimo, che gestisce le eccezioni, controlla i dati di avvio, prende il controllo di memoria, interrupt e timer, scrive sulla seriale e resta in attesa;
+- `kernel/nova-kernel`: kernel minimo, che gestisce le eccezioni, controlla i dati di avvio, prende il controllo di memoria, interrupt, timer e processori, esegue thread propri e scrive sulla seriale;
 - `kernel/nova-hal`: accesso all'hardware, separato per architettura;
 - `kernel/nova-acpi`: lettura delle tabelle del firmware;
+- `kernel/nova-sched`: regole dello scheduler;
 - `kernel/nova-time`: calcoli dell'orologio e coda dei timer;
 - `kernel/nova-memory`: scelta delle pagine fisiche e degli indirizzi virtuali;
 - `boot/nova-boot-protocol`: dati che il loader consegna al kernel e loro validazione;
@@ -86,6 +87,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `mappa-codice`, `mappa-dati` | Dalla mappa diretta non si può modificare il codice né eseguire |
 | `utente`, `utente-codice` | Il kernel non può leggere né eseguire pagine utente, con un processore simulato completo |
 | `tempo` | Orologio, timer, lavoro rinviato e interrupt in attesa |
+| `thread` | Creazione e fine dei thread, attese, suddivisione del tempo tra le classi |
 | `processori` | Quattro processori usano insieme heap, pagine e dati condivisi |
 | `liberata-altro` | Un processore non raggiunge una pagina liberata da un altro |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |

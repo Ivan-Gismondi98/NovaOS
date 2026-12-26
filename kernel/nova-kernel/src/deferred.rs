@@ -1,9 +1,12 @@
 //! Lavoro rinviato dagli interrupt.
 //!
-//! Chi gestisce un interrupt fa il minimo indispensabile e mette qui il resto, che viene eseguito
-//! dopo, con gli interrupt abilitati.
+//! Chi gestisce un interrupt fa il minimo indispensabile e mette qui il resto, che un thread esegue
+//! subito dopo. Un lavoro può allocare e attendere, ma ritarda quelli successivi.
 
 use nova_hal::Lock;
+use nova_sched::{Affinity, Class, ThreadId};
+
+use crate::threads;
 
 /// Funzione da eseguire con il suo argomento.
 #[derive(Clone, Copy)]
@@ -18,12 +21,14 @@ struct Queue {
     items: [Option<Work>; CAPACITY],
     first: usize,
     count: usize,
+    worker: Option<ThreadId>,
 }
 
 static QUEUE: Lock<Queue> = Lock::new(Queue {
     items: [None; CAPACITY],
     first: 0,
     count: 0,
+    worker: None,
 });
 
 /// Aggiunge un lavoro. Se la coda è piena lo restituisce, senza eseguirlo.
@@ -35,6 +40,11 @@ pub(crate) fn push(work: Work) -> Result<(), Work> {
     let last = (queue.first + queue.count) % CAPACITY;
     queue.items[last] = Some(work);
     queue.count += 1;
+    let worker = queue.worker;
+    drop(queue);
+    if let Some(worker) = worker {
+        threads::unpark(worker);
+    }
     Ok(())
 }
 
@@ -42,26 +52,19 @@ pub(crate) fn has_room() -> bool {
     QUEUE.lock().count < CAPACITY
 }
 
-/// Esegue i lavori in attesa, in ordine di arrivo. Se non ce ne sono ferma il processore fino al
-/// prossimo interrupt. Al ritorno gli interrupt sono abilitati.
-pub(crate) fn run_or_wait() {
-    // Con gli interrupt disabilitati nessun lavoro può arrivare tra il controllo e l'attesa.
-    let _ = nova_hal::disable_interrupts();
-    let mut work = pop();
-    if work.is_none() {
-        nova_hal::wait_for_interrupt();
-        work = pop();
-    }
-    nova_hal::enable_interrupts();
-    while let Some(Work { run, argument }) = work {
-        run(argument);
-        work = pop();
-    }
-}
-
-pub(crate) fn run_forever() -> ! {
-    loop {
-        run_or_wait();
+/// Avvia il thread che esegue i lavori.
+pub(crate) fn init() {
+    let worker = threads::spawn(Class::Critical, Affinity::ANY, || {
+        loop {
+            while let Some(Work { run, argument }) = pop() {
+                run(argument);
+            }
+            threads::park();
+        }
+    });
+    match worker {
+        Ok(handle) => QUEUE.lock().worker = Some(handle.id()),
+        Err(error) => panic!("thread di servizio non avviato: {error:?}"),
     }
 }
 

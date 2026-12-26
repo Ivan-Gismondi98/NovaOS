@@ -2,16 +2,19 @@
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 
 use nova_boot_protocol::BootInfo;
 use nova_hal::{Access, Fault, Lock, Outcome, PAGE_SIZE};
+use nova_sched::{Affinity, Class};
 
-use crate::deferred::{self, Work};
+use crate::deferred::Work;
 use crate::memory::{self, Pages};
-use crate::processors;
+use crate::sync::{Mutex, Semaphore};
+use crate::threads::{self, Handle};
 use crate::{boot_data, heap, panic, time};
 
 /// Contenuto del modulo che tools/nova-dev aggiunge all'immagine nella prova `dati`.
@@ -58,6 +61,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
             panic!("il kernel esegue le pagine utente");
         }
         "tempo" => check_time(),
+        "thread" => check_threads(),
         "processori" => check_processors(),
         "liberata-altro" => read_page_freed_elsewhere(),
         _ => panic!("prova sconosciuta: {name}"),
@@ -316,8 +320,9 @@ fn check_timers() {
     for index in 0..time::MAX_TIMERS {
         start_timer(5, index);
     }
+    // `sleep` non è disponibile finché tutti i timer sono occupati.
     while ORDER.lock().len() < time::MAX_TIMERS {
-        deferred::run_or_wait();
+        threads::yield_now();
     }
     assert!(ORDER.lock().iter().copied().eq(0..time::MAX_TIMERS));
     println!("Timer provati");
@@ -342,7 +347,7 @@ fn check_disabled_interrupts() {
     drop(guard);
     // Se l'interrupt fosse andato perso, l'attesa non finirebbe e la prova scadrebbe.
     while ORDER.lock().last() != Some(&100) {
-        deferred::run_or_wait();
+        threads::yield_now();
     }
     println!("Attesa degli interrupt provata");
 }
@@ -358,12 +363,11 @@ fn check_processors() {
     const EXPECTED: usize = 4;
     const ROUNDS: usize = 300;
     static COUNTER: Lock<usize> = Lock::new(0);
-    static FINISHED: AtomicUsize = AtomicUsize::new(0);
 
     fn work(index: usize) {
         assert!(
             nova_hal::processor_index() == index,
-            "lavoro eseguito dal processore sbagliato"
+            "thread eseguito dal processore sbagliato"
         );
         let value = index.to_le_bytes()[0] + 1;
         for round in 0..ROUNDS {
@@ -380,7 +384,6 @@ fn check_processors() {
                 "memoria condivisa per errore tra processori"
             );
         }
-        FINISHED.fetch_add(1, Ordering::Release);
     }
 
     assert!(
@@ -388,19 +391,14 @@ fn check_processors() {
         "processori attivi: {}",
         nova_hal::online_processors()
     );
-    for argument in 1..EXPECTED {
-        assert!(processors::assign(
-            argument,
-            Work {
-                run: work,
-                argument
-            }
-        ));
-    }
-    work(0);
-    while FINISHED.load(Ordering::Acquire) < EXPECTED {
-        core::hint::spin_loop();
-    }
+    let handles: Vec<_> = (0..EXPECTED)
+        .map(|index| {
+            spawn(Class::Interactive, Affinity::only(index), move || {
+                work(index)
+            })
+        })
+        .collect();
+    handles.into_iter().for_each(Handle::join);
     assert!(
         *COUNTER.lock() == EXPECTED * ROUNDS * 20,
         "incrementi persi: {}",
@@ -423,20 +421,181 @@ fn read_page_freed_elsewhere() {
         panic!("la pagina liberata è ancora accessibile da un altro processore");
     }
 
-    let pages = new_pages(1);
-    let work = Work {
-        run: read_twice,
-        argument: pages.start() as usize,
+    // Con le attese attive ogni thread resta sul proprio processore.
+    let address = {
+        let pages = new_pages(1);
+        let address = pages.start() as usize;
+        spawn(Class::Interactive, Affinity::only(1), move || {
+            read_twice(address);
+        });
+        let owner = spawn(Class::Interactive, Affinity::only(0), move || {
+            while STEP.load(Ordering::Acquire) != 1 {
+                core::hint::spin_loop();
+            }
+            drop(pages);
+            STEP.store(2, Ordering::Release);
+        });
+        owner.join();
+        address
     };
-    assert!(processors::assign(1, work), "secondo processore assente");
-    while STEP.load(Ordering::Acquire) != 1 {
-        core::hint::spin_loop();
+    sleep(5000);
+    panic!("nessun errore per la lettura all'indirizzo {address:#x}");
+}
+
+fn spawn(class: Class, affinity: Affinity, work: impl FnOnce() + Send + 'static) -> Handle {
+    match threads::spawn(class, affinity, work) {
+        Ok(handle) => handle,
+        Err(error) => panic!("thread non avviato: {error:?}"),
     }
-    drop(pages);
-    STEP.store(2, Ordering::Release);
-    loop {
-        core::hint::spin_loop();
+}
+
+fn check_threads() {
+    check_thread_limits();
+    check_waiting();
+    check_shares();
+}
+
+/// Migliaia di thread brevi: stack e posti devono tornare disponibili.
+fn check_thread_limits() {
+    let settled = || {
+        // Le risorse dell'ultimo thread si recuperano poco dopo la sua fine.
+        sleep(20);
+        memory::free_frames()
+    };
+    spawn(Class::Interactive, Affinity::ANY, || {}).join();
+    let before = settled();
+    let ended = Arc::new(AtomicUsize::new(0));
+    for _ in 0..50 {
+        let handles: Vec<_> = (0..40)
+            .map(|_| {
+                let ended = Arc::clone(&ended);
+                spawn(Class::Interactive, Affinity::ANY, move || {
+                    threads::yield_now();
+                    ended.fetch_add(1, Ordering::Relaxed);
+                })
+            })
+            .collect();
+        handles.into_iter().for_each(Handle::join);
     }
+    assert!(ended.load(Ordering::Relaxed) == 2000, "thread persi");
+    let after = settled();
+    // Lo heap può essere cresciuto, gli stack no.
+    assert!(
+        before.saturating_sub(after) < 200,
+        "pagine perse: {}",
+        before.saturating_sub(after)
+    );
+    assert!(
+        threads::spawn(Class::Interactive, Affinity::only(63), || {}).is_err(),
+        "accettato un processore assente"
+    );
+    println!("Thread provati: 2000");
+}
+
+fn check_waiting() {
+    // Produttori e consumatori con una coda di due posti.
+    const ITEMS: usize = 500;
+    struct Channel {
+        items: Mutex<Vec<usize>>,
+        free: Semaphore,
+        ready: Semaphore,
+    }
+    let channel = Arc::new(Channel {
+        items: Mutex::new(Vec::new()),
+        free: Semaphore::new(2),
+        ready: Semaphore::new(0),
+    });
+    let sum = Arc::new(AtomicUsize::new(0));
+    let mut handles = Vec::new();
+    for _ in 0..3 {
+        let producer = Arc::clone(&channel);
+        handles.push(spawn(Class::Interactive, Affinity::ANY, move || {
+            for item in 1..=ITEMS {
+                producer.free.acquire();
+                producer.items.lock().push(item);
+                producer.ready.release();
+            }
+        }));
+        let consumer = Arc::clone(&channel);
+        let sum = Arc::clone(&sum);
+        handles.push(spawn(Class::Background, Affinity::ANY, move || {
+            for _ in 0..ITEMS {
+                consumer.ready.acquire();
+                let item = consumer.items.lock().pop();
+                consumer.free.release();
+                sum.fetch_add(item.unwrap_or(0), Ordering::Relaxed);
+            }
+        }));
+    }
+    handles.into_iter().for_each(Handle::join);
+    assert!(
+        sum.load(Ordering::Relaxed) == 3 * ITEMS * (ITEMS + 1) / 2,
+        "elementi persi o ripetuti"
+    );
+
+    // Un permesso che non arriva: l'attesa finisce e non lascia tracce.
+    let empty = Semaphore::new(0);
+    let start = time::now();
+    assert!(!empty.acquire_timeout(Duration::from_millis(30)));
+    assert!(time::now() - start >= Duration::from_millis(30));
+    empty.release();
+    assert!(empty.acquire_timeout(Duration::from_millis(30)));
+
+    // Un'attesa lunga su un blocco non impedisce agli altri di lavorare.
+    let slow = Arc::new(Mutex::new(0));
+    let holder = Arc::clone(&slow);
+    let started = Arc::new(Semaphore::new(0));
+    let signal = Arc::clone(&started);
+    let handle = spawn(Class::Interactive, Affinity::ANY, move || {
+        let mut value = holder.lock();
+        signal.release();
+        sleep(30);
+        *value = 1;
+    });
+    started.acquire();
+    assert!(*slow.lock() == 1, "blocco preso da due thread");
+    handle.join();
+    println!("Attese provate");
+}
+
+/// Thread sempre attivi sullo stesso processore: il tempo segue le classi e nessuno resta fermo.
+fn check_shares() {
+    static STOP: AtomicUsize = AtomicUsize::new(0);
+    fn spin() {
+        while STOP.load(Ordering::Relaxed) == 0 {
+            core::hint::spin_loop();
+        }
+    }
+    let last = nova_hal::online_processors() - 1;
+    let start = |class| spawn(class, Affinity::only(last), spin);
+    let threads = [
+        start(Class::Interactive),
+        start(Class::Interactive),
+        start(Class::Background),
+        start(Class::Idle),
+        start(Class::Realtime),
+    ];
+    sleep(3000);
+    let used = threads
+        .each_ref()
+        .map(|handle| threads::used(handle.id()).unwrap_or(0) / 1_000_000);
+    STOP.store(1, Ordering::Relaxed);
+    threads.into_iter().for_each(Handle::join);
+
+    let [first, second, background, idle, realtime] = used;
+    println!("Millisecondi usati: {used:?}");
+    assert!(first.abs_diff(second) <= 20, "thread uguali, tempi diversi");
+    assert!(
+        (4..=16).contains(&(first / background.max(1))),
+        "tempo di Background fuori proporzione"
+    );
+    assert!(idle > 0, "thread Idle mai eseguito");
+    let total: u64 = used.iter().sum();
+    assert!(
+        (70..=90).contains(&(realtime * 100 / total)),
+        "limite delle classi prioritarie ignorato"
+    );
+    println!("Suddivisione del tempo provata");
 }
 
 /// Sequenza ripetibile di numeri, non adatta alla sicurezza.

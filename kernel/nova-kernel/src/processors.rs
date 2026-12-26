@@ -1,7 +1,4 @@
-//! Avvio e uso degli altri processori.
-//!
-//! In questa fase ogni processore, dopo il primo, attende un lavoro alla volta. Lo scheduler
-//! sostituirà questo meccanismo.
+//! Avvio degli altri processori.
 
 use alloc::boxed::Box;
 use core::mem;
@@ -9,12 +6,11 @@ use core::sync::atomic::{AtomicU8, Ordering};
 use core::time::Duration;
 
 use nova_boot_protocol::BootInfo;
-use nova_hal::{Access, Lock, MAX_PROCESSORS, ProcessorTables};
+use nova_hal::{Access, MAX_PROCESSORS, ProcessorTables};
 
 use crate::acpi::AcpiTables;
-use crate::deferred::Work;
 use crate::memory::{self, Pages};
-use crate::time;
+use crate::{threads, time};
 
 const STACK_SIZE: u64 = 64 * 1024;
 /// Attesa dopo il ritorno allo stato iniziale e prima di ripetere il messaggio di avvio, indicate
@@ -22,9 +18,6 @@ const STACK_SIZE: u64 = 64 * 1024;
 const RESET_DELAY: Duration = Duration::from_millis(10);
 const RETRY_DELAY: Duration = Duration::from_micros(200);
 const START_TIMEOUT: Duration = Duration::from_millis(500);
-
-/// Lavoro assegnato a ogni processore.
-static ASSIGNED: [Lock<Option<Work>>; MAX_PROCESSORS] = [const { Lock::new(None) }; MAX_PROCESSORS];
 
 /// Stato condiviso con un processore in avvio.
 struct Startup {
@@ -35,7 +28,7 @@ struct Startup {
 
 const STARTING: u8 = 0;
 const STARTED: u8 = 1;
-/// Il processore è pronto a ricevere lavori.
+/// Il processore è pronto a eseguire thread.
 const READY: u8 = 2;
 /// Tempo scaduto: se il processore parte in ritardo, deve fermarsi.
 const ABANDONED: u8 = 3;
@@ -179,36 +172,5 @@ extern "C" fn enter(argument: usize) -> ! {
     // sono disabilitati dal codice di avvio e il primo processore li ha già configurati.
     unsafe { nova_hal::init_processor(startup.tables, startup.index) };
     startup.state.store(READY, Ordering::Release);
-    run_assigned(startup.index)
-}
-
-fn run_assigned(index: usize) -> ! {
-    loop {
-        // Con gli interrupt disabilitati nessun risveglio può andare perso prima dell'attesa.
-        let _ = nova_hal::disable_interrupts();
-        let work = ASSIGNED[index].lock().take();
-        match work {
-            Some(Work { run, argument }) => {
-                nova_hal::enable_interrupts();
-                run(argument);
-            }
-            None => nova_hal::wait_for_interrupt(),
-        }
-    }
-}
-
-/// Affida un lavoro a un processore diverso dal primo. Restituisce falso se non è attivo o ne ha
-/// già uno in attesa.
-pub(crate) fn assign(index: usize, work: Work) -> bool {
-    if !(1..nova_hal::online_processors()).contains(&index) {
-        return false;
-    }
-    let mut assigned = ASSIGNED[index].lock();
-    if assigned.is_some() {
-        return false;
-    }
-    *assigned = Some(work);
-    drop(assigned);
-    nova_hal::wake_processor(index);
-    true
+    threads::run_processor()
 }

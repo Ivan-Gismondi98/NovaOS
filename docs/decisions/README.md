@@ -45,6 +45,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Memoria del kernel | Mappe di bit, tabelle di pagina proprie, nessuna pagina scrivibile ed eseguibile, heap con `linked_list_allocator`. Approvata per delega, da rivedere | [0005](0005-memoria.md) |
 | Interrupt e tempo | APIC locale, orologio dal contatore ACPI, timer su richiesta, lavoro rinviato. Approvata per delega, da rivedere | [0006](0006-interrupt-e-tempo.md) |
 | Processori | Avvio con codice proprio, fino a 64, coordinati da messaggi. Approvata per delega, da rivedere | [0007](0007-piu-processori.md) |
+| Thread e scheduler iniziale | Precedenza limitata per Critical e Realtime, tempo proporzionale per le altre classi, elenco unico. Approvata per delega, da rivedere | [0008](0008-thread-e-scheduler.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
 ## Proposte
@@ -70,7 +71,7 @@ Ultimo allineamento: REV16, 26 dicembre 2026. "DO" indica il Documento operativo
 | Tema | Fonte |
 |---|---|
 | Bootloader definitivo (NOVA Boot Manager) e Secure Boot | Cap. 10; DO, cap. 8 |
-| Algoritmo dello scheduler | Cap. 7; DO, cap. 8 |
+| Scheduler definitivo: topologia, core di tipo diverso, profili ed energia | Cap. 7; DO, cap. 8 |
 | ABI, syscall, IPC e revoca delle capability | Cap. 6.7 e 9; DO, cap. 8 |
 | Filesystem e strategia A/B | Cap. 12 e 16; DO, cap. 8 |
 | Backend grafici, GPU e hardware di riferimento | Cap. 17; REV9 |
@@ -113,3 +114,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0005](0005-memoria.md) | Gestione della memoria del kernel | Approvata per delega, da rivedere |
 | [0006](0006-interrupt-e-tempo.md) | Interrupt, orologio e timer | Approvata per delega, da rivedere |
 | [0007](0007-piu-processori.md) | Avvio e coordinamento dei processori | Approvata per delega, da rivedere |
+| [0008](0008-thread-e-scheduler.md) | Thread del kernel e scheduler iniziale | Approvata per delega, da rivedere |

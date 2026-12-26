@@ -17,7 +17,7 @@ La Fase 4 chiede controller degli interrupt, orologio monotono, attese con scade
 | Orologio | Contatore ACPI (PM timer), esteso a 64 bit dal kernel | Frequenza fissata dalla specifica ACPI: non serve misurarla |
 | Scadenze | Timer dell'APIC, un interrupt solo quando serve | Il processore resta fermo tra una scadenza e l'altra |
 | Frequenza del timer | Misurata all'avvio con il contatore ACPI, valore centrale di cinque misure | Varia da macchina a macchina |
-| Timer in attesa | Coda fissa di 64 | Si legge durante un interrupt, dove non si può allocare |
+| Timer in attesa | Coda fissa: 64, più uno per thread dalla [decisione 0008](0008-thread-e-scheduler.md) | Si legge durante un interrupt, dove non si può allocare |
 | Lavoro rinviato | Coda fissa di 64, eseguita con gli interrupt abilitati | I gestori restano brevi |
 | Tabelle ACPI | Lettore proprio e limitato: FADT e MADT | Poche righe senza `unsafe`; l'interprete completo di ACPI non serve ancora |
 

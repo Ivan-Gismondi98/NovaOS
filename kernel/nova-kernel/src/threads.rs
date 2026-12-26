@@ -1,0 +1,266 @@
+//! Thread del kernel.
+//!
+//! Le regole di scelta stanno in `nova-sched`; qui si applicano: stack, cambio di contesto,
+//! risvegli e scadenza dei turni. Un thread può essere interrotto in ogni punto in cui gli
+//! interrupt sono abilitati, quindi mai mentre usa un [`Lock`].
+
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use core::mem;
+
+use nova_hal::{Access, Context, Lock, MAX_PROCESSORS};
+use nova_sched::{Affinity, Class, Leave, SLICE, Scheduler, ThreadId};
+
+use crate::memory::{MemoryError, Pages};
+use crate::sync::Semaphore;
+use crate::time;
+
+pub(crate) const MAX_THREADS: usize = 256;
+const STACK_SIZE: u64 = 64 * 1024;
+
+struct Threads {
+    scheduler: Scheduler<MAX_THREADS, MAX_PROCESSORS>,
+    contexts: [Context; MAX_THREADS],
+    stacks: [Option<Pages>; MAX_THREADS],
+    /// Contesto di ogni processore quando non ha thread da eseguire.
+    idle: [Context; MAX_PROCESSORS],
+    /// Istante da cui il processore esegue il thread attuale.
+    since: [u64; MAX_PROCESSORS],
+    /// Thread che recupera le risorse di quelli terminati.
+    cleaner: Option<ThreadId>,
+}
+
+static THREADS: Lock<Threads> = Lock::new(Threads {
+    scheduler: Scheduler::new(),
+    contexts: [Context::EMPTY; MAX_THREADS],
+    stacks: [const { None }; MAX_THREADS],
+    idle: [Context::EMPTY; MAX_PROCESSORS],
+    since: [0; MAX_PROCESSORS],
+    cleaner: None,
+});
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SpawnError {
+    TooManyThreads,
+    /// Nessuno dei processori indicati è attivo.
+    NoProcessor,
+    Memory(MemoryError),
+}
+
+/// Permette di attendere la fine di un thread. Eliminarlo non ferma il thread.
+pub(crate) struct Handle {
+    id: ThreadId,
+    ended: Arc<Semaphore>,
+}
+
+impl Handle {
+    pub(crate) fn id(&self) -> ThreadId {
+        self.id
+    }
+
+    pub(crate) fn join(self) {
+        self.ended.acquire();
+    }
+}
+
+/// Avvia un thread. Il lavoro comincia appena un processore è libero.
+pub(crate) fn spawn(
+    class: Class,
+    affinity: Affinity,
+    work: impl FnOnce() + Send + 'static,
+) -> Result<Handle, SpawnError> {
+    if !(0..MAX_PROCESSORS).any(|index| nova_hal::is_online(index) && affinity.0 >> index & 1 != 0)
+    {
+        return Err(SpawnError::NoProcessor);
+    }
+    let ended = Arc::new(Semaphore::new(0));
+    let signal = Arc::clone(&ended);
+    let work: Work = Box::new(move || {
+        work();
+        signal.release();
+    });
+    let stack = Pages::new(STACK_SIZE, Access::READ_WRITE).map_err(SpawnError::Memory)?;
+    // Un puntatore a una closure occupa due registri: un secondo contenitore lo riduce a uno.
+    let work = Box::new(work);
+
+    let mut threads = THREADS.lock();
+    let id = threads
+        .scheduler
+        .add(class, affinity)
+        .map_err(|_| SpawnError::TooManyThreads)?;
+    let argument = Box::into_raw(work).addr();
+    // SAFETY: lo stack è nuovo, allineato alla pagina e resta assegnato al thread fino alla fine.
+    threads.contexts[id.slot()] =
+        unsafe { Context::new(stack.start() + STACK_SIZE, enter, argument) };
+    threads.stacks[id.slot()] = Some(stack);
+    let notify = threads.scheduler.processor_to_notify();
+    drop(threads);
+    if let Some(processor) = notify {
+        nova_hal::wake_processor(processor);
+    }
+    Ok(Handle { id, ended })
+}
+
+type Work = Box<dyn FnOnce() + Send>;
+
+/// Primo codice di ogni thread, dopo il cambio di contesto.
+extern "C" fn enter(argument: usize) -> ! {
+    // SAFETY: `switch` ha lasciato il blocco in uso per il thread ripreso.
+    unsafe { THREADS.release() };
+    nova_hal::enable_interrupts();
+    // SAFETY: `spawn` ha ceduto il valore a questo thread, che lo riprende una sola volta.
+    let work = unsafe { Box::from_raw(argument as *mut Work) };
+    work();
+    switch(Leave::Ended);
+    unreachable!("thread terminato e ripreso")
+}
+
+/// Lascia il thread attuale e passa al prossimo scelto dallo scheduler. Ritorna quando il thread
+/// viene ripreso, anche su un altro processore.
+fn switch(leave: Leave) {
+    let enabled = nova_hal::disable_interrupts();
+    let processor = nova_hal::processor_index();
+    // Prima del blocco: anche l'orologio ne usa uno.
+    let now = time::now_nanos();
+
+    let mut guard = THREADS.lock();
+    let threads = &mut *guard;
+    let elapsed = now.saturating_sub(threads.since[processor]);
+    threads.since[processor] = now;
+    let previous = threads.scheduler.running(processor);
+    let next = threads.scheduler.switch(processor, leave, now, elapsed);
+    if leave == Leave::Ended
+        && let Some(cleaner) = threads.cleaner
+    {
+        threads.scheduler.wake(cleaner);
+    }
+    time::set_turn_end(processor, next.map(|_| now + SLICE), now);
+    if let Some(other) = threads.scheduler.processor_to_notify() {
+        nova_hal::wake_processor(other);
+    }
+
+    if previous == next {
+        drop(guard);
+    } else {
+        let mut context = |id: Option<ThreadId>| match id {
+            Some(id) => &raw mut threads.contexts[id.slot()],
+            None => &raw mut threads.idle[processor],
+        };
+        let (from, to) = (context(previous), context(next));
+        // Il blocco passa a chi viene ripreso, che lo libera: fino ad allora nessun altro
+        // processore può riprendere il contesto precedente, non ancora salvato.
+        mem::forget(guard);
+        // SAFETY: gli interrupt sono disabilitati. `to` è il contesto di un thread che era pronto,
+        // quindi fermo, oppure quello inattivo di questo processore.
+        unsafe {
+            nova_hal::switch_context(from, to);
+            THREADS.release();
+        }
+    }
+    nova_hal::restore_interrupts(enabled);
+}
+
+/// Affida il processore corrente allo scheduler. Va chiamata con gli interrupt disabilitati.
+pub(crate) fn run_processor() -> ! {
+    let processor = nova_hal::processor_index();
+    THREADS.lock().scheduler.set_online(processor);
+    switch(Leave::Preempted);
+    loop {
+        // Ogni thread pronto arriva insieme a un interrupt, che lo mette in esecuzione.
+        nova_hal::wait_for_interrupt();
+    }
+}
+
+/// Avvia il thread che recupera le risorse di quelli terminati.
+pub(crate) fn init() {
+    let cleaner = spawn(Class::Interactive, Affinity::ANY, || {
+        loop {
+            clean();
+            park();
+        }
+    });
+    match cleaner {
+        Ok(handle) => THREADS.lock().cleaner = Some(handle.id()),
+        Err(error) => panic!("thread di servizio non avviato: {error:?}"),
+    }
+}
+
+fn clean() {
+    loop {
+        let mut threads = THREADS.lock();
+        let Some(id) = threads.scheduler.ended() else {
+            return;
+        };
+        // Il blocco garantisce che il cambio di contesto finale sia concluso: nessuno usa più lo
+        // stack.
+        let stack = threads.stacks[id.slot()].take();
+        threads.scheduler.remove(id);
+        drop(threads);
+        drop(stack);
+    }
+}
+
+/// Il thread in esecuzione su questo processore.
+///
+/// # Panics
+///
+/// Se il codice non appartiene a un thread.
+pub(crate) fn current() -> ThreadId {
+    let threads = THREADS.lock();
+    match threads.scheduler.running(nova_hal::processor_index()) {
+        Some(id) => id,
+        None => panic!("nessun thread in esecuzione"),
+    }
+}
+
+/// Cede il processore agli altri thread pronti.
+pub(crate) fn yield_now() {
+    check_can_switch();
+    switch(Leave::TurnEnded);
+}
+
+/// Attende un [`unpark`]. Può ritornare anche senza motivo: chi chiama controlla la propria
+/// condizione e, se serve, torna ad attendere.
+pub(crate) fn park() {
+    check_can_switch();
+    switch(Leave::Waiting);
+}
+
+fn check_can_switch() {
+    assert!(
+        nova_hal::interrupts_enabled(),
+        "attesa durante l'uso di un blocco o in un interrupt"
+    );
+}
+
+/// Risveglia un thread. Se non è ancora in attesa, la sua prossima attesa finisce subito. Si può
+/// chiamare durante un interrupt.
+pub(crate) fn unpark(id: ThreadId) {
+    let mut threads = THREADS.lock();
+    threads.scheduler.wake(id);
+    let notify = threads.scheduler.processor_to_notify();
+    drop(threads);
+    if let Some(processor) = notify {
+        nova_hal::wake_processor(processor);
+    }
+}
+
+/// Chiamata dall'interrupt del timer quando il turno è finito.
+pub(crate) fn on_turn_end() {
+    switch(Leave::TurnEnded);
+}
+
+/// Chiamata quando un processore ha chiesto a questo di controllare i thread pronti.
+pub(crate) fn on_wake() {
+    let processor = nova_hal::processor_index();
+    // Se nel frattempo un altro ha preso il thread, quello attuale può continuare.
+    let needed = THREADS.lock().scheduler.processor_to_notify() == Some(processor);
+    if needed {
+        switch(Leave::Preempted);
+    }
+}
+
+/// Tempo di processore usato da un thread, in nanosecondi, fino al suo ultimo cambio.
+pub(crate) fn used(id: ThreadId) -> Option<u64> {
+    THREADS.lock().scheduler.used(id)
+}
