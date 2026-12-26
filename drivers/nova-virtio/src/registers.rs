@@ -87,6 +87,30 @@ impl Registers {
         unsafe { self.pointer::<T>(offset).write_volatile(value) }
     }
 
+    /// Copia fuori una parte della memoria. `offset` è un multiplo di 4.
+    pub fn read_bytes(&self, offset: usize, target: &mut [u8]) {
+        let (words, rest) = target.as_chunks_mut::<4>();
+        let done = offset + words.len() * 4;
+        for (index, word) in words.iter_mut().enumerate() {
+            *word = self.read::<u32>(offset + index * 4).to_ne_bytes();
+        }
+        for (index, byte) in rest.iter_mut().enumerate() {
+            *byte = self.read(done + index);
+        }
+    }
+
+    /// Copia dati nella memoria. `offset` è un multiplo di 4.
+    pub fn write_bytes(&self, offset: usize, source: &[u8]) {
+        let (words, rest) = source.as_chunks::<4>();
+        let done = offset + words.len() * 4;
+        for (index, word) in words.iter().enumerate() {
+            self.write(offset + index * 4, u32::from_ne_bytes(*word));
+        }
+        for (index, byte) in rest.iter().enumerate() {
+            self.write(done + index, *byte);
+        }
+    }
+
     /// Scrive 64 bit in due parti, come prevede VirtIO.
     pub fn write_u64(&self, offset: usize, value: u64) {
         self.write(offset, value as u32);

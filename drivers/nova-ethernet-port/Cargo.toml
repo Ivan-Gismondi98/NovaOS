@@ -1,0 +1,19 @@
+[package]
+name = "nova-ethernet-port"
+description = "Scambio di pacchetti tra una scheda di rete e chi la usa"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+bench = false
+
+[dependencies]
+nova-ethernet = { path = "../nova-ethernet" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true

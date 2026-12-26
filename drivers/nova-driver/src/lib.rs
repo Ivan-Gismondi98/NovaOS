@@ -8,14 +8,16 @@
 
 pub mod virtio;
 
+use core::iter;
 use core::time::Duration;
 
 use nova_driver_manifest::{CLIENT, DEVICE, PING, PONG, PROTOCOL, READY};
 use nova_rt::device::{Control, Device};
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
-use nova_rt::{CallError, MAX_HANDLES};
+use nova_rt::{CallError, MAX_HANDLES, MAX_WAIT};
 
 pub const MAX_CLIENTS: usize = 8;
+pub const MAX_EVENTS: usize = MAX_WAIT - 1 - MAX_CLIENTS;
 /// Byte di una richiesta o di una risposta.
 pub const MAX_MESSAGE: usize = 1024;
 const NOW: Option<Duration> = Some(Duration::ZERO);
@@ -59,12 +61,26 @@ pub struct Request {
 }
 
 /// Risposta a un client. I dati sono all'inizio dello spazio ricevuto da [`Driver::handle`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Reply {
     pub kind: u32,
     pub length: usize,
-    /// Consegna un canale nuovo, il cui client occupa [`Request::free`].
+    /// Consegna un canale nuovo, come primo handle. Il suo client occupa [`Request::free`].
     pub share: bool,
+    pub handles: [Option<Handle>; MAX_HANDLES],
+}
+
+impl Reply {
+    /// Risposta senza dati né handle.
+    #[must_use]
+    pub fn new(kind: u32) -> Self {
+        Self {
+            kind,
+            length: 0,
+            share: false,
+            handles: Default::default(),
+        }
+    }
 }
 
 pub trait Driver: Sized {
@@ -82,6 +98,17 @@ pub trait Driver: Sized {
 
     /// Il client non c'è più e il suo posto può passare a un altro.
     fn disconnect(&mut self, _client: usize) -> Result<(), Error> {
+        Ok(())
+    }
+
+    /// Oggetti da attendere, oltre alle richieste: al massimo [`MAX_EVENTS`].
+    fn events(&self) -> impl Iterator<Item = &Handle> {
+        iter::empty()
+    }
+
+    /// Dopo ogni attesa, qualunque ne sia il motivo, esegue il lavoro indipendente dalle richieste.
+    /// Non deve durare a lungo, perché le richieste attendono.
+    fn update(&mut self) -> Result<(), Error> {
         Ok(())
     }
 }
@@ -115,13 +142,15 @@ fn serve<D: Driver>(manager: &Channel) -> Result<(), Error> {
     let mut clients = [const { None::<Channel> }; MAX_CLIENTS];
     let mut buffer = [0; MAX_MESSAGE];
     loop {
-        let mut handles = [&manager.0; 1 + MAX_CLIENTS];
+        let mut handles = [&manager.0; MAX_WAIT];
         let mut count = 1;
-        for client in clients.iter().flatten() {
-            handles[count] = &client.0;
+        let clients_handles = clients.iter().flatten().map(|client| &client.0);
+        for handle in clients_handles.chain(driver.events().take(MAX_EVENTS)) {
+            handles[count] = handle;
             count += 1;
         }
         wait(&handles[..count], None)?;
+        driver.update()?;
 
         match manager.receive(&mut buffer, NOW) {
             Ok(received) => answer_manager(manager, received, &mut clients)?,
@@ -160,8 +189,11 @@ fn serve<D: Driver>(manager: &Channel) -> Result<(), Error> {
                 protocol: D::PROTOCOL,
                 kind: reply.kind,
                 data: &buffer[..reply.length],
-                handles: [far, None, None, None],
+                handles: reply.handles,
             };
+            if shared.is_some() {
+                reply.handles[0] = far;
+            }
             // Un client che non legge le risposte non deve fermare gli altri.
             let sent = client.send(&mut reply, NOW).is_ok();
             if let Some(shared) = shared {

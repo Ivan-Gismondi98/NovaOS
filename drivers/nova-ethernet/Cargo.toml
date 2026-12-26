@@ -1,0 +1,11 @@
+[package]
+name = "nova-ethernet"
+description = "Protocollo delle schede di rete di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

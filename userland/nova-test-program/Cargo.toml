@@ -18,6 +18,9 @@ nova-rt = { path = "../nova-rt" }
 nova-block = { path = "../../drivers/nova-block" }
 nova-block-client = { path = "../../drivers/nova-block-client" }
 nova-disk-driver = { path = "../../drivers/nova-disk-driver" }
+nova-ethernet = { path = "../../drivers/nova-ethernet" }
+nova-ethernet-driver = { path = "../../drivers/nova-ethernet-driver" }
+nova-ethernet-port = { path = "../../drivers/nova-ethernet-port" }
 nova-file-protocol = { path = "../../storage/nova-file-protocol" }
 nova-volumes = { path = "../../storage/nova-volumes" }
 nova-vfs = { path = "../../storage/nova-vfs" }

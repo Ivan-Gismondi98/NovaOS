@@ -47,6 +47,8 @@ pub(crate) enum Devices {
     Isolated,
     /// Due dischi, il secondo in sola lettura, anch'essi controllati.
     Disks,
+    /// Una scheda di rete, anch'essa controllata, su una rete simulata da QEMU.
+    Network,
     /// Un disco con una partizione ext4, anch'esso controllato.
     Volume,
     /// Come [`Self::Volume`], usato tramite il gestore dei volumi.
@@ -564,6 +566,25 @@ pub(crate) const ALL: &[Scenario] = &[
             "Parti del disco provate",
             "Contenuto conservato",
             "Disco in sola lettura provato",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "rete",
+        description: "pacchetti scambiati con un router simulato, tramite una scheda virtuale",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Network,
+        modern_cpu: false,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Pacchetti scambiati",
+            "Pacchetti in eccesso provati",
+            "Porte sostituite",
+            "Client difettosi provati",
             KERNEL_FINISHED,
         ],
     },

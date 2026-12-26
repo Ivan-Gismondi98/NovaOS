@@ -126,9 +126,8 @@ impl Driver for DiskDriver {
             Some(Request::Describe) => {
                 buffer[..Description::LENGTH].copy_from_slice(&self.describe(client).encode());
                 return Ok(Reply {
-                    kind: reply::DESCRIPTION,
                     length: Description::LENGTH,
-                    share: false,
+                    ..Reply::new(reply::DESCRIPTION)
                 });
             }
             Some(Request::Attach) => {
@@ -155,9 +154,8 @@ impl Driver for DiskDriver {
             None => reply::REFUSED,
         };
         Ok(Reply {
-            kind,
-            length: 0,
             share: kind == reply::SHARED,
+            ..Reply::new(kind)
         })
     }
 
