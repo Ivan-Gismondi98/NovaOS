@@ -2,7 +2,7 @@
 
 I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requisiti sono nella REV18, le scelte nella decisione [0059](../decisions/0059-suoni-di-sistema.md).
 
-**Oggi esistono soltanto i file, il catalogo e i loro controlli. Nessun evento riproduce ancora un suono.**
+**Oggi esistono i file, il catalogo e una libreria con le regole. Nessun programma la usa ancora e nessun evento riproduce un suono.**
 
 | Percorso | Contenuto |
 |---|---|
@@ -10,7 +10,7 @@ I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requis
 | `assets/audio/catalogo.txt` | Identificatore, file e profilo di ogni evento |
 | `assets/audio/SHA256SUMS` | Impronte dei file |
 | `docs/audio/suoni/` | Documenti ricevuti con i suoni, invariati |
-| `audio/nova-system-sounds` | Lettura del catalogo e controlli |
+| `audio/nova-system-sounds` | Catalogo, preferenze, lettura dei WAV e limiti alla riproduzione |
 
 ## Catalogo
 
@@ -27,6 +27,27 @@ L'ultima parola è il profilo più ridotto che attiva il suono.
 | Standard, predefinito | 17, `minimal` e `standard` |
 | Completo | Tutti i 40 |
 
+## Preferenze
+
+Ogni utente ha un profilo, un volume e un silenzio generale. Accendere o spegnere un singolo evento crea il profilo Personalizzato a partire da quello in uso, sostituendo il precedente. Scegliere un altro profilo non lo cancella.
+
+```text
+nova-suoni 1
+profilo personalizzato
+volume 80
+muto no
+base standard
+spento file.nel-cestino
+```
+
+Un testo errato viene rifiutato per intero. Il salvataggio su disco arriva con la tappa S4.
+
+## Limiti alla riproduzione
+
+- Lo stesso evento non si ripete per 500 ms, né mentre il suo suono è in corso.
+- In 2 secondi iniziano al massimo 4 suoni. I 6 di Minimal non hanno questo limite.
+- Si sentono al massimo 2 suoni insieme. Uno più importante prende il posto del meno importante; gli altri si perdono, senza coda.
+
 ## Aggiungere o sostituire un suono
 
 1. Copiare il file in `assets/audio/`, nel formato indicato e lungo al massimo 10 secondi.
@@ -41,14 +62,14 @@ L'ultima parola è il profilo più ridotto che attiva il suono.
 
 ## Prove
 
-Su Linux: catalogo valido ed errato, file mancanti o in più, impronte, formato, stato iniziale uguale al catalogo originale e suoni dell'interfaccia attivi solo in Completo.
+Su Linux: catalogo valido ed errato, file mancanti o in più, impronte, formato, stato iniziale uguale al catalogo originale e suoni dell'interfaccia attivi solo in Completo. Per le regole: profili e modifiche, preferenze salvate e rilette, testi errati, WAV danneggiati, incompleti o in altri formati, 200.000 file alterati a caso, ripetizioni e raffiche.
 
 ## Tappe
 
 | Tappa | Contenuto | Stato |
 |---|---|---|
 | S1 | File, catalogo e controlli | Realizzata |
-| S2 | Regole: profili, preferenze, lettura dei file, limiti alle ripetizioni | Da iniziare |
+| S2 | Regole: profili, preferenze, lettura dei file, limiti alle ripetizioni | Realizzata, non ancora usata dal sistema |
 | S3 | Servizio e interfaccia per i programmi | Da iniziare |
 | S4 | Preferenze salvate, anteprima, suoni sostitutivi | Da iniziare |
 | S5 | I 7 eventi già presenti nel sistema | Da iniziare |
