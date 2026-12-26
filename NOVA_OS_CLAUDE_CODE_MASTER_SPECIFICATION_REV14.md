@@ -4817,7 +4817,7 @@ Il dettaglio, con verifiche e prerequisiti, è in `docs/design/NOVA_UI_IMPLEMENT
 
 - Librerie per rendering, caratteri e input: scelta da motivare con un ADR dopo i prototipi della tappa G5.
 - Sfondi definitivi e varianti delle icone sotto i 24 pixel.
-- Rapporto tra Milestone 0-14 e Fasi 0-19, licenza del progetto e altri punti del registro in `docs/decisions/README.md`: questa revisione non li modifica.
+- Le altre questioni, fra cui roadmap e licenza del progetto, seguono il registro in `docs/decisions/README.md`: questa revisione non le modifica.
 
 ## 8. Criteri di verifica
 
