@@ -8,7 +8,7 @@ use std::{env, fs, io, process, thread};
 
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Scenario};
-use crate::{Error, disk, network, std_library, volume};
+use crate::{Error, disk, network, sound, std_library, volume};
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
 /// Percorsi del pacchetto `ovmf` di Ubuntu 24.04.
@@ -64,6 +64,7 @@ pub(crate) fn boot(
             volume::create_permissions(&work_dir.0, &std_library::programs()?)?;
             network::start(&work_dir.0)?;
         }
+        Devices::Sound => sound::create(&work_dir.0)?,
         _ => {}
     }
     let started = Instant::now();
@@ -87,6 +88,7 @@ pub(crate) fn boot(
         Devices::System => volume::check_system(&work_dir.0)?,
         Devices::Identity => volume::check_identity(&work_dir.0)?,
         Devices::Permissions => volume::check_permissions(&work_dir.0)?,
+        Devices::Sound => sound::check(&work_dir.0)?,
         _ => {}
     }
     Ok(format!(
@@ -137,7 +139,11 @@ fn start(
         .map_err(|error| format!("impossibile leggere {}: {error}", firmware.vars.display()))?;
     fs::write(&vars, source)?;
 
-    let child = Command::new(&qemu)
+    let mut command = Command::new(&qemu);
+    if image.is_some_and(|(_, scenario)| scenario.devices == Devices::Sound) {
+        command.env("ALSA_CONFIG_PATH", sound::configuration(&work_dir.0));
+    }
+    let child = command
         .args(qemu_args(&firmware.code, &vars, log, image)?)
         .stdin(Stdio::null())
         .spawn()
@@ -261,6 +267,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         Devices::Isolated
             | Devices::Disks
             | Devices::Network
+            | Devices::Sound
             | Devices::Volume
             | Devices::Volumes
             | Devices::Programs
@@ -276,7 +283,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     // Solo dietro una porta PCI Express un dispositivo offre il ripristino.
     let port = |index| format!("pcie-root-port,id=port{index},chassis={}", index + 1);
     match devices {
-        Devices::None | Devices::Network => {}
+        Devices::None | Devices::Network | Devices::Sound => {}
         Devices::Direct | Devices::Isolated => {
             let options = if devices == Devices::Isolated {
                 isolated
@@ -338,6 +345,37 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 network::CARD
             ),
         );
+    }
+    if devices == Devices::Sound {
+        let path = option_value(&sound::played(directory))?;
+        // Lo stesso formato dei programmi: QEMU non converte nulla.
+        let format = |side| format!("{side}.frequency=48000,{side}.channels=2,{side}.format=s16");
+        add(
+            "-audiodev",
+            format!("wav,id=audio0,path={path},{}", format("out")),
+        );
+        add(
+            "-audiodev",
+            format!(
+                "alsa,id=audio1,in.dev={0},out.dev={0},{1},{2}",
+                sound::DEVICE,
+                format("in"),
+                format("out")
+            ),
+        );
+        // La prima scheda ha una sola uscita; la seconda un'uscita e un ingresso. Ogni coda ha il proprio
+        // interrupt.
+        for (index, streams) in [1, 2].into_iter().enumerate() {
+            let bus = 9 + index as u32;
+            add("-device", port(bus));
+            add(
+                "-device",
+                format!(
+                    "virtio-sound-pci,{isolated},bus=port{bus},audiodev=audio{index},\
+                     streams={streams},vectors=4"
+                ),
+            );
+        }
     }
     Ok(args)
 }

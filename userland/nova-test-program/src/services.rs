@@ -10,7 +10,7 @@ use crate::behavior::Behavior;
 use crate::ipc::{NOW, REQUEST, channel, expect, ok, one_handle, raw, text};
 
 /// Pagine sufficienti a un programma che non chiede memoria.
-const PAGES: u64 = 256;
+const PAGES: u64 = 320;
 
 fn wait_outcome(process: &Process) -> Outcome {
     ok(wait(&[&process.0], None));
@@ -68,7 +68,7 @@ pub(crate) fn start_programs(handle: u64) {
     let children: [Option<Process>; 16] =
         core::array::from_fn(|_| program.start(PAGES, [Behavior::Spin as u64, 0], None).ok());
     let count = children.iter().flatten().count();
-    assert!(count == 7, "budget non rispettato");
+    assert!(count == 5, "budget non rispettato");
     expect(program.start(PAGES, [0; 2], None), CallError::Memory);
     for child in children.iter().flatten() {
         ok(child.stop());

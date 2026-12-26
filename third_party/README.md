@@ -16,7 +16,7 @@ Quando una cartella con indice cresce, `append_directory_block` calcola il nuovo
 
 La correzione scrive il conteggio prima dell'aggiornamento, come fa già l'altra funzione che allunga le cartelle, in `dir/insert.rs`. Senza, la prova `large_directories_are_listed_completely` fallisce.
 
-Il difetto non è ancora stato segnalato agli autori: è un messaggio verso l'esterno e lo decide il responsabile del progetto.
+Gli autori hanno già corretto il difetto allo stesso modo nel [ramo di sviluppo](https://github.com/rcore-os/tgoskits/blob/dev/fs/rsext4/src/hashtree/mutation.rs) della versione 0.10.0, non ancora pubblicata il 26 dicembre 2026. La modifica si potrà togliere passando a quella versione.
 
 ## `argon2-0001`: programmi senza registri vettoriali
 

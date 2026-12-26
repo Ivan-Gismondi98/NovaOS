@@ -16,7 +16,7 @@ use crate::ipc::{NOW, PROTOCOL as TEST, REPLY, REQUEST, channel, fail, ok, one_h
 
 /// Pagine del gestore e di tutti i servizi.
 const MANAGER_PAGES: u64 = 4000;
-const PAGES: u64 = 256;
+const PAGES: u64 = 320;
 const LIMIT: Option<Duration> = Some(Duration::from_secs(30));
 /// Richieste dopo le quali il servizio `eco` si interrompe.
 const SERVED: u64 = 30;

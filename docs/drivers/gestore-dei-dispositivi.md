@@ -27,6 +27,8 @@ La dichiarazione **non concede nulla da sola**. Il gestore la controlla e assegn
 4. Il gestore gli inoltra i client e controlla periodicamente che risponda.
 5. Quando il driver si interrompe o viene fermato, il kernel ripristina il dispositivo. Il gestore revoca gli handle e avvia un nuovo driver.
 
+Quando il gestore stesso si chiude, prima chiude i canali dei driver, che hanno un secondo per lasciare il dispositivo in ordine; poi ferma quelli rimasti.
+
 L'attesa prima di ogni riavvio cresce. Alla quinta interruzione ravvicinata il gestore rinuncia e lo comunica, come il [gestore dei servizi](../services/gestore-dei-servizi.md). Chi usava il dispositivo riceve `Closed`, chiede un nuovo canale e ripete la richiesta.
 
 ## Scrivere un driver

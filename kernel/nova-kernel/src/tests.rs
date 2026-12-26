@@ -90,6 +90,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "driver" => check_drivers(info),
         "disco" => check_disks(info),
         "rete" => check_network(info),
+        "audio" => check_sound(info),
         "file" => check_files(info, Behavior::UseFiles),
         "std" => check_files(info, Behavior::UsePrograms),
         "volumi" => check_volumes(info),
@@ -683,7 +684,7 @@ impl Random {
 }
 
 /// Pagine a disposizione di ogni processo di prova.
-const PROCESS_PAGES: usize = 256;
+const PROCESS_PAGES: usize = 320;
 
 /// Processo di prova da avviare.
 struct Setup<'a> {
@@ -1132,7 +1133,7 @@ fn check_services(info: &BootInfo<'_>) {
     let manager = Program::from_boot(module(info, "servizi"));
     let free = settled_free_frames(file);
     // Comprende le pagine per i processi avviati da altri processi.
-    let pages = 8 * PROCESS_PAGES;
+    let pages = 6 * PROCESS_PAGES;
 
     let [near, far] = endpoints();
     let parent = Setup {
@@ -1434,6 +1435,31 @@ fn check_network(info: &BootInfo<'_>) {
     }
     .start();
     expect_success(&test, "rete");
+    drop((near, test));
+    expect_no_objects();
+}
+
+/// Due schede audio virtuali usate tramite il gestore dei dispositivi. Al termine tools/nova-dev
+/// controlla il suono riprodotto.
+fn check_sound(info: &BootInfo<'_>) {
+    let is_card =
+        |device: &Arc<Device>| (device.function.vendor, device.function.device) == (0x1af4, 0x1059);
+    let mut cards = device::all().into_iter().filter(is_card);
+    let (Some(speaker), Some(microphone)) = (cards.next(), cards.next()) else {
+        panic!("schede audio assenti");
+    };
+    let [manager, driver] = ["dispositivi", "driver-audio"].map(|name| program_object(info, name));
+    let [near, far] = endpoints();
+    let cards = [speaker, microphone].map(Object::Device);
+    let [speaker, microphone] = cards;
+    send(&near, 0, &[], [manager, driver, speaker, microphone]);
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 8 * PROCESS_PAGES,
+        ..Setup::new(module(info, "programma"), Behavior::UseSound, 0)
+    }
+    .start();
+    expect_success(&test, "audio");
     drop((near, test));
     expect_no_objects();
 }

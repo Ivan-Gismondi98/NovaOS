@@ -27,8 +27,10 @@ const MAX_DEVICES: usize = 16;
 const MAX_DRIVERS: usize = 8;
 const ARGUMENTS_SIZE: usize = 16;
 const NOW: Option<Duration> = Some(Duration::ZERO);
-/// Tempo concesso ai driver per terminare quando il gestore si chiude. Comprende il ripristino dei
+/// Tempo concesso ai driver per terminare da soli quando il gestore si chiude. Comprende il ripristino dei
 /// dispositivi.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
+/// Lo stesso, dopo averli fermati.
 const STOP_TIMEOUT: Duration = Duration::from_secs(3);
 
 macro_rules! log {
@@ -369,9 +371,14 @@ impl Manager {
         }
     }
 
-    /// Ferma tutti i driver e ne attende la fine.
-    fn stop(&self) {
-        let end = nova_rt::now() + STOP_TIMEOUT;
+    /// Ferma tutti i driver e ne attende la fine. Prima chiude i canali, così ognuno può lasciare il
+    /// dispositivo in ordine; dopo [`CLOSE_TIMEOUT`] ferma quelli rimasti.
+    fn stop(&mut self) {
+        for managed in self.devices.iter_mut().flatten() {
+            if let State::Active(active) = &mut managed.state {
+                active.channel = None;
+            }
+        }
         let active = || {
             let states = self.devices.iter().flatten().map(|managed| &managed.state);
             states.filter_map(|state| match state {
@@ -379,14 +386,21 @@ impl Manager {
                 _ => None,
             })
         };
+        let wait_all = |timeout| {
+            let end = nova_rt::now() + timeout;
+            active().all(|active| {
+                let left = end.saturating_sub(nova_rt::now());
+                wait(&[&active.process.0], Some(left)).is_ok()
+            })
+        };
+        if wait_all(CLOSE_TIMEOUT) {
+            return;
+        }
         for active in active() {
             let _ = active.process.stop();
         }
-        for active in active() {
-            let left = end.saturating_sub(nova_rt::now());
-            if wait(&[&active.process.0], Some(left)).is_err() {
-                log!("Un driver è ancora attivo");
-            }
+        if !wait_all(STOP_TIMEOUT) {
+            log!("Un driver è ancora attivo");
         }
     }
 }
