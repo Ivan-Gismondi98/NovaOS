@@ -15,8 +15,5 @@ pub use response::{Capacity, STATUS_LENGTH, Sense, Status, is_disk, is_protected
 /// Classe, sottoclasse e protocollo delle interfacce supportate.
 pub const CLASS: [u8; 3] = [0x08, 0x06, 0x50];
 
-/// Byte di un settore, gli unici supportati.
-pub const SECTOR: u32 = 512;
-
 #[cfg(test)]
 mod tests;

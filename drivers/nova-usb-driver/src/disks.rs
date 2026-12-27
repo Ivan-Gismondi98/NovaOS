@@ -115,6 +115,8 @@ pub(crate) struct Disk {
     /// La risposta è già stata rifiutata una volta.
     is_repeated: bool,
     sectors: u64,
+    /// Settori da [`SECTOR`] byte in ognuno di quelli del disco.
+    block: u32,
     /// Presente quando il disco è pronto.
     description: Option<Description>,
     is_lost: bool,
@@ -175,6 +177,13 @@ impl Disk {
         self.repeat(task, host, Duration::ZERO);
     }
 
+    fn client_command(&self, is_write: bool, sector: u64, data: Data) -> Command {
+        // [`Description::largest`] ne ammette pochi.
+        let count = data.length / SECTOR as u32 / self.block;
+        let sector = sector / u64::from(self.block);
+        Command::transfer(is_write, sector, count as u16, data.length)
+    }
+
     fn repeat(&mut self, task: Task, host: &Host, pause: Duration) {
         self.command = match task {
             Task::Idle | Task::Unusable | Task::Test => Command::test(),
@@ -184,13 +193,13 @@ impl Disk {
             Task::Settings => Command::settings(),
             Task::Client(_, Operation::Flush) => Command::flush(),
             Task::Client(_, Operation::Read { sector, data }) => {
-                Command::transfer(false, sector, sectors(data))
+                self.client_command(false, sector, data)
             }
             Task::Client(client, Operation::Write { sector, data }) => {
                 if let Some(memory) = host.disks.server.place(client) {
                     self.fill(memory, data);
                 }
-                Command::transfer(true, sector, sectors(data))
+                self.client_command(true, sector, data)
             }
         };
         self.task = task;
@@ -355,8 +364,10 @@ impl Disk {
                     Capacity::read_large(data)
                 };
                 match capacity {
-                    Capacity::Sectors(sectors) => {
-                        self.sectors = sectors;
+                    Capacity::Sectors(sectors, bytes) => {
+                        self.block = bytes / SECTOR as u32;
+                        // La dimensione in byte sta in 64 bit.
+                        self.sectors = sectors * u64::from(self.block);
                         self.begin(Task::Settings, host);
                     }
                     Capacity::Large => self.begin(Task::MeasureLarge, host),
@@ -424,11 +435,17 @@ impl Disk {
             sectors: self.sectors,
             largest: (BUFFER / SECTOR) as u32,
             read_only,
+            block: self.block,
         });
         let size = self.sectors / 2048;
+        let sectors = if self.block == 1 {
+            ""
+        } else {
+            ", settori grandi"
+        };
         let suffix = if read_only { ", in sola lettura" } else { "" };
         log(format_args!(
-            "USB, porta {}: disco pronto, {size} MiB{suffix}",
+            "USB, porta {}: disco pronto, {size} MiB{sectors}{suffix}",
             self.port
         ));
         host.disks.group.announce();
@@ -457,11 +474,6 @@ impl Disk {
             memory.write(data.offset as usize + start, &sector);
         }
     }
-}
-
-/// Settori di una richiesta: [`Description::largest`] ne ammette pochi.
-fn sectors(data: Data) -> u16 {
-    (data.length as usize / SECTOR) as u16
 }
 
 pub(crate) struct Disks {
@@ -549,6 +561,7 @@ impl Disks {
             received: 0,
             is_repeated: false,
             sectors: 0,
+            block: 1,
             description: None,
             is_lost: false,
         });

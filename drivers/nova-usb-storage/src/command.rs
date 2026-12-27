@@ -1,5 +1,3 @@
-use crate::SECTOR;
-
 /// Byte di un comando trasportato (`CBW`).
 pub const COMMAND_LENGTH: usize = 31;
 
@@ -72,10 +70,9 @@ impl Command {
         Self::new(&[0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0)
     }
 
-    /// Legge o scrive settori consecutivi.
+    /// Legge o scrive settori consecutivi, che sono `length` byte in tutto.
     #[must_use]
-    pub fn transfer(is_write: bool, sector: u64, count: u16) -> Self {
-        let length = u32::from(count) * SECTOR;
+    pub fn transfer(is_write: bool, sector: u64, count: u16, length: u32) -> Self {
         let end = sector.saturating_add(count.into());
         let command = if let (Ok(sector), Ok(_)) = (u32::try_from(sector), u32::try_from(end)) {
             // La forma breve è l'unica accettata da molti dischi piccoli.

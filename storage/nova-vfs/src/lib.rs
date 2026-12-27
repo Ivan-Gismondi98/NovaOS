@@ -20,6 +20,11 @@ pub struct DiskError;
 pub trait Disk {
     fn sectors(&self) -> u64;
     fn is_read_only(&self) -> bool;
+    /// Settori che il disco scrive insieme, una potenza di due. Le altre scritture riescono, ma sono più lente e
+    /// un'interruzione può rovinare i settori vicini.
+    fn block(&self) -> u32 {
+        1
+    }
     fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError>;
     /// La scrittura può restare nella memoria del disco fino a [`Self::flush`].
     fn write(&mut self, sector: u64, source: &[u8]) -> Result<(), DiskError>;

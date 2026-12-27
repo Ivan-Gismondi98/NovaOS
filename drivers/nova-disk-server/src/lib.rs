@@ -136,7 +136,9 @@ impl<M: Memory> Server<M> {
             },
             Some(Request::Flush) => return Ok(Step::Execute(Operation::Flush)),
             Some(Request::Share(part)) => {
-                match (self.part(client, disk).part(part), request.free) {
+                let is_whole = disk.is_aligned(part.first) && disk.is_aligned(part.sectors);
+                let part = self.part(client, disk).part(part).filter(|_| is_whole);
+                match (part, request.free) {
                     (Some(part), Some(free)) => {
                         self.parts[free] = Some(part);
                         self.protected[free] = self.protected[client];

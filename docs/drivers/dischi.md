@@ -36,11 +36,21 @@ Chi raggiunge un disco può chiedere un canale limitato a una sua parte, per ese
 - Il limite resta anche se chi l'ha concesso chiude il proprio canale.
 - Ogni canale occupa uno degli otto posti del driver. Se sono finiti la richiesta è rifiutata.
 
+## Settori da 4096 byte
+
+Alcuni dischi NVMe e USB trasferiscono solo settori da 4096 byte. Nel protocollo l'unità resta di 512 byte, e la descrizione del disco dice quanti se ne trasferiscono insieme (`block`, 1 oppure 8):
+
+- il driver rifiuta le richieste e le parti che non comprendono settori interi;
+- `drivers/nova-block-client` completa da sé le richieste più piccole: per scrivere legge il resto del settore e lo riscrive com'era;
+- la tabella delle partizioni conta in settori del disco, e `nova-partition` converte le posizioni.
+
+Su questi dischi non si può ancora installare il sistema. I motivi sono nella [decisione 0126](../decisions/0126-dischi-con-settori-grandi.md).
+
 ## Dischi NVMe
 
 Il protocollo è in `drivers/nova-nvme`, che non dipende dal sistema. Il driver usa il primo spazio di dati del disco e lo rifiuta, scrivendo il motivo nel registro, se:
 
-- i settori non sono da 512 byte o contengono altre informazioni;
+- i settori non sono da 512 o 4096 byte, o contengono altre informazioni;
 - il controller non accetta pagine da 4096 byte.
 
 Quando il sistema si chiude, il driver avvisa il disco e ne attende la conferma per mezzo secondo.
@@ -89,5 +99,5 @@ Tempi misurati in QEMU senza virtualizzazione hardware, con il kernel ottimizzat
 - Mancata alimentazione non simulata: la durata dopo lo svuotamento dipende dalla conferma del disco.
 - NVMe e SATA provati solo con i dischi simulati da QEMU, mai con dischi veri.
 - I dischi SATA collegati a sistema acceso non vengono riconosciuti, e alla chiusura non ricevono l'ordine di fermarsi. I dischi dello stesso controller si alternano, una richiesta alla volta.
-- Mancano TRIM, settori da 4096 byte, cambio di dimensione, più spazi di dati NVMe.
+- Mancano TRIM, settori da 4096 byte sui dischi SATA, cambio di dimensione, più spazi di dati NVMe.
 - Lo svuotamento chiesto da un client riguarda tutto il disco.

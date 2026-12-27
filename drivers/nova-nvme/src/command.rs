@@ -87,7 +87,7 @@ impl Command {
         }
     }
 
-    /// Legge `count` settori, o li scrive. `address` indica memoria contigua e `list` una pagina con il contenuto
+    /// Legge `count` settori, o li scrive. `length` sono i byte in tutto, `address` indica memoria contigua e `list` una pagina con il contenuto
     /// di [`list_entries`].
     ///
     /// # Panics
@@ -99,11 +99,11 @@ impl Command {
         is_write: bool,
         sector: u64,
         count: u32,
-        address: u64,
+        (address, length): (u64, u32),
         list: u64,
     ) -> Self {
         assert!((1..=1 << 16).contains(&count), "numero di settori");
-        let mut entries = list_entries(address, count * 512);
+        let mut entries = list_entries(address, length);
         let second = match (entries.next(), entries.next()) {
             (None, _) => 0,
             // Una sola altra pagina si indica direttamente.
@@ -152,7 +152,7 @@ mod tests {
     const LIST: u64 = 0x9000;
 
     fn addresses(address: u64, count: u32) -> [u64; 2] {
-        Command::transfer(1, false, 0, count, address, LIST).data
+        Command::transfer(1, false, 0, count, (address, count * 512), LIST).data
     }
 
     #[test]
@@ -177,7 +177,8 @@ mod tests {
     #[test]
     fn commands_have_the_expected_format() {
         let sector = 0x1_2345_6789;
-        let words = Command::transfer(3, true, sector, 65536, 0xa_0000_0000, LIST).encode(0x1234);
+        let data = (0xa_0000_0000, 65536 * 512);
+        let words = Command::transfer(3, true, sector, 65536, data, LIST).encode(0x1234);
         assert_eq!(words[..2], [0x1234_0001, 3]);
         assert_eq!(words[2..6], [0; 4]);
         assert_eq!(words[6..10], [0, 0xa, 0x9000, 0]);

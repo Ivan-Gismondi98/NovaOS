@@ -1,5 +1,3 @@
-use crate::SECTOR;
-
 /// Byte della risposta a un comando (`CSW`).
 pub const STATUS_LENGTH: usize = 13;
 
@@ -85,10 +83,11 @@ impl Sense {
 /// Dimensione di un disco.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Capacity {
-    Sectors(u64),
+    /// Quanti sono i settori, e i byte di ognuno: 512 oppure 4096.
+    Sectors(u64, u32),
     /// Va chiesta con [`crate::Command::measure_large`].
     Large,
-    /// I settori non sono da 512 byte, oppure la risposta è incompleta.
+    /// I settori hanno un'altra dimensione, oppure la risposta è incompleta.
     Unsupported,
 }
 
@@ -117,9 +116,9 @@ impl Capacity {
     /// Il disco indica l'ultimo settore, non quanti sono.
     fn new(last: u64, size: [u8; 4]) -> Self {
         // Oltre questo limite la posizione in byte non sta in 64 bit.
-        let is_valid = u32::from_be_bytes(size) == SECTOR && last < u64::MAX / u64::from(SECTOR);
-        if is_valid {
-            Self::Sectors(last + 1)
+        let bytes = u32::from_be_bytes(size);
+        if matches!(bytes, 512 | 4096) && last < u64::MAX / u64::from(bytes) {
+            Self::Sectors(last + 1, bytes)
         } else {
             Self::Unsupported
         }

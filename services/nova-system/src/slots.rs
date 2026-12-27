@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use nova_block_client::{DiskError, RemoteDisk};
 use nova_boot_slots::{STATE_PARTITION, Slot, State, System};
-use nova_partition::{Guid, Partition, SECTOR, Table};
+use nova_partition::{Guid, Partition, SECTOR, Size, Table};
 use nova_rt::ipc::Channel;
 
 use crate::Problem;
@@ -114,9 +114,13 @@ impl Disk {
     fn search(disks: Vec<Channel>, partition: Guid) -> Result<Option<Self>, Problem> {
         for channel in disks {
             let mut disk = RemoteDisk::new(channel)?;
-            let sectors = disk.description().sectors;
+            let description = disk.description();
+            let size = Size {
+                sectors: description.sectors,
+                block: description.block,
+            };
             let read = |sector, data: &mut [u8; SECTOR]| disk.read(sector, data);
-            let Ok(table) = nova_partition::read(sectors, read).map(Box::new) else {
+            let Ok(table) = nova_partition::read(size, read).map(Box::new) else {
                 continue;
             };
             let mut partitions = table.partitions.iter().flatten();

@@ -179,6 +179,11 @@ enum Found {
 fn recognize(channel: Channel, has_medium: bool) -> Option<Found> {
     let mut disk = RemoteDisk::new(channel).ok()?;
     let sectors = disk.description().sectors;
+    if disk.description().block != 1 {
+        // La tabella sembrerebbe assente, e il disco vuoto.
+        log!("Un disco con settori grandi non si può usare per il sistema");
+        return None;
+    }
     // Nello heap, perché occupa diversi KiB. Un disco senza una tabella valida si può comunque installare.
     let table = nova_partition::read(sectors, |sector, data| disk.read(sector, data));
     let table: Option<Box<Table>> = table.ok().map(Box::new);

@@ -11,7 +11,7 @@
 #![forbid(unsafe_code)]
 
 /// Protocollo delle richieste; i 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x424b_0003;
+pub const PROTOCOL: u32 = 0x424b_0004;
 pub const SECTOR: usize = 512;
 /// Spazio per ogni richiesta e ogni risposta.
 pub const MAX_LENGTH: usize = 16;
@@ -101,6 +101,8 @@ impl Transfer {
     pub fn fits(&self, disk: &Description, memory: u64) -> bool {
         let end = self.sector.checked_add(self.count.into());
         (1..=disk.largest).contains(&self.count)
+            && disk.is_aligned(self.sector)
+            && disk.is_aligned(self.count.into())
             && end.is_some_and(|end| end <= disk.sectors)
             && self.offset.is_multiple_of(SECTOR as u32)
             && u64::from(self.offset) + self.length() <= memory
@@ -186,24 +188,38 @@ pub struct Description {
     /// Numero massimo di settori per richiesta.
     pub largest: u32,
     pub read_only: bool,
+    /// Settori che il disco legge e scrive insieme, una potenza di due non superiore a [`MAX_BLOCK`]: posizioni e
+    /// lunghezze di ogni richiesta ne sono multipli. Di solito è 1, ed è 8 con settori da 4096 byte.
+    pub block: u32,
 }
 
+/// Limite di [`Description::block`].
+pub const MAX_BLOCK: u32 = 8;
+
 impl Description {
-    pub const LENGTH: usize = 13;
+    pub const LENGTH: usize = 14;
+
+    #[must_use]
+    pub fn is_aligned(&self, sectors: u64) -> bool {
+        sectors.is_multiple_of(self.block.into())
+    }
 
     #[must_use]
     pub fn decode(data: &[u8]) -> Option<Self> {
         let (sectors, rest) = data.split_first_chunk()?;
         let (largest, rest) = rest.split_first_chunk()?;
-        let read_only = match rest {
-            [0] => false,
-            [1] => true,
+        let (read_only, block) = match rest {
+            [read_only @ 0..=1, block] => (*read_only == 1, u32::from(*block)),
             _ => return None,
         };
+        if !block.is_power_of_two() || block > MAX_BLOCK {
+            return None;
+        }
         Some(Self {
             sectors: u64::from_le_bytes(*sectors),
             largest: u32::from_le_bytes(*largest),
             read_only,
+            block,
         })
     }
 
@@ -213,6 +229,7 @@ impl Description {
         data[..8].copy_from_slice(&self.sectors.to_le_bytes());
         data[8..12].copy_from_slice(&self.largest.to_le_bytes());
         data[12] = self.read_only.into();
+        data[13] = self.block as u8;
         data
     }
 }
@@ -225,6 +242,7 @@ mod tests {
         sectors: 16384,
         largest: 128,
         read_only: true,
+        block: 1,
     };
 
     #[test]
@@ -305,6 +323,16 @@ mod tests {
             (0, 1, u32::MAX - 511),
         ] {
             assert!(!fits(sector, count, offset), "{sector} {count} {offset}");
+        }
+        // Con settori grandi si trasferiscono solo quelli interi.
+        let large = Description { block: 8, ..DISK };
+        for (sector, count, is_whole) in [(8, 16, true), (0, 9, false), (4, 8, false)] {
+            let transfer = Transfer {
+                sector,
+                count,
+                offset: 512,
+            };
+            assert_eq!(transfer.fits(&large, MEMORY), is_whole);
         }
         // Senza memoria non si trasferisce nulla.
         let transfer = Transfer {

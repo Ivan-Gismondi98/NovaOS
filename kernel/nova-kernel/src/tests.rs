@@ -116,7 +116,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "linux-segnali" => check_files(info, Behavior::RunLinuxSignals),
         "linux-shell" => check_files(info, Behavior::RunLinuxShell),
         "linux-thread" => check_files(info, Behavior::RunLinuxThreads),
-        "volumi" => check_volumes(info),
+        "volumi" | "settori-grandi" => check_volumes(info),
         "sistema" => check_system(info),
         "identita" | "finestre" | "interazione" | "interazione-usb" | "copie" | "riservatezza"
         | "due-schermi" | "schermo-riserva" | "tempi-finestre" | "componenti" | "preferenze"

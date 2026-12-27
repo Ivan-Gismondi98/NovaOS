@@ -49,7 +49,7 @@ Quando si aggiungono partizioni si scrive prima la seconda copia della tabella, 
 - Mancano il programma per l'utente e la scelta del disco.
 - Il firmware trova NOVA OS solo dal percorso predefinito della partizione EFI: accanto a un altro sistema, su un computer vero, serve una voce di avvio.
 - Il programma di scelta della versione non è firmato.
-- Solo settori da 512 byte.
+- Solo settori da 512 byte: i dischi con settori più grandi non vengono proposti.
 - Una tabella di un disco ingrandito dopo la creazione va prima corretta con un altro strumento.
 
 ## Prove

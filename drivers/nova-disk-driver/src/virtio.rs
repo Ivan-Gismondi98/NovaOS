@@ -61,6 +61,7 @@ impl VirtioDisk {
             sectors: read_sectors(&registers),
             largest,
             read_only: accepted & READ_ONLY != 0,
+            block: 1,
         };
         Ok((disk, description))
     }

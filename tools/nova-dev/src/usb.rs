@@ -3,7 +3,7 @@
 //! Ciò che deve arrivare a NOVA OS è in `userland/nova-test-program`, `usb.rs`: i due file vanno cambiati insieme.
 
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::check::{wait_count, wait_for};
 use crate::input::{MAXIMUM, axis, button, key, press_keys, send};
@@ -41,6 +41,24 @@ pub(crate) fn unplug(qmp: &mut Qmp, (name, _): (&str, &str)) -> Result<(), Error
     Ok(())
 }
 
+/// Attende che il driver abbia iniziato a leggere un mouse o una tavoletta. Fino ad allora QEMU può consegnare i pulsanti
+/// a un altro dispositivo: arriverebbero separati dai movimenti.
+fn wait_reading(qmp: &mut Qmp, name: &str, end: Instant) -> Result<(), Error> {
+    let name = format!("\"{name}\"");
+    let is_read = |device: &str| device.contains(&name) && device.contains("\"current\": true");
+    while !qmp
+        .ask(r#"{"execute":"query-mice"}"#)?
+        .split('{')
+        .any(is_read)
+    {
+        if Instant::now() > end {
+            return Err(format!("{name} non ancora letto dal driver").into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
 pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     let wait = |message: &str| wait_for(log, message, end);
     wait("Tastiera e mouse USB da provare")?;
@@ -51,6 +69,7 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
     press_keys(&mut qmp, log, end)?;
 
     wait("Tastiera USB provata")?;
+    wait_reading(&mut qmp, "QEMU HID Mouse", end)?;
     let moved = |x, y| [axis("rel", "x", x), axis("rel", "y", y)];
     let [x, y] = moved(5, -7);
     send(&mut qmp, &[button("left", true), x, y])?;
@@ -70,6 +89,7 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
     wait("Mouse USB tolto")?;
     plug(&mut qmp, ("tavoletta", "usb-tablet"))?;
     wait("0627:0001, tavoletta")?;
+    wait_reading(&mut qmp, "QEMU HID Tablet", end)?;
     let position = |x, y| [axis("abs", "x", x), axis("abs", "y", y)];
     send(&mut qmp, &position(MAXIMUM.into(), 0))?;
     let [x, y] = position(0x4000, 0x2000);
@@ -93,6 +113,7 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
     wait_count("0409:55aa, concentratore", 2)?;
     plug(&mut qmp, (MOUSE.0, "usb-mouse,port=4.2.3"))?;
     wait(".2.3: 0627:0001, mouse")?;
+    wait_reading(&mut qmp, "QEMU HID Mouse", end)?;
     let [x, y] = moved(3, 4);
     send(&mut qmp, &[x, y, button("right", true)])?;
     wait("Mouse provato dietro due concentratori")?;

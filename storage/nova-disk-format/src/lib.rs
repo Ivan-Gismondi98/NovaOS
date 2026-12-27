@@ -10,7 +10,7 @@ extern crate alloc;
 use alloc::vec;
 
 use nova_filesystem::Now;
-use nova_partition::{Guid, LINUX_DATA, Partition, WINDOWS_DATA};
+use nova_partition::{Guid, LINUX_DATA, Partition, Size, WINDOWS_DATA};
 use nova_vfs::{Disk, DiskError, Error, SECTOR};
 pub use nova_volumes::external::Format;
 
@@ -29,7 +29,9 @@ pub fn prepare<D: Disk>(disk: &mut D, format: Format, seed: &Seed, now: Now) -> 
     if disk.is_read_only() {
         return Err(Error::ReadOnly);
     }
-    let sectors = disk.sectors();
+    let block = disk.block();
+    // Il disco finisce con un blocco intero.
+    let sectors = disk.sectors() / u64::from(block) * u64::from(block);
     if sectors < format.minimum() {
         return Err(Error::Unsupported);
     }
@@ -63,7 +65,7 @@ pub fn prepare<D: Disk>(disk: &mut D, format: Format, seed: &Seed, now: Now) -> 
     .map_err(|_| Error::Device)?;
 
     let write = |sector, data: &[u8; SECTOR]| disk.write(sector, data);
-    let table = nova_partition::create(sectors, guid(seed, 0), &[partition], write);
+    let table = nova_partition::create(Size { sectors, block }, guid(seed, 0), &[partition], write);
     table.map_err(|error| match error {
         nova_partition::Error::Disk(_) => Error::Device,
         _ => Error::Unsupported,
@@ -121,6 +123,10 @@ impl<D: Disk> Disk for &mut Area<'_, D> {
 
     fn is_read_only(&self) -> bool {
         self.is_read_only || self.disk.is_read_only()
+    }
+
+    fn block(&self) -> u32 {
+        self.disk.block()
     }
 
     fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError> {

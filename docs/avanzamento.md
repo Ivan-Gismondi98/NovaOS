@@ -108,6 +108,7 @@ Peso 4, conclusa.
 - da fare: scrittura di file sui dischi esterni e rimozione sicura per l'utente
 - da fare: altri dispositivi USB, come audio e telecamere
 - QEMU, `disco-sata`: dischi SATA
+- QEMU, `settori-grandi`: dischi NVMe e USB con settori da 4096 byte
 - da fare: altri dispositivi collegati e tolti a computer acceso
 - da fare: matrice di compatibilità con computer fisici
 

@@ -9,7 +9,7 @@ use nova_exfat_image::{Blocks, Item, Options};
 use nova_fat::FatFileSystem;
 use nova_filesystem::Ext4FileSystem;
 use nova_ntfs::NtfsFileSystem;
-use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR, crc32};
+use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR, Size, crc32};
 use nova_vfs::{Disk, DiskError, FileSystem, Kind, Name, Node, Position};
 
 use super::Target;
@@ -17,7 +17,7 @@ use super::Target;
 pub(super) const TARGETS: &[Target] = &[
     Target {
         name: "partizioni",
-        seeds: || vec![partitions()],
+        seeds: || vec![partitions(1), partitions(8)],
         run: read_partitions,
         is_fixed: true,
     },
@@ -168,7 +168,8 @@ impl Disk for &mut Memory {
     }
 }
 
-fn partitions() -> Vec<u8> {
+/// `block` è 8 per un disco con settori da 4096 byte.
+fn partitions(block: u32) -> Vec<u8> {
     const SECTORS: usize = 4096;
     let disk = RefCell::new(vec![0; SECTORS * SECTOR]);
     let part = |id, first, sectors| Partition {
@@ -183,7 +184,11 @@ fn partitions() -> Vec<u8> {
         Ok::<_, Infallible>(())
     };
     let parts = [part(1, 2048, 512), part(2, 2560, 1024)];
-    let result = nova_partition::create(SECTORS as u64, Guid::new(9), &parts, write);
+    let size = Size {
+        sectors: SECTORS as u64,
+        block,
+    };
+    let result = nova_partition::create(size, Guid::new(9), &parts, write);
     assert!(result.is_ok(), "tabella di partenza non valida");
     Memory::pack(&disk.into_inner())
 }
@@ -191,13 +196,17 @@ fn partitions() -> Vec<u8> {
 /// Ricalcola le somme di controllo delle due copie: senza, quasi nessuna modifica verrebbe esaminata.
 fn repair_partitions(disk: &mut Memory) {
     let last = disk.sectors.saturating_sub(1);
-    for position in [1, last] {
+    let large = disk.sectors.saturating_sub(8);
+    for (position, block) in [(8, 8), (large, 8), (1, 1), (last, 1)] {
         let mut header = disk.sector(position);
+        if !header.starts_with(b"EFI PART") {
+            continue;
+        }
         let number = |at: usize| {
             let bytes = header[at..].first_chunk();
             bytes.map_or(0, |bytes| u32::from_le_bytes(*bytes))
         };
-        let table = u64::from(number(72));
+        let table = u64::from(number(72)) * block;
         let mut left = (number(80) as usize)
             .saturating_mul(number(84) as usize)
             .min(1 << 16);
@@ -227,14 +236,22 @@ fn read_partitions(data: &[u8]) {
         *target = disk.sector(position);
         Ok::<_, Infallible>(())
     };
-    if let Ok(table) = nova_partition::read(sectors, &mut read) {
-        for partition in table.partitions.iter().flatten() {
+    // Con settori grandi gli stessi numeri indicano altre posizioni.
+    let large = Size { sectors, block: 8 };
+    for table in [
+        nova_partition::read(sectors, &mut read),
+        nova_partition::read(large, &mut read),
+        nova_partition::read_external(large, &mut read),
+    ] {
+        for partition in table.iter().flat_map(|table| &table.partitions).flatten() {
             let end = partition.first.checked_add(partition.sectors);
             assert!(
                 end.is_some_and(|end| end <= sectors),
                 "partizione fuori dal disco"
             );
         }
+    }
+    if let Ok(table) = nova_partition::read(sectors, &mut read) {
         let _ = nova_partition::restore(sectors, &table, &mut read, |_, _| Ok(()));
         let part = Partition {
             kind: LINUX_DATA,

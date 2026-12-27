@@ -334,7 +334,7 @@ pub(crate) fn use_files(handle: u64) {
     client.expect_content("chiusura.txt", b"ultimo");
     drop(client);
 
-    // Senza il disco il servizio si ferma da solo.
+    // Senza il disco il servizio si ferma da solo, e avvisa che una modifica si è persa.
     let client = service.client("", Access::ALL);
     session.close(&disk);
     let file = client.try_open(CREATE, "perso");
@@ -342,7 +342,7 @@ pub(crate) fn use_files(handle: u64) {
         let reply = client.ask(Request::Sync);
         assert!(matches!(reply, Reply::Error(_)), "disco ancora presente");
     }
-    service.expect_exit(Outcome::Exited(2));
+    service.expect_exit(Outcome::Exited(owner::LOST_CHANGES));
     let _ = nova_rt::log("Assenza del disco provata");
 }
 

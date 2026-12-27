@@ -9,7 +9,7 @@ use crate::exfat::{BITMAP, UPPER_CASE, USED_BYTE};
 
 /// Con volumi più piccoli la mappa e le tabelle occuperebbero quasi tutto.
 const MINIMUM: u64 = (8 << 20) / SECTOR as u64;
-/// Settori della descrizione, ripetuta due volte.
+/// Settori del volume che contengono la descrizione, ripetuta due volte.
 const START: usize = 12;
 /// Primo blocco del volume.
 const FIRST: u32 = 2;
@@ -25,13 +25,16 @@ pub fn format_exfat<D: Disk>(mut disk: D, serial: u32) -> Result<D, Error> {
     if disk.is_read_only() {
         return Err(Error::ReadOnly);
     }
-    let layout = Layout::new(disk.sectors()).ok_or(Error::Unsupported)?;
+    let layout = Layout::new(disk.sectors(), disk.block()).ok_or(Error::Unsupported)?;
     write(&mut disk, &layout, serial).map_err(|_| Error::Device)?;
     Ok(disk)
 }
 
+/// Posizioni e lunghezze sono in settori da [`SECTOR`] byte, e multiple di `block`.
 struct Layout {
     sectors: u64,
+    /// Quanti ne ha ognuno dei settori del volume, grandi come quelli del disco.
+    block: u32,
     /// Settori di un blocco, una potenza di due.
     cluster: u32,
     table: u32,
@@ -42,8 +45,12 @@ struct Layout {
 }
 
 impl Layout {
-    fn new(sectors: u64) -> Option<Self> {
+    fn new(sectors: u64, block: u32) -> Option<Self> {
         const GIB: u64 = (1 << 30) / SECTOR as u64;
+        if !matches!(block, 1 | 2 | 4 | 8) {
+            return None;
+        }
+        let sectors = sectors - sectors % u64::from(block);
         // Le stesse dimensioni scelte da Windows.
         let cluster = match sectors {
             ..MINIMUM => return None,
@@ -53,15 +60,17 @@ impl Layout {
         };
         // Le memorie flash scrivono gruppi di settori: tabella e blocchi iniziano con uno di loro.
         let step = if sectors >= GIB { 2048 } else { cluster };
-        let table = 2 * START as u64;
+        let table = 2 * START as u64 * u64::from(block);
         let table = table.next_multiple_of(step);
         let length = (4 * (sectors / cluster + 2)).div_ceil(SECTOR as u64);
+        let length = length.next_multiple_of(block.into());
         let start = (table + length).next_multiple_of(step);
         let clusters = sectors.checked_sub(start)? / cluster;
         // I valori da `0xfffffff7` hanno altri significati.
         let clusters = clusters.min(0xffff_fff5);
         Some(Self {
             sectors,
+            block,
             cluster: cluster as u32,
             table: table.try_into().ok()?,
             table_length: length.try_into().ok()?,
@@ -81,7 +90,8 @@ impl Layout {
 }
 
 fn write<D: Disk>(disk: &mut D, layout: &Layout, serial: u32) -> Result<(), DiskError> {
-    clear(disk, 0, 2 * START as u64)?;
+    let start_length = START as u64 * u64::from(layout.block);
+    clear(disk, 0, 2 * start_length)?;
     disk.flush()?;
 
     let upper = upper_table();
@@ -126,21 +136,23 @@ fn write<D: Disk>(disk: &mut D, layout: &Layout, serial: u32) -> Result<(), Disk
     disk.flush()?;
 
     let description = describe(layout, root, used, serial);
-    disk.write(START as u64, &description)?;
+    disk.write(start_length, &description)?;
     disk.flush()?;
     disk.write(0, &description)?;
     disk.flush()
 }
 
 fn describe(layout: &Layout, root: u32, used: u32, serial: u32) -> Vec<u8> {
-    let mut data = vec![0; START * SECTOR];
+    let block = layout.block;
+    let size = block as usize * SECTOR;
+    let mut data = vec![0; START * size];
     data[..3].copy_from_slice(&[0xeb, 0x76, 0x90]);
     data[3..11].copy_from_slice(b"EXFAT   ");
-    data[72..80].copy_from_slice(&layout.sectors.to_le_bytes());
+    data[72..80].copy_from_slice(&(layout.sectors / u64::from(block)).to_le_bytes());
     let numbers = [
-        layout.table,
-        layout.table_length,
-        layout.start,
+        layout.table / block,
+        layout.table_length / block,
+        layout.start / block,
         layout.clusters,
         root,
         serial,
@@ -151,18 +163,19 @@ fn describe(layout: &Layout, root: u32, used: u32, serial: u32) -> Vec<u8> {
     }
     // Versione 1.0, senza segnalazioni.
     data[104..106].copy_from_slice(&[0, 1]);
-    data[108] = SECTOR.ilog2() as u8;
-    data[109] = layout.cluster.ilog2() as u8;
+    data[108] = size.ilog2() as u8;
+    data[109] = (layout.cluster / block).ilog2() as u8;
     data[110] = 1;
     data[111] = 0x80;
     data[USED_BYTE] = (u64::from(used) * 100 / u64::from(layout.clusters)) as u8;
     // Il volume non serve ad avviare un computer: il programma di avvio si ferma subito.
     data[120..510].fill(0xf4);
-    for sector in data.as_chunks_mut::<SECTOR>().0.iter_mut().take(9) {
-        sector[510..].copy_from_slice(&[0x55, 0xaa]);
+    data[510..512].copy_from_slice(&[0x55, 0xaa]);
+    for sector in data.chunks_mut(size).take(9).skip(1) {
+        sector[size - 2..].copy_from_slice(&[0x55, 0xaa]);
     }
 
-    let (covered, last) = data.split_at_mut((START - 1) * SECTOR);
+    let (covered, last) = data.split_at_mut((START - 1) * size);
     // I valori che cambiano durante l'uso non fanno parte della somma.
     let total = sum(0, &covered[..106]);
     let total = sum(total, &covered[108..USED_BYTE]);
