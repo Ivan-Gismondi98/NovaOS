@@ -17,9 +17,11 @@ Le pagine "Interazione e gesti" e "Tastiera" di [RustySettings](../apps/impostaz
 | Movimento tollerato | `movimento` | Da `100%` a `500%` | `100%` |
 | Solo gesti semplici | `solo-gesti-semplici` | `attivo`, `spento` | `spento` |
 | Tre o quattro dita, in quattro direzioni | `gesto` | Una delle dodici operazioni | Dal profilo |
+| Pressione prolungata su dock e barra | `pressione` | Una delle sette operazioni | Modifica disposizione |
+| Tempo della pressione | `tempo-pressione` | Da 500 a 10000 millisecondi | `3000` |
 | Doppio clic, clic centrale e clic destro sul titolo | `titolo` | Una delle cinque operazioni | Il doppio clic ingrandisce |
 
-Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le righe `gesto` e `titolo` che l'utente ha cambiato rispetto al profilo. Un profilo nuovo non cambia durata, movimento e gesti semplici: dipendono dalla persona, non dal modo di lavorare.
+Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le righe `gesto`, `titolo`, `pressione` e `tempo-pressione` che l'utente ha cambiato rispetto al profilo. Un profilo nuovo non cambia durata, movimento e gesti semplici: dipendono dalla persona, non dal modo di lavorare.
 
 ## Profili salvati
 
@@ -53,7 +55,7 @@ Impostazioni ── cambia ──> preferenze ── avviso ──> programma in
 
 Tempo del doppio clic e movimento tollerato valgono per i titoli delle finestre e per i componenti di ogni applicazione. Arrivano dal servizio grafico con l'evento `PointingSet`, quando un'applicazione si apre e a ogni cambiamento: nessuna deve leggere le preferenze.
 
-- La durata allunga la pressione che apre Edit Mode dal dock e, in proporzione, il doppio clic.
+- La durata allunga la pressione prolungata sul dock e sulla barra e, in proporzione, il doppio clic.
 - Il movimento è quello oltre il quale un clic diventa un trascinamento, un tocco uno scorrimento e una pressione non vale più.
 - Sotto il cursore del doppio clic c'è una riga su cui provarlo: la pagina scrive la parola scelta.
 
@@ -81,6 +83,7 @@ In QEMU, scenario `gesti`, con uno schermo tattile virtuale:
 - `mario` salva un profilo, ne prova un altro e torna al proprio dopo aver letto le differenze; `anna` non lo trova;
 - `mario` allunga il tempo del doppio clic a 1,45 secondi: due clic a un secondo di distanza scelgono una parola nella riga di prova, mentre con il tempo iniziale non lo farebbero;
 - `mario` sceglie che il doppio clic sul titolo riduca la finestra a icona, e lo prova su quella delle Impostazioni;
+- `mario` assegna le Applicazioni alla pressione prolungata e apre il launcher tenendo premuto il dock;
 - `anna` non trova le scelte di `mario`: per lei lo stesso gesto non fa nulla, finché non gli assegna le notifiche;
 - con Ctrl+Alt+Esc il gesto di `anna` torna senza effetto;
 - dopo lo spegnimento, sul disco ci sono le scelte di ciascuno.
@@ -89,6 +92,6 @@ In QEMU, scenario `gesti`, con uno schermo tattile virtuale:
 
 ## Limiti attuali
 
-- Dei clic si riassegnano quelli sul titolo delle finestre ([decisione 0175](../decisions/0175-clic-sul-titolo.md)): quelli dentro un'applicazione appartengono a lei. La pressione prolungata non si può riassegnare.
+- Dei clic si riassegnano quelli sul titolo delle finestre ([decisione 0175](../decisions/0175-clic-sul-titolo.md)): quelli dentro un'applicazione appartengono a lei. La pressione prolungata si assegna solo per dock e barra ([decisione 0179](../decisions/0179-pressione-prolungata.md)).
 - Una scorciatoia si sceglie da un campo, non premendola: quelle del sistema non arrivano alle applicazioni.
 - L'area di prova riguarda solo il doppio clic. Il nome di un profilo salvato si cambia solo con RustyFiles.

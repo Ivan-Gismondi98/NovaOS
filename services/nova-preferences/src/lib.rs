@@ -26,7 +26,7 @@ use nova_theme::{
 };
 
 pub use applications::{Applications, Component, Hidden, MAX_FAVORITES, MAX_RECENT};
-pub use gestures::{Gestures, ProfileError};
+pub use gestures::{Gestures, PRESS_TIMES, ProfileError};
 pub use notifications::{MAX_MUTED, Notifications};
 pub use text::{Error, MAX_TEXT};
 pub use zone::TimeZone;

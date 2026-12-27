@@ -442,6 +442,21 @@ fn gesture_choices_fit_in_a_message() {
 }
 
 #[test]
+fn a_long_press_can_be_changed_or_turned_off() {
+    let initial = Gestures::default();
+    assert_eq!(initial.press(), Some((Operation::EditMode, 3000)));
+    assert!(!initial.to_string().contains("pressione ="));
+    let text = "pressione = launcher\ntempo-pressione = 1500\ndurate = 200%";
+    let changed = initial.changed(text).unwrap();
+    assert_eq!(changed.press(), Some((Operation::Launcher, 3000)));
+    assert_eq!(Gestures::parse(&changed.to_string()), Ok(changed.clone()));
+    let off = changed.changed("pressione = nessuna").unwrap();
+    assert_eq!(off.press(), None);
+    let again = changed.changed("profilo = standard").unwrap();
+    assert_eq!(again.press_operation(), Operation::EditMode);
+}
+
+#[test]
 fn a_profile_leaves_personal_choices_alone() {
     let own = Gestures::default()
         .changed("durate = 200%\nsolo-gesti-semplici = attivo")
@@ -483,6 +498,9 @@ fn unusable_gesture_choices_are_refused() {
     for (text, error) in [
         ("profilo = altro", Error::Value),
         ("doppio-clic = 20", Error::Value),
+        ("pressione = chiudi-finestra", Error::Value),
+        ("tempo-pressione = 400", Error::Value),
+        ("tempo-pressione = 10001", Error::Value),
         ("durate = 90%", Error::Value),
         ("durate = 100", Error::Value),
         // Un gesto non può eliminare per sempre, e i clic non si riassegnano da qui.

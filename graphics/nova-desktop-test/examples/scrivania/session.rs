@@ -873,9 +873,7 @@ impl Session {
                 }
                 Command::SaveDock(changes) => self.services.change(&changes)?,
                 Command::ReadHold => {
-                    let wait = self.services.gestures().hold(Operation::EditMode);
-                    let wait = wait.map(|time| Duration::from_millis(time.into()));
-                    self.state.hold_read(wait);
+                    self.state.hold_read(self.services.gestures().press());
                 }
                 Command::ReadControls => self.state.controls_read(Some(self.computer.controls)),
                 Command::SetVolume(volume) => {

@@ -518,9 +518,8 @@ impl Desktop<'_> {
             }
             Command::SaveDock(changes) => self.save_dock(&changes)?,
             Command::ReadHold => {
-                let wait = self.gestures().hold(Operation::EditMode);
-                let wait = wait.map(|time| Duration::from_millis(time.into()));
-                self.state.hold_read(wait);
+                let press = self.gestures().press();
+                self.state.hold_read(press);
             }
             Command::Lock => self.display.send(&Request::Lock, None)?,
             Command::End(_) => {}

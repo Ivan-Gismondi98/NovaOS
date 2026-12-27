@@ -120,7 +120,7 @@ pub enum Command {
     ShowDock(Option<DockLook>),
     /// Conserva la modifica delle preferenze contenuta nel testo. Fino al nuovo aspetto resta l'ultimo dock mostrato.
     SaveDock(String),
-    /// Chiede quanto dura la pressione che apre Edit Mode. Risponde [`State::hold_read`].
+    /// Chiede che cosa fa una pressione prolungata, e quanto deve durare. Risponde [`State::hold_read`].
     ReadHold,
     /// Blocca lo schermo fino alla password dell'utente.
     Lock,
@@ -575,7 +575,7 @@ impl State {
         }
     }
 
-    fn toggle(&mut self, menu: Menu) {
+    pub(crate) fn toggle(&mut self, menu: Menu) {
         if self.menu.as_ref() == Some(&menu) {
             self.close_menu();
         } else {
@@ -763,7 +763,7 @@ impl State {
         installed.position(|installed| installed.name == SETTINGS)
     }
 
-    fn open_settings(&mut self) {
+    pub(crate) fn open_settings(&mut self) {
         if let Some(index) = self.settings() {
             self.use_application(index);
         }

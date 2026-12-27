@@ -1147,9 +1147,9 @@ pub(crate) fn check_shots(directory: &Path) -> Result<(), Error> {
 /// I gesti scelti da ognuno sono sul disco: tornare al profilo Standard con la tastiera non li cancella.
 pub(crate) fn check_gestures(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
-    let title = "titolo = doppio-clic:sinistro riduci-finestra\n";
-    for (user, scroll, double_click, movement, operation, title) in [
-        (1000, "attivo", 1450, 275, "launcher", title),
+    let others = "titolo = doppio-clic:sinistro riduci-finestra\npressione = launcher\n";
+    for (user, scroll, double_click, movement, operation, others) in [
+        (1000, "attivo", 1450, 275, "launcher", others),
         (1001, "spento", 500, 100, "notifiche", ""),
     ] {
         let expected = format!(
@@ -1161,7 +1161,7 @@ pub(crate) fn check_gestures(directory: &Path) -> Result<(), Error> {
              movimento = {movement}%\n\
              solo-gesti-semplici = spento\n\
              gesto = swipe:3:su {operation}\n\
-             {title}"
+             {others}"
         );
         let path = format!("/preferenze/{user}-gesti.txt");
         expect_file(&volume, &path, expected.as_bytes())?;
