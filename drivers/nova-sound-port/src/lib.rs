@@ -9,8 +9,8 @@ use nova_rt::ipc::{Channel, Event, Handle, Message, Received};
 use nova_rt::memory::{Mapping, SharedMemory};
 use nova_rt::{CallError, MAX_HANDLES, Rights};
 use nova_sound::{
-    Broken, CLOSE, Consumer, DESCRIBE, Description, Direction, Memory, OPEN, PERIOD_LENGTH,
-    PORT_LENGTH, PROTOCOL, Period, Producer, decode, encode, reply,
+    Broken, CLOSE, Consumer, DESCRIBE, Description, Direction, IDENTIFY, Memory, Name, OPEN,
+    PERIOD_LENGTH, PORT_LENGTH, PROTOCOL, Period, Producer, decode, encode, reply,
 };
 
 /// Un driver bloccato viene sostituito prima, e il canale si chiude.
@@ -280,6 +280,17 @@ impl Card {
         Description::decode(&answer[..received.length])
             .filter(|_| received.kind == reply::DESCRIPTION)
             .ok_or(CardError::Refused)
+    }
+
+    /// Nome scelto dal produttore. Vuoto se la scheda non ne ha uno.
+    pub fn name(&self) -> Result<Name, CardError> {
+        let mut answer = [0; Name::MAX];
+        let received = self.ask(IDENTIFY, &[], &mut answer)?;
+        Ok(if received.kind == reply::NAME {
+            Name::decode(&answer[..received.length])
+        } else {
+            Name::EMPTY
+        })
     }
 
     /// Apre la porta per riprodurre. Quella precedente non funziona più.

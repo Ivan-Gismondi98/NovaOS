@@ -3,7 +3,9 @@
 //! Dopo ogni messaggio tools/nova-dev, `usb.rs`, collega o toglie un dispositivo e poi preme un tasto. Alla fine controlla
 //! che cosa ha suonato ciascuno: i due file vanno cambiati insieme.
 
-use nova_audio_client::{Audio, Error, Playback, Refusal};
+use nova_audio_client::{
+    AUTOMATIC, Access, Audio, Device as Output, Direction, Error, Playback, Refusal, Use,
+};
 use nova_input_client::Input;
 use nova_rt::CallError;
 use nova_rt::device::Device;
@@ -148,6 +150,7 @@ fn use_service(audio: &Audio, reader: &mut Reader) {
     let _ = nova_rt::log("Cuffie USB da collegare");
     fill_until(&mut port, || reader.has_received(key(A, true)));
     play_piece(&mut port, 4);
+    choose_output(audio, &mut port);
     let _ = nova_rt::log("Suono passato alle cuffie USB");
     fill_until(&mut port, || reader.has_received(key(B, true)));
     play_piece(&mut port, 5);
@@ -156,6 +159,55 @@ fn use_service(audio: &Audio, reader: &mut Reader) {
     // La scheda conserva ancora un po' di suono.
     ok(nova_rt::sleep(SHORT));
     let _ = nova_rt::log("Suono tornato al computer");
+}
+
+/// Con le cuffie collegate si sceglie la scheda del computer, poi si torna alla scelta automatica.
+fn choose_output(audio: &Audio, port: &mut Playback) {
+    let list = || {
+        let mut devices = audio.devices().map(heard);
+        let list = [devices.next(), devices.next()].map(|device| match device {
+            Some(device) => device,
+            None => panic!("dispositivo audio assente"),
+        });
+        assert!(devices.next().is_none(), "dispositivi audio in più");
+        list
+    };
+    let uses = |[first, second]: [Output; 2]| [first.playback, second.playback];
+    let devices = list();
+    let [headphones, computer] = devices;
+    assert!(uses(devices) == [Use::Automatic, Use::Available]);
+    assert!(headphones.capture == Use::Absent);
+    assert!(headphones.is_removable && !computer.is_removable);
+    assert!(headphones.name.as_str() == "QEMU USB Audio", "nome errato");
+    assert!(computer.name.as_str().is_empty(), "nome inatteso");
+
+    let not_found = Err(Error::Refused(Refusal::NotFound));
+    let playback = Direction::Playback;
+    assert!(audio.choose(playback, u32::MAX) == not_found);
+    assert!(audio.choose(Direction::Capture, headphones.number) == not_found);
+    let limited = Access {
+        can_control: false,
+        ..Access::ALL
+    };
+    let (other, _) = heard(audio.share(limited));
+    let denied = Error::Refused(Refusal::Denied);
+    assert!(other.choose(playback, computer.number) == Err(denied));
+    assert!(other.devices().next() == Some(Err(denied)));
+
+    for (device, piece, expected) in [
+        (computer.number, 8, [Use::Available, Use::Chosen]),
+        (AUTOMATIC, 4, [Use::Automatic, Use::Available]),
+    ] {
+        // Il dispositivo che si lascia conserva ancora un po' di suono.
+        ok(nova_rt::sleep(SHORT));
+        heard(audio.choose(playback, device));
+        assert!(uses(list()) == expected, "scelta ignorata");
+        play_piece(port, piece);
+    }
+    // Una scelta finisce quando il dispositivo viene tolto.
+    heard(audio.choose(playback, headphones.number));
+    assert!(uses(list()) == [Use::Chosen, Use::Available]);
+    let _ = nova_rt::log("Dispositivo audio scelto");
 }
 
 fn heard<T>(result: Result<T, Error>) -> T {

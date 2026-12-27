@@ -8,7 +8,7 @@
 use nova_driver::{Error, MAX_MESSAGE, Reply, Request};
 use nova_rt::CallError;
 use nova_rt::ipc::Handle;
-use nova_sound::{Broken, CLOSE, DESCRIBE, Description, Direction, OPEN, reply};
+use nova_sound::{Broken, CLOSE, DESCRIBE, Description, Direction, IDENTIFY, Name, OPEN, reply};
 use nova_sound_port::{Handles, Receiver, Sender};
 
 /// L'errore interno è del client, che perde la porta. Quello esterno è della scheda, e termina il driver.
@@ -18,6 +18,11 @@ pub type Moved = Result<Result<(), Broken>, Error>;
 pub trait Card {
     /// Vero se la scheda ha un'uscita o un ingresso adatto.
     fn has(&self, direction: Direction) -> bool;
+
+    /// Nome scelto dal produttore, se la scheda lo comunica.
+    fn name(&self) -> Name {
+        Name::EMPTY
+    }
 
     /// Prepara una direzione. Falso se la scheda rifiuta.
     fn open(&mut self, direction: Direction) -> Result<bool, Error>;
@@ -98,6 +103,15 @@ impl Server {
                 Ok(Reply {
                     length: Description::LENGTH,
                     ..Reply::new(reply::DESCRIPTION)
+                })
+            }
+            (IDENTIFY, _) if request.length == 0 => {
+                let name = card.name();
+                let name = name.as_str().as_bytes();
+                buffer[..name.len()].copy_from_slice(name);
+                Ok(Reply {
+                    length: name.len(),
+                    ..Reply::new(reply::NAME)
                 })
             }
             (OPEN, Some(direction)) => self.open(card, request.client, direction),

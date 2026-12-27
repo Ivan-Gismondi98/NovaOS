@@ -55,7 +55,7 @@ Il sistema apre le chiavette da solo, in sola lettura: vedi [Dischi esterni](../
 
 Sono supportati i dispositivi della classe audio 1.0 che accettano 48000 campioni al secondo, con uno o più canali e campioni da 16, 24 o 32 bit. Si ottengono come i dischi, con il protocollo `nova_sound::removable`, e poi si usano come ogni altra [scheda audio](schede-audio.md). Li riceve solo il [servizio audio](../audio/servizio-audio.md), che li usa appena vengono collegati.
 
-1. Il driver cerca nella descrizione un'uscita e un ingresso adatti, toglie il muto e porta il volume al livello neutro.
+1. Il driver legge il nome del dispositivo, cerca nella descrizione un'uscita e un ingresso adatti, toglie il muto e porta il volume al livello neutro.
 2. Il suono si accende solo quando qualcuno lo usa: fino ad allora il dispositivo non occupa il collegamento e il microfono non ascolta.
 3. Il controller ha sempre pronti da 10 a 25 millisecondi di suono. Se un programma è in ritardo riceve silenzio.
 4. Un dispositivo con un orologio proprio comunica quanti campioni consuma, e il driver si adegua.

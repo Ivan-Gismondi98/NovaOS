@@ -25,6 +25,9 @@ impl Request {
     /// La richiesta riguarda una porta di un concentratore.
     pub(crate) const OTHER: u8 = 3;
 
+    /// Byte del testo più lungo.
+    pub const TEXT_LENGTH: u16 = 255;
+
     /// Legge i primi `length` byte di una descrizione. Il dispositivo può inviarne meno.
     #[must_use]
     pub fn read_descriptor(descriptor: u8, length: u16) -> Self {
@@ -44,6 +47,23 @@ impl Request {
             kind: Self::READ | Recipient::Interface as u8,
             index: interface.into(),
             ..Self::read_descriptor(descriptor::REPORT, length)
+        }
+    }
+
+    /// Legge le lingue dei testi, da passare a [`crate::first_language`].
+    #[must_use]
+    pub fn read_languages() -> Self {
+        Self::read_text(0, 0)
+    }
+
+    /// Legge un testo, da passare a [`crate::read_text`].
+    #[must_use]
+    pub fn read_text(number: u8, language: u16) -> Self {
+        let request = Self::read_descriptor(descriptor::STRING, Self::TEXT_LENGTH);
+        Self {
+            value: request.value | u16::from(number),
+            index: language,
+            ..request
         }
     }
 

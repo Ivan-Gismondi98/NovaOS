@@ -17,6 +17,8 @@ pub use request::{Recipient, Request};
 pub mod descriptor {
     pub const DEVICE: u8 = 1;
     pub const CONFIGURATION: u8 = 2;
+    /// Testo, oppure elenco delle lingue disponibili.
+    pub const STRING: u8 = 3;
     pub const INTERFACE: u8 = 4;
     pub const ENDPOINT: u8 = 5;
     pub(crate) const HID: u8 = 0x21;
@@ -42,6 +44,8 @@ pub struct Device {
     pub class: u8,
     pub vendor: u16,
     pub product: u16,
+    /// Numero del testo con il nome. Zero se non c'è.
+    pub name: u8,
 }
 
 impl Device {
@@ -60,8 +64,33 @@ impl Device {
             class: data[4],
             vendor: u16::from_le_bytes([data[8], data[9]]),
             product: u16::from_le_bytes([data[10], data[11]]),
+            name: data[15],
         })
     }
+}
+
+/// Prima lingua dell'elenco letto con [`Request::read_languages`].
+#[must_use]
+pub fn first_language(data: &[u8]) -> Option<u16> {
+    let (language, _) = text(data)?.split_first_chunk()?;
+    Some(u16::from_le_bytes(*language))
+}
+
+/// Caratteri letti con [`Request::read_text`]. Quelli errati sono sostituiti.
+pub fn read_text(data: &[u8]) -> impl Iterator<Item = char> {
+    let (units, _) = text(data).unwrap_or_default().as_chunks();
+    let units = units.iter().map(|unit| u16::from_le_bytes(*unit));
+    let characters = char::decode_utf16(units);
+    characters.map(|character| character.unwrap_or(char::REPLACEMENT_CHARACTER))
+}
+
+/// Contenuto di una descrizione di tipo [`descriptor::STRING`].
+fn text(data: &[u8]) -> Option<&[u8]> {
+    let length = usize::from(*data.first()?);
+    let [_, kind, text @ ..] = data.get(..length)? else {
+        return None;
+    };
+    (*kind == descriptor::STRING).then_some(text)
 }
 
 /// Byte che il dispositivo accetta in un pacchetto di controllo, dall'inizio della sua descrizione.

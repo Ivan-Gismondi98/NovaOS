@@ -26,6 +26,8 @@ I motivi sono nella decisione [0047](../decisions/0047-permessi-audio.md).
 | `share` | Crea un canale per un altro programma, con i suoi permessi, e restituisce il numero con cui controllarlo |
 | `set_volume`, `set_access`, `set_position`, `status` | Controllano un programma creato da chi chiama oppure, con `WHOLE`, l'audio di tutto il computer (`set_access` e `set_position` non accettano `WHOLE`) |
 | `set_tone` | Regola bassi e acuti di tutto il computer |
+| `devices` | Elenca i dispositivi, con il nome e che cosa fanno in questo momento |
+| `choose` | Sceglie il dispositivo per riprodurre o per registrare |
 
 Il suono ha il formato della scheda: 48000 campioni al secondo, due canali, 16 bit, in periodi da 5 millisecondi.
 
@@ -36,6 +38,8 @@ Il suono ha il formato della scheda: 48000 campioni al secondo, due canali, 16 b
 **Registrare.** Tutti i programmi che registrano ricevono lo stesso suono. Chi non legge in tempo perde periodi interi.
 
 **Fine della porta.** Quando il permesso viene tolto o il servizio si interrompe, le funzioni restituiscono `Closed`.
+
+**Scelta del dispositivo.** Di norma decide il servizio, come descritto sotto. Chi controlla l'audio del computer può sceglierne uno, separatamente per l'uscita e per il microfono; il suono cambia dispositivo senza che i programmi debbano fare nulla, ma può perdere i 20 millisecondi già affidati a quello precedente. La scelta vale finché il dispositivo è collegato, poi torna quella automatica. Il nome viene dal dispositivo USB, quindi può essere sbagliato o mancare; le schede del computer non ne hanno. I motivi sono nella decisione [0187](../decisions/0187-scelta-del-dispositivo-audio.md).
 
 **Schede.** Cuffie, casse e microfoni [USB](../drivers/usb.md#cuffie-casse-e-microfoni) si usano appena collegati, e quando si tolgono il suono torna alla scheda precedente: la scelta è nella decisione [0184](../decisions/0184-cuffie-e-casse-usb.md). Tra le schede del computer si usa la prima adatta. Se una si ferma si passa a un'altra, senza che i programmi debbano fare nulla. Se non ne resta nessuna, chi riproduce continua in silenzio, con gli stessi tempi, e chi registra attende; intanto il servizio chiede la scheda che manca. Il motivo è nella decisione [0048](../decisions/0048-cambio-di-scheda-audio.md).
 
@@ -79,13 +83,14 @@ In QEMU, scenario `audio`, confrontando campione per campione il suono uscito:
 
 Per tutta la prova otto thread di altri programmi tengono occupati i due processori. Il registro riporta le interruzioni in due secondi di suono, senza un limite: dipendono dal computer che esegue la prova. Il file scritto da QEMU contiene solo ciò che è stato suonato, quindi dimostra contenuto e ordine, non l'assenza di pause.
 
-Lo scenario `audio-usb` collega e toglie un paio di cuffie USB mentre un programma suona sempre con la stessa porta.
+Lo scenario `audio-usb` collega e toglie un paio di cuffie USB mentre un programma suona sempre con la stessa porta. Con le cuffie collegate si sceglie la scheda del computer, poi di nuovo la scelta automatica, e ogni brano deve uscire solo dal dispositivo giusto. Un programma che non controlla l'audio non può vedere i dispositivi né sceglierli.
 
 Lo scenario `permessi` avvia un'applicazione nel sistema completo: riproduce sempre, registra soltanto con il permesso e non controlla l'audio degli altri.
 
 ## Limiti attuali
 
-- Una scheda alla volta, senza poterla scegliere; un solo formato e nessuna conversione.
+- Un solo dispositivo alla volta per direzione, uguale per tutti i programmi; un solo formato e nessuna conversione.
+- La scelta del dispositivo non ha ancora un'interfaccia, e non si conserva quando lo si toglie o il servizio riparte.
 - La posizione distingue solo sinistra e destra, non davanti, dietro, in alto e in basso.
 - Tra i dispositivi collegati a computer acceso si riconoscono solo quelli USB. Nel sistema completo il ritorno di una scheda non è ancora provato: le prove usano gli stessi programmi, ma non il programma iniziale.
 - Dopo il riavvio del servizio la sessione e le applicazioni già avviate restano senza audio.

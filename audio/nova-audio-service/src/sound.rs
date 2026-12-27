@@ -3,7 +3,8 @@ use core::time::Duration;
 
 use nova_audio_core::{Fade, Gain, Master, Mix, Placement, Programs};
 use nova_audio_protocol::{
-    Access, MAX_LENGTH, Refusal, Request as Question, Status, Tone, Volume, WHOLE, reply,
+    Access, MAX_ANSWER, MAX_LENGTH, Refusal, Request as Question, Status, Tone, Volume, WHOLE,
+    reply,
 };
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle};
@@ -330,14 +331,10 @@ impl Sound {
             }
             Some(Question::SetVolume(target, volume)) => self.set_volume(client, target, volume),
             Some(Question::SetAccess(target, access)) => self.set_access(client, target, access),
-            Some(Question::SetTone(tone)) => {
-                if self.programs.access(client).can_control {
-                    self.tone = tone;
-                    Ok(Reply::new(reply::DONE))
-                } else {
-                    Err(Refusal::Denied)
-                }
-            }
+            Some(Question::SetTone(tone)) => self.check_whole(client).map(|()| {
+                self.tone = tone;
+                Reply::new(reply::DONE)
+            }),
             Some(Question::SetPosition(target, position)) => {
                 self.check_control(client, target).map(|()| {
                     self.programs.set_position(target, position);
@@ -350,6 +347,28 @@ impl Sound {
                     length: Status::LENGTH,
                     ..Reply::new(reply::STATUS)
                 }
+            }),
+            Some(Question::Device(position)) => self
+                .check_whole(client)
+                .and_then(|()| {
+                    let device = self.cards.describe(position.into());
+                    device.ok_or(Refusal::NotFound)
+                })
+                .map(|device| {
+                    let mut data = [0; MAX_ANSWER];
+                    let length = device.encode(&mut data);
+                    buffer[..length].copy_from_slice(&data[..length]);
+                    Reply {
+                        length,
+                        ..Reply::new(reply::DEVICE)
+                    }
+                }),
+            Some(Question::Choose(direction, device)) => self.check_whole(client).and_then(|()| {
+                if !self.cards.choose(direction, device) {
+                    return Err(Refusal::NotFound);
+                }
+                self.wake_up();
+                Ok(Reply::new(reply::DONE))
             }),
             None => Err(Refusal::Request),
         };
@@ -423,9 +442,7 @@ impl Sound {
         volume: Volume,
     ) -> Result<Reply<u32>, Refusal> {
         if target == WHOLE {
-            if !self.programs.access(client).can_control {
-                return Err(Refusal::Denied);
-            }
+            self.check_whole(client)?;
             self.volume = volume;
         } else {
             self.check_control(client, target)?;
@@ -450,6 +467,12 @@ impl Sound {
         Ok(Reply::new(reply::DONE))
     }
 
+    /// Chi chiama deve poter controllare l'audio di tutto il computer.
+    fn check_whole(&self, client: u32) -> Result<(), Refusal> {
+        let access = self.programs.access(client);
+        access.can_control.then_some(()).ok_or(Refusal::Denied)
+    }
+
     fn check_control(&self, client: u32, target: u32) -> Result<(), Refusal> {
         if self.programs.controls(client, target) {
             Ok(())
@@ -461,9 +484,7 @@ impl Sound {
     fn status(&mut self, client: u32, target: u32) -> Result<Status, Refusal> {
         let (access, volume) = if target == WHOLE {
             // Che cosa fanno gli altri lo sa solo chi controlla l'audio del computer.
-            if !self.programs.access(client).can_control {
-                return Err(Refusal::Denied);
-            }
+            self.check_whole(client)?;
             let access = Access {
                 can_play: self.cards.can(Direction::Playback),
                 can_record: self.cards.can(Direction::Capture),

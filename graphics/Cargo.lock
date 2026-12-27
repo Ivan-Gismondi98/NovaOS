@@ -638,6 +638,9 @@ dependencies = [
 [[package]]
 name = "nova-audio-protocol"
 version = "0.0.0"
+dependencies = [
+ "nova-sound",
+]
 
 [[package]]
 name = "nova-audit-log"

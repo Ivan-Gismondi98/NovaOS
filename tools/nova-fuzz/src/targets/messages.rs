@@ -176,6 +176,8 @@ fn read_description(data: &[u8]) {
     let _ = input::Description::decode(data);
     let _ = screen::Description::decode(data);
     let _ = sound::Description::decode(data);
+    let _ = sound::Name::decode(data);
+    let _ = audio::Device::decode(data);
     let _ = audio::Status::decode(data);
     let _ = net::Status::decode(data);
     let _ = net::decode_address(data);

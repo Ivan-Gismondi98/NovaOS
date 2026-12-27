@@ -10,12 +10,16 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use nova_sound::{Direction, Name};
+
 /// Nome del servizio.
 pub const SERVICE: &str = "audio";
 /// I 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x4155_0001;
-/// Byte di una richiesta o di una risposta, al massimo.
+/// Byte di una richiesta, al massimo.
 pub const MAX_LENGTH: usize = 8;
+/// Byte di una risposta, al massimo.
+pub const MAX_ANSWER: usize = Device::LENGTH + Name::MAX;
 
 /// Tipi delle risposte.
 pub mod reply {
@@ -30,6 +34,8 @@ pub mod reply {
     pub const DONE: u32 = 4;
     /// Dati: [`super::Refusal`], su un byte.
     pub const REFUSED: u32 = 5;
+    /// Dati: [`super::Device`].
+    pub const DEVICE: u32 = 6;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,7 +48,7 @@ pub enum Refusal {
     Full = 3,
     /// Il computer non ha un'uscita o un ingresso adatto.
     NoDevice = 4,
-    /// Il programma indicato non esiste o non è stato creato da chi lo indica.
+    /// Il programma indicato non esiste o non è stato creato da chi lo indica, oppure il dispositivo non c'è.
     NotFound = 5,
 }
 
@@ -193,6 +199,8 @@ impl Position {
 
 /// Indica tutto il computer, al posto del numero di un programma.
 pub const WHOLE: u32 = 0;
+/// Lascia scegliere il dispositivo al servizio, al posto del suo numero.
+pub const AUTOMATIC: u32 = 0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
@@ -217,6 +225,12 @@ pub enum Request {
     /// Chiede lo stato di un programma creato da chi lo chiede, oppure di [`WHOLE`]. Risposta:
     /// [`reply::STATUS`].
     Status(u32),
+    /// Chiede il dispositivo in questa posizione, dalla zero. Serve [`Access::can_control`]. Risposta:
+    /// [`reply::DEVICE`], oppure [`Refusal::NotFound`] dopo l'ultimo.
+    Device(u8),
+    /// Sceglie il dispositivo con cui riprodurre o registrare, finché non viene tolto, oppure [`AUTOMATIC`].
+    /// Serve [`Access::can_control`]. Risposta: [`reply::DONE`].
+    Choose(Direction, u32),
 }
 
 impl Request {
@@ -245,6 +259,11 @@ impl Request {
                 (7, 2)
             }
             Self::SetPosition(target, position) => (8, with_target(target, &[position.0 as u8])),
+            Self::Device(position) => {
+                data[0] = position;
+                (9, 1)
+            }
+            Self::Choose(direction, device) => (10, with_target(device, &direction.encode())),
         }
     }
 
@@ -253,6 +272,7 @@ impl Request {
         match (kind, data) {
             (1, []) => return Some(Self::Play),
             (2, []) => return Some(Self::Record),
+            (9, &[position]) => return Some(Self::Device(position)),
             (3, &[flags]) => return Access::decode(flags).map(Self::Share),
             (7, &[bass, treble]) => {
                 return Tone::new(bass as i8, treble as i8).map(Self::SetTone);
@@ -270,8 +290,79 @@ impl Request {
             (8, &[value]) => {
                 Position::new(value as i8).map(|position| Self::SetPosition(target, position))
             }
+            (10, direction) => {
+                Direction::decode(direction).map(|direction| Self::Choose(direction, target))
+            }
             _ => None,
         }
+    }
+}
+
+/// Dispositivo che riproduce o registra.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Device {
+    /// Mai zero. Se lo si toglie e ricollega, cambia.
+    pub number: u32,
+    pub playback: Use,
+    pub capture: Use,
+    /// È collegato da fuori, per esempio tramite USB.
+    pub is_removable: bool,
+    /// Scelto dal produttore. Di solito vuoto per una scheda del computer.
+    pub name: Name,
+}
+
+/// Uso di un dispositivo in una direzione.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Use {
+    /// Il dispositivo non ha questa direzione.
+    #[default]
+    Absent,
+    /// È in uso un altro.
+    Available,
+    /// È in uso, scelto dal servizio.
+    Automatic,
+    /// È in uso perché qualcuno lo ha scelto.
+    Chosen,
+}
+
+impl Use {
+    fn decode(code: u8) -> Option<Self> {
+        let all = [Self::Absent, Self::Available, Self::Automatic, Self::Chosen];
+        all.into_iter().find(|used| *used as u8 == code)
+    }
+}
+
+impl Device {
+    /// Byte prima del nome.
+    const LENGTH: usize = 7;
+
+    /// Restituisce la lunghezza dei dati, scritti all'inizio di `data`.
+    pub fn encode(&self, data: &mut [u8; MAX_ANSWER]) -> usize {
+        let name = self.name.as_str().as_bytes();
+        let end = Self::LENGTH + name.len();
+        data[..4].copy_from_slice(&self.number.to_le_bytes());
+        data[4..Self::LENGTH].copy_from_slice(&[
+            self.playback as u8,
+            self.capture as u8,
+            self.is_removable.into(),
+        ]);
+        data[Self::LENGTH..end].copy_from_slice(name);
+        end
+    }
+
+    #[must_use]
+    pub fn decode(data: &[u8]) -> Option<Self> {
+        let (number, rest) = data.split_first_chunk()?;
+        let &[playback, capture, removable @ 0..=1, ref name @ ..] = rest else {
+            return None;
+        };
+        Some(Self {
+            number: u32::from_le_bytes(*number),
+            playback: Use::decode(playback)?,
+            capture: Use::decode(capture)?,
+            is_removable: removable == 1,
+            name: Name::decode(name),
+        })
     }
 }
 
@@ -356,6 +447,9 @@ mod tests {
             Request::Status(3),
             Request::SetTone(Tone::new(-12, 12).unwrap()),
             Request::SetPosition(4, Position::new(-100).unwrap()),
+            Request::Device(3),
+            Request::Choose(Direction::Capture, 9),
+            Request::Choose(Direction::Playback, AUTOMATIC),
         ] {
             let mut data = [0; MAX_LENGTH];
             let (kind, length) = request.encode(&mut data);
@@ -380,6 +474,8 @@ mod tests {
             (8, &[1, 0, 0, 0, 101]),
             (8, &[1, 0, 0, 0, 128]),
             (9, &[]),
+            (10, &[1, 0, 0, 0, 2]),
+            (11, &[]),
         ] {
             assert_eq!(Request::decode(kind, data), None);
         }
@@ -410,6 +506,25 @@ mod tests {
         assert_eq!(Refusal::decode(&[2]), Some(Refusal::Denied));
         assert_eq!(Refusal::decode(&[0]), None);
         assert_eq!(Refusal::decode(&[6]), None);
+    }
+
+    #[test]
+    fn devices_survive_the_round_trip() {
+        for name in ["", "Cuffie"] {
+            let device = Device {
+                number: 5,
+                playback: Use::Chosen,
+                capture: Use::Available,
+                is_removable: true,
+                name: Name::new(name.chars()),
+            };
+            let mut data = [0; MAX_ANSWER];
+            let length = device.encode(&mut data);
+            assert_eq!(Device::decode(&data[..length]), Some(device));
+        }
+        for data in [&[0; 6][..], &[1, 0, 0, 0, 4, 0, 0], &[1, 0, 0, 0, 0, 0, 2]] {
+            assert_eq!(Device::decode(data), None);
+        }
     }
 
     #[test]
