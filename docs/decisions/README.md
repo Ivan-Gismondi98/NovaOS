@@ -45,6 +45,9 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Memoria del kernel | Mappe di bit, tabelle di pagina proprie, nessuna pagina scrivibile ed eseguibile, heap con `linked_list_allocator`. Approvata per delega, da rivedere | [0005](0005-memoria.md) |
 | Interrupt e tempo | APIC locale, orologio dal contatore ACPI, timer su richiesta, lavoro rinviato. Approvata per delega, da rivedere | [0006](0006-interrupt-e-tempo.md) |
 | Processori | Avvio con codice proprio, fino a 64, coordinati da messaggi. Approvata per delega, da rivedere | [0007](0007-piu-processori.md) |
+| Schede di rete fisiche | Prima Intel 82574L e 82576, che QEMU simula, con lo stesso driver di quella virtuale. Approvata per delega, da rivedere | [0181](0181-schede-di-rete-intel.md) |
+| Schede audio fisiche | Intel HDA, con lo stesso driver di quella virtuale e percorsi cercati in ogni codec. Approvata per delega, da rivedere | [0183](0183-schede-audio-hda.md) |
+| Topologia | Prima un core libero, poi il tipo adatto alla classe, poi vicino ai dati del thread. Approvata per delega, da rivedere | [0180](0180-topologia-dei-processori.md) |
 | Thread e scheduler iniziale | Precedenza limitata per Critical e Realtime, tempo proporzionale per le altre classi, elenco unico. Approvata per delega, da rivedere | [0008](0008-thread-e-scheduler.md) |
 | Processi | Memoria separata, programmi ELF rilocabili, chiamate provvisorie. Approvata per delega, da rivedere | [0009](0009-processi-e-chiamate.md) |
 | Handle e messaggi | Diritti revocabili, canali con code limitate, mittente garantito dal kernel. Approvata per delega, da rivedere | [0010](0010-handle-e-messaggi.md) |
@@ -72,6 +75,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Installazione su un disco | Stessa immagine firmata degli aggiornamenti; lo stato delle versioni si scrive per ultimo, così un'installazione interrotta non si avvia. Approvata per delega, da rivedere | [0079](0079-installazione-su-disco.md) |
 | Volume del sistema | In sola lettura, garantita dal driver del disco: resta identico all'immagine firmata. Approvata per delega, da rivedere | [0080](0080-volume-del-sistema-in-sola-lettura.md) |
 | Riparazione | Reinstallazione da un'immagine firmata, conservando i dati, oppure ritorno alla versione precedente. Approvata per delega, da rivedere | [0081](0081-riparazione.md) |
+| Riparazione dei dati | Controllo completo di ext4 in Rust; si corregge solo ciò che non elimina nulla, altrimenti non si scrive. Approvata per delega, da rivedere | [0169](0169-controllo-ext4.md) |
 | Supporto di installazione | Un solo supporto per installare e riparare, con un ambiente minimo e il supporto in sola lettura. Approvata per delega, da rivedere | [0082](0082-supporto-di-installazione.md) |
 | Spegnimento | Registri e valori delle tabelle ACPI, senza eseguire codice del firmware. Approvata per delega, da rivedere | [0083](0083-spegnimento.md) |
 | Diagnostica | Resoconto di testo a ogni avvio, solo locale e senza dati personali. Approvata per delega, da rivedere | [0085](0085-diagnostica-locale.md) |
@@ -133,7 +137,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Tema | Fonte |
 |---|---|
 | Bootloader definitivo (NOVA Boot Manager) e Secure Boot | Cap. 10; DO, cap. 8 |
-| Scheduler definitivo: topologia, core di tipo diverso, profili ed energia | Cap. 7; DO, cap. 8 |
+| Scheduler definitivo: profili ed energia; l'uso della topologia è provvisorio, nella [0180](0180-topologia-dei-processori.md) | Cap. 7; DO, cap. 8 |
 | ABI, syscall, IPC e revoca delle capability | Cap. 6.7 e 9; DO, cap. 8 |
 | Filesystem definitivo e strategia A/B; per la prima versione vedere la [0018](0018-filesystem.md) | Cap. 12 e 16; DO, cap. 8 |
 | Backend grafici, GPU e hardware di riferimento | Cap. 17; REV9 |
@@ -308,6 +312,9 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0156](0156-domanda-sui-permessi.md) | Domanda sui permessi al primo avvio | Piano approvato, dettagli da rivedere |
 | [0157](0157-scorciatoie-scelte-dall-utente.md) | Scorciatoie scelte dall'utente | Piano approvato, dettagli da rivedere |
 | [0158](0158-fuso-orario.md) | Fuso orario di ogni utente | Presa durante la delega della notte, da rivedere |
+| [0159](0159-rustyterminal.md) | RustyTerminal, finestra dei programmi da riga di comando | Presa durante la delega della notte, da rivedere |
+| [0170](0170-ingrandimento.md) | Ingrandimento di tutto lo schermo scelto dall'utente | Presa durante la delega della notte, da rivedere |
+| [0171](0171-spegnimento-dello-schermo.md) | Spegnimento dello schermo quando nessuno usa il computer | Presa durante la delega della notte, da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |
 | [0162](0162-interruzione-dei-programmi.md) | Interruzione di un programma tradotto che calcola | Approvata per delega, da rivedere |
@@ -317,4 +324,8 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0166](0166-piu-unita-e-aree-riservate.md) | Più unità di isolamento e aree riservate dal firmware | Approvata per delega, da rivedere |
 | [0167](0167-controllo-delle-librerie.md) | Controllo delle librerie esterne | Approvata per delega, da rivedere |
 | [0168](0168-versioni-riproducibili.md) | Versioni riproducibili | Approvata per delega, da rivedere |
+| [0169](0169-controllo-ext4.md) | Controllo e riparazione di ext4 | Approvata per delega, da rivedere |
+| [0181](0181-schede-di-rete-intel.md) | Prime schede di rete fisiche | Approvata per delega, da rivedere |
+| [0183](0183-schede-audio-hda.md) | Schede audio Intel HDA | Approvata per delega, da rivedere |
+| [0180](0180-topologia-dei-processori.md) | Topologia dei processori | Approvata per delega, da rivedere |
 | [0182](0182-caricatore-in-rust.md) | Caricatore di avvio in Rust | Proposta |

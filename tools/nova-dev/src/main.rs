@@ -7,6 +7,7 @@ mod cargo;
 mod check;
 mod cli;
 mod components;
+mod debugger;
 mod dependencies;
 mod desktop;
 mod disk;
@@ -67,6 +68,7 @@ fn main() -> ExitCode {
             .map(|path| println!("Immagine creata: {}", path.display())),
         Command::Run(options) => run(&options),
         Command::Desktop(options) => interactive::run(&options),
+        Command::Debug(options) => debugger::run(options),
         Command::Usb(options) => portable::run(&options),
         Command::Scenarios(options, loader) => scenario::run_all(&options, loader),
         Command::Vm(options) => vm::run(&options),

@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use nova_display_protocol::{Appearance, Button, EventKind, Phase, Point};
+use nova_display_protocol::{Appearance, Button, EventKind, Phase, Point, Pointing};
 use nova_ui::core::{
     ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId,
 };
@@ -437,14 +437,19 @@ impl State {
     }
 
     fn held_moved(&mut self, position: Point) {
+        let allowed = self.pointing.allowed(SLOP);
         let Some(hold) = &mut self.hold else {
             return;
         };
         let origin = *hold.origin.get_or_insert(position);
         let distance = |a: i32, b: i32| (a - b) as f32 / Point::UNIT as f32;
-        if distance(position.x, origin.x).hypot(distance(position.y, origin.y)) > SLOP {
+        if distance(position.x, origin.x).hypot(distance(position.y, origin.y)) > allowed {
             self.hold = None;
         }
+    }
+
+    pub fn set_pointing(&mut self, pointing: Pointing) {
+        self.pointing = pointing;
     }
 
     /// Risposta a [`Command::ReadHold`]: quanto dura la pressione che apre Edit Mode, se l'utente la usa.

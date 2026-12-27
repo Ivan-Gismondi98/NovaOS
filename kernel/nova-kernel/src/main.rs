@@ -74,7 +74,7 @@ fn kernel_main(info: *const RawBootInfo) -> ! {
     let tables = acpi::read_tables(&info);
     power::init(tables.reset, tables.power_off);
     time::init(&tables, info.date());
-    processors::start(&info, &tables);
+    let place = processors::start(&info, &tables);
     memory::separate_programs();
 
     process::init();
@@ -91,7 +91,7 @@ fn kernel_main(info: *const RawBootInfo) -> ! {
         panic!("primo thread non avviato: {error:?}");
     }
     let _ = nova_hal::disable_interrupts();
-    threads::run_processor()
+    threads::run_processor(place)
 }
 
 /// Continua l'avvio in un thread, che a differenza del codice iniziale può attendere.

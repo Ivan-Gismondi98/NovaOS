@@ -96,9 +96,11 @@ impl Page {
             Self::Look => {
                 "tema-chiaro = pure\ntema-scuro = cosmic\naspetto = chiaro\nchiaro-dalle = 07:00\n\
                  scuro-dalle = 19:00\ncolore = tema\ncontrasto = normale\ntesto = 100%\nmovimento = completo\n\
-                 trasparenza = auto\n"
+                 trasparenza = auto\ningrandimento = 100%\n"
             }
-            Self::Desktop => "dock = tema\ndimensione-dock = 100%\nblocco-automatico = 10\n",
+            Self::Desktop => {
+                "dock = tema\ndimensione-dock = 100%\nblocco-automatico = 10\nspegni-schermo = 15\n"
+            }
             Self::Time => "fuso-orario = Europe/Rome\n",
             Self::Gestures
             | Self::Keyboard
@@ -143,6 +145,23 @@ const DARK_THEME: Choice = Choice {
     values: &[("cosmic", "NOVA Cosmic"), ("deep-blue", "NOVA Deep Blue")],
     selected: |preferences| usize::from(preferences.dark_theme.0 == "deep-blue"),
 };
+const ZOOM: Choice = Choice {
+    id: WidgetId::new("ingrandimento"),
+    name: "ingrandimento",
+    title: "Dimensione di tutto",
+    values: &[
+        ("100%", "Consigliata"),
+        ("125%", "125%"),
+        ("150%", "150%"),
+        ("200%", "200%"),
+    ],
+    selected: |preferences| match preferences.zoom {
+        ..=100 => 0,
+        101..=125 => 1,
+        126..=150 => 2,
+        _ => 3,
+    },
+};
 const MOTION: Choice = Choice {
     id: WidgetId::new("movimento"),
     name: "movimento",
@@ -184,28 +203,52 @@ const DOCK: Choice = Choice {
         Some(DockPlacement::Side) => 2,
     },
 };
-const LOCK: Choice = Choice {
-    id: WidgetId::new("blocco"),
-    name: "blocco-automatico",
-    title: "Blocca lo schermo se non lo uso",
-    values: &[
-        ("1", "Dopo 1 minuto"),
-        ("5", "Dopo 5 minuti"),
-        ("10", "Dopo 10 minuti"),
-        ("15", "Dopo 15 minuti"),
-        ("30", "Dopo 30 minuti"),
-        ("mai", "Mai"),
-    ],
-    selected: |preferences| match preferences.lock_after {
+/// Minuti senza usare il computer, come nel file delle preferenze.
+const DELAYS: [(&str, &str); 6] = [
+    ("1", "Dopo 1 minuto"),
+    ("5", "Dopo 5 minuti"),
+    ("10", "Dopo 10 minuti"),
+    ("15", "Dopo 15 minuti"),
+    ("30", "Dopo 30 minuti"),
+    ("mai", "Mai"),
+];
+
+/// Posizione in [`DELAYS`].
+fn delay(minutes: Option<u8>) -> usize {
+    match minutes {
         Some(1) => 0,
         Some(5) => 1,
         Some(10) => 2,
         Some(15) => 3,
         Some(_) => 4,
         None => 5,
-    },
+    }
+}
+
+const LOCK: Choice = Choice {
+    id: WidgetId::new("blocco"),
+    name: "blocco-automatico",
+    title: "Blocca lo schermo se non lo uso",
+    values: &DELAYS,
+    selected: |preferences| delay(preferences.lock_after),
 };
-pub(crate) const CHOICES: &[Choice] = &[MODE, DARK_THEME, MOTION, TRANSPARENCY, DOCK, LOCK];
+const SLEEP: Choice = Choice {
+    id: WidgetId::new("spegnimento"),
+    name: "spegni-schermo",
+    title: "Spegni lo schermo se non lo uso",
+    values: &DELAYS,
+    selected: |preferences| delay(preferences.sleep_after),
+};
+pub(crate) const CHOICES: &[Choice] = &[
+    MODE,
+    DARK_THEME,
+    ZOOM,
+    MOTION,
+    TRANSPARENCY,
+    DOCK,
+    LOCK,
+    SLEEP,
+];
 
 /// Colori proposti: nome, valore e campione.
 pub(crate) const COLORS: [(&str, &str, Option<Color>); 6] = [
@@ -426,6 +469,12 @@ impl Settings {
                     Operation::LockScreen,
                     " Un ospite non ha una password, quindi non può.",
                 ),
+                group([
+                    choice(&SLEEP, preferences, theme, width),
+                    caption(
+                        "Le applicazioni continuano a lavorare. Il primo tasto o movimento riaccende lo schermo e non fa altro.",
+                    ),
+                ]),
                 reset(),
             ],
             (Page::Time, Some(preferences)) => self.show_zone(preferences, theme, width),
@@ -494,6 +543,10 @@ impl Settings {
                 theme,
                 width,
             ),
+        ]));
+        nodes.push(group([
+            choice(&ZOOM, preferences, theme, width),
+            caption("Ingrandisce anche icone e finestre. Su uno schermo piccolo si ferma prima, per lasciare posto."),
         ]));
         nodes.push(choice(&MOTION, preferences, theme, width));
         nodes.push(group([

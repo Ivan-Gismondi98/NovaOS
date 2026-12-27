@@ -13,10 +13,12 @@ Le pagine "Interazione e gesti" e "Tastiera" di [RustySettings](../apps/impostaz
 | Profilo | `profilo` | `standard`, `macos`, `tocco`, `minimo` | `standard` |
 | Scorrimento naturale | `scorrimento-naturale` | `attivo`, `spento` | Dal profilo |
 | Tempo del doppio clic | `doppio-clic` | Millisecondi | `500` |
+| Durata delle pressioni | `durate` | Da `100%` a `500%` | `100%` |
+| Movimento tollerato | `movimento` | Da `100%` a `500%` | `100%` |
 | Solo gesti semplici | `solo-gesti-semplici` | `attivo`, `spento` | `spento` |
 | Tre o quattro dita, in quattro direzioni | `gesto` | Una delle dodici operazioni | Dal profilo |
 
-Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le righe `gesto` che l'utente ha cambiato rispetto al profilo. `durate` e `movimento`, che allungano le pressioni e tollerano un movimento più ampio, sono già nel formato: la pagina non li mostra perché nessuna applicazione li usa ancora.
+Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le righe `gesto` che l'utente ha cambiato rispetto al profilo. Un profilo nuovo non cambia durata, movimento e gesti semplici: dipendono dalla persona, non dal modo di lavorare.
 
 ## Scorciatoie
 
@@ -39,6 +41,12 @@ Nel file ogni scorciatoia cambiata è una riga `tasti`, per esempio `tasti = lau
 Impostazioni ── cambia ──> preferenze ── avviso ──> programma iniziale ──> servizio grafico ──> servizio dei gesti
 ```
 
+Tempo del doppio clic e movimento tollerato valgono per i titoli delle finestre e per i componenti di ogni applicazione. Arrivano dal servizio grafico con l'evento `PointingSet`, quando un'applicazione si apre e a ogni cambiamento: nessuna deve leggere le preferenze.
+
+- La durata allunga la pressione che apre Edit Mode dal dock e, in proporzione, il doppio clic.
+- Il movimento è quello oltre il quale un clic diventa un trascinamento, un tocco uno scorrimento e una pressione non vale più.
+- Sotto il cursore del doppio clic c'è una riga su cui provarlo: la pagina scrive la parola scelta.
+
 Se il servizio dei gesti si interrompe, il servizio grafico gli consegna di nuovo le scelte alla ripartenza.
 
 ## Tornare indietro
@@ -60,6 +68,7 @@ In QEMU, scenario `scorciatoie`:
 In QEMU, scenario `gesti`, con uno schermo tattile virtuale:
 
 - `mario` assegna le Applicazioni a tre dita verso l'alto e il gesto apre subito il launcher;
+- `mario` allunga il tempo del doppio clic a 1,45 secondi: due clic a un secondo di distanza scelgono una parola nella riga di prova, mentre con il tempo iniziale non lo farebbero;
 - `anna` non trova le scelte di `mario`: per lei lo stesso gesto non fa nulla, finché non gli assegna le notifiche;
 - con Ctrl+Alt+Esc il gesto di `anna` torna senza effetto;
 - dopo lo spegnimento, sul disco ci sono le scelte di ciascuno.
@@ -70,5 +79,4 @@ In QEMU, scenario `gesti`, con uno schermo tattile virtuale:
 
 - Clic e pressione prolungata non si possono riassegnare.
 - Una scorciatoia si sceglie da un campo, non premendola: quelle del sistema non arrivano alle applicazioni.
-- Mancano un'area di prova, i profili con un nome proprio, l'esportazione e l'importazione.
-- Il tempo del doppio clic vale per la barra del titolo delle finestre. I componenti delle applicazioni usano ancora quello iniziale.
+- L'area di prova riguarda solo il doppio clic. Mancano i profili con un nome proprio, l'esportazione e l'importazione.

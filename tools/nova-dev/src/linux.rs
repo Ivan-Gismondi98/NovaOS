@@ -103,6 +103,42 @@ pub(crate) const TOOLKIT: &str = concat!(
     include_str!("linux/fine.sh"),
 );
 
+/// Programmi di un'applicazione che si usa da un terminale. `COLORS` lo conosce anche
+/// `graphics/nova-desktop-test`, `examples/scrivania/terminal.rs`.
+const SHELL_SCRIPTS: [(&str, &str); 3] = [
+    ("colori", "#!/usr/bin/bash\ncat /usr/share/colori.txt\n"),
+    ("attesa", "#!/usr/bin/bash\necho In attesa\nexec cat\n"),
+    ("errore", "#!/usr/bin/bash\necho Qualcosa non va\nexit 3\n"),
+];
+const COLORS: &str =
+    include_str!("../../../graphics/nova-desktop-test/examples/scrivania/terminale/colori.txt");
+/// Avvia la shell.
+pub(crate) const SHELL: &str =
+    "#!/usr/bin/bash\nexport PS1='pronto> '\nexec bash --norc --noprofile -i\n";
+
+/// Copia nella radice `root` di un'applicazione una shell con pochi programmi.
+pub(crate) fn copy_shell(root: &Path) -> Result<(), Error> {
+    let programs = root.join("usr/bin");
+    let shared = root.join("usr/share");
+    let descriptions = shared.join("terminfo/x");
+    for folder in [&programs, &descriptions, &root.join("lib64")] {
+        fs::create_dir_all(folder)?;
+    }
+    let mut sources = Vec::new();
+    for program in ["cat"].into_iter().chain(TERMINAL_PROGRAMS) {
+        let source = Path::new("/usr/bin").join(program);
+        fs::copy(&source, programs.join(program))?;
+        sources.push(source);
+    }
+    for (name, text) in SHELL_SCRIPTS {
+        fs::write(programs.join(name), text)?;
+    }
+    fs::write(shared.join("colori.txt"), COLORS)?;
+    let (name, folder) = TERMINAL_FILES[2];
+    fs::copy(Path::new(folder).join(name), descriptions.join(name))?;
+    copy_libraries(&sources, root)
+}
+
 /// Copia nella radice `root` di un'applicazione i programmi di Ubuntu da provare, con le loro librerie.
 pub(crate) fn copy_tools(root: &Path) -> Result<(), Error> {
     let programs = root.join("usr/bin");
@@ -113,7 +149,6 @@ pub(crate) fn copy_tools(root: &Path) -> Result<(), Error> {
         fs::create_dir_all(folder)?;
     }
     fs::copy("/usr/bin/dash", shell.join("sh"))?;
-    fs::copy(Path::new(LIBRARIES).join(NEEDED[0]), loader.join(NEEDED[0]))?;
     let mut sources: Vec<PathBuf> = Vec::new();
     for tool in TOOLS {
         let source = Path::new("/usr/bin").join(tool);
@@ -143,7 +178,16 @@ pub(crate) fn copy_tools(root: &Path) -> Result<(), Error> {
             .args(modules.iter().chain(&folders))
             .arg(root),
     )?;
-    let output = Command::new("ldd").args(&sources).output()?;
+    copy_libraries(&sources, root)
+}
+
+/// Copia le librerie che servono ai programmi `sources`, e chi le carica.
+fn copy_libraries(sources: &[PathBuf], root: &Path) -> Result<(), Error> {
+    let loader = root.join("lib64").join(NEEDED[0]);
+    fs::copy(Path::new(LIBRARIES).join(NEEDED[0]), loader)?;
+    let libraries = root.join("lib/x86_64-linux-gnu");
+    fs::create_dir_all(&libraries)?;
+    let output = Command::new("ldd").args(sources).output()?;
     for line in String::from_utf8(output.stdout)?.lines() {
         // `nome => percorso (indirizzo)`
         let Some((name, rest)) = line.trim().split_once(" => ") else {

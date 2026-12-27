@@ -78,7 +78,7 @@ Gli appunti restano nella memoria del servizio e si perdono alla fine della sess
 - Un clic porta la finestra davanti e le assegna la tastiera.
 - Un doppio clic sulla barra ingrandisce la finestra o la riporta com'era.
 - Una finestra ingrandita si stacca trascinando la barra di almeno 8 punti.
-- Ogni schermo ha il proprio ingrandimento: quando una finestra cambia schermo, il programma riceve una nuova configurazione e la ridisegna nitida.
+- Ogni schermo ha il proprio ingrandimento, che l'utente può [aumentare](../decisions/0170-ingrandimento.md): quando una finestra cambia schermo, il programma riceve una nuova configurazione e la ridisegna nitida.
 - Passare a un'altra finestra, spostarla, ridimensionarla, ingrandirla e chiuderla è possibile anche senza puntatore, vedere [Tastiera](#tastiera).
 
 ## Desktop virtuali
@@ -107,6 +107,10 @@ Il servizio parte bloccato: mostra solo la [schermata di accesso](../services/id
 - Cattura dello schermo e appunti sono rifiutati con il motivo `Locked`, qualunque sia il permesso.
 - La superficie `Place::Center` è riservata alla schermata di accesso, che ha un proprio collegamento chiesto dal programma iniziale: né la scrivania né un'applicazione possono ottenerlo.
 - Se il servizio si interrompe, quello nuovo riparte bloccato e chiede di nuovo che cosa mostrare.
+
+## Schermo spento
+
+Dopo quindici minuti senza usare il computer, o il tempo scelto nelle [preferenze](../services/preferenze.md), il servizio stacca l'immagine da ogni schermo. Finestre e programmi continuano. Le scelte sono nella [decisione 0171](../decisions/0171-spegnimento-dello-schermo.md).
 
 ## Finestre affiancate
 

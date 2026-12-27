@@ -8,7 +8,7 @@ use nova_display_client::{
 };
 use nova_display_protocol::{Operation, Request, Title};
 use nova_renderer::Retained;
-use nova_rt::ipc::Channel;
+use nova_rt::ipc::{Channel, wait};
 use nova_theme::base;
 
 use crate::view::ClipboardRequest;
@@ -135,13 +135,18 @@ impl Surface {
         let Some(clipboard) = self.clipboard.take() else {
             return false;
         };
+        let limit = if self.view.is_pasting_into_grid(app) {
+            MAX_CLIPBOARD
+        } else {
+            MAX_READ
+        };
         // Un campo usa solo l'inizio. Un carattere può essere tagliato dal limite.
         let mut text = vec![
             0;
             if length > MAX_CLIPBOARD {
                 0
             } else {
-                length.min(MAX_READ)
+                length.min(limit)
             }
         ];
         clipboard.read(&mut text);
@@ -202,7 +207,10 @@ pub fn run(
     app: &mut dyn Application,
     shown: &mut dyn FnMut(&dyn Application),
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let view = View::new(options.portable)?;
+    let mut view = View::new(options.portable)?;
+    if let Some(font) = app.grid_font() {
+        view.set_grid_font(font);
+    }
     let failed = |error: Error| format!("servizio grafico: {error:?}");
     let display = Display(connect().map_err(failed)?);
     let window = Window::open(
@@ -328,10 +336,21 @@ fn show(
     let mut buffer = [0; EVENTS_LENGTH];
     loop {
         let pause = app.pause();
-        let events: Vec<_> = match display.receive(&mut buffer, pause) {
+        // Se è pronto solo un oggetto dell'applicazione non ci sono eventi da leggere.
+        let is_ready = {
+            let mut handles = app.handles();
+            handles.insert(0, &display.0.0);
+            handles.len() > 1 && !matches!(wait(&handles, pause), Ok(0))
+        };
+        let timeout = if is_ready {
+            Some(Duration::ZERO)
+        } else {
+            pause
+        };
+        let events: Vec<_> = match display.receive(&mut buffer, timeout) {
             Ok(events) => events.collect(),
             // Senza un'attesa il servizio non ha smesso di rispondere: non aveva nulla da dire.
-            Err(Error::TimedOut) if pause.is_some() => Vec::new(),
+            Err(Error::TimedOut) if timeout.is_some() => Vec::new(),
             Err(error) => return Err(error.into()),
         };
         for event in events {
@@ -361,8 +380,11 @@ fn show(
                 _ => {}
             }
         }
-        if pause.is_some() && work(app) {
+        if timeout.is_some() && work(app) {
             surface.view().invalidate();
+        }
+        if app.is_finished() {
+            return Ok(());
         }
         while let Some(message) = app.take_notification() {
             display.send(&Request::Notify(message), None)?;

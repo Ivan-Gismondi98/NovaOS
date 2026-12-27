@@ -135,10 +135,21 @@ pub(crate) fn create_with(scenario: &Scenario, loader: Loader) -> Result<PathBuf
     Builder::prepare(&[scenario.program], loader)?.create(scenario)
 }
 
+/// Come [`create`], ma con il kernel sempre nella stessa posizione, dove GDB lo cerca.
+pub(crate) fn create_for_debugger(scenario: &Scenario) -> Result<PathBuf, Error> {
+    let mut builder = Builder::prepare(&[scenario.program], Loader::Limine)?;
+    builder.is_for_debugger = true;
+    builder.create(scenario)
+}
+
+/// Kernel, con i dati per GDB, nella cartella dei risultati.
+pub(crate) const KERNEL_PATH: &str = "x86_64-unknown-none/debug/nova-kernel";
+
 /// Programmi già compilati, da cui si possono creare più immagini in parallelo.
 pub(crate) struct Builder {
     target_dir: PathBuf,
     output_dir: PathBuf,
+    is_for_debugger: bool,
     loader: Loader,
 }
 
@@ -151,6 +162,7 @@ impl Builder {
         let builder = Self {
             target_dir: target_dir.canonicalize()?,
             output_dir: output_dir.canonicalize()?,
+            is_for_debugger: false,
             loader,
         };
         for program in programs {
@@ -231,6 +243,10 @@ impl Builder {
                 let system = programs.join("nova-system");
                 let loader = self.loader_program(self.loader(scenario))?;
                 let config = image.with_extension("conf");
+                let mut content = loader_config(scenario);
+                if self.is_for_debugger {
+                    content.push_str("posizione = fissa\n");
+                }
                 let module = image.with_extension("txt");
                 let is_installed = scenario.devices.has_slots();
                 let (boot_file, limine_file) = if is_installed {
@@ -243,8 +259,7 @@ impl Builder {
                 } else {
                     (BOOT_FILE, LIMINE_FILE)
                 };
-                let config_file =
-                    self.write_config(scenario, &config, &loader_config(scenario), limine_file)?;
+                let config_file = self.write_config(scenario, &config, &content, limine_file)?;
                 let mut files = vec![
                     (loader.as_path(), boot_file),
                     (config.as_path(), config_file),

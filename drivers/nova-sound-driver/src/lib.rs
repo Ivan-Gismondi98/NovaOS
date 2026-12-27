@@ -1,31 +1,28 @@
-//! Scheda audio VirtIO: dichiarazione e driver. Il protocollo per i client è in `nova-sound`.
+//! Schede audio: dichiarazione e driver. Il protocollo per i client è in `nova-sound`.
 //!
 //! La scheda lavora solo con la memoria del driver: i periodi si copiano da e verso la porta del
 //! client, che così non può raggiungere le code della scheda e si può sostituire senza ripristinarla.
 
 #![no_std]
 
-mod device;
-mod periods;
+mod card;
+mod hda;
+mod virtio;
 
-use nova_driver::virtio::transport;
 use nova_driver::{Driver, Error, MAX_MESSAGE, Reply, Request};
 use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture};
 use nova_rt::CallError;
 use nova_rt::device::Control;
 use nova_rt::ipc::Handle;
-use nova_sound::{
-    Broken, CLOSE, DESCRIBE, Description, Direction, OPEN, PERIOD_LENGTH, PROTOCOL, reply,
-};
+use nova_sound::{CLOSE, DESCRIBE, Description, Direction, OPEN, PROTOCOL, reply};
 use nova_sound_port::{Handles, Receiver, Sender};
-use nova_virtio::{FIRST_DEVICE, Transport, VENDOR, kind};
+use nova_virtio::{FIRST_DEVICE, VENDOR, kind};
 
-use crate::device::Commands;
-use crate::periods::{Periods, Returned};
+use crate::card::AnyCard;
 
 pub const MANIFEST: Manifest<'_> = Manifest {
     name: "audio",
-    version: [0, 1, 0],
+    version: [0, 2, 0],
     framework: FRAMEWORK,
     architectures: architecture::X86_64,
     devices: [
@@ -33,41 +30,29 @@ pub const MANIFEST: Manifest<'_> = Manifest {
             vendor: VENDOR,
             device: FIRST_DEVICE + kind::SOUND,
         }),
-        None,
+        Some(Match::Class {
+            class: nova_hda::CLASS[0],
+            subclass: nova_hda::CLASS[1],
+        }),
         None,
         None,
     ],
     memory_access: true,
     is_realtime: true,
     pages: 400,
-    response_limit: 4000,
+    response_limit: 5000,
 };
 
-/// Posizione, nei registri della scheda, del numero di flussi.
-const STREAMS: usize = 4;
-
 pub struct SoundDriver {
-    commands: Commands,
-    playback: Stream,
-    capture: Stream,
-    data: [u8; PERIOD_LENGTH],
-    // Finché esiste, la scheda resta del driver.
-    _control: Control,
+    card: AnyCard,
+    /// Client di ogni direzione, nell'ordine di [`Direction`].
+    clients: [Option<Client>; 2],
 }
 
-/// Una direzione della scheda.
-struct Stream {
-    /// Flusso della scheda, se ne ha uno adatto.
-    number: Option<u32>,
-    periods: Periods,
-    client: Option<Client>,
-}
-
-/// Client che usa una direzione. Finché c'è, il flusso della scheda è preparato.
+/// Client che usa una direzione. Finché c'è, la scheda la tiene pronta.
 struct Client {
     number: usize,
     port: Port,
-    is_started: bool,
 }
 
 /// Lato del driver di una porta.
@@ -109,26 +94,9 @@ impl Driver for SoundDriver {
     const PROTOCOL: u32 = PROTOCOL;
 
     fn start(control: Control) -> Result<Self, Error> {
-        let transport = transport(&control)?;
-        transport.start(0)?;
-        let registers = transport
-            .device_registers()
-            .filter(|registers| registers.length() >= STREAMS + 4)
-            .ok_or(nova_virtio::Error::Layout)?;
-        let mut commands = Commands::new(&control, &transport)?;
-        let mut playback = Stream::new(&control, &transport, Direction::Playback)?;
-        let mut capture = Stream::new(&control, &transport, Direction::Capture)?;
-        // La scheda risponde ai comandi solo quando tutte le code sono pronte.
-        transport.finish();
-        let count = registers.read(STREAMS);
-        playback.number = commands.find(count, Direction::Playback)?;
-        capture.number = commands.find(count, Direction::Capture)?;
         Ok(Self {
-            commands,
-            playback,
-            capture,
-            data: [0; PERIOD_LENGTH],
-            _control: control,
+            card: AnyCard::start(control)?,
+            clients: [None, None],
         })
     }
 
@@ -136,9 +104,10 @@ impl Driver for SoundDriver {
         let direction = Direction::decode(&buffer[..request.length]);
         match (request.kind, direction) {
             (DESCRIBE, _) if request.length == 0 => {
+                let card = self.card.get();
                 let description = Description {
-                    playback: self.playback.number.is_some(),
-                    capture: self.capture.number.is_some(),
+                    playback: card.has(Direction::Playback),
+                    capture: card.has(Direction::Capture),
                 };
                 buffer[..Description::LENGTH].copy_from_slice(&description.encode());
                 Ok(Reply {
@@ -148,13 +117,8 @@ impl Driver for SoundDriver {
             }
             (OPEN, Some(direction)) => self.open(request.client, direction),
             (CLOSE, Some(direction)) => {
-                let commands = &mut self.commands;
-                let stream = match direction {
-                    Direction::Playback => &mut self.playback,
-                    Direction::Capture => &mut self.capture,
-                };
-                if stream.belongs_to(request.client) {
-                    stream.close(commands, &mut self.data)?;
+                if self.belongs_to(direction, request.client) {
+                    self.close(direction)?;
                 }
                 Ok(Reply::new(reply::CLOSED))
             }
@@ -163,178 +127,92 @@ impl Driver for SoundDriver {
     }
 
     fn disconnect(&mut self, client: usize) -> Result<(), Error> {
-        for stream in [&mut self.playback, &mut self.capture] {
-            if stream.belongs_to(client) {
-                stream.close(&mut self.commands, &mut self.data)?;
+        for direction in Direction::ALL {
+            if self.belongs_to(direction, client) {
+                self.close(direction)?;
             }
         }
         Ok(())
     }
 
     fn events(&self) -> impl Iterator<Item = &Handle> {
-        [&self.playback, &self.capture]
-            .into_iter()
-            .flat_map(|stream| {
-                let port = stream.client.as_ref().map(|client| client.port.event());
-                [Some(stream.periods.interrupt()), port]
-            })
-            .flatten()
+        let ports = self.clients.iter().flatten();
+        let ports = ports.map(|client| client.port.event());
+        self.card.events().into_iter().flatten().chain(ports)
     }
 
     fn update(&mut self) -> Result<(), Error> {
-        for stream in [&mut self.playback, &mut self.capture] {
-            stream.update(&mut self.commands, &mut self.data)?;
+        self.card.get().update()?;
+        for direction in Direction::ALL {
+            self.move_sound(direction)?;
         }
         Ok(())
     }
 }
 
 impl SoundDriver {
+    fn belongs_to(&self, direction: Direction, number: usize) -> bool {
+        let client = self.clients[direction as usize].as_ref();
+        client.is_some_and(|client| client.number == number)
+    }
+
     fn open(&mut self, number: usize, direction: Direction) -> Result<Reply, Error> {
-        let stream = match direction {
-            Direction::Playback => &mut self.playback,
-            Direction::Capture => &mut self.capture,
-        };
-        if let Some(client) = &stream.client
-            && client.number != number
-        {
+        if self.clients[direction as usize].is_some() && !self.belongs_to(direction, number) {
             return Ok(Reply::new(reply::BUSY));
         }
-        stream.close(&mut self.commands, &mut self.data)?;
-        // La porta si crea prima di preparare la scheda: un errore non lascia nulla a metà.
-        let (Some(device), Ok((port, handles))) = (stream.number, Port::create(direction)) else {
-            return Ok(Reply::new(reply::REFUSED));
-        };
-        if !self.commands.prepare(device)? {
+        self.close(direction)?;
+        if !self.card.get().has(direction) {
             return Ok(Reply::new(reply::REFUSED));
         }
-        stream.client = Some(Client {
-            number,
-            port,
-            is_started: false,
-        });
+        // La porta si crea prima di preparare la scheda: un errore non lascia nulla a metà.
+        let Ok((port, handles)) = Port::create(direction) else {
+            return Ok(Reply::new(reply::REFUSED));
+        };
+        if !self.card.get().open(direction)? {
+            return Ok(Reply::new(reply::REFUSED));
+        }
+        self.clients[direction as usize] = Some(Client { number, port });
         // Una registrazione comincia senza aspettare il client.
-        stream.update(&mut self.commands, &mut self.data)?;
+        self.move_sound(direction)?;
         Ok(Reply {
             handles,
             ..Reply::new(reply::OPENED)
         })
     }
-}
-
-impl Drop for SoundDriver {
-    /// Riprende i periodi in sospeso: QEMU fino alla versione 10 non li abbandona quando la scheda viene
-    /// ripristinata, e più tardi ne scriverebbe l'esito in memoria ormai di altri.
-    fn drop(&mut self) {
-        for stream in [&mut self.playback, &mut self.capture] {
-            // Il driver sta terminando: se la scheda non risponde non resta altro da fare.
-            let _ = stream.close(&mut self.commands, &mut self.data);
-        }
-    }
-}
-
-impl Stream {
-    fn new(control: &Control, transport: &Transport, direction: Direction) -> Result<Self, Error> {
-        Ok(Self {
-            number: None,
-            periods: Periods::new(control, transport, direction)?,
-            client: None,
-        })
-    }
-
-    fn belongs_to(&self, number: usize) -> bool {
-        let client = self.client.as_ref();
-        client.is_some_and(|client| client.number == number)
-    }
 
     /// Ferma il suono e libera la direzione.
-    fn close(
-        &mut self,
-        commands: &mut Commands,
-        data: &mut [u8; PERIOD_LENGTH],
-    ) -> Result<(), Error> {
-        let (Some(client), Some(number)) = (self.client.take(), self.number) else {
-            return Ok(());
-        };
-        commands.release(number, client.is_started)?;
-        while self.periods.take(data)?.is_some() {}
-        if self.periods.is_idle() {
-            Ok(())
-        } else {
-            Err(nova_virtio::Error::Response.into())
+    fn close(&mut self, direction: Direction) -> Result<(), Error> {
+        match self.clients[direction as usize].take() {
+            Some(_) => self.card.get().close(direction),
+            None => Ok(()),
         }
     }
 
-    fn update(
-        &mut self,
-        commands: &mut Commands,
-        data: &mut [u8; PERIOD_LENGTH],
-    ) -> Result<(), Error> {
-        let (Some(client), Some(number)) = (&mut self.client, self.number) else {
+    /// Passa i periodi tra il client e la scheda.
+    fn move_sound(&mut self, direction: Direction) -> Result<(), Error> {
+        let Some(client) = &mut self.clients[direction as usize] else {
             return Ok(());
         };
+        let card = self.card.get();
         let moved = match &mut client.port {
-            Port::Playback(port) => play(&mut self.periods, port, number, data)?,
-            Port::Capture(port) => record(&mut self.periods, port, number, data)?,
+            Port::Playback(port) => card.play(port)?,
+            Port::Capture(port) => card.record(port)?,
         };
-        let Ok(moved) = moved else {
+        if moved.is_err() {
             // Chi non rispetta il protocollo perde la porta.
-            return self.close(commands, data);
-        };
-        if moved {
-            self.periods.notify();
-            if !client.is_started {
-                commands.start(number)?;
-                client.is_started = true;
-            }
+            return self.close(direction);
         }
         Ok(client.port.notify()?)
     }
 }
 
-/// Affida alla scheda i periodi del client e conclude quelli suonati. Restituisce `true` se la scheda ne
-/// ha ricevuti.
-fn play(
-    periods: &mut Periods,
-    port: &mut Receiver,
-    stream: u32,
-    data: &mut [u8; PERIOD_LENGTH],
-) -> Result<Result<bool, Broken>, Error> {
-    while let Some(returned) = periods.take(data)? {
-        if returned != Returned::Whole {
-            return Err(nova_virtio::Error::Response.into());
-        }
-        port.finish();
-    }
-    let mut moved = false;
-    // I posti sono quanti quelli della porta: chi rispetta il protocollo ne trova sempre uno.
-    while periods.has_room() {
-        match port.take_bytes(data) {
-            Ok(true) => periods.play(stream, data)?,
-            Ok(false) => break,
-            Err(broken) => return Ok(Err(broken)),
-        }
-        moved = true;
-    }
-    Ok(Ok(moved))
-}
-
-/// Consegna al client i periodi registrati. Restituisce `true` se la scheda ha ricevuto posti liberi.
-fn record(
-    periods: &mut Periods,
-    port: &mut Sender,
-    stream: u32,
-    data: &mut [u8; PERIOD_LENGTH],
-) -> Result<Result<bool, Broken>, Error> {
-    while let Some(returned) = periods.take(data)? {
-        // Senza posto nella porta il periodo va perso.
-        if returned == Returned::Whole
-            && let Err(broken) = port.send_bytes(data)
-        {
-            return Ok(Err(broken));
+impl Drop for SoundDriver {
+    /// Riprende i periodi in sospeso: QEMU fino alla versione 10 non li abbandona quando una scheda VirtIO viene
+    /// ripristinata, e più tardi ne scriverebbe l'esito in memoria ormai di altri.
+    fn drop(&mut self) {
+        for direction in Direction::ALL {
+            // Il driver sta terminando: se la scheda non risponde non resta altro da fare.
+            let _ = self.close(direction);
         }
     }
-    let moved = periods.has_room();
-    periods.offer(stream)?;
-    Ok(Ok(moved))
 }

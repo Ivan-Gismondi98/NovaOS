@@ -74,7 +74,7 @@ impl From<Error> for Problem {
     }
 }
 
-/// Eventi che può segnalare il programma che gestisce i file.
+/// Eventi che può segnalare il programma che gestisce i file, oltre a quelli generici.
 const FILE_EVENTS: [&str; 2] = ["file.nel-cestino", "file.cestino-svuotato"];
 
 /// Che cosa può fare chi possiede un canale.
@@ -160,9 +160,13 @@ impl Service for SoundManager {
                     | Question::ShareFiles,
                 ),
             ) => Err(Refusal::Denied),
-            (Client::Files, Some(Question::Play(id))) if !FILE_EVENTS.contains(&id) => {
-                Err(Refusal::Denied)
-            }
+            (Client::Files, Some(Question::Play(id))) => match self.find(id) {
+                Ok((_, sound)) if !sound.is_generic() && !FILE_EVENTS.contains(&id) => {
+                    Err(Refusal::Denied)
+                }
+                Ok(found) => Ok(self.play(manager, found, false)),
+                Err(refusal) => Err(refusal),
+            },
             (_, Some(Question::Play(id))) => match self.find(id) {
                 Ok(found) => Ok(self.play(manager, found, false)),
                 Err(refusal) => Err(refusal),

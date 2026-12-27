@@ -23,12 +23,14 @@ use nova_window_manager::{ClientId, Fill, MemoryId, WindowKey};
 use rusty_files::Files;
 use rusty_monitor::Monitor;
 use rusty_settings::{Services as _, Settings};
+use rusty_terminal::Terminal;
 
 use crate::comune::{self, Desk, Outcome};
 use crate::files::{self, Sticks};
 use crate::login::{Exit, Guard};
 use crate::monitor::{self, Measures};
 use crate::services::Services;
+use crate::terminal::Shell as Tools;
 
 const SCREEN: (u32, u32) = (1280, 800);
 /// Ora in cui la macchina virtuale si accende, e minuti che la prova può durare.
@@ -47,6 +49,8 @@ pub(crate) const FILES: &str = "rustyfiles";
 const FILES_DESCRIPTION: &str = "Documenti, dischi esterni e Cestino";
 pub(crate) const MONITOR: &str = "rustymonitor";
 const MONITOR_DESCRIPTION: &str = "Processore e memoria usati da ogni applicazione";
+/// Programmi per Linux, con la loro shell.
+pub(crate) const TOOLS: &str = "strumenti";
 /// Tempi inventati: servono solo a occupare lo spazio di quelli veri, che la prova non confronta.
 const COST: TransparencyCost = TransparencyCost {
     without: Duration::from_micros(40_000),
@@ -240,6 +244,9 @@ fn state(name: &str, applications: Applications, permissions: Vec<(Resource, Str
         },
         installed(second, None),
     ];
+    if state.applications().favorites() == [TOOLS] {
+        all.push(installed(TOOLS, None));
+    }
     // Solo negli scenari che le provano.
     for (name, title, description, icon) in [
         (FILES, rusty_files::TITLE, FILES_DESCRIPTION, "files"),
@@ -423,9 +430,11 @@ impl Session {
         self.settle()
     }
 
-    /// Nessuno usa il computer per un minuto. L'attesa della schermata copre ciò che manca.
+    /// Nessuno usa il computer per un minuto: lo schermo si blocca e si spegne. Un tasto lo riaccende.
     pub(crate) fn rest(&mut self) -> Outcome {
         self.line("riposa 50");
+        self.line("spento");
+        self.line("tasti shift");
         self.desk.windows.ask_lock();
         self.settle()
     }
@@ -537,6 +546,7 @@ impl Session {
             self.run_applications()?;
             if let Some(preferences) = self.services.take_change() {
                 restyle(&mut self.desk, &preferences)?;
+                self.enlarge(preferences.zoom);
             }
             self.run_shell()?;
             self.run_guard()?;
@@ -546,6 +556,21 @@ impl Session {
             self.line(&format!("attendi Voce: «{}»", text.as_str()));
         }
         Ok(())
+    }
+
+    fn enlarge(&mut self, zoom: u16) {
+        if self.desk.enlarge(zoom) {
+            let Point { x, y } = self.desk.windows.pointer_position();
+            self.pointer = (x / Point::UNIT, y / Point::UNIT);
+            let (x, y) = self.pointer;
+            self.line(&format!("puntatore {x} {y}"));
+        }
+    }
+
+    /// Dai punti ai pixel del primo schermo.
+    fn pixels(&self, points: i32) -> i32 {
+        let screen = self.desk.windows.screens().first();
+        points * screen.map_or(100, |screen| i32::from(screen.scale.percent())) / 100
     }
 
     /// Aggiorna le misure, e chiude le applicazioni che RustyMonitor ha fermato.
@@ -595,6 +620,10 @@ impl Session {
                     running.picture.view.paste(&mut *running.app, &text);
                 }
             }
+            if running.name == TOOLS {
+                // Ciò che il programma ha appena scritto.
+                running.app.work();
+            }
             while let Some(pause) = running.app.pause()
                 && pause < Duration::from_secs(1)
             {
@@ -604,6 +633,9 @@ impl Session {
             running
                 .picture
                 .draw(&mut self.desk, running.client, configuration, &*running.app)?;
+            if running.app.is_finished() && !closed.contains(&index) {
+                closed.push(index);
+            }
             while let Some(message) = running.app.take_notification() {
                 self.desk
                     .request(running.client, &Request::Notify(message))?;
@@ -722,6 +754,7 @@ impl Session {
                             let minimum = rusty_monitor::MINIMUM;
                             (rusty_monitor::TITLE, rusty_monitor::SIZE, minimum)
                         }
+                        TOOLS => ("Strumenti", rusty_terminal::SIZE, rusty_terminal::MINIMUM),
                         _ => ("Appunti", SIZE, SIZE),
                     };
                     let shown = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
@@ -753,13 +786,18 @@ impl Session {
                             ))
                         }
                         MONITOR => Box::new(Monitor::new(Box::new(self.measures.clone()))),
+                        TOOLS => Box::new(Terminal::new("Strumenti", Box::new(Tools::default()))),
                         _ => Box::new(Notes::default()),
                     };
                     self.desk.request(client, &request)?;
+                    let mut view = View::new(true)?;
+                    if let Some(font) = app.grid_font() {
+                        view.set_grid_font(font);
+                    }
                     self.applications.push(Running {
                         number,
                         client,
-                        picture: Picture::new(comune::WINDOW, View::new(true)?),
+                        picture: Picture::new(comune::WINDOW, view),
                         app,
                         name: name.clone(),
                         title: if name == MONITOR { title.into() } else { shown },
@@ -901,6 +939,13 @@ impl Session {
         self.click_at(x, y)
     }
 
+    /// Doppio clic a un secondo di distanza: vale solo se l'utente ha scelto un tempo più lungo.
+    pub(crate) fn click_slowly_in(&mut self, role: Role, label: &str) -> Outcome {
+        self.click_in(role, label)?;
+        self.line("riposa 1");
+        self.click_in(role, label)
+    }
+
     /// Legge una domanda sui permessi: una risposta troppo rapida non vale.
     pub(crate) fn read_question(&mut self) {
         self.line("pausa");
@@ -914,6 +959,16 @@ impl Session {
         self.click_in(Role::Button, &format!("Ascolta: {event}"))?;
         self.line("pausa");
         Ok(())
+    }
+
+    /// Seleziona una riga del terminale in uso, contata da zero, fino alla colonna indicata.
+    pub(crate) fn select_line(&mut self, row: i32, columns: i32) -> Outcome {
+        let area = self.bounds_in(Role::Terminal, "Strumenti")?;
+        let (x, y) = (area.x as i32 + 4, area.y as i32 + 18 * row + 9);
+        self.point_at(x, y)?;
+        self.hold_button(true)?;
+        self.point_at(x + 8 * (columns - 1), y)?;
+        self.hold_button(false)
     }
 
     /// Porta il puntatore su un componente dell'applicazione in uso.
@@ -1015,7 +1070,7 @@ impl Session {
     /// Tiene premuto un componente finché lo schermo non è quello indicato.
     pub(crate) fn hold(&mut self, part: Part, label: &str, name: &str) -> Outcome {
         let (x, y) = self.center(part, label)?;
-        self.line(&format!("dito-giu {x} {y}"));
+        self.line(&format!("dito-giu {} {}", self.pixels(x), self.pixels(y)));
         self.desk.windows.touch(1, Phase::Down, point(x, y));
         self.desk.windows.touch_frame(NOW);
         self.settle()?;
@@ -1055,7 +1110,7 @@ impl Session {
     }
 
     fn touch_at(&mut self, x: i32, y: i32) -> Outcome {
-        self.line(&format!("dito-giu {x} {y}"));
+        self.line(&format!("dito-giu {} {}", self.pixels(x), self.pixels(y)));
         for phase in [Phase::Down, Phase::Up] {
             self.desk.windows.touch(1, phase, point(x, y));
             self.desk.windows.touch_frame(NOW);
@@ -1125,6 +1180,16 @@ impl Session {
             ..Modifiers::default()
         };
         self.key_with("ctrl", modifiers, key)
+    }
+
+    /// Come [`Self::key`], tenendo premuti Ctrl e Maiusc.
+    pub(crate) fn control_shift(&mut self, key: (u16, &str)) -> Outcome {
+        let modifiers = Modifiers {
+            control: true,
+            shift: true,
+            ..Modifiers::default()
+        };
+        self.key_with("ctrl shift", modifiers, key)
     }
 
     /// Come [`Self::key`], tenendo premuto Maiusc.
@@ -1335,9 +1400,10 @@ impl Session {
     /// La parte della barra con l'orologio, nell'immagine salvata in `path`.
     fn strip(&mut self, path: &Path) -> Outcome<Strip> {
         // Il contorno di un pulsante con la tastiera ne esce di poco.
-        let left = self.find(Part::Bar, "Finestre")?.right() as u32 + 8;
-        let right = self.find(Part::Bar, self.name)?.x as u32 - 8;
-        let height = self.find(Part::Bar, "Finestre")?.bottom() as u32;
+        let left = self.find(Part::Bar, "Finestre")?.right() as i32 + 8;
+        let right = self.find(Part::Bar, self.name)?.x as i32 - 8;
+        let height = self.find(Part::Bar, "Finestre")?.bottom() as i32;
+        let [left, right, height] = [left, right, height].map(|side| self.pixels(side) as u32);
         let data = fs::read(path)?;
         let row = |x: u32, y: u32| ((y * SCREEN.0 + x) * 4) as usize;
         let rows = (0..height).flat_map(|y| &data[row(left, y)..row(right, y)]);
@@ -1441,9 +1507,15 @@ impl Session {
     }
 
     /// Finisce con le azioni e con le applicazioni preferite e recenti, se l'utente è uscito così.
-    pub(crate) fn end(self, end: End) -> Outcome<(String, Applications, Controls)> {
+    pub(crate) fn end(mut self, end: End) -> Outcome<(String, Applications, Controls)> {
         if self.end != Some(end) {
             return Err(format!("{}: uscita {:?}, attesa {end:?}", self.name, self.end).into());
+        }
+        // Chi entra dopo trova l'ingrandimento iniziale.
+        let (x, y) = self.pointer;
+        let place = (self.pixels(x), self.pixels(y));
+        if place != (x, y) {
+            self.line(&format!("puntatore {} {}", place.0, place.1));
         }
         let applications = self.state.applications().clone();
         Ok((self.actions, applications, self.computer))

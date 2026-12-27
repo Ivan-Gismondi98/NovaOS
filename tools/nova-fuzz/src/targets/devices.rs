@@ -1,7 +1,8 @@
 //! Dati forniti da dispositivi e firmware.
 
 use nova_acpi::{
-    DeviceIsolation, PciConfiguration, PowerRegisters, PowerTimer, Processors, ResetRegister, Table,
+    DeviceIsolation, Nodes, PciConfiguration, PowerRegisters, PowerTimer, Processors,
+    ResetRegister, Table,
 };
 use nova_ahci::{IDENTITY_BYTES, Identity};
 use nova_boot_protocol::Rsdp;
@@ -216,6 +217,14 @@ fn acpi_tables() -> Vec<Vec<u8>> {
             ],
         ),
         table(
+            b"SRAT",
+            0,
+            &[
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 1, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 2, 24, 0, 0, 1, 0, 0, 0, 5, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            ],
+        ),
+        table(
             b"MCFG",
             0,
             &[
@@ -228,6 +237,27 @@ fn acpi_tables() -> Vec<Vec<u8>> {
             &[
                 38, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 0, 0xd9, 0xfe, 0,
                 0, 0, 0, 1, 8, 0, 0, 0, 0, 2, 0,
+            ],
+        ),
+        // Un'area riservata e una seconda unità, per tutti gli altri dispositivi.
+        table(
+            b"DMAR",
+            0,
+            &[
+                38, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 26, 0, 0, 0, 0, 0, 0, 0, 0xd9, 0xfe, 0,
+                0, 0, 0, 2, 10, 0, 0, 0, 0, 2, 0, 1, 0, 1, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0,
+                0, 0, 0, 0xff, 0x0f, 0, 0x80, 0, 0, 0, 0, 1, 8, 0, 0, 0, 0, 2, 0, 0, 0, 16, 0, 1,
+                0, 0, 0, 0, 0x10, 0xd9, 0xfe, 0, 0, 0, 0,
+            ],
+        ),
+        table(
+            b"IVRS",
+            0,
+            &[
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0, 44, 0, 2, 0, 0x40, 0, 0, 0, 0xd8,
+                0xfe, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0x10, 0, 0, 3, 0, 1, 0, 4, 0xff, 2, 0,
+                0x42, 0x28, 1, 0, 0, 0, 1, 0, 0x21, 0, 32, 0, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0x50, 0, 0, 0, 0, 0, 0, 0, 0x20, 0, 0, 0, 0, 0, 0,
             ],
         ),
     ]
@@ -268,8 +298,20 @@ fn acpi(data: &[u8]) {
     if let Ok(processors) = Processors::parse(&table) {
         let _ = processors.iter().count();
     }
+    if let Ok(nodes) = Nodes::parse(&table) {
+        let _ = [0, 3, 5, u32::MAX].map(|processor| nodes.node_of(processor));
+    }
     if let Ok(isolation) = DeviceIsolation::parse(&table) {
         let _ = format!("{isolation:?}");
+        let units = isolation.registers().count();
+        // Un dispositivo oltre due collegamenti, e tabelle che possono indicarne altri senza fine.
+        let path = [(2, 0, 0), (1, 0, 0), (0, 2, 0)];
+        let secondary = |(bus, device, _): (u8, u8, u8)| Some(bus.wrapping_add(device) % 3);
+        let unit = isolation.unit_of(&path, secondary);
+        assert!(unit.is_none_or(|unit| unit < units), "unità inesistente");
+        for area in isolation.reserved_for(&path, secondary) {
+            assert!(area.start < area.end, "area vuota");
+        }
     }
 }
 

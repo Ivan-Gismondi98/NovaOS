@@ -41,6 +41,7 @@ impl WindowManager {
     /// L'utente ha usato il computer, con qualsiasi dispositivo.
     pub fn used(&mut self, time: Duration) {
         self.last_use = time;
+        self.is_asleep = false;
     }
 
     /// Quando lo schermo si blocca, se nessuno usa il computer prima.
@@ -56,6 +57,30 @@ impl WindowManager {
         if self.next_lock().is_some_and(|end| end <= time) {
             self.ask_lock();
         }
+    }
+
+    /// Dopo quanto tempo senza usare il computer gli schermi si spengono. `None`: mai.
+    pub fn set_sleep_delay(&mut self, delay: Option<Duration>) {
+        self.sleep_delay = delay;
+    }
+
+    /// Vero se gli schermi vanno tenuti spenti: li riaccende [`Self::used`]. Chi li riaccende non vede ancora nulla,
+    /// quindi ciò che ha premuto non va eseguito.
+    #[must_use]
+    pub fn is_asleep(&self) -> bool {
+        self.is_asleep
+    }
+
+    /// Quando gli schermi si spengono, se nessuno usa il computer prima.
+    #[must_use]
+    pub fn next_sleep(&self) -> Option<Duration> {
+        let delay = self.sleep_delay.filter(|_| !self.is_asleep)?;
+        Some(self.last_use + delay)
+    }
+
+    /// Spegne gli schermi, se è il momento.
+    pub fn sleep_if_unused(&mut self, time: Duration) {
+        self.is_asleep |= self.next_sleep().is_some_and(|end| end <= time);
     }
 
     /// Vero, una sola volta, se l'utente ha bloccato lo schermo.
