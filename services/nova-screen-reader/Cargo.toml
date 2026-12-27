@@ -14,6 +14,7 @@ bench = false
 
 [dependencies]
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-rt = { path = "../../userland/nova-rt" }
 nova-service = { path = "../nova-service" }
 
 [lints]

@@ -35,8 +35,8 @@ pub use gestures::{gesture_id, profile_id};
 use network::Network;
 pub use network::{Connection, FirewallChange};
 use pages::{
-    CHOICES, COLOR, COLORS, CONTRAST, Choice, DARK_FROM, DOCK_SIZE, LIGHT_FROM, OTHER_COLOR, RESET,
-    STEP, TEXT_SIZE,
+    CHOICES, COLOR, COLORS, CONTRAST, Choice, DARK_FROM, DOCK_SIZE, LIGHT_FROM, OTHER_COLOR,
+    READER, RESET, STEP, TEXT_SIZE,
 };
 pub use pages::{Page, permission_id};
 pub use services::{Entry, Grant, Permission, Services, Sounds, facts, heard};
@@ -414,6 +414,12 @@ impl Settings {
                 .is_some_and(|preferences| preferences.increased_contrast);
             let value = if is_increased { "normale" } else { "aumentato" };
             self.change(&format!("contrasto = {value}"));
+        } else if id == READER {
+            let is_on = self
+                .preferences
+                .is_some_and(|preferences| preferences.reads_aloud);
+            let value = if is_on { "spento" } else { "acceso" };
+            self.change(&format!("lettore-schermo = {value}"));
         } else if id == RESET {
             self.change(self.page.initial());
             self.color = TextEdit::default();

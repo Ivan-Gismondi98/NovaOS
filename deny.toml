@@ -26,6 +26,10 @@ exceptions = [
     { crate = "ucs2", allow = ["MPL-2.0"] },
     # Autorità di Mozilla: il testo della licenza accompagna i dati.
     { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+    # Solo in voice/nova-voice, un programma a parte: vedere LICENSES/voce.md.
+    { crate = "espeak-ng", allow = ["GPL-3.0-or-later"] },
+    { crate = "espeak-ng-data-dict-it", allow = ["GPL-3.0-or-later"] },
+    { crate = "espeak-ng-data-phonemes", allow = ["GPL-3.0-or-later"] },
 ]
 
 [licenses.private]

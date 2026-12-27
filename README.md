@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `██░░░░░░░░` 27% fatto, 73% da fare.**
+**Totale: `██░░░░░░░░` 28% fatto, 72% da fare.**
 
-Su 212 voci, 8 sono complete, 130 funzionano solo in QEMU e 74 sono da fare.
+Su 212 voci, 8 sono complete, 131 funzionano solo in QEMU e 73 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 212 voci, 8 sono complete, 130 funzionano solo in QEMU e 74 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 25% | 0 | 6 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 38% | 0 | 13 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `███░░░░░░░` 39% | 0 | 38 | 10 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 40% | 0 | 39 | 9 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -266,7 +266,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Le applicazioni dispongono di pulsanti, menu, campi, elenchi, interruttori, cursori e domande di conferma.
 - In ogni campo il testo si seleziona, copia, taglia e incolla, anche tra applicazioni diverse. Un'applicazione legge gli appunti solo quando è l'utente a incollare, o con il suo permesso.
 - Ogni componente si usa con mouse, tastiera e tocco, nei tre temi, con testo fino al 200%.
-- Il lettore dello schermo segue il componente in uso e ne dice nome, ruolo e stato, anche a schermo bloccato e senza mai leggere una password. In QEMU una voce di prova scrive ciò che direbbe: la voce vera non è ancora scelta.
+- Il lettore dello schermo segue il componente in uso e ne dice nome, ruolo e stato, anche a schermo bloccato e senza mai leggere una password. Parla in italiano, e Ctrl+Sistema+Invio lo accende anche prima dell'accesso. In QEMU le frasi escono intere da una scheda audio virtuale; su un computer fisico la voce non è ancora stata ascoltata.
 
 ![La stessa scrivania di NOVA OS prima e dopo il cambio di tema: due finestre chiare in NOVA Pure, le stesse due scure in NOVA Deep Blue](docs/design/prototipo/nova-os-preferenze.jpg)
 
@@ -499,6 +499,7 @@ flowchart TD
 | [`graphics/`](graphics/README.md) | Servizio grafico, temi, componenti e prototipo |
 | [`applications/`](applications) | Pacchetti, archivi e gestore delle applicazioni |
 | [`compat/`](compat) | Programmi per Linux |
+| [`voice/`](voice/nova-voice) | Voce italiana del lettore dello schermo |
 | [`terminal/`](terminal) | Terminale: regole, collegamento ai programmi e schermo |
 | [`userland/`](userland) | Libreria di base, sessione e programmi di prova |
 | [`tools/`](tools) | `cargo nova`: controlli, build, immagini e prove |

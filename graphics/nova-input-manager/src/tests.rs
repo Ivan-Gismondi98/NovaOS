@@ -488,6 +488,21 @@ fn arrows_move_and_resize_the_window() {
 }
 
 #[test]
+fn reader_can_be_called_before_the_login() {
+    let mut desk = Desk::new(&Layout::ITALIAN);
+    let shortcut = [code::CONTROL[0], code::SYSTEM[0], code::ENTER];
+    desk.keys(&shortcut);
+    assert!(desk.input.take_reader_request());
+    assert!(!desk.input.take_reader_request());
+    assert_eq!(desk.text(), "");
+    desk.windows.lock();
+    desk.keys(&shortcut);
+    assert!(desk.input.take_reader_request());
+    desk.keys(&[code::ENTER]);
+    assert!(!desk.input.take_reader_request());
+}
+
+#[test]
 fn one_finger_belongs_to_the_program() {
     let mut desk = Desk::new(&Layout::ITALIAN);
     desk.fingers(nova_input::Phase::Down, 1, 33_000);

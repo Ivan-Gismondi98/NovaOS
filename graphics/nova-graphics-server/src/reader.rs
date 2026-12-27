@@ -20,8 +20,13 @@ pub(crate) struct Reader {
     channel: Option<Channel>,
     /// Quando cercarlo. `None` se è collegato, spento o non tornerà più.
     next_attempt: Option<Duration>,
-    /// Da dire appena si può: chi accende il lettore deve sapere dov'è.
+    /// Ciò che c'è sullo schermo: chi accende il lettore deve sapere dov'è.
     text: Option<Title>,
+    /// Non ha ancora risposto all'ultima richiesta. Una alla volta: chi scrive in fretta sente l'ultimo carattere, invece
+    /// di riempire la coda.
+    is_busy: bool,
+    /// Il testo va ancora inviato, o il silenzio se non c'è.
+    is_waiting: bool,
 }
 
 impl Reader {
@@ -37,9 +42,7 @@ impl Reader {
         if self.is_on == is_on {
             return;
         }
-        if !is_on {
-            self.send(STOP, "");
-        }
+        // Senza più questo canale il lettore tace.
         *self = Self {
             is_on,
             next_attempt: is_on.then_some(Duration::ZERO),
@@ -60,9 +63,9 @@ impl Reader {
                     "non disponibile"
                 }
             );
-            if let Some(text) = self.text {
-                self.send(SAY, text.as_str());
-            }
+            self.is_busy = false;
+            self.is_waiting = self.text.is_some();
+            self.send();
         }
         Ok(())
     }
@@ -70,19 +73,28 @@ impl Reader {
     /// Dice un testo al posto di quello precedente.
     pub(crate) fn say(&mut self, text: Title) {
         self.text = Some(text);
-        self.send(SAY, text.as_str());
+        self.is_waiting = true;
+        self.send();
     }
 
     /// Smette, e dimentica ciò che c'era sullo schermo.
     pub(crate) fn stop(&mut self) {
         if self.text.take().is_some() {
-            self.send(STOP, "");
+            self.is_waiting = true;
+            self.send();
         }
     }
 
-    fn send(&mut self, kind: u32, text: &str) {
+    fn send(&mut self) {
         let Some(channel) = &self.channel else {
             return;
+        };
+        if self.is_busy || !self.is_waiting {
+            return;
+        }
+        let (kind, text) = match &self.text {
+            Some(text) => (SAY, text.as_str()),
+            None => (STOP, ""),
         };
         let mut message = Message {
             protocol: PROTOCOL,
@@ -91,27 +103,36 @@ impl Reader {
             ..Message::default()
         };
         // Un lettore che non legge non deve far attendere il puntatore.
-        if channel.send(&mut message, NOW).is_err() {
+        let result = channel.send(&mut message, NOW);
+        self.is_waiting = false;
+        self.is_busy = true;
+        if result.is_err() {
             self.disconnect();
         }
     }
 
     fn disconnect(&mut self) {
         self.channel = None;
-        // Se è stato questo testo a interromperlo, ripeterlo lo interromperebbe di nuovo.
-        self.text = None;
+        if !self.is_waiting {
+            // Se è stato questo testo a interromperlo, ripeterlo lo interromperebbe di nuovo.
+            self.text = None;
+        }
         self.next_attempt = Some(nova_rt::now() + RETRY);
         log!("Lettore dello schermo interrotto");
     }
 
-    /// Legge le risposte arrivate, che servono solo a sapere se il lettore funziona.
+    /// Legge le risposte arrivate, e invia ciò che nel frattempo è cambiato.
     pub(crate) fn read(&mut self) {
         while let Some(channel) = &self.channel {
             match channel.receive(&mut [], NOW) {
                 Err(CallError::TimedOut) => return,
                 Ok(received)
                     if received.protocol == PROTOCOL
-                        && matches!(received.kind, reply::DONE | reply::SILENT) => {}
+                        && matches!(received.kind, reply::DONE | reply::SILENT) =>
+                {
+                    self.is_busy = false;
+                    self.send();
+                }
                 _ => self.disconnect(),
             }
         }

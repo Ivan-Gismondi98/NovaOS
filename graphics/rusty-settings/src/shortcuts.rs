@@ -123,7 +123,8 @@ impl Settings {
                     list(gestures),
                     caption(
                         "Ctrl+Alt+Esc riporta alle scorciatoie iniziali fino alla fine della sessione. Ctrl+Alt+Canc \
-                         blocca sempre lo schermo. Queste due non si cambiano.",
+                         blocca sempre lo schermo, Ctrl+Sistema+Invio accende e spegne il lettore dello schermo. \
+                         Queste tre non si cambiano.",
                     ),
                     reset(),
                 ]

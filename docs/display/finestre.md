@@ -144,6 +144,7 @@ La disposizione è quella italiana: AltGr scrive `[ ] { } @ # €`, più `` ` ``
 | Sistema+B, Sistema+T | Passa alla barra o al dock |
 | Sistema+N, Sistema+A | Apre le [notifiche](../apps/scrivania.md#notifiche) o i [Controlli rapidi](../apps/scrivania.md#controlli-rapidi) |
 | Ctrl+Alt+Esc | Torna al profilo predefinito dei gesti |
+| Ctrl+Sistema+Invio | Accende o spegne il [lettore dello schermo](../design/componenti.md#lettore-schermo), anche prima dell'accesso |
 
 Con Alt+F7 e Alt+F8 ogni freccia vale 16 punti, 1 con Maiusc. Invio conferma, Esc annulla. Le scorciatoie del sistema non arrivano ai programmi. L'elenco completo, i profili e i gesti sono in [NOVA Interaction Engine](../design/NOVA_INTERACTION_ENGINE.md).
 

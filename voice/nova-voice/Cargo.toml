@@ -1,0 +1,48 @@
+# Workspace a sé: le librerie con licenza GPL-3.0-or-later restano nel suo Cargo.lock, e nessun altro
+# componente del sistema le usa. La toolchain è la stessa.
+[workspace]
+
+[package]
+name = "nova-voice"
+description = "Voce italiana del lettore dello schermo di NOVA OS, con eSpeak NG"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+repository = "https://github.com/Ivan-Gismondi98/NovaOS"
+license = "GPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "nova-voice"
+bench = false
+
+[dependencies]
+espeak-ng = { version = "=0.3.0", default-features = false }
+
+[dev-dependencies]
+# Regole e suoni dell'italiano: li copia `examples/dati.rs`, il programma non li contiene.
+espeak-ng = { version = "=0.3.0", default-features = false, features = ["bundled-data-it"] }
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-audio-client = { path = "../../audio/nova-audio-client" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-screen-reader = { path = "../../services/nova-screen-reader" }
+nova-service = { path = "../../services/nova-service" }
+
+[lints.rust]
+rust_2018_idioms = { level = "warn", priority = -1 }
+unsafe_code = "deny"
+unreachable_pub = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("nova"))'] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.release]
+lto = true
+codegen-units = 1

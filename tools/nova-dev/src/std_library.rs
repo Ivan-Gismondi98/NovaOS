@@ -97,17 +97,31 @@ const PROGRAMS: [(&str, &str, &str); 25] = [
     ("third_party/hexyl", "hexyl", "hexyl"),
 ];
 
-/// Servizi che ne hanno bisogno per essere compilati, ma non la usano: cartella ed eseguibile.
-const SERVICES: [(&str, &str); 1] = [("graphics/nova-graphics-server", GRAPHICS_SERVER)];
+/// Servizi che ne hanno bisogno: cartella ed eseguibile. Quello grafico la richiede solo per essere compilato.
+const SERVICES: [(&str, &str); 2] = [
+    ("graphics/nova-graphics-server", GRAPHICS_SERVER),
+    (VOICE_DIRECTORY, VOICE),
+];
 const GRAPHICS_SERVER: &str = "nova-graphics-server";
+const VOICE: &str = "nova-voice";
+pub(crate) const VOICE_DIRECTORY: &str = "voice/nova-voice";
 
 /// Il servizio grafico, compilato da [`programs`].
 pub(crate) fn graphics_server() -> PathBuf {
+    service(GRAPHICS_SERVER)
+}
+
+/// La voce del lettore dello schermo, compilata da [`programs`].
+pub(crate) fn voice() -> PathBuf {
+    service(VOICE)
+}
+
+fn service(name: &str) -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     root.join("target/nova/programmi")
         .join(TARGET)
         .join("release")
-        .join(GRAPHICS_SERVER)
+        .join(name)
 }
 
 /// Compila la libreria, se qualcosa è cambiato, e i programmi. Ne restituisce nomi e percorsi.

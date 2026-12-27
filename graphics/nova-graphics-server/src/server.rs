@@ -107,6 +107,8 @@ struct Server {
     screens: Screens,
     inputs: Inputs,
     reader: Reader,
+    /// Lettore acceso o spento con la tastiera, finché non cambia la preferenza.
+    reader_choice: Option<bool>,
     /// Da segnalare quando l'utente blocca lo schermo. Assente se non può farlo.
     lock_news: Option<Event>,
     painter: VelloEngine,
@@ -144,6 +146,7 @@ pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
         screens: Screens::new(Channel(wallpapers.ok_or(Problem::Resources)?), theme)?,
         inputs: Inputs::new()?,
         reader: Reader::default(),
+        reader_choice: None,
         lock_news: None,
         painter: VelloEngine::new(true),
         is_stale: true,
@@ -220,6 +223,11 @@ impl Server {
             self.is_stale = true;
             self.point()?;
         }
+        if self.inputs.take_reader_request() {
+            let is_on = self.reader_choice.unwrap_or(self.preferences.reads_aloud);
+            self.reader_choice = Some(!is_on);
+            self.style(self.preferences);
+        }
         // L'avviso di un cambiamento segue il canale del gestore, e chi lo attende lo consuma.
         if ready == Some(1) && self.screens.has_driver() {
             self.screens.refresh(&mut self.windows)?;
@@ -272,6 +280,10 @@ impl Server {
             return false;
         };
         appearance.utc_quarters = clock.quarters;
+        if preferences.reads_aloud != self.preferences.reads_aloud {
+            self.reader_choice = None;
+        }
+        appearance.is_read_aloud = self.reader_choice.unwrap_or(appearance.is_read_aloud);
         self.preferences = preferences;
         self.is_styled = true;
         let wait = if preferences.appearance == Appearance::Automatic {

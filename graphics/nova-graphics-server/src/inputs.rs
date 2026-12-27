@@ -166,6 +166,11 @@ impl Inputs {
         has_news
     }
 
+    /// Vero se una scorciatoia ha appena acceso o spento il lettore dello schermo.
+    pub(crate) fn take_reader_request(&mut self) -> bool {
+        self.manager.take_reader_request()
+    }
+
     fn read_device(&mut self, index: usize, windows: &mut WindowManager) {
         let device = &mut self.devices[index];
         for _ in 0..BATCH {

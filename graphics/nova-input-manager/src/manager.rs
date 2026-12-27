@@ -118,6 +118,11 @@ impl InputManager {
         self.keyboard.take_restored()
     }
 
+    /// Vero se l'utente ha appena acceso o spento il lettore dello schermo con la tastiera.
+    pub fn take_reader_request(&mut self) -> bool {
+        self.keyboard.take_reader_request()
+    }
+
     /// Ciò che chi riconosce i gesti deve sapere, in ordine. A ogni richiesta corrisponde un esito, da
     /// passare a [`Self::gesture`]: se non arriva, il gesto resta della finestra.
     pub fn take_requests(&mut self) -> Vec<Request> {

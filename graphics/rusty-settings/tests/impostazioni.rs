@@ -352,6 +352,7 @@ fn every_choice_is_saved_at_once() {
     window.click(Role::Radio, "NOVA Deep Blue");
     window.click(Role::Radio, "Viola");
     window.click(Role::Switch, "Contrasto aumentato");
+    window.click(Role::Switch, "Lettore dello schermo");
     window.slide("Dimensione del testo", 0.5);
     let percent = window.preferences().text_scale.percent();
     assert!(
@@ -361,7 +362,7 @@ fn every_choice_is_saved_at_once() {
     window.slide("Dimensione del testo", 0.99);
     window.click(Role::Radio, "Ridotte");
     let expected = "tema-scuro = deep-blue\naspetto = automatico\nscuro-dalle = 00:00\ncolore = #8250df\n\
-                    contrasto = aumentato\ntesto = 200%\nmovimento = ridotto";
+                    contrasto = aumentato\ntesto = 200%\nmovimento = ridotto\nlettore-schermo = acceso";
     assert_eq!(
         window.preferences(),
         Preferences::default().changed(expected).unwrap()

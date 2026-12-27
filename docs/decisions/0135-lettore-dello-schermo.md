@@ -1,6 +1,6 @@
 # 0135 — Lettore dello schermo
 
-- **Stato:** Piano approvato; piano operativo e dettagli scelti dall'autore durante la delega della notte, da rivedere. La voce non è scelta
+- **Stato:** Piano approvato; piano operativo e dettagli scelti dall'autore durante la delega della notte, da rivedere. La voce è nella decisione [0172](0172-voce-italiana.md)
 - **Data:** 27 dicembre 2026
 - **Approvata da:** Responsabile del progetto, con il piano della Fase 13
 - **Riferimenti:** decisioni [0100](0100-componenti-nelle-finestre.md), [0109](0109-gesti-in-un-servizio.md) e [0134](0134-accesso-e-blocco.md)
@@ -26,7 +26,7 @@ Il responsabile del progetto ha chiesto che il lettore dello schermo sia «previ
 
 ## La voce
 
-Manca. Nelle Impostazioni la voce "Lettore dello schermo" è visibile ma non disponibile, con il motivo. `services/nova-screen-reader` definisce ciò che serve, il tratto `Voice`; gli scenari lo provano con una voce che scrive nel registro ciò che direbbe.
+La [decisione 0172](0172-voce-italiana.md) ne ha poi scelta una. All'inizio mancava, e nelle Impostazioni il lettore era visibile ma non disponibile. `services/nova-screen-reader` definisce ciò che serve, il tratto `Voice`; gli scenari lo provano con una voce che scrive nel registro ciò che direbbe.
 
 La libreria da usare resta una scelta del responsabile del progetto, perché l'unica trovata in Rust con una voce italiana completa ha la licenza GPL-3.0.
 
@@ -39,5 +39,5 @@ La libreria da usare resta una scelta del responsabile del progetto, perché l'u
 
 - Le applicazioni che non usano il toolkit restano mute, come quelle per Linux.
 - Si sentono solo i componenti raggiungibili con la tastiera. Paragrafi, risultati di una ricerca che cambiano e notifiche non si annunciano ancora.
-- Prima dell'accesso il lettore è spento: la preferenza appartiene a un utente che non è ancora noto. La scorciatoia per accenderlo da quella schermata arriva con la voce.
+- Prima dell'accesso il lettore è spento: la preferenza appartiene a un utente che non è ancora noto. Lo accende una scorciatoia, vedere la [decisione 0172](0172-voce-italiana.md).
 - Quanto le frasi siano comode va giudicato da chi usa davvero un lettore, con la voce.

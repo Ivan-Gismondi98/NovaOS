@@ -231,7 +231,7 @@ Peso 8, in corso.
 - QEMU, `gesti`: profili e gesti scelti da ogni utente nelle Impostazioni
 - QEMU, `gesti`: tempo del doppio clic e movimento tollerato in ogni applicazione, a scelta dell'utente
 - QEMU, `lettore`: lettore dello schermo, che segue il componente in uso anche a schermo bloccato
-- da fare: voce italiana del lettore dello schermo
+- QEMU, `voce`: voce italiana del lettore dello schermo, che si accende anche prima dell'accesso
 - QEMU, `scorciatoie`: scorciatoie da tastiera scelte da ogni utente
 - QEMU, `fuso-orario`: fuso orario di ogni utente e ora legale per orologio, aspetto automatico e date
 - da fare: data e ora regolabili, anche dalla rete

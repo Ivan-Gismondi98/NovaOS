@@ -40,10 +40,15 @@ pub(crate) fn environment() -> &'static Environment {
     ENVIRONMENT.get_or_init(Environment::empty)
 }
 
-/// Legge i dati di avvio. Un programma avviato senza ha un ambiente vuoto.
+/// Legge i dati di avvio. Un programma avviato senza ha un ambiente vuoto, e un servizio ha solo il canale del suo gestore.
 #[cfg_attr(test, allow(dead_code))]
-pub(super) fn init(channel: u64) {
+pub(super) fn init(kind: u64, channel: u64) {
     let environment = match Handle::from_raw(channel) {
+        Some(handle) if kind == startup::SERVICE => {
+            let mut environment = Environment::empty();
+            environment.add(Kind::Service, startup::MANAGER.into(), Some(handle));
+            environment
+        }
         Some(handle) => Environment::receive(&Channel(handle)),
         None => Environment::empty(),
     };

@@ -13,6 +13,12 @@ use nova_rt::ipc::{Channel, Handle, Message};
 /// disegnare una finestra.
 pub const STACK_PAGES: u32 = 64;
 
+/// Primo argomento di un servizio dichiarato sul disco. Il suo canale è quello del gestore dei servizi, non quello con i
+/// dati di questo modulo.
+pub const SERVICE: u64 = 1;
+/// Nome con cui un servizio che usa la libreria standard trova il canale del suo gestore.
+pub const MANAGER: &str = "gestore";
+
 /// Protocollo; i 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x5354_0001;
 /// Byte di ogni messaggio. I dati più lunghi si dividono in più messaggi.

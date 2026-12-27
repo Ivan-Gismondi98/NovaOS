@@ -868,6 +868,7 @@ pub(crate) fn create_desktop(
         | Script::Layout
         | Script::Login
         | Script::Reader
+        | Script::Voice
         | Script::Idle
         | Script::Real => (
             &[(1001, DEEP_BLUE)][..],
@@ -897,7 +898,10 @@ pub(crate) fn create_desktop(
     for user in 1000..=1002 {
         write(format!("{user}-applicazioni.txt"), favorites)?;
     }
-    if !matches!(script, Script::Login | Script::Reader | Script::Idle) {
+    if !matches!(
+        script,
+        Script::Login | Script::Reader | Script::Voice | Script::Idle
+    ) {
         return create_with_desktop(directory, programs, "prova-scrivania");
     }
     add_services(directory)?;
@@ -910,6 +914,10 @@ pub(crate) fn create_desktop(
     if script == Script::Reader {
         write("1000.txt".into(), READER)?;
         add_reader(&content)?;
+    }
+    if script == Script::Voice {
+        write("1000.txt".into(), READER)?;
+        add_voice(&content)?;
     }
     let content = [
         ("accesso", "prova-accesso"),
@@ -936,6 +944,37 @@ fn add_reader(content: &Path) -> Result<(), Error> {
     )
 }
 
+/// Aggiunge il lettore dello schermo con la voce del sistema.
+fn add_voice(content: &Path) -> Result<(), Error> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let service = content.join("servizi/lettore");
+    fs::create_dir_all(&service)?;
+    fs::copy(
+        root.join(std_library::VOICE_DIRECTORY).join("servizio.txt"),
+        service.join("servizio.txt"),
+    )?;
+    fs::copy(std_library::voice(), service.join("programma"))?;
+    let data = content.join("voce");
+    let data = data.to_str().ok_or("percorso temporaneo non valido")?;
+    voice_example("dati", &[data])
+}
+
+/// Esegue un esempio di `voice/nova-voice`. Un programma a parte, come sul sistema: `cargo nova` non contiene codice con
+/// la sua licenza.
+pub(crate) fn voice_example(name: &str, arguments: &[&str]) -> Result<(), Error> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    image::execute(
+        cargo::command()
+            .args(["run", "--release", "--locked", "--quiet", "--example", name])
+            .arg("--manifest-path")
+            .arg(root.join(std_library::VOICE_DIRECTORY).join("Cargo.toml"))
+            .arg("--target-dir")
+            .arg(root.join("target/nova/voce"))
+            .arg("--")
+            .args(arguments),
+    )
+}
+
 /// Il sistema come lo riceverà chi lo usa: nessun utente e nessun programma di prova.
 fn create_real(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
     create(directory, &prepare_real(directory, programs)?)
@@ -956,6 +995,7 @@ fn prepare_real<'a>(
         install_system(&content, programs, name, manifest)?;
     }
     add_services(directory)?;
+    add_voice(&content)?;
     let content = [
         ("accesso", "accesso-di-sistema"),
         ("scrivania", "scrivania-di-sistema"),
