@@ -60,7 +60,10 @@ impl Element {
     /// Voce dello stesso elenco, menu o dock.
     pub(crate) fn is_sibling(&self, other: &Self) -> bool {
         // Le righe di una griglia sono contenitori distinti dello stesso elenco.
-        let is_grid = matches!(self.kind, Kind::GridItem { .. } | Kind::ListItem { .. });
+        let is_grid = matches!(
+            self.kind,
+            Kind::GridItem { .. } | Kind::ListItem { .. } | Kind::Preview { .. }
+        );
         let is_same_list = other.parent == self.parent || (is_grid && other.layer == self.layer);
         is_same_list && core::mem::discriminant(&other.kind) == core::mem::discriminant(&self.kind)
     }
@@ -498,6 +501,7 @@ impl Metrics<'_> {
             | Kind::Field { .. }
             | Kind::NavItem { .. }
             | Kind::GridItem { .. }
+            | Kind::Preview { .. }
             | Kind::ListItem { .. }
             | Kind::MenuItem { .. } => available,
         };
@@ -580,6 +584,7 @@ impl Metrics<'_> {
                 };
                 tile_text_top(self.theme) + lines as f32 * caption + bottom
             }
+            Kind::Preview { height, .. } => height + preview_frame(self.theme),
             Kind::GridItem { label, size, .. } => {
                 let style = self.style(TextRole::Caption);
                 let inner = width - 2.0 * base::SPACE_1;
@@ -806,6 +811,9 @@ impl Metrics<'_> {
                 }
                 lines
             }
+            Kind::Preview { label, .. } => {
+                one(label, TextRole::Caption, width - 2.0 * base::SPACE_2)
+            }
             Kind::GridItem { label, .. } => {
                 let maximum = width - 2.0 * base::SPACE_1;
                 let style = self.style(TextRole::Caption);
@@ -857,6 +865,21 @@ impl Metrics<'_> {
 /// Valore scritto accanto a un cursore e letto dalle tecnologie assistive.
 pub(crate) fn slider_value(value: f32, text: Option<&str>) -> String {
     text.map_or_else(|| format!("{}%", (value * 100.0 + 0.5) as u8), String::from)
+}
+
+/// Altezza di un'anteprima oltre a quella dell'immagine: spazio attorno e nome.
+fn preview_frame(theme: &ResolvedTheme) -> f32 {
+    3.0 * base::SPACE_2 + theme.text(base::TYPE_CAPTION).line_height
+}
+
+/// Dove va disegnata l'immagine di un [`Node::preview`] che occupa `rect`.
+pub fn preview_area(theme: &ResolvedTheme, rect: Rect) -> Rect {
+    Rect::new(
+        rect.x + base::SPACE_2,
+        rect.y + base::SPACE_2,
+        (rect.width - 2.0 * base::SPACE_2).max(0.0),
+        (rect.height - preview_frame(theme)).max(0.0),
+    )
 }
 
 /// Un pulsante in colonna resta largo quanto il suo testo.

@@ -11,10 +11,10 @@ use std::time::Duration;
 use nova_compositor::{
     Canvas, Contents, CursorImage, Damage, Output, Wallpaper, Zone, draw_cursor, style,
 };
-use nova_display_protocol::control::Program;
+use nova_display_protocol::control::{Program, Rights};
 use nova_display_protocol::{
-    Appearance, Area, Button, Cursor, Damage as Changes, EventKind, Image, Layout, Motion, Point,
-    Request, Scale, Size, ThemeName, Title, WindowId,
+    Appearance, Area, Button, Cursor, Damage as Changes, EventKind, Image, Layout, Motion, News,
+    Panel, Place, Point, Previews, Request, Scale, Size, Slot, ThemeName, Title, WindowId,
 };
 use nova_renderer::VelloEngine;
 use nova_theme::{
@@ -538,6 +538,96 @@ fn images_for_another_scale_fill_the_window() {
     };
     computer.paint(1, area, [9, 9, 9, 255]);
     computer.update();
+    let expected = computer.redrawn();
+    assert!(computer.memory.0 == expected);
+}
+
+/// Una finestra e la panoramica che la copre, con la sua anteprima.
+#[test]
+fn previews_replace_the_windows_they_show() {
+    let mut computer = Computer::new((800, 600), 100);
+    let rights = Rights {
+        is_desktop: true,
+        ..Rights::default()
+    };
+    let desktop = Program {
+        rights,
+        ..Program::new("Scrivania")
+    };
+    computer.client = computer.manager.connect(desktop).unwrap();
+    computer.open(1, size(400, 200), "Prova");
+    let half = Area {
+        x: 200,
+        y: 0,
+        size: size(200, 200),
+    };
+    computer.paint(1, half, [200, 100, 0, 255]);
+    let left = Area { x: 0, ..half };
+    computer.update();
+    computer.paint(1, left, [10, 20, 30, 255]);
+    computer.update();
+    let content = computer
+        .manager
+        .window(computer.key(1))
+        .unwrap()
+        .content_bounds();
+    assert_eq!(computer.pixel(content.x + 5, content.y + 5), [10, 20, 30]);
+
+    let window = WindowId(2);
+    computer.request(&Request::OpenPanel {
+        window,
+        panel: Panel {
+            place: Place::Free,
+            border: 10,
+            gap: 10,
+            radius: 0,
+        },
+        size: size(1, 1),
+    });
+    computer.answer(|_, _| [90, 90, 90, 255]);
+    computer.update();
+    assert_eq!(computer.pixel(content.x + 5, content.y + 5), [90; 3]);
+
+    let mut number = None;
+    while let Some(news) = computer.manager.news(computer.client) {
+        computer.manager.news_sent(computer.client, &news);
+        if let News::Open(open) = news {
+            number = Some(open.number);
+        }
+    }
+    let slot = Slot {
+        number: number.unwrap(),
+        x: 100,
+        y: 100,
+        width: 100,
+        height: 100,
+    };
+    // Una finestra che non c'è e un riquadro fuori dalla superficie non si vedono.
+    let wrong = [
+        Slot {
+            number: 999,
+            ..slot
+        },
+        Slot { x: 750, ..slot },
+        Slot { width: 0, ..slot },
+    ];
+    let previews = Previews::new(wrong.into_iter().chain([slot]));
+    computer.request(&Request::ShowPreviews(window, previews));
+    computer.update();
+    // Larga il doppio che alta: resta al centro del riquadro.
+    assert_eq!(computer.pixel(150, 120), [90; 3]);
+    assert_eq!(computer.pixel(120, 150), [10, 20, 30]);
+    assert_eq!(computer.pixel(180, 150), [200, 100, 0]);
+    // L'anteprima segue la finestra anche mentre è coperta.
+    computer.paint(1, left, [60, 70, 80, 255]);
+    computer.update();
+    assert_eq!(computer.pixel(120, 150), [60, 70, 80]);
+    let expected = computer.redrawn();
+    assert!(computer.memory.0 == expected);
+
+    computer.request(&Request::Close(window));
+    computer.update();
+    assert_eq!(computer.pixel(content.x + 5, content.y + 5), [60, 70, 80]);
     let expected = computer.redrawn();
     assert!(computer.memory.0 == expected);
 }

@@ -159,6 +159,11 @@ pub(crate) enum Kind {
         label: String,
         shortcut: Option<String>,
     },
+    Preview {
+        label: String,
+        height: f32,
+        selected: bool,
+    },
     GridItem {
         label: String,
         icon: &'static str,
@@ -459,6 +464,19 @@ impl Node {
                 icon,
                 size,
                 initial: None,
+                selected,
+            },
+        )
+        .width(Length::Fill)
+    }
+
+    /// Riquadro per un'immagine alta `height`, con il nome sotto. Chi lo usa la disegna in [`crate::preview_area`].
+    pub fn preview(id: WidgetId, label: impl Into<String>, height: f32, selected: bool) -> Self {
+        Self::with_kind(
+            Some(id),
+            Kind::Preview {
+                label: label.into(),
+                height,
                 selected,
             },
         )

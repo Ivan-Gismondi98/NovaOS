@@ -509,6 +509,12 @@ impl Session {
             {
                 let face = self.state.face(part);
                 picture.draw(&mut self.desk, client, configurations[part as usize], &face)?;
+                if part == Part::Menu
+                    && let Some(previews) = self.state.previews(&mut picture.view)
+                {
+                    let request = Request::ShowPreviews(picture.window, previews);
+                    self.desk.request(client, &request)?;
+                }
             }
         }
         Ok(())

@@ -3,7 +3,7 @@
 use core::time::Duration;
 
 use nova_program::files::{Access, Error, FileError, Folder, Refusal};
-use nova_program::startup::{Kind, send};
+use nova_program::startup::{Kind, STACK_PAGES, send};
 use nova_rt::ipc::{Channel, Handle};
 use nova_rt::pipe::{self, Reader};
 use nova_rt::process::{self, Limits, Outcome, Process};
@@ -63,6 +63,7 @@ impl Session {
         let [near, far] = Channel::pair()?;
         let options = process::Launch {
             pages: launch.pages,
+            stack_pages: STACK_PAGES,
             limits: Limits {
                 threads: launch.threads,
                 ..Limits::NONE

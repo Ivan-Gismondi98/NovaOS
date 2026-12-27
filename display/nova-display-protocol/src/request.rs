@@ -1,4 +1,4 @@
-use crate::{Area, Image, Margins, Message, Panel, Size, Title, WindowId, word};
+use crate::{Area, Image, Margins, Message, Panel, Previews, Size, Title, WindowId, word};
 
 /// Zone di un [`Damage`], al massimo.
 pub const MAX_AREAS: usize = 16;
@@ -7,6 +7,7 @@ pub const MAX_REQUEST_LENGTH: usize = Message::MAX_LENGTH;
 
 const _: () = assert!(4 + 2 * Size::LENGTH + Title::MAX_LENGTH <= MAX_REQUEST_LENGTH);
 const _: () = assert!(5 + MAX_AREAS * Area::LENGTH <= MAX_REQUEST_LENGTH);
+const _: () = assert!(4 + Previews::MAX_LENGTH <= MAX_REQUEST_LENGTH);
 const _: () = assert!(4 + Panel::LENGTH + Size::LENGTH <= MAX_REQUEST_LENGTH);
 
 /// Forma del puntatore sopra una finestra.
@@ -75,10 +76,6 @@ impl Damage {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "le richieste durano il tempo di un invio, e qui non c'è memoria dinamica"
-)]
 pub enum Request {
     /// Chiede una finestra. Effetto: [`crate::EventKind::Configured`], oppure
     /// [`crate::EventKind::Refused`].
@@ -141,6 +138,8 @@ pub enum Request {
     ShowDesktop(u8),
     /// Sposta la finestra con questo numero in un desktop, e lo mostra.
     MoveToDesktop(u64, u8),
+    /// Anteprime da mostrare in una superficie [`crate::Place::Free`], al posto di quelle di prima.
+    ShowPreviews(WindowId, Previews),
 }
 
 impl Request {
@@ -256,6 +255,11 @@ impl Request {
                 put(&[*index]);
                 21
             }
+            Self::ShowPreviews(window, previews) => {
+                put(&window.0.to_le_bytes());
+                previews.encode(&mut put);
+                22
+            }
         };
         (kind, length)
     }
@@ -322,6 +326,7 @@ impl Request {
                 })
             }
             (15, []) => Some(Self::TakeKeyboard(window)),
+            (22, _) => Some(Self::ShowPreviews(window, Previews::decode(rest)?)),
             _ => None,
         }
     }
@@ -344,7 +349,7 @@ fn decode_damage(data: &[u8]) -> Option<Damage> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Place;
+    use crate::{MAX_PREVIEWS, Place, Slot};
 
     const WINDOW: WindowId = WindowId(0x0102_0304);
 
@@ -425,6 +430,17 @@ mod tests {
             Request::MeasureTransparency,
             Request::Notify(Message::new(longest, longest)),
             Request::Notify(Message::new("Fatto", "")),
+            Request::ShowPreviews(WINDOW, Previews::default()),
+            Request::ShowPreviews(
+                WINDOW,
+                Previews::new((0..MAX_PREVIEWS as u64).map(|number| Slot {
+                    number,
+                    x: 1,
+                    y: 2,
+                    width: u16::MAX,
+                    height: 300,
+                })),
+            ),
         ]
     }
 
@@ -451,6 +467,7 @@ mod tests {
                             | Request::SetTitle(..)
                             | Request::Present(..)
                             | Request::Notify(..)
+                            | Request::ShowPreviews(..)
                     ));
                 }
             }

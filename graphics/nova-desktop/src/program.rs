@@ -11,7 +11,7 @@ use nova_display_client::{
     Display, Door, EVENTS_LENGTH, Error, EventKind, Incoming, Margins, Panel, Size, Window,
     WindowId,
 };
-use nova_display_protocol::{Event, Request};
+use nova_display_protocol::{Event, Previews, Request};
 use nova_interaction::Operation;
 use nova_preferences::Gestures;
 use nova_preferences_client::{
@@ -37,6 +37,8 @@ struct Shown {
     surface: Surface,
     panel: Panel,
     size: Size,
+    /// Anteprime chieste per ultime.
+    previews: Previews,
 }
 
 pub struct Options<'a> {
@@ -502,6 +504,7 @@ impl Desktop<'_> {
                 surface,
                 panel,
                 size,
+                previews: Previews::default(),
             });
         }
         let Some(bar) = &mut self.parts[0] else {
@@ -521,6 +524,14 @@ impl Desktop<'_> {
                 shown.surface.view().invalidate();
                 let face = self.state.face(part);
                 shown.surface.draw(&self.display, &face)?;
+                if part == Part::Menu
+                    && let Some(previews) = self.state.previews(shown.surface.view())
+                    && previews != shown.previews
+                {
+                    shown.previews = previews;
+                    let request = Request::ShowPreviews(shown.surface.id(), previews);
+                    self.display.send(&request, None)?;
+                }
             }
         }
         Ok(())

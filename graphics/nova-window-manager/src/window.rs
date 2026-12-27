@@ -1,7 +1,8 @@
 use alloc::vec::Vec;
 
 use nova_display_protocol::{
-    Area, Configuration, Cursor, Damage, Image, Images, Layout, Panel, Place, Scale, Size, Title,
+    Area, Configuration, Cursor, Damage, Image, Images, Layout, Panel, Place, Previews, Scale,
+    Size, Title,
 };
 
 use crate::geometry::{sides, size};
@@ -64,6 +65,8 @@ pub struct Window {
     content: Option<Content>,
     changes: Vec<Area>,
     pub(crate) awaits_shown: bool,
+    /// Anteprime da mostrare in una superficie della scrivania.
+    pub(crate) previews: Previews,
 }
 
 /// Il programma non ha rispettato il protocollo.
@@ -104,6 +107,7 @@ impl Window {
             content: None,
             changes: Vec::new(),
             awaits_shown: false,
+            previews: Previews::default(),
         }
     }
 

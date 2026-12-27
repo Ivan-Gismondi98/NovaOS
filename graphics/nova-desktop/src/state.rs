@@ -22,6 +22,7 @@ use crate::notifications::{
     self, BANNER_CLOSE, BANNER_OPEN, CLEAR, DISMISS, MUTE, NOTIFICATION_LIST, NOTIFICATIONS, OPEN,
     QUIET, Received,
 };
+use crate::overview::{self, OPEN_OVERVIEW};
 use crate::{Installed, search};
 
 /// Tasto Esc, nella pagina 7 delle tabelle USB HID.
@@ -36,6 +37,8 @@ pub enum Menu {
     Notifications,
     /// Controlli rapidi.
     Controls,
+    /// Anteprime di tutte le finestre.
+    Overview,
     /// Edit Mode: si modifica il dock.
     Editing,
     User,
@@ -248,7 +251,15 @@ impl State {
                     self.commands.push(Command::End(leaving.end));
                 }
             }
-            News::Desktops(desktops) => self.desktops = desktops,
+            News::Desktops(desktops) => {
+                self.desktops = desktops;
+                let is_here = |window: &&OpenWindow| window.desktop == desktops.current;
+                let current = self
+                    .windows
+                    .iter()
+                    .find(|window| self.current == Some(window.number));
+                self.current = current.filter(is_here).map(|window| window.number);
+            }
             News::Notified(notification) => self.notified(&notification),
             News::Open(window) => {
                 if window.is_focused {
@@ -407,6 +418,11 @@ impl State {
                 self.is_menu_called = true;
                 None
             }
+            Call::Overview => {
+                self.toggle(Menu::Overview);
+                self.is_menu_called = true;
+                None
+            }
             Call::Edit => {
                 self.toggle(Menu::Editing);
                 self.is_menu_called = true;
@@ -543,7 +559,9 @@ impl State {
         if self.edit(id) {
             return;
         }
-        if id == WINDOWS {
+        if id == OPEN_OVERVIEW {
+            self.open_menu(Menu::Overview);
+        } else if id == WINDOWS {
             self.toggle(Menu::Windows);
         } else if id == USER {
             self.toggle(Menu::User);
@@ -595,7 +613,10 @@ impl State {
             self.mute_entry(number);
             self.commands.push(Command::SaveNotifications);
         } else if let Some(index) = position(id, DESKTOP, Desktops::MAX.into()) {
-            self.menu = None;
+            // Dalla panoramica si guarda in più desktop prima di scegliere.
+            if self.menu != Some(Menu::Overview) {
+                self.menu = None;
+            }
             self.commands.push(Command::ShowDesktop(index as u8));
         } else if let Some((number, index)) = self.moved(id) {
             self.menu = None;
@@ -682,7 +703,7 @@ pub struct Face<'a> {
 }
 
 impl Application for Face<'_> {
-    fn layers(&self, theme: &ResolvedTheme, width: f32, _: f32) -> Vec<Layer> {
+    fn layers(&self, theme: &ResolvedTheme, width: f32, height: f32) -> Vec<Layer> {
         if self.part == Part::Dock {
             let dock = layers::dock(self.state, theme);
             return [dock]
@@ -701,6 +722,9 @@ impl Application for Face<'_> {
             }
             Part::Menu if self.state.menu == Some(Menu::Controls) => {
                 Some(controls::layer(self.state, theme))
+            }
+            Part::Menu if self.state.menu == Some(Menu::Overview) => {
+                Some(overview::layer(self.state, theme, width, height))
             }
             Part::Menu if self.state.menu == Some(Menu::Editing) => edit::layer(self.state, theme),
             Part::Menu => layers::menu(self.state, theme),

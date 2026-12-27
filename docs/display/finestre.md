@@ -90,6 +90,12 @@ Ogni finestra sta in un desktop, e se ne vede uno per volta. Le scelte sono nell
 
 Solo la scrivania conosce i desktop e può spostare le finestre: per le applicazioni è una richiesta vietata.
 
+## Panoramica
+
+Sistema+Tab, il gesto del profilo in uso o il menu Finestre mostrano insieme le finestre del desktop. Un clic, un tocco o Invio porta davanti quella scelta; Esc chiude. In alto si passa a un altro desktop o se ne apre uno.
+
+La scrivania dispone i riquadri con `ShowPreviews`, e il servizio grafico ci disegna le finestre: il loro contenuto non arriva alla scrivania. La richiesta vale solo per la sua superficie `Place::Free`. Le scelte sono nella [decisione 0133](../decisions/0133-panoramica.md).
+
 ## Input
 
 - Un programma riceve solo l'input delle proprie finestre, con posizioni relative al contenuto.
@@ -106,6 +112,7 @@ La disposizione è quella italiana: AltGr scrive `[ ] { } @ # €`, più `` ` ``
 | Tasti | Effetto |
 |---|---|
 | Alt+Tab | Passa a un'altra finestra |
+| Sistema+Tab | Apre la panoramica |
 | Sistema+Su | Ingrandisce la finestra o la riporta com'era |
 | Alt+F7 | Sposta la finestra con le frecce |
 | Alt+F8 | Ridimensiona la finestra con le frecce |
@@ -182,7 +189,7 @@ Scenario `tempi-finestre`: quanto impiega il servizio a mostrare una finestra tr
 
 ## Limiti attuali
 
-- Panoramica e blocco schermo vengono riconosciuti ma non hanno ancora effetto (Fase 13).
+- Il blocco schermo viene riconosciuto ma non ha ancora effetto (Fase 13).
 - Disposizione della tastiera, velocità del mouse e profilo dei gesti non si possono ancora scegliere. I tasti morti e la composizione dei caratteri mancano.
 - Il puntatore di attesa è fermo.
 - Le finestre sono opache. Cornici e sfondo seguono le [preferenze](../services/preferenze.md) dell'utente; la pagina per sceglierle arriva con la tappa 13.5.

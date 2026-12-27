@@ -9,6 +9,10 @@ use core::time::Duration;
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
 
+/// Stack del thread principale di un programma con la libreria standard. Quello predefinito, da 64 KiB, non basta a
+/// disegnare una finestra.
+pub const STACK_PAGES: u32 = 64;
+
 /// Protocollo; i 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x5354_0001;
 /// Byte di ogni messaggio. I dati più lunghi si dividono in più messaggi.

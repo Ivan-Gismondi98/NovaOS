@@ -29,7 +29,7 @@ mod text;
 mod tests;
 
 pub use edit::{EditCommand, TextEdit};
-pub use frame::{Frame, Hit, Problem};
+pub use frame::{Frame, Hit, Problem, preview_area};
 pub use geometry::{Point, Rect};
 pub use input::{Action, Interaction, Key, UiEvent};
 pub use node::{

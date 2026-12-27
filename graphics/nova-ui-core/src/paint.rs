@@ -2,7 +2,8 @@ use nova_theme::{Color, QuickTile, ResolvedTheme, RunningIndicator, Shadow, base
 
 use crate::frame::{
     Element, ICON, LIST_ICON, PlacedLayer, RADIO_SIZE, SWITCH_HEIGHT, SWITCH_WIDTH, TILE_ICON,
-    grid_text_top, icon_factor, list_text_left, radio_text_left, style, tile_face, tile_text_top,
+    grid_text_top, icon_factor, list_text_left, preview_area, radio_text_left, style, tile_face,
+    tile_text_top,
 };
 use crate::node::Kind;
 use crate::{
@@ -476,6 +477,22 @@ impl Painter<'_> {
                     );
                 }
                 self.status(element, x, rect.y + row - 4.0);
+            }
+            Kind::Preview { selected, .. } => {
+                if *selected {
+                    self.push(Command::Stroke {
+                        rect,
+                        radius: base::RADIUS_MD,
+                        width: 2.0,
+                        color: colors.accent,
+                    });
+                }
+                self.feedback(element, rect, base::RADIUS_MD);
+                // Fa risaltare un'immagine più piccola, o dello stesso colore del pannello.
+                let area = preview_area(self.theme, rect);
+                self.fill(area, base::RADIUS_MD, colors.text.with_opacity(0.1));
+                let y = rect.bottom() - base::SPACE_2 - self.line_height(TextRole::Caption);
+                self.centered_text(&element.lines[0], rect, y, fade(colors.text));
             }
             Kind::GridItem {
                 icon,

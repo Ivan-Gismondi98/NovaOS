@@ -10,8 +10,8 @@ use std::time::Duration;
 use nova_app_protocol::{Controls, Network, System, Volume};
 use nova_desktop::{BAR, Command, DOCK, End, Installed, MENU, Menu, NOTE, Part, State};
 use nova_display_protocol::{
-    Button, Configuration, EventKind, Message, Modifiers, News, Notification, OpenWindow, Phase,
-    Place, Point, Scale, Shortcut, Size, Title,
+    Button, Configuration, Desktops, EventKind, Message, Modifiers, News, Notification, OpenWindow,
+    Phase, Place, Point, Scale, Shortcut, Size, Title,
 };
 use nova_preferences::{Applications, Preferences};
 use nova_ui::core::{Action, Role, WidgetId};
@@ -835,4 +835,116 @@ fn windows_menus_and_warnings_have_their_sounds() {
     desk.state.take_sounds();
     desk.state.apply(notified(3, "Agenda", "Riunione"));
     assert!(desk.state.take_sounds().is_empty());
+}
+
+fn open_in(number: u64, desktop: u8, is_focused: bool) -> News {
+    let News::Open(window) = open(number, 1, &format!("Finestra {number}"), is_focused) else {
+        unreachable!();
+    };
+    News::Open(OpenWindow { desktop, ..window })
+}
+
+#[test]
+fn desktops_are_offered_only_when_they_help() {
+    let mut desk = Desk::new("", &[]);
+    desk.click(Part::Bar, None, "Finestre");
+    let names = texts(&mut desk, Part::Menu);
+    assert!(
+        !names.iter().any(|name| name.contains("esktop")),
+        "{names:?}"
+    );
+
+    // Una finestra sola non si sposta in un desktop nuovo.
+    desk.state.apply(open_in(1, 0, true));
+    let names = texts(&mut desk, Part::Menu);
+    assert!(names.iter().any(|name| name == "Nuovo desktop"));
+    assert!(!names.iter().any(|name| name.starts_with("Sposta")));
+
+    desk.state.apply(News::Desktops(Desktops {
+        current: 1,
+        count: 2,
+    }));
+    desk.state.apply(open_in(2, 1, true));
+    let names = texts(&mut desk, Part::Bar);
+    assert!(
+        names.iter().any(|name| name == "Desktop 2 di 2"),
+        "{names:?}"
+    );
+
+    let mut menu = desk.view(Part::Menu);
+    assert_eq!(
+        desk.click(Part::Menu, Some(&mut menu), "Sposta nel desktop precedente"),
+        [Command::MoveToDesktop(2, 0)]
+    );
+    assert_eq!(desk.state.menu(), None);
+    desk.click(Part::Bar, None, "Finestre");
+    let mut menu = desk.view(Part::Menu);
+    assert_eq!(
+        desk.click(Part::Menu, Some(&mut menu), "Desktop 1"),
+        [Command::ShowDesktop(0)]
+    );
+}
+
+#[test]
+fn the_overview_places_the_windows_of_the_visible_desktop() {
+    let mut desk = Desk::new("", &[]);
+    desk.state.apply(News::Desktops(Desktops {
+        current: 0,
+        count: 2,
+    }));
+    for number in 1..=3 {
+        desk.state.apply(open_in(number, 0, number == 3));
+    }
+    desk.state.apply(open_in(9, 1, false));
+    desk.state.called(Shortcut::Overview);
+    assert_eq!(desk.state.menu(), Some(&Menu::Overview));
+    let (panel, _) = desk.state.place(Part::Menu, &mut desk.bar).unwrap();
+    assert_eq!(panel.place, Place::Free);
+    let mut view = desk.view(Part::Menu);
+    let size = Size::new(1300, 700).unwrap();
+    view.handle(&mut desk.state.face(Part::Menu), configured(size));
+
+    let previews = desk.state.previews(&mut view).unwrap();
+    let slots: Vec<_> = previews.slots().collect();
+    let mut numbers: Vec<u64> = slots.iter().map(|slot| slot.number).collect();
+    numbers.sort_unstable();
+    assert_eq!(numbers, [1, 2, 3]);
+    for slot in &slots {
+        assert!(slot.width > 100 && slot.height > 100, "{slot:?}");
+        assert!(slot.x + slot.width <= 1300 && slot.y + slot.height <= 700);
+    }
+
+    // Si può guardare un altro desktop senza chiuderla, poi scegliere una finestra.
+    assert_eq!(
+        desk.click(Part::Menu, Some(&mut view), "Desktop 2"),
+        [Command::ShowDesktop(1)]
+    );
+    assert_eq!(desk.state.menu(), Some(&Menu::Overview));
+    desk.state.apply(News::Desktops(Desktops {
+        current: 1,
+        count: 2,
+    }));
+    view.invalidate();
+    let previews = desk.state.previews(&mut view).unwrap();
+    assert_eq!(previews.slots().map(|slot| slot.number).next(), Some(9));
+    assert_eq!(
+        desk.click(Part::Menu, Some(&mut view), "Finestra 9"),
+        [Command::Activate(9)]
+    );
+    assert_eq!(desk.state.menu(), None);
+    assert_eq!(desk.state.previews(&mut view), None);
+
+    // Esc la chiude senza scegliere.
+    desk.state.called(Shortcut::Overview);
+    let mut view = desk.view(Part::Menu);
+    let escape = EventKind::Key {
+        time: Duration::ZERO,
+        code: 0x29,
+        is_pressed: true,
+        is_repeated: false,
+        modifiers: Modifiers::default(),
+    };
+    view.handle(&mut desk.state.face(Part::Menu), escape);
+    assert_eq!(desk.state.menu(), None);
+    assert_eq!(desk.state.take_commands(), [Command::ReturnKeyboard]);
 }

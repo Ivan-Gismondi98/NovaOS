@@ -22,6 +22,7 @@ mod geometry;
 mod input;
 mod manager;
 mod outbox;
+mod overview;
 mod sharing;
 mod window;
 

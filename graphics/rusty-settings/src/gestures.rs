@@ -67,19 +67,6 @@ fn capitalized(text: &str) -> String {
     })
 }
 
-/// Ha effetto solo dalla tappa della panoramica.
-fn is_planned(operation: Operation) -> bool {
-    operation == Operation::WindowOverview
-}
-
-fn name(operation: Operation) -> String {
-    if is_planned(operation) {
-        format!("{}, non ancora disponibile", operation.label())
-    } else {
-        operation.label().into()
-    }
-}
-
 /// Ciò che l'utente deve sapere sulle proprie scelte.
 fn warnings(gestures: &Gestures) -> Vec<Node> {
     let Ok(engine) = gestures.engine() else {
@@ -151,7 +138,7 @@ impl Settings {
             ),
         ];
         rows.extend((0..).zip(Gestures::swipes()).map(|(index, gesture)| {
-            let operation = name(gestures.operation(gesture));
+            let operation = gestures.operation(gesture).label();
             let title = capitalized(&gesture.label());
             // Il nome intero serve a chi ascolta lo schermo, e a chi legge resta una riga sola.
             Node::row([Node::button(
@@ -262,7 +249,11 @@ impl Settings {
 fn assign(gestures: &Gestures, gesture: Interaction) -> Vec<Node> {
     let current = gestures.operation(gesture);
     let nodes = (0..).zip(OPERATIONS).map(|(index, operation)| {
-        Node::radio(OPERATION.item(index), name(operation), operation == current)
+        Node::radio(
+            OPERATION.item(index),
+            operation.label(),
+            operation == current,
+        )
     });
     vec![
         group([

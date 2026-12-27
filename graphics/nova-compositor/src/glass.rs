@@ -79,7 +79,8 @@ pub(crate) struct Shape {
 }
 
 impl Shape {
-    fn coverage(&self, x: i32, y: i32) -> u8 {
+    /// Opacità della forma in un pixel.
+    pub(crate) fn coverage(&self, x: i32, y: i32) -> u8 {
         let Zone {
             left,
             top,

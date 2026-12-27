@@ -6,7 +6,9 @@ use alloc::vec::Vec;
 use nova_display_protocol::{Area, PIXEL_LENGTH};
 use nova_renderer::VelloEngine;
 use nova_theme::{Color, ResolvedTheme, base};
-use nova_window_manager::{Changed, Content, MemoryId, Screen, Window, WindowKey, WindowManager};
+use nova_window_manager::{
+    Bounds, Changed, Content, MemoryId, Screen, Window, WindowKey, WindowManager,
+};
 
 use crate::blend::{PIXEL, make_opaque, mask, swap_red_and_blue, under};
 use crate::frame::{Frame, Look, Metrics, style};
@@ -43,7 +45,14 @@ struct Shown {
     is_exact: bool,
     /// Superficie della scrivania: niente cornice, e lascia vedere ciò che ha dietro. Vale la sua parte utile.
     panel: Option<Shape>,
+    /// Finestra rimpicciolita nella panoramica: solo il contenuto, con gli angoli arrotondati.
+    preview: Option<Shape>,
 }
+
+/// Raggio degli angoli di un'anteprima, in punti.
+const PREVIEW_RADIUS: i32 = 6;
+/// Pixel della finestra, per lato, letti per ogni pixel di un'anteprima.
+const MAX_SAMPLES: i32 = 4;
 
 /// Sfondo di uno schermo, in pixel.
 fn background(
@@ -93,6 +102,8 @@ pub struct Canvas {
     row: Vec<u8>,
     line: Vec<u8>,
     wide: Vec<u8>,
+    /// Somme dei colori per le anteprime.
+    sums: Vec<u16>,
 }
 
 impl Canvas {
@@ -122,6 +133,7 @@ impl Canvas {
             row: vec![0; columns * PIXEL],
             line: vec![0; columns * PIXEL],
             wide: Vec::new(),
+            sums: Vec::new(),
         }
     }
 
@@ -284,8 +296,12 @@ impl Canvas {
         damage: &mut Damage,
     ) -> Result<(), String> {
         let area = self.area();
-        let mut next = Vec::new();
+        let mut next: Vec<Shown> = Vec::new();
+        let is_covered = manager.is_covered(self.screen);
         for window in manager.windows() {
+            if is_covered && !window.is_panel() {
+                continue;
+            }
             let Some((shown, look)) = self.place(manager, window) else {
                 continue;
             };
@@ -314,17 +330,24 @@ impl Canvas {
                 })?;
                 self.frames.insert(shown.key, frame);
             }
+            let previews = manager.previews(shown.key);
             next.push(shown);
+            next.extend(previews.filter_map(|(window, bounds)| self.preview(window, bounds)));
         }
 
-        let find = |list: &[Shown], key| list.iter().find(|shown| shown.key == key).cloned();
+        // La stessa finestra può comparire intera e come anteprima, su schermi diversi o in momenti diversi.
+        let find = |list: &[Shown], (key, is_preview)| {
+            let mut list = list.iter();
+            list.find(|shown| shown.identity() == (key, is_preview))
+                .cloned()
+        };
         for previous in &self.shown {
-            if find(&next, previous.key).is_none_or(|shown| shown.reach != previous.reach) {
+            if find(&next, previous.identity()).is_none_or(|shown| shown.reach != previous.reach) {
                 damage.add(previous.reach, area);
             }
         }
         for shown in &next {
-            match find(&self.shown, shown.key) {
+            match find(&self.shown, shown.identity()) {
                 Some(previous)
                     if (previous.outer, previous.content) == (shown.outer, shown.content) =>
                 {
@@ -340,17 +363,18 @@ impl Canvas {
             }
         }
         // Dalla prima finestra che ha cambiato posto in poi può cambiare chi copre chi.
-        let is_common = |list: &[Shown], key| list.iter().any(|shown| shown.key == key);
+        let is_common =
+            |list: &[Shown], identity| list.iter().any(|shown| shown.identity() == identity);
         let before = self
             .shown
             .iter()
-            .filter(|shown| is_common(&next, shown.key));
+            .filter(|shown| is_common(&next, shown.identity()));
         let after = next
             .iter()
-            .filter(|shown| is_common(&self.shown, shown.key));
+            .filter(|shown| is_common(&self.shown, shown.identity()));
         let moved = before
             .zip(after)
-            .skip_while(|(before, after)| before.key == after.key);
+            .skip_while(|(before, after)| before.identity() == after.identity());
         for (_, shown) in moved {
             damage.add(shown.reach, area);
         }
@@ -372,6 +396,31 @@ impl Canvas {
     fn pixels(&self, points: i32) -> i32 {
         let scaled = i64::from(points) * i64::from(self.screen.scale.percent());
         (scaled + 50).div_euclid(100) as i32
+    }
+
+    /// Finestra rimpicciolita in `bounds`. `None` se non è visibile su questo schermo.
+    fn preview(&self, window: &Window, bounds: Bounds) -> Option<Shown> {
+        let source = window.content()?;
+        let left = self.pixels(bounds.x - self.screen.area.x);
+        let top = self.pixels(bounds.y - self.screen.area.y);
+        let right = self.pixels(bounds.right() - self.screen.area.x);
+        let bottom = self.pixels(bounds.bottom() - self.screen.area.y);
+        let zone = Zone::new(left, top, right.max(left + 1), bottom.max(top + 1));
+        zone.intersection(self.area())?;
+        let shortest = zone.width().min(zone.height());
+        Some(Shown {
+            key: window.key(),
+            outer: zone,
+            content: zone,
+            reach: zone,
+            source,
+            is_exact: false,
+            panel: None,
+            preview: Some(Shape {
+                zone,
+                radius: self.pixels(PREVIEW_RADIUS).min(shortest / 2),
+            }),
+        })
     }
 
     /// `None` se non è visibile su questo schermo.
@@ -433,6 +482,7 @@ impl Canvas {
             source,
             is_exact,
             panel,
+            preview: None,
         };
         Some((shown, look))
     }
@@ -446,6 +496,7 @@ impl Canvas {
             row,
             line,
             wide,
+            sums,
             background,
             glass,
             theme,
@@ -491,6 +542,21 @@ impl Canvas {
                     if let Some(glass) = glass {
                         glass.fill_shape(source, y, span.start, shape);
                     }
+                    under(&mut row[bytes(span)], source);
+                });
+                continue;
+            }
+            if let Some(shape) = &window.preview {
+                let Zone { left, top, .. } = window.content;
+                if y < top || y >= window.content.bottom {
+                    continue;
+                }
+                let Color { r, g, b, .. } = theme.theme.colors.surface;
+                spans.cover(left, window.content.right, false, |span| {
+                    let source = &mut line[..(span.end - span.start) as usize * PIXEL];
+                    window.read_small(contents, y - top, span.start - left, source, wide, sums);
+                    make_opaque(source, [r, g, b]);
+                    mask(source, (span.start..span.end).map(|x| shape.coverage(x, y)));
                     under(&mut row[bytes(span)], source);
                 });
                 continue;
@@ -589,6 +655,11 @@ impl Canvas {
 }
 
 impl Shown {
+    /// Distingue una finestra dalla sua anteprima.
+    fn identity(&self) -> (WindowKey, bool) {
+        (self.key, self.preview.is_some())
+    }
+
     /// Posizione sullo schermo di una parte dell'immagine del programma.
     fn on_screen(&self, part: Area) -> Zone {
         let size = self.source.layout.size();
@@ -616,6 +687,63 @@ impl Shown {
         .moved(self.content.left, self.content.top)
         .intersection(self.content)
         .unwrap_or_default()
+    }
+
+    /// Come [`Self::read`] per un'anteprima: ogni pixel è la media di quelli che rappresenta, così i testi restano
+    /// riconoscibili.
+    fn read_small(
+        &self,
+        contents: &dyn Contents,
+        y: i32,
+        x: i32,
+        target: &mut [u8],
+        wide: &mut Vec<u8>,
+        sums: &mut Vec<u16>,
+    ) {
+        let Content {
+            memory,
+            image,
+            layout,
+            ..
+        } = self.source;
+        let size = layout.size();
+        let (width, height) = (self.content.width(), self.content.height());
+        let samples = |from: u32, to: i32| {
+            let ratio = from.div_ceil(to.cast_unsigned()).cast_signed();
+            ratio.clamp(1, MAX_SAMPLES)
+        };
+        let (across, down) = (samples(size.width(), width), samples(size.height(), height));
+        // Punto `index` di `count * samples`, distribuiti in modo uniforme.
+        let position = |index: i32, count: i32, limit: u32| {
+            let center = (2 * i64::from(index) + 1) * i64::from(limit) / (2 * i64::from(count));
+            center as usize
+        };
+        let column = |index: i32| position(index, width * across, size.width());
+        let pixels = target.as_chunks_mut::<PIXEL>().0;
+        let count = pixels.len() as i32;
+        let first = column(x * across);
+        let last = column((x + count) * across - 1);
+        wide.resize((last - first + 1) * PIXEL, 0);
+        sums.clear();
+        sums.resize(pixels.len() * PIXEL, 0);
+        for sample in 0..down {
+            let row = position(y * down + sample, height * down, size.height());
+            let offset = layout.offset(image) + row * layout.stride() + first * PIXEL;
+            contents.read(memory, offset, wide);
+            let source = wide.as_chunks::<PIXEL>().0;
+            for (x, sum) in (x..).zip(sums.as_chunks_mut::<PIXEL>().0) {
+                for sample in 0..across {
+                    let color = source[column(x * across + sample) - first];
+                    for (sum, value) in sum.iter_mut().zip(color) {
+                        *sum += u16::from(value);
+                    }
+                }
+            }
+        }
+        let total = (across * down) as u16;
+        for (pixel, sum) in pixels.iter_mut().zip(sums.as_chunks::<PIXEL>().0) {
+            *pixel = sum.map(|sum| (sum / total) as u8);
+        }
     }
 
     /// Legge i pixel della riga `y` del contenuto a partire da `x`.

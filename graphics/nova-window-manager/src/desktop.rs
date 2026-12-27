@@ -80,6 +80,15 @@ impl WindowManager {
                 let left = free.right() - gap - width;
                 Bounds::new(left, free.bottom() - gap - height, width, height)
             }
+            Place::Free => {
+                let free = self.work_area(*screen);
+                Bounds::new(
+                    free.x + gap,
+                    free.y + gap,
+                    free.width - 2 * gap,
+                    free.height - 2 * gap,
+                )
+            }
             Place::Menu { x, y } | Place::Note { x, y } | Place::NoteAbove { x, y } => {
                 let (x, y) = if let Place::NoteAbove { .. } = panel.place {
                     let useful = height - 2 * border;
