@@ -223,7 +223,7 @@ Scenario `tempi-finestre`: quanto impiega il servizio a mostrare una finestra tr
 
 ## Limiti attuali
 
-- La velocità del mouse non si può ancora scegliere. Le disposizioni della tastiera sono due. I tasti morti e la composizione dei caratteri mancano.
+- La velocità della rotellina non si può ancora scegliere. Le disposizioni della tastiera sono due. I tasti morti e la composizione dei caratteri mancano.
 - Il puntatore di attesa è fermo.
 - Una finestra visibile su due schermi con ingrandimenti diversi appare meno nitida su uno dei due.
 - Gli schermi stanno sempre uno accanto all'altro, da sinistra a destra nell'ordine della scheda: disposizione e ingrandimento di ciascuno non si possono ancora scegliere.

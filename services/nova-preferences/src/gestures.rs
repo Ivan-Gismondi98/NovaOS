@@ -25,10 +25,11 @@ const GESTURE: &str = "gesto";
 const TITLE: &str = "titolo";
 const SHORTCUT: &str = "tasti";
 const KEYBOARD: &str = "tastiera";
+const POINTER: &str = "velocita-puntatore";
 const PRESS: &str = "pressione";
 const PRESS_TIME: &str = "tempo-pressione";
-/// Dipendono dalla persona o dalla tastiera, non dal modo di lavorare: un profilo salvato non le contiene.
-const PERSONAL: [&str; 4] = [TIME, MOVEMENT, SIMPLE, KEYBOARD];
+/// Dipendono dalla persona, dalla tastiera o dal mouse, non dal modo di lavorare: un profilo salvato non le contiene.
+const PERSONAL: [&str; 5] = [TIME, MOVEMENT, SIMPLE, KEYBOARD, POINTER];
 /// Al posto della combinazione, per un'operazione senza scorciatoia.
 const NO_SHORTCUT: &str = "nessuna";
 
@@ -86,6 +87,9 @@ const PRESS_OPERATIONS: [Operation; 7] = [
 ];
 /// Millisecondi di una pressione prolungata. Una più breve si confonderebbe con un clic.
 pub const PRESS_TIMES: RangeInclusive<u32> = 500..=10_000;
+/// Percentuali del movimento del mouse. Meno lascerebbe un puntatore quasi fermo, difficile da riportare indietro.
+pub const POINTER_SPEEDS: RangeInclusive<u16> = 25..=300;
+const POINTER_SPEED: u16 = 100;
 
 /// Operazioni di cui l'utente può scegliere la scorciatoia: quelle che il servizio grafico e la scrivania eseguono.
 const SHORTCUTS: [Operation; 20] = [
@@ -130,6 +134,8 @@ pub struct Gestures {
     double_click: u32,
     assistance: Assistance,
     keyboard: KeyboardLayout,
+    /// Percentuale.
+    pointer_speed: u16,
     /// Solo quelli diversi dal profilo.
     swipes: Vec<(Interaction, Operation)>,
     /// Solo quelli diversi dall'inizio.
@@ -157,6 +163,7 @@ impl Gestures {
             double_click: profile.thresholds.double_click,
             assistance: Assistance::default(),
             keyboard: KeyboardLayout::default(),
+            pointer_speed: POINTER_SPEED,
             swipes: Vec::new(),
             titles: Vec::new(),
             press: initial_press(&profile),
@@ -187,6 +194,12 @@ impl Gestures {
     #[must_use]
     pub fn keyboard(&self) -> KeyboardLayout {
         self.keyboard
+    }
+
+    /// Di quanto il puntatore segue il mouse, in percentuale tra quelle di [`POINTER_SPEEDS`].
+    #[must_use]
+    pub fn pointer_speed(&self) -> u16 {
+        self.pointer_speed
     }
 
     /// Gesti a cui si può assegnare un'operazione.
@@ -286,11 +299,12 @@ impl Gestures {
         *self != self.with_preset(self.preset)
     }
 
-    /// Il profilo del sistema, con ciò che dipende dalla persona o dalla tastiera.
+    /// Il profilo del sistema, con ciò che dipende dalla persona, dalla tastiera o dal mouse.
     fn with_preset(&self, preset: Preset) -> Self {
         Self {
             assistance: self.assistance,
             keyboard: self.keyboard,
+            pointer_speed: self.pointer_speed,
             ..Self::new(preset)
         }
     }
@@ -429,6 +443,13 @@ impl Gestures {
                 KEYBOARD => {
                     let found = KEYBOARDS.iter().find(|(known, _)| *known == value);
                     (_, self.keyboard) = *found.ok_or(Error::Value)?;
+                }
+                POINTER => {
+                    let speed = percent(value)?;
+                    if !POINTER_SPEEDS.contains(&speed) {
+                        return Err(Error::Value);
+                    }
+                    self.pointer_speed = speed;
                 }
                 PRESS => {
                     let operation = Operation::from_name(value).ok_or(Error::Value)?;
@@ -569,6 +590,9 @@ impl fmt::Display for Gestures {
         let keyboard = KEYBOARDS.iter().find(|(_, own)| *own == self.keyboard);
         if let Some((name, _)) = keyboard.filter(|_| self.keyboard != KeyboardLayout::default()) {
             writeln!(formatter, "{KEYBOARD} = {name}")?;
+        }
+        if self.pointer_speed != POINTER_SPEED {
+            writeln!(formatter, "{POINTER} = {}%", self.pointer_speed)?;
         }
         for (gesture, operation) in &self.swipes {
             writeln!(formatter, "{GESTURE} = {gesture} {}", operation.name())?;

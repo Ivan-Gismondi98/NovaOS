@@ -1167,10 +1167,11 @@ pub(crate) fn check_shots(directory: &Path) -> Result<(), Error> {
 /// I gesti scelti da ognuno sono sul disco: tornare al profilo Standard con la tastiera non li cancella.
 pub(crate) fn check_gestures(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
+    let speed = "velocita-puntatore = 50%\n";
     let others = "titolo = doppio-clic:sinistro riduci-finestra\npressione = launcher\n";
-    for (user, scroll, double_click, movement, operation, others) in [
-        (1000, "attivo", 1450, 275, "launcher", others),
-        (1001, "spento", 500, 100, "notifiche", ""),
+    for (user, scroll, double_click, movement, speed, operation, others) in [
+        (1000, "attivo", 1450, 275, speed, "launcher", others),
+        (1001, "spento", 500, 100, "", "notifiche", ""),
     ] {
         let expected = format!(
             "versione = 1\n\
@@ -1180,6 +1181,7 @@ pub(crate) fn check_gestures(directory: &Path) -> Result<(), Error> {
              durate = 100%\n\
              movimento = {movement}%\n\
              solo-gesti-semplici = spento\n\
+             {speed}\
              gesto = swipe:3:su {operation}\n\
              {others}"
         );

@@ -114,6 +114,7 @@ impl Inputs {
         });
         windows.set_title_clicks(title_clicks(|click| choices.title_operation(click)));
         windows.set_keyboard(choices.keyboard());
+        self.manager.set_pointer_speed(choices.pointer_speed());
         self.manager.set_engine(engine);
         self.gestures.send(&[Request::Configure(choices.clone())]);
         self.choices = choices;

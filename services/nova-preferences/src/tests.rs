@@ -471,6 +471,19 @@ fn the_keyboard_layout_outlives_a_new_preset() {
 }
 
 #[test]
+fn the_pointer_never_stops_following_the_mouse() {
+    let initial = Gestures::default();
+    let changed = initial.changed("velocita-puntatore = 50%").unwrap();
+    assert_eq!(changed.pointer_speed(), 50);
+    assert_eq!(Gestures::parse(&changed.to_string()), Ok(changed.clone()));
+    assert_eq!(changed.to_profile(), initial.to_profile());
+    for speed in ["0%", "24%", "301%", "50"] {
+        let result = initial.changed(&format!("velocita-puntatore = {speed}"));
+        assert_eq!(result, Err(Error::Value), "{speed}");
+    }
+}
+
+#[test]
 fn a_profile_leaves_personal_choices_alone() {
     let own = Gestures::default()
         .changed("durate = 200%\nsolo-gesti-semplici = attivo\ntastiera = americana")

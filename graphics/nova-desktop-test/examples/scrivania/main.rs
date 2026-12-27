@@ -736,7 +736,7 @@ fn mario_gestures(session: &mut Session) -> Outcome {
     session.click_in(Role::NavigationItem, GESTURES)?;
     session.look("gesti")?;
     session.point_in(Role::Slider, "Tempo del doppio clic")?;
-    session.wheel(12)?;
+    session.wheel(13)?;
     session.look("gesti-del-touchpad")?;
     session.click_in(Role::Button, "3 dita verso l'alto: Nessuna azione")?;
     session.look("scelta")?;
@@ -780,6 +780,10 @@ fn mario_gestures(session: &mut Session) -> Outcome {
     session.look("profilo-usato")?;
     session.click_in(Role::Switch, "Scorrimento naturale")?;
     session.look("scorrimento")?;
+    // Da qui il mouse deve percorrere il doppio: se la scelta non valesse, il puntatore arriverebbe altrove.
+    session.slide_in("Velocità del puntatore", 0.09)?;
+    session.look("puntatore-lento")?;
+    session.line("velocita 50");
     session.slide_in("Tempo del doppio clic", 0.8)?;
     session.look("doppio-clic")?;
     session.click_slowly_in(Role::TextField, "Prova del doppio clic")?;
@@ -797,6 +801,9 @@ fn mario_gestures(session: &mut Session) -> Outcome {
     session.look("di-nuovo-la-tastiera")?;
     session.click_in(Role::NavigationItem, GESTURES)?;
     session.look("ancora-in-alto")?;
+    session.point_in(Role::Radio, "Standard")?;
+    session.wheel(3)?;
+    session.look("dock-e-barra")?;
     session.click_in(Role::Button, "Pressione prolungata: Modifica disposizione")?;
     session.look("scelta-della-pressione")?;
     session.click_in(Role::Radio, "Applicazioni")?;
@@ -813,6 +820,8 @@ fn mario_gestures(session: &mut Session) -> Outcome {
 
 /// Le scelte di mario non valgono per anna. Il profilo Standard torna con la tastiera.
 fn anna_gestures(session: &mut Session) -> Outcome {
+    // Quella scelta da mario non vale per gli altri.
+    session.line("velocita 100");
     session.look("vuota")?;
     session.swipe()?;
     session.look("senza-effetto")?;

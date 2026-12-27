@@ -36,6 +36,8 @@ pub struct InputManager {
     /// Il puntatore si vede solo dopo aver usato un mouse, e scompare quando si tocca lo schermo.
     is_pointer_shown: bool,
     has_pointed: bool,
+    /// Di quanto il puntatore segue il mouse, in percentuale.
+    pointer_speed: u16,
 }
 
 impl InputManager {
@@ -48,6 +50,7 @@ impl InputManager {
             requests: Vec::new(),
             is_pointer_shown: false,
             has_pointed: false,
+            pointer_speed: 100,
         }
     }
 
@@ -112,6 +115,11 @@ impl InputManager {
     /// Cambia le regole. Vale dal prossimo tasto o clic.
     pub fn set_engine(&mut self, engine: Engine) {
         self.engine = engine;
+    }
+
+    /// Di quanto il puntatore segue un mouse, in percentuale. Chi indica una posizione dello schermo non cambia.
+    pub fn set_pointer_speed(&mut self, percent: u16) {
+        self.pointer_speed = percent;
     }
 
     /// Vero se l'utente ha appena ristabilito il profilo Standard con la tastiera.
@@ -186,8 +194,12 @@ impl InputManager {
             EventKind::Moved { x, y } => {
                 self.show_pointer(windows);
                 let from = windows.pointer_position();
-                let moved =
-                    |from: i32, by: i32| from.saturating_add(by.saturating_mul(Point::UNIT));
+                let speed = i64::from(self.pointer_speed);
+                let moved = |from: i32, by: i32| {
+                    let by = i64::from(by) * i64::from(Point::UNIT) * speed / 100;
+                    let to = (i64::from(from) + by).clamp(i32::MIN.into(), i32::MAX.into());
+                    to as i32
+                };
                 let wanted = Point {
                     x: moved(from.x, x),
                     y: moved(from.y, y),
