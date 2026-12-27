@@ -1290,6 +1290,42 @@ fn programs_learn_how_the_user_clicks() {
 }
 
 #[test]
+fn the_pointer_and_the_windows_stay_in_place_when_everything_grows() {
+    let mut manager = manager();
+    let at = |x, y| Point {
+        x: x * Point::UNIT,
+        y: y * Point::UNIT,
+    };
+    let screen = |width, height, percent| Screen {
+        area: Bounds::new(0, 0, width, height),
+        scale: Scale::new(percent).unwrap(),
+    };
+    manager.set_screens(vec![screen(1920, 1080, 100)]);
+    manager.pointer_moved(at(1500, 900), NOW);
+    let mut program = Program::new(&mut manager);
+    program.show(&mut manager, 1);
+    let content = |manager: &WindowManager| manager.window(program.key(1)).unwrap().target;
+    let before = content(&manager);
+    manager.set_screens(vec![screen(1280, 720, 150)]);
+    assert_eq!(manager.pointer_position(), at(1000, 600));
+    // La finestra è larga 600 punti e resta al centro.
+    let grown = content(&manager);
+    assert_eq!((grown.width, grown.height), (before.width, before.height));
+    assert_eq!(grown.x + 300, (before.x + 300) * 2 / 3);
+    // Su uno schermo troppo piccolo si restringe, ma si vede per intero.
+    manager.set_screens(vec![screen(480, 270, 400)]);
+    let small = content(&manager);
+    let area = Bounds::new(0, 0, 480, 270);
+    assert_eq!(
+        area.common_area(small),
+        i64::from(small.width * small.height)
+    );
+    assert_eq!(small.width, 480);
+    manager.set_screens(vec![screen(1920, 1080, 100)]);
+    assert_eq!(manager.pointer_position(), at(1500, 900));
+}
+
+#[test]
 fn a_taller_title_leaves_the_content_in_place() {
     let mut manager = manager();
     let mut program = Program::new(&mut manager);

@@ -98,6 +98,8 @@ struct Server {
     controls: Vec<Control>,
     /// Scelte dell'utente, o quelle iniziali finché non arrivano.
     preferences: Preferences,
+    /// L'utente ha scelto un ingrandimento che gli schermi non hanno ancora.
+    is_zoom_new: bool,
     /// Le preferenze sono arrivate, e non sono più quelle iniziali.
     is_styled: bool,
     /// Quando controllare se l'aspetto automatico cambia.
@@ -136,6 +138,7 @@ pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
         programs: Programs::default(),
         controls: Vec::new(),
         preferences,
+        is_zoom_new: false,
         is_styled: false,
         next_style: None,
         screens: Screens::new(Channel(wallpapers.ok_or(Problem::Resources)?), theme)?,
@@ -231,6 +234,10 @@ impl Server {
         {
             self.style(self.preferences);
         }
+        if core::mem::take(&mut self.is_zoom_new) {
+            self.screens.refresh(&mut self.windows)?;
+            self.adapt();
+        }
         self.is_stale |= self.programs.read(&mut self.windows);
         if let Some(text) = self.windows.take_description() {
             self.reader.say(text);
@@ -270,6 +277,7 @@ impl Server {
             clock.next_quarter
         };
         self.next_style = Some(nova_rt::now() + wait);
+        self.is_zoom_new |= self.screens.set_zoom(preferences.zoom);
         self.screens.set_theme(theme);
         self.windows.set_style(style(&theme), appearance);
         self.reader.turn(appearance.is_read_aloud);

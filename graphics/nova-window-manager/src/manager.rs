@@ -495,7 +495,9 @@ impl WindowManager {
 
     /// Schermi collegati, scollegati o cambiati. Le finestre rimaste fuori tornano raggiungibili.
     pub fn set_screens(&mut self, screens: Vec<Screen>) {
-        self.screens = screens;
+        self.keep_pointer(&screens);
+        let previous = core::mem::replace(&mut self.screens, screens);
+        self.fit_windows(&previous);
         self.place_waiting();
         self.settle_all();
     }
@@ -747,6 +749,51 @@ impl WindowManager {
     pub(crate) fn settle_all(&mut self) {
         for key in self.windows.iter().map(Window::key).collect::<Vec<_>>() {
             self.settle(key);
+        }
+    }
+
+    /// Dove uno schermo ha un altro ingrandimento, ogni finestra resta circa dov'era sul monitor, e se non ci sta
+    /// più si restringe.
+    fn fit_windows(&mut self, previous: &[Screen]) {
+        for index in 0..self.windows.len() {
+            let window = &self.windows[index];
+            if window.is_panel() || window.needs_place {
+                continue;
+            }
+            let bounds = window.restored.unwrap_or(window.target);
+            let (least_width, least_height) = sides(window.minimum);
+            let old = screen_of(previous, bounds);
+            let place = previous.iter().position(|screen| Some(*screen) == old);
+            let new = place.and_then(|place| self.screens.get(place).copied());
+            let (Some(old), Some(new)) = (old, new) else {
+                continue;
+            };
+            if old.scale == new.scale {
+                continue;
+            }
+            let area = self.work_area(new);
+            let title = self.style.title_height;
+            let width = bounds.width.min(area.width).max(least_width);
+            let height = bounds.height.min(area.height - title).max(least_height);
+            // Il centro della finestra resta fermo.
+            let moved = |center: i32, from: i32, to: i32| {
+                let (old, new) = (old.scale.percent(), new.scale.percent());
+                to + (center - from) * i32::from(old) / i32::from(new)
+            };
+            let x = moved(bounds.x + bounds.width / 2, old.area.x, new.area.x) - width / 2;
+            let y = moved(bounds.y + bounds.height / 2, old.area.y, new.area.y) - height / 2;
+            let fitted = Bounds {
+                x: x.min(area.right() - width).max(area.x),
+                y: y.min(area.bottom() - height).max(area.y + title),
+                width,
+                height,
+            };
+            let window = &mut self.windows[index];
+            if window.restored.is_some() {
+                window.restored = Some(fitted);
+            } else {
+                window.target = fitted;
+            }
         }
     }
 

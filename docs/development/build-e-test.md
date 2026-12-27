@@ -241,6 +241,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `monitor` | [RustyMonitor](../apps/rustymonitor.md): processore e memoria di ogni applicazione, e una che viene fermata |
 | `scorciatoie` | [Scorciatoie](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) cambiate e tolte da ogni utente nelle Impostazioni |
 | `fuso-orario` | Orologio e aspetto automatico secondo il [luogo](../apps/impostazioni.md#data-e-ora) scelto da ogni utente |
+| `ingrandimento` | [Tutto più grande](../decisions/0170-ingrandimento.md) sullo schermo, a scelta di ogni utente |
 | `primo-avvio` | [Permessi chiesti](../apps/scrivania.md#permessi-al-primo-avvio) prima di avviare un'applicazione: rimandati, concessi, negati |
 | `notifiche` | [Notifiche](../apps/scrivania.md#notifiche) con e senza permesso, avviso di un'interruzione, Non disturbare |
 | `controlli` | [Controlli rapidi](../apps/scrivania.md#controlli-rapidi) con una scheda di rete e una audio: cavo scollegato, volume, Non disturbare |

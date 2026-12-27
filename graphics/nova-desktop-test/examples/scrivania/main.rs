@@ -804,6 +804,40 @@ fn anna_zone(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Ingrandisce tutto con il mouse: finestre, barra e dock cambiano insieme.
+fn mario_zoom(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni")?;
+    session.point_in(Role::Switch, "Contrasto aumentato")?;
+    session.wheel(12)?;
+    session.look("piu-in-basso")?;
+    session.click_in(Role::Radio, "125%")?;
+    session.look("ingrandita")?;
+    session.touch(Part::Bar, "Applicazioni")?;
+    session.look("launcher")?;
+    session.key(ESCAPE)?;
+    session.look("launcher-chiuso")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Per anna tutto è come all'inizio. Al 200% questo schermo si ferma al 150%.
+fn anna_zoom(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni")?;
+    session.point_in(Role::Switch, "Contrasto aumentato")?;
+    session.wheel(12)?;
+    session.look("piu-in-basso")?;
+    session.touch_in(Role::Radio, "200%")?;
+    session.look("ingrandita")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Modifica il dock con mouse e tocco: prova, annulla, conferma.
 fn mario_layout(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -1135,6 +1169,11 @@ const ZONES: [Turn; 2] = [
     ("anna", "aspetto = automatico\n", anna_zone, End::ShutDown),
 ];
 
+const ZOOMS: [Turn; 2] = [
+    ("mario", "", mario_zoom, End::LogOut),
+    ("anna", DEEP_BLUE, anna_zoom, End::ShutDown),
+];
+
 const PERMISSIONS: [Turn; 2] = [
     ("mario", "", mario_permissions, End::LogOut),
     ("anna", DEEP_BLUE, anna_permissions, End::ShutDown),
@@ -1415,6 +1454,7 @@ fn main() -> Outcome {
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
         Some("scorciatoie") => (SHORTCUTS.to_vec(), &[]),
+        Some("ingrandimento") => (ZOOMS.to_vec(), &[]),
         Some("fuso-orario") => (ZONES.to_vec(), &[]),
         Some("primo-avvio") => (PERMISSIONS.to_vec(), &[APPLICATIONS[1]]),
         Some("monitor") => (MEASURES.to_vec(), &[MONITOR, APPLICATIONS[0]]),

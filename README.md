@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 27% fatto, 73% da fare.**
 
-Su 203 voci, 7 sono complete, 122 funzionano solo in QEMU e 74 sono da fare.
+Su 204 voci, 7 sono complete, 123 funzionano solo in QEMU e 74 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 203 voci, 7 sono complete, 122 funzionano solo in QEMU e 74 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 22% | 0 | 5 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `███░░░░░░░` 39% | 0 | 36 | 10 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `███░░░░░░░` 39% | 0 | 37 | 10 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -330,6 +330,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 - RustySettings è la prima applicazione del sistema: cambia aspetto e dock, e mostra per ogni applicazione i permessi chiesti e il motivo.
 - Tema, colore, contrasto, dimensione del testo e movimento si scelgono una volta e valgono per ogni finestra. L'aspetto può seguire l'ora.
+
+![Impostazioni di NOVA OS con tutto ingrandito: al 125% in NOVA Pure e al massimo in NOVA Deep Blue, dove anche il testo è più grande](docs/design/prototipo/nova-os-ingrandimento.jpg)
+
+*Schermate reali in QEMU, affiancate, sullo stesso schermo.*
+
+- Chi vede poco ingrandisce tutto insieme: testo, icone, finestre, barra e dock. Le finestre aperte restano al loro posto e per intero.
 - Finestre, barra e dock possono lasciar intravedere lo sfondo sfocato. Per impostazione predefinita il sistema misura quanto costa e la accende solo se il computer è abbastanza veloce; le Impostazioni mostrano la differenza in millisecondi.
 ![Pagina Account delle Impostazioni di NOVA OS: la password attuale è errata, poi il cambio riesce](docs/design/prototipo/nova-os-account.jpg)
 

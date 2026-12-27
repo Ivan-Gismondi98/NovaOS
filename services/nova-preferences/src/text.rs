@@ -61,6 +61,8 @@ pub enum Error {
     Theme(ThemeError),
 }
 
+const ZOOMS: [(&str, u16); 4] = [("100%", 100), ("125%", 125), ("150%", 150), ("200%", 200)];
+
 fn find<T: Copy>(values: &[(&str, T)], text: &str) -> Result<T, Error> {
     let found = values.iter().find(|(name, _)| *name == text);
     found.map(|(_, value)| *value).ok_or(Error::Value)
@@ -219,6 +221,10 @@ impl Preferences {
                     self.time_zone = TimeZone::find(value).ok_or(Error::Value)?;
                     14
                 }
+                "ingrandimento" => {
+                    self.zoom = find(&ZOOMS, value)?;
+                    15
+                }
                 _ if skips_unknown => continue,
                 _ => return Err(Error::Name),
             };
@@ -279,6 +285,10 @@ impl fmt::Display for Preferences {
         line("lettore-schermo", format_args!("{reader}"))?;
         let minutes = name(&LOCKS, &self.lock_after);
         line("blocco-automatico", format_args!("{minutes}"))?;
+        line(
+            "ingrandimento",
+            format_args!("{}", name(&ZOOMS, &self.zoom)),
+        )?;
         line("fuso-orario", format_args!("{}", self.time_zone.name()))
     }
 }

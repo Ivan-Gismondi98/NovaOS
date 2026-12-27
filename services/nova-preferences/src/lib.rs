@@ -83,6 +83,8 @@ pub struct Preferences {
     /// Minuti senza usare il computer dopo i quali lo schermo si blocca. `None`: mai.
     pub lock_after: Option<u8>,
     pub time_zone: TimeZone,
+    /// Percentuale con cui ingrandire tutto ciò che è sullo schermo, oltre a quanto decide il sistema.
+    pub zoom: u16,
 }
 
 const fn hour(hour: u8) -> MinuteOfDay {
@@ -114,6 +116,7 @@ impl Default for Preferences {
             reads_aloud: false,
             lock_after: Some(10),
             time_zone: TimeZone::INITIAL,
+            zoom: 100,
         }
     }
 }

@@ -78,7 +78,7 @@ Gli appunti restano nella memoria del servizio e si perdono alla fine della sess
 - Un clic porta la finestra davanti e le assegna la tastiera.
 - Un doppio clic sulla barra ingrandisce la finestra o la riporta com'era.
 - Una finestra ingrandita si stacca trascinando la barra di almeno 8 punti.
-- Ogni schermo ha il proprio ingrandimento: quando una finestra cambia schermo, il programma riceve una nuova configurazione e la ridisegna nitida.
+- Ogni schermo ha il proprio ingrandimento, che l'utente può [aumentare](../decisions/0170-ingrandimento.md): quando una finestra cambia schermo, il programma riceve una nuova configurazione e la ridisegna nitida.
 - Passare a un'altra finestra, spostarla, ridimensionarla, ingrandirla e chiuderla è possibile anche senza puntatore, vedere [Tastiera](#tastiera).
 
 ## Desktop virtuali

@@ -206,6 +206,7 @@ Peso 8, in corso.
 - QEMU, `impostazioni`: pagina Account, per cambiare la propria password
 - QEMU, `impostazioni`: gestione degli altri utenti da parte di un amministratore
 - QEMU, `impostazioni-rete`: pagina Rete, con indirizzi, fiducia nella rete e applicazioni bloccate
+- QEMU, `ingrandimento`: ingrandimento di tutto lo schermo, a scelta di ogni utente
 - da fare: RustySettings, con volume e dispositivi audio, schermi ed energia
 - QEMU, `rustyfiles`: RustyFiles, con schede, ricerca, copie verificate, annullamento e Cestino
 - QEMU, `rustyfiles`: RustyFiles, scrittura sui dischi esterni
