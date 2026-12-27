@@ -339,7 +339,7 @@ impl Frame {
 }
 
 /// Le icone crescono della metà rispetto al testo: al 200% del testo arrivano al 150%.
-pub(crate) fn icon_factor(theme: &ResolvedTheme) -> f32 {
+pub fn icon_factor(theme: &ResolvedTheme) -> f32 {
     1.0 + (theme.text_scale.factor() - 1.0) / 2.0
 }
 
@@ -527,7 +527,7 @@ impl Metrics<'_> {
                 let cells = |row: &Vec<GridRun>| row.last().map_or(0, |run| run.column + run.cells);
                 f32::from(grid.rows.iter().map(cells).max().unwrap_or(0)) * cell.width
             }
-            Kind::Icon { size, .. } => size * icon_factor(self.theme),
+            Kind::Icon { size, .. } | Kind::Ring { size, .. } => size * icon_factor(self.theme),
             Kind::Button {
                 icon_only: true, ..
             } => base::SIZE_HIT_MIN * icon_factor(self.theme),
@@ -599,7 +599,7 @@ impl Metrics<'_> {
             Kind::Text { role, .. } => self.style(*role).line_height,
             Kind::Image { bitmap, limit, .. } => fitted(bitmap, *limit).1,
             Kind::Grid { grid, cell, .. } => grid.rows.len() as f32 * cell.height,
-            Kind::Icon { size, .. } => size * icon_factor(self.theme),
+            Kind::Icon { size, .. } | Kind::Ring { size, .. } => size * icon_factor(self.theme),
             Kind::Button {
                 icon_only: true, ..
             } => base::SIZE_HIT_MIN * icon_factor(self.theme),
@@ -823,6 +823,7 @@ impl Metrics<'_> {
             }
             | Kind::Container(_)
             | Kind::Icon { .. }
+            | Kind::Ring { .. }
             | Kind::Image { .. }
             | Kind::Grid { .. }
             | Kind::DockItem { .. }
@@ -935,7 +936,10 @@ pub fn preview_area(theme: &ResolvedTheme, rect: Rect) -> Rect {
 
 /// Un pulsante in colonna resta largo quanto il suo testo.
 fn is_text_control(node: &Node) -> bool {
-    matches!(node.kind, Kind::Button { .. } | Kind::Icon { .. })
+    matches!(
+        node.kind,
+        Kind::Button { .. } | Kind::Icon { .. } | Kind::Ring { .. }
+    )
 }
 
 /// Allinea ai pixel logici interi, per bordi nitidi. Le coordinate negative capitano solo a

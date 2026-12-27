@@ -116,6 +116,11 @@ pub(crate) enum Kind {
         size: f32,
         colored: bool,
     },
+    /// Quanto di qualcosa è trascorso, da 0 a 1.
+    Ring {
+        share: f32,
+        size: f32,
+    },
     Image {
         bitmap: Bitmap,
         label: String,
@@ -332,6 +337,11 @@ impl Node {
                 colored: true,
             },
         )
+    }
+
+    /// Anello che si riempie in senso orario, dall'alto. Chi non lo vede deve trovare altrove ciò che significa.
+    pub fn ring(share: f32, size: f32) -> Self {
+        Self::with_kind(None, Kind::Ring { share, size })
     }
 
     /// Immagine dell'applicazione, ridotta quanto serve per stare in `limit`. `label` dice che cosa mostra a chi non

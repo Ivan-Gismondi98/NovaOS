@@ -74,7 +74,7 @@ pub struct Position {
 impl Element {
     pub(crate) fn name(&self) -> &str {
         match &self.kind {
-            Kind::Container(_) | Kind::Icon { .. } | Kind::Separator => "",
+            Kind::Container(_) | Kind::Icon { .. } | Kind::Ring { .. } | Kind::Separator => "",
             Kind::Text { text, .. } => text,
             Kind::Image { label, .. }
             | Kind::Grid { label, .. }
@@ -97,7 +97,9 @@ impl Element {
 
     fn role(&self) -> Option<Role> {
         Some(match &self.kind {
-            Kind::Container(_) | Kind::Icon { .. } | Kind::Separator => return None,
+            Kind::Container(_) | Kind::Icon { .. } | Kind::Ring { .. } | Kind::Separator => {
+                return None;
+            }
             Kind::Text {
                 role: TextRole::Heading | TextRole::Title,
                 ..

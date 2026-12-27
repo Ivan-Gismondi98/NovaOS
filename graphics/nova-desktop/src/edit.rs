@@ -10,9 +10,9 @@ use nova_preferences::{Component, Group, Hidden, Movable, Order};
 use nova_ui::core::{
     ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId,
 };
-use nova_ui::theme::{DockPlacement, DockSize, ResolvedTheme, base};
+use nova_ui::theme::{DockPlacement, DockSize, Motion, ResolvedTheme, base};
 
-use crate::layers::{self, BORDER, DOCK, MENU};
+use crate::layers::{self, BORDER, DOCK, MENU, Note};
 use crate::notifications::free_width;
 use crate::{Command, Installed, Menu, Part, State, controls, launcher};
 
@@ -66,6 +66,7 @@ impl DockLook {
 pub(crate) struct Shown {
     look: DockLook,
     suggested: DockPlacement,
+    motion: Motion,
 }
 
 impl Shown {
@@ -76,6 +77,7 @@ impl Shown {
                 size: theme.dock_size,
             },
             suggested: theme.theme.suggested_dock,
+            motion: theme.motion,
         }
     }
 }
@@ -164,6 +166,11 @@ struct Dragged {
     changes: usize,
 }
 
+/// Dopo quanto compare ciò che una pressione farà.
+const NOTE_DELAY: Duration = Duration::from_millis(250);
+/// Tempo tra due posizioni dell'anello.
+const RING_FRAME: Duration = Duration::from_millis(40);
+
 /// Pressione sul dock o sulla barra.
 #[derive(Clone, Debug)]
 pub(crate) struct Hold {
@@ -185,6 +192,21 @@ impl Hold {
             Section::Bar => Part::Bar,
             _ => Part::Dock,
         }
+    }
+
+    /// Quanto è trascorso di tutta la pressione, da 0 a 1. Con le animazioni ridotte avanza solo a ogni grado.
+    fn share(&self, now: Duration, motion: Motion) -> f32 {
+        let Some((_, end)) = self.presses.last() else {
+            return 0.0;
+        };
+        let past = match motion {
+            Motion::Full => now.saturating_sub(self.start),
+            Motion::Reduced | Motion::Off => {
+                let last = self.reached.checked_sub(1);
+                last.map_or(Duration::ZERO, |last| self.presses[last].1)
+            }
+        };
+        past.div_duration_f32(*end).min(1.0)
     }
 
     /// L'operazione del grado raggiunto.
@@ -633,6 +655,17 @@ impl State {
         Some(hold.start + hold.presses.get(hold.reached)?.1)
     }
 
+    /// Quando cambia ciò che si vede della pressione, prima del grado seguente.
+    pub(crate) fn hold_frame(&self) -> Option<Duration> {
+        let hold = self.hold.as_ref().filter(|hold| !hold.presses.is_empty())?;
+        let appears = hold.start + NOTE_DELAY;
+        if self.now < appears {
+            return Some(appears);
+        }
+        let is_moving = self.shown.is_some_and(|shown| shown.motion == Motion::Full);
+        is_moving.then(|| self.now + RING_FRAME)
+    }
+
     /// Se la pressione ha raggiunto un altro grado lo mostra, e se è l'ultimo ne esegue l'operazione. La prima volta
     /// restituisce l'evento che la annulla nella sua parte: al rilascio non si deve avviare un'applicazione.
     pub fn check_hold(&mut self) -> Option<(Part, EventKind)> {
@@ -679,15 +712,26 @@ impl State {
         }
     }
 
-    /// Che cosa succede rilasciando e continuando, una riga ciascuno, e dove si preme: parte, punti dal suo angolo.
-    pub(crate) fn hold_note(&self) -> Option<(String, Part, (f32, f32))> {
+    /// Che cosa succede rilasciando e continuando, una riga ciascuno. Un clic normale finisce prima che compaia.
+    pub(crate) fn hold_note(&self) -> Option<Note> {
         let hold = self.hold.as_ref()?;
-        let now = hold.operation()?.label();
+        if self.now < hold.start + NOTE_DELAY && hold.reached == 0 {
+            return None;
+        }
         let next = hold.presses.get(hold.reached)?.0.label();
-        let text = format!("Rilascia: {now}\nContinua: {next}");
+        let text = match hold.operation() {
+            Some(now) => format!("Rilascia: {}\nContinua: {next}", now.label()),
+            None => format!("Continua: {next}"),
+        };
+        let motion = self.shown.map_or(Motion::Off, |shown| shown.motion);
         let place = hold.origin.unwrap_or(self.pointer);
         let points = |value: i32| value as f32 / Point::UNIT as f32;
-        Some((text, hold.part(), (points(place.x), points(place.y))))
+        Some(Note {
+            text,
+            part: hold.part(),
+            spot: (points(place.x), points(place.y)),
+            share: Some(hold.share(self.now, motion)),
+        })
     }
 
     fn pressed_long(&mut self, operation: Operation, section: Section) {

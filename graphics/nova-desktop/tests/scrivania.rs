@@ -16,7 +16,7 @@ use nova_display_protocol::{
 use nova_interaction::Operation;
 use nova_permissions::{Evaluation, Resource};
 use nova_preferences::{Applications, Component, Preferences};
-use nova_ui::core::{Action, Role, WidgetId};
+use nova_ui::core::{Action, Command as Drawing, Role, WidgetId};
 use nova_ui::theme::{DockPlacement, MinuteOfDay};
 use nova_ui::{Application as _, View};
 
@@ -763,6 +763,56 @@ fn a_press_outside_keeps_the_changes_and_the_dock_does_not_launch() {
     let mut dock = desk.view(Part::Dock);
     let commands = desk.click(Part::Dock, Some(&mut dock), "Appunti");
     assert_eq!(commands, []);
+}
+
+#[test]
+fn a_ring_shows_how_much_of_a_press_is_left() {
+    let two = [
+        (Operation::QuickControls, 1000),
+        (Operation::Launcher, 2000),
+    ];
+    let at = Duration::from_millis;
+    for (preferences, shares) in [
+        ("", [0.25, 0.5, 0.75]),
+        ("movimento = ridotto", [0.0, 0.5, 0.5]),
+    ] {
+        let mut desk = Desk::new(preferences, &["Appunti"]);
+        let mut dock = desk.view(Part::Dock);
+        desk.state.observe(Part::Dock, &mut dock);
+        let press = EventKind::Touch {
+            finger: 4,
+            phase: Phase::Down,
+            position: Point::default(),
+        };
+        desk.state.pressed(Part::Dock, press);
+        desk.state.hold_read(two.into_iter());
+        // Un clic normale finisce prima.
+        desk.state.set_now(at(249));
+        assert_eq!(desk.state.place(Part::Note, &mut desk.bar), None);
+        assert_eq!(desk.state.next_change(), Some(at(250)));
+        for (time, share) in [500, 1000, 1500].into_iter().zip(shares) {
+            desk.state.set_now(at(time));
+            desk.state.check_hold();
+            let mut note = desk.view(Part::Note);
+            let nodes = note.semantics(&desk.state.face(Part::Note));
+            let has = |name: &str| nodes.iter().any(|node| node.name == name);
+            assert_eq!(has("Rilascia: Controlli rapidi"), time >= 1000);
+            assert!(has(if time >= 1000 {
+                "Continua: Applicazioni"
+            } else {
+                "Continua: Controlli rapidi"
+            }));
+            let face = desk.state.face(Part::Note);
+            let (frame, interaction) = note.state(&face).unwrap();
+            let scene = frame.paint(interaction);
+            let rings = scene.commands.iter().filter_map(|command| match command {
+                Drawing::Ring { share, .. } => Some(*share),
+                _ => None,
+            });
+            // Il fondo è un anello intero.
+            assert_eq!(rings.fold(0.0, |_, share| share % 1.0), share, "{time}");
+        }
+    }
 }
 
 #[test]

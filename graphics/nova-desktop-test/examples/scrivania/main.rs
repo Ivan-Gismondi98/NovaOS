@@ -42,6 +42,8 @@ const Z: (u16, &str) = (0x1d, "z");
 const COSMIC: &str = "aspetto = scuro\ntema-scuro = cosmic";
 /// Accesa, invece di lasciar decidere al computer: le immagini attese non dipendono dalla sua velocità.
 const GLASS: &str = "aspetto = scuro\ntema-scuro = cosmic\ntrasparenza = accesa";
+/// Come in `tools/nova-dev`, `volume.rs`.
+const STILL: &str = "movimento = ridotto";
 const DEEP_BLUE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%";
 
 /// Mouse, tastiera e tocco, poi le interruzioni.
@@ -1528,7 +1530,7 @@ const VIRTUAL_DESKTOPS: [Turn; 3] = [
 const SMALLER: (i32, i32) = (474, 258);
 
 const GESTURE_CHOICES: [Turn; 2] = [
-    ("mario", "", mario_gestures, End::LogOut),
+    ("mario", STILL, mario_gestures, End::LogOut),
     ("anna", DEEP_BLUE, anna_gestures, End::ShutDown),
 ];
 

@@ -786,6 +786,8 @@ const COSMIC: &str = "aspetto = scuro\ntema-scuro = cosmic\n";
 const GLASS: &str = "aspetto = scuro\ntema-scuro = cosmic\ntrasparenza = accesa\n";
 const READER: &str = "aspetto = scuro\ntema-scuro = deep-blue\ncontrasto = aumentato\ntesto = 200%\n\
                       lettore-schermo = acceso\n";
+/// L'anello di una pressione prolungata avanza solo a ogni grado: le immagini attese non dipendono dall'istante.
+const STILL: &str = "movimento = ridotto\n";
 const DEEP_BLUE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%\n";
 
 /// Manifesto delle impostazioni, come nel volume del sistema.
@@ -898,9 +900,12 @@ pub(crate) fn create_desktop(
         }
         Script::Zone => (&[(1001, "aspetto = automatico\n")][..], ""),
         Script::Permissions => (&[(1001, DEEP_BLUE)][..], "preferita = ricette\n"),
+        Script::Gestures => (
+            &[(1000, STILL), (1001, DEEP_BLUE)][..],
+            "preferita = appunti\npreferita = ricette\n",
+        ),
         Script::Notifications
         | Script::Controls
-        | Script::Gestures
         | Script::Layout
         | Script::Login
         | Script::Reader
