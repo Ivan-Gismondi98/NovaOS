@@ -42,6 +42,19 @@ pub mod reply {
     pub const CLOSED: u32 = 5;
 }
 
+/// Protocollo con cui un driver consegna le proprie schede, quando si possono collegare e togliere.
+///
+/// Un canale verso una scheda si chiude quando viene tolta. Se la si ricollega è un'altra scheda.
+pub mod removable {
+    /// I 16 bit bassi sono la versione.
+    pub const PROTOCOL: u32 = 0x5352_0001;
+
+    /// Il canale consegnato usa [`super::PROTOCOL`].
+    pub use nova_driver_manifest::removable::{
+        BUSY, FOUND as CARD, NONE, REFUSED, TAKE, WATCH, WATCHING,
+    };
+}
+
 /// Campioni al secondo per canale.
 pub const RATE: u32 = 48_000;
 pub const CHANNELS: usize = 2;

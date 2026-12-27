@@ -101,6 +101,10 @@ pub trait Service: Sized {
         iter::empty()
     }
 
+    /// Uno degli oggetti di [`Self::events`], indicato dalla sua posizione, ha concluso l'attesa. Se è un evento, il
+    /// segnale è già consumato. Segue sempre [`Self::update`].
+    fn signaled(&mut self, _event: usize) {}
+
     /// Vero se servono di nuovo le risorse, per esempio perché un dispositivo si è interrotto. Arrivano poi
     /// con [`Self::renew`]. Si controlla dopo ogni [`Self::update`].
     fn needs_resources(&mut self) -> bool {
@@ -172,12 +176,14 @@ fn serve<S: Service>(manager: &mut Manager) -> Result<(), Error<S::Error>> {
         let timeout = service.timeout();
         let mut handles = [&manager.channel().0; MAX_WAIT];
         let mut count = 1;
+        let first_event = 1 + clients.iter().flatten().count();
         let channels = clients.iter().flatten().map(|client| &client.channel.0);
         for handle in channels.chain(service.events().take(MAX_EVENTS)) {
             handles[count] = handle;
             count += 1;
         }
         match wait(&handles[..count], timeout) {
+            Ok(index) if index >= first_event => service.signaled(index - first_event),
             Ok(_) | Err(CallError::TimedOut) => {}
             Err(error) => return Err(error.into()),
         }

@@ -18,6 +18,7 @@ use crate::attach::Job;
 use crate::disks::{Disks, Flow, MAX_DISKS};
 use crate::hubs::{Hubs, MAX_HUBS};
 use crate::inputs::{Inputs, MAX_INPUTS};
+use crate::sounds::{MAX_SOUNDS, Sounds};
 
 /// Dispositivi collegati insieme, al massimo.
 pub(crate) const MAX_DEVICES: usize = 16;
@@ -108,6 +109,7 @@ pub(crate) struct Host {
     pub(crate) inputs: Inputs,
     pub(crate) disks: Disks,
     pub(crate) hubs: Hubs,
+    pub(crate) sounds: Sounds,
 }
 
 pub(crate) fn unusable(error: nova_xhci::Error) -> Error {
@@ -169,6 +171,7 @@ impl Host {
             inputs: Inputs::new(shared, FIRST_INPUT * PAGE)?,
             disks: Disks::new(control, shared, FIRST_DISK)?,
             hubs: Hubs::new(shared, FIRST_HUB * PAGE)?,
+            sounds: Sounds::new(control)?,
         })
     }
 
@@ -178,7 +181,8 @@ impl Host {
 
     pub(crate) fn deadline(&self) -> Option<Duration> {
         let job = self.job.as_ref().map(Job::deadline);
-        job.into_iter().chain(self.disks.deadline()).min()
+        let others = [self.disks.deadline(), self.sounds.deadline()];
+        job.into_iter().chain(others.into_iter().flatten()).min()
     }
 
     /// Esegue ciò che è possibile ora, senza attendere.
@@ -194,6 +198,8 @@ impl Host {
         self.controller.finish_events(&self.events);
         self.controller.check().map_err(unusable)?;
         self.advance_disks()?;
+        self.advance_sounds()?;
+        self.sounds.update()?;
         loop {
             let Some(mut job) = self.job.take().or_else(|| self.next_job()) else {
                 return Ok(());
@@ -208,6 +214,7 @@ impl Host {
                         self.inputs.remove(job.slot(), server)?;
                         self.disks.remove(job.slot());
                         self.hubs.remove(job.slot());
+                        self.sounds.remove(job.slot());
                         self.forget(job.slot())?;
                     }
                 }
@@ -241,6 +248,27 @@ impl Host {
         Ok(())
     }
 
+    /// Come [`Self::advance_disks`], per i dispositivi audio.
+    pub(crate) fn advance_sounds(&mut self) -> Result<(), Error> {
+        for index in 0..MAX_SOUNDS {
+            let Some(mut sound) = self.sounds.list[index].take() else {
+                continue;
+            };
+            let result = sound.advance(self)?;
+            if let Err(reason) = result {
+                let port = sound.port();
+                self.lose(port);
+                if self.port(port).is_connected {
+                    log(format_args!(
+                        "USB, porta {port}: {reason}, audio da ricollegare"
+                    ));
+                }
+            }
+            self.sounds.list[index] = Some(sound);
+        }
+        Ok(())
+    }
+
     fn receive(&mut self, event: Event, server: &mut Server) -> Result<(), Error> {
         match event {
             Event::Port(port) if (1..=self.controller.ports()).contains(&port) => {
@@ -263,6 +291,7 @@ impl Host {
                     job.command_done(work, slot, outcome);
                 }
                 self.disks.command_done(work, outcome);
+                self.sounds.command_done(work, outcome);
             }
             Event::Transfer {
                 work,
@@ -275,6 +304,7 @@ impl Host {
                     job.request_done(work, outcome, left);
                 } else {
                     self.disks.transfer_done(slot, work, outcome, left);
+                    self.sounds.request_done(slot, work, outcome);
                 }
             }
             Event::Transfer {
@@ -288,7 +318,10 @@ impl Host {
                     return Ok(());
                 };
                 let location = device.place.location;
-                if self.disks.transfer_done(slot, work, outcome, left) {
+                let place = (slot, endpoint);
+                if self.disks.transfer_done(slot, work, outcome, left)
+                    || self.sounds.transfer_done(place, work, outcome, left)
+                {
                     return Ok(());
                 }
                 if outcome == Outcome::Done {
@@ -518,12 +551,21 @@ impl Host {
     /// conferma. I dati finiscono in [`Self::data`].
     pub(crate) fn request(&mut self, slot: u8, request: Request) -> Result<[u64; 2], Error> {
         let (_, address) = self.data()?;
+        self.request_with(slot, request, address)
+    }
+
+    /// Come [`Self::request`], con i dati a questo indirizzo.
+    pub(crate) fn request_with(
+        &mut self,
+        slot: u8,
+        request: Request,
+        address: u64,
+    ) -> Result<[u64; 2], Error> {
         let [setup, data, status] = Work::control(request, address);
         let device = self.devices[usize::from(slot) - 1].as_mut();
         let device = device.ok_or(Error::Unusable("dispositivo USB assente"))?;
-        // SAFETY: nessun riferimento Rust indica la memoria dei dati, lunga una pagina come la richiesta più lunga.
-        // Ogni `Job` attende la fine di una richiesta prima della successiva, e dopo un errore il dispositivo
-        // ricomincia con una coda nuova.
+        // SAFETY: nessun riferimento Rust indica la memoria dei dati, lunga almeno quanto la richiesta. Chi la
+        // invia ne attende la fine prima della successiva, e dopo un errore la coda ricomincia da qui o è nuova.
         let [_, data, status] = [setup, data, status]
             .map(|work| work.map_or(0, |work| unsafe { device.control.push(work) }));
         self.controller.notify(slot, 1);

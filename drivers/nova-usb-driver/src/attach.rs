@@ -368,7 +368,15 @@ impl Job {
                         return Ok(Some(self.refuse(host, "troppi concentratori")));
                     }
                 }
-                if inputs == 0 && !has_disk && hub.is_none() {
+                let speed = host.device(slot).map(|device| device.place.speed);
+                let has_sound = match speed {
+                    Some(speed) => {
+                        let (place, controller) = ((self.location, speed), host.controller);
+                        host.sounds.add(slot, place, controller, &configuration)?
+                    }
+                    None => false,
+                };
+                if inputs == 0 && !has_disk && !has_sound && hub.is_none() {
                     return Ok(Some(
                         self.refuse(host, "tipo di dispositivo non supportato"),
                     ));
@@ -379,6 +387,7 @@ impl Job {
                     let endpoints = inputs.map(|input| (input.endpoint, &input.ring));
                     let endpoints = endpoints.chain(host.disks.endpoints(slot));
                     let endpoints = endpoints.chain(host.hubs.endpoints(slot));
+                    let endpoints = endpoints.chain(host.sounds.endpoints(slot));
                     host.contexts.describe_endpoints(&device.place, endpoints);
                 }
                 let input = host.contexts()?;
@@ -610,11 +619,15 @@ impl Job {
         }
         let has_inputs = host.inputs.start(&host.controller, self.slot);
         let has_disk = host.disks.start(self.slot);
-        if !has_inputs && !has_disk {
+        let has_sound = host.sounds.start(self.slot);
+        if !has_inputs && !has_disk && !has_sound {
             return Ok(Some(self.refuse(host, "né tastiera né mouse")));
         }
         if has_disk {
             self.announce(host, "disco");
+        }
+        if has_sound {
+            self.announce(host, "audio");
         }
         for input in host.inputs.of(self.slot) {
             self.announce(host, input.name());

@@ -20,6 +20,13 @@ pub(crate) const DEVICES: [(&str, &str); 2] = [KEYBOARD, MOUSE];
 pub(crate) const DISK_DEVICES: [(&str, &str); 2] =
     [KEYBOARD, ("chiavetta", "usb-storage,drive=disco0")];
 
+/// Cuffie dello scenario `audio-usb`, le prime presenti all'avvio. Ognuna scrive ciò che suona in un file.
+pub(crate) const HEADPHONES: [(&str, &str); 2] = [
+    ("cuffie0", "usb-audio,audiodev=cuffie0"),
+    ("cuffie1", "usb-audio,audiodev=cuffie1"),
+];
+pub(crate) const SOUND_DEVICES: [(&str, &str); 2] = [KEYBOARD, HEADPHONES[0]];
+
 /// Chiavetta con il sistema.
 pub(crate) const SYSTEM: (&str, &str) = ("sistema", "usb-storage,drive=disco0");
 
@@ -150,6 +157,26 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
 }
 
 /// Usa una tastiera mentre la chiavetta è ferma, poi sostituisce la chiavetta.
+/// Collega e toglie le cuffie. Un tasto dice al programma di prova che è accaduto.
+pub(crate) fn check_sound(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    let wait_count = |message: &str, count| wait_count(log, message, count, end);
+    let [first, second] = HEADPHONES;
+    wait_count("Cuffie USB da togliere", 1)?;
+    wait_count("0627:0001, tastiera", 1)?;
+    let mut qmp = Qmp::connect(&qmp::path(directory))?;
+    unplug(&mut qmp, first)?;
+    wait_count("Cuffie USB da collegare", 1)?;
+    plug(&mut qmp, second)?;
+    wait_count(", audio", 2)?;
+    send(&mut qmp, &[key("a", true)])?;
+    send(&mut qmp, &[key("a", false)])?;
+    wait_count("Suono passato alle cuffie USB", 1)?;
+    unplug(&mut qmp, second)?;
+    wait_count("libera", 2)?;
+    send(&mut qmp, &[key("b", true)])?;
+    send(&mut qmp, &[key("b", false)])
+}
+
 pub(crate) fn check_disks(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     let wait = |message: &str| wait_for(log, message, end);
     wait("Chiavetta da rallentare")?;

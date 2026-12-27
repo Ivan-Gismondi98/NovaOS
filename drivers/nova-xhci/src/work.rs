@@ -96,6 +96,26 @@ impl Work {
         }
     }
 
+    /// Riceve o invia un pacchetto di suono o di video, appena arriva il turno del canale. `packet` è la dimensione
+    /// di quelli in cui il controller può dividerlo. Senza `is_awaited` l'avviso della fine arriva solo per un errore.
+    ///
+    /// # Panics
+    ///
+    /// Come [`Self::transfer`].
+    #[must_use]
+    pub fn isochronous(address: u64, length: u32, packet: u16, is_awaited: bool) -> Self {
+        /// Il controller sceglie quando (`SIA`).
+        const SOON: u32 = 1 << 31;
+        let work = Self::transfer(address, length);
+        // Pacchetti dopo il primo (`TLBPC`).
+        let more = length.div_ceil(packet.into()).saturating_sub(1);
+        let notify = if is_awaited { NOTIFY | NOTIFY_SHORT } else { 0 };
+        Self {
+            control: kind(5) | SOON | more << 16 | notify,
+            ..work
+        }
+    }
+
     /// Le parti di una richiesta di controllo: richiesta, dati, se ce ne sono, e conferma. I dati si trovano a
     /// `address`.
     #[must_use]

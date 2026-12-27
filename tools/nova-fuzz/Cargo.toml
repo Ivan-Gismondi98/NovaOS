@@ -60,6 +60,7 @@ nova-terminal-screen = { path = "../../terminal/nova-terminal-screen" }
 nova-tls = { path = "../../network/nova-tls" }
 nova-update-protocol = { path = "../../services/nova-update-protocol" }
 nova-usb = { path = "../../drivers/nova-usb" }
+nova-usb-audio = { path = "../../drivers/nova-usb-audio" }
 nova-usb-storage = { path = "../../drivers/nova-usb-storage" }
 nova-vfs = { path = "../../storage/nova-vfs" }
 nova-volumes = { path = "../../storage/nova-volumes" }

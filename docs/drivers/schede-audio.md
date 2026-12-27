@@ -1,6 +1,6 @@
 # Schede audio
 
-Una scheda audio riproduce e registra suono. Chi la usa parla sempre lo stesso protocollo, `drivers/nova-sound`, qualunque sia il driver. Oggi ne esiste uno, `drivers/nova-sound-driver`, con una parte per ogni [famiglia di schede](#schede-riconosciute). I programmi usano `drivers/nova-sound-port`. Le scelte e i motivi sono nelle decisioni [0045](../decisions/0045-schede-audio.md) e [0183](../decisions/0183-schede-audio-hda.md).
+Una scheda audio riproduce e registra suono. Chi la usa parla sempre lo stesso protocollo, `drivers/nova-sound`, qualunque sia il driver. `drivers/nova-sound-driver` usa le schede interne, con una parte per ogni [famiglia](#schede-riconosciute); cuffie e casse USB appartengono al [driver USB](usb.md#cuffie-casse-e-microfoni). I programmi usano `drivers/nova-sound-port`. Le scelte e i motivi sono nelle decisioni [0045](../decisions/0045-schede-audio.md) e [0183](../decisions/0183-schede-audio-hda.md).
 
 Mixer, volume e permesso del microfono spettano al [servizio audio](../audio/servizio-audio.md), non al driver.
 

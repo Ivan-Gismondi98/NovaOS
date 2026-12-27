@@ -50,6 +50,11 @@ pub(crate) fn played(directory: &Path) -> PathBuf {
     directory.join("riprodotto.wav")
 }
 
+/// Come [`played`], per le cuffie USB dello scenario `audio-usb`.
+pub(crate) fn played_by_headphones(directory: &Path, index: usize) -> PathBuf {
+    directory.join(format!("cuffie{index}.wav"))
+}
+
 fn to_record(directory: &Path) -> PathBuf {
     directory.join("da-registrare.raw")
 }
@@ -95,13 +100,67 @@ pub(crate) fn check_continuous(directory: &Path) -> Result<(), Error> {
     find_all(&played, audible).map_err(Into::into)
 }
 
+/// Nello scenario `audio-usb` ogni brano deve uscire per intero dal dispositivo previsto, e da nessun altro.
+pub(crate) fn check_usb(directory: &Path) -> Result<(), Error> {
+    let headphones = |index| played_by_headphones(directory, index);
+    let outputs: [(&str, PathBuf, &[usize], Volume); 3] = [
+        ("prime cuffie", headphones(0), &[0, 1, 2], as_headphones),
+        ("altre cuffie", headphones(1), &[4], as_headphones),
+        ("computer", played(directory), &[3, 5], |sample| sample),
+    ];
+    for (index, (name, path, expected, volume)) in outputs.into_iter().enumerate() {
+        let played = audible(read_wave(&path)?);
+        let mut rest = &played[..];
+        for number in 0..6 {
+            let piece = piece(number)
+                .iter()
+                .map(|frame| frame.map(volume))
+                .collect();
+            let piece = audible(piece);
+            if expected.contains(&number) {
+                let found = find(rest, &piece)
+                    .map_err(|found| format!("{name}, brano {number} incompleto: {found}"))?;
+                rest = &rest[found.end..];
+            // I primi brani sono così lunghi da somigliare agli altri. Escono prima, quando il servizio non c'è ancora.
+            } else if number >= 3 && index > 0 && find(&played, &piece).is_ok() {
+                return Err(format!("{name}: si sente anche il brano {number}").into());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Nel sistema completo le cuffie USB sono l'unica uscita: vi si deve sentire il suono di una chiavetta collegata.
+/// All'inizio può coprirlo quello precedente.
+pub(crate) fn check_usb_system(directory: &Path) -> Result<(), Error> {
+    let played = audible(read_wave(&played_by_headphones(directory, 0))?);
+    let expected = read_asset(CONNECTED_SOUND)?;
+    let expected = expected[expected.len() / 2..].iter();
+    let expected = audible(expected.map(|frame| frame.map(as_headphones)).collect());
+    find(&played, &expected)
+        .map_err(|found| format!("suono di una chiavetta interrotto: {found}"))?;
+    Ok(())
+}
+
+type Volume = fn(i16) -> i16;
+
+/// Le cuffie di QEMU arrivano a +8 dB, e per loro 0 dB sono 240 parti su 255. Il calcolo è lo stesso di QEMU.
+fn as_headphones(sample: i16) -> i16 {
+    const VOLUME: i64 = (1 << 32) * 240 / 255;
+    (((i64::from(sample) << 16) * VOLUME) >> 48) as i16
+}
+
 fn audible(mut frames: Vec<Frame>) -> Vec<Frame> {
     frames.retain(|frame| *frame != [0; 2]);
     frames
 }
 
 fn read_played(directory: &Path) -> Result<Vec<Frame>, Error> {
-    let data = fs::read(played(directory))?;
+    read_wave(&played(directory))
+}
+
+fn read_wave(path: &Path) -> Result<Vec<Frame>, Error> {
+    let data = fs::read(path)?;
     let samples = data.get(HEADER..).ok_or("nessun suono riprodotto")?;
     let frames = samples.as_chunks::<4>().0.iter();
     let frame = |&[a, b, c, d]: &[u8; 4]| [i16::from_le_bytes([a, b]), i16::from_le_bytes([c, d])];

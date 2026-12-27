@@ -11,7 +11,7 @@ Unisce i suoni dei programmi, ne regola il volume e concede il microfono. È l'u
 
 ## Nel sistema completo
 
-1. Se c'è una scheda adatta, il programma iniziale avvia il suo driver e il servizio, che dichiara `dispositivo = audio`.
+1. Se c'è una scheda adatta, o un controller USB a cui collegarne una, il programma iniziale avvia il suo driver e il servizio, che dichiara `dispositivo = audio`.
 2. La sessione dell'utente riceve un canale con tutti i permessi, compreso il volume generale.
 3. Per ogni applicazione la sessione ne chiede uno con `share` e conserva il numero ricevuto. L'applicazione può sempre riprodurre; può registrare solo con il permesso [`microfono`](../services/permessi.md).
 
@@ -37,7 +37,7 @@ Il suono ha il formato della scheda: 48000 campioni al secondo, due canali, 16 b
 
 **Fine della porta.** Quando il permesso viene tolto o il servizio si interrompe, le funzioni restituiscono `Closed`.
 
-**Schede.** Con più schede si usa la prima adatta. Se una si ferma si passa a un'altra, senza che i programmi debbano fare nulla. Se non ne resta nessuna, chi riproduce continua in silenzio, con gli stessi tempi, e chi registra attende; intanto il servizio chiede la scheda che manca. Il motivo è nella decisione [0048](../decisions/0048-cambio-di-scheda-audio.md).
+**Schede.** Cuffie, casse e microfoni [USB](../drivers/usb.md#cuffie-casse-e-microfoni) si usano appena collegati, e quando si tolgono il suono torna alla scheda precedente: la scelta è nella decisione [0184](../decisions/0184-cuffie-e-casse-usb.md). Tra le schede del computer si usa la prima adatta. Se una si ferma si passa a un'altra, senza che i programmi debbano fare nulla. Se non ne resta nessuna, chi riproduce continua in silenzio, con gli stessi tempi, e chi registra attende; intanto il servizio chiede la scheda che manca. Il motivo è nella decisione [0048](../decisions/0048-cambio-di-scheda-audio.md).
 
 ## Volumi e permessi
 
@@ -79,13 +79,15 @@ In QEMU, scenario `audio`, confrontando campione per campione il suono uscito:
 
 Per tutta la prova otto thread di altri programmi tengono occupati i due processori. Il registro riporta le interruzioni in due secondi di suono, senza un limite: dipendono dal computer che esegue la prova. Il file scritto da QEMU contiene solo ciò che è stato suonato, quindi dimostra contenuto e ordine, non l'assenza di pause.
 
+Lo scenario `audio-usb` collega e toglie un paio di cuffie USB mentre un programma suona sempre con la stessa porta.
+
 Lo scenario `permessi` avvia un'applicazione nel sistema completo: riproduce sempre, registra soltanto con il permesso e non controlla l'audio degli altri.
 
 ## Limiti attuali
 
 - Una scheda alla volta, senza poterla scegliere; un solo formato e nessuna conversione.
 - La posizione distingue solo sinistra e destra, non davanti, dietro, in alto e in basso.
-- Le schede collegate o tolte a computer acceso non sono riconosciute. Nel sistema completo il ritorno di una scheda non è ancora provato: le prove usano gli stessi programmi, ma non il programma iniziale.
+- Tra i dispositivi collegati a computer acceso si riconoscono solo quelli USB. Nel sistema completo il ritorno di una scheda non è ancora provato: le prove usano gli stessi programmi, ma non il programma iniziale.
 - Dopo il riavvio del servizio la sessione e le applicazioni già avviate restano senza audio.
 - Volumi, toni e posizioni non si conservano, e manca l'interfaccia per sceglierli.
 - I programmi scritti con la libreria standard usano `nova-audio-client`: la libreria non prevede funzioni per l'audio.

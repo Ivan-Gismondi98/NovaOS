@@ -13,6 +13,7 @@ use nova_rt::process::{Outcome, Priority, Program};
 use nova_sound::{SILENCE, SLOTS};
 use nova_sound_driver::MANIFEST;
 use nova_sound_port::{Card, CardError};
+use nova_supervision::{GROUP, PROTOCOL as SUPERVISION};
 
 use super::{INTERRUPTED, PIECES, SHORT, TIMEOUT, check_recorded, period};
 use crate::drivers::Session;
@@ -95,9 +96,27 @@ fn play(audio: &Audio, piece: u32, count: u32) {
     done(port.drain(Some(TIMEOUT)));
 }
 
+/// Risorse del servizio con una sola scheda, senza driver USB.
+fn card(session: &Session) -> [Option<Channel>; 2] {
+    [Some(group(None)), Some(session.connect(MANIFEST.name))]
+}
+
+/// Prima risorsa del servizio, che raggruppa i driver USB.
+pub(super) fn group(usb: Option<Channel>) -> Channel {
+    let [near, far] = ok(Channel::pair());
+    let mut message = Message {
+        protocol: SUPERVISION,
+        kind: GROUP,
+        data: &[usb.is_some().into()],
+        handles: [usb.map(|driver| driver.0), None, None, None],
+    };
+    ok(near.send(&mut message, None));
+    far
+}
+
 /// Prove con la scheda che sa solo riprodurre.
 pub(super) fn check_playback(session: &Session, program: &Program) {
-    let service = Running::start(session.connect(MANIFEST.name), program, Priority::Realtime);
+    let service = Running::start(card(session), program, Priority::Realtime);
     let audio = Audio(service.connect());
     let (app, number) = done(audio.share(PLAY));
     play(&app, 3, PIECES[3]);
@@ -137,7 +156,7 @@ pub(super) fn check_playback(session: &Session, program: &Program) {
     assert!(service.end().is_some(), "servizio ancora attivo");
     assert!(end_of(&mut port) == Error::Closed, "fine non segnalata");
     assert!(audio.status(WHOLE) == Err(Error::Unavailable));
-    let service = Running::start(session.connect(MANIFEST.name), program, Priority::Realtime);
+    let service = Running::start(card(session), program, Priority::Realtime);
     let audio = Audio(service.connect());
     play(&audio, 7, PIECES[7]);
     ok(nova_rt::sleep(SHORT));
@@ -293,7 +312,7 @@ fn misbehave(app: &Audio) {
 
 /// Prove con la scheda che ha un microfono.
 pub(super) fn check_recording(session: &Session, program: &Program) {
-    let service = Running::start(session.connect(MANIFEST.name), program, Priority::Realtime);
+    let service = Running::start(card(session), program, Priority::Realtime);
     let audio = Audio(service.connect());
     let ears = Access {
         can_record: true,
@@ -348,7 +367,7 @@ pub(super) fn check_switch(
     start: impl Fn() -> Session,
     program: &Program,
 ) {
-    let service = Running::start(speaker.connect(MANIFEST.name), program, Priority::Realtime);
+    let service = Running::start(card(&speaker), program, Priority::Realtime);
     let audio = Audio(service.connect());
     let mut port = done(audio.play());
     let mut play = |piece, count| {
@@ -362,7 +381,7 @@ pub(super) fn check_switch(
 
     // Nessuna scheda: il suono si perde, ma nel tempo che avrebbe richiesto.
     service.wait_request();
-    service.give(None);
+    service.give([]);
     let begin = nova_rt::now();
     play(INTERRUPTED + 4, 100);
     let elapsed = nova_rt::now() - begin;
@@ -370,7 +389,7 @@ pub(super) fn check_switch(
     let mut recording = done(audio.record());
 
     service.wait_request();
-    service.give(Some(microphone.connect(MANIFEST.name)));
+    service.give(card(&microphone));
     for _ in 0..20 {
         read(&mut recording);
     }
@@ -379,7 +398,7 @@ pub(super) fn check_switch(
 
     let speaker = start();
     service.wait_request();
-    service.give(Some(speaker.connect(MANIFEST.name)));
+    service.give(card(&speaker));
     play(8, PIECES[8]);
     ok(nova_rt::sleep(SHORT));
     // Con la sola scheda che non registra il microfono non c'è più.

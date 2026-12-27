@@ -119,6 +119,8 @@ behaviors! {
     UseNetwork,
     /// Usa due schede audio tramite il gestore dei dispositivi.
     UseSound,
+    /// Usa cuffie USB collegate e tolte da tools/nova-dev, anche insieme a una scheda audio del computer.
+    UseUsbSound,
     /// Usa gli schermi di una scheda grafica tramite il gestore dei dispositivi.
     UseScreens,
     /// Riceve gli eventi di quattro dispositivi di input, azionati da tools/nova-dev.

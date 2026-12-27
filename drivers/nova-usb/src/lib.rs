@@ -11,17 +11,20 @@ mod request;
 
 pub use configuration::{Configuration, Endpoint, Interface, Interfaces, Transfer};
 pub use hub::{Changes, Hub, PortStatus};
-pub use request::Request;
+pub use request::{Recipient, Request};
 
 /// Tipi di descrizione.
 pub mod descriptor {
     pub const DEVICE: u8 = 1;
     pub const CONFIGURATION: u8 = 2;
-    pub(crate) const INTERFACE: u8 = 4;
-    pub(crate) const ENDPOINT: u8 = 5;
+    pub const INTERFACE: u8 = 4;
+    pub const ENDPOINT: u8 = 5;
     pub(crate) const HID: u8 = 0x21;
     /// Descrizione dei rapporti di una tastiera o di un mouse.
     pub const REPORT: u8 = 0x22;
+    /// Descrizione di una parte di un dispositivo audio, e di un suo canale di dati.
+    pub const AUDIO: u8 = 0x24;
+    pub const AUDIO_ENDPOINT: u8 = 0x25;
     pub(crate) const HUB: u8 = 0x29;
     /// Concentratore dalla versione 3.
     pub(crate) const HUB_3: u8 = 0x2a;

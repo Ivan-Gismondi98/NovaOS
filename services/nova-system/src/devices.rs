@@ -6,16 +6,17 @@ use core::time::Duration;
 
 use nova_boot_screen_driver::MANIFEST as BOOT_SCREEN;
 use nova_disk_driver::MANIFEST as DISK;
-use nova_driver_manifest::Manifest;
+use nova_driver_manifest::{Manifest, removable};
 use nova_ethernet_driver::MANIFEST as NETWORK;
 use nova_gpu_manager::{Driver, GpuManager, Support};
 use nova_input_client::Input;
 use nova_input_driver::MANIFEST as INPUT;
 use nova_rt::MAX_HANDLES;
-use nova_rt::ipc::{Channel, Message};
+use nova_rt::ipc::{Channel, Event, Handle, Message};
 use nova_sata_driver::MANIFEST as SATA;
 use nova_screen_driver::MANIFEST as SCREEN;
 use nova_service_declaration::Device as Kind;
+use nova_sound::removable as removable_sound;
 use nova_sound_driver::MANIFEST as AUDIO;
 use nova_startup::{
     Child, MAX_NEWS, Resources, abandoned_name, connect_all, connect_driver, identity, take_disks,
@@ -30,6 +31,9 @@ use crate::Problem;
 const DISK_TIMEOUT: Duration = Duration::from_secs(30);
 /// Tempo concesso agli altri driver. Il servizio che li aspetta può riprovare.
 const SERVICE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Tempo concesso a un driver già pronto per rispondere.
+const ANSWER_TIMEOUT: Option<Duration> = Some(Duration::from_secs(1));
 
 /// Driver degli schermi, dal preferito alla riserva.
 const SCREENS: [Driver; 2] = [
@@ -161,7 +165,8 @@ impl Devices {
     pub(crate) fn has(&self, kind: Kind) -> bool {
         match kind {
             Kind::Network => self.has_network,
-            Kind::Audio => self.has_audio,
+            // Cuffie e casse USB si possono collegare in seguito.
+            Kind::Audio => self.has_audio || self.usb_controllers() > 0,
             // Se ne può collegare uno in seguito, e ciò che si vede sullo schermo serve comunque.
             Kind::Input => true,
             Kind::Screen => self.cards.borrow().current().is_some(),
@@ -177,10 +182,15 @@ impl Devices {
         kind: Kind,
         can_wait: bool,
     ) -> Result<Vec<Channel>, Problem> {
+        let mut channels = Vec::new();
         let (driver, count) = match kind {
             // Il servizio di rete usa una sola scheda.
             Kind::Network => (&NETWORK, 1),
-            Kind::Audio => (&AUDIO, MAX_HANDLES as u8),
+            // Il primo posto è dei driver USB.
+            Kind::Audio => {
+                channels.push(self.sound_sources()?);
+                (&AUDIO, MAX_HANDLES as u8 - 1)
+            }
             Kind::Input => return Ok([self.inputs()?].into()),
             // Una scheda può avere più schermi.
             Kind::Screen => match self.screen_driver() {
@@ -189,7 +199,6 @@ impl Devices {
             },
             Kind::Versions => return Ok(Vec::new()),
         };
-        let mut channels = Vec::new();
         for skipped in 0..count {
             let timeout = if can_wait && skipped == 0 {
                 SERVICE_TIMEOUT
@@ -268,20 +277,22 @@ impl Devices {
             .iter()
             .map(Cell::get)
             .fold(0, u8::saturating_add);
-        let [near, far] = Channel::pair()?;
-        let mut channels = channels.into_iter().peekable();
-        loop {
-            let mut message = Message {
-                protocol: SUPERVISION,
-                kind: GROUP,
-                data: &[count],
-                handles: core::array::from_fn(|_| channels.next()),
+        group(count, channels)
+    }
+
+    /// Canale con i driver USB pronti che possono consegnare schede audio, tranne quelli che il servizio audio ha già.
+    fn sound_sources(&self) -> Result<Channel, Problem> {
+        let mut channels = Vec::new();
+        for index in 0..self.usb_controllers() {
+            let Some(driver) = self.connect_usb(index)? else {
+                break;
             };
-            near.send(&mut message, Some(Duration::ZERO))?;
-            if channels.peek().is_none() {
-                return Ok(far);
+            // Chi riceve il canale chiede di nuovo gli avvisi: la richiesta fatta qui serve a limitarlo.
+            if watch(&driver, removable_sound::PROTOCOL).is_some() {
+                channels.push(driver.0);
             }
         }
+        group(self.usb_controllers(), channels)
     }
 
     /// Il gestore ha rinunciato a un driver. Solo il disco è indispensabile.
@@ -303,6 +314,40 @@ impl Devices {
         }
         Ok(())
     }
+}
+
+/// Riunisce più canali in una sola risorsa, vedere [`GROUP`].
+fn group(count: u8, channels: Vec<Handle>) -> Result<Channel, Problem> {
+    let [near, far] = Channel::pair()?;
+    let mut channels = channels.into_iter().peekable();
+    loop {
+        let mut message = Message {
+            protocol: SUPERVISION,
+            kind: GROUP,
+            data: &[count],
+            handles: core::array::from_fn(|_| channels.next()),
+        };
+        near.send(&mut message, Some(Duration::ZERO))?;
+        if channels.peek().is_none() {
+            return Ok(far);
+        }
+    }
+}
+
+/// Chiede a un driver USB di essere avvisati delle unità di un tipo, dischi o schede audio. Limita anche il canale: chi
+/// lo riceve non raggiunge i tasti né le unità di altri tipi, che hanno lo stesso driver. `None` se il driver avvisa già
+/// un altro programma, o se non risponde.
+pub(crate) fn watch(driver: &Channel, protocol: u32) -> Option<Event> {
+    let mut message = Message {
+        protocol,
+        kind: removable::WATCH,
+        ..Message::default()
+    };
+    driver.send(&mut message, ANSWER_TIMEOUT).ok()?;
+    let received = driver.receive(&mut [], ANSWER_TIMEOUT).ok()?;
+    let [event, ..] = received.handles;
+    let event = event.filter(|_| received.kind == removable::WATCHING)?;
+    Some(Event(event))
 }
 
 /// Limita all'input un canale nuovo. Chi riceve i tasti non deve raggiungere i dischi USB, che hanno lo stesso

@@ -24,6 +24,7 @@ nova-hda = { path = "../nova-hda" }
 nova-registers = { path = "../nova-registers" }
 nova-sound = { path = "../nova-sound" }
 nova-sound-port = { path = "../nova-sound-port" }
+nova-sound-server = { path = "../nova-sound-server" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-virtio = { path = "../nova-virtio" }
 

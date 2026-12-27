@@ -27,7 +27,11 @@ nova-input = { path = "../nova-input" }
 nova-input-server = { path = "../nova-input-server" }
 nova-registers = { path = "../nova-registers" }
 nova-rt = { path = "../../userland/nova-rt" }
+nova-sound = { path = "../nova-sound" }
+nova-sound-port = { path = "../nova-sound-port" }
+nova-sound-server = { path = "../nova-sound-server" }
 nova-usb = { path = "../nova-usb" }
+nova-usb-audio = { path = "../nova-usb-audio" }
 nova-usb-storage = { path = "../nova-usb-storage" }
 nova-xhci = { path = "../nova-xhci" }
 

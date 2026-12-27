@@ -1,0 +1,22 @@
+[package]
+name = "nova-sound-server"
+description = "Base comune dei driver delle schede audio di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nova-driver = { path = "../nova-driver" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-sound = { path = "../nova-sound" }
+nova-sound-port = { path = "../nova-sound-port" }
+
+[lints]
+workspace = true

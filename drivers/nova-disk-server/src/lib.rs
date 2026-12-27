@@ -4,10 +4,6 @@
 
 #![no_std]
 
-mod group;
-
-pub use group::Group;
-
 use nova_block::{Description, Part, Request, Transfer, reply};
 use nova_driver::{Error, MAX_CLIENTS, MAX_MESSAGE, Reply};
 use nova_rt::device::Control;

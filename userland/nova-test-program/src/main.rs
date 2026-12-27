@@ -148,6 +148,7 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::UseExternalDisks => succeed(|| external::use_external_disks(handle)),
         Behavior::UseScreens => succeed(|| screen::use_screens(handle)),
         Behavior::UseSound => succeed(|| sound::use_sound(handle)),
+        Behavior::UseUsbSound => succeed(|| sound::use_usb_sound(handle)),
         Behavior::PlaceMemory => {
             match argument {
                 placed::COPY => services::copy_placed(handle),

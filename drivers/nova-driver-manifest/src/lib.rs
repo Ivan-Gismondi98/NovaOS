@@ -42,6 +42,24 @@ pub const PING: u32 = 13;
 /// Risposta a [`PING`].
 pub const PONG: u32 = 14;
 
+/// Richieste con cui un driver consegna le proprie unità, per esempio i dischi, quando si possono collegare e togliere.
+/// Ogni tipo di unità ha un protocollo proprio, che usa questi numeri.
+pub mod removable {
+    /// Chiede di sapere quando c'è un'unità nuova. Risposta: [`WATCHING`], oppure [`BUSY`].
+    pub const WATCH: u32 = 1;
+    /// Chiede un'unità che nessuno sta usando. Risposta: [`FOUND`] oppure [`NONE`].
+    pub const TAKE: u32 = 2;
+
+    /// Handle: un evento, segnalato per ogni unità nuova e subito se ce ne sono già.
+    pub const WATCHING: u32 = 1;
+    /// Handle: un canale verso l'unità.
+    pub const FOUND: u32 = 2;
+    pub const NONE: u32 = 3;
+    /// Un altro client riceve già gli avvisi.
+    pub const BUSY: u32 = 4;
+    pub const REFUSED: u32 = 5;
+}
+
 /// Versione dell'interfaccia tra driver e sistema.
 pub const FRAMEWORK: u16 = 1;
 

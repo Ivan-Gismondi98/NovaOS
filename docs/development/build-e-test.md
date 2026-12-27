@@ -17,9 +17,9 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `drivers/nova-block-client`: accesso ai dischi per i programmi;
 - `drivers/nova-disk-server`: parte comune dei [driver dei dischi](../drivers/dischi.md);
 - `drivers/nova-ethernet`, `drivers/nova-ethernet-port`, `drivers/nova-intel-ethernet` e `drivers/nova-ethernet-driver`: [schede di rete](../drivers/schede-di-rete.md);
-- `drivers/nova-sound`, `drivers/nova-sound-port`, `drivers/nova-hda` e `drivers/nova-sound-driver`: [schede audio](../drivers/schede-audio.md);
+- `drivers/nova-sound`, `drivers/nova-sound-port`, `drivers/nova-hda`, `drivers/nova-sound-server` e `drivers/nova-sound-driver`: [schede audio](../drivers/schede-audio.md);
 - `drivers/nova-input`, `drivers/nova-evdev`, `drivers/nova-input-client`, `drivers/nova-input-server` e `drivers/nova-input-driver`: [tastiere, mouse e schermi tattili](../drivers/input.md);
-- `drivers/nova-xhci`, `drivers/nova-usb`, `drivers/nova-hid`, `drivers/nova-usb-storage` e `drivers/nova-usb-driver`: [USB](../drivers/usb.md);
+- `drivers/nova-xhci`, `drivers/nova-usb`, `drivers/nova-hid`, `drivers/nova-usb-storage`, `drivers/nova-usb-audio` e `drivers/nova-usb-driver`: [USB](../drivers/usb.md);
 - `drivers/nova-gpu-manager`: [scelta della scheda grafica](../drivers/schermi.md#scelta-della-scheda);
 - `drivers/nova-screen`, `drivers/nova-screen-client`, `drivers/nova-screen-server`, `drivers/nova-screen-driver` e `drivers/nova-boot-screen-driver`: [schermi](../drivers/schermi.md);
 - `audio/nova-audio-protocol`, `audio/nova-audio-core`, `audio/nova-audio-client` e `audio/nova-audio-service`: [servizio audio](../audio/servizio-audio.md);
@@ -195,6 +195,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `rete-intel`, `rete-intel-server` | Come sopra, con le schede Intel 82574L e 82576 simulate da QEMU |
 | `audio` | Suono riprodotto e registrato per intero con due [schede audio](../drivers/schede-audio.md) virtuali, che usano file al posto di quelle del computer; [servizio audio](../audio/servizio-audio.md) con più programmi, volumi e permessi |
 | `audio-hda` | Come sopra, con due schede Intel HDA simulate da QEMU |
+| `audio-usb` | Cuffie USB collegate e tolte mentre un programma suona. Ogni brano deve uscire dal dispositivo previsto |
 | `schermo` | Immagini, zone e puntatore su due [schermi](../drivers/schermi.md) virtuali, riletti punto per punto mentre la macchina è accesa |
 | `input` | [Tastiera, mouse, tavoletta e schermo tattile](../drivers/input.md) virtuali, azionati da `cargo nova` mentre la macchina è accesa |
 | `usb` | [Tastiera, mouse e tavoletta USB](../drivers/usb.md), collegati e tolti mentre la macchina è accesa |

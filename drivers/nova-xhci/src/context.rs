@@ -155,8 +155,13 @@ impl Contexts {
             };
             self.memory
                 .write(start, device.speed.interval(&endpoint) << 16);
+            // Un pacchetto di suono in ritardo non serve più.
+            let attempts = match endpoint.transfer {
+                Transfer::Isochronous => 0,
+                _ => ATTEMPTS,
+            };
             self.memory
-                .write(start + 4, ATTEMPTS | kind << 3 | burst << 8 | packet << 16);
+                .write(start + 4, attempts | kind << 3 | burst << 8 | packet << 16);
             let average = if payload == 0 { packet } else { payload };
             self.memory
                 .write(start + 16, average | (payload & 0xffff) << 16);

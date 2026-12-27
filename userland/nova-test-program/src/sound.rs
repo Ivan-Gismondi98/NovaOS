@@ -20,6 +20,9 @@ use crate::drivers::Session;
 use crate::ipc::{channel, ok};
 
 mod service;
+mod usb;
+
+pub(crate) use usb::use_usb_sound;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Tempo entro cui qualcosa accade di sicuro, se accade.
