@@ -1,7 +1,7 @@
 //! Ciò che la finestra chiede al sistema.
 
 use nova_permissions::Resource;
-use nova_preferences::Preferences;
+use nova_preferences::{Gestures, Preferences};
 
 /// Servizi del sistema, o le loro veci nelle prove. Gli errori sono frasi per l'utente.
 pub trait Services {
@@ -9,6 +9,12 @@ pub trait Services {
 
     /// Cambia una o più preferenze, nel formato di [`Preferences::changed`].
     fn change(&mut self, text: &str) -> Result<(), String>;
+
+    /// Come usare mouse, tasti e gesti.
+    fn gestures(&mut self) -> Result<Gestures, String>;
+
+    /// Come [`Self::change`], nel formato di [`Gestures::changed`].
+    fn change_gestures(&mut self, text: &str) -> Result<(), String>;
 
     /// Applicazioni installate, in ordine di nome.
     fn applications(&mut self) -> Vec<Entry>;

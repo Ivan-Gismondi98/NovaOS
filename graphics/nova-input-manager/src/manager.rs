@@ -103,6 +103,16 @@ impl InputManager {
         operation
     }
 
+    /// Cambia le regole. Vale dal prossimo tasto o clic.
+    pub fn set_engine(&mut self, engine: Engine) {
+        self.engine = engine;
+    }
+
+    /// Vero se l'utente ha appena ristabilito il profilo Standard con la tastiera.
+    pub fn take_restored(&mut self) -> bool {
+        self.keyboard.take_restored()
+    }
+
     /// Ciò che chi riconosce i gesti deve sapere, in ordine. A ogni richiesta corrisponde un esito, da
     /// passare a [`Self::gesture`]: se non arriva, il gesto resta della finestra.
     pub fn take_requests(&mut self) -> Vec<Request> {
@@ -141,9 +151,6 @@ impl InputManager {
                 if is_pressed {
                     state.keys.push(code);
                     let operation = self.keyboard.press(&mut self.engine, windows, code, time);
-                    if self.keyboard.take_restored() {
-                        self.requests.push(Request::Restore);
-                    }
                     return operation;
                 }
                 state.keys.retain(|key| *key != code);

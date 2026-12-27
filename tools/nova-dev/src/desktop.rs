@@ -42,6 +42,8 @@ pub(crate) enum Script {
     Notifications,
     /// Controlli rapidi, con una scheda di rete e una audio.
     Controls,
+    /// Gesti scelti dall'utente.
+    Gestures,
 }
 
 impl Script {
@@ -53,6 +55,7 @@ impl Script {
             Self::Files => "rustyfiles",
             Self::Notifications => "notifiche",
             Self::Controls => "controlli",
+            Self::Gestures => "gesti",
         }
     }
 }
@@ -90,6 +93,10 @@ pub(crate) fn check_notifications(directory: &Path, log: &Path, end: Instant) ->
 
 pub(crate) fn check_controls(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Controls, directory, log, end)
+}
+
+pub(crate) fn check_gestures(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Gestures, directory, log, end)
 }
 
 fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
@@ -146,6 +153,7 @@ fn run(
         }
         // Mentre la scrivania non c'è manca anche la barra.
         ["guarda-senza-barra", name] => see(user, expected, name, None),
+        ["tre-dita-su", x, y] => user.swipe(3, (x.parse()?, y.parse()?)),
         ["cavo", state] => user.set_cable(*state == "collegato"),
         ["puntatore-al-centro"] => {
             user.center_pointer();

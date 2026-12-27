@@ -7,8 +7,8 @@ use nova_theme::{Color, DockPlacement, MinuteOfDay, Mode, Motion, TextScale, The
 
 use crate::protocol::{Refusal, Reply, Request};
 use crate::{
-    Appearance, Applications, Error, MAX_FAVORITES, MAX_MUTED, MAX_RECENT, MAX_TEXT, NOON,
-    Notifications, Preferences, Transparency, appearance,
+    Appearance, Applications, Error, Gestures, MAX_FAVORITES, MAX_MUTED, MAX_RECENT, MAX_TEXT,
+    NOON, Notifications, Preferences, Transparency, appearance,
 };
 
 fn minute(hour: u8, minute: u8) -> MinuteOfDay {
@@ -333,4 +333,63 @@ fn notification_choices_fit_in_a_message() {
         parse("non-disturbare = attivo\nnon-disturbare = spento"),
         Err(Error::Line)
     );
+}
+
+#[test]
+fn gesture_choices_fit_in_a_message() {
+    let all: String = Gestures::swipes()
+        .map(|gesture| alloc::format!("gesto = {gesture} finestre-applicazione\n"))
+        .collect();
+    let text = alloc::format!(
+        "profilo = macos\nscorrimento-naturale = spento\ndoppio-clic = 3000\ndurate = 500%\nmovimento = 500%\n\
+         solo-gesti-semplici = attivo\n{all}"
+    );
+    let gestures = Gestures::default().changed(&text).unwrap();
+    assert!(gestures.is_customized() && !gestures.natural_scroll());
+    let text = gestures.to_string();
+    assert!(text.len() <= MAX_TEXT, "{}", text.len());
+    assert_eq!(Gestures::parse(&text), Ok(gestures.clone()));
+    let request = Request::ChangeGestures(&text);
+    let mut buffer = [0; MAX_TEXT];
+    let (kind, data) = request.encode(&mut buffer).unwrap();
+    assert_eq!(Request::decode(kind, data), Some(request));
+    // Un altro profilo toglie le modifiche, non le scelte di accessibilità.
+    let standard = gestures.changed("profilo = standard").unwrap();
+    assert_eq!(standard.assistance(), gestures.assistance());
+    assert_eq!(
+        standard.changed("durate = 100%\nmovimento = 100%\nsolo-gesti-semplici = spento"),
+        Ok(Gestures::default())
+    );
+}
+
+#[test]
+fn unusable_gesture_choices_are_refused() {
+    let choices = Gestures::default();
+    for (text, error) in [
+        ("profilo = altro", Error::Value),
+        ("doppio-clic = 20", Error::Value),
+        ("durate = 90%", Error::Value),
+        ("durate = 100", Error::Value),
+        // Un gesto non può eliminare per sempre, e i clic non si riassegnano da qui.
+        ("gesto = swipe:3:su elimina-definitivamente", Error::Value),
+        ("gesto = swipe:2:su launcher", Error::Value),
+        ("gesto = clic:sinistro launcher", Error::Value),
+        ("gesto = swipe:3:su", Error::Value),
+        (
+            "gesto = swipe:3:su launcher\ngesto = swipe:3:su cerca",
+            Error::Line,
+        ),
+        ("domani = si", Error::Name),
+    ] {
+        assert_eq!(choices.changed(text), Err(error), "{text}");
+    }
+    // In un file può essere di una versione più recente.
+    assert_eq!(
+        Gestures::parse("versione = 1\ndomani = si"),
+        Ok(Gestures::default())
+    );
+    // Ciò che è uguale al profilo non è una modifica.
+    let gesture = Gestures::swipes().next().unwrap();
+    let same = alloc::format!("gesto = {gesture} {}", choices.operation(gesture).name());
+    assert_eq!(choices.changed(&same), Ok(choices));
 }

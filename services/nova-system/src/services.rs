@@ -354,13 +354,19 @@ impl Remote for Control {
     }
 }
 
-/// Il servizio grafico, per stabilirne l'aspetto.
+/// Ciò che un utente ha scelto e il servizio grafico applica.
+#[derive(Clone, Copy)]
+pub(crate) enum Choices<'a> {
+    Style(&'a str),
+    Gestures(&'a str),
+}
+
+/// Il servizio grafico, per applicare le scelte dell'utente.
 struct Style(Control);
 
 impl Remote for Style {
     const TARGET: Target = Target::Display;
-    /// Preferenze dell'utente.
-    type Request<'a> = &'a str;
+    type Request<'a> = Choices<'a>;
     /// Falso se il servizio non le può applicare.
     type Reply = bool;
 
@@ -372,8 +378,12 @@ impl Remote for Style {
         self.0.0
     }
 
-    fn send(&self, preferences: &&str) -> Result<(), Problem> {
-        Ok(self.0.request_style(preferences, NOW)?)
+    fn send(&self, choices: &Choices<'_>) -> Result<(), Problem> {
+        let sent = match choices {
+            Choices::Style(text) => self.0.request_style(text, NOW),
+            Choices::Gestures(text) => self.0.request_gestures(text, NOW),
+        };
+        Ok(sent?)
     }
 
     fn receive(&self) -> Result<bool, Problem> {
@@ -812,9 +822,9 @@ impl Services {
         self.open_optional(base)
     }
 
-    /// Stabilisce l'aspetto di finestre e programmi.
-    pub(crate) fn style(&mut self, base: &Base, preferences: &str) -> Result<bool, Problem> {
-        self.ask::<Style>(base, &preferences)
+    /// Applica le scelte dell'utente a finestre, programmi e input. Falso se non è possibile.
+    pub(crate) fn apply(&mut self, base: &Base, choices: Choices<'_>) -> Result<bool, Problem> {
+        self.ask::<Style>(base, &choices)
     }
 
     pub(crate) fn ask_preferences(

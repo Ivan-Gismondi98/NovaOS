@@ -1,8 +1,9 @@
 //! Preferenze di un utente.
 //!
 //! [`Preferences`] le conserva e le scrive in un testo leggibile, uguale nel file, nei messaggi del servizio
-//! e in quelli per il servizio grafico. [`Applications`] fa lo stesso con le applicazioni preferite e recenti, e
-//! [`Notifications`] con le notifiche. [`protocol`] contiene le richieste al servizio e [`appearance`] ciò che ricevono i programmi con finestre.
+//! e in quelli per il servizio grafico. [`Applications`] fa lo stesso con le applicazioni preferite e recenti,
+//! [`Notifications`] con le notifiche e [`Gestures`] con mouse e gesti. [`protocol`] contiene le richieste al
+//! servizio e [`appearance`] ciò che ricevono i programmi con finestre.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -11,6 +12,7 @@ extern crate alloc;
 
 pub mod appearance;
 mod applications;
+mod gestures;
 mod notifications;
 pub mod protocol;
 mod text;
@@ -23,6 +25,7 @@ use nova_theme::{
 };
 
 pub use applications::{Applications, MAX_FAVORITES, MAX_RECENT};
+pub use gestures::Gestures;
 pub use notifications::{MAX_MUTED, Notifications};
 pub use text::{Error, MAX_TEXT};
 

@@ -11,9 +11,10 @@ use nova_display_protocol::{
     Button, Cursor, Damage, EventKind as WindowEvent, Image, Layout as ImageLayout, Phase, Point,
     Request, Scale, Size, Title, WindowId,
 };
-use nova_gestures::Gestures;
+use nova_gestures::Recognizer;
 use nova_input::{Event, EventKind, MAX_POSITION, NOTCH};
 use nova_interaction::{Assistance, Engine, Operation, Preset};
+use nova_preferences::Gestures;
 use nova_window_manager::{Bounds, ClientId, Screen, Style, WindowKey, WindowManager};
 
 use crate::layout::code;
@@ -38,7 +39,7 @@ const F8: u16 = 0x41;
 struct Desk {
     input: InputManager,
     /// `None` come quando il servizio dei gesti si è interrotto.
-    gestures: Option<Gestures>,
+    gestures: Option<Recognizer>,
     windows: WindowManager,
     client: ClientId,
     now: Duration,
@@ -67,7 +68,7 @@ impl Desk {
             .unwrap();
         let mut desk = Self {
             input,
-            gestures: Some(Gestures::new().unwrap()),
+            gestures: Some(Recognizer::new(&Gestures::default()).unwrap()),
             windows,
             client,
             now: Duration::from_secs(1),

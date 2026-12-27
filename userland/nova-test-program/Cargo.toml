@@ -49,7 +49,6 @@ bench = false
 [dependencies]
 nova-gesture-manager = { path = "../../services/nova-gesture-manager" }
 nova-gestures = { path = "../../graphics/nova-gestures" }
-nova-interaction = { path = "../../graphics/nova-interaction" }
 nova-preferences = { path = "../../services/nova-preferences" }
 nova-preferences-service = { path = "../../services/nova-preferences-service" }
 nova-service = { path = "../../services/nova-service" }

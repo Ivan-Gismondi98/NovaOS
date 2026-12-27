@@ -12,6 +12,7 @@ use nova_display_protocol::{
     Button, Configuration, EventKind, Image, Modifiers, Panel, Phase, Point, Request, Shortcut,
     Size, Title, TransparencyCost, WindowId,
 };
+use nova_interaction::{Direction, Interaction, Operation};
 use nova_preferences::{Applications, Preferences};
 use nova_theme::MinuteOfDay;
 use nova_ui::core::{Rect, Role};
@@ -602,6 +603,48 @@ impl Session {
         }
         self.line("dito-su");
         Ok(())
+    }
+
+    /// Tre dita verso l'alto, sullo sfondo a sinistra delle finestre.
+    pub(crate) fn swipe(&mut self) -> Outcome {
+        let (x, y) = (40, 640);
+        self.line(&format!("tre-dita-su {x} {y}"));
+        let mut place = |phase, y| {
+            for finger in 0..3 {
+                let at = point(x + 50 * i32::from(finger), y);
+                self.desk.windows.touch(finger, phase, at);
+            }
+            self.desk.windows.touch_frame(NOW);
+        };
+        place(Phase::Down, y);
+        place(Phase::Moved, y - 250);
+        let gesture = Interaction::swipe(3, Direction::Up);
+        let operation = self.services.gestures().operation(gesture);
+        if operation != Operation::Nothing {
+            self.desk.windows.cancel_touch(NOW);
+        }
+        for finger in 0..3 {
+            let at = point(x + 50 * i32::from(finger), y - 250);
+            self.desk.windows.touch(finger, Phase::Up, at);
+        }
+        self.desk.windows.touch_frame(NOW);
+        let shortcut = match operation {
+            Operation::Nothing => None,
+            Operation::Launcher => Some(Shortcut::Launcher),
+            Operation::Notifications => Some(Shortcut::Notifications),
+            other => return Err(format!("operazione non prevista: {}", other.name()).into()),
+        };
+        if let Some(shortcut) = shortcut {
+            self.desk.windows.call_desktop(shortcut);
+        }
+        self.settle()
+    }
+
+    /// Ctrl+Alt+Esc: il profilo Standard, fino alla fine della sessione.
+    pub(crate) fn restore_gestures(&mut self) -> Outcome {
+        self.line("tasti ctrl alt esc");
+        self.services.restore_gestures();
+        self.settle()
     }
 
     /// Preme un tasto con questo codice e questo nome per QEMU.

@@ -30,18 +30,26 @@ const CHOICE_WIDTH: f32 = 132.0;
 pub enum Page {
     Look,
     Desktop,
+    Gestures,
     Applications,
     About,
 }
 
 impl Page {
-    pub const ALL: [Self; 4] = [Self::Look, Self::Desktop, Self::Applications, Self::About];
+    pub const ALL: [Self; 5] = [
+        Self::Look,
+        Self::Desktop,
+        Self::Gestures,
+        Self::Applications,
+        Self::About,
+    ];
 
     #[must_use]
     pub fn title(self) -> &'static str {
         match self {
             Self::Look => "Aspetto",
             Self::Desktop => "Scrivania",
+            Self::Gestures => "Interazione e gesti",
             Self::Applications => "Applicazioni e permessi",
             Self::About => "Informazioni",
         }
@@ -51,6 +59,7 @@ impl Page {
         match self {
             Self::Look => "palette",
             Self::Desktop => "display",
+            Self::Gestures => "pointer",
             Self::Applications => "shield",
             Self::About => "info",
         }
@@ -65,7 +74,7 @@ impl Page {
                  trasparenza = auto\n"
             }
             Self::Desktop => "dock = tema\n",
-            Self::Applications | Self::About => "",
+            Self::Gestures | Self::Applications | Self::About => "",
         }
     }
 }
@@ -162,16 +171,16 @@ pub fn permission_id(application: usize, index: usize) -> WidgetId {
 }
 
 /// Titolo di un gruppo di componenti.
-fn heading(text: &str) -> Node {
+pub(crate) fn heading(text: &str) -> Node {
     Node::text(text, TextRole::Heading)
 }
 
-fn caption(text: impl Into<String>) -> Node {
+pub(crate) fn caption(text: impl Into<String>) -> Node {
     Node::row([Node::paragraph(text, TextRole::Caption).secondary()])
 }
 
 /// Scelte affiancate, in righe piene quanto lo spazio permette.
-fn arrange(nodes: Vec<Node>, theme: &ResolvedTheme, width: f32) -> Node {
+pub(crate) fn arrange(nodes: Vec<Node>, theme: &ResolvedTheme, width: f32) -> Node {
     let most = (width / (CHOICE_WIDTH * theme.text_scale.factor())) as usize;
     let count = nodes.len();
     let columns = (1..=most.min(count)).rev();
@@ -195,7 +204,7 @@ fn choice(choice: &Choice, preferences: &Preferences, theme: &ResolvedTheme, wid
     ])
 }
 
-fn group(nodes: impl Into<Vec<Node>>) -> Node {
+pub(crate) fn group(nodes: impl Into<Vec<Node>>) -> Node {
     Node::column(nodes).gap(base::SPACE_1)
 }
 
@@ -208,7 +217,15 @@ fn time(id: WidgetId, label: &str, time: MinuteOfDay) -> Node {
     .gap(base::SPACE_3)
 }
 
-fn reset() -> Node {
+/// Il servizio delle preferenze non risponde.
+pub(crate) fn unavailable() -> Vec<Node> {
+    vec![
+        Node::paragraph("Le preferenze non sono disponibili.", TextRole::Body),
+        Node::row([Node::button(RESET, "Riprova", ButtonStyle::Primary)]),
+    ]
+}
+
+pub(crate) fn reset() -> Node {
     Node::row([Node::button(
         RESET,
         "Ripristina i valori iniziali",
@@ -297,16 +314,14 @@ fn transparency(preferences: &Preferences, cost: Option<TransparencyCost>) -> St
 impl Settings {
     pub(crate) fn show_page(&self, theme: &ResolvedTheme, width: f32) -> Vec<Node> {
         match (self.page, &self.preferences) {
-            (Page::Look | Page::Desktop, None) => vec![
-                Node::paragraph("Le preferenze non sono disponibili.", TextRole::Body),
-                Node::row([Node::button(RESET, "Riprova", ButtonStyle::Primary)]),
-            ],
+            (Page::Look | Page::Desktop, None) => unavailable(),
             (Page::Look, Some(preferences)) => self.look(preferences, theme, width),
             (Page::Desktop, Some(preferences)) => vec![
                 choice(&DOCK, preferences, theme, width),
                 caption("Il tema NOVA Cosmic lo mette a sinistra, gli altri in basso."),
                 reset(),
             ],
+            (Page::Gestures, _) => self.show_gestures(theme, width),
             (Page::Applications, _) => {
                 let mut nodes = vec![caption(
                     "Un permesso cambiato vale dal prossimo avvio dell'applicazione.",

@@ -800,7 +800,7 @@ pub(crate) fn create_desktop(
             install_files(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustyfiles\n")
         }
-        Script::Notifications | Script::Controls => (
+        Script::Notifications | Script::Controls | Script::Gestures => (
             &[(1001, DEEP_BLUE)][..],
             "preferita = appunti\npreferita = ricette\n",
         ),
@@ -850,6 +850,26 @@ pub(crate) fn check_notifications(directory: &Path) -> Result<(), Error> {
         "/preferenze/1000-notifiche.txt",
         b"versione = 1\nnon-disturbare = attivo\nsilenziata = appunti\n",
     )
+}
+
+/// I gesti scelti da ognuno sono sul disco: tornare al profilo Standard con la tastiera non li cancella.
+pub(crate) fn check_gestures(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    for (user, scroll, operation) in [(1000, "attivo", "launcher"), (1001, "spento", "notifiche")] {
+        let expected = format!(
+            "versione = 1\n\
+             profilo = standard\n\
+             scorrimento-naturale = {scroll}\n\
+             doppio-clic = 500\n\
+             durate = 100%\n\
+             movimento = 100%\n\
+             solo-gesti-semplici = spento\n\
+             gesto = swipe:3:su {operation}\n"
+        );
+        let path = format!("/preferenze/{user}-gesti.txt");
+        expect_file(&volume, &path, expected.as_bytes())?;
+    }
+    Ok(())
 }
 
 /// Ciò che i due utenti hanno fatto è sul disco, ognuno nella propria cartella.

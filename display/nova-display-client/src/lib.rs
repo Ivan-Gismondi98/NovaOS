@@ -171,16 +171,34 @@ impl Control {
         preferences: &str,
         timeout: Option<Duration>,
     ) -> Result<(), CallError> {
+        self.request_choices(control::STYLE, preferences, timeout)
+    }
+
+    /// Come [`Self::request_style`], per mouse, tasti e gesti. L'esito arriva con [`Self::receive_style`].
+    pub fn request_gestures(
+        &self,
+        gestures: &str,
+        timeout: Option<Duration>,
+    ) -> Result<(), CallError> {
+        self.request_choices(control::GESTURES, gestures, timeout)
+    }
+
+    fn request_choices(
+        &self,
+        kind: u32,
+        choices: &str,
+        timeout: Option<Duration>,
+    ) -> Result<(), CallError> {
         let mut message = Message {
             protocol: control::PROTOCOL,
-            kind: control::STYLE,
-            data: preferences.as_bytes(),
+            kind,
+            data: choices.as_bytes(),
             ..Message::default()
         };
         self.0.send(&mut message, timeout)
     }
 
-    /// Esito di [`Self::request_style`]. Falso se l'aspetto non si può applicare. L'errore esterno riguarda il
+    /// Esito di [`Self::request_style`] o [`Self::request_gestures`]. Falso se la richiesta non si può applicare. L'errore esterno riguarda il
     /// canale verso il servizio.
     pub fn receive_style(
         &self,

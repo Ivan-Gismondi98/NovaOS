@@ -5,13 +5,15 @@
 
 #![forbid(unsafe_code)]
 
+mod gestures;
 mod pages;
 mod search;
 mod services;
 #[cfg(target_os = "nova")]
 mod system;
 
-use nova_preferences::Preferences;
+use nova_interaction::Interaction;
+use nova_preferences::{Gestures, Preferences};
 use nova_ui::Application;
 use nova_ui::TransparencyCost;
 use nova_ui::core::{
@@ -19,6 +21,7 @@ use nova_ui::core::{
 };
 use nova_ui::theme::{MinuteOfDay, ResolvedTheme, base};
 
+pub use gestures::{gesture_id, profile_id};
 use pages::{
     CHOICES, COLOR, COLORS, CONTRAST, Choice, DARK_FROM, LIGHT_FROM, OTHER_COLOR, RESET, STEP,
     TEXT_SIZE,
@@ -46,6 +49,9 @@ pub struct Settings {
     page: Page,
     /// Ultime accettate dal servizio. Assenti se non risponde.
     preferences: Option<Preferences>,
+    gestures: Option<Gestures>,
+    /// Gesto di cui si sceglie l'operazione.
+    assigning: Option<Interaction>,
     applications: Vec<Entry>,
     facts: Vec<(String, String)>,
     /// Assente finché il servizio grafico non risponde.
@@ -65,6 +71,8 @@ impl Settings {
             services,
             page: Page::Look,
             preferences: None,
+            gestures: None,
+            assigning: None,
             applications: Vec::new(),
             facts: Vec::new(),
             cost: None,
@@ -74,6 +82,7 @@ impl Settings {
             problem: None,
             scroll: 0.0,
         };
+        settings.read_gestures();
         settings.read_preferences();
         settings.applications = settings.services.applications();
         settings.facts = settings.services.facts();
@@ -88,6 +97,11 @@ impl Settings {
     #[must_use]
     pub fn preferences(&self) -> Option<&Preferences> {
         self.preferences.as_ref()
+    }
+
+    #[must_use]
+    pub fn gestures(&self) -> Option<&Gestures> {
+        self.gestures.as_ref()
     }
 
     #[must_use]
@@ -162,6 +176,7 @@ impl Settings {
     fn open(&mut self, page: Page) {
         self.page = page;
         self.scroll = 0.0;
+        self.assigning = None;
         self.problem = None;
         self.search = TextEdit::default();
         if page == Page::Applications {
@@ -260,6 +275,9 @@ impl Application for Settings {
     }
 
     fn act(&mut self, action: Action) {
+        if self.act_on_gestures(&action) {
+            return;
+        }
         match action {
             Action::Activate(id) => self.activate(id),
             Action::SetValue(TEXT_SIZE, value) => {

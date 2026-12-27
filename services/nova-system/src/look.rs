@@ -3,10 +3,10 @@
 use alloc::string::{String, ToString};
 
 use nova_permissions_client::Owner;
-use nova_preferences_client::{Preferences, Request, Settings, answer_door};
+use nova_preferences_client::{Gestures, Preferences, Request, Settings, answer_door};
 use nova_rt::ipc::{Channel, Handle};
 
-use crate::services::Services;
+use crate::services::{Choices, Services};
 use crate::{Base, Problem};
 
 pub(crate) struct Look {
@@ -15,6 +15,8 @@ pub(crate) struct Look {
     changes: Option<Handle>,
     /// Ultime preferenze lette. Restano valide anche se il servizio si interrompe.
     text: String,
+    /// Lo stesso per mouse, tasti e gesti.
+    gestures: String,
     /// Collegamenti con cui sono state lette e mostrate.
     links: [Option<u32>; 2],
 }
@@ -41,6 +43,7 @@ impl Look {
             owner,
             changes: None,
             text: String::new(),
+            gestures: String::new(),
             links: [None; 2],
         };
         look.update(services, base, false)?;
@@ -60,12 +63,15 @@ impl Look {
     ) -> Result<(), Problem> {
         let [shown, read] = services.look_links();
         let is_new = read.is_none() || read != self.links[1];
-        let mut is_stale = shown.is_none() || shown != self.links[0];
+        let is_unknown = shown.is_none() || shown != self.links[0];
+        let [mut is_stale, mut are_gestures_stale] = [is_unknown; 2];
         if is_new || has_changed {
             match self.read(services, base, is_new) {
-                Ok(text) => {
+                Ok((text, gestures)) => {
                     is_stale |= text != self.text;
+                    are_gestures_stale |= gestures != self.gestures;
                     self.text = text;
+                    self.gestures = gestures;
                 }
                 Err(problem) if is_optional(&problem) => {
                     log!("Preferenze non lette: {problem:?}");
@@ -74,7 +80,10 @@ impl Look {
             }
         }
         if is_stale && services.has_display && !self.text.is_empty() {
-            show(services, base, &self.text)?;
+            show(services, base, Choices::Style(&self.text))?;
+        }
+        if are_gestures_stale && services.has_display && !self.gestures.is_empty() {
+            show(services, base, Choices::Gestures(&self.gestures))?;
         }
         self.links = services.look_links();
         Ok(())
@@ -85,7 +94,7 @@ impl Look {
         services: &mut Services,
         base: &Base,
         is_new: bool,
-    ) -> Result<String, Problem> {
+    ) -> Result<(String, String), Problem> {
         if is_new {
             self.changes = None;
             services.ask_preferences(base, &Request::Begin(self.owner))?;
@@ -93,7 +102,9 @@ impl Look {
             (_, self.changes) = services.ask_preferences(base, &Request::Watch)?;
         }
         let (text, _) = services.ask_preferences(base, &Request::ReadOf(self.owner))?;
-        Ok(text)
+        let request = Request::ReadGesturesOf(self.owner);
+        let (gestures, _) = services.ask_preferences(base, &request)?;
+        Ok((text, gestures))
     }
 
     /// Risponde alla sessione, se ha chiesto un canale. Falso se non può più farlo.
@@ -117,21 +128,25 @@ impl Look {
         failure.map_or(Ok(is_open), Err)
     }
 
-    /// Chi userà il computer dopo non deve trovare l'aspetto scelto da un altro.
+    /// Chi userà il computer dopo non deve trovare l'aspetto e i gesti scelti da un altro.
     pub(crate) fn close(&mut self, services: &mut Services, base: &Base) -> Result<(), Problem> {
         let initial = Preferences::default().to_string();
         if services.has_display && !self.text.is_empty() && self.text != initial {
-            show(services, base, &initial)?;
+            show(services, base, Choices::Style(&initial))?;
+        }
+        let initial = Gestures::default().to_string();
+        if services.has_display && !self.gestures.is_empty() && self.gestures != initial {
+            show(services, base, Choices::Gestures(&initial))?;
         }
         Ok(())
     }
 }
 
-fn show(services: &mut Services, base: &Base, text: &str) -> Result<(), Problem> {
-    match services.style(base, text) {
+fn show(services: &mut Services, base: &Base, choices: Choices<'_>) -> Result<(), Problem> {
+    match services.apply(base, choices) {
         Ok(true) => Ok(()),
         Ok(false) => {
-            log!("Aspetto non applicato");
+            log!("Scelte dell'utente non applicate");
             Ok(())
         }
         Err(problem) if is_optional(&problem) => {

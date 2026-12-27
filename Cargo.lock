@@ -760,7 +760,7 @@ name = "nova-gesture-manager"
 version = "0.0.0"
 dependencies = [
  "nova-gestures",
- "nova-interaction",
+ "nova-preferences",
  "nova-rt",
  "nova-service",
 ]
@@ -771,6 +771,7 @@ version = "0.0.0"
 dependencies = [
  "nova-display-protocol",
  "nova-interaction",
+ "nova-preferences",
 ]
 
 [[package]]
@@ -1140,6 +1141,7 @@ name = "nova-preferences"
 version = "0.0.0"
 dependencies = [
  "nova-display-protocol",
+ "nova-interaction",
  "nova-permissions",
  "nova-theme",
 ]
@@ -1569,7 +1571,6 @@ dependencies = [
  "nova-input",
  "nova-input-client",
  "nova-input-driver",
- "nova-interaction",
  "nova-net-client",
  "nova-net-protocol",
  "nova-net-stack",

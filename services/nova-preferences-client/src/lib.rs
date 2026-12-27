@@ -15,7 +15,7 @@ use nova_rt::ipc::{Channel, Handle, Message};
 
 pub use nova_permissions::Owner;
 pub use nova_preferences::protocol::{Refusal, Reply, Request, SERVICE};
-pub use nova_preferences::{Applications, MAX_TEXT, Notifications, Preferences};
+pub use nova_preferences::{Applications, Gestures, MAX_TEXT, Notifications, Preferences};
 
 /// Chi risponde a un ingresso può dover attendere il servizio.
 const DOOR_TIMEOUT: Option<Duration> = Some(Duration::from_secs(90));
@@ -83,6 +83,14 @@ impl Settings {
     pub fn read_notifications(&self, timeout: Option<Duration>) -> Result<Notifications, Error> {
         match self.ask(&Request::ReadNotifications, &mut [0; MAX_TEXT], timeout)? {
             (Reply::Text(text), _) => Notifications::parse(text).map_err(|_| Error::Protocol),
+            _ => Err(Error::Protocol),
+        }
+    }
+
+    /// Come lo stesso utente vuole usare mouse, tasti e gesti.
+    pub fn read_gestures(&self, timeout: Option<Duration>) -> Result<Gestures, Error> {
+        match self.ask(&Request::ReadGestures, &mut [0; MAX_TEXT], timeout)? {
+            (Reply::Text(text), _) => Gestures::parse(text).map_err(|_| Error::Protocol),
             _ => Err(Error::Protocol),
         }
     }

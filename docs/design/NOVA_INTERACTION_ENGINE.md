@@ -1,6 +1,6 @@
 # NOVA Interaction Engine
 
-Progetto del sistema di interazione. I requisiti stanno nella [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md) e nel cap. 3 della [REV19](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV19.md); qui si descrive come realizzarli. **Stato: tappe I1 e I2 completate, con la libreria [`nova-interaction`](../../graphics/nova-interaction/src/lib.rs) e il [prototipo](prototipo/README.md) su Linux; I3 e il servizio dei gesti di I4 funzionano su NOVA OS, in QEMU.**
+Progetto del sistema di interazione. I requisiti stanno nella [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md) e nel cap. 3 della [REV19](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV19.md); qui si descrive come realizzarli. **Stato: tappe I1 e I2 completate, con la libreria [`nova-interaction`](../../graphics/nova-interaction/src/lib.rs) e il [prototipo](prototipo/README.md) su Linux; I3 e I4 funzionano su NOVA OS, in QEMU.**
 
 ## 1. Percorso di un evento
 
@@ -129,7 +129,7 @@ Le associazioni per applicazioni assenti restano inattive e vengono segnalate.
 | **I5** Desktop | Impostazioni ed Edit Mode nella Desktop Shell | Criteri della REV17, cap. 11 | I4, tappa G8 |
 | **I6** Dispositivi fisici | Touchpad e touchscreen reali | Prove per modello | Hardware e autorizzazione |
 
-Di I4 è in funzione il servizio isolato; mancano i profili salvati. I3 è in funzione con il [servizio grafico](../display/finestre.md) (tappa 12.6) per finestre, scorciatoie e gesti. Le operazioni della Desktop Shell vengono riconosciute ma non hanno ancora effetto.
+I4 è in funzione con il [servizio dei gesti](NOVA_GESTURE_MANAGER.md) e le [scelte di ogni utente](NOVA_INTERACTION_SETTINGS.md). I3 è in funzione con il [servizio grafico](../display/finestre.md) (tappa 12.6) per finestre, scorciatoie e gesti. Desktop virtuali e panoramica vengono riconosciuti ma non hanno ancora effetto.
 
 I2 mostra regole reali in un prototipo: le preferenze valgono per la prova in corso e non equivalgono a un servizio di NOVA OS.
 

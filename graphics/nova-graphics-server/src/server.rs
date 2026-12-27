@@ -8,7 +8,7 @@ use core::time::Duration;
 
 use nova_compositor::style;
 use nova_display_protocol::control::{self, Access, Timing, reply};
-use nova_preferences::{Appearance, Preferences, Transparency};
+use nova_preferences::{Appearance, Gestures, Preferences, Transparency};
 use nova_renderer::VelloEngine;
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, wait};
@@ -357,14 +357,18 @@ impl Server {
                     continue;
                 }
                 Ok(received)
-                    if (received.protocol, received.kind)
-                        == (control::PROTOCOL, control::STYLE)
+                    if received.protocol == control::PROTOCOL
+                        && matches!(received.kind, control::STYLE | control::GESTURES)
                         && is_system =>
                 {
-                    let preferences = str::from_utf8(&data[..received.length])
-                        .ok()
-                        .and_then(|text| Preferences::parse(text).ok());
-                    let is_applied = preferences.is_some_and(|preferences| self.style(preferences));
+                    let text = str::from_utf8(&data[..received.length]).unwrap_or_default();
+                    let is_applied = if received.kind == control::STYLE {
+                        Preferences::parse(text).is_ok_and(|preferences| self.style(preferences))
+                    } else {
+                        Gestures::parse(text).is_ok_and(|gestures| {
+                            self.inputs.configure(gestures, &mut self.windows)
+                        })
+                    };
                     let mut message = Message {
                         protocol: control::PROTOCOL,
                         kind: if is_applied {

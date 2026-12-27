@@ -7,8 +7,8 @@
 use core::arch::naked_asm;
 
 use nova_gesture_manager::GestureManager;
-use nova_gestures::{Gestures, Request as Question};
-use nova_interaction::Problem;
+use nova_gestures::{Recognizer, Request as Question};
+use nova_preferences::Error;
 use nova_rt::heap::Heap;
 use nova_service::{MAX_MESSAGE, Manager, Reply, Request, Resources, Service};
 
@@ -34,24 +34,24 @@ struct Faulty(GestureManager);
 impl Service for Faulty {
     const PROTOCOL: u32 = GestureManager::PROTOCOL;
     const HAS_RESOURCES: bool = GestureManager::HAS_RESOURCES;
-    type Client = Gestures;
-    type Error = Problem;
+    type Client = Recognizer;
+    type Error = Error;
 
-    fn start(manager: &mut Manager, resources: Resources) -> Result<Self, Problem> {
+    fn start(manager: &mut Manager, resources: Resources) -> Result<Self, Error> {
         GestureManager::start(manager, resources).map(Self)
     }
 
-    fn connect(&mut self, name: &str) -> Option<Gestures> {
+    fn connect(&mut self, name: &str) -> Option<Recognizer> {
         self.0.connect(name)
     }
 
     fn handle(
         &mut self,
         manager: &mut Manager,
-        client: &mut Gestures,
+        client: &mut Recognizer,
         request: Request,
         buffer: &mut [u8; MAX_MESSAGE],
-    ) -> Result<Reply<Gestures>, Problem> {
+    ) -> Result<Reply<Recognizer>, Error> {
         let question = Question::decode(request.kind, &buffer[..request.length]);
         if let Some(Question::Frame(frame)) = question
             && frame.changes.len() == FAULT

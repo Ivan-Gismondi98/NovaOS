@@ -1,0 +1,288 @@
+//! Pagina "Interazione e gesti".
+//!
+//! Mostra solo ciò che ha già un effetto. Ogni scelta vale subito, e Ctrl+Alt+Esc riporta al profilo Standard anche se
+//! mouse e gesti non si possono più usare.
+
+use nova_interaction::{Interaction, Operation, Preset, Warning};
+use nova_preferences::Gestures;
+use nova_ui::core::{Action, ButtonStyle, Length, Node, TextRole, WidgetId};
+use nova_ui::theme::{ResolvedTheme, base};
+
+use crate::Settings;
+use crate::pages::{RESET, arrange, caption, group, heading, reset, unavailable};
+
+const PROFILE: WidgetId = WidgetId::new("profilo");
+const NATURAL_SCROLL: WidgetId = WidgetId::new("scorrimento-naturale");
+const SIMPLE: WidgetId = WidgetId::new("solo-gesti-semplici");
+pub(crate) const DOUBLE_CLICK: WidgetId = WidgetId::new("doppio-clic");
+const GESTURE: WidgetId = WidgetId::new("gesto");
+const OPERATION: WidgetId = WidgetId::new("operazione");
+const BACK: WidgetId = WidgetId::new("gesti-indietro");
+
+/// Profilo, nome nel file e nome per l'utente.
+const PROFILES: [(Preset, &str, &str); 4] = [
+    (Preset::Standard, "standard", "Standard"),
+    (Preset::MacosLike, "macos", "macOS-like"),
+    (Preset::Touch, "tocco", "Touch"),
+    (Preset::Minimal, "minimo", "Minimal"),
+];
+
+/// Operazioni che si possono assegnare a un gesto.
+const OPERATIONS: [Operation; 12] = [
+    Operation::Nothing,
+    Operation::Launcher,
+    Operation::NextWindow,
+    Operation::MaximizeWindow,
+    Operation::CloseWindow,
+    Operation::Notifications,
+    Operation::QuickControls,
+    Operation::Settings,
+    Operation::TopBar,
+    Operation::PreviousDesktop,
+    Operation::NextDesktop,
+    Operation::WindowOverview,
+];
+
+/// Millisecondi tra i due clic: valori del cursore e passo.
+const FASTEST: u32 = 200;
+const SLOWEST: u32 = 1500;
+const CLICK_STEP: u32 = 50;
+
+/// Identifica il pulsante di un gesto, dalla posizione in [`Gestures::swipes`].
+#[must_use]
+pub fn gesture_id(index: u32) -> WidgetId {
+    GESTURE.item(index)
+}
+
+/// Identifica un profilo: Standard, macOS-like, Touch e Minimal.
+#[must_use]
+pub fn profile_id(index: u32) -> WidgetId {
+    PROFILE.item(index)
+}
+
+fn capitalized(text: &str) -> String {
+    let mut characters = text.chars();
+    characters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(characters).collect()
+    })
+}
+
+/// Ha effetto solo dalla tappa dei desktop virtuali.
+fn is_planned(operation: Operation) -> bool {
+    matches!(
+        operation,
+        Operation::PreviousDesktop | Operation::NextDesktop | Operation::WindowOverview
+    )
+}
+
+fn name(operation: Operation) -> String {
+    if is_planned(operation) {
+        format!("{}, non ancora disponibile", operation.label())
+    } else {
+        operation.label().into()
+    }
+}
+
+/// Ciò che l'utente deve sapere sulle proprie scelte.
+fn warnings(gestures: &Gestures) -> Vec<Node> {
+    let Ok(engine) = gestures.engine() else {
+        return Vec::new();
+    };
+    let warnings = engine.profile().warnings().into_iter();
+    let texts = warnings.filter_map(|warning| match warning {
+        Warning::NoAlternative(operation) => Some(format!(
+            "«{}» si raggiunge solo con un gesto: non ha un tasto o un pulsante.",
+            operation.label()
+        )),
+        // Riguardano clic e pressioni, che qui non si assegnano.
+        Warning::Hidden(_) | Warning::IdleDoubleClick => None,
+    });
+    texts.map(caption).collect()
+}
+
+impl Settings {
+    pub(crate) fn show_gestures(&self, theme: &ResolvedTheme, width: f32) -> Vec<Node> {
+        let Some(gestures) = &self.gestures else {
+            return unavailable();
+        };
+        if let Some(gesture) = self.assigning {
+            return assign(gestures, gesture);
+        }
+        let profiles = (0..).zip(PROFILES).map(|(index, (preset, _, name))| {
+            Node::radio(PROFILE.item(index), name, preset == gestures.preset())
+        });
+        let mut nodes = vec![
+            group([
+                heading("Profilo"),
+                arrange(profiles.collect(), theme, width),
+                caption(if gestures.is_customized() {
+                    "Hai cambiato qualcosa. Scegliere un altro profilo toglie le modifiche."
+                } else {
+                    "Un profilo assegna insieme clic, scorrimento e gesti. Poi puoi cambiarne i dettagli."
+                }),
+            ]),
+            group([
+                heading("Mouse"),
+                Node::switch(
+                    NATURAL_SCROLL,
+                    "Scorrimento naturale",
+                    gestures.natural_scroll(),
+                ),
+                caption("Il contenuto segue il verso della rotellina, come su un telefono."),
+                Node::row([
+                    Node::text("Tempo del doppio clic", TextRole::Body).width(Length::Fill),
+                    Node::slider(
+                        DOUBLE_CLICK,
+                        "Tempo del doppio clic",
+                        click_position(gestures.double_click()),
+                    )
+                    .value_text(format!("{} ms", gestures.double_click())),
+                ])
+                .gap(base::SPACE_3),
+                caption("Vale per la barra del titolo delle finestre."),
+            ]),
+        ];
+        let mut rows = vec![
+            heading("Gesti sullo schermo tattile"),
+            Node::switch(
+                SIMPLE,
+                "Solo gesti semplici",
+                gestures.assistance().simple_only,
+            ),
+            caption(
+                "Per chi non può usare più dita insieme: i gesti con tre o quattro dita non fanno nulla.",
+            ),
+        ];
+        rows.extend((0..).zip(Gestures::swipes()).map(|(index, gesture)| {
+            let operation = name(gestures.operation(gesture));
+            let title = capitalized(&gesture.label());
+            // Il nome intero serve a chi ascolta lo schermo, e a chi legge resta una riga sola.
+            Node::row([Node::button(
+                gesture_id(index),
+                format!("{title}: {operation}"),
+                ButtonStyle::Secondary,
+            )
+            .disabled(gestures.assistance().simple_only)
+            .width(Length::Fill)])
+        }));
+        rows.extend(warnings(gestures));
+        nodes.push(group(rows));
+        nodes.push(caption(
+            "Ctrl+Alt+Esc riporta al profilo Standard fino alla fine della sessione, anche senza mouse.",
+        ));
+        nodes.push(reset());
+        nodes
+    }
+
+    /// Chiede una modifica e, se riesce, la mostra.
+    fn change_gestures(&mut self, text: &str) {
+        let Some(changed) = self.gestures.as_ref().map(|current| current.changed(text)) else {
+            self.read_gestures();
+            return;
+        };
+        let Ok(changed) = changed else {
+            return;
+        };
+        // Trascinare un cursore produce molti valori uguali.
+        if self.gestures.as_ref() == Some(&changed) {
+            return;
+        }
+        match self.services.change_gestures(text) {
+            Ok(()) => {
+                self.problem = None;
+                self.gestures = Some(changed);
+            }
+            Err(problem) => self.problem = Some(problem),
+        }
+    }
+
+    pub(crate) fn read_gestures(&mut self) {
+        match self.services.gestures() {
+            Ok(gestures) => {
+                self.gestures = Some(gestures);
+                self.problem = None;
+            }
+            Err(problem) => self.problem = Some(problem),
+        }
+    }
+
+    /// Falso se l'azione non riguarda questa pagina.
+    pub(crate) fn act_on_gestures(&mut self, action: &Action) -> bool {
+        let id = match action {
+            Action::SetValue(DOUBLE_CLICK, value) => {
+                self.change_gestures(&format!("doppio-clic = {}", click_time(*value)));
+                return true;
+            }
+            Action::Activate(id) if self.page == crate::Page::Gestures => *id,
+            _ => return false,
+        };
+        let switch = |is_on: bool| if is_on { "spento" } else { "attivo" };
+        if id == RESET {
+            // Anche le scelte di accessibilità di questa pagina.
+            self.change_gestures("profilo = standard\nsolo-gesti-semplici = spento");
+        } else if id == BACK {
+            self.assigning = None;
+        } else if id == NATURAL_SCROLL || id == SIMPLE {
+            let Some(gestures) = &self.gestures else {
+                return true;
+            };
+            let text = if id == SIMPLE {
+                let value = switch(gestures.assistance().simple_only);
+                format!("solo-gesti-semplici = {value}")
+            } else {
+                format!(
+                    "scorrimento-naturale = {}",
+                    switch(gestures.natural_scroll())
+                )
+            };
+            self.change_gestures(&text);
+        } else if let Some((_, (_, name, _))) = (0..)
+            .zip(PROFILES)
+            .find(|(index, _)| id == PROFILE.item(*index))
+        {
+            self.change_gestures(&format!("profilo = {name}"));
+        } else if let Some((_, gesture)) = (0..)
+            .zip(Gestures::swipes())
+            .find(|(index, _)| id == gesture_id(*index))
+        {
+            self.assigning = Some(gesture);
+            self.scroll = 0.0;
+        } else if let Some((_, operation)) = (0..)
+            .zip(OPERATIONS)
+            .find(|(index, _)| id == OPERATION.item(*index))
+        {
+            if let Some(gesture) = self.assigning {
+                self.change_gestures(&format!("gesto = {gesture} {}", operation.name()));
+            }
+        } else {
+            return false;
+        }
+        true
+    }
+}
+
+/// Le operazioni che un gesto può chiedere.
+fn assign(gestures: &Gestures, gesture: Interaction) -> Vec<Node> {
+    let current = gestures.operation(gesture);
+    let nodes = (0..).zip(OPERATIONS).map(|(index, operation)| {
+        Node::radio(OPERATION.item(index), name(operation), operation == current)
+    });
+    vec![
+        group([
+            heading(&capitalized(&gesture.label())),
+            Node::column(nodes.collect::<Vec<_>>()),
+        ]),
+        caption("La scelta vale subito: puoi provarla ora sullo schermo tattile."),
+        Node::row([Node::button(BACK, "Fatto", ButtonStyle::Primary)]),
+    ]
+}
+
+fn click_position(time: u32) -> f32 {
+    let time = time.clamp(FASTEST, SLOWEST);
+    (time - FASTEST) as f32 / (SLOWEST - FASTEST) as f32
+}
+
+fn click_time(position: f32) -> u32 {
+    let steps = (SLOWEST - FASTEST) / CLICK_STEP;
+    FASTEST + CLICK_STEP * (position.clamp(0.0, 1.0) * steps as f32).round() as u32
+}

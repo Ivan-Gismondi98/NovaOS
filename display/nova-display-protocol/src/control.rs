@@ -23,7 +23,10 @@ pub const MEASURE: u32 = 4;
 /// Richiesta al servizio, solo da chi avvia il sistema: l'aspetto per finestre e programmi. I dati sono le
 /// preferenze dell'utente, nel formato di `services/nova-preferences`.
 pub const STYLE: u32 = 5;
-/// Byte di [`STYLE`], al massimo.
+/// Richiesta al servizio, solo da chi avvia il sistema: come usare mouse, tasti e gesti. I dati hanno la forma di
+/// `Gestures`, in `services/nova-preferences`. La risposta è come quella di [`STYLE`].
+pub const GESTURES: u32 = 6;
+/// Byte di [`STYLE`] e [`GESTURES`], al massimo.
 pub const MAX_STYLE: usize = 1000;
 
 /// Tipi delle risposte.
@@ -36,9 +39,9 @@ pub mod reply {
     pub const UNAVAILABLE: u32 = 3;
     /// Dati: [`super::Timing`].
     pub const MEASURED: u32 = 4;
-    /// L'aspetto è quello richiesto.
+    /// L'aspetto, o l'uso dei gesti, è quello richiesto.
     pub const STYLED: u32 = 5;
-    /// L'aspetto non si può applicare: resta quello di prima.
+    /// La richiesta non si può applicare: tutto resta com'era.
     pub const UNCHANGED: u32 = 6;
 }
 

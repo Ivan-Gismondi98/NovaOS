@@ -14,6 +14,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 |---|---|
 | Aspetto | Modalità chiara, scura o automatica con i suoi orari; tema scuro; colore; contrasto; dimensione del testo; animazioni; trasparenza |
 | Scrivania | Posizione del dock |
+| [Interazione e gesti](../design/NOVA_INTERACTION_SETTINGS.md) | Profilo, scorrimento naturale, tempo del doppio clic, operazione di ogni gesto con tre o quattro dita |
 | Applicazioni e permessi | Per ogni applicazione installata, i permessi che chiede, il motivo e un interruttore |
 | Informazioni | Versione e architettura |
 
@@ -67,5 +68,5 @@ Il tocco non è provato qui: usa gli stessi [componenti](../design/componenti.md
 ## Limiti attuali
 
 - Mancano audio, schermi, rete, energia e account: arrivano con i rispettivi servizi.
-- Un tasto o un gesto non si può ancora cambiare: è previsto con la tappa 13.8.
+- Le scorciatoie da tastiera non si possono ancora cambiare.
 - I permessi di un'applicazione aperta cambiano solo al suo prossimo avvio.
