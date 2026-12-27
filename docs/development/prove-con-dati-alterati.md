@@ -70,6 +70,7 @@ Finora non sono stati trovati errori, anche con 400 programmi.
 | `rete` | Un computer della rete locale poteva fermare il servizio di rete, offrendo un indirizzo senza dire il proprio | [`smoltcp-0008`](../../third_party/README.md) |
 | `ext4-lettura` | Un disco alterato fermava il servizio dei file alla lettura di un file | [`rsext4-0006`](../../third_party/README.md) |
 | `stato-versioni` | Un numero di sequenza massimo impediva di salvare lo stato successivo | Il valore è rifiutato |
+| `terminale` | Con il tasto Invio premuto a lungo e un programma che non legge, la memoria occupata cresceva senza limite | Oltre 4096 byte le righe si perdono, come in Linux |
 
 ## Limiti
 
