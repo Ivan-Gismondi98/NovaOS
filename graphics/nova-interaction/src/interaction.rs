@@ -62,6 +62,39 @@ impl Modifiers {
     };
 }
 
+impl Modifiers {
+    /// Testo per l'utente, con un `+` finale se ce n'è almeno uno.
+    pub fn label(self) -> String {
+        let names = [
+            ("Ctrl+", self.control),
+            ("Alt+", self.alt),
+            ("Maiusc+", self.shift),
+            ("Sistema+", self.system),
+        ];
+        let active = names.into_iter().filter(|(_, is_active)| *is_active);
+        active.map(|(name, _)| name).collect()
+    }
+}
+
+impl Key {
+    fn label(self) -> String {
+        match self {
+            Self::Character(character) => character.to_uppercase().collect(),
+            Self::Function(number) => format!("F{number}"),
+            Self::Tab => "Tab".into(),
+            Self::Enter => "Invio".into(),
+            Self::Escape => "Esc".into(),
+            Self::Space => "Spazio".into(),
+            Self::Backspace => "Backspace".into(),
+            Self::Delete => "Canc".into(),
+            Self::Up => "Freccia su".into(),
+            Self::Down => "Freccia giù".into(),
+            Self::Left => "Freccia sinistra".into(),
+            Self::Right => "Freccia destra".into(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Interaction {
     /// `count` va da 1 a 3.
@@ -146,7 +179,8 @@ impl Interaction {
             }
             Self::Pinch => "due dita che si avvicinano o si allontanano".into(),
             Self::Rotate => "rotazione con due dita".into(),
-            Self::Click { .. } | Self::Shortcut { .. } => self.to_string(),
+            Self::Shortcut { modifiers, key } => format!("{}{}", modifiers.label(), key.label()),
+            Self::Click { .. } => self.to_string(),
         }
     }
 

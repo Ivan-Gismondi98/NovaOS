@@ -51,6 +51,8 @@ pub(crate) enum Script {
     Notifications,
     /// Controlli rapidi, con una scheda di rete e una audio.
     Controls,
+    /// Scorciatoie scelte da ogni utente.
+    Shortcuts,
     /// Gesti scelti dall'utente.
     Gestures,
     /// Modifica del dock.
@@ -81,6 +83,7 @@ impl Script {
             Self::Files => "rustyfiles",
             Self::Monitor => "monitor",
             Self::Permissions => "primo-avvio",
+            Self::Shortcuts => "scorciatoie",
             Self::Notifications => "notifiche",
             Self::Controls => "controlli",
             Self::Gestures => "gesti",
@@ -129,6 +132,10 @@ pub(crate) fn check_files(directory: &Path, log: &Path, end: Instant) -> Result<
 
 pub(crate) fn check_monitor(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Monitor, directory, log, end)
+}
+
+pub(crate) fn check_shortcuts(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Shortcuts, directory, log, end)
 }
 
 pub(crate) fn check_permissions(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

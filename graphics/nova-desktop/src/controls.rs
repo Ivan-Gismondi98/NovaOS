@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use nova_app_protocol::{Controls, Network, Version, Volume};
+use nova_interaction::Operation;
 use nova_ui::core::{Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId};
 use nova_ui::theme::{ResolvedTheme, base};
 
@@ -199,7 +200,7 @@ pub(crate) fn layer(state: &State, theme: &ResolvedTheme) -> Layer {
         rows.push(Node::menu_item(
             ALL_SETTINGS,
             "Impostazioni",
-            Some("Sistema+I"),
+            state.shortcut(Operation::Settings).as_deref(),
         ));
     }
     let root = Node::column(rows)

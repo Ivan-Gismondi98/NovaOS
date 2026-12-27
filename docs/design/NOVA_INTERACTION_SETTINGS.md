@@ -1,6 +1,6 @@
 # Impostazioni di interazione
 
-La pagina "Interazione e gesti" di [RustySettings](../apps/impostazioni.md). I requisiti sono nella REV17, cap. 3 e 8, le scelte nella [decisione 0130](../decisions/0130-gesti-scelti-dall-utente.md).
+Le pagine "Interazione e gesti" e "Tastiera" di [RustySettings](../apps/impostazioni.md). I requisiti sono nella REV17, cap. 3 e 8, le scelte nelle decisioni [0130](../decisions/0130-gesti-scelti-dall-utente.md) e [0157](../decisions/0157-scorciatoie-scelte-dall-utente.md).
 
 ![Pagina "Interazione e gesti" di NOVA OS: elenco dei gesti in NOVA Pure e scelta di un'operazione in NOVA Deep Blue](prototipo/nova-os-gesti.jpg)
 
@@ -17,6 +17,21 @@ La pagina "Interazione e gesti" di [RustySettings](../apps/impostazioni.md). I r
 | Tre o quattro dita, in quattro direzioni | `gesto` | Una delle dodici operazioni | Dal profilo |
 
 Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le righe `gesto` che l'utente ha cambiato rispetto al profilo. `durate` e `movimento`, che allungano le pressioni e tollerano un movimento più ampio, sono già nel formato: la pagina non li mostra perché nessuna applicazione li usa ancora.
+
+## Scorciatoie
+
+![Pagina Tastiera di NOVA OS: una combinazione già in uso in NOVA Pure, e l'elenco con una scorciatoia tolta in NOVA Deep Blue](prototipo/nova-os-tastiera.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+La pagina "Tastiera" elenca diciotto operazioni del sistema. Di ognuna si può cambiare o togliere la scorciatoia, oppure riprendere quella iniziale.
+
+- Si tiene premuto Sistema, Maiusc+Sistema, Ctrl+Sistema o Ctrl+Alt, insieme a una lettera o a una cifra. Con Ctrl o Alt da soli un'applicazione perderebbe le proprie, come Ctrl+C.
+- Una combinazione già in uso non si toglie a un'altra operazione: la pagina dice quale la usa.
+- I menu mostrano la scorciatoia scelta.
+- Ctrl+Alt+Esc e Ctrl+Alt+Canc non si cambiano: la prima ripristina, la seconda blocca lo schermo.
+
+Nel file ogni scorciatoia cambiata è una riga `tasti`, per esempio `tasti = launcher ctrl+alt+tasto:b` o `tasti = impostazioni nessuna`. File e messaggi arrivano a 1000 byte: chi cambiasse quasi tutte le scorciatoie e anche i gesti riceve un avviso, e resta ciò che aveva.
 
 ## Dalla scelta al gesto
 
@@ -36,6 +51,12 @@ Se il servizio dei gesti si interrompe, il servizio grafico gli consegna di nuov
 
 Su Linux: formato, valori errati, modifiche tutte o nessuna, pagina con ogni profilo e con il testo grande, ricerca.
 
+In QEMU, scenario `scorciatoie`:
+
+- `mario` prova una combinazione già in uso, poi ne sceglie una libera per le Applicazioni: la nuova funziona subito, la precedente non fa più nulla;
+- `anna` trova quelle iniziali e toglie la scorciatoia delle Impostazioni, che sparisce dal menu dell'utente;
+- dopo lo spegnimento, sul disco c'è soltanto ciò che ognuno ha cambiato.
+
 In QEMU, scenario `gesti`, con uno schermo tattile virtuale:
 
 - `mario` assegna le Applicazioni a tre dita verso l'alto e il gesto apre subito il launcher;
@@ -48,5 +69,6 @@ In QEMU, scenario `gesti`, con uno schermo tattile virtuale:
 ## Limiti attuali
 
 - Clic e pressione prolungata non si possono riassegnare.
+- Una scorciatoia si sceglie da un campo, non premendola: quelle del sistema non arrivano alle applicazioni.
 - Mancano un'area di prova, i profili con un nome proprio, l'esportazione e l'importazione.
 - Il tempo del doppio clic vale per la barra del titolo delle finestre. I componenti delle applicazioni usano ancora quello iniziale.

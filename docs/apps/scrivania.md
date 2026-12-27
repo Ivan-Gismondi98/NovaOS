@@ -91,6 +91,8 @@ Prima di uscire, riavviare o spegnere, la scrivania chiede a ogni finestra di ch
 
 ## Tastiera
 
+Queste sono le scorciatoie iniziali: ognuno può [cambiarle](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie).
+
 | Tasti | Effetto |
 |---|---|
 | Sistema+Spazio | Apre il launcher |

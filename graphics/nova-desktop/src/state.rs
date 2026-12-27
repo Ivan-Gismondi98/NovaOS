@@ -1,11 +1,13 @@
 //! Ciò che la scrivania sa, e che cosa succede quando l'utente la usa.
 
+use std::mem;
 use std::time::Duration;
 
 use nova_app_protocol::Volume;
 use nova_display_protocol::{Desktops, Margins, News, OpenWindow, Shortcut as Call};
+use nova_interaction::Operation;
 use nova_permissions::Resource;
-use nova_preferences::{Applications, MAX_FAVORITES, Notifications};
+use nova_preferences::{Applications, Gestures, MAX_FAVORITES, Notifications};
 use nova_supervision::session::{LOG_OUT_CODE, RESTART_CODE, SHUT_DOWN_CODE};
 use nova_ui::core::{Action, Layer, Rect, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
@@ -132,6 +134,10 @@ pub struct State {
     pub(crate) installed: Vec<Installed>,
     pub(crate) applications: Applications,
     pub(crate) notifications: Notifications,
+    /// Gesti e scorciatoie dell'utente.
+    gestures: Gestures,
+    /// L'utente può averli cambiati nel frattempo.
+    are_gestures_old: bool,
     pub(crate) received: Received,
     pub(crate) quick: Quick,
     /// Tempo trascorso dall'avvio della scrivania.
@@ -198,6 +204,22 @@ impl State {
     /// Preferite e recenti lette dal servizio.
     pub fn set_applications(&mut self, applications: Applications) {
         self.applications = applications;
+    }
+
+    /// Vero una volta per ogni menu aperto: i menu mostrano le scorciatoie, che l'utente può aver cambiato. Risponde
+    /// [`Self::set_gestures`].
+    pub fn needs_gestures(&mut self) -> bool {
+        mem::take(&mut self.are_gestures_old)
+    }
+
+    pub fn set_gestures(&mut self, gestures: Gestures) {
+        self.gestures = gestures;
+    }
+
+    /// Scorciatoia di un'operazione, per mostrarla.
+    pub(crate) fn shortcut(&self, operation: Operation) -> Option<String> {
+        let shortcut = self.gestures.shortcut(operation)?;
+        Some(shortcut.label())
     }
 
     /// Come l'utente vuole ricevere le notifiche, letto dal servizio.
@@ -332,7 +354,7 @@ impl State {
 
     /// Eventi da segnalare al servizio dei suoni, dal primo.
     pub fn take_sounds(&mut self) -> Vec<&'static str> {
-        core::mem::take(&mut self.sounds)
+        mem::take(&mut self.sounds)
     }
 
     #[must_use]
@@ -458,7 +480,7 @@ impl State {
     }
 
     pub fn take_commands(&mut self) -> Vec<Command> {
-        std::mem::take(&mut self.commands)
+        mem::take(&mut self.commands)
     }
 
     /// Spazio che le finestre lasciano libero.
@@ -492,6 +514,7 @@ impl State {
         }
         self.leaving = self.leaving.filter(|_| menu == Menu::Leaving);
         self.menu = Some(menu);
+        self.are_gestures_old = true;
         if self.menu == Some(Menu::Controls) {
             self.show_controls();
         }

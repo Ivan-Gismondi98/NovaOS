@@ -613,6 +613,7 @@ fn large_text_fits_in_the_smallest_window() {
         "Suoni",
         "Scrivania",
         "Interazione e gesti",
+        "Tastiera",
         "Rete",
         "Account",
         "Informazioni",
@@ -1045,4 +1046,100 @@ fn an_open_page_follows_the_cable() {
     window.click(Role::NavigationItem, "Rete");
     assert!(window.has("Non c'è una scheda di rete utilizzabile"));
     assert!(window.has("Il servizio che protegge la rete non risponde."));
+}
+
+/// Pagina "Tastiera", mentre si sceglie la scorciatoia di un'operazione.
+fn choosing(row: &str) -> Window {
+    let mut window = Window::new(World::default());
+    window.click(Role::NavigationItem, "Tastiera");
+    window.click(Role::Button, row);
+    window
+}
+
+#[test]
+fn a_shortcut_is_moved_removed_and_restored() {
+    let mut window = choosing("Applicazioni: Sistema+Spazio");
+    // Finché manca il tasto non c'è niente da usare.
+    assert!(window.node(Role::Button, "Usa questa").disabled);
+    window.click(Role::Radio, "Ctrl+Alt");
+    window.click(Role::TextField, "Lettera o cifra");
+    // Resta solo l'ultimo tasto; ciò che non è una lettera o una cifra non conta.
+    window.write("jK-");
+    window.click(Role::Button, "Usa Ctrl+Alt+K");
+    assert!(window.has("Applicazioni: Ctrl+Alt+K"));
+
+    window.click(Role::Button, "Applicazioni: Ctrl+Alt+K");
+    window.click(Role::Button, "Togli la scorciatoia");
+    window.click(Role::Button, "Applicazioni: nessuna");
+    assert!(!window.has("Togli la scorciatoia"));
+    window.click(Role::Button, "Torna a Sistema+Spazio");
+    assert!(window.has("Applicazioni: Sistema+Spazio"));
+}
+
+#[test]
+fn a_shortcut_in_use_is_not_taken_away() {
+    let mut window = choosing("Applicazioni: Sistema+Spazio");
+    window.click(Role::TextField, "Lettera o cifra");
+    window.write("b");
+    window.enter();
+    // La domanda resta aperta, e dice chi la usa.
+    let field = window.node(Role::TextField, "Lettera o cifra");
+    assert!(
+        format!("{field:?}").contains("Sistema+B apre già «Barra superiore»"),
+        "{field:?}"
+    );
+    window.click(Role::Button, "Annulla");
+    assert!(window.has("Applicazioni: Sistema+Spazio"));
+    assert!(window.has("Barra superiore: Sistema+B"));
+}
+
+#[test]
+fn hints_follow_the_chosen_shortcut() {
+    let mut window = choosing("Blocca lo schermo: Sistema+L");
+    window.click(Role::Button, "Togli la scorciatoia");
+    window.click(Role::Button, "Modifica disposizione: Sistema+E");
+    window.click(Role::TextField, "Lettera o cifra");
+    window.write("9");
+    window.enter();
+    window.click(Role::NavigationItem, "Scrivania");
+    assert!(window.has("riordinare le applicazioni: Sistema+9."));
+    assert!(!window.has("Per bloccarlo subito"));
+    assert!(window.has("Un ospite non ha una password"));
+}
+
+#[test]
+fn shortcuts_and_gestures_are_reset_apart() {
+    let mut window = choosing("Applicazioni: Sistema+Spazio");
+    window.click(Role::Button, "Togli la scorciatoia");
+    window.click(Role::NavigationItem, "Interazione e gesti");
+    window.click(Role::Switch, "Scorrimento naturale");
+    window.click(Role::Button, "Ripristina i valori iniziali");
+    let gestures = |window: &Window| window.world.borrow().gestures.clone();
+    assert!(gestures(&window).is_customized());
+    window.click(Role::NavigationItem, "Tastiera");
+    assert!(window.has("Applicazioni: nessuna"));
+    window.click(Role::Button, "Ripristina i valori iniziali");
+    assert_eq!(gestures(&window), Gestures::default());
+}
+
+/// Con il testo al 200% e la finestra più piccola ogni scelta resta raggiungibile.
+#[test]
+fn choosing_a_shortcut_fits_in_the_smallest_window() {
+    let mut window = choosing("Applicazioni: Sistema+Spazio");
+    window.click(Role::Button, "Togli la scorciatoia");
+    window.click(Role::Button, "Applicazioni: nessuna");
+    let (width, height) = rusty_settings::MINIMUM;
+    for text in ["", "testo = 200%"] {
+        window.style(text);
+        window.resize(width, height);
+        for node in window.nodes() {
+            let right = node.bounds.x + node.bounds.width;
+            assert!(
+                right <= width as f32 + 0.5,
+                "{} {:?}",
+                node.name,
+                node.bounds
+            );
+        }
+    }
 }

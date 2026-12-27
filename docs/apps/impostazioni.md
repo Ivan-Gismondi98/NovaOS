@@ -15,13 +15,14 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | Aspetto | Modalità chiara, scura o automatica con i suoi orari; tema scuro; colore; contrasto; dimensione del testo; animazioni; trasparenza |
 | Scrivania | Posizione e dimensione del dock, blocco automatico dello schermo |
 | [Interazione e gesti](../design/NOVA_INTERACTION_SETTINGS.md) | Profilo, scorrimento naturale, tempo del doppio clic, operazione di ogni gesto con tre o quattro dita |
+| [Tastiera](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) | Scorciatoie delle operazioni del sistema |
 | Suoni | Volume e silenzio dei suoni di sistema, profilo, ogni evento con un interruttore e l'ascolto |
 | Applicazioni e permessi | Per ogni applicazione installata, i permessi che chiede, il motivo e un interruttore |
 | [Rete](#rete) | Stato e indirizzi, rete pubblica o privata, applicazioni bloccate |
 | Account | Nome e tipo di utente, cambio della propria password; per un amministratore, gli altri utenti |
 | Informazioni | Versione e architettura |
 
-Aspetto, Scrivania e Suoni hanno un pulsante che riporta ai valori iniziali le sole scelte di quella pagina. Il campo Cerca, a sinistra, trova un'impostazione per nome o per argomento, per esempio «microfono» o «vista».
+Aspetto, Scrivania, Interazione e gesti, Tastiera e Suoni hanno un pulsante che riporta ai valori iniziali le sole scelte di quella pagina. Il campo Cerca, a sinistra, trova un'impostazione per nome o per argomento, per esempio «microfono» o «vista».
 
 Accanto alla trasparenza la pagina mostra quanto tempo richiede un'immagine a schermo intero con e senza, misurato su quel computer, e che cosa ha deciso la scelta Auto.
 
@@ -127,5 +128,5 @@ Nello scenario `impostazioni-suoni`, con due schede audio virtuali:
 
 - Mancano volume generale e dispositivi audio, schermi ed energia: arrivano con i rispettivi servizi.
 - Gli indirizzi si vedono ma non si scelgono: li assegna il router. Mancano Wi-Fi e VPN.
-- Le scorciatoie da tastiera non si possono ancora cambiare.
+- La disposizione della tastiera non si può ancora cambiare: è quella italiana.
 - I permessi di un'applicazione aperta cambiano solo al suo prossimo avvio.

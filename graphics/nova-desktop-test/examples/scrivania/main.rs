@@ -643,6 +643,59 @@ fn anna_gestures(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Sposta il launcher su un'altra combinazione, dopo averne provata una già in uso.
+fn mario_shortcuts(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni")?;
+    session.click_in(Role::NavigationItem, KEYBOARD)?;
+    session.look("tastiera")?;
+    session.click_in(Role::Button, "Applicazioni: Sistema+Spazio")?;
+    session.look("scelta")?;
+    session.click_in(Role::TextField, "Lettera o cifra")?;
+    session.look("campo")?;
+    session.write("b")?;
+    session.look("tasto")?;
+    session.key(ENTER)?;
+    session.look("in-uso")?;
+    session.click_in(Role::Radio, "Ctrl+Alt")?;
+    session.look("tenuti")?;
+    session.click_in(Role::Button, "Usa Ctrl+Alt+B")?;
+    session.look("cambiata")?;
+    // La nuova funziona subito, la precedente non fa più nulla.
+    session.press_shortcut("sistema+tasto:spazio", "meta_l spc")?;
+    session.look("senza-effetto")?;
+    session.press_shortcut("ctrl+alt+tasto:b", "ctrl alt b")?;
+    session.look("launcher")?;
+    session.key(ESCAPE)?;
+    session.look("launcher-chiuso")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Le scorciatoie di mario non valgono per anna, che ne toglie una. Il menu dell'utente non la mostra più.
+fn anna_shortcuts(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.press_shortcut("ctrl+alt+tasto:b", "ctrl alt b")?;
+    session.look("senza-effetto")?;
+    session.press_shortcut("sistema+tasto:spazio", "meta_l spc")?;
+    session.look("launcher")?;
+    session.key(ESCAPE)?;
+    session.look("launcher-chiuso")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni")?;
+    session.click_in(Role::NavigationItem, KEYBOARD)?;
+    session.look("tastiera")?;
+    session.touch_in(Role::Button, "Impostazioni: Sistema+I")?;
+    session.look("scelta")?;
+    session.touch_in(Role::Button, "Togli la scorciatoia")?;
+    session.look("tolta")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Modifica il dock con mouse e tocco: prova, annulla, conferma.
 fn mario_layout(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -960,6 +1013,11 @@ const MEASURES: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_monitor, End::ShutDown),
 ];
 
+const SHORTCUTS: [Turn; 2] = [
+    ("mario", "", mario_shortcuts, End::LogOut),
+    ("anna", DEEP_BLUE, anna_shortcuts, End::ShutDown),
+];
+
 const PERMISSIONS: [Turn; 2] = [
     ("mario", "", mario_permissions, End::LogOut),
     ("anna", DEEP_BLUE, anna_permissions, End::ShutDown),
@@ -1201,6 +1259,7 @@ fn lettore(output: &Path) -> Outcome<String> {
 
 /// Pagina delle impostazioni.
 const GESTURES: &str = "Interazione e gesti";
+const KEYBOARD: &str = "Tastiera";
 
 const SOUNDS: [Turn; 3] = [
     ("mario", "", mario_sounds, End::LogOut),
@@ -1236,6 +1295,7 @@ fn main() -> Outcome {
         Some("impostazioni-rete") => (NETWORK.to_vec(), &[]),
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
+        Some("scorciatoie") => (SHORTCUTS.to_vec(), &[]),
         Some("primo-avvio") => (PERMISSIONS.to_vec(), &[APPLICATIONS[1]]),
         Some("monitor") => (MEASURES.to_vec(), &[MONITOR, APPLICATIONS[0]]),
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),

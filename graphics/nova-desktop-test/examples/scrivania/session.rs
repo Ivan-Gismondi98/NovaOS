@@ -676,6 +676,9 @@ impl Session {
         {
             dock.view.handle(&mut self.state.face(Part::Dock), event);
         }
+        if self.state.needs_gestures() {
+            self.state.set_gestures(self.services.gestures());
+        }
         for command in self.state.take_commands() {
             match command {
                 Command::Activate(number) => {
@@ -1129,6 +1132,22 @@ impl Session {
     pub(crate) fn call(&mut self, shortcut: Shortcut, name: &str) -> Outcome {
         self.line(&format!("tasti meta_l {name}"));
         self.desk.windows.call_desktop(shortcut);
+        self.settle()
+    }
+
+    /// Una scorciatoia scelta dall'utente: secondo le sue preferenze, come il servizio grafico.
+    pub(crate) fn press_shortcut(&mut self, shortcut: &str, keys: &str) -> Outcome {
+        self.line(&format!("tasti {keys}"));
+        let shortcut = shortcut
+            .parse()
+            .map_err(|_| format!("{shortcut} non è una scorciatoia"))?;
+        match self.services.gestures().user_of(shortcut) {
+            Some(Operation::Launcher) => {
+                self.desk.windows.call_desktop(Shortcut::Launcher);
+            }
+            Some(operation) => return Err(format!("{operation:?} non è prevista").into()),
+            None => {}
+        }
         self.settle()
     }
 

@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 27% fatto, 73% da fare.**
 
-Su 195 voci, 7 sono complete, 115 funzionano solo in QEMU e 73 sono da fare.
+Su 196 voci, 7 sono complete, 116 funzionano solo in QEMU e 73 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 195 voci, 7 sono complete, 115 funzionano solo in QEMU e 73 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 22% | 0 | 5 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `███░░░░░░░` 38% | 0 | 29 | 9 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `███░░░░░░░` 38% | 0 | 30 | 9 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -303,6 +303,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 *Schermate reali in QEMU, affiancate. L'applicazione è di prova.*
 
 - Prima del primo avvio il sistema chiede che cosa può usare un'applicazione, un permesso per volta e con il motivo. Si può rifiutare, concedere fino all'uscita o per sempre. Chi preme Invio senza leggere non concede nulla.
+
+![Pagina Tastiera delle Impostazioni di NOVA OS: una combinazione già in uso in NOVA Pure, e l'elenco delle scorciatoie in NOVA Deep Blue](docs/design/prototipo/nova-os-tastiera.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+- Ognuno sceglie le proprie scorciatoie da tastiera, o ne toglie una. Una combinazione già in uso non si perde per errore: le Impostazioni dicono chi la usa.
 
 - RustySettings è la prima applicazione del sistema: cambia aspetto e dock, e mostra per ogni applicazione i permessi chiesti e il motivo.
 - Tema, colore, contrasto, dimensione del testo e movimento si scelgono una volta e valgono per ogni finestra. L'aspetto può seguire l'ora.

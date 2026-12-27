@@ -39,7 +39,7 @@ pub(crate) const SYSTEM: Table = table! { "icons/sistema":
     "help"
     "home"
     "image"
-    "info"
+    "info" "keyboard"
     "leaf"
     "lock"
     "maximize"
