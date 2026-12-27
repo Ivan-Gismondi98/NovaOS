@@ -163,7 +163,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Usa le schede Intel HDA, quelle di quasi tutti i computer. Trova da solo altoparlanti, cuffie e microfono; con le cuffie collegate gli altoparlanti tacciono. Se il computer è molto occupato si può sentire una breve pausa, ma il suono non si perde. Finora è provato solo con schede simulate.
 - Il suono passa a cuffie e casse USB appena si collegano, senza interrompere chi sta suonando, e torna al computer quando si tolgono.
 - Il dispositivo da cui ascoltare o con cui registrare si può anche scegliere, riconoscendolo dal nome. Manca ancora la pagina in RustySettings.
-- Contiene i 40 suoni ufficiali di NOVA OS. NOVA Sound Manager li riproduce ed evita ripetizioni e raffiche.
+- Contiene i 40 suoni ufficiali di NOVA OS. NOVA Sound Manager li riproduce ed evita ripetizioni e raffiche. Se esclude un suono del sistema, il registro ne dice il motivo.
 - Ogni utente ha profilo, volume e suoni sostitutivi propri, conservati tra una sessione e l'altra.
 - Hanno un suono l'avvio, lo spegnimento, l'accesso, l'uscita, lo schermo bloccato o sbloccato, la rete persa o ripristinata, un aggiornamento completato o fallito, i dischi USB, le copie di sicurezza e gli errori del sistema.
 - Hanno un suono anche il Cestino, le notifiche e un'applicazione interrotta. Quelli di finestre, menu, volume, copie e conferme sono spenti finché l'utente non li accende.
