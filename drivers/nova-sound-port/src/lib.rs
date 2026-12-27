@@ -39,7 +39,7 @@ impl Memory for Shared {
 /// Memoria ed eventi, uguali per ogni lato e direzione.
 struct Shares {
     memory: Shared,
-    /// Segnalato dall'altra parte. Assente se è un evento comune a più porte.
+    /// Segnalato dall'altra parte. Assente se lo attende qualcun altro.
     wake: Option<Event>,
     /// Da segnalare all'altra parte.
     other: Event,
@@ -48,12 +48,12 @@ struct Shares {
 
 impl Shares {
     /// Usa gli handle ricevuti da chi ha creato la porta: memoria, evento da segnalare ed evento da
-    /// attendere.
-    fn accept([memory, other, wake]: [Handle; 3]) -> Option<Self> {
+    /// attendere, che può restare a chi chiama.
+    fn accept([memory, other]: [Handle; 2], wake: Option<Handle>) -> Option<Self> {
         let memory = SharedMemory(memory).map(true).ok()?;
         (memory.length() == PORT_LENGTH).then_some(Self {
             memory: Shared(memory),
-            wake: Some(Event(wake)),
+            wake: wake.map(Event),
             other: Event(other),
             changed: false,
         })
@@ -62,7 +62,7 @@ impl Shares {
     fn event(&self) -> &Handle {
         match &self.wake {
             Some(event) => &event.0,
-            None => panic!("la porta usa un evento comune"),
+            None => panic!("la porta non ha un proprio evento"),
         }
     }
 
@@ -126,8 +126,14 @@ impl Sender {
     /// Lato del client, dai primi tre handle di [`Self::create`] dell'altro lato. `None` se la memoria
     /// non è quella di una porta.
     #[must_use]
-    pub fn accept(handles: [Handle; 3]) -> Option<Self> {
-        Shares::accept(handles).map(Self::new)
+    pub fn accept([memory, other, wake]: [Handle; 3]) -> Option<Self> {
+        Shares::accept([memory, other], Some(wake)).map(Self::new)
+    }
+
+    /// Come sopra, dai primi due handle: il terzo, l'evento da attendere, resta a chi chiama.
+    #[must_use]
+    pub fn accept_without_event(handles: [Handle; 2]) -> Option<Self> {
+        Shares::accept(handles, None).map(Self::new)
     }
 
     fn new(shares: Shares) -> Self {
@@ -141,7 +147,7 @@ impl Sender {
     ///
     /// # Panics
     ///
-    /// Se la porta usa un evento comune.
+    /// Se la porta usa un evento comune, o se è rimasto a chi l'ha aperta.
     #[must_use]
     pub fn event(&self) -> &Handle {
         self.shares.event()
@@ -191,8 +197,14 @@ impl Receiver {
     /// Lato del client, dai primi tre handle di [`Self::create`] dell'altro lato. `None` se la memoria
     /// non è quella di una porta.
     #[must_use]
-    pub fn accept(handles: [Handle; 3]) -> Option<Self> {
-        Shares::accept(handles).map(Self::new)
+    pub fn accept([memory, other, wake]: [Handle; 3]) -> Option<Self> {
+        Shares::accept([memory, other], Some(wake)).map(Self::new)
+    }
+
+    /// Come sopra, dai primi due handle: il terzo, l'evento da attendere, resta a chi chiama.
+    #[must_use]
+    pub fn accept_without_event(handles: [Handle; 2]) -> Option<Self> {
+        Shares::accept(handles, None).map(Self::new)
     }
 
     fn new(shares: Shares) -> Self {
@@ -206,7 +218,7 @@ impl Receiver {
     ///
     /// # Panics
     ///
-    /// Se la porta usa un evento comune.
+    /// Se la porta usa un evento comune, o se è rimasto a chi l'ha aperta.
     #[must_use]
     pub fn event(&self) -> &Handle {
         self.shares.event()

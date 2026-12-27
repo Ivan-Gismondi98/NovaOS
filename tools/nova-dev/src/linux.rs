@@ -103,6 +103,13 @@ pub(crate) const TOOLKIT: &str = concat!(
     include_str!("linux/fine.sh"),
 );
 
+/// Prova il dispositivo audio.
+pub(crate) const SOUND: &str = concat!(
+    include_str!("linux/inizio.sh"),
+    include_str!("linux/suono.sh"),
+    include_str!("linux/fine.sh"),
+);
+
 /// Programmi di un'applicazione che si usa da un terminale. `COLORS` lo conosce anche
 /// `graphics/nova-desktop-test`, `examples/scrivania/terminal.rs`.
 const SHELL_SCRIPTS: [(&str, &str); 3] = [

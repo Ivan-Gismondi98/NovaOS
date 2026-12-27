@@ -2,6 +2,7 @@
 
 use alloc::vec::Vec;
 
+use nova_audio_client::Audio;
 use nova_net_client::{Network, SERVICE};
 use nova_program::startup::{Kind, MAX_LENGTH, receive};
 use nova_rt::ipc::{Channel, Handle};
@@ -24,6 +25,8 @@ pub(crate) struct Environment {
     pub(crate) state: Vec<u8>,
     /// Servizio di rete, se il programma può usarlo.
     pub(crate) network: Option<Network>,
+    /// Servizio audio, se il computer lo ha.
+    pub(crate) audio: Option<Audio>,
     /// Terminale, se il programma ne ha uno.
     pub(crate) terminal: Option<Channel>,
     /// Vedere `Link::receive`.
@@ -44,6 +47,7 @@ impl Environment {
             state: Vec::new(),
             signals: Vec::new(),
             network: None,
+            audio: None,
             terminal: None,
             streams: [const { Source::Null }; 3],
         };
@@ -71,6 +75,9 @@ impl Environment {
                 Kind::File => environment.inherited.push((data, handle)),
                 Kind::Service if data == SERVICE.as_bytes() => {
                     environment.network = Some(Network(Channel(handle?)));
+                }
+                Kind::Service if data == nova_audio_client::SERVICE.as_bytes() => {
+                    environment.audio = Some(Audio(Channel(handle?)));
                 }
                 Kind::Service if data == nova_terminal_client::SERVICE.as_bytes() => {
                     environment.terminal = Some(Channel(handle?));

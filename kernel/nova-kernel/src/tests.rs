@@ -155,6 +155,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "aggiornamento-rete"
         | "linux-pacchetti"
         | "linux-comandi"
+        | "linux-audio"
         | "linux-strumenti"
         | "sistema-usb" => check_sessions(info),
         "spegnimento" | "launcher" | "impostazioni" | "impostazioni-rete"

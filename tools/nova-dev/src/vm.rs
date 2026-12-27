@@ -164,11 +164,11 @@ pub(crate) fn boot(
             )?;
             network::start(&work_dir.0, true)?;
         }
-        Devices::LinuxTools(script) => {
+        Devices::LinuxTools(script) | Devices::LinuxSound(script) => {
             volume::create_linux_tools(
                 &work_dir.0,
                 &std_library::programs()?,
-                &linux::translator()?,
+                &linux::programs()?,
                 script,
             )?;
             network::start(&work_dir.0, true)?;
@@ -299,6 +299,7 @@ pub(crate) fn boot(
             volume::check_permissions(&work_dir.0)?;
             sound::check_system(&work_dir.0)?;
         }
+        Devices::LinuxSound(_) => sound::check_linux(&work_dir.0)?,
         Devices::SoundFault => sound::check_fault(&work_dir.0)?,
         Devices::LinuxApplications => volume::check_linux_applications(&work_dir.0)?,
         Devices::Repository => volume::check_repository(&work_dir.0)?,
@@ -560,7 +561,12 @@ fn qemu_args(
             | Devices::Portable { .. }
             | Devices::Sharing { .. },
         ) => "1024",
-        Some(Devices::Graphics | Devices::LinuxApplications | Devices::LinuxTools(_)) => "512",
+        Some(
+            Devices::Graphics
+            | Devices::LinuxApplications
+            | Devices::LinuxTools(_)
+            | Devices::LinuxSound(_),
+        ) => "512",
         _ => "256",
     };
     args.extend(["-m", memory].map(OsString::from));
@@ -677,6 +683,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Applications
             | Devices::LinuxApplications
             | Devices::LinuxTools(_)
+            | Devices::LinuxSound(_)
             | Devices::Repository
             | Devices::Slots(_)
             | Devices::Backups
@@ -857,6 +864,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Applications
         | Devices::LinuxApplications
         | Devices::LinuxTools(_)
+        | Devices::LinuxSound(_)
         | Devices::Repository
         | Devices::Slots(_)
         | Devices::Installed(_)
@@ -1053,6 +1061,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::LinuxNetwork
             | Devices::LinuxApplications
             | Devices::LinuxTools(_)
+            | Devices::LinuxSound(_)
             | Devices::Permissions
             | Devices::Repository
             | Devices::Slots(Second::Published)
@@ -1169,6 +1178,7 @@ fn has_sound(devices: Devices) -> bool {
             | Devices::HdaSound
             | Devices::Permissions
             | Devices::SoundFault
+            | Devices::LinuxSound(_)
             | Devices::Desktop(Script::Controls | Script::Sounds | Script::Heard | Script::Voice)
     )
 }

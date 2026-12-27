@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 28% fatto, 72% da fare.**
 
-Su 220 voci, 8 sono complete, 141 funzionano solo in QEMU e 71 sono da fare.
+Su 221 voci, 8 sono complete, 142 funzionano solo in QEMU e 71 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -51,7 +51,7 @@ Su 220 voci, 8 sono complete, 141 funzionano solo in QEMU e 71 sono da fare.
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 45 | 9 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
-| 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
+| 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
@@ -404,7 +404,8 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 - `bash` e `dash`, anche con il prompt: Ctrl+C interrompe, Ctrl+Z sospende, `fg` riprende;
 - `less` e l'editor `nano`, a tutto schermo;
 - i comandi comuni, come `ls`, `cp`, `grep`, `sed`, `find` e `tar`;
-- `git`, `python3.12`, `perl` e `curl`.
+- `git`, `python3.12`, `perl` e `curl`;
+- `aplay` e `mpg123`, che suonano un file WAV e un MP3 tramite `/dev/dsp`.
 
 Si possono anche installare come applicazioni, con gli stessi permessi delle altre.
 

@@ -26,6 +26,8 @@ pub enum Errno {
     Access = 13,
     /// Indirizzo non accessibile.
     Fault = 14,
+    /// Il dispositivo è già in uso.
+    Busy = 16,
     Exists = 17,
     /// Le due cartelle appartengono a servizi diversi.
     OtherDevice = 18,

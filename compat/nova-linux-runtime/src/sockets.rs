@@ -4,12 +4,14 @@
 //! diventano richieste al servizio, che conosce i traduttori della rete.
 
 use alloc::rc::Rc;
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use core::time::Duration;
 
+use nova_audio_client as audio;
 use nova_linux_abi::{Errno, Failure, Question};
 use nova_net_client::{Accepted, Connection, Error, Listener, Lookup, Network, Port, Refusal};
 use nova_rt::CallError;
@@ -77,15 +79,19 @@ pub(crate) enum Waited {
     Channel(Rc<Channel>),
     Listener(Rc<Listener>),
     Lookup(Rc<Lookup>),
+    /// Di un dispositivo audio.
+    Sound(Arc<audio::News>),
 }
 
 impl Waited {
-    pub(crate) fn handle(&self) -> &Handle {
-        match self {
-            Self::Channel(channel) => &channel.0,
-            Self::Listener(listener) => &listener.channel().0,
-            Self::Lookup(lookup) => &lookup.channel().0,
-        }
+    pub(crate) fn handles(&self) -> [Option<&Handle>; 2] {
+        let channel = match self {
+            Self::Channel(channel) => channel,
+            Self::Listener(listener) => listener.channel(),
+            Self::Lookup(lookup) => lookup.channel(),
+            Self::Sound(news) => return news.handles().map(Some),
+        };
+        [Some(&channel.0), None]
     }
 }
 
