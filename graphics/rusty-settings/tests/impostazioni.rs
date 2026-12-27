@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use nova_display_protocol::{
-    Button, Configuration, EventKind, Modifiers, Point, Scale, Size, TransparencyCost,
+    Button, Configuration, EventKind, Modifiers, Point, Scale, ScreenInfo, Size, TransparencyCost,
 };
 use nova_interaction::Operation;
 use nova_net_protocol::Status;
@@ -613,6 +613,7 @@ fn large_text_fits_in_the_smallest_window() {
         "Aspetto",
         "Suoni",
         "Scrivania",
+        "Schermi ed energia",
         "Interazione e gesti",
         "Tastiera",
         "Rete",
@@ -647,17 +648,13 @@ fn large_text_fits_in_the_smallest_window() {
 fn the_cost_of_transparency_is_shown_with_its_effect() {
     let mut window = Window::new(World::default());
     assert!(!window.has("ogni immagine"));
-    let cost = |with| {
-        EventKind::TransparencyMeasured(TransparencyCost {
-            without: Duration::from_micros(2_310),
-            with: Duration::from_micros(with),
-            limit: Duration::from_micros(3_472),
-        })
+    let cost = |with| TransparencyCost {
+        without: Duration::from_micros(2_310),
+        with: Duration::from_micros(with),
+        limit: Duration::from_micros(3_472),
     };
-    let measured = |window: &mut Window, event| {
-        if let EventKind::TransparencyMeasured(cost) = event {
-            window.settings.measured(cost);
-        }
+    let measured = |window: &mut Window, cost| {
+        window.settings.screens_changed(&[], cost);
         window.view.invalidate();
     };
     measured(&mut window, cost(3_080));
@@ -672,6 +669,46 @@ fn the_cost_of_transparency_is_shown_with_its_effect() {
         Transparency::On
     );
     assert!(window.has("6,7 ms in più.") && !window.has("Auto la"));
+}
+
+#[test]
+fn every_screen_is_described() {
+    let mut window = Window::new(World::default());
+    window.click(Role::NavigationItem, "Schermi ed energia");
+    assert!(window.has("Le caratteristiche degli schermi non sono disponibili."));
+    let screen = |index, (width, height), refresh, scale| ScreenInfo {
+        index,
+        size: Size::new(width, height).unwrap(),
+        refresh,
+        scale: Scale::new(scale).unwrap(),
+    };
+    let screens = [
+        screen(0, (3840, 2160), 143_998, 150),
+        screen(1, (1280, 800), 0, 100),
+    ];
+    let cost = TransparencyCost {
+        without: Duration::from_millis(1),
+        with: Duration::from_millis(2),
+        limit: Duration::from_millis(3),
+    };
+    window.settings.screens_changed(&screens, cost);
+    window.view.invalidate();
+    for text in [
+        "Schermo 1",
+        "3840 × 2160",
+        "144 Hz",
+        "150%",
+        "Schermo 2",
+        "Non dichiarata",
+    ] {
+        assert!(window.has(text), "{text}");
+    }
+    window.click(Role::Radio, "125%");
+    assert_eq!(window.preferences().zoom, 125);
+    // Uno dei due è stato scollegato.
+    window.settings.screens_changed(&screens[..1], cost);
+    window.view.invalidate();
+    assert!(!window.has("Schermo 2"));
 }
 
 #[test]

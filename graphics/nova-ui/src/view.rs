@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use nova_display_protocol::{
-    Button, Cursor, EventKind, Message, Modifiers, Phase, Pointing, Scale, Size, TransparencyCost,
+    Button, Cursor, EventKind, Message, Modifiers, Phase, Pointing, Scale, ScreenInfo, Size,
+    TransparencyCost,
 };
 use nova_icons::IconStore;
 use nova_preferences::appearance::resolve;
@@ -111,11 +112,11 @@ pub trait Application {
     /// Quarti d'ora da aggiungere a UTC per avere l'ora dell'utente. Serve solo a chi mostra delle ore.
     fn zoned(&mut self, _utc_quarters: i8) {}
 
-    /// Quanto costa la trasparenza su questo computer. [`run`](crate::run) lo chiede solo per chi restituisce vero da
-    /// [`Self::shows_transparency_cost`].
-    fn measured(&mut self, _cost: TransparencyCost) {}
+    /// Schermi in uso, e quanto costa la trasparenza con questi. [`run`](crate::run) lo chiede solo per chi restituisce
+    /// vero da [`Self::shows_screens`].
+    fn screens_changed(&mut self, _screens: &[ScreenInfo], _cost: TransparencyCost) {}
 
-    fn shows_transparency_cost(&self) -> bool {
+    fn shows_screens(&self) -> bool {
         false
     }
 

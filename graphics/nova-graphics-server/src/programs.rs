@@ -8,8 +8,7 @@ use core::time::Duration;
 use nova_compositor::Contents;
 use nova_display_protocol::control;
 use nova_display_protocol::{
-    EVENTS, MAX_CLIPBOARD, MAX_EVENTS, News, PIXEL_LENGTH, PROTOCOL, Request, TransparencyCost,
-    encode_events,
+    EVENTS, MAX_CLIPBOARD, MAX_EVENTS, News, PIXEL_LENGTH, PROTOCOL, Request, encode_events,
 };
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, Received};
@@ -44,8 +43,10 @@ struct Program {
     channel: Channel,
     /// Dove scrivere l'immagine dello schermo che attende.
     capture: Option<Mapping>,
-    /// Attende di sapere quanto costa la trasparenza.
-    wants_cost: bool,
+    /// Vuole sapere com'è fatto ogni schermo, adesso e a ogni cambiamento.
+    follows_screens: bool,
+    /// Attende di saperlo.
+    wants_screens: bool,
 }
 
 /// Motivo per cui un programma viene scollegato.
@@ -85,7 +86,8 @@ impl Programs {
             client,
             channel,
             capture: None,
-            wants_cost: false,
+            follows_screens: false,
+            wants_screens: false,
         });
         Some(far)
     }
@@ -143,15 +145,19 @@ impl Programs {
         windows.captured(client, size, nova_rt::now());
     }
 
-    /// Risponde a chi ha chiesto quanto costa la trasparenza. `measure` si usa solo se qualcuno attende.
-    pub(crate) fn deliver_cost(
-        &mut self,
-        windows: &mut WindowManager,
-        mut measure: impl FnMut() -> TransparencyCost,
-    ) {
+    /// Gli schermi sono cambiati: chi li segue va informato.
+    pub(crate) fn screens_changed(&mut self) {
         for program in &mut self.programs {
-            if core::mem::take(&mut program.wants_cost) {
-                windows.measured(program.client, measure());
+            program.wants_screens = program.follows_screens;
+        }
+    }
+
+    /// Risponde a chi ha chiesto com'è fatto ogni schermo. La trasparenza si misura solo se qualcuno attende.
+    pub(crate) fn describe_screens(&mut self, windows: &mut WindowManager, screens: &mut Screens) {
+        for program in &mut self.programs {
+            if core::mem::take(&mut program.wants_screens) {
+                let cost = screens.transparency_cost();
+                windows.describe_screens(program.client, screens.infos(), cost);
             }
         }
     }
@@ -285,7 +291,10 @@ impl Program {
                     .map_err(|_| Reason::Wrong)?;
                 self.capture = is_accepted.then_some(memory);
             }
-            (Request::MeasureTransparency, None) => self.wants_cost = true,
+            (Request::DescribeScreens, None) => {
+                self.follows_screens = true;
+                self.wants_screens = true;
+            }
             _ => windows
                 .request(self.client, &request)
                 .map_err(|_| Reason::Wrong)?,

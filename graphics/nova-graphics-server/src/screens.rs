@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_compositor::{Canvas, Contents, CursorImage, Output, Wallpaper, arrange, draw_cursor};
-use nova_display_protocol::{Cursor, Point, Scale, TransparencyCost};
+use nova_display_protocol::{Cursor, Point, Scale, ScreenInfo, TransparencyCost};
 use nova_program::files::{Folder, Options};
 use nova_renderer::VelloEngine;
 use nova_rt::CallError;
@@ -426,6 +426,26 @@ impl Screens {
     pub(crate) fn pixels(&self, index: usize) -> Option<nova_display_protocol::Size> {
         let Description { width, height, .. } = self.surfaces.get(index)?.description;
         nova_display_protocol::Size::new(width, height)
+    }
+
+    /// Schermi in uso, per chi li mostra all'utente.
+    pub(crate) fn infos(&self) -> impl Iterator<Item = ScreenInfo> {
+        (0..ScreenInfo::MAX)
+            .zip(&self.surfaces)
+            .filter_map(|(index, surface)| {
+                let Description {
+                    width,
+                    height,
+                    refresh,
+                    ..
+                } = surface.description;
+                Some(ScreenInfo {
+                    index,
+                    size: nova_display_protocol::Size::new(width, height)?,
+                    refresh,
+                    scale: surface.canvas.screen().scale,
+                })
+            })
     }
 
     /// Consegna le righe dell'ultima immagine di uno schermo, subito dopo [`Self::draw`].

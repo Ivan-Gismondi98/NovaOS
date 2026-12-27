@@ -49,7 +49,8 @@ pub use desktop::{
 };
 pub use event::{
     Appearance, Button, Configuration, Denial, Event, EventKind, MAX_EVENTS, Modifiers, Motion,
-    Operation, Phase, Pointing, Refusal, ThemeName, TransparencyCost, decode_events, encode_events,
+    Operation, Phase, Pointing, Refusal, ScreenInfo, ThemeName, TransparencyCost, decode_events,
+    encode_events,
 };
 pub use geometry::{Area, MAX_SIDE, Point, Scale, Size};
 pub use image::{Image, Images, Layout, NotDrawable, PIXEL_LENGTH};

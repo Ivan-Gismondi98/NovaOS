@@ -9,8 +9,8 @@ use nova_desktop::{Command, DockLook, End, Installed, Part, State};
 use nova_desktop_test::{CRASH, Notes, SIZE};
 use nova_display_protocol::control::{Program, Rights};
 use nova_display_protocol::{
-    Button, Configuration, EventKind, Image, Modifiers, Panel, Phase, Point, Request, Shortcut,
-    Size, Title, TransparencyCost, WindowId,
+    Button, Configuration, EventKind, Image, Modifiers, Panel, Phase, Point, Request, ScreenInfo,
+    Shortcut, Size, Title, TransparencyCost, WindowId,
 };
 use nova_interaction::{Direction, Interaction, Operation};
 use nova_login::Purpose;
@@ -33,6 +33,8 @@ use crate::services::Services;
 use crate::terminal::Shell as Tools;
 
 const SCREEN: (u32, u32) = (1280, 800);
+/// Millesimi di immagine al secondo, come dichiara la scheda di QEMU.
+const REFRESH: u32 = 75_000;
 /// Ora in cui la macchina virtuale si accende, e minuti che la prova può durare.
 const START: u64 = DATE / 60 + 9 * 60 + 30;
 /// Mezzanotte UTC del 26 dicembre 2026.
@@ -141,6 +143,8 @@ struct Running {
     /// Identificativo e nome per l'utente.
     name: String,
     title: String,
+    /// Schermo di cui l'applicazione è già informata.
+    screen: Option<ScreenInfo>,
 }
 
 /// La scrivania collegata, come fa `program.rs` di `nova-desktop`.
@@ -602,7 +606,19 @@ impl Session {
 
     fn run_applications(&mut self) -> Outcome {
         let mut closed = Vec::new();
+        let screen = self.desk.windows.screens().first().ok_or("schermo")?;
+        let screen = ScreenInfo {
+            index: 0,
+            size: Size::new(SCREEN.0, SCREEN.1).ok_or("schermo")?,
+            refresh: REFRESH,
+            scale: screen.scale,
+        };
         for (index, running) in self.applications.iter_mut().enumerate() {
+            if running.app.shows_screens() && running.screen != Some(screen) {
+                running.screen = Some(screen);
+                running.app.screens_changed(&[screen], COST);
+                running.picture.view.invalidate();
+            }
             let mut configuration = None;
             for event in self.desk.events(running.client) {
                 if event == EventKind::CloseRequested && running.app.close() {
@@ -610,9 +626,6 @@ impl Session {
                 }
                 if let EventKind::Configured(new) = event {
                     configuration = Some(new);
-                }
-                if matches!(event, EventKind::Styled(_)) && running.app.shows_transparency_cost() {
-                    running.app.measured(COST);
                 }
                 running.picture.view.handle(&mut *running.app, event);
                 let request = running.picture.view.take_clipboard_request();
@@ -801,6 +814,7 @@ impl Session {
                         app,
                         name: name.clone(),
                         title: if name == MONITOR { title.into() } else { shown },
+                        screen: None,
                     });
                     self.state.launched(number);
                     if self.state.applications().recent().first() != Some(&name) {

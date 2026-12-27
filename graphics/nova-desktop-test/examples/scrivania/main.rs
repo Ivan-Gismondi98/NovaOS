@@ -813,9 +813,8 @@ fn mario_zoom(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.call(Shortcut::Settings, "i")?;
     session.look("impostazioni")?;
-    session.point_in(Role::Switch, "Contrasto aumentato")?;
-    session.wheel(12)?;
-    session.look("piu-in-basso")?;
+    session.click_in(Role::NavigationItem, "Schermi ed energia")?;
+    session.look("schermi")?;
     session.click_in(Role::Radio, "125%")?;
     session.look("ingrandita")?;
     session.touch(Part::Bar, "Applicazioni")?;
@@ -832,9 +831,8 @@ fn anna_zoom(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.call(Shortcut::Settings, "i")?;
     session.look("impostazioni")?;
-    session.point_in(Role::Switch, "Contrasto aumentato")?;
-    session.wheel(12)?;
-    session.look("piu-in-basso")?;
+    session.click_in(Role::NavigationItem, "Schermi ed energia")?;
+    session.look("schermi")?;
     session.touch_in(Role::Radio, "200%")?;
     session.look("ingrandita")?;
     session.click(Part::Bar, session.name)?;

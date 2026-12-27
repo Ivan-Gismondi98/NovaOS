@@ -324,7 +324,7 @@ impl WindowManager {
             | Request::Copy(_)
             | Request::Paste
             | Request::Capture(_)
-            | Request::MeasureTransparency => {
+            | Request::DescribeScreens => {
                 return Err(Violation);
             }
             Request::Present(window, image, ref damage) => {

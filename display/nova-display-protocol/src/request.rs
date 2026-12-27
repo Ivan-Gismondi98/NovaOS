@@ -132,8 +132,10 @@ pub enum Request {
     ReturnKeyboard,
     /// Invia [`crate::EventKind::CloseRequested`] alla finestra con questo numero: il programma decide se chiuderla.
     AskToClose(u64),
-    /// Chiede quanto tempo costa la trasparenza. Effetto: [`crate::EventKind::TransparencyMeasured`].
-    MeasureTransparency,
+    /// Chiede com'è fatto ogni schermo e quanto tempo costa la trasparenza, adesso e a ogni cambiamento degli
+    /// schermi. Effetto: [`crate::EventKind::ScreenDescribed`] per ogni schermo, dal primo, poi
+    /// [`crate::EventKind::TransparencyMeasured`].
+    DescribeScreens,
     /// Mostra il desktop virtuale con questo indice. Quello dopo l'ultimo è nuovo.
     ShowDesktop(u8),
     /// Sposta la finestra con questo numero in un desktop, e lo mostra.
@@ -252,7 +254,7 @@ impl Request {
                 put(&number.to_le_bytes());
                 17
             }
-            Self::MeasureTransparency => 18,
+            Self::DescribeScreens => 18,
             Self::Notify(message) => {
                 message.encode(&mut put);
                 19
@@ -292,7 +294,7 @@ impl Request {
             }
             (16, []) => return Some(Self::ReturnKeyboard),
             (23, []) => return Some(Self::Lock),
-            (18, []) => return Some(Self::MeasureTransparency),
+            (18, []) => return Some(Self::DescribeScreens),
             (20, &[index]) => return Some(Self::ShowDesktop(index)),
             (21, _) => {
                 let (number, index) = data.split_first_chunk()?;
@@ -441,7 +443,7 @@ mod tests {
             Request::AskToClose(3),
             Request::ShowDesktop(7),
             Request::MoveToDesktop(u64::MAX, 2),
-            Request::MeasureTransparency,
+            Request::DescribeScreens,
             Request::Notify(Message::new(longest, longest)),
             Request::Notify(Message::new("Fatto", "")),
             Request::Describe(WINDOW, Title::new("Elimina, pulsante")),

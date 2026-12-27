@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_display_protocol::{
-    Denial, EventKind, Modifiers, Operation, Size, Title, TransparencyCost, WindowId,
+    Denial, EventKind, Modifiers, Operation, ScreenInfo, Size, Title, TransparencyCost, WindowId,
 };
 
 use crate::{ClientId, Violation, WindowKey, WindowManager};
@@ -154,8 +154,16 @@ impl WindowManager {
         self.send(outside(client), answer);
     }
 
-    /// Risponde a un programma che ha chiesto quanto costa la trasparenza.
-    pub fn measured(&mut self, client: ClientId, cost: TransparencyCost) {
+    /// Risponde a un programma che ha chiesto com'è fatto ogni schermo e quanto costa la trasparenza.
+    pub fn describe_screens(
+        &mut self,
+        client: ClientId,
+        screens: impl Iterator<Item = ScreenInfo>,
+        cost: TransparencyCost,
+    ) {
+        for screen in screens {
+            self.send(outside(client), EventKind::ScreenDescribed(screen));
+        }
         self.send(outside(client), EventKind::TransparencyMeasured(cost));
     }
 

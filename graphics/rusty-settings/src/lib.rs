@@ -9,6 +9,7 @@ mod account;
 mod gestures;
 mod network;
 mod pages;
+mod screens;
 mod search;
 mod services;
 mod shortcuts;
@@ -23,11 +24,11 @@ use std::time::Duration;
 use nova_interaction::Interaction;
 use nova_preferences::{Gestures, Preferences};
 use nova_ui::Application;
-use nova_ui::TransparencyCost;
 use nova_ui::core::{
     Action, Align, Layer, Length, Node, Rect, Surface, TextEdit, TextRole, WidgetId,
 };
 use nova_ui::theme::{DockSize, MinuteOfDay, ResolvedTheme, base};
+use nova_ui::{ScreenInfo, TransparencyCost};
 
 use account::Account;
 pub use account::{AGAIN, CHANGE, NEW, OLD, Question, Refusal, Role, User};
@@ -74,6 +75,8 @@ pub struct Settings {
     choosing: Option<Choosing>,
     applications: Vec<Entry>,
     facts: Vec<(String, String)>,
+    /// Schermi in uso. Nessuno finché il servizio grafico non risponde.
+    screens: Vec<ScreenInfo>,
     /// Assente finché il servizio grafico non risponde.
     cost: Option<TransparencyCost>,
     /// Assenti se il servizio non risponde, o finché la loro pagina non è stata aperta.
@@ -105,6 +108,7 @@ impl Settings {
             choosing: None,
             applications: Vec::new(),
             facts: Vec::new(),
+            screens: Vec::new(),
             cost: None,
             sounds: None,
             is_resetting_sounds: false,
@@ -294,11 +298,12 @@ fn show_time(time: MinuteOfDay) -> String {
 }
 
 impl Application for Settings {
-    fn shows_transparency_cost(&self) -> bool {
+    fn shows_screens(&self) -> bool {
         true
     }
 
-    fn measured(&mut self, cost: TransparencyCost) {
+    fn screens_changed(&mut self, screens: &[ScreenInfo], cost: TransparencyCost) {
+        self.screens = screens.to_vec();
         // Senza schermi non c'è nulla da misurare.
         self.cost = Some(cost).filter(|cost| !cost.with.is_zero());
     }

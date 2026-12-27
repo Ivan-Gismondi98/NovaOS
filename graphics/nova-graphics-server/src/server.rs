@@ -173,6 +173,7 @@ impl Server {
             && !self.screens.has_driver()
         {
             self.screens.connect(Channel(driver), &mut self.windows)?;
+            self.programs.screens_changed();
             self.adapt();
             self.is_stale = true;
         }
@@ -230,9 +231,7 @@ impl Server {
         }
         // L'avviso di un cambiamento segue il canale del gestore, e chi lo attende lo consuma.
         if ready == Some(1) && self.screens.has_driver() {
-            self.screens.refresh(&mut self.windows)?;
-            self.adapt();
-            self.is_stale = true;
+            self.refresh()?;
         }
         self.screens.check();
         self.answer_controls();
@@ -243,8 +242,7 @@ impl Server {
             self.style(self.preferences);
         }
         if core::mem::take(&mut self.is_zoom_new) {
-            self.screens.refresh(&mut self.windows)?;
-            self.adapt();
+            self.refresh()?;
         }
         self.is_stale |= self.programs.read(&mut self.windows);
         if let Some(text) = self.windows.take_description() {
@@ -255,9 +253,8 @@ impl Server {
         self.windows.sleep_if_unused(now);
         self.is_stale |= self.screens.set_asleep(self.windows.is_asleep());
         self.report_lock();
-        let screens = &mut self.screens;
         self.programs
-            .deliver_cost(&mut self.windows, || screens.transparency_cost());
+            .describe_screens(&mut self.windows, &mut self.screens);
         // Un programma può averne cambiato la forma, o la finestra sotto può essere un'altra.
         self.point()?;
         self.warn()?;
@@ -301,6 +298,15 @@ impl Server {
         self.windows.set_sleep_delay(delay(preferences.sleep_after));
         self.is_stale = true;
         true
+    }
+
+    /// Gli schermi, o il loro ingrandimento, sono cambiati.
+    fn refresh(&mut self) -> Result<(), Problem> {
+        self.screens.refresh(&mut self.windows)?;
+        self.programs.screens_changed();
+        self.adapt();
+        self.is_stale = true;
+        Ok(())
     }
 
     /// Con altri schermi la trasparenza può non essere più conveniente, o diventarlo.
