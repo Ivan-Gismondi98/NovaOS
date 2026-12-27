@@ -13,6 +13,7 @@ use nova_display_protocol::{
     Size, Title, TransparencyCost, WindowId,
 };
 use nova_interaction::{Direction, Interaction, Operation};
+use nova_login::Purpose;
 use nova_preferences::{Applications, Preferences};
 use nova_theme::MinuteOfDay;
 use nova_ui::core::{Rect, Role};
@@ -23,6 +24,7 @@ use rusty_settings::{Services as _, Settings};
 
 use crate::comune::{self, Desk, Outcome};
 use crate::files::{self, Stick};
+use crate::login::{Exit, Guard};
 use crate::services::Services;
 
 const SCREEN: (u32, u32) = (1280, 800);
@@ -47,13 +49,15 @@ const MEASURED: &str = "Su questo computer";
 /// Unità di uno scatto della rotellina, come `SCROLL` di `nova-input-manager`.
 const WHEEL: i32 = 48;
 const NOW: Duration = Duration::ZERO;
+/// L'ospite non ha una password, quindi non può bloccare lo schermo.
+pub(crate) const GUEST: &str = "ospite";
 /// Dura almeno quanto la pressione che apre Edit Mode.
 const HOLD: Duration = Duration::from_secs(4);
 
 /// Ciò che un programma disegna in una finestra.
-struct Picture {
-    window: WindowId,
-    view: View,
+pub(crate) struct Picture {
+    pub(crate) window: WindowId,
+    pub(crate) view: View,
     memory: Option<MemoryId>,
     size: Option<Size>,
     /// Ultima immagine consegnata, e dove.
@@ -61,7 +65,7 @@ struct Picture {
 }
 
 impl Picture {
-    fn new(window: WindowId, view: View) -> Self {
+    pub(crate) fn new(window: WindowId, view: View) -> Self {
         Self {
             window,
             view,
@@ -71,8 +75,12 @@ impl Picture {
         }
     }
 
+    pub(crate) fn is_shown(&self) -> bool {
+        self.memory.is_some()
+    }
+
     /// Porta l'immagine all'ultimo stato.
-    fn draw(
+    pub(crate) fn draw(
         &mut self,
         desk: &mut Desk,
         client: ClientId,
@@ -177,6 +185,12 @@ pub(crate) struct Session {
     clock: Strip,
     /// Come è finita la sessione.
     end: Option<End>,
+    /// La schermata di accesso, finché nessuno è entrato o lo schermo è bloccato.
+    guard: Option<Guard>,
+    /// Password di chi usa il computer, con cui può sbloccare lo schermo.
+    password: Option<&'static str>,
+    /// Come è finita la schermata di accesso.
+    exit: Option<Exit>,
 }
 
 fn point(x: i32, y: i32) -> Point {
@@ -188,6 +202,7 @@ fn point(x: i32, y: i32) -> Point {
 
 fn state(name: &str, applications: Applications) -> State {
     let mut state = State::new(name);
+    state.set_can_lock(name != GUEST);
     state.set_applications(applications);
     state.set_time(START);
     let installed = |name: &str, icon| Installed {
@@ -243,7 +258,20 @@ impl Session {
             .changed(preferences)
             .map_err(|error| format!("{error:?}"))?;
         restyle(&mut desk, &preferences)?;
-        let mut session = Self {
+        let mut session = Self::new(desk, name, preferences, applications, computer, output);
+        session.open()?;
+        Ok(session)
+    }
+
+    fn new(
+        desk: Desk,
+        name: &'static str,
+        preferences: Preferences,
+        applications: Applications,
+        computer: Controls,
+        output: PathBuf,
+    ) -> Self {
+        Self {
             desk,
             state: state(name, applications),
             shell: None,
@@ -259,12 +287,150 @@ impl Session {
             clocks: 0,
             clock: Strip::default(),
             end: None,
+            guard: None,
+            password: None,
+            exit: None,
+        }
+    }
+
+    /// La sessione parte e mostra la scrivania.
+    fn open(&mut self) -> Outcome {
+        self.line(&format!("attendi Scrivania di {}", self.name));
+        self.connect()?;
+        self.settle()?;
+        self.write_clock()
+    }
+
+    /// Il computer acceso, prima che qualcuno entri. `user` è chi entrerà, con la sua password: manca se il computer
+    /// non ha ancora utenti. `name` inizia i nomi delle immagini.
+    pub(crate) fn start_at_login(
+        name: &'static str,
+        user: Option<(&str, &str)>,
+        output: PathBuf,
+    ) -> Outcome<Self> {
+        let mut desk = Desk::new()?;
+        restyle(&mut desk, &Preferences::default())?;
+        desk.windows.lock();
+        let purpose = match user {
+            Some(_) => Purpose::LogIn,
+            None => Purpose::SetUp,
         };
-        session.line(&format!("attendi Scrivania di {name}"));
-        session.connect()?;
+        let guard = Guard::start(&mut desk, purpose, user)?;
+        let mut session = Self::new(
+            desk,
+            name,
+            Preferences::default(),
+            Applications::default(),
+            computer(),
+            output,
+        );
+        session.guard = Some(guard);
+        session.line("attendi Schermata di accesso pronta");
         session.settle()?;
-        session.write_clock()?;
         Ok(session)
+    }
+
+    /// Chi ha dato la password entra. `password` manca all'ospite, che non può bloccare lo schermo.
+    pub(crate) fn enter(
+        &mut self,
+        name: &'static str,
+        password: Option<&'static str>,
+        preferences: &str,
+        applications: Applications,
+    ) -> Outcome {
+        if self.exit.take() != Some(Exit::Entered) {
+            return Err(format!("{name} non è entrato").into());
+        }
+        let preferences = Preferences::default()
+            .changed(preferences)
+            .map_err(|error| format!("{error:?}"))?;
+        restyle(&mut self.desk, &preferences)?;
+        self.name = name;
+        self.password = password;
+        self.services = Services::new(preferences);
+        self.state = state(name, applications);
+        self.desk.windows.set_can_lock(password.is_some());
+        self.desk.windows.unlock();
+        self.open()
+    }
+
+    /// Sistema+L.
+    pub(crate) fn lock(&mut self) -> Outcome {
+        self.line("tasti meta_l l");
+        self.desk.windows.ask_lock();
+        self.settle()
+    }
+
+    /// La schermata di accesso si interrompe, dopo aver ricevuto la password che lo chiede, e ne parte un'altra.
+    pub(crate) fn interrupt_guard(&mut self) -> Outcome {
+        self.write(CRASH)?;
+        self.line("tasti ret");
+        self.line("attendi Lo schermo resta bloccato");
+        self.guard
+            .take()
+            .ok_or("schermo non bloccato")?
+            .close(&mut self.desk);
+        self.start_guard()?;
+        self.settle()
+    }
+
+    fn start_guard(&mut self) -> Outcome {
+        let password = self.password.ok_or("utente senza password")?;
+        let purpose = Purpose::Unlock(self.name.into());
+        let user = Some((self.name, password));
+        self.guard = Some(Guard::start(&mut self.desk, purpose, user)?);
+        Ok(())
+    }
+
+    fn run_guard(&mut self) -> Outcome {
+        if self.desk.windows.take_lock_request() {
+            self.start_guard()?;
+        }
+        let Some(guard) = &mut self.guard else {
+            return Ok(());
+        };
+        let Some(exit) = guard.run(&mut self.desk)? else {
+            return Ok(());
+        };
+        if let Some(guard) = self.guard.take() {
+            guard.close(&mut self.desk);
+        }
+        if self.shell.is_some() {
+            self.desk.windows.unlock();
+        } else {
+            self.exit = Some(exit);
+        }
+        Ok(())
+    }
+
+    /// Il computer si è spento dalla schermata di accesso.
+    pub(crate) fn end_at_login(self) -> Outcome<String> {
+        if self.exit != Some(Exit::ShutDown) {
+            return Err("il computer non si è spento".into());
+        }
+        Ok(self.actions)
+    }
+
+    /// Preme un pulsante della schermata di accesso.
+    pub(crate) fn click_guard(&mut self, label: &str) -> Outcome {
+        let guard = self.guard.as_mut().ok_or("schermo non bloccato")?;
+        let (x, y) = guard.find(&self.desk, label)?;
+        self.click_at(x, y)
+    }
+
+    /// Il servizio grafico si interrompe quando il puntatore arriva in quell'angolo, e ne parte un altro.
+    pub(crate) fn interrupt_graphics(&mut self) -> Outcome {
+        let (x, y) = (SCREEN.0 as i32 - 1, 0);
+        self.point_at(x, y)?;
+        self.actions
+            .truncate(self.actions.trim_end().rfind('\n').map_or(0, |end| end + 1));
+        self.line(&format!("guasto {x} {y}"));
+        Ok(())
+    }
+
+    /// Vero se si vede la barra, che contiene l'orologio.
+    fn has_bar(&self) -> bool {
+        self.shell.is_some() && self.guard.is_none()
     }
 
     pub(crate) fn line(&mut self, line: &str) {
@@ -303,6 +469,7 @@ impl Session {
                 restyle(&mut self.desk, &preferences)?;
             }
             self.run_shell()?;
+            self.run_guard()?;
             self.desk.advance();
         }
         Ok(())
@@ -496,6 +663,7 @@ impl Session {
                     self.computer.volume = Some(volume);
                     self.state.volume_set(Some(self.computer));
                 }
+                Command::Lock => self.desk.request(client, &Request::Lock)?,
                 Command::End(end) => self.end = Some(end),
             }
         }
@@ -813,7 +981,10 @@ impl Session {
 
     pub(crate) fn write(&mut self, text: &str) -> Outcome {
         for letter in text.chars() {
-            self.line(&format!("tasti {letter}"));
+            match letter {
+                ' ' => self.line("tasti spc"),
+                _ => self.line(&format!("tasti {letter}")),
+            }
             self.desk.windows.text(letter);
             self.settle()?;
         }
@@ -861,13 +1032,16 @@ impl Session {
         let path = self.output.join(format!("{name}.bgrx"));
         self.desk.save(&path)?;
         // Cambia con l'aspetto e con le notifiche.
-        if self.shell.is_some() && self.strip(&path)? != self.clock {
+        if self.has_bar() && self.strip(&path)? != self.clock {
             self.write_clock()?;
         }
-        self.hide_measures(&path)?;
-        let verb = match self.shell {
-            Some(_) => "guarda",
-            None => "guarda-senza-barra",
+        if self.guard.is_none() {
+            self.hide_measures(&path)?;
+        }
+        let verb = if self.has_bar() {
+            "guarda"
+        } else {
+            "guarda-senza-barra"
         };
         self.line(&format!("{verb} {name}"));
         Ok(())

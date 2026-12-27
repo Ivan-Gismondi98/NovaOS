@@ -73,6 +73,9 @@ pub(crate) fn log_in() {
 
 /// Dopo un'interruzione trova tutto già fatto.
 fn prepare(identity: &Identity, name: &str, role: Role) {
+    if role == Role::Guest {
+        return;
+    }
     if role != Role::Administrator {
         let user = OTHERS.iter().find(|(other, _)| *other == name);
         let (_, [old, new]) = user.unwrap();
@@ -127,6 +130,7 @@ pub(crate) fn show_desktop() -> u32 {
     let applications = Applications::new(service(nova_app_client::SERVICE));
     let options = Options {
         user: &user.name,
+        can_lock: user.role != Role::Guest,
         portable: true,
         sounds: take_service(nova_system_sounds_client::SERVICE)
             .and_then(Handle::from_raw)

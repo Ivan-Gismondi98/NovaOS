@@ -27,7 +27,7 @@ Nessun altro programma riceve qualcosa dal kernel: ogni diritto parte da qui.
 | Gestore dei dispositivi | Tutti i dispositivi, il driver del disco e, se ci sono schede adatte, quelli della rete, dell'audio, dello schermo, delle tastiere, dei mouse e degli schermi tattili. Senza un driver per la scheda grafica si usa lo [schermo del firmware](../drivers/schermi.md#schermo-del-firmware) |
 | Gestore dei volumi | Un canale verso il disco e il programma del servizio dei file |
 | Gestore dei servizi | I programmi [dichiarati sul disco](gestore-dei-servizi.md#dichiarazione-sul-disco) e, a ogni avvio, le loro cartelle |
-| Accesso, da `programmi/accesso` | Un canale di accesso alle [identità](identita.md), `/programmi` in sola lettura e un flusso per l'uscita |
+| [Schermata di accesso](identita.md#schermata-di-accesso), da `programmi/accesso` | Un canale di accesso alle [identità](identita.md), uno verso il programma iniziale, se c'è uno schermo l'ingresso riservato al servizio delle finestre, `/programmi` in sola lettura e un flusso per l'uscita |
 | Sessione, da `programmi/sessione` | La cartella personale come `/dati`, `/programmi` in sola lettura, i canali dell'utente per identità, [permessi](permessi.md), [segreti](segreti.md) e [pacchetti](../apps/pacchetti.md), se c'è uno schermo l'ingresso al servizio delle [finestre](../display/finestre.md#collegamento), quello alle [preferenze](preferenze.md) e un flusso per l'uscita |
 
 Su un disco con [due versioni del sistema](../boot/versioni-del-sistema.md) il kernel indica la partizione da cui è partito: ne derivano il volume di servizi e programmi e quello dei dati. Altrove il parametro `volume=<identificatore>` indica la partizione da cui leggere servizi e sessione. Un altro disco collegato al computer non la può sostituire, a meno che non sia una copia con lo stesso identificatore: finché i programmi non saranno firmati, il controllo si ferma qui.
@@ -50,7 +50,7 @@ Avvii, servizi esclusi o finiti e sessioni finiscono nel [registro delle operazi
 
 Scenario `sistema`: la prova ferma a turno i quattro componenti e il sistema riparte ogni volta. Sul disco ci sono anche quattro servizi non validi, che vengono esclusi. Poi la sessione termina, nessun oggetto resta occupato e Linux controlla filesystem, cartella dell'ospite e registro delle operazioni.
 
-Scenario `identita`: accessi e sessioni di più utenti.
+Scenario `identita`: accessi e sessioni di più utenti. Scenario `accesso`: la vera schermata e il blocco dello schermo, anche dopo un guasto.
 
 Scenario `finestre`: il servizio grafico e una sessione con più programmi. Scenario `riservatezza`: la sessione ritrova il servizio grafico dopo un guasto.
 

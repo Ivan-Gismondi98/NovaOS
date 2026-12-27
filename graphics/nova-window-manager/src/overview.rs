@@ -7,9 +7,9 @@ use crate::{Bounds, Screen, Window, WindowKey, WindowManager};
 impl WindowManager {
     /// Superficie che copre le finestre, quando è visibile.
     pub(crate) fn overview(&self) -> Option<&Window> {
-        self.windows.iter().find(|window| {
+        self.windows().find(|window| {
             let panel = window.panel();
-            panel.is_some_and(|panel| panel.place == Place::Free) && window.content().is_some()
+            panel.is_some_and(|panel| panel.place == Place::Free)
         })
     }
 

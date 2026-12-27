@@ -1,0 +1,23 @@
+[package]
+name = "nova-login"
+description = "Accesso e sblocco dello schermo: chiede la password e la fa controllare al servizio delle identità"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-ui = { path = "../nova-ui" }
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-display-client = { path = "../../display/nova-display-client" }
+nova-identity-client = { path = "../../services/nova-identity-client" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-supervision = { path = "../../services/nova-supervision" }
+
+[dev-dependencies]
+nova-display-protocol = { path = "../../display/nova-display-protocol" }
+
+[lints]
+workspace = true

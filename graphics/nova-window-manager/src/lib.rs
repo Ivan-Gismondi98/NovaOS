@@ -20,6 +20,7 @@ mod desktop;
 mod desktops;
 mod geometry;
 mod input;
+mod lock;
 mod manager;
 mod outbox;
 mod overview;

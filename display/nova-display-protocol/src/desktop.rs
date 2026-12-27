@@ -27,6 +27,8 @@ pub enum Place {
     /// Tutta la parte libera per le finestre, qualunque siano le dimensioni chieste. Riceve la tastiera come
     /// [`Self::Menu`]. Le finestre sotto non si vedono, e può mostrarne le anteprime: vedere [`Previews`].
     Free,
+    /// Al centro dello schermo. Solo per la schermata di accesso, vedere [`crate::control::Rights::is_guard`].
+    Center,
 }
 
 impl Place {
@@ -62,6 +64,7 @@ impl Panel {
             Place::NoteAbove { x, y } => (5, x, y),
             Place::Corner => (6, 0, 0),
             Place::Free => (7, 0, 0),
+            Place::Center => (8, 0, 0),
         };
         let mut data = [kind; Self::LENGTH];
         let numbers = [x, y, self.border, self.gap, self.radius];
@@ -86,6 +89,7 @@ impl Panel {
             (5, ..) => Place::NoteAbove { x, y },
             (6, 0, 0) => Place::Corner,
             (7, 0, 0) => Place::Free,
+            (8, 0, 0) => Place::Center,
             _ => return None,
         };
         Some(Self {
@@ -421,7 +425,7 @@ mod tests {
         let data = panel.encode();
         assert_eq!(Panel::decode(&data), Some(panel));
         assert_eq!(Panel::decode(&data[1..]), None);
-        for kind in [0, 1, 2, 6, 7] {
+        for kind in [0, 1, 2, 6, 7, 8] {
             let mut data = data;
             data[0] = kind;
             assert_eq!(Panel::decode(&data), None);

@@ -11,7 +11,7 @@ use nova_display_protocol::control::{self, Access, Timing, reply};
 use nova_preferences::{Appearance, Gestures, Preferences, Transparency};
 use nova_renderer::VelloEngine;
 use nova_rt::CallError;
-use nova_rt::ipc::{Channel, Handle, Message, wait};
+use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
 use nova_service::{Manager, Resources};
 use nova_theme::{MinuteOfDay, ThemeError};
 use nova_window_manager::WindowManager;
@@ -82,6 +82,8 @@ struct Server {
     next_style: Option<Duration>,
     screens: Screens,
     inputs: Inputs,
+    /// Da segnalare quando l'utente blocca lo schermo. Assente se non può farlo.
+    lock_news: Option<Event>,
     painter: VelloEngine,
     /// Qualcosa può essere cambiato dall'ultima immagine.
     is_stale: bool,
@@ -113,6 +115,7 @@ pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
         next_style: None,
         screens: Screens::new(Channel(wallpapers.ok_or(Problem::Resources)?), theme)?,
         inputs: Inputs::new()?,
+        lock_news: None,
         painter: VelloEngine::new(true),
         is_stale: true,
         next_image: Duration::ZERO,
@@ -121,6 +124,8 @@ pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
         notice_end: None,
         timing: Timing::default(),
     };
+    // Dopo un'interruzione non si sa se lo schermo era bloccato: lo dice chi avvia il sistema.
+    server.windows.lock();
     server.connect(driver, inputs)?;
     server.draw()?;
     server.manager.announce()?;
@@ -198,6 +203,7 @@ impl Server {
             self.style(self.preferences);
         }
         self.is_stale |= self.programs.read(&mut self.windows);
+        self.report_lock();
         let screens = &mut self.screens;
         self.programs
             .deliver_cost(&mut self.windows, || screens.transparency_cost());
@@ -252,6 +258,32 @@ impl Server {
             .screens
             .set_notice(text.as_deref(), &mut self.painter)?;
         Ok(())
+    }
+
+    /// Comunica a chi avvia il sistema che l'utente ha bloccato lo schermo. L'evento resta segnalato anche se questo
+    /// servizio si interrompe subito dopo.
+    fn report_lock(&mut self) {
+        if !self.windows.take_lock_request() {
+            return;
+        }
+        self.is_stale = true;
+        if let Some(news) = &self.lock_news
+            && news.signal().is_err()
+        {
+            log!("Blocco dello schermo non comunicato");
+        }
+    }
+
+    /// Mostra le finestre o le nasconde, per chi avvia il sistema.
+    fn set_locked(&mut self, is_locked: bool, news: Option<Handle>) {
+        if is_locked {
+            self.windows.lock();
+        } else {
+            self.lock_news = news.map(Event);
+            self.windows.set_can_lock(self.lock_news.is_some());
+            self.windows.unlock();
+        }
+        self.is_stale = true;
     }
 
     fn timeout(&self) -> Option<Duration> {
@@ -387,6 +419,28 @@ impl Server {
                     }
                     continue;
                 }
+                Ok(received)
+                    if received.protocol == control::PROTOCOL
+                        && matches!(received.kind, control::OPEN | control::LOCK)
+                        && received.length == 0
+                        && is_system =>
+                {
+                    let [news, ..] = received.handles;
+                    self.set_locked(received.kind == control::LOCK, news);
+                    let mut message = Message {
+                        protocol: control::PROTOCOL,
+                        kind: reply::STYLED,
+                        ..Message::default()
+                    };
+                    let is_sent = self
+                        .controls
+                        .get(index)
+                        .is_some_and(|control| control.channel.send(&mut message, NOW).is_ok());
+                    if !is_sent {
+                        self.controls.swap_remove(index);
+                    }
+                    continue;
+                }
                 Ok(received) if received.protocol == control::PROTOCOL => {
                     Access::decode(received.kind, &data[..received.length])
                 }
@@ -400,6 +454,8 @@ impl Server {
                 continue;
             };
             let shared = match access {
+                // La schermata di accesso la mostra solo chi avvia il sistema.
+                Access::Windows(program) if program.rights.is_guard && !is_system => None,
                 Access::Windows(program) => self.programs.add(&mut self.windows, program),
                 Access::Control => self.add_control(),
             };

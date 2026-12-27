@@ -9,7 +9,7 @@ use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Message};
 
 use nova_identity_protocol::{MAX_LENGTH, PROTOCOL};
-pub use nova_identity_protocol::{Refusal, Reply, Request, Role, Ticket, User};
+pub use nova_identity_protocol::{Refusal, Reply, Request, Role, SERVICE, Ticket, User};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {

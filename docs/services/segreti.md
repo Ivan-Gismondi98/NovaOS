@@ -72,6 +72,6 @@ In QEMU:
 - Chi può scrivere sul disco può rimettere un file precedente, o eliminarlo, senza che il servizio lo riconosca.
 - Chi ha una password debole ha segreti deboli: Argon2id rallenta i tentativi, non li impedisce.
 - Se il servizio si riavvia, la sessione aperta perde i segreti fino al prossimo accesso.
-- I segreti restano aperti per tutta la sessione: manca il blocco dello schermo.
+- I segreti restano aperti per tutta la sessione, anche a schermo [bloccato](../decisions/0134-accesso-e-blocco.md).
 - Per usare una credenziale l'applicazione deve leggerla. Un servizio che firmi al suo posto arriverà con la rete.
 - Il chip di sicurezza del computer (TPM) non viene usato.

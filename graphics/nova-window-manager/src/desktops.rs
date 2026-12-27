@@ -28,7 +28,7 @@ impl WindowManager {
     /// Mostra il desktop con questo indice. Quello dopo l'ultimo è nuovo, e si apre solo se quello attuale non è vuoto.
     pub(crate) fn show_desktop(&mut self, index: u8) {
         let Desktops { current, count } = self.desktops;
-        if index == current || !self.reaches(index) {
+        if self.is_locked || index == current || !self.reaches(index) {
             return;
         }
         if index == count {
@@ -47,7 +47,7 @@ impl WindowManager {
             return;
         };
         let (key, desktop) = (window.key, window.desktop);
-        if index == desktop || !self.reaches(index) {
+        if self.is_locked || index == desktop || !self.reaches(index) {
             return;
         }
         if index == self.desktops.count {
@@ -75,8 +75,12 @@ impl WindowManager {
         self.hover_if_idle();
     }
 
-    /// Si vede nel desktop attuale. Le superfici della scrivania si vedono in tutti.
+    /// Si vede nel desktop attuale. Le superfici della scrivania si vedono in tutti. Con lo schermo bloccato si vede solo
+    /// la schermata di accesso, che altrimenti è sempre nascosta.
     pub(crate) fn is_here(&self, window: &Window) -> bool {
+        if self.is_locked || self.is_guard(window.key.client) {
+            return self.is_locked && self.is_guard(window.key.client);
+        }
         window.is_panel() || window.desktop == self.desktops.current
     }
 

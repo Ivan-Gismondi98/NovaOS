@@ -511,6 +511,42 @@ fn windows_opened_without_a_screen_find_their_place_later() {
     assert_ne!(bounds[0], bounds[1]);
 }
 
+/// Quando il servizio grafico riparte, le applicazioni possono tornare prima della scrivania.
+#[test]
+fn windows_opened_before_the_desktop_find_the_same_place() {
+    let places = |is_desktop_first: bool, is_moved: bool| {
+        let mut manager = manager();
+        let mut desktop = Program::desktop(&mut manager);
+        let mut program = Program::new(&mut manager);
+        if is_desktop_first {
+            desktop.show_desktop(&mut manager);
+        }
+        program.show(&mut manager, 1);
+        program.show(&mut manager, 2);
+        if is_moved {
+            let window = manager.window(program.key(2)).unwrap().content_bounds();
+            drag(
+                &mut manager,
+                (window.x + 5, window.y - 5),
+                (window.x + 105, window.y + 95),
+            );
+        }
+        if !is_desktop_first {
+            desktop.show_desktop(&mut manager);
+        }
+        [1, 2].map(|window| {
+            let window = manager.window(program.key(window)).unwrap();
+            window.target
+        })
+    };
+    let expected = places(true, false);
+    assert_eq!(places(false, false), expected);
+    // Una finestra che l'utente ha spostato resta dove l'ha messa.
+    let moved = places(false, true);
+    assert_eq!(moved[0], expected[0]);
+    assert_ne!(moved[1], expected[1]);
+}
+
 #[test]
 fn resizing_waits_for_the_program_and_holds_the_other_side() {
     let mut manager = manager();
@@ -1780,4 +1816,151 @@ fn only_the_shell_manages_desktops() {
         manager.news(shell.client),
         Some(News::Desktops(desktops(1, 2)))
     );
+}
+
+/// Schermata di accesso.
+fn guard(manager: &mut WindowManager) -> Program {
+    let access = Access {
+        rights: Rights {
+            is_guard: true,
+            ..Rights::default()
+        },
+        ..Access::new("Accesso")
+    };
+    Program {
+        client: manager.connect(access).unwrap(),
+        received: Vec::new(),
+    }
+}
+
+const CENTER: Panel = Panel {
+    place: Place::Center,
+    border: 0,
+    gap: 0,
+    radius: 0,
+};
+
+fn open_center(manager: &mut WindowManager, program: &mut Program) {
+    program.panel(manager, 1, CENTER, size(400, 300));
+}
+
+#[test]
+fn a_locked_screen_belongs_only_to_the_guard() {
+    let mut manager = manager();
+    let desktop = Program::desktop(&mut manager);
+    let mut app = Program::with(&mut manager, "Diario", true, true);
+    let place = app.show(&mut manager, 1);
+    let inside = at(place.x + 20, place.y + 20);
+    manager.pointer_moved(inside, NOW);
+    manager.pointer_button(Button::Primary, true, NOW);
+    assert_eq!(manager.request_capture(app.client, 0), Ok(true));
+    assert_eq!(manager.copy(app.client, || b"segreto".to_vec()), Ok(()));
+    app.take(&mut manager, 1);
+
+    // Senza il consenso di chi avvia il sistema non si può bloccare: poi non si potrebbe sbloccare.
+    assert!(!manager.ask_lock());
+    assert!(!manager.is_locked());
+    manager.set_can_lock(true);
+    assert!(manager.ask_lock());
+    assert!(manager.take_lock_request() && !manager.take_lock_request());
+
+    // Nessuna finestra, nessun nome, nessuna cattura, nemmeno quella già chiesta.
+    assert_eq!(manager.windows().count(), 0);
+    assert_eq!(manager.focused(), None);
+    assert_eq!(manager.hit(inside), None);
+    assert_eq!(manager.next_capture(), None);
+    assert_eq!(manager.readers(NOW).count(), 0);
+    let locked = denied(Operation::Capture, Denial::Locked);
+    assert_eq!(app.take(&mut manager, 0), locked);
+    assert_eq!(manager.request_capture(app.client, 0), Ok(false));
+    assert_eq!(app.take(&mut manager, 0), locked);
+    // Il pulsante premuto prima non riguarda più la finestra.
+    let seen = app.take(&mut manager, 1);
+    assert!(seen.contains(&EventKind::PointerLeft) && seen.contains(&EventKind::Focused(false)));
+
+    // Prima che la schermata compaia ciò che si scrive non arriva a nessuno.
+    manager.key(30, true, false, Modifiers::default(), NOW);
+    manager.text('a');
+    manager.pointer_button(Button::Primary, false, NOW);
+    assert_eq!(app.take(&mut manager, 1), []);
+
+    let mut guard = guard(&mut manager);
+    open_center(&mut manager, &mut guard);
+    assert_eq!(manager.focused(), Some(guard.key(1)));
+    assert!(manager.windows().map(Window::key).eq([guard.key(1)]));
+    let middle = manager.window(guard.key(1)).unwrap().content_bounds();
+    assert_eq!(middle, Bounds::new(760, 390, 400, 300));
+    guard.take(&mut manager, 1);
+
+    // Applicazioni e scrivania non possono riprendersi lo schermo né la tastiera.
+    let number = manager.window(app.key(1)).unwrap().number;
+    for request in [
+        Request::Activate(number),
+        Request::ShowDesktop(1),
+        Request::MoveToDesktop(number, 1),
+        Request::TakeKeyboard(WindowId(1)),
+        Request::ReturnKeyboard,
+        Request::Lock,
+    ] {
+        desktop.ask(&mut manager, &request);
+        assert_eq!(manager.focused(), Some(guard.key(1)), "{request:?}");
+    }
+    app.show_key(&mut manager, 2);
+    app.take(&mut manager, 1);
+    app.take(&mut manager, 2);
+    assert!(manager.windows().map(Window::key).eq([guard.key(1)]));
+    manager.focus_next();
+    assert!(!manager.call_desktop(Shortcut::Launcher));
+    // Un clic fuori dalla schermata non le toglie la tastiera.
+    manager.pointer_moved(at(5, 5), NOW);
+    manager.pointer_button(Button::Primary, true, NOW);
+    manager.pointer_button(Button::Primary, false, NOW);
+    manager.touch(1, Phase::Down, inside);
+    manager.touch(1, Phase::Up, inside);
+    manager.touch_frame(NOW);
+    manager.text('b');
+    assert!(guard.take(&mut manager, 1).contains(&EventKind::Text('b')));
+    assert_eq!(app.take(&mut manager, 1), []);
+    assert_eq!(app.take(&mut manager, 2), []);
+    // Chi conosce la password non deve vedere gli appunti di chi è uscito, né il contrario.
+    for client in [guard.client, app.client] {
+        let read = |_: &[u8]| panic!("appunti letti a schermo bloccato");
+        assert_eq!(manager.paste(client, read), Ok(()));
+    }
+
+    // Se la schermata si interrompe lo schermo resta vuoto.
+    manager.disconnect(guard.client);
+    assert_eq!(manager.windows().count(), 0);
+    assert_eq!(manager.focused(), None);
+
+    manager.unlock();
+    assert_eq!(manager.windows().count(), 2);
+    assert_eq!(manager.focused(), Some(app.key(2)));
+    assert_eq!(manager.window(app.key(1)).unwrap().content_bounds(), place);
+}
+
+#[test]
+fn only_the_guard_opens_the_login_screen() {
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    let mut app = Program::new(&mut manager);
+    let request = Request::OpenPanel {
+        window: WindowId(1),
+        panel: CENTER,
+        size: size(400, 300),
+    };
+    for program in [&mut desktop, &mut app] {
+        program.ask(&mut manager, &request);
+        let refused = [EventKind::Refused(Refusal::Forbidden)];
+        assert_eq!(program.take(&mut manager, 1), refused);
+    }
+    assert_eq!(manager.request(app.client, &Request::Lock), Err(Violation));
+    // C'è posto anche quando i programmi sono al massimo.
+    while manager.connect(Access::new("Altro")).is_some() {}
+    let mut guard = guard(&mut manager);
+    open_center(&mut manager, &mut guard);
+    // Con lo schermo sbloccato non si vede.
+    assert_eq!(manager.windows().count(), 0);
+    manager.lock();
+    assert_eq!(manager.focused(), Some(guard.key(1)));
 }

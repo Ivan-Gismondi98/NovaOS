@@ -9,7 +9,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     use nova_app_client::Applications;
     use nova_display_client::Door;
-    use nova_identity_client::{Identity, Reply, Request};
+    use nova_identity_client::{Identity, Reply, Request, Role};
     use nova_rt::ipc::{Channel, Handle};
     use nova_system_sounds_client::{SERVICE, SystemSounds};
 
@@ -24,6 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let options = nova_desktop::Options {
         user: &user.name,
+        can_lock: user.role != Role::Guest,
         portable: false,
         sounds: service(SERVICE).ok().map(SystemSounds),
         changed: &mut |_| {},

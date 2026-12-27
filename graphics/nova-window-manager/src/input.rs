@@ -526,6 +526,16 @@ impl WindowManager {
         }
     }
 
+    /// Dita e pulsanti premuti finora non riguardano ciò che si vede adesso.
+    pub(crate) fn forget_presses(&mut self) {
+        self.pointer.title_click = None;
+        for grab in [&mut self.pointer.grab, &mut self.touch.grab] {
+            if grab.is_some() {
+                *grab = Some(Grab::Nothing);
+            }
+        }
+    }
+
     /// La finestra non si vede più: dita e pulsanti premuti non la riguardano.
     pub(crate) fn leave_window(&mut self, window: WindowKey) {
         if self.touch.grab == Some(Grab::Content(window)) {

@@ -52,6 +52,12 @@ pub trait Application {
     /// L'utente ha usato un componente.
     fn act(&mut self, action: Action);
 
+    /// Componente che deve ricevere la tastiera, con un numero che cambia a ogni richiesta. Vale una volta sola: poi il
+    /// focus segue l'utente.
+    fn wanted_focus(&self) -> Option<(u32, WidgetId)> {
+        None
+    }
+
     /// Titolo della finestra, se cambia con il contenuto.
     fn title(&self) -> Option<&str> {
         None
@@ -108,6 +114,8 @@ pub struct View {
     frame: Option<Frame>,
     /// Focus dell'ultima schermata, per portare in vista quello nuovo.
     focus: Option<WidgetId>,
+    /// Ultima richiesta di [`Application::wanted_focus`] già eseguita.
+    focus_request: u32,
     /// Dove non c'è un componente si vede ciò che sta dietro.
     is_clear: bool,
 }
@@ -128,6 +136,7 @@ impl View {
             picture: None,
             frame: None,
             focus: None,
+            focus_request: 0,
             is_clear: false,
         })
     }
@@ -146,6 +155,12 @@ impl View {
         let frame = Frame::new(&self.theme, [layer].into(), &self.engine);
         let rect = frame.rect(id).unwrap_or_default();
         (rect.width, rect.height)
+    }
+
+    /// Come [`Self::measure`], per il primo livello di un'applicazione.
+    pub fn natural_size(&self, app: &dyn Application) -> (f32, f32) {
+        let layer = app.layers(&self.theme, 0.0, 0.0).into_iter().next();
+        layer.map_or((0.0, 0.0), |layer| self.measure(layer))
     }
 
     /// Larghezza in punti di una riga di testo.
@@ -382,6 +397,12 @@ impl View {
         let layers = app.layers(&self.theme, size.width() as f32, size.height() as f32);
         let frame = Frame::new(&self.theme, layers, &self.engine);
         self.interaction.sync(&frame);
+        if let Some((request, id)) = app.wanted_focus()
+            && request != self.focus_request
+        {
+            self.focus_request = request;
+            self.interaction.set_focus(&frame, id);
+        }
         Some(frame)
     }
 

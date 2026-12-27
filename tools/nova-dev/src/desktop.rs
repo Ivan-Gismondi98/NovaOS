@@ -55,6 +55,8 @@ pub(crate) enum Script {
     Heard,
     /// Desktop virtuali.
     VirtualDesktops,
+    /// Vera schermata di accesso, blocco dello schermo e guasti a schermo bloccato.
+    Login,
 }
 
 impl Script {
@@ -71,6 +73,7 @@ impl Script {
             Self::Sounds => "impostazioni-suoni",
             Self::Heard => "suoni-scrivania",
             Self::VirtualDesktops => "desktop",
+            Self::Login => "accesso",
         }
     }
 }
@@ -134,6 +137,10 @@ pub(crate) fn check_virtual_desktops(
     check(Script::VirtualDesktops, directory, log, end)
 }
 
+pub(crate) fn check_login(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Login, directory, log, end)
+}
+
 fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     // Il controller USB della chiavetta può avere una tastiera.
     let count = if script == Script::Files { 4 } else { 3 };
@@ -189,6 +196,12 @@ fn run(
         // Mentre la scrivania non c'è manca anche la barra.
         ["guarda-senza-barra", name] => see(user, expected, name, None),
         ["tre-dita-su", x, y] => user.swipe(3, (x.parse()?, y.parse()?)),
+        ["guasto", x, y] => {
+            user.point(x.parse()?, y.parse()?)?;
+            user.wait_after("Servizio grafico interrotto", "Servizio grafico pronto")?;
+            user.center_pointer();
+            Ok(())
+        }
         ["cavo", state] => user.set_cable(*state == "collegato"),
         // Finisce ogni suono: gli altri possono uscirne insieme.
         ["pausa"] => {

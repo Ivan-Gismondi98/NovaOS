@@ -38,6 +38,13 @@ impl Sharing {
     pub(crate) fn disconnect(&mut self, client: ClientId) {
         self.captures.retain(|(waiting, _)| *waiting != client);
     }
+
+    /// Chi attende un'immagine non la riceverà. Gli avvisi non servono più: nomi di programmi della sessione.
+    pub(crate) fn take_captures(&mut self) -> Vec<ClientId> {
+        self.readers.clear();
+        let captures = self.captures.drain(..);
+        captures.map(|(client, _)| client).collect()
+    }
 }
 
 impl WindowManager {
@@ -69,6 +76,8 @@ impl WindowManager {
         let is_own = clipboard.is_some_and(|clipboard| clipboard.owner == client);
         let answer = if !can_paste && !is_own {
             EventKind::Denied(Operation::Paste, Denial::Permission)
+        } else if self.is_locked() {
+            EventKind::Denied(Operation::Paste, Denial::Locked)
         } else if !self.is_in_use(client) {
             EventKind::Denied(Operation::Paste, Denial::Focus)
         } else {
@@ -89,6 +98,8 @@ impl WindowManager {
     pub fn request_capture(&mut self, client: ClientId, screen: u32) -> Result<bool, Violation> {
         let denial = if !self.program(client).is_some_and(|it| it.rights.can_capture) {
             Denial::Permission
+        } else if self.is_locked() {
+            Denial::Locked
         } else if screen as usize >= self.screens().len() {
             Denial::Screen
         } else {
@@ -151,6 +162,10 @@ impl WindowManager {
     /// L'utente sta usando una finestra del programma.
     fn is_in_use(&self, client: ClientId) -> bool {
         self.focus.is_some_and(|focus| focus.client == client)
+    }
+
+    pub(crate) fn answer_later(&mut self, client: ClientId, event: EventKind) {
+        self.send(outside(client), event);
     }
 
     fn answer(&mut self, client: ClientId, event: EventKind) -> Result<(), Violation> {

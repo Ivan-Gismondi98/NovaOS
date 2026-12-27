@@ -50,7 +50,19 @@ programma di accesso ── nome e password ──> identita
 
 Il biglietto è un numero casuale di 16 byte, vale una volta sola e per un minuto. Il programma di accesso non può quindi aprire una sessione senza una password corretta, e non riceve il canale dell'utente.
 
-Se `programmi/accesso` non è sul disco si apre una sola sessione come ospite: è la situazione attuale, perché la schermata di accesso arriverà con l'interfaccia grafica.
+Se `programmi/accesso` non è sul disco si apre una sola sessione come ospite.
+
+### Schermata di accesso
+
+`graphics/nova-login` è il programma `/programmi/accesso`. Il programma iniziale lo avvia prima di ogni sessione e quando l'utente blocca lo [schermo](../display/finestre.md#schermo-bloccato), e gli dice che cosa chiedere:
+
+| Situazione | Che cosa mostra |
+|---|---|
+| Il computer non ha utenti | Nome e password, scritta due volte, del primo amministratore |
+| Nessuno è entrato | Nome e password, "Ospite", "Riavvia" e "Spegni" |
+| Lo schermo è bloccato | La sola password di chi l'ha bloccato |
+
+La password compare come punti, anche per un lettore dello schermo. Dopo ogni risposta la schermata termina: chi avvia il sistema riscatta il biglietto, e per lo sblocco controlla che sia dello stesso utente. Se la schermata si interrompe a schermo bloccato ne parte un'altra, dopo un'attesa che cresce fino a 10 secondi, e lo schermo resta bloccato. Le scelte sono nella [decisione 0134](../decisions/0134-accesso-e-blocco.md).
 
 ## Password
 
@@ -84,6 +96,8 @@ Nel [registro delle operazioni](registro-delle-operazioni.md), con l'esito: `acc
 Su Linux: nomi e password non validi, elenco salvato e riletto, file alterati in ogni riga, ultimo amministratore, numeri mai riusati, attese crescenti, messaggi errati, un risultato di riferimento di Argon2id.
 
 In QEMU, scenario `identita`: `userland/nova-identity-test` sostituisce accesso e sessione. Crea due utenti e un gruppo, usa ogni ruolo e tenta ciò che gli è vietato, provoca le attese, presenta un biglietto falso. Alla fine Linux controlla elenco, cartelle personali e registro. Lo scenario `sistema` prova la sessione dell'ospite e i riavvii.
+
+In QEMU, scenario `accesso`: la vera schermata, usata con mouse e tastiera e confrontata punto per punto con le immagini attese. Il primo utente si crea, scrive un testo in un'applicazione e blocca lo schermo. Clic e tasti non raggiungono la sessione; poi si interrompono il servizio grafico e la schermata, e lo schermo resta bloccato. Con la password il testo è ancora lì. Seguono un secondo utente, un ospite e lo spegnimento dalla schermata.
 
 ## Limiti attuali
 

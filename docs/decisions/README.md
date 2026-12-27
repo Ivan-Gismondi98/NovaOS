@@ -278,5 +278,6 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0131](0131-edit-mode.md) | Edit Mode della scrivania | Piano approvato, dettagli da rivedere |
 | [0132](0132-desktop-virtuali.md) | Desktop virtuali | Piano approvato, dettagli da rivedere |
 | [0133](0133-panoramica.md) | Panoramica delle finestre | Piano approvato, dettagli da rivedere |
+| [0134](0134-accesso-e-blocco.md) | Accesso e blocco dello schermo | Piano approvato, dettagli da rivedere |
 | [0140](0140-pagina-dei-suoni.md) | Pagina dei suoni nelle Impostazioni | Piano approvato, dettagli da rivedere |
 | [0141](0141-suoni-della-scrivania.md) | Suoni della scrivania e del Cestino | Piano approvato, dettagli da rivedere |

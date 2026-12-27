@@ -79,9 +79,15 @@ pub struct WindowManager {
     last_number: u64,
     /// Ultimo istante comunicato.
     pub(crate) now: Duration,
-    opened: i32,
+    pub(crate) opened: i32,
     /// Spazio riservato alla scrivania, anche mentre riparte.
     pub(crate) margins: Margins,
+    /// Lo schermo è bloccato, vedere [`Self::lock`].
+    pub(crate) is_locked: bool,
+    /// L'utente può bloccarlo.
+    pub(crate) can_lock: bool,
+    /// Lo ha chiesto e chi avvia il sistema non lo sa ancora.
+    pub(crate) has_asked_lock: bool,
     pub(crate) desktops: Desktops,
     /// Desktop come li conosce la scrivania.
     pub(crate) known_desktops: Desktops,
@@ -108,6 +114,9 @@ impl WindowManager {
             now: Duration::ZERO,
             opened: 0,
             margins: Margins::default(),
+            is_locked: false,
+            can_lock: false,
+            has_asked_lock: false,
             desktops: Desktops::default(),
             known_desktops: Desktops::default(),
             notifications: VecDeque::new(),
@@ -121,7 +130,13 @@ impl WindowManager {
 
     /// `None` se i programmi sono già [`MAX_CLIENTS`].
     pub fn connect(&mut self, program: Program) -> Option<ClientId> {
-        if self.clients.len() >= MAX_CLIENTS {
+        // Per la schermata di accesso c'è sempre posto.
+        let is_guard = |program: &Program| program.rights.is_guard;
+        let others = self
+            .clients
+            .values()
+            .filter(|client| !is_guard(&client.program));
+        if !is_guard(&program) && others.count() >= MAX_CLIENTS {
             return None;
         }
         let client = ClientId(self.number());
@@ -205,6 +220,7 @@ impl WindowManager {
                 let target = self.first_place(size, minimum);
                 let mut window = Window::new(key, self.number(), title, minimum, target);
                 window.needs_place = self.screens.is_empty();
+                window.precedes_desktop = self.margins == Margins::default();
                 window.desktop = self.desktops.current;
                 self.windows.insert(self.highest(), window);
                 self.configure(key);
@@ -215,7 +231,12 @@ impl WindowManager {
                 size,
             } => {
                 let key = key(window);
-                if !self.is_desktop(client) {
+                let is_allowed = if panel.place == Place::Center {
+                    self.is_guard(client)
+                } else {
+                    self.is_desktop(client)
+                };
+                if !is_allowed {
                     self.send(key, EventKind::Refused(Refusal::Forbidden));
                     return self.check_backlog(client);
                 }
@@ -237,10 +258,12 @@ impl WindowManager {
             | Request::ShowDesktop(_)
             | Request::MoveToDesktop(..)
             | Request::ShowPreviews(..)
+            | Request::Lock
                 if !self.is_desktop(client) =>
             {
                 return Err(Violation);
             }
+            Request::Lock => drop(self.ask_lock()),
             Request::Reserve(margins) => self.reserve(margins),
             Request::Activate(number) => self.activate(number),
             Request::TakeKeyboard(window) => self.focus(key(window)),
@@ -309,8 +332,9 @@ impl WindowManager {
         if self.window(key).is_some() {
             return Err(Violation);
         }
-        let is_full = self.windows.len() >= MAX_WINDOWS
-            || self.windows_of(key.client).len() >= MAX_CLIENT_WINDOWS;
+        let is_full = !self.is_guard(key.client)
+            && (self.windows.len() >= MAX_WINDOWS
+                || self.windows_of(key.client).len() >= MAX_CLIENT_WINDOWS);
         if is_full {
             self.send(key, EventKind::Refused(Refusal::Full));
         }
@@ -622,6 +646,7 @@ impl WindowManager {
             return;
         };
         // Se il programma non si è ancora adeguato, resta fermo il punto che l'utente sta vedendo.
+        window.precedes_desktop = false;
         let shown = window.content_bounds();
         let moved = area.map_or((x, y), |area| {
             reachable(area, Bounds { x, y, ..shown }, style)
@@ -665,6 +690,7 @@ impl WindowManager {
             target.height = target.height.min(most);
             target.y = start.bottom() - target.height;
         }
+        window.precedes_desktop = false;
         window.target = target;
         window.holds_right = edges.left;
         window.holds_bottom = edges.top;
@@ -720,7 +746,7 @@ impl WindowManager {
     }
 
     /// Al primo schermo dà un posto alle finestre aperte quando non ce n'erano.
-    fn place_waiting(&mut self) {
+    pub(crate) fn place_waiting(&mut self) {
         if self.screens.is_empty() {
             return;
         }
@@ -786,7 +812,10 @@ impl WindowManager {
     /// se nessuno lo ha o se è la prima finestra del programma: nessuno può così sottrarlo più tardi.
     fn appear(&mut self, key: WindowKey) {
         if let Some((panel, _)) = self.window(key).and_then(|window| window.panel) {
-            if matches!(panel.place, Place::Menu { .. } | Place::Free) {
+            if matches!(
+                panel.place,
+                Place::Menu { .. } | Place::Free | Place::Center
+            ) {
                 self.focus(key);
             }
             return;

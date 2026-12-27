@@ -164,6 +164,10 @@ impl Keyboard {
         windows: &mut WindowManager,
         time: Duration,
     ) -> Option<Operation> {
+        // La schermata di accesso riceve i tasti; le operazioni riguardano ciò che è nascosto.
+        if windows.is_locked() {
+            return None;
+        }
         let focused = windows.active();
         match (operation, focused) {
             (Operation::NextWindow, _) => windows.focus_next(),
@@ -194,6 +198,7 @@ impl Keyboard {
             (Operation::Notifications, _) if windows.call_desktop(Shortcut::Notifications) => {}
             (Operation::QuickControls, _) if windows.call_desktop(Shortcut::Controls) => {}
             (Operation::EditMode, _) if windows.call_desktop(Shortcut::Edit) => {}
+            (Operation::LockScreen, _) if windows.ask_lock() => {}
             (Operation::WindowOverview, _) if windows.call_desktop(Shortcut::Overview) => {}
             _ => return Some(operation),
         }
