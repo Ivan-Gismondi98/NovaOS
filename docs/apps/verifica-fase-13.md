@@ -16,6 +16,7 @@ I requisiti sono quelli della Fase 13 della specifica, del piano approvato il 26
 | Controlli rapidi | In parte: rete in sola lettura, volume e Non disturbare. Luminosità, Bluetooth e batteria richiedono driver | Scenario `controlli` |
 | Desktop virtuali, panoramica, finestre affiancate | Raggiunto | Scenario `desktop` |
 | Impostazioni | In parte: mancano schermi, energia e dispositivi audio | Scenari `impostazioni`, `impostazioni-suoni`, `impostazioni-rete` e `gesti` |
+| Permessi chiesti all'utente | Raggiunto | Scenario `primo-avvio` |
 | Gestore dei file | Sì | Scenario `rustyfiles` |
 | Uso di processore e memoria | Raggiunto | Scenari `monitor` e `servizi` |
 | Lettore dello schermo | In parte: frasi complete, manca la voce | Scenario `lettore` |

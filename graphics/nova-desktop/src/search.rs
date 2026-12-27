@@ -59,6 +59,7 @@ mod tests {
             title: title.into(),
             description: description.into(),
             icon: None,
+            permissions: Vec::new(),
         })
         .into()
     }

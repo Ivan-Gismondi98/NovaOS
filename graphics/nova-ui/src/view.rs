@@ -208,10 +208,11 @@ impl View {
     /// Indica con il contorno un componente, il primo se nessuno ha il focus: l'utente è arrivato qui con la
     /// tastiera.
     pub fn show_focus(&mut self, app: &mut dyn Application) {
+        // Un menu dà il focus al primo componente appena si dispone.
+        self.frame(app);
         match self.interaction.focus() {
             None => drop(self.key(app, Key::Tab)),
             Some(id) => {
-                self.frame(app);
                 if let Some(frame) = &self.frame {
                     self.interaction.set_focus(frame, id);
                 }

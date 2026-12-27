@@ -13,6 +13,7 @@ use nova_display_protocol::{
     Button, Configuration, Desktops, EventKind, Message, Modifiers, News, Notification, OpenWindow,
     Phase, Place, Point, Scale, Shortcut, Size, Title,
 };
+use nova_permissions::{Evaluation, Resource};
 use nova_preferences::{Applications, Preferences};
 use nova_ui::core::{Action, Role, WidgetId};
 use nova_ui::theme::{DockPlacement, MinuteOfDay};
@@ -31,6 +32,7 @@ fn installed(names: &[&str]) -> Vec<Installed> {
         title: (*name).into(),
         description: String::new(),
         icon: None,
+        permissions: Vec::new(),
     };
     names.iter().map(entry).collect()
 }
@@ -947,4 +949,124 @@ fn the_overview_places_the_windows_of_the_visible_desktop() {
     view.handle(&mut desk.state.face(Part::Menu), escape);
     assert_eq!(desk.state.menu(), None);
     assert_eq!(desk.state.take_commands(), [Command::ReturnKeyboard]);
+}
+
+/// Un'applicazione che dichiara la rete, lo schermo e la fotocamera, che il sistema non ha ancora.
+fn asking_desk() -> Desk {
+    let mut desk = Desk::new("", &["Agenda", "Lettere"]);
+    let mut all = installed(&["Agenda", "Lettere"]);
+    all[1].permissions = [Resource::Network, Resource::Camera, Resource::Screen]
+        .map(|resource| (resource, "Serve per la prova.".into()))
+        .into();
+    desk.state.set_installed(all);
+    let launched = desk.click(Part::Dock, None, "Lettere");
+    assert_eq!(launched, [Command::Evaluate("lettere".into())]);
+    // Finché non si sa nulla, un altro clic non chiede di nuovo.
+    assert_eq!(desk.click(Part::Dock, None, "Lettere"), []);
+    desk
+}
+
+fn missing(resources: &[Resource]) -> Evaluation {
+    Evaluation {
+        ask: resources.iter().copied().collect(),
+        session_only: [Resource::Screen].into_iter().collect(),
+        ..Evaluation::default()
+    }
+}
+
+fn choice(resource: Resource, is_allowed: bool, is_permanent: bool) -> Command {
+    Command::Choose {
+        name: "lettere".into(),
+        resource,
+        is_allowed,
+        is_permanent,
+    }
+}
+
+#[test]
+fn an_application_starts_after_every_answer() {
+    let mut desk = asking_desk();
+    let all = [Resource::Network, Resource::Camera, Resource::Screen];
+    desk.state.evaluated("lettere", &missing(&all));
+    assert_eq!(desk.state.menu(), Some(&Menu::Permission));
+    // Una risposta immediata non vale: può essere un doppio clic.
+    assert_eq!(desk.click(Part::Menu, None, "Consenti sempre"), []);
+    desk.state.set_now(std::time::Duration::from_secs(1));
+    assert_eq!(
+        desk.click(Part::Menu, None, "Consenti sempre"),
+        [choice(Resource::Network, true, true)]
+    );
+    // Lo schermo si concede al massimo fino all'uscita, e la fotocamera non si chiede.
+    let mut menu = desk.view(Part::Menu);
+    let names = menu.semantics(&desk.state.face(Part::Menu));
+    assert!(names.iter().all(|node| node.name != "Consenti sempre"));
+    assert_eq!(desk.click(Part::Menu, None, "Consenti fino all'uscita"), []);
+    desk.state.set_now(std::time::Duration::from_secs(2));
+    assert_eq!(
+        desk.click(Part::Menu, None, "Consenti fino all'uscita"),
+        [
+            choice(Resource::Screen, true, false),
+            Command::ReturnKeyboard,
+            Command::Launch("lettere".into())
+        ]
+    );
+    assert_eq!(desk.state.menu(), None);
+}
+
+#[test]
+fn an_unanswered_question_does_not_start_the_application() {
+    let mut desk = asking_desk();
+    desk.state
+        .evaluated("lettere", &missing(&[Resource::Network]));
+    desk.state
+        .face(Part::Menu)
+        .act(Action::Dismiss(nova_desktop::MENU));
+    assert_eq!(desk.state.take_commands(), [Command::ReturnKeyboard]);
+    // La volta dopo la ritrova, e un'altra applicazione prende il suo posto.
+    assert_eq!(
+        desk.click(Part::Dock, None, "Lettere"),
+        [Command::Evaluate("lettere".into())]
+    );
+    desk.state
+        .evaluated("lettere", &missing(&[Resource::Network]));
+    desk.click(Part::Bar, None, "Applicazioni");
+    assert_eq!(desk.state.menu(), Some(&Menu::Launcher));
+    desk.state
+        .evaluated("lettere", &missing(&[Resource::Network]));
+    assert_eq!(desk.state.menu(), Some(&Menu::Launcher));
+}
+
+#[test]
+fn nothing_is_asked_when_everything_is_decided() {
+    let mut desk = asking_desk();
+    desk.state
+        .evaluated("lettere", &missing(&[Resource::Camera]));
+    assert_eq!(
+        desk.state.take_commands(),
+        [Command::Launch("lettere".into())]
+    );
+    let mut desk = asking_desk();
+    desk.state.not_evaluated("lettere", "Non si può.");
+    assert_eq!(desk.state.menu(), Some(&Menu::Notice("Non si può.".into())));
+    assert_eq!(desk.state.take_commands(), []);
+}
+
+#[test]
+fn enter_does_not_grant_anything() {
+    let mut desk = asking_desk();
+    desk.state
+        .evaluated("lettere", &missing(&[Resource::Network]));
+    desk.state.set_now(std::time::Duration::from_secs(1));
+    let mut menu = desk.view(Part::Menu);
+    menu.show_focus(&mut desk.state.face(Part::Menu));
+    let event = EventKind::Key {
+        time: std::time::Duration::ZERO,
+        code: 0x28,
+        is_pressed: true,
+        is_repeated: false,
+        modifiers: Modifiers::default(),
+    };
+    menu.handle(&mut desk.state.face(Part::Menu), event);
+    let commands = desk.state.take_commands();
+    assert_eq!(commands[0], choice(Resource::Network, false, true));
 }

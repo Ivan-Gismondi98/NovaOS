@@ -14,6 +14,7 @@ use nova_display_protocol::{
 };
 use nova_interaction::{Direction, Interaction, Operation};
 use nova_login::Purpose;
+use nova_permissions::Resource;
 use nova_preferences::{Applications, Preferences};
 use nova_theme::MinuteOfDay;
 use nova_ui::core::{Rect, Role};
@@ -182,6 +183,8 @@ pub(crate) struct Session {
     shell: Option<Shell>,
     applications: Vec<Running>,
     last_number: u32,
+    /// Tempo trascorso leggendo le domande sui permessi.
+    time: Duration,
     pointer: (i32, i32),
     output: PathBuf,
     actions: String,
@@ -212,7 +215,7 @@ fn point(x: i32, y: i32) -> Point {
     }
 }
 
-fn state(name: &str, applications: Applications) -> State {
+fn state(name: &str, applications: Applications, permissions: Vec<(Resource, String)>) -> State {
     let mut state = State::new(name);
     state.set_can_lock(name != GUEST);
     state.set_applications(applications);
@@ -222,6 +225,7 @@ fn state(name: &str, applications: Applications) -> State {
         title: format!("{}{}", name[..1].to_uppercase(), &name[1..]),
         description: String::new(),
         icon,
+        permissions: Vec::new(),
     };
     let [first, second] = APPLICATIONS;
     let mut all = vec![
@@ -250,6 +254,12 @@ fn state(name: &str, applications: Applications) -> State {
                 ..installed(name, Some(icon))
             });
         }
+    }
+    // Negli altri scenari il manifesto non dichiara permessi, e nessuno avvia Ricette dove li dichiara. In `launcher`
+    // Ricette è da sola nel dock solo dopo averla usata.
+    let is_new = state.applications().recent().is_empty();
+    if is_new && state.applications().favorites() == [second] {
+        all[2].permissions = permissions;
     }
     state.set_installed(all);
     state
@@ -312,17 +322,19 @@ impl Session {
         computer: Controls,
         output: PathBuf,
     ) -> Self {
+        let services = Services::new(preferences, name);
         Self {
             desk,
-            state: state(name, applications),
+            state: state(name, applications, services.declared(APPLICATIONS[1])),
             shell: None,
             applications: Vec::new(),
             last_number: 0,
+            time: Duration::ZERO,
             pointer: (SCREEN.0 as i32 / 2, SCREEN.1 as i32 / 2),
             output,
             actions: String::new(),
             name,
-            services: Services::new(preferences, name),
+            services,
             measures: Measures::default(),
             computer,
             has_stick: true,
@@ -390,7 +402,8 @@ impl Session {
         self.name = name;
         self.password = password;
         self.services = Services::new(preferences, name);
-        self.state = state(name, applications);
+        let declared = self.services.declared(APPLICATIONS[1]);
+        self.state = state(name, applications, declared);
         self.desk.windows.set_can_lock(password.is_some());
         self.desk.windows.unlock();
         self.open()
@@ -676,6 +689,16 @@ impl Session {
                         .request(client, &Request::MoveToDesktop(number, index))?;
                 }
                 Command::ReturnKeyboard => self.desk.request(client, &Request::ReturnKeyboard)?,
+                Command::Evaluate(name) => {
+                    let evaluation = self.services.evaluate(&name);
+                    self.state.evaluated(&name, &evaluation);
+                }
+                Command::Choose {
+                    name,
+                    resource,
+                    is_allowed,
+                    ..
+                } => self.services.choose(&name, resource, is_allowed)?,
                 Command::Launch(name) => {
                     self.last_number += 1;
                     let number = self.last_number;
@@ -866,6 +889,13 @@ impl Session {
     pub(crate) fn click_in(&mut self, role: Role, label: &str) -> Outcome {
         let (x, y) = self.find_in(role, label)?;
         self.click_at(x, y)
+    }
+
+    /// Legge una domanda sui permessi: una risposta troppo rapida non vale.
+    pub(crate) fn read_question(&mut self) {
+        self.line("pausa");
+        self.time += Duration::from_secs(1);
+        self.state.set_now(self.time);
     }
 
     /// Ascolta il suono di un evento, senza coprirlo con altri.
@@ -1353,7 +1383,8 @@ impl Session {
     }
 
     pub(crate) fn restart_shell(&mut self) -> Outcome {
-        let mut fresh = state(self.name, self.state.applications().clone());
+        let declared = self.services.declared(APPLICATIONS[1]);
+        let mut fresh = state(self.name, self.state.applications().clone(), declared);
         let names = self.state.applications().recent().iter().rev();
         for (running, name) in self.applications.iter().zip(names) {
             fresh.started(running.number, name);

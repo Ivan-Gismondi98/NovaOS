@@ -78,6 +78,10 @@ Quelle permanenti sono in `permessi/scelte.txt`, 512 al massimo per utente. Un f
 
 Il servizio conserva anche le regole del [firewall](../network/servizio-di-rete.md#firewall), in `permessi/firewall.txt`. Se quel file è alterato restano i permessi, e ogni rete torna pubblica.
 
+## Domanda all'utente
+
+La [scrivania](../apps/scrivania.md#permessi-al-primo-avvio) chiede ciò che manca prima di avviare un'applicazione. Il gestore delle applicazioni valuta e registra le risposte: l'applicazione non è ancora partita, quindi non può vedere né influenzare la domanda. Un'applicazione avviata in un altro modo parte senza i permessi non ancora scelti.
+
 ## Prove
 
 Su Linux: ogni risorsa ha una sola risposta, un profilo più isolato non è mai più permissivo, utenti e applicazioni separati, limiti, file e messaggi alterati, manifesti errati.
@@ -86,12 +90,13 @@ In QEMU:
 
 - scenario `permessi`: un'applicazione viene avviata sette volte, senza documenti, in sola lettura e con il diritto di modificarli, e ogni volta tenta anche ciò che non le spetta. Una volta può usare soltanto Internet, una anche la rete locale, e una accettare connessioni. Riproduce sempre un suono, ma una volta sola può usare il microfono. La seconda sessione ritrova solo le scelte permanenti. Linux controlla documenti, scelte e registro;
 - scenario `riservatezza`: un'applicazione legge [appunti e schermo](../display/finestre.md#appunti-e-immagini-dello-schermo) solo dopo la scelta dell'utente, anche se il servizio grafico si interrompe e riparte;
+- scenario `primo-avvio`: due utenti rispondono alle domande della scrivania. Sul disco restano solo le scelte permanenti di ognuno;
 - scenario `sistema`: un file delle scelte alterato viene messo da parte.
 
 ## Limiti attuali
 
 - **Oggi si applicano solo i permessi su documenti, rete, microfono, schermo e appunti.** Le altre risorse non esistono ancora: ognuna rispetterà la risposta quando arriverà.
-- La finestra per chiedere all'utente arriverà con l'interfaccia grafica.
+- La scrivania chiede solo prima dell'avvio. Un'applicazione già aperta non può far comparire una domanda.
 - La sessione è fidata: i programmi che avvia senza `nova-launcher` ricevono le sue cartelle.
 - Un permesso ritirato non si toglie a un'applicazione già avviata, tranne il microfono se la sessione lo chiede al servizio audio.
 - I documenti sono una sola cartella: manca la scelta del singolo file.

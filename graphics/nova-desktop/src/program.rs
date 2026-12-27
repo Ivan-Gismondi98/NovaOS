@@ -80,9 +80,12 @@ impl Memory {
 }
 
 /// Che cosa si è chiesto al gestore: le risposte arrivano nello stesso ordine.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum Asked {
     Launch,
+    /// Permessi dell'applicazione con questo nome.
+    Evaluation(String),
+    Choice,
     Controls,
     Volume,
 }
@@ -185,6 +188,7 @@ impl Desktop<'_> {
             self.draw()?;
             (self.changed)(&self.state);
             self.wait()?;
+            self.state.set_now(self.started.elapsed());
             self.receive()?;
             self.collect()?;
             self.tick()?;
@@ -352,6 +356,21 @@ impl Desktop<'_> {
                         self.refresh();
                         self.state.refused(reason(refusal));
                     }
+                    (Some(Asked::Evaluation(name)), Reply::Evaluation(evaluation)) => {
+                        self.state.evaluated(&name, &evaluation);
+                    }
+                    (Some(Asked::Evaluation(name)), Reply::Refused(refusal)) => {
+                        self.refresh();
+                        self.state.not_evaluated(&name, reason(refusal));
+                    }
+                    (Some(Asked::Choice), Reply::Done) => {}
+                    // L'applicazione si avvia comunque, senza ciò che non risulta concesso.
+                    (Some(Asked::Choice), Reply::Refused(refusal)) => {
+                        println!("Scelta sui permessi non registrata: {refusal:?}");
+                        self.state.notice(
+                            "La tua risposta non è stata registrata: l'applicazione non riceve quel permesso.",
+                        );
+                    }
                     (Some(Asked::Controls), Reply::Controls(controls)) => {
                         self.state.controls_read(Some(controls));
                     }
@@ -445,6 +464,23 @@ impl Desktop<'_> {
             // Controllare la firma richiede tempo: la risposta arriva dopo.
             Command::Launch(name) => {
                 self.ask(&Question::Launch(&name), Asked::Launch)?;
+            }
+            Command::Evaluate(name) => {
+                self.ask(&Question::Evaluate(&name), Asked::Evaluation(name.clone()))?;
+            }
+            Command::Choose {
+                name,
+                resource,
+                is_allowed,
+                is_permanent,
+            } => {
+                let question = Question::Choose {
+                    name: &name,
+                    resource,
+                    is_allowed,
+                    is_permanent,
+                };
+                self.ask(&question, Asked::Choice)?;
             }
             Command::ReadControls => self.ask(&Question::GetControls, Asked::Controls)?,
             Command::SetVolume(volume) => {

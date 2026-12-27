@@ -13,6 +13,7 @@ mod launcher;
 mod layers;
 mod notifications;
 mod overview;
+mod permissions;
 #[cfg(target_os = "nova")]
 mod program;
 mod search;

@@ -11,7 +11,7 @@ use crate::controls::{self, CONTROLS};
 use crate::edit::{self, EDIT};
 use crate::notifications::NOTIFICATIONS;
 use crate::overview::OPEN_OVERVIEW;
-use crate::{End, Installed, Menu, State, launcher, notifications};
+use crate::{End, Installed, Menu, State, launcher, notifications, permissions};
 
 pub const BAR: WidgetId = WidgetId::new("barra");
 pub const DOCK: WidgetId = WidgetId::new("dock");
@@ -107,6 +107,7 @@ impl State {
                     Menu::Notifications => notifications::list(self, &theme),
                     Menu::Controls => controls::layer(self, &theme),
                     Menu::Editing => edit::layer(self, &theme)?,
+                    Menu::Permission => permissions::layer(self, &theme)?,
                     _ => menu(self, &theme)?,
                 };
                 let size = bar.measure(layer);
@@ -116,7 +117,11 @@ impl State {
                     Menu::User => Some(USER),
                     Menu::Notifications => Some(NOTIFICATIONS),
                     Menu::Controls => Some(CONTROLS),
-                    Menu::Editing | Menu::Overview | Menu::Leaving | Menu::Notice(_) => None,
+                    Menu::Editing
+                    | Menu::Overview
+                    | Menu::Leaving
+                    | Menu::Permission
+                    | Menu::Notice(_) => None,
                 };
                 let bar_width = self.width;
                 let face = self.face(Part::Bar);
@@ -376,7 +381,12 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
     };
     let (name, items) = match state.menu()? {
         // Hanno una forma propria.
-        Menu::Launcher | Menu::Notifications | Menu::Controls | Menu::Editing | Menu::Overview => {
+        Menu::Launcher
+        | Menu::Notifications
+        | Menu::Controls
+        | Menu::Editing
+        | Menu::Overview
+        | Menu::Permission => {
             return None;
         }
         Menu::Windows => {

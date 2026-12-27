@@ -5,8 +5,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use nova_net_protocol::Status;
-use nova_permissions::Resource;
 use nova_permissions::firewall::{Firewall, Place, Router, Rule};
+use nova_permissions::{Evaluation, Resource};
 use nova_preferences::{Gestures, Preferences};
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Catalog, Preferences as SoundPreferences};
@@ -96,6 +96,35 @@ impl Services {
                 firewall: Some(Firewall::default()),
             },
         })))
+    }
+
+    /// Permessi dichiarati da un'applicazione, con il motivo.
+    pub(crate) fn declared(&self, name: &str) -> Vec<(Resource, String)> {
+        let world = self.0.borrow();
+        let entries = world.applications.iter();
+        entries
+            .filter(|entry| entry.name == name)
+            .flat_map(|entry| &entry.permissions)
+            .map(|permission| (permission.resource, permission.reason.clone()))
+            .collect()
+    }
+
+    /// Permessi ancora da chiedere. Come `services/nova-permissions` per un'applicazione installata.
+    pub(crate) fn evaluate(&self, name: &str) -> Evaluation {
+        let world = self.0.borrow();
+        let mut evaluation = Evaluation::default();
+        let entries = world.applications.iter();
+        for permission in entries
+            .filter(|entry| entry.name == name)
+            .flat_map(|entry| &entry.permissions)
+        {
+            match permission.grant {
+                Grant::Allowed => evaluation.allowed.insert(permission.resource),
+                Grant::Denied => evaluation.denied.insert(permission.resource),
+                _ => evaluation.ask.insert(permission.resource),
+            }
+        }
+        evaluation
     }
 
     /// Le protezioni scelte da mario valgono anche per chi entra dopo.
