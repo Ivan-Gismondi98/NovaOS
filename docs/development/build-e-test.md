@@ -237,6 +237,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `impostazioni-suoni` | [Pagina Suoni](../apps/impostazioni.md#suoni) con mouse, tastiera e tocco, e i suoni ascoltati |
 | `suoni-scrivania` | [Suoni](../audio/suoni-di-sistema.md#eventi-della-scrivania) di finestre, menu, volume, notifiche e Cestino, confrontati con i file |
 | `rustyfiles` | [RustyFiles](../apps/rustyfiles.md) con documenti veri e una chiavetta: schede, copia, ricerca, archivi ZIP, annullamento e Cestino |
+| `terminale` | [RustyTerminal](../apps/rustyterminal.md): `bash` di Ubuntu, copia e incolla, Ctrl+C, chiusura |
 | `monitor` | [RustyMonitor](../apps/rustymonitor.md): processore e memoria di ogni applicazione, e una che viene fermata |
 | `scorciatoie` | [Scorciatoie](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) cambiate e tolte da ogni utente nelle Impostazioni |
 | `fuso-orario` | Orologio e aspetto automatico secondo il [luogo](../apps/impostazioni.md#data-e-ora) scelto da ogni utente |

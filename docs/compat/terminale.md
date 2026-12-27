@@ -2,7 +2,7 @@
 
 Un terminale sta tra i tasti dell'utente e i programmi da riga di comando: mostra ciò che si scrive, permette di correggere la riga, trasforma Ctrl+C in un segnale. Le scelte sono nella decisione [0161](../decisions/0161-terminale.md).
 
-**Stato:** funzionano `bash`, `less` e `nano` di Ubuntu, in una prova che preme i tasti e legge i byte mostrati. Manca la finestra.
+**Stato:** funzionano `bash`, `less` e `nano` di Ubuntu, in una prova che preme i tasti e legge i byte mostrati. La finestra è [RustyTerminal](../apps/rustyterminal.md).
 
 ## Parti
 

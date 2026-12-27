@@ -23,12 +23,14 @@ use nova_window_manager::{ClientId, Fill, MemoryId, WindowKey};
 use rusty_files::Files;
 use rusty_monitor::Monitor;
 use rusty_settings::{Services as _, Settings};
+use rusty_terminal::Terminal;
 
 use crate::comune::{self, Desk, Outcome};
 use crate::files::{self, Sticks};
 use crate::login::{Exit, Guard};
 use crate::monitor::{self, Measures};
 use crate::services::Services;
+use crate::terminal::Shell as Tools;
 
 const SCREEN: (u32, u32) = (1280, 800);
 /// Ora in cui la macchina virtuale si accende, e minuti che la prova può durare.
@@ -47,6 +49,8 @@ pub(crate) const FILES: &str = "rustyfiles";
 const FILES_DESCRIPTION: &str = "Documenti, dischi esterni e Cestino";
 pub(crate) const MONITOR: &str = "rustymonitor";
 const MONITOR_DESCRIPTION: &str = "Processore e memoria usati da ogni applicazione";
+/// Programmi per Linux, con la loro shell.
+pub(crate) const TOOLS: &str = "strumenti";
 /// Tempi inventati: servono solo a occupare lo spazio di quelli veri, che la prova non confronta.
 const COST: TransparencyCost = TransparencyCost {
     without: Duration::from_micros(40_000),
@@ -240,6 +244,9 @@ fn state(name: &str, applications: Applications, permissions: Vec<(Resource, Str
         },
         installed(second, None),
     ];
+    if state.applications().favorites() == [TOOLS] {
+        all.push(installed(TOOLS, None));
+    }
     // Solo negli scenari che le provano.
     for (name, title, description, icon) in [
         (FILES, rusty_files::TITLE, FILES_DESCRIPTION, "files"),
@@ -595,6 +602,10 @@ impl Session {
                     running.picture.view.paste(&mut *running.app, &text);
                 }
             }
+            if running.name == TOOLS {
+                // Ciò che il programma ha appena scritto.
+                running.app.work();
+            }
             while let Some(pause) = running.app.pause()
                 && pause < Duration::from_secs(1)
             {
@@ -604,6 +615,9 @@ impl Session {
             running
                 .picture
                 .draw(&mut self.desk, running.client, configuration, &*running.app)?;
+            if running.app.is_finished() && !closed.contains(&index) {
+                closed.push(index);
+            }
             while let Some(message) = running.app.take_notification() {
                 self.desk
                     .request(running.client, &Request::Notify(message))?;
@@ -722,6 +736,7 @@ impl Session {
                             let minimum = rusty_monitor::MINIMUM;
                             (rusty_monitor::TITLE, rusty_monitor::SIZE, minimum)
                         }
+                        TOOLS => ("Strumenti", rusty_terminal::SIZE, rusty_terminal::MINIMUM),
                         _ => ("Appunti", SIZE, SIZE),
                     };
                     let shown = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
@@ -753,13 +768,18 @@ impl Session {
                             ))
                         }
                         MONITOR => Box::new(Monitor::new(Box::new(self.measures.clone()))),
+                        TOOLS => Box::new(Terminal::new("Strumenti", Box::new(Tools::default()))),
                         _ => Box::new(Notes::default()),
                     };
                     self.desk.request(client, &request)?;
+                    let mut view = View::new(true)?;
+                    if let Some(font) = app.grid_font() {
+                        view.set_grid_font(font);
+                    }
                     self.applications.push(Running {
                         number,
                         client,
-                        picture: Picture::new(comune::WINDOW, View::new(true)?),
+                        picture: Picture::new(comune::WINDOW, view),
                         app,
                         name: name.clone(),
                         title: if name == MONITOR { title.into() } else { shown },
@@ -914,6 +934,16 @@ impl Session {
         self.click_in(Role::Button, &format!("Ascolta: {event}"))?;
         self.line("pausa");
         Ok(())
+    }
+
+    /// Seleziona una riga del terminale in uso, contata da zero, fino alla colonna indicata.
+    pub(crate) fn select_line(&mut self, row: i32, columns: i32) -> Outcome {
+        let area = self.bounds_in(Role::Terminal, "Strumenti")?;
+        let (x, y) = (area.x as i32 + 4, area.y as i32 + 18 * row + 9);
+        self.point_at(x, y)?;
+        self.hold_button(true)?;
+        self.point_at(x + 8 * (columns - 1), y)?;
+        self.hold_button(false)
     }
 
     /// Porta il puntatore su un componente dell'applicazione in uso.
@@ -1125,6 +1155,16 @@ impl Session {
             ..Modifiers::default()
         };
         self.key_with("ctrl", modifiers, key)
+    }
+
+    /// Come [`Self::key`], tenendo premuti Ctrl e Maiusc.
+    pub(crate) fn control_shift(&mut self, key: (u16, &str)) -> Outcome {
+        let modifiers = Modifiers {
+            control: true,
+            shift: true,
+            ..Modifiers::default()
+        };
+        self.key_with("ctrl shift", modifiers, key)
     }
 
     /// Come [`Self::key`], tenendo premuto Maiusc.

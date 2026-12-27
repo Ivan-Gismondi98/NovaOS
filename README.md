@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 27% fatto, 73% da fare.**
 
-Su 201 voci, 7 sono complete, 120 funzionano solo in QEMU e 74 sono da fare.
+Su 202 voci, 7 sono complete, 121 funzionano solo in QEMU e 74 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 201 voci, 7 sono complete, 120 funzionano solo in QEMU e 74 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 22% | 0 | 5 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `███░░░░░░░` 38% | 0 | 34 | 10 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `███░░░░░░░` 38% | 0 | 35 | 10 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -303,6 +303,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 - RustyMonitor mostra quanto lavorano processore e memoria, in tutto e per ogni applicazione, e ne ferma una che non risponde dopo una conferma. Non riceve privilegi: conosce solo le applicazioni della sessione in corso.
 
+![RustyTerminal in NOVA OS: bash di Ubuntu con testo colorato e una cornice in NOVA Pure, e un programma finito con un errore in NOVA Deep Blue](docs/design/prototipo/nova-os-terminale.jpg)
+
+*Schermate reali in QEMU, affiancate: la shell di Ubuntu in RustyTerminal.*
+
+- RustyTerminal apre le applicazioni per Linux da riga di comando, con colori, cronologia, copia e incolla. Ogni finestra ha solo i permessi della propria applicazione. Una shell di NOVA OS non c'è ancora.
+
 ![NOVA OS chiede i permessi prima di avviare un'applicazione: la rete in NOVA Pure, il microfono in NOVA Deep Blue con testo ingrandito](docs/design/prototipo/nova-os-permessi.jpg)
 
 *Schermate reali in QEMU, affiancate. L'applicazione è di prova.*
@@ -345,7 +351,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 **Limiti:** le Impostazioni non comprendono ancora dispositivi audio, schermi ed energia. La scrivania si usa in QEMU e non è ancora provata su un computer vero. Le icone delle applicazioni installate sono generiche. RustyFiles non modifica i dischi NTFS e non apre ancora i file con altre applicazioni. Luminosità, Bluetooth e batteria non sono ancora disponibili. Con il tocco non si seleziona il testo di un campo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
 
-**Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [impostazioni](docs/apps/impostazioni.md) · [RustyFiles](docs/apps/rustyfiles.md) · [RustyMonitor](docs/apps/rustymonitor.md) · [Edit Mode](docs/design/NOVA_EDIT_MODE.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
+**Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [impostazioni](docs/apps/impostazioni.md) · [RustyFiles](docs/apps/rustyfiles.md) · [RustyMonitor](docs/apps/rustymonitor.md) · [RustyTerminal](docs/apps/rustyterminal.md) · [Edit Mode](docs/design/NOVA_EDIT_MODE.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
 <!-- fine area: desktop -->
 
 <!-- area: applicazioni -->

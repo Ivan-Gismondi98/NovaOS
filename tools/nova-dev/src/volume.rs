@@ -856,6 +856,10 @@ pub(crate) fn create_desktop(
             let favorites = "preferita = rustymonitor\npreferita = appunti\n";
             (&[(1001, DEEP_BLUE)][..], favorites)
         }
+        Script::Terminal => {
+            install_tools(directory, programs)?;
+            (&[(1001, DEEP_BLUE)][..], "preferita = strumenti\n")
+        }
         Script::Zone => (&[(1001, "aspetto = automatico\n")][..], ""),
         Script::Permissions => (&[(1001, DEEP_BLUE)][..], "preferita = ricette\n"),
         Script::Notifications
@@ -973,6 +977,22 @@ fn install_system(
         find(programs, name)?,
         folder.join(nova_app_manifest::PROGRAM),
     )?;
+    Ok(())
+}
+
+/// Installa un'applicazione per Linux che si usa da un terminale, e ciò che serve per eseguirla.
+fn install_tools(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let content = content_path(directory);
+    let folder = content.join("programmi/applicazioni/strumenti");
+    linux::copy_shell(&folder.join(nova_app_manifest::ROOT))?;
+    fs::write(folder.join(nova_app_manifest::PROGRAM), linux::SHELL)?;
+    let manifest = "identificativo = strumenti\nnome = Strumenti\nversione = 1.0.0\neditore = Prova\n\
+                    ambiente = linux\nterminale = sì\n";
+    fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+    package::seal(&folder, &SecretKey::new(&[1; 32]))?;
+    add_translator(directory, &linux::translator()?)?;
+    let terminal = content.join("programmi/compatibilita/terminale");
+    fs::copy(find(programs, "terminale")?, terminal)?;
     Ok(())
 }
 

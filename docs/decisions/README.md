@@ -298,6 +298,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0156](0156-domanda-sui-permessi.md) | Domanda sui permessi al primo avvio | Piano approvato, dettagli da rivedere |
 | [0157](0157-scorciatoie-scelte-dall-utente.md) | Scorciatoie scelte dall'utente | Piano approvato, dettagli da rivedere |
 | [0158](0158-fuso-orario.md) | Fuso orario di ogni utente | Presa durante la delega della notte, da rivedere |
+| [0159](0159-rustyterminal.md) | RustyTerminal, finestra dei programmi da riga di comando | Presa durante la delega della notte, da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |
 | [0162](0162-interruzione-dei-programmi.md) | Interruzione di un programma tradotto che calcola | Approvata per delega, da rivedere |
