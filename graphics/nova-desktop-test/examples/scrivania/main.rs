@@ -1652,6 +1652,44 @@ const HEARD: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_hears, End::ShutDown),
 ];
 
+/// Senza i suoni di avvio e spegnimento non c'è nulla da attendere.
+fn mario_quiet(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Riavvia")?;
+    session.line("attendi Riavvio del computer");
+    session.line("puntatore-al-centro");
+    Ok(())
+}
+
+/// I suoni sono accesi, ma il computer è in silenzio.
+fn anna_quiet(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Bar, "Controlli rapidi")?;
+    session.look("controlli")?;
+    session.click(Part::Menu, "Silenzioso")?;
+    session.look("silenzioso")?;
+    session.key(ESCAPE)?;
+    session.look("chiusi")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+const QUIET: [Turn; 3] = [
+    ("mario", "", mario_quiet, End::Restart),
+    ("mario", "", mario_leaves, End::LogOut),
+    ("anna", DEEP_BLUE, anna_quiet, End::ShutDown),
+];
+
+fn mario_leaves(session: &mut Session) -> Outcome {
+    session.look("dopo-il-riavvio")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("uscita")?;
+    session.click(Part::Menu, "Esci")
+}
+
 fn main() -> Outcome {
     let mut arguments = std::env::args().skip(1);
     let output = PathBuf::from(arguments.next().ok_or("manca la cartella")?);
@@ -1697,6 +1735,7 @@ fn main() -> Outcome {
         Some("disposizione") => (LAYOUTS.to_vec(), &APPLICATIONS),
         Some("gesti") => (GESTURE_CHOICES.to_vec(), &APPLICATIONS),
         Some("notifiche") => (NOTIFICATIONS.to_vec(), &APPLICATIONS),
+        Some("suoni-spenti") => (QUIET.to_vec(), &[]),
         Some("suoni-scrivania") => (HEARD.to_vec(), &[FILES, "appunti"]),
         _ => return Err("scenario sconosciuto".into()),
     };

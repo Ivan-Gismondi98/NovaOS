@@ -350,6 +350,16 @@ impl PartialEq for Near {
     }
 }
 
+/// Dalla scheda audio non deve uscire nulla.
+pub(crate) fn check_silence(directory: &Path) -> Result<(), Error> {
+    let played = fs::read(played(directory))?;
+    let samples = played.get(HEADER..).unwrap_or_default();
+    if samples.iter().any(|byte| *byte != 0) {
+        return Err("un suono non richiesto".into());
+    }
+    Ok(())
+}
+
 /// Campioni di un suono di sistema.
 fn read_asset(path: &str) -> Result<Vec<Frame>, Error> {
     let assets = Path::new(env!("CARGO_MANIFEST_DIR"))

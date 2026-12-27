@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use nova_audio_client::{Access, Audio, Error as AudioError, Playback, Refusal};
+use nova_audio_client::{Access, Audio, Error as AudioError, Playback, Refusal, WHOLE};
 use nova_program::files;
 use nova_rt::ipc::Handle;
 use nova_service::Manager;
@@ -132,21 +132,13 @@ impl Player {
         // Se il servizio audio è ripartito serve un canale nuovo.
         let mut problem = Problem::NoAudio;
         for _ in 0..2 {
-            if self.output.is_none() {
-                let channel = manager.connect(nova_audio_client::SERVICE);
-                let Some(channel) = channel.ok().flatten() else {
-                    return Err(Problem::NoAudio);
-                };
-                match Output::open(Audio(channel), self.volume) {
-                    Ok(output) => self.output = Some(output),
-                    Err(error) => {
-                        problem = Problem::Audio(error);
-                        continue;
-                    }
+            let output = match self.connect(manager) {
+                Ok(output) => output,
+                Err(Problem::NoAudio) => return Err(Problem::NoAudio),
+                Err(error) => {
+                    problem = error;
+                    continue;
                 }
-            }
-            let Some(output) = &self.output else {
-                break;
             };
             match output.audio.play() {
                 Ok(playback) => return Ok(playback),
@@ -158,6 +150,32 @@ impl Player {
             }
         }
         Err(problem)
+    }
+
+    fn connect(&mut self, manager: &mut Manager) -> Result<&Output, Problem> {
+        let output = match self.output.take() {
+            Some(output) => output,
+            None => {
+                let channel = manager.connect(nova_audio_client::SERVICE);
+                let channel = channel.ok().flatten().ok_or(Problem::NoAudio)?;
+                Output::open(Audio(channel), self.volume).map_err(Problem::Audio)?
+            }
+        };
+        Ok(self.output.insert(output))
+    }
+
+    /// Vero se il volume di tutto il computer non lascia sentire nulla. Nel dubbio il suono parte.
+    pub(crate) fn is_mute(&mut self, manager: &mut Manager) -> bool {
+        let Ok(output) = self.connect(manager) else {
+            return false;
+        };
+        match output.control.status(WHOLE) {
+            Ok(status) => status.volume.is_muted || status.volume.level() == 0,
+            Err(_) => {
+                self.output = None;
+                false
+            }
+        }
     }
 
     pub(crate) fn is_playing(&self) -> bool {
