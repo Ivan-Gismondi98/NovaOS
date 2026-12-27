@@ -343,6 +343,10 @@ impl Terminal {
     }
 
     fn end_line(&mut self, byte: u8, end: End) {
+        // Il programma non legge: anche le righe vuote occupano posto.
+        if self.typed.len() >= MAX_INPUT {
+            return;
+        }
         self.typed.push_back(Typed { byte, end });
         self.complete = self.typed.len();
     }
