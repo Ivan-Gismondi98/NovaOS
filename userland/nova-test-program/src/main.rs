@@ -19,6 +19,7 @@ mod network;
 mod pipes;
 mod placed;
 mod programs;
+mod random_calls;
 mod screen;
 mod services;
 mod serving;
@@ -167,6 +168,7 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::EndWithThreads => threads::end(argument),
         Behavior::SpinThreads => threads::spin(argument),
         Behavior::Multiply => succeed(|| services::multiply(handle, argument)),
+        Behavior::RandomCalls => succeed(|| random_calls::run(handle, argument)),
         Behavior::HoldRegisters => hold_registers(argument),
         Behavior::MeasureCalls => succeed(measure_calls),
         Behavior::MeasureMessages => succeed(|| ipc::measure(handle)),

@@ -130,6 +130,7 @@ members = [
     "storage/nova-volumes",
     "tools/nova-dev",
     "tools/nova-exfat-image",
+    "tools/nova-fuzz",
     "userland/nova-backup-test",
     "userland/nova-identity-test",
     "userland/nova-launcher",
@@ -264,3 +265,10 @@ opt-level = "s"
 argon2 = { path = "third_party/argon2" }
 rsext4 = { path = "third_party/rsext4" }
 smoltcp = { path = "third_party/smoltcp" }
+
+# Prove con dati alterati: molto veloci, ma con tutti i controlli.
+[profile.fuzz]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true
+debug = "line-tables-only"

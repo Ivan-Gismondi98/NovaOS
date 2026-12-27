@@ -161,6 +161,8 @@ behaviors! {
     SpinThreads,
     /// Avvia thread e programmi finché il kernel lo consente: l'argomento è il limite atteso.
     Multiply,
+    /// Chiama il kernel con numeri e argomenti scelti a caso. L'argomento comprende il seme.
+    RandomCalls,
     /// Chiama il kernel senza pausa, con l'argomento in quasi tutti i registri.
     HoldRegisters,
     /// Misura il tempo di una chiamata.

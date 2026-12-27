@@ -10,6 +10,7 @@ mod components;
 mod desktop;
 mod disk;
 mod external;
+mod fuzz;
 mod image;
 mod input;
 mod installation;
@@ -64,6 +65,7 @@ fn main() -> ExitCode {
         Command::Run(options) => run(&options),
         Command::Scenarios(options) => scenario::run_all(&options),
         Command::Vm(options) => vm::run(&options),
+        Command::Fuzz(options) => fuzz::run(&options),
         Command::Key(path) => package::create_key(&path),
         Command::ChangeKey(options) => package::change_key(&options),
         Command::Package(options) => package::create(&options),

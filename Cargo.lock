@@ -699,6 +699,60 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-fuzz"
+version = "0.0.0"
+dependencies = [
+ "nova-accounts",
+ "nova-acpi",
+ "nova-ahci",
+ "nova-app-manifest",
+ "nova-app-protocol",
+ "nova-audio-protocol",
+ "nova-audit-log",
+ "nova-backup",
+ "nova-block",
+ "nova-boot-protocol",
+ "nova-boot-slots",
+ "nova-display-protocol",
+ "nova-driver-manifest",
+ "nova-elf",
+ "nova-ethernet",
+ "nova-exfat-image",
+ "nova-fat",
+ "nova-file-protocol",
+ "nova-filesystem",
+ "nova-hid",
+ "nova-identity-protocol",
+ "nova-input",
+ "nova-install-plan",
+ "nova-linux-abi",
+ "nova-net-protocol",
+ "nova-net-simulator",
+ "nova-net-stack",
+ "nova-package",
+ "nova-package-protocol",
+ "nova-partition",
+ "nova-passwords",
+ "nova-pci",
+ "nova-permissions",
+ "nova-preferences",
+ "nova-repository",
+ "nova-repository-client",
+ "nova-screen",
+ "nova-secrets",
+ "nova-secrets-protocol",
+ "nova-sound",
+ "nova-supervision",
+ "nova-system-image",
+ "nova-system-sounds",
+ "nova-update-protocol",
+ "nova-usb",
+ "nova-usb-storage",
+ "nova-vfs",
+ "nova-volumes",
+]
+
+[[package]]
 name = "nova-gpu-manager"
 version = "0.0.0"
 dependencies = [
@@ -1470,6 +1524,7 @@ dependencies = [
 name = "nova-test-program"
 version = "0.0.0"
 dependencies = [
+ "nova-abi",
  "nova-audio-client",
  "nova-audio-protocol",
  "nova-audio-service",

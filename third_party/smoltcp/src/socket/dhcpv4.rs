@@ -339,6 +339,11 @@ impl<'a> Socket<'a> {
         if dhcp_repr.transaction_id != self.transaction_id {
             return;
         }
+        // The lease is renewed at this address: sending to an unspecified one would panic.
+        if !src_ip.x_is_unicast() {
+            net_debug!("DHCP ignoring pkt from non-unicast address {}", src_ip);
+            return;
+        }
         let server_identifier = match dhcp_repr.server_identifier {
             Some(server_identifier) => server_identifier,
             None => {

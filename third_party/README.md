@@ -4,10 +4,10 @@ Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare.
 
 | Componente | Versione | Origine | Modifiche |
 |---|---|---|---|
-| `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch), [`rsext4-0002`](patches/rsext4-0002-riuso-dei-blocchi.patch), [`rsext4-0003`](patches/rsext4-0003-ordine-del-ripristino.patch), [`rsext4-0004`](patches/rsext4-0004-chiusura.patch) e [`rsext4-0005`](patches/rsext4-0005-immagini-superate.patch); tolti esempi e test, che non servono alla compilazione |
+| `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch), [`rsext4-0002`](patches/rsext4-0002-riuso-dei-blocchi.patch), [`rsext4-0003`](patches/rsext4-0003-ordine-del-ripristino.patch), [`rsext4-0004`](patches/rsext4-0004-chiusura.patch), [`rsext4-0005`](patches/rsext4-0005-immagini-superate.patch) e [`rsext4-0006`](patches/rsext4-0006-estensioni-alterate.patch); tolti esempi e test, che non servono alla compilazione |
 | `hexyl` | 0.17.0 | [crates.io](https://crates.io/crates/hexyl/0.17.0), MIT OR Apache-2.0 | [`hexyl-0001`](patches/hexyl-0001-nova-os.patch); tolti esempi, prove e materiale della documentazione; librerie aggiornate |
 | `argon2` | 0.6.0 | [crates.io](https://crates.io/crates/argon2/0.6.0), MIT OR Apache-2.0 | [`argon2-0001`](patches/argon2-0001-senza-sse2.patch); tolti i test, che richiedono altre librerie |
-| `smoltcp` | 0.14.0 | [crates.io](https://crates.io/crates/smoltcp/0.14.0), 0BSD | [`smoltcp-0001`](patches/smoltcp-0001-numeri-imprevedibili.patch), [`smoltcp-0002`](patches/smoltcp-0002-messaggi-in-attesa.patch), [`smoltcp-0003`](patches/smoltcp-0003-indirizzi-ipv6.patch), [`smoltcp-0004`](patches/smoltcp-0004-questo-computer.patch), [`smoltcp-0005`](patches/smoltcp-0005-cavo-ricollegato.patch) e [`smoltcp-0006`](patches/smoltcp-0006-traduttori-ipv6.patch); tolti esempi, prove separate e misure |
+| `smoltcp` | 0.14.0 | [crates.io](https://crates.io/crates/smoltcp/0.14.0), 0BSD | [`smoltcp-0001`](patches/smoltcp-0001-numeri-imprevedibili.patch), [`smoltcp-0002`](patches/smoltcp-0002-messaggi-in-attesa.patch), [`smoltcp-0003`](patches/smoltcp-0003-indirizzi-ipv6.patch), [`smoltcp-0004`](patches/smoltcp-0004-questo-computer.patch), [`smoltcp-0005`](patches/smoltcp-0005-cavo-ricollegato.patch), [`smoltcp-0006`](patches/smoltcp-0006-traduttori-ipv6.patch), [`smoltcp-0007`](patches/smoltcp-0007-finestra-superata.patch) e [`smoltcp-0008`](patches/smoltcp-0008-server-dhcp-senza-indirizzo.patch); tolti esempi, prove separate e misure |
 | Libreria standard di Rust | 1.100.1 | Componente `rust-src` della toolchain, MIT OR Apache-2.0 | [Supporto di NOVA OS](rust-std/README.md); nel repository ci sono solo le modifiche |
 
 ## `rsext4-0001`: conteggio dei blocchi delle cartelle
@@ -41,6 +41,10 @@ Senza, la prova `interrupted_closing_keeps_changes` fallisce. Lo stesso ordine e
 Dopo ogni salvataggio la libreria conservava in memoria una copia di ogni blocco modificato, finché il registro sul disco non era pieno: fino a diversi MiB, anche se si modificava sempre lo stesso file. Il servizio dei file esauriva la propria memoria e il sistema ripartiva.
 
 La modifica scarta le copie superate da una più recente, che nessuno leggeva o scriveva più. Le scritture sul disco e il loro ordine non cambiano. Senza, la prova `saved_changes_do_not_accumulate_in_memory` fallisce.
+
+## `rsext4-0006`: estensioni alterate
+
+Un file ext4 elenca le parti del disco che occupa. Se un disco alterato ne contiene due sovrapposte, fuori ordine o oltre la dimensione massima, la lettura superava lo spazio previsto e si interrompeva, fermando il servizio dei file. Ora risponde che il disco è danneggiato. Il difetto è stato trovato dalle [prove con dati alterati](../docs/development/prove-con-dati-alterati.md), che conservano il caso.
 
 ## `argon2-0001`: programmi senza registri vettoriali
 
@@ -80,6 +84,14 @@ La libreria non prevede che la scheda passi a un'altra rete. La modifica permett
 ## `smoltcp-0006`: traduttori dei nomi indicati dai router IPv6
 
 La libreria ignorava i traduttori dei nomi negli annunci dei router (RFC 8106), quindi una rete con il solo IPv6 non aveva nomi. La modifica li legge, ne conserva al massimo tre finché sono validi e li rende noti a chi la usa.
+
+## `smoltcp-0007`: più dati di quelli annunciati
+
+Chi riceve annuncia quanti dati può ancora accettare. `smoltcp` ne accetta anche qualcuno in più, se c'è spazio, ma poi calcolava una differenza negativa e si interrompeva, in due punti diversi. **Un computer remoto con una connessione aperta poteva così fermare la rete di NOVA OS.** Ora lo spazio annunciato diventa zero. Il difetto è stato trovato dalle [prove con dati alterati](../docs/development/prove-con-dati-alterati.md), che conservano i due casi.
+
+## `smoltcp-0008`: server DHCP senza indirizzo
+
+Un'offerta DHCP inviata dall'indirizzo `0.0.0.0` veniva accettata. Al momento di rinnovarla la libreria scriveva a quell'indirizzo e si interrompeva: **chiunque nella rete locale poteva così fermare la rete di NOVA OS.** Ora le risposte senza un mittente valido si ignorano. Trovato dalle stesse prove.
 
 ## `hexyl-0001`: supporto di NOVA OS
 

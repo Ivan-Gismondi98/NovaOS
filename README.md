@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `█░░░░░░░░░` 19% fatto, 81% da fare.**
+**Totale: `██░░░░░░░░` 20% fatto, 80% da fare.**
 
-Su 158 voci, 4 sono complete, 71 funzionano solo in QEMU e 83 sono da fare.
+Su 159 voci, 5 sono complete, 72 funzionano solo in QEMU e 82 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -56,7 +56,7 @@ Su 158 voci, 4 sono complete, 71 funzionano solo in QEMU e 83 sono da fare.
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
 | 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
-| 19 | Qualità, sicurezza, distribuzione e supporto | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 6 | non iniziata |
+| 19 | Qualità, sicurezza, distribuzione e supporto | `█░░░░░░░░░` 16% | 1 | 1 | 7 | 6 | non iniziata |
 <!-- avanzamento: fine -->
 
 **Come si legge.** Finito significa utilizzabile su un computer vero. Una voce completa vale uno; una che funziona solo in QEMU vale metà, perché va ancora provata su un computer fisico. Ogni fase conta nel totale secondo il proprio peso. Una fase "conclusa" è stata verificata in QEMU e può avere voci rinviate.
@@ -262,10 +262,12 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Una risorsa non concessa non è raggiungibile: l'applicazione non riceve alcun mezzo per chiederla.
 - Password e chiavi affidate al sistema sono cifrate e si aprono solo con la password dell'utente.
 - Un registro locale conserva le operazioni importanti per la sicurezza.
+- Il codice che legge dischi, pacchetti, risposte di rete e dispositivi si prova con milioni di dati alterati: `cargo nova fuzz`. Ha già trovato e fatto correggere cinque errori, tre dei quali permettevano a un altro computer di fermare la rete.
+- In un'altra prova più programmi insieme chiamano il kernel a caso: nessuno riesce a interromperlo o a fargli perdere memoria.
 
 **Limiti:** mancano la schermata di accesso, il blocco dello schermo e la finestra che chiede i permessi. I file dell'utente non sono cifrati.
 
-**Approfondimenti:** [identità](docs/services/identita.md) · [permessi](docs/services/permessi.md) · [segreti](docs/services/segreti.md) · [registro delle operazioni](docs/services/registro-delle-operazioni.md)
+**Approfondimenti:** [identità](docs/services/identita.md) · [permessi](docs/services/permessi.md) · [segreti](docs/services/segreti.md) · [registro delle operazioni](docs/services/registro-delle-operazioni.md) · [prove con dati alterati](docs/development/prove-con-dati-alterati.md)
 <!-- fine area: sicurezza -->
 
 <!-- area: browser -->

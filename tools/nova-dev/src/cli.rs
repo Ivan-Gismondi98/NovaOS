@@ -17,6 +17,7 @@ Comandi:
   run        Crea l'immagine, la avvia in QEMU e controlla il risultato
   scenarios  Esegue tutti gli scenari, in parallelo
   vm         Verifica che QEMU avvii il firmware UEFI (OVMF), senza immagine
+  fuzz       Cerca errori con dati alterati, su Linux
   key        Crea la chiave con cui firmare i pacchetti
   package    Crea il pacchetto firmato di un'applicazione
   repository Crea l'indice firmato di una cartella di pacchetti
@@ -28,6 +29,10 @@ Uso di key, package e repository:
   cargo nova change-key <cartella> --key <file della vecchia chiave> --new <nuova chiave pubblica>
   cargo nova package <cartella> --key <file> --output <file.nova>
   cargo nova repository <cartella> --key <file> --name <nome> --days <validità>
+
+Uso di fuzz:
+  cargo nova fuzz [--seconds <per bersaglio, predefiniti 60>] [--seed <numero>] [bersaglio...]
+  cargo nova fuzz --repeat <file> <bersaglio>
 
 Opzione di image e run:
   --scenario <nome>    Scenario da usare, predefinito avvio
@@ -68,6 +73,7 @@ pub(crate) enum Command {
     Run(RunOptions),
     Scenarios(VmOptions),
     Vm(VmOptions),
+    Fuzz(FuzzOptions),
     /// File in cui scrivere una nuova chiave.
     Key(PathBuf),
     ChangeKey(ChangeKeyOptions),
@@ -77,6 +83,18 @@ pub(crate) enum Command {
     Progress,
     /// Cartella da cui rispondere a una richiesta HTTP. Lo usano solo gli scenari.
     Respond(PathBuf),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct FuzzOptions {
+    /// Durata per ogni bersaglio.
+    pub(crate) seconds: u32,
+    /// Con lo stesso seme le modifiche sono le stesse. Se manca, cambia ogni volta.
+    pub(crate) seed: Option<u64>,
+    /// File che ha causato un errore, da provare da solo.
+    pub(crate) repeat: Option<PathBuf>,
+    /// Bersagli da provare; se mancano, tutti.
+    pub(crate) targets: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -137,6 +155,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         Some("run") => return parse_options(Kind::Run, args),
         Some("scenarios") => return parse_options(Kind::Scenarios, args),
         Some("vm") => return parse_options(Kind::Vm, args),
+        Some("fuzz") => return parse_fuzz(args),
         Some("change-key") => return parse_change_key(args),
         Some("key") => Command::Key(args.next().ok_or("manca il file della chiave")?.into()),
         Some("package") => return parse_package(args),
@@ -199,6 +218,37 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
         Kind::Scenarios => Command::Scenarios(vm),
         Kind::Vm => Command::Vm(vm),
     })
+}
+
+fn parse_fuzz(mut args: impl Iterator<Item = OsString>) -> Result<Command, String> {
+    let mut options = FuzzOptions {
+        seconds: 60,
+        seed: None,
+        repeat: None,
+        targets: Vec::new(),
+    };
+    while let Some(argument) = args.next() {
+        let mut value = || {
+            args.next()
+                .ok_or_else(|| format!("manca il valore di {}", argument.display()))
+        };
+        match argument.to_str() {
+            Some("--seconds") => options.seconds = parse_number(&value()?)?,
+            Some("--seed") => options.seed = Some(parse_number(&value()?)?),
+            Some("--repeat") => options.repeat = Some(value()?.into()),
+            Some(name) if !name.starts_with('-') => options.targets.push(name.into()),
+            _ => return Err(format!("opzione sconosciuta: {}", argument.display())),
+        }
+    }
+    if options.repeat.is_some() && options.targets.len() != 1 {
+        return Err("--repeat richiede un solo bersaglio".into());
+    }
+    Ok(Command::Fuzz(options))
+}
+
+fn parse_number<T: std::str::FromStr>(value: &OsString) -> Result<T, String> {
+    let number = value.to_str().and_then(|text| text.parse().ok());
+    number.ok_or_else(|| format!("non è un numero valido: {}", value.display()))
 }
 
 fn parse_package(mut args: impl Iterator<Item = OsString>) -> Result<Command, String> {
@@ -384,6 +434,19 @@ mod tests {
     }
 
     #[test]
+    fn parses_fuzzing() {
+        assert_eq!(
+            parse_text(&["fuzz", "--seconds", "5", "rete", "usb", "--seed", "7"]),
+            Ok(Command::Fuzz(FuzzOptions {
+                seconds: 5,
+                seed: Some(7),
+                repeat: None,
+                targets: vec!["rete".into(), "usb".into()],
+            }))
+        );
+    }
+
+    #[test]
     fn rejects_invalid_input() {
         for args in [
             &[][..],
@@ -406,6 +469,9 @@ mod tests {
             &["package", "editor", "--key", "firma"],
             &["package", "editor", "--output", "e.nova"],
             &["package", "editor", "--key"],
+            &["fuzz", "--seconds", "molti"],
+            &["fuzz", "--altro"],
+            &["fuzz", "--repeat", "file"],
         ] {
             assert!(parse_text(args).is_err(), "{args:?}");
         }
