@@ -70,6 +70,8 @@ pub(crate) struct Desk {
     canvases: Vec<(Canvas, Memory)>,
     theme: ResolvedTheme,
     wallpaper: Wallpaper,
+    /// Quanto l'utente ingrandisce tutto.
+    zoom: u16,
     /// Cambiamenti che gli schermi non hanno ancora disegnato.
     changed: Vec<Changed>,
 }
@@ -88,6 +90,7 @@ impl Desk {
             canvases: Vec::new(),
             theme,
             wallpaper,
+            zoom: 100,
             changed: Vec::new(),
         };
         desk.set_screens(&[]);
@@ -105,13 +108,23 @@ impl Desk {
         Ok(())
     }
 
+    /// L'utente ha scelto un ingrandimento. Falso se è già quello. Restano gli schermi iniziali.
+    pub(crate) fn enlarge(&mut self, zoom: u16) -> bool {
+        let is_new = zoom != self.zoom;
+        if is_new {
+            self.zoom = zoom;
+            self.set_screens(&[]);
+        }
+        is_new
+    }
+
     /// Collega altri schermi alla destra del primo, o li scollega. Hanno il doppio della sua densità.
     pub(crate) fn set_screens(&mut self, others: &[(u32, u32)]) {
         self.canvases.clear();
         let mut screens = Vec::new();
         for (index, size) in [&SCREEN].into_iter().chain(others).enumerate() {
             let width_mm = if index == 0 { 0 } else { size.0 * 254 / 2000 };
-            let screen = arrange(screens.last().copied(), size.0, size.1, width_mm);
+            let screen = arrange(screens.last().copied(), size.0, size.1, width_mm, self.zoom);
             screens.push(screen);
             let canvas = Canvas::new(screen, *size, self.theme, Some(&self.wallpaper));
             let memory = Memory(vec![0; (size.0 * size.1 * 4) as usize]);

@@ -46,6 +46,7 @@ pub struct Command {
     /// Cartelle concesse al posto di quelle di questo programma.
     folders: Option<Vec<GrantedFolder>>,
     services: Vec<(OsString, Handle)>,
+    signals: Vec<Handle>,
     limits: Limits,
     pages: u64,
     can_place: bool,
@@ -83,6 +84,7 @@ impl Command {
             stderr: None,
             folders: None,
             services: Vec::new(),
+            signals: Vec::new(),
             limits: Limits::NONE,
             pages: PAGES,
             can_place: false,
@@ -103,6 +105,10 @@ impl Command {
 
     pub fn service(&mut self, name: &str, handle: u64) {
         self.services.extend(Handle::from_raw(handle).map(|handle| (name.into(), handle)));
+    }
+
+    pub fn signals(&mut self, handles: impl IntoIterator<Item = u64>) {
+        self.signals.extend(handles.into_iter().filter_map(Handle::from_raw));
     }
 
     pub fn max_threads(&mut self, count: u32) {
@@ -176,6 +182,7 @@ impl Command {
         let default_input = if needs_stdin { &default } else { &null };
         let environment = environment();
         let services = mem::take(&mut self.services);
+        let signals = mem::take(&mut self.signals);
 
         let program = Program::from_file(&self.read_program()?).map_err(call_error)?;
         let directory = match &self.cwd {
@@ -245,6 +252,9 @@ impl Command {
             }
             for (path, handle) in folders {
                 accept(send(Kind::Folder, path.as_os_str(), Some(handle)))?;
+            }
+            for handle in signals {
+                accept(send(Kind::Signals, OsStr::new(""), Some(handle)))?;
             }
             for (name, handle) in services {
                 accept(send(Kind::Service, &name, Some(handle)))?;

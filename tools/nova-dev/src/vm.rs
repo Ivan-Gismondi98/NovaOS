@@ -197,9 +197,11 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Network) => Some(desktop::check_network),
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
         Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
+        Devices::Desktop(Script::Terminal) => Some(desktop::check_terminal),
         Devices::Desktop(Script::Permissions) => Some(desktop::check_permissions),
         Devices::Desktop(Script::Shortcuts) => Some(desktop::check_shortcuts),
         Devices::Desktop(Script::Zone) => Some(desktop::check_zone),
+        Devices::Desktop(Script::Zoom) => Some(desktop::check_zoom),
         Devices::Desktop(Script::Notifications) => Some(desktop::check_notifications),
         Devices::Desktop(Script::Controls) => Some(desktop::check_controls),
         Devices::Desktop(Script::Gestures) => Some(desktop::check_gestures),
@@ -265,6 +267,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Permissions) => volume::check_first_start(&work_dir.0)?,
         Devices::Desktop(Script::Shortcuts) => volume::check_shortcuts(&work_dir.0)?,
         Devices::Desktop(Script::Zone) => volume::check_zone(&work_dir.0)?,
+        Devices::Desktop(Script::Zoom) => volume::check_zoom(&work_dir.0)?,
         Devices::Desktop(Script::Gestures) => volume::check_gestures(&work_dir.0)?,
         Devices::Desktop(Script::Layout) => volume::check_layout(&work_dir.0)?,
         Devices::Desktop(Script::Files) => {
@@ -377,7 +380,11 @@ fn start_in(
     if image.is_some_and(|(_, scenario)| has_sound(scenario.devices)) {
         command.env("ALSA_CONFIG_PATH", sound::configuration(directory));
     }
-    let args = qemu_args(accelerator, &firmware.code, &vars, log, image)?;
+    let mut args = qemu_args(accelerator, &firmware.code, &vars, log, image)?;
+    if let Some(socket) = &options.debugger {
+        let socket = format!("unix:{},server=on,wait=off", option_value(socket)?);
+        args.extend(["-S", "-gdb", &socket].map(OsString::from));
+    }
     let child = command
         .args(changes(args))
         .stdin(Stdio::null())
@@ -618,6 +625,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Reserved
             | Devices::Disks(_)
             | Devices::Network
+            | Devices::IntelNetwork(_)
             | Devices::Sound
             | Devices::HdaSound
             | Devices::Screens
@@ -676,7 +684,11 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     // Solo dietro una porta PCI Express un dispositivo offre il ripristino.
     let port = |index| format!("pcie-root-port,id=port{index},chassis={}", index + 1);
     match devices {
-        Devices::None | Devices::Network | Devices::Sound | Devices::HdaSound => {}
+        Devices::None
+        | Devices::Network
+        | Devices::IntelNetwork(_)
+        | Devices::Sound
+        | Devices::HdaSound => {}
         Devices::FirmwareScreen => add("-device", "VGA".into()),
         Devices::Screens => {
             add("-device", port(0));
@@ -969,6 +981,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     if matches!(
         devices,
         Devices::Network
+            | Devices::IntelNetwork(_)
             | Devices::LinuxNetwork
             | Devices::LinuxApplications
             | Devices::LinuxTools(_)
@@ -982,7 +995,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         // indietro ciò che riceve. Il suo indirizzo e quello della scheda sono anche in
         // userland/nova-test-program, `network.rs`. Per i permessi, i programmi per Linux e la pagina
         // della rete risponde invece la rete simulata da questo programma, che offre anche i nomi.
-        let network = if devices == Devices::Network {
+        let network = if matches!(devices, Devices::Network | Devices::IntelNetwork(_)) {
             "user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat".into()
         } else if matches!(devices, Devices::Repository | Devices::Slots(_)) {
             // Per ogni connessione QEMU avvia di nuovo questo programma, che risponde con un file.
@@ -1013,10 +1026,14 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         };
         add("-device", port(8));
         add("-netdev", network);
+        let card = match devices {
+            Devices::IntelNetwork(card) => card.into(),
+            _ => format!("virtio-net-pci,{isolated}"),
+        };
         add(
             "-device",
             format!(
-                "virtio-net-pci,{isolated},bus=port8,netdev=rete0,id={},mac=52:54:00:4e:4f:56,romfile=",
+                "{card},bus=port8,netdev=rete0,id={},mac=52:54:00:4e:4f:56,romfile=",
                 network::CARD
             ),
         );

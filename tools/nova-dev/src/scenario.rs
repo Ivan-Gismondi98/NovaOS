@@ -53,6 +53,8 @@ pub(crate) enum Devices {
     Disks(Interface),
     /// Una scheda di rete, anch'essa controllata, su una rete simulata da QEMU.
     Network,
+    /// Come sopra, con una scheda Intel: il nome è quello di QEMU.
+    IntelNetwork(&'static str),
     /// Due schede audio, anch'esse controllate: la prima scrive il suono in un file, la seconda lo legge.
     Sound,
     /// Come [`Self::Sound`], con schede Intel HDA.
@@ -1050,6 +1052,50 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "rete-intel",
+        description: "come rete, con una scheda Intel 82574L simulata",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::IntelNetwork("e1000e"),
+        // Per i numeri casuali.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Pacchetti scambiati",
+            "Pacchetti in eccesso provati",
+            "Porte sostituite",
+            "Client difettosi provati",
+            "Indirizzo ricevuto dalla rete",
+            "Connessione TCP provata",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "rete-intel-server",
+        description: "come rete, con una scheda Intel 82576 simulata",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::IntelNetwork("igb"),
+        // Per i numeri casuali.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Pacchetti scambiati",
+            "Pacchetti in eccesso provati",
+            "Porte sostituite",
+            "Client difettosi provati",
+            "Indirizzo ricevuto dalla rete",
+            "Connessione TCP provata",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "audio",
         description: "suono riprodotto e registrato per intero, tramite due schede virtuali",
         program: Program::Kernel,
@@ -1646,6 +1692,7 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "Ambiente di recupero avviato",
             "Tabella delle partizioni ricostruita",
+            "Dati riparati: [Map(0)]",
             "NOVA OS reinstallato: 1.0.0",
             "NOVA OS: avvio della versione 1.0.0, posto A",
             "Versione del sistema: 1.0.0",
@@ -2240,7 +2287,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "suoni-scrivania",
-        description: "suoni di finestre, menu, volume, notifiche e Cestino, durante l'uso della scrivania",
+        description: "suoni di finestre, menu, volume, notifiche, copie e Cestino, durante l'uso della scrivania",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -2286,6 +2333,26 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: false,
         devices: Devices::Desktop(Script::Monitor),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di anna",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
+        name: "terminale",
+        description: "bash di Ubuntu in RustyTerminal: colori, copia e incolla, Ctrl+C, chiusura",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Terminal),
         processor: Processor::Modern,
         processors: 2,
         // QEMU finisce solo se la macchina si spegne davvero.
@@ -2421,6 +2488,26 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "ingrandimento",
+        description: "tutto più grande sullo schermo, a scelta di ogni utente",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Zoom),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di anna",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "disposizione",
         description: "dock spostato, ridimensionato e riordinato in Edit Mode, con mouse, tocco e tastiera",
         program: Program::Kernel,
@@ -2476,10 +2563,12 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "Schermata di accesso pronta",
             "Scrivania di mario",
+            "Suono sessione.blocco: Unavailable",
             "Servizio grafico interrotto",
             "Servizio grafico pronto",
             "interruzione chiesta dalla prova",
             "Lo schermo resta bloccato",
+            "Suono sessione.sblocco: Unavailable",
             "Scrivania terminata: exit code: 0",
             "Schermata di accesso pronta",
             "Scrivania di anna",

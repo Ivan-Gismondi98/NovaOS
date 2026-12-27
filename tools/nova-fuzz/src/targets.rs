@@ -7,6 +7,7 @@ mod disks;
 mod files;
 mod messages;
 mod network;
+mod terminals;
 
 /// Bersaglio delle prove.
 pub(crate) struct Target {
@@ -27,6 +28,7 @@ pub(crate) fn all() -> impl Iterator<Item = &'static Target> {
         devices::TARGETS,
         files::TARGETS,
         messages::TARGETS,
+        terminals::TARGETS,
     ]
     .into_iter()
     .flatten()

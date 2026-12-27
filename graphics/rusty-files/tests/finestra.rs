@@ -444,7 +444,7 @@ fn the_trash_asks_only_before_losing_something() {
 }
 
 #[test]
-fn the_trash_has_its_sounds() {
+fn operations_have_their_sounds() {
     let mut window = Window::new();
     let events = Rc::new(RefCell::new(Vec::new()));
     let heard = Rc::clone(&events);
@@ -460,10 +460,23 @@ fn the_trash_has_its_sounds() {
     window.press("Elimina per sempre");
     window.press("Elimina per sempre");
     // Resta ancora qualcosa.
-    assert!(events.take().is_empty());
+    assert_eq!(events.take(), ["notifiche.conferma"]);
     window.press("Svuota il Cestino");
     window.press("Elimina per sempre");
-    assert_eq!(events.take(), ["file.cestino-svuotato"]);
+    assert_eq!(
+        events.take(),
+        ["notifiche.conferma", "file.cestino-svuotato"]
+    );
+
+    window.go("Documenti");
+    window.item("Viaggi");
+    window.press("Copia");
+    window.press("Incolla");
+    assert_eq!(events.take(), ["notifiche.completata"]);
+    // Non c'è più nulla da copiare.
+    fs::remove_dir_all(window.root.join("Viaggi")).unwrap();
+    window.press("Incolla");
+    assert_eq!(events.take(), ["notifiche.fallita"]);
 }
 
 #[test]

@@ -107,6 +107,8 @@ extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
 enum Problem {
     Medium(nova_install_medium::Error),
     Recovery(nova_recovery::Error),
+    /// Restano danni che non si possono correggere senza perdere qualcosa.
+    Data(nova_recovery::DataReport),
     Install(nova_installer::Error),
     Plan(nova_install_plan::Refusal),
     Image(nova_system_image::ImageError),
@@ -142,6 +144,14 @@ fn work(medium: &mut Remote, disk: &mut Remote) -> Result<(), Problem> {
                 nova_recovery::restore_table(disk, &report).map_err(Problem::Recovery)?;
                 report = nova_recovery::inspect(disk).map_err(Problem::Recovery)?;
                 log!("Tabella delle partizioni ricostruita");
+            }
+            let data = nova_recovery::repair_data(disk, &report, now).map_err(Problem::Recovery)?;
+            if !data.left.is_clean() {
+                return Err(Problem::Data(data.left));
+            }
+            if !data.found.is_clean() {
+                log!("Dati riparati: {:?}", data.found.problems());
+                report = nova_recovery::inspect(disk).map_err(Problem::Recovery)?;
             }
             let read = |target: &mut [u8]| content.fill(target);
             let version = nova_recovery::reinstall(disk, &report, &source, read, show);

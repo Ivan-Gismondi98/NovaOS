@@ -153,6 +153,13 @@ const MAXIMUM_WRONG: u32 = 8;
 const BORDER: u32 = 2;
 
 impl Screenshot {
+    /// Vero se è quasi tutta nera: QEMU scrive al centro che manca un'immagine.
+    pub(crate) fn is_dark(&self) -> bool {
+        let pixels = self.pixels.as_chunks::<3>().0;
+        let lit = pixels.iter().filter(|pixel| **pixel != [0; 3]).count();
+        lit * 20 < pixels.len()
+    }
+
     /// Confronta il contenuto di una finestra con i pixel attesi: rosso, verde, blu e opacità. Non guarda il bordo,
     /// disegnato dal servizio grafico, e i quadrati di lato `skipped` negli angoli arrotondati. Con zero guarda tutto.
     /// I punti attesi trasparenti hanno un contenuto che non si può prevedere.
