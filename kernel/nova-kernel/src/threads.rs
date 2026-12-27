@@ -10,7 +10,7 @@ use core::mem;
 use core::ptr;
 
 use nova_hal::{Access, Context, Guard, Lock, MAX_PROCESSORS, Position, Redirection, VectorState};
-use nova_scheduler::{Affinity, Class, Leave, Limits, Scheduler, ThreadId};
+use nova_scheduler::{Affinity, Class, Leave, Limits, Place, Scheduler, ThreadId};
 
 use crate::memory::{self, MemoryError, Pages};
 use crate::object::Event;
@@ -278,15 +278,20 @@ fn switch(leave: Leave) {
     nova_hal::restore_interrupts(enabled);
 }
 
-/// Affida il processore corrente allo scheduler. Va chiamata con gli interrupt disabilitati.
-pub(crate) fn run_processor() -> ! {
+/// Affida allo scheduler il processore corrente, che si trova nella posizione indicata. Va chiamata con gli interrupt disabilitati.
+pub(crate) fn run_processor(place: Place) -> ! {
     let processor = nova_hal::processor_index();
-    THREADS.lock().scheduler.set_online(processor);
+    THREADS.lock().scheduler.set_online(processor, place);
     switch(Leave::Preempted);
     loop {
         // Ogni thread pronto arriva insieme a un interrupt, che lo mette in esecuzione.
         nova_hal::wait_for_interrupt();
     }
+}
+
+/// Posizione di un processore affidato allo scheduler.
+pub(crate) fn place(processor: usize) -> Option<Place> {
+    THREADS.lock().scheduler.place(processor)
 }
 
 /// Avvia il thread che recupera le risorse di quelli terminati.

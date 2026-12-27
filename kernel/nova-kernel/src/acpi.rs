@@ -1,7 +1,7 @@
 //! Ricerca delle tabelle ACPI che servono al kernel.
 
 use nova_acpi::{
-    DeviceIsolation, HEADER_SIZE, PciConfiguration, PowerOff, PowerRegisters, PowerTimer,
+    DeviceIsolation, HEADER_SIZE, Nodes, PciConfiguration, PowerOff, PowerRegisters, PowerTimer,
     Processors, ResetRegister, Table, table_length,
 };
 use nova_boot_protocol::{BootInfo, PhysRange, Rsdp};
@@ -15,6 +15,7 @@ pub(crate) struct AcpiTables<'a> {
     pub(crate) reset: Option<ResetRegister>,
     pub(crate) power_off: Option<PowerOff>,
     pub(crate) processors: Option<Processors<'a>>,
+    pub(crate) nodes: Option<Nodes<'a>>,
     pub(crate) pci: Option<PciConfiguration>,
     pub(crate) isolation: Option<DeviceIsolation<'a>>,
 }
@@ -53,6 +54,7 @@ pub(crate) fn read_tables<'a>(info: &BootInfo<'a>) -> AcpiTables<'a> {
                 .and_then(|()| PowerTimer::parse(&table))
                 .map(|timer| tables.power_timer = timer),
             b"APIC" => Processors::parse(&table).map(|list| tables.processors = Some(list)),
+            b"SRAT" => Nodes::parse(&table).map(|nodes| tables.nodes = Some(nodes)),
             b"MCFG" => PciConfiguration::parse(&table).map(|area| tables.pci = area),
             b"DMAR" | b"IVRS" => {
                 DeviceIsolation::parse(&table).map(|unit| tables.isolation = Some(unit))

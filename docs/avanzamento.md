@@ -66,7 +66,9 @@ Peso 2, conclusa.
 - QEMU, `processori`: più processori coordinati
 - QEMU, `difese`: difese da Meltdown, Spectre e attacchi simili
 - QEMU, `spegnimento`: spegnimento del computer
-- da fare: topologia, NUMA e core di tipo diverso
+- QEMU, `topologia`: thread distribuiti secondo core, cache e nodi
+- da fare: core veloci ed efficienti, provati solo con risposte simulate
+- da fare: memoria vicina al processore che la usa
 - da fare: sospensione e risparmio energetico
 
 ## Fase 5: Thread, processi e scheduler

@@ -8,6 +8,8 @@
 //!   attendono.
 //! - **Interactive**, **Background** e **Idle** si dividono il tempo restante in proporzione al
 //!   peso della classe. Nessuna resta esclusa.
+//! - Un thread va dove rende di più: prima un core libero, poi il tipo di core adatto alla classe, poi
+//!   vicino a dove ha lavorato.
 //! - Un **gruppo** conta come un solo thread, quanti che siano i suoi, e può avere un limite di thread
 //!   e di tempo. I gruppi stanno uno dentro l'altro: un limite vale anche per quelli interni.
 
@@ -46,6 +48,11 @@ impl Class {
         self <= Self::Realtime
     }
 
+    /// Il lavoro non urgente sta meglio sui core che consumano meno.
+    fn prefers_efficient(self) -> bool {
+        self >= Self::Background
+    }
+
     fn weight(self) -> u64 {
         match self {
             Self::Critical | Self::Realtime | Self::Interactive => FULL_WEIGHT,
@@ -74,6 +81,19 @@ impl Affinity {
     const fn allows(self, processor: usize) -> bool {
         self.0 >> processor & 1 != 0
     }
+}
+
+/// Posizione di un processore. I numeri servono solo a confrontare due processori.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Place {
+    /// Uguale per i processori che si dividono un core.
+    pub core: u32,
+    /// Uguale per i processori che condividono la cache più grande.
+    pub cache: u32,
+    /// Uguale per i processori vicini alla stessa memoria.
+    pub node: u32,
+    /// Core più lento che consuma meno.
+    pub is_efficient: bool,
 }
 
 /// Identifica un thread. Dopo la fine del thread non indica più nulla, neanche se il suo posto
@@ -125,6 +145,9 @@ struct Thread {
 #[derive(Clone, Copy)]
 struct Processor {
     online: bool,
+    place: Place,
+    /// Processori attivi dello stesso core, compreso questo, un bit ciascuno.
+    core: u64,
     running: Option<usize>,
     window_start: u64,
     priority_used: u64,
@@ -163,6 +186,13 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
             threads: [None; THREADS],
             processors: [Processor {
                 online: false,
+                place: Place {
+                    core: 0,
+                    cache: 0,
+                    node: 0,
+                    is_efficient: false,
+                },
+                core: 0,
                 running: None,
                 window_start: 0,
                 priority_used: 0,
@@ -176,8 +206,30 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
     }
 
     /// Da qui in poi il processore riceve thread.
-    pub fn set_online(&mut self, processor: usize) {
+    pub fn set_online(&mut self, processor: usize, place: Place) {
         self.processors[processor].online = true;
+        self.processors[processor].place = place;
+        let same_core =
+            |processor: &Processor| processor.online && processor.place.core == place.core;
+        let core = self
+            .processors
+            .iter()
+            .enumerate()
+            .filter(|(_, processor)| same_core(processor))
+            .fold(0, |core, (index, _)| core | 1 << index);
+        for processor in self
+            .processors
+            .iter_mut()
+            .filter(|processor| same_core(processor))
+        {
+            processor.core = core;
+        }
+    }
+
+    #[must_use]
+    pub fn place(&self, processor: usize) -> Option<Place> {
+        let processor = self.processors.get(processor)?;
+        processor.online.then_some(processor.place)
     }
 
     /// Aggiunge un thread pronto, nel gruppo indicato. Con `limits` il thread apre un nuovo gruppo,
@@ -333,12 +385,17 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
         }
         let exhausted = state.priority_used >= PRIORITY_LIMIT;
 
+        let busy = self.busy();
         let ready = || {
             self.threads
                 .iter()
                 .enumerate()
                 .filter_map(|(slot, thread)| Some((slot, thread.as_ref()?)))
-                .filter(|(_, thread)| self.can_run(thread) && thread.affinity.allows(processor))
+                .filter(|(_, thread)| {
+                    self.can_run(thread)
+                        && thread.affinity.allows(processor)
+                        && !self.has_better_place(thread, processor, busy)
+                })
         };
         let first = ready()
             .filter(|(_, thread)| thread.class.has_priority())
@@ -378,6 +435,38 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
         thread.state == State::Ready && !self.groups.is_exhausted(thread.group)
     }
 
+    /// Processori che eseguono un thread, un bit ciascuno.
+    fn busy(&self) -> u64 {
+        self.processors
+            .iter()
+            .enumerate()
+            .filter(|(_, processor)| processor.running.is_some())
+            .fold(0, |busy, (index, _)| busy | 1 << index)
+    }
+
+    /// Quanto un processore libero rende meno del migliore possibile: prima conta che il core non
+    /// lavori per altri, poi che sia del tipo adatto.
+    fn loss(&self, thread: &Thread, processor: usize, busy: u64) -> (bool, bool) {
+        let Processor { place, core, .. } = self.processors[processor];
+        (
+            core & busy != 0,
+            place.is_efficient != thread.class.prefers_efficient(),
+        )
+    }
+
+    /// Indica se un altro processore libero renderebbe di più. In quel caso il thread aspetta che lo
+    /// prenda quello, che sarà avvisato: così lascia anche un posto scelto quando gli altri erano occupati.
+    fn has_better_place(&self, thread: &Thread, processor: usize, busy: u64) -> bool {
+        let loss = self.loss(thread, processor, busy);
+        loss != (false, false)
+            && self.processors.iter().enumerate().any(|(index, other)| {
+                other.online
+                    && other.running.is_none()
+                    && thread.affinity.allows(index)
+                    && self.loss(thread, index, busy) < loss
+            })
+    }
+
     /// Destinazione migliore per un thread pronto. Il primo valore è minore se è più conveniente.
     fn target(&self, thread: &Thread) -> Option<(u64, usize)> {
         let allowed = || {
@@ -386,10 +475,20 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
                 .enumerate()
                 .filter(|(index, processor)| processor.online && thread.affinity.allows(*index))
         };
+        let busy = self.busy();
+        let last = self.processors[thread.last_processor].place;
         let idle = allowed()
             .filter(|(_, processor)| processor.running.is_none())
-            // L'ultimo usato può avere ancora i dati del thread nella cache.
-            .min_by_key(|(index, _)| (*index != thread.last_processor, *index));
+            // L'ultimo usato, o uno vicino, può avere ancora i dati del thread nella cache.
+            .min_by_key(|(index, processor)| {
+                (
+                    self.loss(thread, *index, busy),
+                    *index != thread.last_processor,
+                    processor.place.node != last.node,
+                    processor.place.cache != last.cache,
+                    *index,
+                )
+            });
         if let Some((index, _)) = idle {
             return Some((0, index));
         }

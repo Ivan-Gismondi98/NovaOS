@@ -23,8 +23,8 @@ pub use x86_64::{
     leave_user, measure_timer, online_processors, power_off, processor_index, provoke,
     random_address_bits, reset_processor, restart, restore_interrupts, run_user,
     set_thread_pointer, set_timer, set_user_handlers, set_user_stack, speculation_control,
-    start_processor, stop_other_processors, switch_context, wait_for_interrupt, wake_processor,
-    write_back, write_startup_page,
+    start_processor, stop_other_processors, switch_context, topology, wait_for_interrupt,
+    wake_processor, write_back, write_startup_page,
 };
 
 #[cfg(not(target_arch = "x86_64"))]
@@ -251,6 +251,17 @@ pub enum Fault {
     /// Esecuzione a un indirizzo scelto.
     ExecuteAt(u64),
     StackOverflow,
+}
+
+/// Posizione di un processore nel computer. I numeri servono solo a confrontare due processori.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Topology {
+    /// Uguale per i processori dello stesso core, che si dividono la sua velocità.
+    pub core: u32,
+    /// Uguale per i processori che condividono la cache più grande.
+    pub cache: u32,
+    /// Core che consuma meno ed è più lento, in un computer che ne ha di tipi diversi.
+    pub is_efficient: bool,
 }
 
 /// Descrizione del processore, letta dal processore stesso.

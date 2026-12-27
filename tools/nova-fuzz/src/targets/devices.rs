@@ -1,7 +1,8 @@
 //! Dati forniti da dispositivi e firmware.
 
 use nova_acpi::{
-    DeviceIsolation, PciConfiguration, PowerRegisters, PowerTimer, Processors, ResetRegister, Table,
+    DeviceIsolation, Nodes, PciConfiguration, PowerRegisters, PowerTimer, Processors,
+    ResetRegister, Table,
 };
 use nova_ahci::{IDENTITY_BYTES, Identity};
 use nova_boot_protocol::Rsdp;
@@ -216,6 +217,14 @@ fn acpi_tables() -> Vec<Vec<u8>> {
             ],
         ),
         table(
+            b"SRAT",
+            0,
+            &[
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 1, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 2, 24, 0, 0, 1, 0, 0, 0, 5, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            ],
+        ),
+        table(
             b"MCFG",
             0,
             &[
@@ -267,6 +276,9 @@ fn acpi(data: &[u8]) {
     }
     if let Ok(processors) = Processors::parse(&table) {
         let _ = processors.iter().count();
+    }
+    if let Ok(nodes) = Nodes::parse(&table) {
+        let _ = [0, 3, 5, u32::MAX].map(|processor| nodes.node_of(processor));
     }
     if let Ok(isolation) = DeviceIsolation::parse(&table) {
         let _ = format!("{isolation:?}");
