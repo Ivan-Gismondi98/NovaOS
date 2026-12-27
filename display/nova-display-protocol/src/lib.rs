@@ -27,7 +27,8 @@
 //!
 //! Fa eccezione la scrivania, che chi l'avvia indica con [`control::Rights::is_desktop`]: apre superfici fisse
 //! con [`Request::OpenPanel`] e conosce titolo e programma di ogni finestra attraverso [`News`], ma non il
-//! contenuto.
+//! contenuto. Riceve anche le notifiche dei programmi, inviate con [`Request::Notify`] da chi ha
+//! [`control::Rights::can_notify`].
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -37,23 +38,25 @@ mod desktop;
 mod event;
 mod geometry;
 mod image;
+mod message;
 mod request;
 mod title;
 
-pub use desktop::{Margins, News, OpenWindow, Panel, Place, Shortcut};
+pub use desktop::{Margins, News, Notification, OpenWindow, Panel, Place, Shortcut};
 pub use event::{
     Appearance, Button, Configuration, Denial, Event, EventKind, MAX_EVENTS, Modifiers, Motion,
     Operation, Phase, Refusal, ThemeName, TransparencyCost, decode_events, encode_events,
 };
 pub use geometry::{Area, MAX_SIDE, Point, Scale, Size};
 pub use image::{Image, Images, Layout, NotDrawable, PIXEL_LENGTH};
+pub use message::Message;
 pub use request::{Cursor, Damage, MAX_AREAS, MAX_REQUEST_LENGTH, Request};
 pub use title::Title;
 
 /// Nome del servizio.
 pub const SERVICE: &str = "display";
 /// I 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x4449_0002;
+pub const PROTOCOL: u32 = 0x4449_0003;
 /// Tipo dei messaggi del servizio: uno o più eventi, vedere [`decode_events`]. Gli altri tipi sono di [`News`].
 pub const EVENTS: u32 = 1;
 

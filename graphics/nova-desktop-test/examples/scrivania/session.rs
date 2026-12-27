@@ -1,12 +1,11 @@
 //! Un computer finto con la vera scrivania e le vere regole delle finestre, che annota le azioni di chi lo usa.
 
-use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use nova_desktop::{Command, End, Installed, Part, State};
-use nova_desktop_test::{Notes, SIZE};
+use nova_desktop_test::{CRASH, Notes, SIZE};
 use nova_display_protocol::control::{Program, Rights};
 use nova_display_protocol::{
     Button, Configuration, EventKind, Image, Modifiers, Panel, Phase, Point, Request, Shortcut,
@@ -119,6 +118,15 @@ struct Shell {
     last_window: u32,
 }
 
+/// Parte della barra che contiene l'orologio.
+#[derive(Default, PartialEq)]
+struct Strip {
+    left: u32,
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+}
+
 /// Il computer di un utente.
 pub(crate) struct Session {
     desk: Desk,
@@ -133,8 +141,8 @@ pub(crate) struct Session {
     services: Services,
     /// Volte in cui è stata disegnata la parte con l'orologio.
     clocks: u32,
-    /// L'aspetto è cambiato dopo l'ultima volta.
-    is_clock_old: bool,
+    /// La parte con l'orologio, com'era l'ultima volta.
+    clock: Strip,
     /// Come è finita la sessione.
     end: Option<End>,
 }
@@ -214,7 +222,7 @@ impl Session {
             name,
             services: Services::new(preferences),
             clocks: 0,
-            is_clock_old: false,
+            clock: Strip::default(),
             end: None,
         };
         session.line(&format!("attendi Scrivania di {name}"));
@@ -257,7 +265,6 @@ impl Session {
             self.run_applications()?;
             if let Some(preferences) = self.services.take_change() {
                 restyle(&mut self.desk, &preferences)?;
-                self.is_clock_old = true;
             }
             self.run_shell()?;
             self.desk.advance();
@@ -287,6 +294,10 @@ impl Session {
             running
                 .picture
                 .draw(&mut self.desk, running.client, configuration, &*running.app)?;
+            while let Some(message) = running.app.take_notification() {
+                self.desk
+                    .request(running.client, &Request::Notify(message))?;
+            }
             if let Some(title) = running.app.title() {
                 let request = Request::SetTitle(running.picture.window, Title::new(title));
                 self.desk.request(running.client, &request)?;
@@ -295,7 +306,7 @@ impl Session {
         for index in closed.into_iter().rev() {
             let running = self.applications.remove(index);
             self.desk.windows.disconnect(running.client);
-            self.state.ended(running.number);
+            self.state.ended(running.number, false);
         }
         Ok(())
     }
@@ -366,9 +377,15 @@ impl Session {
                         FILES => (rusty_files::TITLE, rusty_files::SIZE, rusty_files::MINIMUM),
                         _ => ("Appunti", SIZE, SIZE),
                     };
+                    let shown = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
                     let program = Program {
                         number,
-                        ..Program::new(title)
+                        rights: Rights {
+                            // Come le scelte che `tools/nova-dev` scrive sul disco.
+                            can_notify: name == APPLICATIONS[0],
+                            ..Rights::default()
+                        },
+                        ..Program::new(&shown)
                     };
                     let client = self.desk.windows.connect(program).ok_or("programmi")?;
                     let size = |(width, height)| Size::new(width, height).ok_or("dimensioni");
@@ -402,7 +419,7 @@ impl Session {
                 Command::AskToClose(number) => {
                     self.desk.request(client, &Request::AskToClose(number))?;
                 }
-                Command::SaveApplications => {}
+                Command::SaveApplications | Command::SaveNotifications => {}
                 Command::End(end) => self.end = Some(end),
             }
         }
@@ -618,12 +635,13 @@ impl Session {
     /// Salva lo schermo.
     pub(crate) fn look(&mut self, name: &str) -> Outcome {
         self.settle()?;
-        if self.is_clock_old && self.shell.is_some() {
-            self.write_clock()?;
-        }
         let name = format!("{}-{name}", self.name);
         let path = self.output.join(format!("{name}.bgrx"));
         self.desk.save(&path)?;
+        // Cambia con l'aspetto e con le notifiche.
+        if self.shell.is_some() && self.strip(&path)? != self.clock {
+            self.write_clock()?;
+        }
         self.hide_measures(&path)?;
         let verb = match self.shell {
             Some(_) => "guarda",
@@ -633,8 +651,11 @@ impl Session {
         Ok(())
     }
 
-    /// Rende trasparente, cioè da non confrontare, ciò che dipende dal computer: i tempi misurati e la data di oggi.
+    /// Rende trasparente, cioè da non confrontare, ciò che dipende dal computer: i tempi misurati, la data di oggi e
+    /// l'ora di una notifica.
     fn hide_measures(&mut self, path: &Path) -> Outcome {
+        let mut hidden = Vec::new();
+        let today = files::today();
         for running in &mut self.applications {
             let key = WindowKey {
                 client: running.client,
@@ -642,68 +663,116 @@ impl Session {
             };
             let window = self.desk.windows.window(key).ok_or("finestra")?;
             let place = window.content_bounds();
-            let nodes = running.picture.view.semantics(&*running.app);
-            let today = files::today();
-            for node in &nodes {
+            for node in running.picture.view.semantics(&*running.app) {
                 let detail = node.value.as_deref().unwrap_or_default();
                 let mut bounds = node.bounds;
                 if detail.contains(&today) {
                     // Il nome, sopra alla descrizione, si confronta.
-                    let hidden = bounds.height / 2.0;
-                    bounds = Rect::new(bounds.x, bounds.y + hidden, bounds.width, hidden);
+                    let half = bounds.height / 2.0;
+                    bounds = Rect::new(bounds.x, bounds.y + half, bounds.width, half);
                 } else if !node.name.contains(MEASURED) && !node.name.contains(&today) {
                     continue;
                 }
+                hidden.push((place, bounds));
+            }
+        }
+        if let Some(shell) = &mut self.shell
+            && let Some((picture, ..)) = &mut shell.parts[Part::Menu as usize]
+        {
+            let key = WindowKey {
+                client: shell.client,
+                window: picture.window,
+            };
+            let window = self.desk.windows.window(key).ok_or("menu")?;
+            let place = window.content_bounds();
+            let time = format!("{:02}:{:02}", START / 60, START % 60);
+            let nodes = picture.view.semantics(&self.state.face(Part::Menu));
+            for node in nodes.iter().filter(|node| node.name == time) {
+                // Un'altra ora può essere un po' più larga.
                 let Rect {
                     x,
                     y,
                     width,
                     height,
-                } = bounds;
-                let (left, top) = (x as i32 + place.x, y as i32 + place.y);
-                let mut data = fs::read(path)?;
-                let pixels = data.as_chunks_mut::<4>().0;
-                for y in top..(top + height as i32 + 1).min(SCREEN.1 as i32) {
-                    let start = (y * SCREEN.0 as i32 + left) as usize;
-                    for pixel in &mut pixels[start..start + width as usize + 1] {
-                        pixel[3] = 0;
-                    }
-                }
-                fs::write(path, data)?;
+                } = node.bounds;
+                hidden.push((place, Rect::new(x, y, width * 1.3, height)));
             }
         }
-        Ok(())
+        if hidden.is_empty() {
+            return Ok(());
+        }
+        let mut data = fs::read(path)?;
+        let pixels = data.as_chunks_mut::<4>().0;
+        for (place, bounds) in hidden {
+            let left = bounds.x as i32 + place.x;
+            let top = bounds.y as i32 + place.y;
+            for y in top..(top + bounds.height as i32 + 1).min(SCREEN.1 as i32) {
+                let start = (y * SCREEN.0 as i32 + left) as usize;
+                for pixel in &mut pixels[start..start + bounds.width as usize + 1] {
+                    pixel[3] = 0;
+                }
+            }
+        }
+        Ok(fs::write(path, data)?)
     }
 
-    /// La parte della barra con l'orologio, per ogni minuto in cui la prova può trovarsi.
-    fn write_clock(&mut self) -> Outcome {
+    /// La parte della barra con l'orologio, nell'immagine salvata in `path`.
+    fn strip(&mut self, path: &Path) -> Outcome<Strip> {
         // Il contorno di un pulsante con la tastiera ne esce di poco.
         let left = self.find(Part::Bar, "Finestre")?.right() as u32 + 8;
         let right = self.find(Part::Bar, self.name)?.x as u32 - 8;
         let height = self.find(Part::Bar, "Finestre")?.bottom() as u32;
+        let data = fs::read(path)?;
+        let row = |x: u32, y: u32| ((y * SCREEN.0 + x) * 4) as usize;
+        let rows = (0..height).flat_map(|y| &data[row(left, y)..row(right, y)]);
+        Ok(Strip {
+            left,
+            width: right - left,
+            height,
+            pixels: rows.copied().collect(),
+        })
+    }
+
+    /// Disegna la parte con l'orologio per ogni minuto in cui la prova può trovarsi.
+    fn write_clock(&mut self) -> Outcome {
         let clock = format!("{}-{}", self.name, self.clocks);
+        self.clocks += 1;
         let path = self.output.join("orologio.tmp");
-        for minute in 0..MINUTES {
+        for minute in (0..MINUTES).rev() {
             self.state.set_time(START + minute);
             self.settle()?;
             self.desk.save(&path)?;
-            let pixels = fs::read(&path)?;
-            let mut strip = Vec::new();
-            for y in 0..height {
-                let row = |x: u32| ((y * SCREEN.0 + x) * 4) as usize;
-                strip.extend_from_slice(&pixels[row(left)..row(right)]);
-            }
+            self.clock = self.strip(&path)?;
             let name = format!("orologio-{clock}-{minute}.bgrx");
-            fs::write(self.output.join(name), strip)?;
+            fs::write(self.output.join(name), &self.clock.pixels)?;
         }
         fs::remove_file(path)?;
-        self.state.set_time(START);
-        self.clocks += 1;
-        self.is_clock_old = false;
-        let width = right - left;
-        let mut line = String::new();
-        write!(line, "orologio {clock} {MINUTES} {left} 0 {width} {height}")?;
-        self.line(&line);
+        let Strip {
+            left,
+            width,
+            height,
+            ..
+        } = self.clock;
+        self.line(&format!(
+            "orologio {clock} {MINUTES} {left} 0 {width} {height}"
+        ));
+        Ok(())
+    }
+
+    /// L'avviso nell'angolo è rimasto quanto doveva.
+    pub(crate) fn wait_banner(&mut self) -> Outcome {
+        let end = self.state.banner_end().ok_or("nessun avviso")?;
+        self.state.set_now(end);
+        self.settle()
+    }
+
+    /// L'applicazione avviata per ultima si interrompe da sola, dopo aver scritto il testo che lo chiede.
+    pub(crate) fn interrupt(&mut self) -> Outcome {
+        self.write(CRASH)?;
+        self.line("tasti ret");
+        let running = self.applications.pop().ok_or("nessuna applicazione")?;
+        self.desk.windows.disconnect(running.client);
+        self.state.ended(running.number, true);
         self.settle()
     }
 

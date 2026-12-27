@@ -1,7 +1,9 @@
 //! Ciò che la scrivania sa, e che cosa succede quando l'utente la usa.
 
+use std::time::Duration;
+
 use nova_display_protocol::{Margins, News, OpenWindow, Shortcut as Call};
-use nova_preferences::{Applications, MAX_FAVORITES};
+use nova_preferences::{Applications, MAX_FAVORITES, Notifications};
 use nova_supervision::session::{LOG_OUT_CODE, RESTART_CODE, SHUT_DOWN_CODE};
 use nova_ui::core::{Action, Layer, Rect, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
@@ -13,6 +15,10 @@ use crate::layers::{
     self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, FORCE, LAUNCHER, LOG_OUT, Part, RESTART,
     SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
 };
+use crate::notifications::{
+    self, BANNER_CLOSE, BANNER_OPEN, CLEAR, DISMISS, MUTE, NOTIFICATION_LIST, NOTIFICATIONS, OPEN,
+    QUIET, Received,
+};
 use crate::{Installed, search};
 
 /// Tasto Esc, nella pagina 7 delle tabelle USB HID.
@@ -23,6 +29,8 @@ pub enum Menu {
     /// Tutte le applicazioni, con la ricerca.
     Launcher,
     Windows,
+    /// Tutte le notifiche.
+    Notifications,
     User,
     /// L'utente vuole uscire, e alcune applicazioni sono ancora aperte.
     Leaving,
@@ -70,6 +78,8 @@ pub enum Command {
     AskToClose(u64),
     /// Conserva applicazioni preferite e recenti.
     SaveApplications,
+    /// Conserva come l'utente vuole ricevere le notifiche.
+    SaveNotifications,
     End(End),
 }
 
@@ -79,6 +89,10 @@ pub struct State {
     pub(crate) time: String,
     pub(crate) installed: Vec<Installed>,
     pub(crate) applications: Applications,
+    pub(crate) notifications: Notifications,
+    pub(crate) received: Received,
+    /// Tempo trascorso dall'avvio della scrivania.
+    pub(crate) now: Duration,
     /// Applicazioni avviate: numero e nome, in ordine di avvio.
     pub(crate) running: Vec<(u32, String)>,
     /// Il gestore non ha ancora risposto, in ordine di richiesta.
@@ -127,6 +141,16 @@ impl State {
         self.applications = applications;
     }
 
+    /// Come l'utente vuole ricevere le notifiche, letto dal servizio.
+    pub fn set_notifications(&mut self, notifications: Notifications) {
+        self.notifications = notifications;
+    }
+
+    #[must_use]
+    pub fn notifications(&self) -> &Notifications {
+        &self.notifications
+    }
+
     #[must_use]
     pub fn applications(&self) -> &Applications {
         &self.applications
@@ -159,7 +183,15 @@ impl State {
         self.notice(reason);
     }
 
-    pub fn ended(&mut self, id: u32) {
+    /// `is_interrupted` se non ha deciso lei di finire.
+    pub fn ended(&mut self, id: u32, is_interrupted: bool) {
+        let running = self.running.iter().find(|(running, _)| *running == id);
+        if is_interrupted && let Some((_, name)) = running {
+            let name = name.clone();
+            let title = format!("{} si è interrotta", self.owner(id));
+            let text = "Ciò che non era salvato può essere andato perso.";
+            self.warn(title, text, Some(name));
+        }
         self.running.retain(|(running, _)| *running != id);
     }
 
@@ -174,6 +206,7 @@ impl State {
                     self.commands.push(Command::End(leaving.end));
                 }
             }
+            News::Notified(notification) => self.notified(&notification),
             News::Open(window) => {
                 if window.is_focused {
                     self.current = Some(window.number);
@@ -303,6 +336,11 @@ impl State {
                 self.open_settings();
                 None
             }
+            Call::Notifications => {
+                self.toggle(Menu::Notifications);
+                self.is_menu_called = true;
+                None
+            }
         }
     }
 
@@ -325,9 +363,11 @@ impl State {
         // Dal dock, come dalla barra, si arriva a un menu anche senza mouse.
         self.is_menu_called =
             matches!(self.keyboard, Some(Part::Bar | Part::Dock)) || self.is_menu_called();
-        if menu == Menu::Launcher {
-            self.search = TextEdit::default();
-            self.scroll = 0.0;
+        self.scroll = 0.0;
+        match menu {
+            Menu::Launcher => self.search = TextEdit::default(),
+            Menu::Notifications => self.see_all(),
+            _ => {}
         }
         self.leaving = self.leaving.filter(|_| menu == Menu::Leaving);
         self.menu = Some(menu);
@@ -337,7 +377,7 @@ impl State {
         self.menu.is_some() && self.is_menu_called
     }
 
-    fn close_menu(&mut self) {
+    pub(crate) fn close_menu(&mut self) {
         self.leaving = None;
         if self.menu.take().is_some() {
             self.commands.push(Command::ReturnKeyboard);
@@ -353,7 +393,7 @@ impl State {
     }
 
     /// Avvia un'applicazione, o ne porta davanti le finestre una dopo l'altra.
-    fn use_application(&mut self, index: usize) {
+    pub(crate) fn use_application(&mut self, index: usize) {
         let Some(installed) = self.installed.get(index) else {
             return;
         };
@@ -406,7 +446,7 @@ impl State {
                 }
                 return;
             }
-            Action::Scroll(LIST, offset) => {
+            Action::Scroll(LIST | NOTIFICATION_LIST, offset) => {
                 self.scroll = offset;
                 return;
             }
@@ -416,6 +456,19 @@ impl State {
             self.toggle(Menu::Windows);
         } else if id == USER {
             self.toggle(Menu::User);
+        } else if id == NOTIFICATIONS {
+            self.toggle(Menu::Notifications);
+        } else if id == QUIET {
+            self.notifications.is_quiet = !self.notifications.is_quiet;
+            self.commands.push(Command::SaveNotifications);
+        } else if id == CLEAR {
+            self.received.entries.clear();
+        } else if id == BANNER_CLOSE {
+            self.hide_banner();
+        } else if id == BANNER_OPEN {
+            if let Some(entry) = self.hide_banner() {
+                self.open_application(&entry);
+            }
         } else if id == APPLICATIONS || id == LAUNCHER {
             self.toggle(Menu::Launcher);
         } else if id == CLOSE || id == CANCEL {
@@ -437,6 +490,13 @@ impl State {
         } else if id == FORGET {
             self.applications.forget_recent();
             self.commands.push(Command::SaveApplications);
+        } else if let Some(number) = self.entry(id, OPEN) {
+            self.open_entry(number);
+        } else if let Some(number) = self.entry(id, DISMISS) {
+            self.received.remove(number);
+        } else if let Some(number) = self.entry(id, MUTE) {
+            self.mute_entry(number);
+            self.commands.push(Command::SaveNotifications);
         } else if let Some(index) = position(id, WINDOW, self.windows.len()) {
             self.menu = None;
             let number = self.windows[index].number;
@@ -460,6 +520,12 @@ impl State {
         {
             self.open_from_launcher(index);
         }
+    }
+
+    /// Numero della notifica a cui appartiene un pulsante.
+    fn entry(&self, id: WidgetId, button: WidgetId) -> Option<u32> {
+        let mut numbers = self.entries().iter().map(|entry| entry.number);
+        numbers.find(|number| id == button.item(*number))
     }
 
     pub(crate) fn has_settings(&self) -> bool {
@@ -520,8 +586,12 @@ impl Application for Face<'_> {
             Part::Menu if self.state.menu == Some(Menu::Launcher) => {
                 Some(launcher::layer(self.state, theme))
             }
+            Part::Menu if self.state.menu == Some(Menu::Notifications) => {
+                Some(notifications::list(self.state, theme))
+            }
             Part::Menu => layers::menu(self.state, theme),
             Part::Note => layers::note(self.state, width),
+            Part::Banner => notifications::banner(self.state, theme),
         };
         layer.into_iter().collect()
     }

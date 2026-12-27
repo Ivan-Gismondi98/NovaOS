@@ -755,6 +755,8 @@ pub(crate) fn create_desktop(
             format!("identificativo = {name}\nnome = {title}\nversione = 1.0.0\neditore = Prova\n");
         if name == "ricette" {
             manifest += RECIPE_PERMISSIONS;
+        } else if script == Script::Notifications {
+            manifest += "permesso = notifiche: Ricorda ciò che scrivi.\n";
         }
         fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
         fs::copy(
@@ -782,6 +784,10 @@ pub(crate) fn create_desktop(
             install_files(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustyfiles\n")
         }
+        Script::Notifications => (
+            &[(1001, DEEP_BLUE)][..],
+            "preferita = appunti\npreferita = ricette\n",
+        ),
     };
     let write = |name: String, text: &str| {
         let path = content.join("preferenze").join(name);
@@ -821,6 +827,15 @@ fn install_files(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Err
     Ok(())
 }
 
+/// Le scelte del primo utente sono sul disco. Le notifiche no.
+pub(crate) fn check_notifications(directory: &Path) -> Result<(), Error> {
+    expect_file(
+        &extract(directory)?,
+        "/preferenze/1000-notifiche.txt",
+        b"versione = 1\nnon-disturbare = attivo\nsilenziata = appunti\n",
+    )
+}
+
 /// Ciò che i due utenti hanno fatto è sul disco, ognuno nella propria cartella.
 pub(crate) fn check_files(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
@@ -836,10 +851,7 @@ pub(crate) fn check_files(directory: &Path) -> Result<(), Error> {
         ("/utenti/1001/documenti/lettera.txt", DOCUMENTS[4].1),
         // Nel Cestino.
         ("/utenti/1001/documenti/bilancio.csv", ""),
-        (
-            "/utenti/1001/documenti/.cestino/1/elemento",
-            DOCUMENTS[3].1,
-        ),
+        ("/utenti/1001/documenti/.cestino/1/elemento", DOCUMENTS[3].1),
     ] {
         expect_file(&volume, path, expected.as_bytes())?;
     }

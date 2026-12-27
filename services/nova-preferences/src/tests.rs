@@ -7,8 +7,8 @@ use nova_theme::{Color, DockPlacement, MinuteOfDay, Mode, Motion, TextScale, The
 
 use crate::protocol::{Refusal, Reply, Request};
 use crate::{
-    Appearance, Applications, Error, MAX_FAVORITES, MAX_RECENT, MAX_TEXT, NOON, Preferences,
-    Transparency, appearance,
+    Appearance, Applications, Error, MAX_FAVORITES, MAX_MUTED, MAX_RECENT, MAX_TEXT, NOON,
+    Notifications, Preferences, Transparency, appearance,
 };
 
 fn minute(hour: u8, minute: u8) -> MinuteOfDay {
@@ -300,4 +300,37 @@ fn wrong_application_lists_are_refused() {
         .map(|index| alloc::format!("recente = a{index}\n"))
         .collect();
     assert_eq!(parse(&many), Err(Error::Line));
+}
+
+#[test]
+fn notification_choices_fit_in_a_message() {
+    let name = |index: usize| alloc::format!("{index:0>32}");
+    let mut notifications = Notifications::default();
+    notifications.is_quiet = true;
+    for index in 0..=MAX_MUTED {
+        notifications.toggle_muted(&name(index));
+    }
+    // La prima ha ceduto il posto.
+    assert!(!notifications.is_muted(&name(0)));
+    assert!(notifications.is_muted(&name(1)) && notifications.is_muted(&name(MAX_MUTED)));
+    let text = notifications.to_string();
+    assert!(text.len() <= MAX_TEXT, "{}", text.len());
+    assert_eq!(Notifications::parse(&text), Ok(notifications.clone()));
+    let request = Request::SaveNotifications(&text);
+    let mut buffer = [0; MAX_TEXT];
+    let (kind, data) = request.encode(&mut buffer).unwrap();
+    assert_eq!(Request::decode(kind, data), Some(request));
+
+    notifications.toggle_muted(&name(1));
+    assert!(!notifications.is_muted(&name(1)));
+    let parse = |lines: &str| Notifications::parse(&alloc::format!("versione = 1\n{lines}"));
+    assert_eq!(parse(""), Ok(Notifications::default()));
+    assert_eq!(parse("domani = si"), Ok(Notifications::default()));
+    assert_eq!(parse("non-disturbare = forse"), Err(Error::Value));
+    assert_eq!(parse("silenziata = ../a"), Err(Error::Value));
+    assert_eq!(parse("silenziata = a\nsilenziata = a"), Err(Error::Line));
+    assert_eq!(
+        parse("non-disturbare = attivo\nnon-disturbare = spento"),
+        Err(Error::Line)
+    );
 }

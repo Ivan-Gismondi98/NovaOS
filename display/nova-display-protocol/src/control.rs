@@ -11,7 +11,7 @@ use core::time::Duration;
 use crate::Title;
 
 /// I 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x4443_0003;
+pub const PROTOCOL: u32 = 0x4443_0004;
 /// Byte di una richiesta, al massimo.
 pub const MAX_LENGTH: usize = 5 + Title::MAX_LENGTH;
 
@@ -104,18 +104,24 @@ pub struct Rights {
     pub can_paste: bool,
     /// È la scrivania: può aprire superfici fisse e conosce titolo e programma delle finestre di tutti.
     pub is_desktop: bool,
+    /// Mostrare notifiche.
+    pub can_notify: bool,
 }
 
 impl Rights {
     fn encode(self) -> u8 {
-        u8::from(self.can_capture) | u8::from(self.can_paste) << 1 | u8::from(self.is_desktop) << 2
+        u8::from(self.can_capture)
+            | u8::from(self.can_paste) << 1
+            | u8::from(self.is_desktop) << 2
+            | u8::from(self.can_notify) << 3
     }
 
     fn decode(flags: u8) -> Option<Self> {
-        (flags < 8).then_some(Self {
+        (flags < 16).then_some(Self {
             can_capture: flags & 1 != 0,
             can_paste: flags & 2 != 0,
             is_desktop: flags & 4 != 0,
+            can_notify: flags & 8 != 0,
         })
     }
 }
@@ -196,13 +202,14 @@ mod tests {
     fn only_exact_requests_are_accepted() {
         let longest = str::from_utf8(&[b'z'; Title::MAX_LENGTH]).unwrap();
         for name in ["", "Editor di testo", longest] {
-            for flags in 0..8 {
+            for flags in 0..16 {
                 let access = Access::Windows(Program {
                     name: Title::new(name),
                     rights: Rights {
                         can_capture: flags & 1 != 0,
                         can_paste: flags & 2 != 0,
                         is_desktop: flags & 4 != 0,
+                        can_notify: flags & 8 != 0,
                     },
                     number: u32::MAX - 1,
                 });
@@ -216,7 +223,7 @@ mod tests {
         assert_eq!(length, 0);
         // Diritti sconosciuti o assenti, nome ingannevole, dati di troppo.
         for (kind, data) in [
-            (1, &[8, 0, 0, 0, 0][..]),
+            (1, &[16, 0, 0, 0, 0][..]),
             (1, &[0; 4]),
             (1, "\0\0\0\0\0a\u{202e}b".as_bytes()),
             (2, &[0]),

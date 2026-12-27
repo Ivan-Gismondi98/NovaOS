@@ -6,7 +6,7 @@ use alloc::string::{String, ToString};
 use nova_audit_log::Result as Outcome;
 use nova_permissions::Owner;
 use nova_preferences::protocol::{Refusal, Request};
-use nova_preferences::{Applications, Preferences};
+use nova_preferences::{Applications, Notifications, Preferences};
 use nova_program::files::{Error as FileError, FileError as Kind, Refusal as FileRefusal};
 use nova_rt::ipc::{Event, Handle};
 use nova_rt::{CallError, Rights};
@@ -77,6 +77,7 @@ pub struct Settings {
     /// L'ospite non lascia nulla sul disco.
     guest: Preferences,
     guest_applications: Applications,
+    guest_notifications: Notifications,
     changes: Event,
     audit: Audit,
 }
@@ -88,6 +89,7 @@ impl Settings {
             current: None,
             guest: Preferences::default(),
             guest_applications: Applications::default(),
+            guest_notifications: Notifications::default(),
             changes: Event::new()?,
             audit: Audit::default(),
         })
@@ -109,6 +111,7 @@ impl Settings {
                 if owner == Owner::Guest {
                     self.guest = Preferences::default();
                     self.guest_applications = Applications::default();
+                    self.guest_notifications = Notifications::default();
                 }
                 DONE
             }
@@ -135,6 +138,16 @@ impl Settings {
             (Client::Session(owner), Request::SaveApplications(text)) => {
                 match Applications::parse(text) {
                     Ok(applications) => saved(self.save_applications(owner, applications))?,
+                    Err(_) => Err(Refusal::Invalid),
+                }
+            }
+            (Client::Session(owner), Request::ReadNotifications) => {
+                let text = self.notifications(manager, owner)?.to_string();
+                Ok((Some(text), Attachment::Nothing))
+            }
+            (Client::Session(owner), Request::SaveNotifications(text)) => {
+                match Notifications::parse(text) {
+                    Ok(notifications) => saved(self.save_notifications(owner, notifications))?,
                     Err(_) => Err(Refusal::Invalid),
                 }
             }
@@ -208,6 +221,34 @@ impl Settings {
             Owner::User(user) => {
                 let text = applications.to_string();
                 self.files.save(user, Document::Applications, &text)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn notifications(
+        &mut self,
+        manager: &mut Manager,
+        owner: Owner,
+    ) -> Result<Notifications, Problem> {
+        let Owner::User(user) = owner else {
+            return Ok(self.guest_notifications.clone());
+        };
+        let parse = |text: &str| Notifications::parse(text).ok();
+        let found = self.load(manager, user, Document::Notifications, parse)?;
+        Ok(found.unwrap_or_default())
+    }
+
+    fn save_notifications(
+        &mut self,
+        owner: Owner,
+        notifications: Notifications,
+    ) -> Result<(), Problem> {
+        match owner {
+            Owner::Guest => self.guest_notifications = notifications,
+            Owner::User(user) => {
+                let text = notifications.to_string();
+                self.files.save(user, Document::Notifications, &text)?;
             }
         }
         Ok(())

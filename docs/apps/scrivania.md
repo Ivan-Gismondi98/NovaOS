@@ -1,6 +1,6 @@
 # Scrivania
 
-La barra superiore, il dock, il launcher e i menu. Le scelte e i motivi sono nelle decisioni [0102](../decisions/0102-barra-dock-e-ripartenza.md) e [0103](../decisions/0103-launcher-e-uscita.md).
+La barra superiore, il dock, il launcher e i menu. Le scelte e i motivi sono nelle decisioni [0102](../decisions/0102-barra-dock-e-ripartenza.md), [0103](../decisions/0103-launcher-e-uscita.md) e [0107](../decisions/0107-notifiche.md).
 
 ![Tre scrivanie: in NOVA Pure due finestre, barra in alto e dock in basso; in Cosmic il dock a sinistra; in Deep Blue il menu Finestre aperto, con il testo grande](../design/prototipo/nova-os-scrivania.jpg)
 
@@ -17,10 +17,11 @@ La barra superiore, il dock, il launcher e i menu. Le scelte e i motivi sono nel
 
 | Parte | Contenuto |
 |---|---|
-| Barra | Applicazioni, menu Finestre, ora, menu dell'utente |
+| Barra | Applicazioni, menu Finestre, ora, notifiche, menu dell'utente |
 | Dock | Launcher, applicazioni preferite e altre applicazioni aperte, con un segno sotto queste ultime e il nome quando si indicano. In basso o a sinistra, secondo le [preferenze](../services/preferenze.md) o il tema |
 | Launcher | Ricerca, applicazioni preferite, recenti e installate, uscita |
 | Menu Finestre | Finestre aperte, dall'ultima usata: sceglierne una la porta davanti |
+| [Notifiche](#notifiche) | Avviso nell'angolo, elenco, Non disturbare |
 | Menu dell'utente | [Impostazioni](impostazioni.md), uscita, riavvio e spegnimento |
 
 Un'applicazione già aperta torna davanti. Se è già in uso si passa alla sua finestra successiva. Se non si avvia, un avviso dice perché.
@@ -35,6 +36,23 @@ Si scrive subito: la ricerca guarda nome e descrizione, senza badare ad accenti 
 
 La puntina accanto a un'applicazione la aggiunge al dock o la toglie. Le preferite sono al massimo dodici, le recenti sei; «Cancella recenti» le dimentica. Ogni utente ritrova le proprie dopo il riavvio. Le conserva il [servizio delle preferenze](../services/preferenze.md#applicazioni-preferite-e-recenti), e le conosce solo la scrivania.
 
+## Notifiche
+
+![Notifiche in NOVA OS: l'avviso di un'applicazione in NOVA Pure e quello di un'applicazione che si è interrotta in NOVA Deep Blue](../design/prototipo/nova-os-notifiche.jpg)
+
+*Schermate reali in QEMU, affiancate. Le applicazioni sono di prova.*
+
+L'avviso compare in basso a destra per otto secondi e non prende la tastiera. La campanella nella barra dice quante notifiche sono arrivate e apre l'elenco, dal quale si può:
+
+- aprire l'applicazione che ha inviato la notifica;
+- togliere una notifica o cancellarle tutte;
+- silenziare un'applicazione, o riattivarla;
+- accendere Non disturbare.
+
+Con un'applicazione silenziata, o con Non disturbare, gli avvisi non compaiono ma le notifiche arrivano nell'elenco. Queste due scelte restano dopo il riavvio; le notifiche no, e spariscono con la sessione.
+
+Un'applicazione può inviarne solo con il permesso [`notifiche`](../services/permessi.md#profili). Titolo e testo sono suoi, il nome lo scrive il sistema. Se un'applicazione si interrompe, è la scrivania ad avvisare.
+
 ## Uscita
 
 Prima di uscire, riavviare o spegnere, la scrivania chiede a ogni finestra di chiudersi, così un'applicazione può proporre di salvare. Se dopo cinque secondi qualcuna è ancora aperta, l'utente vede quali e sceglie se annullare o continuare comunque.
@@ -47,6 +65,7 @@ Prima di uscire, riavviare o spegnere, la scrivania chiede a ogni finestra di ch
 | Sistema+B | Passa alla barra |
 | Sistema+T | Passa al dock |
 | Sistema+I | Apre le Impostazioni |
+| Sistema+N | Apre le notifiche |
 | Tab, frecce | Cambia elemento |
 | Invio, Spazio | Usa l'elemento |
 | Esc | Chiude il menu, o torna alla finestra |
@@ -59,7 +78,7 @@ Il gestore delle applicazioni concede un diritto, `is_desktop`, al solo programm
 
 | Richiesta | Effetto |
 |---|---|
-| `OpenPanel` | Superficie senza cornice, anche trasparente, sopra a ogni finestra: in alto, in basso, a sinistra o come menu |
+| `OpenPanel` | Superficie senza cornice, anche trasparente, sopra a ogni finestra: in alto, in basso, a sinistra, nell'angolo o come menu |
 | `Reserve` | Spazio che le finestre ingrandite lasciano libero, al massimo un quarto di ogni lato |
 | `Activate` | Porta davanti una finestra |
 | `AskToClose` | Chiede a una finestra di chiudersi, come il suo pulsante |
@@ -89,13 +108,20 @@ Lo scenario `launcher` continua con lo stesso metodo:
 - `mario`, NOVA Pure: aggiunge un'applicazione al dock, ne cerca un'altra e scrive un testo che la fa rifiutare di chiudersi. Riavvia, annulla, poi riavvia comunque. Dopo il vero riavvio della macchina virtuale ritrova dock e recenti, ed esce mentre un'applicazione si chiude da sé;
 - `anna`, NOVA Deep Blue con testo al 150%: launcher con la tastiera, ricerca senza risultati, launcher con il tocco. Spegne, e la macchina virtuale si spegne davvero.
 
+Lo scenario `notifiche`:
+
+- `mario`, NOVA Pure: riceve una notifica mentre scrive, apre l'elenco, silenzia l'applicazione e accende Non disturbare. Un'applicazione senza permesso prova a inviarne una, e non arriva nulla;
+- `anna`, NOVA Deep Blue: un'applicazione si interrompe, l'avviso lo segnala e la riapre. L'elenco si usa con la tastiera;
+- sul disco restano le scelte, non le notifiche.
+
 Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da verificare comodità e precisione.
 
 ## Limiti attuali
 
 - Si avvia solo nelle prove: manca la schermata di accesso, prevista con la tappa 13.9.
 - Il launcher cerca solo applicazioni: le singole impostazioni si cercano nelle Impostazioni, i documenti arrivano con RustyFiles. Le applicazioni non hanno categorie, perché i pacchetti non le dichiarano.
-- Il cestino arriva con RustyFiles, tappa 13.6; notifiche e Controlli rapidi con la 13.7.
+- Il Cestino si apre da [RustyFiles](rustyfiles.md), non dal dock. I Controlli rapidi arrivano con la seconda parte della tappa 13.7.
+- Le notifiche non hanno pulsanti, immagini o suoni.
 - Le applicazioni installate hanno la stessa icona, con la prima lettera del nome. Solo quelle del sistema ne hanno una propria.
 - L'ordine delle preferite è quello di aggiunta.
 - Riavvio e spegnimento sono provati solo in QEMU, non su un computer fisico.

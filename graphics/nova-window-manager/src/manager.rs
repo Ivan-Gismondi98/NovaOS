@@ -1,11 +1,11 @@
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, VecDeque};
 use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_display_protocol::control::Program;
 use nova_display_protocol::{
-    Appearance, Area, Event, EventKind, Margins, OpenWindow, Place, Point, Refusal, Request, Size,
-    Title, WindowId,
+    Appearance, Area, Event, EventKind, Margins, Notification, OpenWindow, Place, Point, Refusal,
+    Request, Size, Title, WindowId,
 };
 
 use crate::geometry::{screen_near, screen_of, sides};
@@ -80,6 +80,8 @@ pub struct WindowManager {
     opened: i32,
     /// Spazio riservato alla scrivania, anche mentre riparte.
     pub(crate) margins: Margins,
+    /// Notifiche che la scrivania non ha ancora ricevuto, dalla prima. La aspettano anche mentre riparte.
+    pub(crate) notifications: VecDeque<Notification>,
 }
 
 impl WindowManager {
@@ -100,6 +102,7 @@ impl WindowManager {
             now: Duration::ZERO,
             opened: 0,
             margins: Margins::default(),
+            notifications: VecDeque::new(),
         }
     }
 
@@ -212,6 +215,7 @@ impl WindowManager {
                 self.windows.push(window);
                 self.configure(key);
             }
+            Request::Notify(message) => self.notify(client, message),
             Request::Reserve(_)
             | Request::Activate(_)
             | Request::TakeKeyboard(_)

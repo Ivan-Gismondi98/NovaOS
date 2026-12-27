@@ -1,5 +1,5 @@
 //! Usa su Linux la stessa scrivania, con le stesse regole delle finestre, e scrive le azioni e le immagini attese da uno
-//! scenario: `scrivania -- <cartella> <scrivania, launcher, impostazioni o rustyfiles>`.
+//! scenario: `scrivania -- <cartella> <scrivania, launcher, impostazioni, rustyfiles o notifiche>`.
 
 #[path = "../../../nova-compositor/examples/comune/mod.rs"]
 mod comune;
@@ -82,6 +82,7 @@ fn anna(session: &mut Session) -> Outcome {
     session.maximize()?;
     session.look("ingrandita")?;
     session.call(Shortcut::Bar, "b")?;
+    session.key(TAB)?;
     session.key(TAB)?;
     session.key(TAB)?;
     session.key(ENTER)?;
@@ -289,6 +290,58 @@ fn anna_files(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Un'applicazione avvisa, e l'utente decide che cosa vedere. L'altra non ha il permesso.
+fn mario_notifications(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("aperta")?;
+    session.key(TAB)?;
+    session.write("spesa")?;
+    session.key(ENTER)?;
+    session.look("avviso")?;
+    session.wait_banner()?;
+    session.look("nella-barra")?;
+    session.click(Part::Bar, "1 nuova")?;
+    session.look("elenco")?;
+    session.click(Part::Menu, "Silenzia")?;
+    session.look("silenziata")?;
+    session.click(Part::Menu, "Non disturbare")?;
+    session.look("non-disturbare")?;
+    session.key(ESCAPE)?;
+    session.look("menu-chiuso")?;
+    session.key(ENTER)?;
+    session.look("senza-avviso")?;
+
+    session.click(Part::Dock, "Ricette")?;
+    session.look("senza-permesso")?;
+    session.key(TAB)?;
+    session.write("forno")?;
+    session.key(ENTER)?;
+    session.look("nessuna-notifica")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Il sistema avvisa di un'interruzione, e l'applicazione riparte dall'avviso. Con il testo al 150%.
+fn anna_notifications(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Ricette")?;
+    session.look("aperta")?;
+    session.key(TAB)?;
+    session.interrupt()?;
+    session.look("interrotta")?;
+    session.click(Part::Banner, "Apri")?;
+    session.look("riaperta")?;
+    session.call(Shortcut::Notifications, "n")?;
+    session.look("elenco-vuoto")?;
+    session.key(ESCAPE)?;
+    session.look("elenco-chiuso")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Una sessione: utente, preferenze che `tools/nova-dev` scrive sul disco, azioni, uscita.
 type Turn = (&'static str, &'static str, fn(&mut Session) -> Outcome, End);
 
@@ -313,6 +366,11 @@ const RUSTY_FILES: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_files, End::ShutDown),
 ];
 
+const NOTIFICATIONS: [Turn; 2] = [
+    ("mario", "", mario_notifications, End::LogOut),
+    ("anna", DEEP_BLUE, anna_notifications, End::ShutDown),
+];
+
 fn main() -> Outcome {
     let mut arguments = std::env::args().skip(1);
     let output = PathBuf::from(arguments.next().ok_or("manca la cartella")?);
@@ -321,6 +379,7 @@ fn main() -> Outcome {
         Some("launcher") => (LAUNCHER.to_vec(), &[]),
         Some("impostazioni") => (SETTINGS.to_vec(), &[]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
+        Some("notifiche") => (NOTIFICATIONS.to_vec(), &APPLICATIONS),
         _ => return Err("scenario sconosciuto".into()),
     };
     fs::create_dir_all(&output)?;

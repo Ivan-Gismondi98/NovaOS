@@ -68,6 +68,10 @@ Se il file è rovinato valgono i valori iniziali. L'originale diventa `<numero>.
 
 `preferenze/<numero dell'utente>-applicazioni.txt` contiene le applicazioni preferite e quelle recenti, scritte e protette allo stesso modo. Raccontano che cosa usa una persona: le legge soltanto la sua sessione. Il programma iniziale, che pure conosce l'aspetto, riceve un rifiuto.
 
+### Notifiche
+
+`preferenze/<numero dell'utente>-notifiche.txt` contiene Non disturbare e le applicazioni silenziate, venti al massimo. Anche queste le legge soltanto la sessione. Le [notifiche](../apps/scrivania.md#notifiche) non si salvano.
+
 ## Se un servizio si interrompe
 
 - **Preferenze:** finestre e aspetto restano com'erano. La sessione chiede un nuovo canale al programma iniziale.
@@ -86,6 +90,7 @@ Se il file è rovinato valgono i valori iniziali. L'originale diventa `<numero>.
 | Il servizio interrotto a metà di una richiesta torna con le stesse preferenze | QEMU |
 | Le scelte fatte nelle Impostazioni valgono subito e restano sul disco | QEMU, scenario `impostazioni` |
 | Le applicazioni preferite restano dopo un riavvio | QEMU, scenario `launcher` |
+| Non disturbare e applicazioni silenziate restano sul disco | QEMU, scenario `notifiche` |
 | Un file rovinato dà i valori iniziali e lascia una nota nel registro | QEMU, con controllo del disco da Linux |
 | Il computer si riavvia di colpo durante salvataggi continui: si trova una scelta intera | QEMU |
 | Dopo il riavvio l'utente ritrova il proprio aspetto; un altro utente e l'ospite hanno i valori iniziali | QEMU |
@@ -94,7 +99,6 @@ Il confronto ammette 2 su 255 per colore e 8 punti isolati, come per i [componen
 
 ## Limiti attuali
 
-- Non c'è ancora una pagina per scegliere: arriva con RustySettings, tappa 13.5.
 - Il passaggio tra chiaro e scuro mentre il computer è in uso è provato solo su Linux; in QEMU si prova la scelta secondo l'ora.
 - Cornici e sfondo cambiano un istante prima del contenuto delle finestre, che ogni programma ridisegna da sé.
 - Leggere lo sfondo nuovo ferma l'input per un momento.

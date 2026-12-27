@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use nova_display_protocol::{
-    Button, Cursor, EventKind, Modifiers, Phase, Scale, Size, TransparencyCost,
+    Button, Cursor, EventKind, Message, Modifiers, Phase, Scale, Size, TransparencyCost,
 };
 use nova_icons::IconStore;
 use nova_preferences::appearance::resolve;
@@ -71,6 +71,11 @@ pub trait Application {
     /// Un passo breve di un lavoro, oppure un controllo periodico. Vero se la schermata può essere cambiata.
     fn work(&mut self) -> bool {
         false
+    }
+
+    /// Notifica da mostrare all'utente, una alla volta. Si vede solo se l'applicazione ha il permesso.
+    fn take_notification(&mut self) -> Option<Message> {
+        None
     }
 
     /// L'utente vuole chiudere la finestra. Falso se prima l'applicazione deve chiedere qualcosa.
