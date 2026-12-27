@@ -1,5 +1,12 @@
 use crate::{Endpoint, descriptor};
 
+/// A chi è rivolta una richiesta.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recipient {
+    Interface = 1,
+    Endpoint = 2,
+}
+
 /// Richiesta di controllo: ogni dispositivo le accetta sul suo primo canale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Request {
@@ -17,8 +24,6 @@ impl Request {
     pub(crate) const CLASS: u8 = 0x20;
     /// La richiesta riguarda una porta di un concentratore.
     pub(crate) const OTHER: u8 = 3;
-    /// La richiesta riguarda un'interfaccia.
-    const INTERFACE: u8 = 1;
 
     /// Legge i primi `length` byte di una descrizione. Il dispositivo può inviarne meno.
     #[must_use]
@@ -36,7 +41,7 @@ impl Request {
     #[must_use]
     pub fn read_report_descriptor(interface: u8, length: u16) -> Self {
         Self {
-            kind: Self::READ | Self::INTERFACE,
+            kind: Self::READ | Recipient::Interface as u8,
             index: interface.into(),
             ..Self::read_descriptor(descriptor::REPORT, length)
         }
@@ -57,14 +62,36 @@ impl Request {
     /// Permette di usare di nuovo un canale su cui il dispositivo ha rifiutato una richiesta.
     #[must_use]
     pub fn clear_stall(endpoint: &Endpoint) -> Self {
-        const ENDPOINT: u8 = 2;
-        let direction = if endpoint.is_input { 0x80 } else { 0 };
         Self {
-            kind: ENDPOINT,
+            kind: Recipient::Endpoint as u8,
             code: 1,
             value: 0,
-            index: (direction | endpoint.number).into(),
+            index: endpoint.address().into(),
             length: 0,
+        }
+    }
+
+    /// Sceglie una variante di un'interfaccia.
+    #[must_use]
+    pub fn set_interface(interface: u8, alternate: u8) -> Self {
+        Self {
+            kind: Recipient::Interface as u8,
+            code: 11,
+            value: alternate.into(),
+            index: interface.into(),
+            length: 0,
+        }
+    }
+
+    /// Richiesta definita dalla classe del dispositivo. Il bit più alto di `code` indica che legge dati.
+    #[must_use]
+    pub fn class(recipient: Recipient, code: u8, value: u16, index: u16, length: u16) -> Self {
+        Self {
+            kind: (code & Self::READ) | Self::CLASS | recipient as u8,
+            code,
+            value,
+            index,
+            length,
         }
     }
 

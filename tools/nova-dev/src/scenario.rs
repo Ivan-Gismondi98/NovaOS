@@ -61,6 +61,8 @@ pub(crate) enum Devices {
     Sound,
     /// Come [`Self::Sound`], con schede Intel HDA.
     HdaSound,
+    /// Cuffie USB, collegate e tolte a macchina accesa, e una scheda virtuale.
+    UsbSound,
     /// Una scheda grafica con due schermi, il secondo scollegato, controllati da questo programma.
     Screens,
     /// Tastiera, mouse, tavoletta e schermo tattile, usati da questo programma.
@@ -1220,6 +1222,25 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "audio-usb",
+        description: "cuffie USB collegate e tolte mentre un programma suona",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::UsbSound,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Cuffie USB provate",
+            "Cuffie USB tolte",
+            "Suono passato alle cuffie USB",
+            "Suono tornato al computer",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "usb",
         description: "tastiera e mouse USB, collegati e tolti a macchina accesa",
         program: Program::Kernel,
@@ -2126,7 +2147,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "interazione-usb",
-        description: "finestre usate con tastiera e mouse USB, e una chiavetta letta e tolta",
+        description: "finestre usate con tastiera, mouse e cuffie USB, e una chiavetta letta e tolta",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -2137,9 +2158,9 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "0627:0001, tastiera",
             "Finestre pronte",
-            "Suono dispositivi.usb-rimosso: Unavailable",
-            "Suono dispositivi.non-riconosciuto: Unavailable",
-            "Suono dispositivi.usb-collegato: Unavailable",
+            "Suono dispositivi.usb-rimosso: Played",
+            "Suono dispositivi.non-riconosciuto: Played",
+            "Suono dispositivi.usb-collegato: Played",
             "Testo: chiusa",
             "Interazione provata",
             "Sistema chiuso",

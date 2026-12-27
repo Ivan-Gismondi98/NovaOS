@@ -1,18 +1,26 @@
 //! Schede audio in uso. Quando una si ferma si passa a un'altra, e intanto se ne chiedono di nuove.
+//!
+//! Quelle USB si prendono dai loro driver appena vengono collegate, e hanno la precedenza sulle altre.
 
 use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_rt::CallError;
-use nova_rt::ipc::{Channel, Handle};
-use nova_service::Resources;
-use nova_sound::{Broken, Description, Direction};
+use nova_rt::ipc::{Channel, Event, Handle, Message, Received};
+use nova_service::{Resources, read_group};
+use nova_sound::{Broken, Description, Direction, removable};
 use nova_sound_port::{Card, CardError, Receiver, Sender};
 
 const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Attesa prima di chiedere di nuovo le schede. Raddoppia ogni volta, fino al massimo.
 const FIRST_RETRY: Duration = Duration::from_millis(200);
 const LAST_RETRY: Duration = Duration::from_secs(20);
+/// Tempo concesso a un driver per consegnare una scheda.
+const TAKE_TIMEOUT: Option<Duration> = Some(Duration::from_secs(1));
+/// Schede USB usate insieme, al massimo. Il servizio attende anche sui loro canali.
+const MAX_REMOVABLE: usize = 4;
+/// Driver USB, al massimo.
+const MAX_SOURCES: usize = 6;
 
 /// La scheda non funziona più.
 pub(crate) struct Lost;
@@ -40,6 +48,44 @@ struct Known {
     number: u32,
     card: Card,
     offers: Description,
+    /// Consegnata da una [`Source`].
+    is_removable: bool,
+}
+
+/// Driver che consegna le schede collegate a computer acceso.
+struct Source {
+    channel: Channel,
+    /// Segnalato quando ce n'è una nuova.
+    event: Event,
+}
+
+impl Source {
+    /// Il canale è già limitato alle schede audio.
+    fn new(channel: Channel) -> Option<Self> {
+        let received = ask(&channel, removable::WATCH).ok()?;
+        let [event, ..] = received.handles;
+        let event = event.filter(|_| received.kind == removable::WATCHING)?;
+        Some(Self {
+            channel,
+            event: Event(event),
+        })
+    }
+
+    /// Una scheda che nessuno sta usando. Un errore riguarda il driver.
+    fn take(&self) -> Result<Option<Card>, CallError> {
+        let [card, ..] = ask(&self.channel, removable::TAKE)?.handles;
+        Ok(card.map(|card| Card::new(Channel(card))))
+    }
+}
+
+fn ask(source: &Channel, kind: u32) -> Result<Received, CallError> {
+    let mut message = Message {
+        protocol: removable::PROTOCOL,
+        kind,
+        ..Message::default()
+    };
+    source.send(&mut message, NOW)?;
+    source.receive(&mut [], TAKE_TIMEOUT)
 }
 
 /// Porta verso una scheda.
@@ -49,9 +95,15 @@ pub(crate) struct Port<P> {
 }
 
 pub(crate) struct Cards {
+    /// Dalla preferita: prima quelle USB, dall'ultima collegata.
     all: Vec<Known>,
     last: u32,
-    /// Quando chiedere quelle che mancano, e l'attesa successiva.
+    sources: Vec<Source>,
+    /// Driver USB del computer, che possono non essere ancora pronti.
+    expected: usize,
+    /// Una scheda del computer si è fermata e può tornare.
+    is_missing: bool,
+    /// Quando chiedere ciò che manca, e l'attesa successiva.
     retry: Option<(Duration, Duration)>,
 }
 
@@ -60,62 +112,119 @@ impl Cards {
         let mut cards = Self {
             all: Vec::new(),
             last: 0,
+            sources: Vec::new(),
+            expected: 0,
+            is_missing: false,
             retry: None,
         };
-        cards.add(resources);
+        cards.give(resources);
         cards
     }
 
-    fn add(&mut self, resources: Resources) {
-        for handle in resources.into_iter().flatten() {
-            let card = Card::new(Channel(handle));
-            if let Ok(offers) = card.describe() {
-                self.last += 1;
-                self.all.push(Known {
-                    number: self.last,
-                    card,
-                    offers,
-                });
+    fn add(&mut self, card: Card, is_removable: bool) {
+        // Una scheda che non risponde è già stata tolta o si è fermata.
+        let Ok(offers) = card.describe() else {
+            return;
+        };
+        self.last += 1;
+        let place = if is_removable { 0 } else { self.all.len() };
+        let known = Known {
+            number: self.last,
+            card,
+            offers,
+            is_removable,
+        };
+        self.all.insert(place, known);
+    }
+
+    /// Risorse del servizio, all'avvio o dopo una richiesta di [`Self::take_request`]. I driver USB si aggiungono a
+    /// quelli già noti, mentre le schede sostituiscono quelle di prima, se sono di più.
+    pub(crate) fn give(&mut self, resources: Resources) {
+        let [sources, cards @ ..] = resources;
+        if let Some(group) = sources {
+            let sources = &mut self.sources;
+            let count = read_group(group, |channel| {
+                if sources.len() < MAX_SOURCES {
+                    sources.extend(Source::new(channel));
+                }
+            });
+            self.expected = usize::from(count).min(MAX_SOURCES);
+        }
+        let fixed = self.all.iter().filter(|known| !known.is_removable).count();
+        if cards.iter().flatten().count() > fixed {
+            self.all.retain(|known| known.is_removable);
+            for card in cards.into_iter().flatten() {
+                self.add(Card::new(Channel(card)), false);
+            }
+            self.is_missing = false;
+        }
+        for index in (0..self.sources.len()).rev() {
+            self.collect(index);
+        }
+        if self.is_incomplete() && self.retry.is_none() {
+            self.ask_soon();
+        }
+    }
+
+    /// Prende da un driver le schede nuove, finché c'è posto.
+    fn collect(&mut self, source: usize) {
+        while self.all.iter().filter(|known| known.is_removable).count() < MAX_REMOVABLE {
+            match self.sources[source].take() {
+                Ok(Some(card)) => self.add(card, true),
+                Ok(None) => break,
+                Err(_) => {
+                    self.sources.remove(source);
+                    self.ask_soon();
+                    break;
+                }
             }
         }
     }
 
-    /// Sostituisce le schede con quelle appena ricevute, se sono di più. Restituisce falso se restano
-    /// quelle di prima.
-    pub(crate) fn replace(&mut self, resources: Resources) -> bool {
-        if resources.iter().flatten().count() <= self.all.len() {
-            return false;
-        }
-        self.all.clear();
-        self.add(resources);
-        if !self.all.is_empty() {
-            self.retry = None;
-        }
-        true
+    /// Falso se non c'è una scheda e non può arrivarne una.
+    pub(crate) fn is_usable(&self) -> bool {
+        !self.all.is_empty() || self.expected > 0
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.all.is_empty()
+    /// Manca una scheda del computer o un driver USB.
+    fn is_incomplete(&self) -> bool {
+        self.is_missing || self.sources.len() < self.expected
+    }
+
+    /// Uno per ogni driver USB: vedere [`Self::signaled`].
+    pub(crate) fn events(&self) -> impl Iterator<Item = &Handle> {
+        self.sources.iter().map(|source| &source.event.0)
+    }
+
+    /// È stato segnalato l'evento in questa posizione, se è uno di [`Self::events`].
+    pub(crate) fn signaled(&mut self, event: usize) {
+        if event < self.sources.len() {
+            self.collect(event);
+        }
     }
 
     /// Vero se una scheda può farlo, oppure se quella che manca può tornare.
     pub(crate) fn can(&self, direction: Direction) -> bool {
-        self.retry.is_some() || self.all.iter().any(|known| known.offers.has(direction))
+        self.is_incomplete() || self.all.iter().any(|known| known.offers.has(direction))
     }
 
     pub(crate) fn channels(&self) -> impl Iterator<Item = &Handle> {
-        self.all.iter().map(|known| &known.card.channel().0)
+        let cards = self.all.iter().map(|known| &known.card.channel().0);
+        cards.chain(self.sources.iter().map(|source| &source.channel.0))
     }
 
-    /// Toglie le schede il cui driver si è fermato: non invia messaggi di sua iniziativa, ma il suo canale
-    /// si chiude.
+    /// Toglie le schede scollegate e ciò il cui driver si è fermato: un driver non invia messaggi di sua iniziativa, ma
+    /// il suo canale si chiude.
     pub(crate) fn check(&mut self) {
-        let count = self.all.len();
-        self.all.retain(|known| {
-            known.card.channel().receive(&mut [], NOW).err() == Some(CallError::TimedOut)
-        });
-        if self.all.len() < count {
+        let is_open =
+            |channel: &Channel| channel.receive(&mut [], NOW).err() == Some(CallError::TimedOut);
+        let count = self.sources.len();
+        self.sources.retain(|source| is_open(&source.channel));
+        if self.sources.len() < count {
             self.ask_soon();
+        }
+        while let Some(lost) = self.all.iter().find(|known| !is_open(known.card.channel())) {
+            self.lose(lost.number);
         }
     }
 
@@ -123,33 +232,49 @@ impl Cards {
         self.retry = Some((nova_rt::now(), FIRST_RETRY));
     }
 
-    pub(crate) fn has<P>(&self, port: &Port<P>) -> bool {
-        self.all.iter().any(|known| known.number == port.card)
+    /// Lascia una porta la cui scheda non c'è più, oppure non è più la preferita.
+    pub(crate) fn keep_best<P>(&mut self, port: &mut Option<Port<P>>, direction: Direction) {
+        let mut all = self.all.iter();
+        let best = all.find(|known| known.offers.has(direction));
+        let best = best.map(|known| known.number);
+        if let Some(port) = port.take_if(|port| Some(port.card) != best) {
+            self.close(port, direction);
+        }
     }
 
     /// Smette di usare la scheda di una porta.
     pub(crate) fn lose(&mut self, card: u32) {
-        self.all.retain(|known| known.number != card);
-        self.ask_soon();
+        let Some(place) = self.all.iter().position(|known| known.number == card) else {
+            return;
+        };
+        if self.all.remove(place).is_removable {
+            // Se è ancora collegata si può riprendere, ma non di continuo: potrebbe essere difettosa.
+            let at = nova_rt::now() + FIRST_RETRY;
+            self.retry.get_or_insert((at, FIRST_RETRY));
+        } else {
+            self.is_missing = true;
+            self.ask_soon();
+        }
     }
 
-    /// Attesa prima della prossima richiesta, se manca una scheda.
+    /// Attesa prima della prossima richiesta, se manca qualcosa.
     pub(crate) fn next_request(&self) -> Option<Duration> {
         let (at, _) = self.retry?;
         Some(at.saturating_sub(nova_rt::now()))
     }
 
-    /// Vero se è il momento di chiedere le schede che mancano.
+    /// Vero se è il momento di chiedere le risorse che mancano.
     pub(crate) fn take_request(&mut self) -> bool {
         let now = nova_rt::now();
-        match &mut self.retry {
-            Some((at, delay)) if now >= *at => {
-                *at = now + *delay;
-                *delay = (*delay * 2).min(LAST_RETRY);
-                true
-            }
-            _ => false,
+        let Some((_, delay)) = self.retry.filter(|(at, _)| now >= *at) else {
+            return false;
+        };
+        for index in (0..self.sources.len()).rev() {
+            self.collect(index);
         }
+        let is_incomplete = self.is_incomplete();
+        self.retry = is_incomplete.then(|| (now + delay, (delay * 2).min(LAST_RETRY)));
+        is_incomplete
     }
 
     /// Apre una porta con la prima scheda che la concede.

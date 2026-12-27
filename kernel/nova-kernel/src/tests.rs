@@ -102,6 +102,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "disco-sata" => check_sata(info),
         "rete" | "rete-intel" | "rete-intel-server" => check_network(info),
         "audio" | "audio-hda" => check_sound(info),
+        "audio-usb" => check_usb_sound(info),
         "schermo-avvio" => check_firmware_screen(info),
         "schermo" => check_screens(info),
         "input" => check_inputs(info),
@@ -1785,28 +1786,52 @@ fn check_network(info: &BootInfo<'_>) {
 /// Due schede audio usate tramite il gestore dei dispositivi. Al termine tools/nova-dev
 /// controlla il suono riprodotto.
 fn check_sound(info: &BootInfo<'_>) {
-    const MULTIMEDIA: u8 = 4;
-    let is_card = |device: &Arc<Device>| device.function.class == MULTIMEDIA;
-    let mut cards = device::all().into_iter().filter(is_card);
-    let (Some(speaker), Some(microphone)) = (cards.next(), cards.next()) else {
+    let [Some(speaker), Some(microphone)] = sound_cards() else {
         panic!("schede audio assenti");
     };
     let [manager, driver, service] =
         ["dispositivi", "driver-audio", "audio"].map(|name| program_object(info, name));
+    let first = [manager, driver, speaker, microphone];
+    use_sound(info, first, [service], Behavior::UseSound);
+}
+
+/// Cuffie USB, collegate e tolte da tools/nova-dev, e una scheda audio.
+fn check_usb_sound(info: &BootInfo<'_>) {
+    let [Some(speaker), _] = sound_cards() else {
+        panic!("scheda audio assente");
+    };
+    let programs = ["dispositivi", "driver-audio", "driver-usb", "audio"];
+    let programs = programs.map(|name| program_object(info, name));
+    let devices = [speaker, Object::Device(usb_controller())];
+    use_sound(info, programs, devices, Behavior::UseUsbSound);
+}
+
+fn sound_cards() -> [Option<Object>; 2] {
+    const MULTIMEDIA: u8 = 4;
+    let is_card = |device: &Arc<Device>| device.function.class == MULTIMEDIA;
+    let mut cards = device::all().into_iter().filter(is_card);
+    [cards.next(), cards.next()].map(|card| card.map(Object::Device))
+}
+
+/// Esegue una prova che riceve questi oggetti con due messaggi, mentre altri programmi non lasciano mai liberi i
+/// processori.
+fn use_sound<const N: usize>(
+    info: &BootInfo<'_>,
+    first: [Object; 4],
+    second: [Object; N],
+    behavior: Behavior,
+) {
     let [near, far] = endpoints();
-    let cards = [speaker, microphone].map(Object::Device);
-    let [speaker, microphone] = cards;
-    // Programmi che non lasciano mai liberi i processori.
     let busy: Vec<_> = (0..4)
         .map(|_| spin(module(info, "programma"), 2, Class::Interactive, UNLIMITED))
         .collect();
-    send(&near, 0, &[], [manager, driver, speaker, microphone]);
-    send(&near, 0, &[], [service]);
+    send(&near, 0, &[], first);
+    send(&near, 0, &[], second);
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
         pages: 16 * PROCESS_PAGES,
         is_supervisor: true,
-        ..Setup::new(module(info, "programma"), Behavior::UseSound, 0)
+        ..Setup::new(module(info, "programma"), behavior, 0)
     }
     .start();
     expect_success(&test, "audio");
@@ -1873,6 +1898,7 @@ fn check_usb(info: &BootInfo<'_>, behavior: Behavior) {
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
         pages: 12 * PROCESS_PAGES,
+        is_supervisor: true,
         ..Setup::new(module(info, "programma"), behavior, 0)
     }
     .start();
@@ -1892,6 +1918,7 @@ fn check_external_disks(info: &BootInfo<'_>) {
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
         pages: 36 * PROCESS_PAGES,
+        is_supervisor: true,
         ..Setup::new(module(info, "programma"), Behavior::UseExternalDisks, 0)
     }
     .start();

@@ -39,19 +39,11 @@ pub mod reply {
 pub mod removable {
     /// I 16 bit bassi sono la versione.
     pub const PROTOCOL: u32 = 0x4252_0001;
-    /// Chiede di sapere quando c'è un disco nuovo. Risposta: [`WATCHING`], oppure [`BUSY`].
-    pub const WATCH: u32 = 1;
-    /// Chiede un disco che nessuno sta usando. Risposta: [`DISK`] oppure [`NONE`].
-    pub const TAKE: u32 = 2;
 
-    /// Handle: un evento, segnalato per ogni disco nuovo e subito se ce ne sono già.
-    pub const WATCHING: u32 = 1;
-    /// Handle: un canale verso il disco, con [`super::PROTOCOL`].
-    pub const DISK: u32 = 2;
-    pub const NONE: u32 = 3;
-    /// Un altro client riceve già gli avvisi.
-    pub const BUSY: u32 = 4;
-    pub const REFUSED: u32 = 5;
+    /// Il canale consegnato usa [`super::PROTOCOL`].
+    pub use nova_driver_manifest::removable::{
+        BUSY, FOUND as DISK, NONE, REFUSED, TAKE, WATCH, WATCHING,
+    };
 }
 
 const DESCRIBE: u32 = 1;

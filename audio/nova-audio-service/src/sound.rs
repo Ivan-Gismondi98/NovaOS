@@ -30,7 +30,7 @@ const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Errori dopo i quali il servizio deve ripartire.
 #[derive(Debug)]
 pub enum Problem {
-    /// Nessuna scheda all'avvio.
+    /// All'avvio nessuna scheda, e nessun driver che possa consegnarne in seguito.
     NoCard,
     /// Il kernel ha rifiutato una richiesta.
     Call(CallError),
@@ -98,7 +98,7 @@ pub struct Sound {
 impl Sound {
     pub(crate) fn open(resources: Resources) -> Result<Self, Problem> {
         let cards = Cards::new(resources);
-        if cards.is_empty() {
+        if !cards.is_usable() {
             return Err(Problem::NoCard);
         }
         Ok(Self {
@@ -121,8 +121,9 @@ impl Sound {
     pub(crate) fn objects(&self) -> impl Iterator<Item = &Handle> {
         let output = self.output.as_ref().map(|output| output.port.event());
         let input = self.input.as_ref().map(|input| input.port.event());
-        [&self.wake.0]
-            .into_iter()
+        self.cards
+            .events()
+            .chain([&self.wake.0])
             .chain(self.cards.channels())
             .chain(output)
             .chain(input)
@@ -139,20 +140,11 @@ impl Sound {
             .min()
     }
 
-    /// Schede arrivate dopo una richiesta di [`Cards::take_request`].
-    pub(crate) fn give(&mut self, resources: Resources) {
-        if self.cards.replace(resources) {
-            self.output = None;
-            self.input = None;
-        }
-    }
-
     /// Trasferisce ciò che è pronto tra i programmi e la scheda.
     pub(crate) fn work(&mut self) {
         self.cards.check();
-        let cards = &self.cards;
-        self.output.take_if(|output| !cards.has(output));
-        self.input.take_if(|input| !cards.has(input));
+        self.cards.keep_best(&mut self.output, Direction::Playback);
+        self.cards.keep_best(&mut self.input, Direction::Capture);
         self.forget_closed();
         self.play();
         self.record();

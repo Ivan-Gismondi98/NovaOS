@@ -70,6 +70,17 @@ impl Ring {
         self.address + (position * SIZE) as u64
     }
 
+    /// Quanti lavori fa è stato aggiunto quello indicato dall'avviso: 1 è l'ultimo. Un indirizzo estraneo alla coda non ha
+    /// risposta. Vale per i lavori non ancora conclusi, perché i posti si riusano.
+    #[must_use]
+    pub fn age(&self, work: u64) -> Option<usize> {
+        let last = self.memory.length() / SIZE - 1;
+        let offset = usize::try_from(work.checked_sub(self.address)?).ok()?;
+        let position = offset / SIZE;
+        (offset.is_multiple_of(SIZE) && position < last)
+            .then(|| (self.next + last - position - 1) % last + 1)
+    }
+
     fn write(&self, position: usize, work: Work) {
         let start = position * SIZE;
         self.memory.write_u64(start, work.parameter);

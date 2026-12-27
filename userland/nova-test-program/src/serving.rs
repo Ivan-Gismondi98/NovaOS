@@ -1,5 +1,6 @@
 //! Servizio avviato da questo programma, che fa le veci del gestore dei servizi.
 
+use core::array;
 use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Message, wait};
@@ -16,8 +17,12 @@ pub(crate) struct Running {
 }
 
 impl Running {
-    /// Avvia un servizio che usa un dispositivo, raggiunto da `driver`.
-    pub(crate) fn start(driver: Channel, program: &Program, priority: Priority) -> Self {
+    /// Avvia un servizio con le sue risorse, di solito i canali verso i driver.
+    pub(crate) fn start<const N: usize>(
+        resources: [Option<Channel>; N],
+        program: &Program,
+        priority: Priority,
+    ) -> Self {
         let [owner, far] = ok(Channel::pair());
         let launch = Launch {
             pages: 1500,
@@ -29,7 +34,7 @@ impl Running {
         };
         let process = ok(program.start_with(&launch, Some(far.0)));
         let running = Self { owner, process };
-        running.give(Some(driver));
+        running.give(resources);
         let mut name = [0; MAX_NAME];
         let received = loop {
             let received = ok(running.owner.receive(&mut name, Some(TIMEOUT)));
@@ -37,7 +42,7 @@ impl Running {
                 break received;
             }
             // Non ci sono altri servizi.
-            running.send(UNAVAILABLE, None);
+            running.send(UNAVAILABLE, []);
         };
         assert!(
             (received.protocol, received.kind) == (PROTOCOL, READY),
@@ -46,19 +51,20 @@ impl Running {
         running
     }
 
-    fn send(&self, kind: u32, channel: Option<Channel>) {
+    fn send<const N: usize>(&self, kind: u32, channels: [Option<Channel>; N]) {
+        let mut channels = channels.into_iter();
         let mut message = Message {
             protocol: PROTOCOL,
             kind,
-            handles: [channel.map(|channel| channel.0), None, None, None],
+            handles: array::from_fn(|_| Some(channels.next()??.0)),
             ..Message::default()
         };
         ok(self.owner.send(&mut message, None));
     }
 
-    /// Consegna al servizio un dispositivo, o nessuno.
-    pub(crate) fn give(&self, driver: Option<Channel>) {
-        self.send(RESOURCES, driver);
+    /// Consegna al servizio le risorse disponibili, anche nessuna.
+    pub(crate) fn give<const N: usize>(&self, resources: [Option<Channel>; N]) {
+        self.send(RESOURCES, resources);
     }
 
     /// Attende che il servizio chieda di nuovo il suo dispositivo.
@@ -72,7 +78,7 @@ impl Running {
 
     pub(crate) fn connect(&self) -> Channel {
         let [near, far] = ok(Channel::pair());
-        self.send(CLIENT, Some(far));
+        self.send(CLIENT, [Some(far)]);
         near
     }
 

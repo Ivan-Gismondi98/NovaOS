@@ -1,10 +1,9 @@
-//! Ciò che una scheda deve saper fare, e scelta di quella giusta.
+//! Ciò che ogni scheda ha in comune, e scelta di quella giusta.
 
 use nova_driver::Error;
 use nova_rt::device::Control;
 use nova_rt::ipc::Handle;
-use nova_sound::{Broken, Direction};
-use nova_sound_port::{Receiver, Sender};
+use nova_sound_server::Card;
 
 use crate::hda::HdaCard;
 use crate::virtio::VirtioCard;
@@ -12,26 +11,8 @@ use crate::virtio::VirtioCard;
 /// Oggetti segnalati da una scheda.
 pub(crate) type Events<'a> = [Option<&'a Handle>; 2];
 
-/// L'errore interno è del client, che perde la porta. Quello esterno è della scheda, e termina il driver.
-pub(crate) type Moved = Result<Result<(), Broken>, Error>;
-
-pub(crate) trait Card {
-    /// Vero se la scheda ha un'uscita o un ingresso adatto.
-    fn has(&self, direction: Direction) -> bool;
-
+pub(crate) trait Device: Card {
     fn events(&self) -> Events<'_>;
-
-    /// Prepara una direzione. Falso se la scheda rifiuta.
-    fn open(&mut self, direction: Direction) -> Result<bool, Error>;
-
-    /// Interrompe il suono di una direzione preparata.
-    fn close(&mut self, direction: Direction) -> Result<(), Error>;
-
-    /// Affida alla scheda i periodi del client e conclude quelli suonati.
-    fn play(&mut self, port: &mut Receiver) -> Moved;
-
-    /// Consegna al client i periodi registrati.
-    fn record(&mut self, port: &mut Sender) -> Moved;
 
     /// Lavoro indipendente dai client, dopo ogni segnale.
     fn update(&mut self) -> Result<(), Error> {
@@ -59,7 +40,7 @@ impl AnyCard {
         })
     }
 
-    pub(crate) fn get(&mut self) -> &mut dyn Card {
+    pub(crate) fn get(&mut self) -> &mut dyn Device {
         match self {
             Self::Virtio(card) => card,
             Self::Hda(card) => card,

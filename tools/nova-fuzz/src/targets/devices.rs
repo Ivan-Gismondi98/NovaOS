@@ -10,6 +10,7 @@ use nova_hid::Device as Hid;
 use nova_pci::{Address, Configuration, scan};
 use nova_screen::Edid;
 use nova_usb::{Device, Hub, PortStatus};
+use nova_usb_audio::Function;
 use nova_usb_storage::{Capacity, Sense, Status};
 
 use super::Target;
@@ -31,6 +32,7 @@ pub(super) const TARGETS: &[Target] = &[
             vec![
                 DEVICE.into(),
                 CONFIGURATION.into(),
+                SPEAKERS.into(),
                 HUB.into(),
                 STATUS.into(),
                 vec![0; 32],
@@ -117,6 +119,14 @@ const CONFIGURATION: &[u8] = &[
     7, 5, 0x81, 3, 8, 0, 10, //
     7, 5, 2, 2, 0, 2, 0,
 ];
+/// Casse audio con un regolatore del volume.
+const SPEAKERS: &[u8] = &[
+    9, 2, 113, 0, 2, 1, 0, 0x80, 50, 9, 4, 0, 0, 0, 1, 1, 0, 4, 9, 0x24, 1, 0, 1, 43, 0, 1, 1, 12,
+    0x24, 2, 1, 1, 1, 0, 2, 3, 0, 0, 5, 13, 0x24, 6, 2, 1, 2, 1, 0, 2, 0, 2, 0, 6, 9, 0x24, 3, 3,
+    1, 3, 0, 2, 7, 9, 4, 1, 0, 0, 1, 2, 0, 8, 9, 4, 1, 1, 1, 1, 2, 0, 9, 7, 0x24, 1, 1, 0, 1, 0,
+    11, 0x24, 2, 1, 2, 2, 16, 1, 0x80, 0xbb, 0, 9, 5, 1, 13, 192, 0, 1, 0, 0, 7, 0x25, 1, 0, 0, 0,
+    0,
+];
 const HUB: &[u8] = &[9, 0x29, 8, 0, 0, 50, 0, 0, 0xff];
 /// Risposta di una chiavetta: `USBS`, numero 1, nessun byte mancante e nessun errore.
 const STATUS: &[u8] = b"USBS\x01\0\0\0\0\0\0\0\0";
@@ -127,6 +137,12 @@ fn usb(data: &[u8]) {
         for interface in configuration.interfaces() {
             for endpoint in interface.endpoints.iter().flatten() {
                 assert!((1..16).contains(&endpoint.number) && endpoint.packet > 0);
+            }
+        }
+        if let Some(function) = Function::read(&configuration) {
+            for stream in [function.playback, function.capture].into_iter().flatten() {
+                assert!(stream.alternate > 0 && (2..=4).contains(&stream.format.width));
+                assert!(stream.format.channels > 0);
             }
         }
     }

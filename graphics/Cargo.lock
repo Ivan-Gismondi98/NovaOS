@@ -728,6 +728,13 @@ name = "nova-display-protocol"
 version = "0.0.0"
 
 [[package]]
+name = "nova-driver-manifest"
+version = "0.0.0"
+dependencies = [
+ "nova-supervision",
+]
+
+[[package]]
 name = "nova-ethernet"
 version = "0.0.0"
 
@@ -946,6 +953,9 @@ dependencies = [
 [[package]]
 name = "nova-sound"
 version = "0.0.0"
+dependencies = [
+ "nova-driver-manifest",
+]
 
 [[package]]
 name = "nova-supervision"

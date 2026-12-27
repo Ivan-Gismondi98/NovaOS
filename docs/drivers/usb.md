@@ -1,8 +1,8 @@
 # USB
 
-`drivers/nova-usb-driver` gestisce un controller xHCI con le tastiere, i mouse, le tavolette, i dischi e i concentratori collegati. Le scelte e i motivi sono nelle decisioni [0110](../decisions/0110-tastiere-e-mouse-usb.md), [0111](../decisions/0111-dischi-usb.md) e [0113](../decisions/0113-concentratori-usb.md).
+`drivers/nova-usb-driver` gestisce un controller xHCI con le tastiere, i mouse, le tavolette, i dischi, i dispositivi audio e i concentratori collegati. Le scelte e i motivi sono nelle decisioni [0110](../decisions/0110-tastiere-e-mouse-usb.md), [0111](../decisions/0111-dischi-usb.md), [0113](../decisions/0113-concentratori-usb.md) e [0184](../decisions/0184-cuffie-e-casse-usb.md).
 
-Tastiere, mouse e tavolette appaiono come un solo [dispositivo di input](input.md). Il servizio grafico non sa quindi quanti siano, né se arrivano dall'USB. Ogni disco ha invece il [proprio canale](#dischi). **È stato provato solo con i dispositivi simulati da QEMU.**
+Tastiere, mouse e tavolette appaiono come un solo [dispositivo di input](input.md). Il servizio grafico non sa quindi quanti siano, né se arrivano dall'USB. Ogni disco e ogni dispositivo audio ha invece il proprio canale. **È stato provato solo con i dispositivi simulati da QEMU.**
 
 | Libreria | Compito |
 |---|---|
@@ -10,6 +10,8 @@ Tastiere, mouse e tavolette appaiono come un solo [dispositivo di input](input.m
 | `drivers/nova-usb` | Descrizioni con cui un dispositivo si presenta; richieste ai concentratori e stato delle loro porte |
 | `drivers/nova-hid` | Significato dei dati inviati da tastiere, mouse e tavolette |
 | `drivers/nova-usb-storage` | Comandi e risposte dei dischi |
+| `drivers/nova-usb-audio` | Descrizioni, regolazioni e formati dei dispositivi audio |
+| `drivers/nova-sound-server` | Client e porte di una scheda audio, in comune con il driver delle schede interne |
 | `drivers/nova-disk-server` | Client, memoria e parti di un disco, in comune con gli altri driver dei dischi |
 | `drivers/nova-input-server` | Eventi in attesa e consegna al client, in comune con gli altri driver di input |
 
@@ -49,6 +51,17 @@ Sono supportate chiavette e dischi esterni che usano il trasporto più diffuso (
 
 Il sistema apre le chiavette da solo, in sola lettura: vedi [Dischi esterni](../storage/dischi-esterni.md). Chi scrive su un disco deve chiederne lo svuotamento prima che venga tolto, altrimenti le ultime scritture possono andare perse.
 
+## Cuffie, casse e microfoni
+
+Sono supportati i dispositivi della classe audio 1.0 che accettano 48000 campioni al secondo, con uno o più canali e campioni da 16, 24 o 32 bit. Si ottengono come i dischi, con il protocollo `nova_sound::removable`, e poi si usano come ogni altra [scheda audio](schede-audio.md). Li riceve solo il [servizio audio](../audio/servizio-audio.md), che li usa appena vengono collegati.
+
+1. Il driver cerca nella descrizione un'uscita e un ingresso adatti, toglie il muto e porta il volume al livello neutro.
+2. Il suono si accende solo quando qualcuno lo usa: fino ad allora il dispositivo non occupa il collegamento e il microfono non ascolta.
+3. Il controller ha sempre pronti da 10 a 25 millisecondi di suono. Se un programma è in ritardo riceve silenzio.
+4. Un dispositivo con un orologio proprio comunica quanti campioni consuma, e il driver si adegua.
+
+Se il dispositivo smette di rispondere viene riconosciuto da capo. I limiti sono due dispositivi audio insieme per controller, con un'uscita e un ingresso ciascuno.
+
 ## Dati non affidabili
 
 Un dispositivo USB può essere difettoso o ostile. Lunghezze, posizioni e quantità che dichiara sono controllate prima dell'uso, e ciò che supera i limiti fa rifiutare il dispositivo. Con l'[isolamento della memoria](../kernel/dispositivi.md#isolamento-della-memoria) il controller raggiunge solo quella del suo driver.
@@ -57,13 +70,14 @@ Questo non impedisce a un dispositivo di presentarsi come tastiera e di scrivere
 
 ## Prove
 
-Su Linux: comandi e risposte dei dischi, anche errati; descrizioni complete, troncate e con ogni byte alterato; dati di tastiere, mouse e tavolette; code del controller che si riempiono e ricominciano.
+Su Linux: comandi e risposte dei dischi, anche errati; descrizioni e formati dei dispositivi audio; descrizioni complete, troncate e con ogni byte alterato; dati di tastiere, mouse e tavolette; code del controller che si riempiono e ricominciano.
 
 In QEMU:
 
 - `usb`: 105 tasti, uno per uno; mouse e rotellina; mouse tolto con un pulsante premuto; tavoletta e tastiera collegate a sistema acceso; tastiera dietro un concentratore, mouse dietro due, concentratore tolto con un pulsante del mouse premuto; driver chiuso e riavviato;
 - `chiavetta`: settori letti, scritti e riletti, richieste errate, un settore che non si riesce a leggere, tastiera usata mentre il disco è fermo, disco tolto durante le letture e sostituito da uno in sola lettura dietro un concentratore, canali separati tra input e dischi. A macchina spenta `nova-dev` confronta ogni settore dei due dischi con quello atteso;
-- `interazione-usb`: le [finestre](../display/finestre.md) usate con tastiera e mouse USB nel sistema completo, dove la sessione legge anche una chiavetta.
+- `audio-usb`: cuffie che suonano per intero, vengono tolte e sostituite mentre un programma suona; ogni brano esce, campione per campione, dal dispositivo previsto;
+- `interazione-usb`: le [finestre](../display/finestre.md) usate con tastiera e mouse USB nel sistema completo, dove la sessione legge anche una chiavetta e i suoni di sistema escono da un paio di cuffie USB.
 
 ## Limiti attuali
 
@@ -74,4 +88,5 @@ In QEMU:
 - Se due tastiere hanno lo stesso tasto premuto, il rilascio sulla prima vale per entrambe.
 - Al massimo quattro dischi insieme, una richiesta alla volta per ciascuno e solo la prima unità dei lettori con più schede. Un lettore vuoto va ricollegato dopo aver inserito la scheda.
 - Il recupero di un canale fermato dal disco è stato provato soltanto con una modifica temporanea del driver, perché il disco di QEMU non lo provoca.
-- Mancano il trasporto più veloce dei dischi recenti (UAS), l'audio e ogni altro tipo di dispositivo USB.
+- Il microfono USB e i dispositivi audio con un orologio proprio sono provati solo su Linux, con dati simulati: quello di QEMU sa solo riprodurre.
+- Mancano il trasporto più veloce dei dischi recenti (UAS), le classi audio 2.0 e 3.0, i tasti del volume sulle cuffie e ogni altro tipo di dispositivo USB.

@@ -77,6 +77,11 @@ impl Reader {
         while wait(&[&self.changes.0], Some(Duration::ZERO)).is_ok() {}
     }
 
+    /// Legge ciò che è arrivato, senza attendere. Vero se comprende questo evento.
+    pub(crate) fn has_received(&self, kind: EventKind) -> bool {
+        done(self.input.read()).any(|event| event.kind == kind)
+    }
+
     fn wait(&self) {
         ok(wait(&[&self.changes.0], Some(TIMEOUT)));
     }

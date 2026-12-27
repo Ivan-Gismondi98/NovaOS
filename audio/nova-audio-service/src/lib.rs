@@ -3,6 +3,7 @@
 //!
 //! I programmi vi accedono con `nova-audio-client`. Se una scheda si ferma si passa a
 //! un'altra; senza schede i programmi continuano, in silenzio, finché non ne torna una.
+//! Cuffie, casse e microfoni USB si usano appena collegati, al posto della scheda del computer.
 
 #![no_std]
 
@@ -26,17 +27,18 @@ impl Service for Sound {
     type Client = u32;
     type Error = Problem;
 
-    /// Ogni risorsa è un canale verso il driver di una scheda.
-    fn start(_: &mut Manager, cards: Resources) -> Result<Self, Problem> {
-        Self::open(cards)
+    /// La prima risorsa raggruppa i driver USB, che consegnano le schede quando si collegano. Le altre sono canali verso
+    /// i driver delle schede del computer.
+    fn start(_: &mut Manager, resources: Resources) -> Result<Self, Problem> {
+        Self::open(resources)
     }
 
     fn needs_resources(&mut self) -> bool {
         self.cards.take_request()
     }
 
-    fn renew(&mut self, cards: Resources) {
-        self.give(cards);
+    fn renew(&mut self, resources: Resources) {
+        self.cards.give(resources);
     }
 
     fn connect(&mut self, _: &str) -> Option<u32> {
@@ -60,6 +62,10 @@ impl Service for Sound {
 
     fn events(&self) -> impl Iterator<Item = &Handle> {
         self.objects()
+    }
+
+    fn signaled(&mut self, event: usize) {
+        self.cards.signaled(event);
     }
 
     fn timeout(&mut self) -> Option<Duration> {

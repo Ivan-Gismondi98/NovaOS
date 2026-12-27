@@ -48,6 +48,16 @@ impl<'a> Configuration<'a> {
     pub fn interfaces(&self) -> Interfaces<'a> {
         Interfaces { rest: self.rest }
     }
+
+    /// Tutte le descrizioni, comprese quelle delle varianti, ciascuna con la propria lunghezza e il proprio tipo.
+    pub fn descriptors(&self) -> impl Iterator<Item = &'a [u8]> + use<'a> {
+        let mut rest = self.rest;
+        core::iter::from_fn(move || {
+            let (data, left) = split(rest)?;
+            rest = left;
+            Some(data)
+        })
+    }
 }
 
 /// Divide la prima descrizione dal resto.
@@ -96,7 +106,16 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
-    fn read(data: &[u8]) -> Option<Self> {
+    /// Indirizzo del canale nelle richieste.
+    #[must_use]
+    pub fn address(&self) -> u8 {
+        let direction = if self.is_input { 0x80 } else { 0 };
+        direction | self.number
+    }
+
+    /// Legge la descrizione di un canale.
+    #[must_use]
+    pub fn read(data: &[u8]) -> Option<Self> {
         let data: &[u8; 7] = data.first_chunk()?;
         let number = data[2] & 0x0f;
         let size = u16::from_le_bytes([data[4], data[5]]);

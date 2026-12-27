@@ -139,7 +139,7 @@ pub(crate) fn run_linux_network(handle: u64) {
         let session = Session::start(&manager, &card);
         session.add_driver(&nova_ethernet_driver::MANIFEST, &Program(driver), [0; 2]);
         let channel = session.connect(nova_ethernet_driver::MANIFEST.name);
-        let running = Running::start(channel, &Program(program), Priority::Inherited);
+        let running = Running::start([Some(channel)], &Program(program), Priority::Inherited);
 
         let runtime = load(service, b"linux");
         let launch = Launch {

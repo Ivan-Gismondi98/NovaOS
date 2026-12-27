@@ -5,7 +5,7 @@ use core::time::Duration;
 use nova_block::removable;
 use nova_file_protocol::{Access, Error, MAX_LENGTH, Options, PROTOCOL, Reply, Request};
 use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
-use nova_rt::process::Program;
+use nova_rt::process::{Priority, Program};
 use nova_usb_driver::MANIFEST;
 use nova_vfs::Kind;
 use nova_volumes::external::{Disk, DiskState, Losses, MAX_NAME};
@@ -156,7 +156,7 @@ pub(crate) fn use_external_disks(handle: u64) {
     };
     let [devices, driver, storage, volumes] = [devices, driver, storage, volumes].map(Program);
     let controller = nova_rt::device::Device(controller);
-    let session = Session::start(&devices, &controller);
+    let session = Session::start_with(&devices, &controller, Priority::Supervisor);
     session.add_driver(&MANIFEST, &driver, [0; 2]);
 
     let manager = Manager::start_with(&volumes, &storage, [0; 2], PAGES);

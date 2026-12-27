@@ -182,6 +182,7 @@ pub(crate) fn boot(
         Devices::Screens => Some(screen::check),
         Devices::Inputs => Some(input::check),
         Devices::Usb => Some(usb::check),
+        Devices::UsbSound => Some(usb::check_sound),
         Devices::UsbDisks => Some(usb::check_disks),
         Devices::Portable { .. } => Some(portable::use_it),
         Devices::Installed(Interface::Usb) => Some(usb::replug_system),
@@ -254,7 +255,10 @@ pub(crate) fn boot(
     match scenario.devices {
         Devices::Disks(_) | Devices::UsbDisks => disk::check(&work_dir.0)?,
         Devices::ExternalDisks => external::check_changed(&work_dir.0)?,
-        Devices::UsbInteraction => external::check(&work_dir.0)?,
+        Devices::UsbInteraction => {
+            external::check(&work_dir.0)?;
+            sound::check_usb_system(&work_dir.0)?;
+        }
         Devices::Backups => backups::check(&work_dir.0, &String::from_utf8_lossy(&output))?,
         Devices::Volume => volume::check(&work_dir.0)?,
         Devices::Volumes(_) => volume::check_managed(&work_dir.0)?,
@@ -301,6 +305,7 @@ pub(crate) fn boot(
         Devices::Blank(_) => installation::check(&work_dir.0, false)?,
         Devices::Sound => sound::check(&work_dir.0)?,
         Devices::HdaSound => sound::check_continuous(&work_dir.0)?,
+        Devices::UsbSound => sound::check_usb(&work_dir.0)?,
         _ => {}
     }
     let accelerator = match Accelerator::choose(options.kvm, Some(scenario)) {
@@ -636,6 +641,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::IntelNetwork(_)
             | Devices::Sound
             | Devices::HdaSound
+            | Devices::UsbSound
             | Devices::Screens
             | Devices::Inputs
             | Devices::Usb
@@ -760,6 +766,24 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 } else {
                     &usb::DISK_DEVICES
                 },
+            );
+            let control = option_value(&qmp::path(directory))?;
+            add("-qmp", format!("unix:{control},server=on,wait=off"));
+        }
+        Devices::UsbSound => {
+            add_usb(&mut add, port(0), 0, &usb::SOUND_DEVICES);
+            for index in 0..usb::HEADPHONES.len() {
+                let path = option_value(&sound::played_by_headphones(directory, index))?;
+                add("-audiodev", play_to(&format!("cuffie{index}"), &path));
+            }
+            let path = option_value(&sound::played(directory))?;
+            add("-audiodev", play_to("audio0", &path));
+            add("-device", port(1));
+            add(
+                "-device",
+                format!(
+                    "virtio-sound-pci,{isolated},bus=port1,audiodev=audio0,streams=1,vectors=4"
+                ),
             );
             let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
@@ -971,7 +995,10 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         };
         if devices == Devices::UsbInteraction {
             add_external_disks(&mut add, directory, external::COUNT)?;
-            let devices = [&usb::DEVICES[..], &external::DEVICES].concat();
+            let headphones = usb::HEADPHONES[0];
+            let path = option_value(&sound::played_by_headphones(directory, 0))?;
+            add("-audiodev", play_to(headphones.0, &path));
+            let devices = [&usb::DEVICES[..], &external::DEVICES, &[headphones]].concat();
             add_usb(&mut add, port(10), 10, &devices);
         }
         if devices == Devices::Desktop(Script::Files) {
@@ -1061,23 +1088,15 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     }
     if has_sound(devices) {
         let path = option_value(&sound::played(directory))?;
-        // Lo stesso formato dei programmi: QEMU non converte nulla.
-        let format = |side| format!("{side}.frequency=48000,{side}.channels=2,{side}.format=s16");
-        add(
-            "-audiodev",
-            format!(
-                "wav,id=audio0,path={path},timer-period=2000,{}",
-                format("out")
-            ),
-        );
+        add("-audiodev", play_to("audio0", &path));
         // Senza try-poll=off QEMU legge il file senza pause, e non resta tempo per altro.
         add(
             "-audiodev",
             format!(
                 "alsa,id=audio1,in.dev={0},out.dev={0},in.try-poll=off,out.try-poll=off,{1},{2}",
                 sound::DEVICE,
-                format("in"),
-                format("out")
+                sound_format("in"),
+                sound_format("out")
             ),
         );
         // La prima scheda ha una sola uscita; la seconda un'uscita e un ingresso.
@@ -1110,6 +1129,17 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         }
     }
     Ok(args)
+}
+
+/// Lo stesso formato dei programmi: QEMU non converte nulla.
+fn sound_format(side: &str) -> String {
+    format!("{side}.frequency=48000,{side}.channels=2,{side}.format=s16")
+}
+
+/// Uscita audio che scrive in un file.
+fn play_to(name: &str, path: &str) -> String {
+    let format = sound_format("out");
+    format!("wav,id={name},path={path},timer-period=2000,{format}")
 }
 
 fn has_sound(devices: Devices) -> bool {

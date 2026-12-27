@@ -71,7 +71,11 @@ fn echo(stream: &mut Stream, length: usize) {
 }
 
 pub(super) fn check(session: Session, program: &Program, card: &Device) {
-    let service = Running::start(session.connect(MANIFEST.name), program, Priority::Inherited);
+    let service = Running::start(
+        [Some(session.connect(MANIFEST.name))],
+        program,
+        Priority::Inherited,
+    );
     let network = Network(service.connect());
     configure(&network);
     measure(&network);
@@ -90,7 +94,11 @@ pub(super) fn check(session: Session, program: &Program, card: &Device) {
     assert!(lost == Err(Error::Unavailable), "fine non segnalata");
     assert!(network.status() == Err(Error::Unavailable));
     let start = nova_rt::now();
-    let service = Running::start(session.connect(MANIFEST.name), program, Priority::Inherited);
+    let service = Running::start(
+        [Some(session.connect(MANIFEST.name))],
+        program,
+        Priority::Inherited,
+    );
     let network = Network(service.connect());
     configure(&network);
     echo(&mut open(&network), 1000);

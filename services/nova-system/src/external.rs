@@ -6,7 +6,7 @@
 use core::time::Duration;
 
 use nova_block::removable;
-use nova_rt::ipc::{Channel, Event, Handle, Message};
+use nova_rt::ipc::{Channel, Handle, Message};
 use nova_rt::process::Priority;
 use nova_startup::{Child, Resources};
 use nova_supervision::Failures;
@@ -15,15 +15,13 @@ use nova_volumes::{
 };
 
 use crate::Problem;
-use crate::devices::Devices;
+use crate::devices::{Devices, watch};
 
 /// Pagine del gestore, comprese quelle dei servizi dei file: bastano per due volumi in uso.
 pub(crate) const PAGES: u64 = 3600;
 const STACK_PAGES: u32 = 64;
 /// Per rendere permanenti le modifiche a un disco, se una copia di sicurezza era in corso.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(15);
-/// Tempo concesso a un driver già pronto per rispondere.
-const ANSWER_TIMEOUT: Option<Duration> = Some(Duration::from_secs(1));
 /// Attesa prima di cercare di nuovo i driver che mancano.
 const RETRY: Duration = Duration::from_secs(1);
 /// Tempo in cui il gestore, appena partito, trova i dischi già collegati.
@@ -178,7 +176,7 @@ impl External {
                 break;
             };
             // Un driver già collegato risponde che un altro riceve gli avvisi.
-            let Some(event) = watch(&driver) else {
+            let Some(event) = watch(&driver, removable::PROTOCOL) else {
                 continue;
             };
             let mut message = Message {
@@ -200,18 +198,4 @@ impl External {
         }
         Ok(())
     }
-}
-
-/// Limita il canale ai dischi: chi lo riceve non raggiunge i tasti, che hanno lo stesso driver.
-fn watch(driver: &Channel) -> Option<Event> {
-    let mut message = Message {
-        protocol: removable::PROTOCOL,
-        kind: removable::WATCH,
-        ..Message::default()
-    };
-    driver.send(&mut message, ANSWER_TIMEOUT).ok()?;
-    let received = driver.receive(&mut [], ANSWER_TIMEOUT).ok()?;
-    let [event, ..] = received.handles;
-    let event = event.filter(|_| received.kind == removable::WATCHING)?;
-    Some(Event(event))
 }

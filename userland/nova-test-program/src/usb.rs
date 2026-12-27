@@ -11,7 +11,7 @@ use nova_input_client::{Input, InputError};
 use nova_rt::CallError;
 use nova_rt::device::Device;
 use nova_rt::ipc::{Handle, Message};
-use nova_rt::process::Program;
+use nova_rt::process::{Priority, Program};
 use nova_usb_driver::MANIFEST;
 
 use crate::disks::{
@@ -38,7 +38,7 @@ fn receive(handle: u64) -> (Program, Program, Device) {
 pub(crate) fn use_usb(handle: u64) {
     let (manager, driver, controller) = receive(handle);
     let start = || {
-        let session = Session::start(&manager, &controller);
+        let session = Session::start_with(&manager, &controller, Priority::Supervisor);
         session.add_driver(&MANIFEST, &driver, [0; 2]);
         session
     };
@@ -115,7 +115,7 @@ const NOW: Option<Duration> = Some(Duration::ZERO);
 
 pub(crate) fn use_usb_disks(handle: u64) {
     let (manager, driver, controller) = receive(handle);
-    let session = Session::start(&manager, &controller);
+    let session = Session::start_with(&manager, &controller, Priority::Supervisor);
     session.add_driver(&MANIFEST, &driver, [0; 2]);
     let mut reader = Reader::open(Input::new(session.connect(MANIFEST.name)));
     let finder = Finder::new(session.connect(MANIFEST.name));

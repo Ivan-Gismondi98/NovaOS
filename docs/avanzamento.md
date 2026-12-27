@@ -111,7 +111,8 @@ Peso 4, conclusa.
 - QEMU, `dischi-esterni`: disco cancellato e preparato da capo, in exFAT o in ext4
 - QEMU, `dischi-esterni`: nome dei dischi e avviso se uno viene tolto durante una scrittura
 - da fare: scrittura di file sui dischi esterni e rimozione sicura per l'utente
-- da fare: altri dispositivi USB, come audio e telecamere
+- QEMU, `audio-usb`: cuffie e casse USB
+- da fare: altri dispositivi USB, come telecamere e stampanti
 - QEMU, `disco-sata`: dischi SATA
 - QEMU, `settori-grandi`: dischi NVMe e USB con settori da 4096 byte
 - da fare: altri dispositivi collegati e tolti a computer acceso
@@ -164,7 +165,8 @@ Peso 2, conclusa.
 - QEMU, `identita`: preferenze dei suoni di ogni utente
 - QEMU, `audio-hda`: driver per le schede Intel HDA, presenti in quasi tutti i computer
 - da fare: schede audio provate su hardware, con ritardo misurato
-- da fare: scelta del dispositivo e collegamento a computer acceso
+- QEMU, `audio-usb`: suono che passa alle cuffie USB appena collegate, e torna indietro quando si tolgono
+- da fare: scelta del dispositivo audio
 - da fare: audio Bluetooth
 - QEMU, `permessi`: suoni di avvio, spegnimento, accesso, uscita, rete ed errori
 - QEMU, `suoni-guasto`: suoni ripresi dopo un guasto del servizio audio
