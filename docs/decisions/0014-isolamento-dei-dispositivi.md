@@ -32,7 +32,7 @@ La descrizione è in [Dispositivi](../kernel/dispositivi.md).
 ## Conseguenze
 
 - Ogni modifica scarta tutte le copie delle tabelle nell'unità: semplice, ma da misurare con dispositivi veloci.
-- Molti computer reali hanno più unità o aree riservate: vanno gestite prima dell'uso su hardware fisico.
+- Più unità e aree riservate, frequenti sui computer reali, sono gestite dalla decisione [0166](0166-piu-unita-e-aree-riservate.md).
 - AMD-Vi richiede un secondo modulo con la stessa funzione.
 
 ## Verifica

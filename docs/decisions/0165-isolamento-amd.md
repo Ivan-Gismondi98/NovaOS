@@ -19,7 +19,7 @@ Sui computer Intel ogni dispositivo raggiunge solo la memoria del proprio driver
 | | Solo quelli trovati all'avvio | Uno sfuggito alla ricerca resterebbe libero |
 | Interrupt | **Una tabella per dispositivo** | Un dispositivo non può generare quelli di un altro |
 | Prime unità, che non sanno scartare tutte le copie insieme | **Isolamento non attivato** | Potrebbero conservare ciò che ha impostato il firmware |
-| Più unità, aree riservate, dispositivi che si presentano con il numero di un altro | **Isolamento non attivato**, come per Intel | Un'attivazione parziale darebbe una falsa sicurezza |
+| Dispositivi che si presentano con il numero di un altro | **Isolamento non attivato** | Un'attivazione parziale darebbe una falsa sicurezza |
 
 ## Decisione
 

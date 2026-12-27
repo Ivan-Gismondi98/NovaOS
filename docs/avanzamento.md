@@ -98,6 +98,7 @@ Peso 4, conclusa.
 - QEMU, `disco-nvme`: dischi NVMe
 - QEMU, `usb`: tastiere, mouse e tavolette USB, collegati e tolti a computer acceso
 - QEMU, `iommu-amd`: isolamento della memoria dei dispositivi con AMD-Vi
+- QEMU, `iommu-riservata`: aree di memoria che il firmware riserva alla scheda grafica
 - QEMU, `chiavetta`: chiavette USB lette, scritte, tolte e sostituite a computer acceso
 - QEMU, `usb`: concentratori USB
 - QEMU, `dischi-esterni`: file di chiavette FAT letti dalla sessione, senza modificarle
