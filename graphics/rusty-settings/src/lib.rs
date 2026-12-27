@@ -9,6 +9,7 @@ mod gestures;
 mod pages;
 mod search;
 mod services;
+mod sounds;
 #[cfg(target_os = "nova")]
 mod system;
 
@@ -27,7 +28,9 @@ use pages::{
     STEP, TEXT_SIZE,
 };
 pub use pages::{Page, permission_id};
-pub use services::{Entry, Grant, Permission, Services, facts};
+pub use services::{Entry, Grant, Permission, Services, Sounds, facts, heard};
+use sounds::VOLUME;
+pub use sounds::{EVENTS, Event, Group};
 #[cfg(target_os = "nova")]
 pub use system::{System, options};
 
@@ -56,6 +59,10 @@ pub struct Settings {
     facts: Vec<(String, String)>,
     /// Assente finché il servizio grafico non risponde.
     cost: Option<TransparencyCost>,
+    /// Assenti se il servizio non risponde, o finché la loro pagina non è stata aperta.
+    sounds: Option<Sounds>,
+    /// L'utente deve confermare di voler perdere le scelte sui suoni.
+    is_resetting_sounds: bool,
     /// Colore scritto dall'utente.
     color: TextEdit,
     color_error: Option<String>,
@@ -76,6 +83,8 @@ impl Settings {
             applications: Vec::new(),
             facts: Vec::new(),
             cost: None,
+            sounds: None,
+            is_resetting_sounds: false,
             color: TextEdit::default(),
             color_error: None,
             search: TextEdit::default(),
@@ -179,8 +188,11 @@ impl Settings {
         self.assigning = None;
         self.problem = None;
         self.search = TextEdit::default();
-        if page == Page::Applications {
-            self.applications = self.services.applications();
+        self.is_resetting_sounds = false;
+        match page {
+            Page::Applications => self.applications = self.services.applications(),
+            Page::Sounds => self.read_sounds(),
+            _ => {}
         }
     }
 
@@ -218,27 +230,23 @@ impl Settings {
 
     fn content(&self, theme: &ResolvedTheme, width: f32) -> Node {
         let mut nodes = vec![Node::text(self.page.title(), TextRole::Title)];
-        if let Some(problem) = &self.problem {
-            nodes.push(
-                Node::row([
-                    Node::icon("info", 20.0),
-                    Node::paragraph(problem.as_str(), TextRole::Body),
-                ])
-                .gap(base::SPACE_2),
-            );
-        }
         nodes.extend(self.show_page(theme, width - 2.0 * base::SPACE_4));
         let column = Node::column(nodes)
             .padding(base::SPACE_1)
             .gap(base::SPACE_3);
-        Node::column([Node::scroll(
-            CONTENT,
-            self.page.title(),
-            self.scroll,
-            column,
-        )])
-        .padding(base::SPACE_4)
-        .width(Length::Fill)
+        // Si vede da qualunque punto della pagina.
+        let problem = self.problem.as_ref().map(|problem| {
+            Node::row([
+                Node::icon("info", 20.0),
+                Node::paragraph(problem.as_str(), TextRole::Body),
+            ])
+            .gap(base::SPACE_2)
+        });
+        let scroll = Node::scroll(CONTENT, self.page.title(), self.scroll, column);
+        Node::column(problem.into_iter().chain([scroll]).collect::<Vec<_>>())
+            .gap(base::SPACE_3)
+            .padding(base::SPACE_4)
+            .width(Length::Fill)
     }
 }
 
@@ -297,6 +305,7 @@ impl Application for Settings {
                     self.change(&format!("{name}-dalle = {}", show_time(time)));
                 }
             }
+            Action::SetValue(VOLUME, value) => self.change_volume(value),
             Action::Edit(SEARCH, command) => {
                 self.search.apply(command);
             }
@@ -318,6 +327,9 @@ impl Application for Settings {
 
 impl Settings {
     fn activate(&mut self, id: WidgetId) {
+        if self.page == Page::Sounds && self.activate_sound(id) {
+            return;
+        }
         let at =
             |list: WidgetId, count: usize| (0..count).find(|index| id == list.item(*index as u32));
         if let Some(index) = at(PAGE, Page::ALL.len()) {

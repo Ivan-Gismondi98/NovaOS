@@ -32,15 +32,17 @@ pub enum Page {
     Look,
     Desktop,
     Gestures,
+    Sounds,
     Applications,
     About,
 }
 
 impl Page {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Look,
         Self::Desktop,
         Self::Gestures,
+        Self::Sounds,
         Self::Applications,
         Self::About,
     ];
@@ -51,6 +53,7 @@ impl Page {
             Self::Look => "Aspetto",
             Self::Desktop => "Scrivania",
             Self::Gestures => "Interazione e gesti",
+            Self::Sounds => "Suoni",
             Self::Applications => "Applicazioni e permessi",
             Self::About => "Informazioni",
         }
@@ -61,6 +64,7 @@ impl Page {
             Self::Look => "palette",
             Self::Desktop => "display",
             Self::Gestures => "pointer",
+            Self::Sounds => "volume",
             Self::Applications => "shield",
             Self::About => "info",
         }
@@ -75,7 +79,7 @@ impl Page {
                  trasparenza = auto\n"
             }
             Self::Desktop => "dock = tema\ndimensione-dock = 100%\n",
-            Self::Gestures | Self::Applications | Self::About => "",
+            Self::Gestures | Self::Sounds | Self::Applications | Self::About => "",
         }
     }
 }
@@ -333,6 +337,7 @@ impl Settings {
                 reset(),
             ],
             (Page::Gestures, _) => self.show_gestures(theme, width),
+            (Page::Sounds, _) => self.show_sounds(theme, width),
             (Page::Applications, _) => {
                 let mut nodes = vec![caption(
                     "Un permesso cambiato vale dal prossimo avvio dell'applicazione.",

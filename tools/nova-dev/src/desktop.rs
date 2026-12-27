@@ -6,7 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::check::{POLL_INTERVAL, wait_for};
 use crate::interaction::User;
@@ -16,6 +16,9 @@ use crate::{Error, components, volume};
 
 /// L'ora parte dall'accensione, così la barra è prevedibile.
 pub(crate) const CLOCK: &str = "base=2026-12-26T10:30:00,clock=vm";
+
+/// Più del suono più lungo tra quelli di accesso e quelli ascoltati.
+const SOUND: Duration = Duration::from_secs(3);
 
 type Pixels = Vec<[u8; 4]>;
 
@@ -46,6 +49,10 @@ pub(crate) enum Script {
     Gestures,
     /// Modifica del dock.
     Layout,
+    /// Pagina dei suoni, con una scheda audio.
+    Sounds,
+    /// Suoni di finestre, menu, notifiche e Cestino.
+    Heard,
 }
 
 impl Script {
@@ -59,6 +66,8 @@ impl Script {
             Self::Controls => "controlli",
             Self::Gestures => "gesti",
             Self::Layout => "disposizione",
+            Self::Sounds => "impostazioni-suoni",
+            Self::Heard => "suoni-scrivania",
         }
     }
 }
@@ -104,6 +113,14 @@ pub(crate) fn check_gestures(directory: &Path, log: &Path, end: Instant) -> Resu
 
 pub(crate) fn check_layout(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Layout, directory, log, end)
+}
+
+pub(crate) fn check_heard(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Heard, directory, log, end)
+}
+
+pub(crate) fn check_sounds(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Sounds, directory, log, end)
 }
 
 fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
@@ -162,6 +179,11 @@ fn run(
         ["guarda-senza-barra", name] => see(user, expected, name, None),
         ["tre-dita-su", x, y] => user.swipe(3, (x.parse()?, y.parse()?)),
         ["cavo", state] => user.set_cable(*state == "collegato"),
+        // Finisce ogni suono: gli altri possono uscirne insieme.
+        ["pausa"] => {
+            thread::sleep(SOUND);
+            Ok(())
+        }
         ["puntatore-al-centro"] => {
             user.center_pointer();
             Ok(())

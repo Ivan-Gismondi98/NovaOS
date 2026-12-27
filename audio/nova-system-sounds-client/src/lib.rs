@@ -34,6 +34,41 @@ impl From<CallError> for Error {
     }
 }
 
+/// Eventi quasi contemporanei, come una finestra che si chiude e l'avviso che ne segue.
+const MAX_UNANSWERED: usize = 4;
+
+/// Segnala eventi senza mai attendere: per i programmi con finestre, che non possono fermarsi per un suono.
+#[derive(Debug)]
+pub struct Notifier {
+    sounds: SystemSounds,
+    /// Eventi a cui il servizio non ha ancora risposto.
+    unanswered: usize,
+}
+
+impl Notifier {
+    #[must_use]
+    pub fn new(sounds: SystemSounds) -> Self {
+        Self {
+            sounds,
+            unanswered: 0,
+        }
+    }
+
+    /// Un evento si perde se il servizio non funziona o è in ritardo.
+    pub fn play(&mut self, id: &str) {
+        const NOW: Option<Duration> = Some(Duration::ZERO);
+        while self.unanswered > 0 {
+            if let Err(Error::Call(_)) = self.sounds.receive(&mut [0; MAX_LENGTH], NOW) {
+                break;
+            }
+            self.unanswered -= 1;
+        }
+        if self.unanswered < MAX_UNANSWERED && self.sounds.send(&Request::Play(id), NOW).is_ok() {
+            self.unanswered += 1;
+        }
+    }
+}
+
 /// Servizio dei suoni di sistema.
 #[derive(Debug)]
 pub struct SystemSounds(pub Channel);
@@ -88,6 +123,16 @@ impl SystemSounds {
     /// Chiede un canale da consegnare a un componente del sistema, che potrà solo segnalare eventi.
     pub fn share_service(&self, timeout: Option<Duration>) -> Result<Self, Error> {
         self.share(&Request::ShareService, timeout)
+    }
+
+    /// Chiede un canale da consegnare alle impostazioni, che potranno cambiare le preferenze di questa sessione.
+    pub fn share_settings(&self, timeout: Option<Duration>) -> Result<Self, Error> {
+        self.share(&Request::ShareSettings, timeout)
+    }
+
+    /// Chiede un canale da consegnare al programma che gestisce i file, che potrà segnalare solo gli eventi del Cestino.
+    pub fn share_files(&self, timeout: Option<Duration>) -> Result<Self, Error> {
+        self.share(&Request::ShareFiles, timeout)
     }
 
     fn share(&self, request: &Request<'_>, timeout: Option<Duration>) -> Result<Self, Error> {

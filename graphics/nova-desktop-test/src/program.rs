@@ -15,6 +15,7 @@ use nova_display_protocol::Refusal as DisplayRefusal;
 use nova_identity_client::{Error, Identity, Refusal, Reply, Request, Role, Ticket};
 use nova_rt::ipc::{Channel, Handle, Message};
 use nova_supervision::system;
+use nova_system_sounds_client::SystemSounds;
 
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
 const MARIO: &str = "cavallo batteria graffetta";
@@ -127,6 +128,9 @@ pub(crate) fn show_desktop() -> u32 {
     let options = Options {
         user: &user.name,
         portable: true,
+        sounds: take_service(nova_system_sounds_client::SERVICE)
+            .and_then(Handle::from_raw)
+            .map(|handle| SystemSounds(Channel(handle))),
         changed: &mut fail,
     };
     println!("Scrivania di {}", user.name);

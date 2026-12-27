@@ -323,6 +323,29 @@ fn the_trash_asks_only_before_losing_something() {
 }
 
 #[test]
+fn the_trash_has_its_sounds() {
+    let mut window = Window::new();
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let heard = Rc::clone(&events);
+    window.files = Files::new(window.root.clone(), Box::new(window.disks.clone()))
+        .with_sounds(move |event| heard.borrow_mut().push(event.to_owned()));
+    for name in ["lettera.txt", "Ricette"] {
+        window.item(name);
+        window.press("Elimina");
+    }
+    assert_eq!(events.take(), ["file.nel-cestino"; 2]);
+    window.go("Cestino");
+    window.item("lettera.txt");
+    window.press("Elimina per sempre");
+    window.press("Elimina per sempre");
+    // Resta ancora qualcosa.
+    assert!(events.take().is_empty());
+    window.press("Svuota il Cestino");
+    window.press("Elimina per sempre");
+    assert_eq!(events.take(), ["file.cestino-svuotato"]);
+}
+
+#[test]
 fn names_are_checked() {
     let mut window = Window::new();
     window.press("Crea cartella");

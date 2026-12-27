@@ -139,6 +139,10 @@ pub struct State {
     /// Larghezza dello schermo, in punti. Zero finché non si conosce.
     pub(crate) width: f32,
     pub(crate) commands: Vec<Command>,
+    /// Eventi da far sentire.
+    sounds: Vec<&'static str>,
+    /// Applicazioni già aperte quando la scrivania si è collegata: le loro finestre arrivano di nuovo.
+    resumed: Vec<u32>,
 }
 
 impl State {
@@ -187,6 +191,12 @@ impl State {
         self.running.push((id, name.into()));
     }
 
+    /// Applicazione trovata aperta all'avvio della scrivania.
+    pub fn resumed(&mut self, id: u32, name: impl Into<String>) {
+        self.resumed.push(id);
+        self.started(id, name);
+    }
+
     /// Il gestore ha avviato l'applicazione chiesta per prima, con questo numero.
     pub fn launched(&mut self, id: u32) {
         if self.starting.is_empty() {
@@ -221,7 +231,11 @@ impl State {
     pub fn apply(&mut self, news: News) {
         match news {
             News::Closed(number) => {
+                let count = self.windows.len();
                 self.windows.retain(|window| window.number != number);
+                if self.windows.len() < count && self.leaving.is_none() {
+                    self.play("interfaccia.finestra-chiusa");
+                }
                 if self.windows.is_empty()
                     && let Some(leaving) = self.leaving.take()
                 {
@@ -246,7 +260,12 @@ impl State {
                         self.windows.insert(0, window);
                     }
                     Some(index) => self.windows[index] = window,
-                    None => self.windows.insert(0, window),
+                    None => {
+                        if !self.resumed.contains(&window.application) {
+                            self.play("interfaccia.finestra-aperta");
+                        }
+                        self.windows.insert(0, window);
+                    }
                 }
             }
         }
@@ -257,11 +276,21 @@ impl State {
         self.windows.clear();
         self.stop_editing();
         self.hold = None;
+        self.resumed = self.running.iter().map(|(id, _)| *id).collect();
         self.current = None;
         self.menu = None;
         self.leaving = None;
         self.pointed = None;
         self.keyboard = None;
+    }
+
+    pub(crate) fn play(&mut self, event: &'static str) {
+        self.sounds.push(event);
+    }
+
+    /// Eventi da segnalare al servizio dei suoni, dal primo.
+    pub fn take_sounds(&mut self) -> Vec<&'static str> {
+        core::mem::take(&mut self.sounds)
     }
 
     #[must_use]
@@ -406,6 +435,9 @@ impl State {
             Menu::Launcher => self.search = TextEdit::default(),
             Menu::Notifications => self.see_all(),
             _ => {}
+        }
+        if self.menu.is_none() {
+            self.play("interfaccia.menu-aperto");
         }
         self.leaving = self.leaving.filter(|_| menu == Menu::Leaving);
         self.menu = Some(menu);

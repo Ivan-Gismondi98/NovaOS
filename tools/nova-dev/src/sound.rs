@@ -1,4 +1,4 @@
-//! Suono degli scenari `audio` e `permessi`: quello da registrare e il controllo di quello riprodotto.
+//! Suono degli scenari con una scheda audio: quello da registrare e il controllo di quello riprodotto.
 
 use std::fs;
 use std::ops::Range;
@@ -28,6 +28,7 @@ const ALTERED: (u32, u32) = (201, 40);
 
 const START_SOUND: &str = "boot/NOVA_Awakening.wav";
 const GOODBYE_SOUND: &str = "shutdown/NOVA_Farewell.wav";
+const CONNECTED_SOUND: &str = "system/devices/NOVA_Connect.wav";
 const SYSTEM_SOUND: &str = "system/network/NOVA_Network_Lost.wav";
 
 /// Campioni del suono scelto dall'utente, scritti anche in userland/nova-permissions-test, `sounds.rs`.
@@ -132,6 +133,49 @@ pub(crate) fn check_fault(directory: &Path) -> Result<(), Error> {
     let goodbye = read_asset(GOODBYE_SOUND)?;
     find(&played[next.end..], &goodbye[goodbye.len() / 2..])
         .map_err(|found| format!("suono di spegnimento interrotto: {found}"))?;
+    Ok(())
+}
+
+/// Nello scenario `impostazioni-suoni` il primo utente ne ascolta uno a volume 50, cioè un ottavo, il secondo un
+/// altro per intero. Il terzo spegne il computer in silenzio.
+pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
+    let played = read_played(directory)?;
+    let quiet: Vec<Frame> = read_asset(SYSTEM_SOUND)?
+        .iter()
+        .map(|frame| frame.map(|sample| sample / 8))
+        .collect();
+    let first = find(&played, &quiet)
+        .map_err(|found| format!("suono a volume 50 non riprodotto per intero: {found}"))?;
+    let played = &played[first.end..];
+    let second = find(played, &read_asset(CONNECTED_SOUND)?)
+        .map_err(|found| format!("suono non riprodotto per intero: {found}"))?;
+    let is_audible = |frame: &Frame| *frame != [0; 2];
+    if let Some(place) = played[second.end..].iter().position(is_audible) {
+        return Err(format!("un suono in silenzio, {place} campioni dopo l'ultimo").into());
+    }
+    Ok(())
+}
+
+/// Suoni dello scenario `suoni-scrivania`, nell'ordine in cui devono uscire per intero.
+const DESKTOP_SOUNDS: [&str; 8] = [
+    "interface/NOVA_Window_Open.wav",
+    "system/files/NOVA_Recycle.wav",
+    "system/files/NOVA_Empty_Recycle.wav",
+    "interface/NOVA_Menu_Open.wav",
+    "interface/NOVA_Window_Close.wav",
+    "interface/NOVA_Volume_Change.wav",
+    "system/notifications/NOVA_Chime.wav",
+    "system/notifications/NOVA_Warning.wav",
+];
+
+pub(crate) fn check_desktop(directory: &Path) -> Result<(), Error> {
+    let played = read_played(directory)?;
+    let mut played = &played[..];
+    for sound in DESKTOP_SOUNDS {
+        let range = find(played, &read_asset(sound)?)
+            .map_err(|found| format!("{sound} non riprodotto per intero: {found}"))?;
+        played = &played[range.end..];
+    }
     Ok(())
 }
 

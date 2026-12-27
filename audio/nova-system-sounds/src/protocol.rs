@@ -36,6 +36,11 @@ pub enum Request<'a> {
     /// Chiede un canale per un componente del sistema che lavora nella sessione: può segnalare ogni evento e
     /// nient'altro.
     ShareService,
+    /// Chiede un canale per le impostazioni: può leggere e cambiare le preferenze e provare un suono, ma non
+    /// segnalare eventi né chiedere altri canali.
+    ShareSettings,
+    /// Chiede un canale per il programma che gestisce i file: può segnalare solo gli eventi del Cestino.
+    ShareFiles,
     Status,
     SetProfile(Profile),
     SetVolume(Volume),
@@ -202,6 +207,8 @@ impl<'a> Request<'a> {
             Self::Reset => put(13, &[], ""),
             Self::IsPlaying => put(14, &[], ""),
             Self::ShareService => put(15, &[], ""),
+            Self::ShareSettings => put(16, &[], ""),
+            Self::ShareFiles => put(17, &[], ""),
         }
     }
 
@@ -233,6 +240,8 @@ impl<'a> Request<'a> {
             (13, []) => Self::Reset,
             (14, []) => Self::IsPlaying,
             (15, []) => Self::ShareService,
+            (16, []) => Self::ShareSettings,
+            (17, []) => Self::ShareFiles,
             _ => return None,
         })
     }
@@ -306,6 +315,8 @@ mod tests {
             Request::CloseSession(7),
             Request::ShareApplication,
             Request::ShareService,
+            Request::ShareSettings,
+            Request::ShareFiles,
             Request::Status,
             Request::SetVolume(volume),
             Request::SetEnabled {
@@ -401,7 +412,9 @@ mod tests {
             (11, b"123"),
             (14, b"a"),
             (15, b"a"),
-            (16, b""),
+            (16, b"a"),
+            (17, b"a"),
+            (18, b""),
         ] {
             assert_eq!(Request::decode(kind, data), None, "{kind}");
         }

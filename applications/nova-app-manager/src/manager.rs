@@ -22,7 +22,7 @@ use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_secrets_client::Secrets;
 use nova_supervision::session::is_deliberate;
-use nova_system_sounds_client::SystemSounds;
+use nova_system_sounds_client::{Error as SoundError, SystemSounds};
 use nova_update_client::Updates;
 
 use crate::controls;
@@ -215,6 +215,7 @@ impl Manager {
             given.extend(channel);
         }
         given.push((SERVICE, far));
+        given.extend(self.share_sounds(SystemSounds::share_service));
         given.extend(channel.map(|channel| (nova_display_client::SERVICE, channel)));
         for (name, channel) in given {
             command.service(name, channel.0.raw());
@@ -485,12 +486,25 @@ impl Manager {
         Ok(id)
     }
 
+    /// Canale dei suoni con i diritti scelti da `share`. Senza suoni i programmi funzionano lo stesso.
+    fn share_sounds(
+        &self,
+        share: fn(&SystemSounds, Option<Duration>) -> Result<SystemSounds, SoundError>,
+    ) -> Option<(&'static str, Channel)> {
+        let sounds = share(self.channels.sounds.as_ref()?, TIMEOUT).ok()?;
+        Some((nova_system_sounds_client::SERVICE, sounds.0))
+    }
+
     /// Consegna i documenti, che l'utente può modificare, e i dischi esterni. Il resto della cartella personale, come i
     /// dati delle applicazioni, non si vede.
     fn give_files(&mut self, command: &mut Command, id: u32) -> io::Result<()> {
         let documents = Path::new(HOME).join("documenti");
         fs::create_dir_all(&documents)?;
         command.folder("/documenti", documents, true);
+        if let Some((name, channel)) = self.share_sounds(SystemSounds::share_files) {
+            // Ora appartiene al comando.
+            command.service(name, ManuallyDrop::new(channel).0.raw());
+        }
         let mut relays = self.relays.iter_mut();
         let service = nova_external_disks::SERVICE;
         let relay = relays.find(|relay| relay.name() == service);
@@ -512,6 +526,7 @@ impl Manager {
         if let Some(relay) = relays.find(|relay| relay.name() == SETTINGS_SERVICE) {
             given.extend(relay.open(id).map_err(no_memory)?);
         }
+        given.extend(self.share_sounds(SystemSounds::share_settings));
         for (name, channel) in given {
             command.service(name, channel.0.raw());
             // Ora appartiene al comando.

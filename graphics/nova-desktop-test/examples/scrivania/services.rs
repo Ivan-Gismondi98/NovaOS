@@ -1,11 +1,16 @@
-//! Preferenze e permessi di una sessione finta, come li danno i servizi veri nello scenario `impostazioni`.
+//! Preferenze e permessi di una sessione finta, come li danno i servizi veri negli scenari `impostazioni` e
+//! `impostazioni-suoni`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use nova_permissions::Resource;
 use nova_preferences::{Gestures, Preferences};
-use rusty_settings::{Entry, Grant, Permission, facts};
+use nova_system_sounds::protocol::{Outcome, Request};
+use nova_system_sounds::{Catalog, Preferences as SoundPreferences};
+use rusty_settings::{Entry, Grant, Permission, Sounds, facts, heard};
+
+const CATALOG: &str = include_str!("../../../../assets/audio/catalogo.txt");
 
 struct World {
     preferences: Preferences,
@@ -13,6 +18,7 @@ struct World {
     gestures: Gestures,
     is_restored: bool,
     applications: Vec<Entry>,
+    sounds: SoundPreferences,
 }
 
 #[derive(Clone)]
@@ -44,6 +50,7 @@ impl Services {
                 entry("appunti", "Appunti", Vec::new()),
                 entry("ricette", "Ricette", recipes),
             ],
+            sounds: SoundPreferences::default(),
         })))
     }
 
@@ -111,6 +118,46 @@ impl rusty_settings::Services for Services {
             };
         }
         Ok(())
+    }
+
+    /// Come `audio/nova-sound-manager`.
+    fn sounds(&mut self) -> Result<Sounds, String> {
+        let world = self.0.borrow();
+        let catalog = Catalog::parse(CATALOG).map_err(|error| format!("{error:?}"))?;
+        let events = catalog.sounds().iter();
+        Ok(Sounds {
+            profile: world.sounds.profile(),
+            volume: world.sounds.volume,
+            events: events
+                .map(|sound| (sound.id.into(), world.sounds.is_enabled(sound)))
+                .collect(),
+        })
+    }
+
+    fn change_sounds(&mut self, request: &Request<'_>) -> Result<(), String> {
+        let sounds = &mut self.0.borrow_mut().sounds;
+        match *request {
+            Request::SetProfile(profile) => sounds.select(profile),
+            Request::SetVolume(volume) => sounds.volume = volume,
+            Request::SetEnabled { id, is_enabled } => {
+                let catalog = Catalog::parse(CATALOG).map_err(|error| format!("{error:?}"))?;
+                let sound = catalog.find(id).ok_or("evento sconosciuto")?;
+                sounds
+                    .set_enabled(sound, is_enabled)
+                    .map_err(|error| format!("{error:?}"))?;
+            }
+            Request::Reset => *sounds = SoundPreferences::default(),
+            _ => return Err("richiesta inattesa".into()),
+        }
+        Ok(())
+    }
+
+    fn listen(&mut self, _: &str) -> Result<(), String> {
+        heard(if self.0.borrow().sounds.is_silent() {
+            Outcome::Disabled
+        } else {
+            Outcome::Played
+        })
     }
 
     fn facts(&mut self) -> Vec<(String, String)> {

@@ -74,6 +74,9 @@ impl From<Error> for Problem {
     }
 }
 
+/// Eventi che può segnalare il programma che gestisce i file.
+const FILE_EVENTS: [&str; 2] = ["file.nel-cestino", "file.cestino-svuotato"];
+
 /// Che cosa può fare chi possiede un canale.
 enum Client {
     /// Avvia il sistema: apre e chiude le sessioni.
@@ -82,6 +85,10 @@ enum Client {
     Service,
     /// Sessione con questo numero.
     Session(u32),
+    /// Impostazioni della sessione con questo numero.
+    Settings(u32),
+    /// Programma che gestisce i file.
+    Files,
     Application,
 }
 
@@ -143,15 +150,30 @@ impl Service for SoundManager {
                 Ok(found) => Ok(self.play(manager, found, true)),
                 Err(refusal) => Err(refusal),
             },
+            (
+                Client::Settings(_),
+                Some(
+                    Question::Play(_)
+                    | Question::ShareApplication
+                    | Question::ShareService
+                    | Question::ShareSettings
+                    | Question::ShareFiles,
+                ),
+            ) => Err(Refusal::Denied),
+            (Client::Files, Some(Question::Play(id))) if !FILE_EVENTS.contains(&id) => {
+                Err(Refusal::Denied)
+            }
             (_, Some(Question::Play(id))) => match self.find(id) {
                 Ok(found) => Ok(self.play(manager, found, false)),
                 Err(refusal) => Err(refusal),
             },
             (Client::System, Some(question)) => self.answer_system(question)?,
-            (Client::Session(id), Some(question)) => {
+            (Client::Session(id) | Client::Settings(id), Some(question)) => {
                 self.answer_session(manager, *id, question, memory)?
             }
-            (Client::Service | Client::Application, Some(_)) => Err(Refusal::Denied),
+            (Client::Service | Client::Files | Client::Application, Some(_)) => {
+                Err(Refusal::Denied)
+            }
         };
         self.player.set_volume(self.sessions.current().volume);
         let (answer, share) = result.unwrap_or_else(|refusal| (Answer::Refused(refusal), None));
@@ -215,6 +237,8 @@ impl SoundManager {
         Ok(match question {
             Question::ShareApplication => Ok((Answer::Shared, Some(Client::Application))),
             Question::ShareService => Ok((Answer::Shared, Some(Client::Service))),
+            Question::ShareSettings => Ok((Answer::Shared, Some(Client::Settings(id)))),
+            Question::ShareFiles => Ok((Answer::Shared, Some(Client::Files))),
             Question::Status => {
                 let status = Answer::Status {
                     profile: preferences.profile(),

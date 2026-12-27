@@ -152,7 +152,7 @@ impl State {
         };
         let entry = self.received.add(entry);
         if !is_muted && self.received.may_show(program, self.now) {
-            self.show_banner(entry);
+            self.show_banner(entry, "notifiche.ordinaria");
         }
     }
 
@@ -166,13 +166,14 @@ impl State {
             time: self.time.clone(),
             application,
         });
-        self.show_banner(entry);
+        self.show_banner(entry, "notifiche.avviso");
     }
 
-    fn show_banner(&mut self, entry: Entry) {
+    fn show_banner(&mut self, entry: Entry, sound: &'static str) {
         // Con l'elenco aperto la si vede già.
         if !self.notifications.is_quiet && !self.is_list_open() {
             self.received.banner = Some((entry, self.now + SHOWN));
+            self.play(sound);
         }
     }
 

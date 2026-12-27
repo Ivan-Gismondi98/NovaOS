@@ -11,6 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     use nova_display_client::Door;
     use nova_identity_client::{Identity, Reply, Request};
     use nova_rt::ipc::{Channel, Handle};
+    use nova_system_sounds_client::{SERVICE, SystemSounds};
 
     let service = |name: &str| {
         let channel = take_service(name).and_then(Handle::from_raw).map(Channel);
@@ -24,6 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = nova_desktop::Options {
         user: &user.name,
         portable: false,
+        sounds: service(SERVICE).ok().map(SystemSounds),
         changed: &mut |_| {},
     };
     let applications = Applications::new(service(nova_app_client::SERVICE)?);

@@ -756,6 +756,8 @@ const DOCUMENTS_TIME: Duration = Duration::from_secs(1_797_760_800);
 const RECIPE_PERMISSIONS: &str = "permesso = rete: Cerca ricette nuove.\n\
                                   permesso = microfono: Scrive le ricette sotto dettatura.\n";
 
+const EVERY_SOUND: &str = "nova-suoni 1\nprofilo completo\nvolume 100\nmuto no\nbase standard\n";
+
 /// Come [`create_applications`], con la scrivania di prova e due applicazioni che sono lo stesso programma.
 pub(crate) fn create_desktop(
     directory: &Path,
@@ -771,7 +773,7 @@ pub(crate) fn create_desktop(
             format!("identificativo = {name}\nnome = {title}\nversione = 1.0.0\neditore = Prova\n");
         if name == "ricette" {
             manifest += RECIPE_PERMISSIONS;
-        } else if script == Script::Notifications {
+        } else if matches!(script, Script::Notifications | Script::Heard) {
             manifest += "permesso = notifiche: Ricorda ciò che scrivi.\n";
         }
         fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
@@ -804,6 +806,15 @@ pub(crate) fn create_desktop(
             &[(1001, DEEP_BLUE)][..],
             "preferita = appunti\npreferita = ricette\n",
         ),
+        Script::Heard => {
+            install_files(&content, programs)?;
+            let folder = content.join("preferenze-suoni");
+            fs::create_dir_all(&folder)?;
+            fs::write(folder.join("1000.txt"), EVERY_SOUND)?;
+            let favorites = "preferita = rustyfiles\npreferita = appunti\n";
+            (&[(1001, DEEP_BLUE)][..], favorites)
+        }
+        Script::Sounds => (&[(1001, COSMIC), (1002, DEEP_BLUE)][..], ""),
     };
     let write = |name: String, text: &str| {
         let path = content.join("preferenze").join(name);
@@ -951,7 +962,34 @@ pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Le immagini attese dagli scenari `scrivania`, `launcher`, `impostazioni` e `rustyfiles`.
+/// Come [`check_settings`], per i suoni.
+pub(crate) fn check_sounds(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    for (user, choices) in [
+        (
+            1000,
+            "profilo personalizzato\nvolume 50\nmuto no\nbase completo\nspento rete.ripristinata\n",
+        ),
+        (
+            1001,
+            "profilo silenzioso\nvolume 100\nmuto no\nbase standard\n",
+        ),
+        (
+            1002,
+            "profilo standard\nvolume 100\nmuto sì\nbase standard\n",
+        ),
+    ] {
+        let path = format!("/preferenze-suoni/{user}.txt");
+        expect_file(
+            &volume,
+            &path,
+            format!("nova-suoni 1\n{choices}").as_bytes(),
+        )?;
+    }
+    Ok(())
+}
+
+/// Le immagini attese dagli scenari di [`Script`].
 pub(crate) fn reference_desktop(arguments: &[&str]) -> Result<(), Error> {
     let options = ["--package", "nova-desktop-test", "--example", "scrivania"];
     graphics_command(arguments, &options)
@@ -974,7 +1012,8 @@ pub(crate) fn check_preferences(directory: &Path) -> Result<(), Error> {
                     testo = 100%\n\
                     movimento = completo\n\
                     trasparenza = auto\n\
-                    dock = tema\n";
+                    dock = tema\n\
+                    dimensione-dock = 100%\n";
     for (path, expected) in [
         ("/preferenze/1000.txt", expected),
         ("/preferenze/1000.alterato", ""),

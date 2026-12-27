@@ -2,6 +2,8 @@
 
 use nova_permissions::Resource;
 use nova_preferences::{Gestures, Preferences};
+use nova_system_sounds::protocol::{Outcome, Request};
+use nova_system_sounds::{Profile, Volume};
 
 /// Servizi del sistema, o le loro veci nelle prove. Gli errori sono frasi per l'utente.
 pub trait Services {
@@ -22,8 +24,39 @@ pub trait Services {
     /// Registra la scelta su un permesso, anche per le prossime sessioni.
     fn choose(&mut self, name: &str, resource: Resource, is_allowed: bool) -> Result<(), String>;
 
+    /// Preferenze dei suoni di sistema.
+    fn sounds(&mut self) -> Result<Sounds, String>;
+
+    /// Cambia le preferenze dei suoni.
+    fn change_sounds(&mut self, request: &Request<'_>) -> Result<(), String>;
+
+    /// Fa sentire il suono di un evento, anche se è spento.
+    fn listen(&mut self, id: &str) -> Result<(), String>;
+
     /// Nome e valore di ciò che si sa sul computer.
     fn facts(&mut self) -> Vec<(String, String)>;
+}
+
+/// Preferenze dei suoni di sistema.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sounds {
+    pub profile: Profile,
+    pub volume: Volume,
+    /// Identificatore di ogni evento, e se il suo suono è acceso.
+    pub events: Vec<(String, bool)>,
+}
+
+/// Spiega perché un suono chiesto dall'utente non si sente.
+pub fn heard(outcome: Outcome) -> Result<(), String> {
+    Err(match outcome {
+        Outcome::Played => return Ok(()),
+        Outcome::Disabled => "I suoni di sistema sono in silenzio, o il volume è a zero.",
+        Outcome::Limited => "Ci sono troppi suoni insieme. Riprova tra poco.",
+        Outcome::Unavailable => {
+            "Il suono non si può ascoltare: manca un'uscita audio, o il file non si può leggere."
+        }
+    }
+    .into())
 }
 
 /// Applicazione installata.

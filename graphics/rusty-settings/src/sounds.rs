@@ -1,0 +1,343 @@
+//! Pagina dei suoni di sistema.
+
+use nova_system_sounds::protocol::Request;
+use nova_system_sounds::{Preset, Profile, Volume};
+use nova_ui::core::{ButtonStyle, Length, Node, TextRole, WidgetId};
+use nova_ui::theme::{ResolvedTheme, base};
+
+use crate::pages::{RESET, STEP, arrange, caption, group, heading, reset};
+use crate::{Settings, Sounds};
+
+pub(crate) const VOLUME: WidgetId = WidgetId::new("volume-suoni");
+const MUTE: WidgetId = WidgetId::new("silenzio");
+const PROFILE: WidgetId = WidgetId::new("profilo-suoni");
+const SOUND: WidgetId = WidgetId::new("suono");
+const LISTEN: WidgetId = WidgetId::new("ascolta");
+const CONFIRM: WidgetId = WidgetId::new("conferma-suoni");
+const CANCEL: WidgetId = WidgetId::new("annulla-suoni");
+
+const PROFILES: [(Profile, &str); 5] = [
+    (Profile::Preset(Preset::Silent), "Silenzioso"),
+    (Profile::Preset(Preset::Minimal), "Minimal"),
+    (Profile::Preset(Preset::Standard), "Standard"),
+    (Profile::Preset(Preset::Complete), "Completo"),
+    (Profile::Custom, "Personalizzato"),
+];
+
+/// Evento che può avere un suono.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Event {
+    /// Come in `assets/audio/catalogo.txt`.
+    pub id: &'static str,
+    /// Nome per l'utente, come in `docs/audio/suoni/NOVA_SOUND_CATALOG.csv`.
+    pub name: &'static str,
+    /// Falso se nessuna parte del sistema lo segnala ancora.
+    pub is_used: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Group {
+    pub title: &'static str,
+    pub events: &'static [Event],
+}
+
+const fn used(id: &'static str, name: &'static str) -> Event {
+    Event {
+        id,
+        name,
+        is_used: true,
+    }
+}
+
+const fn future(id: &'static str, name: &'static str) -> Event {
+    Event {
+        is_used: false,
+        ..used(id, name)
+    }
+}
+
+/// Eventi del catalogo, nell'ordine in cui la pagina li mostra.
+pub const EVENTS: &[Group] = &[
+    Group {
+        title: "Alimentazione",
+        events: &[
+            used("alimentazione.avvio", "Avvio completato"),
+            used("alimentazione.spegnimento", "Spegnimento"),
+        ],
+    },
+    Group {
+        title: "Sessione",
+        events: &[
+            used("sessione.accesso", "Accesso utente completato"),
+            used("sessione.uscita", "Disconnessione utente"),
+            future("sessione.blocco", "Schermo bloccato"),
+            future("sessione.sblocco", "Schermo sbloccato"),
+            future("sessione.sospensione", "Sistema in sospensione"),
+            future("sessione.risveglio", "Sistema risvegliato"),
+        ],
+    },
+    Group {
+        title: "Notifiche",
+        events: &[
+            used("notifiche.ordinaria", "Notifica ordinaria"),
+            used("notifiche.avviso", "Avviso importante"),
+            used("notifiche.errore", "Errore di sistema"),
+            used("notifiche.completata", "Operazione completata"),
+            used("notifiche.fallita", "Operazione fallita"),
+            used("notifiche.conferma", "Richiesta di conferma"),
+        ],
+    },
+    Group {
+        title: "Rete",
+        events: &[
+            used("rete.persa", "Connessione di rete persa"),
+            used("rete.ripristinata", "Connessione di rete ripristinata"),
+        ],
+    },
+    Group {
+        title: "Dispositivi",
+        events: &[
+            used("dispositivi.usb-collegato", "Dispositivo USB collegato"),
+            used("dispositivi.usb-rimosso", "Dispositivo USB rimosso"),
+            used(
+                "dispositivi.non-riconosciuto",
+                "Dispositivo non riconosciuto",
+            ),
+            future(
+                "dispositivi.bluetooth-collegato",
+                "Dispositivo Bluetooth collegato",
+            ),
+            future(
+                "dispositivi.bluetooth-scollegato",
+                "Dispositivo Bluetooth scollegato",
+            ),
+            future(
+                "dispositivi.alimentatore-collegato",
+                "Alimentatore collegato",
+            ),
+            future(
+                "dispositivi.alimentatore-scollegato",
+                "Alimentatore scollegato",
+            ),
+        ],
+    },
+    Group {
+        title: "Batteria",
+        events: &[
+            future("batteria.scarica", "Batteria scarica"),
+            future("batteria.critica", "Batteria critica"),
+            future("batteria.carica", "Batteria carica"),
+        ],
+    },
+    Group {
+        title: "File e backup",
+        events: &[
+            used("file.nel-cestino", "Elemento spostato nel cestino"),
+            used("file.cestino-svuotato", "Cestino svuotato"),
+            used("file.backup-completato", "Backup completato"),
+            used("file.backup-fallito", "Backup fallito"),
+        ],
+    },
+    Group {
+        title: "Aggiornamenti",
+        events: &[
+            future("aggiornamenti.disponibile", "Aggiornamento disponibile"),
+            used(
+                "aggiornamenti.completato",
+                "Aggiornamento di sistema completato",
+            ),
+            used("aggiornamenti.fallito", "Aggiornamento fallito"),
+        ],
+    },
+    Group {
+        title: "Interfaccia",
+        events: &[
+            used("interfaccia.finestra-aperta", "Apertura finestra"),
+            used("interfaccia.finestra-chiusa", "Chiusura finestra"),
+            future(
+                "interfaccia.finestra-massimizzata",
+                "Massimizzazione finestra",
+            ),
+            future(
+                "interfaccia.finestra-minimizzata",
+                "Minimizzazione finestra",
+            ),
+            used("interfaccia.menu-aperto", "Apertura menu"),
+            used("interfaccia.volume", "Modifica volume"),
+            future("interfaccia.schermata", "Screenshot completato"),
+        ],
+    },
+];
+
+/// Eventi con la loro posizione, che ne identifica i componenti.
+fn events() -> impl Iterator<Item = (u32, &'static Event)> {
+    (0..).zip(EVENTS.iter().flat_map(|group| group.events))
+}
+
+impl Sounds {
+    /// Assente se il servizio non conosce l'evento.
+    fn is_enabled(&self, event: &Event) -> Option<bool> {
+        let mut events = self.events.iter();
+        events.find_map(|(id, is_enabled)| (id == event.id).then_some(*is_enabled))
+    }
+}
+
+impl Settings {
+    #[must_use]
+    pub fn sounds(&self) -> Option<&Sounds> {
+        self.sounds.as_ref()
+    }
+
+    pub(crate) fn read_sounds(&mut self) {
+        match self.services.sounds() {
+            Ok(sounds) => self.sounds = Some(sounds),
+            Err(problem) => {
+                self.sounds = None;
+                self.problem = Some(problem);
+            }
+        }
+    }
+
+    fn change_sounds(&mut self, request: &Request<'_>) {
+        self.problem = self.services.change_sounds(request).err();
+        // Cambiare un evento può cambiare anche il profilo.
+        self.read_sounds();
+    }
+
+    pub(crate) fn change_volume(&mut self, value: f32) {
+        let Some(sounds) = &self.sounds else {
+            return;
+        };
+        let level = STEP * (value.clamp(0.0, 1.0) * 100.0 / f32::from(STEP)).round() as u16;
+        let volume = Volume::new(level as u8, sounds.volume.is_muted);
+        // Trascinare un cursore produce molti valori uguali.
+        if let Some(volume) = volume.filter(|volume| *volume != sounds.volume) {
+            self.change_sounds(&Request::SetVolume(volume));
+        }
+    }
+
+    /// Falso se il componente non è di questa pagina.
+    pub(crate) fn activate_sound(&mut self, id: WidgetId) -> bool {
+        let Some(sounds) = &self.sounds else {
+            if id == RESET {
+                self.problem = None;
+                self.read_sounds();
+            }
+            return id == RESET;
+        };
+        let profile = (0..)
+            .zip(PROFILES)
+            .find(|(index, _)| id == PROFILE.item(*index));
+        let sound = events().find(|(index, _)| id == SOUND.item(*index));
+        let heard = events().find(|(index, _)| id == LISTEN.item(*index));
+        if let Some((_, (profile, _))) = profile {
+            self.change_sounds(&Request::SetProfile(profile));
+        } else if let Some((_, event)) = sound {
+            let is_enabled = sounds.is_enabled(event) != Some(true);
+            self.change_sounds(&Request::SetEnabled {
+                id: event.id,
+                is_enabled,
+            });
+        } else if let Some((_, event)) = heard {
+            self.problem = self.services.listen(event.id).err();
+        } else if id == MUTE {
+            let Volume { is_muted, .. } = sounds.volume;
+            if let Some(volume) = Volume::new(sounds.volume.level(), !is_muted) {
+                self.change_sounds(&Request::SetVolume(volume));
+            }
+        } else if id == RESET || id == CANCEL {
+            self.is_resetting_sounds = id == RESET;
+        } else if id == CONFIRM {
+            self.is_resetting_sounds = false;
+            self.change_sounds(&Request::Reset);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    pub(crate) fn show_sounds(&self, theme: &ResolvedTheme, width: f32) -> Vec<Node> {
+        let Some(sounds) = &self.sounds else {
+            return vec![
+                Node::paragraph("I suoni di sistema non sono disponibili.", TextRole::Body),
+                Node::row([Node::button(RESET, "Riprova", ButtonStyle::Primary)]),
+            ];
+        };
+        let level = sounds.volume.level();
+        let profiles = (0..).zip(PROFILES).map(|(index, (profile, name))| {
+            Node::radio(PROFILE.item(index), name, profile == sounds.profile)
+        });
+        let mut nodes = vec![
+            group([
+                heading("Volume"),
+                Node::row([
+                    Node::text("Suoni di sistema", TextRole::Body).width(Length::Fill),
+                    Node::slider(VOLUME, "Suoni di sistema", f32::from(level) / 100.0)
+                        .value_text(format!("{level}%")),
+                ])
+                .gap(base::SPACE_3),
+                Node::switch(MUTE, "Silenzio", sounds.volume.is_muted),
+                caption("Musica e video non cambiano."),
+            ]),
+            group([
+                heading("Profilo"),
+                arrange(profiles.collect(), theme, width),
+                caption(
+                    "Senza nessuno collegato, anche all'avvio, valgono le scelte dell'ultimo utente.",
+                ),
+            ]),
+        ];
+        let mut index = 0;
+        for part in EVENTS {
+            let numbers = index..;
+            index += part.events.len() as u32;
+            nodes.push(show_group(part, numbers.zip(part.events), sounds));
+        }
+        nodes.extend(if self.is_resetting_sounds {
+            vec![
+                Node::paragraph(
+                    "Vuoi perdere le tue scelte sui suoni, compresi quelli che hai sostituito?",
+                    TextRole::Body,
+                ),
+                Node::row([
+                    Node::button(CONFIRM, "Ripristina", ButtonStyle::Primary),
+                    Node::button(CANCEL, "Annulla", ButtonStyle::Secondary),
+                ])
+                .gap(base::SPACE_2),
+            ]
+        } else {
+            vec![reset()]
+        });
+        nodes
+    }
+}
+
+/// Eventi di un gruppo, per ultimi quelli che il sistema non segnala ancora.
+fn show_group(
+    part: &Group,
+    events: impl Iterator<Item = (u32, &'static Event)>,
+    sounds: &Sounds,
+) -> Node {
+    let (used, future): (Vec<_>, Vec<_>) = events.partition(|(_, event)| event.is_used);
+    let show = |(index, event): (u32, &Event)| {
+        let is_enabled = sounds.is_enabled(event)?;
+        Some(
+            Node::row([
+                Node::switch(SOUND.item(index), event.name, is_enabled),
+                Node::icon_button(
+                    LISTEN.item(index),
+                    "volume",
+                    format!("Ascolta: {}", event.name),
+                ),
+            ])
+            .gap(base::SPACE_2),
+        )
+    };
+    let mut nodes = vec![heading(part.title)];
+    nodes.extend(used.into_iter().filter_map(show));
+    if !future.is_empty() {
+        nodes.push(caption("Non ancora in uso:"));
+    }
+    nodes.extend(future.into_iter().filter_map(show));
+    group(nodes)
+}
