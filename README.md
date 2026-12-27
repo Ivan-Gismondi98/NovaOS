@@ -128,7 +128,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Divide un disco esterno in più volumi, per esempio uno per i file e uno per le copie di sicurezza, senza toccare quelli che restano. Lo usano per ora solo le prove.
 - Conosce il nome di ogni chiavetta, e si accorge se una viene tolta prima che i file siano al sicuro.
 - Un programma vede solo le cartelle che ha ricevuto, in lettura o anche in scrittura.
-- Controlla e ripara da solo un filesystem ext4 danneggiato: ricostruisce le mappe dello spazio libero, recupera le descrizioni perse dalla loro seconda copia e rimette in `lost+found` i file rimasti senza nome. Non elimina mai nulla: se rischia di perdere un file, si ferma e lo segnala. Lo giudica `e2fsck`, lo strumento ufficiale di Linux, su centinaia di danni casuali.
+- Controlla e ripara da solo un filesystem ext4 danneggiato: ricostruisce le mappe dello spazio libero, recupera le descrizioni perse dalla loro seconda copia e rimette in `lost+found` i file rimasti senza nome. Non elimina mai nulla: se rischia di perdere un file, si ferma e lo segnala. In futuro potrà eliminare le parti irrecuperabili, ma solo mostrando prima che cosa si perde e chiedendo conferma ogni volta. Lo giudica `e2fsck`, lo strumento ufficiale di Linux, su centinaia di danni casuali.
 - Dopo uno spegnimento improvviso il filesystem resta coerente e conserva tutto ciò che era stato confermato.
 - Una volta al giorno, se il disco esterno scelto è collegato, una copia di sicurezza della cartella personale si fa da sola. Se il disco viene tolto a metà, le copie precedenti restano.
 - Le copie di sicurezza sono cifrate e si aprono anche con una chiave di recupero da conservare su carta. Una copia dura 90 giorni; l'ultima completa resta sempre.
@@ -150,7 +150,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - La scheda di rete si può collegare e togliere a computer acceso. Se la si ricollega subito, le connessioni aperte riprendono da dove erano.
 - Oltre alla scheda virtuale usa due schede Ethernet Intel, 82574L e 82576, finora solo come le simula QEMU.
 
-**Limiti:** nessuna scheda di rete è stata provata su un computer vero, e mancano le più comuni. Se il servizio si interrompe, le applicazioni aperte devono ripartire per usare di nuovo la rete. Mancano multicast, VPN, nomi DNS cifrati e l'interfaccia del firewall. TLS non è ancora stato provato con siti veri.
+**Limiti:** nessuna scheda di rete è stata provata su un computer vero, e mancano le più comuni. Se il servizio si interrompe, le applicazioni aperte devono ripartire per usare di nuovo la rete. Mancano multicast, VPN (sarà basata su WireGuard), nomi DNS cifrati e l'interfaccia del firewall. TLS non è ancora stato provato con siti veri.
 
 **Approfondimenti:** [protocolli](docs/network/protocolli.md) · [servizio di rete](docs/network/servizio-di-rete.md) · [connessioni cifrate](docs/network/connessioni-cifrate.md)
 <!-- fine area: rete -->

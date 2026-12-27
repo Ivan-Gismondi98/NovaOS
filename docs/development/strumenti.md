@@ -30,7 +30,7 @@ Rimozione: `sudo apt-get remove <pacchetto>`.
 | `ntfs-3g` | crea volumi NTFS nelle prove | `1:2022.10.3-1.2ubuntu3.2` | 2022.10.3 | GPL-2.0-or-later |
 | `alsa-utils` | `aplay` e `arecord`, copiati nel disco di prova dallo scenario `linux-audio` | `1.2.9-1ubuntu5` | non rilevata | GPL-2.0-or-later, libreria LGPL-2.1-or-later |
 
-`dosfstools` e `ntfs-3g` sono necessari: senza, `cargo nova check` non riesce. Senza `exfatprogs` manca solo un controllo, senza `alsa-utils` lo scenario `linux-audio`.
+`dosfstools` e `ntfs-3g` sono necessari: senza, `cargo nova check` non riesce. Senza `exfatprogs` manca solo un controllo, senza `alsa-utils` lo scenario `linux-audio`. Il 27 dicembre 2026 il responsabile del progetto ha autorizzato `alsa-utils` in Ubuntu sul computer di prova, senza modifiche a Windows, firmware o hardware.
 
 `attr` serve solo a ricreare il volume NTFS di prova, già presente nel repository.
 

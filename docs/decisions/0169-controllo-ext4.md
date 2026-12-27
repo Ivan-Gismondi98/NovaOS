@@ -27,7 +27,7 @@ Come descritto in [Controllo e riparazione di ext4](../storage/controllo-ext4.md
 ## Conseguenze
 
 - Il programma di riparazione per l'utente dovrà mostrare i danni e chiedere conferma prima di scrivere.
-- Resta da decidere se offrire anche una riparazione che elimina le parti irrecuperabili.
+- La riparazione che elimina le parti irrecuperabili è decisa nella [0193](0193-riparazione-che-elimina.md), e non è ancora realizzata.
 
 ## Verifica
 

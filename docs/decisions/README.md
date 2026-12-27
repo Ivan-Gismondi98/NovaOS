@@ -46,12 +46,14 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Interrupt e tempo | APIC locale, orologio dal contatore ACPI, timer su richiesta, lavoro rinviato. Approvata per delega, da rivedere | [0006](0006-interrupt-e-tempo.md) |
 | Processori | Avvio con codice proprio, fino a 64, coordinati da messaggi. Approvata per delega, da rivedere | [0007](0007-piu-processori.md) |
 | Schede di rete fisiche | Prima Intel 82574L e 82576, che QEMU simula, con lo stesso driver di quella virtuale. Approvata per delega, da rivedere | [0181](0181-schede-di-rete-intel.md) |
+| VPN | WireGuard come primo protocollo, con librerie mature e nessuna trasmissione senza consenso. Approvata da Il Señor il 27 dicembre 2026, non ancora realizzata | [0195](0195-vpn-wireguard.md) |
 | Schede audio fisiche | Intel HDA, con lo stesso driver di quella virtuale e percorsi cercati in ogni codec. Approvata per delega, da rivedere | [0183](0183-schede-audio-hda.md) |
 | Cuffie e casse USB | Classe audio 1.0, nel driver del controller. Si usa l'ultimo dispositivo collegato. Approvata per delega, da rivedere | [0184](0184-cuffie-e-casse-usb.md) |
 | Dispositivo audio | Uno per tutto il computer, scelto da chi ne controlla il volume, con il nome dato dal dispositivo. Approvata per delega, da rivedere | [0187](0187-scelta-del-dispositivo-audio.md) |
 | Suono dei programmi Linux | Dispositivi di ALSA e `/dev/dsp`, con conversione nel traduttore. Approvata per delega, da rivedere | [0188](0188-suono-dei-programmi-linux.md), [0192](0192-suono-linux-alsa.md) |
 | Schede a computer acceso | Avvisi di PCI Express seguiti da un thread del kernel, indirizzi nelle finestre del firmware. Approvata per delega, da rivedere | [0185](0185-schede-a-computer-acceso.md) |
 | Dischi interni a computer acceso | Usati come dischi esterni, mai al posto di quello del sistema. Approvata per delega, da rivedere | [0191](0191-dischi-a-computer-acceso.md) |
+| Periferiche Thunderbolt | Attive solo dopo l'autorizzazione dell'utente, che si può revocare. Approvata da Il Señor il 27 dicembre 2026, non ancora realizzata | [0194](0194-autorizzazione-thunderbolt.md) |
 | Topologia | Prima un core libero, poi il tipo adatto alla classe, poi vicino ai dati del thread. Approvata per delega, da rivedere | [0180](0180-topologia-dei-processori.md) |
 | Memoria vicina | Pagine dal nodo del processore che le chiede, poi da dove ce ne sono di più. Approvata per delega, da rivedere | [0186](0186-memoria-vicina.md) |
 | Thread e scheduler iniziale | Precedenza limitata per Critical e Realtime, tempo proporzionale per le altre classi, elenco unico. Approvata per delega, da rivedere | [0008](0008-thread-e-scheduler.md) |
@@ -82,6 +84,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Volume del sistema | In sola lettura, garantita dal driver del disco: resta identico all'immagine firmata. Approvata per delega, da rivedere | [0080](0080-volume-del-sistema-in-sola-lettura.md) |
 | Riparazione | Reinstallazione da un'immagine firmata, conservando i dati, oppure ritorno alla versione precedente. Approvata per delega, da rivedere | [0081](0081-riparazione.md) |
 | Riparazione dei dati | Controllo completo di ext4 in Rust; si corregge solo ciò che non elimina nulla, altrimenti non si scrive. Approvata per delega, da rivedere | [0169](0169-controllo-ext4.md) |
+| Riparazione che elimina | Solo dopo aver tentato il recupero, mostrato i dati persi e ricevuto una conferma per ogni operazione. Approvata da Il Señor il 27 dicembre 2026, non ancora realizzata | [0193](0193-riparazione-che-elimina.md) |
 | Supporto di installazione | Un solo supporto per installare e riparare, con un ambiente minimo e il supporto in sola lettura. Approvata per delega, da rivedere | [0082](0082-supporto-di-installazione.md) |
 | Spegnimento | Registri e valori delle tabelle ACPI, senza eseguire codice del firmware. Approvata per delega, da rivedere | [0083](0083-spegnimento.md) |
 | Diagnostica | Resoconto di testo a ogni avvio, solo locale e senza dati personali. Approvata per delega, da rivedere | [0085](0085-diagnostica-locale.md) |
@@ -348,6 +351,9 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0190](0190-rete-a-computer-acceso.md) | Schede di rete collegate e tolte a computer acceso | Approvata per delega, da rivedere |
 | [0191](0191-dischi-a-computer-acceso.md) | Dischi interni collegati a computer acceso | Approvata per delega, da rivedere |
 | [0192](0192-suono-linux-alsa.md) | Interfaccia ALSA per i programmi per Linux | Approvata per delega, da rivedere |
+| [0193](0193-riparazione-che-elimina.md) | Riparazione che elimina le parti irrecuperabili | Approvata, non ancora realizzata |
+| [0194](0194-autorizzazione-thunderbolt.md) | Autorizzazione delle periferiche Thunderbolt | Approvata, non ancora realizzata |
+| [0195](0195-vpn-wireguard.md) | WireGuard come protocollo VPN iniziale | Approvata, non ancora realizzata |
 | [0185](0185-schede-a-computer-acceso.md) | Schede PCI Express collegate a computer acceso | Approvata per delega, da rivedere |
 | [0186](0186-memoria-vicina.md) | Memoria vicina al processore | Approvata per delega, da rivedere |
 | [0180](0180-topologia-dei-processori.md) | Topologia dei processori | Approvata per delega, da rivedere |
