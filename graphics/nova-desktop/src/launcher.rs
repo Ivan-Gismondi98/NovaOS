@@ -1,6 +1,6 @@
 //! Launcher: ricerca, applicazioni preferite, recenti e installate, uscita.
 
-use nova_preferences::Component;
+use nova_preferences::{Component, Group, Movable};
 use nova_ui::core::{
     ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId,
 };
@@ -73,25 +73,28 @@ fn all(state: &State) -> Vec<Node> {
     sections
 }
 
-/// Applicazioni preferite e recenti, se l'utente le vuole vedere.
+/// Applicazioni preferite e recenti, se l'utente le vuole vedere e nel suo ordine.
 pub(crate) fn chosen(state: &State) -> Vec<Node> {
     let mut sections = Vec::new();
-    let favorites = state.applications.favorites();
-    if state.shows(Component::Favorites)
-        && let Some(grid) = grid(state, FAVORITE, favorites)
-    {
-        sections.push(Node::text("Preferite", TextRole::Label));
-        sections.push(grid);
-    }
-    if state.shows(Component::Recent)
-        && let Some(grid) = grid(state, RECENT, state.applications.recent())
-    {
-        sections.push(Node::row([
-            Node::text("Recenti", TextRole::Label),
-            Node::spacer(),
-            Node::button(FORGET, "Cancella recenti", ButtonStyle::Plain),
-        ]));
-        sections.push(grid);
+    for movable in state.order().of(Group::Launcher) {
+        if movable == Movable::Favorites
+            && state.shows(Component::Favorites)
+            && let Some(grid) = grid(state, FAVORITE, state.applications.favorites())
+        {
+            sections.push(Node::text("Preferite", TextRole::Label));
+            sections.push(grid);
+        }
+        if movable == Movable::Recent
+            && state.shows(Component::Recent)
+            && let Some(grid) = grid(state, RECENT, state.applications.recent())
+        {
+            sections.push(Node::row([
+                Node::text("Recenti", TextRole::Label),
+                Node::spacer(),
+                Node::button(FORGET, "Cancella recenti", ButtonStyle::Plain),
+            ]));
+            sections.push(grid);
+        }
     }
     sections
 }

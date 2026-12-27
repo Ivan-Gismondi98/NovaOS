@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use nova_app_protocol::{Controls, Network, Version, Volume};
 use nova_interaction::Operation;
-use nova_preferences::Component;
+use nova_preferences::{Component, Group, Movable};
 use nova_ui::core::{Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId};
 use nova_ui::theme::{ResolvedTheme, base};
 
@@ -164,67 +164,106 @@ pub(crate) fn layer(state: &State, theme: &ResolvedTheme) -> Layer {
     Layer::new(MENU, "Controlli rapidi", area, root).modality(Modality::Popup)
 }
 
-/// Le righe che l'utente vuole vedere.
+/// Le righe che l'utente vuole vedere, nel suo ordine.
 pub(crate) fn rows(state: &State) -> Vec<Node> {
-    let quick = &state.quick;
     let mut rows = Vec::new();
-    if let Some(controls) = quick.controls {
-        if state.shows(Component::Network) {
-            let (icon, text) = match controls.network {
-                Some(Network::Connected) => ("network", "Collegata"),
-                Some(Network::Waiting) => ("network", "In attesa di un indirizzo"),
-                Some(Network::Unplugged) => ("network", "Cavo scollegato"),
-                None => ("network", "Non disponibile"),
-            };
-            rows.push(row(icon, "Rete", text));
-            rows.push(Node::separator());
-        }
-        match quick.volume() {
-            _ if !state.shows(Component::Volume) => {}
-            Some(volume) => {
-                let icon = if volume.is_muted {
-                    "volume-off"
-                } else {
-                    "volume"
-                };
-                let level = f32::from(volume.level()) / f32::from(Volume::MAX);
-                rows.push(
-                    Node::row([
-                        Node::icon(icon, ICON),
-                        Node::slider(VOLUME, "Volume", level).width(Length::Fill),
-                    ])
-                    .gap(base::SPACE_3),
-                );
-                rows.push(Node::switch(SILENCE, "Silenzioso", volume.is_muted));
-            }
-            None => rows.push(row("volume-off", "Volume", "Non disponibile")),
-        }
-        if quick.has_failed {
-            let text = "Il volume non è cambiato: il servizio audio non risponde.";
-            rows.push(Node::paragraph(text, TextRole::Body));
-        }
-    } else {
+    if state.quick.controls.is_none() {
         rows.push(Node::text("Un momento…", TextRole::Body).secondary());
     }
-    let is_quiet = state.notifications.is_quiet;
-    rows.push(Node::switch(QUIET, "Non disturbare", is_quiet));
-    rows.push(Node::separator());
-    if let Some(controls) = quick.controls {
-        if state.shows(Component::Version) {
-            let text = match controls.system {
-                Some(system) => version(system.version),
-                None => "Versione non disponibile".into(),
+    let mut last = None;
+    for movable in state.order().of(Group::Controls) {
+        let added = match movable {
+            Movable::Network => network(state),
+            Movable::Volume => volume(state),
+            Movable::Quiet => {
+                let is_quiet = state.notifications.is_quiet;
+                vec![Node::switch(QUIET, "Non disturbare", is_quiet)]
+            }
+            Movable::Version => system(state),
+            _ => Vec::new(),
+        };
+        if added.is_empty() {
+            continue;
+        }
+        // Volume e Non disturbare, quando sono vicini, formano un gruppo.
+        let is_sound = |movable| matches!(movable, Movable::Volume | Movable::Quiet);
+        if last.is_some_and(|last| !(is_sound(last) && is_sound(movable))) {
+            rows.push(Node::separator());
+        }
+        rows.extend(added);
+        last = Some(movable);
+    }
+    rows
+}
+
+fn network(state: &State) -> Vec<Node> {
+    let Some(controls) = state.quick.controls else {
+        return Vec::new();
+    };
+    if !state.shows(Component::Network) {
+        return Vec::new();
+    }
+    let text = match controls.network {
+        Some(Network::Connected) => "Collegata",
+        Some(Network::Waiting) => "In attesa di un indirizzo",
+        Some(Network::Unplugged) => "Cavo scollegato",
+        None => "Non disponibile",
+    };
+    vec![row("network", "Rete", text)]
+}
+
+fn volume(state: &State) -> Vec<Node> {
+    let quick = &state.quick;
+    let mut rows = Vec::new();
+    if quick.controls.is_none() {
+        return rows;
+    }
+    match quick.volume() {
+        _ if !state.shows(Component::Volume) => {}
+        Some(volume) => {
+            let icon = if volume.is_muted {
+                "volume-off"
+            } else {
+                "volume"
             };
-            rows.push(row("refresh", "NOVA OS", &text));
-        }
-        // Un aggiornamento pronto si vede comunque.
-        if let Some(ready) = controls.system.and_then(|system| system.ready) {
-            let text = format!(
-                "La versione {} è pronta: si userà dal prossimo riavvio.",
-                version(ready)
+            let level = f32::from(volume.level()) / f32::from(Volume::MAX);
+            rows.push(
+                Node::row([
+                    Node::icon(icon, ICON),
+                    Node::slider(VOLUME, "Volume", level).width(Length::Fill),
+                ])
+                .gap(base::SPACE_3),
             );
-            rows.push(Node::paragraph(text, TextRole::Body));
+            rows.push(Node::switch(SILENCE, "Silenzioso", volume.is_muted));
         }
+        None => rows.push(row("volume-off", "Volume", "Non disponibile")),
+    }
+    if quick.has_failed {
+        let text = "Il volume non è cambiato: il servizio audio non risponde.";
+        rows.push(Node::paragraph(text, TextRole::Body));
+    }
+    rows
+}
+
+fn system(state: &State) -> Vec<Node> {
+    let mut rows = Vec::new();
+    let Some(controls) = state.quick.controls else {
+        return rows;
+    };
+    if state.shows(Component::Version) {
+        let text = match controls.system {
+            Some(system) => version(system.version),
+            None => "Versione non disponibile".into(),
+        };
+        rows.push(row("refresh", "NOVA OS", &text));
+    }
+    // Un aggiornamento pronto si vede comunque.
+    if let Some(ready) = controls.system.and_then(|system| system.ready) {
+        let text = format!(
+            "La versione {} è pronta: si userà dal prossimo riavvio.",
+            version(ready)
+        );
+        rows.push(Node::paragraph(text, TextRole::Body));
     }
     rows
 }

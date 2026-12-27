@@ -2,7 +2,7 @@
 
 use nova_display_protocol::{Desktops, Margins, Panel, Place, Point, Size};
 use nova_interaction::Operation;
-use nova_preferences::Component;
+use nova_preferences::{Component, Group, Movable};
 use nova_ui::View;
 use nova_ui::core::{
     Align, ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId,
@@ -244,13 +244,7 @@ pub(crate) fn bar(state: &State, theme: &ResolvedTheme, width: f32) -> Layer {
     } else {
         ""
     };
-    // Il nome resta per chi usa un lettore dello schermo.
-    let user = if state.shows(Component::UserName) {
-        Node::button(USER, state.user.as_str(), ButtonStyle::Plain).leading_icon("user")
-    } else {
-        Node::icon_button(USER, "user", state.user.as_str())
-    };
-    let content = Node::row([
+    let mut content = vec![
         Node::row([]).width(Length::Fixed(base::SPACE_1)),
         Node::picture("simbolo-semplificato", 24.0),
         Node::text(system, TextRole::Heading),
@@ -258,18 +252,38 @@ pub(crate) fn bar(state: &State, theme: &ResolvedTheme, width: f32) -> Layer {
         Node::button(WINDOWS, "Finestre", ButtonStyle::Plain),
         Node::text(desktop, TextRole::Body).secondary(),
         Node::spacer(),
-        Node::text(date, TextRole::Label).secondary(),
-        Node::text(state.time.as_str(), TextRole::Label),
-        Node::icon_button(CONTROLS, "sliders", "Controlli rapidi"),
-        notifications::button(state),
-        user,
-        Node::row([]).width(Length::Fixed(base::SPACE_1)),
-    ])
-    .gap(base::SPACE_3)
-    .padding(base::SPACE_1)
-    .surface(Surface::Bar);
+    ];
+    for movable in state.order().of(Group::Bar) {
+        match movable {
+            Movable::Clock => {
+                content.push(Node::text(date, TextRole::Label).secondary());
+                content.push(Node::text(state.time.as_str(), TextRole::Label));
+            }
+            Movable::Controls => {
+                content.push(Node::icon_button(CONTROLS, "sliders", "Controlli rapidi"));
+            }
+            Movable::Notifications => content.push(notifications::button(state)),
+            Movable::User => content.push(user(state)),
+            _ => {}
+        }
+    }
+    content.push(Node::row([]).width(Length::Fixed(base::SPACE_1)));
+    let content = Node::row(content)
+        .gap(base::SPACE_3)
+        .padding(base::SPACE_1)
+        .surface(Surface::Bar);
     let area = Rect::new(0.0, 0.0, width, bar_height(theme));
     Layer::new(BAR, "Barra superiore", area, content)
+}
+
+fn user(state: &State) -> Node {
+    let name = state.user.as_str();
+    if state.shows(Component::UserName) {
+        Node::button(USER, name, ButtonStyle::Plain).leading_icon("user")
+    } else {
+        // Il nome resta per chi usa un lettore dello schermo.
+        Node::icon_button(USER, "user", name)
+    }
 }
 
 /// Applicazioni che entrano nel dock: le preferite, poi le altre aperte. Se sono troppe restano prima quelle aperte.

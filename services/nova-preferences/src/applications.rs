@@ -3,7 +3,7 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::fmt;
+use core::fmt::{self, Write as _};
 
 use nova_permissions::is_valid_name;
 
@@ -16,6 +16,7 @@ pub const MAX_RECENT: usize = 6;
 const FAVORITE: &str = "preferita";
 const RECENT: &str = "recente";
 const HIDDEN: &str = "nascosto";
+const ORDER: &str = "ordine";
 
 /// Parte della scrivania che l'utente può nascondere. Nessuna è l'unica strada verso una funzione.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +69,109 @@ impl Hidden {
     }
 }
 
+/// Parte della scrivania che l'utente può spostare tra quelle del suo gruppo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Movable {
+    Clock,
+    Controls,
+    Notifications,
+    User,
+    Favorites,
+    Recent,
+    Network,
+    Volume,
+    Quiet,
+    Version,
+}
+
+/// Dove sta una [`Movable`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    /// Il lato destro della barra.
+    Bar,
+    Launcher,
+    Controls,
+}
+
+impl Group {
+    const ALL: [Self; 3] = [Self::Bar, Self::Launcher, Self::Controls];
+}
+
+impl Movable {
+    /// Nell'ordine iniziale. Una lettera ciascuna: con un nome il testo più lungo supererebbe [`MAX_TEXT`].
+    const LETTERS: [(char, Self, Group); 10] = [
+        ('o', Self::Clock, Group::Bar),
+        ('c', Self::Controls, Group::Bar),
+        ('n', Self::Notifications, Group::Bar),
+        ('u', Self::User, Group::Bar),
+        ('p', Self::Favorites, Group::Launcher),
+        ('r', Self::Recent, Group::Launcher),
+        ('t', Self::Network, Group::Controls),
+        ('v', Self::Volume, Group::Controls),
+        ('s', Self::Quiet, Group::Controls),
+        ('e', Self::Version, Group::Controls),
+    ];
+
+    fn known(self) -> (char, Self, Group) {
+        Self::LETTERS[self as usize]
+    }
+}
+
+/// Ordine delle parti di ogni gruppo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Order([Movable; Movable::LETTERS.len()]);
+
+impl Default for Order {
+    fn default() -> Self {
+        Self(Movable::LETTERS.map(|(_, movable, _)| movable))
+    }
+}
+
+impl Order {
+    pub fn of(&self, group: Group) -> impl Iterator<Item = Movable> {
+        let all = self.0.into_iter();
+        all.filter(move |movable| movable.known().2 == group)
+    }
+
+    /// Scambia una parte con quella accanto, nello stesso gruppo. Non fa nulla se è già al limite.
+    pub fn shift(&mut self, movable: Movable, is_forward: bool) {
+        let group = movable.known().2;
+        let mut places =
+            Vec::from_iter((0..self.0.len()).filter(|index| self.0[*index].known().2 == group));
+        if !is_forward {
+            places.reverse();
+        }
+        let found = places.windows(2).find(|pair| self.0[pair[0]] == movable);
+        if let Some(pair) = found {
+            self.0.swap(pair[0], pair[1]);
+        }
+    }
+
+    pub fn reset(&mut self, group: Group) {
+        let initial: Vec<Movable> = Self::default().of(group).collect();
+        self.set(&initial);
+    }
+
+    /// Mette per prime, nel loro gruppo, le parti indicate. Le altre seguono: possono essere di una versione più recente
+    /// di chi ha scelto l'ordine.
+    fn set(&mut self, first: &[Movable]) {
+        let mut wanted: Vec<Movable> = Vec::new();
+        for movable in first.iter().chain(&self.0) {
+            // Una parte ripetuta ne farebbe sparire un'altra.
+            if !wanted.contains(movable) {
+                wanted.push(*movable);
+            }
+        }
+        for place in &mut self.0 {
+            let group = place.known().2;
+            let next = wanted.iter().position(|movable| movable.known().2 == group);
+            if let Some(next) = next {
+                *place = wanted.remove(next);
+            }
+        }
+    }
+}
+
 /// Si indicano con l'identificativo. Possono non essere più installate.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Applications {
@@ -76,6 +180,7 @@ pub struct Applications {
     /// Dall'ultima avviata.
     recent: Vec<String>,
     pub hidden: Hidden,
+    pub order: Order,
 }
 
 impl Applications {
@@ -86,6 +191,7 @@ impl Applications {
             favorites: ["rustyfiles", "impostazioni"].map(String::from).into(),
             recent: Vec::new(),
             hidden: Hidden::default(),
+            order: Order::default(),
         }
     }
 
@@ -159,6 +265,18 @@ impl Applications {
                 }
                 continue;
             }
+            if kind == ORDER {
+                let known = |letter| {
+                    let mut letters = Movable::LETTERS.iter();
+                    letters.find(|(known, ..)| *known == letter)
+                };
+                let order: Vec<Movable> = name
+                    .chars()
+                    .filter_map(|letter| Some(known(letter)?.1))
+                    .collect();
+                applications.order.set(&order);
+                continue;
+            }
             let (list, limit) = match kind {
                 FAVORITE => (&mut applications.favorites, MAX_FAVORITES),
                 RECENT => (&mut applications.recent, MAX_RECENT),
@@ -189,6 +307,16 @@ impl fmt::Display for Applications {
             if self.hidden.contains(component) {
                 writeln!(formatter, "{HIDDEN} = {name}")?;
             }
+        }
+        if self.order != Order::default() {
+            write!(formatter, "{ORDER} =")?;
+            for group in Group::ALL {
+                formatter.write_char(' ')?;
+                for movable in self.order.of(group) {
+                    formatter.write_char(movable.known().0)?;
+                }
+            }
+            writeln!(formatter)?;
         }
         Ok(())
     }

@@ -1,6 +1,6 @@
 # NOVA Edit Mode
 
-Modifica della scrivania direttamente sullo schermo. I requisiti sono nella REV17, cap. 5, e nella REV19, cap. 3.3; le scelte nelle decisioni [0131](../decisions/0131-edit-mode.md) e [0174](../decisions/0174-parti-nascoste-della-scrivania.md).
+Modifica della scrivania direttamente sullo schermo. I requisiti sono nella REV17, cap. 5, e nella REV19, cap. 3.3; le scelte nelle decisioni [0131](../decisions/0131-edit-mode.md), [0174](../decisions/0174-parti-nascoste-della-scrivania.md) e [0203](../decisions/0203-ordine-delle-parti.md).
 
 ![Edit Mode di NOVA OS: dock spostato a sinistra in NOVA Pure e ingrandito in NOVA Deep Blue, con il pannello delle modifiche](prototipo/nova-os-disposizione.jpg)
 
@@ -33,6 +33,16 @@ Si apre anche dal menu dell'utente. "Ripristina" riguarda la parte scelta. Nel d
 
 La barra cambia subito. Launcher e Controlli rapidi hanno un'anteprima nel pannello, che non si può usare. Ciò che serve per raggiungere una funzione resta sempre visibile.
 
+## Ordine delle parti
+
+| Parte | Si può riordinare |
+|---|---|
+| Barra | Data e ora, Controlli rapidi, Notifiche, utente: il lato destro |
+| Launcher | Applicazioni preferite, applicazioni recenti |
+| Controlli rapidi | Rete, volume, Non disturbare, versione del sistema |
+
+Le frecce accanto a ogni voce la spostano di un posto. Nel launcher la ricerca resta in alto e l'elenco completo in fondo; nella barra restano a sinistra il menu Applicazioni e il menu Finestre.
+
 ## Componente modificabile
 
 | Voce | Dock |
@@ -55,6 +65,7 @@ In QEMU, scenario `disposizione`:
 - `mario` apre con il pulsante destro, sposta il dock, annulla ed esce senza salvare; poi apre con una pressione del dito, rimpicciolisce il dock, trascina un'applicazione al posto di un'altra e conferma;
 - `anna`, con la sola tastiera e il testo al 150%, sposta il dock di lato e lo ingrandisce;
 - `mario` nasconde anche data, nome del sistema e applicazioni preferite, partendo dalla barra;
+- `mario` riordina anche barra e Controlli rapidi con le frecce;
 - dopo lo spegnimento, sul disco ci sono soltanto le modifiche confermate.
 
 Nello scenario `controlli` una riga nascosta sparisce dall'anteprima e poi dai Controlli rapidi.
@@ -64,5 +75,4 @@ La comodità della pressione con dita vere richiede **uno schermo tattile fisico
 ## Limiti attuali
 
 - Il dock non si trascina da un lato all'altro: si usano i pulsanti.
-- Durante la pressione non compare ancora un indicatore.
-- Di barra, launcher e Controlli rapidi non si cambiano ordine, posizione e dimensioni.
+- Di barra, launcher e Controlli rapidi non si cambiano posizione e dimensioni, e le voci non si trascinano.

@@ -10,8 +10,9 @@ use nova_theme::{
 
 use crate::protocol::{Refusal, Reply, Request};
 use crate::{
-    Appearance, Applications, Component, Error, Gestures, MAX_FAVORITES, MAX_MUTED, MAX_RECENT,
-    MAX_TEXT, NOON, Notifications, Preferences, ProfileError, TimeZone, Transparency, appearance,
+    Appearance, Applications, Component, Error, Gestures, Group, MAX_FAVORITES, MAX_MUTED,
+    MAX_RECENT, MAX_TEXT, Movable, NOON, Notifications, Order, Preferences, ProfileError, TimeZone,
+    Transparency, appearance,
 };
 
 fn minute(hour: u8, minute: u8) -> MinuteOfDay {
@@ -295,6 +296,7 @@ fn favorite_and_recent_applications_fit_in_a_message() {
     for component in Component::all() {
         applications.hidden.set(component, true);
     }
+    applications.order.shift(Movable::User, false);
     let text = applications.to_string();
     assert!(text.len() <= MAX_TEXT, "{}", text.len());
     assert_eq!(Applications::parse(&text), Ok(applications.clone()));
@@ -656,4 +658,45 @@ fn too_many_choices_are_refused_whole() {
         });
     }
     assert_eq!(result, Err(Error::Length));
+}
+
+#[test]
+fn parts_keep_their_order_within_a_group() {
+    let mut applications = Applications::default();
+    let order = &mut applications.order;
+    order.shift(Movable::Clock, false);
+    assert_eq!(*order, Order::default());
+    order.shift(Movable::User, false);
+    order.shift(Movable::User, false);
+    order.shift(Movable::Recent, false);
+    let bar = [
+        Movable::Clock,
+        Movable::User,
+        Movable::Controls,
+        Movable::Notifications,
+    ];
+    assert!(order.of(Group::Bar).eq(bar));
+    let text = applications.to_string();
+    assert!(text.ends_with("ordine = oucn rp tvse\n"));
+    assert_eq!(Applications::parse(&text), Ok(applications.clone()));
+    applications.order.reset(Group::Bar);
+    let recent = [Movable::Recent, Movable::Favorites];
+    assert!(applications.order.of(Group::Launcher).eq(recent));
+    assert!(
+        applications
+            .order
+            .of(Group::Bar)
+            .eq(Order::default().of(Group::Bar))
+    );
+
+    // Un nome sconosciuto o ripetuto si tralascia, e chi manca resta in fondo.
+    let text = "versione = 1\nordine = zeet";
+    let order = Applications::parse(text).unwrap().order;
+    let controls = [
+        Movable::Version,
+        Movable::Network,
+        Movable::Volume,
+        Movable::Quiet,
+    ];
+    assert!(order.of(Group::Controls).eq(controls));
 }
