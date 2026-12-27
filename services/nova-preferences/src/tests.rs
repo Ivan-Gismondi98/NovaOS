@@ -291,6 +291,18 @@ fn favorite_and_recent_applications_fit_in_a_message() {
 }
 
 #[test]
+fn the_initial_applications_can_be_saved_and_removed() {
+    let mut applications = Applications::initial();
+    assert_eq!(
+        Applications::parse(&applications.to_string()),
+        Ok(applications.clone())
+    );
+    assert!(applications.is_favorite("rustyfiles"));
+    assert!(applications.toggle_favorite("rustyfiles"));
+    assert_eq!(applications.favorites(), ["impostazioni"]);
+}
+
+#[test]
 fn wrong_application_lists_are_refused() {
     let parse = |lines: &str| Applications::parse(&alloc::format!("versione = 1\n{lines}"));
     let applications = parse("# mie\npreferita = files\nnovità = sì\nrecente = files").unwrap();

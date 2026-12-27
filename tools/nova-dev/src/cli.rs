@@ -15,6 +15,7 @@ Comandi:
   test       Esegue i test del workspace
   image      Crea l'immagine FAT avviabile di uno scenario
   run        Crea l'immagine, la avvia in QEMU e controlla il risultato
+  desktop    Apre NOVA OS in una finestra, per usarlo
   scenarios  Esegue tutti gli scenari, in parallelo
   vm         Verifica che QEMU avvii il firmware UEFI (OVMF), senza immagine
   fuzz       Cerca errori con dati alterati, su Linux
@@ -33,6 +34,10 @@ Uso di key, package e repository:
 Uso di fuzz:
   cargo nova fuzz [--seconds <per bersaglio, predefiniti 60>] [--seed <numero>] [bersaglio...]
   cargo nova fuzz --repeat <file> <bersaglio>
+
+Uso di desktop, con le opzioni di vm tranne --timeout:
+  cargo nova desktop [--new] [--display <schermo di QEMU, predefinito gtk>]
+  Utenti e file restano per la volta successiva. Con --new si ricomincia da un disco vuoto.
 
 Opzione di image e run:
   --scenario <nome>    Scenario da usare, predefinito avvio
@@ -71,6 +76,7 @@ pub(crate) enum Command {
     Test,
     Image(&'static Scenario),
     Run(RunOptions),
+    Desktop(DesktopOptions),
     Scenarios(VmOptions),
     Vm(VmOptions),
     Fuzz(FuzzOptions),
@@ -142,6 +148,15 @@ pub(crate) struct RunOptions {
     pub(crate) vm: VmOptions,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct DesktopOptions {
+    /// Elimina il disco della volta precedente.
+    pub(crate) is_new: bool,
+    /// Valore dell'opzione `-display` di QEMU.
+    pub(crate) display: String,
+    pub(crate) vm: VmOptions,
+}
+
 pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
     let mut args = args.into_iter();
     let name = args.next().ok_or("manca il comando")?;
@@ -153,6 +168,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         Some("test") => Command::Test,
         Some("image") => return parse_options(Kind::Image, args),
         Some("run") => return parse_options(Kind::Run, args),
+        Some("desktop") => return parse_options(Kind::Desktop, args),
         Some("scenarios") => return parse_options(Kind::Scenarios, args),
         Some("vm") => return parse_options(Kind::Vm, args),
         Some("fuzz") => return parse_fuzz(args),
@@ -176,6 +192,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
 enum Kind {
     Image,
     Run,
+    Desktop,
     Scenarios,
     Vm,
 }
@@ -183,6 +200,8 @@ enum Kind {
 fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result<Command, String> {
     let mut scenario = &scenario::DEFAULT;
     let mut image = None;
+    let mut is_new = false;
+    let mut display = String::from("gtk");
     let mut vm = VmOptions {
         ovmf_code: None,
         ovmf_vars: None,
@@ -202,7 +221,15 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
             Some("--image") if kind == Kind::Run => image = Some(value()?.into()),
             Some("--ovmf-code") if starts_vm => vm.ovmf_code = Some(value()?.into()),
             Some("--ovmf-vars") if starts_vm => vm.ovmf_vars = Some(value()?.into()),
-            Some("--timeout") if starts_vm => vm.timeout = parse_timeout(&value()?)?,
+            Some("--new") if kind == Kind::Desktop => is_new = true,
+            Some("--display") if kind == Kind::Desktop => {
+                display = value()?
+                    .into_string()
+                    .map_err(|_| "schermo di QEMU non valido")?;
+            }
+            Some("--timeout") if starts_vm && kind != Kind::Desktop => {
+                vm.timeout = parse_timeout(&value()?)?
+            }
             Some("--kvm") if starts_vm => vm.kvm = true,
             Some("--help" | "-h") => return Ok(Command::Help),
             _ => return Err(format!("opzione sconosciuta: {}", option.display())),
@@ -213,6 +240,11 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
         Kind::Run => Command::Run(RunOptions {
             scenario,
             image,
+            vm,
+        }),
+        Kind::Desktop => Command::Desktop(DesktopOptions {
+            is_new,
+            display,
             vm,
         }),
         Kind::Scenarios => Command::Scenarios(vm),
@@ -475,5 +507,23 @@ mod tests {
         ] {
             assert!(parse_text(args).is_err(), "{args:?}");
         }
+    }
+
+    #[test]
+    fn a_person_chooses_a_new_disk_and_a_display() {
+        let read = |args: &[&str]| parse(args.iter().map(OsString::from));
+        let Ok(Command::Desktop(options)) = read(&["desktop"]) else {
+            panic!("comando non riconosciuto");
+        };
+        assert!(!options.is_new);
+        assert_eq!(options.display, "gtk");
+        let args = ["desktop", "--new", "--kvm", "--display", "vnc=:1"];
+        let Ok(Command::Desktop(options)) = read(&args) else {
+            panic!("opzioni non riconosciute");
+        };
+        assert!(options.is_new && options.vm.kvm);
+        assert_eq!(options.display, "vnc=:1");
+        assert!(read(&["desktop", "--timeout", "5"]).is_err());
+        assert!(read(&["run", "--new"]).is_err());
     }
 }

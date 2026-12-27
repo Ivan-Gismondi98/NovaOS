@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{env, fs, io, process, thread};
 
 use crate::check::{Check, Function};
-use crate::cli::VmOptions;
+use crate::cli::{DesktopOptions, VmOptions};
 use crate::desktop::Script;
 use crate::scenario::{Devices, Interface, Medium, Scenario, Second};
 use crate::{
@@ -309,6 +309,16 @@ fn start(
     log: &Path,
     image: Option<(&Path, &Scenario)>,
 ) -> Result<Qemu, Error> {
+    start_in(options, &work_dir.0, log, image, |args| args)
+}
+
+fn start_in(
+    options: &VmOptions,
+    directory: &Path,
+    log: &Path,
+    image: Option<(&Path, &Scenario)>,
+    changes: impl FnOnce(Vec<OsString>) -> Vec<OsString>,
+) -> Result<Qemu, Error> {
     let firmware = Firmware::locate(
         options
             .ovmf_code
@@ -326,17 +336,18 @@ fn start(
     let qemu = env::var_os("NOVA_QEMU").unwrap_or_else(|| DEFAULT_QEMU.into());
 
     // Il firmware scrive nelle proprie variabili: si lavora su una copia, mai sull'originale.
-    let vars = work_dir.0.join("vars.fd");
+    let vars = directory.join("vars.fd");
     let source = fs::read(&firmware.vars)
         .map_err(|error| format!("impossibile leggere {}: {error}", firmware.vars.display()))?;
     fs::write(&vars, source)?;
 
     let mut command = Command::new(&qemu);
     if image.is_some_and(|(_, scenario)| has_sound(scenario.devices)) {
-        command.env("ALSA_CONFIG_PATH", sound::configuration(&work_dir.0));
+        command.env("ALSA_CONFIG_PATH", sound::configuration(directory));
     }
+    let args = qemu_args(accelerator, &firmware.code, &vars, log, image)?;
     let child = command
-        .args(qemu_args(accelerator, &firmware.code, &vars, log, image)?)
+        .args(changes(args))
         .stdin(Stdio::null())
         .spawn()
         .map_err(|error| {
@@ -837,6 +848,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     if is_used {
         let kinds: &[&str] = match devices {
             Devices::UsbInteraction => &[],
+            // Con una posizione assoluta la finestra di QEMU non deve catturare il mouse.
+            Devices::Desktop(Script::Real) => &["keyboard", "tablet"],
             Devices::Interaction | Devices::Components | Devices::Desktop(_) => {
                 &["keyboard", "mouse", "multitouch"]
             }
@@ -880,7 +893,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Permissions
             | Devices::Repository
             | Devices::Slots(Second::Published)
-            | Devices::Desktop(Script::Controls | Script::Heard)
+            | Devices::Desktop(Script::Controls | Script::Heard | Script::Real)
     ) {
         // `restrict` esclude ogni contatto con la rete del computer: risponde solo QEMU. `cat` rimanda
         // indietro ciò che riceve. Il suo indirizzo e quello della scheda sono anche in
@@ -895,6 +908,9 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             let command = format!("'{}' respond '{}'", program.display(), folder.display());
             let command = option_value(Path::new(&command))?;
             format!("user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:80-cmd:{command}")
+        } else if devices == Devices::Desktop(Script::Real) {
+            // Chi lo usa deve poter provare la rete.
+            "user,id=rete0".into()
         } else if matches!(devices, Devices::Desktop(_)) {
             // Basta un indirizzo, che assegna QEMU.
             "user,id=rete0,restrict=on".into()
@@ -967,6 +983,34 @@ fn option_value(path: &Path) -> Result<String, Error> {
         .to_str()
         .ok_or_else(|| format!("il percorso non è UTF-8 valido: {}", path.display()))?;
     Ok(text.replace(',', ",,"))
+}
+
+/// Avvia il sistema in una finestra e attende che venga chiuso. `directory` contiene il disco, che resta.
+pub(crate) fn open(options: &DesktopOptions, image: &Path, directory: &Path) -> Result<(), Error> {
+    let log = image.with_extension("log");
+    let changes = |args: Vec<OsString>| for_a_person(args, &options.display);
+    let image = Some((image, &crate::scenario::REAL));
+    let mut qemu = start_in(&options.vm, directory, &log, image, changes)?;
+    let status = qemu.0.wait()?;
+    if status.success() {
+        return Ok(());
+    }
+    Err(format!("QEMU è terminato ({status}){}", log_tail(&read_log(&log)?)).into())
+}
+
+/// Le prove osservano lo schermo da sole: una persona ha bisogno di una finestra, dell'ora vera e di poter riavviare.
+fn for_a_person(args: Vec<OsString>, display: &str) -> Vec<OsString> {
+    let mut kept = Vec::new();
+    let mut args = args.into_iter();
+    while let Some(option) = args.next() {
+        match option.to_str() {
+            Some("-no-reboot") => {}
+            Some("-display" | "-rtc" | "-vnc" | "-trace" | "-qmp") => drop(args.next()),
+            _ => kept.push(option),
+        }
+    }
+    kept.extend(["-display", display, "-rtc", "base=localtime"].map(OsString::from));
+    kept
 }
 
 fn wait_for_firmware(mut qemu: Qemu, log: &Path, timeout: Duration) -> Result<(), Error> {

@@ -25,6 +25,15 @@ pub struct Applications {
 }
 
 impl Applications {
+    /// Nel dock di chi non ha ancora scelto. Quelle non installate non si vedono.
+    #[must_use]
+    pub fn initial() -> Self {
+        Self {
+            favorites: ["rustyfiles", "impostazioni"].map(String::from).into(),
+            recent: Vec::new(),
+        }
+    }
+
     #[must_use]
     pub fn favorites(&self) -> &[String] {
         &self.favorites

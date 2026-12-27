@@ -16,6 +16,7 @@ mod input;
 mod installation;
 mod installed;
 mod interaction;
+mod interactive;
 mod limine;
 mod linux;
 mod network;
@@ -63,6 +64,7 @@ fn main() -> ExitCode {
             image::create(scenario).map(|path| println!("Immagine creata: {}", path.display()))
         }
         Command::Run(options) => run(&options),
+        Command::Desktop(options) => interactive::run(&options),
         Command::Scenarios(options) => scenario::run_all(&options),
         Command::Vm(options) => vm::run(&options),
         Command::Fuzz(options) => fuzz::run(&options),

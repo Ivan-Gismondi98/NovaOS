@@ -67,7 +67,7 @@ Se il file è rovinato valgono i valori iniziali. L'originale diventa `<numero>.
 
 ### Applicazioni preferite e recenti
 
-`preferenze/<numero dell'utente>-applicazioni.txt` contiene le applicazioni preferite e quelle recenti, scritte e protette allo stesso modo. Raccontano che cosa usa una persona: le legge soltanto la sua sessione. Il programma iniziale, che pure conosce l'aspetto, riceve un rifiuto.
+`preferenze/<numero dell'utente>-applicazioni.txt` contiene le applicazioni preferite e quelle recenti, scritte e protette allo stesso modo. Raccontano che cosa usa una persona: le legge soltanto la sua sessione. Il programma iniziale, che pure conosce l'aspetto, riceve un rifiuto. Chi non ha ancora scelto trova RustyFiles e Impostazioni, se sono installate.
 
 ### Notifiche
 

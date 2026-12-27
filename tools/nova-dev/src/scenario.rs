@@ -263,6 +263,20 @@ pub(crate) enum Program {
     Uefi,
 }
 
+/// Ciò che avvia `cargo nova desktop`. Non è tra le prove: termina quando lo decide chi lo usa.
+pub(crate) const REAL: Scenario = Scenario {
+    name: "desktop-vero",
+    description: "il sistema con la sua scrivania, per usarlo",
+    program: Program::Kernel,
+    optional_data: false,
+    programs: false,
+    devices: Devices::Desktop(Script::Real),
+    processor: Processor::Modern,
+    processors: 4,
+    exit_code: 0,
+    messages: &[],
+};
+
 pub(crate) const DEFAULT: Scenario = Scenario {
     name: "avvio",
     description: "il kernel parte con la sola seriale",
