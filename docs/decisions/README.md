@@ -1,8 +1,8 @@
 # Registro delle decisioni
 
-Il registro riassume lo stato delle decisioni di NOVA OS e rimanda alla specifica REV19, che resta la fonte vincolante. In caso di differenze prevale la specifica.
+Il registro riassume lo stato delle decisioni di NOVA OS e rimanda alla specifica REV20, che resta la fonte vincolante. In caso di differenze prevale la specifica.
 
-Ultimo allineamento: REV19, 26 dicembre 2026. "DO" indica il Documento operativo per Claude Code, contenuto nella specifica.
+Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo per Claude Code, contenuto nella specifica.
 
 ## Stati
 
@@ -109,6 +109,16 @@ Ultimo allineamento: REV19, 26 dicembre 2026. "DO" indica il Documento operativo
 | T-05 | Tappe P1-P9, ciascuna con il proprio checkpoint | REV19, cap. 6 |
 | T-06 | Suoni di riscontro tramite NOVA Sound Manager; documenti scritti con la tappa del componente | REV19, cap. 3.8 |
 
+## Questioni aperte della REV20
+
+| ID | Questione | Fonte |
+|---|---|---|
+| Q-01 | Chi può revocare la chiave persa o rubata di chi pubblica un'applicazione | [0118](0118-cambio-di-chiave.md) |
+| Q-02 | Server degli aggiornamenti, frequenza della ricerca e consenso dell'utente | [0119](0119-ricerca-delle-versioni.md) |
+| Q-03 | Libreria vocale del lettore dello schermo | REV20, cap. 3 |
+| Q-04 | Diritti sui formati exFAT e NTFS, prima di distribuire il sistema | [0116](0116-exfat.md), [0122](0122-ntfs.md) |
+| Q-05 | Prove su un computer reale e dispositivi da usare | REV20, cap. 3 |
+
 ## Decisioni aperte nate nella Fase 0
 
 | ID | Questione | Situazione | Quando serve |
@@ -127,7 +137,6 @@ Ultimo allineamento: REV19, 26 dicembre 2026. "DO" indica il Documento operativo
 | Filesystem definitivo e strategia A/B; per la prima versione vedere la [0018](0018-filesystem.md) | Cap. 12 e 16; DO, cap. 8 |
 | Backend grafici, GPU e hardware di riferimento | Cap. 17; REV9 |
 | ABI Linux iniziale | Cap. 15 |
-| Motore del browser | Cap. 22 |
 | Modelli e runtime AI | Cap. 20 |
 | Requisiti hardware numerici | REV9 |
 | Durata del supporto delle release | REV7 |

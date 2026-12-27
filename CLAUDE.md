@@ -6,7 +6,7 @@ Stai lavorando a NOVA OS, un sistema operativo desktop originale, progettato pri
 
 La specifica tecnica completa e vincolante del progetto è:
 
-`NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV19.md`
+`NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV20.md`
 
 ## 2. Regola fondamentale
 
@@ -112,6 +112,7 @@ Questa parte integra le istruzioni qui sopra senza sostituirle. "DO" indica il "
 | Clic, gesti, profili ed Edit Mode | REV17 e REV19, cap. 3; [`NOVA_INTERACTION_ENGINE.md`](docs/design/NOVA_INTERACTION_ENGINE.md) |
 | Suoni di sistema e NOVA Sound Manager | REV18; [`suoni-di-sistema.md`](docs/audio/suoni-di-sistema.md) |
 | Edizioni Light, Pro e AI Integrated, prestazioni, pressione della memoria | REV19, cap. 4-7 e Allegato A |
+| Browser, copie di sicurezza, criteri del desktop, controlli in locale e README | REV20, cap. 2 |
 | Sicurezza del repository | [`SECURITY.md`](SECURITY.md) |
 | Branch, commit, revisione, README | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 

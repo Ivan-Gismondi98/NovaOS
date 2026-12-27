@@ -27,4 +27,4 @@ Direzione visiva, Design System e marchio di NOVA OS. **Stato: logo, temi, icone
 | [`mockups/`](mockups/README.md) | Studi statici e confronto con i riferimenti |
 | [`prototipo/`](prototipo/README.md) | Schermate disegnate dal codice Rust su Linux |
 
-Le immagini definiscono la direzione artistica. In caso di conflitto su architettura, sicurezza o accessibilità prevale la [specifica REV19](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV19.md).
+Le immagini definiscono la direzione artistica. In caso di conflitto su architettura, sicurezza o accessibilità prevale la [specifica REV20](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV20.md).
