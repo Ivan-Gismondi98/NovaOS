@@ -3,6 +3,7 @@
 use nova_vfs::{Error, SECTOR};
 
 use crate::blocks::{Area, Chain, Place, Width};
+use crate::exfat;
 
 /// Posizioni e dimensioni in settori da [`SECTOR`] byte.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,13 +66,16 @@ impl Layout {
             ..0xff5 => Width::Bits12,
             _ => Width::Bits16,
         };
-        let area = Area::new(
-            width,
-            (table, table_length),
-            start,
-            cluster_sectors,
-            clusters,
-        );
+        let area = Area {
+            copies: copies.into(),
+            ..Area::new(
+                width,
+                (table, table_length),
+                start,
+                cluster_sectors,
+                clusters,
+            )
+        };
         let layout = Self {
             area,
             root_start,
@@ -99,6 +103,8 @@ impl Layout {
         Ok(Self {
             area: Area {
                 table: table + u64::from(current) * table_length,
+                // Se ne vale una sola le altre non si toccano.
+                copies: if flags & 0x80 != 0 { 1 } else { copies.into() },
                 ..area
             },
             summary: (1..reserved)
@@ -124,4 +130,13 @@ pub(crate) fn free_clusters(data: &[u8; SECTOR]) -> Option<u32> {
     let is_valid = data[..4] == *b"RRaA" && data[484..488] == *b"rrAa";
     let bytes = data[488..].first_chunk().filter(|_| is_valid)?;
     Some(u32::from_le_bytes(*bytes))
+}
+
+/// Byte del primo settore con lo stato del volume: il bit più basso dice che non è stato chiuso.
+pub(crate) fn state_byte(width: Width) -> usize {
+    match width {
+        Width::Bits12 | Width::Bits16 => 37,
+        Width::Bits28 => 65,
+        Width::Bits32 => exfat::STATE_BYTE,
+    }
 }

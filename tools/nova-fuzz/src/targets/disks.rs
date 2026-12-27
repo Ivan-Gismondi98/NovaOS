@@ -34,6 +34,22 @@ pub(super) const TARGETS: &[Target] = &[
         is_fixed: true,
     },
     Target {
+        name: "fat-scrittura",
+        seeds: || [fat(12), fat(16), fat(32)].into(),
+        run: |data| change_fat(Memory::new(data, false)),
+        is_fixed: true,
+    },
+    Target {
+        name: "exfat-scrittura",
+        seeds: || exfat().into_iter().collect(),
+        run: |data| {
+            let mut disk = Memory::new(data, false);
+            repair_exfat(&mut disk);
+            change_fat(disk);
+        },
+        is_fixed: true,
+    },
+    Target {
         name: "ntfs",
         seeds: || {
             let volume = nova_ntfs_image::build_empty();
@@ -328,6 +344,14 @@ fn read_fat(data: &[u8]) {
     let mut disk = Memory::new(data, true);
     if let Ok(mut volume) = FatFileSystem::mount(&mut disk) {
         visit(&mut volume);
+    }
+}
+
+fn change_fat(mut disk: Memory) {
+    if let Ok(mut volume) = FatFileSystem::mount_to_change(&mut disk, || 1) {
+        visit(&mut volume);
+        let _ = modify(&mut volume);
+        let _ = volume.unmount();
     }
 }
 

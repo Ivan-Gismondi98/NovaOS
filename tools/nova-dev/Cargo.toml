@@ -15,6 +15,8 @@ nova-backup = { path = "../../storage/nova-backup" }
 nova-system-sounds = { path = "../../audio/nova-system-sounds" }
 nova-boot-slots = { path = "../../boot/nova-boot-slots" }
 nova-diagnostics = { path = "../../services/nova-diagnostics" }
+nova-fat = { path = "../../storage/nova-fat" }
+nova-vfs = { path = "../../storage/nova-vfs" }
 nova-exfat-image = { path = "../nova-exfat-image" }
 nova-ntfs-image = { path = "../nova-ntfs-image" }
 nova-filesystem = { path = "../../storage/nova-filesystem" }

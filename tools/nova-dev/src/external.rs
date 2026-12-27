@@ -4,10 +4,14 @@
 
 use std::ffi::OsStr;
 use std::fs::{self, File};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use nova_exfat_image::{Blocks, Item, Options};
+use nova_fat::FatFileSystem;
+use nova_vfs::{Disk, DiskError, FileSystem, Info, Name};
 
 use crate::Error;
 use crate::check::wait_for;
@@ -168,7 +172,95 @@ pub(crate) fn plug_others(qmp: &mut Qmp, log: &Path, end: Instant) -> Result<(),
 
 /// I dischi degli altri non cambiano mai.
 pub(crate) fn check(directory: &Path) -> Result<(), Error> {
-    for index in 0..COUNT {
+    check_same(directory, 0..COUNT)
+}
+
+/// Dischi modificati dalla prova, con il primo settore del filesystem.
+const CHANGED: [(u32, u32, &str, &str); 2] = [
+    (2, 0, "unico.txt", "fsck.fat"),
+    (3, FIRST, "Relazione finale.txt", "fsck.exfat"),
+];
+
+/// I dischi modificati contengono ciò che c'era prima e ciò che è stato aggiunto, gli altri non cambiano.
+pub(crate) fn check_changed(directory: &Path) -> Result<(), Error> {
+    let is_changed = |index: &u32| CHANGED.iter().any(|(changed, ..)| changed == index);
+    check_same(directory, (0..COUNT).filter(|index| !is_changed(index)))?;
+    for (index, first, old, program) in CHANGED {
+        let volume = fs::read(path(directory, index))?.split_off(first as usize * SECTOR);
+        let file = directory.join("volume");
+        fs::write(&file, &volume)?;
+        let mut files = FatFileSystem::mount(Image(volume)).map_err(debug)?;
+        for path in [
+            old,
+            "Creata da NOVA OS/prova.txt",
+            "Creata da NOVA OS/Perché no.txt",
+        ] {
+            let info = find(&mut files, path)?;
+            let mut data = vec![0; info.length as usize];
+            files.read(info.node, 0, &mut data).map_err(debug)?;
+            if data != TEXT.as_bytes() {
+                return Err(format!("disco esterno {index}: {path} è diverso").into());
+            }
+        }
+        if find(&mut files, "Da eliminare").is_ok() {
+            return Err(format!("disco esterno {index}: file non eliminato").into());
+        }
+        // Lo strumento di Linux, se è installato, non deve trovare nulla da correggere.
+        match Command::new(program).arg("-n").arg(&file).output() {
+            Ok(output) if !output.status.success() => {
+                let text = String::from_utf8_lossy(&output.stdout);
+                return Err(format!("disco esterno {index}: {text}").into());
+            }
+            Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+struct Image(Vec<u8>);
+
+impl Disk for Image {
+    fn sectors(&self) -> u64 {
+        (self.0.len() / SECTOR) as u64
+    }
+
+    fn is_read_only(&self) -> bool {
+        true
+    }
+
+    fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError> {
+        let start = sector as usize * SECTOR;
+        let source = self.0.get(start..start + target.len());
+        target.copy_from_slice(source.ok_or(DiskError)?);
+        Ok(())
+    }
+
+    fn write(&mut self, _: u64, _: &[u8]) -> Result<(), DiskError> {
+        Err(DiskError)
+    }
+
+    fn flush(&mut self) -> Result<(), DiskError> {
+        Ok(())
+    }
+}
+
+fn find(files: &mut impl FileSystem, path: &str) -> Result<Info, Error> {
+    let mut info = files.info(files.root()).map_err(debug)?;
+    for name in path.split('/') {
+        let name = Name::new(name.as_bytes()).map_err(debug)?;
+        let found = files.find(info.node, name);
+        info = found.map_err(|error| format!("{path}: {error:?}"))?;
+    }
+    Ok(info)
+}
+
+fn debug(error: nova_vfs::Error) -> Error {
+    format!("filesystem: {error:?}").into()
+}
+
+fn check_same(directory: &Path, disks: impl Iterator<Item = u32>) -> Result<(), Error> {
+    for index in disks {
         if fs::read(path(directory, index))? != fs::read(original(directory, index))? {
             return Err(format!("il disco esterno {index} è stato modificato").into());
         }

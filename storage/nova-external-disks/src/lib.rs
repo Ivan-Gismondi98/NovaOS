@@ -1,4 +1,5 @@
-//! Accesso dei programmi ai dischi esterni, come le chiavette. Si leggono, e quelli ext4 si possono anche modificare.
+//! Accesso dei programmi ai dischi esterni, come le chiavette. Si leggono e, tranne quelli NTFS, si possono
+//! anche modificare.
 //!
 //! Una sessione riceve il canale come servizio [`SERVICE`] e decide quali applicazioni raggiungono le cartelle.
 
@@ -59,8 +60,8 @@ impl ExternalDisks {
         self.channel(OPEN, id)
     }
 
-    /// Come [`Self::open`], ma la cartella si può modificare. Il rifiuto è [`Refusal::Unsupported`] se il volume non è
-    /// ext4 e [`Refusal::Busy`] se qualcuno lo usa in sola lettura. Alla fine va chiuso con [`Self::close`].
+    /// Come [`Self::open`], ma la cartella si può modificare. Il rifiuto è [`Refusal::Unsupported`] se il volume è
+    /// NTFS e [`Refusal::Busy`] se qualcuno lo usa in sola lettura. Alla fine va chiuso con [`Self::close`].
     pub fn open_to_change(&self, id: &Id) -> Result<Channel, Error> {
         self.channel(CHANGE, id)
     }

@@ -491,6 +491,7 @@ fn an_external_disk_can_have_no_partitions() {
     assert_ne!(read_external(&disk).unwrap()[0].id, whole[0].id);
     disk[0][3..14].copy_from_slice(b"NTFS    \0\x02\xf8");
     let whole = read_external(&disk).unwrap();
+    assert_eq!(whole[0].kind, NTFS_DATA);
     for serial in [72, 79] {
         disk[0][serial] ^= 1;
         assert_ne!(read_external(&disk).unwrap()[0].id, whole[0].id);

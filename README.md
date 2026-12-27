@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 22% fatto, 78% da fare.**
 
-Su 170 voci, 5 sono complete, 84 funzionano solo in QEMU e 81 sono da fare.
+Su 171 voci, 5 sono complete, 85 funzionano solo in QEMU e 81 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -43,7 +43,7 @@ Su 170 voci, 5 sono complete, 84 funzionano solo in QEMU e 81 sono da fare.
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
-| 7 | Driver e dispositivi virtuali | `███░░░░░░░` 34% | 0 | 11 | 5 | 4 | conclusa |
+| 7 | Driver e dispositivi virtuali | `███░░░░░░░` 35% | 0 | 12 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 10 | Rete | `██░░░░░░░░` 20% | 0 | 4 | 6 | 4 | conclusa |
@@ -117,13 +117,13 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 ### File e copie di sicurezza
 
 - Legge e scrive partizioni ext4. Gli strumenti ufficiali di Linux controllano i dischi usati nelle prove.
-- Legge le chiavette formattate con FAT, exFAT o NTFS, il formato di Windows, appena vengono collegate, e non le modifica mai. Le esamina un programma separato, così un disco difettoso non ferma il sistema.
+- Legge le chiavette formattate con FAT, exFAT o NTFS, il formato di Windows, appena vengono collegate. Su quelle FAT ed exFAT i programmi del sistema possono anche scrivere, e lo fanno in un ordine che protegge gli altri file se la chiavetta viene tolta a metà. Le esamina un programma separato, così un disco difettoso non ferma il sistema.
 - Un programma vede solo le cartelle che ha ricevuto, in lettura o anche in scrittura.
 - Dopo uno spegnimento improvviso il filesystem resta coerente e conserva tutto ciò che era stato confermato.
 - Una volta al giorno, se il disco esterno scelto è collegato, una copia di sicurezza della cartella personale si fa da sola. Se il disco viene tolto a metà, le copie precedenti restano.
 - Le copie di sicurezza sono cifrate e si aprono anche con una chiave di recupero da conservare su carta. Una copia dura 90 giorni; l'ultima completa resta sempre.
 
-**Limiti:** il disco non è cifrato. I dischi NTFS non si aprono, e manca ancora il programma per sfogliarne i file. Per le copie manca l'interfaccia con cui scegliere il disco e ripristinare i file, e il disco va prima formattato in ext4 con un altro sistema.
+**Limiti:** il disco non è cifrato. I dischi NTFS si leggono ma non si modificano, e RustyFiles apre ancora ogni disco esterno in sola lettura. Per le copie manca l'interfaccia con cui scegliere il disco e ripristinare i file, e il disco va prima formattato in ext4 con un altro sistema.
 
 **Approfondimenti:** [filesystem](docs/storage/filesystem.md) · [servizio dei file](docs/storage/servizio-dei-file.md) · [volumi](docs/storage/volumi.md) · [dischi esterni](docs/storage/dischi-esterni.md) · [copie di sicurezza](docs/storage/copie-di-sicurezza.md)
 <!-- fine area: file -->

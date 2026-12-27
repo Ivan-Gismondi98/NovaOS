@@ -7,9 +7,9 @@ use crate::entry::{ENTRY, Entry, LongName, Text};
 use crate::layout::{self, Layout};
 use crate::{Element, Found};
 
-const ENTRIES: u64 = (SECTOR / ENTRY) as u64;
+pub(crate) const ENTRIES: u64 = (SECTOR / ENTRY) as u64;
 /// Elementi di una cartella, al massimo, compresi quelli rimossi e le parti dei nomi.
-const MAX_ENTRIES: u64 = 1 << 16;
+pub(crate) const MAX_ENTRIES: u64 = 1 << 16;
 
 /// Blocchi liberi. Con FAT32 contarli richiederebbe troppo tempo: vale il numero indicato dal disco, che può
 /// non essere esatto.
@@ -19,8 +19,13 @@ pub(crate) fn count_free(blocks: &mut Blocks<impl Disk>, layout: &Layout) -> Res
         let free = layout::free_clusters(blocks.sector(sector)?);
         return Ok(free.filter(|free| *free <= clusters).unwrap_or(0).into());
     }
+    count_exactly(blocks)
+}
+
+/// Blocchi liberi secondo la tabella.
+pub(crate) fn count_exactly(blocks: &mut Blocks<impl Disk>) -> Result<u64, Error> {
     let mut free = 0;
-    for cluster in 0..clusters {
+    for cluster in 0..blocks.area.clusters {
         free += u64::from(blocks.link(FIRST + cluster)? == 0);
     }
     Ok(free)
@@ -73,6 +78,22 @@ pub(crate) fn element(
     layout: &Layout,
     node: Node,
 ) -> Result<Element, Error> {
+    let entry = read_entry(blocks, layout, node)?;
+    let info = entry.info(node);
+    Ok(Element {
+        info,
+        chain: Chain::linked(entry.first()),
+        written: info.length,
+        is_protected: entry.is_protected(),
+    })
+}
+
+/// Descrizione in questa posizione del disco.
+pub(crate) fn read_entry(
+    blocks: &mut Blocks<impl Disk>,
+    layout: &Layout,
+    node: Node,
+) -> Result<Entry, Error> {
     let sector = node.0 / ENTRIES;
     if !(layout.root_start..blocks.area.end()).contains(&sector) {
         return Err(Error::Invalid);
@@ -81,10 +102,5 @@ pub(crate) fn element(
     if entry.is_end() || entry.is_name() || !entry.is_used() {
         return Err(Error::Invalid);
     }
-    let info = entry.info(node);
-    Ok(Element {
-        info,
-        chain: Chain::linked(entry.first()),
-        written: info.length,
-    })
+    Ok(entry)
 }

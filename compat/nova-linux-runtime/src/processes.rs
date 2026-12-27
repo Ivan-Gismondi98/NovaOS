@@ -7,6 +7,7 @@
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
+use core::mem;
 use core::time::Duration;
 
 use nova_linux_abi::Errno;
@@ -123,6 +124,8 @@ pub(crate) struct Processes {
     pub(crate) sets: [u64; 2],
     /// Processi finiti di cui il programma non è ancora stato avvisato.
     pub(crate) finished: Vec<(u64, Status)>,
+    /// Segnali inviati da processi intanto finiti.
+    last: Vec<(u64, u64)>,
 }
 
 impl Processes {
@@ -138,6 +141,7 @@ impl Processes {
             up: None,
             sets: [0; 2],
             finished: Vec::new(),
+            last: Vec::new(),
         }
     }
 
@@ -213,7 +217,9 @@ impl Processes {
     pub(crate) fn update(&mut self) {
         for (number, state) in &mut self.children {
             if let State::Running {
-                process, signal, ..
+                process,
+                link,
+                signal,
             } = state
                 && let Ok(Some(outcome)) = process.outcome()
             {
@@ -221,6 +227,8 @@ impl Processes {
                     (Outcome::Stopped, Some(signal)) => Status::Signal(*signal),
                     _ => Status::from_outcome(outcome),
                 };
+                // Può averne inviati subito prima di finire.
+                self.last.push((*number, link.take()));
                 *state = State::Ended(status);
                 self.finished.push((*number, status));
             }
@@ -262,7 +270,7 @@ impl Processes {
 
     /// Segnali arrivati da ogni altro processo, come insiemi.
     pub(crate) fn receive(&mut self) -> Vec<(u64, u64)> {
-        let mut arrived = Vec::new();
+        let mut arrived = mem::take(&mut self.last);
         if let Some(link) = &mut self.up {
             arrived.push((self.parent, link.take()));
         }

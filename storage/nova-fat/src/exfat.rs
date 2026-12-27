@@ -3,15 +3,18 @@
 //! Ogni elemento di una cartella ha più descrizioni di seguito: la prima con date e tipo, poi quella con
 //! lunghezza e blocchi, infine il nome.
 
+use alloc::vec;
+use alloc::vec::Vec;
+
 use nova_vfs::{Disk, Error, Info, Kind, Node, SECTOR};
 
 use crate::blocks::{Area, Blocks, Chain, Place, Width};
-use crate::entry::{ENTRY, Text, seconds};
+use crate::entry::{ENTRY, Raw as Entry, Text, encode, seconds};
 use crate::{Element, Found};
 
 const ENTRIES: u64 = (SECTOR / ENTRY) as u64;
 /// Elementi di una cartella, al massimo.
-const MAX_ENTRIES: u64 = 1 << 23;
+pub(crate) const MAX_ENTRIES: u64 = 1 << 23;
 /// Descrizioni di un elemento, al massimo.
 const MAX_SET: usize = 19;
 /// Unità UTF-16 in ogni parte del nome.
@@ -20,11 +23,27 @@ const PART: usize = 15;
 /// Tipi di descrizione.
 const END: u8 = 0;
 const BITMAP: u8 = 0x81;
+const UPPER_CASE: u8 = 0x82;
 const FILE: u8 = 0x85;
 const CONTENT: u8 = 0xc0;
 const NAME: u8 = 0xc1;
+/// Questa parte del tipo distingue una descrizione in uso da una libera.
+const IN_USE: u8 = 0x80;
 
-type Entry = [u8; ENTRY];
+/// Tipo di una descrizione libera che ne precede altre.
+pub(crate) const REMOVED: u8 = FILE & !IN_USE;
+
+const PROTECTED: u16 = 1;
+const DIRECTORY: u16 = 1 << 4;
+const ARCHIVE: u16 = 1 << 5;
+/// Il contenuto può avere dei blocchi.
+const POSSIBLE: u8 = 1;
+/// I blocchi sono vicini e la tabella non li descrive.
+const ADJACENT: u8 = 1 << 1;
+
+/// Byte del primo settore con lo stato del volume, e quello con la parte occupata.
+pub(crate) const STATE_BYTE: usize = 106;
+pub(crate) const USED_BYTE: usize = 112;
 
 fn short(data: &[u8], offset: usize) -> u16 {
     u16::from_le_bytes([data[offset], data[offset + 1]])
@@ -123,8 +142,50 @@ impl Description {
         Ok((clusters - used).into())
     }
 
+    /// Maiuscole usate dal volume, da cui dipende il numero che accompagna ogni nome.
+    pub(crate) fn upper_case(&self, blocks: &mut Blocks<impl Disk>) -> Result<Vec<u16>, Error> {
+        const COUNT: usize = 1 << 16;
+        // Un gruppo di caratteri senza maiuscola si riduce a questo valore, seguito da quanti sono.
+        const SAME: u16 = 0xffff;
+        for index in 0..MAX_ENTRIES {
+            let entry = read_entry(blocks, self.root(), index)?;
+            let entry = entry
+                .filter(|entry| entry[0] != END)
+                .ok_or(Error::Damaged)?;
+            if entry[0] != UPPER_CASE {
+                continue;
+            }
+            let length = wide(&entry, 24);
+            if length > 2 * COUNT as u64 || !length.is_multiple_of(2) {
+                return Err(Error::Damaged);
+            }
+            let mut data = vec![0; length as usize];
+            blocks.read(Chain::linked(long(&entry, 20)), 0, &mut data)?;
+            let mut upper = Vec::with_capacity(COUNT);
+            let mut units = data.as_chunks().0.iter().copied().map(u16::from_le_bytes);
+            while let Some(unit) = units.next()
+                && upper.len() < COUNT
+            {
+                if unit == SAME
+                    && let Some(count) = units.next()
+                {
+                    let end = (upper.len() + usize::from(count)).min(COUNT);
+                    upper.extend((upper.len()..end).map(|unit| unit as u16));
+                } else {
+                    upper.push(unit);
+                }
+            }
+            upper.extend((upper.len()..COUNT).map(|unit| unit as u16));
+            return Ok(upper);
+        }
+        Err(Error::Damaged)
+    }
+
     /// Blocchi e byte della mappa di quelli occupati.
-    fn bitmap(&self, blocks: &mut Blocks<impl Disk>) -> Result<Option<(Chain, u64)>, Error> {
+    pub(crate) fn bitmap(
+        &self,
+        blocks: &mut Blocks<impl Disk>,
+    ) -> Result<Option<(Chain, u64)>, Error> {
         for index in 0..MAX_ENTRIES {
             match read_entry(blocks, self.root(), index)? {
                 None => break,
@@ -152,7 +213,7 @@ fn read_entry(
 }
 
 /// Descrizioni di un elemento, già controllate.
-struct Set {
+pub(crate) struct Set {
     entries: [Entry; MAX_SET],
     count: usize,
 }
@@ -184,26 +245,104 @@ impl Set {
     }
 
     fn is_valid(&self) -> bool {
-        let entries = &self.entries[..self.count];
-        let bytes = entries.as_flattened().iter().enumerate();
-        // La somma non comprende sé stessa.
-        let bytes = bytes.filter(|(index, _)| !matches!(index, 2 | 3));
-        let sum = bytes.fold(0_u16, |sum, (_, byte)| {
-            sum.rotate_right(1).wrapping_add((*byte).into())
-        });
+        let entries = self.entries();
         let parts = usize::from(entries[1][3]).div_ceil(PART);
         let names = entries.get(2..2 + parts);
-        sum == short(&entries[0], 2)
+        self.sum() == short(&entries[0], 2)
             && entries[1][0] == CONTENT
             && names.is_some_and(|names| {
                 !names.is_empty() && names.iter().all(|entry| entry[0] == NAME)
             })
     }
 
+    fn sum(&self) -> u16 {
+        let bytes = self.entries().as_flattened().iter().enumerate();
+        // La somma non comprende sé stessa.
+        let bytes = bytes.filter(|(index, _)| !matches!(index, 2 | 3));
+        bytes.fold(0, |sum, (_, byte)| {
+            sum.rotate_right(1).wrapping_add((*byte).into())
+        })
+    }
+
+    pub(crate) fn entries(&self) -> &[Entry] {
+        &self.entries[..self.count]
+    }
+
+    /// Descrizioni di un elemento nuovo e vuoto.
+    pub(crate) fn new(kind: Kind, now: u64) -> Self {
+        let mut set = Self {
+            entries: [[0; ENTRY]; MAX_SET],
+            count: 2,
+        };
+        let attributes = match kind {
+            Kind::Directory => DIRECTORY,
+            _ => ARCHIVE,
+        };
+        let file = &mut set.entries[0];
+        file[0] = FILE;
+        file[4..6].copy_from_slice(&attributes.to_le_bytes());
+        for (time, zone) in [(8, 22), (12, 23), (16, 24)] {
+            set_time(file, time, zone, now);
+        }
+        set.entries[1][0] = CONTENT;
+        set
+    }
+
+    /// Cambia il nome, con le maiuscole del volume.
+    pub(crate) fn set_name(&mut self, name: &str, upper: &[u16]) {
+        let units: Vec<u16> = name.encode_utf16().collect();
+        let mut hash = 0_u16;
+        for unit in &units {
+            for byte in upper[usize::from(*unit)].to_le_bytes() {
+                hash = hash.rotate_right(1).wrapping_add(byte.into());
+            }
+        }
+        let parts = units.chunks(PART);
+        self.count = 2 + parts.len();
+        for (entry, part) in self.entries[2..].iter_mut().zip(parts) {
+            *entry = [0; ENTRY];
+            entry[0] = NAME;
+            for (place, unit) in entry[2..].as_chunks_mut().0.iter_mut().zip(part) {
+                *place = unit.to_le_bytes();
+            }
+        }
+        self.entries[0][1] = (self.count - 1) as u8;
+        self.entries[1][3] = units.len() as u8;
+        self.entries[1][4..6].copy_from_slice(&hash.to_le_bytes());
+        self.update_sum();
+    }
+
+    /// Cambia il contenuto. `length` comprende tutti i blocchi, se è una cartella.
+    pub(crate) fn set_content(&mut self, chain: Chain, written: u64, length: u64, now: u64) {
+        let [file, content, ..] = &mut self.entries;
+        content[1] = match (chain.first, chain.adjacent) {
+            (0, _) | (_, None) => POSSIBLE,
+            _ => POSSIBLE | ADJACENT,
+        };
+        content[8..16].copy_from_slice(&written.to_le_bytes());
+        content[20..24].copy_from_slice(&chain.first.to_le_bytes());
+        content[24..].copy_from_slice(&length.to_le_bytes());
+        set_time(file, 12, 23, now);
+        if short(file, 4) & DIRECTORY == 0 {
+            file[4] |= ARCHIVE as u8;
+        }
+        self.update_sum();
+    }
+
+    /// Prende tutto da un altro elemento, tranne il nome.
+    pub(crate) fn replace(&mut self, other: &Self) {
+        self.entries[0][4..].copy_from_slice(&other.entries[0][4..]);
+        self.entries[1][1] = other.entries[1][1];
+        self.entries[1][8..].copy_from_slice(&other.entries[1][8..]);
+        self.update_sum();
+    }
+
+    fn update_sum(&mut self) {
+        let sum = self.sum();
+        self.entries[0][2..4].copy_from_slice(&sum.to_le_bytes());
+    }
+
     fn element(&self, node: Node, area: &Area) -> Element {
-        const DIRECTORY: u16 = 1 << 4;
-        /// I blocchi sono vicini e la tabella non li descrive.
-        const ADJACENT: u8 = 1 << 1;
         let [file, content, ..] = &self.entries;
         let length = wide(content, 24);
         let is_directory = short(file, 4) & DIRECTORY != 0;
@@ -225,6 +364,7 @@ impl Set {
                     .then(|| u32::try_from(blocks).unwrap_or(u32::MAX)),
             },
             written: wide(content, 8).min(length),
+            is_protected: short(file, 4) & PROTECTED != 0,
         }
     }
 
@@ -242,6 +382,19 @@ impl Set {
         }
         name
     }
+}
+
+fn set_time(file: &mut Entry, offset: usize, zone: usize, now: u64) {
+    let (date, time) = encode(now);
+    file[offset..offset + 2].copy_from_slice(&time.to_le_bytes());
+    file[offset + 2..offset + 4].copy_from_slice(&date.to_le_bytes());
+    // Il fuso orario è indicato, ed è UTC.
+    file[zone] = 0x80;
+}
+
+/// Il posto si può usare per un altro elemento.
+pub(crate) fn is_free(first: u8) -> bool {
+    first & IN_USE == 0
 }
 
 /// Ultima modifica, in secondi dal 1970. Senza fuso orario vale come se fosse UTC.
@@ -272,7 +425,7 @@ pub(crate) fn find_from(
         let Some(set) = Set::read(blocks, place, index, entry)? else {
             continue;
         };
-        let node = node(blocks, place, index)?;
+        let node = node(blocks, place, index, set.count as u64)?;
         return Ok(Some(Found {
             info: set.element(node, &blocks.area).info,
             name: set.name(),
@@ -289,14 +442,23 @@ pub(crate) fn find_from(
 const INDEX_BITS: u32 = 20;
 const ADJACENT_NODE: u64 = 1 << 63;
 
-fn node(blocks: &mut Blocks<impl Disk>, place: Place, index: u64) -> Result<Node, Error> {
+/// Numero dell'elemento che comincia in questa posizione e ha `count` descrizioni.
+pub(crate) fn node(
+    blocks: &mut Blocks<impl Disk>,
+    place: Place,
+    index: u64,
+    count: u64,
+) -> Result<Node, Error> {
     let Place::Chain(chain) = place else {
         return Err(Error::Invalid);
     };
     let entries = blocks.area.cluster_sectors * ENTRIES;
     let block = u32::try_from(index / entries).map_err(|_| Error::Damaged)?;
     let cluster = blocks.cluster(chain, block)?.ok_or(Error::Damaged)?;
-    let mode = if chain.adjacent.is_some() {
+    // Quando una cartella cresce i suoi blocchi possono non essere più vicini, ma i numeri già usati non cambiano.
+    let old = blocks.divided.get(&chain.first).copied().unwrap_or(0);
+    let is_old = index + count <= u64::from(old) * entries;
+    let mode = if chain.adjacent.is_some() || is_old {
         ADJACENT_NODE
     } else {
         0
@@ -308,6 +470,15 @@ fn node(blocks: &mut Blocks<impl Disk>, place: Place, index: u64) -> Result<Node
 
 /// Elemento con questo numero.
 pub(crate) fn element(blocks: &mut Blocks<impl Disk>, node: Node) -> Result<Element, Error> {
+    let (set, ..) = read_set(blocks, node)?;
+    Ok(set.element(node, &blocks.area))
+}
+
+/// Descrizioni dell'elemento con questo numero, e dove si trovano.
+pub(crate) fn read_set(
+    blocks: &mut Blocks<impl Disk>,
+    node: Node,
+) -> Result<(Set, Place, u64), Error> {
     let first = u32::try_from((node.0 & !ADJACENT_NODE) >> INDEX_BITS);
     let index = node.0 & ((1 << INDEX_BITS) - 1);
     let first = first.ok().and_then(|first| blocks.area.check(first).ok());
@@ -320,7 +491,7 @@ pub(crate) fn element(blocks: &mut Blocks<impl Disk>, node: Node) -> Result<Elem
     });
     let entry = read_entry(blocks, place, index)?.ok_or(Error::Invalid)?;
     let set = Set::read(blocks, place, index, entry)?.ok_or(Error::Invalid)?;
-    Ok(set.element(node, &blocks.area))
+    Ok((set, place, index))
 }
 
 #[cfg(test)]

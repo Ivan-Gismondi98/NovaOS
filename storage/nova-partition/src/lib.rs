@@ -8,7 +8,7 @@
 
 mod record;
 
-pub use record::{WINDOWS_DATA, read_external};
+pub use record::{NTFS_DATA, WINDOWS_DATA, read_external};
 
 pub const SECTOR: usize = 512;
 pub const MAX_PARTITIONS: usize = 128;

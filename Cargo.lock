@@ -540,6 +540,7 @@ dependencies = [
  "nova-boot-slots",
  "nova-diagnostics",
  "nova-exfat-image",
+ "nova-fat",
  "nova-filesystem",
  "nova-install-medium",
  "nova-install-plan",
@@ -553,6 +554,7 @@ dependencies = [
  "nova-supervision",
  "nova-system-image",
  "nova-system-sounds",
+ "nova-vfs",
 ]
 
 [[package]]

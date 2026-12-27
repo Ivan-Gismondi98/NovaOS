@@ -1076,6 +1076,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Disco esterno 0 non leggibile: Table",
             "Disco exFAT letto",
             "Disco NTFS letto",
+            "Dischi FAT ed exFAT modificati",
             "Altri dischi esterni provati",
             "Driver dei dischi esterni chiuso",
             KERNEL_FINISHED,

@@ -386,13 +386,15 @@ fn use_processes() -> io::Result<()> {
         output.read_to_string(&mut line)?;
     }
 
-    // Un processo può avvisare chi lo ha avviato, che lo riceve mentre attende.
+    // Un processo può avvisare chi lo ha avviato, che lo riceve mentre attende, anche se intanto è già finito.
     handle(USER_2, receive, RESTART)?;
-    let before = count();
-    let (mut child, _output) = start("avvisa")?;
-    assert_eq!(child.wait()?.code(), Some(0));
-    assert_eq!(count(), before + 1);
-    assert_eq!(SENDER.load(Ordering::Relaxed), child.id() as c_int);
+    for _ in 0..10 {
+        let before = count();
+        let (mut child, _output) = start("avvisa")?;
+        assert_eq!(child.wait()?.code(), Some(0));
+        assert_eq!(count(), before + 1);
+        assert_eq!(SENDER.load(Ordering::Relaxed), child.id() as c_int);
+    }
     Ok(())
 }
 
