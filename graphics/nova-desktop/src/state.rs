@@ -17,7 +17,7 @@ use nova_ui::{Application, Shortcut, View};
 
 use crate::controls::{self, ALL_SETTINGS, CONTROLS, Quick, SILENCE, VOLUME};
 use crate::edit::{self, DockLook, EDIT, Editing, Hold, ORDER, Shown};
-use crate::installed::SETTINGS;
+use crate::installed::{SETTINGS, SHOT};
 use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH};
 use crate::layers::{
     self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, DESKTOP, FORCE, LAUNCHER, LOCK, LOG_OUT, Part,
@@ -280,6 +280,9 @@ impl State {
         }
         let name = self.starting.remove(0);
         self.applications.launched(&name);
+        if name == SHOT {
+            self.play("interfaccia.schermata");
+        }
         self.commands.push(Command::SaveApplications);
         self.started(id, name);
     }
@@ -489,6 +492,10 @@ impl State {
             }
             Call::Settings => {
                 self.open_settings();
+                None
+            }
+            Call::Screenshot => {
+                self.take_screenshot();
                 None
             }
             Call::Notifications => {
@@ -759,6 +766,13 @@ impl State {
     fn open_settings(&mut self) {
         if let Some(index) = self.settings() {
             self.use_application(index);
+        }
+    }
+
+    /// Avvia chi legge lo schermo. Lo fa prima di mostrare la propria finestra, quindi un menu aperto resta visibile.
+    fn take_screenshot(&mut self) {
+        if self.installed.iter().any(|it| it.name == SHOT) {
+            self.launch(SHOT.into());
         }
     }
 
