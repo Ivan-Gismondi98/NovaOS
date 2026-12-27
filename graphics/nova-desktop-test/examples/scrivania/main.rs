@@ -255,6 +255,43 @@ fn mario_settings(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Esci")
 }
 
+/// Un amministratore protegge il computer: vale per tutti, quindi riscrive la password.
+fn mario_network(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto")?;
+    session.click_in(Role::NavigationItem, "Rete")?;
+    session.look("rete")?;
+    session.click_in(Role::TextField, "La tua password")?;
+    session.look("password")?;
+    session.write(services::MARIO)?;
+    session.key(ENTER)?;
+    session.look("modificabile")?;
+    session.click_in(Role::Radio, "Privata")?;
+    session.look("privata")?;
+    session.click_in(Role::Switch, "Blocca Ricette")?;
+    session.look("bloccata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Chi non è amministratore vede le stesse protezioni, ma non le cambia.
+fn anna_network(session: &mut Session) -> Outcome {
+    session.protect()?;
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto")?;
+    session.click_in(Role::NavigationItem, "Rete")?;
+    session.look("rete")?;
+    session.click_in(Role::Radio, "Pubblica")?;
+    session.click_in(Role::Switch, "Blocca Ricette")?;
+    session.look("invariata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Password nuova di anna.
 const NEW_PASSWORD: &str = "notte di luna";
 
@@ -819,6 +856,11 @@ const SETTINGS: [Turn; 2] = [
     ("anna", GLASS, anna_settings, End::ShutDown),
 ];
 
+const NETWORK: [Turn; 2] = [
+    ("mario", "", mario_network, End::LogOut),
+    ("anna", DEEP_BLUE, anna_network, End::ShutDown),
+];
+
 const RUSTY_FILES: [Turn; 2] = [
     ("mario", "", mario_files, End::LogOut),
     ("anna", DEEP_BLUE, anna_files, End::ShutDown),
@@ -1092,6 +1134,7 @@ fn main() -> Outcome {
         Some("scrivania") => (DESKTOP.to_vec(), &APPLICATIONS),
         Some("launcher") => (LAUNCHER.to_vec(), &[]),
         Some("impostazioni") => (SETTINGS.to_vec(), &[]),
+        Some("impostazioni-rete") => (NETWORK.to_vec(), &[]),
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),

@@ -65,6 +65,14 @@ impl Permissions {
         }
     }
 
+    /// Chiede un canale da consegnare a chi mostra il firewall. Resta valido anche dopo la fine di questo.
+    pub fn share_firewall(&self, timeout: Option<Duration>) -> Result<Self, Error> {
+        match self.ask(&Request::ShareFirewall, timeout)? {
+            (Reply::Firewall, Some(firewall)) => Ok(firewall),
+            _ => Err(Error::Protocol),
+        }
+    }
+
     /// Chiede un canale che riceve un messaggio vuoto a ogni modifica del firewall.
     pub fn watch(&self, timeout: Option<Duration>) -> Result<Channel, Error> {
         match self.ask(&Request::Watch, timeout)? {

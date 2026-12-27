@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+nova-net-protocol = { path = "../../network/nova-net-protocol" }
 nova-permissions = { path = "../../services/nova-permissions" }
 
 [lints]

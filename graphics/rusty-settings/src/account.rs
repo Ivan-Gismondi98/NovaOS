@@ -92,6 +92,8 @@ pub enum Refusal {
 pub(crate) enum Awaited {
     Password,
     Administration,
+    /// Il permesso di cambiare le protezioni della rete.
+    Firewall,
     /// Con il testo da mostrare se la modifica riesce.
     Change(String),
 }
@@ -385,6 +387,7 @@ impl Settings {
             };
             match self.account.awaited.take() {
                 Some(Awaited::Administration) => self.administered(answer),
+                Some(Awaited::Firewall) => self.firewall_unlocked(answer),
                 Some(Awaited::Change(done)) => self.users_changed(answer, done),
                 Some(Awaited::Password) | None => self.account.answered(answer),
             }

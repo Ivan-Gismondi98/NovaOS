@@ -61,6 +61,8 @@ enum Client {
     System,
     /// Sessione con questo numero.
     Session(u32),
+    /// Impostazioni: leggono il firewall e, con un biglietto, chiedono di modificarlo.
+    Firewall,
     /// Servizio di rete, che applica le regole del firewall.
     Network,
     /// Modifica il firewall fino all'istante indicato.
@@ -142,6 +144,9 @@ impl Service for Engine {
             (_, None) => Err(Refusal::Request),
             (Client::System, Some(question)) => self.answer_system(question),
             (Client::Session(id), Some(question)) => self.answer_session(manager, *id, question)?,
+            (Client::Firewall, Some(Question::Administer(ticket))) => {
+                self.administer(manager, ticket)
+            }
             (Client::Network, Some(Question::Watch)) => match self.watch() {
                 Ok(channel) => {
                     handles[0] = Some(channel.0);
@@ -149,7 +154,7 @@ impl Service for Engine {
                 }
                 Err(refusal) => Err(refusal),
             },
-            (Client::Network, Some(question)) => self.read_firewall(&question),
+            (Client::Network | Client::Firewall, Some(question)) => self.read_firewall(&question),
             (Client::Administrator(until), Some(question)) => {
                 self.answer_administrator(manager, *until, question)?
             }
@@ -231,6 +236,7 @@ impl Engine {
                 })?
             }
             Question::Administer(ticket) => self.administer(manager, ticket),
+            Question::ShareFirewall => Ok((Answer::Firewall, Some(Client::Firewall))),
             question => self.read_firewall(&question),
         })
     }

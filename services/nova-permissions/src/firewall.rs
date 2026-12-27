@@ -173,6 +173,12 @@ impl Range {
     }
 }
 
+impl Display for Range {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}/{}", self.first, self.prefix)
+    }
+}
+
 /// I bit dell'indirizzo, a partire dal più significativo.
 fn bits(address: IpAddr) -> u128 {
     match address {
@@ -336,7 +342,7 @@ impl Display for Rule {
         let transport = self.transport.map_or(ANY, Transport::name);
         write!(formatter, " {} {place} {transport} ", self.direction.name())?;
         match self.remote {
-            Some(Range { first, prefix }) => write!(formatter, "{first}/{prefix} ")?,
+            Some(range) => write!(formatter, "{range} ")?,
             None => write!(formatter, "{ANY} ")?,
         }
         match self.ports {

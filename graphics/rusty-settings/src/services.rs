@@ -6,6 +6,7 @@ use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Profile, Volume};
 
 use crate::account::{Question, Refusal, User};
+use crate::network::{Connection, FirewallChange};
 
 /// Servizi del sistema, o le loro veci nelle prove. Gli errori sono frasi per l'utente.
 pub trait Services {
@@ -46,6 +47,12 @@ pub trait Services {
 
     /// La risposta, se è arrivata.
     fn answer(&mut self) -> Option<Result<(), Refusal>>;
+
+    /// Indirizzi e protezioni della rete.
+    fn network(&mut self) -> Connection;
+
+    /// Cambia le protezioni, dopo una risposta positiva a [`Question::Administer`].
+    fn change_firewall(&mut self, change: &FirewallChange) -> Result<(), Refusal>;
 
     /// Nome e valore di ciò che si sa sul computer.
     fn facts(&mut self) -> Vec<(String, String)>;

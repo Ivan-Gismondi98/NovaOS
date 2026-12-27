@@ -7,6 +7,7 @@
 
 mod account;
 mod gestures;
+mod network;
 mod pages;
 mod search;
 mod services;
@@ -29,6 +30,8 @@ use nova_ui::theme::{DockSize, MinuteOfDay, ResolvedTheme, base};
 use account::Account;
 pub use account::{AGAIN, CHANGE, NEW, OLD, Question, Refusal, Role, User};
 pub use gestures::{gesture_id, profile_id};
+use network::Network;
+pub use network::{Connection, FirewallChange};
 use pages::{
     CHOICES, COLOR, COLORS, CONTRAST, Choice, DARK_FROM, DOCK_SIZE, LIGHT_FROM, OTHER_COLOR, RESET,
     STEP, TEXT_SIZE,
@@ -77,6 +80,7 @@ pub struct Settings {
     problem: Option<String>,
     scroll: f32,
     account: Account,
+    network: Network,
 }
 
 impl Settings {
@@ -98,6 +102,7 @@ impl Settings {
             problem: None,
             scroll: 0.0,
             account: Account::new(),
+            network: Network::default(),
         };
         settings.read_gestures();
         settings.read_preferences();
@@ -201,6 +206,7 @@ impl Settings {
             Page::Applications => self.applications = self.services.applications(),
             Page::Sounds => self.read_sounds(),
             Page::Account => self.open_account(),
+            Page::Network => self.open_network(),
             _ => {}
         }
     }
@@ -296,7 +302,10 @@ impl Application for Settings {
     }
 
     fn act(&mut self, action: Action) {
-        if self.act_on_gestures(&action) || self.act_on_account(&action) {
+        if self.act_on_gestures(&action)
+            || self.act_on_network(&action)
+            || self.act_on_account(&action)
+        {
             return;
         }
         match action {
@@ -342,11 +351,14 @@ impl Application for Settings {
     }
 
     fn pause(&self) -> Option<Duration> {
-        self.account_pause()
+        let pauses = [self.account_pause(), self.network_pause()];
+        pauses.into_iter().flatten().min()
     }
 
     fn work(&mut self) -> bool {
-        self.work_on_account()
+        // Entrambe vanno sempre eseguite.
+        let is_new = self.work_on_network();
+        self.work_on_account() || is_new
     }
 }
 

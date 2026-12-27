@@ -349,7 +349,9 @@ impl Manager {
                 continue;
             };
             let is_open = answer(&channel, |request| match request {
-                Request::Evaluate(_) | Request::Choose { .. } => self.execute(request),
+                Request::Evaluate(_) | Request::Choose { .. } | Request::GetNetwork => {
+                    self.execute(request)
+                }
                 _ => Err(Refusal::Forbidden),
             });
             self.running[index].requests = is_open.then_some(channel);
@@ -400,6 +402,11 @@ impl Manager {
                 let child = &mut running.ok_or(Refusal::NotFound)?.child;
                 child.kill().map_err(|_| Refusal::Unavailable)?;
                 Ok(Reply::Done)
+            }
+            Request::GetNetwork => {
+                let network = self.channels.network.as_ref();
+                let status = network.and_then(|network| network.status().ok());
+                Ok(Reply::Network(status))
             }
             Request::GetControls => Ok(Reply::Controls(controls::read(&self.channels))),
             Request::SetVolume(volume) => {
@@ -528,6 +535,9 @@ impl Manager {
             given.extend(relay.open(id).map_err(no_memory)?);
         }
         given.extend(self.share_sounds(SystemSounds::share_settings));
+        // Senza, le impostazioni non mostrano il firewall.
+        let firewall = self.channels.permissions.share_firewall(TIMEOUT).ok();
+        given.extend(firewall.map(|firewall| (nova_permissions_client::SERVICE, firewall.0)));
         for (name, channel) in given {
             command.service(name, channel.0.raw());
             // Ora appartiene al comando.

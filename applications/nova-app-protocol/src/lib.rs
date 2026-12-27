@@ -11,6 +11,7 @@ extern crate alloc;
 
 use alloc::string::String;
 
+use nova_net_protocol::Status;
 use nova_permissions::{Evaluation, Resource, Resources};
 
 /// Identifica il protocollo; i 16 bit bassi sono la versione.
@@ -43,6 +44,8 @@ pub enum Request<'a> {
     GetControls,
     /// Cambia il volume di tutto il computer. Risposta: [`Reply::Controls`], con quello che vale davvero.
     SetVolume(Volume),
+    /// Chiede gli indirizzi del computer, per mostrarli. Risposta: [`Reply::Network`].
+    GetNetwork,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,6 +59,8 @@ pub enum Reply {
         name: String,
     },
     Controls(Controls),
+    /// Senza se manca la scheda, o se il suo servizio non risponde.
+    Network(Option<Status>),
     Refused(Refusal),
 }
 
@@ -256,6 +261,7 @@ impl<'a> Request<'a> {
                 let data = [volume.level, volume.is_muted.into()];
                 (7, write(buffer, &data, ""))
             }
+            Self::GetNetwork => (8, Some(0)),
         };
         Some((kind, length?))
     }
@@ -283,6 +289,7 @@ impl<'a> Request<'a> {
                 };
                 Self::SetVolume(Volume::new(*level, flag(*is_muted)?)?)
             }
+            8 if data.is_empty() => Self::GetNetwork,
             _ => return None,
         })
     }
@@ -309,6 +316,8 @@ impl Reply {
             Self::Started(id) => (102, write(buffer, &id.to_le_bytes(), "")),
             Self::Running { id, name } => (103, write(buffer, &id.to_le_bytes(), name)),
             Self::Controls(controls) => (105, write(buffer, &controls.encode(), "")),
+            Self::Network(Some(status)) => (106, write(buffer, &status.encode(), "")),
+            Self::Network(None) => (106, Some(0)),
             Self::Refused(refusal) => (104, write(buffer, &[*refusal as u8], "")),
         };
         Some((kind, length?))
@@ -352,6 +361,8 @@ impl Reply {
                 Self::Refused(*REFUSALS.get(usize::from(*refusal))?)
             }
             105 => Self::Controls(Controls::decode(data)?),
+            106 if data.is_empty() => Self::Network(None),
+            106 => Self::Network(Some(Status::decode(data)?)),
             _ => return None,
         })
     }
@@ -410,6 +421,7 @@ mod tests {
             Request::Stop(u32::MAX),
             Request::GetControls,
             Request::SetVolume(Volume::new(35, true).unwrap()),
+            Request::GetNetwork,
         ];
         for request in requests {
             let mut buffer = [0; MAX_LENGTH];
@@ -427,7 +439,8 @@ mod tests {
             (6, b"\x00"),
             (7, b"\x65\x00"),
             (7, b"\x01\x02"),
-            (8, b""),
+            (8, b"\x00"),
+            (9, b""),
         ] {
             assert_eq!(Request::decode(kind, data), None);
         }
@@ -449,6 +462,13 @@ mod tests {
                 id: 1,
                 name: "editor".into(),
             },
+            Reply::Network(None),
+            Reply::Network(Some(Status {
+                is_connected: true,
+                address: Some(([10, 0, 2, 15].into(), 24)),
+                router_card: Some([1; 6]),
+                ..Status::default()
+            })),
             Reply::Controls(Controls::default()),
             Reply::Controls(Controls {
                 network: Some(Network::Waiting),

@@ -10,7 +10,12 @@ use nova_identity_client::{
     Error as IdentityError, Identity, Refusal as IdentityRefusal, Reply as IdentityReply,
     Request as IdentityRequest, Role as IdentityRole, User as Account,
 };
+use nova_permissions::firewall::{Firewall, Place};
 use nova_permissions::{Evaluation, Resource};
+use nova_permissions_client::{
+    Error as PermissionError, Permissions, Refusal as PermissionRefusal, Reply as PermissionReply,
+    Request as PermissionRequest,
+};
 use nova_preferences::{Gestures, Preferences};
 use nova_preferences_client::{
     Door, Error, Refusal as PreferencesRefusal, Request as Preference, Settings as Channel,
@@ -23,8 +28,8 @@ use nova_system_sounds_client::{
 use nova_ui::Options;
 
 use crate::{
-    Entry, Grant, MINIMUM, Permission, Question, Refusal as UserRefusal, Role, SIZE, Services,
-    Sounds, TITLE, User, facts, heard,
+    Connection, Entry, FirewallChange, Grant, MINIMUM, Permission, Question,
+    Refusal as UserRefusal, Role, SIZE, Services, Sounds, TITLE, User, facts, heard,
 };
 
 const INSTALLED: &str = "/programmi/applicazioni";
@@ -55,6 +60,10 @@ pub struct System {
     administration: Option<Identity>,
     /// Dove attendere la risposta: nel canale di amministrazione.
     is_administering: bool,
+    /// Legge le protezioni della rete.
+    firewall: Option<Permissions>,
+    /// Le cambia, finché il servizio non lo fa scadere.
+    protection: Option<Permissions>,
 }
 
 impl System {
@@ -64,6 +73,7 @@ impl System {
         applications: Option<ipc::Channel>,
         sounds: Option<ipc::Channel>,
         identity: Option<ipc::Channel>,
+        firewall: Option<ipc::Channel>,
     ) -> Self {
         Self {
             door: preferences.map(Door),
@@ -73,6 +83,8 @@ impl System {
             identity: identity.map(Identity),
             administration: None,
             is_administering: false,
+            firewall: firewall.map(Permissions),
+            protection: None,
         }
     }
 
@@ -98,6 +110,44 @@ impl System {
         let applications = self.applications.as_mut()?;
         match applications.ask(&Request::Evaluate(name), TIMEOUT) {
             Ok(Reply::Evaluation(evaluation)) => Some(evaluation),
+            _ => None,
+        }
+    }
+
+    fn read_firewall(&self) -> Option<Firewall> {
+        let channel = self.firewall.as_ref()?;
+        let mut firewall = Firewall::default();
+        for index in 0.. {
+            match channel.ask(&PermissionRequest::GetRule(index), TIMEOUT) {
+                Ok((PermissionReply::Rule(rule, is_permanent), _)) => {
+                    firewall.add(rule, is_permanent).ok()?;
+                }
+                Err(PermissionError::Refused(PermissionRefusal::NotFound)) => break,
+                _ => return None,
+            }
+        }
+        for index in 0.. {
+            match channel.ask(&PermissionRequest::GetNetwork(index), TIMEOUT) {
+                Ok((PermissionReply::Network(router), _)) => {
+                    firewall.set_place(router, Place::Private).ok()?;
+                }
+                Err(PermissionError::Refused(PermissionRefusal::NotFound)) => break,
+                _ => return None,
+            }
+        }
+        Some(firewall)
+    }
+
+    /// Con il permesso di gestire gli utenti ottiene quello di cambiare il firewall.
+    fn open_protection(&self) -> Option<Permissions> {
+        let administration = self.administration.as_ref()?;
+        let answer = administration.ask(&IdentityRequest::AuthorizeFirewall, TIMEOUT);
+        let Ok((IdentityReply::Ticket(ticket), _)) = answer else {
+            return None;
+        };
+        let request = PermissionRequest::Administer(ticket.0);
+        match self.firewall.as_ref()?.ask(&request, TIMEOUT) {
+            Ok((PermissionReply::Administration, protection)) => protection,
             _ => None,
         }
     }
@@ -345,6 +395,7 @@ impl Services for System {
             Err(IdentityError::Call(CallError::TimedOut)) => return None,
             Ok((IdentityReply::Shared, Some(administration))) => {
                 self.administration = Some(administration);
+                self.protection = None;
                 Ok(())
             }
             Ok((IdentityReply::Done | IdentityReply::User(_), _)) => Ok(()),
@@ -366,6 +417,50 @@ impl Services for System {
                 Err(UserRefusal::Unavailable)
             }
         })
+    }
+
+    fn network(&mut self) -> Connection {
+        let applications = self.applications.as_mut();
+        let answer = applications.map(|service| service.ask(&Request::GetNetwork, TIMEOUT));
+        let status = match answer {
+            Some(Ok(Reply::Network(status))) => status,
+            _ => None,
+        };
+        let firewall = self.read_firewall();
+        if firewall.is_none() {
+            // Una risposta in ritardo si confonderebbe con quella a un'altra richiesta.
+            self.firewall = None;
+        }
+        Connection { status, firewall }
+    }
+
+    fn change_firewall(&mut self, change: &FirewallChange) -> Result<(), UserRefusal> {
+        let request = match change.clone() {
+            FirewallChange::SetPlace(router, place) => PermissionRequest::SetPlace(router, place),
+            FirewallChange::Add(rule) => PermissionRequest::AddRule {
+                rule,
+                is_permanent: true,
+            },
+            FirewallChange::Remove(rule) => PermissionRequest::RemoveRule(rule),
+        };
+        if self.protection.is_none() {
+            self.protection = self.open_protection();
+        }
+        let protection = self.protection.as_ref().ok_or(UserRefusal::Expired)?;
+        let refusal = match protection.perform(&request, TIMEOUT) {
+            // Un'altra regola lo blocca già, oppure non c'è più.
+            Ok(())
+            | Err(PermissionError::Refused(
+                PermissionRefusal::Covered | PermissionRefusal::NotFound,
+            )) => return Ok(()),
+            Err(PermissionError::Refused(PermissionRefusal::Limit)) => {
+                return Err(UserRefusal::Limit);
+            }
+            Err(PermissionError::Refused(PermissionRefusal::Denied)) => UserRefusal::Expired,
+            Err(_) => UserRefusal::Unavailable,
+        };
+        self.protection = None;
+        Err(refusal)
     }
 
     fn facts(&mut self) -> Vec<(String, String)> {

@@ -39,6 +39,8 @@ pub(crate) enum Script {
     Launcher,
     /// Impostazioni vere, con preferenze e permessi salvati.
     Settings,
+    /// Pagina della rete, con una scheda e un router finto.
+    Network,
     /// File veri, con una chiavetta.
     Files,
     /// Notifiche di un'applicazione e del sistema, e le scelte dell'utente.
@@ -71,6 +73,7 @@ impl Script {
             Self::Desktop => "scrivania",
             Self::Launcher => "launcher",
             Self::Settings => "impostazioni",
+            Self::Network => "impostazioni-rete",
             Self::Files => "rustyfiles",
             Self::Notifications => "notifiche",
             Self::Controls => "controlli",
@@ -108,6 +111,10 @@ pub(crate) fn check_launcher(directory: &Path, log: &Path, end: Instant) -> Resu
 
 pub(crate) fn check_settings(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Settings, directory, log, end)
+}
+
+pub(crate) fn check_network(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Network, directory, log, end)
 }
 
 pub(crate) fn check_files(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

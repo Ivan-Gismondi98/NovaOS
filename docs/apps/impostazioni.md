@@ -17,6 +17,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | [Interazione e gesti](../design/NOVA_INTERACTION_SETTINGS.md) | Profilo, scorrimento naturale, tempo del doppio clic, operazione di ogni gesto con tre o quattro dita |
 | Suoni | Volume e silenzio dei suoni di sistema, profilo, ogni evento con un interruttore e l'ascolto |
 | Applicazioni e permessi | Per ogni applicazione installata, i permessi che chiede, il motivo e un interruttore |
+| [Rete](#rete) | Stato e indirizzi, rete pubblica o privata, applicazioni bloccate |
 | Account | Nome e tipo di utente, cambio della propria password; per un amministratore, gli altri utenti |
 | Informazioni | Versione e architettura |
 
@@ -47,6 +48,20 @@ I nomi degli eventi sono in `src/sounds.rs`: una prova li confronta con il catal
 
 Un interruttore spento nega il permesso, uno acceso lo concede anche per le prossime sessioni. Vale dal prossimo avvio dell'applicazione. Se l'utente non ha ancora scelto, la pagina lo scrive. Alcuni permessi, che il [servizio dei permessi](../services/permessi.md) concede al massimo per una sessione, da qui non si possono accendere.
 
+## Rete
+
+![Pagina Rete delle Impostazioni: un amministratore ha reso privata la rete e bloccato un'applicazione; un altro utente lo vede ma non può cambiarlo](../design/prototipo/nova-os-rete.jpg)
+
+*Schermate reali in QEMU, affiancate. L'applicazione bloccata è di prova.*
+
+Mostra lo stato del collegamento e gli indirizzi, che si aggiornano da soli. Le protezioni sono quelle del [firewall](../network/servizio-di-rete.md#firewall) e valgono per tutti gli utenti:
+
+- una rete è **pubblica** finché un amministratore non la indica come **privata**. Solo in una privata gli altri computer raggiungono le applicazioni che hanno il permesso di riceverli;
+- un interruttore **blocca** un'applicazione, subito e anche se ha il permesso di usare la rete;
+- le regole più precise, create da un programma, compaiono sotto «Altri blocchi» e si possono togliere.
+
+Un amministratore riscrive la propria password prima di cambiarle, di nuovo dopo 5 minuti o cambiando pagina. Gli altri le vedono soltanto. Le scelte sono nella [decisione 0152](../decisions/0152-pagina-della-rete.md).
+
 ## Account
 
 ![Pagina Account delle Impostazioni: la password attuale è errata, poi il cambio riesce](../design/prototipo/nova-os-account.jpg)
@@ -66,12 +81,13 @@ Un amministratore, riscrivendo la propria password, può creare ed eliminare gli
 È un'[applicazione del sistema](gestore-delle-applicazioni.md#applicazioni-del-sistema), isolata come le altre. In più riceve:
 
 - l'ingresso alle [preferenze](../services/preferenze.md) dell'utente che la usa;
-- un canale verso il gestore delle applicazioni, che accetta solo di valutare e scegliere i permessi;
+- un canale verso il gestore delle applicazioni, che accetta solo di valutare e scegliere i permessi e di dire gli indirizzi del computer;
+- un canale verso il servizio dei permessi, che legge le sole regole del firewall e le cambia con il biglietto di un amministratore;
 - un canale verso i suoni di sistema, che cambia le preferenze e fa ascoltare un suono, ma non segnala eventi;
 - il canale della sessione verso il servizio delle identità, con cui cambia la password di chi la usa;
 - in sola lettura, l'elenco delle applicazioni installate.
 
-Non può avviare o fermare un'applicazione, né leggere preferenze e permessi di un altro utente. Per gestire gli altri utenti serve la password di un amministratore, controllata dal servizio delle identità.
+Non può collegarsi alla rete, avviare o fermare un'applicazione, né leggere preferenze e permessi di un altro utente. Per gestire gli altri utenti serve la password di un amministratore, controllata dal servizio delle identità.
 
 ## Aggiungere una pagina
 
@@ -85,7 +101,7 @@ Un nuovo servizio va consegnato anche dal gestore, in `give_settings` di `applic
 
 ## Prove
 
-Su Linux: ogni scelta salvata una volta sola, ritorno ai valori iniziali di una sola pagina, colore errato, modifica rifiutata, servizio assente, permessi, suoni, conferma prima di ripristinarli, ricerca, costo della trasparenza, cambio della password, testo al 200% nella finestra più piccola.
+Su Linux: ogni scelta salvata una volta sola, ritorno ai valori iniziali di una sola pagina, colore errato, modifica rifiutata, servizio assente, permessi, suoni, conferma prima di ripristinarli, ricerca, costo della trasparenza, cambio della password, protezioni della rete, permesso scaduto, cavo scollegato a pagina aperta, testo al 200% nella finestra più piccola.
 
 In QEMU, scenario `impostazioni`, con la vera sessione e la vera applicazione, confrontando ogni punto dello schermo con l'immagine attesa:
 
@@ -93,6 +109,12 @@ In QEMU, scenario `impostazioni`, con la vera sessione e la vera applicazione, c
 - `anna`, da NOVA Cosmic con la trasparenza accesa: apre le Impostazioni e cambia pagina con la tastiera, porta il dock in basso, sbaglia la password e poi la cambia;
 - la scelta Auto di `mario` parte da una misura; i tempi mostrati sono l'unica parte dello schermo che non si confronta;
 - dopo lo spegnimento, sul disco ci sono le scelte di ciascuno e, nel registro, i due tentativi di `anna`.
+
+Nello scenario `impostazioni-rete`, con una scheda di rete virtuale:
+
+- `mario` riscrive la password, rende privata la rete e blocca un'applicazione;
+- `anna`, utente standard, vede le stesse scelte e prova a cambiarle senza riuscirci;
+- sul disco ci sono le regole e, nel registro, le operazioni di `mario`.
 
 Nello scenario `impostazioni-suoni`, con due schede audio virtuali:
 
@@ -103,6 +125,7 @@ Nello scenario `impostazioni-suoni`, con due schede audio virtuali:
 
 ## Limiti attuali
 
-- Mancano volume generale e dispositivi audio, schermi, rete ed energia: arrivano con i rispettivi servizi.
+- Mancano volume generale e dispositivi audio, schermi ed energia: arrivano con i rispettivi servizi.
+- Gli indirizzi si vedono ma non si scelgono: li assegna il router. Mancano Wi-Fi e VPN.
 - Le scorciatoie da tastiera non si possono ancora cambiare.
 - I permessi di un'applicazione aperta cambiano solo al suo prossimo avvio.

@@ -33,6 +33,7 @@ nova-desktop = { path = "../nova-desktop" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
 nova-interaction = { path = "../nova-interaction" }
 nova-login = { path = "../nova-login" }
+nova-net-protocol = { path = "../../network/nova-net-protocol" }
 nova-permissions = { path = "../../services/nova-permissions" }
 nova-preferences = { path = "../../services/nova-preferences" }
 nova-renderer = { path = "../nova-renderer" }

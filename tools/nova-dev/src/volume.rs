@@ -818,6 +818,7 @@ pub(crate) fn create_desktop(
         ),
         Script::Launcher => (&[(1001, DEEP_BLUE)][..], ""),
         Script::Settings => (&[(1001, GLASS)][..], ""),
+        Script::Network => (&[(1001, DEEP_BLUE)][..], ""),
         Script::Files => {
             install_files(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustyfiles\n")
@@ -1091,6 +1092,27 @@ pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
     ];
     if last != expected {
         return Err(format!("cambio della password inatteso: {operations:#?}").into());
+    }
+    Ok(())
+}
+
+/// Come [`check_settings`], per la rete: chi la protegge ha riscritto la password.
+pub(crate) fn check_network(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    // L'indirizzo è quello del router simulato.
+    let expected = "nova-firewall 1\n\
+                    privata 02:00:00:00:00:01\n\
+                    blocca standard/ricette uscita * * * *\n";
+    expect_file(&volume, "/permessi/firewall.txt", expected.as_bytes())?;
+    let operations = read_operations(&volume)?;
+    for expected in [
+        "permessi amministrazione-firewall mario riuscita",
+        "permessi rete-privata rete riuscita",
+        "permessi firewall-blocca ricette riuscita",
+    ] {
+        if !operations.iter().any(|operation| operation == expected) {
+            return Err(format!("manca «{expected}» da {operations:#?}").into());
+        }
     }
     Ok(())
 }

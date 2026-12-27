@@ -76,14 +76,14 @@ pub(crate) fn boot(
         Devices::Linux => volume::create(&work_dir.0, &linux::programs()?)?,
         Devices::LinuxNetwork => {
             volume::create(&work_dir.0, &linux::programs()?)?;
-            network::start(&work_dir.0)?;
+            network::start(&work_dir.0, true)?;
         }
         Devices::Graphics => volume::create_graphics(&work_dir.0, &std_library::programs()?)?,
         Devices::System => volume::create_system(&work_dir.0, &std_library::programs()?)?,
         Devices::Identity => volume::create_identity(&work_dir.0, &std_library::programs()?)?,
         Devices::Permissions => {
             volume::create_permissions(&work_dir.0, &std_library::programs()?)?;
-            network::start(&work_dir.0)?;
+            network::start(&work_dir.0, true)?;
             sound::create(&work_dir.0)?;
         }
         Devices::SoundFault => {
@@ -119,6 +119,9 @@ pub(crate) fn boot(
             if script == Script::Files {
                 external::create(&work_dir.0)?;
             }
+            if script == Script::Network {
+                network::start(&work_dir.0, false)?;
+            }
             if has_sound(scenario.devices) {
                 sound::create(&work_dir.0)?;
             }
@@ -151,7 +154,7 @@ pub(crate) fn boot(
                 &std_library::programs()?,
                 &linux::programs()?,
             )?;
-            network::start(&work_dir.0)?;
+            network::start(&work_dir.0, true)?;
         }
         Devices::LinuxTools(script) => {
             volume::create_linux_tools(
@@ -160,7 +163,7 @@ pub(crate) fn boot(
                 &linux::translator()?,
                 script,
             )?;
-            network::start(&work_dir.0)?;
+            network::start(&work_dir.0, true)?;
         }
         Devices::Sound => sound::create(&work_dir.0)?,
         _ => {}
@@ -182,6 +185,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Desktop) => Some(desktop::check_desktop),
         Devices::Desktop(Script::Launcher) => Some(desktop::check_launcher),
         Devices::Desktop(Script::Settings) => Some(desktop::check_settings),
+        Devices::Desktop(Script::Network) => Some(desktop::check_network),
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
         Devices::Desktop(Script::Notifications) => Some(desktop::check_notifications),
         Devices::Desktop(Script::Controls) => Some(desktop::check_controls),
@@ -243,6 +247,7 @@ pub(crate) fn boot(
         Devices::Identity => volume::check_identity(&work_dir.0)?,
         Devices::Preferences => volume::check_preferences(&work_dir.0)?,
         Devices::Desktop(Script::Settings) => volume::check_settings(&work_dir.0)?,
+        Devices::Desktop(Script::Network) => volume::check_network(&work_dir.0)?,
         Devices::Desktop(Script::Notifications) => volume::check_notifications(&work_dir.0)?,
         Devices::Desktop(Script::Gestures) => volume::check_gestures(&work_dir.0)?,
         Devices::Desktop(Script::Layout) => volume::check_layout(&work_dir.0)?,
@@ -903,12 +908,12 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Permissions
             | Devices::Repository
             | Devices::Slots(Second::Published)
-            | Devices::Desktop(Script::Controls | Script::Heard | Script::Real)
+            | Devices::Desktop(Script::Controls | Script::Network | Script::Heard | Script::Real)
     ) {
         // `restrict` esclude ogni contatto con la rete del computer: risponde solo QEMU. `cat` rimanda
         // indietro ciò che riceve. Il suo indirizzo e quello della scheda sono anche in
-        // userland/nova-test-program, `network.rs`. Per i permessi e i programmi per
-        // Linux risponde invece la rete simulata da questo programma, che offre anche i nomi.
+        // userland/nova-test-program, `network.rs`. Per i permessi, i programmi per Linux e la pagina
+        // della rete risponde invece la rete simulata da questo programma, che offre anche i nomi.
         let network = if devices == Devices::Network {
             "user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat".into()
         } else if matches!(devices, Devices::Repository | Devices::Slots(_)) {
@@ -921,13 +926,16 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         } else if devices == Devices::Desktop(Script::Real) {
             // Chi lo usa deve poter provare la rete.
             "user,id=rete0".into()
-        } else if matches!(devices, Devices::Desktop(_)) {
+        } else if matches!(devices, Devices::Desktop(script) if script != Script::Network) {
             // Basta un indirizzo, che assegna QEMU.
             "user,id=rete0,restrict=on".into()
         } else {
             let path = option_value(&network::path(directory))?;
-            let control = option_value(&qmp::path(directory))?;
-            add("-qmp", format!("unix:{control},server=on,wait=off"));
+            // Con la scrivania i comandi ci sono già.
+            if !matches!(devices, Devices::Desktop(_)) {
+                let control = option_value(&qmp::path(directory))?;
+                add("-qmp", format!("unix:{control},server=on,wait=off"));
+            }
             format!("stream,id=rete0,server=off,addr.type=unix,addr.path={path}")
         };
         add("-device", port(8));

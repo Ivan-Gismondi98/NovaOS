@@ -5,7 +5,7 @@ use nova_ui::fold;
 use crate::Page;
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
-const SETTINGS: [(&str, &str, Page); 23] = [
+const SETTINGS: [(&str, &str, Page); 26] = [
     (
         "Modalità chiara o scura",
         "aspetto notte giorno automatica",
@@ -74,6 +74,21 @@ const SETTINGS: [(&str, &str, Page); 23] = [
         Page::Applications,
     ),
     ("Applicazioni installate", "programmi", Page::Applications),
+    (
+        "Indirizzi e stato della rete",
+        "internet cavo router dns ip",
+        Page::Network,
+    ),
+    (
+        "Rete pubblica o privata",
+        "sicurezza firewall fiducia",
+        Page::Network,
+    ),
+    (
+        "Bloccare la rete a un'applicazione",
+        "sicurezza firewall internet",
+        Page::Network,
+    ),
     (
         "Cambia password",
         "account utente sicurezza accesso blocco",
