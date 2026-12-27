@@ -40,6 +40,8 @@ pub(crate) struct Scenario {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Devices {
     None,
+    /// Due CPU, ciascuna con due core da due processori e metà della memoria.
+    Nodes,
     /// Due generatori di numeri casuali, di cui solo il primo si può ripristinare. Raggiungono tutta
     /// la memoria.
     Direct,
@@ -836,6 +838,23 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "Processori: 4, in uso 4",
             "Processori provati: 4",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "topologia",
+        description: "thread distribuiti tra core, cache e nodi",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Nodes,
+        processor: Processor::Modern,
+        processors: 8,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Processori: 8, in uso 8",
+            "Topologia: 8 processori, 4 core, 2 cache, 2 nodi",
+            "Un core per ogni thread",
             KERNEL_FINISHED,
         ],
     },

@@ -689,6 +689,19 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::IntelNetwork(_)
         | Devices::Sound
         | Devices::HdaSound => {}
+        Devices::Nodes => {
+            add("-smp", "sockets=2,cores=2,threads=2".into());
+            for (node, processors) in ["0-3", "4-7"].into_iter().enumerate() {
+                add(
+                    "-object",
+                    format!("memory-backend-ram,id=node{node},size=128M"),
+                );
+                add(
+                    "-numa",
+                    format!("node,nodeid={node},cpus={processors},memdev=node{node}"),
+                );
+            }
+        }
         Devices::FirmwareScreen => add("-device", "VGA".into()),
         Devices::Screens => {
             add("-device", port(0));

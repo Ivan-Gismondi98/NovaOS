@@ -318,6 +318,65 @@ impl<'a> Processors<'a> {
     }
 }
 
+/// Tabella SRAT: a quale nodo, cioè gruppo di processori e memoria vicini, appartiene ogni processore.
+#[derive(Clone, Copy, Debug)]
+pub struct Nodes<'a> {
+    entries: &'a [u8],
+    /// La prima versione della tabella ha numeri di nodo da 8 bit.
+    is_short: bool,
+}
+
+impl<'a> Nodes<'a> {
+    pub fn parse(table: &Table<'a>) -> Result<Self, AcpiError> {
+        const REVISION: usize = 8;
+        const FIRST_ENTRY: usize = HEADER_SIZE + 12;
+        if &table.signature() != b"SRAT" {
+            return Err(AcpiError::Signature);
+        }
+        let entries = table.0.get(FIRST_ENTRY..).ok_or(AcpiError::Length)?;
+        let mut rest = entries;
+        while !rest.is_empty() {
+            (_, rest) = split_entry(rest).ok_or(AcpiError::Length)?;
+        }
+        Ok(Self {
+            entries,
+            is_short: table.0[REVISION] < 2,
+        })
+    }
+
+    /// Nodo di un processore, dato il suo identificativo. `None` se la tabella non lo elenca.
+    #[must_use]
+    pub fn node_of(&self, processor: u32) -> Option<u32> {
+        const ENABLED: u32 = 1;
+        let mut entries = self.entries;
+        while let Some((entry, rest)) = split_entry(entries) {
+            entries = rest;
+            let (id, flags, node) = match (entry[0], entry.len()) {
+                (0, 16) => {
+                    let high = if self.is_short {
+                        [0; 3]
+                    } else {
+                        [entry[9], entry[10], entry[11]]
+                    };
+                    let node = u32::from_le_bytes([entry[2], high[0], high[1], high[2]]);
+                    (u32::from(entry[3]), read_u32(entry, 4).ok()?, node)
+                }
+                // Formato per identificativi oltre 254.
+                (2, 24) => (
+                    read_u32(entry, 8).ok()?,
+                    read_u32(entry, 12).ok()?,
+                    read_u32(entry, 4).ok()?,
+                ),
+                _ => continue,
+            };
+            if id == processor && flags & ENABLED != 0 {
+                return Some(node);
+            }
+        }
+        None
+    }
+}
+
 /// Area di memoria con la configurazione dei dispositivi PCI, dalla tabella MCFG.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PciConfiguration {
@@ -571,6 +630,36 @@ mod tests {
             body.extend(entry);
             let bytes = table(b"APIC", &body);
             assert!(Processors::parse(&Table::parse(&bytes).unwrap()).is_err());
+        }
+    }
+
+    #[test]
+    fn processors_belong_to_nodes() {
+        let mut body = Vec::from([0; 12]);
+        body.extend([0, 16, 1, 3, 1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0]);
+        body.extend([0, 16, 7, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        body.extend([1, 40]);
+        body.extend([0; 38]);
+        body.extend([2, 24, 0, 0, 5, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0]);
+        body.extend([0; 8]);
+        let mut bytes = table(b"SRAT", &body);
+        let node = |bytes: &[u8], processor| {
+            let nodes = Nodes::parse(&Table::parse(bytes).unwrap()).unwrap();
+            nodes.node_of(processor)
+        };
+        assert_eq!(node(&bytes, 3), Some(1), "numero da 8 bit");
+        bytes[8] = 3;
+        fix_sum(&mut bytes);
+        assert_eq!(node(&bytes, 3), Some(0x201));
+        assert_eq!(node(&bytes, 256), Some(5));
+        assert_eq!(node(&bytes, 4), None, "processore disattivato");
+        assert_eq!(node(&bytes, 9), None);
+
+        for entry in [[0, 0], [0, 16]] {
+            let mut body = Vec::from([0; 12]);
+            body.extend(entry);
+            let bytes = table(b"SRAT", &body);
+            assert!(Nodes::parse(&Table::parse(&bytes).unwrap()).is_err());
         }
     }
 
