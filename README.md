@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 28% fatto, 72% da fare.**
 
-Su 226 voci, 8 sono complete, 147 funzionano solo in QEMU e 71 sono da fare.
+Su 227 voci, 8 sono complete, 148 funzionano solo in QEMU e 71 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -47,7 +47,7 @@ Su 226 voci, 8 sono complete, 147 funzionano solo in QEMU e 71 sono da fare.
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 35% | 0 | 5 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 40% | 0 | 4 | 1 | 3 | conclusa |
 | 10 | Rete | `██░░░░░░░░` 26% | 0 | 7 | 6 | 4 | conclusa |
-| 11 | Audio | `████░░░░░░` 41% | 0 | 15 | 3 | 2 | conclusa |
+| 11 | Audio | `████░░░░░░` 42% | 0 | 16 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 47 | 10 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
@@ -168,12 +168,13 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Hanno un suono l'avvio, lo spegnimento, l'accesso, l'uscita, lo schermo bloccato o sbloccato, la rete persa o ripristinata, un aggiornamento completato o fallito, i dischi USB, le copie di sicurezza e gli errori del sistema.
 - Hanno un suono anche il Cestino, le notifiche e un'applicazione interrotta. Quelli di finestre, menu, volume, copie e conferme sono spenti finché l'utente non li accende.
 - Nelle Impostazioni si scelgono volume, silenzio e profilo, e ogni evento si può accendere, spegnere e ascoltare.
+- Senza il suono di spegnimento, o con il computer in silenzio, NOVA OS si spegne e si riavvia circa 5 secondi prima. Provato in QEMU.
 
 ![Pagina Suoni delle Impostazioni: volume, silenzio, profili ed eventi in NOVA Pure, e testo al 150% in NOVA Deep Blue](docs/design/prototipo/nova-os-suoni.jpg)
 
 *Schermate reali in QEMU, affiancate.*
 
-**Limiti:** 12 suoni su 40 aspettano le funzioni a cui appartengono. Un suono si può sostituire con un proprio file solo da programma, non ancora dalle Impostazioni. L'audio non è mai stato ascoltato su un computer fisico: le prove confrontano i campioni prodotti da schede virtuali.
+**Limiti:** 10 suoni su 40 aspettano le funzioni a cui appartengono. Un suono si può sostituire con un proprio file solo da programma, non ancora dalle Impostazioni. L'audio è stato ascoltato su un computer vero solo con NOVA OS in una macchina virtuale; le prove automatiche confrontano i campioni prodotti da schede virtuali.
 
 **Approfondimenti:** [servizio audio](docs/audio/servizio-audio.md) · [suoni di sistema](docs/audio/suoni-di-sistema.md)
 <!-- fine area: audio -->

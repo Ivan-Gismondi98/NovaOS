@@ -819,6 +819,8 @@ const DOCUMENTS_TIME: Duration = Duration::from_secs(1_797_760_800);
 const RECIPE_PERMISSIONS: &str = "permesso = rete: Cerca ricette nuove.\n\
                                   permesso = microfono: Scrive le ricette sotto dettatura.\n";
 
+const NO_POWER_SOUNDS: &str = "nova-suoni 1\nprofilo personalizzato\nvolume 100\nmuto no\nbase standard\n\
+                               spento alimentazione.avvio\nspento alimentazione.spegnimento\n";
 const EVERY_SOUND: &str = "nova-suoni 1\nprofilo completo\nvolume 100\nmuto no\nbase standard\n";
 
 /// Come [`create_applications`], con la scrivania di prova e due applicazioni che sono lo stesso programma.
@@ -909,6 +911,14 @@ pub(crate) fn create_desktop(
             fs::write(folder.join("1000.txt"), EVERY_SOUND)?;
             let favorites = "preferita = rustyfiles\npreferita = appunti\n";
             (&[(1001, DEEP_BLUE)][..], favorites)
+        }
+        Script::Quiet => {
+            let folder = content.join("preferenze-suoni");
+            fs::create_dir_all(&folder)?;
+            fs::write(folder.join("1000.txt"), NO_POWER_SOUNDS)?;
+            // Al primo avvio valgono le scelte dell'ultimo utente.
+            fs::write(folder.join("ultimo.txt"), "1000\n")?;
+            (&[(1001, DEEP_BLUE)][..], "")
         }
         Script::Sounds => (&[(1001, COSMIC), (1002, DEEP_BLUE)][..], ""),
     };

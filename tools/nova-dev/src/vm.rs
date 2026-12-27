@@ -216,6 +216,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Layout) => Some(desktop::check_layout),
         Devices::Desktop(Script::Sounds) => Some(desktop::check_sounds),
         Devices::Desktop(Script::Heard) => Some(desktop::check_heard),
+        Devices::Desktop(Script::Quiet) => Some(desktop::check_quiet),
         Devices::Desktop(Script::VirtualDesktops) => Some(desktop::check_virtual_desktops),
         Devices::Desktop(Script::Login) => Some(desktop::check_login),
         Devices::Desktop(Script::Reader) => Some(desktop::check_reader),
@@ -292,6 +293,7 @@ pub(crate) fn boot(
             volume::check_files(&work_dir.0)?;
         }
         Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,
+        Devices::Desktop(Script::Quiet) => sound::check_silence(&work_dir.0)?,
         Devices::Desktop(Script::Voice) => sound::check_voice(&work_dir.0)?,
         Devices::Desktop(Script::Sounds) => {
             volume::check_sounds(&work_dir.0)?;
@@ -531,7 +533,7 @@ fn qemu_args(
         scenario.devices.has_slots()
             || matches!(
                 scenario.devices,
-                Devices::Preferences | Devices::Desktop(Script::Launcher)
+                Devices::Preferences | Devices::Desktop(Script::Launcher | Script::Quiet)
             )
     }) {
         args.push("-no-reboot".into());
@@ -1071,7 +1073,9 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Permissions
             | Devices::Repository
             | Devices::Slots(Second::Published)
-            | Devices::Desktop(Script::Controls | Script::Network | Script::Heard | Script::Real)
+            | Devices::Desktop(
+                Script::Controls | Script::Network | Script::Heard | Script::Quiet | Script::Real
+            )
             | Devices::Portable { .. }
     ) {
         // `restrict` esclude ogni contatto con la rete del computer: risponde solo QEMU. `cat` rimanda
@@ -1185,7 +1189,9 @@ fn has_sound(devices: Devices) -> bool {
             | Devices::Permissions
             | Devices::SoundFault
             | Devices::LinuxSound(_)
-            | Devices::Desktop(Script::Controls | Script::Sounds | Script::Heard | Script::Voice)
+            | Devices::Desktop(
+                Script::Controls | Script::Sounds | Script::Heard | Script::Quiet | Script::Voice
+            )
     )
 }
 

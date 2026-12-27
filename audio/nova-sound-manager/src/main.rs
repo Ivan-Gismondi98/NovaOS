@@ -296,7 +296,7 @@ impl SoundManager {
             }
             Question::Preview(name) => match self.find(name) {
                 Ok((index, sound)) => {
-                    let outcome = if preferences.is_silent() {
+                    let outcome = if preferences.is_silent() || self.player.is_mute(manager) {
                         Outcome::Disabled
                     } else {
                         self.player.advance(&mut self.voices);
@@ -323,7 +323,9 @@ impl SoundManager {
         // I suoni già finiti lasciano il posto.
         self.player.advance(&mut self.voices);
         let now = nova_rt::now();
-        let outcome = if self.sessions.current().is_audible(&sound) {
+        // Un suono che non si sentirebbe non parte: chi spegne il computer ne attende la fine.
+        let outcome = if self.sessions.current().is_audible(&sound) && !self.player.is_mute(manager)
+        {
             let decision = if is_application {
                 self.voices.request_application(now, index)
             } else {

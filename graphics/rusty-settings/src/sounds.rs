@@ -38,6 +38,8 @@ pub struct Event {
 #[derive(Clone, Copy, Debug)]
 pub struct Group {
     pub title: &'static str,
+    /// Che cosa cambia oltre al suono.
+    pub note: Option<&'static str>,
     pub events: &'static [Event],
 }
 
@@ -60,6 +62,9 @@ const fn future(id: &'static str, name: &'static str) -> Event {
 pub const EVENTS: &[Group] = &[
     Group {
         title: "Alimentazione",
+        note: Some(
+            "Senza il suono di spegnimento il computer si spegne e si riavvia circa 5 secondi prima.",
+        ),
         events: &[
             used("alimentazione.avvio", "Avvio completato"),
             used("alimentazione.spegnimento", "Spegnimento"),
@@ -67,6 +72,7 @@ pub const EVENTS: &[Group] = &[
     },
     Group {
         title: "Sessione",
+        note: None,
         events: &[
             used("sessione.accesso", "Accesso utente completato"),
             used("sessione.uscita", "Disconnessione utente"),
@@ -78,6 +84,7 @@ pub const EVENTS: &[Group] = &[
     },
     Group {
         title: "Notifiche",
+        note: None,
         events: &[
             used("notifiche.ordinaria", "Notifica ordinaria"),
             used("notifiche.avviso", "Avviso importante"),
@@ -89,6 +96,7 @@ pub const EVENTS: &[Group] = &[
     },
     Group {
         title: "Rete",
+        note: None,
         events: &[
             used("rete.persa", "Connessione di rete persa"),
             used("rete.ripristinata", "Connessione di rete ripristinata"),
@@ -96,6 +104,7 @@ pub const EVENTS: &[Group] = &[
     },
     Group {
         title: "Dispositivi",
+        note: None,
         events: &[
             used("dispositivi.usb-collegato", "Dispositivo USB collegato"),
             used("dispositivi.usb-rimosso", "Dispositivo USB rimosso"),
@@ -123,6 +132,7 @@ pub const EVENTS: &[Group] = &[
     },
     Group {
         title: "Batteria",
+        note: None,
         events: &[
             future("batteria.scarica", "Batteria scarica"),
             future("batteria.critica", "Batteria critica"),
@@ -131,6 +141,7 @@ pub const EVENTS: &[Group] = &[
     },
     Group {
         title: "File e backup",
+        note: None,
         events: &[
             used("file.nel-cestino", "Elemento spostato nel cestino"),
             used("file.cestino-svuotato", "Cestino svuotato"),
@@ -140,6 +151,7 @@ pub const EVENTS: &[Group] = &[
     },
     Group {
         title: "Aggiornamenti",
+        note: None,
         events: &[
             future("aggiornamenti.disponibile", "Aggiornamento disponibile"),
             used(
@@ -151,6 +163,7 @@ pub const EVENTS: &[Group] = &[
     },
     Group {
         title: "Interfaccia",
+        note: None,
         events: &[
             used("interfaccia.finestra-aperta", "Apertura finestra"),
             used("interfaccia.finestra-chiusa", "Chiusura finestra"),
@@ -340,5 +353,6 @@ fn show_group(
         nodes.push(caption("Non ancora in uso:"));
     }
     nodes.extend(future.into_iter().filter_map(show));
+    nodes.extend(part.note.map(caption));
     group(nodes)
 }

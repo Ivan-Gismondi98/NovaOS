@@ -887,7 +887,8 @@ impl Services {
         }
     }
 
-    /// Saluto prima dello spegnimento: è l'unico suono di cui si attende la fine.
+    /// Saluto prima dello spegnimento o del riavvio: è l'unico suono di cui si attende la fine. Se l'utente non lo
+    /// sentirebbe non si attende nulla.
     pub(crate) fn say_goodbye(&mut self, base: &Base) -> Result<(), Problem> {
         let end = nova_rt::now() + LONGEST_GOODBYE;
         let mut request = SoundRequest::Play(signals::STOPPING);
@@ -902,6 +903,8 @@ impl Services {
         if has_played {
             // Il servizio audio consegna alla scheda gli ultimi periodi prima che escano.
             nova_rt::sleep(CARD_DELAY)?;
+        } else {
+            log!("Nessun saluto: il suono è spento o non si può sentire");
         }
         Ok(())
     }

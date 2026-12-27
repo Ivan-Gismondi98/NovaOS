@@ -69,6 +69,8 @@ pub(crate) enum Script {
     Sounds,
     /// Suoni di finestre, menu, notifiche e Cestino.
     Heard,
+    /// Senza suoni di avvio e spegnimento, o in silenzio.
+    Quiet,
     /// Desktop virtuali.
     VirtualDesktops,
     /// Vera schermata di accesso, blocco dello schermo e guasti a schermo bloccato.
@@ -104,6 +106,7 @@ impl Script {
             Self::Layout => "disposizione",
             Self::Sounds => "impostazioni-suoni",
             Self::Heard => "suoni-scrivania",
+            Self::Quiet => "suoni-spenti",
             Self::VirtualDesktops => "desktop",
             Self::Login => "accesso",
             Self::Reader => "lettore",
@@ -194,6 +197,10 @@ pub(crate) fn check_gestures(directory: &Path, log: &Path, end: Instant) -> Resu
 
 pub(crate) fn check_layout(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Layout, directory, log, end)
+}
+
+pub(crate) fn check_quiet(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Quiet, directory, log, end)
 }
 
 pub(crate) fn check_heard(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

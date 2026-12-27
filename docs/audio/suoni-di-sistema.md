@@ -40,7 +40,7 @@ Un programma segnala un evento con `play` e il suo identificatore, per esempio `
 | Risposta | Significato |
 |---|---|
 | `Played` | Il suono è iniziato |
-| `Disabled` | Le preferenze lo escludono |
+| `Disabled` | Le preferenze lo escludono, oppure il volume generale è a zero o in silenzio |
 | `Limited` | Troppi suoni, o lo stesso, in poco tempo |
 | `Unavailable` | Manca l'audio, oppure il file non si può leggere |
 
@@ -76,7 +76,16 @@ Li segnala il programma iniziale, `services/nova-system`. Quelli delle copie arr
 | `file.backup-fallito` | Una copia automatica non è riuscita. I tentativi successivi tacciono finché una copia riesce |
 | `notifiche.errore` | Un servizio si interrompe e non riparte più, o viene escluso, oppure il sistema riparte dopo un errore |
 
-Il programma iniziale non attende mai i suoni: un evento che non si riesce a segnalare entro 5 secondi si perde. L'unica eccezione è lo spegnimento, che attende la fine del saluto, al massimo 11 secondi; se il suono è spento non attende.
+Il programma iniziale non attende mai i suoni: un evento che non si riesce a segnalare entro 5 secondi si perde. L'unica eccezione è lo spegnimento, che attende la fine del saluto, al massimo 11 secondi; se il suono è spento, o il computer è in silenzio, non attende.
+
+Tempi misurati in QEMU senza KVM, scenario `suoni-spenti`, una prova con i suoni e una senza:
+
+| Passaggio | Con i suoni | Senza |
+|---|---|---|
+| Dalla chiusura della scrivania al riavvio | 5,5 s | 0,3 s |
+| Dal kernel alla scrivania, due avvii | 7,5 e 8,4 s | 5,0 e 5,7 s |
+
+Lo spegnimento e il riavvio guadagnano la durata del saluto su qualunque computer. All'avvio nessuno attende il suono: la differenza è il lavoro per leggerlo e riprodurlo mentre il sistema parte, e su un computer vero va ancora misurata. L'installazione di un aggiornamento non attende suoni; il riavvio che la conclude segue la tabella.
 
 ### Eventi della scrivania e dei file
 
@@ -154,14 +163,15 @@ In QEMU, nel sistema completo:
 - scenario `suoni-guasto`: il servizio audio si interrompe durante un suono; quel suono si perde, quelli dopo il riavvio escono per intero;
 - scenario `impostazioni-suoni`: tre utenti scelgono i suoni dalla pagina delle Impostazioni; ciò che ascoltano esce per intero al volume scelto, e in silenzio non esce nulla, nemmeno allo spegnimento;
 - scenario `suoni-scrivania`: finestre, menu, volume, copie, conferme, Cestino, notifiche e un'applicazione interrotta producono undici suoni, interi e nell'ordine giusto;
+- scenario `suoni-spenti`: con i suoni di avvio e spegnimento spenti il computer si riavvia senza attese; con il computer in silenzio si spegne senza attese; dalla scheda audio non esce nulla;
 - scenario `accesso`, senza scheda audio: bloccare e sbloccare lo schermo chiedono il proprio suono.
 
-Non ancora provato: l'ascolto su un computer vero.
+I suoni sono stati ascoltati su un computer vero, con NOVA OS in una macchina virtuale. Non ancora provato: NOVA OS avviato direttamente sul computer.
 
 ## Limiti attuali
 
 - Se il servizio `suoni` riparte durante una sessione, questa perde il proprio canale: fino al prossimo accesso la pagina Suoni non è disponibile. Valgono quelle salvate dall'ultimo utente.
-- Un suono si può sostituire solo da programma: nelle Impostazioni la scelta arriva con la finestra per scegliere un file, tappa 13.6.
+- Un suono si può sostituire solo da programma: nelle Impostazioni manca ancora la finestra per scegliere un file.
 - Eliminare un utente non elimina le sue preferenze. Il numero di un utente non viene riutilizzato, quindi nessun altro le riceve.
 
 ## Tappe
@@ -173,5 +183,5 @@ Non ancora provato: l'ascolto su un computer vero.
 | S3 | Servizio e interfaccia per i programmi | Realizzata |
 | S4 | Preferenze salvate, anteprima, suoni sostitutivi, applicazioni | Realizzata |
 | S5 | I 7 eventi già presenti nel sistema, poi aggiornamenti, dischi USB e copie di sicurezza | Realizzata |
-| S6 | Pagina nelle Impostazioni | Realizzata; la scelta di un proprio file arriva con la tappa 13.6 |
+| S6 | Pagina nelle Impostazioni | Realizzata; manca la scelta di un proprio file |
 | Dopo S6 | Finestre, menu, volume, avvisi, copie, conferme e Cestino | Realizzata |
