@@ -485,7 +485,7 @@ fn the_keyboard_layout_outlives_a_new_preset() {
     let again = changed.changed("profilo = macos").unwrap();
     assert_eq!(again.keyboard(), KeyboardLayout::American);
     assert!(!again.is_customized());
-    let unknown = initial.changed("tastiera = francese");
+    let unknown = initial.changed("tastiera = svedese");
     assert_eq!(unknown, Err(Error::Value));
 }
 

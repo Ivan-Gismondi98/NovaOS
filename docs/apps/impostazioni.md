@@ -16,7 +16,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | Scrivania | Posizione e dimensione del dock, blocco automatico dello schermo |
 | Schermi ed energia | Risoluzione, frequenza e ingrandimento di ogni schermo collegato; [dimensione di tutto](../decisions/0170-ingrandimento.md); [spegnimento automatico](../decisions/0171-spegnimento-dello-schermo.md) |
 | [Interazione e gesti](../design/NOVA_INTERACTION_SETTINGS.md) | Profilo, scorrimento naturale, velocità del puntatore, tempo del doppio clic con una riga di prova, clic sul titolo delle finestre, pressione prolungata su dock e barra, durata delle pressioni, movimento tollerato, operazione di ogni gesto con tre o quattro dita, profili salvati |
-| [Tastiera](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) | Disposizione italiana o americana dei tasti e scorciatoie delle operazioni del sistema |
+| [Tastiera](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) | Disposizione dei tasti, tra sei, e scorciatoie delle operazioni del sistema |
 | Suoni | Volume e silenzio di tutto il computer e dei suoni di sistema, profilo, ogni evento con un interruttore e l'ascolto |
 | Applicazioni e permessi | Per ogni applicazione installata, i permessi che chiede, il motivo e un interruttore |
 | [Rete](#rete) | Stato e indirizzi, rete pubblica o privata, applicazioni bloccate |
@@ -153,5 +153,5 @@ I due cambi di ora del 2026 in Italia sono provati su Linux.
 - Gli indirizzi si vedono ma non si scelgono: li assegna il router. Mancano Wi-Fi e VPN.
 - La data non si può leggere dalla rete. Se Windows, sullo stesso computer, sposta l'orologio per l'ora legale, va regolata di nuovo.
 - Non tutti i fusi orari sono nell'elenco: per gli altri si sceglie un luogo con la stessa ora.
-- Le disposizioni della tastiera sono due, italiana e americana.
+- Le disposizioni della tastiera sono sei: mancano, tra le altre, quelle svizzera, portoghese e per gli alfabeti non latini.
 - I permessi di un'applicazione aperta cambiano solo al suo prossimo avvio.

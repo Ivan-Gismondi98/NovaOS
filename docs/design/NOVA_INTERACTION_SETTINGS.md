@@ -52,9 +52,11 @@ Nel file ogni scorciatoia cambiata è una riga `tasti`, per esempio `tasti = lau
 
 ## Disposizione dei tasti
 
-La stessa pagina sceglie tra tastiera italiana e americana ([decisione 0200](../decisions/0200-disposizione-della-tastiera.md)). Vale dal tasto successivo, in ogni finestra e su tutte le tastiere collegate. Nel file è la riga `tastiera = americana`.
+La stessa pagina sceglie tra tastiera italiana, americana, britannica, francese, spagnola e tedesca (decisioni [0200](../decisions/0200-disposizione-della-tastiera.md) e [0204](../decisions/0204-altre-tastiere-e-tasti-morti.md)). Vale dal tasto successivo, in ogni finestra e su tutte le tastiere collegate. Nel file è la riga `tastiera = americana`.
 
 La schermata di accesso mostra la disposizione in uso, perché una password non si vede mentre si scrive, e un pulsante la cambia. A schermo bloccato quel cambio vale solo per la password: dopo, l'utente ritrova la propria.
+
+I tasti morti della tastiera francese, spagnola e tedesca mettono l'accento sulla lettera seguente. Con lo spazio si scrive il solo accento; un tasto che non scrive nulla, come una freccia, lo annulla.
 
 ## Dalla scelta al gesto
 

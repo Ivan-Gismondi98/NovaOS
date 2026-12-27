@@ -96,9 +96,13 @@ fn line(operation: Operation, shortcut: Option<Interaction>) -> String {
     format!("tasti = {} {shortcut}\n", operation.name())
 }
 
-const LAYOUTS: [(KeyboardLayout, &str); 2] = [
+const LAYOUTS: [(KeyboardLayout, &str); 6] = [
     (KeyboardLayout::Italian, "italiana"),
     (KeyboardLayout::American, "americana"),
+    (KeyboardLayout::British, "britannica"),
+    (KeyboardLayout::French, "francese"),
+    (KeyboardLayout::Spanish, "spagnola"),
+    (KeyboardLayout::German, "tedesca"),
 ];
 
 /// Quali caratteri producono i tasti.

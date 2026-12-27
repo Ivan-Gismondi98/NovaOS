@@ -35,9 +35,13 @@ const PERSONAL: [&str; 5] = [TIME, MOVEMENT, SIMPLE, KEYBOARD, POINTER];
 /// Al posto della combinazione, per un'operazione senza scorciatoia.
 const NO_SHORTCUT: &str = "nessuna";
 
-const KEYBOARDS: [(&str, KeyboardLayout); 2] = [
+const KEYBOARDS: [(&str, KeyboardLayout); 6] = [
     ("italiana", KeyboardLayout::Italian),
     ("americana", KeyboardLayout::American),
+    ("britannica", KeyboardLayout::British),
+    ("francese", KeyboardLayout::French),
+    ("spagnola", KeyboardLayout::Spanish),
+    ("tedesca", KeyboardLayout::German),
 ];
 
 const PRESETS: [(&str, Preset); 4] = [

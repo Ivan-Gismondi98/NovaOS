@@ -917,6 +917,13 @@ fn anna_shortcuts(session: &mut Session) -> Outcome {
     session.look("impostazioni")?;
     session.click_in(Role::NavigationItem, KEYBOARD)?;
     session.look("tastiera")?;
+    session.touch_in(Role::Radio, "Spagnola")?;
+    session.look("tastiera-spagnola")?;
+    session.touch_in(Role::TextField, "Cerca")?;
+    session.accented()?;
+    session.look("accento")?;
+    session.key(BACKSPACE)?;
+    session.look("di-nuovo-la-tastiera")?;
     session.touch_in(Role::Button, "Impostazioni: Sistema+I")?;
     session.look("scelta")?;
     session.touch_in(Role::Button, "Togli la scorciatoia")?;

@@ -1332,8 +1332,16 @@ impl Session {
         self.line("tasti minus");
         self.desk.windows.text(match self.desk.windows.keyboard() {
             KeyboardLayout::Italian => '\'',
-            KeyboardLayout::American => '-',
+            _ => '-',
         });
+        self.settle()
+    }
+
+    /// Una e con l'accento acuto, dal tasto morto della tastiera spagnola.
+    pub(crate) fn accented(&mut self) -> Outcome {
+        self.line("tasti apostrophe");
+        self.line("tasti e");
+        self.desk.windows.text('é');
         self.settle()
     }
 

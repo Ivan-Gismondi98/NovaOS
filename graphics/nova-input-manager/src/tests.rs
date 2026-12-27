@@ -272,6 +272,86 @@ fn locks_change_letters_and_the_keypad() {
 }
 
 #[test]
+fn other_layouts_write_what_is_printed_on_the_keys() {
+    let (shift, alt_gr) = (code::SHIFT[0], code::ALT_GR);
+    let write = |layout, keys: &[&[u16]]| {
+        let mut desk = Desk::new(layout);
+        for keys in keys {
+            desk.keys(keys);
+        }
+        desk.text()
+    };
+    // Dalla fila in alto: Q, W, poi A, Z, M, e le cifre con Maiusc.
+    let french: [&[u16]; 9] = [
+        &[0x14],
+        &[0x1a],
+        &[A],
+        &[0x1d],
+        &[0x33],
+        &[0x10],
+        &[0x1f],
+        &[shift, 0x1f],
+        &[alt_gr, 0x27],
+    ];
+    assert_eq!(write(KeyboardLayout::French, &french), "azqwm,é2@");
+    let german: [&[u16]; 6] = [
+        &[0x1c],
+        &[0x1d],
+        &[0x2d],
+        &[shift, 0x33],
+        &[alt_gr, 0x14],
+        &[alt_gr, 0x10],
+    ];
+    assert_eq!(write(KeyboardLayout::German, &german), "zyßÖ@µ");
+    let spanish: [&[u16]; 4] = [&[0x33], &[0x2e], &[shift, 0x2e], &[alt_gr, 0x1f]];
+    assert_eq!(write(KeyboardLayout::Spanish, &spanish), "ñ¡¿@");
+    let british: [&[u16]; 5] = [
+        &[shift, 0x20],
+        &[0x32],
+        &[shift, 0x1f],
+        &[0x64],
+        &[alt_gr, shift, 0x08],
+    ];
+    assert_eq!(write(KeyboardLayout::British, &british), "£#\"\\É");
+    // Con Bloc Maiusc i segni su AltGr restano quelli.
+    let capital: [&[u16]; 3] = [&[code::CAPS_LOCK], &[alt_gr, 0x10], &[0x2d]];
+    assert_eq!(write(KeyboardLayout::German, &capital), "µß");
+}
+
+#[test]
+fn a_dead_key_puts_an_accent_on_the_next_letter() {
+    const ACUTE: u16 = 0x34;
+    let mut desk = Desk::new(KeyboardLayout::Spanish);
+    let shift = code::SHIFT[0];
+    let e = 0x08;
+    desk.keys(&[ACUTE]);
+    assert_eq!(desk.text(), "");
+    desk.keys(&[e]);
+    desk.keys(&[e]);
+    // Maiusc tra i due tasti non annulla l'accento.
+    desk.keys(&[shift, ACUTE]);
+    desk.keys(&[shift, 0x18]);
+    assert_eq!(desk.text(), "éeÜ");
+    desk.keys(&[ACUTE]);
+    desk.keys(&[0x2c]);
+    desk.keys(&[ACUTE]);
+    desk.keys(&[0x15]);
+    desk.keys(&[ACUTE]);
+    desk.keys(&[ACUTE]);
+    assert_eq!(desk.text(), "´´r´´");
+    // Un tasto che non scrive lo annulla, e così un'altra finestra.
+    desk.keys(&[ACUTE]);
+    desk.keys(&[code::LEFT]);
+    desk.keys(&[e]);
+    assert_eq!(desk.text(), "e");
+    desk.keys(&[ACUTE]);
+    desk.open(WindowId(WINDOW.0 + 1));
+    desk.keys(&[e]);
+    let events = desk.events(WindowId(WINDOW.0 + 1));
+    assert!(events.contains(&WindowEvent::Text('e')));
+}
+
+#[test]
 fn a_new_layout_is_used_from_the_next_key() {
     let mut desk = Desk::new(KeyboardLayout::Italian);
     desk.keys(&[0x33]);

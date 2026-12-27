@@ -1206,7 +1206,7 @@ pub(crate) fn check_shortcuts(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
     for (user, keyboard, shortcut) in [
         (1000, "tastiera = americana\n", "launcher ctrl+alt+tasto:b"),
-        (1001, "", "impostazioni nessuna"),
+        (1001, "tastiera = spagnola\n", "impostazioni nessuna"),
     ] {
         let expected = format!(
             "versione = 1\n\
