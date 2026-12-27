@@ -15,6 +15,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let system = System::new(
         service(nova_preferences_client::SERVICE),
         service(nova_app_client::SERVICE),
+        service(nova_system_sounds_client::SERVICE),
     );
     let mut settings = Settings::new(Box::new(system));
     let door = Door(display);

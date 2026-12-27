@@ -115,6 +115,9 @@ pub(crate) fn boot(
             if script == Script::Files {
                 external::create(&work_dir.0)?;
             }
+            if has_sound(scenario.devices) {
+                sound::create(&work_dir.0)?;
+            }
         }
         Devices::Preferences => {
             volume::create_preferences(&work_dir.0, &std_library::programs()?)?;
@@ -180,6 +183,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Controls) => Some(desktop::check_controls),
         Devices::Desktop(Script::Gestures) => Some(desktop::check_gestures),
         Devices::Desktop(Script::Layout) => Some(desktop::check_layout),
+        Devices::Desktop(Script::Sounds) => Some(desktop::check_sounds),
         Devices::Preferences => Some(preferences::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
         Devices::Sharing { screens: 1 } => Some(sharing::check),
@@ -228,6 +232,10 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Files) => {
             external::check(&work_dir.0)?;
             volume::check_files(&work_dir.0)?;
+        }
+        Devices::Desktop(Script::Sounds) => {
+            volume::check_sounds(&work_dir.0)?;
+            sound::check_settings(&work_dir.0)?;
         }
         Devices::Packages => volume::check_packages(&work_dir.0)?,
         Devices::Applications => volume::check_applications(&work_dir.0)?,
@@ -938,6 +946,7 @@ fn has_sound(devices: Devices) -> bool {
             | Devices::Permissions
             | Devices::SoundFault
             | Devices::Desktop(Script::Controls)
+            | Devices::Desktop(Script::Sounds)
     )
 }
 

@@ -593,6 +593,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-audio-protocol"
+version = "0.0.0"
+
+[[package]]
 name = "nova-audit-log"
 version = "0.0.0"
 dependencies = [
@@ -649,6 +653,7 @@ dependencies = [
  "nova-renderer",
  "nova-rt",
  "nova-supervision",
+ "nova-system-sounds",
  "nova-theme",
  "nova-ui",
  "nova-window-manager",
@@ -846,10 +851,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-sound"
+version = "0.0.0"
+
+[[package]]
 name = "nova-supervision"
 version = "0.0.0"
 dependencies = [
  "nova-abi",
+]
+
+[[package]]
+name = "nova-system-sounds"
+version = "0.0.0"
+dependencies = [
+ "nova-audio-protocol",
+ "nova-sound",
+]
+
+[[package]]
+name = "nova-system-sounds-client"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "nova-system-sounds",
 ]
 
 [[package]]
@@ -1173,6 +1198,8 @@ dependencies = [
  "nova-preferences",
  "nova-preferences-client",
  "nova-rt",
+ "nova-system-sounds",
+ "nova-system-sounds-client",
  "nova-ui",
 ]
 

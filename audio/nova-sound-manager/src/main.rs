@@ -82,6 +82,8 @@ enum Client {
     Service,
     /// Sessione con questo numero.
     Session(u32),
+    /// Impostazioni della sessione con questo numero.
+    Settings(u32),
     Application,
 }
 
@@ -143,12 +145,21 @@ impl Service for SoundManager {
                 Ok(found) => Ok(self.play(manager, found, true)),
                 Err(refusal) => Err(refusal),
             },
+            (
+                Client::Settings(_),
+                Some(
+                    Question::Play(_)
+                    | Question::ShareApplication
+                    | Question::ShareService
+                    | Question::ShareSettings,
+                ),
+            ) => Err(Refusal::Denied),
             (_, Some(Question::Play(id))) => match self.find(id) {
                 Ok(found) => Ok(self.play(manager, found, false)),
                 Err(refusal) => Err(refusal),
             },
             (Client::System, Some(question)) => self.answer_system(question)?,
-            (Client::Session(id), Some(question)) => {
+            (Client::Session(id) | Client::Settings(id), Some(question)) => {
                 self.answer_session(manager, *id, question, memory)?
             }
             (Client::Service | Client::Application, Some(_)) => Err(Refusal::Denied),
@@ -215,6 +226,7 @@ impl SoundManager {
         Ok(match question {
             Question::ShareApplication => Ok((Answer::Shared, Some(Client::Application))),
             Question::ShareService => Ok((Answer::Shared, Some(Client::Service))),
+            Question::ShareSettings => Ok((Answer::Shared, Some(Client::Settings(id)))),
             Question::Status => {
                 let status = Answer::Status {
                     profile: preferences.profile(),

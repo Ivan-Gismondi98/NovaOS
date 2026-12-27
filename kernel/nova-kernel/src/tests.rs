@@ -127,8 +127,8 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "aggiornamento-rete" | "linux-pacchetti" | "linux-comandi" | "linux-strumenti" => {
             check_sessions(info)
         }
-        "spegnimento" | "launcher" | "impostazioni" | "rustyfiles" | "notifiche" | "controlli"
-        | "gesti" | "disposizione" => {
+        "spegnimento" | "launcher" | "impostazioni" | "impostazioni-suoni" | "rustyfiles"
+        | "notifiche" | "controlli" | "gesti" | "disposizione" => {
             check_sessions(info);
             power::off()
         }

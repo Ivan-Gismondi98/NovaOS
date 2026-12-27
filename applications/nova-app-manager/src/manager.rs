@@ -512,6 +512,15 @@ impl Manager {
         if let Some(relay) = relays.find(|relay| relay.name() == SETTINGS_SERVICE) {
             given.extend(relay.open(id).map_err(no_memory)?);
         }
+        // Senza suoni le altre pagine funzionano lo stesso.
+        if let Some(Ok(sounds)) = self
+            .channels
+            .sounds
+            .as_ref()
+            .map(|sounds| sounds.share_settings(TIMEOUT))
+        {
+            given.push((nova_system_sounds_client::SERVICE, sounds.0));
+        }
         for (name, channel) in given {
             command.service(name, channel.0.raw());
             // Ora appartiene al comando.

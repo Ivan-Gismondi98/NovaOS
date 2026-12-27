@@ -159,6 +159,7 @@ Peso 2, conclusa.
 - QEMU, `versione-errata`: suono di un aggiornamento fallito
 - QEMU, `interazione-usb`: suoni dei dischi USB collegati, tolti e non riconosciuti
 - QEMU, `copie`: suoni delle copie di sicurezza, riuscite e fallite
+- QEMU, `impostazioni-suoni`: pagina delle Impostazioni per scegliere e ascoltare i suoni di sistema
 - da fare: suoni degli altri 26 eventi
 
 ## Fase 12: Schermo, finestre e input
@@ -188,7 +189,7 @@ Peso 8, in corso.
 - da fare: desktop virtuali e animazioni
 - da fare: schermata di accesso e blocco dello schermo
 - QEMU, `impostazioni`: RustySettings, con aspetto, dock e permessi delle applicazioni
-- da fare: RustySettings, con audio, schermi, energia e account
+- da fare: RustySettings, con volume e dispositivi audio, schermi, energia e account
 - QEMU, `rustyfiles`: RustyFiles, con schede, ricerca, copie verificate, annullamento e Cestino
 - da fare: RustyFiles, con anteprime delle immagini, archivi compressi e scrittura sui dischi esterni
 - da fare: RustyTerminal

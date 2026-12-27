@@ -90,6 +90,11 @@ impl SystemSounds {
         self.share(&Request::ShareService, timeout)
     }
 
+    /// Chiede un canale da consegnare alle impostazioni, che potranno cambiare le preferenze di questa sessione.
+    pub fn share_settings(&self, timeout: Option<Duration>) -> Result<Self, Error> {
+        self.share(&Request::ShareSettings, timeout)
+    }
+
     fn share(&self, request: &Request<'_>, timeout: Option<Duration>) -> Result<Self, Error> {
         match self.ask(request, &mut [0; MAX_LENGTH], timeout)? {
             (Reply::Shared, Some(channel)) => Ok(channel),

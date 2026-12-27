@@ -165,7 +165,40 @@ pub(crate) fn check_second(sounds: &SystemSounds) {
     check_status(sounds, Profile::Preset(Preset::Standard), Volume::FULL);
     assert_eq!(list(sounds), (17, Vec::new()));
     perform(Request::SetProfile(Profile::Preset(Preset::Complete)));
+    check_settings(sounds);
     println!("Preferenze dei suoni ritrovate");
+}
+
+/// Chi riceve il canale delle impostazioni cambia le stesse preferenze, ma non segnala eventi e non dà canali ad altri.
+fn check_settings(sounds: &SystemSounds) {
+    let settings = sounds.share_settings(TIMEOUT).unwrap();
+    for request in [
+        Request::Play("rete.persa"),
+        Request::ShareApplication,
+        Request::ShareService,
+        Request::ShareSettings,
+        Request::OpenSession(Some(1000)),
+        Request::CloseSession(1),
+    ] {
+        assert_eq!(
+            settings.perform(&request, TIMEOUT),
+            refused(Refusal::Denied)
+        );
+    }
+    let silent = Volume::new(100, true).unwrap();
+    settings
+        .perform(&Request::SetVolume(silent), TIMEOUT)
+        .unwrap();
+    check_status(sounds, Profile::Preset(Preset::Complete), silent);
+    settings
+        .perform(&Request::SetVolume(Volume::FULL), TIMEOUT)
+        .unwrap();
+    // Un servizio non può ottenere più di ciò che ha.
+    let service = sounds.share_service(TIMEOUT).unwrap();
+    assert_eq!(
+        service.perform(&Request::ShareSettings, TIMEOUT),
+        refused(Refusal::Denied)
+    );
 }
 
 pub(crate) fn check_third(sounds: &SystemSounds) {
@@ -194,6 +227,7 @@ pub(crate) fn check_application(has_notifications: bool) {
     }
     for request in [
         Request::ShareApplication,
+        Request::ShareSettings,
         Request::Reset,
         Request::Preview("notifiche.ordinaria"),
         Request::SetVolume(Volume::FULL),

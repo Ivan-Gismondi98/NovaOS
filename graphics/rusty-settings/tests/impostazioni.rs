@@ -15,11 +15,17 @@ use nova_display_protocol::{
 use nova_interaction::Operation;
 use nova_permissions::Resource;
 use nova_preferences::{Appearance, Gestures, Preferences, Transparency};
+use nova_system_sounds::protocol::{Outcome, Request};
+use nova_system_sounds::{Catalog, Preferences as SoundPreferences, Preset, Profile};
 use nova_ui::Application as _;
 use nova_ui::View;
-use nova_ui::core::{Role, SemanticNode};
+use nova_ui::core::{Role, SemanticNode, Toggled};
 use nova_ui::theme::MinuteOfDay;
-use rusty_settings::{Entry, Grant, Page, Permission, Services, Settings};
+use rusty_settings::{
+    EVENTS, Entry, Event, Grant, Page, Permission, Services, Settings, Sounds, heard,
+};
+
+const CATALOG: &str = include_str!("../../../assets/audio/catalogo.txt");
 
 /// Ciò che i servizi finti ricordano.
 #[derive(Default)]
@@ -28,6 +34,11 @@ struct World {
     gestures: Gestures,
     applications: Vec<Entry>,
     changes: usize,
+    sounds: SoundPreferences,
+    /// Eventi ascoltati.
+    heard: Vec<String>,
+    /// Ciò che succede quando si ascolta un suono.
+    outcome: Option<Outcome>,
     /// Motivo con cui rifiutano ogni richiesta.
     fault: Option<&'static str>,
 }
@@ -89,6 +100,45 @@ impl Services for Fake {
             Grant::Denied
         };
         Ok(())
+    }
+
+    fn sounds(&mut self) -> Result<Sounds, String> {
+        let world = self.0.borrow();
+        if let Some(fault) = world.fault {
+            return Err(fault.into());
+        }
+        let catalog = Catalog::parse(CATALOG).unwrap();
+        let events = catalog.sounds().iter();
+        Ok(Sounds {
+            profile: world.sounds.profile(),
+            volume: world.sounds.volume,
+            events: events
+                .map(|sound| (sound.id.into(), world.sounds.is_enabled(sound)))
+                .collect(),
+        })
+    }
+
+    fn change_sounds(&mut self, request: &Request<'_>) -> Result<(), String> {
+        let mut world = self.0.borrow_mut();
+        world.changes += 1;
+        let catalog = Catalog::parse(CATALOG).unwrap();
+        match *request {
+            Request::SetProfile(profile) => world.sounds.select(profile),
+            Request::SetVolume(volume) => world.sounds.volume = volume,
+            Request::SetEnabled { id, is_enabled } => {
+                let sound = catalog.find(id).unwrap();
+                world.sounds.set_enabled(sound, is_enabled).unwrap();
+            }
+            Request::Reset => world.sounds = SoundPreferences::default(),
+            _ => panic!("richiesta inattesa: {request:?}"),
+        }
+        Ok(())
+    }
+
+    fn listen(&mut self, id: &str) -> Result<(), String> {
+        let mut world = self.0.borrow_mut();
+        world.heard.push(id.into());
+        heard(world.outcome.unwrap_or(Outcome::Played))
     }
 
     fn facts(&mut self) -> Vec<(String, String)> {
@@ -178,7 +228,7 @@ impl Window {
         self.click_at(center.x, center.y);
     }
 
-    /// Preme un punto di un cursore, da 0 a 1.
+    /// Preme un punto di un cursore, da 0 a 1. Comprende il valore scritto accanto.
     fn slide(&mut self, name: &str, value: f32) {
         let bounds = self.node(Role::Slider, name).bounds;
         self.click_at(bounds.x + bounds.width * value, bounds.center().y);
@@ -354,6 +404,118 @@ fn permissions_change_one_at_a_time() {
     assert_eq!(window.settings.problem(), Some("Non salvata."));
 }
 
+fn events() -> impl Iterator<Item = (&'static str, &'static Event)> {
+    let groups = EVENTS.iter();
+    groups.flat_map(|group| group.events.iter().map(|event| (group.title, event)))
+}
+
+/// Gli eventi sono quelli del catalogo, con i nomi e i gruppi dell'elenco fornito con i suoni.
+#[test]
+fn every_sound_has_its_name_and_group() {
+    let catalog = Catalog::parse(CATALOG).unwrap();
+    let list = include_str!("../../../docs/audio/suoni/NOVA_SOUND_CATALOG.csv");
+    for sound in catalog.sounds() {
+        let mut found = events().filter(|(_, event)| event.id == sound.id);
+        let (group, event) = found.next().unwrap();
+        assert!(found.next().is_none(), "{} ripetuto", sound.id);
+        let line = list
+            .lines()
+            .find(|line| line.contains(&format!("audio/{},", sound.file)))
+            .unwrap();
+        assert!(line.contains(group), "{line}: {group}");
+        assert!(line.contains(event.name), "{line}: {}", event.name);
+    }
+    assert_eq!(events().count(), catalog.sounds().len());
+}
+
+fn open_sounds(world: World) -> Window {
+    let mut window = Window::new(world);
+    // Alta abbastanza da mostrare i 40 eventi.
+    window.resize(860, 3000);
+    window.click(Role::NavigationItem, "Suoni");
+    window
+}
+
+#[test]
+fn sounds_are_chosen_together_and_one_by_one() {
+    let mut window = open_sounds(World::default());
+    let radio = |window: &mut Window, name| window.node(Role::Radio, name).selected;
+    let switch = |window: &mut Window, name| window.node(Role::Switch, name).toggled;
+    assert_eq!(radio(&mut window, "Standard"), Some(true));
+    assert_eq!(switch(&mut window, "Apertura finestra"), Some(Toggled::Off));
+    window.click(Role::Radio, "Completo");
+    assert_eq!(switch(&mut window, "Apertura finestra"), Some(Toggled::On));
+    // Cambiare un evento passa al profilo personalizzato.
+    window.click(Role::Switch, "Connessione di rete persa");
+    assert_eq!(
+        switch(&mut window, "Connessione di rete persa"),
+        Some(Toggled::Off)
+    );
+    assert_eq!(radio(&mut window, "Personalizzato"), Some(true));
+    window.slide("Suoni di sistema", 0.42);
+    window.click(Role::Switch, "Silenzio");
+    let mut expected = SoundPreferences::default();
+    expected.select(Profile::Preset(Preset::Complete));
+    let catalog = Catalog::parse(CATALOG).unwrap();
+    let sound = catalog.find("rete.persa").unwrap();
+    expected.set_enabled(sound, false).unwrap();
+    expected.volume = nova_system_sounds::Volume::new(50, true).unwrap();
+    assert_eq!(window.world.borrow().sounds, expected);
+    // Il servizio non riceve ciò che vale già.
+    let changes = window.world.borrow().changes;
+    window.slide("Suoni di sistema", 0.42);
+    assert_eq!(window.world.borrow().changes, changes);
+}
+
+#[test]
+fn sounds_are_reset_only_after_a_confirmation() {
+    let mut window = open_sounds(World::default());
+    window.click(Role::Radio, "Minimal");
+    let chosen = window.world.borrow().sounds.clone();
+    window.click(Role::Button, "Ripristina i valori iniziali");
+    window.click(Role::Button, "Annulla");
+    assert_eq!(window.world.borrow().sounds, chosen);
+    window.click(Role::Button, "Ripristina i valori iniziali");
+    // Un'altra pagina annulla la richiesta.
+    window.click(Role::NavigationItem, "Scrivania");
+    window.click(Role::NavigationItem, "Suoni");
+    assert!(!window.has("Vuoi perdere"));
+    window.click(Role::Button, "Ripristina i valori iniziali");
+    window.click(Role::Button, "Ripristina");
+    assert_eq!(window.world.borrow().sounds, SoundPreferences::default());
+}
+
+#[test]
+fn a_sound_that_cannot_be_heard_is_explained() {
+    let mut window = open_sounds(World::default());
+    window.click(Role::Button, "Ascolta: Spegnimento");
+    assert_eq!(window.world.borrow().heard, ["alimentazione.spegnimento"]);
+    assert_eq!(window.settings.problem(), None);
+    for (outcome, reason) in [
+        (Outcome::Unavailable, "manca un'uscita audio"),
+        (Outcome::Disabled, "in silenzio"),
+        (Outcome::Limited, "troppi suoni"),
+    ] {
+        window.world.borrow_mut().outcome = Some(outcome);
+        window.click(Role::Button, "Ascolta: Spegnimento");
+        assert!(window.has(reason), "{outcome:?}");
+    }
+}
+
+#[test]
+fn without_the_sound_service_the_page_says_so() {
+    let mut window = open_sounds(World {
+        fault: Some("Non risponde."),
+        ..World::default()
+    });
+    assert!(window.has("I suoni di sistema non sono disponibili."));
+    assert!(window.nodes().iter().all(|node| node.role != Role::Switch));
+    window.world.borrow_mut().fault = None;
+    window.click(Role::Button, "Riprova");
+    assert_eq!(window.settings.problem(), None);
+    assert_eq!(window.node(Role::Radio, "Standard").selected, Some(true));
+}
+
 #[test]
 fn search_leads_to_the_right_page() {
     let mut window = Window::new(World::default());
@@ -380,14 +542,17 @@ fn large_text_fits_in_the_smallest_window() {
     let (width, height) = rusty_settings::MINIMUM;
     window.style("testo = 200%");
     window.resize(width, height);
-    for node in window.nodes() {
-        let right = node.bounds.x + node.bounds.width;
-        assert!(
-            right <= width as f32 + 0.5,
-            "{} esce: {:?}",
-            node.name,
-            node.bounds
-        );
+    for page in ["Aspetto", "Suoni"] {
+        window.click(Role::NavigationItem, page);
+        for node in window.nodes() {
+            let right = node.bounds.x + node.bounds.width;
+            assert!(
+                right <= width as f32 + 0.5,
+                "{} esce: {:?}",
+                node.name,
+                node.bounds
+            );
+        }
     }
 }
 

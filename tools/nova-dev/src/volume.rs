@@ -804,6 +804,7 @@ pub(crate) fn create_desktop(
             &[(1001, DEEP_BLUE)][..],
             "preferita = appunti\npreferita = ricette\n",
         ),
+        Script::Sounds => (&[(1001, COSMIC), (1002, DEEP_BLUE)][..], ""),
     };
     let write = |name: String, text: &str| {
         let path = content.join("preferenze").join(name);
@@ -951,7 +952,34 @@ pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Le immagini attese dagli scenari `scrivania`, `launcher`, `impostazioni` e `rustyfiles`.
+/// Come [`check_settings`], per i suoni.
+pub(crate) fn check_sounds(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    for (user, choices) in [
+        (
+            1000,
+            "profilo personalizzato\nvolume 50\nmuto no\nbase completo\nspento rete.ripristinata\n",
+        ),
+        (
+            1001,
+            "profilo silenzioso\nvolume 100\nmuto no\nbase standard\n",
+        ),
+        (
+            1002,
+            "profilo standard\nvolume 100\nmuto sì\nbase standard\n",
+        ),
+    ] {
+        let path = format!("/preferenze-suoni/{user}.txt");
+        expect_file(
+            &volume,
+            &path,
+            format!("nova-suoni 1\n{choices}").as_bytes(),
+        )?;
+    }
+    Ok(())
+}
+
+/// Le immagini attese dagli scenari di [`Script`].
 pub(crate) fn reference_desktop(arguments: &[&str]) -> Result<(), Error> {
     let options = ["--package", "nova-desktop-test", "--example", "scrivania"];
     graphics_command(arguments, &options)

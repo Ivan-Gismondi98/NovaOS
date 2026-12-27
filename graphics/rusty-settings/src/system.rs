@@ -12,9 +12,13 @@ use nova_preferences_client::{
     Door, Error, Refusal as PreferencesRefusal, Request as Preference, Settings as Channel,
 };
 use nova_rt::ipc;
+use nova_system_sounds_client::{
+    Error as SoundError, MAX_LENGTH as MAX_SOUND, Refusal as SoundRefusal, Reply as SoundReply,
+    Request as SoundRequest, SystemSounds,
+};
 use nova_ui::Options;
 
-use crate::{Entry, Grant, MINIMUM, Permission, SIZE, Services, TITLE, facts};
+use crate::{Entry, Grant, MINIMUM, Permission, SIZE, Services, Sounds, TITLE, facts, heard};
 
 const INSTALLED: &str = "/programmi/applicazioni";
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
@@ -36,15 +40,21 @@ pub struct System {
     /// Assente dopo un'interruzione del servizio.
     preferences: Option<Channel>,
     applications: Option<Applications>,
+    sounds: Option<SystemSounds>,
 }
 
 impl System {
     #[must_use]
-    pub fn new(preferences: Option<ipc::Channel>, applications: Option<ipc::Channel>) -> Self {
+    pub fn new(
+        preferences: Option<ipc::Channel>,
+        applications: Option<ipc::Channel>,
+        sounds: Option<ipc::Channel>,
+    ) -> Self {
         Self {
             door: preferences.map(Door),
             preferences: None,
             applications: applications.map(Applications::new),
+            sounds: sounds.map(SystemSounds),
         }
     }
 
@@ -112,6 +122,42 @@ fn grant(evaluation: &Evaluation, resource: Resource) -> Grant {
 
 const NO_PREFERENCES: &str = "Il servizio delle preferenze non risponde. Riprova tra poco.";
 
+const NO_SOUNDS: &str =
+    "Il servizio dei suoni non risponde. Esci e accedi di nuovo per ricollegarlo.";
+
+fn sounds_reason(error: SoundError) -> String {
+    match error {
+        SoundError::Refused(SoundRefusal::Storage) => {
+            "La scelta sui suoni non è stata salvata: il disco può essere pieno.".into()
+        }
+        _ => NO_SOUNDS.into(),
+    }
+}
+
+fn read_sounds(service: &SystemSounds) -> Result<Sounds, SoundError> {
+    let mut buffer = [0; MAX_SOUND];
+    let (reply, _) = service.ask(&SoundRequest::Status, &mut buffer, TIMEOUT)?;
+    let SoundReply::Status { profile, volume } = reply else {
+        return Err(SoundError::Protocol);
+    };
+    let mut events = Vec::new();
+    for index in 0.. {
+        match service.ask(&SoundRequest::GetSound(index), &mut buffer, TIMEOUT) {
+            Ok((SoundReply::Sound { id, is_enabled, .. }, _)) => {
+                events.push((id.to_owned(), is_enabled));
+            }
+            Err(SoundError::Refused(SoundRefusal::NotFound)) => break,
+            Err(error) => return Err(error),
+            Ok(_) => return Err(SoundError::Protocol),
+        }
+    }
+    Ok(Sounds {
+        profile,
+        volume,
+        events,
+    })
+}
+
 fn preferences_reason(error: Error) -> String {
     match error {
         Error::Refused(PreferencesRefusal::Full) => {
@@ -167,6 +213,20 @@ impl Services for System {
             }
             _ => NOT_SAVED.into(),
         })
+    }
+
+    fn sounds(&mut self) -> Result<Sounds, String> {
+        read_sounds(self.sounds.as_ref().ok_or(NO_SOUNDS)?).map_err(sounds_reason)
+    }
+
+    fn change_sounds(&mut self, request: &SoundRequest<'_>) -> Result<(), String> {
+        let sounds = self.sounds.as_ref().ok_or(NO_SOUNDS)?;
+        sounds.perform(request, TIMEOUT).map_err(sounds_reason)
+    }
+
+    fn listen(&mut self, id: &str) -> Result<(), String> {
+        let sounds = self.sounds.as_ref().ok_or(NO_SOUNDS)?;
+        heard(sounds.preview(id, TIMEOUT).map_err(sounds_reason)?)
     }
 
     fn facts(&mut self) -> Vec<(String, String)> {

@@ -1,6 +1,6 @@
 # Impostazioni
 
-RustySettings, l'applicazione con cui si sceglie l'aspetto di NOVA OS e che cosa può usare ogni applicazione. Le scelte e i motivi sono nella [decisione 0104](../decisions/0104-rustysettings-e-applicazioni-del-sistema.md).
+RustySettings, l'applicazione con cui si scelgono l'aspetto e i suoni di NOVA OS, e che cosa può usare ogni applicazione. Le scelte e i motivi sono nella [decisione 0104](../decisions/0104-rustysettings-e-applicazioni-del-sistema.md).
 
 ![Le Impostazioni di NOVA OS: pagina Aspetto in NOVA Pure e permessi di un'applicazione in NOVA Deep Blue, con il dock a sinistra](../design/prototipo/nova-os-impostazioni.jpg)
 
@@ -15,10 +15,11 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | Aspetto | Modalità chiara, scura o automatica con i suoi orari; tema scuro; colore; contrasto; dimensione del testo; animazioni; trasparenza |
 | Scrivania | Posizione e dimensione del dock |
 | [Interazione e gesti](../design/NOVA_INTERACTION_SETTINGS.md) | Profilo, scorrimento naturale, tempo del doppio clic, operazione di ogni gesto con tre o quattro dita |
+| Suoni | Volume e silenzio dei suoni di sistema, profilo, ogni evento con un interruttore e l'ascolto |
 | Applicazioni e permessi | Per ogni applicazione installata, i permessi che chiede, il motivo e un interruttore |
 | Informazioni | Versione e architettura |
 
-Aspetto e Scrivania hanno un pulsante che riporta ai valori iniziali le sole scelte di quella pagina. Il campo Cerca, a sinistra, trova un'impostazione per nome o per argomento, per esempio «microfono» o «vista».
+Aspetto, Scrivania e Suoni hanno un pulsante che riporta ai valori iniziali le sole scelte di quella pagina. Il campo Cerca, a sinistra, trova un'impostazione per nome o per argomento, per esempio «microfono» o «vista».
 
 Accanto alla trasparenza la pagina mostra quanto tempo richiede un'immagine a schermo intero con e senza, misurato su quel computer, e che cosa ha deciso la scelta Auto.
 
@@ -27,6 +28,19 @@ Accanto alla trasparenza la pagina mostra quanto tempo richiede un'immagine a sc
 *Schermata reale in QEMU. I tempi sono quelli della macchina virtuale, molto più lenta di un computer.*
 
 Se una modifica non riesce, la pagina torna com'era e dice perché.
+
+## Suoni
+
+![Pagina Suoni: volume, silenzio, profili ed eventi in NOVA Pure, e testo al 150% in NOVA Deep Blue](../design/prototipo/nova-os-suoni.jpg)
+
+Cambia le preferenze dei [suoni di sistema](../audio/suoni-di-sistema.md#preferenze), non musica e video.
+
+- Accendere o spegnere un evento passa al profilo Personalizzato.
+- Gli eventi che nessuna parte del sistema segnala ancora sono sotto «Non ancora in uso». Si possono già scegliere e ascoltare.
+- L'altoparlante accanto a un evento ne fa sentire il suono, anche se è spento. In silenzio, o senza un'uscita audio, la pagina spiega perché non si sente.
+- Tornare ai valori iniziali richiede una conferma.
+
+I nomi degli eventi sono in `src/sounds.rs`: una prova li confronta con il catalogo dei suoni e con l'elenco ricevuto con i file. Quando un evento comincia a essere usato, lì va cambiato da `future` a `used`.
 
 ## Permessi
 
@@ -38,6 +52,7 @@ Un interruttore spento nega il permesso, uno acceso lo concede anche per le pros
 
 - l'ingresso alle [preferenze](../services/preferenze.md) dell'utente che la usa;
 - un canale verso il gestore delle applicazioni, che accetta solo di valutare e scegliere i permessi;
+- un canale verso i suoni di sistema, che cambia le preferenze e fa ascoltare un suono, ma non segnala eventi;
 - in sola lettura, l'elenco delle applicazioni installate.
 
 Non può avviare o fermare un'applicazione, né leggere preferenze e permessi di un altro utente.
@@ -54,7 +69,7 @@ Un nuovo servizio va consegnato anche dal gestore, in `give_settings` di `applic
 
 ## Prove
 
-Su Linux: ogni scelta salvata una volta sola, ritorno ai valori iniziali di una sola pagina, colore errato, modifica rifiutata, servizio assente, permessi, ricerca, costo della trasparenza, testo al 200% nella finestra più piccola.
+Su Linux: ogni scelta salvata una volta sola, ritorno ai valori iniziali di una sola pagina, colore errato, modifica rifiutata, servizio assente, permessi, suoni, conferma prima di ripristinarli, ricerca, costo della trasparenza, testo al 200% nella finestra più piccola.
 
 In QEMU, scenario `impostazioni`, con la vera sessione e la vera applicazione, confrontando ogni punto dello schermo con l'immagine attesa:
 
@@ -63,10 +78,15 @@ In QEMU, scenario `impostazioni`, con la vera sessione e la vera applicazione, c
 - la scelta Auto di `mario` parte da una misura; i tempi mostrati sono l'unica parte dello schermo che non si confronta;
 - dopo lo spegnimento, sul disco ci sono le scelte di ciascuno.
 
-Il tocco non è provato qui: usa gli stessi [componenti](../design/componenti.md), provati con uno schermo tattile virtuale nel loro scenario.
+Nello scenario `impostazioni-suoni`, con due schede audio virtuali:
+
+- `mario`, con il mouse e la rotellina, porta il volume a 50, sceglie Completo, spegne un evento e ne ascolta un altro;
+- `anna` trova la pagina cercandola con la tastiera, sceglie Silenzioso e ascolta un suono, che si sente comunque;
+- `luca`, con il tocco e il testo al 150%, mette tutto in silenzio, prova ad ascoltare e spegne il computer;
+- i due suoni ascoltati escono dalla scheda per intero, al volume scelto, poi non esce più nulla. Sul disco restano le scelte di ciascuno.
 
 ## Limiti attuali
 
-- Mancano audio, schermi, rete, energia e account: arrivano con i rispettivi servizi.
+- Mancano volume generale e dispositivi audio, schermi, rete, energia e account: arrivano con i rispettivi servizi.
 - Le scorciatoie da tastiera non si possono ancora cambiare.
 - I permessi di un'applicazione aperta cambiano solo al suo prossimo avvio.

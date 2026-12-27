@@ -33,7 +33,7 @@ const MINUTES: u64 = 6;
 pub(crate) const APPLICATIONS: [&str; 2] = ["appunti", "ricette"];
 /// Applicazione del sistema, con la descrizione del suo manifesto.
 const SETTINGS: &str = "impostazioni";
-const SETTINGS_DESCRIPTION: &str = "Aspetto, scrivania e permessi delle applicazioni";
+const SETTINGS_DESCRIPTION: &str = "Aspetto, scrivania, suoni e permessi delle applicazioni";
 pub(crate) const FILES: &str = "rustyfiles";
 const FILES_DESCRIPTION: &str = "Documenti, dischi esterni e Cestino";
 /// Tempi inventati: servono solo a occupare lo spazio di quelli veri, che la prova non confronta.
@@ -44,6 +44,8 @@ const COST: TransparencyCost = TransparencyCost {
 };
 /// Con queste parole inizia il testo che li contiene.
 const MEASURED: &str = "Su questo computer";
+/// Unità di uno scatto della rotellina, come `SCROLL` di `nova-input-manager`.
+const WHEEL: i32 = 48;
 const NOW: Duration = Duration::ZERO;
 /// Dura almeno quanto la pressione che apre Edit Mode.
 const HOLD: Duration = Duration::from_secs(4);
@@ -582,8 +584,50 @@ impl Session {
         self.click_at(x, y)
     }
 
-    /// Centro di un componente dell'applicazione in uso.
+    /// Ascolta il suono di un evento, senza coprirlo con altri.
+    pub(crate) fn listen(&mut self, event: &str) -> Outcome {
+        self.line("pausa");
+        self.click_in(Role::Button, &format!("Ascolta: {event}"))?;
+        self.line("pausa");
+        Ok(())
+    }
+
+    /// Porta il puntatore su un componente dell'applicazione in uso.
+    pub(crate) fn point_in(&mut self, role: Role, label: &str) -> Outcome {
+        let (x, y) = self.find_in(role, label)?;
+        self.point_at(x, y)
+    }
+
+    /// Tocca un componente dell'applicazione in uso.
+    pub(crate) fn touch_in(&mut self, role: Role, label: &str) -> Outcome {
+        let (x, y) = self.find_in(role, label)?;
+        self.touch_at(x, y)
+    }
+
+    /// Preme un cursore dell'applicazione in uso in un punto da 0 a 1, compreso il valore scritto accanto.
+    pub(crate) fn slide_in(&mut self, label: &str, value: f32) -> Outcome {
+        let bounds = self.bounds_in(Role::Slider, label)?;
+        let x = bounds.x + bounds.width * value;
+        self.click_at(x as i32, bounds.center().y as i32)
+    }
+
+    /// Muove la rotellina sul componente sotto il puntatore.
+    pub(crate) fn wheel(&mut self, count: usize) -> Outcome {
+        for _ in 0..count {
+            self.line("rotella");
+            self.desk.windows.scrolled(point(0, WHEEL), NOW);
+            self.settle()?;
+        }
+        Ok(())
+    }
+
     fn find_in(&mut self, role: Role, label: &str) -> Outcome<(i32, i32)> {
+        let center = self.bounds_in(role, label)?.center();
+        Ok((center.x as i32, center.y as i32))
+    }
+
+    /// Posto sullo schermo di un componente dell'applicazione in uso.
+    fn bounds_in(&mut self, role: Role, label: &str) -> Outcome<Rect> {
         let key = self.desk.windows.active().ok_or("nessuna finestra")?;
         let mut applications = self.applications.iter_mut();
         let running = applications.find(|running| running.client == key.client);
@@ -597,13 +641,14 @@ impl Session {
             Role::Button => nodes.next_back(),
             _ => nodes.next(),
         };
-        let center = node
-            .ok_or_else(|| format!("{label} assente"))?
-            .bounds
-            .center();
+        let bounds = node.ok_or_else(|| format!("{label} assente"))?.bounds;
         let place = self.desk.windows.window(key).ok_or("finestra")?;
         let place = place.content_bounds();
-        Ok((center.x as i32 + place.x, center.y as i32 + place.y))
+        Ok(Rect {
+            x: bounds.x + place.x as f32,
+            y: bounds.y + place.y as f32,
+            ..bounds
+        })
     }
 
     fn center(&mut self, part: Part, label: &str) -> Outcome<(i32, i32)> {
@@ -666,6 +711,10 @@ impl Session {
 
     pub(crate) fn touch(&mut self, part: Part, label: &str) -> Outcome {
         let (x, y) = self.center(part, label)?;
+        self.touch_at(x, y)
+    }
+
+    fn touch_at(&mut self, x: i32, y: i32) -> Outcome {
         self.line(&format!("dito-giu {x} {y}"));
         for phase in [Phase::Down, Phase::Up] {
             self.desk.windows.touch(1, phase, point(x, y));

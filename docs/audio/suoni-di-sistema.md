@@ -1,8 +1,12 @@
 # Suoni di sistema
 
-I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requisiti sono nella REV18, le scelte nella decisione [0059](../decisions/0059-suoni-di-sistema.md).
+I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requisiti sono nella REV18, le scelte nelle decisioni [0059](../decisions/0059-suoni-di-sistema.md) e [0140](../decisions/0140-pagina-dei-suoni.md).
 
-**Hanno un suono i 14 eventi che il sistema conosce già; gli altri 26 aspettano le funzioni a cui appartengono.** Ogni utente ha le proprie preferenze, che per ora può cambiare solo un programma: la pagina delle Impostazioni arriva con la Fase 13.
+**Hanno un suono i 14 eventi che il sistema conosce già; gli altri 26 aspettano le funzioni a cui appartengono.** Ogni utente sceglie i propri nella pagina Suoni delle [Impostazioni](../apps/impostazioni.md#suoni).
+
+![Pagina Suoni delle Impostazioni: volume, silenzio, profili ed eventi in NOVA Pure, e testo al 150% in NOVA Deep Blue](../design/prototipo/nova-os-suoni.jpg)
+
+*Schermate reali in QEMU, affiancate.*
 
 | Percorso | Contenuto |
 |---|---|
@@ -46,6 +50,7 @@ Un evento che non è nel catalogo viene rifiutato. Il canale arriva come servizi
 |---|---|
 | Sistema, servizi e componenti della sessione | Segnalare ogni evento |
 | Sessione dell'utente | Segnalare ogni evento, leggere e cambiare le preferenze, provare un suono |
+| Impostazioni | Leggere e cambiare le preferenze dell'utente, provare un suono |
 | Applicazione con il permesso `notifiche` | Chiedere `notifiche.ordinaria`, `completata`, `fallita` e `conferma` |
 | Applicazione senza il permesso | Nulla: non riceve il canale |
 
@@ -123,15 +128,17 @@ Su Linux: catalogo valido ed errato, file mancanti o in più, impronte, formato,
 
 In QEMU, nel sistema completo:
 
-- scenario `permessi`: un suono esce identico al suo file, campione per campione; lo stesso evento non si ripete finché non è finito, poi sì; un suono spento non parte, ma si può provare; eventi inesistenti e nomi errati vengono rifiutati; un suono dell'utente esce per intero al volume scelto, mentre un file in un altro formato viene rifiutato; le preferenze si ritrovano nelle sessioni successive; un'applicazione ottiene solo i suoni generici; il suono di avvio esce per intero e quello di spegnimento arriva fino in fondo; scollegare e ricollegare il cavo di rete, entrare e uscire hanno il proprio suono;
+- scenario `permessi`: un suono esce identico al suo file, campione per campione; lo stesso evento non si ripete finché non è finito, poi sì; un suono spento non parte, ma si può provare; eventi inesistenti e nomi errati vengono rifiutati; un suono dell'utente esce per intero al volume scelto, mentre un file in un altro formato viene rifiutato; le preferenze si ritrovano nelle sessioni successive; un'applicazione ottiene solo i suoni generici; il canale delle Impostazioni cambia le preferenze ma non segnala eventi; il suono di avvio esce per intero e quello di spegnimento arriva fino in fondo; scollegare e ricollegare il cavo di rete, entrare e uscire hanno il proprio suono;
 - scenario `identita`, senza scheda audio: il servizio parte e risponde; un utente non trova le scelte di un altro; un file di preferenze errato non impedisce l'accesso; un ospite non può sostituire suoni;
-- scenario `suoni-guasto`: il servizio audio si interrompe durante un suono; quel suono si perde, quelli dopo il riavvio escono per intero.
+- scenario `suoni-guasto`: il servizio audio si interrompe durante un suono; quel suono si perde, quelli dopo il riavvio escono per intero;
+- scenario `impostazioni-suoni`: tre utenti scelgono i suoni dalla pagina delle Impostazioni; ciò che ascoltano esce per intero al volume scelto, e in silenzio non esce nulla, nemmeno allo spegnimento.
 
 Non ancora provato: l'ascolto su un computer vero.
 
 ## Limiti attuali
 
-- Se il servizio `suoni` riparte durante una sessione, questa perde il proprio canale e fino al prossimo accesso non può cambiare le preferenze. Valgono quelle salvate dall'ultimo utente.
+- Se il servizio `suoni` riparte durante una sessione, questa perde il proprio canale: fino al prossimo accesso la pagina Suoni non è disponibile. Valgono quelle salvate dall'ultimo utente.
+- Un suono si può sostituire solo da programma: nelle Impostazioni la scelta arriva con la finestra per scegliere un file, tappa 13.6.
 - Eliminare un utente non elimina le sue preferenze. Il numero di un utente non viene riutilizzato, quindi nessun altro le riceve.
 
 ## Tappe
@@ -143,4 +150,4 @@ Non ancora provato: l'ascolto su un computer vero.
 | S3 | Servizio e interfaccia per i programmi | Realizzata |
 | S4 | Preferenze salvate, anteprima, suoni sostitutivi, applicazioni | Realizzata |
 | S5 | I 7 eventi già presenti nel sistema, poi aggiornamenti, dischi USB e copie di sicurezza | Realizzata |
-| S6 | Pagina nelle Impostazioni | Fase 13 |
+| S6 | Pagina nelle Impostazioni | Realizzata; la scelta di un proprio file arriva con la tappa 13.6 |
