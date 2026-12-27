@@ -1,15 +1,18 @@
-//! Preferenze e permessi di una sessione finta, come li danno i servizi veri negli scenari `impostazioni` e
-//! `impostazioni-suoni`.
+//! Preferenze e permessi di una sessione finta, come li danno i servizi veri negli scenari `impostazioni`,
+//! `impostazioni-rete` e `impostazioni-suoni`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use nova_net_protocol::Status;
 use nova_permissions::Resource;
+use nova_permissions::firewall::{Firewall, Place, Router, Rule};
 use nova_preferences::{Gestures, Preferences};
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Catalog, Preferences as SoundPreferences};
 use rusty_settings::{
-    Entry, Grant, Permission, Question, Refusal, Role, Sounds, User, facts, heard,
+    Connection, Entry, FirewallChange, Grant, Permission, Question, Refusal, Role, Sounds, User,
+    facts, heard,
 };
 
 const CATALOG: &str = include_str!("../../../../assets/audio/catalogo.txt");
@@ -31,6 +34,7 @@ struct World {
     users: Vec<User>,
     password: String,
     answer: Option<Result<(), Refusal>>,
+    connection: Connection,
 }
 
 #[derive(Clone)]
@@ -87,7 +91,21 @@ impl Services {
             }
             .into(),
             answer: None,
+            connection: Connection {
+                status: Some(status()),
+                firewall: Some(Firewall::default()),
+            },
         })))
+    }
+
+    /// Le protezioni scelte da mario valgono anche per chi entra dopo.
+    pub(crate) fn protect(&self) -> Result<(), Refusal> {
+        let mut world = self.0.borrow_mut();
+        let firewall = world.connection.firewall.as_mut();
+        let firewall = firewall.ok_or(Refusal::Unavailable)?;
+        let rule = Rule::parse("standard/ricette uscita * * * *").ok_or(Refusal::Unavailable)?;
+        apply(firewall, FirewallChange::SetPlace(ROUTER, Place::Private))?;
+        apply(firewall, FirewallChange::Add(rule))
     }
 
     /// Come usa i gesti il servizio grafico.
@@ -110,6 +128,29 @@ impl Services {
         let mut world = self.0.borrow_mut();
         std::mem::take(&mut world.is_changed).then_some(world.preferences)
     }
+}
+
+/// Indirizzi che la rete simulata assegna: vedere `network/nova-net-simulator`.
+fn status() -> Status {
+    Status {
+        is_connected: true,
+        address: Some(([10, 0, 2, 0x56].into(), 24)),
+        router: Some([10, 0, 2, 2].into()),
+        name_servers: [Some([10, 0, 2, 2].into()), None, None],
+        addresses_v6: [None; 2],
+        router_card: Some(ROUTER.0),
+    }
+}
+
+const ROUTER: Router = Router([2, 0, 0, 0, 0, 1]);
+
+fn apply(firewall: &mut Firewall, change: FirewallChange) -> Result<(), Refusal> {
+    match change {
+        FirewallChange::SetPlace(router, place) => firewall.set_place(router, place),
+        FirewallChange::Add(rule) => firewall.add(rule, true),
+        FirewallChange::Remove(rule) => firewall.remove(&rule),
+    }
+    .map_err(|_| Refusal::Unavailable)
 }
 
 impl rusty_settings::Services for Services {
@@ -240,6 +281,16 @@ impl rusty_settings::Services for Services {
 
     fn answer(&mut self) -> Option<Result<(), Refusal>> {
         self.0.borrow_mut().answer.take()
+    }
+
+    fn network(&mut self) -> Connection {
+        self.0.borrow().connection.clone()
+    }
+
+    fn change_firewall(&mut self, change: &FirewallChange) -> Result<(), Refusal> {
+        let mut world = self.0.borrow_mut();
+        let firewall = world.connection.firewall.as_mut();
+        apply(firewall.ok_or(Refusal::Unavailable)?, change.clone())
     }
 
     fn facts(&mut self) -> Vec<(String, String)> {

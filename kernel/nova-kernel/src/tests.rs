@@ -127,9 +127,9 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "aggiornamento-rete" | "linux-pacchetti" | "linux-comandi" | "linux-strumenti" => {
             check_sessions(info)
         }
-        "spegnimento" | "launcher" | "impostazioni" | "impostazioni-suoni" | "suoni-scrivania"
-        | "rustyfiles" | "notifiche" | "controlli" | "gesti" | "disposizione" | "desktop"
-        | "accesso" | "lettore" | "inattivita" => {
+        "spegnimento" | "launcher" | "impostazioni" | "impostazioni-rete"
+        | "impostazioni-suoni" | "suoni-scrivania" | "rustyfiles" | "notifiche" | "controlli"
+        | "gesti" | "disposizione" | "desktop" | "accesso" | "lettore" | "inattivita" => {
             check_sessions(info);
             power::off()
         }

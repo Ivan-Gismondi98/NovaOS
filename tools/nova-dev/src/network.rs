@@ -27,14 +27,15 @@ pub(crate) fn path(directory: &Path) -> PathBuf {
     directory.join("rete.sock")
 }
 
-/// Attende QEMU e gli risponde finché non termina, in un altro thread.
-pub(crate) fn start(directory: &Path) -> io::Result<()> {
+/// Attende QEMU e gli risponde finché non termina, in un altro thread. Senza `has_v6` ci sono solo indirizzi IPv4, che
+/// non cambiano da una prova all'altra.
+pub(crate) fn start(directory: &Path, has_v6: bool) -> io::Result<()> {
     let listener = UnixListener::bind(path(directory))?;
     let control = qmp::path(directory);
     thread::spawn(move || {
         let result = listener
             .accept()
-            .and_then(|(stream, _)| run(stream, &control));
+            .and_then(|(stream, _)| run(stream, &control, has_v6));
         if let Err(error) = result {
             eprintln!("avviso: rete simulata interrotta: {error}");
         }
@@ -42,9 +43,10 @@ pub(crate) fn start(directory: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn run(mut stream: UnixStream, control: &Path) -> io::Result<()> {
+fn run(mut stream: UnixStream, control: &Path, has_v6: bool) -> io::Result<()> {
     let start = Instant::now();
     let mut router = Router::new(ROUTER);
+    router.has_v6 = has_v6;
     let mut pending = Vec::new();
     let mut buffer = [0; 65_536];
     loop {

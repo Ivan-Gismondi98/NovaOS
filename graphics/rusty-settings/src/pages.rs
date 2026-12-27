@@ -37,17 +37,19 @@ pub enum Page {
     Gestures,
     Sounds,
     Applications,
+    Network,
     Account,
     About,
 }
 
 impl Page {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Look,
         Self::Desktop,
         Self::Gestures,
         Self::Sounds,
         Self::Applications,
+        Self::Network,
         Self::Account,
         Self::About,
     ];
@@ -60,6 +62,7 @@ impl Page {
             Self::Gestures => "Interazione e gesti",
             Self::Sounds => "Suoni",
             Self::Applications => "Applicazioni e permessi",
+            Self::Network => "Rete",
             Self::Account => "Account",
             Self::About => "Informazioni",
         }
@@ -72,6 +75,7 @@ impl Page {
             Self::Gestures => "pointer",
             Self::Sounds => "volume",
             Self::Applications => "shield",
+            Self::Network => "network",
             Self::Account => "user",
             Self::About => "info",
         }
@@ -86,7 +90,12 @@ impl Page {
                  trasparenza = auto\n"
             }
             Self::Desktop => "dock = tema\ndimensione-dock = 100%\nblocco-automatico = 10\n",
-            Self::Gestures | Self::Sounds | Self::Applications | Self::Account | Self::About => "",
+            Self::Gestures
+            | Self::Sounds
+            | Self::Applications
+            | Self::Network
+            | Self::Account
+            | Self::About => "",
         }
     }
 }
@@ -259,6 +268,16 @@ fn time(id: WidgetId, label: &str, time: MinuteOfDay, theme: &ResolvedTheme, wid
     adjust(label, slider, theme, width)
 }
 
+/// Nome e valore di qualcosa che non si può cambiare.
+pub(crate) fn fact(name: &str, value: &str) -> Node {
+    Node::row([
+        Node::text(name, TextRole::Body)
+            .secondary()
+            .width(Length::Fill),
+        Node::text(value, TextRole::Body).width(Length::Fill),
+    ])
+}
+
 /// Il servizio delle preferenze non risponde.
 pub(crate) fn unavailable() -> Vec<Node> {
     vec![
@@ -397,16 +416,10 @@ impl Settings {
                 }
                 nodes
             }
+            (Page::Network, _) => self.show_network(theme, width),
             (Page::Account, _) => self.show_account(theme, width),
             (Page::About, _) => {
-                let facts = self.facts.iter().map(|(name, value)| {
-                    Node::row([
-                        Node::text(name.as_str(), TextRole::Body)
-                            .secondary()
-                            .width(Length::Fill),
-                        Node::text(value.as_str(), TextRole::Body).width(Length::Fill),
-                    ])
-                });
+                let facts = self.facts.iter().map(|(name, value)| fact(name, value));
                 facts.collect()
             }
         }

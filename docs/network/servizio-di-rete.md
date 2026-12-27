@@ -89,7 +89,7 @@ Scenario `permessi`: regole aggiunte e tolte mentre le connessioni sono aperte, 
 ## Limiti
 
 - Mancano i messaggi UDP a gruppi di computer (multicast) e gli indirizzi IPv6 validi solo sul cavo (`fe80::`).
-- Il firewall non ha ancora un'interfaccia: lo raggiunge solo la sessione, con `services/nova-permissions-client`.
+- Dalle [Impostazioni](../apps/impostazioni.md#rete) si scelgono la fiducia nella rete e le applicazioni bloccate. Le regole con indirizzi e porte si creano solo con `services/nova-permissions-client`.
 - Se il servizio dei permessi si interrompe e riparte, le regole temporanee si perdono.
 - Chi conosce l'indirizzo della scheda di un router può imitarlo. Le reti con il solo IPv6 restano pubbliche.
 - Le regole non riguardano la traduzione dei nomi, che il servizio di rete chiede per conto dei programmi.

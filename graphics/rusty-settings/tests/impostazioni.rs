@@ -13,7 +13,9 @@ use nova_display_protocol::{
     Button, Configuration, EventKind, Modifiers, Point, Scale, Size, TransparencyCost,
 };
 use nova_interaction::Operation;
+use nova_net_protocol::Status;
 use nova_permissions::Resource;
+use nova_permissions::firewall::{Firewall, Place, Router, Rule};
 use nova_preferences::{Appearance, Gestures, Preferences, Transparency};
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Catalog, Preferences as SoundPreferences, Preset, Profile};
@@ -22,8 +24,8 @@ use nova_ui::View;
 use nova_ui::core::{Role, SemanticNode, Toggled};
 use nova_ui::theme::MinuteOfDay;
 use rusty_settings::{
-    EVENTS, Entry, Event, Grant, Page, Permission, Question, Refusal, Services, Settings, Sounds,
-    User, heard,
+    Connection, EVENTS, Entry, Event, FirewallChange, Grant, Page, Permission, Question, Refusal,
+    Services, Settings, Sounds, User, heard,
 };
 
 const CATALOG: &str = include_str!("../../../assets/audio/catalogo.txt");
@@ -46,6 +48,9 @@ struct World {
     /// Password attuale e nuova, come chieste al servizio.
     asked: Option<(String, String)>,
     answer: Option<Result<(), Refusal>>,
+    connection: Connection,
+    /// Perché il firewall rifiuta le modifiche.
+    refusal: Option<Refusal>,
     /// Motivo con cui rifiutano ogni richiesta.
     fault: Option<&'static str>,
 }
@@ -177,6 +182,25 @@ impl Services for Fake {
         let mut world = self.0.borrow_mut();
         world.heard.push(id.into());
         heard(world.outcome.unwrap_or(Outcome::Played))
+    }
+
+    fn network(&mut self) -> Connection {
+        self.0.borrow().connection.clone()
+    }
+
+    fn change_firewall(&mut self, change: &FirewallChange) -> Result<(), Refusal> {
+        let mut world = self.0.borrow_mut();
+        if let Some(refusal) = world.refusal {
+            return Err(refusal);
+        }
+        let firewall = world.connection.firewall.as_mut().unwrap();
+        match change.clone() {
+            FirewallChange::SetPlace(router, place) => firewall.set_place(router, place),
+            FirewallChange::Add(rule) => firewall.add(rule, true),
+            FirewallChange::Remove(rule) => firewall.remove(&rule),
+        }
+        .unwrap();
+        Ok(())
     }
 
     fn facts(&mut self) -> Vec<(String, String)> {
@@ -580,7 +604,7 @@ fn search_leads_to_the_right_page() {
 /// Con il testo al 200% e la finestra più piccola ogni scelta resta raggiungibile.
 #[test]
 fn large_text_fits_in_the_smallest_window() {
-    let mut window = account(rusty_settings::Role::Administrator);
+    let mut window = connected(rusty_settings::Role::Administrator);
     let (width, height) = rusty_settings::MINIMUM;
     window.style("testo = 200%");
     window.resize(width, height);
@@ -589,6 +613,7 @@ fn large_text_fits_in_the_smallest_window() {
         "Suoni",
         "Scrivania",
         "Interazione e gesti",
+        "Rete",
         "Account",
         "Informazioni",
     ] {
@@ -902,4 +927,122 @@ fn an_administrator_manages_one_user_at_a_time() {
 fn only_administrators_see_other_users() {
     let mut window = account(rusty_settings::Role::Standard);
     assert!(!window.has("Altri utenti"));
+}
+
+const ROUTER: Router = Router([0x52, 0x55, 10, 0, 2, 2]);
+
+/// Un computer collegato, con un'applicazione che usa la rete e una regola che questa pagina non sa creare.
+fn connected(role: rusty_settings::Role) -> Window {
+    let mut firewall = Firewall::default();
+    let rule = Rule::parse("* ingresso pubblica udp 192.0.2.0/24 80-443").unwrap();
+    firewall.add(rule, false).unwrap();
+    let mut window = Window::new(World {
+        applications: vec![
+            entry("Appunti", &[(Resource::Notifications, Grant::Allowed)]),
+            entry("Ricette", &[(Resource::Network, Grant::Allowed)]),
+        ],
+        user: Some(User {
+            name: "mario".into(),
+            role,
+        }),
+        connection: Connection {
+            status: Some(Status {
+                is_connected: true,
+                address: Some(([10, 0, 2, 15].into(), 24)),
+                router: Some([10, 0, 2, 2].into()),
+                router_card: Some(ROUTER.0),
+                ..Status::default()
+            }),
+            firewall: Some(firewall),
+        },
+        ..World::default()
+    });
+    window.click(Role::NavigationItem, "Rete");
+    window
+}
+
+fn unlock(window: &mut Window, answer: Result<(), Refusal>) {
+    window.click(Role::TextField, "La tua password");
+    window.write("cavallo");
+    window.enter();
+    let asked = window.world.borrow_mut().asked.take();
+    assert_eq!(asked, Some(("amministra".into(), "cavallo".into())));
+    window.world.borrow_mut().answer = Some(answer);
+    assert!(window.settings.work());
+    window.view.invalidate();
+}
+
+#[test]
+fn an_administrator_protects_the_network() {
+    let mut window = connected(rusty_settings::Role::Administrator);
+    for text in ["Collegata", "10.0.2.15/24", "10.0.2.2"] {
+        assert!(window.has(text), "{text}");
+    }
+    assert!(!window.has("Blocca Appunti"));
+    assert!(window.has("Tutto il computer"));
+    assert!(window.has(
+        "Non può essere raggiunta nelle reti pubbliche, indirizzi 192.0.2.0/24, porte da 80 a 443, solo UDP. Fino al \
+         prossimo avvio."
+    ));
+    // Senza password non cambia nulla.
+    window.click(Role::Radio, "Privata");
+    window.click(Role::Switch, "Blocca Ricette");
+    let firewall = |window: &Window| window.world.borrow().connection.firewall.clone().unwrap();
+    assert_eq!(firewall(&window).place(Some(ROUTER)), Place::Public);
+    assert_eq!(firewall(&window).rules().len(), 1);
+    unlock(&mut window, Err(Refusal::Wrong));
+    let field = window.node(Role::TextField, "La tua password");
+    assert_eq!(field.description.as_deref(), Some("Password errata"));
+    unlock(&mut window, Ok(()));
+    assert!(!window.has("La tua password"));
+
+    window.click(Role::Radio, "Privata");
+    assert_eq!(firewall(&window).place(Some(ROUTER)), Place::Private);
+    window.click(Role::Switch, "Blocca Ricette");
+    let rule = Rule::parse("standard/ricette uscita * * * *").unwrap();
+    assert_eq!(firewall(&window).rules()[1], (rule, true));
+    let switch = window.node(Role::Switch, "Blocca Ricette");
+    assert_eq!(switch.toggled, Some(Toggled::On));
+    window.click(Role::Switch, "Blocca Ricette");
+    window.click(Role::Button, "Togli");
+    assert!(firewall(&window).rules().is_empty());
+    assert!(!window.has("Altri blocchi"));
+
+    window.world.borrow_mut().refusal = Some(Refusal::Expired);
+    window.click(Role::Radio, "Pubblica");
+    let field = window.node(Role::TextField, "La tua password");
+    assert!(field.invalid);
+    assert_eq!(firewall(&window).place(Some(ROUTER)), Place::Private);
+}
+
+#[test]
+fn others_only_look_at_the_network() {
+    let mut window = connected(rusty_settings::Role::Standard);
+    assert!(window.has("Solo un amministratore può cambiare queste scelte."));
+    assert!(!window.has("La tua password"));
+    window.click(Role::Radio, "Privata");
+    window.click(Role::Button, "Togli");
+    let firewall = window.world.borrow().connection.firewall.clone().unwrap();
+    assert_eq!(firewall.rules().len(), 1);
+    assert_eq!(firewall.place(Some(ROUTER)), Place::Public);
+}
+
+#[test]
+fn an_open_page_follows_the_cable() {
+    let mut window = connected(rusty_settings::Role::Standard);
+    let pause = window.settings.pause().unwrap();
+    assert!(pause > Duration::ZERO && pause <= Duration::from_secs(2));
+    window.world.borrow_mut().connection.status = Some(Status::default());
+    std::thread::sleep(pause);
+    assert!(window.settings.work());
+    window.view.invalidate();
+    assert!(window.has("Cavo scollegato"));
+    // Senza router la rete è pubblica e non si può scegliere altro.
+    assert!(window.has("Finché non si riconosce il router, la rete resta pubblica."));
+    window.world.borrow_mut().connection = Connection::default();
+    window.click(Role::NavigationItem, "Aspetto");
+    assert_eq!(window.settings.pause(), None);
+    window.click(Role::NavigationItem, "Rete");
+    assert!(window.has("Non c'è una scheda di rete utilizzabile"));
+    assert!(window.has("Il servizio che protegge la rete non risponde."));
 }

@@ -1251,6 +1251,12 @@ impl Session {
         self.settle()
     }
 
+    /// La rete è già protetta come nella sessione precedente.
+    pub(crate) fn protect(&self) -> Outcome {
+        let result = self.services.protect();
+        result.map_err(|refusal| format!("{refusal:?}").into())
+    }
+
     /// Qualcuno collega o scollega il cavo di rete, mentre i controlli rapidi sono aperti.
     pub(crate) fn set_cable(&mut self, is_connected: bool) -> Outcome {
         let state = if is_connected {

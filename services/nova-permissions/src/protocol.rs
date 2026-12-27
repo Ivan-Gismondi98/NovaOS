@@ -53,6 +53,9 @@ pub enum Request<'a> {
     /// Chiede un canale di amministrazione, che scade dopo [`ADMINISTRATION`]. Il biglietto lo rilascia il
     /// servizio di identità.
     Administer([u8; 16]),
+    /// Chiede un canale che legge il firewall e può usare [`Self::Administer`], ma non vede i permessi. Serve alle
+    /// impostazioni.
+    ShareFirewall,
 
     // Anche il servizio di rete.
     /// Regola del firewall alla posizione indicata.
@@ -87,6 +90,8 @@ pub enum Reply {
     Choice(SavedChoice),
     /// Il nuovo canale arriva insieme.
     Administration,
+    /// Il canale del firewall arriva insieme.
+    Firewall,
     /// Regola, e se vale anche dopo il prossimo avvio.
     Rule(Rule, bool),
     Network(Router),
@@ -237,6 +242,7 @@ impl<'a> Request<'a> {
             }
             Self::GetChoice(index) => (13, write(buffer, &[*index], "")),
             Self::Administer(ticket) => (14, write_bytes(buffer, ticket)),
+            Self::ShareFirewall => (15, Some(0)),
             Self::GetRule(index) => (20, write(buffer, &[*index], "")),
             Self::GetNetwork(index) => (21, write(buffer, &[*index], "")),
             Self::Watch => (22, Some(0)),
@@ -304,6 +310,7 @@ impl<'a> Request<'a> {
                 Self::GetChoice(index)
             }
             14 => Self::Administer(data.try_into().ok()?),
+            15 if data.is_empty() => Self::ShareFirewall,
             20 => {
                 let [index] = read_all(data)?;
                 Self::GetRule(index)
@@ -370,6 +377,7 @@ impl Reply {
             }
             Self::Network(Router(address)) => (107, write_bytes(buffer, address)),
             Self::Watching => (108, Some(0)),
+            Self::Firewall => (109, Some(0)),
             Self::Refused(refusal) => (104, write(buffer, &[*refusal as u32], "")),
         };
         Some((kind, length?))
@@ -421,6 +429,7 @@ impl Reply {
             }
             107 => Self::Network(Router(data.try_into().ok()?)),
             108 if data.is_empty() => Self::Watching,
+            109 if data.is_empty() => Self::Firewall,
             _ => return None,
         })
     }
@@ -458,6 +467,7 @@ mod tests {
             Request::Forget(APPLICATION, Resource::Background),
             Request::GetChoice(9),
             Request::Administer([7; 16]),
+            Request::ShareFirewall,
             Request::GetRule(1),
             Request::GetNetwork(2),
             Request::Watch,
@@ -506,6 +516,7 @@ mod tests {
             Reply::Rule(Rule::parse(RULE).unwrap(), false),
             Reply::Network(Router([1, 2, 3, 4, 5, 6])),
             Reply::Watching,
+            Reply::Firewall,
         ];
         for reply in replies.into_iter().chain(refusals) {
             let mut buffer = [0; MAX_LENGTH];
@@ -534,6 +545,7 @@ mod tests {
             (12, &[0, u32::MAX]),
             (13, &[]),
             (14, &[0; 3]),
+            (15, &[0]),
             (22, &[0]),
             (30, &[1]),
             (31, &[1]),
