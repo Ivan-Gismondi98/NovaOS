@@ -1,0 +1,20 @@
+[package]
+name = "nova-device-access-client"
+description = "Accesso della sessione alle autorizzazioni delle schede"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nova-device-access-protocol = { path = "../nova-device-access-protocol" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true

@@ -5,8 +5,8 @@ use core::time::Duration;
 
 use nova_block::removable;
 use nova_driver_manifest::{
-    ABANDONED, ADD_DEVICE, ADD_DRIVER, ADDED, CONNECT, CONNECT_FIXED, CONNECTED, Identity, LATER,
-    MAX_MANIFEST, MAX_NAME, Manifest, PROTOCOL, REMOVED, UNAVAILABLE,
+    ABANDONED, ADD_DEVICE, ADD_DRIVER, ADDED, Addition, CONNECT, CONNECT_FIXED, CONNECTED,
+    Identity, MAX_MANIFEST, MAX_NAME, Manifest, PROTOCOL, RELEASE, REMOVED, UNAVAILABLE,
 };
 use nova_rt::Rights;
 use nova_rt::device::Device;
@@ -37,12 +37,20 @@ pub enum News<'a> {
         is_new: bool,
         driver: Option<Channel>,
     },
-    /// Un dispositivo è stato tolto. Il nome è vuoto se non aveva un driver.
+    /// Un dispositivo è stato tolto, o restituito con [`release`]. Il nome è vuoto se non aveva un driver.
     Removed(&'a [u8]),
 }
 
 /// Avvia il gestore e gli consegna tutti i dispositivi.
 pub fn start_devices(resources: &Resources) -> Result<Child, Error> {
+    start_some_devices(resources, |_| true)
+}
+
+/// Avvia il gestore e gli consegna solo i dispositivi scelti da `accept`. Gli altri restano fermi, senza driver.
+pub fn start_some_devices(
+    resources: &Resources,
+    accept: impl Fn(&Owned) -> bool,
+) -> Result<Child, Error> {
     let manager = Child::start(
         "gestore dei dispositivi",
         resources.program("dispositivi")?,
@@ -54,17 +62,28 @@ pub fn start_devices(resources: &Resources) -> Result<Child, Error> {
     for owned in resources.devices().iter() {
         // Ciò che resta dell'uso precedente non deve più raggiungere il dispositivo.
         owned.device.0.revoke_derived()?;
-        give(&manager, owned)?;
+        if accept(owned) {
+            give(&manager, owned, owned.is_late)?;
+        }
     }
     Ok(manager)
 }
 
-/// Consegna un dispositivo al gestore.
-pub fn give(manager: &Child, Owned { device, is_late }: &Owned) -> Result<(), Error> {
-    let data = if *is_late { LATER } else { &[] };
+/// Consegna un dispositivo al gestore, che con `is_late` avvisa quando il suo driver è pronto.
+pub fn give(manager: &Child, owned: &Owned, is_late: bool) -> Result<(), Error> {
+    let addition = Addition {
+        number: owned.number,
+        is_late,
+    };
     let rights =
         Rights::OPEN | Rights::USE_MEMORY | Rights::DUPLICATE | Rights::TRANSFER | Rights::WAIT;
-    manager.send(ADD_DEVICE, data, Some(device.0.duplicate(rights)?))
+    let device = owned.device.0.duplicate(rights)?;
+    manager.send(ADD_DEVICE, &addition.encode(), Some(device))
+}
+
+/// Chiede al gestore di lasciare un dispositivo, che resta a chi lo ha affidato. Alla fine arriva [`News::Removed`].
+pub fn release(manager: &Child, number: u32) -> Result<(), Error> {
+    manager.send(RELEASE, &number.to_le_bytes(), None)
 }
 
 pub fn identity(device: &Device) -> Result<Identity, Error> {

@@ -9,7 +9,9 @@ pub const OPTIONS: u32 = 1;
 /// Programma caricato insieme al kernel. Dati: nome. Handle: il programma.
 pub const PROGRAM: u32 = 2;
 /// Dispositivo trovato dal kernel, anche dopo [`START`] se viene collegato a computer acceso. Handle: il dispositivo,
-/// che smette di far attendere quando va lasciato perché viene tolto.
+/// che smette di far attendere quando va lasciato perché viene tolto. Dati: il numero dell'alloggiamento in cui si può
+/// collegare e togliere a computer acceso, zero se è fisso, e un byte diverso da zero se il computer può limitare la
+/// memoria che raggiunge.
 pub const DEVICE: u32 = 3;
 /// Non c'è altro, per ora. Dati: pagine a disposizione del programma, su 8 byte, e un byte diverso da zero se possono
 /// arrivare altri dispositivi.

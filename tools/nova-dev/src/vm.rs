@@ -99,7 +99,12 @@ pub(crate) fn boot(
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-finestre")?;
             windows::prepare(&work_dir.0)?;
         }
-        Devices::Interaction | Devices::UsbInteraction | Devices::HotPlug => {
+        Devices::HotPlug { .. } => {
+            volume::create_hotplug(&work_dir.0, &std_library::programs()?)?;
+            interaction::prepare(&work_dir.0)?;
+            external::create(&work_dir.0)?;
+        }
+        Devices::Interaction | Devices::UsbInteraction => {
             volume::create_interaction(&work_dir.0, &std_library::programs()?)?;
             interaction::prepare(&work_dir.0)?;
             if scenario.devices != Devices::Interaction {
@@ -207,7 +212,7 @@ pub(crate) fn boot(
         Devices::Windows => Some(windows::check),
         Devices::Interaction => Some(interaction::check),
         Devices::UsbInteraction => Some(interaction::check_usb),
-        Devices::HotPlug => Some(hotplug::check),
+        Devices::HotPlug { is_isolated: true } => Some(hotplug::check),
         Devices::Timing => Some(timing::check),
         Devices::Components => Some(components::check),
         Devices::Desktop(Script::Desktop) => Some(desktop::check_desktop),
@@ -279,9 +284,10 @@ pub(crate) fn boot(
             external::check(&work_dir.0)?;
             sound::check_usb_system(&work_dir.0)?;
         }
-        Devices::HotPlug => {
+        Devices::HotPlug { is_isolated: true } => {
             external::check(&work_dir.0)?;
             sound::check_hotplug(&work_dir.0)?;
+            volume::check_hotplug(&work_dir.0)?;
         }
         Devices::Backups => backups::check(&work_dir.0, &String::from_utf8_lossy(&output))?,
         Devices::Repairs => repairs::check(&work_dir.0, &String::from_utf8_lossy(&output))?,
@@ -592,7 +598,7 @@ fn qemu_args(
             | Devices::Components
             | Devices::Desktop(_)
             | Devices::UsbInteraction
-            | Devices::HotPlug
+            | Devices::HotPlug { .. }
             | Devices::Preferences
             | Devices::Portable { .. }
             | Devices::Sharing { .. },
@@ -710,7 +716,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Windows
             | Devices::Interaction
             | Devices::UsbInteraction
-            | Devices::HotPlug
+            | Devices::HotPlug { is_isolated: true }
             | Devices::Timing
             | Devices::Components
             | Devices::Desktop(_)
@@ -747,8 +753,10 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     }
     // Un dispositivo virtuale rispetta l'isolamento solo con `iommu_platform`.
     let isolated = "disable-legacy=on,iommu_platform=on";
-    // Solo dietro una porta PCI Express un dispositivo offre il ripristino.
-    let port = |index| format!("pcie-root-port,id=port{index},chassis={}", index + 1);
+    // Solo dietro una porta PCI Express un dispositivo offre il ripristino. Ciò che si può togliere a computer acceso resta
+    // fermo finché qualcuno non lo autorizza: QEMU lo dichiara per ogni porta, se non si chiede il contrario.
+    let bay = |index| format!("pcie-root-port,id=port{index},chassis={}", index + 1);
+    let port = |index| format!("{},hotplug=off", bay(index));
     match devices {
         Devices::None
         | Devices::Network
@@ -892,7 +900,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Windows
         | Devices::Interaction
         | Devices::UsbInteraction
-        | Devices::HotPlug
+        | Devices::HotPlug { .. }
         | Devices::Backups
         | Devices::Repairs
         | Devices::Vpn
@@ -925,7 +933,18 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 devices,
                 Devices::Disks(Interface::Sata) | Devices::Installed(Interface::Sata)
             );
-            if !is_sata {
+            if matches!(devices, Devices::HotPlug { .. }) {
+                // Il sistema è su un disco che si può togliere, e un altro viene prima.
+                let index = hotplug::OTHER_DISK;
+                add("-device", bay(index));
+                let other = "driver=null-co,size=16777216,read-zeroes=on,node-name=altro";
+                add("-blockdev", other.into());
+                add(
+                    "-device",
+                    format!("nvme,serial=altro,bus=port{index},drive=altro"),
+                );
+                add("-device", bay(0));
+            } else if !is_sata {
                 for index in 0..count {
                     add("-device", port(index));
                 }
@@ -1007,7 +1026,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         devices,
         Devices::Interaction
             | Devices::UsbInteraction
-            | Devices::HotPlug
+            | Devices::HotPlug { .. }
             | Devices::Timing
             | Devices::Components
             | Devices::Desktop(_)
@@ -1049,7 +1068,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     }
     if is_used {
         let kinds: &[&str] = match devices {
-            Devices::UsbInteraction | Devices::HotPlug => &[],
+            Devices::UsbInteraction | Devices::HotPlug { .. } => &[],
             // Con una posizione assoluta la finestra di QEMU non deve catturare il mouse.
             Devices::Desktop(Script::Real) => &["keyboard", "tablet"],
             Devices::Interaction | Devices::Components | Devices::Desktop(_) => {
@@ -1065,7 +1084,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             let devices = [&usb::DEVICES[..], &external::DEVICES, &[headphones]].concat();
             add_usb(&mut add, port(10), 10, &devices);
         }
-        if devices == Devices::HotPlug {
+        if matches!(devices, Devices::HotPlug { .. }) {
             add_external_disks(&mut add, directory, external::COUNT)?;
             let path = option_value(&sound::played(directory))?;
             add("-audiodev", play_to(hotplug::SOUND, &path));
@@ -1075,7 +1094,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             let property = "ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off";
             add("-global", property.into());
             for index in hotplug::PORTS {
-                add("-device", port(index));
+                add("-device", bay(index));
             }
         }
         if devices == Devices::Desktop(Script::Files) {

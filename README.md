@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 29% fatto, 71% da fare.**
 
-Su 246 voci, 8 sono complete, 168 funzionano solo in QEMU e 70 sono da fare.
+Su 248 voci, 8 sono complete, 169 funzionano solo in QEMU e 71 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -43,7 +43,7 @@ Su 246 voci, 8 sono complete, 168 funzionano solo in QEMU e 70 sono da fare.
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 35% | 0 | 5 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `████░░░░░░` 41% | 0 | 5 | 1 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
-| 7 | Driver e dispositivi virtuali | `████░░░░░░` 43% | 0 | 20 | 3 | 4 | conclusa |
+| 7 | Driver e dispositivi virtuali | `████░░░░░░` 42% | 0 | 21 | 4 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 37% | 0 | 9 | 3 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 40% | 0 | 4 | 1 | 3 | conclusa |
 | 10 | Rete | `███░░░░░░░` 30% | 0 | 9 | 6 | 4 | conclusa |
@@ -110,13 +110,13 @@ I driver sono programmi isolati. Un gestore sceglie quello adatto a ogni disposi
 | Input | Tastiera, mouse, tavoletta e schermo tattile VirtIO; tastiere, mouse e tavolette USB, anche collegati a computer acceso, provati con dispositivi simulati |
 | Numeri casuali | Dispositivo VirtIO |
 
-Anche le schede PCI Express si collegano e si tolgono a computer acceso, dove l'alloggiamento lo permette: in una macchina simulata si può aggiungere una scheda audio, una scheda di rete, un disco NVMe o un controller USB e usarli subito. Un disco aggiunto così si usa come una chiavetta e non può mai prendere il posto di quello del sistema.
+Anche le schede PCI Express si collegano e si tolgono a computer acceso, dove l'alloggiamento lo permette: in una macchina simulata si può aggiungere una scheda audio, una scheda di rete, un disco NVMe o un controller USB. **Una scheda nuova resta ferma, senza driver e senza accesso alla memoria, finché un amministratore non la autorizza con la password**; la finestra per farlo manca ancora. Un disco aggiunto così si usa come una chiavetta e non può mai prendere il posto di quello del sistema.
 
 A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dati personali. Nessuno lo invia.
 
 **Limiti:** nessun dispositivo fisico è stato provato. I concentratori USB sono provati solo nella versione 1.1. Mancano altri dispositivi USB, Wi-Fi, Bluetooth, touchpad e driver per schede grafiche reali.
 
-**Approfondimenti:** [dispositivi](docs/kernel/dispositivi.md) · [gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) · [dischi](docs/drivers/dischi.md) · [schede di rete](docs/drivers/schede-di-rete.md) · [schede audio](docs/drivers/schede-audio.md) · [tastiere, mouse e schermi tattili](docs/drivers/input.md) · [USB](docs/drivers/usb.md) · [schermi](docs/drivers/schermi.md) · [diagnostica locale](docs/services/diagnostica.md)
+**Approfondimenti:** [dispositivi](docs/kernel/dispositivi.md) · [gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) · [autorizzazione delle schede](docs/drivers/autorizzazione-delle-schede.md) · [dischi](docs/drivers/dischi.md) · [schede di rete](docs/drivers/schede-di-rete.md) · [schede audio](docs/drivers/schede-audio.md) · [tastiere, mouse e schermi tattili](docs/drivers/input.md) · [USB](docs/drivers/usb.md) · [schermi](docs/drivers/schermi.md) · [diagnostica locale](docs/services/diagnostica.md)
 <!-- fine area: driver -->
 
 <!-- area: file -->

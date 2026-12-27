@@ -256,6 +256,16 @@ pub(crate) fn create_interaction(
     create(directory, &[("sessione", program.clone())])
 }
 
+/// Come [`create_interaction`], con un amministratore che può autorizzare le schede.
+pub(crate) fn create_hotplug(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let program = find(programs, "prova-interazione")?;
+    add_services(directory)?;
+    create(
+        directory,
+        &["accesso", "sessione"].map(|name| (name, program.clone())),
+    )
+}
+
 /// Come [`create_identity`], con il programma che prova i permessi e un'applicazione installata.
 pub(crate) fn create_permissions(
     directory: &Path,
@@ -2062,4 +2072,30 @@ fn read_file(volume: &Path, path: &str) -> Result<Vec<u8>, Error> {
         .output()
         .map_err(|error| format!("impossibile avviare debugfs: {error}"))?;
     Ok(output.stdout)
+}
+
+/// Decisioni sulle schede collegate a computer acceso.
+pub(crate) fn check_hotplug(directory: &Path) -> Result<(), Error> {
+    let operations = read_operations(&extract(directory)?)?;
+    let found: Vec<&str> = operations
+        .iter()
+        .filter_map(|operation| operation.strip_prefix("NOVA scheda-"))
+        .collect();
+    const ALLOWED: [&str; 2] = ["in-attesa sistema riuscita", "autorizzata ada riuscita"];
+    let mut expected = vec![
+        "in-attesa sistema riuscita",
+        "autorizzata ada vietata",
+        "autorizzata ada vietata",
+        "autorizzata ada fallita",
+        "autorizzata ada vietata",
+        "rifiutata ada riuscita",
+        "autorizzata ada riuscita",
+    ];
+    // Rete due volte, disco e controller USB due volte. L'ultima scheda viene tolta senza una decisione.
+    expected.extend([ALLOWED; 5].as_flattened());
+    expected.push("in-attesa sistema riuscita");
+    if found != expected {
+        return Err(format!("operazioni inattese: {found:#?}").into());
+    }
+    Ok(())
 }

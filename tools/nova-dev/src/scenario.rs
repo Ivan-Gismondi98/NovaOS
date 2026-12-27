@@ -95,8 +95,11 @@ pub(crate) enum Devices {
     Interaction,
     /// Come [`Self::Interaction`], ma tastiera e mouse sono USB e lo schermo tattile manca.
     UsbInteraction,
-    /// Come [`Self::Interaction`], con schede PCI Express collegate e tolte a macchina accesa.
-    HotPlug,
+    /// Come [`Self::Interaction`], con schede PCI Express collegate e tolte a macchina accesa. Senza isolamento della
+    /// memoria nessuna si può usare.
+    HotPlug {
+        is_isolated: bool,
+    },
     /// Copie automatiche su un disco USB.
     Backups,
     /// Riparazione di un disco USB.
@@ -207,7 +210,7 @@ impl Devices {
                 | Self::Windows
                 | Self::Interaction
                 | Self::UsbInteraction
-                | Self::HotPlug
+                | Self::HotPlug { .. }
                 | Self::Backups
                 | Self::Repairs
                 | Self::Vpn
@@ -2213,7 +2216,7 @@ pub(crate) const ALL: &[Scenario] = &[
         program: Program::Kernel,
         optional_data: false,
         programs: false,
-        devices: Devices::HotPlug,
+        devices: Devices::HotPlug { is_isolated: true },
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
@@ -2230,6 +2233,24 @@ pub(crate) const ALL: &[Scenario] = &[
             "Driver usb pronto",
             "Testo: chiusa",
             "Interazione provata",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "schede-non-isolate",
+        description: "scheda che non si può autorizzare, senza isolamento della memoria",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::HotPlug { is_isolated: false },
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Scheda ferma: 1b36:0010, il computer non può limitarne la memoria",
+            "Finestre pronte",
+            "Scheda non isolata rifiutata",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

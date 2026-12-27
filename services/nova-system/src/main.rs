@@ -17,6 +17,7 @@ macro_rules! log {
 }
 
 mod audit;
+mod cards;
 mod devices;
 mod diagnostics;
 mod external;
@@ -37,11 +38,12 @@ use core::arch::naked_asm;
 use core::time::Duration;
 
 use nova_audit_log::Result as Outcome;
-use nova_identity_client::{Error, Identity, Reply, Request, Role, User};
+use nova_device_access_client::{self as access, Failure};
+use nova_identity_client::{Error, Identity, Reply, Request, Role, Ticket, User};
 use nova_permissions_client::{Owner, Permissions, Reply as Allowed, Request as Question};
 use nova_program::files::{self, Access, Folder};
 use nova_rt::heap::Heap;
-use nova_rt::ipc::{Channel, Handle, wait};
+use nova_rt::ipc::{Channel, Event, Handle, wait};
 use nova_rt::process;
 use nova_rt::{CallError, Rights};
 use nova_secrets_client::{Request as Secret, Secrets};
@@ -259,9 +261,9 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
     let own = (resources.pages / OWN_SHARE).clamp(MINIMUM_OWN_PAGES, MAXIMUM_OWN_PAGES);
     let used = own + DEVICE_PAGES + volumes::PAGES;
     let pages = resources.pages.saturating_sub(used);
-    let devices = Devices::start(resources)?;
+    let mut devices = Devices::start(resources)?;
     // Un controller USB può arrivare in seguito.
-    let can_grow = resources.news().is_some();
+    let can_grow = devices.can_grow();
     let pages = if devices.usb_controllers() > 0 || can_grow {
         pages.saturating_sub(external::PAGES)
     } else {
@@ -269,7 +271,11 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
     };
     // Con due versioni il volume dipende da quella avviata, indicata dalla partizione di avvio.
     let known = resources.volume.or(resources.boot);
-    let disk = Disk::find(&devices, known.ok_or(Problem::Missing("volume="))?)?;
+    let disk = Disk::find(
+        &mut devices,
+        resources,
+        known.ok_or(Problem::Missing("volume="))?,
+    )?;
     let slots = match resources.boot {
         Some(boot) => Slots::find(&disk, boot)?,
         None => None,
@@ -309,6 +315,7 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
         base,
         services,
         vpn_secrets: None,
+        card_news: None,
     };
     if action != STARTED {
         system.services.signals.send(signals::FAILED);
@@ -419,6 +426,8 @@ struct System<'a> {
     pages: u64,
     /// Segreti consegnati al servizio della VPN, se la sessione lo ha raggiunto.
     vpn_secrets: Option<u32>,
+    /// Avvisa la sessione che l'elenco delle schede è cambiato, se lo ha chiesto.
+    card_news: Option<Event>,
 }
 
 /// Ciò che una sessione può chiedere mentre è aperta.
@@ -428,6 +437,8 @@ struct Desk {
     preferences: Option<Channel>,
     /// Ingresso al servizio della VPN, che senza richieste non occupa memoria.
     vpn: Option<Channel>,
+    /// Schede in attesa. Un ospite non le vede, perché non può decidere.
+    cards: Option<Channel>,
     user: User,
     look: Option<Look>,
     lock: Lock,
@@ -564,6 +575,8 @@ impl System<'_> {
         let [preferences_door, preferences] = Channel::pair()?;
         let has_vpn = self.services.has_vpn && network.is_some() && user.role != Role::Guest;
         let [vpn_door, vpn] = Channel::pair()?;
+        let [cards_near, cards] = Channel::pair()?;
+        let has_cards = self.base.devices.can_grow() && user.role != Role::Guest;
         let sound = Sound::OpenSession(match user.role {
             Role::Guest => None,
             Role::Standard | Role::Administrator => Some(user.id),
@@ -597,6 +610,7 @@ impl System<'_> {
                 external.map(|disks| (nova_external_disks::SERVICE, disks)),
                 machine.map(|machine| (session_codes::MACHINE, Channel(machine))),
                 has_vpn.then_some((nova_vpn_client::SERVICE, vpn)),
+                has_cards.then_some((access::SERVICE, cards)),
             ],
         };
         let program = Session::start(&self.base.volumes, launch)?;
@@ -605,6 +619,7 @@ impl System<'_> {
             display: has_display.then_some(display_door),
             preferences: look.as_ref().map(|_| preferences_door),
             vpn: has_vpn.then_some(vpn_door),
+            cards: has_cards.then_some(cards_near),
             user: user.clone(),
             look,
             lock,
@@ -619,6 +634,7 @@ impl System<'_> {
             }
             _ => Outcome::Failure,
         };
+        self.card_news = None;
         // Le chiavi e la rete non restano a chi entra dopo.
         if let Some(id) = self.vpn_secrets.take() {
             self.services.close_vpn(&self.base)?;
@@ -694,6 +710,102 @@ impl System<'_> {
         self.services.open_vpn(&self.base, &user.name, secrets)
     }
 
+    /// Risponde alla sessione sulle schede in attesa. Falso se non può più farlo.
+    fn answer_cards(
+        &mut self,
+        channel: &Channel,
+        user: &User,
+        is_locked: bool,
+    ) -> Result<bool, Problem> {
+        let mut problem = None;
+        let is_open = access::answer(channel, |request| {
+            match self.answer_card(request, user, is_locked) {
+                Ok(answer) => answer,
+                Err(error) => {
+                    problem = Some(error);
+                    (access::Reply::Refused(Failure::NotFound), None)
+                }
+            }
+        });
+        problem.map_or(Ok(is_open), Err)
+    }
+
+    fn answer_card(
+        &mut self,
+        request: access::Request,
+        user: &User,
+        is_locked: bool,
+    ) -> Result<(access::Reply, Option<Handle>), Problem> {
+        let result = match request {
+            access::Request::Watch => {
+                let event = Event::new()?;
+                let copy = event.0.duplicate(Rights::WAIT | Rights::TRANSFER)?;
+                self.card_news = Some(event);
+                return Ok((access::Reply::Watching, Some(copy)));
+            }
+            access::Request::GetCard(index) => {
+                let card = self.base.devices.cards.get(index);
+                let reply = card.map_or(
+                    access::Reply::Refused(Failure::NotFound),
+                    access::Reply::Card,
+                );
+                return Ok((reply, None));
+            }
+            _ if is_locked => Err(Failure::Locked),
+            access::Request::Allow { ticket, card } => self.allow_card(user, ticket, card)?,
+            access::Request::Refuse(card) => {
+                let result = self.base.devices.refuse(card);
+                if result.is_ok() {
+                    let audit = &mut self.services.audit;
+                    audit.record("scheda-rifiutata", &user.name, Outcome::Success);
+                }
+                result
+            }
+        };
+        if result.is_ok() {
+            self.tell_cards();
+        }
+        let reply = result.map_or_else(access::Reply::Refused, |()| access::Reply::Done);
+        Ok((reply, None))
+    }
+
+    /// Attiva una scheda, se il biglietto è di un amministratore.
+    fn allow_card(
+        &mut self,
+        user: &User,
+        ticket: [u8; 16],
+        card: u32,
+    ) -> Result<Result<(), Failure>, Problem> {
+        let request = Request::RedeemDevice(Ticket(ticket));
+        let administrator = match self.services.ask_identity(&self.base, &request) {
+            Ok((Reply::User(administrator), _)) => Some(administrator),
+            Err(Problem::Identity(Error::Refused(_))) => None,
+            Ok(_) => return Err(Problem::Reply),
+            Err(problem) => return Err(problem),
+        };
+        let result = match administrator {
+            Some(_) => self.base.devices.allow(self.resources, card)?,
+            None => Err(Failure::Denied),
+        };
+        let name =
+            administrator.map_or_else(|| user.name.clone(), |administrator| administrator.name);
+        let outcome = match result {
+            Ok(()) => Outcome::Success,
+            Err(Failure::Denied) => Outcome::Denied,
+            Err(_) => Outcome::Failure,
+        };
+        let audit = &mut self.services.audit;
+        audit.record("scheda-autorizzata", &name, outcome);
+        Ok(result)
+    }
+
+    /// Avvisa la sessione che l'elenco delle schede è cambiato.
+    fn tell_cards(&self) {
+        if let Some(news) = &self.card_news {
+            let _ = news.signal();
+        }
+    }
+
     /// Registra i dischi esterni collegati e tolti.
     fn check_external(&mut self) -> Result<(), Problem> {
         while let Some(change) = self.external.check(self.resources, &self.base.devices)? {
@@ -720,18 +832,27 @@ impl System<'_> {
         Ok(())
     }
 
-    /// Accoglie i dispositivi collegati a computer acceso, e li consegna a chi li usa quando il loro driver è pronto.
+    /// Accoglie le schede collegate a computer acceso, che restano ferme, e consegna a chi li usa i dispositivi di quelle
+    /// autorizzate, quando il loro driver è pronto.
     fn check_devices(&mut self) -> Result<(), Problem> {
-        self.base.devices.receive(self.resources)?;
+        let has_new = self.base.devices.receive(self.resources);
         let (added, has_removed) = self.base.devices.check()?;
         for added in &added {
             self.services
                 .renew(&self.base, Devices::kinds(&added.driver))?;
         }
+        let has_lost = self.base.devices.cards.forget_removed(self.resources);
+        let has_removed = has_removed || has_lost;
         if has_removed {
             self.resources.forget_removed();
         }
+        if has_new || has_lost {
+            self.tell_cards();
+        }
         let audit = &mut self.services.audit;
+        if has_new {
+            audit.record("scheda-in-attesa", "sistema", Outcome::Success);
+        }
         for _ in added.iter().filter(|added| added.is_new) {
             audit.record("dispositivo-collegato", "sistema", Outcome::Success);
         }
@@ -755,17 +876,22 @@ impl System<'_> {
 
     /// Attende un avviso dai componenti o da `others`, di cui restituisce la posizione.
     fn wait<'a>(
-        &'a self,
+        &self,
         others: impl Iterator<Item = &'a Handle>,
         deadline: Option<Duration>,
     ) -> Result<Option<usize>, Problem> {
+        let devices = self.resources.devices();
         let handles = self.base.devices.manager.handles().into_iter();
         let handles = handles.chain(self.base.volumes.manager.handles());
         let handles = handles.chain(self.services.handles());
         let handles = handles.chain(self.resources.news());
-        let mut handles: Vec<_> = handles.chain(self.external.handles()).collect();
+        let handles = handles.chain(self.base.devices.cards.handles(&devices));
+        let mut handles: Vec<&Handle> = handles.chain(self.external.handles()).collect();
         let first = handles.len();
-        handles.extend(others);
+        // Durano più dei precedenti, che `extend` vorrebbe uguali.
+        for other in others {
+            handles.push(other);
+        }
         let external = self.external.deadline(&self.base.devices);
         let deadline = deadline.into_iter().chain(external).min();
         let timeout = deadline.map(|deadline| deadline.saturating_sub(nova_rt::now()));
@@ -809,6 +935,11 @@ impl System<'_> {
             {
                 desk.vpn = None;
             }
+            if let Some(channel) = &desk.cards
+                && !self.answer_cards(channel, &desk.user, desk.lock.is_locked())?
+            {
+                desk.cards = None;
+            }
             if self.services.look_links() != links {
                 // È ripartito proprio per rispondere: non sa ancora se lo schermo è bloccato, e nasconde le finestre.
                 continue;
@@ -825,7 +956,7 @@ impl System<'_> {
             let changes = desk.look.as_ref().and_then(Look::changes);
             let date = desk.look.as_ref().and_then(Look::date);
             let signals = [changes, date, desk.lock.news()];
-            let doors = [&desk.display, &desk.preferences, &desk.vpn]
+            let doors = [&desk.display, &desk.preferences, &desk.vpn, &desk.cards]
                 .into_iter()
                 .flatten();
             let handles = signals.into_iter().flatten();

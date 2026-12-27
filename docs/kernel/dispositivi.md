@@ -14,7 +14,7 @@ Una regione di registri resta esclusa se non è allineata a una pagina, se divid
 
 ## Collegamento a computer acceso
 
-Un thread del kernel segue gli alloggiamenti PCI Express che dichiarano di accettare dispositivi a computer acceso. Attende i loro interrupt, senza controllarli di continuo. Non segue quelli che si dichiarano vuoti pur contenendo un dispositivo: se ne occupa il firmware, e il dispositivo resta fisso.
+Un thread del kernel segue gli alloggiamenti PCI Express che dichiarano di accettare dispositivi a computer acceso. Attende i loro interrupt, senza controllarli di continuo. Non segue quelli che si dichiarano vuoti pur contenendo un dispositivo: se ne occupa il firmware, e il dispositivo non si può togliere mentre è in uso.
 
 Quando compare un dispositivo, il kernel:
 
@@ -22,6 +22,8 @@ Quando compare un dispositivo, il kernel:
 2. gli assegna gli indirizzi, dentro le finestre che il firmware ha lasciato al collegamento;
 3. lo aggiunge all'unità che ne isola la memoria;
 4. lo consegna al programma iniziale, con lo stesso messaggio usato all'avvio.
+
+Con ogni dispositivo il messaggio indica l'alloggiamento, anche se è lasciato al firmware, e se la memoria è isolata. Il programma iniziale tiene [ferme](../drivers/autorizzazione-delle-schede.md) le schede che si possono togliere finché un amministratore non le autorizza.
 
 Per toglierlo si preme il pulsante dell'alloggiamento. L'handle del dispositivo si segnala: chi lo attende sa che deve lasciarlo. Quando nessuno lo usa più, o dopo 10 secondi, l'alloggiamento si spegne. Se il dispositivo viene tolto senza preavviso, risulta subito perso.
 

@@ -1026,6 +1026,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-device-access-client"
+version = "0.0.0"
+dependencies = [
+ "nova-device-access-protocol",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-device-access-protocol"
+version = "0.0.0"
+
+[[package]]
 name = "nova-device-manager"
 version = "0.0.0"
 dependencies = [
@@ -2119,6 +2131,7 @@ dependencies = [
  "nova-boot-screen-driver",
  "nova-boot-slots",
  "nova-clock-client",
+ "nova-device-access-client",
  "nova-diagnostics",
  "nova-disk-driver",
  "nova-display-client",
@@ -2479,6 +2492,7 @@ name = "nova-windows-test"
 version = "0.0.0"
 dependencies = [
  "nova-app-client",
+ "nova-device-access-client",
  "nova-display-client",
  "nova-display-protocol",
  "nova-external-disks",
