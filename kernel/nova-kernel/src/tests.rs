@@ -577,6 +577,33 @@ fn check_topology() {
         count(|place| place.node)
     );
 
+    const PAGES: u64 = 256;
+    for (index, place) in places.iter().enumerate() {
+        let node = place.node;
+        spawn(Class::Interactive, Affinity::only(index), move || {
+            let near = memory::count_near(&new_pages(PAGES));
+            assert!(
+                near as u64 == PAGES,
+                "processore {index}, nodo {node}: {near} pagine vicine su {PAGES}"
+            );
+        })
+        .join();
+    }
+    // Quando un nodo è pieno le pagine arrivano dall'altro. Le risorse dell'ultimo thread si recuperano poco dopo la sua
+    // fine, forse durante la prova: una pagina persa manca invece sempre.
+    let is_whole = (0..20).any(|_| {
+        let free = memory::free_frames();
+        let found = memory::check_every_frame();
+        let is_whole = found == Ok(free);
+        if !is_whole {
+            println!("Pagine libere {free}, trovate {found:?}");
+            sleep(20);
+        }
+        is_whole
+    });
+    assert!(is_whole, "pagine perse");
+    println!("Memoria vicina a ogni processore");
+
     let handles: Vec<_> = CORE
         .iter()
         .map(|core| {

@@ -855,7 +855,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "topologia",
-        description: "thread distribuiti tra core, cache e nodi",
+        description: "thread distribuiti tra core, cache e nodi, con memoria vicina",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -866,6 +866,7 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "Processori: 8, in uso 8",
             "Topologia: 8 processori, 4 core, 2 cache, 2 nodi",
+            "Memoria vicina a ogni processore",
             "Un core per ogni thread",
             KERNEL_FINISHED,
         ],

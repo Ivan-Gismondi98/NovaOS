@@ -30,6 +30,15 @@ All'avvio il kernel sostituisce le tabelle di pagina del loader con le proprie, 
 
 Nessuna pagina è insieme scrivibile ed eseguibile. Le aree riservate o difettose non sono mappate. L'area dinamica cambia posizione se la mappa diretta, scelta dal loader, occupa quella prevista.
 
+## Memoria vicina
+
+Nei computer con più CPU ogni CPU ha la propria memoria, e quella delle altre è più lenta. La tabella SRAT del firmware dice quali aree appartengono a ogni nodo. Le scelte e i motivi sono nella [decisione 0186](../decisions/0186-memoria-vicina.md).
+
+- Una pagina nuova viene dal nodo del processore che la chiede. Se è pieno, dalla zona con più pagine libere: la memoria finisce solo quando finisce ovunque.
+- Per i programmi conta chi usa la pagina per primo, perché è allora che viene assegnata.
+- I blocchi contigui, per dispositivi e pagine grandi, partono sempre dagli indirizzi più bassi.
+- Senza la tabella tutta la memoria è dello stesso nodo. Se è sbagliata la memoria resta corretta, solo meno vicina.
+
 ## Regole
 
 - Una pagina fisica ha un solo proprietario: l'allocatore, le tabelle di pagina oppure un blocco `Pages`. Fanno eccezione le pagine che più processi hanno [in comune](processi.md#memoria): torna libera quella che tutti hanno restituito.
@@ -50,14 +59,16 @@ Nessuna pagina è insieme scrivibile ed eseguibile. Le aree riservate o difettos
 
 ## Prove
 
-Su Linux: assegnazione, esaurimento, blocchi contigui, doppie restituzioni, pagine in comune, unione degli intervalli, permessi, pagine grandi, confini degli indirizzi e annullamento delle mappe incomplete.
+Su Linux: assegnazione, esaurimento, blocchi contigui, doppie restituzioni, pagine in comune, nodi, unione degli intervalli, permessi, pagine grandi, confini degli indirizzi e annullamento delle mappe incomplete.
 
-In QEMU, con gli [scenari](../development/build-e-test.md#scenari): `memoria` occupa tutte le pagine fisiche e verifica che siano distinte, poi alterna migliaia di allocazioni e controlla che nulla vada perso. Gli altri provano un accesso vietato ciascuno.
+In QEMU, con gli [scenari](../development/build-e-test.md#scenari): `memoria` occupa tutte le pagine fisiche e verifica che siano distinte, poi alterna migliaia di allocazioni e controlla che nulla vada perso. `topologia` verifica che le pagine siano vicine a chi le chiede e che con un nodo pieno arrivino dall'altro. Gli altri provano un accesso vietato ciascuno.
 
 Le prove sono state controllate alterando il codice: con la mappa diretta scrivibile, senza SMAP, senza aggiornare le traduzioni memorizzate dal processore o con pagine assegnate due volte, lo scenario corrispondente fallisce.
 
 ## Limiti attuali
 
+- Le pagine già assegnate non cambiano nodo, e un programma non può sceglierlo.
+- Al massimo 64 aree di nodi diversi: oltre, le altre restano del nodo precedente.
 - Un solo spazio di indirizzamento.
 - Lo heap non restituisce pagine; le tabelle di pagina vuote non vengono recuperate.
 - Una pagina da 2 MiB non si può dividere.

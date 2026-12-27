@@ -19,6 +19,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use core::{mem, ptr, slice};
 
 use nova_abi::{DEFAULT_STACK_PAGES, PLACED_END, PLACED_START, PlacedAccess};
+use nova_acpi::Nodes;
 use nova_boot_protocol::{BootInfo, PhysRange, RegionKind};
 use nova_hal::{Access, AddressSpace, Cache, Lock, MapError, PAGE_SIZE};
 use nova_iommu::Tables;
@@ -27,7 +28,7 @@ use nova_speculation::{barrier, confine};
 
 use crate::device::Control;
 use crate::object::SharedMemory;
-use crate::{entry, heap};
+use crate::{entry, heap, processors};
 
 /// La memoria più bassa resta fuori dall'allocatore: alcuni firmware la usano senza dichiararlo e
 /// servirà ad avviare gli altri processori.
@@ -339,7 +340,11 @@ fn dynamic_start(info: &BootInfo<'_>) -> u64 {
 /// Esegue un'operazione sulla memoria già inizializzata.
 fn with<T>(operation: impl FnOnce(&mut Memory) -> T) -> T {
     match MEMORY.lock().as_mut() {
-        Some(memory) => operation(memory),
+        Some(memory) => {
+            // Finché il blocco è occupato il thread non cambia processore.
+            memory.frames.prefer(processors::current_node());
+            operation(memory)
+        }
         None => panic!("memoria non ancora inizializzata"),
     }
 }
@@ -1487,6 +1492,30 @@ pub(crate) fn with_startup_page<T>(
     })?;
     nova_hal::flush_all_processors();
     Ok(result)
+}
+
+/// Indica quali aree di memoria sono vicine a quali processori.
+pub(crate) fn set_nodes(nodes: &Nodes<'_>) {
+    with(|memory| {
+        for (area, node) in nodes.memory() {
+            if !memory.frames.set_node(area.start, area.end, node) {
+                println!("Aree di memoria oltre il limite: vicinanza ignorata per le altre");
+                break;
+            }
+        }
+    });
+}
+
+/// Pagine di un'area che si trovano nel nodo del processore corrente.
+pub(crate) fn count_near(pages: &Pages) -> usize {
+    let node = processors::current_node();
+    with(|memory| {
+        (pages.start..pages.start + pages.length)
+            .step_by(PAGE_SIZE as usize)
+            .filter_map(|address| memory.space.translate(address))
+            .filter(|(physical, _)| memory.frames.node_of(*physical) == Some(node))
+            .count()
+    })
 }
 
 /// Pagine libere.

@@ -32,7 +32,7 @@ Come descritto in [Processori](../kernel/processori.md#topologia).
 - Le preferenze valgono solo tra processori liberi: nessuno resta fermo se un thread può usarlo.
 - Con il computer scarico, il lavoro di fondo usa i core efficienti e dura di più.
 - Il tempo su un core lento vale quanto quello su uno veloce, quando si divide tra i thread.
-- La memoria si assegna ancora senza guardare il nodo.
+- La memoria segue il nodo con la [decisione 0186](0186-memoria-vicina.md).
 
 ## Verifica
 
