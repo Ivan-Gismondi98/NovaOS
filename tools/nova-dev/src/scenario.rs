@@ -1995,6 +1995,26 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "rustyfiles",
+        description: "file veri: schede, copia da una chiavetta, ricerca, annullamento e Cestino",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Files),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di anna",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "tempi-finestre",
         description: "tempi delle finestre in Full HD e in 4K, significativi solo con --kvm",
         program: Program::Kernel,

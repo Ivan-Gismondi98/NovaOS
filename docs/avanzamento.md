@@ -186,7 +186,8 @@ Peso 8, in corso.
 - da fare: schermata di accesso e blocco dello schermo
 - QEMU, `impostazioni`: RustySettings, con aspetto, dock e permessi delle applicazioni
 - da fare: RustySettings, con audio, schermi, energia e account
-- da fare: RustyFiles
+- QEMU, `rustyfiles`: RustyFiles, con schede, ricerca, copie verificate, annullamento e Cestino
+- da fare: RustyFiles, con anteprime delle immagini, archivi compressi e scrittura sui dischi esterni
 - da fare: RustyTerminal
 - da fare: RustyMonitor e RustySecurity
 - da fare: profili dei gesti salvati ed Edit Mode

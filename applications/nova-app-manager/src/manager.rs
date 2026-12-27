@@ -1,6 +1,7 @@
 //! Parte che usa i servizi di NOVA OS.
 
 use std::collections::VecDeque;
+use std::fs;
 use std::io;
 use std::mem::{self, ManuallyDrop};
 use std::os::nova::CommandExt;
@@ -34,6 +35,8 @@ const DESKTOP_NAME: &str = "Scrivania";
 const DESKTOP: u32 = 0;
 /// Impostazioni: l'unica applicazione che cambia le preferenze dell'utente e i permessi delle altre.
 const SETTINGS: &str = "impostazioni";
+/// Il programma con cui l'utente gestisce i file.
+const FILES: &str = "rustyfiles";
 /// Servizio della sessione che riceve, oltre a quelli di ogni applicazione.
 const SETTINGS_SERVICE: &str = nova_preferences_client::SERVICE;
 /// Applicazioni avviate nello stesso momento.
@@ -73,6 +76,8 @@ struct Running {
     display: Option<Entrance>,
     /// Per le impostazioni, il canale con cui chiedono e cambiano i permessi.
     requests: Option<Channel>,
+    /// Applicazione del sistema che si apre una sola volta.
+    is_single: bool,
 }
 
 /// Scrivania avviata.
@@ -396,8 +401,10 @@ impl Manager {
     fn launch(&mut self, name: &str) -> Result<u32, Refusal> {
         let application = open(name)?;
         let is_settings = application.is_system && name == SETTINGS;
-        // Una sola alla volta: due mostrerebbero le stesse scelte.
-        let same = |running: &&Running| is_settings && running.requests.is_some();
+        let is_files = application.is_system && name == FILES;
+        // Una sola alla volta: due mostrerebbero le stesse scelte, o modificherebbero insieme gli stessi file.
+        let is_single = is_settings || is_files;
+        let same = |running: &&Running| is_single && running.is_single && running.name == name;
         if let Some(running) = self.running.iter().find(same) {
             return Ok(running.id);
         }
@@ -444,6 +451,8 @@ impl Manager {
         let command = command.and_then(|mut command| {
             if is_settings {
                 requests = Some(self.give_settings(&mut command, id)?);
+            } else if is_files {
+                self.give_files(&mut command, id)?;
             }
             Ok(command)
         });
@@ -462,8 +471,27 @@ impl Manager {
             child,
             display,
             requests,
+            is_single,
         });
         Ok(id)
+    }
+
+    /// Consegna i documenti, che l'utente può modificare, e i dischi esterni. Il resto della cartella personale, come i
+    /// dati delle applicazioni, non si vede.
+    fn give_files(&mut self, command: &mut Command, id: u32) -> io::Result<()> {
+        let documents = Path::new(HOME).join("documenti");
+        fs::create_dir_all(&documents)?;
+        command.folder("/documenti", documents, true);
+        let mut relays = self.relays.iter_mut();
+        let service = nova_external_disks::SERVICE;
+        let relay = relays.find(|relay| relay.name() == service);
+        let opened = relay.map_or(Ok(None), |relay| relay.open(id));
+        // Senza dischi esterni i documenti si usano comunque.
+        if let Ok(Some((name, channel))) = opened {
+            // Ora appartiene al comando.
+            command.service(name, ManuallyDrop::new(channel).0.raw());
+        }
+        Ok(())
     }
 
     /// Consegna ciò che serve solo alle impostazioni, e restituisce il canale da cui arriveranno le loro richieste.

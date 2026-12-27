@@ -156,6 +156,7 @@ impl Element {
                 | Kind::Radio { selected, .. }
                 | Kind::GridItem { selected, .. }
                 | Kind::Grip { selected, .. } => Some(selected),
+                Kind::ListItem { selected, .. } => selected,
                 _ => None,
             },
             position: None,

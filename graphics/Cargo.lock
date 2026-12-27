@@ -648,6 +648,7 @@ dependencies = [
  "nova-theme",
  "nova-ui",
  "nova-window-manager",
+ "rusty-files",
  "rusty-settings",
 ]
 
@@ -662,6 +663,14 @@ dependencies = [
 [[package]]
 name = "nova-display-protocol"
 version = "0.0.0"
+
+[[package]]
+name = "nova-external-disks"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "nova-volumes",
+]
 
 [[package]]
 name = "nova-file-protocol"
@@ -739,6 +748,10 @@ dependencies = [
 
 [[package]]
 name = "nova-interaction"
+version = "0.0.0"
+
+[[package]]
+name = "nova-partition"
 version = "0.0.0"
 
 [[package]]
@@ -884,6 +897,15 @@ dependencies = [
 [[package]]
 name = "nova-vfs"
 version = "0.0.0"
+
+[[package]]
+name = "nova-volumes"
+version = "0.0.0"
+dependencies = [
+ "nova-file-protocol",
+ "nova-partition",
+ "nova-supervision",
+]
 
 [[package]]
 name = "nova-wallpaper"
@@ -1108,6 +1130,18 @@ name = "rustc-hash"
 version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
+
+[[package]]
+name = "rusty-files"
+version = "0.0.0"
+dependencies = [
+ "nova-display-client",
+ "nova-display-protocol",
+ "nova-external-disks",
+ "nova-preferences",
+ "nova-rt",
+ "nova-ui",
+]
 
 [[package]]
 name = "rusty-settings"

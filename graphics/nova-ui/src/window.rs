@@ -1,5 +1,7 @@
 //! Collega un'applicazione al servizio grafico.
 
+use std::time::{Duration, Instant};
+
 use nova_display_client::{
     Area, Cursor, Display, EVENTS_LENGTH, Error, EventKind, Image, Size, Window, WindowId,
 };
@@ -10,6 +12,8 @@ use nova_rt::ipc::Channel;
 use crate::{Application, View};
 
 const WINDOW: WindowId = WindowId(1);
+/// Tempo dedicato al lavoro in corso prima di tornare agli eventi.
+const WORK: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Copy, Debug)]
 pub struct Options<'a> {
@@ -214,7 +218,13 @@ fn show(
 ) -> Result<(), Problem> {
     let mut buffer = [0; EVENTS_LENGTH];
     loop {
-        let events: Vec<_> = display.receive(&mut buffer, None)?.collect();
+        let pause = app.pause();
+        let events: Vec<_> = match display.receive(&mut buffer, pause) {
+            Ok(events) => events.collect(),
+            // Senza un'attesa il servizio non ha smesso di rispondere: non aveva nulla da dire.
+            Err(Error::TimedOut) if pause.is_some() => Vec::new(),
+            Err(error) => return Err(error.into()),
+        };
         for event in events {
             surface.handle(display, app, event.kind)?;
             match event.kind {
@@ -239,7 +249,22 @@ fn show(
                 _ => {}
             }
         }
+        if pause.is_some() && work(app) {
+            surface.view().invalidate();
+        }
         surface.draw(display, app)?;
+    }
+}
+
+/// Lavora per un po', se c'è un lavoro in corso, senza far attendere troppo la finestra. Vero se è da ridisegnare.
+fn work(app: &mut dyn Application) -> bool {
+    let start = Instant::now();
+    let mut has_changed = false;
+    loop {
+        has_changed |= app.work();
+        if app.pause() != Some(Duration::ZERO) || start.elapsed() >= WORK {
+            return has_changed;
+        }
     }
 }
 

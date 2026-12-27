@@ -168,6 +168,8 @@ pub(crate) enum Kind {
         detail: String,
         icon: &'static str,
         initial: Option<String>,
+        /// Assente se le righe si usano e basta, senza sceglierle.
+        selected: Option<bool>,
     },
     DockItem {
         label: String,
@@ -469,6 +471,7 @@ impl Node {
                 detail: detail.into(),
                 icon,
                 initial: None,
+                selected: None,
             },
         )
         .width(Length::Fill)
@@ -576,6 +579,14 @@ impl Node {
         {
             let first = label.chars().find(|character| character.is_alphanumeric());
             *initial = first.map(|first| first.to_uppercase().collect());
+        }
+        self
+    }
+
+    /// Riga di un elenco in cui si sceglie prima di agire.
+    pub fn selected(mut self, is_selected: bool) -> Self {
+        if let Kind::ListItem { selected, .. } = &mut self.kind {
+            *selected = Some(is_selected);
         }
         self
     }

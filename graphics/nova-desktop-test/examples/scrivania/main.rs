@@ -1,8 +1,9 @@
 //! Usa su Linux la stessa scrivania, con le stesse regole delle finestre, e scrive le azioni e le immagini attese da uno
-//! scenario: `scrivania -- <cartella> <scrivania, launcher o impostazioni>`.
+//! scenario: `scrivania -- <cartella> <scrivania, launcher, impostazioni o rustyfiles>`.
 
 #[path = "../../../nova-compositor/examples/comune/mod.rs"]
 mod comune;
+mod files;
 mod services;
 mod session;
 
@@ -15,12 +16,15 @@ use nova_desktop_test::{DRAFT, FAULT, FAULTS};
 use nova_display_protocol::Shortcut;
 use nova_preferences::Applications;
 use nova_ui::core::Role;
-use session::{APPLICATIONS, Session};
+use session::{APPLICATIONS, FILES, Session};
 
 const TAB: (u16, &str) = (0x2b, "tab");
 const ENTER: (u16, &str) = (0x28, "ret");
 const DOWN: (u16, &str) = (0x51, "down");
 const ESCAPE: (u16, &str) = (0x29, "esc");
+const DELETE: (u16, &str) = (0x4c, "delete");
+const F2: (u16, &str) = (0x3b, "f2");
+const Z: (u16, &str) = (0x1d, "z");
 
 const COSMIC: &str = "aspetto = scuro\ntema-scuro = cosmic";
 /// Accesa, invece di lasciar decidere al computer: le immagini attese non dipendono dalla sua velocità.
@@ -220,6 +224,71 @@ fn anna_settings(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Con il mouse: due schede, una copia da una chiavetta, la ricerca e il Cestino.
+fn mario_files(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, rusty_files::TITLE)?;
+    session.look("documenti")?;
+    session.click_in(Role::ListItem, "lettera.txt")?;
+    session.look("anteprima")?;
+    // Prima si sceglie, poi si apre.
+    session.click_in(Role::ListItem, "Viaggi")?;
+    session.click_in(Role::ListItem, "Viaggi")?;
+    session.look("cartella")?;
+    session.click_in(Role::Button, "Nuova scheda")?;
+    session.click_in(Role::NavigationItem, files::STICK)?;
+    session.look("chiavetta")?;
+    session.click_in(Role::ListItem, "Relazione finale.txt")?;
+    session.look("sola-lettura")?;
+    session.click_in(Role::Button, "Copia")?;
+    session.click_in(Role::NavigationItem, "Documenti")?;
+    session.click_in(Role::Button, "Incolla")?;
+    session.look("copiata")?;
+    session.click_in(Role::TextField, "Cerca qui")?;
+    session.write("orari")?;
+    session.look("ricerca")?;
+
+    session.click_in(Role::NavigationItem, "Documenti")?;
+    session.click_in(Role::ListItem, "bilancio.csv")?;
+    session.click_in(Role::Button, "Elimina")?;
+    session.click_in(Role::NavigationItem, "Cestino")?;
+    session.click_in(Role::ListItem, "bilancio.csv")?;
+    session.look("cestino")?;
+    session.click_in(Role::Button, "Elimina per sempre")?;
+    session.look("domanda")?;
+    session.click_in(Role::Button, "Elimina per sempre")?;
+    session.look("eliminato")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Con testo grande e scorciatoie da tastiera.
+fn anna_files(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.touch(Part::Dock, rusty_files::TITLE)?;
+    session.look("documenti")?;
+    session.click_in(Role::ListItem, "lettera.txt")?;
+    session.key(DELETE)?;
+    session.look("eliminata")?;
+    session.control(Z)?;
+    session.look("annullato")?;
+    session.click_in(Role::Button, "Crea cartella")?;
+    session.write("foto")?;
+    session.look("nome")?;
+    session.key(ENTER)?;
+    session.key(F2)?;
+    session.write("grafie")?;
+    session.key(ENTER)?;
+    session.look("rinominata")?;
+    session.click_in(Role::ListItem, "bilancio.csv")?;
+    session.key(DELETE)?;
+    session.look("nel-cestino")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Una sessione: utente, preferenze che `tools/nova-dev` scrive sul disco, azioni, uscita.
 type Turn = (&'static str, &'static str, fn(&mut Session) -> Outcome, End);
 
@@ -239,6 +308,11 @@ const SETTINGS: [Turn; 2] = [
     ("anna", GLASS, anna_settings, End::ShutDown),
 ];
 
+const RUSTY_FILES: [Turn; 2] = [
+    ("mario", "", mario_files, End::LogOut),
+    ("anna", DEEP_BLUE, anna_files, End::ShutDown),
+];
+
 fn main() -> Outcome {
     let mut arguments = std::env::args().skip(1);
     let output = PathBuf::from(arguments.next().ok_or("manca la cartella")?);
@@ -246,6 +320,7 @@ fn main() -> Outcome {
         Some("scrivania") => (DESKTOP.to_vec(), &APPLICATIONS),
         Some("launcher") => (LAUNCHER.to_vec(), &[]),
         Some("impostazioni") => (SETTINGS.to_vec(), &[]),
+        Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
         _ => return Err("scenario sconosciuto".into()),
     };
     fs::create_dir_all(&output)?;

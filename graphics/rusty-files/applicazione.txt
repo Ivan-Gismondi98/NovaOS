@@ -1,0 +1,5 @@
+identificativo = rustyfiles
+nome = RustyFiles
+versione = 0.0.0
+editore = NOVA OS
+descrizione = Documenti, dischi esterni e Cestino

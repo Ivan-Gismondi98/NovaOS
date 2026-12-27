@@ -1,0 +1,889 @@
+//! Stato della finestra e azioni dell'utente.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use nova_ui::core::{Action, Layer, TextEdit, WidgetId};
+use nova_ui::theme::ResolvedTheme;
+use nova_ui::{Application, Shortcut};
+
+use crate::disks::{Disk, Disks};
+use crate::folder::{self, Finder, Item};
+use crate::text;
+use crate::transfer::{Done, Failure, Kind, Transfer, clean, free_name, save_folder};
+use crate::trash::{Trash, Trashed};
+use crate::view::{
+    BACK, CANCEL, CHOOSE, CLOSE_TAB, COMMAND, CONFIRM, Command, DIALOG, DISK, DOCUMENTS, FORWARD,
+    ITEM, LIST, MAX_SHOWN, NAME, NEW_TAB, PREVIEW, REFRESH, SEARCH, STOP, TAB, TRASH, UP,
+};
+
+pub const TITLE: &str = "RustyFiles";
+/// Dimensioni della finestra, in punti.
+pub const SIZE: (u32, u32) = (1040, 640);
+pub const MINIMUM: (u32, u32) = (640, 440);
+
+/// Ogni quanto si cercano i dischi collegati e tolti.
+const LOOK: Duration = Duration::from_secs(2);
+pub(crate) const MAX_TABS: usize = 6;
+const MAX_UNDO: usize = 50;
+
+/// Che cosa mostra una scheda.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    Folder(PathBuf),
+    Trash,
+}
+
+#[derive(Debug)]
+pub(crate) struct Tab {
+    pub(crate) place: Place,
+    pub(crate) back: Vec<Place>,
+    pub(crate) forward: Vec<Place>,
+    pub(crate) items: Vec<Item>,
+    /// Percorsi scelti.
+    pub(crate) selected: BTreeSet<PathBuf>,
+    pub(crate) search: TextEdit,
+    /// Ricerca in corso o finita: gli elementi sono quelli trovati.
+    pub(crate) finder: Option<Finder>,
+    /// Anteprima del solo file scelto.
+    pub(crate) preview: Option<Result<String, &'static str>>,
+    pub(crate) scroll: f32,
+    pub(crate) preview_scroll: f32,
+}
+
+impl Tab {
+    fn new(place: Place) -> Self {
+        Self {
+            place,
+            back: Vec::new(),
+            forward: Vec::new(),
+            items: Vec::new(),
+            selected: BTreeSet::new(),
+            search: TextEdit::default(),
+            finder: None,
+            preview: None,
+            scroll: 0.0,
+            preview_scroll: 0.0,
+        }
+    }
+}
+
+/// Domanda aperta sopra alla finestra.
+#[derive(Debug)]
+pub(crate) enum Dialog {
+    NewFolder(TextEdit, Option<String>),
+    Rename(PathBuf, TextEdit, Option<String>),
+    /// Eliminazione definitiva: non si può annullare.
+    Destroy(Vec<Trashed>),
+    /// Si chiude la finestra durante una copia.
+    Leave,
+}
+
+/// Come tornare indietro.
+#[derive(Debug)]
+enum Undo {
+    Moved(Vec<Done>),
+    /// Elementi nuovi: vanno nel Cestino.
+    Added(Vec<PathBuf>),
+    Trashed(Vec<Trashed>),
+}
+
+pub struct Files {
+    /// Cartella dell'utente.
+    pub(crate) root: PathBuf,
+    trash: Trash,
+    disks: Box<dyn Disks>,
+    pub(crate) found: Vec<Disk>,
+    last_look: Instant,
+    pub(crate) tabs: Vec<Tab>,
+    pub(crate) current: usize,
+    /// Elementi copiati o tagliati.
+    clipboard: Option<(Kind, Vec<PathBuf>)>,
+    pub(crate) job: Option<Transfer>,
+    undo: Vec<Undo>,
+    pub(crate) dialog: Option<Dialog>,
+    /// Si scelgono più elementi, un tocco alla volta.
+    pub(crate) is_choosing: bool,
+    /// Esito dell'ultima azione.
+    pub(crate) message: Option<String>,
+    pub(crate) has_failed: bool,
+}
+
+impl Files {
+    pub fn new(root: PathBuf, disks: Box<dyn Disks>) -> Self {
+        let trash = Trash::new(root.clone());
+        let mut files = Self {
+            trash,
+            disks,
+            found: Vec::new(),
+            last_look: Instant::now(),
+            tabs: vec![Tab::new(Place::Folder(root.clone()))],
+            current: 0,
+            clipboard: None,
+            job: None,
+            undo: Vec::new(),
+            dialog: None,
+            is_choosing: false,
+            message: None,
+            has_failed: false,
+            root,
+        };
+        // Ciò che uno spegnimento ha interrotto. Se non riesce, l'elenco del Cestino lo tralascia.
+        let _ = files.trash.clean();
+        files.found = files.disks.look();
+        files.read();
+        files
+    }
+
+    #[must_use]
+    pub fn place(&self) -> &Place {
+        &self.tab().place
+    }
+
+    #[must_use]
+    pub fn items(&self) -> &[Item] {
+        &self.tab().items
+    }
+
+    /// Esito dell'ultima azione.
+    #[must_use]
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_deref()
+    }
+
+    /// È in corso una copia o uno spostamento.
+    #[must_use]
+    pub fn is_working(&self) -> bool {
+        self.job.is_some()
+    }
+
+    pub(crate) fn tab(&self) -> &Tab {
+        &self.tabs[self.current]
+    }
+
+    fn tab_mut(&mut self) -> &mut Tab {
+        &mut self.tabs[self.current]
+    }
+
+    /// La cartella mostrata, se vi si possono creare file.
+    fn writable_folder(&self) -> Option<PathBuf> {
+        match &self.tab().place {
+            Place::Folder(folder) if folder.starts_with(&self.root) => Some(folder.clone()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_writable(&self) -> bool {
+        self.writable_folder().is_some()
+    }
+
+    pub(crate) fn selected(&self) -> impl Iterator<Item = &Item> {
+        let tab = self.tab();
+        let is_selected = |item: &&Item| tab.selected.contains(&item.path);
+        tab.items.iter().filter(is_selected)
+    }
+
+    fn paths(&self) -> Vec<PathBuf> {
+        self.selected().map(|item| item.path.clone()).collect()
+    }
+
+    fn say(&mut self, message: impl Into<String>) {
+        self.message = Some(message.into());
+        self.has_failed = false;
+    }
+
+    fn fail(&mut self, message: impl Into<String>) {
+        self.message = Some(message.into());
+        self.has_failed = true;
+    }
+
+    fn remember(&mut self, undo: Undo) {
+        if self.undo.len() == MAX_UNDO {
+            self.undo.remove(0);
+        }
+        self.undo.push(undo);
+    }
+
+    /// L'elemento non è più nel Cestino: il suo numero può passare a un altro.
+    fn forget(&mut self, item: &Trashed) {
+        self.undo.retain_mut(|undo| match undo {
+            Undo::Trashed(items) => {
+                items.retain(|other| other != item);
+                !items.is_empty()
+            }
+            _ => true,
+        });
+    }
+
+    /// Legge di nuovo ciò che la scheda mostra. Ciò che era scelto lo resta, se c'è ancora.
+    fn read(&mut self) {
+        let is_idle = self.job.is_none();
+        let writable = self.writable_folder();
+        let tab = &mut self.tabs[self.current];
+        let result = match &tab.place {
+            Place::Trash => folder::read_trash(&self.trash),
+            Place::Folder(folder) => {
+                if is_idle && writable.is_some() {
+                    // Copie interrotte da uno spegnimento. Non sono mai apparse, quindi non c'è nulla da dire.
+                    let _ = clean(folder);
+                }
+                let mut disks = self.found.iter();
+                let disk = disks.find(|disk| folder.starts_with(&disk.path));
+                let opened = disk.map_or(Ok(()), |disk| self.disks.open(disk));
+                opened
+                    .map_err(io::Error::other)
+                    .and_then(|()| folder::read(folder))
+            }
+        };
+        let problem = match result {
+            Ok(items) => {
+                tab.items = items;
+                None
+            }
+            Err(error) => {
+                tab.items.clear();
+                Some(match &tab.place {
+                    Place::Folder(folder) => text::about(folder, &error),
+                    Place::Trash => format!("Cestino: {}", text::reason(&error)),
+                })
+            }
+        };
+        self.search();
+        self.keep_selection();
+        if let Some(problem) = problem {
+            self.fail(problem);
+        }
+    }
+
+    fn keep_selection(&mut self) {
+        let tab = self.tab_mut();
+        let items = &tab.items;
+        tab.selected
+            .retain(|path| items.iter().any(|item| item.path == *path));
+        self.show_preview();
+    }
+
+    fn show_preview(&mut self) {
+        let selected: Vec<_> = self.selected().take(2).collect();
+        let preview = match selected[..] {
+            [item] if !item.is_folder => Some(folder::preview(&item.path)),
+            _ => None,
+        };
+        let tab = self.tab_mut();
+        tab.preview = preview;
+        tab.preview_scroll = 0.0;
+    }
+
+    /// Applica il testo cercato: nel Cestino subito, nelle cartelle un passo alla volta.
+    fn search(&mut self) {
+        let tab = self.tab_mut();
+        tab.finder = None;
+        if tab.search.text().trim().is_empty() {
+            return;
+        }
+        let root = match &tab.place {
+            Place::Folder(folder) => folder.clone(),
+            Place::Trash => PathBuf::new(),
+        };
+        let mut finder = Finder::new(root, tab.search.text());
+        if tab.place == Place::Trash {
+            tab.items.retain(|item| finder.matches(&item.name));
+            finder.finish();
+        } else {
+            tab.items.clear();
+        }
+        tab.finder = Some(finder);
+    }
+
+    /// Mostra un altro posto nella stessa scheda.
+    fn open(&mut self, place: Place) {
+        let tab = self.tab_mut();
+        if tab.place != place {
+            tab.forward.clear();
+            let previous = std::mem::replace(&mut tab.place, place);
+            tab.back.push(previous);
+        }
+        self.arrive();
+    }
+
+    fn arrive(&mut self) {
+        let tab = self.tab_mut();
+        tab.selected.clear();
+        tab.search = TextEdit::default();
+        tab.scroll = 0.0;
+        self.is_choosing = false;
+        self.message = None;
+        self.read();
+    }
+
+    fn travel(&mut self, is_back: bool) {
+        let tab = self.tab_mut();
+        let (from, to) = if is_back {
+            (&mut tab.back, &mut tab.forward)
+        } else {
+            (&mut tab.forward, &mut tab.back)
+        };
+        if let Some(place) = from.pop() {
+            to.push(std::mem::replace(&mut tab.place, place));
+            self.arrive();
+        }
+    }
+
+    /// Cartella che contiene quella mostrata. Assente all'inizio di un posto.
+    pub(crate) fn parent(&self) -> Option<PathBuf> {
+        let Place::Folder(folder) = &self.tab().place else {
+            return None;
+        };
+        let is_start = *folder == self.root || self.found.iter().any(|disk| disk.path == *folder);
+        folder.parent().filter(|_| !is_start).map(Into::into)
+    }
+
+    fn add_tab(&mut self) {
+        if self.tabs.len() < MAX_TABS {
+            self.tabs.push(Tab::new(self.tab().place.clone()));
+            self.current = self.tabs.len() - 1;
+            self.arrive();
+        }
+    }
+
+    fn close_tab(&mut self) {
+        if self.tabs.len() > 1 {
+            self.tabs.remove(self.current);
+            self.current = self.current.min(self.tabs.len() - 1);
+            self.show_tab(self.current);
+        }
+    }
+
+    fn show_tab(&mut self, index: usize) {
+        self.current = index;
+        self.is_choosing = false;
+        self.message = None;
+        // Nel frattempo i file possono essere cambiati.
+        self.read();
+    }
+
+    /// Primo tocco: sceglie. Secondo: apre.
+    fn press(&mut self, index: usize) {
+        let is_choosing = self.is_choosing;
+        let tab = self.tab_mut();
+        let Some(item) = tab.items.get(index).cloned() else {
+            return;
+        };
+        if is_choosing {
+            if !tab.selected.remove(&item.path) {
+                tab.selected.insert(item.path);
+            }
+        } else if tab.selected.len() == 1 && tab.selected.contains(&item.path) {
+            if item.is_folder && item.trashed.is_none() {
+                self.open(Place::Folder(item.path));
+            } else if item.trashed.is_none() {
+                self.say("Nessuna applicazione installata apre questo file.");
+            }
+            return;
+        } else {
+            tab.selected = BTreeSet::from([item.path]);
+        }
+        self.message = None;
+        self.show_preview();
+    }
+
+    fn choose_all(&mut self) {
+        let tab = self.tab_mut();
+        tab.selected = tab.items.iter().map(|item| item.path.clone()).collect();
+        self.is_choosing = true;
+        self.show_preview();
+    }
+
+    /// Azioni possibili adesso, nell'ordine in cui si mostrano.
+    pub(crate) fn commands(&self) -> Vec<(Command, bool)> {
+        let is_free = self.job.is_none();
+        let count = self.tab().selected.len();
+        let can_change = is_free && self.is_writable();
+        let can_undo = is_free && !self.undo.is_empty();
+        if self.tab().place == Place::Trash {
+            return vec![
+                (Command::Restore, is_free && count > 0),
+                (Command::Destroy, is_free && count > 0),
+                (Command::Empty, is_free && !self.tab().items.is_empty()),
+                (Command::Undo, can_undo),
+            ];
+        }
+        vec![
+            (Command::NewFolder, can_change),
+            (Command::Copy, count > 0),
+            (Command::Cut, can_change && count > 0),
+            (Command::Paste, can_change && self.clipboard.is_some()),
+            (Command::Rename, can_change && count == 1),
+            (Command::Delete, can_change && count > 0),
+            (Command::Undo, can_undo),
+        ]
+    }
+
+    fn perform(&mut self, command: Command) {
+        if !self.commands().contains(&(command, true)) {
+            return;
+        }
+        match command {
+            Command::NewFolder => {
+                self.dialog = Some(Dialog::NewFolder(TextEdit::default(), None));
+            }
+            Command::Copy | Command::Cut => {
+                let kind = if command == Command::Copy {
+                    Kind::Copy
+                } else {
+                    Kind::Move
+                };
+                let paths = self.paths();
+                let count = text::count(paths.len());
+                self.clipboard = Some((kind, paths));
+                self.say(format!("{count}: apri una cartella e scegli Incolla."));
+            }
+            Command::Paste => self.paste(),
+            Command::Rename => {
+                if let Some(path) = self.paths().pop() {
+                    let name = path.file_name().unwrap_or_default();
+                    let name = TextEdit::with_text(name.to_string_lossy());
+                    self.dialog = Some(Dialog::Rename(path, name, None));
+                }
+            }
+            Command::Delete => self.delete(),
+            Command::Restore => self.restore(),
+            Command::Destroy => {
+                let items = self.selected().filter_map(|item| item.trashed.clone());
+                self.dialog = Some(Dialog::Destroy(items.collect()));
+            }
+            Command::Empty => match self.trash.list() {
+                // Tutto, anche ciò che una ricerca nasconde.
+                Ok(items) => self.dialog = Some(Dialog::Destroy(items)),
+                Err(error) => self.fail(format!("Cestino: {}", text::reason(&error))),
+            },
+            Command::Undo => self.undo(),
+        }
+    }
+
+    fn paste(&mut self) {
+        let Some(folder) = self.writable_folder() else {
+            return;
+        };
+        let Some((kind, paths)) = self.clipboard.take() else {
+            return;
+        };
+        if kind == Kind::Copy {
+            // Si può incollare ancora.
+            self.clipboard = Some((kind, paths.clone()));
+        }
+        self.message = None;
+        self.job = Some(Transfer::new(kind, paths, folder));
+    }
+
+    fn delete(&mut self) {
+        let mut trashed = Vec::new();
+        let mut problem = None;
+        for path in self.paths() {
+            match self.trash.put(&path) {
+                Ok(item) => trashed.push(item),
+                Err(error) => {
+                    problem = Some(text::about(&path, &error));
+                    break;
+                }
+            }
+        }
+        let count = trashed.len();
+        if count > 0 {
+            self.remember(Undo::Trashed(trashed));
+        }
+        self.finish(problem, format!("{} nel Cestino.", text::count(count)));
+    }
+
+    /// Rilegge la scheda e mostra l'esito.
+    fn finish(&mut self, problem: Option<String>, success: String) {
+        self.say(success);
+        self.is_choosing = false;
+        self.read();
+        if let Some(problem) = problem {
+            self.fail(problem);
+        }
+    }
+
+    fn restore(&mut self) {
+        let items: Vec<_> = self
+            .selected()
+            .filter_map(|item| item.trashed.clone())
+            .collect();
+        let (paths, problem) = self.put_back(items);
+        let count = text::count(paths.len());
+        if !paths.is_empty() {
+            self.remember(Undo::Added(paths));
+        }
+        self.finish(problem, format!("{count} al proprio posto."));
+    }
+
+    fn put_back(&mut self, items: Vec<Trashed>) -> (Vec<PathBuf>, Option<String>) {
+        let mut paths = Vec::new();
+        for item in items {
+            match self.trash.restore(&item) {
+                Ok(path) => paths.push(path),
+                Err(error) => return (paths, Some(text::about(&item.origin, &error))),
+            }
+            self.forget(&item);
+        }
+        (paths, None)
+    }
+
+    fn destroy(&mut self, items: Vec<Trashed>) {
+        let mut count = 0;
+        let mut problem = None;
+        for item in items {
+            self.forget(&item);
+            match self.trash.destroy(&item) {
+                Ok(()) => count += 1,
+                Err(error) => {
+                    problem = Some(text::about(&item.origin, &error));
+                    break;
+                }
+            }
+        }
+        self.finish(problem, format!("{} per sempre.", eliminated(count)));
+    }
+
+    fn undo(&mut self) {
+        let problem = match self.undo.pop() {
+            None => return,
+            Some(Undo::Trashed(items)) => self.put_back(items).1,
+            Some(Undo::Added(paths)) => {
+                let mut paths = paths.into_iter();
+                paths.find_map(|path| {
+                    let result = self.trash.put(&path);
+                    result.err().map(|error| text::about(&path, &error))
+                })
+            }
+            Some(Undo::Moved(done)) => {
+                let mut done = done.into_iter().rev();
+                done.find_map(|done| {
+                    let result = move_back(&done);
+                    result.err().map(|error| text::about(&done.to, &error))
+                })
+            }
+        };
+        self.finish(problem, "Annullato.".into());
+    }
+
+    /// Conferma la domanda aperta.
+    fn confirm(&mut self) {
+        let folder = self.writable_folder();
+        match self.dialog.take() {
+            Some(Dialog::NewFolder(name, _)) => {
+                let Some(folder) = folder else { return };
+                let path = folder.join(name.text());
+                let result = create(&path, name.text());
+                if let Err(problem) = result {
+                    self.dialog = Some(Dialog::NewFolder(name, Some(problem)));
+                    return;
+                }
+                self.remember(Undo::Added(vec![path.clone()]));
+                self.choose(path);
+                self.finish(None, format!("Cartella «{}» creata.", name.text()));
+            }
+            Some(Dialog::Rename(from, name, _)) => {
+                let to = from.with_file_name(name.text());
+                if to == from {
+                    return;
+                }
+                if let Err(problem) = rename(&from, &to, name.text()) {
+                    self.dialog = Some(Dialog::Rename(from, name, Some(problem)));
+                    return;
+                }
+                self.choose(to.clone());
+                self.remember(Undo::Moved(vec![Done { from, to }]));
+                self.finish(None, format!("Il nuovo nome è «{}».", name.text()));
+            }
+            Some(Dialog::Destroy(items)) => self.destroy(items),
+            Some(Dialog::Leave) => self.cancel(),
+            None => {}
+        }
+    }
+
+    fn choose(&mut self, path: PathBuf) {
+        self.tab_mut().selected = BTreeSet::from([path]);
+    }
+
+    /// Interrompe la copia o lo spostamento.
+    fn cancel(&mut self) {
+        if let Some(job) = self.job.take() {
+            self.end(job, None);
+            self.say("Interrotto. Gli originali non ancora arrivati sono intatti.");
+        }
+    }
+
+    /// Il lavoro è finito, oppure si è fermato.
+    fn end(&mut self, mut job: Transfer, failure: Option<Failure>) {
+        let mut problem = failure.map(|failure| text::failure(&failure));
+        // Anche dopo un successo: non lascia nulla.
+        if let Err(error) = job.cancel()
+            && problem.is_none()
+        {
+            problem = Some(format!(
+                "Copia incompleta non eliminata: {}",
+                text::reason(&error)
+            ));
+        }
+        let done = job.done().to_vec();
+        let count = done.len();
+        let (undo, ending) = match job.kind() {
+            Kind::Copy => {
+                let paths = done.into_iter().map(|done| done.to).collect();
+                (
+                    Undo::Added(paths),
+                    if count == 1 { "copiato" } else { "copiati" },
+                )
+            }
+            Kind::Move => (
+                Undo::Moved(done),
+                if count == 1 { "spostato" } else { "spostati" },
+            ),
+        };
+        if count > 0 {
+            self.remember(undo);
+        }
+        self.finish(problem, format!("{} {ending}.", text::count(count)));
+    }
+
+    /// Un disco tolto non lascia schede che non rispondono.
+    fn look(&mut self) -> bool {
+        self.last_look = Instant::now();
+        let found = self.disks.look();
+        if found == self.found {
+            self.release();
+            return false;
+        }
+        let gone = |path: &Path| {
+            let was = |disk: &&Disk| path.starts_with(&disk.path);
+            self.found.iter().any(|disk| was(&disk)) && !found.iter().any(|disk| was(&disk))
+        };
+        let home = Place::Folder(self.root.clone());
+        let mut has_lost_current = false;
+        for (index, tab) in self.tabs.iter_mut().enumerate() {
+            let is_gone = |place: &Place| matches!(place, Place::Folder(folder) if gone(folder));
+            tab.back.retain(|place| !is_gone(place));
+            tab.forward.retain(|place| !is_gone(place));
+            if is_gone(&tab.place) {
+                let query = TextEdit::default();
+                (tab.place, tab.search) = (home.clone(), query);
+                has_lost_current |= index == self.current;
+            }
+        }
+        let is_lost = |path: &PathBuf| gone(path);
+        if let Some((_, paths)) = &self.clipboard
+            && paths.iter().any(is_lost)
+        {
+            self.clipboard = None;
+        }
+        self.found = found;
+        if has_lost_current {
+            self.read();
+            self.fail("Il disco è stato tolto.");
+        }
+        true
+    }
+
+    /// Chiude i dischi che nessuna scheda mostra.
+    fn release(&mut self) {
+        if self.job.is_some() {
+            return;
+        }
+        let shown = self.tabs.iter().filter_map(|tab| match &tab.place {
+            Place::Folder(folder) => Some(folder),
+            Place::Trash => None,
+        });
+        let copied = self.clipboard.iter().flat_map(|(_, paths)| paths);
+        let used: Vec<_> = shown.chain(copied).collect();
+        for disk in &self.found {
+            if !used.iter().any(|path| path.starts_with(&disk.path)) {
+                self.disks.close(disk);
+            }
+        }
+    }
+
+    fn activate(&mut self, id: WidgetId) {
+        let at =
+            |list: WidgetId, count: usize| (0..count).find(|index| id == list.item(*index as u32));
+        if let Some(index) = at(TAB, self.tabs.len()) {
+            self.show_tab(index);
+        } else if let Some(index) = at(DISK, self.found.len()) {
+            self.open(Place::Folder(self.found[index].path.clone()));
+        } else if let Some(index) = at(ITEM, self.tab().items.len().min(MAX_SHOWN)) {
+            self.press(index);
+        } else if let Some(index) = at(COMMAND, Command::ALL.len()) {
+            self.perform(Command::ALL[index]);
+        } else {
+            match id {
+                DOCUMENTS => self.open(Place::Folder(self.root.clone())),
+                TRASH => self.open(Place::Trash),
+                BACK => self.travel(true),
+                FORWARD => self.travel(false),
+                UP => {
+                    if let Some(folder) = self.parent() {
+                        self.open(Place::Folder(folder));
+                    }
+                }
+                REFRESH => {
+                    self.look();
+                    self.message = None;
+                    self.read();
+                }
+                NEW_TAB => self.add_tab(),
+                CLOSE_TAB => self.close_tab(),
+                CHOOSE => {
+                    self.is_choosing = !self.is_choosing;
+                    if !self.is_choosing {
+                        self.tab_mut().selected.clear();
+                        self.show_preview();
+                    }
+                }
+                STOP => self.cancel(),
+                CONFIRM => self.confirm(),
+                CANCEL => self.dialog = None,
+                _ => {}
+            }
+        }
+    }
+}
+
+fn eliminated(count: usize) -> String {
+    let ending = if count == 1 { "eliminato" } else { "eliminati" };
+    format!("{} {ending}", text::count(count))
+}
+
+fn create(path: &Path, name: &str) -> Result<(), String> {
+    text::check_name(name)?;
+    let created = fs::create_dir(path).and_then(|()| save_parent(path));
+    created.map_err(|error| text::about(path, &error))
+}
+
+fn rename(from: &Path, to: &Path, name: &str) -> Result<(), String> {
+    text::check_name(name)?;
+    // Rinominare sostituirebbe un file con quel nome.
+    if fs::symlink_metadata(to).is_ok() {
+        return Err(format!("«{name}» esiste già."));
+    }
+    let renamed = fs::rename(from, to).and_then(|()| save_parent(to));
+    renamed.map_err(|error| text::about(from, &error))
+}
+
+fn save_parent(path: &Path) -> io::Result<()> {
+    path.parent().map_or(Ok(()), save_folder)
+}
+
+fn move_back(done: &Done) -> io::Result<()> {
+    let folder = done.from.parent().ok_or(io::ErrorKind::NotFound)?;
+    let target = free_name(folder, done.from.file_name().unwrap_or_default());
+    fs::rename(&done.to, target)?;
+    save_folder(folder)
+}
+
+impl Application for Files {
+    fn layers(&self, theme: &ResolvedTheme, width: f32, height: f32) -> Vec<Layer> {
+        self.show(theme, width, height)
+    }
+
+    fn act(&mut self, action: Action) {
+        match action {
+            Action::Activate(id) => self.activate(id),
+            Action::Edit(SEARCH, command) => {
+                self.tab_mut().search.apply(command);
+                self.message = None;
+                self.tab_mut().scroll = 0.0;
+                self.read();
+            }
+            Action::Edit(NAME, command) => {
+                if let Some(Dialog::NewFolder(name, problem) | Dialog::Rename(_, name, problem)) =
+                    &mut self.dialog
+                {
+                    name.apply(command);
+                    *problem = None;
+                }
+            }
+            Action::Submit(NAME) => self.confirm(),
+            Action::Dismiss(DIALOG) => self.dialog = None,
+            Action::Scroll(LIST, offset) => self.tab_mut().scroll = offset,
+            Action::Scroll(PREVIEW, offset) => self.tab_mut().preview_scroll = offset,
+            _ => {}
+        }
+    }
+
+    fn shortcut(&mut self, shortcut: Shortcut) -> bool {
+        if self.dialog.is_some() {
+            return false;
+        }
+        let Shortcut { code, modifiers } = shortcut;
+        match (code, modifiers.control, modifiers.alt) {
+            // A, C, T, V, W, X, Z.
+            (0x04, true, false) => self.choose_all(),
+            (0x06, true, false) => self.perform(Command::Copy),
+            (0x17, true, false) => self.add_tab(),
+            (0x19, true, false) => self.perform(Command::Paste),
+            (0x1a, true, false) => self.close_tab(),
+            (0x1b, true, false) => self.perform(Command::Cut),
+            (0x1d, true, false) => self.perform(Command::Undo),
+            // F2, F5, Canc.
+            (0x3b, false, false) => self.perform(Command::Rename),
+            (0x3e, false, false) => self.activate(REFRESH),
+            (0x4c, false, false) if self.tab().place == Place::Trash => {
+                self.perform(Command::Destroy);
+            }
+            (0x4c, false, false) => self.perform(Command::Delete),
+            // Frecce.
+            (0x50, false, true) => self.travel(true),
+            (0x4f, false, true) => self.travel(false),
+            (0x52, false, true) => self.activate(UP),
+            _ => return false,
+        }
+        true
+    }
+
+    fn pause(&self) -> Option<Duration> {
+        let is_searching = self
+            .tab()
+            .finder
+            .as_ref()
+            .is_some_and(|finder| !finder.is_done());
+        let is_busy = self.job.is_some() || is_searching;
+        Some(if is_busy {
+            Duration::ZERO
+        } else {
+            LOOK.saturating_sub(self.last_look.elapsed())
+                .max(Duration::from_millis(1))
+        })
+    }
+
+    fn work(&mut self) -> bool {
+        let mut has_changed = self.last_look.elapsed() >= LOOK && self.look();
+        if let Some(mut job) = self.job.take() {
+            match job.step() {
+                Ok(true) => self.job = Some(job),
+                Ok(false) => self.end(job, None),
+                Err(failure) => self.end(job, Some(failure)),
+            }
+            has_changed = true;
+        }
+        let tab = self.tab_mut();
+        if let Some(finder) = &mut tab.finder
+            && !finder.is_done()
+        {
+            finder.step(&mut tab.items);
+            has_changed = true;
+        }
+        has_changed
+    }
+
+    fn close(&mut self) -> bool {
+        if self.job.is_none() {
+            return true;
+        }
+        self.dialog = Some(Dialog::Leave);
+        false
+    }
+}

@@ -359,6 +359,7 @@ dependencies = [
  "nova-app-protocol",
  "nova-audio-client",
  "nova-display-client",
+ "nova-external-disks",
  "nova-launcher",
  "nova-net-client",
  "nova-permissions-client",

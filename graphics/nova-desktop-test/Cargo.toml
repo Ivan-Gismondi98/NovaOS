@@ -33,6 +33,7 @@ nova-preferences = { path = "../../services/nova-preferences" }
 nova-renderer = { path = "../nova-renderer" }
 nova-theme = { path = "../nova-theme" }
 nova-window-manager = { path = "../nova-window-manager" }
+rusty-files = { path = "../rusty-files" }
 rusty-settings = { path = "../rusty-settings" }
 
 [lints]

@@ -5,6 +5,7 @@ use std::fs::{self, File};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, UNIX_EPOCH};
 
 use nova_backup::{Archive, Existing, RecoveryKey};
 use nova_package::{SecretKey, hand_over};
@@ -719,6 +720,22 @@ const DEEP_BLUE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%\n
 
 /// Manifesto delle impostazioni, come nel volume del sistema.
 const SETTINGS: &str = include_str!("../../../graphics/rusty-settings/applicazione.txt");
+/// Manifesto di RustyFiles.
+const FILES: &str = include_str!("../../../graphics/rusty-files/applicazione.txt");
+/// Documenti di mario e di anna. Li conosce anche `graphics/nova-desktop-test`, `examples/scrivania/files.rs`.
+const DOCUMENTS: [(&str, &str); 5] = [
+    ("Ricette/pane.txt", "Farina\nAcqua\nLievito\n"),
+    ("Viaggi/Lisbona/orari.txt", "Tram 28, ogni 10 minuti\n"),
+    ("Viaggi/spese.csv", "voce;euro\ntreno;42\n"),
+    ("bilancio.csv", "mese;euro\ngennaio;120\n"),
+    (
+        "lettera.txt",
+        "Gentile Anna,\n\nti scrivo per raccontarti del viaggio a Lisbona.\n\nA presto,\nMario\n",
+    ),
+];
+/// Data dei documenti: il 20 dicembre 2026.
+const DOCUMENTS_TIME: Duration = Duration::from_secs(1_797_760_800);
+
 /// Li conosce anche `graphics/nova-desktop-test`, `examples/scrivania/services.rs`.
 const RECIPE_PERMISSIONS: &str = "permesso = rete: Cerca ricette nuove.\n\
                                   permesso = microfono: Scrive le ricette sotto dettatura.\n";
@@ -761,6 +778,10 @@ pub(crate) fn create_desktop(
         ),
         Script::Launcher => (&[(1001, DEEP_BLUE)][..], ""),
         Script::Settings => (&[(1001, GLASS)][..], ""),
+        Script::Files => {
+            install_files(&content, programs)?;
+            (&[(1001, DEEP_BLUE)][..], "preferita = rustyfiles\n")
+        }
     };
     let write = |name: String, text: &str| {
         let path = content.join("preferenze").join(name);
@@ -773,6 +794,56 @@ pub(crate) fn create_desktop(
         write(format!("{user}-applicazioni.txt"), favorites)?;
     }
     create_with_desktop(directory, programs, "prova-scrivania")
+}
+
+fn install_files(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let folder = content.join("programmi/sistema/rustyfiles");
+    fs::create_dir_all(&folder)?;
+    fs::write(folder.join(nova_app_manifest::FILE), FILES)?;
+    fs::copy(
+        find(programs, "rustyfiles")?,
+        folder.join(nova_app_manifest::PROGRAM),
+    )?;
+    for user in ["1000", "1001"] {
+        let root = content.join("utenti").join(user).join("documenti");
+        for (path, text) in DOCUMENTS {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().ok_or("cartella assente")?)?;
+            fs::write(path, text)?;
+        }
+        // Le cartelle dopo i file, che ne cambiano la data.
+        let folders = ["Ricette", "Viaggi/Lisbona", "Viaggi"];
+        for path in DOCUMENTS.map(|(path, _)| path).into_iter().chain(folders) {
+            let file = File::open(root.join(path))?;
+            file.set_modified(UNIX_EPOCH + DOCUMENTS_TIME)?;
+        }
+    }
+    Ok(())
+}
+
+/// Ciò che i due utenti hanno fatto è sul disco, ognuno nella propria cartella.
+pub(crate) fn check_files(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    for (path, expected) in [
+        (
+            "/utenti/1000/documenti/Relazione finale.txt",
+            "scritto da un altro sistema\n",
+        ),
+        // Eliminato per sempre.
+        ("/utenti/1000/documenti/bilancio.csv", ""),
+        ("/utenti/1000/documenti/.cestino/1/elemento", ""),
+        // Eliminata e ripristinata.
+        ("/utenti/1001/documenti/lettera.txt", DOCUMENTS[4].1),
+        // Nel Cestino.
+        ("/utenti/1001/documenti/bilancio.csv", ""),
+        (
+            "/utenti/1001/documenti/.cestino/1/elemento",
+            DOCUMENTS[3].1,
+        ),
+    ] {
+        expect_file(&volume, path, expected.as_bytes())?;
+    }
+    Ok(())
 }
 
 /// Le scelte fatte nelle impostazioni sono sul disco, ognuna per il suo utente.
@@ -809,7 +880,7 @@ pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Le immagini attese dagli scenari `scrivania`, `launcher` e `impostazioni`.
+/// Le immagini attese dagli scenari `scrivania`, `launcher`, `impostazioni` e `rustyfiles`.
 pub(crate) fn reference_desktop(arguments: &[&str]) -> Result<(), Error> {
     let options = ["--package", "nova-desktop-test", "--example", "scrivania"];
     graphics_command(arguments, &options)
@@ -1237,7 +1308,7 @@ fn expect_profile(volume: &Path, expected: &str) -> Result<(), Error> {
 /// Contenuto secondo Linux, vuoto se il file non esiste.
 fn read_file(volume: &Path, path: &str) -> Result<Vec<u8>, Error> {
     let output = Command::new("debugfs")
-        .args(["-R", &format!("cat {path}")])
+        .args(["-R", &format!("cat \"{path}\"")])
         .arg(volume)
         .output()
         .map_err(|error| format!("impossibile avviare debugfs: {error}"))?;

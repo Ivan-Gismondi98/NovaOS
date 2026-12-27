@@ -112,6 +112,9 @@ pub(crate) fn boot(
         Devices::Desktop(script) => {
             volume::create_desktop(&work_dir.0, &std_library::programs()?, script)?;
             desktop::prepare(&work_dir.0, script)?;
+            if script == Script::Files {
+                external::create(&work_dir.0)?;
+            }
         }
         Devices::Preferences => {
             volume::create_preferences(&work_dir.0, &std_library::programs()?)?;
@@ -172,6 +175,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Desktop) => Some(desktop::check_desktop),
         Devices::Desktop(Script::Launcher) => Some(desktop::check_launcher),
         Devices::Desktop(Script::Settings) => Some(desktop::check_settings),
+        Devices::Desktop(Script::Files) => Some(desktop::check_files),
         Devices::Preferences => Some(preferences::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
         Devices::Sharing { screens: 1 } => Some(sharing::check),
@@ -214,6 +218,10 @@ pub(crate) fn boot(
         Devices::Identity => volume::check_identity(&work_dir.0)?,
         Devices::Preferences => volume::check_preferences(&work_dir.0)?,
         Devices::Desktop(Script::Settings) => volume::check_settings(&work_dir.0)?,
+        Devices::Desktop(Script::Files) => {
+            external::check(&work_dir.0)?;
+            volume::check_files(&work_dir.0)?;
+        }
         Devices::Packages => volume::check_packages(&work_dir.0)?,
         Devices::Applications => volume::check_applications(&work_dir.0)?,
         Devices::Permissions => {
@@ -811,6 +819,10 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             add_external_disks(&mut add, directory, external::COUNT)?;
             let devices = [&usb::DEVICES[..], &external::DEVICES].concat();
             add_usb(&mut add, port(10), 10, &devices);
+        }
+        if devices == Devices::Desktop(Script::Files) {
+            add_external_disks(&mut add, directory, 1)?;
+            add_usb(&mut add, port(13), 13, &external::DEVICES);
         }
         for (index, kind) in (10..).zip(kinds) {
             add("-device", port(index));
