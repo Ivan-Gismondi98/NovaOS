@@ -49,6 +49,7 @@ Chi ha conservato il vecchio file `copie.nova` insieme alla chiave di recupero p
 
 - Se il disco viene tolto durante una copia, quelle precedenti restano. La successiva riusa le parti già scritte.
 - Se qualcun altro sta leggendo il disco, o dopo un errore, riprova dopo 5 minuti.
+- Un suono segnala la prima copia non riuscita, non i tentativi successivi. Un disco occupato non conta. Vedere [suoni di sistema](../audio/suoni-di-sistema.md#eventi-del-sistema).
 - Finché l'utente non ha scelto un disco il programma non fa nulla.
 
 La scelta del disco è l'operazione `disks::choose`, che crea l'archivio e restituisce la chiave di recupero. La userà il programma con l'interfaccia.
@@ -59,7 +60,7 @@ Su Linux: ripristino di ogni copia, chiavi errate, ogni parte alterata, copie in
 
 In QEMU, scenario `std`: `userland/nova-backup-test` crea due copie, controlla, ripristina ed elimina in NOVA OS. Poi `cargo nova` apre lo stesso archivio su Linux con la sola chiave di recupero.
 
-Sempre in QEMU, scenario `copie`: su un disco USB ext4 il programma fa una copia, elimina quella di 90 giorni prima e, dopo che il disco è stato tolto e ricollegato, non ne fa un'altra. Alla fine Linux controlla il filesystem e ripristina i file con la sola chiave di recupero. Un secondo disco, senza archivio, resta identico.
+Sempre in QEMU, scenario `copie`: su un disco USB ext4 il programma fa una copia, elimina quella di 90 giorni prima e, dopo che il disco è stato tolto e ricollegato, non ne fa un'altra. Poi l'archivio viene danneggiato, e il programma lo segnala. Alla fine Linux controlla il filesystem e ripristina i file con la sola chiave di recupero. Un secondo disco, senza archivio, resta identico.
 
 ## Limiti attuali
 
@@ -68,4 +69,4 @@ Sempre in QEMU, scenario `copie`: su un disco USB ext4 il programma fa una copia
 - Un solo programma per volta può modificare un archivio.
 - Un file modificato durante la copia può risultare in parte vecchio e in parte nuovo.
 - Il disco deve essere già formattato in ext4: NOVA OS non formatta ancora i dischi esterni.
-- Si copia solo la cartella personale, e nessuno avvisa l'utente se le copie non riescono.
+- Si copia solo la cartella personale, e se le copie non riescono l'utente sente un suono ma non legge un avviso.

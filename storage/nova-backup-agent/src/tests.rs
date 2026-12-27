@@ -108,3 +108,14 @@ fn old_copies_expire_after_a_new_one() {
     let restored = target.join(HOME).join("documenti/lettera.txt");
     assert_eq!(fs::read_to_string(restored).unwrap(), "seconda");
 }
+
+#[test]
+fn a_failure_is_reported_once_until_a_copy_succeeds() {
+    let mut failures = Failures::default();
+    assert!(failures.record(1));
+    assert!(!failures.record(1));
+    assert!(failures.record(2));
+    failures.clear(&1);
+    assert!(failures.record(1));
+    assert!(!failures.record(2));
+}

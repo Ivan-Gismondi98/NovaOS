@@ -82,7 +82,16 @@ impl SystemSounds {
 
     /// Chiede un canale da consegnare a un'applicazione, che potrà chiedere solo i suoni generici.
     pub fn share_application(&self, timeout: Option<Duration>) -> Result<Self, Error> {
-        match self.ask(&Request::ShareApplication, &mut [0; MAX_LENGTH], timeout)? {
+        self.share(&Request::ShareApplication, timeout)
+    }
+
+    /// Chiede un canale da consegnare a un componente del sistema, che potrà solo segnalare eventi.
+    pub fn share_service(&self, timeout: Option<Duration>) -> Result<Self, Error> {
+        self.share(&Request::ShareService, timeout)
+    }
+
+    fn share(&self, request: &Request<'_>, timeout: Option<Duration>) -> Result<Self, Error> {
+        match self.ask(request, &mut [0; MAX_LENGTH], timeout)? {
             (Reply::Shared, Some(channel)) => Ok(channel),
             _ => Err(Error::Protocol),
         }

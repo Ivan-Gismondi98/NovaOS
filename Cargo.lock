@@ -452,6 +452,7 @@ dependencies = [
  "nova-permissions",
  "nova-rt",
  "nova-secrets-client",
+ "nova-system-sounds-client",
  "zeroize",
 ]
 
@@ -464,6 +465,7 @@ dependencies = [
  "nova-external-disks",
  "nova-rt",
  "nova-secrets-client",
+ "nova-system-sounds-client",
 ]
 
 [[package]]

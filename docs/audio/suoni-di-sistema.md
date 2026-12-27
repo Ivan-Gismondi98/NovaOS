@@ -2,7 +2,7 @@
 
 I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requisiti sono nella REV18, le scelte nella decisione [0059](../decisions/0059-suoni-di-sistema.md).
 
-**Hanno un suono i 12 eventi che il sistema conosce già; gli altri 28 aspettano le funzioni a cui appartengono.** Ogni utente ha le proprie preferenze, che per ora può cambiare solo un programma: la pagina delle Impostazioni arriva con la Fase 13.
+**Hanno un suono i 14 eventi che il sistema conosce già; gli altri 26 aspettano le funzioni a cui appartengono.** Ogni utente ha le proprie preferenze, che per ora può cambiare solo un programma: la pagina delle Impostazioni arriva con la Fase 13.
 
 | Percorso | Contenuto |
 |---|---|
@@ -44,7 +44,7 @@ Un evento che non è nel catalogo viene rifiutato. Il canale arriva come servizi
 
 | Chi | Può |
 |---|---|
-| Sistema e servizi | Segnalare ogni evento |
+| Sistema, servizi e componenti della sessione | Segnalare ogni evento |
 | Sessione dell'utente | Segnalare ogni evento, leggere e cambiare le preferenze, provare un suono |
 | Applicazione con il permesso `notifiche` | Chiedere `notifiche.ordinaria`, `completata`, `fallita` e `conferma` |
 | Applicazione senza il permesso | Nulla: non riceve il canale |
@@ -53,7 +53,7 @@ Senza scheda audio il servizio funziona e risponde `Unavailable`. Se il servizio
 
 ## Eventi del sistema
 
-Li segnala il programma iniziale, `services/nova-system`.
+Li segnala il programma iniziale, `services/nova-system`. Quelli delle copie arrivano da `storage/nova-backup-agent`.
 
 | Evento | Quando |
 |---|---|
@@ -65,6 +65,8 @@ Li segnala il programma iniziale, `services/nova-system`.
 | `rete.persa`, `rete.ripristinata` | Il cavo di rete viene scollegato o ricollegato |
 | `dispositivi.usb-collegato`, `dispositivi.usb-rimosso` | Un disco USB viene collegato o tolto. Quelli già presenti all'avvio non suonano |
 | `dispositivi.non-riconosciuto` | Un disco USB appena collegato non contiene partizioni che il sistema sa riconoscere |
+| `file.backup-completato` | Una [copia automatica](../storage/copie-di-sicurezza.md#copie-automatiche) è riuscita. Si sente solo con il profilo Completo |
+| `file.backup-fallito` | Una copia automatica non è riuscita. I tentativi successivi tacciono finché una copia riesce |
 | `notifiche.errore` | Un servizio si interrompe e non riparte più, o viene escluso, oppure il sistema riparte dopo un errore |
 
 Il programma iniziale non attende mai i suoni: un evento che non si riesce a segnalare entro 5 secondi si perde. L'unica eccezione è lo spegnimento, che attende la fine del saluto, al massimo 11 secondi; se il suono è spento non attende.
@@ -140,5 +142,5 @@ Non ancora provato: l'ascolto su un computer vero.
 | S2 | Regole: profili, preferenze, lettura dei file, limiti alle ripetizioni | Realizzata |
 | S3 | Servizio e interfaccia per i programmi | Realizzata |
 | S4 | Preferenze salvate, anteprima, suoni sostitutivi, applicazioni | Realizzata |
-| S5 | I 7 eventi già presenti nel sistema, poi aggiornamenti e dischi USB | Realizzata |
+| S5 | I 7 eventi già presenti nel sistema, poi aggiornamenti, dischi USB e copie di sicurezza | Realizzata |
 | S6 | Pagina nelle Impostazioni | Fase 13 |

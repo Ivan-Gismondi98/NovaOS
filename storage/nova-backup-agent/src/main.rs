@@ -24,10 +24,13 @@ mod program {
 
     use nova_backup::Key;
     use nova_backup_agent::disks::{Result, now, random, read_key, volumes, with_volume};
-    use nova_backup_agent::{INTERVAL, back_up, time_left};
+    use nova_backup_agent::{
+        COMPLETED, FAILED, Failures, INTERVAL, back_up, has_archive, time_left,
+    };
     use nova_external_disks::{ExternalDisks, Id};
     use nova_rt::ipc::{Channel, Handle, wait};
     use nova_secrets_client::Secrets;
+    use nova_system_sounds_client::SystemSounds;
 
     const HOME: &str = "/dati";
     /// Attesa prima di riprovare dopo un errore, per esempio se un altro programma sta leggendo il disco.
@@ -35,12 +38,17 @@ mod program {
     /// Attesa più lunga: l'utente può scegliere un disco in qualsiasi momento.
     const LONGEST: Duration = Duration::from_secs(60 * 60);
 
+    /// Un suono in ritardo non serve più.
+    const SOUND_TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
+
     struct Agent {
         disks: ExternalDisks,
         secrets: Secrets,
         /// Volumi collegati, con l'istante del prossimo controllo.
         known: BTreeMap<Id, Duration>,
         key: Option<Key>,
+        sounds: Option<SystemSounds>,
+        failures: Failures<Id>,
     }
 
     fn service(name: &str) -> Option<Channel> {
@@ -58,6 +66,8 @@ mod program {
             secrets,
             known: BTreeMap::new(),
             key: None,
+            sounds: service(nova_system_sounds_client::SERVICE).map(SystemSounds),
+            failures: Failures::default(),
         };
         // Senza il gestore dei dischi esterni non resta nulla da fare: la prossima sessione ne trova un altro.
         if let Err(error) = agent.work() {
@@ -91,9 +101,10 @@ mod program {
             };
             if key != self.key {
                 self.known.clear();
+                self.failures = Failures::default();
                 self.key = key;
             }
-            let Some(key) = &self.key else {
+            let Some(key) = self.key.clone() else {
                 return Ok(None);
             };
             for volume in volumes {
@@ -101,7 +112,7 @@ mod program {
                 if due.is_some_and(|due| *due > nova_rt::now()) {
                     continue;
                 }
-                let left = self.back_up(&volume.id, key).unwrap_or_else(|error| {
+                let left = self.back_up(&volume.id, &key).unwrap_or_else(|error| {
                     println!("Copia di sicurezza rinviata: {error}");
                     RETRY
                 });
@@ -112,10 +123,18 @@ mod program {
 
         /// Copia su un disco, se contiene l'archivio e se è il momento. Restituisce il tempo fino al prossimo
         /// controllo.
-        fn back_up(&self, id: &Id, key: &Key) -> Result<Duration> {
+        fn back_up(&mut self, id: &Id, key: &Key) -> Result<Duration> {
+            // Un disco occupato da altri non è una copia fallita.
+            let mut has_failed = false;
             let left = with_volume(&self.disks, id, false, |disk| {
-                Ok(time_left(disk, key, now()?)?)
-            })?;
+                let left = time_left(disk, key, now()?);
+                has_failed = left.is_err() && has_archive(disk);
+                Ok(left?)
+            });
+            if has_failed {
+                self.report_failure(id);
+            }
+            let left = left?;
             match left {
                 None => return Ok(INTERVAL),
                 Some(Duration::ZERO) => {}
@@ -125,13 +144,36 @@ mod program {
                 }
             }
             let done = with_volume(&self.disks, id, true, |disk| {
-                Ok(back_up(disk, Path::new(HOME), key, now()?, &mut random)?)
-            })?;
+                let done = back_up(disk, Path::new(HOME), key, now()?, &mut random);
+                has_failed = done.is_err();
+                Ok(done?)
+            });
+            if has_failed {
+                self.report_failure(id);
+            }
+            let done = done?;
             println!(
                 "Copia di sicurezza eseguita: {} file, {} non letti, {} copie scadute eliminate",
                 done.totals.files, done.totals.skipped, done.expired
             );
+            self.failures.clear(id);
+            self.play(COMPLETED);
             Ok(INTERVAL)
+        }
+
+        fn report_failure(&mut self, id: &Id) {
+            if self.failures.record(*id) {
+                self.play(FAILED);
+            }
+        }
+
+        fn play(&self, event: &str) {
+            if let Some(sounds) = &self.sounds {
+                match sounds.play(event, SOUND_TIMEOUT) {
+                    Ok(outcome) => println!("Suono {event}: {outcome:?}"),
+                    Err(error) => println!("Suono {event} non accettato: {error:?}"),
+                }
+            }
         }
     }
 }

@@ -31,8 +31,12 @@ fn service(name: &str) -> Option<Channel> {
 }
 
 /// Copie automatiche, in secondo piano. Senza di loro la sessione continua.
-fn start_backups(disks: &ExternalDisks, secrets: &Secrets) -> Option<Child> {
-    let command = nova_backup_agent::disks::command(disks, secrets);
+fn start_backups(
+    disks: &ExternalDisks,
+    secrets: &Secrets,
+    sounds: Option<&SystemSounds>,
+) -> Option<Child> {
+    let command = nova_backup_agent::disks::command(disks, secrets, sounds);
     let started = command.and_then(|mut command| Ok(command.spawn()?));
     match started {
         Ok(child) => Some(child),
@@ -49,15 +53,16 @@ fn run_desktop(identity: Channel) -> Result<i32, Box<dyn Error>> {
     let secrets = service(nova_secrets_client::SERVICE);
     let secrets = Secrets(secrets.ok_or("servizio dei segreti assente")?);
     let disks = service(nova_external_disks::SERVICE).map(ExternalDisks);
+    let sounds = service(nova_system_sounds_client::SERVICE).map(SystemSounds);
     let backups = disks
         .as_ref()
-        .and_then(|disks| start_backups(disks, &secrets));
+        .and_then(|disks| start_backups(disks, &secrets, sounds.as_ref()));
     let channels = Channels {
         permissions: Permissions(permissions.ok_or("servizio dei permessi assente")?),
         secrets,
         network: service(nova_net_client::SERVICE).map(Network),
         audio: service(nova_audio_client::SERVICE).map(Audio),
-        sounds: service(nova_system_sounds_client::SERVICE).map(SystemSounds),
+        sounds,
         display: service(nova_display_client::SERVICE).map(Door),
     };
     let mut services = vec![("identita", identity)];

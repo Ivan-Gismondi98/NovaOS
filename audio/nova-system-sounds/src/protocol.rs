@@ -33,6 +33,9 @@ pub enum Request<'a> {
     // Sessione.
     /// Chiede un canale per un'applicazione.
     ShareApplication,
+    /// Chiede un canale per un componente del sistema che lavora nella sessione: può segnalare ogni evento e
+    /// nient'altro.
+    ShareService,
     Status,
     SetProfile(Profile),
     SetVolume(Volume),
@@ -198,6 +201,7 @@ impl<'a> Request<'a> {
             Self::Restore(id) => put(12, &[], id),
             Self::Reset => put(13, &[], ""),
             Self::IsPlaying => put(14, &[], ""),
+            Self::ShareService => put(15, &[], ""),
         }
     }
 
@@ -228,6 +232,7 @@ impl<'a> Request<'a> {
             (12, data) => Self::Restore(id(data)?),
             (13, []) => Self::Reset,
             (14, []) => Self::IsPlaying,
+            (15, []) => Self::ShareService,
             _ => return None,
         })
     }
@@ -300,6 +305,7 @@ mod tests {
             Request::OpenSession(Some(1000)),
             Request::CloseSession(7),
             Request::ShareApplication,
+            Request::ShareService,
             Request::Status,
             Request::SetVolume(volume),
             Request::SetEnabled {
@@ -394,7 +400,8 @@ mod tests {
             (9, b"12345"),
             (11, b"123"),
             (14, b"a"),
-            (15, b""),
+            (15, b"a"),
+            (16, b""),
         ] {
             assert_eq!(Request::decode(kind, data), None, "{kind}");
         }

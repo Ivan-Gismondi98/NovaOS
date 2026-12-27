@@ -27,6 +27,7 @@ nova-backup-agent = { path = "../../storage/nova-backup-agent" }
 nova-external-disks = { path = "../../storage/nova-external-disks" }
 nova-rt = { path = "../nova-rt" }
 nova-secrets-client = { path = "../../services/nova-secrets-client" }
+nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
 
 [lints]
 workspace = true

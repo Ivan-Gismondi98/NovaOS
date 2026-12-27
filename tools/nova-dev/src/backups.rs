@@ -26,11 +26,10 @@ pub(crate) const COUNT: u32 = SIZES.len() as u32;
 /// Tipo delle partizioni di Linux.
 const LINUX: u8 = 0x83;
 
-/// Collegati all'avvio.
-pub(crate) const DEVICES: [(&str, &str); 2] = [
-    ("copie", "usb-storage,drive=esterno0"),
-    ("altro", "usb-storage,drive=esterno1"),
-];
+const CHOSEN: (&str, &str) = ("copie", "usb-storage,drive=esterno0");
+/// Collegati all'avvio. Quello delle copie si esamina per ultimo: se il programma stesse ancora esaminando l'altro, non
+/// si accorgerebbe che è stato tolto e ricollegato.
+pub(crate) const DEVICES: [(&str, &str); 2] = [("altro", "usb-storage,drive=esterno1"), CHOSEN];
 
 pub(crate) fn create(directory: &Path) -> Result<(), Error> {
     let content = directory.join("esterno");
@@ -52,11 +51,11 @@ pub(crate) fn create(directory: &Path) -> Result<(), Error> {
 pub(crate) fn exchange(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     wait_for(log, "Disco delle copie da ricollegare", end)?;
     let mut qmp = Qmp::connect(&qmp::path(directory))?;
-    unplug(&mut qmp, DEVICES[0])?;
+    unplug(&mut qmp, CHOSEN)?;
     wait_for(log, "Disco delle copie tolto", end)?;
     // QEMU lascia libero il file del disco poco dopo averlo tolto.
     loop {
-        match plug(&mut qmp, DEVICES[0]) {
+        match plug(&mut qmp, CHOSEN) {
             Err(_) if Instant::now() < end => thread::sleep(POLL_INTERVAL),
             result => return result,
         }
