@@ -106,6 +106,7 @@ pub(crate) fn load(
     let area = random_start(0x2000_0000_0000);
     let stack_end = random_start(0x7000_0000_0000);
 
+    let budget_limit = budget.limit();
     let mut space = UserSpace::new(area..area + AREA_SIZE, can_place, budget)?;
     for segment in program.segments() {
         let access = Access {
@@ -125,8 +126,12 @@ pub(crate) fn load(
         0 => DEFAULT_STACK_PAGES,
         pages => pages,
     };
+    // Meglio rifiutarlo ora che interromperlo quando lo usa.
+    if budget_limit <= stack_pages as usize {
+        return Err(MemoryError::OutOfFrames);
+    }
     let stack_size = u64::from(stack_pages) * PAGE_SIZE;
-    space.map(stack_end - stack_size, stack_size, Access::READ_WRITE)?;
+    space.map_stack(stack_end - stack_size, stack_size)?;
     Ok(Image {
         space,
         area_start: area,
@@ -391,11 +396,16 @@ fn on_invalid(instruction: u64) -> Option<Redirection> {
     (result.is_ok() && bytes == nova_hal::FAST_CALL).then_some(redirection)
 }
 
-/// Gestisce un errore del processore causato da un programma. Se era solo una pagina prenotata, il programma
-/// riprende; altrimenti termina.
+/// Gestisce un errore del processore causato da un programma. Se era solo una pagina prenotata, o in comune con
+/// un altro processo, il programma riprende; altrimenti termina.
 pub(crate) fn on_exception(exception: &Exception) {
     if let Some(address) = exception.missing_page()
         && threads::with_current_program(|process| process.space.lock().on_missing(address))
+    {
+        return;
+    }
+    if let Some(address) = exception.refused_write()
+        && threads::with_current_program(|process| process.space.lock().on_refused_write(address))
     {
         return;
     }

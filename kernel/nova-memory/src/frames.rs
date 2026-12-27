@@ -2,7 +2,7 @@
 //!
 //! Due mappe di bit descrivono la memoria: `managed` indica le pagine affidate all'allocatore e
 //! `free` quelle libere. La prima serve a rifiutare la restituzione di pagine mai assegnabili,
-//! come quelle del firmware.
+//! come quelle del firmware. Un numero per pagina dice quanti altri processi la usano.
 
 use crate::PAGE_SIZE;
 
@@ -25,6 +25,8 @@ pub enum FreeError {
 pub struct FrameAllocator<'a> {
     managed: &'a mut [u64],
     free: &'a mut [u64],
+    /// Per ogni pagina, chi la usa oltre al primo.
+    sharers: &'a mut [u16],
     managed_count: usize,
     free_count: usize,
     /// Parola da cui iniziare la ricerca: evita di ripartire sempre dall'inizio.
@@ -32,18 +34,26 @@ pub struct FrameAllocator<'a> {
 }
 
 impl<'a> FrameAllocator<'a> {
-    /// Parte senza alcuna pagina. Le due mappe vengono azzerate e devono essere lunghe uguali.
+    /// Parte senza alcuna pagina. Le due mappe devono essere lunghe uguali, e `sharers` avere un numero per
+    /// ogni loro bit. Tutto viene azzerato.
     ///
     /// # Panics
     ///
-    /// Se le due mappe hanno lunghezze diverse.
-    pub fn new(managed: &'a mut [u64], free: &'a mut [u64]) -> Self {
+    /// Se le lunghezze non corrispondono.
+    pub fn new(managed: &'a mut [u64], free: &'a mut [u64], sharers: &'a mut [u16]) -> Self {
         assert_eq!(managed.len(), free.len(), "mappe di lunghezza diversa");
+        assert_eq!(
+            sharers.len(),
+            free.len() * BITS,
+            "numeri di lunghezza diversa"
+        );
+        sharers.fill(0);
         managed.fill(0);
         free.fill(0);
         Self {
             managed,
             free,
+            sharers,
             managed_count: 0,
             free_count: 0,
             next: 0,
@@ -116,6 +126,26 @@ impl<'a> FrameAllocator<'a> {
         self.managed.get(word).is_some_and(|bits| bits & bit != 0)
     }
 
+    /// Permette a un altro di usare una pagina assegnata: torna libera quando tutti l'hanno restituita. Falso
+    /// se non è assegnata o se la usano già in troppi.
+    #[must_use]
+    pub fn share(&mut self, address: u64) -> bool {
+        let (word, bit) = position(address / PAGE_SIZE);
+        if !self.manages(address) || self.free[word] & bit != 0 {
+            return false;
+        }
+        let sharers = &mut self.sharers[(address / PAGE_SIZE) as usize];
+        let more = sharers.checked_add(1);
+        *sharers = more.unwrap_or(*sharers);
+        more.is_some()
+    }
+
+    /// Indica se una pagina assegnata è usata da più di uno.
+    #[must_use]
+    pub fn is_shared(&self, address: u64) -> bool {
+        self.manages(address) && self.sharers[(address / PAGE_SIZE) as usize] != 0
+    }
+
     /// Restituisce una pagina. Chi la restituisce non deve più usarla né averla mappata.
     pub fn free(&mut self, address: u64) -> Result<(), FreeError> {
         if !address.is_multiple_of(PAGE_SIZE) {
@@ -127,6 +157,11 @@ impl<'a> FrameAllocator<'a> {
         }
         if self.free[word] & bit != 0 {
             return Err(FreeError::AlreadyFree);
+        }
+        let sharers = &mut self.sharers[(address / PAGE_SIZE) as usize];
+        if *sharers != 0 {
+            *sharers -= 1;
+            return Ok(());
         }
         self.free[word] |= bit;
         self.free_count += 1;
@@ -164,7 +199,37 @@ mod tests {
         // Contenuto iniziale casuale: `new` deve ignorarlo.
         let mut managed = [u64::MAX; bitmap_words(FRAMES)];
         let mut free = [0xa5; bitmap_words(FRAMES)];
-        test(&mut FrameAllocator::new(&mut managed, &mut free));
+        let mut sharers = [7; bitmap_words(FRAMES) * BITS];
+        test(&mut FrameAllocator::new(
+            &mut managed,
+            &mut free,
+            &mut sharers,
+        ));
+    }
+
+    #[test]
+    fn a_shared_page_is_free_when_everyone_returns_it() {
+        with_allocator(|allocator| {
+            allocator.add(PAGE_SIZE, 3 * PAGE_SIZE);
+            assert!(!allocator.share(PAGE_SIZE), "pagina libera");
+            assert!(!allocator.share(0) && !allocator.is_shared(u64::MAX));
+            let page = allocator.allocate().unwrap();
+            assert!(!allocator.is_shared(page));
+            assert!(allocator.share(page) && allocator.share(page));
+            for _ in 0..2 {
+                assert!(allocator.is_shared(page));
+                assert_eq!(allocator.free(page), Ok(()));
+                assert_eq!(allocator.free_count(), 1);
+            }
+            assert!(!allocator.is_shared(page));
+            assert_eq!(allocator.free(page), Ok(()));
+            assert_eq!(allocator.free(page), Err(FreeError::AlreadyFree));
+            assert_eq!(allocator.free_count(), 2);
+
+            let page = allocator.allocate().unwrap();
+            let accepted = (0..=u16::MAX).filter(|_| allocator.share(page)).count();
+            assert_eq!(accepted, usize::from(u16::MAX));
+        });
     }
 
     #[test]

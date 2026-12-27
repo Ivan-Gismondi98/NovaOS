@@ -54,7 +54,8 @@ Peso 2, conclusa.
 - QEMU, `mappa-dati`: codice non modificabile e dati non eseguibili
 - QEMU, `utente`: separazione tra kernel e programmi
 - QEMU, `processo`: memoria propria di ogni programma
-- da fare: pagine assegnate al primo uso e copia in scrittura
+- QEMU, `thread-programmi`: stack occupati al primo uso
+- QEMU, `servizi`: copia in scrittura della memoria di un processo
 - da fare: swap facoltativo e configurabile
 
 ## Fase 4: Processori, interrupt e timer

@@ -6,8 +6,8 @@ pub const THREAD_VERSION: u32 = 1;
 #[repr(C)]
 pub struct ThreadHeader {
     pub version: u32,
-    /// Pagine di stack, con le stesse regole di [`crate::StartHeader::stack_pages`]. Le fornisce il
-    /// kernel, che le riprende alla fine del thread.
+    /// Pagine di stack, come [`crate::StartHeader::stack_pages`]. Possono superare quelle del processo, che
+    /// conta solo quelle usate. Le fornisce il kernel, che le riprende alla fine del thread.
     pub stack_pages: u32,
     /// Funzione da eseguire, che non deve ritornare.
     pub entry: u64,

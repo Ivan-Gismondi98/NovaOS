@@ -66,8 +66,9 @@ impl Limits {
 #[repr(C)]
 pub struct StartHeader {
     pub version: u32,
-    /// Pagine di stack, comprese in [`Self::pages`]. Zero indica [`DEFAULT_STACK_PAGES`]; il massimo è
-    /// [`MAX_STACK_PAGES`].
+    /// Pagine di stack. Zero indica [`DEFAULT_STACK_PAGES`]; il massimo è [`MAX_STACK_PAGES`], e
+    /// devono essere meno di [`Self::pages`]. Quelle oltre [`DEFAULT_STACK_PAGES`] si occupano al primo uso,
+    /// che termina il processo se le sue pagine sono finite.
     pub stack_pages: u32,
     /// Pagine a disposizione del processo e di quelli che avvierà, sottratte a chi lo avvia finché
     /// non terminano tutti, salvo [`Self::SHARE_PAGES`].

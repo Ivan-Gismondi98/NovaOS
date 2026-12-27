@@ -18,7 +18,7 @@ use core::ops::Range;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use core::{mem, ptr, slice};
 
-use nova_abi::{PLACED_END, PLACED_START, PlacedAccess};
+use nova_abi::{DEFAULT_STACK_PAGES, PLACED_END, PLACED_START, PlacedAccess};
 use nova_boot_protocol::{BootInfo, PhysRange, RegionKind};
 use nova_hal::{Access, AddressSpace, Cache, Lock, MapError, PAGE_SIZE};
 use nova_memory::{Budget, FrameAllocator, RangeAllocator, RangeError, bitmap_words};
@@ -184,7 +184,8 @@ fn frame_allocator(info: &BootInfo<'_>) -> FrameAllocator<'static> {
         .max()
         .unwrap_or(0);
     let words = bitmap_words((end / PAGE_SIZE) as usize);
-    let size = (2 * words * size_of::<u64>()) as u64;
+    let sharers = words * u64::BITS as usize;
+    let size = (2 * words * size_of::<u64>() + sharers * size_of::<u16>()) as u64;
 
     let Some(maps) = info
         .memory()
@@ -198,15 +199,16 @@ fn frame_allocator(info: &BootInfo<'_>) -> FrameAllocator<'static> {
     };
 
     let address = (info.direct_map_offset() + maps) as *mut u64;
-    // SAFETY: le due porzioni sono separate, allineate alla pagina e dentro RAM libera, mappata in
+    // SAFETY: le tre porzioni sono separate, allineate alla pagina e dentro RAM libera, mappata in
     // scrittura e non affidata all'allocatore. Un intero accetta qualunque contenuto iniziale.
-    let (managed, free) = unsafe {
+    let (managed, free, sharers) = unsafe {
         (
             slice::from_raw_parts_mut(address, words),
             slice::from_raw_parts_mut(address.add(words), words),
+            slice::from_raw_parts_mut(address.add(2 * words).cast::<u16>(), sharers),
         )
     };
-    let mut frames = FrameAllocator::new(managed, free);
+    let mut frames = FrameAllocator::new(managed, free, sharers);
     for region in info.memory().iter() {
         if region.kind == RegionKind::Usable {
             let range = usable(region.range);
@@ -577,6 +579,9 @@ const MAX_FREE_RANGES: usize = MAX_MAPPINGS + 128;
 
 const LARGE_PAGE_SIZE: u64 = 2 * 1024 * 1024;
 
+/// Parte alta di uno stack occupata subito: quasi tutti i thread non vanno oltre.
+const READY_STACK: u64 = DEFAULT_STACK_PAGES as u64 * PAGE_SIZE;
+
 fn placed_access(access: PlacedAccess) -> Access {
     Access {
         write: access.write,
@@ -695,7 +700,7 @@ impl UserSpace {
         })
     }
 
-    /// Rimuove pagine sicuramente mappate con [`Self::map`] o prenotate con [`Self::place`].
+    /// Rimuove pagine sicuramente mappate con [`Self::map`] o prenotate con [`Self::reserve_page`].
     fn unmap(&mut self, start: u64, length: u64) {
         const BATCH: usize = 64;
         let Some(space) = &mut self.space else {
@@ -823,30 +828,125 @@ impl UserSpace {
     /// Aggiunge una copia di ciò che un altro processo ha ottenuto con [`Self::place`], agli stessi indirizzi. Se
     /// nel frattempo quello cambia la propria memoria la copia può contenerne solo una parte. In caso di errore
     /// resta ciò che è già stato copiato.
+    ///
+    /// Le pagine restano in comune finché uno dei due non le modifica.
     pub(crate) fn copy_placed(&mut self, source: &Lock<Self>) -> Result<(), MemoryError> {
         let mut address = PLACED_START;
-        loop {
-            // Una pagina alla volta: con il blocco preso gli interrupt restano fermi.
-            let source = source.lock();
-            let space = source.space.as_ref().ok_or(MemoryError::OutOfFrames)?;
-            let Some((page, physical, access)) = space.next_page(address, PLACED_END) else {
-                return Ok(());
-            };
-            address = page + PAGE_SIZE;
-            let Some(physical) = physical else {
-                self.reserve_page(page, access)?;
-                continue;
-            };
-            self.map_page(page, access)?;
-            let space = self.space.as_ref().ok_or(MemoryError::OutOfFrames)?;
-            let (target, _) = space.translate(page).ok_or(MapError::NotMapped)?;
-            let direct_map = with(|memory| memory.direct_map);
-            let [from, to] = [physical, target].map(|page| (direct_map + page) as *mut u8);
-            // SAFETY: entrambe le pagine sono RAM visibile dalla mappa diretta. La prima resta del suo
-            // processo finché dura il blocco, e un suo thread la può modificare; la seconda è appena stata
-            // assegnata a questo.
-            unsafe { nova_hal::copy_shared(from, to, PAGE_SIZE as usize) };
+        while address < PLACED_END {
+            let mut source = source.lock();
+            let result = self.copy_part(&mut source, address);
+            // Prima di lasciare il blocco, e anche dopo un errore: poi un thread della sorgente può ricevere
+            // una propria copia di queste pagine, e gli altri non devono più modificare quelle in comune.
+            if source.threaded {
+                nova_hal::flush_all_processors();
+            }
+            address = result?;
         }
+        Ok(())
+    }
+
+    /// Copia poche pagine da `address` in poi e restituisce dove proseguire: con il blocco preso gli interrupt
+    /// restano fermi.
+    fn copy_part(&mut self, source: &mut Self, mut address: u64) -> Result<u64, MemoryError> {
+        const PART: usize = 64;
+        let source = source.space.as_mut().ok_or(MemoryError::OutOfFrames)?;
+        for _ in 0..PART {
+            let Some((page, physical, access)) = source.next_page(address, PLACED_END) else {
+                return Ok(PLACED_END);
+            };
+            match physical {
+                Some(physical) => {
+                    self.map_common(page, physical, access)?;
+                    // SAFETY: la pagina resta leggibile. Per modificarla il processo ne riceve una copia.
+                    unsafe { source.share(page) }?;
+                }
+                None => self.reserve_page(page, access)?,
+            }
+            address = page + PAGE_SIZE;
+        }
+        Ok(address)
+    }
+
+    /// Mette in comune con un altro processo la pagina fisica, che questo usa già con `access`.
+    fn map_common(
+        &mut self,
+        address: u64,
+        physical: u64,
+        access: Access,
+    ) -> Result<(), MemoryError> {
+        let (Some(space), pages, Some(budget)) = (&mut self.space, &mut self.pages, &self.budget)
+        else {
+            return Err(MemoryError::OutOfFrames);
+        };
+        // Conta per intero: la copia, se servirà, è già nel limite del processo.
+        if !budget.take(1) {
+            return Err(MemoryError::OutOfFrames);
+        }
+        *pages += 1;
+        let result = with(|memory| {
+            if !memory.frames.share(physical) {
+                return Err(MemoryError::OutOfFrames);
+            }
+            let mut allocate = || budget.allocate(&mut memory.frames).inspect(|_| *pages += 1);
+            // SAFETY: la pagina resta assegnata finché la usa anche solo uno dei due, e nessuno la può più
+            // modificare da quando l'altro la trova in comune. Questo processo non è ancora partito.
+            let result = unsafe {
+                space
+                    .map(address, physical, PAGE_SIZE, access, &mut allocate)
+                    .and_then(|()| space.share(address))
+            };
+            result.map_err(|error| {
+                memory.release(physical);
+                error.into()
+            })
+        });
+        if result.is_err() {
+            budget.give_back(1);
+            *pages -= 1;
+        }
+        result
+    }
+
+    /// Dà al processo una copia propria di una pagina in comune. Se gli altri non la usano più, tiene quella.
+    fn separate(&mut self, address: u64) -> Result<(), MemoryError> {
+        let page = address / PAGE_SIZE * PAGE_SIZE;
+        let threaded = self.threaded;
+        let space = self.space.as_mut().ok_or(MemoryError::OutOfFrames)?;
+        let (old, access) = space.translate(page).ok_or(MapError::NotMapped)?;
+        // La pagina è già nel limite del processo, che finora la contava senza averne una sua.
+        let copy: Result<_, MemoryError> = with(|memory| {
+            if !memory.frames.is_shared(old) {
+                return Ok(None);
+            }
+            let new = memory.frames.allocate().ok_or(MemoryError::OutOfFrames)?;
+            Ok(Some((new, memory.direct_map)))
+        });
+        let new = copy?.map(|(new, direct_map)| {
+            let [from, to] = [old, new].map(|page| (direct_map + page) as *mut u8);
+            // SAFETY: entrambe le pagine sono RAM visibile dalla mappa diretta. La prima resta assegnata finché
+            // questo processo non la restituisce, e nessuno la può modificare; la seconda è appena stata
+            // assegnata.
+            unsafe { nova_hal::copy_shared(from, to, PAGE_SIZE as usize) };
+            new
+        });
+        // SAFETY: un altro thread che la usa nel frattempo riceve un errore, attende questo blocco e riprova.
+        unsafe { space.unmap(page) }?;
+        if threaded && new.is_some() {
+            // Nessuno deve leggere ancora la vecchia pagina quando un altro modifica la nuova.
+            nova_hal::flush_all_processors();
+        }
+        // SAFETY: la pagina è ora solo di questo processo. Le tabelle necessarie ci sono già.
+        unsafe { space.map(page, new.unwrap_or(old), PAGE_SIZE, access, &mut || None) }?;
+        if new.is_some() {
+            with(|memory| memory.release(old));
+        }
+        Ok(())
+    }
+
+    fn is_common(&self, address: u64) -> bool {
+        self.space
+            .as_ref()
+            .is_some_and(|space| space.is_shared(address))
     }
 
     pub(crate) fn can_place(&self) -> bool {
@@ -870,9 +970,21 @@ impl UserSpace {
     /// Il programma ha usato un indirizzo assente. Vero se ora esiste e può riprovare; un accesso non permesso
     /// provoca allora un altro errore.
     pub(crate) fn on_missing(&mut self, address: u64) -> bool {
+        if address >= USER_END {
+            return false;
+        }
+        // Nemmeno in anticipo la ricerca deve toccare le tabelle del kernel.
+        let address = confine(address as usize, USER_END as usize) as u64;
         // Un altro thread può averla occupata dopo l'errore.
-        (PLACED_START..PLACED_END).contains(&address)
-            && (matches!(self.commit(address), Ok(true)) || self.translate(address).is_some())
+        matches!(self.commit(address), Ok(true)) || self.translate(address).is_some()
+    }
+
+    /// Il programma ha cercato di modificare una pagina presente. Vero se ora può e deve riprovare.
+    pub(crate) fn on_refused_write(&mut self, address: u64) -> bool {
+        // Un altro thread può averla già ottenuta dopo l'errore.
+        self.translate(address)
+            .is_some_and(|(_, access)| access.write)
+            && (!self.is_common(address) || self.separate(address).is_ok())
     }
 
     /// Cambia i permessi di memoria ottenuta con [`Self::place`].
@@ -932,7 +1044,7 @@ impl UserSpace {
         self.threaded = true;
         let start = self.ranges.allocate(PAGE_SIZE + length)?;
         let end = start + PAGE_SIZE + length;
-        if let Err(error) = self.map(start + PAGE_SIZE, length, Access::READ_WRITE) {
+        if let Err(error) = self.map_stack(start + PAGE_SIZE, length) {
             self.ranges.free(start, PAGE_SIZE + length)?;
             return Err(error);
         }
@@ -941,6 +1053,26 @@ impl UserSpace {
             owner: Owner::Stack,
         });
         Ok(end)
+    }
+
+    /// Mappa uno stack all'indirizzo indicato. Le pagine più lontane dalla fine si occupano al primo uso, che
+    /// termina il programma se sono finite.
+    pub(crate) fn map_stack(&mut self, start: u64, length: u64) -> Result<(), MemoryError> {
+        let ready = length.min(READY_STACK);
+        let rest = length - ready;
+        self.map(start + rest, ready, Access::READ_WRITE)?;
+        let access = Access {
+            user: true,
+            ..Access::READ_WRITE
+        };
+        for offset in (0..rest).step_by(PAGE_SIZE as usize) {
+            if let Err(error) = self.reserve_page(start + offset, access) {
+                self.unmap(start, offset);
+                self.unmap(start + rest, ready);
+                return Err(error);
+            }
+        }
+        Ok(())
     }
 
     /// Toglie lo stack che termina a `end`, ottenuto con [`Self::add_stack`].
@@ -1195,9 +1327,15 @@ impl UserSpace {
         {
             found = self.translate(address);
         }
-        let (physical, access) = found.ok_or(missing)?;
-        if write && !access.write {
-            return Err(missing);
+        let (mut physical, access) = found.ok_or(missing)?;
+        if write {
+            if !access.write {
+                return Err(missing);
+            }
+            if self.is_common(address) {
+                self.separate(address)?;
+                (physical, _) = self.translate(address).ok_or(missing)?;
+            }
         }
         // L'indirizzo viene da un programma: fino a qui il processore può aver ignorato i controlli.
         barrier();

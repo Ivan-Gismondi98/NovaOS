@@ -90,7 +90,7 @@ Dove è previsto un errore, il tipo è `Unsupported`.
 
 | Risorsa | Limite |
 |---|---|
-| Thread di un programma | 32; stack predefinito di 256 KiB, che conta subito tra le pagine |
+| Thread di un programma | 32; stack predefinito di 2 MiB, di cui contano 64 KiB subito e il resto quando si usa |
 | Memoria di un programma avviato con `Command` | 8 MiB, sottratti a chi lo avvia |
 | File di un programma | 8 MiB |
 | Dati `thread_local!` diversi | 511 |

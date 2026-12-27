@@ -4,10 +4,13 @@
 use core::arch::naked_asm;
 use core::cell::UnsafeCell;
 use core::mem;
+use core::sync::atomic::{AtomicBool, Ordering};
 
+use nova_rt::ipc::wait;
 use nova_rt::pipe;
 use nova_rt::placed::{place, protect, redirect_calls, remove};
 use nova_rt::process::Outcome;
+use nova_rt::thread::{self, Thread};
 use nova_rt::{CallError, PLACED_END, PLACED_START, PlacedAccess};
 
 use crate::PAGE;
@@ -180,10 +183,37 @@ fn check_copy() {
         let value = unsafe { source.read_volatile() };
         assert!(value == expected, "copia errata");
     }
+    // Anche il kernel, quando scrive per conto di un programma, lascia intatto l'originale.
+    let (reader, writer) = ok(pipe::create());
+    ok(writer.write(&[5; 8]));
+    // SAFETY: come sopra: il riferimento finisce con la chiamata.
+    let target =
+        unsafe { &mut *core::ptr::with_exposed_provenance_mut::<[u8; 8]>(COPIED + PAGE + 8) };
+    assert!(reader.read(target) == Ok(8), "lettura non riuscita");
     // SAFETY: come sopra. L'originale non deve cambiare.
     unsafe { core::ptr::with_exposed_provenance_mut::<u8>(COPIED + 5).write_volatile(1) };
     expect(place(COPIED + 2 * PAGE, PAGE, WRITE), CallError::Address);
     ok(place(COPIED + 3 * PAGE, PAGE, WRITE));
+}
+
+static STOPPED: AtomicBool = AtomicBool::new(false);
+
+/// Una modifica non deve andare persa, nemmeno mentre la pagina diventa in comune.
+extern "C" fn keep_writing(address: usize) -> ! {
+    let target = core::ptr::with_exposed_provenance_mut::<u64>(address);
+    let mut value = 0;
+    while !STOPPED.load(Ordering::Relaxed) {
+        for _ in 0..1000 {
+            // SAFETY: la memoria esiste e questo numero lo usa solo questo thread.
+            unsafe {
+                assert!(target.read_volatile() == value, "modifica persa");
+                value += 1;
+                target.write_volatile(value);
+            }
+        }
+    }
+    // SAFETY: nessuno usa dati di questo stack.
+    unsafe { thread::exit() }
 }
 
 /// Un processo parte con una copia della memoria di questo.
@@ -192,12 +222,28 @@ pub(crate) fn copy_to(start: impl Fn() -> Outcome) {
     for _ in 0..2 {
         assert!(start() == Outcome::Exited(0), "memoria non copiata");
     }
+    // Altri thread modificano la stessa pagina mentre la si copia.
+    STOPPED.store(false, Ordering::Relaxed);
+    let writers = [0, 8].map(|offset| {
+        // SAFETY: il thread usa solo un numero che nessun altro usa.
+        ok(unsafe { Thread::start(0, keep_writing, COPIED + 2 * PAGE + offset) })
+    });
+    for _ in 0..40 {
+        assert!(start() == Outcome::Exited(0), "memoria non copiata");
+    }
+    STOPPED.store(true, Ordering::Relaxed);
+    for writer in &writers {
+        ok(wait(&[&writer.0], None));
+    }
     let source = core::ptr::with_exposed_provenance_mut::<u8>(COPIED + 5);
     // SAFETY: come in `prepare_copy`.
     ok(unsafe { protect(COPIED, PAGE, READ) });
     // SAFETY: come sopra.
     let value = unsafe { source.read_volatile() };
     assert!(value == 77, "originale modificato");
+    // SAFETY: come sopra.
+    let value = unsafe { source.add(PAGE + 3).read_volatile() };
+    assert!(value == 0, "originale modificato dal kernel");
     // SAFETY: come sopra.
     ok(unsafe { remove(COPIED, 3 * PAGE) });
     // SAFETY: come sopra.

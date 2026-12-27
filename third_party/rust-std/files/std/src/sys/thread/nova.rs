@@ -9,8 +9,8 @@ use crate::sys::thread_local::key;
 use crate::thread::ThreadInit;
 use crate::time::Duration;
 
-/// Il kernel assegna subito tutto lo stack, che conta tra le pagine del programma.
-pub const DEFAULT_MIN_STACK_SIZE: usize = 256 * 1024;
+/// Come sugli altri sistemi. Il kernel occupa subito 64 KiB e il resto solo quando serve.
+pub const DEFAULT_MIN_STACK_SIZE: usize = 2 * 1024 * 1024;
 
 const PAGE_SIZE: usize = 4096;
 
