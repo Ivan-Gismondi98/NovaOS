@@ -1015,6 +1015,15 @@ pub(crate) fn check_files(directory: &Path) -> Result<(), Error> {
             "/utenti/1000/documenti/Relazione finale.txt",
             "scritto da un altro sistema\n",
         ),
+        // Estratti da un archivio creato con RustyFiles.
+        (
+            "/utenti/1000/documenti/Viaggi (2)/spese.csv",
+            DOCUMENTS[2].1,
+        ),
+        (
+            "/utenti/1000/documenti/Viaggi (2)/Lisbona/orari.txt",
+            DOCUMENTS[1].1,
+        ),
         // Eliminato per sempre.
         ("/utenti/1000/documenti/bilancio.csv", ""),
         // Spostata sulla chiavetta.

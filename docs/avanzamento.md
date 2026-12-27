@@ -208,7 +208,7 @@ Peso 8, in corso.
 - QEMU, `rustyfiles`: RustyFiles, scrittura sui dischi esterni
 - QEMU, `rustyfiles`: RustyFiles, anteprime delle immagini
 - QEMU, `rustyfiles`: RustyFiles, preparazione di un disco vuoto o danneggiato
-- da fare: RustyFiles, con archivi compressi
+- QEMU, `rustyfiles`: RustyFiles, archivi ZIP creati ed estratti
 - da fare: RustyTerminal
 - da fare: RustyMonitor e RustySecurity
 - QEMU, `interazione`: riconoscimento dei gesti in un servizio separato, che può ripartire

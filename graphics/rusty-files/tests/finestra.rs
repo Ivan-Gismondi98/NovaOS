@@ -337,6 +337,38 @@ fn copies_and_moves_can_be_undone() {
 }
 
 #[test]
+fn folders_become_archives_and_come_back() {
+    let mut window = Window::new();
+    window.item("Viaggi");
+    window.press("Comprimi");
+    assert_eq!(window.message(), "Archivio «Viaggi.zip» creato.");
+    assert!(window.names().contains(&"Viaggi.zip"));
+    // È già scelto, e se ne vede il contenuto.
+    let text =
+        "Contiene 2 file: 10 byte dopo l'estrazione.\n\nViaggi/Lisbona/orari.txt\nViaggi/spese.csv";
+    assert!(window.find(Role::Text, text).is_some());
+    window.press("Estrai");
+    assert_eq!(window.message(), "Estratto in «Viaggi (2)».");
+    assert_eq!(window.read("Viaggi (2)/spese.csv"), "1;2");
+    window.press("Annulla");
+    window.press("Annulla");
+    assert_eq!(window.names(), ["Ricette", "Viaggi", "lettera.txt"]);
+
+    // Con il testo grande non c'è posto per i dettagli: l'azione è tra le altre.
+    window.item("lettera.txt");
+    window.resize(640, 440);
+    window.press("Comprimi");
+    assert_eq!(window.message(), "Archivio «lettera.zip» creato.");
+    // Un file qualunque con quel nome non è un archivio.
+    fs::write(window.root.join("falso.zip"), "Gentile").unwrap();
+    window.press("Aggiorna");
+    window.item("falso.zip");
+    window.press("Estrai");
+    assert_eq!(window.message(), "«falso.zip» è danneggiato o incompleto.");
+    assert!(!window.names().contains(&"falso"));
+}
+
+#[test]
 fn the_trash_asks_only_before_losing_something() {
     let mut window = Window::new();
     window.click(Role::Switch, "Scegli più elementi");

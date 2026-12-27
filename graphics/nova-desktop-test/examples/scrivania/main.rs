@@ -359,7 +359,15 @@ fn mario_files(session: &mut Session) -> Outcome {
     session.write("orari")?;
     session.look("ricerca")?;
 
+    // L'archivio creato qui si estrae accanto alla cartella da cui viene.
     session.click_in(Role::NavigationItem, "Documenti")?;
+    session.click_in(Role::ListItem, "Viaggi")?;
+    session.look("cartella-scelta")?;
+    session.click_in(Role::Button, "Comprimi")?;
+    session.look("archivio")?;
+    session.click_in(Role::Button, "Estrai")?;
+    session.look("estratto")?;
+
     session.click_in(Role::ListItem, "bilancio.csv")?;
     session.click_in(Role::Button, "Elimina")?;
     session.click_in(Role::NavigationItem, "Cestino")?;

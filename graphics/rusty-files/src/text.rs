@@ -4,7 +4,7 @@ use std::ffi::OsStr;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-use crate::Failure;
+use crate::{Failure, Fault};
 
 /// Nome da mostrare: i caratteri che non si possono scrivere diventano un segno.
 pub(crate) fn name(path: &Path) -> String {
@@ -38,6 +38,12 @@ pub(crate) fn size(bytes: u64) -> String {
 /// Giorno del calendario, da un istante in secondi dal 1970. Il fuso orario non è ancora noto al sistema.
 #[must_use]
 pub fn date(seconds: u64) -> String {
+    let (year, month, day) = calendar(seconds);
+    format!("{day:02}/{month:02}/{year}")
+}
+
+/// Anno, mese e giorno.
+pub(crate) fn calendar(seconds: u64) -> (u64, u16, u16) {
     // Anni che iniziano il primo marzo, così il giorno in più è l'ultimo.
     let days = seconds / 86400 + 719_468;
     let era = days / 146_097;
@@ -51,7 +57,7 @@ pub fn date(seconds: u64) -> String {
     } else {
         (month - 9, 1)
     };
-    format!("{day:02}/{month:02}/{}", year + era * 400 + next)
+    (year + era * 400 + next, month as u16, day as u16)
 }
 
 /// `1 elemento`, `3 elementi`.
@@ -98,9 +104,31 @@ pub(crate) fn failure(failure: &Failure) -> String {
             "«{}» è cambiato durante lo spostamento: la copia è completa, ma l'originale resta dov'era.",
             name(path)
         ),
+        Failure::Name(path) => format!(
+            "«{}» ha un nome che un archivio non può contenere.",
+            name(path)
+        ),
+        Failure::Empty(path) => format!("«{}» è vuoto.", name(path)),
+        Failure::Archive(path, fault) => format!("«{}» {}", name(path), self::fault(fault)),
         Failure::File(path, error) => {
             format!("{} L'originale è intatto.", about(path, error))
         }
+    }
+}
+
+/// Perché un archivio non si può usare.
+pub(crate) fn fault(fault: &Fault) -> &'static str {
+    match fault {
+        Fault::File(error) if error.kind() == ErrorKind::NotFound => "non c'è più.",
+        Fault::File(_) => "non si può leggere: il disco non risponde o ha un difetto.",
+        Fault::Damaged => "è danneggiato o incompleto.",
+        Fault::Protected => "è protetto da una password, che RustyFiles non può ancora usare.",
+        Fault::Method => "usa una compressione che RustyFiles non conosce.",
+        Fault::Name => {
+            "contiene un nome non valido, che potrebbe finire fuori dalla cartella. Non è stato estratto."
+        }
+        Fault::Link => "contiene un collegamento ad altri file. Non è stato estratto.",
+        Fault::Limit => "contiene troppi elementi.",
     }
 }
 
