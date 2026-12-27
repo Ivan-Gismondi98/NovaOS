@@ -54,7 +54,9 @@ pub(crate) fn read_tables<'a>(info: &BootInfo<'a>) -> AcpiTables<'a> {
                 .map(|timer| tables.power_timer = timer),
             b"APIC" => Processors::parse(&table).map(|list| tables.processors = Some(list)),
             b"MCFG" => PciConfiguration::parse(&table).map(|area| tables.pci = area),
-            b"DMAR" => DeviceIsolation::parse(&table).map(|unit| tables.isolation = Some(unit)),
+            b"DMAR" | b"IVRS" => {
+                DeviceIsolation::parse(&table).map(|unit| tables.isolation = Some(unit))
+            }
             _ => Ok(()),
         };
         if let Err(error) = result {

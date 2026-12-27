@@ -239,6 +239,9 @@ pub(crate) fn are_isolated_by(isolation: &DeviceIsolation<'_>) -> bool {
             if isolation.includes(bus, device, function) {
                 return true;
             }
+            if !isolation.includes_children() {
+                return false;
+            }
             current = list
                 .iter()
                 .find(|other| other.function.kind == Kind::Bridge(bus))
@@ -279,7 +282,7 @@ impl Device {
     /// Identifica il dispositivo nei suoi accessi alla memoria.
     fn source(&self) -> u16 {
         let address = self.function.address;
-        nova_vtd::source(address.bus, address.device, address.function)
+        nova_iommu::source(address.bus, address.device, address.function)
     }
 
     pub(crate) fn can_reset(&self) -> bool {

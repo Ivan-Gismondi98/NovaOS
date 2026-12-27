@@ -10,10 +10,10 @@ use core::time::Duration;
 use nova_abi::Outcome as ProgramOutcome;
 use nova_boot_protocol::BootInfo;
 use nova_hal::{Access, Fault, Lock, Outcome, PAGE_SIZE};
+use nova_iommu::Tables;
 use nova_memory::Budget;
 use nova_scheduler::{Affinity, Class, Limits, WINDOW};
 use nova_supervision::system::RESTART_CODE;
-use nova_vtd::Tables;
 
 use crate::channel::{self, Endpoint, Message, Received};
 use crate::deferred::Work;
@@ -134,8 +134,12 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
             check_sessions(info);
             power::off()
         }
+        "iommu-amd" => check_amd_boundary(info),
         "iommu" => {
-            check_boundary(info);
+            let [device, _] = generators();
+            let before = isolation::rejected();
+            check_boundary(info, &device);
+            assert!(isolation::rejected() > before, "accesso non segnalato");
             check_devices(info);
         }
         "liberata-altro" => read_page_freed_elsewhere(),
@@ -1870,12 +1874,26 @@ fn check_firmware_screen(info: &BootInfo<'_>) {
     expect_no_objects();
 }
 
+/// Con l'unità AMD di QEMU 8.2, che non distingue i dispositivi oltre un collegamento tra bus e che, se una tabella è
+/// vuota, rifiuta gli accessi senza registrarli.
+fn check_amd_boundary(info: &BootInfo<'_>) {
+    let [_, device] = generators();
+    check_boundary(info, &device);
+    let test = Setup {
+        capability: Some(capability(Object::Device(Arc::clone(&device)))),
+        ..Setup::new(module(info, "programma"), Behavior::UseDevice, 1)
+    };
+    expect_success(&test.start(), "uso del dispositivo");
+    assert!(!device::can_access_memory(&device), "dispositivo attivo");
+    expect_no_objects();
+    println!("Uso di un dispositivo provato");
+}
+
 /// Un driver non può usare il proprio dispositivo per scrivere nella memoria di altri.
-fn check_boundary(info: &BootInfo<'_>) {
+fn check_boundary(info: &BootInfo<'_>, device: &Arc<Device>) {
     const PATTERN: u64 = 0x5a5a_a5a5_5a5a_a5a5;
     assert!(isolation::is_active(), "isolamento assente");
     let program = module(info, "programma");
-    let [device, _] = generators();
     let mut tables = TablePages::new(None, false);
     let Some(page) = tables.allocate() else {
         panic!("memoria esaurita");
@@ -1884,16 +1902,20 @@ fn check_boundary(info: &BootInfo<'_>) {
     for address in words() {
         tables.write(address, PATTERN);
     }
-    let before = isolation::rejected();
     let reach = Setup {
-        capability: Some(capability(Object::Device(Arc::clone(&device)))),
+        capability: Some(capability(Object::Device(Arc::clone(device)))),
         ..Setup::new(program, Behavior::ReachOtherMemory, page)
     };
     expect_success(&reach.start(), "memoria altrui");
     let attach = Setup {
-        capability: Some(capability(Object::Device(Arc::clone(&device)))),
+        capability: Some(capability(Object::Device(Arc::clone(device)))),
         pages: PROCESS_PAGES + IMAGE_PAGES,
-        ..Setup::new(program, Behavior::AttachMemory, 0)
+        // Il programma precedente lo ha già usato.
+        ..Setup::new(
+            program,
+            Behavior::AttachMemory,
+            u64::from(!device.can_reset()),
+        )
     };
     expect_success(&attach.start(), "memoria condivisa");
     println!("Memoria condivisa con un dispositivo provata");
@@ -1901,7 +1923,6 @@ fn check_boundary(info: &BootInfo<'_>) {
         words().all(|address| tables.read(address) == PATTERN),
         "memoria altrui modificata"
     );
-    assert!(isolation::rejected() > before, "accesso non segnalato");
     tables.release(page);
     expect_no_objects();
     println!("Memoria altrui protetta");

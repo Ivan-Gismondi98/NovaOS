@@ -97,7 +97,7 @@ Peso 4, conclusa.
 - QEMU, `disco`: disco virtuale
 - QEMU, `disco-nvme`: dischi NVMe
 - QEMU, `usb`: tastiere, mouse e tavolette USB, collegati e tolti a computer acceso
-- da fare: isolamento della memoria con AMD-Vi
+- QEMU, `iommu-amd`: isolamento della memoria dei dispositivi con AMD-Vi
 - QEMU, `chiavetta`: chiavette USB lette, scritte, tolte e sostituite a computer acceso
 - QEMU, `usb`: concentratori USB
 - QEMU, `dischi-esterni`: file di chiavette FAT letti dalla sessione, senza modificarle

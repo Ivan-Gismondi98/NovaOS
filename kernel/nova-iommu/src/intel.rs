@@ -1,17 +1,8 @@
-//! Strutture di Intel VT-d, l'unità che limita la memoria raggiungibile dai dispositivi (IOMMU).
-//!
-//! Qui stanno formati e tabelle, senza accesso all'hardware: registri e memoria sono del kernel. Ogni
-//! dispositivo ha un dominio, cioè tabelle proprie. Ciò che non vi compare è vietato.
+//! Strutture di Intel VT-d.
 
-#![no_std]
-#![forbid(unsafe_code)]
-
-mod domain;
-
-pub use domain::{Domain, Full, Tables};
+use crate::{ADDRESS, Domain, Fault};
 
 const PRESENT: u64 = 1;
-const ADDRESS: u64 = 0x000f_ffff_ffff_f000;
 
 /// Registri, come scostamento in byte. Dove non indicato sono a 32 bit.
 pub mod register {
@@ -91,12 +82,6 @@ impl Features {
     }
 }
 
-/// Identifica un dispositivo nei messaggi sul bus: bus, dispositivo e funzione.
-#[must_use]
-pub fn source(bus: u8, device: u8, function: u8) -> u16 {
-    u16::from(bus) << 8 | u16::from(device & 31) << 3 | u16::from(function & 7)
-}
-
 /// Voce della tabella principale, una per bus.
 #[must_use]
 pub fn root_entry(context_table: u64) -> [u64; 2] {
@@ -149,32 +134,23 @@ pub mod invalidate {
     }
 }
 
-/// Accesso rifiutato dall'unità.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Fault {
-    pub source: u16,
-    pub address: u64,
-    /// Codice del motivo, definito da VT-d.
-    pub reason: u8,
-}
+/// Bit che indica la descrizione di un accesso rifiutato, nella parte alta. Scriverlo la cancella.
+pub const FAULT_RECORDED: u64 = 1 << 63;
 
-impl Fault {
-    /// Bit che indica una descrizione presente, nella parte alta. Scriverlo la cancella.
-    pub const RECORDED: u64 = 1 << 63;
-
-    #[must_use]
-    pub fn decode([low, high]: [u64; 2]) -> Option<Self> {
-        (high & Self::RECORDED != 0).then_some(Self {
-            source: high as u16,
-            address: low & !0xfff,
-            reason: (high >> 32) as u8,
-        })
-    }
+/// Legge la descrizione di un accesso rifiutato, se c'è.
+#[must_use]
+pub fn fault([low, high]: [u64; 2]) -> Option<Fault> {
+    (high & FAULT_RECORDED != 0).then_some(Fault {
+        source: high as u16,
+        address: low & !0xfff,
+        reason: (high >> 32) as u8,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::source;
 
     #[test]
     fn features_are_read() {
@@ -209,13 +185,13 @@ mod tests {
 
     #[test]
     fn faults_are_decoded() {
-        assert_eq!(Fault::decode([0x5000, 5]), None);
-        let high = Fault::RECORDED | 0x05 << 32 | 0x0100;
+        assert_eq!(fault([0x5000, 5]), None);
+        let high = FAULT_RECORDED | 0x05 << 32 | 0x0100;
         let expected = Fault {
             source: 0x0100,
             address: 0x20_0000,
             reason: 5,
         };
-        assert_eq!(Fault::decode([0x20_0000, high]), Some(expected));
+        assert_eq!(fault([0x20_0000, high]), Some(expected));
     }
 }

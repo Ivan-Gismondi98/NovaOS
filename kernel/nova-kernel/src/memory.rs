@@ -21,9 +21,9 @@ use core::{mem, ptr, slice};
 use nova_abi::{DEFAULT_STACK_PAGES, PLACED_END, PLACED_START, PlacedAccess};
 use nova_boot_protocol::{BootInfo, PhysRange, RegionKind};
 use nova_hal::{Access, AddressSpace, Cache, Lock, MapError, PAGE_SIZE};
+use nova_iommu::Tables;
 use nova_memory::{Budget, FrameAllocator, RangeAllocator, RangeError, bitmap_words};
 use nova_speculation::{barrier, confine};
-use nova_vtd::Tables;
 
 use crate::device::Control;
 use crate::object::SharedMemory;
@@ -535,9 +535,23 @@ impl TablePages {
             write_back,
         }
     }
+
+    /// Come [`Tables::allocate`], per una tabella del kernel di più pagine. L'indirizzo è un multiplo di `length`, che è
+    /// una potenza di due.
+    pub(crate) fn allocate_large(&mut self, length: u64) -> Option<u64> {
+        let pages = (length / PAGE_SIZE) as usize;
+        let start = with(|memory| memory.frames.allocate_contiguous(pages, pages))?;
+        let bytes = (self.direct_map + start) as *mut u8;
+        // SAFETY: le pagine sono appena state assegnate e la mappa diretta le rende scrivibili.
+        unsafe { ptr::write_bytes(bytes, 0, length as usize) };
+        if self.write_back {
+            nova_hal::write_back(bytes, length as usize);
+        }
+        Some(start)
+    }
 }
 
-/// `nova-vtd` e `isolation` usano solo indirizzi dentro pagine ottenute da `allocate`.
+/// `nova-iommu` e `isolation` usano solo indirizzi dentro pagine ottenute da `allocate` e `allocate_large`.
 impl Tables for TablePages {
     fn allocate(&mut self) -> Option<u64> {
         let page = with(|memory| match &self.budget {

@@ -649,6 +649,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     ) {
         // Va indicata prima dei dispositivi che controlla.
         add("-device", "intel-iommu,intremap=on".into());
+    } else if devices == Devices::IsolatedByAmd {
+        add("-device", "amd-iommu,intremap=on".into());
     }
     // Un dispositivo virtuale rispetta l'isolamento solo con `iommu_platform`.
     let isolated = "disable-legacy=on,iommu_platform=on";
@@ -735,11 +737,11 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
         }
-        Devices::Direct | Devices::Isolated => {
-            let options = if devices == Devices::Isolated {
-                isolated
-            } else {
+        Devices::Direct | Devices::Isolated | Devices::IsolatedByAmd => {
+            let options = if devices == Devices::Direct {
                 "disable-legacy=on"
+            } else {
+                isolated
             };
             add("-device", port(0));
             for bus in ["port0", "pcie.0"] {

@@ -78,7 +78,7 @@ members = [
     "kernel/nova-scheduler",
     "kernel/nova-speculation",
     "kernel/nova-time",
-    "kernel/nova-vtd",
+    "kernel/nova-iommu",
     "network/nova-net-client",
     "network/nova-net-protocol",
     "network/nova-net-simulator",

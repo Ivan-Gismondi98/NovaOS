@@ -1138,6 +1138,10 @@ name = "nova-interaction"
 version = "0.0.0"
 
 [[package]]
+name = "nova-iommu"
+version = "0.0.0"
+
+[[package]]
 name = "nova-kernel"
 version = "0.0.0"
 dependencies = [
@@ -1149,13 +1153,13 @@ dependencies = [
  "nova-capability",
  "nova-elf",
  "nova-hal",
+ "nova-iommu",
  "nova-memory",
  "nova-pci",
  "nova-scheduler",
  "nova-speculation",
  "nova-supervision",
  "nova-time",
- "nova-vtd",
 ]
 
 [[package]]
@@ -2054,10 +2058,6 @@ dependencies = [
  "nova-partition",
  "nova-supervision",
 ]
-
-[[package]]
-name = "nova-vtd"
-version = "0.0.0"
 
 [[package]]
 name = "nova-windows-test"

@@ -251,9 +251,9 @@ pub(crate) fn reach_other_memory(handle: u64, address: u64) {
 }
 
 /// Il dispositivo usa memoria condivisa finché resta collegata, e la scrive solo se è permesso.
-pub(crate) fn attach_memory(handle: u64) {
+pub(crate) fn attach_memory(handle: u64, is_reset: bool) {
     let control = ok(device(handle).open());
-    let mut generator = Generator::start(&control);
+    let mut generator = Generator::start_after(&control, is_reset);
     let memory = ok(SharedMemory::new(2 * PAGE));
     let mapping = ok(memory.map(false));
     // Vero se il dispositivo ha scritto in memoria.
