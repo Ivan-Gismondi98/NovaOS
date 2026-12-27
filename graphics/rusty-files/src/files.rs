@@ -13,7 +13,7 @@ use nova_ui::{Application, Shortcut};
 use crate::disks::{Disk, Disks};
 use crate::folder::{self, Finder, Item};
 use crate::text;
-use crate::transfer::{Done, Failure, Kind, Transfer, clean, free_name, save_folder};
+use crate::transfer::{Done, Failure, Kind, Transfer, clean, free_name, remove, save_folder};
 use crate::trash::{Trash, Trashed};
 use crate::view::{
     BACK, CANCEL, CHOOSE, CLOSE_TAB, COMMAND, CONFIRM, Command, DIALOG, DISK, DOCUMENTS, FORWARD,
@@ -78,6 +78,8 @@ pub(crate) enum Dialog {
     Rename(PathBuf, TextEdit, Option<String>),
     /// Eliminazione definitiva: non si può annullare.
     Destroy(Vec<Trashed>),
+    /// Lo stesso, su un disco esterno.
+    Erase(Vec<PathBuf>),
     /// Si chiude la finestra durante una copia.
     Leave,
 }
@@ -100,6 +102,8 @@ pub struct Files {
     trash: Trash,
     disks: Box<dyn Disks>,
     pub(crate) found: Vec<Disk>,
+    /// Dischi che si stanno modificando.
+    changing: Vec<Disk>,
     last_look: Instant,
     pub(crate) tabs: Vec<Tab>,
     pub(crate) current: usize,
@@ -124,6 +128,7 @@ impl Files {
             trash,
             disks,
             found: Vec::new(),
+            changing: Vec::new(),
             last_look: Instant::now(),
             tabs: vec![Tab::new(Place::Folder(root.clone()))],
             current: 0,
@@ -190,9 +195,52 @@ impl Files {
     /// La cartella mostrata, se vi si possono creare file.
     fn writable_folder(&self) -> Option<PathBuf> {
         match &self.tab().place {
-            Place::Folder(folder) if folder.starts_with(&self.root) => Some(folder.clone()),
-            _ => None,
+            Place::Folder(folder) => {
+                let can_change = match self.disk_of(folder) {
+                    Some(disk) => disk.is_writable,
+                    None => folder.starts_with(&self.root),
+                };
+                can_change.then(|| folder.clone())
+            }
+            Place::Trash => None,
         }
+    }
+
+    /// Il disco esterno che contiene un percorso.
+    fn disk_of(&self, path: &Path) -> Option<&Disk> {
+        self.found.iter().find(|disk| path.starts_with(&disk.path))
+    }
+
+    /// Permette di modificare i dischi esterni che contengono questi percorsi, fino a [`Self::save`].
+    fn change(&mut self, paths: &[PathBuf]) -> Result<(), String> {
+        for disk in self.found.clone() {
+            if !paths.iter().any(|path| path.starts_with(&disk.path)) {
+                continue;
+            }
+            if let Err(problem) = self.disks.change(&disk) {
+                let _ = self.save();
+                // Può essere stato tolto, o risultare in sola lettura.
+                self.look();
+                return Err(format!("«{}»: {problem}", disk.name));
+            }
+            self.changing.push(disk);
+        }
+        Ok(())
+    }
+
+    /// Rende permanenti le modifiche ai dischi esterni. Vero se ce n'erano.
+    fn save(&mut self) -> Result<bool, String> {
+        let changed = std::mem::take(&mut self.changing);
+        let mut problem = None;
+        for disk in &changed {
+            if self.disks.save(disk).is_err() {
+                problem = Some(format!(
+                    "«{}» non ha confermato di aver salvato tutto: controlla i suoi file.",
+                    disk.name
+                ));
+            }
+        }
+        problem.map_or(Ok(!changed.is_empty()), Err)
     }
 
     pub(crate) fn is_writable(&self) -> bool {
@@ -219,7 +267,22 @@ impl Files {
         self.has_failed = true;
     }
 
+    /// Conserva il modo di annullare ciò che è stato fatto. Un'azione che riguarda un disco esterno si annulla solo se
+    /// vi è rimasta dentro: per le altre servirebbe un Cestino, o una nuova copia.
     fn remember(&mut self, undo: Undo) {
+        let is_outside = |path: &PathBuf| self.disk_of(path).is_some();
+        let can_undo = match &undo {
+            Undo::Trashed(_) => true,
+            Undo::Added(paths) => !paths.iter().any(is_outside),
+            Undo::Moved(done) => done
+                .iter()
+                .all(|done| self.disk_of(&done.from) == self.disk_of(&done.to)),
+        };
+        if !can_undo {
+            // Altrimenti «Annulla» annullerebbe un'azione precedente, a sorpresa.
+            self.undo.clear();
+            return;
+        }
         if self.undo.len() == MAX_UNDO {
             self.undo.remove(0);
         }
@@ -240,12 +303,11 @@ impl Files {
     /// Legge di nuovo ciò che la scheda mostra. Ciò che era scelto lo resta, se c'è ancora.
     fn read(&mut self) {
         let is_idle = self.job.is_none();
-        let writable = self.writable_folder();
         let tab = &mut self.tabs[self.current];
         let result = match &tab.place {
             Place::Trash => folder::read_trash(&self.trash),
             Place::Folder(folder) => {
-                if is_idle && writable.is_some() {
+                if is_idle && folder.starts_with(&self.root) {
                     // Copie interrotte da uno spegnimento. Non sono mai apparse, quindi non c'è nulla da dire.
                     let _ = clean(folder);
                 }
@@ -487,21 +549,38 @@ impl Files {
         let Some(folder) = self.writable_folder() else {
             return;
         };
-        let Some((kind, paths)) = self.clipboard.take() else {
+        let Some((kind, paths)) = self.clipboard.clone() else {
             return;
         };
-        if kind == Kind::Copy {
-            // Si può incollare ancora.
-            self.clipboard = Some((kind, paths.clone()));
+        let mut changed = vec![folder.clone()];
+        if kind == Kind::Move {
+            changed.extend(paths.clone());
+        }
+        if let Err(problem) = self.change(&changed) {
+            self.fail(problem);
+            return;
+        }
+        if self.disk_of(&folder).is_some() {
+            // Copie rimaste incomplete perché il disco è stato tolto. Se non riesce, restano nascoste.
+            let _ = clean(&folder);
+        }
+        if kind == Kind::Move {
+            self.clipboard = None;
         }
         self.message = None;
         self.job = Some(Transfer::new(kind, paths, folder));
     }
 
     fn delete(&mut self) {
+        let paths = self.paths();
+        if paths.iter().any(|path| self.disk_of(path).is_some()) {
+            // Il Cestino è su un altro disco.
+            self.dialog = Some(Dialog::Erase(paths));
+            return;
+        }
         let mut trashed = Vec::new();
         let mut problem = None;
-        for path in self.paths() {
+        for path in paths {
             match self.trash.put(&path) {
                 Ok(item) => trashed.push(item),
                 Err(error) => {
@@ -518,8 +597,34 @@ impl Files {
         self.finish(problem, format!("{} nel Cestino.", text::count(count)));
     }
 
-    /// Rilegge la scheda e mostra l'esito.
-    fn finish(&mut self, problem: Option<String>, success: String) {
+    /// Elimina per sempre da un disco esterno.
+    fn erase(&mut self, paths: Vec<PathBuf>) {
+        if let Err(problem) = self.change(&paths) {
+            self.fail(problem);
+            return;
+        }
+        let mut count = 0;
+        let mut problem = None;
+        for path in paths {
+            if let Err(error) = remove(&path).and_then(|()| save_parent(&path)) {
+                problem = Some(text::about(&path, &error));
+                break;
+            }
+            count += 1;
+        }
+        if count > 0 {
+            self.undo.clear();
+        }
+        self.finish(problem, format!("{} per sempre.", eliminated(count)));
+    }
+
+    /// Salva i dischi modificati, rilegge la scheda e mostra l'esito.
+    fn finish(&mut self, problem: Option<String>, mut success: String) {
+        let saved = self.save();
+        if saved == Ok(true) {
+            success += " Ora puoi togliere il disco.";
+        }
+        let problem = problem.or(saved.err());
         self.say(success);
         self.is_choosing = false;
         self.read();
@@ -573,6 +678,13 @@ impl Files {
     }
 
     fn undo(&mut self) {
+        if let Some(Undo::Moved(done)) = self.undo.last() {
+            let paths: Vec<_> = done.iter().map(|done| done.to.clone()).collect();
+            if let Err(problem) = self.change(&paths) {
+                self.fail(problem);
+                return;
+            }
+        }
         let problem = match self.undo.pop() {
             None => return,
             Some(Undo::Trashed(items)) => self.put_back(items).1,
@@ -601,8 +713,10 @@ impl Files {
             Some(Dialog::NewFolder(name, _)) => {
                 let Some(folder) = folder else { return };
                 let path = folder.join(name.text());
-                let result = create(&path, name.text());
+                let changed = self.change(std::slice::from_ref(&path));
+                let result = changed.and_then(|()| create(&path, name.text()));
                 if let Err(problem) = result {
+                    let _ = self.save();
                     self.dialog = Some(Dialog::NewFolder(name, Some(problem)));
                     return;
                 }
@@ -615,7 +729,10 @@ impl Files {
                 if to == from {
                     return;
                 }
-                if let Err(problem) = rename(&from, &to, name.text()) {
+                let changed = self.change(std::slice::from_ref(&from));
+                let result = changed.and_then(|()| rename(&from, &to, name.text()));
+                if let Err(problem) = result {
+                    let _ = self.save();
                     self.dialog = Some(Dialog::Rename(from, name, Some(problem)));
                     return;
                 }
@@ -624,6 +741,7 @@ impl Files {
                 self.finish(None, format!("Il nuovo nome è «{}».", name.text()));
             }
             Some(Dialog::Destroy(items)) => self.destroy(items),
+            Some(Dialog::Erase(paths)) => self.erase(paths),
             Some(Dialog::Leave) => self.cancel(),
             None => {}
         }
@@ -637,6 +755,9 @@ impl Files {
     fn cancel(&mut self) {
         if let Some(job) = self.job.take() {
             self.end(job, None);
+            if self.has_failed {
+                return;
+            }
             self.say("Interrotto. Gli originali non ancora arrivati sono intatti.");
         }
     }
@@ -674,8 +795,21 @@ impl Files {
         self.finish(problem, format!("{} {ending}.", text::count(count)));
     }
 
-    /// Un disco tolto non lascia schede che non rispondono.
+    /// Cerca i dischi collegati e tolti. Vero se è cambiato qualcosa.
     fn look(&mut self) -> bool {
+        let has_changed = self.look_for_disks();
+        if self.disks.has_lost_changes() {
+            self.fail(
+                "Un disco è stato tolto prima che finisse di salvare: i suoi ultimi file possono mancare o non \
+                 essere completi.",
+            );
+            return true;
+        }
+        has_changed
+    }
+
+    /// Un disco tolto non lascia schede che non rispondono.
+    fn look_for_disks(&mut self) -> bool {
         self.last_look = Instant::now();
         let found = self.disks.look();
         if found == self.found {

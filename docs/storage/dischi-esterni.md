@@ -1,6 +1,6 @@
 # Dischi esterni
 
-Quando si collega una chiavetta, la sessione dell'utente la vede e ne legge i file. Un programma può anche modificarli, se lo chiede: oggi lo fanno solo le [copie di sicurezza](copie-di-sicurezza.md#copie-automatiche), su ext4. Le scelte e i motivi sono nelle decisioni [0114](../decisions/0114-dischi-esterni.md), [0123](../decisions/0123-scrittura-fat-exfat.md) e [0125](../decisions/0125-nome-dei-volumi-e-modifiche-perse.md).
+Quando si collega una chiavetta, la sessione dell'utente la vede e ne legge i file. Un programma può anche modificarli, se lo chiede: oggi lo fanno [RustyFiles](../apps/rustyfiles.md#dischi-esterni) e le [copie di sicurezza](copie-di-sicurezza.md#copie-automatiche), queste su ext4. Le scelte e i motivi sono nelle decisioni [0114](../decisions/0114-dischi-esterni.md), [0123](../decisions/0123-scrittura-fat-exfat.md) e [0125](../decisions/0125-nome-dei-volumi-e-modifiche-perse.md).
 
 ```text
 driver USB ── gestore dei dischi esterni ─┬─ servizio dei file ── volume
@@ -83,14 +83,15 @@ Su Linux: FAT con nomi lunghi, cartelle grandi, volumi creati da `mtools`, strut
 In QEMU:
 
 - `dischi-esterni`: file letti da una partizione FAT16, da una exFAT, da una NTFS e da un disco senza partizioni, scritture rifiutate a chi ha aperto in sola lettura, file creati, rinominati ed eliminati su FAT ed exFAT, nomi dei volumi, disco tolto con un file aperto e durante una scrittura, disco illeggibile collegato insieme a uno valido, poi preparato in ext4 e in exFAT;
-- `interazione-usb`: nel sistema completo la sessione legge e perde una chiavetta mentre le finestre restano aperte.
+- `interazione-usb`: nel sistema completo la sessione legge e perde una chiavetta mentre le finestre restano aperte;
+- `rustyfiles`: l'utente sposta, crea ed elimina file su una chiavetta.
 
 Alla fine `nova-dev` controlla il contenuto dei tre dischi modificati, anche con `fsck.fat` e `fsck.exfat` se sono installati, e che tutti gli altri siano identici a prima. La scrittura su ext4 si prova nello scenario `copie`.
 
 ## Limiti attuali
 
 - Un volume NTFS o ext4 non chiuso correttamente si apre senza completare le modifiche in sospeso: può mostrare file non aggiornati.
-- L'utente apre i file con [RustyFiles](../apps/rustyfiles.md), in sola lettura. Le altre [applicazioni](../services/permessi.md) non raggiungono ancora i dischi esterni, nemmeno con il permesso.
+- L'utente apre i file con [RustyFiles](../apps/rustyfiles.md). Le altre [applicazioni](../services/permessi.md) non raggiungono ancora i dischi esterni, nemmeno con il permesso.
 - Un disco si prepara soltanto intero, con un solo volume.
 - Con FAT le lettere accentate del nome compaiono come `_`. Un volume appena preparato non ha un nome.
 - Si possono usare al massimo due volumi esterni insieme.

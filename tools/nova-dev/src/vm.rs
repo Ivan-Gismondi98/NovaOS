@@ -247,7 +247,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Gestures) => volume::check_gestures(&work_dir.0)?,
         Devices::Desktop(Script::Layout) => volume::check_layout(&work_dir.0)?,
         Devices::Desktop(Script::Files) => {
-            external::check(&work_dir.0)?;
+            external::check_files(&work_dir.0)?;
             volume::check_files(&work_dir.0)?;
         }
         Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,

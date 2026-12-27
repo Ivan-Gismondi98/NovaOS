@@ -18,6 +18,7 @@ use crate::check::wait_for;
 use crate::image::mtools;
 use crate::qmp::{self, Qmp};
 use crate::usb::{plug, unplug};
+use crate::volume::DOCUMENTS;
 
 const SECTOR: usize = 512;
 /// Una partizione FAT16 in una tabella nel formato precedente, un disco illeggibile, uno senza partizioni, una
@@ -208,6 +209,26 @@ pub(crate) fn check(directory: &Path) -> Result<(), Error> {
     check_same(directory, 0..COUNT)
 }
 
+/// RustyFiles ha modificato il primo disco.
+pub(crate) fn check_files(directory: &Path) -> Result<(), Error> {
+    check_same(directory, 1..COUNT)?;
+    let mut volume = check_volume(directory, 0, FIRST, "fsck.fat")?;
+    let large = fs::read(directory.join("grande"))?;
+    for (path, expected) in [
+        ("lettera.txt", DOCUMENTS[4].1.as_bytes()),
+        ("Vacanze al mare/foto.raw", &large),
+    ] {
+        if read(&mut volume, path)? != expected {
+            return Err(format!("chiavetta: {path} è diverso").into());
+        }
+    }
+    find(&mut volume, "da portare")?;
+    if find(&mut volume, "Relazione finale.txt").is_ok() {
+        return Err("chiavetta: file non eliminato".into());
+    }
+    Ok(())
+}
+
 /// Dischi modificati dalla prova, con il primo settore del filesystem.
 const CHANGED: [(u32, u32, Option<&str>, &str); 3] = [
     // Cancellato e preparato dalla prova.
@@ -221,40 +242,55 @@ pub(crate) fn check_changed(directory: &Path) -> Result<(), Error> {
     let is_changed = |index: &u32| CHANGED.iter().any(|(changed, ..)| changed == index);
     check_same(directory, (0..COUNT).filter(|index| !is_changed(index)))?;
     for (index, first, old, program) in CHANGED {
-        let volume = fs::read(path(directory, index))?.split_off(first as usize * SECTOR);
-        let file = directory.join("volume");
-        fs::write(&file, &volume)?;
+        let mut files = check_volume(directory, index, first, program)?;
         // Il volume conta nei settori del disco, che in quello preparato dalla prova sono da 4096 byte.
-        if old.is_none() && volume[108] != 12 {
-            return Err(format!("disco esterno {index}: settori da 2^{} byte", volume[108]).into());
+        let shift = fs::read(directory.join("volume"))?[108];
+        if old.is_none() && shift != 12 {
+            return Err(format!("disco esterno {index}: settori da 2^{shift} byte").into());
         }
-        let mut files = FatFileSystem::mount(Image(volume)).map_err(debug)?;
         let new = [
             "Creata da NOVA OS/prova.txt",
             "Creata da NOVA OS/Perché no.txt",
         ];
         for path in old.into_iter().chain(new) {
-            let info = find(&mut files, path)?;
-            let mut data = vec![0; info.length as usize];
-            files.read(info.node, 0, &mut data).map_err(debug)?;
-            if data != TEXT.as_bytes() {
+            if read(&mut files, path)? != TEXT.as_bytes() {
                 return Err(format!("disco esterno {index}: {path} è diverso").into());
             }
         }
         if find(&mut files, "Da eliminare").is_ok() {
             return Err(format!("disco esterno {index}: file non eliminato").into());
         }
-        // Lo strumento di Linux, se è installato, non deve trovare nulla da correggere.
-        match Command::new(program).arg("-n").arg(&file).output() {
-            Ok(output) if !output.status.success() => {
-                let text = String::from_utf8_lossy(&output.stdout);
-                return Err(format!("disco esterno {index}: {text}").into());
-            }
-            Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
-            _ => {}
-        }
     }
     Ok(())
+}
+
+/// Apre il volume di un disco, copiato in `volume`, dopo averlo fatto controllare dallo strumento di Linux.
+fn check_volume(
+    directory: &Path,
+    index: u32,
+    first: u32,
+    program: &str,
+) -> Result<FatFileSystem<Image>, Error> {
+    let volume = fs::read(path(directory, index))?.split_off(first as usize * SECTOR);
+    let file = directory.join("volume");
+    fs::write(&file, &volume)?;
+    // Se è installato, non deve trovare nulla da correggere.
+    match Command::new(program).arg("-n").arg(&file).output() {
+        Ok(output) if !output.status.success() => {
+            let text = String::from_utf8_lossy(&output.stdout);
+            return Err(format!("disco esterno {index}: {text}").into());
+        }
+        Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
+        _ => {}
+    }
+    FatFileSystem::mount(Image(volume)).map_err(debug)
+}
+
+fn read(files: &mut FatFileSystem<Image>, path: &str) -> Result<Vec<u8>, Error> {
+    let info = find(files, path)?;
+    let mut data = vec![0; info.length as usize];
+    files.read(info.node, 0, &mut data).map_err(debug)?;
+    Ok(data)
 }
 
 struct Image(Vec<u8>);

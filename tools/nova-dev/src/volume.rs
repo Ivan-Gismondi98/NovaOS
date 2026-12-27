@@ -757,7 +757,7 @@ const SETTINGS: &str = include_str!("../../../graphics/rusty-settings/applicazio
 /// Manifesto di RustyFiles.
 const FILES: &str = include_str!("../../../graphics/rusty-files/applicazione.txt");
 /// Documenti di mario e di anna. Li conosce anche `graphics/nova-desktop-test`, `examples/scrivania/files.rs`.
-const DOCUMENTS: [(&str, &str); 5] = [
+pub(crate) const DOCUMENTS: [(&str, &str); 5] = [
     ("Ricette/pane.txt", "Farina\nAcqua\nLievito\n"),
     ("Viaggi/Lisbona/orari.txt", "Tram 28, ogni 10 minuti\n"),
     ("Viaggi/spese.csv", "voce;euro\ntreno;42\n"),
@@ -1009,6 +1009,8 @@ pub(crate) fn check_files(directory: &Path) -> Result<(), Error> {
         ),
         // Eliminato per sempre.
         ("/utenti/1000/documenti/bilancio.csv", ""),
+        // Spostata sulla chiavetta.
+        ("/utenti/1000/documenti/lettera.txt", ""),
         ("/utenti/1000/documenti/.cestino/1/elemento", ""),
         // Eliminata e ripristinata.
         ("/utenti/1001/documenti/lettera.txt", DOCUMENTS[4].1),

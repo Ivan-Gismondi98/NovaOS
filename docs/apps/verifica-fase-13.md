@@ -16,7 +16,7 @@ I requisiti sono quelli della Fase 13 della specifica, del piano approvato il 26
 | Controlli rapidi | In parte: rete in sola lettura, volume e Non disturbare. Luminosità, Bluetooth e batteria richiedono driver | Scenario `controlli` |
 | Desktop virtuali, panoramica, finestre affiancate | Raggiunto | Scenario `desktop` |
 | Impostazioni | In parte: mancano schermi, rete, energia, account e dispositivi audio | Scenari `impostazioni`, `impostazioni-suoni` e `gesti` |
-| Gestore dei file | In parte: mancano le anteprime delle immagini, gli archivi compressi e la scrittura sui dischi esterni | Scenario `rustyfiles` |
+| Gestore dei file | In parte: mancano le anteprime delle immagini e gli archivi compressi | Scenario `rustyfiles` |
 | Lettore dello schermo | In parte: frasi complete, manca la voce | Scenario `lettore` |
 | Uso con la sola tastiera | Raggiunto | Parti degli scenari `scrivania`, `launcher`, `disposizione`, `gesti` e `accesso` |
 | Contrasto e testo ingrandito | Raggiunto | Controllo automatico dei colori di ogni tema; testo al 200% su Linux in scrivania, Impostazioni e RustyFiles |
@@ -26,7 +26,7 @@ I requisiti sono quelli della Fase 13 della specifica, del piano approvato il 26
 
 | Precisazione | Stato | Dove si verifica |
 |---|---|---|
-| Una copia interrotta lascia intatto l'originale e non appare completa; tra dischi diversi si copia, si verifica e solo dopo si elimina | Raggiunto. Lo spostamento tra dischi è provato su Linux, perché RustyFiles non scrive ancora su altri dischi | [RustyFiles](rustyfiles.md) |
+| Una copia interrotta lascia intatto l'originale e non appare completa; tra dischi diversi si copia, si verifica e solo dopo si elimina | Raggiunto. Lo spostamento su una chiavetta è provato in QEMU; le interruzioni a ogni passo, su Linux | [RustyFiles](rustyfiles.md) |
 | Il blocco dello schermo è un componente fidato e separato, e prima dello sblocco nulla della sessione è accessibile | Raggiunto, anche durante un guasto | Scenari `accesso` e `inattivita`; [decisione 0134](../decisions/0134-accesso-e-blocco.md) |
 | Se la scrivania si arresta, le finestre continuano e la scrivania riparte | Raggiunto, cinque guasti di seguito | Scenario `scrivania` |
 | Il lettore dello schermo è previsto dall'inizio | Raggiunto: ogni componente comunica ruolo, nome e stato dalla tappa 13.1 | [Decisione 0135](../decisions/0135-lettore-dello-schermo.md) |
