@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 28% fatto, 72% da fare.**
 
-Su 214 voci, 8 sono complete, 133 funzionano solo in QEMU e 73 sono da fare.
+Su 215 voci, 8 sono complete, 134 funzionano solo in QEMU e 73 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 214 voci, 8 sono complete, 133 funzionano solo in QEMU e 73 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 25% | 0 | 6 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 38% | 0 | 13 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 41 | 9 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 42 | 9 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -231,6 +231,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - La scrivania è un programma separato: se si interrompe, le finestre restano aperte e la scrivania riparte da sola.
 
 - Con Edit Mode il dock si sposta, si ridimensiona e si riordina vedendo subito il risultato, con mouse, tocco o tastiera. Le applicazioni si trascinano al loro posto. Senza conferma torna com'era.
+- Si nascondono anche parti della barra, del launcher e dei Controlli rapidi, per esempio la data o le applicazioni recenti.
 
 ![Edit Mode di NOVA OS: dock spostato a sinistra in NOVA Pure e ingrandito in NOVA Deep Blue, con il pannello delle modifiche](docs/design/prototipo/nova-os-disposizione.jpg)
 

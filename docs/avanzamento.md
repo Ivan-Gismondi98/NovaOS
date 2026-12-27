@@ -240,7 +240,8 @@ Peso 8, in corso.
 - da fare: operazioni assegnabili a clic e pressioni, esportazione dei profili
 - QEMU, `disposizione`: Edit Mode per posizione, dimensione e ordine del dock
 - QEMU, `disposizione`: applicazioni del dock riordinate con il trascinamento
-- da fare: Edit Mode per barra, launcher e Controlli rapidi
+- QEMU, `disposizione`: Edit Mode per nascondere parti di barra, launcher e Controlli rapidi
+- da fare: Edit Mode per ordine e posizione di barra e Controlli rapidi
 - da fare: verifica dell'accessibilità con chi usa davvero un lettore dello schermo
 - da fare: NOVA Adaptive Performance Engine e gestione progressiva della memoria
 

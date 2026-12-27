@@ -32,5 +32,5 @@ La REV17 chiede di modificare i componenti della scrivania direttamente sullo sc
 ## Conseguenze
 
 - Dock, icone, margini delle finestre e nomi accanto alle icone dipendono dalla dimensione scelta.
-- Launcher, Controlli rapidi e barra non si possono ancora modificare.
+- Launcher, Controlli rapidi e barra non si potevano ancora modificare: si è aggiunto con la decisione [0174](0174-parti-nascoste-della-scrivania.md).
 - La dimensione arriva a tutte le applicazioni insieme all'aspetto, perché usa lo stesso messaggio. Non contiene informazioni riservate.

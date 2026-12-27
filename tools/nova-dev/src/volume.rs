@@ -1087,9 +1087,10 @@ pub(crate) fn check_layout(directory: &Path) -> Result<(), Error> {
     let read = |path: String| -> Result<String, Error> {
         Ok(String::from_utf8(read_file(&volume, &path)?)?)
     };
-    for (user, dock, size, first) in [
-        (1000, "tema", "80%", "ricette"),
-        (1001, "lato", "110%", "appunti"),
+    let hidden = "\nnascosto = sistema\nnascosto = data\nnascosto = preferite\n";
+    for (user, dock, size, first, last) in [
+        (1000, "tema", "80%", "ricette", hidden),
+        (1001, "lato", "110%", "appunti", "\n"),
     ] {
         let look = read(format!("/preferenze/{user}.txt"))?;
         if !look.ends_with(&format!(
@@ -1098,7 +1099,11 @@ pub(crate) fn check_layout(directory: &Path) -> Result<(), Error> {
             return Err(format!("dock dell'utente {user} inatteso:\n{look}").into());
         }
         let applications = read(format!("/preferenze/{user}-applicazioni.txt"))?;
-        if !applications.starts_with(&format!("versione = 1\npreferita = {first}\n")) {
+        let starts = applications.starts_with(&format!("versione = 1\npreferita = {first}\n"));
+        if !starts
+            || !applications.ends_with(last)
+            || (last == "\n" && applications.contains("nascosto"))
+        {
             return Err(format!("preferite dell'utente {user} inattese:\n{applications}").into());
         }
     }

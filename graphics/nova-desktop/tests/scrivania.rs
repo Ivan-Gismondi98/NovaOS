@@ -14,7 +14,7 @@ use nova_display_protocol::{
     Phase, Place, Point, Pointing, Scale, Shortcut, Size, Title,
 };
 use nova_permissions::{Evaluation, Resource};
-use nova_preferences::{Applications, Preferences};
+use nova_preferences::{Applications, Component, Preferences};
 use nova_ui::core::{Action, Role, WidgetId};
 use nova_ui::theme::{DockPlacement, MinuteOfDay};
 use nova_ui::{Application as _, View};
@@ -694,7 +694,8 @@ fn shown_dock(commands: &[Command]) -> Option<&Command> {
 #[test]
 fn a_change_of_the_dock_is_shown_at_once_and_saved_only_when_confirmed() {
     let mut desk = Desk::new("", &["Appunti", "Ricette", "Note"]);
-    desk.state.pressed(button(Button::Secondary, true));
+    desk.state
+        .pressed(Part::Dock, button(Button::Secondary, true));
     assert_eq!(desk.state.menu(), Some(&Menu::Editing));
     let mut panel = desk.view(Part::Menu);
 
@@ -776,14 +777,17 @@ fn only_a_still_press_long_enough_opens_the_changes() {
     };
     let mut desk = Desk::new("", &["Appunti"]);
     let state = &mut desk.state;
-    state.pressed(touch(Phase::Down, 10));
+    state.pressed(Part::Dock, touch(Phase::Down, 10));
     assert_eq!(state.take_commands(), [Command::ReadHold]);
     state.hold_read(WAIT);
     state.set_now(Duration::from_millis(2_900));
     assert_eq!(state.check_hold(), None);
-    state.pressed(touch(Phase::Moved, 14));
+    state.pressed(Part::Dock, touch(Phase::Moved, 14));
     state.set_now(Duration::from_secs(3));
-    assert_eq!(state.check_hold(), Some(touch(Phase::Cancelled, 10)));
+    assert_eq!(
+        state.check_hold(),
+        Some((Part::Dock, touch(Phase::Cancelled, 10)))
+    );
     assert_eq!(state.menu(), Some(&Menu::Editing));
     state.called(Shortcut::Edit);
     assert_eq!(state.menu(), None);
@@ -794,10 +798,10 @@ fn only_a_still_press_long_enough_opens_the_changes() {
         (Some(touch(Phase::Moved, 40)), WAIT),
         (None, None),
     ] {
-        state.pressed(touch(Phase::Down, 10));
+        state.pressed(Part::Dock, touch(Phase::Down, 10));
         state.hold_read(wait);
         if let Some(event) = event {
-            state.pressed(event);
+            state.pressed(Part::Dock, event);
         }
         state.set_now(Duration::from_secs(60));
         assert_eq!(state.check_hold(), None);
@@ -810,12 +814,68 @@ fn only_a_still_press_long_enough_opens_the_changes() {
         movement_percent: 400,
         ..Pointing::default()
     });
-    state.pressed(touch(Phase::Down, 10));
+    state.pressed(Part::Dock, touch(Phase::Down, 10));
     state.hold_read(WAIT);
-    state.pressed(touch(Phase::Moved, 40));
+    state.pressed(Part::Dock, touch(Phase::Moved, 40));
     state.set_now(Duration::from_secs(3));
     assert_eq!(state.menu(), None);
     assert!(state.check_hold().is_some());
+}
+
+fn labels(desk: &mut Desk, part: Part) -> Vec<String> {
+    let mut view = desk.view(part);
+    let nodes = view.semantics(&desk.state.face(part));
+    nodes.into_iter().map(|node| node.name).collect()
+}
+
+#[test]
+fn parts_of_the_desktop_can_be_hidden() {
+    let mut desk = Desk::new("", &["Appunti", "Ricette"]);
+    let has =
+        |desk: &mut Desk, part: Part, name: &str| labels(desk, part).iter().any(|it| it == name);
+    assert!(has(&mut desk, Part::Bar, "NOVA OS"));
+
+    // Il pulsante secondario sulla barra apre la sua parte. Si vede subito, e senza conferma torna come prima.
+    desk.state
+        .pressed(Part::Bar, button(Button::Secondary, true));
+    let mut panel = desk.view(Part::Menu);
+    desk.click(Part::Menu, Some(&mut panel), "Nome del sistema");
+    assert!(!has(&mut desk, Part::Bar, "NOVA OS"));
+    desk.click(Part::Menu, Some(&mut panel), "Annulla modifica");
+    assert!(has(&mut desk, Part::Bar, "NOVA OS"));
+    desk.click(Part::Menu, Some(&mut panel), "Nome del sistema");
+    let commands = desk.click(Part::Menu, Some(&mut panel), "Esci senza salvare");
+    assert!(!commands.contains(&Command::SaveApplications));
+    assert!(has(&mut desk, Part::Bar, "NOVA OS"));
+
+    // L'anteprima dei controlli chiede lo stato del computer, e non si può usare.
+    desk.state.called(Shortcut::Edit);
+    let mut panel = desk.view(Part::Menu);
+    let commands = desk.click(Part::Menu, Some(&mut panel), "Controlli");
+    assert!(commands.contains(&Command::ReadControls));
+    desk.state.controls_read(Some(Controls {
+        volume: Volume::new(40, false),
+        ..Controls::default()
+    }));
+    assert!(has(&mut desk, Part::Menu, "Silenzioso"));
+    let commands = desk.click(Part::Menu, Some(&mut panel), "Silenzioso");
+    assert_eq!(commands, []);
+    desk.click(Part::Menu, Some(&mut panel), "Volume");
+    assert!(!has(&mut desk, Part::Menu, "Silenzioso"));
+
+    // «Ripristina» riguarda solo la parte scelta.
+    desk.click(Part::Menu, Some(&mut panel), "Barra");
+    desk.click(Part::Menu, Some(&mut panel), "Nome dell'utente");
+    desk.click(Part::Menu, Some(&mut panel), "Ripristina");
+    desk.click(Part::Menu, Some(&mut panel), "Data");
+    let commands = desk.click(Part::Menu, Some(&mut panel), "Fine");
+    assert!(commands.contains(&Command::SaveApplications));
+    let hidden = desk.state.applications().hidden;
+    assert!(hidden.contains(Component::Volume) && hidden.contains(Component::Date));
+    assert!(!hidden.contains(Component::UserName));
+    desk.state.called(Shortcut::Controls);
+    assert!(!has(&mut desk, Part::Menu, "Silenzioso"));
+    assert!(has(&mut desk, Part::Menu, "Non disturbare"));
 }
 
 /// Un punto della superficie del dock, da uno schermo su cui il dock ha quell'elemento.
@@ -857,15 +917,16 @@ fn favorites_are_dragged_while_the_dock_changes() {
             moved(second),
             moved(third),
         ] {
-            desk.state.pressed(event);
+            desk.state.pressed(Part::Dock, event);
         }
         assert_eq!(order(&mut desk), ["ricette", "note", "appunti"], "{style}");
         // Verso l'inizio si ferma dopo il launcher.
-        desk.state.pressed(moved(launcher));
+        desk.state.pressed(Part::Dock, moved(launcher));
         assert_eq!(order(&mut desk), ["appunti", "ricette", "note"]);
-        desk.state.pressed(moved(second));
-        desk.state.pressed(button(Button::Primary, false));
-        desk.state.pressed(moved(third));
+        desk.state.pressed(Part::Dock, moved(second));
+        desk.state
+            .pressed(Part::Dock, button(Button::Primary, false));
+        desk.state.pressed(Part::Dock, moved(third));
         assert_eq!(order(&mut desk), ["ricette", "appunti", "note"]);
 
         // Il launcher non si sposta. Un trascinamento interrotto non lascia nulla.
@@ -880,7 +941,7 @@ fn favorites_are_dragged_while_the_dock_changes() {
                 touch(Phase::Moved, third),
                 touch(phase, third),
             ] {
-                desk.state.pressed(event);
+                desk.state.pressed(Part::Dock, event);
             }
             assert_eq!(order(&mut desk), ["ricette", "appunti", "note"]);
         }

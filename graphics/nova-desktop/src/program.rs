@@ -245,8 +245,8 @@ impl Desktop<'_> {
 
     fn tick(&mut self) -> Result<(), Problem> {
         self.state.set_now(self.started.elapsed());
-        if let Some(event) = self.state.check_hold() {
-            self.pass(Part::Dock, event)?;
+        if let Some((part, event)) = self.state.check_hold() {
+            self.pass(part, event)?;
         }
         let minute = seconds() / MINUTE;
         if minute != self.minute {
@@ -324,9 +324,7 @@ impl Desktop<'_> {
                     if let EventKind::Refused(_) = kind {
                         return Err(Problem::Drawing("il servizio rifiuta la scrivania".into()));
                     }
-                    if part == Part::Dock {
-                        self.state.pressed(kind);
-                    }
+                    self.state.pressed(part, kind);
                     self.pass(part, kind)?;
                 }
             }

@@ -682,7 +682,7 @@ impl State {
             self.close_menu();
             self.open_settings();
         } else if id == EDIT {
-            self.open_editing();
+            self.open_editing(edit::Section::Dock);
         } else if id == LOCK {
             self.close_menu();
             self.commands.push(Command::Lock);
