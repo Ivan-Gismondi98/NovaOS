@@ -1,6 +1,6 @@
 # 0193 — Riparazione che elimina le parti irrecuperabili
 
-- **Stato:** Approvata, non ancora realizzata
+- **Stato:** Approvata, realizzata in parte
 - **Data:** 27 dicembre 2026
 - **Approvata da:** Il Señor, responsabile del progetto
 - **Riferimenti:** decisione [0169](0169-controllo-ext4.md); [Controllo e riparazione di ext4](../storage/controllo-ext4.md)
@@ -19,8 +19,18 @@ NOVA OS può eliminare blocchi o parti irrecuperabili, a queste condizioni:
 4. Non elimina mai nulla da solo.
 5. Se possibile, conserva un rapporto dell'operazione.
 
+## Realizzazione
+
+Il responsabile del progetto ha approvato il piano il 27 dicembre 2026, con **una conferma per ogni file o cartella**. Le tappe sono quattro:
+
+1. elenco di ciò che si perderebbe, realizzato in `nova-ext4-check`;
+2. recupero su un altro disco;
+3. eliminazione con conferma;
+4. finestra per l'utente.
+
+Il recupero su un altro disco non è obbligatorio, ma se manca un disco l'utente lo sa prima di ogni conferma.
+
 ## Conseguenze
 
-- Fino alla realizzazione vale il comportamento della 0169: non si elimina nulla.
-- I file danneggiati oggi si indicano con il numero. Per mostrare i dati coinvolti servirà il percorso, quando si può ricavare.
-- La realizzazione richiede un piano approvato dal responsabile del progetto.
+- Fino alla terza tappa vale il comportamento della 0169: non si elimina nulla.
+- Il percorso di un file si mostra solo se le cartelle superiori si leggono ancora.

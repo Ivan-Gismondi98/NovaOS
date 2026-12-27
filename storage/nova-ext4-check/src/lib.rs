@@ -2,7 +2,8 @@
 //!
 //! [`examine`] legge soltanto. [`repair`] corregge ciò che si può ricavare dal resto del filesystem e **non elimina
 //! mai nulla**: se anche un solo file è danneggiato in modo che i suoi blocchi non si conoscono più, non scrive niente,
-//! perché potrebbe considerarli liberi. Si può ripetere dopo un'interruzione.
+//! perché potrebbe considerarli liberi. Si può ripetere dopo un'interruzione. In quel caso [`losses`] dice quali file
+//! sono coinvolti e quanto se ne legge ancora, anche questa volta senza scrivere.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -13,6 +14,9 @@ mod directory;
 mod hash;
 mod inode;
 mod layout;
+mod losses;
+mod overlay;
+mod pieces;
 mod scan;
 mod sum;
 mod volume;
@@ -23,12 +27,17 @@ use alloc::vec::Vec;
 use nova_filesystem::{Ext4FileSystem, Now};
 use nova_vfs::{Disk, DiskError, FileSystem, Kind, Name};
 
+pub use losses::{Damage, Loss, Losses, Path, losses};
+pub use overlay::Overlay;
+
 use inode::Inode;
 use scan::{Change, FOUND, Fix, Scan, scan};
 use volume::Volume;
 
 /// Problemi elencati al massimo. Gli altri si contano.
 const MAX_LISTED: usize = 1000;
+/// Problemi che farebbero perdere qualcosa, conservati al massimo.
+const MAX_LOSSES: usize = 10_000;
 /// Ogni passaggio può rivelare altro: un file che ritrova il nome cambia i collegamenti di una cartella.
 const MAX_PASSES: usize = 8;
 
@@ -92,14 +101,17 @@ impl Problem {
 pub struct Report {
     problems: Vec<Problem>,
     total: usize,
-    is_lossy: bool,
+    /// Quelli che non si correggono senza perdere qualcosa, anche se non sono tra i primi.
+    lossy: Vec<Problem>,
 }
 
 impl Report {
     fn add(&mut self, problem: Problem) {
-        self.is_lossy |= !problem.is_repairable();
-        if self.problems.last() == Some(&problem) {
+        if self.problems.last() == Some(&problem) || self.lossy.last() == Some(&problem) {
             return;
+        }
+        if !problem.is_repairable() && self.lossy.len() < MAX_LOSSES {
+            self.lossy.push(problem);
         }
         self.total += 1;
         if self.problems.len() < MAX_LISTED {
@@ -127,7 +139,7 @@ impl Report {
     /// Ogni problema si può correggere senza perdere nulla.
     #[must_use]
     pub const fn is_repairable(&self) -> bool {
-        !self.is_lossy
+        self.lossy.is_empty()
     }
 }
 

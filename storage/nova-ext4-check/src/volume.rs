@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 use nova_vfs::{Disk, DiskError, SECTOR};
 
 use crate::Error;
+use crate::inode::Inode;
 use crate::layout::{BLOCKS_UNUSED, Group, INODES_UNUSED, Map, SUPERBLOCK, Superblock};
 
 /// Filesystem di cui si conoscono descrizione e gruppi.
@@ -105,6 +106,37 @@ impl<'a, D: Disk> Volume<'a, D> {
         self.disk.flush()
     }
 
+    /// Mostra a `visit` la descrizione di ogni file, anche di quelli eliminati.
+    pub(crate) fn each_inode(
+        &mut self,
+        mut visit: impl FnMut(&mut Self, Inode) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let superblock = self.superblock.clone();
+        let size = superblock.inode_size;
+        let per_block = (superblock.block_size / size) as u32;
+        for group in 0..superblock.groups {
+            let description = &self.groups[group as usize];
+            let unused = match description.flags() & INODES_UNUSED {
+                0 => description.unused(),
+                _ => superblock.inodes_per_group,
+            };
+            let count = superblock.inodes_per_group - unused;
+            let table = description.table();
+            for index in 0..count.div_ceil(per_block) {
+                let data = self.block(table + u64::from(index))?;
+                if data.iter().all(|byte| *byte == 0) {
+                    continue;
+                }
+                let first = group * superblock.inodes_per_group + index * per_block + 1;
+                for (number, raw) in (first..).zip(data.chunks_exact(size)) {
+                    let raw = raw.to_vec();
+                    visit(self, Inode { raw, number })?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Blocco che contiene la descrizione di un file, e posizione al suo interno.
     pub(crate) fn inode_place(&self, number: u32) -> (u64, usize) {
         let superblock = &self.superblock;
@@ -158,7 +190,7 @@ pub(crate) struct Used {
 }
 
 impl Used {
-    fn new(superblock: &Superblock) -> Self {
+    pub(crate) fn new(superblock: &Superblock) -> Self {
         let blocks = superblock.blocks - superblock.first_block;
         Self {
             bits: vec![0; blocks.div_ceil(8) as usize],
@@ -187,6 +219,26 @@ impl Used {
             *byte |= bit;
         }
         Ok(())
+    }
+
+    /// I blocchi esistono tutti.
+    pub(crate) fn has(&self, start: u64, length: u64) -> bool {
+        let start = start.checked_sub(self.first);
+        let end = start.and_then(|start| start.checked_add(length));
+        end.is_some_and(|end| end <= self.blocks)
+    }
+
+    /// Assegna i blocchi, che esistono, anche se appartengono già ad altri.
+    pub(crate) fn mark(&mut self, start: u64, length: u64) {
+        for block in start - self.first..start - self.first + length {
+            self.bits[(block / 8) as usize] |= 1 << (block % 8);
+        }
+    }
+
+    /// Almeno uno dei blocchi, che esistono, appartiene a qualcuno.
+    pub(crate) fn is_any(&self, start: u64, length: u64) -> bool {
+        (start - self.first..start - self.first + length)
+            .any(|block| self.bits[(block / 8) as usize] & 1 << (block % 8) != 0)
     }
 
     /// Mappa di un gruppo, lunga un blocco. I bit oltre la fine valgono uno.

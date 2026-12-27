@@ -211,3 +211,12 @@ pub(crate) fn debugfs(data: &[u8], command: &str) -> Vec<u8> {
     assert!(output.status.success(), "{output:?}");
     fs::read(&image.0).unwrap()
 }
+
+/// Blocco del disco in cui si trova una parte del file.
+pub(crate) fn block_of(data: &[u8], path: &str, index: usize) -> usize {
+    let image = Temporary::new("blocco");
+    fs::write(&image.0, data).unwrap();
+    let output = image.run("debugfs", &["-R", &format!("bmap {path} {index}")]);
+    let text = String::from_utf8(output.stdout).unwrap();
+    text.trim().parse().unwrap()
+}

@@ -5,8 +5,10 @@
 
 mod disk;
 
-use disk::{Memory, contents, debugfs, e2fsck, linux, nova, now};
-use nova_ext4_check::{Error, Problem, Report, examine, repair};
+use disk::{Memory, block_of, contents, debugfs, e2fsck, linux, nova, now};
+use nova_ext4_check::{
+    Damage, Error, Loss, Losses, Path, Problem, Report, examine, losses, repair,
+};
 use nova_filesystem::Ext4FileSystem;
 use nova_vfs::{FileSystem, Kind, Name};
 
@@ -151,6 +153,182 @@ fn nothing_changes_if_something_would_be_lost() {
         );
         assert_eq!(disk.writes.get(), 0, "{command}");
     }
+}
+
+/// Ciò che si perderebbe, senza scrivere nulla.
+fn lost(data: &[u8]) -> Losses {
+    let mut disk = Memory::new(data.to_vec());
+    let found = losses(&mut disk, now).unwrap();
+    assert_eq!(disk.writes.get(), 0, "l'elenco ha scritto");
+    found
+}
+
+fn paths(paths: &[&str]) -> Vec<Path> {
+    let path = |path: &&str| Path {
+        bytes: path.as_bytes().to_vec(),
+        is_whole: path.starts_with('/'),
+    };
+    paths.iter().map(path).collect()
+}
+
+/// L'unica perdita, con i suoi percorsi.
+fn only_loss(data: &[u8], expected: &[&str]) -> Loss {
+    let found = lost(data);
+    let [loss] = &found.list[..] else {
+        panic!("{expected:?}: {found:?}");
+    };
+    assert!(!found.is_partial);
+    let mut names = loss.paths.clone();
+    names.sort();
+    assert_eq!(names, paths(expected));
+    loss.clone()
+}
+
+#[test]
+fn nothing_is_lost_from_an_intact_disk() {
+    for (name, data) in disks() {
+        assert_eq!(lost(&data), Losses::default(), "{name}");
+    }
+}
+
+#[test]
+fn a_damaged_file_says_what_can_still_be_read() {
+    let extents = linux(40 * MIB, &["-b", "1024"]);
+    let blocks = linux(140 * MIB, &["-b", "4096", "-O", "^extent,^64bit"]);
+    for (data, path, command, names, size, readable) in [
+        (
+            &extents,
+            "/uno/due/file4",
+            "block[0] 0",
+            &["/uno/due/file4"][..],
+            900_000,
+            0,
+        ),
+        // Restano i primi 12 blocchi, indicati nella descrizione.
+        (
+            &blocks,
+            "/uno/due/file4",
+            "block[IND] 0x7fffffff",
+            &["/uno/due/file4"],
+            900_000,
+            12 * 4096,
+        ),
+        // Manca un blocco solo, in mezzo.
+        (
+            &blocks,
+            "/uno/due/file3",
+            "block[2] 0x7fffffff",
+            &["/uno/altro nome", "/uno/due/file3"],
+            70_000,
+            17 * 4096,
+        ),
+    ] {
+        let damaged = debugfs(data, &format!("sif {path} {command}"));
+        let loss = only_loss(&damaged, names);
+        assert_eq!(loss.kind, Some(Kind::File));
+        let expected = Damage::Content {
+            size: Some(size),
+            readable,
+        };
+        assert_eq!(loss.damage, expected, "{path} {command}");
+    }
+}
+
+#[test]
+fn files_that_share_blocks_are_named_together() {
+    let data = linux(140 * MIB, &["-b", "4096", "-O", "^extent,^64bit"]);
+    let block = block_of(&data, "/uno/due/file4", 100);
+    let damaged = debugfs(&data, &format!("sif /uno/due/file2 block[0] {block}"));
+    let found = lost(&damaged);
+    // Si segnala chi viene dopo nella tabella, che non è per forza quello sbagliato.
+    let [
+        Loss {
+            paths: own,
+            damage: Damage::Shared { with, .. },
+            ..
+        },
+    ] = &found.list[..]
+    else {
+        panic!("{found:?}");
+    };
+    let mut both = [own.clone(), with.clone()].concat();
+    both.sort();
+    assert_eq!(both, paths(&["/uno/due/file2", "/uno/due/file4"]));
+}
+
+#[test]
+fn a_missing_file_leaves_only_its_name() {
+    let data = linux(40 * MIB, &["-b", "1024"]);
+    let loss = only_loss(&debugfs(&data, "clri /uno/due/file4"), &["/uno/due/file4"]);
+    assert_eq!((loss.kind, loss.damage), (None, Damage::Name));
+}
+
+#[test]
+fn a_damaged_folder_says_how_many_names_are_left() {
+    let data = linux(40 * MIB, &["-b", "1024"]);
+    let mut damaged = data.clone();
+    let start = block_of(&data, "/uno/due", 0) * 1024;
+    let is_name = |at: &usize| damaged[*at..].starts_with(b"file3");
+    let name = (start..start + 1024).find(is_name).unwrap();
+    let block = &data[start..name];
+    let before = block
+        .windows(5)
+        .filter(|name| name.starts_with(b"file"))
+        .count();
+    let has_folder = block.windows(3).any(|name| name == b"tre");
+    // Lo spazio di un elemento, sempre multiplo di quattro.
+    damaged[name - 4] = 1;
+    let loss = only_loss(&damaged, &["/uno/due"]);
+    let names = before as u32 + u32::from(has_folder);
+    assert_eq!(loss.damage, Damage::Folder { names });
+    assert_eq!(loss.kind, Some(Kind::Directory));
+}
+
+#[test]
+fn damaged_attributes_name_their_file() {
+    let data = linux(40 * MIB, &["-b", "1024"]);
+    let long = [b'x'; 64];
+    let value = data.windows(64).position(|part| part == long).unwrap();
+    let mut damaged = data.clone();
+    damaged[value / 1024 * 1024 + 32 + 4] = 1;
+    let loss = only_loss(&damaged, &["/uno/due/file2"]);
+    assert_eq!(loss.damage, Damage::Attributes);
+}
+
+#[test]
+fn a_path_starts_where_the_folders_are_lost() {
+    let data = linux(40 * MIB, &["-b", "1024"]);
+    let damaged = debugfs(&data, "sif /uno/due/file4 block[0] 0");
+    only_loss(&debugfs(&damaged, "unlink /uno"), &["due/file4"]);
+}
+
+/// Il registro si completa solo in memoria.
+#[test]
+fn losses_are_known_even_with_pending_changes() {
+    let name = "un file con un nome piuttosto lungo 3";
+    let path = format!("/cartella/{name}");
+    let data = debugfs(&nova(140 * MIB), &format!("sif \"{path}\" block[0] 0"));
+    let mut pending = 0;
+    for limit in (5..200).step_by(35) {
+        let mut disk = Memory::new(data.clone());
+        disk.limit = limit;
+        if let Ok(mut volume) = Ext4FileSystem::mount(disk.clone(), now) {
+            let root = volume.root();
+            for index in 0..60 {
+                let name = format!("nuovo {index}");
+                let name = Name::new(name.as_bytes()).unwrap();
+                let created = volume.create(root, name, Kind::File);
+                if created.and_then(|_| volume.sync()).is_err() {
+                    break;
+                }
+            }
+        }
+        let interrupted = disk.copy();
+        let is_pending = report(&interrupted).unwrap().problems() == [Problem::Pending];
+        pending += usize::from(is_pending);
+        only_loss(&interrupted, &[&path]);
+    }
+    assert!(pending > 1, "{pending}");
 }
 
 #[test]
@@ -314,6 +492,12 @@ fn damage_at_random(name: &str, data: &[u8], places: &[Vec<usize>], seed: u64) {
         "danno non visto, {what}\n{text}"
     );
 
+    let list = lost(&damaged);
+    assert_eq!(
+        list.list.is_empty(),
+        found.is_repairable(),
+        "{what}: {found:?}"
+    );
     let disk = Memory::new(damaged);
     let outcome = repair(&mut disk.clone(), now).unwrap();
     assert_eq!(outcome.found, found, "{what}");

@@ -127,6 +127,8 @@ Peso 3, conclusa.
 - QEMU, `std`: libreria standard di Rust e primo programma di terze parti
 - da fare: cifratura del disco
 - QEMU, `recupero`: controllo completo di un filesystem ext4 danneggiato e riparazione che non elimina nulla
+- QEMU, `recupero`: elenco dei file che un disco danneggiato farebbe perdere
+- da fare: recupero dei file su un altro disco ed eliminazione con conferma
 - QEMU, `dischi-esterni`: volumi creati ed eliminati su un disco esterno
 - da fare: volumi ridimensionati, e programma per dividere un disco
 

@@ -13,7 +13,7 @@ use crate::sum::sum;
 use crate::volume::{Used, Volume};
 use crate::{Error, Problem, Report};
 
-const ROOT: u32 = 2;
+pub(crate) const ROOT: u32 = 2;
 const RESIZE: u32 = 7;
 pub(crate) const FOUND: &[u8] = b"lost+found";
 /// Oltre questo numero di collegamenti una cartella ne dichiara uno solo.
@@ -184,30 +184,7 @@ impl Scan {
         volume: &mut Volume<'_, D>,
         used: &mut Used,
     ) -> Result<(), Error> {
-        let superblock = volume.superblock.clone();
-        let size = superblock.inode_size;
-        let per_block = (superblock.block_size / size) as u32;
-        for group in 0..superblock.groups {
-            let description = &volume.groups[group as usize];
-            let unused = match description.flags() & INODES_UNUSED {
-                0 => description.unused(),
-                _ => superblock.inodes_per_group,
-            };
-            let count = superblock.inodes_per_group - unused;
-            let table = description.table();
-            for index in 0..count.div_ceil(per_block) {
-                let data = volume.block(table + u64::from(index))?;
-                if data.iter().all(|byte| *byte == 0) {
-                    continue;
-                }
-                let first = group * superblock.inodes_per_group + index * per_block + 1;
-                for (number, raw) in (first..).zip(data.chunks_exact(size)) {
-                    let raw = raw.to_vec();
-                    self.inode(volume, used, Inode { raw, number })?;
-                }
-            }
-        }
-        Ok(())
+        volume.each_inode(|volume, inode| self.inode(volume, used, inode))
     }
 
     fn inode<D: Disk>(
