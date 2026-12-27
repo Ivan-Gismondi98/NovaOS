@@ -96,7 +96,7 @@ impl Page {
             Self::Look => {
                 "tema-chiaro = pure\ntema-scuro = cosmic\naspetto = chiaro\nchiaro-dalle = 07:00\n\
                  scuro-dalle = 19:00\ncolore = tema\ncontrasto = normale\ntesto = 100%\nmovimento = completo\n\
-                 trasparenza = auto\n"
+                 trasparenza = auto\ningrandimento = 100%\n"
             }
             Self::Desktop => "dock = tema\ndimensione-dock = 100%\nblocco-automatico = 10\n",
             Self::Time => "fuso-orario = Europe/Rome\n",
@@ -142,6 +142,23 @@ const DARK_THEME: Choice = Choice {
     title: "Tema scuro",
     values: &[("cosmic", "NOVA Cosmic"), ("deep-blue", "NOVA Deep Blue")],
     selected: |preferences| usize::from(preferences.dark_theme.0 == "deep-blue"),
+};
+const ZOOM: Choice = Choice {
+    id: WidgetId::new("ingrandimento"),
+    name: "ingrandimento",
+    title: "Dimensione di tutto",
+    values: &[
+        ("100%", "Consigliata"),
+        ("125%", "125%"),
+        ("150%", "150%"),
+        ("200%", "200%"),
+    ],
+    selected: |preferences| match preferences.zoom {
+        ..=100 => 0,
+        101..=125 => 1,
+        126..=150 => 2,
+        _ => 3,
+    },
 };
 const MOTION: Choice = Choice {
     id: WidgetId::new("movimento"),
@@ -205,7 +222,7 @@ const LOCK: Choice = Choice {
         None => 5,
     },
 };
-pub(crate) const CHOICES: &[Choice] = &[MODE, DARK_THEME, MOTION, TRANSPARENCY, DOCK, LOCK];
+pub(crate) const CHOICES: &[Choice] = &[MODE, DARK_THEME, ZOOM, MOTION, TRANSPARENCY, DOCK, LOCK];
 
 /// Colori proposti: nome, valore e campione.
 pub(crate) const COLORS: [(&str, &str, Option<Color>); 6] = [
@@ -494,6 +511,10 @@ impl Settings {
                 theme,
                 width,
             ),
+        ]));
+        nodes.push(group([
+            choice(&ZOOM, preferences, theme, width),
+            caption("Ingrandisce anche icone e finestre. Su uno schermo piccolo si ferma prima, per lasciare posto."),
         ]));
         nodes.push(choice(&MOTION, preferences, theme, width));
         nodes.push(group([

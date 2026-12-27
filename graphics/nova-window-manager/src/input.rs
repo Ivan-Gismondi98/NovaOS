@@ -220,6 +220,25 @@ impl WindowManager {
         DRAG_START * i32::from(self.pointing.movement_percent) / 100
     }
 
+    /// Il puntatore resta dov'è sul monitor, anche se uno schermo ha un altro ingrandimento.
+    pub(crate) fn keep_pointer(&mut self, screens: &[Screen]) {
+        let place = self.pointer.position;
+        let mut pairs = self.screens.iter().zip(screens);
+        let found = pairs.find(|(old, _)| old.area.contains(place));
+        let Some((old, new)) = found.filter(|(old, new)| old.scale != new.scale) else {
+            return;
+        };
+        let moved = |value: i32, from: i32, to: i32| {
+            let offset = i64::from(value) - i64::from(from) * i64::from(Point::UNIT);
+            let offset = offset * i64::from(old.scale.percent()) / i64::from(new.scale.percent());
+            i32::try_from(i64::from(to) * i64::from(Point::UNIT) + offset).unwrap_or(value)
+        };
+        self.pointer.position = Point {
+            x: moved(place.x, old.area.x, new.area.x),
+            y: moved(place.y, old.area.y, new.area.y),
+        };
+    }
+
     /// Il secondo clic sulla barra del titolo ingrandisce la finestra, o la riporta com'era.
     fn title_pressed(&mut self, grab: Grab, time: Duration) -> Grab {
         let previous = self.pointer.title_click.take();

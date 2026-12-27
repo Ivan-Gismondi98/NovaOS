@@ -83,6 +83,8 @@ pub(crate) struct Screens {
     pointer: Pointer,
     wallpapers: Folder,
     theme: ResolvedTheme,
+    /// Percentuale con cui l'utente ingrandisce tutto.
+    zoom: u16,
     /// Assente finché nessuno la chiede, e dopo ogni cambiamento degli schermi.
     cost: Option<TransparencyCost>,
 }
@@ -102,8 +104,14 @@ impl Screens {
             },
             wallpapers: Folder::new(wallpapers, TRANSFER).map_err(|_| Problem::Files)?,
             theme,
+            zoom: 100,
             cost: None,
         })
+    }
+
+    /// Vero se dopo serve [`Self::refresh`].
+    pub(crate) fn set_zoom(&mut self, zoom: u16) -> bool {
+        core::mem::replace(&mut self.zoom, zoom) != zoom
     }
 
     /// Cambia tema, e con esso lo sfondo.
@@ -210,7 +218,7 @@ impl Screens {
                     width_mm,
                     ..
                 } = *description;
-                let scale = arrange(None, width, height, width_mm).scale;
+                let scale = arrange(None, width, height, width_mm, self.zoom).scale;
                 *number == surface.number
                     && (width, height) == (surface.description.width, surface.description.height)
                     && scale == surface.canvas.screen().scale
@@ -231,7 +239,7 @@ impl Screens {
                 width_mm,
                 ..
             } = description;
-            let screen = arrange(screens.last().copied(), width, height, width_mm);
+            let screen = arrange(screens.last().copied(), width, height, width_mm, self.zoom);
             let known = previous.iter().position(|surface| surface.number == number);
             let mut surface = match known {
                 // Non serve ripetere la lettura dello sfondo.

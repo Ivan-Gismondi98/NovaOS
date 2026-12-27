@@ -34,6 +34,7 @@ fn unusual() -> Preferences {
         reads_aloud: true,
         lock_after: None,
         time_zone: TimeZone::find("Asia/Kathmandu").unwrap(),
+        zoom: 150,
     }
 }
 
@@ -65,6 +66,7 @@ fn the_file_is_readable() {
          dimensione-dock = 120%\n\
          lettore-schermo = acceso\n\
          blocco-automatico = mai\n\
+         ingrandimento = 150%\n\
          fuso-orario = Asia/Kathmandu\n"
     );
 }

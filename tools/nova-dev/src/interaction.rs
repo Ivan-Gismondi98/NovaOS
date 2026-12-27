@@ -215,6 +215,10 @@ impl<'a> User<'a> {
         self.pointer = CENTER;
     }
 
+    pub(crate) fn set_pointer(&mut self, position: (i64, i64)) {
+        self.pointer = position;
+    }
+
     pub(crate) fn point(&mut self, x: i64, y: i64) -> Result<(), Error> {
         let (from_x, from_y) = std::mem::replace(&mut self.pointer, (x, y));
         let moved = [axis("rel", "x", x - from_x), axis("rel", "y", y - from_y)];

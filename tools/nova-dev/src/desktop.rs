@@ -55,6 +55,8 @@ pub(crate) enum Script {
     Controls,
     /// Fuso orario scelto da ogni utente.
     Zone,
+    /// Tutto più grande, a scelta di ogni utente.
+    Zoom,
     /// Scorciatoie scelte da ogni utente.
     Shortcuts,
     /// Gesti scelti dall'utente.
@@ -90,6 +92,7 @@ impl Script {
             Self::Permissions => "primo-avvio",
             Self::Shortcuts => "scorciatoie",
             Self::Zone => "fuso-orario",
+            Self::Zoom => "ingrandimento",
             Self::Notifications => "notifiche",
             Self::Controls => "controlli",
             Self::Gestures => "gesti",
@@ -146,6 +149,10 @@ pub(crate) fn check_terminal(directory: &Path, log: &Path, end: Instant) -> Resu
 
 pub(crate) fn check_shortcuts(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Shortcuts, directory, log, end)
+}
+
+pub(crate) fn check_zoom(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Zoom, directory, log, end)
 }
 
 pub(crate) fn check_zone(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
@@ -270,6 +277,11 @@ fn run(
         // Nessuno usa il computer.
         ["riposa", seconds] => {
             thread::sleep(Duration::from_secs(seconds.parse()?));
+            Ok(())
+        }
+        // Con un altro ingrandimento il puntatore resta dov'era, ma i punti dello schermo sono altri.
+        ["puntatore", x, y] => {
+            user.set_pointer((x.parse()?, y.parse()?));
             Ok(())
         }
         ["puntatore-al-centro"] => {

@@ -5,7 +5,7 @@ use nova_ui::fold;
 use crate::Page;
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
-const SETTINGS: [(&str, &str, Page); 29] = [
+const SETTINGS: [(&str, &str, Page); 30] = [
     (
         "Modalità chiara o scura",
         "aspetto notte giorno automatica",
@@ -27,6 +27,11 @@ const SETTINGS: [(&str, &str, Page); 29] = [
     (
         "Dimensione del testo",
         "accessibilità caratteri grande vista",
+        Page::Look,
+    ),
+    (
+        "Dimensione di tutto",
+        "accessibilità ingrandimento schermo zoom grande vista",
         Page::Look,
     ),
     ("Animazioni", "accessibilità movimento", Page::Look),

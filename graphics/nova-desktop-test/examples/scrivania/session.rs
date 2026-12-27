@@ -544,6 +544,7 @@ impl Session {
             self.run_applications()?;
             if let Some(preferences) = self.services.take_change() {
                 restyle(&mut self.desk, &preferences)?;
+                self.enlarge(preferences.zoom);
             }
             self.run_shell()?;
             self.run_guard()?;
@@ -553,6 +554,21 @@ impl Session {
             self.line(&format!("attendi Voce: «{}»", text.as_str()));
         }
         Ok(())
+    }
+
+    fn enlarge(&mut self, zoom: u16) {
+        if self.desk.enlarge(zoom) {
+            let Point { x, y } = self.desk.windows.pointer_position();
+            self.pointer = (x / Point::UNIT, y / Point::UNIT);
+            let (x, y) = self.pointer;
+            self.line(&format!("puntatore {x} {y}"));
+        }
+    }
+
+    /// Dai punti ai pixel del primo schermo.
+    fn pixels(&self, points: i32) -> i32 {
+        let screen = self.desk.windows.screens().first();
+        points * screen.map_or(100, |screen| i32::from(screen.scale.percent())) / 100
     }
 
     /// Aggiorna le misure, e chiude le applicazioni che RustyMonitor ha fermato.
@@ -1052,7 +1068,7 @@ impl Session {
     /// Tiene premuto un componente finché lo schermo non è quello indicato.
     pub(crate) fn hold(&mut self, part: Part, label: &str, name: &str) -> Outcome {
         let (x, y) = self.center(part, label)?;
-        self.line(&format!("dito-giu {x} {y}"));
+        self.line(&format!("dito-giu {} {}", self.pixels(x), self.pixels(y)));
         self.desk.windows.touch(1, Phase::Down, point(x, y));
         self.desk.windows.touch_frame(NOW);
         self.settle()?;
@@ -1092,7 +1108,7 @@ impl Session {
     }
 
     fn touch_at(&mut self, x: i32, y: i32) -> Outcome {
-        self.line(&format!("dito-giu {x} {y}"));
+        self.line(&format!("dito-giu {} {}", self.pixels(x), self.pixels(y)));
         for phase in [Phase::Down, Phase::Up] {
             self.desk.windows.touch(1, phase, point(x, y));
             self.desk.windows.touch_frame(NOW);
@@ -1382,9 +1398,10 @@ impl Session {
     /// La parte della barra con l'orologio, nell'immagine salvata in `path`.
     fn strip(&mut self, path: &Path) -> Outcome<Strip> {
         // Il contorno di un pulsante con la tastiera ne esce di poco.
-        let left = self.find(Part::Bar, "Finestre")?.right() as u32 + 8;
-        let right = self.find(Part::Bar, self.name)?.x as u32 - 8;
-        let height = self.find(Part::Bar, "Finestre")?.bottom() as u32;
+        let left = self.find(Part::Bar, "Finestre")?.right() as i32 + 8;
+        let right = self.find(Part::Bar, self.name)?.x as i32 - 8;
+        let height = self.find(Part::Bar, "Finestre")?.bottom() as i32;
+        let [left, right, height] = [left, right, height].map(|side| self.pixels(side) as u32);
         let data = fs::read(path)?;
         let row = |x: u32, y: u32| ((y * SCREEN.0 + x) * 4) as usize;
         let rows = (0..height).flat_map(|y| &data[row(left, y)..row(right, y)]);
@@ -1488,9 +1505,15 @@ impl Session {
     }
 
     /// Finisce con le azioni e con le applicazioni preferite e recenti, se l'utente è uscito così.
-    pub(crate) fn end(self, end: End) -> Outcome<(String, Applications, Controls)> {
+    pub(crate) fn end(mut self, end: End) -> Outcome<(String, Applications, Controls)> {
         if self.end != Some(end) {
             return Err(format!("{}: uscita {:?}, attesa {end:?}", self.name, self.end).into());
+        }
+        // Chi entra dopo trova l'ingrandimento iniziale.
+        let (x, y) = self.pointer;
+        let place = (self.pixels(x), self.pixels(y));
+        if place != (x, y) {
+            self.line(&format!("puntatore {} {}", place.0, place.1));
         }
         let applications = self.state.applications().clone();
         Ok((self.actions, applications, self.computer))

@@ -846,7 +846,7 @@ pub(crate) fn create_desktop(
         ),
         Script::Launcher => (&[(1001, DEEP_BLUE)][..], ""),
         Script::Settings => (&[(1001, GLASS)][..], ""),
-        Script::Network | Script::Shortcuts => (&[(1001, DEEP_BLUE)][..], ""),
+        Script::Network | Script::Shortcuts | Script::Zoom => (&[(1001, DEEP_BLUE)][..], ""),
         Script::Files => {
             install_files(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustyfiles\n")
@@ -1050,7 +1050,7 @@ pub(crate) fn check_layout(directory: &Path) -> Result<(), Error> {
     ] {
         let look = read(format!("/preferenze/{user}.txt"))?;
         if !look.ends_with(&format!(
-            "\ndock = {dock}\ndimensione-dock = {size}\nlettore-schermo = spento\nblocco-automatico = 10\nfuso-orario = Europe/Rome\n"
+            "\ndock = {dock}\ndimensione-dock = {size}\nlettore-schermo = spento\nblocco-automatico = 10\ningrandimento = 100%\nfuso-orario = Europe/Rome\n"
         )) {
             return Err(format!("dock dell'utente {user} inatteso:\n{look}").into());
         }
@@ -1104,6 +1104,19 @@ pub(crate) fn check_shortcuts(directory: &Path) -> Result<(), Error> {
         );
         let path = format!("/preferenze/{user}-gesti.txt");
         expect_file(&volume, &path, expected.as_bytes())?;
+    }
+    Ok(())
+}
+
+/// Ogni utente conserva il proprio ingrandimento.
+pub(crate) fn check_zoom(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    for (user, zoom) in [(1000, "125%"), (1001, "200%")] {
+        let path = format!("/preferenze/{user}.txt");
+        let text = String::from_utf8(read_file(&volume, &path)?)?;
+        if !text.contains(&format!("\ningrandimento = {zoom}\n")) {
+            return Err(format!("ingrandimento dell'utente {user} inatteso").into());
+        }
     }
     Ok(())
 }
@@ -1173,7 +1186,7 @@ pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
              trasparenza = {transparency}\n\
              dock = {dock}\n\
              dimensione-dock = 100%\n\
-             lettore-schermo = spento\nblocco-automatico = 10\nfuso-orario = Europe/Rome\n"
+             lettore-schermo = spento\nblocco-automatico = 10\ningrandimento = 100%\nfuso-orario = Europe/Rome\n"
         )
     };
     let mario = expected("#1a7f37", "deep-blue", "auto", "lato");
@@ -1293,7 +1306,7 @@ pub(crate) fn check_preferences(directory: &Path) -> Result<(), Error> {
                     trasparenza = auto\n\
                     dock = tema\n\
                     dimensione-dock = 100%\n\
-                    lettore-schermo = spento\nblocco-automatico = 10\nfuso-orario = Europe/Rome\n";
+                    lettore-schermo = spento\nblocco-automatico = 10\ningrandimento = 100%\nfuso-orario = Europe/Rome\n";
     for (path, expected) in [
         ("/preferenze/1000.txt", expected),
         ("/preferenze/1000.alterato", ""),
