@@ -51,6 +51,10 @@ struct Shown {
 
 /// Raggio degli angoli di un'anteprima, in punti.
 const PREVIEW_RADIUS: i32 = 6;
+/// Raggio, bordo in punti e opacità del posto in cui si lascia una finestra trascinata.
+const LANDING_RADIUS: i32 = 12;
+const LANDING_BORDER: i32 = 2;
+const LANDING_OPACITY: u16 = 64;
 /// Pixel della finestra, per lato, letti per ogni pixel di un'anteprima.
 const MAX_SAMPLES: i32 = 4;
 
@@ -94,7 +98,9 @@ pub struct Canvas {
     cursor: Option<(CursorImage, Zone)>,
     /// Avviso richiesto.
     notice: Option<Notice>,
-    /// Zone in cui puntatore o avviso sono cambiati dall'ultima immagine.
+    /// Posto che prenderà la finestra trascinata, se viene lasciata adesso, e il suo interno.
+    landing: Option<[Shape; 2]>,
+    /// Zone in cui puntatore, avviso o posto sono cambiati dall'ultima immagine.
     overlay_damage: Vec<Zone>,
     /// Tutto lo schermo è da ridisegnare.
     is_stale: bool,
@@ -127,6 +133,7 @@ impl Canvas {
             frames: BTreeMap::new(),
             cursor: None,
             notice: None,
+            landing: None,
             overlay_damage: Vec::new(),
             is_stale: true,
             spans: Spans::default(),
@@ -220,14 +227,14 @@ impl Canvas {
     /// Consegna a `write` ogni riga dell'ultima immagine, dall'alto: rosso, verde, blu e opacità. Va chiamata
     /// subito dopo [`Self::update`], finché le memorie dei programmi sono quelle.
     ///
-    /// Puntatore e avviso non ne fanno parte: chi cattura vuole il contenuto dello schermo.
+    /// Puntatore, avviso e posto di una finestra trascinata non ne fanno parte: chi cattura vuole il contenuto dello schermo.
     pub fn capture(&mut self, contents: &dyn Contents, mut write: impl FnMut(&[u8])) {
-        let hidden = (self.cursor.take(), self.notice.take());
+        let hidden = (self.cursor.take(), self.notice.take(), self.landing.take());
         for y in 0..self.height {
             self.compose_row(contents, y, 0, self.width);
             write(&self.row);
         }
-        (self.cursor, self.notice) = hidden;
+        (self.cursor, self.notice, self.landing) = hidden;
     }
 
     /// Ripete, senza mostrarlo, il lavoro per comporre una riga ogni `interval` di uno schermo coperto da una finestra:
@@ -269,6 +276,7 @@ impl Canvas {
     ) -> Result<Damage, String> {
         let mut damage = Damage::default();
         self.refresh(manager, changed, painter, &mut damage)?;
+        self.set_landing(manager.landing());
         for zone in self.overlay_damage.drain(..) {
             damage.add(zone, Zone::new(0, 0, self.width, self.height));
         }
@@ -285,6 +293,34 @@ impl Canvas {
             }
         }
         Ok(damage)
+    }
+
+    fn set_landing(&mut self, bounds: Option<Bounds>) {
+        let landing = bounds.and_then(|bounds| {
+            let (x, y) = (self.screen.area.x, self.screen.area.y);
+            Zone::new(
+                self.pixels(bounds.x - x),
+                self.pixels(bounds.y - y),
+                self.pixels(bounds.right() - x),
+                self.pixels(bounds.bottom() - y),
+            )
+            .intersection(self.area())
+        });
+        let [radius, border] =
+            [LANDING_RADIUS, LANDING_BORDER].map(|side| self.pixels(side).max(1));
+        let landing = landing.map(|zone| {
+            let inner = Shape {
+                zone: zone.grown(-border),
+                radius: radius - border,
+            };
+            [Shape { zone, radius }, inner]
+        });
+        if self.landing != landing {
+            let zones = [self.landing, landing].into_iter().flatten();
+            self.overlay_damage
+                .extend(zones.map(|[outer, _]| outer.zone));
+            self.landing = landing;
+        }
     }
 
     /// Confronta le finestre con quelle dell'ultima immagine e aggiorna le cornici.
@@ -503,6 +539,7 @@ impl Canvas {
             width,
             cursor,
             notice,
+            landing,
             ..
         } = self;
         let bytes =
@@ -524,6 +561,26 @@ impl Canvas {
             let offset = |x: i32| ((y - zone.top) * zone.width() + x - zone.left) as usize * PIXEL;
             spans.cover(zone.left, zone.right, false, |span| {
                 let source = &pixels[offset(span.start)..offset(span.end)];
+                under(&mut row[bytes(span)], source);
+            });
+        }
+        if let Some(shapes) = landing
+            && let zone = shapes[0].zone
+            && (zone.top..zone.bottom).contains(&y)
+        {
+            let Color { r, g, b, .. } = theme.theme.colors.accent;
+            spans.cover(zone.left, zone.right, false, |span| {
+                let source = &mut line[..(span.end - span.start) as usize * PIXEL];
+                source.fill(0);
+                make_opaque(source, [r, g, b]);
+                mask(
+                    source,
+                    (span.start..span.end).map(|x| {
+                        let [outer, inner] = shapes.map(|shape| shape.coverage(x, y));
+                        let border = outer.saturating_sub(inner);
+                        border + (u16::from(inner) * LANDING_OPACITY / 255) as u8
+                    }),
+                );
                 under(&mut row[bytes(span)], source);
             });
         }

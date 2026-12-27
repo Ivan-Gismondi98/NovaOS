@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 23% fatto, 77% da fare.**
 
-Su 179 voci, 5 sono complete, 93 funzionano solo in QEMU e 81 sono da fare.
+Su 180 voci, 5 sono complete, 94 funzionano solo in QEMU e 81 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 179 voci, 5 sono complete, 93 funzionano solo in QEMU e 81 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 20% | 0 | 4 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `███░░░░░░░` 30% | 0 | 17 | 11 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `███░░░░░░░` 31% | 0 | 18 | 11 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | in corso |
@@ -176,6 +176,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Un programma non vede le finestre degli altri. Per incollare testo copiato altrove o leggere lo schermo serve un permesso.
 - Se un driver o il servizio grafico si interrompe, le finestre tornano con il loro contenuto.
 - I gesti con tre o più dita li riconosce un servizio a parte: se si ferma, clic, tasti e tocchi continuano e il servizio riparte. Provato in QEMU con uno schermo tattile virtuale; resta da provare con dita vere.
+- Due finestre si affiancano con Sistema e una freccia, o trascinandole al bordo dello schermo: un riquadro mostra prima il posto che prenderanno.
 - Le finestre ingrandite lasciano libero lo spazio della barra e del dock.
 - Su un portatile Intel, in QEMU con KVM, comporre un'immagine in Full HD richiede in media da 3 a 6 ms; in 4K, nel caso più pesante, da 12 a 14.
 
@@ -184,6 +185,10 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 ![Pagina «Interazione e gesti» di NOVA OS: elenco dei gesti in NOVA Pure e scelta di un'operazione in NOVA Deep Blue](docs/design/prototipo/nova-os-gesti.jpg)
 
 *Schermate reali in QEMU, affiancate: i gesti di due utenti.*
+
+![Finestre affiancate in NOVA Cosmic: a sinistra il riquadro azzurro che mostra dove andrà la finestra trascinata, a destra le due finestre una accanto all'altra](docs/design/prototipo/nova-os-affiancate.jpg)
+
+*Schermate reali in QEMU, affiancate: una finestra trascinata al bordo destro, prima e dopo averla lasciata.*
 
 **Limiti:** il disegno usa solo il processore. La fluidità su un monitor vero non è stata verificata.
 

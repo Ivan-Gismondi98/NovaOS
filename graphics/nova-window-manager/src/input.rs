@@ -5,11 +5,17 @@ use core::time::Duration;
 
 use nova_display_protocol::{Button, Cursor, EventKind, Modifiers, Phase, Point};
 
-use crate::geometry::whole;
-use crate::{Bounds, Style, Window, WindowKey, WindowManager};
+use crate::geometry::{screen_near, whole};
+use crate::manager::filled;
+use crate::window::Fill;
+use crate::{Bounds, Screen, Style, Window, WindowKey, WindowManager};
 
 /// Spostamento, in punti, oltre il quale una finestra ingrandita segue il puntatore.
 const DRAG_START: i32 = 8;
+/// Distanza dal bordo dello schermo, in punti, entro la quale una finestra trascinata si affianca o si ingrandisce.
+/// Un dito copre il bordo e non ci arriva con precisione.
+const LANDING: i32 = 2;
+const TOUCH_LANDING: i32 = 12;
 
 /// Lati trascinati mentre si ridimensiona.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -41,6 +47,8 @@ enum Grab {
         window: WindowKey,
         origin: (i32, i32),
         start: Bounds,
+        /// È già stata trascinata.
+        is_moved: bool,
     },
     Resize {
         window: WindowKey,
@@ -203,7 +211,7 @@ impl WindowManager {
         if self.pointer.pressed.is_empty()
             && let Some(grab) = self.pointer.grab.take()
         {
-            self.release(grab, self.pointer.position, time);
+            self.release(grab, self.pointer.position, LANDING, time);
             self.hover();
         }
     }
@@ -294,7 +302,7 @@ impl WindowManager {
             && let Some(grab) = self.touch.grab
         {
             if phase == Phase::Up {
-                self.release(grab, position, Duration::ZERO);
+                self.release(grab, position, TOUCH_LANDING, Duration::ZERO);
             }
             // Per una finestra il gesto finisce con `touch_frame`.
             if !matches!(grab, Grab::Content(_)) {
@@ -407,6 +415,7 @@ impl WindowManager {
                 window,
                 origin,
                 start,
+                is_moved: false,
             },
             Part::Edge(edges) => Grab::Resize {
                 window,
@@ -424,14 +433,16 @@ impl WindowManager {
                 window,
                 origin,
                 start,
+                is_moved,
             } => {
                 let (dx, dy) = (x - origin.0, y - origin.1);
-                if dx.abs().max(dy.abs()) >= DRAG_START {
+                let is_moved = is_moved || dx.abs().max(dy.abs()) >= DRAG_START;
+                if is_moved {
                     self.pointer.title_click = None;
                 }
                 let restored = self.window(window).and_then(|window| window.restored);
                 if let Some(restored) = restored {
-                    if dx.abs().max(dy.abs()) < DRAG_START {
+                    if !is_moved {
                         return grab;
                     }
                     // Il puntatore resta sulla barra, alla stessa distanza relativa dai bordi.
@@ -448,10 +459,16 @@ impl WindowManager {
                         window,
                         origin,
                         start,
+                        is_moved,
                     };
                 }
                 self.place(window, start.x + dx, start.y + dy, position);
-                grab
+                Grab::Move {
+                    window,
+                    origin,
+                    start,
+                    is_moved,
+                }
             }
             Grab::Resize {
                 window,
@@ -466,7 +483,64 @@ impl WindowManager {
         }
     }
 
-    fn release(&mut self, grab: Grab, position: Point, time: Duration) {
+    /// Posto che la finestra trascinata prenderà se viene lasciata adesso, con la barra del titolo.
+    pub fn landing(&self) -> Option<Bounds> {
+        let finger = self.touch.fingers.first().map(|(_, position)| *position);
+        let grabs = [
+            (self.pointer.grab, Some(self.pointer.position), LANDING),
+            (self.touch.grab, finger, TOUCH_LANDING),
+        ];
+        grabs.into_iter().find_map(|(grab, position, reach)| {
+            let (window, fill, screen, _) = self.lands(grab?, position?, reach)?;
+            let (area, title) = (self.work_area(screen), self.style.title_height);
+            let content = filled(area, fill, self.window(window)?.minimum, title);
+            Some(Bounds {
+                y: content.y - title,
+                height: content.height + title,
+                ..content
+            })
+        })
+    }
+
+    /// Finestra, parte dello schermo che occuperebbe, e posto da cui è partita.
+    fn lands(
+        &self,
+        grab: Grab,
+        position: Point,
+        reach: i32,
+    ) -> Option<(WindowKey, Fill, Screen, Bounds)> {
+        let Grab::Move {
+            window,
+            start,
+            is_moved: true,
+            ..
+        } = grab
+        else {
+            return None;
+        };
+        let screen = screen_near(&self.screens, position)?;
+        let ((x, y), area) = (whole(position), screen.area);
+        let fill = if x < area.x + reach {
+            Fill::LeftHalf
+        } else if x >= area.right() - reach {
+            Fill::RightHalf
+        } else if y < area.y + reach {
+            Fill::Whole
+        } else {
+            return None;
+        };
+        Some((window, fill, screen, start))
+    }
+
+    fn release(&mut self, grab: Grab, position: Point, reach: i32, time: Duration) {
+        if let Some((window, fill, screen, start)) = self.lands(grab, position, reach) {
+            // Tornerà dov'era prima del trascinamento.
+            if let Some(window) = self.window_mut(window) {
+                window.restored = Some(start);
+            }
+            self.fill(window, fill, screen);
+            return;
+        }
         if let Grab::Button(window, part) = grab
             && self.hit(position) == Some((window, part))
         {

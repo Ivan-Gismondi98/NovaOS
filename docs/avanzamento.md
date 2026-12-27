@@ -193,6 +193,7 @@ Peso 8, in corso.
 - da fare: luminosità, Bluetooth e batteria nei Controlli rapidi
 - QEMU, `desktop`: desktop virtuali, con finestre spostate dall'uno all'altro
 - QEMU, `desktop`: panoramica delle finestre, con anteprime che la scrivania non può leggere
+- QEMU, `desktop`: finestre affiancate con tastiera o mouse
 - da fare: animazioni della scrivania
 - QEMU, `accesso`: schermata di accesso e blocco dello schermo, anche durante un guasto
 - QEMU, `inattivita`: blocco automatico dopo un periodo di inattività

@@ -3,7 +3,7 @@ use core::time::Duration;
 
 use nova_display_protocol::Shortcut;
 use nova_interaction::{Engine, Interaction, Key, Modifiers, Operation, Preset, Target};
-use nova_window_manager::{Bounds, WindowKey, WindowManager};
+use nova_window_manager::{Bounds, Fill, WindowKey, WindowManager};
 
 use crate::Layout;
 use crate::layout::{State, code};
@@ -28,7 +28,7 @@ struct Mode {
     is_resizing: bool,
     /// Com'era, per annullare.
     start: Bounds,
-    was_maximized: bool,
+    fill: Option<Fill>,
 }
 
 pub(crate) struct Keyboard {
@@ -174,18 +174,22 @@ impl Keyboard {
             (Operation::NextDesktop, _) => windows.next_desktop(),
             (Operation::PreviousDesktop, _) => windows.previous_desktop(),
             (Operation::MaximizeWindow, Some(window)) => windows.toggle_maximized(window),
+            (Operation::TileLeft, Some(window)) => windows.toggle_fill(window, Fill::LeftHalf),
+            (Operation::TileRight, Some(window)) => windows.toggle_fill(window, Fill::RightHalf),
             (Operation::CloseWindow, Some(window)) => windows.close_requested(window, time),
             (Operation::MoveWindow | Operation::ResizeWindow, Some(window)) => {
                 self.mode = windows.window(window).map(|state| Mode {
                     window,
                     is_resizing: operation == Operation::ResizeWindow,
                     start: state.normal_bounds(),
-                    was_maximized: state.is_maximized(),
+                    fill: state.fill(),
                 });
             }
             (
                 Operation::Nothing
                 | Operation::MaximizeWindow
+                | Operation::TileLeft
+                | Operation::TileRight
                 | Operation::CloseWindow
                 | Operation::MoveWindow
                 | Operation::ResizeWindow,
@@ -287,7 +291,7 @@ impl Keyboard {
                 return true;
             }
             code::ESCAPE => {
-                windows.put_back(window, mode.start, mode.was_maximized);
+                windows.put_back(window, mode.start, mode.fill);
                 self.mode = None;
                 return true;
             }

@@ -17,6 +17,7 @@ use nova_desktop_test::{DRAFT, FAULT, FAULTS};
 use nova_display_protocol::Shortcut;
 use nova_preferences::Applications;
 use nova_ui::core::Role;
+use nova_window_manager::Fill;
 use session::{APPLICATIONS, FILES, GUEST, Session};
 
 const TAB: (u16, &str) = (0x2b, "tab");
@@ -673,6 +674,35 @@ fn anna_desktops(session: &mut Session) -> Outcome {
     session.look("scelta")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Finestre affiancate con la tastiera e trascinandole al bordo, accanto al dock laterale.
+fn luca_desktops(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("appunti")?;
+    session.tile(Fill::LeftHalf)?;
+    session.look("a-sinistra")?;
+    session.click(Part::Dock, "Ricette")?;
+    session.look("ricette")?;
+    session.lift_window()?;
+    session.point_at(1279, 400)?;
+    session.look("posto-a-destra")?;
+    session.drop_window()?;
+    session.look("affiancate")?;
+    // Trascinata via torna grande com'era, e in alto si ingrandisce.
+    session.lift_window()?;
+    session.point_at(700, 300)?;
+    session.look("staccata")?;
+    session.point_at(700, 0)?;
+    session.look("posto-intero")?;
+    session.drop_window()?;
+    session.look("ingrandita")?;
+    session.tile(Fill::RightHalf)?;
+    session.look("di-nuovo-a-destra")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
     session.click(Part::Menu, "Spegni")
 }
 
@@ -715,9 +745,10 @@ const LAYOUTS: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_layout, End::ShutDown),
 ];
 
-const VIRTUAL_DESKTOPS: [Turn; 2] = [
+const VIRTUAL_DESKTOPS: [Turn; 3] = [
     ("mario", "", mario_desktops, End::LogOut),
-    ("anna", DEEP_BLUE, anna_desktops, End::ShutDown),
+    ("anna", DEEP_BLUE, anna_desktops, End::LogOut),
+    ("luca", COSMIC, luca_desktops, End::ShutDown),
 ];
 
 /// Inizio del cursore della dimensione.

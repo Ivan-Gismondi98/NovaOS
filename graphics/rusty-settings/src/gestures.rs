@@ -28,7 +28,7 @@ const PROFILES: [(Preset, &str, &str); 4] = [
 ];
 
 /// Operazioni che si possono assegnare a un gesto.
-const OPERATIONS: [Operation; 12] = [
+const OPERATIONS: [Operation; 14] = [
     Operation::Nothing,
     Operation::Launcher,
     Operation::NextWindow,
@@ -41,6 +41,8 @@ const OPERATIONS: [Operation; 12] = [
     Operation::PreviousDesktop,
     Operation::NextDesktop,
     Operation::WindowOverview,
+    Operation::TileLeft,
+    Operation::TileRight,
 ];
 
 /// Millisecondi tra i due clic: valori del cursore e passo.
