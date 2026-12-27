@@ -22,6 +22,32 @@ struct Buffer {
     data: Vec<u8>,
 }
 
+/// Immagine sfocata senza ingrandimento: ogni pixel ne vale un quadrato dell'originale.
+#[derive(Clone, Debug)]
+pub struct Small {
+    /// Lato del quadrato.
+    pub step: usize,
+    /// Pixel di una riga.
+    pub width: usize,
+    /// Quattro byte per pixel, come nell'originale.
+    pub data: Vec<u8>,
+}
+
+/// Sfoca un'intera immagine, larga `width`, senza ingrandirla. Dopo una sfocatura ampia i quadrati quasi non si
+/// distinguono, e occupa molta meno memoria.
+pub fn small(source: &[u8], width: u32, height: u32, sigma: f32) -> Small {
+    let step = step(sigma);
+    let area = Area {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    let small = reduce(source, width as usize * CHANNELS, step, area);
+    let Buffer { width, data, .. } = blur(small, sigma / step as f32);
+    Small { step, width, data }
+}
+
 /// Copia sfocata della parte `area` di un'immagine larga `source_width`, in pixel.
 pub fn backdrop(source: &[u8], source_width: u32, area: Area, sigma: f32) -> Vec<u8> {
     let step = step(sigma);

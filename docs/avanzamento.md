@@ -178,7 +178,7 @@ Peso 8, in corso.
 
 - QEMU, `componenti`: componenti delle applicazioni nei tre temi
 - QEMU, `preferenze`: preferenze di ogni utente, tema comune di applicazioni, cornici e sfondo
-- da fare: trasparenza delle finestre
+- QEMU, `impostazioni`: trasparenza di finestre e pannelli, automatica secondo la velocità del computer
 - QEMU, `scrivania`: barra, dock, menu e ripartenza della scrivania dopo un guasto
 - QEMU, `launcher`: launcher, ricerca, applicazioni preferite, riavvio e spegnimento dalla scrivania
 - da fare: notifiche e Controlli rapidi

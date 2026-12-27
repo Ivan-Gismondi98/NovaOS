@@ -248,7 +248,11 @@ impl WindowManager {
                     self.configure(key);
                 }
             }
-            Request::Attach(..) | Request::Copy(_) | Request::Paste | Request::Capture(_) => {
+            Request::Attach(..)
+            | Request::Copy(_)
+            | Request::Paste
+            | Request::Capture(_)
+            | Request::MeasureTransparency => {
                 return Err(Violation);
             }
             Request::Present(window, image, ref damage) => {

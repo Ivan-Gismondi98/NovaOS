@@ -15,7 +15,7 @@ Aggiornato il 26 dicembre 2026.
 | Componenti | Primo insieme | Librerie `nova-ui-core` e `nova-ui`, usate in una [finestra di NOVA OS](componenti.md) | 36 prove con mouse, tastiera, tocco e semantica; scenario `componenti` | Selezione del testo, schede, selezione multipla, animazioni |
 | Renderer | Sì, `vello_cpu` e `parley` | Libreria `nova-renderer`, usata dal prototipo e dal servizio grafico | 11 prove, immagini di riferimento, tempi, ridisegno parziale | Più thread, movimento fluido in 4K |
 | Interazione e gesti | Sì, [progetto](NOVA_INTERACTION_ENGINE.md) | Libreria `nova-interaction` (I1), prototipo su Linux (I2) e input reale su NOVA OS (I3) | 47 prove, anche con sequenze casuali, e scenario `interazione` | Tappe I4-I6 |
-| Finestre | Sì, [documento](../display/finestre.md) | Servizio grafico su NOVA OS: finestre isolate con cornici e ombre (parte di G7) | Prove su Linux e scenari `finestre`, `interazione`, `riservatezza`, `due-schermi`, `finestre-firmware` e `schermo-riserva`, con lo schermo confrontato punto per punto | Trasparenza |
+| Finestre | Sì, [documento](../display/finestre.md) | Servizio grafico su NOVA OS: finestre isolate con cornici e ombre (parte di G7) | Prove su Linux e scenari `finestre`, `interazione`, `riservatezza`, `due-schermi`, `finestre-firmware` e `schermo-riserva`, con lo schermo confrontato punto per punto | Ciò che sta dietro a una superficie trasparente è solo lo sfondo, [decisione 0105](../decisions/0105-trasparenza-delle-superfici.md) |
 | Shell e applicazioni | Struttura | **Solo dimostrazione su Linux** | Cartelle reali in sola lettura | Tutto, su NOVA OS |
 
 ## 2. Il vincolo principale
@@ -34,7 +34,7 @@ Le tappe hanno la sigla G per non confonderle con le Fasi della specifica. Il 26
 - **G4:** completata come libreria.
 - **G5:** prototipo completato su Linux; librerie approvate (G-07).
 - **G6:** completata in QEMU a 1280×800. Il kernel mostra il simbolo su sfondo scuro appena controlla la memoria e la prova `dati` rilegge i pixel. L'immagine resta fissa: non indica un avanzamento, perché il kernel non ne misura uno. La memoria video si scrive ora in modalità *write-combining*; quanto basti su schermi 4K reali non è misurato.
-- **G7:** completata in QEMU con le tappe 12.5-12.9. Il tema segue le preferenze dalla tappa 13.2; resta la trasparenza. Aspetto e uso delle finestre approvati dal responsabile del progetto.
+- **G7:** completata in QEMU con le tappe 12.5-12.9. Il tema segue le preferenze dalla tappa 13.2, la trasparenza dalla 13.5. Aspetto e uso delle finestre approvati dal responsabile del progetto.
 - **G8:** iniziata con la tappa 13.1, i componenti nelle finestre, e proseguita con la 13.2, le preferenze, la 13.3 e la 13.4, [barra, dock e launcher](../apps/scrivania.md), e la 13.5, [Impostazioni](../apps/impostazioni.md).
 
 | Tappa | Risultato | Verifica | Prerequisito |

@@ -8,7 +8,8 @@ use core::time::Duration;
 use nova_compositor::Contents;
 use nova_display_protocol::control;
 use nova_display_protocol::{
-    EVENTS, MAX_CLIPBOARD, MAX_EVENTS, News, PIXEL_LENGTH, PROTOCOL, Request, encode_events,
+    EVENTS, MAX_CLIPBOARD, MAX_EVENTS, News, PIXEL_LENGTH, PROTOCOL, Request, TransparencyCost,
+    encode_events,
 };
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, Received};
@@ -43,6 +44,8 @@ struct Program {
     channel: Channel,
     /// Dove scrivere l'immagine dello schermo che attende.
     capture: Option<Mapping>,
+    /// Attende di sapere quanto costa la trasparenza.
+    wants_cost: bool,
 }
 
 /// Motivo per cui un programma viene scollegato.
@@ -82,6 +85,7 @@ impl Programs {
             client,
             channel,
             capture: None,
+            wants_cost: false,
         });
         Some(far)
     }
@@ -137,6 +141,19 @@ impl Programs {
             Some(size)
         });
         windows.captured(client, size, nova_rt::now());
+    }
+
+    /// Risponde a chi ha chiesto quanto costa la trasparenza. `measure` si usa solo se qualcuno attende.
+    pub(crate) fn deliver_cost(
+        &mut self,
+        windows: &mut WindowManager,
+        mut measure: impl FnMut() -> TransparencyCost,
+    ) {
+        for program in &mut self.programs {
+            if core::mem::take(&mut program.wants_cost) {
+                windows.measured(program.client, measure());
+            }
+        }
     }
 
     /// Lascia le memorie che nessuna finestra usa più.
@@ -268,6 +285,7 @@ impl Program {
                     .map_err(|_| Reason::Wrong)?;
                 self.capture = is_accepted.then_some(memory);
             }
+            (Request::MeasureTransparency, None) => self.wants_cost = true,
             _ => windows
                 .request(self.client, &request)
                 .map_err(|_| Reason::Wrong)?,

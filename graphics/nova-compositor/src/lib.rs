@@ -11,7 +11,8 @@
 //! [`Canvas::set_cursor`].
 //!
 //! Di un programma conta solo il colore dei pixel. Forma, titolo e pulsanti sono del sistema, e una
-//! finestra è sempre opaca: sotto ai pixel trasparenti si vede il colore di fondo del tema.
+//! finestra non lascia mai vedere le altre: sotto ai pixel trasparenti c'è il colore di fondo del tema oppure, se il
+//! tema ha materiali trasparenti, lo sfondo sfocato. [`Canvas::rehearse`] serve a misurare quanto costa.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -22,6 +23,7 @@ mod blend;
 mod canvas;
 mod cursor;
 mod frame;
+mod glass;
 mod notice;
 mod spans;
 mod strip;

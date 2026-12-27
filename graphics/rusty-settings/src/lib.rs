@@ -13,6 +13,7 @@ mod system;
 
 use nova_preferences::Preferences;
 use nova_ui::Application;
+use nova_ui::TransparencyCost;
 use nova_ui::core::{
     Action, Align, Layer, Length, Node, Rect, Surface, TextEdit, TextRole, WidgetId,
 };
@@ -47,6 +48,8 @@ pub struct Settings {
     preferences: Option<Preferences>,
     applications: Vec<Entry>,
     facts: Vec<(String, String)>,
+    /// Assente finché il servizio grafico non risponde.
+    cost: Option<TransparencyCost>,
     /// Colore scritto dall'utente.
     color: TextEdit,
     color_error: Option<String>,
@@ -64,6 +67,7 @@ impl Settings {
             preferences: None,
             applications: Vec::new(),
             facts: Vec::new(),
+            cost: None,
             color: TextEdit::default(),
             color_error: None,
             search: TextEdit::default(),
@@ -237,6 +241,15 @@ fn show_time(time: MinuteOfDay) -> String {
 }
 
 impl Application for Settings {
+    fn shows_transparency_cost(&self) -> bool {
+        true
+    }
+
+    fn measured(&mut self, cost: TransparencyCost) {
+        // Senza schermi non c'è nulla da misurare.
+        self.cost = Some(cost).filter(|cost| !cost.with.is_zero());
+    }
+
     fn layers(&self, theme: &ResolvedTheme, width: f32, height: f32) -> Vec<Layer> {
         let scale = theme.text_scale.factor();
         let rest = width - SIDEBAR * (0.4 + 0.6 * scale);

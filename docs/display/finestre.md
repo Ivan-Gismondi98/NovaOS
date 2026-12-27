@@ -65,7 +65,7 @@ Gli appunti restano nella memoria del servizio e si perdono alla fine della sess
 ## Composizione
 
 - A ogni aggiornamento dello schermo si ridisegnano solo le zone cambiate, partendo dalla finestra davanti. Ciò che è coperto non si calcola.
-- Dove il contenuto di una finestra è trasparente si vede il colore del tema, mai ciò che sta sotto. Fanno eccezione le superfici della scrivania.
+- Dove il contenuto di una finestra è trasparente si vede il colore del tema oppure, con la [trasparenza](../decisions/0105-trasparenza-delle-superfici.md), lo sfondo sfocato. Mai le altre finestre. Le superfici della scrivania lasciano vedere anche le finestre, ma solo attorno alla loro parte utile.
 - Lo sfondo è quello del tema, letto dalla cartella `sfondi` del volume di sistema. Se manca o non si legge resta un colore uniforme.
 
 ## Finestre
@@ -127,7 +127,7 @@ Su Linux:
 - programmi che non leggono, non rispondono, chiedono senza fine o terminano durante un trascinamento;
 - appunti e immagini dello schermo con e senza permesso, in uso e in secondo piano;
 - 60000 azioni casuali di quattro programmi e dell'utente;
-- composizione: dopo ogni cambiamento lo schermo ridisegnato a zone coincide con uno ridisegnato per intero, anche con l'avviso e il puntatore.
+- composizione: dopo ogni cambiamento lo schermo ridisegnato a zone coincide con uno ridisegnato per intero, anche con l'avviso, il puntatore e la trasparenza.
 
 In QEMU, scenario `finestre`. Programmi separati aprono finestre nel sistema completo e `cargo nova` confronta ogni punto dello schermo con l'immagine disegnata su Linux dallo stesso codice:
 

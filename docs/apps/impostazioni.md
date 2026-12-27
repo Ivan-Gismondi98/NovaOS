@@ -12,12 +12,18 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 
 | Pagina | Contenuto |
 |---|---|
-| Aspetto | Modalità chiara, scura o automatica con i suoi orari; tema scuro; colore; contrasto; dimensione del testo; animazioni |
+| Aspetto | Modalità chiara, scura o automatica con i suoi orari; tema scuro; colore; contrasto; dimensione del testo; animazioni; trasparenza |
 | Scrivania | Posizione del dock |
 | Applicazioni e permessi | Per ogni applicazione installata, i permessi che chiede, il motivo e un interruttore |
 | Informazioni | Versione e architettura |
 
 Aspetto e Scrivania hanno un pulsante che riporta ai valori iniziali le sole scelte di quella pagina. Il campo Cerca, a sinistra, trova un'impostazione per nome o per argomento, per esempio «microfono» o «vista».
+
+Accanto alla trasparenza la pagina mostra quanto tempo richiede un'immagine a schermo intero con e senza, misurato su quel computer, e che cosa ha deciso la scelta Auto.
+
+![Le Impostazioni di NOVA OS in NOVA Cosmic con la trasparenza: dietro a finestra, barra e dock si intravede lo sfondo sfocato](../design/prototipo/nova-os-trasparenza.jpg)
+
+*Schermata reale in QEMU. I tempi sono quelli della macchina virtuale, molto più lenta di un computer.*
 
 Se una modifica non riesce, la pagina torna com'era e dice perché.
 
@@ -47,12 +53,13 @@ Un nuovo servizio va consegnato anche dal gestore, in `give_settings` di `applic
 
 ## Prove
 
-Su Linux: ogni scelta salvata una volta sola, ritorno ai valori iniziali di una sola pagina, colore errato, modifica rifiutata, servizio assente, permessi, ricerca, testo al 200% nella finestra più piccola.
+Su Linux: ogni scelta salvata una volta sola, ritorno ai valori iniziali di una sola pagina, colore errato, modifica rifiutata, servizio assente, permessi, ricerca, costo della trasparenza, testo al 200% nella finestra più piccola.
 
 In QEMU, scenario `impostazioni`, con la vera sessione e la vera applicazione, confrontando ogni punto dello schermo con l'immagine attesa:
 
 - `mario`, con il mouse: passa da NOVA Pure a NOVA Deep Blue, sceglie un colore, sposta il dock, concede un permesso e ne nega un altro, cerca una pagina;
-- `anna`, da NOVA Cosmic: apre le Impostazioni e cambia pagina con la tastiera, poi porta il dock in basso;
+- `anna`, da NOVA Cosmic con la trasparenza accesa: apre le Impostazioni e cambia pagina con la tastiera, poi porta il dock in basso;
+- la scelta Auto di `mario` parte da una misura; i tempi mostrati sono l'unica parte dello schermo che non si confronta;
 - dopo lo spegnimento, sul disco ci sono le scelte di ciascuno.
 
 Il tocco non è provato qui: usa gli stessi [componenti](../design/componenti.md), provati con uno schermo tattile virtuale nel loro scenario.
@@ -60,6 +67,5 @@ Il tocco non è provato qui: usa gli stessi [componenti](../design/componenti.md
 ## Limiti attuali
 
 - Mancano audio, schermi, rete, energia e account: arrivano con i rispettivi servizi.
-- La trasparenza delle finestre è la seconda parte della tappa 13.5.
 - Un tasto o un gesto non si può ancora cambiare: è previsto con la tappa 13.8.
 - I permessi di un'applicazione aperta cambiano solo al suo prossimo avvio.

@@ -714,6 +714,7 @@ pub(crate) fn create_preferences(
 }
 
 const COSMIC: &str = "aspetto = scuro\ntema-scuro = cosmic\n";
+const GLASS: &str = "aspetto = scuro\ntema-scuro = cosmic\ntrasparenza = accesa\n";
 const DEEP_BLUE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%\n";
 
 /// Manifesto delle impostazioni, come nel volume del sistema.
@@ -759,7 +760,7 @@ pub(crate) fn create_desktop(
             "preferita = appunti\npreferita = ricette\n",
         ),
         Script::Launcher => (&[(1001, DEEP_BLUE)][..], ""),
-        Script::Settings => (&[(1001, COSMIC)][..], ""),
+        Script::Settings => (&[(1001, GLASS)][..], ""),
     };
     let write = |name: String, text: &str| {
         let path = content.join("preferenze").join(name);
@@ -777,7 +778,7 @@ pub(crate) fn create_desktop(
 /// Le scelte fatte nelle impostazioni sono sul disco, ognuna per il suo utente.
 pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
-    let expected = |color: &str, dark: &str, dock: &str| {
+    let expected = |color: &str, dark: &str, transparency: &str, dock: &str| {
         format!(
             "versione = 1\n\
              tema-chiaro = pure\n\
@@ -789,12 +790,12 @@ pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
              contrasto = normale\n\
              testo = 100%\n\
              movimento = completo\n\
-             trasparenza = auto\n\
+             trasparenza = {transparency}\n\
              dock = {dock}\n"
         )
     };
-    let mario = expected("#1a7f37", "deep-blue", "lato");
-    let anna = expected("tema", "cosmic", "basso");
+    let mario = expected("#1a7f37", "deep-blue", "auto", "lato");
+    let anna = expected("tema", "cosmic", "accesa", "basso");
     let choices = "nova-permessi 1\n\
                    1000 standard ricette rete consenti\n\
                    1000 standard ricette microfono nega\n";

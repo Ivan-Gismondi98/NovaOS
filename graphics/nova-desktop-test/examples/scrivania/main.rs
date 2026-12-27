@@ -23,6 +23,8 @@ const DOWN: (u16, &str) = (0x51, "down");
 const ESCAPE: (u16, &str) = (0x29, "esc");
 
 const COSMIC: &str = "aspetto = scuro\ntema-scuro = cosmic";
+/// Accesa, invece di lasciar decidere al computer: le immagini attese non dipendono dalla sua velocità.
+const GLASS: &str = "aspetto = scuro\ntema-scuro = cosmic\ntrasparenza = accesa";
 const DEEP_BLUE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%";
 
 /// Mouse, tastiera e tocco, poi le interruzioni.
@@ -167,6 +169,8 @@ fn mario_settings(session: &mut Session) -> Outcome {
     session.look("utente")?;
     session.click(Part::Menu, "Impostazioni")?;
     session.look("aspetto")?;
+    // La scelta automatica si basa su una misura.
+    session.line("attendi Trasparenza:");
     session.click_in(Role::Radio, "Scura")?;
     session.look("scura")?;
     session.click_in(Role::Radio, "NOVA Deep Blue")?;
@@ -232,7 +236,7 @@ const LAUNCHER: [Turn; 3] = [
 
 const SETTINGS: [Turn; 2] = [
     ("mario", "", mario_settings, End::LogOut),
-    ("anna", COSMIC, anna_settings, End::ShutDown),
+    ("anna", GLASS, anna_settings, End::ShutDown),
 ];
 
 fn main() -> Outcome {

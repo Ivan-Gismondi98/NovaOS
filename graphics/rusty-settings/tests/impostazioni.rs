@@ -9,9 +9,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use nova_display_protocol::{Button, Configuration, EventKind, Modifiers, Point, Scale, Size};
+use nova_display_protocol::{
+    Button, Configuration, EventKind, Modifiers, Point, Scale, Size, TransparencyCost,
+};
 use nova_permissions::Resource;
-use nova_preferences::{Appearance, Preferences};
+use nova_preferences::{Appearance, Preferences, Transparency};
+use nova_ui::Application as _;
 use nova_ui::View;
 use nova_ui::core::{Role, SemanticNode};
 use nova_ui::theme::MinuteOfDay;
@@ -99,7 +102,7 @@ impl Window {
     fn style(&mut self, text: &str) {
         let noon = MinuteOfDay::new(12, 0).unwrap();
         let preferences = Preferences::default().changed(text).unwrap();
-        self.send(EventKind::Styled(preferences.at(noon).unwrap().1));
+        self.send(EventKind::Styled(preferences.at(noon, false).unwrap().1));
     }
 
     fn resize(&mut self, width: u32, height: u32) {
@@ -367,4 +370,35 @@ fn large_text_fits_in_the_smallest_window() {
             node.bounds
         );
     }
+}
+
+#[test]
+fn the_cost_of_transparency_is_shown_with_its_effect() {
+    let mut window = Window::new(World::default());
+    assert!(!window.has("ogni immagine"));
+    let cost = |with| {
+        EventKind::TransparencyMeasured(TransparencyCost {
+            without: Duration::from_micros(2_310),
+            with: Duration::from_micros(with),
+            limit: Duration::from_micros(3_472),
+        })
+    };
+    let measured = |window: &mut Window, event| {
+        if let EventKind::TransparencyMeasured(cost) = event {
+            window.settings.measured(cost);
+        }
+        window.view.invalidate();
+    };
+    measured(&mut window, cost(3_080));
+    assert!(window.has("richiede 3,1 ms invece di 2,3 ms: 0,8 ms in più."));
+    assert!(window.has("Auto la accende perché non supera 3,5 ms"));
+    measured(&mut window, cost(9_000));
+    assert!(window.has("Auto la spegne perché supera 3,5 ms"));
+
+    window.click(Role::Radio, "Accesa");
+    assert_eq!(
+        window.settings.preferences().unwrap().transparency,
+        Transparency::On
+    );
+    assert!(window.has("6,7 ms in più.") && !window.has("Auto la"));
 }

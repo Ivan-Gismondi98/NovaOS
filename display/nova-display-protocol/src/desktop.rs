@@ -38,10 +38,12 @@ pub struct Panel {
     pub border: u16,
     /// Distanza tra la parte utile e il lato dello schermo.
     pub gap: u16,
+    /// Raggio degli angoli della parte utile: solo al suo interno la trasparenza mostra lo sfondo sfocato.
+    pub radius: u16,
 }
 
 impl Panel {
-    pub(crate) const LENGTH: usize = 9;
+    pub(crate) const LENGTH: usize = 11;
 
     pub(crate) fn encode(self) -> [u8; Self::LENGTH] {
         let (kind, x, y) = match self.place {
@@ -53,7 +55,7 @@ impl Panel {
             Place::NoteAbove { x, y } => (5, x, y),
         };
         let mut data = [kind; Self::LENGTH];
-        let numbers = [x, y, self.border, self.gap];
+        let numbers = [x, y, self.border, self.gap, self.radius];
         for (target, number) in data[1..].as_chunks_mut().0.iter_mut().zip(numbers) {
             *target = number.to_le_bytes();
         }
@@ -61,10 +63,11 @@ impl Panel {
     }
 
     pub(crate) fn decode(data: &[u8]) -> Option<Self> {
-        let &[kind, a, b, c, d, e, f, g, h] = data else {
+        let &[kind, a, b, c, d, e, f, g, h, i, j] = data else {
             return None;
         };
-        let [x, y, border, gap] = [[a, b], [c, d], [e, f], [g, h]].map(u16::from_le_bytes);
+        let [x, y, border, gap, radius] =
+            [[a, b], [c, d], [e, f], [g, h], [i, j]].map(u16::from_le_bytes);
         let place = match (kind, x, y) {
             (0, 0, 0) => Place::Top,
             (1, 0, 0) => Place::Bottom,
@@ -74,7 +77,12 @@ impl Panel {
             (5, ..) => Place::NoteAbove { x, y },
             _ => return None,
         };
-        Some(Self { place, border, gap })
+        Some(Self {
+            place,
+            border,
+            gap,
+            radius,
+        })
     }
 }
 
@@ -216,6 +224,7 @@ mod tests {
             place: Place::Menu { x: 1, y: u16::MAX },
             border: 24,
             gap: 12,
+            radius: 20,
         };
         let data = panel.encode();
         assert_eq!(Panel::decode(&data), Some(panel));

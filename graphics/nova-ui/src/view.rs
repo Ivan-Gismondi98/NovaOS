@@ -1,13 +1,15 @@
 //! Schermata di una finestra: eventi, stato dei componenti e disegno.
 
-use nova_display_protocol::{Button, Cursor, EventKind, Modifiers, Phase, Scale, Size};
+use nova_display_protocol::{
+    Button, Cursor, EventKind, Modifiers, Phase, Scale, Size, TransparencyCost,
+};
 use nova_icons::IconStore;
 use nova_preferences::appearance::resolve;
 use nova_renderer::{Area, Background, Retained, VelloEngine};
-use nova_theme::{MinuteOfDay, Preferences, ResolvedTheme, TextStyle, ThemeError, themes};
+use nova_theme::{MinuteOfDay, Preferences, ResolvedTheme, TextStyle, Theme, ThemeError, themes};
 use nova_ui_core::{
-    Action, Frame, Interaction, Key, Layer, Point, Rect, SemanticNode, TextMeasurer, UiEvent,
-    WidgetId,
+    Action, Command, Frame, Interaction, Key, Layer, Point, Rect, SemanticNode, TextMeasurer,
+    UiEvent, WidgetId,
 };
 
 use crate::input;
@@ -33,6 +35,14 @@ pub trait Application {
     /// L'utente ha scelto un altro aspetto per il sistema. Serve solo a chi lo mostra: i componenti lo seguono da
     /// soli. Viene chiamata anche per il primo.
     fn restyled(&mut self, _theme: &ResolvedTheme) {}
+
+    /// Quanto costa la trasparenza su questo computer. [`run`](crate::run) lo chiede solo per chi restituisce vero da
+    /// [`Self::shows_transparency_cost`].
+    fn measured(&mut self, _cost: TransparencyCost) {}
+
+    fn shows_transparency_cost(&self) -> bool {
+        false
+    }
 
     /// Livelli da mostrare in una finestra di queste dimensioni, in punti. Il primo la copre tutta.
     fn layers(&self, theme: &ResolvedTheme, width: f32, height: f32) -> Vec<Layer>;
@@ -367,14 +377,22 @@ impl View {
         let Some(frame) = &self.frame else {
             return Ok(Vec::new());
         };
-        let scene = frame.paint(&self.interaction);
+        let mut scene = frame.paint(&self.interaction);
+        if self.is_clear {
+            // Dietro alla superficie c'è solo ciò che aggiunge il servizio grafico, già sfocato.
+            let commands = &mut scene.commands;
+            commands.retain(|command| !matches!(command, Command::Backdrop { .. }));
+        }
+        let Theme {
+            colors, materials, ..
+        } = self.theme.theme;
         if self.picture.is_none() {
             let pixels = size.scaled(scale).ok_or("finestra troppo grande")?;
             self.picture = Some(Retained::new(
                 if self.is_clear {
                     Background::Clear
                 } else {
-                    Background::Color(self.theme.theme.colors.surface)
+                    Background::Color(colors.surface.with_opacity(materials.window))
                 },
                 pixels.width(),
                 pixels.height(),

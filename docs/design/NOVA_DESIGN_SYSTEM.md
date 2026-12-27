@@ -97,9 +97,13 @@ Le superfici sono più opache dei riferimenti. Con gli sfondi definitivi opacit�
 | **Accesa** | Sempre, anche se rallenta |
 | **Spenta** | Superfici piene |
 
-Le Impostazioni mostrano di quanto rallenta il movimento delle finestre, misurato sul computer in uso. Prima della misura non compare alcun numero e Auto la tiene spenta.
+Le Impostazioni mostrano i tempi misurati sul computer in uso, con e senza trasparenza, e la differenza.
 
-Auto applica una regola fissa: con la trasparenza, spostare una finestra deve richiedere al massimo 8,3 ms per immagine, metà del tempo disponibile a 60 Hz. Il limite è una proposta da confermare su altri computer. Vicino al limite due misure possono dare risultati opposti: quando le preferenze verranno salvate, si conserverà la prima scelta finché non cambiano schermo o hardware. **Non è ancora l'AI a decidere:** NOVA Intelligence arriva con la Fase 17. Allora potrà spiegare la scelta e consigliarne un'altra, mentre la regola resterà deterministica, come chiede il cap. 41.5 della specifica. La scelta manuale prevale sempre.
+Auto applica una regola fissa: con la trasparenza, comporre uno schermo coperto da una finestra deve richiedere al massimo metà del tempo tra due immagini, cioè 8,3 ms a 60 Hz e 3,5 ms a 144 Hz. Il limite è una proposta da confermare su altri computer. La misura si ripete quando cambiano gli schermi.
+
+Nel sistema vero dietro a una superficie si vede solo lo sfondo sfocato, mai un'altra finestra: motivi e alternative sono nella [decisione 0105](../decisions/0105-trasparenza-delle-superfici.md). Il prototipo su Linux sfoca invece tutto ciò che ha dietro.
+
+**Non è ancora l'AI a decidere:** NOVA Intelligence arriva con la Fase 17. Allora potrà spiegare la scelta e consigliarne un'altra, mentre la regola resterà deterministica, come chiede il cap. 41.5 della specifica. La scelta manuale prevale sempre.
 
 Oggi Auto riguarda soltanto la trasparenza. Ombre, bagliori e animazioni potranno seguire la stessa regola quando esisterà un compositore su cui misurarli.
 

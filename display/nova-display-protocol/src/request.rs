@@ -127,6 +127,8 @@ pub enum Request {
     ReturnKeyboard,
     /// Invia [`crate::EventKind::CloseRequested`] alla finestra con questo numero: il programma decide se chiuderla.
     AskToClose(u64),
+    /// Chiede quanto tempo costa la trasparenza. Effetto: [`crate::EventKind::TransparencyMeasured`].
+    MeasureTransparency,
 }
 
 impl Request {
@@ -228,6 +230,7 @@ impl Request {
                 put(&number.to_le_bytes());
                 17
             }
+            Self::MeasureTransparency => 18,
         };
         (kind, length)
     }
@@ -248,6 +251,7 @@ impl Request {
                 });
             }
             (16, []) => return Some(Self::ReturnKeyboard),
+            (18, []) => return Some(Self::MeasureTransparency),
             _ => {}
         }
         let window = WindowId(word(data, 0)?);
@@ -321,7 +325,7 @@ mod tests {
         }
     }
 
-    fn requests() -> [Request; 21] {
+    fn requests() -> [Request; 22] {
         let longest = str::from_utf8(&[b'z'; Title::MAX_LENGTH]).unwrap();
         let open = |title| Request::Open {
             window: WINDOW,
@@ -358,6 +362,7 @@ mod tests {
                     place: Place::Menu { x: 3, y: 500 },
                     border: 24,
                     gap: 0,
+                    radius: 300,
                 },
                 size: size(300, 200),
             },
@@ -367,6 +372,7 @@ mod tests {
                     place: Place::NoteAbove { x: 9, y: 80 },
                     border: 2,
                     gap: 0,
+                    radius: 0,
                 },
                 size: size(90, 20),
             },
@@ -379,6 +385,7 @@ mod tests {
             Request::TakeKeyboard(WINDOW),
             Request::ReturnKeyboard,
             Request::AskToClose(3),
+            Request::MeasureTransparency,
         ]
     }
 
@@ -418,7 +425,7 @@ mod tests {
                     (state >> 16) as u8
                 };
             }
-            let _ = Request::decode(round as u32 % 19, &data[..round % data.len()]);
+            let _ = Request::decode(round as u32 % 20, &data[..round % data.len()]);
         }
     }
 
@@ -428,8 +435,9 @@ mod tests {
         for (kind, data) in [
             (0, &[0; 4][..]),
             (18, &[0; 4]),
+            (19, &[0; 4]),
             (17, &[0; 4]),
-            (12, &[0; 21]),
+            (12, &[0; 23]),
             (13, &[0; 5]),
             (14, &[0; 9]),
             (15, &[0; 3]),

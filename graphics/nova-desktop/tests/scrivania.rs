@@ -53,7 +53,7 @@ impl Desk {
     fn new(preferences: &str, names: &[&str]) -> Self {
         let preferences = Preferences::default().changed(preferences).unwrap();
         let noon = MinuteOfDay::new(12, 0).unwrap();
-        let style = EventKind::Styled(preferences.at(noon).unwrap().1);
+        let style = EventKind::Styled(preferences.at(noon, false).unwrap().1);
         let mut state = State::new("mario");
         state.set_time(10 * 60 + 5);
         state.set_installed(installed(names));

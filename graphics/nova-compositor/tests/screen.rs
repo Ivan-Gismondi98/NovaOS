@@ -205,6 +205,7 @@ impl Computer {
             increased_contrast: preferences.increased_contrast,
             motion: Motion::Full,
             text_percent: preferences.text_scale.percent(),
+            is_transparent: preferences.transparency,
             has_side_dock: self.theme.dock == nova_theme::DockPlacement::Side,
         };
         self.manager.set_style(style(&self.theme), appearance);
@@ -295,6 +296,7 @@ fn partial_updates_match_a_full_redraw() {
                 computer.restyle(&Preferences {
                     appearance: [LookOf::Light, LookOf::Dark][next(2) as usize],
                     increased_contrast: next(3) == 0,
+                    transparency: next(2) == 0,
                     text_scale: TextScale::from_percent(100 + 50 * next(3) as u16).unwrap(),
                     ..Preferences::default()
                 });
@@ -462,6 +464,41 @@ fn a_program_only_decides_its_own_pixels() {
         computer.pixel(bounds.x, bounds.bottom() - 1),
         [surface.r, surface.g, surface.b]
     );
+}
+
+#[test]
+fn glass_shows_the_wallpaper_and_never_another_window() {
+    let mut computer = Computer::new((800, 600), 100);
+    computer.restyle(&Preferences {
+        transparency: true,
+        ..Preferences::default()
+    });
+    computer.update();
+    let background = computer.pixel(400, 300);
+    computer.open(1, size(300, 200), "Dietro");
+    computer.answer(|_, _| [255, 0, 0, 255]);
+    computer.request(&Request::Open {
+        window: WindowId(2),
+        size: size(300, 200),
+        minimum: size(50, 50),
+        title: Title::new("Davanti"),
+    });
+    computer.answer(|_, _| [0; 4]);
+    computer.update();
+    let front = computer.manager.window(computer.key(2)).unwrap();
+    let bounds = front.content_bounds();
+    let behind = computer.manager.window(computer.key(1)).unwrap();
+    let area = behind.content_bounds();
+    // Un punto in cui le due finestre si sovrappongono.
+    let (x, y) = (bounds.x.max(area.x) + 50, bounds.y.max(area.y) + 50);
+    assert!(x < bounds.right().min(area.right()) && y < bounds.bottom().min(area.bottom()));
+    assert_eq!(computer.pixel(x, y), background);
+
+    // La barra del titolo è una velatura: né lo sfondo né il colore pieno.
+    let title = computer.pixel(bounds.x + bounds.width / 2, bounds.y - 3);
+    let solid = Computer::new((800, 600), 100);
+    assert_ne!(title, background);
+    assert_ne!(solid.theme.theme.materials, computer.theme.theme.materials);
 }
 
 #[test]

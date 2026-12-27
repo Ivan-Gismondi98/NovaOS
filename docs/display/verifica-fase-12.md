@@ -64,4 +64,4 @@ L'esame vale per aspetto e comportamento, non per la fluidità.
 - La prova a 144 Hz, che lo schermo virtuale non offre.
 - Schede grafiche fisiche: nessuna è supportata. Spettano alla Milestone 10B.
 - Dispositivi di input fisici e touchpad.
-- Trasparenza delle finestre e scelta del tema, con le Impostazioni (Fase 13).
+- Trasparenza delle finestre e scelta del tema: aggiunte con la Fase 13.

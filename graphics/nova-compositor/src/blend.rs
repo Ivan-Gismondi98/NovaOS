@@ -1,7 +1,5 @@
 //! Operazioni su righe di pixel: rosso, verde, blu e opacità, premoltiplicati.
 
-use nova_theme::Color;
-
 pub(crate) const PIXEL: usize = 4;
 
 /// Prodotto di due valori da 0 a 255, diviso per 255 e arrotondato.
@@ -24,15 +22,25 @@ pub(crate) fn under(row: &mut [u8], behind: &[u8]) {
 }
 
 /// Rende opaca una riga, con `color` sotto a ciò che è trasparente.
-pub(crate) fn make_opaque(row: &mut [u8], color: Color) {
+pub(crate) fn make_opaque(row: &mut [u8], [r, g, b]: [u8; 3]) {
     let pixels = row.as_chunks_mut::<PIXEL>().0;
     if pixels.iter().fold(255, |all, pixel| all & pixel[3]) == 255 {
         return;
     }
-    let color = [color.r, color.g, color.b, 255];
+    let color = [r, g, b, 255];
     for pixel in pixels {
         let free = 255 - pixel[3];
         for (value, behind) in pixel.iter_mut().zip(color) {
+            *value = value.saturating_add(scaled(behind, free));
+        }
+    }
+}
+
+/// Aggiunge `color` sotto a ogni pixel, fino all'opacità indicata da `coverage`.
+pub(crate) fn put_behind(row: &mut [u8], [r, g, b]: [u8; 3], coverage: impl Iterator<Item = u8>) {
+    for (pixel, coverage) in row.as_chunks_mut::<PIXEL>().0.iter_mut().zip(coverage) {
+        let free = coverage.saturating_sub(pixel[3]);
+        for (value, behind) in pixel.iter_mut().zip([r, g, b, 255]) {
             *value = value.saturating_add(scaled(behind, free));
         }
     }
@@ -80,7 +88,7 @@ mod tests {
     #[test]
     fn wrong_colors_do_not_overflow() {
         let mut row = [255, 255, 255, 0, 255, 0, 0, 128];
-        make_opaque(&mut row, Color::rgb(200, 100, 50));
+        make_opaque(&mut row, [200, 100, 50]);
         assert_eq!(row, [255, 255, 255, 255, 255, 50, 25, 255]);
     }
 }

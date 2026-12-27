@@ -10,8 +10,12 @@ use crate::{NOON, Preferences};
 
 impl Preferences {
     /// Tema che vale a quest'ora e descrizione da inviare ai programmi.
-    pub fn at(&self, now: MinuteOfDay) -> Result<(ResolvedTheme, Appearance), ThemeError> {
-        let resolved = self.theme().resolve(themes::ALL, now)?;
+    pub fn at(
+        &self,
+        now: MinuteOfDay,
+        automatic: bool,
+    ) -> Result<(ResolvedTheme, Appearance), ThemeError> {
+        let resolved = self.theme(automatic).resolve(themes::ALL, now)?;
         let Theme { id, mode, .. } = resolved.theme;
         let appearance = Appearance {
             theme: ThemeName::new(id.0).ok_or(ThemeError::UnknownTheme(id))?,
@@ -24,6 +28,7 @@ impl Preferences {
                 Motion::Off => WindowMotion::Off,
             },
             text_percent: self.text_scale.percent(),
+            is_transparent: self.transparency.is_on(automatic),
             has_side_dock: resolved.dock == DockPlacement::Side,
         };
         Ok((resolved, appearance))
@@ -46,6 +51,7 @@ pub fn resolve(appearance: &Appearance) -> Option<ResolvedTheme> {
         },
         accent: appearance.accent.map(|[r, g, b]| Color::rgb(r, g, b)),
         increased_contrast: appearance.increased_contrast,
+        transparency: appearance.is_transparent,
         motion: match appearance.motion {
             WindowMotion::Full => Motion::Full,
             WindowMotion::Reduced => Motion::Reduced,

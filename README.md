@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 21% fatto, 79% da fare.**
 
-Su 160 voci, 5 sono complete, 73 funzionano solo in QEMU e 82 sono da fare.
+Su 160 voci, 5 sono complete, 74 funzionano solo in QEMU e 81 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 160 voci, 5 sono complete, 73 funzionano solo in QEMU e 82 sono da fare.
 | 10 | Rete | `█░░░░░░░░░` 15% | 0 | 3 | 7 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 34% | 0 | 9 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `█░░░░░░░░░` 15% | 0 | 5 | 11 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `█░░░░░░░░░` 18% | 0 | 6 | 10 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | in corso |
@@ -169,7 +169,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Le finestre ingrandite lasciano libero lo spazio della barra e del dock.
 - Su un portatile Intel, in QEMU con KVM, comporre un'immagine in Full HD richiede in media da 3 a 6 ms; in 4K, nel caso più pesante, da 12 a 14.
 
-**Limiti:** il disegno usa solo il processore. Le finestre sono opache. La fluidità su un monitor vero non è stata verificata.
+**Limiti:** il disegno usa solo il processore. La fluidità su un monitor vero non è stata verificata.
 
 **Approfondimenti:** [finestre](docs/display/finestre.md) · [verifica della Fase 12](docs/display/verifica-fase-12.md) · [gesti e clic](docs/design/NOVA_INTERACTION_ENGINE.md)
 <!-- fine area: finestre -->
@@ -207,8 +207,13 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate: RustySettings, prima e dopo aver cambiato tema e posizione del dock.*
 
+![Le Impostazioni di NOVA OS in NOVA Cosmic con la trasparenza: dietro a finestra, barra e dock si intravede lo sfondo sfocato](docs/design/prototipo/nova-os-trasparenza.jpg)
+
+*Schermata reale in QEMU: la trasparenza accesa.*
+
 - RustySettings è la prima applicazione del sistema: cambia aspetto e dock, e mostra per ogni applicazione i permessi chiesti e il motivo.
 - Tema, colore, contrasto, dimensione del testo e movimento si scelgono una volta e valgono per ogni finestra. L'aspetto può seguire l'ora.
+- Finestre, barra e dock possono lasciar intravedere lo sfondo sfocato. Per impostazione predefinita il sistema misura quanto costa e la accende solo se il computer è abbastanza veloce; le Impostazioni mostrano la differenza in millisecondi.
 - Ogni utente ritrova le proprie scelte dopo il riavvio. Un file rovinato o uno spegnimento improvviso non impediscono l'accesso.
 
 **Limiti:** le Impostazioni non comprendono ancora audio, schermi e rete. La scrivania si avvia solo nelle prove. Le icone delle applicazioni installate sono generiche. Mancano notifiche, gestore dei file e schermata di accesso. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.

@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_compositor::{Canvas, Contents, CursorImage, Output, Wallpaper, arrange, draw_cursor};
-use nova_display_protocol::{Cursor, Point, Scale};
+use nova_display_protocol::{Cursor, Point, Scale, TransparencyCost};
 use nova_program::files::{Folder, Options};
 use nova_renderer::VelloEngine;
 use nova_rt::CallError;
@@ -19,6 +19,9 @@ use nova_window_manager::{Changed, Screen, WindowManager};
 
 use crate::server::Problem;
 
+/// Per misurare la trasparenza basta una riga ogni tanto, più di una volta.
+const INTERVAL: u32 = 4;
+const REHEARSALS: usize = 3;
 const PAGE: usize = 4096;
 /// Byte letti dal disco con ogni richiesta.
 const TRANSFER: usize = 256 << 10;
@@ -76,6 +79,8 @@ pub(crate) struct Screens {
     pointer: Pointer,
     wallpapers: Folder,
     theme: ResolvedTheme,
+    /// Assente finché nessuno la chiede, e dopo ogni cambiamento degli schermi.
+    cost: Option<TransparencyCost>,
 }
 
 impl Screens {
@@ -93,6 +98,7 @@ impl Screens {
             },
             wallpapers: Folder::new(wallpapers, TRANSFER).map_err(|_| Problem::Files)?,
             theme,
+            cost: None,
         })
     }
 
@@ -181,6 +187,7 @@ impl Screens {
         let Some(driver) = &self.driver else {
             return Ok(());
         };
+        self.cost = None;
         let descriptions = match describe(&driver.card) {
             Ok(descriptions) => descriptions,
             Err(_) => {
@@ -390,6 +397,36 @@ impl Screens {
             is_changed |= result.map_err(Problem::Drawing)?;
         }
         Ok(is_changed)
+    }
+
+    /// Quanto costa la trasparenza su questi schermi. La prima volta la misura, e lo schermo resta fermo per il tempo
+    /// di qualche immagine.
+    pub(crate) fn transparency_cost(&mut self) -> TransparencyCost {
+        if let Some(cost) = self.cost {
+            return cost;
+        }
+        let mut best = [Duration::MAX; 2];
+        // I due casi si alternano, e di ognuno conta la volta in cui il computer era meno occupato.
+        for _ in 0..REHEARSALS {
+            for (best, is_transparent) in best.iter_mut().zip([false, true]) {
+                let started = nova_rt::now();
+                for surface in &mut self.surfaces {
+                    surface.canvas.rehearse(is_transparent, INTERVAL as usize);
+                }
+                *best = nova_rt::now().saturating_sub(started).min(*best);
+            }
+        }
+        let [without, with] = best.map(|time| time * INTERVAL);
+        // Il resto del tempo tra due immagini serve ai programmi.
+        let limit = self.period() / 2;
+        log!("Trasparenza: {with:?} invece di {without:?} per immagine, limite {limit:?}");
+        let cost = TransparencyCost {
+            without,
+            with,
+            limit,
+        };
+        self.cost = Some(cost);
+        cost
     }
 
     /// Porta ogni schermo allo stato delle finestre.
