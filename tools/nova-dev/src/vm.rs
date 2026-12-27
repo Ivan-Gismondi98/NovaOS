@@ -14,8 +14,8 @@ use crate::desktop::Script;
 use crate::scenario::{Devices, Interface, Medium, Scenario, Second};
 use crate::{
     Error, backups, components, desktop, disk, external, input, installation, installed,
-    interaction, linux, network, preferences, qmp, screen, sharing, sound, std_library, timing,
-    usb, volume, windows,
+    interaction, linux, network, portable, preferences, qmp, screen, sharing, sound, std_library,
+    timing, usb, volume, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -148,6 +148,10 @@ pub(crate) fn boot(
             let programs = std_library::programs()?;
             installation::create(&work_dir.0, image, &programs, scenario.devices)?;
         }
+        Devices::Portable { .. } => {
+            portable::prepare(&work_dir.0, image, portable::MIN_GIB)?;
+            portable::enlarge(&work_dir.0)?;
+        }
         Devices::Applications => {
             volume::create_applications(&work_dir.0, &std_library::programs()?)?;
         }
@@ -178,6 +182,7 @@ pub(crate) fn boot(
         Devices::Inputs => Some(input::check),
         Devices::Usb => Some(usb::check),
         Devices::UsbDisks => Some(usb::check_disks),
+        Devices::Portable { .. } => Some(portable::use_it),
         Devices::Installed(Interface::Usb) => Some(usb::replug_system),
         Devices::ExternalDisks => Some(external::exchange),
         Devices::Backups => Some(backups::exchange),
@@ -277,6 +282,7 @@ pub(crate) fn boot(
         Devices::Installed(_) | Devices::Repaired | Devices::Damaged => {
             installation::check(&work_dir.0, true)?;
         }
+        Devices::Portable { .. } => portable::check(&work_dir.0)?,
         Devices::Blank(_) => installation::check(&work_dir.0, false)?,
         Devices::Sound => sound::check(&work_dir.0)?,
         _ => {}
@@ -517,6 +523,7 @@ fn qemu_args(
             | Devices::Desktop(_)
             | Devices::UsbInteraction
             | Devices::Preferences
+            | Devices::Portable { .. }
             | Devices::Sharing { .. },
         ) => "1024",
         Some(Devices::Graphics | Devices::LinuxApplications | Devices::LinuxTools(_)) => "512",
@@ -635,6 +642,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Slots(_)
             | Devices::Backups
             | Devices::Installed(_)
+            | Devices::Portable { .. }
             | Devices::Repaired
             | Devices::Blank(_)
             | Devices::Damaged
@@ -699,6 +707,25 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     &usb::DISK_DEVICES
                 },
             );
+            let control = option_value(&qmp::path(directory))?;
+            add("-qmp", format!("unix:{control},server=on,wait=off"));
+        }
+        Devices::Portable { .. } => {
+            let path = option_value(&disk::path(directory, 0))?;
+            let source = "driver=raw,node-name=disco0,file.driver=file,cache.no-flush=on";
+            add("-blockdev", format!("{source},file.filename={path}"));
+            let inner = "driver=null-co,size=16777216,read-zeroes=on,node-name=interno";
+            add("-blockdev", inner.into());
+            add("-device", port(1));
+            add(
+                "-device",
+                format!("virtio-blk-pci,{isolated},bus=port1,drive=interno"),
+            );
+            add_usb(&mut add, port(0), 0, &portable::DEVICES);
+            let card = screen::CARD;
+            add("-device", format!("VGA,id={card}"));
+            let path = option_value(&screen::path(directory, 0))?;
+            add("-vnc", format!("unix:{path},display={card}"));
             let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
         }
@@ -928,6 +955,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Repository
             | Devices::Slots(Second::Published)
             | Devices::Desktop(Script::Controls | Script::Network | Script::Heard | Script::Real)
+            | Devices::Portable { .. }
     ) {
         // `restrict` esclude ogni contatto con la rete del computer: risponde solo QEMU. `cat` rimanda
         // indietro ciò che riceve. Il suo indirizzo e quello della scheda sono anche in
@@ -942,10 +970,15 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             let command = format!("'{}' respond '{}'", program.display(), folder.display());
             let command = option_value(Path::new(&command))?;
             format!("user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:80-cmd:{command}")
-        } else if devices == Devices::Desktop(Script::Real) {
+        } else if matches!(
+            devices,
+            Devices::Desktop(Script::Real) | Devices::Portable { is_open: true }
+        ) {
             // Chi lo usa deve poter provare la rete.
             "user,id=rete0".into()
-        } else if matches!(devices, Devices::Desktop(script) if script != Script::Network) {
+        } else if matches!(devices, Devices::Desktop(_) | Devices::Portable { .. })
+            && devices != Devices::Desktop(Script::Network)
+        {
             // Basta un indirizzo, che assegna QEMU.
             "user,id=rete0,restrict=on".into()
         } else {
@@ -1023,10 +1056,15 @@ fn option_value(path: &Path) -> Result<String, Error> {
 }
 
 /// Avvia il sistema in una finestra e attende che venga chiuso. `directory` contiene il disco, che resta.
-pub(crate) fn open(options: &DesktopOptions, image: &Path, directory: &Path) -> Result<(), Error> {
+pub(crate) fn open(
+    options: &DesktopOptions,
+    scenario: &Scenario,
+    image: &Path,
+    directory: &Path,
+) -> Result<(), Error> {
     let log = image.with_extension("log");
     let changes = |args: Vec<OsString>| for_a_person(args, &options.display);
-    let image = Some((image, &crate::scenario::REAL));
+    let image = Some((image, scenario));
     let mut qemu = start_in(&options.vm, directory, &log, image, changes)?;
     let status = qemu.0.wait()?;
     if status.success() {

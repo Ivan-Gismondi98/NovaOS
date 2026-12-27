@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::portable;
 use crate::scenario::{self, Scenario};
 
 const USAGE: &str = "\
@@ -16,6 +17,7 @@ Comandi:
   image      Crea l'immagine FAT avviabile di uno scenario
   run        Crea l'immagine, la avvia in QEMU e controlla il risultato
   desktop    Apre NOVA OS in una finestra, per usarlo
+  usb        Crea l'immagine di una chiavetta con NOVA OS, da copiare
   scenarios  Esegue tutti gli scenari, in parallelo
   vm         Verifica che QEMU avvii il firmware UEFI (OVMF), senza immagine
   fuzz       Cerca errori con dati alterati, su Linux
@@ -36,8 +38,13 @@ Uso di fuzz:
   cargo nova fuzz --repeat <file> <bersaglio>
 
 Uso di desktop, con le opzioni di vm tranne --timeout:
-  cargo nova desktop [--new] [--display <schermo di QEMU, predefinito gtk>]
+  cargo nova desktop [--new] [--usb] [--display <schermo di QEMU, predefinito gtk>]
   Utenti e file restano per la volta successiva. Con --new si ricomincia da un disco vuoto.
+  Con --usb il sistema parte da una chiavetta simulata, come su un computer comune.
+
+Uso di usb:
+  cargo nova usb --output <file.img> [--size <GiB, da 4, predefiniti 7>]
+  Non scrive su nessuna chiavetta: crea solo il file.
 
 Opzione di image e run:
   --scenario <nome>    Scenario da usare, predefinito avvio
@@ -77,6 +84,7 @@ pub(crate) enum Command {
     Image(&'static Scenario),
     Run(RunOptions),
     Desktop(DesktopOptions),
+    Usb(UsbOptions),
     Scenarios(VmOptions),
     Vm(VmOptions),
     Fuzz(FuzzOptions),
@@ -152,9 +160,18 @@ pub(crate) struct RunOptions {
 pub(crate) struct DesktopOptions {
     /// Elimina il disco della volta precedente.
     pub(crate) is_new: bool,
+    /// Il sistema è su una chiavetta.
+    pub(crate) is_usb: bool,
     /// Valore dell'opzione `-display` di QEMU.
     pub(crate) display: String,
     pub(crate) vm: VmOptions,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct UsbOptions {
+    pub(crate) output: PathBuf,
+    /// Dimensione della chiavetta.
+    pub(crate) gib: u64,
 }
 
 pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
@@ -169,6 +186,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         Some("image") => return parse_options(Kind::Image, args),
         Some("run") => return parse_options(Kind::Run, args),
         Some("desktop") => return parse_options(Kind::Desktop, args),
+        Some("usb") => return parse_usb(args),
         Some("scenarios") => return parse_options(Kind::Scenarios, args),
         Some("vm") => return parse_options(Kind::Vm, args),
         Some("fuzz") => return parse_fuzz(args),
@@ -201,6 +219,7 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
     let mut scenario = &scenario::DEFAULT;
     let mut image = None;
     let mut is_new = false;
+    let mut is_usb = false;
     let mut display = String::from("gtk");
     let mut vm = VmOptions {
         ovmf_code: None,
@@ -222,6 +241,7 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
             Some("--ovmf-code") if starts_vm => vm.ovmf_code = Some(value()?.into()),
             Some("--ovmf-vars") if starts_vm => vm.ovmf_vars = Some(value()?.into()),
             Some("--new") if kind == Kind::Desktop => is_new = true,
+            Some("--usb") if kind == Kind::Desktop => is_usb = true,
             Some("--display") if kind == Kind::Desktop => {
                 display = value()?
                     .into_string()
@@ -244,12 +264,43 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
         }),
         Kind::Desktop => Command::Desktop(DesktopOptions {
             is_new,
+            is_usb,
             display,
             vm,
         }),
         Kind::Scenarios => Command::Scenarios(vm),
         Kind::Vm => Command::Vm(vm),
     })
+}
+
+fn parse_usb(mut args: impl Iterator<Item = OsString>) -> Result<Command, String> {
+    let mut output = None;
+    let mut gib = portable::DEFAULT_GIB;
+    while let Some(option) = args.next() {
+        let mut value = || {
+            args.next()
+                .ok_or_else(|| format!("manca il valore di {}", option.display()))
+        };
+        match option.to_str() {
+            Some("--output") => output = Some(PathBuf::from(value()?)),
+            Some("--size") => gib = parse_number(&value()?)?,
+            _ => return Err(format!("opzione sconosciuta: {}", option.display())),
+        }
+    }
+    let range = portable::MIN_GIB..=portable::MAX_GIB;
+    if !range.contains(&gib) {
+        return Err(format!(
+            "la dimensione va da {} a {} GiB",
+            range.start(),
+            range.end()
+        ));
+    }
+    let output = output.ok_or("manca --output")?;
+    // Un dispositivo vero non va mai scritto da qui.
+    if output.starts_with("/dev") {
+        return Err("--output deve indicare un file, non un dispositivo".into());
+    }
+    Ok(Command::Usb(UsbOptions { output, gib }))
 }
 
 fn parse_fuzz(mut args: impl Iterator<Item = OsString>) -> Result<Command, String> {
@@ -525,5 +576,25 @@ mod tests {
         assert_eq!(options.display, "vnc=:1");
         assert!(read(&["desktop", "--timeout", "5"]).is_err());
         assert!(read(&["run", "--new"]).is_err());
+    }
+
+    #[test]
+    fn a_portable_disk_is_always_a_file() {
+        let read = |args: &[&str]| parse(args.iter().map(OsString::from));
+        let expected = UsbOptions {
+            output: "chiavetta.img".into(),
+            gib: 7,
+        };
+        let found = read(&["usb", "--output", "chiavetta.img"]);
+        assert_eq!(found, Ok(Command::Usb(expected)));
+        for wrong in [
+            &["usb"][..],
+            &["usb", "--output", "/dev/sdb"],
+            &["usb", "--output", "chiavetta.img", "--size", "3"],
+        ] {
+            assert!(read(wrong).is_err(), "{wrong:?}");
+        }
+        let desktop = read(&["desktop", "--usb"]);
+        assert!(matches!(desktop, Ok(Command::Desktop(options)) if options.is_usb));
     }
 }

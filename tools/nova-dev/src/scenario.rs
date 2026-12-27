@@ -111,6 +111,12 @@ pub(crate) enum Devices {
     Slots(Second),
     /// Un disco su cui NOVA OS è stato installato accanto a un altro sistema.
     Installed(Interface),
+    /// La chiavetta creata da `cargo nova usb`, in un computer comune: schermo del firmware, tastiera e tavoletta USB, un
+    /// disco interno vuoto.
+    Portable {
+        /// La usa una persona, che deve poter raggiungere la rete.
+        is_open: bool,
+    },
     /// Come [`Self::Installed`], ma danneggiato e poi riparato.
     Repaired,
     /// Un disco vuoto e il supporto da cui installare NOVA OS.
@@ -195,6 +201,7 @@ impl Devices {
                 | Self::Repository
                 | Self::Slots(_)
                 | Self::Installed(_)
+                | Self::Portable { .. }
                 | Self::Repaired
                 | Self::Blank(_)
                 | Self::Damaged
@@ -211,7 +218,11 @@ impl Devices {
 
     /// Vero se il disco contiene due versioni del sistema.
     pub(crate) fn has_slots(self) -> bool {
-        self.has_medium() || matches!(self, Self::Slots(_) | Self::Installed(_) | Self::Repaired)
+        self.has_medium()
+            || matches!(
+                self,
+                Self::Slots(_) | Self::Installed(_) | Self::Portable { .. } | Self::Repaired
+            )
     }
 
     /// Vero se il computer parte dal supporto di installazione, quando dal disco non si può.
@@ -279,6 +290,14 @@ pub(crate) const REAL: Scenario = Scenario {
     processors: 4,
     exit_code: 0,
     messages: &[],
+};
+
+/// Come [`REAL`], da una chiavetta.
+pub(crate) const PORTABLE: Scenario = Scenario {
+    name: "portatile-vero",
+    description: "il sistema con la sua scrivania su una chiavetta, per usarlo",
+    devices: Devices::Portable { is_open: true },
+    ..REAL
 };
 
 pub(crate) const DEFAULT: Scenario = Scenario {
@@ -1454,6 +1473,25 @@ pub(crate) const ALL: &[Scenario] = &[
             "Sistema avviato",
             "Sistema chiuso",
             KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "portatile",
+        description: "il sistema con la sua scrivania parte dalla chiavetta e conserva l'utente",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Portable { is_open: false },
+        processor: Processor::Modern,
+        processors: 4,
+        exit_code: 0,
+        messages: &[
+            "Il sistema è su un disco USB",
+            "Versione del sistema: 1.0.0",
+            "Suono sessione.accesso: ",
+            // Lo chiede l'utente dal menu.
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
         ],
     },
     Scenario {

@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 25% fatto, 75% da fare.**
 
-Su 191 voci, 5 sono complete, 109 funzionano solo in QEMU e 77 sono da fare.
+Su 191 voci, 5 sono complete, 110 funzionano solo in QEMU e 76 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -52,7 +52,7 @@ Su 191 voci, 5 sono complete, 109 funzionano solo in QEMU e 77 sono da fare.
 | 13 | Desktop e applicazioni native | `███░░░░░░░` 36% | 0 | 27 | 10 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
-| 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 30% | 0 | 6 | 4 | 3 | in corso |
+| 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
 | 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
@@ -358,9 +358,9 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Cerca le nuove versioni su un server, le scarica e controlla che siano autentiche prima di installarle.
 - Gli aggiornamenti sono firmati e il volume del sistema è in sola lettura.
 - Un supporto avviabile installa il sistema oppure ripara un disco che non parte più, senza toccare i dati. Funziona anche da una chiavetta, e non modifica gli altri dischi USB collegati.
-- Il sistema completo può anche partire da una chiavetta, dove restano file e preferenze. I dischi interni del computer non vengono modificati. Se la chiavetta viene tolta, il sistema riparte quando la si ricollega.
+- Il sistema completo può anche partire da una chiavetta, dove restano file e preferenze. Un comando ne crea il contenuto in un file da copiare. I dischi interni del computer non vengono modificati. Se la chiavetta viene tolta, il sistema riparte quando la si ricollega.
 
-**Limiti:** tutto funziona soltanto con dischi virtuali e con un assistente di prova. Manca il programma per l'utente e non si può creare una chiavetta. **Non va installato su un computer.**
+**Limiti:** tutto funziona soltanto con dischi virtuali e con un assistente di prova. Manca il programma per l'utente e nessuna chiavetta vera è stata ancora provata. **Non va installato su un computer.**
 
 **Approfondimenti:** [installazione](docs/boot/installazione.md) · [versioni del sistema](docs/boot/versioni-del-sistema.md) · [supporto](docs/boot/supporto.md) · [avvio da una chiavetta](docs/boot/avvio-da-chiavetta.md) · [riparazione](docs/boot/riparazione.md)
 <!-- fine area: installazione -->

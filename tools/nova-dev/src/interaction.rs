@@ -241,6 +241,29 @@ impl<'a> User<'a> {
         self.press(false)
     }
 
+    /// Rallenta le azioni per tastiera e puntatore USB.
+    pub(crate) fn use_usb(&mut self) {
+        self.pause = USB_PAUSE;
+    }
+
+    /// Fa clic con una tavoletta, che indica una posizione dello schermo.
+    pub(crate) fn tap(&mut self, x: i64, y: i64) -> Result<(), Error> {
+        let scale = |value: i64, size: u32| value * i64::from(MAXIMUM) / i64::from(size);
+        let place = [
+            axis("abs", "x", scale(x, SCREEN.0)),
+            axis("abs", "y", scale(y, SCREEN.1)),
+        ];
+        for events in [
+            &place[..],
+            &[button("left", true)],
+            &[button("left", false)],
+        ] {
+            send(&mut self.qmp, events)?;
+            thread::sleep(self.pause);
+        }
+        Ok(())
+    }
+
     pub(crate) fn drag(&mut self, from: (i64, i64), to: (i64, i64)) -> Result<(), Error> {
         self.point(from.0, from.1)?;
         self.press(true)?;
