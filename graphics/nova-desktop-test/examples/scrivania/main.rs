@@ -1034,10 +1034,17 @@ fn mario_layout(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Data")?;
     session.click(Part::Menu, "Nome del sistema")?;
     session.look("barra-ridotta")?;
+    session.click(Part::Menu, "Sposta Utente prima")?;
+    session.look("barra-riordinata")?;
     session.click(Part::Menu, "Launcher")?;
     session.look("launcher")?;
     session.click(Part::Menu, "Applicazioni preferite")?;
     session.look("launcher-ridotto")?;
+    session.click(Part::Menu, "Controlli")?;
+    session.look("controlli")?;
+    session.click(Part::Menu, "Sposta Non disturbare prima")?;
+    session.click(Part::Menu, "Sposta Non disturbare prima")?;
+    session.look("controlli-riordinati")?;
     session.click(Part::Menu, "Fine")?;
     session.look("tutto-salvato")?;
     session.click(Part::Dock, "Applicazioni")?;

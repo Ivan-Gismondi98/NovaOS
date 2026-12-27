@@ -910,6 +910,44 @@ fn parts_of_the_desktop_can_be_hidden() {
     assert!(has(&mut desk, Part::Menu, "Non disturbare"));
 }
 
+#[test]
+fn parts_of_the_desktop_can_be_ordered() {
+    let mut desk = Desk::new("", &["Appunti"]);
+    let place = |desk: &mut Desk, name: &str| {
+        let names = labels(desk, Part::Bar);
+        names.iter().position(|it| it == name).unwrap()
+    };
+    let user = labels(&mut desk, Part::Bar).last().unwrap().clone();
+    desk.state
+        .pressed(Part::Bar, button(Button::Secondary, true));
+    let mut panel = desk.view(Part::Menu);
+    desk.click(Part::Menu, Some(&mut panel), "Sposta Controlli rapidi dopo");
+    desk.click(Part::Menu, Some(&mut panel), "Sposta Controlli rapidi dopo");
+    assert!(place(&mut desk, "Controlli rapidi") > place(&mut desk, &user));
+    // Oltre la fine non si va, e «Ripristina» riguarda solo la parte scelta.
+    desk.click(Part::Menu, Some(&mut panel), "Controlli");
+    desk.click(Part::Menu, Some(&mut panel), "Sposta Non disturbare prima");
+    desk.click(Part::Menu, Some(&mut panel), "Ripristina");
+    desk.click(
+        Part::Menu,
+        Some(&mut panel),
+        "Sposta Versione del sistema prima",
+    );
+    let commands = desk.click(Part::Menu, Some(&mut panel), "Fine");
+    assert!(commands.contains(&Command::SaveApplications));
+    let text = desk.state.applications().to_string();
+    assert!(text.ends_with("ordine = onuc pr tves\n"));
+
+    // Senza conferma torna l'ordine di prima.
+    desk.state
+        .pressed(Part::Bar, button(Button::Secondary, true));
+    let mut panel = desk.view(Part::Menu);
+    desk.click(Part::Menu, Some(&mut panel), "Ripristina");
+    assert!(place(&mut desk, "Controlli rapidi") < place(&mut desk, &user));
+    desk.click(Part::Menu, Some(&mut panel), "Esci senza salvare");
+    assert!(place(&mut desk, "Controlli rapidi") > place(&mut desk, &user));
+}
+
 /// Un punto della superficie del dock, da uno schermo su cui il dock ha quell'elemento.
 fn middle(desk: &mut Desk, name: &str) -> Point {
     let mut dock = desk.view(Part::Dock);
@@ -1337,4 +1375,22 @@ fn the_bar_shows_the_date_of_the_chosen_place() {
     zoned(&mut desk, "", 0);
     desk.state.set_time(12 * 60);
     assert_eq!(texts(&mut desk), ["12:00"]);
+}
+
+/// Sullo schermo più piccolo tra quelli provati, 1280×800, restano sotto la barra 720 punti.
+#[test]
+fn the_editing_panel_fits_on_the_screen() {
+    let names = ["Appunti", "Ricette", "Conti", "Carte"];
+    let mut desk = Desk::new("testo = 150%", &names);
+    desk.state.called(Shortcut::Edit);
+    desk.state.controls_read(Some(Controls {
+        volume: Volume::new(40, false),
+        ..Controls::default()
+    }));
+    for section in ["Dock", "Barra", "Launcher", "Controlli"] {
+        let mut panel = desk.view(Part::Menu);
+        desk.click(Part::Menu, Some(&mut panel), section);
+        let (_, size) = desk.state.place(Part::Menu, &mut desk.bar).unwrap();
+        assert!(size.height() <= 720, "{section}: {}", size.height());
+    }
 }

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use nova_display_protocol::{Appearance, Button, EventKind, Phase, Point, Pointing};
 use nova_interaction::Operation;
-use nova_preferences::{Component, Hidden};
+use nova_preferences::{Component, Group, Hidden, Movable, Order};
 use nova_ui::core::{
     ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId,
 };
@@ -29,6 +29,9 @@ pub(crate) const SIZE: WidgetId = WidgetId::new("dimensione-del-dock");
 pub(crate) const ORDER: WidgetId = WidgetId::new("ordine");
 const BEFORE: WidgetId = WidgetId::new("prima");
 const AFTER: WidgetId = WidgetId::new("dopo");
+/// Le stesse frecce, per le parti di barra, launcher e Controlli rapidi.
+const EARLIER: WidgetId = WidgetId::new("parte-prima");
+const LATER: WidgetId = WidgetId::new("parte-dopo");
 const REMOVE: WidgetId = WidgetId::new("togli");
 const UNDO: WidgetId = WidgetId::new("annulla-modifica");
 const RESET: WidgetId = WidgetId::new("ripristina");
@@ -117,6 +120,16 @@ impl Section {
             ],
         }
     }
+
+    /// Ciò che si può spostare. L'ordine del dock è quello delle applicazioni preferite.
+    fn group(self) -> Option<Group> {
+        match self {
+            Self::Dock => None,
+            Self::Bar => Some(Group::Bar),
+            Self::Launcher => Some(Group::Launcher),
+            Self::Controls => Some(Group::Controls),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,6 +139,7 @@ struct Arrangement {
     follows_theme: bool,
     favorites: Vec<String>,
     hidden: Hidden,
+    order: Order,
 }
 
 #[derive(Debug)]
@@ -208,6 +222,14 @@ impl State {
         !hidden.contains(component)
     }
 
+    /// Ordine delle parti, secondo la disposizione che l'utente sta provando.
+    pub(crate) fn order(&self) -> &Order {
+        match &self.editing {
+            Some(editing) => &editing.current.order,
+            None => &self.applications.order,
+        }
+    }
+
     pub(crate) fn start_editing(&mut self) {
         let Some(shown) = self.shown else {
             return;
@@ -217,6 +239,7 @@ impl State {
             follows_theme: false,
             favorites: self.applications.favorites().to_vec(),
             hidden: self.applications.hidden,
+            order: self.applications.order,
         };
         self.editing = Some(Editing {
             section: Section::Dock,
@@ -273,10 +296,15 @@ impl State {
         {
             let is_hidden = next.hidden.contains(*component);
             next.hidden.set(*component, !is_hidden);
-        } else if id == RESET && editing.section != Section::Dock {
+        } else if let Some((movable, is_forward)) = moved(id, editing) {
+            next.order.shift(movable, is_forward);
+        } else if id == RESET
+            && let Some(group) = editing.section.group()
+        {
             for (component, _) in editing.section.components() {
                 next.hidden.set(*component, false);
             }
+            next.order.reset(group);
         } else if id == RESET {
             next.follows_theme = true;
             next.look = DockLook {
@@ -428,6 +456,7 @@ impl State {
             follows_theme,
             favorites,
             hidden,
+            order,
         } = editing.current;
         let mut changes = String::new();
         if follows_theme {
@@ -441,9 +470,11 @@ impl State {
         if look.size != editing.initial.look.size {
             changes.push_str(&format!("dimensione-dock = {}%\n", look.size.percent()));
         }
-        if favorites != editing.initial.favorites || hidden != editing.initial.hidden {
+        let initial = &editing.initial;
+        if favorites != initial.favorites || hidden != initial.hidden || order != initial.order {
             self.applications.arrange(&favorites);
             self.applications.hidden = hidden;
+            self.applications.order = order;
             self.commands.push(Command::SaveApplications);
         }
         if !changes.is_empty() {
@@ -690,6 +721,32 @@ fn visible(favorites: &[String], installed: &[Installed]) -> Vec<usize> {
         .collect()
 }
 
+/// Parte di cui si è premuta una freccia, e se va verso la fine.
+fn moved(id: WidgetId, editing: &Editing) -> Option<(Movable, bool)> {
+    let mut parts = editing.current.order.of(editing.section.group()?);
+    parts.find_map(|movable| {
+        let number = movable as u32;
+        let is_forward = id == LATER.item(number);
+        (is_forward || id == EARLIER.item(number)).then_some((movable, is_forward))
+    })
+}
+
+/// Il nome di una parte e, se si può anche nascondere, che cosa la nasconde.
+fn described(movable: Movable) -> (&'static str, Option<Component>) {
+    match movable {
+        Movable::Clock => ("Data e ora", None),
+        Movable::Controls => ("Controlli rapidi", None),
+        Movable::Notifications => ("Notifiche", None),
+        Movable::User => ("Utente", None),
+        Movable::Favorites => ("Applicazioni preferite", Some(Component::Favorites)),
+        Movable::Recent => ("Applicazioni recenti", Some(Component::Recent)),
+        Movable::Network => ("Rete", Some(Component::Network)),
+        Movable::Volume => ("Volume", Some(Component::Volume)),
+        Movable::Quiet => ("Non disturbare", None),
+        Movable::Version => ("Versione del sistema", Some(Component::Version)),
+    }
+}
+
 /// Maniglie attorno al dock.
 pub(crate) fn handles(state: &State) -> Option<Layer> {
     state
@@ -745,19 +802,34 @@ fn sections(current: Section, theme: &ResolvedTheme) -> Node {
     Node::row([dock, bar, launcher, controls])
 }
 
-/// Ciò che si può nascondere, e l'anteprima di ciò che dalla scrivania non si vede.
+/// Ciò che si può nascondere o spostare, e l'anteprima di ciò che dalla scrivania non si vede.
 fn components(state: &State, section: Section) -> Vec<Node> {
-    let mut rows: Vec<Node> = section
-        .components()
-        .iter()
-        .map(|(component, name)| {
-            Node::switch(
-                VISIBLE.item(*component as u32),
-                *name,
-                state.shows(*component),
-            )
-        })
+    let switch = |component: Component, name: &'static str| {
+        let id = VISIBLE.item(component as u32);
+        Node::switch(id, name, state.shows(component))
+    };
+    let mut rows = Vec::new();
+    // Le altre parti hanno l'interruttore accanto alle frecce.
+    if section == Section::Bar {
+        let switches = section.components().iter();
+        rows.extend(switches.map(|(component, name)| switch(*component, name)));
+        rows.push(Node::text("Ordine", TextRole::Label));
+    }
+    let movable: Vec<Movable> = (section.group().into_iter())
+        .flat_map(|group| state.order().of(group))
         .collect();
+    let count = movable.len();
+    let parts = movable.into_iter().enumerate().map(|(place, movable)| {
+        let (name, component) = described(movable);
+        let ids = [EARLIER, LATER].map(|id| id.item(movable as u32));
+        let mut row = match component {
+            Some(component) => vec![switch(component, name).width(Length::Fill)],
+            None => vec![Node::text(name, TextRole::Body), Node::spacer()],
+        };
+        row.extend(arrows(ids, name, [place == 0, place + 1 == count]));
+        Node::row(row).gap(base::SPACE_1)
+    });
+    rows.push(Node::column(parts.collect::<Vec<_>>()));
     let preview = match section {
         Section::Dock | Section::Bar => return rows,
         Section::Launcher => launcher::chosen(state),
@@ -798,6 +870,14 @@ fn dock(state: &State, theme: &ResolvedTheme, look: DockLook) -> Vec<Node> {
     ]
 }
 
+/// Pulsanti che spostano un elemento prima e dopo. Il primo elemento e l'ultimo si spostano in un solo verso.
+fn arrows([before, after]: [WidgetId; 2], name: &str, [is_first, is_last]: [bool; 2]) -> [Node; 2] {
+    [
+        Node::icon_button(before, "arrow-left", format!("Sposta {name} prima")).disabled(is_first),
+        Node::icon_button(after, "arrow-right", format!("Sposta {name} dopo")).disabled(is_last),
+    ]
+}
+
 /// Applicazioni preferite, con i pulsanti per spostarle.
 fn order(state: &State, theme: &ResolvedTheme) -> Node {
     let indices: Vec<usize> = state
@@ -816,21 +896,13 @@ fn order(state: &State, theme: &ResolvedTheme) -> Node {
         .map(|(place, index)| {
             let title = &state.installed[*index].title;
             let id = *index as u32;
+            let ids = [BEFORE.item(id), AFTER.item(id)];
+            let [before, after] = arrows(ids, title, [place == 0, place == last]);
             Node::row([
                 Node::text(title.as_str(), TextRole::Body),
                 Node::spacer(),
-                Node::icon_button(
-                    BEFORE.item(id),
-                    "arrow-left",
-                    format!("Sposta {title} prima"),
-                )
-                .disabled(place == 0),
-                Node::icon_button(
-                    AFTER.item(id),
-                    "arrow-right",
-                    format!("Sposta {title} dopo"),
-                )
-                .disabled(place == last),
+                before,
+                after,
                 Node::icon_button(REMOVE.item(id), "close", format!("Togli {title} dal dock")),
             ])
             .gap(base::SPACE_1)

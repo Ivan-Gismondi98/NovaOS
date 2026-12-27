@@ -1079,7 +1079,12 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Repository
             | Devices::Slots(Second::Published)
             | Devices::Desktop(
-                Script::Controls | Script::Network | Script::Heard | Script::Quiet | Script::Real
+                Script::Controls
+                    | Script::Network
+                    | Script::Heard
+                    | Script::Quiet
+                    | Script::Real
+                    | Script::Layout
             )
             | Devices::Portable { .. }
     ) {
@@ -1195,7 +1200,12 @@ fn has_sound(devices: Devices) -> bool {
             | Devices::SoundFault
             | Devices::LinuxSound(_)
             | Devices::Desktop(
-                Script::Controls | Script::Sounds | Script::Heard | Script::Quiet | Script::Voice
+                Script::Controls
+                    | Script::Sounds
+                    | Script::Heard
+                    | Script::Quiet
+                    | Script::Voice
+                    | Script::Layout
             )
     )
 }

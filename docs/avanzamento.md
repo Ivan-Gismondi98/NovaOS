@@ -261,7 +261,8 @@ Peso 8, in corso.
 - QEMU, `disposizione`: Edit Mode per posizione, dimensione e ordine del dock
 - QEMU, `disposizione`: applicazioni del dock riordinate con il trascinamento
 - QEMU, `disposizione`: Edit Mode per nascondere parti di barra, launcher e Controlli rapidi
-- da fare: Edit Mode per ordine e posizione di barra e Controlli rapidi
+- QEMU, `disposizione`: Edit Mode per l'ordine delle parti di barra, launcher e Controlli rapidi
+- da fare: Edit Mode per la posizione della barra
 - da fare: verifica dell'accessibilità con chi usa davvero un lettore dello schermo
 - da fare: NOVA Adaptive Performance Engine e gestione progressiva della memoria
 
