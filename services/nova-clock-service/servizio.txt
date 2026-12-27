@@ -1,0 +1,6 @@
+# Data e ora del computer, che solo un amministratore può regolare.
+pagine = 300
+risposta = 20000
+dispositivo = orologio
+dipendenze = registro identita
+cartella = scrittura orologio

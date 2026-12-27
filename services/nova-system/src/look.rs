@@ -13,6 +13,9 @@ pub(crate) struct Look {
     owner: Owner,
     /// Segnalato a ogni cambiamento. Assente se il servizio è stato abbandonato.
     changes: Option<Handle>,
+    /// Segnalato quando un amministratore regola la data. Se il suo servizio si interrompe non arriva più: l'orologio
+    /// e l'aspetto automatico se ne accorgono comunque al minuto successivo.
+    date: Option<Handle>,
     /// Ultime preferenze lette. Restano valide anche se il servizio si interrompe.
     text: String,
     /// Lo stesso per mouse, tasti e gesti.
@@ -42,11 +45,12 @@ impl Look {
         let mut look = Self {
             owner,
             changes: None,
+            date: services.watch_date(base)?,
             text: String::new(),
             gestures: String::new(),
             links: [None; 2],
         };
-        look.update(services, base, false)?;
+        look.update(services, base, false, false)?;
         Ok(Some(look))
     }
 
@@ -54,17 +58,24 @@ impl Look {
         self.changes.as_ref()
     }
 
-    /// Legge e mostra ciò che è cambiato. `has_changed` indica che l'avviso è stato segnalato.
+    pub(crate) fn date(&self) -> Option<&Handle> {
+        self.date.as_ref()
+    }
+
+    /// Legge e mostra ciò che è cambiato. `has_changed` e `has_new_date` indicano gli avvisi segnalati.
     pub(crate) fn update(
         &mut self,
         services: &mut Services,
         base: &Base,
         has_changed: bool,
+        has_new_date: bool,
     ) -> Result<(), Problem> {
         let [shown, read] = services.look_links();
         let is_new = read.is_none() || read != self.links[1];
         let is_unknown = shown.is_none() || shown != self.links[0];
-        let [mut is_stale, mut are_gestures_stale] = [is_unknown; 2];
+        let mut are_gestures_stale = is_unknown;
+        // Dalla data dipendono fuso orario, aspetto automatico e orologio.
+        let mut is_stale = is_unknown || has_new_date;
         if is_new || has_changed {
             match self.read(services, base, is_new) {
                 Ok((text, gestures)) => {

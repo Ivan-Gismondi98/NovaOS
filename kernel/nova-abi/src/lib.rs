@@ -187,6 +187,11 @@ pub enum Call {
     /// processo è finito. Argomenti: handle, con il diritto [`Rights::READ`], e indirizzo a cui scrivere
     /// [`Usage::LENGTH`] byte, vedere [`Usage`].
     GetUsage = 45,
+    /// Corregge la data letta all'avvio, che da allora vale per tutti. La correzione prende il posto di quella
+    /// precedente, e non modifica l'orologio del computer. L'errore è [`CallError::Unavailable`] se la data è ignota.
+    /// Argomenti: handle dell'intero computer, con il diritto [`Rights::WRITE`], e secondi da aggiungere, in complemento
+    /// a due.
+    CorrectDate = 46,
 }
 
 /// Numeri letti da [`Call::InterruptProgram`].
@@ -336,6 +341,7 @@ impl Call {
             Self::CreateProgram,
             Self::Date,
             Self::GetUsage,
+            Self::CorrectDate,
         ]
         .into_iter()
         .find(|call| *call as u64 == number)
@@ -447,10 +453,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..46 {
+        for number in 0..47 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(46), None);
+        assert_eq!(Call::from_number(47), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

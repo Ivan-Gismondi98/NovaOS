@@ -127,6 +127,19 @@ pub fn date() -> Option<Duration> {
     result.ok().map(Duration::from_nanos)
 }
 
+/// Aggiunge questi secondi alla data letta all'avvio, al posto della correzione precedente. Vale per tutti i programmi,
+/// e serve l'handle dell'intero computer con il diritto [`Rights::WRITE`].
+pub fn correct_date(machine: &ipc::Handle, seconds: i64) -> Result<(), CallError> {
+    // SAFETY: la chiamata non usa memoria.
+    unsafe {
+        call(
+            Call::CorrectDate as u64,
+            [machine.raw(), seconds.cast_unsigned(), 0],
+        )
+    }
+    .map(drop)
+}
+
 /// Riempie `target` con numeri casuali del processore, adatti anche alla sicurezza. L'errore è
 /// [`CallError::Unavailable`] se il processore non ne offre.
 pub fn random(target: &mut [u8]) -> Result<(), CallError> {

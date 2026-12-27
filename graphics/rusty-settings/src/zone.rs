@@ -1,4 +1,4 @@
-//! Pagina "Data e ora": il luogo di cui si segue l'ora.
+//! Pagina "Data e ora", seconda parte: il luogo di cui si segue l'ora.
 
 use nova_preferences::{Preferences, TimeZone};
 use nova_ui::core::{Action, Length, Node, TextRole, WidgetId};
@@ -51,7 +51,8 @@ impl Settings {
             Node::column(rows.collect::<Vec<_>>())
         };
         let zone = preferences.time_zone;
-        vec![
+        let mut nodes = self.show_clock(theme);
+        nodes.extend([
             group([
                 heading("Fuso orario"),
                 fact("In uso", &format!("{}, {}", zone.city(), zone.country())),
@@ -69,7 +70,8 @@ impl Settings {
             ),
             list.width(Length::Fill),
             reset(),
-        ]
+        ]);
+        nodes
     }
 
     /// Falso se l'azione non riguarda il fuso orario.

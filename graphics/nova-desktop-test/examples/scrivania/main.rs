@@ -846,6 +846,22 @@ fn mario_zone(session: &mut Session) -> Outcome {
     session.look("impostazioni")?;
     session.click_in(Role::NavigationItem, "Data e ora")?;
     session.look("data-e-ora")?;
+    session.click_in(Role::TextField, "La tua password")?;
+    session.look("password")?;
+    session.write(services::MARIO)?;
+    session.key(ENTER)?;
+    session.look("modificabile")?;
+    session.click_in(Role::Button, "Usa l'orologio del computer")?;
+    session.look("orologio-del-computer")?;
+    session.click_in(Role::TextField, "Giorno, come 28/12/2026")?;
+    session.look("giorno")?;
+    session.write("28 12 2026")?;
+    session.look("giorno-scritto")?;
+    session.click_in(Role::TextField, "Ora, come 14:05")?;
+    session.look("ora")?;
+    session.write("16 20")?;
+    session.key(ENTER)?;
+    session.look("regolata")?;
     session.click_in(Role::TextField, PLACE)?;
     session.look("campo")?;
     session.write("giappone")?;
@@ -857,7 +873,7 @@ fn mario_zone(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Esci")
 }
 
-/// Il fuso orario di mario non vale per anna. Con l'aspetto automatico, dove è già sera il tema diventa scuro.
+/// La data regolata da mario vale anche per anna, il suo fuso orario no. Con l'aspetto automatico, dove è notte il tema diventa scuro.
 fn anna_zone(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.call(Shortcut::Settings, "i")?;
@@ -1598,7 +1614,8 @@ fn main() -> Outcome {
     let mut arguments = std::env::args().skip(1);
     let output = PathBuf::from(arguments.next().ok_or("manca la cartella")?);
     fs::create_dir_all(&output)?;
-    let (turns, favorites): (_, &[&str]) = match arguments.next().as_deref() {
+    let scenario = arguments.next();
+    let (turns, favorites): (_, &[&str]) = match scenario.as_deref() {
         Some("accesso") => {
             let actions = accesso(&output)?;
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
@@ -1643,7 +1660,13 @@ fn main() -> Outcome {
     };
     let mut actions = String::new();
     let mut last = None;
-    let mut computer = session::computer();
+    // Prima della prova l'orologio è avanti di due ore: lo stesso valore è in `tools/nova-dev`, `DATE_CORRECTION`.
+    let correction = if scenario.as_deref() == Some("fuso-orario") {
+        120
+    } else {
+        0
+    };
+    let mut computer = session::Computer::new(correction);
     for (name, preferences, script, end) in turns {
         let applications = match last.take() {
             Some((user, applications)) if user == name => applications,

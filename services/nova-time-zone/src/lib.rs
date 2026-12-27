@@ -22,6 +22,29 @@ pub fn utc_quarters(zone: TimeZone, seconds: u64) -> i8 {
     i8::try_from(rules.to_offset(time).seconds() / QUARTER).unwrap_or(0)
 }
 
+/// L'ora di un luogo come se fosse UTC, dai secondi dal 1970.
+#[must_use]
+pub fn local_seconds(zone: TimeZone, seconds: u64) -> u64 {
+    let shift = i64::from(utc_quarters(zone, seconds)) * i64::from(QUARTER);
+    seconds.saturating_add_signed(shift)
+}
+
+/// L'istante in cui un luogo segna quest'ora: l'inverso di [`local_seconds`]. Un'ora che si ripete, quando finisce l'ora
+/// legale, è la prima delle due; una saltata, quando inizia, diventa quella successiva.
+#[must_use]
+pub fn utc_seconds(zone: TimeZone, local: u64) -> u64 {
+    const DAY: u64 = 24 * 60 * 60;
+    let shift = |seconds| i64::from(utc_quarters(zone, seconds)) * i64::from(QUARTER);
+    // Le differenze del giorno prima e di quello dopo: sono diverse solo vicino a un cambio.
+    let [before, after] = [local.saturating_sub(DAY), local.saturating_add(DAY)]
+        .map(|near| local.saturating_add_signed(-shift(near)));
+    if local_seconds(zone, before) != local && local_seconds(zone, after) == local {
+        after
+    } else {
+        before
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -48,6 +71,35 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn local_time_is_turned_into_utc() {
+        for zone in TimeZone::all() {
+            for time in [WINTER, SUMMER] {
+                assert_eq!(utc_seconds(zone, local_seconds(zone, time)), time);
+            }
+        }
+        let rome = zone("Europe/Rome");
+        // 29 marzo 2026: le 02:30 non esistono, e diventano le 03:30.
+        let missing = 1_774_746_000 + 90 * 60;
+        assert_eq!(
+            local_seconds(rome, utc_seconds(rome, missing)),
+            missing + 3600
+        );
+        // Prima e dopo il cambio l'ora è quella scritta.
+        for minutes in [59, 120, 121] {
+            let local = 1_774_746_000 + minutes * 60;
+            assert_eq!(
+                local_seconds(rome, utc_seconds(rome, local)),
+                local,
+                "{minutes}"
+            );
+        }
+        // 25 ottobre 2026: le 02:30 sono due, e vale la prima, con l'ora legale.
+        let repeated = 1_792_893_600 + 30 * 60;
+        assert_eq!(utc_seconds(rome, repeated), repeated - 2 * 3600);
+        assert_eq!(utc_seconds(rome, repeated + 3600), repeated);
     }
 
     #[test]

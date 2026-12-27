@@ -182,13 +182,28 @@ struct Strip {
     pixels: Vec<u8>,
 }
 
-/// Il computer appena acceso, con le schede dello scenario `controlli`.
-pub(crate) fn computer() -> Controls {
-    Controls {
-        network: Some(Network::Connected),
-        volume: Volume::new(Volume::MAX, false),
-        // Il disco di prova non ha due versioni del sistema.
-        system: None,
+/// Ciò che resta uguale quando cambia chi usa il computer.
+#[derive(Clone, Copy)]
+pub(crate) struct Computer {
+    /// Rete, volume e versione, come li dicono i servizi.
+    controls: Controls,
+    /// Minuti dal 1970, regolati da un amministratore o da [`START`].
+    now: u64,
+}
+
+impl Computer {
+    /// Appena acceso, con le schede dello scenario `controlli`. `correction` sono i minuti aggiunti in precedenza da un
+    /// amministratore.
+    pub(crate) fn new(correction: u64) -> Self {
+        Self {
+            controls: Controls {
+                network: Some(Network::Connected),
+                volume: Volume::new(Volume::MAX, false),
+                // Il disco di prova non ha due versioni del sistema.
+                system: None,
+            },
+            now: START + correction,
+        }
     }
 }
 
@@ -207,8 +222,7 @@ pub(crate) struct Session {
     pub(crate) name: &'static str,
     services: Services,
     measures: Measures,
-    /// Rete, volume e versione, come li dicono i servizi.
-    computer: Controls,
+    computer: Computer,
     pub(crate) has_stick: bool,
     /// Volte in cui è stata disegnata la parte con l'orologio.
     clocks: u32,
@@ -231,11 +245,16 @@ fn point(x: i32, y: i32) -> Point {
     }
 }
 
-fn state(name: &str, applications: Applications, permissions: Vec<(Resource, String)>) -> State {
+fn state(
+    name: &str,
+    applications: Applications,
+    permissions: Vec<(Resource, String)>,
+    now: u64,
+) -> State {
     let mut state = State::new(name);
     state.set_can_lock(name != GUEST);
     state.set_applications(applications);
-    state.set_time(START);
+    state.set_time(now);
     let installed = |name: &str, icon| Installed {
         name: name.into(),
         title: format!("{}{}", name[..1].to_uppercase(), &name[1..]),
@@ -285,9 +304,9 @@ fn state(name: &str, applications: Applications, permissions: Vec<(Resource, Str
     state
 }
 
-fn restyle(desk: &mut Desk, preferences: &Preferences) -> Outcome {
-    let quarters = nova_time_zone::utc_quarters(preferences.time_zone, START * 60);
-    let minute = (START as i64 + 15 * i64::from(quarters)).rem_euclid(24 * 60);
+fn restyle(desk: &mut Desk, preferences: &Preferences, now: u64) -> Outcome {
+    let quarters = nova_time_zone::utc_quarters(preferences.time_zone, now * 60);
+    let minute = (now as i64 + 15 * i64::from(quarters)).rem_euclid(24 * 60);
     let time = MinuteOfDay::new((minute / 60) as u8, (minute % 60) as u8).ok_or("ora")?;
     let (theme, mut appearance) = preferences
         .at(time, false)
@@ -324,14 +343,14 @@ impl Session {
         name: &'static str,
         preferences: &str,
         applications: Applications,
-        computer: Controls,
+        computer: Computer,
         output: PathBuf,
     ) -> Outcome<Self> {
         let mut desk = Desk::new()?;
         let preferences = Preferences::default()
             .changed(preferences)
             .map_err(|error| format!("{error:?}"))?;
-        restyle(&mut desk, &preferences)?;
+        restyle(&mut desk, &preferences, computer.now)?;
         let mut session = Self::new(desk, name, preferences, applications, computer, output);
         session.open()?;
         Ok(session)
@@ -342,13 +361,18 @@ impl Session {
         name: &'static str,
         preferences: Preferences,
         applications: Applications,
-        computer: Controls,
+        computer: Computer,
         output: PathBuf,
     ) -> Self {
-        let services = Services::new(preferences, name);
+        let services = Services::new(preferences, name, computer.now, START);
         Self {
             desk,
-            state: state(name, applications, services.declared(APPLICATIONS[1])),
+            state: state(
+                name,
+                applications,
+                services.declared(APPLICATIONS[1]),
+                computer.now,
+            ),
             shell: None,
             applications: Vec::new(),
             last_number: 0,
@@ -386,7 +410,8 @@ impl Session {
         output: PathBuf,
     ) -> Outcome<Self> {
         let mut desk = Desk::new()?;
-        restyle(&mut desk, &Preferences::default())?;
+        let computer = Computer::new(0);
+        restyle(&mut desk, &Preferences::default(), computer.now)?;
         desk.windows.lock();
         let purpose = match user {
             Some(_) => Purpose::LogIn,
@@ -398,7 +423,7 @@ impl Session {
             name,
             Preferences::default(),
             Applications::default(),
-            computer(),
+            computer,
             output,
         );
         session.guard = Some(guard);
@@ -421,12 +446,12 @@ impl Session {
         let preferences = Preferences::default()
             .changed(preferences)
             .map_err(|error| format!("{error:?}"))?;
-        restyle(&mut self.desk, &preferences)?;
+        restyle(&mut self.desk, &preferences, self.computer.now)?;
         self.name = name;
         self.password = password;
-        self.services = Services::new(preferences, name);
+        self.services = Services::new(preferences, name, self.computer.now, START);
         let declared = self.services.declared(APPLICATIONS[1]);
-        self.state = state(name, applications, declared);
+        self.state = state(name, applications, declared, self.computer.now);
         self.desk.windows.set_can_lock(password.is_some());
         self.desk.windows.unlock();
         self.open()
@@ -554,7 +579,9 @@ impl Session {
             self.measure();
             self.run_applications()?;
             if let Some(preferences) = self.services.take_change() {
-                restyle(&mut self.desk, &preferences)?;
+                self.computer.now = self.services.now();
+                self.state.set_time(self.computer.now);
+                restyle(&mut self.desk, &preferences, self.computer.now)?;
                 self.enlarge(preferences.zoom);
             }
             self.run_shell()?;
@@ -850,10 +877,10 @@ impl Session {
                     let wait = wait.map(|time| Duration::from_millis(time.into()));
                     self.state.hold_read(wait);
                 }
-                Command::ReadControls => self.state.controls_read(Some(self.computer)),
+                Command::ReadControls => self.state.controls_read(Some(self.computer.controls)),
                 Command::SetVolume(volume) => {
-                    self.computer.volume = Some(volume);
-                    self.state.volume_set(Some(self.computer));
+                    self.computer.controls.volume = Some(volume);
+                    self.state.volume_set(Some(self.computer.controls));
                 }
                 Command::Lock => self.desk.request(client, &Request::Lock)?,
                 Command::End(end) => self.end = Some(end),
@@ -1487,7 +1514,7 @@ impl Session {
         self.clocks += 1;
         let path = self.output.join("orologio.tmp");
         for minute in (0..MINUTES).rev() {
-            self.state.set_time(START + minute);
+            self.state.set_time(self.computer.now + minute);
             self.settle()?;
             self.desk.save(&path)?;
             self.clock = self.strip(&path)?;
@@ -1528,7 +1555,7 @@ impl Session {
             "scollegato"
         };
         self.line(&format!("cavo {state}"));
-        self.computer.network = Some(if is_connected {
+        self.computer.controls.network = Some(if is_connected {
             Network::Connected
         } else {
             Network::Unplugged
@@ -1563,7 +1590,12 @@ impl Session {
 
     pub(crate) fn restart_shell(&mut self) -> Outcome {
         let declared = self.services.declared(APPLICATIONS[1]);
-        let mut fresh = state(self.name, self.state.applications().clone(), declared);
+        let mut fresh = state(
+            self.name,
+            self.state.applications().clone(),
+            declared,
+            self.computer.now,
+        );
         let names = self.state.applications().recent().iter().rev();
         for (running, name) in self.applications.iter().zip(names) {
             fresh.started(running.number, name);
@@ -1573,7 +1605,7 @@ impl Session {
     }
 
     /// Finisce con le azioni e con le applicazioni preferite e recenti, se l'utente è uscito così.
-    pub(crate) fn end(mut self, end: End) -> Outcome<(String, Applications, Controls)> {
+    pub(crate) fn end(mut self, end: End) -> Outcome<(String, Applications, Computer)> {
         if self.end != Some(end) {
             return Err(format!("{}: uscita {:?}, attesa {end:?}", self.name, self.end).into());
         }

@@ -1,0 +1,20 @@
+[package]
+name = "nova-clock-client"
+description = "Accesso al servizio che regola data e ora"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nova-clock-protocol = { path = "../nova-clock-protocol" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true

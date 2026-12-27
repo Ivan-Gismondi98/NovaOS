@@ -35,6 +35,9 @@ struct World {
     password: String,
     answer: Option<Result<(), Refusal>>,
     connection: Connection,
+    /// Minuti dal 1970, regolati da un amministratore o dall'orologio del computer.
+    now: u64,
+    first: u64,
 }
 
 #[derive(Clone)]
@@ -42,7 +45,7 @@ pub(crate) struct Services(Rc<RefCell<World>>);
 
 impl Services {
     /// Le applicazioni chiedono ciò che `tools/nova-dev`, `create_desktop`, scrive nei loro manifesti.
-    pub(crate) fn new(preferences: Preferences, name: &str) -> Self {
+    pub(crate) fn new(preferences: Preferences, name: &str, now: u64, first: u64) -> Self {
         let permission = |resource, reason: &str| Permission {
             resource,
             reason: reason.into(),
@@ -95,6 +98,8 @@ impl Services {
                 status: Some(status()),
                 firewall: Some(Firewall::default()),
             },
+            now,
+            first,
         })))
     }
 
@@ -152,7 +157,12 @@ impl Services {
         self.0.borrow_mut().is_restored = true;
     }
 
-    /// Preferenze, se sono cambiate dall'ultima volta.
+    /// Minuti dal 1970.
+    pub(crate) fn now(&self) -> u64 {
+        self.0.borrow().now
+    }
+
+    /// Preferenze, se loro o la data sono cambiate dall'ultima volta.
     pub(crate) fn take_change(&self) -> Option<Preferences> {
         let mut world = self.0.borrow_mut();
         std::mem::take(&mut world.is_changed).then_some(world.preferences)
@@ -320,6 +330,22 @@ impl rusty_settings::Services for Services {
         let mut world = self.0.borrow_mut();
         let firewall = world.connection.firewall.as_mut();
         apply(firewall.ok_or(Refusal::Unavailable)?, change.clone())
+    }
+
+    fn date(&mut self) -> u64 {
+        self.now() * 60
+    }
+
+    fn is_date_corrected(&mut self) -> Option<bool> {
+        let world = self.0.borrow();
+        Some(world.now != world.first)
+    }
+
+    fn set_date(&mut self, date: Option<u64>) -> Result<(), Refusal> {
+        let mut world = self.0.borrow_mut();
+        world.now = date.map_or(world.first, |date| date / 60);
+        world.is_changed = true;
+        Ok(())
     }
 
     fn facts(&mut self) -> Vec<(String, String)> {

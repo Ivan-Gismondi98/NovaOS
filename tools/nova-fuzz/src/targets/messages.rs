@@ -3,6 +3,7 @@
 use nova_app_protocol as applications;
 use nova_audio_protocol as audio;
 use nova_block as block;
+use nova_clock_protocol as clock;
 use nova_display_protocol as display;
 use nova_driver_manifest as driver;
 use nova_ethernet as ethernet;
@@ -47,6 +48,7 @@ fn messages() -> Vec<Vec<u8>> {
     let bases = [
         0,
         0x5550_0000,
+        0x434c_0000,
         0x5345_0000,
         0x4944_0000,
         0x4155_0000,
@@ -146,6 +148,8 @@ fn read_message(data: &[u8]) {
         permissions::MAX_LENGTH,
         maybe
     );
+    check!(kind, data, clock::Request, clock::MAX_LENGTH, always);
+    check!(kind, data, clock::Reply, clock::MAX_LENGTH, always);
     check!(kind, data, updates::Request, updates::MAX_LENGTH, always);
     check!(kind, data, updates::Reply, ROOM, always);
     check!(kind, data, files::Request<'_>, files::MAX_LENGTH, maybe);

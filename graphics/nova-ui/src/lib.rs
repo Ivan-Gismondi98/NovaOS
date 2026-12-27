@@ -19,7 +19,7 @@ pub use nova_icons::IconStore;
 pub use nova_theme as theme;
 pub use nova_ui_core as core;
 
-pub use date::{calendar, short_date};
+pub use date::{calendar, first_second, short_date};
 pub use fold::fold;
 pub use size::size;
 pub use view::{Application, ClipboardRequest, Drag, GridEvent, Shortcut, View};

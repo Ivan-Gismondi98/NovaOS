@@ -58,6 +58,7 @@ nova-system-sounds = { path = "../../audio/nova-system-sounds" }
 nova-terminal = { path = "../../terminal/nova-terminal" }
 nova-terminal-screen = { path = "../../terminal/nova-terminal-screen" }
 nova-tls = { path = "../../network/nova-tls" }
+nova-clock-protocol = { path = "../../services/nova-clock-protocol" }
 nova-update-protocol = { path = "../../services/nova-update-protocol" }
 nova-usb = { path = "../../drivers/nova-usb" }
 nova-usb-audio = { path = "../../drivers/nova-usb-audio" }

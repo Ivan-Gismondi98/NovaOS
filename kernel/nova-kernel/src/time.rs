@@ -6,9 +6,10 @@
 //! Delle scadenze si occupa il primo processore; ogni altro segue solo la fine del turno del
 //! proprio thread.
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use core::time::Duration;
 
+use nova_abi::CallError;
 use nova_acpi::PowerTimer;
 use nova_hal::{Interrupt, Lock, MAX_PROCESSORS, PAGE_SIZE, ReferenceCounter};
 use nova_scheduler::ThreadId;
@@ -56,6 +57,8 @@ static TIMER_FREQUENCY: AtomicU64 = AtomicU64::new(0);
 static LONGEST_WAIT: AtomicU64 = AtomicU64::new(0);
 /// Nanosecondi dal 1970 al momento in cui l'orologio segnava zero, oppure zero se la data è ignota.
 static START_DATE: AtomicU64 = AtomicU64::new(0);
+/// Nanosecondi da aggiungere alla data, vedere [`correct_date`].
+static CORRECTION: AtomicI64 = AtomicI64::new(0);
 static INTERRUPTS: AtomicU64 = AtomicU64::new(0);
 
 static TIME: Lock<Time> = Lock::new(Time {
@@ -109,12 +112,27 @@ pub(crate) fn init(tables: &AcpiTables<'_>, date: Option<Duration>) {
     );
 }
 
-/// Nanosecondi dal 1970, secondo la data che il loader ha letto all'avvio.
+/// Nanosecondi dal 1970, secondo la data che il loader ha letto all'avvio e la sua correzione.
 pub(crate) fn date() -> Option<u64> {
+    let correction = CORRECTION.load(Ordering::Relaxed);
+    Some(first_date()?.saturating_add_signed(correction))
+}
+
+/// Come [`date`], senza la correzione.
+fn first_date() -> Option<u64> {
     match START_DATE.load(Ordering::Relaxed) {
         0 => None,
         start => Some(start.saturating_add(now_nanos())),
     }
+}
+
+/// Sostituisce la correzione della data. La data corretta non può precedere il 1970.
+pub(crate) fn correct_date(seconds: i64) -> Result<(), CallError> {
+    let date = first_date().ok_or(CallError::Unavailable)?;
+    let correction = seconds.checked_mul(1_000_000_000);
+    let correction = correction.filter(|correction| date.checked_add_signed(*correction).is_some());
+    CORRECTION.store(correction.ok_or(CallError::Argument)?, Ordering::Relaxed);
+    Ok(())
 }
 
 impl Time {

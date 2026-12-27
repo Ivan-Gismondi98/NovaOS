@@ -499,14 +499,22 @@ impl WindowManager {
     pub fn set_style(&mut self, style: Style, appearance: Appearance) {
         if self.appearance != Some(appearance) {
             self.appearance = Some(appearance);
-            for client in self.clients.values_mut() {
-                client.outbox.style(appearance);
-            }
+            self.repeat_style();
         }
         if self.style != style {
             self.style = style;
             self.settle_all();
             self.hover_if_idle();
+        }
+    }
+
+    /// Ripete l'aspetto a tutti i programmi, perché la data è cambiata.
+    pub fn repeat_style(&mut self) {
+        let Some(appearance) = self.appearance else {
+            return;
+        };
+        for client in self.clients.values_mut() {
+            client.outbox.style(appearance);
         }
     }
 

@@ -30,7 +30,7 @@ pub(crate) enum Object {
     Thread(Arc<ThreadEnd>),
     Reader(Arc<Reader>),
     Writer(Arc<Writer>),
-    /// L'intero computer: permette soltanto di sapere quante risorse sono in uso.
+    /// L'intero computer: permette di sapere quante risorse sono in uso e di correggere la data.
     Machine,
 }
 
@@ -48,7 +48,7 @@ impl Object {
             Self::Memory(_) => Rights::TRANSFER | Rights::DUPLICATE | Rights::READ | Rights::WRITE,
             Self::Reader(_) => common | Rights::DUPLICATE | Rights::RECEIVE,
             Self::Writer(_) => common | Rights::DUPLICATE | Rights::SEND,
-            Self::Machine => Rights::TRANSFER | Rights::DUPLICATE | Rights::READ,
+            Self::Machine => Rights::TRANSFER | Rights::DUPLICATE | Rights::READ | Rights::WRITE,
             // Serve solo al processo del thread.
             Self::Thread(_) => Rights::WAIT,
             // L'uso è esclusivo e non si può passare ad altri.

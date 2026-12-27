@@ -48,6 +48,8 @@ pub(crate) enum Client {
     Packages,
     /// Servizio dei permessi.
     Permissions,
+    /// Servizio dell'orologio.
+    Clock,
     /// Chiede nome e password.
     Login,
     /// Sessione aperta dell'utente con questo numero.
@@ -62,6 +64,7 @@ enum Purpose {
     Session,
     Installation,
     Firewall,
+    Clock,
 }
 
 struct Pending {
@@ -113,6 +116,10 @@ impl Identity {
                 Request::RedeemFirewall(ticket) => {
                     self.redeem_administrator(ticket, Purpose::Firewall)
                 }
+                _ => Err(Refusal::Denied),
+            },
+            Client::Clock => match request {
+                Request::RedeemClock(ticket) => self.redeem_administrator(ticket, Purpose::Clock),
                 _ => Err(Refusal::Denied),
             },
             Client::Login => self.answer_login(manager, request)?,
@@ -308,6 +315,10 @@ impl Identity {
             }
             Request::AuthorizeFirewall => {
                 let ticket = self.issue(administrator, Purpose::Firewall);
+                return Ok(ticket.map(Reply::Ticket));
+            }
+            Request::AuthorizeClock => {
+                let ticket = self.issue(administrator, Purpose::Clock);
                 return Ok(ticket.map(Reply::Ticket));
             }
             Request::GetUser(index) => {

@@ -60,7 +60,7 @@ cartella = scrittura registro
 | `risposta` | Millisecondi, almeno 100 | Il servizio non comunica con il gestore |
 | `dipendenze` | Nomi separati da uno spazio. Con `?` dopo il nome la dipendenza è facoltativa | Nessuna |
 | `cartella` | `lettura` o `scrittura`, poi il percorso nel volume. Si può ripetere fino a 4 volte, una in meno per ogni dispositivo | Nessuna |
-| `dispositivo` | `rete`, `audio`, `schermo` o `input`, anche più di uno separati da uno spazio: i canali verso i driver, nello stesso ordine e prima delle cartelle. Senza una scheda utilizzabile il servizio non parte. `input` indica tastiere, mouse e schermi tattili, che sono una sola risorsa e possono anche mancare. `versioni` indica i canali verso lo stato delle [versioni del sistema](../boot/versioni-del-sistema.md) e il posto libero | Nessuno |
+| `dispositivo` | `rete`, `audio`, `schermo` o `input`, anche più di uno separati da uno spazio: i canali verso i driver, nello stesso ordine e prima delle cartelle. Senza una scheda utilizzabile il servizio non parte. `input` indica tastiere, mouse e schermi tattili, che sono una sola risorsa e possono anche mancare. `versioni` indica i canali verso lo stato delle [versioni del sistema](../boot/versioni-del-sistema.md) e il posto libero. `orologio` permette di correggere la [data](orologio.md) | Nessuno |
 
 Una chiave sconosciuta è un errore. Un servizio non riceve altro che i dispositivi e le cartelle dichiarati. Chi può scrivere in `servizi` decide quindi che cosa può fare ogni servizio: oggi nessun programma, dopo l'avvio, ha questo diritto.
 

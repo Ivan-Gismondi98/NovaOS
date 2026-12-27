@@ -647,6 +647,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-clock-client"
+version = "0.0.0"
+dependencies = [
+ "nova-clock-protocol",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-clock-protocol"
+version = "0.0.0"
+
+[[package]]
 name = "nova-compositor"
 version = "0.0.0"
 dependencies = [
@@ -1365,6 +1377,7 @@ version = "0.0.0"
 dependencies = [
  "nova-app-client",
  "nova-app-manifest",
+ "nova-clock-client",
  "nova-display-client",
  "nova-display-protocol",
  "nova-identity-client",
@@ -1377,6 +1390,7 @@ dependencies = [
  "nova-rt",
  "nova-system-sounds",
  "nova-system-sounds-client",
+ "nova-time-zone",
  "nova-ui",
 ]
 

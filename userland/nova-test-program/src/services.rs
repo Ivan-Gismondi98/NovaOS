@@ -4,6 +4,7 @@ use core::ptr;
 use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Event, Handle, wait};
+use nova_rt::memory::SharedMemory;
 use nova_rt::process::{Launch, Limits, Outcome, Priority, Process, Program, usage};
 use nova_rt::{Call, CallError, Rights};
 
@@ -56,6 +57,17 @@ fn check_usage(program: &Program) {
     expect(
         raw(Call::GetUsage, [child.0.raw(), 0, 0]),
         CallError::Address,
+    );
+    // Un programma, anche con tutti i diritti, non può cambiare la data del computer.
+    let date = nova_rt::date();
+    expect(nova_rt::correct_date(&child.0, 3600), CallError::Rights);
+    let memory = ok(SharedMemory::new(4096));
+    expect(nova_rt::correct_date(&memory.0, 3600), CallError::Handle);
+    assert!(
+        nova_rt::date()
+            .zip(date)
+            .is_none_or(|(now, before)| now - before < Duration::from_mins(1)),
+        "data modificata"
     );
     ok(child.stop());
     let _ = wait_outcome(&child);

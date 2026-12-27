@@ -615,6 +615,7 @@ dependencies = [
  "nova-app-manifest",
  "nova-app-protocol",
  "nova-audio-client",
+ "nova-clock-client",
  "nova-display-client",
  "nova-external-disks",
  "nova-launcher",
@@ -802,6 +803,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-clock-client"
+version = "0.0.0"
+dependencies = [
+ "nova-clock-protocol",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-clock-protocol"
+version = "0.0.0"
+
+[[package]]
+name = "nova-clock-service"
+version = "0.0.0"
+dependencies = [
+ "nova-audit-log",
+ "nova-clock-protocol",
+ "nova-identity-client",
+ "nova-program",
+ "nova-rt",
+ "nova-service",
+]
+
+[[package]]
 name = "nova-dev"
 version = "0.0.0"
 dependencies = [
@@ -811,6 +836,7 @@ dependencies = [
  "nova-backup",
  "nova-boot-slots",
  "nova-diagnostics",
+ "nova-elf",
  "nova-exfat-image",
  "nova-fat",
  "nova-filesystem",
@@ -1012,6 +1038,7 @@ dependencies = [
  "nova-block",
  "nova-boot-protocol",
  "nova-boot-slots",
+ "nova-clock-protocol",
  "nova-display-protocol",
  "nova-driver-manifest",
  "nova-elf",
@@ -1765,6 +1792,7 @@ dependencies = [
  "nova-app-manager",
  "nova-audio-client",
  "nova-backup-agent",
+ "nova-clock-client",
  "nova-display-client",
  "nova-external-disks",
  "nova-identity-client",
@@ -1881,6 +1909,7 @@ dependencies = [
  "nova-block-client",
  "nova-boot-screen-driver",
  "nova-boot-slots",
+ "nova-clock-client",
  "nova-diagnostics",
  "nova-disk-driver",
  "nova-display-client",

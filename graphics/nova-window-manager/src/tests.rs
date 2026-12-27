@@ -1363,6 +1363,9 @@ fn programs_learn_the_latest_appearance() {
     // Lo stesso aspetto non si ripete.
     manager.set_style(STYLE, appearance("deep-blue"));
     assert_eq!(early.take(&mut manager, 0), []);
+    // A meno che non sia cambiata la data.
+    manager.repeat_style();
+    assert_eq!(early.take(&mut manager, 0), [latest]);
 }
 
 #[test]

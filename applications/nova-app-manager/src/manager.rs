@@ -14,6 +14,7 @@ use nova_app_protocol::{
     DESKTOP, Ended, MAX_LENGTH, Outcome, PROTOCOL, Refusal, Reply, Request, SERVICE,
 };
 use nova_audio_client::Audio;
+use nova_clock_client::Clock;
 use nova_display_client::{Door, Program, ProgramRights};
 use nova_launcher::{Application, OpenError};
 use nova_net_client::Network;
@@ -74,6 +75,8 @@ pub struct Channels {
     pub sounds: Option<SystemSounds>,
     /// Assente se il computer si avvia da un supporto di installazione, o se il servizio non funziona.
     pub updates: Option<Updates>,
+    /// Assente se il servizio non funziona.
+    pub clock: Option<Clock>,
     /// Ingresso al servizio grafico. Anche la scrivania ne riceve uno, per le proprie finestre.
     pub display: Option<Door>,
     /// Permette di sapere quante risorse del computer sono in uso.
@@ -611,6 +614,9 @@ impl Manager {
         // Senza, le impostazioni non mostrano il firewall.
         let firewall = self.channels.permissions.share_firewall(TIMEOUT).ok();
         given.extend(firewall.map(|firewall| (nova_permissions_client::SERVICE, firewall.0)));
+        let clock = self.channels.clock.as_ref();
+        let clock = clock.and_then(|clock| clock.share(TIMEOUT).ok());
+        given.extend(clock.map(|clock| (nova_clock_client::SERVICE, clock.0)));
         for (name, channel) in given {
             command.service(name, channel.0.raw());
             // Ora appartiene al comando.

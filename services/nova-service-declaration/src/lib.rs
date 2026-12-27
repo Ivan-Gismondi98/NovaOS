@@ -50,6 +50,8 @@ pub enum Device {
     Screen,
     /// Stato delle versioni del sistema, poi partizione di avvio e volume di quella non in esecuzione.
     Versions,
+    /// Data del computer, che si può correggere.
+    Clock,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,6 +133,7 @@ impl<'a> Declaration<'a> {
                             "input" => Device::Input,
                             "schermo" => Device::Screen,
                             "versioni" => Device::Versions,
+                            "orologio" => Device::Clock,
                             _ => return Err(error),
                         };
                         if devices.contains(&device) {

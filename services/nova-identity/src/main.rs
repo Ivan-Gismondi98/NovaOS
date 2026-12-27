@@ -50,6 +50,7 @@ impl Service for Identity {
             "" => Some(Client::System),
             "pacchetti" | "aggiornamenti" => Some(Client::Packages),
             "permessi" => Some(Client::Permissions),
+            "orologio" => Some(Client::Clock),
             _ => None,
         }
     }

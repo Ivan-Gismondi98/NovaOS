@@ -5,15 +5,13 @@ use std::time::{Duration, Instant};
 use nova_net_protocol::Status;
 use nova_permissions::firewall::{Direction, Firewall, Place, Router, Rule, Subject, Transport};
 use nova_permissions::{Profile, Resource};
-use nova_ui::core::{Action, ButtonStyle, EditCommand, Length, Node, TextRole, WidgetId};
+use nova_ui::core::{Action, ButtonStyle, Length, Node, TextRole, WidgetId};
 use nova_ui::theme::{ResolvedTheme, base};
 
-use crate::account::{Awaited, MAX_LENGTH, Question, Refusal, Role, field};
+use crate::account::Refusal;
 use crate::pages::{arrange, caption, fact, group, heading};
 use crate::{Page, Settings};
 
-const PASSWORD: WidgetId = WidgetId::new("password-rete");
-const UNLOCK: WidgetId = WidgetId::new("sblocca-rete");
 const PLACE: WidgetId = WidgetId::new("fiducia-rete");
 const BLOCK: WidgetId = WidgetId::new("blocca-rete");
 const REMOVE: WidgetId = WidgetId::new("togli-blocco");
@@ -43,8 +41,6 @@ pub enum FirewallChange {
 pub(crate) struct Network {
     connection: Connection,
     read_at: Option<Instant>,
-    /// Un amministratore ha riscritto la password. Il servizio la fa scadere dopo qualche minuto.
-    is_unlocked: bool,
 }
 
 impl Connection {
@@ -129,7 +125,6 @@ fn link(status: Option<&Status>) -> Vec<Node> {
 
 impl Settings {
     pub(crate) fn open_network(&mut self) {
-        self.network.is_unlocked = false;
         self.read_network();
         // Serve a sapere se è un amministratore, e toglie le password scritte altrove.
         self.open_account();
@@ -177,8 +172,8 @@ impl Settings {
             ));
             return nodes;
         };
-        nodes.extend(self.show_unlock(theme));
-        let is_locked = !self.network.is_unlocked;
+        nodes.extend(self.show_unlock(theme, "cambiare queste scelte"));
+        let is_locked = !self.account.is_unlocked;
         let router = connection.router();
         let current = firewall.place(router);
         let places = (0..).zip(PLACES).map(|(index, (place, name))| {
@@ -244,66 +239,12 @@ impl Settings {
         entry.map_or_else(|| subject.name.clone(), |entry| entry.title.clone())
     }
 
-    /// Password con cui un amministratore può cambiare la pagina.
-    fn show_unlock(&self, theme: &ResolvedTheme) -> Option<Node> {
-        let account = &self.account;
-        if self.network.is_unlocked {
-            return None;
-        }
-        if account.user.as_ref().map(|user| user.role) != Some(Role::Administrator) {
-            return Some(caption(
-                "Solo un amministratore può cambiare queste scelte.",
-            ));
-        }
-        let label = if account.is_waiting() {
-            "Un momento"
-        } else {
-            "Modifica"
-        };
-        Some(group([
-            caption(
-                "Per cambiare queste scelte riscrivi la tua password. Dopo 5 minuti andrà riscritta.",
-            ),
-            field(
-                PASSWORD,
-                "La tua password",
-                &account.mine,
-                account.error(PASSWORD),
-                theme.text_scale.factor(),
-            ),
-            Node::row([
-                Node::button(UNLOCK, label, ButtonStyle::Secondary).disabled(account.is_busy()),
-                Node::spacer().height(Length::Content),
-            ]),
-        ]))
-    }
-
     /// Falso se l'azione non riguarda questa pagina.
     pub(crate) fn act_on_network(&mut self, action: &Action) -> bool {
         if self.page != Page::Network {
             return false;
         }
         match *action {
-            Action::Edit(PASSWORD, command) => {
-                let account = &mut self.account;
-                let is_full = account.mine.text().len() >= MAX_LENGTH;
-                let is_refused = matches!(command, EditCommand::Insert(_)) && is_full;
-                if !account.is_waiting() && !is_refused {
-                    account.mine.apply(command);
-                    account.edited();
-                }
-            }
-            Action::Submit(PASSWORD) | Action::Activate(UNLOCK) => {
-                let password = self.account.mine.text().to_owned();
-                if password.is_empty() {
-                    self.account.refuse(PASSWORD, "Scrivi la tua password");
-                } else {
-                    let question = Question::Administer {
-                        password: &password,
-                    };
-                    self.ask(&question, Awaited::Firewall);
-                }
-            }
             Action::Activate(id) => {
                 let Some(change) = self.firewall_change(id) else {
                     return false;
@@ -342,11 +283,7 @@ impl Settings {
         self.problem = None;
         match self.services.change_firewall(change) {
             Ok(()) => {}
-            Err(Refusal::Expired) => {
-                self.network.is_unlocked = false;
-                let problem = "Il permesso è scaduto: riscrivi la password";
-                self.account.refuse(PASSWORD, problem);
-            }
+            Err(Refusal::Expired) => self.lock_again(),
             Err(Refusal::Limit) => {
                 self.problem = Some("Le reti e i blocchi salvati sono già al massimo.".into());
             }
@@ -354,15 +291,6 @@ impl Settings {
         }
         // Lo stato vero è quello del servizio.
         self.read_network();
-    }
-
-    /// Risposta alla richiesta di cambiare il firewall.
-    pub(crate) fn firewall_unlocked(&mut self, answer: Result<(), Refusal>) {
-        self.account.mine = nova_ui::core::TextEdit::secret();
-        match answer {
-            Ok(()) => self.network.is_unlocked = true,
-            Err(refusal) => self.account.refuse_password(PASSWORD, refusal),
-        }
     }
 
     /// Quanto manca alla prossima lettura, se la pagina è aperta.
