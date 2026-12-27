@@ -642,8 +642,10 @@ name = "nova-app-protocol"
 version = "0.0.0"
 dependencies = [
  "nova-abi",
+ "nova-audio-protocol",
  "nova-net-protocol",
  "nova-permissions",
+ "nova-sound",
 ]
 
 [[package]]

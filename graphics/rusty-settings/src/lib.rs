@@ -24,6 +24,7 @@ mod zone;
 
 use std::time::Duration;
 
+use nova_audio_protocol::Device;
 use nova_interaction::Interaction;
 use nova_preferences::{Gestures, Preferences};
 use nova_ui::Application;
@@ -88,6 +89,7 @@ pub struct Settings {
     /// Assenti se il servizio non risponde, o finché la loro pagina non è stata aperta.
     sounds: Option<Sounds>,
     computer_volume: sounds::ComputerVolume,
+    sound_devices: Vec<Device>,
     /// L'utente deve confermare di voler perdere le scelte sui suoni.
     is_resetting_sounds: bool,
     /// Identificatore dell'evento per cui l'utente sta scegliendo un file.
@@ -123,6 +125,7 @@ impl Settings {
             cost: None,
             sounds: None,
             computer_volume: sounds::ComputerVolume::default(),
+            sound_devices: Vec::new(),
             is_resetting_sounds: false,
             replacing: None,
             color: TextEdit::default(),
@@ -240,7 +243,7 @@ impl Settings {
         match page {
             Page::Applications => self.applications = self.services.applications(),
             Page::Sounds => {
-                self.read_computer_volume();
+                self.read_computer_audio();
                 self.read_sounds();
             }
             Page::Account => self.open_account(),
@@ -407,7 +410,8 @@ impl Application for Settings {
 
     fn work(&mut self) -> bool {
         // Vanno eseguite tutte.
-        let is_new = self.work_on_network() | self.work_on_volume() | self.work_on_replaced_sound();
+        let is_new =
+            self.work_on_network() | self.work_on_computer_audio() | self.work_on_replaced_sound();
         self.work_on_account() || is_new
     }
 

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use nova_app_client::{Applications, Error as ManagerError, Refusal, Reply, Request};
 use nova_app_manifest::{FILE, MAX_LENGTH, Manifest};
+use nova_audio_protocol::Device;
 use nova_clock_client::{
     Clock, Error as ClockError, Refusal as ClockRefusal, Request as ClockRequest,
 };
@@ -27,6 +28,7 @@ use nova_preferences_client::{
     Door, Error, Refusal as PreferencesRefusal, Request as Preference, Settings as Channel,
 };
 use nova_rt::{CallError, ipc};
+use nova_sound::Direction;
 use nova_system_sounds_client::{
     Error as SoundError, MAX_LENGTH as MAX_SOUND, Refusal as SoundRefusal, Reply as SoundReply,
     Request as SoundRequest, SystemSounds, Volume,
@@ -523,6 +525,27 @@ impl Services for System {
     fn set_volume(&mut self, volume: Volume) -> Option<Volume> {
         let volume = nova_app_client::Volume::new(volume.level(), volume.is_muted)?;
         self.ask_controls(&Request::SetVolume(volume))
+    }
+
+    fn sound_devices(&mut self) -> Vec<Device> {
+        let mut devices = Vec::new();
+        let Some(applications) = &mut self.applications else {
+            return devices;
+        };
+        for index in 0.. {
+            match applications.ask(&Request::GetSoundDevice(index), TIMEOUT) {
+                Ok(Reply::SoundDevice(Some(device))) => devices.push(device),
+                _ => break,
+            }
+        }
+        devices
+    }
+
+    fn choose_sound_device(&mut self, direction: Direction, number: u32) -> bool {
+        let request = Request::ChooseSoundDevice(direction, number);
+        let applications = self.applications.as_mut();
+        let answer = applications.map(|service| service.ask(&request, TIMEOUT));
+        matches!(answer, Some(Ok(Reply::Done)))
     }
 
     fn network(&mut self) -> Connection {

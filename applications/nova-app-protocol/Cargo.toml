@@ -9,8 +9,10 @@ publish.workspace = true
 
 [dependencies]
 nova-abi = { path = "../../kernel/nova-abi" }
+nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
 nova-net-protocol = { path = "../../network/nova-net-protocol" }
 nova-permissions = { path = "../../services/nova-permissions" }
+nova-sound = { path = "../../drivers/nova-sound" }
 
 [lints]
 workspace = true

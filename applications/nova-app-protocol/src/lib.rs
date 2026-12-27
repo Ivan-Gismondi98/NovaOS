@@ -12,8 +12,10 @@ extern crate alloc;
 use alloc::string::String;
 
 use nova_abi::Usage;
+use nova_audio_protocol::{Device, MAX_ANSWER};
 use nova_net_protocol::Status;
 use nova_permissions::{Evaluation, Resource, Resources};
+use nova_sound::Direction;
 
 /// Identifica il protocollo; i 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x4150_0002;
@@ -21,8 +23,8 @@ pub const PROTOCOL: u32 = 0x4150_0002;
 pub const SERVICE: &str = "applicazioni";
 /// Numero della scrivania. Quelli delle applicazioni partono da uno.
 pub const DESKTOP: u32 = 0;
-/// Byte di un messaggio.
-pub const MAX_LENGTH: usize = 64;
+/// Byte di un messaggio. Il più lungo descrive un dispositivo audio.
+pub const MAX_LENGTH: usize = MAX_ANSWER;
 
 /// Le applicazioni si indicano con l'identificativo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +49,11 @@ pub enum Request<'a> {
     GetControls,
     /// Cambia il volume di tutto il computer. Risposta: [`Reply::Controls`], con quello che vale davvero.
     SetVolume(Volume),
+    /// Chiede il dispositivo audio in questa posizione, da zero. Risposta: [`Reply::SoundDevice`].
+    GetSoundDevice(u8),
+    /// Sceglie il dispositivo con cui ascoltare o registrare, per tutto il computer, finché resta collegato. Con
+    /// `nova_audio_protocol::AUTOMATIC` torna a scegliere il servizio.
+    ChooseSoundDevice(Direction, u32),
     /// Chiede gli indirizzi del computer, per mostrarli. Risposta: [`Reply::Network`].
     GetNetwork,
     /// Chiede le risorse in uso nell'intero computer. Risposta: [`Reply::Usage`].
@@ -66,6 +73,8 @@ pub enum Reply {
         name: String,
     },
     Controls(Controls),
+    /// Niente dopo l'ultima, o se il servizio non risponde.
+    SoundDevice(Option<Device>),
     /// Senza se manca la scheda, o se il suo servizio non risponde.
     Network(Option<Status>),
     Usage(Usage),
@@ -276,6 +285,12 @@ impl<'a> Request<'a> {
             }
             Self::GetNetwork => (8, Some(0)),
             Self::GetMachineUsage => (9, Some(0)),
+            Self::GetSoundDevice(index) => (11, write(buffer, &[index], "")),
+            Self::ChooseSoundDevice(direction, number) => {
+                buffer[..4].copy_from_slice(&number.to_le_bytes());
+                buffer[4..5].copy_from_slice(&direction.encode());
+                (12, Some(5))
+            }
             Self::GetUsage(id) => (10, write(buffer, &id.to_le_bytes(), "")),
         };
         Some((kind, length?))
@@ -307,6 +322,16 @@ impl<'a> Request<'a> {
             8 if data.is_empty() => Self::GetNetwork,
             9 if data.is_empty() => Self::GetMachineUsage,
             10 => Self::GetUsage(number(data)?),
+            11 => {
+                let &[index] = data else {
+                    return None;
+                };
+                Self::GetSoundDevice(index)
+            }
+            12 => {
+                let (device, direction) = data.split_first_chunk::<4>()?;
+                Self::ChooseSoundDevice(Direction::decode(direction)?, number(device)?)
+            }
             _ => return None,
         })
     }
@@ -335,6 +360,8 @@ impl Reply {
             Self::Controls(controls) => (105, write(buffer, &controls.encode(), "")),
             Self::Network(Some(status)) => (106, write(buffer, &status.encode(), "")),
             Self::Network(None) => (106, Some(0)),
+            Self::SoundDevice(Some(device)) => (108, Some(device.encode(buffer))),
+            Self::SoundDevice(None) => (108, Some(0)),
             Self::Usage(usage) => (107, write(buffer, &usage.encode(), "")),
             Self::Refused(refusal) => (104, write(buffer, &[*refusal as u8], "")),
         };
@@ -381,6 +408,8 @@ impl Reply {
             105 => Self::Controls(Controls::decode(data)?),
             106 if data.is_empty() => Self::Network(None),
             106 => Self::Network(Some(Status::decode(data)?)),
+            108 if data.is_empty() => Self::SoundDevice(None),
+            108 => Self::SoundDevice(Some(Device::decode(data)?)),
             107 => Self::Usage(Usage::decode(data.try_into().ok()?)),
             _ => return None,
         })
@@ -424,6 +453,9 @@ impl Ended {
 
 #[cfg(test)]
 mod tests {
+    use nova_audio_protocol::Use;
+    use nova_sound::Name;
+
     use super::*;
 
     #[test]
@@ -442,6 +474,8 @@ mod tests {
             Request::Stop(u32::MAX),
             Request::GetControls,
             Request::SetVolume(Volume::new(35, true).unwrap()),
+            Request::GetSoundDevice(2),
+            Request::ChooseSoundDevice(Direction::Capture, 7),
             Request::GetNetwork,
             Request::GetMachineUsage,
             Request::GetUsage(7),
@@ -499,6 +533,14 @@ mod tests {
                 ..Status::default()
             })),
             Reply::Controls(Controls::default()),
+            Reply::SoundDevice(None),
+            Reply::SoundDevice(Some(Device {
+                number: 3,
+                playback: Use::Chosen,
+                capture: Use::Absent,
+                is_removable: true,
+                name: Name::new("à".repeat(32).chars()),
+            })),
             Reply::Controls(Controls {
                 network: Some(Network::Waiting),
                 volume: Volume::new(Volume::MAX, false),
@@ -509,10 +551,12 @@ mod tests {
             }),
         ];
         for reply in replies.into_iter().chain(REFUSALS.map(Reply::Refused)) {
-            let mut buffer = [0; MAX_LENGTH];
-            let (kind, length) = reply.encode(&mut buffer).unwrap();
+            // Con un byte in più, da rifiutare.
+            let mut buffer = [0; MAX_LENGTH + 1];
+            let (data, _) = buffer.split_first_chunk_mut().unwrap();
+            let (kind, length) = reply.encode(data).unwrap();
             assert_eq!(Reply::decode(kind, &buffer[..length]), Some(reply.clone()));
-            if !matches!(reply, Reply::Running { .. }) {
+            if !matches!(reply, Reply::Running { .. } | Reply::SoundDevice(Some(_))) {
                 assert_eq!(Reply::decode(kind, &buffer[..length + 1]), None);
             }
         }

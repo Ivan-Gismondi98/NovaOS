@@ -5,7 +5,7 @@ use nova_ui::fold;
 use crate::Page;
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
-const SETTINGS: [(&str, &str, Page); 34] = [
+const SETTINGS: [(&str, &str, Page); 35] = [
     (
         "Modalità chiara o scura",
         "aspetto notte giorno automatica",
@@ -85,6 +85,11 @@ const SETTINGS: [(&str, &str, Page); 34] = [
     (
         "Volume del computer",
         "audio silenzio muto altoparlanti cuffie",
+        Page::Sounds,
+    ),
+    (
+        "Altoparlanti, cuffie e microfono",
+        "audio dispositivo usb casse uscita ingresso",
         Page::Sounds,
     ),
     (

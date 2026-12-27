@@ -1135,7 +1135,7 @@ fn mario_sounds(session: &mut Session) -> Outcome {
     session.look("volume")?;
     session.click_in(Role::Radio, "Completo")?;
     session.look("completo")?;
-    session.wheel(16)?;
+    session.wheel(20)?;
     session.look("rete")?;
     session.click_in(Role::Switch, "Connessione di rete ripristinata")?;
     session.look("rete-spenta")?;
@@ -1147,6 +1147,7 @@ fn mario_sounds(session: &mut Session) -> Outcome {
 
 /// Con la tastiera, dal tema scuro. Un suono si può ascoltare anche con il profilo silenzioso.
 fn anna_sounds(session: &mut Session) -> Outcome {
+    const CONNECTED: &str = "Dispositivo USB collegato";
     session.call(Shortcut::Settings, "i")?;
     session.look("aspetto")?;
     // Il campo Cerca, che porta alla pagina.
@@ -1156,10 +1157,20 @@ fn anna_sounds(session: &mut Session) -> Outcome {
     session.look("suoni")?;
     session.slide_in("Tutto il computer", 0.42)?;
     session.look("volume-del-computer")?;
+    // L'altra scheda non suona in un file: `check_settings` controlla che questo suono manchi.
+    session.click_in(Role::Radio, "Audio del computer (2)")?;
+    session.look("altra-scheda")?;
+    session.wheel(26)?;
+    session.look("eventi")?;
+    session.listen(CONNECTED)?;
+    session.wheel(-26)?;
+    session.look("di-nuovo-in-alto")?;
+    session.click_in(Role::Radio, "Scelta automatica")?;
+    session.look("prima-scheda")?;
     session.click_in(Role::Radio, "Silenzioso")?;
-    session.wheel(20)?;
+    session.wheel(26)?;
     session.look("dispositivi")?;
-    session.listen("Dispositivo USB collegato")?;
+    session.listen(CONNECTED)?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
@@ -1174,7 +1185,7 @@ fn luca_sounds(session: &mut Session) -> Outcome {
     session.touch_in(Role::Switch, "Silenzia i suoni di sistema")?;
     session.look("silenzio")?;
     session.point_in(Role::Switch, "Silenzia i suoni di sistema")?;
-    session.wheel(14)?;
+    session.wheel(20)?;
     session.look("eventi")?;
     session.touch_in(Role::Button, "Ascolta: Notifica ordinaria")?;
     session.look("non-si-sente")?;
@@ -1191,7 +1202,7 @@ fn mario_chooses(session: &mut Session) -> Outcome {
     session.click_in(Role::NavigationItem, "Suoni")?;
     session.look("suoni")?;
     session.point_in(Role::Radio, "Completo")?;
-    session.wheel(15)?;
+    session.wheel(20)?;
     session.look("rete")?;
     session.click_in(Role::Button, LOST)?;
     session.look("finestra")?;
@@ -1223,8 +1234,8 @@ fn anna_chooses(session: &mut Session) -> Outcome {
     session.look("aspetto")?;
     session.touch_in(Role::NavigationItem, "Suoni")?;
     session.look("suoni")?;
-    session.point_in(Role::Radio, "Completo")?;
-    session.wheel(23)?;
+    session.point_in(Role::Radio, "Scelta automatica: Audio del computer")?;
+    session.wheel(28)?;
     session.look("dispositivi")?;
     // Dove la finestra che si apre non ha nulla: il mouse, anche fermo, evidenzia ciò che gli compare sotto.
     session.point_at(400, 690)?;

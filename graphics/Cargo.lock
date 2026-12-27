@@ -631,8 +631,10 @@ name = "nova-app-protocol"
 version = "0.0.0"
 dependencies = [
  "nova-abi",
+ "nova-audio-protocol",
  "nova-net-protocol",
  "nova-permissions",
+ "nova-sound",
 ]
 
 [[package]]
@@ -701,6 +703,7 @@ version = "0.0.0"
 dependencies = [
  "nova-app-client",
  "nova-app-protocol",
+ "nova-audio-protocol",
  "nova-compositor",
  "nova-desktop",
  "nova-display-client",
@@ -717,6 +720,7 @@ dependencies = [
  "nova-preferences-client",
  "nova-renderer",
  "nova-rt",
+ "nova-sound",
  "nova-supervision",
  "nova-system-sounds",
  "nova-system-sounds-client",
@@ -1402,6 +1406,7 @@ version = "0.0.0"
 dependencies = [
  "nova-app-client",
  "nova-app-manifest",
+ "nova-audio-protocol",
  "nova-clock-client",
  "nova-display-client",
  "nova-display-protocol",
@@ -1414,6 +1419,7 @@ dependencies = [
  "nova-preferences",
  "nova-preferences-client",
  "nova-rt",
+ "nova-sound",
  "nova-system-sounds",
  "nova-system-sounds-client",
  "nova-time-zone",

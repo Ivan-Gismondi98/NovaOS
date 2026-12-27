@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 28% fatto, 72% da fare.**
 
-Su 241 voci, 8 sono complete, 160 funzionano solo in QEMU e 73 sono da fare.
+Su 241 voci, 8 sono complete, 161 funzionano solo in QEMU e 72 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 241 voci, 8 sono complete, 160 funzionano solo in QEMU e 73 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 26% | 0 | 7 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 16 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 56 | 11 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 42% | 0 | 57 | 10 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -162,7 +162,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Registra dal microfono solo con il permesso dell'utente, che si può ritirare durante l'uso.
 - Usa le schede Intel HDA, quelle di quasi tutti i computer. Trova da solo altoparlanti, cuffie e microfono; con le cuffie collegate gli altoparlanti tacciono. Se il computer è molto occupato si può sentire una breve pausa, ma il suono non si perde. Finora è provato solo con schede simulate.
 - Il suono passa a cuffie e casse USB appena si collegano, senza interrompere chi sta suonando, e torna al computer quando si tolgono.
-- Il dispositivo da cui ascoltare o con cui registrare si può anche scegliere, riconoscendolo dal nome. Manca ancora la pagina in RustySettings.
+- Il dispositivo da cui ascoltare o con cui registrare si può anche scegliere, riconoscendolo dal nome. Si sceglie nella pagina Suoni delle Impostazioni.
 - Contiene i 40 suoni ufficiali di NOVA OS. NOVA Sound Manager li riproduce ed evita ripetizioni e raffiche. Se esclude un suono del sistema, il registro ne dice il motivo.
 - Ogni utente ha profilo, volume e suoni sostitutivi propri, conservati tra una sessione e l'altra.
 - Hanno un suono l'avvio, lo spegnimento, l'accesso, l'uscita, lo schermo bloccato o sbloccato, la rete persa o ripristinata, un aggiornamento completato o fallito, i dischi USB, le copie di sicurezza e gli errori del sistema.
@@ -391,7 +391,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 - Ogni utente ritrova le proprie scelte dopo il riavvio. Un file rovinato o uno spegnimento improvviso non impediscono l'accesso.
 
-**Limiti:** le Impostazioni non comprendono ancora i dispositivi audio, e degli schermi non cambiano risoluzione e frequenza. La scrivania si usa in QEMU e non è ancora provata su un computer vero. Le icone delle applicazioni installate sono generiche. RustyFiles non modifica i dischi NTFS e non apre ancora i file con altre applicazioni. Luminosità, Bluetooth e batteria non sono ancora disponibili. Con il tocco non si seleziona il testo di un campo. La voce del lettore dello schermo non è ancora stata provata da chi ne ha bisogno. Il tocco è provato solo con uno schermo tattile virtuale.
+**Limiti:** degli schermi le Impostazioni non cambiano risoluzione e frequenza. La scrivania si usa in QEMU e non è ancora provata su un computer vero. Le icone delle applicazioni installate sono generiche. RustyFiles non modifica i dischi NTFS e non apre ancora i file con altre applicazioni. Luminosità, Bluetooth e batteria non sono ancora disponibili. Con il tocco non si seleziona il testo di un campo. La voce del lettore dello schermo non è ancora stata provata da chi ne ha bisogno. Il tocco è provato solo con uno schermo tattile virtuale.
 
 **Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [impostazioni](docs/apps/impostazioni.md) · [RustyFiles](docs/apps/rustyfiles.md) · [RustyMonitor](docs/apps/rustymonitor.md) · [RustyShot](docs/apps/rustyshot.md) · [RustyTerminal](docs/apps/rustyterminal.md) · [Edit Mode](docs/design/NOVA_EDIT_MODE.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
 <!-- fine area: desktop -->

@@ -8,12 +8,14 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
 nova-file-choice = { path = "../../applications/nova-file-choice" }
 nova-interaction = { path = "../nova-interaction" }
 nova-net-protocol = { path = "../../network/nova-net-protocol" }
 nova-permissions = { path = "../../services/nova-permissions" }
 nova-preferences = { path = "../../services/nova-preferences" }
 nova-time-zone = { path = "../../services/nova-time-zone" }
+nova-sound = { path = "../../drivers/nova-sound" }
 nova-system-sounds = { path = "../../audio/nova-system-sounds" }
 nova-ui = { path = "../nova-ui" }
 
