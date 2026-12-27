@@ -529,7 +529,7 @@ I documenti di ogni area sono nella sua sezione.
 
 | Documento | Contenuto |
 |---|---|
-| [Specifica REV19](NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV19.md) | Riferimento vincolante del progetto |
+| [Specifica REV20](NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV20.md) | Riferimento vincolante del progetto |
 | [Avanzamento del lavoro](docs/avanzamento.md) | Voci fatte e da fare, fase per fase |
 | [Registro delle decisioni](docs/decisions/README.md) | Decisioni approvate, proposte e punti aperti |
 | [Ambiente Windows/WSL2](docs/development/ambiente-windows-wsl.md) | Preparazione del computer di sviluppo |
