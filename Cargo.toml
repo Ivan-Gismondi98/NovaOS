@@ -45,6 +45,7 @@ members = [
     "drivers/nova-ethernet-port",
     "drivers/nova-evdev",
     "drivers/nova-gpu-manager",
+    "drivers/nova-hda",
     "drivers/nova-hid",
     "drivers/nova-input",
     "drivers/nova-input-client",
@@ -283,6 +284,12 @@ opt-level = "s"
 opt-level = "s"
 
 [profile.dev.package.nova-test-program]
+opt-level = "s"
+
+[profile.dev.package.nova-hda]
+opt-level = "s"
+
+[profile.dev.package.nova-sound-driver]
 opt-level = "s"
 
 # Correzioni non ancora presenti nella versione pubblicata: vedere third_party/README.md.

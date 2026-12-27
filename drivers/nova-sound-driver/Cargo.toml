@@ -1,6 +1,6 @@
 [package]
 name = "nova-sound-driver"
-description = "Driver della scheda audio virtuale VirtIO per NOVA OS"
+description = "Driver delle schede audio Intel HDA e VirtIO per NOVA OS"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,6 +20,8 @@ bench = false
 [dependencies]
 nova-driver = { path = "../nova-driver" }
 nova-driver-manifest = { path = "../nova-driver-manifest" }
+nova-hda = { path = "../nova-hda" }
+nova-registers = { path = "../nova-registers" }
 nova-sound = { path = "../nova-sound" }
 nova-sound-port = { path = "../nova-sound-port" }
 nova-rt = { path = "../../userland/nova-rt" }
