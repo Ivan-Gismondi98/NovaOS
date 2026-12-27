@@ -12,6 +12,7 @@ use nova_window_manager::{
 };
 
 use crate::blend::{PIXEL, make_opaque, mask, swap_red_and_blue, under};
+use crate::departure::Departure;
 use crate::entrance::Entrance;
 use crate::frame::{Frame, Look, Metrics, style};
 use crate::glass::{Glass, Shape};
@@ -30,6 +31,9 @@ pub trait Contents {
 
 /// Memoria dello schermo: 32 bit per pixel, in ordine blu, verde e rosso. Le righe sono contigue.
 pub trait Output {
+    /// Rilegge ciò che è stato scritto.
+    fn read(&self, offset: usize, target: &mut [u8]);
+
     fn write(&mut self, offset: usize, pixels: &[u8]);
 }
 
@@ -120,6 +124,8 @@ pub struct Canvas {
     clock: Option<Duration>,
     /// Superfici che stanno comparendo, e da quando.
     entrances: Vec<((WindowKey, bool), Duration)>,
+    /// Ciò che si è chiuso e sta scomparendo.
+    departure: Option<Departure>,
     /// Zone in cui puntatore, avviso o posto sono cambiati dall'ultima immagine.
     overlay_damage: Vec<Zone>,
     /// Tutto lo schermo è da ridisegnare.
@@ -159,6 +165,7 @@ impl Canvas {
             landing: None,
             clock: None,
             entrances: Vec::new(),
+            departure: None,
             overlay_damage: Vec::new(),
             is_stale: true,
             spans: Spans::default(),
@@ -171,7 +178,7 @@ impl Canvas {
         }
     }
 
-    /// Ora della prossima immagine: da qui in poi finestre, menu e notifiche compaiono gradualmente, secondo il
+    /// Ora della prossima immagine: da qui in poi finestre, menu e notifiche compaiono e scompaiono gradualmente, secondo il
     /// movimento scelto dall'utente.
     pub fn set_clock(&mut self, now: Duration) {
         self.clock = Some(now);
@@ -179,7 +186,7 @@ impl Canvas {
 
     /// Vero se la prossima immagine sarà diversa anche senza altri cambiamenti.
     pub fn is_animating(&self) -> bool {
-        !self.entrances.is_empty()
+        !self.entrances.is_empty() || self.departure.is_some()
     }
 
     pub fn screen(&self) -> Screen {
@@ -322,7 +329,7 @@ impl Canvas {
         output: &mut dyn Output,
     ) -> Result<Damage, String> {
         let mut damage = Damage::default();
-        self.refresh(manager, changed, painter, &mut damage)?;
+        self.refresh(manager, changed, painter, output, &mut damage)?;
         self.set_landing(manager.landing());
         for zone in self.overlay_damage.drain(..) {
             damage.add(zone, Zone::new(0, 0, self.width, self.height));
@@ -335,6 +342,9 @@ impl Canvas {
                 self.compose_row(contents, y, zone.left, zone.right);
                 let row = &mut self.row[..zone.width() as usize * PIXEL];
                 swap_red_and_blue(row);
+                if let Some(departure) = &self.departure {
+                    departure.cover(row, y, zone.left);
+                }
                 let offset = (y * self.width + zone.left) as usize * PIXEL;
                 output.write(offset, row);
             }
@@ -376,6 +386,7 @@ impl Canvas {
         manager: &WindowManager,
         changed: &[Changed],
         painter: &mut VelloEngine,
+        output: &dyn Output,
         damage: &mut Damage,
     ) -> Result<(), String> {
         let area = self.area();
@@ -419,6 +430,7 @@ impl Canvas {
         }
 
         self.enter(&mut next, damage);
+        self.leave(&next, manager.is_locked(), output, damage);
 
         // La stessa finestra può comparire intera e come anteprima, su schermi diversi o in momenti diversi.
         let find = |list: &[Shown], (key, is_preview)| {
@@ -504,6 +516,32 @@ impl Canvas {
         let was_moving = self.shown.iter().filter(|shown| shown.entrance.is_some());
         for zone in was_moving.map(Shown::whole) {
             damage.add(zone, self.area());
+        }
+    }
+
+    /// Fa scomparire gradualmente ciò che era nell'ultima immagine e in `next` non c'è più. Quando lo schermo si blocca
+    /// non deve restare visibile nulla, nemmeno per un istante.
+    fn leave(&mut self, next: &[Shown], is_locked: bool, output: &dyn Output, damage: &mut Damage) {
+        let area = self.area();
+        let last = self.departure.take();
+        if let Some(departure) = &last {
+            damage.add(departure.zone, area);
+        }
+        let Some(now) = self.clock.filter(|_| !is_locked && !self.is_stale) else {
+            return;
+        };
+        let is_gone = |old: &&Shown| next.iter().all(|shown| shown.identity() != old.identity());
+        let gone = self.shown.iter().filter(is_gone).map(Shown::whole);
+        let Some(zone) = gone.reduce(Zone::union) else {
+            let motion = self.theme.motion;
+            self.departure = last.and_then(|mut last| last.advance(now, motion).then_some(last));
+            return;
+        };
+        // Se qualcosa stava già scomparendo si prosegue da come si vede adesso.
+        let zone = last.map_or(zone, |last| last.zone.union(zone));
+        if let Some(zone) = zone.intersection(area) {
+            damage.add(zone, area);
+            self.departure = Departure::new(zone, self.width, output, now, self.theme.motion);
         }
     }
 

@@ -56,6 +56,10 @@ impl Contents for Memories {
 struct Memory(Vec<u8>);
 
 impl Output for Memory {
+    fn read(&self, offset: usize, target: &mut [u8]) {
+        target.copy_from_slice(&self.0[offset..offset + target.len()]);
+    }
+
     fn write(&mut self, offset: usize, pixels: &[u8]) {
         self.0[offset..offset + pixels.len()].copy_from_slice(pixels);
     }
@@ -745,4 +749,67 @@ fn a_new_window_appears_gradually_and_ends_in_its_place() {
     assert!(captures.iter().all(|capture| *capture == images[3]));
     computer.canvas.set_clock(start + Duration::from_secs(1));
     assert!(computer.update().is_empty());
+}
+
+#[test]
+fn a_closed_window_disappears_gradually() {
+    let mut computer = Computer::new((800, 600), 100);
+    computer.open(1, size(400, 300), "Resta");
+    computer.update();
+    let without = computer.memory.0.clone();
+    computer.open(2, size(300, 200), "Si chiude");
+    computer.update();
+    let with = computer.memory.0.clone();
+    let start = Duration::from_secs(5);
+    computer.request(&Request::Close(WindowId(2)));
+    let mut images = Vec::new();
+    for time in [0, 60, 90, 200] {
+        let now = start + Duration::from_millis(time);
+        computer.canvas.set_clock(now);
+        computer.update();
+        images.push(computer.memory.0.clone());
+        assert_eq!(computer.canvas.is_animating(), time < 200);
+        // Chi legge lo schermo non la trova già più.
+        assert!(captured(&mut computer) == without);
+    }
+    // Il titolo dell'altra, che ora è in uso, cambia subito.
+    let middle = (300 * 800 + 400) * 4;
+    let color = |image: &[u8]| image[middle..middle + 4].to_vec();
+    assert_eq!(color(&images[0]), color(&with));
+    assert_ne!(color(&with), color(&without));
+    assert!(images[1] != with && images[1] != images[2] && images[2] != without);
+    assert!(images[3] == without);
+}
+
+#[test]
+fn a_locked_screen_shows_nothing_of_what_was_closing() {
+    let mut computer = Computer::new((800, 600), 100);
+    computer.update();
+    let empty = computer.memory.0.clone();
+    computer.open(1, size(300, 200), "Riservata");
+    computer.open(2, size(300, 200), "Si chiude");
+    computer.update();
+    computer.canvas.set_clock(Duration::from_secs(5));
+    computer.request(&Request::Close(WindowId(2)));
+    computer.update();
+    assert!(computer.canvas.is_animating());
+    computer.manager.lock();
+    computer.update();
+    assert!(computer.memory.0 == empty);
+    assert!(!computer.canvas.is_animating());
+}
+
+#[test]
+fn without_motion_a_window_closes_at_once() {
+    let mut computer = Computer::new((800, 600), 100);
+    computer.theme.motion = nova_theme::Motion::Off;
+    computer.canvas.set_theme(computer.theme, None);
+    computer.update();
+    let empty = computer.memory.0.clone();
+    computer.open(1, size(300, 200), "Prova");
+    computer.update();
+    computer.canvas.set_clock(Duration::from_secs(5));
+    computer.request(&Request::Close(WindowId(1)));
+    computer.update();
+    assert!(computer.memory.0 == empty);
 }

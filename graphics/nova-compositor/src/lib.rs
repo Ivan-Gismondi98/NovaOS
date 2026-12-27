@@ -22,6 +22,7 @@ mod arrange;
 mod blend;
 mod canvas;
 mod cursor;
+mod departure;
 mod entrance;
 mod frame;
 mod glass;

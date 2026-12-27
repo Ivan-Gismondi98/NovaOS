@@ -68,7 +68,7 @@ Gli appunti restano nella memoria del servizio e si perdono alla fine della sess
 
 - A ogni aggiornamento dello schermo si ridisegnano solo le zone cambiate, partendo dalla finestra davanti. Ciò che è coperto non si calcola.
 - Dove il contenuto di una finestra è trasparente si vede il colore del tema oppure, con la [trasparenza](../decisions/0105-trasparenza-delle-superfici.md), lo sfondo sfocato. Mai le altre finestre. Le superfici della scrivania lasciano vedere anche le finestre, ma solo attorno alla loro parte utile.
-- Finestre, menu e notifiche compaiono con una breve [animazione](../decisions/0137-animazioni.md), secondo la preferenza `movimento`. Tasti e clic funzionano da subito. Blocco e chiusura non sono animati.
+- Finestre, menu e notifiche compaiono con una breve [animazione](../decisions/0137-animazioni.md) e si [dissolvono](../decisions/0155-animazioni-di-chiusura.md) quando si chiudono o si cambia desktop, secondo la preferenza `movimento`. Tasti e clic funzionano da subito. Il blocco dello schermo non è animato.
 - Lo sfondo è quello del tema, letto dalla cartella `sfondi` del volume di sistema. Se manca o non si legge resta un colore uniforme.
 
 ## Finestre

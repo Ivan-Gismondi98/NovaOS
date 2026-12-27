@@ -37,6 +37,10 @@ impl Contents for Memories {
 struct Memory(Vec<u8>);
 
 impl Output for Memory {
+    fn read(&self, offset: usize, target: &mut [u8]) {
+        target.copy_from_slice(&self.0[offset..offset + target.len()]);
+    }
+
     fn write(&mut self, offset: usize, pixels: &[u8]) {
         self.0[offset..offset + pixels.len()].copy_from_slice(pixels);
     }

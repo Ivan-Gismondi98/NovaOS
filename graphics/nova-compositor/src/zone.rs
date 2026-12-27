@@ -54,7 +54,7 @@ impl Zone {
         (common.left < common.right && common.top < common.bottom).then_some(common)
     }
 
-    fn union(self, other: Self) -> Self {
+    pub(crate) fn union(self, other: Self) -> Self {
         Self::new(
             self.left.min(other.left),
             self.top.min(other.top),

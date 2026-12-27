@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 26% fatto, 74% da fare.**
 
-Su 195 voci, 7 sono complete, 113 funzionano solo in QEMU e 75 sono da fare.
+Su 195 voci, 7 sono complete, 114 funzionano solo in QEMU e 74 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 195 voci, 7 sono complete, 113 funzionano solo in QEMU e 75 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 22% | 0 | 5 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `███░░░░░░░` 36% | 0 | 28 | 10 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `███░░░░░░░` 38% | 0 | 29 | 9 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -219,7 +219,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Le applicazioni con il permesso inviano notifiche, che compaiono nell'angolo senza interrompere chi scrive. Si possono silenziare una per una o tutte. Non restano sul disco.
 - I desktop virtuali separano i lavori: se ne apre uno nuovo quando serve, da tasti, gesti o menu, e quelli vuoti si chiudono da soli.
 - La panoramica mostra insieme tutte le finestre. Le anteprime le disegna il servizio grafico: la scrivania non può leggere il contenuto delle applicazioni.
-- Finestre, menu e notifiche compaiono con una breve animazione, che nelle Impostazioni si può ridurre o spegnere.
+- Finestre, menu e notifiche compaiono e si chiudono con una breve animazione, anche passando da un desktop all'altro. Nelle Impostazioni si può ridurre o spegnere.
 - La scrivania è un programma separato: se si interrompe, le finestre restano aperte e la scrivania riparte da sola.
 
 - Con Edit Mode il dock si sposta, si ridimensiona e si riordina vedendo subito il risultato, con mouse, tocco o tastiera. Senza conferma torna com'era.

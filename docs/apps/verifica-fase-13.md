@@ -21,7 +21,7 @@ I requisiti sono quelli della Fase 13 della specifica, del piano approvato il 26
 | Lettore dello schermo | In parte: frasi complete, manca la voce | Scenario `lettore` |
 | Uso con la sola tastiera | Raggiunto | Parti degli scenari `scrivania`, `launcher`, `disposizione`, `gesti` e `accesso` |
 | Contrasto e testo ingrandito | Raggiunto | Controllo automatico dei colori di ogni tema; testo al 200% su Linux in scrivania, Impostazioni e RustyFiles |
-| Animazioni, anche ridotte o spente | In parte: si anima la comparsa, non la chiusura né il cambio di desktop | Prove su Linux per i passaggi intermedi, scenari in QEMU per l'immagine finale; [decisione 0137](../decisions/0137-animazioni.md) |
+| Animazioni, anche ridotte o spente | Raggiunto | Prove su Linux per i passaggi intermedi, scenari in QEMU per l'immagine finale; decisioni [0137](../decisions/0137-animazioni.md) e [0155](../decisions/0155-animazioni-di-chiusura.md) |
 
 ## Precisazioni del responsabile del progetto
 
@@ -48,4 +48,4 @@ I [tempi delle finestre](../display/verifica-fase-12.md#tempi) su un computer re
 
 1. La scelta della libreria per la voce, che riguarda la licenza di ciò che si distribuisce.
 2. L'esame visivo e dell'uso, con [`cargo nova desktop`](../development/build-e-test.md#usare-nova-os).
-3. La misura dei tempi con KVM, ora che finestre e menu compaiono con un'animazione.
+3. La misura dei tempi con KVM, ora che finestre e menu compaiono e si chiudono con un'animazione.
