@@ -33,7 +33,7 @@ Il lettore dovrà leggere quell'albero, non lo schermo. Restano da decidere nell
 
 ## Conseguenze
 
-- Ogni programma contiene carattere, icone e disegno: quello di prova occupa circa 4,8 MB. La memoria riservata a `nova-system` sale fino a 4600 pagine, perché per avviarlo ne tiene due copie. Su un computer con poca memoria resta di 3000: riservarne di più toglierebbe spazio alle applicazioni. Anche `nova-permission-engine` dovrà crescere prima della prima applicazione installata con i componenti.
+- Ogni programma contiene carattere, icone e disegno: quello di prova occupa circa 4,8 MB. La memoria riservata a `nova-system` sale fino a 4600 pagine, perché per avviarlo ne tiene due copie. Su un computer con poca memoria resta di 3000: riservarne di più toglierebbe spazio alle applicazioni. Dal 27 dicembre sono da 4900 a 6400: con il numero dei servizi sono cresciute anche le copie che tiene per riavviarli. Anche `nova-permission-engine` dovrà crescere prima della prima applicazione installata con i componenti.
 - Il tema che cambia con l'ora richiede il servizio delle preferenze, tappa 13.2: fino ad allora vale mezzogiorno.
 
 ## Verifica
