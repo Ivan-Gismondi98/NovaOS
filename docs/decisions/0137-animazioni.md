@@ -18,7 +18,7 @@ Il piano della tappa 13.9 prevede animazioni riducibili. L'utente può già sceg
 | Quanto dura | 280 ms per le finestre, 200 per il resto, come nel Design System | Durate già proposte |
 | Movimento ridotto | Solo la dissolvenza, al massimo 120 ms | Chi soffre il movimento non deve vederne |
 | Animazioni spente | Tutto compare subito | È ciò che si è chiesto |
-| Ciò che si chiude | Sparisce subito | Tenerne l'immagine richiede memoria di un programma che può non esserci più |
+| Ciò che si chiude | Sparisce subito. *Sostituita dalla decisione [0155](0155-animazioni-di-chiusura.md)* | Tenerne l'immagine richiede memoria di un programma che può non esserci più |
 | Blocco dello schermo | Le finestre spariscono subito, e solo dopo compare la schermata di accesso | Il contenuto non deve restare visibile nemmeno per un istante |
 | Chi le disegna | Il servizio grafico, senza chiedere nulla ai programmi | Un'applicazione lenta non le rallenta |
 | Chi legge lo schermo | Trova ogni cosa già al suo posto | Un'immagine a metà non serve a nessuno |

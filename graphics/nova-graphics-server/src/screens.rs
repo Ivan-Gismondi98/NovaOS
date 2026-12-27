@@ -48,6 +48,10 @@ struct Surface {
 struct Memory(Mapping);
 
 impl Output for Memory {
+    fn read(&self, offset: usize, target: &mut [u8]) {
+        self.0.read(offset, target);
+    }
+
     fn write(&mut self, offset: usize, pixels: &[u8]) {
         self.0.write(offset, pixels);
     }

@@ -55,6 +55,15 @@ pub(crate) fn mask(row: &mut [u8], coverage: impl Iterator<Item = u8>) {
     }
 }
 
+/// Porta ogni pixel verso `other`, secondo `opacity`. Due pixel uguali restano uguali.
+pub(crate) fn mix(row: &mut [u8], other: &[u8], opacity: u8) {
+    let (more, less) = (u16::from(opacity), u16::from(255 - opacity));
+    for (value, other) in row.iter_mut().zip(other) {
+        let sum = u16::from(*value) * less + u16::from(*other) * more + 128;
+        *value = ((sum + (sum >> 8)) >> 8) as u8;
+    }
+}
+
 /// Scambia rosso e blu: gli schermi vogliono prima il blu.
 pub(crate) fn swap_red_and_blue(row: &mut [u8]) {
     for pixel in row.as_chunks_mut::<PIXEL>().0 {
@@ -72,6 +81,19 @@ mod tests {
             for factor in 0..=255_u8 {
                 let exact = (u32::from(value) * u32::from(factor) * 2 + 255) / 510;
                 assert_eq!(u32::from(scaled(value, factor)), exact);
+            }
+        }
+    }
+
+    #[test]
+    fn mixed_pixels_stay_between_the_two() {
+        for opacity in 0..=255_u8 {
+            for value in 0..=255_u8 {
+                let mut row = [value, value, 0, 255];
+                mix(&mut row, &[value, 0, 255, 255], opacity);
+                assert_eq!((row[0], row[3]), (value, 255));
+                assert_eq!(row[1], scaled(value, 255 - opacity));
+                assert_eq!(row[2], opacity);
             }
         }
     }

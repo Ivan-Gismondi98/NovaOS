@@ -199,7 +199,7 @@ Peso 8, in corso.
 - QEMU, `desktop`: panoramica delle finestre, con anteprime che la scrivania non può leggere
 - QEMU, `desktop`: finestre affiancate con tastiera o mouse
 - QEMU, `desktop`: comparsa graduale di finestre e menu, che si può ridurre o spegnere
-- da fare: animazioni di chiusura e del cambio di desktop
+- QEMU, `desktop`: dissolvenza di ciò che si chiude e del cambio di desktop
 - QEMU, `accesso`: schermata di accesso e blocco dello schermo, anche durante un guasto
 - QEMU, `inattivita`: blocco automatico dopo un periodo di inattività
 - QEMU, `impostazioni`: RustySettings, con aspetto, dock e permessi delle applicazioni
