@@ -247,7 +247,7 @@ fn mario_files(session: &mut Session) -> Outcome {
     session.click_in(Role::NavigationItem, files::STICK)?;
     session.look("chiavetta")?;
     session.click_in(Role::ListItem, "Relazione finale.txt")?;
-    session.look("sola-lettura")?;
+    session.look("relazione")?;
     session.click_in(Role::Button, "Copia")?;
     session.click_in(Role::NavigationItem, "Documenti")?;
     session.click_in(Role::Button, "Incolla")?;
@@ -266,6 +266,23 @@ fn mario_files(session: &mut Session) -> Outcome {
     session.look("domanda")?;
     session.click_in(Role::Button, "Elimina per sempre")?;
     session.look("eliminato")?;
+
+    // Tra due dischi si copia, si confronta e poi si elimina.
+    session.click_in(Role::NavigationItem, "Documenti")?;
+    session.click_in(Role::ListItem, "lettera.txt")?;
+    session.click_in(Role::Button, "Taglia")?;
+    session.click_in(Role::NavigationItem, files::STICK)?;
+    session.click_in(Role::Button, "Incolla")?;
+    session.look("sulla-chiavetta")?;
+    session.click_in(Role::Button, "Crea cartella")?;
+    session.write("da portare")?;
+    session.key(ENTER)?;
+    session.look("cartella-sulla-chiavetta")?;
+    session.click_in(Role::ListItem, "Relazione finale.txt")?;
+    session.click_in(Role::Button, "Elimina")?;
+    session.look("senza-cestino")?;
+    session.click_in(Role::Button, "Elimina per sempre")?;
+    session.look("chiavetta-pronta")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")

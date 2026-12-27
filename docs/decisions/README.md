@@ -282,5 +282,6 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0135](0135-lettore-dello-schermo.md) | Lettore dello schermo | Piano approvato, dettagli da rivedere; voce da scegliere |
 | [0136](0136-finestre-affiancate.md) | Finestre affiancate | Piano approvato, dettagli da rivedere |
 | [0137](0137-animazioni.md) | Animazioni della scrivania | Piano approvato, dettagli da rivedere |
+| [0138](0138-scrittura-sui-dischi-esterni.md) | RustyFiles scrive sui dischi esterni | Piano approvato, dettagli da rivedere |
 | [0140](0140-pagina-dei-suoni.md) | Pagina dei suoni nelle Impostazioni | Piano approvato, dettagli da rivedere |
 | [0141](0141-suoni-della-scrivania.md) | Suoni della scrivania e del Cestino | Piano approvato, dettagli da rivedere |

@@ -20,18 +20,29 @@ use rusty_files::{Disk, Disks, Files, Place};
 const DELETE: u16 = 0x4c;
 const ENTER: u16 = 0x28;
 const F2: u16 = 0x3b;
+const STICK: &str = "LE MIE FOTO";
 
 /// Dischi finti, e quelli aperti in questo momento.
 #[derive(Clone, Default)]
-struct Fake(Rc<RefCell<(Vec<Disk>, Vec<PathBuf>)>>);
+struct Fake(Rc<RefCell<State>>);
+
+#[derive(Default)]
+struct State {
+    disks: Vec<Disk>,
+    open: Vec<PathBuf>,
+    changing: Vec<PathBuf>,
+    /// Dischi che risulteranno in sola lettura.
+    is_read_only: bool,
+    has_lost_changes: bool,
+}
 
 impl Disks for Fake {
     fn look(&mut self) -> Vec<Disk> {
-        self.0.borrow().0.clone()
+        self.0.borrow().disks.clone()
     }
 
     fn open(&mut self, disk: &Disk) -> Result<(), String> {
-        let open = &mut self.0.borrow_mut().1;
+        let open = &mut self.0.borrow_mut().open;
         if !open.contains(&disk.path) {
             open.push(disk.path.clone());
         }
@@ -39,7 +50,30 @@ impl Disks for Fake {
     }
 
     fn close(&mut self, disk: &Disk) {
-        self.0.borrow_mut().1.retain(|path| *path != disk.path);
+        let mut state = self.0.borrow_mut();
+        assert!(state.changing.is_empty());
+        state.open.retain(|path| *path != disk.path);
+    }
+
+    fn change(&mut self, disk: &Disk) -> Result<(), String> {
+        let mut state = self.0.borrow_mut();
+        if state.is_read_only {
+            state.disks[0].is_writable = false;
+            return Err("Si può soltanto leggere.".into());
+        }
+        state.changing.push(disk.path.clone());
+        Ok(())
+    }
+
+    fn save(&mut self, disk: &Disk) -> Result<(), String> {
+        let changing = &mut self.0.borrow_mut().changing;
+        assert!(changing.contains(&disk.path));
+        changing.retain(|path| *path != disk.path);
+        Ok(())
+    }
+
+    fn has_lost_changes(&mut self) -> bool {
+        std::mem::take(&mut self.0.borrow_mut().has_lost_changes)
     }
 }
 
@@ -108,6 +142,18 @@ impl Window {
             self.files.work();
         }
         self.view.invalidate();
+    }
+
+    /// Collega la chiavetta e ne restituisce la cartella.
+    fn plug(&mut self) -> PathBuf {
+        let path = self.root.with_file_name("chiavetta");
+        self.disks.0.borrow_mut().disks.push(Disk {
+            name: STICK.into(),
+            path: path.clone(),
+            is_writable: true,
+        });
+        self.look();
+        path
     }
 
     /// Fino al prossimo controllo dei dischi.
@@ -383,18 +429,10 @@ fn names_are_checked() {
 #[test]
 fn a_removed_disk_closes_its_tabs() {
     let mut window = Window::new();
-    let path = window.root.with_file_name("chiavetta");
-    let disk = Disk {
-        name: "Disco da 32,0 GB".into(),
-        path: path.clone(),
-    };
-    window.disks.0.borrow_mut().0.push(disk);
-    window.look();
-    window.go("Disco da 32,0 GB");
+    let path = window.plug();
+    window.go(STICK);
     assert_eq!(window.names(), ["foto.jpg"]);
     window.item("foto.jpg");
-    assert!(window.find(Role::Button, "Elimina").unwrap().disabled);
-    assert!(window.find(Role::Button, "Taglia").unwrap().disabled);
     window.press("Copia");
     window.go("Documenti");
     window.press("Incolla");
@@ -402,17 +440,83 @@ fn a_removed_disk_closes_its_tabs() {
 
     // Resta aperto finché si può incollare ancora.
     window.look();
-    assert_eq!(window.disks.0.borrow().1, std::slice::from_ref(&path));
+    assert_eq!(window.disks.0.borrow().open, std::slice::from_ref(&path));
     window.item("lettera.txt");
     window.press("Copia");
     window.look();
-    assert!(window.disks.0.borrow().1.is_empty());
+    assert!(window.disks.0.borrow().open.is_empty());
 
-    window.go("Disco da 32,0 GB");
-    window.disks.0.borrow_mut().0.clear();
+    window.go(STICK);
+    window.disks.0.borrow_mut().disks.clear();
     window.look();
     assert_eq!(*window.files.place(), Place::Folder(window.root.clone()));
     assert_eq!(window.message(), "Il disco è stato tolto.");
+}
+
+#[test]
+fn a_disk_is_saved_after_every_change() {
+    let mut window = Window::new();
+    let path = window.plug();
+    // Una copia rimasta a metà perché il disco era stato tolto.
+    fs::write(path.join(".rustyfiles-incompleto-0"), "Gen").unwrap();
+    window.item("lettera.txt");
+    window.press("Copia");
+    window.go(STICK);
+    window.press("Incolla");
+    let done = "1 elemento copiato. Ora puoi togliere il disco.";
+    assert_eq!(window.message(), done);
+    assert!(window.disks.0.borrow().changing.is_empty());
+    assert_eq!(fs::read_dir(&path).unwrap().count(), 2);
+    // Per annullare servirebbe un Cestino.
+    assert!(window.find(Role::Button, "Annulla").unwrap().disabled);
+
+    window.item("lettera.txt");
+    window.key(F2, false);
+    window.click(Role::TextField, "Nome");
+    window.key(0x4d, false);
+    window.write("2");
+    window.press("Rinomina");
+    assert!(path.join("lettera.txt2").exists());
+    window.press("Annulla");
+    assert!(path.join("lettera.txt").exists());
+
+    window.item("foto.jpg");
+    window.press("Taglia");
+    window.go("Documenti");
+    window.press("Incolla");
+    assert!(window.root.join("foto.jpg").exists() && !path.join("foto.jpg").exists());
+
+    window.go(STICK);
+    window.item("lettera.txt");
+    window.key(DELETE, false);
+    window.key(ENTER, false);
+    assert!(path.join("lettera.txt").exists());
+    window.key(DELETE, false);
+    window.press("Elimina per sempre");
+    assert!(window.names().is_empty() && !path.join("lettera.txt").exists());
+    assert_eq!(window.read("lettera.txt"), "Gentile");
+    assert!(window.disks.0.borrow().changing.is_empty());
+}
+
+#[test]
+fn a_disk_that_cannot_change_says_so() {
+    let mut window = Window::new();
+    let path = window.plug();
+    window.disks.0.borrow_mut().is_read_only = true;
+    window.item("lettera.txt");
+    window.press("Taglia");
+    window.go(STICK);
+    window.press("Incolla");
+    assert!(window.message().contains("soltanto leggere"));
+    assert!(window.find(Role::Button, "Incolla").unwrap().disabled);
+    assert_eq!(fs::read_dir(&path).unwrap().count(), 1);
+    assert_eq!(window.read("lettera.txt"), "Gentile");
+
+    // Tolto troppo presto.
+    window.disks.0.borrow_mut().has_lost_changes = true;
+    window.disks.0.borrow_mut().disks.clear();
+    window.look();
+    assert!(window.message().contains("prima che finisse di salvare"));
 }
 
 #[test]

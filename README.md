@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 23% fatto, 77% da fare.**
 
-Su 181 voci, 5 sono complete, 95 funzionano solo in QEMU e 81 sono da fare.
+Su 182 voci, 5 sono complete, 96 funzionano solo in QEMU e 81 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 181 voci, 5 sono complete, 95 funzionano solo in QEMU e 81 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 20% | 0 | 4 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `███░░░░░░░` 31% | 0 | 19 | 11 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `███░░░░░░░` 32% | 0 | 20 | 11 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | in corso |
@@ -125,7 +125,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Una volta al giorno, se il disco esterno scelto è collegato, una copia di sicurezza della cartella personale si fa da sola. Se il disco viene tolto a metà, le copie precedenti restano.
 - Le copie di sicurezza sono cifrate e si aprono anche con una chiave di recupero da conservare su carta. Una copia dura 90 giorni; l'ultima completa resta sempre.
 
-**Limiti:** il disco non è cifrato. I dischi NTFS si leggono ma non si modificano, e RustyFiles apre ancora ogni disco esterno in sola lettura. Manca l'interfaccia per preparare un disco, scegliere quello delle copie e ripristinare i file.
+**Limiti:** il disco non è cifrato. I dischi NTFS si leggono ma non si modificano. Manca l'interfaccia per preparare un disco, scegliere quello delle copie e ripristinare i file.
 
 **Approfondimenti:** [filesystem](docs/storage/filesystem.md) · [servizio dei file](docs/storage/servizio-dei-file.md) · [volumi](docs/storage/volumi.md) · [dischi esterni](docs/storage/dischi-esterni.md) · [copie di sicurezza](docs/storage/copie-di-sicurezza.md)
 <!-- fine area: file -->
@@ -273,16 +273,21 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate: RustyFiles con i documenti di due utenti.*
 
+![RustyFiles in NOVA OS: una lettera spostata sulla chiavetta «LE MIE FOTO», e la domanda prima di eliminare un file che lì non ha un Cestino](docs/design/prototipo/nova-os-chiavetta.jpg)
+
+*Schermate reali in QEMU, affiancate: la stessa finestra su una chiavetta USB.*
+
 - RustyFiles apre documenti e chiavette in più schede, cerca per nome e mostra l'inizio dei file di testo.
 - Una copia compare solo quando è completa e confrontata con l'originale. Se il computer si spegne a metà, l'originale resta intatto. Nessun file viene sostituito.
 - Ciò che si elimina va nel Cestino e si può ripristinare. Solo l'eliminazione definitiva chiede conferma. Quasi ogni azione si può annullare.
+- Sulle chiavette si copia e si sposta allo stesso modo. Dopo ogni azione RustyFiles salva tutto e dice che il disco si può togliere, senza doverlo espellere.
 
 - RustySettings è la prima applicazione del sistema: cambia aspetto e dock, e mostra per ogni applicazione i permessi chiesti e il motivo.
 - Tema, colore, contrasto, dimensione del testo e movimento si scelgono una volta e valgono per ogni finestra. L'aspetto può seguire l'ora.
 - Finestre, barra e dock possono lasciar intravedere lo sfondo sfocato. Per impostazione predefinita il sistema misura quanto costa e la accende solo se il computer è abbastanza veloce; le Impostazioni mostrano la differenza in millisecondi.
 - Ogni utente ritrova le proprie scelte dopo il riavvio. Un file rovinato o uno spegnimento improvviso non impediscono l'accesso.
 
-**Limiti:** le Impostazioni non comprendono ancora audio, schermi e rete. La scrivania si usa in QEMU e non è ancora provata su un computer vero. Le icone delle applicazioni installate sono generiche. RustyFiles legge le chiavette ma non le modifica, e non apre ancora i file con altre applicazioni. Luminosità, Bluetooth e batteria non sono ancora disponibili. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
+**Limiti:** le Impostazioni non comprendono ancora audio, schermi e rete. La scrivania si usa in QEMU e non è ancora provata su un computer vero. Le icone delle applicazioni installate sono generiche. RustyFiles non modifica i dischi NTFS, non prepara dischi vuoti e non apre ancora i file con altre applicazioni. Luminosità, Bluetooth e batteria non sono ancora disponibili. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
 
 **Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [impostazioni](docs/apps/impostazioni.md) · [RustyFiles](docs/apps/rustyfiles.md) · [Edit Mode](docs/design/NOVA_EDIT_MODE.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
 <!-- fine area: desktop -->

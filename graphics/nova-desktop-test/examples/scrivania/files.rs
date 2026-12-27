@@ -21,8 +21,8 @@ const DOCUMENTS: [(&str, &str); 5] = [
 ];
 /// Il 20 dicembre 2026.
 const DOCUMENTS_TIME: Duration = Duration::from_secs(1_797_760_800);
-/// Nome della chiavetta creata da `tools/nova-dev`, `external.rs`: la sua partizione è di 15 MiB.
-pub(crate) const STICK: &str = "Disco da 15,7 MB";
+/// Nome della chiavetta creata da `tools/nova-dev`, `external.rs`.
+pub(crate) const STICK: &str = "LE MIE FOTO";
 
 /// Cartelle con i documenti di un utente e con il contenuto della chiavetta.
 pub(crate) fn create(place: &Path, user: &str) -> Outcome<(PathBuf, PathBuf)> {
@@ -58,12 +58,29 @@ impl Disks for Stick {
         let stick = self.0.iter().map(|path| Disk {
             name: STICK.into(),
             path: path.clone(),
+            is_writable: true,
         });
         stick.collect()
     }
 
     fn open(&mut self, _disk: &Disk) -> Result<(), String> {
         Ok(())
+    }
+
+    fn change(&mut self, _disk: &Disk) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn save(&mut self, disk: &Disk) -> Result<(), String> {
+        // Tra due dischi veri si copia, e la copia ha la data di oggi. Qui la chiavetta è solo un'altra cartella.
+        let result = fs::read_dir(&disk.path).and_then(|mut entries| {
+            entries.try_for_each(|entry| File::open(entry?.path())?.set_modified(SystemTime::now()))
+        });
+        result.map_err(|error| error.to_string())
+    }
+
+    fn has_lost_changes(&mut self) -> bool {
+        false
     }
 
     fn close(&mut self, _disk: &Disk) {}

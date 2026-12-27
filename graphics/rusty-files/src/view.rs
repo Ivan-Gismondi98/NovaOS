@@ -137,7 +137,7 @@ impl Files {
 
     fn sidebar(&self, width: f32) -> Node {
         let place = &self.tab().place;
-        let is_home = self.is_writable();
+        let is_home = matches!(place, Place::Folder(folder) if folder.starts_with(&self.root));
         let mut nodes = vec![Node::nav_item(DOCUMENTS, "document", "Documenti", is_home)];
         nodes.extend((0..).zip(&self.found).map(|(index, disk)| {
             let is_open = matches!(place, Place::Folder(folder) if folder.starts_with(&disk.path));
@@ -410,6 +410,16 @@ fn show_dialog(dialog: &Dialog, width: f32) -> Layer {
             let text = Node::paragraph(text, TextRole::Body);
             (title, text, "Elimina per sempre", "Annulla")
         }
+        Dialog::Erase(paths) => {
+            let title = match &paths[..] {
+                [path] => format!("Eliminare «{}» per sempre?", text::name(path)),
+                paths => format!("Eliminare {} per sempre?", text::count(paths.len())),
+            };
+            let text =
+                "I dischi esterni non hanno un Cestino: non potrai più recuperare ciò che elimini.";
+            let text = Node::paragraph(text, TextRole::Body);
+            (title, text, "Elimina per sempre", "Annulla")
+        }
         Dialog::Leave => {
             let text = "Se interrompi, gli originali restano intatti e la copia incompleta viene eliminata. \
                         Poi potrai chiudere la finestra.";
@@ -424,7 +434,7 @@ fn show_dialog(dialog: &Dialog, width: f32) -> Layer {
     };
     let confirm_style = match dialog {
         // La scelta che non si può annullare non è quella in evidenza.
-        Dialog::Destroy(_) | Dialog::Leave => ButtonStyle::Secondary,
+        Dialog::Destroy(_) | Dialog::Erase(_) | Dialog::Leave => ButtonStyle::Secondary,
         _ => ButtonStyle::Primary,
     };
     let cancel_style = match confirm_style {

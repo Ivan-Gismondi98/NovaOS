@@ -1,6 +1,6 @@
 # RustyFiles
 
-Il programma con cui si aprono, copiano, spostano ed eliminano i file. Le scelte e i motivi sono nella [decisione 0106](../decisions/0106-rustyfiles.md). Il nome è provvisorio: ne esiste già uno uguale (questione R-03 della specifica).
+Il programma con cui si aprono, copiano, spostano ed eliminano i file. Le scelte e i motivi sono nelle decisioni [0106](../decisions/0106-rustyfiles.md) e [0138](../decisions/0138-scrittura-sui-dischi-esterni.md). Il nome è provvisorio: ne esiste già uno uguale (questione R-03 della specifica).
 
 ![RustyFiles in NOVA OS: una lettera con la sua anteprima in NOVA Pure, e una cartella nuova in NOVA Deep Blue con il testo grande](../design/prototipo/nova-os-rustyfiles.jpg)
 
@@ -36,12 +36,25 @@ Il programma con cui si aprono, copiano, spostano ed eliminano i file. Le scelte
 
 Il Cestino è la cartella nascosta `.cestino` nei documenti. Ogni elemento conserva il proprio posto di prima.
 
+## Dischi esterni
+
+![RustyFiles in NOVA OS: una lettera spostata sulla chiavetta «LE MIE FOTO», e la domanda prima di eliminare un file che lì non ha un Cestino](../design/prototipo/nova-os-chiavetta.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+- Si copia, si sposta, si rinomina e si crea come nei documenti, su dischi FAT, exFAT ed ext4. Quelli NTFS si possono soltanto leggere.
+- **Si possono togliere tra un'azione e l'altra.** Un disco è aperto in scrittura solo durante un'azione. Quando compare «Ora puoi togliere il disco», tutto è già salvato.
+- Se un disco viene tolto prima, RustyFiles avvisa che i suoi ultimi file possono mancare.
+- **Non hanno un Cestino:** ciò che si elimina è perso, e RustyFiles lo chiede prima.
+- Si annullano solo i nuovi nomi e gli spostamenti dentro lo stesso disco.
+- Una copia interrotta perché il disco è stato tolto resta nascosta, con un nome che inizia con `.rustyfiles-incompleto-`. La copia successiva nella stessa cartella la elimina.
+
 ## Diritti
 
 È un'[applicazione del sistema](gestore-delle-applicazioni.md#applicazioni-del-sistema), isolata come le altre. Riceve soltanto:
 
 - i documenti dell'utente, in lettura e scrittura;
-- l'accesso ai [dischi esterni](../storage/dischi-esterni.md), che apre in sola lettura e solo quando l'utente li sceglie.
+- l'accesso ai [dischi esterni](../storage/dischi-esterni.md), che apre solo quando l'utente li sceglie, e in scrittura solo per il tempo di un'azione.
 
 Non vede i dati delle altre applicazioni, i file di un altro utente né quelli del sistema. Chiude un disco esterno quando nessuna scheda lo mostra: finché è aperto, le copie di sicurezza non potrebbero scriverci.
 
@@ -55,11 +68,11 @@ Su Linux:
 
 In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confrontando ogni punto dello schermo con l'immagine attesa, tranne le date di oggi:
 
-- `mario`, con il mouse: anteprima, due schede, copia dalla chiavetta, ricerca, eliminazione definitiva;
+- `mario`, con il mouse: anteprima, due schede, copia dalla chiavetta, ricerca, eliminazione definitiva; poi sulla chiavetta sposta una lettera, crea una cartella ed elimina un file;
 - `anna`, con testo grande: apre con uno schermo tattile virtuale, elimina e annulla con i tasti, crea e rinomina una cartella;
-- dopo lo spegnimento, `nova-dev` controlla i file sul disco e che la chiavetta sia identica a prima.
+- dopo lo spegnimento, `nova-dev` controlla i file sul disco e quelli sulla chiavetta, compresi quelli non toccati, anche con `fsck.fat` se è installato.
 
-**Non provato in QEMU:** uno spegnimento durante una copia, provato solo su Linux; uno spostamento tra due dischi, perché quelli esterni sono in sola lettura.
+**Non provato in QEMU:** uno spegnimento durante una copia, l'avviso per un disco tolto troppo presto e quello per un disco in sola lettura, provati solo su Linux.
 
 **Richiede uno schermo tattile fisico:** comodità e precisione del tocco sull'elenco.
 
@@ -67,7 +80,8 @@ In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confro
 
 - Nessuna applicazione apre ancora i file: RustyFiles ne mostra i dettagli e, se sono di testo, l'inizio.
 - Mancano le anteprime delle immagini, gli archivi compressi e il trascinamento.
-- Sui dischi esterni non si può scrivere, e al posto del loro nome compare la dimensione.
+- Un file copiato prende la data della copia: il sistema non sa ancora assegnarne un'altra.
+- Non si può ancora preparare da qui un disco vuoto o danneggiato.
 - L'elenco mostra 1000 elementi, e la ricerca ne trova al massimo 500.
 - La data è quella UTC: il sistema non conosce ancora il fuso orario.
 - I file con un nome che inizia con un punto non si vedono.
