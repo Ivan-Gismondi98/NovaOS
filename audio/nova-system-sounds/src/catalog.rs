@@ -1,9 +1,11 @@
 //! Quale file corrisponde a ogni evento e quali profili lo attivano.
 //!
 //! Il catalogo è `assets/audio/catalogo.txt`. Le righe hanno la forma
-//! `identificatore = file profilo`; quelle vuote o che iniziano con `#` si ignorano.
+//! `identificatore = file profilo correzione`, dove la correzione si può omettere; quelle vuote o che iniziano con `#` si ignorano.
 
 use alloc::vec::Vec;
+
+use crate::attenuation::Attenuation;
 
 /// Byte di un identificatore.
 pub const MAX_ID: usize = 48;
@@ -27,6 +29,8 @@ pub struct Sound<'a> {
     /// Percorso nella cartella dei suoni.
     pub file: &'a str,
     pub tier: Tier,
+    /// Pareggia il volume dei file originali.
+    pub attenuation: Attenuation,
 }
 
 impl Sound<'_> {
@@ -103,8 +107,17 @@ fn parse_line(line: &str) -> Option<Sound<'_>> {
         "completo" => Tier::Complete,
         _ => return None,
     };
+    let attenuation = match words.next() {
+        Some(word) => Attenuation::parse(word)?,
+        None => Attenuation::NONE,
+    };
     let is_valid = words.next().is_none() && is_id(id) && is_path(file);
-    is_valid.then_some(Sound { id, file, tier })
+    is_valid.then_some(Sound {
+        id,
+        file,
+        tier,
+        attenuation,
+    })
 }
 
 pub(crate) fn is_id(id: &str) -> bool {
@@ -137,12 +150,15 @@ mod tests {
     #[test]
     fn a_catalog_is_read_in_order() {
         let text =
-            "# commento\n\nrete.persa = a/B_1.wav minimal\n  rete.tornata=c.wav   completo \n";
+            "# commento\n\nrete.persa = a/B_1.wav minimal\n  rete.tornata=c.wav   completo   -7 \n";
         let catalog = Catalog::parse(text).unwrap();
         let ids: Vec<_> = catalog.sounds().iter().map(|sound| sound.id).collect();
         assert_eq!(ids, ["rete.persa", "rete.tornata"]);
         let sound = catalog.find("rete.persa").unwrap();
         assert_eq!((sound.file, sound.tier), ("a/B_1.wav", Tier::Minimal));
+        assert_eq!(sound.attenuation, Attenuation::NONE);
+        let other = catalog.find("rete.tornata").unwrap();
+        assert_eq!(Some(other.attenuation), Attenuation::parse("-7"));
         assert_eq!(catalog.find("rete"), None);
     }
 
@@ -153,6 +169,8 @@ mod tests {
             "rete.persa = a.wav",
             "rete.persa = a.wav tutti",
             "rete.persa = a.wav minimal altro",
+            "rete.persa = a.wav minimal 7",
+            "rete.persa = a.wav minimal -7 -7",
             "rete = a.wav minimal",
             ".persa = a.wav minimal",
             "rete.persa.due = a.wav minimal",

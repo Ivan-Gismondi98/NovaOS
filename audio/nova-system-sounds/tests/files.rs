@@ -1,5 +1,5 @@
 //! Controlla i suoni del repository: file, impronte, formato e corrispondenza con il catalogo
-//! originale, che non si modifica.
+//! originale, che non si modifica, e volume percepito.
 
 #![expect(
     clippy::unwrap_used,
@@ -116,5 +116,89 @@ fn files_have_the_format_of_the_audio_service() {
         let data = fs::read(folder().join(sound.file)).unwrap();
         let wave = Wave::parse(&data).unwrap();
         assert!(wave.frames() > 0, "{}", sound.file);
+    }
+}
+
+/// Filtro di secondo grado: coefficienti dell'ingresso e dell'uscita.
+type Filter = ([f64; 3], [f64; 2]);
+
+/// I due filtri di ITU-R BS.1770 a 48 kHz: pesano le frequenze come l'orecchio.
+const HEARING: [Filter; 2] = [
+    (
+        [
+            1.535_124_859_586_97,
+            -2.691_696_189_406_38,
+            1.198_392_810_852_85,
+        ],
+        [-1.690_659_293_182_41, 0.732_480_774_215_85],
+    ),
+    (
+        [1.0, -2.0, 1.0],
+        [-1.990_047_454_833_98, 0.990_072_250_366_21],
+    ),
+];
+/// Campioni in 400 ms.
+const WINDOW: usize = 19_200;
+
+/// Volume percepito, in LUFS, nei 400 ms in cui è più alto.
+fn loudness(frames: &[[i16; 2]]) -> f64 {
+    let mut power = vec![0.0; frames.len() + WINDOW];
+    for channel in 0..2 {
+        let mut state = [[0.0; 4]; HEARING.len()];
+        for (index, total) in power.iter_mut().enumerate() {
+            let mut value = frames
+                .get(index)
+                .map_or(0.0, |frame| f64::from(frame[channel]) / 32_768.0);
+            for ((input, output), [x1, x2, y1, y2]) in HEARING.iter().zip(&mut state) {
+                let result = input[0] * value + input[1] * *x1 + input[2] * *x2
+                    - output[0] * *y1
+                    - output[1] * *y2;
+                (*x2, *x1, *y2, *y1) = (*x1, value, *y1, result);
+                value = result;
+            }
+            *total += value * value;
+        }
+    }
+    let (mut sum, mut highest) = (0.0, 0.0f64);
+    for index in 0..power.len() {
+        sum += power[index];
+        if let Some(old) = index.checked_sub(WINDOW) {
+            sum -= power[old];
+        }
+        highest = highest.max(sum);
+    }
+    10.0 * (highest / WINDOW as f64).log10() - 0.691
+}
+
+/// Livelli della decisione 0142.
+fn target(id: &str) -> f64 {
+    match id {
+        "alimentazione.avvio" | "alimentazione.spegnimento" => -20.0,
+        "notifiche.avviso"
+        | "notifiche.errore"
+        | "notifiche.fallita"
+        | "dispositivi.non-riconosciuto"
+        | "batteria.scarica"
+        | "batteria.critica"
+        | "file.backup-fallito"
+        | "aggiornamenti.fallito" => -19.0,
+        id if id.starts_with("interfaccia.") => -26.0,
+        _ => -22.0,
+    }
+}
+
+#[test]
+fn sounds_are_as_loud_as_decided() {
+    let text = text();
+    for sound in Catalog::parse(&text).unwrap().sounds() {
+        let data = fs::read(folder().join(sound.file)).unwrap();
+        let wave = Wave::parse(&data).unwrap();
+        let mut frames = Vec::new();
+        for mut period in wave.periods() {
+            sound.attenuation.apply(&mut period);
+            frames.extend(period);
+        }
+        let difference = loudness(&frames) - target(sound.id);
+        assert!(difference.abs() < 0.6, "{}: {difference:.1} dB", sound.id);
     }
 }

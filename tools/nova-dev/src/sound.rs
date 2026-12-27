@@ -8,7 +8,7 @@ use nova_audio_core::{Fade, Gain, Master, Mix, Placement};
 use nova_audio_protocol::{Position, Tone};
 
 use nova_linux_abi::{Samples, SoundFormat, SoundReader};
-use nova_system_sounds::Wave;
+use nova_system_sounds::{Attenuation, Catalog, Wave};
 
 use crate::Error;
 use crate::volume::{self, SOUNDS};
@@ -183,7 +183,7 @@ fn read_wave(path: &Path) -> Result<Vec<Frame>, Error> {
 }
 
 /// Come [`check`], per i suoni di sistema chiesti da userland/nova-permissions-test, `sounds.rs`, e
-/// per quelli di avvio e spegnimento: uno deve uscire identico al suo file, poi quello scelto dall'utente a volume 50, cioè un ottavo.
+/// per quelli di avvio e spegnimento: uno deve uscire per intero, con la sola correzione del catalogo, poi quello scelto dall'utente a volume 50, cioè un ottavo.
 pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
     let played = read_played(directory)?;
     let start = find(&played, &read_asset(START_SOUND)?)
@@ -260,10 +260,10 @@ pub(crate) fn check_linux(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Nello scenario `scelta-file` si ascolta un evento dopo averne sostituito il suono.
+/// Nello scenario `scelta-file` si ascolta un evento dopo averne sostituito il suono: il volume di quello scelto dall'utente non si corregge.
 pub(crate) fn check_file_choice(directory: &Path) -> Result<(), Error> {
     let played = read_played(directory)?;
-    find(&played, &read_asset(CUSTOM_SOUND)?)
+    find(&played, &read_frames(CUSTOM_SOUND, Attenuation::NONE)?)
         .map_err(|found| format!("suono scelto dall'utente non riprodotto: {found}"))?;
     if find(&played, &read_asset(SYSTEM_SOUND)?).is_ok() {
         return Err("riprodotto ancora il suono originale".into());
@@ -375,14 +375,30 @@ pub(crate) fn check_silence(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Campioni di un suono di sistema.
+fn sound_assets() -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    root.join(SOUNDS)
+}
+
+/// Campioni di un suono di sistema, con la correzione del volume scritta nel catalogo.
 fn read_asset(path: &str) -> Result<Vec<Frame>, Error> {
-    let assets = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(SOUNDS);
-    let file = fs::read(assets.join(path))?;
+    let catalog = fs::read_to_string(sound_assets().join("catalogo.txt"))?;
+    let catalog = Catalog::parse(&catalog).map_err(|error| format!("catalogo: {error:?}"))?;
+    let mut sounds = catalog.sounds().iter();
+    let sound = sounds
+        .find(|sound| sound.file == path)
+        .ok_or_else(|| format!("{path} non è nel catalogo"))?;
+    read_frames(path, sound.attenuation)
+}
+
+fn read_frames(path: &str, attenuation: Attenuation) -> Result<Vec<Frame>, Error> {
+    let file = fs::read(sound_assets().join(path))?;
     let wave = Wave::parse(&file).map_err(|error| format!("{path}: {error:?}"))?;
-    Ok(wave.periods().flatten().collect())
+    let periods = wave.periods().map(|mut period| {
+        attenuation.apply(&mut period);
+        period
+    });
+    Ok(periods.flatten().collect())
 }
 
 /// Campioni attesi di un brano.
