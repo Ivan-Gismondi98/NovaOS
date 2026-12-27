@@ -1020,6 +1020,17 @@ impl Session {
         self.settle()
     }
 
+    /// Trascina un componente su un altro con il mouse, e guarda lo schermo prima di rilasciare.
+    pub(crate) fn drag(&mut self, part: Part, label: &str, target: &str, name: &str) -> Outcome {
+        let (x, y) = self.center(part, label)?;
+        let (to_x, to_y) = self.center(part, target)?;
+        self.point_at(x, y)?;
+        self.hold_button(true)?;
+        self.point_at(to_x, to_y)?;
+        self.look(name)?;
+        self.hold_button(false)
+    }
+
     pub(crate) fn touch(&mut self, part: Part, label: &str) -> Outcome {
         let (x, y) = self.center(part, label)?;
         self.touch_at(x, y)

@@ -222,7 +222,8 @@ Peso 8, in corso.
 - QEMU, `scorciatoie`: scorciatoie da tastiera scelte da ogni utente
 - da fare: clic e pressioni personalizzabili, esportazione dei profili
 - QEMU, `disposizione`: Edit Mode per posizione, dimensione e ordine del dock
-- da fare: Edit Mode, con trascinamento, barra, launcher e Controlli rapidi
+- QEMU, `disposizione`: applicazioni del dock riordinate con il trascinamento
+- da fare: Edit Mode per barra, launcher e Controlli rapidi
 - da fare: verifica dell'accessibilità con chi usa davvero un lettore dello schermo
 - da fare: NOVA Adaptive Performance Engine e gestione progressiva della memoria
 

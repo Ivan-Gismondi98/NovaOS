@@ -10,9 +10,9 @@ use nova_ui::core::{
 };
 use nova_ui::theme::{DockPlacement, DockSize, ResolvedTheme, base};
 
-use crate::layers::{BORDER, DOCK, MENU};
+use crate::layers::{self, BORDER, DOCK, MENU};
 use crate::notifications::free_width;
-use crate::{Command, Menu, State};
+use crate::{Command, Installed, Menu, State};
 
 pub(crate) const EDIT: WidgetId = WidgetId::new("modifica-dock");
 const HANDLES: WidgetId = WidgetId::new("dock-in-modifica");
@@ -88,6 +88,17 @@ pub(crate) struct Editing {
     history: Vec<Arrangement>,
     /// L'ultima modifica viene dal cursore: le successive ne fanno parte.
     is_sliding: bool,
+    /// Applicazione che l'utente sta trascinando nel dock.
+    dragged: Option<Dragged>,
+}
+
+#[derive(Debug)]
+struct Dragged {
+    name: String,
+    /// `None` per il mouse.
+    finger: Option<u16>,
+    /// Quante modifiche c'erano prima: un trascinamento interrotto le ritrova.
+    changes: usize,
 }
 
 /// Pressione sul dock.
@@ -129,6 +140,7 @@ impl State {
             initial,
             history: Vec::new(),
             is_sliding: false,
+            dragged: None,
         });
     }
 
@@ -176,14 +188,7 @@ impl State {
                 size: DockSize::NORMAL,
             };
         } else {
-            let visible: Vec<usize> = (0..next.favorites.len())
-                .filter(|index| {
-                    let name = &next.favorites[*index];
-                    self.installed
-                        .iter()
-                        .any(|installed| installed.name == *name)
-                })
-                .collect();
+            let visible = visible(&next.favorites, &self.installed);
             let find = |button: WidgetId| {
                 visible.iter().position(|index| {
                     let name = &next.favorites[*index];
@@ -236,6 +241,70 @@ impl State {
         self.show_dock();
     }
 
+    /// Comincia a trascinare l'applicazione preferita che sta in un punto del dock.
+    fn drag(&mut self, finger: Option<u16>, position: Point) {
+        let Some(editing) = &mut self.editing else {
+            return;
+        };
+        let favorites = &editing.current.favorites;
+        let item = layers::dock_item_at(editing.current.look, position);
+        // Il primo posto è del launcher, che non si sposta.
+        let place = usize::try_from(item - 1).ok();
+        let visible = visible(favorites, &self.installed);
+        editing.dragged = place
+            .and_then(|place| visible.get(place))
+            .map(|index| Dragged {
+                name: favorites[*index].clone(),
+                finger,
+                changes: editing.history.len(),
+            });
+        editing.is_sliding = false;
+    }
+
+    /// L'applicazione trascinata prende subito il posto su cui si trova il dito o il puntatore.
+    fn dragged(&mut self, finger: Option<u16>, position: Point) {
+        let Some(editing) = &self.editing else {
+            return;
+        };
+        let Some(dragged) = editing.dragged.as_ref().filter(|it| it.finger == finger) else {
+            return;
+        };
+        let mut next = editing.current.clone();
+        let visible = visible(&next.favorites, &self.installed);
+        let place = visible
+            .iter()
+            .position(|index| next.favorites[*index] == dragged.name);
+        let Some(place) = place else {
+            return;
+        };
+        let item = layers::dock_item_at(next.look, position) - 1;
+        let target = item.clamp(0, visible.len() as i32 - 1) as usize;
+        let name = next.favorites.remove(visible[place]);
+        next.favorites.insert(visible[target], name);
+        self.arrange(next, true);
+    }
+
+    fn drop_dragged(&mut self, finger: Option<u16>, is_cancelled: bool) {
+        let Some(editing) = &mut self.editing else {
+            return;
+        };
+        let Some(dragged) = editing.dragged.take_if(|it| it.finger == finger) else {
+            return;
+        };
+        editing.is_sliding = false;
+        if editing.history.len() <= dragged.changes {
+            return;
+        }
+        // Riportarla dov'era non è una modifica.
+        let is_back = editing.history.last() == Some(&editing.current);
+        if (is_cancelled || is_back)
+            && let Some(previous) = editing.history.pop()
+        {
+            editing.current = previous;
+            self.show_dock();
+        }
+    }
+
     fn show_dock(&mut self) {
         if let Some(editing) = &self.editing {
             let look = editing.current.look;
@@ -275,7 +344,16 @@ impl State {
     }
 
     /// Un evento del dock: il pulsante secondario e una lunga pressione aprono Edit Mode.
+    ///
+    /// In Edit Mode si trascinano le applicazioni preferite.
     pub fn pressed(&mut self, event: EventKind) {
+        if let EventKind::PointerMoved { position, .. } = event {
+            self.pointer = position;
+        }
+        if self.is_editing() {
+            self.dragged_or_dropped(event);
+            return;
+        }
         match event {
             EventKind::PointerButton {
                 button: Button::Secondary,
@@ -321,10 +399,34 @@ impl State {
         }
     }
 
-    fn hold(&mut self, finger: Option<u16>, origin: Option<Point>) {
-        if self.is_editing() {
-            return;
+    fn dragged_or_dropped(&mut self, event: EventKind) {
+        match event {
+            EventKind::PointerButton {
+                button: Button::Primary,
+                is_pressed: true,
+                ..
+            } => self.drag(None, self.pointer),
+            EventKind::PointerMoved { position, .. } => self.dragged(None, position),
+            EventKind::PointerButton {
+                button: Button::Primary,
+                ..
+            } => self.drop_dragged(None, false),
+            EventKind::PointerLeft => self.drop_dragged(None, true),
+            EventKind::Touch {
+                finger,
+                phase,
+                position,
+            } => match phase {
+                Phase::Down => self.drag(Some(finger), position),
+                Phase::Moved => self.dragged(Some(finger), position),
+                Phase::Up => self.drop_dragged(Some(finger), false),
+                Phase::Cancelled => self.drop_dragged(Some(finger), true),
+            },
+            _ => {}
         }
+    }
+
+    fn hold(&mut self, finger: Option<u16>, origin: Option<Point>) {
         self.hold = Some(Hold {
             start: self.now,
             finger,
@@ -382,6 +484,16 @@ impl State {
             self.open_menu(Menu::Editing);
         }
     }
+}
+
+/// Posizioni delle preferite che si vedono: un'applicazione tolta resta tra le scelte dell'utente, ma non ha un'icona.
+fn visible(favorites: &[String], installed: &[Installed]) -> Vec<usize> {
+    let is_installed = |name: &String| installed.iter().any(|installed| installed.name == *name);
+    let places = favorites.iter().enumerate();
+    places
+        .filter(|(_, name)| is_installed(name))
+        .map(|(index, _)| index)
+        .collect()
 }
 
 /// Maniglie attorno al dock.

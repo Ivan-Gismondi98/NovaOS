@@ -711,8 +711,7 @@ fn mario_layout(session: &mut Session) -> Outcome {
     session.hold(Part::Dock, "Ricette", "pressione")?;
     session.click_at(SMALLER.0, SMALLER.1)?;
     session.look("piccolo")?;
-    session.click(Part::Menu, "Sposta Ricette prima")?;
-    session.look("riordinate")?;
+    session.drag(Part::Dock, "Ricette", "Appunti", "riordinate")?;
     session.click(Part::Menu, "Fine")?;
     session.look("salvata")?;
     session.click(Part::Bar, session.name)?;
