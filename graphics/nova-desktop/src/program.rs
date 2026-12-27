@@ -20,6 +20,7 @@ use nova_ui::{Problem, Surface, View};
 
 use crate::{Command, End, Installed, Part, State, read_installed};
 
+const SYSTEM: &str = "/programmi/sistema";
 const INSTALLED: &str = "/programmi/applicazioni";
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);
@@ -201,7 +202,7 @@ impl Desktop<'_> {
 
     /// Le applicazioni installate possono cambiare in ogni momento.
     fn refresh(&mut self) {
-        let installed: Vec<Installed> = read_installed(Path::new(INSTALLED));
+        let installed: Vec<Installed> = read_installed(Path::new(SYSTEM), Path::new(INSTALLED));
         self.state.set_installed(installed);
     }
 

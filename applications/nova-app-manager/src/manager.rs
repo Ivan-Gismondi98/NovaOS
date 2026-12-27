@@ -30,12 +30,19 @@ use crate::relay::Relay;
 const HOME: &str = "/dati";
 /// Nome della scrivania per l'utente.
 const DESKTOP_NAME: &str = "Scrivania";
+/// Numero della scrivania. Quelli delle applicazioni partono da uno.
+const DESKTOP: u32 = 0;
+/// Impostazioni: l'unica applicazione che cambia le preferenze dell'utente e i permessi delle altre.
+const SETTINGS: &str = "impostazioni";
+/// Servizio della sessione che riceve, oltre a quelli di ogni applicazione.
+const SETTINGS_SERVICE: &str = nova_preferences_client::SERVICE;
 /// Applicazioni avviate nello stesso momento.
-const MAX_RUNNING: usize = 28;
+const MAX_RUNNING: usize = 27;
 /// Servizi della scrivania, al massimo.
 const MAX_SERVICES: usize = 5;
-// Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali.
-const _: () = assert!(2 * MAX_RUNNING + 3 + MAX_SERVICES <= nova_rt::MAX_WAIT);
+// Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali e i due delle
+// impostazioni.
+const _: () = assert!(2 * MAX_RUNNING + 3 + MAX_SERVICES + 2 <= nova_rt::MAX_WAIT);
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Attesa prima di riprovare a scrivere alla scrivania, se non legge i messaggi.
@@ -64,6 +71,8 @@ struct Running {
     name: String,
     child: Child,
     display: Option<Entrance>,
+    /// Per le impostazioni, il canale con cui chiedono e cambiano i permessi.
+    requests: Option<Channel>,
 }
 
 /// Scrivania avviata.
@@ -126,6 +135,7 @@ pub fn run(
                 break status;
             }
             manager.answer();
+            manager.answer_settings();
             manager.answer_entrances();
             for relay in &mut manager.relays {
                 relay.forward();
@@ -133,7 +143,7 @@ pub fn run(
         };
         manager.desktop = None;
         for relay in &mut manager.relays {
-            relay.close();
+            relay.close(DESKTOP);
         }
         manager.entrance = None;
         if current.started.elapsed() >= STABLE {
@@ -190,7 +200,9 @@ impl Manager {
         }
         let mut given = Vec::new();
         for relay in &mut self.relays {
-            let channel = relay.open().map_err(|_| io::ErrorKind::OutOfMemory)?;
+            let channel = relay
+                .open(DESKTOP)
+                .map_err(|_| io::ErrorKind::OutOfMemory)?;
             given.extend(channel);
         }
         given.push((SERVICE, far));
@@ -221,6 +233,7 @@ impl Manager {
             self.wait(None, Some(rest))?;
             self.collect()?;
             self.ended.clear();
+            self.answer_settings();
             self.answer_entrances();
             for relay in &mut self.relays {
                 relay.forward();
@@ -242,7 +255,12 @@ impl Manager {
         let displays = self.running.iter().map(|running| &running.display);
         let displays = displays.chain([&self.entrance]).flatten();
         handles.extend(displays.map(Entrance::handle));
-        handles.extend(self.relays.iter().filter_map(Relay::handle));
+        let requests = self
+            .running
+            .iter()
+            .filter_map(|running| running.requests.as_ref());
+        handles.extend(requests.map(|channel| &channel.0));
+        handles.extend(self.relays.iter().flat_map(Relay::handles));
         let timeout = if self.ended.is_empty() { limit } else { RETRY };
         if handles.is_empty() {
             std::thread::sleep(timeout.unwrap_or_default());
@@ -263,6 +281,9 @@ impl Manager {
                 continue;
             };
             let Running { id, .. } = self.running.remove(index);
+            for relay in &mut self.relays {
+                relay.close(id);
+            }
             let outcome = status.code().map_or(Outcome::Interrupted, Outcome::Exited);
             self.ended.push_back(Ended { id, outcome });
         }
@@ -301,39 +322,33 @@ impl Manager {
         }
     }
 
-    /// Esegue al massimo una richiesta.
+    /// Esegue al massimo una richiesta della scrivania.
     fn answer(&mut self) {
-        let mut data = [0; MAX_LENGTH];
-        let received = match &self.desktop {
-            Some(desktop) => desktop.receive(&mut data, NOW),
-            None => return,
-        };
-        let request = match received {
-            Ok(received) if received.protocol == PROTOCOL => {
-                Request::decode(received.kind, &data[..received.length])
-            }
-            Err(CallError::TimedOut) => return,
-            _ => {
-                self.desktop = None;
-                return;
-            }
-        };
-        let result = request.map_or(Err(Refusal::Request), |request| self.execute(request));
-        let reply = result.unwrap_or_else(Reply::Refused);
-        let mut data = [0; MAX_LENGTH];
-        // Ogni nome accettato rispetta i limiti.
-        let (kind, length) = reply.encode(&mut data).unwrap_or_default();
-        if let Some(desktop) = &self.desktop
-            && send(desktop, kind, &data[..length]).is_err()
+        if let Some(desktop) = self.desktop.take()
+            && answer(&desktop, |request| self.execute(request))
         {
-            self.desktop = None;
+            self.desktop = Some(desktop);
+        }
+    }
+
+    /// Esegue al massimo una richiesta delle impostazioni, che non possono avviare né fermare le applicazioni.
+    fn answer_settings(&mut self) {
+        for index in 0..self.running.len() {
+            let Some(channel) = self.running[index].requests.take() else {
+                continue;
+            };
+            let is_open = answer(&channel, |request| match request {
+                Request::Evaluate(_) | Request::Choose { .. } => self.execute(request),
+                _ => Err(Refusal::Forbidden),
+            });
+            self.running[index].requests = is_open.then_some(channel);
         }
     }
 
     fn execute(&mut self, request: Request<'_>) -> Result<Reply, Refusal> {
         match request {
             Request::Evaluate(name) => {
-                let application = Application::installed(name).map_err(open_error)?;
+                let application = open(name)?;
                 let evaluation = self.channels.permissions.evaluate(
                     application.identity(),
                     application.manifest.declared(),
@@ -347,7 +362,7 @@ impl Manager {
                 is_allowed,
                 is_permanent,
             } => {
-                let application = Application::installed(name).map_err(open_error)?;
+                let application = open(name)?;
                 if !application.manifest.declared().contains(resource) {
                     return Err(Refusal::Forbidden);
                 }
@@ -379,10 +394,16 @@ impl Manager {
     }
 
     fn launch(&mut self, name: &str) -> Result<u32, Refusal> {
+        let application = open(name)?;
+        let is_settings = application.is_system && name == SETTINGS;
+        // Una sola alla volta: due mostrerebbero le stesse scelte.
+        let same = |running: &&Running| is_settings && running.requests.is_some();
+        if let Some(running) = self.running.iter().find(same) {
+            return Ok(running.id);
+        }
         if self.running.len() >= MAX_RUNNING {
             return Err(Refusal::Limit);
         }
-        let application = Application::installed(name).map_err(open_error)?;
         let is_linux = application.manifest.platform == Platform::Linux;
         if is_linux && !nova_launcher::supports_linux() {
             return Err(Refusal::Compatibility);
@@ -419,9 +440,19 @@ impl Manager {
             sounds.as_ref(),
             channel,
         );
+        let mut requests = None;
+        let command = command.and_then(|mut command| {
+            if is_settings {
+                requests = Some(self.give_settings(&mut command, id)?);
+            }
+            Ok(command)
+        });
         let child = command.and_then(|mut command| command.spawn());
         let child = child.map_err(|error| {
             eprintln!("{name} non avviata: {error}");
+            for relay in &mut self.relays {
+                relay.close(id);
+            }
             Refusal::Unavailable
         })?;
         self.last_id = id;
@@ -430,9 +461,52 @@ impl Manager {
             name: application.name,
             child,
             display,
+            requests,
         });
         Ok(id)
     }
+
+    /// Consegna ciò che serve solo alle impostazioni, e restituisce il canale da cui arriveranno le loro richieste.
+    fn give_settings(&mut self, command: &mut Command, id: u32) -> io::Result<Channel> {
+        let no_memory = |_| io::Error::from(io::ErrorKind::OutOfMemory);
+        let [near, far] = Channel::pair().map_err(no_memory)?;
+        let mut given = vec![(SERVICE, far)];
+        let mut relays = self.relays.iter_mut();
+        if let Some(relay) = relays.find(|relay| relay.name() == SETTINGS_SERVICE) {
+            given.extend(relay.open(id).map_err(no_memory)?);
+        }
+        for (name, channel) in given {
+            command.service(name, channel.0.raw());
+            // Ora appartiene al comando.
+            mem::forget(channel);
+        }
+        // Nomi e permessi richiesti sono nei manifesti.
+        command.folder(nova_launcher::INSTALLED, nova_launcher::INSTALLED, false);
+        Ok(near)
+    }
+}
+
+/// Un'applicazione del sistema, o una installata.
+fn open(name: &str) -> Result<Application, Refusal> {
+    Application::available(name).map_err(open_error)
+}
+
+/// Esegue al massimo una richiesta. Falso se il canale non serve più.
+fn answer(channel: &Channel, execute: impl FnOnce(Request<'_>) -> Result<Reply, Refusal>) -> bool {
+    let mut data = [0; MAX_LENGTH];
+    let request = match channel.receive(&mut data, NOW) {
+        Ok(received) if received.protocol == PROTOCOL => {
+            Request::decode(received.kind, &data[..received.length])
+        }
+        Err(CallError::TimedOut) => return true,
+        _ => return false,
+    };
+    let result = request.map_or(Err(Refusal::Request), execute);
+    let reply = result.unwrap_or_else(Reply::Refused);
+    let mut data = [0; MAX_LENGTH];
+    // Ogni nome accettato rispetta i limiti.
+    let (kind, length) = reply.encode(&mut data).unwrap_or_default();
+    send(channel, kind, &data[..length]).is_ok()
 }
 
 fn send(channel: &Channel, kind: u32, data: &[u8]) -> Result<(), CallError> {

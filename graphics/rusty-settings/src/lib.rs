@@ -1,0 +1,330 @@
+//! RustySettings: le impostazioni di chi usa il computer.
+//!
+//! Ogni scelta vale subito. [`Services`] la porta ai servizi del sistema, e la pagina mostra sempre ciò che loro hanno
+//! accettato: se una modifica non riesce, torna com'era e l'utente legge perché.
+
+#![forbid(unsafe_code)]
+
+mod pages;
+mod search;
+mod services;
+#[cfg(target_os = "nova")]
+mod system;
+
+use nova_preferences::Preferences;
+use nova_ui::Application;
+use nova_ui::core::{
+    Action, Align, Layer, Length, Node, Rect, Surface, TextEdit, TextRole, WidgetId,
+};
+use nova_ui::theme::{MinuteOfDay, ResolvedTheme, base};
+
+use pages::{
+    CHOICES, COLOR, COLORS, CONTRAST, Choice, DARK_FROM, LIGHT_FROM, OTHER_COLOR, RESET, STEP,
+    TEXT_SIZE,
+};
+pub use pages::{Page, permission_id};
+pub use services::{Entry, Grant, Permission, Services, facts};
+#[cfg(target_os = "nova")]
+pub use system::{System, options};
+
+pub const TITLE: &str = "Impostazioni";
+/// Dimensioni della finestra, in punti.
+pub const SIZE: (u32, u32) = (860, 600);
+pub const MINIMUM: (u32, u32) = (620, 420);
+
+const WINDOW: WidgetId = WidgetId::new("finestra");
+pub const SEARCH: WidgetId = WidgetId::new("cerca");
+pub const PAGE: WidgetId = WidgetId::new("pagina");
+const RESULT: WidgetId = WidgetId::new("risultato");
+const CONTENT: WidgetId = WidgetId::new("contenuto");
+/// Ore e minuti si scelgono a passi di un quarto d'ora.
+const QUARTERS: f32 = 95.0;
+
+pub struct Settings {
+    services: Box<dyn Services>,
+    page: Page,
+    /// Ultime accettate dal servizio. Assenti se non risponde.
+    preferences: Option<Preferences>,
+    applications: Vec<Entry>,
+    facts: Vec<(String, String)>,
+    /// Colore scritto dall'utente.
+    color: TextEdit,
+    color_error: Option<String>,
+    search: TextEdit,
+    /// Che cosa non è riuscito.
+    problem: Option<String>,
+    scroll: f32,
+}
+
+impl Settings {
+    pub fn new(services: Box<dyn Services>) -> Self {
+        let mut settings = Self {
+            services,
+            page: Page::Look,
+            preferences: None,
+            applications: Vec::new(),
+            facts: Vec::new(),
+            color: TextEdit::default(),
+            color_error: None,
+            search: TextEdit::default(),
+            problem: None,
+            scroll: 0.0,
+        };
+        settings.read_preferences();
+        settings.applications = settings.services.applications();
+        settings.facts = settings.services.facts();
+        settings
+    }
+
+    #[must_use]
+    pub fn page(&self) -> Page {
+        self.page
+    }
+
+    #[must_use]
+    pub fn preferences(&self) -> Option<&Preferences> {
+        self.preferences.as_ref()
+    }
+
+    #[must_use]
+    pub fn applications(&self) -> &[Entry] {
+        &self.applications
+    }
+
+    /// Che cosa non è riuscito, se l'ultima modifica è stata rifiutata.
+    #[must_use]
+    pub fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
+    }
+
+    fn read_preferences(&mut self) {
+        match self.services.preferences() {
+            Ok(preferences) => self.preferences = Some(preferences),
+            Err(problem) => self.problem = Some(problem),
+        }
+    }
+
+    /// Chiede una modifica e, se riesce, la mostra.
+    fn change(&mut self, text: &str) {
+        let Some(preferences) = &self.preferences else {
+            // Il servizio può essere tornato.
+            self.problem = None;
+            self.read_preferences();
+            return;
+        };
+        // Trascinare un cursore produce molti valori uguali.
+        if preferences.changed(text) == Ok(*preferences) {
+            return;
+        }
+        match self.services.change(text) {
+            Ok(()) => {
+                self.problem = None;
+                if let Ok(changed) = preferences.changed(text) {
+                    self.preferences = Some(changed);
+                }
+            }
+            Err(problem) => self.problem = Some(problem),
+        }
+    }
+
+    fn change_color(&mut self) {
+        let text = self.color.text().trim().to_lowercase();
+        let text = format!("colore = #{}", text.trim_start_matches('#'));
+        let is_valid = Preferences::default().changed(&text).is_ok();
+        if is_valid {
+            self.change(&text);
+        } else {
+            let example = "Scrivi un colore con sei cifre, come #1f6feb.";
+            self.color_error = Some(example.into());
+        }
+    }
+
+    fn change_permission(&mut self, application: usize, index: usize) {
+        let Some(entry) = self.applications.get(application) else {
+            return;
+        };
+        let Some(permission) = entry.permissions.get(index) else {
+            return;
+        };
+        let is_allowed = permission.grant != Grant::Allowed;
+        let result = self
+            .services
+            .choose(&entry.name, permission.resource, is_allowed);
+        self.problem = result.err();
+        // Lo stato vero è quello del servizio, che ha anche regole proprie.
+        self.applications = self.services.applications();
+    }
+
+    fn open(&mut self, page: Page) {
+        self.page = page;
+        self.scroll = 0.0;
+        self.problem = None;
+        self.search = TextEdit::default();
+        if page == Page::Applications {
+            self.applications = self.services.applications();
+        }
+    }
+
+    fn sidebar(&self, scale: f32) -> Node {
+        let field = Node::field(SEARCH, "Cerca", "Cerca", &self.search).leading_icon("search");
+        let mut nodes = vec![field];
+        if self.search.text().trim().is_empty() {
+            nodes.extend((0..).zip(Page::ALL).map(|(index, page)| {
+                Node::nav_item(
+                    PAGE.item(index),
+                    page.icon(),
+                    page.title(),
+                    page == self.page,
+                )
+            }));
+        } else {
+            let found = search::find(self.search.text());
+            if found.is_empty() {
+                nodes.push(Node::paragraph(
+                    "Nessuna impostazione trovata.",
+                    TextRole::Body,
+                ));
+            }
+            nodes.extend((0..).zip(found).map(|(index, (name, page))| {
+                Node::nav_item(RESULT.item(index), page.icon(), name, false)
+            }));
+        }
+        nodes.push(Node::spacer());
+        Node::column(nodes)
+            .padding(base::SPACE_3)
+            .gap(base::SPACE_2)
+            .width(Length::Fixed(SIDEBAR * (0.4 + 0.6 * scale)))
+            .surface(Surface::Sidebar)
+    }
+
+    fn content(&self, theme: &ResolvedTheme, width: f32) -> Node {
+        let mut nodes = vec![Node::text(self.page.title(), TextRole::Title)];
+        if let Some(problem) = &self.problem {
+            nodes.push(
+                Node::row([
+                    Node::icon("info", 20.0),
+                    Node::paragraph(problem.as_str(), TextRole::Body),
+                ])
+                .gap(base::SPACE_2),
+            );
+        }
+        nodes.extend(self.show_page(theme, width - 2.0 * base::SPACE_4));
+        let column = Node::column(nodes)
+            .padding(base::SPACE_1)
+            .gap(base::SPACE_3);
+        Node::column([Node::scroll(
+            CONTENT,
+            self.page.title(),
+            self.scroll,
+            column,
+        )])
+        .padding(base::SPACE_4)
+        .width(Length::Fill)
+    }
+}
+
+/// Larghezza dell'elenco delle pagine con il testo al 100%.
+const SIDEBAR: f32 = 220.0;
+
+/// Ora scelta con un cursore da 0 a 1.
+fn time(value: f32) -> Option<MinuteOfDay> {
+    let quarters = (value.clamp(0.0, 1.0) * QUARTERS).round() as u16;
+    MinuteOfDay::new((quarters / 4) as u8, (quarters % 4 * 15) as u8)
+}
+
+fn show_time(time: MinuteOfDay) -> String {
+    format!("{:02}:{:02}", time.minutes() / 60, time.minutes() % 60)
+}
+
+impl Application for Settings {
+    fn layers(&self, theme: &ResolvedTheme, width: f32, height: f32) -> Vec<Layer> {
+        let scale = theme.text_scale.factor();
+        let rest = width - SIDEBAR * (0.4 + 0.6 * scale);
+        let root =
+            Node::row([self.sidebar(scale), self.content(theme, rest)]).align(Align::Stretch);
+        let area = Rect::new(0.0, 0.0, width, height);
+        vec![Layer::new(WINDOW, TITLE, area, root)]
+    }
+
+    fn act(&mut self, action: Action) {
+        match action {
+            Action::Activate(id) => self.activate(id),
+            Action::SetValue(TEXT_SIZE, value) => {
+                // Passi del 5%.
+                let percent = 100 + STEP * (value * 100.0 / f32::from(STEP)).round() as u16;
+                self.change(&format!("testo = {percent}%"));
+            }
+            Action::SetValue(id @ (LIGHT_FROM | DARK_FROM), value) => {
+                let name = if id == LIGHT_FROM { "chiaro" } else { "scuro" };
+                if let Some(time) = time(value) {
+                    self.change(&format!("{name}-dalle = {}", show_time(time)));
+                }
+            }
+            Action::Edit(SEARCH, command) => {
+                self.search.apply(command);
+            }
+            Action::Submit(SEARCH) => {
+                if let Some((_, page)) = search::find(self.search.text()).first() {
+                    self.open(*page);
+                }
+            }
+            Action::Edit(OTHER_COLOR, command) => {
+                self.color.apply(command);
+                self.color_error = None;
+            }
+            Action::Submit(OTHER_COLOR) => self.change_color(),
+            Action::Scroll(CONTENT, offset) => self.scroll = offset,
+            _ => {}
+        }
+    }
+}
+
+impl Settings {
+    fn activate(&mut self, id: WidgetId) {
+        let at =
+            |list: WidgetId, count: usize| (0..count).find(|index| id == list.item(*index as u32));
+        if let Some(index) = at(PAGE, Page::ALL.len()) {
+            self.open(Page::ALL[index]);
+            return;
+        }
+        let found = search::find(self.search.text());
+        if let Some(index) = at(RESULT, found.len()) {
+            self.open(found[index].1);
+            return;
+        }
+        if let Some(index) = at(COLOR, COLORS.len()) {
+            self.change(&format!("colore = {}", COLORS[index].1));
+            return;
+        }
+        for Choice {
+            id, name, values, ..
+        } in CHOICES
+        {
+            if let Some(index) = at(*id, values.len()) {
+                self.change(&format!("{name} = {}", values[index].0));
+                return;
+            }
+        }
+        if id == CONTRAST {
+            let is_increased = self
+                .preferences
+                .is_some_and(|preferences| preferences.increased_contrast);
+            let value = if is_increased { "normale" } else { "aumentato" };
+            self.change(&format!("contrasto = {value}"));
+        } else if id == RESET {
+            self.change(self.page.initial());
+            self.color = TextEdit::default();
+        } else {
+            for (application, entry) in self.applications.iter().enumerate() {
+                let indices = 0..entry.permissions.len();
+                let index = indices
+                    .into_iter()
+                    .find(|index| id == permission_id(application, *index));
+                if let Some(index) = index {
+                    self.change_permission(application, index);
+                    return;
+                }
+            }
+        }
+    }
+}

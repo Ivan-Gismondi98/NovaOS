@@ -39,6 +39,7 @@ pub enum Operation {
     /// Passa al dock con la tastiera.
     Dock,
     Search,
+    Settings,
     Notifications,
     QuickControls,
     MinimizeWindow,
@@ -57,7 +58,7 @@ pub enum Operation {
     DeletePermanently,
 }
 
-const NAMES: [(&str, Operation); 35] = [
+const NAMES: [(&str, Operation); 36] = [
     ("nessuna", Operation::Nothing),
     ("seleziona", Operation::Select),
     ("apri", Operation::Open),
@@ -79,6 +80,7 @@ const NAMES: [(&str, Operation); 35] = [
     ("barra", Operation::TopBar),
     ("dock", Operation::Dock),
     ("cerca", Operation::Search),
+    ("impostazioni", Operation::Settings),
     ("notifiche", Operation::Notifications),
     ("controlli-rapidi", Operation::QuickControls),
     ("riduci-finestra", Operation::MinimizeWindow),
@@ -129,6 +131,7 @@ impl Operation {
             Self::TopBar => "Barra superiore",
             Self::Dock => "Dock",
             Self::Search => "Cerca",
+            Self::Settings => "Impostazioni",
             Self::Notifications => "Notifiche",
             Self::QuickControls => "Controlli rapidi",
             Self::MinimizeWindow => "Riduci a icona",

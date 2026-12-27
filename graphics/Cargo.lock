@@ -639,6 +639,7 @@ dependencies = [
  "nova-display-client",
  "nova-display-protocol",
  "nova-identity-client",
+ "nova-permissions",
  "nova-preferences",
  "nova-preferences-client",
  "nova-renderer",
@@ -647,6 +648,7 @@ dependencies = [
  "nova-theme",
  "nova-ui",
  "nova-window-manager",
+ "rusty-settings",
 ]
 
 [[package]]
@@ -1106,6 +1108,21 @@ name = "rustc-hash"
 version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
+
+[[package]]
+name = "rusty-settings"
+version = "0.0.0"
+dependencies = [
+ "nova-app-client",
+ "nova-app-manifest",
+ "nova-display-client",
+ "nova-display-protocol",
+ "nova-permissions",
+ "nova-preferences",
+ "nova-preferences-client",
+ "nova-rt",
+ "nova-ui",
+]
 
 [[package]]
 name = "self_cell"

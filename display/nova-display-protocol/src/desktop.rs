@@ -112,10 +112,11 @@ pub enum Shortcut {
     Dock,
     /// Elenco delle applicazioni.
     Launcher,
+    Settings,
 }
 
 impl Shortcut {
-    pub const ALL: [Self; 3] = [Self::Bar, Self::Dock, Self::Launcher];
+    pub const ALL: [Self; 4] = [Self::Bar, Self::Dock, Self::Launcher, Self::Settings];
 }
 
 /// Finestra di un programma qualsiasi, come la conosce la scrivania. Il numero non si ripete.

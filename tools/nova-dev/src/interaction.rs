@@ -19,6 +19,8 @@ use crate::{Error, external, volume};
 
 /// Tempo concesso al sistema per mostrare l'effetto di un'azione.
 pub(crate) const LIMIT: Duration = Duration::from_secs(10);
+/// Un messaggio può arrivare solo dopo un riavvio.
+const BOOT_LIMIT: Duration = Duration::from_secs(30);
 /// Più dell'attesa prima di ripetere un tasto.
 const HOLD: Duration = Duration::from_millis(700);
 
@@ -88,7 +90,8 @@ impl<'a> User<'a> {
 
     /// Attende che un messaggio sia comparso `count` volte.
     pub(crate) fn wait_count(&self, message: &str, count: usize) -> Result<(), Error> {
-        wait_count(self.log, message, count, self.limit())
+        let end = self.end.min(Instant::now() + BOOT_LIMIT);
+        wait_count(self.log, message, count, end)
     }
 
     /// Attende un messaggio che può comparire anche prima di un altro, dopo il quale lo si aspetta.

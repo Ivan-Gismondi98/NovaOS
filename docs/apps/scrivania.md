@@ -21,7 +21,7 @@ La barra superiore, il dock, il launcher e i menu. Le scelte e i motivi sono nel
 | Dock | Launcher, applicazioni preferite e altre applicazioni aperte, con un segno sotto queste ultime e il nome quando si indicano. In basso o a sinistra, secondo le [preferenze](../services/preferenze.md) o il tema |
 | Launcher | Ricerca, applicazioni preferite, recenti e installate, uscita |
 | Menu Finestre | Finestre aperte, dall'ultima usata: sceglierne una la porta davanti |
-| Menu dell'utente | Uscita, riavvio e spegnimento |
+| Menu dell'utente | [Impostazioni](impostazioni.md), uscita, riavvio e spegnimento |
 
 Un'applicazione già aperta torna davanti. Se è già in uso si passa alla sua finestra successiva. Se non si avvia, un avviso dice perché.
 
@@ -46,6 +46,7 @@ Prima di uscire, riavviare o spegnere, la scrivania chiede a ogni finestra di ch
 | Sistema+Spazio | Apre il launcher |
 | Sistema+B | Passa alla barra |
 | Sistema+T | Passa al dock |
+| Sistema+I | Apre le Impostazioni |
 | Tab, frecce | Cambia elemento |
 | Invio, Spazio | Usa l'elemento |
 | Esc | Chiude il menu, o torna alla finestra |
@@ -93,9 +94,9 @@ Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da v
 ## Limiti attuali
 
 - Si avvia solo nelle prove: manca la schermata di accesso, prevista con la tappa 13.9.
-- Il launcher non cerca documenti e impostazioni, che non hanno ancora un programma. Le applicazioni non hanno categorie, perché i pacchetti non le dichiarano.
+- Il launcher cerca solo applicazioni: le singole impostazioni si cercano nelle Impostazioni, i documenti arrivano con RustyFiles. Le applicazioni non hanno categorie, perché i pacchetti non le dichiarano.
 - Il cestino arriva con RustyFiles, tappa 13.6; notifiche e Controlli rapidi con la 13.7.
-- Le icone sono tutte uguali, con la prima lettera del nome.
+- Le applicazioni installate hanno la stessa icona, con la prima lettera del nome. Solo quelle del sistema ne hanno una propria.
 - L'ordine delle preferite è quello di aggiunta.
 - Riavvio e spegnimento sono provati solo in QEMU, non su un computer fisico.
 - L'ora è quella del computer, senza fuso orario né data.

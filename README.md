@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `██░░░░░░░░` 20% fatto, 80% da fare.**
+**Totale: `██░░░░░░░░` 21% fatto, 79% da fare.**
 
-Su 159 voci, 5 sono complete, 72 funzionano solo in QEMU e 82 sono da fare.
+Su 160 voci, 5 sono complete, 73 funzionano solo in QEMU e 82 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 159 voci, 5 sono complete, 72 funzionano solo in QEMU e 82 sono da fare.
 | 10 | Rete | `█░░░░░░░░░` 15% | 0 | 3 | 7 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 34% | 0 | 9 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `█░░░░░░░░░` 13% | 0 | 4 | 11 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `█░░░░░░░░░` 15% | 0 | 5 | 11 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | in corso |
@@ -203,12 +203,17 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate: una sola scelta dell'utente cambia applicazioni, cornici e sfondo.*
 
+![Le Impostazioni di NOVA OS: pagina Aspetto in NOVA Pure e permessi di un'applicazione in NOVA Deep Blue, con il dock a sinistra](docs/design/prototipo/nova-os-impostazioni.jpg)
+
+*Schermate reali in QEMU, affiancate: RustySettings, prima e dopo aver cambiato tema e posizione del dock.*
+
+- RustySettings è la prima applicazione del sistema: cambia aspetto e dock, e mostra per ogni applicazione i permessi chiesti e il motivo.
 - Tema, colore, contrasto, dimensione del testo e movimento si scelgono una volta e valgono per ogni finestra. L'aspetto può seguire l'ora.
 - Ogni utente ritrova le proprie scelte dopo il riavvio. Un file rovinato o uno spegnimento improvviso non impediscono l'accesso.
 
-**Limiti:** le preferenze si cambiano ancora solo da un programma di prova. La scrivania si avvia solo nelle prove. Le icone delle applicazioni sono generiche. Mancano notifiche, Impostazioni, gestore dei file e schermata di accesso. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
+**Limiti:** le Impostazioni non comprendono ancora audio, schermi e rete. La scrivania si avvia solo nelle prove. Le icone delle applicazioni installate sono generiche. Mancano notifiche, gestore dei file e schermata di accesso. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
 
-**Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
+**Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [impostazioni](docs/apps/impostazioni.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
 <!-- fine area: desktop -->
 
 <!-- area: applicazioni -->

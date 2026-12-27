@@ -22,6 +22,7 @@ pub(crate) const WINDOWS: WidgetId = WidgetId::new("finestre");
 pub(crate) const USER: WidgetId = WidgetId::new("utente");
 pub(crate) const WINDOW: WidgetId = WidgetId::new("finestra");
 pub(crate) const APPLICATION: WidgetId = WidgetId::new("applicazione");
+pub(crate) const SETTINGS_ITEM: WidgetId = WidgetId::new("impostazioni");
 pub(crate) const LOG_OUT: WidgetId = WidgetId::new("esci");
 pub(crate) const RESTART: WidgetId = WidgetId::new("riavvia");
 pub(crate) const SHUT_DOWN: WidgetId = WidgetId::new("spegni");
@@ -202,6 +203,14 @@ fn shown(state: &State, limit: usize) -> Vec<usize> {
     indices
 }
 
+/// Le applicazioni senza un'icona propria si riconoscono dall'iniziale.
+pub(crate) fn with_icon(installed: &Installed, item: impl FnOnce(&'static str) -> Node) -> Node {
+    match installed.icon {
+        Some(icon) => item(icon),
+        None => item("application").with_initial(),
+    }
+}
+
 pub(crate) fn dock(state: &State, theme: &ResolvedTheme) -> Layer {
     let space = base::SIZE_DOCK_PITCH - base::SIZE_DOCK_ICON;
     let limit = match theme.dock {
@@ -212,9 +221,12 @@ pub(crate) fn dock(state: &State, theme: &ResolvedTheme) -> Layer {
         }
     };
     let applications = shown(state, limit - 1).into_iter().map(|index| {
-        let Installed { name, title, .. } = &state.installed[index];
+        let installed = &state.installed[index];
         let id = APPLICATION.item(index as u32);
-        Node::dock_item(id, "application", title.as_str(), state.is_running(name)).with_initial()
+        let is_running = state.is_running(&installed.name);
+        with_icon(installed, |icon| {
+            Node::dock_item(id, icon, installed.title.as_str(), is_running)
+        })
     });
     let launcher = Node::dock_item(LAUNCHER, "simbolo-semplificato", "Applicazioni", false);
     let items: Vec<Node> = [launcher].into_iter().chain(applications).collect();
@@ -269,15 +281,19 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
             ("Finestre", items)
         }
         Menu::User => {
-            let items = vec![
-                note(format!(
-                    "Accesso di {}. Uscendo si chiudono anche le applicazioni aperte.",
-                    state.user
-                )),
+            let mut items = vec![note(format!(
+                "Accesso di {}. Uscendo si chiudono anche le applicazioni aperte.",
+                state.user
+            ))];
+            if state.has_settings() {
+                let shortcut = Some("Sistema+I");
+                items.push(Node::menu_item(SETTINGS_ITEM, "Impostazioni", shortcut));
+            }
+            items.extend([
                 Node::menu_item(LOG_OUT, "Esci", None),
                 Node::menu_item(RESTART, "Riavvia", None),
                 Node::menu_item(SHUT_DOWN, "Spegni", None),
-            ];
+            ]);
             ("Utente", items)
         }
         Menu::Leaving => {

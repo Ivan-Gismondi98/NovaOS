@@ -353,6 +353,15 @@ pub(crate) fn grid_text_top(theme: &ResolvedTheme, size: f32) -> f32 {
 pub(crate) const LIST_ICON: f32 = 32.0;
 const LIST_PADDING: f32 = 6.0;
 
+/// Cerchio di una scelta, e campione del suo colore.
+pub(crate) const RADIO_SIZE: f32 = 18.0;
+
+/// Inizio del nome di una scelta, dal bordo sinistro.
+pub(crate) fn radio_text_left(theme: &ResolvedTheme, has_sample: bool) -> f32 {
+    let circles = if has_sample { 2.0 } else { 1.0 };
+    circles * (RADIO_SIZE * icon_factor(theme) + base::SPACE_2) + base::SPACE_2
+}
+
 /// Inizio del nome in una riga, dal bordo sinistro.
 pub(crate) fn list_text_left(theme: &ResolvedTheme) -> f32 {
     base::SPACE_2 + LIST_ICON * icon_factor(theme) + base::SPACE_3
@@ -483,6 +492,7 @@ impl Metrics<'_> {
             Kind::Grip { .. }
             | Kind::Scroll { .. }
             | Kind::Switch { .. }
+            | Kind::Radio { .. }
             | Kind::Tile { .. }
             | Kind::Slider { .. }
             | Kind::Field { .. }
@@ -542,7 +552,10 @@ impl Metrics<'_> {
             Kind::Button {
                 icon_only: true, ..
             } => base::SIZE_HIT_MIN * icon_factor(self.theme),
-            Kind::Button { .. } | Kind::MenuItem { .. } | Kind::Switch { .. } => {
+            Kind::Button { .. }
+            | Kind::MenuItem { .. }
+            | Kind::Switch { .. }
+            | Kind::Radio { .. } => {
                 let status = self.status_lines(node, width).len() as f32;
                 self.control(base::SIZE_CONTROL) + status * caption
             }
@@ -769,6 +782,11 @@ impl Metrics<'_> {
                 label,
                 TextRole::Body,
                 width - SWITCH_WIDTH * icon_factor(self.theme) - base::SPACE_3,
+            ),
+            Kind::Radio { label, sample, .. } => one(
+                label,
+                TextRole::Body,
+                width - radio_text_left(self.theme, sample.is_some()),
             ),
             Kind::Tile { label, .. } => {
                 status_width = self.tile_text_width(width);

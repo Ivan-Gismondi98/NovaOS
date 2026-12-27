@@ -15,6 +15,8 @@ pub enum Role {
     Text,
     Button,
     Switch,
+    /// Una scelta tra più possibili.
+    Radio,
     Slider,
     TextField,
     NavigationItem,
@@ -71,6 +73,7 @@ impl Element {
             Kind::Scroll { label, .. }
             | Kind::Button { label, .. }
             | Kind::Switch { label, .. }
+            | Kind::Radio { label, .. }
             | Kind::Tile { label, .. }
             | Kind::Slider { label, .. }
             | Kind::Field { label, .. }
@@ -93,6 +96,7 @@ impl Element {
             Kind::Text { .. } => Role::Text,
             Kind::Button { .. } => Role::Button,
             Kind::Switch { .. } | Kind::Tile { .. } => Role::Switch,
+            Kind::Radio { .. } => Role::Radio,
             Kind::Slider { .. } => Role::Slider,
             Kind::Field { .. } => Role::TextField,
             Kind::NavItem { .. } => Role::NavigationItem,
@@ -149,6 +153,7 @@ impl Element {
             toggled,
             selected: match self.kind {
                 Kind::NavItem { selected, .. }
+                | Kind::Radio { selected, .. }
                 | Kind::GridItem { selected, .. }
                 | Kind::Grip { selected, .. } => Some(selected),
                 _ => None,
@@ -226,6 +231,7 @@ impl Frame {
                 | Kind::MenuItem { .. }
                 | Kind::GridItem { .. }
                 | Kind::ListItem { .. }
+                | Kind::Radio { .. }
                 | Kind::DockItem { .. }
         ) {
             return None;

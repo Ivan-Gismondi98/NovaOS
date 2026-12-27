@@ -1,8 +1,8 @@
 use nova_theme::{Color, QuickTile, ResolvedTheme, RunningIndicator, Shadow, base};
 
 use crate::frame::{
-    Element, ICON, LIST_ICON, PlacedLayer, SWITCH_HEIGHT, SWITCH_WIDTH, TILE_ICON, grid_text_top,
-    icon_factor, list_text_left, style, tile_face, tile_text_top,
+    Element, ICON, LIST_ICON, PlacedLayer, RADIO_SIZE, SWITCH_HEIGHT, SWITCH_WIDTH, TILE_ICON,
+    grid_text_top, icon_factor, list_text_left, radio_text_left, style, tile_face, tile_text_top,
 };
 use crate::node::Kind;
 use crate::{
@@ -394,6 +394,36 @@ impl Painter<'_> {
                     height,
                 );
                 self.toggle(element, track, *on);
+                self.status(element, rect.x, rect.y + row);
+            }
+            Kind::Radio {
+                sample, selected, ..
+            } => {
+                self.feedback(element, rect, base::RADIUS_MD);
+                let row = rect.height - self.status_height(element);
+                let size = RADIO_SIZE * icon_factor(self.theme);
+                let area = Rect::new(rect.x + base::SPACE_2, rect.y, size, row);
+                let circle = area.centered(size, size);
+                self.fill(circle, size / 2.0, fade(colors.field));
+                self.stroke(circle, size / 2.0, fade(colors.control_border));
+                if *selected {
+                    // La scelta si riconosce dal cerchio interno, non solo dal colore.
+                    let inner = circle.inset(size / 4.0);
+                    self.fill(inner, size / 4.0, fade(colors.accent));
+                }
+                if let Some(sample) = sample {
+                    let left = circle.right() + base::SPACE_2;
+                    let area = Rect::new(left, circle.y, size, size);
+                    self.fill(area, base::RADIUS_SM, fade(*sample));
+                    self.stroke(area, base::RADIUS_SM, fade(colors.control_border));
+                }
+                self.text(
+                    &element.lines[0],
+                    rect.x + radio_text_left(self.theme, sample.is_some()),
+                    rect.y + (row - body) / 2.0,
+                    TextRole::Body,
+                    fade(colors.text),
+                );
                 self.status(element, rect.x, rect.y + row);
             }
             Kind::Tile { icon, on, .. } => self.tile(element, icon, *on),

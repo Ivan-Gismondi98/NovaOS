@@ -28,10 +28,12 @@ nova-supervision = { path = "../../services/nova-supervision" }
 nova-compositor = { path = "../nova-compositor", features = ["libm"] }
 nova-desktop = { path = "../nova-desktop" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-permissions = { path = "../../services/nova-permissions" }
 nova-preferences = { path = "../../services/nova-preferences" }
 nova-renderer = { path = "../nova-renderer" }
 nova-theme = { path = "../nova-theme" }
 nova-window-manager = { path = "../nova-window-manager" }
+rusty-settings = { path = "../rusty-settings" }
 
 [lints]
 workspace = true

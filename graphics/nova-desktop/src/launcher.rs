@@ -5,7 +5,7 @@ use nova_ui::core::{
 };
 use nova_ui::theme::{ResolvedTheme, base};
 
-use crate::layers::{BORDER, LOG_OUT, MENU, RESTART, SHUT_DOWN};
+use crate::layers::{BORDER, LOG_OUT, MENU, RESTART, SHUT_DOWN, with_icon};
 use crate::{Installed, State, search};
 
 pub(crate) const SEARCH: WidgetId = WidgetId::new("cerca");
@@ -100,10 +100,13 @@ fn grid(state: &State, list: WidgetId, names: &[String]) -> Option<Node> {
         .iter()
         .filter_map(|name| {
             let index = state.find(name)?;
-            let title = state.installed[index].title.as_str();
+            let installed = &state.installed[index];
+            let title = installed.title.as_str();
             let id = list.item(index as u32);
             let size = base::SIZE_DOCK_ICON;
-            Some(Node::grid_item(id, "application", size, title, false).with_initial())
+            Some(with_icon(installed, |icon| {
+                Node::grid_item(id, icon, size, title, false)
+            }))
         })
         .collect();
     if items.is_empty() {
@@ -118,11 +121,13 @@ fn grid(state: &State, list: WidgetId, names: &[String]) -> Option<Node> {
 
 fn rows(state: &State, indices: impl IntoIterator<Item = usize>) -> Node {
     let row = |index: usize| {
+        let installed = &state.installed[index];
         let Installed {
             name,
             title,
             description,
-        } = &state.installed[index];
+            ..
+        } = installed;
         let is_favorite = state.applications.is_favorite(name);
         let (action, style) = if is_favorite {
             (format!("Togli {title} dal dock"), ButtonStyle::Primary)
@@ -131,13 +136,9 @@ fn rows(state: &State, indices: impl IntoIterator<Item = usize>) -> Node {
         };
         let id = index as u32;
         Node::row([
-            Node::list_item(
-                FOUND.item(id),
-                "application",
-                title.as_str(),
-                description.as_str(),
-            )
-            .with_initial(),
+            with_icon(installed, |icon| {
+                Node::list_item(FOUND.item(id), icon, title.as_str(), description.as_str())
+            }),
             Node::icon_button(PIN.item(id), "pin", action).style(style),
         ])
         .gap(base::SPACE_1)

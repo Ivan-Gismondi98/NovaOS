@@ -46,6 +46,12 @@ Quando un'applicazione finisce la scrivania riceve un avviso, con il codice di u
 
 Gli altri file si controllano soltanto durante l'installazione: rileggerli a ogni avvio rallenterebbe le applicazioni grandi. **La firma protegge da file alterati, non da chi può riscrivere l'intero disco**, che potrebbe sostituire anche la firma: servirà la cifratura del disco.
 
+## Applicazioni del sistema
+
+Le applicazioni di NOVA OS stanno in `/programmi/sistema`, nel volume del sistema, che nessun programma può scrivere e che si aggiorna intero. Non hanno quindi una firma propria. Se un pacchetto installato ha lo stesso identificativo si avvia quella del sistema.
+
+Sono isolate come le altre. Le sole [Impostazioni](impostazioni.md) ricevono in più l'ingresso alle preferenze e un canale con cui valutare e scegliere i permessi, ma non avviare o fermare applicazioni. Se sono già aperte, un altro avvio restituisce lo stesso numero.
+
 ## Che cosa vede un'applicazione
 
 | Percorso | Contenuto |
@@ -72,4 +78,4 @@ Scenario `linux-pacchetti`: una shell per Linux e le sue librerie, installate co
 - La scrivania ferma un'applicazione senza avvisarla. Se ha una finestra, l'utente può chiederle di chiudersi dal titolo o con Alt+F4.
 - Se viene aggiornata mentre è in uso, il programma resta quello avviato ma i suoi file sono quelli nuovi.
 - Mancano le associazioni tra file e applicazioni e l'avvio di quelle non installate.
-- Al massimo 28 applicazioni insieme.
+- Al massimo 27 applicazioni insieme.

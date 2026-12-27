@@ -34,6 +34,8 @@ pub(crate) enum Script {
     Desktop,
     /// Launcher, riavvio e spegnimento.
     Launcher,
+    /// Impostazioni vere, con preferenze e permessi salvati.
+    Settings,
 }
 
 impl Script {
@@ -41,6 +43,7 @@ impl Script {
         match self {
             Self::Desktop => "scrivania",
             Self::Launcher => "launcher",
+            Self::Settings => "impostazioni",
         }
     }
 }
@@ -62,6 +65,10 @@ pub(crate) fn check_desktop(directory: &Path, log: &Path, end: Instant) -> Resul
 
 pub(crate) fn check_launcher(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Launcher, directory, log, end)
+}
+
+pub(crate) fn check_settings(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Settings, directory, log, end)
 }
 
 fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
