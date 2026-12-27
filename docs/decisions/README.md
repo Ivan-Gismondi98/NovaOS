@@ -50,6 +50,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Cuffie e casse USB | Classe audio 1.0, nel driver del controller. Si usa l'ultimo dispositivo collegato. Approvata per delega, da rivedere | [0184](0184-cuffie-e-casse-usb.md) |
 | Schede a computer acceso | Avvisi di PCI Express seguiti da un thread del kernel, indirizzi nelle finestre del firmware. Approvata per delega, da rivedere | [0185](0185-schede-a-computer-acceso.md) |
 | Topologia | Prima un core libero, poi il tipo adatto alla classe, poi vicino ai dati del thread. Approvata per delega, da rivedere | [0180](0180-topologia-dei-processori.md) |
+| Memoria vicina | Pagine dal nodo del processore che le chiede, poi da dove ce ne sono di più. Approvata per delega, da rivedere | [0186](0186-memoria-vicina.md) |
 | Thread e scheduler iniziale | Precedenza limitata per Critical e Realtime, tempo proporzionale per le altre classi, elenco unico. Approvata per delega, da rivedere | [0008](0008-thread-e-scheduler.md) |
 | Processi | Memoria separata, programmi ELF rilocabili, chiamate provvisorie. Approvata per delega, da rivedere | [0009](0009-processi-e-chiamate.md) |
 | Handle e messaggi | Diritti revocabili, canali con code limitate, mittente garantito dal kernel. Approvata per delega, da rivedere | [0010](0010-handle-e-messaggi.md) |
@@ -337,5 +338,6 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0183](0183-schede-audio-hda.md) | Schede audio Intel HDA | Approvata per delega, da rivedere |
 | [0184](0184-cuffie-e-casse-usb.md) | Cuffie, casse e microfoni USB | Approvata per delega, da rivedere |
 | [0185](0185-schede-a-computer-acceso.md) | Schede PCI Express collegate a computer acceso | Approvata per delega, da rivedere |
+| [0186](0186-memoria-vicina.md) | Memoria vicina al processore | Approvata per delega, da rivedere |
 | [0180](0180-topologia-dei-processori.md) | Topologia dei processori | Approvata per delega, da rivedere |
 | [0182](0182-caricatore-in-rust.md) | Caricatore di avvio in Rust | Proposta |

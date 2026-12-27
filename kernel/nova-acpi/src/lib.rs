@@ -8,6 +8,8 @@
 
 mod isolation;
 
+use core::ops::Range;
+
 pub use isolation::{DeviceIsolation, Function, Vendor};
 
 /// Intestazione comune a tutte le tabelle.
@@ -318,7 +320,7 @@ impl<'a> Processors<'a> {
     }
 }
 
-/// Tabella SRAT: a quale nodo, cioè gruppo di processori e memoria vicini, appartiene ogni processore.
+/// Tabella SRAT: a quale nodo, cioè gruppo di processori e memoria vicini, appartengono processori e aree di memoria.
 #[derive(Clone, Copy, Debug)]
 pub struct Nodes<'a> {
     entries: &'a [u8],
@@ -374,6 +376,26 @@ impl<'a> Nodes<'a> {
             }
         }
         None
+    }
+
+    /// Aree di memoria fisica, con il loro nodo. Quelle che non esistono mancano.
+    pub fn memory(&self) -> impl Iterator<Item = (Range<u64>, u32)> {
+        const ENABLED: u32 = 1;
+        let mut entries = self.entries;
+        core::iter::from_fn(move || {
+            let (entry, rest) = split_entry(entries)?;
+            entries = rest;
+            Some(entry)
+        })
+        .filter(|entry| (entry[0], entry.len()) == (1, 40))
+        .filter_map(|entry| {
+            let is_enabled = read_u32(entry, 28).ok()? & ENABLED != 0;
+            let node = read_u32(entry, 2).ok()?;
+            let node = if self.is_short { node & 0xff } else { node };
+            let (start, length) = (read_u64(entry, 8).ok()?, read_u64(entry, 16).ok()?);
+            let end = start.checked_add(length)?;
+            is_enabled.then_some((start..end, node))
+        })
     }
 }
 
@@ -434,6 +456,12 @@ fn read_u32(bytes: &[u8], offset: usize) -> Result<u32, AcpiError> {
         .and_then(|bytes| bytes.first_chunk::<4>())
         .map(|bytes| u32::from_le_bytes(*bytes))
         .ok_or(AcpiError::Length)
+}
+
+fn read_u64(bytes: &[u8], offset: usize) -> Result<u64, AcpiError> {
+    let low = read_u32(bytes, offset)?;
+    let high = read_u32(bytes, offset + 4)?;
+    Ok(u64::from(high) << 32 | u64::from(low))
 }
 
 #[cfg(test)]
@@ -661,6 +689,37 @@ mod tests {
             let bytes = table(b"SRAT", &body);
             assert!(Nodes::parse(&Table::parse(&bytes).unwrap()).is_err());
         }
+    }
+
+    #[test]
+    fn memory_belongs_to_nodes() {
+        let area = |node: u32, start: u64, length: u64, flags: u32| {
+            let mut entry = Vec::from([1, 40]);
+            entry.extend(node.to_le_bytes());
+            entry.extend([0; 2]);
+            entry.extend(start.to_le_bytes());
+            entry.extend(length.to_le_bytes());
+            entry.extend([0; 4]);
+            entry.extend(flags.to_le_bytes());
+            entry.extend([0; 8]);
+            entry
+        };
+        let mut body = Vec::from([0; 12]);
+        body.extend(area(0x201, 0, 0x8000_0000, 1));
+        body.extend([0, 16, 1, 3, 1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0]);
+        body.extend(area(2, 0x9000_0000, 0x1000, 0));
+        body.extend(area(3, u64::MAX, 2, 1));
+        body.extend(area(4, 0x1_0000_0000, 0x1000, 3));
+        let mut bytes = table(b"SRAT", &body);
+        let areas = |bytes: &[u8]| {
+            let nodes = Nodes::parse(&Table::parse(bytes).unwrap()).unwrap();
+            nodes.memory().collect::<Vec<_>>()
+        };
+        let last = (0x1_0000_0000..0x1_0000_1000, 4);
+        assert_eq!(areas(&bytes), [(0..0x8000_0000, 1), last.clone()]);
+        bytes[8] = 3;
+        fix_sum(&mut bytes);
+        assert_eq!(areas(&bytes), [(0..0x8000_0000, 0x201), last]);
     }
 
     #[test]

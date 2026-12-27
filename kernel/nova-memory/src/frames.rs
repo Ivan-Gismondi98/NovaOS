@@ -3,10 +3,14 @@
 //! Due mappe di bit descrivono la memoria: `managed` indica le pagine affidate all'allocatore e
 //! `free` quelle libere. La prima serve a rifiutare la restituzione di pagine mai assegnabili,
 //! come quelle del firmware. Un numero per pagina dice quanti altri processi la usano.
+//!
+//! Se la memoria appartiene a nodi diversi si divide in zone, e una pagina si cerca prima vicino a chi la chiede.
 
 use crate::PAGE_SIZE;
 
 const BITS: usize = u64::BITS as usize;
+/// Zone, al massimo. Un nodo ne occupa di solito una o due.
+const MAX_ZONES: usize = 64;
 
 /// Parole di 64 bit che servono a ciascuna delle due mappe per descrivere `frames` pagine.
 #[must_use]
@@ -22,6 +26,29 @@ pub enum FreeError {
     AlreadyFree,
 }
 
+/// Parole consecutive delle mappe, le cui pagine appartengono allo stesso nodo.
+#[derive(Clone, Copy, Debug, Default)]
+struct Zone {
+    start: usize,
+    end: usize,
+    node: u32,
+    free: usize,
+    /// Parola da cui iniziare la ricerca: evita di ripartire sempre dall'inizio.
+    next: usize,
+}
+
+impl Zone {
+    fn new(start: usize, end: usize, node: u32) -> Self {
+        Self {
+            start,
+            end,
+            node,
+            free: 0,
+            next: start,
+        }
+    }
+}
+
 pub struct FrameAllocator<'a> {
     managed: &'a mut [u64],
     free: &'a mut [u64],
@@ -29,8 +56,10 @@ pub struct FrameAllocator<'a> {
     sharers: &'a mut [u16],
     managed_count: usize,
     free_count: usize,
-    /// Parola da cui iniziare la ricerca: evita di ripartire sempre dall'inizio.
-    next: usize,
+    /// Insieme comprendono tutte le parole, una volta sola. Quelle in più sono vuote.
+    zones: [Zone; MAX_ZONES],
+    /// Nodo in cui cercare per primo.
+    near: u32,
 }
 
 impl<'a> FrameAllocator<'a> {
@@ -50,14 +79,85 @@ impl<'a> FrameAllocator<'a> {
         sharers.fill(0);
         managed.fill(0);
         free.fill(0);
+        let mut zones = [Zone::default(); MAX_ZONES];
+        zones[0] = Zone::new(0, free.len(), 0);
         Self {
             managed,
             free,
             sharers,
             managed_count: 0,
             free_count: 0,
-            next: 0,
+            zones,
+            near: 0,
         }
+    }
+
+    /// Indica a quale nodo appartengono le pagine di un'area. Quelle mai indicate sono del nodo zero. Un confine che
+    /// divide un gruppo di 64 pagine si sposta all'inizio del gruppo. Falso se le aree sono troppe: resta quanto
+    /// indicato prima.
+    #[must_use]
+    pub fn set_node(&mut self, start: u64, end: u64, node: u32) -> bool {
+        let limit = self.free.len();
+        let word = |address: u64| {
+            let word = address / PAGE_SIZE / BITS as u64;
+            usize::try_from(word).unwrap_or(limit).min(limit)
+        };
+        let (start, end) = (word(start), word(end));
+        if start >= end {
+            return true;
+        }
+        let mut zones = [Zone::default(); MAX_ZONES];
+        let mut free = zones.iter_mut();
+        let old = self.zones.iter().flat_map(|zone| {
+            let before = Zone::new(zone.start, zone.end.min(start), zone.node);
+            let after = Zone::new(zone.start.max(end), zone.end, zone.node);
+            [before, after]
+        });
+        for zone in old.chain([Zone::new(start, end, node)]) {
+            if zone.start >= zone.end {
+                continue;
+            }
+            let Some(place) = free.next() else {
+                return false;
+            };
+            let words = &self.free[zone.start..zone.end];
+            let count = words.iter().map(|word| word.count_ones() as usize).sum();
+            *place = Zone {
+                free: count,
+                ..zone
+            };
+        }
+        self.zones = zones;
+        true
+    }
+
+    /// Da ora le pagine si cercano prima in questo nodo.
+    pub fn prefer(&mut self, node: u32) {
+        self.near = node;
+    }
+
+    /// Nodo di una pagina.
+    #[must_use]
+    pub fn node_of(&self, address: u64) -> Option<u32> {
+        let (word, _) = position(address / PAGE_SIZE);
+        let mut zones = self.zones.iter();
+        let zone = zones.find(|zone| (zone.start..zone.end).contains(&word));
+        zone.map(|zone| zone.node)
+    }
+
+    /// Zona di una parola.
+    fn zone(&mut self, word: usize) -> &mut Zone {
+        let mut zones = self.zones.iter();
+        let index = zones.position(|zone| (zone.start..zone.end).contains(&word));
+        // Le zone comprendono ogni parola.
+        &mut self.zones[index.unwrap_or(0)]
+    }
+
+    /// Segna come occupata una pagina libera.
+    fn take(&mut self, word: usize, bit: u64) {
+        self.free[word] &= !bit;
+        self.free_count -= 1;
+        self.zone(word).free -= 1;
     }
 
     /// Affida all'allocatore le pagine contenute per intero in `start..end`. Ignora quelle già
@@ -71,6 +171,7 @@ impl<'a> FrameAllocator<'a> {
             if self.managed[word] & bit == 0 {
                 self.managed[word] |= bit;
                 self.free[word] |= bit;
+                self.zone(word).free += 1;
                 added += 1;
             }
         }
@@ -79,22 +180,27 @@ impl<'a> FrameAllocator<'a> {
         added
     }
 
-    /// Assegna una pagina e ne restituisce l'indirizzo fisico. Il contenuto non è azzerato.
+    /// Assegna una pagina e ne restituisce l'indirizzo fisico. Il contenuto non è azzerato. Se il nodo preferito non ne
+    /// ha più, la prende dalla zona che ne ha di più.
     pub fn allocate(&mut self) -> Option<u64> {
-        let words = self.free.len();
-        let word = (self.next..words)
-            .chain(0..self.next)
+        let mut zones = self.zones.iter().filter(|zone| zone.free > 0);
+        let near = zones.clone().find(|zone| zone.node == self.near);
+        let zone = match near {
+            Some(zone) => zone,
+            None => zones.by_ref().max_by_key(|zone| zone.free)?,
+        };
+        let word = (zone.next..zone.end)
+            .chain(zone.start..zone.next)
             .find(|word| self.free[*word] != 0)?;
         let bit = self.free[word].trailing_zeros();
-        self.free[word] &= !(1 << bit);
-        self.free_count -= 1;
-        self.next = word;
+        self.take(word, 1 << bit);
+        self.zone(word).next = word;
         Some((word * BITS) as u64 * PAGE_SIZE + u64::from(bit) * PAGE_SIZE)
     }
 
     /// Assegna `count` pagine consecutive, a partire da un indirizzo multiplo di `align` pagine.
-    /// Serve ai dispositivi e alle pagine grandi: è una ricerca lineare, più lenta di
-    /// [`Self::allocate`].
+    /// Serve ai dispositivi e alle pagine grandi: è una ricerca lineare, più lenta di [`Self::allocate`], e non guarda il
+    /// nodo. Parte dagli indirizzi più bassi, che ogni dispositivo sa raggiungere.
     pub fn allocate_contiguous(&mut self, count: usize, align: usize) -> Option<u64> {
         if count == 0 || !align.is_power_of_two() {
             return None;
@@ -109,9 +215,8 @@ impl<'a> FrameAllocator<'a> {
             let Some(used) = used else {
                 for frame in start..start + count {
                     let (word, bit) = position(frame as u64);
-                    self.free[word] &= !bit;
+                    self.take(word, bit);
                 }
-                self.free_count -= count;
                 return Some(start as u64 * PAGE_SIZE);
             };
             start = (used + 1).checked_next_multiple_of(align)?;
@@ -165,6 +270,7 @@ impl<'a> FrameAllocator<'a> {
         }
         self.free[word] |= bit;
         self.free_count += 1;
+        self.zone(word).free += 1;
         Ok(())
     }
 
@@ -230,6 +336,54 @@ mod tests {
             let accepted = (0..=u16::MAX).filter(|_| allocator.share(page)).count();
             assert_eq!(accepted, usize::from(u16::MAX));
         });
+    }
+
+    #[test]
+    fn pages_come_from_the_nearest_node() {
+        const GROUP: u64 = BITS as u64 * PAGE_SIZE;
+        with_allocator(|allocator| {
+            allocator.add(PAGE_SIZE, 4 * GROUP);
+            // La seconda area è divisa in due dalla terza, che comprende solo un gruppo intero.
+            assert!(allocator.set_node(0, GROUP, 7));
+            assert!(allocator.set_node(GROUP, u64::MAX, 3));
+            assert!(allocator.set_node(2 * GROUP + 1, 3 * GROUP + 5, 7));
+            assert!(allocator.set_node(5, 6, 9), "area vuota");
+            let nodes = [0, 1, 2, 3].map(|group| allocator.node_of(group * GROUP));
+            assert_eq!(nodes, [Some(7), Some(3), Some(7), Some(3)]);
+            assert_eq!(allocator.node_of(4 * GROUP), None);
+
+            allocator.prefer(3);
+            let near: Vec<u64> = (0..128).filter_map(|_| allocator.allocate()).collect();
+            assert!(near.iter().all(|page| allocator.node_of(*page) == Some(3)));
+            // Il gruppo intero ha una pagina libera in più del primo.
+            assert_eq!(allocator.allocate(), Some(2 * GROUP));
+            allocator.free(near[70]).unwrap();
+            assert_eq!(allocator.allocate(), Some(near[70]));
+
+            assert_eq!(allocator.free_count(), 126);
+            assert_eq!(allocator.allocate_contiguous(3, 1), Some(PAGE_SIZE));
+            let rest = core::iter::from_fn(|| allocator.allocate()).count();
+            assert_eq!((rest, allocator.free_count()), (123, 0));
+        });
+    }
+
+    #[test]
+    fn too_many_areas_are_refused() {
+        let words = 3 * MAX_ZONES;
+        let (mut managed, mut free) = (std::vec![0; words], std::vec![0; words]);
+        let mut sharers = std::vec![0; words * BITS];
+        let mut allocator = FrameAllocator::new(&mut managed, &mut free, &mut sharers);
+        allocator.add(0, u64::MAX);
+        let group = |index: usize| (index * BITS) as u64 * PAGE_SIZE;
+        // Ogni area isolata ne aggiunge due.
+        let accepted = (0..MAX_ZONES)
+            .take_while(|index| allocator.set_node(group(2 * index + 1), group(2 * index + 2), 1))
+            .count();
+        assert_eq!(accepted, MAX_ZONES / 2 - 1);
+        let last = group(2 * accepted + 1);
+        assert_eq!(allocator.node_of(last), Some(0));
+        let pages = core::iter::from_fn(|| allocator.allocate()).count();
+        assert_eq!(pages, words * BITS);
     }
 
     #[test]

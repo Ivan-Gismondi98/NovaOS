@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 28% fatto, 72% da fare.**
 
-Su 221 voci, 8 sono complete, 140 funzionano solo in QEMU e 73 sono da fare.
+Su 220 voci, 8 sono complete, 140 funzionano solo in QEMU e 72 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -40,7 +40,7 @@ Su 221 voci, 8 sono complete, 140 funzionano solo in QEMU e 73 sono da fare.
 | 1 | Primo avvio UEFI in QEMU | `█████░░░░░` 50% | 0 | 2 | 0 | 1 | conclusa |
 | 2 | Protocollo di avvio e HAL | `███░░░░░░░` 37% | 0 | 3 | 1 | 1 | conclusa |
 | 3 | Memoria | `████░░░░░░` 42% | 0 | 6 | 1 | 2 | conclusa |
-| 4 | Processori, interrupt e timer | `███░░░░░░░` 31% | 0 | 5 | 3 | 2 | conclusa |
+| 4 | Processori, interrupt e timer | `███░░░░░░░` 35% | 0 | 5 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `████░░░░░░` 41% | 0 | 5 | 1 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 41% | 0 | 19 | 4 | 4 | conclusa |
@@ -81,7 +81,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 
 - Si avvia da UEFI tramite Limine e mostra il logo appena controlla la memoria.
 - Ha anche un caricatore proprio in Rust, ancora in prova e usato solo su richiesta. Se il kernel di una versione è danneggiato, fa partire subito l'altra.
-- Usa più processori e divide il tempo tra i programmi secondo la loro urgenza.
+- Usa più processori e divide il tempo tra i programmi secondo la loro urgenza. Con più CPU, ogni programma riceve la memoria più vicina al processore che lo esegue.
 - Distribuisce il lavoro tra i core: prima quelli liberi, i più veloci per ciò che si sta usando, quelli a basso consumo per il lavoro di fondo.
 - Ogni programma ha memoria propria e limiti su pagine, thread e tempo. Se si blocca o tenta un accesso vietato, gli altri continuano.
 - Occupa la memoria degli stack solo quando serve, e quella copiata da `fork` solo quando cambia: aprire molti thread o processi costa poco.

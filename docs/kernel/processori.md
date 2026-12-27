@@ -31,7 +31,9 @@ Quando più processori sono liberi, un thread va nell'ordine:
 
 Se si libera un posto migliore per i primi due criteri, il thread ci passa alla fine del turno. Un processore libero non resta mai fermo quando un thread può usarlo.
 
-I dati letti possono essere sbagliati, soprattutto in una macchina virtuale: guidano solo la scelta del processore, mai la sicurezza.
+Anche la memoria segue il nodo: le pagine nuove si prendono vicino al processore che le chiede, e dagli altri nodi solo quando mancano. Vedere [Memoria del kernel](memoria.md#memoria-vicina).
+
+I dati letti possono essere sbagliati, soprattutto in una macchina virtuale: guidano solo la scelta del processore e delle pagine, mai la sicurezza.
 
 ## Messaggi tra processori
 
@@ -54,11 +56,11 @@ I dati letti possono essere sbagliati, soprattutto in una macchina virtuale: gui
 
 Le prove sono state controllate alterando il codice: senza la richiesta di scartare le traduzioni la pagina resta leggibile; senza le risposte durante l'attesa i processori si bloccano; un processore inesistente viene segnalato e gli altri partono.
 
-`topologia` avvia due CPU con due core da due processori ciascuna: quattro thread devono avere un core a testa. Senza il primo criterio non succede mai.
+`topologia` avvia due CPU con due core da due processori ciascuna: quattro thread devono avere un core a testa. Senza il primo criterio non succede mai. Ogni processore chiede poi 256 pagine, che devono trovarsi tutte nel proprio nodo.
 
 ## Limiti attuali
 
 - Il primo processore gestisce tutte le scadenze.
-- La memoria si assegna senza guardare il nodo.
+- Un thread che cambia nodo lascia la propria memoria dove si trova.
 - La scelta tra core veloci ed efficienti è provata solo con risposte simulate: QEMU non ne ha di tipi diversi.
 - Provato solo in QEMU con emulazione software.

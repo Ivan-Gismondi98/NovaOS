@@ -2,7 +2,7 @@
 
 use alloc::boxed::Box;
 use core::mem;
-use core::sync::atomic::{AtomicU8, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use core::time::Duration;
 
 use nova_boot_protocol::BootInfo;
@@ -19,6 +19,14 @@ const STACK_SIZE: u64 = 64 * 1024;
 const RESET_DELAY: Duration = Duration::from_millis(10);
 const RETRY_DELAY: Duration = Duration::from_micros(200);
 const START_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Nodo di ogni processore.
+static NODES: [AtomicU32; MAX_PROCESSORS] = [const { AtomicU32::new(0) }; MAX_PROCESSORS];
+
+/// Nodo del processore corrente. Zero finché non è noto.
+pub(crate) fn current_node() -> u32 {
+    NODES[nova_hal::processor_index()].load(Ordering::Relaxed)
+}
 
 /// Stato condiviso con un processore in avvio.
 struct Startup {
@@ -60,7 +68,9 @@ pub(crate) fn start(info: &BootInfo<'_>, tables: &AcpiTables<'_>) -> Place {
         "Processori: {total}, in uso {}",
         nova_hal::online_processors()
     );
-    place(node(tables, u32::from(nova_hal::controller_id())))
+    let node = node(tables, u32::from(nova_hal::controller_id()));
+    NODES[nova_hal::processor_index()].store(node, Ordering::Relaxed);
+    place(node)
 }
 
 fn node(tables: &AcpiTables<'_>, controller: u32) -> u32 {
@@ -111,6 +121,7 @@ fn start_one(
     page: u64,
     writable: *mut u8,
 ) -> Result<(), &'static str> {
+    NODES[index].store(node, Ordering::Relaxed);
     let stack = Pages::new(STACK_SIZE, Access::READ_WRITE).map_err(|_| "memoria insufficiente")?;
     let stack_top = stack.start() + STACK_SIZE;
     // SAFETY: per queste tabelle un contenuto nullo è valido.

@@ -73,6 +73,9 @@ fn kernel_main(info: *const RawBootInfo) -> ! {
     boot_screen::show(&info);
     let tables = acpi::read_tables(&info);
     power::init(tables.reset, tables.power_off);
+    if let Some(nodes) = &tables.nodes {
+        memory::set_nodes(nodes);
+    }
     time::init(&tables, info.date());
     let place = processors::start(&info, &tables);
     memory::separate_programs();
