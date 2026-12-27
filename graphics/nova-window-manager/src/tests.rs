@@ -511,6 +511,16 @@ fn windows_opened_without_a_screen_find_their_place_later() {
     assert_ne!(bounds[0], bounds[1]);
 }
 
+#[test]
+fn windows_opened_together_do_not_cover_each_other() {
+    let mut manager = manager();
+    let program = Program::new(&mut manager);
+    program.open(&mut manager, 1);
+    program.open(&mut manager, 2);
+    let place = |window| manager.window(program.key(window)).unwrap().target;
+    assert_ne!(place(1), place(2));
+}
+
 /// Quando il servizio grafico riparte, le applicazioni possono tornare prima della scrivania.
 #[test]
 fn windows_opened_before_the_desktop_find_the_same_place() {

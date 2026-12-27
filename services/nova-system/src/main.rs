@@ -678,6 +678,8 @@ impl System<'_> {
                 look.update(&mut self.services, &self.base, has_changed)?;
             }
             desk.lock.update(self, has_news)?;
+            [has_changed, has_news] = [false; 2];
+            let links = self.services.look_links();
             if let Some(channel) = &desk.display
                 && !self.answer_door(channel)?
             {
@@ -687,6 +689,10 @@ impl System<'_> {
                 && !look.answer_door(&mut self.services, &self.base, channel)?
             {
                 desk.preferences = None;
+            }
+            if self.services.look_links() != links {
+                // È ripartito proprio per rispondere: non sa ancora se lo schermo è bloccato, e nasconde le finestre.
+                continue;
             }
             program.log_output();
             if let Some(outcome) = program.outcome() {

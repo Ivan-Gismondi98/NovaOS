@@ -429,14 +429,16 @@ impl Screens {
         cost
     }
 
-    /// Porta ogni schermo allo stato delle finestre.
+    /// Porta ogni schermo allo stato delle finestre. Vero se una superficie sta ancora comparendo.
     pub(crate) fn draw(
         &mut self,
+        now: Duration,
         windows: &WindowManager,
         changed: &[Changed],
         painter: &mut VelloEngine,
         contents: &dyn Contents,
-    ) -> Result<(), Problem> {
+    ) -> Result<bool, Problem> {
+        let mut is_animating = false;
         for index in 0..self.surfaces.len() {
             let Surface {
                 number,
@@ -444,9 +446,11 @@ impl Screens {
                 mapping,
                 ..
             } = &mut self.surfaces[index];
+            canvas.set_clock(now);
             let damage = canvas
                 .update(windows, changed, painter, contents, mapping)
                 .map_err(Problem::Drawing)?;
+            is_animating |= canvas.is_animating();
             let Some(driver) = &self.driver else {
                 continue;
             };
@@ -463,7 +467,7 @@ impl Screens {
                 self.lose();
             }
         }
-        Ok(())
+        Ok(is_animating)
     }
 }
 
