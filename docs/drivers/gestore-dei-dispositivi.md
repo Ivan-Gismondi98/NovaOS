@@ -34,7 +34,9 @@ L'attesa prima di ogni riavvio cresce. Alla quinta interruzione ravvicinata il g
 
 ## Dispositivi collegati e tolti
 
-Il gestore riceve dispositivi in ogni momento, non solo all'avvio, e sceglie il driver allo stesso modo. Quando il driver è pronto lo comunica con `ADDED` al programma iniziale, che lo consegna ai servizi interessati: quelli già in corso ricevono l'elenco aggiornato e non ripartono.
+Il gestore riceve dispositivi in ogni momento, non solo all'avvio, e sceglie il driver allo stesso modo. Quando il driver è pronto lo comunica con `ADDED` al programma iniziale, insieme a un canale per usarlo. Lo comunica anche quando il driver riparte dopo un'interruzione. I servizi già in corso ricevono l'elenco aggiornato e non ripartono.
+
+`CONNECT_FIXED` collega solo ai dispositivi presenti all'avvio: così si cerca il disco del sistema. I dischi arrivati in seguito sono [dischi esterni](../storage/dischi-esterni.md#dischi-interni-collegati-a-computer-acceso).
 
 Se il kernel segnala che un dispositivo va lasciato, il gestore non accetta altri client e chiude il canale del driver. Dopo 5 secondi lo ferma. Poi lo dimentica e lo comunica con `REMOVED`. Un driver che si interrompe perché il dispositivo è stato tolto non viene riavviato.
 

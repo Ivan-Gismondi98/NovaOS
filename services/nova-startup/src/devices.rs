@@ -5,15 +5,15 @@ use core::time::Duration;
 
 use nova_block::removable;
 use nova_driver_manifest::{
-    ABANDONED, ADD_DEVICE, ADD_DRIVER, ADDED, CONNECT, CONNECTED, Identity, LATER, MAX_MANIFEST,
-    MAX_NAME, Manifest, PROTOCOL, REMOVED, UNAVAILABLE,
+    ABANDONED, ADD_DEVICE, ADD_DRIVER, ADDED, CONNECT, CONNECT_FIXED, CONNECTED, Identity, LATER,
+    MAX_MANIFEST, MAX_NAME, Manifest, PROTOCOL, REMOVED, UNAVAILABLE,
 };
 use nova_rt::Rights;
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Message, Received};
 use nova_rt::process::Priority;
 
-use crate::{Child, Error, Resources};
+use crate::{Child, Error, Owned, Resources};
 
 /// Pagine del gestore, comprese quelle dei driver.
 pub const DEVICE_PAGES: u64 = 3100;
@@ -26,12 +26,17 @@ const TAKE_TIMEOUT: Duration = Duration::from_secs(5);
 const RETRY: Duration = Duration::from_millis(20);
 
 /// Avviso spontaneo del gestore, con il nome di un driver.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub enum News<'a> {
     /// Il gestore ha rinunciato al driver.
     Abandoned(&'a [u8]),
-    /// È pronto il driver di un dispositivo collegato a computer acceso.
-    Added(&'a [u8]),
+    /// È pronto il driver di un dispositivo collegato a computer acceso. `is_new` è falso dopo un'interruzione. Il
+    /// canale verso il driver può mancare.
+    Added {
+        name: &'a [u8],
+        is_new: bool,
+        driver: Option<Channel>,
+    },
     /// Un dispositivo è stato tolto. Il nome è vuoto se non aveva un driver.
     Removed(&'a [u8]),
 }
@@ -46,20 +51,17 @@ pub fn start_devices(resources: &Resources) -> Result<Child, Error> {
         PROTOCOL,
         CLOSE_TIMEOUT,
     )?;
-    for device in resources.devices().iter() {
+    for owned in resources.devices().iter() {
         // Ciò che resta dell'uso precedente non deve più raggiungere il dispositivo.
-        device.0.revoke_derived()?;
-        give(&manager, device, &[])?;
+        owned.device.0.revoke_derived()?;
+        give(&manager, owned)?;
     }
     Ok(manager)
 }
 
-/// Consegna al gestore un dispositivo collegato a computer acceso.
-pub fn add_device(manager: &Child, device: &Device) -> Result<(), Error> {
-    give(manager, device, LATER)
-}
-
-fn give(manager: &Child, device: &Device, data: &[u8]) -> Result<(), Error> {
+/// Consegna un dispositivo al gestore.
+pub fn give(manager: &Child, Owned { device, is_late }: &Owned) -> Result<(), Error> {
+    let data = if *is_late { LATER } else { &[] };
     let rights =
         Rights::OPEN | Rights::USE_MEMORY | Rights::DUPLICATE | Rights::TRANSFER | Rights::WAIT;
     manager.send(ADD_DEVICE, data, Some(device.0.duplicate(rights)?))
@@ -93,6 +95,18 @@ pub fn connect_driver<E: From<Error>>(
     driver: &Manifest<'_>,
     skipped: u8,
     timeout: Duration,
+    on_news: impl FnMut(News<'_>) -> Result<(), E>,
+) -> Result<Option<Channel>, E> {
+    connect(manager, CONNECT, driver, skipped, timeout, on_news)
+}
+
+/// `kind` è [`CONNECT`] o [`CONNECT_FIXED`].
+fn connect<E: From<Error>>(
+    manager: &Child,
+    kind: u32,
+    driver: &Manifest<'_>,
+    skipped: u8,
+    timeout: Duration,
     mut on_news: impl FnMut(News<'_>) -> Result<(), E>,
 ) -> Result<Option<Channel>, E> {
     let end = nova_rt::now() + timeout;
@@ -100,11 +114,11 @@ pub fn connect_driver<E: From<Error>>(
     let length = 1 + driver.name.len();
     request[1..length].copy_from_slice(driver.name.as_bytes());
     loop {
-        manager.send(CONNECT, &request[..length], None)?;
+        manager.send(kind, &request[..length], None)?;
         let received = loop {
             let mut data = [0; MAX_NEWS];
-            let received = manager.receive(&mut data)?;
-            match read_news(&received, &data)? {
+            let mut received = manager.receive(&mut data)?;
+            match read_news(&mut received, &data)? {
                 Some(news) => on_news(news)?,
                 None => break received,
             }
@@ -118,7 +132,7 @@ pub fn connect_driver<E: From<Error>>(
     }
 }
 
-/// Canali verso tutti i driver di un tipo, che dovrebbero essere `count`. Attende che siano pronti tutti: prima di
+/// Canali verso i driver di un tipo per i dispositivi presenti all'avvio, che dovrebbero essere `count`. Attende che siano pronti tutti: prima di
 /// allora il loro ordine può cambiare. Allo scadere del tempo si accontenta di quelli che ci sono.
 pub fn connect_all<E: From<Error>>(
     manager: &Child,
@@ -129,12 +143,19 @@ pub fn connect_all<E: From<Error>>(
 ) -> Result<Vec<Channel>, E> {
     let end = nova_rt::now() + timeout;
     let mut connect = |skipped, lost: &mut u8| {
-        connect_driver(manager, driver, skipped, Duration::ZERO, |news| {
-            if let News::Abandoned(name) | News::Removed(name) = news {
-                *lost += u8::from(name == driver.name.as_bytes());
-            }
-            on_news(news)
-        })
+        connect(
+            manager,
+            CONNECT_FIXED,
+            driver,
+            skipped,
+            Duration::ZERO,
+            |news| {
+                if let News::Abandoned(name) | News::Removed(name) = news {
+                    *lost += u8::from(name == driver.name.as_bytes());
+                }
+                on_news(news)
+            },
+        )
     };
     while count > 0 {
         let mut lost = 0;
@@ -181,15 +202,21 @@ pub fn take_disks(drivers: &[Channel]) -> Vec<Channel> {
 
 /// Avviso contenuto in un messaggio del gestore. `None` se è una risposta.
 pub fn read_news<'a>(
-    received: &Received,
+    received: &mut Received,
     data: &'a [u8; MAX_NEWS],
 ) -> Result<Option<News<'a>>, Error> {
-    let news = match received.kind {
-        ABANDONED => News::Abandoned,
-        ADDED => News::Added,
-        REMOVED => News::Removed,
-        _ => return Ok(None),
-    };
-    let name = data[..received.length].get(8..);
-    name.ok_or(Error::Reply).map(|name| Some(news(name)))
+    if !matches!(received.kind, ABANDONED | ADDED | REMOVED) {
+        return Ok(None);
+    }
+    let data = &data[..received.length];
+    let (number, name) = data.split_first_chunk::<8>().ok_or(Error::Reply)?;
+    Ok(Some(match received.kind {
+        ABANDONED => News::Abandoned(name),
+        ADDED => News::Added {
+            name,
+            is_new: *number == [0; 8],
+            driver: received.handles[0].take().map(Channel),
+        },
+        _ => News::Removed(name),
+    }))
 }

@@ -87,7 +87,9 @@ mod program {
         thread::spawn(use_network);
         if let Some(channel) = take_service(nova_external_disks::SERVICE) {
             let channel = Channel(Handle::from_raw(channel).unwrap());
-            use_stick(&ExternalDisks(channel));
+            let disks = ExternalDisks(channel);
+            // Dove le schede si collegano a computer acceso prima della chiavetta c'è un disco NVMe, con gli stessi file.
+            thread::spawn(move || while use_stick(&disks) {});
         }
         for program in programs {
             program.join().unwrap();
@@ -124,22 +126,24 @@ mod program {
         }
     }
 
-    /// Legge una chiavetta mentre le finestre sono aperte, finché viene tolta.
-    fn use_stick(disks: &ExternalDisks) {
+    /// Legge una chiavetta mentre le finestre sono aperte, finché viene tolta. Falso se contiene altro.
+    fn use_stick(disks: &ExternalDisks) -> bool {
         const FOLDER: &str = "/esterno";
         let event = disks.watch().unwrap();
         let volume = loop {
             if let Some(volume) = disks.volume(0).unwrap() {
                 break volume;
             }
-            wait(&[&event.0], TIMEOUT).unwrap();
+            wait(&[&event.0], None).unwrap();
         };
         let folder = disks.open(&volume.id).unwrap();
         // Il canale passa alla libreria.
         let folder = ManuallyDrop::new(folder);
         attach_folder(FOLDER, folder.0.raw()).unwrap();
         let path = Path::new(FOLDER);
-        let text = fs::read_to_string(path.join("Relazione finale.txt")).unwrap();
+        let Ok(text) = fs::read_to_string(path.join("Relazione finale.txt")) else {
+            return false;
+        };
         let photo = fs::metadata(path.join("Vacanze al mare/foto.raw")).unwrap();
         assert!(fs::write(path.join("nuovo.txt"), "").is_err());
         println!("Chiavetta: {} byte, {}", photo.len(), text.trim_end());
@@ -150,6 +154,7 @@ mod program {
         detach_folder(path).unwrap();
         assert!(!path.exists());
         println!("Chiavetta tolta");
+        true
     }
 
     /// Posizione in punti interi.

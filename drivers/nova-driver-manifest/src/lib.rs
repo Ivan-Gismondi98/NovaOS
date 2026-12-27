@@ -30,11 +30,15 @@ pub const CONNECT: u32 = 4;
 pub const CONNECTED: u32 = 5;
 /// Risposta a [`CONNECT`]: il driver non esiste o non è pronto.
 pub const UNAVAILABLE: u32 = 6;
-/// È pronto il driver di un dispositivo aggiunto con [`LATER`]. Dati: otto byte a zero e nome del driver.
+/// È pronto il driver di un dispositivo aggiunto con [`LATER`]. Dati: su otto byte zero la prima volta e uno le
+/// successive, dopo un'interruzione, poi il nome del driver. Handle: un canale verso il driver, se si può averlo.
 pub const ADDED: u32 = 7;
 /// Un dispositivo è stato tolto dal computer e nessuno lo usa più. Dati: otto byte a zero e nome del driver che lo
 /// usava; nessun nome se non ne aveva.
 pub const REMOVED: u32 = 8;
+
+/// Come [`CONNECT`], ma ignora i dispositivi aggiunti con [`LATER`].
+pub const CONNECT_FIXED: u32 = 9;
 
 /// Con [`ADD_DEVICE`]: il dispositivo è stato collegato a computer acceso, e chi lo affida vuole sapere quando è pronto.
 pub const LATER: &[u8] = &[1];

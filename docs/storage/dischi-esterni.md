@@ -9,7 +9,7 @@ driver USB ── gestore dei dischi esterni ─┬─ servizio dei file ── 
 
 | Parte | Compito |
 |---|---|
-| `services/nova-system`, `external.rs` | Avvia il gestore, gli consegna i driver USB e lo riavvia se si interrompe |
+| `services/nova-system`, `external.rs` | Avvia il gestore, gli consegna i driver USB e i dischi arrivati a computer acceso, e lo riavvia se si interrompe |
 | `storage/nova-volume-manager` | Lo stesso programma dei [volumi](volumi.md) del sistema, in un processo separato |
 | `storage/nova-external-disks` | Libreria per i programmi |
 | `storage/nova-fat` | [FAT ed exFAT](filesystem.md#fat-ed-exfat) |
@@ -82,6 +82,12 @@ Il nome l'ha scelto chi ha preparato il disco: aiuta a riconoscerlo, ma non gara
 
 Un disco illeggibile non impedisce di usare gli altri.
 
+## Dischi interni collegati a computer acceso
+
+Un disco NVMe o VirtIO, o i dischi di un controller SATA, collegati quando il sistema è già avviato diventano dischi esterni: si usano come una chiavetta. Il disco del sistema si cerca solo tra quelli presenti all'avvio, quindi un disco aggiunto non può prenderne il posto. I motivi sono nella decisione [0191](../decisions/0191-dischi-a-computer-acceso.md).
+
+Dopo un riavvio del computer il disco è già presente, e non compare più tra quelli esterni.
+
 ## Isolamento
 
 - **Un disco preparato da altri può essere ostile.** Lo esaminano solo il gestore dei dischi esterni e il servizio dei file di quel volume, che non raggiungono i dischi del sistema.
@@ -99,6 +105,7 @@ In QEMU:
 
 - `dischi-esterni`: file letti da una partizione FAT16, da una exFAT, da una NTFS e da un disco senza partizioni, scritture rifiutate a chi ha aperto in sola lettura, file creati, rinominati ed eliminati su FAT ed exFAT, nomi dei volumi, disco tolto con un file aperto e durante una scrittura, disco illeggibile collegato insieme a uno valido, poi preparato in ext4 e in exFAT, infine diviso in più volumi;
 - `interazione-usb`: nel sistema completo la sessione legge e perde una chiavetta mentre le finestre restano aperte;
+- `schede-a-caldo`: la sessione legge gli stessi file da un disco NVMe collegato a computer acceso, poi tolto;
 - `rustyfiles`: l'utente sposta, crea ed elimina file su una chiavetta, e prepara un disco illeggibile.
 
 Alla fine `nova-dev` controlla il contenuto dei tre dischi modificati, anche con `fsck.fat` e `fsck.exfat` se sono installati, e che tutti gli altri siano identici a prima. La scrittura su ext4 si prova nello scenario `copie`.
@@ -110,4 +117,5 @@ Alla fine `nova-dev` controlla il contenuto dei tre dischi modificati, anche con
 - Nessun programma per l'utente crea o elimina ancora i volumi: [RustyFiles](../apps/rustyfiles.md) prepara il disco intero.
 - Con FAT le lettere accentate del nome compaiono come `_`. Un volume appena preparato non ha un nome.
 - Si possono usare al massimo due volumi esterni insieme.
-- Provato solo con dischi simulati.
+- Un disco interno aggiunto che non risponde entro un secondo si ignora, finché non viene ricollegato.
+- Provato solo con dischi simulati. Non sono provati un controller SATA aggiunto a computer acceso, perché QEMU non permette di collegarvi dischi, né il riavvio del gestore mentre è presente un disco interno aggiunto.

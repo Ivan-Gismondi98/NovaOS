@@ -115,7 +115,7 @@ Peso 4, conclusa.
 - da fare: altri dispositivi USB, come telecamere e stampanti
 - QEMU, `disco-sata`: dischi SATA
 - QEMU, `settori-grandi`: dischi NVMe e USB con settori da 4096 byte
-- da fare: altri dispositivi collegati e tolti a computer acceso
+- QEMU, `schede-a-caldo`: dischi NVMe collegati e tolti a computer acceso
 - da fare: matrice di compatibilità con computer fisici
 
 ## Fase 8: Archiviazione, filesystem e libreria standard

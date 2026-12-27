@@ -88,6 +88,13 @@ impl Manager {
         }
     }
 
+    /// Disco senza una [`Source`], consegnato da chi ha avviato il gestore.
+    pub(crate) fn add_single(&mut self, channel: Channel) -> Result<(), Refusal> {
+        let place = self.disks.iter().position(Option::is_none);
+        self.add_external_disk(place.ok_or(Refusal::Limit)?, channel);
+        Ok(())
+    }
+
     fn add_external_disk(&mut self, place: usize, channel: Channel) {
         let Ok(disk) = RemoteDisk::new(channel) else {
             // Già tolto.

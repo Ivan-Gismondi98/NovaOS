@@ -44,6 +44,9 @@ pub const ADD_SOURCE: u32 = 14;
 /// Aggiunge un client che può usare i dischi esterni, con il protocollo [`external`]. Handle: il suo canale.
 /// Risposta: nessuna, oppure [`REFUSED`].
 pub const ADD_CLIENT: u32 = 15;
+/// Aggiunge un solo disco, collegato a computer acceso, e lo tratta come quelli di [`ADD_SOURCE`]. Handle: un canale
+/// verso il disco. Risposta: come per [`ADD_SOURCE`].
+pub const ADD_EXTERNAL_DISK: u32 = 17;
 /// Un driver aggiunto con [`ADD_SOURCE`] non c'è più, con i suoi dischi.
 pub const SOURCE_LOST: u32 = 16;
 
