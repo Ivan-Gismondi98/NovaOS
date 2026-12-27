@@ -2254,6 +2254,25 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "inattivita",
+        description: "blocco dello schermo dopo un minuto senza usare il computer",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Idle),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Schermata di accesso pronta",
+            "Scrivania di mario",
+            "Schermata di accesso pronta",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "tempi-finestre",
         description: "tempi delle finestre in Full HD e in 4K, significativi solo con --kvm",
         program: Program::Kernel,

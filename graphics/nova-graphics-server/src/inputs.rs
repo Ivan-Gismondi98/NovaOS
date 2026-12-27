@@ -176,6 +176,7 @@ impl Inputs {
             };
             device.has_more = events.is_full();
             for event in events {
+                windows.used(nova_rt::now());
                 report(self.manager.event(device.id, event, windows));
             }
             if !device.has_more {

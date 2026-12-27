@@ -98,7 +98,7 @@ La scrivania dispone i riquadri con `ShowPreviews`, e il servizio grafico ci dis
 
 ## Schermo bloccato
 
-Il servizio parte bloccato: mostra solo la [schermata di accesso](../services/identita.md#schermata-di-accesso) finché il programma iniziale non gli chiede di mostrare le finestre. Sistema+L o la voce "Blocca" del menu dell'utente lo bloccano di nuovo. Le scelte sono nella [decisione 0134](../decisions/0134-accesso-e-blocco.md).
+Il servizio parte bloccato: mostra solo la [schermata di accesso](../services/identita.md#schermata-di-accesso) finché il programma iniziale non gli chiede di mostrare le finestre. Sistema+L o la voce "Blocca" del menu dell'utente lo bloccano di nuovo, e così dieci minuti senza usare il computer, o il tempo scelto nelle [preferenze](../services/preferenze.md). Le scelte sono nella [decisione 0134](../decisions/0134-accesso-e-blocco.md).
 
 - Le finestre restano dove sono, ma non si disegnano, non ricevono input e perdono il focus. Lo stesso vale per barra, dock e notifiche.
 - Cattura dello schermo e appunti sono rifiutati con il motivo `Locked`, qualunque sia il permesso.
@@ -199,7 +199,6 @@ Scenario `tempi-finestre`: quanto impiega il servizio a mostrare una finestra tr
 
 ## Limiti attuali
 
-- Lo schermo non si blocca da solo dopo un periodo di inattività.
 - Disposizione della tastiera, velocità del mouse e profilo dei gesti non si possono ancora scegliere. I tasti morti e la composizione dei caratteri mancano.
 - Il puntatore di attesa è fermo.
 - Le finestre sono opache. Cornici e sfondo seguono le [preferenze](../services/preferenze.md) dell'utente; la pagina per sceglierle arriva con la tappa 13.5.

@@ -5,7 +5,7 @@ use nova_ui::fold;
 use crate::Page;
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
-const SETTINGS: [(&str, &str, Page); 21] = [
+const SETTINGS: [(&str, &str, Page); 22] = [
     (
         "Modalità chiara o scura",
         "aspetto notte giorno automatica",
@@ -35,6 +35,11 @@ const SETTINGS: [(&str, &str, Page); 21] = [
     (
         "Dimensione del dock",
         "scrivania grande piccolo icone",
+        Page::Desktop,
+    ),
+    (
+        "Blocco dello schermo",
+        "sicurezza password automatico minuti",
         Page::Desktop,
     ),
     (

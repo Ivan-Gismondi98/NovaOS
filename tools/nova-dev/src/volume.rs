@@ -824,6 +824,7 @@ pub(crate) fn create_desktop(
         | Script::VirtualDesktops
         | Script::Login
         | Script::Reader
+        | Script::Idle
         | Script::Real => (
             &[(1001, DEEP_BLUE)][..],
             "preferita = appunti\npreferita = ricette\n",
@@ -848,10 +849,13 @@ pub(crate) fn create_desktop(
     for user in 1000..=1002 {
         write(format!("{user}-applicazioni.txt"), favorites)?;
     }
-    if !matches!(script, Script::Login | Script::Reader) {
+    if !matches!(script, Script::Login | Script::Reader | Script::Idle) {
         return create_with_desktop(directory, programs, "prova-scrivania");
     }
     add_services(directory)?;
+    if script == Script::Idle {
+        write("1000.txt".into(), "blocco-automatico = 1\n")?;
+    }
     if script == Script::Reader {
         write("1000.txt".into(), READER)?;
         add_reader(&content)?;
@@ -960,7 +964,7 @@ pub(crate) fn check_layout(directory: &Path) -> Result<(), Error> {
     ] {
         let look = read(format!("/preferenze/{user}.txt"))?;
         if !look.ends_with(&format!(
-            "\ndock = {dock}\ndimensione-dock = {size}\nlettore-schermo = spento\n"
+            "\ndock = {dock}\ndimensione-dock = {size}\nlettore-schermo = spento\nblocco-automatico = 10\n"
         )) {
             return Err(format!("dock dell'utente {user} inatteso:\n{look}").into());
         }
@@ -1032,7 +1036,7 @@ pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
              trasparenza = {transparency}\n\
              dock = {dock}\n\
              dimensione-dock = 100%\n\
-             lettore-schermo = spento\n"
+             lettore-schermo = spento\nblocco-automatico = 10\n"
         )
     };
     let mario = expected("#1a7f37", "deep-blue", "auto", "lato");
@@ -1102,7 +1106,7 @@ pub(crate) fn check_preferences(directory: &Path) -> Result<(), Error> {
                     trasparenza = auto\n\
                     dock = tema\n\
                     dimensione-dock = 100%\n\
-                    lettore-schermo = spento\n";
+                    lettore-schermo = spento\nblocco-automatico = 10\n";
     for (path, expected) in [
         ("/preferenze/1000.txt", expected),
         ("/preferenze/1000.alterato", ""),

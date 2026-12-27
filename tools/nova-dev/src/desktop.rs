@@ -59,6 +59,8 @@ pub(crate) enum Script {
     Login,
     /// Tastiera e lettore dello schermo, con testo doppio e contrasto aumentato. La voce scrive nel registro.
     Reader,
+    /// Lo schermo si blocca da solo se nessuno usa il computer.
+    Idle,
     /// Il sistema vero, usato da una persona con `cargo nova desktop`. Non è una prova.
     Real,
 }
@@ -79,6 +81,7 @@ impl Script {
             Self::VirtualDesktops => "desktop",
             Self::Login => "accesso",
             Self::Reader => "lettore",
+            Self::Idle => "inattivita",
             Self::Real => "desktop-vero",
         }
     }
@@ -151,6 +154,10 @@ pub(crate) fn check_reader(directory: &Path, log: &Path, end: Instant) -> Result
     check(Script::Reader, directory, log, end)
 }
 
+pub(crate) fn check_idle(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Idle, directory, log, end)
+}
+
 fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     // Il controller USB della chiavetta può avere una tastiera.
     let count = if script == Script::Files { 4 } else { 3 };
@@ -216,6 +223,11 @@ fn run(
         // Finisce ogni suono: gli altri possono uscirne insieme.
         ["pausa"] => {
             thread::sleep(SOUND);
+            Ok(())
+        }
+        // Nessuno usa il computer.
+        ["riposa", seconds] => {
+            thread::sleep(Duration::from_secs(seconds.parse()?));
             Ok(())
         }
         ["puntatore-al-centro"] => {

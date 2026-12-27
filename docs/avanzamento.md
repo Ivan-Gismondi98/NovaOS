@@ -195,7 +195,7 @@ Peso 8, in corso.
 - QEMU, `desktop`: panoramica delle finestre, con anteprime che la scrivania non può leggere
 - da fare: animazioni della scrivania
 - QEMU, `accesso`: schermata di accesso e blocco dello schermo, anche durante un guasto
-- da fare: blocco automatico dopo un periodo di inattività
+- QEMU, `inattivita`: blocco automatico dopo un periodo di inattività
 - QEMU, `impostazioni`: RustySettings, con aspetto, dock e permessi delle applicazioni
 - da fare: RustySettings, con volume e dispositivi audio, schermi, energia e account
 - QEMU, `rustyfiles`: RustyFiles, con schede, ricerca, copie verificate, annullamento e Cestino

@@ -28,6 +28,7 @@ Il servizio `preferenze` conserva le scelte di ogni utente e le fa arrivare a fi
 | `dock` | `tema`, `basso`, `lato` | `tema` |
 | `dimensione-dock` | Da `80%` a `140%` | `100%` |
 | `lettore-schermo` | `spento`, `acceso`. Senza una voce nel sistema non ha effetto: vedere [Lettore schermo](../design/componenti.md#lettore-schermo) | `spento` |
+| `blocco-automatico` | Minuti senza usare il computer: `1`, `5`, `10`, `15`, `30`, oppure `mai`. Vale per chi ha una password | `10` |
 
 Con un colore scelto dall'utente il testo dei pulsanti diventa bianco o nero, secondo quale si legge meglio. Tastiera e suoni arrivano con le rispettive tappe.
 

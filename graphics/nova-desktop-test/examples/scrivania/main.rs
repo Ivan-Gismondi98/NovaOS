@@ -837,6 +837,38 @@ fn accesso(output: &Path) -> Outcome<String> {
     Ok(actions + &last.end_at_login()?)
 }
 
+/// Lo schermo si blocca da solo, e con la password tutto torna com'era.
+fn inattivita(output: &Path) -> Outcome<String> {
+    let mut mario = Session::start_at_login("prima", None, output.into())?;
+    let session = &mut mario;
+    session.look("benvenuto")?;
+    session.write("mario")?;
+    session.key(ENTER)?;
+    session.look("nome")?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.enter(
+        "mario",
+        Some(MARIO),
+        "blocco-automatico = 1",
+        applications(),
+    )?;
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("aperta")?;
+    session.rest()?;
+    session.look("bloccata")?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.look("sbloccata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")?;
+    Ok(mario.end(End::ShutDown)?.0)
+}
+
 /// Per chi legge a fatica o non vede: testo doppio, contrasto aumentato e lettore dello schermo.
 const READER: &str = "aspetto = scuro\ntema-scuro = deep-blue\ncontrasto = aumentato\ntesto = 200%\n\
                       lettore-schermo = acceso";
@@ -926,6 +958,10 @@ fn main() -> Outcome {
         }
         Some("lettore") => {
             let actions = lettore(&output)?;
+            return Ok(fs::write(output.join("azioni.txt"), actions)?);
+        }
+        Some("inattivita") => {
+            let actions = inattivita(&output)?;
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
         }
         Some("scrivania") => (DESKTOP.to_vec(), &APPLICATIONS),

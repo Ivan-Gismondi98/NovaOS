@@ -212,6 +212,7 @@ impl Server {
         if let Some(text) = self.windows.take_description() {
             self.reader.say(text);
         }
+        self.windows.lock_if_unused(nova_rt::now());
         self.report_lock();
         let screens = &mut self.screens;
         self.programs
@@ -244,6 +245,9 @@ impl Server {
         self.screens.set_theme(theme);
         self.windows.set_style(style(&theme), appearance);
         self.reader.turn(appearance.is_read_aloud);
+        let minutes = preferences.lock_after;
+        let delay = minutes.map(|minutes| Duration::from_secs(60 * u64::from(minutes)));
+        self.windows.set_lock_delay(delay);
         self.is_stale = true;
         true
     }
@@ -295,6 +299,7 @@ impl Server {
             self.lock_news = news.map(Event);
             self.windows.set_can_lock(self.lock_news.is_some());
             self.windows.unlock();
+            self.windows.used(nova_rt::now());
         }
         self.is_stale = true;
     }
@@ -310,6 +315,7 @@ impl Server {
             self.next_request,
             self.next_style,
             self.notice_end,
+            self.windows.next_lock(),
             self.inputs.next_turn(),
             self.reader.next_attempt(),
         ]
