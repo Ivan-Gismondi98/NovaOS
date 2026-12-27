@@ -22,6 +22,7 @@ use crate::files::{Files, INPUT, MAX_FILES, OUTPUT, Saved, Source, flags};
 use crate::load::{self, Entry, Refusal, STACK};
 use crate::memory::{ANONYMOUS, Memory, READ_WRITE, SHARING};
 use crate::processes::{Check, Content, Processes, Status};
+use crate::sound::pcm::{self, Pcm};
 use crate::threads::{
     Event, Futexes, Lock, Pause, Progress, ThreadSignals, ThreadState, announce_join, is_past,
 };
@@ -1484,6 +1485,18 @@ impl Linux {
         const WRITE: u64 = 2;
         let [address, length, protection, options, file, position] = arguments;
         let access = Access::from_protection(protection).ok_or(Errno::Invalid)?;
+        if let (Source::Pcm(pcm), 0) = (&self.files.get(file)?.source, position) {
+            if length < pcm.memory_length()? {
+                return Err(Errno::Invalid);
+            }
+            // Resta del programma: i campioni si copiano.
+            let options = options & !SHARING | PRIVATE | ANONYMOUS;
+            let start = self
+                .memory
+                .map([address, length, protection, options, 0, 0])?;
+            pcm.set_memory(start);
+            return Ok(start);
+        }
         let is_shared = options & SHARING != PRIVATE;
         if is_shared && protection & WRITE != 0 {
             return Err(Errno::NoDevice);
@@ -1558,9 +1571,71 @@ impl Linux {
                     }
                     Ok(0)
                 }
+                Source::Pcm(pcm) if matches!(command, pcm::WRITE_FRAMES | pcm::READ_FRAMES) => {
+                    let size = pcm.frame_size();
+                    let writes = command == pcm::WRITE_FRAMES;
+                    self.move_frames(file, value, size, writes)
+                }
+                Source::Pcm(_) | Source::SoundCard => {
+                    /// Il programma si aspetta una risposta nello stesso posto.
+                    const ANSWERS: u64 = 1 << 31;
+                    // Le richieste contengono la lunghezza dell'argomento.
+                    let length = command >> 16 & 0x3fff;
+                    let mut data = self.memory.read(value, length)?.to_vec();
+                    match &open.source {
+                        Source::Pcm(pcm) => {
+                            if command == pcm::SYNCHRONIZE {
+                                self.move_parts(pcm, &data)?;
+                            }
+                            pcm.control(command, &mut data)?;
+                        }
+                        _ => pcm::control_card(command, &mut data)?,
+                    }
+                    if command & ANSWERS != 0 {
+                        self.memory.write(value, length)?.copy_from_slice(&data);
+                    }
+                    Ok(0)
+                }
                 _ => Err(Errno::NotTerminal),
             },
         }
+    }
+
+    /// Trasferisce i campioni della memoria che su Linux il programma condivide con la scheda audio.
+    fn move_parts(&mut self, pcm: &Pcm, data: &[u8]) -> Result<(), Errno> {
+        while let Some((address, length)) = pcm.next_part(data)? {
+            let has_moved = if pcm.records() {
+                pcm.fill_part(self.memory.write(address, length)?)?
+            } else {
+                pcm.take_part(self.memory.read(address, length)?)?
+            };
+            if !has_moved {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Trasferisce campioni con l'interfaccia ALSA: come una lettura o una scrittura, ma il risultato va nell'argomento.
+    fn move_frames(
+        &mut self,
+        file: u64,
+        argument: u64,
+        size: u64,
+        writes: bool,
+    ) -> Result<u64, Errno> {
+        let [_, address, count] = self.memory.read_words(argument)?;
+        let length = count.checked_mul(size).ok_or(Errno::Invalid)?;
+        let done = if writes {
+            self.write_file(file, address, length, true)?
+        } else {
+            self.read_file(file, address, length, true)?
+        };
+        // Durante un'attesa la chiamata si ripete.
+        if self.pause.is_none() {
+            self.memory.write_words(argument, &[done / size])?;
+        }
+        Ok(0)
     }
 
     fn control(&mut self, file: u64, command: u64, value: u64) -> Result<u64, Errno> {

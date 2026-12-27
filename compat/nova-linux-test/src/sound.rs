@@ -137,5 +137,9 @@ pub(crate) fn check() -> io::Result<()> {
     let denied = File::open(PATH).unwrap_err();
     assert_eq!(denied.raw_os_error(), Some(ACCESS));
     println!("Microfono negato");
+    // Le suonano gli altri programmi. In quella a 24 bit il primo byte di ogni campione è zero.
+    let precise = first().collect::<Vec<_>>();
+    let precise = precise.chunks(2).flat_map(|value| [0, value[0], value[1]]);
+    std::fs::write("nota24.raw", precise.collect::<Vec<_>>())?;
     std::fs::write("nota.raw", third().collect::<Vec<_>>())
 }

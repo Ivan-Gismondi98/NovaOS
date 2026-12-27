@@ -51,6 +51,8 @@ pub enum Errno {
     /// Chiamata non supportata.
     NoCall = 38,
     NotEmpty = 39,
+    /// L'operazione non è possibile nello stato attuale del dispositivo.
+    BadState = 77,
     NotSocket = 88,
     /// La presa non è collegata e manca il destinatario.
     DestinationRequired = 89,

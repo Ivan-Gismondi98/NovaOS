@@ -14,3 +14,4 @@ mtools           | mcopy                              | immagini FAT
 dosfstools       | mkfs.fat                           | volumi FAT nelle prove
 exfatprogs       | fsck.exfat                         | controllo dei volumi exFAT nelle prove
 ntfs-3g          | mkfs.ntfs                          | volumi NTFS nelle prove
+alsa-utils       | aplay                              | suono dei programmi per Linux nelle prove

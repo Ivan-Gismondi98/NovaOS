@@ -90,31 +90,26 @@ Il programma vede solo le cartelle ricevute, nei percorsi scelti da chi lo avvia
 
 ## Suono
 
-`/dev/dsp` riproduce e registra con l'interfaccia OSS di Linux. Senza altre richieste riceve 8000 campioni al secondo, su un canale e a 8 bit, come su Linux.
+I programmi suonano e registrano con ALSA, senza configurazione, oppure con `/dev/dsp`, l'interfaccia OSS. Per ALSA esiste una scheda di nome `NOVA`; la libreria è quella contenuta nell'applicazione, con i suoi file `/usr/share/alsa`. I motivi sono nelle decisioni [0188](../decisions/0188-suono-dei-programmi-linux.md) e [0192](../decisions/0192-suono-linux-alsa.md).
 
 | Aspetto | Valori |
 |---|---|
-| Campioni | 8 bit senza segno, 16 e 32 bit con segno. Un altro formato diventa 16 bit, e la risposta lo dice |
+| Campioni | 8 bit senza segno, 16 e 32 bit con segno. Gli altri formati li converte la libreria di ALSA; con OSS diventano 16 bit, e la risposta lo dice |
 | Canali | 1 o 2 |
 | Campioni al secondo | Da 4000 a 192000, convertiti in 48000 con una curva che passa per i campioni ricevuti |
-| Attesa | Al massimo 160 ms di suono, o meno se il programma chiede blocchi più piccoli |
+| Attesa | Al massimo 160 ms di suono, o meno se il programma chiede blocchi più piccoli. Con ALSA almeno 40 ms |
 | Errori | `EACCES` senza il permesso, `ENODEV` senza una scheda, `ENOENT` senza il servizio audio |
 
-I programmi che usano ALSA richiedono il componente `libasound_module_pcm_oss.so`, del pacchetto `libasound2-plugins`, e questa configurazione:
-
-```text
-pcm.!default {
-    type oss
-    device /dev/dsp
-}
-```
+Con OSS, senza altre richieste, il dispositivo riceve 8000 campioni al secondo, su un canale e a 8 bit, come su Linux.
 
 Limiti:
 
-- il suono parte sempre appena c'è: `SNDCTL_DSP_SETTRIGGER` si accetta senza effetto;
-- la memoria del dispositivo non si può usare con `mmap`;
-- i volumi di `/dev/mixer` non esistono: decide il servizio audio;
-- riducendo i campioni al secondo, per esempio da 96000 a 48000, i suoni più acuti possono lasciare un disturbo, perché manca un filtro.
+- la memoria del dispositivo non si può usare con `mmap`: la libreria di ALSA la sostituisce, ma un programma che la usa direttamente non suona;
+- con ALSA un programma in ritardo produce silenzio, senza l'errore che riceverebbe su Linux; mancano la pausa e la possibilità di riscrivere suono già consegnato;
+- con OSS il suono parte sempre appena c'è: `SNDCTL_DSP_SETTRIGGER` si accetta senza effetto;
+- le regolazioni di `/dev/mixer` e di ALSA non esistono: decide il servizio audio;
+- riducendo i campioni al secondo, per esempio da 96000 a 48000, i suoni più acuti possono lasciare un disturbo, perché manca un filtro;
+- mancano PulseAudio e PipeWire.
 
 ## Prove
 
@@ -126,6 +121,6 @@ Limiti:
 - `cargo nova run --scenario linux-shell`: la shell `dash` e i comandi `cat`, `tr`, `wc` e `head` di Ubuntu eseguono uno script con cicli, funzioni, flussi, sostituzioni e segnali;
 - `cargo nova run --scenario linux-terminale`: `bash`, `less` e `nano` di Ubuntu usati da un [terminale](terminale.md);
 - `cargo nova run --scenario linux-rete`: con entrambe le librerie C e una rete simulata, connessioni e messaggi verso l'esterno, tempi massimi, connessioni rifiutate, nomi, servizi locali con IPv4 e IPv6 usati anche da un altro processo, un solo thread che serve più connessioni con `epoll`, e `select`; senza il canale la rete è negata;
-- `cargo nova run --scenario linux-audio`: suoni in tre formati, di cui uno da `cat`, confrontati campione per campione con ciò che esce dalla scheda; richieste errate, attese e microfono negato;
+- `cargo nova run --scenario linux-audio`: suoni in quattro formati, scritti da un programma di prova, da `cat` e da `aplay`, confrontati campione per campione con ciò che esce dalla scheda; richieste errate e attese; microfono prima negato, poi registrato da `arecord`. Quello simulato è più veloce di uno vero, quindi la prova ammette che manchino periodi interi;
 - `cargo nova run --scenario linux-segnali`: con entrambe le librerie C, funzioni con registri vettoriali e stack propri, segnali bloccati e attesi, letture e attese interrotte o ricominciate, timer, invii tra thread, verso programmi avviati e verso chi li ha avviati;
 - `cargo nova run --scenario linux-thread`: con entrambe le librerie C, blocchi contesi, attese con scadenza, flussi tra thread, file e altri programmi usati insieme, 100 thread in successione, fine del programma con un thread ancora attivo.

@@ -9,7 +9,7 @@ use std::{fs, process, thread};
 use nova_app_client::{Applications, Ended, Error, Outcome, Refusal, Reply, Request, SERVICE};
 use nova_app_manifest::Platform;
 use nova_package_client::Packages;
-use nova_permissions::{Resource, Resources};
+use nova_permissions::{Evaluation, Resource, Resources};
 use nova_rt::ipc::{Channel, Handle, wait};
 
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
@@ -80,14 +80,34 @@ fn allow(applications: &mut Applications, name: &str, resource: Resource) {
     applications.perform(&choice, TIMEOUT).unwrap();
 }
 
+/// Permessi di un'applicazione.
+fn evaluate(applications: &mut Applications, name: &str) -> Evaluation {
+    let reply = applications.ask(&Request::Evaluate(name), TIMEOUT);
+    let Ok(Reply::Evaluation(evaluation)) = reply else {
+        panic!("risposta inattesa: {reply:?}");
+    };
+    evaluation
+}
+
 fn run_linux_tools(mut applications: Applications) {
     const NAME: &str = "strumenti";
     allow(&mut applications, NAME, Resource::Network);
     allow(&mut applications, NAME, Resource::Listening);
-    let id = applications.launch(NAME, TIMEOUT).unwrap();
-    // Decine di programmi, avviati uno dopo l'altro: il limite è quello dello scenario.
-    let outcome = Outcome::Exited(0);
-    assert_eq!(wait_ended(&mut applications, None), Ended { id, outcome });
+    let launch = |applications: &mut Applications| {
+        let id = applications.launch(NAME, TIMEOUT).unwrap();
+        // Decine di programmi, avviati uno dopo l'altro: il limite è quello dello scenario.
+        let outcome = Outcome::Exited(0);
+        assert_eq!(wait_ended(applications, None), Ended { id, outcome });
+    };
+    launch(&mut applications);
+    // Chi chiede il microfono parte prima senza, poi con il permesso.
+    if evaluate(&mut applications, NAME)
+        .ask
+        .contains(Resource::Microphone)
+    {
+        allow(&mut applications, NAME, Resource::Microphone);
+        launch(&mut applications);
+    }
 }
 
 fn set(resources: &[Resource]) -> Resources {
@@ -127,14 +147,8 @@ pub(crate) fn run() {
     let channel = take_service(SERVICE).and_then(Handle::from_raw).unwrap();
     let mut applications = Applications::new(Channel(channel));
 
-    let evaluate = |applications: &mut Applications| {
-        let reply = applications.ask(&Request::Evaluate("breve"), TIMEOUT);
-        let Ok(Reply::Evaluation(evaluation)) = reply else {
-            panic!("risposta inattesa: {reply:?}");
-        };
-        evaluation
-    };
-    assert_eq!(evaluate(&mut applications).ask, set(&[Resource::Documents]));
+    let documents = set(&[Resource::Documents]);
+    assert_eq!(evaluate(&mut applications, "breve").ask, documents);
     let choose = |resource| Request::Choose {
         name: "breve",
         resource,
@@ -146,10 +160,9 @@ pub(crate) fn run() {
         applications.perform(&choose(Resource::Microphone), TIMEOUT),
         Refusal::Forbidden,
     );
-    let documents = choose(Resource::Documents);
-    applications.perform(&documents, TIMEOUT).unwrap();
-    let evaluation = evaluate(&mut applications);
-    assert_eq!(evaluation.allowed, set(&[Resource::Documents]));
+    let choice = choose(Resource::Documents);
+    applications.perform(&choice, TIMEOUT).unwrap();
+    assert_eq!(evaluate(&mut applications, "breve").allowed, documents);
 
     let id = applications.launch("breve", TIMEOUT).unwrap();
     let outcome = Outcome::Exited(CODE);

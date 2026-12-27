@@ -1,6 +1,9 @@
-//! Dispositivo audio `/dev/dsp`, con le richieste di OSS: la più semplice delle interfacce audio di Linux.
+//! Dispositivo audio `/dev/dsp`, con le richieste di OSS: la più semplice delle interfacce audio di Linux. Quella di
+//! ALSA è in [`pcm`].
 //!
 //! Il programma sceglie il formato, e qui il suono si converte in quello del servizio audio.
+
+pub(crate) mod pcm;
 
 use alloc::rc::Rc;
 use alloc::vec::Vec;
@@ -83,21 +86,8 @@ fn convert(error: Error) -> Errno {
 impl Sound {
     /// `access` sono le opzioni di apertura.
     pub(crate) fn open(audio: Rc<Audio>, access: u64) -> Result<Self, Errno> {
-        let format = SoundFormat::INITIAL;
-        let mut state = State {
-            format,
-            can_record: access != flags::WRITE_ONLY,
-            output: None,
-            input: None,
-            reader: SoundReader::new(format),
-            writer: SoundWriter::new(format),
-            frames: Vec::new(),
-            recorded: Vec::new(),
-            blocks: None,
-            played: Progress::default(),
-            captured: Progress::default(),
-            audio,
-        };
+        let mut state = State::new(audio);
+        state.can_record = access != flags::WRITE_ONLY;
         if matches!(access, flags::WRITE_ONLY | flags::READ_WRITE) {
             state.output = Some(state.audio.play().map_err(convert)?);
         } else {
@@ -141,20 +131,7 @@ impl Sound {
     }
 
     pub(crate) fn read(&self, target: &mut [u8]) -> Result<usize, Errno> {
-        let state = &mut *self.0.borrow_mut();
-        while state.recorded.len() < target.len() {
-            match state.input()?.read(NOW) {
-                Ok(period) => state.writer.write(&period, &mut state.recorded),
-                Err(_) if !state.recorded.is_empty() => break,
-                Err(error) => return Err(convert(error)),
-            }
-        }
-        let count = state.recorded.len().min(target.len());
-        for (target, value) in target.iter_mut().zip(state.recorded.drain(..count)) {
-            *target = value;
-        }
-        state.captured.total += count as u64;
-        Ok(count)
+        self.0.borrow_mut().read(target)
     }
 
     /// Eventi di `poll` già veri.
@@ -292,14 +269,51 @@ impl Sound {
 
     /// Aggiunge gli oggetti da attendere.
     pub(crate) fn waited(&self, list: &mut Vec<Waited>) {
-        let state = self.0.borrow();
-        let output = state.output.iter().map(Playback::news);
-        let input = state.input.iter().map(Recording::news);
-        list.extend(output.chain(input).cloned().map(Waited::Sound));
+        self.0.borrow().waited(list);
     }
 }
 
 impl State {
+    fn new(audio: Rc<Audio>) -> Self {
+        let format = SoundFormat::INITIAL;
+        Self {
+            audio,
+            format,
+            can_record: false,
+            output: None,
+            input: None,
+            reader: SoundReader::new(format),
+            writer: SoundWriter::new(format),
+            frames: Vec::new(),
+            recorded: Vec::new(),
+            blocks: None,
+            played: Progress::default(),
+            captured: Progress::default(),
+        }
+    }
+
+    fn read(&mut self, target: &mut [u8]) -> Result<usize, Errno> {
+        while self.recorded.len() < target.len() {
+            match self.input()?.read(NOW) {
+                Ok(period) => self.writer.write(&period, &mut self.recorded),
+                Err(_) if !self.recorded.is_empty() => break,
+                Err(error) => return Err(convert(error)),
+            }
+        }
+        let count = self.recorded.len().min(target.len());
+        for (target, value) in target.iter_mut().zip(self.recorded.drain(..count)) {
+            *target = value;
+        }
+        self.captured.total += count as u64;
+        Ok(count)
+    }
+
+    fn waited(&self, list: &mut Vec<Waited>) {
+        let output = self.output.iter().map(Playback::news);
+        let input = self.input.iter().map(Recording::news);
+        list.extend(output.chain(input).cloned().map(Waited::Sound));
+    }
+
     fn input(&mut self) -> Result<&mut Recording, Errno> {
         if !self.can_record {
             return Err(Errno::BadFile);

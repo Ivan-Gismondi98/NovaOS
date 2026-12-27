@@ -433,22 +433,32 @@ pub(crate) fn create_linux_applications(
     create_with_desktop(directory, programs, "prova-pacchetti")
 }
 
-/// Come sopra, con una sola applicazione che contiene programmi di Ubuntu e quello di prova.
+/// Come sopra, con una sola applicazione che contiene programmi di Ubuntu e quello di prova. Con `has_sound` anche quelli
+/// che suonano, e può chiedere il microfono.
 pub(crate) fn create_linux_tools(
     directory: &Path,
     programs: &[(&str, PathBuf)],
     linux: &[(&str, PathBuf)],
     script: &str,
+    has_sound: bool,
 ) -> Result<(), Error> {
     const TEST: &str = "prova-linux";
     let folder = content_path(directory).join("programmi/applicazioni/strumenti");
     let root = folder.join(nova_app_manifest::ROOT);
     linux::copy_tools(&root)?;
+    let microphone = if has_sound {
+        linux::copy_sound_tools(&root)?;
+        "permesso = microfono: Registrare\n"
+    } else {
+        ""
+    };
     copy_program(find(linux, TEST)?, &root.join("usr/bin").join(TEST))?;
     fs::write(folder.join(nova_app_manifest::PROGRAM), script)?;
-    let manifest = "identificativo = strumenti\nnome = Strumenti\nversione = 1.0.0\neditore = Prova\n\
-                    ambiente = linux\npermesso = rete: Provare la rete\n\
-                    permesso = connessioni-in-ingresso: Offrire pagine\n";
+    let manifest = format!(
+        "identificativo = strumenti\nnome = Strumenti\nversione = 1.0.0\neditore = Prova\n\
+         ambiente = linux\npermesso = rete: Provare la rete\n\
+         permesso = connessioni-in-ingresso: Offrire pagine\n{microphone}"
+    );
     fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
     package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     add_translator(directory, find(linux, "linux")?)?;

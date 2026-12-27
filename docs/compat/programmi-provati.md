@@ -22,7 +22,7 @@ Programmi di Ubuntu 24.04, copiati senza modifiche in un [pacchetto](../apps/pac
 | git | 2.43.0 | `git` | Nuovo archivio, aggiunta, salvataggio e storia | Riuscito |
 | python3.12 | 3.12.3 | `python3.12` | JSON e server HTTP della libreria standard | Riuscito |
 | curl | 8.5.0 | `curl` | Pagina scaricata da `python3.12`, senza TLS | Riuscito |
-| alsa-utils, libasound2-plugins | 1.2.9, 1.2.7.1 | `aplay` | Un file WAV, con la [configurazione per OSS](programmi-linux.md#suono) | Riuscito, provato a mano |
+| alsa-utils | 1.2.9 | `aplay`, `arecord` | [Suono e microfono](programmi-linux.md#suono) senza configurazione, scenario `linux-audio` | Riuscito |
 | mpg123 | 1.32.5 | `mpg123` | Un file MP3, con `-o oss` | Riuscito, provato a mano |
 
 La libreria C è `glibc` 2.39. I programmi Rust di prova usano anche `musl`.

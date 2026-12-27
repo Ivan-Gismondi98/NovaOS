@@ -170,8 +170,12 @@ pub(crate) fn boot(
                 &std_library::programs()?,
                 &linux::programs()?,
                 script,
+                has_sound(scenario.devices),
             )?;
             network::start(&work_dir.0, true)?;
+            if has_sound(scenario.devices) {
+                sound::create(&work_dir.0)?;
+            }
         }
         Devices::Sound | Devices::HdaSound => sound::create(&work_dir.0)?,
         _ => {}
