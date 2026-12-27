@@ -743,6 +743,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-boot-loader"
+version = "0.0.0"
+dependencies = [
+ "nova-boot-protocol",
+ "nova-elf",
+ "nova-loader",
+ "uefi",
+]
+
+[[package]]
 name = "nova-boot-protocol"
 version = "0.0.0"
 
@@ -1265,6 +1275,14 @@ dependencies = [
 [[package]]
 name = "nova-linux-test"
 version = "0.0.0"
+
+[[package]]
+name = "nova-loader"
+version = "0.0.0"
+dependencies = [
+ "nova-boot-protocol",
+ "nova-elf",
+]
 
 [[package]]
 name = "nova-memory"

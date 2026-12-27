@@ -51,6 +51,8 @@ pub struct Program<'a> {
     segments: [Segment<'a>; MAX_SEGMENTS],
     count: usize,
     relocations: &'a [u8],
+    /// Indirizzo assegnato dal linker all'inizio del programma.
+    base: u64,
 }
 
 const PROGRAM_HEADER: usize = 56;
@@ -58,6 +60,12 @@ const RELOCATION: usize = 24;
 
 impl<'a> Program<'a> {
     pub fn parse(file: &'a [u8]) -> Result<Self, ElfError> {
+        Self::parse_linked_at(file, 0)
+    }
+
+    /// Come [`Self::parse`], per un programma che il linker ha collocato da `base` in poi, come il kernel. I
+    /// valori restituiti restano relativi al suo inizio.
+    pub fn parse_linked_at(file: &'a [u8], base: u64) -> Result<Self, ElfError> {
         const IDENT: &[u8] = b"\x7fELF\x02\x01\x01";
         const POSITION_INDEPENDENT: u16 = 3;
         const X86_64: u16 = 62;
@@ -72,7 +80,7 @@ impl<'a> Program<'a> {
         {
             return Err(ElfError::Format);
         }
-        let entry = read_u64(file, 24)?;
+        let entry = read_u64(file, 24)?.wrapping_sub(base);
         let count = usize::from(read_u16(file, 56)?);
         let headers = slice(file, read_u64(file, 32)?, (count * PROGRAM_HEADER) as u64)?;
 
@@ -82,6 +90,7 @@ impl<'a> Program<'a> {
             segments: [Segment::default(); MAX_SEGMENTS],
             count: 0,
             relocations: &[],
+            base,
         };
         let mut dynamic = None;
         for header in headers.as_chunks::<PROGRAM_HEADER>().0 {
@@ -116,11 +125,15 @@ impl<'a> Program<'a> {
     /// Correzioni da applicare: alla posizione indicata va scritto, su 8 byte, l'indirizzo di
     /// caricamento più il secondo valore.
     pub fn relocations(&self) -> impl Iterator<Item = (u64, u64)> + use<'a> {
+        let base = self.base;
         self.relocations
             .as_chunks::<RELOCATION>()
             .0
             .iter()
-            .filter_map(|entry| Some((read_u64(entry, 0).ok()?, read_u64(entry, 16).ok()?)))
+            .filter_map(move |entry| {
+                let [target, value] = [read_u64(entry, 0).ok()?, read_u64(entry, 16).ok()?];
+                Some((target.wrapping_sub(base), value.wrapping_sub(base)))
+            })
     }
 
     fn add_segment(&mut self, file: &'a [u8], header: &[u8]) -> Result<(), ElfError> {
@@ -129,6 +142,7 @@ impl<'a> Program<'a> {
 
         let flags = read_u32(header, 4)?;
         let address = read_u64(header, 16)?;
+        let address = address.checked_sub(self.base).ok_or(ElfError::Segments)?;
         let file_size = read_u64(header, 32)?;
         let memory_size = read_u64(header, 40)?;
         if memory_size == 0 {
@@ -178,7 +192,7 @@ impl<'a> Program<'a> {
             let value = read_u64(entry, 8)?;
             match read_u64(entry, 0)? {
                 0 => break,
-                TABLE => address = value,
+                TABLE => address = value.wrapping_sub(self.base),
                 TABLE_SIZE => size = value,
                 ENTRY_SIZE if value != RELOCATION as u64 => return Err(ElfError::Relocation),
                 NEEDED | JUMP_TABLE_SIZE | OLD_TABLE | PACKED_TABLE => {
@@ -203,7 +217,7 @@ impl<'a> Program<'a> {
 
     fn check_relocation(&self, relocation: &[u8]) -> Result<(), ElfError> {
         const RELATIVE: u64 = 8;
-        let target = read_u64(relocation, 0)?;
+        let target = read_u64(relocation, 0)?.wrapping_sub(self.base);
         let inside = self.segments().any(|segment| {
             let range = range(segment);
             range.contains(&target) && range.end - target >= 8

@@ -1,6 +1,6 @@
 # 0003 — Limine come loader iniziale
 
-- **Stato:** Approvata
+- **Stato:** Approvata; superata dalla [0182](0182-caricatore-in-rust.md), da rivedere. Limine resta solo per confronto
 - **Data:** 2026-12-26
 - **Approvata da:** responsabile del progetto
 - **Riferimenti:** specifica, cap. 10; REV15, cap. 2; DO, cap. 6 (Fase 2) e cap. 8
@@ -43,8 +43,8 @@ Le strutture del protocollo Limine sono scritte in `kernel/nova-kernel/src/limin
 1. Scaricare `limine-binary.tar.gz` e il file `.sig` del rilascio.
 2. Controllare la firma con `gpg --verify` e la chiave indicata sopra.
 3. Aggiornare versione e impronte in `tools/nova-dev/src/limine.rs` e l'inventario delle licenze.
-4. Rileggere le modifiche del protocollo ed eseguire `cargo nova scenarios`.
+4. Rileggere le modifiche del protocollo ed eseguire `cargo nova scenarios --limine`.
 
 ## Verifica
 
-`cargo nova scenarios` avvia il kernel in QEMU tramite Limine. Un file alterato viene scaricato di nuovo; un archivio con impronta diversa ferma il comando.
+`cargo nova scenarios --limine` avvia il kernel in QEMU tramite Limine. Un file alterato viene scaricato di nuovo; un archivio con impronta diversa ferma il comando.

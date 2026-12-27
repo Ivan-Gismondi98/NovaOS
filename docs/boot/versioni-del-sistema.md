@@ -33,13 +33,13 @@ Lo stato indica la versione attiva e, per ogni posto, partizioni, numero e condi
 ## Avvio
 
 ```text
-firmware ── nova-boot-selector ── Limine del posto scelto ── kernel ── nova-system
-                  │                                                        │
-                  └── conta il tentativo                                   └── conferma la versione
+firmware ── nova-boot-selector ── nova-boot-loader del posto scelto ── kernel ── nova-system
+                  │                                                                  │
+                  └── conta il tentativo                                             └── conferma la versione
 ```
 
 1. Se una versione è in prova e ha ancora tentativi, il programma di scelta ne toglie uno, lo scrive sul disco e la avvia. Ne ha 2.
-2. Altrimenti avvia quella attiva. Se il loader manca, prova l'altra versione confermata.
+2. Altrimenti avvia quella attiva. Se il loader, il kernel o un modulo manca o è danneggiato, prova l'altra versione confermata.
 3. Il kernel comunica a `nova-system` da quale partizione è stato caricato.
 4. Una versione in prova viene confermata quando identità, permessi e segreti rispondono, la cartella di un utente si può aprire e il programma della sessione si può caricare.
 5. Se invece qualcosa si interrompe, il computer si riavvia subito.
@@ -84,6 +84,7 @@ In QEMU, dal firmware in poi:
 
 - `versione-nuova`: la nuova versione supera la prova e diventa quella attiva;
 - `versione-errata`: alla nuova versione manca un servizio. Dopo due tentativi parte quella precedente, e un suono lo segnala;
+- `versione-danneggiata`: il kernel della nuova versione è incompleto. Parte subito quella precedente, senza riavviare il computer;
 - `versione-fallita`: agli avvii successivi il fallimento non si segnala di nuovo;
 - `aggiornamento`: un amministratore installa un'immagine firmata, dopo che due alterate sono state rifiutate. Il computer si riavvia, prova la nuova versione e la conferma;
 - `aggiornamento-rete`: la nuova versione viene trovata e scaricata da un server, poi installata e provata allo stesso modo.

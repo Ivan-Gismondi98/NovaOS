@@ -41,6 +41,7 @@ Ultimo allineamento: REV19, 26 dicembre 2026. "DO" indica il Documento operativo
 | Roadmap | Fasi 0-19 del DO, cap. 6 (era A-02); `std` di Rust nella Fase 8 e compatibilità Linux nella Fase 14B. Questioni aperte da S-01 a S-03 | [0001](0001-roadmap-a-fasi.md); REV16 |
 | Accesso a UEFI | Libreria `uefi`, versione bloccata, solo per il programma della Fase 1 | [0002](0002-libreria-uefi.md) |
 | Loader iniziale | Limine 12.11.3, eccezione temporanea alla regola dei programmi in Rust, fino a NOVA Boot Manager | [0003](0003-limine.md) |
+| Caricatore di avvio | Programma proprio in Rust al posto di Limine, che resta solo per confronto. Approvata per delega, da rivedere | [0182](0182-caricatore-in-rust.md) |
 | Protocollo di avvio | Struttura NOVA versionata, copiata e validata dal kernel; nessun allocatore prima della Fase 3 | [0004](0004-protocollo-di-avvio.md) |
 | Memoria del kernel | Mappe di bit, tabelle di pagina proprie, nessuna pagina scrivibile ed eseguibile, heap con `linked_list_allocator`. Approvata per delega, da rivedere | [0005](0005-memoria.md) |
 | Interrupt e tempo | APIC locale, orologio dal contatore ACPI, timer su richiesta, lavoro rinviato. Approvata per delega, da rivedere | [0006](0006-interrupt-e-tempo.md) |
@@ -163,7 +164,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 |---|---|---|
 | [0001](0001-roadmap-a-fasi.md) | Roadmap a Fasi | Approvata |
 | [0002](0002-libreria-uefi.md) | Libreria `uefi` per il programma della Fase 1 | Approvata |
-| [0003](0003-limine.md) | Limine come loader iniziale | Approvata |
+| [0003](0003-limine.md) | Limine come loader iniziale | Approvata, superata dalla 0182 |
 | [0004](0004-protocollo-di-avvio.md) | Protocollo di avvio e proprietà iniziale della memoria | Approvata |
 | [0005](0005-memoria.md) | Gestione della memoria del kernel | Approvata per delega, da rivedere |
 | [0006](0006-interrupt-e-tempo.md) | Interrupt, orologio e timer | Approvata per delega, da rivedere |
@@ -313,3 +314,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0169](0169-controllo-ext4.md) | Controllo e riparazione di ext4 | Approvata per delega, da rivedere |
 | [0180](0180-topologia-dei-processori.md) | Topologia dei processori | Approvata per delega, da rivedere |
 | [0181](0181-schede-di-rete-intel.md) | Prime schede di rete fisiche | Approvata per delega, da rivedere |
+| [0182](0182-caricatore-in-rust.md) | Caricatore di avvio in Rust | Approvata per delega, da rivedere |

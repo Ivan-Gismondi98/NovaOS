@@ -44,7 +44,8 @@ Peso 1, conclusa.
 
 - QEMU, `dati`: dati di avvio con versione, controllati dal kernel, e logo sullo schermo
 - QEMU, `interruzione`: gestione delle eccezioni e messaggi di errore
-- da fare: NOVA Boot Manager al posto di Limine
+- QEMU, `versione-danneggiata`: caricatore di avvio proprio, in Rust
+- da fare: scelta della versione e diagnostica sullo schermo di avvio
 
 ## Fase 3: Memoria
 

@@ -1,7 +1,7 @@
 //! Traduzione dal protocollo di Limine a quello di NOVA.
 //!
-//! È l'unico modulo che conosce il loader: per cambiarlo si sostituisce questo file. Le strutture
-//! seguono la specifica del protocollo Limine, revisione di base 6
+//! Il caricatore di NOVA OS consegna già la struttura pronta: questo modulo serve solo con Limine. Le
+//! strutture seguono la specifica del protocollo Limine, revisione di base 6
 //! (<https://github.com/Limine-Bootloader/limine-protocol>).
 //!
 //! Il kernel non può verificare i puntatori: si fida del loader, che ha già il pieno controllo

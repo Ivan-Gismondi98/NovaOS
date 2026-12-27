@@ -5,14 +5,41 @@ Contratto tra chi carica il kernel e il kernel stesso, versione 3. Il codice è 
 ## Percorso dei dati
 
 ```text
-firmware UEFI → Limine → kernel/nova-kernel/src/limine.rs → RawBootInfo → validate() → BootInfo
+firmware UEFI → boot/nova-boot-loader → RawBootInfo → validate() → BootInfo
 ```
 
-1. Limine carica il kernel e risponde alle sue richieste.
-2. Il modulo `limine` copia le risposte in `RawBootInfo`, la struttura NOVA.
+1. Il [caricatore](#caricatore) porta in memoria il kernel e compila `RawBootInfo`, la struttura NOVA.
+2. Il kernel ne riceve l'indirizzo e la copia.
 3. `RawBootInfo::validate` controlla la struttura e restituisce `BootInfo`, l'unica forma usata dal resto del kernel.
 
-Un futuro loader NOVA potrà produrre direttamente `RawBootInfo`.
+Il kernel si avvia ancora anche con Limine, per confronto: `cargo nova run --limine`. In quel caso non riceve la struttura, e il modulo `limine` la compila a partire dalle risposte di quel programma.
+
+## Caricatore
+
+`boot/nova-boot-loader` è un programma UEFI. Le sue regole sono nella libreria `boot/nova-loader`, provata su Linux. Le scelte e i motivi sono nella decisione [0182](../decisions/0182-caricatore-in-rust.md).
+
+Legge `/nova/avvio.conf` dal volume da cui è partito, una voce per riga:
+
+| Voce | Valore |
+|---|---|
+| `kernel` | Percorso del kernel. È l'unica obbligatoria |
+| `parametri` | [Parametri di avvio](#parametri-riconosciuti) |
+| `modulo` | Nome e percorso di un modulo, separati da uno spazio. Si può ripetere fino a 16 volte |
+| `schermo` | Larghezza e altezza, come `1280x800`. Se lo schermo non le ha, o senza questa voce, resta la scelta del firmware |
+| `posizione` | `fissa` tiene il kernel sempre allo stesso indirizzo, per il [debugger](../development/build-e-test.md) |
+
+Le righe vuote e quelle che iniziano con `#` non contano. Una voce sconosciuta o ripetuta è un errore.
+
+Poi, nell'ordine:
+
+1. sceglie a caso la posizione del kernel, tra 262.144 punti in 1 GiB, e quella della mappa diretta, tra 65.536 punti in 64 TiB;
+2. copia il kernel, ne corregge gli indirizzi e carica i moduli;
+3. crea le tabelle di pagina: ogni segmento del kernel ha solo i propri permessi e la mappa diretta non è eseguibile;
+4. chiude i servizi del firmware e passa al kernel.
+
+Tutto ciò che può fallire avviene prima del punto 4. In caso di errore il programma scrive il motivo e termina: `nova-boot-selector` può così avviare l'[altra versione](versioni-del-sistema.md) senza spegnere il computer.
+
+Il numero casuale viene dal generatore del processore. Se manca resta solo il contatore del tempo, e la posizione è più facile da indovinare.
 
 ## Contenuto
 
@@ -39,11 +66,15 @@ Il kernel scrive sulla seriale un riepilogo dei dati ricevuti. Della RSDP contro
 
 ## Stato della macchina all'ingresso
 
-Su x86-64 vale quello definito dal [protocollo Limine](https://github.com/Limine-Bootloader/limine-protocol/blob/trunk/PROTOCOL.md), revisione di base 6: modalità a 64 bit, interrupt disabilitati, un solo processore attivo, servizi di avvio del firmware conclusi.
+Su x86-64:
+
+- modalità a 64 bit, interrupt disabilitati, un solo processore attivo, servizi di avvio del firmware conclusi;
+- tabelle di pagina a quattro livelli, con il divieto di esecuzione attivo. La metà inferiore è quella del firmware;
+- in `rdi` l'indirizzo di `RawBootInfo` nella mappa diretta. Zero indica Limine, che segue il [proprio protocollo](https://github.com/Limine-Bootloader/limine-protocol/blob/trunk/PROTOCOL.md), revisione di base 6.
 
 Il kernel è un file ELF rilocabile, collegato negli ultimi 2 GiB dello spazio virtuale. Codice, dati costanti e dati modificabili stanno in segmenti distinti: nessuno è insieme scrivibile ed eseguibile. La base cambia a ogni avvio (KASLR).
 
-La mappa diretta creata da Limine è invece scrivibile ed eseguibile. Il kernel la sostituisce subito dopo aver letto i dati di avvio: vedere [Memoria del kernel](../kernel/memoria.md).
+Il kernel sostituisce le tabelle del caricatore subito dopo aver letto i dati di avvio: vedere [Memoria del kernel](../kernel/memoria.md).
 
 Il punto di ingresso passa subito allo stack del kernel e chiama codice Rust con la convenzione System V, senza registri in virgola mobile.
 
