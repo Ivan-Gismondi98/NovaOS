@@ -427,6 +427,8 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
                     };
                     let detail = if is_current {
                         Some("In uso".into())
+                    } else if window.is_minimized {
+                        Some("A icona".into())
                     } else {
                         let is_elsewhere = window.desktop != state.desktops.current;
                         is_elsewhere.then(|| desktop_name(window.desktop))

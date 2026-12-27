@@ -230,7 +230,7 @@ impl WindowManager {
                     return Ok(());
                 }
                 // Barra e pulsanti devono restare utilizzabili.
-                let least = REACHABLE + 2 * self.style.button_width;
+                let least = REACHABLE + 3 * self.style.button_width;
                 let (width, height) = sides(minimum);
                 let minimum = crate::geometry::size(width.max(least), height);
                 let target = self.first_place(size, minimum);
@@ -364,7 +364,7 @@ impl WindowManager {
     }
 
     /// Posto della finestra più vicina, sotto alle superfici della scrivania.
-    fn highest(&self) -> usize {
+    pub(crate) fn highest(&self) -> usize {
         self.windows
             .iter()
             .position(Window::is_panel)
@@ -483,6 +483,11 @@ impl WindowManager {
         }
     }
 
+    /// Misure della barra del titolo e dei suoi pulsanti.
+    pub fn style(&self) -> Style {
+        self.style
+    }
+
     /// L'utente ha cambiato aspetto. Il contenuto delle finestre resta dov'è: cambia la barra del titolo.
     pub fn set_style(&mut self, style: Style, appearance: Appearance) {
         if self.appearance != Some(appearance) {
@@ -578,13 +583,21 @@ impl WindowManager {
         self.description.take()
     }
 
-    /// Passa alla finestra usata meno di recente, per chi usa solo la tastiera.
+    /// Passa alla finestra usata meno di recente, per chi usa solo la tastiera. Le finestre ridotte a icona contano solo
+    /// se non se ne vede nessuna: torna quella usata per ultima.
     pub fn focus_next(&mut self) {
         let next = self.windows().find(|window| !window.is_panel());
         let next = next.map(Window::key);
         if let Some(next) = next {
             self.focus(next);
             self.hover_if_idle();
+            return;
+        }
+        let current = self.desktops.current;
+        let hidden = |window: &&Window| window.is_minimized && window.desktop == current;
+        let last = self.windows.iter().rev().find(hidden).map(Window::key);
+        if let Some(last) = last.filter(|_| !self.is_locked) {
+            self.reveal(last);
         }
     }
 
@@ -1010,7 +1023,7 @@ impl WindowManager {
 
 /// Posizione più vicina a quella del contenuto `bounds` in cui la barra del titolo si può afferrare.
 fn reachable(area: Bounds, bounds: Bounds, style: Style) -> (i32, i32) {
-    let least = area.x + REACHABLE + 2 * style.button_width - bounds.width;
+    let least = area.x + REACHABLE + 3 * style.button_width - bounds.width;
     let most = area.right() - REACHABLE;
     let top = area.y + style.title_height;
     (

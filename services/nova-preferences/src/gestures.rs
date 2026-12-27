@@ -42,7 +42,7 @@ const SWIPES: [(u8, Direction); 8] = [
 ];
 
 /// Operazioni di cui l'utente può scegliere la scorciatoia: quelle che il servizio grafico e la scrivania eseguono.
-const SHORTCUTS: [Operation; 18] = [
+const SHORTCUTS: [Operation; 19] = [
     Operation::Launcher,
     Operation::TopBar,
     Operation::Dock,
@@ -56,6 +56,7 @@ const SHORTCUTS: [Operation; 18] = [
     Operation::PreviousDesktop,
     Operation::NextDesktop,
     Operation::MaximizeWindow,
+    Operation::MinimizeWindow,
     Operation::TileLeft,
     Operation::TileRight,
     Operation::MoveWindow,

@@ -225,7 +225,7 @@ impl Metrics<'_> {
             ..text
         };
         let padding = base::SPACE_3 * self.scale;
-        let free = bar.width - self.button_width() * 2.0 - 2.0 * padding;
+        let free = bar.width - self.button_width() * 3.0 - 2.0 * padding;
         let title = fit(painter, &look.title, text, free);
         if !title.is_empty() {
             commands.push(Command::Text {
@@ -242,7 +242,7 @@ impl Metrics<'_> {
         style(self.theme).button_width as f32 * self.scale
     }
 
-    /// Da destra: chiudi e ingrandisci. Le forme sono quelle delle icone di sistema.
+    /// Da destra: chiudi, ingrandisci e riduci a icona. Le forme sono quelle delle icone di sistema.
     fn buttons(&self, look: &Look, bar: Rect, color: Color, commands: &mut Vec<Command>) {
         let button = self.button_width();
         let side = ICON * self.scale;
@@ -266,6 +266,7 @@ impl Metrics<'_> {
         let close = place(0.0);
         line(close, (5.0, 5.0), (15.0, 15.0));
         line(close, (15.0, 5.0), (5.0, 15.0));
+        line(place(2.0), (5.0, 10.0), (15.0, 10.0));
         let maximize = place(1.0);
         let (x, y, size) = if look.is_maximized {
             line(maximize, (7.5, 4.5), (15.5, 4.5));

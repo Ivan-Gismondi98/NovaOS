@@ -122,6 +122,10 @@ Una finestra può occupare la metà sinistra o destra dello spazio lasciato da b
 
 La posizione precedente torna con gli stessi tasti o trascinando via la finestra. Le scelte sono nella [decisione 0136](../decisions/0136-finestre-affiancate.md).
 
+## Finestre ridotte a icona
+
+Con il primo dei tre pulsanti del titolo, o con Sistema+Giù, una finestra sparisce ma il suo programma continua a lavorare. Torna dov'era dal dock, dal menu Finestre o dalla panoramica. Non si disegna e non riceve input. Le scelte sono nella [decisione 0173](../decisions/0173-finestre-ridotte-a-icona.md).
+
 ## Input
 
 - Un programma riceve solo l'input delle proprie finestre, con posizioni relative al contenuto.
@@ -137,10 +141,11 @@ La disposizione è quella italiana: AltGr scrive `[ ] { } @ # €`, più `` ` ``
 
 | Tasti | Effetto |
 |---|---|
-| Alt+Tab | Passa a un'altra finestra |
+| Alt+Tab | Passa a un'altra finestra visibile, o richiama l'ultima ridotta a icona |
 | Sistema+L | Blocca lo schermo |
 | Sistema+Tab | Apre la panoramica |
 | Sistema+Su | Ingrandisce la finestra o la riporta com'era |
+| Sistema+Giù | [Riduce a icona](#finestre-ridotte-a-icona) la finestra |
 | Sistema+Sinistra, Sistema+Destra | [Affianca](#finestre-affiancate) la finestra a un lato, o la riporta com'era |
 | Alt+F7 | Sposta la finestra con le frecce |
 | Alt+F8 | Ridimensiona la finestra con le frecce |
@@ -232,4 +237,4 @@ Scenario `tempi-finestre`: quanto impiega il servizio a mostrare una finestra tr
 - I primi programmi avviati possono ricevere gran parte della memoria libera: ognuno ne riserva fino a 128 MiB.
 - I [tempi](verifica-fase-12.md#tempi) sono misurati su un computer reale, ma non alla frequenza di 144 Hz del suo monitor.
 - I [componenti](../design/componenti.md) mostrano menu e domande solo dentro la finestra.
-- Mancano finestre di dialogo legate a un'altra, menu fuori dai bordi e riduzione a icona. Le finestre si affiancano solo a due a due.
+- Mancano finestre di dialogo legate a un'altra e menu fuori dai bordi. Le finestre si affiancano solo a due a due.

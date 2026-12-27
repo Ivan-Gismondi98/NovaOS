@@ -33,6 +33,7 @@ pub enum Part {
     Title,
     Close,
     Maximize,
+    Minimize,
     Edge(Edges),
 }
 
@@ -111,6 +112,8 @@ impl Window {
                 Part::Close
             } else if x >= bounds.right() - 2 * style.button_width {
                 Part::Maximize
+            } else if x >= bounds.right() - 3 * style.button_width {
+                Part::Minimize
             } else {
                 Part::Title
             });
@@ -436,7 +439,7 @@ impl WindowManager {
         match part {
             Part::Content => Grab::Content(window),
             _ if !is_primary => Grab::Nothing,
-            Part::Close | Part::Maximize => Grab::Button(window, part),
+            Part::Close | Part::Maximize | Part::Minimize => Grab::Button(window, part),
             Part::Title => Grab::Move {
                 window,
                 origin,
@@ -572,6 +575,7 @@ impl WindowManager {
         {
             match part {
                 Part::Close => self.close_requested(window, time),
+                Part::Minimize => self.minimize(window),
                 _ => self.toggle_maximized(window),
             }
         }

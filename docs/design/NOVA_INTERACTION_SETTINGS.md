@@ -26,7 +26,7 @@ Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le rig
 
 *Schermate reali in QEMU, affiancate.*
 
-La pagina "Tastiera" elenca diciotto operazioni del sistema. Di ognuna si può cambiare o togliere la scorciatoia, oppure riprendere quella iniziale.
+La pagina "Tastiera" elenca diciannove operazioni del sistema. Di ognuna si può cambiare o togliere la scorciatoia, oppure riprendere quella iniziale.
 
 - Si tiene premuto Sistema, Maiusc+Sistema, Ctrl+Sistema o Ctrl+Alt, insieme a una lettera o a una cifra. Con Ctrl o Alt da soli un'applicazione perderebbe le proprie, come Ctrl+C.
 - Una combinazione già in uso non si toglie a un'altra operazione: la pagina dice quale la usa.

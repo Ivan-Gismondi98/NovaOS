@@ -175,7 +175,7 @@ Peso 2, conclusa.
 - QEMU, `impostazioni-suoni`: pagina delle Impostazioni per scegliere e ascoltare i suoni di sistema
 - QEMU, `suoni-scrivania`: suoni di finestre, menu, volume, avvisi, copie, conferme e Cestino
 - QEMU, `accesso`: suoni richiesti quando lo schermo si blocca e si sblocca
-- da fare: suoni degli altri 12 eventi
+- da fare: suoni degli altri 11 eventi
 
 ## Fase 12: Schermo, finestre e input
 
@@ -205,6 +205,7 @@ Peso 8, in corso.
 - QEMU, `desktop`: desktop virtuali, con finestre spostate dall'uno all'altro
 - QEMU, `desktop`: panoramica delle finestre, con anteprime che la scrivania non può leggere
 - QEMU, `desktop`: finestre affiancate con tastiera o mouse
+- QEMU, `desktop`: finestre ridotte a icona e richiamate da dock e panoramica
 - QEMU, `desktop`: comparsa graduale di finestre e menu, che si può ridurre o spegnere
 - QEMU, `desktop`: dissolvenza di ciò che si chiude e del cambio di desktop
 - QEMU, `accesso`: schermata di accesso e blocco dello schermo, anche durante un guasto
