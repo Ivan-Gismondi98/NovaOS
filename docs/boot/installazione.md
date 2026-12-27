@@ -47,6 +47,7 @@ Quando si aggiungono partizioni si scrive prima la seconda copia della tabella, 
 ## Limiti attuali
 
 - Mancano il programma per l'utente e la scelta del disco.
+- Non si installa su un disco USB, anche se il sistema può già [partire da una chiavetta](avvio-da-chiavetta.md).
 - Il firmware trova NOVA OS solo dal percorso predefinito della partizione EFI: accanto a un altro sistema, su un computer vero, serve una voce di avvio.
 - Il programma di scelta della versione non è firmato.
 - Solo settori da 512 byte: i dischi con settori più grandi non vengono proposti.

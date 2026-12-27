@@ -77,7 +77,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | mtools | verificato con 4.0.43 (Ubuntu 24.04) | prove di `nova-fat`; `cargo nova image`, `run`, `scenarios` |
-| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `settori-grandi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `supporto-usb`, `recupero`, `riparazione`, `installazione`, `installazione-nvme`, `installazione-sata`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `aggiornamento-rete`, `std`, `linux`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-thread`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
+| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `settori-grandi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `supporto-usb`, `recupero`, `riparazione`, `installazione`, `installazione-nvme`, `installazione-sata`, `sistema-usb`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `aggiornamento-rete`, `std`, `linux`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-thread`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
 | curl, tar, gzip, sha256sum | quelli di Ubuntu 24.04 | download e verifica di Limine |
 
 Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del repository scarica la versione di Rust corretta, con rustfmt, clippy, i target del kernel e di UEFI e i sorgenti della libreria standard usati da rust-analyzer.
@@ -201,6 +201,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `installazione` | Avvio da un disco su cui NOVA OS è stato [installato](../boot/installazione.md) accanto a un altro sistema |
 | `installazione-nvme` | Lo stesso avvio da un disco NVMe |
 | `installazione-sata` | Lo stesso avvio da un disco SATA |
+| `sistema-usb` | [Avvio da una chiavetta](../boot/avvio-da-chiavetta.md), tolta e ricollegata |
 | `spegnimento` | [Spegnimento](../kernel/alimentazione.md) del computer alla chiusura del sistema |
 | `riparazione` | Avvio da un disco danneggiato e poi [riparato](../boot/riparazione.md) |
 | `supporto-usb` | [Installazione da una chiavetta](../boot/supporto.md) su un disco vuoto |

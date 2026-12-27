@@ -124,9 +124,8 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "applicazioni" | "archivio" | "supporto" | "supporto-usb" | "recupero"
         | "riparazione" | "installazione" | "installazione-nvme" | "installazione-sata"
         | "versione-nuova" | "versione-errata" | "versione-fallita" | "aggiornamento"
-        | "aggiornamento-rete" | "linux-pacchetti" | "linux-comandi" | "linux-strumenti" => {
-            check_sessions(info)
-        }
+        | "aggiornamento-rete" | "linux-pacchetti" | "linux-comandi" | "linux-strumenti"
+        | "sistema-usb" => check_sessions(info),
         "spegnimento" | "launcher" | "impostazioni" | "impostazioni-rete"
         | "impostazioni-suoni" | "suoni-scrivania" | "rustyfiles" | "notifiche" | "controlli"
         | "gesti" | "disposizione" | "desktop" | "accesso" | "lettore" | "inattivita" => {

@@ -216,6 +216,15 @@ impl Devices {
         self.connect(&USB, index, Duration::ZERO)
     }
 
+    /// Dischi dei driver USB già pronti, tranne quelli già consegnati.
+    pub(crate) fn take_usb_disks(&self) -> Result<Vec<Channel>, Problem> {
+        let mut drivers = Vec::new();
+        for index in 0..self.usb_controllers() {
+            drivers.extend(self.connect_usb(index)?);
+        }
+        Ok(take_disks(&drivers))
+    }
+
     fn screen_driver(&self) -> Option<&'static Manifest<'static>> {
         let cards = self.cards.borrow();
         cards.current().map(|driver| driver.manifest)

@@ -20,6 +20,9 @@ pub(crate) const DEVICES: [(&str, &str); 2] = [KEYBOARD, MOUSE];
 pub(crate) const DISK_DEVICES: [(&str, &str); 2] =
     [KEYBOARD, ("chiavetta", "usb-storage,drive=disco0")];
 
+/// Chiavetta con il sistema.
+pub(crate) const SYSTEM: (&str, &str) = ("sistema", "usb-storage,drive=disco0");
+
 /// Il tipo può essere seguito da altre proprietà, come "usb-hub,port=4".
 pub(crate) fn plug(qmp: &mut Qmp, (name, kind): (&str, &str)) -> Result<(), Error> {
     let mut properties = kind.split(',');
@@ -57,6 +60,17 @@ fn wait_reading(qmp: &mut Qmp, name: &str, end: Instant) -> Result<(), Error> {
         std::thread::sleep(Duration::from_millis(20));
     }
     Ok(())
+}
+
+/// Toglie la chiavetta da cui è partito il sistema e poi la ricollega.
+pub(crate) fn replug_system(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    let version = "Versione del sistema: 1.0.0";
+    wait_for(log, version, end)?;
+    let mut qmp = Qmp::connect(&qmp::path(directory))?;
+    unplug(&mut qmp, SYSTEM)?;
+    wait_for(log, "Sistema interrotto: ", end)?;
+    plug(&mut qmp, SYSTEM)?;
+    wait_count(log, version, 2, end)
 }
 
 pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
