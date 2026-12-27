@@ -2,7 +2,7 @@
 
 I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requisiti sono nella REV18, le scelte nelle decisioni [0059](../decisions/0059-suoni-di-sistema.md), [0140](../decisions/0140-pagina-dei-suoni.md) e [0141](../decisions/0141-suoni-della-scrivania.md).
 
-**Hanno un suono i 29 eventi che il sistema conosce già; gli altri 11 aspettano le funzioni a cui appartengono.** Ogni utente sceglie i propri nella pagina Suoni delle [Impostazioni](../apps/impostazioni.md#suoni).
+**Hanno un suono i 30 eventi che il sistema conosce già; gli altri 10 aspettano le funzioni a cui appartengono.** Ogni utente sceglie i propri nella pagina Suoni delle [Impostazioni](../apps/impostazioni.md#suoni).
 
 ![Pagina Suoni delle Impostazioni: volume, silenzio, profili ed eventi in NOVA Pure, e testo al 150% in NOVA Deep Blue](../design/prototipo/nova-os-suoni.jpg)
 
@@ -85,6 +85,7 @@ Il programma iniziale non attende mai i suoni: un evento che non si riesce a seg
 | `interfaccia.finestra-aperta`, `interfaccia.finestra-chiusa` | Si apre o si chiude una finestra. Quelle ritrovate dopo un guasto del servizio grafico tacciono | Scrivania |
 | `interfaccia.finestra-massimizzata` | Una finestra viene ingrandita, non quando torna com'era | Scrivania |
 | `interfaccia.finestra-minimizzata` | Una finestra viene ridotta a icona | Scrivania |
+| `interfaccia.schermata` | [RustyShot](../apps/rustyshot.md) legge lo schermo | Scrivania |
 | `interfaccia.menu-aperto` | Si apre un menu o un pannello della scrivania | Scrivania |
 | `interfaccia.volume` | Il volume scelto nei Controlli rapidi è in uso. Trascinando il cursore conta l'ultimo valore | Scrivania |
 | `notifiche.ordinaria` | Compare l'avviso di una notifica. Tace con Non disturbare, con l'elenco aperto o se l'applicazione è silenziata | Scrivania |

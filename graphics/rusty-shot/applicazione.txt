@@ -1,0 +1,5 @@
+identificativo = rustyshot
+nome = RustyShot
+versione = 0.0.0
+editore = NOVA OS
+descrizione = Immagini dello schermo

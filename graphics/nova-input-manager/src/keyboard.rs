@@ -218,6 +218,7 @@ impl Keyboard {
             (Operation::Launcher, _) if windows.call_desktop(Shortcut::Launcher) => {}
             (Operation::Dock, _) if windows.call_desktop(Shortcut::Dock) => {}
             (Operation::Settings, _) if windows.call_desktop(Shortcut::Settings) => {}
+            (Operation::Screenshot, _) if windows.call_desktop(Shortcut::Screenshot) => {}
             (Operation::Notifications, _) if windows.call_desktop(Shortcut::Notifications) => {}
             (Operation::QuickControls, _) if windows.call_desktop(Shortcut::Controls) => {}
             (Operation::EditMode, _) if windows.call_desktop(Shortcut::Edit) => {}

@@ -8,6 +8,8 @@ use nova_permissions::Resource;
 
 /// Impostazioni: il menu dell'utente e la tastiera le aprono per nome.
 pub(crate) const SETTINGS: &str = "impostazioni";
+/// Immagini dello schermo: si apre con un tasto.
+pub(crate) const SHOT: &str = "rustyshot";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Installed {
@@ -24,10 +26,11 @@ pub struct Installed {
 }
 
 /// Applicazioni del sistema e loro icone.
-const ICONS: [(&str, &str); 3] = [
+const ICONS: [(&str, &str); 4] = [
     (SETTINGS, "settings"),
     ("rustyfiles", "files"),
     ("rustymonitor", "system-monitor"),
+    (SHOT, "photos"),
 ];
 
 /// Applicazioni con finestre, del sistema e installate, in ordine di nome. Quelle illeggibili si tralasciano: il

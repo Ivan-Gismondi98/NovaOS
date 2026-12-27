@@ -42,8 +42,10 @@ nova-renderer = { path = "../nova-renderer" }
 nova-system-sounds = { path = "../../audio/nova-system-sounds" }
 nova-theme = { path = "../nova-theme" }
 nova-window-manager = { path = "../nova-window-manager" }
+png = "=0.18.1"
 rusty-files = { path = "../rusty-files" }
 rusty-monitor = { path = "../rusty-monitor" }
+rusty-shot = { path = "../rusty-shot" }
 rusty-settings = { path = "../rusty-settings" }
 rusty-terminal = { path = "../rusty-terminal" }
 

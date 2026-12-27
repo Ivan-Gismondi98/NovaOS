@@ -736,6 +736,6 @@ fn ui_key(modifiers: Modifiers, key: Key, text: Option<char>) -> Option<UiKey> {
         Key::Right => UiKey::Right,
         Key::Space => UiKey::Character(' '),
         Key::Character(_) => UiKey::Character(text?),
-        Key::Function(_) => return None,
+        Key::Function(_) | Key::Print => return None,
     })
 }

@@ -143,10 +143,12 @@ pub enum Shortcut {
     Edit,
     /// Panoramica delle finestre.
     Overview,
+    /// Immagine dello schermo.
+    Screenshot,
 }
 
 impl Shortcut {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Bar,
         Self::Dock,
         Self::Launcher,
@@ -155,6 +157,7 @@ impl Shortcut {
         Self::Controls,
         Self::Edit,
         Self::Overview,
+        Self::Screenshot,
     ];
 }
 

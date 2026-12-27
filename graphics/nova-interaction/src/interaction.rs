@@ -34,6 +34,8 @@ pub enum Key {
     Space,
     Backspace,
     Delete,
+    /// Stamp.
+    Print,
     Up,
     Down,
     Left,
@@ -84,6 +86,7 @@ impl Key {
             Self::Tab => "Tab".into(),
             Self::Enter => "Invio".into(),
             Self::Escape => "Esc".into(),
+            Self::Print => "Stamp".into(),
             Self::Space => "Spazio".into(),
             Self::Backspace => "Backspace".into(),
             Self::Delete => "Canc".into(),
@@ -207,7 +210,7 @@ impl Interaction {
                     combined && character.is_alphanumeric() && !character.is_uppercase()
                 }
                 Key::Function(number) => (1..=24).contains(&number),
-                _ => modifiers != Modifiers::NONE || key == Key::Escape,
+                _ => modifiers != Modifiers::NONE || matches!(key, Key::Escape | Key::Print),
             },
         }
     }
@@ -236,13 +239,14 @@ const DIRECTIONS: [(&str, Direction); 4] = [
 
 const CLICKS: [(&str, u8); 3] = [("clic", 1), ("doppio-clic", 2), ("triplo-clic", 3)];
 
-const KEYS: [(&str, Key); 10] = [
+const KEYS: [(&str, Key); 11] = [
     ("tab", Key::Tab),
     ("invio", Key::Enter),
     ("esc", Key::Escape),
     ("spazio", Key::Space),
     ("backspace", Key::Backspace),
     ("canc", Key::Delete),
+    ("stamp", Key::Print),
     ("freccia-su", Key::Up),
     ("freccia-giù", Key::Down),
     ("freccia-sinistra", Key::Left),

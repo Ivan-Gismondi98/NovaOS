@@ -175,7 +175,7 @@ Peso 2, conclusa.
 - QEMU, `impostazioni-suoni`: pagina delle Impostazioni per scegliere e ascoltare i suoni di sistema
 - QEMU, `suoni-scrivania`: suoni di finestre, menu, volume, avvisi, copie, conferme e Cestino
 - QEMU, `accesso`: suoni richiesti quando lo schermo si blocca e si sblocca
-- da fare: suoni degli altri 11 eventi
+- da fare: suoni degli altri 10 eventi
 
 ## Fase 12: Schermo, finestre e input
 
@@ -227,6 +227,7 @@ Peso 8, in corso.
 - QEMU, `rustyfiles`: RustyFiles, miniature delle fotografie nell'elenco
 - QEMU, `terminale`: RustyTerminal, per le applicazioni per Linux da riga di comando
 - da fare: una shell di NOVA OS, da scegliere
+- QEMU, `schermata`: RustyShot, immagini dello schermo salvate in PNG
 - QEMU, `monitor`: RustyMonitor, con processore e memoria di ogni applicazione
 - da fare: RustySecurity
 - QEMU, `interazione`: riconoscimento dei gesti in un servizio separato, che può ripartire

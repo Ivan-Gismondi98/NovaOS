@@ -774,6 +774,8 @@ const DEEP_BLUE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%\n
 const SETTINGS: &str = include_str!("../../../graphics/rusty-settings/applicazione.txt");
 /// Manifesto di RustyFiles.
 const FILES: &str = include_str!("../../../graphics/rusty-files/applicazione.txt");
+/// Manifesto di RustyShot.
+const SHOT: &str = include_str!("../../../graphics/rusty-shot/applicazione.txt");
 /// Manifesto di RustyMonitor.
 const MONITOR: &str = include_str!("../../../graphics/rusty-monitor/applicazione.txt");
 /// Documenti di mario e di anna. Li conosce anche `graphics/nova-desktop-test`, `examples/scrivania/files.rs`.
@@ -853,6 +855,11 @@ pub(crate) fn create_desktop(
         Script::Monitor => {
             install_system(&content, programs, "rustymonitor", MONITOR)?;
             let favorites = "preferita = rustymonitor\npreferita = appunti\n";
+            (&[(1001, DEEP_BLUE)][..], favorites)
+        }
+        Script::Shot => {
+            install_system(&content, programs, "rustyshot", SHOT)?;
+            let favorites = "preferita = rustyshot\npreferita = appunti\n";
             (&[(1001, DEEP_BLUE)][..], favorites)
         }
         Script::Terminal => {
@@ -989,6 +996,7 @@ fn prepare_real<'a>(
         ("impostazioni", SETTINGS),
         ("rustyfiles", FILES),
         ("rustymonitor", MONITOR),
+        ("rustyshot", SHOT),
     ];
     for (name, manifest) in applications {
         install_system(&content, programs, name, manifest)?;
@@ -1105,6 +1113,20 @@ pub(crate) fn check_layout(directory: &Path) -> Result<(), Error> {
         {
             return Err(format!("preferite dell'utente {user} inattese:\n{applications}").into());
         }
+    }
+    Ok(())
+}
+
+/// Ogni utente trova nei propri documenti le immagini che ha salvato, e solo quelle.
+pub(crate) fn check_shots(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    for (user, shown) in [(1000, "mario-menu"), (1001, "anna-scartata")] {
+        let folder = format!("/utenti/{user}/documenti/Immagini");
+        let saved = read_file(&volume, &format!("{folder}/Schermo 1.png"))?;
+        let path = directory.join("schermata.png");
+        fs::write(&path, saved)?;
+        crate::desktop::compare_shot(directory, &path, shown)?;
+        expect_file(&volume, &format!("{folder}/Schermo 2.png"), b"")?;
     }
     Ok(())
 }

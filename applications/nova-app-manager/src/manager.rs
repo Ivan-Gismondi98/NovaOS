@@ -41,6 +41,8 @@ const SETTINGS: &str = "impostazioni";
 const FILES: &str = "rustyfiles";
 /// Il programma che mostra le risorse in uso.
 const MONITOR: &str = "rustymonitor";
+/// Il programma con cui l'utente conserva un'immagine dello schermo.
+const SHOT: &str = "rustyshot";
 /// Servizi della sessione che ricevono, oltre a quelli di ogni applicazione: preferenze e, per la password di chi le
 /// usa, identità.
 const SETTINGS_SERVICES: [&str; 2] = [nova_preferences_client::SERVICE, "identita"];
@@ -476,6 +478,7 @@ impl Manager {
         let is_settings = application.is_system && name == SETTINGS;
         let is_files = application.is_system && name == FILES;
         let is_monitor = application.is_system && name == MONITOR;
+        let is_shot = application.is_system && name == SHOT;
         // Una sola alla volta: due mostrerebbero le stesse scelte, o modificherebbero insieme gli stessi file.
         let is_single = is_settings || is_files || is_monitor;
         let same = |running: &&Running| is_single && running.is_single && running.name == name;
@@ -506,10 +509,12 @@ impl Manager {
         let access = nova_launcher::audio_access(allowed);
         let audio = audio.as_ref().and_then(|audio| audio.share(access).ok());
         let id = self.last_id + 1;
-        let program = Program {
+        let mut program = Program {
             number: id,
             ..nova_launcher::display_access(&application, allowed)
         };
+        // È l'utente ad aprirla per questo: solo la scrivania può avviare un'applicazione.
+        program.rights.can_capture |= is_shot;
         let (display, channel) = open_entrance(self.display.as_ref(), program);
         let command = nova_launcher::command(
             &application,
@@ -533,6 +538,11 @@ impl Manager {
                 }
             } else if is_files {
                 self.give_files(&mut command, id)?;
+            } else if is_shot {
+                // Degli altri documenti non ha bisogno.
+                let pictures = Path::new(HOME).join("documenti/Immagini");
+                fs::create_dir_all(&pictures)?;
+                command.folder("/immagini", pictures, true);
             }
             Ok(command)
         });

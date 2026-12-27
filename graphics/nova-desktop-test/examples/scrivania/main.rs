@@ -8,6 +8,7 @@ mod login;
 mod monitor;
 mod services;
 mod session;
+mod shot;
 mod terminal;
 
 use std::fs;
@@ -20,7 +21,7 @@ use nova_display_protocol::Shortcut;
 use nova_preferences::Applications;
 use nova_ui::core::Role;
 use nova_window_manager::Fill;
-use session::{APPLICATIONS, FILES, GUEST, MONITOR, Session, TOOLS};
+use session::{APPLICATIONS, FILES, GUEST, MONITOR, SHOT, Session, TOOLS};
 
 const TAB: (u16, &str) = (0x2b, "tab");
 const ENTER: (u16, &str) = (0x28, "ret");
@@ -358,6 +359,42 @@ fn anna_monitor(session: &mut Session) -> Outcome {
     session.touch_in(Role::ListItem, "Scrivania")?;
     session.look("scrivania")?;
     session.close_window()?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// L'immagine comprende il menu aperto, e non la finestra di RustyShot.
+fn mario_shot(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("appunti")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("menu")?;
+    session.print()?;
+    session.look("immagine")?;
+    session.click_in(Role::Button, "Salva")?;
+    session.look("salvata")?;
+    session.click_in(Role::Button, "Chiudi")?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Con il tocco e la tastiera. Un'immagine scartata non lascia nulla.
+fn anna_shot(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.print()?;
+    session.look("immagine")?;
+    session.touch_in(Role::Button, "Scarta")?;
+    session.look("scartata")?;
+    session.touch(Part::Dock, "RustyShot")?;
+    session.look("immagine-dal-dock")?;
+    session.key(ENTER)?;
+    session.look("salvata")?;
+    session.key(ENTER)?;
     session.look("chiusa")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
@@ -1227,6 +1264,11 @@ const MEASURES: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_monitor, End::ShutDown),
 ];
 
+const SHOTS: [Turn; 2] = [
+    ("mario", "", mario_shot, End::LogOut),
+    ("anna", DEEP_BLUE, anna_shot, End::ShutDown),
+];
+
 const TERMINALS: [Turn; 2] = [
     ("mario", "", mario_terminal, End::LogOut),
     ("anna", DEEP_BLUE, anna_terminal, End::ShutDown),
@@ -1584,6 +1626,12 @@ fn main() -> Outcome {
         Some("fuso-orario") => (ZONES.to_vec(), &[]),
         Some("primo-avvio") => (PERMISSIONS.to_vec(), &[APPLICATIONS[1]]),
         Some("monitor") => (MEASURES.to_vec(), &[MONITOR, APPLICATIONS[0]]),
+        Some("schermata") => (SHOTS.to_vec(), &[SHOT, APPLICATIONS[0]]),
+        // Dopo la prova: l'immagine salvata, e lo schermo che doveva mostrare.
+        Some("confronta") => {
+            let [saved, name] = [arguments.next(), arguments.next()].map(Option::unwrap_or_default);
+            return shot::check(Path::new(&saved), &output.join(format!("{name}.bgrx")));
+        }
         Some("terminale") => (TERMINALS.to_vec(), &[TOOLS]),
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),
         Some("desktop") => (VIRTUAL_DESKTOPS.to_vec(), &APPLICATIONS),

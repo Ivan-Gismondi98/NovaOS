@@ -42,6 +42,8 @@ pub enum Operation {
     Settings,
     Notifications,
     QuickControls,
+    /// Immagine di ciò che mostra lo schermo.
+    Screenshot,
     MinimizeWindow,
     MaximizeWindow,
     /// Metà sinistra dello schermo.
@@ -61,7 +63,7 @@ pub enum Operation {
     DeletePermanently,
 }
 
-const NAMES: [(&str, Operation); 38] = [
+const NAMES: [(&str, Operation); 39] = [
     ("nessuna", Operation::Nothing),
     ("seleziona", Operation::Select),
     ("apri", Operation::Open),
@@ -86,6 +88,7 @@ const NAMES: [(&str, Operation); 38] = [
     ("impostazioni", Operation::Settings),
     ("notifiche", Operation::Notifications),
     ("controlli-rapidi", Operation::QuickControls),
+    ("immagine-dello-schermo", Operation::Screenshot),
     ("riduci-finestra", Operation::MinimizeWindow),
     ("ingrandisci-finestra", Operation::MaximizeWindow),
     ("affianca-a-sinistra", Operation::TileLeft),
@@ -139,6 +142,7 @@ impl Operation {
             Self::Settings => "Impostazioni",
             Self::Notifications => "Notifiche",
             Self::QuickControls => "Controlli rapidi",
+            Self::Screenshot => "Immagine dello schermo",
             Self::MinimizeWindow => "Riduci a icona",
             Self::MaximizeWindow => "Ingrandisci la finestra",
             Self::TileLeft => "Affianca la finestra a sinistra",
