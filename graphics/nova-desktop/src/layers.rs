@@ -1,6 +1,7 @@
 //! Aspetto e posto delle parti della scrivania.
 
 use nova_display_protocol::{Desktops, Margins, Panel, Place, Size};
+use nova_interaction::Operation;
 use nova_ui::View;
 use nova_ui::core::{
     Align, ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId,
@@ -414,8 +415,12 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
             }
             items.extend(desktops(state));
             if !state.windows.is_empty() {
-                let shortcut = Some("Sistema+Tab");
-                items.push(Node::menu_item(OPEN_OVERVIEW, "Panoramica", shortcut));
+                let shortcut = state.shortcut(Operation::WindowOverview);
+                items.push(Node::menu_item(
+                    OPEN_OVERVIEW,
+                    "Panoramica",
+                    shortcut.as_deref(),
+                ));
             }
             ("Finestre", items)
         }
@@ -425,12 +430,22 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
                 state.user
             ))];
             if state.has_settings() {
-                let shortcut = Some("Sistema+I");
-                items.push(Node::menu_item(SETTINGS_ITEM, "Impostazioni", shortcut));
+                let shortcut = state.shortcut(Operation::Settings);
+                items.push(Node::menu_item(
+                    SETTINGS_ITEM,
+                    "Impostazioni",
+                    shortcut.as_deref(),
+                ));
             }
-            items.push(Node::menu_item(EDIT, "Modifica il dock", Some("Sistema+E")));
+            let shortcut = state.shortcut(Operation::EditMode);
+            items.push(Node::menu_item(
+                EDIT,
+                "Modifica il dock",
+                shortcut.as_deref(),
+            ));
             if state.can_lock {
-                items.push(Node::menu_item(LOCK, "Blocca", Some("Sistema+L")));
+                let shortcut = state.shortcut(Operation::LockScreen);
+                items.push(Node::menu_item(LOCK, "Blocca", shortcut.as_deref()));
             }
             items.extend([
                 Node::menu_item(LOG_OUT, "Esci", None),

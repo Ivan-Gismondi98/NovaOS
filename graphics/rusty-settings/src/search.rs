@@ -5,7 +5,7 @@ use nova_ui::fold;
 use crate::Page;
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
-const SETTINGS: [(&str, &str, Page); 26] = [
+const SETTINGS: [(&str, &str, Page); 27] = [
     (
         "Modalità chiara o scura",
         "aspetto notte giorno automatica",
@@ -51,6 +51,11 @@ const SETTINGS: [(&str, &str, Page); 26] = [
         "Scorrimento e doppio clic",
         "mouse rotellina naturale tempo",
         Page::Gestures,
+    ),
+    (
+        "Scorciatoie da tastiera",
+        "tasti combinazione sistema",
+        Page::Keyboard,
     ),
     (
         "Gesti sullo schermo tattile",

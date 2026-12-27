@@ -198,6 +198,10 @@ impl Desktop<'_> {
                     sounds.play(event);
                 }
             }
+            if self.state.needs_gestures() {
+                let gestures = self.gestures();
+                self.state.set_gestures(gestures);
+            }
             for command in self.state.take_commands() {
                 if let Command::End(end) = command {
                     return Ok(end);
@@ -446,6 +450,15 @@ impl Desktop<'_> {
         result.is_ok()
     }
 
+    /// Gesti e scorciatoie dell'utente. Senza preferenze valgono quelli iniziali.
+    fn gestures(&mut self) -> Gestures {
+        let Some(memory) = &mut self.memory else {
+            return Gestures::default();
+        };
+        let gestures = memory.perform(|settings| settings.read_gestures(TIMEOUT));
+        gestures.unwrap_or_default()
+    }
+
     fn ask(&mut self, request: &Question<'_>, asked: Asked) -> Result<(), Problem> {
         self.applications.send(request, TIMEOUT).map_err(manager)?;
         self.asked.push_back(asked);
@@ -497,12 +510,7 @@ impl Desktop<'_> {
             }
             Command::SaveDock(changes) => self.save_dock(&changes)?,
             Command::ReadHold => {
-                // Senza preferenze valgono i gesti iniziali.
-                let gestures = match &mut self.memory {
-                    Some(memory) => memory.perform(|settings| settings.read_gestures(TIMEOUT)),
-                    None => Ok(Gestures::default()),
-                };
-                let wait = gestures.unwrap_or_default().hold(Operation::EditMode);
+                let wait = self.gestures().hold(Operation::EditMode);
                 let wait = wait.map(|time| Duration::from_millis(time.into()));
                 self.state.hold_read(wait);
             }

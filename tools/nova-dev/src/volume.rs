@@ -846,7 +846,7 @@ pub(crate) fn create_desktop(
         ),
         Script::Launcher => (&[(1001, DEEP_BLUE)][..], ""),
         Script::Settings => (&[(1001, GLASS)][..], ""),
-        Script::Network => (&[(1001, DEEP_BLUE)][..], ""),
+        Script::Network | Script::Shortcuts => (&[(1001, DEEP_BLUE)][..], ""),
         Script::Files => {
             install_files(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustyfiles\n")
@@ -1054,6 +1054,29 @@ pub(crate) fn check_gestures(directory: &Path) -> Result<(), Error> {
              movimento = 100%\n\
              solo-gesti-semplici = spento\n\
              gesto = swipe:3:su {operation}\n"
+        );
+        let path = format!("/preferenze/{user}-gesti.txt");
+        expect_file(&volume, &path, expected.as_bytes())?;
+    }
+    Ok(())
+}
+
+/// Ogni utente conserva solo le scorciatoie che ha cambiato.
+pub(crate) fn check_shortcuts(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    for (user, shortcut) in [
+        (1000, "launcher ctrl+alt+tasto:b"),
+        (1001, "impostazioni nessuna"),
+    ] {
+        let expected = format!(
+            "versione = 1\n\
+             profilo = standard\n\
+             scorrimento-naturale = spento\n\
+             doppio-clic = 500\n\
+             durate = 100%\n\
+             movimento = 100%\n\
+             solo-gesti-semplici = spento\n\
+             tasti = {shortcut}\n"
         );
         let path = format!("/preferenze/{user}-gesti.txt");
         expect_file(&volume, &path, expected.as_bytes())?;

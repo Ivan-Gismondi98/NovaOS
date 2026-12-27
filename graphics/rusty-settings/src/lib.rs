@@ -11,6 +11,7 @@ mod network;
 mod pages;
 mod search;
 mod services;
+mod shortcuts;
 mod sounds;
 #[cfg(target_os = "nova")]
 mod system;
@@ -38,6 +39,8 @@ use pages::{
 };
 pub use pages::{Page, permission_id};
 pub use services::{Entry, Grant, Permission, Services, Sounds, facts, heard};
+use shortcuts::Choosing;
+pub use shortcuts::{KEY, shortcut_id};
 use sounds::VOLUME;
 pub use sounds::{EVENTS, Event, Group};
 #[cfg(target_os = "nova")]
@@ -64,6 +67,7 @@ pub struct Settings {
     gestures: Option<Gestures>,
     /// Gesto di cui si sceglie l'operazione.
     assigning: Option<Interaction>,
+    choosing: Option<Choosing>,
     applications: Vec<Entry>,
     facts: Vec<(String, String)>,
     /// Assente finché il servizio grafico non risponde.
@@ -91,6 +95,7 @@ impl Settings {
             preferences: None,
             gestures: None,
             assigning: None,
+            choosing: None,
             applications: Vec::new(),
             facts: Vec::new(),
             cost: None,
@@ -199,6 +204,7 @@ impl Settings {
         self.page = page;
         self.scroll = 0.0;
         self.assigning = None;
+        self.choosing = None;
         self.problem = None;
         self.search = TextEdit::default();
         self.is_resetting_sounds = false;
@@ -302,7 +308,8 @@ impl Application for Settings {
     }
 
     fn act(&mut self, action: Action) {
-        if self.act_on_gestures(&action)
+        if self.act_on_shortcuts(&action)
+            || self.act_on_gestures(&action)
             || self.act_on_network(&action)
             || self.act_on_account(&action)
         {

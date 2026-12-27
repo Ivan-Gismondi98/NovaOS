@@ -219,7 +219,8 @@ Peso 8, in corso.
 - QEMU, `gesti`: profili e gesti scelti da ogni utente nelle Impostazioni
 - QEMU, `lettore`: lettore dello schermo, che segue il componente in uso anche a schermo bloccato
 - da fare: voce italiana del lettore dello schermo
-- da fare: clic, pressioni e scorciatoie personalizzabili, esportazione dei profili
+- QEMU, `scorciatoie`: scorciatoie da tastiera scelte da ogni utente
+- da fare: clic e pressioni personalizzabili, esportazione dei profili
 - QEMU, `disposizione`: Edit Mode per posizione, dimensione e ordine del dock
 - da fare: Edit Mode, con trascinamento, barra, launcher e Controlli rapidi
 - da fare: verifica dell'accessibilità con chi usa davvero un lettore dello schermo

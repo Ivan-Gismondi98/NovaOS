@@ -399,6 +399,18 @@ fn unusable_gesture_choices_are_refused() {
             "gesto = swipe:3:su launcher\ngesto = swipe:3:su cerca",
             Error::Line,
         ),
+        // Le combinazioni delle applicazioni, quella riservata, e una già in uso.
+        ("tasti = launcher ctrl+tasto:c", Error::Value),
+        ("tasti = launcher tasto:f5", Error::Value),
+        ("tasti = launcher ctrl+alt+tasto:canc", Error::Value),
+        ("tasti = launcher sistema+tasto:b", Error::Value),
+        ("tasti = launcher clic:destro", Error::Value),
+        ("tasti = arresta sistema+tasto:k", Error::Value),
+        ("tasti = launcher", Error::Value),
+        (
+            "tasti = launcher nessuna\ntasti = launcher nessuna",
+            Error::Line,
+        ),
         ("domani = si", Error::Name),
     ] {
         assert_eq!(choices.changed(text), Err(error), "{text}");
@@ -412,4 +424,77 @@ fn unusable_gesture_choices_are_refused() {
     let gesture = Gestures::swipes().next().unwrap();
     let same = alloc::format!("gesto = {gesture} {}", choices.operation(gesture).name());
     assert_eq!(choices.changed(&same), Ok(choices));
+}
+
+#[test]
+fn shortcuts_can_be_changed_swapped_and_removed() {
+    use nova_interaction::{Interaction, Operation, Target};
+    let key = |text: &str| -> Interaction { text.parse().unwrap() };
+    let initial = Gestures::default();
+    let space = key("sistema+tasto:spazio");
+    assert_eq!(initial.shortcut(Operation::Launcher), Some(space));
+    assert_eq!(initial.user_of(space), Some(Operation::Launcher));
+    let resolve = |gestures: &Gestures, shortcut| {
+        let engine = gestures.engine().unwrap();
+        let found = engine.resolve(Target::default(), shortcut);
+        found.map(|found| found.operation)
+    };
+
+    let moved = initial
+        .changed("tasti = launcher ctrl+alt+tasto:k")
+        .unwrap();
+    assert!(moved.is_customized());
+    // La precedente torna libera.
+    assert_eq!(resolve(&moved, space), None);
+    assert_eq!(
+        resolve(&moved, key("ctrl+alt+tasto:k")),
+        Some(Operation::Launcher)
+    );
+    assert_eq!(Gestures::parse(&moved.to_string()), Ok(moved.clone()));
+
+    // Due operazioni si scambiano in una sola modifica.
+    let swapped = initial
+        .changed("tasti = barra sistema+tasto:t\ntasti = dock sistema+tasto:b")
+        .unwrap();
+    let top = key("sistema+tasto:b");
+    assert_eq!(resolve(&swapped, top), Some(Operation::Dock));
+
+    let removed = initial.changed("tasti = chiudi-finestra nessuna");
+    let removed = removed.unwrap();
+    assert_eq!(removed.shortcut(Operation::CloseWindow), None);
+    assert_eq!(resolve(&removed, key("alt+tasto:f4")), None);
+
+    // Quella iniziale si può sempre riprendere, anche se non sarebbe ammessa per un'altra operazione.
+    let back = removed.changed("tasti = chiudi-finestra alt+tasto:f4");
+    assert_eq!(back, Ok(initial.clone()));
+    // Un altro profilo toglie anche queste.
+    assert_eq!(moved.changed("profilo = standard"), Ok(initial));
+}
+
+#[test]
+fn too_many_choices_are_refused_whole() {
+    let keys = |operations: &mut dyn Iterator<Item = _>| -> String {
+        ('a'..)
+            .zip(operations)
+            .map(|(key, operation): (_, nova_interaction::Operation)| {
+                alloc::format!("tasti = {} ctrl+alt+tasto:{key}\n", operation.name())
+            })
+            .collect()
+    };
+    // Tutte le scorciatoie, una riga per volta come fa la pagina delle Impostazioni.
+    let mut gestures = Gestures::default();
+    for line in keys(&mut Gestures::shortcuts()).lines() {
+        gestures = gestures.changed(line).unwrap();
+    }
+    let text = gestures.to_string();
+    assert!(text.len() <= MAX_TEXT, "{}", text.len());
+    assert_eq!(Gestures::parse(&text), Ok(gestures.clone()));
+
+    let mut result = Ok(gestures);
+    for gesture in Gestures::swipes() {
+        result = result.and_then(|gestures| {
+            gestures.changed(&alloc::format!("gesto = {gesture} finestre-applicazione"))
+        });
+    }
+    assert_eq!(result, Err(Error::Length));
 }

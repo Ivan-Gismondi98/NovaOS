@@ -4,12 +4,13 @@
 //! mouse e gesti non si possono più usare.
 
 use nova_interaction::{Interaction, Operation, Preset, Warning};
-use nova_preferences::Gestures;
+use nova_preferences::{Error, Gestures};
 use nova_ui::core::{Action, ButtonStyle, Length, Node, WidgetId};
 use nova_ui::theme::ResolvedTheme;
 
 use crate::Settings;
 use crate::pages::{RESET, adjust, arrange, caption, group, heading, reset, unavailable};
+use crate::shortcuts;
 
 const PROFILE: WidgetId = WidgetId::new("profilo");
 const NATURAL_SCROLL: WidgetId = WidgetId::new("scorrimento-naturale");
@@ -161,25 +162,37 @@ impl Settings {
         nodes
     }
 
-    /// Chiede una modifica e, se riesce, la mostra.
-    fn change_gestures(&mut self, text: &str) {
+    /// Chiede una modifica e, se riesce, la mostra. Falso se non è riuscita.
+    pub(crate) fn change_gestures(&mut self, text: &str) -> bool {
         let Some(changed) = self.gestures.as_ref().map(|current| current.changed(text)) else {
             self.read_gestures();
-            return;
+            return false;
         };
-        let Ok(changed) = changed else {
-            return;
+        let changed = match changed {
+            Ok(changed) => changed,
+            Err(Error::Length) => {
+                self.problem = Some(
+                    "Hai cambiato troppi gesti e scorciatoie: riportane qualcuno a quello iniziale."
+                        .into(),
+                );
+                return false;
+            }
+            Err(_) => return false,
         };
         // Trascinare un cursore produce molti valori uguali.
         if self.gestures.as_ref() == Some(&changed) {
-            return;
+            return true;
         }
         match self.services.change_gestures(text) {
             Ok(()) => {
                 self.problem = None;
                 self.gestures = Some(changed);
+                true
             }
-            Err(problem) => self.problem = Some(problem),
+            Err(problem) => {
+                self.problem = Some(problem);
+                false
+            }
         }
     }
 
@@ -205,8 +218,12 @@ impl Settings {
         };
         let switch = |is_on: bool| if is_on { "spento" } else { "attivo" };
         if id == RESET {
-            // Anche le scelte di accessibilità di questa pagina.
-            self.change_gestures("profilo = standard\nsolo-gesti-semplici = spento");
+            // Anche le scelte di accessibilità di questa pagina. Le scorciatoie sono di un'altra.
+            let own = self.gestures.as_ref().map(shortcuts::changed);
+            self.change_gestures(&format!(
+                "profilo = standard\nsolo-gesti-semplici = spento\n{}",
+                own.unwrap_or_default()
+            ));
         } else if id == BACK {
             self.assigning = None;
         } else if id == NATURAL_SCROLL || id == SIMPLE {

@@ -1,10 +1,11 @@
 //! Come un utente vuole usare mouse, tasti e gesti.
 
+use alloc::string::ToString as _;
 use alloc::vec::Vec;
 use core::fmt;
 
 use nova_interaction::{
-    Assistance, Context, Direction, Engine, Interaction, Operation, Preset, Scope,
+    Assistance, Binding, Context, Direction, Engine, Interaction, Operation, Preset, Profile, Scope,
 };
 
 use crate::text::{VERSION, lines, number};
@@ -17,6 +18,9 @@ const TIME: &str = "durate";
 const MOVEMENT: &str = "movimento";
 const SIMPLE: &str = "solo-gesti-semplici";
 const GESTURE: &str = "gesto";
+const SHORTCUT: &str = "tasti";
+/// Al posto della combinazione, per un'operazione senza scorciatoia.
+const NO_SHORTCUT: &str = "nessuna";
 
 const PRESETS: [(&str, Preset); 4] = [
     ("standard", Preset::Standard),
@@ -37,6 +41,28 @@ const SWIPES: [(u8, Direction); 8] = [
     (4, Direction::Right),
 ];
 
+/// Operazioni di cui l'utente può scegliere la scorciatoia: quelle che il servizio grafico e la scrivania eseguono.
+const SHORTCUTS: [Operation; 18] = [
+    Operation::Launcher,
+    Operation::TopBar,
+    Operation::Dock,
+    Operation::Settings,
+    Operation::Notifications,
+    Operation::QuickControls,
+    Operation::EditMode,
+    Operation::LockScreen,
+    Operation::WindowOverview,
+    Operation::NextWindow,
+    Operation::PreviousDesktop,
+    Operation::NextDesktop,
+    Operation::MaximizeWindow,
+    Operation::TileLeft,
+    Operation::TileRight,
+    Operation::MoveWindow,
+    Operation::ResizeWindow,
+    Operation::CloseWindow,
+];
+
 /// Un profilo del sistema, con ciò che l'utente ha cambiato. È sempre utilizzabile: chi lo modifica passa da
 /// [`Self::changed`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +74,8 @@ pub struct Gestures {
     assistance: Assistance,
     /// Solo quelli diversi dal profilo.
     swipes: Vec<(Interaction, Operation)>,
+    /// Solo quelle diverse dal profilo. `None` se l'utente l'ha tolta.
+    shortcuts: Vec<(Operation, Option<Interaction>)>,
 }
 
 impl Default for Gestures {
@@ -67,6 +95,7 @@ impl Gestures {
             double_click: profile.thresholds.double_click,
             assistance: Assistance::default(),
             swipes: Vec::new(),
+            shortcuts: Vec::new(),
         }
     }
 
@@ -106,6 +135,37 @@ impl Gestures {
             .unwrap_or(Operation::Nothing)
     }
 
+    /// Operazioni di cui si può scegliere la scorciatoia.
+    pub fn shortcuts() -> impl Iterator<Item = Operation> {
+        SHORTCUTS.into_iter()
+    }
+
+    /// Scorciatoia con cui si raggiunge un'operazione.
+    #[must_use]
+    pub fn shortcut(&self, operation: Operation) -> Option<Interaction> {
+        let own = self.shortcuts.iter().find(|(own, _)| *own == operation);
+        own.map_or_else(
+            || initial_shortcut(self.preset, operation),
+            |(_, shortcut)| *shortcut,
+        )
+    }
+
+    /// Operazione che usa già una scorciatoia, anche se non è tra quelle che si possono cambiare.
+    #[must_use]
+    pub fn user_of(&self, shortcut: Interaction) -> Option<Operation> {
+        self.profile().find(&Scope::EVERYWHERE, shortcut)
+    }
+
+    /// Vero se una combinazione si può assegnare: con altre un'applicazione perderebbe le proprie, come Ctrl+C.
+    #[must_use]
+    pub fn is_assignable(shortcut: Interaction) -> bool {
+        let Interaction::Shortcut { modifiers, .. } = shortcut else {
+            return false;
+        };
+        (modifiers.system || modifiers.control && modifiers.alt)
+            && !Interaction::RESERVED.contains(&shortcut)
+    }
+
     /// Millisecondi di pressione dopo i quali un componente della scrivania esegue questa operazione. `None` se il
     /// profilo non lo prevede.
     #[must_use]
@@ -127,15 +187,33 @@ impl Gestures {
         *self != Self::new(self.preset)
     }
 
-    /// Le regole da applicare.
-    pub fn engine(&self) -> Result<Engine, Error> {
+    fn profile(&self) -> Profile {
         let mut profile = self.preset.profile();
         profile.natural_scroll = self.natural_scroll;
         profile.thresholds.double_click = self.double_click;
         for (gesture, operation) in &self.swipes {
             profile.assign(Scope::EVERYWHERE, *gesture, Some(*operation));
         }
-        Engine::new(profile, self.assistance).map_err(|_| Error::Value)
+        for (operation, _) in &self.shortcuts {
+            profile.bindings.retain(|binding| {
+                binding.operation != *operation
+                    || !matches!(binding.interaction, Interaction::Shortcut { .. })
+            });
+        }
+        // Dopo averle tolte tutte, così due operazioni si possono scambiare.
+        for (operation, shortcut) in &self.shortcuts {
+            profile.bindings.extend(shortcut.map(|interaction| Binding {
+                scope: Scope::EVERYWHERE,
+                interaction,
+                operation: *operation,
+            }));
+        }
+        profile
+    }
+
+    /// Le regole da applicare.
+    pub fn engine(&self) -> Result<Engine, Error> {
+        Engine::new(self.profile(), self.assistance).map_err(|_| Error::Value)
     }
 
     /// Legge un file. Una riga sconosciuta si tralascia: può venire da una versione più recente.
@@ -167,8 +245,8 @@ impl Gestures {
         let mut seen = Vec::new();
         for line in lines {
             let (name, value) = line?;
-            // Un gesto può comparire più volte, con operazioni di gesti diversi.
-            let key = if name == GESTURE {
+            // Un gesto o una scorciatoia possono comparire più volte, ma per gesti o operazioni diverse.
+            let key = if name == GESTURE || name == SHORTCUT {
                 value.split_once(' ').map_or(value, |(gesture, _)| gesture)
             } else {
                 name
@@ -197,11 +275,24 @@ impl Gestures {
                     let operation = Operation::from_name(operation).ok_or(Error::Value)?;
                     self.assign(gesture, operation)?;
                 }
+                SHORTCUT => {
+                    let (operation, shortcut) = value.split_once(' ').ok_or(Error::Value)?;
+                    let operation = Operation::from_name(operation).ok_or(Error::Value)?;
+                    let shortcut = match shortcut {
+                        NO_SHORTCUT => None,
+                        shortcut => Some(shortcut.parse().map_err(|_| Error::Value)?),
+                    };
+                    self.assign_shortcut(operation, shortcut)?;
+                }
                 _ if skips_unknown => {}
                 _ => return Err(Error::Name),
             }
         }
         self.engine()?;
+        // Deve restare leggibile: file e messaggi hanno la stessa lunghezza massima.
+        if self.to_string().len() > MAX_TEXT {
+            return Err(Error::Length);
+        }
         Ok(self)
     }
 
@@ -215,6 +306,34 @@ impl Gestures {
         }
         Ok(())
     }
+
+    fn assign_shortcut(
+        &mut self,
+        operation: Operation,
+        shortcut: Option<Interaction>,
+    ) -> Result<(), Error> {
+        let is_initial = initial_shortcut(self.preset, operation) == shortcut;
+        if !SHORTCUTS.contains(&operation)
+            || !(is_initial || shortcut.is_none_or(Self::is_assignable))
+        {
+            return Err(Error::Value);
+        }
+        self.shortcuts.retain(|(own, _)| *own != operation);
+        if !is_initial {
+            self.shortcuts.push((operation, shortcut));
+        }
+        Ok(())
+    }
+}
+
+/// Scorciatoia che un'operazione ha in un profilo.
+fn initial_shortcut(preset: Preset, operation: Operation) -> Option<Interaction> {
+    let bindings = preset.profile().bindings.into_iter();
+    let mut shortcuts = bindings
+        .filter(|binding| binding.operation == operation)
+        .map(|binding| binding.interaction)
+        .filter(|interaction| matches!(interaction, Interaction::Shortcut { .. }));
+    shortcuts.next()
 }
 
 fn switch(value: &str) -> Result<bool, Error> {
@@ -249,6 +368,13 @@ impl fmt::Display for Gestures {
         writeln!(formatter, "{SIMPLE} = {simple}")?;
         for (gesture, operation) in &self.swipes {
             writeln!(formatter, "{GESTURE} = {gesture} {}", operation.name())?;
+        }
+        for (operation, shortcut) in &self.shortcuts {
+            write!(formatter, "{SHORTCUT} = {} ", operation.name())?;
+            match shortcut {
+                Some(shortcut) => writeln!(formatter, "{shortcut}")?,
+                None => writeln!(formatter, "{NO_SHORTCUT}")?,
+            }
         }
         Ok(())
     }

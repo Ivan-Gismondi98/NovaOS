@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use nova_interaction::Operation;
 use nova_permissions::Resource;
 use nova_preferences::{Appearance, Preferences, Transparency};
 use nova_ui::TransparencyCost;
@@ -35,6 +36,7 @@ pub enum Page {
     Look,
     Desktop,
     Gestures,
+    Keyboard,
     Sounds,
     Applications,
     Network,
@@ -43,10 +45,11 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Look,
         Self::Desktop,
         Self::Gestures,
+        Self::Keyboard,
         Self::Sounds,
         Self::Applications,
         Self::Network,
@@ -60,6 +63,7 @@ impl Page {
             Self::Look => "Aspetto",
             Self::Desktop => "Scrivania",
             Self::Gestures => "Interazione e gesti",
+            Self::Keyboard => "Tastiera",
             Self::Sounds => "Suoni",
             Self::Applications => "Applicazioni e permessi",
             Self::Network => "Rete",
@@ -73,6 +77,7 @@ impl Page {
             Self::Look => "palette",
             Self::Desktop => "display",
             Self::Gestures => "pointer",
+            Self::Keyboard => "keyboard",
             Self::Sounds => "volume",
             Self::Applications => "shield",
             Self::Network => "network",
@@ -91,6 +96,7 @@ impl Page {
             }
             Self::Desktop => "dock = tema\ndimensione-dock = 100%\nblocco-automatico = 10\n",
             Self::Gestures
+            | Self::Keyboard
             | Self::Sounds
             | Self::Applications
             | Self::Network
@@ -379,6 +385,18 @@ fn dock_size(size: DockSize) -> Node {
 }
 
 impl Settings {
+    /// Un suggerimento con la scorciatoia che l'utente ha scelto. Senza scorciatoia resta solo `after`.
+    fn hint(&self, before: &str, operation: Operation, after: &str) -> Node {
+        let gestures = self.gestures.as_ref();
+        let shortcut = gestures.and_then(|gestures| gestures.shortcut(operation));
+        let start = shortcut.map(|shortcut| format!("{before}: {}.", shortcut.label()));
+        caption(
+            format!("{}{after}", start.unwrap_or_default())
+                .trim()
+                .to_owned(),
+        )
+    }
+
     pub(crate) fn show_page(&self, theme: &ResolvedTheme, width: f32) -> Vec<Node> {
         match (self.page, &self.preferences) {
             (Page::Look | Page::Desktop, None) => unavailable(),
@@ -392,16 +410,21 @@ impl Settings {
                     theme,
                     width,
                 ),
-                caption(
-                    "Per vedere il dock mentre cambia, o riordinare le applicazioni: Sistema+E.",
+                self.hint(
+                    "Per vedere il dock mentre cambia, o riordinare le applicazioni",
+                    Operation::EditMode,
+                    "",
                 ),
                 choice(&LOCK, preferences, theme, width),
-                caption(
-                    "Per bloccarlo subito: Sistema+L. Un ospite non ha una password, quindi non può.",
+                self.hint(
+                    "Per bloccarlo subito",
+                    Operation::LockScreen,
+                    " Un ospite non ha una password, quindi non può.",
                 ),
                 reset(),
             ],
             (Page::Gestures, _) => self.show_gestures(theme, width),
+            (Page::Keyboard, _) => self.show_shortcuts(theme, width),
             (Page::Sounds, _) => self.show_sounds(theme, width),
             (Page::Applications, _) => {
                 let mut nodes = vec![caption(

@@ -20,7 +20,7 @@ I requisiti sono quelli della Fase 13 della specifica, del piano approvato il 26
 | Gestore dei file | Sì | Scenario `rustyfiles` |
 | Uso di processore e memoria | Raggiunto | Scenari `monitor` e `servizi` |
 | Lettore dello schermo | In parte: frasi complete, manca la voce | Scenario `lettore` |
-| Uso con la sola tastiera | Raggiunto | Parti degli scenari `scrivania`, `launcher`, `disposizione`, `gesti` e `accesso` |
+| Uso con la sola tastiera | Raggiunto | Parti degli scenari `scrivania`, `launcher`, `disposizione`, `gesti` e `accesso`; `scorciatoie` per cambiarle |
 | Contrasto e testo ingrandito | Raggiunto | Controllo automatico dei colori di ogni tema; testo al 200% su Linux in scrivania, Impostazioni e RustyFiles |
 | Animazioni, anche ridotte o spente | Raggiunto | Prove su Linux per i passaggi intermedi, scenari in QEMU per l'immagine finale; decisioni [0137](../decisions/0137-animazioni.md) e [0155](../decisions/0155-animazioni-di-chiusura.md) |
 
