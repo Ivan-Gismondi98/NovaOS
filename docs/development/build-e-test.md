@@ -205,6 +205,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `impostazioni` | [Impostazioni](../apps/impostazioni.md) con mouse e tastiera: le scelte valgono subito e restano sul disco |
 | `rustyfiles` | [RustyFiles](../apps/rustyfiles.md) con documenti veri e una chiavetta: schede, copia, ricerca, annullamento e Cestino |
 | `notifiche` | [Notifiche](../apps/scrivania.md#notifiche) con e senza permesso, avviso di un'interruzione, Non disturbare |
+| `controlli` | [Controlli rapidi](../apps/scrivania.md#controlli-rapidi) con una scheda di rete e una audio: cavo scollegato, volume, Non disturbare |
 | `interazione-usb` | Le stesse azioni con tastiera e mouse [USB](../drivers/usb.md), senza schermo tattile. La sessione legge anche una chiavetta |
 | `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati; poi le [copie di sicurezza](../storage/copie-di-sicurezza.md), riaperte anche su Linux |
 | `linux` | [Programmi per Linux](../compat/programmi-linux.md), con richieste errate e usi vietati |

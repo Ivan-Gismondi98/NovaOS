@@ -40,6 +40,8 @@ pub(crate) enum Script {
     Files,
     /// Notifiche di un'applicazione e del sistema, e le scelte dell'utente.
     Notifications,
+    /// Controlli rapidi, con una scheda di rete e una audio.
+    Controls,
 }
 
 impl Script {
@@ -50,6 +52,7 @@ impl Script {
             Self::Settings => "impostazioni",
             Self::Files => "rustyfiles",
             Self::Notifications => "notifiche",
+            Self::Controls => "controlli",
         }
     }
 }
@@ -83,6 +86,10 @@ pub(crate) fn check_files(directory: &Path, log: &Path, end: Instant) -> Result<
 
 pub(crate) fn check_notifications(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Notifications, directory, log, end)
+}
+
+pub(crate) fn check_controls(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Controls, directory, log, end)
 }
 
 fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
@@ -139,6 +146,7 @@ fn run(
         }
         // Mentre la scrivania non c'è manca anche la barra.
         ["guarda-senza-barra", name] => see(user, expected, name, None),
+        ["cavo", state] => user.set_cable(*state == "collegato"),
         ["puntatore-al-centro"] => {
             user.center_pointer();
             Ok(())

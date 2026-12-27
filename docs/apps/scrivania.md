@@ -1,6 +1,6 @@
 # Scrivania
 
-La barra superiore, il dock, il launcher e i menu. Le scelte e i motivi sono nelle decisioni [0102](../decisions/0102-barra-dock-e-ripartenza.md), [0103](../decisions/0103-launcher-e-uscita.md) e [0107](../decisions/0107-notifiche.md).
+La barra superiore, il dock, il launcher e i menu. Le scelte e i motivi sono nelle decisioni [0102](../decisions/0102-barra-dock-e-ripartenza.md), [0103](../decisions/0103-launcher-e-uscita.md), [0107](../decisions/0107-notifiche.md) e [0108](../decisions/0108-controlli-rapidi.md).
 
 ![Tre scrivanie: in NOVA Pure due finestre, barra in alto e dock in basso; in Cosmic il dock a sinistra; in Deep Blue il menu Finestre aperto, con il testo grande](../design/prototipo/nova-os-scrivania.jpg)
 
@@ -17,10 +17,11 @@ La barra superiore, il dock, il launcher e i menu. Le scelte e i motivi sono nel
 
 | Parte | Contenuto |
 |---|---|
-| Barra | Applicazioni, menu Finestre, ora, notifiche, menu dell'utente |
+| Barra | Applicazioni, menu Finestre, ora, Controlli rapidi, notifiche, menu dell'utente |
 | Dock | Launcher, applicazioni preferite e altre applicazioni aperte, con un segno sotto queste ultime e il nome quando si indicano. In basso o a sinistra, secondo le [preferenze](../services/preferenze.md) o il tema |
 | Launcher | Ricerca, applicazioni preferite, recenti e installate, uscita |
 | Menu Finestre | Finestre aperte, dall'ultima usata: sceglierne una la porta davanti |
+| [Controlli rapidi](#controlli-rapidi) | Rete, volume, Non disturbare, versione del sistema |
 | [Notifiche](#notifiche) | Avviso nell'angolo, elenco, Non disturbare |
 | Menu dell'utente | [Impostazioni](impostazioni.md), uscita, riavvio e spegnimento |
 
@@ -35,6 +36,21 @@ Un'applicazione già aperta torna davanti. Se è già in uso si passa alla sua f
 Si scrive subito: la ricerca guarda nome e descrizione, senza badare ad accenti e maiuscole, e Invio apre il primo risultato. Resta nel computer: non usa la rete.
 
 La puntina accanto a un'applicazione la aggiunge al dock o la toglie. Le preferite sono al massimo dodici, le recenti sei; «Cancella recenti» le dimentica. Ogni utente ritrova le proprie dopo il riavvio. Le conserva il [servizio delle preferenze](../services/preferenze.md#applicazioni-preferite-e-recenti), e le conosce solo la scrivania.
+
+## Controlli rapidi
+
+![Controlli rapidi di NOVA OS: volume in NOVA Pure con il cavo di rete scollegato, e audio silenzioso in NOVA Deep Blue](../design/prototipo/nova-os-controlli.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+| Voce | Che cosa mostra o cambia |
+|---|---|
+| Rete | Collegata, in attesa di un indirizzo, cavo scollegato |
+| Volume | Quello di tutto il computer, con Silenzioso |
+| Non disturbare | Come nell'elenco delle [notifiche](#notifiche) |
+| NOVA OS | Versione in uso, e quella pronta per il prossimo riavvio |
+
+I valori sono quelli letti dai servizi, di nuovo ogni due secondi finché il pannello è aperto. Se un cambio di volume non riesce, il cursore torna al valore vero e un avviso lo dice. Ciò che il computer non ha risulta «Non disponibile».
 
 ## Notifiche
 
@@ -66,6 +82,7 @@ Prima di uscire, riavviare o spegnere, la scrivania chiede a ogni finestra di ch
 | Sistema+T | Passa al dock |
 | Sistema+I | Apre le Impostazioni |
 | Sistema+N | Apre le notifiche |
+| Sistema+A | Apre i Controlli rapidi |
 | Tab, frecce | Cambia elemento |
 | Invio, Spazio | Usa l'elemento |
 | Esc | Chiude il menu, o torna alla finestra |
@@ -114,13 +131,20 @@ Lo scenario `notifiche`:
 - `anna`, NOVA Deep Blue: un'applicazione si interrompe, l'avviso lo segnala e la riapre. L'elenco si usa con la tastiera;
 - sul disco restano le scelte, non le notifiche.
 
+Lo scenario `controlli`, con una scheda di rete e una audio virtuali:
+
+- `mario`, NOVA Pure: mentre il pannello è aperto il cavo viene scollegato e ricollegato, e la voce cambia. Abbassa il volume, lo silenzia e accende Non disturbare;
+- `anna`, NOVA Deep Blue: con la sola tastiera ritrova quel volume e lo alza, poi riapre il pannello con il tocco e passa alle Impostazioni.
+
 Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da verificare comodità e precisione.
 
 ## Limiti attuali
 
 - Si avvia solo nelle prove: manca la schermata di accesso, prevista con la tappa 13.9.
 - Il launcher cerca solo applicazioni: le singole impostazioni si cercano nelle Impostazioni, i documenti arrivano con RustyFiles. Le applicazioni non hanno categorie, perché i pacchetti non le dichiarano.
-- Il Cestino si apre da [RustyFiles](rustyfiles.md), non dal dock. I Controlli rapidi arrivano con la seconda parte della tappa 13.7.
+- Il Cestino si apre da [RustyFiles](rustyfiles.md), non dal dock.
+- Dai Controlli rapidi la rete non si spegne, e il volume torna al massimo a ogni accensione. Luminosità, Bluetooth e batteria non sono ancora disponibili.
+- Una versione nuova pronta per il riavvio è provata solo su Linux.
 - Le notifiche non hanno pulsanti, immagini o suoni.
 - Le applicazioni installate hanno la stessa icona, con la prima lettera del nome. Solo quelle del sistema ne hanno una propria.
 - L'ordine delle preferite è quello di aggiunta.

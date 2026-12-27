@@ -25,6 +25,7 @@ nova-rt = { path = "../../userland/nova-rt" }
 nova-supervision = { path = "../../services/nova-supervision" }
 
 [dev-dependencies]
+nova-app-protocol = { path = "../../applications/nova-app-protocol" }
 nova-compositor = { path = "../nova-compositor", features = ["libm"] }
 nova-desktop = { path = "../nova-desktop" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }

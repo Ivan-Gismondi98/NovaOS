@@ -27,6 +27,7 @@ nova-preferences-client = { path = "../../services/nova-preferences-client" }
 nova-rt = { path = "../nova-rt" }
 nova-secrets-client = { path = "../../services/nova-secrets-client" }
 nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
+nova-update-client = { path = "../../services/nova-update-client" }
 
 [lints]
 workspace = true

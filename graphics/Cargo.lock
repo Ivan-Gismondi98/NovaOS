@@ -618,6 +618,7 @@ version = "0.0.0"
 dependencies = [
  "nova-app-client",
  "nova-app-manifest",
+ "nova-app-protocol",
  "nova-display-client",
  "nova-display-protocol",
  "nova-identity-client",
@@ -634,6 +635,7 @@ name = "nova-desktop-test"
 version = "0.0.0"
 dependencies = [
  "nova-app-client",
+ "nova-app-protocol",
  "nova-compositor",
  "nova-desktop",
  "nova-display-client",

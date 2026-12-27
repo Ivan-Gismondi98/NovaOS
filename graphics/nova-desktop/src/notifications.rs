@@ -186,6 +186,15 @@ impl State {
         self.received.banner.as_ref().map(|(entry, _)| entry)
     }
 
+    /// Quando l'avviso attuale scompare, o vanno riletti i controlli rapidi.
+    #[must_use]
+    pub fn next_change(&self) -> Option<Duration> {
+        self.banner_end()
+            .into_iter()
+            .chain(self.next_reading())
+            .min()
+    }
+
     /// Quando l'avviso attuale scompare.
     #[must_use]
     pub fn banner_end(&self) -> Option<Duration> {
@@ -202,6 +211,7 @@ impl State {
     pub fn set_now(&mut self, now: Duration) {
         self.now = now;
         self.received.banner.take_if(|(_, end)| *end <= now);
+        self.read_controls();
     }
 
     /// L'elenco si è aperto.
@@ -286,7 +296,7 @@ pub(crate) fn button(state: &State) -> Node {
     }
 }
 
-fn free_width(state: &State, theme: &ResolvedTheme, width: f32) -> f32 {
+pub(crate) fn free_width(state: &State, theme: &ResolvedTheme, width: f32) -> f32 {
     let free = (state.width - 2.0 * base::SPACE_4).max(1.0);
     (width * theme.text_scale.factor()).min(free)
 }

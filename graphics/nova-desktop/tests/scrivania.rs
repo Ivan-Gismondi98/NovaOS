@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use nova_app_protocol::{Controls, Network, System, Volume};
 use nova_desktop::{BAR, Command, DOCK, End, Installed, MENU, Menu, NOTE, Part, State};
 use nova_display_protocol::{
     Configuration, EventKind, Message, Modifiers, News, Notification, OpenWindow, Place, Point,
@@ -14,7 +15,7 @@ use nova_display_protocol::{
 };
 use nova_preferences::{Applications, Preferences};
 use nova_ui::View;
-use nova_ui::core::Role;
+use nova_ui::core::{Action, Role, WidgetId};
 use nova_ui::theme::MinuteOfDay;
 
 /// Barra di uno schermo largo 1280 punti, con il tema indicato.
@@ -283,7 +284,13 @@ fn a_screen_reader_finds_every_part() {
         (
             Part::Bar,
             BAR,
-            vec!["Applicazioni", "Finestre", "Notifiche", "mario"],
+            vec![
+                "Applicazioni",
+                "Finestre",
+                "Controlli rapidi",
+                "Notifiche",
+                "mario",
+            ],
         ),
         (Part::Dock, DOCK, vec!["Applicazioni", "Agenda"]),
         (Part::Menu, MENU, vec![]),
@@ -520,6 +527,97 @@ fn the_user_decides_which_notifications_appear() {
     let mut list = desk.view(Part::Menu);
     desk.click(Part::Menu, Some(&mut list), "Cancella tutte");
     assert!(desk.state.entries().is_empty());
+}
+
+fn texts(desk: &mut Desk, part: Part) -> Vec<String> {
+    let mut view = desk.view(part);
+    let nodes = view.semantics(&desk.state.face(part));
+    nodes.iter().map(|node| node.name.clone()).collect()
+}
+
+#[test]
+fn quick_controls_show_only_what_is_known() {
+    let mut desk = Desk::new("", &["Agenda"]);
+    desk.state.set_now(at(10));
+    let commands = desk.click(Part::Bar, None, "Controlli rapidi");
+    assert_eq!(commands, [Command::ReadControls]);
+    assert_eq!(desk.state.menu(), Some(&Menu::Controls));
+    let shown = texts(&mut desk, Part::Menu);
+    assert!(shown.iter().any(|text| text == "Un momento…"));
+
+    // Senza schede e senza servizi non si vede alcun comando finto.
+    desk.state.controls_read(None);
+    let shown = texts(&mut desk, Part::Menu);
+    let missing = shown.iter().filter(|text| *text == "Non disponibile");
+    assert_eq!(missing.count(), 2);
+    assert!(!shown.iter().any(|text| text == "Silenzioso"));
+
+    // Finché sono aperti lo stato si rilegge, una richiesta alla volta.
+    assert_eq!(desk.state.next_change(), Some(at(12)));
+    desk.state.set_now(at(11));
+    assert_eq!(desk.state.take_commands(), []);
+    desk.state.set_now(at(12));
+    desk.state.set_now(at(20));
+    assert_eq!(desk.state.take_commands(), [Command::ReadControls]);
+    desk.state.controls_read(Some(Controls {
+        network: Some(Network::Unplugged),
+        volume: Volume::new(40, false),
+        system: Some(System {
+            version: [0, 13, 0],
+            ready: Some([0, 14, 2]),
+        }),
+    }));
+    let shown = texts(&mut desk, Part::Menu);
+    for text in [
+        "Cavo scollegato",
+        "0.13.0",
+        "La versione 0.14.2 è pronta: si userà dal prossimo riavvio.",
+    ] {
+        assert!(shown.iter().any(|other| other == text), "{text}: {shown:?}");
+    }
+    desk.state.called(Shortcut::Controls);
+    assert_eq!(desk.state.menu(), None);
+    assert_eq!(desk.state.next_change(), None);
+}
+
+#[test]
+fn the_volume_follows_the_slider_and_the_service() {
+    let mut desk = Desk::new("", &["Agenda"]);
+    let state = |level, is_muted| {
+        Some(Controls {
+            volume: Volume::new(level, is_muted),
+            ..Controls::default()
+        })
+    };
+    desk.state.called(Shortcut::Controls);
+    desk.state.controls_read(state(40, true));
+    desk.state.take_commands();
+    let slide = |desk: &mut Desk, value| {
+        let id = WidgetId::new("volume");
+        let mut face = desk.state.face(Part::Menu);
+        nova_ui::Application::act(&mut face, Action::SetValue(id, value));
+        desk.state.take_commands()
+    };
+    let set = |level| vec![Command::SetVolume(Volume::new(level, false).unwrap())];
+    // Alzarlo toglie anche il silenzio. Mentre il servizio risponde conta solo l'ultimo valore.
+    assert_eq!(slide(&mut desk, 0.5), set(50));
+    assert_eq!(slide(&mut desk, 0.6), []);
+    assert_eq!(slide(&mut desk, 0.7), []);
+    desk.state.volume_set(state(50, false));
+    assert_eq!(desk.state.take_commands(), set(70));
+    desk.state.volume_set(state(70, false));
+    assert_eq!(desk.state.take_commands(), []);
+
+    // Se non riesce si torna a quello vero, e l'utente lo sa.
+    assert_eq!(slide(&mut desk, 1.0), set(100));
+    desk.state.volume_set(None);
+    let shown = texts(&mut desk, Part::Menu);
+    let failure = "Il volume non è cambiato: il servizio audio non risponde.";
+    assert!(shown.iter().any(|text| text == failure));
+    let mut menu = desk.view(Part::Menu);
+    let commands = desk.click(Part::Menu, Some(&mut menu), "Silenzioso");
+    let muted = Volume::new(70, true).unwrap();
+    assert_eq!(commands, [Command::SetVolume(muted)]);
 }
 
 #[test]

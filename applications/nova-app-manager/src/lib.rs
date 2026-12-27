@@ -7,6 +7,8 @@
 #![forbid(unsafe_code)]
 
 #[cfg(target_os = "nova")]
+mod controls;
+#[cfg(target_os = "nova")]
 mod display;
 #[cfg(target_os = "nova")]
 mod manager;

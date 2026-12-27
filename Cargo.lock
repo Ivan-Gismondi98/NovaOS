@@ -368,6 +368,7 @@ dependencies = [
  "nova-secrets-client",
  "nova-supervision",
  "nova-system-sounds-client",
+ "nova-update-client",
 ]
 
 [[package]]
@@ -1380,6 +1381,7 @@ dependencies = [
  "nova-rt",
  "nova-secrets-client",
  "nova-system-sounds-client",
+ "nova-update-client",
 ]
 
 [[package]]

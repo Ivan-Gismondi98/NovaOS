@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use nova_app_protocol::{Controls, Network, Volume};
 use nova_desktop::{Command, End, Installed, Part, State};
 use nova_desktop_test::{CRASH, Notes, SIZE};
 use nova_display_protocol::control::{Program, Rights};
@@ -127,6 +128,16 @@ struct Strip {
     pixels: Vec<u8>,
 }
 
+/// Il computer appena acceso, con le schede dello scenario `controlli`.
+pub(crate) fn computer() -> Controls {
+    Controls {
+        network: Some(Network::Connected),
+        volume: Volume::new(Volume::MAX, false),
+        // Il disco di prova non ha due versioni del sistema.
+        system: None,
+    }
+}
+
 /// Il computer di un utente.
 pub(crate) struct Session {
     desk: Desk,
@@ -139,6 +150,8 @@ pub(crate) struct Session {
     actions: String,
     pub(crate) name: &'static str,
     services: Services,
+    /// Rete, volume e versione, come li dicono i servizi.
+    computer: Controls,
     /// Volte in cui è stata disegnata la parte con l'orologio.
     clocks: u32,
     /// La parte con l'orologio, com'era l'ultima volta.
@@ -203,6 +216,7 @@ impl Session {
         name: &'static str,
         preferences: &str,
         applications: Applications,
+        computer: Controls,
         output: PathBuf,
     ) -> Outcome<Self> {
         let mut desk = Desk::new()?;
@@ -221,6 +235,7 @@ impl Session {
             actions: String::new(),
             name,
             services: Services::new(preferences),
+            computer,
             clocks: 0,
             clock: Strip::default(),
             end: None,
@@ -420,6 +435,11 @@ impl Session {
                     self.desk.request(client, &Request::AskToClose(number))?;
                 }
                 Command::SaveApplications | Command::SaveNotifications => {}
+                Command::ReadControls => self.state.controls_read(Some(self.computer)),
+                Command::SetVolume(volume) => {
+                    self.computer.volume = Some(volume);
+                    self.state.volume_set(Some(self.computer));
+                }
                 Command::End(end) => self.end = Some(end),
             }
         }
@@ -766,6 +786,24 @@ impl Session {
         self.settle()
     }
 
+    /// Qualcuno collega o scollega il cavo di rete, mentre i controlli rapidi sono aperti.
+    pub(crate) fn set_cable(&mut self, is_connected: bool) -> Outcome {
+        let state = if is_connected {
+            "collegato"
+        } else {
+            "scollegato"
+        };
+        self.line(&format!("cavo {state}"));
+        self.computer.network = Some(if is_connected {
+            Network::Connected
+        } else {
+            Network::Unplugged
+        });
+        let next = self.state.next_change().ok_or("controlli chiusi")?;
+        self.state.set_now(next);
+        self.settle()
+    }
+
     /// L'applicazione avviata per ultima si interrompe da sola, dopo aver scritto il testo che lo chiede.
     pub(crate) fn interrupt(&mut self) -> Outcome {
         self.write(CRASH)?;
@@ -800,10 +838,11 @@ impl Session {
     }
 
     /// Finisce con le azioni e con le applicazioni preferite e recenti, se l'utente è uscito così.
-    pub(crate) fn end(self, end: End) -> Outcome<(String, Applications)> {
+    pub(crate) fn end(self, end: End) -> Outcome<(String, Applications, Controls)> {
         if self.end != Some(end) {
             return Err(format!("{}: uscita {:?}, attesa {end:?}", self.name, self.end).into());
         }
-        Ok((self.actions, self.state.applications().clone()))
+        let applications = self.state.applications().clone();
+        Ok((self.actions, applications, self.computer))
     }
 }

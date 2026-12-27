@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use nova_app_protocol::Volume;
 use nova_display_protocol::{Margins, News, OpenWindow, Shortcut as Call};
 use nova_preferences::{Applications, MAX_FAVORITES, Notifications};
 use nova_supervision::session::{LOG_OUT_CODE, RESTART_CODE, SHUT_DOWN_CODE};
@@ -9,6 +10,7 @@ use nova_ui::core::{Action, Layer, Rect, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
 use nova_ui::{Application, Shortcut, View};
 
+use crate::controls::{self, ALL_SETTINGS, CONTROLS, Quick, SILENCE, VOLUME};
 use crate::installed::SETTINGS;
 use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH};
 use crate::layers::{
@@ -31,6 +33,8 @@ pub enum Menu {
     Windows,
     /// Tutte le notifiche.
     Notifications,
+    /// Controlli rapidi.
+    Controls,
     User,
     /// L'utente vuole uscire, e alcune applicazioni sono ancora aperte.
     Leaving,
@@ -80,6 +84,10 @@ pub enum Command {
     SaveApplications,
     /// Conserva come l'utente vuole ricevere le notifiche.
     SaveNotifications,
+    /// Chiede lo stato del computer. Risponde [`State::controls_read`].
+    ReadControls,
+    /// Cambia il volume del computer. Risponde [`State::volume_set`].
+    SetVolume(Volume),
     End(End),
 }
 
@@ -91,6 +99,7 @@ pub struct State {
     pub(crate) applications: Applications,
     pub(crate) notifications: Notifications,
     pub(crate) received: Received,
+    pub(crate) quick: Quick,
     /// Tempo trascorso dall'avvio della scrivania.
     pub(crate) now: Duration,
     /// Applicazioni avviate: numero e nome, in ordine di avvio.
@@ -115,7 +124,7 @@ pub struct State {
     keyboard: Option<Part>,
     /// Larghezza dello schermo, in punti. Zero finché non si conosce.
     pub(crate) width: f32,
-    commands: Vec<Command>,
+    pub(crate) commands: Vec<Command>,
 }
 
 impl State {
@@ -341,6 +350,11 @@ impl State {
                 self.is_menu_called = true;
                 None
             }
+            Call::Controls => {
+                self.toggle(Menu::Controls);
+                self.is_menu_called = true;
+                None
+            }
         }
     }
 
@@ -371,6 +385,9 @@ impl State {
         }
         self.leaving = self.leaving.filter(|_| menu == Menu::Leaving);
         self.menu = Some(menu);
+        if self.menu == Some(Menu::Controls) {
+            self.show_controls();
+        }
     }
 
     fn is_menu_called(&self) -> bool {
@@ -446,6 +463,10 @@ impl State {
                 }
                 return;
             }
+            Action::SetValue(VOLUME, value) => {
+                self.slide_volume(value);
+                return;
+            }
             Action::Scroll(LIST | NOTIFICATION_LIST, offset) => {
                 self.scroll = offset;
                 return;
@@ -458,6 +479,10 @@ impl State {
             self.toggle(Menu::User);
         } else if id == NOTIFICATIONS {
             self.toggle(Menu::Notifications);
+        } else if id == CONTROLS {
+            self.toggle(Menu::Controls);
+        } else if id == SILENCE {
+            self.toggle_silence();
         } else if id == QUIET {
             self.notifications.is_quiet = !self.notifications.is_quiet;
             self.commands.push(Command::SaveNotifications);
@@ -473,7 +498,7 @@ impl State {
             self.toggle(Menu::Launcher);
         } else if id == CLOSE || id == CANCEL {
             self.close_menu();
-        } else if id == SETTINGS_ITEM {
+        } else if id == SETTINGS_ITEM || id == ALL_SETTINGS {
             self.close_menu();
             self.open_settings();
         } else if id == LOG_OUT {
@@ -588,6 +613,9 @@ impl Application for Face<'_> {
             }
             Part::Menu if self.state.menu == Some(Menu::Notifications) => {
                 Some(notifications::list(self.state, theme))
+            }
+            Part::Menu if self.state.menu == Some(Menu::Controls) => {
+                Some(controls::layer(self.state, theme))
             }
             Part::Menu => layers::menu(self.state, theme),
             Part::Note => layers::note(self.state, width),

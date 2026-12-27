@@ -11,6 +11,7 @@ use std::{fs, thread};
 
 use crate::check::{POLL_INTERVAL, wait_count, wait_for};
 use crate::input::{MAXIMUM, axis, button, key, send, send_to, touch};
+use crate::network;
 use crate::qmp::{self, Qmp};
 use crate::screen::{CARD, Screenshot, Size, Viewer, path, save, screenshot, trace};
 use crate::usb::unplug;
@@ -72,6 +73,11 @@ impl<'a> User<'a> {
             pointer: CENTER,
             pause: Duration::ZERO,
         })
+    }
+
+    /// Collega o scollega il cavo della scheda di rete.
+    pub(crate) fn set_cable(&mut self, is_connected: bool) -> Result<(), Error> {
+        Ok(network::set_cable(&mut self.qmp, is_connected)?)
     }
 
     /// File in cui conservare una schermata.

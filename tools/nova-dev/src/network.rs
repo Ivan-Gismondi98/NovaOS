@@ -86,12 +86,17 @@ fn run(mut stream: UnixStream, control: &Path) -> io::Result<()> {
 
 /// Scollega il cavo per poco e lo ricollega.
 fn unplug(control: &Path) -> io::Result<()> {
-    let mut qmp = Qmp::connect(control)?;
-    let set_link =
-        |up| format!(r#"{{"execute":"set_link","arguments":{{"name":"{CARD}","up":{up}}}}}"#);
-    qmp.ask(&set_link(false))?;
+    let mut control = Qmp::connect(control)?;
+    set_cable(&mut control, false)?;
     thread::sleep(Duration::from_millis(200));
-    qmp.ask(&set_link(true))
+    set_cable(&mut control, true)
+}
+
+/// Collega o scollega il cavo della scheda di rete.
+pub(crate) fn set_cable(control: &mut Qmp, is_connected: bool) -> io::Result<()> {
+    let arguments = format!(r#"{{"name":"{CARD}","up":{is_connected}}}"#);
+    let command = format!(r#"{{"execute":"set_link","arguments":{arguments}}}"#);
+    control.ask(&command)
 }
 
 /// QEMU è terminato.

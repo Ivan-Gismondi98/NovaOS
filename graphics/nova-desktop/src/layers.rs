@@ -7,6 +7,7 @@ use nova_ui::core::{
 };
 use nova_ui::theme::{DockPlacement, ResolvedTheme, base};
 
+use crate::controls::{self, CONTROLS};
 use crate::notifications::NOTIFICATIONS;
 use crate::{End, Installed, Menu, State, launcher, notifications};
 
@@ -92,6 +93,7 @@ impl State {
                 let layer = match self.menu()? {
                     Menu::Launcher => launcher::layer(self, &theme),
                     Menu::Notifications => notifications::list(self, &theme),
+                    Menu::Controls => controls::layer(self, &theme),
                     _ => menu(self, &theme)?,
                 };
                 let size = bar.measure(layer);
@@ -100,6 +102,7 @@ impl State {
                     Menu::Windows => Some(WINDOWS),
                     Menu::User => Some(USER),
                     Menu::Notifications => Some(NOTIFICATIONS),
+                    Menu::Controls => Some(CONTROLS),
                     Menu::Leaving | Menu::Notice(_) => None,
                 };
                 let bar_width = self.width;
@@ -189,6 +192,7 @@ pub(crate) fn bar(state: &State, theme: &ResolvedTheme, width: f32) -> Layer {
         Node::button(WINDOWS, "Finestre", ButtonStyle::Plain),
         Node::spacer(),
         Node::text(state.time.as_str(), TextRole::Label),
+        Node::icon_button(CONTROLS, "sliders", "Controlli rapidi"),
         notifications::button(state),
         Node::button(USER, state.user.as_str(), ButtonStyle::Plain).leading_icon("user"),
         Node::row([]).width(Length::Fixed(base::SPACE_1)),
@@ -277,7 +281,7 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
     };
     let (name, items) = match state.menu()? {
         // Hanno una forma propria.
-        Menu::Launcher | Menu::Notifications => return None,
+        Menu::Launcher | Menu::Notifications | Menu::Controls => return None,
         Menu::Windows => {
             let mut items: Vec<Node> = (0..)
                 .zip(state.windows.iter().take(MAX_WINDOWS))

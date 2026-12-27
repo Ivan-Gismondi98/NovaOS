@@ -1,5 +1,6 @@
 //! Collega la scrivania ai servizi della sessione.
 
+use std::collections::VecDeque;
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -69,10 +70,20 @@ impl Memory {
     }
 }
 
+/// Che cosa si è chiesto al gestore: le risposte arrivano nello stesso ordine.
+#[derive(Clone, Copy, Debug)]
+enum Asked {
+    Launch,
+    Controls,
+    Volume,
+}
+
 struct Desktop<'a> {
     door: Door,
     display: Display,
     applications: Applications,
+    /// Richieste al gestore ancora senza risposta, dalla prima.
+    asked: VecDeque<Asked>,
     /// Assente se il servizio non funziona: le scelte valgono fino all'uscita.
     memory: Option<Memory>,
     state: State,
@@ -102,6 +113,7 @@ pub fn run(
         door,
         display,
         applications,
+        asked: VecDeque::new(),
         memory: preferences.map(|door| Memory {
             door,
             settings: None,
@@ -176,7 +188,7 @@ impl Desktop<'_> {
         if let Some(deadline) = self.deadline {
             next = next.min(deadline.saturating_duration_since(Instant::now()));
         }
-        if let Some(end) = self.state.banner_end() {
+        if let Some(end) = self.state.next_change() {
             next = next.min(end.saturating_sub(self.started.elapsed()));
         }
         let handles = [&self.display.0.0, self.applications.handle()];
@@ -297,14 +309,24 @@ impl Desktop<'_> {
                     }
                     self.state.ended(ended.id, is_interrupted);
                 }
-                Answer::Reply(Reply::Started(id)) => self.state.launched(id),
-                Answer::Reply(Reply::Refused(refusal)) => {
-                    self.refresh();
-                    self.state.refused(reason(refusal));
-                }
-                Answer::Reply(reply) => {
-                    return Err(Problem::Drawing(format!("risposta inattesa: {reply:?}")));
-                }
+                Answer::Reply(reply) => match (self.asked.pop_front(), reply) {
+                    (Some(Asked::Launch), Reply::Started(id)) => self.state.launched(id),
+                    (Some(Asked::Launch), Reply::Refused(refusal)) => {
+                        self.refresh();
+                        self.state.refused(reason(refusal));
+                    }
+                    (Some(Asked::Controls), Reply::Controls(controls)) => {
+                        self.state.controls_read(Some(controls));
+                    }
+                    (Some(Asked::Controls), Reply::Refused(_)) => self.state.controls_read(None),
+                    (Some(Asked::Volume), Reply::Controls(controls)) => {
+                        self.state.volume_set(Some(controls));
+                    }
+                    (Some(Asked::Volume), Reply::Refused(_)) => self.state.volume_set(None),
+                    (_, reply) => {
+                        return Err(Problem::Drawing(format!("risposta inattesa: {reply:?}")));
+                    }
+                },
             }
         }
         Ok(())
@@ -338,14 +360,23 @@ impl Desktop<'_> {
         }
     }
 
+    fn ask(&mut self, request: &Question<'_>, asked: Asked) -> Result<(), Problem> {
+        self.applications.send(request, TIMEOUT).map_err(manager)?;
+        self.asked.push_back(asked);
+        Ok(())
+    }
+
     fn perform(&mut self, command: Command) -> Result<(), Problem> {
         match command {
             Command::Activate(number) => self.display.send(&Request::Activate(number), None)?,
             Command::ReturnKeyboard => self.display.send(&Request::ReturnKeyboard, None)?,
             // Controllare la firma richiede tempo: la risposta arriva dopo.
             Command::Launch(name) => {
-                let request = Question::Launch(&name);
-                self.applications.send(&request, TIMEOUT).map_err(manager)?;
+                self.ask(&Question::Launch(&name), Asked::Launch)?;
+            }
+            Command::ReadControls => self.ask(&Question::GetControls, Asked::Controls)?,
+            Command::SetVolume(volume) => {
+                self.ask(&Question::SetVolume(volume), Asked::Volume)?;
             }
             Command::AskToClose(number) => {
                 self.display.send(&Request::AskToClose(number), None)?;

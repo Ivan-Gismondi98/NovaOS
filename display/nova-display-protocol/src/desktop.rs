@@ -128,15 +128,18 @@ pub enum Shortcut {
     Launcher,
     Settings,
     Notifications,
+    /// Controlli rapidi.
+    Controls,
 }
 
 impl Shortcut {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Bar,
         Self::Dock,
         Self::Launcher,
         Self::Settings,
         Self::Notifications,
+        Self::Controls,
     ];
 }
 
