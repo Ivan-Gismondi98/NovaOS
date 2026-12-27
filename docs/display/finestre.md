@@ -168,7 +168,7 @@ Con Alt+F7 e Alt+F8 ogni freccia vale 16 punti, 1 con Maiusc. Invio conferma, Es
 | Eventi di input in attesa | 512 per programma |
 | Appunti | 1 MiB di testo |
 | Schermi | Quanti ne ha la scheda, finché bastano 218 MiB: due in 4K. Quelli che non ci stanno restano spenti |
-| Memoria di un programma con finestre | 128 MiB, meno se non è disponibile |
+| Memoria di un programma con finestre | Fino a 128 MiB, occupati solo quando servono |
 
 ## Prove
 
@@ -234,7 +234,7 @@ Scenario `tempi-finestre`: quanto impiega il servizio a mostrare una finestra tr
 - Un permesso ritirato vale dal prossimo avvio del programma. Gli appunti contengono solo testo.
 - La lettura riguarda uno schermo intero: non si può scegliere una sola finestra.
 - Il servizio grafico riserva 218 MiB, anche con un solo schermo: con meno di 1 GB di memoria i programmi con finestre possono non trovare posto.
-- I primi programmi avviati possono ricevere gran parte della memoria libera: ognuno ne riserva fino a 128 MiB.
+- Se la memoria finisce mentre un programma lavora, quel programma può interrompersi. Con meno di 32 MiB liberi le applicazioni nuove non partono, e la scrivania lo dice (decisione [0210](../decisions/0210-memoria-delle-applicazioni.md)).
 - I [tempi](verifica-fase-12.md#tempi) sono misurati su un computer reale, ma non alla frequenza di 144 Hz del suo monitor.
 - I [componenti](../design/componenti.md) mostrano menu e domande solo dentro la finestra.
 - Mancano finestre di dialogo legate a un'altra e menu fuori dai bordi. Le finestre si affiancano solo a due a due.

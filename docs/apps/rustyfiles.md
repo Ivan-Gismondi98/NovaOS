@@ -25,6 +25,8 @@ Il programma con cui si aprono, copiano, spostano ed eliminano i file. Le scelte
 | F2, F5, Canc | Rinomina, aggiorna, elimina |
 | Alt+Sinistra, Alt+Destra, Alt+Su | Indietro, avanti, cartella superiore |
 
+Ciò che un'altra applicazione aggiunge ai documenti, come un'immagine di [RustyShot](rustyshot.md), compare da solo entro due secondi. Con più di mille elementi, e sui dischi esterni, serve F5.
+
 ## Trascinare
 
 ![RustyFiles in NOVA OS: una lettera trascinata su una cartella, con la scritta «Sposta in «Viaggi»», e l'elenco dopo lo spostamento](../design/prototipo/nova-os-trascinare.jpg)

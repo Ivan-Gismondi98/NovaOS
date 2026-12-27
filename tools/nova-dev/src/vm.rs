@@ -554,9 +554,10 @@ fn qemu_args(
     args.push(format!("file,id=serial0,path={}", option_value(log)?).into());
     args.push("-serial".into());
     args.push("chardev:serial0".into());
-    // Mebibyte. Ogni programma con finestre ne riserva 128, oltre a quelli del servizio grafico; ogni applicazione
-    // per Linux 64.
+    // Mebibyte. Il servizio grafico ne riserva 218 e la scrivania 128; un'applicazione ne occupa di solito 16.
     let memory = match image.map(|(_, scenario)| scenario.devices) {
+        // Chi lo usa tiene aperte più applicazioni di una prova.
+        Some(Devices::Desktop(Script::Real)) => "2048",
         Some(
             Devices::Windows
             | Devices::Interaction

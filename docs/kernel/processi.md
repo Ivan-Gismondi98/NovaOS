@@ -46,7 +46,7 @@ Chi avvia un processo ne sceglie i limiti, che non possono superare i propri.
 
 | Risorsa | Limite | Per chi |
 |---|---|---|
-| Pagine di memoria | Obbligatorio, sottratto a chi avvia. Con `SHARE_PAGES` non si sottrae: ogni pagina usata conta per entrambi | Processo e discendenti |
+| Pagine di memoria | Obbligatorio, sottratto a chi avvia. Con `SHARE_PAGES` non si sottrae: ogni pagina usata conta per entrambi, e un sedicesimo del limite di chi avvia, al massimo 4 MiB, resta soltanto a lui | Processo e discendenti |
 | Thread nello stesso momento | Facoltativo, più i 32 di ogni processo | Processo e discendenti |
 | Tempo di processore | Facoltativo, in millesimi di un processore | Processo e discendenti |
 | Urgenza | Uguale a chi avvia, in secondo piano o a riposo. In tempo reale solo se chi avvia ha il permesso | Processo e discendenti |
@@ -72,7 +72,7 @@ Un programma chiama il kernel con `int 0x80`. **L'interfaccia è provvisoria**: 
 | `Yield`, `Sleep`, `Now`, `Date` | Cede il processore, attende, legge il tempo dall'avvio e la data |
 | `CorrectDate` | Corregge la [data](../services/orologio.md) per tutti i programmi, a chi ha l'handle dell'intero computer con il diritto di scrittura |
 | `Map`, `Unmap` | Aggiunge e restituisce memoria |
-| `GetUsage` | Dice tempo di processore e memoria di un processo e dei suoi discendenti, oppure di tutto il computer, a chi ne ha l'handle con il diritto di lettura. Il motivo è nella decisione [0154](../decisions/0154-rustymonitor.md) |
+| `GetUsage` | Dice tempo di processore e memoria di un processo e dei suoi discendenti, oppure di tutto il computer, a chi ne ha l'handle con il diritto di lettura. Senza handle risponde per il programma che chiama. Il motivo è nella decisione [0154](../decisions/0154-rustymonitor.md) |
 | Le altre | Handle, eventi, canali e flussi: vedere [Handle e messaggi](messaggi.md). Avvio di programmi: vedere [Gestore dei servizi](../services/gestore-dei-servizi.md). Uso dei dispositivi: vedere [Dispositivi](dispositivi.md) |
 
 ## Thread

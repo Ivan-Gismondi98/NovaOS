@@ -13,7 +13,8 @@ const CLOSED: usize = 1 << (usize::BITS - 1);
 /// ha ricevuto la sua memoria condivisa.
 ///
 /// Con [`Self::share`] invece non si sottrae nulla in anticipo: ogni pagina usata conta anche per chi lo ha
-/// avviato.
+/// avviato, tranne una piccola parte del suo limite, che resta soltanto a lui: chi avvia le applicazioni deve
+/// poterle gestire anche quando hanno finito la memoria.
 #[derive(Debug)]
 pub struct Budget {
     parent: Option<Arc<Self>>,
@@ -22,6 +23,9 @@ pub struct Budget {
     limit: usize,
     used: AtomicUsize,
 }
+
+/// Pagine che chi condivide le proprie tiene per sé, al massimo.
+const MAX_MARGIN: usize = 1024;
 
 impl Budget {
     #[must_use]
@@ -71,8 +75,22 @@ impl Budget {
     /// Conta altre pagine, se il limite lo consente e il processo non è terminato.
     #[must_use]
     pub fn take(&self, pages: usize) -> bool {
+        self.take_up_to(self.limit, pages)
+    }
+
+    /// Conta pagine usate da chi condivide quelle di questo processo.
+    fn take_for_other(&self, pages: usize) -> bool {
+        // Chi a sua volta le condivide non ne ha di proprie.
+        let margin = match self.companion() {
+            Some(_) => 0,
+            None => (self.limit / 16).min(MAX_MARGIN),
+        };
+        self.take_up_to(self.limit - margin, pages)
+    }
+
+    fn take_up_to(&self, limit: usize, pages: usize) -> bool {
         if let Some(companion) = self.companion()
-            && !companion.take(pages)
+            && !companion.take_for_other(pages)
         {
             return false;
         }
@@ -80,7 +98,7 @@ impl Budget {
             .used
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
                 // Se il processo è terminato, `CLOSED` supera qualunque limite.
-                used.checked_add(pages).filter(|used| *used <= self.limit)
+                used.checked_add(pages).filter(|used| *used <= limit)
             })
             .is_ok();
         if let Some(companion) = self.companion()
@@ -211,6 +229,21 @@ mod tests {
         child.give_back(30);
         drop((other, child));
         assert_eq!(used(&parent), 0);
+    }
+
+    #[test]
+    fn who_shares_keeps_a_margin() {
+        let parent = Budget::new(160);
+        let child = parent.share(160);
+        let other = child.share(160);
+        assert!(!child.take(151) && !other.take(151));
+        assert!(other.take(150) && !child.take(1));
+        assert!(parent.take(10) && !parent.take(1));
+        assert_eq!((used(&parent), used(&child)), (160, 150));
+
+        let large = Budget::new(1 << 20);
+        let child = large.share(usize::MAX);
+        assert!(child.take((1 << 20) - MAX_MARGIN) && !child.take(1));
     }
 
     #[test]

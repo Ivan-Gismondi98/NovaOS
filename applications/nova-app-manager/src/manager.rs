@@ -49,6 +49,10 @@ const SHOT: &str = "rustyshot";
 const SETTINGS_SERVICES: [&str; 2] = [nova_preferences_client::SERVICE, "identita"];
 /// Applicazioni avviate nello stesso momento.
 const MAX_RUNNING: usize = 25;
+const PAGE: u64 = 4096;
+/// Memoria che deve restare libera per avviare un'altra applicazione. Una con una finestra ne usa circa 16 MiB: con
+/// meno si aprirebbe solo per interrompersi.
+const FREE_MEMORY: u64 = 32 << 20;
 /// Servizi della scrivania, al massimo.
 const MAX_SERVICES: usize = 5;
 // Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i tre delle
@@ -491,6 +495,7 @@ impl Manager {
         if self.running.len() >= MAX_RUNNING {
             return Err(Refusal::Limit);
         }
+        check_memory(name)?;
         let is_linux = application.manifest.platform == Platform::Linux;
         if is_linux && !nova_launcher::supports_linux() {
             return Err(Refusal::Compatibility);
@@ -641,6 +646,18 @@ fn give_requests(command: &mut Command) -> io::Result<Channel> {
     // Ora appartiene al comando.
     command.service(SERVICE, ManuallyDrop::new(far).0.raw());
     Ok(near)
+}
+
+/// Rifiuta un'altra applicazione se la memoria della sessione è quasi piena.
+fn check_memory(name: &str) -> Result<(), Refusal> {
+    let usage = process::own_usage().map_err(|_| Refusal::Unavailable)?;
+    let free = usage.limit.saturating_sub(usage.pages) * PAGE;
+    if free >= FREE_MEMORY {
+        return Ok(());
+    }
+    let limit = usage.limit * PAGE;
+    eprintln!("{name} non avviata: liberi {free} byte su {limit}");
+    Err(Refusal::Memory)
 }
 
 fn usage(handle: &Handle) -> Result<Reply, Refusal> {

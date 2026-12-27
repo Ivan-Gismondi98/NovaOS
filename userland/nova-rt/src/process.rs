@@ -108,8 +108,17 @@ impl Launch {
 /// Risorse usate da un processo o dal computer, secondo l'handle, che deve avere il diritto [`Rights::READ`]. Di un
 /// processo finito non si sa più nulla: l'errore è [`CallError::Closed`].
 pub fn usage(handle: &Handle) -> Result<Usage, CallError> {
+    read_usage(handle.raw())
+}
+
+/// Risorse usate da questo processo.
+pub fn own_usage() -> Result<Usage, CallError> {
+    read_usage(0)
+}
+
+fn read_usage(handle: u64) -> Result<Usage, CallError> {
     let mut data = [0; Usage::LENGTH];
-    let arguments = [handle.raw(), data.as_mut_ptr().addr() as u64, 0];
+    let arguments = [handle, data.as_mut_ptr().addr() as u64, 0];
     // SAFETY: il kernel scrive soltanto in `data`, che è lungo quanto serve.
     unsafe { call(Call::GetUsage as u64, arguments) }?;
     Ok(Usage::decode(&data))

@@ -12,6 +12,7 @@ Conserva un'immagine di ciò che mostra lo schermo. Le scelte e i motivi sono ne
 2. Guarda l'anteprima. Se ci sono più schermi, scegli quale.
 3. **Salva** la mette in Documenti, nella cartella Immagini. **Scarta** non lascia nulla.
 
+- Se [RustyFiles](rustyfiles.md) è già aperto su quella cartella, l'immagine vi compare da sola.
 - I nomi sono `Schermo 1.png`, `Schermo 2.png` e così via: un'immagine esistente non viene mai sostituita.
 - Se il computer si spegne durante il salvataggio, non resta un'immagine incompleta tra i documenti.
 - La scorciatoia si cambia in Impostazioni, [Tastiera](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie).
@@ -26,7 +27,7 @@ Per le altre applicazioni vale sempre il [permesso `schermo`](../services/permes
 ## Prove
 
 - **Su Linux:** ogni pixel del file, nomi già in uso, cartella assente, più schermi, finestra piccola.
-- **In QEMU, scenario `schermata`:** un utente salva lo schermo con un menu aperto, un altro ne scarta uno e ne salva un secondo dal dock. Dopo lo spegnimento le immagini si rileggono dal disco e si confrontano con ciò che lo schermo mostrava, tranne barra e dock.
+- **In QEMU, scenario `schermata`:** un utente salva lo schermo con un menu aperto, un altro apre sei immagini insieme, le scarta e ne salva una dal dock. Dopo lo spegnimento le immagini si rileggono dal disco e si confrontano con ciò che lo schermo mostrava, tranne barra e dock.
 
 ## Limiti attuali
 

@@ -66,8 +66,10 @@ impl Picture {
 struct Reduced {
     from: (usize, usize),
     to: (usize, usize),
-    /// Somme dei colori, poi numero dei pixel.
+    /// Somme dei colori della riga in corso, poi numero dei pixel.
     sums: Vec<[u32; 4]>,
+    row: usize,
+    pixels: Vec<u8>,
 }
 
 impl Reduced {
@@ -78,27 +80,38 @@ impl Reduced {
         Self {
             from: (width, height),
             to,
-            sums: vec![[0; 4]; to.0 * to.1],
+            sums: vec![[0; 4]; to.0],
+            row: 0,
+            pixels: Vec::with_capacity(to.0 * to.1 * 4),
         }
     }
 
     fn add(&mut self, y: usize, row: &[u8]) {
         let y = y * self.to.1 / self.from.1;
-        let line = &mut self.sums[y * self.to.0..][..self.to.0];
+        if y != self.row {
+            self.end_row();
+            self.row = y;
+        }
         for (x, &[r, g, b, _]) in row.as_chunks::<4>().0.iter().enumerate() {
-            let sum = &mut line[x * self.to.0 / self.from.0];
+            let sum = &mut self.sums[x * self.to.0 / self.from.0];
             for (sum, value) in sum.iter_mut().zip([r, g, b, 1]) {
                 *sum += u32::from(value);
             }
         }
     }
 
-    fn finish(self) -> Option<Bitmap> {
-        let pixels = self.sums.iter().flat_map(|&[r, g, b, count]| {
-            let color = |sum: u32| (sum / count.max(1)) as u8;
-            [color(r), color(g), color(b), u8::MAX]
-        });
+    fn end_row(&mut self) {
+        self.pixels
+            .extend(self.sums.iter().flat_map(|&[r, g, b, count]| {
+                let color = |sum: u32| (sum / count.max(1)) as u8;
+                [color(r), color(g), color(b), u8::MAX]
+            }));
+        self.sums.fill([0; 4]);
+    }
+
+    fn finish(mut self) -> Option<Bitmap> {
+        self.end_row();
         let (width, height) = self.to;
-        Bitmap::new(width as u16, height as u16, pixels.collect())
+        Bitmap::new(width as u16, height as u16, self.pixels)
     }
 }

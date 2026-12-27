@@ -184,7 +184,8 @@ pub enum Call {
     /// istruzione, stack e flag.
     GetInterrupted = 44,
     /// Scrive le risorse usate da un processo, oppure dall'intero computer. L'errore è [`CallError::Closed`] se il
-    /// processo è finito. Argomenti: handle, con il diritto [`Rights::READ`], e indirizzo a cui scrivere
+    /// processo è finito. Argomenti: handle, con il diritto [`Rights::READ`], o zero per il processo che chiama, e
+    /// indirizzo a cui scrivere
     /// [`Usage::LENGTH`] byte, vedere [`Usage`].
     GetUsage = 45,
     /// Corregge la data letta all'avvio, che da allora vale per tutti. La correzione prende il posto di quella
