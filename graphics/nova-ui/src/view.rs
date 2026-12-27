@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use nova_display_protocol::{
-    Button, Cursor, EventKind, Message, Modifiers, Phase, Scale, Size, TransparencyCost,
+    Button, Cursor, EventKind, Message, Modifiers, Phase, Pointing, Scale, Size, TransparencyCost,
 };
 use nova_icons::IconStore;
 use nova_preferences::appearance::resolve;
@@ -23,8 +23,7 @@ const NOON: MinuteOfDay = match MinuteOfDay::new(12, 0) {
 };
 /// Oltre questa distanza un dito che si muove non tocca più: scorre.
 const TOUCH_SLOP: f32 = 10.0;
-/// Due clic nello stesso posto entro questo tempo scelgono una parola, tre tutto il testo.
-const NEXT_CLICK: Duration = Duration::from_millis(400);
+/// Tra due clic dello stesso doppio clic.
 const CLICK_SLOP: f32 = 4.0;
 /// Oltre questa distanza il mouse premuto trascina.
 const DRAG_SLOP: f32 = 6.0;
@@ -70,6 +69,31 @@ struct Dragging {
     has_moved: bool,
 }
 
+/// Ciò che arriva a una griglia di caratteri, vedere [`nova_ui_core::Node::grid`]. Righe e colonne si contano da zero.
+#[derive(Clone, Debug, PartialEq)]
+pub enum GridEvent {
+    /// Tasto premuto. I caratteri arrivano a parte.
+    Key(Shortcut),
+    Text(char),
+    Pasted(String),
+    /// Il numero dei clic nello stesso posto va da 1 a 3.
+    Pressed {
+        at: (usize, usize),
+        clicks: u8,
+        modifiers: Modifiers,
+    },
+    /// Il puntatore premuto si è spostato in un'altra cella.
+    Dragged((usize, usize)),
+    Released((usize, usize)),
+    /// Punti, verso il basso se positivi.
+    Scrolled {
+        at: (usize, usize),
+        amount: f32,
+    },
+    /// La finestra riceve la tastiera, o smette.
+    Focused(bool),
+}
+
 /// Scorciatoia da tastiera, con un tasto fisico della pagina 7 delle tabelle USB HID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shortcut {
@@ -100,6 +124,19 @@ pub trait Application {
 
     /// L'utente ha usato un componente.
     fn act(&mut self, action: Action);
+
+    /// Evento della griglia di caratteri in uso.
+    fn grid(&mut self, _event: GridEvent) {}
+
+    /// Carattere a larghezza fissa delle griglie.
+    fn grid_font(&self) -> Option<&'static [u8]> {
+        None
+    }
+
+    /// Ciò che una griglia chiede agli appunti. Il testo arriva con [`GridEvent::Pasted`].
+    fn take_clipboard_request(&mut self) -> Option<ClipboardRequest> {
+        None
+    }
 
     /// L'utente può trascinare questo componente. Con le dita invece si scorre.
     fn can_drag(&self, _id: WidgetId) -> bool {
@@ -139,6 +176,18 @@ pub trait Application {
     /// Notifica da mostrare all'utente, una alla volta. Si vede solo se l'applicazione ha il permesso.
     fn take_notification(&mut self) -> Option<Message> {
         None
+    }
+
+    /// La finestra non serve più e va chiusa.
+    fn is_finished(&self) -> bool {
+        false
+    }
+
+    /// Altri oggetti da attendere insieme agli eventi della finestra: quando uno è pronto viene chiamata
+    /// [`Self::work`].
+    #[cfg(target_os = "nova")]
+    fn handles(&self) -> Vec<&nova_rt::ipc::Handle> {
+        Vec::new()
     }
 
     /// L'utente vuole chiudere la finestra. Falso se prima l'applicazione deve chiedere qualcosa.
@@ -184,6 +233,12 @@ pub struct View {
     clipboard: Option<ClipboardRequest>,
     /// Campo che attende il testo degli appunti.
     pasting: Option<WidgetId>,
+    /// Griglia in cui il puntatore è premuto, e ultima cella.
+    grid_pressed: Option<(WidgetId, (usize, usize))>,
+    /// Tasti tenuti premuti.
+    modifiers: Modifiers,
+    /// Due clic vicini scelgono una parola, tre tutto il testo.
+    pointing: Pointing,
 }
 
 impl View {
@@ -210,6 +265,9 @@ impl View {
             clicks: None,
             clipboard: None,
             pasting: None,
+            grid_pressed: None,
+            modifiers: Modifiers::default(),
+            pointing: Pointing::default(),
         })
     }
 
@@ -259,10 +317,129 @@ impl View {
         }
     }
 
+    /// Carattere a larghezza fissa di [`nova_ui_core::Node::grid`].
+    pub fn set_grid_font(&mut self, font: &'static [u8]) {
+        self.engine.set_grid_font(font);
+    }
+
+    /// Il testo atteso dagli appunti va a una griglia, che lo usa tutto.
+    #[cfg(target_os = "nova")]
+    pub(crate) fn is_pasting_into_grid(&mut self, app: &dyn Application) -> bool {
+        self.pasting.is_some() && self.focused_grid(app) == self.pasting
+    }
+
+    /// Griglia che ha la tastiera.
+    fn focused_grid(&mut self, app: &dyn Application) -> Option<WidgetId> {
+        self.frame(app);
+        let id = self.interaction.focus()?;
+        self.frame(app)?.grid(id).map(|_| id)
+    }
+
+    /// Cella più vicina a un punto.
+    fn grid_cell(
+        &mut self,
+        app: &dyn Application,
+        id: WidgetId,
+        at: Point,
+    ) -> Option<(usize, usize)> {
+        let (rect, cell) = self.frame(app)?.grid(id)?;
+        let (rows, columns) = cell.fit(rect.width, rect.height);
+        let index =
+            |place: f32, size: f32, count: usize| ((place / size).max(0.0) as usize).min(count - 1);
+        Some((
+            index(at.y - rect.y, cell.height, rows),
+            index(at.x - rect.x, cell.width, columns),
+        ))
+    }
+
+    fn grid_event(&mut self, app: &mut dyn Application, event: GridEvent) {
+        app.grid(event);
+        self.frame = None;
+        if let Some(request) = app.take_clipboard_request() {
+            if request == ClipboardRequest::Paste {
+                self.pasting = self.interaction.focus();
+            }
+            self.clipboard = Some(request);
+        }
+    }
+
+    /// Vero se l'evento riguarda una griglia, che non lascia nulla agli altri componenti.
+    fn handle_grid(&mut self, app: &mut dyn Application, event: EventKind) -> bool {
+        match event {
+            EventKind::Key {
+                code,
+                is_pressed: true,
+                modifiers,
+                ..
+            } if self.focused_grid(app).is_some() => {
+                self.grid_event(app, GridEvent::Key(Shortcut { code, modifiers }));
+            }
+            EventKind::Text(character) if self.focused_grid(app).is_some() => {
+                self.grid_event(app, GridEvent::Text(character));
+            }
+            EventKind::PointerMoved { position, .. } => {
+                let Some((id, last)) = self.grid_pressed else {
+                    return false;
+                };
+                self.pointer = point(position);
+                match self.grid_cell(app, id, self.pointer) {
+                    Some(at) if at != last => {
+                        self.grid_pressed = Some((id, at));
+                        self.grid_event(app, GridEvent::Dragged(at));
+                    }
+                    Some(_) => {}
+                    None => self.grid_pressed = None,
+                }
+            }
+            EventKind::PointerButton {
+                button: Button::Primary,
+                is_pressed: true,
+                time,
+            } => {
+                let Some(id) = self.under(app, self.pointer) else {
+                    return false;
+                };
+                let Some(at) = self.grid_cell(app, id, self.pointer) else {
+                    return false;
+                };
+                let clicks = self.count_clicks(time);
+                self.press(app, self.pointer, clicks);
+                self.grid_pressed = Some((id, at));
+                self.grid_event(
+                    app,
+                    GridEvent::Pressed {
+                        at,
+                        clicks,
+                        modifiers: self.modifiers,
+                    },
+                );
+            }
+            EventKind::PointerButton {
+                button: Button::Primary,
+                is_pressed: false,
+                ..
+            } => {
+                let Some((_, at)) = self.grid_pressed.take() else {
+                    return false;
+                };
+                self.send(app, UiEvent::PointerReleased(self.pointer));
+                self.grid_event(app, GridEvent::Released(at));
+            }
+            _ => return false,
+        }
+        true
+    }
+
     /// Porta alla schermata un evento della finestra. Gli eventi vanno passati nell'ordine in cui arrivano.
     pub fn handle(&mut self, app: &mut dyn Application, event: EventKind) {
         if matches!(event, EventKind::Key { .. } | EventKind::Text(_)) {
             self.clicks = None;
+        }
+        if let EventKind::Key { modifiers, .. } = event {
+            self.modifiers = modifiers;
+        }
+        if self.handle_grid(app, event) {
+            return;
         }
         match event {
             EventKind::Configured(configuration) => {
@@ -283,12 +460,16 @@ impl View {
                     app.restyled(&self.theme);
                 }
             }
+            EventKind::PointingSet(pointing) => self.pointing = pointing,
             EventKind::Focused(is_focused) => {
                 if !is_focused {
                     self.cancel_drag(app);
                 }
                 self.narrator = is_focused.then(Narrator::default);
                 self.send(app, UiEvent::WindowFocused(is_focused));
+                if self.focused_grid(app).is_some() {
+                    self.grid_event(app, GridEvent::Focused(is_focused));
+                }
             }
             EventKind::PointerMoved { position, .. } => {
                 self.pointer = point(position);
@@ -417,6 +598,10 @@ impl View {
         let Some(id) = self.pasting.take() else {
             return;
         };
+        if self.focused_grid(app) == Some(id) {
+            self.grid_event(app, GridEvent::Pasted(text.into()));
+            return;
+        }
         let can_write = self
             .frame(app)
             .is_some_and(|frame| frame.edit(id).is_some());
@@ -439,8 +624,9 @@ impl View {
         let at = self.pointer;
         let count = match &self.clicks {
             Some(clicks)
-                if time.saturating_sub(clicks.time) <= NEXT_CLICK
-                    && (at.x - clicks.at.x).hypot(at.y - clicks.at.y) <= CLICK_SLOP =>
+                if time.saturating_sub(clicks.time) <= self.pointing.double_click
+                    && (at.x - clicks.at.x).hypot(at.y - clicks.at.y)
+                        <= self.pointing.allowed(CLICK_SLOP) =>
             {
                 clicks.count % 3 + 1
             }
@@ -457,10 +643,9 @@ impl View {
             return;
         };
         // Finché non si allontana, il clic scelto con due o tre pressioni vale ancora.
-        let is_near = self
-            .clicks
-            .as_ref()
-            .is_some_and(|clicks| (at.x - clicks.at.x).hypot(at.y - clicks.at.y) <= CLICK_SLOP);
+        let is_near = self.clicks.as_ref().is_some_and(|clicks| {
+            (at.x - clicks.at.x).hypot(at.y - clicks.at.y) <= self.pointing.allowed(CLICK_SLOP)
+        });
         self.frame(app);
         let position = self
             .frame
@@ -481,7 +666,7 @@ impl View {
         let source = dragging.source;
         if !dragging.has_moved {
             let start = dragging.start;
-            if (at.x - start.x).hypot(at.y - start.y) <= DRAG_SLOP {
+            if (at.x - start.x).hypot(at.y - start.y) <= self.pointing.allowed(DRAG_SLOP) {
                 return;
             }
             dragging.has_moved = true;
@@ -564,7 +749,7 @@ impl View {
         };
         let distance = (at.x - touch.start.x).hypot(at.y - touch.start.y);
         if phase == Phase::Moved && !touch.is_dragging {
-            let begins = !touch.is_scrolling && distance > TOUCH_SLOP;
+            let begins = !touch.is_scrolling && distance > self.pointing.allowed(TOUCH_SLOP);
             touch.is_scrolling |= begins;
             if touch.is_scrolling {
                 let (start, moved) = (touch.start, touch.last.y - at.y);
@@ -593,6 +778,12 @@ impl View {
     }
 
     fn scroll(&mut self, app: &mut dyn Application, at: Point, amount: f32) {
+        if let Some(id) = self.under(app, at)
+            && let Some(at) = self.grid_cell(app, id, at)
+        {
+            self.grid_event(app, GridEvent::Scrolled { at, amount });
+            return;
+        }
         let action = self
             .frame(app)
             .and_then(|frame| frame.scroll_at(at, amount));

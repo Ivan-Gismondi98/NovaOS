@@ -72,13 +72,31 @@ pub fn icon_place(rect: Rect, scale: f32) -> (f32, f32, u32) {
     )
 }
 
-/// Testo, corpo in centesimi di pixel fisico, interlinea e peso.
-type TextKey = (String, u32, u32, u16);
+#[derive(Clone, Copy)]
+struct Face {
+    style: TextStyle,
+    /// Il carattere a larghezza fissa.
+    is_grid: bool,
+}
+
+impl From<TextStyle> for Face {
+    fn from(style: TextStyle) -> Self {
+        Self {
+            style,
+            is_grid: false,
+        }
+    }
+}
+
+/// Testo, corpo in centesimi di pixel fisico, interlinea, peso, e se è di una griglia.
+type TextKey = (String, u32, u32, u16, bool);
 
 struct TextState {
     fonts: FontContext,
     layouts: LayoutContext<()>,
     cache: BTreeMap<TextKey, Rc<Layout<()>>>,
+    /// Carattere delle griglie.
+    grid_family: Option<String>,
 }
 
 pub struct VelloEngine {
@@ -112,6 +130,7 @@ impl VelloEngine {
                 },
                 layouts: LayoutContext::new(),
                 cache: BTreeMap::new(),
+                grid_family: None,
             }),
             context: RenderContext::new_with(1, 1, settings),
             resources: Resources::new(),
@@ -119,25 +138,41 @@ impl VelloEngine {
         }
     }
 
-    fn layout(&self, text: &str, style: TextStyle, scale: f32) -> Rc<Layout<()>> {
+    /// Carattere a larghezza fissa delle griglie. Senza si usa quello dell'interfaccia.
+    pub fn set_grid_font(&mut self, font: &'static [u8]) {
+        let state = self.text.get_mut();
+        let collection = &mut state.fonts.collection;
+        let families = collection.register_fonts(Blob::new(Arc::new(font)), None);
+        let name = families
+            .first()
+            .and_then(|(family, _)| collection.family_name(*family));
+        state.grid_family = name.map(ToOwned::to_owned);
+        state.cache.clear();
+    }
+
+    fn layout(&self, text: &str, face: Face, scale: f32) -> Rc<Layout<()>> {
+        let Face { style, is_grid } = face;
         let key = (
             text.to_owned(),
             (style.size * scale * 100.0) as u32,
             (style.line_height * scale * 100.0) as u32,
             style.weight,
+            is_grid,
         );
         let state = &mut *self.text.borrow_mut();
         let TextState {
             fonts,
             layouts,
             cache,
+            grid_family,
         } = state;
+        let family = grid_family.as_deref().filter(|_| is_grid).unwrap_or(FAMILY);
         if cache.len() >= MAX_LAYOUTS {
             cache.clear();
         }
         Rc::clone(cache.entry(key).or_insert_with(|| {
             let mut builder = layouts.ranged_builder(fonts, text, scale, false);
-            builder.push_default(StyleProperty::FontFamily(FontFamily::named(FAMILY)));
+            builder.push_default(StyleProperty::FontFamily(FontFamily::named(family)));
             builder.push_default(StyleProperty::FontSize(style.size));
             builder.push_default(StyleProperty::FontWidth(FontWidth::from_percentage(
                 UI_WIDTH,
@@ -181,11 +216,11 @@ impl VelloEngine {
         text: &str,
         x: f32,
         y: f32,
-        style: TextStyle,
+        face: Face,
         color: Color,
         scale: f32,
     ) -> Result<(), String> {
-        let layout = self.layout(text, style, scale);
+        let layout = self.layout(text, face, scale);
         self.context.set_paint(convert(color));
         for line in layout.lines() {
             for item in line.items() {
@@ -314,7 +349,7 @@ fn rounded(rect: Rect, radius: f32, scale: f32) -> BezPath {
 impl TextMeasurer for VelloEngine {
     fn width(&self, text: &str, style: TextStyle) -> f32 {
         // `full_width` comprende gli spazi finali, che contano per il cursore.
-        self.layout(text, style, 1.0).full_width()
+        self.layout(text, style.into(), 1.0).full_width()
     }
 }
 
@@ -502,7 +537,7 @@ impl VelloEngine {
                     y,
                     style,
                     color,
-                } => self.draw_text(text, *x, *y, *style, *color, scale)?,
+                } => self.draw_text(text, *x, *y, (*style).into(), *color, scale)?,
                 Command::CenteredText {
                     text,
                     rect,
@@ -510,7 +545,29 @@ impl VelloEngine {
                     color,
                 } => {
                     let x = rect.x + (rect.width - self.width(text, *style)) / 2.0;
-                    self.draw_text(text, x, rect.y, *style, *color, scale)?;
+                    self.draw_text(text, x, rect.y, (*style).into(), *color, scale)?;
+                }
+                Command::Cells {
+                    text,
+                    rect,
+                    cell,
+                    is_bold,
+                    color,
+                } => {
+                    let style = TextStyle {
+                        // Lo sostituisce il carattere delle griglie.
+                        family: nova_theme::base::FONT_UI,
+                        size: cell.font_size(),
+                        line_height: cell.height,
+                        weight: if *is_bold { 700 } else { 400 },
+                    };
+                    {
+                        let face = Face {
+                            style,
+                            is_grid: true,
+                        };
+                        self.draw_text(text, rect.x, rect.y, face, *color, scale)?
+                    };
                 }
                 Command::PushClip { rect, radius } => {
                     if *radius > 0.0 {

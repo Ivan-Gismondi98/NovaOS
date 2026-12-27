@@ -100,6 +100,7 @@ Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del 
 | `cargo nova vm` | Verifica che QEMU avvii il solo firmware UEFI |
 | `cargo nova fuzz` | Cerca errori con [dati alterati](prove-con-dati-alterati.md), su Linux |
 | `cargo nova dependencies` | Controlla [vulnerabilità note, licenze e provenienza](../decisions/0167-controllo-delle-librerie.md) delle librerie esterne. Richiede la rete e `cargo-deny` |
+| `cargo nova debug` | Avvia uno scenario fermo, in attesa di [GDB](#debug-del-kernel-con-gdb) |
 | `cargo nova fingerprints` | Compila il sistema e scrive le [impronte dei suoi file](#versioni-riproducibili) |
 | `cargo nova progress` | Ricalcola la statistica del README dalle voci di [Avanzamento](../avanzamento.md) |
 | `cargo nova help` | Mostra comandi e opzioni |
@@ -235,11 +236,13 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `impostazioni` | [Impostazioni](../apps/impostazioni.md) con mouse e tastiera: le scelte valgono subito e restano sul disco |
 | `impostazioni-rete` | [Pagina Rete](../apps/impostazioni.md#rete): un amministratore rende privata la rete e blocca un'applicazione, un altro utente non può cambiarlo |
 | `impostazioni-suoni` | [Pagina Suoni](../apps/impostazioni.md#suoni) con mouse, tastiera e tocco, e i suoni ascoltati |
-| `suoni-scrivania` | [Suoni](../audio/suoni-di-sistema.md#eventi-della-scrivania) di finestre, menu, volume, notifiche e Cestino, confrontati con i file |
+| `suoni-scrivania` | [Suoni](../audio/suoni-di-sistema.md#eventi-della-scrivania-e-dei-file) di finestre, menu, volume, notifiche, copie e Cestino, confrontati con i file |
 | `rustyfiles` | [RustyFiles](../apps/rustyfiles.md) con documenti veri e una chiavetta: schede, copia, ricerca, archivi ZIP, annullamento e Cestino |
+| `terminale` | [RustyTerminal](../apps/rustyterminal.md): `bash` di Ubuntu, copia e incolla, Ctrl+C, chiusura |
 | `monitor` | [RustyMonitor](../apps/rustymonitor.md): processore e memoria di ogni applicazione, e una che viene fermata |
 | `scorciatoie` | [Scorciatoie](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) cambiate e tolte da ogni utente nelle Impostazioni |
 | `fuso-orario` | Orologio e aspetto automatico secondo il [luogo](../apps/impostazioni.md#data-e-ora) scelto da ogni utente |
+| `ingrandimento` | [Tutto più grande](../decisions/0170-ingrandimento.md) sullo schermo, a scelta di ogni utente |
 | `primo-avvio` | [Permessi chiesti](../apps/scrivania.md#permessi-al-primo-avvio) prima di avviare un'applicazione: rimandati, concessi, negati |
 | `notifiche` | [Notifiche](../apps/scrivania.md#notifiche) con e senza permesso, avviso di un'interruzione, Non disturbare |
 | `controlli` | [Controlli rapidi](../apps/scrivania.md#controlli-rapidi) con una scheda di rete e una audio: cavo scollegato, volume, Non disturbare |
@@ -292,7 +295,31 @@ Gli scenari delle difese, da `difese` a `difese-amd-messaggi`, restano in emulaz
 
 Per vedere il contenuto dell'immagine: `mdir -/ -i target/nova/nova-avvio.img ::/`.
 
-Il debug con GDB non è ancora configurato. Per ora ci si basa sui messaggi della seriale.
+## Debug del kernel con GDB
+
+`cargo nova debug --scenario <nome>` crea l'immagine, avvia la macchina ferma e mostra il comando da scrivere in un altro terminale:
+
+```sh
+gdb -x target/nova/nova-<nome>.gdb
+```
+
+GDB conosce già funzioni, righe, valori e sorgenti, anche quelli della libreria standard. Per esempio:
+
+```text
+(gdb) break nova_kernel::process::on_exception
+(gdb) continue
+(gdb) backtrace
+(gdb) info threads
+```
+
+`info threads` elenca i processori della macchina, non i thread di NOVA OS. Ctrl+C nel terminale di `cargo nova` chiude tutto.
+
+- Il kernel sta sempre nella stessa posizione, a differenza dell'avvio normale: l'immagine si usa solo per il debug.
+- GDB si collega con un file temporaneo, non con una porta di rete: chi si collega controlla l'intera macchina.
+- Nei programmi e nei servizi non è ancora previsto: la loro posizione cambia a ogni avvio, e GDB mostra solo le istruzioni.
+- Gli scenari con un controllo dall'esterno possono fallire, perché la macchina resta ferma.
+
+`cargo nova debug --check` prova da solo che GDB funzioni.
 
 ## Avvio del solo firmware
 

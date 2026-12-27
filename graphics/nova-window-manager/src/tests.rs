@@ -11,7 +11,8 @@ use nova_display_protocol::control::{Program as Access, Rights};
 use nova_display_protocol::{
     Appearance, Button, Configuration, Cursor, Damage, Denial, Desktops, EventKind, Image, Images,
     Layout, MAX_EVENTS, Margins, Message, Modifiers, Motion, News, Notification, Operation, Panel,
-    Phase, Place, Point, Refusal, Request, Scale, Shortcut, Size, ThemeName, Title, WindowId,
+    Phase, Place, Point, Pointing, Refusal, Request, Scale, Shortcut, Size, ThemeName, Title,
+    WindowId,
 };
 
 use crate::*;
@@ -1266,6 +1267,81 @@ fn programs_learn_the_latest_appearance() {
     // Lo stesso aspetto non si ripete.
     manager.set_style(STYLE, appearance("deep-blue"));
     assert_eq!(early.take(&mut manager, 0), []);
+}
+
+#[test]
+fn programs_learn_how_the_user_clicks() {
+    let mut manager = manager();
+    let mut early = Program::new(&mut manager);
+    let pointing = |milliseconds, movement_percent| Pointing {
+        double_click: Duration::from_millis(milliseconds),
+        movement_percent,
+    };
+    // Chi non legge riceve solo l'ultima scelta.
+    for (milliseconds, percent) in [(500, 100), (800, 100), (900, 100), (900, 200)] {
+        manager.set_pointing(pointing(milliseconds, percent));
+    }
+    let latest = [EventKind::PointingSet(pointing(900, 200))];
+    assert_eq!(early.take(&mut manager, 0), latest);
+    assert_eq!(Program::new(&mut manager).take(&mut manager, 0), latest);
+    // La stessa scelta non si ripete.
+    manager.set_pointing(pointing(900, 200));
+    assert_eq!(early.take(&mut manager, 0), []);
+}
+
+#[test]
+fn the_pointer_and_the_windows_stay_in_place_when_everything_grows() {
+    let mut manager = manager();
+    let at = |x, y| Point {
+        x: x * Point::UNIT,
+        y: y * Point::UNIT,
+    };
+    let screen = |width, height, percent| Screen {
+        area: Bounds::new(0, 0, width, height),
+        scale: Scale::new(percent).unwrap(),
+    };
+    manager.set_screens(vec![screen(1920, 1080, 100)]);
+    manager.pointer_moved(at(1500, 900), NOW);
+    let mut program = Program::new(&mut manager);
+    program.show(&mut manager, 1);
+    let content = |manager: &WindowManager| manager.window(program.key(1)).unwrap().target;
+    let before = content(&manager);
+    manager.set_screens(vec![screen(1280, 720, 150)]);
+    assert_eq!(manager.pointer_position(), at(1000, 600));
+    // La finestra è larga 600 punti e resta al centro.
+    let grown = content(&manager);
+    assert_eq!((grown.width, grown.height), (before.width, before.height));
+    assert_eq!(grown.x + 300, (before.x + 300) * 2 / 3);
+    // Su uno schermo troppo piccolo si restringe, ma si vede per intero.
+    manager.set_screens(vec![screen(480, 270, 400)]);
+    let small = content(&manager);
+    let area = Bounds::new(0, 0, 480, 270);
+    assert_eq!(
+        area.common_area(small),
+        i64::from(small.width * small.height)
+    );
+    assert_eq!(small.width, 480);
+    manager.set_screens(vec![screen(1920, 1080, 100)]);
+    assert_eq!(manager.pointer_position(), at(1500, 900));
+}
+
+#[test]
+fn unused_screens_go_dark_until_someone_comes_back() {
+    let mut manager = manager();
+    let minutes = |count: u64| Duration::from_secs(60 * count);
+    manager.used(minutes(1));
+    manager.sleep_if_unused(minutes(100));
+    assert!(!manager.is_asleep());
+    manager.set_sleep_delay(Some(minutes(5)));
+    assert_eq!(manager.next_sleep(), Some(minutes(6)));
+    manager.sleep_if_unused(minutes(5));
+    assert!(!manager.is_asleep());
+    manager.sleep_if_unused(minutes(6));
+    assert!(manager.is_asleep());
+    assert_eq!(manager.next_sleep(), None);
+    manager.used(minutes(7));
+    assert!(!manager.is_asleep());
+    assert_eq!(manager.next_sleep(), Some(minutes(12)));
 }
 
 #[test]

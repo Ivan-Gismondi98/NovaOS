@@ -23,6 +23,7 @@ pub enum Role {
     NavigationItem,
     List,
     ListItem,
+    Terminal,
     MenuItem,
     DockItem,
     /// Parte della Desktop Shell che si può spostare e ridimensionare.
@@ -76,6 +77,7 @@ impl Element {
             Kind::Container(_) | Kind::Icon { .. } | Kind::Separator => "",
             Kind::Text { text, .. } => text,
             Kind::Image { label, .. }
+            | Kind::Grid { label, .. }
             | Kind::Scroll { label, .. }
             | Kind::Button { label, .. }
             | Kind::Switch { label, .. }
@@ -102,6 +104,7 @@ impl Element {
             } => Role::Heading,
             Kind::Text { .. } => Role::Text,
             Kind::Image { .. } => Role::Image,
+            Kind::Grid { .. } => Role::Terminal,
             Kind::Button { .. } => Role::Button,
             Kind::Switch { .. } | Kind::Tile { .. } => Role::Switch,
             Kind::Radio { .. } => Role::Radio,
@@ -129,6 +132,7 @@ impl Element {
                 value, value_text, ..
             } => Some(slider_value(*value, value_text.as_deref())),
             Kind::Field { edit, .. } => Some(edit.shown()),
+            Kind::Grid { line, .. } => Some(line.clone()),
             // La scritta a destra: una scorciatoia, o lo stato.
             Kind::MenuItem { shortcut, .. } => shortcut.clone(),
             Kind::ListItem { detail, .. } if !detail.is_empty() => Some(detail.clone()),

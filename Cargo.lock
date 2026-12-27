@@ -1032,6 +1032,8 @@ dependencies = [
  "nova-supervision",
  "nova-system-image",
  "nova-system-sounds",
+ "nova-terminal",
+ "nova-terminal-screen",
  "nova-tls",
  "nova-update-protocol",
  "nova-usb",

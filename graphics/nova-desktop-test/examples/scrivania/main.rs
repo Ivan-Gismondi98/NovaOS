@@ -8,6 +8,7 @@ mod login;
 mod monitor;
 mod services;
 mod session;
+mod terminal;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -19,10 +20,12 @@ use nova_display_protocol::Shortcut;
 use nova_preferences::Applications;
 use nova_ui::core::Role;
 use nova_window_manager::Fill;
-use session::{APPLICATIONS, FILES, GUEST, MONITOR, Session};
+use session::{APPLICATIONS, FILES, GUEST, MONITOR, Session, TOOLS};
 
 const TAB: (u16, &str) = (0x2b, "tab");
 const ENTER: (u16, &str) = (0x28, "ret");
+const COPY: (u16, &str) = (0x06, "c");
+const PASTE: (u16, &str) = (0x19, "v");
 const DOWN: (u16, &str) = (0x51, "down");
 const ESCAPE: (u16, &str) = (0x29, "esc");
 const DELETE: (u16, &str) = (0x4c, "delete");
@@ -357,6 +360,64 @@ fn anna_monitor(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Una shell vera e i suoi programmi, nella finestra del terminale.
+fn mario_terminal(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Strumenti")?;
+    session.look("aperta")?;
+    session.write("colori")?;
+    session.key(ENTER)?;
+    session.look("colori")?;
+    session.select_line(1, 9)?;
+    session.look("selezione")?;
+    session.control_shift(COPY)?;
+    session.control_shift(PASTE)?;
+    session.look("incollato")?;
+    session.key(ENTER)?;
+    session.look("sconosciuto")?;
+    session.write("attesa")?;
+    session.key(ENTER)?;
+    session.look("attesa")?;
+    session.write("ciao")?;
+    session.key(ENTER)?;
+    session.look("ripetuto")?;
+    session.tile(Fill::LeftHalf)?;
+    session.look("stretta")?;
+    session.control(COPY)?;
+    session.look("interrotto")?;
+    session.write("attesa")?;
+    session.key(ENTER)?;
+    session.look("di-nuovo")?;
+    // Si interromperebbe un programma.
+    session.close_window()?;
+    session.look("domanda")?;
+    session.click_in(Role::Button, "Chiudi")?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// La finestra si chiude con la shell, ma dopo un errore resta da leggere.
+fn anna_terminal(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.touch(Part::Dock, "Strumenti")?;
+    session.look("aperta")?;
+    session.write("exit")?;
+    session.key(ENTER)?;
+    session.look("uscita")?;
+    session.touch(Part::Dock, "Strumenti")?;
+    session.look("riaperta")?;
+    session.write("exec errore")?;
+    session.key(ENTER)?;
+    session.look("errore")?;
+    session.key(ENTER)?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Chi non è amministratore vede le stesse protezioni, ma non le cambia.
 fn anna_network(session: &mut Session) -> Outcome {
     session.protect()?;
@@ -616,6 +677,12 @@ fn mario_gestures(session: &mut Session) -> Outcome {
     session.look("modificato")?;
     session.click_in(Role::Switch, "Scorrimento naturale")?;
     session.look("scorrimento")?;
+    session.slide_in("Tempo del doppio clic", 0.8)?;
+    session.look("doppio-clic")?;
+    session.click_slowly_in(Role::TextField, "Prova del doppio clic")?;
+    session.look("parola")?;
+    session.slide_in("Movimento tollerato", 0.4)?;
+    session.look("movimento")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
@@ -630,6 +697,9 @@ fn anna_gestures(session: &mut Session) -> Outcome {
     session.look("impostazioni")?;
     session.click_in(Role::NavigationItem, GESTURES)?;
     session.look("gesti")?;
+    session.point_in(Role::Slider, "Tempo del doppio clic")?;
+    session.wheel(12)?;
+    session.look("piu-in-basso")?;
     session.click_in(Role::Button, "3 dita verso l'alto: Nessuna azione")?;
     session.click_in(Role::Radio, "Notifiche")?;
     session.look("scelto")?;
@@ -729,6 +799,40 @@ fn anna_zone(session: &mut Session) -> Outcome {
     session.look("trovata")?;
     session.touch_in(Role::Radio, "Auckland, Nuova Zelanda")?;
     session.look("auckland")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Ingrandisce tutto con il mouse: finestre, barra e dock cambiano insieme.
+fn mario_zoom(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni")?;
+    session.point_in(Role::Switch, "Contrasto aumentato")?;
+    session.wheel(12)?;
+    session.look("piu-in-basso")?;
+    session.click_in(Role::Radio, "125%")?;
+    session.look("ingrandita")?;
+    session.touch(Part::Bar, "Applicazioni")?;
+    session.look("launcher")?;
+    session.key(ESCAPE)?;
+    session.look("launcher-chiuso")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Per anna tutto è come all'inizio. Al 200% questo schermo si ferma al 150%.
+fn anna_zoom(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni")?;
+    session.point_in(Role::Switch, "Contrasto aumentato")?;
+    session.wheel(12)?;
+    session.look("piu-in-basso")?;
+    session.touch_in(Role::Radio, "200%")?;
+    session.look("ingrandita")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
@@ -865,12 +969,18 @@ fn mario_hears(session: &mut Session) -> Outcome {
     session.look("documenti")?;
     session.line("pausa");
     session.click_in(Role::ListItem, "bilancio.csv")?;
+    session.click_in(Role::Button, "Copia")?;
+    session.click_in(Role::Button, "Incolla")?;
+    session.look("copiato")?;
+    session.line("pausa");
+    session.click_in(Role::ListItem, "bilancio.csv")?;
     session.click_in(Role::Button, "Elimina")?;
     session.look("eliminato")?;
     session.line("pausa");
     session.click_in(Role::NavigationItem, "Cestino")?;
     session.click_in(Role::Button, "Svuota il Cestino")?;
     session.look("domanda")?;
+    session.line("pausa");
     session.click_in(Role::Button, "Elimina per sempre")?;
     session.look("svuotato")?;
     session.line("pausa");
@@ -878,6 +988,9 @@ fn mario_hears(session: &mut Session) -> Outcome {
     session.look("menu")?;
     session.line("pausa");
     session.key(ESCAPE)?;
+    session.maximize()?;
+    session.look("ingrandita")?;
+    session.line("pausa");
     session.close_window()?;
     session.look("chiusa")?;
     session.line("pausa");
@@ -1050,6 +1163,11 @@ const MEASURES: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_monitor, End::ShutDown),
 ];
 
+const TERMINALS: [Turn; 2] = [
+    ("mario", "", mario_terminal, End::LogOut),
+    ("anna", DEEP_BLUE, anna_terminal, End::ShutDown),
+];
+
 const SHORTCUTS: [Turn; 2] = [
     ("mario", "", mario_shortcuts, End::LogOut),
     ("anna", DEEP_BLUE, anna_shortcuts, End::ShutDown),
@@ -1058,6 +1176,11 @@ const SHORTCUTS: [Turn; 2] = [
 const ZONES: [Turn; 2] = [
     ("mario", "", mario_zone, End::LogOut),
     ("anna", "aspetto = automatico\n", anna_zone, End::ShutDown),
+];
+
+const ZOOMS: [Turn; 2] = [
+    ("mario", "", mario_zoom, End::LogOut),
+    ("anna", DEEP_BLUE, anna_zoom, End::ShutDown),
 ];
 
 const PERMISSIONS: [Turn; 2] = [
@@ -1218,7 +1341,7 @@ fn inattivita(output: &Path) -> Outcome<String> {
     session.enter(
         "mario",
         Some(MARIO),
-        "blocco-automatico = 1",
+        "blocco-automatico = 1\nspegni-schermo = 1",
         applications(),
     )?;
     session.look("vuota")?;
@@ -1340,9 +1463,11 @@ fn main() -> Outcome {
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
         Some("scorciatoie") => (SHORTCUTS.to_vec(), &[]),
+        Some("ingrandimento") => (ZOOMS.to_vec(), &[]),
         Some("fuso-orario") => (ZONES.to_vec(), &[]),
         Some("primo-avvio") => (PERMISSIONS.to_vec(), &[APPLICATIONS[1]]),
         Some("monitor") => (MEASURES.to_vec(), &[MONITOR, APPLICATIONS[0]]),
+        Some("terminale") => (TERMINALS.to_vec(), &[TOOLS]),
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),
         Some("desktop") => (VIRTUAL_DESKTOPS.to_vec(), &APPLICATIONS),
         Some("disposizione") => (LAYOUTS.to_vec(), &APPLICATIONS),

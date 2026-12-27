@@ -39,6 +39,7 @@ Si eseguono insieme tanti bersagli quanti sono i processori. Il seme, mostrato a
 | `immagine-sistema`, `stato-versioni` | Aggiornamenti e scelta della versione da avviare |
 | `elf`, `elf-linux`, `dati-linux` | Programmi NOVA e Linux |
 | `testi`, `suoni` | Impostazioni e temi sonori |
+| `schermo-terminale`, `terminale` | Testo e sequenze che i programmi scrivono in un terminale, e tasti dell'utente |
 | `messaggi`, `descrizioni` | Messaggi tra programmi e servizi |
 
 Dove una firma o una somma di controllo fermerebbe subito ogni modifica, la prova la ricalcola: un disco ostile può avere somme corrette.
@@ -70,6 +71,7 @@ Finora non sono stati trovati errori, anche con 400 programmi.
 | `rete` | Un computer della rete locale poteva fermare il servizio di rete, offrendo un indirizzo senza dire il proprio | [`smoltcp-0008`](../../third_party/README.md) |
 | `ext4-lettura` | Un disco alterato fermava il servizio dei file alla lettura di un file | [`rsext4-0006`](../../third_party/README.md) |
 | `stato-versioni` | Un numero di sequenza massimo impediva di salvare lo stato successivo | Il valore è rifiutato |
+| `terminale` | Con il tasto Invio premuto a lungo e un programma che non legge, la memoria occupata cresceva senza limite | Oltre 4096 byte le righe si perdono, come in Linux |
 
 ## Limiti
 

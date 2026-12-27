@@ -116,6 +116,7 @@ Le strutture in `kernel/nova-kernel/src/limine.rs` seguono la specifica del prot
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
 |---|---|---|---|---|---|---|
 | Noto Sans, sottoinsieme latino | pacchetto 6.0.0 | OFL-1.1 | https://github.com/notofonts | Testo dell'interfaccia, anche nel servizio grafico; [testo della licenza](../graphics/nova-renderer/assets/OFL.txt) | Conversione in TTF; una copia con larghezza fissata | 26 dicembre 2026 |
+| Noto Sans Mono, sottoinsieme | 2.015 | OFL-1.1 | https://github.com/notofonts/notofonts.github.io | Testo di RustyTerminal; [testo della licenza](../graphics/rusty-terminal/assets/OFL.txt) | [Meno caratteri](../graphics/rusty-terminal/assets/README.md) | 27 dicembre 2026 |
 
 ### Suoni di sistema
 

@@ -167,6 +167,18 @@ impl<'a> User<'a> {
         screenshot(&mut self.qmp, self.directory, 0)
     }
 
+    /// Attende che gli schermi siano spenti: QEMU non mostra più l'immagine del sistema.
+    pub(crate) fn see_dark(&mut self) -> Result<(), Error> {
+        let end = self.limit();
+        while !self.photo()?.is_dark() {
+            if Instant::now() >= end {
+                return Err("lo schermo non si è spento".into());
+            }
+            thread::sleep(self.pause);
+        }
+        Ok(())
+    }
+
     /// Attende un puntatore con la forma indicata.
     fn see_cursor(&mut self, name: &str) -> Result<(), Error> {
         let expected = fs::read(self.directory.join(format!("{name}.rgba")))?;
@@ -213,6 +225,10 @@ impl<'a> User<'a> {
     /// Il computer o il servizio grafico è ripartito, e con esso il puntatore.
     pub(crate) fn center_pointer(&mut self) {
         self.pointer = CENTER;
+    }
+
+    pub(crate) fn set_pointer(&mut self, position: (i64, i64)) {
+        self.pointer = position;
     }
 
     pub(crate) fn point(&mut self, x: i64, y: i64) -> Result<(), Error> {

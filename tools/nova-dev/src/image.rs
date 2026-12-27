@@ -119,10 +119,21 @@ pub(crate) fn create(scenario: &Scenario) -> Result<PathBuf, Error> {
     Builder::prepare(&[scenario.program])?.create(scenario)
 }
 
+/// Come [`create`], ma con il kernel sempre nella stessa posizione, dove GDB lo cerca.
+pub(crate) fn create_for_debugger(scenario: &Scenario) -> Result<PathBuf, Error> {
+    let mut builder = Builder::prepare(&[scenario.program])?;
+    builder.is_for_debugger = true;
+    builder.create(scenario)
+}
+
+/// Kernel, con i dati per GDB, nella cartella dei risultati.
+pub(crate) const KERNEL_PATH: &str = "x86_64-unknown-none/debug/nova-kernel";
+
 /// Programmi già compilati, da cui si possono creare più immagini in parallelo.
 pub(crate) struct Builder {
     target_dir: PathBuf,
     output_dir: PathBuf,
+    is_for_debugger: bool,
 }
 
 impl Builder {
@@ -134,6 +145,7 @@ impl Builder {
         let builder = Self {
             target_dir: target_dir.canonicalize()?,
             output_dir: output_dir.canonicalize()?,
+            is_for_debugger: false,
         };
         for program in programs {
             match program {
@@ -177,7 +189,11 @@ impl Builder {
                 let system = programs.join("nova-system");
                 let loader = limine::program(&self.output_dir)?;
                 let config = image.with_extension("conf");
-                fs::write(&config, loader_config(scenario))?;
+                let mut content = loader_config(scenario);
+                if self.is_for_debugger {
+                    content = content.replace("kaslr: yes", "kaslr: no");
+                }
+                fs::write(&config, content)?;
                 let module = image.with_extension("txt");
                 let is_installed = scenario.devices.has_slots();
                 let (boot_file, config_file) = if is_installed {

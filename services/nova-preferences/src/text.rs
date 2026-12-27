@@ -35,7 +35,7 @@ const DOCKS: [(&str, Option<DockPlacement>); 3] = [
     ("basso", Some(DockPlacement::Bottom)),
     ("lato", Some(DockPlacement::Side)),
 ];
-const LOCKS: [(&str, Option<u8>); 6] = [
+const DELAYS: [(&str, Option<u8>); 6] = [
     ("mai", None),
     ("1", Some(1)),
     ("5", Some(5)),
@@ -60,6 +60,8 @@ pub enum Error {
     /// Valori corretti che insieme non si possono applicare.
     Theme(ThemeError),
 }
+
+const ZOOMS: [(&str, u16); 4] = [("100%", 100), ("125%", 125), ("150%", 150), ("200%", 200)];
 
 fn find<T: Copy>(values: &[(&str, T)], text: &str) -> Result<T, Error> {
     let found = values.iter().find(|(name, _)| *name == text);
@@ -149,7 +151,7 @@ impl Preferences {
         lines: impl Iterator<Item = Result<(&'a str, &'a str), Error>>,
         skips_unknown: bool,
     ) -> Result<(), Error> {
-        let mut seen = 0_u16;
+        let mut seen = 0_u32;
         for line in lines {
             let (name, value) = line?;
             let index = match name {
@@ -212,12 +214,20 @@ impl Preferences {
                     12
                 }
                 "blocco-automatico" => {
-                    self.lock_after = find(&LOCKS, value)?;
+                    self.lock_after = find(&DELAYS, value)?;
                     13
                 }
                 "fuso-orario" => {
                     self.time_zone = TimeZone::find(value).ok_or(Error::Value)?;
                     14
+                }
+                "ingrandimento" => {
+                    self.zoom = find(&ZOOMS, value)?;
+                    15
+                }
+                "spegni-schermo" => {
+                    self.sleep_after = find(&DELAYS, value)?;
+                    16
                 }
                 _ if skips_unknown => continue,
                 _ => return Err(Error::Name),
@@ -277,8 +287,14 @@ impl fmt::Display for Preferences {
         line("dimensione-dock", format_args!("{size}%"))?;
         let reader = name(&SWITCHES, &self.reads_aloud);
         line("lettore-schermo", format_args!("{reader}"))?;
-        let minutes = name(&LOCKS, &self.lock_after);
+        let minutes = name(&DELAYS, &self.lock_after);
         line("blocco-automatico", format_args!("{minutes}"))?;
+        let minutes = name(&DELAYS, &self.sleep_after);
+        line("spegni-schermo", format_args!("{minutes}"))?;
+        line(
+            "ingrandimento",
+            format_args!("{}", name(&ZOOMS, &self.zoom)),
+        )?;
         line("fuso-orario", format_args!("{}", self.time_zone.name()))
     }
 }

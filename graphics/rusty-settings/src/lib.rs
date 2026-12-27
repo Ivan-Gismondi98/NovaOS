@@ -67,6 +67,8 @@ pub struct Settings {
     /// Ultime accettate dal servizio. Assenti se non risponde.
     preferences: Option<Preferences>,
     gestures: Option<Gestures>,
+    /// Testo su cui provare il doppio clic.
+    trial: TextEdit,
     /// Gesto di cui si sceglie l'operazione.
     assigning: Option<Interaction>,
     choosing: Option<Choosing>,
@@ -98,6 +100,7 @@ impl Settings {
             page: Page::Look,
             preferences: None,
             gestures: None,
+            trial: TextEdit::with_text(gestures::TRIAL_TEXT),
             assigning: None,
             choosing: None,
             applications: Vec::new(),
