@@ -210,6 +210,41 @@ impl Window {
         self.wait();
     }
 
+    /// Porta un elemento sopra a un componente, senza lasciarlo.
+    fn drag(&mut self, name: &str, role: Role, target: &str) {
+        let time = Duration::ZERO;
+        let mut places = Vec::new();
+        for (role, name) in [(Role::ListItem, name), (role, target)] {
+            let node = self.find(role, name);
+            let node = node.unwrap_or_else(|| panic!("{name} assente"));
+            places.push(node.bounds.center());
+        }
+        let unit = Point::UNIT as f32;
+        for (index, place) in places.into_iter().enumerate() {
+            let position = Point {
+                x: (place.x * unit) as i32,
+                y: (place.y * unit) as i32,
+            };
+            self.send(EventKind::PointerMoved { time, position });
+            if index == 0 {
+                self.send(EventKind::PointerButton {
+                    time,
+                    button: Button::Primary,
+                    is_pressed: true,
+                });
+            }
+        }
+    }
+
+    fn release(&mut self) {
+        self.send(EventKind::PointerButton {
+            time: Duration::ZERO,
+            button: Button::Primary,
+            is_pressed: false,
+        });
+        self.wait();
+    }
+
     fn press(&mut self, name: &str) {
         // Una domanda sta sopra alla finestra, quindi i suoi pulsanti sono gli ultimi.
         let nodes = self.view.semantics(&self.files);
@@ -657,4 +692,76 @@ fn everything_fits_with_large_text() {
     for (width, height) in [(640, 640), (960, 620), (1900, 1000)] {
         window.resize(width, height);
     }
+}
+
+#[test]
+fn items_are_moved_by_dragging_them() {
+    let mut window = Window::new();
+    window.drag("lettera.txt", Role::ListItem, "Viaggi");
+    assert!(window.find(Role::Text, "«lettera.txt»").is_some());
+    assert!(window.find(Role::Text, "Sposta in «Viaggi»").is_some());
+    assert_eq!(window.names().len(), 3);
+    window.release();
+    assert_eq!(window.names(), ["Ricette", "Viaggi"]);
+    assert_eq!(window.read("Viaggi/lettera.txt"), "Gentile");
+    assert_eq!(window.message(), "1 elemento spostato.");
+    window.press("Annulla");
+    assert_eq!(window.names(), ["Ricette", "Viaggi", "lettera.txt"]);
+    // Più elementi insieme, verso la colonna a sinistra.
+    window.key(0x04, true);
+    window.drag("Viaggi", Role::NavigationItem, "Cestino");
+    assert!(window.find(Role::Text, "3 elementi").is_some());
+    window.release();
+    assert!(window.names().is_empty());
+    window.press("Annulla");
+    assert_eq!(window.names().len(), 3);
+}
+
+#[test]
+fn a_drag_without_a_destination_changes_nothing() {
+    let mut window = Window::new();
+    // Una cartella dentro a sé stessa, un file, la cartella in cui si è già.
+    for (role, target) in [
+        (Role::ListItem, "Viaggi"),
+        (Role::ListItem, "lettera.txt"),
+        (Role::NavigationItem, "Documenti"),
+    ] {
+        window.drag("Viaggi", role, target);
+        window.release();
+        assert_eq!(
+            window.names(),
+            ["Ricette", "Viaggi", "lettera.txt"],
+            "{target}"
+        );
+        assert_eq!(*window.files.place(), Place::Folder(window.root.clone()));
+        window.item("lettera.txt");
+    }
+    // Esc lo annulla, e il rilascio non apre nulla.
+    window.drag("lettera.txt", Role::ListItem, "Viaggi");
+    window.tap(0x29, false);
+    assert!(window.find(Role::Text, "Sposta in «Viaggi»").is_none());
+    window.release();
+    assert_eq!(window.names().len(), 3);
+}
+
+#[test]
+fn dragging_to_another_disk_copies() {
+    let mut window = Window::new();
+    let stick = window.plug();
+    window.drag("lettera.txt", Role::NavigationItem, STICK);
+    assert!(window.find(Role::Text, "Copia in «LE MIE FOTO»").is_some());
+    window.release();
+    assert_eq!(
+        fs::read_to_string(stick.join("lettera.txt")).unwrap(),
+        "Gentile"
+    );
+    assert_eq!(window.read("lettera.txt"), "Gentile");
+    // Dove si può soltanto leggere non si lascia nulla.
+    fs::remove_file(stick.join("lettera.txt")).unwrap();
+    window.disks.0.borrow_mut().disks[0].is_writable = false;
+    window.look();
+    window.drag("lettera.txt", Role::NavigationItem, STICK);
+    assert!(window.find(Role::Text, "Lascia su una cartella").is_some());
+    window.release();
+    assert!(!stick.join("lettera.txt").exists());
 }

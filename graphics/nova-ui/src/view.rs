@@ -26,6 +26,8 @@ const TOUCH_SLOP: f32 = 10.0;
 /// Due clic nello stesso posto entro questo tempo scelgono una parola, tre tutto il testo.
 const NEXT_CLICK: Duration = Duration::from_millis(400);
 const CLICK_SLOP: f32 = 4.0;
+/// Oltre questa distanza il mouse premuto trascina.
+const DRAG_SLOP: f32 = 6.0;
 /// Caratteri incollati al massimo in un campo, che ha una riga sola.
 const MAX_PASTED: usize = 1024;
 
@@ -42,6 +44,30 @@ struct Clicks {
     at: Point,
     time: Duration,
     count: u8,
+}
+
+/// Trascinamento di un componente con il mouse.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Drag {
+    /// Il puntatore è qui, in punti, sopra a questo componente.
+    Moved {
+        source: WidgetId,
+        over: Option<WidgetId>,
+        at: Point,
+    },
+    Dropped {
+        source: WidgetId,
+        over: Option<WidgetId>,
+    },
+    Cancelled,
+}
+
+/// Componente premuto con il mouse, che si può trascinare.
+struct Dragging {
+    source: WidgetId,
+    start: Point,
+    /// Falso finché può ancora essere un clic.
+    has_moved: bool,
 }
 
 /// Scorciatoia da tastiera, con un tasto fisico della pagina 7 delle tabelle USB HID.
@@ -74,6 +100,14 @@ pub trait Application {
 
     /// L'utente ha usato un componente.
     fn act(&mut self, action: Action);
+
+    /// L'utente può trascinare questo componente. Con le dita invece si scorre.
+    fn can_drag(&self, _id: WidgetId) -> bool {
+        false
+    }
+
+    /// Un trascinamento prosegue o finisce. Ciò che si vede accanto al puntatore è un livello di [`Self::layers`].
+    fn drag(&mut self, _drag: Drag) {}
 
     /// Componente che deve ricevere la tastiera, con un numero che cambia a ogni richiesta. Vale una volta sola: poi il
     /// focus segue l'utente.
@@ -130,6 +164,7 @@ pub struct View {
     interaction: Interaction,
     pointer: Point,
     touch: Option<Touch>,
+    dragging: Option<Dragging>,
     size: Option<(Size, Scale)>,
     /// Immagine della finestra. Assente quando è tutta da ridisegnare.
     picture: Option<Retained>,
@@ -163,6 +198,7 @@ impl View {
             interaction: Interaction::default(),
             pointer: Point::default(),
             touch: None,
+            dragging: None,
             size: None,
             picture: None,
             frame: None,
@@ -248,6 +284,9 @@ impl View {
                 }
             }
             EventKind::Focused(is_focused) => {
+                if !is_focused {
+                    self.cancel_drag(app);
+                }
                 self.narrator = is_focused.then(Narrator::default);
                 self.send(app, UiEvent::WindowFocused(is_focused));
             }
@@ -258,6 +297,7 @@ impl View {
                 if self.touch.is_none() {
                     self.send(app, UiEvent::PointerMoved(self.pointer));
                     self.extend_selection(app);
+                    self.move_drag(app);
                 }
             }
             EventKind::PointerLeft => {
@@ -271,9 +311,18 @@ impl View {
                 time,
             } => {
                 if is_pressed {
+                    // Il rilascio precedente può essere andato perso.
+                    self.cancel_drag(app);
                     let clicks = self.count_clicks(time);
                     self.press(app, self.pointer, clicks);
+                    let source = self.interaction.pressed().filter(|id| app.can_drag(*id));
+                    self.dragging = source.map(|source| Dragging {
+                        source,
+                        start: self.pointer,
+                        has_moved: false,
+                    });
                 } else {
+                    self.drop_dragged(app);
                     self.send(app, UiEvent::PointerReleased(self.pointer));
                 }
             }
@@ -285,6 +334,11 @@ impl View {
                 phase,
                 position,
             } => self.touch(app, finger, phase, point(position)),
+            EventKind::Key {
+                code: input::ESCAPE,
+                is_pressed: true,
+                ..
+            } if self.cancel_drag(app) => {}
             EventKind::Key {
                 code,
                 is_pressed: true,
@@ -416,6 +470,56 @@ impl View {
             let command = EditCommand::Select(Motion::To(position));
             self.act(app, Action::Edit(id, command));
         }
+    }
+
+    /// Il mouse premuto su ciò che si può trascinare si è spostato.
+    fn move_drag(&mut self, app: &mut dyn Application) {
+        let at = self.pointer;
+        let Some(dragging) = &mut self.dragging else {
+            return;
+        };
+        let source = dragging.source;
+        if !dragging.has_moved {
+            let start = dragging.start;
+            if (at.x - start.x).hypot(at.y - start.y) <= DRAG_SLOP {
+                return;
+            }
+            dragging.has_moved = true;
+            self.clicks = None;
+            // Il componente di partenza non è più premuto, quindi rilasciarlo non lo usa.
+            self.send(app, UiEvent::PointerLeft);
+            self.send(app, UiEvent::PointerMoved(at));
+        }
+        let over = self.under(app, at);
+        app.drag(Drag::Moved { source, over, at });
+        self.frame = None;
+    }
+
+    fn drop_dragged(&mut self, app: &mut dyn Application) {
+        if let Some(Dragging {
+            source,
+            has_moved: true,
+            ..
+        }) = self.dragging.take()
+        {
+            let over = self.under(app, self.pointer);
+            app.drag(Drag::Dropped { source, over });
+            self.frame = None;
+        }
+    }
+
+    /// Vero se c'era un trascinamento.
+    fn cancel_drag(&mut self, app: &mut dyn Application) -> bool {
+        let was_moving = self.dragging.take().is_some_and(|drag| drag.has_moved);
+        if was_moving {
+            app.drag(Drag::Cancelled);
+            self.frame = None;
+        }
+        was_moving
+    }
+
+    fn under(&mut self, app: &dyn Application, at: Point) -> Option<WidgetId> {
+        self.frame(app)?.hit_test(at)?.widget
     }
 
     fn press(&mut self, app: &mut dyn Application, at: Point, clicks: u8) {

@@ -1120,8 +1120,9 @@ pub(crate) fn check_files(directory: &Path) -> Result<(), Error> {
         // Spostata sulla chiavetta.
         ("/utenti/1000/documenti/lettera.txt", ""),
         ("/utenti/1000/documenti/.cestino/1/elemento", ""),
-        // Eliminata e ripristinata.
-        ("/utenti/1001/documenti/lettera.txt", DOCUMENTS[4].1),
+        // Eliminata, ripristinata e poi trascinata in una cartella.
+        ("/utenti/1001/documenti/lettera.txt", ""),
+        ("/utenti/1001/documenti/Viaggi/lettera.txt", DOCUMENTS[4].1),
         // Nel Cestino.
         ("/utenti/1001/documenti/bilancio.csv", ""),
         ("/utenti/1001/documenti/.cestino/1/elemento", DOCUMENTS[3].1),

@@ -492,6 +492,8 @@ fn anna_files(session: &mut Session) -> Outcome {
     session.look("eliminata")?;
     session.control(Z)?;
     session.look("annullato")?;
+    session.drag_in("lettera.txt", "Viaggi", "trascinata")?;
+    session.look("spostata")?;
     session.click_in(Role::Button, "Crea cartella")?;
     session.write("foto")?;
     session.look("nome")?;

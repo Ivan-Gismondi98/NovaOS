@@ -5,7 +5,7 @@ use nova_ui_core::{EditCommand, Key, Motion};
 
 /// Tasti della pagina 7 delle tabelle USB HID.
 const ENTER: u16 = 0x28;
-const ESCAPE: u16 = 0x29;
+pub(crate) const ESCAPE: u16 = 0x29;
 const BACKSPACE: u16 = 0x2a;
 const TAB: u16 = 0x2b;
 const HOME: u16 = 0x4a;

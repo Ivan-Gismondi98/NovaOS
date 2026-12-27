@@ -1038,6 +1038,17 @@ impl Session {
         self.hold_button(false)
     }
 
+    /// Come [`Self::drag`], tra due componenti dell'applicazione in uso.
+    pub(crate) fn drag_in(&mut self, label: &str, target: &str, name: &str) -> Outcome {
+        let (x, y) = self.find_in(Role::ListItem, label)?;
+        let (to_x, to_y) = self.find_in(Role::ListItem, target)?;
+        self.point_at(x, y)?;
+        self.hold_button(true)?;
+        self.point_at(to_x, to_y)?;
+        self.look(name)?;
+        self.hold_button(false)
+    }
+
     pub(crate) fn touch(&mut self, part: Part, label: &str) -> Outcome {
         let (x, y) = self.center(part, label)?;
         self.touch_at(x, y)

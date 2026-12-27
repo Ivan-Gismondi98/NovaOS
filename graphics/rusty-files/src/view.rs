@@ -6,11 +6,15 @@ use nova_ui::core::{
 use nova_ui::theme::{ResolvedTheme, base};
 
 use crate::disks::{Content, Disk};
-use crate::files::{Dialog, Files, MAX_TABS, Place, TITLE, Tab};
+use crate::files::{Dialog, Dragged, Files, MAX_TABS, Place, TITLE, Tab, Target};
 use crate::folder::Preview;
 use crate::text;
+use crate::transfer::Kind;
 
 const WINDOW: WidgetId = WidgetId::new("finestra");
+const DRAG: WidgetId = WidgetId::new("trascinamento");
+/// Larghezza di ciò che segue il puntatore, con il testo al 100%.
+const DRAGGED: f32 = 220.0;
 pub(crate) const TAB: WidgetId = WidgetId::new("scheda");
 pub(crate) const NEW_TAB: WidgetId = WidgetId::new("nuova-scheda");
 pub(crate) const CLOSE_TAB: WidgetId = WidgetId::new("chiudi-scheda");
@@ -140,7 +144,47 @@ impl Files {
             let width = scaled(400.0).min(width - 2.0 * base::SPACE_4);
             layers.push(show_dialog(dialog, width));
         }
+        if let Some(dragged) = &self.dragged {
+            layers.push(self.show_dragged(dragged, width, scale));
+        }
         layers
+    }
+
+    /// Accanto al puntatore, ciò che succede lasciando gli elementi in quel punto.
+    fn show_dragged(&self, dragged: &Dragged, width: f32, scale: f32) -> Layer {
+        let mut selected = self.selected();
+        let what = match (selected.next(), selected.next()) {
+            (Some(item), None) => format!("«{}»", item.name),
+            _ => text::count(self.tab().selected.len()),
+        };
+        let effect = match &dragged.target {
+            None => "Lascia su una cartella".into(),
+            Some(Target::Trash) => "Elimina".into(),
+            Some(Target::Folder(kind, folder)) => {
+                let doing = match kind {
+                    Kind::Copy => "Copia",
+                    Kind::Move => "Sposta",
+                };
+                let place = self.title_of(&Place::Folder(folder.clone()));
+                format!("{doing} in «{place}»")
+            }
+        };
+        let root = Node::column([
+            Node::paragraph(what, TextRole::Label),
+            Node::paragraph(effect, TextRole::Caption),
+        ])
+        .padding(base::SPACE_2)
+        .surface(Surface::Panel);
+        let size = DRAGGED * scale;
+        // Mai sotto al puntatore: nasconderebbe la cartella.
+        let left = dragged.at.x + base::SPACE_3;
+        let left = if left + size > width {
+            (dragged.at.x - base::SPACE_3 - size).max(0.0)
+        } else {
+            left
+        };
+        let area = Rect::new(left, dragged.at.y + base::SPACE_3, size, 0.0);
+        Layer::new(DRAG, "Trascinamento", area, root)
     }
 
     fn sidebar(&self, width: f32) -> Node {

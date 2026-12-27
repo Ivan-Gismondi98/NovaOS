@@ -212,6 +212,7 @@ Peso 8, in corso.
 - QEMU, `rustyfiles`: RustyFiles, anteprime delle immagini
 - QEMU, `rustyfiles`: RustyFiles, preparazione di un disco vuoto o danneggiato
 - QEMU, `rustyfiles`: RustyFiles, archivi ZIP creati ed estratti
+- QEMU, `rustyfiles`: RustyFiles, file trascinati con il mouse
 - da fare: RustyTerminal
 - QEMU, `monitor`: RustyMonitor, con processore e memoria di ogni applicazione
 - da fare: RustySecurity
