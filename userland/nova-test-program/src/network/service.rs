@@ -11,12 +11,12 @@ use nova_rt::CallError;
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Event, Message};
 use nova_rt::memory::SharedMemory;
-use nova_rt::process::{Outcome, Priority, Program};
+use nova_rt::process::{Priority, Program};
 
 use super::{ECHO, LENGTH, LOCAL, REQUESTS, TIMEOUT, content, report};
 use crate::drivers::Session;
 use crate::ipc::ok;
-use crate::serving::Running;
+use crate::serving::{Running, group};
 
 /// Connessioni concesse a ogni client e in tutto.
 const PER_CLIENT: usize = 8;
@@ -72,7 +72,7 @@ fn echo(stream: &mut Stream, length: usize) {
 
 pub(super) fn check(session: Session, program: &Program, card: &Device) {
     let service = Running::start(
-        [Some(session.connect(MANIFEST.name))],
+        [Some(group(Some(session.connect(MANIFEST.name))))],
         program,
         Priority::Inherited,
     );
@@ -95,7 +95,7 @@ pub(super) fn check(session: Session, program: &Program, card: &Device) {
     assert!(network.status() == Err(Error::Unavailable));
     let start = nova_rt::now();
     let service = Running::start(
-        [Some(session.connect(MANIFEST.name))],
+        [Some(group(Some(session.connect(MANIFEST.name))))],
         program,
         Priority::Inherited,
     );
@@ -107,14 +107,34 @@ pub(super) fn check(session: Session, program: &Program, card: &Device) {
         (nova_rt::now() - start).as_millis()
     ));
 
-    // Senza driver il servizio termina, e segnala un errore perché il gestore lo riavvii.
-    let mut stream = open(&network);
+    // Senza scheda il servizio continua, come con un cavo scollegato: il computer comunica ancora con sé stesso.
+    let _stream = open(&network);
     session.close(card);
-    assert!(
-        service.end() == Some(Outcome::Exited(1)),
-        "servizio attivo senza scheda"
-    );
-    assert!(stream.receive(&mut [0; 8], Some(TIMEOUT)) == Err(Error::Unavailable));
+    let end = nova_rt::now() + TIMEOUT;
+    while done(network.status()).is_connected {
+        assert!(nova_rt::now() < end, "scheda ancora in uso");
+        ok(nova_rt::sleep(Duration::from_millis(5)));
+    }
+    talk_to_itself(&network);
+    let outcome = ok(service.process.outcome());
+    assert!(outcome.is_none(), "servizio interrotto senza scheda");
+    ok(service.process.stop());
+}
+
+fn talk_to_itself(network: &Network) {
+    let local = SocketAddr::new(Ipv4Addr::LOCALHOST.into(), 0);
+    let listener = done(network.listen(local));
+    let remote = SocketAddr::new(local.ip(), listener.port());
+    let mut near = done(network.connect(remote, Some(TIMEOUT)));
+    let mut accepted = done(listener.accept(Some(TIMEOUT)));
+    assert!(done(near.send(b"locale", Some(TIMEOUT))) == 6);
+    let mut data = [0; 6];
+    let end = nova_rt::now() + TIMEOUT;
+    while done(accepted.connection.receive(&mut data)).is_none() {
+        assert!(nova_rt::now() < end, "dati locali non ricevuti");
+        ok(nova_rt::sleep(Duration::from_millis(5)));
+    }
+    assert!(data == *b"locale");
 }
 
 /// Attende l'indirizzo. Fino ad allora le connessioni sono rifiutate.

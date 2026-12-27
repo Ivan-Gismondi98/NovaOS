@@ -197,7 +197,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `audio` | Suono riprodotto e registrato per intero con due [schede audio](../drivers/schede-audio.md) virtuali, che usano file al posto di quelle del computer; [servizio audio](../audio/servizio-audio.md) con più programmi, volumi e permessi |
 | `audio-hda` | Come sopra, con due schede Intel HDA simulate da QEMU |
 | `audio-usb` | Cuffie USB collegate, scelte e tolte mentre un programma suona. Ogni brano deve uscire dal dispositivo previsto |
-| `schede-a-caldo` | Una scheda audio e un controller USB [collegati e tolti](../kernel/dispositivi.md#collegamento-a-computer-acceso) mentre il sistema è acceso, usati con mouse, tastiera, chiavetta e suono |
+| `schede-a-caldo` | Una scheda audio, una di rete e un controller USB [collegati e tolti](../kernel/dispositivi.md#collegamento-a-computer-acceso) mentre il sistema è acceso, usati con suono, mouse, tastiera, chiavetta e una connessione che riprende |
 | `schermo` | Immagini, zone e puntatore su due [schermi](../drivers/schermi.md) virtuali, riletti punto per punto mentre la macchina è accesa |
 | `input` | [Tastiera, mouse, tavoletta e schermo tattile](../drivers/input.md) virtuali, azionati da `cargo nova` mentre la macchina è accesa |
 | `usb` | [Tastiera, mouse e tavoletta USB](../drivers/usb.md), collegati e tolti mentre la macchina è accesa |

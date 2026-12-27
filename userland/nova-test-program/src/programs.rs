@@ -14,7 +14,7 @@ use nova_rt::process::{Launch, Outcome, Priority, Program};
 use crate::drivers::Session;
 use crate::files::{Service, VOLUME, partition};
 use crate::ipc::{channel, ok};
-use crate::serving::Running;
+use crate::serving::{Running, group};
 
 const TRANSFER: usize = 1 << 20;
 /// Pagine del programma e di quelli che avvia.
@@ -139,7 +139,11 @@ pub(crate) fn run_linux_network(handle: u64) {
         let session = Session::start(&manager, &card);
         session.add_driver(&nova_ethernet_driver::MANIFEST, &Program(driver), [0; 2]);
         let channel = session.connect(nova_ethernet_driver::MANIFEST.name);
-        let running = Running::start([Some(channel)], &Program(program), Priority::Inherited);
+        let running = Running::start(
+            [Some(group(Some(channel)))],
+            &Program(program),
+            Priority::Inherited,
+        );
 
         let runtime = load(service, b"linux");
         let launch = Launch {

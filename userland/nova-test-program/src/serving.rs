@@ -5,11 +5,26 @@ use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Message, wait};
 use nova_rt::process::{Launch, Limits, Outcome, Priority, Process, Program};
-use nova_supervision::{CLIENT, CONNECT, MAX_NAME, PROTOCOL, READY, RENEW, RESOURCES, UNAVAILABLE};
+use nova_supervision::{
+    CLIENT, CONNECT, GROUP, MAX_NAME, PROTOCOL, READY, RENEW, RESOURCES, UNAVAILABLE,
+};
 
 use crate::ipc::ok;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Risorsa che raggruppa i driver dei dispositivi di un tipo, al massimo uno.
+pub(crate) fn group(driver: Option<Channel>) -> Channel {
+    let [near, far] = ok(Channel::pair());
+    let mut message = Message {
+        protocol: PROTOCOL,
+        kind: GROUP,
+        data: &[driver.is_some().into()],
+        handles: [driver.map(|driver| driver.0), None, None, None],
+    };
+    ok(near.send(&mut message, None));
+    far
+}
 
 pub(crate) struct Running {
     owner: Channel,

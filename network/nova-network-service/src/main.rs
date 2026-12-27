@@ -1,13 +1,14 @@
 //! Servizio di rete: unico programma che usa la scheda di rete e ne interpreta i pacchetti.
 //!
-//! I programmi vi accedono con `nova-net-client`. Se la scheda o i protocolli danno un errore il servizio
-//! termina, tutte le connessioni si chiudono e il gestore dei servizi lo riavvia.
+//! I programmi vi accedono con `nova-net-client`. Se la scheda si ferma, o viene tolta, il servizio continua e ne
+//! attende un'altra: nel frattempo è come se il cavo fosse scollegato.
 
 #![no_std]
 #![no_main]
 
 extern crate alloc;
 
+mod card;
 mod connection;
 mod guard;
 mod messages;
@@ -16,8 +17,9 @@ mod network;
 use core::arch::naked_asm;
 use core::time::Duration;
 
-use network::{Client, Network, Problem};
+use network::{Client, Network};
 use nova_net_protocol::{Access, PROTOCOL};
+use nova_rt::CallError;
 use nova_rt::heap::Heap;
 use nova_rt::ipc::Handle;
 use nova_service::{MAX_MESSAGE, Manager, Reply, Request, Resources, Service};
@@ -40,11 +42,21 @@ impl Service for Network {
     const PROTOCOL: u32 = PROTOCOL;
     const HAS_RESOURCES: bool = true;
     type Client = Client;
-    type Error = Problem;
+    type Error = CallError;
 
-    /// L'unica risorsa è un canale verso il driver della scheda.
-    fn start(manager: &mut Manager, [card, ..]: Resources) -> Result<Self, Problem> {
-        Self::open(manager, card.ok_or(Problem::Card)?)
+    /// L'unica risorsa raggruppa i driver delle schede: nessuno, se non ce n'è una.
+    fn start(manager: &mut Manager, [card, ..]: Resources) -> Result<Self, CallError> {
+        Self::open(manager, card)
+    }
+
+    fn needs_resources(&mut self) -> bool {
+        self.needs_card()
+    }
+
+    fn renew(&mut self, [card, ..]: Resources) {
+        if let Some(card) = card {
+            self.use_cards(card);
+        }
     }
 
     fn connect(&mut self, _: &str) -> Option<Client> {
@@ -58,7 +70,7 @@ impl Service for Network {
         client: &mut Client,
         request: Request,
         buffer: &mut [u8; MAX_MESSAGE],
-    ) -> Result<Reply<Client>, Problem> {
+    ) -> Result<Reply<Client>, CallError> {
         Ok(self.answer(client, request, buffer))
     }
 
@@ -74,7 +86,7 @@ impl Service for Network {
         self.next_work()
     }
 
-    fn update(&mut self, manager: &mut Manager) -> Result<(), Problem> {
+    fn update(&mut self, manager: &mut Manager) -> Result<(), CallError> {
         self.work(manager)
     }
 }

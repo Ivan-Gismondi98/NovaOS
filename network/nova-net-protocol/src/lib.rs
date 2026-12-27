@@ -55,8 +55,8 @@ pub mod reply {
     pub const ACCEPTED: u32 = 8;
     /// Dati: porta, su due byte. Handle: come [`OPENED`], per i messaggi di [`super::message`].
     pub const BOUND: u32 = 9;
-    /// Handle: canale che riceve un messaggio [`CABLE`] subito e poi a ogni cambiamento. Ne vale uno per
-    /// ogni client.
+    /// Handle: canale che riceve un messaggio [`CABLE`] subito, o quando c'è una scheda, e poi a ogni
+    /// cambiamento. Ne vale uno per ogni client.
     pub const WATCHING: u32 = 10;
     /// Dati: 1 se il cavo è collegato, altrimenti 0.
     pub const CABLE: u32 = 11;

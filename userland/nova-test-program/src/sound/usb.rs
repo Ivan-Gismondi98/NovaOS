@@ -16,12 +16,11 @@ use nova_sound_driver::MANIFEST as CARD;
 use nova_sound_port::{Card, CardError};
 use nova_usb_driver::MANIFEST as USB;
 
-use super::service::group;
 use super::{INTERRUPTED, PIECES, SHORT, TIMEOUT, done, drain, period, play, send};
 use crate::drivers::Session;
 use crate::input::{A, B, Reader, key};
 use crate::ipc::{channel, ok};
-use crate::serving::Running;
+use crate::serving::{Running, group};
 
 /// Periodi dopo i quali il servizio ha di certo cambiato scheda.
 const SETTLED: u32 = 200;

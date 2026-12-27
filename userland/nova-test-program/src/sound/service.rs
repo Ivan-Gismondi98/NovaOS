@@ -13,12 +13,11 @@ use nova_rt::process::{Outcome, Priority, Program};
 use nova_sound::{SILENCE, SLOTS};
 use nova_sound_driver::MANIFEST;
 use nova_sound_port::{Card, CardError};
-use nova_supervision::{GROUP, PROTOCOL as SUPERVISION};
 
 use super::{INTERRUPTED, PIECES, SHORT, TIMEOUT, check_recorded, period};
 use crate::drivers::Session;
 use crate::ipc::ok;
-use crate::serving::Running;
+use crate::serving::{Running, group};
 
 /// Porte concesse a ogni programma e in tutto.
 const PER_PROGRAM: usize = 4;
@@ -99,19 +98,6 @@ fn play(audio: &Audio, piece: u32, count: u32) {
 /// Risorse del servizio con una sola scheda, senza driver USB.
 fn card(session: &Session) -> [Option<Channel>; 2] {
     [Some(group(None)), Some(session.connect(MANIFEST.name))]
-}
-
-/// Prima risorsa del servizio, che raggruppa i driver USB.
-pub(super) fn group(usb: Option<Channel>) -> Channel {
-    let [near, far] = ok(Channel::pair());
-    let mut message = Message {
-        protocol: SUPERVISION,
-        kind: GROUP,
-        data: &[usb.is_some().into()],
-        handles: [usb.map(|driver| driver.0), None, None, None],
-    };
-    ok(near.send(&mut message, None));
-    far
 }
 
 /// Prove con la scheda che sa solo riprodurre.

@@ -2197,7 +2197,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "schede-a-caldo",
-        description: "controller USB e scheda audio collegati, usati e tolti a computer acceso",
+        description: "schede USB, audio e di rete collegate, usate e tolte a computer acceso",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -2206,9 +2206,11 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
-            "Alloggiamenti per dispositivi: 4",
+            "Alloggiamenti per dispositivi: 5",
             "Finestre pronte",
             "Driver audio pronto",
+            "Suono rete.persa: Played",
+            "Suono rete.ripristinata: Disabled",
             "Driver usb pronto",
             "Suono dispositivi.usb-collegato: Played",
             "Dispositivo tolto, driver: usb",

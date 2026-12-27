@@ -148,6 +148,7 @@ Peso 4, conclusa.
 - QEMU, `permessi`: UDP, IPv6 e nomi DNS
 - QEMU, `permessi`: rete, rete locale e connessioni in ingresso solo con il permesso
 - QEMU, `rete-intel`: driver per le schede Intel 82574L e 82576
+- QEMU, `schede-a-caldo`: schede di rete collegate e tolte senza chiudere le connessioni
 - da fare: schede di rete dei computer attuali, provate su hardware
 - da fare: Wi-Fi con WPA2 e WPA3
 - da fare: Bluetooth

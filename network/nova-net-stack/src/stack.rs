@@ -378,6 +378,19 @@ impl Stack {
         self.configuration.as_ref()
     }
 
+    /// Usa un'altra scheda, che ha questo indirizzo. Connessioni e porte restano aperte; segue [`Self::restart`].
+    ///
+    /// # Panics
+    ///
+    /// Se l'indirizzo non è quello di una sola scheda.
+    pub fn set_card(&mut self, address: Address) {
+        assert!(address.is_unicast(), "indirizzo della scheda non valido");
+        self.address = EthernetAddress(address.0);
+        self.interface.set_hardware_addr(self.address.into());
+        // Quelli in attesa hanno l'indirizzo di prima. Come ogni pacchetto perso, chi deve li ripete.
+        self.buffers.forget_own();
+    }
+
     /// Il cavo è stato ricollegato, forse a un'altra rete: chiede di nuovo gli indirizzi. Se restano gli
     /// stessi le connessioni continuano; quelli che nessuno conferma valgono ancora per poco.
     pub fn restart(&mut self, now: Duration) {

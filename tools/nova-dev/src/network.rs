@@ -27,6 +27,11 @@ pub(crate) fn path(directory: &Path) -> PathBuf {
     directory.join("rete.sock")
 }
 
+/// Rete di QEMU con un solo computer, all'indirizzo 10.0.2.100, che sulla porta 7 rimanda ciò che riceve.
+pub(crate) fn echo(name: &str) -> String {
+    format!("user,id={name},restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat")
+}
+
 /// Attende QEMU e gli risponde finché non termina, in un altro thread. Senza `has_v6` ci sono solo indirizzi IPv4, che
 /// non cambiano da una prova all'altra.
 pub(crate) fn start(directory: &Path, has_v6: bool) -> io::Result<()> {
