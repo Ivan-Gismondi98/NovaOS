@@ -15,6 +15,7 @@ use crate::disks::{Content, Disk, Disks};
 use crate::folder::{self, Finder, Item, Preview};
 use crate::picture::Step;
 use crate::text;
+use crate::thumbnails::Thumbnails;
 use crate::transfer::{Done, Failure, Kind, Transfer, clean, free_name, remove, save_folder};
 use crate::trash::{Trash, Trashed};
 use crate::view::{
@@ -175,6 +176,7 @@ pub struct Files {
     last_look: Instant,
     pub(crate) tabs: Vec<Tab>,
     pub(crate) current: usize,
+    pub(crate) thumbnails: Thumbnails,
     /// Elementi copiati o tagliati.
     clipboard: Option<(Kind, Vec<PathBuf>)>,
     pub(crate) job: Option<Job>,
@@ -203,6 +205,7 @@ impl Files {
             last_look: Instant::now(),
             tabs: vec![Tab::new(Place::Folder(root.clone()))],
             current: 0,
+            thumbnails: Thumbnails::default(),
             clipboard: None,
             job: None,
             undo: Vec::new(),
@@ -317,6 +320,7 @@ impl Files {
 
     /// Permette di modificare i dischi esterni che contengono questi percorsi, fino a [`Self::save`].
     fn change(&mut self, paths: &[PathBuf]) -> Result<(), String> {
+        self.thumbnails.stop();
         for disk in self.found.clone() {
             if !paths.iter().any(|path| path.starts_with(&disk.path)) {
                 continue;
@@ -1052,6 +1056,8 @@ impl Files {
             return false;
         }
         self.follow_prepared(&found);
+        // Un disco tolto e ricollegato può contenere altro.
+        self.thumbnails = Thumbnails::default();
         let gone = |path: &Path| {
             let was = |disk: &&Disk| path.starts_with(&disk.path);
             self.found.iter().any(|disk| was(&disk)) && !found.iter().any(|disk| was(&disk))
@@ -1327,7 +1333,8 @@ impl Application for Files {
             .as_ref()
             .is_some_and(|finder| !finder.is_done());
         let is_loading = matches!(self.tab().preview, Some(Preview::Loading(_)));
-        let is_busy = self.job.is_some() || is_searching || is_loading;
+        let is_waiting = self.thumbnails.is_waiting(&self.tab().items);
+        let is_busy = self.job.is_some() || is_searching || is_loading || is_waiting;
         Some(if is_busy {
             Duration::ZERO
         } else {
@@ -1366,11 +1373,15 @@ impl Application for Files {
                 }
             });
         }
+        let is_loading = matches!(tab.preview, Some(Preview::Loading(_)));
         if let Some(finder) = &mut tab.finder
             && !finder.is_done()
         {
             finder.step(&mut tab.items);
             has_changed = true;
+        } else if is_free && !is_loading {
+            // Il file scelto viene prima.
+            has_changed |= self.thumbnails.step(&self.tabs[self.current].items);
         }
         has_changed
     }

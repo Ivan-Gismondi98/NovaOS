@@ -184,6 +184,8 @@ pub(crate) enum Kind {
         detail: String,
         icon: &'static str,
         initial: Option<String>,
+        /// Al posto dell'icona.
+        picture: Option<Bitmap>,
         /// Assente se le righe si usano e basta, senza sceglierle.
         selected: Option<bool>,
     },
@@ -516,10 +518,20 @@ impl Node {
                 detail: detail.into(),
                 icon,
                 initial: None,
+                picture: None,
                 selected: None,
             },
         )
         .width(Length::Fill)
+    }
+
+    /// Un'immagine al posto dell'icona di una riga. Mantiene le proporzioni.
+    #[must_use]
+    pub fn with_picture(mut self, bitmap: Bitmap) -> Self {
+        if let Kind::ListItem { picture, .. } = &mut self.kind {
+            *picture = Some(bitmap);
+        }
+        self
     }
 
     pub fn dock_item(

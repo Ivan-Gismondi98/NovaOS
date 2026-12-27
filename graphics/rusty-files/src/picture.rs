@@ -16,6 +16,8 @@ use zune_jpeg::{JpegDecoder, ScanlineReadStatus};
 
 /// Lato più lungo di un'anteprima, in pixel.
 const SIDE: usize = 512;
+/// Lo stesso per una miniatura: il doppio di un'icona, per gli schermi ad alta densità.
+const THUMBNAIL: usize = 64;
 /// Lato massimo di un'immagine.
 const MAX_SIDE: usize = 1 << 15;
 /// Byte di un file JPEG, che si legge per intero.
@@ -60,13 +62,13 @@ struct Reduced {
 }
 
 impl Reduced {
-    fn new(width: usize, height: usize) -> Self {
+    fn new(width: usize, height: usize, limit: usize) -> Self {
         let longest = width.max(height);
         let reduce = |side: usize| {
-            if longest <= SIDE {
+            if longest <= limit {
                 side
             } else {
-                (side * SIDE / longest).max(1)
+                (side * limit / longest).max(1)
             }
         };
         let to = (reduce(width), reduce(height));
@@ -138,6 +140,16 @@ impl Reduced {
     }
 }
 
+/// Miniatura di un'anteprima.
+pub(crate) fn shrink(picture: &Bitmap) -> Option<Bitmap> {
+    let (width, height) = (usize::from(picture.width()), usize::from(picture.height()));
+    let mut reduced = Reduced::new(width, height, THUMBNAIL);
+    for row in picture.pixels().chunks_exact(width * 4) {
+        reduced.add(row, 4);
+    }
+    reduced.finish(1)
+}
+
 /// Il file inizia come un'immagine di un tipo noto.
 pub(crate) fn open(path: &Path) -> Option<Result<Loading, &'static str>> {
     let mut file = File::open(path).ok()?;
@@ -165,7 +177,7 @@ impl Loading {
     fn new(source: Source, (width, height): (usize, usize), orientation: u8) -> Self {
         Self {
             source,
-            reduced: Reduced::new(width, height),
+            reduced: Reduced::new(width, height, SIDE),
             rows: height,
             orientation,
         }
