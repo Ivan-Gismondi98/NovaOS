@@ -89,6 +89,9 @@ pub struct WindowManager {
     pub(crate) lock_delay: Option<Duration>,
     /// Ultima volta che qualcuno ha usato il computer.
     pub(crate) last_use: Duration,
+    /// Quanto attendere prima di spegnere gli schermi.
+    pub(crate) sleep_delay: Option<Duration>,
+    pub(crate) is_asleep: bool,
     /// Lo ha chiesto e chi avvia il sistema non lo sa ancora.
     pub(crate) has_asked_lock: bool,
     /// Da dire, se un lettore dello schermo è acceso. Conta solo l'ultima.
@@ -123,6 +126,8 @@ impl WindowManager {
             can_lock: false,
             lock_delay: None,
             last_use: Duration::ZERO,
+            sleep_delay: None,
+            is_asleep: false,
             has_asked_lock: false,
             description: None,
             desktops: Desktops::default(),

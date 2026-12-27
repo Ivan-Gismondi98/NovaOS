@@ -82,6 +82,8 @@ pub struct Preferences {
     pub reads_aloud: bool,
     /// Minuti senza usare il computer dopo i quali lo schermo si blocca. `None`: mai.
     pub lock_after: Option<u8>,
+    /// Minuti senza usare il computer dopo i quali gli schermi si spengono. `None`: mai.
+    pub sleep_after: Option<u8>,
     pub time_zone: TimeZone,
     /// Percentuale con cui ingrandire tutto ciò che è sullo schermo, oltre a quanto decide il sistema.
     pub zoom: u16,
@@ -115,6 +117,7 @@ impl Default for Preferences {
             dock_size: DockSize::NORMAL,
             reads_aloud: false,
             lock_after: Some(10),
+            sleep_after: Some(15),
             time_zone: TimeZone::INITIAL,
             zoom: 100,
         }

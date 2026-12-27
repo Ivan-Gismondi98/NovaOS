@@ -202,6 +202,7 @@ Peso 8, in corso.
 - QEMU, `desktop`: dissolvenza di ciò che si chiude e del cambio di desktop
 - QEMU, `accesso`: schermata di accesso e blocco dello schermo, anche durante un guasto
 - QEMU, `inattivita`: blocco automatico dopo un periodo di inattività
+- QEMU, `inattivita`: schermo spento quando nessuno usa il computer
 - QEMU, `impostazioni`: RustySettings, con aspetto, dock e permessi delle applicazioni
 - QEMU, `impostazioni`: pagina Account, per cambiare la propria password
 - QEMU, `impostazioni`: gestione degli altri utenti da parte di un amministratore

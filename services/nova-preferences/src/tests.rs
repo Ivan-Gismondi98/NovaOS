@@ -33,6 +33,7 @@ fn unusual() -> Preferences {
         dock_size: DockSize::from_percent(120).unwrap(),
         reads_aloud: true,
         lock_after: None,
+        sleep_after: Some(30),
         time_zone: TimeZone::find("Asia/Kathmandu").unwrap(),
         zoom: 150,
     }
@@ -66,6 +67,7 @@ fn the_file_is_readable() {
          dimensione-dock = 120%\n\
          lettore-schermo = acceso\n\
          blocco-automatico = mai\n\
+         spegni-schermo = 30\n\
          ingrandimento = 150%\n\
          fuso-orario = Asia/Kathmandu\n"
     );

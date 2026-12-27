@@ -242,7 +242,10 @@ impl Server {
         if let Some(text) = self.windows.take_description() {
             self.reader.say(text);
         }
-        self.windows.lock_if_unused(nova_rt::now());
+        let now = nova_rt::now();
+        self.windows.lock_if_unused(now);
+        self.windows.sleep_if_unused(now);
+        self.is_stale |= self.screens.set_asleep(self.windows.is_asleep());
         self.report_lock();
         let screens = &mut self.screens;
         self.programs
@@ -281,9 +284,9 @@ impl Server {
         self.screens.set_theme(theme);
         self.windows.set_style(style(&theme), appearance);
         self.reader.turn(appearance.is_read_aloud);
-        let minutes = preferences.lock_after;
-        let delay = minutes.map(|minutes| Duration::from_secs(60 * u64::from(minutes)));
-        self.windows.set_lock_delay(delay);
+        let delay = |minutes: Option<u8>| Some(Duration::from_secs(60 * u64::from(minutes?)));
+        self.windows.set_lock_delay(delay(preferences.lock_after));
+        self.windows.set_sleep_delay(delay(preferences.sleep_after));
         self.is_stale = true;
         true
     }
@@ -352,6 +355,7 @@ impl Server {
             self.next_style,
             self.notice_end,
             self.windows.next_lock(),
+            self.windows.next_sleep(),
             self.inputs.next_turn(),
             self.reader.next_attempt(),
         ]
@@ -363,6 +367,8 @@ impl Server {
 
     fn point(&mut self) -> Result<(), Problem> {
         let cursor = self.inputs.cursor(&self.windows);
+        // Senza un'immagine la scheda non può mostrarlo.
+        let cursor = cursor.filter(|_| !self.windows.is_asleep());
         let position = self.windows.pointer_position();
         self.is_stale |= self.screens.point(cursor, position, &mut self.painter)?;
         Ok(())

@@ -284,6 +284,7 @@ fn run(
             user.set_pointer((x.parse()?, y.parse()?));
             Ok(())
         }
+        ["spento"] => user.see_dark(),
         ["puntatore-al-centro"] => {
             user.center_pointer();
             Ok(())

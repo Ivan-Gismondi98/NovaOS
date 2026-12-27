@@ -1326,6 +1326,25 @@ fn the_pointer_and_the_windows_stay_in_place_when_everything_grows() {
 }
 
 #[test]
+fn unused_screens_go_dark_until_someone_comes_back() {
+    let mut manager = manager();
+    let minutes = |count: u64| Duration::from_secs(60 * count);
+    manager.used(minutes(1));
+    manager.sleep_if_unused(minutes(100));
+    assert!(!manager.is_asleep());
+    manager.set_sleep_delay(Some(minutes(5)));
+    assert_eq!(manager.next_sleep(), Some(minutes(6)));
+    manager.sleep_if_unused(minutes(5));
+    assert!(!manager.is_asleep());
+    manager.sleep_if_unused(minutes(6));
+    assert!(manager.is_asleep());
+    assert_eq!(manager.next_sleep(), None);
+    manager.used(minutes(7));
+    assert!(!manager.is_asleep());
+    assert_eq!(manager.next_sleep(), Some(minutes(12)));
+}
+
+#[test]
 fn a_taller_title_leaves_the_content_in_place() {
     let mut manager = manager();
     let mut program = Program::new(&mut manager);

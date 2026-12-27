@@ -309,6 +309,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0158](0158-fuso-orario.md) | Fuso orario di ogni utente | Presa durante la delega della notte, da rivedere |
 | [0159](0159-rustyterminal.md) | RustyTerminal, finestra dei programmi da riga di comando | Presa durante la delega della notte, da rivedere |
 | [0170](0170-ingrandimento.md) | Ingrandimento di tutto lo schermo scelto dall'utente | Presa durante la delega della notte, da rivedere |
+| [0171](0171-spegnimento-dello-schermo.md) | Spegnimento dello schermo quando nessuno usa il computer | Presa durante la delega della notte, da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |
 | [0162](0162-interruzione-dei-programmi.md) | Interruzione di un programma tradotto che calcola | Approvata per delega, da rivedere |
