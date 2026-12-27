@@ -31,7 +31,7 @@ const MODULE_FILE: &str = "::/nova/prova.txt";
 const MODULE: &str = "modulo di prova di NOVA OS\n";
 
 /// Programmi del supporto di installazione: nome, percorso e nome del modulo.
-const MEDIUM_PROGRAMS: [(&str, &str, &str); 4] = [
+const MEDIUM_PROGRAMS: [(&str, &str, &str); 5] = [
     ("nova-rescue", "::/nova/recupero.elf", "sistema"),
     (
         "nova-rescue-test",
@@ -48,13 +48,14 @@ const MEDIUM_PROGRAMS: [(&str, &str, &str); 4] = [
         "::/nova/driver-disco.elf",
         "driver-disco",
     ),
+    ("nova-sata-driver", "::/nova/driver-sata.elf", "driver-sata"),
 ];
 
 const PROGRAM_FILE: &str = "::/nova/programma.elf";
 const MANAGER_FILE: &str = "::/nova/servizi.elf";
 const MANAGER_MODULE: &str = "module_path: boot():/nova/servizi.elf\nmodule_string: servizi\n";
 /// Moduli aggiunti agli scenari con dispositivi: nome del programma, percorso e nome del modulo.
-const DEVICE_PROGRAMS: [(&str, &str, &str); 13] = [
+const DEVICE_PROGRAMS: [(&str, &str, &str); 14] = [
     (
         "nova-device-manager",
         "::/nova/dispositivi.elf",
@@ -70,6 +71,7 @@ const DEVICE_PROGRAMS: [(&str, &str, &str); 13] = [
         "::/nova/driver-disco.elf",
         "driver-disco",
     ),
+    ("nova-sata-driver", "::/nova/driver-sata.elf", "driver-sata"),
     (
         "nova-ethernet-driver",
         "::/nova/driver-rete.elf",

@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `█░░░░░░░░░` 17% fatto, 83% da fare.**
+**Totale: `█░░░░░░░░░` 18% fatto, 82% da fare.**
 
-Su 148 voci, 4 sono complete, 59 funzionano solo in QEMU e 85 sono da fare.
+Su 148 voci, 4 sono complete, 60 funzionano solo in QEMU e 84 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -43,7 +43,7 @@ Su 148 voci, 4 sono complete, 59 funzionano solo in QEMU e 85 sono da fare.
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
-| 7 | Driver e dispositivi virtuali | `██░░░░░░░░` 25% | 0 | 6 | 6 | 4 | conclusa |
+| 7 | Driver e dispositivi virtuali | `██░░░░░░░░` 29% | 0 | 7 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 10 | Rete | `█░░░░░░░░░` 15% | 0 | 3 | 7 | 4 | conclusa |
@@ -99,7 +99,7 @@ I driver sono programmi isolati. Un gestore sceglie quello adatto a ogni disposi
 
 | Dispositivo | Supporto attuale |
 |---|---|
-| Dischi | VirtIO, NVMe e chiavette USB, provati con dischi simulati. Le chiavette si collegano e si tolgono a computer acceso; un errore o un disco lento non fermano la tastiera |
+| Dischi | VirtIO, NVMe, SATA e chiavette USB, provati con dischi simulati. Il sistema si installa e si avvia anche da un disco SATA. Le chiavette si collegano e si tolgono a computer acceso; un errore o un disco lento non fermano la tastiera |
 | Rete | Scheda VirtIO |
 | Audio | Scheda VirtIO |
 | Grafica | Scheda VirtIO, con lo schermo preparato dal firmware come riserva |
@@ -108,7 +108,7 @@ I driver sono programmi isolati. Un gestore sceglie quello adatto a ogni disposi
 
 A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dati personali. Nessuno lo invia.
 
-**Limiti:** nessun dispositivo fisico è stato provato. Le chiavette sono riconosciute dal driver, ma il sistema non le apre ancora e i loro file non compaiono. Mancano concentratori e altri dispositivi USB, SATA, Wi-Fi, Bluetooth, touchpad e driver per schede grafiche reali.
+**Limiti:** nessun dispositivo fisico è stato provato. Le chiavette sono riconosciute dal driver, ma il sistema non le apre ancora e i loro file non compaiono. Mancano concentratori e altri dispositivi USB, Wi-Fi, Bluetooth, touchpad e driver per schede grafiche reali.
 
 **Approfondimenti:** [dispositivi](docs/kernel/dispositivi.md) · [gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) · [dischi](docs/drivers/dischi.md) · [schede di rete](docs/drivers/schede-di-rete.md) · [schede audio](docs/drivers/schede-audio.md) · [tastiere, mouse e schermi tattili](docs/drivers/input.md) · [USB](docs/drivers/usb.md) · [schermi](docs/drivers/schermi.md) · [diagnostica locale](docs/services/diagnostica.md)
 <!-- fine area: driver -->

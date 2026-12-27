@@ -20,9 +20,10 @@ use nova_partition::{Partition, Table};
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::process::{Outcome, Priority};
+use nova_sata_driver::MANIFEST as SATA_DRIVER;
 use nova_startup::{
     Child, DEVICE_PAGES, Error, MAX_NEWS, Resources, abandoned_name, add_driver, connect_all,
-    identity, start_devices,
+    identity, start_devices, take_disks,
 };
 use nova_supervision::{rescue, system};
 
@@ -80,8 +81,14 @@ fn run(resources: &Resources) -> Result<Outcome, Error> {
     let devices = start_devices(resources)?;
     add_driver(&devices, resources, "driver-disco", &DISK_DRIVER)?;
     let mut count = 0;
+    let mut controllers = 0;
     for device in &resources.devices {
-        count += u8::from(DISK_DRIVER.suitability(identity(device)?).is_some());
+        let identity = identity(device)?;
+        count += u8::from(DISK_DRIVER.suitability(identity).is_some());
+        controllers += u8::from(SATA_DRIVER.suitability(identity).is_some());
+    }
+    if controllers > 0 {
+        add_driver(&devices, resources, "driver-sata", &SATA_DRIVER)?;
     }
 
     let pages = resources.pages.saturating_sub(OWN_PAGES + DEVICE_PAGES);
@@ -98,7 +105,10 @@ fn run(resources: &Resources) -> Result<Outcome, Error> {
         log!("Un disco non risponde");
         Ok::<_, Error>(())
     };
-    for disk in connect_all(&devices, &DISK_DRIVER, count, DISK_TIMEOUT, abandoned)? {
+    let mut disks = connect_all(&devices, &DISK_DRIVER, count, DISK_TIMEOUT, abandoned)?;
+    let drivers = connect_all(&devices, &SATA_DRIVER, controllers, DISK_TIMEOUT, abandoned)?;
+    disks.extend(take_disks(&drivers));
+    for disk in disks {
         match recognize(disk, has_medium) {
             Some(Found::Medium(medium)) => {
                 has_medium = true;

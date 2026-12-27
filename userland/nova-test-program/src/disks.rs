@@ -3,14 +3,17 @@
 use core::ops::Range;
 use core::time::Duration;
 
-use nova_block::{Description, MAX_LENGTH, PROTOCOL, Part, Request, SECTOR, Transfer, reply};
+use nova_block::{
+    Description, MAX_LENGTH, PROTOCOL, Part, Request, SECTOR, Transfer, removable, reply,
+};
 use nova_disk_driver::MANIFEST;
 use nova_driver::MAX_CLIENTS;
 use nova_rt::device::Device;
-use nova_rt::ipc::{Channel, Event, Handle, Message};
+use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
 use nova_rt::memory::{Mapping, SharedMemory};
 use nova_rt::process::Program;
-use nova_rt::{CONTIGUOUS_MEMORY, Rights};
+use nova_rt::{CONTIGUOUS_MEMORY, CallError, Rights};
+use nova_sata_driver::MANIFEST as SATA;
 
 use crate::drivers::Session;
 use crate::ipc::{channel, ok};
@@ -27,6 +30,7 @@ pub(crate) const REWRITTEN: u8 = 2;
 const MEMORY: usize = 1 << 20;
 /// Memoria dei client che leggono pochi settori.
 const SMALL: usize = 4096;
+pub(crate) const LIMIT: Option<Duration> = Some(Duration::from_secs(20));
 
 fn content(sector: u64, seed: u8) -> [u8; SECTOR] {
     let mut data = core::array::from_fn(|index| (sector as usize * 31 + index * 7) as u8 ^ seed);
@@ -86,7 +90,7 @@ impl Disk {
             handles: [handle, None, None, None],
         };
         ok(self.channel.send(&mut message, None));
-        let received = ok(self.channel.receive(answer, Some(Duration::from_secs(20))));
+        let received = ok(self.channel.receive(answer, LIMIT));
         assert!(received.protocol == PROTOCOL, "protocollo errato");
         (received.kind, &answer[..received.length])
     }
@@ -126,7 +130,7 @@ impl Disk {
             ..Message::default()
         };
         ok(self.channel.send(&mut message, None));
-        let received = ok(self.channel.receive(&mut [], Some(Duration::from_secs(20))));
+        let received = ok(self.channel.receive(&mut [], LIMIT));
         match (received.kind, received.handles) {
             (reply::SHARED, [Some(channel), None, None, None]) => Ok(Channel(channel)),
             (kind, _) => Err(kind),
@@ -170,6 +174,52 @@ impl Disk {
     }
 }
 
+/// Canale con cui si ottengono i dischi, e avviso di quelli nuovi.
+pub(crate) struct Finder {
+    channel: Channel,
+    event: Event,
+}
+
+/// Restituisce il tipo della risposta e il suo handle.
+pub(crate) fn ask(channel: &Channel, kind: u32) -> Result<(u32, Option<Handle>), CallError> {
+    let mut message = Message {
+        protocol: removable::PROTOCOL,
+        kind,
+        ..Message::default()
+    };
+    channel.send(&mut message, None)?;
+    let received = channel.receive(&mut [], LIMIT)?;
+    let [handle, ..] = received.handles;
+    Ok((received.kind, handle))
+}
+
+impl Finder {
+    pub(crate) fn new(channel: Channel) -> Self {
+        let (removable::WATCHING, Some(event)) = ok(ask(&channel, removable::WATCH)) else {
+            panic!("avvisi negati");
+        };
+        let event = Event(event);
+        Self { channel, event }
+    }
+
+    pub(crate) fn take(&self) -> Option<Channel> {
+        match ok(ask(&self.channel, removable::TAKE)) {
+            (removable::DISK, Some(disk)) => Some(Channel(disk)),
+            (removable::NONE, None) => None,
+            _ => panic!("risposta errata"),
+        }
+    }
+
+    /// Attende un disco nuovo.
+    pub(crate) fn wait(&self) -> Disk {
+        ok(wait(&[&self.event.0], LIMIT));
+        match self.take() {
+            Some(disk) => Disk::new(disk),
+            None => panic!("disco nuovo assente"),
+        }
+    }
+}
+
 pub(crate) fn transfer(sectors: &Range<u64>, offset: usize) -> Transfer {
     Transfer {
         sector: sectors.start,
@@ -193,17 +243,7 @@ pub(crate) fn use_disks(handle: u64) {
 
     let disk = Device(disk);
     with_disk(&disk, &|session, disk| {
-        write_and_read(disk, MEMORY);
-        let _ = nova_rt::log("Letture e scritture provate");
-        provoke_errors(disk);
-        let _ = nova_rt::log("Errori del disco provati");
-        replace_clients(session, disk);
-        let _ = nova_rt::log("Memoria dei client provata");
-        share_parts(session, disk);
-        let _ = nova_rt::log("Parti del disco provate");
-        measure(disk);
-        wait_for_slow_disk(disk);
-        let _ = nova_rt::log("Disco lento atteso");
+        use_disk(&|| session.connect(MANIFEST.name), disk);
     });
     // Un nuovo driver, dopo il ripristino del dispositivo.
     with_disk(&disk, &|_, disk| {
@@ -218,6 +258,61 @@ pub(crate) fn use_disks(handle: u64) {
         disk.expect_content(WRITTEN, ORIGINAL);
         let _ = nova_rt::log("Disco in sola lettura provato");
     });
+}
+
+/// Le prove comuni a ogni tipo di disco. `connect` restituisce un nuovo canale verso lo stesso disco.
+fn use_disk(connect: &dyn Fn() -> Channel, disk: &Disk) {
+    write_and_read(disk, MEMORY);
+    let _ = nova_rt::log("Letture e scritture provate");
+    provoke_errors(disk);
+    let _ = nova_rt::log("Errori del disco provati");
+    replace_clients(connect, disk);
+    let _ = nova_rt::log("Memoria dei client provata");
+    share_parts(connect, disk);
+    let _ = nova_rt::log("Parti del disco provate");
+    measure(disk);
+    wait_for_slow_disk(disk);
+    let _ = nova_rt::log("Disco lento atteso");
+}
+
+/// Due dischi dello stesso controller, che il kernel non può ripristinare.
+pub(crate) fn use_sata_disks(handle: u64) {
+    let received = ok(channel(handle).receive(&mut [], None));
+    let [Some(manager), Some(driver), Some(controller), None] = received.handles else {
+        panic!("risorse assenti");
+    };
+    let (manager, driver, controller) = (Program(manager), Program(driver), Device(controller));
+    let start = || {
+        let session = Session::start(&manager, &controller);
+        session.add_driver(&SATA, &driver, [0; 2]);
+        session
+    };
+
+    let session = start();
+    let finder = Finder::new(session.connect(SATA.name));
+    let first = finder.wait();
+    {
+        let Some(second) = finder.take().map(Disk::new) else {
+            panic!("secondo disco assente");
+        };
+        assert!(finder.take().is_none(), "disco consegnato due volte");
+        second.expect_content(WRITTEN, ORIGINAL);
+    }
+    let connect = || match first.try_share(0..SECTORS) {
+        Ok(channel) => channel,
+        Err(_) => panic!("canale non concesso"),
+    };
+    use_disk(&connect, &first);
+    drop(first);
+    session.close(&controller);
+
+    let session = start();
+    let finder = Finder::new(session.connect(SATA.name));
+    let first = finder.wait();
+    first.expect_content(WRITTEN, REWRITTEN);
+    let _ = nova_rt::log("Contenuto conservato");
+    drop(first);
+    session.close(&controller);
 }
 
 pub(crate) fn write_and_read(disk: &Disk, largest: usize) {
@@ -299,7 +394,7 @@ pub(crate) fn provoke_errors(disk: &Disk) {
 }
 
 /// Memoria senza diritti sufficienti, già usata, assente o sostituita.
-fn replace_clients(session: &Session, disk: &Disk) {
+fn replace_clients(connect: &dyn Fn() -> Channel, disk: &Disk) {
     let read = Request::Read(transfer(&(0..1), 0));
     let write = Request::Write(transfer(&WRITTEN, SECTOR));
     // Il disco legge questa memoria ma non la può modificare.
@@ -327,7 +422,7 @@ fn replace_clients(session: &Session, disk: &Disk) {
 
     // Più client di quanti il driver ne accolga insieme: ogni chiusura libera posto e memoria.
     for _ in 0..3 * MAX_CLIENTS {
-        let other = Disk::new(session.connect(MANIFEST.name));
+        let other = Disk::new(connect());
         other.expect_content(0..2, ORIGINAL);
         disk.expect_content(2..4, ORIGINAL);
         // La stessa memoria non serve due client.
@@ -341,7 +436,7 @@ fn replace_clients(session: &Session, disk: &Disk) {
 }
 
 /// Chi riceve una parte del disco non deve raggiungere il resto.
-fn share_parts(session: &Session, disk: &Disk) {
+fn share_parts(connect: &dyn Fn() -> Channel, disk: &Disk) {
     let whole = disk.describe();
     let part = disk.share(WRITTEN);
     let expected = Description {
@@ -390,7 +485,7 @@ fn share_parts(session: &Session, disk: &Disk) {
     // Un posto liberato non conserva i limiti di chi lo occupava, né li perde chi resta.
     for _ in 0..3 * MAX_CLIENTS {
         let part = disk.share(WRITTEN);
-        let other = Disk::with_memory(session.connect(MANIFEST.name), SMALL);
+        let other = Disk::with_memory(connect(), SMALL);
         assert!(other.describe() == whole, "limite di un altro client");
         first_is(&part, WRITTEN.start);
     }

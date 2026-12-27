@@ -1,6 +1,6 @@
 # Dispositivi
 
-Il kernel non contiene driver: riconosce i dispositivi PCI e ne concede l'uso a programmi isolati. Le scelte e i motivi sono nelle decisioni [0012](../decisions/0012-dispositivi-e-driver.md) e [0014](../decisions/0014-isolamento-dei-dispositivi.md).
+Il kernel non contiene driver: riconosce i dispositivi PCI e ne concede l'uso a programmi isolati. Le scelte e i motivi sono nelle decisioni [0012](../decisions/0012-dispositivi-e-driver.md), [0014](../decisions/0014-isolamento-dei-dispositivi.md) e [0112](../decisions/0112-dischi-sata.md).
 
 **L'interfaccia è provvisoria** e provata solo con dispositivi virtuali di QEMU. Non indica compatibilità con hardware fisico.
 
@@ -26,7 +26,7 @@ Una regione di registri resta esclusa se non è allineata a una pagina, se divid
 
 L'handle di un dispositivo ha due diritti: `OPEN` per usarlo e `USE_MEMORY` per fargli raggiungere la memoria. Il secondo serve anche agli interrupt, che sono scritture in memoria.
 
-La **tabella degli interrupt** resta riservata al kernel: chi la modifica può far scrivere il dispositivo ovunque. Le sue pagine mancano tra i registri del programma, che si interrompe se tenta di leggerle.
+La **tabella degli interrupt** resta riservata al kernel: chi la modifica può far scrivere il dispositivo ovunque. Le sue pagine mancano tra i registri del programma, che si interrompe se tenta di leggerle. I dispositivi senza tabella (MSI) hanno un solo interrupt, che il kernel imposta nella configurazione PCI.
 
 ## Schermo del firmware
 
@@ -43,7 +43,10 @@ L'uso finisce quando il programma ha chiuso l'handle e non vede più registri e 
 
 Se il dispositivo non sa ripristinarsi da solo, il kernel ripristina l'intero bus tramite il collegamento che lo precede, ma soltanto se non vi si trova nessun'altra funzione.
 
-Se nemmeno questo è possibile, e il dispositivo ha avuto accesso alla memoria, resta spento fino al riavvio. Senza isolamento **quella memoria non viene più riutilizzata**; con l'isolamento attivo torna disponibile, perché il dispositivo non può più raggiungerla.
+Se nemmeno questo è possibile, e il dispositivo ha avuto accesso alla memoria:
+
+- senza isolamento resta spento fino al riavvio, e **quella memoria non viene più riutilizzata**;
+- con l'isolamento attivo la memoria torna disponibile, perché il dispositivo non può più raggiungerla, e il dispositivo passa al driver successivo. **Quel driver deve ripristinarlo da sé prima di chiedere memoria**, perché lo trova come il precedente lo ha lasciato.
 
 ## Isolamento della memoria
 
@@ -83,6 +86,7 @@ Regole per chi modifica il kernel:
 |---|---|---|
 | Generatore di numeri casuali VirtIO 1.x (`1af4:1044`) | QEMU 8.2, macchina Q35 | Registri, interrupt, memoria condivisa e ripristino provati |
 | Disco VirtIO 1.x (`1af4:1042`) | QEMU 8.2, macchina Q35 | Lettura, scrittura, svuotamento, errori e sola lettura provati |
+| Controller SATA della scheda madre (`8086:2922`) | QEMU 8.2, macchina Q35 | Interrupt MSI, lettura, scrittura, errori e nuovo driver senza ripristino provati |
 | Disco NVMe (`1b36:0010`) | QEMU 8.2, macchina Q35 | Lettura, scrittura, svuotamento ed errori provati |
 
 Nessun altro dispositivo è stato provato.
@@ -97,7 +101,7 @@ In QEMU, scenario `dispositivi`:
 - uso doppio, diritti mancanti e argomenti errati;
 - accesso alla tabella degli interrupt;
 - programma che termina, o viene fermato, con richieste in corso: il successivo trova il dispositivo ripristinato e nessuna pagina manca;
-- dispositivo senza ripristino, che non viene più concesso.
+- dispositivo senza ripristino, che non viene più concesso, o con l'isolamento viene usato da un altro programma.
 
 Lo scenario `iommu` ripete queste prove con l'isolamento attivo, dopo aver controllato che un driver non riesca a far scrivere il dispositivo in una pagina altrui. Fallisce se si toglie l'unità, se le tabelle consentono pagine in più o se un interrupt risulta di un altro dispositivo.
 
@@ -108,7 +112,7 @@ Entrambi riescono anche con il kernel ottimizzato e con 1 e 8 processori. `dispo
 - Isolamento della memoria provato solo con l'unità simulata da QEMU. Mancano AMD-Vi, più unità e aree riservate, frequenti sui computer reali.
 - Un dispositivo virtuale che dichiara di non rispettare l'isolamento (VirtIO senza `ACCESS_PLATFORM`) lo aggira: decide chi configura la macchina virtuale.
 - I driver conoscono gli indirizzi fisici della propria memoria condivisa.
-- Solo interrupt MSI-X. Mancano MSI e linee tradizionali.
+- Interrupt MSI-X e MSI, questi uno solo per dispositivo. Mancano le linee tradizionali.
 - Un dispositivo che invia interrupt senza sosta rallenta il sistema: non c'è ancora un freno.
 - Nessun dispositivo aggiunto o rimosso a sistema acceso, nessun risparmio energetico.
 - I trasferimenti in corso si considerano conclusi dopo l'attesa prevista dallo standard.

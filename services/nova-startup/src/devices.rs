@@ -3,22 +3,25 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use nova_block::removable;
 use nova_driver_manifest::{
     ABANDONED, ADD_DEVICE, ADD_DRIVER, CONNECT, CONNECTED, Identity, MAX_MANIFEST, MAX_NAME,
     Manifest, PROTOCOL, UNAVAILABLE,
 };
 use nova_rt::Rights;
 use nova_rt::device::Device;
-use nova_rt::ipc::{Channel, Received};
+use nova_rt::ipc::{Channel, Message, Received};
 use nova_rt::process::Priority;
 
 use crate::{Child, Error, Resources};
 
 /// Pagine del gestore, comprese quelle dei driver.
-pub const DEVICE_PAGES: u64 = 2800;
+pub const DEVICE_PAGES: u64 = 3100;
 /// Byte di un avviso del gestore.
 pub const MAX_NEWS: usize = 8 + MAX_NAME;
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Tempo concesso a un driver già pronto per consegnare un disco.
+const TAKE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Attesa tra due richieste mentre un driver si prepara.
 const RETRY: Duration = Duration::from_millis(20);
 
@@ -126,6 +129,31 @@ pub fn connect_all<E: From<Error>>(
         channels.extend(connect(skipped, &mut 0)?);
     }
     Ok(channels)
+}
+
+/// Canali verso i dischi di driver che ne possono avere più di uno. Se un driver si interrompe, i suoi dischi mancano.
+pub fn take_disks(drivers: &[Channel]) -> Vec<Channel> {
+    let take = |driver: &Channel| {
+        let mut message = Message {
+            protocol: removable::PROTOCOL,
+            kind: removable::TAKE,
+            ..Message::default()
+        };
+        driver.send(&mut message, Some(TAKE_TIMEOUT)).ok()?;
+        let received = driver.receive(&mut [], Some(TAKE_TIMEOUT)).ok()?;
+        match (received.kind, received.handles) {
+            (removable::DISK, [Some(disk), ..]) => Some(Channel(disk)),
+            _ => None,
+        }
+    };
+    // Un disco già preso non viene consegnato di nuovo finché il suo canale è aperto.
+    let mut disks = Vec::new();
+    for driver in drivers {
+        while let Some(disk) = take(driver) {
+            disks.push(disk);
+        }
+    }
+    disks
 }
 
 /// Nome del driver a cui il gestore ha rinunciato, se il messaggio dice questo.

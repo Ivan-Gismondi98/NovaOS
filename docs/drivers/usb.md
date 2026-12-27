@@ -59,7 +59,7 @@ In QEMU:
 
 ## Limiti attuali
 
-- Servono interrupt MSI-X. I controller che offrono solo MSI non funzionano.
+- I controller che offrono solo interrupt MSI dovrebbero funzionare, ma con l'USB si è provato solo MSI-X.
 - Se un controller non può essere ripristinato, dopo un guasto del driver resta spento fino al riavvio del computer.
 - I dispositivi dietro un concentratore, anche interno, non vengono riconosciuti.
 - Le spie della tastiera non si accendono e gli schermi tattili sono ignorati.

@@ -5,6 +5,8 @@
 - **Approvata da:** Claude, con le opzioni consigliate, come chiesto dal responsabile del progetto per il lavoro notturno
 - **Riferimenti:** specifica, cap. 11; DO, cap. 6 (Fase 7)
 
+> La decisione [0112](0112-dischi-sata.md) aggiunge gli interrupt MSI e permette di riusare, con l'isolamento attivo, i dispositivi senza ripristino.
+
 ## Contesto
 
 La specifica approva un modello misto, con driver nel kernel e in programmi isolati, e chiede di partire dai dispositivi virtuali. Restano da scegliere la collocazione dei primi driver e il modo in cui ricevono le risorse.

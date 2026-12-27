@@ -337,6 +337,13 @@ name = "nova-acpi"
 version = "0.0.0"
 
 [[package]]
+name = "nova-ahci"
+version = "0.0.0"
+dependencies = [
+ "nova-registers",
+]
+
+[[package]]
 name = "nova-app-client"
 version = "0.0.0"
 dependencies = [
@@ -1100,6 +1107,7 @@ dependencies = [
  "nova-install-medium",
  "nova-partition",
  "nova-rt",
+ "nova-sata-driver",
  "nova-startup",
  "nova-supervision",
 ]
@@ -1128,6 +1136,19 @@ dependencies = [
  "dlmalloc",
  "nova-abi",
  "rustc-std-workspace-core",
+]
+
+[[package]]
+name = "nova-sata-driver"
+version = "0.0.0"
+dependencies = [
+ "nova-ahci",
+ "nova-block",
+ "nova-disk-server",
+ "nova-driver",
+ "nova-driver-manifest",
+ "nova-registers",
+ "nova-rt",
 ]
 
 [[package]]
@@ -1301,6 +1322,7 @@ version = "0.0.0"
 name = "nova-startup"
 version = "0.0.0"
 dependencies = [
+ "nova-block",
  "nova-driver-manifest",
  "nova-partition",
  "nova-rt",
@@ -1356,6 +1378,7 @@ dependencies = [
  "nova-preferences-client",
  "nova-program",
  "nova-rt",
+ "nova-sata-driver",
  "nova-screen-driver",
  "nova-secrets-client",
  "nova-service-declaration",
@@ -1421,6 +1444,7 @@ dependencies = [
  "nova-program",
  "nova-random-driver",
  "nova-rt",
+ "nova-sata-driver",
  "nova-screen",
  "nova-screen-client",
  "nova-screen-driver",

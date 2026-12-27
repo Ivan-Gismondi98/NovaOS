@@ -159,6 +159,7 @@ pub(crate) fn boot(
         Devices::Sharing { .. } => Some(sharing::check_two_screens),
         Devices::Disks(Interface::Virtio) => Some(disk::slow_down),
         Devices::Disks(Interface::Nvme) => Some(disk::slow_down_nvme),
+        Devices::Disks(Interface::Sata) => Some(disk::slow_down_sata),
         _ => None,
     };
     let check = check.map(|function| Check::start(function, &work_dir.0, &log, options.timeout));
@@ -574,7 +575,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             if devices == Devices::UsbDisks {
                 for index in 0..disk::COUNT {
                     let path = option_value(&disk::path(directory, index))?;
-                    let source = disk::source(index, &path);
+                    let source = disk::source(index, &path, true);
                     add("-blockdev", format!("{source},cache.no-flush=on"));
                 }
             }
@@ -638,13 +639,19 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             } else {
                 1
             };
-            for index in 0..count {
-                add("-device", port(index));
+            let is_sata = matches!(
+                devices,
+                Devices::Disks(Interface::Sata) | Devices::Installed(Interface::Sata)
+            );
+            if !is_sata {
+                for index in 0..count {
+                    add("-device", port(index));
+                }
             }
             for index in 0..count {
                 let path = option_value(&disk::path(directory, index))?;
                 let source = if is_test {
-                    disk::source(index, &path)
+                    disk::source(index, &path, !is_sata)
                 } else {
                     format!(
                         "driver=raw,node-name=disco{index},file.driver=file,file.filename={path}"
@@ -663,10 +670,12 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     // Con 2^8 pagine accetta le stesse richieste del disco VirtIO.
                     Devices::Disks(Interface::Nvme) if index == 0 => "nvme,serial=prova,mdts=8",
                     Devices::Installed(Interface::Nvme) => "nvme,serial=prova",
+                    _ if is_sata => "ide-hd",
                     _ => &format!("virtio-blk-pci,{isolated}"),
                 };
+                let bus = if is_sata { "ide." } else { "port" };
                 let mut device =
-                    format!("{kind},bus=port{slot},drive=disco{index},id=unita{index}");
+                    format!("{kind},bus={bus}{slot},drive=disco{index},id=unita{index}");
                 if devices.has_medium() {
                     // Il firmware prova prima il disco, poi il supporto.
                     write!(device, ",bootindex={index}")?;

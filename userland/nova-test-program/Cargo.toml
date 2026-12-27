@@ -62,6 +62,7 @@ nova-input = { path = "../../drivers/nova-input" }
 nova-input-client = { path = "../../drivers/nova-input-client" }
 nova-input-driver = { path = "../../drivers/nova-input-driver" }
 nova-usb-driver = { path = "../../drivers/nova-usb-driver" }
+nova-sata-driver = { path = "../../drivers/nova-sata-driver" }
 nova-screen = { path = "../../drivers/nova-screen" }
 nova-screen-client = { path = "../../drivers/nova-screen-client" }
 nova-screen-driver = { path = "../../drivers/nova-screen-driver" }

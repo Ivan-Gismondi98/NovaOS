@@ -77,7 +77,7 @@ fn list(sounds: &SystemSounds) -> (usize, Vec<String>) {
     (enabled, replaced)
 }
 
-fn wait_for_silence(audio: &Audio) {
+pub(crate) fn wait_for_silence(audio: &Audio) {
     let end = Instant::now() + Duration::from_secs(60);
     while audio.status(WHOLE).unwrap().is_playing {
         assert!(Instant::now() < end, "suono mai finito");

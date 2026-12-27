@@ -1,4 +1,122 @@
-use crate::{Address, Configuration, Region, find_capability};
+use crate::{Address, CAPABILITIES_END, Configuration, Region, find_capability};
+
+/// Interrupt che una funzione può inviare. Sono scritture in memoria: chi sceglie l'indirizzo può far
+/// scrivere il dispositivo ovunque, quindi le impostazioni restano riservate al kernel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Interrupts {
+    Table(InterruptTable),
+    Single(SingleInterrupt),
+}
+
+impl Interrupts {
+    /// Preferisce la tabella. Spegne entrambi i tipi, che il firmware può aver lasciato attivi: usarli
+    /// insieme non è permesso.
+    pub(crate) fn read(
+        configuration: &mut impl Configuration,
+        address: Address,
+        regions: &[Option<Region>; 6],
+    ) -> Option<Self> {
+        let single = SingleInterrupt::read(configuration, address);
+        if let Some(single) = single {
+            single.disconnect(configuration, address);
+        }
+        let table = InterruptTable::read(configuration, address, regions);
+        if let Some(table) = table {
+            table.set_enabled(configuration, address, false);
+        }
+        table.map(Self::Table).or(single.map(Self::Single))
+    }
+
+    /// Interrupt distinti che si possono collegare.
+    #[must_use]
+    pub fn count(&self) -> u16 {
+        match self {
+            Self::Table(table) => table.count,
+            Self::Single(_) => 1,
+        }
+    }
+
+    pub fn disable(&self, configuration: &mut impl Configuration, address: Address) {
+        match self {
+            Self::Table(table) => table.set_enabled(configuration, address, false),
+            Self::Single(single) => single.disconnect(configuration, address),
+        }
+    }
+}
+
+/// Interrupt impostato nella configurazione (MSI). Un dispositivo può prevederne più di uno, ma con lo
+/// stesso indirizzo e valori consecutivi: se ne usa uno solo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SingleInterrupt {
+    capability: u16,
+    /// L'indirizzo occupa due registri.
+    is_wide: bool,
+    /// Il dispositivo ha un registro per sospendere gli interrupt.
+    is_maskable: bool,
+}
+
+impl SingleInterrupt {
+    const ENABLED: u32 = 1 << 16;
+    /// Quanti interrupt distinti sono permessi: zero ne indica uno.
+    const COUNT: u32 = 0b111 << 20;
+
+    fn read(configuration: &mut impl Configuration, address: Address) -> Option<Self> {
+        const IDENTIFIER: u8 = 0x05;
+        const WIDE: u32 = 1 << 23;
+        const MASKABLE: u32 = 1 << 24;
+        let capability = find_capability(configuration, address, IDENTIFIER)?;
+        let control = configuration.read(address, capability);
+        let single = Self {
+            capability,
+            is_wide: control & WIDE != 0,
+            is_maskable: control & MASKABLE != 0,
+        };
+        let end = if single.is_maskable { 8 } else { 4 };
+        (single.value_register() + end <= CAPABILITIES_END).then_some(single)
+    }
+
+    fn value_register(&self) -> u16 {
+        self.capability + if self.is_wide { 12 } else { 8 }
+    }
+
+    /// Fa scrivere al dispositivo `value` in `target` a ogni interrupt. Falso se non può raggiungere
+    /// quell'indirizzo.
+    #[must_use]
+    pub fn connect(
+        &self,
+        configuration: &mut impl Configuration,
+        address: Address,
+        target: u64,
+        value: u16,
+    ) -> bool {
+        let high = (target >> 32) as u32;
+        if high != 0 && !self.is_wide {
+            return false;
+        }
+        self.disconnect(configuration, address);
+        configuration.write(address, self.capability + 4, target as u32);
+        if self.is_wide {
+            configuration.write(address, self.capability + 8, high);
+        }
+        let register = self.value_register();
+        let other = configuration.read(address, register) & 0xffff_0000;
+        configuration.write(address, register, other | u32::from(value));
+        if self.is_maskable {
+            configuration.write(address, register + 4, 0);
+        }
+        let control = configuration.read(address, self.capability) & !Self::COUNT;
+        configuration.write(address, self.capability, control | Self::ENABLED);
+        configuration.read(address, self.capability);
+        true
+    }
+
+    fn disconnect(&self, configuration: &mut impl Configuration, address: Address) {
+        let control = configuration.read(address, self.capability);
+        configuration.write(address, self.capability, control & !Self::ENABLED);
+        // La lettura garantisce che la scrittura sia arrivata.
+        configuration.read(address, self.capability);
+    }
+}
 
 /// Byte di ogni voce della tabella.
 pub const ENTRY_SIZE: u64 = 16;
@@ -6,9 +124,6 @@ pub const ENTRY_SIZE: u64 = 16;
 pub const ENTRY_MASKED: u32 = 1;
 
 /// Tabella degli interrupt inviati come messaggi (MSI-X).
-///
-/// Ogni voce contiene un indirizzo in cui il dispositivo scrive: chi può modificarla può far
-/// scrivere il dispositivo ovunque, quindi la tabella resta riservata al kernel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InterruptTable {
     capability: u16,
@@ -24,7 +139,7 @@ impl InterruptTable {
     const ENABLED: u32 = 1 << 31;
     const ALL_MASKED: u32 = 1 << 30;
 
-    pub(crate) fn read(
+    fn read(
         configuration: &mut impl Configuration,
         address: Address,
         regions: &[Option<Region>; 6],
