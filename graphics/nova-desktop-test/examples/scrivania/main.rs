@@ -1332,7 +1332,7 @@ fn inattivita(output: &Path) -> Outcome<String> {
     session.enter(
         "mario",
         Some(MARIO),
-        "blocco-automatico = 1",
+        "blocco-automatico = 1\nspegni-schermo = 1",
         applications(),
     )?;
     session.look("vuota")?;

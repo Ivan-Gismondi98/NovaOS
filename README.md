@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 27% fatto, 73% da fare.**
 
-Su 204 voci, 7 sono complete, 123 funzionano solo in QEMU e 74 sono da fare.
+Su 205 voci, 7 sono complete, 124 funzionano solo in QEMU e 74 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 204 voci, 7 sono complete, 123 funzionano solo in QEMU e 74 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 22% | 0 | 5 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `███░░░░░░░` 39% | 0 | 37 | 10 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `███░░░░░░░` 39% | 0 | 38 | 10 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -215,6 +215,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - All'accensione si crea il primo utente o si accede con nome e password. Lo schermo si blocca con Sistema+L, dal menu o da solo dopo dieci minuti senza usare il computer, che si possono cambiare: le applicazioni continuano a lavorare, ma niente di ciò che mostrano si vede finché non si scrive la password.
 - Accesso e blocco sono un programma separato dalla sessione. Se si interrompe, o se si interrompe il servizio grafico, lo schermo resta bloccato.
 - Da menu si esce, si riavvia e si spegne. Prima si chiede alle applicazioni aperte di chiudersi, così il lavoro non salvato non si perde senza avviso.
+- Se nessuno usa il computer lo schermo si spegne, dopo il tempo che si sceglie nelle Impostazioni. Il primo tasto o movimento lo riaccende e non fa altro, così non si preme nulla alla cieca.
 - Barra, dock e menu si usano con mouse, tocco o sola tastiera.
 - I Controlli rapidi mostrano lo stato vero della rete e cambiano il volume del computer. Ciò che manca risulta non disponibile.
 - Le applicazioni con il permesso inviano notifiche, che compaiono nell'angolo senza interrompere chi scrive. Si possono silenziare una per una o tutte. Non restano sul disco.

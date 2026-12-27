@@ -61,6 +61,11 @@ impl InputManager {
         });
     }
 
+    /// Considera rilasciato ciò che il dispositivo tiene premuto.
+    pub fn forget(&mut self, device: DeviceId, windows: &mut WindowManager, time: Duration) {
+        self.release(device, windows, time);
+    }
+
     /// Il dispositivo non c'è più: ciò che teneva premuto si considera rilasciato.
     pub fn remove(&mut self, device: DeviceId, windows: &mut WindowManager, time: Duration) {
         self.release(device, windows, time);

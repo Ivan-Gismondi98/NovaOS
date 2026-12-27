@@ -108,6 +108,10 @@ Il servizio parte bloccato: mostra solo la [schermata di accesso](../services/id
 - La superficie `Place::Center` è riservata alla schermata di accesso, che ha un proprio collegamento chiesto dal programma iniziale: né la scrivania né un'applicazione possono ottenerlo.
 - Se il servizio si interrompe, quello nuovo riparte bloccato e chiede di nuovo che cosa mostrare.
 
+## Schermo spento
+
+Dopo quindici minuti senza usare il computer, o il tempo scelto nelle [preferenze](../services/preferenze.md), il servizio stacca l'immagine da ogni schermo. Finestre e programmi continuano. Le scelte sono nella [decisione 0171](../decisions/0171-spegnimento-dello-schermo.md).
+
 ## Finestre affiancate
 
 Una finestra può occupare la metà sinistra o destra dello spazio lasciato da barra e dock: con Sistema e una freccia, o trascinandone la barra del titolo fino al bordo dello schermo. In alto si ingrandisce. Prima di lasciarla un riquadro mostra il posto che prenderà, `WindowManager::landing`; allontanandosi dal bordo non succede nulla.

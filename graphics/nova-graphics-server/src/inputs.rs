@@ -177,8 +177,15 @@ impl Inputs {
                 return;
             };
             device.has_more = events.is_full();
+            // Uno schermo spento si riaccende e basta: chi tocca o preme non vede ancora che cosa.
+            let is_waking = windows.is_asleep();
             for event in events {
-                windows.used(nova_rt::now());
+                let now = nova_rt::now();
+                windows.used(now);
+                if is_waking {
+                    self.manager.forget(device.id, windows, now);
+                    continue;
+                }
                 report(self.manager.event(device.id, event, windows));
             }
             if !device.has_more {

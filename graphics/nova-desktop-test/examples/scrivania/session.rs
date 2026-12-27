@@ -430,9 +430,11 @@ impl Session {
         self.settle()
     }
 
-    /// Nessuno usa il computer per un minuto. L'attesa della schermata copre ciò che manca.
+    /// Nessuno usa il computer per un minuto: lo schermo si blocca e si spegne. Un tasto lo riaccende.
     pub(crate) fn rest(&mut self) -> Outcome {
         self.line("riposa 50");
+        self.line("spento");
+        self.line("tasti shift");
         self.desk.windows.ask_lock();
         self.settle()
     }
