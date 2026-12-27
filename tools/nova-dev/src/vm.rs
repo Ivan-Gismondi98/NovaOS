@@ -1524,7 +1524,7 @@ mod tests {
         assert_eq!(path(None, Some("/run")), Some("/run/pulse/native".into()));
         assert_eq!(path(Some("tcp:computer"), Some("/run")), None);
         assert_eq!(path(None, None), None);
-        let args = |sound| for_a_person(vec!["-no-reboot".into()], "gtk", sound);
+        let args = |sound| for_a_person(vec!["-no-reboot".into()], "sdl", sound);
         assert!(!args(None).contains(&"-audiodev".into()));
         let args = args(Some("/mnt/wslg/PulseServer"));
         let output = args.iter().position(|arg| arg == "-audiodev").unwrap() + 1;
