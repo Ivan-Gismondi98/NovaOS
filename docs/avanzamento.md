@@ -77,7 +77,7 @@ Peso 2, conclusa.
 - QEMU, `isolamento`: programmi separati, anche ostili
 - QEMU, `thread-programmi`: più thread nello stesso programma
 - QEMU, `quote`: limiti di memoria, thread e tempo
-- da fare: istruzioni AVX nei programmi
+- QEMU, `isolamento`: istruzioni AVX nei programmi, con registri separati
 - da fare: profili di sistema, per esempio Efficiency e Gaming
 
 ## Fase 6: Comunicazione e servizi isolati

@@ -5,6 +5,8 @@
 - **Approvata da:** il responsabile del progetto, come tappa 12.1 del piano della Fase 12; i dettagli da Claude, con le opzioni consigliate
 - **Riferimenti:** specifica, Fase 12; decisioni [0009](0009-processi-e-chiamate.md) e [0020](0020-thread-dei-programmi.md)
 
+> AVX è ora permesso sui processori che non espongono i dati di altri: decisione [0129](0129-istruzioni-avx.md).
+
 ## Contesto
 
 Il disegno sul processore richiede calcoli vettoriali. Finora erano spenti nei programmi, perché il kernel non ne salvava i registri.

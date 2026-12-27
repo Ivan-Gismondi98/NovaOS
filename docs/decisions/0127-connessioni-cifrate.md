@@ -17,7 +17,7 @@ Nomi DNS cifrati, archivi di applicazioni, aggiornamenti e browser hanno bisogno
 | | Una libreria in C, come OpenSSL | Contraria alla regola del solo Rust |
 | Calcoli | **RustCrypto e dalek, collegati da `nova-tls`** | Tutti in Rust. In parte già usati dal sistema |
 | | `ring` o `aws-lc-rs`, quelli abituali di `rustls` | Contengono C e assembly |
-| | `graviola` | Assembly verificato e veloce, ma richiede AVX2, che i programmi non possono ancora usare |
+| | `graviola` | Assembly verificato e veloce, ma richiede AVX2, vietato su alcuni processori |
 | | `rustls-rustcrypto` | Fa lo stesso collegamento, ma è ancora una versione preliminare |
 | Versioni | **Solo TLS 1.3** | Più semplice e senza le scelte deboli delle precedenti |
 | | Anche 1.2 | Serve per i siti meno aggiornati: si valuterà con NOVA Browser |
@@ -33,7 +33,7 @@ Come descritto in [Connessioni cifrate](../network/connessioni-cifrate.md).
 ## Conseguenze
 
 - `nova-tls` contiene solo il collegamento tra le librerie, circa 500 righe: è comunque codice delicato, da includere nella revisione di sicurezza esterna.
-- I calcoli sono più lenti di quelli in assembly. Se il browser ne risentisse si valuterà `graviola`, dopo aver permesso AVX2 ai programmi.
+- I calcoli sono più lenti di quelli in assembly. Se il browser ne risentisse si valuterà `graviola`.
 - La revoca dei certificati e l'accordo resistente ai computer quantistici restano da aggiungere.
 
 ## Verifica

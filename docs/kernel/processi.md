@@ -19,7 +19,7 @@ Scritti prima del codice, come chiede la specifica (cap. 6.7). Ogni invariante h
 | P-9 | Alla fine di un processo tutta la sua memoria torna al kernel | Scenario `processo` |
 | P-10 | Un processo non impedisce agli altri di girare e può essere fermato in ogni momento | `Spin`, `CallForever`, `Wait` nello scenario `processo` |
 | P-11 | Nessun dato del kernel o di altri processi resta nei registri o nelle pagine consegnate | `Registers`; `Normal` per le pagine |
-| P-12 | Un processo ritrova i propri registri vettoriali e non vede quelli di altri; le istruzioni che usano registri non salvati dal kernel sono disabilitate | `KeepVectors`; `ExtendedRegisters` |
+| P-12 | Un processo ritrova i propri registri vettoriali e non vede quelli di altri; le istruzioni che usano registri non salvati dal kernel sono disabilitate | `KeepVectors`; `ExtendedRegisters`, `WideRegisters` |
 | P-13 | Sui processori esposti a Meltdown, le tabelle di un processo non contengono dati del kernel o di altri | Scenario `difese` |
 
 ## Memoria
@@ -129,6 +129,6 @@ QEMU 8.2 senza KVM segnala un errore di pagina, e non di protezione generale, qu
 - Un risveglio può riguardare più thread del necessario: con molta contesa costa tempo, non correttezza.
 - Un processo senza gruppo proprio ottiene più tempo se ha più thread: riguarda solo i componenti di base.
 - I limiti si scelgono all'avvio e non si possono cambiare dopo. Non riguardano disco e rete.
-- Tra le istruzioni vettoriali i programmi possono usare solo quelle fino a SSE4.2, non AVX.
+- Tra le istruzioni vettoriali i programmi possono usare quelle fino ad AVX2, non AVX-512. Su alcuni processori Intel con il microcodice non aggiornato anche AVX è [vietato](../decisions/0129-istruzioni-avx.md).
 - Gli indirizzi casuali dipendono dal processore: senza un generatore proprio si usa il contatore dei cicli, meno imprevedibile.
 - Una richiesta di molta memoria tiene occupato il blocco del processo e ritarda gli interrupt di quel processore.

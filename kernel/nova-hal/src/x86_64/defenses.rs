@@ -14,6 +14,7 @@ use core::sync::atomic::{AtomicU8, Ordering};
 
 use super::registers;
 use super::segments::{self, EntryActions};
+use super::vectors;
 use crate::{BranchDefense, Defenses, HistoryDefense, PredictionBarrier};
 
 pub(super) const SPECULATION_CONTROL: u32 = 0x48;
@@ -30,6 +31,8 @@ const IGNORE_HISTORY: u32 = 1 << 10;
 const AUTOMATIC_RESTRICTION: u64 = 1 << 21;
 /// Bit di [`AMD_DECODE_CONFIGURATION`].
 const ORDERED_FENCE: u64 = 1 << 1;
+/// Zenbleed: senza, un programma può leggere registri vettoriali di altri.
+const SAFE_VECTORS: u64 = 1 << 9;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Vendor {
@@ -44,6 +47,7 @@ enum Vendor {
 struct Features {
     vendor: Vendor,
     family: u32,
+    model: u32,
     /// CPUID 7, sottofunzione 0: registri EBX ed EDX.
     leaf_7: [u32; 2],
     /// CPUID 7, sottofunzione 2: registro EDX.
@@ -103,6 +107,7 @@ impl Features {
         Self {
             vendor,
             family: family(version.eax),
+            model: model(version.eax),
             leaf_7,
             leaf_7_2,
             capabilities,
@@ -123,6 +128,37 @@ fn family(version: u32) -> u32 {
         0xf => 0xf + (version >> 20 & 0xff),
         family => family,
     }
+}
+
+/// Modello del processore, dallo stesso registro.
+fn model(version: u32) -> u32 {
+    match version >> 8 & 0xf {
+        6 | 0xf => (version >> 16 & 0xf) << 4 | version >> 4 & 0xf,
+        _ => version >> 4 & 0xf,
+    }
+}
+
+/// Indica se un programma può ricavare dati di altri dai registri AVX (Downfall), e nessun aggiornamento del
+/// microcodice lo impedisce. Riguarda le letture sparse di AVX2.
+fn leaks_wide_vectors(features: &Features) -> bool {
+    /// Haswell, Broadwell e i progetti successivi a Rocket Lake. Quelli che non sono qui né si dichiarano al
+    /// sicuro si considerano esposti.
+    const UNAFFECTED: [u32; 16] = [
+        0x3c, 0x3f, 0x45, 0x46, 0x3d, 0x47, 0x4f, 0x56, 0x8f, 0xcf, 0x97, 0x9a, 0xb7, 0xba, 0xbf,
+        0xaa,
+    ];
+    let is_declared = features.capability(25) || features.capability(26);
+    features.vendor == Vendor::Intel
+        && has(features.leaf_7[0], 5)
+        && !is_declared
+        && !(features.family == 6 && UNAFFECTED.contains(&features.model))
+}
+
+/// AMD Zen 2, esposto a Zenbleed.
+fn is_zen_2(features: &Features) -> bool {
+    features.vendor == Vendor::Amd
+        && features.family == 0x17
+        && matches!(features.model, 0x30..=0x4f | 0x60..=0x7f | 0x90..=0xaf)
 }
 
 /// Sceglie le difese per un processore.
@@ -188,6 +224,7 @@ fn choose(features: &Features) -> Defenses {
         separate_siblings: has(features.leaf_7[1], 27) || has(features.amd_8, 15),
         history,
         clear_buffers: buffers,
+        wide_vectors: !leaks_wide_vectors(features),
     }
 }
 
@@ -228,11 +265,11 @@ pub fn has_separate_tables() -> bool {
 /// # Safety
 ///
 /// Gli interrupt devono essere disabilitati. Le tabelle di pagina attive devono essere quelle
-/// definitive del kernel.
+/// definitive del kernel. Nessun programma deve essere mai stato eseguito da questo processore.
 ///
 /// # Panics
 ///
-/// Se il processore è esposto a Meltdown e il primo non lo era.
+/// Se il processore è esposto a Meltdown e il primo non lo era, o non può usare i registri AVX del primo.
 pub unsafe fn enable_defenses() -> Defenses {
     let features = Features::read();
     let mut defenses = choose(&features);
@@ -276,6 +313,11 @@ pub unsafe fn enable_defenses() -> Defenses {
             let value = registers::read(AMD_DECODE_CONFIGURATION);
             registers::write(AMD_DECODE_CONFIGURATION, value | ORDERED_FENCE);
         }
+        if is_zen_2(&features) && !features.virtual_machine {
+            let value = registers::read(AMD_DECODE_CONFIGURATION);
+            registers::write(AMD_DECODE_CONFIGURATION, value | SAFE_VECTORS);
+        }
+        vectors::enable(defenses.wide_vectors);
     }
 
     let mut actions = EntryActions::NONE;
@@ -360,6 +402,7 @@ mod tests {
     const NONE: Features = Features {
         vendor: Vendor::Intel,
         family: 6,
+        model: 0x3c,
         leaf_7: [0; 2],
         leaf_7_2: 0,
         capabilities: 0,
@@ -397,6 +440,7 @@ mod tests {
                 separate_siblings: true,
                 history: HistoryDefense::Unneeded,
                 clear_buffers: true,
+                wide_vectors: true,
             }
         );
         assert_eq!(control_values(&defenses), [0b11, 0b10]);
@@ -422,6 +466,7 @@ mod tests {
                 separate_siblings: true,
                 history: HistoryDefense::Hardware,
                 clear_buffers: true,
+                wide_vectors: true,
             }
         );
         assert_eq!(control_values(&defenses), [1 << 10 | 0b11; 2]);
@@ -492,10 +537,44 @@ mod tests {
     }
 
     #[test]
+    fn wide_vectors_need_a_guarantee() {
+        let allows = |model, capabilities, leaf_7| {
+            choose(&Features {
+                model,
+                capabilities,
+                leaf_7: [leaf_7, 0],
+                ..NONE
+            })
+            .wide_vectors
+        };
+        const GATHER: u32 = 1 << 5;
+        // Skylake, poi con il microcodice aggiornato, e un modello mai visto.
+        for model in [0x5e, 0xff] {
+            assert!(!allows(model, 0, GATHER));
+            assert!(allows(model, 1 << 25, GATHER) && allows(model, 1 << 26, GATHER));
+        }
+        // Raptor Lake e Sandy Bridge, che non ha letture sparse.
+        assert!(allows(0xba, 0, GATHER) && allows(0x2a, 0, 0));
+        let amd = |model| Features {
+            vendor: Vendor::Amd,
+            family: 0x17,
+            model,
+            leaf_7: [GATHER, 0],
+            ..NONE
+        };
+        assert!(choose(&amd(0x71)).wide_vectors);
+        // Zen 2 e Zen 1.
+        assert!(is_zen_2(&amd(0x71)) && !is_zen_2(&amd(0x08)));
+    }
+
+    #[test]
     fn family_combines_both_fields() {
         assert_eq!(family(0x000b_06a2), 6);
         assert_eq!(family(0x0087_0f10), 0x17);
         assert_eq!(family(0x00a2_0f12), 0x19);
+        assert_eq!(model(0x000b_06a2), 0xba);
+        assert_eq!(model(0x0087_0f10), 0x71);
+        assert_eq!(model(0x0000_0f41), 0x04);
     }
 
     #[test]

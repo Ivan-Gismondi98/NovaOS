@@ -18,8 +18,8 @@ pub use x86_64::{
     SerialPort, SystemCall, VectorState, activate_space, board_seconds, controller_id, copy_shared,
     cpu_info, device_message, disable_interrupts, enable_defenses, enable_interrupts,
     enable_protections, entry_pages, exit_emulator, flush_all_processors, forget_predictions,
-    forget_returns, halt, has_separate_tables, init, init_interrupts, init_processor,
-    interrupt_controller, interrupts_enabled, is_online, leave_user, measure_timer,
+    forget_returns, halt, has_separate_tables, has_wide_vectors, init, init_interrupts,
+    init_processor, interrupt_controller, interrupts_enabled, is_online, leave_user, measure_timer,
     online_processors, power_off, processor_index, provoke, random_address_bits, reset_processor,
     restart, restore_interrupts, run_user, set_thread_pointer, set_timer, set_user_handlers,
     set_user_stack, speculation_control, start_processor, stop_other_processors, switch_context,
@@ -110,6 +110,9 @@ pub struct Defenses {
     pub history: HistoryDefense,
     /// Prima di tornare a un programma si cancellano i dati rimasti nei buffer del processore.
     pub clear_buffers: bool,
+    /// I registri AVX di un programma non si possono ricavare da un altro (Downfall): solo allora sono
+    /// permessi.
+    pub wide_vectors: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,7 +148,7 @@ impl fmt::Display for Defenses {
         write!(
             formatter,
             "tabelle separate {}, salti {}, previsioni scartate {}, processori affiancati {}, \
-             cronologia {}, buffer {}",
+             cronologia {}, buffer {}, registri AVX {}",
             if self.separate_tables {
                 "attive"
             } else {
@@ -176,6 +179,11 @@ impl fmt::Display for Defenses {
                 "cancellati"
             } else {
                 "innocui"
+            },
+            if self.wide_vectors {
+                "sicuri"
+            } else {
+                "VIETATI"
             }
         )
     }

@@ -224,7 +224,7 @@ pub(crate) enum Processor {
     /// Con tutte le protezioni che QEMU sa simulare.
     Modern,
     /// Come [`Self::Modern`], ma si dichiara Intel e non garantisce di resistere agli attacchi: il
-    /// kernel deve attivare le difese.
+    /// kernel deve attivare le difese e vietare AVX. È uno Skylake.
     ExposedIntel,
     /// Come sopra, AMD con architettura Zen 3.
     ExposedAmd,
@@ -244,7 +244,7 @@ impl Processor {
             Self::Basic => None,
             Self::Modern => Some("max"),
             Self::ExposedIntel => Some(
-                "max,vendor=GenuineIntel,family=6,model=60,x-force-features=on,\
+                "max,vendor=GenuineIntel,family=6,model=94,x-force-features=on,\
                  spec-ctrl=on,stibp=on,md-clear=on",
             ),
             Self::ExposedAmd => Some(
@@ -564,6 +564,7 @@ pub(crate) const ALL: &[Scenario] = &[
         exit_code: KERNEL_SUCCESS,
         messages: &[
             "SMEP attivo, SMAP attivo",
+            "Istruzioni AVX nei programmi: permesse",
             "Chiamate provate",
             "Isolamento provato",
             KERNEL_FINISHED,
@@ -583,6 +584,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Esecuzione speculativa: tabelle separate attive, salti protetti a ogni ingresso, \
              previsioni scartate al cambio di programma",
             "buffer cancellati",
+            "Istruzioni AVX nei programmi: vietate",
             "Pagine del kernel nei programmi",
             "Registri dei programmi cancellati",
             "Isolamento provato",
@@ -1775,7 +1777,13 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &["Segnali provati", "Segnali provati", KERNEL_FINISHED],
+        messages: &[
+            "Registri AVX conservati",
+            "Segnali provati",
+            "Registri AVX conservati",
+            "Segnali provati",
+            KERNEL_FINISHED,
+        ],
     },
     Scenario {
         name: "linux-shell",

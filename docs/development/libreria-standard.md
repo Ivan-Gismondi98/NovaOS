@@ -83,7 +83,7 @@ Dove è previsto un errore, il tipo è `Unsupported`.
 | Un file come ingresso o uscita di un altro programma | Errore | Da definire |
 | Numeri casuali | Dal processore. Se non li offre, panic; le tabelle hash usano invece valori prevedibili | Con un servizio di sistema |
 | Continuare dopo un panic (`catch_unwind`), elenco delle chiamate | Assenti: un panic termina il programma | Da definire |
-| Istruzioni vettoriali AVX | `is_x86_feature_detected!` risponde di no; quelle fino a SSE4.2 funzionano | Da definire |
+| Istruzioni vettoriali AVX-512 | `is_x86_feature_detected!` risponde di no; quelle fino ad AVX2 funzionano, se il processore le ha e sono [sicure](../decisions/0129-istruzioni-avx.md) | Da definire |
 | Estensioni di altri sistemi (`std::os::unix`) | Assenti: un programma che le usa non si compila | Fase 14B, per i programmi Linux |
 
 ## Limiti

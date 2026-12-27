@@ -9,7 +9,7 @@ Un processore non dichiara mai di essere vulnerabile: al massimo dichiara di non
 All'avvio una riga riassume le scelte del primo processore; le parole in maiuscolo indicano una difesa assente:
 
 ```text
-Esecuzione speculativa: tabelle separate attive, salti protetti a ogni ingresso, previsioni scartate al cambio di programma, processori affiancati separati, cronologia innocua, buffer cancellati
+Esecuzione speculativa: tabelle separate attive, salti protetti a ogni ingresso, previsioni scartate al cambio di programma, processori affiancati separati, cronologia innocua, buffer cancellati, registri AVX sicuri
 ```
 
 `salti NON PROTETTI` e `previsioni scartate MAI` significano che il processore non offre i comandi necessari. Su un computer reale di solito basta aggiornare il firmware, che contiene il microcodice. Nella macchina virtuale predefinita di QEMU è normale.
@@ -25,6 +25,8 @@ Esecuzione speculativa: tabelle separate attive, salti protetti a ogni ingresso,
 | Retbleed e SRSO | IBPB a ogni ingresso nel kernel | AMD delle famiglie da 15h a 19h, se non dichiarano `SRSO_NO` |
 | Branch History Injection | Cronologia dei salti ignorata nel kernel, con un comando o cancellandola a ogni ingresso | Intel con IBRS permanente, se non dichiara `BHI_NO` |
 | MDS, TAA, MMIO, RFDS e TSA | Buffer del processore cancellati con `VERW` prima di tornare a un programma | Intel senza tutte le garanzie; AMD della famiglia 19h o che dichiara il comando |
+| Downfall (GDS) | Istruzioni AVX vietate ai programmi | Intel con AVX2, se non dichiara `GDS_NO` o la correzione nel microcodice, tranne i modelli noti come sicuri |
+| Zenbleed | Correzione attivata nel registro `DE_CFG` | AMD Zen 2, fuori da una macchina virtuale |
 | Spectre 1 | Indici e indirizzi ricevuti dai programmi limitati anche durante l'esecuzione anticipata | Sempre |
 | L1TF | Una voce assente nelle tabelle di pagina vale sempre zero: non indica mai memoria | Sempre |
 
@@ -78,7 +80,7 @@ Su Linux: scelta delle difese per i principali tipi di processore, limiti degli 
 
 In QEMU:
 
-- `difese`: processore Intel esposto. Elenca le pagine del kernel in un processo e le confronta con quelle previste, controlla che i registri di un programma non vi restino, poi ripete le prove di isolamento. `difese-thread` e `difese-messaggi` ripetono quelle di thread e messaggi;
+- `difese`: processore Intel esposto, uno Skylake. AVX deve essere vietato. Elenca le pagine del kernel in un processo e le confronta con quelle previste, controlla che i registri di un programma non vi restino, poi ripete le prove di isolamento. `difese-thread` e `difese-messaggi` ripetono quelle di thread e messaggi;
 - `difese-amd`, `difese-amd-thread` e `difese-amd-messaggi`: le stesse prove con un processore AMD, senza tabelle separate ma con IBPB a ogni ingresso;
 - `costo`: tempo di una chiamata e di una richiesta tra programmi. Conta solo su un processore reale.
 
@@ -114,4 +116,4 @@ I valori servono per i confronti, non come tempi assoluti: il kernel è compilat
 
 - Intel, [CPUID Enumeration and Architectural MSRs](https://intel.com/content/www/us/en/develop/articles/software-security-guidance/technical-documentation/cpuid-enumeration-and-architectural-msrs.html) e [Branch History Injection](https://intel.com/content/www/us/en/developer/topic-technology/software-security-guidance/technical-documentation/branch-history-injection.html)
 - AMD, [Indirect Branch Control Extension](https://www.amd.com/content/dam/amd/en/documents/processor-tech-docs/white-papers/111006-architecture-guidelines-update-amd64-technology-indirect-branch-control-extension.pdf), [Software Techniques for Managing Speculation](https://www.amd.com/content/dam/amd/en/documents/resources/software-techniques-for-managing-speculation.pdf) e [Transient Scheduler Attacks](https://www.amd.com/content/dam/amd/en/documents/resources/bulletin/technical-guidance-for-mitigating-transient-scheduler-attacks.pdf)
-- Linux, [Speculative Return Stack Overflow](https://docs.kernel.org/7.2/admin-guide/hw-vuln/srso.html) e [Indirect Target Selection](https://docs.kernel.org/7.2/admin-guide/hw-vuln/indirect-target-selection.html)
+- Linux, [Gather Data Sampling](https://docs.kernel.org/admin-guide/hw-vuln/gather_data_sampling.html), [Speculative Return Stack Overflow](https://docs.kernel.org/7.2/admin-guide/hw-vuln/srso.html) e [Indirect Target Selection](https://docs.kernel.org/7.2/admin-guide/hw-vuln/indirect-target-selection.html)

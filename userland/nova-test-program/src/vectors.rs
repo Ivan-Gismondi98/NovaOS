@@ -3,6 +3,7 @@
 //! Questo programma è compilato senza istruzioni vettoriali, quindi il compilatore non tocca i registri.
 
 use core::arch::asm;
+use core::arch::x86_64::__cpuid;
 use core::time::Duration;
 
 /// Area scritta da `fxsave64`.
@@ -25,7 +26,53 @@ fn save() -> State {
     state
 }
 
+/// Metà superiori dei registri AVX, nel formato di `xsave64`.
+#[repr(C, align(64))]
+struct Upper([u64; 104]);
+
+impl Upper {
+    /// Parte dello stato e parole che la descrivono e la contengono.
+    const COMPONENT: u32 = 0b100;
+    const PRESENT: usize = 64;
+    const REGISTERS: core::ops::Range<usize> = 72..104;
+
+    /// Se il kernel non permette AVX, l'istruzione terminerebbe il programma.
+    fn are_allowed() -> bool {
+        __cpuid(1).ecx & 1 << 27 != 0
+    }
+
+    fn save() -> Self {
+        let mut state = Self([0; 104]);
+        // SAFETY: l'area ha dimensione e allineamento richiesti.
+        unsafe {
+            asm!("xsave64 [{}]", in(reg) &raw mut state.0, in("eax") Self::COMPONENT, in("edx") 0);
+        }
+        state
+    }
+
+    fn fill(seed: u64) -> Self {
+        let mut state = Self([0; 104]);
+        state.0[Self::PRESENT] = Self::COMPONENT.into();
+        for (index, word) in state.0[Self::REGISTERS].iter_mut().enumerate() {
+            *word = (seed << 32 | (index as u64 + 100)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        }
+        // SAFETY: l'area descrive solo questa parte.
+        unsafe {
+            asm!("xrstor64 [{}]", in(reg) &raw const state.0, in("eax") Self::COMPONENT, in("edx") 0);
+        }
+        state
+    }
+}
+
 pub(crate) fn keep(seed: u64) {
+    let is_wide = Upper::are_allowed();
+    if is_wide {
+        let upper = Upper::save();
+        assert!(
+            upper.0[Upper::REGISTERS] == [0; 32],
+            "registri AVX di un altro"
+        );
+    }
     let state = save();
     assert!(state.0[0] == CONTROL, "configurazione x87 non iniziale");
     assert!(state.0[1..3] == [0; 2], "ultimo calcolo di un altro");
@@ -48,6 +95,8 @@ pub(crate) fn keep(seed: u64) {
     }
     // SAFETY: i valori rispettano le parti riservate dell'area.
     unsafe { asm!("fxrstor64 [{}]", in(reg) &raw const wanted.0) };
+
+    let upper = is_wide.then(|| Upper::fill(seed));
 
     let end = nova_rt::now() + DURATION;
     let mut round = 0_u32;
@@ -73,5 +122,11 @@ pub(crate) fn keep(seed: u64) {
             state.0[REGISTERS] == wanted.0[REGISTERS],
             "registri alterati"
         );
+        if let Some(upper) = &upper {
+            assert!(
+                Upper::save().0[Upper::REGISTERS] == upper.0[Upper::REGISTERS],
+                "registri AVX alterati"
+            );
+        }
     }
 }

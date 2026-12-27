@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 24% fatto, 76% da fare.**
 
-Su 190 voci, 5 sono complete, 106 funzionano solo in QEMU e 79 sono da fare.
+Su 190 voci, 5 sono complete, 107 funzionano solo in QEMU e 78 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -41,7 +41,7 @@ Su 190 voci, 5 sono complete, 106 funzionano solo in QEMU e 79 sono da fare.
 | 2 | Protocollo di avvio e HAL | `███░░░░░░░` 33% | 0 | 2 | 1 | 1 | conclusa |
 | 3 | Memoria | `████░░░░░░` 42% | 0 | 6 | 1 | 2 | conclusa |
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
-| 5 | Thread, processi e scheduler | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
+| 5 | Thread, processi e scheduler | `████░░░░░░` 41% | 0 | 5 | 1 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `███░░░░░░░` 37% | 0 | 15 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
@@ -86,6 +86,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 - I programmi comunicano con messaggi e memoria condivisa. Raggiungono solo le risorse che hanno ricevuto.
 - Legge i programmi caricati all'avvio dove si trovano, senza copiarli: resta più memoria per quelli grandi.
 - Applica difese da Meltdown, Spectre e attacchi simili, scelte in base al processore.
+- Permette ai programmi le istruzioni AVX e AVX2, che velocizzano video, cifratura e pagine web, solo dove non espongono dati di altri.
 - Dopo l'avvio affida tutto a un programma iniziale, che fa partire driver e servizi. Alla chiusura spegne il computer.
 
 **Limiti:** Limine, scritto in C, è una soluzione temporanea fino a NOVA Boot Manager. Alcune varianti degli attacchi speculativi restano possibili. Mancano Secure Boot, sospensione e risparmio energetico.
