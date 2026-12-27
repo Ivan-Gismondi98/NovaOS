@@ -17,7 +17,7 @@ use smoltcp::wire::{
 };
 
 use crate::Link;
-use crate::link::{Adapter, Buffers};
+use crate::link::{Adapter, Buffers, ask_owner};
 
 /// Byte in attesa per direzione, per ogni connessione TCP.
 const TCP_BUFFER: usize = 32 * 1024;
@@ -38,6 +38,9 @@ const FIRST_LOCAL_PORT: u16 = 49152;
 const SEARCH: Duration = Duration::from_millis(1900);
 /// Tempo concesso alla rete per confermare gli indirizzi dopo aver ricollegato il cavo.
 const CONFIRMATION: Duration = Duration::from_secs(20);
+/// Attesa prima di chiedere di nuovo l'indirizzo della scheda del router: raddoppia ogni volta.
+const FIRST_QUESTION: Duration = Duration::from_secs(1);
+const LAST_QUESTION: Duration = Duration::from_secs(64);
 /// Porta usata per ottenere l'indirizzo.
 const DHCP_PORT: u16 = 68;
 /// Connessioni in attesa di essere accettate, per ogni porta in ascolto.
@@ -127,6 +130,8 @@ pub struct Stack {
     configuration: Option<Configuration>,
     /// Dopo [`Self::restart`], quando rinunciare alla configurazione precedente se nessuno la conferma.
     unconfirmed: Option<Duration>,
+    /// Quando chiedere di nuovo l'indirizzo della scheda del router, e dopo quanto la volta successiva.
+    next_question: (Duration, Duration),
     /// Connessioni già restituite, che devono finire di inviare i dati, e quando interromperle.
     closing: Vec<(SocketHandle, Duration)>,
     /// Porte UDP i cui messaggi non partono perché il destinatario non si trova, e da quando.
@@ -194,6 +199,7 @@ impl Stack {
             name_servers: Vec::new(),
             configuration: None,
             unconfirmed: None,
+            next_question: (Duration::ZERO, FIRST_QUESTION),
             closing: Vec::new(),
             stuck: Vec::new(),
             now,
@@ -238,6 +244,7 @@ impl Stack {
         }
         self.find_stuck(link.has_room());
         self.update_configuration();
+        self.find_router(link);
         self.update_name_servers();
         let sockets = &mut self.sockets;
         self.closing.retain(|(handle, _)| {
@@ -312,8 +319,11 @@ impl Stack {
         let delay = self.interface.poll_delay(instant(now), &self.sockets);
         let end = self.closing.iter().map(|(_, end)| end.saturating_sub(now));
         let unconfirmed = self.unconfirmed.map(|end| end.saturating_sub(now));
+        let question = self.wanted_router().is_some();
+        let question = question.then(|| self.next_question.0.saturating_sub(now));
         end.chain(delay.map(Duration::from))
             .chain(unconfirmed)
+            .chain(question)
             .min()
     }
 
@@ -351,11 +361,15 @@ impl Stack {
             return self.is_local(address.into());
         }
         let address = IpAddress::from(remote);
-        let own = self.interface.ip_addrs();
-        if remote.is_loopback() || own.iter().any(|own| own.address() == address) {
-            return false;
-        }
-        is_private(remote) || own.iter().any(|own| own.contains_addr(&address))
+        let mut own = self.interface.ip_addrs().iter();
+        !self.is_own(remote) && (is_private(remote) || own.any(|own| own.contains_addr(&address)))
+    }
+
+    /// Vero se è un indirizzo di questo computer.
+    #[must_use]
+    pub fn is_own(&self, address: IpAddr) -> bool {
+        let mut own = self.interface.ip_addrs().iter();
+        address.is_loopback() || own.any(|own| own.address() == address.into())
     }
 
     /// Configurazione IPv4.
@@ -369,10 +383,45 @@ impl Stack {
     pub fn restart(&mut self, now: Duration) {
         let end = now + CONFIRMATION;
         self.unconfirmed = self.configuration.map(|_| end);
+        self.forget_router();
         self.sockets
             .get_mut::<dhcpv4::Socket<'_>>(self.dhcp)
             .reset();
         self.interface.restart_link(instant(end));
+    }
+
+    /// Indirizzo della scheda del router IPv4, che permette di riconoscere una rete già vista. `None` finché il
+    /// router non risponde.
+    #[must_use]
+    pub fn router_address(&self) -> Option<Address> {
+        self.buffers.router.1.map(|address| Address(address.0))
+    }
+
+    /// Router di cui manca l'indirizzo della scheda.
+    fn wanted_router(&self) -> Option<Ipv4Addr> {
+        self.buffers
+            .router
+            .0
+            .filter(|_| self.buffers.router.1.is_none())
+    }
+
+    fn forget_router(&mut self) {
+        let router = self.configuration.and_then(|current| current.router);
+        self.buffers.router = (router, None);
+        self.next_question = (self.now, FIRST_QUESTION);
+    }
+
+    /// Chiede l'indirizzo della scheda del router, sempre più di rado se non risponde. `smoltcp` lo farebbe solo
+    /// per inviare qualcosa, e non lo comunica.
+    fn find_router(&mut self, link: &mut impl Link) {
+        let (time, delay) = self.next_question;
+        if let (Some(router), Some(own)) = (self.wanted_router(), self.configuration)
+            && self.now >= time
+            && link.has_room()
+        {
+            link.send(&ask_owner(router, self.address, own.address));
+            self.next_question = (self.now + delay, (delay * 2).min(LAST_QUESTION));
+        }
     }
 
     fn update_configuration(&mut self) {
@@ -407,6 +456,7 @@ impl Stack {
             return;
         }
         self.configuration = configuration;
+        self.forget_router();
         self.interface.update_ip_addrs(|addresses| {
             addresses.retain(|address| matches!(address, IpCidr::Ipv6(_)));
             if let Some(new) = configuration {

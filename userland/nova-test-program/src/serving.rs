@@ -4,7 +4,7 @@ use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Message, wait};
 use nova_rt::process::{Launch, Limits, Outcome, Priority, Process, Program};
-use nova_supervision::{CLIENT, PROTOCOL, READY, RENEW, RESOURCES};
+use nova_supervision::{CLIENT, CONNECT, MAX_NAME, PROTOCOL, READY, RENEW, RESOURCES, UNAVAILABLE};
 
 use crate::ipc::ok;
 
@@ -30,7 +30,15 @@ impl Running {
         let process = ok(program.start_with(&launch, Some(far.0)));
         let running = Self { owner, process };
         running.give(Some(driver));
-        let received = ok(running.owner.receive(&mut [], Some(TIMEOUT)));
+        let mut name = [0; MAX_NAME];
+        let received = loop {
+            let received = ok(running.owner.receive(&mut name, Some(TIMEOUT)));
+            if (received.protocol, received.kind) != (PROTOCOL, CONNECT) {
+                break received;
+            }
+            // Non ci sono altri servizi.
+            running.send(UNAVAILABLE, None);
+        };
         assert!(
             (received.protocol, received.kind) == (PROTOCOL, READY),
             "servizio non pronto"

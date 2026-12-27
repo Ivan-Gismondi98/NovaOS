@@ -138,7 +138,7 @@ Peso 4, conclusa.
 - da fare: Wi-Fi con WPA2 e WPA3
 - da fare: Bluetooth
 - da fare: VPN
-- da fare: firewall con regole e profili di rete
+- QEMU, `permessi`: firewall con regole e reti pubbliche o private
 - da fare: nomi DNS cifrati e altre protezioni della riservatezza
 - da fare: Network Performance Engine
 

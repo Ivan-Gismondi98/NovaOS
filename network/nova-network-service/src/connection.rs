@@ -5,10 +5,13 @@ use core::time::Duration;
 use nova_net_client::Shared;
 use nova_net_protocol::stream::{self, Broken, Direction, LENGTH, Receiver, Sender, State, Wish};
 use nova_net_stack::{Connection as Inner, Refusal, Stack, State as TcpState};
+use nova_permissions_client::firewall::Direction as Way;
 use nova_rt::ipc::{Channel, Event, Message};
 use nova_rt::memory::SharedMemory;
 use nova_rt::{CallError, Rights};
 use nova_service::Resources;
+
+use crate::network::Owner;
 
 /// Byte trasferiti in un colpo solo.
 pub(crate) const CHUNK: usize = 4096;
@@ -34,9 +37,10 @@ impl Side {
 }
 
 pub(crate) struct Connection {
-    /// Numero del client.
-    pub(crate) client: u64,
-    inner: Inner,
+    pub(crate) owner: Owner,
+    pub(crate) inner: Inner,
+    /// Chi l'ha iniziata.
+    pub(crate) way: Way,
     side: Side,
     outgoing: Receiver,
     incoming: Sender,
@@ -69,10 +73,11 @@ impl Connection {
         Ok((Side { memory, wake }, handles))
     }
 
-    pub(crate) fn new(client: u64, inner: Inner, side: Side) -> Self {
+    pub(crate) fn new(owner: Owner, inner: Inner, way: Way, side: Side) -> Self {
         Self {
-            client,
+            owner,
             inner,
+            way,
             side,
             outgoing: Receiver::new(Direction::Outgoing),
             incoming: Sender::new(Direction::Incoming),

@@ -18,6 +18,7 @@ nova-ethernet-port = { path = "../../drivers/nova-ethernet-port" }
 nova-net-client = { path = "../nova-net-client" }
 nova-net-protocol = { path = "../nova-net-protocol" }
 nova-net-stack = { path = "../nova-net-stack" }
+nova-permissions-client = { path = "../../services/nova-permissions-client" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-service = { path = "../../services/nova-service" }
 

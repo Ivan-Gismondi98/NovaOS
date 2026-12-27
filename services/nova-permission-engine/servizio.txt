@@ -1,5 +1,5 @@
-# Permessi delle applicazioni e scelte degli utenti.
+# Permessi delle applicazioni, scelte degli utenti e regole del firewall.
 pagine = 1500
 risposta = 35000
-dipendenze = registro
+dipendenze = registro identita
 cartella = scrittura permessi

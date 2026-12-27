@@ -34,6 +34,8 @@ pub struct Entry<S> {
     pub is_protected: bool,
     /// Il disco c'è e la sua tabella contiene ancora la partizione.
     present: bool,
+    /// Vedere [`Volume::connection`].
+    connection: u32,
     failures: Failures,
 }
 
@@ -50,12 +52,15 @@ pub enum Ended {
 #[derive(Debug)]
 pub struct Catalog<S> {
     entries: Vec<Entry<S>>,
+    /// Dischi collegati finora.
+    connections: u32,
 }
 
 impl<S> Default for Catalog<S> {
     fn default() -> Self {
         Self {
             entries: Vec::new(),
+            connections: 0,
         }
     }
 }
@@ -79,6 +84,7 @@ impl<S> Entry<S> {
             number: self.number,
             sectors: self.partition.sectors,
             state,
+            connection: self.connection,
         }
     }
 
@@ -163,6 +169,8 @@ impl<S> Catalog<S> {
         partitions: impl IntoIterator<Item = (u32, Partition)>,
     ) -> usize {
         self.remove_disk(disk);
+        self.connections = self.connections.wrapping_add(1);
+        let connection = self.connections;
         let mut count = 0;
         for (number, partition) in partitions {
             let known = self
@@ -175,6 +183,7 @@ impl<S> Catalog<S> {
                     entry.number = number;
                     entry.partition = partition;
                     entry.present = true;
+                    entry.connection = connection;
                     entry.failures = Failures::default();
                     if !matches!(entry.phase, Phase::Active { .. }) {
                         entry.phase = initial(&partition, false);
@@ -195,6 +204,7 @@ impl<S> Catalog<S> {
                         phase: initial(&partition, is_duplicate),
                         is_protected: false,
                         present: true,
+                        connection,
                         failures: Failures::default(),
                     });
                 }
@@ -325,6 +335,8 @@ mod tests {
         assert_eq!(entry(&mut catalog, 1).disk, 3);
         assert_eq!(state(&mut catalog, 2), Some(State::Missing));
         assert_eq!(catalog.entries().len(), 2);
+        let connection = |catalog: &mut Catalog<u32>, id| entry(catalog, id).describe().connection;
+        assert_ne!(connection(&mut catalog, 1), connection(&mut catalog, 2));
     }
 
     #[test]

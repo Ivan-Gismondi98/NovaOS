@@ -11,6 +11,9 @@ pub(crate) fn check() -> Result {
     fs::create_dir_all("lavoro/interna")?;
     // Una cartella che esiste già non è un errore.
     fs::create_dir_all("/dati/lavoro/interna")?;
+    // La cartella concessa esiste già.
+    fs::create_dir_all("/dati")?;
+    expect(fs::create_dir("/dati"), ErrorKind::AlreadyExists);
     fs::write("lavoro/uno.txt", "uno")?;
     assert_eq!(
         fs::read_to_string("/dati/lavoro/interna/../uno.txt")?,

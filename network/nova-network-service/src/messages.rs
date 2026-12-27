@@ -7,9 +7,11 @@ use core::time::Duration;
 use nova_net_protocol::message::{MAX_MESSAGE, MessageReceiver, MessageSender, Reach};
 use nova_net_protocol::stream::{self, Broken, Direction, Wish};
 use nova_net_stack::{Port, Stack};
+use nova_permissions_client::firewall::{Direction as Way, Transport};
 
 use crate::connection::Side;
-use crate::network::Client;
+use crate::guard::Guard;
+use crate::network::{Client, Filter, Owner};
 
 /// Tempo per inviare i messaggi rimasti dopo che il programma ha lasciato la porta.
 const CLOSING: Duration = Duration::from_secs(5);
@@ -17,8 +19,7 @@ const CLOSING: Duration = Duration::from_secs(5);
 const MAX_CONTACTS: usize = 64;
 
 pub(crate) struct Messages {
-    /// Numero del client.
-    pub(crate) client: u64,
+    pub(crate) owner: Owner,
     port: Port,
     side: Side,
     outgoing: MessageReceiver,
@@ -27,8 +28,8 @@ pub(crate) struct Messages {
     is_open: bool,
     /// Può scrivere per primo ai dispositivi della rete locale.
     has_local: bool,
-    /// Chi il programma ha contattato, se si accettano solo le risposte; altrimenti chi gli ha scritto dalla
-    /// rete locale, se può soltanto rispondere.
+    /// Chi il programma ha contattato, che può sempre rispondere, e chi gli ha scritto dalla rete locale, a cui il
+    /// programma può sempre rispondere.
     contacts: Contacts,
     reach: Reach,
     /// Restano messaggi del programma per cui i protocolli non avevano posto.
@@ -51,7 +52,7 @@ impl Messages {
         let reach = current_reach(stack);
         reach.write(&side.memory);
         Self {
-            client: client.number,
+            owner: client.owner.clone(),
             port,
             side,
             outgoing: MessageReceiver::new(Direction::Outgoing),
@@ -69,6 +70,11 @@ impl Messages {
     /// Il programma non c'è più.
     pub(crate) fn abandon(&mut self) {
         self.abandoned = true;
+    }
+
+    /// Le regole del firewall sono cambiate: chi ha già comunicato non ha più la precedenza.
+    pub(crate) fn forget(&mut self) {
+        self.contacts = Contacts::default();
     }
 
     pub(crate) fn time_left(&self, now: Duration, stack: &mut Stack) -> Option<Duration> {
@@ -89,12 +95,18 @@ impl Messages {
     }
 
     /// Trasferisce ciò che è pronto. Falso se la porta non serve più.
-    pub(crate) fn work(&mut self, now: Duration, stack: &mut Stack) -> bool {
+    pub(crate) fn work(&mut self, now: Duration, stack: &mut Stack, guard: &Guard) -> bool {
         // Un programma che scrive valori impossibili perde solo la propria porta.
-        self.transfer(now, stack).unwrap_or(false)
+        self.transfer(now, stack, guard).unwrap_or(false)
     }
 
-    fn transfer(&mut self, now: Duration, stack: &mut Stack) -> Result<bool, Broken> {
+    fn transfer(
+        &mut self,
+        now: Duration,
+        stack: &mut Stack,
+        guard: &Guard,
+    ) -> Result<bool, Broken> {
+        let filter = Filter::new(guard, &self.owner, Transport::Udp, stack.number(&self.port));
         let memory = &self.side.memory;
         // Va letto prima dei messaggi: quelli scritti prima di chiudere sono già visibili.
         let is_closing = self.abandoned || stream::wish(memory)? == Wish::Close;
@@ -105,15 +117,16 @@ impl Messages {
         self.is_waiting = false;
         while let Some((length, remote)) = self.outgoing.peek(memory, &mut buffer)? {
             // Un messaggio che non può partire si perde, come succede anche lungo la strada.
-            let is_allowed = self.has_local
+            let is_reachable = self.has_local
                 || !stack.is_local(remote.ip())
                 || self.is_open && self.contacts.contains(remote);
+            let is_allowed = is_reachable && !filter.blocks(stack, Way::Outgoing, remote);
             if is_allowed && stack.send_to(&self.port, &buffer[..length], remote) == Ok(false) {
                 self.is_waiting = true;
                 break;
             }
             self.outgoing.advance(memory, length);
-            if is_allowed && !self.is_open {
+            if is_allowed {
                 self.contacts.add(remote);
             }
         }
@@ -124,11 +137,13 @@ impl Messages {
         while self.incoming.has_room(memory)?
             && let Some((length, remote)) = stack.receive_from(&self.port, &mut buffer)
         {
-            if !self.is_open && !self.contacts.contains(remote) {
-                continue;
-            }
-            if self.is_open && !self.has_local && stack.is_local(remote.ip()) {
-                self.contacts.add(remote);
+            if !self.contacts.contains(remote) {
+                if !self.is_open || filter.blocks(stack, Way::Incoming, remote) {
+                    continue;
+                }
+                if !self.has_local && stack.is_local(remote.ip()) {
+                    self.contacts.add(remote);
+                }
             }
             self.incoming.push(memory, &buffer[..length], remote)?;
         }

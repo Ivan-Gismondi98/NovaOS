@@ -74,6 +74,10 @@ pub enum Request<'a> {
     /// Chiede quale amministratore ha autorizzato la modifica delle applicazioni.
     RedeemInstallation(Ticket),
 
+    // Servizio dei permessi.
+    /// Chiede quale amministratore ha autorizzato la modifica del firewall.
+    RedeemFirewall(Ticket),
+
     // Canale di accesso.
     /// Chiede se esiste almeno un utente.
     Status,
@@ -109,6 +113,8 @@ pub enum Request<'a> {
     /// Chiede un biglietto da consegnare al servizio dei pacchetti, che lo cambia in
     /// [`Self::RedeemInstallation`].
     AuthorizeInstallation,
+    /// Come [`Self::AuthorizeInstallation`], per il servizio dei permessi e [`Self::RedeemFirewall`].
+    AuthorizeFirewall,
     /// Utente alla posizione indicata, in ordine di numero.
     GetUser(u32),
     CreateUser {
@@ -314,6 +320,7 @@ impl<'a> Request<'a> {
             Self::Redeem(_) => 2,
             Self::OpenGuest => 3,
             Self::RedeemInstallation(_) => 4,
+            Self::RedeemFirewall(_) => 5,
             Self::Status => 10,
             Self::SetUp { .. } => 11,
             Self::LogIn { .. } => 12,
@@ -334,6 +341,7 @@ impl<'a> Request<'a> {
             Self::RemoveMember { .. } => 44,
             Self::IsMember { .. } => 45,
             Self::AuthorizeInstallation => 50,
+            Self::AuthorizeFirewall => 51,
         }
     }
 
@@ -345,9 +353,12 @@ impl<'a> Request<'a> {
             | Self::OpenGuest
             | Self::Status
             | Self::AuthorizeInstallation
+            | Self::AuthorizeFirewall
             | Self::LogInAsGuest
             | Self::WhoAmI => {}
-            Self::Redeem(Ticket(ticket)) | Self::RedeemInstallation(Ticket(ticket)) => {
+            Self::Redeem(Ticket(ticket))
+            | Self::RedeemInstallation(Ticket(ticket))
+            | Self::RedeemFirewall(Ticket(ticket)) => {
                 writer.bytes(ticket)?;
             }
             Self::GetUser(index) | Self::GetGroup(index) => writer.number(*index)?,
@@ -400,6 +411,7 @@ impl<'a> Request<'a> {
             2 => Self::Redeem(Ticket(reader.bytes()?)),
             3 => Self::OpenGuest,
             4 => Self::RedeemInstallation(Ticket(reader.bytes()?)),
+            5 => Self::RedeemFirewall(Ticket(reader.bytes()?)),
             10 => Self::Status,
             11 => Self::SetUp {
                 name: reader.name()?,
@@ -464,6 +476,7 @@ impl<'a> Request<'a> {
                 user: reader.name()?,
             },
             50 => Self::AuthorizeInstallation,
+            51 => Self::AuthorizeFirewall,
             _ => return None,
         };
         reader.end(request)
@@ -564,6 +577,8 @@ mod tests {
             Request::OpenGuest,
             Request::RedeemInstallation(Ticket([8; 16])),
             Request::AuthorizeInstallation,
+            Request::RedeemFirewall(Ticket([6; 16])),
+            Request::AuthorizeFirewall,
             Request::Status,
             Request::SetUp { name, password },
             Request::LogIn { name, password },

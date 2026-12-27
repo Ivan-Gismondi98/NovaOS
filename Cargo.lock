@@ -1000,6 +1000,7 @@ dependencies = [
  "nova-net-client",
  "nova-net-protocol",
  "nova-net-stack",
+ "nova-permissions-client",
  "nova-rt",
  "nova-service",
 ]
@@ -1100,6 +1101,7 @@ name = "nova-permission-engine"
 version = "0.0.0"
 dependencies = [
  "nova-audit-log",
+ "nova-identity-client",
  "nova-permissions",
  "nova-program",
  "nova-rt",

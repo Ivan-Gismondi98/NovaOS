@@ -66,7 +66,7 @@ impl Service for Sound {
         self.next_work()
     }
 
-    fn update(&mut self) -> Result<(), Problem> {
+    fn update(&mut self, _: &mut Manager) -> Result<(), Problem> {
         self.work();
         Ok(())
     }

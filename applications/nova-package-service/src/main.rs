@@ -75,7 +75,7 @@ impl Service for PackageService {
         self.leave(&client);
     }
 
-    fn update(&mut self) -> Result<(), Problem> {
+    fn update(&mut self, _: &mut Manager) -> Result<(), Problem> {
         self.release_abandoned()
     }
 }

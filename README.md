@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 22% fatto, 78% da fare.**
 
-Su 167 voci, 5 sono complete, 80 funzionano solo in QEMU e 82 sono da fare.
+Su 167 voci, 5 sono complete, 81 funzionano solo in QEMU e 81 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -46,7 +46,7 @@ Su 167 voci, 5 sono complete, 80 funzionano solo in QEMU e 82 sono da fare.
 | 7 | Driver e dispositivi virtuali | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
-| 10 | Rete | `█░░░░░░░░░` 15% | 0 | 3 | 7 | 4 | conclusa |
+| 10 | Rete | `██░░░░░░░░` 20% | 0 | 4 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 34% | 0 | 9 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `██░░░░░░░░` 26% | 0 | 12 | 11 | 8 | in corso |
@@ -133,10 +133,11 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 - Connessioni TCP e messaggi UDP, con IPv4 e IPv6, indirizzo automatico e nomi DNS.
 - Un solo servizio usa la scheda. Le applicazioni senza permesso non hanno modo di raggiungere la rete.
+- Il firewall blocca per applicazione, indirizzo, porta e tipo di rete, anche a connessione aperta. Nelle reti pubbliche nessuno raggiunge le applicazioni.
 - Ricevere connessioni e raggiungere i dispositivi di casa richiedono due permessi distinti.
 - Riconosce il cavo scollegato e ricollegato.
 
-**Limiti:** se il servizio si interrompe, le applicazioni aperte devono ripartire per usare di nuovo la rete. Mancano multicast, VPN, profili di rete e regole per singolo indirizzo.
+**Limiti:** se il servizio si interrompe, le applicazioni aperte devono ripartire per usare di nuovo la rete. Mancano multicast, VPN e l'interfaccia del firewall.
 
 **Approfondimenti:** [protocolli](docs/network/protocolli.md) · [servizio di rete](docs/network/servizio-di-rete.md)
 <!-- fine area: rete -->

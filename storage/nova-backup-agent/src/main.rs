@@ -44,8 +44,9 @@ mod program {
     struct Agent {
         disks: ExternalDisks,
         secrets: Secrets,
-        /// Volumi collegati, con l'istante del prossimo controllo.
-        known: BTreeMap<Id, Duration>,
+        /// Volumi collegati, con il numero del collegamento e l'istante del prossimo controllo. Un disco tolto e
+        /// ricollegato, anche mentre se ne esamina un altro, ha un numero diverso.
+        known: BTreeMap<Id, (u32, Duration)>,
         key: Option<Key>,
         sounds: Option<SystemSounds>,
         failures: Failures<Id>,
@@ -90,8 +91,10 @@ mod program {
         /// controllo.
         fn check(&mut self) -> Result<Option<Duration>> {
             let volumes = volumes(&self.disks)?;
-            self.known
-                .retain(|id, _| volumes.iter().any(|volume| volume.id == *id));
+            self.known.retain(|id, (connection, _)| {
+                let mut volumes = volumes.iter();
+                volumes.any(|volume| volume.id == *id && volume.connection == *connection)
+            });
             let key = match read_key(&self.secrets) {
                 Ok(key) => key,
                 Err(error) => {
@@ -109,16 +112,17 @@ mod program {
             };
             for volume in volumes {
                 let due = self.known.get(&volume.id);
-                if due.is_some_and(|due| *due > nova_rt::now()) {
+                if due.is_some_and(|(_, due)| *due > nova_rt::now()) {
                     continue;
                 }
                 let left = self.back_up(&volume.id, &key).unwrap_or_else(|error| {
                     println!("Copia di sicurezza rinviata: {error}");
                     RETRY
                 });
-                self.known.insert(volume.id, nova_rt::now() + left);
+                let due = nova_rt::now() + left;
+                self.known.insert(volume.id, (volume.connection, due));
             }
-            Ok(self.known.values().min().copied())
+            Ok(self.known.values().map(|(_, due)| *due).min())
         }
 
         /// Copia su un disco, se contiene l'archivio e se è il momento. Restituisce il tempo fino al prossimo

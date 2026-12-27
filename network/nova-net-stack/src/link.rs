@@ -1,10 +1,15 @@
 use alloc::collections::VecDeque;
+use alloc::vec;
 use alloc::vec::Vec;
+use core::net::Ipv4Addr;
 
 use nova_ethernet::MAX_PACKET;
 use smoltcp::phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken};
 use smoltcp::time::Instant;
-use smoltcp::wire::{EthernetAddress, EthernetFrame, EthernetProtocol, Ipv4Packet, Ipv6Packet};
+use smoltcp::wire::{
+    ArpOperation, ArpPacket, ArpRepr, EthernetAddress, EthernetFrame, EthernetProtocol, Ipv4Packet,
+    Ipv6Packet,
+};
 
 /// Pacchetti diretti a questo stesso computer in attesa di essere elaborati.
 const MAX_OWN: usize = 64;
@@ -25,6 +30,8 @@ pub(crate) struct Buffers {
     outgoing: [u8; MAX_PACKET],
     /// Pacchetti diretti a questo stesso computer, che non passano dalla scheda.
     own: VecDeque<Vec<u8>>,
+    /// Router IPv4 e indirizzo della sua scheda, appreso dalle sue risposte.
+    pub(crate) router: (Option<Ipv4Addr>, Option<EthernetAddress>),
 }
 
 impl Buffers {
@@ -32,6 +39,7 @@ impl Buffers {
         incoming: [0; MAX_PACKET],
         outgoing: [0; MAX_PACKET],
         own: VecDeque::new(),
+        router: (None, None),
     };
 
     /// Vero se ci sono già pacchetti da elaborare.
@@ -96,6 +104,7 @@ impl<L: Link> Device for Adapter<'_, L> {
             incoming,
             outgoing,
             own,
+            router,
         } = self.buffers;
         let length = if let Some(packet) = own.pop_front() {
             incoming[..packet.len()].copy_from_slice(&packet);
@@ -103,7 +112,13 @@ impl<L: Link> Device for Adapter<'_, L> {
         } else {
             loop {
                 let length = self.link.receive(incoming)?;
-                if !claims_to_be_local(&incoming[..length]) {
+                let packet = &incoming[..length];
+                if let (Some(address), known) = router
+                    && let Some(owner) = owner(packet, *address)
+                {
+                    *known = Some(owner);
+                }
+                if !claims_to_be_local(packet) {
                     break length;
                 }
             }
@@ -133,6 +148,43 @@ impl<L: Link> Device for Adapter<'_, L> {
         capabilities.max_transmission_unit = MAX_PACKET;
         capabilities
     }
+}
+
+/// Domanda, per tutta la rete locale, su chi usa un indirizzo.
+pub(crate) fn ask_owner(target: Ipv4Addr, own: EthernetAddress, address: Ipv4Addr) -> Vec<u8> {
+    let question = ArpRepr::EthernetIpv4 {
+        operation: ArpOperation::Request,
+        source_hardware_addr: own,
+        source_protocol_addr: address,
+        target_hardware_addr: EthernetAddress([0; 6]),
+        target_protocol_addr: target,
+    };
+    let length = EthernetFrame::<&[u8]>::buffer_len(question.buffer_len());
+    let mut frame = EthernetFrame::new_unchecked(vec![0; length]);
+    frame.set_src_addr(own);
+    frame.set_dst_addr(EthernetAddress::BROADCAST);
+    frame.set_ethertype(EthernetProtocol::Arp);
+    question.emit(&mut ArpPacket::new_unchecked(frame.payload_mut()));
+    frame.into_inner()
+}
+
+/// Scheda che dichiara di usare un indirizzo, se il pacchetto lo dice.
+fn owner(packet: &[u8], address: Ipv4Addr) -> Option<EthernetAddress> {
+    let frame = EthernetFrame::new_checked(packet).ok()?;
+    if frame.ethertype() != EthernetProtocol::Arp {
+        return None;
+    }
+    let packet = ArpPacket::new_checked(frame.payload()).ok()?;
+    let ArpRepr::EthernetIpv4 {
+        source_hardware_addr,
+        source_protocol_addr,
+        ..
+    } = ArpRepr::parse(&packet).ok()?
+    else {
+        return None;
+    };
+    let is_valid = source_protocol_addr == address && source_hardware_addr.is_unicast();
+    is_valid.then_some(source_hardware_addr)
 }
 
 /// Vero se un pacchetto arrivato dalla rete usa gli indirizzi riservati a chi è su questo computer.

@@ -135,7 +135,13 @@ pub fn command(
         has_local: allowed.contains(Resource::LocalNetwork),
     };
     if allowed.contains(Resource::Network)
-        && let Some(Ok(network)) = network.map(|network| network.share(access))
+        && let Some(Ok(network)) = network.map(|network| {
+            let application = nova_net_client::Application {
+                profile: application.profile as u8,
+                name: &application.name,
+            };
+            network.share_application(access, application)
+        })
     {
         give(&mut command, nova_net_client::SERVICE, network.0);
     }

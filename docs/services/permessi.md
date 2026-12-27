@@ -65,7 +65,7 @@ Il profilo dipende da dove si trova l'applicazione, non da ciò che dichiara.
 | `schermo` | A ogni sessione | A ogni sessione | A ogni sessione |
 | `credenziali` | A ogni sessione | A ogni sessione | Mai |
 
-Una risorsa automatica va comunque dichiarata, e l'utente la può negare. `connessioni-in-ingresso` permette ad altri computer di raggiungere l'applicazione, e `rete-locale` di raggiungere router, stampanti e altri dispositivi vicini: valgono solo insieme a `rete`.
+Una risorsa automatica va comunque dichiarata, e l'utente la può negare. `connessioni-in-ingresso` permette ad altri computer di raggiungere l'applicazione, in una rete indicata come privata, e `rete-locale` di raggiungere router, stampanti e altri dispositivi vicini: valgono solo insieme a `rete`.
 
 ## Scelte
 
@@ -75,6 +75,8 @@ Una risorsa automatica va comunque dichiarata, e l'utente la può negare. `conne
 - Ogni scelta finisce nel [registro delle operazioni](registro-delle-operazioni.md), per esempio `consenti-documenti editor riuscita`.
 
 Quelle permanenti sono in `permessi/scelte.txt`, 512 al massimo per utente. Un file alterato viene messo da parte e si riparte senza scelte: le domande si ripetono, ma nessuno ottiene qualcosa in più.
+
+Il servizio conserva anche le regole del [firewall](../network/servizio-di-rete.md#firewall), in `permessi/firewall.txt`. Se quel file è alterato restano i permessi, e ogni rete torna pubblica.
 
 ## Prove
 

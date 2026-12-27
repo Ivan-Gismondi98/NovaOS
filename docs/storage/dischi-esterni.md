@@ -21,7 +21,7 @@ La sessione riceve il servizio `dischi-esterni`:
 | Richiesta | Effetto |
 |---|---|
 | `watch` | Restituisce un evento, segnalato quando un disco viene collegato o tolto |
-| `volume` | Descrive un volume: identificatore, dimensione e stato |
+| `volume` | Descrive un volume: identificatore, dimensione, stato e numero del collegamento, che cambia ogni volta che il disco viene collegato |
 | `open` | Restituisce un canale verso la cartella principale, in sola lettura |
 | `open_to_change` | Lo stesso, anche in scrittura. Solo per i volumi ext4 che nessuno sta leggendo |
 | `close` | Smette di usare il volume, per tutti, e rende permanenti le modifiche: poi si può togliere |

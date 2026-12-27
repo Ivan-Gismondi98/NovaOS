@@ -1,4 +1,5 @@
 use alloc::boxed::Box;
+use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::mem;
 use core::net::SocketAddr;
@@ -13,11 +14,14 @@ use nova_net_protocol::{
 use nova_net_stack::{
     Connection as Inner, Link, Listener as InnerListener, Query, Refusal as StackRefusal, Stack,
 };
+use nova_permissions_client::Profile;
+use nova_permissions_client::firewall::{Direction, Place, Router, Subject, Traffic, Transport};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle, Message};
-use nova_service::{MAX_MESSAGE, Reply, Request, Resources};
+use nova_service::{MAX_MESSAGE, Manager, Reply, Request, Resources};
 
 use crate::connection::{CHUNK, Connection};
+use crate::guard::Guard;
 use crate::messages::Messages;
 
 /// Connessioni e porte UDP aperte, in tutto e per ogni client. Il kernel concede 64 oggetti a processo e ciascuna
@@ -58,12 +62,64 @@ impl From<Broken> for Problem {
     }
 }
 
+/// Client a cui appartiene qualcosa.
+#[derive(Clone, Debug)]
+pub(crate) struct Owner {
+    /// Mai riutilizzato.
+    pub(crate) number: u64,
+    /// `None` per una parte del sistema.
+    application: Option<Rc<Subject>>,
+}
+
 /// Client collegato.
 #[derive(Debug)]
 pub(crate) struct Client {
-    /// Mai riutilizzato.
-    pub(crate) number: u64,
+    pub(crate) owner: Owner,
     pub(crate) access: Access,
+}
+
+/// Controlla il traffico di una porta.
+pub(crate) struct Filter<'a> {
+    guard: &'a Guard,
+    owner: &'a Owner,
+    transport: Transport,
+    local: u16,
+}
+
+impl<'a> Filter<'a> {
+    pub(crate) fn new(
+        guard: &'a Guard,
+        owner: &'a Owner,
+        transport: Transport,
+        local: u16,
+    ) -> Self {
+        Self {
+            guard,
+            owner,
+            transport,
+            local,
+        }
+    }
+
+    /// Vero se il traffico non deve passare. Quello di questo computer con sé stesso passa sempre.
+    pub(crate) fn blocks(&self, stack: &Stack, direction: Direction, remote: SocketAddr) -> bool {
+        let traffic = Traffic {
+            application: self.owner.application.as_deref(),
+            direction,
+            place: place(self.guard, stack),
+            transport: self.transport,
+            remote,
+            local: self.local,
+        };
+        !stack.is_own(remote.ip()) && self.guard.blocks(&traffic)
+    }
+}
+
+/// Fiducia nella rete a cui il computer è collegato.
+fn place(guard: &Guard, stack: &Stack) -> Place {
+    let router = stack.router_address().map(|address| Router(address.0));
+    let firewall = guard.firewall();
+    firewall.map_or(Place::Public, |firewall| firewall.place(router))
 }
 
 /// Porta della scheda. I protocolli non prevedono errori: il primo si conserva e poi non passa più
@@ -102,8 +158,7 @@ struct Lookup {
 }
 
 struct Listener {
-    /// Numero del client.
-    client: u64,
+    owner: Owner,
     inner: InnerListener,
     /// Riceve le connessioni. Il client lo chiude quando non le vuole più.
     channel: Channel,
@@ -137,6 +192,9 @@ pub(crate) struct Network {
     /// Ultimo stato del cavo conosciuto.
     cable: Cable,
     stack: Stack,
+    guard: Guard,
+    /// Fiducia nella rete durante l'ultimo controllo.
+    place: Place,
     connections: Vec<Connection>,
     messages: Vec<Messages>,
     lookups: Vec<Lookup>,
@@ -152,7 +210,7 @@ pub(crate) struct Network {
 }
 
 impl Network {
-    pub(crate) fn open(card: Handle) -> Result<Self, Problem> {
+    pub(crate) fn open(manager: &mut Manager, card: Handle) -> Result<Self, Problem> {
         let interface = Interface::new(Channel(card));
         let address = interface.describe()?.address;
         if !address.is_unicast() {
@@ -173,6 +231,8 @@ impl Network {
             cable: card.port.link(),
             card,
             stack,
+            guard: Guard::new(manager)?,
+            place: Place::Public,
             connections: Vec::new(),
             messages: Vec::new(),
             lookups: Vec::new(),
@@ -194,6 +254,7 @@ impl Network {
         let listeners = self.listeners.iter();
         fixed
             .into_iter()
+            .chain(self.guard.object())
             .chain(listeners.map(|listener| &listener.channel.0))
     }
 
@@ -207,11 +268,12 @@ impl Network {
         let ends = connections.filter_map(|connection| connection.time_left(now));
         let messages = self.messages.iter();
         let messages = messages.filter_map(|messages| messages.time_left(now, &mut self.stack));
-        ends.chain(messages).chain(stack).min()
+        let guard = self.guard.time_left(now);
+        ends.chain(messages).chain(stack).chain(guard).min()
     }
 
     /// Elabora ciò che è arrivato dalla rete e dai programmi.
-    pub(crate) fn work(&mut self) -> Result<(), Problem> {
+    pub(crate) fn work(&mut self, manager: &mut Manager) -> Result<(), Problem> {
         // Il driver non invia messaggi di sua iniziativa: quando si ferma il canale si chiude.
         let driver = self.interface.channel();
         if driver.receive(&mut [], Some(Duration::ZERO)).err() != Some(CallError::TimedOut) {
@@ -225,6 +287,10 @@ impl Network {
         self.cable = cable;
         self.tell_watchers();
         self.stack.poll(now, &mut self.card);
+        let place = place(&self.guard, &self.stack);
+        if self.guard.refresh(manager)? || place != self.place {
+            self.apply_rules();
+        }
         self.answer_lookups();
         self.transfer(now);
         self.has_news = self.stack.poll(now, &mut self.card);
@@ -233,6 +299,29 @@ impl Network {
             return Err(Problem::Card);
         }
         Ok(())
+    }
+
+    /// Interrompe ciò che le regole del firewall non permettono più.
+    fn apply_rules(&mut self) {
+        self.place = place(&self.guard, &self.stack);
+        for connection in mem::take(&mut self.connections) {
+            // Senza indirizzi la connessione è già finita.
+            let blocked = self.stack.addresses(&connection.inner);
+            let blocked = blocked.is_some_and(|[local, remote]| {
+                let owner = &connection.owner;
+                Filter::new(&self.guard, owner, Transport::Tcp, local.port()).blocks(
+                    &self.stack,
+                    connection.way,
+                    remote,
+                )
+            });
+            if blocked {
+                self.stack.abort(connection.inner);
+            } else {
+                self.connections.push(connection);
+            }
+        }
+        self.messages.iter_mut().for_each(Messages::forget);
     }
 
     fn tell_watchers(&mut self) {
@@ -261,9 +350,9 @@ impl Network {
     fn watch(&mut self, client: &Client) -> Result<Channel, Refusal> {
         let [near, far] = Channel::pair().map_err(|_| Refusal::Full)?;
         self.watchers
-            .retain(|watcher| watcher.client != client.number);
+            .retain(|watcher| watcher.client != client.owner.number);
         self.watchers.push(Watcher {
-            client: client.number,
+            client: client.owner.number,
             channel: near,
             sent: None,
         });
@@ -287,7 +376,7 @@ impl Network {
         }
         let mut index = 0;
         while index < self.messages.len() {
-            if self.messages[index].work(now, &mut self.stack) {
+            if self.messages[index].work(now, &mut self.stack, &self.guard) {
                 index += 1;
             } else {
                 self.messages.swap_remove(index).end(&mut self.stack);
@@ -355,10 +444,16 @@ impl Network {
                 self.stack.stop(listener.inner);
                 continue;
             }
-            while self.has_room(listener.client)
-                && let Some((inner, _)) = self.stack.accept(&mut listener.inner)
+            let local = self.stack.listening_number(&listener.inner);
+            while self.has_room(listener.owner.number)
+                && let Some((inner, remote)) = self.stack.accept(&mut listener.inner)
             {
-                self.deliver(&listener, inner);
+                let filter = Filter::new(&self.guard, &listener.owner, Transport::Tcp, local);
+                if filter.blocks(&self.stack, Direction::Incoming, remote) {
+                    self.stack.abort(inner);
+                } else {
+                    self.deliver(&listener, inner);
+                }
             }
             self.listeners.push(listener);
         }
@@ -381,49 +476,60 @@ impl Network {
         };
         let sent = listener.channel.send(&mut message, Some(Duration::ZERO));
         if sent.is_ok() {
-            let connection = Connection::new(listener.client, inner, side);
+            let connection =
+                Connection::new(listener.owner.clone(), inner, Direction::Incoming, side);
             self.connections.push(connection);
         } else {
             self.stack.abort(inner);
         }
     }
 
-    pub(crate) fn add_client(&mut self, access: Access) -> Client {
+    pub(crate) fn add_client(
+        &mut self,
+        access: Access,
+        application: Option<Rc<Subject>>,
+    ) -> Client {
         let number = self.next_client;
         self.next_client += 1;
-        Client { number, access }
+        let owner = Owner {
+            number,
+            application,
+        };
+        Client { owner, access }
     }
 
     /// Vero se il client può avere un'altra connessione o porta UDP.
     fn has_room(&self, client: u64) -> bool {
-        let connections = self.connections.iter().map(|connection| connection.client);
-        let messages = self.messages.iter().map(|messages| messages.client);
+        let connections = self.connections.iter().map(|connection| &connection.owner);
+        let messages = self.messages.iter().map(|messages| &messages.owner);
         let all = connections.chain(messages);
-        let own = all.clone().filter(|owner| *owner == client);
+        let own = all.clone().filter(|owner| owner.number == client);
         all.count() < MAX_CONNECTIONS && own.count() < MAX_PER_CLIENT
     }
 
     /// Chiude connessioni e porte del client, dopo aver inviato i dati rimasti, e ne annulla le traduzioni.
     pub(crate) fn remove_client(&mut self, client: &Client) {
         let connections = self.connections.iter_mut();
-        for connection in connections.filter(|connection| connection.client == client.number) {
+        for connection in
+            connections.filter(|connection| connection.owner.number == client.owner.number)
+        {
             connection.abandon();
         }
         let messages = self.messages.iter_mut();
-        for messages in messages.filter(|messages| messages.client == client.number) {
+        for messages in messages.filter(|messages| messages.owner.number == client.owner.number) {
             messages.abandon();
         }
         self.watchers
-            .retain(|watcher| watcher.client != client.number);
+            .retain(|watcher| watcher.client != client.owner.number);
         for lookup in mem::take(&mut self.lookups) {
-            if lookup.client == client.number {
+            if lookup.client == client.owner.number {
                 self.stack.cancel(lookup.query);
             } else {
                 self.lookups.push(lookup);
             }
         }
         for listener in mem::take(&mut self.listeners) {
-            if listener.client == client.number {
+            if listener.owner.number == client.owner.number {
                 self.stack.stop(listener.inner);
             } else {
                 self.listeners.push(listener);
@@ -441,7 +547,7 @@ impl Network {
     ) -> Reply<Client> {
         let question = Question::decode(request.kind, &buffer[..request.length]);
         if let Some(Question::Connect(_) | Question::Listen(_) | Question::Bind(_)) = question {
-            self.release(client.number);
+            self.release(client.owner.number);
         }
         let refusal = match question {
             Some(Question::Status) => {
@@ -503,10 +609,29 @@ impl Network {
                 Err(refusal) => refusal,
             },
             Some(Question::Share(access)) => {
+                let application = client.owner.application.clone();
                 return Reply {
-                    share: Some(self.add_client(access.and(client.access))),
+                    share: Some(self.add_client(access.and(client.access), application)),
                     ..Reply::new(reply::SHARED)
                 };
+            }
+            Some(Question::ShareApplication(access, application)) => {
+                let own = client.owner.application.clone();
+                let subject = || {
+                    let profile = Profile::from_byte(application.profile)?;
+                    Some(Rc::new(Subject {
+                        profile,
+                        name: application.name.into(),
+                    }))
+                };
+                if let Some(application) = own.or_else(subject) {
+                    let new = self.add_client(access.and(client.access), Some(application));
+                    return Reply {
+                        share: Some(new),
+                        ..Reply::new(reply::SHARED)
+                    };
+                }
+                Refusal::Request
             }
             None => Refusal::Request,
         };
@@ -526,13 +651,14 @@ impl Network {
             router: configuration.and_then(|new| new.router),
             name_servers: configuration.map_or([None; 3], |new| new.name_servers),
             addresses_v6: [addresses.next(), addresses.next()],
+            router_card: self.stack.router_address().map(|address| address.0),
         }
     }
 
     /// Restituisce il canale su cui il programma riceverà l'esito.
     fn resolve(&mut self, client: &Client, name: &str) -> Result<Channel, Refusal> {
         let lookups = self.lookups.iter();
-        let own = lookups.filter(|lookup| lookup.client == client.number);
+        let own = lookups.filter(|lookup| lookup.client == client.owner.number);
         if self.lookups.len() >= MAX_LOOKUPS || own.count() >= MAX_LOOKUPS_PER_CLIENT {
             return Err(Refusal::Full);
         }
@@ -543,7 +669,7 @@ impl Network {
             _ => Refusal::Name,
         })?;
         self.lookups.push(Lookup {
-            client: client.number,
+            client: client.owner.number,
             query,
             channel,
         });
@@ -556,7 +682,7 @@ impl Network {
             return Err(Refusal::Denied);
         }
         let listeners = self.listeners.iter();
-        let own = listeners.filter(|listener| listener.client == client.number);
+        let own = listeners.filter(|listener| listener.owner.number == client.owner.number);
         if self.listeners.len() >= MAX_LISTENERS || own.count() >= MAX_LISTENERS_PER_CLIENT {
             return Err(Refusal::Full);
         }
@@ -568,7 +694,7 @@ impl Network {
         })?;
         let port = self.stack.listening_number(&inner);
         self.listeners.push(Listener {
-            client: client.number,
+            owner: client.owner.clone(),
             inner,
             channel,
         });
@@ -581,7 +707,7 @@ impl Network {
         if local.port() != 0 && !can_listen {
             return Err(Refusal::Denied);
         }
-        if !self.has_room(client.number) {
+        if !self.has_room(client.owner.number) {
             return Err(Refusal::Full);
         }
         let (side, handles) = Connection::share(&self.wake).map_err(|_| Refusal::Full)?;
@@ -605,7 +731,11 @@ impl Network {
         if !client.access.has_local && self.stack.is_local(remote.ip()) {
             return Err(Refusal::Denied);
         }
-        if !self.has_room(client.number) {
+        let filter = Filter::new(&self.guard, &client.owner, Transport::Tcp, 0);
+        if filter.blocks(&self.stack, Direction::Outgoing, remote) {
+            return Err(Refusal::Denied);
+        }
+        if !self.has_room(client.owner.number) {
             return Err(Refusal::Full);
         }
         let inner = self
@@ -619,7 +749,8 @@ impl Network {
         let local = self.stack.addresses(&inner).map(|[local, _]| local);
         match (Connection::share(&self.wake), local) {
             (Ok((shared, handles)), Some(local)) => {
-                let connection = Connection::new(client.number, inner, shared);
+                let connection =
+                    Connection::new(client.owner.clone(), inner, Direction::Outgoing, shared);
                 self.connections.push(connection);
                 Ok((handles, local))
             }
