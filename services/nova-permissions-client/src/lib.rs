@@ -11,7 +11,7 @@ use nova_rt::ipc::{Channel, Message};
 
 pub use nova_permissions::{
     Application, Choice, Evaluation, Owner, Profile, Refusal, Reply, Request, Resource, Resources,
-    SERVICE, SavedChoice,
+    SERVICE, SavedChoice, firewall,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +61,14 @@ impl Permissions {
     ) -> Result<Evaluation, Error> {
         match self.ask(&Request::Evaluate(application, declared), timeout)? {
             (Reply::Evaluation(evaluation), _) => Ok(evaluation),
+            _ => Err(Error::Protocol),
+        }
+    }
+
+    /// Chiede un canale che riceve un messaggio vuoto a ogni modifica del firewall.
+    pub fn watch(&self, timeout: Option<Duration>) -> Result<Channel, Error> {
+        match self.ask(&Request::Watch, timeout)? {
+            (Reply::Watching, Some(Self(channel))) => Ok(channel),
             _ => Err(Error::Protocol),
         }
     }

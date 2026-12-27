@@ -180,7 +180,7 @@ pub(crate) fn run() {
     };
     if is_first {
         crate::sounds::check_first(&session.sounds, &session.audio);
-        first(&session, &editor);
+        first(&session, &editor, &identity);
         println!("Prima sessione provata");
     } else if !fs::exists(CHANGED_PASSWORD).unwrap() {
         change(FIRST, SECOND).unwrap();
@@ -198,7 +198,7 @@ pub(crate) fn run() {
     }
 }
 
-fn first(session: &Session, editor: &Application) {
+fn first(session: &Session, editor: &Application, identity: &Identity) {
     let letter = Path::new(HOME).join(LETTER.trim_start_matches('/'));
     fs::create_dir(letter.parent().unwrap()).unwrap();
     fs::write(&letter, "scritta dall'utente\n").unwrap();
@@ -246,6 +246,7 @@ fn first(session: &Session, editor: &Application) {
     session
         .choose(editor, Resource::Microphone, false, false)
         .unwrap();
+    crate::firewall::check(identity, &session.permissions, &session.network, FIRST);
     session.launch(editor, "modifica");
     assert_eq!(fs::read(&letter).unwrap(), CHANGED.as_bytes());
     assert_eq!(

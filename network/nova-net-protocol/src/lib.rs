@@ -15,6 +15,8 @@ use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 /// Nome del servizio.
 pub const SERVICE: &str = "rete";
+/// Byte del nome di un'applicazione.
+pub const MAX_APPLICATION: usize = 64;
 /// Protocollo delle richieste; i 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x4e54_0001;
 /// Spazio per ogni richiesta e ogni risposta.
@@ -25,6 +27,7 @@ pub const MAX_NAME: usize = 253;
 const STATUS: u32 = 1;
 const CONNECT: u32 = 2;
 const SHARE: u32 = 3;
+const SHARE_APPLICATION: u32 = 8;
 const RESOLVE: u32 = 4;
 const LISTEN: u32 = 5;
 const BIND: u32 = 6;
@@ -74,6 +77,17 @@ impl Access {
         has_local: true,
     };
 
+    fn bits(self) -> u8 {
+        u8::from(self.can_listen) | u8::from(self.has_local) << 1
+    }
+
+    fn from_bits(bits: u8) -> Option<Self> {
+        (bits < 4).then_some(Self {
+            can_listen: bits & 1 != 0,
+            has_local: bits & 2 != 0,
+        })
+    }
+
     /// Ciò che è concesso da entrambi.
     #[must_use]
     pub fn and(self, other: Self) -> Self {
@@ -82,6 +96,14 @@ impl Access {
             has_local: self.has_local && other.has_local,
         }
     }
+}
+
+/// Applicazione a cui è destinato un canale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Application<'a> {
+    /// Numero del profilo, definito dal servizio dei permessi.
+    pub profile: u8,
+    pub name: &'a str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,6 +115,9 @@ pub enum Request<'a> {
     /// Chiede un canale da consegnare a un altro programma, che avrà connessioni e limiti propri.
     /// Non può ricevere più di ciò che ha chi lo chiede.
     Share(Access),
+    /// Come [`Self::Share`], per un'applicazione: a lei si applicano anche le regole del firewall che la
+    /// riguardano. Se chi lo chiede ha già un nome conta il suo.
+    ShareApplication(Access, Application<'a>),
     /// Accetta connessioni TCP a una porta; con zero la sceglie il servizio. L'indirizzo dice soltanto da chi:
     /// `::` da tutti, gli altri da chi usa lo stesso tipo di indirizzi.
     Listen(SocketAddr),
@@ -112,10 +137,17 @@ impl<'a> Request<'a> {
         match (kind, data) {
             (STATUS, []) => Some(Self::Status),
             (WATCH, []) => Some(Self::Watch),
-            (SHARE, &[bits @ 0..=3]) => Some(Self::Share(Access {
-                can_listen: bits & 1 != 0,
-                has_local: bits & 2 != 0,
-            })),
+            (SHARE, &[bits]) => Access::from_bits(bits).map(Self::Share),
+            (SHARE_APPLICATION, &[bits, profile, ref name @ ..])
+                if (1..=MAX_APPLICATION).contains(&name.len()) =>
+            {
+                let name = str::from_utf8(name).ok()?;
+                let application = Application { profile, name };
+                Some(Self::ShareApplication(
+                    Access::from_bits(bits)?,
+                    application,
+                ))
+            }
             (LISTEN, data) => decode_address(data).map(Self::Listen),
             (BIND, data) => decode_address(data).map(Self::Bind),
             (RESOLVE, data) if (1..=MAX_NAME).contains(&data.len()) => {
@@ -133,8 +165,15 @@ impl<'a> Request<'a> {
             Self::Status => (STATUS, 0),
             Self::Watch => (WATCH, 0),
             Self::Share(access) => {
-                buffer[0] = u8::from(access.can_listen) | u8::from(access.has_local) << 1;
+                buffer[0] = access.bits();
                 (SHARE, 1)
+            }
+            Self::ShareApplication(access, Application { profile, name }) => {
+                buffer[..2].copy_from_slice(&[access.bits(), *profile]);
+                let name = name.as_bytes();
+                let length = name.len().min(MAX_LENGTH - 2);
+                buffer[2..2 + length].copy_from_slice(&name[..length]);
+                (SHARE_APPLICATION, 2 + length)
             }
             Self::Resolve(name) => {
                 let name = name.as_bytes();
@@ -287,10 +326,12 @@ pub struct Status {
     pub name_servers: [Option<Ipv4Addr>; 3],
     /// Indirizzi IPv6 con cui raggiungere altre reti.
     pub addresses_v6: [Option<Ipv6Addr>; 2],
+    /// Indirizzo della scheda del router IPv4, da cui si riconosce la rete.
+    pub router_card: Option<[u8; 6]>,
 }
 
 impl Status {
-    pub const LENGTH: usize = 54;
+    pub const LENGTH: usize = 60;
 
     #[must_use]
     pub fn encode(&self) -> [u8; Self::LENGTH] {
@@ -315,7 +356,8 @@ impl Status {
         {
             *target = address.unwrap_or(Ipv6Addr::UNSPECIFIED).octets();
         }
-        data[53] = self.is_connected.into();
+        data[53..59].copy_from_slice(&self.router_card.unwrap_or_default());
+        data[59] = self.is_connected.into();
         data
     }
 
@@ -325,6 +367,7 @@ impl Status {
         if connected > 1 {
             return None;
         }
+        let (data, card) = data.split_last_chunk::<6>()?;
         let (data, others) = data.split_first_chunk::<21>()?;
         let (addresses, &[prefix]) = data.as_chunks::<4>() else {
             return None;
@@ -352,6 +395,7 @@ impl Status {
                 let address = Ipv6Addr::from(octets);
                 (!address.is_unspecified()).then_some(address)
             }),
+            router_card: (*card != [0; 6]).then_some(*card),
         })
     }
 }
@@ -394,6 +438,7 @@ mod tests {
             router: Some(Ipv4Addr::new(10, 0, 2, 2)),
             name_servers: [Some(Ipv4Addr::new(10, 0, 2, 3)), None, None],
             addresses_v6: [Some(Ipv6Addr::LOCALHOST), None],
+            router_card: Some([2, 0, 0, 0, 0, 1]),
         };
         for status in [Status::default(), full] {
             assert_eq!(Status::decode(&status.encode()), Some(status));
@@ -422,6 +467,16 @@ mod tests {
         }
         assert_eq!(Request::decode(RESOLVE, &[0xff]), None);
         assert_eq!(Request::decode(SHARE, &[4]), None);
+
+        let application = |name| {
+            let application = Application { profile: 1, name };
+            let mut data = [0; MAX_LENGTH];
+            let request = Request::ShareApplication(Access::ALL, application);
+            let (kind, length) = request.encode(&mut data);
+            Request::decode(kind, &data[..length]) == Some(request)
+        };
+        assert!(application("editor") && application(&longest[..MAX_APPLICATION]));
+        assert!(!application("") && !application(longest));
 
         let all: [IpAddr; 17] = core::array::from_fn(|index| match index {
             0..8 => Ipv4Addr::new(10, 0, 0, index as u8).into(),

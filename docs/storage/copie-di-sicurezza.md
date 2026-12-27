@@ -60,7 +60,7 @@ Su Linux: ripristino di ogni copia, chiavi errate, ogni parte alterata, copie in
 
 In QEMU, scenario `std`: `userland/nova-backup-test` crea due copie, controlla, ripristina ed elimina in NOVA OS. Poi `cargo nova` apre lo stesso archivio su Linux con la sola chiave di recupero.
 
-Sempre in QEMU, scenario `copie`: su un disco USB ext4 il programma fa una copia, elimina quella di 90 giorni prima e, dopo che il disco è stato tolto e ricollegato, non ne fa un'altra. Poi l'archivio viene danneggiato, e il programma lo segnala. Alla fine Linux controlla il filesystem e ripristina i file con la sola chiave di recupero. Un secondo disco, senza archivio, resta identico.
+Sempre in QEMU, scenario `copie`: su un disco USB ext4 il programma fa una copia, elimina quella di 90 giorni prima e, dopo che il disco è stato tolto e ricollegato, non ne fa un'altra. Il disco si toglie subito dopo la copia, quando il programma può stare esaminando l'altro: si accorge comunque che è stato ricollegato. Poi l'archivio viene danneggiato, e il programma lo segnala. Alla fine Linux controlla il filesystem e ripristina i file con la sola chiave di recupero. Un secondo disco, senza archivio, resta identico.
 
 ## Limiti attuali
 

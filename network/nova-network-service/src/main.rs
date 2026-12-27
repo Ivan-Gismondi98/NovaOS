@@ -9,6 +9,7 @@
 extern crate alloc;
 
 mod connection;
+mod guard;
 mod messages;
 mod network;
 
@@ -42,13 +43,13 @@ impl Service for Network {
     type Error = Problem;
 
     /// L'unica risorsa è un canale verso il driver della scheda.
-    fn start(_: &mut Manager, [card, ..]: Resources) -> Result<Self, Problem> {
-        Self::open(card.ok_or(Problem::Card)?)
+    fn start(manager: &mut Manager, [card, ..]: Resources) -> Result<Self, Problem> {
+        Self::open(manager, card.ok_or(Problem::Card)?)
     }
 
     fn connect(&mut self, _: &str) -> Option<Client> {
-        // Chi è collegato dal gestore può tutto: i limiti li decide chi consegna un canale ad altri.
-        Some(self.add_client(Access::ALL))
+        // Chi è collegato dal gestore ha tutti i permessi: i limiti li decide chi consegna un canale ad altri.
+        Some(self.add_client(Access::ALL, None))
     }
 
     fn handle(
@@ -73,7 +74,7 @@ impl Service for Network {
         self.next_work()
     }
 
-    fn update(&mut self) -> Result<(), Problem> {
-        self.work()
+    fn update(&mut self, manager: &mut Manager) -> Result<(), Problem> {
+        self.work(manager)
     }
 }

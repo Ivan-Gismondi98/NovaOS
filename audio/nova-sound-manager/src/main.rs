@@ -169,7 +169,7 @@ impl Service for SoundManager {
         self.player.handles()
     }
 
-    fn update(&mut self) -> Result<(), Problem> {
+    fn update(&mut self, _: &mut Manager) -> Result<(), Problem> {
         self.player.advance(&mut self.voices);
         Ok(())
     }

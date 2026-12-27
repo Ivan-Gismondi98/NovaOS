@@ -639,12 +639,18 @@ fn a_reconnected_cable_keeps_connections_only_on_the_same_network() {
         network.cable.borrow_mut().disconnected = false;
         network.computers[0].stack.restart(network.now);
     };
+    // La rete si riconosce anche senza inviare nulla ad altri, e non più appena si scollega il cavo.
+    let card = Some(Address([2, 0, 0, 0, 0, 1]));
+    network.run(Duration::from_secs(1));
+    assert_eq!(network.computers[0].stack.router_address(), card);
     let assigned = network.router.inner.acknowledged;
     unplug(&mut network);
+    assert_eq!(network.computers[0].stack.router_address(), None);
     network.run_until("conferma", |network| {
         network.router.inner.acknowledged > assigned
     });
     network.run(Duration::from_secs(30));
+    assert_eq!(network.computers[0].stack.router_address(), card);
     for connection in [&first, &second] {
         network.echo(connection, 5000);
     }

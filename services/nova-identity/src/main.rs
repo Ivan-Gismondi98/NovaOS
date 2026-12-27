@@ -49,6 +49,7 @@ impl Service for Identity {
         match name {
             "" => Some(Client::System),
             "pacchetti" | "aggiornamenti" => Some(Client::Packages),
+            "permessi" => Some(Client::Permissions),
             _ => None,
         }
     }

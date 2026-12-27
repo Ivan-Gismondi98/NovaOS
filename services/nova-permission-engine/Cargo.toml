@@ -14,6 +14,7 @@ bench = false
 
 [dependencies]
 nova-audit-log = { path = "../nova-audit-log" }
+nova-identity-client = { path = "../nova-identity-client" }
 nova-permissions = { path = "../nova-permissions" }
 nova-program = { path = "../../userland/nova-program" }
 nova-rt = { path = "../../userland/nova-rt" }

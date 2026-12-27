@@ -81,7 +81,7 @@ impl Service for Faulty {
         self.0.timeout()
     }
 
-    fn update(&mut self) -> Result<(), Problem> {
-        self.0.update()
+    fn update(&mut self, manager: &mut Manager) -> Result<(), Problem> {
+        self.0.update(manager)
     }
 }

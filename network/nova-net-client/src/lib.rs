@@ -15,7 +15,7 @@ use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle, Message, Received};
 use nova_rt::memory::{Mapping, SharedMemory};
 
-pub use nova_net_protocol::{Access, Addresses, Refusal, SERVICE, Status};
+pub use nova_net_protocol::{Access, Addresses, Application, Refusal, SERVICE, Status};
 
 /// Un servizio bloccato viene sostituito prima, e il canale si chiude.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
@@ -89,6 +89,17 @@ impl Network {
     /// Di `access` vale solo ciò che può fare anche questo.
     pub fn share(&self, access: Access) -> Result<Self, Error> {
         self.request_share(access, TIMEOUT)
+            .and_then(|()| self.receive_share(TIMEOUT))
+            .unwrap_or(Err(Error::Unavailable))
+    }
+
+    /// Come [`Self::share`], per un'applicazione, a cui si applicano le regole del firewall che la riguardano.
+    pub fn share_application(
+        &self,
+        access: Access,
+        application: Application<'_>,
+    ) -> Result<Self, Error> {
+        self.send(Request::ShareApplication(access, application), TIMEOUT)
             .and_then(|()| self.receive_share(TIMEOUT))
             .unwrap_or(Err(Error::Unavailable))
     }

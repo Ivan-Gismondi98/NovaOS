@@ -1179,6 +1179,9 @@ pub(crate) fn check_permissions(directory: &Path) -> Result<(), Error> {
     }
     let choices = b"nova-permessi 1\n1000 standard editor schermo nega\n";
     expect_file(&volume, "/permessi/scelte.txt", choices)?;
+    let firewall =
+        b"nova-firewall 1\nprivata 02:00:00:00:00:01\nblocca * uscita * * 203.0.113.0/24 *\n";
+    expect_file(&volume, "/permessi/firewall.txt", firewall)?;
     expect_profile(&volume, "completo")?;
     // Eliminato quando l'utente è tornato al suono originale.
     let replaced = "/preferenze-suoni/1000/rete.ripristinata.wav";
@@ -1198,6 +1201,16 @@ pub(crate) fn check_permissions(directory: &Path) -> Result<(), Error> {
         "consenti-connessioni-in-ingresso editor riuscita",
         "nega-rete-locale editor riuscita",
         "nega-microfono editor riuscita",
+        "amministrazione-firewall sconosciuto vietata",
+        "amministrazione-firewall mario riuscita",
+        "amministrazione-firewall sconosciuto vietata",
+        "firewall-blocca editor riuscita",
+        "firewall-blocca editor fallita",
+        "rete-privata rete riuscita",
+        "firewall-togli editor riuscita",
+        "firewall-blocca tutti riuscita",
+        "firewall-togli tutti riuscita",
+        "firewall-blocca tutti riuscita",
         "consenti-schermo editor vietata",
         "nega-schermo editor riuscita",
         "consenti-credenziali editor vietata",

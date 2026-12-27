@@ -12,6 +12,7 @@
 extern crate alloc;
 
 mod choices;
+pub mod firewall;
 mod policy;
 mod protocol;
 
@@ -19,5 +20,6 @@ pub use choices::{Choice, Choices, Error, MAX_CHOICES, Owner};
 pub use nova_supervision::is_valid_name;
 pub use policy::{Evaluation, Profile, Resource, Resources, Rule, rule};
 pub use protocol::{
-    Application, MAX_LENGTH, PROTOCOL, Refusal, Reply, Request, SERVICE, SavedChoice,
+    ADMINISTRATION, Application, MAX_LENGTH, PROTOCOL, Refusal, Reply, Request, SERVICE,
+    SavedChoice,
 };

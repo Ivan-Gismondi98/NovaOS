@@ -13,6 +13,37 @@ Il sistema avvia il servizio se il computer ha una scheda con un driver; altrime
 
 5. Senza il permesso `rete-locale` raggiunge Internet ma non i dispositivi vicini, come router, stampanti e altri computer di casa: decisione [0044](../decisions/0044-rete-locale.md).
 
+6. In una rete pubblica gli altri computer non raggiungono comunque le applicazioni, e il [firewall](#firewall) può bloccare altro.
+
+## Firewall
+
+I permessi concedono, le regole possono soltanto togliere: l'ordine non conta e due regole non si contraddicono. I motivi sono nella decisione [0121](../decisions/0121-firewall.md).
+
+Una rete è **pubblica** finché un amministratore non la indica come **privata**. Si riconosce dall'indirizzo della scheda del router. In una rete pubblica, o non ancora riconosciuta, nessuno raggiunge le applicazioni, nemmeno quelle con il permesso `connessioni-in-ingresso`.
+
+Una regola ha sei campi; `*` significa qualsiasi valore:
+
+```text
+standard/editor uscita pubblica tcp 192.0.2.0/24 80-443
+```
+
+| Campo | Valori |
+|---|---|
+| Applicazione | Profilo e nome. Con `*` la regola vale anche per le parti del sistema |
+| Direzione | `uscita` se inizia l'applicazione, `ingresso` se iniziano gli altri |
+| Rete | `pubblica` o `privata` |
+| Protocollo | `tcp` o `udp` |
+| Indirizzi | Degli altri computer, con il numero di bit che contano |
+| Porte | Di chi riceve la connessione o il messaggio |
+
+- Le conserva il [servizio dei permessi](../services/permessi.md), in `permessi/firewall.txt`: 256 regole e 64 reti private al massimo. Il servizio di rete le legge e non può modificarle.
+- Le modifica un amministratore dopo aver ripetuto la password, per cinque minuti. Ogni modifica finisce nel [registro delle operazioni](../services/registro-delle-operazioni.md).
+- Una regola vale per sempre o fino al prossimo avvio. Se un'altra blocca già lo stesso traffico viene rifiutata; una più ampia sostituisce quelle che comprende.
+- Una modifica vale subito, e interrompe anche le connessioni aperte che non sono più permesse.
+- Il canale che un'applicazione consegna a un altro programma segue le stesse regole.
+- I collegamenti di questo computer con sé stesso non sono mai bloccati.
+- Finché le regole non sono state lette, le applicazioni non usano la rete. Se poi il servizio dei permessi si interrompe valgono le ultime.
+
 ## Come funziona
 
 | Passaggio | Da che cosa passa |
@@ -53,11 +84,14 @@ In QEMU, scenario `rete`:
 - richieste e memorie errate, mentre un altro programma continua a usare la rete;
 - servizio fermato e sostituito, poi driver chiuso.
 
-Scenario `permessi`: la stessa applicazione usa la rete, con la libreria standard, solo dopo il consenso dell'utente. Risponde la rete simulata da `network/nova-net-simulator`, che `cargo nova` collega a QEMU con un socket locale.
+Scenario `permessi`: regole aggiunte e tolte mentre le connessioni sono aperte, rete pubblica e poi privata, biglietti non validi. Poi la stessa applicazione usa la rete, con la libreria standard, solo dopo il consenso dell'utente. Risponde la rete simulata da `network/nova-net-simulator`, che `cargo nova` collega a QEMU con un socket locale.
 
 ## Limiti
 
 - Mancano i messaggi UDP a gruppi di computer (multicast) e gli indirizzi IPv6 validi solo sul cavo (`fe80::`).
-- Mancano le regole per singolo indirizzo o porta e i profili di rete, per esempio casa e luogo pubblico.
+- Il firewall non ha ancora un'interfaccia: lo raggiunge solo la sessione, con `services/nova-permissions-client`.
+- Se il servizio dei permessi si interrompe e riparte, le regole temporanee si perdono.
+- Chi conosce l'indirizzo della scheda di un router può imitarlo. Le reti con il solo IPv6 restano pubbliche.
+- Le regole non riguardano la traduzione dei nomi, che il servizio di rete chiede per conto dei programmi.
 - Un servizio della rete di casa pubblicato su Internet si raggiunge anche dall'indirizzo pubblico, senza `rete-locale`: il computer non può riconoscerlo.
 - Se il servizio si interrompe, le applicazioni già avviate devono ripartire per usare di nuovo la rete.

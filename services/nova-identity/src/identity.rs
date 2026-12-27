@@ -46,6 +46,8 @@ pub(crate) enum Client {
     System,
     /// Installa le applicazioni o una versione del sistema per conto degli amministratori.
     Packages,
+    /// Servizio dei permessi.
+    Permissions,
     /// Chiede nome e password.
     Login,
     /// Sessione aperta dell'utente con questo numero.
@@ -59,6 +61,7 @@ pub(crate) enum Client {
 enum Purpose {
     Session,
     Installation,
+    Firewall,
 }
 
 struct Pending {
@@ -100,7 +103,18 @@ impl Identity {
     ) -> Result<Answer, Problem> {
         let result = match *client {
             Client::System => self.answer_system(manager, request),
-            Client::Packages => self.answer_packages(request),
+            Client::Packages => match request {
+                Request::RedeemInstallation(ticket) => {
+                    self.redeem_administrator(ticket, Purpose::Installation)
+                }
+                _ => Err(Refusal::Denied),
+            },
+            Client::Permissions => match request {
+                Request::RedeemFirewall(ticket) => {
+                    self.redeem_administrator(ticket, Purpose::Firewall)
+                }
+                _ => Err(Refusal::Denied),
+            },
             Client::Login => self.answer_login(manager, request)?,
             Client::Session(user) => self.answer_session(manager, user, request)?,
             Client::Administrator(user, until) => {
@@ -145,11 +159,13 @@ impl Identity {
         }
     }
 
-    fn answer_packages(&mut self, request: Request<'_>) -> Result<Answer, Refusal> {
-        let Request::RedeemInstallation(ticket) = request else {
-            return Err(Refusal::Denied);
-        };
-        let user = self.redeem(ticket, Purpose::Installation)?;
+    /// Amministratore che ha chiesto il biglietto.
+    fn redeem_administrator(
+        &mut self,
+        ticket: Ticket,
+        purpose: Purpose,
+    ) -> Result<Answer, Refusal> {
+        let user = self.redeem(ticket, purpose)?;
         let user = &self.accounts.get(user).ok_or(Refusal::NotFound)?.user;
         // Può non essere più amministratore.
         if user.role != Role::Administrator {
@@ -288,6 +304,10 @@ impl Identity {
         let (action, subject) = match request {
             Request::AuthorizeInstallation => {
                 let ticket = self.issue(administrator, Purpose::Installation);
+                return Ok(ticket.map(Reply::Ticket));
+            }
+            Request::AuthorizeFirewall => {
+                let ticket = self.issue(administrator, Purpose::Firewall);
                 return Ok(ticket.map(Reply::Ticket));
             }
             Request::GetUser(index) => {

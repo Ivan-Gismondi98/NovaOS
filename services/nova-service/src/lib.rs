@@ -117,7 +117,7 @@ pub trait Service: Sized {
 
     /// Chiamata dopo ogni attesa, qualunque ne sia il motivo, compresi i controlli periodici del
     /// gestore. Non deve durare a lungo, perché le richieste attendono.
-    fn update(&mut self) -> Result<(), Self::Error> {
+    fn update(&mut self, _manager: &mut Manager) -> Result<(), Self::Error> {
         Ok(())
     }
 }
@@ -191,7 +191,7 @@ fn serve<S: Service>(manager: &mut Manager) -> Result<(), Error<S::Error>> {
         if let Some(resources) = manager.take_resources() {
             service.renew(resources);
         }
-        service.update().map_err(Error::Service)?;
+        service.update(manager).map_err(Error::Service)?;
         if service.needs_resources() {
             manager.ask_resources();
         }

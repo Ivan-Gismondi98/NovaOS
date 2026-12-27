@@ -10,6 +10,7 @@ use nova_linux_abi::{self as linux, Executable, Question};
 use nova_package::{File, Package, PublicKey, SIGNATURE, SecretKey};
 use nova_passwords::Origin;
 use nova_permissions::Choices;
+use nova_permissions::firewall::Firewall;
 use nova_preferences::Preferences;
 use nova_repository::{Entry, Index};
 use nova_secrets::Vault;
@@ -324,6 +325,9 @@ fn texts() -> Vec<Vec<u8>> {
         ),
         "nova-permessi 1\n1000 standard editor documenti consenti\n1000 ristretto a rete nega\n"
             .into(),
+        "nova-firewall 1\nprivata 02:00:00:00:00:01\nblocca * ingresso privata udp ::/0 *\n\
+         blocca standard/a uscita * tcp 192.0.2.0/24 80-443\n"
+            .into(),
         Preferences::default().to_string(),
         "http://prova.nova:8080/cartella/uno".into(),
         "https://sotto.prova.it/pagina?a=1#b".into(),
@@ -363,6 +367,9 @@ fn read_texts(data: &[u8]) {
         let text = choices.write();
         let again = Choices::parse(&text).map(|choices| choices.write());
         assert_eq!(again, Some(text));
+    }
+    if let Some(firewall) = Firewall::parse(text) {
+        assert_eq!(Firewall::parse(&firewall.write()), Some(firewall));
     }
     if let Ok(preferences) = Preferences::parse(text) {
         assert_eq!(

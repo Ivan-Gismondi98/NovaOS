@@ -3,4 +3,5 @@
 pagine = 3000
 risposta = 5000
 dispositivo = rete
+dipendenze = permessi
 stack = 32

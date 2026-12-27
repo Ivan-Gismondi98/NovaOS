@@ -1,7 +1,8 @@
 //! Servizio dei permessi: decide che cosa può usare un'applicazione.
 //!
 //! Le regole sono in `nova_permissions`. Il servizio non consegna risorse: chi avvia un'applicazione
-//! le dà soltanto ciò che qui risulta concesso.
+//! le dà soltanto ciò che qui risulta concesso. Conserva anche le regole del firewall, che il servizio di rete
+//! legge e applica.
 
 #![no_std]
 #![no_main]
@@ -9,17 +10,21 @@
 extern crate alloc;
 
 mod files;
+mod firewall;
 
 use core::arch::naked_asm;
+use core::time::Duration;
 
-use files::Files;
+use files::{CHOICES, FIREWALL, Files, Names};
 use nova_audit_log::Result as Outcome;
+use nova_permissions::firewall::Firewall;
 use nova_permissions::{
     Choices, Error, MAX_LENGTH, PROTOCOL, Refusal, Reply as Answer, Request as Question, Resource,
     SavedChoice,
 };
 use nova_program::files as storage;
 use nova_rt::heap::Heap;
+use nova_rt::ipc::Channel;
 use nova_service::{Audit, MAX_MESSAGE, Manager, Reply, Request, Resources, Service};
 
 #[global_allocator]
@@ -56,15 +61,38 @@ enum Client {
     System,
     /// Sessione con questo numero.
     Session(u32),
+    /// Servizio di rete, che applica le regole del firewall.
+    Network,
+    /// Modifica il firewall fino all'istante indicato.
+    Administrator(Duration),
 }
 
 struct Engine {
     files: Files,
     choices: Choices,
+    firewall: Firewall,
+    /// Il servizio di rete, che riceve un messaggio a ogni modifica del firewall.
+    watcher: Option<Channel>,
     audit: Audit,
 }
 
 type Outcomes = Result<(Answer, Option<Client>), Refusal>;
+
+/// Legge un file. Se è alterato lo conserva con un altro nome e riparte da zero.
+fn load<T: Default>(
+    files: &mut Files,
+    audit: &mut Audit,
+    manager: &mut Manager,
+    (names, action): (&Names, &str),
+    parse: impl FnOnce(&str) -> Option<T>,
+) -> Result<T, Problem> {
+    if let Some(content) = files.load(names, parse)? {
+        return Ok(content);
+    }
+    files.set_aside(names)?;
+    audit.record(manager, action, "permessi", Outcome::Failure);
+    Ok(T::default())
+}
 
 impl Service for Engine {
     const PROTOCOL: u32 = PROTOCOL;
@@ -75,25 +103,28 @@ impl Service for Engine {
     fn start(manager: &mut Manager, [folder, ..]: Resources) -> Result<Self, Problem> {
         let mut files = Files::open(folder.ok_or(Problem::Folder)?)?;
         let mut audit = Audit::default();
-        let choices = match files.load()? {
-            Some(choices) => choices,
-            None => {
-                // Senza scelte si chiede di nuovo all'utente: nessuno ottiene qualcosa in più.
-                files.set_aside()?;
-                audit.record(manager, "permessi-alterati", "permessi", Outcome::Failure);
-                Choices::default()
-            }
-        };
+        // Senza scelte si chiede di nuovo all'utente: nessuno ottiene qualcosa in più.
+        let file = (&CHOICES, "permessi-alterati");
+        let choices = load(&mut files, &mut audit, manager, file, Choices::parse)?;
+        // Senza regole restano i permessi, e ogni rete torna pubblica.
+        let file = (&FIREWALL, "firewall-alterato");
+        let firewall = load(&mut files, &mut audit, manager, file, Firewall::parse)?;
         Ok(Self {
             files,
             choices,
+            firewall,
+            watcher: None,
             audit,
         })
     }
 
     fn connect(&mut self, name: &str) -> Option<Client> {
-        // Gli altri servizi non ne hanno bisogno: le risorse arrivano già limitate.
-        name.is_empty().then_some(Client::System)
+        match name {
+            "" => Some(Client::System),
+            "rete" => Some(Client::Network),
+            // Gli altri servizi non ne hanno bisogno: le risorse arrivano già limitate.
+            _ => None,
+        }
     }
 
     fn handle(
@@ -103,6 +134,7 @@ impl Service for Engine {
         request: Request,
         buffer: &mut [u8; MAX_MESSAGE],
     ) -> Result<Reply<Client>, Problem> {
+        let mut handles = Resources::default();
         let result = match (
             &*client,
             Question::decode(request.kind, &buffer[..request.length]),
@@ -110,6 +142,17 @@ impl Service for Engine {
             (_, None) => Err(Refusal::Request),
             (Client::System, Some(question)) => self.answer_system(question),
             (Client::Session(id), Some(question)) => self.answer_session(manager, *id, question)?,
+            (Client::Network, Some(Question::Watch)) => match self.watch() {
+                Ok(channel) => {
+                    handles[0] = Some(channel.0);
+                    Ok((Answer::Watching, None))
+                }
+                Err(refusal) => Err(refusal),
+            },
+            (Client::Network, Some(question)) => self.read_firewall(&question),
+            (Client::Administrator(until), Some(question)) => {
+                self.answer_administrator(manager, *until, question)?
+            }
         };
         let (answer, share) = result.unwrap_or_else(|refusal| (Answer::Refused(refusal), None));
         let mut data = [0; MAX_LENGTH];
@@ -120,7 +163,7 @@ impl Service for Engine {
             kind,
             length,
             share,
-            handles: Default::default(),
+            handles,
         })
     }
 }
@@ -187,7 +230,8 @@ impl Engine {
                     choices.forget(id, application.profile, application.name, resource)
                 })?
             }
-            Question::OpenSession(_) | Question::CloseSession(_) => Err(Refusal::Denied),
+            Question::Administer(ticket) => self.administer(manager, ticket),
+            question => self.read_firewall(&question),
         })
     }
 
@@ -205,7 +249,7 @@ impl Engine {
         if result.is_ok() {
             let content = choices.write();
             if content != self.choices.write() {
-                self.files.save(&content)?;
+                self.files.save(&CHOICES, &content)?;
             }
             self.choices = choices;
         }

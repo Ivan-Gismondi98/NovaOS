@@ -1253,6 +1253,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Rete usata da un'applicazione con il permesso",
             "Microfono usato da un'applicazione con il permesso",
             "Applicazione isolata, documenti: lettura",
+            "Firewall provato",
             "Connessioni in ingresso accettate con il permesso",
             "Applicazione isolata, documenti: modifica",
             "Applicazione isolata, documenti: nulla",

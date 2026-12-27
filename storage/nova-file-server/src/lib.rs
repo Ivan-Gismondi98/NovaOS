@@ -217,6 +217,10 @@ impl<F: FileSystem> Server<F> {
                 return self.list(file.node, position, offset, length, memory);
             }
             Request::CreateDirectory { path } => {
+                // La cartella da cui parte il programma. `create_dir_all` conta su questa risposta.
+                if path.is_empty() {
+                    return Err(FileError::Exists.into());
+                }
                 let (directory, name) = self.find_parent(client.root, path)?;
                 self.changed = true;
                 self.files.create(directory, name, Kind::Directory)?;

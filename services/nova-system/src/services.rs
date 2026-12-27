@@ -471,6 +471,8 @@ pub(crate) struct Services {
     preferences_answers: u32,
     /// Richieste di collegamento a cui il gestore deve ancora rispondere, in ordine.
     connecting: VecDeque<Target>,
+    /// Il gestore conosce tutti i servizi: prima negherebbe il collegamento a quelli che mancano, per sempre.
+    is_defined: bool,
     /// Pagine tolte al resto del sistema.
     pub(crate) pages: u64,
 }
@@ -551,6 +553,7 @@ impl Services {
             preferences_answers: 0,
             report,
             connecting: VecDeque::new(),
+            is_defined: false,
             pages,
         };
         if let Some(folder) = &mut folder {
@@ -560,6 +563,8 @@ impl Services {
                 services.check(base)?;
             }
         }
+        services.is_defined = true;
+        services.check(base)?;
         Ok(services)
     }
 
@@ -687,6 +692,9 @@ impl Services {
                 }
                 _ => return Err(Problem::Reply),
             }
+        }
+        if !self.is_defined {
+            return Ok(());
         }
         if self.audit.advance() {
             self.connect(Target::Audit)?;

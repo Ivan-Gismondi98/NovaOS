@@ -27,9 +27,9 @@ pub(crate) const COUNT: u32 = SIZES.len() as u32;
 const LINUX: u8 = 0x83;
 
 const CHOSEN: (&str, &str) = ("copie", "usb-storage,drive=esterno0");
-/// Collegati all'avvio. Quello delle copie si esamina per ultimo: se il programma stesse ancora esaminando l'altro, non
-/// si accorgerebbe che è stato tolto e ricollegato.
-pub(crate) const DEVICES: [(&str, &str); 2] = [("altro", "usb-storage,drive=esterno1"), CHOSEN];
+/// Collegati all'avvio. Quello delle copie si esamina per primo: il programma può stare ancora esaminando l'altro
+/// quando viene tolto e ricollegato.
+pub(crate) const DEVICES: [(&str, &str); 2] = [CHOSEN, ("altro", "usb-storage,drive=esterno1")];
 
 pub(crate) fn create(directory: &Path) -> Result<(), Error> {
     let content = directory.join("esterno");

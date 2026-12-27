@@ -499,6 +499,8 @@ fn wrong_requests_change_nothing() {
         ..ALL
     };
     assert_eq!(user.try_open(new, "file"), file_error(FileError::Exists));
+    let root = user.ask(create_directory(""));
+    assert_eq!(root, file_error(FileError::Exists));
     assert_eq!(user.try_open(CREATE, "assente/x"), NOT_FOUND);
 }
 

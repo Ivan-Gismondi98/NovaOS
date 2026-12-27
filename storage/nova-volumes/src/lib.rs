@@ -187,10 +187,12 @@ pub struct Volume {
     pub number: u32,
     pub sectors: u64,
     pub state: State,
+    /// Cambia ogni volta che il disco viene collegato: chi non ha visto toglierlo lo scopre da qui.
+    pub connection: u32,
 }
 
 impl Volume {
-    pub const LENGTH: usize = 49;
+    pub const LENGTH: usize = 53;
 
     #[must_use]
     pub fn encode(&self) -> [u8; Self::LENGTH] {
@@ -201,6 +203,7 @@ impl Volume {
         data[36..40].copy_from_slice(&self.number.to_le_bytes());
         data[40..48].copy_from_slice(&self.sectors.to_le_bytes());
         data[48] = self.state as u8;
+        data[49..].copy_from_slice(&self.connection.to_le_bytes());
         data
     }
 
@@ -211,9 +214,7 @@ impl Volume {
         let (disk, rest) = rest.split_first_chunk()?;
         let (number, rest) = rest.split_first_chunk()?;
         let (sectors, rest) = rest.split_first_chunk()?;
-        let [state] = rest else {
-            return None;
-        };
+        let (state, connection) = rest.split_first()?;
         Some(Self {
             id: *id,
             kind: *kind,
@@ -221,6 +222,7 @@ impl Volume {
             number: u32::from_le_bytes(*number),
             sectors: u64::from_le_bytes(*sectors),
             state: State::from_byte(*state)?,
+            connection: u32::from_le_bytes(connection.try_into().ok()?),
         })
     }
 }
@@ -238,10 +240,11 @@ mod tests {
             number: 0x0203_0405,
             sectors: 0x0607_0809_0a0b_0c0d,
             state: State::Missing,
+            connection: 9,
         };
         let mut data = volume.encode();
         assert_eq!(Volume::decode(&data), Some(volume));
-        assert_eq!(Volume::decode(&data[..48]), None);
+        assert_eq!(Volume::decode(&data[..52]), None);
         data[48] = 7;
         assert_eq!(Volume::decode(&data), None);
 
