@@ -131,6 +131,16 @@ impl Exception {
         is_missing.then_some(self.address)
     }
 
+    /// Indirizzo che un programma ha cercato di modificare in una pagina presente.
+    #[must_use]
+    pub fn refused_write(&self) -> Option<u64> {
+        const PRESENT_WRITE_USER: u64 = 0b111;
+        let is_refused = self.is_from_user()
+            && self.vector == PAGE_FAULT
+            && self.frame.error == PRESENT_WRITE_USER;
+        is_refused.then_some(self.address)
+    }
+
     /// Indirizzo dell'istruzione interrotta.
     #[must_use]
     pub fn instruction(&self) -> u64 {

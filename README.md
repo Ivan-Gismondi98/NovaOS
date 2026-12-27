@@ -32,14 +32,14 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 24% fatto, 76% da fare.**
 
-Su 189 voci, 5 sono complete, 104 funzionano solo in QEMU e 80 sono da fare.
+Su 190 voci, 5 sono complete, 106 funzionano solo in QEMU e 79 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
 | 0 | Fondazioni e ambiente di sviluppo | `██████░░░░` 66% | 4 | 0 | 2 | 1 | conclusa |
 | 1 | Primo avvio UEFI in QEMU | `█████░░░░░` 50% | 0 | 2 | 0 | 1 | conclusa |
 | 2 | Protocollo di avvio e HAL | `███░░░░░░░` 33% | 0 | 2 | 1 | 1 | conclusa |
-| 3 | Memoria | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
+| 3 | Memoria | `████░░░░░░` 42% | 0 | 6 | 1 | 2 | conclusa |
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
@@ -82,6 +82,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 - Si avvia da UEFI tramite Limine e mostra il logo appena controlla la memoria.
 - Usa più processori e divide il tempo tra i programmi secondo la loro urgenza.
 - Ogni programma ha memoria propria e limiti su pagine, thread e tempo. Se si blocca o tenta un accesso vietato, gli altri continuano.
+- Occupa la memoria degli stack solo quando serve, e quella copiata da `fork` solo quando cambia: aprire molti thread o processi costa poco.
 - I programmi comunicano con messaggi e memoria condivisa. Raggiungono solo le risorse che hanno ricevuto.
 - Legge i programmi caricati all'avvio dove si trovano, senza copiarli: resta più memoria per quelli grandi.
 - Applica difese da Meltdown, Spectre e attacchi simili, scelte in base al processore.

@@ -34,6 +34,10 @@ Ogni processo ha le proprie tabelle di pagina. La metà inferiore appartiene sol
 
 Le tabelle di pagina contano nel limite del processo. Ogni pagina è azzerata prima della consegna.
 
+**Quando si occupa.** Il programma e la memoria aggiunta si occupano subito: chi li ottiene non li perde più. Di uno stack si occupano subito 64 KiB e il resto al primo uso, come per la memoria a [indirizzi scelti](#programmi-di-altri-sistemi). Se le pagine del processo sono finite, quel primo uso lo termina.
+
+**Pagine in comune.** Una [copia](#programmi-di-altri-sistemi) della memoria di un processo usa le stesse pagine fisiche, di sola lettura per entrambi. Il primo che ne modifica una ne riceve una propria e riprende da dove era; l'ultimo rimasto tiene l'originale. Vale anche quando a scrivere è il kernel, per una chiamata. Ogni processo conta queste pagine per intero, quindi separarle non può superare il suo limite. Le scelte sono nella [decisione 0128](../decisions/0128-memoria-al-primo-uso.md).
+
 Quando un processo termina, le pagine inutilizzate tornano subito a chi lo ha avviato. Quelle ancora in uso, da un suo discendente o come memoria condivisa, tornano appena si liberano.
 
 ## Limiti
@@ -73,7 +77,7 @@ Un programma chiama il kernel con `int 0x80`. **L'interfaccia è provvisoria**: 
 
 Un programma parte con un thread e può averne fino a 32, che condividono memoria e handle. Le scelte e i motivi sono nella [decisione 0020](../decisions/0020-thread-dei-programmi.md).
 
-- **Lo stack lo crea il kernel**, sotto resta una pagina assente e nessuno può toglierlo prima della fine del thread.
+- **Lo stack lo crea il kernel**, anche più grande della memoria del processo, che conta solo la parte usata. Sotto resta una pagina assente e nessuno può toglierlo prima della fine del thread.
 - **La fine si attende** con l'handle restituito all'avvio.
 - **Le attese tra thread** usano un valore in memoria: `WaitAddress` attende solo se contiene ancora quanto previsto, `WakeAddress` risveglia. Così un cambiamento appena prima dell'attesa non va perso.
 - **I dati propri di un thread** si raggiungono con il registro `fs`, che il kernel ripristina a ogni ripresa.
@@ -93,7 +97,7 @@ Il kernel non mette mai nulla in quell'area. La memoria non può essere insieme 
 
 Una pagina non ancora usata è solo prenotata: la tabella ne conserva i permessi, senza alcun indirizzo, e il processore segnala il primo accesso. Allora il kernel la assegna, azzerata, e il programma riprende. Vale anche quando il primo a usarla è il kernel, per una chiamata. Si può prenotare più di quanto resta, ma una sola richiesta non può superare tutta la memoria concessa al processo. Se le pagine finiscono, il primo accesso termina il programma.
 
-Con l'opzione `COPY_PLACED` un nuovo processo parte con una copia di quest'area di chi lo avvia. Serve a realizzare `fork`. Vale solo tra processi con `CAN_PLACE`; il programma avviato è quello indicato, e il resto della memoria è il suo. La copia avviene una pagina alla volta: se nel frattempo altri thread la modificano può contenerne solo una parte.
+Con l'opzione `COPY_PLACED` un nuovo processo parte con una copia di quest'area di chi lo avvia. Serve a realizzare `fork`. Vale solo tra processi con `CAN_PLACE`; il programma avviato è quello indicato, e il resto della memoria è il suo. Le pagine restano in comune fino alla prima modifica. La copia avviene a gruppi di 64 pagine: se nel frattempo altri thread la modificano può contenerne solo una parte.
 
 Senza l'opzione i permessi del codice restano quelli del file, e `syscall` termina il programma come ogni istruzione non valida.
 
@@ -111,9 +115,9 @@ In QEMU:
 
 - `processo`: 200 programmi con memoria propria, avvii interrotti dal limite di memoria, 38 programmi fermati a forza; alla fine la memoria libera è quella iniziale;
 - `isolamento`: ogni riga della tabella iniziale, mentre un altro processo resta attivo e deve ritrovare i propri dati;
-- `servizi`: mille istruzioni `syscall` tradotte, indirizzi errati o occupati, pagine nascoste, codice scritto e dati eseguiti;
+- `servizi`: copie di un processo mentre i suoi thread modificano la memoria, mille istruzioni `syscall` tradotte, indirizzi errati o occupati, pagine nascoste, codice scritto e dati eseguiti;
 - `quote`: limite di tempo, tempo diviso tra gruppi, e un programma che ne avvia altri fino al proprio limite mentre gli altri lavorano;
-- `thread-programmi`: thread che si coordinano mentre la memoria cambia, limiti, richieste errate e processi che terminano mentre altri thread lavorano, attendono o leggono una pagina appena tolta.
+- `thread-programmi`: thread che si coordinano mentre la memoria cambia, stack più grandi del processo, limiti, richieste errate e processi che terminano mentre altri thread lavorano, attendono o leggono una pagina appena tolta.
 
 Le prime due riescono anche con il kernel ottimizzato e con 1 e 8 processori. Lasciando apposta un difetto, la prova fallisce: puntatori non controllati, registri vettoriali non salvati o non azzerati, flag del programma lasciati attivi nel kernel, pagine non restituite.
 

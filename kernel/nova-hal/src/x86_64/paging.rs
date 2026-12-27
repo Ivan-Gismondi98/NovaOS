@@ -25,6 +25,10 @@ const PAT_LARGE: u64 = 1 << 12;
 /// Con [`PRESENT`] spento: pagina prenotata, vedere [`AddressSpace::reserve`]. Il processore ignora questo bit,
 /// e gli altri dicono solo i permessi: nessun indirizzo, che potrebbe usare in anticipo.
 const RESERVED: u64 = 1 << 9;
+/// Pagina usata anche da altri processi, vedere [`AddressSpace::share`]. [`WRITABLE`] è spento; il bit che segue
+/// indica se il processo può modificarla, dopo averne avuta una copia. Il processore li ignora entrambi.
+const SHARED: u64 = 1 << 10;
+const WRITABLE_COPY: u64 = 1 << 11;
 const NO_EXECUTE: u64 = 1 << 63;
 const ADDRESS: u64 = 0x000f_ffff_ffff_f000;
 
@@ -209,12 +213,8 @@ impl AddressSpace {
     ///
     /// Nessuno deve più usare l'indirizzo virtuale.
     pub unsafe fn unmap(&mut self, address: u64) -> Result<u64, MapError> {
-        check_range(address, PAGE_SIZE)?;
-        let (entry, large) = self.find(address).ok_or(MapError::NotMapped)?;
-        if large {
-            return Err(MapError::LargePage);
-        }
-        // SAFETY: `find` restituisce una voce di una tabella di questo spazio.
+        let entry = self.small_entry(address)?;
+        // SAFETY: `small_entry` restituisce una voce di una tabella di questo spazio.
         let physical = unsafe { entry.replace(0) } & ADDRESS;
         self.flush(address);
         Ok(physical)
@@ -327,11 +327,57 @@ impl AddressSpace {
             unsafe { entry.write(reservation(access)) };
             return Ok(());
         }
-        // SAFETY: garantito da chi chiama. La pagina torna subito allo stesso indirizzo, e le tabelle
-        // necessarie ci sono già.
+        if access.write && access.execute {
+            return Err(MapError::Permissions);
+        }
+        let entry = self.small_entry(address)?;
+        // SAFETY: `small_entry` restituisce una voce di una tabella di questo spazio.
+        let before = unsafe { entry.read() };
+        let mut value = before & ADDRESS | flags(access, false);
+        if before & SHARED != 0 {
+            value = shared(value);
+        }
+        // SAFETY: come sopra. In un solo passaggio: altri processori non vedono stati intermedi.
+        unsafe { entry.write(value) };
+        self.flush(address);
+        Ok(())
+    }
+
+    /// Rende di sola lettura una pagina da 4 KiB che un altro spazio usa insieme a questo. [`Self::translate`] e
+    /// [`Self::protect`] continuano a trattare i permessi del processo. Per modificarla serve una pagina nuova,
+    /// con [`Self::unmap`] e [`Self::map`]. Gli altri processori possono ancora modificarla fino a
+    /// [`crate::flush_all_processors`].
+    ///
+    /// # Safety
+    ///
+    /// Come per [`Self::protect`].
+    pub unsafe fn share(&mut self, address: u64) -> Result<(), MapError> {
+        let entry = self.small_entry(address)?;
+        // SAFETY: `small_entry` restituisce una voce di una tabella di questo spazio.
         unsafe {
-            let physical = self.unmap(address)?;
-            self.map(address, physical, PAGE_SIZE, access, &mut || None)
+            let value = entry.read();
+            if value & SHARED == 0 {
+                entry.write(shared(value));
+            }
+        }
+        self.flush(address);
+        Ok(())
+    }
+
+    /// Indica se una pagina è in comune, vedere [`Self::share`].
+    #[must_use]
+    pub fn is_shared(&self, address: u64) -> bool {
+        self.small_entry(address & !(PAGE_SIZE - 1))
+            // SAFETY: come sopra.
+            .is_ok_and(|entry| unsafe { entry.read() } & SHARED != 0)
+    }
+
+    /// Voce di una pagina presente da 4 KiB.
+    fn small_entry(&self, address: u64) -> Result<*mut u64, MapError> {
+        check_range(address, PAGE_SIZE)?;
+        match self.find(address).ok_or(MapError::NotMapped)? {
+            (_, true) => Err(MapError::LargePage),
+            (entry, false) => Ok(entry),
         }
     }
 
@@ -348,7 +394,7 @@ impl AddressSpace {
             (PAGE_SIZE, PAT_SMALL)
         };
         let access = Access {
-            write: entry & WRITABLE != 0,
+            write: entry & (WRITABLE | WRITABLE_COPY) != 0,
             execute: entry & NO_EXECUTE == 0,
             user: entry & USER != 0,
             cache: if entry & CACHE_DISABLE != 0 {
@@ -560,6 +606,16 @@ fn check_range(start: u64, length: u64) -> Result<(), MapError> {
 /// Voce di una pagina prenotata.
 fn reservation(access: Access) -> u64 {
     flags(access, false) & (WRITABLE | USER | NO_EXECUTE) | RESERVED
+}
+
+/// Voce di una pagina in comune, dalla voce precedente.
+fn shared(value: u64) -> u64 {
+    let copy = if value & WRITABLE != 0 {
+        WRITABLE_COPY
+    } else {
+        0
+    };
+    value & !WRITABLE | copy | SHARED
 }
 
 fn flags(access: Access, large: bool) -> u64 {
@@ -802,6 +858,58 @@ mod tests {
         unsafe { space.destroy(&mut |_| count += 1) };
         // Tabelle e pagina mappata, che qui non viene da `frame`.
         assert_eq!(count, released + 1);
+    }
+
+    #[test]
+    fn a_shared_page_is_never_writable() {
+        let mut memory = Memory::new(16);
+        let mut space = memory.space();
+        let start = 0x40_0000;
+        let page = 5 * PAGE_SIZE;
+        let data = Access { user: true, ..DATA };
+        let code = Access {
+            execute: true,
+            user: true,
+            ..Access::READ
+        };
+        memory
+            .map(&mut space, start, page, PAGE_SIZE, data)
+            .unwrap();
+        let is_writable = |space: &AddressSpace| {
+            // SAFETY: indica una voce della memoria simulata.
+            unsafe { space.small_entry(start).unwrap().read() & WRITABLE != 0 }
+        };
+        assert!(is_writable(&space) && !space.is_shared(start));
+        // SAFETY: lo spazio non viene attivato.
+        unsafe { space.share(start) }.unwrap();
+        for access in [
+            data,
+            code,
+            data,
+            Access {
+                user: true,
+                ..Access::READ
+            },
+            data,
+        ] {
+            // SAFETY: come sopra.
+            unsafe { space.protect(start, access) }.unwrap();
+            assert_eq!(space.translate(start), Some((page, access)));
+            assert!(space.is_shared(start + 5) && !is_writable(&space));
+            // Anche più volte, per esempio con un terzo processo.
+            // SAFETY: come sopra.
+            unsafe { space.share(start) }.unwrap();
+            assert_eq!(space.translate(start), Some((page, access)));
+        }
+        assert_eq!(unmap(&mut space, start), Ok(page));
+        assert!(!space.is_shared(start));
+        memory
+            .map(&mut space, start, page, PAGE_SIZE, data)
+            .unwrap();
+        assert!(is_writable(&space) && !space.is_shared(start));
+        let absent = start + PAGE_SIZE;
+        // SAFETY: come sopra.
+        assert_eq!(unsafe { space.share(absent) }, Err(MapError::NotMapped));
     }
 
     #[test]

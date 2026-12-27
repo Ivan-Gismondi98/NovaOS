@@ -66,7 +66,7 @@ Limiti:
 
 `fork` crea un processo di NOVA OS con lo stesso traduttore. Il kernel gli consegna una copia della memoria a indirizzi scelti, comprese le pagine solo prenotate; il traduttore invia il resto: registri, file aperti, azioni dei segnali e descrizione della memoria. Prosegue solo il thread che lo ha chiesto, come su Linux. I due processi non hanno più nulla in comune, tranne i flussi.
 
-La memoria si copia subito. Un programma e quelli che avvia si dividono la stessa quantità di memoria. Quando basta avviare un programma, `vfork` costa meno, e le librerie C lo preferiscono.
+La memoria resta in comune finché uno dei due non la modifica, una pagina alla volta: vedere la decisione [0128](../decisions/0128-memoria-al-primo-uso.md). Un programma e quelli che avvia si dividono la stessa quantità di memoria. Quando basta avviare un programma, `vfork` costa meno, e le librerie C lo preferiscono.
 
 ## Librerie dinamiche
 

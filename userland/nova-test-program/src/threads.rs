@@ -18,6 +18,8 @@ const COUNT: usize = 6;
 const ROUNDS: u64 = 100;
 /// Limite del kernel, compreso il primo thread.
 const MAX_THREADS: usize = 32;
+/// Stack più grande che si può chiedere: più pagine di quelle del processo.
+const MAX_STACK_PAGES: u32 = 2048;
 
 /// Modi di terminare, scelti dal kernel per [`end`].
 const EXIT: u64 = 0;
@@ -25,6 +27,7 @@ const FAULT: u64 = 1;
 const STACK: u64 = 2;
 const UNMAP: u64 = 3;
 const LAST: u64 = 4;
+const LARGE_STACK: u64 = 5;
 // Con ogni altro valore attende di essere fermato.
 
 fn start(entry: extern "C" fn(usize) -> !, argument: usize) -> Thread {
@@ -109,6 +112,33 @@ pub(crate) fn use_threads() {
     reach_limit();
     wait_for_values();
     refuse_bad_requests();
+    use_large_stacks();
+}
+
+/// Uno stack occupa solo le pagine usate, che tornano libere con il thread.
+fn use_large_stacks() {
+    const USED: usize = 100;
+    extern "C" fn descend(_: usize) -> ! {
+        let local = 0_u8;
+        let top = (&raw const local).addr() & !(PAGE - 1);
+        // La prima pagina non ancora occupata la usa il kernel, che la trova azzerata.
+        let far = top - 200 * PAGE;
+        let logged = raw(Call::Log, [far as u64, 1, 0]);
+        expect(logged, CallError::Argument);
+        for page in 1..=USED {
+            let address = top - page * PAGE;
+            assert!(read(address) == 0, "stack di un altro thread");
+            write(address, 0xa5);
+        }
+        finish()
+    }
+    // Tutti insieme non starebbero nel processo, e nemmeno uno per intero.
+    for _ in 0..10 {
+        // SAFETY: il thread non usa l'argomento.
+        let start = || ok(unsafe { Thread::start(MAX_STACK_PAGES, descend, 0) });
+        let threads = [start(), start()];
+        threads.iter().for_each(join);
+    }
 }
 
 /// Più thread inviano nello stesso canale, molto più di quanto la sua coda contenga.
@@ -217,8 +247,6 @@ fn refuse_bad_requests() {
         ([1, OUTSIDE[0], 0, 0], CallError::Address),
         ([1, OUTSIDE[1], 0, 0], CallError::Address),
         ([1, OUTSIDE[2], 0, 0], CallError::Address),
-        // Più pagine di quelle del processo.
-        ([1 | 2048 << 32, page, 0, 0], CallError::Memory),
     ] {
         let address = words.as_ptr().addr() as u64;
         expect(raw(Call::CreateThread, [address, 0, 0]), error);
@@ -267,7 +295,7 @@ pub(crate) fn end(manner: u64) -> ! {
         match manner as u64 {
             EXIT => nova_rt::exit(7),
             FAULT => write(8, 1),
-            STACK => {
+            STACK | LARGE_STACK => {
                 crate::overflow(0);
             }
             _ => {
@@ -300,6 +328,11 @@ pub(crate) fn end(manner: u64) -> ! {
         start(entry, 0);
     }
     ok(nova_rt::sleep(Duration::from_millis(5)));
+    if manner == LARGE_STACK {
+        // Finisce prima la memoria del processo che lo stack.
+        // SAFETY: il thread usa solo un numero.
+        ok(unsafe { Thread::start(MAX_STACK_PAGES, fail, manner as usize) });
+    }
     if manner <= UNMAP {
         let page = map();
         SHARED_PAGE.store(page.as_ptr().addr(), Ordering::Relaxed);

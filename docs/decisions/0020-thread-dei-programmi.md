@@ -24,7 +24,7 @@ La libreria standard di Rust richiede più thread per programma, attese efficien
 
 ## Decisione
 
-Come descritto in [Processi](../kernel/processi.md#thread). Limite di 32 thread per processo. Anche lo stack che il kernel usa per ogni thread aggiunto conta tra le pagine del programma.
+Come descritto in [Processi](../kernel/processi.md#thread). Limite di 32 thread per processo. Anche lo stack che il kernel usa per ogni thread aggiunto conta tra le pagine del programma. Dalla decisione [0128](0128-memoria-al-primo-uso.md) lo stack si occupa in parte al primo uso.
 
 ## Conseguenze
 

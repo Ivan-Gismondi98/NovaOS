@@ -1131,7 +1131,7 @@ fn check_program_threads(info: &BootInfo<'_>) {
     const NOTHING: u64 = 99;
     for round in 0..5 {
         let started = time::now();
-        let processes = [0, 1, 2, 3, 4, NOTHING]
+        let processes = [0, 1, 2, 3, 4, 5, NOTHING]
             .map(|manner| (manner, start(Behavior::EndWithThreads, manner)));
         for (manner, process) in processes {
             if manner == NOTHING {

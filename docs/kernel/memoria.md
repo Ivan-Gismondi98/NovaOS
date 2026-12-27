@@ -32,7 +32,7 @@ Nessuna pagina è insieme scrivibile ed eseguibile. Le aree riservate o difettos
 
 ## Regole
 
-- Una pagina fisica ha un solo proprietario: l'allocatore, le tabelle di pagina oppure un blocco `Pages`.
+- Una pagina fisica ha un solo proprietario: l'allocatore, le tabelle di pagina oppure un blocco `Pages`. Fanno eccezione le pagine che più processi hanno [in comune](processi.md#memoria): torna libera quella che tutti hanno restituito.
 - Le pagine nuove sono azzerate prima dell'uso.
 - `Pages` mette una pagina non mappata prima di ogni blocco. Il blocco successivo ha la propria, quindi anche un accesso oltre la fine viene di norma intercettato.
 - Ordine dei blocchi: prima lo heap, poi la memoria. Il modulo `memory` non deve allocare nello heap.
@@ -50,7 +50,7 @@ Nessuna pagina è insieme scrivibile ed eseguibile. Le aree riservate o difettos
 
 ## Prove
 
-Su Linux: assegnazione, esaurimento, blocchi contigui, doppie restituzioni, unione degli intervalli, permessi, pagine grandi, confini degli indirizzi e annullamento delle mappe incomplete.
+Su Linux: assegnazione, esaurimento, blocchi contigui, doppie restituzioni, pagine in comune, unione degli intervalli, permessi, pagine grandi, confini degli indirizzi e annullamento delle mappe incomplete.
 
 In QEMU, con gli [scenari](../development/build-e-test.md#scenari): `memoria` occupa tutte le pagine fisiche e verifica che siano distinte, poi alterna migliaia di allocazioni e controlla che nulla vada perso. Gli altri provano un accesso vietato ciascuno.
 
@@ -61,4 +61,4 @@ Le prove sono state controllate alterando il codice: con la mappa diretta scrivi
 - Un solo spazio di indirizzamento.
 - Lo heap non restituisce pagine; le tabelle di pagina vuote non vengono recuperate.
 - Una pagina da 2 MiB non si può dividere.
-- Mancano demand paging, copy-on-write, swap e conteggio per processo: il DO li rimanda a quando esisteranno i processi.
+- Manca lo swap. Il primo uso delle pagine e le copie dei processi sono in [Processi](processi.md#memoria).

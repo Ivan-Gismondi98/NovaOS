@@ -5,6 +5,8 @@
 - **Approvata da:** Claude, con le opzioni consigliate, come chiesto dal responsabile del progetto per le fasi non grafiche
 - **Riferimenti:** REV16, cap. 4 (Fase 14B); decisioni [0068](0068-processi-dei-programmi-linux.md) e [0070](0070-librerie-e-memoria-dei-programmi-linux.md)
 
+> La copia immediata è stata sostituita dalle pagine in comune: decisione [0128](0128-memoria-al-primo-uso.md).
+
 ## Contesto
 
 Le shell e molti servizi per Linux usano `fork`, che duplica il processo in esecuzione. NOVA OS avvia soltanto programmi, e il nuovo processo non ha mai nulla di chi lo avvia, tranne ciò che riceve.
