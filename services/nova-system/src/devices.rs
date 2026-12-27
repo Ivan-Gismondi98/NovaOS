@@ -204,6 +204,18 @@ impl Devices {
         Ok(channels)
     }
 
+    /// Controller USB con un driver, che può non essere ancora pronto.
+    pub(crate) fn usb_controllers(&self) -> u8 {
+        let mut inputs = INPUTS.iter().zip(&self.inputs);
+        let usb = inputs.find(|((driver, _), _)| driver.name == USB.name);
+        usb.map_or(0, |(_, count)| count.get())
+    }
+
+    /// Canale verso uno dei driver USB già pronti.
+    pub(crate) fn connect_usb(&self, index: u8) -> Result<Option<Channel>, Problem> {
+        self.connect(&USB, index, Duration::ZERO)
+    }
+
     fn screen_driver(&self) -> Option<&'static Manifest<'static>> {
         let cards = self.cards.borrow();
         cards.current().map(|driver| driver.manifest)

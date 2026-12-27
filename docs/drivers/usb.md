@@ -1,13 +1,13 @@
 # USB
 
-`drivers/nova-usb-driver` gestisce un controller xHCI con le tastiere, i mouse, le tavolette e i dischi collegati. Le scelte e i motivi sono nelle decisioni [0110](../decisions/0110-tastiere-e-mouse-usb.md) e [0111](../decisions/0111-dischi-usb.md).
+`drivers/nova-usb-driver` gestisce un controller xHCI con le tastiere, i mouse, le tavolette, i dischi e i concentratori collegati. Le scelte e i motivi sono nelle decisioni [0110](../decisions/0110-tastiere-e-mouse-usb.md), [0111](../decisions/0111-dischi-usb.md) e [0113](../decisions/0113-concentratori-usb.md).
 
 Tastiere, mouse e tavolette appaiono come un solo [dispositivo di input](input.md). Il servizio grafico non sa quindi quanti siano, né se arrivano dall'USB. Ogni disco ha invece il [proprio canale](#dischi). **È stato provato solo con i dispositivi simulati da QEMU.**
 
 | Libreria | Compito |
 |---|---|
 | `drivers/nova-xhci` | Registri, comandi e code del controller |
-| `drivers/nova-usb` | Descrizioni con cui un dispositivo si presenta |
+| `drivers/nova-usb` | Descrizioni con cui un dispositivo si presenta; richieste ai concentratori e stato delle loro porte |
 | `drivers/nova-hid` | Significato dei dati inviati da tastiere, mouse e tavolette |
 | `drivers/nova-usb-storage` | Comandi e risposte dei dischi |
 | `drivers/nova-disk-server` | Client, memoria e parti di un disco, in comune con gli altri driver dei dischi |
@@ -24,6 +24,14 @@ Nel frattempo gli altri dispositivi continuano a funzionare. Se un passo non rie
 
 Quando un dispositivo viene tolto, i tasti e i pulsanti che teneva premuti risultano rilasciati.
 
+## Concentratori
+
+Le porte di un concentratore si usano come quelle del controller, anche con più concentratori in fila. Nel registro una porta è indicata con il percorso: `8.2.3` è la porta 3 del concentratore collegato alla porta 2 di quello collegato alla porta 8 del controller.
+
+Il driver accende le porte, le esamina una volta e poi aspetta gli avvisi del concentratore. Quando questo viene tolto, spariscono anche i dispositivi collegati, a partire dai più lontani.
+
+I limiti sono quattro concentratori insieme, cinque in fila e quindici porte ciascuno. Oltre, il registro indica il motivo del rifiuto.
+
 ## Dischi
 
 Sono supportate chiavette e dischi esterni che usano il trasporto più diffuso (Bulk-Only) con settori da 512 byte. Si ottengono con il protocollo `nova_block::removable`:
@@ -39,7 +47,7 @@ Sono supportate chiavette e dischi esterni che usano il trasporto più diffuso (
 - I dati passano da una memoria del driver: il controller non raggiunge mai quella dei client.
 - Un errore di lettura riguarda solo la richiesta. Dopo una risposta incoerente il disco viene riconosciuto da capo.
 
-**Il sistema non usa ancora le chiavette da solo**: mancano il collegamento con il gestore dei volumi, i permessi e la parte per l'utente. Un disco va tolto solo dopo lo svuotamento, altrimenti le ultime scritture possono andare perse.
+Il sistema apre le chiavette da solo, in sola lettura: vedi [Dischi esterni](../storage/dischi-esterni.md). Chi scrive su un disco deve chiederne lo svuotamento prima che venga tolto, altrimenti le ultime scritture possono andare perse.
 
 ## Dati non affidabili
 
@@ -53,15 +61,15 @@ Su Linux: comandi e risposte dei dischi, anche errati; descrizioni complete, tro
 
 In QEMU:
 
-- `usb`: 105 tasti, uno per uno; mouse e rotellina; mouse tolto con un pulsante premuto; tavoletta e tastiera collegate a sistema acceso; un concentratore, rifiutato; driver chiuso e riavviato;
-- `chiavetta`: settori letti, scritti e riletti, richieste errate, un settore che non si riesce a leggere, tastiera usata mentre il disco è fermo, disco tolto durante le letture e sostituito da uno in sola lettura, canali separati tra input e dischi. A macchina spenta `nova-dev` confronta ogni settore dei due dischi con quello atteso;
-- `interazione-usb`: le [finestre](../display/finestre.md) usate con tastiera e mouse USB nel sistema completo.
+- `usb`: 105 tasti, uno per uno; mouse e rotellina; mouse tolto con un pulsante premuto; tavoletta e tastiera collegate a sistema acceso; tastiera dietro un concentratore, mouse dietro due, concentratore tolto con un pulsante del mouse premuto; driver chiuso e riavviato;
+- `chiavetta`: settori letti, scritti e riletti, richieste errate, un settore che non si riesce a leggere, tastiera usata mentre il disco è fermo, disco tolto durante le letture e sostituito da uno in sola lettura dietro un concentratore, canali separati tra input e dischi. A macchina spenta `nova-dev` confronta ogni settore dei due dischi con quello atteso;
+- `interazione-usb`: le [finestre](../display/finestre.md) usate con tastiera e mouse USB nel sistema completo, dove la sessione legge anche una chiavetta.
 
 ## Limiti attuali
 
 - I controller che offrono solo interrupt MSI dovrebbero funzionare, ma con l'USB si è provato solo MSI-X.
 - Se un controller non può essere ripristinato, dopo un guasto del driver resta spento fino al riavvio del computer.
-- I dispositivi dietro un concentratore, anche interno, non vengono riconosciuti.
+- QEMU simula solo concentratori della versione 1.1. Quelli più recenti seguono le specifiche, ma non sono mai stati provati, e una loro porta finita in errore richiede di ricollegare il dispositivo.
 - Le spie della tastiera non si accendono e gli schermi tattili sono ignorati.
 - Se due tastiere hanno lo stesso tasto premuto, il rilascio sulla prima vale per entrambe.
 - Al massimo quattro dischi insieme, una richiesta alla volta per ciascuno e solo la prima unità dei lettori con più schede. Un lettore vuoto va ricollegato dopo aver inserito la scheda.

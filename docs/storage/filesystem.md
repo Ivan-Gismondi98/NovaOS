@@ -1,6 +1,6 @@
 # Filesystem
 
-NOVA OS usa ext4 per la prima versione, tramite la libreria Rust `rsext4`. Il confronto con le alternative è nella [decisione 0018](../decisions/0018-filesystem.md).
+NOVA OS usa ext4 per la prima versione, tramite la libreria Rust `rsext4`. Dai [dischi esterni](dischi-esterni.md) legge anche [FAT](#fat). Il confronto con le alternative è nella [decisione 0018](../decisions/0018-filesystem.md).
 
 I programmi non usano queste librerie direttamente, ma il [servizio dei file](servizio-dei-file.md).
 
@@ -10,6 +10,7 @@ I programmi non usano queste librerie direttamente, ma il [servizio dei file](se
 |---|---|
 | `storage/nova-vfs` | Interfaccia comune dei filesystem e regole dei nomi |
 | `storage/nova-filesystem` | ext4 dietro quell'interfaccia |
+| `storage/nova-fat` | FAT12, FAT16 e FAT32, in sola lettura |
 | `third_party/rsext4` | Copia corretta della libreria |
 
 Chi usa i file dipende solo da `nova-vfs`: si può aggiungere o cambiare filesystem senza modificare i programmi.
@@ -21,6 +22,13 @@ Chi usa i file dipende solo da `nova-vfs`: si può aggiungere o cambiare filesys
 - **Un file rimosso resta utilizzabile** finché chi lo usa non lo rilascia.
 - **Un errore del disco durante una scrittura** ferma le modifiche finché il filesystem non viene riaperto.
 - **I nomi sono byte**, al massimo 255, senza `/`. I nomi `.` e `..` non sono validi, così un percorso non può uscire dalla propria cartella.
+
+## FAT
+
+- Solo lettura: ogni modifica dà un errore.
+- I nomi lunghi si leggono come li hanno scritti gli altri sistemi. Maiuscole e minuscole non contano.
+- Un file o una cartella con una struttura danneggiata dà un errore; gli altri restano leggibili.
+- Le date non hanno un fuso orario: valgono come se fossero UTC.
 
 ## Prove
 

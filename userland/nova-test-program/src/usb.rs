@@ -53,9 +53,7 @@ pub(crate) fn use_usb(handle: u64) {
     use_mouse(&mut reader);
     use_tablet(&mut reader);
 
-    reader.expect(&[key(A, true)]);
-    reader.expect(&[key(A, false)]);
-    let _ = nova_rt::log("Tastiera USB ricollegata");
+    use_hubs(&mut reader);
 
     // Un driver nuovo ritrova gli stessi dispositivi.
     session.close(&controller);
@@ -94,6 +92,21 @@ fn use_tablet(reader: &mut Reader) {
     reader.expect(&[position(32769, 16384), button(Button::Left, true)]);
     reader.expect(&[button(Button::Left, false)]);
     let _ = nova_rt::log("Tavoletta USB provata");
+}
+
+/// Tastiera collegata a un concentratore, e mouse a un altro che segue il primo.
+fn use_hubs(reader: &mut Reader) {
+    reader.expect(&[key(A, true)]);
+    reader.expect(&[key(A, false)]);
+    let _ = nova_rt::log("Tastiera provata dietro un concentratore");
+    reader.expect(&[EventKind::Moved { x: 3, y: 4 }, button(Button::Right, true)]);
+    let _ = nova_rt::log("Mouse provato dietro due concentratori");
+    // Con il concentratore sparisce anche il mouse: il suo pulsante non resta premuto.
+    reader.expect(&[button(Button::Right, false)]);
+    let _ = nova_rt::log("Concentratore tolto con il mouse");
+    reader.expect(&[key(B, true)]);
+    reader.expect(&[key(B, false)]);
+    let _ = nova_rt::log("Tastiera USB ricollegata");
 }
 
 /// Byte per richiesta di un disco USB.

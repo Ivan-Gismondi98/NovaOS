@@ -16,7 +16,10 @@ fn main() {
 
 #[cfg(target_os = "nova")]
 mod program {
-    use std::os::nova::take_service;
+    use std::fs;
+    use std::mem::ManuallyDrop;
+    use std::os::nova::{attach_folder, detach_folder, take_service};
+    use std::path::Path;
     use std::sync::mpsc::{Sender, channel};
     use std::thread;
     use std::time::Duration;
@@ -26,7 +29,8 @@ mod program {
         Window, WindowId,
     };
     use nova_display_protocol::{Button, Cursor, Phase, Point, Request};
-    use nova_rt::ipc::{Channel, Handle};
+    use nova_external_disks::ExternalDisks;
+    use nova_rt::ipc::{Channel, Handle, wait};
 
     const TIMEOUT: Option<Duration> = Some(Duration::from_secs(50));
 
@@ -78,10 +82,42 @@ mod program {
             program
         });
         println!("Finestre pronte");
+        if let Some(channel) = take_service(nova_external_disks::SERVICE) {
+            let channel = Channel(Handle::from_raw(channel).unwrap());
+            use_stick(&ExternalDisks(channel));
+        }
         for program in programs {
             program.join().unwrap();
         }
         println!("Interazione provata");
+    }
+
+    /// Legge una chiavetta mentre le finestre sono aperte, finché viene tolta.
+    fn use_stick(disks: &ExternalDisks) {
+        const FOLDER: &str = "/esterno";
+        let event = disks.watch().unwrap();
+        let volume = loop {
+            if let Some(volume) = disks.volume(0).unwrap() {
+                break volume;
+            }
+            wait(&[&event.0], TIMEOUT).unwrap();
+        };
+        let folder = disks.open(&volume.id).unwrap();
+        // Il canale passa alla libreria.
+        let folder = ManuallyDrop::new(folder);
+        attach_folder(FOLDER, folder.0.raw()).unwrap();
+        let path = Path::new(FOLDER);
+        let text = fs::read_to_string(path.join("Relazione finale.txt")).unwrap();
+        let photo = fs::metadata(path.join("Vacanze al mare/foto.raw")).unwrap();
+        assert!(fs::write(path.join("nuovo.txt"), "").is_err());
+        println!("Chiavetta: {} byte, {}", photo.len(), text.trim_end());
+        while disks.volume(0).unwrap().is_some() {
+            wait(&[&event.0], TIMEOUT).unwrap();
+        }
+        assert!(fs::read_dir(path).is_err());
+        detach_folder(path).unwrap();
+        assert!(!path.exists());
+        println!("Chiavetta tolta");
     }
 
     /// Posizione in punti interi.

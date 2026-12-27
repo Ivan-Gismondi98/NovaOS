@@ -105,6 +105,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "input" => check_inputs(info),
         "usb" => check_usb(info, Behavior::UseUsb),
         "chiavetta" => check_usb(info, Behavior::UseUsbDisks),
+        "dischi-esterni" => check_external_disks(info),
         "file" => check_files(info, Behavior::UseFiles),
         "std" => check_files(info, Behavior::UsePrograms),
         "grafica" => check_files(info, Behavior::DrawInterface),
@@ -1756,16 +1757,10 @@ fn check_inputs(info: &BootInfo<'_>) {
 /// Un controller USB usato tramite il gestore dei dispositivi. tools/nova-dev aziona, collega e toglie i
 /// dispositivi.
 fn check_usb(info: &BootInfo<'_>, behavior: Behavior) {
-    let mut devices = device::all().into_iter();
-    let is_usb =
-        |device: &Arc<Device>| (device.function.class, device.function.subclass) == (0x0c, 0x03);
-    let Some(controller) = devices.find(is_usb) else {
-        panic!("controller USB assente");
-    };
-    drop(devices);
     let [manager, driver] = ["dispositivi", "driver-usb"].map(|name| program_object(info, name));
     let [near, far] = endpoints();
-    send(&near, 0, &[], [manager, driver, Object::Device(controller)]);
+    let controller = Object::Device(usb_controller());
+    send(&near, 0, &[], [manager, driver, controller]);
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
         pages: 12 * PROCESS_PAGES,
@@ -1775,6 +1770,35 @@ fn check_usb(info: &BootInfo<'_>, behavior: Behavior) {
     expect_success(&test, "usb");
     drop((near, test));
     expect_no_objects();
+}
+
+/// Dischi esterni usati tramite il gestore dei volumi.
+fn check_external_disks(info: &BootInfo<'_>) {
+    let [manager, driver, storage, volumes] =
+        ["dispositivi", "driver-usb", "file", "volumi"].map(|name| program_object(info, name));
+    let [near, far] = endpoints();
+    let controller = Object::Device(usb_controller());
+    send(&near, 0, &[], [manager, driver, controller]);
+    send(&near, 0, &[], [storage, volumes]);
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 30 * PROCESS_PAGES,
+        ..Setup::new(module(info, "programma"), Behavior::UseExternalDisks, 0)
+    }
+    .start();
+    expect_success(&test, "dischi esterni");
+    drop((near, test));
+    expect_no_objects();
+}
+
+fn usb_controller() -> Arc<Device> {
+    let mut devices = device::all().into_iter();
+    let is_usb =
+        |device: &Arc<Device>| (device.function.class, device.function.subclass) == (0x0c, 0x03);
+    let Some(controller) = devices.find(is_usb) else {
+        panic!("controller USB assente");
+    };
+    controller
 }
 
 /// Lo schermo del firmware usato tramite il gestore dei dispositivi. A ogni messaggio del programma il

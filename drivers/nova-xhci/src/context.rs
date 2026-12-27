@@ -1,16 +1,16 @@
 //! Descrizioni dei dispositivi per il controller.
 
 use nova_registers::Registers;
-use nova_usb::{Endpoint, Transfer};
+use nova_usb::{Endpoint, Hub, Transfer};
 
-use crate::{Controller, Ring};
+use crate::{Controller, Location, Ring};
 
 /// Posto del canale di controllo.
 const CONTROL: u8 = 1;
 /// Tentativi per ogni pacchetto (`CErr`).
 const ATTEMPTS: u32 = 3 << 1;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Speed {
     Full = 1,
     Low = 2,
@@ -61,6 +61,32 @@ pub fn address_of(endpoint: &Endpoint) -> u8 {
     2 * endpoint.number + u8::from(endpoint.is_input)
 }
 
+/// Come il controller raggiunge un dispositivo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub location: Location,
+    pub speed: Speed,
+    /// Numero del concentratore veloce che traduce per un dispositivo lento, e sua porta (`TT`).
+    pub translator: Option<(u8, u8)>,
+}
+
+impl Place {
+    /// Posto di un dispositivo collegato a un concentratore, che si trova in `hub` e ha il numero `slot`.
+    #[must_use]
+    pub fn behind(hub: &Self, slot: u8, port: u8, speed: Speed) -> Option<Self> {
+        let is_slow = matches!(speed, Speed::Low | Speed::Full);
+        Some(Self {
+            location: hub.location.behind(port)?,
+            speed,
+            translator: match hub.speed {
+                _ if !is_slow => None,
+                Speed::High => Some((slot, port)),
+                _ => hub.translator,
+            },
+        })
+    }
+}
+
 /// Memoria con cui si descrive un dispositivo al controller, per un comando alla volta.
 #[derive(Clone, Copy, Debug)]
 pub struct Contexts {
@@ -85,12 +111,12 @@ impl Contexts {
     }
 
     /// Descrive un dispositivo a cui assegnare un indirizzo.
-    pub fn describe(&self, port: u8, speed: Speed, control: &Ring) {
+    pub fn describe(&self, place: &Place, control: &Ring) {
         self.clear();
         self.include(0);
         self.include(CONTROL);
-        self.write_device(port, speed, CONTROL);
-        self.write_control(speed.control_size());
+        self.write_device(place, CONTROL);
+        self.write_control(place.speed.control_size());
         self.write_ring(CONTROL, control);
     }
 
@@ -104,8 +130,7 @@ impl Contexts {
     /// Descrive i canali da aggiungere, ciascuno con la propria coda.
     pub fn describe_endpoints<'a>(
         &self,
-        port: u8,
-        speed: Speed,
+        device: &Place,
         endpoints: impl Iterator<Item = (Endpoint, &'a Ring)>,
     ) {
         self.clear();
@@ -128,7 +153,8 @@ impl Contexts {
                 Transfer::Interrupt | Transfer::Isochronous => packet * (burst + 1),
                 _ => 0,
             };
-            self.memory.write(start, speed.interval(&endpoint) << 16);
+            self.memory
+                .write(start, device.speed.interval(&endpoint) << 16);
             self.memory
                 .write(start + 4, ATTEMPTS | kind << 3 | burst << 8 | packet << 16);
             let average = if payload == 0 { packet } else { payload };
@@ -136,7 +162,27 @@ impl Contexts {
                 .write(start + 16, average | (payload & 0xffff) << 16);
             self.write_ring(place, ring);
         }
-        self.write_device(port, speed, last);
+        self.write_device(device, last);
+    }
+
+    /// Descrive un concentratore, perché il controller raggiunga i dispositivi collegati. `endpoint` è il suo unico
+    /// canale, già aggiunto.
+    pub fn describe_hub(&self, place: &Place, hub: &Hub, endpoint: &Endpoint) {
+        const HUB: u32 = 1 << 26;
+        self.clear();
+        self.include(0);
+        self.write_device(place, address_of(endpoint));
+        let start = self.start(0);
+        let known: u32 = self.memory.read(start);
+        self.memory.write(start, known | HUB);
+        let known: u32 = self.memory.read(start + 4);
+        self.memory
+            .write(start + 4, known | u32::from(hub.ports) << 24);
+        if place.speed == Speed::High {
+            let known: u32 = self.memory.read(start + 8);
+            self.memory
+                .write(start + 8, known | u32::from(hub.think_time) << 16);
+        }
     }
 
     fn clear(&self) {
@@ -156,11 +202,16 @@ impl Contexts {
         self.memory.write(4, known | 1 << place);
     }
 
-    fn write_device(&self, port: u8, speed: Speed, last: u8) {
+    fn write_device(&self, place: &Place, last: u8) {
         let start = self.start(0);
+        let Location { root, route } = place.location;
+        let speed = (place.speed as u32) << 20;
         self.memory
-            .write(start, (speed as u32) << 20 | u32::from(last) << 27);
-        self.memory.write(start + 4, u32::from(port) << 16);
+            .write(start, route | speed | u32::from(last) << 27);
+        self.memory.write(start + 4, u32::from(root) << 16);
+        let (hub, port) = place.translator.unwrap_or_default();
+        self.memory
+            .write(start + 8, u32::from(hub) | u32::from(port) << 8);
     }
 
     fn write_control(&self, size: u16) {

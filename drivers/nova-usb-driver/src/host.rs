@@ -10,11 +10,13 @@ use nova_rt::device::{Control, DeviceMemory};
 use nova_rt::ipc::{Event as Signal, Handle};
 use nova_usb::{Device as Identity, Request};
 use nova_xhci::{
-    Command, Contexts, Controller, Event, EventRing, Outcome, PAGE, Ring, Speed, Structures, Work,
+    Command, Contexts, Controller, Event, EventRing, Location, Outcome, PAGE, Place, Port, Ring,
+    Structures, Work,
 };
 
 use crate::attach::Job;
 use crate::disks::{Disks, Flow, MAX_DISKS};
+use crate::hubs::{Hubs, MAX_HUBS};
 use crate::inputs::{Inputs, MAX_INPUTS};
 
 /// Dispositivi collegati insieme, al massimo.
@@ -38,7 +40,8 @@ const DATA: usize = 5;
 const FIRST_DEVICE: usize = 6;
 const FIRST_INPUT: usize = FIRST_DEVICE + MAX_DEVICES;
 const FIRST_DISK: usize = FIRST_INPUT + MAX_INPUTS;
-const PAGES: usize = FIRST_DISK + MAX_DISKS;
+const FIRST_HUB: usize = FIRST_DISK + MAX_DISKS;
+const PAGES: usize = FIRST_HUB + MAX_HUBS;
 /// Byte della descrizione di un dispositivo, al massimo.
 const CONTEXT: usize = 2048;
 const CONTROL_RING: usize = 1024;
@@ -73,14 +76,13 @@ impl Shared {
 
 /// Dispositivo a cui il controller ha assegnato un numero, da 1 a [`MAX_DEVICES`].
 pub(crate) struct Device {
-    pub(crate) port: u8,
-    pub(crate) speed: Speed,
+    pub(crate) place: Place,
     pub(crate) control: Ring,
     pub(crate) identity: Option<Identity>,
 }
 
 #[derive(Clone, Copy, Default)]
-struct PortState {
+pub(crate) struct PortState {
     /// Da esaminare appena possibile.
     is_new: bool,
     /// Il dispositivo noto non c'è più o non risponde.
@@ -97,11 +99,15 @@ pub(crate) struct Host {
     pub(crate) shared: Shared,
     interrupt: Signal,
     /// Dal numero 1.
-    pub(crate) devices: [Option<Device>; MAX_DEVICES],
+    pub(crate) devices: &'static mut [Option<Device>; MAX_DEVICES],
+    /// Stato delle porte del controller. Quello delle altre è in `hubs`.
     ports: [PortState; 256],
     job: Option<Job>,
+    /// L'ultimo lavoro ha esaminato un concentratore: il prossimo riguarda altro, se c'è.
+    has_checked: bool,
     pub(crate) inputs: Inputs,
     pub(crate) disks: Disks,
+    pub(crate) hubs: Hubs,
 }
 
 pub(crate) fn unusable(error: nova_xhci::Error) -> Error {
@@ -156,11 +162,13 @@ impl Host {
             contexts: Contexts::new(&controller, shared.page(CONTEXTS)?.0),
             shared,
             interrupt,
-            devices: [const { None }; MAX_DEVICES],
+            devices: allocate()?,
             ports,
             job: None,
+            has_checked: false,
             inputs: Inputs::new(shared, FIRST_INPUT * PAGE)?,
             disks: Disks::new(control, shared, FIRST_DISK)?,
+            hubs: Hubs::new(shared, FIRST_HUB * PAGE)?,
         })
     }
 
@@ -199,6 +207,7 @@ impl Host {
                     if job.is_removal() {
                         self.inputs.remove(job.slot(), server)?;
                         self.disks.remove(job.slot());
+                        self.hubs.remove(job.slot());
                         self.forget(job.slot())?;
                     }
                 }
@@ -220,10 +229,8 @@ impl Host {
             let flow = disk.advance(index, self)?;
             if let Flow::Lost(reason) = flow {
                 let port = disk.port();
-                let state = &mut self.ports[usize::from(port)];
-                (state.is_new, state.is_lost) = (true, true);
-                state.failures += 1;
-                if self.controller.port(port).is_connected {
+                self.lose(port);
+                if self.port(port).is_connected {
                     log(format_args!(
                         "USB, porta {port}: {reason}, disco da ricollegare"
                     ));
@@ -239,16 +246,13 @@ impl Host {
             Event::Port(port) if (1..=self.controller.ports()).contains(&port) => {
                 let found = self.controller.port(port);
                 self.controller.acknowledge_port(port);
-                if let Some(job) = self.job.as_mut().filter(|job| job.port() == port) {
+                let location = Location::root(port);
+                if let Some(job) = &mut self.job
+                    && job.location() == location
+                {
                     job.port_changed(&found);
                 }
-                let is_known = self.devices().any(|device| device.port == port);
-                let state = &mut self.ports[usize::from(port)];
-                state.is_new = true;
-                if found.has_changed {
-                    state.failures = 0;
-                }
-                state.is_lost |= is_known && (found.has_changed || !found.is_enabled);
+                self.port_changed(location, &found);
             }
             Event::Command {
                 work,
@@ -267,7 +271,7 @@ impl Host {
                 outcome,
                 left,
             } => {
-                if let Some(job) = self.job.as_mut().filter(|job| job.slot() == slot) {
+                if let Some(job) = self.job.as_mut().filter(|job| job.target() == slot) {
                     job.request_done(work, outcome, left);
                 } else {
                     self.disks.transfer_done(slot, work, outcome, left);
@@ -283,20 +287,23 @@ impl Host {
                 let Some(device) = self.device(slot) else {
                     return Ok(());
                 };
-                let port = usize::from(device.port);
+                let location = device.place.location;
                 if self.disks.transfer_done(slot, work, outcome, left) {
                     return Ok(());
                 }
                 if outcome == Outcome::Done {
-                    self.ports[port].failures = 0;
+                    if let Some(state) = self.state(location) {
+                        state.failures = 0;
+                    }
+                    if self.hubs.receive(slot, work) {
+                        return Ok(());
+                    }
                     let controller = &self.controller;
                     self.inputs
                         .receive(controller, server, (slot, endpoint), work, left)?;
-                } else if !self.ports[port].is_lost {
+                } else if !self.is_lost(location) {
                     // Accade anche appena prima dell'avviso che il dispositivo è stato tolto.
-                    let state = &mut self.ports[port];
-                    (state.is_new, state.is_lost) = (true, true);
-                    state.failures += 1;
+                    self.lose(location);
                 }
             }
             Event::Port(_) | Event::Other => {}
@@ -304,56 +311,153 @@ impl Host {
         Ok(())
     }
 
-    /// Lavoro per la prima porta che ne ha bisogno.
+    /// Prossimo lavoro. Un concentratore con troppi avvisi non impedisce di riconoscere gli altri dispositivi.
     fn next_job(&mut self) -> Option<Job> {
-        for port in 1..=self.controller.ports() {
-            let state = &mut self.ports[usize::from(port)];
-            if !state.is_new {
-                continue;
-            }
+        let is_first = !self.has_checked;
+        let check = |host: &Self| {
+            let mut hubs = host.hubs.changed();
+            let (slot, location) = hubs.find(|(_, location)| !host.is_unreachable(*location))?;
+            Some(Job::check(location, slot))
+        };
+        let mut job = is_first.then(|| check(self)).flatten();
+        self.has_checked = job.is_some();
+        job = job.or_else(|| self.next_port_job());
+        if job.is_none() && !is_first {
+            job = check(self);
+            self.has_checked = job.is_some();
+        }
+        job
+    }
+
+    /// Lavoro per la prima porta che ne ha bisogno.
+    fn next_port_job(&mut self) -> Option<Job> {
+        while let Some(location) = self.new_port() {
+            let state = self.state(location)?;
             state.is_new = false;
             let (is_lost, failures) = (state.is_lost, state.failures);
-            let is_connected = self.controller.port(port).is_connected;
-            let mut devices = (1..).zip(&self.devices);
-            let known = devices
-                .find(|(_, device)| device.as_ref().is_some_and(|device| device.port == port));
-            if let Some((slot, _)) = known {
-                if is_lost || !is_connected {
-                    let state = &mut self.ports[usize::from(port)];
-                    // Tolto il vecchio, potrebbe essercene già uno nuovo.
-                    (state.is_new, state.is_lost) = (true, false);
-                    return Some(Job::remove(port, slot));
+            let is_connected = self.port(location).is_connected;
+            let known = (1..).zip(self.devices.iter()).find_map(|(slot, device)| {
+                let place = device.as_ref()?.place;
+                (place.location == location).then_some(slot)
+            });
+            if let Some(slot) = known {
+                if !is_lost && is_connected {
+                    continue;
                 }
-            } else if is_connected && failures < MAX_ATTEMPTS {
-                return Some(Job::attach(port));
+                // Prima di un concentratore si tolgono i dispositivi collegati, a partire dai più lontani.
+                let behind = (1..).zip(self.devices.iter()).filter_map(|(slot, device)| {
+                    let found = device.as_ref()?.place.location;
+                    found.is_behind(location).then_some((found, slot))
+                });
+                let last = behind.max_by_key(|(found, _)| found.depth());
+                if let Some(state) = self.state(location) {
+                    // Tolto il vecchio, potrebbe essercene già uno nuovo.
+                    (state.is_new, state.is_lost) = (true, last.is_some());
+                }
+                let (location, slot) = last.unwrap_or((location, slot));
+                return Some(Job::remove(location, slot));
+            }
+            if is_connected && failures < MAX_ATTEMPTS {
+                return Some(Job::attach(location));
             }
         }
         None
     }
 
+    /// Prima porta da esaminare.
+    fn new_port(&self) -> Option<Location> {
+        let ports = (1..=self.controller.ports()).map(Location::root);
+        let behind = self.hubs.iter().flat_map(|hub| {
+            let ports = 1..=hub.ports;
+            ports.filter_map(|port| hub.location.behind(port))
+        });
+        ports.chain(behind).find(|location| {
+            let state = self.known_state(*location);
+            state.is_some_and(|state| state.is_new) && !self.is_unreachable(*location)
+        })
+    }
+
+    fn known_state(&self, location: Location) -> Option<PortState> {
+        if let Some(port) = location.root_port() {
+            return self.ports.get(usize::from(port)).copied();
+        }
+        self.hubs.known_state(location)
+    }
+
+    fn state(&mut self, location: Location) -> Option<&mut PortState> {
+        if let Some(port) = location.root_port() {
+            return self.ports.get_mut(usize::from(port));
+        }
+        self.hubs.state(location)
+    }
+
+    fn is_lost(&self, location: Location) -> bool {
+        self.known_state(location).is_none_or(|state| state.is_lost)
+    }
+
+    /// Un concentratore da attraversare, o quello che si trova qui, non funziona più.
+    fn is_unreachable(&self, location: Location) -> bool {
+        let mut next = location.parent();
+        while let Some((hub, _)) = next {
+            if self.is_lost(hub) {
+                return true;
+            }
+            next = hub.parent();
+        }
+        false
+    }
+
+    pub(crate) fn port(&self, location: Location) -> Port {
+        match location.root_port() {
+            Some(port) => self.controller.port(port),
+            None => self.hubs.port(location),
+        }
+    }
+
+    /// Lo stato di una porta è cambiato.
+    pub(crate) fn port_changed(&mut self, location: Location, port: &Port) {
+        let mut devices = self.devices.iter().flatten();
+        let is_known = devices.any(|device| device.place.location == location);
+        if let Some(state) = self.state(location) {
+            state.is_new = true;
+            if port.has_changed {
+                state.failures = 0;
+            }
+            state.is_lost |= is_known && (port.has_changed || !port.is_enabled);
+        }
+    }
+
+    /// Il dispositivo va riconosciuto da capo.
+    fn lose(&mut self, location: Location) {
+        if let Some(state) = self.state(location) {
+            (state.is_new, state.is_lost) = (true, true);
+            state.failures = state.failures.saturating_add(1);
+        }
+    }
+
     fn fail(&mut self, job: &Job, reason: &'static str) {
-        let port = job.port();
-        let state = &mut self.ports[usize::from(port)];
+        let location = job.location();
+        let Some(state) = self.state(location) else {
+            return;
+        };
         state.is_new = true;
         state.is_lost |= job.slot() != 0;
-        state.failures += 1;
-        if !self.controller.port(port).is_connected {
-            return;
-        }
-        let state = &self.ports[usize::from(port)];
+        state.failures = state.failures.saturating_add(1);
         let next = if state.failures < MAX_ATTEMPTS {
             "nuovo tentativo"
         } else {
             "va ricollegato"
         };
-        log(format_args!("USB, porta {port}: {reason}, {next}"));
+        if self.port(location).is_connected {
+            log(format_args!("USB, porta {location}: {reason}, {next}"));
+        }
     }
 
     /// Il controller non usa più la memoria del dispositivo.
     fn forget(&mut self, slot: u8) -> Result<(), Error> {
         self.set_context(slot, 0)?;
         if let Some(device) = self.devices[usize::from(slot) - 1].take() {
-            log(format_args!("USB, porta {}: libera", device.port));
+            log(format_args!("USB, porta {}: libera", device.place.location));
         }
         Ok(())
     }
@@ -366,7 +470,7 @@ impl Host {
     }
 
     /// Prepara la memoria per il dispositivo a cui il controller ha assegnato questo numero.
-    pub(crate) fn add_device(&mut self, slot: u8, port: u8, speed: Speed) -> Result<bool, Error> {
+    pub(crate) fn add_device(&mut self, slot: u8, place: Place) -> Result<bool, Error> {
         let index = usize::from(slot).wrapping_sub(1);
         let Some(None) = self.devices.get(index) else {
             return Ok(false);
@@ -379,8 +483,7 @@ impl Host {
         let (control, control_address) = self.shared.part(start + CONTEXT, CONTROL_RING)?;
         self.set_context(slot, address)?;
         self.devices[index] = Some(Device {
-            port,
-            speed,
+            place,
             control: Ring::new(control, control_address),
             identity: None,
         });
@@ -390,10 +493,6 @@ impl Host {
     pub(crate) fn device(&self, slot: u8) -> Option<&Device> {
         let index = usize::from(slot).checked_sub(1)?;
         self.devices.get(index)?.as_ref()
-    }
-
-    fn devices(&self) -> impl Iterator<Item = &Device> {
-        self.devices.iter().flatten()
     }
 
     /// Invia un comando e ne restituisce l'indirizzo.

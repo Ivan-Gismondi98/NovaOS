@@ -7,11 +7,13 @@
 
 mod context;
 mod controller;
+mod location;
 mod ring;
 mod work;
 
-pub use context::{Contexts, Speed, address_of};
+pub use context::{Contexts, Place, Speed, address_of};
 pub use controller::{Controller, Port, Structures};
+pub use location::Location;
 pub use ring::{EventRing, Ring};
 pub use work::{Command, Event, Outcome, Work};
 

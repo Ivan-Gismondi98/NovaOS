@@ -10,6 +10,7 @@ mod behavior;
 mod devices;
 mod disks;
 mod drivers;
+mod external;
 mod files;
 mod input;
 mod ipc;
@@ -140,6 +141,7 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::UseInputs => succeed(|| input::use_inputs(handle)),
         Behavior::UseUsb => succeed(|| usb::use_usb(handle)),
         Behavior::UseUsbDisks => succeed(|| usb::use_usb_disks(handle)),
+        Behavior::UseExternalDisks => succeed(|| external::use_external_disks(handle)),
         Behavior::UseScreens => succeed(|| screen::use_screens(handle)),
         Behavior::UseSound => succeed(|| sound::use_sound(handle)),
         Behavior::PlaceMemory => {

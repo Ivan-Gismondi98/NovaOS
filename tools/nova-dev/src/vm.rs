@@ -12,7 +12,7 @@ use crate::check::{Check, Function};
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Interface, Scenario};
 use crate::{
-    Error, components, disk, input, installation, installed, interaction, linux, network,
+    Error, components, disk, external, input, installation, installed, interaction, linux, network,
     preferences, qmp, screen, sharing, sound, std_library, timing, usb, volume, windows,
 };
 
@@ -64,6 +64,7 @@ pub(crate) fn boot(
     let work_dir = WorkDir::create()?;
     match scenario.devices {
         Devices::Disks(_) | Devices::UsbDisks => disk::create(&work_dir.0)?,
+        Devices::ExternalDisks => external::create(&work_dir.0)?,
         Devices::Volume | Devices::Volumes => volume::create(&work_dir.0, &[])?,
         Devices::Programs => volume::create(&work_dir.0, &std_library::programs()?)?,
         Devices::Linux => volume::create(&work_dir.0, &linux::programs()?)?,
@@ -91,6 +92,9 @@ pub(crate) fn boot(
         Devices::Interaction | Devices::UsbInteraction => {
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-interazione")?;
             interaction::prepare(&work_dir.0)?;
+            if scenario.devices == Devices::UsbInteraction {
+                external::create(&work_dir.0)?;
+            }
         }
         Devices::Timing => {
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-tempi")?;
@@ -148,6 +152,7 @@ pub(crate) fn boot(
         Devices::Inputs => Some(input::check),
         Devices::Usb => Some(usb::check),
         Devices::UsbDisks => Some(usb::check_disks),
+        Devices::ExternalDisks => Some(external::exchange),
         Devices::Windows => Some(windows::check),
         Devices::Interaction => Some(interaction::check),
         Devices::UsbInteraction => Some(interaction::check_usb),
@@ -184,6 +189,7 @@ pub(crate) fn boot(
     }
     match scenario.devices {
         Devices::Disks(_) | Devices::UsbDisks => disk::check(&work_dir.0)?,
+        Devices::ExternalDisks | Devices::UsbInteraction => external::check(&work_dir.0)?,
         Devices::Volume => volume::check(&work_dir.0)?,
         Devices::Volumes => volume::check_managed(&work_dir.0)?,
         Devices::Programs => volume::check_programs(&work_dir.0)?,
@@ -470,6 +476,16 @@ fn qemu_args(
     Ok(args)
 }
 
+/// Contenuto dei dischi esterni, che si collegano con [`add_usb`] o a macchina accesa.
+fn add_external_disks(add: &mut impl FnMut(&str, String), directory: &Path) -> Result<(), Error> {
+    for index in 0..external::COUNT {
+        let path = option_value(&external::path(directory, index))?;
+        let source = format!("driver=raw,node-name=esterno{index},file.driver=file");
+        add("-blockdev", format!("{source},file.filename={path}"));
+    }
+    Ok(())
+}
+
 /// Un controller USB con i dispositivi indicati, dietro un collegamento tutto suo.
 fn add_usb(
     add: &mut impl FnMut(&str, String),
@@ -501,6 +517,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Inputs
             | Devices::Usb
             | Devices::UsbDisks
+            | Devices::ExternalDisks
             | Devices::Volume
             | Devices::Volumes
             | Devices::Programs
@@ -589,6 +606,12 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     &usb::DISK_DEVICES
                 },
             );
+            let control = option_value(&qmp::path(directory))?;
+            add("-qmp", format!("unix:{control},server=on,wait=off"));
+        }
+        Devices::ExternalDisks => {
+            add_external_disks(&mut add, directory)?;
+            add_usb(&mut add, port(0), 0, &external::DEVICES);
             let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
         }
@@ -730,7 +753,9 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             _ => &["keyboard", "mouse"],
         };
         if devices == Devices::UsbInteraction {
-            add_usb(&mut add, port(10), 10, &usb::DEVICES);
+            add_external_disks(&mut add, directory)?;
+            let devices = [&usb::DEVICES[..], &external::DEVICES].concat();
+            add_usb(&mut add, port(10), 10, &devices);
         }
         for (index, kind) in (10..).zip(kinds) {
             add("-device", port(index));

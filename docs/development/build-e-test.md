@@ -27,6 +27,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `display/nova-display-protocol`: [protocollo delle finestre](../display/finestre.md);
 - `network/nova-net-stack` e `network/nova-net-simulator`: [protocolli di rete](../network/protocolli.md) e rete simulata per le prove;
 - `network/nova-net-protocol`, `network/nova-net-client` e `network/nova-network-service`: [servizio di rete](../network/servizio-di-rete.md);
+- `storage/nova-external-disks`: [dischi esterni](../storage/dischi-esterni.md) per i programmi;
 - `storage/nova-volume-manager`: trova le partizioni e avvia i servizi dei file;
 - `userland/nova-program`: ciò che un programma riceve da chi lo avvia e accesso ai file;
 - `userland/nova-test-program`: programma che tenta di violare l'isolamento;
@@ -45,7 +46,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `services/nova-permissions`, `services/nova-permission-engine` e `services/nova-permissions-client`: [permessi delle applicazioni](../services/permessi.md);
 - `services/nova-secrets`, `services/nova-secrets-protocol`, `services/nova-secrets-service` e `services/nova-secrets-client`: [segreti degli utenti](../services/segreti.md);
 - `services/nova-preferences`, `services/nova-preferences-service` e `services/nova-preferences-client`: [preferenze degli utenti](../services/preferenze.md);
-- `storage/nova-vfs` e `storage/nova-filesystem`: interfaccia dei filesystem ed ext4;
+- `storage/nova-vfs`, `storage/nova-filesystem` e `storage/nova-fat`: interfaccia dei [filesystem](../storage/filesystem.md), ext4 e FAT;
 - `storage/nova-file-protocol`, `storage/nova-file-server` e `storage/nova-storage`: protocollo, regole e programma del servizio dei file;
 - `storage/nova-partition`: tabelle delle partizioni;
 - `storage/nova-backup` e `userland/nova-backup-test`: [copie di sicurezza](../storage/copie-di-sicurezza.md) e programma di prova;
@@ -68,7 +69,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | Rust | 1.100.1, fissata in `rust-toolchain.toml` | tutti i comandi |
 | QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
-| mtools | verificato con 4.0.43 (Ubuntu 24.04) | `cargo nova image`, `run`, `scenarios` |
+| mtools | verificato con 4.0.43 (Ubuntu 24.04) | prove di `nova-fat`; `cargo nova image`, `run`, `scenarios` |
 | e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `recupero`, `riparazione`, `installazione`, `installazione-nvme`, `installazione-sata`, `versione-nuova`, `versione-errata`, `aggiornamento`, `std`, `linux`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-thread`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
 | curl, tar, gzip, sha256sum | quelli di Ubuntu 24.04 | download e verifica di Limine |
 
@@ -160,6 +161,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `schermo` | Immagini, zone e puntatore su due [schermi](../drivers/schermi.md) virtuali, riletti punto per punto mentre la macchina è accesa |
 | `input` | [Tastiera, mouse, tavoletta e schermo tattile](../drivers/input.md) virtuali, azionati da `cargo nova` mentre la macchina è accesa |
 | `usb` | [Tastiera, mouse e tavoletta USB](../drivers/usb.md), collegati e tolti mentre la macchina è accesa |
+| `dischi-esterni` | [File di chiavette](../storage/dischi-esterni.md) preparate da altri sistemi, letti e mai modificati |
 | `chiavetta` | [Dischi USB](../drivers/usb.md#dischi) collegati e tolti mentre la macchina è accesa, con errori e rallentamenti |
 | `schermo-avvio` | Le stesse immagini sullo schermo lasciato dal firmware, per le schede senza un driver proprio |
 | `file` | File e cartelle di un disco creato da Linux, con permessi, interruzioni e disco che scompare. Al termine li controlla Linux |
@@ -190,7 +192,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `interazione` | Le stesse [finestre](../display/finestre.md) usate con mouse, sola tastiera e schermo tattile: schermo, puntatore ed eventi ricevuti dai programmi |
 | `componenti` | [Componenti](../design/componenti.md) di un'applicazione usati con mouse, sola tastiera e schermo tattile, uno per tema, e dopo un guasto del servizio grafico: la finestra deve coincidere con quella disegnata su Linux |
 | `preferenze` | Due finestre, cornici e sfondo seguono le [preferenze](../services/preferenze.md) dell'utente, anche dopo un guasto del servizio, un riavvio improvviso e il cambio di utente |
-| `interazione-usb` | Le stesse azioni con tastiera e mouse [USB](../drivers/usb.md), senza schermo tattile |
+| `interazione-usb` | Le stesse azioni con tastiera e mouse [USB](../drivers/usb.md), senza schermo tattile. La sessione legge anche una chiavetta |
 | `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati; poi le [copie di sicurezza](../storage/copie-di-sicurezza.md), riaperte anche su Linux |
 | `linux` | [Programmi per Linux](../compat/programmi-linux.md), con richieste errate e usi vietati |
 | `linux-comandi`, `linux-strumenti` | [Programmi di Ubuntu](../compat/programmi-provati.md), da `ls` a `git` e `python` |

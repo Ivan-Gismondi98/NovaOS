@@ -7,6 +7,7 @@ mod check;
 mod cli;
 mod components;
 mod disk;
+mod external;
 mod image;
 mod input;
 mod installation;

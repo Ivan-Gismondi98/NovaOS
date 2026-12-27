@@ -5,11 +5,11 @@ use std::vec;
 use std::vec::Vec;
 
 use nova_registers::Registers;
-use nova_usb::{Endpoint, Request, Transfer, descriptor};
+use nova_usb::{Endpoint, Hub, Request, Transfer, descriptor};
 
 use crate::{
-    Command, Contexts, Controller, Error, Event, EventRing, Outcome, PAGE, Ring, Speed, Work,
-    address_of,
+    Command, Contexts, Controller, Error, Event, EventRing, Location, Outcome, PAGE, Place, Ring,
+    Speed, Work, address_of,
 };
 
 /// Indirizzi inventati: il controller simulato non li usa.
@@ -253,7 +253,12 @@ fn a_device_is_described_to_the_controller() {
         let ring = Ring::new(self::memory(PAGE), RING);
         let read = |place: usize, word: usize| memory.read::<u32>((1 + place) * size + 4 * word);
 
-        contexts.describe(3, Speed::Full, &ring);
+        let place = |speed| Place {
+            location: Location::root(3),
+            speed,
+            translator: None,
+        };
+        contexts.describe(&place(Speed::Full), &ring);
         assert_eq!(memory.read::<u32>(4), 0b11);
         assert_eq!((read(0, 0), read(0, 1)), (1 << 20 | 1 << 27, 3 << 16));
         assert_eq!(read(1, 1), 3 << 1 | 4 << 3 | 8 << 16);
@@ -272,14 +277,14 @@ fn a_device_is_described_to_the_controller() {
             interval: 10,
         };
         assert_eq!(address_of(&endpoint), 5);
-        contexts.describe_endpoints(3, Speed::Full, [(endpoint, &ring)].into_iter());
+        contexts.describe_endpoints(&place(Speed::Full), [(endpoint, &ring)].into_iter());
         assert_eq!(memory.read::<u32>(4), 1 | 1 << 5);
         assert_eq!(read(0, 0), 1 << 20 | 5 << 27);
         // 10 ms diventano 2^6 intervalli da 125 microsecondi, cioè 8 ms.
         assert_eq!(read(5, 0), 6 << 16);
         assert_eq!(read(5, 1), 3 << 1 | 7 << 3 | 1 << 8 | 16 << 16);
         assert_eq!(read(5, 4), 32 | 32 << 16);
-        contexts.describe_endpoints(3, Speed::High, [(endpoint, &ring)].into_iter());
+        contexts.describe_endpoints(&place(Speed::High), [(endpoint, &ring)].into_iter());
         assert_eq!(read(5, 0), 9 << 16);
     }
 }
@@ -319,4 +324,75 @@ fn a_stopped_channel_restarts_from_the_next_work() {
 fn a_transfer_stays_within_64_kib() {
     let _ = Work::transfer(0x1_f000, 0x1000);
     let _ = Work::transfer(0x1_f000, 0x1001);
+}
+
+#[test]
+fn a_location_crosses_at_most_five_hubs() {
+    let root = Location::root(3);
+    assert_eq!(
+        (root.root_port(), root.parent(), root.depth()),
+        (Some(3), None, 0)
+    );
+    assert_eq!((root.behind(0), root.behind(16)), (None, None));
+    let mut location = root;
+    for port in [1, 15, 2, 4, 5] {
+        let next = location.behind(port).unwrap();
+        assert_eq!(next.parent(), Some((location, port)));
+        assert!(next.is_behind(location) && next.is_behind(root));
+        assert!(!location.is_behind(next) && !next.is_behind(next));
+        assert_eq!(next.root_port(), None);
+        location = next;
+    }
+    assert_eq!(std::format!("{location}"), "3.1.15.2.4.5");
+    assert_eq!(location.behind(1), None);
+    let other = root.behind(2).unwrap();
+    assert!(!location.is_behind(other));
+    assert!(!location.is_behind(Location::root(2)));
+}
+
+#[test]
+fn a_hub_is_described_to_the_controller() {
+    let registers = registers();
+    registers.write(0x10, 1_u32);
+    let controller = Controller::new(registers).unwrap();
+    let memory = memory(PAGE);
+    let contexts = Contexts::new(&controller, memory);
+    let ring = Ring::new(self::memory(PAGE), RING);
+    let read = |word: usize| memory.read::<u32>(32 + 4 * word);
+
+    let hub = Place {
+        location: Location::root(3),
+        speed: Speed::High,
+        translator: None,
+    };
+    let description = Hub {
+        ports: 4,
+        power_delay: 100,
+        think_time: 2,
+    };
+    let endpoint = Endpoint {
+        number: 1,
+        is_input: true,
+        transfer: Transfer::Interrupt,
+        packet: 1,
+        burst: 0,
+        interval: 12,
+    };
+    contexts.describe_hub(&hub, &description, &endpoint);
+    assert_eq!(memory.read::<u32>(4), 1);
+    assert_eq!(read(0), 3 << 20 | 1 << 26 | 3 << 27);
+    assert_eq!((read(1), read(2)), (3 << 16 | 4 << 24, 2 << 16));
+
+    // Un dispositivo lento passa dal concentratore veloce più vicino.
+    let slow = Place::behind(&hub, 7, 2, Speed::Full).unwrap();
+    let slower = Place::behind(&slow, 8, 1, Speed::Low).unwrap();
+    assert_eq!(
+        (slow.translator, slower.translator),
+        (Some((7, 2)), Some((7, 2)))
+    );
+    let fast = Place::behind(&hub, 7, 2, Speed::High).unwrap();
+    assert_eq!(fast.translator, None);
+    contexts.describe(&slower, &ring);
+    assert_eq!(read(0), 0x12 | 2 << 20 | 1 << 27);
+    assert_eq!((read(1), read(2)), (3 << 16, 7 | 2 << 8));
 }

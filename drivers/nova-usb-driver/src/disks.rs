@@ -14,9 +14,9 @@ use nova_usb::{Configuration, Endpoint, Request as ControlRequest, Transfer};
 use nova_usb_storage::{
     CLASS, COMMAND_LENGTH, Capacity, Command, STATUS_LENGTH, Sense, Status, is_disk, is_protected,
 };
-use nova_xhci::{Command as ControllerCommand, Outcome, PAGE, Ring, Work, address_of};
+use nova_xhci::{Command as ControllerCommand, Location, Outcome, PAGE, Ring, Work, address_of};
 
-use crate::host::{Host, Shared, log};
+use crate::host::{Host, Shared, allocate, log};
 
 /// Dischi usati insieme, al massimo.
 pub(crate) const MAX_DISKS: usize = 4;
@@ -88,7 +88,7 @@ pub(crate) enum Flow {
 
 pub(crate) struct Disk {
     slot: u8,
-    port: u8,
+    port: Location,
     input: Endpoint,
     output: Endpoint,
     input_ring: Ring,
@@ -121,7 +121,7 @@ pub(crate) struct Disk {
 }
 
 impl Disk {
-    pub(crate) fn port(&self) -> u8 {
+    pub(crate) fn port(&self) -> Location {
         self.port
     }
 
@@ -472,7 +472,7 @@ pub(crate) struct Disks {
     buffers: Shared,
     /// Inizio del primo spazio, a un indirizzo multiplo di [`BUFFER`] per il controller.
     first_buffer: usize,
-    pub(crate) list: [Option<Disk>; MAX_DISKS],
+    pub(crate) list: &'static mut [Option<Disk>; MAX_DISKS],
     pub(crate) server: Server<Copied>,
     group: Group,
     requests: [Option<Operation>; MAX_CLIENTS],
@@ -490,7 +490,7 @@ impl Disks {
             start,
             buffers,
             first_buffer: (address.next_multiple_of(BUFFER as u64) - address) as usize,
-            list: [const { None }; MAX_DISKS],
+            list: allocate()?,
             server: Server::new(Copied),
             group: Group::default(),
             requests: [None; MAX_CLIENTS],
@@ -503,7 +503,7 @@ impl Disks {
     pub(crate) fn add(
         &mut self,
         slot: u8,
-        port: u8,
+        port: Location,
         configuration: &Configuration<'_>,
     ) -> Result<bool, Error> {
         let channels = configuration.interfaces().find_map(|interface| {

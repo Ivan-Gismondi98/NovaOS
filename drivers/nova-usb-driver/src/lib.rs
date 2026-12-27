@@ -11,6 +11,7 @@
 mod attach;
 mod disks;
 mod host;
+mod hubs;
 mod inputs;
 
 use core::time::Duration;

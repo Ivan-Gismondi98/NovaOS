@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `█░░░░░░░░░` 18% fatto, 82% da fare.**
 
-Su 148 voci, 4 sono complete, 60 funzionano solo in QEMU e 84 sono da fare.
+Su 150 voci, 4 sono complete, 62 funzionano solo in QEMU e 84 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -43,7 +43,7 @@ Su 148 voci, 4 sono complete, 60 funzionano solo in QEMU e 84 sono da fare.
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
-| 7 | Driver e dispositivi virtuali | `██░░░░░░░░` 29% | 0 | 7 | 5 | 4 | conclusa |
+| 7 | Driver e dispositivi virtuali | `███░░░░░░░` 32% | 0 | 9 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 10 | Rete | `█░░░░░░░░░` 15% | 0 | 3 | 7 | 4 | conclusa |
@@ -99,7 +99,7 @@ I driver sono programmi isolati. Un gestore sceglie quello adatto a ogni disposi
 
 | Dispositivo | Supporto attuale |
 |---|---|
-| Dischi | VirtIO, NVMe, SATA e chiavette USB, provati con dischi simulati. Il sistema si installa e si avvia anche da un disco SATA. Le chiavette si collegano e si tolgono a computer acceso; un errore o un disco lento non fermano la tastiera |
+| Dischi | VirtIO, NVMe, SATA e chiavette USB, provati con dischi simulati. Il sistema si installa e si avvia anche da un disco SATA. Le chiavette si collegano e si tolgono a computer acceso, anche attraverso concentratori; un errore o un disco lento non fermano la tastiera |
 | Rete | Scheda VirtIO |
 | Audio | Scheda VirtIO |
 | Grafica | Scheda VirtIO, con lo schermo preparato dal firmware come riserva |
@@ -108,7 +108,7 @@ I driver sono programmi isolati. Un gestore sceglie quello adatto a ogni disposi
 
 A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dati personali. Nessuno lo invia.
 
-**Limiti:** nessun dispositivo fisico è stato provato. Le chiavette sono riconosciute dal driver, ma il sistema non le apre ancora e i loro file non compaiono. Mancano concentratori e altri dispositivi USB, Wi-Fi, Bluetooth, touchpad e driver per schede grafiche reali.
+**Limiti:** nessun dispositivo fisico è stato provato. I concentratori USB sono provati solo nella versione 1.1. Mancano altri dispositivi USB, Wi-Fi, Bluetooth, touchpad e driver per schede grafiche reali.
 
 **Approfondimenti:** [dispositivi](docs/kernel/dispositivi.md) · [gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) · [dischi](docs/drivers/dischi.md) · [schede di rete](docs/drivers/schede-di-rete.md) · [schede audio](docs/drivers/schede-audio.md) · [tastiere, mouse e schermi tattili](docs/drivers/input.md) · [USB](docs/drivers/usb.md) · [schermi](docs/drivers/schermi.md) · [diagnostica locale](docs/services/diagnostica.md)
 <!-- fine area: driver -->
@@ -117,13 +117,14 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 ### File e copie di sicurezza
 
 - Legge e scrive partizioni ext4. Gli strumenti ufficiali di Linux controllano i dischi usati nelle prove.
+- Legge le chiavette formattate con FAT12, FAT16 o FAT32, appena vengono collegate, e non le modifica mai. Le esamina un programma separato, così un disco difettoso non ferma il sistema.
 - Un programma vede solo le cartelle che ha ricevuto, in lettura o anche in scrittura.
 - Dopo uno spegnimento improvviso il filesystem resta coerente e conserva tutto ciò che era stato confermato.
 - Le copie di sicurezza sono cifrate e si aprono anche con una chiave di recupero da conservare su carta. Una copia dura 90 giorni; l'ultima completa resta sempre.
 
-**Limiti:** il disco non è cifrato. Le copie sono una libreria provata: mancano il programma per l'utente, i dischi esterni e l'avvio automatico.
+**Limiti:** il disco non è cifrato. Le chiavette exFAT e NTFS non si aprono, e manca ancora il programma per sfogliarne i file. Le copie sono una libreria provata: mancano il programma per l'utente, la scrittura sui dischi esterni e l'avvio automatico.
 
-**Approfondimenti:** [filesystem](docs/storage/filesystem.md) · [servizio dei file](docs/storage/servizio-dei-file.md) · [volumi](docs/storage/volumi.md) · [copie di sicurezza](docs/storage/copie-di-sicurezza.md)
+**Approfondimenti:** [filesystem](docs/storage/filesystem.md) · [servizio dei file](docs/storage/servizio-dei-file.md) · [volumi](docs/storage/volumi.md) · [dischi esterni](docs/storage/dischi-esterni.md) · [copie di sicurezza](docs/storage/copie-di-sicurezza.md)
 <!-- fine area: file -->
 
 <!-- area: rete -->

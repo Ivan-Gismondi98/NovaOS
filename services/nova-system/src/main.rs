@@ -19,6 +19,7 @@ macro_rules! log {
 mod audit;
 mod devices;
 mod diagnostics;
+mod external;
 mod homes;
 mod look;
 mod programs;
@@ -49,6 +50,7 @@ use nova_system_sounds_client::Request as Sound;
 use nova_volumes::Refusal;
 
 use devices::Devices;
+use external::{Change, External};
 use look::Look;
 use services::{Services, SoundAnswer};
 use session::{Launch, Session};
@@ -238,6 +240,11 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
     let used = own + DEVICE_PAGES + volumes::PAGES;
     let pages = resources.pages.saturating_sub(used);
     let devices = Devices::start(resources)?;
+    let pages = if devices.usb_controllers() > 0 {
+        pages.saturating_sub(external::PAGES)
+    } else {
+        pages
+    };
     // Con due versioni il volume dipende da quella avviata, indicata dalla partizione di avvio.
     let known = resources.volume.or(resources.boot);
     let disk = Disk::find(&devices, known.ok_or(Problem::Missing("volume="))?)?;
@@ -270,6 +277,8 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
     services.audit.record(action, "sistema", Outcome::Success);
     let mut system = System {
         pages: pages.saturating_sub(services.pages),
+        resources,
+        external: External::new(),
         base,
         services,
     };
@@ -357,8 +366,10 @@ impl Base {
 }
 
 /// Componenti in esecuzione. Si chiudono nell'ordine in cui compaiono qui.
-struct System {
+struct System<'a> {
+    resources: &'a Resources,
     services: Services,
+    external: External,
     base: Base,
     /// Pagine per il programma di un utente.
     pages: u64,
@@ -373,7 +384,7 @@ struct Desk {
     look: Option<Look>,
 }
 
-impl System {
+impl System<'_> {
     /// Esegue il programma che chiede nome e password.
     fn log_in(&mut self) -> Result<Login, Problem> {
         let (reply, channel) = self
@@ -391,6 +402,7 @@ impl System {
             services: [
                 Some((nova_identity_protocol::SERVICE, identity.0)),
                 Some((system::SERVICE, far)),
+                None,
                 None,
                 None,
                 None,
@@ -513,6 +525,8 @@ impl System {
         let network = self.services.open_network(&self.base)?;
         let audio = self.services.open_audio(&self.base)?;
         let has_display = self.services.has_display;
+        self.check_external()?;
+        let external = self.external.open()?;
         // La sessione non riceve direttamente il canale: dopo un'interruzione ne può chiedere un altro.
         let [display_door, display] = Channel::pair()?;
         // Prima che si apra una finestra.
@@ -543,6 +557,7 @@ impl System {
                 sounds.map(|sounds| (nova_system_sounds_client::SERVICE, sounds.0)),
                 look.is_some()
                     .then_some((nova_preferences_client::SERVICE, preferences)),
+                external.map(|disks| (nova_external_disks::SERVICE, disks)),
             ],
         };
         let program = Session::start(&self.base.volumes, launch)?;
@@ -588,6 +603,19 @@ impl System {
         problem.map_or(Ok(is_open), Err)
     }
 
+    /// Registra i dischi esterni collegati e tolti.
+    fn check_external(&mut self) -> Result<(), Problem> {
+        while let Some(change) = self.external.check(self.resources, &self.base.devices)? {
+            let action = match change {
+                Change::Connected => "disco-esterno-collegato",
+                Change::Removed => "disco-esterno-tolto",
+            };
+            let audit = &mut self.services.audit;
+            audit.record(action, "sistema", Outcome::Success);
+        }
+        Ok(())
+    }
+
     /// Attende la fine di un programma, controllando gli altri componenti. All'uscita gli schermi tornano
     /// all'aspetto iniziale.
     fn attend(
@@ -600,6 +628,7 @@ impl System {
             self.services.check(&self.base)?;
             self.base.devices.check()?;
             self.base.volumes.check()?;
+            self.check_external()?;
             // Prima degli ingressi: un programma che ne usa uno perché un servizio è ripartito deve già trovare
             // l'aspetto giusto.
             if let Some(look) = &mut desk.look {
@@ -628,13 +657,20 @@ impl System {
             let doors = [&desk.display, &desk.preferences].into_iter().flatten();
             let handles = handles.chain(doors.map(|door| &door.0));
             let handles = handles.chain(program.handles());
+            let handles = handles.chain(self.external.handles());
             // Chi attende l'avviso delle preferenze lo consuma: va riconosciuto dalla posizione.
             let changes = desk.look.as_ref().and_then(Look::changes);
             let links = changes.is_some().then(|| self.services.look_handles());
             let handles = handles.chain(links.into_iter().flatten()).chain(changes);
             let handles: Vec<_> = handles.collect();
-            let ready = wait(&handles, None)?;
-            has_changed = changes.is_some() && ready + 1 == handles.len();
+            let deadline = self.external.deadline(&self.base.devices);
+            let timeout = deadline.map(|deadline| deadline.saturating_sub(nova_rt::now()));
+            let ready = match wait(&handles, timeout) {
+                Ok(ready) => Some(ready),
+                Err(CallError::TimedOut) => None,
+                Err(error) => return Err(error.into()),
+            };
+            has_changed = changes.is_some() && ready == Some(handles.len() - 1);
         }
     }
 }

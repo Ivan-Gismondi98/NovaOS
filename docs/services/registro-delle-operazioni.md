@@ -41,6 +41,7 @@ Dopo un'interruzione chi non ha ricevuto conferma può ripetere la richiesta: la
 |---|---|
 | `sistema-avviato`, `sistema-ripartito` | A ogni avvio, normale o dopo un'interruzione |
 | `sessione-avviata`, `sessione-terminata` | Inizio e fine della sessione di un utente |
+| `disco-esterno-collegato`, `disco-esterno-tolto` | Un [disco esterno](../storage/dischi-esterni.md) compare o viene tolto durante una sessione |
 | `servizio-escluso` | Una dichiarazione errata, senza dipendenze o con troppe pagine, oppure un programma illeggibile |
 | `servizio-finito` | Un servizio è terminato o è stato abbandonato |
 | `accesso`, `account-creato` e altre | Dal servizio di [identità](identita.md#operazioni-registrate) |

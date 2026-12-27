@@ -24,7 +24,8 @@ pub(crate) struct Folder {
 pub(crate) struct Environment {
     pub(crate) arguments: Vec<OsString>,
     pub(crate) variables: RwLock<BTreeMap<OsString, OsString>>,
-    pub(crate) folders: Vec<Arc<Folder>>,
+    /// Anche quelle che il programma ha aggiunto da sé.
+    pub(crate) folders: RwLock<Vec<Arc<Folder>>>,
     pub(crate) directory: RwLock<PathBuf>,
     pub(crate) input: Option<Reader>,
     pub(crate) output: Option<Writer>,
@@ -47,6 +48,11 @@ pub(super) fn init(channel: u64) {
         None => Environment::empty(),
     };
     let _ = ENVIRONMENT.set(environment);
+}
+
+/// Cartella raggiunta tramite un canale con il protocollo dei file.
+pub(crate) fn open_folder(handle: Handle) -> Result<files::Folder, files::Error> {
+    files::Folder::new(Channel(handle), TRANSFER_LENGTH)
 }
 
 impl Environment {
@@ -86,8 +92,8 @@ impl Environment {
             }
             (Kind::Folder, Some(handle)) => {
                 let path = normalize(Path::new("/"), Path::new(&text(data)));
-                if let Ok(files) = files::Folder::new(Channel(handle), TRANSFER_LENGTH) {
-                    self.folders.push(Arc::new(Folder { path, files: Mutex::new(files) }));
+                if let Ok(files) = open_folder(handle) {
+                    self.folders.get_mut().unwrap().push(Arc::new(Folder { path, files: Mutex::new(files) }));
                 }
             }
             (Kind::Service, Some(handle)) => {

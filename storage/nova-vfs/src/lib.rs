@@ -9,6 +9,23 @@
 /// Lunghezza massima di un nome, in byte.
 pub const MAX_NAME: usize = 255;
 
+/// Byte di un settore.
+pub const SECTOR: usize = 512;
+
+/// Il disco non ha eseguito la richiesta.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiskError;
+
+/// Disco, o parte di esso, che contiene il filesystem. I dati sono sempre settori interi.
+pub trait Disk {
+    fn sectors(&self) -> u64;
+    fn is_read_only(&self) -> bool;
+    fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError>;
+    /// La scrittura può restare nella memoria del disco fino a [`Self::flush`].
+    fn write(&mut self, sector: u64, source: &[u8]) -> Result<(), DiskError>;
+    fn flush(&mut self) -> Result<(), DiskError>;
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     NotFound,

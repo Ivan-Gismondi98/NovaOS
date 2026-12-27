@@ -35,6 +35,7 @@ bench = false
 nova-display-client = { path = "../../display/nova-display-client" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
 nova-app-client = { path = "../../applications/nova-app-client" }
+nova-external-disks = { path = "../../storage/nova-external-disks" }
 nova-identity-client = { path = "../../services/nova-identity-client" }
 nova-permissions = { path = "../../services/nova-permissions" }
 nova-rt = { path = "../nova-rt" }

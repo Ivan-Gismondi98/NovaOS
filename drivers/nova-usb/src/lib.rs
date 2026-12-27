@@ -6,9 +6,11 @@
 #![forbid(unsafe_code)]
 
 mod configuration;
+mod hub;
 mod request;
 
 pub use configuration::{Configuration, Endpoint, Interface, Interfaces, Transfer};
+pub use hub::{Changes, Hub, PortStatus};
 pub use request::Request;
 
 /// Tipi di descrizione.
@@ -20,6 +22,9 @@ pub mod descriptor {
     pub(crate) const HID: u8 = 0x21;
     /// Descrizione dei rapporti di una tastiera o di un mouse.
     pub const REPORT: u8 = 0x22;
+    pub(crate) const HUB: u8 = 0x29;
+    /// Concentratore dalla versione 3.
+    pub(crate) const HUB_3: u8 = 0x2a;
     pub(crate) const COMPANION: u8 = 0x30;
 }
 
