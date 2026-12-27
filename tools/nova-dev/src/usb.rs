@@ -171,6 +171,9 @@ pub(crate) fn check_sound(directory: &Path, log: &Path, end: Instant) -> Result<
     send(&mut qmp, &[key("a", true)])?;
     send(&mut qmp, &[key("a", false)])?;
     wait_count("Suono passato alle cuffie USB", 1)?;
+    // Il servizio ha preso tutto il brano, ma la fine è ancora nelle code del driver e di QEMU: togliendo subito le cuffie
+    // andrebbe persa.
+    std::thread::sleep(Duration::from_millis(500));
     unplug(&mut qmp, second)?;
     wait_count("libera", 2)?;
     send(&mut qmp, &[key("b", true)])?;
