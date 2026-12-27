@@ -1426,6 +1426,7 @@ version = "0.0.0"
 dependencies = [
  "nova-display-client",
  "nova-display-protocol",
+ "nova-file-choice",
  "nova-preferences",
  "nova-rt",
  "nova-ui",

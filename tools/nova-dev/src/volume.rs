@@ -887,6 +887,8 @@ pub(crate) fn create_desktop(
         }
         Script::Shot => {
             install_system(&content, programs, "rustyshot", SHOT)?;
+            install_documents(&content, &[])?;
+            install_chooser(&content, programs)?;
             let favorites = "preferita = rustyshot\npreferita = appunti\n";
             (&[(1001, DEEP_BLUE)][..], favorites)
         }
@@ -931,10 +933,7 @@ pub(crate) fn create_desktop(
         Script::Sounds => (&[(1001, COSMIC), (1002, DEEP_BLUE)][..], ""),
         Script::FileChoice => {
             install_documents(&content, &CHOICES)?;
-            fs::copy(
-                find(programs, "scelta-file")?,
-                content.join("programmi/scelta-file"),
-            )?;
+            install_chooser(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "")
         }
     };
@@ -1101,6 +1100,13 @@ fn install_files(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Err
     install_documents(content, &[])
 }
 
+/// Aggiunge la finestra di sistema per scegliere i file.
+fn install_chooser(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let program = find(programs, "scelta-file")?;
+    fs::copy(program, content.join("programmi/scelta-file"))?;
+    Ok(())
+}
+
 /// Documenti di mario e di anna, con altri in cartelle proprie.
 fn install_documents(content: &Path, more: &[(&str, &[u8])]) -> Result<(), Error> {
     for user in ["1000", "1001"] {
@@ -1192,6 +1198,10 @@ pub(crate) fn check_shots(directory: &Path) -> Result<(), Error> {
         crate::desktop::compare_shot(directory, &path, shown)?;
         expect_file(&volume, &format!("{folder}/Schermo 2.png"), b"")?;
     }
+    let saved = read_file(&volume, "/utenti/1000/documenti/Viaggi/Schermo 2.png")?;
+    let path = directory.join("schermata.png");
+    fs::write(&path, saved)?;
+    crate::desktop::compare_shot(directory, &path, "mario-chiusa")?;
     Ok(())
 }
 

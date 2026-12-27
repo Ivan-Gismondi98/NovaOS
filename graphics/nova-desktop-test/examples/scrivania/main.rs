@@ -379,9 +379,28 @@ fn mario_shot(session: &mut Session) -> Outcome {
     session.look("salvata")?;
     session.click_in(Role::Button, "Chiudi")?;
     session.look("chiusa")?;
+    mario_places(session)?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
+}
+
+/// La seconda va dove vuole mario, che non può usare il nome di un file che esiste già.
+fn mario_places(session: &mut Session) -> Outcome {
+    session.print()?;
+    session.look("immagine-2")?;
+    session.click_in(Role::Button, "Salva in…")?;
+    session.look("dove")?;
+    session.click_in(Role::ListItem, "Viaggi")?;
+    session.look("cartella")?;
+    session.click_in(Role::TextField, "Nome del file")?;
+    session.look("nome")?;
+    session.write(" 2")?;
+    session.look("scritto")?;
+    session.click_in(Role::Button, "Salva")?;
+    session.look("salvata-dove-vuole")?;
+    session.click_in(Role::Button, "Chiudi")?;
+    session.look("chiusa-2")
 }
 
 /// Finestre di RustyShot aperte insieme alla prima.

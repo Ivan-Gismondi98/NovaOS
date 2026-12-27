@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use nova_file_choice::{Chosen, Wanted};
+use nova_file_choice::{Chosen, Request as FileRequest, Wanted};
 use nova_file_chooser::Owner;
 use nova_net_protocol::Status;
 use nova_permissions::firewall::{Firewall, Place, Router, Rule};
@@ -17,6 +17,7 @@ use rusty_settings::{
     Connection, Entry, FirewallChange, Grant, Permission, Question, Refusal, Role, Sounds, User,
     WRONG_SOUND, facts, heard,
 };
+use rusty_shot::Places;
 
 const CATALOG: &str = include_str!("../../../../assets/audio/catalogo.txt");
 
@@ -35,10 +36,12 @@ struct World {
     /// Quello dei Controlli rapidi.
     volume: Option<Volume>,
     sounds: SoundPreferences,
-    /// File chiesto dalle Impostazioni, finché la finestra per sceglierlo non si apre.
-    wanted: Option<Wanted>,
+    /// Che cosa serve a un'applicazione, con il suo nome, finché la finestra per scegliere un file non si apre.
+    request: Option<(&'static str, FileRequest)>,
     /// Che cosa ha deciso l'utente.
     chosen: Option<Option<Chosen>>,
+    /// Come [`Self::chosen`], per un file da salvare.
+    saved: Option<Option<String>>,
     user: User,
     /// Come li crea `prepare`, in `src/program.rs`.
     users: Vec<User>,
@@ -82,8 +85,9 @@ impl Services {
             ],
             volume: None,
             sounds: SoundPreferences::default(),
-            wanted: None,
+            request: None,
             chosen: None,
+            saved: None,
             user: User {
                 name: name.into(),
                 role: match name {
@@ -177,13 +181,22 @@ impl Services {
     }
 
     /// La finestra da aprire.
-    pub(crate) fn take_wanted(&self) -> Option<Wanted> {
-        self.0.borrow_mut().wanted.take()
+    pub(crate) fn take_request(&self) -> Option<(&'static str, FileRequest)> {
+        self.0.borrow_mut().request.take()
     }
 
     /// La finestra è chiusa: senza un file l'utente ha rinunciato.
-    pub(crate) fn finish_choice(&self) {
-        self.0.borrow_mut().chosen.get_or_insert(None);
+    pub(crate) fn finish_choice(&self, is_saving: bool) {
+        let mut world = self.0.borrow_mut();
+        if is_saving {
+            world.saved.get_or_insert(None);
+        } else {
+            world.chosen.get_or_insert(None);
+        }
+    }
+
+    pub(crate) fn has_saved(&self) -> bool {
+        self.0.borrow().saved.is_some()
     }
 
     pub(crate) fn has_chosen(&self) -> bool {
@@ -229,8 +242,27 @@ impl Owner for Services {
         Ok(())
     }
 
+    fn saved(&mut self, name: &str) {
+        self.0.borrow_mut().saved = Some(Some(name.into()));
+    }
+
     fn is_gone(&self) -> bool {
         false
+    }
+}
+
+impl Places for Services {
+    fn ask(&mut self, name: &str, file: &[u8]) -> Result<(), String> {
+        let file = Chosen {
+            name: name.into(),
+            content: file.into(),
+        };
+        self.0.borrow_mut().request = Some((rusty_shot::TITLE, FileRequest::Save(file)));
+        Ok(())
+    }
+
+    fn answer(&mut self) -> Option<Option<String>> {
+        self.0.borrow_mut().saved.take()
     }
 }
 
@@ -354,7 +386,7 @@ impl rusty_settings::Services for Services {
     }
 
     fn choose_file(&mut self, wanted: &Wanted) -> Result<(), String> {
-        self.0.borrow_mut().wanted = Some(wanted.clone());
+        self.0.borrow_mut().request = Some(("Impostazioni", FileRequest::Open(wanted.clone())));
         Ok(())
     }
 

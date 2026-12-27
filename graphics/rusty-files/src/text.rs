@@ -110,7 +110,7 @@ pub(crate) fn fault(fault: &Fault) -> &'static str {
 }
 
 /// Il motivo per cui un nome non si può usare.
-pub(crate) fn check_name(name: &str) -> Result<(), &'static str> {
+pub fn check_name(name: &str) -> Result<(), &'static str> {
     if name.is_empty() {
         Err("Scrivi un nome.")
     } else if name.contains('/') || name.contains(char::is_control) {

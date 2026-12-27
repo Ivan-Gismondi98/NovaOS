@@ -694,7 +694,12 @@ impl Session {
                     running.picture.view.paste(&mut *running.app, &text);
                 }
             }
-            if running.name == SETTINGS && self.services.has_chosen() {
+            let has_answer = match &*running.name {
+                SETTINGS => self.services.has_chosen(),
+                SHOT => self.services.has_saved(),
+                _ => false,
+            };
+            if has_answer {
                 running.app.work();
                 running.picture.view.invalidate();
             }
@@ -727,7 +732,8 @@ impl Session {
             let running = self.applications.remove(index);
             self.desk.windows.disconnect(running.client);
             if running.name == CHOOSER {
-                self.services.finish_choice();
+                self.services
+                    .finish_choice(running.title == nova_file_chooser::SAVE_TITLE);
             } else {
                 self.state.ended(running.number, false);
             }
@@ -737,13 +743,28 @@ impl Session {
 
     /// Come `applications/nova-app-manager`, quando un'applicazione chiede un file.
     fn open_chooser(&mut self) -> Outcome {
-        let Some(wanted) = self.services.take_wanted() else {
+        let Some((owner, request)) = self.services.take_request() else {
             return Ok(());
         };
-        let documents = files::create_with_sounds(&self.output.join("file"), self.name)?;
+        let title = match &request {
+            nova_file_choice::Request::Open(_) => nova_file_chooser::TITLE,
+            nova_file_choice::Request::Save(_) => nova_file_chooser::SAVE_TITLE,
+        };
+        let place = self.output.join("file");
+        let documents = match &request {
+            nova_file_choice::Request::Open(_) => files::create_with_sounds(&place, self.name)?,
+            nova_file_choice::Request::Save(_) => {
+                let (documents, _) = files::create(&place, self.name)?;
+                // Quella di RustyShot, creata durante la prova.
+                let pictures = documents.join("Immagini");
+                fs::create_dir(&pictures)?;
+                files::set_today(&pictures)?;
+                documents
+            }
+        };
         let services = self.services.clone();
         let disks = Box::new(Sticks::new(None));
-        let app = Chooser::new(documents, disks, "Impostazioni", wanted, Box::new(services));
+        let app = Chooser::new(documents, disks, owner, request, Box::new(services));
         let client = self.desk.windows.connect(Program::new("Scelta dei file"));
         let client = client.ok_or("programmi")?;
         let size = |(width, height)| Size::new(width, height).ok_or("dimensioni");
@@ -751,7 +772,7 @@ impl Session {
             window: comune::WINDOW,
             size: size(nova_file_chooser::SIZE)?,
             minimum: size(nova_file_chooser::MINIMUM)?,
-            title: Title::new(nova_file_chooser::TITLE),
+            title: Title::new(title),
         };
         self.desk.request(client, &request)?;
         self.applications.push(Running {
@@ -760,7 +781,7 @@ impl Session {
             picture: Picture::new(comune::WINDOW, View::new(true)?),
             app: Box::new(app),
             name: CHOOSER.into(),
-            title: nova_file_chooser::TITLE.into(),
+            title: title.into(),
             screen: None,
         });
         Ok(())
@@ -904,7 +925,10 @@ impl Session {
                             ))
                         }
                         MONITOR => Box::new(Monitor::new(Box::new(self.measures.clone()))),
-                        SHOT => Box::new(shot::open(&mut self.desk, &self.output, self.name)?),
+                        SHOT => {
+                            let places = Box::new(self.services.clone());
+                            Box::new(shot::open(&mut self.desk, &self.output, self.name, places)?)
+                        }
                         TOOLS => Box::new(Terminal::new("Strumenti", Box::new(Tools::default()))),
                         _ => Box::new(Notes::default()),
                     };

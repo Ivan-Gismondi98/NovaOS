@@ -14,6 +14,7 @@ png = "=0.18.1"
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-display-client = { path = "../../display/nova-display-client" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-file-choice = { path = "../../applications/nova-file-choice" }
 nova-rt = { path = "../../userland/nova-rt" }
 
 [dev-dependencies]

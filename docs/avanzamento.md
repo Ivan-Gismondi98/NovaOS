@@ -228,7 +228,6 @@ Peso 8, in corso.
 - QEMU, `ingrandimento`: RustySettings, pagina degli schermi e del loro spegnimento
 - QEMU, `impostazioni-suoni`: volume di tutto il computer nella pagina Suoni
 - QEMU, `scelta-file`: finestra di sistema per scegliere un file, usata per i propri suoni
-- da fare: finestra di sistema per scegliere dove salvare
 - da fare: RustySettings, scelta di altoparlanti e microfono
 - QEMU, `rustyfiles`: RustyFiles, con schede, ricerca, copie verificate, annullamento e Cestino
 - QEMU, `rustyfiles`: RustyFiles, scrittura sui dischi esterni
@@ -240,6 +239,7 @@ Peso 8, in corso.
 - QEMU, `terminale`: RustyTerminal, per le applicazioni per Linux da riga di comando
 - da fare: una shell di NOVA OS, da scegliere
 - QEMU, `schermata`: RustyShot, immagini dello schermo salvate in PNG
+- QEMU, `schermata`: finestra di sistema per scegliere dove salvare un file
 - QEMU, `schermata`: molte applicazioni aperte insieme, con la memoria occupata solo quando serve
 - QEMU, `monitor`: RustyMonitor, con processore e memoria di ogni applicazione
 - da fare: RustySecurity

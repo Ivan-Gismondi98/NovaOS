@@ -15,7 +15,7 @@ mod window;
 
 use core::time::Duration;
 
-use nova_display_protocol::control::{self, CHOOSE_FILE, RENEW, reply};
+use nova_display_protocol::control::{self, CHOOSE_FILE, RENEW, SAVE_FILE, reply};
 use nova_display_protocol::{EVENTS, Event, MAX_REQUEST_LENGTH, PROTOCOL, Request, decode_events};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
@@ -281,6 +281,11 @@ impl Door {
         self.ask(CHOOSE_FILE)
     }
 
+    /// Come [`Self::choose_file`], ma l'utente sceglie dove salvare un file.
+    pub fn save_file(&self) -> Result<Channel, Error> {
+        self.ask(SAVE_FILE)
+    }
+
     fn ask(&self, kind: u32) -> Result<Channel, Error> {
         let mut message = Message {
             protocol: control::PROTOCOL,
@@ -299,6 +304,8 @@ pub enum Wish {
     Display,
     /// Vedere [`Door::choose_file`].
     File,
+    /// Vedere [`Door::save_file`].
+    Place,
 }
 
 /// Risponde a una richiesta già arrivata da una [`Door`], con ciò che restituisce `open`. Falso se l'ingresso non serve
@@ -309,6 +316,7 @@ pub fn answer_door(door: &Channel, open: impl FnOnce(Wish) -> Result<Channel, Er
         Ok(received) => match (received.protocol, received.kind) {
             (control::PROTOCOL, RENEW) => Wish::Display,
             (control::PROTOCOL, CHOOSE_FILE) => Wish::File,
+            (control::PROTOCOL, SAVE_FILE) => Wish::Place,
             _ => return false,
         },
         Err(_) => return false,

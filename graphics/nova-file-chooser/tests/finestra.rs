@@ -11,23 +11,29 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-use nova_display_protocol::{Button, Configuration, EventKind, Point, Scale, Size};
-use nova_file_choice::Wanted;
+use nova_display_protocol::{Button, Configuration, EventKind, Modifiers, Point, Scale, Size};
+use nova_file_choice::{Chosen, Request, Wanted};
 use nova_file_chooser::{Chooser, Owner, SIZE};
 use nova_ui::core::{Role, SemanticNode};
 use nova_ui::{Application as _, View};
 use rusty_files::{Content, Disk, Disks};
 
+/// Codice del tasto A.
+const KEY_A: u16 = 0x04;
 const STICK: &str = "LE MIE FOTO";
 
 /// L'applicazione, e i dischi collegati.
 #[derive(Default)]
 struct World {
     received: Vec<(String, Vec<u8>)>,
+    /// Nomi dei file salvati.
+    saved: Vec<String>,
     is_full: bool,
     is_gone: bool,
     disks: Vec<Disk>,
     open: Vec<PathBuf>,
+    /// Inizio e fine delle modifiche a un disco.
+    changes: Vec<&'static str>,
 }
 
 #[derive(Clone, Default)]
@@ -41,6 +47,10 @@ impl Owner for Shared {
         }
         world.received.push((name.into(), content.into()));
         Ok(())
+    }
+
+    fn saved(&mut self, name: &str) {
+        self.0.borrow_mut().saved.push(name.into());
     }
 
     fn is_gone(&self) -> bool {
@@ -65,16 +75,19 @@ impl Disks for Shared {
             .retain(|path| !path.starts_with(&disk.path));
     }
 
-    fn change(&mut self, _: &Disk) -> Result<(), String> {
-        panic!("la finestra legge soltanto")
+    fn change(&mut self, disk: &Disk) -> Result<(), String> {
+        self.0.borrow_mut().changes.push("inizio");
+        let writable = disk.is_writable.then_some(());
+        writable.ok_or("Questo disco si può solo leggere.".into())
     }
 
     fn save(&mut self, _: &Disk) -> Result<(), String> {
-        panic!("la finestra legge soltanto")
+        self.0.borrow_mut().changes.push("fine");
+        Ok(())
     }
 
     fn prepare(&mut self, _: &Disk) -> Result<(), String> {
-        panic!("la finestra legge soltanto")
+        panic!("la finestra non prepara dischi")
     }
 
     fn has_lost_changes(&mut self) -> bool {
@@ -90,8 +103,22 @@ struct Window {
 }
 
 impl Window {
-    /// Con `disk` è collegata una chiavetta.
     fn new(name: &str, wanted: &[&str], limit: u32, disk: bool) -> Self {
+        let wanted = Wanted::new(wanted, limit).unwrap();
+        Self::with(name, Request::Open(wanted), disk)
+    }
+
+    /// Da salvare c'è un file con questo nome.
+    fn saving(name: &str, proposed: &str, disk: bool) -> Self {
+        let file = Chosen {
+            name: proposed.into(),
+            content: b"nuovo".into(),
+        };
+        Self::with(name, Request::Save(file), disk)
+    }
+
+    /// Con `disk` è collegata una chiavetta.
+    fn with(name: &str, request: Request, disk: bool) -> Self {
         let id = std::process::id();
         let folder = std::env::temp_dir().join(format!("nova-file-chooser-{name}-{id}"));
         let _ = fs::remove_dir_all(&folder);
@@ -117,11 +144,10 @@ impl Window {
                 content: Content::Files,
             }];
         }
-        let wanted = Wanted::new(wanted, limit).unwrap();
         let (disks, asker) = (Box::new(world.clone()), Box::new(world.clone()));
         let documents = folder.join("documenti");
         let mut window = Self {
-            chooser: Chooser::new(documents, disks, "Impostazioni", wanted, asker),
+            chooser: Chooser::new(documents, disks, "Impostazioni", request, asker),
             view: View::new(true).unwrap(),
             world,
             folder,
@@ -195,6 +221,16 @@ impl Window {
                 is_pressed,
             });
         }
+    }
+
+    fn write(&mut self, text: &str) {
+        for letter in text.chars() {
+            self.send(EventKind::Text(letter));
+        }
+    }
+
+    fn saved(&self) -> Vec<String> {
+        self.world.0.borrow().saved.clone()
     }
 
     fn received(&self) -> Vec<(String, Vec<u8>)> {
@@ -333,6 +369,7 @@ fn an_external_disk_is_read_and_then_left() {
     window.click(Role::Button, "Scegli");
     assert_eq!(window.received(), [("mare.wav".into(), b"onde".to_vec())]);
     let world = window.world.clone();
+    assert!(world.0.borrow().changes.is_empty(), "il disco è cambiato");
     drop(window);
     assert!(world.0.borrow().open.is_empty(), "il disco resta occupato");
 }
@@ -345,4 +382,104 @@ fn a_small_window_shows_everything() {
     window.click(Role::ListItem, "campanello.WAV");
     window.click(Role::Button, "Scegli");
     assert_eq!(window.received().len(), 1);
+}
+
+#[test]
+fn a_file_is_saved_where_the_user_wants() {
+    let mut window = Window::saving("salva", "schermo.wav", false);
+    assert!(window.says("«Impostazioni» vuole salvare un file."));
+    window.click(Role::ListItem, "Suoni");
+    // Quelli che ci sono già si vedono, ma non si scelgono.
+    window.click(Role::ListItem, "campanello.WAV");
+    window.click(Role::ListItem, "campanello.WAV");
+    assert!(!window.chooser.is_finished());
+    window.click(Role::Button, "Salva");
+    assert!(window.chooser.is_finished());
+    assert_eq!(window.saved(), ["schermo.wav"]);
+    let folder = window.folder.join("documenti/Suoni");
+    assert_eq!(fs::read(folder.join("schermo.wav")).unwrap(), b"nuovo");
+    let names = fs::read_dir(folder).unwrap();
+    let names = names.map(|entry| entry.unwrap().file_name());
+    let hidden = names.filter(|name| name.to_string_lossy().starts_with(".rustyfiles"));
+    assert_eq!(hidden.count(), 0, "resta un file incompleto");
+    assert!(window.received().is_empty());
+}
+
+#[test]
+fn a_file_is_never_replaced() {
+    let mut window = Window::saving("esiste", "lettera.txt", false);
+    // Il campo ha già il nome proposto, senza l'estensione.
+    assert!(window.says("Il nome finirà con .txt."));
+    window.click(Role::Button, "Salva");
+    assert!(window.says("«lettera.txt» esiste già: scrivi un altro nome."));
+    assert!(!window.chooser.is_finished() && window.saved().is_empty());
+    let letter = window.folder.join("documenti/lettera.txt");
+    assert_eq!(fs::read(letter).unwrap(), b"ciao");
+    window.click(Role::TextField, "Nome del file");
+    window.send(EventKind::Key {
+        time: Duration::ZERO,
+        code: KEY_A,
+        modifiers: Modifiers {
+            control: true,
+            ..Modifiers::default()
+        },
+        is_pressed: true,
+        is_repeated: false,
+    });
+    window.write("altra.v2");
+    window.click(Role::Button, "Salva");
+    assert_eq!(window.saved(), ["altra.v2.txt"]);
+}
+
+#[test]
+fn an_unsafe_proposed_name_is_not_used() {
+    for proposed in ["../fuori.txt", ".nascosto", "/etc/passwd"] {
+        let mut window = Window::saving("nome", proposed, false);
+        window.click(Role::Button, "Salva");
+        assert!(!window.chooser.is_finished(), "{proposed}");
+        window.click(Role::TextField, "Nome del file");
+        window.write("a/b");
+        window.click(Role::Button, "Salva");
+        assert!(window.says("Il nome non può contenere «/»."));
+        assert!(window.saved().is_empty());
+        assert_eq!(window.items(), ["Suoni", "lettera.txt"]);
+    }
+}
+
+#[test]
+fn an_external_disk_is_writable_only_while_saving() {
+    let mut window = Window::saving("disco-salva", "mare.wav", true);
+    window.click(Role::NavigationItem, STICK);
+    window.click(Role::Button, "Salva");
+    assert!(window.says("esiste già"));
+    assert_eq!(
+        window.world.0.borrow_mut().changes.split_off(0),
+        ["inizio", "fine"]
+    );
+    window.click(Role::TextField, "Nome del file");
+    window.write("2");
+    window.click(Role::Button, "Salva");
+    assert_eq!(window.world.0.borrow().changes, ["inizio", "fine"]);
+    assert_eq!(window.saved(), ["mare2.wav"]);
+}
+
+#[test]
+fn a_disk_that_cannot_change_is_told() {
+    let mut window = Window::saving("sola-lettura", "onda.wav", true);
+    window.world.0.borrow_mut().disks[0].is_writable = false;
+    std::thread::sleep(window.chooser.pause().unwrap());
+    window.chooser.work();
+    window.check();
+    window.click(Role::NavigationItem, STICK);
+    window.click(Role::Button, "Salva");
+    assert!(window.says("Questo disco si può solo leggere."));
+    assert!(window.saved().is_empty());
+}
+
+#[test]
+fn a_small_window_saves() {
+    let mut window = Window::saving("piccola-salva", "onda.wav", true);
+    window.resize(nova_file_chooser::MINIMUM);
+    window.click(Role::Button, "Salva");
+    assert_eq!(window.saved(), ["onda.wav"]);
 }

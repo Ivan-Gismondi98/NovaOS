@@ -9,6 +9,10 @@ pub(crate) const PROTOCOL: u32 = 0x4643_0001;
 pub(crate) const OPEN: u32 = 1;
 /// L'utente ha scelto. Dati: lunghezza su quattro byte e nome. Handle: una memoria con il contenuto.
 pub(crate) const FILE: u32 = 2;
+/// Il programma dà il file da salvare. Dati e handle come in [`FILE`], con il nome proposto.
+pub(crate) const SAVE: u32 = 3;
+/// Il file è salvato. Dati: il nome scelto.
+pub(crate) const SAVED: u32 = 4;
 /// Byte di un messaggio: un nome ne occupa al massimo 255, che diventano il triplo se non è in UTF-8.
 pub(crate) const MAX_LENGTH: usize = 1024;
 /// Byte di un file, al massimo.
@@ -47,6 +51,15 @@ impl Wanted {
             endings: endings.iter().map(|ending| (*ending).into()).collect(),
             max_length,
         })
+    }
+
+    /// Ogni file va bene.
+    #[must_use]
+    pub fn any() -> Self {
+        Self {
+            endings: Vec::new(),
+            max_length: MAX_FILE,
+        }
     }
 
     #[must_use]
