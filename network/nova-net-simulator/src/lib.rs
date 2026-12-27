@@ -1,12 +1,13 @@
 //! Rete simulata per le prove: un router che assegna gli indirizzi, traduce i nomi e rimanda indietro ciò
 //! che riceve alla porta 7, con TCP e UDP, IPv4 e IPv6. Alla porta 9 fa da ponte: si collega a sua volta a chi glielo
-//! chiede. Le altre porte rifiutano le connessioni, gli altri indirizzi non rispondono.
+//! chiede. Alla porta 443 risponde con TLS: vedere [`tls`]. Le altre porte rifiutano le connessioni, gli altri indirizzi non rispondono.
 //!
 //! Funziona solo su Linux e non è in contatto con reti vere. **Non è adatto a reti vere**: si interrompe
 //! davanti a messaggi errati, che nelle prove indicano un difetto.
 
 mod bridge;
 mod names;
+pub mod tls;
 
 use std::collections::VecDeque;
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -35,6 +36,8 @@ pub const ECHO: u16 = 7;
 /// vi apre una connessione e trasferisce i dati tra le due, in entrambe le direzioni. Con UDP rimanda il
 /// resto del messaggio a quella porta.
 pub const BRIDGE: u16 = 9;
+/// Porta dell'eco cifrata.
+pub const TLS: u16 = 443;
 /// Porta UDP a cui chiedere, con un messaggio non vuoto, di scollegare e ricollegare il cavo. Risponde sempre
 /// con [`Router::acknowledged`], su un byte.
 pub const CABLE: u16 = 10;
@@ -52,6 +55,8 @@ const MASK: Ipv4Addr = Ipv4Addr::new(255, 255, 255, 0);
 const MAX_PACKET: usize = 1514;
 /// Connessioni contemporanee all'eco.
 const ECHOES: usize = 8;
+/// Connessioni cifrate contemporanee.
+const SESSIONS: usize = 4;
 
 /// Pacchetti in arrivo al router e in partenza.
 #[derive(Default)]
@@ -112,6 +117,8 @@ pub struct Router {
     message_cable: SocketHandle,
     echoes: Vec<SocketHandle>,
     bridge: Bridge,
+    tls: tls::Server,
+    sessions: Vec<(SocketHandle, Option<tls::Session>)>,
     /// Indirizzo e router da assegnare, per prove con valori errati.
     pub forced: Option<Ipv4Addr>,
     pub forced_router: Option<Ipv4Addr>,
@@ -172,6 +179,9 @@ impl Router {
             .map(|_| sockets.add(tcp::Socket::new(buffer(), buffer())))
             .collect();
         let bridge = Bridge::new(&mut sockets);
+        let sessions = (0..SESSIONS)
+            .map(|_| (sockets.add(tcp::Socket::new(buffer(), buffer())), None))
+            .collect();
         Self {
             address,
             wire,
@@ -184,6 +194,8 @@ impl Router {
             message_cable,
             echoes,
             bridge,
+            tls: tls::Server::new(nova_tls::provider()),
+            sessions,
             forced: None,
             forced_router: None,
             has_v4: true,
@@ -212,6 +224,7 @@ impl Router {
         }
         self.answer_names();
         self.echo();
+        self.echo_encrypted();
         self.bridge.poll(&mut self.interface, &mut self.sockets);
         self.interface.poll(now, &mut self.wire, &mut self.sockets);
         std::mem::take(&mut self.wire.outgoing)
@@ -322,6 +335,32 @@ impl Router {
                     .unwrap();
                 assert_eq!(socket.send_slice(&data), Ok(data.len()));
             } else if socket.state() == tcp::State::CloseWait && socket.recv_queue() == 0 {
+                socket.close();
+            }
+        }
+    }
+
+    fn echo_encrypted(&mut self) {
+        for (handle, session) in &mut self.sessions {
+            let socket = self.sockets.get_mut::<tcp::Socket<'_>>(*handle);
+            if !socket.is_open() {
+                *session = None;
+                socket.listen(TLS).unwrap();
+            }
+            // Le risposte sono poco più lunghe di ciò che arriva, tranne la prima, con i certificati.
+            while socket.can_recv() && socket.send_capacity() - socket.send_queue() > 4096 {
+                let data = socket.recv(|data| {
+                    let count = data.len().min(1024);
+                    (count, data[..count].to_vec())
+                });
+                let session = session.get_or_insert_with(|| self.tls.accept());
+                let answer = session.receive(&data.unwrap());
+                assert_eq!(socket.send_slice(&answer), Ok(answer.len()));
+                if session.has_ended() {
+                    socket.close();
+                }
+            }
+            if socket.state() == tcp::State::CloseWait && socket.recv_queue() == 0 {
                 socket.close();
             }
         }

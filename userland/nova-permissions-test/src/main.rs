@@ -16,6 +16,8 @@ mod secrets;
 mod session;
 #[cfg(target_os = "nova")]
 mod sounds;
+#[cfg(target_os = "nova")]
+mod tls;
 
 #[cfg(target_os = "nova")]
 fn main() {

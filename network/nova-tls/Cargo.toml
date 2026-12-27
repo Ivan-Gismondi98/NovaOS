@@ -1,0 +1,31 @@
+[package]
+name = "nova-tls"
+description = "Connessioni cifrate TLS 1.3 per i programmi con la libreria standard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "zeroize"] }
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["zeroize"] }
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast"] }
+hmac = { version = "0.13.0", default-features = false, features = ["zeroize"] }
+p256 = { version = "0.14.0", default-features = false, features = ["alloc", "ecdh", "ecdsa"] }
+p384 = { version = "0.14.0", default-features = false, features = ["alloc", "ecdsa"] }
+rsa = { version = "0.10.0", default-features = false, features = ["encoding", "pkcs1v15"] }
+rustls = { version = "0.23.49", default-features = false, features = ["std"] }
+sha2 = { version = "0.11.3", default-features = false, features = ["zeroize"] }
+webpki-roots = "1.0.12"
+x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
+zeroize = { version = "1.9.2", default-features = false }
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-rt = { path = "../../userland/nova-rt" }
+
+[dev-dependencies]
+nova-net-simulator = { path = "../nova-net-simulator" }
+
+[lints]
+workspace = true

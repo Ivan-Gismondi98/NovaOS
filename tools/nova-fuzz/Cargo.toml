@@ -54,11 +54,13 @@ nova-sound = { path = "../../drivers/nova-sound" }
 nova-supervision = { path = "../../services/nova-supervision" }
 nova-system-image = { path = "../../boot/nova-system-image" }
 nova-system-sounds = { path = "../../audio/nova-system-sounds" }
+nova-tls = { path = "../../network/nova-tls" }
 nova-update-protocol = { path = "../../services/nova-update-protocol" }
 nova-usb = { path = "../../drivers/nova-usb" }
 nova-usb-storage = { path = "../../drivers/nova-usb-storage" }
 nova-vfs = { path = "../../storage/nova-vfs" }
 nova-volumes = { path = "../../storage/nova-volumes" }
+rustls = { version = "0.23.49", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true

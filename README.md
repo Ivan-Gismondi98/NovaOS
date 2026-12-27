@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 24% fatto, 76% da fare.**
 
-Su 188 voci, 5 sono complete, 103 funzionano solo in QEMU e 80 sono da fare.
+Su 189 voci, 5 sono complete, 104 funzionano solo in QEMU e 80 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -46,7 +46,7 @@ Su 188 voci, 5 sono complete, 103 funzionano solo in QEMU e 80 sono da fare.
 | 7 | Driver e dispositivi virtuali | `███░░░░░░░` 37% | 0 | 15 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
-| 10 | Rete | `██░░░░░░░░` 20% | 0 | 4 | 6 | 4 | conclusa |
+| 10 | Rete | `██░░░░░░░░` 22% | 0 | 5 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `███░░░░░░░` 36% | 0 | 27 | 10 | 8 | in corso |
@@ -137,11 +137,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Un solo servizio usa la scheda. Le applicazioni senza permesso non hanno modo di raggiungere la rete.
 - Il firewall blocca per applicazione, indirizzo, porta e tipo di rete, anche a connessione aperta. Nelle reti pubbliche nessuno raggiunge le applicazioni.
 - Ricevere connessioni e raggiungere i dispositivi di casa richiedono due permessi distinti.
+- I programmi possono cifrare le connessioni con TLS 1.3, tutto in Rust. Un certificato scaduto, falso o di un altro sito viene sempre rifiutato.
 - Riconosce il cavo scollegato e ricollegato.
 
-**Limiti:** se il servizio si interrompe, le applicazioni aperte devono ripartire per usare di nuovo la rete. Mancano multicast, VPN e l'interfaccia del firewall.
+**Limiti:** se il servizio si interrompe, le applicazioni aperte devono ripartire per usare di nuovo la rete. Mancano multicast, VPN, nomi DNS cifrati e l'interfaccia del firewall. TLS non è ancora stato provato con siti veri.
 
-**Approfondimenti:** [protocolli](docs/network/protocolli.md) · [servizio di rete](docs/network/servizio-di-rete.md)
+**Approfondimenti:** [protocolli](docs/network/protocolli.md) · [servizio di rete](docs/network/servizio-di-rete.md) · [connessioni cifrate](docs/network/connessioni-cifrate.md)
 <!-- fine area: rete -->
 
 <!-- area: audio -->
