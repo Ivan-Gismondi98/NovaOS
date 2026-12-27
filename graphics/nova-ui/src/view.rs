@@ -10,11 +10,11 @@ use nova_preferences::appearance::resolve;
 use nova_renderer::{Area, Background, Retained, VelloEngine};
 use nova_theme::{MinuteOfDay, Preferences, ResolvedTheme, TextStyle, Theme, ThemeError, themes};
 use nova_ui_core::{
-    Action, Command, Frame, Interaction, Key, Layer, Narrator, Point, Rect, SemanticNode,
-    TextMeasurer, UiEvent, WidgetId,
+    Action, Command, EditCommand, Frame, Interaction, Key, Layer, Motion, Narrator, Point, Rect,
+    SemanticNode, TextMeasurer, UiEvent, WidgetId,
 };
 
-use crate::input;
+use crate::input::{self, Transfer};
 
 /// Un orario qualsiasi: l'aspetto iniziale non ne dipende.
 const NOON: MinuteOfDay = match MinuteOfDay::new(12, 0) {
@@ -23,6 +23,26 @@ const NOON: MinuteOfDay = match MinuteOfDay::new(12, 0) {
 };
 /// Oltre questa distanza un dito che si muove non tocca più: scorre.
 const TOUCH_SLOP: f32 = 10.0;
+/// Due clic nello stesso posto entro questo tempo scelgono una parola, tre tutto il testo.
+const NEXT_CLICK: Duration = Duration::from_millis(400);
+const CLICK_SLOP: f32 = 4.0;
+/// Caratteri incollati al massimo in un campo, che ha una riga sola.
+const MAX_PASTED: usize = 1024;
+
+/// Ciò che la schermata chiede agli appunti del sistema.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClipboardRequest {
+    Copy(String),
+    /// Il testo va consegnato a [`View::paste`].
+    Paste,
+}
+
+/// Clic vicini nel tempo e nello spazio.
+struct Clicks {
+    at: Point,
+    time: Duration,
+    count: u8,
+}
 
 /// Scorciatoia da tastiera, con un tasto fisico della pagina 7 delle tabelle USB HID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +142,10 @@ pub struct View {
     is_read_aloud: bool,
     /// Ciò che il lettore sa già. Assente se la finestra non riceve la tastiera.
     narrator: Option<Narrator>,
+    clicks: Option<Clicks>,
+    clipboard: Option<ClipboardRequest>,
+    /// Campo che attende il testo degli appunti.
+    pasting: Option<WidgetId>,
 }
 
 impl View {
@@ -144,6 +168,9 @@ impl View {
             is_clear: false,
             is_read_aloud: false,
             narrator: None,
+            clicks: None,
+            clipboard: None,
+            pasting: None,
         })
     }
 
@@ -194,6 +221,9 @@ impl View {
 
     /// Porta alla schermata un evento della finestra. Gli eventi vanno passati nell'ordine in cui arrivano.
     pub fn handle(&mut self, app: &mut dyn Application, event: EventKind) {
+        if matches!(event, EventKind::Key { .. } | EventKind::Text(_)) {
+            self.clicks = None;
+        }
         match event {
             EventKind::Configured(configuration) => {
                 self.size = Some((configuration.size, configuration.scale));
@@ -222,6 +252,7 @@ impl View {
                 // dito tiene premuto.
                 if self.touch.is_none() {
                     self.send(app, UiEvent::PointerMoved(self.pointer));
+                    self.extend_selection(app);
                 }
             }
             EventKind::PointerLeft => {
@@ -232,10 +263,11 @@ impl View {
             EventKind::PointerButton {
                 button: Button::Primary,
                 is_pressed,
-                ..
+                time,
             } => {
                 if is_pressed {
-                    self.press(app, self.pointer);
+                    let clicks = self.count_clicks(time);
+                    self.press(app, self.pointer, clicks);
                 } else {
                     self.send(app, UiEvent::PointerReleased(self.pointer));
                 }
@@ -248,6 +280,12 @@ impl View {
                 phase,
                 position,
             } => self.touch(app, finger, phase, point(position)),
+            EventKind::Key {
+                code,
+                is_pressed: true,
+                modifiers,
+                ..
+            } if self.transfer(app, code, modifiers) => {}
             EventKind::Key {
                 code,
                 is_pressed: true,
@@ -283,18 +321,115 @@ impl View {
         has_acted || has_moved
     }
 
-    fn press(&mut self, app: &mut dyn Application, at: Point) {
+    /// Vero se il tasto riguarda gli appunti e un campo di testo ha il focus. Un campo segreto non si copia.
+    fn transfer(&mut self, app: &mut dyn Application, code: u16, modifiers: Modifiers) -> bool {
+        let Some(transfer) = input::transfer(code, modifiers) else {
+            return false;
+        };
+        let Some(id) = self.interaction.focus() else {
+            return false;
+        };
+        let Some(edit) = self.frame(app).and_then(|frame| frame.edit(id)) else {
+            return false;
+        };
+        if transfer == Transfer::Paste {
+            self.clipboard = Some(ClipboardRequest::Paste);
+            self.pasting = Some(id);
+            return true;
+        }
+        let text = edit.selected();
+        if text.is_empty() || edit.is_secret() {
+            return true;
+        }
+        self.clipboard = Some(ClipboardRequest::Copy(text.into()));
+        if transfer == Transfer::Cut {
+            self.act(app, Action::Edit(id, EditCommand::Delete));
+        }
+        true
+    }
+
+    /// Richiesta per gli appunti, dopo un evento.
+    pub fn take_clipboard_request(&mut self) -> Option<ClipboardRequest> {
+        self.clipboard.take()
+    }
+
+    /// Scrive il testo degli appunti nel campo che lo ha chiesto, se è ancora in uso.
+    pub fn paste(&mut self, app: &mut dyn Application, text: &str) {
+        let Some(id) = self.pasting.take() else {
+            return;
+        };
+        let can_write = self
+            .frame(app)
+            .is_some_and(|frame| frame.edit(id).is_some());
+        if self.interaction.focus() != Some(id) || !can_write {
+            return;
+        }
+        for character in text.trim_end_matches(['\r', '\n']).chars().take(MAX_PASTED) {
+            // Il campo ha una riga sola.
+            let character = if character.is_whitespace() {
+                ' '
+            } else {
+                character
+            };
+            self.act(app, Action::Edit(id, EditCommand::Insert(character)));
+        }
+        self.focus = self.interaction.focus();
+    }
+
+    fn count_clicks(&mut self, time: Duration) -> u8 {
+        let at = self.pointer;
+        let count = match &self.clicks {
+            Some(clicks)
+                if time.saturating_sub(clicks.time) <= NEXT_CLICK
+                    && (at.x - clicks.at.x).hypot(at.y - clicks.at.y) <= CLICK_SLOP =>
+            {
+                clicks.count % 3 + 1
+            }
+            _ => 1,
+        };
+        self.clicks = Some(Clicks { at, time, count });
+        count
+    }
+
+    /// Il mouse premuto in un campo si è spostato.
+    fn extend_selection(&mut self, app: &mut dyn Application) {
+        let at = self.pointer;
+        let Some(id) = self.interaction.pressed() else {
+            return;
+        };
+        // Finché non si allontana, il clic scelto con due o tre pressioni vale ancora.
+        let is_near = self
+            .clicks
+            .as_ref()
+            .is_some_and(|clicks| (at.x - clicks.at.x).hypot(at.y - clicks.at.y) <= CLICK_SLOP);
+        self.frame(app);
+        let position = self
+            .frame
+            .as_ref()
+            .and_then(|frame| frame.position_in(id, at, &self.engine));
+        if let Some(position) = position.filter(|_| !is_near) {
+            let command = EditCommand::Select(Motion::To(position));
+            self.act(app, Action::Edit(id, command));
+        }
+    }
+
+    fn press(&mut self, app: &mut dyn Application, at: Point, clicks: u8) {
         self.send(app, UiEvent::PointerPressed(at));
         // Premere fuori da un menu lo chiude soltanto, anche se sotto c'è un campo.
         let focus = self.interaction.focus();
         self.frame(app);
-        let caret = self
+        let place = self
             .frame
             .as_ref()
-            .filter(|frame| frame.hit_test(at).is_some_and(|hit| hit.widget == focus))
-            .and_then(|frame| frame.place_caret(at, &self.engine));
-        if let Some(action) = caret {
-            self.act(app, action);
+            .and_then(|frame| frame.text_at(at, &self.engine))
+            .filter(|(id, _)| Some(*id) == focus);
+        if let Some((id, position)) = place {
+            let command = match clicks {
+                2 => EditCommand::SelectWord(position),
+                3 => EditCommand::SelectAll,
+                _ => EditCommand::Move(Motion::To(position)),
+            };
+            self.act(app, Action::Edit(id, command));
         }
         // Ciò che si preme è già in vista.
         self.focus = self.interaction.focus();
@@ -311,7 +446,7 @@ impl View {
                     is_scrolling: false,
                     is_dragging: hit.is_some_and(|hit| hit.drags),
                 });
-                self.press(app, at);
+                self.press(app, at, 1);
             }
             return;
         }

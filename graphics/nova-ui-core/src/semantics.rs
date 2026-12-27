@@ -45,6 +45,8 @@ pub struct SemanticNode {
     pub role: Role,
     pub name: String,
     pub value: Option<String>,
+    /// Parte selezionata di un campo di testo. Mai di una password.
+    pub selection: Option<String>,
     /// Motivo di un errore o di una funzione non disponibile.
     pub description: Option<String>,
     pub bounds: Rect,
@@ -145,6 +147,12 @@ impl Element {
             role,
             name: self.name().into(),
             value,
+            selection: match &self.kind {
+                Kind::Field { edit, .. } if !edit.is_secret() && !edit.selected().is_empty() => {
+                    Some(edit.selected().into())
+                }
+                _ => None,
+            },
             invalid: field_error.is_some() || matches!(self.availability, Availability::Error(_)),
             description: field_error.or_else(|| match &self.availability {
                 Availability::Error(reason) | Availability::Unavailable(reason) => {
@@ -188,6 +196,7 @@ impl Frame {
                 },
                 name: layer.name.clone(),
                 value: None,
+                selection: None,
                 description: None,
                 bounds: layer.rect,
                 focused: false,

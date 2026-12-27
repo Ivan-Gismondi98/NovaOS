@@ -25,6 +25,9 @@ const ENTER: (u16, &str) = (0x28, "ret");
 const DOWN: (u16, &str) = (0x51, "down");
 const ESCAPE: (u16, &str) = (0x29, "esc");
 const DELETE: (u16, &str) = (0x4c, "delete");
+const HOME: (u16, &str) = (0x4a, "home");
+const C: (u16, &str) = (0x06, "c");
+const V: (u16, &str) = (0x19, "v");
 const RIGHT: (u16, &str) = (0x4f, "right");
 const END: (u16, &str) = (0x4d, "end");
 const F2: (u16, &str) = (0x3b, "f2");
@@ -234,6 +237,19 @@ fn mario_settings(session: &mut Session) -> Outcome {
     session.look("ricerca")?;
     session.key(ENTER)?;
     session.look("informazioni")?;
+
+    // Da un'applicazione alla scrivania: il testo passa solo perché l'utente lo incolla.
+    session.click_in(Role::TextField, "Cerca")?;
+    session.write("ricette")?;
+    session.shift(HOME)?;
+    session.look("selezione")?;
+    session.control(C)?;
+    session.call(Shortcut::Launcher, "spc")?;
+    session.look("launcher")?;
+    session.control(V)?;
+    session.look("incollato")?;
+    session.key(ESCAPE)?;
+    session.look("di-nuovo-informazioni")?;
     session.click(Part::Bar, session.name)?;
     session.look("uscita")?;
     session.click(Part::Menu, "Esci")

@@ -1145,6 +1145,31 @@ fn only_a_permitted_program_in_use_reads_the_clipboard() {
     let expected = denied(Operation::Paste, Denial::Permission);
     assert_eq!(spy.take(&mut manager, 0), expected);
 
+    // Con Ctrl+V è l'utente a volerlo, una volta sola e in quella finestra.
+    let press = |manager: &mut WindowManager, code, control| {
+        let modifiers = Modifiers {
+            control,
+            ..Modifiers::default()
+        };
+        manager.key(code, true, false, modifiers, Duration::ZERO);
+        manager.key(code, false, false, modifiers, Duration::ZERO);
+    };
+    const V: u16 = 0x19;
+    press(&mut manager, V, true);
+    assert_eq!(paste(&mut manager, &spy), Some("però".into()));
+    assert_eq!(paste(&mut manager, &spy), None);
+    press(&mut manager, V, false);
+    assert_eq!(paste(&mut manager, &spy), None);
+    press(&mut manager, V, true);
+    press(&mut manager, 0x04, false);
+    assert_eq!(paste(&mut manager, &spy), None);
+    press(&mut manager, V, true);
+    manager.focus(reader.key(1));
+    assert_eq!(paste(&mut manager, &spy), None);
+    manager.focus(spy.key(1));
+    assert_eq!(paste(&mut manager, &spy), None);
+    spy.read(&mut manager);
+
     // Il testo resta quando chi l'ha copiato finisce.
     manager.disconnect(writer.client);
     manager.focus(reader.key(1));

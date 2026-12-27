@@ -1,7 +1,7 @@
 //! Dagli eventi di una finestra a quelli dei componenti.
 
 use nova_display_protocol::Modifiers;
-use nova_ui_core::Key;
+use nova_ui_core::{EditCommand, Key, Motion};
 
 /// Tasti della pagina 7 delle tabelle USB HID.
 const ENTER: u16 = 0x28;
@@ -19,10 +19,55 @@ const DOWN: u16 = 0x51;
 const UP: u16 = 0x52;
 const KEYPAD_ENTER: u16 = 0x58;
 
-/// Tasto che non scrive: i caratteri arrivano a parte. Con Ctrl, Alt o il tasto del logo è una scorciatoia.
-pub(crate) fn key(code: u16, modifiers: Modifiers) -> Option<Key> {
-    if modifiers.control || modifiers.alt || modifiers.system {
+/// Lettere delle scorciatoie, nello stesso posto sulle tastiere italiana e statunitense.
+const A: u16 = 0x04;
+const C: u16 = 0x06;
+const V: u16 = 0x19;
+const X: u16 = 0x1b;
+
+/// Operazione sugli appunti chiesta con la tastiera.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Transfer {
+    Copy,
+    Cut,
+    Paste,
+}
+
+pub(crate) fn transfer(code: u16, modifiers: Modifiers) -> Option<Transfer> {
+    if !modifiers.control || modifiers.shift || modifiers.alt || modifiers.system {
         return None;
+    }
+    match code {
+        C => Some(Transfer::Copy),
+        X => Some(Transfer::Cut),
+        V => Some(Transfer::Paste),
+        _ => None,
+    }
+}
+
+/// Tasto che non scrive: i caratteri arrivano a parte. Con Alt o il tasto del logo è una scorciatoia, e anche con Ctrl
+/// se in un campo di testo non ha un significato.
+pub(crate) fn key(code: u16, modifiers: Modifiers) -> Option<Key> {
+    if modifiers.alt || modifiers.system {
+        return None;
+    }
+    let motion = match (code, modifiers.control) {
+        (LEFT, true) => Some(Motion::PreviousWord),
+        (RIGHT, true) => Some(Motion::NextWord),
+        (LEFT, false) => Some(Motion::Left),
+        (RIGHT, false) => Some(Motion::Right),
+        (HOME, _) => Some(Motion::Start),
+        (END, _) => Some(Motion::End),
+        _ => None,
+    };
+    match motion {
+        Some(motion) if modifiers.shift => return Some(Key::Edit(EditCommand::Select(motion))),
+        Some(motion) if modifiers.control => return Some(Key::Edit(EditCommand::Move(motion))),
+        _ if modifiers.control && !modifiers.shift && code == A => {
+            return Some(Key::Edit(EditCommand::SelectAll));
+        }
+        _ if modifiers.control => return None,
+        _ => {}
     }
     Some(match code {
         TAB if modifiers.shift => Key::BackTab,

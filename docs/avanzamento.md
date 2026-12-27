@@ -184,6 +184,7 @@ Peso 4, conclusa.
 Peso 8, in corso.
 
 - QEMU, `componenti`: componenti delle applicazioni nei tre temi
+- QEMU, `impostazioni`: selezione del testo nei campi, con copia e incolla tra applicazioni
 - QEMU, `preferenze`: preferenze di ogni utente, tema comune di applicazioni, cornici e sfondo
 - QEMU, `impostazioni`: trasparenza di finestre e pannelli, automatica secondo la velocità del computer
 - QEMU, `scrivania`: barra, dock, menu e ripartenza della scrivania dopo un guasto

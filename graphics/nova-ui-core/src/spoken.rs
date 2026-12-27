@@ -99,6 +99,13 @@ impl SemanticNode {
             (Role::TextField, Some(value), Some(old)) => typed(value, old),
             _ => self.spoken_value(),
         };
+        let selection = match &self.selection {
+            _ if self.selection == before.selection => String::new(),
+            Some(text) => format!("«{text}» selezionato"),
+            // Chi cancella o sostituisce sente già che cosa cambia.
+            None if is_changed => String::new(),
+            None => "niente di selezionato".into(),
+        };
         let state = if self.state() == before.state() {
             String::new()
         } else if self.state().is_empty() {
@@ -116,7 +123,13 @@ impl SemanticNode {
         } else {
             self.description.clone()
         };
-        join([name, state, value, description.unwrap_or_default()])
+        join([
+            name,
+            state,
+            value,
+            selection,
+            description.unwrap_or_default(),
+        ])
     }
 }
 

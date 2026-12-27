@@ -60,6 +60,17 @@ La frase passa dal servizio grafico, che accetta solo quelle della finestra in u
 
 Manca la voce, quindi il lettore non si può ancora accendere dalle Impostazioni. Lo scenario `lettore` lo prova con una voce che scrive nel registro ciò che direbbe.
 
+## Testo nei campi
+
+| Azione | Effetto |
+|---|---|
+| Trascinare, Maiusc+frecce, Maiusc+Inizio o Fine | Seleziona |
+| Due clic, tre clic, Ctrl+A | Una parola, tutto il testo, tutto il testo |
+| Ctrl+Sinistra o Destra | Salta una parola; con Maiusc la seleziona |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copia, taglia, incolla. Una password si può solo incollare |
+
+Lo gestisce `View` di `nova-ui`: l'applicazione riceve le modifiche una alla volta, come se fossero scritte. Il lettore dello schermo dice che cosa è selezionato. Le scelte sono nella [decisione 0151](../decisions/0151-selezione-e-appunti-nei-campi.md).
+
 ## Che cosa dimostrano le prove
 
 | Verifica | Dove |
@@ -84,7 +95,7 @@ Il confronto in QEMU ammette una differenza di 2 su 255 per colore e al massimo 
 
 ## Limiti attuali
 
-- Nei campi non si può selezionare il testo né usare gli appunti.
+- Con il tocco non si seleziona il testo di un campo, e non c'è un menu con Copia e Incolla.
 - Lo scorrimento si ferma appena si solleva il dito, senza inerzia.
 - I menu restano dentro la finestra.
 - Le finestre sono opache.

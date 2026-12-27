@@ -867,6 +867,12 @@ impl Painter<'_> {
             rect: visible,
             radius: 0.0,
         });
+        let selected = element.caret.min(element.anchor)..element.caret.max(element.anchor);
+        if focused && !selected.is_empty() {
+            let width = selected.end - selected.start;
+            let area = Rect::new(x + selected.start - scroll, y, width, body);
+            self.fill(area, 0.0, colors.selection);
+        }
         let color = if empty {
             colors.text_secondary
         } else {

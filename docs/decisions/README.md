@@ -287,3 +287,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0140](0140-pagina-dei-suoni.md) | Pagina dei suoni nelle Impostazioni | Piano approvato, dettagli da rivedere |
 | [0141](0141-suoni-della-scrivania.md) | Suoni della scrivania e del Cestino | Piano approvato, dettagli da rivedere |
 | [0150](0150-pagina-dell-account.md) | Pagina dell'account nelle Impostazioni | Piano approvato, dettagli da rivedere |
+| [0151](0151-selezione-e-appunti-nei-campi.md) | Selezione del testo e appunti nei campi | Piano approvato, dettagli da rivedere |

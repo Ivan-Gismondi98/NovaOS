@@ -285,6 +285,17 @@ impl Desktop<'_> {
                     self.display.send(&request, None)?;
                 }
             }
+            kind @ (EventKind::Pasted(_) | EventKind::Denied(..)) => {
+                for part in Part::ALL {
+                    if let Some(shown) = &mut self.parts[part as usize]
+                        && shown
+                            .surface
+                            .take_clipboard(&mut self.state.face(part), kind)
+                    {
+                        break;
+                    }
+                }
+            }
             kind => {
                 let shown = |part: &Part| {
                     let shown = self.parts[*part as usize].as_ref();

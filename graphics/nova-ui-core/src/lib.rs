@@ -31,7 +31,7 @@ mod text;
 mod tests;
 
 pub use bitmap::Bitmap;
-pub use edit::{EditCommand, TextEdit};
+pub use edit::{EditCommand, Motion, TextEdit};
 pub use frame::{Frame, Hit, Problem, preview_area};
 pub use geometry::{Point, Rect};
 pub use input::{Action, Interaction, Key, UiEvent};

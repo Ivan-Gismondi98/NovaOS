@@ -448,7 +448,7 @@ fn every_theme_and_text_size_keeps_the_content_inside() {
 #[test]
 fn the_caret_never_splits_a_character() {
     let mut edit = TextEdit::with_text("è😀");
-    edit.apply(EditCommand::Left);
+    edit.apply(EditCommand::Move(Motion::Left));
     assert_eq!(edit.before_caret(), "è");
     edit.apply(EditCommand::Backspace);
     edit.apply(EditCommand::Backspace);
@@ -645,19 +645,19 @@ fn a_press_places_the_caret() {
     let field = frame.rect(NAME).unwrap();
     let size = nova_theme::base::TYPE_BODY.size / 2.0;
     let start = field.x + nova_theme::base::SPACE_3;
-    let place = |x: f32| frame.place_caret(at(x, field.center().y), &Fixed);
-    let moved = |position| Some(Action::Edit(NAME, EditCommand::MoveTo(position)));
+    let place = |x: f32| frame.text_at(at(x, field.center().y), &Fixed);
+    let moved = |position| Some((NAME, position));
     assert_eq!(place(start - 5.0), moved(0));
     assert_eq!(place(start + 2.0 * size + 1.0), moved(2));
     assert_eq!(place(start + 3.0 * size - 1.0), moved(3));
     // «é» occupa due byte.
     assert_eq!(place(field.right() - 1.0), moved("perché".len()));
-    assert_eq!(frame.place_caret(at(50.0, 50.0), &Fixed), None);
+    assert_eq!(frame.text_at(at(50.0, 50.0), &Fixed), None);
 
     let mut edit = TextEdit::with_text("perché");
-    edit.apply(EditCommand::MoveTo(6));
+    edit.apply(EditCommand::Move(Motion::To(6)));
     assert_eq!(edit.before_caret(), "perch");
-    edit.apply(EditCommand::MoveTo(100));
+    edit.apply(EditCommand::Move(Motion::To(100)));
     assert_eq!(edit.before_caret(), "perché");
 }
 
@@ -864,9 +864,51 @@ fn typing_is_read_one_character_at_a_time() {
         let said = hear(&mut app, TextEdit::with_text(text));
         assert_eq!(said.as_deref(), Some(heard));
     }
+    // Chi seleziona sente che cosa ha scelto.
+    let mut text = TextEdit::with_text("pane e latte");
+    hear(&mut app, text.clone());
+    text.apply(EditCommand::Select(Motion::PreviousWord));
+    let said = hear(&mut app, text.clone());
+    assert_eq!(said.as_deref(), Some("«latte» selezionato"));
+    text.apply(EditCommand::Move(Motion::End));
+    let said = hear(&mut app, text);
+    assert_eq!(said.as_deref(), Some("niente di selezionato"));
+    hear(&mut app, TextEdit::default());
     // Di una password non si sente nulla che aiuti a indovinarla.
     let mut secret = TextEdit::secret();
     assert_eq!(hear(&mut app, secret.clone()), None);
     secret.apply(EditCommand::Insert('z'));
     assert_eq!(hear(&mut app, secret).as_deref(), Some("un carattere"));
+}
+
+#[test]
+fn a_selection_is_replaced_by_what_is_written() {
+    let mut edit = TextEdit::with_text("tre città belle");
+    let mut select = |command, expected: &str| {
+        edit.apply(command);
+        assert_eq!(edit.selected(), expected, "{command:?}");
+    };
+    select(EditCommand::Select(Motion::PreviousWord), "belle");
+    select(EditCommand::Select(Motion::Left), " belle");
+    // Senza Maiusc il cursore va all'estremo della selezione.
+    select(EditCommand::Move(Motion::Right), "");
+    select(EditCommand::Select(Motion::Left), "e");
+    select(EditCommand::SelectWord(6), "città");
+    select(EditCommand::Select(Motion::To(100)), "città belle");
+    select(EditCommand::SelectWord(6), "città");
+    edit.apply(EditCommand::Insert('è'));
+    assert_eq!((edit.text(), edit.before_caret()), ("tre è belle", "tre è"));
+    edit.apply(EditCommand::SelectAll);
+    edit.apply(EditCommand::Backspace);
+    assert_eq!(edit.text(), "");
+    edit.apply(EditCommand::SelectWord(3));
+    assert_eq!(edit.selected(), "");
+
+    // In una password gli spazi non si scoprono.
+    let mut edit = TextEdit::secret();
+    for character in "una frase".chars() {
+        edit.apply(EditCommand::Insert(character));
+    }
+    edit.apply(EditCommand::SelectWord(1));
+    assert_eq!(edit.selected(), "una frase");
 }

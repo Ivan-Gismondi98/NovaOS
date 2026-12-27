@@ -5,12 +5,14 @@
     reason = "nelle prove un errore deve interrompere"
 )]
 
+use std::time::Duration;
+
 use nova_display_protocol::{
     Button, Configuration, Cursor, EventKind, Modifiers, Phase, Point as Position, Scale, Size,
 };
 use nova_ui::core::{Action, Command, Interaction, Point, Role, SemanticNode, Toggled, WidgetId};
 use nova_ui::theme::{TextScale, themes};
-use nova_ui::{Application, View};
+use nova_ui::{Application, ClipboardRequest, View};
 use nova_ui_test::choices::Choices;
 use nova_ui_test::script::{Outcome, Script};
 use nova_ui_test::{
@@ -114,11 +116,38 @@ impl Bench {
     }
 
     fn button(&mut self, is_pressed: bool) {
+        self.button_at(is_pressed, 0);
+    }
+
+    fn button_at(&mut self, is_pressed: bool, milliseconds: u64) {
         self.send(EventKind::PointerButton {
             button: Button::Primary,
             is_pressed,
-            time: Default::default(),
+            time: Duration::from_millis(milliseconds),
         });
+    }
+
+    fn key(&mut self, code: u16, control: bool, shift: bool) {
+        for is_pressed in [true, false] {
+            self.send(EventKind::Key {
+                time: Duration::ZERO,
+                code,
+                is_pressed,
+                is_repeated: false,
+                modifiers: Modifiers {
+                    control,
+                    shift,
+                    ..Modifiers::default()
+                },
+            });
+        }
+    }
+
+    /// Testo del campo del nome e parte selezionata.
+    fn field(&mut self) -> (String, String) {
+        let (frame, _) = self.view.state(&self.app).unwrap();
+        let edit = frame.edit(NAME).unwrap();
+        (edit.text().into(), edit.selected().into())
     }
 }
 
@@ -412,5 +441,71 @@ fn a_screen_reader_knows_role_name_and_state_of_every_component() {
     assert_eq!(
         field.description.as_deref(),
         Some("Scrivi che cosa aggiungere")
+    );
+}
+
+#[test]
+fn text_is_selected_with_the_mouse_and_moved_with_the_clipboard() {
+    const C: u16 = 0x06;
+    const V: u16 = 0x19;
+    const X: u16 = 0x1b;
+    const LEFT: u16 = 0x50;
+    let mut bench = Bench::new(SIZE, 100);
+    bench.send(EventKind::Focused(true));
+    let field = bench.center(NAME);
+    let (frame, _) = bench.view.state(&bench.app).unwrap();
+    let first = Point {
+        x: frame.rect(NAME).unwrap().x + 13.0,
+        ..field
+    };
+    bench.point(first);
+    bench.button_at(true, 0);
+    bench.button_at(false, 50);
+    for letter in "pane fresco".chars() {
+        bench.send(EventKind::Text(letter));
+    }
+
+    // Trascinando si estende la selezione anche fuori dal campo.
+    bench.button_at(true, 10_000);
+    let outside = Point { x: 2_000.0, y: 0.0 };
+    bench.point(outside);
+    bench.button_at(false, 10_100);
+    let text = String::from("pane fresco");
+    assert_eq!(bench.field(), (text.clone(), text.clone()));
+    // Un clic toglie la selezione, il secondo sceglie la parola, il terzo tutto. Più tardi si ricomincia.
+    bench.point(first);
+    for (time, expected) in [
+        (20_000, ""),
+        (20_200, "pane"),
+        (20_400, "pane fresco"),
+        (21_000, ""),
+        (21_200, "pane"),
+    ] {
+        bench.button_at(true, time);
+        bench.button_at(false, time + 50);
+        assert_eq!(bench.field().1, expected, "{time}");
+    }
+
+    bench.key(C, true, false);
+    let copied = Some(ClipboardRequest::Copy("pane".into()));
+    assert_eq!(bench.view.take_clipboard_request(), copied);
+    bench.key(X, true, false);
+    assert_eq!(bench.view.take_clipboard_request(), copied);
+    assert_eq!(bench.field().0, " fresco");
+    // Senza una selezione gli appunti non cambiano.
+    bench.key(C, true, false);
+    assert_eq!(bench.view.take_clipboard_request(), None);
+
+    bench.key(V, true, false);
+    let asked = Some(ClipboardRequest::Paste);
+    assert_eq!(bench.view.take_clipboard_request(), asked);
+    bench.view.paste(&mut bench.app, "latte\ne miele\n");
+    assert_eq!(bench.field().0, "latte e miele fresco");
+    // Una risposta che nessuno attende non scrive nulla.
+    bench.view.paste(&mut bench.app, "altro");
+    bench.key(LEFT, true, true);
+    assert_eq!(
+        bench.field(),
+        ("latte e miele fresco".into(), "miele".into())
     );
 }

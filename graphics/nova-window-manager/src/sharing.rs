@@ -5,13 +5,16 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_display_protocol::{
-    Denial, EventKind, Operation, Size, Title, TransparencyCost, WindowId,
+    Denial, EventKind, Modifiers, Operation, Size, Title, TransparencyCost, WindowId,
 };
 
 use crate::{ClientId, Violation, WindowKey, WindowManager};
 
 /// Per quanto si indica chi ha letto lo schermo, dopo l'ultima volta.
 pub const NOTICE_TIME: Duration = Duration::from_secs(3);
+
+/// Tasto della lettera V nella pagina 7 delle tabelle USB HID.
+const PASTE: u16 = 0x19;
 
 #[derive(Debug)]
 struct Clipboard {
@@ -29,6 +32,8 @@ struct Reader {
 #[derive(Debug, Default)]
 pub(crate) struct Sharing {
     clipboard: Option<Clipboard>,
+    /// Programma in cui l'utente ha appena premuto Ctrl+V: può leggere gli appunti una volta.
+    invited: Option<ClientId>,
     /// Programmi che attendono un'immagine dello schermo, in ordine di arrivo.
     captures: Vec<(ClientId, u32)>,
     readers: Vec<Reader>,
@@ -68,13 +73,22 @@ impl WindowManager {
         Ok(())
     }
 
-    /// Consegna gli appunti a `write`, se il programma può leggerli. Senza permesso può leggere solo ciò che ha
-    /// copiato da sé.
+    /// Un tasto premuto in un programma. Con Ctrl+V è l'utente a volere che legga gli appunti.
+    pub(crate) fn invite(&mut self, client: ClientId, code: u16, modifiers: Modifiers) {
+        let is_paste = code == PASTE
+            && modifiers.control
+            && !(modifiers.shift || modifiers.alt || modifiers.system);
+        self.sharing.invited = is_paste.then_some(client);
+    }
+
+    /// Consegna gli appunti a `write`, se il programma può leggerli. Senza permesso può leggere ciò che ha copiato da
+    /// sé e, una volta, ciò che l'utente gli incolla con Ctrl+V.
     pub fn paste(&mut self, client: ClientId, write: impl FnOnce(&[u8])) -> Result<(), Violation> {
         let can_paste = self.program(client).is_some_and(|it| it.rights.can_paste);
         let clipboard = self.sharing.clipboard.as_ref();
         let is_own = clipboard.is_some_and(|clipboard| clipboard.owner == client);
-        let answer = if !can_paste && !is_own {
+        let is_invited = self.sharing.invited.take() == Some(client);
+        let answer = if !can_paste && !is_own && !is_invited {
             EventKind::Denied(Operation::Paste, Denial::Permission)
         } else if self.is_locked() {
             EventKind::Denied(Operation::Paste, Denial::Locked)
