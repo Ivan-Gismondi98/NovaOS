@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 23% fatto, 77% da fare.**
 
-Su 185 voci, 5 sono complete, 99 funzionano solo in QEMU e 81 sono da fare.
+Su 186 voci, 5 sono complete, 100 funzionano solo in QEMU e 81 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 185 voci, 5 sono complete, 99 funzionano solo in QEMU e 81 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 20% | 0 | 4 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `███░░░░░░░` 33% | 0 | 23 | 11 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `███░░░░░░░` 34% | 0 | 24 | 11 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | in corso |
@@ -291,9 +291,15 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 *Schermate reali in QEMU, affiancate: il cambio della password.*
 
 - Dalle Impostazioni ognuno cambia la propria password, dopo aver scritto quella attuale. Troppi tentativi errati impongono un'attesa.
+- Un amministratore, riscrivendo la propria password, crea ed elimina gli altri utenti, ne cambia il tipo e ne sostituisce la password.
+
+![Gestione degli altri utenti in NOVA OS: un nuovo utente amministratore, e la domanda prima di eliminarne uno](docs/design/prototipo/nova-os-utenti.jpg)
+
+*Schermate reali in QEMU, affiancate: RustySettings usata da un amministratore.*
+
 - Ogni utente ritrova le proprie scelte dopo il riavvio. Un file rovinato o uno spegnimento improvviso non impediscono l'accesso.
 
-**Limiti:** le Impostazioni non comprendono ancora audio, schermi, rete e gestione degli altri utenti. La scrivania si usa in QEMU e non è ancora provata su un computer vero. Le icone delle applicazioni installate sono generiche. RustyFiles non modifica i dischi NTFS e non apre ancora i file con altre applicazioni. Luminosità, Bluetooth e batteria non sono ancora disponibili. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
+**Limiti:** le Impostazioni non comprendono ancora audio, schermi e rete. La scrivania si usa in QEMU e non è ancora provata su un computer vero. Le icone delle applicazioni installate sono generiche. RustyFiles non modifica i dischi NTFS e non apre ancora i file con altre applicazioni. Luminosità, Bluetooth e batteria non sono ancora disponibili. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
 
 **Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [impostazioni](docs/apps/impostazioni.md) · [RustyFiles](docs/apps/rustyfiles.md) · [Edit Mode](docs/design/NOVA_EDIT_MODE.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
 <!-- fine area: desktop -->

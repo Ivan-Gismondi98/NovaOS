@@ -22,7 +22,8 @@ use nova_ui::View;
 use nova_ui::core::{Role, SemanticNode, Toggled};
 use nova_ui::theme::MinuteOfDay;
 use rusty_settings::{
-    EVENTS, Entry, Event, Grant, Page, Permission, Refusal, Services, Settings, Sounds, User, heard,
+    EVENTS, Entry, Event, Grant, Page, Permission, Question, Refusal, Services, Settings, Sounds,
+    User, heard,
 };
 
 const CATALOG: &str = include_str!("../../../assets/audio/catalogo.txt");
@@ -40,6 +41,8 @@ struct World {
     /// Ciò che succede quando si ascolta un suono.
     outcome: Option<Outcome>,
     user: Option<User>,
+    /// Presenti finché vale il permesso di gestirli.
+    users: Option<Vec<User>>,
     /// Password attuale e nuova, come chieste al servizio.
     asked: Option<(String, String)>,
     answer: Option<Result<(), Refusal>>,
@@ -57,11 +60,28 @@ impl Services for Fake {
         user.ok_or_else(|| world.fault.unwrap_or("nessuno").into())
     }
 
-    fn change_password(&mut self, old: &str, new: &str) {
-        self.0.borrow_mut().asked = Some((old.into(), new.into()));
+    fn ask(&mut self, question: &Question<'_>) {
+        let text = |text: &str| text.to_owned();
+        self.0.borrow_mut().asked = Some(match *question {
+            Question::ChangePassword { old, new } => (text(old), text(new)),
+            Question::Administer { password } => (text("amministra"), text(password)),
+            Question::Create {
+                name,
+                password,
+                role,
+            } => (format!("crea {name} {role:?}"), text(password)),
+            Question::SetRole { name, role } => (format!("ruolo {name}"), format!("{role:?}")),
+            Question::Replace { name, password } => (format!("sostituisci {name}"), text(password)),
+            Question::Delete { name } => (text("elimina"), text(name)),
+        });
     }
 
-    fn password_changed(&mut self) -> Option<Result<(), Refusal>> {
+    fn users(&mut self) -> Result<Vec<User>, Refusal> {
+        let world = self.0.borrow();
+        world.users.clone().ok_or(Refusal::Expired)
+    }
+
+    fn answer(&mut self) -> Option<Result<(), Refusal>> {
         self.0.borrow_mut().answer.take()
     }
 
@@ -781,4 +801,105 @@ fn passwords_are_forgotten_and_guests_have_none() {
     });
     window.click(Role::NavigationItem, "Account");
     assert!(window.has("non è disponibile") && !window.has(CHANGE));
+}
+
+fn person(name: &str, role: rusty_settings::Role) -> User {
+    User {
+        name: name.into(),
+        role,
+    }
+}
+
+/// Pagina di mario, che può già gestire gli altri utenti.
+fn managing() -> Window {
+    use rusty_settings::Role::{Administrator, Standard};
+    let mut window = account(Administrator);
+    assert!(!window.has("anna"));
+    window.fill(&[("La tua password", "quella di mario")]);
+    window.enter();
+    let expected = ("amministra".into(), "quella di mario".into());
+    assert_eq!(window.asked(), Some(expected));
+    let users = vec![person("mario", Administrator), person("anna", Standard)];
+    window.world.borrow_mut().users = Some(users);
+    window.answer(Ok(()));
+    assert!(!window.has("La tua password"));
+    window
+}
+
+#[test]
+fn an_administrator_creates_users() {
+    let mut window = managing();
+    window.click(Role::Button, "Crea un utente…");
+    window.click(Role::Button, "Crea");
+    assert_eq!(window.asked(), None);
+    window.fill(&[
+        ("Nome", "luca"),
+        ("Password", "montagna alta"),
+        ("Ripeti la password", "montagna bassa"),
+    ]);
+    window.enter();
+    assert_eq!(window.asked(), None);
+    window.click(Role::Button, "Annulla");
+
+    window.click(Role::Button, "Crea un utente…");
+    window.fill(&[
+        ("Nome", "luca"),
+        ("Password", "montagna alta"),
+        ("Ripeti la password", "montagna alta"),
+    ]);
+    window.click(Role::Switch, "Amministratore");
+    window.click(Role::Button, "Crea");
+    let expected = ("crea luca Administrator".into(), "montagna alta".into());
+    assert_eq!(window.asked(), Some(expected));
+    window.answer(Err(Refusal::Exists));
+    assert!(window.has("Nuovo utente"));
+    window.click(Role::Button, "Crea");
+    window.asked().unwrap();
+    let luca = person("luca", rusty_settings::Role::Administrator);
+    window.world.borrow_mut().users.as_mut().unwrap().push(luca);
+    window.answer(Ok(()));
+    assert!(window.has("luca") && !window.has("Nuovo utente"));
+}
+
+#[test]
+fn an_administrator_manages_one_user_at_a_time() {
+    let mut window = managing();
+    // Senza una scelta non c'è nulla da fare, e su sé stessi non si agisce da qui.
+    assert!(!window.has("Elimina…"));
+    let nodes = window.nodes();
+    let list = nodes.iter().filter(|node| node.role == Role::ListItem);
+    assert_eq!(list.count(), 1);
+    window.click(Role::ListItem, "anna");
+    window.click(Role::Button, "Rendi amministratore");
+    let expected = ("ruolo anna".into(), "Administrator".into());
+    assert_eq!(window.asked(), Some(expected));
+    window.answer(Ok(()));
+
+    window.click(Role::Button, "Nuova password…");
+    window.fill(&[
+        ("Password nuova", "stelle di notte"),
+        ("Ripeti la password", "stelle di notte"),
+    ]);
+    window.enter();
+    let expected = ("sostituisci anna".into(), "stelle di notte".into());
+    assert_eq!(window.asked(), Some(expected));
+    window.answer(Ok(()));
+
+    // Invio da solo non elimina.
+    window.click(Role::Button, "Elimina…");
+    window.enter();
+    assert!(!window.has("Eliminare «anna»?"));
+    assert_eq!(window.asked(), None);
+    window.click(Role::Button, "Elimina…");
+    window.click(Role::Button, "Elimina");
+    assert_eq!(window.asked(), Some(("elimina".into(), "anna".into())));
+    // Nel frattempo il permesso è scaduto: si ricomincia dalla password.
+    window.answer(Err(Refusal::Expired));
+    assert!(window.has("La tua password") && !window.has("anna"));
+}
+
+#[test]
+fn only_administrators_see_other_users() {
+    let mut window = account(rusty_settings::Role::Standard);
+    assert!(!window.has("Altri utenti"));
 }

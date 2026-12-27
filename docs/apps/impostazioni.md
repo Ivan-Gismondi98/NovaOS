@@ -17,7 +17,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | [Interazione e gesti](../design/NOVA_INTERACTION_SETTINGS.md) | Profilo, scorrimento naturale, tempo del doppio clic, operazione di ogni gesto con tre o quattro dita |
 | Suoni | Volume e silenzio dei suoni di sistema, profilo, ogni evento con un interruttore e l'ascolto |
 | Applicazioni e permessi | Per ogni applicazione installata, i permessi che chiede, il motivo e un interruttore |
-| Account | Nome e tipo di utente, cambio della propria password |
+| Account | Nome e tipo di utente, cambio della propria password; per un amministratore, gli altri utenti |
 | Informazioni | Versione e architettura |
 
 Aspetto, Scrivania e Suoni hanno un pulsante che riporta ai valori iniziali le sole scelte di quella pagina. Il campo Cerca, a sinistra, trova un'impostazione per nome o per argomento, per esempio «microfono» o «vista».
@@ -53,7 +53,13 @@ Un interruttore spento nega il permesso, uno acceso lo concede anche per le pros
 
 *Schermate reali in QEMU, affiancate.*
 
-Per cambiare la password servono quella attuale e, due volte, quella nuova. Dopo troppi tentativi errati la pagina dice quanto attendere. La controlla il [servizio delle identità](../services/identita.md), che ne conserva solo un'impronta Argon2id. Chi entra come ospite non ha una password. Le scelte sono nella [decisione 0150](../decisions/0150-pagina-dell-account.md).
+Per cambiare la password servono quella attuale e, due volte, quella nuova. Dopo troppi tentativi errati la pagina dice quanto attendere. La controlla il [servizio delle identità](../services/identita.md), che ne conserva solo un'impronta Argon2id. Chi entra come ospite non ha una password.
+
+![Gestione degli altri utenti: un nuovo utente amministratore, e la domanda prima di eliminarne uno](../design/prototipo/nova-os-utenti.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+Un amministratore, riscrivendo la propria password, può creare ed eliminare gli altri utenti, cambiarne il tipo e sostituirne la password. Dopo 5 minuti, o cambiando pagina, va riscritta. Resta sempre almeno un amministratore. Le scelte sono nella [decisione 0150](../decisions/0150-pagina-dell-account.md).
 
 ## Diritti
 
@@ -65,7 +71,7 @@ Per cambiare la password servono quella attuale e, due volte, quella nuova. Dopo
 - il canale della sessione verso il servizio delle identità, con cui cambia la password di chi la usa;
 - in sola lettura, l'elenco delle applicazioni installate.
 
-Non può avviare o fermare un'applicazione, né leggere preferenze e permessi di un altro utente. Per gestire gli altri utenti servirebbe la password di un amministratore, e la pagina non lo fa ancora.
+Non può avviare o fermare un'applicazione, né leggere preferenze e permessi di un altro utente. Per gestire gli altri utenti serve la password di un amministratore, controllata dal servizio delle identità.
 
 ## Aggiungere una pagina
 
@@ -83,7 +89,7 @@ Su Linux: ogni scelta salvata una volta sola, ritorno ai valori iniziali di una 
 
 In QEMU, scenario `impostazioni`, con la vera sessione e la vera applicazione, confrontando ogni punto dello schermo con l'immagine attesa:
 
-- `mario`, con il mouse: passa da NOVA Pure a NOVA Deep Blue, sceglie un colore, sposta il dock, concede un permesso e ne nega un altro, cerca una pagina;
+- `mario`, con il mouse: passa da NOVA Pure a NOVA Deep Blue, sceglie un colore, sposta il dock, concede un permesso e ne nega un altro, crea un utente e ne elimina uno, cerca una pagina;
 - `anna`, da NOVA Cosmic con la trasparenza accesa: apre le Impostazioni e cambia pagina con la tastiera, porta il dock in basso, sbaglia la password e poi la cambia;
 - la scelta Auto di `mario` parte da una misura; i tempi mostrati sono l'unica parte dello schermo che non si confronta;
 - dopo lo spegnimento, sul disco ci sono le scelte di ciascuno e, nel registro, i due tentativi di `anna`.
@@ -97,6 +103,6 @@ Nello scenario `impostazioni-suoni`, con due schede audio virtuali:
 
 ## Limiti attuali
 
-- Mancano volume generale e dispositivi audio, schermi, rete, energia e account: arrivano con i rispettivi servizi.
+- Mancano volume generale e dispositivi audio, schermi, rete ed energia: arrivano con i rispettivi servizi.
 - Le scorciatoie da tastiera non si possono ancora cambiare.
 - I permessi di un'applicazione aperta cambiano solo al suo prossimo avvio.

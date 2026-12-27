@@ -8,7 +8,7 @@ use nova_app_client::{Applications, Error as ManagerError, Refusal, Reply, Reque
 use nova_app_manifest::{FILE, MAX_LENGTH, Manifest};
 use nova_identity_client::{
     Error as IdentityError, Identity, Refusal as IdentityRefusal, Reply as IdentityReply,
-    Request as Question, Role as IdentityRole,
+    Request as IdentityRequest, Role as IdentityRole, User as Account,
 };
 use nova_permissions::{Evaluation, Resource};
 use nova_preferences::{Gestures, Preferences};
@@ -23,8 +23,8 @@ use nova_system_sounds_client::{
 use nova_ui::Options;
 
 use crate::{
-    Entry, Grant, MINIMUM, Permission, Refusal as PasswordRefusal, Role, SIZE, Services, Sounds,
-    TITLE, User, facts, heard,
+    Entry, Grant, MINIMUM, Permission, Question, Refusal as UserRefusal, Role, SIZE, Services,
+    Sounds, TITLE, User, facts, heard,
 };
 
 const INSTALLED: &str = "/programmi/applicazioni";
@@ -51,6 +51,10 @@ pub struct System {
     sounds: Option<SystemSounds>,
     /// Assente dopo un'interruzione del servizio: la sessione finisce con lui.
     identity: Option<Identity>,
+    /// Presente dopo la password di un amministratore. Il servizio lo fa scadere.
+    administration: Option<Identity>,
+    /// Dove attendere la risposta: nel canale di amministrazione.
+    is_administering: bool,
 }
 
 impl System {
@@ -67,6 +71,8 @@ impl System {
             applications: applications.map(Applications::new),
             sounds: sounds.map(SystemSounds),
             identity: identity.map(Identity),
+            administration: None,
+            is_administering: false,
         }
     }
 
@@ -129,6 +135,25 @@ fn grant(evaluation: &Evaluation, resource: Resource) -> Grant {
         Grant::Undecided
     } else {
         Grant::Denied
+    }
+}
+
+fn shown(user: Account) -> User {
+    User {
+        name: user.name,
+        role: match user.role {
+            IdentityRole::Guest => Role::Guest,
+            IdentityRole::Standard => Role::Standard,
+            IdentityRole::Administrator => Role::Administrator,
+        },
+    }
+}
+
+fn identity_role(role: Role) -> IdentityRole {
+    match role {
+        Role::Guest => IdentityRole::Guest,
+        Role::Standard => IdentityRole::Standard,
+        Role::Administrator => IdentityRole::Administrator,
     }
 }
 
@@ -245,15 +270,8 @@ impl Services for System {
         const NO_IDENTITY: &str =
             "Il servizio degli utenti non risponde. Esci e accedi di nuovo per ricollegarlo.";
         let identity = self.identity.as_ref().ok_or(NO_IDENTITY)?;
-        match identity.ask(&Question::WhoAmI, TIMEOUT) {
-            Ok((IdentityReply::User(user), _)) => Ok(User {
-                name: user.name,
-                role: match user.role {
-                    IdentityRole::Guest => Role::Guest,
-                    IdentityRole::Standard => Role::Standard,
-                    IdentityRole::Administrator => Role::Administrator,
-                },
-            }),
+        match identity.ask(&IdentityRequest::WhoAmI, TIMEOUT) {
+            Ok((IdentityReply::User(user), _)) => Ok(shown(user)),
             _ => {
                 // Una risposta in ritardo si confonderebbe con quella a un'altra richiesta.
                 self.identity = None;
@@ -262,29 +280,90 @@ impl Services for System {
         }
     }
 
-    fn change_password(&mut self, old: &str, new: &str) {
-        let request = Question::ChangePassword { old, new };
-        let identity = self.identity.take();
-        // Se non parte, `password_changed` risponde che il servizio non c'è.
-        self.identity = identity.filter(|identity| identity.send(&request, TIMEOUT).is_ok());
+    fn ask(&mut self, question: &Question<'_>) {
+        let request = match *question {
+            Question::ChangePassword { old, new } => IdentityRequest::ChangePassword { old, new },
+            Question::Administer { password } => IdentityRequest::Administer { password },
+            Question::Create {
+                name,
+                password,
+                role,
+            } => IdentityRequest::CreateUser {
+                name,
+                password,
+                role: identity_role(role),
+            },
+            Question::SetRole { name, role } => IdentityRequest::SetRole {
+                name,
+                role: identity_role(role),
+            },
+            Question::Replace { name, password } => IdentityRequest::SetPassword { name, password },
+            Question::Delete { name } => IdentityRequest::DeleteUser { name },
+        };
+        self.is_administering = !matches!(
+            question,
+            Question::ChangePassword { .. } | Question::Administer { .. }
+        );
+        let channel = if self.is_administering {
+            &mut self.administration
+        } else {
+            &mut self.identity
+        };
+        // Se non parte, `answer` risponde che il servizio non c'è.
+        *channel = channel
+            .take()
+            .filter(|channel| channel.send(&request, TIMEOUT).is_ok());
     }
 
-    fn password_changed(&mut self) -> Option<Result<(), PasswordRefusal>> {
-        let Some(identity) = &self.identity else {
-            return Some(Err(PasswordRefusal::Unavailable));
+    fn users(&mut self) -> Result<Vec<User>, UserRefusal> {
+        let channel = self.administration.as_ref();
+        let channel = channel.ok_or(UserRefusal::Expired)?;
+        let mut users = Vec::new();
+        for index in 0.. {
+            match channel.ask(&IdentityRequest::GetUser(index), TIMEOUT) {
+                Ok((IdentityReply::User(user), _)) => users.push(shown(user)),
+                Err(IdentityError::Refused(IdentityRefusal::NotFound)) => break,
+                _ => {
+                    self.administration = None;
+                    return Err(UserRefusal::Expired);
+                }
+            }
+        }
+        Ok(users)
+    }
+
+    fn answer(&mut self) -> Option<Result<(), UserRefusal>> {
+        let channel = if self.is_administering {
+            &mut self.administration
+        } else {
+            &mut self.identity
+        };
+        let Some(identity) = channel else {
+            return Some(Err(UserRefusal::Unavailable));
         };
         Some(match identity.receive(NOW) {
             Err(IdentityError::Call(CallError::TimedOut)) => return None,
-            Ok((IdentityReply::Done, _)) => Ok(()),
+            Ok((IdentityReply::Shared, Some(administration))) => {
+                self.administration = Some(administration);
+                Ok(())
+            }
+            Ok((IdentityReply::Done | IdentityReply::User(_), _)) => Ok(()),
             Err(IdentityError::Refused(refusal)) => Err(match refusal {
-                IdentityRefusal::Wrong => PasswordRefusal::Wrong,
-                IdentityRefusal::Blocked(seconds) => PasswordRefusal::Blocked(seconds),
-                IdentityRefusal::Password => PasswordRefusal::Weak,
-                _ => PasswordRefusal::Unavailable,
+                IdentityRefusal::Wrong => UserRefusal::Wrong,
+                IdentityRefusal::Blocked(seconds) => UserRefusal::Blocked(seconds),
+                IdentityRefusal::Password => UserRefusal::Weak,
+                IdentityRefusal::Denied => UserRefusal::Expired,
+                IdentityRefusal::Name => UserRefusal::Name,
+                IdentityRefusal::Exists => UserRefusal::Exists,
+                IdentityRefusal::LastAdministrator => UserRefusal::LastAdministrator,
+                IdentityRefusal::Limit => UserRefusal::Limit,
+                IdentityRefusal::NotFound
+                | IdentityRefusal::Request
+                | IdentityRefusal::Unavailable => UserRefusal::Unavailable,
             }),
             Ok(_) | Err(_) => {
-                self.identity = None;
-                Err(PasswordRefusal::Unavailable)
+                *channel = None;
+                Err(UserRefusal::Unavailable)
             }
         })
     }

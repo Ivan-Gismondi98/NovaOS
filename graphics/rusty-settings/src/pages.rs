@@ -397,7 +397,7 @@ impl Settings {
                 }
                 nodes
             }
-            (Page::Account, _) => self.show_account(theme.text_scale.factor()),
+            (Page::Account, _) => self.show_account(theme, width),
             (Page::About, _) => {
                 let facts = self.facts.iter().map(|(name, value)| {
                     Node::row([
