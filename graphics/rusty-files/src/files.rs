@@ -6,9 +6,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use nova_ui::core::{Action, Layer, TextEdit, WidgetId};
+use nova_ui::core::{Action, Layer, Point, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
-use nova_ui::{Application, Shortcut};
+use nova_ui::{Application, Drag, Shortcut};
 
 use crate::archive::{Pack, Unpack, is_archive};
 use crate::disks::{Content, Disk, Disks};
@@ -137,6 +137,21 @@ impl Job {
     }
 }
 
+/// Elementi trascinati con il mouse.
+#[derive(Debug)]
+pub(crate) struct Dragged {
+    /// Dove si trova il puntatore.
+    pub(crate) at: Point,
+    /// Che cosa succede lasciandoli qui.
+    pub(crate) target: Option<Target>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Target {
+    Folder(Kind, PathBuf),
+    Trash,
+}
+
 /// Come tornare indietro.
 #[derive(Debug)]
 enum Undo {
@@ -165,6 +180,7 @@ pub struct Files {
     pub(crate) job: Option<Job>,
     undo: Vec<Undo>,
     pub(crate) dialog: Option<Dialog>,
+    pub(crate) dragged: Option<Dragged>,
     /// Si scelgono più elementi, un tocco alla volta.
     pub(crate) is_choosing: bool,
     /// Esito dell'ultima azione.
@@ -191,6 +207,7 @@ impl Files {
             job: None,
             undo: Vec::new(),
             dialog: None,
+            dragged: None,
             is_choosing: false,
             message: None,
             has_failed: false,
@@ -251,14 +268,15 @@ impl Files {
     /// La cartella mostrata, se vi si possono creare file.
     fn writable_folder(&self) -> Option<PathBuf> {
         match &self.tab().place {
-            Place::Folder(folder) => {
-                let can_change = match self.disk_of(folder) {
-                    Some(disk) => disk.is_writable,
-                    None => folder.starts_with(&self.root),
-                };
-                can_change.then(|| folder.clone())
-            }
+            Place::Folder(folder) => self.can_change(folder).then(|| folder.clone()),
             Place::Trash => None,
+        }
+    }
+
+    fn can_change(&self, folder: &Path) -> bool {
+        match self.disk_of(folder) {
+            Some(disk) => disk.is_writable && disk.content == Content::Files,
+            None => folder.starts_with(&self.root),
         }
     }
 
@@ -692,6 +710,13 @@ impl Files {
         let Some((kind, paths)) = self.clipboard.clone() else {
             return;
         };
+        if self.transfer(kind, paths, folder) && kind == Kind::Move {
+            self.clipboard = None;
+        }
+    }
+
+    /// Inizia una copia o uno spostamento. Falso se la cartella non si può modificare.
+    fn transfer(&mut self, kind: Kind, paths: Vec<PathBuf>, folder: PathBuf) -> bool {
         let moved = if kind == Kind::Move {
             paths.clone()
         } else {
@@ -699,13 +724,44 @@ impl Files {
         };
         if let Err(problem) = self.prepare(&folder, moved) {
             self.fail(problem);
-            return;
-        }
-        if kind == Kind::Move {
-            self.clipboard = None;
+            return false;
         }
         self.message = None;
         self.job = Some(Job::Transfer(Transfer::new(kind, paths, folder)));
+        true
+    }
+
+    /// Che cosa succede lasciando gli elementi scelti su un componente. Nello stesso disco si spostano, verso un altro si
+    /// copiano: così l'originale non sparisce insieme a una chiavetta.
+    fn target(&self, over: WidgetId) -> Option<Target> {
+        let tab = self.tab();
+        let folder = if over == DOCUMENTS {
+            self.root.clone()
+        } else if over == TRASH {
+            return self.is_writable().then_some(Target::Trash);
+        } else if over == UP {
+            self.parent()?
+        } else if let Some(index) = position(TAB, over, self.tabs.len()) {
+            match &self.tabs[index].place {
+                Place::Folder(folder) => folder.clone(),
+                Place::Trash => return self.is_writable().then_some(Target::Trash),
+            }
+        } else if let Some(index) = position(DISK, over, self.found.len()) {
+            self.found[index].path.clone()
+        } else {
+            let index = position(ITEM, over, tab.items.len())?;
+            let item = &tab.items[index];
+            item.is_folder.then(|| item.path.clone())?
+        };
+        let paths = self.paths();
+        let is_inside = |path: &PathBuf| folder.starts_with(path) || path.parent() == Some(&folder);
+        if !self.can_change(&folder) || paths.iter().any(is_inside) {
+            return None;
+        }
+        let disk = self.disk_of(&folder);
+        let is_near = paths.iter().all(|path| self.disk_of(path) == disk);
+        let kind = if is_near { Kind::Move } else { Kind::Copy };
+        Some(Target::Folder(kind, folder))
     }
 
     fn delete(&mut self) {
@@ -1081,8 +1137,7 @@ impl Files {
     }
 
     fn activate(&mut self, id: WidgetId) {
-        let at =
-            |list: WidgetId, count: usize| (0..count).find(|index| id == list.item(*index as u32));
+        let at = |list: WidgetId, count: usize| position(list, id, count);
         if let Some(index) = at(TAB, self.tabs.len()) {
             self.show_tab(index);
         } else if let Some(index) = at(DISK, self.found.len()) {
@@ -1126,6 +1181,11 @@ impl Files {
             }
         }
     }
+}
+
+/// Posizione di un componente in un elenco.
+fn position(list: WidgetId, id: WidgetId, count: usize) -> Option<usize> {
+    (0..count).find(|index| id == list.item(*index as u32))
 }
 
 fn eliminated(count: usize) -> String {
@@ -1191,6 +1251,42 @@ impl Application for Files {
             Action::Scroll(LIST, offset) => self.tab_mut().scroll = offset,
             Action::Scroll(PREVIEW, offset) => self.tab_mut().preview_scroll = offset,
             _ => {}
+        }
+    }
+
+    fn can_drag(&self, id: WidgetId) -> bool {
+        self.job.is_none()
+            && self.tab().place != Place::Trash
+            && position(ITEM, id, self.tab().items.len().min(MAX_SHOWN)).is_some()
+    }
+
+    fn drag(&mut self, drag: Drag) {
+        let was_dragging = self.dragged.take().is_some();
+        match drag {
+            Drag::Moved { source, over, at } => {
+                let tab = &self.tabs[self.current];
+                let item = position(ITEM, source, tab.items.len()).map(|index| &tab.items[index]);
+                // Trascinare un elemento non scelto riguarda solo quello.
+                if let Some(item) = item
+                    && !was_dragging
+                    && !tab.selected.contains(&item.path)
+                {
+                    self.choose(item.path.clone());
+                    self.show_preview();
+                }
+                let target = over.and_then(|over| self.target(over));
+                self.dragged = Some(Dragged { at, target });
+            }
+            Drag::Dropped { over, .. } => match over.and_then(|over| self.target(over)) {
+                // Nel frattempo può essere iniziato altro.
+                _ if self.job.is_some() || self.dialog.is_some() => {}
+                Some(Target::Folder(kind, folder)) => {
+                    self.transfer(kind, self.paths(), folder);
+                }
+                Some(Target::Trash) => self.delete(),
+                None => {}
+            },
+            Drag::Cancelled => {}
         }
     }
 

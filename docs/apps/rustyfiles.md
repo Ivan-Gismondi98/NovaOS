@@ -25,6 +25,18 @@ Il programma con cui si aprono, copiano, spostano ed eliminano i file. Le scelte
 | F2, F5, Canc | Rinomina, aggiorna, elimina |
 | Alt+Sinistra, Alt+Destra, Alt+Su | Indietro, avanti, cartella superiore |
 
+## Trascinare
+
+![RustyFiles in NOVA OS: una lettera trascinata su una cartella, con la scritta «Sposta in «Viaggi»», e l'elenco dopo lo spostamento](../design/prototipo/nova-os-trascinare.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+Gli elementi scelti si trascinano su una cartella dell'elenco, una scheda, Documenti, un disco o il Cestino. Accanto al puntatore si legge che cosa succederà lasciandoli lì.
+
+- **Nello stesso disco si spostano, verso un altro si copiano.** Così l'originale non parte con una chiavetta.
+- Dove non si può, per esempio dentro alla cartella stessa o su un disco in sola lettura, lasciarli non fa nulla.
+- Esc annulla. Dopo, vale il solito Annulla.
+
 ## Che cosa protegge i file
 
 - **Un originale non viene mai modificato.** Uno spostamento lo elimina solo quando la copia è completa, riletta, confrontata e permanente.
@@ -85,7 +97,7 @@ Su Linux:
 In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confrontando ogni punto dello schermo con l'immagine attesa, tranne le date di oggi:
 
 - `mario`, con il mouse: anteprima di un testo e di una fotografia, due schede, copia dalla chiavetta, ricerca, una cartella compressa ed estratta, eliminazione definitiva; poi sulla chiavetta sposta una lettera, crea una cartella ed elimina un file;
-- `anna`, con testo grande: apre con uno schermo tattile virtuale, elimina e annulla con i tasti, crea e rinomina una cartella; prepara un disco illeggibile e vi crea una cartella;
+- `anna`, con testo grande: apre con uno schermo tattile virtuale, elimina e annulla con i tasti, trascina una lettera in una cartella, crea e rinomina una cartella; prepara un disco illeggibile e vi crea una cartella;
 - dopo lo spegnimento, `nova-dev` controlla i file sul disco e quelli sulla chiavetta, compresi quelli non toccati, anche con `fsck.fat` e `fsck.exfat` se sono installati.
 
 **Non provato in QEMU:** uno spegnimento durante una copia, l'avviso per un disco tolto troppo presto, quello per un disco in sola lettura e una preparazione non riuscita, provati solo su Linux.
@@ -96,7 +108,8 @@ In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confro
 
 - Nessuna applicazione apre ancora i file: RustyFiles ne mostra soltanto i dettagli e l'anteprima.
 - Gli archivi con password e i formati diversi da ZIP non si aprono. Un archivio non si apre come una cartella.
-- Mancano il trascinamento e le anteprime dentro all'elenco.
+- Si trascina solo con il mouse e dentro alla stessa finestra. Con le dita l'elenco scorre: per spostare si usano Taglia e Incolla.
+- Mancano le anteprime dentro all'elenco.
 - Non hanno un'anteprima i JPEG oltre 32 MiB né, oltre 8 milioni di pixel, quelli progressivi e i PNG a passaggi.
 - Un file copiato prende la data della copia: il sistema non sa ancora assegnarne un'altra.
 - Un disco che il sistema sa leggere non si può svuotare con un solo comando, e a un disco non si può dare un nome.
