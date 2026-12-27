@@ -9,8 +9,8 @@ use nova_theme::{
 
 use crate::protocol::{Refusal, Reply, Request};
 use crate::{
-    Appearance, Applications, Error, Gestures, MAX_FAVORITES, MAX_MUTED, MAX_RECENT, MAX_TEXT,
-    NOON, Notifications, Preferences, TimeZone, Transparency, appearance,
+    Appearance, Applications, Component, Error, Gestures, MAX_FAVORITES, MAX_MUTED, MAX_RECENT,
+    MAX_TEXT, NOON, Notifications, Preferences, TimeZone, Transparency, appearance,
 };
 
 fn minute(hour: u8, minute: u8) -> MinuteOfDay {
@@ -291,6 +291,9 @@ fn favorite_and_recent_applications_fit_in_a_message() {
     applications.launched(&name(5));
     let recent = [5, 8, 7, 6, 4, 3].map(name);
     assert_eq!(applications.recent(), recent);
+    for component in Component::all() {
+        applications.hidden.set(component, true);
+    }
     let text = applications.to_string();
     assert!(text.len() <= MAX_TEXT, "{}", text.len());
     assert_eq!(Applications::parse(&text), Ok(applications.clone()));
@@ -316,6 +319,18 @@ fn the_initial_applications_can_be_saved_and_removed() {
     assert!(applications.is_favorite("rustyfiles"));
     assert!(applications.toggle_favorite("rustyfiles"));
     assert_eq!(applications.favorites(), ["impostazioni"]);
+}
+
+#[test]
+fn hidden_parts_of_the_desktop_are_kept() {
+    let mut applications = Applications::initial();
+    applications.hidden.set(Component::Date, true);
+    applications.hidden.set(Component::Volume, true);
+    applications.hidden.set(Component::Volume, false);
+    let text = applications.to_string();
+    assert!(text.ends_with("nascosto = data\n"), "{text}");
+    let newer = alloc::format!("{text}nascosto = parte-futura\n");
+    assert_eq!(Applications::parse(&newer), Ok(applications));
 }
 
 #[test]

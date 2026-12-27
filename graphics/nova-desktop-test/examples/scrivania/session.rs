@@ -696,9 +696,7 @@ impl Session {
                 if !is_style && picture.window != event.window {
                     continue;
                 }
-                if part == Part::Dock {
-                    self.state.pressed(event.kind);
-                }
+                self.state.pressed(part, event.kind);
                 picture.view.handle(&mut self.state.face(part), event.kind);
                 let request = picture.view.take_clipboard_request();
                 if let Some(text) = exchange(&mut self.desk, client, request)? {
@@ -723,10 +721,10 @@ impl Session {
             self.desk.windows.news_sent(client, &news);
             self.state.apply(news);
         }
-        if let Some(event) = self.state.check_hold()
-            && let Some((dock, ..)) = &mut shell.parts[Part::Dock as usize]
+        if let Some((part, event)) = self.state.check_hold()
+            && let Some((picture, ..)) = &mut shell.parts[part as usize]
         {
-            dock.view.handle(&mut self.state.face(Part::Dock), event);
+            picture.view.handle(&mut self.state.face(part), event);
         }
         if self.state.needs_gestures() {
             self.state.set_gestures(self.services.gestures());

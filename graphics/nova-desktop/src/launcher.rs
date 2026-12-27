@@ -1,5 +1,6 @@
 //! Launcher: ricerca, applicazioni preferite, recenti e installate, uscita.
 
+use nova_preferences::Component;
 use nova_ui::core::{
     ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId,
 };
@@ -66,13 +67,25 @@ fn all(state: &State) -> Vec<Node> {
             TextRole::Body,
         )];
     }
+    let mut sections = chosen(state);
+    sections.push(Node::text("Tutte le applicazioni", TextRole::Label));
+    sections.push(rows(state, 0..state.installed.len()));
+    sections
+}
+
+/// Applicazioni preferite e recenti, se l'utente le vuole vedere.
+pub(crate) fn chosen(state: &State) -> Vec<Node> {
     let mut sections = Vec::new();
     let favorites = state.applications.favorites();
-    if let Some(grid) = grid(state, FAVORITE, favorites) {
+    if state.shows(Component::Favorites)
+        && let Some(grid) = grid(state, FAVORITE, favorites)
+    {
         sections.push(Node::text("Preferite", TextRole::Label));
         sections.push(grid);
     }
-    if let Some(grid) = grid(state, RECENT, state.applications.recent()) {
+    if state.shows(Component::Recent)
+        && let Some(grid) = grid(state, RECENT, state.applications.recent())
+    {
         sections.push(Node::row([
             Node::text("Recenti", TextRole::Label),
             Node::spacer(),
@@ -80,8 +93,6 @@ fn all(state: &State) -> Vec<Node> {
         ]));
         sections.push(grid);
     }
-    sections.push(Node::text("Tutte le applicazioni", TextRole::Label));
-    sections.push(rows(state, 0..state.installed.len()));
     sections
 }
 

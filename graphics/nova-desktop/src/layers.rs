@@ -2,6 +2,7 @@
 
 use nova_display_protocol::{Desktops, Margins, Panel, Place, Point, Size};
 use nova_interaction::Operation;
+use nova_preferences::Component;
 use nova_ui::View;
 use nova_ui::core::{
     Align, ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId,
@@ -218,15 +219,26 @@ pub(crate) fn bar(state: &State, theme: &ResolvedTheme, width: f32) -> Layer {
         1 => String::new(),
         _ => format!("{} di {count}", desktop_name(current)),
     };
-    let date = if width < DATE_WIDTH * theme.text_scale.factor() {
+    let date = if !state.shows(Component::Date) || width < DATE_WIDTH * theme.text_scale.factor() {
         ""
     } else {
         state.date.as_str()
     };
+    let system = if state.shows(Component::SystemName) {
+        "NOVA OS"
+    } else {
+        ""
+    };
+    // Il nome resta per chi usa un lettore dello schermo.
+    let user = if state.shows(Component::UserName) {
+        Node::button(USER, state.user.as_str(), ButtonStyle::Plain).leading_icon("user")
+    } else {
+        Node::icon_button(USER, "user", state.user.as_str())
+    };
     let content = Node::row([
         Node::row([]).width(Length::Fixed(base::SPACE_1)),
         Node::picture("simbolo-semplificato", 24.0),
-        Node::text("NOVA OS", TextRole::Heading),
+        Node::text(system, TextRole::Heading),
         Node::button(APPLICATIONS, "Applicazioni", ButtonStyle::Plain),
         Node::button(WINDOWS, "Finestre", ButtonStyle::Plain),
         Node::text(desktop, TextRole::Body).secondary(),
@@ -235,7 +247,7 @@ pub(crate) fn bar(state: &State, theme: &ResolvedTheme, width: f32) -> Layer {
         Node::text(state.time.as_str(), TextRole::Label),
         Node::icon_button(CONTROLS, "sliders", "Controlli rapidi"),
         notifications::button(state),
-        Node::button(USER, state.user.as_str(), ButtonStyle::Plain).leading_icon("user"),
+        user,
         Node::row([]).width(Length::Fixed(base::SPACE_1)),
     ])
     .gap(base::SPACE_3)
@@ -468,7 +480,7 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
             let shortcut = state.shortcut(Operation::EditMode);
             items.push(Node::menu_item(
                 EDIT,
-                "Modifica il dock",
+                "Modifica la scrivania",
                 shortcut.as_deref(),
             ));
             if state.can_lock {

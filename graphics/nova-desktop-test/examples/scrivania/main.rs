@@ -637,6 +637,19 @@ fn mario_controls(session: &mut Session) -> Outcome {
     session.look("non-disturbare")?;
     session.key(ESCAPE)?;
     session.look("chiusi")?;
+    // Una riga nascosta si vede subito nell'anteprima, e poi nei controlli.
+    session.call(Shortcut::Edit, "e")?;
+    session.look("modifica")?;
+    session.click(Part::Menu, "Controlli")?;
+    session.look("anteprima")?;
+    session.click(Part::Menu, "Versione del sistema")?;
+    session.look("senza-versione")?;
+    session.click(Part::Menu, "Fine")?;
+    session.look("salvata")?;
+    session.click(Part::Bar, "Controlli rapidi")?;
+    session.look("controlli-ridotti")?;
+    session.key(ESCAPE)?;
+    session.look("richiusi")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
@@ -858,6 +871,22 @@ fn mario_layout(session: &mut Session) -> Outcome {
     session.drag(Part::Dock, "Ricette", "Appunti", "riordinate")?;
     session.click(Part::Menu, "Fine")?;
     session.look("salvata")?;
+    // Dalla barra si nascondono le sue parti e quelle del launcher.
+    session.click_secondary(Part::Bar, "Finestre")?;
+    session.look("barra")?;
+    session.click(Part::Menu, "Data")?;
+    session.click(Part::Menu, "Nome del sistema")?;
+    session.look("barra-ridotta")?;
+    session.click(Part::Menu, "Launcher")?;
+    session.look("launcher")?;
+    session.click(Part::Menu, "Applicazioni preferite")?;
+    session.look("launcher-ridotto")?;
+    session.click(Part::Menu, "Fine")?;
+    session.look("tutto-salvato")?;
+    session.click(Part::Dock, "Applicazioni")?;
+    session.look("senza-preferite")?;
+    session.key(ESCAPE)?;
+    session.look("launcher-chiuso")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
@@ -868,8 +897,9 @@ fn anna_layout(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.call(Shortcut::Edit, "e")?;
     session.look("modifica")?;
-    session.key(TAB)?;
-    session.key(TAB)?;
+    for _ in 0..6 {
+        session.key(TAB)?;
+    }
     session.key(ENTER)?;
     session.look("di-lato")?;
     session.key(TAB)?;
@@ -1227,7 +1257,7 @@ const VIRTUAL_DESKTOPS: [Turn; 3] = [
 ];
 
 /// Inizio del cursore della dimensione.
-const SMALLER: (i32, i32) = (474, 216);
+const SMALLER: (i32, i32) = (474, 258);
 
 const GESTURE_CHOICES: [Turn; 2] = [
     ("mario", "", mario_gestures, End::LogOut),
