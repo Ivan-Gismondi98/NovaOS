@@ -34,8 +34,9 @@ fn check_usage(program: &Program) {
         },
         ..Launch::ORDINARY
     };
-    let child = ok(program.start_with(&launch, None));
+    // Prima di avviarlo: può già lavorare mentre questo programma riprende.
     let start = nova_rt::now();
+    let child = ok(program.start_with(&launch, None));
     let pause = Duration::from_millis(50);
     ok(nova_rt::sleep(pause));
     let first = ok(usage(&child.0));
@@ -44,7 +45,9 @@ fn check_usage(program: &Program) {
     let elapsed = (nova_rt::now() - start).as_nanos();
     assert!(
         first.processor < second.processor && u128::from(second.processor) <= elapsed,
-        "tempo di processore errato"
+        "tempo di processore errato: {} e {} ns in {elapsed}",
+        first.processor,
+        second.processor
     );
     assert!(
         first.limit == PAGES && first.pages > 0 && first.pages <= PAGES && first.processors > 0,
