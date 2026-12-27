@@ -82,6 +82,12 @@ pub(super) const TARGETS: &[Target] = &[
         run: rescue_ext4,
         is_fixed: true,
     },
+    Target {
+        name: "ext4-eliminazione",
+        seeds: || ext4_seeds(),
+        run: eliminate_ext4,
+        is_fixed: true,
+    },
 ];
 
 /// Posizione e contenuto di un settore, preceduti una volta sola dal numero di settori del disco.
@@ -547,6 +553,34 @@ fn repair_ext4(data: &[u8]) {
             again.is_ok_and(|report| report.is_clean()),
             "riparazione incompleta"
         );
+    }
+}
+
+/// Accettando una perdita alla volta il disco torna integro, oppure l'operazione si rifiuta senza scrivere.
+fn eliminate_ext4(data: &[u8]) {
+    const MAX_LOSSES: usize = 20;
+    let mut disk = Memory::new(data, false);
+    for _ in 0..MAX_LOSSES {
+        disk.work = 0;
+        let Ok(outcome) = nova_ext4_check::repair(&mut &mut disk, || 1) else {
+            return;
+        };
+        let losses = nova_ext4_check::losses(&mut &mut disk, || 1);
+        let Some(loss) = losses
+            .ok()
+            .and_then(|losses| losses.list.into_iter().next())
+        else {
+            return;
+        };
+        assert!(!outcome.left.is_clean(), "perdita in un disco integro");
+        let before = disk.content.clone();
+        let result = nova_ext4_check::eliminate(&mut &mut disk, loss.clone().confirm(), || 1);
+        if result.is_err() {
+            assert!(disk.content == before, "scrittura inutile");
+            return;
+        }
+        let again = nova_ext4_check::eliminate(&mut &mut disk, loss.confirm(), || 1);
+        assert!(again.is_err(), "conferma usata due volte");
     }
 }
 

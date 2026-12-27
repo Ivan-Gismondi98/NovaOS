@@ -259,6 +259,18 @@ impl Superblock {
         put_u32(&mut self.raw, 0x60, value);
     }
 
+    /// Dimentica le modifiche in sospeso.
+    pub(crate) fn clear_pending(&mut self) {
+        let value = self.u32(0x60) & !RECOVER;
+        put_u32(&mut self.raw, 0x60, value);
+        put_u32(&mut self.raw, 0xe8, 0);
+    }
+
+    /// I file possono indicare i propri blocchi con gli extent.
+    pub(crate) fn has_extents(&self) -> bool {
+        self.u32(0x60) & 0x40 != 0
+    }
+
     pub(crate) fn has_errors(&self) -> bool {
         u16_at(&self.raw, STATE) & HAS_ERRORS != 0
     }

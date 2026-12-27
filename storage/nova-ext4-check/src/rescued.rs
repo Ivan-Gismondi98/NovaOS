@@ -141,7 +141,7 @@ impl fmt::Display for Fate {
 }
 
 /// Testo di un percorso. Un nome può contenere caratteri che cambiano il significato delle righe.
-struct Shown<'a>(&'a [u8]);
+pub(crate) struct Shown<'a>(pub(crate) &'a [u8]);
 
 impl fmt::Display for Shown<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

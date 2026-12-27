@@ -13,7 +13,7 @@ L'esame legge soltanto. Riporta:
 - se si può tornare alla versione precedente;
 - se il filesystem dei dati si può aprire.
 
-A parte si può chiedere il [controllo completo dei dati](../storage/controllo-ext4.md), che legge ogni file e cartella. Se trova danni irrecuperabili, elenca i [file che si perderebbero](../storage/controllo-ext4.md#ciò-che-si-perderebbe), e può [copiare su un altro disco](../storage/controllo-ext4.md#recupero-su-un-altro-disco) tutto ciò che si legge ancora.
+A parte si può chiedere il [controllo completo dei dati](../storage/controllo-ext4.md), che legge ogni file e cartella. Se trova danni irrecuperabili, elenca i [file che si perderebbero](../storage/controllo-ext4.md#ciò-che-si-perderebbe), e può [copiare su un altro disco](../storage/controllo-ext4.md#recupero-su-un-altro-disco) tutto ciò che si legge ancora. Le parti irrecuperabili si [eliminano](../storage/controllo-ext4.md#eliminazione-con-conferma) solo dopo una conferma per ogni file.
 
 Ogni versione si può anche confrontare con l'immagine firmata da cui proviene: il [volume del sistema](versioni-del-sistema.md#disco) non cambia mai durante l'uso, quindi ogni differenza è un'alterazione.
 
@@ -24,6 +24,7 @@ Ogni versione si può anche confrontare con l'immagine firmata da cui proviene: 
 | Tabella delle partizioni | La ricostruisce dalla seconda copia | Prima di ogni altra, se è danneggiata. Mai se il disco usa ora un altro formato |
 | Versione precedente | La rende attiva. Quella attuale resta sul disco | Se in passato ha completato un avvio |
 | Dati | Corregge il filesystem senza eliminare nulla, oppure non scrive | Se il controllo trova solo danni di questo tipo |
+| Dati irrecuperabili | Elimina ciò che è perso di un solo file o cartella | Dopo la conferma dell'utente per quel file. Mai da sola |
 | Reinstallazione | Riscrive programma di scelta e sistema da un'immagine firmata, di qualunque versione | Sempre |
 
 La reinstallazione usa il posto della versione non attiva, che diventa attiva solo alla fine. Se lo stato è illeggibile usa il primo posto e ricrea lo stato.
@@ -39,6 +40,6 @@ In QEMU, `recupero`: il disco ha anche i dati danneggiati, che si riparano prima
 ## Limiti attuali
 
 - Una versione meno recente può non saper leggere dati scritti da quella successiva.
-- Se nei dati un file è irrecuperabile non si ripara nulla: si copiano su un altro disco i file leggibili, oppure si usa una [copia di sicurezza](../storage/copie-di-sicurezza.md).
+- Se nei dati un file è irrecuperabile non si ripara nulla: si copiano su un altro disco i file leggibili, poi si eliminano le parti perse con una conferma per ogni file, oppure si usa una [copia di sicurezza](../storage/copie-di-sicurezza.md).
 - Le applicazioni installate, che stanno tra i dati, non vengono controllate.
 - Il programma di scelta della versione non è firmato.

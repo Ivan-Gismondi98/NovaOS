@@ -84,7 +84,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Volume del sistema | In sola lettura, garantita dal driver del disco: resta identico all'immagine firmata. Approvata per delega, da rivedere | [0080](0080-volume-del-sistema-in-sola-lettura.md) |
 | Riparazione | Reinstallazione da un'immagine firmata, conservando i dati, oppure ritorno alla versione precedente. Approvata per delega, da rivedere | [0081](0081-riparazione.md) |
 | Riparazione dei dati | Controllo completo di ext4 in Rust; si corregge solo ciò che non elimina nulla, altrimenti non si scrive. Approvata per delega, da rivedere | [0169](0169-controllo-ext4.md) |
-| Riparazione che elimina | Solo dopo aver tentato il recupero, mostrato i dati persi e ricevuto una conferma per ogni file. Approvata da Il Señor il 27 dicembre 2026, realizzati l'elenco dei dati persi e il recupero su un altro disco | [0193](0193-riparazione-che-elimina.md) |
+| Riparazione che elimina | Solo dopo aver tentato il recupero, mostrato i dati persi e ricevuto una conferma per ogni file. Approvata da Il Señor il 27 dicembre 2026, realizzata, tranne la finestra per l'utente | [0193](0193-riparazione-che-elimina.md) |
 | Supporto di installazione | Un solo supporto per installare e riparare, con un ambiente minimo e il supporto in sola lettura. Approvata per delega, da rivedere | [0082](0082-supporto-di-installazione.md) |
 | Spegnimento | Registri e valori delle tabelle ACPI, senza eseguire codice del firmware. Approvata per delega, da rivedere | [0083](0083-spegnimento.md) |
 | Diagnostica | Resoconto di testo a ogni avvio, solo locale e senza dati personali. Approvata per delega, da rivedere | [0085](0085-diagnostica-locale.md) |

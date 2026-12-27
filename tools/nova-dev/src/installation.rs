@@ -41,6 +41,8 @@ const SYSTEM_VOLUME: &str = "sistema.img";
 /// Disco su cui il supporto copia i dati, e file che deve trovarci.
 const RESCUE_DISK: u32 = 2;
 const RESCUED: [&str; 2] = ["prova del recupero", "lettera.txt"];
+/// File di cui si perde il contenuto.
+const DAMAGED: &str = "rovinato.txt";
 const VERSION: [u32; 3] = [1, 0, 0];
 
 pub(crate) struct Image {
@@ -188,7 +190,7 @@ pub(crate) fn create(
         Devices::Damaged => {
             // Vuoto, per i dati recuperati.
             create_disk(directory, RESCUE_DISK)?;
-            add_file(&mut disk)?;
+            add_files(&mut disk)?;
             damage_data(&mut disk)?;
             damage(&mut disk)?;
         }
@@ -266,8 +268,8 @@ fn letter() -> Vec<u8> {
     (0..700_001_u32).map(|at| (at / 251) as u8).collect()
 }
 
-/// Aggiunge ai dati un file da recuperare.
-fn add_file(disk: &mut Image) -> Result<(), Error> {
+/// Aggiunge ai dati un file da recuperare, e uno che non si legge più.
+fn add_files(disk: &mut Image) -> Result<(), Error> {
     let failed = |error| format!("file non aggiunto ai dati: {error:?}");
     let report = nova_recovery::inspect(disk);
     let data = report
@@ -283,7 +285,28 @@ fn add_file(disk: &mut Image) -> Result<(), Error> {
     let file = files.create(folder, file.map_err(failed)?, Kind::File);
     let file = file.map_err(failed)?.node;
     files.write(file, 0, &letter()).map_err(failed)?;
-    Ok(files.unmount().map_err(failed)?)
+    let name = Name::new(DAMAGED.as_bytes()).map_err(failed)?;
+    let damaged = files.create(folder, name, Kind::File);
+    let damaged = damaged.map_err(failed)?.node;
+    files.write(damaged, 0, &letter()).map_err(failed)?;
+    files.unmount().map_err(failed)?;
+
+    // Le descrizioni dei file stanno nella tabella indicata all'inizio del secondo blocco, e contengono al byte 40
+    // l'elenco dei blocchi.
+    const BLOCK: usize = 4096;
+    const FILE: u64 = 256;
+    let content = content(disk, &data)?;
+    let table = content[BLOCK + 8..]
+        .first_chunk()
+        .ok_or("tabella assente")?;
+    let start = u64::from(u32::from_le_bytes(*table)) * BLOCK as u64 + (damaged.0 - 1) * FILE + 40;
+    let sector = start / SECTOR as u64;
+    let mut raw = [0; SECTOR];
+    disk.read(data.first + sector, &mut raw)
+        .map_err(|_| "disco non letto")?;
+    let at = (start % SECTOR as u64) as usize;
+    raw[at..at + 60].fill(0xff);
+    write(disk, data.first + sector, &raw)
 }
 
 /// Controlla che il file sia stato copiato sull'altro disco, con il rapporto.
@@ -307,7 +330,7 @@ pub(crate) fn check_rescued(directory: &Path) -> Result<(), Error> {
     }
     let report = read(&[nova_recovery::REPORT]).map_err(failed)?;
     let report = String::from_utf8(report)?;
-    if !report.contains("cartella leggibile solo in parte") {
+    if !report.contains("rovinato.txt: copiati 0 byte") {
         return Err(format!("rapporto del recupero inatteso: {report}").into());
     }
     Ok(())

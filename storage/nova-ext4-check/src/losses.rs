@@ -11,6 +11,7 @@ use crate::inode::{self, Inode};
 use crate::overlay::Overlay;
 use crate::pieces::Pieces;
 use crate::scan::{ROOT, scan};
+use crate::sum::sum;
 use crate::volume::{Used, Volume};
 use crate::{Borrowed, Error, MAX_LOSSES, Problem, apply};
 
@@ -65,6 +66,8 @@ pub struct Loss {
     /// Un file può avere più nomi, oppure nessuno.
     pub paths: Vec<Path>,
     pub damage: Damage,
+    /// Cambia se cambia ciò che è danneggiato: una conferma vale solo per ciò che è stato mostrato.
+    pub(crate) seal: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -77,33 +80,81 @@ pub struct Losses {
 /// Elenca ciò che [`repair`](crate::repair) non può correggere. Vuoto se non si perde nulla. Il disco non cambia: se
 /// restano modifiche in sospeso, si completano solo in memoria.
 pub fn losses<D: Disk>(disk: &mut D, now: Now) -> Result<Losses, Error> {
+    let (found, is_partial) = find(disk, now)?;
+    let list = found.into_iter().map(|(_, loss)| loss).collect();
+    Ok(Losses { list, is_partial })
+}
+
+/// Le perdite, ognuna con il problema da cui viene. Il secondo valore è vero se ce ne sono altre.
+pub(crate) fn find<D: Disk>(disk: &mut D, now: Now) -> Result<(Vec<(Problem, Loss)>, bool), Error> {
     let mut overlay = Overlay::new(disk);
     if !complete(&mut overlay, now)? {
+        let (mut volume, _) = scan(&mut overlay)?;
         let journal = Loss {
             number: 0,
             kind: None,
             paths: Vec::new(),
             damage: Damage::Journal,
+            seal: seal(&mut volume, Problem::Journal, 0)?,
         };
-        return Ok(Losses {
-            list: [journal].into(),
-            is_partial: true,
-        });
+        return Ok(([(Problem::Journal, journal)].into(), true));
     }
     let (mut volume, scan) = scan(&mut overlay)?;
+    let broken = scan.broken;
     let problems = scan.report.lossy;
-    let mut losses = Losses {
-        list: Vec::new(),
-        is_partial: problems.len() == MAX_LOSSES,
-    };
+    let mut is_partial = problems.len() == MAX_LOSSES;
+    let mut found = Vec::new();
     if problems.is_empty() {
-        return Ok(losses);
+        return Ok((found, false));
     }
     let search = Search::run(&mut volume, &problems)?;
+    let mut names = BTreeSet::new();
     for problem in problems {
-        search.add(problem, &mut losses.list);
+        if let Problem::Name { directory, file } = problem {
+            // Prima va risolta la cartella: i suoi nomi possono cambiare.
+            if broken.contains(&directory) {
+                is_partial = true;
+                continue;
+            }
+            if !names.insert((directory, file)) {
+                continue;
+            }
+        }
+        let mut list = Vec::new();
+        search.add(problem, &mut list);
+        for mut loss in list {
+            loss.seal = seal(&mut volume, problem, loss.number)?;
+            found.push((problem, loss));
+        }
     }
-    Ok(losses)
+    Ok((found, is_partial))
+}
+
+/// Somma di ciò da cui dipende una perdita.
+fn seal<D: Disk>(volume: &mut Volume<'_, D>, problem: Problem, number: u32) -> Result<u32, Error> {
+    let number = match problem {
+        Problem::Journal => volume.superblock.journal().unwrap_or(0),
+        Problem::Name { directory, .. } => directory,
+        _ => number,
+    };
+    let superblock = &volume.superblock;
+    if !(1..=superblock.groups * superblock.inodes_per_group).contains(&number) {
+        return Ok(0);
+    }
+    let inode = volume.inode(number)?;
+    let mut value = sum(!0, &inode.raw);
+    if let Problem::Attributes(block) = problem {
+        value = sum(value, &volume.block(block)?);
+    }
+    if inode.kind() == Some(inode::Kind::Directory) {
+        let system = volume.system_blocks()?;
+        for piece in Pieces::of(&inode, volume, &system)?.list {
+            for block in piece.block..piece.block + piece.count {
+                value = sum(value, &volume.block(block)?);
+            }
+        }
+    }
+    Ok(value)
 }
 
 /// Completa le modifiche in sospeso. Falso se il registro non lo permette.
@@ -228,7 +279,8 @@ impl Search {
                 .flat_map(|piece| piece.block..piece.block + piece.count)
             {
                 let data = volume.block(block)?;
-                for (number, name) in directory::readable(&data) {
+                for entry in directory::readable(&data) {
+                    let (number, name) = (entry.number, entry.name);
                     count += 1;
                     if !(search.wanted.contains(&number) || directories.contains(&number)) {
                         continue;
@@ -271,6 +323,7 @@ impl Search {
             kind: self.details.get(&number).and_then(|details| details.kind),
             paths: self.paths(number),
             damage,
+            seal: 0,
         };
         match problem {
             Problem::File(number) => {
@@ -311,6 +364,7 @@ impl Search {
                         .map(|(folder, name)| self.path(*folder, name))
                         .collect(),
                     damage: Damage::Name,
+                    seal: 0,
                 });
             }
             Problem::Attributes(block) => {
@@ -362,7 +416,7 @@ impl Details {
         let superblock = &volume.superblock;
         let size = inode.size();
         let is_size_certain = superblock.has_sums && inode.is_intact(superblock);
-        let found = pieces.blocks() * superblock.block_size as u64;
+        let limit = if is_size_certain { size } else { u64::MAX };
         Self {
             kind: inode.kind().map(|kind| match kind {
                 inode::Kind::File => Kind::File,
@@ -371,11 +425,7 @@ impl Details {
             }),
             size,
             is_size_certain,
-            readable: if is_size_certain {
-                found.min(size)
-            } else {
-                found
-            },
+            readable: pieces.bytes(superblock.block_size as u64, limit),
         }
     }
 }

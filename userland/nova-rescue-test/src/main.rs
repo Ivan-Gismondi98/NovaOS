@@ -21,7 +21,7 @@ use nova_install_medium::Medium;
 use nova_install_plan::{Content, Mode, Plan, Sizes};
 use nova_installer::Source;
 use nova_partition::Guid;
-use nova_recovery::{Damage, Losses, Overlay};
+use nova_recovery::{Damage, Losses};
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle};
 use nova_supervision::rescue::{DISK, MEDIUM, PROTOCOL, RESTART_CODE, START};
@@ -164,7 +164,7 @@ fn work(medium: &mut Remote, disk: &mut Remote, target: Option<Remote>) -> Resul
                 report = nova_recovery::inspect(disk).map_err(Problem::Recovery)?;
                 log!("Tabella delle partizioni ricostruita");
             }
-            examine_losses(disk, &report, target)?;
+            resolve_losses(disk, &report, target)?;
             let data = nova_recovery::repair_data(disk, &report, now).map_err(Problem::Recovery)?;
             if !data.left.is_clean() {
                 return Err(Problem::Data(data.left));
@@ -189,21 +189,18 @@ fn work(medium: &mut Remote, disk: &mut Remote, target: Option<Remote>) -> Resul
     Ok(())
 }
 
-/// Danneggia un file o una cartella soltanto in memoria: l'elenco deve indicare quello, e il disco vero restare intatto.
-/// Poi copia il resto in `target`.
-fn examine_losses(
+/// Controlla ciò che si perderebbe, lo copia in `target` ed elimina le parti irrecuperabili di un file, come se
+/// l'utente avesse prima rifiutato e poi accettato.
+fn resolve_losses(
     disk: &mut Remote,
     report: &nova_recovery::Report,
     target: Option<Remote>,
 ) -> Result<(), Problem> {
     let losses = nova_recovery::data_losses(disk, report, now).map_err(Problem::Recovery)?;
-    if losses != Losses::default() {
-        return Err(Problem::Losses(losses));
+    if losses == Losses::default() {
+        return Ok(());
     }
-    let mut copy = Overlay::new(disk);
-    damage_file(&mut copy, report.parts.data.first).map_err(|_| Problem::Disk)?;
-    let losses = nova_recovery::data_losses(&mut copy, report, now).map_err(Problem::Recovery)?;
-    let [loss] = &losses.list[..] else {
+    let ([loss], Some(target)) = (&losses.list[..], target) else {
         return Err(Problem::Losses(losses));
     };
     let ([path], Damage::Content { .. }) = (&loss.paths[..], &loss.damage) else {
@@ -212,14 +209,11 @@ fn examine_losses(
     let path = String::from_utf8_lossy(&path.bytes);
     log!("Si perderebbe solo {path}: {:?}", loss.damage);
 
-    let Some(target) = target else {
-        return Ok(());
-    };
     let target = nova_fat::format_exfat(target, 1).map_err(Problem::Target)?;
     let mut target = FatFileSystem::mount_to_change(target, now).map_err(Problem::Target)?;
     let folder = target.root();
     let place: (&mut dyn FileSystem, _) = (&mut target, folder);
-    let rescued = nova_recovery::rescue_data(&mut copy, report, place, now, &mut |_| ());
+    let rescued = nova_recovery::rescue_data(disk, report, place, now, &mut |_| ());
     let rescued = rescued.map_err(Problem::Recovery)?;
     target.unmount().map_err(Problem::Target)?;
     log!(
@@ -228,33 +222,25 @@ fn examine_losses(
         rescued.bytes,
         rescued.items.len()
     );
-    Ok(())
-}
 
-/// Rovina l'elenco dei blocchi del primo file, o cartella, dopo quelli interni.
-fn damage_file(disk: &mut impl Disk, first: u64) -> Result<(), DiskError> {
-    const BLOCK: usize = 4096;
-    const FILE: usize = 256;
-    const INTERNAL: usize = 11;
-    let read = |disk: &mut _, block: u64| {
-        let mut data = vec![0; BLOCK];
-        Disk::read(disk, first + block * 8, &mut data).map(|()| data)
-    };
-    let groups = read(disk, 1)?;
-    let table = groups[8..]
-        .first_chunk()
-        .map(|bytes| u32::from_le_bytes(*bytes));
-    let table = u64::from(table.ok_or(DiskError)?);
-    for index in 0..16 {
-        let mut data = read(disk, table + index)?;
-        let skipped = if index == 0 { INTERNAL } else { 0 };
-        let mut files = data.as_chunks_mut::<FILE>().0.iter_mut().skip(skipped);
-        if let Some(file) = files.find(|file| matches!(file[1] >> 4, 4 | 8)) {
-            file[0x28..0x28 + 60].fill(0xff);
-            return disk.write(first + (table + index) * 8, &data);
-        }
+    // Nessuna conferma: la riparazione si rifiuta.
+    let refused = nova_recovery::repair_data(disk, report, now).map_err(Problem::Recovery)?;
+    // Conferma negata: si è vista solo l'anteprima.
+    nova_recovery::preview_data(disk, report, loss, now).map_err(Problem::Recovery)?;
+    let after = nova_recovery::data_losses(disk, report, now).map_err(Problem::Recovery)?;
+    if refused.left.is_repairable() || after != losses {
+        return Err(Problem::Losses(after));
     }
-    Err(DiskError)
+    log!("Senza conferma il disco non cambia");
+    let operation = nova_recovery::eliminate_data(disk, report, loss.clone().confirm(), now);
+    let operation = operation.map_err(Problem::Recovery)?;
+    log!("Eliminato con conferma: {operation}");
+    let again = nova_recovery::eliminate_data(disk, report, loss.clone().confirm(), now);
+    if again.is_ok() {
+        return Err(Problem::Losses(losses));
+    }
+    log!("Una conferma vale una volta sola");
+    Ok(())
 }
 
 fn install(

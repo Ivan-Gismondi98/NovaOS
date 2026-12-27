@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod disk;
+mod eliminate;
 mod rescue;
 
 use disk::{Memory, block_of, contents, debugfs, e2fsck, linux, nova, now};
@@ -221,7 +222,7 @@ fn a_damaged_file_says_what_can_still_be_read() {
             "block[2] 0x7fffffff",
             &["/uno/altro nome", "/uno/due/file3"],
             70_000,
-            17 * 4096,
+            70_000 - 4096,
         ),
     ] {
         let damaged = debugfs(data, &format!("sif {path} {command}"));
@@ -505,6 +506,7 @@ fn damage_at_random(name: &str, data: &[u8], places: &[Vec<usize>], seed: u64) {
     assert_eq!(outcome.found, found, "{what}");
     if !found.is_repairable() {
         assert_eq!(disk.writes.get(), 0, "{what}");
+        eliminate::check(&what, data, &disk.copy());
         return;
     }
     assert!(outcome.left.is_clean(), "{what}: {outcome:?}");
