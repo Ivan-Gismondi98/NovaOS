@@ -220,12 +220,13 @@ Peso 8, in corso.
 - da fare: RustySecurity
 - QEMU, `interazione`: riconoscimento dei gesti in un servizio separato, che può ripartire
 - QEMU, `gesti`: profili e gesti scelti da ogni utente nelle Impostazioni
+- QEMU, `gesti`: tempo del doppio clic e movimento tollerato in ogni applicazione, a scelta dell'utente
 - QEMU, `lettore`: lettore dello schermo, che segue il componente in uso anche a schermo bloccato
 - da fare: voce italiana del lettore dello schermo
 - QEMU, `scorciatoie`: scorciatoie da tastiera scelte da ogni utente
 - QEMU, `fuso-orario`: fuso orario di ogni utente e ora legale per orologio, aspetto automatico e date
 - da fare: data e ora regolabili, anche dalla rete
-- da fare: clic e pressioni personalizzabili, esportazione dei profili
+- da fare: operazioni assegnabili a clic e pressioni, esportazione dei profili
 - QEMU, `disposizione`: Edit Mode per posizione, dimensione e ordine del dock
 - QEMU, `disposizione`: applicazioni del dock riordinate con il trascinamento
 - da fare: Edit Mode per barra, launcher e Controlli rapidi

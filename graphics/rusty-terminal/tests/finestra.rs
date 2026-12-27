@@ -9,7 +9,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use nova_display_protocol::{Button, Configuration, EventKind, Modifiers, Point, Scale, Size};
+use nova_display_protocol::{
+    Button, Configuration, EventKind, Modifiers, Point, Pointing, Scale, Size,
+};
 use nova_ui::core::{Rect, Role, SemanticNode};
 use nova_ui::{Application as _, ClipboardRequest, View};
 use rusty_terminal::{Ending, FONT, Program, SIZE, Terminal};
@@ -157,19 +159,20 @@ impl Window {
     }
 
     fn point_at(&mut self, x: f32, y: f32, is_pressed: Option<bool>) {
+        self.point_later(x, y, is_pressed, Duration::ZERO);
+    }
+
+    fn point_later(&mut self, x: f32, y: f32, is_pressed: Option<bool>, time: Duration) {
         let position = Point {
             x: (x * Point::UNIT as f32) as i32,
             y: (y * Point::UNIT as f32) as i32,
         };
-        self.send(EventKind::PointerMoved {
-            position,
-            time: Duration::ZERO,
-        });
+        self.send(EventKind::PointerMoved { position, time });
         if let Some(is_pressed) = is_pressed {
             self.send(EventKind::PointerButton {
                 button: Button::Primary,
                 is_pressed,
-                time: Duration::ZERO,
+                time,
             });
         }
     }
@@ -263,6 +266,32 @@ fn text_can_be_selected_and_copied() {
     assert_eq!(window.typed(), "");
     window.send(EventKind::Text('a'));
     assert_eq!(window.copied(), None);
+}
+
+#[test]
+fn the_user_chooses_how_slow_a_double_click_can_be() {
+    let mut window = Window::new();
+    window.show("una riga");
+    let (x, y) = window.cell(0, 5);
+    // Millisecondi tra i due clic, e tempo scelto.
+    for (start, pause, limit, selected) in [
+        (0, 700, None, None),
+        (10_000, 700, Some(1000), Some("riga")),
+        (20_000, 700, Some(200), None),
+    ] {
+        if let Some(limit) = limit {
+            window.send(EventKind::PointingSet(Pointing {
+                double_click: Duration::from_millis(limit),
+                ..Pointing::default()
+            }));
+        }
+        for time in [start, start + pause] {
+            let time = Duration::from_millis(time);
+            window.point_later(x, y, Some(true), time);
+            window.point_later(x, y, Some(false), time);
+        }
+        assert_eq!(window.copied().as_deref(), selected, "{pause} ms");
+    }
 }
 
 #[test]

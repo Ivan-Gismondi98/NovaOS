@@ -11,7 +11,8 @@ use nova_display_protocol::control::{Program as Access, Rights};
 use nova_display_protocol::{
     Appearance, Button, Configuration, Cursor, Damage, Denial, Desktops, EventKind, Image, Images,
     Layout, MAX_EVENTS, Margins, Message, Modifiers, Motion, News, Notification, Operation, Panel,
-    Phase, Place, Point, Refusal, Request, Scale, Shortcut, Size, ThemeName, Title, WindowId,
+    Phase, Place, Point, Pointing, Refusal, Request, Scale, Shortcut, Size, ThemeName, Title,
+    WindowId,
 };
 
 use crate::*;
@@ -1265,6 +1266,26 @@ fn programs_learn_the_latest_appearance() {
     assert_eq!(manager.events(late.client)[0].kind, latest);
     // Lo stesso aspetto non si ripete.
     manager.set_style(STYLE, appearance("deep-blue"));
+    assert_eq!(early.take(&mut manager, 0), []);
+}
+
+#[test]
+fn programs_learn_how_the_user_clicks() {
+    let mut manager = manager();
+    let mut early = Program::new(&mut manager);
+    let pointing = |milliseconds, movement_percent| Pointing {
+        double_click: Duration::from_millis(milliseconds),
+        movement_percent,
+    };
+    // Chi non legge riceve solo l'ultima scelta.
+    for (milliseconds, percent) in [(500, 100), (800, 100), (900, 100), (900, 200)] {
+        manager.set_pointing(pointing(milliseconds, percent));
+    }
+    let latest = [EventKind::PointingSet(pointing(900, 200))];
+    assert_eq!(early.take(&mut manager, 0), latest);
+    assert_eq!(Program::new(&mut manager).take(&mut manager, 0), latest);
+    // La stessa scelta non si ripete.
+    manager.set_pointing(pointing(900, 200));
     assert_eq!(early.take(&mut manager, 0), []);
 }
 

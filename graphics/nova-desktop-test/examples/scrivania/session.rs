@@ -921,6 +921,13 @@ impl Session {
         self.click_at(x, y)
     }
 
+    /// Doppio clic a un secondo di distanza: vale solo se l'utente ha scelto un tempo più lungo.
+    pub(crate) fn click_slowly_in(&mut self, role: Role, label: &str) -> Outcome {
+        self.click_in(role, label)?;
+        self.line("riposa 1");
+        self.click_in(role, label)
+    }
+
     /// Legge una domanda sui permessi: una risposta troppo rapida non vale.
     pub(crate) fn read_question(&mut self) {
         self.line("pausa");

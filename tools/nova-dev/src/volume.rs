@@ -1065,14 +1065,17 @@ pub(crate) fn check_layout(directory: &Path) -> Result<(), Error> {
 /// I gesti scelti da ognuno sono sul disco: tornare al profilo Standard con la tastiera non li cancella.
 pub(crate) fn check_gestures(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
-    for (user, scroll, operation) in [(1000, "attivo", "launcher"), (1001, "spento", "notifiche")] {
+    for (user, scroll, double_click, movement, operation) in [
+        (1000, "attivo", 1450, 275, "launcher"),
+        (1001, "spento", 500, 100, "notifiche"),
+    ] {
         let expected = format!(
             "versione = 1\n\
              profilo = standard\n\
              scorrimento-naturale = {scroll}\n\
-             doppio-clic = 500\n\
+             doppio-clic = {double_click}\n\
              durate = 100%\n\
-             movimento = 100%\n\
+             movimento = {movement}%\n\
              solo-gesti-semplici = spento\n\
              gesto = swipe:3:su {operation}\n"
         );

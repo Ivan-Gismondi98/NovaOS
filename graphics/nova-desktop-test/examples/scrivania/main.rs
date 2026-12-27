@@ -677,6 +677,12 @@ fn mario_gestures(session: &mut Session) -> Outcome {
     session.look("modificato")?;
     session.click_in(Role::Switch, "Scorrimento naturale")?;
     session.look("scorrimento")?;
+    session.slide_in("Tempo del doppio clic", 0.8)?;
+    session.look("doppio-clic")?;
+    session.click_slowly_in(Role::TextField, "Prova del doppio clic")?;
+    session.look("parola")?;
+    session.slide_in("Movimento tollerato", 0.4)?;
+    session.look("movimento")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
@@ -691,6 +697,9 @@ fn anna_gestures(session: &mut Session) -> Outcome {
     session.look("impostazioni")?;
     session.click_in(Role::NavigationItem, GESTURES)?;
     session.look("gesti")?;
+    session.point_in(Role::Slider, "Tempo del doppio clic")?;
+    session.wheel(12)?;
+    session.look("piu-in-basso")?;
     session.click_in(Role::Button, "3 dita verso l'alto: Nessuna azione")?;
     session.click_in(Role::Radio, "Notifiche")?;
     session.look("scelto")?;
