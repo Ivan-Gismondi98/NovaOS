@@ -1,5 +1,7 @@
 //! Schermata di una finestra: eventi, stato dei componenti e disegno.
 
+use std::time::Duration;
+
 use nova_display_protocol::{
     Button, Cursor, EventKind, Modifiers, Phase, Scale, Size, TransparencyCost,
 };
@@ -57,6 +59,17 @@ pub trait Application {
 
     /// L'utente ha premuto una combinazione di tasti. Falso se non ha un effetto.
     fn shortcut(&mut self, _shortcut: Shortcut) -> bool {
+        false
+    }
+
+    /// Dopo quanto tempo senza eventi chiamare [`Self::work`]. Zero se c'è un lavoro in corso: tra un passo e l'altro la
+    /// finestra continua a rispondere.
+    fn pause(&self) -> Option<Duration> {
+        None
+    }
+
+    /// Un passo breve di un lavoro, oppure un controllo periodico. Vero se la schermata può essere cambiata.
+    fn work(&mut self) -> bool {
         false
     }
 

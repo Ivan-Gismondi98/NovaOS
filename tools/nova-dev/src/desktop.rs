@@ -36,6 +36,8 @@ pub(crate) enum Script {
     Launcher,
     /// Impostazioni vere, con preferenze e permessi salvati.
     Settings,
+    /// File veri, con una chiavetta.
+    Files,
 }
 
 impl Script {
@@ -44,6 +46,7 @@ impl Script {
             Self::Desktop => "scrivania",
             Self::Launcher => "launcher",
             Self::Settings => "impostazioni",
+            Self::Files => "rustyfiles",
         }
     }
 }
@@ -71,8 +74,14 @@ pub(crate) fn check_settings(directory: &Path, log: &Path, end: Instant) -> Resu
     check(Script::Settings, directory, log, end)
 }
 
+pub(crate) fn check_files(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Files, directory, log, end)
+}
+
 fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
-    wait_for(log, "Dispositivi di input pronti: 3", end)?;
+    // Il controller USB della chiavetta può avere una tastiera.
+    let count = if script == Script::Files { 4 } else { 3 };
+    wait_for(log, &format!("Dispositivi di input pronti: {count}"), end)?;
     let expected = expected(directory);
     let actions = fs::read_to_string(expected.join("azioni.txt"))?;
     let first = actions.lines().next().and_then(message);

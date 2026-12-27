@@ -13,6 +13,7 @@ Codice della grafica, separato dal kernel: questo workspace ha un proprio `Cargo
 | `nova-ui-test` | Applicazione di prova dei componenti | `nova-ui` |
 | `nova-desktop` | [Barra, dock, launcher e menu](../docs/apps/scrivania.md) della sessione | `nova-ui` |
 | `nova-desktop-test` | Applicazione, scrivania con guasti e immagini attese per gli scenari `scrivania`, `launcher` e `impostazioni` | `nova-desktop` |
+| `rusty-files` | [RustyFiles](../docs/apps/rustyfiles.md), file, copie e Cestino | `nova-ui` |
 | `rusty-settings` | [Impostazioni](../docs/apps/impostazioni.md), prima applicazione del sistema | `nova-ui` |
 | `nova-renderer` | Disegno di testo, forme e icone, con il carattere dell'interfaccia | `vello_cpu`, `parley`; `no_std` con `alloc` |
 | `nova-input-manager` | Tastiera, puntatore, scorciatoie e gesti: dagli eventi dei dispositivi alle finestre | `nova-input`, `nova-interaction` e `nova-window-manager`, `no_std` con `alloc` |

@@ -50,7 +50,7 @@ Gli altri file si controllano soltanto durante l'installazione: rileggerli a ogn
 
 Le applicazioni di NOVA OS stanno in `/programmi/sistema`, nel volume del sistema, che nessun programma può scrivere e che si aggiorna intero. Non hanno quindi una firma propria. Se un pacchetto installato ha lo stesso identificativo si avvia quella del sistema.
 
-Sono isolate come le altre. Le sole [Impostazioni](impostazioni.md) ricevono in più l'ingresso alle preferenze e un canale con cui valutare e scegliere i permessi, ma non avviare o fermare applicazioni. Se sono già aperte, un altro avvio restituisce lo stesso numero.
+Sono isolate come le altre. [RustyFiles](rustyfiles.md) riceve in più i documenti e i dischi esterni. Le sole [Impostazioni](impostazioni.md) ricevono in più l'ingresso alle preferenze e un canale con cui valutare e scegliere i permessi, ma non avviare o fermare applicazioni. Entrambe si aprono una sola volta: un altro avvio restituisce lo stesso numero.
 
 ## Che cosa vede un'applicazione
 

@@ -499,7 +499,15 @@ impl Painter<'_> {
                     y += self.line_height(TextRole::Caption);
                 }
             }
-            Kind::ListItem { icon, initial, .. } => {
+            Kind::ListItem {
+                icon,
+                initial,
+                selected,
+                ..
+            } => {
+                if *selected == Some(true) {
+                    self.fill(rect, base::RADIUS_MD, colors.selection);
+                }
                 self.feedback(element, rect, base::RADIUS_MD);
                 let size = LIST_ICON * icon_factor(self.theme);
                 let area = Rect::new(rect.x + base::SPACE_2, rect.y, size, rect.height);

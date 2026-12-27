@@ -17,9 +17,11 @@ use nova_theme::MinuteOfDay;
 use nova_ui::core::{Rect, Role};
 use nova_ui::{Application, View};
 use nova_window_manager::{ClientId, MemoryId, WindowKey};
+use rusty_files::Files;
 use rusty_settings::Settings;
 
 use crate::comune::{self, Desk, Outcome};
+use crate::files::{self, Stick};
 use crate::services::Services;
 
 const SCREEN: (u32, u32) = (1280, 800);
@@ -31,6 +33,8 @@ pub(crate) const APPLICATIONS: [&str; 2] = ["appunti", "ricette"];
 /// Applicazione del sistema, con la descrizione del suo manifesto.
 const SETTINGS: &str = "impostazioni";
 const SETTINGS_DESCRIPTION: &str = "Aspetto, scrivania e permessi delle applicazioni";
+pub(crate) const FILES: &str = "rustyfiles";
+const FILES_DESCRIPTION: &str = "Documenti, dischi esterni e Cestino";
 /// Tempi inventati: servono solo a occupare lo spazio di quelli veri, che la prova non confronta.
 const COST: TransparencyCost = TransparencyCost {
     without: Duration::from_micros(40_000),
@@ -153,14 +157,28 @@ fn state(name: &str, applications: Applications) -> State {
         icon,
     };
     let [first, second] = APPLICATIONS;
-    state.set_installed(vec![
+    let mut all = vec![
         installed(first, None),
         Installed {
             description: SETTINGS_DESCRIPTION.into(),
             ..installed(SETTINGS, Some("settings"))
         },
         installed(second, None),
-    ]);
+    ];
+    // Solo nello scenario che lo prova.
+    if state
+        .applications()
+        .favorites()
+        .iter()
+        .any(|name| name == FILES)
+    {
+        all.push(Installed {
+            title: rusty_files::TITLE.into(),
+            description: FILES_DESCRIPTION.into(),
+            ..installed(FILES, Some("files"))
+        });
+    }
+    state.set_installed(all);
     state
 }
 
@@ -263,6 +281,9 @@ impl Session {
                 }
                 running.picture.view.handle(&mut *running.app, event);
             }
+            while running.app.pause() == Some(Duration::ZERO) {
+                running.app.work();
+            }
             running
                 .picture
                 .draw(&mut self.desk, running.client, configuration, &*running.app)?;
@@ -337,12 +358,13 @@ impl Session {
                 Command::Launch(name) => {
                     self.last_number += 1;
                     let number = self.last_number;
-                    let is_settings = name == SETTINGS;
-                    let (title, size_of_window, minimum) = if is_settings {
-                        let minimum = rusty_settings::MINIMUM;
-                        (rusty_settings::TITLE, rusty_settings::SIZE, minimum)
-                    } else {
-                        ("Appunti", SIZE, SIZE)
+                    let (title, size_of_window, minimum) = match &*name {
+                        SETTINGS => {
+                            let minimum = rusty_settings::MINIMUM;
+                            (rusty_settings::TITLE, rusty_settings::SIZE, minimum)
+                        }
+                        FILES => (rusty_files::TITLE, rusty_files::SIZE, rusty_files::MINIMUM),
+                        _ => ("Appunti", SIZE, SIZE),
                     };
                     let program = Program {
                         number,
@@ -356,10 +378,14 @@ impl Session {
                         minimum: size(minimum)?,
                         title: Title::new(title),
                     };
-                    let app: Box<dyn Application> = if is_settings {
-                        Box::new(Settings::new(Box::new(self.services.clone())))
-                    } else {
-                        Box::new(Notes::default())
+                    let app: Box<dyn Application> = match &*name {
+                        SETTINGS => Box::new(Settings::new(Box::new(self.services.clone()))),
+                        FILES => {
+                            let place = self.output.join("file");
+                            let (documents, stick) = files::create(&place, self.name)?;
+                            Box::new(Files::new(documents, Box::new(Stick(stick))))
+                        }
+                        _ => Box::new(Notes::default()),
                     };
                     self.desk.request(client, &request)?;
                     self.applications.push(Running {
@@ -483,8 +509,14 @@ impl Session {
         let running = applications.find(|running| running.client == key.client);
         let running = running.ok_or("applicazione assente")?;
         let nodes = running.picture.view.semantics(&*running.app);
-        let mut nodes = nodes.iter();
-        let node = nodes.find(|node| node.role == role && node.name == label);
+        let mut nodes = nodes
+            .iter()
+            .filter(|node| node.role == role && node.name == label);
+        // I pulsanti di una domanda stanno sopra agli altri.
+        let node = match role {
+            Role::Button => nodes.next_back(),
+            _ => nodes.next(),
+        };
         let center = node
             .ok_or_else(|| format!("{label} assente"))?
             .bounds
@@ -546,6 +578,21 @@ impl Session {
         self.settle()
     }
 
+    /// Come [`Self::key`], tenendo premuto Ctrl.
+    pub(crate) fn control(&mut self, (code, name): (u16, &str)) -> Outcome {
+        self.line(&format!("tasti ctrl {name}"));
+        let modifiers = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        for is_pressed in [true, false] {
+            self.desk
+                .windows
+                .key(code, is_pressed, false, modifiers, NOW);
+        }
+        self.settle()
+    }
+
     pub(crate) fn write(&mut self, text: &str) -> Outcome {
         for letter in text.chars() {
             self.line(&format!("tasti {letter}"));
@@ -586,7 +633,7 @@ impl Session {
         Ok(())
     }
 
-    /// Rende trasparente, cioè da non confrontare, il testo con i tempi misurati.
+    /// Rende trasparente, cioè da non confrontare, ciò che dipende dal computer: i tempi misurati e la data di oggi.
     fn hide_measures(&mut self, path: &Path) -> Outcome {
         for running in &mut self.applications {
             let key = WindowKey {
@@ -596,25 +643,34 @@ impl Session {
             let window = self.desk.windows.window(key).ok_or("finestra")?;
             let place = window.content_bounds();
             let nodes = running.picture.view.semantics(&*running.app);
-            let Some(node) = nodes.iter().find(|node| node.name.contains(MEASURED)) else {
-                continue;
-            };
-            let Rect {
-                x,
-                y,
-                width,
-                height,
-            } = node.bounds;
-            let (left, top) = (x as i32 + place.x, y as i32 + place.y);
-            let mut data = fs::read(path)?;
-            let pixels = data.as_chunks_mut::<4>().0;
-            for y in top..(top + height as i32 + 1).min(SCREEN.1 as i32) {
-                let start = (y * SCREEN.0 as i32 + left) as usize;
-                for pixel in &mut pixels[start..start + width as usize + 1] {
-                    pixel[3] = 0;
+            let today = files::today();
+            for node in &nodes {
+                let detail = node.value.as_deref().unwrap_or_default();
+                let mut bounds = node.bounds;
+                if detail.contains(&today) {
+                    // Il nome, sopra alla descrizione, si confronta.
+                    let hidden = bounds.height / 2.0;
+                    bounds = Rect::new(bounds.x, bounds.y + hidden, bounds.width, hidden);
+                } else if !node.name.contains(MEASURED) && !node.name.contains(&today) {
+                    continue;
                 }
+                let Rect {
+                    x,
+                    y,
+                    width,
+                    height,
+                } = bounds;
+                let (left, top) = (x as i32 + place.x, y as i32 + place.y);
+                let mut data = fs::read(path)?;
+                let pixels = data.as_chunks_mut::<4>().0;
+                for y in top..(top + height as i32 + 1).min(SCREEN.1 as i32) {
+                    let start = (y * SCREEN.0 as i32 + left) as usize;
+                    for pixel in &mut pixels[start..start + width as usize + 1] {
+                        pixel[3] = 0;
+                    }
+                }
+                fs::write(path, data)?;
             }
-            fs::write(path, data)?;
         }
         Ok(())
     }

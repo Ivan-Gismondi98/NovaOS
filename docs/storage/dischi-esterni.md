@@ -60,6 +60,6 @@ In entrambe `nova-dev` controlla alla fine che i dischi siano identici a prima. 
 
 - **NTFS non è supportato.** Lo usano molti dischi esterni preparati con Windows.
 - Un volume ext4 non chiuso correttamente si apre senza completare le modifiche in sospeso: può mostrare file non aggiornati.
-- Manca il programma con cui l'utente apre i file. Le [applicazioni](../services/permessi.md) non raggiungono ancora i dischi esterni, nemmeno con il permesso.
+- L'utente apre i file con [RustyFiles](../apps/rustyfiles.md), in sola lettura. Le altre [applicazioni](../services/permessi.md) non raggiungono ancora i dischi esterni, nemmeno con il permesso.
 - Un disco collegato si riconosce, ma il nome del volume non viene letto.
 - Provato solo con dischi simulati.
