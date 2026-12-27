@@ -799,6 +799,80 @@ fn only_a_still_press_long_enough_opens_the_changes() {
     }
 }
 
+/// Un punto della superficie del dock, da uno schermo su cui il dock ha quell'elemento.
+fn middle(desk: &mut Desk, name: &str) -> Point {
+    let mut dock = desk.view(Part::Dock);
+    let nodes = dock.semantics(&desk.state.face(Part::Dock));
+    let node = nodes.iter().find(|node| node.name.starts_with(name));
+    let center = node.unwrap().bounds.center();
+    Point {
+        x: (center.x * Point::UNIT as f32) as i32,
+        y: (center.y * Point::UNIT as f32) as i32,
+    }
+}
+
+/// Applicazioni preferite, nell'ordine del pannello di Edit Mode.
+fn order(desk: &mut Desk) -> Vec<String> {
+    let mut panel = desk.view(Part::Menu);
+    let nodes = panel.semantics(&desk.state.face(Part::Menu));
+    let names = nodes.iter().filter_map(|node| {
+        let name = node.name.strip_prefix("Togli ")?;
+        Some(name.strip_suffix(" dal dock")?.to_lowercase())
+    });
+    names.collect()
+}
+
+#[test]
+fn favorites_are_dragged_while_the_dock_changes() {
+    for style in ["", "dock = lato\ndimensione-dock = 140%"] {
+        let mut desk = Desk::new(style, &["Appunti", "Ricette", "Note"]);
+        let [first, second, third] =
+            ["Appunti", "Ricette", "Note"].map(|name| middle(&mut desk, name));
+        let launcher = middle(&mut desk, "Applicazioni");
+        desk.state.called(Shortcut::Edit);
+        let time = Duration::ZERO;
+        let moved = |position| EventKind::PointerMoved { time, position };
+        for event in [
+            moved(first),
+            button(Button::Primary, true),
+            moved(second),
+            moved(third),
+        ] {
+            desk.state.pressed(event);
+        }
+        assert_eq!(order(&mut desk), ["ricette", "note", "appunti"], "{style}");
+        // Verso l'inizio si ferma dopo il launcher.
+        desk.state.pressed(moved(launcher));
+        assert_eq!(order(&mut desk), ["appunti", "ricette", "note"]);
+        desk.state.pressed(moved(second));
+        desk.state.pressed(button(Button::Primary, false));
+        desk.state.pressed(moved(third));
+        assert_eq!(order(&mut desk), ["ricette", "appunti", "note"]);
+
+        // Il launcher non si sposta. Un trascinamento interrotto non lascia nulla.
+        let touch = |phase, position| EventKind::Touch {
+            finger: 2,
+            phase,
+            position,
+        };
+        for (start, phase) in [(launcher, Phase::Up), (first, Phase::Cancelled)] {
+            for event in [
+                touch(Phase::Down, start),
+                touch(Phase::Moved, third),
+                touch(phase, third),
+            ] {
+                desk.state.pressed(event);
+            }
+            assert_eq!(order(&mut desk), ["ricette", "appunti", "note"]);
+        }
+
+        // Tutto il primo trascinamento è una sola modifica.
+        let mut panel = desk.view(Part::Menu);
+        desk.click(Part::Menu, Some(&mut panel), "Annulla modifica");
+        assert_eq!(order(&mut desk), ["appunti", "ricette", "note"]);
+    }
+}
+
 #[test]
 fn windows_menus_and_warnings_have_their_sounds() {
     let mut desk = Desk::new("", &["Agenda", "Lettere"]);

@@ -1,15 +1,15 @@
 //! Aspetto e posto delle parti della scrivania.
 
-use nova_display_protocol::{Desktops, Margins, Panel, Place, Size};
+use nova_display_protocol::{Desktops, Margins, Panel, Place, Point, Size};
 use nova_interaction::Operation;
 use nova_ui::View;
 use nova_ui::core::{
     Align, ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId,
 };
-use nova_ui::theme::{DockPlacement, ResolvedTheme, base};
+use nova_ui::theme::{DockPlacement, DockSize, ResolvedTheme, base};
 
 use crate::controls::{self, CONTROLS};
-use crate::edit::{self, EDIT};
+use crate::edit::{self, DockLook, EDIT};
 use crate::notifications::NOTIFICATIONS;
 use crate::overview::OPEN_OVERVIEW;
 use crate::{End, Installed, Menu, State, launcher, notifications, permissions};
@@ -155,15 +155,17 @@ impl State {
                         let dock = bar.measure(dock(self, &theme)).0;
                         Place::NoteAbove {
                             x: ((self.width - dock) / 2.0 - BORDER + center.x).round() as u16,
-                            y: (base::SPACE_3 + sized(base::SIZE_DOCK, &theme) + base::SPACE_2)
-                                as u16,
+                            y: (base::SPACE_3
+                                + sized(base::SIZE_DOCK, theme.dock_size)
+                                + base::SPACE_2) as u16,
                         }
                     }
                     DockPlacement::Side => {
                         let top = bar_height(&theme) + base::SPACE_4 - BORDER;
                         Place::Note {
-                            x: (base::SPACE_4 + sized(base::SIZE_DOCK_SIDE, &theme) + base::SPACE_2)
-                                as u16,
+                            x: (base::SPACE_4
+                                + sized(base::SIZE_DOCK_SIDE, theme.dock_size)
+                                + base::SPACE_2) as u16,
                             y: (top + center.y - height / 2.0).round() as u16,
                         }
                     }
@@ -195,11 +197,13 @@ pub(crate) fn margins(theme: &ResolvedTheme) -> Margins {
     };
     match theme.dock {
         DockPlacement::Bottom => {
-            margins.bottom = (sized(base::SIZE_DOCK, theme) + base::SPACE_3 + base::SPACE_2) as u16;
+            margins.bottom =
+                (sized(base::SIZE_DOCK, theme.dock_size) + base::SPACE_3 + base::SPACE_2) as u16;
         }
         DockPlacement::Side => {
-            margins.left =
-                (sized(base::SIZE_DOCK_SIDE, theme) + base::SPACE_4 + base::SPACE_2) as u16;
+            margins.left = (sized(base::SIZE_DOCK_SIDE, theme.dock_size)
+                + base::SPACE_4
+                + base::SPACE_2) as u16;
         }
     }
     margins
@@ -261,8 +265,21 @@ pub(crate) fn with_icon(installed: &Installed, item: impl FnOnce(&'static str) -
 }
 
 /// Misura del dock, secondo la dimensione scelta dall'utente. Un numero intero dà bordi netti.
-fn sized(length: f32, theme: &ResolvedTheme) -> f32 {
-    (length * theme.dock_size.factor()).round()
+fn sized(length: f32, size: DockSize) -> f32 {
+    (length * size.factor()).round()
+}
+
+/// Elemento del dock in un punto della sua superficie: lo zero apre il launcher. Prima del primo e dopo l'ultimo continua
+/// a contare.
+pub(crate) fn dock_item_at(look: DockLook, position: Point) -> i32 {
+    let pitch = sized(base::SIZE_DOCK_PITCH, look.size);
+    let space = pitch - sized(base::SIZE_DOCK_ICON, look.size);
+    let (length, start) = match look.placement {
+        DockPlacement::Bottom => (position.x, BORDER + base::SPACE_2 / 2.0),
+        DockPlacement::Side => (position.y, BORDER + base::SPACE_4 - space / 2.0),
+    };
+    let length = length as f32 / Point::UNIT as f32;
+    ((length - start) / pitch).floor() as i32
 }
 
 pub(crate) fn dock(state: &State, theme: &ResolvedTheme) -> Layer {
@@ -272,7 +289,7 @@ pub(crate) fn dock(state: &State, theme: &ResolvedTheme) -> Layer {
         base::SIZE_DOCK_ICON,
         base::SIZE_DOCK_PITCH,
     ]
-    .map(|length| sized(length, theme));
+    .map(|length| sized(length, theme.dock_size));
     let space = pitch - icon_size;
     let limit = match theme.dock {
         DockPlacement::Side => (MAX_SIDE / theme.dock_size.factor()) as usize,
