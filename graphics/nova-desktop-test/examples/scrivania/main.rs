@@ -849,6 +849,13 @@ fn mario_shortcuts(session: &mut Session) -> Outcome {
     session.look("impostazioni")?;
     session.click_in(Role::NavigationItem, KEYBOARD)?;
     session.look("tastiera")?;
+    session.click_in(Role::Radio, "Americana")?;
+    session.look("tastiera-americana")?;
+    session.click_in(Role::TextField, "Cerca")?;
+    session.symbol()?;
+    session.look("trattino")?;
+    session.key(BACKSPACE)?;
+    session.look("di-nuovo-la-tastiera")?;
     session.click_in(Role::Button, "Applicazioni: Sistema+Spazio")?;
     session.look("scelta")?;
     session.click_in(Role::TextField, "Lettera o cifra")?;
@@ -1436,6 +1443,8 @@ fn accesso(output: &Path) -> Outcome<String> {
     session.look("scritta")?;
     session.lock()?;
     session.look("bloccata")?;
+    session.click_guard("Tastiera: Italiana")?;
+    session.look("tastiera-americana")?;
     // Dock, menu e scorciatoie non rispondono, e le lettere arrivano solo alla schermata.
     session.click_at(640, 750)?;
     session.click_at(60, 16)?;
@@ -1450,6 +1459,8 @@ fn accesso(output: &Path) -> Outcome<String> {
     session.write(MARIO)?;
     session.key(ENTER)?;
     session.look("sbloccata")?;
+    // Per la password era cambiata la disposizione: ora è di nuovo quella dell'utente.
+    session.symbol()?;
     session.write("o")?;
     session.look("scrive-ancora")?;
     session.click(Part::Bar, session.name)?;

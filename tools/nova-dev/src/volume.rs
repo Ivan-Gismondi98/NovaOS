@@ -1199,9 +1199,9 @@ pub(crate) fn check_gestures(directory: &Path) -> Result<(), Error> {
 /// Ogni utente conserva solo le scorciatoie che ha cambiato.
 pub(crate) fn check_shortcuts(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
-    for (user, shortcut) in [
-        (1000, "launcher ctrl+alt+tasto:b"),
-        (1001, "impostazioni nessuna"),
+    for (user, keyboard, shortcut) in [
+        (1000, "tastiera = americana\n", "launcher ctrl+alt+tasto:b"),
+        (1001, "", "impostazioni nessuna"),
     ] {
         let expected = format!(
             "versione = 1\n\
@@ -1211,6 +1211,7 @@ pub(crate) fn check_shortcuts(directory: &Path) -> Result<(), Error> {
              durate = 100%\n\
              movimento = 100%\n\
              solo-gesti-semplici = spento\n\
+             {keyboard}\
              tasti = {shortcut}\n"
         );
         let path = format!("/preferenze/{user}-gesti.txt");

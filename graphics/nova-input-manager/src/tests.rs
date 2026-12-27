@@ -8,8 +8,8 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_display_protocol::{
-    Button, Cursor, Damage, EventKind as WindowEvent, Image, Layout as ImageLayout, Phase, Point,
-    Request, Scale, Size, Title, WindowId,
+    Button, Cursor, Damage, EventKind as WindowEvent, Image, KeyboardLayout, Layout as ImageLayout,
+    Phase, Point, Request, Scale, Size, Title, WindowId,
 };
 use nova_gestures::Recognizer;
 use nova_input::{Event, EventKind, MAX_POSITION, NOTCH};
@@ -18,7 +18,7 @@ use nova_preferences::Gestures;
 use nova_window_manager::{Bounds, ClientId, Screen, Style, WindowKey, WindowManager};
 
 use crate::layout::code;
-use crate::{DeviceId, InputManager, Layout};
+use crate::{DeviceId, InputManager};
 
 const KEYBOARD: DeviceId = DeviceId(0);
 const MOUSE: DeviceId = DeviceId(1);
@@ -46,9 +46,9 @@ struct Desk {
 }
 
 impl Desk {
-    fn new(layout: &'static Layout) -> Self {
+    fn new(layout: KeyboardLayout) -> Self {
         let engine = Engine::new(Preset::Standard.profile(), Assistance::default()).unwrap();
-        let mut input = InputManager::new(engine, layout);
+        let mut input = InputManager::new(engine);
         for device in [KEYBOARD, MOUSE, TOUCH] {
             input.add(device);
         }
@@ -63,6 +63,7 @@ impl Desk {
                 screen(Bounds::new(1920, 0, 1280, 720)),
             ],
         );
+        windows.set_keyboard(layout);
         let client = windows
             .connect(nova_display_protocol::control::Program::new("Prova"))
             .unwrap();
@@ -206,7 +207,7 @@ fn at(x: i32, y: i32) -> Point {
 
 #[test]
 fn italian_keyboard_writes_accents_and_third_level() {
-    let mut desk = Desk::new(&Layout::ITALIAN);
+    let mut desk = Desk::new(KeyboardLayout::Italian);
     let (shift, alt_gr) = (code::SHIFT[0], code::ALT_GR);
     let written: [(&[u16], &str); 16] = [
         (&[A], "a"),
@@ -250,7 +251,7 @@ fn italian_keyboard_writes_accents_and_third_level() {
 
 #[test]
 fn locks_change_letters_and_the_keypad() {
-    let mut desk = Desk::new(&Layout::ITALIAN);
+    let mut desk = Desk::new(KeyboardLayout::Italian);
     desk.keys(&[code::CAPS_LOCK]);
     desk.keys(&[A]);
     desk.keys(&[code::SHIFT[1], A]);
@@ -263,7 +264,7 @@ fn locks_change_letters_and_the_keypad() {
     desk.keys(&[0x57]);
     assert_eq!(desk.text(), "1+");
 
-    let mut american = Desk::new(&Layout::AMERICAN);
+    let mut american = Desk::new(KeyboardLayout::American);
     american.keys(&[0x33]);
     american.keys(&[code::SHIFT[0], 0x1f]);
     american.keys(&[0x64]);
@@ -271,8 +272,17 @@ fn locks_change_letters_and_the_keypad() {
 }
 
 #[test]
+fn a_new_layout_is_used_from_the_next_key() {
+    let mut desk = Desk::new(KeyboardLayout::Italian);
+    desk.keys(&[0x33]);
+    desk.windows.set_keyboard(KeyboardLayout::American);
+    desk.keys(&[0x33]);
+    assert_eq!(desk.text(), "ò;");
+}
+
+#[test]
 fn control_and_system_do_not_write() {
-    let mut desk = Desk::new(&Layout::ITALIAN);
+    let mut desk = Desk::new(KeyboardLayout::Italian);
     desk.keys(&[code::CONTROL[0], A]);
     desk.keys(&[code::ALT, A]);
     let events = desk.events(WINDOW);
@@ -292,7 +302,7 @@ fn control_and_system_do_not_write() {
 
 #[test]
 fn a_held_key_repeats_until_released() {
-    let mut desk = Desk::new(&Layout::ITALIAN);
+    let mut desk = Desk::new(KeyboardLayout::Italian);
     desk.key(A, true);
     let first = desk.input.next_tick().unwrap();
     assert_eq!(first, desk.now + Duration::from_millis(500));
@@ -316,7 +326,7 @@ fn a_held_key_repeats_until_released() {
 
 #[test]
 fn a_lost_device_releases_what_it_held() {
-    let mut desk = Desk::new(&Layout::ITALIAN);
+    let mut desk = Desk::new(KeyboardLayout::Italian);
     desk.point(960, 560);
     desk.button(true);
     desk.key(A, true);
@@ -343,7 +353,7 @@ fn a_lost_device_releases_what_it_held() {
 
 #[test]
 fn the_pointer_moves_on_the_screens_and_clicks() {
-    let mut desk = Desk::new(&Layout::ITALIAN);
+    let mut desk = Desk::new(KeyboardLayout::Italian);
     assert_eq!(desk.input.cursor(&desk.windows), None);
     desk.send(MOUSE, &[EventKind::Moved { x: 0, y: 0 }]);
     assert_eq!(desk.windows.pointer_position(), at(960, 540));
@@ -399,7 +409,7 @@ fn the_pointer_moves_on_the_screens_and_clicks() {
 
 #[test]
 fn the_wheel_scrolls_by_notches() {
-    let mut desk = Desk::new(&Layout::ITALIAN);
+    let mut desk = Desk::new(KeyboardLayout::Italian);
     desk.point(960, 560);
     desk.events(WINDOW);
     desk.send(MOUSE, &[EventKind::Scrolled { x: 0, y: NOTCH }]);
@@ -414,7 +424,7 @@ fn the_wheel_scrolls_by_notches() {
 
 #[test]
 fn shortcuts_act_on_windows_and_stay_out_of_programs() {
-    let mut desk = Desk::new(&Layout::ITALIAN);
+    let mut desk = Desk::new(KeyboardLayout::Italian);
     desk.open(WindowId(2));
     let key = |window| WindowKey {
         client: desk.client,
@@ -459,7 +469,7 @@ fn shortcuts_act_on_windows_and_stay_out_of_programs() {
 
 #[test]
 fn arrows_move_and_resize_the_window() {
-    let mut desk = Desk::new(&Layout::ITALIAN);
+    let mut desk = Desk::new(KeyboardLayout::Italian);
     let start = desk.bounds();
     desk.keys(&[code::ALT, F7]);
     desk.keys(&[code::RIGHT]);
@@ -498,7 +508,7 @@ fn arrows_move_and_resize_the_window() {
 
 #[test]
 fn reader_can_be_called_before_the_login() {
-    let mut desk = Desk::new(&Layout::ITALIAN);
+    let mut desk = Desk::new(KeyboardLayout::Italian);
     let shortcut = [code::CONTROL[0], code::SYSTEM[0], code::ENTER];
     desk.keys(&shortcut);
     assert!(desk.input.take_reader_request());
@@ -513,7 +523,7 @@ fn reader_can_be_called_before_the_login() {
 
 #[test]
 fn one_finger_belongs_to_the_program() {
-    let mut desk = Desk::new(&Layout::ITALIAN);
+    let mut desk = Desk::new(KeyboardLayout::Italian);
     desk.fingers(nova_input::Phase::Down, 1, 33_000);
     desk.fingers(nova_input::Phase::Up, 1, 33_000);
     let phases: Vec<_> = desk
@@ -529,7 +539,7 @@ fn one_finger_belongs_to_the_program() {
 
 #[test]
 fn four_fingers_belong_to_the_system() {
-    let mut desk = Desk::new(&Layout::ITALIAN);
+    let mut desk = Desk::new(KeyboardLayout::Italian);
     desk.fingers(nova_input::Phase::Down, 4, 36_000);
     let mut asked = None;
     for y in [34_000, 32_000, 30_000, 28_000, 26_000] {
@@ -561,7 +571,7 @@ fn four_fingers_belong_to_the_system() {
 
 #[test]
 fn without_gestures_everything_else_works() {
-    let mut desk = Desk::new(&Layout::ITALIAN);
+    let mut desk = Desk::new(KeyboardLayout::Italian);
     desk.gestures = None;
     desk.fingers(nova_input::Phase::Down, 4, 36_000);
     for y in [32_000, 26_000] {

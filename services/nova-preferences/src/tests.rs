@@ -1,7 +1,7 @@
 use alloc::string::{String, ToString};
 use alloc::{format, vec};
 
-use nova_display_protocol::ThemeName;
+use nova_display_protocol::{KeyboardLayout, ThemeName};
 use nova_interaction::{Button, Interaction, Operation};
 use nova_permissions::Owner;
 use nova_theme::{
@@ -457,9 +457,23 @@ fn a_long_press_can_be_changed_or_turned_off() {
 }
 
 #[test]
+fn the_keyboard_layout_outlives_a_new_preset() {
+    let initial = Gestures::default();
+    assert_eq!(initial.keyboard(), KeyboardLayout::Italian);
+    assert!(!initial.to_string().contains("tastiera ="));
+    let changed = initial.changed("tastiera = americana").unwrap();
+    assert_eq!(Gestures::parse(&changed.to_string()), Ok(changed.clone()));
+    let again = changed.changed("profilo = macos").unwrap();
+    assert_eq!(again.keyboard(), KeyboardLayout::American);
+    assert!(!again.is_customized());
+    let unknown = initial.changed("tastiera = francese");
+    assert_eq!(unknown, Err(Error::Value));
+}
+
+#[test]
 fn a_profile_leaves_personal_choices_alone() {
     let own = Gestures::default()
-        .changed("durate = 200%\nsolo-gesti-semplici = attivo")
+        .changed("durate = 200%\nsolo-gesti-semplici = attivo\ntastiera = americana")
         .unwrap();
     // Due operazioni si scambiano la combinazione: le righe valgono insieme.
     let text = "profilo = macos\ngesto = swipe:3:su launcher\ntitolo = clic:destro riduci\n\
@@ -468,8 +482,10 @@ fn a_profile_leaves_personal_choices_alone() {
     let other = Gestures::default().changed(&text).unwrap();
     let profile = other.to_profile();
     assert!(!profile.contains("durate"), "{profile}");
+    assert!(!own.to_profile().contains("tastiera"));
     let used = own.with_profile(&profile).unwrap();
     assert_eq!(used.assistance(), own.assistance());
+    assert_eq!(used.keyboard(), KeyboardLayout::American);
     assert_eq!(used.to_profile(), profile);
 }
 

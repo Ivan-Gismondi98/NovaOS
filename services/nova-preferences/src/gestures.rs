@@ -6,6 +6,7 @@ use core::cell::Cell;
 use core::ops::RangeInclusive;
 use core::{fmt, iter};
 
+use nova_display_protocol::KeyboardLayout;
 use nova_interaction::{
     Assistance, Binding, Button, Context, Direction, Engine, Interaction, Operation, Preset,
     Profile, Scope,
@@ -23,12 +24,18 @@ const SIMPLE: &str = "solo-gesti-semplici";
 const GESTURE: &str = "gesto";
 const TITLE: &str = "titolo";
 const SHORTCUT: &str = "tasti";
+const KEYBOARD: &str = "tastiera";
 const PRESS: &str = "pressione";
 const PRESS_TIME: &str = "tempo-pressione";
-/// Dipendono dalla persona, non dal modo di lavorare: un profilo salvato non le contiene.
-const PERSONAL: [&str; 3] = [TIME, MOVEMENT, SIMPLE];
+/// Dipendono dalla persona o dalla tastiera, non dal modo di lavorare: un profilo salvato non le contiene.
+const PERSONAL: [&str; 4] = [TIME, MOVEMENT, SIMPLE, KEYBOARD];
 /// Al posto della combinazione, per un'operazione senza scorciatoia.
 const NO_SHORTCUT: &str = "nessuna";
+
+const KEYBOARDS: [(&str, KeyboardLayout); 2] = [
+    ("italiana", KeyboardLayout::Italian),
+    ("americana", KeyboardLayout::American),
+];
 
 const PRESETS: [(&str, Preset); 4] = [
     ("standard", Preset::Standard),
@@ -122,6 +129,7 @@ pub struct Gestures {
     /// Millisecondi tra i due clic.
     double_click: u32,
     assistance: Assistance,
+    keyboard: KeyboardLayout,
     /// Solo quelli diversi dal profilo.
     swipes: Vec<(Interaction, Operation)>,
     /// Solo quelli diversi dall'inizio.
@@ -148,6 +156,7 @@ impl Gestures {
             natural_scroll: profile.natural_scroll,
             double_click: profile.thresholds.double_click,
             assistance: Assistance::default(),
+            keyboard: KeyboardLayout::default(),
             swipes: Vec::new(),
             titles: Vec::new(),
             press: initial_press(&profile),
@@ -173,6 +182,11 @@ impl Gestures {
     #[must_use]
     pub fn assistance(&self) -> Assistance {
         self.assistance
+    }
+
+    #[must_use]
+    pub fn keyboard(&self) -> KeyboardLayout {
+        self.keyboard
     }
 
     /// Gesti a cui si può assegnare un'operazione.
@@ -266,10 +280,19 @@ impl Gestures {
         })
     }
 
-    /// Vero se l'utente ha cambiato qualcosa del profilo.
+    /// Vero se l'utente ha cambiato qualcosa che un altro profilo riporterebbe all'inizio.
     #[must_use]
     pub fn is_customized(&self) -> bool {
-        *self != Self::new(self.preset)
+        *self != self.with_preset(self.preset)
+    }
+
+    /// Il profilo del sistema, con ciò che dipende dalla persona o dalla tastiera.
+    fn with_preset(&self, preset: Preset) -> Self {
+        Self {
+            assistance: self.assistance,
+            keyboard: self.keyboard,
+            ..Self::new(preset)
+        }
     }
 
     fn profile(&self) -> Profile {
@@ -345,10 +368,7 @@ impl Gestures {
             number.set(0);
             None
         });
-        let own = Self {
-            assistance: self.assistance,
-            ..Self::default()
-        };
+        let own = self.with_preset(Preset::Standard);
         own.apply(allowed.chain(end), false)
             .map_err(|_| match number.get() {
                 0 => ProfileError::Whole,
@@ -387,10 +407,7 @@ impl Gestures {
                 PRESET => {
                     let found = PRESETS.iter().find(|(known, _)| *known == value);
                     let (_, preset) = found.ok_or(Error::Value)?;
-                    self = Self {
-                        assistance: self.assistance,
-                        ..Self::new(*preset)
-                    };
+                    self = self.with_preset(*preset);
                 }
                 NATURAL_SCROLL => self.natural_scroll = switch(value)?,
                 DOUBLE_CLICK => self.double_click = number(value).ok_or(Error::Value)?.into(),
@@ -408,6 +425,10 @@ impl Gestures {
                     let click = click.parse().map_err(|_| Error::Value)?;
                     let operation = Operation::from_name(operation).ok_or(Error::Value)?;
                     self.assign_title(click, operation)?;
+                }
+                KEYBOARD => {
+                    let found = KEYBOARDS.iter().find(|(known, _)| *known == value);
+                    (_, self.keyboard) = *found.ok_or(Error::Value)?;
                 }
                 PRESS => {
                     let operation = Operation::from_name(value).ok_or(Error::Value)?;
@@ -545,6 +566,10 @@ impl fmt::Display for Gestures {
         writeln!(formatter, "{MOVEMENT} = {movement}%")?;
         let simple = switch(self.assistance.simple_only);
         writeln!(formatter, "{SIMPLE} = {simple}")?;
+        let keyboard = KEYBOARDS.iter().find(|(_, own)| *own == self.keyboard);
+        if let Some((name, _)) = keyboard.filter(|_| self.keyboard != KeyboardLayout::default()) {
+            writeln!(formatter, "{KEYBOARD} = {name}")?;
+        }
         for (gesture, operation) in &self.swipes {
             writeln!(formatter, "{GESTURE} = {gesture} {}", operation.name())?;
         }

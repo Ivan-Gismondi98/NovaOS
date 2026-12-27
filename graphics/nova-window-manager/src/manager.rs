@@ -4,8 +4,8 @@ use core::time::Duration;
 
 use nova_display_protocol::control::Program;
 use nova_display_protocol::{
-    Appearance, Area, Desktops, Event, EventKind, Margins, Notification, OpenWindow, Place, Point,
-    Pointing, Refusal, Request, Size, Title, WindowId,
+    Appearance, Area, Desktops, Event, EventKind, KeyboardLayout, Margins, Notification,
+    OpenWindow, Place, Point, Pointing, Refusal, Request, Size, Title, WindowId,
 };
 
 use crate::geometry::{screen_near, screen_of, sides};
@@ -73,6 +73,7 @@ pub struct WindowManager {
     /// Tempo massimo tra due clic sulla barra del titolo.
     pub(crate) pointing: Pointing,
     pub(crate) title_clicks: TitleClicks,
+    keyboard: KeyboardLayout,
     pub(crate) touch: Touch,
     pub(crate) sharing: Sharing,
     disconnected: Vec<ClientId>,
@@ -117,6 +118,7 @@ impl WindowManager {
             pointer: Pointer::default(),
             pointing: Pointing::default(),
             title_clicks: TitleClicks::default(),
+            keyboard: KeyboardLayout::default(),
             touch: Touch::default(),
             sharing: Sharing::default(),
             disconnected: Vec::new(),
@@ -161,6 +163,9 @@ impl WindowManager {
         }
         if self.pointing != Pointing::default() {
             outbox.set_pointing(self.pointing);
+        }
+        if is_guard(&program) {
+            outbox.set_keyboard(self.keyboard);
         }
         let new = Client {
             program,
@@ -287,6 +292,8 @@ impl WindowManager {
             {
                 return Err(Violation);
             }
+            Request::NextKeyboard if !self.is_guard(client) => return Err(Violation),
+            Request::NextKeyboard => self.set_keyboard(self.keyboard.next()),
             Request::Lock => drop(self.ask_lock()),
             Request::Reserve(margins) => self.reserve(margins),
             Request::Activate(number) => self.activate(number),
@@ -481,6 +488,24 @@ impl WindowManager {
             self.pointing = pointing;
             for client in self.clients.values_mut() {
                 client.outbox.set_pointing(pointing);
+            }
+        }
+    }
+
+    /// Disposizione che devono usare tutte le tastiere.
+    #[must_use]
+    pub fn keyboard(&self) -> KeyboardLayout {
+        self.keyboard
+    }
+
+    pub fn set_keyboard(&mut self, layout: KeyboardLayout) {
+        if self.keyboard == layout {
+            return;
+        }
+        self.keyboard = layout;
+        for client in self.clients.values_mut() {
+            if client.program.rights.is_guard {
+                client.outbox.set_keyboard(layout);
             }
         }
     }

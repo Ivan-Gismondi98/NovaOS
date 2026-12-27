@@ -1,7 +1,9 @@
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
-use nova_display_protocol::{Appearance, Event, EventKind, MAX_EVENTS, Pointing, WindowId};
+use nova_display_protocol::{
+    Appearance, Event, EventKind, KeyboardLayout, MAX_EVENTS, Pointing, WindowId,
+};
 
 /// Eventi di input in attesa, al massimo, per ogni programma.
 pub const MAX_WAITING: usize = 512;
@@ -38,6 +40,15 @@ impl Outbox {
         self.push(Event {
             window: WindowId(0),
             kind: EventKind::PointingSet(pointing),
+        });
+    }
+
+    pub(crate) fn set_keyboard(&mut self, layout: KeyboardLayout) {
+        self.events
+            .retain(|event| !matches!(event.kind, EventKind::KeyboardSet(_)));
+        self.push(Event {
+            window: WindowId(0),
+            kind: EventKind::KeyboardSet(layout),
         });
     }
 

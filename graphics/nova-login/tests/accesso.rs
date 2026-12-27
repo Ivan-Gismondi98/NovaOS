@@ -7,9 +7,9 @@ use std::rc::Rc;
 use std::thread::sleep;
 use std::time::Duration;
 
-use nova_display_protocol::{Configuration, EventKind, Scale, Size};
+use nova_display_protocol::{Configuration, EventKind, KeyboardLayout, Scale, Size};
 use nova_login::{
-    AGAIN, Accounts, ENTER, End, GUEST, Login, NAME, PASSWORD, Purpose, Refusal, Request,
+    AGAIN, Accounts, ENTER, End, GUEST, KEYBOARD, Login, NAME, PASSWORD, Purpose, Refusal, Request,
 };
 use nova_ui::core::{Action, EditCommand, WidgetId};
 use nova_ui::{Application, View};
@@ -122,6 +122,23 @@ fn only_the_owner_can_unlock_and_nothing_else_is_offered() {
     assert!(text.contains("Password errata"), "{text}");
     assert!(!text.contains('•'), "{text}");
     assert!(!login.is_done());
+}
+
+#[test]
+fn the_keyboard_layout_is_shown_and_changed() {
+    let (mut login, _) = start(Purpose::Unlock("anna".into()));
+    // Finché non si sa quale sia, non se ne mostra una a caso.
+    assert!(!read(&mut login).contains("Tastiera"));
+    login.keyboard_changed(KeyboardLayout::Italian);
+    write(&mut login, PASSWORD, "piog");
+    login.act(Action::Activate(KEYBOARD));
+    assert!(login.take_keyboard_request() && !login.take_keyboard_request());
+    // Si continua a scrivere da dove si era.
+    assert_eq!(focus(&login), PASSWORD);
+    login.keyboard_changed(KeyboardLayout::American);
+    let text = read(&mut login);
+    assert!(text.contains("Tastiera: Americana"), "{text}");
+    assert!(text.contains("••••"), "{text}");
 }
 
 #[test]

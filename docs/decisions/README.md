@@ -332,6 +332,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0177](0177-data-e-ora.md) | Data e ora regolabili | Presa durante la delega del 27 dicembre, da rivedere |
 | [0178](0178-profili-salvati.md) | Profili di interazione salvati | Presa durante la delega del 27 dicembre, da rivedere |
 | [0179](0179-pressione-prolungata.md) | Pressione prolungata a scelta | Presa durante la delega del 27 dicembre, da rivedere |
+| [0200](0200-disposizione-della-tastiera.md) | Tastiera italiana o americana | Presa durante la delega del 27 dicembre, da rivedere |
 | [0210](0210-memoria-delle-applicazioni.md) | Memoria delle applicazioni occupata solo quando serve | Da approvare |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |

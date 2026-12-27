@@ -7,7 +7,6 @@ use nova_input::{EventKind, MAX_POSITION, NOTCH};
 use nova_interaction::{Engine, Operation};
 use nova_window_manager::{Bounds, WindowManager};
 
-use crate::Layout;
 use crate::keyboard::Keyboard;
 
 /// Punti di cui scorre il contenuto per ogni scatto della rotellina.
@@ -40,11 +39,11 @@ pub struct InputManager {
 }
 
 impl InputManager {
-    pub fn new(engine: Engine, layout: &'static Layout) -> Self {
+    pub fn new(engine: Engine) -> Self {
         Self {
             engine,
             devices: Vec::new(),
-            keyboard: Keyboard::new(layout),
+            keyboard: Keyboard::new(),
             changes: Vec::new(),
             requests: Vec::new(),
             is_pointer_shown: false,
@@ -84,6 +83,7 @@ impl InputManager {
     }
 
     pub fn tick(&mut self, now: Duration, windows: &mut WindowManager) {
+        self.keyboard.set_layout(windows.keyboard().into());
         self.keyboard.repeat(windows, now);
     }
 
@@ -96,6 +96,7 @@ impl InputManager {
         windows: &mut WindowManager,
     ) -> Option<Operation> {
         let time = event.time;
+        self.keyboard.set_layout(windows.keyboard().into());
         let operation = self.change(device, event.kind, windows, time);
         if event.is_last && !self.changes.is_empty() {
             windows.touch_frame(time);

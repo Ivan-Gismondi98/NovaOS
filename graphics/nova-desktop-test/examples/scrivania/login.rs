@@ -138,7 +138,14 @@ impl Guard {
             if let EventKind::Configured(new) = event {
                 configuration = Some(new);
             }
+            if let EventKind::KeyboardSet(layout) = event {
+                self.login.keyboard_changed(layout);
+                self.picture.view.invalidate();
+            }
             self.picture.view.handle(&mut self.login, event);
+        }
+        if self.login.take_keyboard_request() {
+            desk.request(self.client, &Request::NextKeyboard)?;
         }
         if self
             .login

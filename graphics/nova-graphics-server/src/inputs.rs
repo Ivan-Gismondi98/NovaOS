@@ -6,7 +6,7 @@ use core::time::Duration;
 use nova_display_protocol::{Cursor, Pointing};
 use nova_gestures::Request;
 use nova_input_client::{Input, InputError};
-use nova_input_manager::{DeviceId, InputManager, Layout, title_clicks};
+use nova_input_manager::{DeviceId, InputManager, title_clicks};
 use nova_interaction::Operation;
 use nova_preferences::Gestures as Choices;
 use nova_rt::CallError;
@@ -48,12 +48,11 @@ pub(crate) struct Inputs {
 }
 
 impl Inputs {
-    /// Finché non si può scegliere, la tastiera è quella italiana.
     pub(crate) fn new() -> Result<Self, Problem> {
         let choices = Choices::default();
         let engine = choices.engine().map_err(|_| Problem::Interaction)?;
         Ok(Self {
-            manager: InputManager::new(engine, &Layout::ITALIAN),
+            manager: InputManager::new(engine),
             gestures: Gestures::new(),
             choices,
             devices: Vec::new(),
@@ -114,10 +113,16 @@ impl Inputs {
             movement_percent: choices.assistance().movement_percent,
         });
         windows.set_title_clicks(title_clicks(|click| choices.title_operation(click)));
+        windows.set_keyboard(choices.keyboard());
         self.manager.set_engine(engine);
         self.gestures.send(&[Request::Configure(choices.clone())]);
         self.choices = choices;
         true
+    }
+
+    /// Chi ha cambiato disposizione per scrivere la password ritrova la propria.
+    pub(crate) fn unlocked(&self, windows: &mut WindowManager) {
+        windows.set_keyboard(self.choices.keyboard());
     }
 
     /// Cerca il servizio dei gesti, se manca.

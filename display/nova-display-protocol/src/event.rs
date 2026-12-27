@@ -105,6 +105,36 @@ pub enum EventKind {
     PointingSet(Pointing),
     /// Uno schermo collegato, vedere [`crate::Request::DescribeScreens`]. Non riguarda una finestra.
     ScreenDescribed(ScreenInfo),
+    /// Disposizione in uso. Arriva solo alla schermata di accesso, per prima e a ogni cambiamento: chi scrive una
+    /// password senza vederla deve sapere che cosa producono i tasti. Non riguarda una finestra.
+    KeyboardSet(KeyboardLayout),
+}
+
+/// Disposizione della tastiera, uguale per tutte quelle collegate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KeyboardLayout {
+    #[default]
+    Italian,
+    American,
+}
+
+impl KeyboardLayout {
+    pub const ALL: [Self; 2] = [Self::Italian, Self::American];
+
+    /// Nome per l'utente.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Italian => "Italiana",
+            Self::American => "Americana",
+        }
+    }
+
+    /// Quella dopo, in cerchio.
+    #[must_use]
+    pub fn next(self) -> Self {
+        Self::ALL[(self as usize + 1) % Self::ALL.len()]
+    }
 }
 
 /// Uno schermo collegato.
@@ -559,6 +589,7 @@ impl EventKind {
                 long: screen.refresh.into(),
                 ..plain(23, screen.index)
             },
+            Self::KeyboardSet(layout) => plain(24, layout as u8),
         }
     }
 
@@ -633,6 +664,7 @@ impl EventKind {
                 refresh: record.long.try_into().ok()?,
                 scale: Scale::new(record.small)?,
             }),
+            24 => Self::KeyboardSet(*KeyboardLayout::ALL.get(usize::from(record.flag))?),
             _ => return None,
         };
         // Un campo che questo evento non usa appartiene a una versione diversa.
@@ -675,7 +707,7 @@ mod tests {
         y: i32::MAX,
     };
 
-    fn events() -> [Event; 29] {
+    fn events() -> [Event; 30] {
         let key = |is_pressed, is_repeated| EventKind::Key {
             code: 0x04,
             is_pressed,
@@ -774,6 +806,7 @@ mod tests {
                 double_click: Duration::from_millis(1500),
                 movement_percent: 300,
             }),
+            EventKind::KeyboardSet(KeyboardLayout::American),
         ];
         let mut number = 0;
         kinds.map(|kind| {
@@ -812,7 +845,7 @@ mod tests {
         for (index, event) in events.into_iter().enumerate() {
             encode_events(&[event], &mut data);
             // Nessun evento usa tutti i campi con ogni valore: tipo sconosciuto e indicatore errato.
-            for (offset, value) in [(0, 0), (0, 24), (1, 77)] {
+            for (offset, value) in [(0, 0), (0, 25), (1, 77)] {
                 let mut wrong = data;
                 wrong[offset] = value;
                 let decoded = decode_events(&wrong[..LENGTH]).unwrap().next();

@@ -137,7 +137,7 @@ Il puntatore ha una forma scelta dal programma tra quelle di `Cursor`, disegnate
 
 ## Tastiera
 
-La disposizione è quella italiana: AltGr scrive `[ ] { } @ # €`, più `` ` `` con `'` e `~` con `ì`. Un tasto tenuto premuto si ripete dopo mezzo secondo. I programmi ricevono i tasti fisici e, a parte, i caratteri.
+La disposizione è italiana o americana, [a scelta dell'utente](../design/NOVA_INTERACTION_SETTINGS.md#disposizione-dei-tasti). In quella italiana AltGr scrive `[ ] { } @ # €`, più `` ` `` con `'` e `~` con `ì`. Un tasto tenuto premuto si ripete dopo mezzo secondo. I programmi ricevono i tasti fisici e, a parte, i caratteri.
 
 | Tasti | Effetto |
 |---|---|
@@ -223,7 +223,7 @@ Scenario `tempi-finestre`: quanto impiega il servizio a mostrare una finestra tr
 
 ## Limiti attuali
 
-- Disposizione della tastiera e velocità del mouse non si possono ancora scegliere. I tasti morti e la composizione dei caratteri mancano.
+- La velocità del mouse non si può ancora scegliere. Le disposizioni della tastiera sono due. I tasti morti e la composizione dei caratteri mancano.
 - Il puntatore di attesa è fermo.
 - Una finestra visibile su due schermi con ingrandimenti diversi appare meno nitida su uno dei due.
 - Gli schermi stanno sempre uno accanto all'altro, da sinistra a destra nell'ordine della scheda: disposizione e ingrandimento di ciascuno non si possono ancora scegliere.
