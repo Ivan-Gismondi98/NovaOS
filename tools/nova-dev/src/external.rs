@@ -5,7 +5,7 @@
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::Error;
 use crate::check::wait_for;
@@ -115,6 +115,17 @@ pub(crate) fn exchange(directory: &Path, log: &Path, end: Instant) -> Result<(),
     plug(&mut qmp, ("secondo", "usb-storage,drive=esterno1"))?;
     wait_for(log, "Disco esterno 0 non leggibile", end)?;
     plug(&mut qmp, ("terzo", "usb-storage,drive=esterno2"))
+}
+
+/// Collega il disco illeggibile e poi l'altro, attendendo il suono di ciascuno.
+pub(crate) fn plug_others(qmp: &mut Qmp, log: &Path, end: Instant) -> Result<(), Error> {
+    // Prima di questo tempo un disco conta come già presente all'avvio, e non suona: vedere `DISCOVERY` in
+    // services/nova-system, `external.rs`.
+    std::thread::sleep(Duration::from_secs(5));
+    plug(qmp, ("secondo", "usb-storage,drive=esterno1"))?;
+    wait_for(log, "Suono dispositivi.non-riconosciuto: ", end)?;
+    plug(qmp, ("terzo", "usb-storage,drive=esterno2"))?;
+    wait_for(log, "Suono dispositivi.usb-collegato: ", end)
 }
 
 /// I dischi degli altri non cambiano mai.

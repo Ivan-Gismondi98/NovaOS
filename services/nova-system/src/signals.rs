@@ -20,6 +20,9 @@ pub(crate) const STOPPING: &str = "alimentazione.spegnimento";
 pub(crate) const LOGGED_IN: &str = "sessione.accesso";
 pub(crate) const LOGGED_OUT: &str = "sessione.uscita";
 pub(crate) const FAILED: &str = "notifiche.errore";
+pub(crate) const DISK_CONNECTED: &str = "dispositivi.usb-collegato";
+pub(crate) const DISK_REMOVED: &str = "dispositivi.usb-rimosso";
+pub(crate) const DISK_REJECTED: &str = "dispositivi.non-riconosciuto";
 const NETWORK_LOST: &str = "rete.persa";
 const NETWORK_RESTORED: &str = "rete.ripristinata";
 

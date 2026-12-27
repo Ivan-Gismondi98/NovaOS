@@ -155,7 +155,8 @@ Peso 2, conclusa.
 - QEMU, `suoni-guasto`: suoni ripresi dopo un guasto del servizio audio
 - QEMU, `versione-nuova`: suono di un aggiornamento completato
 - QEMU, `versione-errata`: suono di un aggiornamento fallito
-- da fare: suoni degli altri 31 eventi
+- QEMU, `interazione-usb`: suoni dei dischi USB collegati, tolti e non riconosciuti
+- da fare: suoni degli altri 28 eventi
 
 ## Fase 12: Schermo, finestre e input
 

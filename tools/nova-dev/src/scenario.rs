@@ -1769,7 +1769,9 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "0627:0001, tastiera",
             "Finestre pronte",
-            "Chiavetta tolta",
+            "Suono dispositivi.usb-rimosso: Unavailable",
+            "Suono dispositivi.non-riconosciuto: Unavailable",
+            "Suono dispositivi.usb-collegato: Unavailable",
             "Testo: chiusa",
             "Interazione provata",
             "Sistema chiuso",

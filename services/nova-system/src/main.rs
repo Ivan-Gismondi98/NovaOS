@@ -613,10 +613,23 @@ impl System<'_> {
     /// Registra i dischi esterni collegati e tolti.
     fn check_external(&mut self) -> Result<(), Problem> {
         while let Some(change) = self.external.check(self.resources, &self.base.devices)? {
-            let action = match change {
-                Change::Connected => "disco-esterno-collegato",
-                Change::Removed => "disco-esterno-tolto",
+            let (action, sound) = match change {
+                Change::Connected {
+                    is_readable,
+                    is_new,
+                } => {
+                    let sound = if is_readable {
+                        signals::DISK_CONNECTED
+                    } else {
+                        signals::DISK_REJECTED
+                    };
+                    ("disco-esterno-collegato", is_new.then_some(sound))
+                }
+                Change::Removed => ("disco-esterno-tolto", Some(signals::DISK_REMOVED)),
             };
+            if let Some(sound) = sound {
+                self.services.signals.send(sound);
+            }
             let audit = &mut self.services.audit;
             audit.record(action, "sistema", Outcome::Success);
         }
@@ -632,10 +645,11 @@ impl System<'_> {
     ) -> Result<process::Outcome, Problem> {
         let mut has_changed = false;
         loop {
+            // Prima dei servizi, a cui consegna operazioni da registrare e suoni.
+            self.check_external()?;
             self.services.check(&self.base)?;
             self.base.devices.check()?;
             self.base.volumes.check()?;
-            self.check_external()?;
             // Prima degli ingressi: un programma che ne usa uno perché un servizio è ripartito deve già trovare
             // l'aspetto giusto.
             if let Some(look) = &mut desk.look {
