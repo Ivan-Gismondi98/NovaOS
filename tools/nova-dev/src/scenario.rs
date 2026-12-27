@@ -47,6 +47,8 @@ pub(crate) enum Devices {
     Isolated,
     /// Come sopra, con l'unità dei computer AMD.
     IsolatedByAmd,
+    /// Come [`Self::Isolated`], con una scheda grafica a cui il firmware riserva alcune aree di memoria.
+    Reserved,
     /// Due dischi, il secondo in sola lettura e sempre VirtIO, anch'essi controllati.
     Disks(Interface),
     /// Una scheda di rete, anch'essa controllata, su una rete simulata da QEMU.
@@ -916,6 +918,24 @@ pub(crate) const ALL: &[Scenario] = &[
             "Dispositivo abbandonato e ripreso",
             "isolato, affidato al prossimo driver",
             "Dispositivo senza ripristino provato",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "iommu-riservata",
+        description: "aree di memoria che il firmware riserva alla scheda grafica",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Reserved,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "area riservata 0xfe000000-0xfe002000",
+            "area riservata 0x1000000-0x1001000 rifiutata: è memoria in uso",
+            "Isolamento dei dispositivi: attivo, Intel",
+            "Memoria altrui protetta",
             KERNEL_FINISHED,
         ],
     },

@@ -8,7 +8,7 @@
 
 mod isolation;
 
-pub use isolation::{DeviceIsolation, Vendor};
+pub use isolation::{DeviceIsolation, Function, Vendor};
 
 /// Intestazione comune a tutte le tabelle.
 pub const HEADER_SIZE: usize = 36;

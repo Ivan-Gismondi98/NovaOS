@@ -77,7 +77,7 @@ fn kernel_main() -> ! {
     deferred::init();
     device::init(tables.pci, info.framebuffer().ok().flatten());
     // Dopo aver spento l'accesso alla memoria dei dispositivi.
-    isolation::init(tables.isolation);
+    isolation::init(tables.isolation, &info);
     let raw = Box::new(raw);
     let main = threads::spawn(Class::Interactive, Affinity::ANY, move || {
         first_thread(&raw)

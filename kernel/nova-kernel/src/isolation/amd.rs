@@ -39,7 +39,7 @@ impl AmdVi {
             return None;
         }
         let mut tables = TablePages::new(None, false);
-        let unit = Self {
+        let mut unit = Self {
             registers,
             devices: tables.allocate_large(amd::DEVICE_TABLE_SIZE)?,
             commands: tables.allocate()?,
@@ -51,6 +51,12 @@ impl AmdVi {
             sources: Box::new([None; INTERRUPTS]),
             tables,
         };
+        // Una voce vuota consentirebbe ogni accesso.
+        for source in 0..=u16::MAX {
+            let entry = unit.entry(source);
+            unit.tables.write(entry + 16, amd::NO_INTERRUPTS);
+            unit.set_memory(source, amd::NO_MEMORY);
+        }
         Some(unit)
     }
 
@@ -118,11 +124,6 @@ impl Unit for AmdVi {
     }
 
     fn enable(&mut self) -> Result<(), Unresponsive> {
-        for source in 0..=u16::MAX {
-            let entry = self.entry(source);
-            self.tables.write(entry + 16, amd::NO_INTERRUPTS);
-            self.set_memory(source, amd::NO_MEMORY);
-        }
         // Il firmware può averla lasciata in funzione con le proprie tabelle.
         let from_firmware = self.registers.read64(register::CONTROL) & control::FROM_FIRMWARE;
         self.registers.write64(register::CONTROL, from_firmware);

@@ -15,7 +15,7 @@ use core::time::Duration;
 use core::{mem, slice};
 
 use nova_abi::{CallError, ColorBits, ScreenMode};
-use nova_acpi::{DeviceIsolation, PciConfiguration};
+use nova_acpi::PciConfiguration;
 use nova_boot_protocol::Framebuffer;
 use nova_hal::{Cache, DEVICE_INTERRUPTS, Lock, PAGE_SIZE};
 use nova_memory::Budget;
@@ -219,38 +219,52 @@ pub(crate) fn all() -> Vec<Arc<Device>> {
         .collect()
 }
 
-/// Indica se l'unità controlla tutti i dispositivi, da sola o tramite il collegamento da cui
-/// dipendono.
-pub(crate) fn are_isolated_by(isolation: &DeviceIsolation<'_>) -> bool {
+/// Posizione di un dispositivo tra i bus, per trovare l'unità che lo isola.
+pub(crate) struct Route {
+    /// Lo identifica nei suoi accessi alla memoria.
+    pub(crate) source: u16,
+    pub(crate) identifier: u16,
+    /// Vero se può accedere alla memoria anche senza un driver, come ha impostato il firmware.
+    pub(crate) is_running: bool,
+    /// Il dispositivo e i collegamenti da cui dipende, dal più vicino.
+    pub(crate) path: Vec<nova_acpi::Function>,
+}
+
+/// Posizione di ogni dispositivo, e collegamenti tra bus con il numero del bus oltre ciascuno.
+pub(crate) fn routes() -> (Vec<Route>, Vec<(nova_acpi::Function, u8)>) {
     let devices = DEVICES.lock();
     let list = devices.as_ref().map_or(&[][..], |devices| &devices.list);
-    let includes = |address: Address| {
-        let mut current = Some(address);
-        // I bus sono al più 256: un elenco incoerente non deve bloccare l'avvio.
-        for _ in 0..256 {
-            let Some(Address {
-                bus,
-                device,
-                function,
-            }) = current
-            else {
-                return false;
-            };
-            if isolation.includes(bus, device, function) {
-                return true;
+    let place = |address: Address| (address.bus, address.device, address.function);
+    let bridges: Vec<_> = list
+        .iter()
+        .filter_map(|device| match device.function.kind {
+            Kind::Bridge(bus) => Some((place(device.function.address), bus)),
+            Kind::Device => None,
+        })
+        .collect();
+    let devices = list
+        .iter()
+        .filter(|device| device.function.kind == Kind::Device);
+    let routes = devices.map(|device| {
+        let mut path = Vec::new();
+        let mut current = Some(place(device.function.address));
+        while let Some(function) = current {
+            // Un elenco incoerente non deve bloccare l'avvio.
+            if path.contains(&function) {
+                break;
             }
-            if !isolation.includes_children() {
-                return false;
-            }
-            current = list
-                .iter()
-                .find(|other| other.function.kind == Kind::Bridge(bus))
-                .map(|bridge| bridge.function.address);
+            path.push(function);
+            let mut above = bridges.iter().filter(|(_, bus)| *bus == function.0);
+            current = above.next().map(|(bridge, _)| *bridge);
         }
-        false
-    };
-    let mut devices = list.iter().map(|device| device.function);
-    devices.all(|function| function.kind != Kind::Device || includes(function.address))
+        Route {
+            source: device.source(),
+            identifier: device.identifier,
+            is_running: device.function.class == DISPLAY_CLASS,
+            path,
+        }
+    });
+    (routes.collect(), bridges)
 }
 
 fn with_configuration<T>(operation: impl FnOnce(&mut MappedConfiguration) -> T) -> T {
@@ -721,7 +735,7 @@ impl Drop for Control {
         }
         for (_, number) in interrupts {
             // Prima di liberare il numero, che un altro programma può ricevere subito.
-            isolation::disconnect_interrupt(number);
+            isolation::disconnect_interrupt(number, device.source());
             let event = INTERRUPTS.lock()[number].take();
             // Fuori dal blocco, perché può restituire memoria.
             drop(event);
@@ -729,7 +743,7 @@ impl Drop for Control {
         // Il programma successivo deve trovare lo stato iniziale. Soprattutto, i trasferimenti già
         // avviati devono essere interrotti prima di riutilizzare la memoria.
         let reset = (active || changed) && device.reset();
-        // Senza memoria condivisa, l'isolamento non ha mai concesso nulla.
+        // Senza memoria condivisa, l'isolamento non ha mai concesso quella di un programma.
         let contained = isolation::is_active() && boundary.is_none_or(Boundary::remove);
         if active && !reset {
             if !contained {

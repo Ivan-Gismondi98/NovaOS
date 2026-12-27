@@ -607,6 +607,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     if matches!(
         devices,
         Devices::Isolated
+            | Devices::Reserved
             | Devices::Disks(_)
             | Devices::Network
             | Devices::Sound
@@ -651,6 +652,15 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         add("-device", "intel-iommu,intremap=on".into());
     } else if devices == Devices::IsolatedByAmd {
         add("-device", "amd-iommu,intremap=on".into());
+    }
+    if devices == Devices::Reserved {
+        const CARD: u8 = 0x10;
+        add("-device", format!("VGA,addr={CARD:#x}"));
+        // Il kernel usa l'ultima tabella, e QEMU mette questa dopo la propria.
+        let table = directory.join("isolamento.bin");
+        fs::write(&table, isolation_table(CARD))?;
+        let table = option_value(&table)?;
+        add("-acpitable", format!("sig=DMAR,rev=1,data={table}"));
     }
     // Un dispositivo virtuale rispetta l'isolamento solo con `iommu_platform`.
     let isolated = "disable-legacy=on,iommu_platform=on";
@@ -737,7 +747,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
         }
-        Devices::Direct | Devices::Isolated | Devices::IsolatedByAmd => {
+        Devices::Direct | Devices::Isolated | Devices::IsolatedByAmd | Devices::Reserved => {
             let options = if devices == Devices::Direct {
                 "disable-legacy=on"
             } else {
@@ -1047,6 +1057,25 @@ fn has_sound(devices: Devices) -> bool {
             | Devices::SoundFault
             | Devices::Desktop(Script::Controls | Script::Sounds | Script::Heard)
     )
+}
+
+/// Contenuto della tabella ACPI che descrive l'unità Intel di QEMU. Riserva alla scheda grafica `card` un'area libera e
+/// una che si trova nella memoria del sistema, come farebbe un firmware difettoso.
+fn isolation_table(card: u8) -> Vec<u8> {
+    const REGISTERS: u64 = 0xfed9_0000;
+    const AREAS: [(u64, u64); 2] = [(0xfe00_0000, 0xfe00_1fff), (0x100_0000, 0x100_0fff)];
+    // Indirizzi di 39 bit e controllo degli interrupt.
+    let mut table = vec![38, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    // Un'unità per tutti i dispositivi.
+    table.extend([0, 0, 16, 0, 1, 0, 0, 0]);
+    table.extend(REGISTERS.to_le_bytes());
+    for (start, last) in AREAS {
+        table.extend([1, 0, 32, 0, 0, 0, 0, 0]);
+        table.extend(start.to_le_bytes());
+        table.extend(last.to_le_bytes());
+        table.extend([1, 8, 0, 0, 0, 0, card, 0]);
+    }
+    table
 }
 
 /// Nelle opzioni di QEMU la virgola separa i campi: in un valore va raddoppiata.

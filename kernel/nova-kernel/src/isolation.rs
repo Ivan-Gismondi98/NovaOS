@@ -9,21 +9,24 @@ mod intel;
 
 use alloc::boxed::Box;
 use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::hint;
+use core::ops::Range;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 
 use nova_abi::CallError;
 use nova_acpi::{DeviceIsolation, Vendor};
+use nova_boot_protocol::{BootInfo, RegionKind};
 use nova_hal::{InterruptMessage, Lock};
 use nova_iommu::{Domain, Fault, Format};
 use nova_memory::Budget;
 
-use crate::device;
+use crate::device::{self, Route};
 use crate::memory::{self, ContiguousPages, MemoryError, TablePages};
 use crate::time;
 
-static UNIT: Lock<Option<Box<dyn Unit>>> = Lock::new(None);
+static UNITS: Lock<Option<Units>> = Lock::new(None);
 /// Accessi rifiutati dall'avvio.
 static REJECTED: AtomicUsize = AtomicUsize::new(0);
 
@@ -51,7 +54,7 @@ struct Layout {
 trait Unit: Send {
     fn layout(&self) -> Layout;
 
-    /// Vieta tutto ai dispositivi e attiva l'unità.
+    /// Attiva l'unità: da ora i dispositivi raggiungono solo la memoria dei domini collegati.
     fn enable(&mut self) -> Result<(), Unresponsive>;
 
     /// Collega un dispositivo a un dominio, da [`Self::invalidate`] in poi. `None` se la memoria è esaurita: allora
@@ -77,6 +80,119 @@ trait Unit: Send {
 
     /// Passa a `report` gli accessi rifiutati dopo l'ultima chiamata.
     fn take_faults(&mut self, report: &mut dyn FnMut(Fault));
+}
+
+/// Unità del computer. Ogni dispositivo dipende da una sola.
+struct Units {
+    list: Vec<Box<dyn Unit>>,
+    /// Numero di ogni dispositivo e posizione della sua unità.
+    owners: Vec<(u16, usize)>,
+}
+
+impl Units {
+    /// Prepara le unità senza attivarle. `None` se una manca di una funzione necessaria, se un dispositivo resterebbe
+    /// libero o se la memoria non basta.
+    fn new(isolation: &DeviceIsolation<'_>, info: &BootInfo<'_>) -> Option<Self> {
+        let (routes, bridges) = device::routes();
+        let secondary = |bridge| {
+            let mut bridges = bridges.iter();
+            bridges.find_map(|(address, bus)| (*address == bridge).then_some(*bus))
+        };
+        let owners = routes.iter().map(|route| {
+            let unit = isolation.unit_of(&route.path, secondary)?;
+            Some((route.source, unit))
+        });
+        let owners = owners.collect::<Option<_>>()?;
+        let list = isolation.registers().map(|physical| {
+            let unit: Box<dyn Unit> = match isolation.vendor {
+                Vendor::Intel => Box::new(intel::Vtd::new(physical)?),
+                Vendor::Amd => Box::new(amd::AmdVi::new(physical)?),
+            };
+            Some(unit)
+        });
+        let mut units = Self {
+            list: list.collect::<Option<_>>()?,
+            owners,
+        };
+        // Gli altri dispositivi sono fermi, e i loro driver condividono la memoria che serve.
+        for route in routes.iter().filter(|route| route.is_running) {
+            let areas = isolation.reserved_for(&route.path, secondary);
+            units.keep_reserved(route, areas, info)?;
+        }
+        Some(units)
+    }
+
+    /// Lascia al dispositivo le aree che il firmware gli ha riservato, finché non lo usa un driver. Non viene mai
+    /// concessa memoria del kernel o dei programmi, anche se il firmware la indica.
+    fn keep_reserved(
+        &mut self,
+        route: &Route,
+        areas: impl Iterator<Item = Range<u64>>,
+        info: &BootInfo<'_>,
+    ) -> Option<()> {
+        let unit = self.of(route.source)?;
+        let layout = unit.layout();
+        let mut reserved = None;
+        for area in areas {
+            let Range { start, end } = area;
+            if is_in_use(info, &area) {
+                println!("  area riservata {start:#x}-{end:#x} rifiutata: è memoria in uso");
+                continue;
+            }
+            println!("  area riservata {start:#x}-{end:#x}");
+            let (domain, tables) = match &mut reserved {
+                Some(reserved) => reserved,
+                None => reserved.insert(layout.domain(route.identifier, None).ok()?),
+            };
+            domain.allow(start, end - start, true, tables).ok()?;
+        }
+        if let Some((domain, _)) = reserved {
+            // Le sue tabelle restano assegnate per sempre: sono poche pagine.
+            unit.attach(route.source, route.identifier, &domain)?;
+        }
+        Some(())
+    }
+
+    /// Unità del dispositivo `source`.
+    fn of(&mut self, source: u16) -> Option<&mut dyn Unit> {
+        let mut owners = self.owners.iter();
+        let index = owners.find_map(|(owned, unit)| (*owned == source).then_some(*unit))?;
+        Some(self.list.get_mut(index)?.as_mut())
+    }
+}
+
+/// Indica se una parte dell'area contiene dati del kernel, dei programmi o del firmware che il kernel legge.
+fn is_in_use(info: &BootInfo<'_>, area: &Range<u64>) -> bool {
+    info.memory().iter().any(|region| {
+        let (start, end) = (region.range.start(), region.range.end());
+        let is_free = matches!(
+            region.kind,
+            RegionKind::Reserved | RegionKind::AcpiNvs | RegionKind::Framebuffer
+        );
+        !is_free && start < area.end && area.start < end
+    })
+}
+
+impl Layout {
+    /// Dominio ancora vuoto, con la memoria per le sue tabelle.
+    fn domain(
+        self,
+        identifier: u16,
+        budget: Option<Arc<Budget>>,
+    ) -> Result<(Domain, TablePages), CallError> {
+        if u32::from(identifier) >= self.domains {
+            return Err(CallError::Busy);
+        }
+        let mut tables = TablePages::new(budget, self.needs_flush);
+        Domain::new(self.format, self.levels, self.has_large_pages, &mut tables)
+            .map(|domain| (domain, tables))
+            .map_err(|_| CallError::Memory)
+    }
+}
+
+/// Esegue `operation` con l'unità del dispositivo, o restituisce `None` se l'isolamento è spento.
+fn with_unit<T>(source: u16, operation: impl FnOnce(&mut dyn Unit) -> T) -> Option<T> {
+    UNITS.lock().as_mut()?.of(source).map(operation)
 }
 
 /// Registri di un'unità.
@@ -124,36 +240,26 @@ impl Registers {
     }
 }
 
-/// Attiva l'isolamento, se il computer lo offre. I dispositivi devono avere già l'accesso alla
-/// memoria spento.
-pub(crate) fn init(isolation: Option<DeviceIsolation<'_>>) {
-    let unit = isolation
-        // Un dispositivo escluso resterebbe libero senza che nessuno lo sappia.
-        .filter(device::are_isolated_by)
-        .and_then(|isolation| {
-            let unit: Box<dyn Unit> = match isolation.vendor {
-                Vendor::Intel => Box::new(intel::Vtd::new(isolation.registers)?),
-                Vendor::Amd => Box::new(amd::AmdVi::new(isolation.registers)?),
-            };
-            Some(unit)
-        });
-    let Some(mut unit) = unit else {
+/// Attiva l'isolamento, se il computer lo offre per tutti i dispositivi. Uno escluso resterebbe libero senza che
+/// nessuno lo sappia. L'accesso alla memoria deve essere già spento, tranne che per le schede grafiche.
+pub(crate) fn init(isolation: Option<DeviceIsolation<'_>>, info: &BootInfo<'_>) {
+    let Some(mut units) = isolation.and_then(|isolation| Units::new(&isolation, info)) else {
         println!("Isolamento dei dispositivi: assente, i driver devono essere fidati");
         return;
     };
-    match unit.enable() {
-        Ok(()) => {
-            let Layout { format, levels, .. } = unit.layout();
-            println!("Isolamento dei dispositivi: attivo, {format:?}, {levels} livelli");
-            *UNIT.lock() = Some(unit);
-        }
+    for unit in &mut units.list {
         // Proseguire lascerebbe i dispositivi in uno stato intermedio non verificabile.
-        Err(Unresponsive) => panic!("isolamento dei dispositivi non attivato"),
+        let Ok(()) = unit.enable() else {
+            panic!("isolamento dei dispositivi non attivato");
+        };
+        let Layout { format, levels, .. } = unit.layout();
+        println!("Isolamento dei dispositivi: attivo, {format:?}, {levels} livelli");
     }
+    *UNITS.lock() = Some(units);
 }
 
 pub(crate) fn is_active() -> bool {
-    UNIT.lock().is_some()
+    UNITS.lock().is_some()
 }
 
 /// Accessi alla memoria rifiutati dall'avvio.
@@ -164,7 +270,8 @@ pub(crate) fn rejected() -> usize {
 /// Segnala gli accessi rifiutati dopo l'ultima chiamata. Ne può mancare una parte: l'unità ne
 /// conserva pochi.
 pub(crate) fn report_rejected() {
-    if let Some(unit) = UNIT.lock().as_mut() {
+    let mut units = UNITS.lock();
+    for unit in units.iter_mut().flat_map(|units| &mut units.list) {
         unit.take_faults(&mut |fault| {
             REJECTED.fetch_add(1, Ordering::Relaxed);
             println!(
@@ -210,20 +317,10 @@ impl Boundary {
         identifier: u16,
         budget: Arc<Budget>,
     ) -> Result<Self, CallError> {
-        let mut unit = UNIT.lock();
-        let unit = unit.as_mut().ok_or(CallError::Closed)?;
-        let layout = unit.layout();
-        if u32::from(identifier) >= layout.domains {
-            return Err(CallError::Busy);
-        }
-        let mut tables = TablePages::new(Some(budget), layout.needs_flush);
-        let domain = Domain::new(
-            layout.format,
-            layout.levels,
-            layout.has_large_pages,
-            &mut tables,
-        )
-        .map_err(|_| CallError::Memory)?;
+        let mut units = UNITS.lock();
+        let units = units.as_mut().ok_or(CallError::Closed)?;
+        let unit = units.of(source).ok_or(CallError::Closed)?;
+        let (domain, mut tables) = unit.layout().domain(identifier, Some(budget))?;
         if unit.attach(source, identifier, &domain).is_none() {
             domain.destroy(&mut tables);
             return Err(CallError::Memory);
@@ -255,11 +352,16 @@ impl Boundary {
             self.remove_access(memory);
         }
         // Alcune unità ricordano anche le voci assenti.
-        let mut unit = UNIT.lock();
-        let unit = unit.as_mut().ok_or(CallError::Closed)?;
-        unit.invalidate(self.source, self.identifier)
-            .map_err(|_| CallError::Closed)?;
+        if !self.invalidate() {
+            return Err(CallError::Closed);
+        }
         result.map_err(|_| CallError::Memory)
+    }
+
+    /// Falso se l'unità non lo conferma.
+    fn invalidate(&self) -> bool {
+        let invalidate = |unit: &mut dyn Unit| unit.invalidate(self.source, self.identifier);
+        with_unit(self.source, invalidate).is_some_and(|result| result.is_ok())
     }
 
     fn remove_access(&mut self, memory: &[ContiguousPages]) {
@@ -273,18 +375,14 @@ impl Boundary {
     /// si può riutilizzare.
     pub(crate) fn deny(&mut self, memory: &[ContiguousPages]) -> bool {
         self.remove_access(memory);
-        UNIT.lock()
-            .as_mut()
-            .is_some_and(|unit| unit.invalidate(self.source, self.identifier).is_ok())
+        self.invalidate()
     }
 
     /// Toglie al dispositivo ogni accesso alla memoria, anche se ha trasferimenti in corso. Falso
     /// se l'unità non lo conferma: allora la memoria non si può riutilizzare.
     pub(crate) fn remove(mut self) -> bool {
-        let removed = UNIT
-            .lock()
-            .as_mut()
-            .is_some_and(|unit| unit.detach(self.source, self.identifier).is_ok());
+        let detach = |unit: &mut dyn Unit| unit.detach(self.source, self.identifier);
+        let removed = with_unit(self.source, detach).is_some_and(|result| result.is_ok());
         if removed {
             self.domain.destroy(&mut self.tables);
         }
@@ -296,19 +394,14 @@ impl Boundary {
 /// stesso messaggio inviato da un altro dispositivo viene rifiutato.
 pub(crate) fn connect_interrupt(number: usize, source: u16) -> Result<InterruptMessage, CallError> {
     let direct = nova_hal::device_message(number);
-    let mut unit = UNIT.lock();
-    let Some(unit) = unit.as_mut() else {
-        return Ok(direct);
-    };
-    unit.connect(interrupt(number), source, direct)
+    let connect = |unit: &mut dyn Unit| unit.connect(interrupt(number), source, direct);
+    with_unit(source, connect).unwrap_or(Ok(direct))
 }
 
-/// Rifiuta da ora l'interrupt `number`.
-pub(crate) fn disconnect_interrupt(number: usize) {
-    if let Some(unit) = UNIT.lock().as_mut() {
-        // Se l'unità non risponde, l'interrupt trova comunque il posto vuoto: vedere `on_interrupt`.
-        unit.disconnect(interrupt(number));
-    }
+/// Rifiuta da ora l'interrupt `number` del dispositivo `source`.
+pub(crate) fn disconnect_interrupt(number: usize, source: u16) {
+    // Se l'unità non risponde, l'interrupt trova comunque il posto vuoto: vedere `on_interrupt`.
+    with_unit(source, |unit| unit.disconnect(interrupt(number)));
 }
 
 fn interrupt(number: usize) -> u16 {

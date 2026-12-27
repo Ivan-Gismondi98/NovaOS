@@ -142,6 +142,10 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
             assert!(isolation::rejected() > before, "accesso non segnalato");
             check_devices(info);
         }
+        "iommu-riservata" => {
+            let [device, _] = generators();
+            check_boundary(info, &device);
+        }
         "liberata-altro" => read_page_freed_elsewhere(),
         _ => panic!("prova sconosciuta: {name}"),
     }
