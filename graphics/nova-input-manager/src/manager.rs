@@ -2,13 +2,13 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_display_protocol::{Button, Cursor, Phase, Point};
+use nova_gestures::{Change, Frame, MAX_CHANGES, Outcome, Request};
 use nova_input::{EventKind, MAX_POSITION, NOTCH};
-use nova_interaction::{Engine, Interaction, Operation, Target};
+use nova_interaction::{Engine, Operation};
 use nova_window_manager::{Bounds, WindowManager};
 
 use crate::Layout;
 use crate::keyboard::Keyboard;
-use crate::touch::Gesture;
 
 /// Punti di cui scorre il contenuto per ogni scatto della rotellina.
 const SCROLL: i64 = 48;
@@ -30,7 +30,10 @@ pub struct InputManager {
     engine: Engine,
     devices: Vec<Device>,
     keyboard: Keyboard,
-    gesture: Gesture,
+    /// Dita cambiate dall'ultimo istante concluso.
+    changes: Vec<Change>,
+    /// Da consegnare a chi riconosce i gesti, vedere [`Self::take_requests`].
+    requests: Vec<Request>,
     /// Il puntatore si vede solo dopo aver usato un mouse, e scompare quando si tocca lo schermo.
     is_pointer_shown: bool,
     has_pointed: bool,
@@ -39,10 +42,11 @@ pub struct InputManager {
 impl InputManager {
     pub fn new(engine: Engine, layout: &'static Layout) -> Self {
         Self {
-            gesture: Gesture::new(engine.thresholds()),
             engine,
             devices: Vec::new(),
             keyboard: Keyboard::new(layout),
+            changes: Vec::new(),
+            requests: Vec::new(),
             is_pointer_shown: false,
             has_pointed: false,
         }
@@ -88,12 +92,34 @@ impl InputManager {
     ) -> Option<Operation> {
         let time = event.time;
         let operation = self.change(device, event.kind, windows, time);
-        if event.is_last && self.gesture.is_changed() {
+        if event.is_last && !self.changes.is_empty() {
             windows.touch_frame(time);
-            let swipe = self.gesture.frame(time);
-            self.recognize(swipe, windows, time);
+            for changes in self.changes.chunks(MAX_CHANGES) {
+                let changes = changes.to_vec();
+                self.requests.push(Request::Frame(Frame { time, changes }));
+            }
+            self.changes.clear();
         }
         operation
+    }
+
+    /// Ciò che chi riconosce i gesti deve sapere, in ordine. A ogni richiesta corrisponde un esito, da
+    /// passare a [`Self::gesture`]: se non arriva, il gesto resta della finestra.
+    pub fn take_requests(&mut self) -> Vec<Request> {
+        core::mem::take(&mut self.requests)
+    }
+
+    /// Esegue ciò che un gesto comporta. Il risultato è lo stesso di [`Self::event`].
+    pub fn gesture(
+        &mut self,
+        outcome: Outcome,
+        windows: &mut WindowManager,
+        now: Duration,
+    ) -> Option<Operation> {
+        if outcome.is_claimed {
+            windows.cancel_touch(now);
+        }
+        self.keyboard.perform(outcome.finished?, windows, now)
     }
 
     fn change(
@@ -115,7 +141,9 @@ impl InputManager {
                 if is_pressed {
                     state.keys.push(code);
                     let operation = self.keyboard.press(&mut self.engine, windows, code, time);
-                    self.gesture.adapt(self.engine.thresholds());
+                    if self.keyboard.take_restored() {
+                        self.requests.push(Request::Restore);
+                    }
                     return operation;
                 }
                 state.keys.retain(|key| *key != code);
@@ -194,29 +222,13 @@ impl InputManager {
                 }
                 let contact = contact(device, finger);
                 windows.touch(contact, phase, position);
-                let event = self.gesture.change(contact, phase, position, time);
-                return self.recognize(event, windows, time);
+                self.changes.push(Change {
+                    finger: contact,
+                    phase,
+                    position,
+                });
             }
         }
-        None
-    }
-
-    /// Un gesto con tre o più dita appartiene al sistema, se il profilo gli assegna un'operazione.
-    fn recognize(
-        &mut self,
-        interaction: Option<Interaction>,
-        windows: &mut WindowManager,
-        time: Duration,
-    ) -> Option<Operation> {
-        let Some(interaction) = interaction else {
-            // L'operazione parte solo quando il gesto si conclude.
-            let operation = self.gesture.take_finished()?;
-            return self.keyboard.perform(operation, windows, time);
-        };
-        let target = Target::default();
-        let operation = self.engine.resolve(target, interaction)?.operation;
-        self.gesture.claim(operation);
-        windows.cancel_touch(time);
         None
     }
 
@@ -251,7 +263,8 @@ impl InputManager {
                 windows.touch(contact(device, finger), Phase::Cancelled, position);
             }
             windows.touch_frame(time);
-            self.gesture.reset();
+            self.changes.clear();
+            self.requests.push(Request::Reset);
         }
     }
 }

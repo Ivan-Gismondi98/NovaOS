@@ -18,6 +18,8 @@ macro_rules! log {
 }
 
 #[cfg(target_os = "nova")]
+mod gestures;
+#[cfg(target_os = "nova")]
 mod inputs;
 #[cfg(target_os = "nova")]
 mod programs;

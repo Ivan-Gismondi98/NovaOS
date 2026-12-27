@@ -6,11 +6,13 @@ use core::time::Duration;
 use nova_display_protocol::Cursor;
 use nova_input_client::{Input, InputError};
 use nova_input_manager::{DeviceId, InputManager, Layout};
-use nova_interaction::{Assistance, Engine, Preset};
+use nova_interaction::{Assistance, Engine, Operation, Preset};
+use nova_rt::CallError;
 use nova_rt::ipc::{Event, Handle};
-use nova_service::read_group;
+use nova_service::{Manager, read_group};
 use nova_window_manager::WindowManager;
 
+use crate::gestures::Gestures;
 use crate::server::Problem;
 
 /// Dispositivi usati insieme. Ognuno occupa due posti in un'attesa.
@@ -29,6 +31,7 @@ struct Device {
 
 pub(crate) struct Inputs {
     manager: InputManager,
+    gestures: Gestures,
     devices: Vec<Device>,
     /// Quanti ne esistono, compresi quelli il cui driver non è pronto.
     expected: usize,
@@ -45,6 +48,7 @@ impl Inputs {
         let engine = engine.map_err(|_| Problem::Interaction)?;
         Ok(Self {
             manager: InputManager::new(engine, &Layout::ITALIAN),
+            gestures: Gestures::new(),
             devices: Vec::new(),
             expected: 0,
             announced: 0,
@@ -93,6 +97,16 @@ impl Inputs {
         self.devices.len() < self.expected
     }
 
+    /// Cerca il servizio dei gesti, se manca.
+    pub(crate) fn connect_gestures(&mut self, manager: &mut Manager) -> Result<(), CallError> {
+        self.gestures.connect(manager)
+    }
+
+    /// Da attendere insieme a [`Self::handles`]. Non serve indicare a [`Self::read`] che è pronto.
+    pub(crate) fn gesture_handle(&self) -> Option<&Handle> {
+        self.gestures.handle()
+    }
+
     /// Oggetti da attendere, vedere [`Self::read`].
     pub(crate) fn handles(&self) -> impl Iterator<Item = &Handle> {
         self.devices
@@ -108,6 +122,10 @@ impl Inputs {
         if has_news {
             self.manager.tick(now, windows);
         }
+        for outcome in self.gestures.read() {
+            has_news = true;
+            report(self.manager.gesture(outcome, windows, now));
+        }
         // Dall'ultimo: togliere un dispositivo sposta quelli che lo seguono.
         for index in (0..self.devices.len()).rev() {
             // L'attesa ha consumato l'avviso, quindi si legge tutto.
@@ -116,6 +134,7 @@ impl Inputs {
                 self.read_device(index, windows);
             }
         }
+        self.gestures.send(&self.manager.take_requests());
         has_news
     }
 
@@ -131,9 +150,7 @@ impl Inputs {
             };
             device.has_more = events.is_full();
             for event in events {
-                if let Some(operation) = self.manager.event(device.id, event, windows) {
-                    log!("Operazione non ancora disponibile: {}", operation.label());
-                }
+                report(self.manager.event(device.id, event, windows));
             }
             if !device.has_more {
                 return;
@@ -146,11 +163,18 @@ impl Inputs {
         if self.devices.iter().any(|device| device.has_more) {
             return Some(Duration::ZERO);
         }
-        self.manager.next_tick()
+        let attempt = self.gestures.next_attempt();
+        self.manager.next_tick().into_iter().chain(attempt).min()
     }
 
     /// Forma del puntatore, se va mostrato.
     pub(crate) fn cursor(&self, windows: &WindowManager) -> Option<Cursor> {
         self.manager.cursor(windows)
+    }
+}
+
+fn report(operation: Option<Operation>) {
+    if let Some(operation) = operation {
+        log!("Operazione non ancora disponibile: {}", operation.label());
     }
 }

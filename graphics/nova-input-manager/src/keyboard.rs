@@ -39,6 +39,7 @@ pub(crate) struct Keyboard {
     num_lock: bool,
     repeat: Option<Repeat>,
     mode: Option<Mode>,
+    is_restored: bool,
 }
 
 impl Keyboard {
@@ -50,6 +51,7 @@ impl Keyboard {
             num_lock: true,
             repeat: None,
             mode: None,
+            is_restored: false,
         }
     }
 
@@ -69,6 +71,11 @@ impl Keyboard {
 
     pub(crate) fn next_repeat(&self) -> Option<Duration> {
         self.repeat.as_ref().map(|repeat| repeat.next)
+    }
+
+    /// Vero se una scorciatoia ha appena ristabilito il profilo Standard.
+    pub(crate) fn take_restored(&mut self) -> bool {
+        core::mem::take(&mut self.is_restored)
     }
 
     /// Restituisce un'operazione che non riguarda le finestre.
@@ -110,7 +117,7 @@ impl Keyboard {
 
     /// Operazione di una scorciatoia del sistema. Quelle che riguardano il contenuto di una finestra
     /// spettano al programma, che riceve i tasti.
-    fn shortcut(&self, engine: &mut Engine, shortcut: Interaction) -> Option<Operation> {
+    fn shortcut(&mut self, engine: &mut Engine, shortcut: Interaction) -> Option<Operation> {
         let control_alt = |key| {
             let modifiers = Modifiers {
                 control: true,
@@ -123,6 +130,7 @@ impl Keyboard {
             // Rimedio a un profilo che non si riesce a usare.
             if let Ok(standard) = Engine::new(Preset::Standard.profile(), engine.assistance()) {
                 *engine = standard;
+                self.is_restored = true;
             }
             return Some(Operation::Nothing);
         }

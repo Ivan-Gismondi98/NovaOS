@@ -756,6 +756,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-gesture-manager"
+version = "0.0.0"
+dependencies = [
+ "nova-gestures",
+ "nova-interaction",
+ "nova-rt",
+ "nova-service",
+]
+
+[[package]]
+name = "nova-gestures"
+version = "0.0.0"
+dependencies = [
+ "nova-display-protocol",
+ "nova-interaction",
+]
+
+[[package]]
 name = "nova-gpu-manager"
 version = "0.0.0"
 dependencies = [
@@ -876,6 +894,10 @@ dependencies = [
  "nova-system-image",
  "nova-vfs",
 ]
+
+[[package]]
+name = "nova-interaction"
+version = "0.0.0"
 
 [[package]]
 name = "nova-kernel"
@@ -1542,9 +1564,12 @@ dependencies = [
  "nova-ethernet-driver",
  "nova-ethernet-port",
  "nova-file-protocol",
+ "nova-gesture-manager",
+ "nova-gestures",
  "nova-input",
  "nova-input-client",
  "nova-input-driver",
+ "nova-interaction",
  "nova-net-client",
  "nova-net-protocol",
  "nova-net-stack",

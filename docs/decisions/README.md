@@ -256,6 +256,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0106](0106-rustyfiles.md) | RustyFiles, copie e Cestino | Piano approvato, dettagli da rivedere |
 | [0107](0107-notifiche.md) | Notifiche delle applicazioni e del sistema | Piano approvato, dettagli da rivedere |
 | [0108](0108-controlli-rapidi.md) | Controlli rapidi | Piano approvato, dettagli da rivedere |
+| [0109](0109-gesti-in-un-servizio.md) | Riconoscimento dei gesti in un servizio | Piano approvato, dettagli da rivedere |
 | [0110](0110-tastiere-e-mouse-usb.md) | Tastiere e mouse USB | Approvata per delega, da rivedere |
 | [0111](0111-dischi-usb.md) | Dischi USB | Approvata per delega, da rivedere |
 | [0112](0112-dischi-sata.md) | Dischi SATA e interrupt MSI | Approvata per delega, da rivedere |

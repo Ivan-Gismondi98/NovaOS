@@ -12,7 +12,6 @@ extern crate alloc;
 mod keyboard;
 mod layout;
 mod manager;
-mod touch;
 
 #[cfg(test)]
 mod tests;

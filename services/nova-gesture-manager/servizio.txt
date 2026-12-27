@@ -1,0 +1,5 @@
+# Riconosce i gesti con tre o più dita. Riceve solo la loro posizione, dal servizio grafico: non ha dispositivi né
+# cartelle.
+pagine = 160
+thread = 1
+risposta = 2000

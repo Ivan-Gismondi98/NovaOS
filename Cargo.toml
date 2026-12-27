@@ -91,6 +91,7 @@ members = [
     "services/nova-audit",
     "services/nova-audit-log",
     "services/nova-diagnostics",
+    "services/nova-gesture-manager",
     "services/nova-identity",
     "services/nova-identity-client",
     "services/nova-identity-protocol",
