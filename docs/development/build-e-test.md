@@ -46,7 +46,8 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `services/nova-permissions`, `services/nova-permission-engine` e `services/nova-permissions-client`: [permessi delle applicazioni](../services/permessi.md);
 - `services/nova-secrets`, `services/nova-secrets-protocol`, `services/nova-secrets-service` e `services/nova-secrets-client`: [segreti degli utenti](../services/segreti.md);
 - `services/nova-preferences`, `services/nova-preferences-service` e `services/nova-preferences-client`: [preferenze degli utenti](../services/preferenze.md);
-- `storage/nova-vfs`, `storage/nova-filesystem` e `storage/nova-fat`: interfaccia dei [filesystem](../storage/filesystem.md), ext4 e FAT;
+- `storage/nova-vfs`, `storage/nova-filesystem` e `storage/nova-fat`: interfaccia dei [filesystem](../storage/filesystem.md), ext4, FAT ed exFAT;
+- `tools/nova-exfat-image`: volumi exFAT per le prove;
 - `storage/nova-file-protocol`, `storage/nova-file-server` e `storage/nova-storage`: protocollo, regole e programma del servizio dei file;
 - `storage/nova-partition`: tabelle delle partizioni;
 - `storage/nova-backup`, `storage/nova-backup-agent` e `userland/nova-backup-test`: [copie di sicurezza](../storage/copie-di-sicurezza.md), copie automatiche e programmi di prova;
@@ -70,7 +71,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | mtools | verificato con 4.0.43 (Ubuntu 24.04) | prove di `nova-fat`; `cargo nova image`, `run`, `scenarios` |
-| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `recupero`, `riparazione`, `installazione`, `installazione-nvme`, `installazione-sata`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `std`, `linux`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-thread`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
+| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `supporto-usb`, `recupero`, `riparazione`, `installazione`, `installazione-nvme`, `installazione-sata`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `std`, `linux`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-thread`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
 | curl, tar, gzip, sha256sum | quelli di Ubuntu 24.04 | download e verifica di Limine |
 
 Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del repository scarica la versione di Rust corretta, con rustfmt, clippy, i target del kernel e di UEFI e i sorgenti della libreria standard usati da rust-analyzer.
@@ -179,6 +180,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `installazione-sata` | Lo stesso avvio da un disco SATA |
 | `spegnimento` | [Spegnimento](../kernel/alimentazione.md) del computer alla chiusura del sistema |
 | `riparazione` | Avvio da un disco danneggiato e poi [riparato](../boot/riparazione.md) |
+| `supporto-usb` | [Installazione da una chiavetta](../boot/supporto.md) su un disco vuoto |
 | `supporto` | Il [supporto](../boot/supporto.md) installa NOVA OS su un disco vuoto, da cui il computer riparte |
 | `recupero` | Il supporto ripara un disco che non si avvia più, da cui il computer riparte |
 | `versione-nuova`, `versione-errata`, `versione-fallita` | Avvio di prova di una nuova [versione del sistema](../boot/versioni-del-sistema.md), con conferma o ritorno alla precedente |

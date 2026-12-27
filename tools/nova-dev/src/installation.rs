@@ -101,7 +101,7 @@ pub(crate) fn create(
     }
 
     let mut disk = create_disk(directory, 0)?;
-    if devices == Devices::Blank {
+    if matches!(devices, Devices::Blank(_)) {
         return Ok(());
     }
     // Resti di altri dati nello spazio libero.

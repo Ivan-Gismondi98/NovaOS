@@ -149,9 +149,10 @@ pub(crate) fn use_external_disks(handle: u64) {
     expect_closed(&client.channel);
     let _ = nova_rt::log("Disco esterno tolto");
 
-    // Il primo non è leggibile, ma non impedisce di usare il secondo.
+    // Il primo non è leggibile, ma non impedisce di usare gli altri.
     expect_news(&manager, DISK_READY, &[0; 8]);
     expect_news(&manager, DISK_READY, &[1, 0, 0, 0, 1, 0, 0, 0]);
+    expect_news(&manager, DISK_READY, &[2, 0, 0, 0, 1, 0, 0, 0]);
     let Some(volume) = user.volume(0) else {
         panic!("volume assente");
     };
@@ -159,19 +160,30 @@ pub(crate) fn use_external_disks(handle: u64) {
     let client = user.open(&volume.id);
     client.expect_content("unico.txt", TEXT);
     assert!(client.try_open(Options::READ, "assente") != DENIED);
+    let Some(volume) = user.volume(1) else {
+        panic!("volume exFAT assente");
+    };
+    assert!((volume.disk, volume.sectors) == (2, 30_720));
+    let exfat = user.open(&volume.id);
+    exfat.expect_content("relazione finale.TXT", TEXT);
+    exfat.expect_large("Vacanze al mare/foto.raw", LARGE);
+    exfat.expect_large("Vacanze al mare/copia.raw", LARGE);
+    assert!(exfat.try_open(CREATE, "nuovo.txt") == DENIED);
+    let _ = nova_rt::log("Disco exFAT letto");
     let _ = nova_rt::log("Altri dischi esterni provati");
 
     session.close(&controller);
     let mut lost = [0; 3];
-    for _ in 0..lost.len() {
+    for _ in 0..4 {
         match manager.receive().kind {
             DISK_LOST => lost[0] += 1,
             SOURCE_LOST => lost[1] += 1,
             _ => lost[2] += 1,
         }
     }
-    assert!(lost == [2, 1, 0], "avvisi errati");
+    assert!(lost == [3, 1, 0], "avvisi errati");
     expect_closed(&client.channel);
+    expect_closed(&exfat.channel);
     drop(user);
     manager.stop();
     let _ = nova_rt::log("Driver dei dischi esterni chiuso");

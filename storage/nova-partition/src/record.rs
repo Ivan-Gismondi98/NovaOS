@@ -91,7 +91,11 @@ pub fn read_external<E>(
 fn is_filesystem(data: &Sector) -> bool {
     let is_jump = matches!(data[0], 0xeb | 0xe9);
     let is_fat = matches!(read_bytes(data, 11), [0, 2 | 4 | 8 | 16]) && data[13].is_power_of_two();
-    is_jump && (is_fat || &data[3..11] == b"EXFAT   ")
+    is_jump && (is_fat || is_exfat(data))
+}
+
+fn is_exfat(data: &Sector) -> bool {
+    &data[3..11] == b"EXFAT   "
 }
 
 /// Settore di un volume ext4 che ne contiene la descrizione.
@@ -106,9 +110,10 @@ fn identify_ext4(description: &Sector) -> Option<Guid> {
 }
 
 /// Identificatore di una partizione: il numero del disco, il primo settore e i numeri di serie che FAT tiene in
-/// due posti diversi, secondo la variante.
+/// due posti diversi, secondo la variante. exFAT ne ha un terzo, e lascia vuoto il primo.
 fn identify(disk: u32, first: u32, start: &Sector) -> Guid {
-    let parts = [disk, first, read_u32(start, 39), read_u32(start, 67)];
+    let last = if is_exfat(start) { 100 } else { 67 };
+    let parts = [disk, first, read_u32(start, 39), read_u32(start, last)];
     let mut id = [0; 16];
     for (target, part) in id.as_chunks_mut::<4>().0.iter_mut().zip(parts) {
         *target = part.to_le_bytes();

@@ -10,7 +10,7 @@ I programmi non usano queste librerie direttamente, ma il [servizio dei file](se
 |---|---|
 | `storage/nova-vfs` | Interfaccia comune dei filesystem e regole dei nomi |
 | `storage/nova-filesystem` | ext4 dietro quell'interfaccia |
-| `storage/nova-fat` | FAT12, FAT16 e FAT32, in sola lettura |
+| `storage/nova-fat` | FAT12, FAT16, FAT32 ed exFAT, in sola lettura |
 | `third_party/rsext4` | Copia corretta della libreria |
 
 Chi usa i file dipende solo da `nova-vfs`: si può aggiungere o cambiare filesystem senza modificare i programmi.
@@ -23,12 +23,14 @@ Chi usa i file dipende solo da `nova-vfs`: si può aggiungere o cambiare filesys
 - **Un errore del disco durante una scrittura** ferma le modifiche finché il filesystem non viene riaperto.
 - **I nomi sono byte**, al massimo 255, senza `/`. I nomi `.` e `..` non sono validi, così un percorso non può uscire dalla propria cartella.
 
-## FAT
+## FAT ed exFAT
 
 - Solo lettura: ogni modifica dà un errore.
 - I nomi lunghi si leggono come li hanno scritti gli altri sistemi. Maiuscole e minuscole non contano.
 - Un file o una cartella con una struttura danneggiata dà un errore; gli altri restano leggibili.
-- Le date non hanno un fuso orario: valgono come se fossero UTC.
+- Le date di FAT non hanno un fuso orario: valgono come se fossero UTC. Quelle di exFAT di solito lo indicano, e viene applicato.
+- Con exFAT ogni elemento ha una somma di controllo: se è sbagliata, non compare nella cartella. I nomi oltre i 255 byte in UTF-8 si vedono accorciati, perché non ne esiste uno breve.
+- La parte di un file exFAT mai scritta si legge come zero, anche se il disco contiene altro.
 
 ## Prove
 
@@ -41,6 +43,8 @@ Su Linux, con dischi in memoria. `e2fsck`, lo strumento ufficiale di ext4, contr
 - 60 dischi con otto interruzioni ciascuno, mentre si creano, spostano ed eliminano cartelle, anche durante il ripristino precedente.
 - 90 spegnimenti in punti casuali, anche con cartelle grandi e a disco pieno. Le scritture non ancora svuotate si perdono in parte e in qualsiasi ordine.
 - Interruzioni in ogni momento della chiusura.
+
+Per exFAT, `tools/nova-exfat-image` crea i volumi di prova, e `fsck.exfat` li controlla se il pacchetto `exfatprogs` è installato (provato con la versione 1.2.2). Si cambia poi un byte alla volta nelle strutture principali, e si provano valori impossibili con somme corrette.
 
 Le prove falliscono se si ignora l'ordine degli svuotamenti o se si toglie una delle correzioni a `rsext4`.
 

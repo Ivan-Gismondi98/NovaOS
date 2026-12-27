@@ -26,6 +26,8 @@ Rimozione: `sudo apt-get remove <pacchetto>`.
 | `mtools` | immagini FAT | `4.0.43-1build1` | 4.0.43 | GPL-3.0-or-later |
 | `e2fsprogs` | crea e controlla filesystem ext4 nelle prove | `1.47.0-2.4~exp1ubuntu4.1` | non rilevata | GPL-2.0 |
 
+`exfatprogs` (1.2.2, GPL-2.0) è facoltativo: se è installato, le prove controllano con `fsck.exfat` i volumi exFAT che creano.
+
 `e2fsprogs` fa già parte di Ubuntu: lo script non lo installa. mtools crea l'immagine FAT di `cargo nova image`. NASM e xorriso non sono ancora usati dal progetto.
 
 Le versioni dei pacchetti non sono bloccate: Ubuntu conserva di norma solo

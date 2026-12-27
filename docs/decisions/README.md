@@ -256,3 +256,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0113](0113-concentratori-usb.md) | Concentratori USB | Approvata per delega, da rivedere |
 | [0114](0114-dischi-esterni.md) | Dischi esterni nelle sessioni | Approvata per delega, da rivedere |
 | [0115](0115-copie-automatiche.md) | Copie di sicurezza automatiche | Approvata per delega, da rivedere |
+| [0116](0116-exfat.md) | Lettura di exFAT | Approvata per delega, da rivedere |
+| [0117](0117-installazione-da-usb.md) | Installazione da una chiavetta USB | Approvata per delega, da rivedere |

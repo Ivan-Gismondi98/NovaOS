@@ -10,5 +10,8 @@ publish.workspace = true
 [dependencies]
 nova-vfs = { path = "../nova-vfs" }
 
+[dev-dependencies]
+nova-exfat-image = { path = "../../tools/nova-exfat-image" }
+
 [lints]
 workspace = true

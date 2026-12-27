@@ -533,6 +533,7 @@ dependencies = [
  "nova-backup",
  "nova-boot-slots",
  "nova-diagnostics",
+ "nova-exfat-image",
  "nova-filesystem",
  "nova-install-medium",
  "nova-install-plan",
@@ -650,6 +651,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-exfat-image"
+version = "0.0.0"
+
+[[package]]
 name = "nova-external-disks"
 version = "0.0.0"
 dependencies = [
@@ -661,6 +666,7 @@ dependencies = [
 name = "nova-fat"
 version = "0.0.0"
 dependencies = [
+ "nova-exfat-image",
  "nova-vfs",
 ]
 
@@ -1143,6 +1149,7 @@ dependencies = [
  "nova-sata-driver",
  "nova-startup",
  "nova-supervision",
+ "nova-usb-driver",
 ]
 
 [[package]]

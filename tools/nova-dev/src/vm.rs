@@ -10,7 +10,7 @@ use std::{env, fs, io, process, thread};
 
 use crate::check::{Check, Function};
 use crate::cli::VmOptions;
-use crate::scenario::{Devices, Interface, Scenario};
+use crate::scenario::{Devices, Interface, Medium, Scenario};
 use crate::{
     Error, backups, components, desktop, disk, external, input, installation, installed,
     interaction, linux, network, preferences, qmp, screen, sharing, sound, std_library, timing,
@@ -127,7 +127,7 @@ pub(crate) fn boot(
             let programs = std_library::programs()?;
             installed::create(&work_dir.0, image, &programs, second)?;
         }
-        Devices::Installed(_) | Devices::Repaired | Devices::Blank | Devices::Damaged => {
+        Devices::Installed(_) | Devices::Repaired | Devices::Blank(_) | Devices::Damaged => {
             let programs = std_library::programs()?;
             installation::create(&work_dir.0, image, &programs, scenario.devices)?;
         }
@@ -223,7 +223,7 @@ pub(crate) fn boot(
         Devices::Installed(_) | Devices::Repaired | Devices::Damaged => {
             installation::check(&work_dir.0, true)?;
         }
-        Devices::Blank => installation::check(&work_dir.0, false)?,
+        Devices::Blank(_) => installation::check(&work_dir.0, false)?,
         Devices::Sound => sound::check(&work_dir.0)?,
         _ => {}
     }
@@ -566,7 +566,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Backups
             | Devices::Installed(_)
             | Devices::Repaired
-            | Devices::Blank
+            | Devices::Blank(_)
             | Devices::Damaged
     ) {
         // Va indicata prima dei dispositivi che controlla.
@@ -677,7 +677,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Slots(_)
         | Devices::Installed(_)
         | Devices::Repaired
-        | Devices::Blank
+        | Devices::Blank(_)
         | Devices::Damaged => {
             let is_test = matches!(devices, Devices::Disks(_));
             let count = if is_test {
@@ -721,9 +721,22 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     _ if is_sata => "ide-hd",
                     _ => &format!("virtio-blk-pci,{isolated}"),
                 };
+                let is_usb = index == 1 && devices == Devices::Blank(Medium::Usb);
                 let bus = if is_sata { "ide." } else { "port" };
-                let mut device =
-                    format!("{kind},bus={bus}{slot},drive=disco{index},id=unita{index}");
+                let mut device = if is_usb {
+                    // Il controller occupa il posto del disco.
+                    add(
+                        "-device",
+                        format!("qemu-xhci,id={},bus={bus}{slot}", usb::CONTROLLER),
+                    );
+                    let other = "driver=null-co,size=16777216,read-zeroes=on,node-name=altra";
+                    add("-blockdev", other.into());
+                    let bus = format!("bus={}.0", usb::CONTROLLER);
+                    add("-device", format!("usb-storage,{bus},drive=altra"));
+                    format!("usb-storage,{bus},drive=disco{index}")
+                } else {
+                    format!("{kind},bus={bus}{slot},drive=disco{index},id=unita{index}")
+                };
                 if devices.has_medium() {
                     // Il firmware prova prima il disco, poi il supporto.
                     write!(device, ",bootindex={index}")?;

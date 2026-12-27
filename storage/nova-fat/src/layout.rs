@@ -2,54 +2,17 @@
 
 use nova_vfs::{Error, SECTOR};
 
-/// Numero del primo blocco.
-pub(crate) const FIRST: u32 = 2;
-
-/// Bit di ogni valore della tabella dei blocchi.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Width {
-    Bits12 = 12,
-    Bits16 = 16,
-    Bits32 = 32,
-}
-
-impl Width {
-    /// Primo byte del valore di un blocco, e quanti leggerne.
-    pub(crate) fn position(self, cluster: u32) -> (u64, usize) {
-        let cluster = u64::from(cluster);
-        match self {
-            Self::Bits12 => (cluster + cluster / 2, 2),
-            Self::Bits16 => (cluster * 2, 2),
-            Self::Bits32 => (cluster * 4, 4),
-        }
-    }
-
-    /// Primo dei valori che indicano l'ultimo blocco di una catena.
-    pub(crate) fn end(self) -> u32 {
-        match self {
-            Self::Bits12 => 0xff8,
-            Self::Bits16 => 0xfff8,
-            Self::Bits32 => 0x0fff_fff8,
-        }
-    }
-}
+use crate::blocks::{Area, Chain, Place, Width};
 
 /// Posizioni e dimensioni in settori da [`SECTOR`] byte.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Layout {
-    pub(crate) width: Width,
-    /// Copia in uso della tabella dei blocchi.
-    pub(crate) table: u64,
+    pub(crate) area: Area,
     /// Cartella principale di FAT12 e FAT16, che precede i dati. Con FAT32 è vuota.
     pub(crate) root_start: u64,
-    pub(crate) root_sectors: u64,
+    root_sectors: u64,
     /// Primo blocco della cartella principale, con FAT32.
-    pub(crate) root: Option<u32>,
-    data: u64,
-    /// Fine dei dati.
-    pub(crate) end: u64,
-    pub(crate) cluster_sectors: u64,
-    pub(crate) clusters: u32,
+    root: Option<u32>,
     /// Settore che indica lo spazio libero, con FAT32.
     pub(crate) summary: Option<u64>,
 }
@@ -61,8 +24,8 @@ impl Layout {
         if data[510..] != [0x55, 0xaa] {
             return Err(Error::Damaged);
         }
-        // Formati diversi che cominciano allo stesso modo.
-        if matches!(&data[3..11], b"EXFAT   " | b"NTFS    ") {
+        // Un formato diverso che comincia allo stesso modo.
+        if &data[3..11] == b"NTFS    " {
             return Err(Error::Unsupported);
         }
         let sector = short(11);
@@ -98,25 +61,22 @@ impl Layout {
             return Err(Error::Damaged);
         }
         let width = match clusters {
-            _ if is_large => Width::Bits32,
+            _ if is_large => Width::Bits28,
             ..0xff5 => Width::Bits12,
             _ => Width::Bits16,
         };
-        // Contano solo i blocchi che hanno un posto nella tabella.
-        let places = table_length * (SECTOR * 8) as u64 / width as u64;
-        let clusters = clusters
-            .min(places.saturating_sub(FIRST.into()))
-            .min((width.end() - 8).into()) as u32;
-        let layout = Self {
+        let area = Area::new(
             width,
-            table,
+            (table, table_length),
+            start,
+            cluster_sectors,
+            clusters,
+        );
+        let layout = Self {
+            area,
             root_start,
             root_sectors,
             root: is_large.then(|| long(44)),
-            data: start,
-            end: start + u64::from(clusters) * cluster_sectors,
-            cluster_sectors,
-            clusters,
             summary: None,
         };
         let Some(root) = layout.root else {
@@ -126,7 +86,7 @@ impl Layout {
                 Ok(layout)
             };
         };
-        layout.check(root)?;
+        area.check(root)?;
         let (flags, version, summary) = (short(40), short(42), short(48));
         if version != 0 || root_sectors != 0 {
             return Err(Error::Unsupported);
@@ -137,7 +97,10 @@ impl Layout {
             return Err(Error::Damaged);
         }
         Ok(Self {
-            table: table + u64::from(current) * table_length,
+            area: Area {
+                table: table + u64::from(current) * table_length,
+                ..area
+            },
             summary: (1..reserved)
                 .contains(&summary)
                 .then(|| u64::from(summary) * scale),
@@ -145,15 +108,14 @@ impl Layout {
         })
     }
 
-    /// Controlla il numero di un blocco.
-    pub(crate) fn check(&self, cluster: u32) -> Result<u32, Error> {
-        let is_valid = (FIRST..FIRST + self.clusters).contains(&cluster);
-        is_valid.then_some(cluster).ok_or(Error::Damaged)
-    }
-
-    /// Primo settore di un blocco controllato.
-    pub(crate) fn sector(&self, cluster: u32) -> u64 {
-        self.data + u64::from(cluster - FIRST) * self.cluster_sectors
+    pub(crate) fn root(&self) -> Place {
+        match self.root {
+            Some(first) => Place::Chain(Chain::linked(first)),
+            None => Place::Fixed {
+                start: self.root_start,
+                sectors: self.root_sectors,
+            },
+        }
     }
 }
 

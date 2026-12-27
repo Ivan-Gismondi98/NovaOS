@@ -100,7 +100,8 @@ Peso 4, conclusa.
 - QEMU, `chiavetta`: chiavette USB lette, scritte, tolte e sostituite a computer acceso
 - QEMU, `usb`: concentratori USB
 - QEMU, `dischi-esterni`: file di chiavette FAT letti dalla sessione, senza modificarle
-- da fare: scrittura di file sui dischi esterni, exFAT e rimozione sicura per l'utente
+- QEMU, `dischi-esterni`: file di dischi exFAT, comuni oltre i 32 GB
+- da fare: scrittura di file sui dischi esterni, NTFS e rimozione sicura per l'utente
 - da fare: altri dispositivi USB, come audio e telecamere
 - QEMU, `disco-sata`: dischi SATA
 - da fare: altri dispositivi collegati e tolti a computer acceso
@@ -221,6 +222,7 @@ Peso 3, conclusa.
 Peso 3, in corso.
 
 - QEMU, `supporto`: installazione da un supporto avviabile su un disco vuoto
+- QEMU, `supporto-usb`: installazione da una chiavetta USB, senza toccare le altre
 - QEMU, `installazione`: installazione accanto a un altro sistema
 - QEMU, `recupero`: riparazione di un disco che non si avvia
 - da fare: programma grafico di installazione e riparazione

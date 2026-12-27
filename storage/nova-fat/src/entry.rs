@@ -41,7 +41,7 @@ impl Entry {
         self.0[0] != REMOVED && self.attributes() & VOLUME == 0 && self.0[0] != b'.'
     }
 
-    pub(crate) fn kind(&self) -> Kind {
+    fn kind(&self) -> Kind {
         if self.attributes() & DIRECTORY != 0 {
             Kind::Directory
         } else {
@@ -55,7 +55,7 @@ impl Entry {
         u32::from(self.short(26)) | u32::from(self.short(20) & 0xfff) << 16
     }
 
-    pub(crate) fn length(&self) -> u32 {
+    fn length(&self) -> u32 {
         u32::from(self.short(28)) | u32::from(self.short(30)) << 16
     }
 
@@ -128,8 +128,6 @@ const MAX_PARTS: usize = 20;
 
 /// Nome lungo, letto una parte alla volta a partire dall'ultima.
 pub(crate) struct LongName {
-    text: [u8; MAX_NAME],
-    length: usize,
     units: [u16; PART * MAX_PARTS],
     /// Parti del nome, e quante ne mancano.
     parts: usize,
@@ -140,8 +138,6 @@ pub(crate) struct LongName {
 impl Default for LongName {
     fn default() -> Self {
         Self {
-            text: [0; MAX_NAME],
-            length: 0,
             units: [0; PART * MAX_PARTS],
             parts: 0,
             missing: 0,
@@ -160,7 +156,6 @@ impl LongName {
         let is_new = order & LAST != 0;
         if is_new && number <= MAX_PARTS {
             (self.parts, self.missing, self.checksum) = (number, number, checksum);
-            self.length = 0;
         }
         if number == 0 || number != self.missing || checksum != self.checksum {
             // Le parti che seguono non bastano più.
@@ -175,41 +170,59 @@ impl LongName {
         is_new
     }
 
-    /// Conclude il nome. Falso se non è completo o non appartiene a questo elemento.
-    pub(crate) fn belongs_to(&mut self, entry: &Entry) -> bool {
+    /// Conclude il nome. Assente se non è completo o non appartiene a questo elemento, vuoto se non è utilizzabile.
+    pub(crate) fn finish(&self, entry: &Entry) -> Option<Text> {
         if self.parts == 0 || self.missing != 0 || self.checksum != entry.checksum() {
-            return false;
+            return None;
         }
         let units = &self.units[..PART * self.parts];
         // Uno zero segna la fine, se avanza spazio.
         let units = units.split(|unit| *unit == 0).next().unwrap_or_default();
-        self.length = 0;
+        let mut text = Text::default();
         for character in char::decode_utf16(units.iter().copied()) {
-            let Ok(character) = character else {
-                self.length = 0;
-                break;
-            };
-            let end = self.length + character.len_utf8();
-            let Some(place) = self.text.get_mut(self.length..end) else {
-                // Troppo lungo in UTF-8: resta quello breve.
-                self.length = 0;
-                break;
-            };
-            character.encode_utf8(place);
-            self.length = end;
+            // Se è errato o troppo lungo in UTF-8 resta quello breve.
+            if !character.is_ok_and(|character| text.push(character)) {
+                return Some(Text::default());
+            }
         }
+        Some(text)
+    }
+}
+
+/// Nome in UTF-8.
+pub(crate) struct Text {
+    text: [u8; MAX_NAME],
+    length: usize,
+}
+
+impl Default for Text {
+    fn default() -> Self {
+        Self {
+            text: [0; MAX_NAME],
+            length: 0,
+        }
+    }
+}
+
+impl Text {
+    /// Falso se non c'è più spazio.
+    pub(crate) fn push(&mut self, character: char) -> bool {
+        let end = self.length + character.len_utf8();
+        let Some(place) = self.text.get_mut(self.length..end) else {
+            return false;
+        };
+        character.encode_utf8(place);
+        self.length = end;
         true
     }
 
-    /// Il nome, se utilizzabile.
-    pub(crate) fn text(&self) -> Option<&str> {
-        let text = str::from_utf8(&self.text[..self.length]).ok()?;
-        (!text.is_empty()).then_some(text)
+    pub(crate) fn text(&self) -> &str {
+        str::from_utf8(&self.text[..self.length]).unwrap_or_default()
     }
 }
 
 /// Secondi dal 1970, da data e ora nel formato di FAT. Il fuso orario non è indicato: vale come se fosse UTC.
-fn seconds(date: u16, time: u16) -> u64 {
+pub(crate) fn seconds(date: u16, time: u16) -> u64 {
     let [year, month, day] = [date >> 9, date >> 5 & 0xf, date & 0x1f].map(u64::from);
     let [hours, minutes, pairs] = [time >> 11, time >> 5 & 0x3f, time & 0x1f].map(u64::from);
     if !(1..=12).contains(&month) || day == 0 {
