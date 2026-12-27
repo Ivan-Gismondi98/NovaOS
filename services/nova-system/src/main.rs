@@ -666,14 +666,15 @@ impl System<'_> {
     fn check_devices(&mut self) -> Result<(), Problem> {
         self.base.devices.receive(self.resources)?;
         let (added, has_removed) = self.base.devices.check()?;
-        for driver in &added {
-            self.services.renew(&self.base, Devices::kinds(driver))?;
+        for added in &added {
+            self.services
+                .renew(&self.base, Devices::kinds(&added.driver))?;
         }
         if has_removed {
             self.resources.forget_removed();
         }
         let audit = &mut self.services.audit;
-        for _ in added {
+        for _ in added.iter().filter(|added| added.is_new) {
             audit.record("dispositivo-collegato", "sistema", Outcome::Success);
         }
         if has_removed {
@@ -688,6 +689,9 @@ impl System<'_> {
         self.check_external()?;
         self.services.check(&self.base)?;
         self.check_devices()?;
+        if self.base.devices.has_new_disks() {
+            self.check_external()?;
+        }
         self.base.volumes.check()
     }
 

@@ -24,6 +24,7 @@ const DISCOVERY: Duration = Duration::from_secs(5);
 const SOUND_LENGTH: Duration = Duration::from_secs(2);
 const SOUND_CARD: &str = "audio";
 const NETWORK_CARD: &str = "rete";
+const DISK: &str = "disco";
 /// Tempo senza scheda di rete: la connessione aperta deve riprendere.
 const NETWORK_PAUSE: Duration = Duration::from_secs(2);
 
@@ -37,6 +38,23 @@ fn plug_card(qmp: &mut Qmp, name: &str, port: u32, properties: &str) -> Result<(
 /// Come [`plug_card`], per il controller a cui poi si collegano gli altri.
 fn plug_controller(qmp: &mut Qmp) -> Result<(), Error> {
     plug_card(qmp, usb::CONTROLLER, PORTS[0], r#""driver":"qemu-xhci""#)
+}
+
+/// Un disco NVMe si usa come una chiavetta.
+fn check_disk(qmp: &mut Qmp, log: &Path, end: Instant) -> Result<(), Error> {
+    let disk = r#""driver":"nvme","serial":"esterno","drive":"esterno0""#;
+    plug_card(qmp, DISK, PORTS[2], disk)?;
+    wait_for(log, "Driver disco pronto", end)?;
+    wait_for(
+        log,
+        "Chiavetta: 1000003 byte, scritto da un altro sistema",
+        end,
+    )?;
+    unplug(qmp, (DISK, ""))?;
+    wait_for(log, "Dispositivo tolto, driver: disco", end)?;
+    wait_for(log, "Chiavetta tolta", end)?;
+    // QEMU deve aver lasciato l'immagine, che serve alla chiavetta.
+    wait_count(log, " libero", 3, end)
 }
 
 /// Una connessione continua anche se la scheda viene tolta e ricollegata.
@@ -57,7 +75,9 @@ fn check_network(qmp: &mut Qmp, log: &Path, end: Instant) -> Result<(), Error> {
     wait_for(log, "Suono rete.ripristinata: Disabled", end)?;
     wait_count(log, EXCHANGE, before + 3, end)?;
     unplug(qmp, (NETWORK_CARD, ""))?;
-    wait_count(log, "Dispositivo tolto, driver: rete", 2, end)
+    wait_count(log, "Dispositivo tolto, driver: rete", 2, end)?;
+    // Un dispositivo collegato mentre l'alloggiamento si spegne QEMU lo elimina con il precedente.
+    wait_count(log, " libero", 2, end)
 }
 
 pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
@@ -76,6 +96,9 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
     wait("Driver audio pronto")?;
     check_network(&mut user.qmp, log, end)?;
 
+    std::thread::sleep(DISCOVERY.saturating_sub(started.elapsed()));
+    check_disk(&mut user.qmp, log, end)?;
+
     plug_controller(&mut user.qmp)?;
     wait_count("Driver usb pronto", 1)?;
     for device in usb::DEVICES {
@@ -85,21 +108,20 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
     wait_count("0627:0001, mouse", 1)?;
     usb::wait_reading(&mut user.qmp, "QEMU HID Mouse", end)?;
     user.use_mouse()?;
-    std::thread::sleep(DISCOVERY.saturating_sub(started.elapsed()));
     plug(&mut user.qmp, external::DEVICES[0])?;
-    wait("Suono dispositivi.usb-collegato: Played")?;
-    wait("Chiavetta: 1000003 byte, scritto da un altro sistema")?;
+    wait_count("Suono dispositivi.usb-collegato: Played", 2)?;
+    wait_count("Chiavetta: 1000003 byte, scritto da un altro sistema", 2)?;
     std::thread::sleep(SOUND_LENGTH);
 
     // Con il controller se ne va ciò che vi è collegato.
     unplug(&mut user.qmp, (usb::CONTROLLER, ""))?;
     wait("Dispositivo tolto, driver: usb")?;
-    wait_count(" libero", 3)?;
-    wait("Chiavetta tolta")?;
+    wait_count(" libero", 4)?;
+    wait_count("Chiavetta tolta", 2)?;
 
     unplug(&mut user.qmp, (SOUND_CARD, ""))?;
     wait("Dispositivo tolto, driver: audio")?;
-    wait_count(" libero", 4)?;
+    wait_count(" libero", 5)?;
 
     // QEMU elimina il controller dopo che l'alloggiamento è stato spento.
     plug_controller(&mut user.qmp)?;

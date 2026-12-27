@@ -51,6 +51,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Dispositivo audio | Uno per tutto il computer, scelto da chi ne controlla il volume, con il nome dato dal dispositivo. Approvata per delega, da rivedere | [0187](0187-scelta-del-dispositivo-audio.md) |
 | Suono dei programmi Linux | `/dev/dsp`, l'interfaccia OSS, con conversione nel traduttore. Approvata per delega, da rivedere | [0188](0188-suono-dei-programmi-linux.md) |
 | Schede a computer acceso | Avvisi di PCI Express seguiti da un thread del kernel, indirizzi nelle finestre del firmware. Approvata per delega, da rivedere | [0185](0185-schede-a-computer-acceso.md) |
+| Dischi interni a computer acceso | Usati come dischi esterni, mai al posto di quello del sistema. Approvata per delega, da rivedere | [0191](0191-dischi-a-computer-acceso.md) |
 | Topologia | Prima un core libero, poi il tipo adatto alla classe, poi vicino ai dati del thread. Approvata per delega, da rivedere | [0180](0180-topologia-dei-processori.md) |
 | Memoria vicina | Pagine dal nodo del processore che le chiede, poi da dove ce ne sono di più. Approvata per delega, da rivedere | [0186](0186-memoria-vicina.md) |
 | Thread e scheduler iniziale | Precedenza limitata per Critical e Realtime, tempo proporzionale per le altre classi, elenco unico. Approvata per delega, da rivedere | [0008](0008-thread-e-scheduler.md) |
@@ -345,6 +346,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0188](0188-suono-dei-programmi-linux.md) | Suono dei programmi per Linux | Approvata per delega, da rivedere |
 | [0189](0189-volumi-di-un-disco-esterno.md) | Volumi di un disco esterno | Approvata per delega, da rivedere |
 | [0190](0190-rete-a-computer-acceso.md) | Schede di rete collegate e tolte a computer acceso | Approvata per delega, da rivedere |
+| [0191](0191-dischi-a-computer-acceso.md) | Dischi interni collegati a computer acceso | Approvata per delega, da rivedere |
 | [0185](0185-schede-a-computer-acceso.md) | Schede PCI Express collegate a computer acceso | Approvata per delega, da rivedere |
 | [0186](0186-memoria-vicina.md) | Memoria vicina al processore | Approvata per delega, da rivedere |
 | [0180](0180-topologia-dei-processori.md) | Topologia dei processori | Approvata per delega, da rivedere |

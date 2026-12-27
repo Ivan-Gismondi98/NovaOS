@@ -138,11 +138,13 @@ impl Slot {
                 is_present: false,
             };
         }
-        let [status, control] = halves(value);
+        let [mut status, control] = halves(value);
         let news = status & (Self::BUTTON | Self::PRESENCE);
         if news != 0 {
             let value = u32::from(news) << 16 | u32::from(control);
             configuration.write(self.bridge, register, value);
+            // Un dispositivo arrivato dopo la lettura non produce un altro avviso, se il suo bit era già acceso.
+            [status, _] = halves(configuration.read(self.bridge, register));
         }
         Status {
             is_button_pressed: news & Self::BUTTON != 0,

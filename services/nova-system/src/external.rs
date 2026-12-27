@@ -1,17 +1,20 @@
-//! Dischi esterni: collega i driver USB al loro gestore, separato da quello dei volumi del sistema.
+//! Dischi esterni: collega al loro gestore, separato da quello dei volumi del sistema, i driver USB e i dischi arrivati
+//! a computer acceso.
 //!
 //! Un disco preparato da altri può essere difettoso o molto lento. Il sistema non attende mai questo gestore, e se si
 //! interrompe continua a funzionare.
 
+use alloc::vec::Vec;
 use core::time::Duration;
 
-use nova_block::removable;
-use nova_rt::ipc::{Channel, Handle, Message};
+use nova_block::{Description, MAX_LENGTH, PROTOCOL as DISK, Part, Request, removable, reply};
+use nova_rt::ipc::{Channel, Handle, Message, Received};
 use nova_rt::process::Priority;
 use nova_startup::{Child, Resources};
 use nova_supervision::Failures;
 use nova_volumes::{
-    ADD_CLIENT, ADD_SOURCE, DISK_LOST, DISK_READY, PROTOCOL, SET_PROGRAM, SOURCE_LOST, Volume,
+    ADD_CLIENT, ADD_EXTERNAL_DISK, ADD_SOURCE, DISK_LOST, DISK_READY, PROTOCOL, SET_PROGRAM,
+    SOURCE_LOST, Volume,
 };
 
 use crate::Problem;
@@ -24,6 +27,8 @@ const STACK_PAGES: u32 = 64;
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(15);
 /// Attesa prima di cercare di nuovo i driver che mancano.
 const RETRY: Duration = Duration::from_secs(1);
+/// Un driver appena pronto risponde subito.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(1);
 /// Tempo in cui il gestore, appena partito, trova i dischi già collegati.
 const DISCOVERY: Duration = Duration::from_secs(5);
 
@@ -46,6 +51,9 @@ pub(crate) struct External {
     is_expected: bool,
     /// Driver collegati al gestore.
     sources: u8,
+    /// Dischi arrivati a computer acceso, non tramite USB: da ognuno si ottiene un canale per il gestore, anche quando
+    /// riparte.
+    disks: Vec<Channel>,
     /// Quando cercare quelli che mancano.
     next_search: Duration,
     /// Quando riavviare il gestore. Assente dopo troppe interruzioni.
@@ -60,6 +68,7 @@ impl External {
             manager: None,
             is_expected,
             sources: 0,
+            disks: Vec::new(),
             next_search: Duration::ZERO,
             restart: Some(Duration::ZERO),
             started: Duration::ZERO,
@@ -89,6 +98,7 @@ impl External {
         devices: &Devices,
     ) -> Result<Option<Change>, Problem> {
         let now = nova_rt::now();
+        self.add_disks(devices.take_new_disks());
         if self
             .deadline(devices)
             .is_some_and(|deadline| now >= deadline)
@@ -161,6 +171,26 @@ impl External {
             Ok(manager) => self.manager = Some(manager),
             Err(error) => self.stop(&error),
         }
+        let disks = core::mem::take(&mut self.disks);
+        self.add_disks(disks);
+    }
+
+    /// Consegna i dischi al gestore, se c'è, e li conserva. Dimentica quelli tolti o che non rispondono: una risposta in
+    /// ritardo sembrerebbe quella della richiesta successiva.
+    fn add_disks(&mut self, disks: Vec<Channel>) {
+        for disk in disks {
+            let Some(copy) = share(&disk) else {
+                log!("Un disco esterno non risponde");
+                continue;
+            };
+            self.disks.push(disk);
+            let Some(manager) = &self.manager else {
+                continue;
+            };
+            if let Err(error) = manager.send(ADD_EXTERNAL_DISK, &[], Some(copy)) {
+                self.stop(&error);
+            }
+        }
     }
 
     /// Il gestore non è più utilizzabile: riparte dopo una pausa, sempre più lunga.
@@ -201,4 +231,31 @@ impl External {
         }
         Ok(())
     }
+}
+
+/// Altro canale verso un disco intero. Non attende a lungo: qui un disco lento fermerebbe tutto il sistema.
+fn share(disk: &Channel) -> Option<Handle> {
+    let mut answer = [0; Description::LENGTH];
+    let received = ask(disk, Request::Describe, &mut answer)?;
+    let description = Description::decode(&answer[..received.length])?;
+    let whole = Part {
+        first: 0,
+        sectors: description.sectors,
+    };
+    let received = ask(disk, Request::Share(whole), &mut answer)?;
+    let [copy, ..] = received.handles;
+    copy.filter(|_| received.kind == reply::SHARED)
+}
+
+fn ask(disk: &Channel, request: Request, answer: &mut [u8]) -> Option<Received> {
+    let mut buffer = [0; MAX_LENGTH];
+    let (kind, length) = request.encode(&mut buffer);
+    let mut message = Message {
+        protocol: DISK,
+        kind,
+        data: &buffer[..length],
+        ..Message::default()
+    };
+    disk.send(&mut message, Some(ANSWER_TIMEOUT)).ok()?;
+    disk.receive(answer, Some(ANSWER_TIMEOUT)).ok()
 }

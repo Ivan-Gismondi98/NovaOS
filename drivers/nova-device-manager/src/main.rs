@@ -12,8 +12,9 @@ use core::fmt;
 use core::time::Duration;
 
 use nova_driver_manifest::{
-    ABANDONED, ADD_DEVICE, ADD_DRIVER, ADDED, CLIENT, CONNECT, CONNECTED, DEVICE, Identity, LATER,
-    MAX_MANIFEST, MAX_NAME, Manifest, PING, PONG, PROTOCOL, READY, REMOVED, UNAVAILABLE,
+    ABANDONED, ADD_DEVICE, ADD_DRIVER, ADDED, CLIENT, CONNECT, CONNECT_FIXED, CONNECTED, DEVICE,
+    Identity, LATER, MAX_MANIFEST, MAX_NAME, Manifest, PING, PONG, PROTOCOL, READY, REMOVED,
+    UNAVAILABLE,
 };
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
@@ -86,8 +87,11 @@ struct Managed {
     identity: Identity,
     state: State,
     failures: Failures,
-    /// Chi lo ha affidato vuole sapere quando il suo driver è pronto.
-    is_new: bool,
+    /// Collegato a computer acceso: chi lo ha affidato vuole sapere quando il suo driver è pronto, anche dopo
+    /// un'interruzione.
+    is_late: bool,
+    /// Il suo driver è già stato pronto almeno una volta.
+    is_known: bool,
     presence: Presence,
 }
 
@@ -121,6 +125,8 @@ struct Active {
     channel: Option<Channel>,
     since: Duration,
     ready: bool,
+    /// Chi ha affidato il dispositivo lo sa.
+    is_announced: bool,
     /// Limite per la risposta attesa.
     answer_by: Option<Duration>,
     next_check: Duration,
@@ -210,7 +216,7 @@ impl Manager {
         match (protocol, kind, handle) {
             (PROTOCOL, ADD_DEVICE, Some(device)) => self.add_device(Device(device), data == LATER),
             (PROTOCOL, ADD_DRIVER, Some(program)) => self.add_driver(Program(program), data),
-            (PROTOCOL, CONNECT, _) => self.connect(data),
+            (PROTOCOL, CONNECT | CONNECT_FIXED, _) => self.connect(data, kind == CONNECT),
             _ => {
                 log!("Richiesta non valida, ignorata");
             }
@@ -218,7 +224,7 @@ impl Manager {
         true
     }
 
-    fn add_device(&mut self, device: Device, is_new: bool) {
+    fn add_device(&mut self, device: Device, is_late: bool) {
         let identity = device
             .read_configuration(0)
             .and_then(|first| Ok((first, device.read_configuration(8)?)));
@@ -237,7 +243,8 @@ impl Manager {
         };
         *slot = Some(Managed {
             device,
-            is_new,
+            is_late,
+            is_known: false,
             presence,
             identity: Identity::from_configuration(identifiers, class),
             state: State::Idle,
@@ -279,31 +286,25 @@ impl Manager {
         });
     }
 
-    /// Risponde con un canale verso uno dei driver pronti con il nome indicato.
-    fn connect(&mut self, data: &[u8]) {
+    /// Risponde con un canale verso uno dei driver pronti con il nome indicato. Senza `with_late` ignora i dispositivi
+    /// collegati a computer acceso.
+    fn connect(&mut self, data: &[u8], with_late: bool) {
         let (skipped, name) = data.split_first().unwrap_or((&0, &[]));
         let mut left = *skipped;
         let connection = self.devices.iter().flatten().find_map(|managed| {
-            let State::Active(Active {
-                driver,
-                channel: Some(channel),
-                ready: true,
-                ..
-            }) = &managed.state
-            else {
+            let State::Active(active) = &managed.state else {
                 return None;
             };
-            let entry = self.drivers[*driver].as_ref()?;
-            if entry.manifest().name.as_bytes() != name {
+            let entry = self.drivers[active.driver].as_ref()?;
+            let is_wanted = active.ready && (with_late || !managed.is_late);
+            if !is_wanted || entry.manifest().name.as_bytes() != name {
                 return None;
             }
             if left > 0 {
                 left -= 1;
                 return None;
             }
-            let [near, far] = Channel::pair().ok()?;
-            channel.send(&mut message(CLIENT, Some(far.0)), NOW).ok()?;
-            Some(near.0)
+            active.connect()
         });
         let kind = if connection.is_some() {
             CONNECTED
@@ -390,9 +391,11 @@ impl Manager {
                 Ok(Some(outcome)) => (outcome, now.saturating_sub(active.since)),
                 _ => {
                     active.supervise(&manifest, now);
-                    if active.ready && managed.is_new {
-                        managed.is_new = false;
-                        report(&self.owner, ADDED, 0, name);
+                    if active.ready && managed.is_late && !active.is_announced {
+                        active.is_announced = true;
+                        let is_known = core::mem::replace(&mut managed.is_known, true);
+                        let client = active.connect();
+                        report(&self.owner, ADDED, is_known.into(), name, client);
                     }
                     return;
                 }
@@ -411,7 +414,7 @@ impl Manager {
         }
         log!("Driver {name} abbandonato per {managed}: {outcome:?}");
         managed.state = State::Abandoned;
-        report(&self.owner, ABANDONED, outcome.encode(), name);
+        report(&self.owner, ABANDONED, outcome.encode(), name, None);
     }
 
     /// Attende la fine del driver di un dispositivo da lasciare, poi dimentica il dispositivo.
@@ -442,7 +445,7 @@ impl Manager {
         self.devices[index] = None;
         let entry = driver.and_then(|driver| self.drivers[driver].as_ref());
         let name = entry.map_or("", |entry| entry.manifest().name);
-        report(&self.owner, REMOVED, 0, name);
+        report(&self.owner, REMOVED, 0, name, None);
     }
 
     /// Ferma tutti i driver e ne attende la fine. Prima chiude i canali, così ognuno può lasciare il
@@ -512,12 +515,21 @@ fn start_driver(entry: &Entry, driver: usize, device: &Device) -> Result<Active,
         channel: Some(near),
         since: now,
         ready: false,
+        is_announced: false,
         answer_by: Some(now + manifest.response_time()),
         next_check: Duration::MAX,
     })
 }
 
 impl Active {
+    /// Canale nuovo verso il driver. `None` se si sta fermando o ha troppe richieste in coda.
+    fn connect(&self) -> Option<Handle> {
+        let channel = self.channel.as_ref()?;
+        let [near, far] = Channel::pair().ok()?;
+        channel.send(&mut message(CLIENT, Some(far.0)), NOW).ok()?;
+        Some(near.0)
+    }
+
     /// Legge al massimo una risposta e controlla le scadenze.
     fn supervise(&mut self, manifest: &Manifest<'_>, now: Duration) {
         let Some(channel) = &self.channel else {
@@ -563,14 +575,14 @@ impl Active {
 }
 
 /// Avvisa chi ha avviato il gestore, che può non leggere.
-fn report(owner: &Channel, kind: u32, outcome: u64, name: &str) {
+fn report(owner: &Channel, kind: u32, number: u64, name: &str, client: Option<Handle>) {
     let mut data = [0; 8 + MAX_NAME];
     let length = 8 + name.len();
-    data[..8].copy_from_slice(&outcome.to_le_bytes());
+    data[..8].copy_from_slice(&number.to_le_bytes());
     data[8..length].copy_from_slice(name.as_bytes());
     let mut report = Message {
         data: &data[..length],
-        ..message(kind, None)
+        ..message(kind, client)
     };
     if owner.send(&mut report, NOW).is_err() {
         log!("Avviso {kind} su {name} non inviato");

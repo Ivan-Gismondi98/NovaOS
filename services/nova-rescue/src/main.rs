@@ -24,8 +24,8 @@ use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::process::{Outcome, Priority};
 use nova_sata_driver::MANIFEST as SATA_DRIVER;
 use nova_startup::{
-    Child, DEVICE_PAGES, Error, MAX_NEWS, News, Resources, add_driver, connect_all, identity,
-    read_news, start_devices, take_disks,
+    Child, DEVICE_PAGES, Error, MAX_NEWS, News, Owned, Resources, add_driver, connect_all,
+    identity, read_news, start_devices, take_disks,
 };
 use nova_supervision::{rescue, system};
 use nova_usb_driver::MANIFEST as USB_DRIVER;
@@ -89,7 +89,7 @@ fn run(resources: &Resources) -> Result<Outcome, Error> {
     let mut count = 0;
     let mut controllers = 0;
     let mut usb_controllers = 0;
-    for device in resources.devices().iter() {
+    for Owned { device, .. } in resources.devices().iter() {
         let identity = identity(device)?;
         count += u8::from(DISK_DRIVER.suitability(identity).is_some());
         controllers += u8::from(SATA_DRIVER.suitability(identity).is_some());
@@ -113,7 +113,7 @@ fn run(resources: &Resources) -> Result<Outcome, Error> {
     )?;
     let mut has_medium = false;
     let abandoned = |news: News<'_>| {
-        if !matches!(news, News::Added(_)) {
+        if !matches!(news, News::Added { .. }) {
             log!("Un disco non risponde");
         }
         Ok::<_, Error>(())
@@ -212,9 +212,9 @@ fn attend(devices: &Child, assistant: &Child) -> Result<Outcome, Error> {
             return Ok(outcome);
         }
         let mut data = [0; MAX_NEWS];
-        while let Some(received) = devices.news(&mut data)? {
-            let news = read_news(&received, &data)?.ok_or(Error::Reply)?;
-            if !matches!(news, News::Added(_)) {
+        while let Some(mut received) = devices.news(&mut data)? {
+            let news = read_news(&mut received, &data)?.ok_or(Error::Reply)?;
+            if !matches!(news, News::Added { .. }) {
                 // L'assistente se ne accorge dal canale di quel disco.
                 log!("Un disco non risponde più");
             }

@@ -450,7 +450,7 @@ fn slot_news_are_read_once() {
     let bridge = Function::read(&mut machine, FIRST).unwrap();
     let slot = Slot::read(&mut machine, &bridge).unwrap();
     // Pulsante, presenza cambiata, comando concluso, dispositivo presente.
-    machine.set(FIRST, 0x58, 0x0059_0029, u32::MAX);
+    machine.set(FIRST, 0x58, 0x0059_0029, !0x0040_0000);
     let status = Status {
         is_button_pressed: true,
         has_changed: true,
@@ -458,7 +458,7 @@ fn slot_news_are_read_once() {
     };
     assert_eq!(slot.take_status(&mut machine), status);
     // Azzera solo ciò che ha letto: la conferma del comando resta.
-    assert_eq!(machine.read(FIRST, 0x58), 0x0009_0029);
+    assert_eq!(machine.read(FIRST, 0x58), 0x0049_0029);
     machine.registers.clear();
     let status = Status {
         is_button_pressed: false,
@@ -466,6 +466,33 @@ fn slot_news_are_read_once() {
         is_present: false,
     };
     assert_eq!(slot.take_status(&mut machine), status);
+}
+
+/// Un dispositivo arriva dopo che una novità è stata letta, e prima che venga azzerata.
+struct Late(Machine);
+
+impl Configuration for Late {
+    fn read(&mut self, address: Address, offset: u16) -> u32 {
+        self.0.read(address, offset)
+    }
+
+    fn write(&mut self, address: Address, offset: u16, value: u32) {
+        self.0.set(FIRST, 0x58, 0x0048_0029, 0x0008_0000);
+        self.0.write(address, offset, 0);
+        assert_eq!((address, offset, value), (FIRST, 0x58, 0x0008_0029));
+    }
+}
+
+#[test]
+fn devices_arriving_while_news_are_read_are_not_lost() {
+    let mut machine = Machine::default();
+    bridge_to_five(&mut machine, [0; 4]);
+    add_slot(&mut machine, 0x43);
+    let bridge = Function::read(&mut machine, FIRST).unwrap();
+    let slot = Slot::read(&mut machine, &bridge).unwrap();
+    machine.set(FIRST, 0x58, 0x0008_0029, 0);
+    let status = slot.take_status(&mut Late(machine));
+    assert!(status.has_changed && status.is_present);
 }
 
 #[test]

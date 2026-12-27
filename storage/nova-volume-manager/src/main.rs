@@ -34,9 +34,9 @@ use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
 use nova_rt::process::{Launch, Outcome, Process, Program};
 use nova_volumes::external::Losses;
 use nova_volumes::{
-    ADD_CLIENT, ADD_DISK, ADD_SOURCE, CLOSE, CLOSED, Catalog, DISK_LOST, DISK_READY, END, Ended,
-    Id, LIST, MAX_ACTIVE, MAX_CLIENTS, MAX_DISKS, MAX_OPEN, MAX_SOURCES, OPEN, OPENED, OpenRequest,
-    PROTECT, PROTOCOL, Phase, REFUSED, Refusal, SET_PROGRAM, VOLUME,
+    ADD_CLIENT, ADD_DISK, ADD_EXTERNAL_DISK, ADD_SOURCE, CLOSE, CLOSED, Catalog, DISK_LOST,
+    DISK_READY, END, Ended, Id, LIST, MAX_ACTIVE, MAX_CLIENTS, MAX_DISKS, MAX_OPEN, MAX_SOURCES,
+    OPEN, OPENED, OpenRequest, PROTECT, PROTOCOL, Phase, REFUSED, Refusal, SET_PROGRAM, VOLUME,
 };
 
 use external::{Client, Source};
@@ -415,6 +415,7 @@ impl Manager {
             (PROTOCOL, ADD_CLIENT, Some(client)) => self.add_client(Channel(client)),
             (PROTOCOL, SET_PROGRAM, Some(program)) => self.set_program(Program(program), data),
             (PROTOCOL, ADD_DISK, Some(disk)) => self.add_disk(Channel(disk), data),
+            (PROTOCOL, ADD_EXTERNAL_DISK, Some(disk)) => self.add_single(Channel(disk)),
             (PROTOCOL, LIST, None) => self.describe(data),
             (PROTOCOL, OPEN, None) => self.open(data),
             (PROTOCOL, CLOSE, None) => self.close(data, true),

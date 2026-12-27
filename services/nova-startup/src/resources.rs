@@ -17,12 +17,19 @@ use nova_supervision::system::{
 
 use crate::Error;
 
+/// Dispositivo del computer.
+pub struct Owned {
+    pub device: Device,
+    /// Collegato a computer acceso.
+    pub is_late: bool,
+}
+
 pub struct Resources {
     /// Il kernel lo tiene aperto se possono arrivare altri dispositivi.
     kernel: Channel,
     is_open: Cell<bool>,
     programs: BTreeMap<String, Program>,
-    devices: RefCell<Vec<Device>>,
+    devices: RefCell<Vec<Owned>>,
     /// Volume da cui leggere i programmi. Lo sceglie la configurazione di avvio: un altro disco
     /// collegato al computer non può sostituirlo.
     pub volume: Option<Guid>,
@@ -66,7 +73,9 @@ impl Resources {
                     resources.programs.insert(name.into(), Program(program));
                 }
                 (PROTOCOL, DEVICE, Some(device)) => {
-                    resources.devices.get_mut().push(Device(device));
+                    let device = Device(device);
+                    let is_late = false;
+                    resources.devices.get_mut().push(Owned { device, is_late });
                 }
                 (PROTOCOL, MACHINE, Some(machine)) => resources.machine = Some(machine),
                 (PROTOCOL, START, None) => {
@@ -83,7 +92,7 @@ impl Resources {
     }
 
     /// Dispositivi del computer.
-    pub fn devices(&self) -> Ref<'_, Vec<Device>> {
+    pub fn devices(&self) -> Ref<'_, Vec<Owned>> {
         self.devices.borrow()
     }
 
@@ -102,7 +111,10 @@ impl Resources {
             Ok(received) => {
                 let [device, ..] = received.handles;
                 let is_device = (received.protocol, received.kind) == (PROTOCOL, DEVICE);
-                let device = device.filter(|_| is_device).map(Device);
+                let device = device.filter(|_| is_device).map(|device| Owned {
+                    device: Device(device),
+                    is_late: true,
+                });
                 let is_new = device.is_some();
                 self.devices.borrow_mut().extend(device);
                 is_new
@@ -117,7 +129,7 @@ impl Resources {
 
     /// Dimentica i dispositivi tolti dal computer.
     pub fn forget_removed(&self) {
-        let is_here = |device: &Device| wait(&[&device.0], Some(Duration::ZERO)).is_err();
+        let is_here = |owned: &Owned| wait(&[&owned.device.0], Some(Duration::ZERO)).is_err();
         self.devices.borrow_mut().retain(is_here);
     }
 
