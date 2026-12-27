@@ -324,7 +324,6 @@ fn mario_notifications(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Esci")
 }
 
-/// Il sistema avvisa di un'interruzione, e l'applicazione riparte dall'avviso. Con il testo al 150%.
 /// Rete, volume e Non disturbare con il mouse, mentre qualcuno scollega il cavo.
 fn mario_controls(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -365,6 +364,57 @@ fn anna_controls(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Assegna un'operazione a un gesto, la prova e sceglie un altro profilo.
+fn mario_gestures(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.swipe()?;
+    session.look("senza-effetto")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni")?;
+    session.click_in(Role::NavigationItem, GESTURES)?;
+    session.look("gesti")?;
+    session.click_in(Role::Button, "3 dita verso l'alto: Nessuna azione")?;
+    session.look("scelta")?;
+    session.click_in(Role::Radio, "Applicazioni")?;
+    session.look("scelto")?;
+    session.swipe()?;
+    session.look("launcher")?;
+    session.key(ESCAPE)?;
+    session.look("launcher-chiuso")?;
+    session.click_in(Role::Button, "Fatto")?;
+    session.look("modificato")?;
+    session.click_in(Role::Switch, "Scorrimento naturale")?;
+    session.look("scorrimento")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Le scelte di mario non valgono per anna. Il profilo Standard torna con la tastiera.
+fn anna_gestures(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.swipe()?;
+    session.look("senza-effetto")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni")?;
+    session.click_in(Role::NavigationItem, GESTURES)?;
+    session.look("gesti")?;
+    session.click_in(Role::Button, "3 dita verso l'alto: Nessuna azione")?;
+    session.click_in(Role::Radio, "Notifiche")?;
+    session.look("scelto")?;
+    session.swipe()?;
+    session.look("notifiche")?;
+    session.key(ESCAPE)?;
+    session.look("notifiche-chiuse")?;
+    session.restore_gestures()?;
+    session.swipe()?;
+    session.look("ripristinato")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Il sistema avvisa di un'interruzione, e l'applicazione riparte dall'avviso. Con il testo al 150%.
 fn anna_notifications(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.click(Part::Dock, "Ricette")?;
@@ -417,6 +467,14 @@ const CONTROLS: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_controls, End::ShutDown),
 ];
 
+const GESTURE_CHOICES: [Turn; 2] = [
+    ("mario", "", mario_gestures, End::LogOut),
+    ("anna", DEEP_BLUE, anna_gestures, End::ShutDown),
+];
+
+/// Pagina delle impostazioni.
+const GESTURES: &str = "Interazione e gesti";
+
 fn main() -> Outcome {
     let mut arguments = std::env::args().skip(1);
     let output = PathBuf::from(arguments.next().ok_or("manca la cartella")?);
@@ -426,6 +484,7 @@ fn main() -> Outcome {
         Some("impostazioni") => (SETTINGS.to_vec(), &[]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),
+        Some("gesti") => (GESTURE_CHOICES.to_vec(), &APPLICATIONS),
         Some("notifiche") => (NOTIFICATIONS.to_vec(), &APPLICATIONS),
         _ => return Err("scenario sconosciuto".into()),
     };

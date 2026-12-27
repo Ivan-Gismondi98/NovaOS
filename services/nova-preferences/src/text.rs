@@ -64,7 +64,7 @@ fn name<T: PartialEq>(values: &[(&'static str, T)], value: &T) -> &'static str {
 }
 
 /// Solo cifre: `parse` accetterebbe anche un segno.
-fn number(text: &str) -> Option<u16> {
+pub(crate) fn number(text: &str) -> Option<u16> {
     text.bytes()
         .all(|byte| byte.is_ascii_digit())
         .then(|| text.parse().ok())?

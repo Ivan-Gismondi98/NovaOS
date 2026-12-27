@@ -5,7 +5,7 @@ use nova_ui::fold;
 use crate::Page;
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
-const SETTINGS: [(&str, &str, Page); 13] = [
+const SETTINGS: [(&str, &str, Page); 16] = [
     (
         "Modalità chiara o scura",
         "aspetto notte giorno automatica",
@@ -27,6 +27,21 @@ const SETTINGS: [(&str, &str, Page); 13] = [
     ("Animazioni", "accessibilità movimento", Page::Look),
     ("Trasparenza", "vetro sfocatura velocità", Page::Look),
     ("Posizione del dock", "scrivania lato basso", Page::Desktop),
+    (
+        "Profilo di mouse e gesti",
+        "interazione macos touch standard minimal",
+        Page::Gestures,
+    ),
+    (
+        "Scorrimento e doppio clic",
+        "mouse rotellina naturale tempo",
+        Page::Gestures,
+    ),
+    (
+        "Gesti sullo schermo tattile",
+        "accessibilità dita swipe tocco semplici",
+        Page::Gestures,
+    ),
     (
         "Permessi delle applicazioni",
         "microfono rete documenti schermo appunti",

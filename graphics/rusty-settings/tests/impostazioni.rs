@@ -12,8 +12,9 @@ use std::time::Duration;
 use nova_display_protocol::{
     Button, Configuration, EventKind, Modifiers, Point, Scale, Size, TransparencyCost,
 };
+use nova_interaction::Operation;
 use nova_permissions::Resource;
-use nova_preferences::{Appearance, Preferences, Transparency};
+use nova_preferences::{Appearance, Gestures, Preferences, Transparency};
 use nova_ui::Application as _;
 use nova_ui::View;
 use nova_ui::core::{Role, SemanticNode};
@@ -24,6 +25,7 @@ use rusty_settings::{Entry, Grant, Page, Permission, Services, Settings};
 #[derive(Default)]
 struct World {
     preferences: Preferences,
+    gestures: Gestures,
     applications: Vec<Entry>,
     changes: usize,
     /// Motivo con cui rifiutano ogni richiesta.
@@ -47,6 +49,23 @@ impl Services for Fake {
             return Err(fault.into());
         }
         world.preferences = world.preferences.changed(text).unwrap();
+        world.changes += 1;
+        Ok(())
+    }
+
+    fn gestures(&mut self) -> Result<Gestures, String> {
+        let world = self.0.borrow();
+        world
+            .fault
+            .map_or(Ok(world.gestures.clone()), |fault| Err(fault.into()))
+    }
+
+    fn change_gestures(&mut self, text: &str) -> Result<(), String> {
+        let mut world = self.0.borrow_mut();
+        if let Some(fault) = world.fault {
+            return Err(fault.into());
+        }
+        world.gestures = world.gestures.changed(text).unwrap();
         world.changes += 1;
         Ok(())
     }
@@ -401,4 +420,44 @@ fn the_cost_of_transparency_is_shown_with_its_effect() {
         Transparency::On
     );
     assert!(window.has("6,7 ms in più.") && !window.has("Auto la"));
+}
+
+#[test]
+fn a_gesture_gets_another_operation() {
+    let mut window = Window::new(World::default());
+    window.click(Role::NavigationItem, "Interazione e gesti");
+    assert_eq!(window.node(Role::Radio, "Standard").selected, Some(true));
+    window.click(Role::Button, "3 dita verso l'alto: Nessuna azione");
+    window.click(Role::Radio, "Applicazioni");
+    let up = Gestures::swipes().next().unwrap();
+    assert_eq!(
+        window.world.borrow().gestures.operation(up),
+        Operation::Launcher
+    );
+    window.click(Role::Button, "Fatto");
+    window.node(Role::Button, "3 dita verso l'alto: Applicazioni");
+    // Un altro profilo toglie la modifica.
+    window.click(Role::Radio, "Minimal");
+    window.node(Role::Button, "3 dita verso l'alto: Nessuna azione");
+    window.click(Role::Switch, "Solo gesti semplici");
+    window.click(Role::Switch, "Scorrimento naturale");
+    let button = window.node(Role::Button, "3 dita verso l'alto: Nessuna azione");
+    assert!(button.disabled);
+    window.click(Role::Button, "Ripristina i valori iniziali");
+    assert_eq!(window.world.borrow().gestures, Gestures::default());
+}
+
+#[test]
+fn operations_reached_only_with_a_gesture_are_reported() {
+    let gestures = Gestures::default();
+    let mut window = Window::new(World::default());
+    window.click(Role::NavigationItem, "Interazione e gesti");
+    // Nel profilo Standard ogni operazione ha anche un tasto.
+    assert!(gestures.engine().unwrap().profile().warnings().is_empty());
+    let nodes = window.nodes();
+    assert!(
+        !nodes
+            .iter()
+            .any(|node| node.name.contains("solo con un gesto"))
+    );
 }

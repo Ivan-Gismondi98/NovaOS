@@ -27,7 +27,7 @@ Il servizio `preferenze` conserva le scelte di ogni utente e le fa arrivare a fi
 | `trasparenza` | `auto`, `accesa`, `spenta` | `auto`, che accende la [trasparenza](../decisions/0105-trasparenza-delle-superfici.md) se il computer è abbastanza veloce |
 | `dock` | `tema`, `basso`, `lato` | `tema` |
 
-Con un colore scelto dall'utente il testo dei pulsanti diventa bianco o nero, secondo quale si legge meglio. Tastiera, mouse, gesti e suoni arrivano con le rispettive tappe.
+Con un colore scelto dall'utente il testo dei pulsanti diventa bianco o nero, secondo quale si legge meglio. Tastiera e suoni arrivano con le rispettive tappe.
 
 ## Dalla scelta allo schermo
 
@@ -72,6 +72,10 @@ Se il file è rovinato valgono i valori iniziali. L'originale diventa `<numero>.
 
 `preferenze/<numero dell'utente>-notifiche.txt` contiene Non disturbare e le applicazioni silenziate, venti al massimo. Anche queste le legge soltanto la sessione. Le [notifiche](../apps/scrivania.md#notifiche) non si salvano.
 
+### Gesti
+
+`preferenze/<numero dell'utente>-gesti.txt` contiene [profilo e gesti](../design/NOVA_INTERACTION_SETTINGS.md). Il programma iniziale li consegna al servizio grafico. Le applicazioni non li conoscono.
+
 ## Se un servizio si interrompe
 
 - **Preferenze:** finestre e aspetto restano com'erano. La sessione chiede un nuovo canale al programma iniziale.
@@ -91,6 +95,7 @@ Se il file è rovinato valgono i valori iniziali. L'originale diventa `<numero>.
 | Le scelte fatte nelle Impostazioni valgono subito e restano sul disco | QEMU, scenario `impostazioni` |
 | Le applicazioni preferite restano dopo un riavvio | QEMU, scenario `launcher` |
 | Non disturbare e applicazioni silenziate restano sul disco | QEMU, scenario `notifiche` |
+| I gesti scelti valgono subito, solo per quell'utente, e restano sul disco | QEMU, scenario `gesti` |
 | Un file rovinato dà i valori iniziali e lascia una nota nel registro | QEMU, con controllo del disco da Linux |
 | Il computer si riavvia di colpo durante salvataggi continui: si trova una scelta intera | QEMU |
 | Dopo il riavvio l'utente ritrova il proprio aspetto; un altro utente e l'ospite hanno i valori iniziali | QEMU |

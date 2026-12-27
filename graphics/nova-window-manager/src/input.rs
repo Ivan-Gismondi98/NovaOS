@@ -10,8 +10,6 @@ use crate::{Bounds, Style, Window, WindowKey, WindowManager};
 
 /// Spostamento, in punti, oltre il quale una finestra ingrandita segue il puntatore.
 const DRAG_START: i32 = 8;
-/// Tempo massimo tra due clic sulla barra del titolo.
-const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
 /// Lati trascinati mentre si ridimensiona.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -217,7 +215,7 @@ impl WindowManager {
         };
         if let Some((clicked, (x, y), before)) = previous
             && clicked == window
-            && time.saturating_sub(before) <= DOUBLE_CLICK
+            && time.saturating_sub(before) <= self.double_click
             && (origin.0 - x).abs().max((origin.1 - y).abs()) < DRAG_START
         {
             self.toggle_maximized(window);

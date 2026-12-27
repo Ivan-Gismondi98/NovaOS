@@ -193,7 +193,8 @@ Peso 8, in corso.
 - da fare: RustyTerminal
 - da fare: RustyMonitor e RustySecurity
 - QEMU, `interazione`: riconoscimento dei gesti in un servizio separato, che può ripartire
-- da fare: profili dei gesti salvati per utente e loro impostazioni
+- QEMU, `gesti`: profili e gesti scelti da ogni utente nelle Impostazioni
+- da fare: clic, pressioni e scorciatoie personalizzabili, esportazione dei profili
 - da fare: Edit Mode
 - da fare: lettore schermo e verifica dell'accessibilità
 - da fare: NOVA Adaptive Performance Engine e gestione progressiva della memoria

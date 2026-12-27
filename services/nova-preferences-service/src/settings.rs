@@ -6,7 +6,7 @@ use alloc::string::{String, ToString};
 use nova_audit_log::Result as Outcome;
 use nova_permissions::Owner;
 use nova_preferences::protocol::{Refusal, Request};
-use nova_preferences::{Applications, Notifications, Preferences};
+use nova_preferences::{Applications, Gestures, Notifications, Preferences};
 use nova_program::files::{Error as FileError, FileError as Kind, Refusal as FileRefusal};
 use nova_rt::ipc::{Event, Handle};
 use nova_rt::{CallError, Rights};
@@ -78,6 +78,7 @@ pub struct Settings {
     guest: Preferences,
     guest_applications: Applications,
     guest_notifications: Notifications,
+    guest_gestures: Gestures,
     changes: Event,
     audit: Audit,
 }
@@ -90,6 +91,7 @@ impl Settings {
             guest: Preferences::default(),
             guest_applications: Applications::default(),
             guest_notifications: Notifications::default(),
+            guest_gestures: Gestures::default(),
             changes: Event::new()?,
             audit: Audit::default(),
         })
@@ -112,6 +114,7 @@ impl Settings {
                     self.guest = Preferences::default();
                     self.guest_applications = Applications::default();
                     self.guest_notifications = Notifications::default();
+                    self.guest_gestures = Gestures::default();
                 }
                 DONE
             }
@@ -148,6 +151,19 @@ impl Settings {
             (Client::Session(owner), Request::SaveNotifications(text)) => {
                 match Notifications::parse(text) {
                     Ok(notifications) => saved(self.save_notifications(owner, notifications))?,
+                    Err(_) => Err(Refusal::Invalid),
+                }
+            }
+            (Client::System, Request::ReadGesturesOf(owner))
+            | (Client::Session(owner), Request::ReadGestures) => {
+                let text = self.gestures(manager, owner)?.to_string();
+                Ok((Some(text), Attachment::Nothing))
+            }
+            (Client::Session(owner), Request::ChangeGestures(text)) => {
+                let before = self.gestures(manager, owner)?;
+                match before.changed(text) {
+                    Ok(after) if after == before => DONE,
+                    Ok(after) => saved(self.save_gestures(owner, after))?,
                     Err(_) => Err(Refusal::Invalid),
                 }
             }
@@ -252,6 +268,27 @@ impl Settings {
             }
         }
         Ok(())
+    }
+
+    fn gestures(&mut self, manager: &mut Manager, owner: Owner) -> Result<Gestures, Problem> {
+        let Owner::User(user) = owner else {
+            return Ok(self.guest_gestures.clone());
+        };
+        let parse = |text: &str| Gestures::parse(text).ok();
+        let found = self.load(manager, user, Document::Gestures, parse)?;
+        Ok(found.unwrap_or_default())
+    }
+
+    /// Come [`Self::set`].
+    fn save_gestures(&mut self, owner: Owner, gestures: Gestures) -> Result<(), Problem> {
+        match owner {
+            Owner::Guest => self.guest_gestures = gestures,
+            Owner::User(user) => {
+                let text = gestures.to_string();
+                self.files.save(user, Document::Gestures, &text)?;
+            }
+        }
+        Ok(self.changes.signal()?)
     }
 
     /// Il cambiamento vale solo dopo che il disco lo ha ricevuto.

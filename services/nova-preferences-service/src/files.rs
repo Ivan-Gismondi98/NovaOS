@@ -17,16 +17,23 @@ pub(crate) enum Document {
     Preferences,
     Applications,
     Notifications,
+    Gestures,
 }
 
 impl Document {
-    const ALL: [Self; 3] = [Self::Preferences, Self::Applications, Self::Notifications];
+    const ALL: [Self; 4] = [
+        Self::Preferences,
+        Self::Applications,
+        Self::Notifications,
+        Self::Gestures,
+    ];
 
     fn path(self, user: u32) -> String {
         match self {
             Self::Preferences => format!("{user}.txt"),
             Self::Applications => format!("{user}-applicazioni.txt"),
             Self::Notifications => format!("{user}-notifiche.txt"),
+            Self::Gestures => format!("{user}-gesti.txt"),
         }
     }
 
@@ -35,6 +42,7 @@ impl Document {
             Self::Preferences => format!("{user}.alterato"),
             Self::Applications => format!("{user}-applicazioni.alterato"),
             Self::Notifications => format!("{user}-notifiche.alterato"),
+            Self::Gestures => format!("{user}-gesti.alterato"),
         }
     }
 }

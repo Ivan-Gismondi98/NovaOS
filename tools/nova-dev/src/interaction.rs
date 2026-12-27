@@ -349,8 +349,8 @@ impl<'a> User<'a> {
         self.fingers("end", 1, None)?;
         self.see("toccata")?;
 
-        // Il gesto è del sistema.
-        self.swipe()?;
+        // Quattro dita verso l'alto: il gesto è del sistema.
+        self.swipe(4, (680, 640))?;
         self.wait("Colori: tocco annullato")?;
         self.wait(OVERVIEW)?;
 
@@ -361,19 +361,19 @@ impl<'a> User<'a> {
         self.fingers("end", 5, None)?;
         self.see("toccata")?;
         self.wait_count("Gesti pronti", 2)?;
-        self.swipe()?;
+        self.swipe(4, (680, 640))?;
         self.wait_count(OVERVIEW, 2)
     }
 
-    /// Quattro dita verso l'alto.
-    fn swipe(&mut self) -> Result<(), Error> {
-        self.fingers("begin", 4, Some((680, 640)))?;
+    /// Alcune dita verso l'alto. La prima parte da qui.
+    pub(crate) fn swipe(&mut self, count: u32, (x, y): (u32, u32)) -> Result<(), Error> {
+        self.fingers("begin", count, Some((x, y)))?;
         for step in 1..=5 {
             // Il riconoscimento attende un poco le altre dita: senza pause il gesto finirebbe prima.
             thread::sleep(STEP);
-            self.fingers("update", 4, Some((680, 640 - 50 * step)))?;
+            self.fingers("update", count, Some((x, y - 50 * step)))?;
         }
-        self.fingers("end", 4, None)
+        self.fingers("end", count, None)
     }
 
     /// Chiude le finestre.

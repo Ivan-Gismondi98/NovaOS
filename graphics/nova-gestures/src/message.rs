@@ -1,8 +1,10 @@
+use alloc::string::ToString;
 use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_display_protocol::{Phase, Point};
 use nova_interaction::Operation;
+use nova_preferences::Gestures;
 
 /// Nome del servizio.
 pub const SERVICE: &str = "gesti";
@@ -16,7 +18,7 @@ pub const REPLY: u32 = 100;
 
 const FRAME: u32 = 1;
 const RESET: u32 = 2;
-const RESTORE: u32 = 3;
+const CONFIGURE: u32 = 3;
 /// Byte di un cambiamento: dito, fase e posizione.
 const CHANGE: usize = 11;
 
@@ -41,8 +43,8 @@ pub enum Request {
     Frame(Frame),
     /// Le dita sono scomparse: il gesto in corso non vale più.
     Reset,
-    /// Tornare al profilo Standard.
-    Restore,
+    /// Le scelte dell'utente. Il gesto in corso non vale più.
+    Configure(Gestures),
 }
 
 /// Ciò che il servizio grafico deve fare dopo una richiesta.
@@ -60,7 +62,13 @@ impl Request {
         let frame = match self {
             Self::Frame(frame) => frame,
             Self::Reset => return (RESET, 0),
-            Self::Restore => return (RESTORE, 0),
+            Self::Configure(gestures) => {
+                let text = gestures.to_string();
+                // Il testo ha un limite inferiore a quello dei messaggi.
+                let length = text.len().min(MAX_LENGTH);
+                data[..length].copy_from_slice(&text.as_bytes()[..length]);
+                return (CONFIGURE, length);
+            }
         };
         let (time, records) = data.split_at_mut(8);
         let nanoseconds = u64::try_from(frame.time.as_nanos()).unwrap_or(u64::MAX);
@@ -88,7 +96,10 @@ impl Request {
     pub fn decode(kind: u32, data: &[u8]) -> Option<Self> {
         match (kind, data) {
             (RESET, []) => return Some(Self::Reset),
-            (RESTORE, []) => return Some(Self::Restore),
+            (CONFIGURE, text) => {
+                let text = core::str::from_utf8(text).ok()?;
+                return Gestures::parse(text).ok().map(Self::Configure);
+            }
             (FRAME, _) => {}
             _ => return None,
         }

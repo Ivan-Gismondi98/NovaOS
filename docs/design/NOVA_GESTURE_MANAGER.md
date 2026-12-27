@@ -37,7 +37,7 @@ Provvisorio, definito in `graphics/nova-gestures`, `message.rs`. A ogni richiest
 |---|---|
 | `Frame` | Istante e cambiamenti: numero del dito, fase, posizione |
 | `Reset` | Lo schermo tattile è scomparso o ha perso degli eventi |
-| `Restore` | L'utente ha premuto Ctrl+Alt+Esc: torna il profilo Standard |
+| `Configure` | Le [scelte dell'utente](NOVA_INTERACTION_SETTINGS.md): profilo e gesti cambiati |
 
 | Risposta | Contenuto |
 |---|---|

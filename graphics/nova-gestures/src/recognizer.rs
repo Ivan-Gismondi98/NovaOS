@@ -2,9 +2,9 @@ use core::time::Duration;
 
 use nova_display_protocol::{Phase, Point};
 use nova_interaction::{
-    Assistance, Engine, Interaction, Millis, Operation, Position, Preset, Problem, Target,
-    TouchEvent, TouchRecognizer,
+    Engine, Interaction, Millis, Operation, Position, Target, TouchEvent, TouchRecognizer,
 };
+use nova_preferences::{Error, Gestures};
 
 use crate::{Frame, Outcome, Request};
 
@@ -12,17 +12,16 @@ use crate::{Frame, Outcome, Request};
 const SYSTEM_FINGERS: u8 = 3;
 
 /// Riconosce i gesti che il profilo assegna al sistema.
-pub struct Gestures {
+pub struct Recognizer {
     engine: Engine,
     recognizer: TouchRecognizer,
     /// Operazione da eseguire se il gesto arriva alla fine.
     claimed: Option<Operation>,
 }
 
-impl Gestures {
-    /// Con il profilo Standard.
-    pub fn new() -> Result<Self, Problem> {
-        let engine = Engine::new(Preset::Standard.profile(), Assistance::default())?;
+impl Recognizer {
+    pub fn new(gestures: &Gestures) -> Result<Self, Error> {
+        let engine = gestures.engine()?;
         Ok(Self {
             recognizer: TouchRecognizer::new(engine.thresholds()),
             engine,
@@ -34,10 +33,10 @@ impl Gestures {
         match request {
             Request::Frame(frame) => return self.frame(frame),
             Request::Reset => self.reset(),
-            Request::Restore => {
-                // Il profilo Standard è sempre valido: in caso contrario resta quello in uso.
-                if let Ok(gestures) = Self::new() {
-                    *self = gestures;
+            Request::Configure(gestures) => {
+                // Le scelte lette sono sempre valide: in caso contrario restano quelle in uso.
+                if let Ok(recognizer) = Self::new(gestures) {
+                    *self = recognizer;
                 }
             }
         }

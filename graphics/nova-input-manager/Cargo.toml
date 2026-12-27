@@ -17,5 +17,8 @@ nova-input = { path = "../../drivers/nova-input" }
 nova-interaction = { path = "../nova-interaction" }
 nova-window-manager = { path = "../nova-window-manager" }
 
+[dev-dependencies]
+nova-preferences = { path = "../../services/nova-preferences" }
+
 [lints]
 workspace = true

@@ -4,9 +4,11 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_display_protocol::Cursor;
+use nova_gestures::Request;
 use nova_input_client::{Input, InputError};
 use nova_input_manager::{DeviceId, InputManager, Layout};
-use nova_interaction::{Assistance, Engine, Operation, Preset};
+use nova_interaction::Operation;
+use nova_preferences::Gestures as Choices;
 use nova_rt::CallError;
 use nova_rt::ipc::{Event, Handle};
 use nova_service::{Manager, read_group};
@@ -20,6 +22,9 @@ const MAX_INPUTS: usize = 10;
 /// Letture di seguito da un dispositivo, prima di mostrare ciò che è cambiato.
 const BATCH: usize = 16;
 
+/// Il profilo iniziale, senza le modifiche.
+const STANDARD: &str = "profilo = standard";
+
 struct Device {
     id: DeviceId,
     input: Input,
@@ -32,6 +37,8 @@ struct Device {
 pub(crate) struct Inputs {
     manager: InputManager,
     gestures: Gestures,
+    /// Quelle dell'utente, o quelle iniziali finché non arrivano.
+    choices: Choices,
     devices: Vec<Device>,
     /// Quanti ne esistono, compresi quelli il cui driver non è pronto.
     expected: usize,
@@ -41,14 +48,14 @@ pub(crate) struct Inputs {
 }
 
 impl Inputs {
-    /// Finché non c'è un'applicazione per le impostazioni valgono la tastiera italiana e il profilo
-    /// predefinito.
+    /// Finché non si può scegliere, la tastiera è quella italiana.
     pub(crate) fn new() -> Result<Self, Problem> {
-        let engine = Engine::new(Preset::Standard.profile(), Assistance::default());
-        let engine = engine.map_err(|_| Problem::Interaction)?;
+        let choices = Choices::default();
+        let engine = choices.engine().map_err(|_| Problem::Interaction)?;
         Ok(Self {
             manager: InputManager::new(engine, &Layout::ITALIAN),
             gestures: Gestures::new(),
+            choices,
             devices: Vec::new(),
             expected: 0,
             announced: 0,
@@ -97,9 +104,22 @@ impl Inputs {
         self.devices.len() < self.expected
     }
 
+    /// Applica le scelte dell'utente. Falso, senza cambiare nulla, se non si può.
+    pub(crate) fn configure(&mut self, choices: Choices, windows: &mut WindowManager) -> bool {
+        let Ok(engine) = choices.engine() else {
+            return false;
+        };
+        let double_click = engine.thresholds().double_click;
+        windows.set_double_click(Duration::from_millis(double_click.into()));
+        self.manager.set_engine(engine);
+        self.gestures.send(&[Request::Configure(choices.clone())]);
+        self.choices = choices;
+        true
+    }
+
     /// Cerca il servizio dei gesti, se manca.
     pub(crate) fn connect_gestures(&mut self, manager: &mut Manager) -> Result<(), CallError> {
-        self.gestures.connect(manager)
+        self.gestures.connect(manager, &self.choices)
     }
 
     /// Da attendere insieme a [`Self::handles`]. Non serve indicare a [`Self::read`] che è pronto.
@@ -133,6 +153,12 @@ impl Inputs {
                 has_news = true;
                 self.read_device(index, windows);
             }
+        }
+        // Vale fino alla fine della sessione o a una nuova scelta: ciò che è salvato non cambia.
+        if self.manager.take_restored()
+            && let Ok(standard) = self.choices.changed(STANDARD)
+        {
+            self.configure(standard, windows);
         }
         self.gestures.send(&self.manager.take_requests());
         has_news

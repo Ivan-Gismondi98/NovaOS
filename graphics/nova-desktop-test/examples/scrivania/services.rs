@@ -4,12 +4,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use nova_permissions::Resource;
-use nova_preferences::Preferences;
+use nova_preferences::{Gestures, Preferences};
 use rusty_settings::{Entry, Grant, Permission, facts};
 
 struct World {
     preferences: Preferences,
     is_changed: bool,
+    gestures: Gestures,
+    is_restored: bool,
     applications: Vec<Entry>,
 }
 
@@ -36,11 +38,28 @@ impl Services {
         Self(Rc::new(RefCell::new(World {
             preferences,
             is_changed: false,
+            gestures: Gestures::default(),
+            is_restored: false,
             applications: vec![
                 entry("appunti", "Appunti", Vec::new()),
                 entry("ricette", "Ricette", recipes),
             ],
         })))
+    }
+
+    /// Come usa i gesti il servizio grafico.
+    pub(crate) fn gestures(&self) -> Gestures {
+        let world = self.0.borrow();
+        if world.is_restored {
+            Gestures::default()
+        } else {
+            world.gestures.clone()
+        }
+    }
+
+    /// Ciò che è salvato non cambia.
+    pub(crate) fn restore_gestures(&self) {
+        self.0.borrow_mut().is_restored = true;
     }
 
     /// Preferenze, se sono cambiate dall'ultima volta.
@@ -60,6 +79,17 @@ impl rusty_settings::Services for Services {
         let changed = world.preferences.changed(text);
         world.preferences = changed.map_err(|error| format!("{error:?}"))?;
         world.is_changed = true;
+        Ok(())
+    }
+
+    fn gestures(&mut self) -> Result<Gestures, String> {
+        Ok(self.0.borrow().gestures.clone())
+    }
+
+    fn change_gestures(&mut self, text: &str) -> Result<(), String> {
+        let mut world = self.0.borrow_mut();
+        let changed = world.gestures.changed(text);
+        world.gestures = changed.map_err(|error| format!("{error:?}"))?;
         Ok(())
     }
 

@@ -19,7 +19,7 @@ bench = false
 
 [dependencies]
 nova-gestures = { path = "../../graphics/nova-gestures" }
-nova-interaction = { path = "../../graphics/nova-interaction" }
+nova-preferences = { path = "../nova-preferences" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-service = { path = "../nova-service" }
 

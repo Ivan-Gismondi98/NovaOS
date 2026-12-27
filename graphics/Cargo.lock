@@ -641,6 +641,7 @@ dependencies = [
  "nova-display-client",
  "nova-display-protocol",
  "nova-identity-client",
+ "nova-interaction",
  "nova-permissions",
  "nova-preferences",
  "nova-preferences-client",
@@ -687,6 +688,7 @@ version = "0.0.0"
 dependencies = [
  "nova-display-protocol",
  "nova-interaction",
+ "nova-preferences",
 ]
 
 [[package]]
@@ -755,6 +757,7 @@ dependencies = [
  "nova-gestures",
  "nova-input",
  "nova-interaction",
+ "nova-preferences",
  "nova-window-manager",
 ]
 
@@ -778,6 +781,7 @@ name = "nova-preferences"
 version = "0.0.0"
 dependencies = [
  "nova-display-protocol",
+ "nova-interaction",
  "nova-permissions",
  "nova-theme",
 ]
@@ -1163,6 +1167,7 @@ dependencies = [
  "nova-app-manifest",
  "nova-display-client",
  "nova-display-protocol",
+ "nova-interaction",
  "nova-permissions",
  "nova-preferences",
  "nova-preferences-client",

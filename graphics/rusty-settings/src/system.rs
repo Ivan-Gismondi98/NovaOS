@@ -7,7 +7,7 @@ use std::time::Duration;
 use nova_app_client::{Applications, Error as ManagerError, Refusal, Reply, Request};
 use nova_app_manifest::{FILE, MAX_LENGTH, Manifest};
 use nova_permissions::{Evaluation, Resource};
-use nova_preferences::Preferences;
+use nova_preferences::{Gestures, Preferences};
 use nova_preferences_client::{
     Door, Error, Refusal as PreferencesRefusal, Request as Preference, Settings as Channel,
 };
@@ -129,6 +129,14 @@ impl Services for System {
 
     fn change(&mut self, text: &str) -> Result<(), String> {
         self.perform(|channel| channel.perform(&Preference::Change(text), TIMEOUT))
+    }
+
+    fn gestures(&mut self) -> Result<Gestures, String> {
+        self.perform(|channel| channel.read_gestures(TIMEOUT))
+    }
+
+    fn change_gestures(&mut self, text: &str) -> Result<(), String> {
+        self.perform(|channel| channel.perform(&Preference::ChangeGestures(text), TIMEOUT))
     }
 
     fn applications(&mut self) -> Vec<Entry> {

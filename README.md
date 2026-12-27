@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 22% fatto, 78% da fare.**
 
-Su 165 voci, 5 sono complete, 78 funzionano solo in QEMU e 82 sono da fare.
+Su 166 voci, 5 sono complete, 79 funzionano solo in QEMU e 82 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 165 voci, 5 sono complete, 78 funzionano solo in QEMU e 82 sono da fare.
 | 10 | Rete | `█░░░░░░░░░` 15% | 0 | 3 | 7 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 34% | 0 | 9 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `██░░░░░░░░` 23% | 0 | 10 | 11 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `██░░░░░░░░` 25% | 0 | 11 | 11 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | in corso |
@@ -170,9 +170,15 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Le finestre ingrandite lasciano libero lo spazio della barra e del dock.
 - Su un portatile Intel, in QEMU con KVM, comporre un'immagine in Full HD richiede in media da 3 a 6 ms; in 4K, nel caso più pesante, da 12 a 14.
 
+- Ogni utente sceglie che cosa fanno i gesti, da quattro profili o uno per uno. Il profilo Standard torna sempre con Ctrl+Alt+Esc.
+
+![Pagina «Interazione e gesti» di NOVA OS: elenco dei gesti in NOVA Pure e scelta di un'operazione in NOVA Deep Blue](docs/design/prototipo/nova-os-gesti.jpg)
+
+*Schermate reali in QEMU, affiancate: i gesti di due utenti.*
+
 **Limiti:** il disegno usa solo il processore. La fluidità su un monitor vero non è stata verificata.
 
-**Approfondimenti:** [finestre](docs/display/finestre.md) · [verifica della Fase 12](docs/display/verifica-fase-12.md) · [gesti e clic](docs/design/NOVA_INTERACTION_ENGINE.md) · [servizio dei gesti](docs/design/NOVA_GESTURE_MANAGER.md)
+**Approfondimenti:** [finestre](docs/display/finestre.md) · [verifica della Fase 12](docs/display/verifica-fase-12.md) · [gesti e clic](docs/design/NOVA_INTERACTION_ENGINE.md) · [servizio dei gesti](docs/design/NOVA_GESTURE_MANAGER.md) · [impostazioni di interazione](docs/design/NOVA_INTERACTION_SETTINGS.md)
 <!-- fine area: finestre -->
 
 <!-- area: desktop -->

@@ -24,6 +24,9 @@ pub enum Request<'a> {
     /// Preferenze di un utente.
     ReadOf(Owner),
 
+    /// Come [`Self::ReadGestures`], per un utente.
+    ReadGesturesOf(Owner),
+
     // Servizio di identità.
     /// L'utente è stato eliminato.
     Delete(u32),
@@ -40,6 +43,10 @@ pub enum Request<'a> {
     ReadNotifications,
     /// Lo sostituisce, con un testo della stessa forma.
     SaveNotifications(&'a str),
+    /// Come usare mouse, tasti e gesti. Risposta: [`Reply::Text`], per [`crate::Gestures::parse`].
+    ReadGestures,
+    /// Una o più scelte, nel formato di [`crate::Gestures::changed`].
+    ChangeGestures(&'a str),
     /// Richiesta a un ingresso: un canale nuovo, perché il servizio è ripartito.
     Renew,
 }
@@ -110,6 +117,7 @@ impl<'a> Request<'a> {
             Self::Share(owner) => (2, write_owner(buffer, owner)),
             Self::Watch => (3, write(buffer, &[])),
             Self::ReadOf(owner) => (4, write_owner(buffer, owner)),
+            Self::ReadGesturesOf(owner) => (5, write_owner(buffer, owner)),
             Self::Delete(user) => (10, write(buffer, &user.to_le_bytes())),
             Self::Read => (20, write(buffer, &[])),
             Self::Change(text) => (21, write(buffer, text.as_bytes())),
@@ -118,6 +126,8 @@ impl<'a> Request<'a> {
             Self::SaveApplications(text) => (24, write(buffer, text.as_bytes())),
             Self::ReadNotifications => (25, write(buffer, &[])),
             Self::SaveNotifications(text) => (26, write(buffer, text.as_bytes())),
+            Self::ReadGestures => (27, write(buffer, &[])),
+            Self::ChangeGestures(text) => (28, write(buffer, text.as_bytes())),
         };
         Some((kind, data?))
     }
@@ -129,6 +139,7 @@ impl<'a> Request<'a> {
             2 => Self::Share(owner(data)?),
             3 if data.is_empty() => Self::Watch,
             4 => Self::ReadOf(owner(data)?),
+            5 => Self::ReadGesturesOf(owner(data)?),
             10 => Self::Delete(number(data)?),
             20 if data.is_empty() => Self::Read,
             21 => Self::Change(str::from_utf8(data).ok()?),
@@ -137,6 +148,8 @@ impl<'a> Request<'a> {
             24 => Self::SaveApplications(str::from_utf8(data).ok()?),
             25 if data.is_empty() => Self::ReadNotifications,
             26 => Self::SaveNotifications(str::from_utf8(data).ok()?),
+            27 if data.is_empty() => Self::ReadGestures,
+            28 => Self::ChangeGestures(str::from_utf8(data).ok()?),
             _ => return None,
         })
     }

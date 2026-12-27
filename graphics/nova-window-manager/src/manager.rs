@@ -70,6 +70,8 @@ pub struct WindowManager {
     /// Tasti premuti nella finestra con il focus.
     pub(crate) keys: Vec<u16>,
     pub(crate) pointer: Pointer,
+    /// Tempo massimo tra due clic sulla barra del titolo.
+    pub(crate) double_click: Duration,
     pub(crate) touch: Touch,
     pub(crate) sharing: Sharing,
     disconnected: Vec<ClientId>,
@@ -95,6 +97,7 @@ impl WindowManager {
             focus: None,
             keys: Vec::new(),
             pointer: Pointer::default(),
+            double_click: Duration::from_millis(500),
             touch: Touch::default(),
             sharing: Sharing::default(),
             disconnected: Vec::new(),
@@ -402,6 +405,11 @@ impl WindowManager {
 
     pub fn screens(&self) -> &[Screen] {
         &self.screens
+    }
+
+    /// Tempo massimo tra i due clic che ingrandiscono una finestra.
+    pub fn set_double_click(&mut self, time: Duration) {
+        self.double_click = time;
     }
 
     /// L'utente ha cambiato aspetto. Il contenuto delle finestre resta dov'è: cambia la barra del titolo.

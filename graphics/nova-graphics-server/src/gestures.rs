@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_gestures::{MAX_LENGTH, Outcome, PROTOCOL, Request, SERVICE};
+use nova_preferences::Gestures as Choices;
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
 use nova_service::Manager;
@@ -42,13 +43,18 @@ impl Gestures {
     }
 
     /// Cerca il servizio, se è il momento.
-    pub(crate) fn connect(&mut self, manager: &mut Manager) -> Result<(), CallError> {
+    pub(crate) fn connect(
+        &mut self,
+        manager: &mut Manager,
+        choices: &Choices,
+    ) -> Result<(), CallError> {
         if self
             .next_attempt
             .take_if(|next| *next <= nova_rt::now())
             .is_some()
         {
             self.channel = manager.connect(SERVICE)?;
+            self.send(&[Request::Configure(choices.clone())]);
             log!(
                 "Gesti {}",
                 if self.channel.is_some() {
