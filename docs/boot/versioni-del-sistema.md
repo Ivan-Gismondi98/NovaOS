@@ -84,6 +84,7 @@ In QEMU, dal firmware in poi:
 
 - `versione-nuova`: la nuova versione supera la prova e diventa quella attiva;
 - `versione-errata`: alla nuova versione manca un servizio. Dopo due tentativi parte quella precedente, e un suono lo segnala;
+- `versione-danneggiata`: il kernel della nuova versione è incompleto. Con il [caricatore di NOVA OS](protocollo-di-avvio.md#caricatore-in-prova) parte subito quella precedente, senza riavviare il computer. Limine invece si ferma;
 - `versione-fallita`: agli avvii successivi il fallimento non si segnala di nuovo;
 - `aggiornamento`: un amministratore installa un'immagine firmata, dopo che due alterate sono state rifiutate. Il computer si riavvia, prova la nuova versione e la conferma;
 - `aggiornamento-rete`: la nuova versione viene trovata e scaricata da un server, poi installata e provata allo stesso modo.

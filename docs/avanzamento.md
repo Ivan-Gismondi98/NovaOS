@@ -29,7 +29,7 @@ Peso 1, conclusa.
 - completa, `docs/development/ambiente-windows-wsl.md`: guida e controllo dei prerequisiti
 - completa, `CONTRIBUTING.md`: controlli automatici eseguiti in locale prima di ogni unione
 - da fare: preparazione di un computer nuovo da zero seguendo la guida
-- da fare: debug del kernel con GDB
+- completa, `tools/nova-dev/src/debugger.rs`: debug del kernel con GDB
 
 ## Fase 1: Primo avvio UEFI in QEMU
 
@@ -44,6 +44,7 @@ Peso 1, conclusa.
 
 - QEMU, `dati`: dati di avvio con versione, controllati dal kernel, e logo sullo schermo
 - QEMU, `interruzione`: gestione delle eccezioni e messaggi di errore
+- QEMU, `versione-danneggiata`: caricatore di avvio proprio, in Rust, usato solo su richiesta
 - da fare: NOVA Boot Manager al posto di Limine
 
 ## Fase 3: Memoria
@@ -66,7 +67,9 @@ Peso 2, conclusa.
 - QEMU, `processori`: più processori coordinati
 - QEMU, `difese`: difese da Meltdown, Spectre e attacchi simili
 - QEMU, `spegnimento`: spegnimento del computer
-- da fare: topologia, NUMA e core di tipo diverso
+- QEMU, `topologia`: thread distribuiti secondo core, cache e nodi
+- da fare: core veloci ed efficienti, provati solo con risposte simulate
+- da fare: memoria vicina al processore che la usa
 - da fare: sospensione e risparmio energetico
 
 ## Fase 5: Thread, processi e scheduler
@@ -122,7 +125,8 @@ Peso 3, conclusa.
 - QEMU, `volumi`: gestore dei volumi
 - QEMU, `std`: libreria standard di Rust e primo programma di terze parti
 - da fare: cifratura del disco
-- da fare: modifica delle partizioni e riparazione di un filesystem danneggiato
+- QEMU, `recupero`: controllo completo di un filesystem ext4 danneggiato e riparazione che non elimina nulla
+- da fare: modifica delle partizioni
 
 ## Fase 9: Servizi di base, identità e sicurezza
 
@@ -141,7 +145,8 @@ Peso 4, conclusa.
 - QEMU, `rete`: scheda Ethernet virtuale, TCP e indirizzo automatico
 - QEMU, `permessi`: UDP, IPv6 e nomi DNS
 - QEMU, `permessi`: rete, rete locale e connessioni in ingresso solo con il permesso
-- da fare: schede di rete fisiche
+- QEMU, `rete-intel`: driver per le schede Intel 82574L e 82576
+- da fare: schede di rete dei computer attuali, provate su hardware
 - da fare: Wi-Fi con WPA2 e WPA3
 - da fare: Bluetooth
 - da fare: VPN
@@ -157,7 +162,8 @@ Peso 2, conclusa.
 - QEMU, `audio`: riproduzione, registrazione, volumi ed effetti di più programmi
 - QEMU, `permessi`: microfono solo con il permesso, suoni di sistema riprodotti su richiesta
 - QEMU, `identita`: preferenze dei suoni di ogni utente
-- da fare: schede audio fisiche, con ritardo misurato
+- QEMU, `audio-hda`: driver per le schede Intel HDA, presenti in quasi tutti i computer
+- da fare: schede audio provate su hardware, con ritardo misurato
 - da fare: scelta del dispositivo e collegamento a computer acceso
 - da fare: audio Bluetooth
 - QEMU, `permessi`: suoni di avvio, spegnimento, accesso, uscita, rete ed errori
@@ -167,8 +173,9 @@ Peso 2, conclusa.
 - QEMU, `interazione-usb`: suoni dei dischi USB collegati, tolti e non riconosciuti
 - QEMU, `copie`: suoni delle copie di sicurezza, riuscite e fallite
 - QEMU, `impostazioni-suoni`: pagina delle Impostazioni per scegliere e ascoltare i suoni di sistema
-- QEMU, `suoni-scrivania`: suoni di finestre, menu, volume, avvisi e Cestino
-- da fare: suoni degli altri 19 eventi
+- QEMU, `suoni-scrivania`: suoni di finestre, menu, volume, avvisi, copie, conferme e Cestino
+- QEMU, `accesso`: suoni richiesti quando lo schermo si blocca e si sblocca
+- da fare: suoni degli altri 12 eventi
 
 ## Fase 12: Schermo, finestre e input
 
@@ -320,7 +327,7 @@ Peso 6, non iniziata.
 
 - da fare: sistema completo avviato su un primo computer fisico
 - da fare: prove su più computer fisici ed elenco pubblico dei modelli
-- completa, `docs/development/prove-con-dati-alterati.md`: prove con dati alterati su formati, rete, messaggi e risposte dei dispositivi
+- completa, `docs/development/prove-con-dati-alterati.md`: prove con dati alterati su formati, rete, messaggi, terminale e risposte dei dispositivi
 - QEMU, `chiamate`: programmi che chiamano il kernel a caso, da più processori insieme
 - completa, `docs/decisions/0167-controllo-delle-librerie.md`: vulnerabilità note, licenze e provenienza delle librerie esterne
 - da fare: revisione di sicurezza esterna

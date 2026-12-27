@@ -971,12 +971,18 @@ fn mario_hears(session: &mut Session) -> Outcome {
     session.look("documenti")?;
     session.line("pausa");
     session.click_in(Role::ListItem, "bilancio.csv")?;
+    session.click_in(Role::Button, "Copia")?;
+    session.click_in(Role::Button, "Incolla")?;
+    session.look("copiato")?;
+    session.line("pausa");
+    session.click_in(Role::ListItem, "bilancio.csv")?;
     session.click_in(Role::Button, "Elimina")?;
     session.look("eliminato")?;
     session.line("pausa");
     session.click_in(Role::NavigationItem, "Cestino")?;
     session.click_in(Role::Button, "Svuota il Cestino")?;
     session.look("domanda")?;
+    session.line("pausa");
     session.click_in(Role::Button, "Elimina per sempre")?;
     session.look("svuotato")?;
     session.line("pausa");
@@ -984,8 +990,11 @@ fn mario_hears(session: &mut Session) -> Outcome {
     session.look("menu")?;
     session.line("pausa");
     session.key(ESCAPE)?;
-    // Finché il menu è aperto la tastiera è sua, e Alt+F4 non riguarda la finestra.
+    // Finché il menu è aperto la tastiera è sua, e le scorciatoie non riguardano la finestra.
     session.look("menu-chiuso")?;
+    session.maximize()?;
+    session.look("ingrandita")?;
+    session.line("pausa");
     session.close_window()?;
     session.look("chiusa")?;
     session.line("pausa");

@@ -163,9 +163,17 @@ pub(crate) fn use_network(handle: u64) {
     let session = Session::start(&manager, &card);
     session.add_driver(&MANIFEST, &driver, [0; 2]);
     let interface = Interface::new(session.connect(MANIFEST.name));
-    let description = done(interface.describe());
-    assert!(description.address == ADDRESS, "indirizzo errato");
-    assert!(description.connected, "cavo scollegato");
+    let end = nova_rt::now() + TIMEOUT;
+    loop {
+        let description = done(interface.describe());
+        assert!(description.address == ADDRESS, "indirizzo errato");
+        if description.connected {
+            break;
+        }
+        // Una scheda fisica concorda prima la velocità con l'altro capo del cavo.
+        assert!(nova_rt::now() < end, "cavo scollegato");
+        ok(nova_rt::sleep(Duration::from_millis(10)));
+    }
 
     let mut port = done(interface.open());
     let router = find_router(&mut port);

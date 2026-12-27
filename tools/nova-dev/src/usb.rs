@@ -153,6 +153,8 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
 pub(crate) fn check_disks(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     let wait = |message: &str| wait_for(log, message, end);
     wait("Chiavetta da rallentare")?;
+    // Il driver riconosce un dispositivo alla volta: un tasto premuto prima del ripristino della tastiera si perde.
+    wait("0627:0001, tastiera")?;
     let mut qmp = Qmp::connect(&qmp::path(directory))?;
     let disk = "/machine/peripheral/chiavetta/chiavetta.0/legacy[0]";
     disk::set_speed(&mut qmp, disk, 1)?;

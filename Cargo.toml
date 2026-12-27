@@ -20,12 +20,14 @@ members = [
     "audio/nova-sound-manager",
     "audio/nova-system-sounds",
     "audio/nova-system-sounds-client",
+    "boot/nova-boot-loader",
     "boot/nova-boot-protocol",
     "boot/nova-boot-selector",
     "boot/nova-boot-slots",
     "boot/nova-install-medium",
     "boot/nova-install-plan",
     "boot/nova-installer",
+    "boot/nova-loader",
     "boot/nova-recovery",
     "boot/nova-system-image",
     "boot/nova-uefi-app",
@@ -45,11 +47,13 @@ members = [
     "drivers/nova-ethernet-port",
     "drivers/nova-evdev",
     "drivers/nova-gpu-manager",
+    "drivers/nova-hda",
     "drivers/nova-hid",
     "drivers/nova-input",
     "drivers/nova-input-client",
     "drivers/nova-input-driver",
     "drivers/nova-input-server",
+    "drivers/nova-intel-ethernet",
     "drivers/nova-nvme",
     "drivers/nova-random-driver",
     "drivers/nova-registers",
@@ -125,6 +129,7 @@ members = [
     "storage/nova-backup-agent",
     "storage/nova-disk-format",
     "storage/nova-volume-name",
+    "storage/nova-ext4-check",
     "storage/nova-external-disks",
     "storage/nova-fat",
     "storage/nova-file-protocol",
@@ -224,6 +229,9 @@ opt-level = 3
 [profile.dev.package.rsext4]
 opt-level = 3
 
+[profile.dev.package.nova-ext4-check]
+opt-level = 3
+
 [profile.dev.package.nova-filesystem]
 opt-level = 3
 
@@ -278,6 +286,12 @@ opt-level = "s"
 opt-level = "s"
 
 [profile.dev.package.nova-test-program]
+opt-level = "s"
+
+[profile.dev.package.nova-hda]
+opt-level = "s"
+
+[profile.dev.package.nova-sound-driver]
 opt-level = "s"
 
 # Correzioni non ancora presenti nella versione pubblicata: vedere third_party/README.md.

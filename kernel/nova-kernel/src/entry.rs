@@ -4,6 +4,7 @@ use core::arch::naked_asm;
 use core::cell::UnsafeCell;
 use core::ops::Range;
 
+use nova_boot_protocol::RawBootInfo;
 use nova_hal::Access;
 
 const STACK_SIZE: usize = 64 * 1024;
@@ -23,8 +24,9 @@ static STACK: Stack = Stack(UnsafeCell::new([0; STACK_SIZE]));
 ///
 /// # Safety
 ///
-/// Va chiamata una sola volta, dal loader, con lo stato della macchina definito dal protocollo
-/// Limine: 64 bit, segmenti del kernel mappati, interrupt disabilitati.
+/// Va chiamata una sola volta, dal loader, con lo stato della macchina definito in
+/// docs/boot/protocollo-di-avvio.md: 64 bit, segmenti del kernel mappati, interrupt disabilitati e in `rdi`
+/// i dati di avvio. Limine vi lascia zero.
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn _start() -> ! {
@@ -40,8 +42,9 @@ unsafe extern "C" fn _start() -> ! {
     )
 }
 
-extern "C" fn main() -> ! {
-    crate::kernel_main()
+/// `_start` non modifica `rdi`, che è il primo argomento.
+extern "C" fn main(info: *const RawBootInfo) -> ! {
+    crate::kernel_main(info)
 }
 
 /// Indirizzo assegnato dal linker all'inizio del kernel, prima dello spostamento del loader.

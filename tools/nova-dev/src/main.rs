@@ -7,6 +7,7 @@ mod cargo;
 mod check;
 mod cli;
 mod components;
+mod debugger;
 mod dependencies;
 mod desktop;
 mod disk;
@@ -63,13 +64,13 @@ fn main() -> ExitCode {
         Command::Check => cargo::run_all(cargo::CHECK),
         Command::Build => cargo::run_all(cargo::BUILD),
         Command::Test => cargo::run_all(cargo::TEST),
-        Command::Image(scenario) => {
-            image::create(scenario).map(|path| println!("Immagine creata: {}", path.display()))
-        }
+        Command::Image(scenario, loader) => image::create_with(scenario, loader)
+            .map(|path| println!("Immagine creata: {}", path.display())),
         Command::Run(options) => run(&options),
         Command::Desktop(options) => interactive::run(&options),
+        Command::Debug(options) => debugger::run(options),
         Command::Usb(options) => portable::run(&options),
-        Command::Scenarios(options) => scenario::run_all(&options),
+        Command::Scenarios(options, loader) => scenario::run_all(&options, loader),
         Command::Vm(options) => vm::run(&options),
         Command::Fuzz(options) => fuzz::run(&options),
         Command::Key(path) => package::create_key(&path),
@@ -95,7 +96,7 @@ fn main() -> ExitCode {
 fn run(options: &cli::RunOptions) -> Result<(), Error> {
     let image = match &options.image {
         Some(image) => image.clone(),
-        None => image::create(options.scenario)?,
+        None => image::create_with(options.scenario, options.loader)?,
     };
     let message = vm::boot(&options.vm, options.scenario, &image)?;
     println!("{message}");

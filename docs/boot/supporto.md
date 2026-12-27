@@ -44,7 +44,7 @@ In QEMU, con il disco prima del supporto nell'ordine di avvio:
 
 - `supporto`: il disco è vuoto, quindi parte il supporto. L'assistente installa NOVA OS e il computer si riavvia, questa volta dal disco.
 - `supporto-usb`: come sopra, da una chiavetta. Un'altra chiavetta collegata non viene usata.
-- `recupero`: il disco ha perso tabella, stato, programma di scelta e sistema. L'assistente lo ripara e il computer si riavvia dal disco. L'altro sistema sullo stesso disco resta intatto.
+- `recupero`: il disco ha perso tabella, stato, programma di scelta e sistema, e le mappe dello spazio libero dei dati. L'assistente lo ripara e il computer si riavvia dal disco. L'altro sistema sullo stesso disco resta intatto.
 
 ## Limiti attuali
 
