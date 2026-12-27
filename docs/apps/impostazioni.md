@@ -17,7 +17,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | Schermi ed energia | Risoluzione, frequenza e ingrandimento di ogni schermo collegato; [dimensione di tutto](../decisions/0170-ingrandimento.md); [spegnimento automatico](../decisions/0171-spegnimento-dello-schermo.md) |
 | [Interazione e gesti](../design/NOVA_INTERACTION_SETTINGS.md) | Profilo, scorrimento naturale, velocità del puntatore, tempo del doppio clic con una riga di prova, clic sul titolo delle finestre, pressione prolungata su dock e barra, durata delle pressioni, movimento tollerato, operazione di ogni gesto con tre o quattro dita, profili salvati |
 | [Tastiera](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) | Disposizione dei tasti, tra sei, e scorciatoie delle operazioni del sistema |
-| Suoni | Volume e silenzio di tutto il computer e dei suoni di sistema, profilo, ogni evento con un interruttore, l'ascolto e un proprio file al posto del suono |
+| Suoni | Volume e silenzio di tutto il computer e dei suoni di sistema, altoparlanti e microfono da usare, profilo, ogni evento con un interruttore, l'ascolto e un proprio file al posto del suono |
 | Applicazioni e permessi | Per ogni applicazione installata, i permessi che chiede, il motivo e un interruttore |
 | [Rete](#rete) | Stato e indirizzi, rete pubblica o privata, applicazioni bloccate |
 | Account | Nome e tipo di utente, cambio della propria password; per un amministratore, gli altri utenti |
@@ -41,6 +41,8 @@ Se una modifica non riesce, la pagina torna com'era e dice perché.
 ![Pagina Suoni: volume, silenzio, profili ed eventi in NOVA Pure, e testo al 150% in NOVA Deep Blue](../design/prototipo/nova-os-suoni.jpg)
 
 In alto c'è il volume di tutto il computer, lo stesso dei [Controlli rapidi](scrivania.md#controlli-rapidi), riletto ogni due secondi. Vale per tutti gli utenti e torna al massimo a ogni accensione. Il resto cambia le preferenze dei [suoni di sistema](../audio/suoni-di-sistema.md#preferenze), non musica e video.
+
+Con più di un'uscita audio si sceglie quale usare, e lo stesso vale per il microfono; con una sola la pagina non lo chiede. La scelta automatica dice quale dispositivo usa in quel momento. I dispositivi USB hanno il proprio nome; le schede del computer non ne hanno, e se sono più di una si distinguono con un numero. La scelta vale per tutti gli utenti finché il dispositivo resta collegato, e si perde riavviando: i motivi sono nella decisione [0187](../decisions/0187-scelta-del-dispositivo-audio.md). L'elenco si rilegge insieme al volume, quindi un paio di cuffie appena collegate compare da solo.
 
 - Accendere o spegnere un evento passa al profilo Personalizzato.
 - Gli eventi che nessuna parte del sistema segnala ancora sono sotto «Non ancora in uso». Si possono già scegliere e ascoltare.
@@ -88,7 +90,7 @@ Un amministratore, riscrivendo la propria password, può creare ed eliminare gli
 È un'[applicazione del sistema](gestore-delle-applicazioni.md#applicazioni-del-sistema), isolata come le altre. In più riceve:
 
 - l'ingresso alle [preferenze](../services/preferenze.md) dell'utente che la usa;
-- un canale verso il gestore delle applicazioni, che accetta solo di valutare e scegliere i permessi e di dire gli indirizzi del computer;
+- un canale verso il gestore delle applicazioni, che accetta solo di valutare e scegliere i permessi, di dire gli indirizzi del computer e di cambiare volume e dispositivi audio;
 - un canale verso il servizio dei permessi, che legge le sole regole del firewall e le cambia con il biglietto di un amministratore;
 - un canale verso il servizio dell'orologio, che dice se la data è stata regolata e la cambia con il biglietto di un amministratore;
 - un canale verso i suoni di sistema, che cambia le preferenze e fa ascoltare un suono, ma non segnala eventi;
@@ -128,9 +130,9 @@ Nello scenario `impostazioni-rete`, con una scheda di rete virtuale:
 Nello scenario `impostazioni-suoni`, con due schede audio virtuali:
 
 - `mario`, con il mouse e la rotellina, porta i suoni di sistema a volume 50, sceglie Completo, spegne un evento e ne ascolta un altro;
-- `anna` trova la pagina cercandola con la tastiera, porta tutto il computer a volume 50, sceglie Silenzioso e ascolta un suono, che si sente comunque;
+- `anna` trova la pagina cercandola con la tastiera, porta tutto il computer a volume 50 e passa all'altra scheda, che non registra ciò che suona. Tornata alla scelta automatica, sceglie Silenzioso e ascolta un suono, che si sente comunque;
 - `luca`, con il tocco e il testo al 150%, mette tutto in silenzio, prova ad ascoltare e spegne il computer;
-- i due suoni ascoltati escono dalla scheda per intero, al volume scelto, poi non esce più nulla. Sul disco restano le scelte di ciascuno.
+- i due suoni ascoltati escono dalla prima scheda per intero, al volume scelto, poi non esce più nulla: quello ascoltato con l'altra scheda manca. Sul disco restano le scelte di ciascuno.
 
 ## Data e ora
 

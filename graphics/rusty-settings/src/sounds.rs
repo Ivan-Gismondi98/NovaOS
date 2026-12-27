@@ -2,7 +2,9 @@
 
 use std::time::{Duration, Instant};
 
+use nova_audio_protocol::{AUTOMATIC, Device, Use};
 use nova_file_choice::Wanted;
+use nova_sound::Direction;
 use nova_system_sounds::protocol::Request;
 use nova_system_sounds::{MAX_FILE, Preset, Profile, Volume};
 use nova_ui::core::{ButtonStyle, Node, TextRole, WidgetId};
@@ -23,6 +25,10 @@ const REPLACE: WidgetId = WidgetId::new("sostituisci");
 const CONFIRM: WidgetId = WidgetId::new("conferma-suoni");
 const CANCEL: WidgetId = WidgetId::new("annulla-suoni");
 
+/// Dispositivi tra cui scegliere, con [`AUTOMATIC`] o il loro numero.
+const PLAYBACK: WidgetId = WidgetId::new("ascolto");
+const CAPTURE: WidgetId = WidgetId::new("microfono");
+
 const PROFILES: [(Profile, &str); 5] = [
     (Profile::Preset(Preset::Silent), "Silenzioso"),
     (Profile::Preset(Preset::Minimal), "Minimal"),
@@ -31,7 +37,8 @@ const PROFILES: [(Profile, &str); 5] = [
     (Profile::Custom, "Personalizzato"),
 ];
 
-/// Ogni quanto si rilegge il volume del computer mentre la pagina è aperta: si cambia anche dai Controlli rapidi.
+/// Ogni quanto si rileggono volume e dispositivi mentre la pagina è aperta: il volume si cambia anche dai Controlli
+/// rapidi, e le cuffie si possono collegare in ogni momento.
 const REFRESH: Duration = Duration::from_secs(2);
 
 /// Volume di tutto il computer, come lo ha detto l'ultima volta il servizio audio.
@@ -49,6 +56,36 @@ fn wanted() -> Option<Wanted> {
 /// Livello indicato da un cursore, a passi di [`STEP`].
 fn level(value: f32) -> u8 {
     (STEP * (value.clamp(0.0, 1.0) * 100.0 / f32::from(STEP)).round() as u16) as u8
+}
+
+fn used_for(device: &Device, direction: Direction) -> Use {
+    match direction {
+        Direction::Playback => device.playback,
+        Direction::Capture => device.capture,
+    }
+}
+
+/// Dispositivi che hanno questa direzione, con un nome diverso per ciascuno.
+fn named(devices: &[Device], direction: Direction) -> Vec<(String, &Device)> {
+    let mut all: Vec<(String, &Device)> = Vec::new();
+    let able = devices
+        .iter()
+        .filter(|device| used_for(device, direction) != Use::Absent);
+    for device in able {
+        let own = match device.name.as_str() {
+            "" if device.is_removable => "Dispositivo USB",
+            "" => "Audio del computer",
+            name => name,
+        };
+        let mut names = (1_u32..).map(|number| match number {
+            1 => own.to_owned(),
+            _ => format!("{own} ({number})"),
+        });
+        let is_free = |name: &String| all.iter().all(|(other, _)| other != name);
+        let name = names.find(is_free).unwrap_or_default();
+        all.push((name, device));
+    }
+    all
 }
 
 /// Evento che può avere un suono.
@@ -277,8 +314,18 @@ impl Settings {
         true
     }
 
+    /// Volume e dispositivi. Restituisce vero se è cambiato qualcosa.
+    pub(crate) fn read_computer_audio(&mut self) -> bool {
+        self.read_computer_volume() | self.read_sound_devices()
+    }
+
+    fn read_sound_devices(&mut self) -> bool {
+        let devices = self.services.sound_devices();
+        std::mem::replace(&mut self.sound_devices, devices.clone()) != devices
+    }
+
     /// Restituisce vero se è cambiato.
-    pub(crate) fn read_computer_volume(&mut self) -> bool {
+    fn read_computer_volume(&mut self) -> bool {
         let volume = self.services.volume();
         self.computer_volume.read_at = Some(Instant::now());
         std::mem::replace(&mut self.computer_volume.volume, volume) != volume
@@ -304,14 +351,59 @@ impl Settings {
         self.read_computer_volume();
     }
 
+    /// Il numero di un dispositivo, o [`AUTOMATIC`], se il componente ne sceglie uno.
+    fn device_choice(&self, id: WidgetId) -> Option<(Direction, u32)> {
+        let devices = self.sound_devices.iter().map(|device| device.number);
+        let numbers = devices.chain([AUTOMATIC]);
+        numbers.into_iter().find_map(|number| {
+            if id == PLAYBACK.item(number) {
+                Some((Direction::Playback, number))
+            } else {
+                (id == CAPTURE.item(number)).then_some((Direction::Capture, number))
+            }
+        })
+    }
+
+    /// Fa scegliere il dispositivo solo se ce n'è più di uno.
+    fn show_devices(&self, direction: Direction) -> Option<Node> {
+        let (id, title) = match direction {
+            Direction::Playback => (PLAYBACK, "Altoparlanti e cuffie"),
+            Direction::Capture => (CAPTURE, "Microfono"),
+        };
+        let devices = named(&self.sound_devices, direction);
+        if devices.len() < 2 {
+            return None;
+        }
+        let is_used =
+            |used| move |(_, device): &&(String, &Device)| used_for(device, direction) == used;
+        // Dice quale si usa senza che l'utente abbia scelto.
+        let automatic = devices.iter().find(is_used(Use::Automatic));
+        let name = automatic.map_or("Scelta automatica".to_owned(), |(name, _)| {
+            format!("Scelta automatica: {name}")
+        });
+        let has_choice = devices.iter().any(|device| is_used(Use::Chosen)(&device));
+        let mut nodes = vec![
+            heading(title),
+            Node::radio(id.item(AUTOMATIC), name, !has_choice),
+        ];
+        nodes.extend(devices.iter().map(|(name, device)| {
+            let is_chosen = used_for(device, direction) == Use::Chosen;
+            Node::radio(id.item(device.number), name.as_str(), is_chosen)
+        }));
+        nodes.push(caption(
+            "La scelta automatica preferisce l'ultimo dispositivo USB collegato. La tua vale per tutti gli utenti, finché il dispositivo resta collegato o il computer si riavvia.",
+        ));
+        Some(group(nodes))
+    }
+
     /// Quanto manca alla prossima lettura, se la pagina è aperta.
     pub(crate) fn volume_pause(&self) -> Option<Duration> {
         let read_at = self.computer_volume.read_at?;
         (self.page == Page::Sounds).then(|| REFRESH.saturating_sub(read_at.elapsed()))
     }
 
-    pub(crate) fn work_on_volume(&mut self) -> bool {
-        self.volume_pause().is_some_and(|pause| pause.is_zero()) && self.read_computer_volume()
+    pub(crate) fn work_on_computer_audio(&mut self) -> bool {
+        self.volume_pause().is_some_and(|pause| pause.is_zero()) && self.read_computer_audio()
     }
 
     fn show_computer_volume(&self, theme: &ResolvedTheme, width: f32) -> Vec<Node> {
@@ -350,6 +442,15 @@ impl Settings {
             if let Some(volume) = self.computer_volume.volume {
                 self.want_volume(Volume::new(volume.level(), !volume.is_muted));
             }
+            return true;
+        }
+        if let Some((direction, number)) = self.device_choice(id) {
+            self.problem = None;
+            if !self.services.choose_sound_device(direction, number) {
+                let text = "Il dispositivo non è cambiato: forse è appena stato scollegato.";
+                self.problem = Some(text.into());
+            }
+            self.read_sound_devices();
             return true;
         }
         let Some(sounds) = &self.sounds else {
@@ -396,12 +497,16 @@ impl Settings {
     pub(crate) fn show_sounds(&self, theme: &ResolvedTheme, width: f32) -> Vec<Node> {
         let mut volumes = vec![heading("Volume")];
         volumes.extend(self.show_computer_volume(theme, width));
+        let devices = Direction::ALL.map(|direction| self.show_devices(direction));
+        let devices = devices.into_iter().flatten();
         let Some(sounds) = &self.sounds else {
-            return vec![
-                group(volumes),
+            let mut nodes = vec![group(volumes)];
+            nodes.extend(devices);
+            nodes.extend([
                 Node::paragraph("I suoni di sistema non sono disponibili.", TextRole::Body),
                 Node::row([Node::button(RESET, "Riprova", ButtonStyle::Primary)]),
-            ];
+            ]);
+            return nodes;
         };
         let level = sounds.volume.level();
         let profiles = (0..).zip(PROFILES).map(|(index, (profile, name))| {
@@ -418,19 +523,18 @@ impl Settings {
             Node::switch(MUTE, "Silenzia i suoni di sistema", sounds.volume.is_muted),
             caption("Il volume dei suoni di sistema non cambia musica e video."),
         ]);
-        let mut nodes = vec![
-            group(volumes),
-            group([
-                heading("Profilo"),
-                arrange(profiles.collect(), theme, width),
-                caption(
-                    "Senza nessuno collegato, anche all'avvio, valgono le scelte dell'ultimo utente.",
-                ),
-                caption(
-                    "Con la nota accanto a un suono puoi usare un tuo file WAV. La freccia rimette l'originale.",
-                ),
-            ]),
-        ];
+        let mut nodes = vec![group(volumes)];
+        nodes.extend(devices);
+        nodes.push(group([
+            heading("Profilo"),
+            arrange(profiles.collect(), theme, width),
+            caption(
+                "Senza nessuno collegato, anche all'avvio, valgono le scelte dell'ultimo utente.",
+            ),
+            caption(
+                "Con la nota accanto a un suono puoi usare un tuo file WAV. La freccia rimette l'originale.",
+            ),
+        ]));
         let mut index = 0;
         for part in EVENTS {
             let numbers = index..;

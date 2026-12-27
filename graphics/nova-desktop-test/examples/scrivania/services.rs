@@ -5,12 +5,14 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use nova_audio_protocol::{AUTOMATIC, Device, Use};
 use nova_file_choice::{Chosen, Request as FileRequest, Wanted};
 use nova_file_chooser::Owner;
 use nova_net_protocol::Status;
 use nova_permissions::firewall::{Firewall, Place, Router, Rule};
 use nova_permissions::{Evaluation, Resource};
 use nova_preferences::{Gestures, Preferences};
+use nova_sound::{Direction, Name};
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Catalog, Preferences as SoundPreferences, Volume, Wave};
 use rusty_settings::{
@@ -35,6 +37,8 @@ struct World {
     applications: Vec<Entry>,
     /// Quello dei Controlli rapidi.
     volume: Option<Volume>,
+    /// Dispositivo con cui ascoltare, scelto dall'utente.
+    speakers: u32,
     sounds: SoundPreferences,
     /// Che cosa serve a un'applicazione, con il suo nome, finché la finestra per scegliere un file non si apre.
     request: Option<(&'static str, FileRequest)>,
@@ -84,6 +88,7 @@ impl Services {
                 entry("ricette", "Ricette", recipes),
             ],
             volume: None,
+            speakers: AUTOMATIC,
             sounds: SoundPreferences::default(),
             request: None,
             chosen: None,
@@ -333,6 +338,31 @@ impl rusty_settings::Services for Services {
     fn set_volume(&mut self, volume: Volume) -> Option<Volume> {
         self.0.borrow_mut().volume = Some(volume);
         Some(volume)
+    }
+
+    /// Le due schede di `tools/nova-dev`, `vm.rs`. Quelle virtuali non hanno un nome.
+    fn sound_devices(&mut self) -> Vec<Device> {
+        let world = self.0.borrow();
+        if world.volume.is_none() {
+            return Vec::new();
+        }
+        let device = |number, capture| Device {
+            number,
+            playback: match world.speakers {
+                AUTOMATIC if number == 1 => Use::Automatic,
+                speakers if speakers == number => Use::Chosen,
+                _ => Use::Available,
+            },
+            capture,
+            is_removable: false,
+            name: Name::EMPTY,
+        };
+        vec![device(1, Use::Absent), device(2, Use::Automatic)]
+    }
+
+    fn choose_sound_device(&mut self, _direction: Direction, number: u32) -> bool {
+        self.0.borrow_mut().speakers = number;
+        true
     }
 
     fn sounds(&mut self) -> Result<Sounds, String> {

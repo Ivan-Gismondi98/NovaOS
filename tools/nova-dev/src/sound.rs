@@ -272,7 +272,8 @@ pub(crate) fn check_file_choice(directory: &Path) -> Result<(), Error> {
 }
 
 /// Nello scenario `impostazioni-suoni` il primo utente ne ascolta uno con i suoni di sistema a volume 50, cioè un
-/// ottavo, il secondo un altro con tutto il computer a volume 50. Il terzo spegne il computer in silenzio.
+/// ottavo, il secondo un altro con tutto il computer a volume 50. Quest'ultimo lo ascolta anche dalla
+/// seconda scheda: se uscisse dalla prima si troverebbe due volte. Il terzo spegne il computer in silenzio.
 pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
     let played = read_played(directory)?;
     let quiet = |sound| -> Result<Vec<Frame>, Error> {

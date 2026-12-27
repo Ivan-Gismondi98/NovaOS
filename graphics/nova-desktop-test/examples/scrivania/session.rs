@@ -1138,11 +1138,17 @@ impl Session {
     }
 
     /// Fa scorrere verso il basso il componente sotto il puntatore, con la rotellina.
-    pub(crate) fn wheel(&mut self, count: usize) -> Outcome {
+    pub(crate) fn wheel(&mut self, count: i32) -> Outcome {
         let is_natural = self.services.gestures().natural_scroll();
-        for _ in 0..count {
-            self.line(if is_natural { "rotella-su" } else { "rotella" });
-            self.desk.windows.scrolled(point(0, WHEEL), NOW);
+        let is_back = count < 0;
+        let step = if is_back { -WHEEL } else { WHEEL };
+        for _ in 0..count.unsigned_abs() {
+            self.line(if is_natural == is_back {
+                "rotella"
+            } else {
+                "rotella-su"
+            });
+            self.desk.windows.scrolled(point(0, step), NOW);
             self.settle()?;
         }
         Ok(())

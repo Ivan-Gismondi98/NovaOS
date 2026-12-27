@@ -10,6 +10,7 @@ use std::fs;
 use std::rc::Rc;
 use std::time::Duration;
 
+use nova_audio_protocol::{AUTOMATIC, Device, Use};
 use nova_display_protocol::{
     Button, Configuration, EventKind, KeyboardLayout, Modifiers, Point, Scale, ScreenInfo, Size,
     TransparencyCost,
@@ -20,6 +21,7 @@ use nova_net_protocol::Status;
 use nova_permissions::Resource;
 use nova_permissions::firewall::{Firewall, Place, Router, Rule};
 use nova_preferences::{Appearance, Gestures, Preferences, Transparency};
+use nova_sound::{Direction, Name};
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Catalog, Preferences as SoundPreferences, Preset, Profile, Volume};
 use nova_ui::Application as _;
@@ -44,6 +46,7 @@ struct World {
     applications: Vec<Entry>,
     changes: usize,
     volume: Option<Volume>,
+    devices: Vec<Device>,
     sounds: SoundPreferences,
     /// Finestra per scegliere un file: che cosa accetta, e che cosa ha deciso l'utente.
     wanted: Option<Wanted>,
@@ -194,6 +197,34 @@ impl Services for Fake {
         world.changes += 1;
         world.volume = Some(volume);
         world.volume
+    }
+
+    fn sound_devices(&mut self) -> Vec<Device> {
+        self.0.borrow().devices.clone()
+    }
+
+    fn choose_sound_device(&mut self, direction: Direction, number: u32) -> bool {
+        let mut world = self.0.borrow_mut();
+        let is_known = world.devices.iter().any(|device| device.number == number);
+        if number != AUTOMATIC && !is_known {
+            return false;
+        }
+        let mut is_first = true;
+        for device in &mut world.devices {
+            let (own, used) = (device.number, used_for(device, direction));
+            if *used == Use::Absent {
+                continue;
+            }
+            *used = if number == own {
+                Use::Chosen
+            } else if number == AUTOMATIC && is_first {
+                Use::Automatic
+            } else {
+                Use::Available
+            };
+            is_first = false;
+        }
+        true
     }
 
     fn sounds(&mut self) -> Result<Sounds, String> {
@@ -658,6 +689,60 @@ fn the_computer_volume_is_separate_from_system_sounds() {
     window.click(Role::Switch, "Silenzia tutto");
     assert!(window.has("Il volume non è cambiato"));
     assert_eq!(window.world.borrow().volume, Some(changed));
+}
+
+fn used_for(device: &mut Device, direction: Direction) -> &mut Use {
+    match direction {
+        Direction::Playback => &mut device.playback,
+        Direction::Capture => &mut device.capture,
+    }
+}
+
+const fn device(number: u32, playback: Use, capture: Use, is_removable: bool) -> Device {
+    Device {
+        number,
+        playback,
+        capture,
+        is_removable,
+        name: Name::EMPTY,
+    }
+}
+
+#[test]
+fn speakers_can_be_chosen_when_there_are_more_than_one() {
+    let mut headphones = device(3, Use::Automatic, Use::Absent, true);
+    headphones.name = Name::new("Cuffie da studio".chars());
+    let devices = vec![
+        headphones,
+        device(1, Use::Available, Use::Absent, false),
+        device(2, Use::Available, Use::Automatic, false),
+    ];
+    let mut window = open_sounds(World {
+        devices,
+        ..World::default()
+    });
+    assert!(window.has("Altoparlanti e cuffie"));
+    assert!(window.has("Scelta automatica: Cuffie da studio"));
+    // C'è un solo microfono: non c'è niente da scegliere.
+    assert!(!window.has("Microfono"));
+    window.click(Role::Radio, "Audio del computer (2)");
+    let used = |window: &Window| {
+        let world = window.world.borrow();
+        let devices = world.devices.iter();
+        devices.map(|device| device.playback).collect::<Vec<_>>()
+    };
+    let chosen = [Use::Available, Use::Available, Use::Chosen];
+    assert_eq!(used(&window), chosen);
+    assert_eq!(window.world.borrow().devices[2].capture, Use::Automatic);
+    // Il dispositivo è stato tolto dopo aver disegnato la pagina.
+    window.world.borrow_mut().devices.remove(0);
+    window.click(Role::Radio, "Cuffie da studio");
+    assert!(window.has("Il dispositivo non è cambiato"));
+    assert!(!window.has("Cuffie da studio"));
+    window.click(Role::Radio, "Scelta automatica");
+    assert_eq!(used(&window), [Use::Automatic, Use::Available]);
+    assert!(window.has("Scelta automatica: Audio del computer"));
+    assert!(!window.has("Il dispositivo non è cambiato"));
 }
 
 #[test]

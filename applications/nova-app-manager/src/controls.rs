@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 use nova_app_protocol::{Controls, Network, Refusal, System, Volume};
-use nova_audio_client::{Volume as Level, WHOLE};
+use nova_audio_client::{
+    Device, Direction, Error, Refusal as AudioRefusal, Volume as Level, WHOLE,
+};
 
 use crate::Channels;
 
@@ -44,4 +46,25 @@ pub(crate) fn set_volume(channels: &Channels, volume: Volume) -> Result<(), Refu
     audio
         .set_volume(WHOLE, level)
         .map_err(|_| Refusal::Unavailable)
+}
+
+/// Dispositivo audio in questa posizione. Niente dopo l'ultima, o se il servizio non risponde.
+pub(crate) fn sound_device(channels: &Channels, index: u8) -> Option<Device> {
+    let mut devices = channels.audio.as_ref()?.devices();
+    devices.nth(index.into())?.ok()
+}
+
+pub(crate) fn choose_sound_device(
+    channels: &Channels,
+    direction: Direction,
+    number: u32,
+) -> Result<(), Refusal> {
+    let audio = channels.audio.as_ref().ok_or(Refusal::Unavailable)?;
+    audio
+        .choose(direction, number)
+        .map_err(|error| match error {
+            // È stato scollegato.
+            Error::Refused(AudioRefusal::NotFound) => Refusal::NotFound,
+            _ => Refusal::Unavailable,
+        })
 }

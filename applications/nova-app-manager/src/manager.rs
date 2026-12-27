@@ -111,7 +111,8 @@ enum Asker {
 }
 
 impl Asker {
-    /// Le impostazioni cambiano anche il volume, ma non avviano né fermano le applicazioni. RustyMonitor può fermarle, ma non sa altro di loro.
+    /// Le impostazioni cambiano anche volume e scheda audio, ma non avviano né fermano le applicazioni. RustyMonitor può
+    /// fermarle, ma non sa altro di loro.
     fn can_ask(self, request: &Request<'_>) -> bool {
         match self {
             Self::Settings => matches!(
@@ -121,6 +122,8 @@ impl Asker {
                     | Request::GetNetwork
                     | Request::GetControls
                     | Request::SetVolume(_)
+                    | Request::GetSoundDevice(_)
+                    | Request::ChooseSoundDevice(..)
             ),
             Self::Monitor => matches!(
                 request,
@@ -518,6 +521,14 @@ impl Manager {
             Request::SetVolume(volume) => {
                 controls::set_volume(&self.channels, volume)?;
                 Ok(Reply::Controls(controls::read(&self.channels)))
+            }
+            Request::GetSoundDevice(index) => {
+                let device = controls::sound_device(&self.channels, index);
+                Ok(Reply::SoundDevice(device))
+            }
+            Request::ChooseSoundDevice(direction, number) => {
+                controls::choose_sound_device(&self.channels, direction, number)?;
+                Ok(Reply::Done)
             }
         }
     }

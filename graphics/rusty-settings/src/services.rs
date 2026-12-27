@@ -1,8 +1,10 @@
 //! Ciò che la finestra chiede al sistema.
 
+use nova_audio_protocol::Device;
 use nova_file_choice::{Chosen, Wanted};
 use nova_permissions::Resource;
 use nova_preferences::{Gestures, Preferences};
+use nova_sound::Direction;
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Profile, Volume};
 
@@ -42,6 +44,12 @@ pub trait Services {
 
     /// Restituisce il volume che vale davvero, o niente se non è cambiato.
     fn set_volume(&mut self, volume: Volume) -> Option<Volume>;
+
+    /// Dispositivi con cui ascoltare o registrare, dal preferito.
+    fn sound_devices(&mut self) -> Vec<Device>;
+
+    /// Falso se non è cambiato, per esempio perché il dispositivo è appena stato tolto.
+    fn choose_sound_device(&mut self, direction: Direction, number: u32) -> bool;
 
     /// Preferenze dei suoni di sistema.
     fn sounds(&mut self) -> Result<Sounds, String>;
