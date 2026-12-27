@@ -13,7 +13,7 @@ use nova_app_protocol::{MAX_LENGTH, PROTOCOL};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
 
-pub use nova_app_protocol::{DESKTOP, Ended, Outcome, Refusal, Reply, Request, SERVICE};
+pub use nova_app_protocol::{DESKTOP, Ended, Outcome, Refusal, Reply, Request, SERVICE, Volume};
 
 const NOW: Option<Duration> = Some(Duration::ZERO);
 

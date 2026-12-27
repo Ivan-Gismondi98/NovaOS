@@ -36,6 +36,12 @@ pub trait Services {
     /// Registra la scelta su un permesso, anche per le prossime sessioni.
     fn choose(&mut self, name: &str, resource: Resource, is_allowed: bool) -> Result<(), String>;
 
+    /// Volume di tutto il computer. Assente senza un'uscita audio, o se il suo servizio non risponde.
+    fn volume(&mut self) -> Option<Volume>;
+
+    /// Restituisce il volume che vale davvero, o niente se non è cambiato.
+    fn set_volume(&mut self, volume: Volume) -> Option<Volume>;
+
     /// Preferenze dei suoni di sistema.
     fn sounds(&mut self) -> Result<Sounds, String>;
 

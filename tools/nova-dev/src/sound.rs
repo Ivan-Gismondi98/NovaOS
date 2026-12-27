@@ -258,19 +258,20 @@ pub(crate) fn check_linux(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Nello scenario `impostazioni-suoni` il primo utente ne ascolta uno a volume 50, cioè un ottavo, il secondo un
-/// altro per intero. Il terzo spegne il computer in silenzio.
+/// Nello scenario `impostazioni-suoni` il primo utente ne ascolta uno con i suoni di sistema a volume 50, cioè un
+/// ottavo, il secondo un altro con tutto il computer a volume 50. Il terzo spegne il computer in silenzio.
 pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
     let played = read_played(directory)?;
-    let quiet: Vec<Frame> = read_asset(SYSTEM_SOUND)?
-        .iter()
-        .map(|frame| frame.map(|sample| sample / 8))
-        .collect();
-    let first = find(&played, &quiet)
-        .map_err(|found| format!("suono a volume 50 non riprodotto per intero: {found}"))?;
+    let quiet = |sound| -> Result<Vec<Frame>, Error> {
+        let sound = read_asset(sound)?;
+        let frames = sound.iter();
+        Ok(frames.map(|frame| frame.map(|sample| sample / 8)).collect())
+    };
+    let first = find(&played, &quiet(SYSTEM_SOUND)?)
+        .map_err(|found| format!("suono di sistema a volume 50 non riprodotto: {found}"))?;
     let played = &played[first.end..];
-    let second = find(played, &read_asset(CONNECTED_SOUND)?)
-        .map_err(|found| format!("suono non riprodotto per intero: {found}"))?;
+    let second = find(played, &quiet(CONNECTED_SOUND)?)
+        .map_err(|found| format!("suono con il computer a volume 50 non riprodotto: {found}"))?;
     let is_audible = |frame: &Frame| *frame != [0; 2];
     if let Some(place) = played[second.end..].iter().position(is_audible) {
         return Err(format!("un suono in silenzio, {place} campioni dopo l'ultimo").into());

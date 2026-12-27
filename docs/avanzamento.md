@@ -226,7 +226,8 @@ Peso 8, in corso.
 - QEMU, `impostazioni-rete`: pagina Rete, con indirizzi, fiducia nella rete e applicazioni bloccate
 - QEMU, `ingrandimento`: ingrandimento di tutto lo schermo, a scelta di ogni utente
 - QEMU, `ingrandimento`: RustySettings, pagina degli schermi e del loro spegnimento
-- da fare: RustySettings, con volume e dispositivi audio
+- QEMU, `impostazioni-suoni`: volume di tutto il computer nella pagina Suoni
+- da fare: RustySettings, scelta di altoparlanti e microfono
 - QEMU, `rustyfiles`: RustyFiles, con schede, ricerca, copie verificate, annullamento e Cestino
 - QEMU, `rustyfiles`: RustyFiles, scrittura sui dischi esterni
 - QEMU, `rustyfiles`: RustyFiles, anteprime delle immagini

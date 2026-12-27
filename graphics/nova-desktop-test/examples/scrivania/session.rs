@@ -205,6 +205,14 @@ impl Computer {
             now: START + correction,
         }
     }
+
+    /// Dice alle Impostazioni il volume dei Controlli rapidi.
+    fn tell(&self, services: &mut Services) {
+        if let Some(volume) = self.controls.volume {
+            let volume = nova_system_sounds::Volume::new(volume.level(), volume.is_muted);
+            volume.map(|volume| services.set_volume(volume));
+        }
+    }
 }
 
 /// Il computer di un utente.
@@ -366,7 +374,8 @@ impl Session {
         computer: Computer,
         output: PathBuf,
     ) -> Self {
-        let services = Services::new(preferences, name, computer.now, START);
+        let mut services = Services::new(preferences, name, computer.now, START);
+        computer.tell(&mut services);
         Self {
             desk,
             state: state(
@@ -453,6 +462,7 @@ impl Session {
         self.name = name;
         self.password = password;
         self.services = Services::new(preferences, name, self.computer.now, START);
+        self.computer.tell(&mut self.services);
         let declared = self.services.declared(APPLICATIONS[1]);
         self.state = state(name, applications, declared, self.computer.now);
         self.desk.windows.set_can_lock(password.is_some());
@@ -585,6 +595,9 @@ impl Session {
         for _ in 0..8 {
             self.measure();
             self.run_applications()?;
+            let volume = self.services.volume();
+            let volume = volume.and_then(|volume| Volume::new(volume.level(), volume.is_muted));
+            self.computer.controls.volume = volume;
             if let Some(preferences) = self.services.take_change() {
                 self.computer.now = self.services.now();
                 self.state.set_time(self.computer.now);
@@ -897,6 +910,7 @@ impl Session {
                 Command::ReadControls => self.state.controls_read(Some(self.computer.controls)),
                 Command::SetVolume(volume) => {
                     self.computer.controls.volume = Some(volume);
+                    self.computer.tell(&mut self.services);
                     self.state.volume_set(Some(self.computer.controls));
                 }
                 Command::Lock => self.desk.request(client, &Request::Lock)?,
