@@ -125,6 +125,8 @@ behaviors! {
     UseUsb,
     /// Usa le chiavette USB collegate da tools/nova-dev.
     UseUsbDisks,
+    /// Legge i file di dischi esterni, collegati e tolti da tools/nova-dev.
+    UseExternalDisks,
     /// Usa lo schermo lasciato dal firmware, controllato dal kernel.
     UseFirmwareScreen,
     /// Usa file e cartelle di un disco tramite il servizio dei file.

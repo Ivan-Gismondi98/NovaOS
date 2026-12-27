@@ -6,7 +6,7 @@ use crate::io;
 
 mod environment;
 
-pub(crate) use environment::{Folder, environment};
+pub(crate) use environment::{Folder, environment, open_folder};
 
 use nova_program::files;
 use nova_rt::CallError;

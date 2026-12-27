@@ -9,6 +9,7 @@
 extern crate alloc;
 
 mod catalog;
+pub mod external;
 
 pub use catalog::{Catalog, Ended, Entry, Phase};
 use nova_file_protocol::{Access, MAX_PATH};
@@ -35,6 +36,17 @@ pub const CLOSE: u32 = 5;
 /// identificatore. Risposta: nessuna, oppure [`REFUSED`], anche se il volume è già in uso.
 pub const PROTECT: u32 = 13;
 
+/// Aggiunge un driver che consegna dischi collegati a computer acceso, con il protocollo `nova_block::removable`.
+/// Il gestore li prende appena arrivano e li usa solo in lettura. Handle: un canale già limitato ai dischi e
+/// l'evento che ne segnala di nuovi. Risposta: nessuna, oppure [`REFUSED`]. Per ogni disco segue un
+/// [`DISK_READY`].
+pub const ADD_SOURCE: u32 = 14;
+/// Aggiunge un client che può usare i dischi esterni, con il protocollo [`external`]. Handle: il suo canale.
+/// Risposta: nessuna, oppure [`REFUSED`].
+pub const ADD_CLIENT: u32 = 15;
+/// Un driver aggiunto con [`ADD_SOURCE`] non c'è più, con i suoi dischi.
+pub const SOURCE_LOST: u32 = 16;
+
 /// Dati: numero del disco e numero delle partizioni trovate, 4 byte ciascuno.
 pub const DISK_READY: u32 = 6;
 /// Dati: [`Volume`].
@@ -51,6 +63,9 @@ pub const CLOSED: u32 = 11;
 pub const DISK_LOST: u32 = 12;
 
 pub const MAX_DISKS: usize = 4;
+/// Driver aggiunti con [`ADD_SOURCE`] e client aggiunti con [`ADD_CLIENT`].
+pub const MAX_SOURCES: usize = 4;
+pub const MAX_CLIENTS: usize = 4;
 /// Volumi in uso insieme. Il driver di un disco accoglie otto client, compreso il gestore.
 pub const MAX_ACTIVE: usize = 7;
 /// Volumi conosciuti.

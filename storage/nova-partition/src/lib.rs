@@ -1,10 +1,14 @@
-//! Partizioni dei dischi, nel formato GPT.
+//! Partizioni dei dischi, nel formato GPT. Dei dischi esterni si legge anche il formato precedente.
 //!
 //! Il disco può essere danneggiato o preparato da altri: ogni valore si controlla prima dell'uso. Se
 //! la prima copia della tabella non è valida si usa la seconda, alla fine del disco.
 
 #![no_std]
 #![forbid(unsafe_code)]
+
+mod record;
+
+pub use record::{WINDOWS_DATA, read_external};
 
 pub const SECTOR: usize = 512;
 pub const MAX_PARTITIONS: usize = 128;

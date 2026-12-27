@@ -98,8 +98,10 @@ Peso 4, conclusa.
 - QEMU, `usb`: tastiere, mouse e tavolette USB, collegati e tolti a computer acceso
 - da fare: isolamento della memoria con AMD-Vi
 - QEMU, `chiavetta`: chiavette USB lette, scritte, tolte e sostituite a computer acceso
-- da fare: concentratori e altri dispositivi USB
-- da fare: chiavette aperte dal sistema, con i loro file a disposizione dell'utente
+- QEMU, `usb`: concentratori USB
+- QEMU, `dischi-esterni`: file di chiavette FAT letti dalla sessione, senza modificarle
+- da fare: scrittura sui dischi esterni, exFAT e rimozione sicura
+- da fare: altri dispositivi USB, come audio e telecamere
 - QEMU, `disco-sata`: dischi SATA
 - da fare: altri dispositivi collegati e tolti a computer acceso
 - da fare: matrice di compatibilità con computer fisici

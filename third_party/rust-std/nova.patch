@@ -145,7 +145,7 @@ index b2666eb..445848d 100644
 +    target_os = "nova" => {
 +        mod nova;
 +        use nova as imp;
-+        pub(crate) use nova::{normalize, share};
++        pub(crate) use nova::{attach, detach, normalize, share};
 +    }
      target_os = "motor" => {
          mod motor;

@@ -20,14 +20,21 @@ pub(crate) const DEVICES: [(&str, &str); 2] = [KEYBOARD, MOUSE];
 pub(crate) const DISK_DEVICES: [(&str, &str); 2] =
     [KEYBOARD, ("chiavetta", "usb-storage,drive=disco0")];
 
-fn plug(qmp: &mut Qmp, (name, kind): (&str, &str)) -> Result<(), Error> {
+/// Il tipo può essere seguito da altre proprietà, come "usb-hub,port=4".
+pub(crate) fn plug(qmp: &mut Qmp, (name, kind): (&str, &str)) -> Result<(), Error> {
+    let mut properties = kind.split(',');
+    let driver = properties.next().unwrap_or_default();
+    let mut others = String::new();
+    for (property, value) in properties.filter_map(|property| property.split_once('=')) {
+        others += &format!(r#","{property}":"{value}""#);
+    }
     qmp.ask(&format!(
-        r#"{{"execute":"device_add","arguments":{{"driver":"{kind}","id":"{name}","bus":"{CONTROLLER}.0"}}}}"#
+        r#"{{"execute":"device_add","arguments":{{"driver":"{driver}","id":"{name}","bus":"{CONTROLLER}.0"{others}}}}}"#
     ))?;
     Ok(())
 }
 
-fn unplug(qmp: &mut Qmp, (name, _): (&str, &str)) -> Result<(), Error> {
+pub(crate) fn unplug(qmp: &mut Qmp, (name, _): (&str, &str)) -> Result<(), Error> {
     qmp.ask(&format!(
         r#"{{"execute":"device_del","arguments":{{"id":"{name}"}}}}"#
     ))?;
@@ -70,18 +77,37 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
     send(&mut qmp, &[button("left", false)])?;
 
     wait("Tavoletta USB provata")?;
-    plug(&mut qmp, ("concentratore", "usb-hub"))?;
-    wait("concentratore non supportato")?;
-    unplug(&mut qmp, KEYBOARD)?;
     let wait_count = |message: &str, count| wait_count(log, message, count, end);
+    plug(&mut qmp, ("concentratore", "usb-hub,port=4"))?;
+    wait_count("0409:55aa, concentratore", 1)?;
+    unplug(&mut qmp, KEYBOARD)?;
     wait_count("libera", 2)?;
-    plug(&mut qmp, KEYBOARD)?;
-    wait_count("0627:0001, tastiera", 2)?;
+    let keyboard = (KEYBOARD.0, "usb-kbd,port=4.1");
+    plug(&mut qmp, keyboard)?;
+    wait(".1: 0627:0001, tastiera")?;
     send(&mut qmp, &[key("a", true)])?;
     send(&mut qmp, &[key("a", false)])?;
 
+    wait("Tastiera provata dietro un concentratore")?;
+    plug(&mut qmp, ("secondo", "usb-hub,port=4.2"))?;
+    wait_count("0409:55aa, concentratore", 2)?;
+    plug(&mut qmp, (MOUSE.0, "usb-mouse,port=4.2.3"))?;
+    wait(".2.3: 0627:0001, mouse")?;
+    let [x, y] = moved(3, 4);
+    send(&mut qmp, &[x, y, button("right", true)])?;
+    wait("Mouse provato dietro due concentratori")?;
+    unplug(&mut qmp, ("secondo", ""))?;
+
+    wait("Concentratore tolto con il mouse")?;
+    unplug(&mut qmp, keyboard)?;
+    wait_count("libera", 5)?;
+    plug(&mut qmp, keyboard)?;
+    wait_count(".1: 0627:0001, tastiera", 2)?;
+    send(&mut qmp, &[key("b", true)])?;
+    send(&mut qmp, &[key("b", false)])?;
+
     wait("Driver USB da provare di nuovo")?;
-    wait_count("0627:0001, tastiera", 3)?;
+    wait_count(".1: 0627:0001, tastiera", 3)?;
     send(&mut qmp, &[key("b", true)])?;
     // Dopo l'ultimo evento la macchina si spegne, a volte prima che QEMU risponda: conta il messaggio.
     let _ = send(&mut qmp, &[key("b", false)]);
@@ -108,8 +134,9 @@ pub(crate) fn check_disks(directory: &Path, log: &Path, end: Instant) -> Result<
     wait("Chiavetta da togliere")?;
     unplug(&mut qmp, DISK_DEVICES[1])?;
     wait("Chiavetta tolta")?;
-    qmp.ask(&format!(
-        r#"{{"execute":"device_add","arguments":{{"driver":"usb-storage","id":"seconda","bus":"{CONTROLLER}.0","drive":"disco1"}}}}"#
-    ))?;
+    // La seconda passa da un concentratore.
+    plug(&mut qmp, ("concentratore", "usb-hub,port=4"))?;
+    wait("0409:55aa, concentratore")?;
+    plug(&mut qmp, ("seconda", "usb-storage,port=4.1,drive=disco1"))?;
     wait("Seconda chiavetta provata")
 }

@@ -12,7 +12,7 @@ use crate::io::{self, BorrowedCursor, IoSlice, IoSliceMut, SeekFrom};
 use crate::path::{Component, Path, PathBuf};
 use crate::sync::{Arc, Mutex};
 pub use crate::sys::fs::common::{Dir, copy, exists, remove_dir_all};
-use crate::sys::pal::{Folder, environment, file_error};
+use crate::sys::pal::{Folder, environment, file_error, open_folder};
 use crate::sys::time::SystemTime;
 use crate::sys::unsupported;
 use crate::{fmt, vec};
@@ -42,19 +42,44 @@ fn absolute(path: &Path) -> io::Result<PathBuf> {
 
 /// Cartella concessa che contiene `path`, con il percorso al suo interno. Se più d'una lo contiene
 /// vale la più interna.
-fn locate(path: &Path) -> Option<(&'static Arc<Folder>, &[u8])> {
-    let folders = environment().folders.iter();
+fn locate(path: &Path) -> Option<(Arc<Folder>, &[u8])> {
+    let folders = environment().folders.read().unwrap();
     folders
+        .iter()
         .filter_map(|folder| Some((folder, path.strip_prefix(&folder.path).ok()?)))
         .min_by_key(|(_, inner)| inner.as_os_str().len())
-        .map(|(folder, inner)| (folder, inner.as_os_str().as_encoded_bytes()))
+        .map(|(folder, inner)| (folder.clone(), inner.as_os_str().as_encoded_bytes()))
 }
 
-fn find(path: &Path) -> io::Result<(&'static Arc<Folder>, &[u8])> {
+fn find(path: &Path) -> io::Result<(Arc<Folder>, &[u8])> {
     locate(path).ok_or(io::const_error!(
         io::ErrorKind::PermissionDenied,
         "path is outside the folders granted to this program",
     ))
+}
+
+/// Aggiunge una cartella a quelle accessibili.
+pub(crate) fn attach(path: &Path, handle: Handle) -> io::Result<()> {
+    let path = normalize(Path::new("/"), path);
+    // La richiesta al servizio dei file non trattiene le altre operazioni.
+    let files = Mutex::new(open_folder(handle).map_err(file_error)?);
+    let mut folders = environment().folders.write().unwrap();
+    if folders.iter().any(|folder| folder.path == path) {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    folders.push(Arc::new(Folder { path, files }));
+    Ok(())
+}
+
+/// Toglie una cartella da quelle accessibili. I file già aperti restano utilizzabili.
+pub(crate) fn detach(path: &Path) -> io::Result<()> {
+    let path = normalize(Path::new("/"), path);
+    let mut folders = environment().folders.write().unwrap();
+    let index = folders.iter().position(|folder| folder.path == path);
+    let folder = folders.swap_remove(index.ok_or(io::ErrorKind::NotFound)?);
+    drop(folders);
+    drop(folder);
+    Ok(())
 }
 
 /// Canale per una cartella accessibile, da concedere a un altro programma.
@@ -68,8 +93,9 @@ pub(crate) fn share(path: &Path, access: Access) -> io::Result<Handle> {
 /// Nomi che portano da `path` alle cartelle concesse. Le cartelle intermedie, come `/`, non esistono
 /// su alcun disco: si possono solo elencare.
 fn inner_names(path: &Path) -> Vec<OsString> {
-    let folders = environment().folders.iter();
+    let folders = environment().folders.read().unwrap();
     let mut names: Vec<OsString> = folders
+        .iter()
         .filter_map(|folder| match folder.path.strip_prefix(path).ok()?.components().next()? {
             Component::Normal(name) => Some(name.to_owned()),
             _ => None,
@@ -244,7 +270,7 @@ impl OpenFile {
         let (number, info) =
             folder.files.lock().unwrap().open(options, inner).map_err(file_error)?;
         let file = Self {
-            folder: folder.clone(),
+            folder,
             number,
             append: options.append,
             position: Mutex::new(0),
@@ -525,7 +551,7 @@ fn remove(path: &Path, kind: Kind) -> io::Result<()> {
 pub fn rename(old: &Path, new: &Path) -> io::Result<()> {
     let (old, new) = (absolute(old)?, absolute(new)?);
     let ((folder, from), (other, to)) = (find(&old)?, find(&new)?);
-    if !Arc::ptr_eq(folder, other) {
+    if !Arc::ptr_eq(&folder, &other) {
         return Err(io::ErrorKind::CrossesDevices.into());
     }
     folder.files.lock().unwrap().rename(from, to).map_err(file_error)

@@ -373,7 +373,7 @@ fn write_image(image: &Path, size: u64, files: &[(&Path, &str)]) -> Result<(), E
     Ok(())
 }
 
-fn mtools<S: AsRef<OsStr>>(
+pub(crate) fn mtools<S: AsRef<OsStr>>(
     tool: &str,
     image: &Path,
     args: impl IntoIterator<Item = S>,

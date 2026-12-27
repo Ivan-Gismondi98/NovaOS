@@ -3,16 +3,20 @@ use crate::{Endpoint, descriptor};
 /// Richiesta di controllo: ogni dispositivo le accetta sul suo primo canale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Request {
-    kind: u8,
-    code: u8,
-    value: u16,
-    index: u16,
-    length: u16,
+    pub(crate) kind: u8,
+    pub(crate) code: u8,
+    pub(crate) value: u16,
+    pub(crate) index: u16,
+    pub(crate) length: u16,
 }
 
 impl Request {
     /// Direzione dal dispositivo al computer.
-    const READ: u8 = 0x80;
+    pub(crate) const READ: u8 = 0x80;
+    /// La richiesta vale solo per una classe di dispositivi.
+    pub(crate) const CLASS: u8 = 0x20;
+    /// La richiesta riguarda una porta di un concentratore.
+    pub(crate) const OTHER: u8 = 3;
     /// La richiesta riguarda un'interfaccia.
     const INTERFACE: u8 = 1;
 

@@ -3,7 +3,8 @@ extern crate std;
 use std::vec::Vec;
 
 use crate::{
-    Configuration, Device, Endpoint, HID_CLASS, Request, Transfer, control_size, descriptor,
+    Configuration, Device, Endpoint, HID_CLASS, Hub, PortStatus, Request, Transfer, control_size,
+    descriptor,
 };
 
 const DEVICE: [u8; 18] = [
@@ -149,4 +150,70 @@ fn requests_have_the_expected_bytes() {
     assert!(!request.is_read());
     assert_eq!(request.length(), 0);
     assert_eq!(request.encode().to_le_bytes(), [0, 9, 7, 0, 0, 0, 0, 0]);
+}
+
+#[test]
+fn a_hub_is_described() {
+    let mut data = [9, 0x29, 8, 0x40, 0, 50, 0, 0, 0xff];
+    let hub = Hub {
+        ports: 8,
+        power_delay: 100,
+        think_time: 2,
+    };
+    assert_eq!(Hub::read(&data, false), Some(hub));
+    assert_eq!(Hub::read(&data[..7], false), Some(hub));
+    assert_eq!(Hub::read(&data[..6], false), None);
+    assert_eq!(Hub::read(&data, true), None);
+    for (index, value) in [(0, 6), (1, 0x2a), (2, 0)] {
+        let known = core::mem::replace(&mut data[index], value);
+        assert_eq!(Hub::read(&data, false), None);
+        data[index] = known;
+    }
+    let data = [12, 0x2a, 4, 0x60, 0, 10, 0, 0, 0, 0, 0, 0];
+    let hub = Hub {
+        ports: 4,
+        power_delay: 20,
+        think_time: 0,
+    };
+    assert_eq!(Hub::read(&data, true), Some(hub));
+    assert_eq!(Hub::read(&data[..11], true), None);
+}
+
+#[test]
+fn hub_requests_reach_the_right_port() {
+    let bytes = |request: Request| request.encode().to_le_bytes();
+    let read = Hub::read_descriptor(false);
+    assert_eq!(bytes(read), [0xa0, 6, 0, 0x29, 0, 0, 7, 0]);
+    let read = Hub::read_descriptor(true);
+    assert_eq!(bytes(read), [0xa0, 6, 0, 0x2a, 0, 0, 12, 0]);
+    assert_eq!(bytes(Hub::set_depth(2)), [0x20, 12, 2, 0, 0, 0, 0, 0]);
+    assert_eq!(bytes(Hub::read_port(3)), [0xa3, 0, 0, 0, 3, 0, 4, 0]);
+    assert_eq!(bytes(Hub::read_state()), [0xa0, 0, 0, 0, 0, 0, 4, 0]);
+    assert_eq!(bytes(Hub::power_port(3)), [0x23, 3, 8, 0, 3, 0, 0, 0]);
+    assert_eq!(bytes(Hub::reset_port(3)), [0x23, 3, 4, 0, 3, 0, 0, 0]);
+    let request = Hub::acknowledge_reset(3);
+    assert_eq!(bytes(request), [0x23, 1, 20, 0, 3, 0, 0, 0]);
+    let request = Hub::acknowledge(None, 1);
+    assert_eq!(bytes(request), [0x20, 1, 1, 0, 0, 0, 0, 0]);
+}
+
+#[test]
+fn every_known_change_of_a_port_is_acknowledged() {
+    let read = |state: u16, changes: u16, is_version_3| {
+        let [a, b] = state.to_le_bytes();
+        let [c, d] = changes.to_le_bytes();
+        PortStatus::read(&[a, b, c, d], is_version_3).unwrap()
+    };
+    let changes = |status: PortStatus| status.changes().collect::<Vec<_>>();
+    assert_eq!(changes(read(0, 0xffff, false)), [16, 17, 18, 19, 20, 23]);
+    assert_eq!(changes(read(0, 0xffff, true)), [16, 19, 20, 25, 26, 29]);
+    assert_eq!(changes(read(0xffff, 0, false)), []);
+
+    let status = read(0x203, 0x11, false);
+    assert!(status.is_connected() && status.is_enabled() && status.has_changed());
+    assert!(status.is_reset() && status.is_low_speed() && !status.is_high_speed());
+    assert!(!read(0x10, 0x10, false).is_reset());
+    assert_eq!(PortStatus::read(&[0; 3], false), None);
+    let changes: Vec<_> = Hub::changes(&[0, 0, 0xff, 0xff]).unwrap().collect();
+    assert_eq!(changes, [0, 1]);
 }

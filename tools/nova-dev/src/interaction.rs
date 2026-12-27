@@ -13,8 +13,9 @@ use crate::check::{POLL_INTERVAL, wait_count, wait_for};
 use crate::input::{MAXIMUM, axis, button, key, send, send_to, touch};
 use crate::qmp::{self, Qmp};
 use crate::screen::{CARD, Screenshot, Size, Viewer, path, save, screenshot, trace};
+use crate::usb::unplug;
 use crate::windows::{Expected, SCREEN};
-use crate::{Error, volume};
+use crate::{Error, external, volume};
 
 /// Tempo concesso al sistema per mostrare l'effetto di un'azione.
 pub(crate) const LIMIT: Duration = Duration::from_secs(10);
@@ -369,6 +370,13 @@ pub(crate) fn check_usb(directory: &Path, log: &Path, end: Instant) -> Result<()
     wait_for(log, "0627:0001, tastiera", end)?;
     wait_for(log, "0627:0001, mouse", end)?;
     let mut user = start("interazione-usb", directory, log, end)?;
+    wait_for(
+        log,
+        "Chiavetta: 1000003 byte, scritto da un altro sistema",
+        end,
+    )?;
+    unplug(&mut user.qmp, external::DEVICES[0])?;
+    wait_for(log, "Chiavetta tolta", end)?;
     user.pause = USB_PAUSE;
     user.use_mouse()?;
     user.use_keyboard()?;

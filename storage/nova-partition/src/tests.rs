@@ -2,6 +2,7 @@ extern crate std;
 use core::cell::RefCell;
 use core::convert::Infallible;
 use std::collections::BTreeMap;
+use std::vec;
 use std::vec::Vec;
 
 use super::*;
@@ -410,4 +411,83 @@ fn a_leftover_copy_is_not_restored() {
     record[450] = 0x83;
     disk.insert(0, record);
     assert_eq!(restore_disk(&mut disk, 0), Err(Error::Unsupported));
+}
+
+/// Disco nel formato precedente, con le partizioni indicate: tipo, primo settore e lunghezza.
+fn record(sectors: usize, entries: &[(u8, u32, u32)]) -> Vec<Sector> {
+    let mut disk = vec![[0; SECTOR]; sectors];
+    disk[0][440..444].copy_from_slice(&7_u32.to_le_bytes());
+    disk[0][510..].copy_from_slice(&[0x55, 0xaa]);
+    for (index, (kind, first, length)) in entries.iter().enumerate() {
+        let entry = &mut disk[0][446 + 16 * index..][..16];
+        entry[4] = *kind;
+        entry[8..12].copy_from_slice(&first.to_le_bytes());
+        entry[12..].copy_from_slice(&length.to_le_bytes());
+    }
+    disk
+}
+
+fn read_external(disk: &[Sector]) -> Result<Vec<Partition>, Error<()>> {
+    let table = super::read_external(disk.len() as u64, |sector, data| {
+        *data = *disk.get(sector as usize).ok_or(())?;
+        Ok(())
+    })?;
+    Ok(table.partitions.into_iter().flatten().collect())
+}
+
+#[test]
+fn external_disks_can_use_the_previous_format() {
+    let mut disk = record(
+        1000,
+        &[
+            (0x0c, 63, 100),
+            (0, 0, 0),
+            (0x83, 200, 800),
+            (0x05, 163, 10),
+        ],
+    );
+    disk[63][67..71].copy_from_slice(&9_u32.to_le_bytes());
+    let partitions = read_external(&disk).unwrap();
+    let places: Vec<_> = partitions.iter().map(|p| (p.first, p.sectors)).collect();
+    assert_eq!(places, [(63, 100), (200, 800), (163, 10)]);
+    assert_eq!(
+        (partitions[0].kind, partitions[1].kind),
+        (WINDOWS_DATA, LINUX_DATA)
+    );
+    assert!(![WINDOWS_DATA, LINUX_DATA].contains(&partitions[2].kind));
+    assert_ne!(partitions[0].id, partitions[1].id);
+    // Un disco formattato di nuovo è un altro.
+    disk[63][67] = 10;
+    assert_ne!(read_external(&disk).unwrap()[0].id, partitions[0].id);
+
+    for entries in [
+        &[(0x0c, 0, 100)][..],
+        &[(0x0c, 63, 938)],
+        &[(0x0c, u32::MAX, u32::MAX)],
+        &[(0x0c, 63, 100), (0x0c, 162, 10)],
+    ] {
+        assert_eq!(read_external(&record(1000, entries)), Err(Error::Damaged));
+    }
+    disk[0][446] = 1;
+    assert_eq!(read_external(&disk), Err(Error::Damaged));
+}
+
+#[test]
+fn an_external_disk_can_have_no_partitions() {
+    let mut disk = record(1000, &[(0x0c, 63, 100)]);
+    disk[0][..3].copy_from_slice(&[0xeb, 0x3c, 0x90]);
+    // Un programma di avvio comincia allo stesso modo.
+    assert_eq!(read_external(&disk).unwrap()[0].first, 63);
+    disk[0][11..14].copy_from_slice(&[0, 2, 8]);
+    let whole = read_external(&disk).unwrap();
+    assert_eq!(
+        (whole.len(), whole[0].first, whole[0].sectors),
+        (1, 0, 1000)
+    );
+    disk[0][3..14].copy_from_slice(b"EXFAT   \0\0\0");
+    assert_eq!(read_external(&disk).unwrap()[0].sectors, 1000);
+
+    assert_eq!(read_external(&vec![[0; SECTOR]; 1000]), Err(Error::Missing));
+    assert_eq!(read_external(&record(1000, &[])), Err(Error::Missing));
+    assert_eq!(read_external(&[]), Err(Error::Unsupported));
 }

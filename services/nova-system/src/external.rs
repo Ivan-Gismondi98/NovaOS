@@ -1,0 +1,203 @@
+//! Dischi esterni: collega i driver USB al loro gestore, separato da quello dei volumi del sistema.
+//!
+//! Un disco preparato da altri può essere difettoso o molto lento. Il sistema non attende mai questo gestore, e se si
+//! interrompe continua a funzionare.
+
+use core::time::Duration;
+
+use nova_block::removable;
+use nova_rt::ipc::{Channel, Event, Handle, Message};
+use nova_rt::process::Priority;
+use nova_startup::{Child, Resources};
+use nova_supervision::Failures;
+use nova_volumes::{
+    ADD_CLIENT, ADD_SOURCE, DISK_LOST, DISK_READY, PROTOCOL, SET_PROGRAM, SOURCE_LOST, Volume,
+};
+
+use crate::Problem;
+use crate::devices::Devices;
+
+/// Pagine del gestore, comprese quelle dei servizi dei file: bastano per due volumi in uso.
+pub(crate) const PAGES: u64 = 3600;
+const STACK_PAGES: u32 = 64;
+/// I dischi si leggono soltanto: non c'è nulla da salvare.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Tempo concesso a un driver già pronto per rispondere.
+const ANSWER_TIMEOUT: Option<Duration> = Some(Duration::from_secs(1));
+/// Attesa prima di cercare di nuovo i driver che mancano.
+const RETRY: Duration = Duration::from_secs(1);
+
+/// Un disco è comparso o è stato tolto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Change {
+    Connected,
+    Removed,
+}
+
+pub(crate) struct External {
+    /// Assente se il computer non ha controller USB, o dopo un'interruzione.
+    manager: Option<Child>,
+    /// Driver collegati al gestore.
+    sources: u8,
+    /// Quando cercare quelli che mancano.
+    next_search: Duration,
+    /// Quando riavviare il gestore. Assente dopo troppe interruzioni.
+    restart: Option<Duration>,
+    started: Duration,
+    failures: Failures,
+}
+
+impl External {
+    pub(crate) fn new() -> Self {
+        Self {
+            manager: None,
+            sources: 0,
+            next_search: Duration::ZERO,
+            restart: Some(Duration::ZERO),
+            started: Duration::ZERO,
+            failures: Failures::default(),
+        }
+    }
+
+    pub(crate) fn handles(&self) -> impl Iterator<Item = &Handle> {
+        self.manager.iter().flat_map(Child::handles)
+    }
+
+    /// Quando chiamare di nuovo [`Self::check`], anche se non succede altro.
+    pub(crate) fn deadline(&self, devices: &Devices) -> Option<Duration> {
+        let count = devices.usb_controllers();
+        match self.manager {
+            None if count > 0 => self.restart,
+            Some(_) if self.sources < count => Some(self.next_search),
+            _ => None,
+        }
+    }
+
+    /// Avvia o riavvia ciò che manca, senza attendere. Restituisce un cambiamento alla volta. Un errore riguarda gli
+    /// altri componenti.
+    pub(crate) fn check(
+        &mut self,
+        resources: &Resources,
+        devices: &Devices,
+    ) -> Result<Option<Change>, Problem> {
+        let now = nova_rt::now();
+        if self
+            .deadline(devices)
+            .is_some_and(|deadline| now >= deadline)
+        {
+            if self.manager.is_none() {
+                self.start(resources);
+            }
+            self.next_search = now + RETRY;
+            self.connect(devices)?;
+        }
+        let Some(manager) = &self.manager else {
+            return Ok(None);
+        };
+        loop {
+            match manager.news(&mut [0; Volume::LENGTH]) {
+                Ok(Some(received)) => match received.kind {
+                    DISK_READY => return Ok(Some(Change::Connected)),
+                    DISK_LOST => return Ok(Some(Change::Removed)),
+                    SOURCE_LOST => self.sources = self.sources.saturating_sub(1),
+                    // Un rifiuto: il gestore non ha accettato un driver o una sessione.
+                    kind => {
+                        log!("Gestore dei dischi esterni: risposta {kind}");
+                    }
+                },
+                Ok(None) => return Ok(None),
+                Err(error) => {
+                    self.stop(&error);
+                    return Ok(None);
+                }
+            }
+        }
+    }
+
+    /// Canale con cui una sessione usa i dischi esterni. Assente se il computer non può averne.
+    pub(crate) fn open(&mut self) -> Result<Option<Channel>, Problem> {
+        let Some(manager) = &self.manager else {
+            return Ok(None);
+        };
+        let [near, far] = Channel::pair()?;
+        if let Err(error) = manager.send(ADD_CLIENT, &[], Some(far.0)) {
+            self.stop(&error);
+            return Ok(None);
+        }
+        Ok(Some(near))
+    }
+
+    fn start(&mut self, resources: &Resources) {
+        let started = resources.program("volumi").and_then(|program| {
+            let manager = Child::start(
+                "gestore dei dischi esterni",
+                program,
+                (PAGES, STACK_PAGES),
+                Priority::Inherited,
+                PROTOCOL,
+                CLOSE_TIMEOUT,
+            )?;
+            // Due argomenti che il servizio dei file non usa.
+            manager.send(SET_PROGRAM, &[0; 16], Some(resources.share("file")?))?;
+            Ok(manager)
+        });
+        (self.sources, self.started) = (0, nova_rt::now());
+        match started {
+            Ok(manager) => self.manager = Some(manager),
+            Err(error) => self.stop(&error),
+        }
+    }
+
+    /// Il gestore non è più utilizzabile: riparte dopo una pausa, sempre più lunga.
+    fn stop(&mut self, error: &nova_startup::Error) {
+        self.manager = None;
+        let now = nova_rt::now();
+        let delay = self.failures.record(now.saturating_sub(self.started));
+        self.restart = delay.map(|delay| now + delay);
+        log!("Gestore dei dischi esterni interrotto: {error:?}, riavvio tra {delay:?}");
+    }
+
+    /// Consegna al gestore i driver USB pronti che non ha ancora.
+    fn connect(&mut self, devices: &Devices) -> Result<(), Problem> {
+        for index in 0..devices.usb_controllers() {
+            let Some(driver) = devices.connect_usb(index)? else {
+                break;
+            };
+            // Un driver già collegato risponde che un altro riceve gli avvisi.
+            let Some(event) = watch(&driver) else {
+                continue;
+            };
+            let mut message = Message {
+                protocol: PROTOCOL,
+                kind: ADD_SOURCE,
+                data: &[],
+                handles: [Some(driver.0), Some(event.0), None, None],
+            };
+            let Some(manager) = &self.manager else {
+                break;
+            };
+            match manager.send_all(&mut message) {
+                Ok(()) => self.sources += 1,
+                Err(error) => {
+                    self.stop(&error);
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Limita il canale ai dischi: chi lo riceve non raggiunge i tasti, che hanno lo stesso driver.
+fn watch(driver: &Channel) -> Option<Event> {
+    let mut message = Message {
+        protocol: removable::PROTOCOL,
+        kind: removable::WATCH,
+        ..Message::default()
+    };
+    driver.send(&mut message, ANSWER_TIMEOUT).ok()?;
+    let received = driver.receive(&mut [], ANSWER_TIMEOUT).ok()?;
+    let [event, ..] = received.handles;
+    let event = event.filter(|_| received.kind == removable::WATCHING)?;
+    Some(Event(event))
+}

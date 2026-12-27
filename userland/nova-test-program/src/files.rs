@@ -217,6 +217,26 @@ impl Client {
         self.succeed(Request::Close { file });
     }
 
+    /// Come sopra, per un file di al massimo [`MEMORY`] byte con il contenuto di [`large_content`].
+    pub(crate) fn expect_large(&self, path: &str, length: usize) {
+        let file = self.open(Options::READ, path);
+        let request = Request::Read(transfer(file, 0, MEMORY));
+        assert!(
+            self.ask(request) == Reply::Count(length as u32),
+            "lunghezza errata"
+        );
+        for start in (0..length).step_by(PART) {
+            let count = PART.min(length - start);
+            let mut data = [0; PART];
+            self.memory.read(start, &mut data[..count]);
+            assert!(
+                data[..count] == large_content(start)[..count],
+                "contenuto errato"
+            );
+        }
+        self.succeed(Request::Close { file });
+    }
+
     /// Conta gli elementi della cartella e controlla che ci sia quello indicato.
     fn count(&self, path: &str, expected: &[u8]) -> usize {
         let file = self.open(Options::READ, path);

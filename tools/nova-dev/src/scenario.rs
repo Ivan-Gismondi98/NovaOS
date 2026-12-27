@@ -58,6 +58,8 @@ pub(crate) enum Devices {
     Usb,
     /// Un controller USB con una tastiera e una chiavetta, tolta e poi sostituita da un'altra.
     UsbDisks,
+    /// Come sopra, con dischi preparati da altri sistemi e usati tramite il gestore dei volumi.
+    ExternalDisks,
     /// Una scheda grafica senza un driver proprio, con lo schermo preparato dal firmware.
     FirmwareScreen,
     /// Un disco con una partizione ext4, anch'esso controllato.
@@ -1010,9 +1012,32 @@ pub(crate) const ALL: &[Scenario] = &[
             "Mouse USB provato",
             "Mouse USB tolto",
             "Tavoletta USB provata",
-            "concentratore non supportato",
+            "Tastiera provata dietro un concentratore",
+            "Mouse provato dietro due concentratori",
+            "Concentratore tolto con il mouse",
             "Tastiera USB ricollegata",
             "Driver USB sostituito",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "dischi-esterni",
+        description: "file di chiavette preparate da altri sistemi, letti e mai modificati",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::ExternalDisks,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Disco esterno letto",
+            "Scritture e richieste errate rifiutate",
+            "Disco esterno tolto",
+            "Disco esterno 0 non leggibile: Table",
+            "Altri dischi esterni provati",
+            "Driver dei dischi esterni chiuso",
             KERNEL_FINISHED,
         ],
     },
@@ -1033,6 +1058,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Errori della chiavetta provati",
             "Tastiera provata con la chiavetta ferma",
             "Chiavetta tolta",
+            ".1: 46f4:0001, disco",
             "disco pronto, 8 MiB, in sola lettura",
             "Seconda chiavetta provata",
             KERNEL_FINISHED,
@@ -1706,7 +1732,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "interazione-usb",
-        description: "finestre usate con tastiera e mouse USB",
+        description: "finestre usate con tastiera e mouse USB, e una chiavetta letta e tolta",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -1717,6 +1743,7 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "0627:0001, tastiera",
             "Finestre pronte",
+            "Chiavetta tolta",
             "Testo: chiusa",
             "Interazione provata",
             "Sistema chiuso",

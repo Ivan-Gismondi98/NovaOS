@@ -252,3 +252,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0110](0110-tastiere-e-mouse-usb.md) | Tastiere e mouse USB | Approvata per delega, da rivedere |
 | [0111](0111-dischi-usb.md) | Dischi USB | Approvata per delega, da rivedere |
 | [0112](0112-dischi-sata.md) | Dischi SATA e interrupt MSI | Approvata per delega, da rivedere |
+| [0113](0113-concentratori-usb.md) | Concentratori USB | Approvata per delega, da rivedere |
+| [0114](0114-dischi-esterni.md) | Dischi esterni nelle sessioni | Approvata per delega, da rivedere |

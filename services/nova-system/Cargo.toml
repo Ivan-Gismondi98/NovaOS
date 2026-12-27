@@ -13,6 +13,8 @@ test = false
 bench = false
 
 [dependencies]
+nova-block = { path = "../../drivers/nova-block" }
+nova-external-disks = { path = "../../storage/nova-external-disks" }
 nova-diagnostics = { path = "../nova-diagnostics" }
 nova-audit-log = { path = "../nova-audit-log" }
 nova-boot-screen-driver = { path = "../../drivers/nova-boot-screen-driver" }

@@ -29,26 +29,26 @@ const LAUNCH: Launch = Launch {
 };
 
 /// Gestore dei volumi in esecuzione.
-struct Manager {
+pub(crate) struct Manager {
     owner: Channel,
     process: Process,
 }
 
-struct Answer {
-    kind: u32,
+pub(crate) struct Answer {
+    pub(crate) kind: u32,
     data: [u8; Volume::LENGTH],
     length: usize,
     handle: Option<Handle>,
 }
 
 impl Answer {
-    fn data(&self) -> &[u8] {
+    pub(crate) fn data(&self) -> &[u8] {
         &self.data[..self.length]
     }
 }
 
 impl Manager {
-    fn start(program: &Program, storage: &Program, arguments: [u64; 2]) -> Self {
+    pub(crate) fn start(program: &Program, storage: &Program, arguments: [u64; 2]) -> Self {
         let [near, far] = ok(Channel::pair());
         let manager = Self {
             owner: near,
@@ -62,17 +62,25 @@ impl Manager {
         manager
     }
 
-    fn send(&self, kind: u32, data: &[u8], handle: Option<Handle>) {
+    pub(crate) fn send(&self, kind: u32, data: &[u8], handle: Option<Handle>) {
+        self.send_message(kind, data, [handle, None, None, None]);
+    }
+
+    pub(crate) fn send_all(&self, kind: u32, handles: [Option<Handle>; 4]) {
+        self.send_message(kind, &[], handles);
+    }
+
+    fn send_message(&self, kind: u32, data: &[u8], handles: [Option<Handle>; 4]) {
         let mut message = Message {
             protocol: PROTOCOL,
             kind,
             data,
-            handles: [handle, None, None, None],
+            handles,
         };
         ok(self.owner.send(&mut message, None));
     }
 
-    fn receive(&self) -> Answer {
+    pub(crate) fn receive(&self) -> Answer {
         let mut data = [0; Volume::LENGTH];
         let received = ok(self.owner.receive(&mut data, LIMIT));
         assert!(received.protocol == PROTOCOL, "protocollo errato");
@@ -86,7 +94,7 @@ impl Manager {
     }
 
     #[track_caller]
-    fn expect_refusal(&self, reason: Refusal) {
+    pub(crate) fn expect_refusal(&self, reason: Refusal) {
         let answer = self.receive();
         assert!(
             answer.kind == REFUSED && answer.data() == [reason as u8],
@@ -132,7 +140,7 @@ impl Manager {
         self.send(OPEN, data, None);
     }
 
-    fn open(&self, id: Id, access: Access, path: &str) -> Channel {
+    pub(crate) fn open(&self, id: Id, access: Access, path: &str) -> Channel {
         self.request(id, access, path);
         match self.receive() {
             Answer {
@@ -155,7 +163,7 @@ impl Manager {
         );
     }
 
-    fn stop(self) {
+    pub(crate) fn stop(self) {
         drop(self.owner);
         ok(wait(&[&self.process.0], LIMIT));
         let outcome = ok(self.process.outcome());
@@ -166,7 +174,7 @@ impl Manager {
     }
 }
 
-fn expect_closed(channel: &Channel) {
+pub(crate) fn expect_closed(channel: &Channel) {
     assert!(channel.receive(&mut [], LIMIT).is_err(), "canale aperto");
 }
 

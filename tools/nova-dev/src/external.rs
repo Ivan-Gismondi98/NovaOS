@@ -1,0 +1,116 @@
+//! Dischi esterni preparati da altri: creazione, collegamento e controllo che NOVA OS non li abbia modificati.
+//!
+//! Gli stessi file sono attesi da userland/nova-test-program, `external.rs`: vanno cambiati insieme.
+
+use std::ffi::OsStr;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use crate::Error;
+use crate::check::wait_for;
+use crate::image::mtools;
+use crate::qmp::{self, Qmp};
+use crate::usb::{plug, unplug};
+
+const SECTOR: usize = 512;
+/// Una partizione FAT16 in una tabella nel formato precedente, un disco illeggibile e uno senza partizioni.
+pub(crate) const COUNT: u32 = 3;
+const SIZE: u64 = 16 << 20;
+/// Primo settore della partizione.
+const FIRST: u32 = 2048;
+const LARGE: usize = 1_000_003;
+
+/// Dispositivo presente all'avvio.
+pub(crate) const DEVICES: [(&str, &str); 1] = [("primo", "usb-storage,drive=esterno0")];
+
+pub(crate) fn path(directory: &Path, index: u32) -> PathBuf {
+    directory.join(format!("esterno{index}.img"))
+}
+
+fn original(directory: &Path, index: u32) -> PathBuf {
+    path(directory, index).with_extension("originale")
+}
+
+pub(crate) fn create(directory: &Path) -> Result<(), Error> {
+    let large: Vec<u8> = (0..LARGE).map(|index| (index / 7 % 251) as u8).collect();
+    let source = directory.join("grande");
+    fs::write(&source, large)?;
+    let text = directory.join("testo");
+    fs::write(&text, "scritto da un altro sistema\n")?;
+    for index in 0..COUNT {
+        File::create(path(directory, index))?.set_len(SIZE)?;
+    }
+
+    let first = path(directory, 0);
+    let mut record = [0; SECTOR];
+    record[440..444].copy_from_slice(&0x1234_5678_u32.to_le_bytes());
+    record[446 + 4] = 6;
+    record[454..458].copy_from_slice(&FIRST.to_le_bytes());
+    let length = (SIZE / SECTOR as u64) as u32 - FIRST;
+    record[458..462].copy_from_slice(&length.to_le_bytes());
+    record[510..].copy_from_slice(&[0x55, 0xaa]);
+    write_start(&first, &record)?;
+    let mut partition = first.into_os_string();
+    partition.push(format!("@@{}", u64::from(FIRST) * SECTOR as u64));
+    let partition = Path::new(&partition);
+    format(partition, length)?;
+    mtools("mmd", partition, ["::/Vacanze al mare"])?;
+    copy(partition, &text, "::/Relazione finale.txt")?;
+    copy(partition, &source, "::/Vacanze al mare/foto.raw")?;
+
+    // Una tabella con una partizione fuori dal disco.
+    record[454..458].copy_from_slice(&u32::MAX.to_le_bytes());
+    write_start(&path(directory, 1), &record)?;
+
+    let last = path(directory, 2);
+    format(&last, (SIZE / SECTOR as u64) as u32)?;
+    copy(&last, &text, "::/unico.txt")?;
+    for index in 0..COUNT {
+        fs::copy(path(directory, index), original(directory, index))?;
+    }
+    Ok(())
+}
+
+fn write_start(path: &Path, data: &[u8]) -> Result<(), Error> {
+    use std::io::Write;
+    File::options().write(true).open(path)?.write_all(data)?;
+    Ok(())
+}
+
+fn format(image: &Path, sectors: u32) -> Result<(), Error> {
+    let sectors = sectors.to_string();
+    mtools(
+        "mformat",
+        image,
+        ["-T", &sectors, "-h", "64", "-s", "32", "-c", "4", "::"],
+    )
+}
+
+fn copy(image: &Path, source: &Path, destination: &str) -> Result<(), Error> {
+    mtools(
+        "mcopy",
+        image,
+        [source.as_os_str(), OsStr::new(destination)],
+    )
+}
+
+pub(crate) fn exchange(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    wait_for(log, "Disco esterno da togliere", end)?;
+    let mut qmp = Qmp::connect(&qmp::path(directory))?;
+    unplug(&mut qmp, DEVICES[0])?;
+    wait_for(log, "Disco esterno tolto", end)?;
+    plug(&mut qmp, ("secondo", "usb-storage,drive=esterno1"))?;
+    wait_for(log, "Disco esterno 0 non leggibile", end)?;
+    plug(&mut qmp, ("terzo", "usb-storage,drive=esterno2"))
+}
+
+/// I dischi degli altri non cambiano mai.
+pub(crate) fn check(directory: &Path) -> Result<(), Error> {
+    for index in 0..COUNT {
+        if fs::read(path(directory, index))? != fs::read(original(directory, index))? {
+            return Err(format!("il disco esterno {index} è stato modificato").into());
+        }
+    }
+    Ok(())
+}

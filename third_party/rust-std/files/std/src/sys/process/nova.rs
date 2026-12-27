@@ -195,18 +195,20 @@ impl Command {
         let error = self.stderr.as_ref().unwrap_or(&default);
         let (error, stderr) = error.writer(&environment.error)?;
 
-        let folders: Vec<(&Path, Handle)> = match &self.folders {
+        let folders: Vec<(PathBuf, Handle)> = match &self.folders {
             Some(folders) => folders
                 .iter()
                 .map(|folder| {
                     let access = if folder.is_writable { Access::ALL } else { Access::READ };
-                    Ok((folder.path.as_path(), fs_share(&folder.source, access)?))
+                    Ok((folder.path.clone(), fs_share(&folder.source, access)?))
                 })
                 .collect::<io::Result<_>>()?,
             None => environment
                 .folders
+                .read()
+                .unwrap()
                 .iter()
-                .map(|folder| Ok((folder.path.as_path(), share(folder)?)))
+                .map(|folder| Ok((folder.path.clone(), share(folder)?)))
                 .collect::<io::Result<_>>()?,
         };
 

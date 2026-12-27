@@ -5,6 +5,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub use nova_vfs::{Disk, DiskError, SECTOR};
 use nova_vfs::{Error, FileSystem, Info, Kind, Name, Node, Position, Space};
 use rsext4::{
     BlockIo, Clock, DeviceCapabilities, DeviceGeometry, DirectoryCursor, DirectoryEntryType, Ext4,
@@ -12,22 +13,6 @@ use rsext4::{
     InodeNumber, MkfsOptions, MountOptions, MountServices, MountedServices, MutationContext,
     NoopObserver, RenameOptions, SectorId, UnlinkOutcome,
 };
-
-pub const SECTOR: usize = 512;
-
-/// Il disco non ha eseguito la richiesta.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DiskError;
-
-/// Disco, o parte di esso, che contiene il filesystem. I dati sono sempre settori interi.
-pub trait Disk {
-    fn sectors(&self) -> u64;
-    fn is_read_only(&self) -> bool;
-    fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError>;
-    /// La scrittura può restare nella memoria del disco fino a [`Self::flush`].
-    fn write(&mut self, sector: u64, source: &[u8]) -> Result<(), DiskError>;
-    fn flush(&mut self) -> Result<(), DiskError>;
-}
 
 /// Secondi dal 1970.
 pub type Now = fn() -> u64;
@@ -103,7 +88,10 @@ impl<D: Disk> Ext4FileSystem<D> {
     /// Inizia a usare il filesystem. Se l'uso precedente si è interrotto completa le modifiche
     /// registrate. In sola lettura se il disco lo è, o se contiene errori già segnalati.
     pub fn mount(mut disk: D, now: Now) -> Result<Self, Error> {
-        check_signature(&mut disk)?;
+        // `rsext4` descrive come errore del disco anche un disco con altro contenuto.
+        if !is_present(&mut disk)? {
+            return Err(Error::Damaged);
+        }
         let read_only = disk.is_read_only();
         let services = MountServices::new(Time(now), (), NoopObserver);
         let mounted = if read_only {
@@ -126,20 +114,15 @@ impl<D: Disk> Ext4FileSystem<D> {
     }
 }
 
-/// `rsext4` descrive come errore del disco anche un disco con altro contenuto: il caso si riconosce
-/// prima.
-fn check_signature<D: Disk>(disk: &mut D) -> Result<(), Error> {
+/// Vero se il disco si presenta come un filesystem di questo tipo.
+pub fn is_present<D: Disk>(disk: &mut D) -> Result<bool, Error> {
     // La descrizione del filesystem inizia al byte 1024.
     let mut sector = [0; SECTOR];
     if disk.sectors() <= 2 {
-        return Err(Error::Damaged);
+        return Ok(false);
     }
     disk.read(2, &mut sector).map_err(|_| Error::Device)?;
-    if sector[56..58] == [0x53, 0xef] {
-        Ok(())
-    } else {
-        Err(Error::Damaged)
-    }
+    Ok(sector[56..58] == [0x53, 0xef])
 }
 
 fn error(error: Ext4Error) -> Error {

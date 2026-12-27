@@ -12,12 +12,14 @@ extern crate alloc;
 
 mod disk;
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::arch::naked_asm;
 use core::time::Duration;
 
 use disk::Partition;
 use nova_block_client::RemoteDisk;
+use nova_fat::FatFileSystem;
 use nova_file_protocol::{Access, Error, MAX_LENGTH, PROTOCOL, Reply, Request, owner};
 use nova_file_server::{Client, Memory, Outcome, Server};
 use nova_filesystem::Ext4FileSystem;
@@ -25,7 +27,7 @@ use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
 use nova_rt::memory::{Mapping, SharedMemory};
 use nova_rt::{CallError, MAX_WAIT, log_format};
-use nova_vfs::Error as FileError;
+use nova_vfs::{Error as FileError, FileSystem};
 
 #[global_allocator]
 static HEAP: Heap = Heap::new();
@@ -42,7 +44,12 @@ const MAX_CLIENTS: usize = MAX_WAIT - 1;
 const NOT_MOUNTED: u32 = 1;
 const DISK_FAILED: u32 = 2;
 
-type Files = Ext4FileSystem<Partition>;
+/// Filesystem della partizione.
+enum Files {
+    Ext4(Box<Ext4FileSystem<Partition>>),
+    /// Solo in lettura.
+    Fat(Box<FatFileSystem<Partition>>),
+}
 
 /// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
 #[unsafe(no_mangle)]
@@ -63,7 +70,11 @@ extern "C" fn start(_: u64, _: u64, owner: u64) -> ! {
             nova_rt::exit(NOT_MOUNTED)
         }
     };
-    match serve(&owner, files) {
+    let result = match files {
+        Files::Ext4(files) => serve(&owner, *files).and_then(Ext4FileSystem::unmount),
+        Files::Fat(files) => serve(&owner, *files).map(drop),
+    };
+    match result {
         Ok(()) => nova_rt::exit(0),
         Err(error) => {
             let _ = log_format(format_args!("Servizio dei file interrotto: {error:?}"));
@@ -85,8 +96,17 @@ fn mount(owner: &Channel) -> Result<Files, Error> {
         return Err(Error::Request);
     };
     let disk = RemoteDisk::new(Channel(disk)).map_err(|_| FileError::Device)?;
-    let files = Files::mount(Partition(disk), now)?;
-    tell(owner, owner::READY, files.is_read_only().into()).map_err(|_| Error::Request)?;
+    let mut disk = Partition(disk);
+    let files = if nova_filesystem::is_present(&mut disk)? {
+        Files::Ext4(Box::new(Ext4FileSystem::mount(disk, now)?))
+    } else {
+        Files::Fat(Box::new(FatFileSystem::mount(disk)?))
+    };
+    let is_read_only = match &files {
+        Files::Ext4(files) => files.is_read_only(),
+        Files::Fat(_) => true,
+    };
+    tell(owner, owner::READY, is_read_only.into()).map_err(|_| Error::Request)?;
     Ok(files)
 }
 
@@ -136,8 +156,8 @@ impl Connection {
     }
 }
 
-/// Lavora finché il proprietario non chiude il canale.
-fn serve(owner: &Channel, files: Files) -> Result<(), FileError> {
+/// Lavora finché il proprietario non chiude il canale, poi restituisce il filesystem.
+fn serve<F: FileSystem>(owner: &Channel, files: F) -> Result<F, FileError> {
     let mut server = Server::new(files);
     let mut connections: Vec<Connection> = Vec::with_capacity(MAX_CLIENTS);
     let mut buffer = [0; MAX_LENGTH];
@@ -170,7 +190,7 @@ fn serve(owner: &Channel, files: Files) -> Result<(), FileError> {
             // Senza proprietario nessuno può più chiedere nulla.
             Err(_) => {
                 drop(connections);
-                return server.into_inner().unmount();
+                return Ok(server.into_inner());
             }
         }
 
@@ -199,7 +219,11 @@ fn serve(owner: &Channel, files: Files) -> Result<(), FileError> {
 }
 
 /// Nuovo client consegnato dal proprietario. Senza risultato il canale si chiude.
-fn accept(server: &mut Server<Files>, received: Received, buffer: &[u8]) -> Option<Connection> {
+fn accept<F: FileSystem>(
+    server: &mut Server<F>,
+    received: Received,
+    buffer: &[u8],
+) -> Option<Connection> {
     let (owner::PROTOCOL, owner::CLIENT, [Some(channel), ..]) =
         (received.protocol, received.kind, received.handles)
     else {
@@ -217,8 +241,8 @@ enum Answer {
     Leave,
 }
 
-fn answer(
-    server: &mut Server<Files>,
+fn answer<F: FileSystem>(
+    server: &mut Server<F>,
     connection: &mut Connection,
     buffer: &mut [u8; MAX_LENGTH],
     has_room: bool,

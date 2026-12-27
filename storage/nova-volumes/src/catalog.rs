@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use nova_partition::{LINUX_DATA, Partition};
+use nova_partition::{LINUX_DATA, Partition, WINDOWS_DATA};
 use nova_supervision::Failures;
 
 use crate::{Id, MAX_VOLUMES, Refusal, State, Volume};
@@ -214,7 +214,7 @@ fn is_known<S>(entry: &Entry<S>) -> bool {
 
 fn initial<S>(partition: &Partition, is_duplicate: bool) -> Phase<S> {
     let has_id = partition.id.0 != [0; 16];
-    if partition.kind == LINUX_DATA && has_id && !is_duplicate {
+    if matches!(partition.kind, LINUX_DATA | WINDOWS_DATA) && has_id && !is_duplicate {
         Phase::Idle
     } else {
         Phase::Unsupported

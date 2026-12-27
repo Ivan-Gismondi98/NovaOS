@@ -2,7 +2,10 @@
 
 #![stable(feature = "nova_services", since = "1.100.0")]
 
+use nova_rt::ipc::Handle;
+
 use crate::ffi::OsStr;
+use crate::io;
 use crate::num::NonZero;
 use crate::path::Path;
 use crate::process;
@@ -15,6 +18,23 @@ use crate::sys::{AsInnerMut, environment};
 #[stable(feature = "nova_services", since = "1.100.0")]
 pub fn take_service(name: &str) -> Option<u64> {
     environment().services.lock().unwrap().remove(OsStr::new(name))
+}
+
+/// Rende accessibile in `path`, un percorso assoluto, la cartella raggiunta con `handle`, un canale con il
+/// protocollo dei file che ora appartiene alla libreria. Serve per le cartelle che arrivano dopo l'avvio,
+/// come quelle dei dischi esterni.
+///
+/// I programmi avviati da questo la ricevono come le altre: conviene toglierla quando non risponde più.
+#[stable(feature = "nova_services", since = "1.100.0")]
+pub fn attach_folder(path: impl AsRef<Path>, handle: u64) -> io::Result<()> {
+    let handle = Handle::from_raw(handle).ok_or(io::ErrorKind::InvalidInput)?;
+    crate::sys::fs::attach(path.as_ref(), handle)
+}
+
+/// Toglie una cartella da quelle accessibili a questo programma.
+#[stable(feature = "nova_services", since = "1.100.0")]
+pub fn detach_folder(path: impl AsRef<Path>) -> io::Result<()> {
+    crate::sys::fs::detach(path.as_ref())
 }
 
 /// Aggiunte a [`process::Command`].

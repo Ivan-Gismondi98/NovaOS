@@ -9,6 +9,15 @@
 
 extern crate alloc;
 
+macro_rules! log {
+    ($($argument:tt)*) => {
+        // Il registro serve a capire che cosa è successo: un errore non deve fermare il gestore.
+        let _ = nova_rt::log_format(format_args!($($argument)*));
+    };
+}
+
+mod external;
+
 use alloc::boxed::Box;
 use core::arch::naked_asm;
 use core::fmt;
@@ -16,16 +25,18 @@ use core::time::Duration;
 
 use nova_block_client::RemoteDisk;
 use nova_file_protocol::{Error as FileError, MAX_PATH, owner};
-use nova_partition::Table;
+use nova_partition::{SECTOR, Table};
+use nova_rt::CallError;
 use nova_rt::heap::Heap;
-use nova_rt::ipc::{Channel, Handle, Message, wait};
+use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
 use nova_rt::process::{Launch, Outcome, Process, Program};
-use nova_rt::{CallError, log_format};
 use nova_volumes::{
-    ADD_DISK, CLOSE, CLOSED, Catalog, DISK_LOST, DISK_READY, END, Ended, Id, LIST, MAX_ACTIVE,
-    MAX_DISKS, MAX_OPEN, OPEN, OPENED, OpenRequest, PROTECT, PROTOCOL, Phase, REFUSED, Refusal,
-    SET_PROGRAM, VOLUME,
+    ADD_CLIENT, ADD_DISK, ADD_SOURCE, CLOSE, CLOSED, Catalog, DISK_LOST, DISK_READY, END, Ended,
+    Id, LIST, MAX_ACTIVE, MAX_CLIENTS, MAX_DISKS, MAX_OPEN, MAX_SOURCES, OPEN, OPENED, OpenRequest,
+    PROTECT, PROTOCOL, Phase, REFUSED, Refusal, SET_PROGRAM, VOLUME,
 };
+
+use external::{Client, Source};
 
 #[global_allocator]
 static HEAP: Heap = Heap::new();
@@ -36,13 +47,8 @@ const PAGES: u64 = 1500;
 const STACK_PAGES: u32 = 128;
 /// Tempo concesso a ogni servizio per rendere permanenti le modifiche quando il gestore si chiude.
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
-
-macro_rules! log {
-    ($($argument:tt)*) => {
-        // Il registro serve a capire che cosa è successo: un errore non deve fermare il gestore.
-        let _ = log_format(format_args!($($argument)*));
-    };
-}
+/// Tempo concesso a un driver per consegnare un disco già pronto.
+const TAKE_TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 
 /// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
 #[unsafe(no_mangle)]
@@ -59,6 +65,8 @@ extern "C" fn start(_: u64, _: u64, owner: u64) -> ! {
         owner,
         program: None,
         disks: [const { None }; MAX_DISKS],
+        sources: [const { None }; MAX_SOURCES],
+        clients: [const { None }; MAX_CLIENTS],
         catalog: Catalog::default(),
     };
     manager.run();
@@ -146,12 +154,20 @@ impl Service {
     }
 }
 
+struct Slot {
+    disk: RemoteDisk,
+    /// Collegato a computer acceso: si può solo leggere, e lo vedono anche i client.
+    is_external: bool,
+}
+
 struct Manager {
     /// Verso chi ha avviato il gestore.
     owner: Channel,
     /// Servizio dei file e i suoi argomenti.
     program: Option<(Program, [u64; 2])>,
-    disks: [Option<RemoteDisk>; MAX_DISKS],
+    disks: [Option<Slot>; MAX_DISKS],
+    sources: [Option<Source>; MAX_SOURCES],
+    clients: [Option<Client>; MAX_CLIENTS],
     catalog: Catalog<Service>,
 }
 
@@ -170,32 +186,49 @@ impl Manager {
     /// Lavora finché chi ha avviato il gestore non chiude il canale.
     fn run(&mut self) {
         loop {
-            self.wait();
-            self.check_disks();
+            let has_new_disks = self.wait();
+            self.check_sources();
+            if self.check_disks() || has_new_disks {
+                self.collect();
+            }
             self.check_services();
+            self.answer_clients();
             if !self.answer() {
                 return;
             }
         }
     }
 
-    fn wait(&self) {
-        let mut handles = [&self.owner.0; 1 + MAX_DISKS + MAX_ACTIVE];
+    /// Vero se un driver ha segnalato dischi nuovi.
+    fn wait(&self) -> bool {
+        const MAX: usize = 1 + 2 * MAX_SOURCES + MAX_DISKS + MAX_ACTIVE + MAX_CLIENTS;
+        let mut handles = [&self.owner.0; MAX];
         let mut count = 1;
-        let disks = self.disks.iter().flatten().map(|disk| &disk.channel().0);
+        let sources = || self.sources.iter().flatten();
+        let events = sources().map(|source| &source.event.0);
+        let first_other = 1 + sources().count();
+        let channels = sources().map(|source| &source.channel.0);
+        let clients = self.clients.iter().flatten();
+        let channels = channels.chain(clients.map(|client| &client.channel.0));
+        let disks = self.disks.iter().flatten();
+        let disks = disks.map(|slot| &slot.disk.channel().0);
         let services = self.catalog.entries().iter().filter_map(|entry| {
             let Phase::Active { service, .. } = &entry.phase else {
                 return None;
             };
             Some(&service.process.0)
         });
-        for handle in disks.chain(services) {
+        for handle in events.chain(channels).chain(disks).chain(services) {
             handles[count] = handle;
             count += 1;
         }
-        if wait(&handles[..count], None).is_err() {
-            // Risorsa esaurita per un momento: si riprova tra poco.
-            nova_rt::yield_now();
+        match wait(&handles[..count], None) {
+            Ok(ready) => (1..first_other).contains(&ready),
+            Err(_) => {
+                // Risorsa esaurita per un momento: si riprova tra poco.
+                nova_rt::yield_now();
+                false
+            }
         }
     }
 
@@ -215,18 +248,25 @@ impl Manager {
     }
 
     /// Tra una richiesta e l'altra il driver non invia nulla: il canale dice solo se c'è ancora.
-    fn check_disks(&mut self) {
+    /// Vero se ne manca qualcuno.
+    fn check_disks(&mut self) -> bool {
+        let mut has_lost = false;
         for index in 0..MAX_DISKS {
-            let is_lost = self.disks[index].as_ref().is_some_and(|disk| {
-                disk.channel().receive(&mut [], NOW).err() != Some(CallError::TimedOut)
+            let is_lost = self.disks[index].as_ref().is_some_and(|slot| {
+                slot.disk.channel().receive(&mut [], NOW).err() != Some(CallError::TimedOut)
             });
             if is_lost {
                 log!("Disco {index} assente");
                 self.disks[index] = None;
                 self.release(index as u32);
                 self.send(DISK_LOST, &(index as u32).to_le_bytes(), None);
+                has_lost = true;
             }
         }
+        if has_lost {
+            self.announce();
+        }
+        has_lost
     }
 
     /// Ferma i servizi di un disco che non c'è più.
@@ -280,8 +320,22 @@ impl Manager {
             Err(_) => return false,
         };
         let data = &buffer[..received.length];
-        let [handle, ..] = received.handles;
+        let mut handles = received.handles;
+        if (received.protocol, received.kind) == (PROTOCOL, ADD_SOURCE) {
+            let result = match handles {
+                [Some(channel), Some(event), None, None] => {
+                    self.add_source(Channel(channel), Event(event))
+                }
+                _ => Err(Refusal::Request),
+            };
+            if let Err(reason) = result {
+                self.refuse(reason);
+            }
+            return true;
+        }
+        let handle = handles[0].take();
         let result = match (received.protocol, received.kind, handle) {
+            (PROTOCOL, ADD_CLIENT, Some(client)) => self.add_client(Channel(client)),
             (PROTOCOL, SET_PROGRAM, Some(program)) => self.set_program(Program(program), data),
             (PROTOCOL, ADD_DISK, Some(disk)) => self.add_disk(Channel(disk), data),
             (PROTOCOL, LIST, None) => self.describe(data),
@@ -312,20 +366,34 @@ impl Manager {
             return Err(Refusal::Busy);
         }
         let mut disk = RemoteDisk::new(channel).map_err(|_| Refusal::Missing)?;
-        let table = read_table(&mut disk)?;
+        let table = read_table(&mut disk, false)?;
+        let count = self.add_partitions(number, &table);
+        self.disks[number as usize] = Some(Slot {
+            disk,
+            is_external: false,
+        });
+        self.tell_ready(number, count);
+        Ok(())
+    }
+
+    /// Aggiorna i volumi di un disco e restituisce quanti sono.
+    fn add_partitions(&mut self, number: u32, table: &Table) -> usize {
+        let disk = number;
         let partitions = (0..).zip(&table.partitions);
         let partitions = partitions.filter_map(|(number, partition)| Some((number, (*partition)?)));
-        let count = self.catalog.add_disk(number, partitions);
-        self.disks[number as usize] = Some(disk);
-        log!("Disco {number}: {count} partizioni");
+        let count = self.catalog.add_disk(disk, partitions);
+        log!("Disco {disk}: {count} partizioni");
         if table.from_backup {
-            log!("Disco {number}: la prima tabella delle partizioni è danneggiata, usata la copia");
+            log!("Disco {disk}: la prima tabella delle partizioni è danneggiata, usata la copia");
         }
+        count
+    }
+
+    fn tell_ready(&self, number: u32, count: usize) {
         let mut data = [0; 8];
         data[..4].copy_from_slice(&number.to_le_bytes());
         data[4..].copy_from_slice(&(count as u32).to_le_bytes());
         self.send(DISK_READY, &data, None);
-        Ok(())
     }
 
     fn describe(&self, data: &[u8]) -> Result<(), Refusal> {
@@ -338,6 +406,13 @@ impl Manager {
 
     fn open(&mut self, data: &[u8]) -> Result<(), Refusal> {
         let request = OpenRequest::decode(data).ok_or(Refusal::Request)?;
+        let folder = self.open_folder(&request)?;
+        self.send(OPENED, &[], Some(folder));
+        Ok(())
+    }
+
+    /// Canale verso una cartella, dopo aver avviato il servizio del volume se serve.
+    fn open_folder(&mut self, request: &OpenRequest<'_>) -> Result<Handle, Refusal> {
         let active = self.catalog.entries().iter();
         let active = active
             .filter(|entry| matches!(entry.phase, Phase::Active { .. }))
@@ -349,23 +424,21 @@ impl Manager {
                 return Err(Refusal::Limit);
             }
             let program = self.program.as_ref().ok_or(Refusal::Request)?;
-            let disk = self.disks[entry.disk as usize]
+            let slot = self.disks[entry.disk as usize]
                 .as_ref()
                 .ok_or(Refusal::Missing)?;
             let (first, sectors) = (entry.partition.first, entry.partition.sectors);
-            let partition = if entry.is_protected {
-                disk.share_read_only(first, sectors)
+            let partition = if entry.is_protected || slot.is_external {
+                slot.disk.share_read_only(first, sectors)
             } else {
-                disk.share(first, sectors)
+                slot.disk.share(first, sectors)
             };
             let partition = partition.map_err(|_| Refusal::Busy)?;
             let service = Service::start(program, partition).map_err(|_| Refusal::Limit)?;
             entry.start(service, now);
         }
         let service = entry.usable(now)?.ok_or(Refusal::Busy)?;
-        let client = service.connect(&request).map_err(|_| Refusal::Busy)?;
-        self.send(OPENED, &[], Some(client));
-        Ok(())
+        service.connect(request).map_err(|_| Refusal::Busy)
     }
 
     fn protect(&mut self, data: &[u8]) -> Result<(), Refusal> {
@@ -422,9 +495,15 @@ fn number(data: &[u8]) -> Result<u32, Refusal> {
 }
 
 /// Nello heap, perché occupa diversi KiB.
-fn read_table(disk: &mut RemoteDisk) -> Result<Box<Table>, Refusal> {
+fn read_table(disk: &mut RemoteDisk, is_external: bool) -> Result<Box<Table>, Refusal> {
     let sectors = disk.description().sectors;
-    match nova_partition::read(sectors, |sector, data| disk.read(sector, data)) {
+    let read = |sector, data: &mut [u8; SECTOR]| disk.read(sector, data);
+    let table = if is_external {
+        nova_partition::read_external(sectors, read)
+    } else {
+        nova_partition::read(sectors, read)
+    };
+    match table {
         Ok(table) => Ok(Box::new(table)),
         Err(nova_partition::Error::Disk(_)) => Err(Refusal::Missing),
         Err(_) => Err(Refusal::Table),

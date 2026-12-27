@@ -1,0 +1,19 @@
+[package]
+name = "nova-external-disks"
+description = "Accesso dei programmi ai dischi esterni di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+nova-rt = { path = "../../userland/nova-rt" }
+nova-volumes = { path = "../nova-volumes" }
+
+[lints]
+workspace = true

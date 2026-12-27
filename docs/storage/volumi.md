@@ -22,6 +22,8 @@ programma iniziale ── gestore dei volumi ─┬─ servizio dei file ── 
 | Chiudi | Rende permanenti le modifiche, scollega chi usa il volume e avvisa quando ha finito |
 | Proteggi | Da ora il volume si può solo leggere: ogni scrittura è rifiutata dal driver del disco. Va chiesto prima di aprirlo |
 
+I [dischi esterni](dischi-esterni.md) hanno un gestore tutto loro, che li apre in sola lettura.
+
 Un volume si riconosce dall'identificatore della partizione, quindi resta lo stesso se il disco cambia posto.
 
 ## Stati
@@ -67,6 +69,6 @@ In QEMU, scenario `volumi`:
 
 ## Limiti attuali
 
-- Serve una tabella GPT: un disco con un solo filesystem, senza partizioni, non viene riconosciuto.
+- I dischi del sistema richiedono una tabella GPT. MBR e dischi senza partizioni si leggono solo su quelli esterni.
 - Nessun programma crea o modifica partizioni.
 - La lettura delle partizioni e la concessione di una parte attendono il driver. Se questo si blocca, il gestore dei volumi resta fermo finché il driver non viene sostituito.

@@ -10,7 +10,7 @@ programma ── canale con una cartella ── nova-storage ── canale della
 |---|---|
 | `storage/nova-file-protocol` | Richieste e risposte |
 | `storage/nova-file-server` | Diritti, percorsi e file aperti; si prova su Linux |
-| `storage/nova-partition` | Tabelle delle partizioni GPT |
+| `storage/nova-partition` | Tabelle delle partizioni GPT e, per i dischi esterni, MBR |
 | `storage/nova-storage` | Il programma: canali, memoria condivisa, partizione |
 
 ## Permessi

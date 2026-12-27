@@ -116,6 +116,8 @@ members = [
     "services/nova-update-protocol",
     "services/nova-update-service",
     "storage/nova-backup",
+    "storage/nova-external-disks",
+    "storage/nova-fat",
     "storage/nova-file-protocol",
     "storage/nova-file-server",
     "storage/nova-filesystem",
@@ -206,6 +208,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.nova-filesystem]
+opt-level = 3
+
+[profile.dev.package.nova-fat]
 opt-level = 3
 
 [profile.dev.package.nova-file-server]
