@@ -82,6 +82,8 @@ pub(crate) enum Devices {
     Interaction,
     /// Come [`Self::Interaction`], ma tastiera e mouse sono USB e lo schermo tattile manca.
     UsbInteraction,
+    /// Copie automatiche su un disco USB.
+    Backups,
     /// Come [`Self::Interaction`], con una finestra di cui si misurano i tempi.
     Timing,
     /// Come [`Self::Interaction`], con un'applicazione fatta di componenti.
@@ -151,6 +153,7 @@ impl Devices {
                 | Self::Windows
                 | Self::Interaction
                 | Self::UsbInteraction
+                | Self::Backups
                 | Self::Timing
                 | Self::Components
                 | Self::Preferences
@@ -1746,6 +1749,27 @@ pub(crate) const ALL: &[Scenario] = &[
             "Chiavetta tolta",
             "Testo: chiusa",
             "Interazione provata",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "copie",
+        description: "copie di sicurezza automatiche su un disco USB, riaperte su Linux",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Backups,
+        // Serve il generatore di numeri casuali del processore.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Chiave di recupero",
+            "Copia di sicurezza eseguita",
+            "Disco delle copie da ricollegare",
+            "Copia di sicurezza già presente",
+            "Copie automatiche provate",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

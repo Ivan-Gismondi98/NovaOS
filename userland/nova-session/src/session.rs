@@ -5,12 +5,14 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::os::nova::take_service;
 use std::path::Path;
+use std::process::Child;
 use std::thread;
 use std::time::Duration;
 
 use nova_app_manager::Channels;
 use nova_audio_client::Audio;
 use nova_display_client::Door;
+use nova_external_disks::ExternalDisks;
 use nova_identity_client::{Identity, Reply, Request, Role};
 use nova_net_client::Network;
 use nova_permissions_client::Permissions;
@@ -28,12 +30,30 @@ fn service(name: &str) -> Option<Channel> {
     take_service(name).and_then(Handle::from_raw).map(Channel)
 }
 
+/// Copie automatiche, in secondo piano. Senza di loro la sessione continua.
+fn start_backups(disks: &ExternalDisks, secrets: &Secrets) -> Option<Child> {
+    let command = nova_backup_agent::disks::command(disks, secrets);
+    let started = command.and_then(|mut command| Ok(command.spawn()?));
+    match started {
+        Ok(child) => Some(child),
+        Err(error) => {
+            println!("Copie automatiche non avviate: {error}");
+            None
+        }
+    }
+}
+
 fn run_desktop(identity: Channel) -> Result<(), Box<dyn Error>> {
     let permissions = service(nova_permissions_client::SERVICE);
     let secrets = service(nova_secrets_client::SERVICE);
+    let secrets = Secrets(secrets.ok_or("servizio dei segreti assente")?);
+    let disks = service(nova_external_disks::SERVICE).map(ExternalDisks);
+    let backups = disks
+        .as_ref()
+        .and_then(|disks| start_backups(disks, &secrets));
     let channels = Channels {
         permissions: Permissions(permissions.ok_or("servizio dei permessi assente")?),
-        secrets: Secrets(secrets.ok_or("servizio dei segreti assente")?),
+        secrets,
         network: service(nova_net_client::SERVICE).map(Network),
         audio: service(nova_audio_client::SERVICE).map(Audio),
         sounds: service(nova_system_sounds_client::SERVICE).map(SystemSounds),
@@ -44,7 +64,14 @@ fn run_desktop(identity: Channel) -> Result<(), Box<dyn Error>> {
         service(nova_package_client::SERVICE)
             .map(|packages| (nova_package_client::SERVICE, packages)),
     );
-    let status = nova_app_manager::run(Path::new(DESKTOP), channels, services)?;
+    services.extend(disks.map(|disks| (nova_external_disks::SERVICE, disks.0)));
+    let status = nova_app_manager::run(Path::new(DESKTOP), channels, services);
+    if let Some(mut backups) = backups {
+        // Una copia interrotta non compare tra le altre, e la prossima ne riusa le parti.
+        let _ = backups.kill();
+        let _ = backups.wait();
+    }
+    let status = status?;
     println!("Scrivania terminata: {status}");
     Ok(())
 }

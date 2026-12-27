@@ -442,10 +442,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-backup-agent"
+version = "0.0.0"
+dependencies = [
+ "nova-backup",
+ "nova-external-disks",
+ "nova-partition",
+ "nova-permissions",
+ "nova-rt",
+ "nova-secrets-client",
+ "zeroize",
+]
+
+[[package]]
 name = "nova-backup-test"
 version = "0.0.0"
 dependencies = [
  "nova-backup",
+ "nova-backup-agent",
+ "nova-external-disks",
+ "nova-rt",
+ "nova-secrets-client",
 ]
 
 [[package]]
@@ -1284,7 +1301,9 @@ version = "0.0.0"
 dependencies = [
  "nova-app-manager",
  "nova-audio-client",
+ "nova-backup-agent",
  "nova-display-client",
+ "nova-external-disks",
  "nova-identity-client",
  "nova-net-client",
  "nova-package-client",

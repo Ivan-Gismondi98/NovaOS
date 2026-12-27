@@ -1,8 +1,8 @@
 # Copie di sicurezza
 
-`storage/nova-backup` copia cartelle in un archivio cifrato, su un disco scelto dall'utente, e le ripristina. Le scelte e i motivi sono nella [decisione 0077](../decisions/0077-copie-di-sicurezza.md).
+`storage/nova-backup` copia cartelle in un archivio cifrato, su un disco scelto dall'utente, e le ripristina. Le scelte e i motivi sono nelle decisioni [0077](../decisions/0077-copie-di-sicurezza.md) e [0115](../decisions/0115-copie-automatiche.md).
 
-**Oggi è una libreria provata, non ancora un'applicazione:** mancano l'interfaccia, i dischi esterni nelle sessioni e l'avvio automatico.
+**Manca ancora l'interfaccia:** le copie automatiche funzionano, ma l'utente non può scegliere il disco né ripristinare i file da solo.
 
 ## Archivio
 
@@ -39,11 +39,27 @@ Chi ha conservato il vecchio file `copie.nova` insieme alla chiave di recupero p
 - Un file con una parte alterata non si ripristina, nemmeno in parte, e compare nell'esito.
 - Con una copia illeggibile non si elimina nessuna parte, perché non si sa quali usi.
 
+## Copie automatiche
+
+`storage/nova-backup-agent` lavora in secondo piano mentre la sessione è aperta. La sessione gli concede la cartella personale in sola lettura, i [dischi esterni](dischi-esterni.md) e i soli segreti delle copie.
+
+1. Quando si collega un disco ext4, cerca la cartella `Copie NOVA OS` con l'archivio dell'utente. Senza, il disco resta com'è.
+2. Se l'ultima copia ha più di 24 ore ne fa una nuova, poi elimina quelle scadute.
+3. Chiude il disco, che da quel momento si può togliere.
+
+- Se il disco viene tolto durante una copia, quelle precedenti restano. La successiva riusa le parti già scritte.
+- Se qualcun altro sta leggendo il disco, o dopo un errore, riprova dopo 5 minuti.
+- Finché l'utente non ha scelto un disco il programma non fa nulla.
+
+La scelta del disco è l'operazione `disks::choose`, che crea l'archivio e restituisce la chiave di recupero. La userà il programma con l'interfaccia.
+
 ## Prove
 
 Su Linux: ripristino di ogni copia, chiavi errate, ogni parte alterata, copie interrotte a ogni scrittura, nomi e contenuti non leggibili nell'archivio, percorsi che uscirebbero dalla cartella, elenchi lunghi, copie scadute.
 
 In QEMU, scenario `std`: `userland/nova-backup-test` crea due copie, controlla, ripristina ed elimina in NOVA OS. Poi `cargo nova` apre lo stesso archivio su Linux con la sola chiave di recupero.
+
+Sempre in QEMU, scenario `copie`: su un disco USB ext4 il programma fa una copia, elimina quella di 90 giorni prima e, dopo che il disco è stato tolto e ricollegato, non ne fa un'altra. Alla fine Linux controlla il filesystem e ripristina i file con la sola chiave di recupero. Un secondo disco, senza archivio, resta identico.
 
 ## Limiti attuali
 
@@ -51,4 +67,5 @@ In QEMU, scenario `std`: `userland/nova-backup-test` crea due copie, controlla, 
 - L'elenco di una copia sta tutto in memoria durante il ripristino.
 - Un solo programma per volta può modificare un archivio.
 - Un file modificato durante la copia può risultare in parte vecchio e in parte nuovo.
-- Il disco esterno non può essere scelto da una sessione: arriverà con la tappa successiva.
+- Il disco deve essere già formattato in ext4: NOVA OS non formatta ancora i dischi esterni.
+- Si copia solo la cartella personale, e nessuno avvisa l'utente se le copie non riescono.

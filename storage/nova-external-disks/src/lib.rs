@@ -1,4 +1,4 @@
-//! Accesso dei programmi ai dischi esterni, come le chiavette. Si possono solo leggere.
+//! Accesso dei programmi ai dischi esterni, come le chiavette. Si leggono, e quelli ext4 si possono anche modificare.
 //!
 //! Una sessione riceve il canale come servizio [`SERVICE`] e decide quali applicazioni raggiungono le cartelle.
 
@@ -8,7 +8,10 @@
 use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Event, Handle, Message};
-use nova_volumes::external::{END, LIST, OPEN, OPENED, PROTOCOL, REFUSED, VOLUME, WATCH, WATCHING};
+use nova_volumes::external::{
+    CHANGE, CLOSE, CLOSING, END, LIST, OPEN, OPENED, PROTOCOL, REFUSED, SHARE, VOLUME, WATCH,
+    WATCHING,
+};
 
 pub use nova_volumes::external::SERVICE;
 pub use nova_volumes::{Id, Refusal, State, Volume};
@@ -53,8 +56,32 @@ impl ExternalDisks {
     /// Canale verso la cartella principale di un volume, con il protocollo dei file. Si chiude se il filesystem non
     /// si può usare, o quando il disco viene tolto.
     pub fn open(&self, id: &Id) -> Result<Channel, Error> {
-        match self.ask(OPEN, id, &mut [0; Volume::LENGTH])? {
-            (OPENED, _, Some(folder)) => Ok(Channel(folder)),
+        self.channel(OPEN, id)
+    }
+
+    /// Come [`Self::open`], ma la cartella si può modificare. Il rifiuto è [`Refusal::Unsupported`] se il volume non è
+    /// ext4 e [`Refusal::Busy`] se qualcuno lo usa in sola lettura. Alla fine va chiuso con [`Self::close`].
+    pub fn open_to_change(&self, id: &Id) -> Result<Channel, Error> {
+        self.channel(CHANGE, id)
+    }
+
+    /// Smette di usare un volume, per tutti, e ne rende permanenti le modifiche. Ha finito quando lo stato non è più
+    /// [`State::Active`] o [`State::Closing`].
+    pub fn close(&self, id: &Id) -> Result<(), Error> {
+        match self.ask(CLOSE, id, &mut [0; Volume::LENGTH])? {
+            (CLOSING, ..) => Ok(()),
+            _ => Err(Error::Unavailable),
+        }
+    }
+
+    /// Un altro collegamento, da consegnare a un programma fidato.
+    pub fn share(&self) -> Result<Self, Error> {
+        self.channel(SHARE, &[]).map(Self)
+    }
+
+    fn channel(&self, kind: u32, data: &[u8]) -> Result<Channel, Error> {
+        match self.ask(kind, data, &mut [0; Volume::LENGTH])? {
+            (OPENED, _, Some(channel)) => Ok(Channel(channel)),
             _ => Err(Error::Unavailable),
         }
     }

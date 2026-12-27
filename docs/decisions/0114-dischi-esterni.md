@@ -31,7 +31,7 @@ Il gestore si avvia solo se il computer ha un controller USB. Occupa al massimo 
 
 ## Conseguenze
 
-- Nessuna operazione di NOVA OS può danneggiare un disco esterno.
+- Nessuna operazione di NOVA OS può danneggiare un disco esterno. La [decisione 0115](0115-copie-automatiche.md) aggiunge la scrittura sui volumi ext4.
 - **Le chiavette exFAT, comuni oltre i 32 GB, non si aprono.** È il prossimo formato da aggiungere.
 - Le copie di sicurezza su un disco esterno richiedono la scrittura, quindi una nuova decisione.
 

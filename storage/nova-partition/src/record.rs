@@ -66,9 +66,14 @@ pub fn read_external<E>(
         }
         let mut start = [0; _];
         read(first.into(), &mut start).map_err(Error::Disk)?;
+        let mut id = identify(read_u32(&record, 440), first, &start);
+        if kind == LINUX_DATA && length > EXT4_DESCRIPTION {
+            read((first + EXT4_DESCRIPTION).into(), &mut start).map_err(Error::Disk)?;
+            id = identify_ext4(&start).unwrap_or(id);
+        }
         *slot = Some(Partition {
             kind,
-            id: identify(read_u32(&record, 440), first, &start),
+            id,
             first: first.into(),
             sectors: length.into(),
         });
@@ -87,6 +92,17 @@ fn is_filesystem(data: &Sector) -> bool {
     let is_jump = matches!(data[0], 0xeb | 0xe9);
     let is_fat = matches!(read_bytes(data, 11), [0, 2 | 4 | 8 | 16]) && data[13].is_power_of_two();
     is_jump && (is_fat || &data[3..11] == b"EXFAT   ")
+}
+
+/// Settore di un volume ext4 che ne contiene la descrizione.
+const EXT4_DESCRIPTION: u32 = 2;
+
+/// Identificatore scritto in un volume ext4. Il suo primo settore è vuoto, quindi non basterebbe a distinguere due
+/// dischi preparati allo stesso modo.
+fn identify_ext4(description: &Sector) -> Option<Guid> {
+    let is_ext4 = read_bytes(description, 56) == [0x53, 0xef];
+    let id = Guid(read_bytes(description, 104));
+    (is_ext4 && id.0 != [0; 16]).then_some(id)
 }
 
 /// Identificatore di una partizione: il numero del disco, il primo settore e i numeri di serie che FAT tiene in

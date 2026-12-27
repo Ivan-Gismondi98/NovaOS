@@ -1,11 +1,14 @@
-//! Dischi esterni: li prende dai loro driver appena vengono collegati, e li mostra ai client in sola lettura.
+//! Dischi esterni: li prende dai loro driver appena vengono collegati, e li mostra ai client.
+//!
+//! Un volume si modifica solo se un client lo chiede, e mai se non è ext4.
 
 use nova_block::removable;
 use nova_block_client::RemoteDisk;
 use nova_file_protocol::Access;
+use nova_partition::LINUX_DATA;
 use nova_rt::ipc::{Channel, Event, Handle, Message, Received};
 use nova_rt::{CallError, Rights};
-use nova_volumes::{Id, OpenRequest, Refusal, SOURCE_LOST, Volume, external};
+use nova_volumes::{Id, OpenRequest, Phase, Refusal, SOURCE_LOST, Volume, external};
 
 use crate::{Manager, NOW, Slot, TAKE_TIMEOUT, number, read_table};
 
@@ -129,8 +132,10 @@ impl Manager {
                 Ok(received) => self.answer_client(&mut client, &received, &data),
                 Err(error) => error == CallError::TimedOut,
             };
-            if stays {
-                self.clients[index] = Some(client);
+            // Nel frattempo il suo posto può essere andato a un canale che ha chiesto lui stesso.
+            let place = self.clients.iter_mut().find(|place| place.is_none());
+            if let Some(place) = place.filter(|_| stays) {
+                *place = Some(client);
             }
         }
     }
@@ -150,9 +155,16 @@ impl Manager {
                 let kind = volume.map_or(external::END, |_| external::VOLUME);
                 (kind, volume, None)
             }),
-            external::OPEN => self
-                .open_external(data)
+            external::OPEN | external::CHANGE => self
+                .open_external(data, received.kind == external::CHANGE)
                 .map(|folder| (external::OPENED, None, Some(folder))),
+            external::CLOSE => self
+                .find_external(data)
+                .and_then(|id| self.close(&id, false))
+                .map(|()| (external::CLOSING, None, None)),
+            external::SHARE if data.is_empty() => self
+                .share_client()
+                .map(|channel| (external::OPENED, None, Some(channel))),
             _ => Err(Refusal::Request),
         };
         let reason = [result.as_ref().err().map_or(0, |reason| *reason as u8)];
@@ -185,17 +197,49 @@ impl Manager {
         volumes.nth(index)
     }
 
-    fn open_external(&mut self, data: &[u8]) -> Result<Handle, Refusal> {
+    fn find_external(&mut self, data: &[u8]) -> Result<Id, Refusal> {
         let id: Id = data.try_into().map_err(|_| Refusal::Request)?;
         let disk = self.catalog.find(&id).ok_or(Refusal::Missing)?.disk;
-        if !self.is_external(disk) {
-            return Err(Refusal::Missing);
+        if self.is_external(disk) {
+            Ok(id)
+        } else {
+            Err(Refusal::Missing)
         }
-        self.open_folder(&OpenRequest {
+    }
+
+    fn open_external(&mut self, data: &[u8], can_change: bool) -> Result<Handle, Refusal> {
+        let id = self.find_external(data)?;
+        if can_change {
+            let entry = self.catalog.find(&id).ok_or(Refusal::Missing)?;
+            if entry.partition.kind != LINUX_DATA {
+                return Err(Refusal::Unsupported);
+            }
+            if let Phase::Active { service, .. } = &entry.phase
+                && !service.can_change
+            {
+                return Err(Refusal::Busy);
+            }
+        }
+        let request = OpenRequest {
             id,
-            access: Access::READ,
+            access: if can_change {
+                Access::ALL
+            } else {
+                Access::READ
+            },
             path: b"",
-        })
+        };
+        self.open_folder(&request, can_change)
+    }
+
+    /// Il posto di chi lo chiede, vuoto mentre riceve la risposta, non conta.
+    fn share_client(&mut self) -> Result<Handle, Refusal> {
+        if self.clients.iter().filter(|place| place.is_none()).count() < 2 {
+            return Err(Refusal::Limit);
+        }
+        let [near, far] = Channel::pair().map_err(|_| Refusal::Limit)?;
+        self.add_client(near)?;
+        Ok(far.0)
     }
 }
 

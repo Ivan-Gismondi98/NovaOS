@@ -100,7 +100,7 @@ Peso 4, conclusa.
 - QEMU, `chiavetta`: chiavette USB lette, scritte, tolte e sostituite a computer acceso
 - QEMU, `usb`: concentratori USB
 - QEMU, `dischi-esterni`: file di chiavette FAT letti dalla sessione, senza modificarle
-- da fare: scrittura sui dischi esterni, exFAT e rimozione sicura
+- da fare: scrittura di file sui dischi esterni, exFAT e rimozione sicura per l'utente
 - da fare: altri dispositivi USB, come audio e telecamere
 - QEMU, `disco-sata`: dischi SATA
 - da fare: altri dispositivi collegati e tolti a computer acceso
@@ -222,7 +222,8 @@ Peso 3, in corso.
 - QEMU, `recupero`: riparazione di un disco che non si avvia
 - da fare: programma grafico di installazione e riparazione
 - da fare: chiavetta USB avviabile con sistema Live
-- da fare: programma delle copie di sicurezza, con dischi esterni
+- QEMU, `copie`: copie di sicurezza automatiche su un disco esterno ext4
+- da fare: programma per scegliere il disco delle copie e ripristinare i file
 - da fare: installazione provata su computer fisici
 
 ## Fase 16: Browser e gestore delle password

@@ -116,6 +116,7 @@ members = [
     "services/nova-update-protocol",
     "services/nova-update-service",
     "storage/nova-backup",
+    "storage/nova-backup-agent",
     "storage/nova-external-disks",
     "storage/nova-fat",
     "storage/nova-file-protocol",
