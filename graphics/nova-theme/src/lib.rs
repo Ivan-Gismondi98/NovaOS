@@ -20,7 +20,7 @@ pub use contrast::ContrastFailure;
 pub use generated::{base, themes};
 pub use manager::{Change, ThemeManager};
 pub use motion::{CubicBezier, Effect, Milliseconds, Motion};
-pub use preferences::{Appearance, MinuteOfDay, Preferences, TextScale, ThemeError};
+pub use preferences::{Appearance, DockSize, MinuteOfDay, Preferences, TextScale, ThemeError};
 pub use theme::{
     Colors, DockPlacement, FolderColors, Materials, Mode, QuickTile, ResolvedTheme,
     RunningIndicator, Shadow, Shadows, TextStyle, Theme, ThemeId,

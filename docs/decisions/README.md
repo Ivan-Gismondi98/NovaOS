@@ -269,3 +269,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0119](0119-ricerca-delle-versioni.md) | Ricerca delle nuove versioni del sistema | Approvata per delega, da rivedere |
 | [0120](0120-prove-con-dati-alterati.md) | Prove con dati alterati | Approvata per delega, da rivedere |
 | [0130](0130-gesti-scelti-dall-utente.md) | Gesti scelti dall'utente | Piano approvato, dettagli da rivedere |
+| [0131](0131-edit-mode.md) | Edit Mode della scrivania | Piano approvato, dettagli da rivedere |

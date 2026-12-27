@@ -2,8 +2,8 @@
 
 use nova_display_protocol::{Appearance, Motion as WindowMotion, ThemeName};
 use nova_theme::{
-    Color, DockPlacement, MinuteOfDay, Mode, Motion, ResolvedTheme, TextScale, Theme, ThemeError,
-    themes,
+    Color, DockPlacement, DockSize, MinuteOfDay, Mode, Motion, ResolvedTheme, TextScale, Theme,
+    ThemeError, themes,
 };
 
 use crate::{NOON, Preferences};
@@ -30,6 +30,7 @@ impl Preferences {
             text_percent: self.text_scale.percent(),
             is_transparent: self.transparency.is_on(automatic),
             has_side_dock: resolved.dock == DockPlacement::Side,
+            dock_percent: resolved.dock_size.percent(),
         };
         Ok((resolved, appearance))
     }
@@ -63,6 +64,7 @@ pub fn resolve(appearance: &Appearance) -> Option<ResolvedTheme> {
         } else {
             DockPlacement::Bottom
         }),
+        dock_size: DockSize::from_percent(appearance.dock_percent)?,
         ..nova_theme::Preferences::default()
     };
     let known = themes::ALL

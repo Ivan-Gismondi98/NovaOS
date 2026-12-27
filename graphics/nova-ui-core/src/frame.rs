@@ -487,7 +487,7 @@ impl Metrics<'_> {
                 let icon = i.map_or(0.0, |_| icon + base::SPACE_2);
                 self.text_width(label, TextRole::Label) + icon + 2.0 * base::SPACE_4
             }
-            Kind::DockItem { .. } => base::SIZE_DOCK_ICON,
+            Kind::DockItem { size, .. } => *size,
             Kind::Separator => 1.0,
             Kind::Grip { .. }
             | Kind::Scroll { .. }
@@ -594,7 +594,7 @@ impl Metrics<'_> {
                 let icon = LIST_ICON * icon_factor(self.theme);
                 (body + detail).max(icon) + 2.0 * LIST_PADDING
             }
-            Kind::DockItem { .. } => base::SIZE_DOCK_ICON,
+            Kind::DockItem { size, .. } => *size,
             Kind::Grip { .. } => base::SIZE_HIT_MIN,
             Kind::Scroll { .. } => self.scroll_extent(node, width),
             Kind::Separator => 1.0,

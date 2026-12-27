@@ -3,7 +3,9 @@
 use alloc::vec::Vec;
 use core::fmt;
 
-use nova_interaction::{Assistance, Direction, Engine, Interaction, Operation, Preset, Scope};
+use nova_interaction::{
+    Assistance, Context, Direction, Engine, Interaction, Operation, Preset, Scope,
+};
 
 use crate::text::{VERSION, lines, number};
 use crate::{Error, MAX_TEXT};
@@ -102,6 +104,21 @@ impl Gestures {
         own.map(|(_, operation)| *operation)
             .or_else(|| self.preset.profile().find(&Scope::EVERYWHERE, gesture))
             .unwrap_or(Operation::Nothing)
+    }
+
+    /// Millisecondi di pressione dopo i quali un componente della scrivania esegue questa operazione. `None` se il
+    /// profilo non lo prevede.
+    #[must_use]
+    pub fn hold(&self, operation: Operation) -> Option<u32> {
+        let profile = self.preset.profile();
+        let scope = Scope::context(Context::Shell);
+        let times = (1..).zip(profile.thresholds.hold);
+        let mut found = times.filter(|(stage, _)| {
+            profile.find(&scope, Interaction::Hold(*stage)) == Some(operation)
+        });
+        found
+            .next()
+            .map(|(_, time)| time * u32::from(self.assistance.time_percent) / 100)
     }
 
     /// Vero se l'utente ha cambiato qualcosa del profilo.

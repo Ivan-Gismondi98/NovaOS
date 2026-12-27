@@ -5,7 +5,7 @@ use nova_ui::fold;
 use crate::Page;
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
-const SETTINGS: [(&str, &str, Page); 16] = [
+const SETTINGS: [(&str, &str, Page); 17] = [
     (
         "Modalità chiara o scura",
         "aspetto notte giorno automatica",
@@ -27,6 +27,11 @@ const SETTINGS: [(&str, &str, Page); 16] = [
     ("Animazioni", "accessibilità movimento", Page::Look),
     ("Trasparenza", "vetro sfocatura velocità", Page::Look),
     ("Posizione del dock", "scrivania lato basso", Page::Desktop),
+    (
+        "Dimensione del dock",
+        "scrivania grande piccolo icone",
+        Page::Desktop,
+    ),
     (
         "Profilo di mouse e gesti",
         "interazione macos touch standard minimal",

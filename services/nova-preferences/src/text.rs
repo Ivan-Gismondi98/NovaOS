@@ -3,7 +3,7 @@
 use core::fmt;
 
 use nova_theme::{
-    Color, DockPlacement, MinuteOfDay, Motion, TextScale, ThemeError, ThemeId, themes,
+    Color, DockPlacement, DockSize, MinuteOfDay, Motion, TextScale, ThemeError, ThemeId, themes,
 };
 
 use crate::{Appearance, Preferences, Transparency};
@@ -191,6 +191,13 @@ impl Preferences {
                     self.dock = find(&DOCKS, value)?;
                     10
                 }
+                "dimensione-dock" => {
+                    let percent = value.strip_suffix('%').and_then(number);
+                    self.dock_size = percent
+                        .and_then(DockSize::from_percent)
+                        .ok_or(Error::Value)?;
+                    11
+                }
                 _ if skips_unknown => continue,
                 _ => return Err(Error::Name),
             };
@@ -244,6 +251,8 @@ impl fmt::Display for Preferences {
             "trasparenza",
             format_args!("{}", name(&TRANSPARENCIES, &self.transparency)),
         )?;
-        line("dock", format_args!("{}", name(&DOCKS, &self.dock)))
+        line("dock", format_args!("{}", name(&DOCKS, &self.dock)))?;
+        let size = self.dock_size.percent();
+        line("dimensione-dock", format_args!("{size}%"))
     }
 }

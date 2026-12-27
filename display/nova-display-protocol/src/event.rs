@@ -186,6 +186,8 @@ pub struct Appearance {
     pub text_percent: u16,
     /// Il dock sta di lato invece che in basso. Riguarda solo la scrivania.
     pub has_side_dock: bool,
+    /// Dimensione del dock, da 80 a 140. Anche questa riguarda solo la scrivania.
+    pub dock_percent: u16,
     /// Lo sfondo del contenuto lascia vedere ciò che ha dietro, che il servizio aggiunge già sfocato.
     pub is_transparent: bool,
 }
@@ -203,7 +205,7 @@ impl Appearance {
                 | (self.motion as u8) << 2
                 | u8::from(self.has_side_dock) << 4
                 | u8::from(self.is_transparent) << 5,
-            small: self.text_percent,
+            small: self.text_percent & 0xff | self.dock_percent << 8,
             first: accent,
             second: u32::from_le_bytes([a, b, c, d]),
             long: u64::from_le_bytes(long),
@@ -214,6 +216,7 @@ impl Appearance {
         let mut theme = [0; ThemeName::MAX_LENGTH];
         theme[..4].copy_from_slice(&record.second.to_le_bytes());
         theme[4..].copy_from_slice(&record.long.to_le_bytes());
+        let [text_percent, dock_percent] = record.small.to_le_bytes().map(u16::from);
         Some(Self {
             theme: ThemeName::decode(theme)?,
             is_dark: record.flag & 1 != 0,
@@ -229,9 +232,10 @@ impl Appearance {
                 _ => return None,
             },
             text_percent: (100..=200)
-                .contains(&record.small)
-                .then_some(record.small)?,
+                .contains(&text_percent)
+                .then_some(text_percent)?,
             has_side_dock: record.flag & 16 != 0,
+            dock_percent: (80..=140).contains(&dock_percent).then_some(dock_percent)?,
             is_transparent: record.flag & 32 != 0,
         })
     }
@@ -656,6 +660,7 @@ mod tests {
                 motion: Motion::Off,
                 text_percent: 200,
                 has_side_dock: true,
+                dock_percent: 140,
                 is_transparent: !true,
             }),
             EventKind::Styled(Appearance {
@@ -666,6 +671,7 @@ mod tests {
                 motion: Motion::Reduced,
                 text_percent: 100,
                 has_side_dock: false,
+                dock_percent: 80,
                 is_transparent: !false,
             }),
             EventKind::Called(Shortcut::Dock),

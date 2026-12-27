@@ -81,6 +81,8 @@ pub(crate) fn act(user: &mut User<'_>, words: &[&str]) -> Result<(), Error> {
         ["punta", x, y] => user.point(x.parse()?, y.parse()?),
         ["premi"] => user.press(true),
         ["rilascia"] => user.press(false),
+        ["premi-destro"] => user.button("right", true),
+        ["rilascia-destro"] => user.button("right", false),
         ["rotella"] => {
             user.button("wheel-down", true)?;
             user.button("wheel-down", false)

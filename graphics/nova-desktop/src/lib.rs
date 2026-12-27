@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod controls;
+mod edit;
 mod installed;
 mod launcher;
 mod layers;
@@ -16,6 +17,7 @@ mod program;
 mod search;
 mod state;
 
+pub use edit::DockLook;
 pub use installed::{Installed, read_installed};
 pub use layers::{BAR, DOCK, MENU, NOTE, Part};
 pub use notifications::{BANNER, Entry, Source};

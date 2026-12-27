@@ -44,6 +44,8 @@ pub(crate) enum Script {
     Controls,
     /// Gesti scelti dall'utente.
     Gestures,
+    /// Modifica del dock.
+    Layout,
 }
 
 impl Script {
@@ -56,6 +58,7 @@ impl Script {
             Self::Notifications => "notifiche",
             Self::Controls => "controlli",
             Self::Gestures => "gesti",
+            Self::Layout => "disposizione",
         }
     }
 }
@@ -97,6 +100,10 @@ pub(crate) fn check_controls(directory: &Path, log: &Path, end: Instant) -> Resu
 
 pub(crate) fn check_gestures(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Gestures, directory, log, end)
+}
+
+pub(crate) fn check_layout(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Layout, directory, log, end)
 }
 
 fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

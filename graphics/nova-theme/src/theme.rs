@@ -1,4 +1,4 @@
-use crate::{Color, Motion, TextScale};
+use crate::{Color, DockSize, Motion, TextScale};
 
 /// Identificatore stabile, salvato nelle preferenze dell'utente.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -137,6 +137,7 @@ pub struct Theme {
 pub struct ResolvedTheme {
     pub theme: Theme,
     pub dock: DockPlacement,
+    pub dock_size: DockSize,
     pub motion: Motion,
     pub text_scale: TextScale,
     pub increased_contrast: bool,

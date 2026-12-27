@@ -11,6 +11,7 @@ use nova_ui::theme::ResolvedTheme;
 use nova_ui::{Application, Shortcut, View};
 
 use crate::controls::{self, ALL_SETTINGS, CONTROLS, Quick, SILENCE, VOLUME};
+use crate::edit::{self, DockLook, EDIT, Editing, Hold, ORDER, Shown};
 use crate::installed::SETTINGS;
 use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH};
 use crate::layers::{
@@ -35,6 +36,8 @@ pub enum Menu {
     Notifications,
     /// Controlli rapidi.
     Controls,
+    /// Edit Mode: si modifica il dock.
+    Editing,
     User,
     /// L'utente vuole uscire, e alcune applicazioni sono ancora aperte.
     Leaving,
@@ -88,6 +91,12 @@ pub enum Command {
     ReadControls,
     /// Cambia il volume del computer. Risponde [`State::volume_set`].
     SetVolume(Volume),
+    /// Mostra il dock con questo aspetto, senza salvarlo. `None` torna a quello delle preferenze.
+    ShowDock(Option<DockLook>),
+    /// Conserva la modifica delle preferenze contenuta nel testo. Fino al nuovo aspetto resta l'ultimo dock mostrato.
+    SaveDock(String),
+    /// Chiede quanto dura la pressione che apre Edit Mode. Risponde [`State::hold_read`].
+    ReadHold,
     End(End),
 }
 
@@ -118,6 +127,11 @@ pub struct State {
     /// Parte dell'elenco nascosta in alto.
     pub(crate) scroll: f32,
     pub(crate) leaving: Option<Leaving>,
+    /// Assente finché non arriva il primo aspetto.
+    pub(crate) shown: Option<Shown>,
+    /// Presente finché è aperto [`Menu::Editing`].
+    pub(crate) editing: Option<Editing>,
+    pub(crate) hold: Option<Hold>,
     /// Nome da mostrare accanto a un elemento del dock, e dove sta l'elemento nella sua superficie.
     pub(crate) pointed: Option<(String, Rect)>,
     /// Parte della scrivania che ha la tastiera.
@@ -241,6 +255,8 @@ impl State {
     /// Il servizio grafico è ripartito: le finestre arrivano di nuovo, con altri numeri.
     pub fn forget_windows(&mut self) {
         self.windows.clear();
+        self.stop_editing();
+        self.hold = None;
         self.current = None;
         self.menu = None;
         self.leaving = None;
@@ -322,7 +338,8 @@ impl State {
         }
         if self.keyboard == Some(part) {
             self.keyboard = None;
-            if part == Part::Menu {
+            // Edit Mode resta aperta: una pressione altrove non deve far perdere le modifiche.
+            if part == Part::Menu && !self.is_editing() {
                 // L'utente ha premuto altrove: è tornato al lavoro.
                 self.menu = None;
                 self.leaving = None;
@@ -355,6 +372,11 @@ impl State {
                 self.is_menu_called = true;
                 None
             }
+            Call::Edit => {
+                self.toggle(Menu::Editing);
+                self.is_menu_called = true;
+                None
+            }
         }
     }
 
@@ -373,12 +395,14 @@ impl State {
         Face { state: self, part }
     }
 
-    fn open_menu(&mut self, menu: Menu) {
+    pub(crate) fn open_menu(&mut self, menu: Menu) {
         // Dal dock, come dalla barra, si arriva a un menu anche senza mouse.
         self.is_menu_called =
             matches!(self.keyboard, Some(Part::Bar | Part::Dock)) || self.is_menu_called();
         self.scroll = 0.0;
+        self.stop_editing();
         match menu {
+            Menu::Editing => self.start_editing(),
             Menu::Launcher => self.search = TextEdit::default(),
             Menu::Notifications => self.see_all(),
             _ => {}
@@ -396,6 +420,7 @@ impl State {
 
     pub(crate) fn close_menu(&mut self) {
         self.leaving = None;
+        self.stop_editing();
         if self.menu.take().is_some() {
             self.commands.push(Command::ReturnKeyboard);
         }
@@ -467,12 +492,19 @@ impl State {
                 self.slide_volume(value);
                 return;
             }
-            Action::Scroll(LIST | NOTIFICATION_LIST, offset) => {
+            Action::SetValue(edit::SIZE, value) => {
+                self.resize_dock(value);
+                return;
+            }
+            Action::Scroll(LIST | NOTIFICATION_LIST | ORDER, offset) => {
                 self.scroll = offset;
                 return;
             }
             _ => return,
         };
+        if self.edit(id) {
+            return;
+        }
         if id == WINDOWS {
             self.toggle(Menu::Windows);
         } else if id == USER {
@@ -501,6 +533,8 @@ impl State {
         } else if id == SETTINGS_ITEM || id == ALL_SETTINGS {
             self.close_menu();
             self.open_settings();
+        } else if id == EDIT {
+            self.open_editing();
         } else if id == LOG_OUT {
             self.leave(End::LogOut);
         } else if id == RESTART {
@@ -605,9 +639,16 @@ pub struct Face<'a> {
 
 impl Application for Face<'_> {
     fn layers(&self, theme: &ResolvedTheme, width: f32, _: f32) -> Vec<Layer> {
+        if self.part == Part::Dock {
+            let dock = layers::dock(self.state, theme);
+            return [dock]
+                .into_iter()
+                .chain(edit::handles(self.state))
+                .collect();
+        }
         let layer = match self.part {
             Part::Bar => Some(layers::bar(self.state, theme, width)),
-            Part::Dock => Some(layers::dock(self.state, theme)),
+            Part::Dock => None,
             Part::Menu if self.state.menu == Some(Menu::Launcher) => {
                 Some(launcher::layer(self.state, theme))
             }
@@ -617,6 +658,7 @@ impl Application for Face<'_> {
             Part::Menu if self.state.menu == Some(Menu::Controls) => {
                 Some(controls::layer(self.state, theme))
             }
+            Part::Menu if self.state.menu == Some(Menu::Editing) => edit::layer(self.state, theme),
             Part::Menu => layers::menu(self.state, theme),
             Part::Note => layers::note(self.state, width),
             Part::Banner => notifications::banner(self.state, theme),
@@ -626,6 +668,10 @@ impl Application for Face<'_> {
 
     fn act(&mut self, action: Action) {
         self.state.act(action);
+    }
+
+    fn restyled(&mut self, theme: &ResolvedTheme) {
+        self.state.shown = Some(Shown::new(theme));
     }
 
     fn shortcut(&mut self, shortcut: Shortcut) -> bool {

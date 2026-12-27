@@ -195,7 +195,8 @@ Peso 8, in corso.
 - QEMU, `interazione`: riconoscimento dei gesti in un servizio separato, che può ripartire
 - QEMU, `gesti`: profili e gesti scelti da ogni utente nelle Impostazioni
 - da fare: clic, pressioni e scorciatoie personalizzabili, esportazione dei profili
-- da fare: Edit Mode
+- QEMU, `disposizione`: Edit Mode per posizione, dimensione e ordine del dock
+- da fare: Edit Mode, con trascinamento, barra, launcher e Controlli rapidi
 - da fare: lettore schermo e verifica dell'accessibilità
 - da fare: NOVA Adaptive Performance Engine e gestione progressiva della memoria
 

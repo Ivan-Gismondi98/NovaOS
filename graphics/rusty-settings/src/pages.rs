@@ -6,7 +6,7 @@ use nova_permissions::Resource;
 use nova_preferences::{Appearance, Preferences, Transparency};
 use nova_ui::TransparencyCost;
 use nova_ui::core::{Align, ButtonStyle, Length, Node, TextRole, WidgetId};
-use nova_ui::theme::{Color, DockPlacement, MinuteOfDay, Motion, ResolvedTheme, base};
+use nova_ui::theme::{Color, DockPlacement, DockSize, MinuteOfDay, Motion, ResolvedTheme, base};
 
 use crate::{Entry, Grant, QUARTERS, Settings, show_time};
 
@@ -16,6 +16,7 @@ pub(crate) const LIGHT_FROM: WidgetId = WidgetId::new("chiaro-dalle");
 pub(crate) const DARK_FROM: WidgetId = WidgetId::new("scuro-dalle");
 pub(crate) const CONTRAST: WidgetId = WidgetId::new("contrasto");
 pub(crate) const TEXT_SIZE: WidgetId = WidgetId::new("testo");
+pub(crate) const DOCK_SIZE: WidgetId = WidgetId::new("dimensione-dock");
 pub(crate) const RESET: WidgetId = WidgetId::new("ripristina");
 const PERMISSION: WidgetId = WidgetId::new("permesso");
 /// Permessi che un'applicazione può chiedere, al massimo.
@@ -73,7 +74,7 @@ impl Page {
                  scuro-dalle = 19:00\ncolore = tema\ncontrasto = normale\ntesto = 100%\nmovimento = completo\n\
                  trasparenza = auto\n"
             }
-            Self::Desktop => "dock = tema\n",
+            Self::Desktop => "dock = tema\ndimensione-dock = 100%\n",
             Self::Gestures | Self::Applications | Self::About => "",
         }
     }
@@ -311,6 +312,12 @@ fn transparency(preferences: &Preferences, cost: Option<TransparencyCost>) -> St
     text
 }
 
+fn dock_size(size: DockSize) -> Node {
+    Node::slider(DOCK_SIZE, "Dimensione del dock", size.position())
+        .steps(DockSize::STEPS)
+        .value_text(format!("{}%", size.percent()))
+}
+
 impl Settings {
     pub(crate) fn show_page(&self, theme: &ResolvedTheme, width: f32) -> Vec<Node> {
         match (self.page, &self.preferences) {
@@ -319,6 +326,10 @@ impl Settings {
             (Page::Desktop, Some(preferences)) => vec![
                 choice(&DOCK, preferences, theme, width),
                 caption("Il tema NOVA Cosmic lo mette a sinistra, gli altri in basso."),
+                dock_size(preferences.dock_size),
+                caption(
+                    "Per vedere il dock mentre cambia, o riordinare le applicazioni: Sistema+E.",
+                ),
                 reset(),
             ],
             (Page::Gestures, _) => self.show_gestures(theme, width),

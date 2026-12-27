@@ -192,6 +192,7 @@ impl State {
         self.banner_end()
             .into_iter()
             .chain(self.next_reading())
+            .chain(self.hold_end())
             .min()
     }
 

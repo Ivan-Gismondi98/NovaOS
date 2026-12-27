@@ -19,12 +19,12 @@ use nova_ui::TransparencyCost;
 use nova_ui::core::{
     Action, Align, Layer, Length, Node, Rect, Surface, TextEdit, TextRole, WidgetId,
 };
-use nova_ui::theme::{MinuteOfDay, ResolvedTheme, base};
+use nova_ui::theme::{DockSize, MinuteOfDay, ResolvedTheme, base};
 
 pub use gestures::{gesture_id, profile_id};
 use pages::{
-    CHOICES, COLOR, COLORS, CONTRAST, Choice, DARK_FROM, LIGHT_FROM, OTHER_COLOR, RESET, STEP,
-    TEXT_SIZE,
+    CHOICES, COLOR, COLORS, CONTRAST, Choice, DARK_FROM, DOCK_SIZE, LIGHT_FROM, OTHER_COLOR, RESET,
+    STEP, TEXT_SIZE,
 };
 pub use pages::{Page, permission_id};
 pub use services::{Entry, Grant, Permission, Services, facts};
@@ -284,6 +284,12 @@ impl Application for Settings {
                 // Passi del 5%.
                 let percent = 100 + STEP * (value * 100.0 / f32::from(STEP)).round() as u16;
                 self.change(&format!("testo = {percent}%"));
+            }
+            Action::SetValue(DOCK_SIZE, value) => {
+                self.change(&format!(
+                    "dimensione-dock = {}%",
+                    DockSize::at(value).percent()
+                ));
             }
             Action::SetValue(id @ (LIGHT_FROM | DARK_FROM), value) => {
                 let name = if id == LIGHT_FROM { "chiaro" } else { "scuro" };

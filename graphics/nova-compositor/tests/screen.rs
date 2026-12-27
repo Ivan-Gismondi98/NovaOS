@@ -207,6 +207,7 @@ impl Computer {
             text_percent: preferences.text_scale.percent(),
             is_transparent: preferences.transparency,
             has_side_dock: self.theme.dock == nova_theme::DockPlacement::Side,
+            dock_percent: self.theme.dock_size.percent(),
         };
         self.manager.set_style(style(&self.theme), appearance);
     }
