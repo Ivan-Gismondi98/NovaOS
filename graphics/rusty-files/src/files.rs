@@ -10,7 +10,7 @@ use nova_ui::core::{Action, Layer, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
 use nova_ui::{Application, Shortcut};
 
-use crate::disks::{Disk, Disks};
+use crate::disks::{Content, Disk, Disks};
 use crate::folder::{self, Finder, Item, Preview};
 use crate::picture::Step;
 use crate::text;
@@ -18,7 +18,7 @@ use crate::transfer::{Done, Failure, Kind, Transfer, clean, free_name, remove, s
 use crate::trash::{Trash, Trashed};
 use crate::view::{
     BACK, CANCEL, CHOOSE, CLOSE_TAB, COMMAND, CONFIRM, Command, DIALOG, DISK, DOCUMENTS, FORWARD,
-    ITEM, LIST, MAX_SHOWN, NAME, NEW_TAB, PREVIEW, REFRESH, SEARCH, STOP, TAB, TRASH, UP,
+    ITEM, LIST, MAX_SHOWN, NAME, NEW_TAB, PREPARE, PREVIEW, REFRESH, SEARCH, STOP, TAB, TRASH, UP,
 };
 
 pub const TITLE: &str = "RustyFiles";
@@ -28,6 +28,8 @@ pub const MINIMUM: (u32, u32) = (640, 440);
 
 /// Ogni quanto si cercano i dischi collegati e tolti.
 const LOOK: Duration = Duration::from_secs(2);
+/// Lo stesso, mentre se ne prepara uno.
+const LOOK_SOON: Duration = Duration::from_millis(250);
 pub(crate) const MAX_TABS: usize = 6;
 const MAX_UNDO: usize = 50;
 
@@ -80,6 +82,8 @@ pub(crate) enum Dialog {
     Destroy(Vec<Trashed>),
     /// Lo stesso, su un disco esterno.
     Erase(Vec<PathBuf>),
+    /// Il disco verrà cancellato.
+    Prepare(Disk),
     /// Si chiude la finestra durante una copia.
     Leave,
 }
@@ -207,8 +211,38 @@ impl Files {
     }
 
     /// Il disco esterno che contiene un percorso.
-    fn disk_of(&self, path: &Path) -> Option<&Disk> {
+    pub(crate) fn disk_of(&self, path: &Path) -> Option<&Disk> {
         self.found.iter().find(|disk| path.starts_with(&disk.path))
+    }
+
+    /// Il disco mostrato, se il sistema non ne legge il contenuto.
+    pub(crate) fn unknown_disk(&self) -> Option<&Disk> {
+        let Place::Folder(folder) = &self.tab().place else {
+            return None;
+        };
+        let disk = self.disk_of(folder);
+        disk.filter(|disk| disk.content != Content::Files)
+    }
+
+    fn look_every(&self) -> Duration {
+        let mut disks = self.found.iter();
+        if disks.any(|disk| disk.content == Content::Preparing) {
+            LOOK_SOON
+        } else {
+            LOOK
+        }
+    }
+
+    fn shows_files(&self) -> bool {
+        match &self.tab().place {
+            Place::Folder(folder) => {
+                let disk = self.disk_of(folder);
+                disk.map_or(folder.starts_with(&self.root), |disk| {
+                    disk.content == Content::Files
+                })
+            }
+            Place::Trash => true,
+        }
     }
 
     /// Permette di modificare i dischi esterni che contengono questi percorsi, fino a [`Self::save`].
@@ -313,10 +347,14 @@ impl Files {
                 }
                 let mut disks = self.found.iter();
                 let disk = disks.find(|disk| folder.starts_with(&disk.path));
-                let opened = disk.map_or(Ok(()), |disk| self.disks.open(disk));
-                opened
-                    .map_err(io::Error::other)
-                    .and_then(|()| folder::read(folder))
+                match disk {
+                    Some(disk) if disk.content != Content::Files => Ok(Vec::new()),
+                    Some(disk) => {
+                        let opened = self.disks.open(disk).map_err(io::Error::other);
+                        opened.and_then(|()| folder::read(folder))
+                    }
+                    None => folder::read(folder),
+                }
             }
         };
         let problem = match result {
@@ -742,6 +780,13 @@ impl Files {
             }
             Some(Dialog::Destroy(items)) => self.destroy(items),
             Some(Dialog::Erase(paths)) => self.erase(paths),
+            Some(Dialog::Prepare(disk)) => {
+                let result = self.disks.prepare(&disk);
+                self.look();
+                if let Err(problem) = result {
+                    self.fail(problem);
+                }
+            }
             Some(Dialog::Leave) => self.cancel(),
             None => {}
         }
@@ -816,6 +861,7 @@ impl Files {
             self.release();
             return false;
         }
+        self.follow_prepared(&found);
         let gone = |path: &Path| {
             let was = |disk: &&Disk| path.starts_with(&disk.path);
             self.found.iter().any(|disk| was(&disk)) && !found.iter().any(|disk| was(&disk))
@@ -838,12 +884,48 @@ impl Files {
         {
             self.clipboard = None;
         }
+        let had_files = self.shows_files();
         self.found = found;
+        if !had_files && self.shows_files() {
+            self.read();
+        }
         if has_lost_current {
             self.read();
             self.fail("Il disco è stato tolto.");
         }
         true
+    }
+
+    /// Un disco preparato cambia cartella: le schede che lo mostravano passano a quella nuova.
+    fn follow_prepared(&mut self, found: &[Disk]) {
+        let is_new = |disk: &&Disk| {
+            disk.content == Content::Files && !self.found.iter().any(|old| old.path == disk.path)
+        };
+        for old in &self.found {
+            let now = found.iter().find(|disk| disk.path == old.path);
+            if old.content != Content::Preparing {
+                continue;
+            }
+            match now {
+                Some(disk) if disk.content == Content::Unknown => {
+                    self.message = Some("Non è riuscito: il disco può avere un difetto.".into());
+                    self.has_failed = true;
+                }
+                None => {
+                    let Some(new) = found.iter().find(is_new) else {
+                        continue;
+                    };
+                    for tab in &mut self.tabs {
+                        if tab.place == Place::Folder(old.path.clone()) {
+                            tab.place = Place::Folder(new.path.clone());
+                        }
+                    }
+                    self.message = Some("Il disco è pronto.".into());
+                    self.has_failed = false;
+                }
+                Some(_) => {}
+            }
+        }
     }
 
     /// Chiude i dischi che nessuna scheda mostra.
@@ -899,6 +981,9 @@ impl Files {
                         self.tab_mut().selected.clear();
                         self.show_preview();
                     }
+                }
+                PREPARE => {
+                    self.dialog = self.unknown_disk().cloned().map(Dialog::Prepare);
                 }
                 STOP => self.cancel(),
                 CONFIRM => self.confirm(),
@@ -1012,13 +1097,14 @@ impl Application for Files {
         Some(if is_busy {
             Duration::ZERO
         } else {
-            LOOK.saturating_sub(self.last_look.elapsed())
+            self.look_every()
+                .saturating_sub(self.last_look.elapsed())
                 .max(Duration::from_millis(1))
         })
     }
 
     fn work(&mut self) -> bool {
-        let mut has_changed = self.last_look.elapsed() >= LOOK && self.look();
+        let mut has_changed = self.last_look.elapsed() >= self.look_every() && self.look();
         if let Some(mut job) = self.job.take() {
             match job.step() {
                 Ok(true) => self.job = Some(job),

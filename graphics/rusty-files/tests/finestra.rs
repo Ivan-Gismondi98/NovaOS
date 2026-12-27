@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use nova_display_protocol::{Button, Configuration, EventKind, Modifiers, Point, Scale, Size};
 use nova_ui::core::{Role, SemanticNode};
 use nova_ui::{Application as _, View};
-use rusty_files::{Disk, Disks, Files, Place};
+use rusty_files::{Content, Disk, Disks, Files, Place};
 
 const DELETE: u16 = 0x4c;
 const ENTER: u16 = 0x28;
@@ -69,6 +69,13 @@ impl Disks for Fake {
         let changing = &mut self.0.borrow_mut().changing;
         assert!(changing.contains(&disk.path));
         changing.retain(|path| *path != disk.path);
+        Ok(())
+    }
+
+    fn prepare(&mut self, disk: &Disk) -> Result<(), String> {
+        let disks = &mut self.0.borrow_mut().disks;
+        let disk = disks.iter_mut().find(|other| *other == disk).unwrap();
+        disk.content = Content::Preparing;
         Ok(())
     }
 
@@ -151,6 +158,7 @@ impl Window {
             name: STICK.into(),
             path: path.clone(),
             is_writable: true,
+            content: Content::Files,
         });
         self.look();
         path
@@ -517,6 +525,47 @@ fn a_disk_that_cannot_change_says_so() {
     window.disks.0.borrow_mut().disks.clear();
     window.look();
     assert!(window.message().contains("prima che finisse di salvare"));
+}
+
+#[test]
+fn an_unknown_disk_can_be_prepared() {
+    let mut window = Window::new();
+    let unknown = Disk {
+        name: "Disco da 64,0 GB".into(),
+        path: "/dischi/sconosciuto-1-1".into(),
+        is_writable: false,
+        content: Content::Unknown,
+    };
+    window.disks.0.borrow_mut().disks.push(unknown.clone());
+    window.look();
+    window.go("Disco da 64,0 GB");
+    assert!(window.find(Role::Button, "Incolla").is_none());
+    window.resize(640, 440);
+    window.press("Prepara il disco…");
+    // Invio, da solo, sceglie di non cancellare.
+    window.key(ENTER, false);
+    assert_eq!(
+        window.disks.0.borrow().disks,
+        std::slice::from_ref(&unknown)
+    );
+    window.press("Prepara il disco…");
+    window.press("Cancella e prepara");
+    assert!(window.find(Role::Button, "Prepara il disco…").is_none());
+
+    // Non riesce, e si può ripetere.
+    window.disks.0.borrow_mut().disks[0].content = Content::Unknown;
+    window.look();
+    let problem = "Non è riuscito: il disco può avere un difetto.";
+    assert!(window.find(Role::Text, problem).is_some());
+    window.press("Prepara il disco…");
+    window.press("Cancella e prepara");
+
+    window.disks.0.borrow_mut().disks.clear();
+    let path = window.plug();
+    assert_eq!(*window.files.place(), Place::Folder(path));
+    assert_eq!(window.message(), "Il disco è pronto.");
+    assert_eq!(window.names(), ["foto.jpg"]);
+    assert!(!window.find(Role::Button, "Crea cartella").unwrap().disabled);
 }
 
 #[test]

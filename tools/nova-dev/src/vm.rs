@@ -870,8 +870,9 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             add_usb(&mut add, port(10), 10, &devices);
         }
         if devices == Devices::Desktop(Script::Files) {
-            add_external_disks(&mut add, directory, 1)?;
-            add_usb(&mut add, port(13), 13, &external::DEVICES);
+            add_external_disks(&mut add, directory, 2)?;
+            let devices = [external::DEVICES[0], external::UNREADABLE];
+            add_usb(&mut add, port(13), 13, &devices);
         }
         for (index, kind) in (10..).zip(kinds) {
             add("-device", port(index));

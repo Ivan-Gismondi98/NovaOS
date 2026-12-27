@@ -18,7 +18,7 @@ mod transfer;
 mod trash;
 mod view;
 
-pub use disks::{Disk, Disks, NoDisks};
+pub use disks::{Content, Disk, Disks, NoDisks};
 pub use files::{Files, MINIMUM, Place, SIZE, TITLE};
 pub use folder::Item;
 #[cfg(target_os = "nova")]
