@@ -160,6 +160,17 @@ fn differences(now: &Gestures, new: &Gestures) -> Vec<String> {
         gestures::seconds(now.press_time()),
         gestures::seconds(new.press_time()),
     );
+    let ((longer, more), (new_longer, new_more)) = (now.longer_press(), new.longer_press());
+    compare(
+        "Continuando a premere".into(),
+        longer.label().into(),
+        new_longer.label().into(),
+    );
+    compare(
+        "Tempo in più".into(),
+        gestures::seconds(more),
+        gestures::seconds(new_more),
+    );
     for gesture in Gestures::swipes() {
         let operation = |choices: &Gestures| choices.operation(gesture).label().to_owned();
         compare(gestures::name(gesture), operation(now), operation(new));

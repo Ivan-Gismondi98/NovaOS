@@ -25,6 +25,8 @@ const GESTURE: WidgetId = WidgetId::new("gesto");
 const TITLE_CLICK: WidgetId = WidgetId::new("clic-sul-titolo");
 const PRESS: WidgetId = WidgetId::new("pressione");
 const POINTER: WidgetId = WidgetId::new("velocita-puntatore");
+const LONGER: WidgetId = WidgetId::new("pressione-lunga");
+const LONGER_TIME: WidgetId = WidgetId::new("tempo-pressione-lunga");
 const PRESS_TIME: WidgetId = WidgetId::new("tempo-pressione");
 const OPERATION: WidgetId = WidgetId::new("operazione");
 const BACK: WidgetId = WidgetId::new("gesti-indietro");
@@ -65,6 +67,8 @@ const CLICK_STEP: u32 = 50;
 const PRESS_STEP: u32 = 500;
 /// Indica la pressione prolungata sul dock e sulla barra, qualunque sia la sua durata.
 const LONG_PRESS: Interaction = Interaction::Hold(3);
+/// Continuando a premere.
+const LONGER_PRESS: Interaction = Interaction::Hold(4);
 /// Percentuali con cui adattare tempi e movimenti: valori dei cursori e passo.
 const ADAPTED: RangeInclusive<u16> = 100..=500;
 const PERCENT_STEP: u16 = 25;
@@ -107,6 +111,7 @@ pub(crate) fn name(interaction: Interaction) -> String {
     let click = match interaction {
         Interaction::Click { button, .. } => button,
         LONG_PRESS => return "Pressione prolungata".into(),
+        LONGER_PRESS => return "Continuando a premere".into(),
         gesture => return capitalized(&gesture.label()),
     };
     match click {
@@ -151,6 +156,7 @@ impl Settings {
         if let Some(nodes) = self.show_profiles(gestures, theme) {
             return nodes;
         }
+        let (longer, more) = gestures.longer_press();
         let assistance = gestures.assistance();
         let profiles = (0..).zip(PROFILES).map(|(index, (preset, _, name))| {
             Node::radio(PROFILE.item(index), name, preset == gestures.preset())
@@ -220,30 +226,26 @@ impl Settings {
             ),
             group([
                 heading("Dock e barra"),
-                Node::row([Node::button(
-                    PRESS,
-                    format!(
-                        "{}: {}",
-                        name(LONG_PRESS),
-                        gestures.press_operation().label()
-                    ),
-                    ButtonStyle::Secondary,
-                )
-                .width(Length::Fill)]),
-                adjust(
+                press_button(PRESS, LONG_PRESS, gestures.press_operation()),
+                press_slider(
+                    PRESS_TIME,
                     "Tempo della pressione",
-                    Node::slider(
-                        PRESS_TIME,
-                        "Tempo della pressione",
-                        press_position(gestures.press_time()),
-                    )
-                    .value_text(seconds(gestures.press_time()))
-                    .disabled(gestures.press().is_none()),
+                    gestures.press_time(),
+                    gestures.presses().next().is_none(),
+                    theme,
+                    width,
+                ),
+                press_button(LONGER, LONGER_PRESS, longer),
+                press_slider(
+                    LONGER_TIME,
+                    "Tempo in più",
+                    more,
+                    longer == Operation::Nothing,
                     theme,
                     width,
                 ),
                 caption(
-                    "Vale tenendo premuti il mouse o un dito su un punto del dock o della barra.",
+                    "Tieni premuto il mouse o un dito su un punto del dock o della barra: se continuare porta ad altro, accanto compare che cosa succede rilasciando. Per annullare sposta il puntatore.",
                 ),
             ]),
             group([
@@ -355,8 +357,13 @@ impl Settings {
                 self.change_gestures(&format!("doppio-clic = {}", click_time(*value)));
                 return true;
             }
-            Action::SetValue(PRESS_TIME, value) => {
-                self.change_gestures(&format!("tempo-pressione = {}", press_time(*value)));
+            Action::SetValue(id @ (PRESS_TIME | LONGER_TIME), value) => {
+                let name = if *id == PRESS_TIME {
+                    "tempo-pressione"
+                } else {
+                    "tempo-pressione-lunga"
+                };
+                self.change_gestures(&format!("{name} = {}", press_time(*value)));
                 return true;
             }
             Action::SetValue(id @ (TIMES | MOVEMENT | POINTER), value) => {
@@ -391,8 +398,12 @@ impl Settings {
             ));
         } else if id == BACK {
             self.assigning = None;
-        } else if id == PRESS {
-            self.assigning = Some(LONG_PRESS);
+        } else if id == PRESS || id == LONGER {
+            self.assigning = Some(if id == PRESS {
+                LONG_PRESS
+            } else {
+                LONGER_PRESS
+            });
             self.scroll = 0.0;
         } else if id == NATURAL_SCROLL || id == SIMPLE {
             let Some(gestures) = &self.gestures else {
@@ -433,6 +444,7 @@ impl Settings {
                 let operation = operation.name();
                 self.change_gestures(&match gesture {
                     LONG_PRESS => format!("pressione = {operation}"),
+                    LONGER_PRESS => format!("pressione-lunga = {operation}"),
                     Interaction::Click { .. } => format!("titolo = {gesture} {operation}"),
                     _ => format!("gesto = {gesture} {operation}"),
                 });
@@ -448,6 +460,7 @@ impl Settings {
 fn assign(gestures: &Gestures, gesture: Interaction) -> Vec<Node> {
     let (current, place) = match gesture {
         LONG_PRESS => (gestures.press_operation(), "sul dock o sulla barra"),
+        LONGER_PRESS => (gestures.longer_press().0, "sul dock o sulla barra"),
         Interaction::Click { .. } => (
             gestures.title_operation(gesture),
             "sul titolo di questa finestra",
@@ -457,7 +470,9 @@ fn assign(gestures: &Gestures, gesture: Interaction) -> Vec<Node> {
     let operations = (0..)
         .zip(OPERATIONS)
         .filter(|(_, operation)| match gesture {
-            LONG_PRESS => Gestures::press_operations().any(|allowed| allowed == *operation),
+            LONG_PRESS | LONGER_PRESS => {
+                Gestures::press_operations().any(|allowed| allowed == *operation)
+            }
             Interaction::Click { .. } => {
                 Gestures::title_operations().any(|allowed| allowed == *operation)
             }
@@ -479,6 +494,25 @@ fn assign(gestures: &Gestures, gesture: Interaction) -> Vec<Node> {
         caption(format!("La scelta vale subito: puoi provarla {place}.")),
         Node::row([Node::button(BACK, "Fatto", ButtonStyle::Primary)]),
     ]
+}
+
+fn press_button(id: WidgetId, press: Interaction, operation: Operation) -> Node {
+    let label = format!("{}: {}", name(press), operation.label());
+    Node::row([Node::button(id, label, ButtonStyle::Secondary).width(Length::Fill)])
+}
+
+fn press_slider(
+    id: WidgetId,
+    label: &str,
+    time: u32,
+    is_disabled: bool,
+    theme: &ResolvedTheme,
+    width: f32,
+) -> Node {
+    let slider = Node::slider(id, label, press_position(time))
+        .value_text(seconds(time))
+        .disabled(is_disabled);
+    adjust(label, slider, theme, width)
 }
 
 /// Un cursore ha poco posto per il valore: `1,30 s` ci sta, `1300 ms` no.

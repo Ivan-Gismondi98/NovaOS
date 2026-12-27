@@ -334,6 +334,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0179](0179-pressione-prolungata.md) | Pressione prolungata a scelta | Presa durante la delega del 27 dicembre, da rivedere |
 | [0200](0200-disposizione-della-tastiera.md) | Tastiera italiana o americana | Presa durante la delega del 27 dicembre, da rivedere |
 | [0201](0201-velocita-del-puntatore.md) | Velocità del puntatore | Presa durante la delega del 27 dicembre, da rivedere |
+| [0202](0202-gradi-della-pressione.md) | Gradi della pressione prolungata | Presa durante la delega del 27 dicembre, da rivedere |
 | [0210](0210-memoria-delle-applicazioni.md) | Memoria delle applicazioni occupata solo quando serve | Da approvare |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |

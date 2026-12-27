@@ -223,6 +223,8 @@ pub(crate) struct Session {
     services: Services,
     measures: Measures,
     computer: Computer,
+    /// Quanto sono durate finora le pressioni prolungate.
+    held: Duration,
     pub(crate) has_stick: bool,
     /// Volte in cui è stata disegnata la parte con l'orologio.
     clocks: u32,
@@ -384,6 +386,7 @@ impl Session {
             services,
             measures: Measures::default(),
             computer,
+            held: Duration::ZERO,
             has_stick: true,
             clocks: 0,
             clock: Strip::default(),
@@ -783,6 +786,12 @@ impl Session {
                     self.desk
                         .request(client, &Request::MoveToDesktop(number, index))?;
                 }
+                Command::TakeKeyboard(part) => {
+                    if let Some((picture, ..)) = &shell.parts[part as usize] {
+                        self.desk
+                            .request(client, &Request::TakeKeyboard(picture.window))?;
+                    }
+                }
                 Command::ReturnKeyboard => self.desk.request(client, &Request::ReturnKeyboard)?,
                 Command::Evaluate(name) => {
                     let evaluation = self.services.evaluate(&name);
@@ -883,7 +892,7 @@ impl Session {
                 }
                 Command::SaveDock(changes) => self.services.change(&changes)?,
                 Command::ReadHold => {
-                    self.state.hold_read(self.services.gestures().press());
+                    self.state.hold_read(self.services.gestures().presses());
                 }
                 Command::ReadControls => self.state.controls_read(Some(self.computer.controls)),
                 Command::SetVolume(volume) => {
@@ -1130,19 +1139,37 @@ impl Session {
         Ok(())
     }
 
-    /// Tiene premuto un componente finché lo schermo non è quello indicato.
-    pub(crate) fn hold(&mut self, part: Part, label: &str, name: &str) -> Outcome {
+    /// Tiene un dito su un componente finché compare ogni grado della pressione, e guarda lo schermo a ognuno.
+    pub(crate) fn hold(&mut self, part: Part, label: &str, stages: &[&str]) -> Outcome {
         let (x, y) = self.center(part, label)?;
         self.line(&format!("dito-giu {} {}", self.pixels(x), self.pixels(y)));
         self.desk.windows.touch(1, Phase::Down, point(x, y));
         self.desk.windows.touch_frame(NOW);
         self.settle()?;
-        self.state.set_now(HOLD);
-        self.look(name)?;
+        self.look_at_stages(stages)?;
         self.line("dito-su");
         self.desk.windows.touch(1, Phase::Up, point(x, y));
         self.desk.windows.touch_frame(NOW);
         self.settle()
+    }
+
+    /// Tiene premuto un componente con il mouse, e annulla con Esc prima di rilasciare.
+    pub(crate) fn hold_and_cancel(&mut self, part: Part, label: &str, stage: &str) -> Outcome {
+        let (x, y) = self.center(part, label)?;
+        self.point_at(x, y)?;
+        self.hold_button(true)?;
+        self.look_at_stages(&[stage])?;
+        self.key(crate::ESCAPE)?;
+        self.hold_button(false)
+    }
+
+    fn look_at_stages(&mut self, stages: &[&str]) -> Outcome {
+        for stage in stages {
+            self.held += HOLD;
+            self.state.set_now(self.held);
+            self.look(stage)?;
+        }
+        Ok(())
     }
 
     /// Trascina un componente su un altro con il mouse, e guarda lo schermo prima di rilasciare.

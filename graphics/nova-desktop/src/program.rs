@@ -12,7 +12,6 @@ use nova_display_client::{
     WindowId,
 };
 use nova_display_protocol::{Event, Previews, Request};
-use nova_interaction::Operation;
 use nova_preferences::Gestures;
 use nova_preferences_client::{
     Door as PreferencesDoor, Error as SaveError, Request as Preference, Settings,
@@ -243,6 +242,14 @@ impl Desktop<'_> {
         }
     }
 
+    fn take_keyboard(&mut self, part: Part) -> Result<(), Problem> {
+        if let Some(shown) = &self.parts[part as usize] {
+            let request = Request::TakeKeyboard(shown.surface.id());
+            self.display.send(&request, None)?;
+        }
+        Ok(())
+    }
+
     fn tick(&mut self) -> Result<(), Problem> {
         self.state.set_now(self.started.elapsed());
         if let Some((part, event)) = self.state.check_hold() {
@@ -296,11 +303,8 @@ impl Desktop<'_> {
                 }
             }
             EventKind::Called(shortcut) => {
-                if let Some(part) = self.state.called(shortcut)
-                    && let Some(shown) = &self.parts[part as usize]
-                {
-                    let request = Request::TakeKeyboard(shown.surface.id());
-                    self.display.send(&request, None)?;
+                if let Some(part) = self.state.called(shortcut) {
+                    self.take_keyboard(part)?;
                 }
             }
             kind @ (EventKind::Pasted(_) | EventKind::Denied(..)) => {
@@ -481,6 +485,7 @@ impl Desktop<'_> {
                 self.display
                     .send(&Request::MoveToDesktop(number, index), None)?;
             }
+            Command::TakeKeyboard(part) => self.take_keyboard(part)?,
             Command::ReturnKeyboard => self.display.send(&Request::ReturnKeyboard, None)?,
             // Controllare la firma richiede tempo: la risposta arriva dopo.
             Command::Launch(name) => {
@@ -518,8 +523,8 @@ impl Desktop<'_> {
             }
             Command::SaveDock(changes) => self.save_dock(&changes)?,
             Command::ReadHold => {
-                let press = self.gestures().press();
-                self.state.hold_read(press);
+                let gestures = self.gestures();
+                self.state.hold_read(gestures.presses());
             }
             Command::Lock => self.display.send(&Request::Lock, None)?,
             Command::End(_) => {}

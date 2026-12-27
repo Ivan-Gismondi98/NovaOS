@@ -880,14 +880,22 @@ fn a_long_press_gets_another_operation_and_time() {
     let slider = window.node(Role::Slider, "Tempo della pressione");
     assert_eq!(slider.value.as_deref(), Some("3,00 s"));
     window.click(Role::Slider, "Tempo della pressione");
-    let (operation, time) = window.world.borrow().gestures.press().unwrap();
+    let (operation, time) = window.world.borrow().gestures.presses().next().unwrap();
     assert_eq!(operation, Operation::QuickControls);
     assert!(time > 3000 && time.is_multiple_of(500), "{time}");
     window.click(Role::Button, "Pressione prolungata: Controlli rapidi");
     window.click(Role::Radio, "Nessuna azione");
     window.click(Role::Button, "Fatto");
     assert!(window.node(Role::Slider, "Tempo della pressione").disabled);
-    assert_eq!(window.world.borrow().gestures.press(), None);
+    assert_eq!(window.world.borrow().gestures.presses().next(), None);
+
+    assert!(window.node(Role::Slider, "Tempo in più").disabled);
+    window.click(Role::Button, "Continuando a premere: Nessuna azione");
+    window.click(Role::Radio, "Notifiche");
+    window.click(Role::Button, "Fatto");
+    window.slide("Tempo in più", 0.0);
+    let presses: Vec<_> = window.world.borrow().gestures.presses().collect();
+    assert_eq!(presses, [(Operation::Notifications, time + 500)]);
 }
 
 #[test]
