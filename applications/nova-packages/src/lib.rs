@@ -27,7 +27,7 @@ use alloc::vec::Vec;
 
 use incoming::Incoming;
 use nova_app_manifest::{FILE, Manifest, SEAL, Version};
-use nova_package::{Package, PublicKey};
+use nova_package::{Author, Package, PublicKey, is_successor};
 use publishers::Publishers;
 
 pub use storage::Storage;
@@ -47,8 +47,8 @@ pub enum Refusal {
     Content,
     /// Richiede una versione più recente di NOVA OS.
     System(Version),
-    /// È firmato da una chiave diversa da quella dell'applicazione con lo stesso identificativo, oppure da
-    /// quella accettata dall'utente.
+    /// È firmato da una chiave diversa da quella dell'applicazione con lo stesso identificativo, che non l'ha
+    /// autorizzata, oppure da quella accettata dall'utente.
     Publisher,
     /// È già installata una versione successiva.
     Older(Version),
@@ -89,8 +89,7 @@ pub struct Installed {
 pub struct Proposal {
     pub manifest: Manifest,
     pub key: PublicKey,
-    /// La stessa chiave ha già pubblicato questa applicazione su questo computer.
-    pub is_known: bool,
+    pub author: Author,
     /// Versione che verrebbe sostituita.
     pub previous: Option<Version>,
     /// Byte da ricevere dopo l'intestazione.
@@ -176,7 +175,7 @@ impl<S: Storage> Packages<S> {
         let proposal = Proposal {
             manifest: package.manifest.clone(),
             key: package.key,
-            is_known: self.publishers.get(name).is_some(),
+            author: self.author(&package),
             previous: self.find(name).map(|known| known.manifest.version),
             content_length: package.content_length(),
         };
@@ -200,8 +199,8 @@ impl<S: Storage> Packages<S> {
     /// Mette l'applicazione al suo posto, se l'utente ha accettato proprio questa chiave.
     ///
     /// Un rifiuto non abbandona il pacchetto: si può riprovare, per esempio dopo aver installato ciò che
-    /// manca.
-    pub fn commit(&mut self, accepted: PublicKey) -> Result<(), Error<S::Error>> {
+    /// manca. Se la chiave è cambiata, da questo momento quella precedente non vale più.
+    pub fn commit(&mut self, accepted: PublicKey) -> Result<Author, Error<S::Error>> {
         let incoming = self.incoming.as_ref();
         let incoming = incoming.ok_or(Error::Refused(Refusal::Order))?;
         if !incoming.is_complete() {
@@ -212,6 +211,7 @@ impl<S: Storage> Packages<S> {
             return Err(Error::Refused(Refusal::Publisher));
         }
         self.check(package).map_err(Error::Refused)?;
+        let author = self.author(package);
         let new = Installed {
             manifest: package.manifest.clone(),
             key: Some(package.key),
@@ -234,7 +234,7 @@ impl<S: Storage> Packages<S> {
             Ok(index) => self.installed[index] = new,
             Err(index) => self.installed.insert(index, new),
         }
-        Ok(())
+        Ok(author)
     }
 
     /// Abbandona il pacchetto in arrivo, se c'è.
@@ -272,6 +272,15 @@ impl<S: Storage> Packages<S> {
         self.position(name).ok().map(|index| &self.installed[index])
     }
 
+    /// Chi firma un pacchetto che ha superato [`Self::check`].
+    fn author(&self, package: &Package) -> Author {
+        match self.publishers.get(&package.manifest.name) {
+            None => Author::New,
+            Some(key) if key == package.key => Author::Known,
+            Some(_) => Author::Successor,
+        }
+    }
+
     /// Regole che dipendono da ciò che è già installato.
     fn check(&self, package: &Package) -> Result<(), Refusal> {
         let new = &package.manifest;
@@ -279,7 +288,9 @@ impl<S: Storage> Packages<S> {
             return Err(Refusal::System(new.system));
         }
         match self.publishers.get(&new.name) {
-            Some(key) if key != package.key => return Err(Refusal::Publisher),
+            Some(key) if key != package.key && !is_successor(new, &package.key, &key) => {
+                return Err(Refusal::Publisher);
+            }
             None if self.publishers.is_full() => return Err(Refusal::Limit),
             _ => {}
         }

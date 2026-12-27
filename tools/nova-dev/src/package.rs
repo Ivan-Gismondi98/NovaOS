@@ -5,10 +5,13 @@ use std::io::{self, BufWriter, Read, Write};
 use std::path::Path;
 
 use nova_app_manifest::Manifest;
-use nova_package::{File as Entry, Fingerprint, Package, SecretKey, is_valid_path};
+use nova_package::{
+    File as Entry, Fingerprint, Package, PublicKey, SecretKey, hand_over, is_successor,
+    is_valid_path,
+};
 
 use crate::Error;
-use crate::cli::PackageOptions;
+use crate::cli::{ChangeKeyOptions, PackageOptions};
 
 /// Byte copiati alla volta.
 const CHUNK: usize = 64 << 10;
@@ -44,6 +47,30 @@ pub(crate) fn create(options: &PackageOptions) -> Result<(), Error> {
         package.manifest.version,
         package.files.len(),
         package.key
+    );
+    Ok(())
+}
+
+/// Aggiunge al manifesto l'autorizzazione della vecchia chiave per quella nuova.
+pub(crate) fn change_key(options: &ChangeKeyOptions) -> Result<(), Error> {
+    let old = read_key(&options.key)?;
+    let new = PublicKey::parse(&options.new).ok_or("--new non è una chiave pubblica")?;
+    let path = options.folder.join(nova_app_manifest::FILE);
+    let text = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let wrong = |error| format!("manifesto errato: {error:?}");
+    let name = Manifest::parse(&text).map_err(wrong)?.name;
+    let text = format!("{}\n{}\n", text.trim_end(), hand_over(&name, &old, &new));
+    let manifest = Manifest::parse(&text).map_err(wrong)?;
+    if !is_successor(&manifest, &new, &old.public()) {
+        return Err("la vecchia chiave ha già ceduto l'applicazione, o è uguale alla nuova".into());
+    }
+    // Un errore a metà non deve rovinare il manifesto.
+    let partial = options.folder.join(".applicazione.parziale");
+    fs::write(&partial, text)?;
+    fs::rename(&partial, &path)?;
+    println!(
+        "{} aggiornato: da ora i pacchetti di {name} vanno firmati con la nuova chiave.\nLa riga aggiunta deve restare anche nelle versioni successive.",
+        path.display()
     );
     Ok(())
 }
@@ -195,10 +222,23 @@ mod tests {
         assert_eq!(content.len() as u64, package.content_length());
         assert!(content.starts_with(b"Aiuto\x07"));
 
+        // Solo la nuova chiave può firmare, dopo il cambio.
+        let next = SecretKey::new(&[9; 32]);
+        let options = ChangeKeyOptions {
+            folder: folder.clone(),
+            key: root.join("chiave"),
+            new: next.public().to_string(),
+        };
+        change_key(&options).unwrap();
+        assert!(change_key(&options).is_err());
+        assert!(write(&folder, &key, &output).is_err());
+        let package = write(&folder, &next, &output).unwrap();
+        assert!(is_successor(&package.manifest, &package.key, &key.public()));
+
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink("/", folder.join("collegamento")).unwrap();
-            assert!(write(&folder, &key, &output).is_err());
+            assert!(write(&folder, &next, &output).is_err());
         }
         fs::remove_dir_all(&root).unwrap();
     }

@@ -11,7 +11,7 @@ use nova_identity_client::{
     Error as LoginError, Identity, Refusal as LoginRefusal, Reply as Login, Request as Ask,
 };
 use nova_launcher::Application;
-use nova_package::{PREFIX, Package, PublicKey, head_length};
+use nova_package::{Author, PREFIX, Package, PublicKey, head_length};
 use nova_package_client::{Error, Installer, Packages, Proposal, Refusal, Request};
 use nova_permissions::Resources;
 use nova_rt::ipc::{Channel, Handle, Message};
@@ -133,6 +133,9 @@ pub(crate) fn run() {
     if fs::exists(crate::update::IMAGE).unwrap() {
         return crate::update::run(&identity);
     }
+    if let Ok(source) = fs::read_to_string("/programmi/aggiornamenti.txt") {
+        return crate::update::run_online(&identity, &source);
+    }
     let packages = Packages(service(nova_package_client::SERVICE));
     if let Ok(source) = fs::read_to_string("/programmi/archivio.txt") {
         let administrator = administer(&identity, &packages);
@@ -164,7 +167,7 @@ pub(crate) fn run() {
     let install = |name| install(&administrator, &installer, name);
     check_refusal(install("editor-1"), Refusal::Missing("motore".into()));
     let first = Proposal {
-        is_known: false,
+        author: Author::New,
         previous: None,
     };
     assert_eq!(install("motore-1").unwrap(), first);
@@ -181,7 +184,7 @@ pub(crate) fn run() {
     check_refusal(install("editor-estraneo"), Refusal::Publisher);
     let update = File::open("editor-2");
     let expected = Proposal {
-        is_known: true,
+        author: Author::Known,
         previous: Some(File::open("editor-1").package.manifest.version),
     };
     assert_eq!(update.send(&installer).unwrap(), expected);
@@ -198,8 +201,16 @@ pub(crate) fn run() {
     check_refusal(install("editor-1"), Refusal::Older(version));
     println!("Applicazione aggiornata");
 
+    let proposal = install("editor-3").unwrap();
+    assert_eq!(proposal.author, Author::Successor);
+    let heir = Some(File::open("editor-3").package.key);
+    let expected = ("editor".into(), "3.0.0".into(), heir);
+    assert_eq!(list(&packages), [expected, motore.clone()]);
+    check_refusal(install("editor-vecchia-chiave"), Refusal::Publisher);
+    println!("Chiave dell'editore sostituita");
+
     // Chi chiude il canale a metà lascia il posto agli altri.
-    update.send(&installer).unwrap();
+    File::open("editor-3").send(&installer).unwrap();
     drop(installer);
     drop(administrator);
     // Il servizio può leggere questa richiesta prima di accorgersi della chiusura.

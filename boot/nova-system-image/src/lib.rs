@@ -14,6 +14,7 @@
 
 extern crate alloc;
 
+mod announcement;
 mod updater;
 
 use alloc::vec::Vec;
@@ -21,6 +22,7 @@ use alloc::vec::Vec;
 use nova_boot_slots::Version;
 use nova_package::{Fingerprint, PublicKey, SIGNATURE, SecretKey};
 
+pub use announcement::{Announcement, AnnouncementError};
 pub use updater::{Error, Refusal, Target, Updater};
 
 /// Inizio di ogni immagine. L'ultimo byte è la versione del formato.

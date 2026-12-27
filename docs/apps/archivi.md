@@ -20,7 +20,7 @@ Il comando legge i file `.nova` della cartella, sceglie la versione più recente
 ## Uso
 
 1. Si scarica l'indice, che deve avere la firma dell'archivio, non essere scaduto e non precedere l'ultimo visto. Contiene i manifesti: per scegliere non serve altro.
-2. `Index::plan` elenca che cosa installare, prima ciò che serve alle altre applicazioni. `Index::updates` elenca le nuove versioni di quelle installate, solo se firmate dalla stessa chiave.
+2. `Index::plan` elenca che cosa installare, prima ciò che serve alle altre applicazioni. `Index::updates` elenca le nuove versioni di quelle installate, solo se firmate dalla stessa chiave o da una che quella ha [autorizzato](pacchetti.md#cambiare-chiave).
 3. L'utente accetta gli editori e un amministratore [autorizza](pacchetti.md#installazione).
 4. Ogni pacchetto passa dalla rete al servizio `pacchetti` senza un file intermedio. Manifesto, chiave e lunghezza devono essere quelli dell'indice, poi il servizio ripete i propri controlli.
 

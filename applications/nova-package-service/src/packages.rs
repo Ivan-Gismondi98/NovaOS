@@ -10,7 +10,7 @@ use nova_identity_client::{
     Error as IdentityError, Identity, Refusal as IdentityRefusal, Reply as IdentityReply,
     Request as IdentityRequest, Ticket,
 };
-use nova_package::Package;
+use nova_package::{Author, Package};
 use nova_package_protocol::{
     ADMINISTRATION, Application, MEMORY, Proposal, Refusal, Reply, Request,
 };
@@ -216,7 +216,7 @@ impl PackageService {
                 let result = self.settle(result)?;
                 Ok(result.map(|proposal| {
                     Reply::Proposal(Proposal {
-                        is_known: proposal.is_known,
+                        author: proposal.author,
                         previous: proposal.previous,
                     })
                 }))
@@ -239,8 +239,12 @@ impl PackageService {
                 if let Some(name) = name {
                     self.audit
                         .record(manager, "applicazione-installata", &name, outcome(&result));
+                    if result == Ok(Author::Successor) {
+                        self.audit
+                            .record(manager, "editore-cambiato", &name, Outcome::Success);
+                    }
                 }
-                Ok(result.map(|()| Reply::Done))
+                Ok(result.map(|_| Reply::Done))
             }
             Request::Cancel => {
                 self.packages.cancel()?;

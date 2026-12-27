@@ -1,7 +1,8 @@
 //! Creazione e controllo di pacchetti interi.
 
 use nova_package::{
-    Error, File, Fingerprint, MAGIC, PREFIX, Package, PublicKey, SecretKey, build, head_length,
+    Error, File, Fingerprint, MAGIC, PREFIX, Package, PublicKey, SecretKey, build, hand_over,
+    head_length, is_successor,
 };
 
 const MANIFEST: &str = "identificativo = editor\nnome = Editor\nversione = 1.0.0\neditore = Anna\n";
@@ -99,4 +100,35 @@ fn a_signed_package_can_still_be_wrong() {
     ));
     let mut files = [file("../accesso", b"")];
     assert_eq!(build(MANIFEST, &mut files, &key), Err(Error::Files));
+}
+
+#[test]
+fn a_new_key_needs_the_signature_of_the_previous_one() {
+    let key = |byte| SecretKey::new(&[byte; 32]);
+    let line = |name, old, new| hand_over(name, &key(old), &key(new).public()) + "\n";
+    let build = |lines: &str, signer| {
+        let manifest = format!("{MANIFEST}{lines}");
+        build(&manifest, &mut [file("programma", b"codice")], &key(signer))
+    };
+    let both = line("editor", 1, 2) + &line("editor", 2, 3);
+    let package = Package::parse(&build(&both, 3).unwrap()).unwrap();
+    let is_successor = |old: u8| is_successor(&package.manifest, &package.key, &key(old).public());
+    assert!(is_successor(1) && is_successor(2));
+    // Nemmeno la chiave attuale succede a sé stessa.
+    assert!(!is_successor(3) && !is_successor(4));
+
+    let reversed = line("editor", 2, 3) + &line("editor", 1, 2);
+    let returned = line("editor", 1, 2) + &line("editor", 2, 1);
+    let altered = line("editor", 1, 2).replacen("e = 8", "e = 9", 1);
+    let other = line("motore", 1, 2);
+    for (lines, signer) in [
+        (&both, 2),
+        (&reversed, 3),
+        (&returned, 1),
+        (&altered, 2),
+        (&other, 2),
+        (&line("editor", 1, 1), 1),
+    ] {
+        assert_eq!(build(lines, signer), Err(Error::Succession), "{lines}");
+    }
 }

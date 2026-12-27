@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use nova_backup::{Archive, Existing, RecoveryKey};
-use nova_package::SecretKey;
+use nova_package::{SecretKey, hand_over};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 
 use crate::desktop::Script;
@@ -212,6 +212,7 @@ pub(crate) fn create_packages(directory: &Path, programs: &[(&str, PathBuf)]) ->
     fs::create_dir_all(&packages)?;
     let owner = SecretKey::new(&[1; 32]);
     let stranger = SecretKey::new(&[2; 32]);
+    let heir = SecretKey::new(&[3; 32]);
     let create = |file: &str, name: &str, version: &str, key, rest: &str| -> Result<_, Error> {
         let folder = directory.join("pacchetti").join(file);
         fs::create_dir_all(folder.join("risorse/immagini"))?;
@@ -238,6 +239,16 @@ pub(crate) fn create_packages(directory: &Path, programs: &[(&str, PathBuf)]) ->
     create("editor-1", "editor", "1.0.0", &owner, needs)?;
     create("editor-2", "editor", "2.0.0", &owner, needs)?;
     create("editor-estraneo", "editor", "3.0.0", &stranger, needs)?;
+    // La nuova chiave è autorizzata da quella del proprietario, che dopo non vale più.
+    let change = hand_over("editor", &owner, &heir.public());
+    create(
+        "editor-3",
+        "editor",
+        "3.0.0",
+        &heir,
+        &format!("{needs}{change}\n"),
+    )?;
+    create("editor-vecchia-chiave", "editor", "4.0.0", &owner, needs)?;
     let altered = create("editor-alterato", "editor", "2.1.0", &owner, needs)?;
     let mut content = fs::read(&altered)?;
     *content.last_mut().ok_or("pacchetto vuoto")? ^= 1;
@@ -1017,8 +1028,8 @@ pub(crate) fn check_packages(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
     let folder = "/programmi/applicazioni";
     expect_file(&volume, &format!("{folder}/motore/programma"), b"nessuno")?;
-    let owner = SecretKey::new(&[1; 32]).public();
-    let publishers = format!("editor {owner}\nmotore {owner}\n");
+    let [owner, heir] = [1, 3].map(|byte| SecretKey::new(&[byte; 32]).public());
+    let publishers = format!("editor {heir}\nmotore {owner}\n");
     expect_file(
         &volume,
         &format!("{folder}/.editori"),
@@ -1044,6 +1055,9 @@ pub(crate) fn check_packages(directory: &Path) -> Result<(), Error> {
         "editore-diverso editor vietata",
         "applicazione-installata editor vietata",
         "applicazione-installata editor riuscita",
+        "applicazione-installata editor riuscita",
+        "editore-cambiato editor riuscita",
+        "editore-diverso editor vietata",
         "applicazione-rimossa motore fallita",
         "applicazione-rimossa editor riuscita",
         "applicazione-rimossa sconosciuto fallita",

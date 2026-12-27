@@ -155,6 +155,15 @@ pub(crate) enum Second {
     Failed,
     /// Da installare: la prima ne ha solo l'immagine firmata.
     Downloaded,
+    /// Da scaricare da un server.
+    Published,
+}
+
+impl Second {
+    /// Vero se la installa la prima versione, durante la prova.
+    pub(crate) fn is_installed(self) -> bool {
+        matches!(self, Self::Downloaded | Self::Published)
+    }
 }
 
 impl Devices {
@@ -1266,6 +1275,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Pacchetti alterati o di altri rifiutati",
             "Applicazione installata avviata: 2.0.0",
             "Applicazione aggiornata",
+            "Chiave dell'editore sostituita",
             "Applicazione rimossa",
             "Nessun altro accesso",
             "Sistema chiuso",
@@ -1524,6 +1534,28 @@ pub(crate) const ALL: &[Scenario] = &[
             "Versione del sistema: 1.0.0",
             "Immagini alterate rifiutate",
             "Nuova versione installata: 1.1.0",
+            "Riavvio del computer",
+            "Versione del sistema: 1.1.0, in prova",
+            "Versione confermata",
+            "Nessun altro accesso",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "aggiornamento-rete",
+        description: "una nuova versione del sistema viene trovata, scaricata, installata e provata",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Slots(Second::Published),
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Versione del sistema: 1.0.0",
+            "Nuova versione disponibile: 1.1.0",
+            "Nuova versione scaricata e installata",
             "Riavvio del computer",
             "Versione del sistema: 1.1.0, in prova",
             "Versione confermata",

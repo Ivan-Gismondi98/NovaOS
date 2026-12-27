@@ -32,7 +32,7 @@ Come descritto in [Pacchetti](../apps/pacchetti.md). Formato ed estensione resta
 ## Conseguenze
 
 - La chiave identifica chi pubblica. Un aggiornamento dovrà avere la stessa chiave della versione installata.
-- Servirà un modo per sostituire e revocare le chiavi prima di una distribuzione pubblica.
+- Servirà un modo per sostituire e revocare le chiavi prima di una distribuzione pubblica. La sostituzione è nella [decisione 0118](0118-cambio-di-chiave.md).
 - Il manifesto delle applicazioni installate ora richiede identificativo, nome, versione ed editore.
 - Nuove dipendenze con licenza BSD-3-Clause, che chiede di riportarne il testo in ciò che si distribuisce.
 

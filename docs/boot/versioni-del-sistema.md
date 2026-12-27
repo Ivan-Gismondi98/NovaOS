@@ -1,6 +1,6 @@
 # Versioni del sistema
 
-Il disco contiene due posti per il sistema, A e B. Una nuova versione va nel posto che non si usa: se non riesce ad avviarsi, il computer torna da solo a quella precedente. Le scelte e i motivi sono nelle decisioni [0065](../decisions/0065-versioni-del-sistema.md) e [0066](../decisions/0066-installazione-delle-versioni.md).
+Il disco contiene due posti per il sistema, A e B. Una nuova versione va nel posto che non si usa: se non riesce ad avviarsi, il computer torna da solo a quella precedente. Le scelte e i motivi sono nelle decisioni [0065](../decisions/0065-versioni-del-sistema.md), [0066](../decisions/0066-installazione-delle-versioni.md) e [0119](../decisions/0119-ricerca-delle-versioni.md).
 
 **Per ora funziona solo nei dischi preparati per QEMU:** NOVA OS non si installa ancora su un computer.
 
@@ -12,6 +12,7 @@ Il disco contiene due posti per il sistema, A e B. Una nuova versione va nel pos
 | `boot/nova-system-image` | Immagine firmata di una versione e regole per installarla, provate su Linux |
 | `services/nova-update-service` | Servizio `aggiornamenti`, che scrive la nuova versione nel posto libero |
 | `services/nova-update-client` | Accesso al servizio per la sessione |
+| `services/nova-update-downloader` | Ricerca e scaricamento delle nuove versioni, provati su Linux |
 
 ## Disco
 
@@ -45,6 +46,24 @@ firmware ── nova-boot-selector ── Limine del posto scelto ── kernel 
 
 Il tentativo è già contato prima dell'avvio: conta anche se il computer si blocca o si spegne. Un'interruzione mentre si scrive lo stato lascia quello precedente.
 
+## Ricerca e scaricamento
+
+Le nuove versioni stanno in una cartella pubblicata da un server HTTP qualsiasi:
+
+| File | Contenuto |
+|---|---|
+| `versione.nova` | Annuncio: numero della versione più recente, scadenza, byte dell'immagine e firma |
+| `sistema-1.2.3.nova` | Immagine della versione annunciata |
+
+1. Il programma scarica l'annuncio e ne controlla la firma, con la stessa chiave delle immagini. Se è scaduto non lo usa.
+2. Se la versione è successiva a quella attiva, la propone.
+3. Dell'immagine legge prima l'intestazione: firma, versione e lunghezza devono corrispondere all'annuncio.
+4. Consegna il resto al servizio `aggiornamenti` man mano che arriva, senza conservarne una copia. Se la rete si interrompe, annulla.
+
+Il programma non ha alcun potere sul sistema: il servizio ripete tutti i controlli descritti qui sotto.
+
+La scadenza serve contro chi controlla la rete e ripropone un vecchio annuncio per nascondere una correzione: dopo quella data la ricerca segnala un errore, invece di dire che il sistema è aggiornato.
+
 ## Installazione
 
 1. Un amministratore ripete la password e ottiene un biglietto monouso, che dà cinque minuti per cominciare.
@@ -59,21 +78,23 @@ Il riavvio lo può chiedere soltanto il programma di accesso, quando nessuna ses
 
 ## Prove
 
-Su Linux: ogni passaggio tra versioni, la scrittura interrotta in ogni byte e ogni bit alterato; immagini alterate, incomplete, troppo grandi o meno recenti.
+Su Linux: annunci scaduti, alterati o interrotti e immagini diverse da quella annunciata; ogni passaggio tra versioni, la scrittura interrotta in ogni byte e ogni bit alterato; immagini alterate, incomplete, troppo grandi o meno recenti.
 
 In QEMU, dal firmware in poi:
 
 - `versione-nuova`: la nuova versione supera la prova e diventa quella attiva;
 - `versione-errata`: alla nuova versione manca un servizio. Dopo due tentativi parte quella precedente, e un suono lo segnala;
 - `versione-fallita`: agli avvii successivi il fallimento non si segnala di nuovo;
-- `aggiornamento`: un amministratore installa un'immagine firmata, dopo che due alterate sono state rifiutate. Il computer si riavvia, prova la nuova versione e la conferma.
+- `aggiornamento`: un amministratore installa un'immagine firmata, dopo che due alterate sono state rifiutate. Il computer si riavvia, prova la nuova versione e la conferma;
+- `aggiornamento-rete`: la nuova versione viene trovata e scaricata da un server, poi installata e provata allo stesso modo.
 
 Alla fine Linux controlla stato, volumi e registro.
 
 ## Limiti attuali
 
-- L'immagine arriva da un file: mancano la ricerca e il download delle nuove versioni, e il programma per l'utente.
-- Le immagini le prepara solo la prova `aggiornamento`, con una chiave pubblica. Chiave definitiva e strumento di pubblicazione arriveranno con l'installazione su computer.
+- Manca il programma per l'utente, con la ricerca periodica. L'indirizzo da cui scaricare non è ancora deciso.
+- Lo scaricamento non è cifrato: chi osserva la rete vede quale versione si scarica, ma non può alterarla. Se si interrompe, ricomincia da capo.
+- Immagini e annunci li preparano solo le prove, con una chiave pubblica. Chiave definitiva e strumento di pubblicazione arriveranno con l'installazione su computer.
 - Se si blocca il kernel, o se il programma iniziale rinuncia prima di leggere lo stato, il computer va riavviato a mano.
 - La firma non viene controllata all'avvio: chi può scrivere sul disco può sostituire il sistema. Serve Secure Boot.
 - Gli aggiornamenti non sostituiscono il programma di scelta.

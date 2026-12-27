@@ -25,6 +25,7 @@ Comandi:
 
 Uso di key, package e repository:
   cargo nova key <file>
+  cargo nova change-key <cartella> --key <file della vecchia chiave> --new <nuova chiave pubblica>
   cargo nova package <cartella> --key <file> --output <file.nova>
   cargo nova repository <cartella> --key <file> --name <nome> --days <validità>
 
@@ -69,6 +70,7 @@ pub(crate) enum Command {
     Vm(VmOptions),
     /// File in cui scrivere una nuova chiave.
     Key(PathBuf),
+    ChangeKey(ChangeKeyOptions),
     Package(PackageOptions),
     Repository(RepositoryOptions),
     /// Ricalcola la statistica del README.
@@ -83,6 +85,16 @@ pub(crate) struct PackageOptions {
     pub(crate) folder: PathBuf,
     pub(crate) key: PathBuf,
     pub(crate) output: PathBuf,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ChangeKeyOptions {
+    /// Cartella dell'applicazione, con il manifesto da completare.
+    pub(crate) folder: PathBuf,
+    /// Chiave usata finora.
+    pub(crate) key: PathBuf,
+    /// Chiave pubblica di chi firmerà le prossime versioni.
+    pub(crate) new: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -125,6 +137,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         Some("run") => return parse_options(Kind::Run, args),
         Some("scenarios") => return parse_options(Kind::Scenarios, args),
         Some("vm") => return parse_options(Kind::Vm, args),
+        Some("change-key") => return parse_change_key(args),
         Some("key") => Command::Key(args.next().ok_or("manca il file della chiave")?.into()),
         Some("package") => return parse_package(args),
         Some("repository") => return parse_repository(args),
@@ -207,6 +220,26 @@ fn parse_package(mut args: impl Iterator<Item = OsString>) -> Result<Command, St
         folder: folder.into(),
         key: key.ok_or("manca --key")?,
         output: output.ok_or("manca --output")?,
+    }))
+}
+
+fn parse_change_key(mut args: impl Iterator<Item = OsString>) -> Result<Command, String> {
+    let folder = args.next().ok_or("manca la cartella dell'applicazione")?;
+    let (mut key, mut new) = (None, None);
+    while let Some(option) = args.next() {
+        let value = args
+            .next()
+            .ok_or_else(|| format!("manca il valore di {}", option.display()))?;
+        match option.to_str() {
+            Some("--key") => key = Some(value.into()),
+            Some("--new") => new = value.into_string().ok(),
+            _ => return Err(format!("opzione sconosciuta: {}", option.display())),
+        }
+    }
+    Ok(Command::ChangeKey(ChangeKeyOptions {
+        folder: folder.into(),
+        key: key.ok_or("manca --key")?,
+        new: new.ok_or("manca --new, o non è un testo")?,
     }))
 }
 
@@ -340,6 +373,14 @@ mod tests {
                 output: "e.nova".into(),
             }))
         );
+        assert_eq!(
+            parse_text(&["change-key", "editor", "--key", "firma", "--new", "0a"]),
+            Ok(Command::ChangeKey(ChangeKeyOptions {
+                folder: "editor".into(),
+                key: "firma".into(),
+                new: "0a".into(),
+            }))
+        );
     }
 
     #[test]
@@ -361,6 +402,7 @@ mod tests {
             &["vm", "--timeout", "presto"],
             &["key"],
             &["key", "uno", "due"],
+            &["change-key", "editor", "--key", "firma"],
             &["package", "editor", "--key", "firma"],
             &["package", "editor", "--output", "e.nova"],
             &["package", "editor", "--key"],

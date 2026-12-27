@@ -6,7 +6,7 @@ use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use nova_package::{PREFIX, Package, SecretKey};
+use nova_package::{PREFIX, Package, SecretKey, is_successor};
 use nova_repository::{Entry, FILE, Index, is_valid_path};
 
 use crate::Error;
@@ -44,8 +44,14 @@ pub(crate) fn write(folder: &Path, name: &str, days: u32, key: &SecretKey) -> Re
         let entry = read(&file.path(), path)?;
         let name = entry.manifest.name.clone();
         if let Some(other) = entries.get(&name) {
-            // Chi la pubblica deve restare lo stesso, altrimenti nessuno potrebbe aggiornarla.
-            if other.key != entry.key {
+            // Chi la pubblica deve restare lo stesso, o essere autorizzato: altrimenti nessuno potrebbe aggiornarla.
+            let is_newer = other.manifest.version < entry.manifest.version;
+            let (old, new) = if is_newer {
+                (other, &entry)
+            } else {
+                (&entry, other)
+            };
+            if old.key != new.key && !is_successor(&new.manifest, &new.key, &old.key) {
                 return Err(format!("{name} ha pacchetti con chiavi diverse").into());
             }
             if other.manifest.version >= entry.manifest.version {

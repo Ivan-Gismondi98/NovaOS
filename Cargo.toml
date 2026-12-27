@@ -113,6 +113,7 @@ members = [
     "services/nova-startup",
     "services/nova-system",
     "services/nova-update-client",
+    "services/nova-update-downloader",
     "services/nova-update-protocol",
     "services/nova-update-service",
     "storage/nova-backup",

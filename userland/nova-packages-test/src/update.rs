@@ -2,12 +2,14 @@
 
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use nova_identity_client::Identity;
 use nova_rt::ipc::Message;
 use nova_supervision::system;
 use nova_system_image::{PREFIX, head_length};
 use nova_update_client::{Error, Installer, Refusal, Request, SERVICE, Updates, Versions};
+use nova_update_downloader::{Source, install};
 
 use crate::session::{TIMEOUT, authorize, service};
 
@@ -89,4 +91,35 @@ pub(crate) fn run(identity: &Identity) {
     assert_eq!(updates.versions(TIMEOUT).unwrap(), versions);
     let [major, minor, patch] = version;
     println!("Nuova versione installata: {major}.{minor}.{patch}");
+}
+
+/// Come [`run`], con l'immagine pubblicata da un server. `source` indica dove.
+pub(crate) fn run_online(identity: &Identity, source: &str) {
+    let source = Source::parse(source).unwrap();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let now = now.as_secs();
+    let updates = Updates(service(SERVICE));
+    let active = updates.versions(TIMEOUT).unwrap().active;
+    assert_eq!(source.check([1, 1, 0], now).unwrap(), None);
+    let announcement = source.check(active, now).unwrap().unwrap();
+    let [major, minor, patch] = announcement.version;
+    println!("Nuova versione disponibile: {major}.{minor}.{patch}");
+
+    let administrator = updates.administer(authorize(identity), TIMEOUT).unwrap();
+    let installer = administrator.installer(TIMEOUT).unwrap();
+    let mut received = 0;
+    install(
+        &source,
+        &announcement,
+        &administrator,
+        &installer,
+        |count| {
+            received = count;
+        },
+    )
+    .unwrap();
+    assert_eq!(received, announcement.length);
+    let ready = updates.versions(TIMEOUT).unwrap().ready;
+    assert_eq!(ready, Some(announcement.version));
+    println!("Nuova versione scaricata e installata");
 }

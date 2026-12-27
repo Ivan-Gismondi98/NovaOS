@@ -65,6 +65,7 @@ fn main() -> ExitCode {
         Command::Scenarios(options) => scenario::run_all(&options),
         Command::Vm(options) => vm::run(&options),
         Command::Key(path) => package::create_key(&path),
+        Command::ChangeKey(options) => package::change_key(&options),
         Command::Package(options) => package::create(&options),
         Command::Repository(options) => repository::create(&options),
         Command::Progress => progress::update(),

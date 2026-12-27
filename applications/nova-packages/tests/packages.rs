@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use nova_app_manifest::Version;
-use nova_package::{File, Fingerprint, PublicKey, SecretKey, build};
-use nova_packages::{Error, NEW, OLD, Packages, Refusal, SWAP, Storage};
+use nova_package::{Author, File, Fingerprint, PublicKey, SecretKey, build, hand_over};
+use nova_packages::{Error, NEW, OLD, Packages, Proposal, Refusal, SWAP, Storage};
 
 /// `None` indica una cartella.
 type Tree = BTreeMap<String, Option<Vec<u8>>>;
@@ -198,10 +198,10 @@ fn install(packages: &mut Packages<Memory>, sample: &Sample) -> Outcome {
     for part in sample.content.chunks(3) {
         packages.receive(part)?;
     }
-    packages.commit(sample.key)
+    packages.commit(sample.key).map(|_| ())
 }
 
-fn refused(refusal: Refusal) -> Outcome {
+fn refused<T>(refusal: Refusal) -> Result<T, Error<Broken>> {
     Err(Error::Refused(refusal))
 }
 
@@ -221,7 +221,7 @@ fn an_application_is_installed_updated_and_removed() {
     let mut packages = Packages::open(memory.clone(), SYSTEM).unwrap();
     let first = sample("editor", "1.0.0", "", 1);
     let proposal = packages.begin(&first.head).unwrap();
-    assert!(!proposal.is_known);
+    assert_eq!(proposal.author, Author::New);
     assert_eq!(proposal.previous, None);
     assert_eq!(proposal.content_length, first.content.len() as u64);
     assert_eq!(packages.commit(first.key), refused(Refusal::Content));
@@ -234,11 +234,11 @@ fn an_application_is_installed_updated_and_removed() {
 
     let second = sample("editor", "1.1.0", "", 1);
     let proposal = packages.begin(&second.head).unwrap();
-    assert!(proposal.is_known);
+    assert_eq!(proposal.author, Author::Known);
     assert_eq!(proposal.previous, Version::parse("1.0.0"));
     assert_eq!(
         packages.begin(&second.head).err(),
-        refused(Refusal::Order).err()
+        refused::<Proposal>(Refusal::Order).err()
     );
     packages.cancel().unwrap();
     install(&mut packages, &second).unwrap();
@@ -323,6 +323,50 @@ fn rules_protect_what_is_installed() {
     let mut packages = Packages::open(memory, SYSTEM).unwrap();
     let other = sample("editor", "1.0.0", "", 2);
     assert_eq!(install(&mut packages, &other), refused(Refusal::Publisher));
+}
+
+/// La chiave 1 cede l'applicazione alla 2, che la cede alla 3.
+#[test]
+fn a_key_can_be_replaced() {
+    let line = |old, new| hand_over("editor", &key(old), &key(new).public()) + "\n";
+    let first = sample("editor", "1.0.0", "", 1);
+    let second = sample("editor", "1.1.0", &line(1, 2), 2);
+    let third = sample("editor", "1.2.0", &(line(1, 2) + &line(2, 3)), 3);
+    let publisher = refused(Refusal::Publisher);
+    for skips in [false, true] {
+        let memory = Memory::default();
+        let mut packages = Packages::open(memory.clone(), SYSTEM).unwrap();
+        install(&mut packages, &first).unwrap();
+        // Una chiave non si autorizza da sola, e l'autorizzazione vale per una sola applicazione.
+        let stranger = sample("editor", "1.1.0", "", 2);
+        assert_eq!(install(&mut packages, &stranger), publisher);
+        if !skips {
+            assert_eq!(
+                packages.begin(&second.head).unwrap().author,
+                Author::Successor
+            );
+            packages.receive(&second.content).unwrap();
+            assert_eq!(packages.commit(second.key), Ok(Author::Successor));
+            // La vecchia chiave non vale più, nemmeno dopo un riavvio.
+            let update = sample("editor", "1.1.1", "", 1);
+            assert_eq!(install(&mut packages, &update), publisher);
+            packages = Packages::open(memory, SYSTEM).unwrap();
+            assert_eq!(install(&mut packages, &update), publisher);
+            assert_eq!(packages.begin(&second.head).unwrap().author, Author::Known);
+            packages.cancel().unwrap();
+        }
+        assert_eq!(
+            packages.begin(&third.head).unwrap().author,
+            Author::Successor
+        );
+        packages.cancel().unwrap();
+        install(&mut packages, &third).unwrap();
+        assert_eq!(packages.installed()[0].key, Some(third.key));
+        assert_eq!(
+            install(&mut packages, &sample("editor", "1.3.0", "", 2)),
+            publisher
+        );
+    }
 }
 
 #[test]

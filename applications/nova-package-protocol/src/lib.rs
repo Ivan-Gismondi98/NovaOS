@@ -13,7 +13,7 @@ use alloc::string::String;
 use core::time::Duration;
 
 use nova_app_manifest::{Platform, Version};
-use nova_package::{MAX_HEAD, PublicKey};
+use nova_package::{Author, MAX_HEAD, PublicKey};
 
 /// Identifica il protocollo; i 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x504b_0001;
@@ -67,8 +67,7 @@ pub struct Application {
 /// Rapporto tra un pacchetto e ciò che è installato.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Proposal {
-    /// La stessa chiave ha già pubblicato questa applicazione su questo computer.
-    pub is_known: bool,
+    pub author: Author,
     /// Versione che verrebbe sostituita.
     pub previous: Option<Version>,
 }
@@ -261,7 +260,12 @@ impl Reply {
                 103
             }
             Self::Proposal(proposal) => {
-                writer.bytes(&[u8::from(proposal.is_known)])?;
+                let author = match proposal.author {
+                    Author::New => 0,
+                    Author::Known => 1,
+                    Author::Successor => 2,
+                };
+                writer.bytes(&[author])?;
                 writer.option(proposal.previous, Writer::version)?;
                 104
             }
@@ -300,13 +304,18 @@ impl Reply {
                 })
             }
             104 => {
-                let is_known = reader.flag()?;
+                let author = match reader.bytes()? {
+                    [0] => Author::New,
+                    [1] => Author::Known,
+                    [2] => Author::Successor,
+                    _ => return None,
+                };
                 let previous = if reader.flag()? {
                     Some(reader.version()?)
                 } else {
                     None
                 };
-                Self::Proposal(Proposal { is_known, previous })
+                Self::Proposal(Proposal { author, previous })
             }
             105 => Self::Refused(Refusal::decode(&mut reader)?),
             _ => return None,
@@ -437,11 +446,15 @@ mod tests {
             Reply::Application(application),
             Reply::Application(unsigned),
             Reply::Proposal(Proposal {
-                is_known: false,
+                author: Author::New,
                 previous: None,
             }),
             Reply::Proposal(Proposal {
-                is_known: true,
+                author: Author::Successor,
+                previous: None,
+            }),
+            Reply::Proposal(Proposal {
+                author: Author::Known,
                 previous: Some(VERSION),
             }),
         ];
@@ -450,7 +463,7 @@ mod tests {
             let (kind, length) = reply.encode(&mut buffer).unwrap();
             assert_eq!(Reply::decode(kind, &buffer[..length]), Some(reply));
         }
-        assert_eq!(Reply::decode(104, &[2, 0]), None);
+        assert_eq!(Reply::decode(104, &[3, 0]), None);
         assert_eq!(Reply::decode(105, &[13]), None);
         assert_eq!(Reply::decode(1, b""), None);
     }

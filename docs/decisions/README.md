@@ -259,3 +259,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0115](0115-copie-automatiche.md) | Copie di sicurezza automatiche | Approvata per delega, da rivedere |
 | [0116](0116-exfat.md) | Lettura di exFAT | Approvata per delega, da rivedere |
 | [0117](0117-installazione-da-usb.md) | Installazione da una chiavetta USB | Approvata per delega, da rivedere |
+| [0118](0118-cambio-di-chiave.md) | Cambio della chiave di chi pubblica | Approvata per delega, da rivedere |
+| [0119](0119-ricerca-delle-versioni.md) | Ricerca delle nuove versioni del sistema | Approvata per delega, da rivedere |
