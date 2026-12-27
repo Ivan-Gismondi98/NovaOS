@@ -5,14 +5,16 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use nova_file_choice::Wanted;
+use nova_file_choice::{MAX_FILE, Request, Wanted};
 use nova_ui::Application;
 use nova_ui::core::{Action, Layer, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
-use rusty_files::{Content, Disk, Disks, Finder, Item, about, read_folder};
+use rusty_files::{Content, Disk, Disks, Finder, Item, about, check_name, read_folder};
+
+use crate::save::save;
 
 use crate::view::{
-    CANCEL, CHOOSE, CONTENT, DISK, DOCUMENTS, ITEM, LIST, MAX_SHOWN, SEARCH, SIDEBAR, UP,
+    CANCEL, CHOOSE, CONTENT, DISK, DOCUMENTS, ITEM, LIST, MAX_SHOWN, NAME, SEARCH, SIDEBAR, UP,
 };
 
 /// Ogni quanto si cercano i dischi collegati e tolti.
@@ -23,12 +25,21 @@ pub trait Owner {
     /// Le consegna una copia. L'errore è una frase per l'utente.
     fn send(&mut self, name: &str, content: &[u8]) -> Result<(), String>;
 
+    /// Il file che voleva salvare lo è, con questo nome.
+    fn saved(&mut self, name: &str);
+
     /// È finita, o non vuole più il file.
     fn is_gone(&self) -> bool;
 
     /// Da attendere insieme agli eventi della finestra, per accorgersi che l'applicazione è finita.
     #[cfg(target_os = "nova")]
     fn handle(&self) -> &nova_rt::ipc::Handle;
+}
+
+/// Un file da salvare.
+pub(crate) struct Draft {
+    pub(crate) name: TextEdit,
+    content: Vec<u8>,
 }
 
 pub struct Chooser {
@@ -39,7 +50,10 @@ pub struct Chooser {
     last_look: Instant,
     /// Nome dell'applicazione, per l'utente.
     pub(crate) owner: String,
+    /// Quali file si vedono.
     pub(crate) wanted: Wanted,
+    /// Assente quando l'applicazione vuole ricevere un file.
+    pub(crate) draft: Option<Draft>,
     asker: Box<dyn Owner>,
     pub(crate) folder: PathBuf,
     /// Cartelle, e file che l'applicazione accetta.
@@ -65,9 +79,27 @@ impl Chooser {
         root: PathBuf,
         disks: Box<dyn Disks>,
         owner: &str,
-        wanted: Wanted,
+        request: Request,
         asker: Box<dyn Owner>,
     ) -> Self {
+        let (wanted, draft) = match request {
+            Request::Open(wanted) => (Some(wanted), None),
+            Request::Save(file) => {
+                // Lo propone l'applicazione: uno che non va bene lascia il campo vuoto.
+                let proposed = Some(file.name).filter(|name| check_name(name).is_ok());
+                let proposed = proposed.unwrap_or_default();
+                // L'estensione dice che file è, e non si sceglie: si aggiunge alla fine.
+                let parts = proposed.rsplit_once('.').and_then(|(name, ending)| {
+                    let ending = ending.to_ascii_lowercase();
+                    Some((name, Wanted::new(&[&ending], MAX_FILE)?))
+                });
+                let (name, wanted) = parts.unzip();
+                let name = TextEdit::with_text(name.unwrap_or(&proposed));
+                let content = file.content;
+                (wanted, Some(Draft { name, content }))
+            }
+        };
+        let wanted = wanted.unwrap_or_else(Wanted::any);
         let mut chooser = Self {
             folder: root.clone(),
             root,
@@ -76,6 +108,7 @@ impl Chooser {
             last_look: Instant::now(),
             owner: owner.into(),
             wanted,
+            draft,
             asker,
             items: Vec::new(),
             hidden: 0,
@@ -169,6 +202,8 @@ impl Chooser {
         let path = item.path.clone();
         if item.is_folder {
             self.open(path);
+        } else if self.draft.is_some() {
+            // Un file che esiste già non si sostituisce.
         } else if self.chosen.as_ref() == Some(&path) {
             // Come un doppio clic.
             self.send();
@@ -200,6 +235,33 @@ impl Chooser {
         }
     }
 
+    fn save(&mut self) {
+        let Some(draft) = &self.draft else {
+            return;
+        };
+        let mut name = draft.name.text().trim().to_owned();
+        if !name.is_empty() && !self.wanted.accepts(&name) {
+            name.extend(self.wanted.endings().take(1).flat_map(|end| [".", end]));
+        }
+        let disk = self.disk().cloned();
+        let saved = check_name(&name).map_err(String::from).and_then(|()| {
+            if let Some(disk) = &disk {
+                self.disks.change(disk)?;
+            }
+            let written = save(&self.folder, &name, &draft.content);
+            // Anche dopo un errore, altrimenti il disco non si potrebbe togliere.
+            let closed = disk.map_or(Ok(()), |disk| self.disks.save(&disk));
+            written.and(closed)
+        });
+        match saved {
+            Ok(()) => {
+                self.asker.saved(&name);
+                self.is_finished = true;
+            }
+            Err(problem) => self.problem = Some(problem),
+        }
+    }
+
     fn activate(&mut self, id: WidgetId) {
         let at =
             |list: WidgetId, count: usize| (0..count).find(|index| id == list.item(*index as u32));
@@ -215,6 +277,7 @@ impl Chooser {
                         self.open(folder.into());
                     }
                 }
+                CHOOSE if self.draft.is_some() => self.save(),
                 CHOOSE => self.send(),
                 CANCEL => self.is_finished = true,
                 _ => {}
@@ -263,6 +326,13 @@ impl Application for Chooser {
                 self.problem = None;
                 self.read();
             }
+            Action::Edit(NAME, command) => {
+                if let Some(draft) = &mut self.draft {
+                    draft.name.apply(command);
+                    self.problem = None;
+                }
+            }
+            Action::Submit(NAME) => self.save(),
             Action::Scroll(LIST | CONTENT, offset) => self.scroll = offset,
             Action::Scroll(SIDEBAR, offset) => self.sidebar_scroll = offset,
             _ => {}

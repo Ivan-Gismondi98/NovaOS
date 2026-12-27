@@ -38,7 +38,7 @@ La richiesta passa dall'ingresso con cui un'applicazione apre le finestre (`Door
 
 ## Limiti
 
-- Si sceglie un file da leggere, non un posto in cui salvare. Il primo a servirsene sarà RustyShot.
+- Si sceglie un file da leggere. Per salvarne uno vale la decisione [0206](0206-salvare-dove-vuole-l-utente.md).
 - Un disco esterno resta scrivibile per la finestra, che non lo modifica: il servizio dei dischi non ha ancora una sola lettura.
 - Un suono deve essere un WAV stereo a 16 bit e 48 000 campioni al secondo, lungo al massimo 10 secondi. Gli altri vengono rifiutati con un messaggio, non convertiti.
 

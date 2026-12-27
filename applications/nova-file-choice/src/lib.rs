@@ -2,7 +2,8 @@
 //!
 //! Un programma non vede i documenti: chiede al gestore delle applicazioni di aprire la finestra di sistema, e
 //! riceve un canale verso di lei, [`Pending`]. L'utente sceglie, e per quel canale arriva **una copia** del file, con
-//! il solo nome: non la sua cartella. Se l'utente rinuncia il canale si chiude. **Protocollo provvisorio.**
+//! il solo nome: non la sua cartella. Per salvarne uno il programma consegna il contenuto e un nome proposto, e riceve
+//! quello scelto. Se l'utente rinuncia il canale si chiude. **Protocollo provvisorio.**
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -63,6 +64,25 @@ impl Pending {
         Ok(Self(channel))
     }
 
+    /// Consegna alla finestra il file da salvare. Il canale è quello di `nova_display_client::Door::save_file`.
+    pub fn save(channel: Channel, name: &str, content: &[u8]) -> Result<Self, CallError> {
+        send(&channel, protocol::SAVE, name, content)?;
+        Ok(Self(channel))
+    }
+
+    /// Dopo [`Self::save`]: il nome del file salvato, o niente se l'utente ha rinunciato. Assente finché non decide.
+    pub fn saved(&self) -> Option<Option<String>> {
+        let mut data = [0; MAX_LENGTH];
+        match self.0.receive(&mut data, NOW) {
+            Err(CallError::TimedOut) => None,
+            Ok(received) if (received.protocol, received.kind) == (PROTOCOL, protocol::SAVED) => {
+                let name = str::from_utf8(&data[..received.length]).ok();
+                Some(name.filter(|name| !name.is_empty()).map(Into::into))
+            }
+            _ => Some(None),
+        }
+    }
+
     /// Da attendere insieme agli eventi della propria finestra.
     #[must_use]
     pub fn handle(&self) -> &Handle {
@@ -100,21 +120,53 @@ fn read(data: &[u8], memory: SharedMemory) -> Option<Chosen> {
     })
 }
 
+/// Consegna una copia di un file, che chi la riceve può soltanto leggere.
+fn send(channel: &Channel, kind: u32, name: &str, content: &[u8]) -> Result<(), CallError> {
+    // Una memoria non può essere vuota.
+    let memory = SharedMemory::new(content.len().max(1).next_multiple_of(PAGE))?;
+    if !content.is_empty() {
+        memory.map(true)?.write(0, content);
+    }
+    let handle = memory.0.duplicate(Rights::READ | Rights::TRANSFER)?;
+    let mut data = [0; MAX_LENGTH];
+    let length = protocol::encode_file(content.len(), name, &mut data);
+    let mut message = Message {
+        protocol: PROTOCOL,
+        kind,
+        data: &data[..length],
+        handles: [Some(handle), None, None, None],
+    };
+    channel.send(&mut message, NOW)
+}
+
+/// Che cosa vuole il programma.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    Open(Wanted),
+    /// Un file da salvare, con il nome proposto.
+    Save(Chosen),
+}
+
 /// L'altra parte: la finestra con cui l'utente sceglie.
 #[derive(Debug)]
 pub struct Asker(Channel);
 
 impl Asker {
-    /// Attende di sapere che file serve. `None` se il programma ha rinunciato o non segue il protocollo.
+    /// Attende di sapere che cosa serve. `None` se il programma ha rinunciato o non segue il protocollo.
     #[must_use]
-    pub fn new(channel: Channel) -> Option<(Self, Wanted)> {
+    pub fn new(channel: Channel) -> Option<(Self, Request)> {
         let mut data = [0; MAX_LENGTH];
         let received = channel.receive(&mut data, TIMEOUT).ok()?;
-        if (received.protocol, received.kind) != (PROTOCOL, protocol::OPEN) {
-            return None;
-        }
-        let wanted = Wanted::decode(&data[..received.length])?;
-        Some((Self(channel), wanted))
+        let data = &data[..received.length];
+        let request = match (received.protocol, received.kind) {
+            (PROTOCOL, protocol::OPEN) => Request::Open(Wanted::decode(data)?),
+            (PROTOCOL, protocol::SAVE) => {
+                let [memory, ..] = received.handles;
+                Request::Save(read(data, SharedMemory(memory?))?)
+            }
+            _ => return None,
+        };
+        Some((Self(channel), request))
     }
 
     /// Pronto quando il programma non aspetta più: è finito, o ha rinunciato.
@@ -132,19 +184,16 @@ impl Asker {
 
     /// Consegna una copia del file, che il programma può soltanto leggere.
     pub fn send(&self, name: &str, content: &[u8]) -> Result<(), CallError> {
-        // Una memoria non può essere vuota.
-        let memory = SharedMemory::new(content.len().max(1).next_multiple_of(PAGE))?;
-        if !content.is_empty() {
-            memory.map(true)?.write(0, content);
-        }
-        let handle = memory.0.duplicate(Rights::READ | Rights::TRANSFER)?;
-        let mut data = [0; MAX_LENGTH];
-        let length = protocol::encode_file(content.len(), name, &mut data);
+        send(&self.0, protocol::FILE, name, content)
+    }
+
+    /// Il file è salvato con questo nome.
+    pub fn saved(&self, name: &str) -> Result<(), CallError> {
         let mut message = Message {
             protocol: PROTOCOL,
-            kind: protocol::FILE,
-            data: &data[..length],
-            handles: [Some(handle), None, None, None],
+            kind: protocol::SAVED,
+            data: &name.as_bytes()[..name.floor_char_boundary(MAX_LENGTH)],
+            ..Message::default()
         };
         self.0.send(&mut message, NOW)
     }

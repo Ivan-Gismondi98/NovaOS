@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 28% fatto, 72% da fare.**
 
-Su 241 voci, 8 sono complete, 159 funzionano solo in QEMU e 74 sono da fare.
+Su 241 voci, 8 sono complete, 160 funzionano solo in QEMU e 73 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 241 voci, 8 sono complete, 159 funzionano solo in QEMU e 74 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 26% | 0 | 7 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 16 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 55 | 12 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 56 | 11 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -327,7 +327,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate.*
 
-- Il tasto Stamp apre RustyShot: mostra un'immagine dello schermo, menu aperti compresi, e la salva in PNG solo se lo si chiede. Vede soltanto la cartella Immagini. In QEMU il file riletto dal disco coincide con lo schermo.
+- Il tasto Stamp apre RustyShot: mostra un'immagine dello schermo, menu aperti compresi, e la salva in PNG solo se lo si chiede. Vede soltanto la cartella Immagini; per salvare altrove è il sistema a chiedere dove, e RustyShot non vede le altre cartelle. In QEMU il file riletto dal disco coincide con lo schermo.
 - Le applicazioni occupano la memoria solo quando serve: in QEMU con 1 GB se ne tengono aperte molte insieme. Se non ce n'è più, la scrivania lo dice invece di aprirne una che si interromperebbe.
 
 ![RustyTerminal in NOVA OS: bash di Ubuntu con testo colorato e una cornice in NOVA Pure, e un programma finito con un errore in NOVA Deep Blue](docs/design/prototipo/nova-os-terminale.jpg)

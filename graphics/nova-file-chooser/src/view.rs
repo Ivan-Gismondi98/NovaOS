@@ -7,6 +7,7 @@ use rusty_files::{count, name};
 use crate::chooser::Chooser;
 
 pub const TITLE: &str = "Scegli un file";
+pub const SAVE_TITLE: &str = "Salva un file";
 /// Dimensioni iniziali e minime della finestra, in punti.
 pub const SIZE: (u32, u32) = (760, 540);
 pub const MINIMUM: (u32, u32) = (480, 380);
@@ -21,6 +22,7 @@ pub(crate) const LIST: WidgetId = WidgetId::new("elenco");
 /// Tutto ciò che sta a destra, quando scorre insieme all'elenco.
 pub(crate) const CONTENT: WidgetId = WidgetId::new("contenuto");
 pub(crate) const ITEM: WidgetId = WidgetId::new("elemento");
+pub(crate) const NAME: WidgetId = WidgetId::new("nome");
 pub(crate) const CHOOSE: WidgetId = WidgetId::new("scegli");
 pub(crate) const CANCEL: WidgetId = WidgetId::new("annulla");
 
@@ -30,6 +32,8 @@ pub(crate) const MAX_SHOWN: usize = 500;
 const SIDEBAR_WIDTH: f32 = 170.0;
 /// Ciò che sta sopra e sotto l'elenco, con il testo al 100%.
 const AROUND: f32 = 230.0;
+/// Campo del nome, con il testo al 100%.
+const FIELD: f32 = 44.0;
 /// Elenco più basso che si usi bene.
 const LOWEST: f32 = 120.0;
 
@@ -42,7 +46,14 @@ impl Chooser {
         ]);
         let area = Rect::new(0.0, 0.0, width, height);
         let root = root.align(Align::Stretch);
-        vec![Layer::new(WINDOW, TITLE, area, root)]
+        vec![Layer::new(WINDOW, self.title(), area, root)]
+    }
+
+    fn title(&self) -> &'static str {
+        match self.draft {
+            Some(_) => SAVE_TITLE,
+            None => TITLE,
+        }
     }
 
     fn show_places(&self, width: f32) -> Node {
@@ -67,15 +78,17 @@ impl Chooser {
     fn show_content(&self, height: f32, scale: f32) -> Node {
         let up = Node::icon_button(UP, "arrow-up", "Cartella superiore");
         let search = Node::field(SEARCH, "Cerca qui", "Cerca qui", &self.search);
+        let owner = &self.owner;
+        let explanation = match self.draft {
+            Some(_) => format!(
+                "«{owner}» vuole salvare un file. Saprà che nome gli dai, non in quale cartella."
+            ),
+            None => format!(
+                "Il file serve a «{owner}», che ne riceverà una copia: non vedrà gli altri, né la cartella."
+            ),
+        };
         let above = [
-            Node::paragraph(
-                format!(
-                    "Il file serve a «{}», che ne riceverà una copia: non vedrà gli altri, né la cartella.",
-                    self.owner
-                ),
-                TextRole::Body,
-            )
-            .width(Length::Fill),
+            Node::paragraph(explanation, TextRole::Body).width(Length::Fill),
             Node::row([
                 up.disabled(self.parent().is_none()),
                 search.leading_icon("search"),
@@ -85,23 +98,34 @@ impl Chooser {
             .width(Length::Fill),
             Node::text(self.path(), TextRole::Heading),
         ];
+        let (label, is_ready, around) = match &self.draft {
+            Some(draft) => (
+                "Salva",
+                !draft.name.text().trim().is_empty(),
+                AROUND + FIELD,
+            ),
+            None => ("Scegli", self.chosen.is_some(), AROUND),
+        };
+        let field = self.draft.as_ref().map(|draft| {
+            Node::field(NAME, "Nome del file", "Nome del file", &draft.name).width(Length::Fill)
+        });
         let below = [
             Node::paragraph(self.state(), TextRole::Caption).width(Length::Fill),
             Node::row([
                 Node::spacer().height(Length::Content),
                 Node::button(CANCEL, "Annulla", ButtonStyle::Secondary),
-                Node::button(CHOOSE, "Scegli", ButtonStyle::Primary)
-                    .disabled(self.chosen.is_none()),
+                Node::button(CHOOSE, label, ButtonStyle::Primary).disabled(!is_ready),
             ])
             .gap(base::SPACE_2)
             .width(Length::Fill),
         ];
+        let below = field.into_iter().chain(below);
         let rows = self.show_items();
         // Con il testo grande in una finestra piccola l'elenco non avrebbe più posto: allora scorre tutto insieme.
-        let all = if height - AROUND * scale < LOWEST {
+        let all = if height - around * scale < LOWEST {
             let nodes: Vec<_> = above.into_iter().chain([rows]).chain(below).collect();
             let column = Node::column(nodes).gap(base::SPACE_2).width(Length::Fill);
-            vec![Node::scroll(CONTENT, TITLE, self.scroll, column)]
+            vec![Node::scroll(CONTENT, self.title(), self.scroll, column)]
         } else {
             let list = Node::column([Node::scroll(LIST, self.path(), self.scroll, rows)])
                 .width(Length::Fill)
@@ -121,6 +145,8 @@ impl Chooser {
                 let detail = item.line(self.utc_quarters);
                 Node::list_item(ITEM.item(index), item.icon(), item.name.as_str(), detail)
                     .selected(self.chosen.as_ref() == Some(&item.path))
+                    // Chi salva li vede per non ripeterne il nome.
+                    .disabled(self.draft.is_some() && !item.is_folder)
             })
             .collect();
         if self.items.len() > MAX_SHOWN {
@@ -173,6 +199,10 @@ impl Chooser {
         if endings.is_empty() {
             return shown;
         }
-        format!("{shown} Si vedono solo i file {}.", endings.join(", "))
+        let endings = endings.join(", ");
+        match self.draft {
+            Some(_) => format!("{shown} Il nome finirà con {endings}."),
+            None => format!("{shown} Si vedono solo i file {endings}."),
+        }
     }
 }

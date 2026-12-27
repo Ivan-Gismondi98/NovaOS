@@ -1,6 +1,6 @@
 //! La finestra di sistema con cui l'utente sceglie un file per un'applicazione.
 //!
-//! È un programma a parte: riceve i documenti in sola lettura, i dischi esterni e un canale verso l'applicazione, che
+//! È un programma a parte: riceve i documenti, in sola lettura se non deve salvare, i dischi esterni e un canale verso l'applicazione, che
 //! invece non riceve cartelle. Da qui non passano né la richiesta né il file.
 
 use std::fs;
@@ -32,12 +32,17 @@ pub(crate) struct FileChooser {
 impl FileChooser {
     /// Apre la finestra per l'applicazione `owner`, e restituisce il canale da consegnarle. L'applicazione può finire
     /// prima: il canale si chiude, e la finestra termina da sola.
-    pub(crate) fn open(owner: &str, relays: &mut [Relay]) -> Result<(Self, Channel), Error> {
+    pub(crate) fn open(
+        owner: &str,
+        is_saving: bool,
+        relays: &mut [Relay],
+    ) -> Result<(Self, Channel), Error> {
         let [near, far] = Channel::pair()?;
         let program = Program::new("Scelta dei file");
         let (entrance, display) = Entrance::new(program).ok_or(Error::Memory)?;
         let child = spawn(
             owner,
+            is_saving,
             relays,
             [(nova_display_client::SERVICE, display), (SERVICE, far)],
         );
@@ -58,6 +63,7 @@ impl FileChooser {
 
 fn spawn(
     owner: &str,
+    is_saving: bool,
     relays: &mut [Relay],
     services: [(&'static str, Channel); 2],
 ) -> io::Result<Child> {
@@ -67,7 +73,7 @@ fn spawn(
         .arg(owner)
         // Un file alla volta, in due copie: quella letta e quella consegnata.
         .share_memory(nova_launcher::DISPLAY_MEMORY + 2 * u64::from(MAX_FILE))
-        .folder("/documenti", Path::new(DOCUMENTS), false);
+        .folder("/documenti", Path::new(DOCUMENTS), is_saving);
     let mut relays = relays.iter_mut();
     let disks = relays.find(|relay| relay.name() == nova_external_disks::SERVICE);
     // Senza dischi esterni i documenti si usano comunque.

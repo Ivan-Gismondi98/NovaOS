@@ -385,26 +385,28 @@ impl Manager {
         }
     }
 
-    /// Apre il servizio grafico ai programmi che lo chiedono, e alle applicazioni la finestra per scegliere un file.
+    /// Apre il servizio grafico ai programmi che lo chiedono, e alle applicazioni la finestra per scegliere un file o dove salvarlo.
     fn answer_entrances(&mut self) {
         let Some(display) = &mut self.display else {
             return;
         };
         for running in &mut self.running {
-            let mut open = |owner: &str| {
+            let mut open = |owner: &str, is_saving| {
                 if self.chooser.is_some() {
                     return Err(DisplayError::Full);
                 }
-                let (chooser, channel) = FileChooser::open(owner, &mut self.relays)?;
+                let (chooser, channel) = FileChooser::open(owner, is_saving, &mut self.relays)?;
                 self.chooser = Some(chooser);
                 Ok(channel)
             };
             let entrance = &mut running.display;
-            entrance.take_if(|entrance| !entrance.answer(display, || open(entrance.name())));
+            entrance.take_if(|entrance| {
+                !entrance.answer(display, |is_saving| open(entrance.name(), is_saving))
+            });
         }
         let chooser = self.chooser.as_mut().map(|chooser| &mut chooser.entrance);
         for entrance in [Some(&mut self.entrance), chooser].into_iter().flatten() {
-            let refuse = || Err(DisplayError::Unavailable);
+            let refuse = |_| Err(DisplayError::Unavailable);
             entrance.take_if(|entrance| !entrance.answer(display, refuse));
         }
     }

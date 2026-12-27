@@ -5,7 +5,7 @@ use std::io::BufReader;
 use std::path::Path;
 
 use nova_ui::core::{Rect, Role, SemanticNode};
-use rusty_shot::{Picture, Shot};
+use rusty_shot::{Picture, Places, Shot};
 
 use crate::Outcome;
 use crate::comune::Desk;
@@ -18,7 +18,12 @@ const FIRST: usize = 48;
 const LAST: usize = 620;
 
 /// La finestra, con ciò che lo schermo mostra adesso.
-pub(crate) fn open(desk: &mut Desk, output: &Path, user: &str) -> Outcome<Shot> {
+pub(crate) fn open(
+    desk: &mut Desk,
+    output: &Path,
+    user: &str,
+    places: Box<dyn Places>,
+) -> Outcome<Shot> {
     let path = output.join("schermata.bgrx");
     desk.save(&path)?;
     let pixels = fs::read(&path)?;
@@ -33,7 +38,7 @@ pub(crate) fn open(desk: &mut Desk, output: &Path, user: &str) -> Outcome<Shot> 
     // Ogni utente ha i propri documenti, e la prima immagine di ognuno è la numero 1.
     let folder = output.join("immagini").join(user);
     fs::create_dir_all(&folder)?;
-    Ok(Shot::new(Ok(vec![picture]), folder))
+    Ok(Shot::new(Ok(vec![picture]), folder, places))
 }
 
 /// Parte di un componente di RustyShot che dipende dall'ora.

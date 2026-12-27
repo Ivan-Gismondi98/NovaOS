@@ -16,16 +16,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Il nome lo stabilisce il gestore: l'applicazione non può presentarsi come un'altra.
     let owner = std::env::args().nth(1).ok_or("nessuna applicazione")?;
     let asker = service(nova_file_choice::SERVICE).ok_or("nessuna richiesta")?;
-    let Some((asker, wanted)) = Asker::new(asker) else {
+    let Some((asker, request)) = Asker::new(asker) else {
         // L'applicazione è già finita, o non segue il protocollo.
         return Ok(());
     };
     let display = service(nova_display_client::SERVICE).ok_or("nessuno schermo")?;
     let disks = System::new(service(nova_external_disks::SERVICE));
     let documents = "/documenti".into();
-    let mut chooser = Chooser::new(documents, Box::new(disks), &owner, wanted, Box::new(asker));
+    let options = nova_file_chooser::options(&request)?;
+    let asker = Box::new(asker);
+    let mut chooser = Chooser::new(documents, Box::new(disks), &owner, request, asker);
     let door = Door(display);
-    let options = nova_file_chooser::options()?;
     nova_ui::run(&mut || door.open(), &options, &mut chooser, &mut |_| {})?;
     Ok(())
 }

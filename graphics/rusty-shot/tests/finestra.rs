@@ -5,14 +5,16 @@
     reason = "nelle prove un errore deve interrompere"
 )]
 
+use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Duration;
 
 use nova_display_protocol::{Button, Configuration, EventKind, Point, Scale, Size};
 use nova_ui::core::{Role, SemanticNode};
 use nova_ui::{Application as _, View};
-use rusty_shot::{Picture, Shot, save};
+use rusty_shot::{Picture, Places, Shot, save};
 
 /// Colore di ogni punto dello schermo finto. Il quarto byte non conta.
 fn color(x: u32, y: u32) -> [u8; 4] {
@@ -54,15 +56,40 @@ impl Drop for Folder {
     }
 }
 
+/// La finestra di sistema: che cosa ha ricevuto, e la risposta dell'utente.
+#[derive(Clone, Default)]
+struct System {
+    asked: Rc<RefCell<Vec<(String, usize)>>>,
+    answer: Rc<RefCell<Option<Option<String>>>>,
+}
+
+impl Places for System {
+    fn ask(&mut self, name: &str, file: &[u8]) -> Result<(), String> {
+        let mut asked = self.asked.borrow_mut();
+        if !asked.is_empty() {
+            return Err("È già aperta.".into());
+        }
+        asked.push((name.into(), file.len()));
+        Ok(())
+    }
+
+    fn answer(&mut self) -> Option<Option<String>> {
+        self.answer.borrow_mut().take()
+    }
+}
+
 struct Window {
+    system: System,
     shot: Shot,
     view: View,
 }
 
 impl Window {
     fn new(pictures: Result<Vec<Picture>, &'static str>, folder: &Path) -> Self {
+        let system = System::default();
         let mut window = Self {
-            shot: Shot::new(pictures, folder.into()),
+            shot: Shot::new(pictures, folder.into(), Box::new(system.clone())),
+            system,
             view: View::new(true).unwrap(),
         };
         window.resize(640, 480);
@@ -200,4 +227,37 @@ fn a_small_window_scrolls() {
     let mut window = Window::new(Ok(vec![picture(1280, 800)]), &folder.0);
     window.resize(420, 320);
     window.node(Role::Button, "Salva");
+}
+
+#[test]
+fn a_picture_goes_where_the_user_wants() {
+    let folder = Folder::new("altrove");
+    let mut window = Window::new(Ok(vec![picture(64, 64), picture(32, 32)]), &folder.0);
+    window.click(Role::Button, "Salva in…");
+    assert_eq!(window.system.asked.borrow()[0].0, "Schermo.png");
+    assert!(window.system.asked.borrow()[0].1 > 0);
+    assert!(window.says("Scegli dove salvarla nell'altra finestra."));
+    // Finché l'utente non decide non si salva altrove e non si cambia immagine.
+    window.click(Role::Button, "Salva");
+    window.click(Role::Radio, "Schermo 2");
+    assert!(window.says("Scegli dove salvarla") && folder.names().is_empty());
+    assert!(!window.shot.work());
+
+    // Rinuncia, e l'immagine resta da salvare.
+    *window.system.answer.borrow_mut() = Some(None);
+    assert!(window.shot.work());
+    window.view.invalidate();
+    assert!(window.says("64 x 64 pixel"));
+
+    window.click(Role::Button, "Salva in…");
+    assert!(window.says("È già aperta."));
+    window.system.asked.borrow_mut().clear();
+    window.click(Role::Button, "Salva in…");
+    *window.system.answer.borrow_mut() = Some(Some("mare.png".into()));
+    assert!(window.shot.work());
+    window.view.invalidate();
+    assert!(window.says("«mare.png» è salvata dove hai scelto."));
+    assert!(folder.names().is_empty(), "salvata due volte");
+    window.click(Role::Button, "Chiudi");
+    assert!(window.shot.is_finished());
 }
