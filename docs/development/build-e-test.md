@@ -16,8 +16,8 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `userland/nova-rt`: libreria di base dei programmi;
 - `drivers/nova-block-client`: accesso ai dischi per i programmi;
 - `drivers/nova-disk-server`: parte comune dei [driver dei dischi](../drivers/dischi.md);
-- `drivers/nova-ethernet`, `drivers/nova-ethernet-port` e `drivers/nova-ethernet-driver`: [schede di rete](../drivers/schede-di-rete.md);
-- `drivers/nova-sound`, `drivers/nova-sound-port` e `drivers/nova-sound-driver`: [schede audio](../drivers/schede-audio.md);
+- `drivers/nova-ethernet`, `drivers/nova-ethernet-port`, `drivers/nova-intel-ethernet` e `drivers/nova-ethernet-driver`: [schede di rete](../drivers/schede-di-rete.md);
+- `drivers/nova-sound`, `drivers/nova-sound-port`, `drivers/nova-hda` e `drivers/nova-sound-driver`: [schede audio](../drivers/schede-audio.md);
 - `drivers/nova-input`, `drivers/nova-evdev`, `drivers/nova-input-client`, `drivers/nova-input-server` e `drivers/nova-input-driver`: [tastiere, mouse e schermi tattili](../drivers/input.md);
 - `drivers/nova-xhci`, `drivers/nova-usb`, `drivers/nova-hid`, `drivers/nova-usb-storage` e `drivers/nova-usb-driver`: [USB](../drivers/usb.md);
 - `drivers/nova-gpu-manager`: [scelta della scheda grafica](../drivers/schermi.md#scelta-della-scheda);
@@ -59,6 +59,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `boot/nova-boot-protocol`: dati che il loader consegna al kernel e loro validazione;
 - `boot/nova-system-image` e `services/nova-update-protocol`: immagini firmate del sistema e loro installazione;
 - `services/nova-update-downloader`: ricerca e scaricamento delle nuove versioni;
+- `boot/nova-loader` e `boot/nova-boot-loader`: [caricatore](../boot/protocollo-di-avvio.md#caricatore-in-prova) in Rust, ancora in prova, con le sue regole;
 - `boot/nova-boot-slots` e `boot/nova-boot-selector`: scelta della [versione del sistema](../boot/versioni-del-sistema.md);
 - `boot/nova-install-plan`: [piano di installazione](../boot/installazione.md);
 - `boot/nova-installer`: installazione su un disco secondo il piano, anche interrotta;
@@ -100,6 +101,7 @@ Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del 
 | `cargo nova vm` | Verifica che QEMU avvii il solo firmware UEFI |
 | `cargo nova fuzz` | Cerca errori con [dati alterati](prove-con-dati-alterati.md), su Linux |
 | `cargo nova dependencies` | Controlla [vulnerabilità note, licenze e provenienza](../decisions/0167-controllo-delle-librerie.md) delle librerie esterne. Richiede la rete e `cargo-deny` |
+| `cargo nova debug` | Avvia uno scenario fermo, in attesa di [GDB](#debug-del-kernel-con-gdb) |
 | `cargo nova fingerprints` | Compila il sistema e scrive le [impronte dei suoi file](#versioni-riproducibili) |
 | `cargo nova progress` | Ricalcola la statistica del README dalle voci di [Avanzamento](../avanzamento.md) |
 | `cargo nova help` | Mostra comandi e opzioni |
@@ -115,7 +117,7 @@ I comandi Cargo generici, come `cargo build --workspace`, non funzionano sull'in
 `cargo nova run` ripete tutta la catena senza interventi manuali:
 
 1. compila per x86-64 il kernel, il programma di prova e il gestore dei servizi;
-2. scarica Limine, se non è già in `target/nova/`, e ne controlla l'impronta SHA-256;
+2. scarica Limine, se non è già in `target/nova/`, e ne controlla l'impronta SHA-256. Con `--nova-loader` usa invece il [caricatore in prova](../boot/protocollo-di-avvio.md#caricatore-in-prova), come `cargo nova scenarios`;
 3. crea un volume FAT32 da 64 MiB con loader, configurazione e kernel;
 4. avvia QEMU con OVMF e con l'immagine in sola lettura, senza finestra né rete;
 5. attende che il kernel chiuda QEMU, poi controlla codice di uscita e messaggi sulla seriale.
@@ -189,7 +191,9 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `disco-nvme` | Le stesse prove con un [disco NVMe](../drivers/dischi.md#dischi-nvme) simulato |
 | `disco-sata` | Le stesse prove con due [dischi SATA](../drivers/dischi.md#dischi-sata) dello stesso controller, simulati |
 | `rete` | Pacchetti scambiati con un router simulato da QEMU, anche in eccesso e con client difettosi; indirizzo automatico e connessioni TCP, dirette e tramite il servizio di rete, che viene interrotto e sostituito. Senza contatti con la rete del computer |
+| `rete-intel`, `rete-intel-server` | Come sopra, con le schede Intel 82574L e 82576 simulate da QEMU |
 | `audio` | Suono riprodotto e registrato per intero con due [schede audio](../drivers/schede-audio.md) virtuali, che usano file al posto di quelle del computer; [servizio audio](../audio/servizio-audio.md) con più programmi, volumi e permessi |
+| `audio-hda` | Come sopra, con due schede Intel HDA simulate da QEMU |
 | `schermo` | Immagini, zone e puntatore su due [schermi](../drivers/schermi.md) virtuali, riletti punto per punto mentre la macchina è accesa |
 | `input` | [Tastiera, mouse, tavoletta e schermo tattile](../drivers/input.md) virtuali, azionati da `cargo nova` mentre la macchina è accesa |
 | `usb` | [Tastiera, mouse e tavoletta USB](../drivers/usb.md), collegati e tolti mentre la macchina è accesa |
@@ -217,7 +221,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `supporto-usb` | [Installazione da una chiavetta](../boot/supporto.md) su un disco vuoto |
 | `supporto` | Il [supporto](../boot/supporto.md) installa NOVA OS su un disco vuoto, da cui il computer riparte |
 | `recupero` | Il supporto ripara un disco che non si avvia più, da cui il computer riparte |
-| `versione-nuova`, `versione-errata`, `versione-fallita` | Avvio di prova di una nuova [versione del sistema](../boot/versioni-del-sistema.md), con conferma o ritorno alla precedente |
+| `versione-nuova`, `versione-errata`, `versione-danneggiata`, `versione-fallita` | Avvio di prova di una nuova [versione del sistema](../boot/versioni-del-sistema.md), con conferma o ritorno alla precedente |
 | `aggiornamento` | Installazione di una nuova versione firmata, riavvio e conferma |
 | `aggiornamento-rete` | Ricerca, scaricamento e installazione di una nuova versione, riavvio e conferma |
 | `grafica` | Interfaccia disegnata nei tre temi dal [prototipo](../../graphics/README.md): ogni schermata deve coincidere con quella di Linux e resta in `target/nova/nova-grafica/` |
@@ -235,7 +239,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `impostazioni` | [Impostazioni](../apps/impostazioni.md) con mouse e tastiera: le scelte valgono subito e restano sul disco |
 | `impostazioni-rete` | [Pagina Rete](../apps/impostazioni.md#rete): un amministratore rende privata la rete e blocca un'applicazione, un altro utente non può cambiarlo |
 | `impostazioni-suoni` | [Pagina Suoni](../apps/impostazioni.md#suoni) con mouse, tastiera e tocco, e i suoni ascoltati |
-| `suoni-scrivania` | [Suoni](../audio/suoni-di-sistema.md#eventi-della-scrivania) di finestre, menu, volume, notifiche e Cestino, confrontati con i file |
+| `suoni-scrivania` | [Suoni](../audio/suoni-di-sistema.md#eventi-della-scrivania-e-dei-file) di finestre, menu, volume, notifiche, copie e Cestino, confrontati con i file |
 | `rustyfiles` | [RustyFiles](../apps/rustyfiles.md) con documenti veri e una chiavetta: schede, copia, ricerca, archivi ZIP, annullamento e Cestino |
 | `terminale` | [RustyTerminal](../apps/rustyterminal.md): `bash` di Ubuntu, copia e incolla, Ctrl+C, chiusura |
 | `monitor` | [RustyMonitor](../apps/rustymonitor.md): processore e memoria di ogni applicazione, e una che viene fermata |
@@ -263,6 +267,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `linux-terminale` | `bash`, `less` e `nano` di Ubuntu usati da un terminale: correzione della riga, Ctrl+C, Ctrl+Z, dimensione della finestra |
 | `linux-thread` | Un programma per Linux con più thread, che usano insieme blocchi, file e altri programmi |
 | `processori` | Quattro processori usano insieme heap, pagine e dati condivisi |
+| `topologia` | Quattro thread si distribuiscono tra i core di due CPU con otto processori |
 | `liberata-altro` | Un processore non raggiunge una pagina liberata da un altro |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |
 
@@ -288,13 +293,38 @@ Gli scenari delle difese, da `difese` a `difese-amd-messaggi`, restano in emulaz
 |---|---|
 | `failed to load Boot0001 ... Not Found`, poi `Shell>` | Manca `EFI/BOOT/BOOTX64.EFI`, oppure il file non è valido |
 | `limine: Loading executable`, poi nulla | Il kernel non è partito, oppure si è bloccato prima di usare la seriale |
+| `NOVA OS: avvio impossibile` | Il caricatore in prova non ha letto un file o la configurazione: il messaggio indica quale |
 | `[PANIC]` | Errore nel kernel o nel programma UEFI: il messaggio indica il punto. Per le eccezioni vedere la [guida della HAL](../kernel/hal.md) |
 | `dati di avvio non validi` | Il kernel ha rifiutato ciò che ha ricevuto: vedere il [protocollo di avvio](../boot/protocollo-di-avvio.md) |
 | Nessun testo | Il firmware non è partito: provare `cargo nova vm` |
 
 Per vedere il contenuto dell'immagine: `mdir -/ -i target/nova/nova-avvio.img ::/`.
 
-Il debug con GDB non è ancora configurato. Per ora ci si basa sui messaggi della seriale.
+## Debug del kernel con GDB
+
+`cargo nova debug --scenario <nome>` crea l'immagine, avvia la macchina ferma e mostra il comando da scrivere in un altro terminale:
+
+```sh
+gdb -x target/nova/nova-<nome>.gdb
+```
+
+GDB conosce già funzioni, righe, valori e sorgenti, anche quelli della libreria standard. Per esempio:
+
+```text
+(gdb) break nova_kernel::process::on_exception
+(gdb) continue
+(gdb) backtrace
+(gdb) info threads
+```
+
+`info threads` elenca i processori della macchina, non i thread di NOVA OS. Ctrl+C nel terminale di `cargo nova` chiude tutto.
+
+- Il kernel sta sempre nella stessa posizione, a differenza dell'avvio normale: l'immagine si usa solo per il debug.
+- GDB si collega con un file temporaneo, non con una porta di rete: chi si collega controlla l'intera macchina.
+- Nei programmi e nei servizi non è ancora previsto: la loro posizione cambia a ogni avvio, e GDB mostra solo le istruzioni.
+- Gli scenari con un controllo dall'esterno possono fallire, perché la macchina resta ferma.
+
+`cargo nova debug --check` prova da solo che GDB funzioni.
 
 ## Avvio del solo firmware
 

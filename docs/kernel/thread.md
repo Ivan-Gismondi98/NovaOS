@@ -50,7 +50,7 @@ Il codice iniziale crea il primo thread e poi diventa il lavoro di riposo del pr
 
 ## Prove
 
-Su Linux: pesi, turni, limite delle classi prioritarie, affinità, risvegli anticipati, scelta del processore, identificativi scaduti, e per i gruppi divisione del tempo, limiti annidati, ripresa alla finestra successiva e fine.
+Su Linux: pesi, turni, limite delle classi prioritarie, affinità, risvegli anticipati, scelta del processore secondo la [topologia](processori.md#topologia), identificativi scaduti, e per i gruppi divisione del tempo, limiti annidati, ripresa alla finestra successiva e fine.
 
 In QEMU, scenario `thread`: 2000 thread brevi senza perdita di memoria, produttori e consumatori, attese con scadenza, suddivisione del tempo su un processore conteso. Riesce anche con il kernel ottimizzato e con 1, 2, 3, 4 e 8 processori.
 

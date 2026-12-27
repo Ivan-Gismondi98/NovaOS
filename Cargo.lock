@@ -743,6 +743,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-boot-loader"
+version = "0.0.0"
+dependencies = [
+ "nova-boot-protocol",
+ "nova-elf",
+ "nova-loader",
+ "uefi",
+]
+
+[[package]]
 name = "nova-boot-protocol"
 version = "0.0.0"
 
@@ -910,6 +920,8 @@ dependencies = [
  "nova-driver-manifest",
  "nova-ethernet",
  "nova-ethernet-port",
+ "nova-intel-ethernet",
+ "nova-registers",
  "nova-rt",
  "nova-virtio",
 ]
@@ -932,6 +944,14 @@ dependencies = [
 [[package]]
 name = "nova-exfat-image"
 version = "0.0.0"
+
+[[package]]
+name = "nova-ext4-check"
+version = "0.0.0"
+dependencies = [
+ "nova-filesystem",
+ "nova-vfs",
+]
 
 [[package]]
 name = "nova-external-disks"
@@ -994,6 +1014,7 @@ dependencies = [
  "nova-elf",
  "nova-ethernet",
  "nova-exfat-image",
+ "nova-ext4-check",
  "nova-fat",
  "nova-file-protocol",
  "nova-filesystem",
@@ -1023,6 +1044,8 @@ dependencies = [
  "nova-supervision",
  "nova-system-image",
  "nova-system-sounds",
+ "nova-terminal",
+ "nova-terminal-screen",
  "nova-tls",
  "nova-update-protocol",
  "nova-usb",
@@ -1062,6 +1085,14 @@ dependencies = [
 [[package]]
 name = "nova-hal"
 version = "0.0.0"
+
+[[package]]
+name = "nova-hda"
+version = "0.0.0"
+dependencies = [
+ "nova-registers",
+ "nova-sound",
+]
 
 [[package]]
 name = "nova-hid"
@@ -1176,6 +1207,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-intel-ethernet"
+version = "0.0.0"
+dependencies = [
+ "nova-registers",
+]
+
+[[package]]
 name = "nova-interaction"
 version = "0.0.0"
 
@@ -1245,6 +1283,14 @@ dependencies = [
 [[package]]
 name = "nova-linux-test"
 version = "0.0.0"
+
+[[package]]
+name = "nova-loader"
+version = "0.0.0"
+dependencies = [
+ "nova-boot-protocol",
+ "nova-elf",
+]
 
 [[package]]
 name = "nova-memory"
@@ -1502,6 +1548,7 @@ name = "nova-recovery"
 version = "0.0.0"
 dependencies = [
  "nova-boot-slots",
+ "nova-ext4-check",
  "nova-filesystem",
  "nova-install-plan",
  "nova-installer",
@@ -1737,6 +1784,8 @@ version = "0.0.0"
 dependencies = [
  "nova-driver",
  "nova-driver-manifest",
+ "nova-hda",
+ "nova-registers",
  "nova-rt",
  "nova-sound",
  "nova-sound-port",

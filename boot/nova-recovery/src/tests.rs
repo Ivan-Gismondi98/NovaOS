@@ -303,3 +303,36 @@ fn an_interrupted_reinstallation_can_be_repeated() {
     }
     assert!(left > 8, "{left}");
 }
+
+#[test]
+fn damaged_data_is_repaired_only_when_asked() {
+    let mut device = installed();
+    let report = inspect(&mut device).unwrap();
+    assert!(check_data(&mut device, &report).unwrap().is_clean());
+    let before = content(&mut device, report.parts.data);
+
+    // Le mappe dello spazio libero, indicate all'inizio del secondo blocco.
+    let data = report.parts.data.first;
+    let maps = u32::from_le_bytes(before[4096..4100].try_into().unwrap());
+    let map = data + u64::from(maps) * 8;
+    device.write(map, &[0; 4096]).unwrap();
+    let damaged = device.0.clone();
+    let report = inspect(&mut device).unwrap();
+    let found = check_data(&mut device, &report).unwrap();
+    assert_eq!(found.problems(), [Problem::Map(0)]);
+    assert!(device.0 == damaged);
+
+    let outcome = repair_data(&mut device, &report, || 1).unwrap();
+    assert!(outcome.found == found && outcome.left.is_clean());
+    // A parte la somma e lo stato, tutto torna com'era.
+    assert!(content(&mut device, report.parts.data) == before);
+
+    // Senza la descrizione, e senza una sua copia, non c'è nulla da correggere.
+    damage(&mut device, report.parts.data);
+    let damaged = device.0.clone();
+    let report = inspect(&mut device).unwrap();
+    assert!(!report.has_data);
+    let error = repair_data(&mut device, &report, || 1).unwrap_err();
+    assert_eq!(error, Error::Data(nova_ext4_check::Error::Damaged));
+    assert!(device.0 == damaged);
+}

@@ -12,6 +12,27 @@ Il kernel usa tutti i processori elencati dal firmware, fino a 64. Le scelte e i
 
 Un processore che non risponde entro mezzo secondo viene segnalato e ignorato. Se parte in ritardo, si ferma da solo.
 
+## Topologia
+
+Ogni processore, quando si attiva, legge la propria posizione. Le scelte e i motivi sono nella [decisione 0180](../decisions/0180-topologia-dei-processori.md).
+
+| Informazione | Fonte |
+|---|---|
+| Core, che due processori possono dividersi | Istruzione CPUID |
+| Gruppo con la stessa cache più grande | CPUID |
+| Core veloce o efficiente | CPUID, sui processori Intel e AMD che ne hanno di tipi diversi |
+| Nodo, cioè gruppo di processori con la propria memoria | Tabella SRAT del firmware |
+
+Quando più processori sono liberi, un thread va nell'ordine:
+
+1. dove il core non lavora già per un altro thread;
+2. sul tipo di core adatto: veloce per le classi Critical, Realtime e Interactive, efficiente per Background e Idle;
+3. sull'ultimo processore che ha usato, poi sullo stesso nodo, poi sulla stessa cache.
+
+Se si libera un posto migliore per i primi due criteri, il thread ci passa alla fine del turno. Un processore libero non resta mai fermo quando un thread può usarlo.
+
+I dati letti possono essere sbagliati, soprattutto in una macchina virtuale: guidano solo la scelta del processore, mai la sicurezza.
+
 ## Messaggi tra processori
 
 | Messaggio | Effetto |
@@ -33,8 +54,11 @@ Un processore che non risponde entro mezzo secondo viene segnalato e ignorato. S
 
 Le prove sono state controllate alterando il codice: senza la richiesta di scartare le traduzioni la pagina resta leggibile; senza le risposte durante l'attesa i processori si bloccano; un processore inesistente viene segnalato e gli altri partono.
 
+`topologia` avvia due CPU con due core da due processori ciascuna: quattro thread devono avere un core a testa. Senza il primo criterio non succede mai.
+
 ## Limiti attuali
 
 - Il primo processore gestisce tutte le scadenze.
-- Nessuna informazione su topologia, NUMA o core di tipo diverso.
+- La memoria si assegna senza guardare il nodo.
+- La scelta tra core veloci ed efficienti è provata solo con risposte simulate: QEMU non ne ha di tipi diversi.
 - Provato solo in QEMU con emulazione software.

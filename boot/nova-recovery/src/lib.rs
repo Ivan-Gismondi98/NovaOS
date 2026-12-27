@@ -2,7 +2,7 @@
 //!
 //! Si usa da un altro ambiente, quando il sistema sul disco non è in esecuzione. [`inspect`] legge
 //! soltanto. Ogni riparazione va confermata dall'utente e si rifiuta se intanto il disco è cambiato.
-//! **I dati dell'utente non si modificano mai.**
+//! **Solo [`repair_data`] scrive tra i dati dell'utente, senza eliminare nulla.**
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -14,7 +14,8 @@ use alloc::vec;
 use core::cell::RefCell;
 
 use nova_boot_slots::{COPIES, STATE_PARTITION, Sector, Slot, State, Status, Version};
-use nova_filesystem::{Disk, DiskError, Ext4FileSystem};
+pub use nova_ext4_check::{Outcome, Problem, Report as DataReport};
+use nova_filesystem::{Disk, DiskError, Ext4FileSystem, Now};
 use nova_install_plan::{EFI_SYSTEM, SYSTEM_BOOT};
 use nova_installer::{Area, Source, write_checked, write_system};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR, Table};
@@ -71,6 +72,8 @@ pub enum Error {
     Disk,
     /// La nuova copia del sistema non si può installare.
     Install(nova_installer::Error),
+    /// Il filesystem dei dati non si può controllare.
+    Data(nova_ext4_check::Error),
 }
 
 impl From<DiskError> for Error {
@@ -84,6 +87,15 @@ impl From<nova_installer::Error> for Error {
         match error {
             nova_installer::Error::Disk => Self::Disk,
             error => Self::Install(error),
+        }
+    }
+}
+
+impl From<nova_ext4_check::Error> for Error {
+    fn from(error: nova_ext4_check::Error) -> Self {
+        match error {
+            nova_ext4_check::Error::Disk => Self::Disk,
+            error => Self::Data(error),
         }
     }
 }
@@ -199,6 +211,19 @@ pub fn verify<D: Disk>(
         }
     }
     Ok(true)
+}
+
+/// Controlla per intero il filesystem dei dati, senza modificarlo. Con dischi grandi può richiedere alcuni minuti.
+pub fn check_data<D: Disk>(disk: &mut D, report: &Report) -> Result<DataReport, Error> {
+    let mut area = Area::read_only(disk, report.parts.data);
+    Ok(nova_ext4_check::examine(&mut &mut area)?)
+}
+
+/// Corregge il filesystem dei dati, se si può fare senza perdere nulla. Altrimenti non scrive.
+pub fn repair_data<D: Disk>(disk: &mut D, report: &Report, now: Now) -> Result<Outcome, Error> {
+    check(disk, report)?;
+    let mut area = Area::new(disk, report.parts.data);
+    Ok(nova_ext4_check::repair(&mut &mut area, now)?)
 }
 
 /// Ricostruisce la tabella delle partizioni dalla sua seconda copia.

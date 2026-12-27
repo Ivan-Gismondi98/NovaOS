@@ -7,6 +7,7 @@ use core::time::Duration;
 
 use nova_boot_protocol::BootInfo;
 use nova_hal::{Access, MAX_PROCESSORS, ProcessorTables};
+use nova_scheduler::Place;
 
 use crate::acpi::AcpiTables;
 use crate::memory::{self, Pages};
@@ -23,6 +24,8 @@ const START_TIMEOUT: Duration = Duration::from_millis(500);
 struct Startup {
     index: usize,
     tables: *mut ProcessorTables,
+    /// Gruppo di processori e memoria vicini a cui appartiene, secondo il firmware.
+    node: u32,
     state: AtomicU8,
 }
 
@@ -34,7 +37,8 @@ const READY: u8 = 2;
 const ABANDONED: u8 = 3;
 
 /// Avvia tutti i processori elencati dal firmware. Uno che non parte viene segnalato e ignorato.
-pub(crate) fn start(info: &BootInfo<'_>, tables: &AcpiTables<'_>) {
+/// Restituisce la posizione del processore corrente.
+pub(crate) fn start(info: &BootInfo<'_>, tables: &AcpiTables<'_>) -> Place {
     let total = tables
         .processors
         .as_ref()
@@ -56,6 +60,23 @@ pub(crate) fn start(info: &BootInfo<'_>, tables: &AcpiTables<'_>) {
         "Processori: {total}, in uso {}",
         nova_hal::online_processors()
     );
+    place(node(tables, u32::from(nova_hal::controller_id())))
+}
+
+fn node(tables: &AcpiTables<'_>, controller: u32) -> u32 {
+    let node = tables.nodes.and_then(|nodes| nodes.node_of(controller));
+    node.unwrap_or(0)
+}
+
+/// Posizione del processore corrente, che appartiene al nodo indicato.
+fn place(node: u32) -> Place {
+    let topology = nova_hal::topology();
+    Place {
+        core: topology.core,
+        cache: topology.cache,
+        node,
+        is_efficient: topology.is_efficient,
+    }
 }
 
 fn start_all(tables: &AcpiTables<'_>, page: u64, writable: *mut u8) {
@@ -76,7 +97,7 @@ fn start_all(tables: &AcpiTables<'_>, page: u64, writable: *mut u8) {
             println!("Processori oltre il numero {MAX_PROCESSORS} ignorati");
             return;
         }
-        match start_one(controller, index, page, writable) {
+        match start_one(controller, index, node(tables, id), page, writable) {
             Ok(()) => index += 1,
             Err(reason) => println!("Processore {controller} non avviato: {reason}"),
         }
@@ -86,6 +107,7 @@ fn start_all(tables: &AcpiTables<'_>, page: u64, writable: *mut u8) {
 fn start_one(
     controller: u8,
     index: usize,
+    node: u32,
     page: u64,
     writable: *mut u8,
 ) -> Result<(), &'static str> {
@@ -96,6 +118,7 @@ fn start_one(
     let startup: &'static Startup = Box::leak(Box::new(Startup {
         index,
         tables: Box::into_raw(tables),
+        node,
         state: AtomicU8::new(STARTING),
     }));
     // Stack e tabelle non si restituiscono mai: anche un processore in ritardo può usarli.
@@ -172,5 +195,5 @@ extern "C" fn enter(argument: usize) -> ! {
     // sono disabilitati dal codice di avvio e il primo processore li ha già configurati.
     unsafe { nova_hal::init_processor(startup.tables, startup.index) };
     startup.state.store(READY, Ordering::Release);
-    threads::run_processor()
+    threads::run_processor(place(startup.node))
 }

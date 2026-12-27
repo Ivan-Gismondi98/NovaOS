@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::image::Loader;
 use crate::portable;
 use crate::scenario::{self, Scenario};
 
@@ -17,6 +18,7 @@ Comandi:
   image      Crea l'immagine FAT avviabile di uno scenario
   run        Crea l'immagine, la avvia in QEMU e controlla il risultato
   desktop    Apre NOVA OS in una finestra, per usarlo
+  debug      Avvia uno scenario fermo, in attesa di GDB
   usb        Crea l'immagine di una chiavetta con NOVA OS, da copiare
   scenarios  Esegue tutti gli scenari, in parallelo
   vm         Verifica che QEMU avvii il firmware UEFI (OVMF), senza immagine
@@ -44,12 +46,19 @@ Uso di desktop, con le opzioni di vm tranne --timeout:
   Utenti e file restano per la volta successiva. Con --new si ricomincia da un disco vuoto.
   Con --usb il sistema parte da una chiavetta simulata, come su un computer comune.
 
+Uso di debug, con le opzioni di vm:
+  cargo nova debug [--scenario <nome>] [--check]
+  Mostra come collegare GDB da un altro terminale. Con --check prova da solo che funzioni.
+
 Uso di usb:
   cargo nova usb --output <file.img> [--size <GiB, da 4, predefiniti 7>]
   Non scrive su nessuna chiavetta: crea solo il file.
 
 Opzione di image e run:
   --scenario <nome>    Scenario da usare, predefinito avvio
+
+Opzione di image, run e scenarios:
+  --nova-loader        Prova il caricatore di NOVA OS al posto di Limine
 
 Opzioni di run, scenarios e vm:
   --ovmf-code <file>   Codice del firmware (oppure NOVA_OVMF_CODE)
@@ -83,11 +92,12 @@ pub(crate) enum Command {
     Check,
     Build,
     Test,
-    Image(&'static Scenario),
+    Image(&'static Scenario, Loader),
     Run(RunOptions),
     Desktop(DesktopOptions),
+    Debug(DebugOptions),
     Usb(UsbOptions),
-    Scenarios(VmOptions),
+    Scenarios(VmOptions, Loader),
     Vm(VmOptions),
     Fuzz(FuzzOptions),
     /// File in cui scrivere una nuova chiave.
@@ -150,6 +160,16 @@ pub(crate) struct VmOptions {
     pub(crate) timeout: Duration,
     /// Usa KVM. Gli scenari che richiedono un processore preciso restano in emulazione.
     pub(crate) kvm: bool,
+    /// La macchina parte ferma e attende GDB su questo percorso.
+    pub(crate) debugger: Option<PathBuf>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct DebugOptions {
+    pub(crate) scenario: &'static Scenario,
+    /// Prova da solo che GDB funzioni, invece di attendere una persona.
+    pub(crate) is_check: bool,
+    pub(crate) vm: VmOptions,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -157,6 +177,7 @@ pub(crate) struct RunOptions {
     pub(crate) scenario: &'static Scenario,
     /// Immagine già pronta; se manca, viene creata.
     pub(crate) image: Option<PathBuf>,
+    pub(crate) loader: Loader,
     pub(crate) vm: VmOptions,
 }
 
@@ -190,6 +211,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         Some("image") => return parse_options(Kind::Image, args),
         Some("run") => return parse_options(Kind::Run, args),
         Some("desktop") => return parse_options(Kind::Desktop, args),
+        Some("debug") => return parse_options(Kind::Debug, args),
         Some("usb") => return parse_usb(args),
         Some("scenarios") => return parse_options(Kind::Scenarios, args),
         Some("vm") => return parse_options(Kind::Vm, args),
@@ -217,6 +239,7 @@ enum Kind {
     Image,
     Run,
     Desktop,
+    Debug,
     Scenarios,
     Vm,
 }
@@ -224,17 +247,21 @@ enum Kind {
 fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result<Command, String> {
     let mut scenario = &scenario::DEFAULT;
     let mut image = None;
+    let mut loader = Loader::Limine;
     let mut is_new = false;
     let mut is_usb = false;
+    let mut is_check = false;
     let mut display = String::from("gtk");
     let mut vm = VmOptions {
         ovmf_code: None,
         ovmf_vars: None,
         timeout: DEFAULT_TIMEOUT,
         kvm: false,
+        debugger: None,
     };
-    let takes_scenario = matches!(kind, Kind::Image | Kind::Run);
+    let takes_scenario = matches!(kind, Kind::Image | Kind::Run | Kind::Debug);
     let starts_vm = kind != Kind::Image;
+    let takes_loader = matches!(kind, Kind::Image | Kind::Run | Kind::Scenarios);
 
     while let Some(option) = args.next() {
         let mut value = || {
@@ -244,8 +271,10 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
         match option.to_str() {
             Some("--scenario") if takes_scenario => scenario = parse_scenario(&value()?)?,
             Some("--image") if kind == Kind::Run => image = Some(value()?.into()),
+            Some("--nova-loader") if takes_loader => loader = Loader::Nova,
             Some("--ovmf-code") if starts_vm => vm.ovmf_code = Some(value()?.into()),
             Some("--ovmf-vars") if starts_vm => vm.ovmf_vars = Some(value()?.into()),
+            Some("--check") if kind == Kind::Debug => is_check = true,
             Some("--new") if kind == Kind::Desktop => is_new = true,
             Some("--usb") if kind == Kind::Desktop => is_usb = true,
             Some("--display") if kind == Kind::Desktop => {
@@ -262,10 +291,11 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
         }
     }
     Ok(match kind {
-        Kind::Image => Command::Image(scenario),
+        Kind::Image => Command::Image(scenario, loader),
         Kind::Run => Command::Run(RunOptions {
             scenario,
             image,
+            loader,
             vm,
         }),
         Kind::Desktop => Command::Desktop(DesktopOptions {
@@ -274,7 +304,12 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
             display,
             vm,
         }),
-        Kind::Scenarios => Command::Scenarios(vm),
+        Kind::Debug => Command::Debug(DebugOptions {
+            scenario,
+            is_check,
+            vm,
+        }),
+        Kind::Scenarios => Command::Scenarios(vm, loader),
         Kind::Vm => Command::Vm(vm),
     })
 }
@@ -441,7 +476,7 @@ mod tests {
         assert_eq!(parse_text(&["progress"]), Ok(Command::Progress));
         assert_eq!(
             parse_text(&["image"]),
-            Ok(Command::Image(&scenario::DEFAULT))
+            Ok(Command::Image(&scenario::DEFAULT, Loader::Limine))
         );
         assert_eq!(parse_text(&["--help"]), Ok(Command::Help));
     }
@@ -465,6 +500,7 @@ mod tests {
                 ovmf_vars: Some("vars.fd".into()),
                 timeout: Duration::from_secs(5),
                 kvm: true,
+                debugger: None,
             }))
         );
     }
@@ -477,11 +513,13 @@ mod tests {
             Ok(Command::Run(RunOptions {
                 scenario: &scenario::DEFAULT,
                 image: Some("nova.img".into()),
+                loader: Loader::Limine,
                 vm: VmOptions {
                     ovmf_code: None,
                     ovmf_vars: None,
                     timeout: Duration::from_secs(5),
                     kvm: false,
+                    debugger: None,
                 },
             }))
         );
@@ -493,7 +531,7 @@ mod tests {
         for scenario in scenario::ALL {
             assert_eq!(
                 parse_text(&["image", "--scenario", scenario.name]),
-                Ok(Command::Image(scenario))
+                Ok(Command::Image(scenario, Loader::Limine))
             );
         }
     }

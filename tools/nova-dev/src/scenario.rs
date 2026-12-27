@@ -40,6 +40,8 @@ pub(crate) struct Scenario {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Devices {
     None,
+    /// Due CPU, ciascuna con due core da due processori e metà della memoria.
+    Nodes,
     /// Due generatori di numeri casuali, di cui solo il primo si può ripristinare. Raggiungono tutta
     /// la memoria.
     Direct,
@@ -53,8 +55,12 @@ pub(crate) enum Devices {
     Disks(Interface),
     /// Una scheda di rete, anch'essa controllata, su una rete simulata da QEMU.
     Network,
+    /// Come sopra, con una scheda Intel: il nome è quello di QEMU.
+    IntelNetwork(&'static str),
     /// Due schede audio, anch'esse controllate: la prima scrive il suono in un file, la seconda lo legge.
     Sound,
+    /// Come [`Self::Sound`], con schede Intel HDA.
+    HdaSound,
     /// Una scheda grafica con due schermi, il secondo scollegato, controllati da questo programma.
     Screens,
     /// Tastiera, mouse, tavoletta e schermo tattile, usati da questo programma.
@@ -165,6 +171,8 @@ pub(crate) enum Second {
     Works,
     /// Come [`Self::Works`], ma le manca un servizio indispensabile.
     Broken,
+    /// Ha un kernel danneggiato, che il caricatore rifiuta.
+    Damaged,
     /// Già sul disco, fallita e segnalata in un avvio precedente.
     Failed,
     /// Da installare: la prima ne ha solo l'immagine firmata.
@@ -229,6 +237,11 @@ impl Devices {
             )
     }
 
+    /// Vero se la prova riguarda il caricatore di NOVA OS, qualunque sia quello scelto per le altre.
+    pub(crate) fn needs_nova_loader(self) -> bool {
+        self == Self::Slots(Second::Damaged)
+    }
+
     /// Vero se il computer parte dal supporto di installazione, quando dal disco non si può.
     pub(crate) fn has_medium(self) -> bool {
         matches!(self, Self::Blank(_) | Self::Damaged)
@@ -276,7 +289,7 @@ impl Processor {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Program {
-    /// Il kernel, avviato da Limine.
+    /// Il kernel, avviato dal caricatore.
     Kernel,
     /// Il programma UEFI di prova, avviato direttamente dal firmware.
     Uefi,
@@ -836,6 +849,23 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "topologia",
+        description: "thread distribuiti tra core, cache e nodi",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Nodes,
+        processor: Processor::Modern,
+        processors: 8,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Processori: 8, in uso 8",
+            "Topologia: 8 processori, 4 core, 2 cache, 2 nodi",
+            "Un core per ogni thread",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         processors: 2,
         ..fatal(
             "liberata-altro",
@@ -1048,12 +1078,83 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "rete-intel",
+        description: "come rete, con una scheda Intel 82574L simulata",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::IntelNetwork("e1000e"),
+        // Per i numeri casuali.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Pacchetti scambiati",
+            "Pacchetti in eccesso provati",
+            "Porte sostituite",
+            "Client difettosi provati",
+            "Indirizzo ricevuto dalla rete",
+            "Connessione TCP provata",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "rete-intel-server",
+        description: "come rete, con una scheda Intel 82576 simulata",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::IntelNetwork("igb"),
+        // Per i numeri casuali.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Pacchetti scambiati",
+            "Pacchetti in eccesso provati",
+            "Porte sostituite",
+            "Client difettosi provati",
+            "Indirizzo ricevuto dalla rete",
+            "Connessione TCP provata",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "audio",
         description: "suono riprodotto e registrato per intero, tramite due schede virtuali",
         program: Program::Kernel,
         optional_data: false,
         programs: true,
         devices: Devices::Sound,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Suono riprodotto",
+            "Porte sostituite",
+            "Client difettosi provati",
+            "Driver sostituito durante il suono",
+            "Suoni uniti",
+            "Volumi provati",
+            "Permessi e limiti dell'audio provati",
+            "Servizio audio sostituito",
+            "Registrazione provata",
+            "Registrazione ripresa",
+            "Microfono provato",
+            "Cambio di scheda provato",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "audio-hda",
+        description: "le stesse prove di audio con due schede Intel HDA, come quelle dei computer",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::HdaSound,
         processor: Processor::Basic,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
@@ -1617,6 +1718,7 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "Ambiente di recupero avviato",
             "Tabella delle partizioni ricostruita",
+            "Dati riparati: [Map(0)]",
             "NOVA OS reinstallato: 1.0.0",
             "NOVA OS: avvio della versione 1.0.0, posto A",
             "Versione del sistema: 1.0.0",
@@ -1659,6 +1761,25 @@ pub(crate) const ALL: &[Scenario] = &[
             "Riavvio del computer",
             "Versione del sistema: 1.0.0",
             "Suono aggiornamenti.fallito: Unavailable",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "versione-danneggiata",
+        description: "con il caricatore di NOVA OS un kernel danneggiato fa partire subito l'altra versione",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Slots(Second::Damaged),
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "NOVA OS: avvio della versione 1.1.0",
+            "NOVA OS: avvio impossibile, /nova/kernel.elf: kernel non valido",
+            "NOVA OS: avvio della versione 1.0.0",
+            "Versione del sistema: 1.0.0",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],
@@ -2211,7 +2332,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "suoni-scrivania",
-        description: "suoni di finestre, menu, volume, notifiche e Cestino, durante l'uso della scrivania",
+        description: "suoni di finestre, menu, volume, notifiche, copie e Cestino, durante l'uso della scrivania",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -2487,10 +2608,12 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "Schermata di accesso pronta",
             "Scrivania di mario",
+            "Suono sessione.blocco: Unavailable",
             "Servizio grafico interrotto",
             "Servizio grafico pronto",
             "interruzione chiesta dalla prova",
             "Lo schermo resta bloccato",
+            "Suono sessione.sblocco: Unavailable",
             "Scrivania terminata: exit code: 0",
             "Schermata di accesso pronta",
             "Scrivania di anna",
@@ -2682,8 +2805,8 @@ pub(crate) fn find(name: &str) -> Option<&'static Scenario> {
 ///
 /// I processori virtuali in uso non superano quelli reali: altrimenti chi attende un altro
 /// processore virtuale resta fermo a lungo e le prove possono superare il tempo massimo.
-pub(crate) fn run_all(options: &VmOptions) -> Result<(), Error> {
-    let builder = image::Builder::prepare(&[Program::Kernel, Program::Uefi])?;
+pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), Error> {
+    let builder = image::Builder::prepare(&[Program::Kernel, Program::Uefi], loader)?;
     // Compilati prima, per non togliere processori alle macchine virtuali.
     std_library::programs()?;
     linux::programs()?;

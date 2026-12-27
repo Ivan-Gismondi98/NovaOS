@@ -5,7 +5,7 @@ use nova_rt::ipc::Handle;
 use nova_sound::{Direction, PERIOD_LENGTH, SLOTS};
 use nova_virtio::{Buffer, Registers, Transport};
 
-use crate::device::OK;
+use super::commands::OK;
 
 const COUNT: usize = SLOTS as usize;
 /// Byte di un posto: numero del flusso, periodo ed esito, che comprende il ritardo in byte.
@@ -17,7 +17,7 @@ const _: () = assert!(HEADER + PERIOD_LENGTH + STATUS <= SLOT);
 
 /// Coda dei periodi di una direzione, con la memoria per contenerli. Ogni periodo occupa due posti
 /// della coda: uno che la scheda legge e uno che scrive.
-pub(crate) struct Periods {
+pub(super) struct Periods {
     queue: InterruptQueue,
     direction: Direction,
     memory: Registers,
@@ -31,7 +31,7 @@ pub(crate) struct Periods {
 
 /// Periodo restituito dalla scheda.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Returned {
+pub(super) enum Returned {
     /// Suonato o registrato per intero.
     Whole,
     /// Interrotto, oppure perso dalla scheda.
@@ -39,7 +39,7 @@ pub(crate) enum Returned {
 }
 
 impl Periods {
-    pub(crate) fn new(
+    pub(super) fn new(
         control: &Control,
         transport: &Transport,
         direction: Direction,
@@ -62,28 +62,28 @@ impl Periods {
         })
     }
 
-    pub(crate) fn interrupt(&self) -> &Handle {
+    pub(super) fn interrupt(&self) -> &Handle {
         self.queue.interrupt()
     }
 
-    pub(crate) fn has_room(&self) -> bool {
+    pub(super) fn has_room(&self) -> bool {
         self.free_count > 0
     }
 
     /// Vero se la scheda non ha periodi in sospeso.
-    pub(crate) fn is_idle(&self) -> bool {
+    pub(super) fn is_idle(&self) -> bool {
         self.free_count == COUNT
     }
 
     /// Affida alla scheda un periodo da suonare. Deve esserci posto.
-    pub(crate) fn play(&mut self, stream: u32, data: &[u8; PERIOD_LENGTH]) -> Result<(), Error> {
+    pub(super) fn play(&mut self, stream: u32, data: &[u8; PERIOD_LENGTH]) -> Result<(), Error> {
         let slot = self.next_slot()?;
         self.memory.write_bytes(slot + HEADER, data);
         self.submit(stream, HEADER + PERIOD_LENGTH)
     }
 
     /// Affida alla scheda tutti i posti liberi, in cui registrerà.
-    pub(crate) fn offer(&mut self, stream: u32) -> Result<(), Error> {
+    pub(super) fn offer(&mut self, stream: u32) -> Result<(), Error> {
         while self.has_room() {
             self.submit(stream, HEADER)?;
         }
@@ -118,13 +118,13 @@ impl Periods {
     }
 
     /// Avvisa la scheda dei posti che le sono stati affidati.
-    pub(crate) fn notify(&self) {
+    pub(super) fn notify(&self) {
         self.queue.notify();
     }
 
     /// Riprende un posto che la scheda ha finito di usare. Per chi registra copia il periodo in
     /// `target`.
-    pub(crate) fn take(
+    pub(super) fn take(
         &mut self,
         target: &mut [u8; PERIOD_LENGTH],
     ) -> Result<Option<Returned>, Error> {

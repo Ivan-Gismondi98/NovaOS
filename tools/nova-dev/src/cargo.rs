@@ -19,6 +19,8 @@ const TEST_ARGS: CargoArgs = &[
     "--exclude",
     "nova-uefi-app",
     "--exclude",
+    "nova-boot-loader",
+    "--exclude",
     "nova-boot-selector",
     "--exclude",
     "nova-rt",
@@ -245,6 +247,8 @@ pub(crate) const BUILD_UEFI: CargoArgs = &[
     "--package",
     "nova-uefi-app",
     "--package",
+    "nova-boot-loader",
+    "--package",
     "nova-boot-selector",
     "--target",
     "x86_64-unknown-uefi",
@@ -260,6 +264,8 @@ pub(crate) const CHECK: &[CargoArgs] = &[
         "nova-kernel",
         "--exclude",
         "nova-uefi-app",
+        "--exclude",
+        "nova-boot-loader",
         "--exclude",
         "nova-boot-selector",
         "--exclude",
@@ -500,6 +506,8 @@ pub(crate) const CHECK: &[CargoArgs] = &[
         "--package",
         "nova-uefi-app",
         "--package",
+        "nova-boot-loader",
+        "--package",
         "nova-boot-selector",
         "--target",
         "x86_64-unknown-uefi",
@@ -518,6 +526,8 @@ pub(crate) const BUILD: &[CargoArgs] = &[
         "nova-kernel",
         "--exclude",
         "nova-uefi-app",
+        "--exclude",
+        "nova-boot-loader",
         "--exclude",
         "nova-boot-selector",
         "--exclude",
@@ -647,13 +657,18 @@ pub(crate) fn without_local_paths() -> Result<[String; 3], Error> {
     let home = env::var_os("CARGO_HOME").map(PathBuf::from);
     let home = home.or_else(|| Some(env::home_dir()?.join(".cargo")));
     let home = home.ok_or("cartella di Cargo sconosciuta")?;
-    let output = Command::new("rustc").arg("--print=sysroot").output()?;
-    let rust = String::from_utf8(output.stdout)?;
+    let rust = sysroot()?;
     Ok([
         format!("--remap-path-prefix={}=/nova", root.display()),
         format!("--remap-path-prefix={}=/cargo", home.display()),
-        format!("--remap-path-prefix={}=/rust", rust.trim()),
+        format!("--remap-path-prefix={}=/rust", rust.display()),
     ])
+}
+
+/// Cartella della toolchain.
+pub(crate) fn sysroot() -> Result<PathBuf, Error> {
+    let output = Command::new("rustc").arg("--print=sysroot").output()?;
+    Ok(String::from_utf8(output.stdout)?.trim().into())
 }
 
 /// Come [`command`], per compilare kernel e programmi con [`without_local_paths`].

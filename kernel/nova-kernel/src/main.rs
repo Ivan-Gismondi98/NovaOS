@@ -44,7 +44,7 @@ use nova_hal::Exception;
 use nova_scheduler::{Affinity, Class};
 
 /// Primo codice Rust eseguito, chiamato da [`entry`] sullo stack del kernel.
-fn kernel_main() -> ! {
+fn kernel_main(info: *const RawBootInfo) -> ! {
     console::init();
     // Il loader può aver lasciato una riga a metà.
     println!("");
@@ -55,9 +55,14 @@ fn kernel_main() -> ! {
     nova_hal::init(on_exception);
     println!("Processore: {}", nova_hal::cpu_info());
 
-    let raw = match limine::boot_info() {
-        Ok(raw) => raw,
-        Err(error) => panic!("loader non compatibile: {error:?}"),
+    // SAFETY: il puntatore è nullo oppure indica la struttura preparata dal caricatore di NOVA OS, in memoria che
+    // nessuno modifica fino a `memory::init`. I valori si controllano sotto.
+    let raw = match unsafe { info.as_ref() } {
+        Some(info) => *info,
+        None => match limine::boot_info() {
+            Ok(raw) => raw,
+            Err(error) => panic!("loader non compatibile: {error:?}"),
+        },
     };
     let info = match raw.validate() {
         Ok(info) => info,
@@ -69,7 +74,7 @@ fn kernel_main() -> ! {
     let tables = acpi::read_tables(&info);
     power::init(tables.reset, tables.power_off);
     time::init(&tables, info.date());
-    processors::start(&info, &tables);
+    let place = processors::start(&info, &tables);
     memory::separate_programs();
 
     process::init();
@@ -86,7 +91,7 @@ fn kernel_main() -> ! {
         panic!("primo thread non avviato: {error:?}");
     }
     let _ = nova_hal::disable_interrupts();
-    threads::run_processor()
+    threads::run_processor(place)
 }
 
 /// Continua l'avvio in un thread, che a differenza del codice iniziale può attendere.

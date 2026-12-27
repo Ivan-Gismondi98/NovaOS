@@ -1,0 +1,23 @@
+[package]
+name = "nova-boot-loader"
+description = "Caricatore di NOVA OS: porta in memoria il kernel e i suoi moduli da UEFI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-boot-loader"
+# Il target UEFI non ha l'ambiente di test di Rust: la prova è l'avvio in QEMU.
+test = false
+bench = false
+
+[dependencies]
+nova-boot-protocol = { path = "../nova-boot-protocol" }
+nova-elf = { path = "../../kernel/nova-elf" }
+nova-loader = { path = "../nova-loader" }
+uefi = { version = "=0.42.0", default-features = false, features = ["panic_handler"] }
+
+[lints]
+workspace = true
