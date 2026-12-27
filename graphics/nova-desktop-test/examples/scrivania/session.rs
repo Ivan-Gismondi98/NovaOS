@@ -14,11 +14,13 @@ use nova_display_protocol::{
 };
 use nova_preferences::{Applications, Preferences};
 use nova_theme::MinuteOfDay;
-use nova_ui::core::Rect;
+use nova_ui::core::{Rect, Role};
 use nova_ui::{Application, View};
 use nova_window_manager::{ClientId, MemoryId, WindowKey};
+use rusty_settings::Settings;
 
 use crate::comune::{self, Desk, Outcome};
+use crate::services::Services;
 
 const SCREEN: (u32, u32) = (1280, 800);
 /// Ora in cui la macchina virtuale si accende, e minuti che la prova può durare.
@@ -26,6 +28,9 @@ const START: u64 = 10 * 60 + 30;
 const MINUTES: u64 = 6;
 /// Applicazioni installate, che sono lo stesso programma.
 pub(crate) const APPLICATIONS: [&str; 2] = ["appunti", "ricette"];
+/// Applicazione del sistema, con la descrizione del suo manifesto.
+const SETTINGS: &str = "impostazioni";
+const SETTINGS_DESCRIPTION: &str = "Aspetto, scrivania e permessi delle applicazioni";
 const NOW: Duration = Duration::ZERO;
 
 /// Ciò che un programma disegna in una finestra.
@@ -90,7 +95,7 @@ struct Running {
     number: u32,
     client: ClientId,
     picture: Picture,
-    app: Notes,
+    app: Box<dyn Application>,
 }
 
 /// La scrivania collegata, come fa `program.rs` di `nova-desktop`.
@@ -113,6 +118,11 @@ pub(crate) struct Session {
     output: PathBuf,
     actions: String,
     pub(crate) name: &'static str,
+    services: Services,
+    /// Volte in cui è stata disegnata la parte con l'orologio.
+    clocks: u32,
+    /// L'aspetto è cambiato dopo l'ultima volta.
+    is_clock_old: bool,
     /// Come è finita la sessione.
     end: Option<End>,
 }
@@ -128,16 +138,28 @@ fn state(name: &str, applications: Applications) -> State {
     let mut state = State::new(name);
     state.set_applications(applications);
     state.set_time(START);
-    state.set_installed(
-        APPLICATIONS
-            .map(|name| Installed {
-                name: name.into(),
-                title: format!("{}{}", name[..1].to_uppercase(), &name[1..]),
-                description: String::new(),
-            })
-            .into(),
-    );
+    let installed = |name: &str, icon| Installed {
+        name: name.into(),
+        title: format!("{}{}", name[..1].to_uppercase(), &name[1..]),
+        description: String::new(),
+        icon,
+    };
+    let [first, second] = APPLICATIONS;
+    state.set_installed(vec![
+        installed(first, None),
+        Installed {
+            description: SETTINGS_DESCRIPTION.into(),
+            ..installed(SETTINGS, Some("settings"))
+        },
+        installed(second, None),
+    ]);
     state
+}
+
+fn restyle(desk: &mut Desk, preferences: &Preferences) -> Outcome {
+    let time = MinuteOfDay::new((START / 60) as u8, (START % 60) as u8).ok_or("ora")?;
+    let (theme, appearance) = preferences.at(time).map_err(|error| format!("{error:?}"))?;
+    desk.restyle(theme, appearance)
 }
 
 impl Session {
@@ -151,9 +173,7 @@ impl Session {
         let preferences = Preferences::default()
             .changed(preferences)
             .map_err(|error| format!("{error:?}"))?;
-        let noon = MinuteOfDay::new(12, 0).ok_or("ora")?;
-        let (theme, appearance) = preferences.at(noon).map_err(|error| format!("{error:?}"))?;
-        desk.restyle(theme, appearance)?;
+        restyle(&mut desk, &preferences)?;
         let mut session = Self {
             desk,
             state: state(name, applications),
@@ -164,6 +184,9 @@ impl Session {
             output,
             actions: String::new(),
             name,
+            services: Services::new(preferences),
+            clocks: 0,
+            is_clock_old: false,
             end: None,
         };
         session.line(&format!("attendi Scrivania di {name}"));
@@ -204,6 +227,10 @@ impl Session {
     fn settle(&mut self) -> Outcome {
         for _ in 0..8 {
             self.run_applications()?;
+            if let Some(preferences) = self.services.take_change() {
+                restyle(&mut self.desk, &preferences)?;
+                self.is_clock_old = true;
+            }
             self.run_shell()?;
             self.desk.advance();
         }
@@ -221,11 +248,11 @@ impl Session {
                 if let EventKind::Configured(new) = event {
                     configuration = Some(new);
                 }
-                running.picture.view.handle(&mut running.app, event);
+                running.picture.view.handle(&mut *running.app, event);
             }
             running
                 .picture
-                .draw(&mut self.desk, running.client, configuration, &running.app)?;
+                .draw(&mut self.desk, running.client, configuration, &*running.app)?;
             if let Some(title) = running.app.title() {
                 let request = Request::SetTitle(running.picture.window, Title::new(title));
                 self.desk.request(running.client, &request)?;
@@ -297,24 +324,36 @@ impl Session {
                 Command::Launch(name) => {
                     self.last_number += 1;
                     let number = self.last_number;
+                    let is_settings = name == SETTINGS;
+                    let (title, size_of_window, minimum) = if is_settings {
+                        let minimum = rusty_settings::MINIMUM;
+                        (rusty_settings::TITLE, rusty_settings::SIZE, minimum)
+                    } else {
+                        ("Appunti", SIZE, SIZE)
+                    };
                     let program = Program {
                         number,
-                        ..Program::new("Appunti")
+                        ..Program::new(title)
                     };
                     let client = self.desk.windows.connect(program).ok_or("programmi")?;
-                    let size = Size::new(SIZE.0, SIZE.1).ok_or("dimensioni")?;
+                    let size = |(width, height)| Size::new(width, height).ok_or("dimensioni");
                     let request = Request::Open {
                         window: comune::WINDOW,
-                        size,
-                        minimum: size,
-                        title: Title::new("Appunti"),
+                        size: size(size_of_window)?,
+                        minimum: size(minimum)?,
+                        title: Title::new(title),
+                    };
+                    let app: Box<dyn Application> = if is_settings {
+                        Box::new(Settings::new(Box::new(self.services.clone())))
+                    } else {
+                        Box::new(Notes::default())
                     };
                     self.desk.request(client, &request)?;
                     self.applications.push(Running {
                         number,
                         client,
                         picture: Picture::new(comune::WINDOW, View::new(true)?),
-                        app: Notes::default(),
+                        app,
                     });
                     self.state.launched(number);
                     if self.state.applications().recent().first() != Some(&name) {
@@ -418,6 +457,30 @@ impl Session {
         })
     }
 
+    /// Preme un componente dell'applicazione in uso.
+    pub(crate) fn click_in(&mut self, role: Role, label: &str) -> Outcome {
+        let (x, y) = self.find_in(role, label)?;
+        self.click_at(x, y)
+    }
+
+    /// Centro di un componente dell'applicazione in uso.
+    fn find_in(&mut self, role: Role, label: &str) -> Outcome<(i32, i32)> {
+        let key = self.desk.windows.active().ok_or("nessuna finestra")?;
+        let mut applications = self.applications.iter_mut();
+        let running = applications.find(|running| running.client == key.client);
+        let running = running.ok_or("applicazione assente")?;
+        let nodes = running.picture.view.semantics(&*running.app);
+        let mut nodes = nodes.iter();
+        let node = nodes.find(|node| node.role == role && node.name == label);
+        let center = node
+            .ok_or_else(|| format!("{label} assente"))?
+            .bounds
+            .center();
+        let place = self.desk.windows.window(key).ok_or("finestra")?;
+        let place = place.content_bounds();
+        Ok((center.x as i32 + place.x, center.y as i32 + place.y))
+    }
+
     fn center(&mut self, part: Part, label: &str) -> Outcome<(i32, i32)> {
         let center = self.find(part, label)?.center();
         Ok((center.x as i32, center.y as i32))
@@ -495,6 +558,9 @@ impl Session {
     /// Salva lo schermo.
     pub(crate) fn look(&mut self, name: &str) -> Outcome {
         self.settle()?;
+        if self.is_clock_old && self.shell.is_some() {
+            self.write_clock()?;
+        }
         let name = format!("{}-{name}", self.name);
         self.desk.save(&self.output.join(format!("{name}.bgrx")))?;
         let verb = match self.shell {
@@ -511,6 +577,7 @@ impl Session {
         let left = self.find(Part::Bar, "Finestre")?.right() as u32 + 8;
         let right = self.find(Part::Bar, self.name)?.x as u32 - 8;
         let height = self.find(Part::Bar, "Finestre")?.bottom() as u32;
+        let clock = format!("{}-{}", self.name, self.clocks);
         let path = self.output.join("orologio.tmp");
         for minute in 0..MINUTES {
             self.state.set_time(START + minute);
@@ -522,18 +589,16 @@ impl Session {
                 let row = |x: u32| ((y * SCREEN.0 + x) * 4) as usize;
                 strip.extend_from_slice(&pixels[row(left)..row(right)]);
             }
-            let name = format!("orologio-{}-{minute}.bgrx", self.name);
+            let name = format!("orologio-{clock}-{minute}.bgrx");
             fs::write(self.output.join(name), strip)?;
         }
         fs::remove_file(path)?;
         self.state.set_time(START);
+        self.clocks += 1;
+        self.is_clock_old = false;
         let width = right - left;
         let mut line = String::new();
-        write!(
-            line,
-            "orologio {} {MINUTES} {left} 0 {width} {height}",
-            self.name
-        )?;
+        write!(line, "orologio {clock} {MINUTES} {left} 0 {width} {height}")?;
         self.line(&line);
         self.settle()
     }

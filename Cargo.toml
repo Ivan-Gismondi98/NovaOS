@@ -244,6 +244,10 @@ opt-level = 3
 [profile.dev.package.nova-system-image]
 opt-level = 3
 
+# Confronta intere schermate mentre QEMU usa gli stessi processori.
+[profile.dev.package.nova-dev]
+opt-level = 2
+
 # Occupano molta memoria senza ottimizzazioni.
 [profile.dev.package.smoltcp]
 opt-level = "s"

@@ -1,0 +1,61 @@
+//! Ricerca tra i nomi delle impostazioni.
+
+use nova_ui::fold;
+
+use crate::Page;
+
+/// Nome, altre parole con cui la si può cercare, e pagina.
+const SETTINGS: [(&str, &str, Page); 12] = [
+    (
+        "Modalità chiara o scura",
+        "aspetto notte giorno automatica",
+        Page::Look,
+    ),
+    (
+        "Orari di chiaro e scuro",
+        "aspetto automatico ora",
+        Page::Look,
+    ),
+    ("Tema scuro", "cosmic deep blue", Page::Look),
+    ("Colore", "accento tinta", Page::Look),
+    ("Contrasto", "accessibilità leggere vista", Page::Look),
+    (
+        "Dimensione del testo",
+        "accessibilità caratteri grande vista",
+        Page::Look,
+    ),
+    ("Animazioni", "accessibilità movimento", Page::Look),
+    ("Posizione del dock", "scrivania lato basso", Page::Desktop),
+    (
+        "Permessi delle applicazioni",
+        "microfono rete documenti schermo appunti",
+        Page::Applications,
+    ),
+    ("Applicazioni installate", "programmi", Page::Applications),
+    ("Versione di NOVA OS", "sistema", Page::About),
+    ("Processore", "computer", Page::About),
+];
+
+/// Impostazioni che contengono tutte le parole, prima quelle che le hanno nel nome.
+pub(crate) fn find(text: &str) -> Vec<(&'static str, Page)> {
+    let text = fold(text);
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let has_all = |text: &str| words.iter().all(|word| text.contains(word));
+    let mut found: Vec<_> = SETTINGS
+        .iter()
+        .filter_map(|(name, others, page)| {
+            let title = fold(name);
+            let is_named = has_all(&title);
+            let is_found = is_named || has_all(&format!("{title} {}", fold(others)));
+            is_found.then_some((!is_named, *name, *page))
+        })
+        .collect();
+    found.sort_by_key(|(is_other, ..)| *is_other);
+    found
+        .into_iter()
+        .map(|(_, name, page)| (name, page))
+        .collect()
+}

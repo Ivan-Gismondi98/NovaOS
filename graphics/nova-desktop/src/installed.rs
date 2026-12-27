@@ -5,6 +5,9 @@ use std::path::Path;
 
 use nova_app_manifest::{FILE, MAX_LENGTH, Manifest, Platform};
 
+/// Impostazioni: il menu dell'utente e la tastiera le aprono per nome.
+pub(crate) const SETTINGS: &str = "impostazioni";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Installed {
     /// Identificativo, con cui si avvia.
@@ -13,21 +16,36 @@ pub struct Installed {
     pub title: String,
     /// Una frase, o niente.
     pub description: String,
+    /// Icona propria, che per ora hanno solo le applicazioni del sistema.
+    pub icon: Option<&'static str>,
 }
 
-/// Applicazioni con finestre in una cartella, in ordine di nome. Quelle illeggibili si tralasciano: il gestore delle
-/// applicazioni, che ne controlla anche la firma, non le avvierebbe.
+/// Applicazioni del sistema e loro icone.
+const ICONS: [(&str, &str); 1] = [(SETTINGS, "settings")];
+
+/// Applicazioni con finestre, del sistema e installate, in ordine di nome. Quelle illeggibili si tralasciano: il
+/// gestore delle applicazioni, che ne controlla anche la firma, non le avvierebbe. Come fa lui, a parità di
+/// identificativo conta l'applicazione del sistema.
 #[must_use]
-pub fn read_installed(folder: &Path) -> Vec<Installed> {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return Vec::new();
-    };
-    let mut found: Vec<Installed> = entries
-        .flatten()
-        .filter_map(|entry| read(&entry.path()))
-        .collect();
+pub fn read_installed(system: &Path, folder: &Path) -> Vec<Installed> {
+    let mut found = read_folder(system);
+    for installed in &mut found {
+        let known = ICONS.iter().find(|(name, _)| *name == installed.name);
+        installed.icon = known.map(|(_, icon)| *icon);
+    }
+    let mut others = read_folder(folder);
+    others.retain(|other| found.iter().all(|system| system.name != other.name));
+    found.append(&mut others);
     found.sort_by_cached_key(|installed| (installed.title.to_lowercase(), installed.name.clone()));
     found
+}
+
+fn read_folder(folder: &Path) -> Vec<Installed> {
+    let entries = fs::read_dir(folder).into_iter().flatten();
+    entries
+        .flatten()
+        .filter_map(|entry| read(&entry.path()))
+        .collect()
 }
 
 fn read(folder: &Path) -> Option<Installed> {
@@ -42,5 +60,6 @@ fn read(folder: &Path) -> Option<Installed> {
         name: manifest.name,
         title: manifest.title,
         description: manifest.description,
+        icon: None,
     })
 }

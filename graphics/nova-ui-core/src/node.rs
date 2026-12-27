@@ -1,7 +1,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use nova_theme::Theme;
+use nova_theme::{Color, Theme};
 
 use crate::{Rect, TextEdit};
 
@@ -121,6 +121,12 @@ pub(crate) enum Kind {
     Switch {
         label: String,
         on: bool,
+    },
+    Radio {
+        label: String,
+        /// Colore di cui mostra un campione.
+        sample: Option<Color>,
+        selected: bool,
     },
     Tile {
         label: String,
@@ -332,6 +338,27 @@ impl Node {
             },
         )
         .width(Length::Fill)
+    }
+
+    /// Una scelta tra più possibili, che si escludono a vicenda. Le altre sono i suoi fratelli.
+    pub fn radio(id: WidgetId, label: impl Into<String>, selected: bool) -> Self {
+        Self::with_kind(
+            Some(id),
+            Kind::Radio {
+                label: label.into(),
+                sample: None,
+                selected,
+            },
+        )
+        .width(Length::Fill)
+    }
+
+    /// Mostra un campione del colore da scegliere.
+    pub fn sample(mut self, color: Color) -> Self {
+        if let Kind::Radio { sample, .. } = &mut self.kind {
+            *sample = Some(color);
+        }
+        self
     }
 
     /// Interruttore dei Controlli Rapidi, disegnato secondo il tema.

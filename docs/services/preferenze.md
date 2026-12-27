@@ -51,7 +51,8 @@ Una finestra appena aperta conosce l'aspetto prima di disegnare.
 | Programma iniziale | Leggere le preferenze di chi usa il computer e consegnare un canale alla sua sessione |
 | Identità | Eliminare le preferenze insieme all'utente |
 | Sessione | Leggere e cambiare solo quelle del proprio utente |
-| Applicazione | Nessun canale: riceve tema, colore, contrasto, dimensione del testo e movimento |
+| [Impostazioni](../apps/impostazioni.md) | Come la sessione, per conto della quale le cambiano |
+| Altra applicazione | Nessun canale: riceve tema, colore, contrasto, dimensione del testo e movimento |
 
 Il servizio grafico accetta un aspetto soltanto dal programma iniziale. Se una sessione o un'applicazione prova a inviarlo, chiude il collegamento.
 
@@ -83,6 +84,7 @@ Se il file è rovinato valgono i valori iniziali. L'originale diventa `<numero>.
 | L'aspetto automatico sceglie chiaro o scuro secondo l'ora | QEMU |
 | Un'applicazione e una sessione non possono imporre un aspetto né leggere le preferenze altrui | QEMU |
 | Il servizio interrotto a metà di una richiesta torna con le stesse preferenze | QEMU |
+| Le scelte fatte nelle Impostazioni valgono subito e restano sul disco | QEMU, scenario `impostazioni` |
 | Le applicazioni preferite restano dopo un riavvio | QEMU, scenario `launcher` |
 | Un file rovinato dà i valori iniziali e lascia una nota nel registro | QEMU, con controllo del disco da Linux |
 | Il computer si riavvia di colpo durante salvataggi continui: si trova una scelta intera | QEMU |

@@ -1,0 +1,5 @@
+identificativo = impostazioni
+nome = Impostazioni
+versione = 0.0.0
+editore = NOVA OS
+descrizione = Aspetto, scrivania e permessi delle applicazioni

@@ -716,6 +716,12 @@ pub(crate) fn create_preferences(
 const COSMIC: &str = "aspetto = scuro\ntema-scuro = cosmic\n";
 const DEEP_BLUE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%\n";
 
+/// Manifesto delle impostazioni, come nel volume del sistema.
+const SETTINGS: &str = include_str!("../../../graphics/rusty-settings/applicazione.txt");
+/// Li conosce anche `graphics/nova-desktop-test`, `examples/scrivania/services.rs`.
+const RECIPE_PERMISSIONS: &str = "permesso = rete: Cerca ricette nuove.\n\
+                                  permesso = microfono: Scrive le ricette sotto dettatura.\n";
+
 /// Come [`create_applications`], con la scrivania di prova e due applicazioni che sono lo stesso programma.
 pub(crate) fn create_desktop(
     directory: &Path,
@@ -727,8 +733,11 @@ pub(crate) fn create_desktop(
         let folder = content.join("programmi/applicazioni").join(name);
         fs::create_dir_all(&folder)?;
         let title = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
-        let manifest =
+        let mut manifest =
             format!("identificativo = {name}\nnome = {title}\nversione = 1.0.0\neditore = Prova\n");
+        if name == "ricette" {
+            manifest += RECIPE_PERMISSIONS;
+        }
         fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
         fs::copy(
             find(programs, "prova-scrivania")?,
@@ -736,6 +745,13 @@ pub(crate) fn create_desktop(
         )?;
         package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     }
+    let settings = content.join("programmi/sistema/impostazioni");
+    fs::create_dir_all(&settings)?;
+    fs::write(settings.join(nova_app_manifest::FILE), SETTINGS)?;
+    fs::copy(
+        find(programs, "impostazioni")?,
+        settings.join(nova_app_manifest::PROGRAM),
+    )?;
     fs::create_dir_all(content.join("preferenze"))?;
     let (themes, favorites) = match script {
         Script::Desktop => (
@@ -743,6 +759,7 @@ pub(crate) fn create_desktop(
             "preferita = appunti\npreferita = ricette\n",
         ),
         Script::Launcher => (&[(1001, DEEP_BLUE)][..], ""),
+        Script::Settings => (&[(1001, COSMIC)][..], ""),
     };
     let write = |name: String, text: &str| {
         let path = content.join("preferenze").join(name);
@@ -757,7 +774,41 @@ pub(crate) fn create_desktop(
     create_with_desktop(directory, programs, "prova-scrivania")
 }
 
-/// Le immagini attese dagli scenari `scrivania` e `launcher`.
+/// Le scelte fatte nelle impostazioni sono sul disco, ognuna per il suo utente.
+pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let expected = |color: &str, dark: &str, dock: &str| {
+        format!(
+            "versione = 1\n\
+             tema-chiaro = pure\n\
+             tema-scuro = {dark}\n\
+             aspetto = scuro\n\
+             chiaro-dalle = 07:00\n\
+             scuro-dalle = 19:00\n\
+             colore = {color}\n\
+             contrasto = normale\n\
+             testo = 100%\n\
+             movimento = completo\n\
+             trasparenza = auto\n\
+             dock = {dock}\n"
+        )
+    };
+    let mario = expected("#1a7f37", "deep-blue", "lato");
+    let anna = expected("tema", "cosmic", "basso");
+    let choices = "nova-permessi 1\n\
+                   1000 standard ricette rete consenti\n\
+                   1000 standard ricette microfono nega\n";
+    for (path, expected) in [
+        ("/preferenze/1000.txt", &*mario),
+        ("/preferenze/1001.txt", &*anna),
+        ("/permessi/scelte.txt", choices),
+    ] {
+        expect_file(&volume, path, expected.as_bytes())?;
+    }
+    Ok(())
+}
+
+/// Le immagini attese dagli scenari `scrivania`, `launcher` e `impostazioni`.
 pub(crate) fn reference_desktop(arguments: &[&str]) -> Result<(), Error> {
     let options = ["--package", "nova-desktop-test", "--example", "scrivania"];
     graphics_command(arguments, &options)

@@ -1,0 +1,65 @@
+# Impostazioni
+
+RustySettings, l'applicazione con cui si sceglie l'aspetto di NOVA OS e che cosa può usare ogni applicazione. Le scelte e i motivi sono nella [decisione 0104](../decisions/0104-rustysettings-e-applicazioni-del-sistema.md).
+
+![Le Impostazioni di NOVA OS: pagina Aspetto in NOVA Pure e permessi di un'applicazione in NOVA Deep Blue, con il dock a sinistra](../design/prototipo/nova-os-impostazioni.jpg)
+
+*Schermate reali in QEMU, affiancate. Le applicazioni nell'elenco dei permessi sono di prova.*
+
+Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale subito, per tutte le finestre aperte, e resta dopo il riavvio.
+
+## Pagine
+
+| Pagina | Contenuto |
+|---|---|
+| Aspetto | Modalità chiara, scura o automatica con i suoi orari; tema scuro; colore; contrasto; dimensione del testo; animazioni |
+| Scrivania | Posizione del dock |
+| Applicazioni e permessi | Per ogni applicazione installata, i permessi che chiede, il motivo e un interruttore |
+| Informazioni | Versione e architettura |
+
+Aspetto e Scrivania hanno un pulsante che riporta ai valori iniziali le sole scelte di quella pagina. Il campo Cerca, a sinistra, trova un'impostazione per nome o per argomento, per esempio «microfono» o «vista».
+
+Se una modifica non riesce, la pagina torna com'era e dice perché.
+
+## Permessi
+
+Un interruttore spento nega il permesso, uno acceso lo concede anche per le prossime sessioni. Vale dal prossimo avvio dell'applicazione. Se l'utente non ha ancora scelto, la pagina lo scrive. Alcuni permessi, che il [servizio dei permessi](../services/permessi.md) concede al massimo per una sessione, da qui non si possono accendere.
+
+## Diritti
+
+È un'[applicazione del sistema](gestore-delle-applicazioni.md#applicazioni-del-sistema), isolata come le altre. In più riceve:
+
+- l'ingresso alle [preferenze](../services/preferenze.md) dell'utente che la usa;
+- un canale verso il gestore delle applicazioni, che accetta solo di valutare e scegliere i permessi;
+- in sola lettura, l'elenco delle applicazioni installate.
+
+Non può avviare o fermare un'applicazione, né leggere preferenze e permessi di un altro utente.
+
+## Aggiungere una pagina
+
+| File di `graphics/rusty-settings` | Che cosa aggiungere |
+|---|---|
+| `src/pages.rs` | La voce di `Page` e il suo contenuto |
+| `src/search.rs` | Come trovarla |
+| `src/services.rs`, `src/system.rs` | Ciò che chiede al sistema |
+
+Un nuovo servizio va consegnato anche dal gestore, in `give_settings` di `applications/nova-app-manager`.
+
+## Prove
+
+Su Linux: ogni scelta salvata una volta sola, ritorno ai valori iniziali di una sola pagina, colore errato, modifica rifiutata, servizio assente, permessi, ricerca, testo al 200% nella finestra più piccola.
+
+In QEMU, scenario `impostazioni`, con la vera sessione e la vera applicazione, confrontando ogni punto dello schermo con l'immagine attesa:
+
+- `mario`, con il mouse: passa da NOVA Pure a NOVA Deep Blue, sceglie un colore, sposta il dock, concede un permesso e ne nega un altro, cerca una pagina;
+- `anna`, da NOVA Cosmic: apre le Impostazioni e cambia pagina con la tastiera, poi porta il dock in basso;
+- dopo lo spegnimento, sul disco ci sono le scelte di ciascuno.
+
+Il tocco non è provato qui: usa gli stessi [componenti](../design/componenti.md), provati con uno schermo tattile virtuale nel loro scenario.
+
+## Limiti attuali
+
+- Mancano audio, schermi, rete, energia e account: arrivano con i rispettivi servizi.
+- La trasparenza delle finestre è la seconda parte della tappa 13.5.
+- Un tasto o un gesto non si può ancora cambiare: è previsto con la tappa 13.8.
+- I permessi di un'applicazione aperta cambiano solo al suo prossimo avvio.

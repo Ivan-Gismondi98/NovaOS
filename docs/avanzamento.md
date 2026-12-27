@@ -184,7 +184,8 @@ Peso 8, in corso.
 - da fare: notifiche e Controlli rapidi
 - da fare: desktop virtuali e animazioni
 - da fare: schermata di accesso e blocco dello schermo
-- da fare: RustySettings, con audio, schermi, energia, account e accessibilità
+- QEMU, `impostazioni`: RustySettings, con aspetto, dock e permessi delle applicazioni
+- da fare: RustySettings, con audio, schermi, energia e account
 - da fare: RustyFiles
 - da fare: RustyTerminal
 - da fare: RustyMonitor e RustySecurity

@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+mod fold;
 mod input;
 mod view;
 #[cfg(target_os = "nova")]
@@ -15,6 +16,7 @@ pub use nova_icons::IconStore;
 pub use nova_theme as theme;
 pub use nova_ui_core as core;
 
+pub use fold::fold;
 pub use view::{Application, Shortcut, View};
 #[cfg(target_os = "nova")]
 pub use window::{Options, Problem, Surface, run};

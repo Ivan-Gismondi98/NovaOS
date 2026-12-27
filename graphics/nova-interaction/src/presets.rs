@@ -129,6 +129,7 @@ fn clicks_and_keys() -> Vec<Binding> {
         (system, Key::Character('b'), Operation::TopBar),
         (system, Key::Character('t'), Operation::Dock),
         (system, Key::Character('f'), Operation::Search),
+        (system, Key::Character('i'), Operation::Settings),
         (system, Key::Character('n'), Operation::Notifications),
         (system, Key::Character('a'), Operation::QuickControls),
         (system, Key::Character('d'), Operation::ShowDesktop),

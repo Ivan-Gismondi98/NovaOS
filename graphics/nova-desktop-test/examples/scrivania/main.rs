@@ -1,8 +1,9 @@
 //! Usa su Linux la stessa scrivania, con le stesse regole delle finestre, e scrive le azioni e le immagini attese da uno
-//! scenario: `scrivania -- <cartella> <scrivania o launcher>`.
+//! scenario: `scrivania -- <cartella> <scrivania, launcher o impostazioni>`.
 
 #[path = "../../../nova-compositor/examples/comune/mod.rs"]
 mod comune;
+mod services;
 mod session;
 
 use std::fs;
@@ -13,6 +14,7 @@ use nova_desktop::{End, Part};
 use nova_desktop_test::{DRAFT, FAULT, FAULTS};
 use nova_display_protocol::Shortcut;
 use nova_preferences::Applications;
+use nova_ui::core::Role;
 use session::{APPLICATIONS, Session};
 
 const TAB: (u16, &str) = (0x2b, "tab");
@@ -78,6 +80,8 @@ fn anna(session: &mut Session) -> Outcome {
     session.key(TAB)?;
     session.key(ENTER)?;
     session.look("utente")?;
+    // Dopo le Impostazioni.
+    session.key(TAB)?;
     session.key(ENTER)
 }
 
@@ -110,6 +114,7 @@ fn mario_launcher(session: &mut Session) -> Outcome {
     session.look("trovata")?;
     // Il campo del titolo.
     session.click_at(640, 352)?;
+    session.look("campo")?;
     session.write(DRAFT)?;
     session.look("bozza")?;
 
@@ -155,6 +160,62 @@ fn anna_launcher(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Ogni pagina con il mouse: l'aspetto cambia subito, anche per la scrivania.
+fn mario_settings(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Impostazioni")?;
+    session.look("aspetto")?;
+    session.click_in(Role::Radio, "Scura")?;
+    session.look("scura")?;
+    session.click_in(Role::Radio, "NOVA Deep Blue")?;
+    session.look("deep-blue")?;
+    session.click_in(Role::Radio, "Verde")?;
+    session.look("verde")?;
+
+    session.click_in(Role::NavigationItem, "Scrivania")?;
+    session.look("scrivania")?;
+    session.click_in(Role::Radio, "A sinistra")?;
+    session.look("dock-a-sinistra")?;
+
+    session.click_in(Role::NavigationItem, "Applicazioni e permessi")?;
+    session.look("permessi")?;
+    session.click_in(Role::Switch, "Usare la rete")?;
+    session.look("rete-concessa")?;
+    session.click_in(Role::Switch, "Ascoltare dal microfono")?;
+    session.click_in(Role::Switch, "Ascoltare dal microfono")?;
+    session.look("microfono-negato")?;
+
+    session.click_in(Role::TextField, "Cerca")?;
+    session.write("vers")?;
+    session.look("ricerca")?;
+    session.key(ENTER)?;
+    session.look("informazioni")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("uscita")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Con la sola tastiera, dal tema scuro con il dock di lato. Chiamate due volte, le impostazioni restano una finestra.
+fn anna_settings(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.key(TAB)?;
+    session.key(TAB)?;
+    session.look("tastiera")?;
+    session.key(DOWN)?;
+    session.key(ENTER)?;
+    session.look("scrivania")?;
+    session.click_in(Role::Radio, "In basso")?;
+    session.look("dock-in-basso")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Una sessione: utente, preferenze che `tools/nova-dev` scrive sul disco, azioni, uscita.
 type Turn = (&'static str, &'static str, fn(&mut Session) -> Outcome, End);
 
@@ -169,12 +230,18 @@ const LAUNCHER: [Turn; 3] = [
     ("anna", DEEP_BLUE, anna_launcher, End::ShutDown),
 ];
 
+const SETTINGS: [Turn; 2] = [
+    ("mario", "", mario_settings, End::LogOut),
+    ("anna", COSMIC, anna_settings, End::ShutDown),
+];
+
 fn main() -> Outcome {
     let mut arguments = std::env::args().skip(1);
     let output = PathBuf::from(arguments.next().ok_or("manca la cartella")?);
     let (turns, favorites): (_, &[&str]) = match arguments.next().as_deref() {
-        Some("scrivania") => (DESKTOP, &APPLICATIONS),
-        Some("launcher") => (LAUNCHER, &[]),
+        Some("scrivania") => (DESKTOP.to_vec(), &APPLICATIONS),
+        Some("launcher") => (LAUNCHER.to_vec(), &[]),
+        Some("impostazioni") => (SETTINGS.to_vec(), &[]),
         _ => return Err("scenario sconosciuto".into()),
     };
     fs::create_dir_all(&output)?;

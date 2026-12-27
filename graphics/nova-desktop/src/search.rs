@@ -1,5 +1,7 @@
 //! Ricerca tra le applicazioni installate, senza rete e senza un indice.
 
+use nova_ui::fold;
+
 use crate::Installed;
 
 /// Posizioni delle applicazioni trovate, dalla più pertinente. Ogni parola deve comparire nel nome o nella
@@ -41,34 +43,6 @@ fn distance(application: &Installed, words: &[&str]) -> Option<u32> {
         .sum()
 }
 
-/// Minuscole senza accenti, per le lingue europee con alfabeto latino.
-fn fold(text: &str) -> String {
-    let mut folded = String::with_capacity(text.len());
-    for character in text.chars().flat_map(char::to_lowercase) {
-        folded.push(match character {
-            'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
-            'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
-            'ď' | 'đ' => 'd',
-            'è'..='ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => 'e',
-            'ĝ' | 'ğ' | 'ġ' | 'ģ' => 'g',
-            'ì'..='ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => 'i',
-            'ĺ' | 'ļ' | 'ľ' | 'ł' => 'l',
-            'ñ' | 'ń' | 'ņ' | 'ň' => 'n',
-            'ò'..='ö' | 'ø' | 'ō' | 'ŏ' | 'ő' => 'o',
-            'ŕ' | 'ŗ' | 'ř' => 'r',
-            'ś' | 'ŝ' | 'ş' | 'š' | 'ș' => 's',
-            'ţ' | 'ť' | 'ț' => 't',
-            'ù'..='ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => 'u',
-            'ý' | 'ÿ' => 'y',
-            'ź' | 'ż' | 'ž' => 'z',
-            // Accento scritto a parte, dopo la sua lettera.
-            '\u{300}'..='\u{36f}' => continue,
-            other => other,
-        });
-    }
-    folded
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,6 +58,7 @@ mod tests {
             name: title.to_lowercase(),
             title: title.into(),
             description: description.into(),
+            icon: None,
         })
         .into()
     }

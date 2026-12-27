@@ -1,0 +1,347 @@
+//! Contenuto delle pagine.
+
+use nova_permissions::Resource;
+use nova_preferences::{Appearance, Preferences};
+use nova_ui::core::{Align, ButtonStyle, Length, Node, TextRole, WidgetId};
+use nova_ui::theme::{Color, DockPlacement, MinuteOfDay, Motion, ResolvedTheme, base};
+
+use crate::{Entry, Grant, QUARTERS, Settings, show_time};
+
+pub(crate) const COLOR: WidgetId = WidgetId::new("colore");
+pub(crate) const OTHER_COLOR: WidgetId = WidgetId::new("altro-colore");
+pub(crate) const LIGHT_FROM: WidgetId = WidgetId::new("chiaro-dalle");
+pub(crate) const DARK_FROM: WidgetId = WidgetId::new("scuro-dalle");
+pub(crate) const CONTRAST: WidgetId = WidgetId::new("contrasto");
+pub(crate) const TEXT_SIZE: WidgetId = WidgetId::new("testo");
+pub(crate) const RESET: WidgetId = WidgetId::new("ripristina");
+const PERMISSION: WidgetId = WidgetId::new("permesso");
+/// Permessi che un'applicazione può chiedere, al massimo.
+const RESOURCES: u32 = 32;
+
+/// Passo della dimensione del testo, in percentuale.
+pub(crate) const STEP: u16 = 5;
+/// Larghezza che basta a una scelta con il testo al 100%.
+const CHOICE_WIDTH: f32 = 132.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Look,
+    Desktop,
+    Applications,
+    About,
+}
+
+impl Page {
+    pub const ALL: [Self; 4] = [Self::Look, Self::Desktop, Self::Applications, Self::About];
+
+    #[must_use]
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Look => "Aspetto",
+            Self::Desktop => "Scrivania",
+            Self::Applications => "Applicazioni e permessi",
+            Self::About => "Informazioni",
+        }
+    }
+
+    pub(crate) fn icon(self) -> &'static str {
+        match self {
+            Self::Look => "palette",
+            Self::Desktop => "display",
+            Self::Applications => "shield",
+            Self::About => "info",
+        }
+    }
+
+    /// Valori iniziali delle preferenze di questa pagina.
+    pub(crate) fn initial(self) -> &'static str {
+        match self {
+            Self::Look => {
+                "tema-chiaro = pure\ntema-scuro = cosmic\naspetto = chiaro\nchiaro-dalle = 07:00\n\
+                 scuro-dalle = 19:00\ncolore = tema\ncontrasto = normale\ntesto = 100%\nmovimento = completo\n"
+            }
+            Self::Desktop => "dock = tema\n",
+            Self::Applications | Self::About => "",
+        }
+    }
+}
+
+/// Preferenza con pochi valori possibili.
+pub(crate) struct Choice {
+    pub(crate) id: WidgetId,
+    pub(crate) name: &'static str,
+    title: &'static str,
+    /// Valore e nome per l'utente.
+    pub(crate) values: &'static [(&'static str, &'static str)],
+    selected: fn(&Preferences) -> usize,
+}
+
+const MODE: Choice = Choice {
+    id: WidgetId::new("modalita"),
+    name: "aspetto",
+    title: "Modalità",
+    values: &[
+        ("chiaro", "Chiara"),
+        ("scuro", "Scura"),
+        ("automatico", "Automatica"),
+    ],
+    selected: |preferences| match preferences.appearance {
+        Appearance::Light => 0,
+        Appearance::Dark => 1,
+        Appearance::Automatic => 2,
+    },
+};
+const DARK_THEME: Choice = Choice {
+    id: WidgetId::new("tema-scuro"),
+    name: "tema-scuro",
+    title: "Tema scuro",
+    values: &[("cosmic", "NOVA Cosmic"), ("deep-blue", "NOVA Deep Blue")],
+    selected: |preferences| usize::from(preferences.dark_theme.0 == "deep-blue"),
+};
+const MOTION: Choice = Choice {
+    id: WidgetId::new("movimento"),
+    name: "movimento",
+    title: "Animazioni",
+    values: &[
+        ("completo", "Complete"),
+        ("ridotto", "Ridotte"),
+        ("spento", "Nessuna"),
+    ],
+    selected: |preferences| match preferences.motion {
+        Motion::Full => 0,
+        Motion::Reduced => 1,
+        Motion::Off => 2,
+    },
+};
+const DOCK: Choice = Choice {
+    id: WidgetId::new("dock"),
+    name: "dock",
+    title: "Posizione del dock",
+    values: &[
+        ("tema", "Decide il tema"),
+        ("basso", "In basso"),
+        ("lato", "A sinistra"),
+    ],
+    selected: |preferences| match preferences.dock {
+        None => 0,
+        Some(DockPlacement::Bottom) => 1,
+        Some(DockPlacement::Side) => 2,
+    },
+};
+pub(crate) const CHOICES: &[Choice] = &[MODE, DARK_THEME, MOTION, DOCK];
+
+/// Colori proposti: nome, valore e campione.
+pub(crate) const COLORS: [(&str, &str, Option<Color>); 6] = [
+    ("Del tema", "tema", None),
+    ("Blu", "#1f6feb", Some(Color::rgb(0x1f, 0x6f, 0xeb))),
+    ("Verde", "#1a7f37", Some(Color::rgb(0x1a, 0x7f, 0x37))),
+    ("Viola", "#8250df", Some(Color::rgb(0x82, 0x50, 0xdf))),
+    ("Rosa", "#bf3989", Some(Color::rgb(0xbf, 0x39, 0x89))),
+    ("Arancione", "#bc4c00", Some(Color::rgb(0xbc, 0x4c, 0x00))),
+];
+
+/// Identifica l'interruttore di un permesso, dalle posizioni dell'applicazione e del permesso.
+#[must_use]
+pub fn permission_id(application: usize, index: usize) -> WidgetId {
+    PERMISSION.item(application as u32 * RESOURCES + index as u32)
+}
+
+/// Titolo di un gruppo di componenti.
+fn heading(text: &str) -> Node {
+    Node::text(text, TextRole::Heading)
+}
+
+fn caption(text: impl Into<String>) -> Node {
+    Node::row([Node::paragraph(text, TextRole::Caption).secondary()])
+}
+
+/// Scelte affiancate, in righe piene quanto lo spazio permette.
+fn arrange(nodes: Vec<Node>, theme: &ResolvedTheme, width: f32) -> Node {
+    let most = (width / (CHOICE_WIDTH * theme.text_scale.factor())) as usize;
+    let count = nodes.len();
+    let columns = (1..=most.min(count)).rev();
+    let mut columns = columns.filter(|columns| count.is_multiple_of(*columns));
+    let columns = columns.next().unwrap_or(1);
+    let rows: Vec<Node> = nodes
+        .chunks(columns)
+        .map(|row| Node::row(row).gap(base::SPACE_2))
+        .collect();
+    Node::column(rows)
+}
+
+fn choice(choice: &Choice, preferences: &Preferences, theme: &ResolvedTheme, width: f32) -> Node {
+    let selected = (choice.selected)(preferences);
+    let nodes = (0..).zip(choice.values).map(|(index, (_, name))| {
+        Node::radio(choice.id.item(index), *name, selected == index as usize)
+    });
+    group([
+        heading(choice.title),
+        arrange(nodes.collect(), theme, width),
+    ])
+}
+
+fn group(nodes: impl Into<Vec<Node>>) -> Node {
+    Node::column(nodes).gap(base::SPACE_1)
+}
+
+fn time(id: WidgetId, label: &str, time: MinuteOfDay) -> Node {
+    let value = f32::from(time.minutes() / 15) / QUARTERS;
+    Node::row([
+        Node::text(label, TextRole::Body).width(Length::Fill),
+        Node::slider(id, label, value).value_text(show_time(time)),
+    ])
+    .gap(base::SPACE_3)
+}
+
+fn reset() -> Node {
+    Node::row([Node::button(
+        RESET,
+        "Ripristina i valori iniziali",
+        ButtonStyle::Secondary,
+    )])
+}
+
+/// Nome di un permesso per l'utente.
+fn resource_name(resource: Resource) -> &'static str {
+    match resource {
+        Resource::Documents => "Leggere i documenti",
+        Resource::DocumentChanges => "Modificare i documenti",
+        Resource::RemovableStorage => "Usare dischi e chiavette",
+        Resource::Network => "Usare la rete",
+        Resource::Microphone => "Ascoltare dal microfono",
+        Resource::Camera => "Usare la fotocamera",
+        Resource::Screen => "Leggere lo schermo",
+        Resource::Clipboard => "Leggere gli appunti copiati altrove",
+        Resource::Location => "Conoscere la posizione",
+        Resource::Devices => "Usare dispositivi USB",
+        Resource::Gpu => "Usare la scheda grafica",
+        Resource::Credentials => "Usare le credenziali salvate",
+        Resource::Notifications => "Inviare notifiche",
+        Resource::Background => "Restare attiva senza finestre",
+        Resource::Listening => "Ricevere collegamenti da altri computer",
+        Resource::LocalNetwork => "Raggiungere i dispositivi vicini",
+    }
+}
+
+fn application((number, entry): (usize, &Entry)) -> Node {
+    let mut nodes = vec![heading(&entry.title)];
+    if entry.permissions.is_empty() {
+        nodes.push(caption("Non chiede permessi."));
+    }
+    for (index, permission) in entry.permissions.iter().enumerate() {
+        let is_allowed = permission.grant == Grant::Allowed;
+        let name = resource_name(permission.resource);
+        let switch = Node::switch(permission_id(number, index), name, is_allowed)
+            .disabled(permission.grant == Grant::SessionOnly);
+        nodes.push(switch);
+        let reason = match permission.grant {
+            Grant::SessionOnly => {
+                format!(
+                    "{} Si concede solo quando l'applicazione lo chiede.",
+                    permission.reason
+                )
+            }
+            Grant::Undecided => format!("{} Non hai ancora scelto.", permission.reason),
+            Grant::Allowed | Grant::Denied => permission.reason.clone(),
+        };
+        nodes.push(caption(reason));
+    }
+    group(nodes)
+}
+
+impl Settings {
+    pub(crate) fn show_page(&self, theme: &ResolvedTheme, width: f32) -> Vec<Node> {
+        match (self.page, &self.preferences) {
+            (Page::Look | Page::Desktop, None) => vec![
+                Node::paragraph("Le preferenze non sono disponibili.", TextRole::Body),
+                Node::row([Node::button(RESET, "Riprova", ButtonStyle::Primary)]),
+            ],
+            (Page::Look, Some(preferences)) => self.look(preferences, theme, width),
+            (Page::Desktop, Some(preferences)) => vec![
+                choice(&DOCK, preferences, theme, width),
+                caption("Il tema NOVA Cosmic lo mette a sinistra, gli altri in basso."),
+                reset(),
+            ],
+            (Page::Applications, _) => {
+                let mut nodes = vec![caption(
+                    "Un permesso cambiato vale dal prossimo avvio dell'applicazione.",
+                )];
+                nodes.extend(self.applications.iter().enumerate().map(application));
+                if self.applications.is_empty() {
+                    nodes.push(Node::paragraph(
+                        "Non ci sono applicazioni installate.",
+                        TextRole::Body,
+                    ));
+                }
+                nodes
+            }
+            (Page::About, _) => {
+                let facts = self.facts.iter().map(|(name, value)| {
+                    Node::row([
+                        Node::text(name.as_str(), TextRole::Body)
+                            .secondary()
+                            .width(Length::Fill),
+                        Node::text(value.as_str(), TextRole::Body).width(Length::Fill),
+                    ])
+                });
+                facts.collect()
+            }
+        }
+    }
+
+    fn look(&self, preferences: &Preferences, theme: &ResolvedTheme, width: f32) -> Vec<Node> {
+        let mut nodes = vec![choice(&MODE, preferences, theme, width)];
+        if preferences.appearance == Appearance::Automatic {
+            nodes.push(group([
+                time(LIGHT_FROM, "Chiara dalle", preferences.light_from),
+                time(DARK_FROM, "Scura dalle", preferences.dark_from),
+                caption("Conta l'ora del computer."),
+            ]));
+        }
+        nodes.push(choice(&DARK_THEME, preferences, theme, width));
+        nodes.push(self.colors(preferences, theme, width));
+        let scale = preferences.text_scale;
+        nodes.push(group([
+            heading("Lettura"),
+            Node::switch(
+                CONTRAST,
+                "Contrasto aumentato",
+                preferences.increased_contrast,
+            ),
+            Node::row([
+                Node::text("Dimensione del testo", TextRole::Body).width(Length::Fill),
+                Node::slider(TEXT_SIZE, "Dimensione del testo", scale.factor() - 1.0)
+                    .value_text(format!("{}%", scale.percent())),
+            ])
+            .gap(base::SPACE_3),
+        ]));
+        nodes.push(choice(&MOTION, preferences, theme, width));
+        nodes.push(reset());
+        nodes
+    }
+
+    fn colors(&self, preferences: &Preferences, theme: &ResolvedTheme, width: f32) -> Node {
+        let nodes = (0..).zip(COLORS).map(|(index, (name, _, color))| {
+            let radio = Node::radio(COLOR.item(index), name, preferences.accent == color);
+            match color {
+                Some(color) => radio.sample(color),
+                None => radio,
+            }
+        });
+        let other = match preferences.accent {
+            Some(color) if !COLORS.iter().any(|(_, _, known)| *known == Some(color)) => {
+                format!("In uso: #{:02x}{:02x}{:02x}", color.r, color.g, color.b)
+            }
+            _ => "Un altro colore, come #1f6feb".into(),
+        };
+        group([
+            heading("Colore"),
+            arrange(nodes.collect(), theme, width),
+            Node::row(
+                [Node::field(OTHER_COLOR, "Altro colore", other, &self.color)
+                    .error(self.color_error.clone())],
+            )
+            .align(Align::Start),
+        ])
+    }
+}

@@ -9,7 +9,9 @@ use nova_package::{Fingerprint, MAX_HEAD, Package};
 use nova_permissions::Profile;
 
 /// Applicazioni installate, in una cartella che gli utenti non possono modificare.
-const INSTALLED: &str = "/programmi/applicazioni";
+pub const INSTALLED: &str = "/programmi/applicazioni";
+/// Applicazioni che fanno parte del sistema, nel suo volume in sola lettura.
+pub const SYSTEM: &str = "/programmi/sistema";
 /// Cartelle della radice che un'applicazione per Linux riceve dal sistema.
 const RESERVED: [&str; 8] = [
     "applicazione",
@@ -26,6 +28,8 @@ const RESERVED: [&str; 8] = [
 pub struct Application {
     pub name: String,
     pub profile: Profile,
+    /// Fa parte del sistema.
+    pub is_system: bool,
     pub manifest: Manifest,
     /// Cartella che la contiene.
     pub directory: PathBuf,
@@ -58,6 +62,28 @@ impl From<io::Error> for OpenError {
 }
 
 impl Application {
+    /// Applicazione del sistema con questo nome o, se non c'è, quella installata. Un pacchetto non può quindi prendere
+    /// il posto di un'applicazione del sistema.
+    pub fn available(name: &str) -> Result<Self, OpenError> {
+        Self::find(name, Path::new(SYSTEM), Path::new(INSTALLED))
+    }
+
+    fn find(name: &str, system: &Path, installed: &Path) -> Result<Self, OpenError> {
+        match Self::system(name, system) {
+            Err(OpenError::File(error)) if error.kind() == io::ErrorKind::NotFound => {
+                Self::signed(name, installed)
+            }
+            result => result,
+        }
+    }
+
+    /// Non ha una firma propria: i suoi file si aggiornano con il sistema, e nessun programma li può modificare.
+    fn system(name: &str, parent: &Path) -> Result<Self, OpenError> {
+        let mut application = Self::open(name, parent, Profile::Standard)?;
+        application.is_system = true;
+        Ok(application)
+    }
+
     /// Applicazione installata, dopo aver controllato la firma del manifesto e l'impronta del programma. Gli
     /// altri file si controllano soltanto durante l'installazione.
     pub fn installed(name: &str) -> Result<Self, OpenError> {
@@ -154,6 +180,7 @@ impl Application {
         Ok(Self {
             name: name.into(),
             profile,
+            is_system: false,
             manifest,
             directory,
             requirements: Vec::new(),
@@ -236,6 +263,26 @@ mod tests {
         fs::write(directory.join(PROGRAM), name).unwrap();
         fs::write(directory.join(SEAL), seal.unwrap()).unwrap();
         directory
+    }
+
+    #[test]
+    fn a_package_cannot_replace_a_system_application() {
+        let root = env::temp_dir().join(format!("nova-launcher-system-{}", process::id()));
+        let [system, installed] = ["sistema", "applicazioni"].map(|name| root.join(name));
+        install(&installed, "impostazioni", "9.0.0", "");
+        let find = || Application::find("impostazioni", &system, &installed);
+        let application = find().unwrap();
+        assert!(!application.is_system);
+        // Quella del sistema non ha una firma propria.
+        let directory = install(&system, "impostazioni", "1.0.0", "");
+        fs::remove_file(directory.join(SEAL)).unwrap();
+        let application = find().unwrap();
+        assert!(application.is_system);
+        assert_eq!(application.directory, directory);
+        // Se è rovinata non si passa all'altra.
+        fs::write(directory.join(FILE), "rovinato").unwrap();
+        assert!(matches!(find(), Err(OpenError::Manifest(_))));
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

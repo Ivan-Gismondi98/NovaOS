@@ -7,10 +7,11 @@ use nova_ui::core::{Action, Layer, Rect, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
 use nova_ui::{Application, Shortcut, View};
 
+use crate::installed::SETTINGS;
 use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH};
 use crate::layers::{
     self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, FORCE, LAUNCHER, LOG_OUT, Part, RESTART,
-    SHUT_DOWN, USER, WINDOW, WINDOWS,
+    SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
 };
 use crate::{Installed, search};
 
@@ -298,6 +299,10 @@ impl State {
                 self.is_menu_called = true;
                 None
             }
+            Call::Settings => {
+                self.open_settings();
+                None
+            }
         }
     }
 
@@ -415,6 +420,9 @@ impl State {
             self.toggle(Menu::Launcher);
         } else if id == CLOSE || id == CANCEL {
             self.close_menu();
+        } else if id == SETTINGS_ITEM {
+            self.close_menu();
+            self.open_settings();
         } else if id == LOG_OUT {
             self.leave(End::LogOut);
         } else if id == RESTART {
@@ -451,6 +459,21 @@ impl State {
             .find_map(|list| position(id, list, self.installed.len()))
         {
             self.open_from_launcher(index);
+        }
+    }
+
+    pub(crate) fn has_settings(&self) -> bool {
+        self.settings().is_some()
+    }
+
+    fn settings(&self) -> Option<usize> {
+        let mut installed = self.installed.iter();
+        installed.position(|installed| installed.name == SETTINGS)
+    }
+
+    fn open_settings(&mut self) {
+        if let Some(index) = self.settings() {
+            self.use_application(index);
         }
     }
 

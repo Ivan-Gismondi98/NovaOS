@@ -27,6 +27,7 @@ fn installed(names: &[&str]) -> Vec<Installed> {
         name: name.to_lowercase(),
         title: (*name).into(),
         description: String::new(),
+        icon: None,
     };
     names.iter().map(entry).collect()
 }
