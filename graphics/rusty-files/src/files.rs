@@ -10,6 +10,7 @@ use nova_ui::core::{Action, Layer, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
 use nova_ui::{Application, Shortcut};
 
+use crate::archive::{Pack, Unpack, is_archive};
 use crate::disks::{Content, Disk, Disks};
 use crate::folder::{self, Finder, Item, Preview};
 use crate::picture::Step;
@@ -88,6 +89,54 @@ pub(crate) enum Dialog {
     Leave,
 }
 
+/// Lavoro in corso.
+#[derive(Debug)]
+pub(crate) enum Job {
+    Transfer(Transfer),
+    Pack(Pack),
+    Unpack(Unpack),
+}
+
+impl Job {
+    fn step(&mut self) -> Result<bool, Failure> {
+        match self {
+            Self::Transfer(job) => job.step(),
+            Self::Pack(job) => job.step(),
+            Self::Unpack(job) => job.step(),
+        }
+    }
+
+    fn cancel(&mut self) -> io::Result<()> {
+        match self {
+            Self::Transfer(job) => job.cancel(),
+            Self::Pack(job) => job.cancel(),
+            Self::Unpack(job) => job.cancel(),
+        }
+    }
+
+    /// Che cosa sta facendo, e quanto ha fatto.
+    pub(crate) fn describe(&self) -> String {
+        match self {
+            Self::Transfer(job) => {
+                let doing = match job.kind() {
+                    Kind::Copy => "Copia in corso",
+                    Kind::Move => "Spostamento in corso",
+                };
+                format!("{doing}: {}", text::size(job.bytes()))
+            }
+            Self::Pack(job) => format!("Compressione in corso: {}", text::size(job.bytes())),
+            Self::Unpack(job) => {
+                let (bytes, total) = job.progress();
+                format!(
+                    "Estrazione in corso: {} di {}",
+                    text::size(bytes),
+                    text::size(total)
+                )
+            }
+        }
+    }
+}
+
 /// Come tornare indietro.
 #[derive(Debug)]
 enum Undo {
@@ -113,7 +162,7 @@ pub struct Files {
     pub(crate) current: usize,
     /// Elementi copiati o tagliati.
     clipboard: Option<(Kind, Vec<PathBuf>)>,
-    pub(crate) job: Option<Transfer>,
+    pub(crate) job: Option<Job>,
     undo: Vec<Undo>,
     pub(crate) dialog: Option<Dialog>,
     /// Si scelgono più elementi, un tocco alla volta.
@@ -516,6 +565,24 @@ impl Files {
         self.show_preview();
     }
 
+    /// Che cosa si può fare con ciò che è scelto: estrarlo se è un archivio, altrimenti metterlo in uno.
+    pub(crate) fn archive_command(&self) -> Option<(Command, bool)> {
+        if self.tab().place == Place::Trash || self.tab().selected.is_empty() {
+            return None;
+        }
+        let mut selected = self.selected();
+        let is_archive = match (selected.next(), selected.next()) {
+            (Some(item), None) => !item.is_folder && is_archive(&item.path),
+            _ => false,
+        };
+        let command = if is_archive {
+            Command::Extract
+        } else {
+            Command::Compress
+        };
+        Some((command, self.job.is_none() && self.is_writable()))
+    }
+
     /// Azioni possibili adesso, nell'ordine in cui si mostrano.
     pub(crate) fn commands(&self) -> Vec<(Command, bool)> {
         let is_free = self.job.is_none();
@@ -542,7 +609,8 @@ impl Files {
     }
 
     fn perform(&mut self, command: Command) {
-        if !self.commands().contains(&(command, true)) {
+        let archive = self.archive_command();
+        if !self.commands().contains(&(command, true)) && archive != Some((command, true)) {
             return;
         }
         match command {
@@ -561,6 +629,7 @@ impl Files {
                 self.say(format!("{count}: apri una cartella e scegli Incolla."));
             }
             Command::Paste => self.paste(),
+            Command::Compress | Command::Extract => self.start_archive(command),
             Command::Rename => {
                 if let Some(path) = self.paths().pop() {
                     let name = path.file_name().unwrap_or_default();
@@ -583,6 +652,36 @@ impl Files {
         }
     }
 
+    /// Il risultato va nella cartella mostrata.
+    fn start_archive(&mut self, command: Command) {
+        let Some(folder) = self.writable_folder() else {
+            return;
+        };
+        let mut paths = self.paths();
+        if let Err(problem) = self.prepare(&folder, Vec::new()) {
+            self.fail(problem);
+            return;
+        }
+        self.message = None;
+        self.job = if command == Command::Compress {
+            Some(Job::Pack(Pack::new(paths, folder)))
+        } else {
+            let archive = paths.pop();
+            archive.map(|archive| Job::Unpack(Unpack::new(archive, folder)))
+        };
+    }
+
+    /// Permette di scrivere in una cartella, e di modificare `others`.
+    fn prepare(&mut self, folder: &Path, mut others: Vec<PathBuf>) -> Result<(), String> {
+        others.push(folder.into());
+        self.change(&others)?;
+        if self.disk_of(folder).is_some() {
+            // Copie rimaste incomplete perché il disco è stato tolto. Se non riesce, restano nascoste.
+            let _ = clean(folder);
+        }
+        Ok(())
+    }
+
     fn paste(&mut self) {
         let Some(folder) = self.writable_folder() else {
             return;
@@ -590,23 +689,20 @@ impl Files {
         let Some((kind, paths)) = self.clipboard.clone() else {
             return;
         };
-        let mut changed = vec![folder.clone()];
-        if kind == Kind::Move {
-            changed.extend(paths.clone());
-        }
-        if let Err(problem) = self.change(&changed) {
+        let moved = if kind == Kind::Move {
+            paths.clone()
+        } else {
+            Vec::new()
+        };
+        if let Err(problem) = self.prepare(&folder, moved) {
             self.fail(problem);
             return;
-        }
-        if self.disk_of(&folder).is_some() {
-            // Copie rimaste incomplete perché il disco è stato tolto. Se non riesce, restano nascoste.
-            let _ = clean(&folder);
         }
         if kind == Kind::Move {
             self.clipboard = None;
         }
         self.message = None;
-        self.job = Some(Transfer::new(kind, paths, folder));
+        self.job = Some(Job::Transfer(Transfer::new(kind, paths, folder)));
     }
 
     fn delete(&mut self) {
@@ -799,16 +895,21 @@ impl Files {
     /// Interrompe la copia o lo spostamento.
     fn cancel(&mut self) {
         if let Some(job) = self.job.take() {
+            let is_transfer = matches!(job, Job::Transfer(_));
             self.end(job, None);
             if self.has_failed {
                 return;
             }
-            self.say("Interrotto. Gli originali non ancora arrivati sono intatti.");
+            self.say(if is_transfer {
+                "Interrotto. Gli originali non ancora arrivati sono intatti."
+            } else {
+                "Interrotto. Gli originali sono intatti."
+            });
         }
     }
 
     /// Il lavoro è finito, oppure si è fermato.
-    fn end(&mut self, mut job: Transfer, failure: Option<Failure>) {
+    fn end(&mut self, mut job: Job, failure: Option<Failure>) {
         let mut problem = failure.map(|failure| text::failure(&failure));
         // Anche dopo un successo: non lascia nulla.
         if let Err(error) = job.cancel()
@@ -819,6 +920,17 @@ impl Files {
                 text::reason(&error)
             ));
         }
+        let job = match job {
+            Job::Transfer(job) => job,
+            Job::Pack(job) => {
+                let success = |name| format!("Archivio «{name}» creato.");
+                return self.end_archive(job.done(), success, problem);
+            }
+            Job::Unpack(job) => {
+                let success = |name| format!("Estratto in «{name}».");
+                return self.end_archive(job.done(), success, problem);
+            }
+        };
         let done = job.done().to_vec();
         let count = done.len();
         let (undo, ending) = match job.kind() {
@@ -838,6 +950,25 @@ impl Files {
             self.remember(undo);
         }
         self.finish(problem, format!("{} {ending}.", text::count(count)));
+    }
+
+    /// Come [`Self::end`]: ciò che è stato creato risulta scelto.
+    fn end_archive(
+        &mut self,
+        done: Option<&Path>,
+        success: impl FnOnce(String) -> String,
+        problem: Option<String>,
+    ) {
+        let mut message = String::new();
+        if let Some(path) = done {
+            self.remember(Undo::Added(vec![path.into()]));
+            // Nel frattempo si può aver aperto un'altra cartella.
+            if self.tab().place == Place::Folder(path.parent().unwrap_or(path).into()) {
+                self.choose(path.into());
+            }
+            message = success(text::name(path));
+        }
+        self.finish(problem, message);
     }
 
     /// Cerca i dischi collegati e tolti. Vero se è cambiato qualcosa.
@@ -1128,7 +1259,7 @@ impl Application for Files {
                 }
                 Err(reason) => {
                     has_changed = true;
-                    Preview::Nothing(reason)
+                    Preview::Nothing(reason.into())
                 }
             });
         }

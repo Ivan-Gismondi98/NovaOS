@@ -225,7 +225,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `impostazioni-rete` | [Pagina Rete](../apps/impostazioni.md#rete): un amministratore rende privata la rete e blocca un'applicazione, un altro utente non può cambiarlo |
 | `impostazioni-suoni` | [Pagina Suoni](../apps/impostazioni.md#suoni) con mouse, tastiera e tocco, e i suoni ascoltati |
 | `suoni-scrivania` | [Suoni](../audio/suoni-di-sistema.md#eventi-della-scrivania) di finestre, menu, volume, notifiche e Cestino, confrontati con i file |
-| `rustyfiles` | [RustyFiles](../apps/rustyfiles.md) con documenti veri e una chiavetta: schede, copia, ricerca, annullamento e Cestino |
+| `rustyfiles` | [RustyFiles](../apps/rustyfiles.md) con documenti veri e una chiavetta: schede, copia, ricerca, archivi ZIP, annullamento e Cestino |
 | `notifiche` | [Notifiche](../apps/scrivania.md#notifiche) con e senza permesso, avviso di un'interruzione, Non disturbare |
 | `controlli` | [Controlli rapidi](../apps/scrivania.md#controlli-rapidi) con una scheda di rete e una audio: cavo scollegato, volume, Non disturbare |
 | `gesti` | [Gesti scelti da ogni utente](../design/NOVA_INTERACTION_SETTINGS.md), provati con uno schermo tattile virtuale e riportati al profilo Standard da tastiera |

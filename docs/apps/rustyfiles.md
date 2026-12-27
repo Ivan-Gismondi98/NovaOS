@@ -1,6 +1,6 @@
 # RustyFiles
 
-Il programma con cui si aprono, copiano, spostano ed eliminano i file. Le scelte e i motivi sono nelle decisioni [0106](../decisions/0106-rustyfiles.md), [0138](../decisions/0138-scrittura-sui-dischi-esterni.md) e [0139](../decisions/0139-anteprime-delle-immagini.md). Il nome è provvisorio: ne esiste già uno uguale (questione R-03 della specifica).
+Il programma con cui si aprono, copiano, spostano ed eliminano i file. Le scelte e i motivi sono nelle decisioni [0106](../decisions/0106-rustyfiles.md), [0138](../decisions/0138-scrittura-sui-dischi-esterni.md), [0139](../decisions/0139-anteprime-delle-immagini.md) e [0153](../decisions/0153-archivi-in-rustyfiles.md). Il nome è provvisorio: ne esiste già uno uguale (questione R-03 della specifica).
 
 ![RustyFiles in NOVA OS: una lettera con la sua anteprima in NOVA Pure, e una cartella nuova in NOVA Deep Blue con il testo grande](../design/prototipo/nova-os-rustyfiles.jpg)
 
@@ -14,7 +14,7 @@ Il programma con cui si aprono, copiano, spostano ed eliminano i file. Le scelte
 | Schede | Fino a sei cartelle aperte insieme |
 | Elenco | Il primo clic sceglie, il secondo apre. «Scegli più elementi» serve anche con il tocco |
 | Cerca qui | Trova per nome nella cartella e in quelle che contiene, senza badare a maiuscole e accenti |
-| Dettagli | Dimensione, data, inizio dei file di testo e anteprima delle immagini JPEG e PNG |
+| Dettagli | Dimensione, data, inizio dei file di testo e anteprima delle immagini JPEG e PNG, contenuto degli archivi. Anche «Comprimi» ed «Estrai» |
 
 | Tasti | Azione |
 |---|---|
@@ -50,6 +50,19 @@ Il Cestino è la cartella nascosta `.cestino` nei documenti. Ogni elemento conse
 - Una copia interrotta perché il disco è stato tolto resta nascosta, con un nome che inizia con `.rustyfiles-incompleto-`. La copia successiva nella stessa cartella la elimina.
 - **Un disco vuoto o danneggiato si può preparare.** RustyFiles spiega che cosa può contenere, chiede conferma e lo cancella. Poi lo apre, pronto per i file, in formato exFAT. Il comando non compare per i dischi che il sistema sa leggere.
 
+## Archivi
+
+![RustyFiles in NOVA OS: una cartella compressa in un archivio ZIP, con il suo contenuto, e la stessa cartella estratta](../design/prototipo/nova-os-archivi.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+- **Comprimi** crea un archivio ZIP con ciò che è scelto, nella cartella mostrata. Prima di mostrarlo lo decomprime e lo confronta.
+- **Estrai** crea un solo elemento nuovo: quello che l'archivio contiene, oppure una cartella con il suo nome.
+- Un archivio danneggiato o pericoloso si rifiuta intero, senza lasciare nulla. Lo è, per esempio, se un nome porterebbe un file fuori dalla cartella, o se contiene un collegamento.
+- Entrambe le azioni si annullano: il risultato va nel Cestino.
+
+Si estraggono archivi senza password, non compressi o compressi con Deflate, anche oltre 4 GB.
+
 ## Diritti
 
 È un'[applicazione del sistema](gestore-delle-applicazioni.md#applicazioni-del-sistema), isolata come le altre. Riceve soltanto:
@@ -65,12 +78,13 @@ Su Linux:
 
 - copie e spostamenti tra dischi interrotti a ogni passo: l'originale o la sua copia completa ci sono sempre, e nessuna copia incompleta ha un nome definitivo;
 - nomi occupati, cartelle dentro a sé stesse, originali cambiati nel frattempo, collegamenti, Cestino interrotto o alterato;
+- archivi creati ed estratti con interruzioni a ogni passo, archivi di altri programmi, pericolosi, e alterati in ogni loro byte;
 - anteprime di immagini girate, trasparenti, troncate e alterate;
 - la finestra usata con mouse e tastiera su cartelle vere: schede, ricerca, annullamento, conferme, disco tolto, chiusura durante una copia, testo al 200% nella finestra più piccola.
 
 In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confrontando ogni punto dello schermo con l'immagine attesa, tranne le date di oggi:
 
-- `mario`, con il mouse: anteprima di un testo e di una fotografia, due schede, copia dalla chiavetta, ricerca, eliminazione definitiva; poi sulla chiavetta sposta una lettera, crea una cartella ed elimina un file;
+- `mario`, con il mouse: anteprima di un testo e di una fotografia, due schede, copia dalla chiavetta, ricerca, una cartella compressa ed estratta, eliminazione definitiva; poi sulla chiavetta sposta una lettera, crea una cartella ed elimina un file;
 - `anna`, con testo grande: apre con uno schermo tattile virtuale, elimina e annulla con i tasti, crea e rinomina una cartella; prepara un disco illeggibile e vi crea una cartella;
 - dopo lo spegnimento, `nova-dev` controlla i file sul disco e quelli sulla chiavetta, compresi quelli non toccati, anche con `fsck.fat` e `fsck.exfat` se sono installati.
 
@@ -81,7 +95,8 @@ In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confro
 ## Limiti attuali
 
 - Nessuna applicazione apre ancora i file: RustyFiles ne mostra soltanto i dettagli e l'anteprima.
-- Mancano gli archivi compressi, il trascinamento e le anteprime dentro all'elenco.
+- Gli archivi con password e i formati diversi da ZIP non si aprono. Un archivio non si apre come una cartella.
+- Mancano il trascinamento e le anteprime dentro all'elenco.
 - Non hanno un'anteprima i JPEG oltre 32 MiB né, oltre 8 milioni di pixel, quelli progressivi e i PNG a passaggi.
 - Un file copiato prende la data della copia: il sistema non sa ancora assegnarne un'altra.
 - Un disco che il sistema sa leggere non si può svuotare con un solo comando, e a un disco non si può dare un nome.

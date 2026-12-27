@@ -8,14 +8,16 @@
 //! - nulla di ciò che esiste viene sostituito: se il nome è occupato la copia ne prende un altro.
 
 use std::collections::VecDeque;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use crate::zip::Fault;
+
 /// Byte copiati o confrontati in un passo.
-const CHUNK: usize = 256 << 10;
+pub(crate) const CHUNK: usize = 256 << 10;
 /// Inizio dei nomi provvisori.
 const PARTIAL: &str = ".rustyfiles-incompleto-";
 /// Cartelle una dentro l'altra, al massimo.
@@ -40,6 +42,12 @@ pub enum Failure {
     Special(PathBuf),
     /// Lo spostamento è riuscito, ma l'originale è cambiato nel frattempo: ciò che è cambiato resta dov'era.
     Leftover(PathBuf),
+    /// Il nome non può stare in un archivio.
+    Name(PathBuf),
+    /// L'archivio non contiene nulla.
+    Empty(PathBuf),
+    /// L'archivio non si può usare.
+    Archive(PathBuf, Fault),
     File(PathBuf, io::Error),
 }
 
@@ -107,7 +115,7 @@ pub struct Transfer {
     buffers: [Vec<u8>; 2],
 }
 
-fn at<T>(path: &Path, result: io::Result<T>) -> Result<T, Failure> {
+pub(crate) fn at<T>(path: &Path, result: io::Result<T>) -> Result<T, Failure> {
     result.map_err(|error| Failure::File(path.into(), error))
 }
 
@@ -124,25 +132,29 @@ fn is_taken(path: &Path) -> bool {
 /// Un nome libero nella cartella, il più simile a quello chiesto: `foto.jpg`, `foto (2).jpg`, e così via.
 #[must_use]
 pub fn free_name(folder: &Path, name: &OsStr) -> PathBuf {
-    let first = folder.join(name);
-    if !is_taken(&first) {
-        return first;
-    }
+    let mut paths = names(name).map(|name| folder.join(name));
+    let path = paths.find(|path| !is_taken(path));
+    path.unwrap_or_else(|| unreachable!("i nomi non finiscono"))
+}
+
+/// Il nome chiesto e quelli con un numero, in ordine e senza fine.
+pub(crate) fn names(name: &OsStr) -> impl Iterator<Item = OsString> {
     let path = Path::new(name);
     let stem = path.file_stem().unwrap_or(name).to_string_lossy();
     let extension = path.extension().map(OsStr::to_string_lossy);
-    let mut number = 2_u32;
-    loop {
-        let name = match &extension {
-            Some(extension) => format!("{stem} ({number}).{extension}"),
-            None => format!("{stem} ({number})"),
-        };
-        let path = folder.join(name);
-        if !is_taken(&path) {
-            return path;
-        }
-        number += 1;
-    }
+    let others = (2_u32..).map(move |number| match &extension {
+        Some(extension) => format!("{stem} ({number}).{extension}").into(),
+        None => format!("{stem} ({number})").into(),
+    });
+    std::iter::once(name.to_owned()).chain(others)
+}
+
+/// Un nome provvisorio libero.
+pub(crate) fn partial_name(folder: &Path) -> PathBuf {
+    let numbers = 0_u32..;
+    let mut names = numbers.map(|number| folder.join(format!("{PARTIAL}{number}")));
+    let partial = names.find(|path| !is_taken(path));
+    partial.unwrap_or_else(|| unreachable!("i nomi non finiscono"))
 }
 
 /// Il nome di una copia non ancora completa.
@@ -256,10 +268,7 @@ impl Transfer {
                 Err(error) => return Err(Failure::File(from, error)),
             }
         }
-        let numbers = 0_u32..;
-        let names = numbers.map(|number| self.folder.join(format!("{PARTIAL}{number}")));
-        let partial = names.into_iter().find(|path| !is_taken(path));
-        let partial = partial.unwrap_or_else(|| unreachable!("i nomi non finiscono"));
+        let partial = partial_name(&self.folder);
         let is_folder = at(&from, fs::symlink_metadata(&from))?.is_dir();
         let entry = Entry {
             from: from.clone(),

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::trash::FOLDER;
-use crate::{Failure, Kind, Transfer, Trash, clean, is_partial};
+use crate::{Failure, Kind, Pack, Transfer, Trash, Unpack, clean, is_partial};
 
 /// Cartella provvisoria, eliminata alla fine della prova.
 struct Place(PathBuf);
@@ -311,4 +311,163 @@ fn an_interrupted_trash_recovers() {
     assert!(!place.path("da/.cestino/3-eliminato").exists());
     assert!(place.path("da/.cestino/4/elemento").exists());
     assert_eq!(trash.list().unwrap(), [kept]);
+}
+
+/// Esegue un lavoro fino alla fine.
+fn complete(mut step: impl FnMut() -> Result<bool, Failure>) -> Result<(), Failure> {
+    while step()? {}
+    Ok(())
+}
+
+fn album(place: &Place) -> Vec<PathBuf> {
+    let large: Vec<u8> = (0..700_000_u32).map(|number| (number / 7) as u8).collect();
+    place.write("da/foto/estate/mare.jpg", &large);
+    place.write("da/foto/vuoto.txt", b"");
+    fs::create_dir(place.path("da/foto/nuova")).unwrap();
+    vec![
+        place.write("da/lettera.txt", "Città".as_bytes()),
+        place.path("da/foto"),
+    ]
+}
+
+#[test]
+fn an_archive_gives_back_what_it_received() {
+    let place = Place::new();
+    let mut pack = Pack::new(album(&place), place.path("a"));
+    complete(|| pack.step()).unwrap();
+    let archive = place.path("a/Archivio.zip");
+    assert_eq!(pack.done(), Some(archive.as_path()));
+    assert_eq!(pack.bytes(), 700_000 + 6);
+    assert!(fs::metadata(&archive).unwrap().len() < 100_000);
+
+    let mut unpack = Unpack::new(archive, place.path("a"));
+    complete(|| unpack.step()).unwrap();
+    assert_eq!(unpack.done(), Some(place.path("a/Archivio").as_path()));
+    assert_eq!(unpack.progress(), (700_006, 700_006));
+    assert_eq!(place.tree("a/Archivio"), place.tree("da"));
+
+    // Un solo elemento tiene il proprio nome, e non sostituisce quello che c'è.
+    let mut pack = Pack::new(vec![place.path("da/foto")], place.path("da"));
+    complete(|| pack.step()).unwrap();
+    let mut unpack = Unpack::new(place.path("da/foto.zip"), place.path("da"));
+    complete(|| unpack.step()).unwrap();
+    assert_eq!(unpack.done(), Some(place.path("da/foto (2)").as_path()));
+    assert_eq!(place.tree("da/foto (2)"), place.tree("da/foto"));
+}
+
+#[test]
+fn an_interrupted_archive_never_appears() {
+    let place = Place::new();
+    let sources = album(&place);
+    let mut whole = Pack::new(sources.clone(), place.path("a"));
+    complete(|| whole.step()).unwrap();
+    fs::rename(place.path("a/Archivio.zip"), place.path("prova.zip")).unwrap();
+    let before = place.tree("da");
+    let is_hidden = |tree: &BTreeMap<String, _>| tree.keys().all(|name| name.starts_with('.'));
+    for limit in 0.. {
+        let mut pack = Pack::new(sources.clone(), place.path("a"));
+        let mut unpack = Unpack::new(place.path("prova.zip"), place.path("a"));
+        let mut steps = 0;
+        while steps < limit && pack.step().unwrap() {
+            steps += 1;
+        }
+        if pack.done().is_some() {
+            break;
+        }
+        assert!(is_hidden(&place.tree("a")), "{limit}");
+        pack.cancel().unwrap();
+        let mut steps = 0;
+        while steps < limit && unpack.step().unwrap() {
+            steps += 1;
+        }
+        if unpack.done().is_none() {
+            assert!(is_hidden(&place.tree("a")), "{limit}");
+            unpack.cancel().unwrap();
+        } else {
+            fs::remove_dir_all(place.path("a/prova")).unwrap();
+        }
+        assert!(place.tree("a").is_empty());
+    }
+    assert_eq!(place.tree("da"), before);
+}
+
+#[test]
+fn elements_with_the_same_name_both_enter() {
+    let place = Place::new();
+    let sources = vec![
+        place.write("da/uno/nota.txt", b"1"),
+        place.write("da/due/nota.txt", b"2"),
+    ];
+    let mut pack = Pack::new(sources, place.path("a"));
+    complete(|| pack.step()).unwrap();
+    let mut unpack = Unpack::new(place.path("a/Archivio.zip"), place.path("a"));
+    complete(|| unpack.step()).unwrap();
+    let tree = place.tree("a/Archivio");
+    assert_eq!(tree["nota.txt"], Some(b"1".into()));
+    assert_eq!(tree["nota (2).txt"], Some(b"2".into()));
+}
+
+/// Archivi creati con Python 3.12, `zipfile`, dal programma in `tests/archivi/crea.py`.
+#[test]
+fn archives_from_elsewhere() {
+    let place = Place::new();
+    let extract = |name: &str| {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/archivi")
+            .join(name);
+        let mut unpack = Unpack::new(source, place.path("a"));
+        let result = complete(|| unpack.step());
+        unpack.cancel().unwrap();
+        result.map(|()| unpack.done().unwrap().to_path_buf())
+    };
+    assert_eq!(extract("normale.zip").unwrap(), place.path("a/normale"));
+    let tree = place.tree("a/normale");
+    assert_eq!(tree["cartella/testo.txt"], Some(b"testo ".repeat(200)));
+    assert_eq!(tree["senza compressione.bin"], Some((0..=255).collect()));
+    assert_eq!(tree["città.txt"], Some(b"ciao".into()));
+    assert_eq!(extract("grande.zip").unwrap(), place.path("a/numeri.txt"));
+    let before = place.tree("a");
+    for (name, expected) in [
+        ("fuori.zip", "Name"),
+        ("assoluto.zip", "Name"),
+        ("collegamento.zip", "Link"),
+        ("doppio.zip", "Damaged"),
+        ("file-e-cartella.zip", "Damaged"),
+        ("somma-errata.zip", "Damaged"),
+        ("troppo-lungo.zip", "Damaged"),
+        ("sovrapposti.zip", "Damaged"),
+        ("troncato.zip", "Damaged"),
+        ("password.zip", "Protected"),
+        ("bzip2.zip", "Method"),
+    ] {
+        match extract(name) {
+            Err(Failure::Archive(_, fault)) => assert_eq!(format!("{fault:?}"), expected, "{name}"),
+            other => panic!("{name}: {other:?}"),
+        }
+        assert_eq!(place.tree("a"), before, "{name}");
+    }
+    assert!(matches!(extract("vuoto.zip"), Err(Failure::Empty(_))));
+}
+
+/// Qualunque byte cambi, l'estrazione finisce: riesce con gli stessi file, o si rifiuta senza lasciare nulla.
+#[test]
+fn a_damaged_archive_is_refused() {
+    let place = Place::new();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/archivi/normale.zip");
+    let original = fs::read(source).unwrap();
+    let archive = place.path("prova.zip");
+    for index in 0..original.len() {
+        for change in [1, 0x80, 0xff] {
+            let mut data = original.clone();
+            data[index] ^= change;
+            fs::write(&archive, &data).unwrap();
+            let mut unpack = Unpack::new(archive.clone(), place.path("a"));
+            let result = complete(|| unpack.step());
+            unpack.cancel().unwrap();
+            if result.is_ok() {
+                fs::remove_dir_all(unpack.done().unwrap()).unwrap();
+            }
+            assert!(place.tree("a").is_empty(), "{index}");
+        }
+    }
 }

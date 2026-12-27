@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `██░░░░░░░░` 23% fatto, 77% da fare.**
+**Totale: `██░░░░░░░░` 24% fatto, 76% da fare.**
 
-Su 188 voci, 5 sono complete, 102 funzionano solo in QEMU e 81 sono da fare.
+Su 188 voci, 5 sono complete, 103 funzionano solo in QEMU e 80 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 188 voci, 5 sono complete, 102 funzionano solo in QEMU e 81 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 20% | 0 | 4 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `███░░░░░░░` 35% | 0 | 26 | 11 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `███░░░░░░░` 36% | 0 | 27 | 10 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | in corso |
@@ -278,9 +278,14 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate: la stessa finestra su una chiavetta USB.*
 
+![RustyFiles in NOVA OS: una cartella compressa in un archivio ZIP, con il suo contenuto, e la stessa cartella estratta](docs/design/prototipo/nova-os-archivi.jpg)
+
+*Schermate reali in QEMU, affiancate: un archivio ZIP creato e poi estratto.*
+
 - RustyFiles apre documenti e chiavette in più schede, cerca per nome e mostra l'inizio dei file di testo e l'anteprima delle immagini JPEG e PNG. Una foto enorme o danneggiata non blocca la finestra.
 - Una copia compare solo quando è completa e confrontata con l'originale. Se il computer si spegne a metà, l'originale resta intatto. Nessun file viene sostituito.
 - Ciò che si elimina va nel Cestino e si può ripristinare. Solo l'eliminazione definitiva chiede conferma. Quasi ogni azione si può annullare.
+- Una cartella diventa un archivio ZIP con un pulsante, e un archivio mostra il proprio contenuto prima di essere estratto. Quelli danneggiati, o con nomi che porterebbero un file altrove, si rifiutano interi.
 - Sulle chiavette si copia e si sposta allo stesso modo. Dopo ogni azione RustyFiles salva tutto e dice che il disco si può togliere, senza doverlo espellere.
 - Un disco vuoto o danneggiato si prepara da RustyFiles, dopo una conferma che dice quale disco si cancella.
 

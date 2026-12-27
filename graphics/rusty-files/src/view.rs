@@ -9,7 +9,6 @@ use crate::disks::{Content, Disk};
 use crate::files::{Dialog, Files, MAX_TABS, Place, TITLE, Tab};
 use crate::folder::Preview;
 use crate::text;
-use crate::transfer::Kind;
 
 const WINDOW: WidgetId = WidgetId::new("finestra");
 pub(crate) const TAB: WidgetId = WidgetId::new("scheda");
@@ -58,10 +57,12 @@ pub(crate) enum Command {
     Destroy,
     Empty,
     Undo,
+    Compress,
+    Extract,
 }
 
 impl Command {
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 12] = [
         Self::NewFolder,
         Self::Copy,
         Self::Cut,
@@ -72,6 +73,8 @@ impl Command {
         Self::Destroy,
         Self::Empty,
         Self::Undo,
+        Self::Compress,
+        Self::Extract,
     ];
 
     fn title(self) -> &'static str {
@@ -86,6 +89,8 @@ impl Command {
             Self::Destroy => "Elimina per sempre",
             Self::Empty => "Svuota il Cestino",
             Self::Undo => "Annulla",
+            Self::Compress => "Comprimi",
+            Self::Extract => "Estrai",
         }
     }
 }
@@ -195,7 +200,9 @@ impl Files {
                 .gap(base::SPACE_2)
                 .width(Length::Fill);
         }
-        nodes.extend(self.show_commands(width, button));
+        // Senza i dettagli, ciò che si può fare da lì passa tra le altre azioni.
+        let shows_details = width - details >= LIST_WIDTH;
+        nodes.extend(self.show_commands(width, button, shows_details));
         nodes.push(self.show_state(button * 1.9));
         // Con il testo grande in una finestra piccola l'elenco non avrebbe più posto: allora scorre tutto insieme.
         let above = nodes.len() as f32 * ROW * button / BUTTON;
@@ -217,7 +224,7 @@ impl Files {
             .width(Length::Fill)
             .height(Length::Fill);
         let mut parts = vec![list];
-        if width - details >= LIST_WIDTH {
+        if shows_details {
             parts.push(self.show_details(details));
         }
         nodes.push(
@@ -261,14 +268,17 @@ impl Files {
             .width(Length::Fill)
     }
 
-    fn show_commands(&self, width: f32, button: f32) -> Vec<Node> {
+    fn show_commands(&self, width: f32, button: f32, shows_details: bool) -> Vec<Node> {
         // Nel Cestino le azioni sono poche e con nomi più lunghi.
         let button = match self.tab().place {
             Place::Trash => button * 1.4,
             Place::Folder(_) => button,
         };
         let columns = ((width + base::SPACE_2) / (button + base::SPACE_2)).max(1.0) as usize;
-        let commands = self.commands();
+        let mut commands = self.commands();
+        if !shows_details {
+            commands.extend(self.archive_command());
+        }
         let mut buttons = commands.into_iter().map(|(command, is_possible)| {
             let id = COMMAND.item(command as u32);
             Node::button(id, command.title(), ButtonStyle::Secondary)
@@ -293,12 +303,7 @@ impl Files {
         let tab = self.tab();
         let mut nodes = Vec::new();
         if let Some(job) = &self.job {
-            let doing = match job.kind() {
-                Kind::Copy => "Copia in corso",
-                Kind::Move => "Spostamento in corso",
-            };
-            let text = format!("{doing}: {}", text::size(job.bytes()));
-            nodes.push(Node::text(text, TextRole::Body).width(Length::Fill));
+            nodes.push(Node::text(job.describe(), TextRole::Body).width(Length::Fill));
             nodes.push(Node::button(STOP, "Interrompi", ButtonStyle::Secondary));
         } else {
             let text = match &self.message {
@@ -344,6 +349,11 @@ impl Files {
     fn show_details(&self, width: f32) -> Node {
         let mut selected = self.selected();
         let mut nodes = Vec::new();
+        // Prima dell'anteprima, che può essere lunga.
+        let archive = self.archive_command().map(|(command, is_possible)| {
+            let id = COMMAND.item(command as u32);
+            Node::button(id, command.title(), ButtonStyle::Secondary).disabled(!is_possible)
+        });
         match (selected.next(), selected.next()) {
             (Some(item), None) => {
                 nodes.push(match &self.tab().preview {
@@ -362,6 +372,7 @@ impl Files {
                 if !self.is_writable() && item.trashed.is_none() {
                     nodes.push(Node::paragraph("Sola lettura", TextRole::Caption));
                 }
+                nodes.extend(archive);
                 match &self.tab().preview {
                     Some(Preview::Text(text)) => {
                         nodes.push(Node::separator());
@@ -371,7 +382,7 @@ impl Files {
                         nodes.push(Node::paragraph("Preparo l'anteprima…", TextRole::Caption));
                     }
                     Some(Preview::Nothing(reason)) => {
-                        nodes.push(Node::paragraph(*reason, TextRole::Caption));
+                        nodes.push(Node::paragraph(reason.as_str(), TextRole::Caption));
                     }
                     Some(Preview::Picture(_)) | None => {}
                 }
@@ -379,6 +390,7 @@ impl Files {
             (Some(_), Some(_)) => {
                 let count = text::count(2 + selected.count());
                 nodes.push(Node::paragraph(format!("{count} scelti"), TextRole::Label));
+                nodes.extend(archive);
             }
             (None, _) => nodes.push(Node::paragraph(
                 "Scegli un elemento per vederne i dettagli.",

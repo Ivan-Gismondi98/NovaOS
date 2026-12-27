@@ -1,6 +1,6 @@
 [package]
 name = "rusty-files"
-description = "File di NOVA OS: cartelle, copie, spostamenti e cestino"
+description = "File di NOVA OS: cartelle, copie, spostamenti, archivi e cestino"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +8,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+crc32fast = "=1.5.6"
+flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
 nova-ui = { path = "../nova-ui" }
 png = "=0.18.1"
 zune-jpeg = { version = "=0.5.19", default-features = false, features = ["std"] }

@@ -8,6 +8,7 @@ use std::time::UNIX_EPOCH;
 use nova_ui::core::Bitmap;
 use nova_ui::fold;
 
+use crate::archive;
 use crate::picture::{self, Loading};
 use crate::text;
 use crate::trash::{Trash, Trashed};
@@ -183,14 +184,20 @@ pub(crate) enum Preview {
     /// Immagine che si sta leggendo.
     Loading(Loading),
     /// Il motivo per cui non c'è.
-    Nothing(&'static str),
+    Nothing(String),
 }
 
 pub(crate) fn preview(path: &Path) -> Preview {
+    if archive::is_archive(path) {
+        return archive::describe(path).map_or_else(Preview::Nothing, Preview::Text);
+    }
     match picture::open(path) {
         Some(Ok(loading)) => Preview::Loading(loading),
-        Some(Err(reason)) => Preview::Nothing(reason),
-        None => read_text(path).map_or_else(Preview::Nothing, Preview::Text),
+        Some(Err(reason)) => Preview::Nothing(reason.into()),
+        None => match read_text(path) {
+            Ok(text) => Preview::Text(text),
+            Err(reason) => Preview::Nothing(reason.into()),
+        },
     }
 }
 
