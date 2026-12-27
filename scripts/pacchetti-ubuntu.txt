@@ -11,3 +11,6 @@ gdb              | gdb                                | debugger
 nasm             | nasm                               | assembler
 xorriso          | xorriso                            | immagini ISO
 mtools           | mcopy                              | immagini FAT
+dosfstools       | mkfs.fat                           | volumi FAT nelle prove
+exfatprogs       | fsck.exfat                         | controllo dei volumi exFAT nelle prove
+ntfs-3g          | mkfs.ntfs                          | volumi NTFS nelle prove
