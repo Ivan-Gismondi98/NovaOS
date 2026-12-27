@@ -167,8 +167,9 @@ Peso 2, conclusa.
 - QEMU, `interazione-usb`: suoni dei dischi USB collegati, tolti e non riconosciuti
 - QEMU, `copie`: suoni delle copie di sicurezza, riuscite e fallite
 - QEMU, `impostazioni-suoni`: pagina delle Impostazioni per scegliere e ascoltare i suoni di sistema
-- QEMU, `suoni-scrivania`: suoni di finestre, menu, volume, avvisi e Cestino
-- da fare: suoni degli altri 19 eventi
+- QEMU, `suoni-scrivania`: suoni di finestre, menu, volume, avvisi, copie, conferme e Cestino
+- QEMU, `accesso`: suoni richiesti quando lo schermo si blocca e si sblocca
+- da fare: suoni degli altri 12 eventi
 
 ## Fase 12: Schermo, finestre e input
 
@@ -202,10 +203,12 @@ Peso 8, in corso.
 - QEMU, `desktop`: dissolvenza di ciò che si chiude e del cambio di desktop
 - QEMU, `accesso`: schermata di accesso e blocco dello schermo, anche durante un guasto
 - QEMU, `inattivita`: blocco automatico dopo un periodo di inattività
+- QEMU, `inattivita`: schermo spento quando nessuno usa il computer
 - QEMU, `impostazioni`: RustySettings, con aspetto, dock e permessi delle applicazioni
 - QEMU, `impostazioni`: pagina Account, per cambiare la propria password
 - QEMU, `impostazioni`: gestione degli altri utenti da parte di un amministratore
 - QEMU, `impostazioni-rete`: pagina Rete, con indirizzi, fiducia nella rete e applicazioni bloccate
+- QEMU, `ingrandimento`: ingrandimento di tutto lo schermo, a scelta di ogni utente
 - da fare: RustySettings, con volume e dispositivi audio, schermi ed energia
 - QEMU, `rustyfiles`: RustyFiles, con schede, ricerca, copie verificate, annullamento e Cestino
 - QEMU, `rustyfiles`: RustyFiles, scrittura sui dischi esterni
@@ -214,17 +217,19 @@ Peso 8, in corso.
 - QEMU, `rustyfiles`: RustyFiles, archivi ZIP creati ed estratti
 - QEMU, `rustyfiles`: RustyFiles, file trascinati con il mouse
 - QEMU, `rustyfiles`: RustyFiles, miniature delle fotografie nell'elenco
-- da fare: RustyTerminal
+- QEMU, `terminale`: RustyTerminal, per le applicazioni per Linux da riga di comando
+- da fare: una shell di NOVA OS, da scegliere
 - QEMU, `monitor`: RustyMonitor, con processore e memoria di ogni applicazione
 - da fare: RustySecurity
 - QEMU, `interazione`: riconoscimento dei gesti in un servizio separato, che può ripartire
 - QEMU, `gesti`: profili e gesti scelti da ogni utente nelle Impostazioni
+- QEMU, `gesti`: tempo del doppio clic e movimento tollerato in ogni applicazione, a scelta dell'utente
 - QEMU, `lettore`: lettore dello schermo, che segue il componente in uso anche a schermo bloccato
 - da fare: voce italiana del lettore dello schermo
 - QEMU, `scorciatoie`: scorciatoie da tastiera scelte da ogni utente
 - QEMU, `fuso-orario`: fuso orario di ogni utente e ora legale per orologio, aspetto automatico e date
 - da fare: data e ora regolabili, anche dalla rete
-- da fare: clic e pressioni personalizzabili, esportazione dei profili
+- da fare: operazioni assegnabili a clic e pressioni, esportazione dei profili
 - QEMU, `disposizione`: Edit Mode per posizione, dimensione e ordine del dock
 - QEMU, `disposizione`: applicazioni del dock riordinate con il trascinamento
 - da fare: Edit Mode per barra, launcher e Controlli rapidi
@@ -316,7 +321,7 @@ Peso 6, non iniziata.
 
 - da fare: sistema completo avviato su un primo computer fisico
 - da fare: prove su più computer fisici ed elenco pubblico dei modelli
-- completa, `docs/development/prove-con-dati-alterati.md`: prove con dati alterati su formati, rete, messaggi e risposte dei dispositivi
+- completa, `docs/development/prove-con-dati-alterati.md`: prove con dati alterati su formati, rete, messaggi, terminale e risposte dei dispositivi
 - QEMU, `chiamate`: programmi che chiamano il kernel a caso, da più processori insieme
 - completa, `docs/decisions/0167-controllo-delle-librerie.md`: vulnerabilità note, licenze e provenienza delle librerie esterne
 - da fare: revisione di sicurezza esterna

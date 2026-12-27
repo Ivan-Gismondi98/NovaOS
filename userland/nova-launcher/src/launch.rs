@@ -29,6 +29,8 @@ const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 /// Cartella con il programma che esegue quelli per Linux, e il suo percorso.
 const COMPATIBILITY: &str = "/programmi/compatibilita";
 const TRANSLATOR: &str = "/programmi/compatibilita/linux";
+/// RustyTerminal, per le applicazioni che si usano da un terminale.
+const TERMINAL: &str = "/programmi/compatibilita/terminale";
 /// Memoria di un'applicazione per Linux, che di solito carica anche le proprie librerie.
 const LINUX_MEMORY: u64 = 64 << 20;
 
@@ -68,7 +70,8 @@ pub fn supports_linux() -> bool {
 ///
 /// Un'applicazione per Linux è eseguita dal traduttore delle sue chiamate, che si trova nel suo stesso
 /// processo. In più vede le cartelle di [`Application::roots`] e `/tmp`, e parte dalla cartella `/dati`. Tra i
-/// servizi riceve soltanto la rete: non saprebbe usare gli altri.
+/// servizi riceve soltanto la rete: non saprebbe usare gli altri. Se si usa da un terminale parte RustyTerminal, con
+/// ciò che spetta all'applicazione e una finestra: la avvia lui, e tiene per sé lo schermo.
 pub fn command(
     application: &Application,
     home: &Path,
@@ -126,8 +129,8 @@ pub fn command(
     {
         give(&mut command, nova_system_sounds_client::SERVICE, sounds.0);
     }
-    if let Some(display) = display.filter(|_| !is_linux) {
-        command.max_memory(DISPLAY_MEMORY);
+    if let Some(display) = display.filter(|_| application.manifest.has_window()) {
+        command.max_memory(DISPLAY_MEMORY + if is_linux { LINUX_MEMORY } else { 0 });
         give(&mut command, nova_display_client::SERVICE, display);
     }
     let access = Access {
@@ -152,7 +155,15 @@ fn linux_command(application: &Application, private: &Path) -> io::Result<Comman
     let temporary = private.join("tmp");
     fs::create_dir_all(&temporary)?;
     let program = Path::new("/applicazione").join(PROGRAM);
-    let mut command = Command::new(TRANSLATOR);
+    let mut command = if application.manifest.uses_terminal {
+        let mut command = Command::new(TERMINAL);
+        command.args([&application.manifest.title, TRANSLATOR]);
+        command
+    } else {
+        let mut command = Command::new(TRANSLATOR);
+        command.can_place();
+        command
+    };
     command
         .args([&program, &program])
         .env_clear()
@@ -161,7 +172,6 @@ fn linux_command(application: &Application, private: &Path) -> io::Result<Comman
         .env("LANG", "C.UTF-8")
         .current_dir("/dati")
         .max_memory(LINUX_MEMORY)
-        .can_place()
         // Lo stesso percorso che ha qui: il traduttore si riavvia per ogni programma avviato da questo.
         .folder(COMPATIBILITY, COMPATIBILITY, false)
         .folder("/tmp", temporary, true);
@@ -189,7 +199,8 @@ pub fn display_access(application: &Application, allowed: Resources) -> Program 
     Program {
         rights: ProgramRights {
             can_capture: allowed.contains(Resource::Screen),
-            can_paste: allowed.contains(Resource::Clipboard),
+            // Nel terminale incolla solo l'utente: l'applicazione non può chiedere gli appunti.
+            can_paste: allowed.contains(Resource::Clipboard) || application.manifest.uses_terminal,
             is_desktop: false,
             can_notify: allowed.contains(Resource::Notifications),
             is_guard: false,

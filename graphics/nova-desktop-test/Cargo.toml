@@ -44,6 +44,7 @@ nova-window-manager = { path = "../nova-window-manager" }
 rusty-files = { path = "../rusty-files" }
 rusty-monitor = { path = "../rusty-monitor" }
 rusty-settings = { path = "../rusty-settings" }
+rusty-terminal = { path = "../rusty-terminal" }
 
 [lints]
 workspace = true

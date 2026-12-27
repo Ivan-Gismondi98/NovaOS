@@ -104,6 +104,8 @@ struct Desktop<'a> {
     last_id: u32,
     /// Ultimo aspetto ricevuto, per le parti che compaiono dopo.
     style: Option<EventKind>,
+    /// Lo stesso per come riconoscere i clic.
+    pointing: Option<EventKind>,
     /// Dock diverso da quello delle preferenze, mentre l'utente lo modifica.
     preview: Option<DockLook>,
     margins: Margins,
@@ -137,6 +139,7 @@ pub fn run(
         parts: [const { None }; Part::COUNT],
         last_id: 0,
         style: None,
+        pointing: None,
         preview: None,
         margins: Margins::default(),
         minute: 0,
@@ -284,6 +287,13 @@ impl Desktop<'_> {
                 self.style = Some(event.kind);
                 self.preview = None;
                 self.restyle()?;
+            }
+            kind @ EventKind::PointingSet(pointing) => {
+                self.state.set_pointing(pointing);
+                self.pointing = Some(kind);
+                for part in Part::ALL {
+                    self.pass(part, kind)?;
+                }
             }
             EventKind::Called(shortcut) => {
                 if let Some(part) = self.state.called(shortcut)
@@ -555,8 +565,8 @@ impl Desktop<'_> {
             self.last_id = self.last_id.wrapping_add(1).max(1);
             let window = Window::open_panel(&self.display, WindowId(self.last_id), panel, size)?;
             let mut view = View::clear(self.portable).map_err(theme)?;
-            if let Some(style) = style {
-                view.handle(&mut self.state.face(part), style);
+            for choice in [style, self.pointing].into_iter().flatten() {
+                view.handle(&mut self.state.face(part), choice);
             }
             let surface = Surface::new(window, view);
             *slot = Some(Shown {

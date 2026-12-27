@@ -162,6 +162,12 @@ impl Host {
         self.update_ready();
     }
 
+    /// Byte che conviene passare insieme a [`Self::type_bytes`]: gli altri si perderebbero.
+    #[must_use]
+    pub fn room(&self) -> usize {
+        self.terminal.room()
+    }
+
     /// La finestra ha un'altra dimensione.
     pub fn resize(&mut self, size: Size) {
         if self.size != size {
@@ -179,6 +185,15 @@ impl Host {
         {
             member.send(HANG_UP);
             member.send(CONTINUE);
+        }
+    }
+
+    /// Ferma chi è ancora attivo dopo [`Self::hang_up`].
+    pub fn stop(&self) {
+        let members = self.processes.iter();
+        for member in members.filter_map(|entry| entry.member.as_ref()) {
+            // Uno già finito non è un errore.
+            let _ = member.process().stop();
         }
     }
 

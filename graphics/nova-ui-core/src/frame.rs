@@ -10,8 +10,8 @@ use crate::paint::{FieldText, field_text};
 use crate::scroll::SCROLL_BAR;
 use crate::text::{fit, wrap};
 use crate::{
-    Align, Availability, Bitmap, Layer, LayerStyle, Length, Modality, Node, Placement, Point, Rect,
-    Surface, TextEdit, TextMeasurer, TextRole, WidgetId,
+    Align, Availability, Bitmap, Cell, GridRun, Layer, LayerStyle, Length, Modality, Node,
+    Placement, Point, Rect, Surface, TextEdit, TextMeasurer, TextRole, WidgetId,
 };
 
 pub(crate) const ICON: f32 = 16.0;
@@ -239,9 +239,20 @@ impl Frame {
                 _ => false,
             }),
             edits: element.is_some_and(|element| {
-                matches!(element.kind, Kind::Field { .. }) && element.accepts_input()
+                matches!(element.kind, Kind::Field { .. } | Kind::Grid { .. })
+                    && element.accepts_input()
             }),
         })
+    }
+
+    /// Griglia che ha ricevuto la tastiera o in cui si preme, e la sua zona.
+    pub fn grid(&self, id: WidgetId) -> Option<(Rect, Cell)> {
+        let element = self.find(id).filter(|element| element.accepts_input())?;
+        let is_reachable = self.is_reachable(element.layer);
+        match element.kind {
+            Kind::Grid { cell, .. } if is_reachable => Some((element.rect, cell)),
+            _ => None,
+        }
     }
 
     /// Campo in cui si preme e posizione nel suo testo.
@@ -512,6 +523,10 @@ impl Metrics<'_> {
             }
             Kind::Text { text, role, .. } => self.text_width(text, *role),
             Kind::Image { bitmap, limit, .. } => fitted(bitmap, *limit).0,
+            Kind::Grid { grid, cell, .. } => {
+                let cells = |row: &Vec<GridRun>| row.last().map_or(0, |run| run.column + run.cells);
+                f32::from(grid.rows.iter().map(cells).max().unwrap_or(0)) * cell.width
+            }
             Kind::Icon { size, .. } => size * icon_factor(self.theme),
             Kind::Button {
                 icon_only: true, ..
@@ -583,6 +598,7 @@ impl Metrics<'_> {
             }
             Kind::Text { role, .. } => self.style(*role).line_height,
             Kind::Image { bitmap, limit, .. } => fitted(bitmap, *limit).1,
+            Kind::Grid { grid, cell, .. } => grid.rows.len() as f32 * cell.height,
             Kind::Icon { size, .. } => size * icon_factor(self.theme),
             Kind::Button {
                 icon_only: true, ..
@@ -808,6 +824,7 @@ impl Metrics<'_> {
             | Kind::Container(_)
             | Kind::Icon { .. }
             | Kind::Image { .. }
+            | Kind::Grid { .. }
             | Kind::DockItem { .. }
             | Kind::Grip { .. }
             | Kind::Scroll { .. }

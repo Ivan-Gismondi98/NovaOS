@@ -5,7 +5,7 @@
 
 use nova_interaction::{Interaction, Operation, Preset, Warning};
 use nova_preferences::{Error, Gestures};
-use nova_ui::core::{Action, ButtonStyle, Length, Node, WidgetId};
+use nova_ui::core::{Action, ButtonStyle, EditCommand, Length, Node, WidgetId};
 use nova_ui::theme::ResolvedTheme;
 
 use crate::Settings;
@@ -16,6 +16,9 @@ const PROFILE: WidgetId = WidgetId::new("profilo");
 const NATURAL_SCROLL: WidgetId = WidgetId::new("scorrimento-naturale");
 const SIMPLE: WidgetId = WidgetId::new("solo-gesti-semplici");
 pub(crate) const DOUBLE_CLICK: WidgetId = WidgetId::new("doppio-clic");
+const TRIAL: WidgetId = WidgetId::new("prova-clic");
+const TIMES: WidgetId = WidgetId::new("durate");
+const MOVEMENT: WidgetId = WidgetId::new("movimento");
 const GESTURE: WidgetId = WidgetId::new("gesto");
 const OPERATION: WidgetId = WidgetId::new("operazione");
 const BACK: WidgetId = WidgetId::new("gesti-indietro");
@@ -50,6 +53,13 @@ const OPERATIONS: [Operation; 14] = [
 const FASTEST: u32 = 200;
 const SLOWEST: u32 = 1500;
 const CLICK_STEP: u32 = 50;
+/// Percentuali con cui adattare tempi e movimenti: valori dei cursori e passo.
+const LEAST: u16 = 100;
+const MOST: u16 = 500;
+const PERCENT_STEP: u16 = 25;
+
+/// Su cui provare il doppio clic.
+pub(crate) const TRIAL_TEXT: &str = "Fai doppio clic su una parola";
 
 /// Identifica il pulsante di un gesto, dalla posizione in [`Gestures::swipes`].
 #[must_use]
@@ -95,6 +105,7 @@ impl Settings {
         if let Some(gesture) = self.assigning {
             return assign(gestures, gesture);
         }
+        let assistance = gestures.assistance();
         let profiles = (0..).zip(PROFILES).map(|(index, (preset, _, name))| {
             Node::radio(PROFILE.item(index), name, preset == gestures.preset())
         });
@@ -123,11 +134,41 @@ impl Settings {
                         "Tempo del doppio clic",
                         click_position(gestures.double_click()),
                     )
-                    .value_text(format!("{} ms", gestures.double_click())),
+                    .value_text(seconds(gestures.double_click())),
                     theme,
                     width,
                 ),
-                caption("Vale per la barra del titolo delle finestre."),
+                caption(
+                    "Serve a ingrandire una finestra dal titolo e a scegliere una parola in un testo.",
+                ),
+                Node::field(TRIAL, "Prova del doppio clic", TRIAL_TEXT, &self.trial),
+                caption(match self.trial.selected() {
+                    "" => "Provalo qui.".into(),
+                    chosen => format!("Hai scelto «{chosen}»."),
+                }),
+            ]),
+            group([
+                heading("Tempi e movimenti"),
+                percentage(
+                    TIMES,
+                    "Durata delle pressioni",
+                    assistance.time_percent,
+                    theme,
+                    width,
+                ),
+                caption(
+                    "Per chi ha bisogno di più tempo. Allunga la pressione che modifica il dock e, in proporzione, il doppio clic.",
+                ),
+                percentage(
+                    MOVEMENT,
+                    "Movimento tollerato",
+                    assistance.movement_percent,
+                    theme,
+                    width,
+                ),
+                caption(
+                    "Per chi non tiene ferma la mano: un clic resta un clic anche se il puntatore si sposta un po'.",
+                ),
             ]),
         ];
         let mut rows = vec![
@@ -213,6 +254,21 @@ impl Settings {
                 self.change_gestures(&format!("doppio-clic = {}", click_time(*value)));
                 return true;
             }
+            Action::SetValue(id @ (TIMES | MOVEMENT), value) => {
+                let name = if *id == TIMES { "durate" } else { "movimento" };
+                self.change_gestures(&format!("{name} = {}%", percent(*value)));
+                return true;
+            }
+            // Le parole si scelgono e basta.
+            Action::Edit(TRIAL, command) => {
+                if !matches!(
+                    command,
+                    EditCommand::Insert(_) | EditCommand::Backspace | EditCommand::Delete
+                ) {
+                    self.trial.apply(*command);
+                }
+                return true;
+            }
             Action::Activate(id) if self.page == crate::Page::Gestures => *id,
             _ => return false,
         };
@@ -221,7 +277,7 @@ impl Settings {
             // Anche le scelte di accessibilità di questa pagina. Le scorciatoie sono di un'altra.
             let own = self.gestures.as_ref().map(shortcuts::changed);
             self.change_gestures(&format!(
-                "profilo = standard\nsolo-gesti-semplici = spento\n{}",
+                "profilo = standard\ndurate = 100%\nmovimento = 100%\nsolo-gesti-semplici = spento\n{}",
                 own.unwrap_or_default()
             ));
         } else if id == BACK {
@@ -283,6 +339,22 @@ fn assign(gestures: &Gestures, gesture: Interaction) -> Vec<Node> {
         caption("La scelta vale subito: puoi provarla ora sullo schermo tattile."),
         Node::row([Node::button(BACK, "Fatto", ButtonStyle::Primary)]),
     ]
+}
+
+/// Un cursore ha poco posto per il valore: `1,30 s` ci sta, `1300 ms` no.
+fn seconds(milliseconds: u32) -> String {
+    format!("{},{:02} s", milliseconds / 1000, milliseconds % 1000 / 10)
+}
+
+fn percentage(id: WidgetId, label: &str, percent: u16, theme: &ResolvedTheme, width: f32) -> Node {
+    let position = f32::from(percent.clamp(LEAST, MOST) - LEAST) / f32::from(MOST - LEAST);
+    let slider = Node::slider(id, label, position).value_text(format!("{percent}%"));
+    adjust(label, slider, theme, width)
+}
+
+fn percent(position: f32) -> u16 {
+    let steps = (MOST - LEAST) / PERCENT_STEP;
+    LEAST + PERCENT_STEP * (position.clamp(0.0, 1.0) * f32::from(steps)).round() as u16
 }
 
 fn click_position(time: u32) -> f32 {

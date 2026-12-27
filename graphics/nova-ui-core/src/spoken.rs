@@ -19,6 +19,7 @@ impl Role {
             Self::MenuItem => "voce di menu",
             Self::Heading => "titolo",
             Self::Image => "immagine",
+            Self::Terminal => "terminale",
             Self::Button => "pulsante",
             Self::Switch => "interruttore",
             Self::Radio => "scelta",
@@ -96,7 +97,7 @@ impl SemanticNode {
             _ if !is_changed => String::new(),
             _ if self.is_protected => "un carattere".into(),
             // Chi scrive sente il carattere, non ogni volta tutto il testo.
-            (Role::TextField, Some(value), Some(old)) => typed(value, old),
+            (Role::TextField | Role::Terminal, Some(value), Some(old)) => typed(value, old),
             _ => self.spoken_value(),
         };
         let selection = match &self.selection {
