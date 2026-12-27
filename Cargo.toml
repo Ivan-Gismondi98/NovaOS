@@ -126,6 +126,7 @@ members = [
     "storage/nova-backup-agent",
     "storage/nova-disk-format",
     "storage/nova-volume-name",
+    "storage/nova-ext4-check",
     "storage/nova-external-disks",
     "storage/nova-fat",
     "storage/nova-file-protocol",
@@ -223,6 +224,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.rsext4]
+opt-level = 3
+
+[profile.dev.package.nova-ext4-check]
 opt-level = 3
 
 [profile.dev.package.nova-filesystem]

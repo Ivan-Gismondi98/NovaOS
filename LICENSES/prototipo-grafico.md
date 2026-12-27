@@ -123,6 +123,7 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `unicode-linebreak` | 0.1.5 | Apache-2.0 |  | https://github.com/axelf4/unicode-linebreak |
 | `unicode-script` | 0.5.9 | MIT OR Apache-2.0 |  | https://github.com/unicode-rs/unicode-script |
 | `unicode-segmentation` | 1.14.0 | MIT OR Apache-2.0 |  | https://github.com/unicode-rs/unicode-segmentation |
+| `unicode-width` | 0.2.3 | MIT OR Apache-2.0 |  | https://github.com/unicode-rs/unicode-width |
 | `usvg` | 0.51.0 | Apache-2.0 OR MIT |  | https://github.com/linebender/resvg |
 | `utf8_iter` | 1.1.0 | Apache-2.0 OR MIT | sì | https://github.com/hsivonen/utf8_iter |
 | `utf_types` | 1.0.0 | Apache-2.0 OR MIT | sì | https://github.com/hsivonen/utf_types |

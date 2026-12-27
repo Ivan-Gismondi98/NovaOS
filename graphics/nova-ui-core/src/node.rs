@@ -1,9 +1,10 @@
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use nova_theme::{Color, Theme};
 
-use crate::{Bitmap, Rect, TextEdit};
+use crate::{Bitmap, Cell, Grid, Rect, TextEdit};
 
 /// Passo di un cursore senza valori fissi.
 const SLIDER_STEP: f32 = 0.05;
@@ -120,6 +121,13 @@ pub(crate) enum Kind {
         label: String,
         /// Dimensioni massime. L'immagine conserva le proporzioni e non viene ingrandita.
         limit: (f32, f32),
+    },
+    Grid {
+        label: String,
+        /// Riga in uso, per chi non la vede.
+        line: String,
+        grid: Arc<Grid>,
+        cell: Cell,
     },
     Button {
         label: String,
@@ -337,6 +345,26 @@ impl Node {
                 limit,
             },
         )
+    }
+
+    /// Griglia di caratteri che riempie lo spazio disponibile. Riceve ogni tasto, anche quelli che altrove spostano il
+    /// focus. `line` è il testo della riga in uso.
+    pub fn grid(
+        id: WidgetId,
+        label: impl Into<String>,
+        line: impl Into<String>,
+        grid: Arc<Grid>,
+        cell: Cell,
+    ) -> Self {
+        let kind = Kind::Grid {
+            label: label.into(),
+            line: line.into(),
+            grid,
+            cell,
+        };
+        Self::with_kind(Some(id), kind)
+            .width(Length::Fill)
+            .height(Length::Fill)
     }
 
     pub fn button(id: WidgetId, label: impl Into<String>, style: ButtonStyle) -> Self {

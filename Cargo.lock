@@ -936,6 +936,14 @@ name = "nova-exfat-image"
 version = "0.0.0"
 
 [[package]]
+name = "nova-ext4-check"
+version = "0.0.0"
+dependencies = [
+ "nova-filesystem",
+ "nova-vfs",
+]
+
+[[package]]
 name = "nova-external-disks"
 version = "0.0.0"
 dependencies = [
@@ -996,6 +1004,7 @@ dependencies = [
  "nova-elf",
  "nova-ethernet",
  "nova-exfat-image",
+ "nova-ext4-check",
  "nova-fat",
  "nova-file-protocol",
  "nova-filesystem",
@@ -1025,6 +1034,8 @@ dependencies = [
  "nova-supervision",
  "nova-system-image",
  "nova-system-sounds",
+ "nova-terminal",
+ "nova-terminal-screen",
  "nova-tls",
  "nova-update-protocol",
  "nova-usb",
@@ -1511,6 +1522,7 @@ name = "nova-recovery"
 version = "0.0.0"
 dependencies = [
  "nova-boot-slots",
+ "nova-ext4-check",
  "nova-filesystem",
  "nova-install-plan",
  "nova-installer",

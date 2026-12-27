@@ -26,6 +26,7 @@ nova-ethernet = { path = "../../drivers/nova-ethernet" }
 nova-exfat-image = { path = "../../tools/nova-exfat-image" }
 nova-ntfs = { path = "../../storage/nova-ntfs" }
 nova-ntfs-image = { path = "../../tools/nova-ntfs-image" }
+nova-ext4-check = { path = "../../storage/nova-ext4-check" }
 nova-fat = { path = "../../storage/nova-fat" }
 nova-file-protocol = { path = "../../storage/nova-file-protocol" }
 nova-filesystem = { path = "../../storage/nova-filesystem" }
@@ -54,6 +55,8 @@ nova-sound = { path = "../../drivers/nova-sound" }
 nova-supervision = { path = "../../services/nova-supervision" }
 nova-system-image = { path = "../../boot/nova-system-image" }
 nova-system-sounds = { path = "../../audio/nova-system-sounds" }
+nova-terminal = { path = "../../terminal/nova-terminal" }
+nova-terminal-screen = { path = "../../terminal/nova-terminal-screen" }
 nova-tls = { path = "../../network/nova-tls" }
 nova-update-protocol = { path = "../../services/nova-update-protocol" }
 nova-usb = { path = "../../drivers/nova-usb" }

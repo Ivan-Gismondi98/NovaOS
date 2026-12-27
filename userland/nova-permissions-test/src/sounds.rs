@@ -195,7 +195,9 @@ fn check_settings(sounds: &SystemSounds) {
         .perform(&Request::SetVolume(Volume::FULL), TIMEOUT)
         .unwrap();
     let files = sounds.share_files(TIMEOUT).unwrap();
-    assert!(files.play("file.nel-cestino", TIMEOUT).is_ok());
+    for event in ["file.nel-cestino", "notifiche.completata"] {
+        assert!(files.play(event, TIMEOUT).is_ok());
+    }
     for request in [Request::Play("rete.persa"), Request::ShareService] {
         assert_eq!(files.perform(&request, TIMEOUT), refused(Refusal::Denied));
     }

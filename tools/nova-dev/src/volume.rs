@@ -846,7 +846,7 @@ pub(crate) fn create_desktop(
         ),
         Script::Launcher => (&[(1001, DEEP_BLUE)][..], ""),
         Script::Settings => (&[(1001, GLASS)][..], ""),
-        Script::Network | Script::Shortcuts => (&[(1001, DEEP_BLUE)][..], ""),
+        Script::Network | Script::Shortcuts | Script::Zoom => (&[(1001, DEEP_BLUE)][..], ""),
         Script::Files => {
             install_files(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustyfiles\n")
@@ -855,6 +855,10 @@ pub(crate) fn create_desktop(
             install_system(&content, programs, "rustymonitor", MONITOR)?;
             let favorites = "preferita = rustymonitor\npreferita = appunti\n";
             (&[(1001, DEEP_BLUE)][..], favorites)
+        }
+        Script::Terminal => {
+            install_tools(directory, programs)?;
+            (&[(1001, DEEP_BLUE)][..], "preferita = strumenti\n")
         }
         Script::Zone => (&[(1001, "aspetto = automatico\n")][..], ""),
         Script::Permissions => (&[(1001, DEEP_BLUE)][..], "preferita = ricette\n"),
@@ -898,7 +902,10 @@ pub(crate) fn create_desktop(
     }
     add_services(directory)?;
     if script == Script::Idle {
-        write("1000.txt".into(), "blocco-automatico = 1\n")?;
+        write(
+            "1000.txt".into(),
+            "blocco-automatico = 1\nspegni-schermo = 1\n",
+        )?;
     }
     if script == Script::Reader {
         write("1000.txt".into(), READER)?;
@@ -976,6 +983,22 @@ fn install_system(
     Ok(())
 }
 
+/// Installa un'applicazione per Linux che si usa da un terminale, e ciò che serve per eseguirla.
+fn install_tools(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let content = content_path(directory);
+    let folder = content.join("programmi/applicazioni/strumenti");
+    linux::copy_shell(&folder.join(nova_app_manifest::ROOT))?;
+    fs::write(folder.join(nova_app_manifest::PROGRAM), linux::SHELL)?;
+    let manifest = "identificativo = strumenti\nnome = Strumenti\nversione = 1.0.0\neditore = Prova\n\
+                    ambiente = linux\nterminale = sì\n";
+    fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+    package::seal(&folder, &SecretKey::new(&[1; 32]))?;
+    add_translator(directory, &linux::translator()?)?;
+    let terminal = content.join("programmi/compatibilita/terminale");
+    fs::copy(find(programs, "terminale")?, terminal)?;
+    Ok(())
+}
+
 fn install_files(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
     install_system(content, programs, "rustyfiles", FILES)?;
     for user in ["1000", "1001"] {
@@ -1030,7 +1053,7 @@ pub(crate) fn check_layout(directory: &Path) -> Result<(), Error> {
     ] {
         let look = read(format!("/preferenze/{user}.txt"))?;
         if !look.ends_with(&format!(
-            "\ndock = {dock}\ndimensione-dock = {size}\nlettore-schermo = spento\nblocco-automatico = 10\nfuso-orario = Europe/Rome\n"
+            "\ndock = {dock}\ndimensione-dock = {size}\nlettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\n"
         )) {
             return Err(format!("dock dell'utente {user} inatteso:\n{look}").into());
         }
@@ -1045,14 +1068,17 @@ pub(crate) fn check_layout(directory: &Path) -> Result<(), Error> {
 /// I gesti scelti da ognuno sono sul disco: tornare al profilo Standard con la tastiera non li cancella.
 pub(crate) fn check_gestures(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
-    for (user, scroll, operation) in [(1000, "attivo", "launcher"), (1001, "spento", "notifiche")] {
+    for (user, scroll, double_click, movement, operation) in [
+        (1000, "attivo", 1450, 275, "launcher"),
+        (1001, "spento", 500, 100, "notifiche"),
+    ] {
         let expected = format!(
             "versione = 1\n\
              profilo = standard\n\
              scorrimento-naturale = {scroll}\n\
-             doppio-clic = 500\n\
+             doppio-clic = {double_click}\n\
              durate = 100%\n\
-             movimento = 100%\n\
+             movimento = {movement}%\n\
              solo-gesti-semplici = spento\n\
              gesto = swipe:3:su {operation}\n"
         );
@@ -1081,6 +1107,19 @@ pub(crate) fn check_shortcuts(directory: &Path) -> Result<(), Error> {
         );
         let path = format!("/preferenze/{user}-gesti.txt");
         expect_file(&volume, &path, expected.as_bytes())?;
+    }
+    Ok(())
+}
+
+/// Ogni utente conserva il proprio ingrandimento.
+pub(crate) fn check_zoom(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    for (user, zoom) in [(1000, "125%"), (1001, "200%")] {
+        let path = format!("/preferenze/{user}.txt");
+        let text = String::from_utf8(read_file(&volume, &path)?)?;
+        if !text.contains(&format!("\ningrandimento = {zoom}\n")) {
+            return Err(format!("ingrandimento dell'utente {user} inatteso").into());
+        }
     }
     Ok(())
 }
@@ -1150,7 +1189,7 @@ pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
              trasparenza = {transparency}\n\
              dock = {dock}\n\
              dimensione-dock = 100%\n\
-             lettore-schermo = spento\nblocco-automatico = 10\nfuso-orario = Europe/Rome\n"
+             lettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\n"
         )
     };
     let mario = expected("#1a7f37", "deep-blue", "auto", "lato");
@@ -1270,7 +1309,7 @@ pub(crate) fn check_preferences(directory: &Path) -> Result<(), Error> {
                     trasparenza = auto\n\
                     dock = tema\n\
                     dimensione-dock = 100%\n\
-                    lettore-schermo = spento\nblocco-automatico = 10\nfuso-orario = Europe/Rome\n";
+                    lettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\n";
     for (path, expected) in [
         ("/preferenze/1000.txt", expected),
         ("/preferenze/1000.alterato", ""),

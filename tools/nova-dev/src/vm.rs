@@ -197,9 +197,11 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Network) => Some(desktop::check_network),
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
         Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
+        Devices::Desktop(Script::Terminal) => Some(desktop::check_terminal),
         Devices::Desktop(Script::Permissions) => Some(desktop::check_permissions),
         Devices::Desktop(Script::Shortcuts) => Some(desktop::check_shortcuts),
         Devices::Desktop(Script::Zone) => Some(desktop::check_zone),
+        Devices::Desktop(Script::Zoom) => Some(desktop::check_zoom),
         Devices::Desktop(Script::Notifications) => Some(desktop::check_notifications),
         Devices::Desktop(Script::Controls) => Some(desktop::check_controls),
         Devices::Desktop(Script::Gestures) => Some(desktop::check_gestures),
@@ -265,6 +267,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Permissions) => volume::check_first_start(&work_dir.0)?,
         Devices::Desktop(Script::Shortcuts) => volume::check_shortcuts(&work_dir.0)?,
         Devices::Desktop(Script::Zone) => volume::check_zone(&work_dir.0)?,
+        Devices::Desktop(Script::Zoom) => volume::check_zoom(&work_dir.0)?,
         Devices::Desktop(Script::Gestures) => volume::check_gestures(&work_dir.0)?,
         Devices::Desktop(Script::Layout) => volume::check_layout(&work_dir.0)?,
         Devices::Desktop(Script::Files) => {
@@ -376,7 +379,11 @@ fn start_in(
     if image.is_some_and(|(_, scenario)| has_sound(scenario.devices)) {
         command.env("ALSA_CONFIG_PATH", sound::configuration(directory));
     }
-    let args = qemu_args(accelerator, &firmware.code, &vars, log, image)?;
+    let mut args = qemu_args(accelerator, &firmware.code, &vars, log, image)?;
+    if let Some(socket) = &options.debugger {
+        let socket = format!("unix:{},server=on,wait=off", option_value(socket)?);
+        args.extend(["-S", "-gdb", &socket].map(OsString::from));
+    }
     let child = command
         .args(changes(args))
         .stdin(Stdio::null())

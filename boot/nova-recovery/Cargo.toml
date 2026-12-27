@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 nova-boot-slots = { path = "../nova-boot-slots" }
+nova-ext4-check = { path = "../../storage/nova-ext4-check" }
 nova-filesystem = { path = "../../storage/nova-filesystem" }
 nova-installer = { path = "../nova-installer" }
 nova-install-plan = { path = "../nova-install-plan" }

@@ -54,6 +54,8 @@ pub struct Manifest {
     /// Versione minima di NOVA OS.
     pub system: Version,
     pub platform: Platform,
+    /// Si usa da un terminale, e si apre nella sua finestra. Per ora riguarda solo le applicazioni per Linux.
+    pub uses_terminal: bool,
     pub requirements: Vec<Requirement>,
     pub permissions: Vec<Permission>,
     /// Dalla più vecchia. Le firme non sono ancora controllate.
@@ -113,6 +115,7 @@ impl Manifest {
         let mut description = None;
         let mut system = None;
         let mut platform = None;
+        let mut terminal = None;
         let mut requirements: Vec<Requirement> = Vec::new();
         let mut permissions: Vec<Permission> = Vec::new();
         let mut previous_keys: Vec<PreviousKey> = Vec::new();
@@ -153,6 +156,9 @@ impl Manifest {
                     let value = (value == "linux").then_some(Platform::Linux);
                     platform.replace(value.ok_or(error)?).is_some()
                 }
+                "terminale" => terminal
+                    .replace((value == "sì").then_some(()).ok_or(error)?)
+                    .is_some(),
                 "richiede" => {
                     let new = requirement(value).ok_or(error)?;
                     if requirements.len() == MAX_REQUIREMENTS {
@@ -183,6 +189,9 @@ impl Manifest {
                 return Err(Error::Repeated(index + 1));
             }
         }
+        if terminal.is_some() && platform.is_none() {
+            return Err(Error::Missing("ambiente"));
+        }
         Ok(Self {
             name: name.ok_or(Error::Missing("identificativo"))?,
             title: title.ok_or(Error::Missing("nome"))?,
@@ -191,10 +200,17 @@ impl Manifest {
             description: description.unwrap_or_default(),
             system: system.unwrap_or_default(),
             platform: platform.unwrap_or_default(),
+            uses_terminal: terminal.is_some(),
             requirements,
             permissions,
             previous_keys,
         })
+    }
+
+    /// Si può aprire dalla scrivania. Le applicazioni per Linux hanno solo la finestra del terminale.
+    #[must_use]
+    pub fn has_window(&self) -> bool {
+        self.platform == Platform::Nova || self.uses_terminal
     }
 
     /// Può soddisfare una richiesta di `other`: è adatta la versione, e il sistema è lo stesso.
@@ -304,6 +320,7 @@ mod tests {
             description: "Scrive = bene".into(),
             system: Version::parse("0.4.0").unwrap(),
             platform: Platform::Linux,
+            uses_terminal: false,
             requirements: [Requirement {
                 name: "dizionari".into(),
                 version: Version::parse("2.0.1").unwrap(),
@@ -326,6 +343,17 @@ mod tests {
         let base = Manifest::parse(BASE).unwrap();
         assert_eq!(base.system, Version::default());
         assert_eq!(base.platform, Platform::Nova);
+    }
+
+    #[test]
+    fn only_linux_applications_use_a_terminal() {
+        let linux = format!("{BASE}terminale = sì\nambiente = linux\n");
+        let linux = Manifest::parse(&linux).unwrap();
+        assert!(linux.uses_terminal && linux.has_window());
+        let nova = format!("{BASE}terminale = sì\n");
+        assert_eq!(Manifest::parse(&nova), Err(Error::Missing("ambiente")));
+        let other = format!("{BASE}ambiente = linux\nterminale = no\n");
+        assert_eq!(Manifest::parse(&other), Err(Error::Line(6)));
     }
 
     #[test]

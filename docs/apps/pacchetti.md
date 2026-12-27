@@ -59,6 +59,7 @@ permesso = documenti: Aprire i tuoi file
 | `ambiente` | `linux` per un [programma per Linux](#applicazioni-per-linux). Assente per NOVA OS |
 | `richiede` | Altra applicazione necessaria, in una versione compatibile. Si può ripetere |
 | `chiave-precedente` | Chiave pubblica che ha ceduto l'applicazione, e la sua firma. Fino a 8, dalla più vecchia. La scrive `cargo nova change-key` |
+| `terminale` | `sì` se l'applicazione si usa da riga di comando: si apre in [RustyTerminal](rustyterminal.md). Vale solo con `ambiente = linux` |
 | `permesso` | Risorsa richiesta e motivo, vedere [Permessi](../services/permessi.md). Si può ripetere |
 
 Le altre chiavi sono errori. Una versione è compatibile se non è precedente e ha lo stesso numero maggiore; prima della 1.0.0 deve coincidere anche quello minore.

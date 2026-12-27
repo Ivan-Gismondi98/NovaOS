@@ -216,6 +216,29 @@ impl WindowManager {
         }
     }
 
+    fn drag_start(&self) -> i32 {
+        DRAG_START * i32::from(self.pointing.movement_percent) / 100
+    }
+
+    /// Il puntatore resta dov'è sul monitor, anche se uno schermo ha un altro ingrandimento.
+    pub(crate) fn keep_pointer(&mut self, screens: &[Screen]) {
+        let place = self.pointer.position;
+        let mut pairs = self.screens.iter().zip(screens);
+        let found = pairs.find(|(old, _)| old.area.contains(place));
+        let Some((old, new)) = found.filter(|(old, new)| old.scale != new.scale) else {
+            return;
+        };
+        let moved = |value: i32, from: i32, to: i32| {
+            let offset = i64::from(value) - i64::from(from) * i64::from(Point::UNIT);
+            let offset = offset * i64::from(old.scale.percent()) / i64::from(new.scale.percent());
+            i32::try_from(i64::from(to) * i64::from(Point::UNIT) + offset).unwrap_or(value)
+        };
+        self.pointer.position = Point {
+            x: moved(place.x, old.area.x, new.area.x),
+            y: moved(place.y, old.area.y, new.area.y),
+        };
+    }
+
     /// Il secondo clic sulla barra del titolo ingrandisce la finestra, o la riporta com'era.
     fn title_pressed(&mut self, grab: Grab, time: Duration) -> Grab {
         let previous = self.pointer.title_click.take();
@@ -224,8 +247,8 @@ impl WindowManager {
         };
         if let Some((clicked, (x, y), before)) = previous
             && clicked == window
-            && time.saturating_sub(before) <= self.double_click
-            && (origin.0 - x).abs().max((origin.1 - y).abs()) < DRAG_START
+            && time.saturating_sub(before) <= self.pointing.double_click
+            && (origin.0 - x).abs().max((origin.1 - y).abs()) < self.drag_start()
         {
             self.toggle_maximized(window);
             return Grab::Nothing;
@@ -439,7 +462,7 @@ impl WindowManager {
                 is_moved,
             } => {
                 let (dx, dy) = (x - origin.0, y - origin.1);
-                let is_moved = is_moved || dx.abs().max(dy.abs()) >= DRAG_START;
+                let is_moved = is_moved || dx.abs().max(dy.abs()) >= self.drag_start();
                 if is_moved {
                     self.pointer.title_click = None;
                 }

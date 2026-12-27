@@ -45,6 +45,8 @@ pub(crate) enum Script {
     Files,
     /// Processore e memoria di ogni applicazione, e una da fermare.
     Monitor,
+    /// Una shell per Linux in RustyTerminal.
+    Terminal,
     /// Permessi chiesti al primo avvio di un'applicazione.
     Permissions,
     /// Notifiche di un'applicazione e del sistema, e le scelte dell'utente.
@@ -53,6 +55,8 @@ pub(crate) enum Script {
     Controls,
     /// Fuso orario scelto da ogni utente.
     Zone,
+    /// Tutto più grande, a scelta di ogni utente.
+    Zoom,
     /// Scorciatoie scelte da ogni utente.
     Shortcuts,
     /// Gesti scelti dall'utente.
@@ -84,9 +88,11 @@ impl Script {
             Self::Network => "impostazioni-rete",
             Self::Files => "rustyfiles",
             Self::Monitor => "monitor",
+            Self::Terminal => "terminale",
             Self::Permissions => "primo-avvio",
             Self::Shortcuts => "scorciatoie",
             Self::Zone => "fuso-orario",
+            Self::Zoom => "ingrandimento",
             Self::Notifications => "notifiche",
             Self::Controls => "controlli",
             Self::Gestures => "gesti",
@@ -137,8 +143,16 @@ pub(crate) fn check_monitor(directory: &Path, log: &Path, end: Instant) -> Resul
     check(Script::Monitor, directory, log, end)
 }
 
+pub(crate) fn check_terminal(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Terminal, directory, log, end)
+}
+
 pub(crate) fn check_shortcuts(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Shortcuts, directory, log, end)
+}
+
+pub(crate) fn check_zoom(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Zoom, directory, log, end)
 }
 
 pub(crate) fn check_zone(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
@@ -265,6 +279,12 @@ fn run(
             thread::sleep(Duration::from_secs(seconds.parse()?));
             Ok(())
         }
+        // Con un altro ingrandimento il puntatore resta dov'era, ma i punti dello schermo sono altri.
+        ["puntatore", x, y] => {
+            user.set_pointer((x.parse()?, y.parse()?));
+            Ok(())
+        }
+        ["spento"] => user.see_dark(),
         ["puntatore-al-centro"] => {
             user.center_pointer();
             Ok(())

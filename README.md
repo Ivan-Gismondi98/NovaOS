@@ -32,11 +32,11 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 27% fatto, 73% da fare.**
 
-Su 202 voci, 7 sono complete, 121 funzionano solo in QEMU e 74 sono da fare.
+Su 208 voci, 8 sono complete, 127 funzionano solo in QEMU e 73 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
-| 0 | Fondazioni e ambiente di sviluppo | `██████░░░░` 66% | 4 | 0 | 2 | 1 | conclusa |
+| 0 | Fondazioni e ambiente di sviluppo | `████████░░` 83% | 5 | 0 | 1 | 1 | conclusa |
 | 1 | Primo avvio UEFI in QEMU | `█████░░░░░` 50% | 0 | 2 | 0 | 1 | conclusa |
 | 2 | Protocollo di avvio e HAL | `███░░░░░░░` 33% | 0 | 2 | 1 | 1 | conclusa |
 | 3 | Memoria | `████░░░░░░` 42% | 0 | 6 | 1 | 2 | conclusa |
@@ -44,12 +44,12 @@ Su 202 voci, 7 sono complete, 121 funzionano solo in QEMU e 74 sono da fare.
 | 5 | Thread, processi e scheduler | `████░░░░░░` 41% | 0 | 5 | 1 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 40% | 0 | 17 | 4 | 4 | conclusa |
-| 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
+| 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 33% | 0 | 4 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 40% | 0 | 4 | 1 | 3 | conclusa |
 | 10 | Rete | `██░░░░░░░░` 25% | 0 | 6 | 6 | 4 | conclusa |
-| 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
+| 11 | Audio | `███░░░░░░░` 37% | 0 | 12 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `███░░░░░░░` 38% | 0 | 34 | 10 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `███░░░░░░░` 39% | 0 | 38 | 10 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -123,13 +123,14 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Prepara da capo un disco esterno vuoto o danneggiato: exFAT per scambiare file, ext4 per le copie di sicurezza. Se il disco viene sostituito prima della conferma, non lo tocca.
 - Conosce il nome di ogni chiavetta, e si accorge se una viene tolta prima che i file siano al sicuro.
 - Un programma vede solo le cartelle che ha ricevuto, in lettura o anche in scrittura.
+- Controlla e ripara da solo un filesystem ext4 danneggiato: ricostruisce le mappe dello spazio libero, recupera le descrizioni perse dalla loro seconda copia e rimette in `lost+found` i file rimasti senza nome. Non elimina mai nulla: se rischia di perdere un file, si ferma e lo segnala. Lo giudica `e2fsck`, lo strumento ufficiale di Linux, su centinaia di danni casuali.
 - Dopo uno spegnimento improvviso il filesystem resta coerente e conserva tutto ciò che era stato confermato.
 - Una volta al giorno, se il disco esterno scelto è collegato, una copia di sicurezza della cartella personale si fa da sola. Se il disco viene tolto a metà, le copie precedenti restano.
 - Le copie di sicurezza sono cifrate e si aprono anche con una chiave di recupero da conservare su carta. Una copia dura 90 giorni; l'ultima completa resta sempre.
 
 **Limiti:** il disco non è cifrato. I dischi NTFS si leggono ma non si modificano. Manca l'interfaccia per scegliere il disco delle copie e ripristinare i file.
 
-**Approfondimenti:** [filesystem](docs/storage/filesystem.md) · [servizio dei file](docs/storage/servizio-dei-file.md) · [volumi](docs/storage/volumi.md) · [dischi esterni](docs/storage/dischi-esterni.md) · [copie di sicurezza](docs/storage/copie-di-sicurezza.md)
+**Approfondimenti:** [filesystem](docs/storage/filesystem.md) · [servizio dei file](docs/storage/servizio-dei-file.md) · [volumi](docs/storage/volumi.md) · [controllo di ext4](docs/storage/controllo-ext4.md) · [dischi esterni](docs/storage/dischi-esterni.md) · [copie di sicurezza](docs/storage/copie-di-sicurezza.md)
 <!-- fine area: file -->
 
 <!-- area: rete -->
@@ -155,15 +156,15 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Registra dal microfono solo con il permesso dell'utente, che si può ritirare durante l'uso.
 - Contiene i 40 suoni ufficiali di NOVA OS. NOVA Sound Manager li riproduce ed evita ripetizioni e raffiche.
 - Ogni utente ha profilo, volume e suoni sostitutivi propri, conservati tra una sessione e l'altra.
-- Hanno un suono l'avvio, lo spegnimento, l'accesso, l'uscita, la rete persa o ripristinata, un aggiornamento completato o fallito, i dischi USB, le copie di sicurezza e gli errori del sistema.
-- Hanno un suono anche il Cestino, le notifiche e un'applicazione interrotta. Quelli di finestre, menu e volume sono spenti finché l'utente non li accende.
+- Hanno un suono l'avvio, lo spegnimento, l'accesso, l'uscita, lo schermo bloccato o sbloccato, la rete persa o ripristinata, un aggiornamento completato o fallito, i dischi USB, le copie di sicurezza e gli errori del sistema.
+- Hanno un suono anche il Cestino, le notifiche e un'applicazione interrotta. Quelli di finestre, menu, volume, copie e conferme sono spenti finché l'utente non li accende.
 - Nelle Impostazioni si scelgono volume, silenzio e profilo, e ogni evento si può accendere, spegnere e ascoltare.
 
 ![Pagina Suoni delle Impostazioni: volume, silenzio, profili ed eventi in NOVA Pure, e testo al 150% in NOVA Deep Blue](docs/design/prototipo/nova-os-suoni.jpg)
 
 *Schermate reali in QEMU, affiancate.*
 
-**Limiti:** 19 suoni su 40 aspettano le funzioni a cui appartengono. Un suono si può sostituire con un proprio file solo da programma, non ancora dalle Impostazioni. L'audio non è mai stato ascoltato su un computer fisico: le prove confrontano i campioni prodotti da schede virtuali.
+**Limiti:** 12 suoni su 40 aspettano le funzioni a cui appartengono. Un suono si può sostituire con un proprio file solo da programma, non ancora dalle Impostazioni. L'audio non è mai stato ascoltato su un computer fisico: le prove confrontano i campioni prodotti da schede virtuali.
 
 **Approfondimenti:** [servizio audio](docs/audio/servizio-audio.md) · [suoni di sistema](docs/audio/suoni-di-sistema.md)
 <!-- fine area: audio -->
@@ -185,6 +186,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Su un portatile Intel, in QEMU con KVM, comporre un'immagine in Full HD richiede in media da 3 a 6 ms; in 4K, nel caso più pesante, da 12 a 14.
 
 - Ogni utente sceglie che cosa fanno i gesti, da quattro profili o uno per uno. Il profilo Standard torna sempre con Ctrl+Alt+Esc.
+- Chi fa clic lentamente o non tiene ferma la mano allunga il tempo del doppio clic e delle pressioni, e allarga il movimento tollerato. La scelta vale subito in ogni applicazione, e si prova nella stessa pagina.
 
 ![Pagina «Interazione e gesti» di NOVA OS: elenco dei gesti in NOVA Pure e scelta di un'operazione in NOVA Deep Blue](docs/design/prototipo/nova-os-gesti.jpg)
 
@@ -215,6 +217,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - All'accensione si crea il primo utente o si accede con nome e password. Lo schermo si blocca con Sistema+L, dal menu o da solo dopo dieci minuti senza usare il computer, che si possono cambiare: le applicazioni continuano a lavorare, ma niente di ciò che mostrano si vede finché non si scrive la password.
 - Accesso e blocco sono un programma separato dalla sessione. Se si interrompe, o se si interrompe il servizio grafico, lo schermo resta bloccato.
 - Da menu si esce, si riavvia e si spegne. Prima si chiede alle applicazioni aperte di chiudersi, così il lavoro non salvato non si perde senza avviso.
+- Se nessuno usa il computer lo schermo si spegne, dopo il tempo che si sceglie nelle Impostazioni. Il primo tasto o movimento lo riaccende e non fa altro, così non si preme nulla alla cieca.
 - Barra, dock e menu si usano con mouse, tocco o sola tastiera.
 - I Controlli rapidi mostrano lo stato vero della rete e cambiano il volume del computer. Ciò che manca risulta non disponibile.
 - Le applicazioni con il permesso inviano notifiche, che compaiono nell'angolo senza interrompere chi scrive. Si possono silenziare una per una o tutte. Non restano sul disco.
@@ -304,6 +307,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 - RustyMonitor mostra quanto lavorano processore e memoria, in tutto e per ogni applicazione, e ne ferma una che non risponde dopo una conferma. Non riceve privilegi: conosce solo le applicazioni della sessione in corso.
 
+![RustyTerminal in NOVA OS: bash di Ubuntu con testo colorato e una cornice in NOVA Pure, e un programma finito con un errore in NOVA Deep Blue](docs/design/prototipo/nova-os-terminale.jpg)
+
+*Schermate reali in QEMU, affiancate: la shell di Ubuntu in RustyTerminal.*
+
+- RustyTerminal apre le applicazioni per Linux da riga di comando, con colori, cronologia, copia e incolla. Ogni finestra ha solo i permessi della propria applicazione. Una shell di NOVA OS non c'è ancora.
+
 ![NOVA OS chiede i permessi prima di avviare un'applicazione: la rete in NOVA Pure, il microfono in NOVA Deep Blue con testo ingrandito](docs/design/prototipo/nova-os-permessi.jpg)
 
 *Schermate reali in QEMU, affiancate. L'applicazione è di prova.*
@@ -324,6 +333,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 - RustySettings è la prima applicazione del sistema: cambia aspetto e dock, e mostra per ogni applicazione i permessi chiesti e il motivo.
 - Tema, colore, contrasto, dimensione del testo e movimento si scelgono una volta e valgono per ogni finestra. L'aspetto può seguire l'ora.
+
+![Impostazioni di NOVA OS con tutto ingrandito: al 125% in NOVA Pure e al massimo in NOVA Deep Blue, dove anche il testo è più grande](docs/design/prototipo/nova-os-ingrandimento.jpg)
+
+*Schermate reali in QEMU, affiancate, sullo stesso schermo.*
+
+- Chi vede poco ingrandisce tutto insieme: testo, icone, finestre, barra e dock. Le finestre aperte restano al loro posto e per intero.
 - Finestre, barra e dock possono lasciar intravedere lo sfondo sfocato. Per impostazione predefinita il sistema misura quanto costa e la accende solo se il computer è abbastanza veloce; le Impostazioni mostrano la differenza in millisecondi.
 ![Pagina Account delle Impostazioni di NOVA OS: la password attuale è errata, poi il cambio riesce](docs/design/prototipo/nova-os-account.jpg)
 
@@ -346,7 +361,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 **Limiti:** le Impostazioni non comprendono ancora dispositivi audio, schermi ed energia. La scrivania si usa in QEMU e non è ancora provata su un computer vero. Le icone delle applicazioni installate sono generiche. RustyFiles non modifica i dischi NTFS e non apre ancora i file con altre applicazioni. Luminosità, Bluetooth e batteria non sono ancora disponibili. Con il tocco non si seleziona il testo di un campo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
 
-**Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [impostazioni](docs/apps/impostazioni.md) · [RustyFiles](docs/apps/rustyfiles.md) · [RustyMonitor](docs/apps/rustymonitor.md) · [Edit Mode](docs/design/NOVA_EDIT_MODE.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
+**Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [impostazioni](docs/apps/impostazioni.md) · [RustyFiles](docs/apps/rustyfiles.md) · [RustyMonitor](docs/apps/rustymonitor.md) · [RustyTerminal](docs/apps/rustyterminal.md) · [Edit Mode](docs/design/NOVA_EDIT_MODE.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
 <!-- fine area: desktop -->
 
 <!-- area: applicazioni -->
@@ -387,7 +402,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Conserva due versioni del sistema. Se quella nuova non riesce ad avviarsi, torna da sola alla precedente.
 - Cerca le nuove versioni su un server, le scarica e controlla che siano autentiche prima di installarle.
 - Gli aggiornamenti sono firmati e il volume del sistema è in sola lettura.
-- Un supporto avviabile installa il sistema oppure ripara un disco che non parte più, senza toccare i dati. Funziona anche da una chiavetta, e non modifica gli altri dischi USB collegati.
+- Un supporto avviabile installa il sistema oppure ripara un disco che non parte più, conservando i dati e correggendoli se sono danneggiati. Funziona anche da una chiavetta, e non modifica gli altri dischi USB collegati.
 - Il sistema completo può anche partire da una chiavetta, dove restano file e preferenze. Un comando ne crea il contenuto in un file da copiare. I dischi interni del computer non vengono modificati. Se la chiavetta viene tolta, il sistema riparte quando la si ricollega.
 
 **Limiti:** tutto funziona soltanto con dischi virtuali e con un assistente di prova. Manca il programma per l'utente e nessuna chiavetta vera è stata ancora provata. **Non va installato su un computer.**
@@ -402,8 +417,9 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Una risorsa non concessa non è raggiungibile: l'applicazione non riceve alcun mezzo per chiederla.
 - Password e chiavi affidate al sistema sono cifrate e si aprono solo con la password dell'utente.
 - Un registro locale conserva le operazioni importanti per la sicurezza.
-- Il codice che legge dischi, pacchetti, risposte di rete e dispositivi si prova con milioni di dati alterati: `cargo nova fuzz`. Ha già trovato e fatto correggere cinque errori, tre dei quali permettevano a un altro computer di fermare la rete.
+- Il codice che legge dischi, pacchetti, risposte di rete, dispositivi e testo del terminale si prova con milioni di dati alterati: `cargo nova fuzz`. Ha già trovato e fatto correggere sei errori, tre dei quali permettevano a un altro computer di fermare la rete.
 - Ogni libreria esterna è registrata con la sua licenza, e `cargo nova dependencies` cerca tra tutte quelle con vulnerabilità note: il 27 dicembre 2026 non ce n'erano.
+- Il kernel si esamina con GDB: `cargo nova debug` lo avvia fermo, e il debugger ne mostra funzioni, righe del codice e valori.
 - Chiunque può compilare lo stesso codice e controllare, con `cargo nova fingerprints`, di ottenere gli stessi file.
 - In un'altra prova più programmi insieme chiamano il kernel a caso: nessuno riesce a interromperlo o a fargli perdere memoria.
 

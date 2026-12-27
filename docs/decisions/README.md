@@ -73,6 +73,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Installazione su un disco | Stessa immagine firmata degli aggiornamenti; lo stato delle versioni si scrive per ultimo, così un'installazione interrotta non si avvia. Approvata per delega, da rivedere | [0079](0079-installazione-su-disco.md) |
 | Volume del sistema | In sola lettura, garantita dal driver del disco: resta identico all'immagine firmata. Approvata per delega, da rivedere | [0080](0080-volume-del-sistema-in-sola-lettura.md) |
 | Riparazione | Reinstallazione da un'immagine firmata, conservando i dati, oppure ritorno alla versione precedente. Approvata per delega, da rivedere | [0081](0081-riparazione.md) |
+| Riparazione dei dati | Controllo completo di ext4 in Rust; si corregge solo ciò che non elimina nulla, altrimenti non si scrive. Approvata per delega, da rivedere | [0169](0169-controllo-ext4.md) |
 | Supporto di installazione | Un solo supporto per installare e riparare, con un ambiente minimo e il supporto in sola lettura. Approvata per delega, da rivedere | [0082](0082-supporto-di-installazione.md) |
 | Spegnimento | Registri e valori delle tabelle ACPI, senza eseguire codice del firmware. Approvata per delega, da rivedere | [0083](0083-spegnimento.md) |
 | Diagnostica | Resoconto di testo a ogni avvio, solo locale e senza dati personali. Approvata per delega, da rivedere | [0085](0085-diagnostica-locale.md) |
@@ -308,6 +309,9 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0156](0156-domanda-sui-permessi.md) | Domanda sui permessi al primo avvio | Piano approvato, dettagli da rivedere |
 | [0157](0157-scorciatoie-scelte-dall-utente.md) | Scorciatoie scelte dall'utente | Piano approvato, dettagli da rivedere |
 | [0158](0158-fuso-orario.md) | Fuso orario di ogni utente | Presa durante la delega della notte, da rivedere |
+| [0159](0159-rustyterminal.md) | RustyTerminal, finestra dei programmi da riga di comando | Presa durante la delega della notte, da rivedere |
+| [0170](0170-ingrandimento.md) | Ingrandimento di tutto lo schermo scelto dall'utente | Presa durante la delega della notte, da rivedere |
+| [0171](0171-spegnimento-dello-schermo.md) | Spegnimento dello schermo quando nessuno usa il computer | Presa durante la delega della notte, da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |
 | [0162](0162-interruzione-dei-programmi.md) | Interruzione di un programma tradotto che calcola | Approvata per delega, da rivedere |
@@ -317,4 +321,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0166](0166-piu-unita-e-aree-riservate.md) | Più unità di isolamento e aree riservate dal firmware | Approvata per delega, da rivedere |
 | [0167](0167-controllo-delle-librerie.md) | Controllo delle librerie esterne | Approvata per delega, da rivedere |
 | [0168](0168-versioni-riproducibili.md) | Versioni riproducibili | Approvata per delega, da rivedere |
+| [0169](0169-controllo-ext4.md) | Controllo e riparazione di ext4 | Approvata per delega, da rivedere |
 | [0181](0181-schede-di-rete-intel.md) | Prime schede di rete fisiche | Approvata per delega, da rivedere |
