@@ -1,0 +1,20 @@
+[package]
+name = "nova-update-downloader"
+description = "Ricerca e scaricamento delle nuove versioni di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-boot-slots = { path = "../../boot/nova-boot-slots" }
+nova-package = { path = "../../applications/nova-package" }
+nova-repository-client = { path = "../../applications/nova-repository-client" }
+nova-system-image = { path = "../../boot/nova-system-image" }
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-update-client = { path = "../nova-update-client" }
+
+[lints]
+workspace = true

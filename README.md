@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `█░░░░░░░░░` 19% fatto, 81% da fare.**
 
-Su 157 voci, 4 sono complete, 70 funzionano solo in QEMU e 83 sono da fare.
+Su 158 voci, 4 sono complete, 71 funzionano solo in QEMU e 83 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -50,7 +50,7 @@ Su 157 voci, 4 sono complete, 70 funzionano solo in QEMU e 83 sono da fare.
 | 11 | Audio | `███░░░░░░░` 34% | 0 | 9 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `█░░░░░░░░░` 13% | 0 | 4 | 11 | 8 | in corso |
-| 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 25% | 0 | 4 | 4 | 3 | conclusa |
+| 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | in corso |
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
@@ -215,6 +215,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 ### Applicazioni e pacchetti
 
 - Un'applicazione è un solo file firmato, che si installa, si aggiorna e si rimuove senza eseguire comandi propri.
+- Chi pubblica un'applicazione può cambiare chiave: quella vecchia autorizza la nuova, e da quel momento non vale più.
 - All'avvio il sistema ricontrolla la firma e consegna solo i permessi concessi: documenti, rete, microfono, schermo, appunti.
 - Gli archivi firmati offrono applicazioni e aggiornamenti attraverso la rete.
 - I programmi Rust ordinari usano la libreria standard per file, thread, processi e rete. Il primo di terze parti è `hexyl`.
@@ -245,6 +246,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 
 - Si installa su un disco intero o nello spazio libero accanto a un altro sistema, dopo aver mostrato che cosa andrebbe perso.
 - Conserva due versioni del sistema. Se quella nuova non riesce ad avviarsi, torna da sola alla precedente.
+- Cerca le nuove versioni su un server, le scarica e controlla che siano autentiche prima di installarle.
 - Gli aggiornamenti sono firmati e il volume del sistema è in sola lettura.
 - Un supporto avviabile installa il sistema oppure ripara un disco che non parte più, senza toccare i dati. Funziona anche da una chiavetta, e non modifica gli altri dischi USB collegati.
 

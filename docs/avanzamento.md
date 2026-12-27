@@ -196,12 +196,13 @@ Peso 8, in corso.
 
 Peso 3, conclusa.
 
-- QEMU, `pacchetti`: applicazioni firmate installate, aggiornate e rimosse
+- QEMU, `pacchetti`: applicazioni firmate installate, aggiornate e rimosse, anche dopo il cambio della chiave di chi le pubblica
 - QEMU, `archivio`: applicazioni e aggiornamenti dalla rete
 - QEMU, `aggiornamento`: nuova versione del sistema firmata, con avvio di prova
+- QEMU, `aggiornamento-rete`: ricerca e scaricamento delle nuove versioni del sistema
 - QEMU, `versione-errata`: ritorno automatico alla versione precedente
 - da fare: RustyStore
-- da fare: ricerca e scaricamento delle nuove versioni del sistema
+- da fare: programma per l'utente degli aggiornamenti del sistema
 - da fare: SDK per sviluppatori esterni
 - da fare: edizioni Light e Pro
 

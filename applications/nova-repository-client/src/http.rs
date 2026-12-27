@@ -10,7 +10,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// Byte prima del contenuto.
 const MAX_HEADER: usize = 16 << 10;
 
-/// Indirizzo della cartella di un archivio.
+/// Indirizzo di una cartella pubblicata da un server.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Address {
     /// Nome o indirizzo e, se indicata, porta.
@@ -64,8 +64,8 @@ impl Address {
         result
     }
 
-    /// Chiede un file dell'archivio. Restituisce la lunghezza dichiarata e il contenuto.
-    pub(crate) fn get(&self, file: &str) -> Result<(u64, Body), Error> {
+    /// Chiede un file della cartella. Restituisce la lunghezza dichiarata e il contenuto.
+    pub fn get(&self, file: &str) -> Result<(u64, Body), Error> {
         let mut stream = self.connect()?;
         stream.set_read_timeout(Some(TIMEOUT))?;
         stream.set_write_timeout(Some(TIMEOUT))?;

@@ -27,6 +27,7 @@ nova-rt = { path = "../nova-rt" }
 nova-supervision = { path = "../../services/nova-supervision" }
 nova-system-image = { path = "../../boot/nova-system-image" }
 nova-update-client = { path = "../../services/nova-update-client" }
+nova-update-downloader = { path = "../../services/nova-update-downloader" }
 
 [lints]
 workspace = true

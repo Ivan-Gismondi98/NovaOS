@@ -11,7 +11,7 @@ use std::{env, fs, io, process, thread};
 use crate::check::{Check, Function};
 use crate::cli::VmOptions;
 use crate::desktop::Script;
-use crate::scenario::{Devices, Interface, Medium, Scenario};
+use crate::scenario::{Devices, Interface, Medium, Scenario, Second};
 use crate::{
     Error, backups, components, desktop, disk, external, input, installation, installed,
     interaction, linux, network, preferences, qmp, screen, sharing, sound, std_library, timing,
@@ -838,6 +838,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::LinuxTools(_)
             | Devices::Permissions
             | Devices::Repository
+            | Devices::Slots(Second::Published)
     ) {
         // `restrict` esclude ogni contatto con la rete del computer: risponde solo QEMU. `cat` rimanda
         // indietro ciò che riceve. Il suo indirizzo e quello della scheda sono anche in
@@ -845,7 +846,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         // Linux risponde invece la rete simulata da questo programma, che offre anche i nomi.
         let network = if devices == Devices::Network {
             "user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat".into()
-        } else if devices == Devices::Repository {
+        } else if matches!(devices, Devices::Repository | Devices::Slots(_)) {
             // Per ogni connessione QEMU avvia di nuovo questo programma, che risponde con un file.
             let program = std::env::current_exe()?;
             let folder = volume::repository_path(directory);

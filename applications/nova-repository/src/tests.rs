@@ -135,3 +135,18 @@ fn updates_come_from_the_same_publisher() {
     assert_eq!(names(Ok(index.updates(&known))), ["editor"]);
     assert!(index.updates(&[installed("editor", "2.0.0")]).is_empty());
 }
+
+#[test]
+fn an_authorized_key_can_publish_updates() {
+    let line = |name| nova_package::hand_over(name, &key(1), &key(2).public());
+    let updates = |line: &str| {
+        let mut entry = entry("editor", "2.0.0", line);
+        entry.key = key(2).public();
+        index(vec![entry])
+            .updates(&[installed("editor", "1.0.0")])
+            .len()
+    };
+    assert_eq!(updates(&line("editor")), 1);
+    // Per un'altra applicazione non vale.
+    assert_eq!((updates(&line("motore")), updates("")), (0, 0));
+}

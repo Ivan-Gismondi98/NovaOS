@@ -4,7 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use nova_app_manifest::Version;
-use nova_package::PublicKey;
+use nova_package::{PublicKey, is_successor};
 
 use crate::{Entry, Index};
 
@@ -49,12 +49,14 @@ impl Index {
         Ok(plan.chosen)
     }
 
-    /// Applicazioni installate per cui l'archivio ha una versione successiva della stessa persona.
+    /// Applicazioni installate per cui l'archivio ha una versione successiva, firmata dalla stessa chiave o da una che
+    /// quella ha autorizzato.
     pub fn updates<'a>(&'a self, installed: &[Installed]) -> Vec<&'a Entry> {
         let newer = |known: &Installed| {
             let entry = self.find(&known.name)?;
-            let is_update = known.key == Some(entry.key) && known.version < entry.manifest.version;
-            is_update.then_some(entry)
+            let key = known.key?;
+            let is_same = key == entry.key || is_successor(&entry.manifest, &entry.key, &key);
+            (is_same && known.version < entry.manifest.version).then_some(entry)
         };
         installed.iter().filter_map(newer).collect()
     }

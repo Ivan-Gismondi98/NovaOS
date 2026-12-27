@@ -21,6 +21,7 @@
 extern crate alloc;
 
 mod files;
+mod succession;
 
 use alloc::vec::Vec;
 use core::fmt;
@@ -30,6 +31,7 @@ use nova_app_manifest::Manifest;
 use sha2::{Digest, Sha256};
 
 pub use files::{File, MAX_FILES, is_valid_path};
+pub use succession::{Author, hand_over, is_successor};
 
 /// Inizio di ogni pacchetto. L'ultimo byte è la versione del formato.
 pub const MAGIC: [u8; 8] = *b"NOVAPKG\x01";
@@ -54,6 +56,8 @@ pub enum Error {
     Manifest(nova_app_manifest::Error),
     /// Elenco dei file errato, o con un percorso non ammesso.
     Files,
+    /// Una chiave precedente non ha autorizzato quella successiva.
+    Succession,
 }
 
 /// Chiave pubblica: identifica chi firma i pacchetti.
@@ -64,20 +68,7 @@ impl PublicKey {
     /// Legge la forma scritta da [`fmt::Display`].
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
-        let digit = |byte: u8| match byte {
-            b'0'..=b'9' => Some(byte - b'0'),
-            b'a'..=b'f' => Some(byte - b'a' + 10),
-            _ => None,
-        };
-        let (pairs, []) = text.as_bytes().as_chunks() else {
-            return None;
-        };
-        let pairs: &[[u8; 2]; KEY] = pairs.try_into().ok()?;
-        let mut key = [0; KEY];
-        for (byte, [high, low]) in key.iter_mut().zip(pairs) {
-            *byte = digit(*high)? << 4 | digit(*low)?;
-        }
-        Some(Self(key))
+        nova_app_manifest::digits(text).map(Self)
     }
 
     /// Controlla la firma di un messaggio, fatta con [`SecretKey::sign`].
@@ -165,9 +156,13 @@ impl Package {
         }
         let (text, list) = rest.split_at(manifest_length);
         let text = str::from_utf8(text).map_err(|_| Error::Format)?;
+        let manifest = Manifest::parse(text).map_err(Error::Manifest)?;
+        if !succession::are_valid(&manifest, &key, 0) {
+            return Err(Error::Succession);
+        }
         Ok(Self {
             key,
-            manifest: Manifest::parse(text).map_err(Error::Manifest)?,
+            manifest,
             manifest_text: text.into(),
             files: files::decode(list).ok_or(Error::Files)?,
         })
@@ -205,7 +200,10 @@ fn lengths(prefix: &[u8; PREFIX]) -> Result<(usize, usize), Error> {
 /// Crea l'intestazione di un pacchetto. I contenuti vanno aggiunti di seguito, nell'ordine di `files`, che
 /// qui vengono ordinati per percorso.
 pub fn build(manifest: &str, files: &mut [File], key: &SecretKey) -> Result<Vec<u8>, Error> {
-    Manifest::parse(manifest).map_err(Error::Manifest)?;
+    let parsed = Manifest::parse(manifest).map_err(Error::Manifest)?;
+    if !succession::are_valid(&parsed, &key.public(), 0) {
+        return Err(Error::Succession);
+    }
     files.sort_by(|one, other| one.path.cmp(&other.path));
     let list = files::encode(files).ok_or(Error::Files)?;
     if list.len() > MAX_LIST {

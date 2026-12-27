@@ -31,6 +31,10 @@ pub const ROOT: &str = "radice";
 pub const MAX_LENGTH: usize = 16 << 10;
 /// Altre applicazioni di cui una può avere bisogno.
 pub const MAX_REQUIREMENTS: usize = 32;
+/// Chiave del manifesto con cui chi pubblicava l'applicazione l'ha ceduta a un'altra chiave.
+pub const PREVIOUS_KEY: &str = "chiave-precedente";
+/// Chiavi precedenti, al massimo.
+pub const MAX_PREVIOUS_KEYS: usize = 8;
 /// Byte del nome mostrato e dell'editore.
 const MAX_TITLE: usize = 64;
 /// Byte della descrizione e del motivo di un permesso.
@@ -52,6 +56,15 @@ pub struct Manifest {
     pub platform: Platform,
     pub requirements: Vec<Requirement>,
     pub permissions: Vec<Permission>,
+    /// Dalla più vecchia. Le firme non sono ancora controllate.
+    pub previous_keys: Vec<PreviousKey>,
+}
+
+/// Chiave che ha ceduto l'applicazione a quella successiva.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PreviousKey {
+    pub key: [u8; 32],
+    pub signature: [u8; 64],
 }
 
 /// Sistema per cui è scritta l'applicazione.
@@ -102,6 +115,7 @@ impl Manifest {
         let mut platform = None;
         let mut requirements: Vec<Requirement> = Vec::new();
         let mut permissions: Vec<Permission> = Vec::new();
+        let mut previous_keys: Vec<PreviousKey> = Vec::new();
         for (index, line) in text.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -154,6 +168,15 @@ impl Manifest {
                     permissions.push(new);
                     is_repeated
                 }
+                PREVIOUS_KEY => {
+                    let new = previous_key(value).ok_or(error)?;
+                    if previous_keys.len() == MAX_PREVIOUS_KEYS {
+                        return Err(error);
+                    }
+                    let is_repeated = previous_keys.iter().any(|old| old.key == new.key);
+                    previous_keys.push(new);
+                    is_repeated
+                }
                 _ => return Err(error),
             };
             if is_repeated {
@@ -170,6 +193,7 @@ impl Manifest {
             platform: platform.unwrap_or_default(),
             requirements,
             permissions,
+            previous_keys,
         })
     }
 
@@ -207,6 +231,34 @@ fn permission(value: &str) -> Option<Permission> {
     })
 }
 
+/// `chiave firma`, in cifre esadecimali.
+fn previous_key(value: &str) -> Option<PreviousKey> {
+    let (key, signature) = value.split_once(' ')?;
+    Some(PreviousKey {
+        key: digits(key)?,
+        signature: digits(signature.trim_start())?,
+    })
+}
+
+/// Legge `N` byte da cifre esadecimali minuscole.
+#[must_use]
+pub fn digits<const N: usize>(text: &str) -> Option<[u8; N]> {
+    let digit = |byte: u8| match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        _ => None,
+    };
+    let (pairs, []) = text.as_bytes().as_chunks() else {
+        return None;
+    };
+    let pairs: &[[u8; 2]; N] = pairs.try_into().ok()?;
+    let mut bytes = [0; N];
+    for (byte, [high, low]) in bytes.iter_mut().zip(pairs) {
+        *byte = digit(*high)? << 4 | digit(*low)?;
+    }
+    Some(bytes)
+}
+
 /// Testo che comparirà in una finestra del sistema: niente caratteri che ne cambino l'aspetto.
 fn plain(value: &str, limit: usize) -> Option<String> {
     let is_plain = |character: char| {
@@ -234,7 +286,12 @@ mod tests {
                     sistema = 0.4.0\nambiente = linux\nrichiede = dizionari 2.0.1\n\
                     permesso = documenti: Aprire i tuoi file\n\
                     permesso=rete : Controllare: aggiornamenti\n";
-        let manifest = Manifest::parse(text).unwrap();
+        let previous = format!(
+            "chiave-precedente = {} {}\n",
+            "0a".repeat(32),
+            "f1".repeat(64)
+        );
+        let manifest = Manifest::parse(&format!("{text}{previous}")).unwrap();
         let permission = |resource, reason: &str| Permission {
             resource,
             reason: reason.into(),
@@ -256,6 +313,11 @@ mod tests {
                 permission(Resource::Documents, "Aprire i tuoi file"),
                 permission(Resource::Network, "Controllare: aggiornamenti"),
             ]
+            .into(),
+            previous_keys: [PreviousKey {
+                key: [0x0a; 32],
+                signature: [0xf1; 64],
+            }]
             .into(),
         };
         assert_eq!(manifest, expected);
@@ -284,6 +346,12 @@ mod tests {
     #[test]
     fn wrong_lines_are_refused() {
         let long = format!("permesso = rete: {}", "a".repeat(MAX_TEXT + 1));
+        let short = format!(
+            "chiave-precedente = {} {}",
+            "0a".repeat(32),
+            "f1".repeat(63)
+        );
+        let unsigned = format!("chiave-precedente = {}", "0a".repeat(32));
         for line in [
             "permesso",
             "permesso = rete",
@@ -298,6 +366,8 @@ mod tests {
             "richiede = dizionari",
             "richiede = ../accesso 1.0.0",
             &long,
+            &short,
+            &unsigned,
         ] {
             let text = format!("{BASE}{line}\n");
             assert_eq!(Manifest::parse(&text), Err(Error::Line(5)), "{line}");

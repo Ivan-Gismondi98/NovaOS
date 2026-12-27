@@ -4,11 +4,13 @@
 use std::fs::{self, File};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use nova_boot_slots::{COPIES, STATE_PARTITION, Sector, Slot, State, Status};
 use nova_diagnostics::REPORTED_FAILURE;
 use nova_install_plan::{EFI_SYSTEM, SYSTEM_BOOT};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
+use nova_system_image::Announcement;
 
 use crate::scenario::Second;
 use crate::{Error, disk, image, volume};
@@ -60,36 +62,45 @@ pub(crate) fn create(
         volume::format(content, &file(directory, index), LAYOUT[index].1 * MIB)
     };
     let version_file = system.join("programmi/versione.txt");
-    if second == Second::Downloaded {
+    if second.is_installed() {
         let test = volume::find(programs, "prova-pacchetti")?;
         for name in ["accesso", "sessione"] {
             volume::copy_program(test, &system.join("programmi").join(name))?;
         }
         fs::write(&version_file, "1.0.0")?;
     }
+    let source = system.join("programmi/aggiornamenti.txt");
+    if second == Second::Published {
+        let key = volume::system_key().public();
+        fs::write(&source, format!("http://10.0.2.100/archivio {key}\n"))?;
+    }
     format(SYSTEMS[0][1], &system)?;
     match second {
         Second::Works | Second::Failed => {}
         Second::Broken => fs::remove_dir_all(system.join("servizi/identita"))?,
-        Second::Downloaded => fs::write(&version_file, "1.1.0")?,
+        Second::Downloaded | Second::Published => fs::write(&version_file, "1.1.0")?,
     }
     format(SYSTEMS[1][1], &system)?;
-    if second == Second::Downloaded {
+    if second.is_installed() {
         let parts = [
             fs::read(boot_image)?,
             fs::read(file(directory, SYSTEMS[1][1]))?,
         ];
         let image = nova_system_image::build(SECOND, [&parts[0], &parts[1]], &volume::system_key())
             .map_err(|error| format!("immagine non creata: {error:?}"))?;
-        // Cartella del primo utente.
-        let home = data.join("utenti/1000");
-        fs::create_dir_all(&home)?;
-        fs::write(home.join("sistema.nova"), image)?;
+        if second == Second::Published {
+            publish(&volume::repository_path(directory), &image)?;
+        } else {
+            // Cartella del primo utente.
+            let home = data.join("utenti/1000");
+            fs::create_dir_all(&home)?;
+            fs::write(home.join("sistema.nova"), image)?;
+        }
     }
     let systems = SYSTEMS.map(|[boot, volume]| (id(boot), id(volume)));
     let mut state = State::new(systems, FIRST, id(DATA));
     let refused = |_| "stato delle versioni non preparato";
-    if second != Second::Downloaded {
+    if !second.is_installed() {
         state.begin_update().map_err(refused)?;
         state.finish_update(SECOND).map_err(refused)?;
     }
@@ -140,7 +151,7 @@ pub(crate) fn create(
     for index in [SYSTEMS[0][1], DATA] {
         copy(index, &file(directory, index))?;
     }
-    if second == Second::Downloaded {
+    if second.is_installed() {
         // Resti di una versione precedente, da sostituire anche dove quella nuova è vuota.
         for index in SYSTEMS[1] {
             let range = range(index);
@@ -159,10 +170,25 @@ pub(crate) fn create(
     Ok(())
 }
 
+/// Prepara la cartella da cui si scarica una nuova versione.
+fn publish(folder: &Path, image: &[u8]) -> Result<(), Error> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let announcement = Announcement {
+        version: SECOND,
+        expires: now + 24 * 60 * 60,
+        length: image.len() as u64,
+    };
+    fs::create_dir_all(folder)?;
+    fs::write(folder.join(announcement.image()), image)?;
+    let data = announcement.build(&volume::system_key());
+    fs::write(folder.join(Announcement::FILE), data)?;
+    Ok(())
+}
+
 /// Controlla quale versione resta in uso, e il contenuto dei volumi.
 pub(crate) fn check(directory: &Path, second: Second) -> Result<(), Error> {
     let (expected, status) = match second {
-        Second::Works | Second::Downloaded => (Slot::B, Status::Confirmed),
+        Second::Works | Second::Downloaded | Second::Published => (Slot::B, Status::Confirmed),
         Second::Broken | Second::Failed => (Slot::A, Status::Failed),
     };
     let disk = File::open(disk::path(directory, 0))?;
@@ -191,21 +217,26 @@ pub(crate) fn check(directory: &Path, second: Second) -> Result<(), Error> {
     }
     // I dati non dipendono dalla versione: il registro li comprende tutti.
     let mut expected = Vec::new();
-    if second == Second::Downloaded {
-        expected.extend([
-            "aggiornamenti amministrazione sconosciuto vietata",
-            "aggiornamenti amministrazione mario riuscita",
+    if second.is_installed() {
+        let refused = [
             "aggiornamenti amministrazione sconosciuto vietata",
             "aggiornamenti firma-diversa sistema vietata",
             "aggiornamenti versione-installata sistema fallita",
-            "aggiornamenti versione-installata sistema riuscita",
-            "NOVA sessione-terminata mario riuscita",
-        ]);
+        ];
+        let [stranger, signature, failure] = refused;
+        let done = "aggiornamenti versione-installata sistema riuscita";
+        let administrator = "aggiornamenti amministrazione mario riuscita";
+        if second == Second::Published {
+            expected.extend([administrator, done]);
+        } else {
+            expected.extend([stranger, administrator, stranger, signature, failure, done]);
+        }
+        expected.push("NOVA sessione-terminata mario riuscita");
     }
     if status == Status::Confirmed {
         expected.push("NOVA versione-confermata sistema riuscita");
     }
-    if second != Second::Downloaded {
+    if !second.is_installed() {
         expected.push("NOVA sessione-terminata ospite riuscita");
     }
     check_operations(&file(directory, DATA), &expected)

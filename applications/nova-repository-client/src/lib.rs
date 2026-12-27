@@ -98,7 +98,7 @@ impl Read for Download {
 }
 
 /// Connessione da cui leggere il contenuto di una risposta.
-type Body = io::Chain<io::Cursor<Vec<u8>>, TcpStream>;
+pub type Body = io::Chain<io::Cursor<Vec<u8>>, TcpStream>;
 
 #[cfg(test)]
 mod tests;

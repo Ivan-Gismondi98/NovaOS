@@ -9,7 +9,7 @@ Un pacchetto è un solo file, con estensione provvisoria `.nova`, che contiene u
 | `applications/nova-packages` | Regole dell'installazione, provate su Linux con un disco simulato |
 | `applications/nova-package-service` | Il servizio `pacchetti`, unico a poter modificare le applicazioni |
 | `applications/nova-package-protocol`, `nova-package-client` | Messaggi e accesso al servizio |
-| `cargo nova key`, `cargo nova package` | Creazione di chiavi e pacchetti |
+| `cargo nova key`, `cargo nova package`, `cargo nova change-key` | Creazione di chiavi e pacchetti, cambio di chiave |
 | `applications/nova-repository`, `nova-repository-client` | [Archivi e aggiornamenti](archivi.md) |
 
 ## Creare un pacchetto
@@ -19,7 +19,20 @@ cargo nova key ~/chiavi/editor
 cargo nova package editor --key ~/chiavi/editor --output editor.nova
 ```
 
-La chiave va conservata al sicuro e **mai nel repository**. Chi la possiede può pubblicare aggiornamenti; chi la perde non può più farlo. Il comando non sostituisce una chiave esistente.
+La chiave va conservata al sicuro e **mai nel repository**. Chi la possiede può pubblicare aggiornamenti; chi la perde non può più farlo, né [sostituirla](#cambiare-chiave). Il comando non sostituisce una chiave esistente.
+
+## Cambiare chiave
+
+Chi possiede ancora la vecchia chiave può cedere l'applicazione a una nuova:
+
+```sh
+cargo nova key ~/chiavi/editor-2027
+cargo nova change-key editor --key ~/chiavi/editor --new <nuova chiave pubblica>
+```
+
+Il comando aggiunge al manifesto una riga `chiave-precedente`, firmata dalla vecchia chiave. Vale solo per quell'applicazione, e deve restare in tutte le versioni successive: così chi ha una versione vecchia passa direttamente all'ultima, anche dopo più cambi.
+
+**Su ogni computer la vecchia chiave smette di valere quando vi si installa la prima versione firmata con quella nuova.**
 
 ## Manifesto
 
@@ -45,6 +58,7 @@ permesso = documenti: Aprire i tuoi file
 | `sistema` | Versione minima di NOVA OS, facoltativa |
 | `ambiente` | `linux` per un [programma per Linux](#applicazioni-per-linux). Assente per NOVA OS |
 | `richiede` | Altra applicazione necessaria, in una versione compatibile. Si può ripetere |
+| `chiave-precedente` | Chiave pubblica che ha ceduto l'applicazione, e la sua firma. Fino a 8, dalla più vecchia. La scrive `cargo nova change-key` |
 | `permesso` | Risorsa richiesta e motivo, vedere [Permessi](../services/permessi.md). Si può ripetere |
 
 Le altre chiavi sono errori. Una versione è compatibile se non è precedente e ha lo stesso numero maggiore; prima della 1.0.0 deve coincidere anche quello minore.
@@ -92,28 +106,28 @@ sessione ── biglietto ──> pacchetti ── "chi lo ha chiesto?" ──> 
 sessione <── canale di amministrazione ── pacchetti
 ```
 
-1. Il programma dell'utente invia l'intestazione. Il servizio controlla firma, versioni e dipendenze, e dice se conosce già l'editore e quale versione verrebbe sostituita.
+1. Il programma dell'utente invia l'intestazione. Il servizio controlla firma, versioni e dipendenze, e dice se l'editore è nuovo, già noto o con una chiave cambiata, e quale versione verrebbe sostituita.
 2. Il programma mostra all'utente nome, editore, chiave e permessi, e intanto invia il contenuto. Il servizio confronta ogni file con la sua impronta.
 3. L'utente accetta quella chiave e l'applicazione prende il proprio posto.
 
 - Il biglietto vale una volta sola e per un minuto. Il canale che se ne ottiene permette di cominciare operazioni per 5 minuti.
 - Senza quel canale una sessione può soltanto leggere l'elenco delle applicazioni, anche se l'utente è un amministratore.
-- **Un identificativo resta di chi l'ha usato per primo**, anche dopo la rimozione: i pacchetti con un'altra chiave vengono rifiutati.
+- **Un identificativo resta di chi l'ha usato per primo**, anche dopo la rimozione: i pacchetti con un'altra chiave vengono rifiutati, se quella precedente non l'ha autorizzata.
 - Una versione precedente viene rifiutata, così come la rimozione di un'applicazione di cui un'altra ha bisogno.
 - La rimozione non elimina i dati degli utenti.
 - Un'interruzione in qualsiasi momento lascia l'applicazione di prima o quella nuova, per intero. Il servizio completa o annulla il lavoro al riavvio.
 
-Nel [registro delle operazioni](../services/registro-delle-operazioni.md) compaiono `amministrazione`, `applicazione-installata`, `applicazione-rimossa` ed `editore-diverso`, con l'esito.
+Nel [registro delle operazioni](../services/registro-delle-operazioni.md) compaiono `amministrazione`, `applicazione-installata`, `applicazione-rimossa`, `editore-diverso` ed `editore-cambiato`, con l'esito.
 
 ## Prove
 
 Su Linux: ogni bit alterato e ogni file interrotto dell'intestazione vengono rifiutati, così come una chiave sostituita, percorsi pericolosi, manifesti errati e cartelle con collegamenti. L'installazione, l'aggiornamento e la rimozione si interrompono in ogni punto.
 
-In QEMU, scenario `pacchetti`: un amministratore installa due applicazioni collegate, ne avvia una, la aggiorna e la rimuove. Vengono rifiutati un pacchetto alterato, uno con un'altra firma, un biglietto già usato e ogni modifica senza autorizzazione. Alla fine Linux controlla disco e registro.
+In QEMU, scenario `pacchetti`: un amministratore installa due applicazioni collegate, ne avvia una, la aggiorna, accetta una nuova chiave e la rimuove. Vengono rifiutati un pacchetto alterato, uno con un'altra firma, uno con la chiave sostituita, un biglietto già usato e ogni modifica senza autorizzazione. Alla fine Linux controlla disco e registro.
 
 ## Limiti attuali
 
 - Non c'è ancora un programma con cui l'utente possa installare: serve l'interfaccia grafica.
 - Nessuna compressione.
-- Una chiave persa o rubata non si può sostituire né revocare.
+- **Una chiave persa non si può sostituire, e una rubata non si può revocare.** Chi la ruba può anche cederla a sé stesso. Serve un'autorità riconosciuta da ogni computer, ancora da scegliere.
 - Solo x86-64: il manifesto non indica ancora l'architettura.
