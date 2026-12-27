@@ -303,7 +303,8 @@ fn loader_config(scenario: &Scenario) -> String {
 /// Configurazione fino agli argomenti del kernel, che si possono completare sulla stessa riga.
 fn loader_start(scenario: &str) -> String {
     // Senza una prova il sistema resta a disposizione di chi lo usa.
-    let test = if scenario == scenario::REAL.name {
+    let is_real = [scenario::REAL.name, scenario::PORTABLE.name].contains(&scenario);
+    let test = if is_real {
         String::new()
     } else {
         format!(" prova={scenario}")

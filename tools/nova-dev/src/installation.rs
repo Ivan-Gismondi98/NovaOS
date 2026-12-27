@@ -38,11 +38,14 @@ const SIZES: Sizes = Sizes {
 const SYSTEM_VOLUME: &str = "sistema.img";
 const VERSION: [u32; 3] = [1, 0, 0];
 
-struct Image(File);
+pub(crate) struct Image {
+    file: File,
+    sectors: u64,
+}
 
 impl Disk for Image {
     fn sectors(&self) -> u64 {
-        DISK
+        self.sectors
     }
 
     fn is_read_only(&self) -> bool {
@@ -51,17 +54,71 @@ impl Disk for Image {
 
     fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError> {
         let position = sector * SECTOR as u64;
-        self.0
+        self.file
             .read_exact_at(target, position)
             .map_err(|_| DiskError)
     }
 
     fn write(&mut self, sector: u64, source: &[u8]) -> Result<(), DiskError> {
         let position = sector * SECTOR as u64;
-        self.0.write_all_at(source, position).map_err(|_| DiskError)
+        self.file
+            .write_all_at(source, position)
+            .map_err(|_| DiskError)
     }
 
     fn flush(&mut self) -> Result<(), DiskError> {
+        Ok(())
+    }
+}
+
+/// Il sistema da installare, firmato con la chiave di prova.
+pub(crate) struct Release {
+    selector: Vec<u8>,
+    head: Vec<u8>,
+    /// Ciò che nell'immagine del sistema segue l'intestazione.
+    content: Vec<u8>,
+    /// Cartelle da creare tra i dati.
+    folders: Vec<String>,
+}
+
+impl Release {
+    /// `system_volume` è il volume con il contenuto della cartella del sistema.
+    pub(crate) fn build(
+        boot_image: &Path,
+        system_volume: &Path,
+        data: &Path,
+    ) -> Result<Self, Error> {
+        let parts = [fs::read(boot_image)?, fs::read(system_volume)?];
+        let mut head =
+            nova_system_image::build(VERSION, [&parts[0], &parts[1]], &volume::system_key())
+                .map_err(|error| format!("immagine non creata: {error:?}"))?;
+        let prefix = head.first_chunk().ok_or("immagine non valida")?;
+        let length = nova_system_image::head_length(prefix)
+            .map_err(|error| format!("immagine non valida: {error:?}"))?;
+        let content = head.split_off(length);
+        Ok(Self {
+            selector: fs::read(image::selector_path(boot_image))?,
+            head,
+            content,
+            folders: folders(data)?,
+        })
+    }
+
+    fn folders(&self) -> Vec<&str> {
+        self.folders.iter().map(String::as_str).collect()
+    }
+
+    /// Esegue un piano già controllato.
+    pub(crate) fn install(&self, disk: &mut Image, plan: &Plan) -> Result<(), Error> {
+        let source = Source {
+            efi: &self.selector,
+            head: &self.head,
+            key: &volume::system_key().public(),
+        };
+        let content = reader(&self.content);
+        let folders = self.folders();
+        nova_installer::install(disk, plan, &source, &folders, content, now, |_, _| ())
+            .map_err(|error| format!("installazione non riuscita: {error:?}"))?;
         Ok(())
     }
 }
@@ -77,21 +134,15 @@ pub(crate) fn create(
     let [system, data] = volume::separate_contents(directory, programs)?;
     let system_volume = directory.join(SYSTEM_VOLUME);
     volume::format(&system, &system_volume, SIZES.system * SECTOR as u64)?;
-    let parts = [fs::read(boot_image)?, fs::read(system_volume)?];
-    let key = volume::system_key();
-    let mut head = nova_system_image::build(VERSION, [&parts[0], &parts[1]], &key)
-        .map_err(|error| format!("immagine non creata: {error:?}"))?;
-    let prefix = head.first_chunk().ok_or("immagine non valida")?;
-    let length = nova_system_image::head_length(prefix)
-        .map_err(|error| format!("immagine non valida: {error:?}"))?;
-    let content = head.split_off(length);
-
-    let selector = fs::read(image::selector_path(boot_image))?;
-    let folders = folders(&data)?;
-    let folders: Vec<_> = folders.iter().map(String::as_str).collect();
+    let release = Release::build(boot_image, &system_volume, &data)?;
     if devices.has_medium() {
-        let system = [&head[..], &content].concat();
-        let content = nova_install_medium::build(key.public(), &folders, &selector, &system);
+        let system = [&release.head[..], &release.content].concat();
+        let content = nova_install_medium::build(
+            volume::system_key().public(),
+            &release.folders(),
+            &release.selector,
+            &system,
+        );
         let content = content.ok_or("supporto non creato")?;
         create_medium(
             directory,
@@ -126,23 +177,9 @@ pub(crate) fn create(
     if plan.steps().iter().any(|step| step.is_destructive()) {
         return Err("il piano cancella dei dati".into());
     }
-    let source = Source {
-        efi: &selector,
-        head: &head,
-        key: &key.public(),
-    };
-    nova_installer::install(
-        &mut disk,
-        &plan,
-        &source,
-        &folders,
-        reader(&content),
-        now,
-        |_, _| (),
-    )
-    .map_err(|error| format!("installazione non riuscita: {error:?}"))?;
+    release.install(&mut disk, &plan)?;
     match devices {
-        Devices::Repaired => repair(&mut disk, &source, &content)?,
+        Devices::Repaired => repair(&mut disk, &release)?,
         Devices::Damaged => damage(&mut disk)?,
         _ => {}
     }
@@ -150,11 +187,22 @@ pub(crate) fn create(
 }
 
 fn create_disk(directory: &Path, index: u32) -> Result<Image, Error> {
+    create_empty(&disk::path(directory, index), DISK)
+}
+
+pub(crate) fn open(path: &Path) -> Result<Image, Error> {
+    let file = File::open(path)?;
+    let sectors = file.metadata()?.len() / SECTOR as u64;
+    Ok(Image { file, sectors })
+}
+
+/// Un disco vuoto. Il file occupa solo lo spazio delle parti scritte.
+pub(crate) fn create_empty(path: &Path, sectors: u64) -> Result<Image, Error> {
     let mut options = File::options();
     options.read(true).write(true).create(true).truncate(true);
-    let file = options.open(disk::path(directory, index))?;
-    file.set_len(DISK * SECTOR as u64)?;
-    Ok(Image(file))
+    let file = options.open(path)?;
+    file.set_len(sectors * SECTOR as u64)?;
+    Ok(Image { file, sectors })
 }
 
 /// Disco con il supporto: la partizione da cui parte il computer e quella con il sistema da installare.
@@ -203,7 +251,7 @@ fn damage(disk: &mut Image) -> Result<(), Error> {
 }
 
 /// Danneggia il disco e poi lo ricostruisce. I dati non devono cambiare.
-fn repair(disk: &mut Image, source: &Source<'_>, system: &[u8]) -> Result<(), Error> {
+fn repair(disk: &mut Image, release: &Release) -> Result<(), Error> {
     let failed = |error| format!("riparazione non riuscita: {error:?}");
     let data = nova_recovery::inspect(disk).map_err(failed)?.parts.data;
     let before = content(disk, &data)?;
@@ -215,7 +263,13 @@ fn repair(disk: &mut Image, source: &Source<'_>, system: &[u8]) -> Result<(), Er
     }
     nova_recovery::restore_table(disk, &report).map_err(failed)?;
     let report = nova_recovery::inspect(disk).map_err(failed)?;
-    nova_recovery::reinstall(disk, &report, source, reader(system), |_, _| ()).map_err(failed)?;
+    let source = Source {
+        efi: &release.selector,
+        head: &release.head,
+        key: &volume::system_key().public(),
+    };
+    let system = reader(&release.content);
+    nova_recovery::reinstall(disk, &report, &source, system, |_, _| ()).map_err(failed)?;
     if content(disk, &data)? != before {
         return Err("la riparazione ha modificato i dati".into());
     }
@@ -249,7 +303,7 @@ fn folders(data: &Path) -> Result<Vec<String>, Error> {
 
 /// Controlla che NOVA OS si sia avviato dal disco e che l'altro sistema, se c'era, sia intatto.
 pub(crate) fn check(directory: &Path, has_other: bool) -> Result<(), Error> {
-    let mut disk = Image(File::open(disk::path(directory, 0))?);
+    let mut disk = open(&disk::path(directory, 0))?;
     let found = nova_install_plan::inspect(DISK, |sector, target| disk.read(sector, target))
         .map_err(|_| "disco non letto")?;
     let Content::Partitions(table) = found.content else {
@@ -294,7 +348,7 @@ pub(crate) fn check(directory: &Path, has_other: bool) -> Result<(), Error> {
 fn content(disk: &Image, partition: &Partition) -> Result<Vec<u8>, Error> {
     let mut content = vec![0; partition.sectors as usize * SECTOR];
     let position = partition.first * SECTOR as u64;
-    disk.0.read_exact_at(&mut content, position)?;
+    disk.file.read_exact_at(&mut content, position)?;
     Ok(content)
 }
 

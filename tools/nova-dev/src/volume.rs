@@ -115,15 +115,34 @@ pub(crate) fn separate_contents(
     programs: &[(&str, PathBuf)],
 ) -> Result<[PathBuf; 2], Error> {
     add_services(directory)?;
+    add_services(directory)?;
+    let programs = ["sessione", "copie"].map(|name| Ok((name, find(programs, name)?.clone())));
+    let programs: Vec<_> = programs.into_iter().collect::<Result<_, Error>>()?;
+    separate(directory, &programs)
+}
+
+/// Come [`separate_contents`], per il sistema come lo riceverà chi lo usa.
+pub(crate) fn separate_real(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+) -> Result<[PathBuf; 2], Error> {
+    let programs = prepare_real(directory, programs)?;
+    let [system, data] = separate(directory, &programs)?;
+    fs::rename(
+        data.join("programmi/sistema"),
+        system.join("programmi/sistema"),
+    )?;
+    Ok([system, data])
+}
+
+fn separate(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<[PathBuf; 2], Error> {
     let data = content_path(directory);
     let system = directory.join("sistema");
     // Il punto in cui compaiono le applicazioni, che stanno tra i dati.
     fs::create_dir_all(system.join("programmi/applicazioni"))?;
-    fs::copy(
-        find(programs, "sessione")?,
-        system.join("programmi/sessione"),
-    )?;
-    fs::copy(find(programs, "copie")?, system.join("programmi/copie"))?;
+    for (name, program) in programs {
+        fs::copy(program, system.join("programmi").join(name))?;
+    }
     for folder in ["servizi", "aggiornamenti", "sfondi", "suoni"] {
         fs::rename(data.join(folder), system.join(folder))?;
     }
@@ -896,6 +915,14 @@ fn add_reader(content: &Path) -> Result<(), Error> {
 
 /// Il sistema come lo riceverà chi lo usa: nessun utente e nessun programma di prova.
 fn create_real(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    create(directory, &prepare_real(directory, programs)?)
+}
+
+/// Prepara servizi e applicazioni, e restituisce gli altri programmi.
+fn prepare_real<'a>(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+) -> Result<Vec<(&'a str, PathBuf)>, Error> {
     let content = content_path(directory);
     install_settings(&content, programs)?;
     install_manager(&content, programs)?;
@@ -907,8 +934,7 @@ fn create_real(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Err
         ("copie", "copie"),
     ]
     .map(|(name, program)| Ok((name, find(programs, program)?.clone())));
-    let content: Vec<_> = content.into_iter().collect::<Result<_, Error>>()?;
-    create(directory, &content)
+    content.into_iter().collect()
 }
 
 fn install_settings(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {

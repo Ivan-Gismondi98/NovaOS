@@ -1,8 +1,26 @@
 # Avvio da una chiavetta
 
-NOVA OS può partire da una chiavetta o da un disco USB esterno, senza installare nulla sul computer. Le scelte e i motivi sono nella decisione [0160](../decisions/0160-avvio-da-chiavetta.md).
+NOVA OS può partire da una chiavetta o da un disco USB esterno, senza installare nulla sul computer. Le scelte e i motivi sono nelle decisioni [0160](../decisions/0160-avvio-da-chiavetta.md) e [0164](../decisions/0164-creazione-della-chiavetta.md).
 
-**La chiavetta non si può ancora creare:** oggi esiste solo come disco simulato in QEMU.
+**Provato solo in QEMU:** nessuna chiavetta vera è stata ancora usata.
+
+## Creare la chiavetta
+
+```bash
+cargo nova usb --output chiavetta.img
+```
+
+Il comando crea un file e non scrive mai su un disco. Con `--size` si sceglie la dimensione in GiB, da 4 in su; quella predefinita, 7, entra in una chiavetta da 8 GB. Il file occupa solo lo spazio delle parti usate, ma la copia lo scrive per intero.
+
+Il file si copia sulla chiavetta con un programma per immagini di dischi. **La copia cancella tutto ciò che la chiavetta contiene**, e il disco sbagliato si perde allo stesso modo. Secure Boot va disattivato, perché il programma di avvio non è ancora firmato.
+
+Per provare senza una chiavetta, in una finestra di QEMU:
+
+```bash
+cargo nova desktop --usb
+```
+
+Al primo avvio si crea l'utente, che resta sulla chiavetta.
 
 ## Come funziona
 
@@ -22,10 +40,12 @@ Il sistema si interrompe: le applicazioni si chiudono e le modifiche non ancora 
 
 In QEMU, `sistema-usb`: il computer ha un disco interno vuoto e due chiavette, e parte da quella con il sistema. La chiavetta viene tolta durante l'avvio e ricollegata: il sistema riparte e arriva alla fine della sessione. Poi Linux controlla i filesystem.
 
+`portatile` crea la chiavetta con lo stesso codice di `cargo nova usb` e la usa in un computer con schermo del firmware, tastiera e tavoletta USB e un disco interno vuoto. La chiavetta è più grande del file, come accade con quelle vere. La prova crea il primo utente, entra nella scrivania e spegne dal menu; poi controlla che tutto sia stato salvato.
+
 ## Limiti attuali
 
-- Manca il comando che crea la chiavetta.
-- Le partizioni hanno le dimensioni di un'installazione: servono circa 18 GB.
+- Lo spazio della chiavetta oltre la dimensione del file non si usa.
+- Il sistema è firmato con una chiave di prova: la chiavetta serve allo sviluppo e non va distribuita.
 - I dati sulla chiavetta non sono cifrati: chi la trova li può leggere.
 - Le scritture non sono ridotte per risparmiare la chiavetta.
 - Dischi con settori da 4096 byte non provati come disco di avvio.

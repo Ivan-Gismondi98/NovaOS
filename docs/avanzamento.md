@@ -260,7 +260,7 @@ Peso 3, in corso.
 - QEMU, `recupero`: riparazione di un disco che non si avvia
 - da fare: programma grafico di installazione e riparazione
 - QEMU, `sistema-usb`: sistema avviato da una chiavetta USB, che riprende se viene tolta e ricollegata
-- da fare: comando che crea la chiavetta con il sistema Live
+- QEMU, `portatile`: file per una chiavetta con il sistema completo, che conserva utenti e file
 - QEMU, `copie`: copie di sicurezza automatiche su un disco esterno ext4
 - da fare: programma per scegliere il disco delle copie e ripristinare i file
 - da fare: installazione provata su computer fisici

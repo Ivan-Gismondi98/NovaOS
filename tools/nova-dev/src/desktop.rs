@@ -254,6 +254,11 @@ fn read(path: &Path) -> Result<Pixels, Error> {
     Ok(pixels)
 }
 
+/// Attende la schermata di accesso di un computer senza utenti, disegnata da [`prepare`] con [`Script::Login`].
+pub(crate) fn see_welcome(user: &mut User<'_>, directory: &Path) -> Result<(), Error> {
+    see(user, &expected(directory), "prima-benvenuto", None)
+}
+
 /// Attende l'immagine indicata, con l'ora di uno dei minuti possibili se c'è l'orologio.
 fn see(
     user: &mut User<'_>,

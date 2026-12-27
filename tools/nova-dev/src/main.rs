@@ -21,6 +21,7 @@ mod limine;
 mod linux;
 mod network;
 mod package;
+mod portable;
 mod preferences;
 mod progress;
 mod qmp;
@@ -65,6 +66,7 @@ fn main() -> ExitCode {
         }
         Command::Run(options) => run(&options),
         Command::Desktop(options) => interactive::run(&options),
+        Command::Usb(options) => portable::run(&options),
         Command::Scenarios(options) => scenario::run_all(&options),
         Command::Vm(options) => vm::run(&options),
         Command::Fuzz(options) => fuzz::run(&options),

@@ -297,3 +297,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |
 | [0162](0162-interruzione-dei-programmi.md) | Interruzione di un programma tradotto che calcola | Approvata per delega, da rivedere |
 | [0163](0163-schermo-del-terminale.md) | Schermo del terminale | Approvata per delega, da rivedere |
+| [0164](0164-creazione-della-chiavetta.md) | Creazione della chiavetta avviabile | Approvata per delega, da rivedere |

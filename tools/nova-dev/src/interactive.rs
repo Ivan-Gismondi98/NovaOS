@@ -4,10 +4,15 @@ use std::fs;
 
 use crate::cli::DesktopOptions;
 use crate::desktop::Script;
-use crate::{Error, disk, image, scenario, std_library, vm, volume};
+use crate::{Error, disk, image, portable, scenario, std_library, vm, volume};
 
 pub(crate) fn run(options: &DesktopOptions) -> Result<(), Error> {
-    let image = image::create(&scenario::REAL)?;
+    let scenario = if options.is_usb {
+        &scenario::PORTABLE
+    } else {
+        &scenario::REAL
+    };
+    let image = image::create(scenario)?;
     let directory = image.with_extension("disco");
     if options.is_new && directory.exists() {
         fs::remove_dir_all(&directory)?;
@@ -23,12 +28,16 @@ pub(crate) fn run(options: &DesktopOptions) -> Result<(), Error> {
             fs::remove_dir_all(&partial)?;
         }
         fs::create_dir_all(&partial)?;
-        volume::create_desktop(&partial, &std_library::programs()?, Script::Real)?;
+        if options.is_usb {
+            portable::prepare(&partial, &image, portable::DEFAULT_GIB)?;
+        } else {
+            volume::create_desktop(&partial, &std_library::programs()?, Script::Real)?;
+        }
         if directory.exists() {
             fs::remove_dir_all(&directory)?;
         }
         fs::rename(partial, &directory)?;
     }
     println!("NOVA OS si apre in una finestra. Si chiude con Spegni, dal menu dell'utente.");
-    vm::open(options, &image, &directory)
+    vm::open(options, scenario, &image, &directory)
 }
