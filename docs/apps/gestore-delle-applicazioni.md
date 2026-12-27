@@ -63,6 +63,8 @@ Sono isolate come le altre. [RustyFiles](rustyfiles.md) riceve in più i documen
 
 Il resto dipende dai [permessi](../services/permessi.md).
 
+Un'applicazione con finestre può chiedere all'utente un file, senza alcun permesso sui documenti: `Door::choose_file` di `display/nova-display-client`, poi `Pending` di `applications/nova-file-choice`. Il gestore apre la [finestra di sistema](../decisions/0205-finestra-per-scegliere-un-file.md), e all'applicazione arriva una copia del file scelto.
+
 Un'[applicazione per Linux](pacchetti.md#applicazioni-per-linux) vede in più le cartelle della propria `radice`, in sola lettura, e una `/tmp` soltanto sua. Parte da `/dati`, che è anche la sua cartella personale, e può usare fino a 64 MiB di memoria in tutto. Non riceve segreti, audio e finestre, che non saprebbe usare. Se si usa da riga di comando parte al suo posto [RustyTerminal](rustyterminal.md), che ha in più la memoria per la finestra. La esegue il traduttore `/programmi/compatibilita/linux`: se manca, l'avvio viene rifiutato e il resto funziona.
 
 ## Prove
@@ -78,4 +80,4 @@ Scenario `linux-pacchetti`: una shell per Linux e le sue librerie, installate co
 - La scrivania ferma un'applicazione senza avvisarla. Se ha una finestra, l'utente può chiederle di chiudersi dal titolo o con Alt+F4.
 - Se viene aggiornata mentre è in uso, il programma resta quello avviato ma i suoi file sono quelli nuovi.
 - Mancano le associazioni tra file e applicazioni e l'avvio di quelle non installate.
-- Al massimo 25 applicazioni insieme.
+- Al massimo 24 applicazioni insieme, e una sola finestra per scegliere un file.

@@ -133,6 +133,8 @@ L'anteprima, `preview`, fa sentire un suono anche se è spento, ma non con il si
 
 Con `replace` l'utente usa un proprio file al posto di quello originale, che resta al suo posto. Il file deve avere lo stesso formato; il servizio lo controlla prima di copiarlo in `preferenze-suoni/<utente>/<evento>.wav`. `Restore` torna all'originale per un evento, `Reset` per tutti insieme alle altre preferenze: in entrambi i casi la copia viene eliminata. Se la copia manca o è danneggiata si sente l'originale. Un ospite non può sostituire suoni.
 
+Nelle Impostazioni il file si sceglie con la [finestra di sistema](../decisions/0205-finestra-per-scegliere-un-file.md): la pagina ne riceve una copia e non vede i documenti.
+
 ## Limiti alla riproduzione
 
 - Lo stesso evento non si ripete per 500 ms, né mentre il suo suono è in corso.
@@ -163,6 +165,7 @@ In QEMU, nel sistema completo:
 - scenario `permessi`: un suono esce identico al suo file, campione per campione; lo stesso evento non si ripete finché non è finito, poi sì; un suono spento non parte, ma si può provare; eventi inesistenti e nomi errati vengono rifiutati; un suono dell'utente esce per intero al volume scelto, mentre un file in un altro formato viene rifiutato; le preferenze si ritrovano nelle sessioni successive; un'applicazione ottiene solo i suoni generici; il canale delle Impostazioni cambia le preferenze ma non segnala eventi; il suono di avvio esce per intero e quello di spegnimento arriva fino in fondo; scollegare e ricollegare il cavo di rete, entrare e uscire hanno il proprio suono;
 - scenario `identita`, senza scheda audio: il servizio parte e risponde; un utente non trova le scelte di un altro; un file di preferenze errato non impedisce l'accesso; un ospite non può sostituire suoni;
 - scenario `suoni-guasto`: il servizio audio si interrompe durante un suono; quel suono si perde, quelli dopo il riavvio escono per intero;
+- scenario `scelta-file`: un file scelto dai documenti sostituisce un suono ed esce per intero; uno che di un suono ha solo il nome viene rifiutato;
 - scenario `impostazioni-suoni`: tre utenti scelgono i suoni dalla pagina delle Impostazioni; ciò che ascoltano esce per intero al volume scelto, e in silenzio non esce nulla, nemmeno allo spegnimento;
 - scenario `suoni-scrivania`: finestre, menu, volume, copie, conferme, Cestino, notifiche e un'applicazione interrotta producono undici suoni, interi e nell'ordine giusto;
 - scenario `suoni-spenti`: con i suoni di avvio e spegnimento spenti il computer si riavvia senza attese; con il computer in silenzio si spegne senza attese; dalla scheda audio non esce nulla;
@@ -173,7 +176,7 @@ I suoni sono stati ascoltati su un computer vero, con NOVA OS in una macchina vi
 ## Limiti attuali
 
 - Se il servizio `suoni` riparte durante una sessione, questa perde il proprio canale: fino al prossimo accesso la pagina Suoni non è disponibile. Valgono quelle salvate dall'ultimo utente.
-- Un suono si può sostituire solo da programma: nelle Impostazioni manca ancora la finestra per scegliere un file.
+- Un proprio suono deve avere già il formato giusto: gli altri file vengono rifiutati, non convertiti.
 - Eliminare un utente non elimina le sue preferenze. Il numero di un utente non viene riutilizzato, quindi nessun altro le riceve.
 
 ## Tappe

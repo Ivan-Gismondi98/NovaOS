@@ -46,6 +46,8 @@ png = "=0.18.1"
 rusty-files = { path = "../rusty-files" }
 rusty-monitor = { path = "../rusty-monitor" }
 rusty-shot = { path = "../rusty-shot" }
+nova-file-choice = { path = "../../applications/nova-file-choice" }
+nova-file-chooser = { path = "../nova-file-chooser" }
 rusty-settings = { path = "../rusty-settings" }
 rusty-terminal = { path = "../rusty-terminal" }
 

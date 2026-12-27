@@ -2,8 +2,9 @@
 
 use std::time::{Duration, Instant};
 
+use nova_file_choice::Wanted;
 use nova_system_sounds::protocol::Request;
-use nova_system_sounds::{Preset, Profile, Volume};
+use nova_system_sounds::{MAX_FILE, Preset, Profile, Volume};
 use nova_ui::core::{ButtonStyle, Node, TextRole, WidgetId};
 use nova_ui::theme::{ResolvedTheme, base};
 
@@ -17,6 +18,8 @@ const MUTE: WidgetId = WidgetId::new("silenzio");
 const PROFILE: WidgetId = WidgetId::new("profilo-suoni");
 const SOUND: WidgetId = WidgetId::new("suono");
 const LISTEN: WidgetId = WidgetId::new("ascolta");
+/// Sceglie un file, o torna al suono originale.
+const REPLACE: WidgetId = WidgetId::new("sostituisci");
 const CONFIRM: WidgetId = WidgetId::new("conferma-suoni");
 const CANCEL: WidgetId = WidgetId::new("annulla-suoni");
 
@@ -36,6 +39,11 @@ const REFRESH: Duration = Duration::from_secs(2);
 pub(crate) struct ComputerVolume {
     volume: Option<Volume>,
     read_at: Option<Instant>,
+}
+
+/// File con cui si può sostituire un suono.
+fn wanted() -> Option<Wanted> {
+    Wanted::new(&["wav"], u32::try_from(MAX_FILE).ok()?)
 }
 
 /// Livello indicato da un cursore, a passi di [`STEP`].
@@ -212,6 +220,10 @@ impl Sounds {
         let mut events = self.events.iter();
         events.find_map(|(id, is_enabled)| (id == event.id).then_some(*is_enabled))
     }
+
+    fn is_replaced(&self, event: &Event) -> bool {
+        self.replaced.iter().any(|id| id == event.id)
+    }
 }
 
 impl Settings {
@@ -234,6 +246,35 @@ impl Settings {
         self.problem = self.services.change_sounds(request).err();
         // Cambiare un evento può cambiare anche il profilo.
         self.read_sounds();
+    }
+
+    /// Fa scegliere un file per un evento, oppure torna al suono originale.
+    fn replace_sound(&mut self, event: &'static Event) {
+        let is_replaced = self.sounds.as_ref();
+        if is_replaced.is_some_and(|sounds| sounds.is_replaced(event)) {
+            self.change_sounds(&Request::Restore(event.id));
+            return;
+        }
+        self.problem = None;
+        let Some(wanted) = wanted() else {
+            return;
+        };
+        match self.services.choose_file(&wanted) {
+            Ok(()) => self.replacing = Some(event.id),
+            Err(problem) => self.problem = Some(problem),
+        }
+    }
+
+    /// Usa il file appena scelto dall'utente. Restituisce vero se ha deciso.
+    pub(crate) fn work_on_replaced_sound(&mut self) -> bool {
+        let Some(chosen) = self.services.chosen_file() else {
+            return false;
+        };
+        if let (Some(id), Some(file)) = (self.replacing.take(), chosen) {
+            self.problem = self.services.replace_sound(id, &file.content).err();
+            self.read_sounds();
+        }
+        true
     }
 
     /// Restituisce vero se è cambiato.
@@ -323,6 +364,7 @@ impl Settings {
             .find(|(index, _)| id == PROFILE.item(*index));
         let sound = events().find(|(index, _)| id == SOUND.item(*index));
         let heard = events().find(|(index, _)| id == LISTEN.item(*index));
+        let replaced = events().find(|(index, _)| id == REPLACE.item(*index));
         if let Some((_, (profile, _))) = profile {
             self.change_sounds(&Request::SetProfile(profile));
         } else if let Some((_, event)) = sound {
@@ -333,6 +375,8 @@ impl Settings {
             });
         } else if let Some((_, event)) = heard {
             self.problem = self.services.listen(event.id).err();
+        } else if let Some((_, event)) = replaced {
+            self.replace_sound(event);
         } else if id == MUTE {
             let Volume { is_muted, .. } = sounds.volume;
             if let Some(volume) = Volume::new(sounds.volume.level(), !is_muted) {
@@ -382,6 +426,9 @@ impl Settings {
                 caption(
                     "Senza nessuno collegato, anche all'avvio, valgono le scelte dell'ultimo utente.",
                 ),
+                caption(
+                    "Con la nota accanto a un suono puoi usare un tuo file WAV. La freccia rimette l'originale.",
+                ),
             ]),
         ];
         let mut index = 0;
@@ -426,6 +473,13 @@ fn show_group(
                     "volume",
                     format!("Ascolta: {}", event.name),
                 ),
+                if sounds.is_replaced(event) {
+                    let name = format!("Torna al suono originale: {}", event.name);
+                    Node::icon_button(REPLACE.item(index), "refresh", name)
+                } else {
+                    let name = format!("Usa un tuo file: {}", event.name);
+                    Node::icon_button(REPLACE.item(index), "music", name)
+                },
             ])
             .gap(base::SPACE_2),
         )

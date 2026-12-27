@@ -31,6 +31,8 @@ const START_SOUND: &str = "boot/NOVA_Awakening.wav";
 const GOODBYE_SOUND: &str = "shutdown/NOVA_Farewell.wav";
 const CONNECTED_SOUND: &str = "system/devices/NOVA_Connect.wav";
 const SYSTEM_SOUND: &str = "system/network/NOVA_Network_Lost.wav";
+/// È anche tra i documenti dello scenario `scelta-file`.
+const CUSTOM_SOUND: &str = "system/notifications/NOVA_Chime.wav";
 
 /// Campioni del suono scelto dall'utente, scritti anche in userland/nova-permissions-test, `sounds.rs`.
 const CUSTOM_FRAMES: u32 = 9600;
@@ -254,6 +256,17 @@ pub(crate) fn check_linux(directory: &Path) -> Result<(), Error> {
         let found = find(rest, &audible(piece))
             .map_err(|found| format!("{name} brano di Linux incompleto: {found}"))?;
         rest = &rest[found.end..];
+    }
+    Ok(())
+}
+
+/// Nello scenario `scelta-file` si ascolta un evento dopo averne sostituito il suono.
+pub(crate) fn check_file_choice(directory: &Path) -> Result<(), Error> {
+    let played = read_played(directory)?;
+    find(&played, &read_asset(CUSTOM_SOUND)?)
+        .map_err(|found| format!("suono scelto dall'utente non riprodotto: {found}"))?;
+    if find(&played, &read_asset(SYSTEM_SOUND)?).is_ok() {
+        return Err("riprodotto ancora il suono originale".into());
     }
     Ok(())
 }

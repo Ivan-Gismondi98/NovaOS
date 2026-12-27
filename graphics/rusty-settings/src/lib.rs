@@ -45,7 +45,7 @@ use pages::{
 };
 pub use pages::{Page, permission_id};
 pub use profiles::{PROFILE_NAME, list_profiles, read_profile, save_profile, saved_profile_id};
-pub use services::{Entry, Grant, Permission, Services, Sounds, facts, heard};
+pub use services::{Entry, Grant, Permission, Services, Sounds, WRONG_SOUND, facts, heard};
 use shortcuts::Choosing;
 pub use shortcuts::{KEY, shortcut_id};
 use sounds::{COMPUTER_VOLUME, VOLUME};
@@ -90,6 +90,8 @@ pub struct Settings {
     computer_volume: sounds::ComputerVolume,
     /// L'utente deve confermare di voler perdere le scelte sui suoni.
     is_resetting_sounds: bool,
+    /// Identificatore dell'evento per cui l'utente sta scegliendo un file.
+    replacing: Option<&'static str>,
     /// Colore scritto dall'utente.
     color: TextEdit,
     color_error: Option<String>,
@@ -122,6 +124,7 @@ impl Settings {
             sounds: None,
             computer_volume: sounds::ComputerVolume::default(),
             is_resetting_sounds: false,
+            replacing: None,
             color: TextEdit::default(),
             color_error: None,
             search: TextEdit::default(),
@@ -404,8 +407,13 @@ impl Application for Settings {
 
     fn work(&mut self) -> bool {
         // Vanno eseguite tutte.
-        let is_new = self.work_on_network() | self.work_on_volume();
+        let is_new = self.work_on_network() | self.work_on_volume() | self.work_on_replaced_sound();
         self.work_on_account() || is_new
+    }
+
+    #[cfg(target_os = "nova")]
+    fn handles(&self) -> Vec<&nova_rt::ipc::Handle> {
+        self.services.file_handle().into_iter().collect()
     }
 }
 

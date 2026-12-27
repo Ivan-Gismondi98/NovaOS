@@ -181,12 +181,18 @@ pub(crate) fn answer_door(
     door: &Channel,
 ) -> Result<bool, Problem> {
     let mut problem = None;
-    let is_open = nova_display_client::answer_door(door, || match services.open_guard(base) {
-        Ok(Some(channel)) => Ok(channel),
-        Ok(None) => Err(nova_display_client::Error::Unavailable),
-        Err(error) => {
-            problem = Some(error);
-            Err(nova_display_client::Error::Unavailable)
+    let is_open = nova_display_client::answer_door(door, |wish| {
+        // A schermo bloccato i documenti non si vedono.
+        if wish != nova_display_client::Wish::Display {
+            return Err(nova_display_client::Error::Unavailable);
+        }
+        match services.open_guard(base) {
+            Ok(Some(channel)) => Ok(channel),
+            Ok(None) => Err(nova_display_client::Error::Unavailable),
+            Err(error) => {
+                problem = Some(error);
+                Err(nova_display_client::Error::Unavailable)
+            }
         }
     });
     problem.map_or(Ok(is_open), Err)

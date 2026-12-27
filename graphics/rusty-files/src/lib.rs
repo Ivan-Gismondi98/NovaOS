@@ -24,10 +24,10 @@ mod zip;
 pub use archive::{Pack, Unpack};
 pub use disks::{Content, Disk, Disks, NoDisks};
 pub use files::{Files, MINIMUM, Place, SIZE, TITLE};
-pub use folder::Item;
+pub use folder::{Finder, Item, read as read_folder};
 #[cfg(target_os = "nova")]
 pub use system::{System, options};
-pub use text::date;
+pub use text::{about, count, date, name};
 pub use transfer::{Done, Failure, Kind, Transfer, clean, free_name, is_partial};
 pub use trash::{Trash, Trashed};
 pub use zip::Fault;

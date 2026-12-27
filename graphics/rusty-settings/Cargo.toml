@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+nova-file-choice = { path = "../../applications/nova-file-choice" }
 nova-interaction = { path = "../nova-interaction" }
 nova-net-protocol = { path = "../../network/nova-net-protocol" }
 nova-permissions = { path = "../../services/nova-permissions" }

@@ -1155,10 +1155,70 @@ fn luca_sounds(session: &mut Session) -> Outcome {
     session.touch_in(Role::Switch, "Silenzia i suoni di sistema")?;
     session.look("silenzio")?;
     session.point_in(Role::Switch, "Silenzia i suoni di sistema")?;
-    session.wheel(12)?;
+    session.wheel(14)?;
     session.look("eventi")?;
     session.touch_in(Role::Button, "Ascolta: Notifica ordinaria")?;
     session.look("non-si-sente")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Un file rovinato, poi uno buono: il suono scelto si sente al posto dell'originale.
+fn mario_chooses(session: &mut Session) -> Outcome {
+    const LOST: &str = "Usa un tuo file: Connessione di rete persa";
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto")?;
+    session.click_in(Role::NavigationItem, "Suoni")?;
+    session.look("suoni")?;
+    session.point_in(Role::Radio, "Completo")?;
+    session.wheel(15)?;
+    session.look("rete")?;
+    session.click_in(Role::Button, LOST)?;
+    session.look("finestra")?;
+    session.click_in(Role::ListItem, "Suoni")?;
+    session.look("cartella")?;
+    session.click_in(Role::ListItem, "rovinato.wav")?;
+    session.look("scelto")?;
+    session.click_in(Role::Button, "Scegli")?;
+    session.look("non-va-bene")?;
+    session.click_in(Role::Button, LOST)?;
+    session.look("di-nuovo")?;
+    session.click_in(Role::ListItem, "Suoni")?;
+    session.look("di-nuovo-la-cartella")?;
+    session.click_in(Role::ListItem, "campanello.wav")?;
+    session.look("campanello")?;
+    // Come un doppio clic.
+    session.click_in(Role::ListItem, "campanello.wav")?;
+    session.look("sostituito")?;
+    session.listen("Connessione di rete persa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Con la tastiera e il tocco. Rinuncia, poi esce mentre la finestra è aperta.
+fn anna_chooses(session: &mut Session) -> Outcome {
+    const FOUND: &str = "Usa un tuo file: Dispositivo USB collegato";
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto")?;
+    session.touch_in(Role::NavigationItem, "Suoni")?;
+    session.look("suoni")?;
+    session.point_in(Role::Radio, "Completo")?;
+    session.wheel(23)?;
+    session.look("dispositivi")?;
+    // Dove la finestra che si apre non ha nulla: il mouse, anche fermo, evidenzia ciò che gli compare sotto.
+    session.point_at(400, 690)?;
+    session.touch_in(Role::Button, FOUND)?;
+    session.look("finestra")?;
+    session.touch_in(Role::TextField, "Cerca qui")?;
+    session.look("campo")?;
+    session.write("campan")?;
+    session.look("trovato")?;
+    session.touch_in(Role::Button, "Annulla")?;
+    session.look("rinuncia")?;
+    session.touch_in(Role::Button, FOUND)?;
+    session.look("riaperta")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
@@ -1713,6 +1773,11 @@ const SOUNDS: [Turn; 3] = [
     ("luca", DEEP_BLUE, luca_sounds, End::ShutDown),
 ];
 
+const CHOICES_OF_FILES: [Turn; 2] = [
+    ("mario", "", mario_chooses, End::LogOut),
+    ("anna", DEEP_BLUE, anna_chooses, End::ShutDown),
+];
+
 const HEARD: [Turn; 2] = [
     ("mario", "", mario_hears, End::LogOut),
     ("anna", DEEP_BLUE, anna_hears, End::ShutDown),
@@ -1783,6 +1848,7 @@ fn main() -> Outcome {
         Some("impostazioni") => (SETTINGS.to_vec(), &[]),
         Some("impostazioni-rete") => (NETWORK.to_vec(), &[]),
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),
+        Some("scelta-file") => (CHOICES_OF_FILES.to_vec(), &[]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
         Some("scorciatoie") => (SHORTCUTS.to_vec(), &[]),
         Some("ingrandimento") => (ZOOMS.to_vec(), &[]),

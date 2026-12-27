@@ -13,6 +13,7 @@ Codice della grafica, separato dal kernel: questo workspace ha un proprio `Cargo
 | `nova-ui-test` | Applicazione di prova dei componenti | `nova-ui` |
 | `nova-desktop` | [Barra, dock, launcher e menu](../docs/apps/scrivania.md) della sessione | `nova-ui` |
 | `nova-desktop-test` | Applicazione, scrivania con guasti e immagini attese per gli scenari `scrivania`, `launcher` e `impostazioni` | `nova-desktop` |
+| `nova-file-chooser` | [Finestra di sistema per scegliere un file](../docs/decisions/0205-finestra-per-scegliere-un-file.md) | `nova-ui`, `rusty-files` |
 | `rusty-files` | [RustyFiles](../docs/apps/rustyfiles.md), file, copie e Cestino | `nova-ui` |
 | `rusty-shot` | [RustyShot](../docs/apps/rustyshot.md), immagini dello schermo | `nova-ui` |
 | `rusty-monitor` | [RustyMonitor](../docs/apps/rustymonitor.md), processore e memoria di ogni applicazione | `nova-ui` |

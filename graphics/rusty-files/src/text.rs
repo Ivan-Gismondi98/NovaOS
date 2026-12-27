@@ -7,7 +7,8 @@ use std::path::Path;
 use crate::{Failure, Fault};
 
 /// Nome da mostrare: i caratteri che non si possono scrivere diventano un segno.
-pub(crate) fn name(path: &Path) -> String {
+#[must_use]
+pub fn name(path: &Path) -> String {
     let name = path.file_name().unwrap_or(OsStr::new("/"));
     let name = name.to_string_lossy();
     name.chars()
@@ -34,7 +35,8 @@ pub fn date(seconds: u64, utc_quarters: i8) -> String {
 }
 
 /// `1 elemento`, `3 elementi`.
-pub(crate) fn count(count: usize) -> String {
+#[must_use]
+pub fn count(count: usize) -> String {
     match count {
         1 => "1 elemento".into(),
         _ => format!("{count} elementi"),
@@ -54,7 +56,9 @@ pub(crate) fn reason(error: &io::Error) -> &'static str {
     }
 }
 
-pub(crate) fn about(path: &Path, error: &io::Error) -> String {
+/// Che cosa è successo a un file.
+#[must_use]
+pub fn about(path: &Path, error: &io::Error) -> String {
     format!("«{}»: {}", name(path), reason(error))
 }
 

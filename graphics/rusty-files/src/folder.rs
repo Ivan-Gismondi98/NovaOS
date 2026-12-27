@@ -63,7 +63,9 @@ impl Item {
         self.icon() == "file-image"
     }
 
-    pub(crate) fn icon(&self) -> &'static str {
+    /// Icona per il tipo di file, che dipende dal nome.
+    #[must_use]
+    pub fn icon(&self) -> &'static str {
         if self.is_folder {
             return "folder";
         }
@@ -86,7 +88,8 @@ fn sort(items: &mut [Item]) {
     items.sort_by_cached_key(|item| (!item.is_folder, fold(&item.name), item.path.clone()));
 }
 
-pub(crate) fn read(folder: &Path) -> io::Result<Vec<Item>> {
+/// Ciò che contiene una cartella, prima le altre cartelle. I nomi nascosti non compaiono.
+pub fn read(folder: &Path) -> io::Result<Vec<Item>> {
     let mut items = Vec::new();
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
@@ -120,16 +123,18 @@ pub(crate) fn read_trash(trash: &Trash) -> io::Result<Vec<Item>> {
 
 /// Ricerca per nome in una cartella e in ciò che contiene, una cartella alla volta.
 #[derive(Debug)]
-pub(crate) struct Finder {
+pub struct Finder {
     root: PathBuf,
     text: String,
     waiting: Vec<PathBuf>,
     /// Alcune cartelle non si sono potute leggere.
-    pub(crate) has_gaps: bool,
+    pub has_gaps: bool,
 }
 
 impl Finder {
-    pub(crate) fn new(root: PathBuf, text: &str) -> Self {
+    /// Senza differenze tra maiuscole, minuscole e accenti.
+    #[must_use]
+    pub fn new(root: PathBuf, text: &str) -> Self {
         Self {
             waiting: vec![root.clone()],
             root,
@@ -138,21 +143,23 @@ impl Finder {
         }
     }
 
-    pub(crate) fn matches(&self, name: &str) -> bool {
+    #[must_use]
+    pub fn matches(&self, name: &str) -> bool {
         fold(name).contains(&self.text)
     }
 
-    pub(crate) fn is_done(&self) -> bool {
+    #[must_use]
+    pub fn is_done(&self) -> bool {
         self.waiting.is_empty()
     }
 
     /// Non c'è altro da cercare.
-    pub(crate) fn finish(&mut self) {
+    pub fn finish(&mut self) {
         self.waiting.clear();
     }
 
     /// Cerca nella prossima cartella.
-    pub(crate) fn step(&mut self, found: &mut Vec<Item>) {
+    pub fn step(&mut self, found: &mut Vec<Item>) {
         let Some(folder) = self.waiting.pop() else {
             return;
         };

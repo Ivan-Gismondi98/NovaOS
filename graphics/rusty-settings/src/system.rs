@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::rc::Rc;
 use std::time::Duration;
 
 use nova_app_client::{Applications, Error as ManagerError, Refusal, Reply, Request};
@@ -9,6 +10,8 @@ use nova_app_manifest::{FILE, MAX_LENGTH, Manifest};
 use nova_clock_client::{
     Clock, Error as ClockError, Refusal as ClockRefusal, Request as ClockRequest,
 };
+use nova_display_client::{Door as DisplayDoor, Error as DisplayError};
+use nova_file_choice::{Chosen, Pending, Wanted};
 use nova_identity_client::{
     Error as IdentityError, Identity, Refusal as IdentityRefusal, Reply as IdentityReply,
     Request as IdentityRequest, Role as IdentityRole, User as Account,
@@ -32,8 +35,8 @@ use nova_ui::Options;
 
 use crate::{
     Connection, Entry, FirewallChange, Grant, MINIMUM, Permission, Question,
-    Refusal as UserRefusal, Role, SIZE, Services, Sounds, TITLE, User, facts, heard, list_profiles,
-    read_profile, save_profile,
+    Refusal as UserRefusal, Role, SIZE, Services, Sounds, TITLE, User, WRONG_SOUND, facts, heard,
+    list_profiles, read_profile, save_profile,
 };
 
 const INSTALLED: &str = "/programmi/applicazioni";
@@ -74,6 +77,10 @@ pub struct System {
     clock: Option<Clock>,
     /// La regola, finché il servizio non lo fa scadere.
     adjustment: Option<Clock>,
+    /// Apre la finestra per scegliere un file.
+    display: Rc<DisplayDoor>,
+    /// File che l'utente sta scegliendo.
+    file: Option<Pending>,
 }
 
 impl System {
@@ -85,6 +92,7 @@ impl System {
         identity: Option<ipc::Channel>,
         firewall: Option<ipc::Channel>,
         clock: Option<ipc::Channel>,
+        display: Rc<DisplayDoor>,
     ) -> Self {
         Self {
             door: preferences.map(Door),
@@ -98,6 +106,8 @@ impl System {
             protection: None,
             clock: clock.map(Clock),
             adjustment: None,
+            display,
+            file: None,
         }
     }
 
@@ -251,6 +261,10 @@ fn sounds_reason(error: SoundError) -> String {
         SoundError::Refused(SoundRefusal::Storage) => {
             "La scelta sui suoni non è stata salvata: il disco può essere pieno.".into()
         }
+        SoundError::Refused(SoundRefusal::Wave) => WRONG_SOUND.into(),
+        SoundError::Refused(SoundRefusal::Denied) => {
+            "Un ospite non può usare i propri suoni.".into()
+        }
         _ => NO_SOUNDS.into(),
     }
 }
@@ -261,11 +275,21 @@ fn read_sounds(service: &SystemSounds) -> Result<Sounds, SoundError> {
     let SoundReply::Status { profile, volume } = reply else {
         return Err(SoundError::Protocol);
     };
-    let mut events = Vec::new();
+    let (mut events, mut replaced) = (Vec::new(), Vec::new());
     for index in 0.. {
         match service.ask(&SoundRequest::GetSound(index), &mut buffer, TIMEOUT) {
-            Ok((SoundReply::Sound { id, is_enabled, .. }, _)) => {
+            Ok((
+                SoundReply::Sound {
+                    id,
+                    is_enabled,
+                    is_replaced,
+                },
+                _,
+            )) => {
                 events.push((id.to_owned(), is_enabled));
+                if is_replaced {
+                    replaced.push(id.to_owned());
+                }
             }
             Err(SoundError::Refused(SoundRefusal::NotFound)) => break,
             Err(error) => return Err(error),
@@ -276,6 +300,7 @@ fn read_sounds(service: &SystemSounds) -> Result<Sounds, SoundError> {
         profile,
         volume,
         events,
+        replaced,
     })
 }
 
@@ -360,6 +385,31 @@ impl Services for System {
     fn listen(&mut self, id: &str) -> Result<(), String> {
         let sounds = self.sounds.as_ref().ok_or(NO_SOUNDS)?;
         heard(sounds.preview(id, TIMEOUT).map_err(sounds_reason)?)
+    }
+
+    fn replace_sound(&mut self, id: &str, content: &[u8]) -> Result<(), String> {
+        let sounds = self.sounds.as_ref().ok_or(NO_SOUNDS)?;
+        sounds.replace(id, content, TIMEOUT).map_err(sounds_reason)
+    }
+
+    fn choose_file(&mut self, wanted: &Wanted) -> Result<(), String> {
+        const NO_WINDOW: &str = "La finestra per scegliere un file non si apre. Riprova tra poco.";
+        let channel = self.display.choose_file().map_err(|error| match error {
+            DisplayError::Full => "La finestra per scegliere un file è già aperta.",
+            _ => NO_WINDOW,
+        })?;
+        self.file = Some(Pending::new(channel, wanted).map_err(|_| NO_WINDOW)?);
+        Ok(())
+    }
+
+    fn chosen_file(&mut self) -> Option<Option<Chosen>> {
+        let chosen = self.file.as_ref()?.take()?;
+        self.file = None;
+        Some(chosen)
+    }
+
+    fn file_handle(&self) -> Option<&ipc::Handle> {
+        self.file.as_ref().map(Pending::handle)
     }
 
     fn user(&mut self) -> Result<User, String> {
