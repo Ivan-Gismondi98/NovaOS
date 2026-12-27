@@ -1012,7 +1012,8 @@ pub(crate) fn check_preferences(directory: &Path) -> Result<(), Error> {
                     testo = 100%\n\
                     movimento = completo\n\
                     trasparenza = auto\n\
-                    dock = tema\n";
+                    dock = tema\n\
+                    dimensione-dock = 100%\n";
     for (path, expected) in [
         ("/preferenze/1000.txt", expected),
         ("/preferenze/1000.alterato", ""),

@@ -274,6 +274,8 @@ fn anna_files(session: &mut Session) -> Outcome {
     session.touch(Part::Dock, rusty_files::TITLE)?;
     session.look("documenti")?;
     session.click_in(Role::ListItem, "lettera.txt")?;
+    // Mouse e tastiera sono due dispositivi: senza attendere, il tasto può arrivare prima del clic.
+    session.look("lettera-scelta")?;
     session.key(DELETE)?;
     session.look("eliminata")?;
     session.control(Z)?;
@@ -287,6 +289,7 @@ fn anna_files(session: &mut Session) -> Outcome {
     session.key(ENTER)?;
     session.look("rinominata")?;
     session.click_in(Role::ListItem, "bilancio.csv")?;
+    session.look("bilancio-scelto")?;
     session.key(DELETE)?;
     session.look("nel-cestino")?;
     session.click(Part::Bar, session.name)?;
