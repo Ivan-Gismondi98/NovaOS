@@ -14,7 +14,7 @@ I requisiti sono quelli della Fase 13 della specifica, del piano approvato il 26
 | Barra, dock, launcher | Raggiunto | Scenari `scrivania`, `launcher` e `disposizione` |
 | Notifiche | Raggiunto | Scenario `notifiche` |
 | Controlli rapidi | In parte: rete in sola lettura, volume e Non disturbare. Luminosità, Bluetooth e batteria richiedono driver | Scenario `controlli` |
-| Desktop virtuali, panoramica, finestre affiancate | Raggiunto | Scenario `desktop` |
+| Desktop virtuali, panoramica, finestre affiancate o ridotte a icona | Raggiunto | Scenario `desktop` |
 | Impostazioni | In parte: mancano i dispositivi audio | Scenari `impostazioni`, `impostazioni-suoni`, `impostazioni-rete`, `gesti` e `ingrandimento` |
 | Permessi chiesti all'utente | Raggiunto | Scenario `primo-avvio` |
 | Gestore dei file | Sì | Scenario `rustyfiles` |

@@ -447,9 +447,9 @@ fn windows_move_but_stay_reachable() {
     // Alla fine il puntatore è ancora sulla barra: il programma non riceve nulla.
     assert_eq!(program.take(&mut manager, 1), []);
 
-    let title = (bounds(&manager).x + 500, bounds(&manager).y - 20);
+    let title = (bounds(&manager).x + 470, bounds(&manager).y - 20);
     drag(&mut manager, title, (10, 10));
-    assert_eq!(bounds(&manager), Bounds::new(48 + 80 - 600, 40, 600, 400));
+    assert_eq!(bounds(&manager), Bounds::new(48 + 120 - 600, 40, 600, 400));
     let title = (10, 20);
     drag(&mut manager, title, (900, 1070));
     assert_eq!(bounds(&manager).y, 1080);
@@ -640,6 +640,59 @@ fn a_maximized_window_fills_the_screen_and_returns() {
     manager.toggle_maximized(program.key(1));
     manager.toggle_maximized(program.key(1));
     assert!(!manager.windows().next().unwrap().is_maximized());
+}
+
+#[test]
+fn a_minimized_window_disappears_until_it_is_called_back() {
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    desktop.show_desktop(&mut manager);
+    let mut program = Program::new(&mut manager);
+    let first = program.show_key(&mut manager, 1);
+    let second = program.show_key(&mut manager, 2);
+    news(&mut manager, desktop.client);
+    let minimized = |all: &[News]| {
+        all.iter()
+            .filter_map(|news| match news {
+                News::Open(window) => Some((window.number, window.is_minimized)),
+                _ => None,
+            })
+            .filter(|(_, is_minimized)| *is_minimized)
+            .count()
+    };
+
+    // Il terzo pulsante da destra. La tastiera passa all'altra finestra.
+    let bounds = manager.window(second).unwrap().content_bounds();
+    let button = at(bounds.right() - 100, bounds.y - 20);
+    assert_eq!(
+        manager.window(second).unwrap().part_at(STYLE, button),
+        Some(Part::Minimize)
+    );
+    click(&mut manager, button);
+    assert!(manager.window(second).unwrap().is_minimized());
+    assert_eq!(manager.focused(), Some(first));
+    assert!(manager.windows().all(|window| window.key() != second));
+    let inside = at(bounds.x + 10, bounds.y + 10);
+    assert!(manager.hit(inside).is_none_or(|(key, _)| key != second));
+    assert_eq!(minimized(&news(&mut manager, desktop.client)), 1);
+
+    // Tra le visibili ce n'è una sola: Alt+Tab non richiama quella nascosta.
+    manager.focus_next();
+    assert_eq!(manager.focused(), Some(first));
+
+    // Quando non se ne vede nessuna, torna l'ultima usata, dov'era.
+    manager.minimize(first);
+    assert_eq!(manager.focused(), None);
+    manager.focus_next();
+    assert_eq!(manager.focused(), Some(first));
+    manager.reveal(second);
+    assert_eq!(manager.focused(), Some(second));
+    assert_eq!(manager.window(second).unwrap().content_bounds(), bounds);
+    assert_eq!(minimized(&news(&mut manager, desktop.client)), 0);
+
+    // La scrivania non si riduce a icona.
+    manager.minimize(desktop.key(DOCK));
+    assert!(!manager.window(desktop.key(DOCK)).unwrap().is_minimized());
 }
 
 #[test]
@@ -944,6 +997,12 @@ fn random_sessions_keep_the_rules() {
                 manager.compose(time);
                 manager.shown(time);
             }
+            10 if random(4) == 0 => {
+                if let Some(focused) = manager.focused() {
+                    manager.minimize(focused);
+                }
+            }
+            10 if random(4) == 0 => manager.focus_next(),
             10 if random(20) == 0 => {
                 let area = if random(2) == 0 { LEFT } else { RIGHT };
                 manager.set_screens(vec![Screen {
@@ -1078,6 +1137,43 @@ fn a_double_click_on_the_title_maximizes() {
         NOW + Duration::from_millis(900),
     );
     assert!(is_maximized(&manager));
+}
+
+#[test]
+fn clicks_on_the_title_do_what_the_user_chose() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let start = program.show(&mut manager, 1);
+    let title = at(start.x + 200, start.y - 20);
+    let fill = |manager: &WindowManager| manager.windows().next().map(Window::fill);
+    let press = |manager: &mut WindowManager, button| {
+        manager.pointer_moved(title, NOW);
+        manager.pointer_button(button, true, NOW);
+        manager.pointer_button(button, false, NOW);
+    };
+    // All'inizio gli altri pulsanti non fanno nulla.
+    press(&mut manager, Button::Middle);
+    press(&mut manager, Button::Secondary);
+    assert_eq!(fill(&manager), Some(None));
+
+    manager.set_title_clicks(TitleClicks {
+        double: None,
+        middle: Some(TitleAction::Minimize),
+        secondary: Some(TitleAction::Fill(Fill::LeftHalf)),
+    });
+    press(&mut manager, Button::Primary);
+    press(&mut manager, Button::Primary);
+    assert_eq!(fill(&manager), Some(None));
+    press(&mut manager, Button::Middle);
+    assert_eq!(fill(&manager), None);
+    manager.focus_next();
+    // Nel contenuto il clic resta del programma.
+    manager.pointer_moved(at(start.x + 20, start.y + 20), NOW);
+    manager.pointer_button(Button::Middle, true, NOW);
+    manager.pointer_button(Button::Middle, false, NOW);
+    assert_eq!(manager.focused(), Some(program.key(1)));
+    press(&mut manager, Button::Secondary);
+    assert_eq!(fill(&manager), Some(Some(Fill::LeftHalf)));
 }
 
 #[test]

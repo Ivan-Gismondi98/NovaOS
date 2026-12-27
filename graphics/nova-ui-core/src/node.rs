@@ -629,6 +629,14 @@ impl Node {
         self
     }
 
+    /// Mostra il componente e i suoi figli senza poterli usare, per esempio in un'anteprima.
+    #[must_use]
+    pub fn inert(mut self) -> Self {
+        self.disabled = true;
+        self.children = self.children.into_iter().map(Self::inert).collect();
+        self
+    }
+
     pub fn availability(mut self, availability: Availability) -> Self {
         self.availability = availability;
         self

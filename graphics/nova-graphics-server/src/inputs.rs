@@ -6,7 +6,7 @@ use core::time::Duration;
 use nova_display_protocol::{Cursor, Pointing};
 use nova_gestures::Request;
 use nova_input_client::{Input, InputError};
-use nova_input_manager::{DeviceId, InputManager, Layout};
+use nova_input_manager::{DeviceId, InputManager, Layout, title_clicks};
 use nova_interaction::Operation;
 use nova_preferences::Gestures as Choices;
 use nova_rt::CallError;
@@ -113,6 +113,7 @@ impl Inputs {
             double_click: Duration::from_millis(engine.thresholds().double_click.into()),
             movement_percent: choices.assistance().movement_percent,
         });
+        windows.set_title_clicks(title_clicks(|click| choices.title_operation(click)));
         self.manager.set_engine(engine);
         self.gestures.send(&[Request::Configure(choices.clone())]);
         self.choices = choices;

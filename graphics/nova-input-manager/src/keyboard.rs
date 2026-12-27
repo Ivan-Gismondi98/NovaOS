@@ -191,6 +191,7 @@ impl Keyboard {
             (Operation::NextDesktop, _) => windows.next_desktop(),
             (Operation::PreviousDesktop, _) => windows.previous_desktop(),
             (Operation::MaximizeWindow, Some(window)) => windows.toggle_maximized(window),
+            (Operation::MinimizeWindow, Some(window)) => windows.minimize(window),
             (Operation::TileLeft, Some(window)) => windows.toggle_fill(window, Fill::LeftHalf),
             (Operation::TileRight, Some(window)) => windows.toggle_fill(window, Fill::RightHalf),
             (Operation::CloseWindow, Some(window)) => windows.close_requested(window, time),
@@ -205,6 +206,7 @@ impl Keyboard {
             (
                 Operation::Nothing
                 | Operation::MaximizeWindow
+                | Operation::MinimizeWindow
                 | Operation::TileLeft
                 | Operation::TileRight
                 | Operation::CloseWindow

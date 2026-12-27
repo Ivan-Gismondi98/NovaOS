@@ -128,10 +128,9 @@ pub(crate) fn separate_real(
 ) -> Result<[PathBuf; 2], Error> {
     let programs = prepare_real(directory, programs)?;
     let [system, data] = separate(directory, &programs)?;
-    fs::rename(
-        data.join("programmi/sistema"),
-        system.join("programmi/sistema"),
-    )?;
+    for folder in ["programmi/sistema", "voce"] {
+        fs::rename(data.join(folder), system.join(folder))?;
+    }
     Ok([system, data])
 }
 
@@ -1087,9 +1086,10 @@ pub(crate) fn check_layout(directory: &Path) -> Result<(), Error> {
     let read = |path: String| -> Result<String, Error> {
         Ok(String::from_utf8(read_file(&volume, &path)?)?)
     };
-    for (user, dock, size, first) in [
-        (1000, "tema", "80%", "ricette"),
-        (1001, "lato", "110%", "appunti"),
+    let hidden = "\nnascosto = sistema\nnascosto = data\nnascosto = preferite\n";
+    for (user, dock, size, first, last) in [
+        (1000, "tema", "80%", "ricette", hidden),
+        (1001, "lato", "110%", "appunti", "\n"),
     ] {
         let look = read(format!("/preferenze/{user}.txt"))?;
         if !look.ends_with(&format!(
@@ -1098,7 +1098,11 @@ pub(crate) fn check_layout(directory: &Path) -> Result<(), Error> {
             return Err(format!("dock dell'utente {user} inatteso:\n{look}").into());
         }
         let applications = read(format!("/preferenze/{user}-applicazioni.txt"))?;
-        if !applications.starts_with(&format!("versione = 1\npreferita = {first}\n")) {
+        let starts = applications.starts_with(&format!("versione = 1\npreferita = {first}\n"));
+        if !starts
+            || !applications.ends_with(last)
+            || (last == "\n" && applications.contains("nascosto"))
+        {
             return Err(format!("preferite dell'utente {user} inattese:\n{applications}").into());
         }
     }
@@ -1108,9 +1112,10 @@ pub(crate) fn check_layout(directory: &Path) -> Result<(), Error> {
 /// I gesti scelti da ognuno sono sul disco: tornare al profilo Standard con la tastiera non li cancella.
 pub(crate) fn check_gestures(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
-    for (user, scroll, double_click, movement, operation) in [
-        (1000, "attivo", 1450, 275, "launcher"),
-        (1001, "spento", 500, 100, "notifiche"),
+    let title = "titolo = doppio-clic:sinistro riduci-finestra\n";
+    for (user, scroll, double_click, movement, operation, title) in [
+        (1000, "attivo", 1450, 275, "launcher", title),
+        (1001, "spento", 500, 100, "notifiche", ""),
     ] {
         let expected = format!(
             "versione = 1\n\
@@ -1120,7 +1125,8 @@ pub(crate) fn check_gestures(directory: &Path) -> Result<(), Error> {
              durate = 100%\n\
              movimento = {movement}%\n\
              solo-gesti-semplici = spento\n\
-             gesto = swipe:3:su {operation}\n"
+             gesto = swipe:3:su {operation}\n\
+             {title}"
         );
         let path = format!("/preferenze/{user}-gesti.txt");
         expect_file(&volume, &path, expected.as_bytes())?;

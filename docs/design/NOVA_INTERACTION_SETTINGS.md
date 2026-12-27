@@ -17,8 +17,9 @@ Le pagine "Interazione e gesti" e "Tastiera" di [RustySettings](../apps/impostaz
 | Movimento tollerato | `movimento` | Da `100%` a `500%` | `100%` |
 | Solo gesti semplici | `solo-gesti-semplici` | `attivo`, `spento` | `spento` |
 | Tre o quattro dita, in quattro direzioni | `gesto` | Una delle dodici operazioni | Dal profilo |
+| Doppio clic, clic centrale e clic destro sul titolo | `titolo` | Una delle cinque operazioni | Il doppio clic ingrandisce |
 
-Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le righe `gesto` che l'utente ha cambiato rispetto al profilo. Un profilo nuovo non cambia durata, movimento e gesti semplici: dipendono dalla persona, non dal modo di lavorare.
+Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le righe `gesto` e `titolo` che l'utente ha cambiato rispetto al profilo. Un profilo nuovo non cambia durata, movimento e gesti semplici: dipendono dalla persona, non dal modo di lavorare.
 
 ## Scorciatoie
 
@@ -26,7 +27,7 @@ Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le rig
 
 *Schermate reali in QEMU, affiancate.*
 
-La pagina "Tastiera" elenca diciotto operazioni del sistema. Di ognuna si può cambiare o togliere la scorciatoia, oppure riprendere quella iniziale.
+La pagina "Tastiera" elenca diciannove operazioni del sistema. Di ognuna si può cambiare o togliere la scorciatoia, oppure riprendere quella iniziale.
 
 - Si tiene premuto Sistema, Maiusc+Sistema, Ctrl+Sistema o Ctrl+Alt, insieme a una lettera o a una cifra. Con Ctrl o Alt da soli un'applicazione perderebbe le proprie, come Ctrl+C.
 - Una combinazione già in uso non si toglie a un'altra operazione: la pagina dice quale la usa.
@@ -69,6 +70,7 @@ In QEMU, scenario `gesti`, con uno schermo tattile virtuale:
 
 - `mario` assegna le Applicazioni a tre dita verso l'alto e il gesto apre subito il launcher;
 - `mario` allunga il tempo del doppio clic a 1,45 secondi: due clic a un secondo di distanza scelgono una parola nella riga di prova, mentre con il tempo iniziale non lo farebbero;
+- `mario` sceglie che il doppio clic sul titolo riduca la finestra a icona, e lo prova su quella delle Impostazioni;
 - `anna` non trova le scelte di `mario`: per lei lo stesso gesto non fa nulla, finché non gli assegna le notifiche;
 - con Ctrl+Alt+Esc il gesto di `anna` torna senza effetto;
 - dopo lo spegnimento, sul disco ci sono le scelte di ciascuno.
@@ -77,6 +79,6 @@ In QEMU, scenario `gesti`, con uno schermo tattile virtuale:
 
 ## Limiti attuali
 
-- Clic e pressione prolungata non si possono riassegnare.
+- Dei clic si riassegnano quelli sul titolo delle finestre ([decisione 0175](../decisions/0175-clic-sul-titolo.md)): quelli dentro un'applicazione appartengono a lei. La pressione prolungata non si può riassegnare.
 - Una scorciatoia si sceglie da un campo, non premendola: quelle del sistema non arrivano alle applicazioni.
 - L'area di prova riguarda solo il doppio clic. Mancano i profili con un nome proprio, l'esportazione e l'importazione.

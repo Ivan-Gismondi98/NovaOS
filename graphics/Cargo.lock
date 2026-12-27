@@ -691,6 +691,7 @@ dependencies = [
  "nova-display-client",
  "nova-display-protocol",
  "nova-identity-client",
+ "nova-input-manager",
  "nova-interaction",
  "nova-login",
  "nova-net-protocol",
