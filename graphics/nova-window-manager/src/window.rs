@@ -22,6 +22,15 @@ pub struct Content {
     pub scale: Scale,
 }
 
+/// Parte dello spazio libero che una finestra occupa.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Fill {
+    #[default]
+    Whole,
+    LeftHalf,
+    RightHalf,
+}
+
 /// Ultima memoria consegnata.
 #[derive(Debug)]
 struct Attached {
@@ -57,8 +66,10 @@ pub struct Window {
     /// Aperta prima della scrivania e mai spostata: il suo posto si sceglie di nuovo quando la scrivania arriva.
     pub(crate) precedes_desktop: bool,
     pub(crate) holds_bottom: bool,
-    /// Posizione da riprendere quando non è più ingrandita.
+    /// Posizione da riprendere quando non è più ingrandita o affiancata.
     pub(crate) restored: Option<Bounds>,
+    /// Vale se c'è una posizione da riprendere.
+    pub(crate) fill: Fill,
     /// Ultima configurazione inviata.
     sent: Option<Configuration>,
     /// Il programma deve ancora consegnare la memoria per `sent`.
@@ -104,6 +115,7 @@ impl Window {
             precedes_desktop: false,
             holds_bottom: false,
             restored: None,
+            fill: Fill::Whole,
             sent: None,
             is_waiting: false,
             attached: None,
@@ -139,7 +151,12 @@ impl Window {
     }
 
     pub fn is_maximized(&self) -> bool {
-        self.restored.is_some()
+        self.fill() == Some(Fill::Whole)
+    }
+
+    /// Parte dello spazio libero che occupa, se è ingrandita o affiancata.
+    pub fn fill(&self) -> Option<Fill> {
+        self.restored.map(|_| self.fill)
     }
 
     /// `None` finché il programma non ha presentato la prima immagine: la finestra non è visibile.
@@ -173,7 +190,7 @@ impl Window {
         bounds
     }
 
-    /// Contenuto richiesto quando la finestra non è ingrandita.
+    /// Contenuto richiesto quando la finestra non è ingrandita né affiancata.
     pub fn normal_bounds(&self) -> Bounds {
         self.restored.unwrap_or(self.target)
     }

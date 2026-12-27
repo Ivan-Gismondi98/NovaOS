@@ -2182,7 +2182,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "desktop",
-        description: "desktop virtuali aperti, chiusi e raggiunti, con finestre spostate dall'uno all'altro",
+        description: "desktop virtuali aperti, chiusi e raggiunti, con finestre spostate dall'uno all'altro, panoramica e finestre affiancate",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -2195,6 +2195,8 @@ pub(crate) const ALL: &[Scenario] = &[
             "Scrivania di mario",
             "Scrivania terminata: exit code: 0",
             "Scrivania di anna",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di luca",
             "Scrivania terminata: exit code: 11",
             "Sistema chiuso",
             "Spegnimento del computer",

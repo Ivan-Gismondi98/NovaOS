@@ -34,7 +34,7 @@ pub use input::{Edges, Part};
 pub use manager::{Changed, MAX_CLIENTS, MAX_WINDOWS, Violation, WindowManager};
 pub use outbox::MAX_WAITING;
 pub use sharing::NOTICE_TIME;
-pub use window::{Content, Window};
+pub use window::{Content, Fill, Window};
 
 use nova_display_protocol::WindowId;
 

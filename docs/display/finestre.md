@@ -105,6 +105,12 @@ Il servizio parte bloccato: mostra solo la [schermata di accesso](../services/id
 - La superficie `Place::Center` è riservata alla schermata di accesso, che ha un proprio collegamento chiesto dal programma iniziale: né la scrivania né un'applicazione possono ottenerlo.
 - Se il servizio si interrompe, quello nuovo riparte bloccato e chiede di nuovo che cosa mostrare.
 
+## Finestre affiancate
+
+Una finestra può occupare la metà sinistra o destra dello spazio lasciato da barra e dock: con Sistema e una freccia, o trascinandone la barra del titolo fino al bordo dello schermo. In alto si ingrandisce. Prima di lasciarla un riquadro mostra il posto che prenderà, `WindowManager::landing`; allontanandosi dal bordo non succede nulla.
+
+La posizione precedente torna con gli stessi tasti o trascinando via la finestra. Le scelte sono nella [decisione 0136](../decisions/0136-finestre-affiancate.md).
+
 ## Input
 
 - Un programma riceve solo l'input delle proprie finestre, con posizioni relative al contenuto.
@@ -124,6 +130,7 @@ La disposizione è quella italiana: AltGr scrive `[ ] { } @ # €`, più `` ` ``
 | Sistema+L | Blocca lo schermo |
 | Sistema+Tab | Apre la panoramica |
 | Sistema+Su | Ingrandisce la finestra o la riporta com'era |
+| Sistema+Sinistra, Sistema+Destra | [Affianca](#finestre-affiancate) la finestra a un lato, o la riporta com'era |
 | Alt+F7 | Sposta la finestra con le frecce |
 | Alt+F8 | Ridimensiona la finestra con le frecce |
 | Alt+F4 | Chiede di chiudere la finestra |
@@ -199,9 +206,8 @@ Scenario `tempi-finestre`: quanto impiega il servizio a mostrare una finestra tr
 
 ## Limiti attuali
 
-- Disposizione della tastiera, velocità del mouse e profilo dei gesti non si possono ancora scegliere. I tasti morti e la composizione dei caratteri mancano.
+- Disposizione della tastiera e velocità del mouse non si possono ancora scegliere. I tasti morti e la composizione dei caratteri mancano.
 - Il puntatore di attesa è fermo.
-- Le finestre sono opache. Cornici e sfondo seguono le [preferenze](../services/preferenze.md) dell'utente; la pagina per sceglierle arriva con la tappa 13.5.
 - Una finestra visibile su due schermi con ingrandimenti diversi appare meno nitida su uno dei due.
 - Gli schermi stanno sempre uno accanto all'altro, da sinistra a destra nell'ordine della scheda: disposizione e ingrandimento non si possono ancora scegliere.
 - Una finestra tornata sul primo schermo ci resta, anche quando il secondo viene ricollegato.
@@ -214,4 +220,4 @@ Scenario `tempi-finestre`: quanto impiega il servizio a mostrare una finestra tr
 - I primi programmi avviati possono ricevere gran parte della memoria libera: ognuno ne riserva fino a 128 MiB.
 - I [tempi](verifica-fase-12.md#tempi) sono misurati su un computer reale, ma non alla frequenza di 144 Hz del suo monitor.
 - I [componenti](../design/componenti.md) mostrano menu e domande solo dentro la finestra.
-- Mancano finestre di dialogo legate a un'altra, menu fuori dai bordi, riduzione a icona e affiancamento.
+- Mancano finestre di dialogo legate a un'altra, menu fuori dai bordi e riduzione a icona. Le finestre si affiancano solo a due a due.

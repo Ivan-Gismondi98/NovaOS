@@ -18,7 +18,7 @@ use nova_preferences::{Applications, Preferences};
 use nova_theme::MinuteOfDay;
 use nova_ui::core::{Rect, Role};
 use nova_ui::{Application, View};
-use nova_window_manager::{ClientId, MemoryId, WindowKey};
+use nova_window_manager::{ClientId, Fill, MemoryId, WindowKey};
 use rusty_files::Files;
 use rusty_settings::{Services as _, Settings};
 
@@ -856,7 +856,7 @@ impl Session {
         Ok((center.x as i32, center.y as i32))
     }
 
-    fn point_at(&mut self, x: i32, y: i32) -> Outcome {
+    pub(crate) fn point_at(&mut self, x: i32, y: i32) -> Outcome {
         self.pointer = (x, y);
         self.line(&format!("punta {x} {y}"));
         self.desk.windows.pointer_moved(point(x, y), NOW);
@@ -865,14 +865,8 @@ impl Session {
 
     pub(crate) fn click_at(&mut self, x: i32, y: i32) -> Outcome {
         self.point_at(x, y)?;
-        for (is_pressed, line) in [(true, "premi"), (false, "rilascia")] {
-            self.line(line);
-            self.desk
-                .windows
-                .pointer_button(Button::Primary, is_pressed, NOW);
-            self.settle()?;
-        }
-        Ok(())
+        self.hold_button(true)?;
+        self.hold_button(false)
     }
 
     pub(crate) fn click(&mut self, part: Part, label: &str) -> Outcome {
@@ -1036,6 +1030,40 @@ impl Session {
         self.line("tasti meta_l up");
         let key = self.desk.windows.active().ok_or("nessuna finestra")?;
         self.desk.windows.toggle_maximized(key);
+        self.settle()
+    }
+
+    /// Sistema+Sinistra o Destra: la finestra in uso prende metà dello schermo.
+    pub(crate) fn tile(&mut self, side: Fill) -> Outcome {
+        let is_left = side == Fill::LeftHalf;
+        self.line(if is_left {
+            "tasti meta_l left"
+        } else {
+            "tasti meta_l right"
+        });
+        let key = self.desk.windows.active().ok_or("nessuna finestra")?;
+        self.desk.windows.toggle_fill(key, side);
+        self.settle()
+    }
+
+    /// Preme la barra del titolo della finestra in uso, per trascinarla.
+    pub(crate) fn lift_window(&mut self) -> Outcome {
+        let windows = &self.desk.windows;
+        let window = windows.active().and_then(|key| windows.window(key));
+        let bounds = window.ok_or("nessuna finestra")?.content_bounds();
+        self.point_at(bounds.x + bounds.width / 2, bounds.y - 15)?;
+        self.hold_button(true)
+    }
+
+    pub(crate) fn drop_window(&mut self) -> Outcome {
+        self.hold_button(false)
+    }
+
+    fn hold_button(&mut self, is_pressed: bool) -> Outcome {
+        self.line(if is_pressed { "premi" } else { "rilascia" });
+        self.desk
+            .windows
+            .pointer_button(Button::Primary, is_pressed, NOW);
         self.settle()
     }
 

@@ -12,7 +12,7 @@ use crate::geometry::{screen_near, screen_of, sides};
 use crate::input::{Pointer, Touch};
 use crate::outbox::{MAX_WAITING, Outbox};
 use crate::sharing::Sharing;
-use crate::window::{Misuse, Released};
+use crate::window::{Fill, Misuse, Released};
 use crate::{Bounds, ClientId, Edges, MemoryId, Screen, Style, Window, WindowKey};
 
 pub const MAX_CLIENTS: usize = 16;
@@ -60,7 +60,7 @@ struct Client {
 #[derive(Debug)]
 pub struct WindowManager {
     pub(crate) style: Style,
-    screens: Vec<Screen>,
+    pub(crate) screens: Vec<Screen>,
     /// Aspetto comunicato ai programmi.
     appearance: Option<Appearance>,
     clients: BTreeMap<ClientId, Client>,
@@ -301,7 +301,7 @@ impl WindowManager {
                 if self.window(key).is_some_and(Window::is_panel) {
                     self.place_panel(key, Some(size));
                 } else if let Some(window) = self.window_mut(key)
-                    && !window.is_maximized()
+                    && window.fill().is_none()
                 {
                     let (width, height) = sides(size);
                     let (least_width, least_height) = sides(window.minimum);
@@ -589,25 +589,41 @@ impl WindowManager {
     }
 
     pub fn toggle_maximized(&mut self, key: WindowKey) {
-        if self.restore(key) {
+        self.toggle_fill(key, Fill::Whole);
+    }
+
+    /// Affianca una finestra a un lato dello schermo, o la ingrandisce. Se occupa già quella parte torna com'era.
+    pub fn toggle_fill(&mut self, key: WindowKey, fill: Fill) {
+        let current = self.window(key).and_then(Window::fill);
+        if current == Some(fill) {
+            self.restore(key);
             return;
         }
-        let bounds = self.window(key).map(Window::content_bounds);
-        let Some(screen) = bounds.and_then(|bounds| screen_of(&self.screens, bounds)) else {
+        let shown = self.window(key).map(Window::content_bounds);
+        let Some(screen) = shown.and_then(|shown| screen_of(&self.screens, shown)) else {
             return;
         };
-        let title = self.style.title_height;
-        let area = self.work_area(screen);
+        self.fill(key, fill, screen);
+        self.hover_if_idle();
+    }
+
+    /// Fa occupare a una finestra una parte di uno schermo.
+    pub(crate) fn fill(&mut self, key: WindowKey, fill: Fill, screen: Screen) {
+        let (area, title) = (self.work_area(screen), self.style.title_height);
         if let Some(window) = self.window_mut(key) {
-            window.restored = bounds;
+            if window.restored.is_none() {
+                window.restored = Some(window.content_bounds());
+            }
+            window.fill = fill;
             window.holds_right = false;
             window.holds_bottom = false;
-            window.target = Bounds::new(area.x, area.y + title, area.width, area.height - title);
+            window.precedes_desktop = false;
+            window.target = filled(area, fill, window.minimum, title);
         }
         self.configure(key);
     }
 
-    /// Restituisce `false` se la finestra non era ingrandita.
+    /// Restituisce `false` se la finestra non era ingrandita né affiancata.
     pub(crate) fn restore(&mut self, key: WindowKey) -> bool {
         let Some(window) = self.window_mut(key) else {
             return false;
@@ -649,10 +665,11 @@ impl WindowManager {
 
     /// Riporta una finestra com'era, per annullare un cambiamento. `bounds` viene da
     /// [`Window::normal_bounds`].
-    pub fn put_back(&mut self, key: WindowKey, bounds: Bounds, is_maximized: bool) {
+    pub fn put_back(&mut self, key: WindowKey, bounds: Bounds, fill: Option<Fill>) {
         if let Some(window) = self.window_mut(key) {
             window.target = bounds;
-            window.restored = is_maximized.then_some(bounds);
+            window.restored = fill.map(|_| bounds);
+            window.fill = fill.unwrap_or_default();
             self.settle(key);
             self.hover_if_idle();
         }
@@ -711,6 +728,8 @@ impl WindowManager {
             target.y = start.bottom() - target.height;
         }
         window.precedes_desktop = false;
+        // Anche una finestra affiancata si può ridimensionare: da qui in poi il suo posto è questo.
+        window.restored = None;
         window.target = target;
         window.holds_right = edges.left;
         window.holds_bottom = edges.top;
@@ -754,10 +773,9 @@ impl WindowManager {
             let settled = Bounds { x, y, ..bounds };
             window.holds_right = false;
             window.holds_bottom = false;
-            if window.is_maximized() {
+            if let Some(fill) = window.fill() {
                 window.restored = Some(settled);
-                window.target =
-                    Bounds::new(area.x, area.y + title, area.width, area.height - title);
+                window.target = filled(area, fill, window.minimum, title);
             } else {
                 window.target = settled;
             }
@@ -779,7 +797,7 @@ impl WindowManager {
             let place =
                 self.first_place(crate::geometry::size(target.width, target.height), minimum);
             let window = &mut self.windows[index];
-            if window.is_maximized() {
+            if window.fill().is_some() {
                 window.restored = Some(place);
             } else {
                 window.target = place;
@@ -936,4 +954,21 @@ fn reachable(area: Bounds, bounds: Bounds, style: Style) -> (i32, i32) {
         bounds.x.clamp(least.min(most), most.max(least)),
         bounds.y.clamp(top, area.bottom().max(top)),
     )
+}
+
+/// Contenuto di una finestra che occupa una parte di `area`. Se nella metà non ci sta la supera, verso l'altro lato.
+pub(crate) fn filled(area: Bounds, fill: Fill, minimum: Size, title: i32) -> Bounds {
+    let half = area.width / 2;
+    let (least, _) = sides(minimum);
+    let width = match fill {
+        Fill::Whole => area.width,
+        // Un punto dispari va a destra, così le due metà coprono tutto.
+        Fill::LeftHalf => half.max(least).min(area.width),
+        Fill::RightHalf => (area.width - half).max(least).min(area.width),
+    };
+    let x = match fill {
+        Fill::RightHalf => area.right() - width,
+        _ => area.x,
+    };
+    Bounds::new(x, area.y + title, width, area.height - title)
 }

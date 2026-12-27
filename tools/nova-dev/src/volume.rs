@@ -821,12 +821,15 @@ pub(crate) fn create_desktop(
         | Script::Controls
         | Script::Gestures
         | Script::Layout
-        | Script::VirtualDesktops
         | Script::Login
         | Script::Reader
         | Script::Idle
         | Script::Real => (
             &[(1001, DEEP_BLUE)][..],
+            "preferita = appunti\npreferita = ricette\n",
+        ),
+        Script::VirtualDesktops => (
+            &[(1001, DEEP_BLUE), (1002, COSMIC)][..],
             "preferita = appunti\npreferita = ricette\n",
         ),
         Script::Heard => {

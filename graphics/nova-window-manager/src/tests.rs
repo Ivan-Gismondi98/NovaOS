@@ -446,11 +446,11 @@ fn windows_move_but_stay_reachable() {
     // Alla fine il puntatore è ancora sulla barra: il programma non riceve nulla.
     assert_eq!(program.take(&mut manager, 1), []);
 
-    let title = (bounds(&manager).x + 100, bounds(&manager).y - 20);
-    drag(&mut manager, title, (-5000, -5000));
+    let title = (bounds(&manager).x + 500, bounds(&manager).y - 20);
+    drag(&mut manager, title, (10, 10));
     assert_eq!(bounds(&manager), Bounds::new(48 + 80 - 600, 40, 600, 400));
     let title = (10, 20);
-    drag(&mut manager, title, (900, 9000));
+    drag(&mut manager, title, (900, 1070));
     assert_eq!(bounds(&manager).y, 1080);
 }
 
@@ -2016,4 +2016,106 @@ fn an_unused_computer_locks_by_itself() {
     assert_eq!(manager.next_lock(), Some(minutes(25)));
     manager.set_lock_delay(None);
     assert_eq!(manager.next_lock(), None);
+}
+
+#[test]
+fn a_window_takes_half_of_the_screen_and_returns() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let start = program.show(&mut manager, 1);
+    let key = program.key(1);
+    let fill = |manager: &mut WindowManager, program: &mut Program, fill| {
+        let before = manager.window(key).unwrap().target;
+        manager.toggle_fill(key, fill);
+        // Le due metà sono uguali: il programma non deve ridisegnare.
+        if manager.window(key).unwrap().target.width != before.width {
+            program.draw(manager, 1);
+        }
+        manager.compose(NOW);
+        manager.window(key).unwrap().bounds(STYLE)
+    };
+    assert_eq!(
+        fill(&mut manager, &mut program, Fill::LeftHalf),
+        Bounds::new(0, 0, 960, 1080)
+    );
+    // Dall'altro lato, poi intera: il posto da riprendere resta quello iniziale.
+    assert_eq!(
+        fill(&mut manager, &mut program, Fill::RightHalf),
+        Bounds::new(960, 0, 960, 1080)
+    );
+    assert!(!manager.window(key).unwrap().is_maximized());
+    assert_eq!(fill(&mut manager, &mut program, Fill::Whole), LEFT);
+    fill(&mut manager, &mut program, Fill::LeftHalf);
+    fill(&mut manager, &mut program, Fill::LeftHalf);
+    assert_eq!(manager.window(key).unwrap().content_bounds(), start);
+
+    // Allargata da un lato non è più affiancata.
+    fill(&mut manager, &mut program, Fill::LeftHalf);
+    drag(&mut manager, (962, 500), (1062, 500));
+    let window = manager.window(key).unwrap();
+    assert_eq!((window.fill(), window.target.width), (None, 1060));
+}
+
+#[test]
+fn a_window_wider_than_half_stays_on_the_screen() {
+    let area = Bounds::new(80, 30, 1001, 600);
+    let minimum = size(700, 200);
+    let small = size(100, 100);
+    let place = |fill, minimum| crate::manager::filled(area, fill, minimum, 40);
+    assert_eq!(place(Fill::LeftHalf, small), Bounds::new(80, 70, 500, 560));
+    assert_eq!(
+        place(Fill::RightHalf, small),
+        Bounds::new(580, 70, 501, 560)
+    );
+    assert_eq!(
+        place(Fill::RightHalf, minimum),
+        Bounds::new(381, 70, 700, 560)
+    );
+    assert_eq!(place(Fill::LeftHalf, size(5000, 10)).width, area.width);
+}
+
+#[test]
+fn a_window_dragged_to_an_edge_lands_there() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let start = program.show(&mut manager, 1);
+    let key = program.key(1);
+    let title = at(start.x + 100, start.y - 20);
+    let half = Bounds::new(0, 0, 960, 1080);
+
+    // Un clic vicino al bordo non è un trascinamento.
+    manager.pointer_moved(title, NOW);
+    manager.pointer_button(Button::Primary, true, NOW);
+    assert_eq!(manager.landing(), None);
+    manager.pointer_moved(at(0, 500), NOW);
+    assert_eq!(manager.landing(), Some(half));
+    // Ci si può ripensare.
+    manager.pointer_moved(at(300, 500), NOW);
+    assert_eq!(manager.landing(), None);
+    manager.pointer_moved(at(500, 0), NOW);
+    assert_eq!(manager.landing(), Some(LEFT));
+    manager.pointer_moved(at(0, 500), NOW);
+    manager.pointer_button(Button::Primary, false, NOW);
+    assert_eq!(manager.landing(), None);
+    program.draw(&mut manager, 1);
+    manager.compose(NOW);
+    assert_eq!(manager.window(key).unwrap().bounds(STYLE), half);
+    manager.toggle_fill(key, Fill::LeftHalf);
+    assert_eq!(manager.window(key).unwrap().target, start);
+
+    // Con un dito basta avvicinarsi, e un tocco annullato non sposta nulla.
+    program.draw(&mut manager, 1);
+    manager.compose(NOW);
+    for phase in [Phase::Cancelled, Phase::Up] {
+        manager.put_back(key, start, None);
+        let title = manager.window(key).unwrap().target;
+        manager.touch(1, Phase::Down, at(title.x + 100, title.y - 20));
+        manager.touch(1, Phase::Moved, at(3190, 300));
+        assert_eq!(manager.landing(), Some(Bounds::new(2560, 0, 640, 720)));
+        manager.touch(1, phase, at(3190, 300));
+        manager.touch_frame(NOW);
+        assert_eq!(manager.landing(), None);
+        let is_filled = manager.window(key).unwrap().fill().is_some();
+        assert_eq!(is_filled, phase == Phase::Up);
+    }
 }
