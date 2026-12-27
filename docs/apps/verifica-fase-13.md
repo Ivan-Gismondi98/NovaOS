@@ -1,8 +1,8 @@
 # Fase 13: verifica dei criteri
 
-Stato al 27 dicembre 2026. **La fase non è conclusa:** manca l'esame di una persona. La chiusura spetta al responsabile del progetto.
+Stato al 27 dicembre 2026. **La fase non è conclusa.** La chiusura spetta al responsabile del progetto.
 
-I requisiti sono quelli della Fase 13 della specifica, del piano approvato il 26 dicembre 2026 e delle cinque precisazioni con cui è stato approvato. Tutto è provato in QEMU, niente su un computer fisico.
+I requisiti sono quelli della Fase 13 della specifica, del piano approvato il 26 dicembre 2026 e delle cinque precisazioni con cui è stato approvato. Tutto è provato in QEMU, niente direttamente su un computer fisico.
 
 ## Requisiti della specifica
 
@@ -43,9 +43,13 @@ I requisiti sono quelli della Fase 13 della specifica, del piano approvato il 26
 
 ## Tempi
 
-I [tempi delle finestre](../display/verifica-fase-12.md#tempi) su un computer reale sono precedenti alla Fase 13. Senza KVM i tempi dipendono dall'emulatore e non descrivono il sistema: la misura va ripetuta con `cargo nova run --scenario tempi-finestre --kvm`.
+I [tempi delle finestre](../display/verifica-fase-12.md#tempi) sono stati ripetuti il 27 dicembre 2026 su un computer reale, con KVM. In media ogni azione sta nei 16,7 ms di uno schermo a 60 Hz. Resta da spiegare un massimo di 25-29 ms mentre si trascina una finestra in 4K.
+
+## Prova sul computer del responsabile del progetto
+
+Il 27 dicembre 2026 il responsabile del progetto ha usato la scrivania per circa due ore con `cargo nova desktop`, in QEMU con KVM: nessun errore, riavvio e spegnimento riusciti, prova giudicata un successo. La versione era 6be5003, precedente alla voce italiana.
 
 ## Che cosa resta prima della chiusura
 
-1. L'esame visivo e dell'uso, con [`cargo nova desktop`](../development/build-e-test.md#usare-nova-os).
-2. La misura dei tempi con KVM, ora che finestre e menu compaiono e si chiudono con un'animazione.
+1. L'ascolto della voce italiana da parte di una persona.
+2. La decisione su ciò che manca ancora: vedi [Requisiti della specifica](#requisiti-della-specifica) e le voci «da fare» della Fase 13 in [avanzamento](../avanzamento.md).

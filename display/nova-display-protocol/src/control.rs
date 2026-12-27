@@ -60,16 +60,24 @@ pub struct Timing {
     pub images: u32,
     pub total: Duration,
     pub longest: Duration,
+    /// Parte di [`Self::longest`] trascorsa in attesa della scheda.
+    pub longest_delivery: Duration,
+    /// Pixel ridisegnati nell'immagine più lenta: dicono se era lo schermo intero o solo una sua parte.
+    pub longest_pixels: u64,
 }
 
 impl Timing {
-    pub const LENGTH: usize = 20;
+    pub const LENGTH: usize = 36;
 
-    /// Aggiunge un'immagine.
-    pub fn add(&mut self, duration: Duration) {
+    /// Aggiunge un'immagine di `pixels`. `delivery` è la parte di `duration` trascorsa in attesa della scheda.
+    pub fn add(&mut self, duration: Duration, delivery: Duration, pixels: u64) {
         self.images = self.images.saturating_add(1);
         self.total = self.total.saturating_add(duration);
-        self.longest = self.longest.max(duration);
+        if duration > self.longest {
+            self.longest = duration;
+            self.longest_delivery = delivery;
+            self.longest_pixels = pixels;
+        }
     }
 
     #[must_use]
@@ -87,14 +95,17 @@ impl Timing {
         let mut data = [0; Self::LENGTH];
         data[..4].copy_from_slice(&self.images.to_le_bytes());
         data[4..12].copy_from_slice(&nanoseconds(self.total));
-        data[12..].copy_from_slice(&nanoseconds(self.longest));
+        data[12..20].copy_from_slice(&nanoseconds(self.longest));
+        data[20..28].copy_from_slice(&nanoseconds(self.longest_delivery));
+        data[28..].copy_from_slice(&self.longest_pixels.to_le_bytes());
         data
     }
 
     #[must_use]
     pub fn decode(data: &[u8]) -> Option<Self> {
         let (images, times) = data.split_first_chunk()?;
-        let ([total, longest], []) = times.as_chunks::<8>() else {
+        let ([total, longest, longest_delivery, longest_pixels], []) = times.as_chunks::<8>()
+        else {
             return None;
         };
         let duration = |bytes: &[u8; 8]| Duration::from_nanos(u64::from_le_bytes(*bytes));
@@ -102,6 +113,8 @@ impl Timing {
             images: u32::from_le_bytes(*images),
             total: duration(total),
             longest: duration(longest),
+            longest_delivery: duration(longest_delivery),
+            longest_pixels: u64::from_le_bytes(*longest_pixels),
         })
     }
 }
@@ -259,11 +272,14 @@ mod tests {
     fn times_are_summed() {
         let mut timing = Timing::default();
         assert_eq!(timing.average(), Duration::ZERO);
-        for milliseconds in [4, 9, 2] {
-            timing.add(Duration::from_millis(milliseconds));
+        for (duration, delivery, pixels) in [(4, 3, 10), (9, 2, 20), (2, 1, 30)] {
+            let [duration, delivery] = [duration, delivery].map(Duration::from_millis);
+            timing.add(duration, delivery, pixels);
         }
         assert_eq!(timing.average(), Duration::from_millis(5));
         assert_eq!(timing.longest, Duration::from_millis(9));
+        let longest = (timing.longest_delivery, timing.longest_pixels);
+        assert_eq!(longest, (Duration::from_millis(2), 20));
         let data = timing.encode();
         assert_eq!(Timing::decode(&data), Some(timing));
         assert_eq!(Timing::decode(&data[1..]), None);

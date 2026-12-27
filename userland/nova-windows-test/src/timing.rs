@@ -115,11 +115,13 @@ mod program {
         let elapsed = started.elapsed();
         let timing = control.measure().unwrap();
         println!(
-            "{action}, {} immagini in {} ms, media {} us, massimo {} us, lavoro {}%",
+            "{action}, {} immagini in {} ms, media {} us, massimo {} us, di cui {} di consegna per {} pixel, lavoro {}%",
             timing.images,
             elapsed.as_millis(),
             timing.average().as_micros(),
             timing.longest.as_micros(),
+            timing.longest_delivery.as_micros(),
+            timing.longest_pixels,
             100 * timing.total.as_micros() / elapsed.as_micros().max(1)
         );
     }

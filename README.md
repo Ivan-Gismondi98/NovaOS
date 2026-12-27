@@ -186,7 +186,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - I gesti con tre o più dita li riconosce un servizio a parte: se si ferma, clic, tasti e tocchi continuano e il servizio riparte. Provato in QEMU con uno schermo tattile virtuale; resta da provare con dita vere.
 - Due finestre si affiancano con Sistema e una freccia, o trascinandole al bordo dello schermo: un riquadro mostra prima il posto che prenderanno.
 - Le finestre ingrandite lasciano libero lo spazio della barra e del dock.
-- Su un portatile Intel, in QEMU con KVM, comporre un'immagine in Full HD richiede in media da 3 a 6 ms; in 4K, nel caso più pesante, da 12 a 14.
+- Su un portatile Intel, in QEMU con KVM, comporre un'immagine in Full HD richiede in media da 3 a 6 ms; in 4K, nel caso più pesante, da 12 a 14. Mentre si trascina una finestra in 4K, singole immagini arrivano a 29 ms: la causa è ancora da accertare.
 
 - Ogni utente sceglie che cosa fanno i gesti, da quattro profili o uno per uno. Il profilo Standard torna sempre con Ctrl+Alt+Esc.
 - Chi fa clic lentamente o non tiene ferma la mano allunga il tempo del doppio clic e delle pressioni, e allarga il movimento tollerato. La scelta vale subito in ogni applicazione, e si prova nella stessa pagina.

@@ -393,7 +393,7 @@ impl Server {
         }
         let started = nova_rt::now();
         let changed = self.windows.compose(started);
-        let is_animating = self.screens.draw(
+        let drawn = self.screens.draw(
             started,
             &self.windows,
             &changed,
@@ -401,7 +401,8 @@ impl Server {
             self.programs.contents(),
         )?;
         let ended = nova_rt::now();
-        self.timing.add(ended.saturating_sub(started));
+        self.timing
+            .add(ended.saturating_sub(started), drawn.delivery, drawn.pixels);
         self.windows.shown(ended);
         if self.windows.next_capture().is_some() {
             self.programs
@@ -409,7 +410,7 @@ impl Server {
         }
         self.programs.clean(&self.windows);
         // Chi attende un'altra immagine la riceve al prossimo aggiornamento.
-        self.is_stale = is_animating || self.windows.next_capture().is_some();
+        self.is_stale = drawn.is_animating || self.windows.next_capture().is_some();
         self.next_image = started + self.screens.period();
         Ok(())
     }
