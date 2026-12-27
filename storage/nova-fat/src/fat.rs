@@ -1,11 +1,13 @@
 //! Cartelle di FAT12, FAT16 e FAT32.
 
+use alloc::string::String;
+
 use nova_vfs::{Disk, Error, Node, SECTOR};
 
 use crate::blocks::{Blocks, Chain, FIRST, Place};
 use crate::entry::{ENTRY, Entry, LongName, Text};
 use crate::layout::{self, Layout};
-use crate::{Element, Found};
+use crate::{Element, Found, NAME_LIMIT};
 
 pub(crate) const ENTRIES: u64 = (SECTOR / ENTRY) as u64;
 /// Elementi di una cartella, al massimo, compresi quelli rimossi e le parti dei nomi.
@@ -68,6 +70,26 @@ pub(crate) fn find_from(
             long = LongName::default();
         }
         index += 1;
+    }
+    Ok(None)
+}
+
+/// Nome del disco, se è tra i primi elementi della cartella principale.
+pub(crate) fn volume_name(
+    blocks: &mut Blocks<impl Disk>,
+    layout: &Layout,
+) -> Result<Option<String>, Error> {
+    for index in 0..NAME_LIMIT {
+        let Some(sector) = blocks.directory_sector(layout.root(), index / ENTRIES)? else {
+            break;
+        };
+        let entry = Entry::read(blocks.sector(sector)?, (index % ENTRIES) as usize);
+        if entry.is_end() {
+            break;
+        }
+        if let Some(name) = entry.volume_name() {
+            return Ok(Some(name));
+        }
     }
     Ok(None)
 }

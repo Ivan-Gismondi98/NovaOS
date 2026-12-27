@@ -13,6 +13,7 @@ use alloc::vec;
 use core::cell::RefCell;
 
 use nova_boot_slots::{COPIES, SECTORS as STATE_SECTORS, Sector, Slot, State, Version};
+pub use nova_disk_format::Area;
 use nova_filesystem::{Disk, DiskError, Ext4FileSystem, Now};
 use nova_install_plan::{Plan, Role};
 use nova_package::PublicKey;
@@ -211,67 +212,6 @@ fn prepare_data<D: Disk>(area: &mut Area<'_, D>, folders: &[&str], now: Now) -> 
     }
     volume.unmount()?;
     Ok(())
-}
-
-/// Una partizione, usata come un disco a sé.
-pub struct Area<'a, D> {
-    disk: &'a mut D,
-    partition: Partition,
-    is_read_only: bool,
-}
-
-impl<'a, D: Disk> Area<'a, D> {
-    pub fn new(disk: &'a mut D, partition: Partition) -> Self {
-        Self {
-            disk,
-            partition,
-            is_read_only: false,
-        }
-    }
-
-    /// Rifiuta ogni scrittura.
-    pub fn read_only(disk: &'a mut D, partition: Partition) -> Self {
-        Self {
-            is_read_only: true,
-            ..Self::new(disk, partition)
-        }
-    }
-
-    fn position(&self, sector: u64, length: usize) -> Result<u64, DiskError> {
-        let end = sector.checked_add(length.div_ceil(SECTOR) as u64);
-        if end.is_some_and(|end| end <= self.partition.sectors) {
-            Ok(self.partition.first + sector)
-        } else {
-            Err(DiskError)
-        }
-    }
-}
-
-impl<D: Disk> Disk for &mut Area<'_, D> {
-    fn sectors(&self) -> u64 {
-        self.partition.sectors
-    }
-
-    fn is_read_only(&self) -> bool {
-        self.is_read_only || self.disk.is_read_only()
-    }
-
-    fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError> {
-        let position = self.position(sector, target.len())?;
-        self.disk.read(position, target)
-    }
-
-    fn write(&mut self, sector: u64, source: &[u8]) -> Result<(), DiskError> {
-        if self.is_read_only {
-            return Err(DiskError);
-        }
-        let position = self.position(sector, source.len())?;
-        self.disk.write(position, source)
-    }
-
-    fn flush(&mut self) -> Result<(), DiskError> {
-        self.disk.flush()
-    }
 }
 
 /// Posto in cui installare la prima versione, con le stesse regole di un aggiornamento.

@@ -67,7 +67,7 @@ In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confro
 
 - Nessuna applicazione apre ancora i file: RustyFiles ne mostra i dettagli e, se sono di testo, l'inizio.
 - Mancano le anteprime delle immagini, gli archivi compressi e il trascinamento.
-- Sui dischi esterni non si può scrivere, e il loro nome non è ancora noto: compare la dimensione.
+- Sui dischi esterni non si può scrivere, e al posto del loro nome compare la dimensione.
 - L'elenco mostra 1000 elementi, e la ricerca ne trova al massimo 500.
 - La data è quella UTC: il sistema non conosce ancora il fuso orario.
 - I file con un nome che inizia con un punto non si vedono.

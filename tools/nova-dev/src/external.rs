@@ -47,7 +47,9 @@ pub(crate) fn create(directory: &Path) -> Result<(), Error> {
     let text = directory.join("testo");
     fs::write(&text, TEXT)?;
     for index in 0..COUNT {
-        File::create(path(directory, index))?.set_len(SIZE)?;
+        // Quello illeggibile viene poi preparato in ext4, che ha bisogno di più spazio.
+        let size = if index == 1 { 4 * SIZE } else { SIZE };
+        File::create(path(directory, index))?.set_len(size)?;
     }
 
     let first = path(directory, 0);
@@ -57,7 +59,7 @@ pub(crate) fn create(directory: &Path) -> Result<(), Error> {
     let mut partition = first.into_os_string();
     partition.push(format!("@@{}", u64::from(FIRST) * SECTOR as u64));
     let partition = Path::new(&partition);
-    format(partition, length)?;
+    format(partition, length, &["-v", "LE MIE FOTO"])?;
     mtools("mmd", partition, ["::/Vacanze al mare"])?;
     copy(partition, &text, "::/Relazione finale.txt")?;
     copy(partition, &source, "::/Vacanze al mare/foto.raw")?;
@@ -67,7 +69,7 @@ pub(crate) fn create(directory: &Path) -> Result<(), Error> {
     write_start(&path(directory, 1), &record)?;
 
     let last = path(directory, 2);
-    format(&last, (SIZE / SECTOR as u64) as u32)?;
+    format(&last, (SIZE / SECTOR as u64) as u32, &[])?;
     copy(&last, &text, "::/unico.txt")?;
 
     let items = [
@@ -128,13 +130,11 @@ fn write_start(path: &Path, data: &[u8]) -> Result<(), Error> {
     Ok(())
 }
 
-fn format(image: &Path, sectors: u32) -> Result<(), Error> {
+fn format(image: &Path, sectors: u32, options: &[&str]) -> Result<(), Error> {
     let sectors = sectors.to_string();
-    mtools(
-        "mformat",
-        image,
-        ["-T", &sectors, "-h", "64", "-s", "32", "-c", "4", "::"],
-    )
+    let size = ["-T", &sectors, "-h", "64", "-s", "32", "-c", "4"];
+    let arguments = size.iter().chain(options).chain(&["::"]);
+    mtools("mformat", image, arguments)
 }
 
 fn copy(image: &Path, source: &Path, destination: &str) -> Result<(), Error> {
@@ -150,13 +150,27 @@ pub(crate) fn exchange(directory: &Path, log: &Path, end: Instant) -> Result<(),
     let mut qmp = Qmp::connect(&qmp::path(directory))?;
     unplug(&mut qmp, DEVICES[0])?;
     wait_for(log, "Disco esterno tolto", end)?;
-    plug(&mut qmp, ("secondo", "usb-storage,drive=esterno1"))?;
+    let second = ("secondo", "usb-storage,drive=esterno1");
+    plug(&mut qmp, second)?;
     wait_for(log, "Disco esterno 0 non leggibile", end)?;
     plug(&mut qmp, ("terzo", "usb-storage,drive=esterno2"))?;
     wait_for(log, "Disco 1: 1 partizioni", end)?;
     plug(&mut qmp, ("quarto", "usb-storage,drive=esterno3"))?;
     wait_for(log, "Disco 2: 1 partizioni", end)?;
-    plug(&mut qmp, ("quinto", "usb-storage,drive=esterno4"))
+    plug(&mut qmp, ("quinto", "usb-storage,drive=esterno4"))?;
+    wait_for(log, "Disco da togliere durante una scrittura", end)?;
+    // Il programma continua a scrivere finché ci riesce.
+    std::thread::sleep(Duration::from_millis(300));
+    unplug(&mut qmp, second)?;
+    wait_for(log, "Disco tolto durante una scrittura", end)?;
+    // QEMU libera il disco poco dopo averlo tolto.
+    while let Err(error) = plug(&mut qmp, second) {
+        if Instant::now() > end {
+            return Err(error);
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    Ok(())
 }
 
 /// Collega il disco illeggibile e poi l'altro, attendendo il suono di ciascuno.
@@ -176,9 +190,11 @@ pub(crate) fn check(directory: &Path) -> Result<(), Error> {
 }
 
 /// Dischi modificati dalla prova, con il primo settore del filesystem.
-const CHANGED: [(u32, u32, &str, &str); 2] = [
-    (2, 0, "unico.txt", "fsck.fat"),
-    (3, FIRST, "Relazione finale.txt", "fsck.exfat"),
+const CHANGED: [(u32, u32, Option<&str>, &str); 3] = [
+    // Cancellato e preparato dalla prova.
+    (1, FIRST, None, "fsck.exfat"),
+    (2, 0, Some("unico.txt"), "fsck.fat"),
+    (3, FIRST, Some("Relazione finale.txt"), "fsck.exfat"),
 ];
 
 /// I dischi modificati contengono ciò che c'era prima e ciò che è stato aggiunto, gli altri non cambiano.
@@ -190,11 +206,11 @@ pub(crate) fn check_changed(directory: &Path) -> Result<(), Error> {
         let file = directory.join("volume");
         fs::write(&file, &volume)?;
         let mut files = FatFileSystem::mount(Image(volume)).map_err(debug)?;
-        for path in [
-            old,
+        let new = [
             "Creata da NOVA OS/prova.txt",
             "Creata da NOVA OS/Perché no.txt",
-        ] {
+        ];
+        for path in old.into_iter().chain(new) {
             let info = find(&mut files, path)?;
             let mut data = vec![0; info.length as usize];
             files.read(info.node, 0, &mut data).map_err(debug)?;

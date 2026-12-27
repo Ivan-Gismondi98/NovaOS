@@ -35,6 +35,13 @@ pub mod owner {
     /// Aggiunge un client. Dati: [`super::Access`] su un byte e percorso della sua cartella. Handle:
     /// il canale. Se la cartella non esiste il canale viene chiuso.
     pub const CLIENT: u32 = 4;
+    /// Al posto di [`MOUNT`]: cancella un disco e vi crea un volume vuoto. Dati: il formato su un byte e i 36 byte
+    /// imprevedibili di `nova_disk_format::prepare`. Handle: un canale verso il disco intero. Il servizio termina
+    /// appena ha finito, dopo aver risposto [`READY`] o [`FAILED`].
+    pub const PREPARE: u32 = 5;
+
+    /// Codice di uscita di un servizio che non ha potuto rendere permanenti tutte le modifiche.
+    pub const LOST_CHANGES: u32 = 3;
 }
 
 /// Che cosa si può fare in una cartella.

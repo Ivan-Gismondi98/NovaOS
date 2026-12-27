@@ -1,5 +1,6 @@
 //! Descrizioni nelle cartelle: ogni elemento ne ha una, preceduta da quelle con il nome lungo.
 
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use nova_vfs::{Error, Info, Kind, MAX_NAME, Node, SECTOR};
@@ -46,6 +47,15 @@ impl Entry {
     /// File o cartella. Sono esclusi il nome del disco, `.` e `..`.
     pub(crate) fn is_used(&self) -> bool {
         self.0[0] != REMOVED && self.attributes() & VOLUME == 0 && self.0[0] != b'.'
+    }
+
+    /// Nome del disco, se questa descrizione lo contiene.
+    pub(crate) fn volume_name(&self) -> Option<String> {
+        if self.0[0] == REMOVED || self.is_name() || self.attributes() & VOLUME == 0 {
+            return None;
+        }
+        let name = self.0[..11].trim_ascii_end().iter();
+        Some(name.map(|byte| char::from(known(*byte))).collect())
     }
 
     /// Il posto si può usare per un altro elemento.
@@ -154,9 +164,7 @@ impl Entry {
                 name.push(b'.');
             }
             for byte in part {
-                name.push(match *byte {
-                    // Il significato degli altri valori dipende dalla lingua del computer che ha scritto il nome.
-                    byte if !byte.is_ascii() || byte < b' ' => b'_',
+                name.push(match known(*byte) {
                     byte if self.0[12] & is_lower != 0 => byte.to_ascii_lowercase(),
                     byte => byte,
                 });
@@ -169,6 +177,15 @@ impl Entry {
     fn checksum(&self) -> u8 {
         let name = self.0[..11].iter();
         name.fold(0_u8, |sum, byte| sum.rotate_right(1).wrapping_add(*byte))
+    }
+}
+
+/// Il significato degli altri valori dipende dalla lingua del computer che ha scritto il nome.
+fn known(byte: u8) -> u8 {
+    if byte.is_ascii() && byte >= b' ' {
+        byte
+    } else {
+        b'_'
     }
 }
 

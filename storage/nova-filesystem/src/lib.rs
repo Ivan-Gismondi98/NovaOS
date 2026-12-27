@@ -17,6 +17,18 @@ use rsext4::{
 /// Secondi dal 1970.
 pub type Now = fn() -> u64;
 
+/// Byte del nome di un volume, al massimo.
+const VOLUME_NAME: usize = 16;
+
+/// Nome del volume, completato con zeri, senza controllare il resto del filesystem. Assente se il formato è un altro.
+pub fn volume_name(disk: &mut impl Disk) -> Result<Option<[u8; VOLUME_NAME]>, Error> {
+    // La descrizione comincia dopo 1024 byte.
+    let mut data = [0; SECTOR];
+    disk.read(2, &mut data).map_err(|_| Error::Device)?;
+    let name = data[120..].first_chunk();
+    Ok(name.copied().filter(|_| data[56..58] == [0x53, 0xef]))
+}
+
 struct Device<D>(D);
 
 impl<D: Disk> Device<D> {

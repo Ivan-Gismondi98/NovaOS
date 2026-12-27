@@ -19,6 +19,7 @@ use core::time::Duration;
 
 use disk::Partition;
 use nova_block_client::RemoteDisk;
+use nova_disk_format::{Format, Seed};
 use nova_fat::FatFileSystem;
 use nova_file_protocol::{Access, Error, MAX_LENGTH, PROTOCOL, Reply, Request, owner};
 use nova_file_server::{Client, Memory, Outcome, Server};
@@ -51,6 +52,8 @@ enum Files {
     Fat(Box<FatFileSystem<Partition>>),
     /// Solo in lettura.
     Ntfs(Box<NtfsFileSystem<Partition>>),
+    /// Il disco è stato preparato, e non c'è altro da fare.
+    Prepared,
 }
 
 /// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
@@ -72,16 +75,26 @@ extern "C" fn start(_: u64, _: u64, owner: u64) -> ! {
             nova_rt::exit(NOT_MOUNTED)
         }
     };
+    let mut is_changed = false;
     let result = match files {
-        Files::Ext4(files) => serve(&owner, *files).and_then(Ext4FileSystem::unmount),
-        Files::Fat(files) => serve(&owner, *files).and_then(FatFileSystem::unmount),
-        Files::Ntfs(files) => serve(&owner, *files).map(drop),
+        Files::Ext4(files) => {
+            serve(&owner, *files, &mut is_changed).and_then(Ext4FileSystem::unmount)
+        }
+        Files::Fat(files) => {
+            serve(&owner, *files, &mut is_changed).and_then(FatFileSystem::unmount)
+        }
+        Files::Ntfs(files) => serve(&owner, *files, &mut is_changed).map(drop),
+        Files::Prepared => Ok(()),
     };
     match result {
         Ok(()) => nova_rt::exit(0),
         Err(error) => {
             let _ = log_format(format_args!("Servizio dei file interrotto: {error:?}"));
-            nova_rt::exit(DISK_FAILED)
+            nova_rt::exit(if is_changed {
+                owner::LOST_CHANGES
+            } else {
+                DISK_FAILED
+            })
         }
     }
 }
@@ -92,15 +105,24 @@ fn now() -> u64 {
 }
 
 fn mount(owner: &Channel) -> Result<Files, Error> {
-    let received = owner.receive(&mut [], None).map_err(|_| Error::Request)?;
-    let (owner::PROTOCOL, owner::MOUNT, [Some(disk), ..]) =
+    let mut data = [0; 1 + size_of::<Seed>()];
+    let received = owner.receive(&mut data, None);
+    let received = received.map_err(|_| Error::Request)?;
+    let (owner::PROTOCOL, kind, [Some(disk), ..]) =
         (received.protocol, received.kind, received.handles)
     else {
         return Err(Error::Request);
     };
     let disk = RemoteDisk::new(Channel(disk)).map_err(|_| FileError::Device)?;
     let mut disk = Partition(disk);
-    let files = if nova_filesystem::is_present(&mut disk)? {
+    let files = if (kind, received.length) == (owner::PREPARE, data.len()) {
+        let [format, seed @ ..] = &data;
+        let format = Format::from_byte(*format).ok_or(Error::Request)?;
+        nova_disk_format::prepare(&mut disk, format, seed, now)?;
+        Files::Prepared
+    } else if (kind, received.length) != (owner::MOUNT, 0) {
+        return Err(Error::Request);
+    } else if nova_filesystem::is_present(&mut disk)? {
         Files::Ext4(Box::new(Ext4FileSystem::mount(disk, now)?))
     } else if nova_ntfs::is_present(&mut disk)? {
         Files::Ntfs(Box::new(NtfsFileSystem::mount(disk)?))
@@ -111,6 +133,7 @@ fn mount(owner: &Channel) -> Result<Files, Error> {
         Files::Ext4(files) => files.is_read_only(),
         Files::Fat(files) => files.is_read_only(),
         Files::Ntfs(_) => true,
+        Files::Prepared => false,
     };
     tell(owner, owner::READY, is_read_only.into()).map_err(|_| Error::Request)?;
     Ok(files)
@@ -162,8 +185,9 @@ impl Connection {
     }
 }
 
-/// Lavora finché il proprietario non chiude il canale, poi restituisce il filesystem.
-fn serve<F: FileSystem>(owner: &Channel, files: F) -> Result<F, FileError> {
+/// Lavora finché il proprietario non chiude il canale, poi restituisce il filesystem. `is_changed` dice se alla fine
+/// c'erano modifiche non ancora permanenti.
+fn serve<F: FileSystem>(owner: &Channel, files: F, is_changed: &mut bool) -> Result<F, FileError> {
     let mut server = Server::new(files);
     let mut connections: Vec<Connection> = Vec::with_capacity(MAX_CLIENTS);
     let mut buffer = [0; MAX_LENGTH];
@@ -180,6 +204,7 @@ fn serve<F: FileSystem>(owner: &Channel, files: F) -> Result<F, FileError> {
             wait(&handles, timeout)
         };
         if ready == Err(CallError::TimedOut) || timeout == NOW {
+            *is_changed = server.is_changed();
             server.sync()?;
             changed = None;
         }
@@ -196,6 +221,7 @@ fn serve<F: FileSystem>(owner: &Channel, files: F) -> Result<F, FileError> {
             // Senza proprietario nessuno può più chiedere nulla.
             Err(_) => {
                 drop(connections);
+                *is_changed = server.is_changed();
                 return Ok(server.into_inner());
             }
         }
@@ -215,6 +241,7 @@ fn serve<F: FileSystem>(owner: &Channel, files: F) -> Result<F, FileError> {
                 }
             }
             if server.has_failed() {
+                *is_changed = true;
                 return Err(FileError::Device);
             }
         }

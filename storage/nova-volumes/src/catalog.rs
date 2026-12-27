@@ -47,6 +47,8 @@ pub enum Ended {
     /// Il filesystem non si può usare.
     NotMounted,
     Interrupted,
+    /// Come [`Self::Interrupted`], ma alcune modifiche possono non essere sul disco.
+    ChangesLost,
 }
 
 #[derive(Debug)]
@@ -142,6 +144,12 @@ impl<S> Catalog<S> {
 
     pub fn entries_mut(&mut self) -> &mut [Entry<S>] {
         &mut self.entries
+    }
+
+    /// Numero dell'ultimo collegamento: vedere [`Volume::connection`].
+    #[must_use]
+    pub fn connection(&self) -> u32 {
+        self.connections
     }
 
     /// Volume con questo identificatore. Se più partizioni lo condividono è la prima conosciuta: le

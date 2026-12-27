@@ -18,6 +18,7 @@ mod record;
 mod volume;
 
 use alloc::rc::Rc;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use nova_vfs::{
@@ -27,11 +28,13 @@ use nova_vfs::{
 use directory::{Directory, is_reserved, number};
 use record::{
     BITMAP, Content, DATA, FILES, INDEX_BLOCKS, INDEX_ROOT, INFORMATION, LIST, REPARSE, Record,
+    VOLUME_NAME,
 };
 use volume::{Layout, Volume, buffer, long, restore, short, word};
 
 /// Elementi del formato, sempre negli stessi posti della tabella.
 const TABLE: u64 = 0;
+const DESCRIPTION: u64 = 3;
 const ROOT: u64 = 5;
 const USED_BLOCKS: u64 = 6;
 const UPPER_CASE: u64 = 10;
@@ -71,8 +74,30 @@ pub fn is_present(disk: &mut impl Disk) -> Result<bool, Error> {
     Ok(Layout::is_present(&first))
 }
 
+/// Nome del volume, vuoto se non ne ha. Legge pochi settori.
+pub fn volume_name(disk: impl Disk) -> Result<String, Error> {
+    let mut files = NtfsFileSystem::open(disk)?;
+    let record = files.record(DESCRIPTION)?;
+    let name = record.find(VOLUME_NAME, &[])?;
+    let units = name.map(|name| name.inside()).transpose()?;
+    let units = record::units(units.unwrap_or_default());
+    Ok(char::decode_utf16(units)
+        .map(|character| character.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect())
+}
+
 impl<D: Disk> NtfsFileSystem<D> {
-    pub fn mount(mut disk: D) -> Result<Self, Error> {
+    pub fn mount(disk: D) -> Result<Self, Error> {
+        let mut files = Self::open(disk)?;
+        files.read_upper()?;
+        let root = files.record(ROOT)?;
+        files.root = Node(ROOT | u64::from(root.sequence()?) << 48);
+        files.free = files.count_free()?;
+        Ok(files)
+    }
+
+    /// Trova la tabella, senza la quale non si legge nulla.
+    fn open(mut disk: D) -> Result<Self, Error> {
         let mut first = [0; SECTOR];
         disk.read(0, &mut first).map_err(|_| Error::Device)?;
         let layout = Layout::read(&first, disk.sectors())?;
@@ -85,10 +110,6 @@ impl<D: Disk> NtfsFileSystem<D> {
             last: None,
         };
         files.open_table()?;
-        files.read_upper()?;
-        let root = files.record(ROOT)?;
-        files.root = Node(ROOT | u64::from(root.sequence()?) << 48);
-        files.free = files.count_free()?;
         Ok(files)
     }
 

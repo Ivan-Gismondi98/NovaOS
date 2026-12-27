@@ -1,16 +1,21 @@
 //! Dischi esterni: li prende dai loro driver appena vengono collegati, e li mostra ai client.
 //!
-//! Un volume si modifica solo se un client lo chiede, e mai se non è ext4.
+//! Un volume si modifica, e un disco si cancella, solo se un client lo chiede.
+
+use alloc::string::String;
 
 use nova_block::removable;
 use nova_block_client::RemoteDisk;
+use nova_disk_format::Format;
 use nova_file_protocol::Access;
 use nova_partition::{LINUX_DATA, WINDOWS_DATA};
 use nova_rt::ipc::{Channel, Event, Handle, Message, Received};
 use nova_rt::{CallError, Rights};
-use nova_volumes::{Id, OpenRequest, Phase, Refusal, SOURCE_LOST, Volume, external};
+use nova_volume_name::volume_name;
+use nova_volumes::external::{Disk, DiskState, Key, MAX_NAME};
+use nova_volumes::{Id, MAX_ACTIVE, OpenRequest, Phase, Refusal, SOURCE_LOST, Volume, external};
 
-use crate::{Manager, NOW, Slot, TAKE_TIMEOUT, number, read_table};
+use crate::{Manager, NOW, Service, Slot, TAKE_TIMEOUT, Task, number, read_table};
 
 /// Driver che consegna dischi.
 pub(crate) struct Source {
@@ -79,24 +84,57 @@ impl Manager {
     }
 
     fn add_external_disk(&mut self, place: usize, channel: Channel) {
-        let Ok(mut disk) = RemoteDisk::new(channel) else {
+        let Ok(disk) = RemoteDisk::new(channel) else {
             // Già tolto.
             return;
         };
-        let count = match read_table(&mut disk, true) {
-            Ok(table) => self.add_partitions(place as u32, &table),
+        // Anche quello non leggibile occupa un posto: altrimenti il driver lo consegnerebbe di nuovo.
+        self.disks[place] = Some(Slot::new(disk, true));
+        self.explore(place);
+        self.announce();
+    }
+
+    /// Cerca i volumi di un disco appena collegato o preparato.
+    fn explore(&mut self, place: usize) {
+        let Some(slot) = &mut self.disks[place] else {
+            return;
+        };
+        let table = read_table(&mut slot.disk, true);
+        let count = match &table {
+            Ok(table) => self.add_partitions(place as u32, table),
             Err(reason) => {
                 log!("Disco esterno {place} non leggibile: {reason:?}");
-                0
+                self.catalog.add_disk(place as u32, [])
             }
         };
-        // Anche quello non leggibile occupa un posto: altrimenti il driver lo consegnerebbe di nuovo.
-        self.disks[place] = Some(Slot {
-            disk,
-            is_external: true,
-        });
+        if let Some(slot) = &mut self.disks[place] {
+            slot.connection = self.catalog.connection();
+            slot.is_readable = count > 0;
+        }
         self.tell_ready(place as u32, count);
-        self.announce();
+    }
+
+    pub(crate) fn preparations(&self) -> impl Iterator<Item = &Service> {
+        let slots = self.disks.iter().flatten();
+        slots.filter_map(|slot| slot.preparation.as_ref())
+    }
+
+    /// Mostra i dischi appena preparati. Vero se ce ne sono.
+    pub(crate) fn check_preparations(&mut self) -> bool {
+        let mut has_ended = false;
+        for place in 0..self.disks.len() {
+            let Some(slot) = &mut self.disks[place] else {
+                continue;
+            };
+            let outcome = slot.preparation.as_ref().and_then(Service::outcome);
+            if let Some(outcome) = outcome {
+                slot.preparation = None;
+                log!("Disco esterno {place} preparato: {outcome:?}");
+                self.explore(place);
+                has_ended = true;
+            }
+        }
+        has_ended
     }
 
     /// Controlla che i driver ci siano ancora.
@@ -127,7 +165,7 @@ impl Manager {
             let Some(mut client) = self.clients[index].take() else {
                 continue;
             };
-            let mut data = [0; size_of::<Id>()];
+            let mut data = [0; size_of::<Key>() + 1];
             let stays = match client.channel.receive(&mut data, NOW) {
                 Ok(received) => self.answer_client(&mut client, &received, &data),
                 Err(error) => error == CallError::TimedOut,
@@ -146,38 +184,53 @@ impl Manager {
             return false;
         }
         let data = &data[..received.length];
+        let mut buffer = [0; MAX_NAME];
+        let mut describe = |data: &[u8]| {
+            buffer[..data.len()].copy_from_slice(data);
+            data.len()
+        };
         let result = match received.kind {
             external::WATCH if data.is_empty() => {
-                watch(client).map(|event| (external::WATCHING, None, Some(event)))
+                watch(client).map(|event| (external::WATCHING, 0, Some(event)))
             }
             external::LIST => number(data).map(|index| {
                 let volume = self.external_volume(index as usize);
-                let kind = volume.map_or(external::END, |_| external::VOLUME);
-                (kind, volume, None)
+                match volume {
+                    Some(volume) => (external::VOLUME, describe(&volume.encode()), None),
+                    None => (external::END, 0, None),
+                }
             }),
+            external::LIST_DISKS => {
+                number(data).map(|index| match self.external_disk(index as usize) {
+                    Some(disk) => (external::DISK, describe(&disk.encode()), None),
+                    None => (external::END, 0, None),
+                })
+            }
             external::OPEN | external::CHANGE => self
                 .open_external(data, received.kind == external::CHANGE)
-                .map(|folder| (external::OPENED, None, Some(folder))),
+                .map(|folder| (external::OPENED, 0, Some(folder))),
             external::CLOSE => self
                 .find_external(data)
                 .and_then(|id| self.close(&id, false))
-                .map(|()| (external::CLOSING, None, None)),
+                .map(|()| (external::CLOSING, 0, None)),
+            external::NAME => self
+                .name(data)
+                .map(|name| (external::NAMED, describe(name.as_bytes()), None)),
+            external::LOSSES if data.is_empty() => {
+                Ok((external::LOST, describe(&self.losses.encode()), None))
+            }
+            external::PREPARE => self.prepare(data).map(|()| (external::PREPARING, 0, None)),
             external::SHARE if data.is_empty() => self
                 .share_client()
-                .map(|channel| (external::OPENED, None, Some(channel))),
+                .map(|channel| (external::OPENED, 0, Some(channel))),
             _ => Err(Refusal::Request),
         };
-        let reason = [result.as_ref().err().map_or(0, |reason| *reason as u8)];
-        let (kind, volume, handle) = result.unwrap_or((external::REFUSED, None, None));
-        let volume = volume.map(|volume| volume.encode());
+        let (kind, length, handle) =
+            result.unwrap_or_else(|reason| (external::REFUSED, describe(&[reason as u8]), None));
         let mut message = Message {
             protocol: external::PROTOCOL,
             kind,
-            data: match &volume {
-                Some(volume) => volume,
-                None if kind == external::REFUSED => &reason,
-                None => &[],
-            },
+            data: &buffer[..length],
             handles: [handle, None, None, None],
         };
         client.channel.send(&mut message, NOW).is_ok()
@@ -197,6 +250,62 @@ impl Manager {
         volumes.nth(index)
     }
 
+    /// Disco in questa posizione, contando solo quelli esterni collegati.
+    fn external_disk(&self, index: usize) -> Option<Disk> {
+        let slots = (0..).zip(&self.disks);
+        let slots = slots.filter_map(|(number, slot)| Some((number, slot.as_ref()?)));
+        let mut slots = slots.filter(|(_, slot)| slot.is_external);
+        let (number, slot) = slots.nth(index)?;
+        Some(Disk {
+            number,
+            connection: slot.connection,
+            sectors: slot.disk.description().sectors,
+            state: if slot.preparation.is_some() {
+                DiskState::Preparing
+            } else if slot.is_readable {
+                DiskState::Readable
+            } else {
+                DiskState::Unreadable
+            },
+        })
+    }
+
+    /// Inizia a cancellare un disco.
+    fn prepare(&mut self, data: &[u8]) -> Result<(), Refusal> {
+        let Some((key, [format])) = data.split_first_chunk() else {
+            return Err(Refusal::Request);
+        };
+        let format = Format::from_byte(*format).ok_or(Refusal::Request)?;
+        let disk = (0..self.disks.len()).filter_map(|index| self.external_disk(index));
+        let mut disk = disk.filter(|disk| disk.key() == *key);
+        let disk = disk.next().ok_or(Refusal::Missing)?;
+        let is_used =
+            self.catalog.entries().iter().any(|entry| {
+                entry.disk == disk.number && matches!(entry.phase, Phase::Active { .. })
+            });
+        if is_used || disk.state == DiskState::Preparing {
+            return Err(Refusal::Busy);
+        }
+        if self.active() == MAX_ACTIVE {
+            return Err(Refusal::Limit);
+        }
+        let program = self.program.as_ref().ok_or(Refusal::Request)?;
+        let slot = self.disks[disk.number as usize].as_mut();
+        let slot = slot.ok_or(Refusal::Missing)?;
+        if slot.disk.description().read_only || disk.sectors < format.minimum() {
+            return Err(Refusal::Unsupported);
+        }
+        let mut seed = [0; _];
+        nova_rt::random(&mut seed).map_err(|_| Refusal::Limit)?;
+        let whole = slot.disk.share(0, disk.sectors);
+        let whole = whole.map_err(|_| Refusal::Busy)?;
+        let service = Service::start(program, whole, Task::Prepare(format, seed));
+        slot.preparation = Some(service.map_err(|_| Refusal::Limit)?);
+        self.catalog.remove_disk(disk.number);
+        self.announce();
+        Ok(())
+    }
+
     fn find_external(&mut self, data: &[u8]) -> Result<Id, Refusal> {
         let id: Id = data.try_into().map_err(|_| Refusal::Request)?;
         let disk = self.catalog.find(&id).ok_or(Refusal::Missing)?.disk;
@@ -205,6 +314,17 @@ impl Manager {
         } else {
             Err(Refusal::Missing)
         }
+    }
+
+    /// Nome di un volume, letto dal disco ogni volta.
+    fn name(&mut self, data: &[u8]) -> Result<String, Refusal> {
+        let id = self.find_external(data)?;
+        let entry = self.catalog.find(&id).ok_or(Refusal::Missing)?;
+        let partition = entry.partition;
+        let slot = self.disks[entry.disk as usize].as_mut();
+        let disk = &mut slot.ok_or(Refusal::Missing)?.disk;
+        let read = |sector, data: &mut [u8]| disk.read(partition.first + sector, data);
+        Ok(volume_name(partition.sectors, MAX_NAME, read))
     }
 
     fn open_external(&mut self, data: &[u8], can_change: bool) -> Result<Handle, Refusal> {

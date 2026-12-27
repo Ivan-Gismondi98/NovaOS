@@ -342,6 +342,7 @@ fn fat(width: usize) -> Vec<u8> {
 
 fn read_fat(data: &[u8]) {
     let mut disk = Memory::new(data, true);
+    name(&mut disk);
     if let Ok(mut volume) = FatFileSystem::mount(&mut disk) {
         visit(&mut volume);
     }
@@ -409,6 +410,7 @@ fn repair_exfat(disk: &mut Memory) {
 fn read_exfat(data: &[u8]) {
     let mut disk = Memory::new(data, true);
     repair_exfat(&mut disk);
+    name(&mut disk);
     if let Ok(mut volume) = FatFileSystem::mount(&mut disk) {
         visit(&mut volume);
     }
@@ -416,6 +418,7 @@ fn read_exfat(data: &[u8]) {
 
 fn read_ntfs(data: &[u8]) {
     let mut disk = Memory::new(data, true);
+    name(&mut disk);
     if let Ok(mut volume) = NtfsFileSystem::mount(&mut disk) {
         visit(&mut volume);
     }
@@ -464,8 +467,17 @@ fn ext4() -> Option<Vec<u8>> {
     Some(data)
 }
 
+/// Nome del volume, che non deve contenere nulla che un'interfaccia non possa mostrare.
+fn name(mut disk: &mut Memory) {
+    let sectors = disk.sectors();
+    let read = |sector, target: &mut [u8]| disk.read(sector, target);
+    let name = nova_volume_name::volume_name(sectors, 96, read);
+    assert!(name.len() <= 96 && !name.contains(char::is_control));
+}
+
 fn ext4_volume(data: &[u8], is_read_only: bool) {
     let mut disk = Memory::new(data, is_read_only);
+    name(&mut disk);
     let Ok(mut volume) = Ext4FileSystem::mount(&mut disk, || 1) else {
         return;
     };

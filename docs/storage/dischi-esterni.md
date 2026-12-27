@@ -1,6 +1,6 @@
 # Dischi esterni
 
-Quando si collega una chiavetta, la sessione dell'utente la vede e ne legge i file. Un programma può anche modificarli, se lo chiede: oggi lo fanno solo le [copie di sicurezza](copie-di-sicurezza.md#copie-automatiche), su ext4. Le scelte e i motivi sono nelle decisioni [0114](../decisions/0114-dischi-esterni.md) e [0123](../decisions/0123-scrittura-fat-exfat.md).
+Quando si collega una chiavetta, la sessione dell'utente la vede e ne legge i file. Un programma può anche modificarli, se lo chiede: oggi lo fanno solo le [copie di sicurezza](copie-di-sicurezza.md#copie-automatiche), su ext4. Le scelte e i motivi sono nelle decisioni [0114](../decisions/0114-dischi-esterni.md), [0123](../decisions/0123-scrittura-fat-exfat.md) e [0125](../decisions/0125-nome-dei-volumi-e-modifiche-perse.md).
 
 ```text
 driver USB ── gestore dei dischi esterni ─┬─ servizio dei file ── volume
@@ -14,6 +14,8 @@ driver USB ── gestore dei dischi esterni ─┬─ servizio dei file ── 
 | `storage/nova-external-disks` | Libreria per i programmi |
 | `storage/nova-fat` | [FAT ed exFAT](filesystem.md#fat-ed-exfat) |
 | `storage/nova-ntfs` | [Lettura di NTFS](filesystem.md#ntfs) |
+| `storage/nova-volume-name` | Nome di un volume, letto senza aprirlo |
+| `storage/nova-disk-format` | [Preparazione di un disco](#preparare-un-disco) |
 
 ## Uso
 
@@ -23,18 +25,40 @@ La sessione riceve il servizio `dischi-esterni`:
 |---|---|
 | `watch` | Restituisce un evento, segnalato quando un disco viene collegato o tolto |
 | `volume` | Descrive un volume: identificatore, dimensione, stato e numero del collegamento, che cambia ogni volta che il disco viene collegato |
+| `name` | Legge il nome del volume, vuoto se non ne ha |
 | `open` | Restituisce un canale verso la cartella principale, in sola lettura |
 | `open_to_change` | Lo stesso, anche in scrittura. Non per i volumi NTFS, né per quelli che qualcuno sta usando |
 | `close` | Smette di usare il volume, per tutti, e rende permanenti le modifiche: poi si può togliere |
+| `disk` | Descrive un disco, anche vuoto o illeggibile: dimensione, stato e numero del collegamento |
+| `prepare` | **Cancella un disco** e vi crea un volume vuoto |
+| `losses` | Dice quante volte si sono perse modifiche, e su quale volume l'ultima |
 | `share` | Crea un altro collegamento per un programma fidato |
 
 Con [`attach_folder`](../development/libreria-standard.md#servizi) la cartella compare in un percorso scelto dal programma, e i file si leggono con `std::fs`. Quando il disco viene tolto il canale si chiude e ogni operazione dà errore.
+
+Il nome l'ha scelto chi ha preparato il disco: aiuta a riconoscerlo, ma non garantisce nulla. Non contiene caratteri di controllo né caratteri che invertono la direzione del testo, e occupa al massimo 96 byte.
 
 ## Togliere un disco
 
 - **Chiudere il volume con `close` prima di toglierlo.** Quando `volume` lo descrive come non più in uso, tutto è sul disco.
 - Dopo qualche secondo senza modifiche il servizio dei file le rende comunque permanenti. Se il disco viene tolto in quel momento non si perde nulla.
-- Se viene tolto prima, le ultime modifiche si possono perdere.
+- Se viene tolto prima, le ultime modifiche si possono perdere. Il gestore segnala allora l'evento di `watch` e il numero di `losses` aumenta: l'utente va avvisato.
+
+## Preparare un disco
+
+`prepare` cancella un disco esterno intero e vi crea una tabella GPT con un solo volume vuoto. I motivi delle scelte sono nella [decisione 0124](../decisions/0124-preparazione-dei-dischi.md).
+
+| Formato | Uso | Disco più piccolo |
+|---|---|---|
+| exFAT | File da scambiare con altri computer | 16 MiB |
+| ext4 | Copie di sicurezza | 64 MiB |
+
+- **Prima di chiamarlo si mostra all'utente quale disco è e che cosa contiene, e si attende la conferma.**
+- La richiesta indica disco, collegamento e dimensione: se intanto il disco è stato sostituito viene rifiutata.
+- Viene rifiutata anche se un volume del disco è in uso, se il disco è protetto o se è troppo piccolo.
+- Lavora un processo separato, e lo stato del disco dice quando ha finito.
+- La tabella si scrive per ultima: dopo un'interruzione il disco risulta vuoto, e si può ripetere.
+- I vecchi file non si vedono più, ma i loro dati non vengono sovrascritti.
 
 ## Che cosa si può leggere
 
@@ -54,19 +78,20 @@ I dischi collegati e tolti compaiono nel [registro delle operazioni](../services
 
 ## Prove
 
-Su Linux: FAT con nomi lunghi, cartelle grandi, volumi creati da `mtools`, strutture danneggiate, modifiche casuali e interruzioni; partizioni valide ed errate.
+Su Linux: FAT con nomi lunghi, cartelle grandi, volumi creati da `mtools`, strutture danneggiate, modifiche casuali e interruzioni; dischi preparati da 16 MiB a 4 TiB; partizioni valide ed errate; nomi di volumi creati dagli strumenti di Linux, assenti o alterati.
 
 In QEMU:
 
-- `dischi-esterni`: file letti da una partizione FAT16, da una exFAT, da una NTFS e da un disco senza partizioni, scritture rifiutate a chi ha aperto in sola lettura, file creati, rinominati ed eliminati su FAT ed exFAT, disco tolto con un file aperto, disco illeggibile collegato insieme a uno valido;
+- `dischi-esterni`: file letti da una partizione FAT16, da una exFAT, da una NTFS e da un disco senza partizioni, scritture rifiutate a chi ha aperto in sola lettura, file creati, rinominati ed eliminati su FAT ed exFAT, nomi dei volumi, disco tolto con un file aperto e durante una scrittura, disco illeggibile collegato insieme a uno valido, poi preparato in ext4 e in exFAT;
 - `interazione-usb`: nel sistema completo la sessione legge e perde una chiavetta mentre le finestre restano aperte.
 
-Alla fine `nova-dev` controlla il contenuto dei due dischi modificati, anche con `fsck.fat` e `fsck.exfat` se sono installati, e che tutti gli altri siano identici a prima. La scrittura su ext4 si prova nello scenario `copie`.
+Alla fine `nova-dev` controlla il contenuto dei tre dischi modificati, anche con `fsck.fat` e `fsck.exfat` se sono installati, e che tutti gli altri siano identici a prima. La scrittura su ext4 si prova nello scenario `copie`.
 
 ## Limiti attuali
 
 - Un volume NTFS o ext4 non chiuso correttamente si apre senza completare le modifiche in sospeso: può mostrare file non aggiornati.
 - L'utente apre i file con [RustyFiles](../apps/rustyfiles.md), in sola lettura. Le altre [applicazioni](../services/permessi.md) non raggiungono ancora i dischi esterni, nemmeno con il permesso.
-- Un disco collegato si riconosce, ma il nome del volume non viene letto.
+- Un disco si prepara soltanto intero, con un solo volume.
+- Con FAT le lettere accentate del nome compaiono come `_`. Un volume appena preparato non ha un nome.
 - Si possono usare al massimo due volumi esterni insieme.
 - Provato solo con dischi simulati.

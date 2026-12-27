@@ -24,12 +24,14 @@ use core::fmt;
 use core::time::Duration;
 
 use nova_block_client::RemoteDisk;
+use nova_disk_format::{Format, Seed};
 use nova_file_protocol::{Error as FileError, MAX_PATH, owner};
 use nova_partition::{SECTOR, Table};
 use nova_rt::CallError;
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
 use nova_rt::process::{Launch, Outcome, Process, Program};
+use nova_volumes::external::Losses;
 use nova_volumes::{
     ADD_CLIENT, ADD_DISK, ADD_SOURCE, CLOSE, CLOSED, Catalog, DISK_LOST, DISK_READY, END, Ended,
     Id, LIST, MAX_ACTIVE, MAX_CLIENTS, MAX_DISKS, MAX_OPEN, MAX_SOURCES, OPEN, OPENED, OpenRequest,
@@ -68,10 +70,21 @@ extern "C" fn start(_: u64, _: u64, owner: u64) -> ! {
         sources: [const { None }; MAX_SOURCES],
         clients: [const { None }; MAX_CLIENTS],
         catalog: Catalog::default(),
+        losses: Losses::default(),
     };
     manager.run();
     manager.stop();
     nova_rt::exit(0)
+}
+
+/// Che cosa deve fare un servizio dei file.
+#[derive(Clone, Copy)]
+enum Task {
+    Mount {
+        can_change: bool,
+    },
+    /// Cancellare il disco e crearvi un volume vuoto.
+    Prepare(Format, Seed),
 }
 
 /// Servizio dei file in esecuzione.
@@ -88,8 +101,8 @@ struct Service {
 impl Service {
     fn start(
         (program, arguments): &(Program, [u64; 2]),
-        partition: Channel,
-        can_change: bool,
+        disk: Channel,
+        task: Task,
     ) -> Result<Self, CallError> {
         let [near, far] = Channel::pair()?;
         let launch = Launch {
@@ -99,17 +112,26 @@ impl Service {
             ..Launch::ORDINARY
         };
         let process = program.start_with(&launch, Some(far.0))?;
-        let mut mount = Message {
-            protocol: owner::PROTOCOL,
-            kind: owner::MOUNT,
-            handles: [Some(partition.0), None, None, None],
-            ..Message::default()
+        let mut data = [0; 1 + size_of::<Seed>()];
+        let (kind, length) = match task {
+            Task::Mount { .. } => (owner::MOUNT, 0),
+            Task::Prepare(format, seed) => {
+                data[0] = format as u8;
+                data[1..].copy_from_slice(&seed);
+                (owner::PREPARE, data.len())
+            }
         };
-        near.send(&mut mount, NOW)?;
+        let mut message = Message {
+            protocol: owner::PROTOCOL,
+            kind,
+            data: &data[..length],
+            handles: [Some(disk.0), None, None, None],
+        };
+        near.send(&mut message, NOW)?;
         Ok(Self {
             process,
             owner: Some(near),
-            can_change,
+            can_change: matches!(task, Task::Mount { can_change: true }),
             announce: false,
         })
     }
@@ -136,8 +158,13 @@ impl Service {
     /// Esito, se il servizio è finito.
     fn outcome(&self) -> Option<Ended> {
         let outcome = self.process.outcome().ok()??;
-        if outcome == Outcome::Exited(0) {
-            return Some(Ended::Cleanly);
+        match outcome {
+            Outcome::Exited(0) => return Some(Ended::Cleanly),
+            Outcome::Exited(owner::LOST_CHANGES) => return Some(Ended::ChangesLost),
+            Outcome::Exited(_) => {}
+            // Non si sa a che punto fosse.
+            _ if self.can_change => return Some(Ended::ChangesLost),
+            _ => {}
         }
         let mut data = [0];
         // La risposta resta in coda anche dopo la fine di chi l'ha inviata.
@@ -162,6 +189,23 @@ struct Slot {
     disk: RemoteDisk,
     /// Collegato a computer acceso: lo vedono anche i client, e si modifica solo se uno di loro lo chiede.
     is_external: bool,
+    /// Collegamento a cui si riferisce la descrizione mostrata ai client.
+    connection: u32,
+    is_readable: bool,
+    /// Chi lo sta cancellando. Intanto i suoi volumi risultano assenti.
+    preparation: Option<Service>,
+}
+
+impl Slot {
+    fn new(disk: RemoteDisk, is_external: bool) -> Self {
+        Self {
+            disk,
+            is_external,
+            connection: 0,
+            is_readable: true,
+            preparation: None,
+        }
+    }
 }
 
 struct Manager {
@@ -173,6 +217,7 @@ struct Manager {
     sources: [Option<Source>; MAX_SOURCES],
     clients: [Option<Client>; MAX_CLIENTS],
     catalog: Catalog<Service>,
+    losses: Losses,
 }
 
 /// Prime cifre di un identificatore, che bastano a riconoscerlo nel registro.
@@ -222,6 +267,8 @@ impl Manager {
             };
             Some(&service.process.0)
         });
+        let preparations = self.preparations().map(|service| &service.process.0);
+        let services = services.chain(preparations);
         for handle in events.chain(channels).chain(disks).chain(services) {
             handles[count] = handle;
             count += 1;
@@ -304,6 +351,11 @@ impl Manager {
                 continue;
             };
             has_ended = true;
+            if how == Ended::ChangesLost {
+                self.losses.count += 1;
+                self.losses.volume = id;
+                log!("Volume {}: modifiche perse", Short(&id));
+            }
             let state = entry.describe().state;
             if !closing {
                 log!("Volume {}: servizio finito, {how:?}, {state:?}", Short(&id));
@@ -315,7 +367,7 @@ impl Manager {
                 self.send(CLOSED, &data, None);
             }
         }
-        if has_ended {
+        if has_ended | self.check_preparations() {
             self.announce();
         }
     }
@@ -377,10 +429,7 @@ impl Manager {
         let mut disk = RemoteDisk::new(channel).map_err(|_| Refusal::Missing)?;
         let table = read_table(&mut disk, false)?;
         let count = self.add_partitions(number, &table);
-        self.disks[number as usize] = Some(Slot {
-            disk,
-            is_external: false,
-        });
+        self.disks[number as usize] = Some(Slot::new(disk, false));
         self.tell_ready(number, count);
         Ok(())
     }
@@ -427,10 +476,7 @@ impl Manager {
         request: &OpenRequest<'_>,
         can_change: bool,
     ) -> Result<Handle, Refusal> {
-        let active = self.catalog.entries().iter();
-        let active = active
-            .filter(|entry| matches!(entry.phase, Phase::Active { .. }))
-            .count();
+        let active = self.active();
         let entry = self.catalog.find(&request.id).ok_or(Refusal::Missing)?;
         let now = nova_rt::now();
         if entry.usable(now)?.is_none() {
@@ -449,12 +495,19 @@ impl Manager {
                 slot.disk.share(first, sectors)
             };
             let partition = partition.map_err(|_| Refusal::Busy)?;
-            let service =
-                Service::start(program, partition, can_change).map_err(|_| Refusal::Limit)?;
+            let service = Service::start(program, partition, Task::Mount { can_change })
+                .map_err(|_| Refusal::Limit)?;
             entry.start(service, now);
         }
         let service = entry.usable(now)?.ok_or(Refusal::Busy)?;
         service.connect(request).map_err(|_| Refusal::Busy)
+    }
+
+    /// Servizi in esecuzione.
+    fn active(&self) -> usize {
+        let volumes = self.catalog.entries().iter();
+        let volumes = volumes.filter(|entry| matches!(entry.phase, Phase::Active { .. }));
+        volumes.count() + self.preparations().count()
     }
 
     fn protect(&mut self, data: &[u8]) -> Result<(), Refusal> {
@@ -491,7 +544,9 @@ impl Manager {
             Phase::Active { service, .. } => Some(service),
             _ => None,
         });
-        for (slot, service) in services.iter_mut().zip(active) {
+        let slots = self.disks.iter_mut().flatten();
+        let preparations = slots.filter_map(|slot| slot.preparation.as_mut());
+        for (slot, service) in services.iter_mut().zip(active.chain(preparations)) {
             service.owner = None;
             *slot = Some(&service.process);
         }
