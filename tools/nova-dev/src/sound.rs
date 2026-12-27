@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use nova_audio_core::{Fade, Gain, Master, Mix, Placement};
 use nova_audio_protocol::{Position, Tone};
 
+use nova_linux_abi::{Samples, SoundFormat, SoundReader};
 use nova_system_sounds::Wave;
 
 use crate::Error;
@@ -216,6 +217,40 @@ pub(crate) fn check_fault(directory: &Path) -> Result<(), Error> {
     let goodbye = read_asset(GOODBYE_SOUND)?;
     find(&played[next.end..], &goodbye[goodbye.len() / 2..])
         .map_err(|found| format!("suono di spegnimento interrotto: {found}"))?;
+    Ok(())
+}
+
+/// I brani di compat/nova-linux-test, `sound.rs`: il primo esce identico, gli altri convertiti dallo stesso codice.
+pub(crate) fn check_linux(directory: &Path) -> Result<(), Error> {
+    let first = (0..9600)
+        .map(|index| (index * 73 + 5) as i16 | 1)
+        .map(|value| [value, value.wrapping_neg()])
+        .collect();
+    let second = (0..22_050).flat_map(|index| ((index * 211) as i16 / 2).to_le_bytes());
+    let third = (0..4000).map(|index| (index * 3) as u8 / 2 + 64);
+    let converted = |format, data: Vec<u8>| {
+        let mut frames = Vec::new();
+        let mut reader = SoundReader::new(format);
+        reader.read(&data, &mut frames);
+        reader.finish(&mut frames);
+        frames
+    };
+    let format = SoundFormat {
+        samples: Samples::Short,
+        is_stereo: false,
+        rate: 44_100,
+    };
+    let played = audible(read_played(directory)?);
+    let mut rest = &played[..];
+    for (name, piece) in [
+        ("primo", first),
+        ("secondo", converted(format, second.collect())),
+        ("terzo", converted(SoundFormat::INITIAL, third.collect())),
+    ] {
+        let found = find(rest, &audible(piece))
+            .map_err(|found| format!("{name} brano di Linux incompleto: {found}"))?;
+        rest = &rest[found.end..];
+    }
     Ok(())
 }
 

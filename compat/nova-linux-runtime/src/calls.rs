@@ -893,7 +893,12 @@ impl Linux {
                 self.processes.add_ended(self.processes.number, status);
                 self.join(*original, registers);
             }
-            None => nova_rt::exit(status.code()),
+            None => {
+                if matches!(status, Status::Code(_)) {
+                    self.files.finish_sounds();
+                }
+                nova_rt::exit(status.code())
+            }
         }
     }
 
@@ -1514,6 +1519,8 @@ impl Linux {
         const SET_NO_WAIT: u64 = 0x5421;
         const KEEP_ON_EXEC: u64 = 0x5450;
         const CLOSE_ON_EXEC: u64 = 0x5451;
+        // Linux usa solo 32 bit, e musl estende il segno.
+        let command = u64::from(command as u32);
         let open = self.files.get(file)?;
         match command {
             AVAILABLE if matches!(open.source, Source::Socket(_)) => {
@@ -1537,6 +1544,20 @@ impl Linux {
             }
             _ => match &open.source {
                 Source::Terminal(terminal) => self.control_terminal(terminal, command, value),
+                Source::Sound(sound) => {
+                    // Le richieste con un numero lo indicano nei due bit più alti.
+                    const HAS_NUMBER: u64 = 1 << 30;
+                    let mut number = [0; 4];
+                    if command & HAS_NUMBER != 0 {
+                        number.copy_from_slice(self.memory.read(value, 4)?);
+                    }
+                    let answer = sound.control(command, i32::from_le_bytes(number))?;
+                    let target = self.memory.write(value, answer.len() as u64 * 4)?;
+                    for (target, number) in target.as_chunks_mut().0.iter_mut().zip(answer) {
+                        *target = number.to_le_bytes();
+                    }
+                    Ok(0)
+                }
                 _ => Err(Errno::NotTerminal),
             },
         }

@@ -22,6 +22,8 @@ Programmi di Ubuntu 24.04, copiati senza modifiche in un [pacchetto](../apps/pac
 | git | 2.43.0 | `git` | Nuovo archivio, aggiunta, salvataggio e storia | Riuscito |
 | python3.12 | 3.12.3 | `python3.12` | JSON e server HTTP della libreria standard | Riuscito |
 | curl | 8.5.0 | `curl` | Pagina scaricata da `python3.12`, senza TLS | Riuscito |
+| alsa-utils, libasound2-plugins | 1.2.9, 1.2.7.1 | `aplay` | Un file WAV, con la [configurazione per OSS](programmi-linux.md#suono) | Riuscito, provato a mano |
+| mpg123 | 1.32.5 | `mpg123` | Un file MP3, con `-o oss` | Riuscito, provato a mano |
 
 La libreria C è `glibc` 2.39. I programmi Rust di prova usano anche `musl`.
 
@@ -34,6 +36,7 @@ La libreria C è `glibc` 2.39. I programmi Rust di prova usano anche `musl`.
 | Che creano collegamenti, come `ln` | I volumi non li offrono |
 | Demoni che copiano sé stessi per ogni connessione | Le prese restano a un solo processo |
 | Che modificano un file tramite la memoria, come alcuni database | `mmap` condiviso in scrittura non disponibile |
+| `sox -t oss` | Si interrompe con lo stesso errore anche su Ubuntu |
 | Contenitori, driver, `strace` e `gdb` | Richiedono il kernel Linux |
 
 ## Ripetere le prove

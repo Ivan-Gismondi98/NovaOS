@@ -119,6 +119,8 @@ pub(crate) enum Devices {
     LinuxApplications,
     /// Come sopra, con programmi comuni di Ubuntu e lo script che li prova.
     LinuxTools(&'static str),
+    /// Come sopra, con una scheda audio.
+    LinuxSound(&'static str),
     /// Come [`Self::Identity`], con un archivio di pacchetti raggiungibile dalla rete.
     Repository,
     /// Un disco con due versioni del sistema. Il firmware parte da questo disco.
@@ -215,6 +217,7 @@ impl Devices {
                 | Self::Applications
                 | Self::LinuxApplications
                 | Self::LinuxTools(_)
+                | Self::LinuxSound(_)
                 | Self::Repository
                 | Self::Slots(_)
                 | Self::Installed(_)
@@ -1989,6 +1992,26 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 3,
         exit_code: KERNEL_SUCCESS,
         messages: &[
+            "Tutti i programmi provati",
+            "Scrivania terminata: exit code: 0",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "linux-audio",
+        description: "programmi per Linux che riproducono suoni",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::LinuxSound(linux::SOUND),
+        processor: Processor::Modern,
+        processors: 3,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Suono provato",
+            "Microfono negato",
+            "Nota suonata",
             "Tutti i programmi provati",
             "Scrivania terminata: exit code: 0",
             "Sistema chiuso",

@@ -846,6 +846,7 @@ dependencies = [
  "nova-install-medium",
  "nova-install-plan",
  "nova-installer",
+ "nova-linux-abi",
  "nova-net-simulator",
  "nova-ntfs-image",
  "nova-package",
@@ -1299,6 +1300,7 @@ version = "0.0.0"
 name = "nova-linux-runtime"
 version = "0.0.0"
 dependencies = [
+ "nova-audio-client",
  "nova-linux-abi",
  "nova-linux-signals",
  "nova-net-client",

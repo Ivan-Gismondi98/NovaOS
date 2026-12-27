@@ -7,6 +7,7 @@ mod files;
 mod network;
 mod processes;
 mod signals;
+mod sound;
 mod threads;
 
 use std::collections::HashMap;
@@ -79,6 +80,10 @@ fn main() -> ExitCode {
             signals::check().unwrap();
             println!("Segnali provati");
             files::leave_mark().unwrap();
+            ExitCode::SUCCESS
+        }
+        Some("suono") => {
+            sound::check().unwrap();
             ExitCode::SUCCESS
         }
         Some("rete") => {

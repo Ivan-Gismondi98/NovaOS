@@ -7,6 +7,7 @@ use core::cell::{Cell, RefCell};
 use core::net::SocketAddr;
 use core::time::Duration;
 
+use nova_audio_client::{self as audio, Audio};
 use nova_linux_abi::{Errno, FileKind, FileRecord, PAGE, Paths, Place, absolute, push_entry};
 use nova_net_client::{self as network, Network};
 use nova_program::files::{
@@ -20,6 +21,7 @@ use nova_terminal_client::Terminal;
 use crate::calls::USER;
 use crate::polls::Poll;
 use crate::sockets::{Socket, Waited};
+use crate::sound::Sound;
 use crate::startup::Inherited;
 use crate::threads::{Event, Pause};
 
@@ -52,6 +54,7 @@ pub(crate) const HUNG_UP: u16 = 0x10;
 pub(crate) const ENDED: u16 = 0x2000;
 
 const TERMINAL: &[u8] = b"/dev/tty";
+const SOUND: &[u8] = b"/dev/dsp";
 const EXECUTABLE: &[u8] = b"/proc/self/exe";
 
 pub(crate) enum Source {
@@ -65,6 +68,7 @@ pub(crate) enum Source {
     Pair(Reader, Writer),
     Socket(Socket),
     Terminal(Rc<Terminal>),
+    Sound(Sound),
     /// Creato da `epoll_create`.
     Poll(Poll),
     /// Numero creato da `eventfd`, e vero se ogni lettura ne toglie solo uno.
@@ -117,6 +121,8 @@ pub(crate) struct Files {
     program: Vec<u8>,
     /// Servizio di rete, se il programma può usarlo.
     network: Option<Network>,
+    /// Servizio audio, se il computer lo ha.
+    audio: Option<Rc<Audio>>,
     terminal: Option<Rc<Terminal>>,
     /// Qualcosa che un altro thread può attendere è cambiato senza un avviso del kernel.
     pub(crate) changed: Cell<bool>,
@@ -175,7 +181,7 @@ impl Files {
         folders: Vec<(Vec<u8>, Channel)>,
         current: &[u8],
         streams: [Source; 3],
-        network: Option<Network>,
+        (network, audio): (Option<Network>, Option<Rc<Audio>>),
         terminal: Option<Rc<Terminal>>,
     ) -> Result<Self, Errno> {
         let mut names = Vec::new();
@@ -212,6 +218,7 @@ impl Files {
             table: table.into(),
             program: Vec::new(),
             network,
+            audio,
             terminal,
             changed: Cell::new(false),
             used: Cell::new(false),
@@ -270,13 +277,22 @@ impl Files {
 
     /// Rinuncia a un riferimento. Dopo l'ultimo chiude il file.
     fn release(&mut self, open: Rc<Open>) {
-        if let Some(Open {
-            source: Source::File { folder, number, .. },
-            ..
-        }) = Rc::into_inner(open)
-        {
-            // Un errore non cambia nulla per il programma: il descrittore non esiste più.
-            let _ = self.folders[folder].close(number);
+        match Rc::into_inner(open).map(|open| open.source) {
+            Some(Source::File { folder, number, .. }) => {
+                // Un errore non cambia nulla per il programma: il descrittore non esiste più.
+                let _ = self.folders[folder].close(number);
+            }
+            Some(Source::Sound(sound)) => sound.finish(),
+            _ => {}
+        }
+    }
+
+    /// Il programma sta per finire: attende il suono non ancora uscito.
+    pub(crate) fn finish_sounds(&self) {
+        for slot in self.table.iter().flatten() {
+            if let Source::Sound(sound) = &slot.open.source {
+                sound.finish();
+            }
         }
     }
 
@@ -405,6 +421,9 @@ impl Files {
         let source = if path == TERMINAL {
             let terminal = self.terminal.as_ref().ok_or(Errno::NoTerminal)?;
             Source::Terminal(Rc::clone(terminal))
+        } else if path == SOUND {
+            let audio = self.audio.as_ref().ok_or(Errno::NotFound)?;
+            Source::Sound(Sound::open(Rc::clone(audio), access)?)
         } else if let Some(source) = device(&path) {
             source
         } else {
@@ -461,7 +480,10 @@ impl Files {
             return Ok(record(FileKind::Link, 0, 1, 0, 0));
         }
         let path = self.follow(path);
-        if device(&path).is_some() || path == TERMINAL && self.terminal.is_some() {
+        let is_device = device(&path).is_some()
+            || path == TERMINAL && self.terminal.is_some()
+            || path == SOUND && self.audio.is_some();
+        if is_device {
             return Ok(record(FileKind::Characters, 0, 2, 0, 0));
         }
         match self.paths.find(&path) {
@@ -479,9 +501,11 @@ impl Files {
     pub(crate) fn describe(&mut self, file: u64) -> Result<FileRecord, Errno> {
         let open = self.get(file)?;
         match &open.source {
-            Source::Null | Source::Zero | Source::Random | Source::Terminal(_) => {
-                Ok(record(FileKind::Characters, 0, 2, 0, 0))
-            }
+            Source::Null
+            | Source::Zero
+            | Source::Random
+            | Source::Terminal(_)
+            | Source::Sound(_) => Ok(record(FileKind::Characters, 0, 2, 0, 0)),
             Source::Reader(_)
             | Source::Writer(_)
             | Source::Pair(..)
@@ -530,6 +554,7 @@ impl Files {
             Source::Writer(_) => Err(Errno::BadFile),
             // Se ne occupa `Linux::read_terminal`.
             Source::Terminal(_) => Err(Errno::Io),
+            Source::Sound(sound) => sound.read(target),
             Source::Socket(socket) => socket.receive(self.network()?, target, false, &self.changed),
             Source::Poll(_) => Err(Errno::Invalid),
             Source::Counter(value, is_single) => {
@@ -606,6 +631,7 @@ impl Files {
             Source::Terminal(terminal) => {
                 is_ready(INPUT, &terminal.ready.0) | is_ready(OUTPUT, &terminal.output.0)
             }
+            Source::Sound(sound) => sound.events(),
             Source::Socket(socket) => match &self.network {
                 Some(network) => socket.events(network, &self.changed),
                 None => BROKEN,
@@ -635,6 +661,7 @@ impl Files {
             for (open, wanted) in list {
                 match &open.source {
                     Source::Socket(socket) => socket.waited(others),
+                    Source::Sound(sound) => sound.waited(others),
                     Source::Poll(poll) if depth > 0 => {
                         expand(poll.waited(), depth - 1, files, others);
                     }
@@ -663,6 +690,12 @@ impl Files {
     /// Un canale verso il servizio di rete per un altro processo, se può averlo.
     pub(crate) fn share_network(&self) -> Option<Network> {
         self.network.as_ref()?.share(network::Access::ALL).ok()
+    }
+
+    /// Come sopra, verso il servizio audio. I permessi restano quelli di questo programma.
+    pub(crate) fn share_audio(&self) -> Option<Audio> {
+        let (audio, _) = self.audio.as_ref()?.share(audio::Access::ALL).ok()?;
+        Some(audio)
     }
 
     /// Aggiunge un file senza percorso. Le opzioni sono quelle di `open`.
@@ -722,6 +755,7 @@ impl Files {
                 })
             }
             Source::Reader(_) | Source::Directory { .. } => Err(Errno::BadFile),
+            Source::Sound(sound) => sound.write(source),
             Source::Socket(socket) => socket.send(self.network()?, source, None, &self.changed),
             Source::Poll(_) => Err(Errno::Invalid),
             Source::Counter(value, _) => {

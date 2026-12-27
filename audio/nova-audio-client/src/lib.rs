@@ -3,6 +3,9 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use core::time::Duration;
 
 use nova_audio_protocol::{MAX_ANSWER, MAX_LENGTH, PROTOCOL, Request, reply};
@@ -14,7 +17,7 @@ use nova_sound_port::{Receiver, Sender};
 pub use nova_audio_protocol::{
     AUTOMATIC, Access, Device, Position, Refusal, SERVICE, Status, Tone, Use, Volume, WHOLE,
 };
-pub use nova_sound::{CHANNELS, Direction, Frame, Name, PERIOD, Period, RATE, SILENCE};
+pub use nova_sound::{CHANNELS, Direction, Frame, Name, PERIOD, Period, RATE, SILENCE, SLOTS};
 
 /// Un servizio bloccato viene sostituito prima, e il canale si chiude.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
@@ -43,16 +46,16 @@ pub struct Audio(pub Channel);
 impl Audio {
     /// Apre una porta per riprodurre.
     pub fn play(&self) -> Result<Playback, Error> {
-        let (handles, channel) = self.open(Request::Play)?;
-        let port = Sender::accept(handles).ok_or(Error::Unavailable)?;
-        Ok(Playback { port, channel })
+        let (handles, news) = self.open(Request::Play)?;
+        let port = Sender::accept_without_event(handles).ok_or(Error::Unavailable)?;
+        Ok(Playback { port, news })
     }
 
     /// Apre una porta per registrare. La registrazione comincia subito.
     pub fn record(&self) -> Result<Recording, Error> {
-        let (handles, channel) = self.open(Request::Record)?;
-        let port = Receiver::accept(handles).ok_or(Error::Unavailable)?;
-        Ok(Recording { port, channel })
+        let (handles, news) = self.open(Request::Record)?;
+        let port = Receiver::accept_without_event(handles).ok_or(Error::Unavailable)?;
+        Ok(Recording { port, news })
     }
 
     /// Chiede un canale da consegnare a un altro programma, e il numero con cui controllarlo. Di `access`
@@ -138,10 +141,10 @@ impl Audio {
         self.ask(request, reply::DONE).map(drop)
     }
 
-    fn open(&self, request: Request) -> Result<([Handle; 3], Channel), Error> {
+    fn open(&self, request: Request) -> Result<([Handle; 2], Arc<News>), Error> {
         match self.ask(request, reply::OPENED)?.0.handles {
             [Some(memory), Some(other), Some(wake), Some(channel)] => {
-                Ok(([memory, other, wake], Channel(channel)))
+                Ok(([memory, other], Arc::new(News([wake, channel]))))
             }
             _ => Err(Error::Unavailable),
         }
@@ -184,21 +187,34 @@ fn check(received: &Received, data: &[u8], expected: u32) -> Result<(), Error> {
     Err(refusal.map_or(Error::Unavailable, Error::Refused))
 }
 
-/// Attende una novità sulla porta.
-fn wait_news(event: &Handle, channel: &Channel, end: Option<Duration>) -> Result<(), Error> {
-    let left = end.map(|end| end.saturating_sub(nova_rt::now()));
-    match wait(&[event, &channel.0], left) {
-        Ok(0) => Ok(()),
-        Err(CallError::TimedOut) => Err(Error::TimedOut),
-        // Il servizio non invia messaggi su questo canale: può solo chiuderlo.
-        _ => Err(Error::Closed),
+/// Oggetti da attendere per una porta: l'evento con cui il servizio la sveglia, e il canale che si chiude con
+/// lei.
+#[derive(Debug)]
+pub struct News([Handle; 2]);
+
+impl News {
+    /// Per chi intanto fa altro: uno cambia quando la porta ha una novità o quando si chiude.
+    #[must_use]
+    pub fn handles(&self) -> [&Handle; 2] {
+        self.0.each_ref()
+    }
+
+    /// Attende una novità sulla porta.
+    fn wait(&self, end: Option<Duration>) -> Result<(), Error> {
+        let left = end.map(|end| end.saturating_sub(nova_rt::now()));
+        match wait(&self.handles(), left) {
+            Ok(0) => Ok(()),
+            Err(CallError::TimedOut) => Err(Error::TimedOut),
+            // Il servizio non invia messaggi su questo canale: può solo chiuderlo.
+            _ => Err(Error::Closed),
+        }
     }
 }
 
 /// Porta per riprodurre. Lasciandola, il suono non ancora uscito va perso.
 pub struct Playback {
     port: Sender,
-    channel: Channel,
+    news: Arc<News>,
 }
 
 impl Playback {
@@ -207,7 +223,7 @@ impl Playback {
     pub fn write(&mut self, period: &Period, timeout: Option<Duration>) -> Result<(), Error> {
         let end = timeout.map(|timeout| nova_rt::now() + timeout);
         while !self.port.send(period)? {
-            wait_news(self.port.event(), &self.channel, end)?;
+            self.news.wait(end)?;
         }
         self.port.notify().map_err(|_| Error::Closed)
     }
@@ -216,7 +232,13 @@ impl Playback {
     /// porta si chiude.
     #[must_use]
     pub fn handles(&self) -> [&Handle; 2] {
-        [self.port.event(), &self.channel.0]
+        self.news.handles()
+    }
+
+    /// Gli stessi oggetti, per chi li attende mentre un altro thread può lasciare la porta.
+    #[must_use]
+    pub fn news(&self) -> &Arc<News> {
+        &self.news
     }
 
     /// Periodi che il servizio non ha ancora preso.
@@ -229,7 +251,7 @@ impl Playback {
     pub fn drain(&self, timeout: Option<Duration>) -> Result<(), Error> {
         let end = timeout.map(|timeout| nova_rt::now() + timeout);
         while self.waiting()? > 0 {
-            wait_news(self.port.event(), &self.channel, end)?;
+            self.news.wait(end)?;
         }
         Ok(())
     }
@@ -238,10 +260,27 @@ impl Playback {
 /// Porta per registrare.
 pub struct Recording {
     port: Receiver,
-    channel: Channel,
+    news: Arc<News>,
 }
 
 impl Recording {
+    /// Come [`Playback::handles`]: uno cambia quando c'è un nuovo periodo o quando la porta si chiude.
+    #[must_use]
+    pub fn handles(&self) -> [&Handle; 2] {
+        self.news.handles()
+    }
+
+    /// Gli stessi oggetti, per chi li attende mentre un altro thread può lasciare la porta.
+    #[must_use]
+    pub fn news(&self) -> &Arc<News> {
+        &self.news
+    }
+
+    /// Periodi pronti da leggere.
+    pub fn waiting(&self) -> Result<u32, Error> {
+        Ok(self.port.waiting()?)
+    }
+
     /// Attende il prossimo periodo. Chi non legge in tempo perde periodi interi.
     pub fn read(&mut self, timeout: Option<Duration>) -> Result<Period, Error> {
         let end = timeout.map(|timeout| nova_rt::now() + timeout);
@@ -250,7 +289,7 @@ impl Recording {
                 self.port.notify().map_err(|_| Error::Closed)?;
                 return Ok(period);
             }
-            wait_news(self.port.event(), &self.channel, end)?;
+            self.news.wait(end)?;
         }
     }
 }

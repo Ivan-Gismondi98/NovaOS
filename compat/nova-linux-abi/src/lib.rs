@@ -15,6 +15,7 @@ mod executable;
 mod names;
 mod paths;
 mod records;
+mod sound;
 mod stack;
 
 pub use addresses::{IPV4, IPV6, MAX_ADDRESS, address_family, read_address, write_address};
@@ -24,6 +25,7 @@ pub use executable::{Executable, ProgramError, Segment};
 pub use names::{Failure, Question};
 pub use paths::{MAX_PATH, Paths, Place, absolute};
 pub use records::{FileKind, FileRecord, push_entry};
+pub use sound::{Frame, Samples, SoundFormat, SoundReader, SoundWriter};
 pub use stack::{Auxiliary, Start, TooLong};
 
 /// Byte di una pagina.

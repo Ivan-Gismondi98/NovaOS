@@ -275,7 +275,8 @@ Peso 3, conclusa.
 - QEMU, `linux-pacchetti`: programmi Linux installati come applicazioni
 - QEMU, `linux-terminale`: shell ed editor da un terminale
 - da fare: programmi con finestre
-- da fare: audio e periferiche
+- QEMU, `linux-audio`: suono, con l'interfaccia OSS
+- da fare: microfono, ALSA e PulseAudio senza configurazione, altre periferiche
 
 ## Fase 15: Installazione, riparazione e copie di sicurezza
 

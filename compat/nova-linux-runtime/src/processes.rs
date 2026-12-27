@@ -480,6 +480,13 @@ fn give(
     if let Some(network) = files.share_network() {
         send(Kind::Service, SERVICE.as_bytes(), Some(network.0.0))?;
     }
+    if let Some(audio) = files.share_audio() {
+        send(
+            Kind::Service,
+            nova_audio_client::SERVICE.as_bytes(),
+            Some(audio.0.0),
+        )?;
+    }
     if let Some(terminal) = terminal {
         let channel = terminal.share().map_err(convert)?;
         send(Kind::Service, terminal::SERVICE.as_bytes(), Some(channel.0))?;

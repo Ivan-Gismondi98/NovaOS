@@ -153,7 +153,9 @@ impl Pause {
     pub(crate) fn fits(&self) -> bool {
         let count = match &self.event {
             // Ogni flusso ne ha al massimo due.
-            Event::Files(files, others) => 2 * files.len() + others.len(),
+            Event::Files(files, others) => {
+                2 * files.len() + others.iter().flat_map(Waited::handles).flatten().count()
+            }
             Event::Handles(handles) => handles.len(),
             _ => 0,
         };
@@ -173,7 +175,7 @@ impl Pause {
                 let handles = files
                     .iter()
                     .flat_map(|(open, wanted)| open.handles(*wanted));
-                let others = others.iter().map(Waited::handle);
+                let others = others.iter().flat_map(Waited::handles).flatten();
                 self.wait_all(handles.flatten().chain(others));
             }
             Event::Handles(handles) => self.wait_all(handles),

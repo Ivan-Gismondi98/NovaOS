@@ -17,6 +17,7 @@ mod memory;
 mod polls;
 mod processes;
 mod sockets;
+mod sound;
 mod startup;
 mod threads;
 
@@ -67,13 +68,15 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
         state,
         signals,
         network,
+        audio,
         terminal,
         streams,
     } = environment;
     // Senza un terminale il programma può comunque funzionare.
     let terminal = terminal.and_then(|channel| Terminal::connect(channel).ok());
     let terminal = terminal.map(Rc::new);
-    let Ok(mut files) = Files::new(folders, &directory, streams, network, terminal.clone()) else {
+    let services = (network, audio.map(Rc::new));
+    let Ok(mut files) = Files::new(folders, &directory, streams, services, terminal.clone()) else {
         panic!("cartelle non utilizzabili");
     };
     if files.inherit(inherited).is_none() {

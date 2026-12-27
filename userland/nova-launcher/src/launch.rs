@@ -120,7 +120,7 @@ pub fn command(
     if let Some(secrets) = secrets.filter(|_| !is_linux) {
         give(&mut command, nova_secrets_client::SERVICE, secrets.0);
     }
-    if let Some(audio) = audio.filter(|_| !is_linux) {
+    if let Some(audio) = audio {
         give(&mut command, nova_audio_client::SERVICE, audio.0);
     }
     if allowed.contains(Resource::Notifications)

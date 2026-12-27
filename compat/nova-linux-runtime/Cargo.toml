@@ -13,6 +13,7 @@ test = false
 bench = false
 
 [dependencies]
+nova-audio-client = { path = "../../audio/nova-audio-client" }
 nova-linux-abi = { path = "../nova-linux-abi" }
 nova-linux-signals = { path = "../nova-linux-signals" }
 nova-net-client = { path = "../../network/nova-net-client" }
