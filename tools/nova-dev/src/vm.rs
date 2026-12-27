@@ -216,7 +216,8 @@ pub(crate) fn boot(
     }
     match scenario.devices {
         Devices::Disks(_) | Devices::UsbDisks => disk::check(&work_dir.0)?,
-        Devices::ExternalDisks | Devices::UsbInteraction => external::check(&work_dir.0)?,
+        Devices::ExternalDisks => external::check_changed(&work_dir.0)?,
+        Devices::UsbInteraction => external::check(&work_dir.0)?,
         Devices::Backups => backups::check(&work_dir.0, &String::from_utf8_lossy(&output))?,
         Devices::Volume => volume::check(&work_dir.0)?,
         Devices::Volumes => volume::check_managed(&work_dir.0)?,

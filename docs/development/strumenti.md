@@ -26,7 +26,7 @@ Rimozione: `sudo apt-get remove <pacchetto>`.
 | `mtools` | immagini FAT | `4.0.43-1build1` | 4.0.43 | GPL-3.0-or-later |
 | `e2fsprogs` | crea e controlla filesystem ext4 nelle prove | `1.47.0-2.4~exp1ubuntu4.1` | non rilevata | GPL-2.0 |
 
-`exfatprogs` (1.2.2, GPL-2.0) è facoltativo: se è installato, le prove controllano con `fsck.exfat` i volumi exFAT che creano.
+`dosfstools` (4.2, GPL-3.0) ed `exfatprogs` (1.2.2, GPL-2.0) sono facoltativi: se sono installati, le prove controllano con `fsck.fat` e `fsck.exfat` i volumi che creano o modificano.
 
 `ntfs-3g` (2022.10.3, GPL-2.0) e `attr` servono solo a ricreare il volume NTFS di prova, già presente nel repository.
 

@@ -1,10 +1,13 @@
 //! Prove dei dischi esterni, collegati e tolti da tools/nova-dev, `external.rs`: i due file vanno cambiati insieme.
 
+use core::time::Duration;
+
 use nova_block::removable;
-use nova_file_protocol::{Access, Error, Options, Reply};
+use nova_file_protocol::{Access, Error, Options, Reply, Request};
 use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
 use nova_rt::process::Program;
 use nova_usb_driver::MANIFEST;
+use nova_vfs::Kind;
 use nova_volumes::{
     ADD_CLIENT, ADD_SOURCE, DISK_LOST, DISK_READY, Id, OPEN, REFUSED, Refusal, SOURCE_LOST, State,
     Volume, external,
@@ -81,10 +84,25 @@ impl User {
     }
 
     fn open(&self, id: &Id) -> Client {
-        let answer = request(&self.channel, external::OPEN, id);
+        self.open_as(external::OPEN, id)
+    }
+
+    fn open_as(&self, kind: u32, id: &Id) -> Client {
+        let answer = request(&self.channel, kind, id);
         match (answer.kind, answer.handle) {
             (external::OPENED, Some(folder)) => Client::new(Channel(folder)),
             _ => panic!("volume non aperto"),
+        }
+    }
+
+    /// Chiude un volume: quando non risulta più in uso il disco si può togliere.
+    fn close(&self, index: u32, id: &Id) {
+        let answer = request(&self.channel, external::CLOSE, id);
+        assert!(answer.kind == external::CLOSING, "chiusura negata");
+        let end = nova_rt::now() + Duration::from_secs(20);
+        while self.volume(index).map(|volume| volume.state) != Some(State::Idle) {
+            assert!(nova_rt::now() < end, "volume ancora in uso");
+            ok(nova_rt::sleep(Duration::from_millis(10)));
         }
     }
 
@@ -183,7 +201,11 @@ pub(crate) fn use_external_disks(handle: u64) {
     ntfs.expect_large("Vacanze al mare/copia.raw", LARGE);
     ntfs.expect_content("Molti nomi/Nome numero 149.txt", TEXT);
     assert!(ntfs.try_open(CREATE, "nuovo.txt") == DENIED);
+    user.expect_refusal(external::CHANGE, &volume.id, Refusal::Unsupported);
     let _ = nova_rt::log("Disco NTFS letto");
+    let client = change(&user, 0, client);
+    let exfat = change(&user, 1, exfat);
+    let _ = nova_rt::log("Dischi FAT ed exFAT modificati");
     let _ = nova_rt::log("Altri dischi esterni provati");
 
     session.close(&controller);
@@ -202,6 +224,39 @@ pub(crate) fn use_external_disks(handle: u64) {
     drop(user);
     manager.stop();
     let _ = nova_rt::log("Driver dei dischi esterni chiuso");
+}
+
+/// Modifica un volume che qualcuno stava leggendo, poi lo riapre in lettura.
+fn change(user: &User, index: u32, reader: Client) -> Client {
+    let Some(volume) = user.volume(index) else {
+        panic!("volume assente");
+    };
+    user.expect_refusal(external::CHANGE, &volume.id, Refusal::Busy);
+    user.close(index, &volume.id);
+    expect_closed(&reader.channel);
+
+    let client = user.open_as(external::CHANGE, &volume.id);
+    let folder = b"Creata da NOVA OS";
+    client.succeed(Request::CreateDirectory { path: folder });
+    client.write("Creata da NOVA OS/prova.txt", TEXT);
+    client.write("Creata da NOVA OS/Da rinominare", TEXT);
+    client.succeed(Request::Rename {
+        from: b"Creata da NOVA OS/Da rinominare",
+        to: "Creata da NOVA OS/Perché no.txt".as_bytes(),
+    });
+    client.write("Da eliminare", TEXT);
+    let path = b"Da eliminare";
+    client.succeed(Request::Remove {
+        kind: Kind::File,
+        path,
+    });
+    user.close(index, &volume.id);
+    expect_closed(&client.channel);
+
+    let reader = user.open(&volume.id);
+    reader.expect_content("Creata da NOVA OS/prova.txt", TEXT);
+    reader.expect_content("Creata da NOVA OS/Perché no.txt", TEXT);
+    reader
 }
 
 #[track_caller]

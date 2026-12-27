@@ -9,6 +9,8 @@ use crate::{
 
 /// Tipo delle partizioni dati di Windows: FAT, exFAT oppure NTFS.
 pub const WINDOWS_DATA: Guid = Guid::new(0xebd0_a0a2_b9e5_4433_87c0_68b6_b726_99c7);
+/// Come [`WINDOWS_DATA`], ma contiene NTFS, che si può solo leggere. Questo valore non è mai sul disco.
+pub const NTFS_DATA: Guid = Guid::new(0x4e4f_5641_4e54_4653);
 
 const ENTRIES: usize = 446;
 const ENTRY: usize = 16;
@@ -19,6 +21,23 @@ const ENTRY: usize = 16;
 /// Con il formato precedente gli identificatori non esistono: si ricavano dal contenuto, e restano uguali finché il
 /// disco non viene formattato di nuovo. Mancano le partizioni logiche, contenute in una estesa.
 pub fn read_external<E>(
+    sectors: u64,
+    mut read: impl FnMut(u64, &mut Sector) -> Result<(), E>,
+) -> Result<Table, Error<E>> {
+    let mut table = read_table(sectors, &mut read)?;
+    // Windows usa lo stesso tipo per tutti i suoi filesystem.
+    let partitions = table.partitions.iter_mut().flatten();
+    for partition in partitions.filter(|partition| partition.kind == WINDOWS_DATA) {
+        let mut start = [0; _];
+        read(partition.first, &mut start).map_err(Error::Disk)?;
+        if is_ntfs(&start) {
+            partition.kind = NTFS_DATA;
+        }
+    }
+    Ok(table)
+}
+
+fn read_table<E>(
     sectors: u64,
     mut read: impl FnMut(u64, &mut Sector) -> Result<(), E>,
 ) -> Result<Table, Error<E>> {

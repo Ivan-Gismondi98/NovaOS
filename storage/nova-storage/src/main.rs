@@ -48,7 +48,6 @@ const DISK_FAILED: u32 = 2;
 /// Filesystem della partizione.
 enum Files {
     Ext4(Box<Ext4FileSystem<Partition>>),
-    /// Solo in lettura.
     Fat(Box<FatFileSystem<Partition>>),
     /// Solo in lettura.
     Ntfs(Box<NtfsFileSystem<Partition>>),
@@ -75,7 +74,7 @@ extern "C" fn start(_: u64, _: u64, owner: u64) -> ! {
     };
     let result = match files {
         Files::Ext4(files) => serve(&owner, *files).and_then(Ext4FileSystem::unmount),
-        Files::Fat(files) => serve(&owner, *files).map(drop),
+        Files::Fat(files) => serve(&owner, *files).and_then(FatFileSystem::unmount),
         Files::Ntfs(files) => serve(&owner, *files).map(drop),
     };
     match result {
@@ -106,11 +105,12 @@ fn mount(owner: &Channel) -> Result<Files, Error> {
     } else if nova_ntfs::is_present(&mut disk)? {
         Files::Ntfs(Box::new(NtfsFileSystem::mount(disk)?))
     } else {
-        Files::Fat(Box::new(FatFileSystem::mount(disk)?))
+        Files::Fat(Box::new(FatFileSystem::mount_to_change(disk, now)?))
     };
     let is_read_only = match &files {
         Files::Ext4(files) => files.is_read_only(),
-        Files::Fat(_) | Files::Ntfs(_) => true,
+        Files::Fat(files) => files.is_read_only(),
+        Files::Ntfs(_) => true,
     };
     tell(owner, owner::READY, is_read_only.into()).map_err(|_| Error::Request)?;
     Ok(files)

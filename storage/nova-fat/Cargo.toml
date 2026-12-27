@@ -1,6 +1,6 @@
 [package]
 name = "nova-fat"
-description = "Lettura dei filesystem FAT di NOVA OS"
+description = "Filesystem FAT ed exFAT di NOVA OS"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

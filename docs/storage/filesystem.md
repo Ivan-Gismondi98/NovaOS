@@ -1,6 +1,6 @@
 # Filesystem
 
-NOVA OS usa ext4 per la prima versione, tramite la libreria Rust `rsext4`. Dai [dischi esterni](dischi-esterni.md) legge anche [FAT, exFAT](#fat-ed-exfat) e [NTFS](#ntfs). Il confronto con le alternative è nella [decisione 0018](../decisions/0018-filesystem.md).
+NOVA OS usa ext4 per la prima versione, tramite la libreria Rust `rsext4`. Sui [dischi esterni](dischi-esterni.md) legge e scrive anche [FAT ed exFAT](#fat-ed-exfat), e legge [NTFS](#ntfs). Il confronto con le alternative è nella [decisione 0018](../decisions/0018-filesystem.md).
 
 I programmi non usano queste librerie direttamente, ma il [servizio dei file](servizio-dei-file.md).
 
@@ -10,7 +10,7 @@ I programmi non usano queste librerie direttamente, ma il [servizio dei file](se
 |---|---|
 | `storage/nova-vfs` | Interfaccia comune dei filesystem e regole dei nomi |
 | `storage/nova-filesystem` | ext4 dietro quell'interfaccia |
-| `storage/nova-fat` | FAT12, FAT16, FAT32 ed exFAT, in sola lettura |
+| `storage/nova-fat` | FAT12, FAT16, FAT32 ed exFAT |
 | `storage/nova-ntfs` | NTFS, in sola lettura |
 | `third_party/rsext4` | Copia corretta della libreria |
 
@@ -26,8 +26,13 @@ Chi usa i file dipende solo da `nova-vfs`: si può aggiungere o cambiare filesys
 
 ## FAT ed exFAT
 
-- Solo lettura: ogni modifica dà un errore.
+Si apre in sola lettura con `mount`, e per modificarlo con `mount_to_change`. I motivi delle scelte sono nella [decisione 0123](../decisions/0123-scrittura-fat-exfat.md).
+
 - I nomi lunghi si leggono come li hanno scritti gli altri sistemi. Maiuscole e minuscole non contano.
+- Non si possono creare nomi che Windows rifiuta, come `a:b`, `CON` o quelli che finiscono con un punto.
+- **Non esiste un registro delle modifiche.** Le scritture seguono un ordine che protegge gli altri file: dopo un'interruzione può restare spazio occupato da nessuno, che si recupera con un controllo del disco.
+- Mentre ci sono modifiche in sospeso il volume risulta non chiuso, e un altro sistema propone di controllarlo. Dopo `sync` risulta chiuso, a meno che un file rimosso sia ancora in uso.
+- Un volume trovato non chiuso si può modificare, ma resta segnato così finché qualcuno non lo controlla.
 - Un file o una cartella con una struttura danneggiata dà un errore; gli altri restano leggibili.
 - Le date di FAT non hanno un fuso orario: valgono come se fossero UTC. Quelle di exFAT di solito lo indicano, e viene applicato.
 - Con exFAT ogni elemento ha una somma di controllo: se è sbagliata, non compare nella cartella. I nomi oltre i 255 byte in UTF-8 si vedono accorciati, perché non ne esiste uno breve.

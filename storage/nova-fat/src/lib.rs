@@ -1,7 +1,8 @@
 //! Lettura dei filesystem FAT12, FAT16, FAT32 ed exFAT, usati da chiavette e schede di memoria.
 //!
-//! Offre l'interfaccia comune [`nova_vfs::FileSystem`], in sola lettura: questi formati non hanno un registro delle
-//! modifiche, e una scrittura interrotta può rovinare anche gli altri file.
+//! Offre l'interfaccia comune [`nova_vfs::FileSystem`]. Questi formati non hanno un registro delle modifiche: l'ordine
+//! delle scritture evita che un'interruzione rovini gli altri file, ma può lasciare spazio occupato da nessuno. Mentre
+//! ci sono modifiche in sospeso il volume risulta non chiuso, così un altro sistema propone di controllarlo.
 //!
 //! Il disco può essere danneggiato o preparato da altri. Ogni valore si controlla prima dell'uso, e nessuna catena
 //! di blocchi si segue più a lungo di quanto il disco permetta.
@@ -9,7 +10,11 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+extern crate alloc;
+
 mod blocks;
+mod cache;
+mod changes;
 mod entry;
 mod exfat;
 mod fat;
@@ -17,7 +22,10 @@ mod layout;
 
 use nova_vfs::{Disk, Error, FileSystem, Info, Kind, Name, Node, Position, Space};
 
-use blocks::{Blocks, Cache, Chain, Place};
+use blocks::{Blocks, Chain, Place};
+use cache::Sector;
+use changes::Changes;
+pub use changes::Now;
 use entry::{ShortName, Text};
 use layout::Layout;
 
@@ -35,14 +43,18 @@ pub struct FatFileSystem<D> {
     format: Format,
     /// Blocchi liberi.
     free: u64,
+    changes: Changes,
 }
 
 /// File o cartella, con i blocchi del suo contenuto.
+#[derive(Clone, Copy)]
 struct Element {
     info: Info,
     chain: Chain,
     /// Byte già scritti. Quelli che seguono, fino alla lunghezza, valgono zero.
     written: u64,
+    /// Il contenuto non si può cambiare.
+    is_protected: bool,
 }
 
 /// Elemento trovato in una cartella.
@@ -75,14 +87,15 @@ impl Found {
 }
 
 impl<D: Disk> FatFileSystem<D> {
+    /// Comincia a usare il filesystem, in sola lettura.
     pub fn mount(mut disk: D) -> Result<Self, Error> {
-        let mut first = Cache::EMPTY;
-        let first = first.read(&mut disk, 0)?;
-        let (format, area) = if exfat::Description::is_present(first) {
-            let description = exfat::Description::read(first, disk.sectors())?;
+        let mut first: Sector = [0; _];
+        disk.read(0, &mut first).map_err(|_| Error::Device)?;
+        let (format, area) = if exfat::Description::is_present(&first) {
+            let description = exfat::Description::read(&first, disk.sectors())?;
             (Format::ExFat(description), description.area)
         } else {
-            let layout = Layout::read(first, disk.sectors())?;
+            let layout = Layout::read(&first, disk.sectors())?;
             (Format::Fat(layout), layout.area)
         };
         let mut blocks = Blocks::new(disk, area);
@@ -94,13 +107,24 @@ impl<D: Disk> FatFileSystem<D> {
             blocks,
             format,
             free,
+            changes: Changes::default(),
         })
     }
 
     fn element(&mut self, node: Node) -> Result<Element, Error> {
+        if let Some(element) = self.changes.element(node) {
+            return Ok(element);
+        }
+        let mut element = self.stored(self.changes.position(node))?;
+        element.info.node = node;
+        Ok(element)
+    }
+
+    /// Elemento come si trova sul disco.
+    fn stored(&mut self, position: Node) -> Result<Element, Error> {
         match &self.format {
-            Format::Fat(layout) => fat::element(&mut self.blocks, layout, node),
-            Format::ExFat(_) => exfat::element(&mut self.blocks, node),
+            Format::Fat(layout) => fat::element(&mut self.blocks, layout, position),
+            Format::ExFat(_) => exfat::element(&mut self.blocks, position),
         }
     }
 
@@ -116,6 +140,29 @@ impl<D: Disk> FatFileSystem<D> {
             return Err(Error::NotDirectory);
         }
         Ok(Place::Chain(element.chain))
+    }
+
+    /// Cerca un nome in una cartella.
+    fn look(&mut self, directory: Node, name: &str) -> Result<Option<Found>, Error> {
+        if self.changes.is_removed(directory) {
+            return Ok(None);
+        }
+        let place = self.place(directory)?;
+        let mut position = 0;
+        while let Some(found) = self.find_from(place, position)? {
+            if found.is(name) {
+                return Ok(Some(found));
+            }
+            position = found.next;
+        }
+        Ok(None)
+    }
+
+    /// Informazioni aggiornate con le modifiche non ancora scritte.
+    fn current(&self, info: Info) -> Info {
+        let node = self.changes.node(info.node);
+        let element = self.changes.element(node);
+        element.map_or(Info { node, ..info }, |element| element.info)
     }
 
     /// Primo elemento a partire da questa posizione.
@@ -153,16 +200,9 @@ impl<D: Disk> FileSystem for FatFileSystem<D> {
     }
 
     fn find(&mut self, directory: Node, name: Name<'_>) -> Result<Info, Error> {
-        let place = self.place(directory)?;
         let name = str::from_utf8(name.bytes()).map_err(|_| Error::NotFound)?;
-        let mut position = 0;
-        while let Some(found) = self.find_from(place, position)? {
-            if found.is(name) {
-                return Ok(found.info);
-            }
-            position = found.next;
-        }
-        Err(Error::NotFound)
+        let found = self.look(directory, name)?.ok_or(Error::NotFound)?;
+        Ok(self.current(found.info))
     }
 
     fn list(
@@ -171,6 +211,9 @@ impl<D: Disk> FileSystem for FatFileSystem<D> {
         position: Position,
         visit: &mut dyn FnMut(Name<'_>, Node, Kind) -> bool,
     ) -> Result<Position, Error> {
+        if self.changes.is_removed(directory) {
+            return Ok(Position::End);
+        }
         let place = self.place(directory)?;
         let mut position = match position {
             Position::Start => 0,
@@ -183,27 +226,32 @@ impl<D: Disk> FileSystem for FatFileSystem<D> {
             let Some(name) = found.name() else {
                 continue;
             };
-            if !visit(name, found.info.node, found.info.kind) {
+            let node = self.changes.node(found.info.node);
+            if !visit(name, node, found.info.kind) {
                 return Ok(Position::At([found.start, 0]));
             }
         }
         Ok(Position::End)
     }
 
-    fn create(&mut self, _: Node, _: Name<'_>, _: Kind) -> Result<Info, Error> {
-        Err(Error::ReadOnly)
+    fn create(&mut self, directory: Node, name: Name<'_>, kind: Kind) -> Result<Info, Error> {
+        self.change(|files| files.create_element(directory, name, kind))
     }
 
-    fn remove(&mut self, _: Node, _: Name<'_>) -> Result<Option<Node>, Error> {
-        Err(Error::ReadOnly)
+    fn remove(&mut self, directory: Node, name: Name<'_>) -> Result<Option<Node>, Error> {
+        self.change(|files| files.remove_element(directory, name).map(Some))
     }
 
-    fn rename(&mut self, _: (Node, Name<'_>), _: (Node, Name<'_>)) -> Result<Option<Node>, Error> {
-        Err(Error::ReadOnly)
+    fn rename(
+        &mut self,
+        from: (Node, Name<'_>),
+        to: (Node, Name<'_>),
+    ) -> Result<Option<Node>, Error> {
+        self.change(|files| files.rename_element(from, to))
     }
 
-    fn release(&mut self, _: Node) -> Result<(), Error> {
-        Err(Error::ReadOnly)
+    fn release(&mut self, node: Node) -> Result<(), Error> {
+        self.change(|files| files.release_element(node))
     }
 
     fn read(&mut self, node: Node, position: u64, target: &mut [u8]) -> Result<usize, Error> {
@@ -226,16 +274,16 @@ impl<D: Disk> FileSystem for FatFileSystem<D> {
         Ok(length)
     }
 
-    fn write(&mut self, _: Node, _: u64, _: &[u8]) -> Result<(), Error> {
-        Err(Error::ReadOnly)
+    fn write(&mut self, node: Node, position: u64, source: &[u8]) -> Result<(), Error> {
+        self.change(|files| files.write_file(node, position, source))
     }
 
-    fn set_length(&mut self, _: Node, _: u64) -> Result<(), Error> {
-        Err(Error::ReadOnly)
+    fn set_length(&mut self, node: Node, length: u64) -> Result<(), Error> {
+        self.change(|files| files.set_file_length(node, length))
     }
 
     fn sync(&mut self) -> Result<(), Error> {
-        Ok(())
+        self.save_all()
     }
 }
 

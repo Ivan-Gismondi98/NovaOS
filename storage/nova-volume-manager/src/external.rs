@@ -5,7 +5,7 @@
 use nova_block::removable;
 use nova_block_client::RemoteDisk;
 use nova_file_protocol::Access;
-use nova_partition::LINUX_DATA;
+use nova_partition::{LINUX_DATA, WINDOWS_DATA};
 use nova_rt::ipc::{Channel, Event, Handle, Message, Received};
 use nova_rt::{CallError, Rights};
 use nova_volumes::{Id, OpenRequest, Phase, Refusal, SOURCE_LOST, Volume, external};
@@ -211,7 +211,7 @@ impl Manager {
         let id = self.find_external(data)?;
         if can_change {
             let entry = self.catalog.find(&id).ok_or(Refusal::Missing)?;
-            if entry.partition.kind != LINUX_DATA {
+            if !matches!(entry.partition.kind, LINUX_DATA | WINDOWS_DATA) {
                 return Err(Refusal::Unsupported);
             }
             if let Phase::Active { service, .. } = &entry.phase

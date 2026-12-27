@@ -1,17 +1,24 @@
 //! Descrizioni nelle cartelle: ogni elemento ne ha una, preceduta da quelle con il nome lungo.
 
-use nova_vfs::{Info, Kind, MAX_NAME, Node, SECTOR};
+use alloc::vec::Vec;
+
+use nova_vfs::{Error, Info, Kind, MAX_NAME, Node, SECTOR};
 
 /// Byte di una descrizione.
 pub(crate) const ENTRY: usize = 32;
+/// Descrizione come si trova sul disco.
+pub(crate) type Raw = [u8; ENTRY];
 
 const HIDDEN_NAME: u8 = 0x0f;
 const VOLUME: u8 = 1 << 3;
+const PROTECTED: u8 = 1;
 const DIRECTORY: u8 = 1 << 4;
-const REMOVED: u8 = 0xe5;
+/// Modificato dall'ultima copia di sicurezza.
+const ARCHIVE: u8 = 1 << 5;
+pub(crate) const REMOVED: u8 = 0xe5;
 
 #[derive(Clone, Copy)]
-pub(crate) struct Entry([u8; ENTRY]);
+pub(crate) struct Entry(pub(crate) Raw);
 
 impl Entry {
     pub(crate) fn read(sector: &[u8; SECTOR], index: usize) -> Self {
@@ -39,6 +46,66 @@ impl Entry {
     /// File o cartella. Sono esclusi il nome del disco, `.` e `..`.
     pub(crate) fn is_used(&self) -> bool {
         self.0[0] != REMOVED && self.attributes() & VOLUME == 0 && self.0[0] != b'.'
+    }
+
+    /// Il posto si può usare per un altro elemento.
+    pub(crate) fn is_free(first: u8) -> bool {
+        matches!(first, 0 | REMOVED)
+    }
+
+    /// Chi l'ha scritto non vuole che il contenuto cambi.
+    pub(crate) fn is_protected(&self) -> bool {
+        self.attributes() & PROTECTED != 0
+    }
+
+    /// Descrizione di un elemento nuovo, ancora senza nome.
+    pub(crate) fn new(kind: Kind, now: u64) -> Self {
+        let mut entry = Self([0; ENTRY]);
+        entry.0[11] = match kind {
+            Kind::Directory => DIRECTORY,
+            _ => ARCHIVE,
+        };
+        let (date, time) = encode(now);
+        entry.put(14, time);
+        entry.put(16, date);
+        entry.put(18, date);
+        entry
+    }
+
+    /// Descrizione di `.` o `..`, con il primo blocco della cartella che indica.
+    pub(crate) fn link(name: &[u8], first: u32, now: u64) -> Self {
+        let mut entry = Self::new(Kind::Directory, now);
+        entry.0[..11].fill(b' ');
+        entry.0[..name.len()].copy_from_slice(name);
+        entry.set_content(first, 0, now);
+        entry
+    }
+
+    fn put(&mut self, offset: usize, value: u16) {
+        self.0[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+    }
+
+    pub(crate) fn set_content(&mut self, first: u32, length: u32, now: u64) {
+        self.set_first(first);
+        self.0[28..].copy_from_slice(&length.to_le_bytes());
+        let (date, time) = encode(now);
+        self.put(22, time);
+        self.put(24, date);
+        if self.attributes() & DIRECTORY == 0 {
+            self.0[11] |= ARCHIVE;
+        }
+    }
+
+    pub(crate) fn set_first(&mut self, first: u32) {
+        self.put(20, (first >> 16) as u16);
+        self.put(26, first as u16);
+    }
+
+    /// Prende tutto da un altro elemento, tranne il nome.
+    pub(crate) fn replace(&mut self, other: &Self) {
+        let case = self.0[12];
+        self.0[11..].copy_from_slice(&other.0[11..]);
+        self.0[12] = case;
     }
 
     fn kind(&self) -> Kind {
@@ -126,6 +193,11 @@ impl ShortName {
 const PART: usize = 13;
 const MAX_PARTS: usize = 20;
 
+/// Segna la parte finale di un nome lungo, che è la prima sul disco.
+const LAST: u8 = 0x40;
+/// Posti delle unità in una parte.
+const OFFSETS: [usize; PART] = [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30];
+
 /// Nome lungo, letto una parte alla volta a partire dall'ultima.
 pub(crate) struct LongName {
     units: [u16; PART * MAX_PARTS],
@@ -149,8 +221,6 @@ impl Default for LongName {
 impl LongName {
     /// Aggiunge una parte. Vero se con questa comincia un nome nuovo.
     pub(crate) fn add(&mut self, entry: &Entry) -> bool {
-        const LAST: u8 = 0x40;
-        const OFFSETS: [usize; PART] = [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30];
         let (order, checksum) = (entry.0[0], entry.0[13]);
         let number = usize::from(order & !LAST);
         let is_new = order & LAST != 0;
@@ -221,6 +291,137 @@ impl Text {
     }
 }
 
+/// Un nome accettato anche da Windows: gli altri sarebbero difficili da aprire o eliminare.
+pub(crate) fn check_name(name: &str) -> Result<(), Error> {
+    let is_wrong = |character: char| character < ' ' || "\"*/:<>?\\|\u{7f}".contains(character);
+    if name.contains(is_wrong) || name.ends_with([' ', '.']) || name.encode_utf16().count() > 255 {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
+/// Nome breve, come si trova sul disco.
+type Short = [u8; 11];
+
+/// Parti del nome breve ricavate da uno lungo. Falso se si perde qualcosa.
+fn shorten(name: &str) -> (Short, bool) {
+    let mut short = [b' '; 11];
+    let mut is_exact = true;
+    let (base, extension) = match name.trim_start_matches('.').rsplit_once('.') {
+        Some(parts) => parts,
+        None => (name, ""),
+    };
+    for (text, target) in [(base, 0..8), (extension, 8..11)] {
+        let mut places = short[target].iter_mut();
+        for character in text.chars() {
+            if matches!(character, ' ' | '.') {
+                is_exact = false;
+                continue;
+            }
+            let is_valid =
+                character.is_ascii_alphanumeric() || "!#$%&'()-@^_`{}~".contains(character);
+            let byte = if is_valid { character as u8 } else { b'_' };
+            is_exact &= is_valid && !byte.is_ascii_lowercase();
+            match places.next() {
+                Some(place) => *place = byte.to_ascii_uppercase(),
+                None => is_exact = false,
+            }
+        }
+    }
+    (short, is_exact && short[0] != b' ')
+}
+
+/// Nomi brevi tra cui scegliere, dal migliore.
+pub(crate) struct ShortNames {
+    base: Short,
+    is_exact: bool,
+    sum: u16,
+    /// Un bit per ogni nome già usato nella cartella.
+    used: u64,
+}
+
+impl ShortNames {
+    const COUNT: u32 = 64;
+
+    pub(crate) fn new(name: &str) -> Self {
+        let (base, is_exact) = shorten(name);
+        let sum = name.encode_utf16();
+        let sum = sum.fold(0_u16, |sum, unit| sum.wrapping_mul(37).wrapping_add(unit));
+        Self {
+            base,
+            is_exact,
+            sum,
+            used: 0,
+        }
+    }
+
+    fn candidate(&self, number: u32) -> Short {
+        let mut name = self.base;
+        if self.is_exact && number == 0 {
+            return name;
+        }
+        // Con molti nomi simili i numeri non basterebbero: si aggiunge una parte che dipende dal nome intero.
+        const HEXADECIMAL: &[u8; 16] = b"0123456789ABCDEF";
+        let value = self.sum.wrapping_add(number as u16);
+        let digits = [12, 8, 4, 0].map(|shift| HEXADECIMAL[usize::from(value >> shift & 0xf)]);
+        let (keep, middle, last) = if number < 4 {
+            (6, &[][..], b'1' + number as u8)
+        } else {
+            (2, &digits[..], b'1')
+        };
+        let length = name[..keep]
+            .iter()
+            .position(|byte| *byte == b' ')
+            .unwrap_or(keep);
+        name[length..8].fill(b' ');
+        let end = length + middle.len();
+        name[length..end].copy_from_slice(middle);
+        name[end] = b'~';
+        name[end + 1] = last;
+        name
+    }
+
+    /// Esclude un nome già presente.
+    pub(crate) fn exclude(&mut self, entry: &Entry) {
+        for number in 0..Self::COUNT {
+            if entry.0[..11] == self.candidate(number) {
+                self.used |= 1 << number;
+            }
+        }
+    }
+
+    /// Descrizioni da scrivere: il nome lungo, se serve, e quella dell'elemento.
+    pub(crate) fn finish(&self, name: &str, mut entry: Entry) -> Result<Vec<Raw>, Error> {
+        let number = self.used.trailing_ones();
+        if number >= Self::COUNT {
+            return Err(Error::Full);
+        }
+        entry.0[..11].copy_from_slice(&self.candidate(number));
+        entry.0[12] = 0;
+        let mut entries = Vec::new();
+        if !(self.is_exact && number == 0) {
+            let units: Vec<u16> = name.encode_utf16().collect();
+            let parts = units.len().div_ceil(PART);
+            for number in (0..parts).rev() {
+                let mut part = Entry([0; ENTRY]);
+                let is_last = number + 1 == parts;
+                part.0[0] = (number + 1) as u8 | if is_last { LAST } else { 0 };
+                part.0[11] = HIDDEN_NAME;
+                part.0[13] = entry.checksum();
+                // Dopo il nome viene uno zero, poi si riempie.
+                let units = units[PART * number..].iter().copied().chain([0]);
+                let units = units.chain(core::iter::repeat(0xffff));
+                for (offset, unit) in OFFSETS.into_iter().zip(units) {
+                    part.put(offset, unit);
+                }
+                entries.push(part.0);
+            }
+        }
+        entries.push(entry.0);
+        Ok(entries)
+    }
+}
+
 /// Secondi dal 1970, da data e ora nel formato di FAT. Il fuso orario non è indicato: vale come se fosse UTC.
 pub(crate) fn seconds(date: u16, time: u16) -> u64 {
     let [year, month, day] = [date >> 9, date >> 5 & 0xf, date & 0x1f].map(u64::from);
@@ -232,14 +433,85 @@ pub(crate) fn seconds(date: u16, time: u16) -> u64 {
     let year = 1980 + year - u64::from(month <= 2);
     let month = (month + 9) % 12;
     let days = 365 * year + year / 4 - year / 100 + year / 400 + (153 * month + 2) / 5 + day - 1;
-    // Giorni tra il primo marzo dell'anno zero e il primo gennaio 1970.
-    const EPOCH: u64 = 719_468;
     ((days - EPOCH) * 24 + hours) * 3600 + minutes * 60 + pairs * 2
+}
+
+/// Giorni tra il primo marzo dell'anno zero e il primo gennaio 1970.
+const EPOCH: u64 = 719_468;
+
+/// Data e ora nel formato di FAT, che va dal 1980 al 2107.
+pub(crate) fn encode(seconds: u64) -> (u16, u16) {
+    const FIRST: u64 = 315_532_800;
+    const LAST: u64 = 4_354_819_198;
+    let seconds = seconds.clamp(FIRST, LAST);
+    let days = seconds / 86_400 + EPOCH;
+    let time = seconds % 86_400;
+    // Gli anni bisestili si ripetono ogni 400 anni, un'epoca. Anche qui l'anno comincia da marzo.
+    let day = days % 146_097;
+    let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
+    let day = day - (365 * year + year / 4 - year / 100);
+    let month = (5 * day + 2) / 153;
+    let day = day - (153 * month + 2) / 5 + 1;
+    let year = days / 146_097 * 400 + year + u64::from(month >= 10);
+    let month = (month + 2) % 12 + 1;
+    let date = (year - 1980) << 9 | month << 5 | day;
+    let [hours, minutes, pairs] = [time / 3600, time / 60 % 60, time % 60 / 2];
+    let time = hours << 11 | minutes << 5 | pairs;
+    (date as u16, time as u16)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dates_return_to_seconds() {
+        let step = 86_400 * 13 + 7201;
+        for time in (315_532_800..4_354_819_198).step_by(step) {
+            let (date, hour) = encode(time);
+            assert_eq!(seconds(date, hour), time / 2 * 2);
+        }
+        assert_eq!(encode(0), encode(315_532_800));
+        assert_eq!(encode(u64::MAX), encode(4_354_819_198));
+    }
+
+    #[test]
+    fn short_names_are_like_those_of_other_systems() {
+        let first = |name: &str, used: u32| {
+            let mut names = ShortNames::new(name);
+            for number in 0..used {
+                let mut entry = Entry::new(Kind::File, 0);
+                entry.0[..11].copy_from_slice(&names.candidate(number));
+                names.exclude(&entry);
+            }
+            let entries = names.finish(name, Entry::new(Kind::File, 0)).unwrap();
+            let short = Entry(*entries.last().unwrap()).short_name();
+            (alloc::string::String::from(short.text()), entries.len())
+        };
+        let expect = |name, used, short: &str, count| {
+            assert_eq!(first(name, used), (short.into(), count), "{name}");
+        };
+        expect("README.TXT", 0, "README.TXT", 1);
+        expect("README.TXT", 1, "README~2.TXT", 2);
+        expect("readme.txt", 0, "README~1.TXT", 2);
+        expect("Relazione finale.docx", 0, "RELAZI~1.DOC", 3);
+        expect("Relazione finale.docx", 3, "RELAZI~4.DOC", 3);
+        expect("a.b.c", 0, "AB~1.C", 2);
+        expect(".nascosto", 0, "NASCOS~1", 2);
+        expect("perché", 0, "PERCH_~1", 2);
+        assert!(first("Relazione finale.docx", 4).0.starts_with("RE"));
+        assert_eq!(first(&"n".repeat(255), 0).1, 21);
+    }
+
+    #[test]
+    fn names_refused_by_windows_are_refused() {
+        for name in ["a:b", "a?", "fine.", "fine ", "a\nb", "\\"] {
+            assert_eq!(check_name(name), Err(Error::Invalid), "{name}");
+        }
+        for name in ["Relazione (1).txt", ".nascosto", "日本 🎵", "a+b=c,[d]"] {
+            assert_eq!(check_name(name), Ok(()));
+        }
+    }
 
     #[test]
     fn dates_are_converted() {

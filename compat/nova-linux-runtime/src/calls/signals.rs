@@ -366,6 +366,9 @@ impl Linux {
 
     /// Raccoglie ciò che è arrivato da altri processi e dal tempo.
     pub(super) fn collect(&mut self) {
+        if self.is_waiting_for_children() {
+            self.processes.update();
+        }
         for (process, signals) in self.processes.receive() {
             for signal in 1..=SIGNALS as u64 {
                 if signals & bit(signal) != 0 {
@@ -377,9 +380,6 @@ impl Linux {
                     self.post(signal, None, information);
                 }
             }
-        }
-        if self.is_waiting_for_children() {
-            self.processes.update();
         }
         while let Some((process, status)) = self.processes.finished.pop() {
             let (code, status) = match status {

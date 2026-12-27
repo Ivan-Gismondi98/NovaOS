@@ -16,7 +16,9 @@ use nova_rt::device::{Control, Device};
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
 use nova_rt::{CallError, MAX_HANDLES, MAX_WAIT};
 
-pub const MAX_CLIENTS: usize = 8;
+/// Per un driver USB sono, per esempio, tastiera, mouse, avvisi, quattro dischi e i volumi in uso. Il posto di chi ha
+/// appena finito si libera solo dopo un giro, quindi ne serve qualcuno in più.
+pub const MAX_CLIENTS: usize = 16;
 pub const MAX_EVENTS: usize = MAX_WAIT - 1 - MAX_CLIENTS;
 /// Byte di una richiesta o di una risposta.
 pub const MAX_MESSAGE: usize = 1024;
