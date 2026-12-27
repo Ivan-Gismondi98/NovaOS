@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use nova_display_protocol::{
-    Button, Cursor, EventKind, Message, Modifiers, Phase, Scale, Size, TransparencyCost,
+    Button, Cursor, EventKind, Message, Modifiers, Phase, Pointing, Scale, Size, TransparencyCost,
 };
 use nova_icons::IconStore;
 use nova_preferences::appearance::resolve;
@@ -23,8 +23,7 @@ const NOON: MinuteOfDay = match MinuteOfDay::new(12, 0) {
 };
 /// Oltre questa distanza un dito che si muove non tocca più: scorre.
 const TOUCH_SLOP: f32 = 10.0;
-/// Due clic nello stesso posto entro questo tempo scelgono una parola, tre tutto il testo.
-const NEXT_CLICK: Duration = Duration::from_millis(400);
+/// Tra due clic dello stesso doppio clic.
 const CLICK_SLOP: f32 = 4.0;
 /// Oltre questa distanza il mouse premuto trascina.
 const DRAG_SLOP: f32 = 6.0;
@@ -238,6 +237,8 @@ pub struct View {
     grid_pressed: Option<(WidgetId, (usize, usize))>,
     /// Tasti tenuti premuti.
     modifiers: Modifiers,
+    /// Due clic vicini scelgono una parola, tre tutto il testo.
+    pointing: Pointing,
 }
 
 impl View {
@@ -266,6 +267,7 @@ impl View {
             pasting: None,
             grid_pressed: None,
             modifiers: Modifiers::default(),
+            pointing: Pointing::default(),
         })
     }
 
@@ -458,6 +460,7 @@ impl View {
                     app.restyled(&self.theme);
                 }
             }
+            EventKind::PointingSet(pointing) => self.pointing = pointing,
             EventKind::Focused(is_focused) => {
                 if !is_focused {
                     self.cancel_drag(app);
@@ -621,8 +624,9 @@ impl View {
         let at = self.pointer;
         let count = match &self.clicks {
             Some(clicks)
-                if time.saturating_sub(clicks.time) <= NEXT_CLICK
-                    && (at.x - clicks.at.x).hypot(at.y - clicks.at.y) <= CLICK_SLOP =>
+                if time.saturating_sub(clicks.time) <= self.pointing.double_click
+                    && (at.x - clicks.at.x).hypot(at.y - clicks.at.y)
+                        <= self.pointing.allowed(CLICK_SLOP) =>
             {
                 clicks.count % 3 + 1
             }
@@ -639,10 +643,9 @@ impl View {
             return;
         };
         // Finché non si allontana, il clic scelto con due o tre pressioni vale ancora.
-        let is_near = self
-            .clicks
-            .as_ref()
-            .is_some_and(|clicks| (at.x - clicks.at.x).hypot(at.y - clicks.at.y) <= CLICK_SLOP);
+        let is_near = self.clicks.as_ref().is_some_and(|clicks| {
+            (at.x - clicks.at.x).hypot(at.y - clicks.at.y) <= self.pointing.allowed(CLICK_SLOP)
+        });
         self.frame(app);
         let position = self
             .frame
@@ -663,7 +666,7 @@ impl View {
         let source = dragging.source;
         if !dragging.has_moved {
             let start = dragging.start;
-            if (at.x - start.x).hypot(at.y - start.y) <= DRAG_SLOP {
+            if (at.x - start.x).hypot(at.y - start.y) <= self.pointing.allowed(DRAG_SLOP) {
                 return;
             }
             dragging.has_moved = true;
@@ -746,7 +749,7 @@ impl View {
         };
         let distance = (at.x - touch.start.x).hypot(at.y - touch.start.y);
         if phase == Phase::Moved && !touch.is_dragging {
-            let begins = !touch.is_scrolling && distance > TOUCH_SLOP;
+            let begins = !touch.is_scrolling && distance > self.pointing.allowed(TOUCH_SLOP);
             touch.is_scrolling |= begins;
             if touch.is_scrolling {
                 let (start, moved) = (touch.start, touch.last.y - at.y);

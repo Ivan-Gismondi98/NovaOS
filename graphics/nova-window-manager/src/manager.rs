@@ -5,7 +5,7 @@ use core::time::Duration;
 use nova_display_protocol::control::Program;
 use nova_display_protocol::{
     Appearance, Area, Desktops, Event, EventKind, Margins, Notification, OpenWindow, Place, Point,
-    Refusal, Request, Size, Title, WindowId,
+    Pointing, Refusal, Request, Size, Title, WindowId,
 };
 
 use crate::geometry::{screen_near, screen_of, sides};
@@ -71,7 +71,7 @@ pub struct WindowManager {
     pub(crate) keys: Vec<u16>,
     pub(crate) pointer: Pointer,
     /// Tempo massimo tra due clic sulla barra del titolo.
-    pub(crate) double_click: Duration,
+    pub(crate) pointing: Pointing,
     pub(crate) touch: Touch,
     pub(crate) sharing: Sharing,
     disconnected: Vec<ClientId>,
@@ -111,7 +111,7 @@ impl WindowManager {
             focus: None,
             keys: Vec::new(),
             pointer: Pointer::default(),
-            double_click: Duration::from_millis(500),
+            pointing: Pointing::default(),
             touch: Touch::default(),
             sharing: Sharing::default(),
             disconnected: Vec::new(),
@@ -151,6 +151,9 @@ impl WindowManager {
         let mut outbox = Outbox::default();
         if let Some(appearance) = self.appearance {
             outbox.style(appearance);
+        }
+        if self.pointing != Pointing::default() {
+            outbox.set_pointing(self.pointing);
         }
         let new = Client {
             program,
@@ -465,9 +468,14 @@ impl WindowManager {
         &self.screens
     }
 
-    /// Tempo massimo tra i due clic che ingrandiscono una finestra.
-    pub fn set_double_click(&mut self, time: Duration) {
-        self.double_click = time;
+    /// Come riconoscere clic e trascinamenti, per i titoli delle finestre e per i programmi.
+    pub fn set_pointing(&mut self, pointing: Pointing) {
+        if self.pointing != pointing {
+            self.pointing = pointing;
+            for client in self.clients.values_mut() {
+                client.outbox.set_pointing(pointing);
+            }
+        }
     }
 
     /// L'utente ha cambiato aspetto. Il contenuto delle finestre resta dov'è: cambia la barra del titolo.

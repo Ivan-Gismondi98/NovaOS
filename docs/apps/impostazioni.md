@@ -14,7 +14,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 |---|---|
 | Aspetto | Modalità chiara, scura o automatica con i suoi orari; tema scuro; colore; contrasto; dimensione del testo; animazioni; trasparenza |
 | Scrivania | Posizione e dimensione del dock, blocco automatico dello schermo |
-| [Interazione e gesti](../design/NOVA_INTERACTION_SETTINGS.md) | Profilo, scorrimento naturale, tempo del doppio clic, operazione di ogni gesto con tre o quattro dita |
+| [Interazione e gesti](../design/NOVA_INTERACTION_SETTINGS.md) | Profilo, scorrimento naturale, tempo del doppio clic con una riga di prova, durata delle pressioni, movimento tollerato, operazione di ogni gesto con tre o quattro dita |
 | [Tastiera](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) | Scorciatoie delle operazioni del sistema |
 | Suoni | Volume e silenzio dei suoni di sistema, profilo, ogni evento con un interruttore e l'ascolto |
 | Applicazioni e permessi | Per ogni applicazione installata, i permessi che chiede, il motivo e un interruttore |

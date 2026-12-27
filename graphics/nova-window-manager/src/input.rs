@@ -216,6 +216,10 @@ impl WindowManager {
         }
     }
 
+    fn drag_start(&self) -> i32 {
+        DRAG_START * i32::from(self.pointing.movement_percent) / 100
+    }
+
     /// Il secondo clic sulla barra del titolo ingrandisce la finestra, o la riporta com'era.
     fn title_pressed(&mut self, grab: Grab, time: Duration) -> Grab {
         let previous = self.pointer.title_click.take();
@@ -224,8 +228,8 @@ impl WindowManager {
         };
         if let Some((clicked, (x, y), before)) = previous
             && clicked == window
-            && time.saturating_sub(before) <= self.double_click
-            && (origin.0 - x).abs().max((origin.1 - y).abs()) < DRAG_START
+            && time.saturating_sub(before) <= self.pointing.double_click
+            && (origin.0 - x).abs().max((origin.1 - y).abs()) < self.drag_start()
         {
             self.toggle_maximized(window);
             return Grab::Nothing;
@@ -439,7 +443,7 @@ impl WindowManager {
                 is_moved,
             } => {
                 let (dx, dy) = (x - origin.0, y - origin.1);
-                let is_moved = is_moved || dx.abs().max(dy.abs()) >= DRAG_START;
+                let is_moved = is_moved || dx.abs().max(dy.abs()) >= self.drag_start();
                 if is_moved {
                     self.pointer.title_click = None;
                 }

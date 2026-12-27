@@ -11,7 +11,7 @@ use nova_app_protocol::{Controls, Network, System, Volume};
 use nova_desktop::{BAR, Command, DOCK, End, Installed, MENU, Menu, NOTE, Part, State};
 use nova_display_protocol::{
     Button, Configuration, Desktops, EventKind, Message, Modifiers, News, Notification, OpenWindow,
-    Phase, Place, Point, Scale, Shortcut, Size, Title,
+    Phase, Place, Point, Pointing, Scale, Shortcut, Size, Title,
 };
 use nova_permissions::{Evaluation, Resource};
 use nova_preferences::{Applications, Preferences};
@@ -800,6 +800,18 @@ fn only_a_still_press_long_enough_opens_the_changes() {
         assert_eq!(state.menu(), None);
         state.set_now(Duration::ZERO);
     }
+
+    // Chi non tiene ferma la mano può scegliere che un movimento più ampio non conti.
+    state.set_pointing(Pointing {
+        movement_percent: 400,
+        ..Pointing::default()
+    });
+    state.pressed(touch(Phase::Down, 10));
+    state.hold_read(WAIT);
+    state.pressed(touch(Phase::Moved, 40));
+    state.set_now(Duration::from_secs(3));
+    assert_eq!(state.menu(), None);
+    assert!(state.check_hold().is_some());
 }
 
 /// Un punto della superficie del dock, da uno schermo su cui il dock ha quell'elemento.
