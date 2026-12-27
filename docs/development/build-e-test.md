@@ -265,7 +265,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati; poi le [copie di sicurezza](../storage/copie-di-sicurezza.md), riaperte anche su Linux |
 | `linux` | [Programmi per Linux](../compat/programmi-linux.md), con richieste errate e usi vietati |
 | `linux-comandi`, `linux-strumenti` | [Programmi di Ubuntu](../compat/programmi-provati.md), da `ls` a `git` e `python` |
-| `linux-audio` | Un programma per Linux e `cat` [riproducono suoni](../compat/programmi-linux.md#suono), convertiti senza perdere campioni |
+| `linux-audio` | Un programma per Linux, `cat` e `aplay` [riproducono suoni](../compat/programmi-linux.md#suono), convertiti senza perdere campioni, e `arecord` registra dal microfono |
 | `linux-dinamico` | Lo stesso programma, con le librerie dinamiche di Ubuntu |
 | `linux-pacchetti` | [Applicazioni per Linux](../apps/pacchetti.md#applicazioni-per-linux) installate e avviate con i permessi |
 | `linux-rete` | Programmi per Linux che usano la rete, i nomi e le attese su molte connessioni insieme |

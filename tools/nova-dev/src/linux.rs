@@ -80,6 +80,9 @@ const TOOLS: [&str; 52] = [
     "xz",
     "yes",
 ];
+/// Programmi e descrizioni di ALSA, per le prove del suono.
+const SOUND_TOOL: &str = "aplay";
+const SOUND_FILES: &str = "/usr/share/alsa";
 /// Elenca i sorgenti e i moduli compilati usati dalla prova.
 const PYTHON_FILES: &str = "
 import argparse, contextlib, encodings.idna, http.server, json, runpy, sys
@@ -103,7 +106,7 @@ pub(crate) const TOOLKIT: &str = concat!(
     include_str!("linux/fine.sh"),
 );
 
-/// Prova il dispositivo audio.
+/// Prova il dispositivo audio, e a un secondo avvio il microfono.
 pub(crate) const SOUND: &str = concat!(
     include_str!("linux/inizio.sh"),
     include_str!("linux/suono.sh"),
@@ -186,6 +189,22 @@ pub(crate) fn copy_tools(root: &Path) -> Result<(), Error> {
             .arg(root),
     )?;
     copy_libraries(&sources, root)
+}
+
+/// Aggiunge a [`copy_tools`] i programmi che suonano e registrano con ALSA.
+pub(crate) fn copy_sound_tools(root: &Path) -> Result<(), Error> {
+    let source = Path::new("/usr/bin").join(SOUND_TOOL);
+    // È lo stesso programma, che sceglie dal proprio nome.
+    for name in [SOUND_TOOL, "arecord"] {
+        fs::copy(&source, root.join("usr/bin").join(name))
+            .map_err(|error| format!("{}: {error}. Installare alsa-utils", source.display()))?;
+    }
+    image::execute(
+        Command::new("cp")
+            .args(["--recursive", "--dereference", "--parents", SOUND_FILES])
+            .arg(root),
+    )?;
+    copy_libraries(&[source], root)
 }
 
 /// Copia le librerie che servono ai programmi `sources`, e chi le carica.

@@ -9,6 +9,7 @@
 extern crate alloc;
 
 mod addresses;
+mod alsa;
 mod areas;
 mod calls;
 mod executable;
@@ -19,6 +20,7 @@ mod sound;
 mod stack;
 
 pub use addresses::{IPV4, IPV6, MAX_ADDRESS, address_family, read_address, write_address};
+pub use alsa::{PARAMETERS_LENGTH, SoundPlan, choose_parameters, refine_parameters};
 pub use areas::{Action, Area, Areas, NoSpace};
 pub use calls::{Errno, encode, name, number};
 pub use executable::{Executable, ProgramError, Segment};

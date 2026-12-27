@@ -2001,7 +2001,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "linux-audio",
-        description: "programmi per Linux che riproducono suoni",
+        description: "programmi per Linux che suonano e registrano",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -2014,6 +2014,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Microfono negato",
             "Nota suonata",
             "Tutti i programmi provati",
+            "Microfono registrato",
             "Scrivania terminata: exit code: 0",
             "Sistema chiuso",
             KERNEL_FINISHED,

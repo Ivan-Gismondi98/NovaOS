@@ -225,9 +225,9 @@ pub(crate) fn check_linux(directory: &Path) -> Result<(), Error> {
     let first = (0..9600)
         .map(|index| (index * 73 + 5) as i16 | 1)
         .map(|value| [value, value.wrapping_neg()])
-        .collect();
+        .collect::<Vec<_>>();
     let second = (0..22_050).flat_map(|index| ((index * 211) as i16 / 2).to_le_bytes());
-    let third = (0..4000).map(|index| (index * 3) as u8 / 2 + 64);
+    let third = (0..4000).map(|index| (index * 3) as u8 / 2 + 64).collect();
     let converted = |format, data: Vec<u8>| {
         let mut frames = Vec::new();
         let mut reader = SoundReader::new(format);
@@ -242,10 +242,14 @@ pub(crate) fn check_linux(directory: &Path) -> Result<(), Error> {
     };
     let played = audible(read_played(directory)?);
     let mut rest = &played[..];
+    let third: Vec<Frame> = converted(SoundFormat::INITIAL, third);
     for (name, piece) in [
-        ("primo", first),
+        ("primo", first.clone()),
         ("secondo", converted(format, second.collect())),
-        ("terzo", converted(SoundFormat::INITIAL, third.collect())),
+        ("terzo", third.clone()),
+        // Gli stessi con l'interfaccia ALSA.
+        ("quarto", third),
+        ("quinto", first),
     ] {
         let found = find(rest, &audible(piece))
             .map_err(|found| format!("{name} brano di Linux incompleto: {found}"))?;

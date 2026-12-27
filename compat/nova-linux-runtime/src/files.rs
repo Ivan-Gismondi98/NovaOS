@@ -22,6 +22,7 @@ use crate::calls::USER;
 use crate::polls::Poll;
 use crate::sockets::{Socket, Waited};
 use crate::sound::Sound;
+use crate::sound::pcm::{Device, Pcm};
 use crate::startup::Inherited;
 use crate::threads::{Event, Pause};
 
@@ -33,6 +34,7 @@ pub(crate) const MAX_FILES: usize = 1024;
 /// Opzioni di apertura di Linux.
 pub(crate) mod flags {
     pub(crate) const ACCESS: u64 = 3;
+    pub(crate) const READ_ONLY: u64 = 0;
     pub(crate) const WRITE_ONLY: u64 = 1;
     pub(crate) const READ_WRITE: u64 = 2;
     pub(crate) const CREATE: u64 = 0o100;
@@ -69,6 +71,9 @@ pub(crate) enum Source {
     Socket(Socket),
     Terminal(Rc<Terminal>),
     Sound(Sound),
+    Pcm(Pcm),
+    /// Descrizione della scheda audio.
+    SoundCard,
     /// Creato da `epoll_create`.
     Poll(Poll),
     /// Numero creato da `eventfd`, e vero se ogni lettura ne toglie solo uno.
@@ -283,6 +288,7 @@ impl Files {
                 let _ = self.folders[folder].close(number);
             }
             Some(Source::Sound(sound)) => sound.finish(),
+            Some(Source::Pcm(pcm)) => pcm.finish(),
             _ => {}
         }
     }
@@ -290,8 +296,10 @@ impl Files {
     /// Il programma sta per finire: attende il suono non ancora uscito.
     pub(crate) fn finish_sounds(&self) {
         for slot in self.table.iter().flatten() {
-            if let Source::Sound(sound) = &slot.open.source {
-                sound.finish();
+            match &slot.open.source {
+                Source::Sound(sound) => sound.finish(),
+                Source::Pcm(pcm) => pcm.finish(),
+                _ => {}
             }
         }
     }
@@ -424,6 +432,12 @@ impl Files {
         } else if path == SOUND {
             let audio = self.audio.as_ref().ok_or(Errno::NotFound)?;
             Source::Sound(Sound::open(Rc::clone(audio), access)?)
+        } else if let Some(device) = Device::from_path(&path) {
+            let audio = Rc::clone(self.audio.as_ref().ok_or(Errno::NotFound)?);
+            match device {
+                Device::Card => Source::SoundCard,
+                _ => Source::Pcm(Pcm::open(audio, access, device == Device::Capture)?),
+            }
         } else if let Some(source) = device(&path) {
             source
         } else {
@@ -482,7 +496,7 @@ impl Files {
         let path = self.follow(path);
         let is_device = device(&path).is_some()
             || path == TERMINAL && self.terminal.is_some()
-            || path == SOUND && self.audio.is_some();
+            || (path == SOUND || Device::from_path(&path).is_some()) && self.audio.is_some();
         if is_device {
             return Ok(record(FileKind::Characters, 0, 2, 0, 0));
         }
@@ -505,7 +519,9 @@ impl Files {
             | Source::Zero
             | Source::Random
             | Source::Terminal(_)
-            | Source::Sound(_) => Ok(record(FileKind::Characters, 0, 2, 0, 0)),
+            | Source::Sound(_)
+            | Source::Pcm(_)
+            | Source::SoundCard => Ok(record(FileKind::Characters, 0, 2, 0, 0)),
             Source::Reader(_)
             | Source::Writer(_)
             | Source::Pair(..)
@@ -555,6 +571,8 @@ impl Files {
             // Se ne occupa `Linux::read_terminal`.
             Source::Terminal(_) => Err(Errno::Io),
             Source::Sound(sound) => sound.read(target),
+            Source::Pcm(pcm) => pcm.read(target),
+            Source::SoundCard => Err(Errno::BadState),
             Source::Socket(socket) => socket.receive(self.network()?, target, false, &self.changed),
             Source::Poll(_) => Err(Errno::Invalid),
             Source::Counter(value, is_single) => {
@@ -632,6 +650,9 @@ impl Files {
                 is_ready(INPUT, &terminal.ready.0) | is_ready(OUTPUT, &terminal.output.0)
             }
             Source::Sound(sound) => sound.events(),
+            Source::Pcm(pcm) => pcm.events(),
+            // Nulla cambia mai.
+            Source::SoundCard => 0,
             Source::Socket(socket) => match &self.network {
                 Some(network) => socket.events(network, &self.changed),
                 None => BROKEN,
@@ -662,6 +683,7 @@ impl Files {
                 match &open.source {
                     Source::Socket(socket) => socket.waited(others),
                     Source::Sound(sound) => sound.waited(others),
+                    Source::Pcm(pcm) => pcm.waited(others),
                     Source::Poll(poll) if depth > 0 => {
                         expand(poll.waited(), depth - 1, files, others);
                     }
@@ -756,6 +778,8 @@ impl Files {
             }
             Source::Reader(_) | Source::Directory { .. } => Err(Errno::BadFile),
             Source::Sound(sound) => sound.write(source),
+            Source::Pcm(pcm) => pcm.write(source),
+            Source::SoundCard => Err(Errno::Invalid),
             Source::Socket(socket) => socket.send(self.network()?, source, None, &self.changed),
             Source::Poll(_) => Err(Errno::Invalid),
             Source::Counter(value, _) => {

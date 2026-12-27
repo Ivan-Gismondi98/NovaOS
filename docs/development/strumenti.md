@@ -28,8 +28,9 @@ Rimozione: `sudo apt-get remove <pacchetto>`.
 | `dosfstools` | crea volumi FAT e li controlla nelle prove | `4.2-1.1build1` | 4.2 | GPL-3.0-or-later |
 | `exfatprogs` | controlla nelle prove i volumi exFAT | `1.2.2-1build1` | 1.2.2 | GPL-2.0-or-later |
 | `ntfs-3g` | crea volumi NTFS nelle prove | `1:2022.10.3-1.2ubuntu3.2` | 2022.10.3 | GPL-2.0-or-later |
+| `alsa-utils` | `aplay` e `arecord`, copiati nel disco di prova dallo scenario `linux-audio` | `1.2.9-1ubuntu5` | non rilevata | GPL-2.0-or-later, libreria LGPL-2.1-or-later |
 
-`dosfstools` e `ntfs-3g` sono necessari: senza, `cargo nova check` non riesce. Senza `exfatprogs` manca solo un controllo.
+`dosfstools` e `ntfs-3g` sono necessari: senza, `cargo nova check` non riesce. Senza `exfatprogs` manca solo un controllo, senza `alsa-utils` lo scenario `linux-audio`.
 
 `attr` serve solo a ricreare il volume NTFS di prova, già presente nel repository.
 

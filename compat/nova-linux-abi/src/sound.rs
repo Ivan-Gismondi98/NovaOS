@@ -34,7 +34,7 @@ impl Samples {
         }
     }
 
-    fn size(self) -> usize {
+    pub(crate) fn size(self) -> usize {
         match self {
             Self::Byte => 1,
             Self::Short => 2,

@@ -49,7 +49,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Schede audio fisiche | Intel HDA, con lo stesso driver di quella virtuale e percorsi cercati in ogni codec. Approvata per delega, da rivedere | [0183](0183-schede-audio-hda.md) |
 | Cuffie e casse USB | Classe audio 1.0, nel driver del controller. Si usa l'ultimo dispositivo collegato. Approvata per delega, da rivedere | [0184](0184-cuffie-e-casse-usb.md) |
 | Dispositivo audio | Uno per tutto il computer, scelto da chi ne controlla il volume, con il nome dato dal dispositivo. Approvata per delega, da rivedere | [0187](0187-scelta-del-dispositivo-audio.md) |
-| Suono dei programmi Linux | `/dev/dsp`, l'interfaccia OSS, con conversione nel traduttore. Approvata per delega, da rivedere | [0188](0188-suono-dei-programmi-linux.md) |
+| Suono dei programmi Linux | Dispositivi di ALSA e `/dev/dsp`, con conversione nel traduttore. Approvata per delega, da rivedere | [0188](0188-suono-dei-programmi-linux.md), [0192](0192-suono-linux-alsa.md) |
 | Schede a computer acceso | Avvisi di PCI Express seguiti da un thread del kernel, indirizzi nelle finestre del firmware. Approvata per delega, da rivedere | [0185](0185-schede-a-computer-acceso.md) |
 | Dischi interni a computer acceso | Usati come dischi esterni, mai al posto di quello del sistema. Approvata per delega, da rivedere | [0191](0191-dischi-a-computer-acceso.md) |
 | Topologia | Prima un core libero, poi il tipo adatto alla classe, poi vicino ai dati del thread. Approvata per delega, da rivedere | [0180](0180-topologia-dei-processori.md) |
@@ -347,6 +347,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0189](0189-volumi-di-un-disco-esterno.md) | Volumi di un disco esterno | Approvata per delega, da rivedere |
 | [0190](0190-rete-a-computer-acceso.md) | Schede di rete collegate e tolte a computer acceso | Approvata per delega, da rivedere |
 | [0191](0191-dischi-a-computer-acceso.md) | Dischi interni collegati a computer acceso | Approvata per delega, da rivedere |
+| [0192](0192-suono-linux-alsa.md) | Interfaccia ALSA per i programmi per Linux | Approvata per delega, da rivedere |
 | [0185](0185-schede-a-computer-acceso.md) | Schede PCI Express collegate a computer acceso | Approvata per delega, da rivedere |
 | [0186](0186-memoria-vicina.md) | Memoria vicina al processore | Approvata per delega, da rivedere |
 | [0180](0180-topologia-dei-processori.md) | Topologia dei processori | Approvata per delega, da rivedere |

@@ -409,7 +409,7 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 - `less` e l'editor `nano`, a tutto schermo;
 - i comandi comuni, come `ls`, `cp`, `grep`, `sed`, `find` e `tar`;
 - `git`, `python3.12`, `perl` e `curl`;
-- `aplay` e `mpg123`, che suonano un file WAV e un MP3 tramite `/dev/dsp`.
+- `aplay`, `arecord` e `mpg123`, che suonano e registrano senza configurazione, tramite ALSA o OSS. Il microfono richiede il permesso.
 
 Si possono anche installare come applicazioni, con gli stessi permessi delle altre.
 
