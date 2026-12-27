@@ -41,6 +41,9 @@ impl Frame {
     }
 }
 
+/// Spessore di un anello.
+const RING_WIDTH: f32 = 4.0;
+
 /// Binario di un cursore, a sinistra del valore scritto.
 pub(crate) fn slider_track(theme: &ResolvedTheme, rect: Rect) -> Rect {
     let value_width = 40.0 * theme.text_scale.factor();
@@ -377,6 +380,7 @@ impl Painter<'_> {
             Kind::Icon { icon, colored, .. } => {
                 self.icon(icon, rect, (!colored).then_some(colors.text));
             }
+            Kind::Ring { share, .. } => self.ring(rect, *share),
             Kind::Text {
                 role, secondary, ..
             } => {
@@ -874,6 +878,22 @@ impl Painter<'_> {
             style: style(self.theme, TextRole::Caption),
             color,
         });
+    }
+
+    fn ring(&mut self, rect: Rect, share: f32) {
+        let colors = self.theme.theme.colors;
+        let mut arc = |share, color| {
+            self.push(Command::Ring {
+                rect,
+                share,
+                width: RING_WIDTH,
+                color,
+            });
+        };
+        arc(1.0, colors.control_border.with_opacity(0.45));
+        if share > 0.0 {
+            arc(share, colors.accent);
+        }
     }
 
     fn slider(&mut self, element: &Element, value: f32) {

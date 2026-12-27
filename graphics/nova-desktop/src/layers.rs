@@ -6,6 +6,7 @@ use nova_preferences::{Component, Group, Movable};
 use nova_ui::View;
 use nova_ui::core::{
     Align, ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId,
+    icon_factor,
 };
 use nova_ui::theme::{DockPlacement, DockSize, ResolvedTheme, base};
 
@@ -145,12 +146,19 @@ impl State {
                 (Place::Corner, BORDER, base::SPACE_3, size)
             }
             Part::Note => {
-                let (name, part, (x, y)) = self.noted().filter(|_| self.menu.is_none())?;
+                let note = self.noted().filter(|_| self.menu.is_none())?;
+                let (part, (x, y)) = (note.part, note.spot);
                 let style = theme.text(base::TYPE_CAPTION);
-                let widths = name.lines().map(|line| bar.text_width(line, style).ceil());
+                let widths = note
+                    .text
+                    .lines()
+                    .map(|line| bar.text_width(line, style).ceil());
                 let text = widths.fold(0.0, f32::max);
-                let width = text.min(MAX_NOTE) + 2.0 * NOTE_PADDING + 2.0;
-                let height = name.lines().count() as f32 * style.line_height + 2.0 * NOTE_PADDING;
+                let ring = note.share.map_or(0.0, |_| RING * icon_factor(&theme));
+                let beside = note.share.map_or(0.0, |_| ring + base::SPACE_2);
+                let width = text.min(MAX_NOTE) + beside + 2.0 * NOTE_PADDING + 2.0;
+                let text = note.text.lines().count() as f32 * style.line_height;
+                let height = text.max(ring) + 2.0 * NOTE_PADDING;
                 let place = match theme.dock {
                     _ if part == Part::Bar => Place::Note {
                         x: (x - width / 2.0).max(0.0).round() as u16,
@@ -191,15 +199,32 @@ impl State {
 }
 
 impl State {
-    /// Il testo da mostrare accanto a un punto di una parte.
-    fn noted(&self) -> Option<(String, Part, (f32, f32))> {
+    fn noted(&self) -> Option<Note> {
         self.hold_note().or_else(|| {
             let (name, item) = self.pointed.as_ref()?;
             let center = item.center();
-            Some((name.clone(), Part::Dock, (center.x, center.y)))
+            Some(Note {
+                text: name.clone(),
+                part: Part::Dock,
+                spot: (center.x, center.y),
+                share: None,
+            })
         })
     }
 }
+
+/// Testo accanto a un punto di una parte.
+pub(crate) struct Note {
+    pub(crate) text: String,
+    pub(crate) part: Part,
+    /// In punti, dall'angolo della parte.
+    pub(crate) spot: (f32, f32),
+    /// Quanto è trascorso di una pressione prolungata.
+    pub(crate) share: Option<f32>,
+}
+
+/// Anello di una pressione prolungata, con il testo al 100%.
+const RING: f32 = 24.0;
 
 fn bar_height(theme: &ResolvedTheme) -> f32 {
     let text = theme.text(base::TYPE_BODY).line_height;
@@ -565,17 +590,23 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
 
 /// Nome di ciò che si indica nel dock, o ciò che fa una pressione prolungata.
 pub(crate) fn note(state: &State, width: f32) -> Option<Layer> {
-    let (name, ..) = state.noted()?;
-    let lines = name.lines().map(|line| {
-        Node::row([
-            Node::spacer(),
-            Node::text(line, TextRole::Caption),
-            Node::spacer(),
-        ])
-    });
-    let root = Node::column(lines.collect::<Vec<_>>())
-        .padding(NOTE_PADDING)
-        .surface(Surface::Panel);
+    let note = state.noted()?;
+    let lines = note.text.lines();
+    let content = if let Some(share) = note.share {
+        let lines = lines.map(|line| Node::text(line, TextRole::Caption));
+        let lines = Node::column(lines.collect::<Vec<_>>());
+        Node::row([Node::ring(share, RING), lines]).gap(base::SPACE_2)
+    } else {
+        let lines = lines.map(|line| {
+            Node::row([
+                Node::spacer(),
+                Node::text(line, TextRole::Caption),
+                Node::spacer(),
+            ])
+        });
+        Node::column(lines.collect::<Vec<_>>())
+    };
+    let root = content.padding(NOTE_PADDING).surface(Surface::Panel);
     // La superficie è grande quanto serve al testo: vedere `State::place`.
     let area = Rect::new(BORDER, BORDER, width - 2.0 * BORDER, 0.0);
     Some(Layer::new(NOTE, "Nome", area, root))

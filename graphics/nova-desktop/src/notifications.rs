@@ -194,6 +194,7 @@ impl State {
             .into_iter()
             .chain(self.next_reading())
             .chain(self.hold_end())
+            .chain(self.hold_frame())
             .min()
     }
 
