@@ -43,7 +43,7 @@ mod title;
 pub use desktop::{Margins, News, OpenWindow, Panel, Place, Shortcut};
 pub use event::{
     Appearance, Button, Configuration, Denial, Event, EventKind, MAX_EVENTS, Modifiers, Motion,
-    Operation, Phase, Refusal, ThemeName, decode_events, encode_events,
+    Operation, Phase, Refusal, ThemeName, TransparencyCost, decode_events, encode_events,
 };
 pub use geometry::{Area, MAX_SIDE, Point, Scale, Size};
 pub use image::{Image, Images, Layout, NotDrawable, PIXEL_LENGTH};

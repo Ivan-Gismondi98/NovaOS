@@ -18,7 +18,7 @@ const OVERHANG: f32 = 4.0;
 /// Ciò che sta sotto alla scena.
 #[derive(Clone, Debug)]
 pub enum Background {
-    /// Tinta unita e opaca.
+    /// Tinta unita. Se non è opaca lascia intravedere ciò che sta dietro alla superficie.
     Color(Color),
     /// Lascia vedere ciò che sta dietro alla superficie.
     Clear,
@@ -124,7 +124,10 @@ impl Retained {
     fn crop(&self, area: Area) -> Vec<u8> {
         match &self.background {
             Background::Color(color) => {
-                [color.r, color.g, color.b, 255].repeat(area.width as usize * area.height as usize)
+                let Color { r, g, b, a } = *color;
+                let scaled = |value: u8| ((u16::from(value) * u16::from(a) + 127) / 255) as u8;
+                let pixel = [scaled(r), scaled(g), scaled(b), a];
+                pixel.repeat(area.width as usize * area.height as usize)
             }
             Background::Clear => vec![0; area.width as usize * area.height as usize * 4],
             Background::Image(data) => {

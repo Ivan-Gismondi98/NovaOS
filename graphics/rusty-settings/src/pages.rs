@@ -1,7 +1,10 @@
 //! Contenuto delle pagine.
 
+use std::time::Duration;
+
 use nova_permissions::Resource;
-use nova_preferences::{Appearance, Preferences};
+use nova_preferences::{Appearance, Preferences, Transparency};
+use nova_ui::TransparencyCost;
 use nova_ui::core::{Align, ButtonStyle, Length, Node, TextRole, WidgetId};
 use nova_ui::theme::{Color, DockPlacement, MinuteOfDay, Motion, ResolvedTheme, base};
 
@@ -58,7 +61,8 @@ impl Page {
         match self {
             Self::Look => {
                 "tema-chiaro = pure\ntema-scuro = cosmic\naspetto = chiaro\nchiaro-dalle = 07:00\n\
-                 scuro-dalle = 19:00\ncolore = tema\ncontrasto = normale\ntesto = 100%\nmovimento = completo\n"
+                 scuro-dalle = 19:00\ncolore = tema\ncontrasto = normale\ntesto = 100%\nmovimento = completo\n\
+                 trasparenza = auto\n"
             }
             Self::Desktop => "dock = tema\n",
             Self::Applications | Self::About => "",
@@ -113,6 +117,17 @@ const MOTION: Choice = Choice {
         Motion::Off => 2,
     },
 };
+const TRANSPARENCY: Choice = Choice {
+    id: WidgetId::new("trasparenza"),
+    name: "trasparenza",
+    title: "Trasparenza",
+    values: &[("auto", "Auto"), ("accesa", "Accesa"), ("spenta", "Spenta")],
+    selected: |preferences| match preferences.transparency {
+        Transparency::Auto => 0,
+        Transparency::On => 1,
+        Transparency::Off => 2,
+    },
+};
 const DOCK: Choice = Choice {
     id: WidgetId::new("dock"),
     name: "dock",
@@ -128,7 +143,7 @@ const DOCK: Choice = Choice {
         Some(DockPlacement::Side) => 2,
     },
 };
-pub(crate) const CHOICES: &[Choice] = &[MODE, DARK_THEME, MOTION, DOCK];
+pub(crate) const CHOICES: &[Choice] = &[MODE, DARK_THEME, MOTION, TRANSPARENCY, DOCK];
 
 /// Colori proposti: nome, valore e campione.
 pub(crate) const COLORS: [(&str, &str, Option<Color>); 6] = [
@@ -249,6 +264,36 @@ fn application((number, entry): (usize, &Entry)) -> Node {
     group(nodes)
 }
 
+/// Millisecondi con un decimale.
+fn milliseconds(time: Duration) -> String {
+    let tenths = (time.as_micros() + 50) / 100;
+    format!("{},{} ms", tenths / 10, tenths % 10)
+}
+
+/// Che cosa comporta la trasparenza su questo computer.
+fn transparency(preferences: &Preferences, cost: Option<TransparencyCost>) -> String {
+    let mut text = String::from("Finestre e pannelli lasciano intravedere lo sfondo.");
+    if let Some(cost) = cost {
+        let [without, with, limit] = [cost.without, cost.with, cost.limit].map(milliseconds);
+        let more = milliseconds(cost.with.saturating_sub(cost.without));
+        text += &format!(
+            " Su questo computer ogni immagine a schermo intero richiede {with} invece di {without}: {more} in più."
+        );
+        if preferences.transparency == Transparency::Auto {
+            let choice = if cost.is_affordable() {
+                "la accende perché non supera"
+            } else {
+                "la spegne perché supera"
+            };
+            text += &format!(" Auto {choice} {limit}, metà del tempo tra due immagini.");
+        }
+    }
+    if preferences.increased_contrast {
+        text += " Con il contrasto aumentato resta sempre spenta.";
+    }
+    text
+}
+
 impl Settings {
     pub(crate) fn show_page(&self, theme: &ResolvedTheme, width: f32) -> Vec<Node> {
         match (self.page, &self.preferences) {
@@ -316,6 +361,10 @@ impl Settings {
             .gap(base::SPACE_3),
         ]));
         nodes.push(choice(&MOTION, preferences, theme, width));
+        nodes.push(group([
+            choice(&TRANSPARENCY, preferences, theme, width),
+            caption(transparency(preferences, self.cost)),
+        ]));
         nodes.push(reset());
         nodes
     }

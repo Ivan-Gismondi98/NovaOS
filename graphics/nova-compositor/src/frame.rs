@@ -49,7 +49,8 @@ pub(crate) struct Look {
 pub(crate) struct Frame {
     pub(crate) look: Look,
     pub(crate) strips: Vec<Strip>,
-    /// Parte coperta del tutto dalla barra del titolo, rispetto alla finestra.
+    /// Parte coperta del tutto dalla barra del titolo, rispetto alla finestra. Se la barra è trasparente la completa
+    /// lo sfondo sfocato.
     pub(crate) opaque: Zone,
     /// Opacità degli angoli inferiori: un quadrato per quello di sinistra. L'altro è simmetrico.
     corner: Vec<u8>,
@@ -188,7 +189,7 @@ impl Metrics<'_> {
             rect: window,
             radius,
         });
-        commands.push(fill(colors.surface));
+        commands.push(fill(colors.surface.with_opacity(theme.materials.window)));
         commands.push(fill(colors.titlebar.with_opacity(theme.materials.tint)));
         let color = if look.is_focused {
             colors.text

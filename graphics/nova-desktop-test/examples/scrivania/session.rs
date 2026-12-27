@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use nova_desktop::{Command, End, Installed, Part, State};
@@ -10,7 +10,7 @@ use nova_desktop_test::{Notes, SIZE};
 use nova_display_protocol::control::{Program, Rights};
 use nova_display_protocol::{
     Button, Configuration, EventKind, Image, Modifiers, Panel, Phase, Point, Request, Shortcut,
-    Size, Title, WindowId,
+    Size, Title, TransparencyCost, WindowId,
 };
 use nova_preferences::{Applications, Preferences};
 use nova_theme::MinuteOfDay;
@@ -31,6 +31,14 @@ pub(crate) const APPLICATIONS: [&str; 2] = ["appunti", "ricette"];
 /// Applicazione del sistema, con la descrizione del suo manifesto.
 const SETTINGS: &str = "impostazioni";
 const SETTINGS_DESCRIPTION: &str = "Aspetto, scrivania e permessi delle applicazioni";
+/// Tempi inventati: servono solo a occupare lo spazio di quelli veri, che la prova non confronta.
+const COST: TransparencyCost = TransparencyCost {
+    without: Duration::from_micros(40_000),
+    with: Duration::from_micros(50_000),
+    limit: Duration::from_micros(6_667),
+};
+/// Con queste parole inizia il testo che li contiene.
+const MEASURED: &str = "Su questo computer";
 const NOW: Duration = Duration::ZERO;
 
 /// Ciò che un programma disegna in una finestra.
@@ -158,7 +166,9 @@ fn state(name: &str, applications: Applications) -> State {
 
 fn restyle(desk: &mut Desk, preferences: &Preferences) -> Outcome {
     let time = MinuteOfDay::new((START / 60) as u8, (START % 60) as u8).ok_or("ora")?;
-    let (theme, appearance) = preferences.at(time).map_err(|error| format!("{error:?}"))?;
+    let (theme, appearance) = preferences
+        .at(time, false)
+        .map_err(|error| format!("{error:?}"))?;
     desk.restyle(theme, appearance)
 }
 
@@ -247,6 +257,9 @@ impl Session {
                 }
                 if let EventKind::Configured(new) = event {
                     configuration = Some(new);
+                }
+                if matches!(event, EventKind::Styled(_)) && running.app.shows_transparency_cost() {
+                    running.app.measured(COST);
                 }
                 running.picture.view.handle(&mut *running.app, event);
             }
@@ -562,12 +575,47 @@ impl Session {
             self.write_clock()?;
         }
         let name = format!("{}-{name}", self.name);
-        self.desk.save(&self.output.join(format!("{name}.bgrx")))?;
+        let path = self.output.join(format!("{name}.bgrx"));
+        self.desk.save(&path)?;
+        self.hide_measures(&path)?;
         let verb = match self.shell {
             Some(_) => "guarda",
             None => "guarda-senza-barra",
         };
         self.line(&format!("{verb} {name}"));
+        Ok(())
+    }
+
+    /// Rende trasparente, cioè da non confrontare, il testo con i tempi misurati.
+    fn hide_measures(&mut self, path: &Path) -> Outcome {
+        for running in &mut self.applications {
+            let key = WindowKey {
+                client: running.client,
+                window: running.picture.window,
+            };
+            let window = self.desk.windows.window(key).ok_or("finestra")?;
+            let place = window.content_bounds();
+            let nodes = running.picture.view.semantics(&*running.app);
+            let Some(node) = nodes.iter().find(|node| node.name.contains(MEASURED)) else {
+                continue;
+            };
+            let Rect {
+                x,
+                y,
+                width,
+                height,
+            } = node.bounds;
+            let (left, top) = (x as i32 + place.x, y as i32 + place.y);
+            let mut data = fs::read(path)?;
+            let pixels = data.as_chunks_mut::<4>().0;
+            for y in top..(top + height as i32 + 1).min(SCREEN.1 as i32) {
+                let start = (y * SCREEN.0 as i32 + left) as usize;
+                for pixel in &mut pixels[start..start + width as usize + 1] {
+                    pixel[3] = 0;
+                }
+            }
+            fs::write(path, data)?;
+        }
         Ok(())
     }
 

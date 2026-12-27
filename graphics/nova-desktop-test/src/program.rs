@@ -150,6 +150,7 @@ fn check_refusal(display: &Display) {
         place: Place::Top,
         border: 0,
         gap: 0,
+        radius: 0,
     };
     Window::open_panel(display, WindowId(1), panel, size).unwrap();
     let mut buffer = [0; EVENTS_LENGTH];

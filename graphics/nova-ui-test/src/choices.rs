@@ -17,7 +17,7 @@ const NOON: MinuteOfDay = match MinuteOfDay::new(12, 0) {
 
 /// Tema e descrizione per i programmi, a mezzogiorno.
 pub fn theme(preferences: &Preferences) -> Result<(ResolvedTheme, Appearance), ThemeError> {
-    preferences.at(NOON)
+    preferences.at(NOON, false)
 }
 
 #[derive(Default)]

@@ -8,7 +8,7 @@ use core::time::Duration;
 
 use nova_compositor::style;
 use nova_display_protocol::control::{self, Access, Timing, reply};
-use nova_preferences::{Appearance, Preferences};
+use nova_preferences::{Appearance, Preferences, Transparency};
 use nova_renderer::VelloEngine;
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, wait};
@@ -76,6 +76,8 @@ struct Server {
     controls: Vec<Control>,
     /// Scelte dell'utente, o quelle iniziali finché non arrivano.
     preferences: Preferences,
+    /// Le preferenze sono arrivate, e non sono più quelle iniziali.
+    is_styled: bool,
     /// Quando controllare se l'aspetto automatico cambia.
     next_style: Option<Duration>,
     screens: Screens,
@@ -100,13 +102,14 @@ pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
     let [driver, inputs, wallpapers, _] = resources;
     let preferences = Preferences::default();
     // I programmi che c'erano già conservano il loro aspetto finché non arriva quello dell'utente.
-    let (theme, _) = preferences.at(clock().0).map_err(Problem::Theme)?;
+    let (theme, _) = preferences.at(clock().0, false).map_err(Problem::Theme)?;
     let mut server = Server {
         manager,
         windows: WindowManager::new(style(&theme), Vec::new()),
         programs: Programs::default(),
         controls: Vec::new(),
         preferences,
+        is_styled: false,
         next_style: None,
         screens: Screens::new(Channel(wallpapers.ok_or(Problem::Resources)?), theme)?,
         inputs: Inputs::new()?,
@@ -133,6 +136,7 @@ impl Server {
             && !self.screens.has_driver()
         {
             self.screens.connect(Channel(driver), &mut self.windows)?;
+            self.adapt();
             self.is_stale = true;
         }
         self.inputs.connect(inputs);
@@ -180,6 +184,7 @@ impl Server {
         // L'avviso di un cambiamento segue il canale del gestore, e chi lo attende lo consuma.
         if ready == Some(1) && self.screens.has_driver() {
             self.screens.refresh(&mut self.windows)?;
+            self.adapt();
             self.is_stale = true;
         }
         self.screens.check();
@@ -191,6 +196,9 @@ impl Server {
             self.style(self.preferences);
         }
         self.is_stale |= self.programs.read(&mut self.windows);
+        let screens = &mut self.screens;
+        self.programs
+            .deliver_cost(&mut self.windows, || screens.transparency_cost());
         // Un programma può averne cambiato la forma, o la finestra sotto può essere un'altra.
         self.point()?;
         self.warn()?;
@@ -205,16 +213,28 @@ impl Server {
     /// Applica delle preferenze a schermi, finestre e programmi. Falso, senza cambiare nulla, se non si può.
     fn style(&mut self, preferences: Preferences) -> bool {
         let (time, next_minute) = clock();
-        let Ok((theme, appearance)) = preferences.at(time) else {
+        // La misura serve solo se decide il sistema.
+        let automatic = preferences.transparency == Transparency::Auto
+            && self.screens.has_driver()
+            && self.screens.transparency_cost().is_affordable();
+        let Ok((theme, appearance)) = preferences.at(time, automatic) else {
             return false;
         };
         self.preferences = preferences;
+        self.is_styled = true;
         self.next_style =
             (preferences.appearance == Appearance::Automatic).then(|| nova_rt::now() + next_minute);
         self.screens.set_theme(theme);
         self.windows.set_style(style(&theme), appearance);
         self.is_stale = true;
         true
+    }
+
+    /// Con altri schermi la trasparenza può non essere più conveniente, o diventarlo.
+    fn adapt(&mut self) {
+        if self.is_styled && self.preferences.transparency == Transparency::Auto {
+            self.style(self.preferences);
+        }
     }
 
     /// Fa vedere all'utente chi ha appena letto lo schermo.

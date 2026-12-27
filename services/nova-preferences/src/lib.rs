@@ -33,7 +33,6 @@ pub enum Appearance {
     Automatic,
 }
 
-/// Per ora si conserva soltanto: le finestre sono opache.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Transparency {
     /// Decide il sistema, secondo il computer.
@@ -41,6 +40,18 @@ pub enum Transparency {
     Auto,
     On,
     Off,
+}
+
+impl Transparency {
+    /// `automatic` è la scelta del sistema per questo computer.
+    #[must_use]
+    pub fn is_on(self, automatic: bool) -> bool {
+        match self {
+            Self::Auto => automatic,
+            Self::On => true,
+            Self::Off => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,12 +107,15 @@ impl Preferences {
         if self.light_from == self.dark_from {
             return Err(ThemeError::EmptySchedule);
         }
-        self.theme().resolve(themes::ALL, NOON).map(drop)
+        for automatic in [false, true] {
+            self.theme(automatic).resolve(themes::ALL, NOON)?;
+        }
+        Ok(())
     }
 
-    /// La parte che riguarda l'aspetto.
+    /// La parte che riguarda l'aspetto. `automatic` indica se la trasparenza va usata quando decide il sistema.
     #[must_use]
-    pub fn theme(&self) -> nova_theme::Preferences {
+    pub fn theme(&self, automatic: bool) -> nova_theme::Preferences {
         nova_theme::Preferences {
             light_theme: self.light_theme,
             dark_theme: self.dark_theme,
@@ -115,7 +129,7 @@ impl Preferences {
             },
             accent: self.accent,
             increased_contrast: self.increased_contrast,
-            transparency: false,
+            transparency: self.transparency.is_on(automatic),
             motion: self.motion,
             text_scale: self.text_scale,
             dock: self.dock,

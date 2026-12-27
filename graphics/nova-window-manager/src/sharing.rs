@@ -4,7 +4,9 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use nova_display_protocol::{Denial, EventKind, Operation, Size, Title, WindowId};
+use nova_display_protocol::{
+    Denial, EventKind, Operation, Size, Title, TransparencyCost, WindowId,
+};
 
 use crate::{ClientId, Violation, WindowKey, WindowManager};
 
@@ -125,6 +127,11 @@ impl WindowManager {
             readers.push(Reader { name, until });
         }
         self.send(outside(client), answer);
+    }
+
+    /// Risponde a un programma che ha chiesto quanto costa la trasparenza.
+    pub fn measured(&mut self, client: ClientId, cost: TransparencyCost) {
+        self.send(outside(client), EventKind::TransparencyMeasured(cost));
     }
 
     /// Nomi dei programmi che hanno letto lo schermo da poco: l'utente deve poterli vedere.

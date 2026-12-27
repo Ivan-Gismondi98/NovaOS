@@ -149,9 +149,11 @@ fn programs_draw_the_theme_of_the_system() {
     }
     for preferences in choices {
         for hour in 0..24 {
-            let (resolved, sent) = preferences.at(minute(hour, 30)).unwrap();
-            let received = appearance::resolve(&sent).unwrap();
-            assert_eq!(received, resolved);
+            for automatic in [false, true] {
+                let (resolved, sent) = preferences.at(minute(hour, 30), automatic).unwrap();
+                let received = appearance::resolve(&sent).unwrap();
+                assert_eq!(received, resolved);
+            }
         }
     }
 }
@@ -168,14 +170,32 @@ fn the_time_chooses_the_automatic_theme() {
         (minute(19, 0), Mode::Dark),
         (minute(0, 0), Mode::Dark),
     ] {
-        let (resolved, _) = preferences.at(time).unwrap();
+        let (resolved, _) = preferences.at(time, false).unwrap();
         assert_eq!(resolved.theme.mode, mode, "{time:?}");
     }
 }
 
 #[test]
+fn the_system_decides_only_the_automatic_transparency() {
+    for (choice, expected) in [
+        ("auto", [false, true]),
+        ("accesa", [true, true]),
+        ("spenta", [false, false]),
+    ] {
+        let text = alloc::format!("trasparenza = {choice}");
+        let preferences = Preferences::default().changed(&text).unwrap();
+        let used = [false, true].map(|automatic| {
+            let (resolved, sent) = preferences.at(NOON, automatic).unwrap();
+            assert_eq!(sent.is_transparent, resolved.theme.materials.window < 1.0);
+            sent.is_transparent
+        });
+        assert_eq!(used, expected, "{choice}");
+    }
+}
+
+#[test]
 fn an_unknown_theme_keeps_its_brightness() {
-    let (_, mut sent) = Preferences::default().at(NOON).unwrap();
+    let (_, mut sent) = Preferences::default().at(NOON, false).unwrap();
     sent.theme = ThemeName::new("futuro").unwrap();
     assert_eq!(
         appearance::resolve(&sent).unwrap().theme.id,

@@ -5,11 +5,12 @@ use alloc::vec::Vec;
 
 use nova_display_protocol::{Area, PIXEL_LENGTH};
 use nova_renderer::VelloEngine;
-use nova_theme::{Color, ResolvedTheme};
+use nova_theme::{Color, ResolvedTheme, base};
 use nova_window_manager::{Changed, Content, MemoryId, Screen, Window, WindowKey, WindowManager};
 
 use crate::blend::{PIXEL, make_opaque, mask, swap_red_and_blue, under};
 use crate::frame::{Frame, Look, Metrics, style};
+use crate::glass::{Glass, Shape};
 use crate::notice::Notice;
 use crate::spans::{Span, Spans};
 use crate::{CURSOR_SIDE, CursorImage, Damage, Wallpaper, Zone};
@@ -40,8 +41,8 @@ struct Shown {
     source: Content,
     /// Un pixel del programma è un pixel dello schermo.
     is_exact: bool,
-    /// Superficie della scrivania: niente cornice, e lascia vedere ciò che ha dietro.
-    is_panel: bool,
+    /// Superficie della scrivania: niente cornice, e lascia vedere ciò che ha dietro. Vale la sua parte utile.
+    panel: Option<Shape>,
 }
 
 /// Sfondo di uno schermo, in pixel.
@@ -60,6 +61,14 @@ fn background(
     }
 }
 
+fn blurred(background: &[u8], screen: Screen, width: i32, theme: &ResolvedTheme) -> Option<Glass> {
+    let materials = theme.theme.materials;
+    let height = background.len() / PIXEL / width as usize;
+    let sigma = base::BLUR_WINDOW * f32::from(screen.scale.percent()) / 100.0;
+    (materials != materials.solid())
+        .then(|| Glass::new(background, width.cast_unsigned(), height as u32, sigma))
+}
+
 /// Uno schermo e ciò che mostra.
 pub struct Canvas {
     screen: Screen,
@@ -67,6 +76,8 @@ pub struct Canvas {
     height: i32,
     theme: ResolvedTheme,
     background: Vec<u8>,
+    /// Sfondo sfocato, se il tema ha superfici trasparenti.
+    glass: Option<Glass>,
     /// Dalla più lontana alla più vicina.
     shown: Vec<Shown>,
     frames: BTreeMap<WindowKey, Frame>,
@@ -99,6 +110,7 @@ impl Canvas {
             width: width.cast_signed(),
             height: height.cast_signed(),
             theme,
+            glass: blurred(&background, screen, width.cast_signed(), &theme),
             background,
             shown: Vec::new(),
             frames: BTreeMap::new(),
@@ -131,6 +143,7 @@ impl Canvas {
     /// Usa un altro tema. `wallpaper` manca se lo sfondo è quello di prima, e vale `Some(None)` se non si può
     /// leggere.
     pub fn set_theme(&mut self, theme: ResolvedTheme, wallpaper: Option<Option<&Wallpaper>>) {
+        let was_transparent = self.glass.is_some() && wallpaper.is_none();
         self.theme = theme;
         self.frames.clear();
         // L'avviso si disegna di nuovo quando viene richiesto.
@@ -140,6 +153,10 @@ impl Canvas {
             self.background = Vec::new();
             let (columns, rows) = (self.width as usize, self.height as usize);
             self.background = background(columns, rows, &self.theme, wallpaper);
+        }
+        let is_solid = theme.theme.materials == theme.theme.materials.solid();
+        if is_solid || !was_transparent {
+            self.glass = blurred(&self.background, self.screen, self.width, &self.theme);
         }
         self.is_stale = true;
     }
@@ -201,6 +218,33 @@ impl Canvas {
         (self.cursor, self.notice) = hidden;
     }
 
+    /// Ripete, senza mostrarlo, il lavoro per comporre una riga ogni `interval` di uno schermo coperto da una finestra:
+    /// serve a chi vuole misurarne il tempo.
+    pub fn rehearse(&mut self, is_transparent: bool, interval: usize) {
+        let glass = is_transparent.then(|| {
+            let (width, height) = (self.width as usize, self.height as usize);
+            Glass::plain(width, height)
+        });
+        // Lo sfondo fa le veci del contenuto, che in una finestra trasparente non è opaco.
+        let opacity = if is_transparent { 230 } else { 255 };
+        self.wide.resize(self.row.len(), 0);
+        for y in (0..self.height).step_by(interval) {
+            let start = (y * self.width) as usize * PIXEL;
+            let row = &mut self.row;
+            let length = row.len();
+            row.copy_from_slice(&self.background[start..start + length]);
+            for pixel in row.as_chunks_mut::<PIXEL>().0 {
+                pixel[3] = opacity;
+            }
+            match &glass {
+                Some(glass) => glass.fill(row, y, 0),
+                None => make_opaque(row, [0; 3]),
+            }
+            swap_red_and_blue(row);
+            self.wide.copy_from_slice(row);
+        }
+    }
+
     /// Porta lo schermo allo stato delle finestre. `changed` viene da [`WindowManager::compose`]. Le zone
     /// restituite sono quelle scritte in `output`.
     pub fn update(
@@ -245,7 +289,7 @@ impl Canvas {
             let Some((shown, look)) = self.place(manager, window) else {
                 continue;
             };
-            let is_same_frame = shown.is_panel
+            let is_same_frame = shown.panel.is_some()
                 || self
                     .frames
                     .get(&shown.key)
@@ -337,8 +381,7 @@ impl Canvas {
         let size = source.layout.size();
         let left = self.pixels(bounds.x - self.screen.area.x);
         let top = self.pixels(bounds.y - self.screen.area.y);
-        let is_panel = window.is_panel();
-        let title = if is_panel {
+        let title = if window.is_panel() {
             0
         } else {
             style(&self.theme).title_height
@@ -365,7 +408,18 @@ impl Canvas {
             is_focused: manager.focused() == Some(window.key()),
             is_maximized: window.is_maximized(),
         };
-        let reach = if is_panel {
+        let panel = window.panel().map(|panel| {
+            let (border, radius) = (panel.border.into(), panel.radius.into());
+            let zone = content.grown(-self.pixels(border));
+            Shape {
+                zone,
+                radius: self
+                    .pixels(radius)
+                    .min(zone.width() / 2)
+                    .min(zone.height() / 2),
+            }
+        });
+        let reach = if panel.is_some() {
             outer
         } else {
             outer.grown(self.metrics().margin(&look))
@@ -378,7 +432,7 @@ impl Canvas {
             reach,
             source,
             is_exact,
-            is_panel,
+            panel,
         };
         Some((shown, look))
     }
@@ -393,6 +447,7 @@ impl Canvas {
             line,
             wide,
             background,
+            glass,
             theme,
             width,
             cursor,
@@ -425,7 +480,7 @@ impl Canvas {
             if spans.is_done() {
                 return;
             }
-            if window.is_panel {
+            if let Some(shape) = &window.panel {
                 let Zone { left, top, .. } = window.content;
                 if y < top || y >= window.content.bottom {
                     continue;
@@ -433,6 +488,9 @@ impl Canvas {
                 spans.cover(left, window.content.right, false, |span| {
                     let source = &mut line[..(span.end - span.start) as usize * PIXEL];
                     window.read(contents, y - top, span.start - left, source, wide);
+                    if let Some(glass) = glass {
+                        glass.fill_shape(source, y, span.start, shape);
+                    }
                     under(&mut row[bytes(span)], source);
                 });
                 continue;
@@ -441,6 +499,12 @@ impl Canvas {
                 continue;
             };
             let Zone { left, top, .. } = window.outer;
+            let shape = Shape {
+                zone: window.outer,
+                radius: frame.radius,
+            };
+            // Il contenuto pensa a sé.
+            let title_glass = glass.as_ref().filter(|_| y < window.content.top);
             for strip in &frame.strips {
                 let zone = strip.zone.moved(left, top);
                 if y < zone.top || y >= zone.bottom {
@@ -448,11 +512,17 @@ impl Canvas {
                 }
                 let mut draw = |span: Span| {
                     let target = &mut row[bytes(span)];
-                    if span.is_empty {
+                    let read = |target: &mut [u8]| {
                         strip.read(y - top, span.start - left, target);
+                        if let Some(glass) = title_glass {
+                            glass.fill_shape(target, y, span.start, &shape);
+                        }
+                    };
+                    if span.is_empty {
+                        read(target);
                     } else {
                         let source = &mut line[..target.len()];
-                        strip.read(y - top, span.start - left, source);
+                        read(source);
                         under(target, source);
                     }
                 };
@@ -469,7 +539,7 @@ impl Canvas {
             if y < content.top || y >= content.bottom {
                 continue;
             }
-            let surface = theme.theme.colors.surface;
+            let Color { r, g, b, .. } = theme.theme.colors.surface;
             let mut draw = |span: Span, coverage: Option<&dyn Fn(i32) -> u8>| {
                 let source = &mut line[..(span.end - span.start) as usize * PIXEL];
                 window.read(
@@ -479,7 +549,10 @@ impl Canvas {
                     source,
                     wide,
                 );
-                make_opaque(source, surface);
+                match glass {
+                    Some(glass) => glass.fill(source, y, span.start),
+                    None => make_opaque(source, [r, g, b]),
+                }
                 if let Some(coverage) = coverage {
                     mask(source, (span.start..span.end).map(coverage));
                 }

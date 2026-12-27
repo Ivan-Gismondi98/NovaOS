@@ -63,6 +63,11 @@ impl State {
     /// barra, che ha già l'aspetto attuale.
     pub fn place(&mut self, part: Part, bar: &mut View) -> Option<(Panel, Size)> {
         let theme = *bar.theme();
+        let radius = match part {
+            Part::Bar => 0.0,
+            Part::Dock => theme.theme.dock_radius,
+            Part::Menu | Part::Note => base::RADIUS_XL,
+        };
         let (place, border, gap, (width, height)) = match part {
             Part::Bar => {
                 // La larghezza è quella dello schermo.
@@ -138,6 +143,7 @@ impl State {
             place,
             border: border as u16,
             gap: gap as u16,
+            radius: radius as u16,
         };
         Some((panel, size))
     }

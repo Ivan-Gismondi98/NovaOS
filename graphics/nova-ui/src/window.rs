@@ -228,6 +228,14 @@ fn show(
                     surface.view().invalidate();
                 }
                 EventKind::Shown(_) => shown(app),
+                // La misura può essere cambiata insieme agli schermi, e con lei l'aspetto.
+                EventKind::Styled(_) if app.shows_transparency_cost() => {
+                    display.send(&Request::MeasureTransparency, None)?;
+                }
+                EventKind::TransparencyMeasured(cost) => {
+                    app.measured(cost);
+                    surface.view().invalidate();
+                }
                 _ => {}
             }
         }

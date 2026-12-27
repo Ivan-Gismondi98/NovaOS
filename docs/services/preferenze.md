@@ -24,7 +24,7 @@ Il servizio `preferenze` conserva le scelte di ogni utente e le fa arrivare a fi
 | `contrasto` | `normale`, `aumentato` | `normale` |
 | `testo` | Da `100%` a `200%` | `100%` |
 | `movimento` | `completo`, `ridotto`, `spento` | `completo` |
-| `trasparenza` | `auto`, `accesa`, `spenta` | `auto`; si conserva, ma le finestre restano opache |
+| `trasparenza` | `auto`, `accesa`, `spenta` | `auto`, che accende la [trasparenza](../decisions/0105-trasparenza-delle-superfici.md) se il computer è abbastanza veloce |
 | `dock` | `tema`, `basso`, `lato` | `tema` |
 
 Con un colore scelto dall'utente il testo dei pulsanti diventa bianco o nero, secondo quale si legge meglio. Tastiera, mouse, gesti e suoni arrivano con le rispettive tappe.
@@ -52,7 +52,7 @@ Una finestra appena aperta conosce l'aspetto prima di disegnare.
 | Identità | Eliminare le preferenze insieme all'utente |
 | Sessione | Leggere e cambiare solo quelle del proprio utente |
 | [Impostazioni](../apps/impostazioni.md) | Come la sessione, per conto della quale le cambiano |
-| Altra applicazione | Nessun canale: riceve tema, colore, contrasto, dimensione del testo e movimento |
+| Altra applicazione | Nessun canale: riceve tema, colore, contrasto, dimensione del testo, movimento e trasparenza |
 
 Il servizio grafico accetta un aspetto soltanto dal programma iniziale. Se una sessione o un'applicazione prova a inviarlo, chiude il collegamento.
 

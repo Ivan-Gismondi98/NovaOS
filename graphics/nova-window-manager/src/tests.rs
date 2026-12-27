@@ -1169,6 +1169,7 @@ fn appearance(name: &str) -> Appearance {
         motion: Motion::Full,
         text_percent: 100,
         has_side_dock: false,
+        is_transparent: false,
     }
 }
 
@@ -1265,12 +1266,14 @@ impl Program {
             place: Place::Top,
             border: 0,
             gap: 0,
+            radius: 0,
         };
         self.panel(manager, BAR, bar, size(1, 40));
         let dock = Panel {
             place: Place::Bottom,
             border: 20,
             gap: 12,
+            radius: 0,
         };
         self.panel(manager, DOCK, dock, size(340, 102));
     }
@@ -1358,6 +1361,7 @@ fn a_side_dock_starts_under_the_bar() {
         place: Place::Left,
         border: 10,
         gap: 16,
+        radius: 0,
     };
     desktop.panel(&mut manager, DOCK, dock, size(116, 300));
     let shown = manager.window(desktop.key(DOCK)).unwrap();
@@ -1441,6 +1445,7 @@ fn a_desktop_menu_closes_when_the_user_presses_elsewhere() {
         place: Place::Menu { x: 1900, y: 44 },
         border: 24,
         gap: 0,
+        radius: 0,
     };
     desktop.panel(&mut manager, MENU, menu, size(248, 200));
     // Non esce dallo schermo.
@@ -1525,6 +1530,7 @@ fn notes_are_only_seen() {
             place,
             border: 2,
             gap: 0,
+            radius: 0,
         };
         desktop.panel(&mut manager, number, panel, size(104, 24));
         let key = desktop.key(number);
@@ -1578,6 +1584,7 @@ fn programs_cannot_act_as_the_desktop() {
             place: Place::Top,
             border: 0,
             gap: 0,
+            radius: 0,
         },
         size: size(1920, 40),
     };

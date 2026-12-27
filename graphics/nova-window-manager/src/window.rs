@@ -108,6 +108,11 @@ impl Window {
         self.key
     }
 
+    /// Superficie della scrivania, come l'ha chiesta il programma.
+    pub fn panel(&self) -> Option<Panel> {
+        self.panel.map(|(panel, _)| panel)
+    }
+
     /// Superficie della scrivania: niente barra del titolo, cornice né angoli, e può essere trasparente.
     pub fn is_panel(&self) -> bool {
         self.panel.is_some()

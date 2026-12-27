@@ -155,6 +155,7 @@ const BORDER: u32 = 2;
 impl Screenshot {
     /// Confronta il contenuto di una finestra con i pixel attesi: rosso, verde, blu e opacità. Non guarda il bordo,
     /// disegnato dal servizio grafico, e i quadrati di lato `skipped` negli angoli arrotondati. Con zero guarda tutto.
+    /// I punti attesi trasparenti hanno un contenuto che non si può prevedere.
     ///
     /// Ridisegnare una zona alla volta arrotonda alcuni colori in modo diverso, secondo le zone passate: valgono le
     /// stesse tolleranze delle prove su Linux.
@@ -175,11 +176,12 @@ impl Screenshot {
         let (pixels, _) = self.pixels.as_chunks::<3>();
         let mut wrong = 0;
         let mut first = None;
-        for (index, [red, green, blue, _]) in (0..).zip(expected) {
+        for (index, [red, green, blue, opacity]) in (0..).zip(expected) {
             let (x, y) = (index % width, index / width);
             let is_near = |value: u32, side: u32| value < skipped || value + skipped >= side;
             let is_border = x < border || x + border >= width || y + border >= height;
-            if is_border || (is_near(x, width) && is_near(y, height)) {
+            let is_unknown = *opacity == 0;
+            if is_unknown || is_border || (is_near(x, width) && is_near(y, height)) {
                 continue;
             }
             let found = pixels[((top + y) * self.size.0 + left + x) as usize];

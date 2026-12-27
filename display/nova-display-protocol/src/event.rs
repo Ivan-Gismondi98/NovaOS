@@ -97,6 +97,9 @@ pub enum EventKind {
     Styled(Appearance),
     /// L'utente vuole usare con la tastiera una parte della scrivania, che è la sola a ricevere questo evento.
     Called(Shortcut),
+    /// Risponde a [`crate::Request::MeasureTransparency`], con una precisione di un microsecondo. Non riguarda
+    /// una finestra.
+    TransparencyMeasured(TransparencyCost),
 }
 
 /// Richiesta che il servizio può negare.
@@ -183,6 +186,8 @@ pub struct Appearance {
     pub text_percent: u16,
     /// Il dock sta di lato invece che in basso. Riguarda solo la scrivania.
     pub has_side_dock: bool,
+    /// Lo sfondo del contenuto lascia vedere ciò che ha dietro, che il servizio aggiunge già sfocato.
+    pub is_transparent: bool,
 }
 
 impl Appearance {
@@ -196,7 +201,8 @@ impl Appearance {
             flag: u8::from(self.is_dark)
                 | u8::from(self.increased_contrast) << 1
                 | (self.motion as u8) << 2
-                | u8::from(self.has_side_dock) << 4,
+                | u8::from(self.has_side_dock) << 4
+                | u8::from(self.is_transparent) << 5,
             small: self.text_percent,
             first: accent,
             second: u32::from_le_bytes([a, b, c, d]),
@@ -226,7 +232,25 @@ impl Appearance {
                 .contains(&record.small)
                 .then_some(record.small)?,
             has_side_dock: record.flag & 16 != 0,
+            is_transparent: record.flag & 32 != 0,
         })
+    }
+}
+
+/// Tempo per comporre tutti gli schermi, coperti da una finestra, misurato sul computer in uso.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TransparencyCost {
+    pub without: Duration,
+    pub with: Duration,
+    /// Tempo oltre il quale la scelta automatica rinuncia alla trasparenza.
+    pub limit: Duration,
+}
+
+impl TransparencyCost {
+    /// La trasparenza lascia abbastanza tempo ai programmi.
+    #[must_use]
+    pub fn is_affordable(&self) -> bool {
+        self.with <= self.limit
     }
 }
 
@@ -350,6 +374,11 @@ fn nanoseconds(time: Duration) -> u64 {
     u64::try_from(time.as_nanos()).unwrap_or(u64::MAX)
 }
 
+/// Bastano per un'ora.
+fn microseconds(time: Duration) -> u32 {
+    u32::try_from(time.as_micros()).unwrap_or(u32::MAX)
+}
+
 fn flag(value: u8) -> Option<bool> {
     (value < 2).then_some(value == 1)
 }
@@ -445,6 +474,12 @@ impl EventKind {
             },
             Self::Styled(appearance) => appearance.record(),
             Self::Called(shortcut) => plain(20, shortcut as u8),
+            Self::TransparencyMeasured(cost) => Record {
+                first: microseconds(cost.without),
+                second: microseconds(cost.with),
+                long: microseconds(cost.limit).into(),
+                ..plain(21, 0)
+            },
         }
     }
 
@@ -504,6 +539,11 @@ impl EventKind {
             ),
             19 => Self::Styled(Appearance::from_record(record)?),
             20 => Self::Called(*Shortcut::ALL.get(usize::from(record.flag))?),
+            21 => Self::TransparencyMeasured(TransparencyCost {
+                without: Duration::from_micros(record.first.into()),
+                with: Duration::from_micros(record.second.into()),
+                limit: Duration::from_micros(record.long),
+            }),
             _ => return None,
         };
         // Un campo che questo evento non usa appartiene a una versione diversa.
@@ -546,7 +586,7 @@ mod tests {
         y: i32::MAX,
     };
 
-    fn events() -> [Event; 26] {
+    fn events() -> [Event; 27] {
         let key = |is_pressed, is_repeated| EventKind::Key {
             code: 0x04,
             is_pressed,
@@ -603,6 +643,11 @@ mod tests {
             EventKind::Pasted(u32::MAX),
             EventKind::Captured(Size::new(3840, 2160).unwrap()),
             EventKind::Denied(Operation::Capture, Denial::Screen),
+            EventKind::TransparencyMeasured(TransparencyCost {
+                without: Duration::from_micros(2_345),
+                with: Duration::from_micros(4_000_000_000),
+                limit: Duration::from_micros(3_472),
+            }),
             EventKind::Styled(Appearance {
                 theme: ThemeName::new("abcdefghi-12").unwrap(),
                 is_dark: true,
@@ -611,6 +656,7 @@ mod tests {
                 motion: Motion::Off,
                 text_percent: 200,
                 has_side_dock: true,
+                is_transparent: !true,
             }),
             EventKind::Styled(Appearance {
                 theme: ThemeName::new("a").unwrap(),
@@ -620,6 +666,7 @@ mod tests {
                 motion: Motion::Reduced,
                 text_percent: 100,
                 has_side_dock: false,
+                is_transparent: !false,
             }),
             EventKind::Called(Shortcut::Dock),
         ];
@@ -660,7 +707,7 @@ mod tests {
         for (index, event) in events.into_iter().enumerate() {
             encode_events(&[event], &mut data);
             // Nessun evento usa tutti i campi con ogni valore: tipo sconosciuto e indicatore errato.
-            for (offset, value) in [(0, 0), (0, 21), (1, 45)] {
+            for (offset, value) in [(0, 0), (0, 22), (1, 77)] {
                 let mut wrong = data;
                 wrong[offset] = value;
                 let decoded = decode_events(&wrong[..LENGTH]).unwrap().next();
