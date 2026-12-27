@@ -92,7 +92,7 @@ pub(crate) fn boot(
             windows::prepare(&work_dir.0)?;
         }
         Devices::Interaction | Devices::UsbInteraction => {
-            volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-interazione")?;
+            volume::create_interaction(&work_dir.0, &std_library::programs()?)?;
             interaction::prepare(&work_dir.0)?;
             if scenario.devices == Devices::UsbInteraction {
                 external::create(&work_dir.0)?;

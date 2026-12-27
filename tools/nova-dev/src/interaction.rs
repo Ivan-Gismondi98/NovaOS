@@ -32,6 +32,8 @@ const USB_PAUSE: Duration = Duration::from_millis(50);
 /// Tempo tra due movimenti delle dita, come su uno schermo vero.
 const STEP: Duration = Duration::from_millis(20);
 
+const OVERVIEW: &str = "Operazione non ancora disponibile: Panoramica delle finestre";
+
 /// Disegna le immagini attese, prima che la macchina virtuale parta.
 pub(crate) fn prepare(directory: &Path) -> Result<(), Error> {
     let path = directory.to_str().ok_or("percorso temporaneo non valido")?;
@@ -347,16 +349,31 @@ impl<'a> User<'a> {
         self.fingers("end", 1, None)?;
         self.see("toccata")?;
 
-        // Quattro dita verso l'alto: il gesto è del sistema.
+        // Il gesto è del sistema.
+        self.swipe()?;
+        self.wait("Colori: tocco annullato")?;
+        self.wait(OVERVIEW)?;
+
+        // Cinque dita fermano il riconoscimento dei gesti: tutto il resto continua, e i gesti ritornano.
+        self.wait_count("Gesti pronti", 1)?;
+        self.fingers("begin", 5, Some((680, 640)))?;
+        self.wait("Gesti interrotti dalla prova")?;
+        self.fingers("end", 5, None)?;
+        self.see("toccata")?;
+        self.wait_count("Gesti pronti", 2)?;
+        self.swipe()?;
+        self.wait_count(OVERVIEW, 2)
+    }
+
+    /// Quattro dita verso l'alto.
+    fn swipe(&mut self) -> Result<(), Error> {
         self.fingers("begin", 4, Some((680, 640)))?;
         for step in 1..=5 {
             // Il riconoscimento attende un poco le altre dita: senza pause il gesto finirebbe prima.
             thread::sleep(STEP);
             self.fingers("update", 4, Some((680, 640 - 50 * step)))?;
         }
-        self.fingers("end", 4, None)?;
-        self.wait("Colori: tocco annullato")?;
-        self.wait("Operazione non ancora disponibile: Panoramica delle finestre")
+        self.fingers("end", 4, None)
     }
 
     /// Chiude le finestre.

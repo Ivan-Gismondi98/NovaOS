@@ -192,7 +192,9 @@ Peso 8, in corso.
 - da fare: RustyFiles, con anteprime delle immagini, archivi compressi e scrittura sui dischi esterni
 - da fare: RustyTerminal
 - da fare: RustyMonitor e RustySecurity
-- da fare: profili dei gesti salvati ed Edit Mode
+- QEMU, `interazione`: riconoscimento dei gesti in un servizio separato, che può ripartire
+- da fare: profili dei gesti salvati per utente e loro impostazioni
+- da fare: Edit Mode
 - da fare: lettore schermo e verifica dell'accessibilità
 - da fare: NOVA Adaptive Performance Engine e gestione progressiva della memoria
 

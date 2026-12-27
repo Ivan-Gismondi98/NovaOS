@@ -32,6 +32,13 @@ path = "src/faulty_preferences.rs"
 test = false
 bench = false
 
+# Servizio vero con un guasto a comando, per lo scenario `interazione`.
+[[bin]]
+name = "nova-faulty-gesture-manager"
+path = "src/faulty_gestures.rs"
+test = false
+bench = false
+
 # Servizio audio vero con un guasto a comando, per lo scenario `suoni-guasto`.
 [[bin]]
 name = "nova-faulty-audio-service"
@@ -40,6 +47,9 @@ test = false
 bench = false
 
 [dependencies]
+nova-gesture-manager = { path = "../../services/nova-gesture-manager" }
+nova-gestures = { path = "../../graphics/nova-gestures" }
+nova-interaction = { path = "../../graphics/nova-interaction" }
 nova-preferences = { path = "../../services/nova-preferences" }
 nova-preferences-service = { path = "../../services/nova-preferences-service" }
 nova-service = { path = "../../services/nova-service" }

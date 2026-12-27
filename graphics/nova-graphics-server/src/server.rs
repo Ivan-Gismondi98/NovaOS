@@ -151,6 +151,7 @@ impl Server {
             .chain(self.inputs.handles())
             .chain(self.controls.iter().map(|control| &control.channel.0))
             .chain(self.programs.handles())
+            .chain(self.inputs.gesture_handle())
             .collect();
         let first_input = 1 + self.screens.handles().count();
         let ready = match wait(&handles, self.timeout()) {
@@ -175,6 +176,7 @@ impl Server {
             let [driver, inputs, ..]: Resources = resources;
             self.connect(driver, inputs)?;
         }
+        self.inputs.connect_gestures(&mut self.manager)?;
         // Prima di tutto il resto: il puntatore deve seguire la mano.
         let input = ready.and_then(|ready| ready.checked_sub(first_input));
         if self.inputs.read(input, &mut self.windows) {

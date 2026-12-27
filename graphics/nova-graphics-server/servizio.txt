@@ -5,5 +5,7 @@ stack = 256
 thread = 1
 # Leggere lo sfondo può richiedere alcuni secondi, prima che il servizio sia pronto.
 risposta = 30000
+# Senza il riconoscimento dei gesti, clic, tasti e tocchi funzionano lo stesso.
+dipendenze = gesti?
 dispositivo = schermo input
 cartella = lettura sfondi

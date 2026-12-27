@@ -1,6 +1,6 @@
 # NOVA Interaction Engine
 
-Progetto del sistema di interazione. I requisiti stanno nella [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md) e nel cap. 3 della [REV19](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV19.md); qui si descrive come realizzarli. **Stato: tappe I1 e I2 completate, con la libreria [`nova-interaction`](../../graphics/nova-interaction/src/lib.rs) e il [prototipo](prototipo/README.md) su Linux. Nulla gira ancora su NOVA OS.**
+Progetto del sistema di interazione. I requisiti stanno nella [REV17](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV17.md) e nel cap. 3 della [REV19](../../NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV19.md); qui si descrive come realizzarli. **Stato: tappe I1 e I2 completate, con la libreria [`nova-interaction`](../../graphics/nova-interaction/src/lib.rs) e il [prototipo](prototipo/README.md) su Linux; I3 e il servizio dei gesti di I4 funzionano su NOVA OS, in QEMU.**
 
 ## 1. Percorso di un evento
 
@@ -16,7 +16,7 @@ flowchart LR
 
 L'Input Manager trasforma i dati dei driver in contatti con posizione e istante. Il Gesture Manager riconosce i gesti e cerca l'azione nel profilo. La posizione delle finestre serve a decidere a chi appartiene un tocco sullo schermo: la fornisce il Window Manager.
 
-Se il Gesture Manager non risponde entro un tempo limitato, l'Input Manager consegna direttamente clic e tasti.
+Clic e tasti non passano dal [Gesture Manager](NOVA_GESTURE_MANAGER.md), e le dita arrivano subito anche alla finestra: se il servizio si ferma, mancano solo i gesti del sistema.
 
 ## 2. Clic e doppio clic
 
@@ -129,7 +129,7 @@ Le associazioni per applicazioni assenti restano inattive e vengono segnalate.
 | **I5** Desktop | Impostazioni ed Edit Mode nella Desktop Shell | Criteri della REV17, cap. 11 | I4, tappa G8 |
 | **I6** Dispositivi fisici | Touchpad e touchscreen reali | Prove per modello | Hardware e autorizzazione |
 
-I3 è in funzione con il [servizio grafico](../display/finestre.md) (tappa 12.6) per finestre, scorciatoie e gesti. Le operazioni della Desktop Shell vengono riconosciute ma non hanno ancora effetto.
+Di I4 è in funzione il servizio isolato; mancano i profili salvati. I3 è in funzione con il [servizio grafico](../display/finestre.md) (tappa 12.6) per finestre, scorciatoie e gesti. Le operazioni della Desktop Shell vengono riconosciute ma non hanno ancora effetto.
 
 I2 mostra regole reali in un prototipo: le preferenze valgono per la prova in corso e non equivalgono a un servizio di NOVA OS.
 

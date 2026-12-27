@@ -12,6 +12,7 @@ bench = false
 
 [dependencies]
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-gestures = { path = "../nova-gestures" }
 nova-input = { path = "../../drivers/nova-input" }
 nova-interaction = { path = "../nova-interaction" }
 nova-window-manager = { path = "../nova-window-manager" }

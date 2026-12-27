@@ -82,7 +82,7 @@ Gli appunti restano nella memoria del servizio e si perdono alla fine della sess
 
 - Un programma riceve solo l'input delle proprie finestre, con posizioni relative al contenuto.
 - Durante una pressione gli eventi restano alla finestra in cui è iniziata, anche fuori dai suoi bordi. Lo stesso vale per il tocco, finché l'ultimo dito non si alza.
-- Quando il sistema riconosce un proprio gesto, il programma riceve `Cancelled` e non ne vede il seguito.
+- I gesti con tre o più dita li riconosce un servizio a parte, il [Gesture Manager](../design/NOVA_GESTURE_MANAGER.md). Quando il sistema riconosce un proprio gesto, il programma riceve `Cancelled` e non ne vede il seguito.
 - Se il focus passa altrove, i tasti premuti vanno considerati rilasciati.
 
 Il puntatore ha una forma scelta dal programma tra quelle di `Cursor`, disegnate dal sistema. Compare con il primo movimento del mouse e sparisce quando si tocca lo schermo.
@@ -144,7 +144,7 @@ In QEMU, scenario `interazione`. `cargo nova` usa due finestre come farebbe una 
 
 - mouse: finestra portata davanti e trascinata, angolo ridimensionato, doppio clic sul titolo, pulsanti del titolo, clic e rotellina nel contenuto;
 - sola tastiera: lettere accentate, maiuscole, AltGr, ripetizione, cambio di finestra, ingrandimento, spostamento, ridimensionamento e chiusura;
-- tocco: contenuto, trascinamento del titolo, quattro dita verso l'alto. Il programma non vede la fine del gesto;
+- tocco: contenuto, trascinamento del titolo, quattro dita verso l'alto. Il programma non vede la fine del gesto. Dopo un guasto del servizio dei gesti le finestre restano com'erano e il gesto torna a funzionare;
 - nessuna scorciatoia del sistema raggiunge i programmi.
 
 In QEMU, scenario `riservatezza`, con la vera sessione, una scrivania di prova e un'applicazione installata:

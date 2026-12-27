@@ -10,6 +10,7 @@ Direzione visiva, Design System e marchio di NOVA OS. **Stato: logo, temi, icone
 | [Marchio](NOVA_BRAND_GUIDELINES.md) | Logo, varianti, ricostruzione in SVG |
 | [Desktop Shell](NOVA_DESKTOP_SHELL.md) | Barra, dock, launcher, finestre e servizi necessari |
 | [Interaction Engine](NOVA_INTERACTION_ENGINE.md) | Clic, gesti, profili, Edit Mode |
+| [Gesture Manager](NOVA_GESTURE_MANAGER.md) | Il servizio che riconosce i gesti |
 | [Icone](NOVA_ICON_GUIDELINES.md) | Famiglie, griglia, formati |
 | [Librerie grafiche](NOVA_GRAPHICS_LIBRARIES.md) | Confronto e scelta per G-07 |
 | [Stato e piano](NOVA_UI_IMPLEMENTATION_STATUS.md) | Stato reale, tappe, punti da decidere |

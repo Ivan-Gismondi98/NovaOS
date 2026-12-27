@@ -1,0 +1,18 @@
+[package]
+name = "nova-gestures"
+description = "Riconoscimento dei gesti di sistema e protocollo tra il servizio grafico e il NOVA Gesture Manager"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+bench = false
+
+[dependencies]
+nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-interaction = { path = "../nova-interaction" }
+
+[lints]
+workspace = true

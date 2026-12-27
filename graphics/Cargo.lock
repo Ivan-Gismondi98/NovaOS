@@ -682,11 +682,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-gestures"
+version = "0.0.0"
+dependencies = [
+ "nova-display-protocol",
+ "nova-interaction",
+]
+
+[[package]]
 name = "nova-graphics-server"
 version = "0.0.0"
 dependencies = [
  "nova-compositor",
  "nova-display-protocol",
+ "nova-gestures",
  "nova-input-client",
  "nova-input-manager",
  "nova-interaction",
@@ -743,6 +752,7 @@ name = "nova-input-manager"
 version = "0.0.0"
 dependencies = [
  "nova-display-protocol",
+ "nova-gestures",
  "nova-input",
  "nova-interaction",
  "nova-window-manager",

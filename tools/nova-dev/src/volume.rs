@@ -173,6 +173,21 @@ pub(crate) fn create_windows(
     create(directory, &[("sessione", program.clone())])
 }
 
+/// Come [`create_windows`], con un riconoscimento dei gesti che si interrompe a comando.
+pub(crate) fn create_interaction(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+) -> Result<(), Error> {
+    let program = find(programs, "prova-interazione")?;
+    add_services(directory)?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    copy_program(
+        &root.join("target/x86_64-unknown-none/debug/nova-faulty-gesture-manager"),
+        &content_path(directory).join("servizi/gesti/programma"),
+    )?;
+    create(directory, &[("sessione", program.clone())])
+}
+
 /// Come [`create_identity`], con il programma che prova i permessi e un'applicazione installata.
 pub(crate) fn create_permissions(
     directory: &Path,
@@ -545,6 +560,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         ("identita", "services/nova-identity"),
         ("permessi", "services/nova-permission-engine"),
         ("segreti", "services/nova-secrets-service"),
+        ("gesti", "services/nova-gesture-manager"),
         ("preferenze", "services/nova-preferences-service"),
         ("pacchetti", "applications/nova-package-service"),
         ("rete", "network/nova-network-service"),

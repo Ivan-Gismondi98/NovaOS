@@ -1,0 +1,27 @@
+[package]
+name = "nova-gesture-manager"
+description = "NOVA Gesture Manager: riconosce i gesti di sistema, separato dal servizio grafico"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[[bin]]
+name = "nova-gesture-manager"
+test = false
+bench = false
+
+[dependencies]
+nova-gestures = { path = "../../graphics/nova-gestures" }
+nova-interaction = { path = "../../graphics/nova-interaction" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-service = { path = "../nova-service" }
+
+[lints]
+workspace = true

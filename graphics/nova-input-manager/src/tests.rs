@@ -11,6 +11,7 @@ use nova_display_protocol::{
     Button, Cursor, Damage, EventKind as WindowEvent, Image, Layout as ImageLayout, Phase, Point,
     Request, Scale, Size, Title, WindowId,
 };
+use nova_gestures::Gestures;
 use nova_input::{Event, EventKind, MAX_POSITION, NOTCH};
 use nova_interaction::{Assistance, Engine, Operation, Preset};
 use nova_window_manager::{Bounds, ClientId, Screen, Style, WindowKey, WindowManager};
@@ -36,6 +37,8 @@ const F8: u16 = 0x41;
 
 struct Desk {
     input: InputManager,
+    /// `None` come quando il servizio dei gesti si è interrotto.
+    gestures: Option<Gestures>,
     windows: WindowManager,
     client: ClientId,
     now: Duration,
@@ -64,6 +67,7 @@ impl Desk {
             .unwrap();
         let mut desk = Self {
             input,
+            gestures: Some(Gestures::new().unwrap()),
             windows,
             client,
             now: Duration::from_secs(1),
@@ -138,6 +142,13 @@ impl Desk {
             };
             let asked = self.input.event(device, event, &mut self.windows);
             operation = operation.or(asked);
+            for request in self.input.take_requests() {
+                if let Some(gestures) = &mut self.gestures {
+                    let outcome = gestures.handle(&request);
+                    let asked = self.input.gesture(outcome, &mut self.windows, self.now);
+                    operation = operation.or(asked);
+                }
+            }
         }
         operation
     }
@@ -521,4 +532,29 @@ fn four_fingers_belong_to_the_system() {
             .any(|kind| matches!(kind, WindowEvent::Touch { .. })),
         "{after:?}"
     );
+}
+
+#[test]
+fn without_gestures_everything_else_works() {
+    let mut desk = Desk::new(&Layout::ITALIAN);
+    desk.gestures = None;
+    desk.fingers(nova_input::Phase::Down, 4, 36_000);
+    for y in [32_000, 26_000] {
+        assert_eq!(desk.fingers(nova_input::Phase::Moved, 4, y), None);
+    }
+    assert_eq!(desk.fingers(nova_input::Phase::Up, 4, 26_000), None);
+    // Le dita restano alla finestra, fino alla fine.
+    let phases: Vec<_> = desk
+        .events(WINDOW)
+        .into_iter()
+        .filter_map(|kind| match kind {
+            WindowEvent::Touch { phase, .. } => Some(phase),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(phases.first(), Some(&Phase::Down));
+    assert_eq!(phases.last(), Some(&Phase::Up));
+    assert!(!phases.contains(&Phase::Cancelled));
+    desk.keys(&[A]);
+    assert_eq!(desk.text(), "a");
 }
