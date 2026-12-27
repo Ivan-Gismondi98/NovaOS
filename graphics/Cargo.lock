@@ -631,6 +631,7 @@ dependencies = [
  "nova-preferences-client",
  "nova-rt",
  "nova-supervision",
+ "nova-system-sounds-client",
  "nova-ui",
  "nova-window-manager",
 ]
@@ -654,6 +655,7 @@ dependencies = [
  "nova-rt",
  "nova-supervision",
  "nova-system-sounds",
+ "nova-system-sounds-client",
  "nova-theme",
  "nova-ui",
  "nova-window-manager",
@@ -1182,6 +1184,7 @@ dependencies = [
  "nova-external-disks",
  "nova-preferences",
  "nova-rt",
+ "nova-system-sounds-client",
  "nova-ui",
 ]
 

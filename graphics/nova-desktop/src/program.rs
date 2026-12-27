@@ -19,6 +19,7 @@ use nova_preferences_client::{
 };
 use nova_rt::CallError;
 use nova_rt::ipc::wait;
+use nova_system_sounds_client::{Notifier, SystemSounds};
 use nova_ui::{Problem, Surface, View};
 
 use crate::{Command, DockLook, End, Installed, Part, State, read_installed};
@@ -42,6 +43,8 @@ pub struct Options<'a> {
     pub user: &'a str,
     /// Lo stesso disegno su ogni processore, ma più lento: serve alle prove.
     pub portable: bool,
+    /// Assente se i suoni di sistema non funzionano.
+    pub sounds: Option<SystemSounds>,
     /// Riceve lo stato dopo ogni cambiamento: serve alle prove.
     pub changed: &'a mut dyn FnMut(&State),
 }
@@ -102,6 +105,7 @@ struct Desktop<'a> {
     /// Fine dell'attesa delle applicazioni, mentre l'utente esce.
     deadline: Option<Instant>,
     portable: bool,
+    sounds: Option<Notifier>,
     changed: &'a mut dyn FnMut(&State),
 }
 
@@ -132,12 +136,13 @@ pub fn run(
         started: Instant::now(),
         deadline: None,
         portable: options.portable,
+        sounds: options.sounds.map(Notifier::new),
         changed: options.changed,
     };
     // Dopo un'interruzione le applicazioni di prima sono ancora aperte.
     for index in 0.. {
         match desktop.applications.running(index, TIMEOUT) {
-            Ok(Some((id, name))) => desktop.state.started(id, name),
+            Ok(Some((id, name))) => desktop.state.resumed(id, name),
             Ok(None) => break,
             Err(error) => return Err(format!("gestore delle applicazioni: {error:?}").into()),
         }
@@ -179,6 +184,11 @@ impl Desktop<'_> {
             self.collect()?;
             self.tick()?;
             self.check_deadline();
+            for event in self.state.take_sounds() {
+                if let Some(sounds) = &mut self.sounds {
+                    sounds.play(event);
+                }
+            }
             for command in self.state.take_commands() {
                 if let Command::End(end) = command {
                     return Ok(end);

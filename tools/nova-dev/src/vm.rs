@@ -184,6 +184,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Gestures) => Some(desktop::check_gestures),
         Devices::Desktop(Script::Layout) => Some(desktop::check_layout),
         Devices::Desktop(Script::Sounds) => Some(desktop::check_sounds),
+        Devices::Desktop(Script::Heard) => Some(desktop::check_heard),
         Devices::Preferences => Some(preferences::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
         Devices::Sharing { screens: 1 } => Some(sharing::check),
@@ -233,6 +234,7 @@ pub(crate) fn boot(
             external::check(&work_dir.0)?;
             volume::check_files(&work_dir.0)?;
         }
+        Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,
         Devices::Desktop(Script::Sounds) => {
             volume::check_sounds(&work_dir.0)?;
             sound::check_settings(&work_dir.0)?;
@@ -868,7 +870,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Permissions
             | Devices::Repository
             | Devices::Slots(Second::Published)
-            | Devices::Desktop(Script::Controls)
+            | Devices::Desktop(Script::Controls | Script::Heard)
     ) {
         // `restrict` esclude ogni contatto con la rete del computer: risponde solo QEMU. `cat` rimanda
         // indietro ciò che riceve. Il suo indirizzo e quello della scheda sono anche in
@@ -883,7 +885,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             let command = format!("'{}' respond '{}'", program.display(), folder.display());
             let command = option_value(Path::new(&command))?;
             format!("user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:80-cmd:{command}")
-        } else if devices == Devices::Desktop(Script::Controls) {
+        } else if matches!(devices, Devices::Desktop(_)) {
             // Basta un indirizzo, che assegna QEMU.
             "user,id=rete0,restrict=on".into()
         } else {
@@ -945,8 +947,7 @@ fn has_sound(devices: Devices) -> bool {
         Devices::Sound
             | Devices::Permissions
             | Devices::SoundFault
-            | Devices::Desktop(Script::Controls)
-            | Devices::Desktop(Script::Sounds)
+            | Devices::Desktop(Script::Controls | Script::Sounds | Script::Heard)
     )
 }
 

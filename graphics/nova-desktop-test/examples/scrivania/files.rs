@@ -50,15 +50,16 @@ pub(crate) fn create(place: &Path, user: &str) -> Outcome<(PathBuf, PathBuf)> {
     Ok((documents, stick))
 }
 
-/// La chiavetta è sempre collegata.
-pub(crate) struct Stick(pub(crate) PathBuf);
+/// La cartella della chiavetta, se è collegata.
+pub(crate) struct Stick(pub(crate) Option<PathBuf>);
 
 impl Disks for Stick {
     fn look(&mut self) -> Vec<Disk> {
-        vec![Disk {
+        let stick = self.0.iter().map(|path| Disk {
             name: STICK.into(),
-            path: self.0.clone(),
-        }]
+            path: path.clone(),
+        });
+        stick.collect()
     }
 
     fn open(&mut self, _disk: &Disk) -> Result<(), String> {

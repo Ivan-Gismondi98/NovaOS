@@ -23,6 +23,7 @@ nova-identity-client = { path = "../../services/nova-identity-client" }
 nova-preferences-client = { path = "../../services/nova-preferences-client" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-supervision = { path = "../../services/nova-supervision" }
+nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
 
 [dev-dependencies]
 nova-app-protocol = { path = "../../applications/nova-app-protocol" }

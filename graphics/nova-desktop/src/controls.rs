@@ -83,6 +83,9 @@ impl State {
         }
         if self.quick.has_failed || self.quick.wanted == sent {
             self.quick.wanted = None;
+            if !self.quick.has_failed {
+                self.play("interfaccia.volume");
+            }
         } else {
             self.send_volume();
         }

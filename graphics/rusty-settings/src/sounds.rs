@@ -80,7 +80,7 @@ pub const EVENTS: &[Group] = &[
         title: "Notifiche",
         events: &[
             used("notifiche.ordinaria", "Notifica ordinaria"),
-            future("notifiche.avviso", "Avviso importante"),
+            used("notifiche.avviso", "Avviso importante"),
             used("notifiche.errore", "Errore di sistema"),
             used("notifiche.completata", "Operazione completata"),
             used("notifiche.fallita", "Operazione fallita"),
@@ -132,8 +132,8 @@ pub const EVENTS: &[Group] = &[
     Group {
         title: "File e backup",
         events: &[
-            future("file.nel-cestino", "Elemento spostato nel cestino"),
-            future("file.cestino-svuotato", "Cestino svuotato"),
+            used("file.nel-cestino", "Elemento spostato nel cestino"),
+            used("file.cestino-svuotato", "Cestino svuotato"),
             used("file.backup-completato", "Backup completato"),
             used("file.backup-fallito", "Backup fallito"),
         ],
@@ -152,8 +152,8 @@ pub const EVENTS: &[Group] = &[
     Group {
         title: "Interfaccia",
         events: &[
-            future("interfaccia.finestra-aperta", "Apertura finestra"),
-            future("interfaccia.finestra-chiusa", "Chiusura finestra"),
+            used("interfaccia.finestra-aperta", "Apertura finestra"),
+            used("interfaccia.finestra-chiusa", "Chiusura finestra"),
             future(
                 "interfaccia.finestra-massimizzata",
                 "Massimizzazione finestra",
@@ -162,8 +162,8 @@ pub const EVENTS: &[Group] = &[
                 "interfaccia.finestra-minimizzata",
                 "Minimizzazione finestra",
             ),
-            future("interfaccia.menu-aperto", "Apertura menu"),
-            future("interfaccia.volume", "Modifica volume"),
+            used("interfaccia.menu-aperto", "Apertura menu"),
+            used("interfaccia.volume", "Modifica volume"),
             future("interfaccia.schermata", "Screenshot completato"),
         ],
     },

@@ -110,6 +110,8 @@ pub struct Files {
     /// Esito dell'ultima azione.
     pub(crate) message: Option<String>,
     pub(crate) has_failed: bool,
+    /// Evento da far sentire. Lo riceve chi può segnalarlo al sistema.
+    sound: Option<Box<dyn FnMut(&str)>>,
 }
 
 impl Files {
@@ -129,6 +131,7 @@ impl Files {
             is_choosing: false,
             message: None,
             has_failed: false,
+            sound: None,
             root,
         };
         // Ciò che uno spegnimento ha interrotto. Se non riesce, l'elenco del Cestino lo tralascia.
@@ -136,6 +139,19 @@ impl Files {
         files.found = files.disks.look();
         files.read();
         files
+    }
+
+    /// Chiama `sound` con ogni evento che può avere un suono.
+    #[must_use]
+    pub fn with_sounds(mut self, sound: impl FnMut(&str) + 'static) -> Self {
+        self.sound = Some(Box::new(sound));
+        self
+    }
+
+    fn play(&mut self, event: &str) {
+        if let Some(sound) = &mut self.sound {
+            sound(event);
+        }
     }
 
     #[must_use]
@@ -494,6 +510,7 @@ impl Files {
         let count = trashed.len();
         if count > 0 {
             self.remember(Undo::Trashed(trashed));
+            self.play("file.nel-cestino");
         }
         self.finish(problem, format!("{} nel Cestino.", text::count(count)));
     }
@@ -545,6 +562,9 @@ impl Files {
                     break;
                 }
             }
+        }
+        if count > 0 && self.trash.list().is_ok_and(|items| items.is_empty()) {
+            self.play("file.cestino-svuotato");
         }
         self.finish(problem, format!("{} per sempre.", eliminated(count)));
     }

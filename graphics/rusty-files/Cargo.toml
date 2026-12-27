@@ -14,6 +14,7 @@ nova-ui = { path = "../nova-ui" }
 nova-display-client = { path = "../../display/nova-display-client" }
 nova-external-disks = { path = "../../storage/nova-external-disks" }
 nova-rt = { path = "../../userland/nova-rt" }
+nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
 
 [dev-dependencies]
 nova-display-protocol = { path = "../../display/nova-display-protocol" }

@@ -177,6 +177,7 @@ fn check_settings(sounds: &SystemSounds) {
         Request::ShareApplication,
         Request::ShareService,
         Request::ShareSettings,
+        Request::ShareFiles,
         Request::OpenSession(Some(1000)),
         Request::CloseSession(1),
     ] {
@@ -193,6 +194,11 @@ fn check_settings(sounds: &SystemSounds) {
     settings
         .perform(&Request::SetVolume(Volume::FULL), TIMEOUT)
         .unwrap();
+    let files = sounds.share_files(TIMEOUT).unwrap();
+    assert!(files.play("file.nel-cestino", TIMEOUT).is_ok());
+    for request in [Request::Play("rete.persa"), Request::ShareService] {
+        assert_eq!(files.perform(&request, TIMEOUT), refused(Refusal::Denied));
+    }
     // Un servizio non può ottenere più di ciò che ha.
     let service = sounds.share_service(TIMEOUT).unwrap();
     assert_eq!(
@@ -228,6 +234,7 @@ pub(crate) fn check_application(has_notifications: bool) {
     for request in [
         Request::ShareApplication,
         Request::ShareSettings,
+        Request::ShareFiles,
         Request::Reset,
         Request::Preview("notifiche.ordinaria"),
         Request::SetVolume(Volume::FULL),

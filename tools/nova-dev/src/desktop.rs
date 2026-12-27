@@ -51,6 +51,8 @@ pub(crate) enum Script {
     Layout,
     /// Pagina dei suoni, con una scheda audio.
     Sounds,
+    /// Suoni di finestre, menu, notifiche e Cestino.
+    Heard,
 }
 
 impl Script {
@@ -65,6 +67,7 @@ impl Script {
             Self::Gestures => "gesti",
             Self::Layout => "disposizione",
             Self::Sounds => "impostazioni-suoni",
+            Self::Heard => "suoni-scrivania",
         }
     }
 }
@@ -110,6 +113,10 @@ pub(crate) fn check_gestures(directory: &Path, log: &Path, end: Instant) -> Resu
 
 pub(crate) fn check_layout(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Layout, directory, log, end)
+}
+
+pub(crate) fn check_heard(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Heard, directory, log, end)
 }
 
 pub(crate) fn check_sounds(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

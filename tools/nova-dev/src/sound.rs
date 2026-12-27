@@ -156,6 +156,29 @@ pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// Suoni dello scenario `suoni-scrivania`, nell'ordine in cui devono uscire per intero.
+const DESKTOP_SOUNDS: [&str; 8] = [
+    "interface/NOVA_Window_Open.wav",
+    "system/files/NOVA_Recycle.wav",
+    "system/files/NOVA_Empty_Recycle.wav",
+    "interface/NOVA_Menu_Open.wav",
+    "interface/NOVA_Window_Close.wav",
+    "interface/NOVA_Volume_Change.wav",
+    "system/notifications/NOVA_Chime.wav",
+    "system/notifications/NOVA_Warning.wav",
+];
+
+pub(crate) fn check_desktop(directory: &Path) -> Result<(), Error> {
+    let played = read_played(directory)?;
+    let mut played = &played[..];
+    for sound in DESKTOP_SOUNDS {
+        let range = find(played, &read_asset(sound)?)
+            .map_err(|found| format!("{sound} non riprodotto per intero: {found}"))?;
+        played = &played[range.end..];
+    }
+    Ok(())
+}
+
 /// Campioni di un suono di sistema.
 fn read_asset(path: &str) -> Result<Vec<Frame>, Error> {
     let assets = Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -605,12 +605,15 @@ fn the_volume_follows_the_slider_and_the_service() {
     assert_eq!(slide(&mut desk, 0.7), []);
     desk.state.volume_set(state(50, false));
     assert_eq!(desk.state.take_commands(), set(70));
+    desk.state.take_sounds();
     desk.state.volume_set(state(70, false));
     assert_eq!(desk.state.take_commands(), []);
+    assert_eq!(desk.state.take_sounds(), ["interfaccia.volume"]);
 
     // Se non riesce si torna a quello vero, e l'utente lo sa.
     assert_eq!(slide(&mut desk, 1.0), set(100));
     desk.state.volume_set(None);
+    assert!(desk.state.take_sounds().is_empty());
     let shown = texts(&mut desk, Part::Menu);
     let failure = "Il volume non è cambiato: il servizio audio non risponde.";
     assert!(shown.iter().any(|text| text == failure));
@@ -791,4 +794,44 @@ fn only_a_still_press_long_enough_opens_the_changes() {
         assert_eq!(state.menu(), None);
         state.set_now(Duration::ZERO);
     }
+}
+
+#[test]
+fn windows_menus_and_warnings_have_their_sounds() {
+    let mut desk = Desk::new("", &["Agenda", "Lettere"]);
+    // Era già aperta quando la scrivania è ripartita.
+    desk.state.resumed(3, "agenda");
+    desk.state.apply(open(9, 3, "Agenda", true));
+    assert!(desk.state.take_sounds().is_empty());
+    desk.state.started(4, "lettere");
+    desk.state.apply(open(10, 4, "Lettere", true));
+    // Cambia solo il titolo.
+    desk.state.apply(open(10, 4, "Lettera a Luca", true));
+    assert_eq!(desk.state.take_sounds(), ["interfaccia.finestra-aperta"]);
+    desk.state.called(Shortcut::Launcher);
+    assert_eq!(desk.state.take_sounds(), ["interfaccia.menu-aperto"]);
+    desk.state.called(Shortcut::Launcher);
+    desk.state.apply(notified(4, "Lettere", "Nuova lettera"));
+    desk.state.apply(News::Closed(10));
+    desk.state.ended(4, true);
+    assert_eq!(
+        desk.state.take_sounds(),
+        [
+            "notifiche.ordinaria",
+            "interfaccia.finestra-chiusa",
+            "notifiche.avviso"
+        ]
+    );
+    // Il servizio grafico riparte, e le finestre arrivano di nuovo.
+    desk.state.forget_windows();
+    desk.state.apply(open(11, 3, "Agenda", true));
+    assert!(desk.state.take_sounds().is_empty());
+
+    desk.state.called(Shortcut::Notifications);
+    let mut list = desk.view(Part::Menu);
+    desk.click(Part::Menu, Some(&mut list), "Non disturbare");
+    desk.state.called(Shortcut::Notifications);
+    desk.state.take_sounds();
+    desk.state.apply(notified(3, "Agenda", "Riunione"));
+    assert!(desk.state.take_sounds().is_empty());
 }

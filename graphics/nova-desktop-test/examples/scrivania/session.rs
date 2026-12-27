@@ -170,6 +170,7 @@ pub(crate) struct Session {
     services: Services,
     /// Rete, volume e versione, come li dicono i servizi.
     computer: Controls,
+    pub(crate) has_stick: bool,
     /// Volte in cui è stata disegnata la parte con l'orologio.
     clocks: u32,
     /// La parte con l'orologio, com'era l'ultima volta.
@@ -254,6 +255,7 @@ impl Session {
             name,
             services: Services::new(preferences),
             computer,
+            has_stick: true,
             clocks: 0,
             clock: Strip::default(),
             end: None,
@@ -443,7 +445,10 @@ impl Session {
                         FILES => {
                             let place = self.output.join("file");
                             let (documents, stick) = files::create(&place, self.name)?;
-                            Box::new(Files::new(documents, Box::new(Stick(stick))))
+                            Box::new(Files::new(
+                                documents,
+                                Box::new(Stick(self.has_stick.then_some(stick))),
+                            ))
                         }
                         _ => Box::new(Notes::default()),
                     };
@@ -805,6 +810,13 @@ impl Session {
     pub(crate) fn call(&mut self, shortcut: Shortcut, name: &str) -> Outcome {
         self.line(&format!("tasti meta_l {name}"));
         self.desk.windows.call_desktop(shortcut);
+        self.settle()
+    }
+
+    pub(crate) fn close_window(&mut self) -> Outcome {
+        self.line("tasti alt f4");
+        let key = self.desk.windows.active().ok_or("nessuna finestra")?;
+        self.desk.windows.close_requested(key, NOW);
         self.settle()
     }
 

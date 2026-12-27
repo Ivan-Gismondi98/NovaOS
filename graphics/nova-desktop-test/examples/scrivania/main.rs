@@ -1,6 +1,6 @@
 //! Usa su Linux la stessa scrivania, con le stesse regole delle finestre, e scrive le azioni e le immagini attese da uno
 //! scenario: `scrivania -- <cartella> <scrivania, launcher, impostazioni,
-//! impostazioni-suoni, rustyfiles o notifiche>`.
+//! impostazioni-suoni, rustyfiles, notifiche o suoni-scrivania>`.
 
 #[path = "../../../nova-compositor/examples/comune/mod.rs"]
 mod comune;
@@ -25,6 +25,7 @@ const DOWN: (u16, &str) = (0x51, "down");
 const ESCAPE: (u16, &str) = (0x29, "esc");
 const DELETE: (u16, &str) = (0x4c, "delete");
 const RIGHT: (u16, &str) = (0x4f, "right");
+const END: (u16, &str) = (0x4d, "end");
 const F2: (u16, &str) = (0x3b, "f2");
 const Z: (u16, &str) = (0x1d, "z");
 
@@ -538,6 +539,73 @@ fn luca_sounds(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Con il profilo Completo: finestre, menu, volume e Cestino.
+fn mario_hears(session: &mut Session) -> Outcome {
+    session.has_stick = false;
+    session.look("vuota")?;
+    // Finisce il suono dell'accesso.
+    session.line("pausa");
+    session.click(Part::Dock, rusty_files::TITLE)?;
+    session.look("documenti")?;
+    session.line("pausa");
+    session.click_in(Role::ListItem, "bilancio.csv")?;
+    session.click_in(Role::Button, "Elimina")?;
+    session.look("eliminato")?;
+    session.line("pausa");
+    session.click_in(Role::NavigationItem, "Cestino")?;
+    session.click_in(Role::Button, "Svuota il Cestino")?;
+    session.look("domanda")?;
+    session.click_in(Role::Button, "Elimina per sempre")?;
+    session.look("svuotato")?;
+    session.line("pausa");
+    session.click(Part::Bar, "Finestre")?;
+    session.look("menu")?;
+    session.line("pausa");
+    session.key(ESCAPE)?;
+    session.close_window()?;
+    session.look("chiusa")?;
+    session.line("pausa");
+    session.click(Part::Bar, "Controlli rapidi")?;
+    session.look("controlli")?;
+    session.click(Part::Menu, "Volume")?;
+    session.look("abbassato")?;
+    session.line("pausa");
+    // Al massimo il suono esce identico al file.
+    session.key(END)?;
+    session.look("al-massimo")?;
+    session.line("pausa");
+    session.key(ESCAPE)?;
+    session.look("controlli-chiusi")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.line("pausa");
+    session.click(Part::Menu, "Esci")
+}
+
+/// Con il profilo iniziale si sentono solo gli avvisi.
+fn anna_hears(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("aperta")?;
+    session.line("pausa");
+    session.key(TAB)?;
+    session.write("spesa")?;
+    session.key(ENTER)?;
+    session.look("avviso")?;
+    session.line("pausa");
+    session.close_window()?;
+    session.look("chiusa")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("riaperta")?;
+    session.key(TAB)?;
+    session.interrupt()?;
+    session.look("interrotta")?;
+    session.line("pausa");
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Una sessione: utente, preferenze che `tools/nova-dev` scrive sul disco, azioni, uscita.
 type Turn = (&'static str, &'static str, fn(&mut Session) -> Outcome, End);
 
@@ -594,6 +662,11 @@ const SOUNDS: [Turn; 3] = [
     ("luca", DEEP_BLUE, luca_sounds, End::ShutDown),
 ];
 
+const HEARD: [Turn; 2] = [
+    ("mario", "", mario_hears, End::LogOut),
+    ("anna", DEEP_BLUE, anna_hears, End::ShutDown),
+];
+
 fn main() -> Outcome {
     let mut arguments = std::env::args().skip(1);
     let output = PathBuf::from(arguments.next().ok_or("manca la cartella")?);
@@ -607,6 +680,7 @@ fn main() -> Outcome {
         Some("disposizione") => (LAYOUTS.to_vec(), &APPLICATIONS),
         Some("gesti") => (GESTURE_CHOICES.to_vec(), &APPLICATIONS),
         Some("notifiche") => (NOTIFICATIONS.to_vec(), &APPLICATIONS),
+        Some("suoni-scrivania") => (HEARD.to_vec(), &[FILES, "appunti"]),
         _ => return Err("scenario sconosciuto".into()),
     };
     fs::create_dir_all(&output)?;

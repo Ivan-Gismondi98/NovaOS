@@ -756,6 +756,8 @@ const DOCUMENTS_TIME: Duration = Duration::from_secs(1_797_760_800);
 const RECIPE_PERMISSIONS: &str = "permesso = rete: Cerca ricette nuove.\n\
                                   permesso = microfono: Scrive le ricette sotto dettatura.\n";
 
+const EVERY_SOUND: &str = "nova-suoni 1\nprofilo completo\nvolume 100\nmuto no\nbase standard\n";
+
 /// Come [`create_applications`], con la scrivania di prova e due applicazioni che sono lo stesso programma.
 pub(crate) fn create_desktop(
     directory: &Path,
@@ -771,7 +773,7 @@ pub(crate) fn create_desktop(
             format!("identificativo = {name}\nnome = {title}\nversione = 1.0.0\neditore = Prova\n");
         if name == "ricette" {
             manifest += RECIPE_PERMISSIONS;
-        } else if script == Script::Notifications {
+        } else if matches!(script, Script::Notifications | Script::Heard) {
             manifest += "permesso = notifiche: Ricorda ciò che scrivi.\n";
         }
         fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
@@ -804,6 +806,14 @@ pub(crate) fn create_desktop(
             &[(1001, DEEP_BLUE)][..],
             "preferita = appunti\npreferita = ricette\n",
         ),
+        Script::Heard => {
+            install_files(&content, programs)?;
+            let folder = content.join("preferenze-suoni");
+            fs::create_dir_all(&folder)?;
+            fs::write(folder.join("1000.txt"), EVERY_SOUND)?;
+            let favorites = "preferita = rustyfiles\npreferita = appunti\n";
+            (&[(1001, DEEP_BLUE)][..], favorites)
+        }
         Script::Sounds => (&[(1001, COSMIC), (1002, DEEP_BLUE)][..], ""),
     };
     let write = |name: String, text: &str| {

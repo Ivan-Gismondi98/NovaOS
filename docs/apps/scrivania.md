@@ -136,6 +136,8 @@ Lo scenario `controlli`, con una scheda di rete e una audio virtuali:
 - `mario`, NOVA Pure: mentre il pannello è aperto il cavo viene scollegato e ricollegato, e la voce cambia. Abbassa il volume, lo silenzia e accende Non disturbare;
 - `anna`, NOVA Deep Blue: con la sola tastiera ritrova quel volume e lo alza, poi riapre il pannello con il tocco e passa alle Impostazioni.
 
+Lo scenario `suoni-scrivania` prova i [suoni](../audio/suoni-di-sistema.md#eventi-della-scrivania) della scrivania e del Cestino.
+
 Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da verificare comodità e precisione.
 
 ## Limiti attuali
@@ -145,7 +147,7 @@ Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da v
 - Il Cestino si apre da [RustyFiles](rustyfiles.md), non dal dock.
 - Dai Controlli rapidi la rete non si spegne, e il volume torna al massimo a ogni accensione. Luminosità, Bluetooth e batteria non sono ancora disponibili.
 - Una versione nuova pronta per il riavvio è provata solo su Linux.
-- Le notifiche non hanno pulsanti, immagini o suoni.
+- Le notifiche non hanno pulsanti o immagini.
 - Le applicazioni installate hanno la stessa icona, con la prima lettera del nome. Solo quelle del sistema ne hanno una propria.
 - L'ordine delle preferite è quello di aggiunta.
 - Riavvio e spegnimento sono provati solo in QEMU, non su un computer fisico.
