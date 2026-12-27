@@ -13,7 +13,7 @@ use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR, Size};
 
 use crate::desktop::Script;
 use crate::std_library::{self, copy_directory};
-use crate::{Error, cargo, disk, image, linux, package, repository};
+use crate::{Error, cargo, disk, image, known_cards, linux, package, repository};
 
 const MIB: u64 = 1 << 20;
 const DISK: u64 = 120 * MIB;
@@ -260,6 +260,25 @@ pub(crate) fn create_interaction(
 pub(crate) fn create_hotplug(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
     let program = find(programs, "prova-interazione")?;
     add_services(directory)?;
+    create(
+        directory,
+        &["accesso", "sessione"].map(|name| (name, program.clone())),
+    )
+}
+
+/// Come [`create_hotplug`], con il programma che prova le schede ricordate e il loro elenco.
+pub(crate) fn create_known_cards(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+) -> Result<(), Error> {
+    let program = find(programs, "prova-schede")?;
+    add_services(directory)?;
+    fs::write(
+        content_path(directory)
+            .join(nova_device_access::FOLDER)
+            .join(nova_device_access::FILE),
+        known_cards::LIST,
+    )?;
     create(
         directory,
         &["accesso", "sessione"].map(|name| (name, program.clone())),
@@ -697,6 +716,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         "programmi/applicazioni",
         "diagnostica",
         "preferenze-suoni",
+        "schede",
     ] {
         fs::create_dir_all(content.join(folder))?;
     }
@@ -2094,6 +2114,59 @@ pub(crate) fn check_hotplug(directory: &Path) -> Result<(), Error> {
     // Rete due volte, disco e controller USB due volte. L'ultima scheda viene tolta senza una decisione.
     expected.extend([ALLOWED; 5].as_flattened());
     expected.push("in-attesa sistema riuscita");
+    if found != expected {
+        return Err(format!("operazioni inattese: {found:#?}").into());
+    }
+    Ok(())
+}
+
+/// Nell'elenco resta solo la scheda di rete, e il registro contiene ogni decisione.
+pub(crate) fn check_known_cards(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let list = String::from_utf8(read_file(&volume, "/schede/autorizzate.txt")?)?;
+    let registry = nova_device_access::Registry::parse(&list);
+    let registry = registry.ok_or("elenco delle schede non valido")?;
+    let serials: Vec<u64> = registry
+        .entries()
+        .iter()
+        .map(|known| known.serial)
+        .collect();
+    if serials != [0x5254_00ff_ff4e_4f56] {
+        return Err(format!("schede ricordate inattese: {list}").into());
+    }
+    let operations = read_operations(&volume)?;
+    let found: Vec<&str> = operations
+        .iter()
+        .filter_map(|operation| operation.strip_prefix("NOVA scheda-"))
+        .collect();
+    let expected = [
+        "riconosciuta sistema riuscita",
+        "revocata ada fallita",
+        "autorizzata ada fallita",
+        "revocata ada fallita",
+        // Una scheda che non è collegata.
+        "revocata ada vietata",
+        "revocata ada riuscita",
+        "revocata ada fallita",
+        "revocata ada fallita",
+        "revocata ada vietata",
+        "revocata ada riuscita",
+        "autorizzata ada riuscita",
+        "riconosciuta sistema riuscita",
+        "in-attesa sistema riuscita",
+        "rifiutata ada riuscita",
+        // Il disco, due volte.
+        "in-attesa sistema riuscita",
+        "autorizzata ada riuscita",
+        "revocata ada riuscita",
+        "autorizzata ada riuscita",
+        "revocata ada riuscita",
+        "fermata ada riuscita",
+        // Il controller USB.
+        "in-attesa sistema riuscita",
+        "autorizzata ada riuscita",
+        "revocata ada riuscita",
+    ];
     if found != expected {
         return Err(format!("operazioni inattese: {found:#?}").into());
     }

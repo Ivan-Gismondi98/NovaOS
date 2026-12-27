@@ -21,8 +21,8 @@ use nova_service_declaration::Device as Kind;
 use nova_sound::removable as removable_sound;
 use nova_sound_driver::MANIFEST as AUDIO;
 use nova_startup::{
-    Child, MAX_NEWS, News, Owned, Resources, connect_all, connect_driver, identity, read_news,
-    take_disks,
+    Child, MAX_NEWS, News, Owned, Resources, connect_all, connect_driver, connect_ready, identity,
+    read_news, take_disks,
 };
 use nova_supervision::{GROUP, PROTOCOL as SUPERVISION};
 use nova_usb_driver::MANIFEST as USB;
@@ -65,6 +65,12 @@ pub(crate) struct Added {
     pub(crate) is_new: bool,
 }
 
+/// Un disco, con la scheda che lo contiene: zero se non si può togliere.
+pub(crate) struct CardDisk {
+    pub(crate) card: u32,
+    pub(crate) channel: Channel,
+}
+
 pub(crate) struct Devices {
     pub(crate) manager: Child,
     /// Ci sono una scheda di rete e una scheda audio con un driver.
@@ -91,7 +97,9 @@ pub(crate) struct Devices {
     /// Avvisi non ancora restituiti da [`Self::check`].
     added: RefCell<Vec<Added>>,
     /// Dischi collegati a computer acceso, non ancora restituiti da [`Self::take_new_disks`].
-    new_disks: RefCell<Vec<Channel>>,
+    new_disks: RefCell<Vec<CardDisk>>,
+    /// Dispositivi che il gestore sta restituendo senza che nessuno li abbia tolti dal computer.
+    returning: RefCell<Vec<u32>>,
     has_removed: Cell<bool>,
 }
 
@@ -123,6 +131,7 @@ impl Devices {
             known: Vec::new(),
             added: RefCell::default(),
             new_disks: RefCell::default(),
+            returning: RefCell::default(),
             has_removed: Cell::new(false),
         };
         for owned in resources.devices().iter() {
@@ -191,6 +200,7 @@ impl Devices {
             None => return Ok(Err(Failure::NotFound)),
             Some(State::NotIsolated) => return Ok(Err(Failure::NotIsolated)),
             Some(State::Allowed) => return Ok(Ok(())),
+            Some(State::Closing | State::Stuck) => return Ok(Err(Failure::State)),
             Some(State::Waiting | State::Refused) => {}
         }
         if !self.give(resources, id, true)? {
@@ -211,8 +221,7 @@ impl Devices {
                 Ok(())
             }
             State::NotIsolated => Ok(()),
-            // Togliere un'autorizzazione è un'altra operazione, che non c'è ancora.
-            State::Allowed => Err(Failure::Request),
+            State::Allowed | State::Closing | State::Stuck => Err(Failure::State),
         }
     }
 
@@ -242,7 +251,44 @@ impl Devices {
         let card = self.searched.take();
         if let Some(card) = card.and_then(|card| self.cards.find(card)) {
             card.state = State::Allowed;
+            card.is_system = true;
         }
+    }
+
+    /// Chiede al gestore di fermare i driver di una scheda e di restituirla. Finisce con [`Self::end_releases`].
+    pub(crate) fn release(&mut self, card: u32) -> Result<(), Problem> {
+        let Some(card) = self.cards.find(card).filter(|card| !card.is_released) else {
+            return Ok(());
+        };
+        card.is_released = true;
+        for (number, _) in &card.functions {
+            self.returning.borrow_mut().push(*number);
+            nova_startup::release(&self.manager, *number)?;
+        }
+        Ok(())
+    }
+
+    /// Le schede restituite dal gestore restano ferme. Falso se non ce ne sono.
+    pub(crate) fn end_releases(&mut self) -> bool {
+        let returning = self.returning.get_mut();
+        let mut has_ended = false;
+        for card in self.cards.iter_mut().filter(|card| card.is_released) {
+            let mut functions = card.functions.iter();
+            if !functions.any(|(number, _)| returning.contains(number)) {
+                card.is_released = false;
+                card.state = State::Refused;
+                has_ended = true;
+            }
+        }
+        has_ended
+    }
+
+    /// Dimentica le schede che non sono più nel computer, e dice se ce n'erano.
+    pub(crate) fn forget_removed(&mut self, resources: &Resources) -> bool {
+        let has_lost = self.cards.forget_removed(resources);
+        let returning = self.returning.get_mut();
+        returning.retain(|number| self.cards.of(*number) != 0);
+        has_lost
     }
 
     /// Ferma i driver di una scheda e attende che il gestore la restituisca.
@@ -252,26 +298,23 @@ impl Devices {
         };
         let functions = card.functions.clone();
         for (number, identity) in &functions {
+            self.returning.borrow_mut().push(*number);
             nova_startup::release(&self.manager, *number)?;
             let is_disk = |driver: &Manifest<'_>| driver.suitability(*identity).is_some();
             self.disks -= u8::from(is_disk(&DISK));
             self.disk_controllers -= u8::from(is_disk(&SATA));
         }
         let end = nova_rt::now() + RELEASE_TIMEOUT;
-        let mut left = functions.len();
-        while left > 0 {
+        while !self.returning.borrow().is_empty() {
             let mut data = [0; MAX_NEWS];
             if let Some(mut received) = self.manager.news(&mut data)? {
                 let news = read_news(&mut received, &data)?.ok_or(Problem::Reply)?;
-                left -= usize::from(matches!(news, News::Removed(_)));
                 self.note(news)?;
             } else {
                 let time = end.saturating_sub(nova_rt::now());
                 wait(&self.manager.handles(), Some(time))?;
             }
         }
-        // Nessuno ha tolto niente dal computer.
-        self.has_removed.set(false);
         Ok(())
     }
 
@@ -405,7 +448,7 @@ impl Devices {
     }
 
     /// Dischi arrivati a computer acceso dall'ultima chiamata. Non si usano mai come disco del sistema.
-    pub(crate) fn take_new_disks(&self) -> Vec<Channel> {
+    pub(crate) fn take_new_disks(&self) -> Vec<CardDisk> {
         self.new_disks.take()
     }
 
@@ -494,8 +537,17 @@ impl Devices {
     }
 
     /// Canale verso uno dei driver USB già pronti.
-    pub(crate) fn connect_usb(&self, index: u8) -> Result<Option<Channel>, Problem> {
-        self.connect(&USB, index, Duration::ZERO)
+    fn connect_usb(&self, index: u8) -> Result<Option<Channel>, Problem> {
+        Ok(self.connect_usb_card(index)?.map(|disk| disk.channel))
+    }
+
+    /// Come [`Self::connect_usb`], con la scheda che contiene il controller.
+    pub(crate) fn connect_usb_card(&self, index: u8) -> Result<Option<CardDisk>, Problem> {
+        let found = connect_ready(&self.manager, &USB, index, |news| self.note(news))?;
+        Ok(found.map(|(number, channel)| CardDisk {
+            card: self.cards.of(number),
+            channel,
+        }))
     }
 
     /// Dischi dei driver USB già pronti, tranne quelli già consegnati.
@@ -542,27 +594,34 @@ impl Devices {
             }
             News::Added {
                 name,
+                number,
                 is_new,
                 driver: channel,
             } => {
+                let card = self.cards.of(number);
+                let with_card = |channel| CardDisk { card, channel };
                 let driver = String::from_utf8_lossy(name).into_owned();
                 let mut disks = self.new_disks.borrow_mut();
                 if driver == DISK.name {
-                    disks.extend(channel);
+                    disks.extend(channel.map(with_card));
                 } else if driver == SATA.name {
-                    disks.extend(take_disks(channel.as_slice()));
+                    disks.extend(take_disks(channel.as_slice()).into_iter().map(with_card));
                 }
                 self.added.borrow_mut().push(Added { driver, is_new });
                 Ok(())
             }
             // Se era un disco del sistema se ne accorge chi lo usa.
-            News::Removed(name) => {
-                log!(
-                    "Dispositivo tolto, driver: {}",
-                    str::from_utf8(name).unwrap_or_default()
-                );
+            News::Removed { name, number } => {
                 self.forget(name);
-                self.has_removed.set(true);
+                let name = str::from_utf8(name).unwrap_or_default();
+                let mut returning = self.returning.borrow_mut();
+                if let Some(index) = returning.iter().position(|other| *other == number) {
+                    returning.remove(index);
+                    log!("Dispositivo restituito, driver: {name}");
+                } else {
+                    log!("Dispositivo tolto, driver: {name}");
+                    self.has_removed.set(true);
+                }
                 Ok(())
             }
         }

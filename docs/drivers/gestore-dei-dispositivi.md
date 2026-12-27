@@ -42,7 +42,7 @@ Il gestore riceve dispositivi in ogni momento, non solo all'avvio, e sceglie il 
 
 Se il kernel segnala che un dispositivo va lasciato, il gestore non accetta altri client e chiude il canale del driver. Dopo 5 secondi lo ferma. Poi lo dimentica e lo comunica con `REMOVED`. Un driver che si interrompe perché il dispositivo è stato tolto non viene riavviato.
 
-`RELEASE`, con il numero dato al dispositivo in `ADD_DEVICE`, chiede di lasciarlo allo stesso modo, senza che venga tolto.
+`RELEASE`, con il numero dato al dispositivo in `ADD_DEVICE`, chiede di lasciarlo allo stesso modo, senza che venga tolto. `ADDED`, `REMOVED` e `CONNECTED` riportano lo stesso numero.
 
 Il programma iniziale scrive le due operazioni nel [registro](../services/registro-delle-operazioni.md).
 

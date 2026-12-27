@@ -19,6 +19,12 @@ test = false
 bench = false
 
 [[bin]]
+name = "nova-cards-test"
+path = "src/known_cards.rs"
+test = false
+bench = false
+
+[[bin]]
 name = "nova-sharing-test"
 path = "src/sharing.rs"
 test = false

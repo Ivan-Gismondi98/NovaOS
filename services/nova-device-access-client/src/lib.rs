@@ -10,7 +10,7 @@ use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle, Message};
 
 pub use nova_device_access_protocol::{
-    Card, Failure, Function, MAX_FUNCTIONS, Reply, Request, SERVICE, State,
+    Card, Failure, Function, Known, MAX_CLIENTS, MAX_FUNCTIONS, Reply, Request, SERVICE, State,
 };
 
 const NOW: Option<Duration> = Some(Duration::ZERO);
@@ -37,6 +37,15 @@ impl Cards {
         }
     }
 
+    /// Un altro canale con le stesse possibilità e un proprio [`Self::watch`]. Sono [`MAX_CLIENTS`] in tutto: chiudere un
+    /// canale libera il suo posto.
+    pub fn share(&self) -> Result<Self, Error> {
+        match self.ask(&Request::Share)? {
+            (Reply::Shared, Some(channel)) => Ok(Self(Channel(channel))),
+            _ => Err(Error::Unavailable),
+        }
+    }
+
     /// Scheda alla posizione indicata, o `None` se sono finite.
     pub fn card(&self, index: u32) -> Result<Option<Card>, Error> {
         match self.ask(&Request::GetCard(index)) {
@@ -47,10 +56,40 @@ impl Cards {
         }
     }
 
-    /// Attiva una scheda finché viene tolta o il computer si spegne. `ticket` viene dal servizio di identità, con
-    /// `AuthorizeDevice`.
-    pub fn allow(&self, ticket: [u8; TICKET], card: u32) -> Result<(), Error> {
-        self.perform(&Request::Allow { ticket, card })
+    /// Attiva una scheda finché viene tolta o il computer si spegne oppure, con `is_permanent`, anche le volte successive.
+    /// `ticket` viene dal servizio di identità, con `AuthorizeDevice`.
+    pub fn allow(&self, ticket: [u8; TICKET], card: u32, is_permanent: bool) -> Result<(), Error> {
+        self.perform(&Request::Allow {
+            ticket,
+            card,
+            is_permanent,
+        })
+    }
+
+    /// Toglie l'autorizzazione a una scheda in uso. L'esito si legge nel suo stato.
+    pub fn revoke(&self, ticket: [u8; TICKET], card: u32) -> Result<(), Error> {
+        self.perform(&Request::Revoke { ticket, card })
+    }
+
+    /// Ferma subito una scheda che non finisce di chiudersi, dopo che l'utente ha accettato di perdere le modifiche non
+    /// ancora scritte.
+    pub fn stop(&self, card: u32) -> Result<(), Error> {
+        self.perform(&Request::Stop(card))
+    }
+
+    /// Scheda con un'autorizzazione permanente alla posizione indicata, o `None` se sono finite.
+    pub fn known(&self, index: u32) -> Result<Option<Known>, Error> {
+        match self.ask(&Request::GetKnown(index)) {
+            Ok((Reply::Known(known), _)) => Ok(Some(known)),
+            Err(Error::Refused(Failure::NotFound)) => Ok(None),
+            Err(error) => Err(error),
+            Ok(_) => Err(Error::Unavailable),
+        }
+    }
+
+    /// Toglie l'autorizzazione permanente a una scheda che non è collegata.
+    pub fn forget(&self, ticket: [u8; TICKET], serial: u64) -> Result<(), Error> {
+        self.perform(&Request::Forget { ticket, serial })
     }
 
     /// Lascia ferma una scheda.

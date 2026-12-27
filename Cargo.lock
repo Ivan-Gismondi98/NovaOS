@@ -1004,6 +1004,7 @@ dependencies = [
  "nova-audio-protocol",
  "nova-backup",
  "nova-boot-slots",
+ "nova-device-access",
  "nova-diagnostics",
  "nova-elf",
  "nova-exfat-image",
@@ -1023,6 +1024,13 @@ dependencies = [
  "nova-system-image",
  "nova-system-sounds",
  "nova-vfs",
+]
+
+[[package]]
+name = "nova-device-access"
+version = "0.0.0"
+dependencies = [
+ "nova-device-access-protocol",
 ]
 
 [[package]]
@@ -2131,6 +2139,7 @@ dependencies = [
  "nova-boot-screen-driver",
  "nova-boot-slots",
  "nova-clock-client",
+ "nova-device-access",
  "nova-device-access-client",
  "nova-diagnostics",
  "nova-disk-driver",

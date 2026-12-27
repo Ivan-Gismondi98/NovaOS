@@ -39,14 +39,19 @@ pub const PROTECT: u32 = 13;
 /// Aggiunge un driver che consegna dischi collegati a computer acceso, con il protocollo `nova_block::removable`.
 /// Il gestore li prende appena arrivano e li usa solo in lettura. Handle: un canale già limitato ai dischi e
 /// l'evento che ne segnala di nuovi. Risposta: nessuna, oppure [`REFUSED`]. Per ogni disco segue un
-/// [`DISK_READY`].
+/// [`DISK_READY`]. Dati: nessuno, oppure il numero della scheda che contiene i dischi, su 4 byte, per [`CLOSE_CARD`].
 pub const ADD_SOURCE: u32 = 14;
 /// Aggiunge un client che può usare i dischi esterni, con il protocollo [`external`]. Handle: il suo canale.
 /// Risposta: nessuna, oppure [`REFUSED`].
 pub const ADD_CLIENT: u32 = 15;
 /// Aggiunge un solo disco, collegato a computer acceso, e lo tratta come quelli di [`ADD_SOURCE`]. Handle: un canale
-/// verso il disco. Risposta: come per [`ADD_SOURCE`].
+/// verso il disco. Dati e risposta: come per [`ADD_SOURCE`].
 pub const ADD_EXTERNAL_DISK: u32 = 17;
+/// Smette di usare i dischi di una scheda, dopo averne reso permanenti le modifiche, e non li apre più. Dati: il suo
+/// numero. Risposta: [`CARD_CLOSED`] quando ha finito, oppure [`REFUSED`].
+pub const CLOSE_CARD: u32 = 18;
+/// Nessuno usa più i dischi di una scheda. Dati: il suo numero, su 4 byte.
+pub const CARD_CLOSED: u32 = 19;
 /// Un driver aggiunto con [`ADD_SOURCE`] non c'è più, con i suoi dischi.
 pub const SOURCE_LOST: u32 = 16;
 

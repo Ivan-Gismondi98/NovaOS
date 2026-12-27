@@ -19,6 +19,7 @@ macro_rules! log {
 mod external;
 
 use alloc::boxed::Box;
+use alloc::vec::Vec;
 use core::arch::naked_asm;
 use core::cell::RefCell;
 use core::fmt;
@@ -35,9 +36,10 @@ use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
 use nova_rt::process::{Launch, Outcome, Process, Program};
 use nova_volumes::external::Losses;
 use nova_volumes::{
-    ADD_CLIENT, ADD_DISK, ADD_EXTERNAL_DISK, ADD_SOURCE, CLOSE, CLOSED, Catalog, DISK_LOST,
-    DISK_READY, END, Ended, Id, LIST, MAX_ACTIVE, MAX_CLIENTS, MAX_DISKS, MAX_OPEN, MAX_SOURCES,
-    OPEN, OPENED, OpenRequest, PROTECT, PROTOCOL, Phase, REFUSED, Refusal, SET_PROGRAM, VOLUME,
+    ADD_CLIENT, ADD_DISK, ADD_EXTERNAL_DISK, ADD_SOURCE, CLOSE, CLOSE_CARD, CLOSED, Catalog,
+    DISK_LOST, DISK_READY, END, Ended, Id, LIST, MAX_ACTIVE, MAX_CLIENTS, MAX_DISKS, MAX_OPEN,
+    MAX_SOURCES, OPEN, OPENED, OpenRequest, PROTECT, PROTOCOL, Phase, REFUSED, Refusal,
+    SET_PROGRAM, VOLUME,
 };
 
 use external::{Client, Source};
@@ -73,6 +75,7 @@ extern "C" fn start(_: u64, _: u64, owner: u64) -> ! {
         clients: [const { None }; MAX_CLIENTS],
         catalog: Catalog::default(),
         losses: Losses::default(),
+        closing: Vec::new(),
     };
     manager.run();
     manager.stop();
@@ -197,6 +200,8 @@ impl Service {
 
 struct Slot {
     disk: RemoteDisk,
+    /// Scheda che lo contiene, zero se non si può togliere.
+    card: u32,
     /// Collegato a computer acceso: lo vedono anche i client, e si modifica solo se uno di loro lo chiede.
     is_external: bool,
     /// Collegamento a cui si riferisce la descrizione mostrata ai client.
@@ -222,9 +227,10 @@ struct Preparation {
 }
 
 impl Slot {
-    fn new(disk: RemoteDisk, is_external: bool) -> Self {
+    fn new(disk: RemoteDisk, is_external: bool, card: u32) -> Self {
         Self {
             disk,
+            card,
             is_external,
             connection: 0,
             is_readable: true,
@@ -244,6 +250,15 @@ struct Manager {
     clients: [Option<Client>; MAX_CLIENTS],
     catalog: Catalog<Service>,
     losses: Losses,
+    /// Schede che si stanno fermando.
+    closing: Vec<ClosingCard>,
+}
+
+/// Scheda i cui dischi non si aprono più.
+struct ClosingCard {
+    number: u32,
+    /// Chi l'ha chiesto sa che nessuno li usa più.
+    is_reported: bool,
 }
 
 /// Prime cifre di un identificatore, che bastano a riconoscerlo nel registro.
@@ -399,6 +414,7 @@ impl Manager {
         if has_ended | self.check_preparations() | self.check_repairs() {
             self.announce();
         }
+        self.check_cards();
     }
 
     /// Esegue al massimo una richiesta. Falso se il canale è chiuso.
@@ -413,9 +429,8 @@ impl Manager {
         let mut handles = received.handles;
         if (received.protocol, received.kind) == (PROTOCOL, ADD_SOURCE) {
             let result = match handles {
-                [Some(channel), Some(event), None, None] => {
-                    self.add_source(Channel(channel), Event(event))
-                }
+                [Some(channel), Some(event), None, None] => card(data)
+                    .and_then(|card| self.add_source(Channel(channel), Event(event), card)),
                 _ => Err(Refusal::Request),
             };
             if let Err(reason) = result {
@@ -428,7 +443,10 @@ impl Manager {
             (PROTOCOL, ADD_CLIENT, Some(client)) => self.add_client(Channel(client), true),
             (PROTOCOL, SET_PROGRAM, Some(program)) => self.set_program(Program(program), data),
             (PROTOCOL, ADD_DISK, Some(disk)) => self.add_disk(Channel(disk), data),
-            (PROTOCOL, ADD_EXTERNAL_DISK, Some(disk)) => self.add_single(Channel(disk)),
+            (PROTOCOL, ADD_EXTERNAL_DISK, Some(disk)) => {
+                card(data).and_then(|card| self.add_single(Channel(disk), card))
+            }
+            (PROTOCOL, CLOSE_CARD, None) => number(data).map(|card| self.close_card(card)),
             (PROTOCOL, LIST, None) => self.describe(data),
             (PROTOCOL, OPEN, None) => self.open(data),
             (PROTOCOL, CLOSE, None) => self.close(data, true),
@@ -459,7 +477,7 @@ impl Manager {
         let mut disk = RemoteDisk::new(channel).map_err(|_| Refusal::Missing)?;
         let table = read_table(&mut disk, false)?;
         let count = self.add_partitions(number, &table);
-        self.disks[number as usize] = Some(Slot::new(disk, false));
+        self.disks[number as usize] = Some(Slot::new(disk, false, 0));
         self.tell_ready(number, count);
         Ok(())
     }
@@ -621,6 +639,14 @@ fn change_table(
         }
         Err(_) => Err(Refusal::Table),
     }
+}
+
+/// Numero della scheda che accompagna un disco, zero se manca.
+fn card(data: &[u8]) -> Result<u32, Refusal> {
+    if data.is_empty() {
+        return Ok(0);
+    }
+    number(data)
 }
 
 fn number(data: &[u8]) -> Result<u32, Refusal> {

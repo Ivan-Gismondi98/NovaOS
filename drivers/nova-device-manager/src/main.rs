@@ -241,8 +241,13 @@ impl Manager {
                 let number = data.try_into().map(u32::from_le_bytes).ok();
                 let mut devices = self.devices.iter_mut().flatten();
                 let managed = devices.find(|managed| Some(managed.number) == number);
-                if let Some(managed) = managed {
-                    managed.release(nova_rt::now());
+                match (managed, number) {
+                    (Some(managed), _) => managed.release(nova_rt::now()),
+                    // Non lo ha accettato, o è appena stato tolto.
+                    (None, Some(number)) => {
+                        report(&self.owner, REMOVED, join([0, number]), "", None);
+                    }
+                    (None, None) => {}
                 }
             }
             (PROTOCOL, ADD_DRIVER, Some(program)) => self.add_driver(Program(program), data),
@@ -335,7 +340,7 @@ impl Manager {
                 left -= 1;
                 return None;
             }
-            active.connect()
+            Some((managed.number, active.connect()?))
         });
         let kind = if connection.is_some() {
             CONNECTED
@@ -343,7 +348,13 @@ impl Manager {
             UNAVAILABLE
         };
         // Se la coda è piena il client non legge le risposte: perde questa.
-        let _ = self.owner.send(&mut message(kind, connection), NOW);
+        let (number, client) = connection.unzip();
+        let number = number.unwrap_or(0).to_le_bytes();
+        let mut answer = Message {
+            data: &number,
+            ..message(kind, client)
+        };
+        let _ = self.owner.send(&mut answer, NOW);
     }
 
     /// Sceglie il driver più adatto per i dispositivi che ne sono privi.
@@ -420,7 +431,8 @@ impl Manager {
                         active.is_announced = true;
                         let is_known = core::mem::replace(&mut managed.is_known, true);
                         let client = active.connect();
-                        report(&self.owner, ADDED, is_known.into(), name, client);
+                        let numbers = [is_known.into(), managed.number];
+                        report(&self.owner, ADDED, join(numbers), name, client);
                     }
                     return;
                 }
@@ -467,10 +479,11 @@ impl Manager {
         log!("Dispositivo {managed} tolto");
         // L'uso finisce quando nessuno ha più handle verso il dispositivo, nemmeno derivati.
         let _ = managed.device.0.revoke_derived();
+        let number = managed.number;
         self.devices[index] = None;
         let entry = driver.and_then(|driver| self.drivers[driver].as_ref());
         let name = entry.map_or("", |entry| entry.manifest().name);
-        report(&self.owner, REMOVED, 0, name, None);
+        report(&self.owner, REMOVED, join([0, number]), name, None);
     }
 
     /// Ferma tutti i driver e ne attende la fine. Prima chiude i canali, così ognuno può lasciare il
@@ -597,6 +610,11 @@ impl Active {
         self.channel = None;
         self.ready = false;
     }
+}
+
+/// Due numeri da quattro byte in uno solo, nell'ordine in cui si inviano.
+fn join([first, second]: [u32; 2]) -> u64 {
+    u64::from(second) << 32 | u64::from(first)
 }
 
 /// Avvisa chi ha avviato il gestore, che può non leggere.

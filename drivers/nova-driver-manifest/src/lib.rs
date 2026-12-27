@@ -26,22 +26,22 @@ pub const ABANDONED: u32 = 3;
 /// Chiede un canale verso un driver. Dati: quanti dispositivi con quel driver pronto saltare, su un byte, e
 /// nome.
 pub const CONNECT: u32 = 4;
-/// Risposta a [`CONNECT`]. Handle: il canale.
+/// Risposta a [`CONNECT`]. Handle: il canale. Dati: il numero del dispositivo, vedere [`Addition`].
 pub const CONNECTED: u32 = 5;
 /// Risposta a [`CONNECT`]: il driver non esiste o non è pronto.
 pub const UNAVAILABLE: u32 = 6;
-/// È pronto il driver di un dispositivo aggiunto in seguito, vedere [`Addition::is_late`]. Dati: su otto byte zero la prima volta e uno le
-/// successive, dopo un'interruzione, poi il nome del driver. Handle: un canale verso il driver, se si può averlo.
+/// È pronto il driver di un dispositivo aggiunto in seguito, vedere [`Addition::is_late`]. Dati: su quattro byte zero la prima volta e uno le
+/// successive, dopo un'interruzione, su altri quattro il numero del dispositivo, poi il nome del driver. Handle: un canale verso il driver, se si può averlo.
 pub const ADDED: u32 = 7;
-/// Un dispositivo è stato tolto dal computer, o restituito con [`RELEASE`], e nessuno lo usa più. Dati: otto byte a zero e nome del driver che lo
-/// usava; nessun nome se non ne aveva.
+/// Un dispositivo è stato tolto dal computer, o restituito con [`RELEASE`], e nessuno lo usa più. Dati: quattro byte a zero, il suo numero e nome
+/// del driver che lo usava; nessun nome se non ne aveva.
 pub const REMOVED: u32 = 8;
 
 /// Come [`CONNECT`], ma ignora i dispositivi aggiunti in seguito.
 pub const CONNECT_FIXED: u32 = 9;
 
 /// Chiede di lasciare un dispositivo, come se venisse tolto. Dati: il suo numero, su quattro byte. Alla fine arriva
-/// [`REMOVED`]; un numero sconosciuto si ignora.
+/// [`REMOVED`], anche se il gestore non ha quel dispositivo.
 pub const RELEASE: u32 = 15;
 
 /// Dati di [`ADD_DEVICE`].

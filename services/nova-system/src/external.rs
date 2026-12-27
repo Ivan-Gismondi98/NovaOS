@@ -13,12 +13,12 @@ use nova_rt::process::Priority;
 use nova_startup::{Child, Resources};
 use nova_supervision::Failures;
 use nova_volumes::{
-    ADD_CLIENT, ADD_EXTERNAL_DISK, ADD_SOURCE, DISK_LOST, DISK_READY, PROTOCOL, SET_PROGRAM,
-    SOURCE_LOST, Volume,
+    ADD_CLIENT, ADD_EXTERNAL_DISK, ADD_SOURCE, CARD_CLOSED, CLOSE_CARD, DISK_LOST, DISK_READY,
+    PROTOCOL, SET_PROGRAM, SOURCE_LOST, Volume,
 };
 
 use crate::Problem;
-use crate::devices::{Devices, watch};
+use crate::devices::{CardDisk, Devices, watch};
 
 /// Pagine del gestore, comprese quelle dei servizi dei file: bastano per due volumi in uso.
 pub(crate) const PAGES: u64 = 3600;
@@ -42,6 +42,8 @@ pub(crate) enum Change {
         is_new: bool,
     },
     Removed,
+    /// Nessuno usa più i dischi di questa scheda.
+    Closed(u32),
 }
 
 pub(crate) struct External {
@@ -53,7 +55,9 @@ pub(crate) struct External {
     sources: u8,
     /// Dischi arrivati a computer acceso, non tramite USB: da ognuno si ottiene un canale per il gestore, anche quando
     /// riparte.
-    disks: Vec<Channel>,
+    disks: Vec<CardDisk>,
+    /// Schede di cui il gestore sta chiudendo i dischi.
+    closing: Vec<u32>,
     /// Quando cercare quelli che mancano.
     next_search: Duration,
     /// Quando riavviare il gestore. Assente dopo troppe interruzioni.
@@ -69,6 +73,7 @@ impl External {
             is_expected,
             sources: 0,
             disks: Vec::new(),
+            closing: Vec::new(),
             next_search: Duration::ZERO,
             restart: Some(Duration::ZERO),
             started: Duration::ZERO,
@@ -98,19 +103,20 @@ impl External {
         devices: &Devices,
     ) -> Result<Option<Change>, Problem> {
         let now = nova_rt::now();
-        self.add_disks(devices.take_new_disks());
+        self.add_disks(devices, devices.take_new_disks());
         if self
             .deadline(devices)
             .is_some_and(|deadline| now >= deadline)
         {
             if self.manager.is_none() {
-                self.start(resources);
+                self.start(resources, devices);
             }
             self.next_search = now + RETRY;
             self.connect(devices)?;
         }
         let Some(manager) = &self.manager else {
-            return Ok(None);
+            // Con il gestore si sono chiusi anche i dischi.
+            return Ok(self.closing.pop().map(Change::Closed));
         };
         let mut data = [0; Volume::LENGTH];
         loop {
@@ -124,6 +130,13 @@ impl External {
                         }));
                     }
                     DISK_LOST => return Ok(Some(Change::Removed)),
+                    CARD_CLOSED => {
+                        let card = data.first_chunk().copied().map(u32::from_le_bytes);
+                        let index = self.closing.iter().position(|other| Some(*other) == card);
+                        if let Some(index) = index {
+                            return Ok(Some(Change::Closed(self.closing.remove(index))));
+                        }
+                    }
                     SOURCE_LOST => self.sources = self.sources.saturating_sub(1),
                     // Un rifiuto: il gestore non ha accettato un driver o una sessione.
                     kind => {
@@ -133,10 +146,26 @@ impl External {
                 Ok(None) => return Ok(None),
                 Err(error) => {
                     self.stop(&error);
-                    return Ok(None);
+                    return Ok(self.closing.pop().map(Change::Closed));
                 }
             }
         }
+    }
+
+    /// Smette di usare i dischi di una scheda. Alla fine arriva [`Change::Closed`].
+    pub(crate) fn close(&mut self, card: u32) {
+        self.disks.retain(|disk| disk.card != card);
+        self.closing.push(card);
+        if let Some(manager) = &self.manager
+            && let Err(error) = manager.send(CLOSE_CARD, &card.to_le_bytes(), None)
+        {
+            self.stop(&error);
+        }
+    }
+
+    /// La scheda si ferma senza attendere la chiusura.
+    pub(crate) fn abandon(&mut self, card: u32) {
+        self.closing.retain(|other| *other != card);
     }
 
     /// Canale con cui una sessione usa i dischi esterni. Assente se il computer non può averne.
@@ -152,7 +181,7 @@ impl External {
         Ok(Some(near))
     }
 
-    fn start(&mut self, resources: &Resources) {
+    fn start(&mut self, resources: &Resources, devices: &Devices) {
         let started = resources.program("volumi").and_then(|program| {
             let manager = Child::start(
                 "gestore dei dischi esterni",
@@ -172,22 +201,27 @@ impl External {
             Err(error) => self.stop(&error),
         }
         let disks = core::mem::take(&mut self.disks);
-        self.add_disks(disks);
+        self.add_disks(devices, disks);
     }
 
     /// Consegna i dischi al gestore, se c'è, e li conserva. Dimentica quelli tolti o che non rispondono: una risposta in
     /// ritardo sembrerebbe quella della richiesta successiva.
-    fn add_disks(&mut self, disks: Vec<Channel>) {
+    fn add_disks(&mut self, devices: &Devices, disks: Vec<CardDisk>) {
         for disk in disks {
-            let Some(copy) = share(&disk) else {
+            // L'autorizzazione può essere stata tolta mentre il driver partiva.
+            if !devices.cards.is_usable(disk.card) {
+                continue;
+            }
+            let Some(copy) = share(&disk.channel) else {
                 log!("Un disco esterno non risponde");
                 continue;
             };
+            let card = disk.card.to_le_bytes();
             self.disks.push(disk);
             let Some(manager) = &self.manager else {
                 continue;
             };
-            if let Err(error) = manager.send(ADD_EXTERNAL_DISK, &[], Some(copy)) {
+            if let Err(error) = manager.send(ADD_EXTERNAL_DISK, &card, Some(copy)) {
                 self.stop(&error);
             }
         }
@@ -205,9 +239,16 @@ impl External {
     /// Consegna al gestore i driver USB pronti che non ha ancora.
     fn connect(&mut self, devices: &Devices) -> Result<(), Problem> {
         for index in 0..devices.usb_controllers() {
-            let Some(driver) = devices.connect_usb(index)? else {
+            let Some(CardDisk {
+                card,
+                channel: driver,
+            }) = devices.connect_usb_card(index)?
+            else {
                 break;
             };
+            if !devices.cards.is_usable(card) {
+                continue;
+            }
             // Un driver già collegato risponde che un altro riceve gli avvisi.
             let Some(event) = watch(&driver, removable::PROTOCOL) else {
                 continue;
@@ -215,7 +256,7 @@ impl External {
             let mut message = Message {
                 protocol: PROTOCOL,
                 kind: ADD_SOURCE,
-                data: &[],
+                data: &card.to_le_bytes(),
                 handles: [Some(driver.0), Some(event.0), None, None],
             };
             let Some(manager) = &self.manager else {

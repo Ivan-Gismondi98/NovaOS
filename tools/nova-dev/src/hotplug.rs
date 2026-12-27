@@ -31,7 +31,12 @@ const RANDOM: &str = "casuale";
 /// Tempo senza scheda di rete: la connessione aperta deve riprendere.
 const NETWORK_PAUSE: Duration = Duration::from_secs(2);
 
-fn plug_card(qmp: &mut Qmp, name: &str, port: u32, properties: &str) -> Result<(), Error> {
+pub(crate) fn plug_card(
+    qmp: &mut Qmp,
+    name: &str,
+    port: u32,
+    properties: &str,
+) -> Result<(), Error> {
     qmp.ask(&format!(
         r#"{{"execute":"device_add","arguments":{{"id":"{name}","bus":"port{port}",{properties}}}}}"#
     ))?;

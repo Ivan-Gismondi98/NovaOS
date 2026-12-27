@@ -5,6 +5,8 @@
 #![forbid(unsafe_code)]
 
 #[cfg(target_os = "nova")]
+mod authorize;
+#[cfg(target_os = "nova")]
 mod cards;
 
 #[cfg(target_os = "nova")]
@@ -90,7 +92,7 @@ mod program {
             program
         });
         println!("Finestre pronte");
-        thread::spawn(crate::cards::authorize);
+        thread::spawn(crate::authorize::authorize);
         thread::spawn(use_network);
         if let Some(channel) = take_service(nova_external_disks::SERVICE) {
             let channel = Channel(Handle::from_raw(channel).unwrap());

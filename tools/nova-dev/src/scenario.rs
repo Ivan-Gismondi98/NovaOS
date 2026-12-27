@@ -100,6 +100,8 @@ pub(crate) enum Devices {
     HotPlug {
         is_isolated: bool,
     },
+    /// Come [`Self::System`], con schede PCI Express che il sistema ricorda da un avvio all'altro.
+    KnownCards,
     /// Copie automatiche su un disco USB.
     Backups,
     /// Riparazione di un disco USB.
@@ -211,6 +213,7 @@ impl Devices {
                 | Self::Interaction
                 | Self::UsbInteraction
                 | Self::HotPlug { .. }
+                | Self::KnownCards
                 | Self::Backups
                 | Self::Repairs
                 | Self::Vpn
@@ -2251,6 +2254,32 @@ pub(crate) const ALL: &[Scenario] = &[
             "Scheda ferma: 1b36:0010, il computer non può limitarne la memoria",
             "Finestre pronte",
             "Scheda non isolata rifiutata",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "schede-ricordate",
+        description: "schede autorizzate sempre, riconosciute e revocate mentre un disco è in uso",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::KnownCards,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Scheda riconosciuta",
+            "Schede presenti all'avvio riconosciute",
+            "Scheda revocata",
+            "Scheda autorizzata sempre",
+            "Scheda riconosciuta",
+            "Scheda diversa in attesa",
+            "Disco chiuso in ",
+            "Un disco di una scheda revocata non finisce di chiudersi",
+            "Scheda fermata",
+            "Chiavetta chiusa",
+            "Schede ricordate provate",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

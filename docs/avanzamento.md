@@ -117,7 +117,8 @@ Peso 4, conclusa.
 - QEMU, `settori-grandi`: dischi NVMe e USB con settori da 4096 byte
 - QEMU, `schede-a-caldo`: dischi NVMe collegati e tolti a computer acceso
 - QEMU, `schede-a-caldo`: schede nuove ferme finché un amministratore non le autorizza
-- da fare: finestra, autorizzazione permanente e revoca delle schede
+- QEMU, `schede-ricordate`: schede autorizzate per sempre e revoca, anche mentre un disco è in uso
+- da fare: finestra per autorizzare e revocare le schede
 - da fare: matrice di compatibilità con computer fisici
 
 ## Fase 8: Archiviazione, filesystem e libreria standard

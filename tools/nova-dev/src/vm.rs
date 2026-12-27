@@ -15,8 +15,8 @@ use crate::desktop::Script;
 use crate::scenario::{Devices, Interface, Medium, Scenario, Second};
 use crate::{
     Error, backups, components, desktop, disk, external, hotplug, input, installation, installed,
-    interaction, linux, network, portable, preferences, qmp, repairs, screen, sharing, sound,
-    std_library, timing, usb, volume, windows,
+    interaction, known_cards, linux, network, portable, preferences, qmp, repairs, screen, sharing,
+    sound, std_library, timing, usb, volume, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -102,6 +102,10 @@ pub(crate) fn boot(
         Devices::HotPlug { .. } => {
             volume::create_hotplug(&work_dir.0, &std_library::programs()?)?;
             interaction::prepare(&work_dir.0)?;
+            external::create(&work_dir.0)?;
+        }
+        Devices::KnownCards => {
+            volume::create_known_cards(&work_dir.0, &std_library::programs()?)?;
             external::create(&work_dir.0)?;
         }
         Devices::Interaction | Devices::UsbInteraction => {
@@ -213,6 +217,7 @@ pub(crate) fn boot(
         Devices::Interaction => Some(interaction::check),
         Devices::UsbInteraction => Some(interaction::check_usb),
         Devices::HotPlug { is_isolated: true } => Some(hotplug::check),
+        Devices::KnownCards => Some(known_cards::check),
         Devices::Timing => Some(timing::check),
         Devices::Components => Some(components::check),
         Devices::Desktop(Script::Desktop) => Some(desktop::check_desktop),
@@ -289,6 +294,7 @@ pub(crate) fn boot(
             sound::check_hotplug(&work_dir.0)?;
             volume::check_hotplug(&work_dir.0)?;
         }
+        Devices::KnownCards => known_cards::check_result(&work_dir.0)?,
         Devices::Backups => backups::check(&work_dir.0, &String::from_utf8_lossy(&output))?,
         Devices::Repairs => repairs::check(&work_dir.0, &String::from_utf8_lossy(&output))?,
         Devices::Vpn => {
@@ -665,6 +671,12 @@ fn add_external_disks(
     Ok(())
 }
 
+/// Altrimenti QEMU offre gli alloggiamenti tramite ACPI, che NOVA OS non usa.
+fn add_hotplug(add: &mut impl FnMut(&str, String)) {
+    let property = "ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off";
+    add("-global", property.into());
+}
+
 /// Un controller USB con i dispositivi indicati, dietro un collegamento tutto suo.
 fn add_usb(
     add: &mut impl FnMut(&str, String),
@@ -717,6 +729,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Interaction
             | Devices::UsbInteraction
             | Devices::HotPlug { is_isolated: true }
+            | Devices::KnownCards
             | Devices::Timing
             | Devices::Components
             | Devices::Desktop(_)
@@ -901,6 +914,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Interaction
         | Devices::UsbInteraction
         | Devices::HotPlug { .. }
+        | Devices::KnownCards
         | Devices::Backups
         | Devices::Repairs
         | Devices::Vpn
@@ -933,7 +947,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 devices,
                 Devices::Disks(Interface::Sata) | Devices::Installed(Interface::Sata)
             );
-            if matches!(devices, Devices::HotPlug { .. }) {
+            if matches!(devices, Devices::HotPlug { .. } | Devices::KnownCards) {
                 // Il sistema è su un disco che si può togliere, e un altro viene prima.
                 let index = hotplug::OTHER_DISK;
                 add("-device", bay(index));
@@ -1066,6 +1080,17 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         let control = option_value(&qmp::path(directory))?;
         add("-qmp", format!("unix:{control},server=on,wait=off"));
     }
+    if devices == Devices::KnownCards {
+        add_external_disks(&mut add, directory, 3)?;
+        add_hotplug(&mut add);
+        for index in known_cards::PORTS {
+            add("-device", bay(index));
+        }
+        add("-netdev", network::echo(known_cards::NETWORK));
+        add("-device", known_cards::network_card());
+        let control = option_value(&qmp::path(directory))?;
+        add("-qmp", format!("unix:{control},server=on,wait=off"));
+    }
     if is_used {
         let kinds: &[&str] = match devices {
             Devices::UsbInteraction | Devices::HotPlug { .. } => &[],
@@ -1090,9 +1115,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             add("-audiodev", play_to(hotplug::SOUND, &path));
             let network = network::echo(hotplug::NETWORK);
             add("-netdev", network);
-            // Altrimenti QEMU offre gli alloggiamenti tramite ACPI, che NOVA OS non usa.
-            let property = "ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off";
-            add("-global", property.into());
+            add_hotplug(&mut add);
             for index in hotplug::PORTS {
                 add("-device", bay(index));
             }

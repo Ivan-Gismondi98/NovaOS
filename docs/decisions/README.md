@@ -53,7 +53,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Suono dei programmi Linux | Dispositivi di ALSA e `/dev/dsp`, con conversione nel traduttore. Approvata per delega, da rivedere | [0188](0188-suono-dei-programmi-linux.md), [0192](0192-suono-linux-alsa.md) |
 | Schede a computer acceso | Avvisi di PCI Express seguiti da un thread del kernel, indirizzi nelle finestre del firmware. Approvata per delega, da rivedere | [0185](0185-schede-a-computer-acceso.md) |
 | Dischi interni a computer acceso | Usati come dischi esterni, mai al posto di quello del sistema. Approvata per delega, da rivedere | [0191](0191-dischi-a-computer-acceso.md) |
-| Periferiche Thunderbolt | Attive solo dopo l'autorizzazione dell'utente, che si può revocare. Approvata da Il Señor il 27 dicembre 2026. Pronta l'attesa di ogni scheda collegata a computer acceso ([0220](0220-schede-in-attesa.md)); mancano finestra, autorizzazione permanente, revoca e prese Thunderbolt | [0194](0194-autorizzazione-thunderbolt.md) |
+| Periferiche Thunderbolt | Attive solo dopo l'autorizzazione dell'utente, che si può revocare. Approvata da Il Señor il 27 dicembre 2026. Pronte l'attesa di ogni scheda collegata a computer acceso ([0220](0220-schede-in-attesa.md)), l'autorizzazione permanente e la revoca ([0221](0221-schede-ricordate-e-revoca.md)); mancano finestra e prese Thunderbolt | [0194](0194-autorizzazione-thunderbolt.md) |
 | Topologia | Prima un core libero, poi il tipo adatto alla classe, poi vicino ai dati del thread. Approvata per delega, da rivedere | [0180](0180-topologia-dei-processori.md) |
 | Memoria vicina | Pagine dal nodo del processore che le chiede, poi da dove ce ne sono di più. Approvata per delega, da rivedere | [0186](0186-memoria-vicina.md) |
 | Thread e scheduler iniziale | Precedenza limitata per Critical e Realtime, tempo proporzionale per le altre classi, elenco unico. Approvata per delega, da rivedere | [0008](0008-thread-e-scheduler.md) |
@@ -371,3 +371,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0198](0198-servizio-vpn.md) | Servizio della VPN e traffico fermo in caso di caduta | Approvata; dettagli per delega, da rivedere |
 | [0199](0199-chiavi-e-conferme-vpn.md) | Chiavi della VPN e conferma dell'amministratore | Approvata; dettagli per delega, da rivedere |
 | [0220](0220-schede-in-attesa.md) | Schede ferme fino all'autorizzazione | Approvata; dettagli per delega, da rivedere |
+| [0221](0221-schede-ricordate-e-revoca.md) | Schede ricordate e revoca | Approvata; dettagli per delega, da rivedere |

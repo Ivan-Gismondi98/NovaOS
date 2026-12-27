@@ -106,6 +106,7 @@ members = [
     "services/nova-clock-client",
     "services/nova-clock-protocol",
     "services/nova-clock-service",
+    "services/nova-device-access",
     "services/nova-device-access-client",
     "services/nova-device-access-protocol",
     "services/nova-diagnostics",

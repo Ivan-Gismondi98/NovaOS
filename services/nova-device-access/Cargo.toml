@@ -1,0 +1,14 @@
+[package]
+name = "nova-device-access"
+description = "Schede che un amministratore ha autorizzato in modo permanente"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-device-access-protocol = { path = "../nova-device-access-protocol" }
+
+[lints]
+workspace = true
