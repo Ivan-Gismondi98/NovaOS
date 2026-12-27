@@ -448,6 +448,7 @@ flowchart TD
 | [`graphics/`](graphics/README.md) | Servizio grafico, temi, componenti e prototipo |
 | [`applications/`](applications) | Pacchetti, archivi e gestore delle applicazioni |
 | [`compat/`](compat) | Programmi per Linux |
+| [`terminal/`](terminal) | Terminale: regole, collegamento ai programmi e schermo |
 | [`userland/`](userland) | Libreria di base, sessione e programmi di prova |
 | [`tools/`](tools) | `cargo nova`: controlli, build, immagini e prove |
 | [`third_party/`](third_party/README.md) | Librerie esterne modificate |
