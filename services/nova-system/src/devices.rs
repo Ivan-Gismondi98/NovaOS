@@ -218,7 +218,8 @@ impl Devices {
     /// Vero se c'è un dispositivo di questo tipo che il sistema sa usare.
     pub(crate) fn has(&self, kind: Kind) -> bool {
         match kind {
-            Kind::Network => self.has_network,
+            // Una scheda si può collegare in seguito.
+            Kind::Network => self.has_network || self.can_grow,
             // Una scheda, o cuffie e casse USB, si possono collegare in seguito.
             Kind::Audio => self.has_audio || self.usb_controllers() > 0 || self.can_grow,
             // Se ne può collegare uno in seguito, e ciò che si vede sullo schermo serve comunque.
@@ -238,8 +239,7 @@ impl Devices {
     ) -> Result<Vec<Channel>, Problem> {
         let mut channels = Vec::new();
         let (driver, count) = match kind {
-            // Il servizio di rete usa una sola scheda.
-            Kind::Network => (&NETWORK, 1),
+            Kind::Network => return Ok([self.network(can_wait)?].into()),
             // Il primo posto è dei driver USB.
             Kind::Audio => {
                 channels.push(self.sound_sources()?);
@@ -270,6 +270,7 @@ impl Devices {
     /// Tipo di dispositivo che un driver serve, se un servizio li riceve.
     pub(crate) fn kinds(name: &str) -> &'static [Kind] {
         match name {
+            name if name == NETWORK.name => &[Kind::Network],
             name if name == AUDIO.name => &[Kind::Audio],
             name if name == INPUT.name => &[Kind::Input],
             // Consegna anche le schede audio. I dischi li cerca il loro gestore.
@@ -374,6 +375,18 @@ impl Devices {
             .map(Cell::get)
             .fold(0, u8::saturating_add);
         group(count, channels)
+    }
+
+    /// Canale con il driver della scheda di rete, se è pronto. Il servizio di rete ne usa una sola.
+    fn network(&self, can_wait: bool) -> Result<Channel, Problem> {
+        let timeout = if can_wait && self.has_network {
+            SERVICE_TIMEOUT
+        } else {
+            Duration::ZERO
+        };
+        let driver = self.connect(&NETWORK, 0, timeout)?;
+        let channels = driver.map(|driver| driver.0).into_iter().collect();
+        group(self.has_network.into(), channels)
     }
 
     /// Canale con i driver USB pronti che possono consegnare schede audio, tranne quelli che il servizio audio ha già.

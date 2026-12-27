@@ -17,7 +17,9 @@ fn main() {
 #[cfg(target_os = "nova")]
 mod program {
     use std::fs;
+    use std::io::{self, Read, Write};
     use std::mem::ManuallyDrop;
+    use std::net::{Ipv4Addr, TcpStream};
     use std::os::nova::{attach_folder, detach_folder, take_service};
     use std::path::Path;
     use std::sync::mpsc::{Sender, channel};
@@ -82,6 +84,7 @@ mod program {
             program
         });
         println!("Finestre pronte");
+        thread::spawn(use_network);
         if let Some(channel) = take_service(nova_external_disks::SERVICE) {
             let channel = Channel(Handle::from_raw(channel).unwrap());
             use_stick(&ExternalDisks(channel));
@@ -90,6 +93,35 @@ mod program {
             program.join().unwrap();
         }
         println!("Interazione provata");
+    }
+
+    /// Attende una scheda di rete, poi scambia dati con la stessa connessione finché può, anche se nel frattempo la scheda
+    /// viene tolta e ricollegata.
+    fn use_network() {
+        const PAUSE: Duration = Duration::from_millis(250);
+        /// Rimanda ciò che riceve: vedere `tools/nova-dev`, `vm.rs`.
+        const ECHO: (Ipv4Addr, u16) = (Ipv4Addr::new(10, 0, 2, 100), 7);
+        let mut stream = loop {
+            match TcpStream::connect(ECHO) {
+                Ok(stream) => break stream,
+                Err(_) => thread::sleep(PAUSE),
+            }
+        };
+        let mut exchange = |number: u32| -> io::Result<()> {
+            stream.write_all(&number.to_le_bytes())?;
+            let mut answer = [0; 4];
+            stream.read_exact(&mut answer)?;
+            assert_eq!(answer, number.to_le_bytes());
+            Ok(())
+        };
+        for number in 1.. {
+            if let Err(error) = exchange(number) {
+                println!("Rete interrotta: {error}");
+                break;
+            }
+            println!("Rete: scambio {number}");
+            thread::sleep(PAUSE);
+        }
     }
 
     /// Legge una chiavetta mentre le finestre sono aperte, finché viene tolta.

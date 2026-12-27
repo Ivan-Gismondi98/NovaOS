@@ -1022,6 +1022,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             add_external_disks(&mut add, directory, external::COUNT)?;
             let path = option_value(&sound::played(directory))?;
             add("-audiodev", play_to(hotplug::SOUND, &path));
+            let network = network::echo(hotplug::NETWORK);
+            add("-netdev", network);
             // Altrimenti QEMU offre gli alloggiamenti tramite ACPI, che NOVA OS non usa.
             let property = "ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off";
             add("-global", property.into());
@@ -1073,7 +1075,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         // userland/nova-test-program, `network.rs`. Per i permessi, i programmi per Linux e la pagina
         // della rete risponde invece la rete simulata da questo programma, che offre anche i nomi.
         let network = if matches!(devices, Devices::Network | Devices::IntelNetwork(_)) {
-            "user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat".into()
+            network::echo("rete0")
         } else if matches!(devices, Devices::Repository | Devices::Slots(_)) {
             // Per ogni connessione QEMU avvia di nuovo questo programma, che risponde con un file.
             let program = std::env::current_exe()?;

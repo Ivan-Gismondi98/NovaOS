@@ -73,6 +73,5 @@ Riesce anche con il kernel ottimizzato e con 1 e 8 processori. Senza i controlli
 - Al massimo 7 driver attivi per gestore.
 - Se più dispositivi usano lo stesso driver, un client li distingue solo per ordine.
 - La dichiarazione non è firmata: provenienza, firmware e dipendenze arriveranno con i pacchetti.
-- Un servizio escluso all'avvio perché mancava il suo dispositivo parte solo al riavvio del computer. Riguarda la rete: audio, dischi esterni e input ricevono i dispositivi anche in seguito.
-- Se si toglie la scheda di rete, quella collegata dopo si usa solo dal riavvio.
+- Un servizio escluso all'avvio perché mancava il suo dispositivo parte solo al riavvio del computer. Riguarda lo schermo: rete, audio, dischi esterni e input ricevono i dispositivi anche in seguito.
 - Mancano sospensione e ripresa e driver nel kernel.

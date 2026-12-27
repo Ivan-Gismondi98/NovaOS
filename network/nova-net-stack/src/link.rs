@@ -46,6 +46,10 @@ impl Buffers {
     pub(crate) fn has_own(&self) -> bool {
         !self.own.is_empty()
     }
+
+    pub(crate) fn forget_own(&mut self) {
+        self.own.clear();
+    }
 }
 
 /// Unisce scheda e spazio nel modo previsto da `smoltcp`.

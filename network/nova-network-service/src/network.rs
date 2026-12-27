@@ -5,14 +5,13 @@ use core::mem;
 use core::net::SocketAddr;
 use core::time::Duration;
 
-use nova_ethernet::{Broken, Link as Cable, MAX_PACKET};
-use nova_ethernet_port::{Interface, InterfaceError, Port};
+use nova_ethernet::Link as Cable;
 use nova_net_protocol::{
     ADDRESS_LENGTH, Access, Addresses, MAX_LENGTH, PROTOCOL, Refusal, Request as Question, Status,
     encode_address, reply,
 };
 use nova_net_stack::{
-    Connection as Inner, Link, Listener as InnerListener, Query, Refusal as StackRefusal, Stack,
+    Connection as Inner, Listener as InnerListener, Query, Refusal as StackRefusal, Stack,
 };
 use nova_permissions_client::Profile;
 use nova_permissions_client::firewall::{Direction, Place, Router, Subject, Traffic, Transport};
@@ -20,6 +19,7 @@ use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle, Message};
 use nova_service::{MAX_MESSAGE, Manager, Reply, Request, Resources};
 
+use crate::card::Card;
 use crate::connection::{CHUNK, Connection};
 use crate::guard::Guard;
 use crate::messages::Messages;
@@ -34,33 +34,6 @@ const MAX_LOOKUPS_PER_CLIENT: usize = 4;
 /// Porte in ascolto, in tutto e per ogni client. Il servizio attende anche sui loro canali.
 const MAX_LISTENERS: usize = 8;
 const MAX_LISTENERS_PER_CLIENT: usize = 4;
-
-/// Errori dopo i quali il servizio deve ripartire.
-#[derive(Debug)]
-pub(crate) enum Problem {
-    /// Il driver non c'è, si è fermato o non segue il protocollo.
-    Card,
-    /// Il kernel ha rifiutato una richiesta.
-    Call(#[expect(dead_code, reason = "compare nel registro")] CallError),
-}
-
-impl From<CallError> for Problem {
-    fn from(error: CallError) -> Self {
-        Self::Call(error)
-    }
-}
-
-impl From<InterfaceError> for Problem {
-    fn from(_: InterfaceError) -> Self {
-        Self::Card
-    }
-}
-
-impl From<Broken> for Problem {
-    fn from(_: Broken) -> Self {
-        Self::Card
-    }
-}
 
 /// Client a cui appartiene qualcosa.
 #[derive(Clone, Debug)]
@@ -122,33 +95,6 @@ fn place(guard: &Guard, stack: &Stack) -> Place {
     firewall.map_or(Place::Public, |firewall| firewall.place(router))
 }
 
-/// Porta della scheda. I protocolli non prevedono errori: il primo si conserva e poi non passa più
-/// nulla.
-struct Card {
-    port: Port,
-    broken: bool,
-}
-
-impl Link for Card {
-    fn has_room(&self) -> bool {
-        // Con un errore i pacchetti si perdono, e il servizio si ferma appena se ne accorge.
-        self.broken || self.port.has_room().unwrap_or(true)
-    }
-
-    fn send(&mut self, packet: &[u8]) {
-        self.broken |= self.port.send(packet).is_err();
-    }
-
-    fn receive(&mut self, target: &mut [u8; MAX_PACKET]) -> Option<usize> {
-        if self.broken {
-            return None;
-        }
-        let received = self.port.receive(target);
-        self.broken |= received.is_err();
-        received.ok().flatten()
-    }
-}
-
 struct Lookup {
     /// Numero del client.
     client: u64,
@@ -173,24 +119,10 @@ struct Watcher {
     sent: Option<bool>,
 }
 
-/// Il driver può non aver ancora notato la fine del servizio precedente.
-fn open_port(interface: &Interface) -> Result<Port, Problem> {
-    let end = nova_rt::now() + Duration::from_secs(1);
-    loop {
-        match interface.open() {
-            Err(InterfaceError::Busy) if nova_rt::now() < end => {
-                nova_rt::sleep(Duration::from_millis(5))?;
-            }
-            port => return Ok(port?),
-        }
-    }
-}
-
 pub(crate) struct Network {
-    interface: Interface,
     card: Card,
-    /// Ultimo stato del cavo conosciuto.
-    cable: Cable,
+    /// Ultimo stato del cavo conosciuto. `None` finché non c'è mai stata una scheda.
+    cable: Option<Cable>,
     stack: Stack,
     guard: Guard,
     /// Fiducia nella rete durante l'ultimo controllo.
@@ -210,25 +142,17 @@ pub(crate) struct Network {
 }
 
 impl Network {
-    pub(crate) fn open(manager: &mut Manager, card: Handle) -> Result<Self, Problem> {
-        let interface = Interface::new(Channel(card));
-        let address = interface.describe()?.address;
-        if !address.is_unicast() {
-            return Err(Problem::Card);
-        }
-        let port = open_port(&interface)?;
-        let mut card = Card {
-            port,
-            broken: false,
-        };
+    /// Senza una scheda i programmi di questo computer possono comunque comunicare tra loro.
+    pub(crate) fn open(manager: &mut Manager, card: Option<Handle>) -> Result<Self, CallError> {
+        let mut card = Card::new(card);
         let mut seed = [0; 32];
         nova_rt::random(&mut seed)?;
         let mut identifier = [0; 8];
         nova_rt::random(&mut identifier)?;
+        let address = card.address();
         let stack = Stack::new(address, seed, identifier, nova_rt::now(), &mut card);
         Ok(Self {
-            interface,
-            cable: card.port.link(),
+            cable: card.cable(),
             card,
             stack,
             guard: Guard::new(manager)?,
@@ -246,14 +170,12 @@ impl Network {
     }
 
     pub(crate) fn objects(&self) -> impl Iterator<Item = &Handle> {
-        let fixed = [
-            &self.interface.channel().0,
-            self.card.port.event(),
-            &self.wake.0,
-        ];
         let listeners = self.listeners.iter();
-        fixed
+        self.card
+            .objects()
             .into_iter()
+            .flatten()
+            .chain([&self.wake.0])
             .chain(self.guard.object())
             .chain(listeners.map(|listener| &listener.channel.0))
     }
@@ -269,19 +191,33 @@ impl Network {
         let messages = self.messages.iter();
         let messages = messages.filter_map(|messages| messages.time_left(now, &mut self.stack));
         let guard = self.guard.time_left(now);
-        ends.chain(messages).chain(stack).chain(guard).min()
+        let card = self.card.next_request(now);
+        let others = stack.into_iter().chain(guard).chain(card);
+        ends.chain(messages).chain(others).min()
+    }
+
+    /// Vero se è il momento di chiedere una scheda.
+    pub(crate) fn needs_card(&mut self) -> bool {
+        self.card.take_request(nova_rt::now())
+    }
+
+    /// Usa una scheda di questo gruppo, se ne manca una. Connessioni e porte restano aperte.
+    pub(crate) fn use_cards(&mut self, group: Handle) {
+        if self.card.give(group) {
+            self.stack.set_card(self.card.address());
+            // Il cavo della scheda nuova può portare a un'altra rete.
+            self.cable = Some(Cable::default());
+        }
     }
 
     /// Elabora ciò che è arrivato dalla rete e dai programmi.
-    pub(crate) fn work(&mut self, manager: &mut Manager) -> Result<(), Problem> {
-        // Il driver non invia messaggi di sua iniziativa: quando si ferma il canale si chiude.
-        let driver = self.interface.channel();
-        if driver.receive(&mut [], Some(Duration::ZERO)).err() != Some(CallError::TimedOut) {
-            return Err(Problem::Card);
-        }
+    pub(crate) fn work(&mut self, manager: &mut Manager) -> Result<(), CallError> {
+        self.card.check();
         let now = nova_rt::now();
-        let cable = self.card.port.link();
-        if cable != self.cable && cable.is_connected {
+        // Una scheda tolta equivale a un cavo scollegato.
+        let cable = self.card.cable();
+        let cable = cable.or(self.cable.map(|_| Cable::default()));
+        if cable != self.cable && cable.is_some_and(|cable| cable.is_connected) {
             self.stack.restart(now);
         }
         self.cable = cable;
@@ -294,10 +230,7 @@ impl Network {
         self.answer_lookups();
         self.transfer(now);
         self.has_news = self.stack.poll(now, &mut self.card);
-        self.card.port.notify()?;
-        if self.card.broken {
-            return Err(Problem::Card);
-        }
+        self.card.notify();
         Ok(())
     }
 
@@ -325,7 +258,9 @@ impl Network {
     }
 
     fn tell_watchers(&mut self) {
-        let is_connected = self.cable.is_connected;
+        let Some(Cable { is_connected, .. }) = self.cable else {
+            return;
+        };
         self.watchers.retain_mut(|watcher| {
             if watcher.sent == Some(is_connected) {
                 return true;
@@ -356,7 +291,7 @@ impl Network {
             channel: near,
             sent: None,
         });
-        // Riceve subito lo stato attuale.
+        // Riceve subito lo stato attuale, se c'è una scheda.
         self.tell_watchers();
         Ok(far)
     }
@@ -394,7 +329,7 @@ impl Network {
             return;
         }
         self.has_news |= self.stack.poll(now, &mut self.card);
-        self.card.broken |= self.card.port.notify().is_err();
+        self.card.notify();
         self.transfer(now);
         let mut index = 0;
         while !self.has_room(client) && index < self.messages.len() {
@@ -646,7 +581,7 @@ impl Network {
         let configuration = self.stack.configuration();
         let mut addresses = self.stack.addresses_v6();
         Status {
-            is_connected: self.cable.is_connected,
+            is_connected: self.cable.is_some_and(|cable| cable.is_connected),
             address: configuration.map(|new| (new.address, new.prefix)),
             router: configuration.and_then(|new| new.router),
             name_servers: configuration.map_or([None; 3], |new| new.name_servers),

@@ -654,6 +654,16 @@ fn a_reconnected_cable_keeps_connections_only_on_the_same_network() {
     for connection in [&first, &second] {
         network.echo(connection, 5000);
     }
+
+    // La stessa rete e lo stesso indirizzo, con un'altra scheda: il router deve sapere a chi rispondere.
+    let new_card = Address([2, 0, 0, 0, 0, 99]);
+    network.router.inner.forced = Some(Ipv4Addr::new(10, 0, 0, 10));
+    network.computers[0].stack.set_card(new_card);
+    unplug(&mut network);
+    network.run(Duration::from_secs(30));
+    for connection in [&first, &second] {
+        network.echo(connection, 5000);
+    }
     assert_eq!(network.computers[0].stack.addresses_v6().count(), 1);
 
     // Un'altra rete, che assegna un altro indirizzo e non ha IPv6.

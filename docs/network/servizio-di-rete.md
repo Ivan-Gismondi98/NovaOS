@@ -4,7 +4,7 @@
 
 ## Chi può usarla
 
-Il sistema avvia il servizio se il computer ha una scheda con un driver; altrimenti funziona senza rete.
+Il sistema avvia il servizio se il computer ha una scheda con un driver, o alloggiamenti in cui collegarla in seguito; altrimenti funziona senza rete.
 
 1. Il servizio dichiara `dispositivo = rete` e riceve dal programma iniziale il canale verso il driver.
 2. Ogni sessione riceve un canale verso il servizio.
@@ -73,7 +73,15 @@ Chi scrive segnala solo se la fila era vuota, chi legge solo se era piena, o sen
 - Sono nella rete locale gli indirizzi che non appartengono a Internet e quelli della rete a cui il computer è collegato. Il controllo riguarda l'indirizzo, anche quando il programma ha indicato un nome.
 - Senza `rete-locale` un programma può comunque rispondere a chi, dalla rete locale, lo ha raggiunto. Con UDP vale per gli ultimi 64 indirizzi.
 - Un messaggio UDP che non può partire, o diretto a un dispositivo non permesso, si perde, senza errori. Se il destinatario è nella rete locale e non si trova, gli altri messaggi della stessa porta attendono fino a due secondi.
-- Se il driver si ferma o non segue il protocollo il servizio termina con un errore, perché il gestore lo riavvii. Le connessioni aperte si perdono e i programmi lo vengono a sapere.
+
+## Schede collegate e tolte
+
+- Se la scheda viene tolta, o il suo driver si ferma o non segue il protocollo, il servizio continua come con un cavo scollegato. Connessioni e porte restano aperte, e i programmi di questo computer comunicano ancora tra loro.
+- Quando arriva una scheda il servizio chiede di nuovo gli indirizzi. Con la stessa scheda le connessioni riprendono; con un'altra la rete di solito assegna un indirizzo diverso, e allora si chiudono.
+- Si usa una scheda alla volta. Una seconda serve solo quando manca la prima.
+- La rete torna pubblica finché il router non viene riconosciuto.
+
+I motivi sono nella decisione [0190](../decisions/0190-rete-a-computer-acceso.md).
 
 ## Prove
 
@@ -84,7 +92,9 @@ In QEMU, scenario `rete`:
 - indirizzo, eco TCP di un byte e di 256 KiB, fine della connessione, attesa scaduta, indirizzi non utilizzabili;
 - limiti per programma e in tutto, e posti che si liberano;
 - richieste e memorie errate, mentre un altro programma continua a usare la rete;
-- servizio fermato e sostituito, poi driver chiuso.
+- servizio fermato e sostituito, poi scheda chiusa: il computer comunica ancora con sé stesso.
+
+Scenario `schede-a-caldo`: una scheda collegata a computer acceso, poi tolta e ricollegata durante una connessione, che riprende.
 
 Scenario `permessi`: regole aggiunte e tolte mentre le connessioni sono aperte, rete pubblica e poi privata, biglietti non validi. Poi la stessa applicazione usa la rete, con la libreria standard, solo dopo il consenso dell'utente. Risponde la rete simulata da `network/nova-net-simulator`, che `cargo nova` collega a QEMU con un socket locale.
 

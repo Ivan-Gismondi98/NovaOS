@@ -12,8 +12,10 @@ use crate::interaction::User;
 use crate::qmp::Qmp;
 use crate::usb::{self, plug, unplug};
 
-/// Porte vuote all'avvio: per il controller USB e per la scheda audio.
-pub(crate) const PORTS: [u32; 2] = [10, 11];
+/// Porte vuote all'avvio: per il controller USB, la scheda audio e quella di rete.
+pub(crate) const PORTS: [u32; 3] = [10, 11, 12];
+/// Rete della scheda.
+pub(crate) const NETWORK: &str = "rete0";
 /// Uscita della scheda audio.
 pub(crate) const SOUND: &str = "audio0";
 /// Un disco trovato subito dopo l'avvio c'era già, e non ha un suono: vedere `services/nova-system`, `external.rs`.
@@ -21,6 +23,9 @@ const DISCOVERY: Duration = Duration::from_secs(5);
 /// Più della durata del suono, che deve uscire per intero.
 const SOUND_LENGTH: Duration = Duration::from_secs(2);
 const SOUND_CARD: &str = "audio";
+const NETWORK_CARD: &str = "rete";
+/// Tempo senza scheda di rete: la connessione aperta deve riprendere.
+const NETWORK_PAUSE: Duration = Duration::from_secs(2);
 
 fn plug_card(qmp: &mut Qmp, name: &str, port: u32, properties: &str) -> Result<(), Error> {
     qmp.ask(&format!(
@@ -32,6 +37,27 @@ fn plug_card(qmp: &mut Qmp, name: &str, port: u32, properties: &str) -> Result<(
 /// Come [`plug_card`], per il controller a cui poi si collegano gli altri.
 fn plug_controller(qmp: &mut Qmp) -> Result<(), Error> {
     plug_card(qmp, usb::CONTROLLER, PORTS[0], r#""driver":"qemu-xhci""#)
+}
+
+/// Una connessione continua anche se la scheda viene tolta e ricollegata.
+fn check_network(qmp: &mut Qmp, log: &Path, end: Instant) -> Result<(), Error> {
+    const EXCHANGE: &str = "Rete: scambio ";
+    let card = format!(
+        r#""driver":"virtio-net-pci","disable-legacy":"on","iommu_platform":true,"netdev":"{NETWORK}","mac":"52:54:00:4e:4f:56","romfile":"""#
+    );
+    plug_card(qmp, NETWORK_CARD, PORTS[2], &card)?;
+    wait_count(log, EXCHANGE, 3, end)?;
+    unplug(qmp, (NETWORK_CARD, ""))?;
+    wait_for(log, "Dispositivo tolto, driver: rete", end)?;
+    wait_for(log, "Suono rete.persa: Played", end)?;
+    std::thread::sleep(NETWORK_PAUSE);
+    let before = std::fs::read_to_string(log)?.matches(EXCHANGE).count();
+    plug_card(qmp, NETWORK_CARD, PORTS[2], &card)?;
+    // È uno dei suoni che si attivano dalle Impostazioni.
+    wait_for(log, "Suono rete.ripristinata: Disabled", end)?;
+    wait_count(log, EXCHANGE, before + 3, end)?;
+    unplug(qmp, (NETWORK_CARD, ""))?;
+    wait_count(log, "Dispositivo tolto, driver: rete", 2, end)
 }
 
 pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
@@ -48,6 +74,7 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
     );
     plug_card(&mut user.qmp, SOUND_CARD, PORTS[1], &sound)?;
     wait("Driver audio pronto")?;
+    check_network(&mut user.qmp, log, end)?;
 
     plug_controller(&mut user.qmp)?;
     wait_count("Driver usb pronto", 1)?;
@@ -67,12 +94,12 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
     // Con il controller se ne va ciò che vi è collegato.
     unplug(&mut user.qmp, (usb::CONTROLLER, ""))?;
     wait("Dispositivo tolto, driver: usb")?;
-    wait_count(" libero", 1)?;
+    wait_count(" libero", 3)?;
     wait("Chiavetta tolta")?;
 
     unplug(&mut user.qmp, (SOUND_CARD, ""))?;
     wait("Dispositivo tolto, driver: audio")?;
-    wait_count(" libero", 2)?;
+    wait_count(" libero", 4)?;
 
     // QEMU elimina il controller dopo che l'alloggiamento è stato spento.
     plug_controller(&mut user.qmp)?;
