@@ -1,8 +1,18 @@
 # Schede di rete
 
-Una scheda di rete invia e riceve pacchetti Ethernet. Chi la usa parla sempre lo stesso protocollo, `drivers/nova-ethernet`, qualunque sia il driver. Oggi ne esiste uno, `drivers/nova-ethernet-driver`, per la scheda virtuale VirtIO di QEMU. I programmi usano `drivers/nova-ethernet-port`. Le scelte e i motivi sono nella decisione [0033](../decisions/0033-schede-di-rete.md).
+Una scheda di rete invia e riceve pacchetti Ethernet. Chi la usa parla sempre lo stesso protocollo, `drivers/nova-ethernet`, qualunque sia il driver. Oggi ne esiste uno, `drivers/nova-ethernet-driver`, con una parte per ogni [famiglia di schede](#schede-riconosciute). I programmi usano `drivers/nova-ethernet-port`. Le scelte e i motivi sono nelle decisioni [0033](../decisions/0033-schede-di-rete.md) e [0181](../decisions/0181-schede-di-rete-intel.md).
 
-Indirizzi IP, connessioni e nomi non spettano al driver: arriveranno con le prossime tappe della Fase 10. Nessuna scheda fisica è supportata.
+Indirizzi IP, connessioni e nomi non spettano al driver, ma al [servizio di rete](../network/servizio-di-rete.md).
+
+## Schede riconosciute
+
+| Scheda | Numero PCI | Dove si trova | Provata |
+|---|---|---|---|
+| VirtIO 1.x | `1af4:1041` | Macchine virtuali | In QEMU |
+| Intel 82574L | `8086:10d3` | Computer fissi e industriali, schede aggiuntive | Solo simulata da QEMU |
+| Intel 82576 | `8086:10c9` | Server | Solo simulata da QEMU |
+
+Registri e code delle schede Intel sono in `drivers/nova-intel-ethernet`, che si prova anche su Linux. All'avvio il driver ferma la scheda, la ripristina e ne legge l'indirizzo dalla memoria permanente. Poi, se il cavo risulta scollegato, le fa concordare la velocità con l'altro capo: una scheda vera impiega alcuni secondi.
 
 ## Uso
 
@@ -37,11 +47,14 @@ In QEMU, scenario `rete`, con una rete simulata che non raggiunge quella del com
 - porta occupata, sostituita e lasciata a un altro client;
 - richieste errate, contatori e lunghezze impossibili.
 
+Gli scenari `rete-intel` e `rete-intel-server` ripetono le stesse prove con le schede Intel.
+
 Nello scenario `permessi` QEMU scollega e ricollega il cavo.
 
 Fallisce se il driver non controlla le lunghezze o concede la porta a due client.
 
 ## Limiti attuali
 
+- Nessuna scheda fisica è mai stata provata. Mancano i modelli più comuni nei computer attuali, come Realtek RTL8111 e Intel I219 e I225.
 - Nessuna funzione della scheda per alleggerire il processore, e una copia per ogni pacchetto in ciascuna direzione.
 - Nessun pacchetto oltre 1514 byte e nessuna VLAN.
