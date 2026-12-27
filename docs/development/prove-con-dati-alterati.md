@@ -30,6 +30,7 @@ Si eseguono insieme tanti bersagli quanti sono i processori. Il seme, mostrato a
 | `partizioni`, `fat`, `exfat`, `ntfs` | Tabelle delle partizioni e dischi esterni |
 | `fat-scrittura`, `exfat-scrittura` | Dischi esterni, modificandoli |
 | `ext4-lettura`, `ext4-scrittura` | Dischi del sistema, anche modificandoli |
+| `ext4-riparazione` | Dischi del sistema danneggiati, da controllare e correggere |
 | `rete` | Pacchetti ricevuti, con connessioni aperte |
 | `certificati`, `firme` | Certificati e firme di chi si presenta con TLS |
 | `hid`, `usb`, `disco-e-schermo` | Descrizioni e risposte di dispositivi USB, dischi e schermi |

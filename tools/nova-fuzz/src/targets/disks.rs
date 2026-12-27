@@ -70,6 +70,12 @@ pub(super) const TARGETS: &[Target] = &[
         run: |data| ext4_volume(data, false),
         is_fixed: true,
     },
+    Target {
+        name: "ext4-riparazione",
+        seeds: || ext4_seeds(),
+        run: repair_ext4,
+        is_fixed: true,
+    },
 ];
 
 /// Posizione e contenuto di un settore, preceduti una volta sola dal numero di settori del disco.
@@ -503,6 +509,29 @@ fn ext4_volume(data: &[u8], is_read_only: bool) {
         let _ = modify(&mut volume);
     }
     let _ = volume.unmount();
+}
+
+/// Una riparazione corregge tutto, oppure non scrive nulla.
+fn repair_ext4(data: &[u8]) {
+    let mut disk = Memory::new(data, false);
+    let before = disk.content.clone();
+    let Ok(found) = nova_ext4_check::examine(&mut &mut disk) else {
+        return;
+    };
+    assert!(disk.content == before, "l'esame ha scritto");
+    let Ok(outcome) = nova_ext4_check::repair(&mut &mut disk, || 1) else {
+        return;
+    };
+    assert!(outcome.found == found, "danni diversi");
+    if !found.is_repairable() {
+        assert!(disk.content == before, "scrittura inutile");
+    } else if outcome.left.is_clean() {
+        let again = nova_ext4_check::examine(&mut &mut disk);
+        assert!(
+            again.is_ok_and(|report| report.is_clean()),
+            "riparazione incompleta"
+        );
+    }
 }
 
 /// Elementi esaminati al massimo in un volume.

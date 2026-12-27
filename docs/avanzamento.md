@@ -122,7 +122,8 @@ Peso 3, conclusa.
 - QEMU, `volumi`: gestore dei volumi
 - QEMU, `std`: libreria standard di Rust e primo programma di terze parti
 - da fare: cifratura del disco
-- da fare: modifica delle partizioni e riparazione di un filesystem danneggiato
+- QEMU, `recupero`: controllo completo di un filesystem ext4 danneggiato e riparazione che non elimina nulla
+- da fare: modifica delle partizioni
 
 ## Fase 9: Servizi di base, identità e sicurezza
 

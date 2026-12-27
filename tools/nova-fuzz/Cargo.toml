@@ -26,6 +26,7 @@ nova-ethernet = { path = "../../drivers/nova-ethernet" }
 nova-exfat-image = { path = "../../tools/nova-exfat-image" }
 nova-ntfs = { path = "../../storage/nova-ntfs" }
 nova-ntfs-image = { path = "../../tools/nova-ntfs-image" }
+nova-ext4-check = { path = "../../storage/nova-ext4-check" }
 nova-fat = { path = "../../storage/nova-fat" }
 nova-file-protocol = { path = "../../storage/nova-file-protocol" }
 nova-filesystem = { path = "../../storage/nova-filesystem" }
