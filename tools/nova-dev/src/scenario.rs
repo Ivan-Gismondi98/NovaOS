@@ -134,6 +134,8 @@ pub(crate) enum Interface {
     Nvme,
     /// Il controller SATA della scheda madre.
     Sata,
+    /// Una chiavetta, accanto a un'altra e a un disco interno senza il sistema.
+    Usb,
 }
 
 /// Come il computer raggiunge il supporto di installazione.
@@ -1428,6 +1430,26 @@ pub(crate) const ALL: &[Scenario] = &[
         exit_code: KERNEL_SUCCESS,
         messages: &[
             "Versione del sistema: 1.0.0",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "sistema-usb",
+        description: "il sistema parte da una chiavetta e riprende se viene tolta e ricollegata",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Installed(Interface::Usb),
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Il sistema è su un disco USB",
+            "Versione del sistema: 1.0.0",
+            "Sistema interrotto: ",
+            "Il sistema è su un disco USB",
+            "Sistema avviato",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

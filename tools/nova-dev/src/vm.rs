@@ -175,6 +175,7 @@ pub(crate) fn boot(
         Devices::Inputs => Some(input::check),
         Devices::Usb => Some(usb::check),
         Devices::UsbDisks => Some(usb::check_disks),
+        Devices::Installed(Interface::Usb) => Some(usb::replug_system),
         Devices::ExternalDisks => Some(external::exchange),
         Devices::Backups => Some(backups::exchange),
         Devices::Windows => Some(windows::check),
@@ -789,7 +790,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     _ if is_sata => "ide-hd",
                     _ => &format!("virtio-blk-pci,{isolated}"),
                 };
-                let is_usb = index == 1 && devices == Devices::Blank(Medium::Usb);
+                let is_system = devices == Devices::Installed(Interface::Usb);
+                let is_usb = is_system || index == 1 && devices == Devices::Blank(Medium::Usb);
                 let bus = if is_sata { "ide." } else { "port" };
                 let mut device = if is_usb {
                     // Il controller occupa il posto del disco.
@@ -801,7 +803,19 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     add("-blockdev", other.into());
                     let bus = format!("bus={}.0", usb::CONTROLLER);
                     add("-device", format!("usb-storage,{bus},drive=altra"));
-                    format!("usb-storage,{bus},drive=disco{index}")
+                    let (name, system) = usb::SYSTEM;
+                    if is_system {
+                        // Il firmware parte solo dalla chiavetta: il disco interno è vuoto.
+                        let inner = "driver=null-co,size=16777216,read-zeroes=on,node-name=interno";
+                        add("-blockdev", inner.into());
+                        add(
+                            "-device",
+                            format!("virtio-blk-pci,{isolated},drive=interno"),
+                        );
+                        format!("{system},{bus},id={name}")
+                    } else {
+                        format!("usb-storage,{bus},drive=disco{index}")
+                    }
                 } else {
                     format!("{kind},bus={bus}{slot},drive=disco{index},id=unita{index}")
                 };
@@ -811,7 +825,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 }
                 add("-device", device);
             }
-            if is_test {
+            if is_test || devices == Devices::Installed(Interface::Usb) {
                 let control = option_value(&qmp::path(directory))?;
                 add("-qmp", format!("unix:{control},server=on,wait=off"));
             }

@@ -2,6 +2,7 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::time::Duration;
 
 use nova_block_client::{DiskError, RemoteDisk};
 use nova_boot_slots::{STATE_PARTITION, Slot, State, System};
@@ -10,6 +11,11 @@ use nova_rt::ipc::Channel;
 
 use crate::Problem;
 use crate::devices::Devices;
+
+/// Tempo concesso a un disco USB per comparire: il controller lo riconosce dopo l'avvio, e una chiavetta può
+/// richiedere secondi.
+const USB_TIMEOUT: Duration = Duration::from_secs(20);
+const USB_RETRY: Duration = Duration::from_millis(100);
 
 impl From<DiskError> for Problem {
     fn from(DiskError: DiskError) -> Self {
@@ -94,41 +100,54 @@ pub(crate) struct Disk {
 
 impl Disk {
     /// Lo riconosce da una sua partizione: nel computer possono esserci altri dischi, anche con un'altra
-    /// installazione.
+    /// installazione. Quelli USB si guardano solo se il sistema non è su uno interno.
     pub(crate) fn find(devices: &Devices, partition: Guid) -> Result<Self, Problem> {
-        let disks = devices.connect_disks()?;
-        let mut is_empty = disks.is_empty();
-        if let Some(disk) = Self::search(disks, partition)? {
+        // Finché il canale di un disco è aperto il driver non lo consegna di nuovo. Alla fine tornano liberi, e quelli
+        // USB passano al gestore dei dischi esterni.
+        let mut others = Vec::new();
+        if let Some(disk) = Self::search(devices.connect_disks()?, partition, &mut others) {
             return Ok(disk);
         }
         // Preparare questi può richiedere secondi: si attendono solo se servono.
-        let disks = devices.connect_controllers()?;
-        is_empty &= disks.is_empty();
-        Self::search(disks, partition)?.ok_or(if is_empty {
+        if let Some(disk) = Self::search(devices.connect_controllers()?, partition, &mut others) {
+            return Ok(disk);
+        }
+        let end = nova_rt::now() + USB_TIMEOUT;
+        while devices.usb_controllers() > 0 && nova_rt::now() < end {
+            if let Some(disk) = Self::search(devices.take_usb_disks()?, partition, &mut others) {
+                log!("Il sistema è su un disco USB");
+                return Ok(disk);
+            }
+            nova_rt::sleep(USB_RETRY)?;
+        }
+        Err(if others.is_empty() {
             Problem::NoDisk
         } else {
             Problem::Missing("disco con il volume del sistema")
         })
     }
 
-    fn search(disks: Vec<Channel>, partition: Guid) -> Result<Option<Self>, Problem> {
+    /// Mette tra `others` i dischi che non sono quello cercato. Uno che non risponde non impedisce di usare gli altri.
+    fn search(disks: Vec<Channel>, partition: Guid, others: &mut Vec<RemoteDisk>) -> Option<Self> {
         for channel in disks {
-            let mut disk = RemoteDisk::new(channel)?;
+            let Ok(mut disk) = RemoteDisk::new(channel) else {
+                continue;
+            };
             let description = disk.description();
             let size = Size {
                 sectors: description.sectors,
                 block: description.block,
             };
             let read = |sector, data: &mut [u8; SECTOR]| disk.read(sector, data);
-            let Ok(table) = nova_partition::read(size, read).map(Box::new) else {
-                continue;
-            };
-            let mut partitions = table.partitions.iter().flatten();
-            if partitions.any(|found| found.id == partition) {
-                return Ok(Some(Self { disk, table }));
+            if let Ok(table) = nova_partition::read(size, read).map(Box::new) {
+                let mut partitions = table.partitions.iter().flatten();
+                if partitions.any(|found| found.id == partition) {
+                    return Some(Self { disk, table });
+                }
             }
+            others.push(disk);
         }
-        Ok(None)
+        None
     }
 
     /// Canale verso tutto il disco.

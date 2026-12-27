@@ -72,7 +72,7 @@ Un disco illeggibile non impedisce di usare gli altri.
 - **Un disco preparato da altri può essere ostile.** Lo esaminano solo il gestore dei dischi esterni e il servizio dei file di quel volume, che non raggiungono i dischi del sistema.
 - Il gestore non riceve i tasti, anche se la tastiera usa lo stesso driver USB.
 - Il sistema non lo attende mai: un disco lento o bloccato non ferma il resto. Dopo un'interruzione il gestore riparte; i volumi vanno riaperti.
-- La sessione vede solo i dischi esterni.
+- La sessione vede solo i dischi esterni. Se il sistema è [partito da una chiavetta](../boot/avvio-da-chiavetta.md), quella non compare.
 
 I dischi collegati e tolti compaiono nel [registro delle operazioni](../services/registro-delle-operazioni.md), senza nomi né contenuti.
 
