@@ -2,7 +2,7 @@
 
 L'elenco di ciò che serve per finire NOVA OS, fase per fase. Da qui `cargo nova progress` calcola la statistica del [README](../README.md#avanzamento), e `cargo nova check` fallisce se le due pagine non coincidono.
 
-**Finito** significa utilizzabile su un computer vero. Le voci vengono dalle attività della specifica REV19: Documento operativo, cap. 6; REV15, REV16, REV17 e REV18; Allegato A. L'elenco e i pesi sono una lettura del progetto, non una misura del tempo: si correggono quando il lavoro si precisa.
+**Finito** significa utilizzabile su un computer vero. Le voci vengono dalle attività della specifica REV20: Documento operativo, cap. 6; REV15, REV16, REV17 e REV18; Allegato A. L'elenco e i pesi sono una lettura del progetto, non una misura del tempo: si correggono quando il lavoro si precisa.
 
 ## Regole
 
