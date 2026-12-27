@@ -3,6 +3,7 @@
 //! Le finestre restano dove sono e i loro programmi continuano a lavorare, come in un desktop che non si vede.
 
 use alloc::vec::Vec;
+use core::time::Duration;
 
 use nova_display_protocol::{Denial, EventKind, Operation};
 
@@ -30,6 +31,31 @@ impl WindowManager {
             self.has_asked_lock = true;
         }
         self.can_lock
+    }
+
+    /// Dopo quanto tempo senza usare il computer lo schermo si blocca. `None`: mai.
+    pub fn set_lock_delay(&mut self, delay: Option<Duration>) {
+        self.lock_delay = delay;
+    }
+
+    /// L'utente ha usato il computer, con qualsiasi dispositivo.
+    pub fn used(&mut self, time: Duration) {
+        self.last_use = time;
+    }
+
+    /// Quando lo schermo si blocca, se nessuno usa il computer prima.
+    #[must_use]
+    pub fn next_lock(&self) -> Option<Duration> {
+        let can_lock = self.can_lock && !self.is_locked;
+        let delay = self.lock_delay.filter(|_| can_lock)?;
+        Some(self.last_use + delay)
+    }
+
+    /// Blocca lo schermo, se è il momento.
+    pub fn lock_if_unused(&mut self, time: Duration) {
+        if self.next_lock().is_some_and(|end| end <= time) {
+            self.ask_lock();
+        }
     }
 
     /// Vero, una sola volta, se l'utente ha bloccato lo schermo.

@@ -81,7 +81,7 @@ impl Page {
                  scuro-dalle = 19:00\ncolore = tema\ncontrasto = normale\ntesto = 100%\nmovimento = completo\n\
                  trasparenza = auto\n"
             }
-            Self::Desktop => "dock = tema\ndimensione-dock = 100%\n",
+            Self::Desktop => "dock = tema\ndimensione-dock = 100%\nblocco-automatico = 10\n",
             Self::Gestures | Self::Sounds | Self::Applications | Self::About => "",
         }
     }
@@ -160,7 +160,28 @@ const DOCK: Choice = Choice {
         Some(DockPlacement::Side) => 2,
     },
 };
-pub(crate) const CHOICES: &[Choice] = &[MODE, DARK_THEME, MOTION, TRANSPARENCY, DOCK];
+const LOCK: Choice = Choice {
+    id: WidgetId::new("blocco"),
+    name: "blocco-automatico",
+    title: "Blocca lo schermo se non lo uso",
+    values: &[
+        ("1", "Dopo 1 minuto"),
+        ("5", "Dopo 5 minuti"),
+        ("10", "Dopo 10 minuti"),
+        ("15", "Dopo 15 minuti"),
+        ("30", "Dopo 30 minuti"),
+        ("mai", "Mai"),
+    ],
+    selected: |preferences| match preferences.lock_after {
+        Some(1) => 0,
+        Some(5) => 1,
+        Some(10) => 2,
+        Some(15) => 3,
+        Some(_) => 4,
+        None => 5,
+    },
+};
+pub(crate) const CHOICES: &[Choice] = &[MODE, DARK_THEME, MOTION, TRANSPARENCY, DOCK, LOCK];
 
 /// Colori proposti: nome, valore e campione.
 pub(crate) const COLORS: [(&str, &str, Option<Color>); 6] = [
@@ -342,9 +363,18 @@ impl Settings {
             (Page::Desktop, Some(preferences)) => vec![
                 choice(&DOCK, preferences, theme, width),
                 caption("Il tema NOVA Cosmic lo mette a sinistra, gli altri in basso."),
-                dock_size(preferences.dock_size),
+                adjust(
+                    "Dimensione del dock",
+                    dock_size(preferences.dock_size),
+                    theme,
+                    width,
+                ),
                 caption(
                     "Per vedere il dock mentre cambia, o riordinare le applicazioni: Sistema+E.",
+                ),
+                choice(&LOCK, preferences, theme, width),
+                caption(
+                    "Per bloccarlo subito: Sistema+L. Un ospite non ha una password, quindi non può.",
                 ),
                 reset(),
             ],

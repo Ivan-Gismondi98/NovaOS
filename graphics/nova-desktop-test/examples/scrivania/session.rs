@@ -365,6 +365,13 @@ impl Session {
         self.settle()
     }
 
+    /// Nessuno usa il computer per un minuto. L'attesa della schermata copre ciò che manca.
+    pub(crate) fn rest(&mut self) -> Outcome {
+        self.line("riposa 50");
+        self.desk.windows.ask_lock();
+        self.settle()
+    }
+
     /// La schermata di accesso si interrompe, dopo aver ricevuto la password che lo chiede, e ne parte un'altra.
     pub(crate) fn interrupt_guard(&mut self) -> Outcome {
         self.write(CRASH)?;

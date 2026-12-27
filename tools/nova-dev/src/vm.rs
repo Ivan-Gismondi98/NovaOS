@@ -192,6 +192,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::VirtualDesktops) => Some(desktop::check_virtual_desktops),
         Devices::Desktop(Script::Login) => Some(desktop::check_login),
         Devices::Desktop(Script::Reader) => Some(desktop::check_reader),
+        Devices::Desktop(Script::Idle) => Some(desktop::check_idle),
         Devices::Preferences => Some(preferences::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
         Devices::Sharing { screens: 1 } => Some(sharing::check),
@@ -201,8 +202,15 @@ pub(crate) fn boot(
         Devices::Disks(Interface::Sata) => Some(disk::slow_down_sata),
         _ => None,
     };
-    let check = check.map(|function| Check::start(function, &work_dir.0, &log, options.timeout));
-    let status = wait_for_shutdown(qemu, &log, options.timeout);
+    // Attese vere, che si aggiungono al resto: un minuto senza usare il computer, e la fine di ogni suono.
+    let rest = match scenario.devices {
+        Devices::Desktop(Script::Idle) => 60,
+        Devices::Desktop(Script::Heard) => 30,
+        _ => 0,
+    };
+    let timeout = options.timeout + Duration::from_secs(rest);
+    let check = check.map(|function| Check::start(function, &work_dir.0, &log, timeout));
+    let status = wait_for_shutdown(qemu, &log, timeout);
     if let Some(check) = check {
         // Dopo un controllo fallito la macchina non prosegue: la causa va indicata per prima.
         check.finish().map_err(|error| match &status {

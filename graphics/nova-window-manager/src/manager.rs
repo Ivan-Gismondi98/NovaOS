@@ -86,6 +86,9 @@ pub struct WindowManager {
     pub(crate) is_locked: bool,
     /// L'utente può bloccarlo.
     pub(crate) can_lock: bool,
+    pub(crate) lock_delay: Option<Duration>,
+    /// Ultima volta che qualcuno ha usato il computer.
+    pub(crate) last_use: Duration,
     /// Lo ha chiesto e chi avvia il sistema non lo sa ancora.
     pub(crate) has_asked_lock: bool,
     /// Da dire, se un lettore dello schermo è acceso. Conta solo l'ultima.
@@ -118,6 +121,8 @@ impl WindowManager {
             margins: Margins::default(),
             is_locked: false,
             can_lock: false,
+            lock_delay: None,
+            last_use: Duration::ZERO,
             has_asked_lock: false,
             description: None,
             desktops: Desktops::default(),

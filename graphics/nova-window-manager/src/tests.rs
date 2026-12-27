@@ -1990,3 +1990,30 @@ fn only_the_window_in_use_is_read_aloud() {
     first.ask(&mut manager, &describe("segreto"));
     assert_eq!(manager.take_description(), None);
 }
+
+#[test]
+fn an_unused_computer_locks_by_itself() {
+    let mut manager = manager();
+    let minutes = |minutes: u64| NOW + Duration::from_secs(60 * minutes);
+    manager.set_lock_delay(Some(Duration::from_secs(300)));
+    manager.used(NOW);
+    // Senza una password lo schermo non si potrebbe più sbloccare.
+    assert_eq!(manager.next_lock(), None);
+    manager.lock_if_unused(minutes(9));
+    assert!(!manager.is_locked());
+
+    manager.set_can_lock(true);
+    assert_eq!(manager.next_lock(), Some(minutes(5)));
+    manager.used(minutes(3));
+    manager.lock_if_unused(minutes(5));
+    assert!(!manager.is_locked());
+    manager.lock_if_unused(minutes(8));
+    assert!(manager.is_locked() && manager.take_lock_request());
+    assert_eq!(manager.next_lock(), None);
+
+    manager.unlock();
+    manager.used(minutes(20));
+    assert_eq!(manager.next_lock(), Some(minutes(25)));
+    manager.set_lock_delay(None);
+    assert_eq!(manager.next_lock(), None);
+}

@@ -18,6 +18,7 @@ Il responsabile del progetto ha chiesto che il blocco dello schermo sia «gestit
 | Chi decide lo sblocco | Il programma iniziale, dopo aver verificato che il biglietto sia di chi ha bloccato lo schermo | La stessa regola vale dopo ogni guasto |
 | Chi nasconde le finestre | Il servizio grafico, che parte bloccato e mostra soltanto la schermata di accesso | Se si interrompe, quello nuovo non mostra nulla finché non riceve l'ordine |
 | Quando si blocca | Subito, con Sistema+L o dal menu dell'utente. L'avviso al programma iniziale parte dopo | Nessun istante in cui la sessione resta visibile |
+| Blocco automatico | Dopo 10 minuti senza usare il computer. Ogni utente sceglie tra 1 e 30 minuti, oppure mai | Chi si allontana dimentica di bloccare. Decide il servizio grafico, che vede ogni dispositivo |
 | Input | Tastiera, mouse e tocco vanno solo alla schermata. Scorciatoie e gesti del sistema non hanno effetto | Non si può agire sulle finestre senza vederle |
 | Cattura e appunti | Rifiutati, anche a chi ne ha il permesso | Un'applicazione non può leggere la password né ciò che è nascosto |
 | Applicazioni aperte | Continuano a lavorare | Un lavoro lungo non si perde |
@@ -37,5 +38,5 @@ Il responsabile del progetto ha chiesto che il blocco dello schermo sia «gestit
 - Chi sviluppa un'applicazione non deve fare nulla: a schermo bloccato la finestra perde il focus, come quando se ne usa un'altra.
 - I segreti dell'utente restano aperti anche a schermo bloccato, perché le applicazioni continuano a lavorare.
 - Se la schermata si interrompe mentre nessuno è entrato riparte tutto il sistema, come per gli altri componenti.
-- Lo schermo non si blocca da solo dopo un periodo di inattività, né quando il computer sospende: la sospensione non esiste ancora.
+- Il blocco automatico non sa se si guarda un video: un'applicazione non può ancora chiedere di rinviarlo. Quando il computer sospende lo schermo non si blocca, perché la sospensione non esiste ancora.
 - La schermata non elenca gli utenti: il nome va scritto. Così non si scopre chi usa il computer.

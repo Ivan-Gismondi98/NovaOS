@@ -78,6 +78,8 @@ pub struct Preferences {
     pub dock_size: DockSize,
     /// Un lettore dice il componente in uso.
     pub reads_aloud: bool,
+    /// Minuti senza usare il computer dopo i quali lo schermo si blocca. `None`: mai.
+    pub lock_after: Option<u8>,
 }
 
 const fn hour(hour: u8) -> MinuteOfDay {
@@ -107,6 +109,7 @@ impl Default for Preferences {
             dock: None,
             dock_size: DockSize::NORMAL,
             reads_aloud: false,
+            lock_after: Some(10),
         }
     }
 }

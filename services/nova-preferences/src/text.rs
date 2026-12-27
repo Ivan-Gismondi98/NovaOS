@@ -35,6 +35,14 @@ const DOCKS: [(&str, Option<DockPlacement>); 3] = [
     ("basso", Some(DockPlacement::Bottom)),
     ("lato", Some(DockPlacement::Side)),
 ];
+const LOCKS: [(&str, Option<u8>); 6] = [
+    ("mai", None),
+    ("1", Some(1)),
+    ("5", Some(5)),
+    ("10", Some(10)),
+    ("15", Some(15)),
+    ("30", Some(30)),
+];
 /// Colore che segue il tema.
 const FROM_THEME: &str = "tema";
 
@@ -203,6 +211,10 @@ impl Preferences {
                     self.reads_aloud = find(&SWITCHES, value)?;
                     12
                 }
+                "blocco-automatico" => {
+                    self.lock_after = find(&LOCKS, value)?;
+                    13
+                }
                 _ if skips_unknown => continue,
                 _ => return Err(Error::Name),
             };
@@ -260,6 +272,8 @@ impl fmt::Display for Preferences {
         let size = self.dock_size.percent();
         line("dimensione-dock", format_args!("{size}%"))?;
         let reader = name(&SWITCHES, &self.reads_aloud);
-        line("lettore-schermo", format_args!("{reader}"))
+        line("lettore-schermo", format_args!("{reader}"))?;
+        let minutes = name(&LOCKS, &self.lock_after);
+        line("blocco-automatico", format_args!("{minutes}"))
     }
 }
