@@ -15,6 +15,8 @@ Il sistema avvia il servizio se il computer ha una scheda con un driver; altrime
 
 6. In una rete pubblica gli altri computer non raggiungono comunque le applicazioni, e il [firewall](#firewall) può bloccare altro.
 
+I dati passano come li invia il programma: per cifrarli c'è [`nova-tls`](connessioni-cifrate.md).
+
 ## Firewall
 
 I permessi concedono, le regole possono soltanto togliere: l'ordine non conta e due regole non si contraddicono. I motivi sono nella decisione [0121](../decisions/0121-firewall.md).

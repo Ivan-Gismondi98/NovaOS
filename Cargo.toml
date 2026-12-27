@@ -84,6 +84,7 @@ members = [
     "network/nova-net-simulator",
     "network/nova-net-stack",
     "network/nova-network-service",
+    "network/nova-tls",
     "services/nova-accounts",
     "compat/nova-linux-abi",
     "compat/nova-linux-runtime",

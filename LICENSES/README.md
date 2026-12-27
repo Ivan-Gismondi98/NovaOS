@@ -88,6 +88,10 @@ Sorgenti del componente `rust-src` della toolchain, compilati per i programmi di
 
 `dlmalloc` è la stessa versione usata da `nova-rt`.
 
+### Connessioni cifrate
+
+`nova-tls` usa `rustls`, `rustls-webpki`, `webpki-roots` e le librerie di RustCrypto e dalek: l'elenco completo è in [tls.md](tls.md). Lo usano anche `nova-net-simulator` e `nova-fuzz`, solo su Linux.
+
 ### Programmi di terze parti
 
 [hexyl](hexyl.md) 0.17.0, MIT OR Apache-2.0, sul disco di prova dello scenario `std`.

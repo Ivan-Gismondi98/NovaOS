@@ -1,0 +1,186 @@
+//! Connessioni cifrate per i programmi: TLS 1.3 sopra qualsiasi canale di byte, di solito un `TcpStream`.
+//!
+//! Il protocollo è di `rustls` e i calcoli delle librerie RustCrypto e dalek, tutte in Rust: qui ci sono solo il
+//! collegamento tra le due, in [`provider`], e le scelte di NOVA OS. **Non esiste un modo per accettare un
+//! certificato non valido.**
+
+#![forbid(unsafe_code)]
+
+mod cipher;
+mod digest;
+mod exchange;
+mod signature;
+
+use std::io::{self, Read, Write};
+use std::sync::Arc;
+
+use rustls::client::Resumption;
+use rustls::crypto::{CryptoProvider, GetRandomFailed, KeyProvider, SecureRandom};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
+use rustls::sign::SigningKey;
+use rustls::version::TLS13;
+use rustls::{ClientConfig, ClientConnection, Error, RootCertStore, StreamOwned};
+
+/// Autorità di cui un programma si fida, e scelte comuni alle sue connessioni. Copiarlo costa poco.
+#[derive(Clone)]
+pub struct Client(Arc<ClientConfig>);
+
+impl Client {
+    /// Si fida delle autorità riconosciute da Mozilla. L'elenco fa parte del programma e si aggiorna con esso.
+    ///
+    /// # Errors
+    ///
+    /// Non accade con l'elenco e gli algoritmi inclusi.
+    pub fn public() -> io::Result<Self> {
+        let roots = webpki_roots::TLS_SERVER_ROOTS.iter().cloned().collect();
+        Self::with_store(roots)
+    }
+
+    /// Si fida solo delle autorità indicate, ciascuna un certificato in formato DER.
+    ///
+    /// # Errors
+    ///
+    /// Un'autorità non è un certificato valido.
+    pub fn trusting(authorities: &[&[u8]]) -> io::Result<Self> {
+        let mut roots = RootCertStore::empty();
+        for authority in authorities {
+            let authority = CertificateDer::from(authority.to_vec());
+            roots.add(authority).map_err(io::Error::other)?;
+        }
+        Self::with_store(roots)
+    }
+
+    fn with_store(roots: RootCertStore) -> io::Result<Self> {
+        let mut config = ClientConfig::builder_with_provider(Arc::new(provider()))
+            .with_protocol_versions(&[&TLS13])
+            .map_err(io::Error::other)?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        // Riprendere una connessione precedente è più veloce, ma permette al server di riconoscere chi torna.
+        config.resumption = Resumption::disabled();
+        Ok(Self(Arc::new(config)))
+    }
+
+    /// Protocolli che il programma sa usare dopo la cifratura, in ordine di preferenza, come `h2`.
+    #[must_use]
+    pub fn with_protocols(&self, protocols: &[&str]) -> Self {
+        let mut config = ClientConfig::clone(&self.0);
+        config.alpn_protocols = protocols
+            .iter()
+            .map(|name| name.as_bytes().to_vec())
+            .collect();
+        Self(Arc::new(config))
+    }
+
+    /// Rende cifrato `stream`, che deve essere collegato a `name`: un nome o un indirizzo. Al ritorno il server ha
+    /// dimostrato di esserlo. L'attesa è quella impostata su `stream`.
+    ///
+    /// # Errors
+    ///
+    /// Il nome non è valido, la connessione si interrompe, oppure il certificato non è accettato: in questo caso
+    /// l'errore è [`io::ErrorKind::InvalidData`] e nessun dato del programma è stato inviato.
+    pub fn connect<S: Read + Write>(&self, name: &str, stream: S) -> io::Result<Stream<S>> {
+        let name = ServerName::try_from(name.to_owned())
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+        let connection =
+            ClientConnection::new(Arc::clone(&self.0), name).map_err(io::Error::other)?;
+        let mut stream = StreamOwned::new(connection, stream);
+        while stream.conn.is_handshaking() {
+            stream.conn.complete_io(&mut stream.sock)?;
+        }
+        Ok(Stream(stream))
+    }
+}
+
+/// Connessione cifrata. Leggere restituisce zero solo se il server ha concluso: se si interrompe prima, l'errore è
+/// [`io::ErrorKind::UnexpectedEof`], perché qualcuno potrebbe averla tagliata.
+pub struct Stream<S: Read + Write>(StreamOwned<ClientConnection, S>);
+
+impl<S: Read + Write> Stream<S> {
+    /// Il protocollo scelto dal server tra quelli di [`Client::with_protocols`].
+    #[must_use]
+    pub fn protocol(&self) -> Option<&str> {
+        let protocol = self.0.conn.alpn_protocol()?;
+        std::str::from_utf8(protocol).ok()
+    }
+
+    /// Avvisa il server che non arriverà altro. Il canale resta aperto, e le sue risposte si possono ancora leggere.
+    ///
+    /// # Errors
+    ///
+    /// La connessione si è interrotta.
+    pub fn finish(&mut self) -> io::Result<()> {
+        self.0.conn.send_close_notify();
+        while self.0.conn.wants_write() {
+            self.0.conn.write_tls(&mut self.0.sock)?;
+        }
+        self.0.sock.flush()
+    }
+
+    /// Il canale sottostante, per esempio per cambiare l'attesa. Non va letto né scritto.
+    #[must_use]
+    pub fn channel(&self) -> &S {
+        &self.0.sock
+    }
+}
+
+impl<S: Read + Write> Read for Stream<S> {
+    fn read(&mut self, target: &mut [u8]) -> io::Result<usize> {
+        self.0.read(target)
+    }
+}
+
+impl<S: Read + Write> Write for Stream<S> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.0.write(data)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+
+/// Gli algoritmi che `rustls` può usare: solo TLS 1.3.
+#[must_use]
+pub fn provider() -> CryptoProvider {
+    CryptoProvider {
+        cipher_suites: cipher::suites().to_vec(),
+        kx_groups: vec![&exchange::X25519, &exchange::P256],
+        signature_verification_algorithms: signature::ALGORITHMS,
+        secure_random: &Processor,
+        key_provider: &NoKeys,
+    }
+}
+
+/// Numeri casuali del sistema.
+#[derive(Debug)]
+struct Processor;
+
+impl SecureRandom for Processor {
+    fn fill(&self, target: &mut [u8]) -> Result<(), GetRandomFailed> {
+        random(target)
+    }
+}
+
+#[cfg(target_os = "nova")]
+fn random(target: &mut [u8]) -> Result<(), GetRandomFailed> {
+    nova_rt::random(target).map_err(|_| GetRandomFailed)
+}
+
+#[cfg(not(target_os = "nova"))]
+fn random(target: &mut [u8]) -> Result<(), GetRandomFailed> {
+    let source = std::fs::File::open("/dev/urandom");
+    source
+        .and_then(|mut source| source.read_exact(target))
+        .map_err(|_| GetRandomFailed)
+}
+
+/// I programmi si collegano ai server, ma non si presentano con un proprio certificato.
+#[derive(Debug)]
+struct NoKeys;
+
+impl KeyProvider for NoKeys {
+    fn load_private_key(&self, _: PrivateKeyDer<'static>) -> Result<Arc<dyn SigningKey>, Error> {
+        Err(Error::General("chiavi private non previste".into()))
+    }
+}

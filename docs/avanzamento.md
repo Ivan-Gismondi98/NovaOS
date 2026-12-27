@@ -144,6 +144,7 @@ Peso 4, conclusa.
 - da fare: Bluetooth
 - da fare: VPN
 - QEMU, `permessi`: firewall con regole e reti pubbliche o private
+- QEMU, `permessi`: connessioni cifrate TLS 1.3, con la verifica del server
 - da fare: nomi DNS cifrati e altre protezioni della riservatezza
 - da fare: Network Performance Engine
 

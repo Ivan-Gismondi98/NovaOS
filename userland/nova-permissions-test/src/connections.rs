@@ -10,6 +10,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::tls;
+
 /// Router simulato, che rimanda indietro ciò che riceve alla porta 7. Lo stesso valore è in
 /// tools/nova-dev, `network.rs`: vanno cambiati insieme.
 const ROUTER: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 2);
@@ -92,6 +94,7 @@ pub(crate) fn check() {
     own_computer();
     cable();
     names();
+    tls::check();
     messages();
     let error = UdpSocket::bind("0.0.0.0:8080").unwrap_err();
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
@@ -110,7 +113,7 @@ fn connect() -> TcpStream {
     connect_to(ECHO)
 }
 
-fn connect_to(remote: SocketAddr) -> TcpStream {
+pub(crate) fn connect_to(remote: SocketAddr) -> TcpStream {
     let start = Instant::now();
     loop {
         match TcpStream::connect(remote) {

@@ -1,6 +1,7 @@
 //! Codice da provare: tutto ciò che legge dati arrivati da un disco, dalla rete, da un dispositivo, dal
 //! firmware, da un file o da un altro programma.
 
+mod certificates;
 mod devices;
 mod disks;
 mod files;
@@ -22,6 +23,7 @@ pub(crate) fn all() -> impl Iterator<Item = &'static Target> {
     [
         disks::TARGETS,
         network::TARGETS,
+        certificates::TARGETS,
         devices::TARGETS,
         files::TARGETS,
         messages::TARGETS,
