@@ -18,6 +18,7 @@ mod bitmap;
 mod edit;
 mod frame;
 mod geometry;
+mod grid;
 mod input;
 mod node;
 mod paint;
@@ -34,6 +35,7 @@ pub use bitmap::Bitmap;
 pub use edit::{EditCommand, Motion, TextEdit};
 pub use frame::{Frame, Hit, Problem, preview_area};
 pub use geometry::{Point, Rect};
+pub use grid::{Cell, Grid, GridCursor, GridCursorShape, GridRun};
 pub use input::{Action, Interaction, Key, UiEvent};
 pub use node::{
     Align, Availability, ButtonStyle, Layer, LayerColor, LayerStyle, Length, Modality, Node,

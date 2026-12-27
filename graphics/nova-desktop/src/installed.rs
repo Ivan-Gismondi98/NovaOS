@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use nova_app_manifest::{FILE, MAX_LENGTH, Manifest, Platform};
+use nova_app_manifest::{FILE, MAX_LENGTH, Manifest};
 use nova_permissions::Resource;
 
 /// Impostazioni: il menu dell'utente e la tastiera le aprono per nome.
@@ -61,8 +61,7 @@ fn read(folder: &Path) -> Option<Installed> {
         return None;
     }
     let manifest = Manifest::parse(&fs::read_to_string(file).ok()?).ok()?;
-    // I programmi per Linux non hanno finestre.
-    let is_shown = manifest.platform == Platform::Nova && folder.file_name()? == &*manifest.name;
+    let is_shown = manifest.has_window() && folder.file_name()? == &*manifest.name;
     is_shown.then_some(Installed {
         name: manifest.name,
         title: manifest.title,

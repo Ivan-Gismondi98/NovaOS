@@ -8,6 +8,7 @@ mod login;
 mod monitor;
 mod services;
 mod session;
+mod terminal;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -19,10 +20,12 @@ use nova_display_protocol::Shortcut;
 use nova_preferences::Applications;
 use nova_ui::core::Role;
 use nova_window_manager::Fill;
-use session::{APPLICATIONS, FILES, GUEST, MONITOR, Session};
+use session::{APPLICATIONS, FILES, GUEST, MONITOR, Session, TOOLS};
 
 const TAB: (u16, &str) = (0x2b, "tab");
 const ENTER: (u16, &str) = (0x28, "ret");
+const COPY: (u16, &str) = (0x06, "c");
+const PASTE: (u16, &str) = (0x19, "v");
 const DOWN: (u16, &str) = (0x51, "down");
 const ESCAPE: (u16, &str) = (0x29, "esc");
 const DELETE: (u16, &str) = (0x4c, "delete");
@@ -351,6 +354,64 @@ fn anna_monitor(session: &mut Session) -> Outcome {
     session.touch_in(Role::ListItem, "Scrivania")?;
     session.look("scrivania")?;
     session.close_window()?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Una shell vera e i suoi programmi, nella finestra del terminale.
+fn mario_terminal(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Strumenti")?;
+    session.look("aperta")?;
+    session.write("colori")?;
+    session.key(ENTER)?;
+    session.look("colori")?;
+    session.select_line(1, 9)?;
+    session.look("selezione")?;
+    session.control_shift(COPY)?;
+    session.control_shift(PASTE)?;
+    session.look("incollato")?;
+    session.key(ENTER)?;
+    session.look("sconosciuto")?;
+    session.write("attesa")?;
+    session.key(ENTER)?;
+    session.look("attesa")?;
+    session.write("ciao")?;
+    session.key(ENTER)?;
+    session.look("ripetuto")?;
+    session.tile(Fill::LeftHalf)?;
+    session.look("stretta")?;
+    session.control(COPY)?;
+    session.look("interrotto")?;
+    session.write("attesa")?;
+    session.key(ENTER)?;
+    session.look("di-nuovo")?;
+    // Si interromperebbe un programma.
+    session.close_window()?;
+    session.look("domanda")?;
+    session.click_in(Role::Button, "Chiudi")?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// La finestra si chiude con la shell, ma dopo un errore resta da leggere.
+fn anna_terminal(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.touch(Part::Dock, "Strumenti")?;
+    session.look("aperta")?;
+    session.write("exit")?;
+    session.key(ENTER)?;
+    session.look("uscita")?;
+    session.touch(Part::Dock, "Strumenti")?;
+    session.look("riaperta")?;
+    session.write("exec errore")?;
+    session.key(ENTER)?;
+    session.look("errore")?;
+    session.key(ENTER)?;
     session.look("chiusa")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
@@ -1050,6 +1111,11 @@ const MEASURES: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_monitor, End::ShutDown),
 ];
 
+const TERMINALS: [Turn; 2] = [
+    ("mario", "", mario_terminal, End::LogOut),
+    ("anna", DEEP_BLUE, anna_terminal, End::ShutDown),
+];
+
 const SHORTCUTS: [Turn; 2] = [
     ("mario", "", mario_shortcuts, End::LogOut),
     ("anna", DEEP_BLUE, anna_shortcuts, End::ShutDown),
@@ -1343,6 +1409,7 @@ fn main() -> Outcome {
         Some("fuso-orario") => (ZONES.to_vec(), &[]),
         Some("primo-avvio") => (PERMISSIONS.to_vec(), &[APPLICATIONS[1]]),
         Some("monitor") => (MEASURES.to_vec(), &[MONITOR, APPLICATIONS[0]]),
+        Some("terminale") => (TERMINALS.to_vec(), &[TOOLS]),
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),
         Some("desktop") => (VIRTUAL_DESKTOPS.to_vec(), &APPLICATIONS),
         Some("disposizione") => (LAYOUTS.to_vec(), &APPLICATIONS),

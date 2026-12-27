@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 
 use nova_theme::{Color, Shadow, TextStyle};
 
-use crate::{Bitmap, Point, Rect};
+use crate::{Bitmap, Cell, Point, Rect};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Paint {
@@ -56,6 +56,14 @@ pub enum Command {
         x: f32,
         y: f32,
         style: TextStyle,
+        color: Color,
+    },
+    /// Tratto di una griglia, con un carattere per ogni cella. `rect` comprende tutte le celle.
+    Cells {
+        text: String,
+        rect: Rect,
+        cell: Cell,
+        is_bold: bool,
         color: Color,
     },
     /// Riga di testo centrata in orizzontale nel rettangolo.

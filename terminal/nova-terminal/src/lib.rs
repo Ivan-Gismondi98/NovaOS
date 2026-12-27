@@ -166,6 +166,16 @@ impl Terminal {
         }
     }
 
+    /// Byte che si possono ancora scrivere senza perderli: per un testo lungo conviene attendere. In una riga già troppo
+    /// lunga non se ne libererebbero, e non c'è un limite.
+    #[must_use]
+    pub fn room(&self) -> usize {
+        if self.settings.has(local::CANONICAL) && self.complete == 0 {
+            return usize::MAX;
+        }
+        (MAX_INPUT - 1).saturating_sub(self.typed.len())
+    }
+
     /// Una lettura di `length` byte non deve attendere.
     #[must_use]
     pub fn is_readable(&self, length: usize) -> bool {

@@ -45,6 +45,8 @@ pub(crate) enum Script {
     Files,
     /// Processore e memoria di ogni applicazione, e una da fermare.
     Monitor,
+    /// Una shell per Linux in RustyTerminal.
+    Terminal,
     /// Permessi chiesti al primo avvio di un'applicazione.
     Permissions,
     /// Notifiche di un'applicazione e del sistema, e le scelte dell'utente.
@@ -84,6 +86,7 @@ impl Script {
             Self::Network => "impostazioni-rete",
             Self::Files => "rustyfiles",
             Self::Monitor => "monitor",
+            Self::Terminal => "terminale",
             Self::Permissions => "primo-avvio",
             Self::Shortcuts => "scorciatoie",
             Self::Zone => "fuso-orario",
@@ -135,6 +138,10 @@ pub(crate) fn check_files(directory: &Path, log: &Path, end: Instant) -> Result<
 
 pub(crate) fn check_monitor(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Monitor, directory, log, end)
+}
+
+pub(crate) fn check_terminal(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Terminal, directory, log, end)
 }
 
 pub(crate) fn check_shortcuts(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

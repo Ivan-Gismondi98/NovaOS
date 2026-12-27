@@ -214,7 +214,8 @@ Peso 8, in corso.
 - QEMU, `rustyfiles`: RustyFiles, archivi ZIP creati ed estratti
 - QEMU, `rustyfiles`: RustyFiles, file trascinati con il mouse
 - QEMU, `rustyfiles`: RustyFiles, miniature delle fotografie nell'elenco
-- da fare: RustyTerminal
+- QEMU, `terminale`: RustyTerminal, per le applicazioni per Linux da riga di comando
+- da fare: una shell di NOVA OS, da scegliere
 - QEMU, `monitor`: RustyMonitor, con processore e memoria di ogni applicazione
 - da fare: RustySecurity
 - QEMU, `interazione`: riconoscimento dei gesti in un servizio separato, che può ripartire
