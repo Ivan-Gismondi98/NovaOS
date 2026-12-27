@@ -1087,6 +1087,14 @@ name = "nova-hal"
 version = "0.0.0"
 
 [[package]]
+name = "nova-hda"
+version = "0.0.0"
+dependencies = [
+ "nova-registers",
+ "nova-sound",
+]
+
+[[package]]
 name = "nova-hid"
 version = "0.0.0"
 dependencies = [
@@ -1776,6 +1784,8 @@ version = "0.0.0"
 dependencies = [
  "nova-driver",
  "nova-driver-manifest",
+ "nova-hda",
+ "nova-registers",
  "nova-rt",
  "nova-sound",
  "nova-sound-port",

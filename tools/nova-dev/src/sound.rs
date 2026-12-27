@@ -88,6 +88,18 @@ pub(crate) fn check(directory: &Path) -> Result<(), Error> {
     find_pieces(&read_played(directory)?).map_err(Into::into)
 }
 
+/// Come [`check`], per una scheda che non si ferma mai: se un programma è in ritardo si sente una pausa, quindi
+/// contano solo i campioni diversi dal silenzio.
+pub(crate) fn check_continuous(directory: &Path) -> Result<(), Error> {
+    let played = audible(read_played(directory)?);
+    find_all(&played, audible).map_err(Into::into)
+}
+
+fn audible(mut frames: Vec<Frame>) -> Vec<Frame> {
+    frames.retain(|frame| *frame != [0; 2]);
+    frames
+}
+
 fn read_played(directory: &Path) -> Result<Vec<Frame>, Error> {
     let data = fs::read(played(directory))?;
     let samples = data.get(HEADER..).ok_or("nessun suono riprodotto")?;
@@ -222,12 +234,17 @@ fn altered() -> Option<Vec<Frame>> {
     Some(periods.flatten().collect())
 }
 
-fn find_pieces(mut frames: &[Frame]) -> Result<(), String> {
+fn find_pieces(frames: &[Frame]) -> Result<(), String> {
+    find_all(frames, |piece| piece)
+}
+
+/// `prepare` si applica a ogni brano prima di cercarlo.
+fn find_all(mut frames: &[Frame], prepare: fn(Vec<Frame>) -> Vec<Frame>) -> Result<(), String> {
     let muted = muted_period();
     if find(frames, &muted).is_ok() {
         return Err("il brano senza volume si sente".into());
     }
-    let altered = altered().ok_or("effetti non validi")?;
+    let altered = prepare(altered().ok_or("effetti non validi")?);
     find(frames, &altered).map_err(|found| format!("effetti diversi dal previsto: {found}"))?;
     for number in 0..PIECES.len() {
         let missing =
@@ -237,7 +254,7 @@ fn find_pieces(mut frames: &[Frame]) -> Result<(), String> {
         } else if number == TOGETHER + 1 {
             continue;
         } else {
-            find(frames, &piece(number)).map_err(missing)?.end
+            find(frames, &prepare(piece(number))).map_err(missing)?.end
         };
         frames = &frames[end..];
     }
@@ -324,11 +341,13 @@ mod tests {
         for frame in &mut swapped {
             frame.reverse();
         }
-        let mut audible = pieces();
-        audible.extend(muted_period());
+        let mut muted = pieces();
+        muted.extend(muted_period());
         let mut plain = pieces();
         plain.truncate(plain.len() - 1);
-        for frames in [missing, silent, swapped, audible, plain, vec![]] {
+        assert_eq!(find_all(&audible(silent.clone()), audible), Ok(()));
+        assert!(find_all(&audible(missing.clone()), audible).is_err());
+        for frames in [missing, silent, swapped, muted, plain, vec![]] {
             assert!(find_pieces(&frames).is_err());
         }
     }
