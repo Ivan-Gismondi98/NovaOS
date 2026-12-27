@@ -39,6 +39,8 @@ pub mod owner {
     /// imprevedibili di `nova_disk_format::prepare`. Handle: un canale verso il disco intero. Il servizio termina
     /// appena ha finito, dopo aver risposto [`READY`] o [`FAILED`].
     pub const PREPARE: u32 = 5;
+    /// Come [`PREPARE`], ma il canale raggiunge una sola partizione, che diventa il volume: la tabella non si vede.
+    pub const FORMAT: u32 = 6;
 
     /// Codice di uscita di un servizio che non ha potuto rendere permanenti tutte le modifiche.
     pub const LOST_CHANGES: u32 = 3;

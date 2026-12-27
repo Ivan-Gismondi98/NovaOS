@@ -20,13 +20,14 @@ mod external;
 
 use alloc::boxed::Box;
 use core::arch::naked_asm;
+use core::cell::RefCell;
 use core::fmt;
 use core::time::Duration;
 
 use nova_block_client::RemoteDisk;
 use nova_disk_format::{Format, Seed};
 use nova_file_protocol::{Error as FileError, MAX_PATH, owner};
-use nova_partition::{SECTOR, Size, Table};
+use nova_partition::{Partition, SECTOR, Size, Table};
 use nova_rt::CallError;
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
@@ -85,6 +86,8 @@ enum Task {
     },
     /// Cancellare il disco e crearvi un volume vuoto.
     Prepare(Format, Seed),
+    /// Creare un volume vuoto nella partizione.
+    Format(Format, Seed),
 }
 
 /// Servizio dei file in esecuzione.
@@ -115,10 +118,16 @@ impl Service {
         let mut data = [0; 1 + size_of::<Seed>()];
         let (kind, length) = match task {
             Task::Mount { .. } => (owner::MOUNT, 0),
-            Task::Prepare(format, seed) => {
+            Task::Prepare(format, seed) | Task::Format(format, seed) => {
                 data[0] = format as u8;
                 data[1..].copy_from_slice(&seed);
-                (owner::PREPARE, data.len())
+                let is_whole = matches!(task, Task::Prepare(..));
+                let kind = if is_whole {
+                    owner::PREPARE
+                } else {
+                    owner::FORMAT
+                };
+                (kind, data.len())
             }
         };
         let mut message = Message {
@@ -192,8 +201,15 @@ struct Slot {
     /// Collegamento a cui si riferisce la descrizione mostrata ai client.
     connection: u32,
     is_readable: bool,
-    /// Chi lo sta cancellando. Intanto i suoi volumi risultano assenti.
-    preparation: Option<Service>,
+    /// Intanto i suoi volumi risultano assenti.
+    preparation: Option<Preparation>,
+}
+
+/// Un disco che si sta cancellando, o su cui si sta creando un volume.
+struct Preparation {
+    service: Service,
+    /// Tabella letta all'inizio e partizione da aggiungere, quando il suo volume è pronto.
+    addition: Option<(Box<Table>, Partition)>,
 }
 
 impl Slot {
@@ -546,6 +562,7 @@ impl Manager {
         });
         let slots = self.disks.iter_mut().flatten();
         let preparations = slots.filter_map(|slot| slot.preparation.as_mut());
+        let preparations = preparations.map(|preparation| &mut preparation.service);
         for (slot, service) in services.iter_mut().zip(active.chain(preparations)) {
             service.owner = None;
             *slot = Some(&service.process);
@@ -558,6 +575,34 @@ impl Manager {
                 let _ = process.stop();
             }
         }
+    }
+}
+
+/// Cambia la tabella di un disco esterno, che deve essere ancora `expected`.
+fn change_table(
+    disk: &mut RemoteDisk,
+    expected: &Table,
+    removed: &[usize],
+    added: &[Partition],
+) -> Result<(), Refusal> {
+    let size = table_size(disk);
+    let disk = RefCell::new(disk);
+    let result = nova_partition::change(
+        size,
+        expected,
+        removed,
+        added,
+        |sector, data| disk.borrow_mut().read(sector, data),
+        |sector, data| disk.borrow_mut().write(sector, data),
+    );
+    // Una scrittura non riuscita lascia comunque valida una delle due copie.
+    let flushed = disk.borrow_mut().flush();
+    match result {
+        Ok(()) => flushed.map_err(|_| Refusal::Missing),
+        Err(nova_partition::Error::Disk(_) | nova_partition::Error::Changed) => {
+            Err(Refusal::Missing)
+        }
+        Err(_) => Err(Refusal::Table),
     }
 }
 

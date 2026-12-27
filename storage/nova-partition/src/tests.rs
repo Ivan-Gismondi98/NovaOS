@@ -501,3 +501,87 @@ fn an_external_disk_can_have_no_partitions() {
     assert_eq!(read_external(&record(1000, &[])), Err(Error::Missing));
     assert_eq!(read_external(&[]), Err(Error::Unsupported));
 }
+
+#[test]
+fn partitions_are_removed_and_their_place_is_reused() {
+    for block in [1, 8] {
+        let size = Size {
+            sectors: 1 << 17,
+            block,
+        };
+        let new = |number: u128, first, sectors| Partition {
+            kind: LINUX_DATA,
+            id: Guid::new(number),
+            first,
+            sectors,
+        };
+        let old = [new(1, 2048, 4096), new(2, 8192, 2048), new(3, 20480, 2048)];
+        let disk = RefCell::new(Disk::new());
+        let load = |position, target: &mut Sector| {
+            assert!(position < size.sectors);
+            let disk = disk.borrow();
+            *target = disk.get(&position).copied().unwrap_or([0; SECTOR]);
+            Ok::<_, Infallible>(())
+        };
+        let store = |position, source: &Sector| {
+            disk.borrow_mut().insert(position, *source);
+            Ok::<_, Infallible>(())
+        };
+        create(size, DISK, &old, store).unwrap();
+        let table = read(size, load).unwrap();
+        change(size, &table, &[1], &[], load, store).unwrap();
+        let table = read(size, load).unwrap();
+        assert_eq!(table.partitions[..3], [Some(old[0]), None, Some(old[2])]);
+        for removed in [&[1][..], &[MAX_PARTITIONS], &[0, 0]] {
+            let refuse = |_, _: &Sector| -> Result<(), Infallible> { panic!("scrittura") };
+            let result = change(size, &table, removed, &[], load, refuse);
+            assert_eq!(result, Err(Error::Layout));
+        }
+        let added = [new(4, 6144, 8), new(5, 40960, 2048)];
+        change(size, &table, &[2], &added, load, store).unwrap();
+        for from_backup in [false, true] {
+            let table = read(size, load).unwrap();
+            assert_eq!(table.from_backup, from_backup);
+            let found = [Some(old[0]), Some(added[0]), Some(added[1]), None];
+            assert_eq!(table.partitions[..4], found);
+            disk.borrow_mut().get_mut(&block.into()).unwrap()[57] ^= 1;
+        }
+    }
+}
+
+#[test]
+fn free_areas_are_what_partitions_leave() {
+    const UNITS: u64 = 9;
+    let sectors = UNITS * ALIGNMENT;
+    let mut table = Table {
+        partitions: [None; MAX_PARTITIONS],
+        from_backup: false,
+    };
+    // Ogni insieme di MiB occupati, da partizioni che ne toccano solo una parte.
+    for used in 0..1_u64 << (UNITS - 2) {
+        table.partitions.fill(None);
+        for unit in (1..UNITS - 1).filter(|unit| used >> (unit - 1) & 1 == 1) {
+            // Non in ordine.
+            table.partitions[(UNITS - unit) as usize] = Some(Partition {
+                kind: LINUX_DATA,
+                id: Guid::new(unit.into()),
+                first: unit * ALIGNMENT + unit,
+                sectors: ALIGNMENT - 10,
+            });
+        }
+        let mut free = 0;
+        let mut previous = 0;
+        for (first, length) in table.free_areas(sectors) {
+            assert!(first > previous && length > 0);
+            previous = first + length;
+            for unit in first / ALIGNMENT..previous / ALIGNMENT {
+                free |= 1 << (unit - 1);
+            }
+        }
+        assert_eq!(free, !used & ((1 << (UNITS - 2)) - 1), "{used:b}");
+    }
+    for sectors in [0, 40, ALIGNMENT, 2 * ALIGNMENT] {
+        table.partitions.fill(None);
+        assert_eq!(table.free_areas(sectors).next(), None);
+    }
+}

@@ -343,6 +343,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0184](0184-cuffie-e-casse-usb.md) | Cuffie, casse e microfoni USB | Approvata per delega, da rivedere |
 | [0187](0187-scelta-del-dispositivo-audio.md) | Scelta del dispositivo audio | Approvata per delega, da rivedere |
 | [0188](0188-suono-dei-programmi-linux.md) | Suono dei programmi per Linux | Approvata per delega, da rivedere |
+| [0189](0189-volumi-di-un-disco-esterno.md) | Volumi di un disco esterno | Approvata per delega, da rivedere |
 | [0185](0185-schede-a-computer-acceso.md) | Schede PCI Express collegate a computer acceso | Approvata per delega, da rivedere |
 | [0186](0186-memoria-vicina.md) | Memoria vicina al processore | Approvata per delega, da rivedere |
 | [0180](0180-topologia-dei-processori.md) | Topologia dei processori | Approvata per delega, da rivedere |

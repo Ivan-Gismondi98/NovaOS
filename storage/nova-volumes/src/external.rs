@@ -1,7 +1,7 @@
 //! Protocollo con cui una sessione usa i dischi esterni, come le chiavette.
 //!
-//! Mostra soltanto quelli. Un volume si apre in sola lettura, tranne che con [`CHANGE`], e un disco si cancella solo
-//! con [`PREPARE`]. Il servizio è [`SERVICE`].
+//! Mostra soltanto quelli. Un volume si apre in sola lettura, tranne che con [`CHANGE`], e un disco si cancella o si
+//! divide solo con [`PREPARE`], [`CREATE`] e [`DELETE`]. Il servizio è [`SERVICE`].
 
 pub const SERVICE: &str = "dischi-esterni";
 /// I 16 bit bassi sono la versione.
@@ -35,6 +35,15 @@ pub const NAME: u32 = 9;
 /// Chiede quante volte un volume ha smesso di essere usato, di solito perché il disco è stato tolto, prima che le
 /// modifiche fossero permanenti. Risposta: [`LOST`]. Quando succede l'evento di [`WATCH`] viene segnalato.
 pub const LOSSES: u32 = 10;
+/// Chiede uno spazio libero di un disco con una tabella GPT. Dati: [`Disk::key`] e la posizione nell'elenco, su 4 byte.
+/// Risposta: [`FREE_AREA`], [`END`] o [`REFUSED`].
+pub const LIST_FREE: u32 = 11;
+/// Crea un volume vuoto in uno spazio libero, senza toccare gli altri. Dati: [`Disk::key`], [`Area`] e il formato, su un
+/// byte. Risposta: come per [`PREPARE`], e come allora i volumi del disco risultano assenti finché non ha finito.
+pub const CREATE: u32 = 12;
+/// **Elimina un volume** dalla tabella del suo disco, e con lui i suoi file. Dati: identificatore e
+/// [`crate::Volume::connection`], su 4 byte. Risposta: [`DELETED`] o [`REFUSED`].
+pub const DELETE: u32 = 13;
 
 /// Handle: un evento, segnalato a ogni cambiamento.
 pub const WATCHING: u32 = 1;
@@ -53,6 +62,9 @@ pub const PREPARING: u32 = 8;
 pub const NAMED: u32 = 9;
 /// Dati: [`Losses`].
 pub const LOST: u32 = 10;
+/// Dati: [`Area`].
+pub const FREE_AREA: u32 = 11;
+pub const DELETED: u32 = 12;
 
 /// Basta per tutti i nomi previsti da FAT, exFAT ed ext4, e per i primi 32 caratteri di uno NTFS.
 pub const MAX_NAME: usize = 96;
@@ -64,7 +76,7 @@ pub enum DiskState {
     Readable,
     /// Vuoto, danneggiato, oppure con un contenuto sconosciuto.
     Unreadable,
-    /// Si sta cancellando, dopo una richiesta [`PREPARE`].
+    /// Si sta cancellando o dividendo, dopo una richiesta [`PREPARE`] o [`CREATE`].
     Preparing,
 }
 
@@ -94,6 +106,42 @@ impl Format {
             Self::ExFat => 16 * MIB,
             Self::Ext4 => 64 * MIB,
         }
+    }
+
+    /// Settori del volume più piccolo che si può creare: la tabella occupa il primo e l'ultimo MiB del disco.
+    #[must_use]
+    pub fn smallest_volume(self) -> u64 {
+        const TABLE: u64 = 2 * (1 << 20) / 512;
+        self.minimum() - TABLE
+    }
+}
+
+/// Parte di un disco, in settori da 512 byte. Quelle di [`FREE_AREA`] iniziano e finiscono a un multiplo di 1 MiB, e così
+/// devono fare quelle di [`CREATE`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Area {
+    pub first: u64,
+    pub sectors: u64,
+}
+
+impl Area {
+    pub const LENGTH: usize = 16;
+
+    #[must_use]
+    pub fn encode(&self) -> [u8; Self::LENGTH] {
+        let mut data = [0; Self::LENGTH];
+        data[..8].copy_from_slice(&self.first.to_le_bytes());
+        data[8..].copy_from_slice(&self.sectors.to_le_bytes());
+        data
+    }
+
+    #[must_use]
+    pub fn decode(data: &[u8]) -> Option<Self> {
+        let (first, sectors) = data.split_first_chunk()?;
+        Some(Self {
+            first: u64::from_le_bytes(*first),
+            sectors: u64::from_le_bytes(sectors.try_into().ok()?),
+        })
     }
 }
 
@@ -201,6 +249,18 @@ mod tests {
         assert_eq!(Disk::decode(&data[..16]), None);
         data[16] = 3;
         assert_eq!(Disk::decode(&data), None);
+    }
+
+    #[test]
+    fn areas_survive_the_conversion() {
+        let area = Area {
+            first: 0x0102_0304_0506_0708,
+            sectors: 0x1112_1314_1516_1718,
+        };
+        let data = area.encode();
+        assert_eq!(Area::decode(&data), Some(area));
+        assert_eq!(Area::decode(&data[1..]), None);
+        assert_eq!(Area::decode(&[]), None);
     }
 
     #[test]

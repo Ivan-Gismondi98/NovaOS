@@ -1,6 +1,7 @@
-//! Preparazione di un disco esterno: tabella delle partizioni nuova, con un solo volume vuoto.
+//! Preparazione di un disco esterno: tabella delle partizioni nuova, con un solo volume vuoto. Oppure un volume in una
+//! partizione nuova.
 //!
-//! **Cancella tutto ciò che il disco contiene**: chi usa [`prepare`] deve prima avere la conferma dell'utente.
+//! **Cancella tutto ciò che trova**: chi usa [`prepare`] o [`format`] deve prima avere la conferma dell'utente.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -38,31 +39,19 @@ pub fn prepare<D: Disk>(disk: &mut D, format: Format, seed: &Seed, now: Now) -> 
     // Un numero intero di gruppi.
     let length = (sectors - 2 * MARGIN) / MARGIN * MARGIN;
     let partition = Partition {
-        kind: match format {
-            Format::ExFat => WINDOWS_DATA,
-            Format::Ext4 => LINUX_DATA,
-        },
-        id: guid(seed, 16),
+        kind: kind(format),
+        id: identifier(seed),
         first: MARGIN,
         sectors: length,
     };
 
-    // Anche l'inizio della partizione, dove potrebbe restare la descrizione di un altro filesystem.
     let empty = vec![0; MARGIN as usize * SECTOR];
-    for first in [0, MARGIN, sectors - MARGIN] {
+    for first in [0, sectors - MARGIN] {
         disk.write(first, &empty).map_err(|_| Error::Device)?;
     }
     disk.flush().map_err(|_| Error::Device)?;
 
-    let area = &mut Area::new(disk, partition);
-    match format {
-        Format::ExFat => {
-            let [.., a, b, c, d] = *seed;
-            nova_fat::format_exfat(area, u32::from_le_bytes([a, b, c, d]))?.flush()
-        }
-        Format::Ext4 => nova_filesystem::format(area, now)?.flush(),
-    }
-    .map_err(|_| Error::Device)?;
+    self::format(&mut Area::new(disk, partition), format, seed, now)?;
 
     let write = |sector, data: &[u8; SECTOR]| disk.write(sector, data);
     let table = nova_partition::create(Size { sectors, block }, guid(seed, 0), &[partition], write);
@@ -71,6 +60,43 @@ pub fn prepare<D: Disk>(disk: &mut D, format: Format, seed: &Seed, now: Now) -> 
         _ => Error::Unsupported,
     })?;
     disk.flush().map_err(|_| Error::Device)
+}
+
+/// Crea un volume vuoto in una partizione, usata come un disco a sé. La tabella spetta a chi chiama, dopo.
+pub fn format(mut disk: impl Disk, format: Format, seed: &Seed, now: Now) -> Result<(), Error> {
+    if disk.is_read_only() {
+        return Err(Error::ReadOnly);
+    }
+    if disk.sectors() < format.smallest_volume() {
+        return Err(Error::Unsupported);
+    }
+    // All'inizio potrebbe restare la descrizione di un altro filesystem.
+    let empty = vec![0; MARGIN as usize * SECTOR];
+    disk.write(0, &empty).map_err(|_| Error::Device)?;
+    disk.flush().map_err(|_| Error::Device)?;
+    match format {
+        Format::ExFat => {
+            let [.., a, b, c, d] = *seed;
+            nova_fat::format_exfat(disk, u32::from_le_bytes([a, b, c, d]))?.flush()
+        }
+        Format::Ext4 => nova_filesystem::format(disk, now)?.flush(),
+    }
+    .map_err(|_| Error::Device)
+}
+
+/// Tipo della partizione che contiene questo formato.
+#[must_use]
+pub fn kind(format: Format) -> Guid {
+    match format {
+        Format::ExFat => WINDOWS_DATA,
+        Format::Ext4 => LINUX_DATA,
+    }
+}
+
+/// Identificatore di una partizione nuova.
+#[must_use]
+pub fn identifier(seed: &Seed) -> Guid {
+    guid(seed, 16)
 }
 
 /// Identificatore casuale, versione 4.

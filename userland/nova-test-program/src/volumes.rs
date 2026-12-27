@@ -215,7 +215,7 @@ pub(crate) fn use_volumes(handle: u64) {
     let [Some(volume), Some(empty), None] = [0, 1, 2].map(|index| manager.volume(index)) else {
         panic!("volumi errati");
     };
-    assert!((volume.number, volume.sectors) == (0, 196_608));
+    assert!((volume.number, volume.sectors) == (0, 229_376));
     assert!((empty.number, empty.sectors) == (1, 2048));
     manager.expect_states([State::Idle; 2]);
     let _ = nova_rt::log("Volumi trovati");

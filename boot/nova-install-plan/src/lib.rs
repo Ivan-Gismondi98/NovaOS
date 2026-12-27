@@ -24,8 +24,7 @@ pub const EFI_SYSTEM: Guid = Guid::new(0xc12a_7328_f81f_11d2_ba4b_00a0_c93e_c93b
 /// Partizione con loader e kernel di una versione. Il firmware non la usa da solo.
 pub const SYSTEM_BOOT: Guid = Guid::new(0x6b1f_3c52_9a0e_4d77_8f25_4e4f_5641_0002);
 
-/// Settori di 1 MiB: ogni partizione inizia da un suo multiplo.
-pub const ALIGNMENT: u64 = (1 << 20) / SECTOR as u64;
+pub use nova_partition::ALIGNMENT;
 /// Settori all'inizio del disco, che contengono la tabella e spesso un vecchio programma di avvio.
 const HEAD: u64 = ALIGNMENT;
 /// Settori alla fine del disco, per la seconda copia della tabella.
@@ -359,28 +358,15 @@ fn usable_end(sectors: u64) -> u64 {
     sectors.saturating_sub(TAIL) / ALIGNMENT * ALIGNMENT
 }
 
-/// Inizio e lunghezza dello spazio libero più grande, allineati.
+/// Inizio e lunghezza dello spazio libero più grande, il primo se più di uno.
 fn largest_gap(sectors: u64, table: &Table) -> (u64, u64) {
-    let mut used: Vec<_> = table
-        .partitions
-        .iter()
-        .flatten()
-        .map(|partition| (partition.first, partition.first + partition.sectors))
-        .collect();
-    used.sort_unstable();
-    let end = usable_end(sectors);
-    used.push((end, end));
-    let mut largest = (HEAD, 0);
-    let mut next = HEAD;
-    for (start, end) in used {
-        let start = start / ALIGNMENT * ALIGNMENT;
-        let length = start.saturating_sub(next);
-        if length > largest.1 {
-            largest = (next, length);
-        }
-        next = next.max(end.next_multiple_of(ALIGNMENT));
-    }
-    largest
+    let areas = table.free_areas(sectors);
+    areas.fold(
+        (HEAD, 0),
+        |largest, area| {
+            if area.1 > largest.1 { area } else { largest }
+        },
+    )
 }
 
 #[cfg(test)]
