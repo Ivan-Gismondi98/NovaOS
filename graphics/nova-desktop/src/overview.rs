@@ -83,6 +83,11 @@ pub(crate) fn layer(state: &State, theme: &ResolvedTheme, width: f32, height: f3
                 "" => "Senza titolo",
                 title => title,
             };
+            let title = if window.is_minimized {
+                format!("{title} (ridotta a icona)")
+            } else {
+                title.to_owned()
+            };
             let is_current = state.current == Some(window.number);
             Node::preview(WINDOW.item(*index), title, side, is_current)
         });

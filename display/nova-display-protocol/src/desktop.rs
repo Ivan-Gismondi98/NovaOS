@@ -189,6 +189,8 @@ pub struct OpenWindow {
     pub is_focused: bool,
     /// Occupa tutto lo spazio libero.
     pub is_maximized: bool,
+    /// Ridotta a icona: non si vede finché l'utente non la richiama.
+    pub is_minimized: bool,
     /// Desktop in cui si trova, da zero.
     pub desktop: u8,
     pub title: Title,
@@ -306,7 +308,9 @@ impl News {
                 let title = window.title.as_bytes();
                 data[..8].copy_from_slice(&window.number.to_le_bytes());
                 data[8..12].copy_from_slice(&window.application.to_le_bytes());
-                data[12] = u8::from(window.is_focused) | u8::from(window.is_maximized) << 1;
+                data[12] = u8::from(window.is_focused)
+                    | u8::from(window.is_maximized) << 1
+                    | u8::from(window.is_minimized) << 2;
                 data[13] = window.desktop;
                 data[14..14 + title.len()].copy_from_slice(title);
                 (2, 14 + title.len())
@@ -359,12 +363,13 @@ impl News {
         let (number, rest) = data.split_first_chunk()?;
         let number = u64::from_le_bytes(*number);
         match (kind, rest) {
-            (2, [_, _, _, _, state @ 0..4, desktop, title @ ..]) if *desktop < Desktops::MAX => {
+            (2, [_, _, _, _, state @ 0..8, desktop, title @ ..]) if *desktop < Desktops::MAX => {
                 Some(Self::Open(OpenWindow {
                     number,
                     application: word(rest, 0)?,
                     is_focused: state & 1 != 0,
                     is_maximized: state & 2 != 0,
+                    is_minimized: state & 4 != 0,
                     desktop: *desktop,
                     title: Title::decode(title)?,
                 }))
@@ -383,14 +388,13 @@ mod tests {
     fn news_survive_the_round_trip() {
         let longest = str::from_utf8(&[b'z'; Title::MAX_LENGTH]).unwrap();
         for title in ["", "Lettera", longest] {
-            for (is_focused, is_maximized) in
-                [(false, false), (false, true), (true, false), (true, true)]
-            {
+            for state in 0..8 {
                 let news = News::Open(OpenWindow {
                     number: u64::MAX - 1,
                     application: 7,
-                    is_focused,
-                    is_maximized,
+                    is_focused: state & 1 != 0,
+                    is_maximized: state & 2 != 0,
+                    is_minimized: state & 4 != 0,
                     desktop: 7,
                     title: Title::new(title),
                 });
@@ -404,7 +408,7 @@ mod tests {
         let (kind, length) = News::Closed(9).encode(&mut data);
         assert_eq!(News::decode(kind, &data[..length]), Some(News::Closed(9)));
         assert_eq!(News::decode(kind, &data[..length + 1]), None);
-        data[12] = 4;
+        data[12] = 8;
         assert_eq!(News::decode(2, &data[..14]), None);
         for (name, title, text) in [(longest, longest, longest), ("Ricette", "Pronto", "")] {
             let news = News::Notified(Notification {

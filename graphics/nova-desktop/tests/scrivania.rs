@@ -54,6 +54,7 @@ fn open(number: u64, application: u32, title: &str, is_focused: bool) -> News {
         application,
         is_focused,
         is_maximized: false,
+        is_minimized: false,
         desktop: 0,
         title: Title::new(title),
     })
@@ -915,6 +916,16 @@ fn windows_menus_and_warnings_have_their_sounds() {
     assert_eq!(
         desk.state.take_sounds(),
         ["interfaccia.finestra-massimizzata"]
+    );
+    for is_minimized in [true, true, false] {
+        desk.state.apply(News::Open(OpenWindow {
+            is_minimized,
+            ..window
+        }));
+    }
+    assert_eq!(
+        desk.state.take_sounds(),
+        ["interfaccia.finestra-minimizzata"]
     );
     desk.state.called(Shortcut::Launcher);
     assert_eq!(desk.state.take_sounds(), ["interfaccia.menu-aperto"]);

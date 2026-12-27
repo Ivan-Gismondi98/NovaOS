@@ -428,6 +428,15 @@ fn shortcuts_act_on_windows_and_stay_out_of_programs() {
 
     desk.keys(&[code::SYSTEM[0], code::UP]);
     assert!(desk.windows.window(first).unwrap().is_maximized());
+    // Ridotte a icona tutte e due, Alt+Tab richiama l'ultima usata.
+    desk.keys(&[code::ALT, TAB]);
+    desk.keys(&[code::SYSTEM[0], code::DOWN]);
+    assert_eq!(desk.windows.focused(), Some(first));
+    desk.keys(&[code::SYSTEM[0], code::DOWN]);
+    assert_eq!(desk.windows.focused(), None);
+    desk.keys(&[code::ALT, TAB]);
+    assert_eq!(desk.windows.focused(), Some(first));
+    desk.events(WINDOW);
     desk.keys(&[code::ALT, F4]);
     let events = desk.events(WINDOW);
     assert!(events.contains(&WindowEvent::CloseRequested), "{events:?}");

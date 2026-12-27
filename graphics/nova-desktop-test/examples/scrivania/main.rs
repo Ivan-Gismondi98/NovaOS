@@ -1128,6 +1128,19 @@ fn luca_desktops(session: &mut Session) -> Outcome {
     session.look("ingrandita")?;
     session.tile(Fill::RightHalf)?;
     session.look("di-nuovo-a-destra")?;
+    // Ridotta a icona con la tastiera e con il suo pulsante, torna dalla panoramica e dal dock.
+    session.minimize()?;
+    session.look("ridotta")?;
+    session.click(Part::Bar, "Finestre")?;
+    session.look("elenco-ridotta")?;
+    session.click(Part::Menu, "Panoramica")?;
+    session.look("panoramica-ridotta")?;
+    session.click(Part::Menu, "Appunti (ridotta a icona)")?;
+    session.look("richiamata")?;
+    session.minimize_button()?;
+    session.look("ridotta-con-il-pulsante")?;
+    session.click(Part::Dock, "Ricette")?;
+    session.look("richiamata-dal-dock")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")

@@ -1300,6 +1300,27 @@ impl Session {
         self.settle()
     }
 
+    /// Sistema+Giù: la finestra in uso si riduce a icona.
+    pub(crate) fn minimize(&mut self) -> Outcome {
+        self.line("tasti meta_l down");
+        let key = self.desk.windows.active().ok_or("nessuna finestra")?;
+        self.desk.windows.minimize(key);
+        self.settle()
+    }
+
+    /// Preme il pulsante che riduce a icona, nella barra del titolo della finestra in uso.
+    pub(crate) fn minimize_button(&mut self) -> Outcome {
+        let windows = &self.desk.windows;
+        let window = windows.active().and_then(|key| windows.window(key));
+        let window = window.ok_or("nessuna finestra")?;
+        let (bounds, style) = (window.content_bounds(), windows.style());
+        let y = bounds.y - style.title_height / 2;
+        let x = bounds.right() - style.button_width * 5 / 2;
+        self.point_at(x, y)?;
+        self.hold_button(true)?;
+        self.hold_button(false)
+    }
+
     /// Preme la barra del titolo della finestra in uso, per trascinarla.
     pub(crate) fn lift_window(&mut self) -> Outcome {
         let windows = &self.desk.windows;
