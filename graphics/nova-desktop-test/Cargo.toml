@@ -29,6 +29,7 @@ nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
 [dev-dependencies]
 nova-app-protocol = { path = "../../applications/nova-app-protocol" }
 nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
+nova-backup-control = { path = "../../storage/nova-backup-control" }
 nova-compositor = { path = "../nova-compositor", features = ["libm"] }
 nova-desktop = { path = "../nova-desktop" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }

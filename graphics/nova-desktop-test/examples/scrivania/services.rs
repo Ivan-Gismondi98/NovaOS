@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use nova_audio_protocol::{AUTOMATIC, Device, Use};
+use nova_backup_control::{Request as BackupRequest, State as BackupState};
 use nova_file_choice::{Chosen, Request as FileRequest, Wanted};
 use nova_file_chooser::Owner;
 use nova_net_protocol::Status;
@@ -16,10 +17,12 @@ use nova_sound::{Direction, Name};
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Catalog, Preferences as SoundPreferences, Volume, Wave};
 use rusty_settings::{
-    Connection, Entry, FirewallChange, Grant, Permission, Question, Refusal, Role, Sounds, User,
-    WRONG_SOUND, facts, heard,
+    BackupContents, Connection, Entry, FirewallChange, Grant, Permission, Question, Refusal, Role,
+    Sounds, User, WRONG_SOUND, facts, heard,
 };
 use rusty_shot::Places;
+
+use crate::copies::Copies;
 
 const CATALOG: &str = include_str!("../../../../assets/audio/catalogo.txt");
 
@@ -55,6 +58,7 @@ struct World {
     /// Minuti dal 1970, regolati da un amministratore o dall'orologio del computer.
     now: u64,
     first: u64,
+    copies: Copies,
 }
 
 #[derive(Clone)]
@@ -123,6 +127,7 @@ impl Services {
             },
             now,
             first,
+            copies: Copies::default(),
         })))
     }
 
@@ -178,6 +183,11 @@ impl Services {
     /// Ciò che è salvato non cambia.
     pub(crate) fn restore_gestures(&self) {
         self.0.borrow_mut().is_restored = true;
+    }
+
+    /// Collega il disco delle copie, che può contenere quelle di un altro utente.
+    pub(crate) fn plug_copies(&self, is_used: bool) {
+        self.0.borrow_mut().copies.plug(is_used);
     }
 
     /// Minuti dal 1970.
@@ -494,6 +504,23 @@ impl rusty_settings::Services for Services {
         world.now = date.map_or(world.first, |date| date / 60);
         world.is_changed = true;
         Ok(())
+    }
+
+    fn backups(&mut self) -> Option<BackupState> {
+        Some(self.0.borrow().copies.state)
+    }
+
+    fn backup_contents(&mut self) -> BackupContents {
+        self.0.borrow().copies.contents.clone()
+    }
+
+    fn change_backups(&mut self, request: &BackupRequest<'_>) -> bool {
+        let now = self.date();
+        self.0.borrow_mut().copies.change(request, now)
+    }
+
+    fn keep_restored(&mut self) -> bool {
+        true
     }
 
     fn facts(&mut self) -> Vec<(String, String)> {

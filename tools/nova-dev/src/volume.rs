@@ -935,6 +935,10 @@ pub(crate) fn create_desktop(
             fs::write(folder.join("ultimo.txt"), "1000\n")?;
             (&[(1001, DEEP_BLUE)][..], "")
         }
+        Script::Copies => {
+            install_documents(&content, &[])?;
+            (&[(1001, DEEP_BLUE)][..], "")
+        }
         Script::Sounds => (&[(1001, COSMIC), (1002, DEEP_BLUE)][..], ""),
         Script::FileChoice => {
             install_documents(&content, &CHOICES)?;
@@ -961,6 +965,9 @@ pub(crate) fn create_desktop(
         script,
         Script::Login | Script::Reader | Script::Voice | Script::Idle
     ) {
+        if script == Script::Copies {
+            fs::copy(find(programs, "copie")?, content.join("programmi/copie"))?;
+        }
         return create_with_desktop(directory, programs, "prova-scrivania");
     }
     add_services(directory)?;
@@ -1450,6 +1457,26 @@ pub(crate) fn check_file_choice(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// I documenti ripristinati stanno in una cartella nuova, e quelli di prima sono uguali.
+pub(crate) fn check_restored(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let documents = "/utenti/1000/documenti";
+    let folder = format!("{documents}/Ripristinati");
+    let copies = list(&volume, &folder)?;
+    let [copy] = copies.as_slice() else {
+        return Err(format!("cartelle ripristinate inattese: {copies:?}").into());
+    };
+    if !copy.starts_with("Copia del ") {
+        return Err(format!("nome inatteso: {copy}").into());
+    }
+    let texts = DOCUMENTS.map(|(path, text)| (path, text.as_bytes()));
+    for (path, content) in texts.into_iter().chain([PHOTO]) {
+        expect_file(&volume, &format!("{documents}/{path}"), content)?;
+        expect_file(&volume, &format!("{folder}/{copy}/{path}"), content)?;
+    }
+    Ok(())
+}
+
 /// Come [`check_settings`], per i suoni.
 pub(crate) fn check_sounds(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
@@ -1915,6 +1942,20 @@ fn expect_profile(volume: &Path, expected: &str) -> Result<(), Error> {
         return Err(format!("preferenze dei suoni inattese:\n{content}").into());
     }
     Ok(())
+}
+
+/// Nomi degli elementi di una cartella.
+fn list(volume: &Path, folder: &str) -> Result<Vec<String>, Error> {
+    let output = Command::new("debugfs")
+        .args(["-R", &format!("ls -p \"{folder}\"")])
+        .arg(volume)
+        .output()
+        .map_err(|error| format!("impossibile avviare debugfs: {error}"))?;
+    // Una riga per elemento: /inode/permessi/utente/gruppo/nome/dimensione/
+    let text = String::from_utf8(output.stdout)?;
+    let names = text.lines().filter_map(|line| line.split('/').nth(5));
+    let names = names.filter(|name| !matches!(*name, "." | ".."));
+    Ok(names.map(Into::into).collect())
 }
 
 /// Contenuto secondo Linux, vuoto se il file non esiste.

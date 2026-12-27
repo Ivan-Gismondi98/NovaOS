@@ -14,6 +14,7 @@ use nova_app_protocol::{
     DESKTOP, Ended, MAX_LENGTH, Outcome, PROTOCOL, Refusal, Reply, Request, SERVICE,
 };
 use nova_audio_client::Audio;
+use nova_backup_control::{PARTIAL, RESTORED, free_name};
 use nova_clock_client::Clock;
 use nova_display_client::{Door, Error as DisplayError, Program, ProgramRights};
 use nova_launcher::{Application, OpenError};
@@ -47,20 +48,28 @@ const FILES: &str = "rustyfiles";
 const MONITOR: &str = "rustymonitor";
 /// Il programma con cui l'utente conserva un'immagine dello schermo.
 const SHOT: &str = "rustyshot";
-/// Servizi della sessione che ricevono, oltre a quelli di ogni applicazione: preferenze e, per la password di chi le
-/// usa, identità.
-const SETTINGS_SERVICES: [&str; 2] = [nova_preferences_client::SERVICE, "identita"];
+/// Servizi della sessione che ricevono, oltre a quelli di ogni applicazione: preferenze, copie di sicurezza
+/// e, per la password di chi le usa, identità.
+const SETTINGS_SERVICES: [&str; 3] = [
+    nova_preferences_client::SERVICE,
+    "identita",
+    nova_backup_control::SERVICE,
+];
+/// Servizi della sessione che la scrivania non riceve.
+const WITHOUT_DESKTOP: [&str; 1] = [nova_backup_control::SERVICE];
 /// Applicazioni avviate nello stesso momento.
 const MAX_RUNNING: usize = 24;
 const PAGE: u64 = 4096;
 /// Memoria che deve restare libera per avviare un'altra applicazione. Una con una finestra ne usa circa 16 MiB: con
 /// meno si aprirebbe solo per interrompersi.
 const FREE_MEMORY: u64 = 32 << 20;
-/// Servizi della scrivania, al massimo.
+/// Servizi della sessione, al massimo.
 const MAX_SERVICES: usize = 5;
-// Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i tre delle
+// Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i quattro delle
 // impostazioni, quello di RustyFiles e quello di RustyMonitor. La finestra per scegliere un file ne aggiunge tre.
-const _: () = assert!(2 * MAX_RUNNING + 3 + MAX_SERVICES + 5 + 3 <= nova_rt::MAX_WAIT);
+const _: () = assert!(
+    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 6 + 3 <= nova_rt::MAX_WAIT
+);
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Attesa prima di riprovare a scrivere alla scrivania, se non legge i messaggi.
@@ -124,6 +133,7 @@ impl Asker {
                     | Request::SetVolume(_)
                     | Request::GetSoundDevice(_)
                     | Request::ChooseSoundDevice(..)
+                    | Request::KeepRestored
             ),
             Self::Monitor => matches!(
                 request,
@@ -191,6 +201,10 @@ pub fn run(
         last_id: 0,
         ended: VecDeque::new(),
     };
+    // Un ripristino finito quando le Impostazioni erano già chiuse.
+    if let Err(error) = keep_restored() {
+        eprintln!("Documenti ripristinati non spostati: {error}");
+    }
     let mut failures = 0;
     loop {
         let mut current = manager.start(desktop)?;
@@ -266,7 +280,8 @@ impl Manager {
             command.max_memory(nova_launcher::DISPLAY_MEMORY);
         }
         let mut given = Vec::new();
-        for relay in &mut self.relays {
+        let relays = self.relays.iter_mut();
+        for relay in relays.filter(|relay| !WITHOUT_DESKTOP.contains(&relay.name())) {
             let channel = relay
                 .open(DESKTOP)
                 .map_err(|_| io::ErrorKind::OutOfMemory)?;
@@ -526,6 +541,13 @@ impl Manager {
                 let device = controls::sound_device(&self.channels, index);
                 Ok(Reply::SoundDevice(device))
             }
+            Request::KeepRestored => match keep_restored() {
+                Ok(()) => Ok(Reply::Done),
+                Err(error) => {
+                    eprintln!("Documenti ripristinati non spostati: {error}");
+                    Err(Refusal::Unavailable)
+                }
+            },
             Request::ChooseSoundDevice(direction, number) => {
                 controls::choose_sound_device(&self.channels, direction, number)?;
                 Ok(Reply::Done)
@@ -689,6 +711,28 @@ impl Manager {
         command.folder(nova_launcher::INSTALLED, nova_launcher::INSTALLED, false);
         Ok(near)
     }
+}
+
+/// Porta tra i documenti ciò che le copie di sicurezza hanno ripristinato per intero. Chi ripristina non può scrivere
+/// tra i documenti.
+fn keep_restored() -> io::Result<()> {
+    let source = Path::new(HOME).join(RESTORED);
+    let entries = match fs::read_dir(source) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str().filter(|name| *name != PARTIAL) else {
+            continue;
+        };
+        let target = Path::new(DOCUMENTS).join("Ripristinati");
+        fs::create_dir_all(&target)?;
+        fs::rename(entry.path(), free_name(&target, name)?)?;
+    }
+    Ok(())
 }
 
 /// Consegna un canale verso il gestore, e ne restituisce l'altra parte.

@@ -16,6 +16,7 @@ bench = false
 nova-app-manifest = { path = "../nova-app-manifest" }
 nova-app-protocol = { path = "../nova-app-protocol" }
 nova-audio-client = { path = "../../audio/nova-audio-client" }
+nova-backup-control = { path = "../../storage/nova-backup-control" }
 nova-display-client = { path = "../../display/nova-display-client" }
 nova-external-disks = { path = "../../storage/nova-external-disks" }
 nova-file-choice = { path = "../nova-file-choice" }

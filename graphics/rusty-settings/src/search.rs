@@ -5,7 +5,7 @@ use nova_ui::fold;
 use crate::Page;
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
-const SETTINGS: [(&str, &str, Page); 35] = [
+const SETTINGS: [(&str, &str, Page); 37] = [
     (
         "Modalità chiara o scura",
         "aspetto notte giorno automatica",
@@ -138,6 +138,16 @@ const SETTINGS: [(&str, &str, Page); 35] = [
         "Fuso orario",
         "ora orologio legale estiva città luogo data",
         Page::Time,
+    ),
+    (
+        "Copie di sicurezza dei documenti",
+        "backup salvataggio disco esterno chiave recupero automatica",
+        Page::Backups,
+    ),
+    (
+        "Ripristina i documenti da una copia",
+        "backup recuperare file eliminati persi",
+        Page::Backups,
     ),
     ("Versione di NOVA OS", "sistema", Page::About),
     ("Processore", "computer", Page::About),

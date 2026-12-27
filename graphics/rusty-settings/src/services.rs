@@ -1,6 +1,7 @@
 //! Ciò che la finestra chiede al sistema.
 
 use nova_audio_protocol::Device;
+use nova_backup_control::{Request as BackupRequest, State as BackupState};
 use nova_file_choice::{Chosen, Wanted};
 use nova_permissions::Resource;
 use nova_preferences::{Gestures, Preferences};
@@ -9,6 +10,7 @@ use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Profile, Volume};
 
 use crate::account::{Question, Refusal, User};
+use crate::backups::BackupContents;
 use crate::network::{Connection, FirewallChange};
 
 /// Servizi del sistema, o le loro veci nelle prove. Gli errori sono frasi per l'utente.
@@ -102,6 +104,18 @@ pub trait Services {
     /// Regola la data, in secondi dal 1970, o torna a quella dell'orologio del computer. Serve una risposta positiva a
     /// [`Question::Administer`].
     fn set_date(&mut self, date: Option<u64>) -> Result<(), Refusal>;
+
+    /// A che punto sono le copie di sicurezza. Assente se il loro servizio non risponde.
+    fn backups(&mut self) -> Option<BackupState>;
+
+    /// Dischi, copie e chiave di recupero.
+    fn backup_contents(&mut self) -> BackupContents;
+
+    /// Falso se il servizio rifiuta, o sta già facendo altro.
+    fn change_backups(&mut self, request: &BackupRequest<'_>) -> bool;
+
+    /// Porta tra i documenti i file appena ripristinati.
+    fn keep_restored(&mut self) -> bool;
 
     /// Nome e valore di ciò che si sa sul computer.
     fn facts(&mut self) -> Vec<(String, String)>;

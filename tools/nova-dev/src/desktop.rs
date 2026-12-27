@@ -67,6 +67,8 @@ pub(crate) enum Script {
     Layout,
     /// Pagina dei suoni, con una scheda audio.
     Sounds,
+    /// Disco delle copie di sicurezza, chiave di recupero e ripristino.
+    Copies,
     FileChoice,
     /// Suoni di finestre, menu, notifiche e Cestino.
     Heard,
@@ -106,6 +108,7 @@ impl Script {
             Self::Gestures => "gesti",
             Self::Layout => "disposizione",
             Self::Sounds => "impostazioni-suoni",
+            Self::Copies => "impostazioni-copie",
             Self::FileChoice => "scelta-file",
             Self::Heard => "suoni-scrivania",
             Self::Quiet => "suoni-spenti",
@@ -144,6 +147,10 @@ pub(crate) fn check_settings(directory: &Path, log: &Path, end: Instant) -> Resu
 
 pub(crate) fn check_network(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Network, directory, log, end)
+}
+
+pub(crate) fn check_copies(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Copies, directory, log, end)
 }
 
 pub(crate) fn check_files(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
@@ -246,8 +253,9 @@ pub(crate) fn check_idle(directory: &Path, log: &Path, end: Instant) -> Result<(
 }
 
 fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
-    // Il controller USB della chiavetta può avere una tastiera.
-    let count = if script == Script::Files { 4 } else { 3 };
+    // Il controller USB dei dischi può avere una tastiera.
+    let has_usb = matches!(script, Script::Files | Script::Copies);
+    let count = if has_usb { 4 } else { 3 };
     wait_for(log, &format!("Dispositivi di input pronti: {count}"), end)?;
     let expected = expected(directory);
     let actions = fs::read_to_string(expected.join("azioni.txt"))?;

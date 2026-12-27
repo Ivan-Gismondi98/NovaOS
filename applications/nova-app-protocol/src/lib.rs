@@ -54,6 +54,8 @@ pub enum Request<'a> {
     /// Sceglie il dispositivo con cui ascoltare o registrare, per tutto il computer, finché resta collegato. Con
     /// `nova_audio_protocol::AUTOMATIC` torna a scegliere il servizio.
     ChooseSoundDevice(Direction, u32),
+    /// Porta tra i documenti ciò che le copie di sicurezza hanno finito di ripristinare.
+    KeepRestored,
     /// Chiede gli indirizzi del computer, per mostrarli. Risposta: [`Reply::Network`].
     GetNetwork,
     /// Chiede le risorse in uso nell'intero computer. Risposta: [`Reply::Usage`].
@@ -291,6 +293,7 @@ impl<'a> Request<'a> {
                 buffer[4..5].copy_from_slice(&direction.encode());
                 (12, Some(5))
             }
+            Self::KeepRestored => (13, Some(0)),
             Self::GetUsage(id) => (10, write(buffer, &id.to_le_bytes(), "")),
         };
         Some((kind, length?))
@@ -332,6 +335,7 @@ impl<'a> Request<'a> {
                 let (device, direction) = data.split_first_chunk::<4>()?;
                 Self::ChooseSoundDevice(Direction::decode(direction)?, number(device)?)
             }
+            13 if data.is_empty() => Self::KeepRestored,
             _ => return None,
         })
     }
@@ -476,6 +480,7 @@ mod tests {
             Request::SetVolume(Volume::new(35, true).unwrap()),
             Request::GetSoundDevice(2),
             Request::ChooseSoundDevice(Direction::Capture, 7),
+            Request::KeepRestored,
             Request::GetNetwork,
             Request::GetMachineUsage,
             Request::GetUsage(7),

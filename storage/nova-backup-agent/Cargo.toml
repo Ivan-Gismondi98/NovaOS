@@ -14,6 +14,7 @@ bench = false
 
 [dependencies]
 nova-backup = { path = "../nova-backup" }
+nova-backup-control = { path = "../nova-backup-control" }
 
 # Le usa solo il programma vero: su Linux si prova il resto.
 [target.'cfg(target_os = "nova")'.dependencies]

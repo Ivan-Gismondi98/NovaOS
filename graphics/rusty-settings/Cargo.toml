@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
+nova-backup-control = { path = "../../storage/nova-backup-control" }
 nova-file-choice = { path = "../../applications/nova-file-choice" }
 nova-interaction = { path = "../nova-interaction" }
 nova-net-protocol = { path = "../../network/nova-net-protocol" }

@@ -3,6 +3,7 @@
 
 #[path = "../../../nova-compositor/examples/comune/mod.rs"]
 mod comune;
+mod copies;
 mod files;
 mod login;
 mod monitor;
@@ -286,6 +287,47 @@ fn mario_network(session: &mut Session) -> Outcome {
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
+}
+
+/// Sceglie un disco per le copie, conserva la chiave di recupero e ripristina i documenti.
+fn mario_copies(session: &mut Session) -> Outcome {
+    session.plug_copies(false);
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto")?;
+    session.click_in(Role::NavigationItem, COPIES_PAGE)?;
+    session.look("disco")?;
+    session.click_in(Role::Button, "Usa questo disco")?;
+    session.look("chiave")?;
+    session.click_in(Role::Button, "L'ho scritta")?;
+    session.look("prima-copia")?;
+    session.click_in(Role::Button, "Copia adesso")?;
+    session.look("seconda-copia")?;
+    session.click_in(Role::Button, "Ripristina")?;
+    session.look("ripristinata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Le copie di mario non si aprono senza la loro chiave, che anna non ha.
+fn anna_copies(session: &mut Session) -> Outcome {
+    session.plug_copies(true);
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto")?;
+    session.click_in(Role::NavigationItem, COPIES_PAGE)?;
+    session.look("disco")?;
+    session.click_in(Role::Button, "Riapri le copie")?;
+    session.look("riapri")?;
+    session.click_in(Role::TextField, "Chiave di recupero di queste copie")?;
+    session.look("campo")?;
+    session.write("chiave sbagliata")?;
+    session.key(ENTER)?;
+    session.look("rifiutata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
 }
 
 /// Un'applicazione chiede due permessi al primo avvio, e la volta dopo non chiede più nulla.
@@ -1467,6 +1509,11 @@ const NETWORK: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_network, End::ShutDown),
 ];
 
+const COPIES: [Turn; 2] = [
+    ("mario", "", mario_copies, End::LogOut),
+    ("anna", DEEP_BLUE, anna_copies, End::ShutDown),
+];
+
 const RUSTY_FILES: [Turn; 2] = [
     ("mario", "", mario_files, End::LogOut),
     ("anna", DEEP_BLUE, anna_files, End::ShutDown),
@@ -1796,6 +1843,7 @@ fn voce(output: &Path) -> Outcome<String> {
 
 /// Pagina delle impostazioni.
 const GESTURES: &str = "Interazione e gesti";
+const COPIES_PAGE: &str = "Copie di sicurezza";
 const SAVED_PROFILES: &str = "Profili salvati";
 const KEYBOARD: &str = "Tastiera";
 /// Campo della pagina "Data e ora".
@@ -1881,6 +1929,7 @@ fn main() -> Outcome {
         Some("launcher") => (LAUNCHER.to_vec(), &[]),
         Some("impostazioni") => (SETTINGS.to_vec(), &[]),
         Some("impostazioni-rete") => (NETWORK.to_vec(), &[]),
+        Some("impostazioni-copie") => (COPIES.to_vec(), &[]),
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),
         Some("scelta-file") => (CHOICES_OF_FILES.to_vec(), &[]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),

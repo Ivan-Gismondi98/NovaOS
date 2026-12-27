@@ -615,6 +615,7 @@ dependencies = [
  "nova-app-manifest",
  "nova-app-protocol",
  "nova-audio-client",
+ "nova-backup-control",
  "nova-clock-client",
  "nova-display-client",
  "nova-external-disks",
@@ -716,6 +717,7 @@ name = "nova-backup-agent"
 version = "0.0.0"
 dependencies = [
  "nova-backup",
+ "nova-backup-control",
  "nova-external-disks",
  "nova-partition",
  "nova-permissions",
@@ -723,6 +725,13 @@ dependencies = [
  "nova-secrets-client",
  "nova-system-sounds-client",
  "zeroize",
+]
+
+[[package]]
+name = "nova-backup-control"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
 ]
 
 [[package]]
@@ -1811,6 +1820,7 @@ dependencies = [
  "nova-app-manager",
  "nova-audio-client",
  "nova-backup-agent",
+ "nova-backup-control",
  "nova-clock-client",
  "nova-display-client",
  "nova-external-disks",

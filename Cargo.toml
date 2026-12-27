@@ -133,6 +133,7 @@ members = [
     "services/nova-update-service",
     "storage/nova-backup",
     "storage/nova-backup-agent",
+    "storage/nova-backup-control",
     "storage/nova-disk-format",
     "storage/nova-volume-name",
     "storage/nova-ext4-check",

@@ -652,6 +652,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-backup-control"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+]
+
+[[package]]
 name = "nova-clock-client"
 version = "0.0.0"
 dependencies = [
@@ -704,6 +711,7 @@ dependencies = [
  "nova-app-client",
  "nova-app-protocol",
  "nova-audio-protocol",
+ "nova-backup-control",
  "nova-compositor",
  "nova-desktop",
  "nova-display-client",
@@ -1407,6 +1415,7 @@ dependencies = [
  "nova-app-client",
  "nova-app-manifest",
  "nova-audio-protocol",
+ "nova-backup-control",
  "nova-clock-client",
  "nova-display-client",
  "nova-display-protocol",

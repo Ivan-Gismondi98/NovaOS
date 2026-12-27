@@ -43,6 +43,16 @@ impl CopyId {
     pub fn parse(text: &str) -> Option<Self> {
         crypto::from_hex(text)?.try_into().ok().map(Self)
     }
+
+    #[must_use]
+    pub fn from_bytes(bytes: [u8; 12]) -> Self {
+        Self(bytes)
+    }
+
+    #[must_use]
+    pub fn bytes(self) -> [u8; 12] {
+        self.0
+    }
 }
 
 impl fmt::Display for CopyId {

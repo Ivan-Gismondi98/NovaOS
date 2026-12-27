@@ -1,6 +1,7 @@
 //! Accesso ai dischi esterni di NOVA OS e alla chiave dell'archivio.
 
 use std::error::Error;
+use std::fmt;
 use std::io;
 use std::mem::ManuallyDrop;
 use std::os::nova::{CommandExt, attach_folder, detach_folder};
@@ -8,7 +9,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
-use nova_backup::{Key, RecoveryKey};
+use nova_backup::{Archive, Key, RecoveryKey};
+use nova_backup_control::{Failure, RESTORED};
 use nova_external_disks::{ExternalDisks, Id, State, Volume};
 use nova_partition::LINUX_DATA;
 use nova_permissions::{Application, Profile};
@@ -31,6 +33,8 @@ const POLL: Duration = Duration::from_millis(50);
 /// Il programma sul disco.
 const PROGRAM: &str = "/programmi/copie";
 const HOME: &str = "/dati";
+/// Dove il programma vede la cartella di ciò che ripristina.
+pub const RESTORE: &str = "/ripristino";
 /// Basta per l'elenco di molte migliaia di file.
 const MEMORY: u64 = 64 << 20;
 
@@ -41,15 +45,18 @@ pub fn secrets(secrets: &Secrets) -> Result<Secrets> {
         profile: Profile::System,
     };
     let shared = secrets.share(&Request::ShareApplication(application), TIMEOUT);
-    shared.map_err(|error| format!("segreti: {error:?}").into())
+    shared.map_err(|error| SecretsError(error).into())
 }
 
 /// Comando con cui una sessione avvia le copie automatiche. Il programma legge la cartella personale, senza poterla
 /// modificare, e può solo segnalare suoni. Si ferma con la sessione.
+///
+/// Con `control`, da cui arrivano le richieste delle Impostazioni, può anche ripristinare in una cartella a parte.
 pub fn command(
     disks: &ExternalDisks,
     session: &Secrets,
     sounds: Option<&SystemSounds>,
+    control: Option<Channel>,
 ) -> Result<Command> {
     let disks = disks.share().map_err(unavailable)?;
     let secrets = secrets(session)?;
@@ -59,6 +66,16 @@ pub fn command(
         .stdin(Stdio::null())
         .folder(HOME, HOME, false)
         .max_memory(MEMORY);
+    if let Some(control) = control {
+        // L'utente non la vede, e non può contenere altro.
+        let restored = Path::new(HOME).join(RESTORED);
+        std::fs::create_dir_all(&restored)?;
+        command.folder(RESTORE, restored, true);
+        command.service(
+            nova_backup_control::SERVICE,
+            ManuallyDrop::new(control).0.raw(),
+        );
+    }
     for (name, channel) in [
         (nova_external_disks::SERVICE, disks.0),
         (nova_secrets_client::SERVICE, secrets.0),
@@ -86,8 +103,14 @@ pub fn now() -> Result<u64> {
     Ok(SystemTime::UNIX_EPOCH.elapsed()?.as_secs())
 }
 
-/// Volumi dei dischi collegati, tranne quelli su cui non si possono fare copie.
+/// Volumi dei dischi collegati su cui si possono fare copie.
 pub fn volumes(disks: &ExternalDisks) -> Result<Vec<Volume>> {
+    Ok(all_volumes(disks)?.0)
+}
+
+/// Come [`volumes`], con il numero degli altri.
+pub fn all_volumes(disks: &ExternalDisks) -> Result<(Vec<Volume>, usize)> {
+    let mut unsuitable = 0;
     let mut volumes = Vec::new();
     for index in 0.. {
         let Some(volume) = disks.volume(index).map_err(unavailable)? else {
@@ -95,9 +118,11 @@ pub fn volumes(disks: &ExternalDisks) -> Result<Vec<Volume>> {
         };
         if volume.kind == LINUX_DATA.0 {
             volumes.push(volume);
+        } else {
+            unsuitable += 1;
         }
     }
-    Ok(volumes)
+    Ok((volumes, unsuitable))
 }
 
 /// Usa un volume, poi lo chiude: da allora si può togliere. Se qualcuno lo usa già in sola lettura non si può
@@ -154,8 +179,8 @@ fn close(disks: &ExternalDisks, id: &Id) -> Result {
     Ok(())
 }
 
-fn unavailable(error: nova_external_disks::Error) -> String {
-    format!("dischi esterni: {error:?}")
+fn unavailable(error: nova_external_disks::Error) -> DiskError {
+    DiskError(error)
 }
 
 /// Chiave dell'archivio, se l'utente ha scelto un disco per le copie.
@@ -163,11 +188,73 @@ pub fn read_key(secrets: &Secrets) -> Result<Option<Key>> {
     let value = match secrets.get(KEY, TIMEOUT) {
         Ok(value) => value,
         Err(nova_secrets_client::Error::Refused(Refusal::NotFound)) => return Ok(None),
-        Err(error) => return Err(format!("segreti: {error:?}").into()),
+        Err(error) => return Err(SecretsError(error).into()),
     };
     let key = value.as_slice().try_into().map_err(|_| "chiave errata")?;
     Ok(Some(Zeroizing::new(key)))
 }
+
+/// Usa le copie che un disco contiene già, per esempio di un computer precedente.
+pub fn adopt(
+    disks: &ExternalDisks,
+    id: &Id,
+    recovery: &RecoveryKey,
+    secrets: &Secrets,
+) -> Result<()> {
+    let key = with_volume(disks, id, false, |disk| {
+        let archive = Archive::open(&crate::archive_folder(disk), recovery)?;
+        Ok(archive.key().clone())
+    })?;
+    store_key(secrets, &key)
+}
+
+fn store_key(secrets: &Secrets, key: &Key) -> Result<()> {
+    let request = Request::Put {
+        name: KEY,
+        value: key.as_slice(),
+    };
+    let stored = secrets.perform(&request, TIMEOUT);
+    stored.map_err(|error| SecretsError(error).into())
+}
+
+/// Perché un'operazione non è riuscita, per l'utente.
+#[must_use]
+pub fn failure(error: &(dyn Error + 'static)) -> Failure {
+    if let Some(error) = error.downcast_ref() {
+        return crate::control::failure(error);
+    }
+    if error.is::<SecretsError>() {
+        return Failure::Secrets;
+    }
+    match error.downcast_ref() {
+        Some(DiskError(nova_external_disks::Error::Refused(
+            nova_external_disks::Refusal::Busy,
+        ))) => Failure::Busy,
+        _ => Failure::Disk,
+    }
+}
+
+#[derive(Debug)]
+struct SecretsError(nova_secrets_client::Error);
+
+impl fmt::Display for SecretsError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "segreti: {:?}", self.0)
+    }
+}
+
+impl Error for SecretsError {}
+
+#[derive(Debug)]
+struct DiskError(nova_external_disks::Error);
+
+impl fmt::Display for DiskError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "dischi esterni: {:?}", self.0)
+    }
+}
+
+impl Error for DiskError {}
 
 /// Sceglie un disco per le copie: crea l'archivio e ne conserva la chiave tra i segreti. Quella di recupero va mostrata
 /// all'utente, che non potrà vederla di nuovo.
@@ -175,11 +262,6 @@ pub fn choose(disks: &ExternalDisks, id: &Id, secrets: &Secrets) -> Result<Recov
     let (key, recovery) = with_volume(disks, id, true, |disk| {
         Ok(crate::create(disk, &mut random)?)
     })?;
-    let request = Request::Put {
-        name: KEY,
-        value: key.as_slice(),
-    };
-    let stored = secrets.perform(&request, TIMEOUT);
-    stored.map_err(|error| format!("segreti: {error:?}"))?;
+    store_key(secrets, &key)?;
     Ok(recovery)
 }

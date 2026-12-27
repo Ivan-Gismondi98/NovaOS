@@ -22,6 +22,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | [Rete](#rete) | Stato e indirizzi, rete pubblica o privata, applicazioni bloccate |
 | Account | Nome e tipo di utente, cambio della propria password; per un amministratore, gli altri utenti |
 | [Data e ora](#data-e-ora) | Fuso orario; per un amministratore, data e ora del computer |
+| [Copie di sicurezza](#copie-di-sicurezza) | Disco delle copie, chiave di recupero, copia immediata e documenti da ripristinare |
 | Informazioni | Versione e architettura |
 
 Aspetto, Scrivania, Schermi ed energia, Interazione e gesti, Tastiera, Suoni e Data e ora hanno un pulsante che riporta ai valori iniziali le sole scelte di quella pagina. Il campo Cerca, a sinistra, trova un'impostazione per nome o per argomento, per esempio «microfono» o «vista».
@@ -150,6 +151,20 @@ Nello scenario `fuso-orario`, con l'orologio del computer alle 9:30 UTC e una co
 - sul disco ognuno ha il proprio luogo, la correzione è quella attesa e il registro indica chi l'ha cambiata.
 
 I due cambi di ora del 2026 in Italia sono provati su Linux.
+
+## Copie di sicurezza
+
+![Pagina Copie di sicurezza delle Impostazioni: la chiave di recupero dopo la scelta del disco, e i documenti ripristinati](../design/prototipo/nova-os-copie.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+1. Collega un disco esterno e premi **Usa questo disco**. Ciò che contiene non si elimina. La prima copia parte subito.
+2. **Scrivi su carta la chiave di recupero.** Si vede una volta sola, e serve se dimentichi la password o cambi computer.
+3. Da allora, quando il disco è collegato, una copia al giorno si fa da sola. **Copia adesso** ne fa un'altra.
+
+**Ripristina** mette i documenti di una copia in `Documenti/Ripristinati`, in una cartella nuova: quelli di adesso non cambiano. **Riapri le copie** usa quelle che un disco contiene già, con la loro chiave di recupero.
+
+Servono dischi ext4, che si preparano da [RustyFiles](rustyfiles.md#dischi-esterni). Come funzionano: [Copie di sicurezza](../storage/copie-di-sicurezza.md). Scelte e motivi: decisione [0209](../decisions/0209-pagina-delle-copie.md).
 
 ## Limiti attuali
 

@@ -4,7 +4,7 @@
 
 use std::fs::{self, File};
 use std::os::unix::fs::FileExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
 use std::time::Instant;
@@ -62,28 +62,49 @@ pub(crate) fn exchange(directory: &Path, log: &Path, end: Instant) -> Result<(),
     }
 }
 
-/// Le copie si aprono su Linux con la sola chiave di recupero, e l'altro disco è identico a prima.
-pub(crate) fn check(directory: &Path, output: &str) -> Result<(), Error> {
-    if fs::read(path(directory, 1))? != fs::read(original(directory, 1))? {
-        return Err("è stato modificato un disco senza copie".into());
+/// Il disco scelto nelle Impostazioni contiene un archivio, e ciò che c'era prima.
+pub(crate) fn check_chosen(directory: &Path) -> Result<(), Error> {
+    let extracted = extract(directory)?;
+    if !extracted.join("Copie NOVA OS").is_dir() {
+        return Err("sul disco scelto non ci sono copie".into());
     }
+    check_others(&extracted)
+}
+
+fn check_others(extracted: &Path) -> Result<(), Error> {
+    if fs::read(extracted.join("foto.txt"))? != b"di qualcun altro\n" {
+        return Err("i file che erano sul disco delle copie sono cambiati".into());
+    }
+    Ok(())
+}
+
+/// I file del disco delle copie.
+fn extract(directory: &Path) -> Result<PathBuf, Error> {
     let volume = directory.join("copie.img");
     fs::write(&volume, &fs::read(path(directory, 0))?[FIRST as usize..])?;
     volume::check_filesystem(&volume)?;
     let extracted = directory.join("estratti");
     fs::create_dir_all(&extracted)?;
-    let status = Command::new("debugfs")
+    Command::new("debugfs")
         .args(["-R", &format!("rdump / {}", extracted.display())])
         .arg(&volume)
         .output()
         .map_err(|error| format!("impossibile avviare debugfs: {error}"))?;
+    Ok(extracted)
+}
+
+/// Le copie si aprono su Linux con la sola chiave di recupero, e l'altro disco è identico a prima.
+pub(crate) fn check(directory: &Path, output: &str) -> Result<(), Error> {
+    if fs::read(path(directory, 1))? != fs::read(original(directory, 1))? {
+        return Err("è stato modificato un disco senza copie".into());
+    }
+    let extracted = extract(directory)?;
     let key = output
         .lines()
         .find_map(|line| line.split_once("Chiave di recupero "));
     let key = key.and_then(|(_, key)| RecoveryKey::parse(key.trim()));
     let key = key.ok_or("chiave di recupero assente")?;
-    let mut archive = Archive::open(&extracted.join("Copie NOVA OS"), &key)
-        .map_err(|error| format!("{error}: {}", String::from_utf8_lossy(&status.stderr)))?;
+    let mut archive = Archive::open(&extracted.join("Copie NOVA OS"), &key)?;
     let copies = archive.copies()?;
     let [copy] = copies.as_slice() else {
         return Err(format!("copie inattese: {copies:?}").into());
@@ -97,8 +118,5 @@ pub(crate) fn check(directory: &Path, output: &str) -> Result<(), Error> {
     if fs::read(target.join("dati/documenti/lettera.txt"))? != b"nuova\n" {
         return Err("contenuto inatteso nella copia".into());
     }
-    if fs::read(extracted.join("foto.txt"))? != b"di qualcun altro\n" {
-        return Err("i file che erano sul disco delle copie sono cambiati".into());
-    }
-    Ok(())
+    check_others(&extracted)
 }
