@@ -31,7 +31,7 @@ Un servizio dichiarato sul disco trova con il nome `gestore` il canale verso il 
 
 `std::os::nova::attach_folder(percorso, canale)` aggiunge una cartella arrivata dopo l'avvio, come quella di un [disco esterno](../storage/dischi-esterni.md), e `detach_folder` la toglie.
 
-`std::os::nova::CommandExt` avvia un programma con meno diritti: `folder` indica le sole cartelle da concedere, `no_folders` nessuna, `service` un canale da consegnare, `max_threads` il numero massimo di thread, compresi quelli dei programmi che avvierà, `max_memory` la memoria, che si dimezza se non è disponibile, `signals` gli handle con cui avvisare i programmi di un livello di compatibilità, `can_place` il permesso di tradurre [programmi per Linux](../compat/programmi-linux.md). Lo usa l'avvio delle [applicazioni](../services/permessi.md).
+`std::os::nova::CommandExt` avvia un programma con meno diritti: `folder` indica le sole cartelle da concedere, `no_folders` nessuna, `service` un canale da consegnare, `max_threads` il numero massimo di thread, compresi quelli dei programmi che avvierà, `max_memory` la memoria, che si dimezza se non è disponibile, `share_memory` un limite di memoria da occupare solo quando serve, `signals` gli handle con cui avvisare i programmi di un livello di compatibilità, `can_place` il permesso di tradurre [programmi per Linux](../compat/programmi-linux.md). Lo usa l'avvio delle [applicazioni](../services/permessi.md).
 
 Queste aggiunte alle funzioni di `std` sono provvisorie. I programmi ordinari non ne hanno bisogno.
 

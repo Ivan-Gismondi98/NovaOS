@@ -63,7 +63,7 @@ Sono isolate come le altre. [RustyFiles](rustyfiles.md) riceve in più i documen
 
 Il resto dipende dai [permessi](../services/permessi.md).
 
-Un'[applicazione per Linux](pacchetti.md#applicazioni-per-linux) vede in più le cartelle della propria `radice`, in sola lettura, e una `/tmp` soltanto sua. Parte da `/dati`, che è anche la sua cartella personale, e ha 64 MiB di memoria in tutto. Non riceve segreti, audio e finestre, che non saprebbe usare. Se si usa da riga di comando parte al suo posto [RustyTerminal](rustyterminal.md), che ha in più la memoria per la finestra. La esegue il traduttore `/programmi/compatibilita/linux`: se manca, l'avvio viene rifiutato e il resto funziona.
+Un'[applicazione per Linux](pacchetti.md#applicazioni-per-linux) vede in più le cartelle della propria `radice`, in sola lettura, e una `/tmp` soltanto sua. Parte da `/dati`, che è anche la sua cartella personale, e può usare fino a 64 MiB di memoria in tutto. Non riceve segreti, audio e finestre, che non saprebbe usare. Se si usa da riga di comando parte al suo posto [RustyTerminal](rustyterminal.md), che ha in più la memoria per la finestra. La esegue il traduttore `/programmi/compatibilita/linux`: se manca, l'avvio viene rifiutato e il resto funziona.
 
 ## Prove
 

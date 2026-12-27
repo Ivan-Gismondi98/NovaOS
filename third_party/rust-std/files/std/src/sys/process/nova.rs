@@ -49,6 +49,8 @@ pub struct Command {
     signals: Vec<Handle>,
     limits: Limits,
     pages: u64,
+    /// `pages` è solo un limite, vedere [`Launch::share_pages`].
+    share_pages: bool,
     can_place: bool,
 }
 
@@ -87,6 +89,7 @@ impl Command {
             signals: Vec::new(),
             limits: Limits::NONE,
             pages: PAGES,
+            share_pages: false,
             can_place: false,
         }
     }
@@ -117,6 +120,12 @@ impl Command {
 
     pub fn max_memory(&mut self, bytes: u64) {
         self.pages = (bytes / PAGE_SIZE).max(PAGES);
+        self.share_pages = false;
+    }
+
+    pub fn share_memory(&mut self, bytes: u64) {
+        self.max_memory(bytes);
+        self.share_pages = true;
     }
 
     pub fn can_place(&mut self) {
@@ -221,6 +230,7 @@ impl Command {
 
         let mut launch = Launch {
             pages: self.pages,
+            share_pages: self.share_pages,
             stack_pages: startup::STACK_PAGES,
             limits: self.limits,
             can_place: self.can_place,
@@ -230,7 +240,7 @@ impl Command {
             // Anche un avvio fallito può aver già consegnato il canale.
             let [channel, other] = Channel::pair().map_err(call_error)?;
             match program.start_with(&launch, Some(other.0)) {
-                Err(CallError::Memory) if launch.pages > PAGES => {
+                Err(CallError::Memory) if launch.pages > PAGES && !launch.share_pages => {
                     launch.pages = (launch.pages / 2).max(PAGES);
                 }
                 result => break (channel, result.map_err(call_error)?),

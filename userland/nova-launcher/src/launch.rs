@@ -35,7 +35,7 @@ const TERMINAL: &str = "/programmi/compatibilita/terminale";
 const LINUX_MEMORY: u64 = 64 << 20;
 
 /// Memoria di un programma con finestre: due immagini di un intero schermo 4K occupano 64 MiB, leggerlo altri
-/// 32. Se non ce n'è abbastanza ne riceve meno.
+/// 32. È un limite: la memoria si occupa solo quando serve, così restano aperte molte applicazioni.
 pub const DISPLAY_MEMORY: u64 = 128 << 20;
 
 /// Può eseguire le applicazioni per Linux.
@@ -130,7 +130,7 @@ pub fn command(
         give(&mut command, nova_system_sounds_client::SERVICE, sounds.0);
     }
     if let Some(display) = display.filter(|_| application.manifest.has_window()) {
-        command.max_memory(DISPLAY_MEMORY + if is_linux { LINUX_MEMORY } else { 0 });
+        command.share_memory(DISPLAY_MEMORY + if is_linux { LINUX_MEMORY } else { 0 });
         give(&mut command, nova_display_client::SERVICE, display);
     }
     let access = Access {
@@ -171,7 +171,7 @@ fn linux_command(application: &Application, private: &Path) -> io::Result<Comman
         .env("PATH", "/usr/bin:/bin")
         .env("LANG", "C.UTF-8")
         .current_dir("/dati")
-        .max_memory(LINUX_MEMORY)
+        .share_memory(LINUX_MEMORY)
         // Lo stesso percorso che ha qui: il traduttore si riavvia per ogni programma avviato da questo.
         .folder(COMPATIBILITY, COMPATIBILITY, false)
         .folder("/tmp", temporary, true);

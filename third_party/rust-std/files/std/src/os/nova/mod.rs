@@ -78,6 +78,11 @@ pub trait CommandExt {
     #[stable(feature = "nova_services", since = "1.100.0")]
     fn max_memory(&mut self, bytes: u64) -> &mut process::Command;
 
+    /// Come [`Self::max_memory`], ma senza sottrarre nulla in anticipo: `bytes` è solo un limite, e ciò che il
+    /// programma usa conta anche per questo. Se la memoria finisce, il programma non ne riceve altra.
+    #[stable(feature = "nova_services", since = "1.100.0")]
+    fn share_memory(&mut self, bytes: u64) -> &mut process::Command;
+
     /// Permette al programma di scegliere gli indirizzi della propria memoria e di ricevere da sé le
     /// chiamate di altri sistemi. Serve a chi esegue programmi scritti per quelli.
     #[stable(feature = "nova_services", since = "1.100.0")]
@@ -118,6 +123,11 @@ impl CommandExt for process::Command {
 
     fn max_memory(&mut self, bytes: u64) -> &mut process::Command {
         self.as_inner_mut().max_memory(bytes);
+        self
+    }
+
+    fn share_memory(&mut self, bytes: u64) -> &mut process::Command {
+        self.as_inner_mut().share_memory(bytes);
         self
     }
 

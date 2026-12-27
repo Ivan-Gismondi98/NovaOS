@@ -5,7 +5,7 @@ use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Event, Handle, wait};
 use nova_rt::memory::SharedMemory;
-use nova_rt::process::{Launch, Limits, Outcome, Priority, Process, Program, usage};
+use nova_rt::process::{Launch, Limits, Outcome, Priority, Process, Program, own_usage, usage};
 use nova_rt::{Call, CallError, Rights};
 
 use crate::behavior::Behavior;
@@ -52,6 +52,12 @@ fn check_usage(program: &Program) {
     assert!(
         first.limit == PAGES && first.pages > 0 && first.pages <= PAGES && first.processors > 0,
         "memoria in uso errata"
+    );
+    // Di sé stesso un programma lo sa senza alcun handle.
+    let own = ok(own_usage());
+    assert!(
+        own.pages > first.limit && own.pages <= own.limit,
+        "memoria propria errata"
     );
     let observer = ok(child.0.duplicate(Rights::WAIT));
     expect(usage(&observer), CallError::Rights);

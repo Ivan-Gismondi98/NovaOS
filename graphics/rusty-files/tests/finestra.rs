@@ -329,6 +329,20 @@ fn folders_open_in_tabs() {
 }
 
 #[test]
+fn documents_of_other_applications_appear() {
+    let mut window = Window::new();
+    let before = window.names().len();
+    let path = window.root.join("Schermo 1.png");
+    fs::write(&path, b"immagine").unwrap();
+    window.look();
+    assert_eq!(window.names().len(), before + 1);
+    assert!(window.names().contains(&"Schermo 1.png"));
+    fs::remove_file(path).unwrap();
+    window.look();
+    assert_eq!(window.names().len(), before);
+}
+
+#[test]
 fn a_search_looks_inside_folders() {
     let mut window = Window::new();
     window.click(Role::TextField, "Cerca qui");

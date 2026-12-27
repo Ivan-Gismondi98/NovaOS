@@ -211,11 +211,13 @@ pub enum Refusal {
     Forbidden,
     /// Troppe applicazioni avviate.
     Limit,
-    /// Un servizio non risponde, o la memoria è esaurita.
+    /// Un servizio non risponde.
     Unavailable,
+    /// Le applicazioni aperte occupano quasi tutta la memoria.
+    Memory,
 }
 
-const REFUSALS: [Refusal; 8] = [
+const REFUSALS: [Refusal; 9] = [
     Refusal::Request,
     Refusal::NotFound,
     Refusal::Application,
@@ -224,6 +226,7 @@ const REFUSALS: [Refusal; 8] = [
     Refusal::Forbidden,
     Refusal::Limit,
     Refusal::Unavailable,
+    Refusal::Memory,
 ];
 
 type Buffer = [u8; MAX_LENGTH];
@@ -513,7 +516,7 @@ mod tests {
                 assert_eq!(Reply::decode(kind, &buffer[..length + 1]), None);
             }
         }
-        assert_eq!(Reply::decode(104, &[8]), None);
+        assert_eq!(Reply::decode(104, &[REFUSALS.len() as u8]), None);
     }
 
     #[test]

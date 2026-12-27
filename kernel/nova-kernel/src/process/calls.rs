@@ -133,10 +133,14 @@ pub(super) fn handle(call: SystemCall) -> u64 {
         }
         Call::GetUsage => {
             process.check_writable(second, Usage::LENGTH)?;
-            let usage = match process.object(first, Rights::READ)? {
-                Object::Process(process) => process.usage().ok_or(CallError::Closed)?,
-                Object::Machine => machine_usage(),
-                _ => return Err(CallError::Handle),
+            let usage = if first == 0 {
+                process.usage().ok_or(CallError::Closed)?
+            } else {
+                match process.object(first, Rights::READ)? {
+                    Object::Process(process) => process.usage().ok_or(CallError::Closed)?,
+                    Object::Machine => machine_usage(),
+                    _ => return Err(CallError::Handle),
+                }
             };
             process.write(second, &usage.encode())?;
             Ok(0)

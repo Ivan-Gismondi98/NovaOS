@@ -384,11 +384,23 @@ fn mario_shot(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Esci")
 }
 
+/// Finestre di RustyShot aperte insieme alla prima.
+const OTHER_SHOTS: u32 = 5;
+
 /// Con il tocco e la tastiera. Un'immagine scartata non lascia nulla.
 fn anna_shot(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.print()?;
     session.look("immagine")?;
+    // Con molte finestre aperte ogni nuova applicazione deve trovare ancora memoria.
+    for count in 1..=OTHER_SHOTS {
+        session.print()?;
+        session.look(&format!("altra-{count}"))?;
+    }
+    for count in 1..=OTHER_SHOTS {
+        session.click_in(Role::Button, "Scarta")?;
+        session.look(&format!("meno-{count}"))?;
+    }
     session.touch_in(Role::Button, "Scarta")?;
     session.look("scartata")?;
     session.touch(Part::Dock, "RustyShot")?;
@@ -570,6 +582,7 @@ fn mario_files(session: &mut Session) -> Outcome {
     session.click_in(Role::Button, "Incolla")?;
     session.look("sulla-chiavetta")?;
     session.click_in(Role::Button, "Crea cartella")?;
+    session.look("domanda-da-portare")?;
     session.write("da portare")?;
     session.key(ENTER)?;
     session.look("cartella-sulla-chiavetta")?;
@@ -598,6 +611,7 @@ fn anna_files(session: &mut Session) -> Outcome {
     session.drag_in("lettera.txt", "Viaggi", "trascinata")?;
     session.look("spostata")?;
     session.click_in(Role::Button, "Crea cartella")?;
+    session.look("domanda-da-chiamare-foto")?;
     session.write("foto")?;
     session.look("nome")?;
     session.key(ENTER)?;
@@ -612,6 +626,7 @@ fn anna_files(session: &mut Session) -> Outcome {
     session.click_in(Role::Button, "Cancella e prepara")?;
     session.look("disco-pronto")?;
     session.click_in(Role::Button, "Crea cartella")?;
+    session.look("cartella-da-creare")?;
     session.write("copie")?;
     session.key(ENTER)?;
     session.look("cartella-sul-disco")?;

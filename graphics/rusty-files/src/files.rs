@@ -28,10 +28,12 @@ pub const TITLE: &str = "RustyFiles";
 pub const SIZE: (u32, u32) = (1040, 640);
 pub const MINIMUM: (u32, u32) = (640, 440);
 
-/// Ogni quanto si cercano i dischi collegati e tolti.
+/// Ogni quanto si cercano i dischi collegati e tolti, e i file aggiunti da altre applicazioni.
 const LOOK: Duration = Duration::from_secs(2);
 /// Lo stesso, mentre se ne prepara uno.
 const LOOK_SOON: Duration = Duration::from_millis(250);
+/// Con più elementi la cartella non si controlla da sola: rileggerla spesso costerebbe troppo.
+const MAX_FOLLOWED: usize = 1000;
 pub(crate) const MAX_TABS: usize = 6;
 const MAX_UNDO: usize = 50;
 
@@ -1051,6 +1053,24 @@ impl Files {
                  essere completi.",
             );
             return true;
+        }
+        self.follow_folder() || has_changed
+    }
+
+    /// Mostra ciò che un'altra applicazione ha aggiunto, cambiato o tolto tra i documenti. Il contenuto di un disco
+    /// esterno invece si rilegge solo a richiesta, per non tenerlo occupato.
+    fn follow_folder(&mut self) -> bool {
+        let tab = self.tab();
+        let Place::Folder(folder) = &tab.place else {
+            return false;
+        };
+        let is_followed = self.job.is_none()
+            && tab.finder.is_none()
+            && tab.items.len() <= MAX_FOLLOWED
+            && folder.starts_with(&self.root);
+        let has_changed = is_followed && folder::read(folder).is_ok_and(|items| items != tab.items);
+        if has_changed {
+            self.read();
         }
         has_changed
     }
