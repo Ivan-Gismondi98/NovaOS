@@ -61,7 +61,7 @@ const TITLE_OPERATIONS: [Operation; 5] = [
 ];
 
 /// Operazioni di cui l'utente può scegliere la scorciatoia: quelle che il servizio grafico e la scrivania eseguono.
-const SHORTCUTS: [Operation; 19] = [
+const SHORTCUTS: [Operation; 20] = [
     Operation::Launcher,
     Operation::TopBar,
     Operation::Dock,
@@ -69,6 +69,7 @@ const SHORTCUTS: [Operation; 19] = [
     Operation::Notifications,
     Operation::QuickControls,
     Operation::EditMode,
+    Operation::Screenshot,
     Operation::LockScreen,
     Operation::WindowOverview,
     Operation::NextWindow,

@@ -173,6 +173,7 @@ impl Layout {
             0x2a => Key::Backspace,
             0x2b => Key::Tab,
             SPACE => Key::Space,
+            0x46 => Key::Print,
             0x4c => Key::Delete,
             code::RIGHT => Key::Right,
             code::LEFT => Key::Left,

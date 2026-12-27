@@ -2392,6 +2392,26 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "schermata",
+        description: "immagini dello schermo con il tasto Stamp, confrontate con ciò che si vedeva",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Shot),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di anna",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "terminale",
         description: "bash di Ubuntu in RustyTerminal: colori, copia e incolla, Ctrl+C, chiusura",
         program: Program::Kernel,

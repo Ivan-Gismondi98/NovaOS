@@ -164,7 +164,7 @@ pub const EVENTS: &[Group] = &[
             ),
             used("interfaccia.menu-aperto", "Apertura menu"),
             used("interfaccia.volume", "Modifica volume"),
-            future("interfaccia.schermata", "Screenshot completato"),
+            used("interfaccia.schermata", "Screenshot completato"),
         ],
     },
 ];

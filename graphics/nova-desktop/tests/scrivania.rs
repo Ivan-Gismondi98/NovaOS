@@ -954,6 +954,30 @@ fn favorites_are_dragged_while_the_dock_changes() {
 }
 
 #[test]
+fn the_print_key_takes_a_picture_and_leaves_the_menu_open() {
+    let mut desk = Desk::new("", &["Agenda"]);
+    desk.state.called(Shortcut::Screenshot);
+    assert!(desk.state.take_commands().is_empty(), "RustyShot non c'è");
+
+    let mut desk = Desk::new("", &["Agenda", "RustyShot"]);
+    desk.state.called(Shortcut::Launcher);
+    desk.state.take_sounds();
+    desk.state.take_commands();
+    for number in [5, 6] {
+        desk.state.called(Shortcut::Screenshot);
+        // Anche se la finestra precedente è ancora aperta.
+        assert_eq!(
+            desk.state.take_commands(),
+            [Command::Launch("rustyshot".into())]
+        );
+        assert!(desk.state.menu().is_some());
+        desk.state.launched(number);
+        assert_eq!(desk.state.take_sounds(), ["interfaccia.schermata"]);
+        desk.state.take_commands();
+    }
+}
+
+#[test]
 fn windows_menus_and_warnings_have_their_sounds() {
     let mut desk = Desk::new("", &["Agenda", "Lettere"]);
     // Era già aperta quando la scrivania è ripartita.

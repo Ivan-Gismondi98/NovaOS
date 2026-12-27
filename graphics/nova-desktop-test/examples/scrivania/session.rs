@@ -31,6 +31,7 @@ use crate::files::{self, Sticks};
 use crate::login::{Exit, Guard};
 use crate::monitor::{self, Measures};
 use crate::services::Services;
+use crate::shot;
 use crate::terminal::Shell as Tools;
 
 const SCREEN: (u32, u32) = (1280, 800);
@@ -52,6 +53,8 @@ pub(crate) const FILES: &str = "rustyfiles";
 const FILES_DESCRIPTION: &str = "Documenti, dischi esterni e Cestino";
 pub(crate) const MONITOR: &str = "rustymonitor";
 const MONITOR_DESCRIPTION: &str = "Processore e memoria usati da ogni applicazione";
+pub(crate) const SHOT: &str = "rustyshot";
+const SHOT_DESCRIPTION: &str = "Immagini dello schermo";
 /// Programmi per Linux, con la loro shell.
 pub(crate) const TOOLS: &str = "strumenti";
 /// Tempi inventati: servono solo a occupare lo spazio di quelli veri, che la prova non confronta.
@@ -261,6 +264,7 @@ fn state(name: &str, applications: Applications, permissions: Vec<(Resource, Str
             MONITOR_DESCRIPTION,
             "system-monitor",
         ),
+        (SHOT, rusty_shot::TITLE, SHOT_DESCRIPTION, "photos"),
     ] {
         let mut favorites = state.applications().favorites().iter();
         if favorites.any(|favorite| favorite == name) {
@@ -766,6 +770,7 @@ impl Session {
                             let minimum = rusty_monitor::MINIMUM;
                             (rusty_monitor::TITLE, rusty_monitor::SIZE, minimum)
                         }
+                        SHOT => (rusty_shot::TITLE, rusty_shot::SIZE, rusty_shot::MINIMUM),
                         TOOLS => ("Strumenti", rusty_terminal::SIZE, rusty_terminal::MINIMUM),
                         _ => ("Appunti", SIZE, SIZE),
                     };
@@ -798,6 +803,7 @@ impl Session {
                             ))
                         }
                         MONITOR => Box::new(Monitor::new(Box::new(self.measures.clone()))),
+                        SHOT => Box::new(shot::open(&mut self.desk, &self.output, self.name)?),
                         TOOLS => Box::new(Terminal::new("Strumenti", Box::new(Tools::default()))),
                         _ => Box::new(Notes::default()),
                     };
@@ -812,7 +818,11 @@ impl Session {
                         picture: Picture::new(comune::WINDOW, view),
                         app,
                         name: name.clone(),
-                        title: if name == MONITOR { title.into() } else { shown },
+                        title: if [MONITOR, SHOT].contains(&&*name) {
+                            title.into()
+                        } else {
+                            shown
+                        },
                         screen: None,
                     });
                     self.state.launched(number);
@@ -1258,6 +1268,13 @@ impl Session {
         self.settle()
     }
 
+    /// Il tasto Stamp.
+    pub(crate) fn print(&mut self) -> Outcome {
+        self.line("tasti print");
+        self.desk.windows.call_desktop(Shortcut::Screenshot);
+        self.settle()
+    }
+
     pub(crate) fn close_window(&mut self) -> Outcome {
         self.line("tasti alt f4");
         let key = self.desk.windows.active().ok_or("nessuna finestra")?;
@@ -1387,6 +1404,10 @@ impl Session {
             let window = self.desk.windows.window(key).ok_or("finestra")?;
             let place = window.content_bounds();
             for node in running.picture.view.semantics(&*running.app) {
+                if running.name == SHOT {
+                    hidden.extend(shot::measured(&node).map(|bounds| (place, bounds)));
+                    continue;
+                }
                 if running.name == MONITOR {
                     hidden.extend(monitor::measured(&node).map(|bounds| (place, bounds)));
                     continue;

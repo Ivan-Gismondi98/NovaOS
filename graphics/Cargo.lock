@@ -707,9 +707,11 @@ dependencies = [
  "nova-time-zone",
  "nova-ui",
  "nova-window-manager",
+ "png",
  "rusty-files",
  "rusty-monitor",
  "rusty-settings",
+ "rusty-shot",
  "rusty-terminal",
 ]
 
@@ -1366,6 +1368,18 @@ dependencies = [
  "nova-system-sounds",
  "nova-system-sounds-client",
  "nova-ui",
+]
+
+[[package]]
+name = "rusty-shot"
+version = "0.0.0"
+dependencies = [
+ "nova-display-client",
+ "nova-display-protocol",
+ "nova-preferences",
+ "nova-rt",
+ "nova-ui",
+ "png",
 ]
 
 [[package]]

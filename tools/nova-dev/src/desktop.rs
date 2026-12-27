@@ -45,6 +45,8 @@ pub(crate) enum Script {
     Files,
     /// Processore e memoria di ogni applicazione, e una da fermare.
     Monitor,
+    /// Immagini dello schermo, salvate o scartate.
+    Shot,
     /// Una shell per Linux in RustyTerminal.
     Terminal,
     /// Permessi chiesti al primo avvio di un'applicazione.
@@ -90,6 +92,7 @@ impl Script {
             Self::Network => "impostazioni-rete",
             Self::Files => "rustyfiles",
             Self::Monitor => "monitor",
+            Self::Shot => "schermata",
             Self::Terminal => "terminale",
             Self::Permissions => "primo-avvio",
             Self::Shortcuts => "scorciatoie",
@@ -144,6 +147,17 @@ pub(crate) fn check_files(directory: &Path, log: &Path, end: Instant) -> Result<
 
 pub(crate) fn check_monitor(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Monitor, directory, log, end)
+}
+
+pub(crate) fn check_shot(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Shot, directory, log, end)
+}
+
+/// Confronta un'immagine salvata da un utente con ciò che lo schermo doveva mostrare.
+pub(crate) fn compare_shot(directory: &Path, saved: &Path, name: &str) -> Result<(), Error> {
+    let path = expected(directory);
+    let [path, saved] = [&*path, saved].map(|path| path.to_str().unwrap_or_default());
+    volume::reference_desktop(&["run", "--", path, "confronta", saved, name])
 }
 
 pub(crate) fn check_terminal(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
