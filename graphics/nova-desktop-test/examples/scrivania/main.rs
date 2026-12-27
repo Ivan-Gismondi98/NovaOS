@@ -203,6 +203,32 @@ fn mario_settings(session: &mut Session) -> Outcome {
     session.click_in(Role::Switch, "Ascoltare dal microfono")?;
     session.look("microfono-negato")?;
 
+    // Gestire gli altri utenti richiede di nuovo la password.
+    session.click_in(Role::NavigationItem, "Account")?;
+    session.click_in(Role::TextField, "La tua password")?;
+    session.look("altri-utenti")?;
+    session.write(services::MARIO)?;
+    session.key(ENTER)?;
+    session.look("elenco-utenti")?;
+    session.click_in(Role::Button, "Crea un utente…")?;
+    session.look("nuovo-utente")?;
+    session.click_in(Role::TextField, "Nome")?;
+    session.write("sara")?;
+    session.key(TAB)?;
+    session.write("bosco di pini")?;
+    session.key(TAB)?;
+    session.write("bosco di pini")?;
+    session.click_in(Role::Switch, "Amministratore")?;
+    session.look("sara")?;
+    session.click_in(Role::Button, "Crea")?;
+    session.look("sara-creata")?;
+    session.click_in(Role::ListItem, "luca")?;
+    session.look("luca")?;
+    session.click_in(Role::Button, "Elimina…")?;
+    session.look("eliminare-luca")?;
+    session.click_in(Role::Button, "Elimina")?;
+    session.look("luca-eliminato")?;
+
     session.click_in(Role::TextField, "Cerca")?;
     session.write("vers")?;
     session.look("ricerca")?;

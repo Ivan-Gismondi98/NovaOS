@@ -1063,6 +1063,21 @@ pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
     ] {
         expect_file(&volume, path, expected.as_bytes())?;
     }
+    let accounts = String::from_utf8(read_file(&volume, "/identita/account.txt")?)?;
+    let users: Vec<&str> = accounts
+        .lines()
+        .filter(|line| line.starts_with("utente "))
+        .filter_map(|line| line.split_once(" argon2id"))
+        .map(|(user, _)| user)
+        .collect();
+    let expected = [
+        "utente 1000 mario amministratore",
+        "utente 1001 anna standard",
+        "utente 1003 sara amministratore",
+    ];
+    if users != expected {
+        return Err(format!("utenti inattesi: {users:?}").into());
+    }
     // Anna ha cambiato la password al secondo tentativo.
     let operations = read_operations(&volume)?;
     let mut attempts = operations

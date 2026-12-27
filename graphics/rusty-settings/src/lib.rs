@@ -13,6 +13,7 @@ mod services;
 mod sounds;
 #[cfg(target_os = "nova")]
 mod system;
+mod users;
 
 use std::time::Duration;
 
@@ -26,7 +27,7 @@ use nova_ui::core::{
 use nova_ui::theme::{DockSize, MinuteOfDay, ResolvedTheme, base};
 
 use account::Account;
-pub use account::{AGAIN, CHANGE, NEW, OLD, Refusal, Role, User};
+pub use account::{AGAIN, CHANGE, NEW, OLD, Question, Refusal, Role, User};
 pub use gestures::{gesture_id, profile_id};
 use pages::{
     CHOICES, COLOR, COLORS, CONTRAST, Choice, DARK_FROM, DOCK_SIZE, LIGHT_FROM, OTHER_COLOR, RESET,
@@ -287,7 +288,11 @@ impl Application for Settings {
         let root =
             Node::row([self.sidebar(scale), self.content(theme, rest)]).align(Align::Stretch);
         let area = Rect::new(0.0, 0.0, width, height);
-        vec![Layer::new(WINDOW, TITLE, area, root)]
+        let mut layers = vec![Layer::new(WINDOW, TITLE, area, root)];
+        if self.page == Page::Account {
+            layers.extend(self.show_user_dialog(theme, width));
+        }
+        layers
     }
 
     fn act(&mut self, action: Action) {

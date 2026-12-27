@@ -1,19 +1,21 @@
 //! Pagina dell'account: chi usa il computer e la sua password.
 
+use std::mem;
 use std::time::{Duration, Instant};
 
 use nova_ui::core::{Action, ButtonStyle, EditCommand, Length, Node, TextEdit, TextRole, WidgetId};
-use nova_ui::theme::base;
+use nova_ui::theme::{ResolvedTheme, base};
 
 use crate::Settings;
 use crate::pages::{caption, group, heading};
+use crate::users::Users;
 
 pub const OLD: WidgetId = WidgetId::new("password-attuale");
 pub const NEW: WidgetId = WidgetId::new("password-nuova");
 pub const AGAIN: WidgetId = WidgetId::new("ripeti-password-nuova");
 pub const CHANGE: WidgetId = WidgetId::new("cambia-password");
 /// Byte di una password, lasciando posto all'ultimo carattere: il servizio delle identità ne accetta 128.
-const MAX_LENGTH: usize = 124;
+pub(crate) const MAX_LENGTH: usize = 124;
 /// Larghezza dei campi con il testo al 100%.
 const WIDTH: f32 = 340.0;
 /// Ogni quanto si guarda se è arrivata la risposta.
@@ -34,31 +36,83 @@ pub enum Role {
     Administrator,
 }
 
-/// Perché la password non è cambiata.
+/// Che cosa chiedere al servizio delle identità. Il controllo di una password dura apposta a lungo.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Question<'a> {
+    ChangePassword {
+        old: &'a str,
+        new: &'a str,
+    },
+    /// Chiede di gestire gli utenti: vale per le richieste seguenti, per pochi minuti.
+    Administer {
+        password: &'a str,
+    },
+    Create {
+        name: &'a str,
+        password: &'a str,
+        role: Role,
+    },
+    SetRole {
+        name: &'a str,
+        role: Role,
+    },
+    /// Sostituisce la password di un altro utente.
+    Replace {
+        name: &'a str,
+        password: &'a str,
+    },
+    Delete {
+        name: &'a str,
+    },
+}
+
+/// Perché una richiesta non è riuscita.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// Quella attuale è errata.
+    /// La password attuale è errata.
     Wrong,
     /// Troppi tentativi: riprovare dopo questi secondi.
     Blocked(u32),
     /// Quella nuova è troppo corta o uguale al nome.
     Weak,
+    /// Il permesso di gestire gli utenti è scaduto.
+    Expired,
+    /// Nome non valido o riservato.
+    Name,
+    Exists,
+    LastAdministrator,
+    /// Troppi utenti.
+    Limit,
     /// Il servizio non risponde.
     Unavailable,
 }
 
+/// Risposta attesa.
+#[derive(Debug)]
+pub(crate) enum Awaited {
+    Password,
+    Administration,
+    /// Con il testo da mostrare se la modifica riesce.
+    Change(String),
+}
+
+pub(crate) const WEAK: &str = "Servono almeno 8 caratteri, diversi dal nome utente";
+
 #[derive(Debug)]
 pub(crate) struct Account {
     /// Assente se il servizio non risponde, o finché la pagina non è stata aperta.
-    user: Option<User>,
+    pub(crate) user: Option<User>,
     old: TextEdit,
     new: TextEdit,
     again: TextEdit,
+    /// Password con cui si chiede di gestire gli altri utenti.
+    pub(crate) mine: TextEdit,
+    pub(crate) users: Users,
     /// Campo da correggere, e perché.
     error: Option<(WidgetId, String)>,
     /// Dove portare il cursore. Il numero, mai zero, distingue le richieste.
     focus: (u32, WidgetId),
-    is_waiting: bool,
+    pub(crate) awaited: Option<Awaited>,
     blocked_until: Option<Instant>,
     is_changed: bool,
 }
@@ -70,15 +124,39 @@ impl Account {
             old: TextEdit::secret(),
             new: TextEdit::secret(),
             again: TextEdit::secret(),
+            mine: TextEdit::secret(),
+            users: Users::default(),
             error: None,
             focus: (0, OLD),
-            is_waiting: false,
+            awaited: None,
             blocked_until: None,
             is_changed: false,
         }
     }
 
-    fn refuse(&mut self, id: WidgetId, problem: impl Into<String>) {
+    pub(crate) fn is_waiting(&self) -> bool {
+        self.awaited.is_some()
+    }
+
+    /// Non si può chiedere altro.
+    pub(crate) fn is_busy(&self) -> bool {
+        self.is_waiting() || self.blocked_until.is_some()
+    }
+
+    pub(crate) fn error(&self, id: WidgetId) -> Option<String> {
+        let error = self.error.as_ref().filter(|(place, _)| *place == id);
+        error.map(|(_, problem)| problem.clone())
+    }
+
+    /// Chi scrive sta già correggendo.
+    pub(crate) fn edited(&mut self) {
+        self.is_changed = false;
+        if self.blocked_until.is_none() {
+            self.error = None;
+        }
+    }
+
+    pub(crate) fn refuse(&mut self, id: WidgetId, problem: impl Into<String>) {
         self.error = Some((id, problem.into()));
         self.focus = (self.focus.0.wrapping_add(1).max(1), id);
     }
@@ -95,29 +173,34 @@ impl Account {
     }
 
     fn answered(&mut self, answer: Result<(), Refusal>) {
-        self.is_waiting = false;
         match answer {
             Ok(()) => {
+                let users = mem::take(&mut self.users);
                 self.clear();
+                self.users = users;
                 self.is_changed = true;
             }
-            Err(Refusal::Wrong) => {
-                self.old = TextEdit::secret();
-                self.refuse(OLD, "Password errata");
+            Err(Refusal::Weak) => self.refuse(NEW, WEAK),
+            Err(refusal) => {
+                if matches!(refusal, Refusal::Wrong | Refusal::Blocked(_)) {
+                    self.old = TextEdit::secret();
+                }
+                self.refuse_password(OLD, refusal);
             }
-            Err(Refusal::Blocked(seconds)) => {
-                self.old = TextEdit::secret();
+        }
+    }
+
+    /// Il servizio ha rifiutato la password scritta in un campo.
+    pub(crate) fn refuse_password(&mut self, id: WidgetId, refusal: Refusal) {
+        match refusal {
+            Refusal::Wrong => self.refuse(id, "Password errata"),
+            Refusal::Blocked(seconds) => {
                 let end = Instant::now() + Duration::from_secs(seconds.max(1).into());
                 self.blocked_until = Some(end);
-                self.refuse(OLD, "");
+                self.refuse(id, "");
                 self.count_down();
             }
-            Err(Refusal::Weak) => {
-                self.refuse(NEW, "Servono almeno 8 caratteri, diversi dal nome utente")
-            }
-            Err(Refusal::Unavailable) => {
-                self.refuse(OLD, "La password non è cambiata. Riprova");
-            }
+            _ => self.refuse(id, "Il controllo non è riuscito. Riprova"),
         }
     }
 
@@ -135,14 +218,15 @@ impl Account {
         let seconds = left.as_secs() + 1;
         let unit = if seconds == 1 { "secondo" } else { "secondi" };
         let problem = format!("Troppi tentativi. Riprova tra {seconds} {unit}");
-        self.error = Some((OLD, problem));
+        let id = self.error.as_ref().map_or(OLD, |(id, _)| *id);
+        self.error = Some((id, problem));
     }
 }
 
 impl Settings {
     /// Le password scritte non restano in memoria quando si cambia pagina.
     pub(crate) fn open_account(&mut self) {
-        if self.account.is_waiting {
+        if self.account.is_waiting() {
             return;
         }
         self.account.clear();
@@ -153,7 +237,7 @@ impl Settings {
         }
     }
 
-    pub(crate) fn show_account(&self, scale: f32) -> Vec<Node> {
+    pub(crate) fn show_account(&self, theme: &ResolvedTheme, width: f32) -> Vec<Node> {
         let account = &self.account;
         let Some(user) = &account.user else {
             return vec![caption(
@@ -175,40 +259,24 @@ impl Settings {
         if user.role == Role::Guest {
             return nodes;
         }
-        let field = |id, label: &str, edit| {
-            let error = account.error.as_ref().filter(|(place, _)| *place == id);
-            let field = Node::field(id, label, label, edit);
-            Node::column([
-                Node::text(label, TextRole::Label),
-                field.error(error.map(|(_, problem)| problem.clone())),
-            ])
-            .gap(base::SPACE_1)
-            .width(Length::Fixed(WIDTH * scale))
-        };
-        let label = if account.is_waiting {
+        let scale = theme.text_scale.factor();
+        let field = |id, label: &str, edit| field(id, label, edit, account.error(id), scale);
+        let label = if matches!(account.awaited, Some(Awaited::Password)) {
             "Cambio in corso"
         } else {
             "Cambia password"
         };
-        let is_disabled = account.is_waiting || account.blocked_until.is_some();
         nodes.push(group([
             heading("Password"),
             field(OLD, "Password attuale", &account.old),
             field(NEW, "Password nuova", &account.new),
             field(AGAIN, "Ripeti la password nuova", &account.again),
             Node::row([
-                Node::button(CHANGE, label, ButtonStyle::Secondary).disabled(is_disabled),
+                Node::button(CHANGE, label, ButtonStyle::Secondary).disabled(account.is_busy()),
                 Node::spacer().height(Length::Content),
             ]),
             if account.is_changed {
-                Node::row([
-                    Node::icon("check", 20.0),
-                    Node::paragraph(
-                        "La password è cambiata. Serve anche per sbloccare lo schermo.",
-                        TextRole::Body,
-                    ),
-                ])
-                .gap(base::SPACE_2)
+                done("La password è cambiata. Serve anche per sbloccare lo schermo.")
             } else {
                 let other = if user.role == Role::Administrator {
                     "un altro"
@@ -220,6 +288,9 @@ impl Settings {
                 ))
             },
         ]));
+        if user.role == Role::Administrator {
+            nodes.extend(self.show_users(theme, width));
+        }
         nodes
     }
 
@@ -232,34 +303,44 @@ impl Settings {
                     OLD => &mut account.old,
                     NEW => &mut account.new,
                     AGAIN => &mut account.again,
-                    _ => return false,
+                    _ => return self.act_on_users(action),
                 };
                 let is_full = edit.text().len() >= MAX_LENGTH;
-                if account.is_waiting || matches!(command, EditCommand::Insert(_)) && is_full {
+                if account.awaited.is_some() || matches!(command, EditCommand::Insert(_)) && is_full
+                {
                     return true;
                 }
                 edit.apply(*command);
-                account.is_changed = false;
-                if account.blocked_until.is_none() {
-                    account.error = None;
-                }
+                account.edited();
                 true
             }
             Action::Submit(OLD | NEW | AGAIN) | Action::Activate(CHANGE) => {
                 self.change_password();
                 true
             }
-            _ => false,
+            _ => self.act_on_users(action),
         }
+    }
+
+    pub(crate) fn ask(&mut self, question: &Question<'_>, awaited: Awaited) {
+        let account = &mut self.account;
+        if account.is_busy() {
+            return;
+        }
+        account.edited();
+        account.users.done = None;
+        account.awaited = Some(awaited);
+        self.services.ask(question);
     }
 
     fn change_password(&mut self) {
         let account = &mut self.account;
-        if account.is_waiting || account.blocked_until.is_some() {
+        if account.is_busy() {
             return;
         }
         account.is_changed = false;
-        let (old, new) = (account.old.text(), account.new.text());
+        let old = account.old.text().to_owned();
+        let new = account.new.text().to_owned();
         let problem = if old.is_empty() {
             Some((OLD, "Scrivi la password attuale"))
         } else if new.is_empty() {
@@ -275,9 +356,11 @@ impl Settings {
             account.refuse(id, problem);
             return;
         }
-        account.error = None;
-        account.is_waiting = true;
-        self.services.change_password(old, new);
+        let question = Question::ChangePassword {
+            old: &old,
+            new: &new,
+        };
+        self.ask(&question, Awaited::Password);
     }
 
     pub(crate) fn account_focus(&self) -> Option<(u32, WidgetId)> {
@@ -285,7 +368,7 @@ impl Settings {
     }
 
     pub(crate) fn account_pause(&self) -> Option<Duration> {
-        if self.account.is_waiting {
+        if self.account.is_waiting() {
             Some(POLL)
         } else {
             let end = self.account.blocked_until?;
@@ -296,12 +379,44 @@ impl Settings {
     }
 
     pub(crate) fn work_on_account(&mut self) -> bool {
-        if self.account.is_waiting {
-            let answer = self.services.password_changed();
-            return answer.map(|answer| self.account.answered(answer)).is_some();
+        if self.account.is_waiting() {
+            let Some(answer) = self.services.answer() else {
+                return false;
+            };
+            match self.account.awaited.take() {
+                Some(Awaited::Administration) => self.administered(answer),
+                Some(Awaited::Change(done)) => self.users_changed(answer, done),
+                Some(Awaited::Password) | None => self.account.answered(answer),
+            }
+            return true;
         }
         let is_blocked = self.account.blocked_until.is_some();
         self.account.count_down();
         is_blocked
     }
+}
+
+/// Campo con il nome sopra.
+pub(crate) fn field(
+    id: WidgetId,
+    label: &str,
+    edit: &TextEdit,
+    error: Option<String>,
+    scale: f32,
+) -> Node {
+    Node::column([
+        Node::text(label, TextRole::Label),
+        Node::field(id, label, label, edit).error(error),
+    ])
+    .gap(base::SPACE_1)
+    .width(Length::Fixed(WIDTH * scale))
+}
+
+/// Una modifica riuscita.
+pub(crate) fn done(text: &str) -> Node {
+    Node::row([
+        Node::icon("check", 20.0),
+        Node::paragraph(text, TextRole::Body),
+    ])
+    .gap(base::SPACE_2)
 }

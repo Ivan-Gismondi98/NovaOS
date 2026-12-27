@@ -8,10 +8,14 @@ use nova_permissions::Resource;
 use nova_preferences::{Gestures, Preferences};
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Catalog, Preferences as SoundPreferences};
-use rusty_settings::{Entry, Grant, Permission, Refusal, Role, Sounds, User, facts, heard};
+use rusty_settings::{
+    Entry, Grant, Permission, Question, Refusal, Role, Sounds, User, facts, heard,
+};
 
 const CATALOG: &str = include_str!("../../../../assets/audio/catalogo.txt");
 
+/// Password di mario, come in `src/program.rs`.
+pub(crate) const MARIO: &str = "cavallo batteria graffetta";
 /// Password di anna, scelta dalle prove del servizio delle identità.
 pub(crate) const PASSWORD: &str = "sole in terrazza";
 
@@ -23,6 +27,8 @@ struct World {
     applications: Vec<Entry>,
     sounds: SoundPreferences,
     user: User,
+    /// Come li crea `prepare`, in `src/program.rs`.
+    users: Vec<User>,
     password: String,
     answer: Option<Result<(), Refusal>>,
 }
@@ -65,7 +71,21 @@ impl Services {
                     _ => Role::Standard,
                 },
             },
-            password: PASSWORD.into(),
+            users: [
+                ("mario", Role::Administrator),
+                ("anna", Role::Standard),
+                ("luca", Role::Standard),
+            ]
+            .map(|(name, role)| User {
+                name: name.into(),
+                role,
+            })
+            .into(),
+            password: match name {
+                "mario" => MARIO,
+                _ => PASSWORD,
+            }
+            .into(),
             answer: None,
         })))
     }
@@ -180,11 +200,32 @@ impl rusty_settings::Services for Services {
         Ok(self.0.borrow().user.clone())
     }
 
-    fn change_password(&mut self, old: &str, new: &str) {
+    fn ask(&mut self, question: &Question<'_>) {
         let mut world = self.0.borrow_mut();
-        let is_right = world.password == old;
-        if is_right {
-            world.password = new.into();
+        let person = |name: &str, role| User {
+            name: name.into(),
+            role,
+        };
+        let is_right = match *question {
+            Question::ChangePassword { old, .. } => world.password == old,
+            Question::Administer { password } => world.password == password,
+            _ => true,
+        };
+        let place = |users: &[User], name: &str| users.iter().position(|user| user.name == name);
+        match *question {
+            Question::ChangePassword { new, .. } if is_right => world.password = new.into(),
+            Question::Create { name, role, .. } => world.users.push(person(name, role)),
+            Question::SetRole { name, role } => {
+                if let Some(index) = place(&world.users, name) {
+                    world.users[index].role = role;
+                }
+            }
+            Question::Delete { name } => {
+                if let Some(index) = place(&world.users, name) {
+                    world.users.remove(index);
+                }
+            }
+            _ => {}
         }
         world.answer = Some(if is_right {
             Ok(())
@@ -193,7 +234,11 @@ impl rusty_settings::Services for Services {
         });
     }
 
-    fn password_changed(&mut self) -> Option<Result<(), Refusal>> {
+    fn users(&mut self) -> Result<Vec<User>, Refusal> {
+        Ok(self.0.borrow().users.clone())
+    }
+
+    fn answer(&mut self) -> Option<Result<(), Refusal>> {
         self.0.borrow_mut().answer.take()
     }
 
