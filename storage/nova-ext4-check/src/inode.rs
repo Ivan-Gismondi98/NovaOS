@@ -17,7 +17,7 @@ const UNKNOWN: u32 = 0x4 | 0x800 | 0x10_0000 | 0x20_0000 | 0x1000_0000;
 const BLOCKS: usize = 0x28;
 const BLOCKS_LENGTH: usize = 60;
 const SHORT: usize = 128;
-const ATTRIBUTES_MAGIC: u32 = 0xea02_0000;
+pub(crate) const ATTRIBUTES_MAGIC: u32 = 0xea02_0000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -107,12 +107,61 @@ impl Inode {
         self.flags() & EXTENTS != 0
     }
 
+    /// Sostituisce gli elenchi dei blocchi.
+    pub(crate) fn set_area(&mut self, area: &[u8; BLOCKS_LENGTH], has_extents: bool) {
+        self.raw[BLOCKS..BLOCKS + BLOCKS_LENGTH].copy_from_slice(area);
+        let flags = match has_extents {
+            true => self.flags() | EXTENTS,
+            false => self.flags() & !EXTENTS,
+        };
+        put_u32(&mut self.raw, 0x20, flags);
+    }
+
+    /// Al posto dei blocchi c'è altro, come il numero di un dispositivo.
+    pub(crate) fn set_no_extents(&mut self) {
+        let flags = self.flags() & !EXTENTS;
+        put_u32(&mut self.raw, 0x20, flags);
+    }
+
+    /// Rende accettabili i campi che non riguardano i blocchi. Se la somma non garantisce la descrizione, i permessi
+    /// tornano quelli del solo proprietario: quelli letti potrebbero aprire il file a tutti.
+    pub(crate) fn clean(&mut self, kind: Kind, is_certain: bool) {
+        if !is_certain || self.kind() != Some(kind) {
+            let kind = match kind {
+                Kind::File => 0o100_600,
+                Kind::Directory => 0o40_700,
+                Kind::Link => 0o120_777,
+                Kind::Special(_) => self.mode() & 0o170_000 | 0o600,
+            };
+            put_u16(&mut self.raw, 0, kind);
+        }
+        let flags = self.flags() & !(UNKNOWN | HUGE | INDEXED);
+        put_u32(&mut self.raw, 0x20, flags);
+        put_u32(&mut self.raw, 0x14, 0);
+        put_u32(&mut self.raw, 0x70, 0);
+        if self.links() == 0 {
+            self.set_links(1);
+        }
+        if self.has_valid_fields() {
+            return;
+        }
+        // Gli attributi accanto al file non sono leggibili, o non si sa dove comincino.
+        const EXTRA: usize = 32;
+        let extra = usize::from(u16_at(&self.raw, SHORT));
+        if extra > self.raw.len() - SHORT || !extra.is_multiple_of(4) {
+            let extra = EXTRA.min(self.raw.len() - SHORT);
+            put_u16(&mut self.raw, SHORT, extra as u16);
+        }
+        let start = SHORT + usize::from(u16_at(&self.raw, SHORT));
+        self.raw[start..].fill(0);
+    }
+
     /// Dove cominciano gli elenchi dei blocchi, o il testo di un collegamento breve.
     pub(crate) fn area(&self) -> &[u8] {
         &self.raw[BLOCKS..BLOCKS + BLOCKS_LENGTH]
     }
 
-    fn is_short_link(&self) -> bool {
+    pub(crate) fn is_short_link(&self) -> bool {
         self.kind() == Some(Kind::Link) && !self.has_extents() && self.size() < 60
     }
 
@@ -205,6 +254,11 @@ impl Inode {
     /// Blocco con altri attributi, zero se assente.
     pub(crate) fn attributes(&self) -> u64 {
         u64::from(u16_at(&self.raw, 0x76)) << 32 | u64::from(u32_at(&self.raw, 0x68))
+    }
+
+    pub(crate) fn set_attributes(&mut self, block: u64) {
+        put_u32(&mut self.raw, 0x68, block as u32);
+        put_u16(&mut self.raw, 0x76, (block >> 32) as u16);
     }
 
     /// Campi che nessun controllo sui blocchi rivelerebbe. Serve quando la somma è sbagliata: qualunque campo può
@@ -347,6 +401,50 @@ pub(crate) fn are_attributes_valid(list: &[u8], hidden: usize) -> bool {
         }
         at += (16 + name.len()).next_multiple_of(4);
     }
+}
+
+/// Un blocco con gli attributi ancora validi di uno danneggiato. `None` se non ne resta nessuno.
+pub(crate) fn valid_attributes(data: &[u8]) -> Option<Vec<u8>> {
+    const HEADER: usize = 32;
+    let mut new = alloc::vec![0; data.len()];
+    let (mut from, mut to, mut end) = (HEADER, HEADER, data.len());
+    while let Some(entry) = data.get(from..).filter(|entry| entry.len() >= 16) {
+        if u32_at(entry, 0) == 0 {
+            break;
+        }
+        let space = (16 + usize::from(entry[0])).next_multiple_of(4);
+        let Some(entry) = entry.get(..space) else {
+            break;
+        };
+        from += space;
+        // Il solo elemento, seguito dalla fine dell'elenco, si controlla come un elenco intero.
+        let length = u32_at(entry, 8) as usize;
+        let place = usize::from(u16_at(entry, 2));
+        let value = match length {
+            0 => Some(&[][..]),
+            _ => data.get(place..place.saturating_add(length)),
+        };
+        let mut alone = entry.to_vec();
+        put_u16(&mut alone, 2, (space + 4) as u16);
+        alone.extend([0; 4]);
+        alone.extend(value.unwrap_or_default());
+        let value = value.filter(|_| are_attributes_valid(&alone, 0));
+        let Some(value) = value else {
+            continue;
+        };
+        let start = end.checked_sub(value.len().next_multiple_of(4));
+        let Some(start) = start.filter(|start| *start >= to + space + 4) else {
+            break;
+        };
+        new[to..to + space].copy_from_slice(entry);
+        put_u16(&mut new, to + 2, if length == 0 { 0 } else { start as u16 });
+        new[start..start + value.len()].copy_from_slice(value);
+        (to, end) = (to + space, start);
+    }
+    put_u32(&mut new, 0, ATTRIBUTES_MAGIC);
+    put_u32(&mut new, 4, 1);
+    put_u32(&mut new, 8, 1);
+    (to > HEADER).then_some(new)
 }
 
 fn attribute_sum(name: &[u8], value: &[u8]) -> u32 {

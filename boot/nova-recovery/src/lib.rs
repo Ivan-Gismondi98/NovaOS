@@ -2,7 +2,8 @@
 //!
 //! Si usa da un altro ambiente, quando il sistema sul disco non è in esecuzione. [`inspect`] legge
 //! soltanto. Ogni riparazione va confermata dall'utente e si rifiuta se intanto il disco è cambiato.
-//! **Solo [`repair_data`] scrive tra i dati dell'utente, senza eliminare nulla.**
+//! **Tra i dati dell'utente scrivono solo [`repair_data`], che non elimina nulla, ed [`eliminate_data`], che richiede una
+//! conferma per ogni file.**
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -15,8 +16,8 @@ use core::cell::RefCell;
 
 use nova_boot_slots::{COPIES, STATE_PARTITION, Sector, Slot, State, Status, Version};
 pub use nova_ext4_check::{
-    CONTENT, Damage, Fate, Item, Loss, Losses, NAMELESS, Outcome, Overlay, Path, Problem, REPORT,
-    Report as DataReport, Rescued,
+    CONTENT, Confirmed, Damage, Effect, Fate, Item, Loss, Losses, NAMELESS, Operation, Outcome,
+    Overlay, Path, Problem, REPORT, Report as DataReport, Rescued,
 };
 use nova_filesystem::{Disk, DiskError, Ext4FileSystem, Now};
 use nova_install_plan::{EFI_SYSTEM, SYSTEM_BOOT};
@@ -240,6 +241,30 @@ pub fn rescue_data<D: Disk>(
 ) -> Result<Rescued, Error> {
     let mut area = Area::read_only(disk, report.parts.data);
     Ok(nova_ext4_check::rescue(&mut &mut area, target, now, show)?)
+}
+
+/// Dice che cosa resterebbe di un file dopo l'eliminazione delle parti irrecuperabili. Non modifica il disco.
+pub fn preview_data<D: Disk>(
+    disk: &mut D,
+    report: &Report,
+    loss: &Loss,
+    now: Now,
+) -> Result<Effect, Error> {
+    let mut area = Area::read_only(disk, report.parts.data);
+    Ok(nova_ext4_check::preview(&mut &mut area, loss, now)?)
+}
+
+/// Elimina le parti irrecuperabili di un solo file o cartella, che l'utente ha visto e accettato di perdere. **Dopo
+/// l'ultima va ripetuta [`repair_data`].**
+pub fn eliminate_data<D: Disk>(
+    disk: &mut D,
+    report: &Report,
+    loss: Confirmed,
+    now: Now,
+) -> Result<Operation, Error> {
+    check(disk, report)?;
+    let mut area = Area::new(disk, report.parts.data);
+    Ok(nova_ext4_check::eliminate(&mut &mut area, loss, now)?)
 }
 
 /// Corregge il filesystem dei dati, se si può fare senza perdere nulla. Altrimenti non scrive.

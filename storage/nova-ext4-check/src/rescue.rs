@@ -205,7 +205,7 @@ impl<D: Disk> Rescue<'_, '_, D> {
             for block in *start..start + count {
                 let data = self.volume.block(block)?;
                 let found = directory::readable(&data).into_iter();
-                names.extend(found.map(|(number, name)| (number, name.to_vec())));
+                names.extend(found.map(|entry| (entry.number, entry.name.to_vec())));
             }
         }
         Ok((names, self.missing.get() == before))
@@ -515,7 +515,7 @@ impl<D: Disk> Rescue<'_, '_, D> {
 }
 
 /// Byte da copiare. Una dimensione incerta vale solo se va d'accordo con i blocchi: una sbagliata riempirebbe il disco.
-fn length(inode: &Inode, pieces: &Pieces, is_certain: bool, block_size: u64) -> u64 {
+pub(crate) fn length(inode: &Inode, pieces: &Pieces, is_certain: bool, block_size: u64) -> u64 {
     let last = pieces.list.last();
     let end = last.map_or(0, |piece| (piece.at + piece.count) * block_size);
     let is_long_enough = inode.size() >= end.saturating_sub(block_size);

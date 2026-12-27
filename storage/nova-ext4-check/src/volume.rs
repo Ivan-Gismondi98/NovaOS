@@ -143,6 +143,15 @@ impl<'a, D: Disk> Volume<'a, D> {
         Ok(Inode { raw, number })
     }
 
+    /// Scrive la descrizione di un file, con la sua somma.
+    pub(crate) fn write_inode(&mut self, inode: &mut Inode) -> Result<(), DiskError> {
+        inode.seal(&self.superblock);
+        let (block, at) = self.inode_place(inode.number);
+        let mut data = self.block(block)?;
+        data[at..at + inode.raw.len()].copy_from_slice(&inode.raw);
+        self.write_block(block, &data)
+    }
+
     /// Blocco che contiene la descrizione di un file, e posizione al suo interno.
     pub(crate) fn inode_place(&self, number: u32) -> (u64, usize) {
         let superblock = &self.superblock;

@@ -56,15 +56,11 @@ pub(crate) fn entries(data: &[u8], has_sum: bool) -> Option<Vec<Entry<'_>>> {
         });
         at += space;
     }
-    let is_sealed = || {
-        let seal = &data[end..];
-        u32_at(seal, 0) == 0 && usize::from(u16_at(seal, 4)) == SEAL && seal[6..8] == [0, SEAL_KIND]
-    };
-    (!has_sum || is_sealed()).then_some(found)
+    (!has_sum || has_seal(data)).then_some(found)
 }
 
-/// Numeri e nomi che si leggono ancora in un blocco, fino al primo elemento non valido.
-pub(crate) fn readable(data: &[u8]) -> Vec<(u32, &[u8])> {
+/// Elementi che si leggono ancora in un blocco, fino al primo non valido.
+pub(crate) fn readable(data: &[u8]) -> Vec<Entry<'_>> {
     let mut found = Vec::new();
     let mut at = 0;
     while let Some(entry) = data.get(at..).filter(|entry| entry.len() >= SEAL) {
@@ -84,12 +80,68 @@ pub(crate) fn readable(data: &[u8]) -> Vec<(u32, &[u8])> {
                 break;
             }
             if !matches!(name, b"." | b"..") {
-                found.push((number, name));
+                found.push(Entry {
+                    at,
+                    number,
+                    name,
+                    kind: entry[7],
+                    space,
+                });
             }
         }
         at += space;
     }
     found
+}
+
+/// Blocchi di una cartella con questi elementi, numero, tipo e nome, preceduti da quelli che indicano la cartella
+/// stessa e quella superiore.
+pub(crate) fn build(
+    (number, parent): (u32, u32),
+    names: &[(u32, u8, Vec<u8>)],
+    size: usize,
+    seed: Option<u32>,
+) -> Vec<Vec<u8>> {
+    const FOLDER: u8 = 2;
+    let end = size - if seed.is_some() { SEAL } else { 0 };
+    let own: [(u32, u8, &[u8]); 2] = [(number, FOLDER, b"."), (parent, FOLDER, b"..")];
+    let names = names
+        .iter()
+        .map(|(number, kind, name)| (*number, *kind, &name[..]));
+    let mut blocks = Vec::new();
+    let mut data = vec![0; size];
+    let (mut at, mut last) = (0, 0);
+    let mut close = |mut data: Vec<u8>, last: usize| {
+        put_u16(&mut data, last + 4, (end - last) as u16);
+        if let Some(seed) = seed {
+            put_u16(&mut data, end + 4, SEAL as u16);
+            data[end + 7] = SEAL_KIND;
+            seal(&mut data, seed);
+        }
+        blocks.push(data);
+    };
+    for (number, kind, name) in own.into_iter().chain(names) {
+        let space = (HEADER + name.len()).next_multiple_of(4);
+        if at + space > end {
+            close(core::mem::replace(&mut data, vec![0; size]), last);
+            at = 0;
+        }
+        put_u32(&mut data, at, number);
+        put_u16(&mut data, at + 4, space as u16);
+        data[at + 6] = name.len() as u8;
+        data[at + 7] = kind;
+        data[at + HEADER..at + HEADER + name.len()].copy_from_slice(name);
+        last = at;
+        at += space;
+    }
+    close(data, last);
+    blocks
+}
+
+/// Il blocco finisce con il posto per una somma.
+pub(crate) fn has_seal(data: &[u8]) -> bool {
+    let seal = &data[data.len() - SEAL..];
+    u32_at(seal, 0) == 0 && usize::from(u16_at(seal, 4)) == SEAL && seal[6..8] == [0, SEAL_KIND]
 }
 
 pub(crate) fn is_intact(data: &[u8], seed: u32) -> bool {

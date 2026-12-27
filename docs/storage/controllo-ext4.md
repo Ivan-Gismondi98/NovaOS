@@ -6,7 +6,7 @@ Lo usa la [riparazione](../boot/riparazione.md) del sistema. **Manca ancora il p
 
 ## Regola
 
-**Non elimina mai nulla.** Corregge solo ciò che si ricava dal resto del filesystem o da una seconda copia. Se anche un solo file è danneggiato in modo che non si sa più quali blocchi occupa, non scrive niente: potrebbe considerarli liberi, e un nuovo file li coprirebbe. In quel caso si [copiano altrove](#recupero-su-un-altro-disco) i file ancora leggibili.
+**La riparazione non elimina mai nulla.** Corregge solo ciò che si ricava dal resto del filesystem o da una seconda copia. Se anche un solo file è danneggiato in modo che non si sa più quali blocchi occupa, non scrive niente: potrebbe considerarli liberi, e un nuovo file li coprirebbe. In quel caso si [copiano altrove](#recupero-su-un-altro-disco) i file ancora leggibili, poi si può [eliminare ciò che è perso](#eliminazione-con-conferma), una conferma alla volta.
 
 ## Ciò che corregge
 
@@ -64,7 +64,31 @@ Il rapporto elenca:
 
 Un settore illeggibile non ferma la copia e non si prova a leggerlo due volte: un disco guasto impiega secondi per ognuno e può peggiorare. Dopo 100 000 gruppi di settori illeggibili il disco si considera scollegato.
 
-Esame e recupero sono le prime due delle quattro tappe della decisione [0193](../decisions/0193-riparazione-che-elimina.md). Seguiranno l'eliminazione con una conferma per ogni file e la finestra per l'utente.
+## Eliminazione con conferma
+
+`eliminate` accetta **una sola perdita confermata alla volta**. Chi la chiama mostra prima all'utente la perdita e, con `preview`, ciò che resterebbe. Nulla avviene da solo.
+
+| Danno | Che cosa resta dopo la conferma |
+|---|---|
+| Contenuto non più raggiungibile per intero | Il file, con le parti leggibili e zeri al posto delle altre |
+| Blocchi in comune | Entrambi i file, ognuno con una copia propria. Uno dei due può essere sbagliato |
+| Cartella danneggiata | La cartella, con i nomi che si leggono. Il resto torna in `lost+found` |
+| Cartella con più nomi, o che contiene sé stessa | Il nome giusto, oppure torna in `lost+found` |
+| Nome senza file | Nulla: si elimina solo il nome |
+| Attributi non validi | Il file, con gli attributi ancora validi |
+| Registro danneggiato | Un registro vuoto. Le modifiche non completate si perdono |
+| Collegamento illeggibile, o file senza nome né contenuto | Nulla |
+
+Le protezioni:
+
+- la conferma vale solo per ciò che è stato mostrato: se il file cambia, o la conferma è già stata usata, l'operazione si rifiuta;
+- l'operazione si prova prima in memoria: se danneggerebbe un altro file, non si scrive nulla;
+- ciò che resta si scrive in blocchi che nessuno usa, e prende il posto di prima con una sola scrittura. Dopo un'interruzione si ripetono esame e conferma;
+- il filesystem resta in sola lettura fino alla riparazione, da ripetere dopo l'ultima conferma.
+
+Ogni operazione restituisce una riga di rapporto con data, percorso, danno ed effetto. Chi la chiama la conserva fuori dal disco riparato, se può.
+
+Esame, recupero ed eliminazione sono le prime tre delle quattro tappe della decisione [0193](../decisions/0193-riparazione-che-elimina.md). Manca la finestra per l'utente.
 
 ## Interruzioni
 
@@ -80,9 +104,11 @@ Su Linux, con `e2fsck` come giudice indipendente:
 - fino a tre byte cambiati a caso nelle strutture: 150 volte per ognuno dei cinque dischi, 12 in `cargo nova check`. Nessun danno sfuggito, nessuna riparazione respinta da `e2fsck`, nessun file perso, e l'elenco delle perdite mai vuoto quando la riparazione si rifiuta;
 - percorsi, dimensioni e parti leggibili di file, cartelle e attributi danneggiati apposta;
 - recupero su ext4 e exFAT di dischi integri, con danni a caso, con settori illeggibili e con cartelle che si contengono a vicenda: ogni file è uguale all'originale oppure compare nel rapporto, e il disco di partenza non cambia mai;
+- eliminazione di ogni tipo di perdita, anche con danni a caso: poi `e2fsck` non trova errori e manca solo ciò che è stato confermato;
+- un'interruzione a ogni scrittura dell'eliminazione, e conferme vecchie o già usate;
 - destinazione piena, che si interrompe o che non accetta un nome.
 
-`cargo nova fuzz ext4-riparazione` ed `ext4-recupero` provano anche dischi preparati apposta per trarre in inganno. In QEMU, nello scenario `recupero` il disco perde anche le mappe dello spazio libero dei dati, e il supporto le ricostruisce. Prima danneggia una cartella in una copia in memoria, e controlla che l'elenco indichi solo quella. Da quella copia recupera i file su un secondo disco virtuale, che poi si rilegge da Linux.
+`cargo nova fuzz ext4-riparazione`, `ext4-recupero` ed `ext4-eliminazione` provano anche dischi preparati apposta per trarre in inganno. In QEMU, nello scenario `recupero` il disco perde le mappe dello spazio libero dei dati e l'elenco dei blocchi di un file. Il supporto indica quel file, copia gli altri su un secondo disco virtuale, si rifiuta di procedere senza conferma, poi elimina e ripara. `e2fsck` e Linux controllano entrambi i dischi.
 
 ## Limiti attuali
 
@@ -90,7 +116,10 @@ Su Linux, con `e2fsck` come giudice indipendente:
 - Un filesystem sotto i 128 MiB, con blocchi da 4 KiB, non ha una seconda copia della descrizione.
 - Senza somme di controllo, come nei dischi preparati da sistemi vecchi, alcuni valori sbagliati della descrizione non si riconoscono.
 - Rifiuta i filesystem che usano funzioni non previste, come cifratura e quote.
-- Non elimina i nomi che non portano a nulla e non separa due file con blocchi in comune: serve una scelta dell'utente, prevista dalla decisione [0193](../decisions/0193-riparazione-che-elimina.md) e non ancora realizzata.
+- L'eliminazione usa spazio libero: se il disco è pieno si rifiuta. La prova in memoria arriva a 256 MiB di blocchi in comune, poi si rifiuta.
+- Non può sistemare gli altri file interni di ext4, né un registro di cui non si conosce più la posizione. In quel caso si rifiuta.
+- Un file rimasto senza nome torna in `lost+found` con il suo numero: non si prova a indovinare quale nome avesse, perché potrebbe essere quello di un altro.
+- Se la descrizione di un file è alterata, i permessi tornano quelli del solo proprietario.
 - L'elenco delle perdite si ferma a 10 000 problemi, e a 64 percorsi per file. Se un settore non si legge, l'esame si interrompe: il recupero invece prosegue.
 - Le parti di un file mai scritte non si distinguono da quelle perse.
 - In memoria tiene le mappe dell'intero disco: circa 32 MiB per ogni TiB, più qualche decina di byte per file. La durata su un disco grande non è stata misurata.

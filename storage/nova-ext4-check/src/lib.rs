@@ -4,7 +4,7 @@
 //! mai nulla**: se anche un solo file è danneggiato in modo che i suoi blocchi non si conoscono più, non scrive niente,
 //! perché potrebbe considerarli liberi. Si può ripetere dopo un'interruzione. In quel caso [`losses`] dice quali file
 //! sono coinvolti e quanto se ne legge ancora, anche questa volta senza scrivere. [`rescue`] copia su un altro disco
-//! tutto ciò che si legge.
+//! tutto ciò che si legge, ed [`eliminate`] toglie ciò che è perso, un file alla volta e solo con una conferma.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -12,10 +12,12 @@
 extern crate alloc;
 
 mod directory;
+mod eliminate;
 mod hash;
 mod inode;
 mod layout;
 mod losses;
+mod map;
 mod overlay;
 mod patient;
 mod pieces;
@@ -31,6 +33,7 @@ use alloc::vec::Vec;
 use nova_filesystem::{Ext4FileSystem, Now};
 use nova_vfs::{Disk, DiskError, FileSystem, Kind, Name};
 
+pub use eliminate::{Confirmed, Effect, Operation, eliminate, preview};
 pub use losses::{Damage, Loss, Losses, Path, losses};
 pub use overlay::Overlay;
 pub use rescue::{CONTENT, NAMELESS, REPORT, rescue};
@@ -158,6 +161,10 @@ pub enum Error {
     Unsupported,
     /// Il disco si può solo leggere.
     ReadOnly,
+    /// L'esame non corrisponde più al disco, o restano modifiche in sospeso: va ripetuto.
+    Changed,
+    /// Lo spazio libero non basta per conservare ciò che resta.
+    Full,
     /// Il disco su cui si copia non permette di continuare.
     Target(nova_vfs::Error),
 }

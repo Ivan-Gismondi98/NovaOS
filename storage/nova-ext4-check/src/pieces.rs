@@ -9,12 +9,12 @@ use crate::inode::Inode;
 use crate::layout::{u16_at, u32_at};
 use crate::volume::{Used, Volume};
 
-const HEADER: usize = 12;
-const EXTENT: usize = 12;
-const MAGIC: u16 = 0xf30a;
+pub(crate) const HEADER: usize = 12;
+pub(crate) const EXTENT: usize = 12;
+pub(crate) const MAGIC: u16 = 0xf30a;
 const MAX_LEVEL: u16 = 5;
 /// Lunghezza massima di un extent scritto. Oltre, lo spazio è solo riservato.
-const WRITTEN: u32 = 0x8000;
+pub(crate) const WRITTEN: u32 = 0x8000;
 
 /// Blocchi vicini, sia nel file sia sul disco.
 pub(crate) struct Piece {
@@ -30,6 +30,8 @@ pub(crate) struct Pieces {
     pub(crate) list: Vec<Piece>,
     /// Blocchi che indicano gli altri, e quello degli attributi.
     pub(crate) nodes: BTreeSet<u64>,
+    /// Spazio riservato e mai scritto, come inizio e lunghezza.
+    pub(crate) reserved: Vec<(u64, u64)>,
     /// Qualcosa non è valido ed è stato saltato.
     pub(crate) has_gaps: bool,
     /// Posizione del prossimo blocco.
@@ -79,10 +81,20 @@ impl Pieces {
         self.list.iter().map(|piece| piece.count).sum()
     }
 
+    /// Byte trovati in un file lungo `size`.
+    pub(crate) fn bytes(&self, block_size: u64, size: u64) -> u64 {
+        let lengths = self.list.iter().map(|piece| {
+            let start = piece.at * block_size;
+            size.saturating_sub(start).min(piece.count * block_size)
+        });
+        lengths.sum()
+    }
+
     /// Tutti i blocchi occupati, come inizio e lunghezza.
     pub(crate) fn places(&self) -> impl Iterator<Item = (u64, u64)> {
         let list = self.list.iter().map(|piece| (piece.block, piece.count));
-        list.chain(self.nodes.iter().map(|block| (*block, 1)))
+        let nodes = self.nodes.iter().map(|block| (*block, 1));
+        list.chain(nodes).chain(self.reserved.iter().copied())
     }
 
     fn extents<D: Disk>(
@@ -130,6 +142,8 @@ impl Pieces {
                 });
             } else if length <= WRITTEN {
                 self.has_gaps = true;
+            } else if is_free(system, block, u64::from(length - WRITTEN)) {
+                self.reserved.push((block, u64::from(length - WRITTEN)));
             }
         }
         Ok(())
@@ -165,21 +179,25 @@ impl Pieces {
     }
 
     fn add(&mut self, block: u64) {
-        let at = self.next;
-        match self.list.last_mut() {
-            Some(last) if last.at + last.count == at && last.block + last.count == block => {
-                last.count += 1;
-            }
-            _ => self.list.push(Piece {
-                at,
-                block,
-                count: 1,
-            }),
+        push(&mut self.list, self.next, block);
+    }
+}
+
+/// Aggiunge un blocco alla fine, unito al precedente se è vicino.
+pub(crate) fn push(list: &mut Vec<Piece>, at: u64, block: u64) {
+    match list.last_mut() {
+        Some(last) if last.at + last.count == at && last.block + last.count == block => {
+            last.count += 1;
         }
+        _ => list.push(Piece {
+            at,
+            block,
+            count: 1,
+        }),
     }
 }
 
 /// I blocchi esistono e non appartengono alle strutture del filesystem.
-fn is_free(system: &Used, start: u64, length: u64) -> bool {
+pub(crate) fn is_free(system: &Used, start: u64, length: u64) -> bool {
     system.has(start, length) && !system.is_any(start, length)
 }

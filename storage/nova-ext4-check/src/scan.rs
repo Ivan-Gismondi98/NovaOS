@@ -95,6 +95,10 @@ pub(crate) struct Scan {
     attributes: BTreeMap<u64, u32>,
     parents: BTreeMap<u32, u32>,
     upward: BTreeMap<u32, Upward>,
+    /// Cartelle con una struttura non valida.
+    pub(crate) broken: BTreeSet<u32>,
+    /// Cartelle con più nomi, o che non si raggiungono dalla radice.
+    pub(crate) misplaced: BTreeSet<u32>,
 }
 
 /// Esamina il disco. In `volume` descrizione e gruppi sono già corretti, ma solo in memoria.
@@ -139,6 +143,11 @@ impl Scan {
     pub(crate) fn lost_and_found(&self) -> Option<&Folder> {
         let number = self.found?;
         self.folders.iter().find(|folder| folder.number == number)
+    }
+
+    /// File e cartelle con una descrizione valida.
+    pub(crate) fn numbers(&self) -> BTreeSet<u32> {
+        self.files.keys().copied().collect()
     }
 
     /// Vero se il registro contiene modifiche da completare.
@@ -320,6 +329,7 @@ impl Scan {
         let folders = core::mem::take(&mut self.folders);
         for folder in &folders {
             if !self.directory(volume, folder)? {
+                self.broken.insert(folder.number);
                 self.report.add(Problem::Directory(folder.number));
             }
         }
@@ -474,6 +484,7 @@ impl Scan {
             files.filter(|(_, file)| file.kind == Kind::Directory)
         };
         if !folders().any(|(number, _)| *number == ROOT) {
+            self.broken.insert(ROOT);
             self.report.add(Problem::Directory(ROOT));
         }
         let mut reached = BTreeSet::new();
@@ -486,11 +497,13 @@ impl Scan {
                 next.extend(children.get(&number).into_iter().flatten());
             }
         }
-        for (number, file) in folders() {
-            // Due nomi, oppure cartelle una dentro l'altra senza fine.
-            if file.names > 1 || !reached.contains(number) {
-                self.report.add(Problem::Directory(*number));
-            }
+        // Due nomi, oppure cartelle una dentro l'altra senza fine.
+        let misplaced = folders()
+            .filter(|(number, file)| file.names > 1 || !reached.contains(number))
+            .map(|(number, _)| *number);
+        self.misplaced = misplaced.collect();
+        for number in &self.misplaced {
+            self.report.add(Problem::Directory(*number));
         }
         for (number, upward) in &self.upward {
             let parent = match *number {

@@ -32,6 +32,7 @@ Si eseguono insieme tanti bersagli quanti sono i processori. Il seme, mostrato a
 | `ext4-lettura`, `ext4-scrittura` | Dischi del sistema, anche modificandoli |
 | `ext4-riparazione` | Dischi del sistema danneggiati, da controllare e correggere |
 | `ext4-recupero` | Gli stessi, da cui copiare i file su un altro disco |
+| `ext4-eliminazione` | Gli stessi, da cui eliminare una alla volta le parti irrecuperabili |
 | `rete` | Pacchetti ricevuti, con connessioni aperte |
 | `certificati`, `firme` | Certificati e firme di chi si presenta con TLS |
 | `hid`, `usb`, `disco-e-schermo` | Descrizioni e risposte di dispositivi USB, dischi e schermi |

@@ -25,13 +25,14 @@ Il responsabile del progetto ha approvato il piano il 27 dicembre 2026, con **un
 
 1. elenco di ciò che si perderebbe, realizzato in `nova-ext4-check`;
 2. recupero su un altro disco, realizzato in `nova-ext4-check`;
-3. eliminazione con conferma;
+3. eliminazione con conferma, realizzata in `nova-ext4-check`;
 4. finestra per l'utente.
 
 Il recupero su un altro disco non è obbligatorio, ma se manca un disco l'utente lo sa prima di ogni conferma.
 
 ## Conseguenze
 
-- Fino alla terza tappa vale il comportamento della 0169: non si elimina nulla.
+- La riparazione da sola si comporta ancora come nella 0169: non elimina nulla. L'eliminazione è un'operazione a parte, che accetta una sola perdita confermata.
+- Finché manca la finestra, l'utente non può ancora usarla: la usano solo le prove.
 - Il recupero lascia un rapporto accanto ai file copiati, e non modifica il disco danneggiato.
 - Il percorso di un file si mostra solo se le cartelle superiori si leggono ancora.
