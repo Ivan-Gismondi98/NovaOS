@@ -50,7 +50,7 @@ Su Linux, con `e2fsck` come giudice indipendente:
 - Un filesystem sotto i 128 MiB, con blocchi da 4 KiB, non ha una seconda copia della descrizione.
 - Senza somme di controllo, come nei dischi preparati da sistemi vecchi, alcuni valori sbagliati della descrizione non si riconoscono.
 - Rifiuta i filesystem che usano funzioni non previste, come cifratura e quote.
-- Non elimina i nomi che non portano a nulla e non separa due file con blocchi in comune: servirebbe una scelta dell'utente.
+- Non elimina i nomi che non portano a nulla e non separa due file con blocchi in comune: serve una scelta dell'utente, prevista dalla decisione [0193](../decisions/0193-riparazione-che-elimina.md) e non ancora realizzata.
 - I file danneggiati si indicano con il numero, non con il percorso.
 - In memoria tiene le mappe dell'intero disco: circa 32 MiB per ogni TiB, più qualche decina di byte per file. La durata su un disco grande non è stata misurata.
 - Provato solo con dischi simulati.
