@@ -333,7 +333,7 @@ fn album(place: &Place) -> Vec<PathBuf> {
 #[test]
 fn an_archive_gives_back_what_it_received() {
     let place = Place::new();
-    let mut pack = Pack::new(album(&place), place.path("a"));
+    let mut pack = Pack::new(album(&place), place.path("a"), 0);
     complete(|| pack.step()).unwrap();
     let archive = place.path("a/Archivio.zip");
     assert_eq!(pack.done(), Some(archive.as_path()));
@@ -347,7 +347,7 @@ fn an_archive_gives_back_what_it_received() {
     assert_eq!(place.tree("a/Archivio"), place.tree("da"));
 
     // Un solo elemento tiene il proprio nome, e non sostituisce quello che c'è.
-    let mut pack = Pack::new(vec![place.path("da/foto")], place.path("da"));
+    let mut pack = Pack::new(vec![place.path("da/foto")], place.path("da"), 0);
     complete(|| pack.step()).unwrap();
     let mut unpack = Unpack::new(place.path("da/foto.zip"), place.path("da"));
     complete(|| unpack.step()).unwrap();
@@ -359,13 +359,13 @@ fn an_archive_gives_back_what_it_received() {
 fn an_interrupted_archive_never_appears() {
     let place = Place::new();
     let sources = album(&place);
-    let mut whole = Pack::new(sources.clone(), place.path("a"));
+    let mut whole = Pack::new(sources.clone(), place.path("a"), 0);
     complete(|| whole.step()).unwrap();
     fs::rename(place.path("a/Archivio.zip"), place.path("prova.zip")).unwrap();
     let before = place.tree("da");
     let is_hidden = |tree: &BTreeMap<String, _>| tree.keys().all(|name| name.starts_with('.'));
     for limit in 0.. {
-        let mut pack = Pack::new(sources.clone(), place.path("a"));
+        let mut pack = Pack::new(sources.clone(), place.path("a"), 0);
         let mut unpack = Unpack::new(place.path("prova.zip"), place.path("a"));
         let mut steps = 0;
         while steps < limit && pack.step().unwrap() {
@@ -398,7 +398,7 @@ fn elements_with_the_same_name_both_enter() {
         place.write("da/uno/nota.txt", b"1"),
         place.write("da/due/nota.txt", b"2"),
     ];
-    let mut pack = Pack::new(sources, place.path("a"));
+    let mut pack = Pack::new(sources, place.path("a"), 0);
     complete(|| pack.step()).unwrap();
     let mut unpack = Unpack::new(place.path("a/Archivio.zip"), place.path("a"));
     complete(|| unpack.step()).unwrap();

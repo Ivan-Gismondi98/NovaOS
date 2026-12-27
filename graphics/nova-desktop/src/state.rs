@@ -130,7 +130,14 @@ pub struct State {
     pub(crate) user: String,
     /// L'utente ha una password con cui sbloccare lo schermo.
     pub(crate) can_lock: bool,
+    /// Ora mostrata all'utente.
     pub(crate) time: String,
+    /// Giorno mostrato all'utente. Vuoto se il computer non lo conosce.
+    pub(crate) date: String,
+    /// Minuti dal 1970 in UTC.
+    utc_minute: u64,
+    /// Quarti d'ora da aggiungere a UTC.
+    utc_quarters: i8,
     pub(crate) installed: Vec<Installed>,
     pub(crate) applications: Applications,
     pub(crate) notifications: Notifications,
@@ -194,9 +201,19 @@ impl State {
         self.can_lock = can_lock;
     }
 
-    /// Ora del computer: per ora non esiste un fuso orario.
-    pub fn set_time(&mut self, minute_of_day: u64) {
-        self.time = format!("{:02}:{:02}", minute_of_day / 60 % 24, minute_of_day % 60);
+    /// Data e ora UTC del computer, in minuti dal 1970. Si mostrano quelle del luogo scelto dall'utente.
+    pub fn set_time(&mut self, minutes: u64) {
+        const DAY: u64 = 24 * 60;
+        self.utc_minute = minutes;
+        let shift = 15 * i64::from(self.utc_quarters);
+        let local = (minutes + DAY).saturating_add_signed(shift);
+        self.time = format!("{:02}:{:02}", local / 60 % 24, local % 60);
+        // Un computer senza orologio conta dal 1970.
+        self.date = if minutes < 366 * DAY {
+            String::new()
+        } else {
+            nova_ui::short_date((local - DAY) * 60)
+        };
     }
 
     pub fn set_installed(&mut self, installed: Vec<Installed>) {
@@ -801,6 +818,11 @@ impl Application for Face<'_> {
 
     fn act(&mut self, action: Action) {
         self.state.act(action);
+    }
+
+    fn zoned(&mut self, utc_quarters: i8) {
+        self.state.utc_quarters = utc_quarters;
+        self.state.set_time(self.state.utc_minute);
     }
 
     fn restyled(&mut self, theme: &ResolvedTheme) {

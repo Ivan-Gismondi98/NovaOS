@@ -21,29 +21,16 @@ pub(crate) fn name(path: &Path) -> String {
         .collect()
 }
 
-/// Giorno del calendario, da un istante in secondi dal 1970. Il fuso orario non è ancora noto al sistema.
-#[must_use]
-pub fn date(seconds: u64) -> String {
-    let (year, month, day) = calendar(seconds);
-    format!("{day:02}/{month:02}/{year}")
+/// L'istante in cui UTC segna la stessa ora che un luogo segna in `seconds`.
+pub(crate) fn local(seconds: u64, utc_quarters: i8) -> u64 {
+    seconds.saturating_add_signed(i64::from(utc_quarters) * 15 * 60)
 }
 
-/// Anno, mese e giorno.
-pub(crate) fn calendar(seconds: u64) -> (u64, u16, u16) {
-    // Anni che iniziano il primo marzo, così il giorno in più è l'ultimo.
-    let days = seconds / 86400 + 719_468;
-    let era = days / 146_097;
-    let day = days % 146_097;
-    let year = (day - day / 1460 + day / 36524 - day / 146_096) / 365;
-    let day = day - (365 * year + year / 4 - year / 100);
-    let month = (5 * day + 2) / 153;
-    let day = day - (153 * month + 2) / 5 + 1;
-    let (month, next) = if month < 10 {
-        (month + 3, 0)
-    } else {
-        (month - 9, 1)
-    };
-    (year + era * 400 + next, month as u16, day as u16)
+/// Giorno del calendario in un luogo, da un istante in secondi dal 1970.
+#[must_use]
+pub fn date(seconds: u64, utc_quarters: i8) -> String {
+    let (year, month, day) = nova_ui::calendar(local(seconds, utc_quarters));
+    format!("{day:02}/{month:02}/{year}")
 }
 
 /// `1 elemento`, `3 elementi`.
@@ -139,10 +126,14 @@ mod tests {
 
     #[test]
     fn dates_are_readable() {
-        assert_eq!(date(0), "01/01/1970");
-        assert_eq!(date(951_782_400), "29/02/2000");
-        assert_eq!(date(1_798_329_600), "27/12/2026");
-        assert_eq!(date(1_798_761_599), "31/12/2026");
-        assert_eq!(date(1_798_761_600), "01/01/2027");
+        assert_eq!(date(0, 0), "01/01/1970");
+        assert_eq!(date(951_782_400, 0), "29/02/2000");
+        assert_eq!(date(1_798_329_600, 0), "27/12/2026");
+        assert_eq!(date(1_798_761_599, 0), "31/12/2026");
+        assert_eq!(date(1_798_761_600, 0), "01/01/2027");
+        // A Roma è già il giorno dopo, a New York è ancora quello prima.
+        assert_eq!(date(1_798_761_599, 4), "01/01/2027");
+        assert_eq!(date(1_798_761_600, -20), "31/12/2026");
+        assert_eq!(date(0, -20), "01/01/1970");
     }
 }

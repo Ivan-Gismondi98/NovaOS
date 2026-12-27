@@ -199,6 +199,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
         Devices::Desktop(Script::Permissions) => Some(desktop::check_permissions),
         Devices::Desktop(Script::Shortcuts) => Some(desktop::check_shortcuts),
+        Devices::Desktop(Script::Zone) => Some(desktop::check_zone),
         Devices::Desktop(Script::Notifications) => Some(desktop::check_notifications),
         Devices::Desktop(Script::Controls) => Some(desktop::check_controls),
         Devices::Desktop(Script::Gestures) => Some(desktop::check_gestures),
@@ -263,6 +264,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Notifications) => volume::check_notifications(&work_dir.0)?,
         Devices::Desktop(Script::Permissions) => volume::check_first_start(&work_dir.0)?,
         Devices::Desktop(Script::Shortcuts) => volume::check_shortcuts(&work_dir.0)?,
+        Devices::Desktop(Script::Zone) => volume::check_zone(&work_dir.0)?,
         Devices::Desktop(Script::Gestures) => volume::check_gestures(&work_dir.0)?,
         Devices::Desktop(Script::Layout) => volume::check_layout(&work_dir.0)?,
         Devices::Desktop(Script::Files) => {
@@ -1120,7 +1122,7 @@ fn for_a_person(args: Vec<OsString>, display: &str) -> Vec<OsString> {
             _ => kept.push(option),
         }
     }
-    kept.extend(["-display", display, "-rtc", "base=localtime"].map(OsString::from));
+    kept.extend(["-display", display, "-rtc", "base=utc"].map(OsString::from));
     kept
 }
 

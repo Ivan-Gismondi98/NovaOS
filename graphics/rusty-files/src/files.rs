@@ -170,6 +170,8 @@ pub struct Files {
     /// Esito dell'ultima azione.
     pub(crate) message: Option<String>,
     pub(crate) has_failed: bool,
+    /// Quarti d'ora da aggiungere a UTC.
+    pub(crate) utc_quarters: i8,
     /// Evento da far sentire. Lo riceve chi può segnalarlo al sistema.
     sound: Option<Play>,
 }
@@ -192,6 +194,7 @@ impl Files {
             is_choosing: false,
             message: None,
             has_failed: false,
+            utc_quarters: 0,
             sound: None,
             root,
         };
@@ -664,7 +667,7 @@ impl Files {
         }
         self.message = None;
         self.job = if command == Command::Compress {
-            Some(Job::Pack(Pack::new(paths, folder)))
+            Some(Job::Pack(Pack::new(paths, folder, self.utc_quarters)))
         } else {
             let archive = paths.pop();
             archive.map(|archive| Job::Unpack(Unpack::new(archive, folder)))
@@ -1158,6 +1161,10 @@ fn move_back(done: &Done) -> io::Result<()> {
 }
 
 impl Application for Files {
+    fn zoned(&mut self, utc_quarters: i8) {
+        self.utc_quarters = utc_quarters;
+    }
+
     fn layers(&self, theme: &ResolvedTheme, width: f32, height: f32) -> Vec<Layer> {
         self.show(theme, width, height)
     }

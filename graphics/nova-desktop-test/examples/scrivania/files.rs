@@ -4,6 +4,7 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use nova_preferences::TimeZone;
 use rusty_files::{Content, Disk, Disks};
 
 use crate::comune::Outcome;
@@ -142,5 +143,6 @@ impl Disks for Sticks {
 /// La data che RustyFiles scrive accanto a ciò che si crea adesso.
 pub(crate) fn today() -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
-    rusty_files::date(now.unwrap_or_default().as_secs())
+    let now = now.unwrap_or_default().as_secs();
+    rusty_files::date(now, nova_time_zone::utc_quarters(TimeZone::INITIAL, now))
 }

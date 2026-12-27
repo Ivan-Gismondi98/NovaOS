@@ -6,7 +6,7 @@ use nova_theme::{
     Color, DockPlacement, DockSize, MinuteOfDay, Motion, TextScale, ThemeError, ThemeId, themes,
 };
 
-use crate::{Appearance, Preferences, Transparency};
+use crate::{Appearance, Preferences, TimeZone, Transparency};
 
 /// Byte di un testo, al massimo.
 pub const MAX_TEXT: usize = 1000;
@@ -215,6 +215,10 @@ impl Preferences {
                     self.lock_after = find(&LOCKS, value)?;
                     13
                 }
+                "fuso-orario" => {
+                    self.time_zone = TimeZone::find(value).ok_or(Error::Value)?;
+                    14
+                }
                 _ if skips_unknown => continue,
                 _ => return Err(Error::Name),
             };
@@ -274,6 +278,7 @@ impl fmt::Display for Preferences {
         let reader = name(&SWITCHES, &self.reads_aloud);
         line("lettore-schermo", format_args!("{reader}"))?;
         let minutes = name(&LOCKS, &self.lock_after);
-        line("blocco-automatico", format_args!("{minutes}"))
+        line("blocco-automatico", format_args!("{minutes}"))?;
+        line("fuso-orario", format_args!("{}", self.time_zone.name()))
     }
 }

@@ -8,7 +8,7 @@ use core::time::Duration;
 
 use nova_compositor::style;
 use nova_display_protocol::control::{self, Access, Timing, reply};
-use nova_preferences::{Appearance, Gestures, Preferences, Transparency};
+use nova_preferences::{Appearance, Gestures, Preferences, TimeZone, Transparency};
 use nova_renderer::VelloEngine;
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
@@ -54,13 +54,34 @@ impl From<CallError> for Problem {
     }
 }
 
-/// Ora del computer e tempo che manca al prossimo minuto. NOVA OS non conosce ancora il fuso orario. Senza data
-/// vale mezzogiorno.
-fn clock() -> (MinuteOfDay, Duration) {
-    let seconds = nova_rt::date().map_or(12 * 3600, |date| date.as_secs() % DAY);
-    let (hour, minute) = ((seconds / 3600) as u8, (seconds / 60 % 60) as u8);
-    let time = MinuteOfDay::new(hour, minute).unwrap_or_else(|| unreachable!());
-    (time, Duration::from_secs(60 - seconds % 60))
+/// L'ora di un luogo.
+struct Clock {
+    time: MinuteOfDay,
+    /// Differenza da UTC.
+    quarters: i8,
+    next_minute: Duration,
+    /// Il cambio dell'ora legale avviene sempre in un quarto d'ora esatto.
+    next_quarter: Duration,
+}
+
+impl Clock {
+    /// Senza data è mezzogiorno.
+    fn read(zone: TimeZone) -> Self {
+        let date = nova_rt::date().map(|date| date.as_secs());
+        let quarters = date.map_or(0, |date| nova_time_zone::utc_quarters(zone, date));
+        let seconds = date.map_or(12 * 3600, |date| {
+            let shift = i64::from(quarters) * i64::from(nova_time_zone::QUARTER);
+            (date % DAY + DAY).wrapping_add_signed(shift) % DAY
+        });
+        let (hour, minute) = ((seconds / 3600) as u8, (seconds / 60 % 60) as u8);
+        let missing = |step: u64| Duration::from_secs(step - seconds % step);
+        Self {
+            time: MinuteOfDay::new(hour, minute).unwrap_or_else(|| unreachable!()),
+            quarters,
+            next_minute: missing(60),
+            next_quarter: missing(15 * 60),
+        }
+    }
 }
 
 /// Canale di chi avvia i programmi.
@@ -106,7 +127,9 @@ pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
     let [driver, inputs, wallpapers, _] = resources;
     let preferences = Preferences::default();
     // I programmi che c'erano già conservano il loro aspetto finché non arriva quello dell'utente.
-    let (theme, _) = preferences.at(clock().0, false).map_err(Problem::Theme)?;
+    let (theme, _) = preferences
+        .at(Clock::read(preferences.time_zone).time, false)
+        .map_err(Problem::Theme)?;
     let mut server = Server {
         manager,
         windows: WindowManager::new(style(&theme), Vec::new()),
@@ -230,18 +253,23 @@ impl Server {
 
     /// Applica delle preferenze a schermi, finestre e programmi. Falso, senza cambiare nulla, se non si può.
     fn style(&mut self, preferences: Preferences) -> bool {
-        let (time, next_minute) = clock();
+        let clock = Clock::read(preferences.time_zone);
         // La misura serve solo se decide il sistema.
         let automatic = preferences.transparency == Transparency::Auto
             && self.screens.has_driver()
             && self.screens.transparency_cost().is_affordable();
-        let Ok((theme, appearance)) = preferences.at(time, automatic) else {
+        let Ok((theme, mut appearance)) = preferences.at(clock.time, automatic) else {
             return false;
         };
+        appearance.utc_quarters = clock.quarters;
         self.preferences = preferences;
         self.is_styled = true;
-        self.next_style =
-            (preferences.appearance == Appearance::Automatic).then(|| nova_rt::now() + next_minute);
+        let wait = if preferences.appearance == Appearance::Automatic {
+            clock.next_minute
+        } else {
+            clock.next_quarter
+        };
+        self.next_style = Some(nova_rt::now() + wait);
         self.screens.set_theme(theme);
         self.windows.set_style(style(&theme), appearance);
         self.reader.turn(appearance.is_read_aloud);

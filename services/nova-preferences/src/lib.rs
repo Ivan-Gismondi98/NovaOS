@@ -16,6 +16,7 @@ mod gestures;
 mod notifications;
 pub mod protocol;
 mod text;
+mod zone;
 
 #[cfg(test)]
 mod tests;
@@ -28,6 +29,7 @@ pub use applications::{Applications, MAX_FAVORITES, MAX_RECENT};
 pub use gestures::Gestures;
 pub use notifications::{MAX_MUTED, Notifications};
 pub use text::{Error, MAX_TEXT};
+pub use zone::TimeZone;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Appearance {
@@ -80,6 +82,7 @@ pub struct Preferences {
     pub reads_aloud: bool,
     /// Minuti senza usare il computer dopo i quali lo schermo si blocca. `None`: mai.
     pub lock_after: Option<u8>,
+    pub time_zone: TimeZone,
 }
 
 const fn hour(hour: u8) -> MinuteOfDay {
@@ -110,6 +113,7 @@ impl Default for Preferences {
             dock_size: DockSize::NORMAL,
             reads_aloud: false,
             lock_after: Some(10),
+            time_zone: TimeZone::INITIAL,
         }
     }
 }

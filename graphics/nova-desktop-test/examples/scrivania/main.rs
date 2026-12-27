@@ -696,6 +696,42 @@ fn anna_shortcuts(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// L'orologio passa subito all'ora di Tokyo.
+fn mario_zone(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni")?;
+    session.click_in(Role::NavigationItem, "Data e ora")?;
+    session.look("data-e-ora")?;
+    session.click_in(Role::TextField, PLACE)?;
+    session.look("campo")?;
+    session.write("giappone")?;
+    session.look("trovata")?;
+    session.click_in(Role::Radio, "Tokyo, Giappone")?;
+    session.look("tokyo")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Il fuso orario di mario non vale per anna. Con l'aspetto automatico, dove è già sera il tema diventa scuro.
+fn anna_zone(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni")?;
+    session.click_in(Role::NavigationItem, "Data e ora")?;
+    session.look("data-e-ora")?;
+    session.click_in(Role::TextField, PLACE)?;
+    session.look("campo")?;
+    session.write("nuova zelanda")?;
+    session.look("trovata")?;
+    session.touch_in(Role::Radio, "Auckland, Nuova Zelanda")?;
+    session.look("auckland")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Modifica il dock con mouse e tocco: prova, annulla, conferma.
 fn mario_layout(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -1017,6 +1053,11 @@ const SHORTCUTS: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_shortcuts, End::ShutDown),
 ];
 
+const ZONES: [Turn; 2] = [
+    ("mario", "", mario_zone, End::LogOut),
+    ("anna", "aspetto = automatico\n", anna_zone, End::ShutDown),
+];
+
 const PERMISSIONS: [Turn; 2] = [
     ("mario", "", mario_permissions, End::LogOut),
     ("anna", DEEP_BLUE, anna_permissions, End::ShutDown),
@@ -1259,6 +1300,8 @@ fn lettore(output: &Path) -> Outcome<String> {
 /// Pagina delle impostazioni.
 const GESTURES: &str = "Interazione e gesti";
 const KEYBOARD: &str = "Tastiera";
+/// Campo della pagina "Data e ora".
+const PLACE: &str = "Cerca una città o un Paese";
 
 const SOUNDS: [Turn; 3] = [
     ("mario", "", mario_sounds, End::LogOut),
@@ -1295,6 +1338,7 @@ fn main() -> Outcome {
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
         Some("scorciatoie") => (SHORTCUTS.to_vec(), &[]),
+        Some("fuso-orario") => (ZONES.to_vec(), &[]),
         Some("primo-avvio") => (PERMISSIONS.to_vec(), &[APPLICATIONS[1]]),
         Some("monitor") => (MEASURES.to_vec(), &[MONITOR, APPLICATIONS[0]]),
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),

@@ -101,5 +101,5 @@ In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confro
 - Un file copiato prende la data della copia: il sistema non sa ancora assegnarne un'altra.
 - Un disco che il sistema sa leggere non si può svuotare con un solo comando, e a un disco non si può dare un nome.
 - L'elenco mostra 1000 elementi, e la ricerca ne trova al massimo 500.
-- La data è quella UTC: il sistema non conosce ancora il fuso orario.
+- La data segue il [fuso orario](impostazioni.md#data-e-ora) con la differenza da UTC di oggi. Per un file scritto a cavallo della mezzanotte nell'altra stagione può essere quella del giorno accanto.
 - I file con un nome che inizia con un punto non si vedono.

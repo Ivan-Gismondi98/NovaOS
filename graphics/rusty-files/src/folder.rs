@@ -25,28 +25,37 @@ pub struct Item {
     pub path: PathBuf,
     pub name: String,
     pub is_folder: bool,
-    /// Riga sotto al nome.
+    /// Ciò che si vede sotto al nome, prima della data.
     pub detail: String,
+    /// Ultima modifica, oppure eliminazione, in secondi dal 1970.
+    time: Option<u64>,
     pub trashed: Option<Trashed>,
 }
 
 impl Item {
     fn new(path: PathBuf, kind: FileType, metadata: Option<Metadata>) -> Self {
-        let mut details = Vec::new();
-        if let Some(metadata) = metadata {
-            if kind.is_file() {
-                details.push(nova_ui::size(metadata.len()));
-            }
-            let time = metadata.modified().ok();
-            let time = time.and_then(|time| time.duration_since(UNIX_EPOCH).ok());
-            details.extend(time.map(|time| text::date(time.as_secs())));
-        }
+        let file = metadata.as_ref().filter(|_| kind.is_file());
+        let time = metadata
+            .as_ref()
+            .and_then(|metadata| metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok());
         Self {
             name: text::name(&path),
             path,
             is_folder: kind.is_dir(),
-            detail: details.join(", "),
+            detail: file.map_or_else(String::new, |file| nova_ui::size(file.len())),
+            time: time.map(|time| time.as_secs()),
             trashed: None,
+        }
+    }
+
+    /// Riga sotto al nome.
+    #[must_use]
+    pub fn line(&self, utc_quarters: i8) -> String {
+        let date = self.time.map(|time| text::date(time, utc_quarters));
+        match date {
+            Some(date) if self.detail.is_empty() => date,
+            Some(date) => format!("{}, {date}", self.detail),
+            None => self.detail.clone(),
         }
     }
 
@@ -97,7 +106,8 @@ pub(crate) fn read_trash(trash: &Trash) -> io::Result<Vec<Item>> {
             path: trash.path(&trashed),
             name: trashed.name(),
             is_folder: trashed.is_folder,
-            detail: format!("Da {from}, {}", text::date(trashed.time)),
+            detail: format!("Da {from}"),
+            time: Some(trashed.time),
             trashed: Some(trashed),
         }
     });

@@ -194,14 +194,21 @@ pub struct Appearance {
     pub is_transparent: bool,
     /// Un lettore dello schermo attende [`crate::Request::Describe`].
     pub is_read_aloud: bool,
+    /// Quarti d'ora da aggiungere a UTC per avere l'ora dell'utente, da [`Self::FIRST_ZONE`] a [`Self::LAST_ZONE`].
+    pub utc_quarters: i8,
 }
 
 impl Appearance {
+    /// Dodici ore prima di UTC.
+    pub const FIRST_ZONE: i8 = -48;
+    /// Quattordici ore dopo.
+    pub const LAST_ZONE: i8 = 56;
+
     fn record(&self) -> Record {
         let ThemeName([a, b, c, d, long @ ..]) = self.theme;
-        let accent = self
-            .accent
-            .map_or(0, |[r, g, b]| u32::from_le_bytes([r, g, b, 1]));
+        let [red, green, blue] = self.accent.unwrap_or_default();
+        let zone = self.utc_quarters.clamp(Self::FIRST_ZONE, Self::LAST_ZONE) - Self::FIRST_ZONE;
+        let last = u8::from(self.accent.is_some()) | (zone as u8) << 1;
         Record {
             kind: 19,
             flag: u8::from(self.is_dark)
@@ -211,7 +218,7 @@ impl Appearance {
                 | u8::from(self.is_transparent) << 5
                 | u8::from(self.is_read_aloud) << 6,
             small: self.text_percent & 0xff | self.dock_percent << 8,
-            first: accent,
+            first: u32::from_le_bytes([red, green, blue, last]),
             second: u32::from_le_bytes([a, b, c, d]),
             long: u64::from_le_bytes(long),
         }
@@ -222,13 +229,12 @@ impl Appearance {
         theme[..4].copy_from_slice(&record.second.to_le_bytes());
         theme[4..].copy_from_slice(&record.long.to_le_bytes());
         let [text_percent, dock_percent] = record.small.to_le_bytes().map(u16::from);
+        let [r, g, b, last] = record.first.to_le_bytes();
+        let zone = (last >> 1) as i8 + Self::FIRST_ZONE;
         Some(Self {
             theme: ThemeName::decode(theme)?,
             is_dark: record.flag & 1 != 0,
-            accent: match record.first.to_le_bytes() {
-                [r, g, b, 1] => Some([r, g, b]),
-                _ => None,
-            },
+            accent: (last & 1 != 0).then_some([r, g, b]),
             increased_contrast: record.flag & 2 != 0,
             motion: match record.flag >> 2 & 3 {
                 0 => Motion::Full,
@@ -243,6 +249,7 @@ impl Appearance {
             dock_percent: (80..=140).contains(&dock_percent).then_some(dock_percent)?,
             is_transparent: record.flag & 32 != 0,
             is_read_aloud: record.flag & 64 != 0,
+            utc_quarters: (zone <= Self::LAST_ZONE).then_some(zone)?,
         })
     }
 }
@@ -669,6 +676,7 @@ mod tests {
                 dock_percent: 140,
                 is_transparent: !true,
                 is_read_aloud: !false,
+                utc_quarters: Appearance::LAST_ZONE,
             }),
             EventKind::Styled(Appearance {
                 theme: ThemeName::new("a").unwrap(),
@@ -681,6 +689,7 @@ mod tests {
                 dock_percent: 80,
                 is_transparent: !false,
                 is_read_aloud: !true,
+                utc_quarters: Appearance::FIRST_ZONE,
             }),
             EventKind::Called(Shortcut::Dock),
         ];

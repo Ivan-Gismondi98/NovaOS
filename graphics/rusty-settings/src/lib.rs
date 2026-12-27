@@ -16,6 +16,7 @@ mod sounds;
 #[cfg(target_os = "nova")]
 mod system;
 mod users;
+mod zone;
 
 use std::time::Duration;
 
@@ -45,6 +46,7 @@ use sounds::VOLUME;
 pub use sounds::{EVENTS, Event, Group};
 #[cfg(target_os = "nova")]
 pub use system::{System, options};
+pub use zone::{PLACE, zone_id};
 
 pub const TITLE: &str = "Impostazioni";
 /// Dimensioni della finestra, in punti.
@@ -80,6 +82,8 @@ pub struct Settings {
     color: TextEdit,
     color_error: Option<String>,
     search: TextEdit,
+    /// Luogo cercato tra i fusi orari.
+    place: TextEdit,
     /// Che cosa non è riuscito.
     problem: Option<String>,
     scroll: f32,
@@ -104,6 +108,7 @@ impl Settings {
             color: TextEdit::default(),
             color_error: None,
             search: TextEdit::default(),
+            place: TextEdit::default(),
             problem: None,
             scroll: 0.0,
             account: Account::new(),
@@ -207,6 +212,7 @@ impl Settings {
         self.choosing = None;
         self.problem = None;
         self.search = TextEdit::default();
+        self.place = TextEdit::default();
         self.is_resetting_sounds = false;
         match page {
             Page::Applications => self.applications = self.services.applications(),
@@ -312,6 +318,7 @@ impl Application for Settings {
             || self.act_on_gestures(&action)
             || self.act_on_network(&action)
             || self.act_on_account(&action)
+            || self.act_on_zone(&action)
         {
             return;
         }

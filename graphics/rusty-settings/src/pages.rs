@@ -41,11 +41,12 @@ pub enum Page {
     Applications,
     Network,
     Account,
+    Time,
     About,
 }
 
 impl Page {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Look,
         Self::Desktop,
         Self::Gestures,
@@ -54,6 +55,7 @@ impl Page {
         Self::Applications,
         Self::Network,
         Self::Account,
+        Self::Time,
         Self::About,
     ];
 
@@ -68,6 +70,7 @@ impl Page {
             Self::Applications => "Applicazioni e permessi",
             Self::Network => "Rete",
             Self::Account => "Account",
+            Self::Time => "Data e ora",
             Self::About => "Informazioni",
         }
     }
@@ -82,6 +85,7 @@ impl Page {
             Self::Applications => "shield",
             Self::Network => "network",
             Self::Account => "user",
+            Self::Time => "clock",
             Self::About => "info",
         }
     }
@@ -95,6 +99,7 @@ impl Page {
                  trasparenza = auto\n"
             }
             Self::Desktop => "dock = tema\ndimensione-dock = 100%\nblocco-automatico = 10\n",
+            Self::Time => "fuso-orario = Europe/Rome\n",
             Self::Gestures
             | Self::Keyboard
             | Self::Sounds
@@ -399,7 +404,7 @@ impl Settings {
 
     pub(crate) fn show_page(&self, theme: &ResolvedTheme, width: f32) -> Vec<Node> {
         match (self.page, &self.preferences) {
-            (Page::Look | Page::Desktop, None) => unavailable(),
+            (Page::Look | Page::Desktop | Page::Time, None) => unavailable(),
             (Page::Look, Some(preferences)) => self.look(preferences, theme, width),
             (Page::Desktop, Some(preferences)) => vec![
                 choice(&DOCK, preferences, theme, width),
@@ -423,6 +428,7 @@ impl Settings {
                 ),
                 reset(),
             ],
+            (Page::Time, Some(preferences)) => self.show_zone(preferences, theme, width),
             (Page::Gestures, _) => self.show_gestures(theme, width),
             (Page::Keyboard, _) => self.show_shortcuts(theme, width),
             (Page::Sounds, _) => self.show_sounds(theme, width),
@@ -466,7 +472,7 @@ impl Settings {
                     theme,
                     width,
                 ),
-                caption("Conta l'ora del computer."),
+                caption("Conta l'ora del luogo scelto in «Data e ora»."),
             ]));
         }
         nodes.push(choice(&DARK_THEME, preferences, theme, width));
