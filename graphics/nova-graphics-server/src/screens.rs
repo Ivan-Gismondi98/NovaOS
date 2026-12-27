@@ -77,6 +77,16 @@ struct Pointer {
     place: Option<(u32, u32, u32)>,
 }
 
+/// Esito di [`Screens::draw`].
+#[derive(Default)]
+pub(crate) struct Drawn {
+    /// Una superficie sta ancora comparendo.
+    pub(crate) is_animating: bool,
+    /// Tempo trascorso in attesa della scheda.
+    pub(crate) delivery: Duration,
+    pub(crate) pixels: u64,
+}
+
 pub(crate) struct Screens {
     driver: Option<Driver>,
     surfaces: Vec<Surface>,
@@ -474,7 +484,7 @@ impl Screens {
         cost
     }
 
-    /// Porta ogni schermo allo stato delle finestre. Vero se una superficie sta ancora comparendo.
+    /// Porta ogni schermo allo stato delle finestre.
     pub(crate) fn draw(
         &mut self,
         now: Duration,
@@ -482,8 +492,8 @@ impl Screens {
         changed: &[Changed],
         painter: &mut VelloEngine,
         contents: &dyn Contents,
-    ) -> Result<bool, Problem> {
-        let mut is_animating = false;
+    ) -> Result<Drawn, Problem> {
+        let mut drawn = Drawn::default();
         for index in 0..self.surfaces.len() {
             let Surface {
                 number,
@@ -495,10 +505,11 @@ impl Screens {
             let damage = canvas
                 .update(windows, changed, painter, contents, mapping)
                 .map_err(Problem::Drawing)?;
-            is_animating |= canvas.is_animating();
+            drawn.is_animating |= canvas.is_animating();
             let Some(driver) = self.driver.as_ref().filter(|_| !self.is_asleep) else {
                 continue;
             };
+            let started = nova_rt::now();
             let is_shown = damage.zones().iter().all(|zone| {
                 let area = Area {
                     x: zone.left.cast_unsigned(),
@@ -506,13 +517,15 @@ impl Screens {
                     width: zone.width().cast_unsigned(),
                     height: zone.height().cast_unsigned(),
                 };
+                drawn.pixels += u64::from(area.width) * u64::from(area.height);
                 driver.card.show(*number, area).is_ok()
             });
+            drawn.delivery += nova_rt::now().saturating_sub(started);
             if !is_shown {
                 self.lose();
             }
         }
-        Ok(is_animating)
+        Ok(drawn)
     }
 }
 

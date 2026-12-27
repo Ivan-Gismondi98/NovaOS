@@ -40,6 +40,21 @@ Il servizio grafico lavora per il 15-41% del tempo, e per il 68-78% nell'ultimo 
 
 I 144 Hz del monitor non sono stati provati: lo schermo virtuale dichiara 75 Hz in Full HD e nessuna frequenza in 4K, dove il servizio usa 60 Hz. Le immagini mostrate sono state circa 71-72 al secondo in Full HD e 57 in 4K.
 
+Misura del 27 dicembre 2026 su `main` 6be5003, stesso computer, tre esecuzioni riuscite. Dal giorno prima il sistema accende la trasparenza da solo, se il computer la regge, e finestre e menu compaiono gradualmente.
+
+| Schermo | Azione | Media | Massimo |
+|---|---|---:|---:|
+| Full HD | Finestra di 960×600 trascinata | 4,2-4,4 ms | 12,2 ms |
+| Full HD | La stessa finestra ridisegnata per intero | 3,3-5,1 ms | 6,8 ms |
+| Full HD | Finestra di 1920×1042 ridisegnata per intero | 6,2-6,4 ms | 13,2 ms |
+| 4K | Finestra di 960×600 trascinata | 3,7-4,2 ms | 25-29 ms |
+| 4K | La stessa finestra ridisegnata per intero | 4,3-4,6 ms | 6,3 ms |
+| 4K | Finestra di 3840×2122 ridisegnata per intero | 11,9-12,2 ms | 21,1 ms |
+
+Su quel computer la trasparenza a tutto schermo costa 4,8-5,0 ms per immagine invece di 1,3, sotto il limite di 8,3, quindi è accesa. In emulazione, accenderla allunga le medie di circa un terzo: è la spiegazione più probabile dei valori più alti.
+
+In 4K, mentre si trascina la finestra, in ogni esecuzione almeno un'immagine supera i 16,7 ms. In emulazione non succede e la causa non è ancora accertata: la misura indica ora quanti pixel conteneva l'immagine più lenta e quanto tempo è trascorso in attesa della scheda, per distinguere il lavoro di NOVA OS da quello di QEMU. Va ripetuta su un computer con KVM.
+
 ### Senza KVM
 
 Senza KVM ogni istruzione viene tradotta dall'emulatore. I valori ottenuti così provano solo che la misura funziona:
