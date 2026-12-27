@@ -174,6 +174,8 @@ fn folder(id: &Id) -> PathBuf {
 
 impl Disks for System {
     fn look(&mut self) -> Vec<Disk> {
+        // Prima dei volumi: un disco pronto tra le due letture compare in entrambe, invece che in nessuna.
+        let mut unknown: Vec<_> = self.unknown().collect();
         let mut volumes = self.volumes();
         volumes.retain(|volume| !matches!(volume.state, State::Failed | State::Unsupported));
         self.known.retain(|path, known| {
@@ -208,7 +210,8 @@ impl Disks for System {
                 });
             }
         }
-        disks.extend(self.unknown().map(|disk| Disk {
+        unknown.retain(|disk| volumes.iter().all(|volume| volume.disk != disk.number));
+        disks.extend(unknown.into_iter().map(|disk| Disk {
             name: format!("Disco da {}", nova_ui::size(disk.sectors * 512)),
             path: place(&disk),
             is_writable: false,
