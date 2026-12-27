@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_compositor::style;
-use nova_display_protocol::control::{self, Access, Timing, reply};
+use nova_display_protocol::control::{self, Access, Shown, Timing, reply};
 use nova_preferences::{Appearance, Gestures, Preferences, TimeZone, Transparency};
 use nova_renderer::VelloEngine;
 use nova_rt::CallError;
@@ -400,6 +400,7 @@ impl Server {
         }
         let started = nova_rt::now();
         let changed = self.windows.compose(started);
+        let placed = nova_rt::now().saturating_sub(started);
         let drawn = self.screens.draw(
             started,
             &self.windows,
@@ -408,8 +409,12 @@ impl Server {
             self.programs.contents(),
         )?;
         let ended = nova_rt::now();
-        self.timing
-            .add(ended.saturating_sub(started), drawn.delivery, drawn.pixels);
+        self.timing.add(Shown {
+            duration: ended.saturating_sub(started),
+            preparation: placed + drawn.preparation,
+            delivery: drawn.delivery,
+            pixels: drawn.pixels,
+        });
         self.windows.shown(ended);
         if self.windows.next_capture().is_some() {
             self.programs

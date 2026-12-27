@@ -328,6 +328,20 @@ impl Canvas {
         contents: &dyn Contents,
         output: &mut dyn Output,
     ) -> Result<Damage, String> {
+        let damage = self.prepare(manager, changed, painter, output)?;
+        self.compose(&damage, contents, output);
+        Ok(damage)
+    }
+
+    /// Prima metà di [`Self::update`]: posto delle finestre e cornici. Restituisce le zone da comporre, che
+    /// [`Self::compose`] deve ricevere subito.
+    pub fn prepare(
+        &mut self,
+        manager: &WindowManager,
+        changed: &[Changed],
+        painter: &mut VelloEngine,
+        output: &dyn Output,
+    ) -> Result<Damage, String> {
         let mut damage = Damage::default();
         self.refresh(manager, changed, painter, output, &mut damage)?;
         self.set_landing(manager.landing());
@@ -337,6 +351,11 @@ impl Canvas {
         if core::mem::take(&mut self.is_stale) {
             damage.add(self.area(), self.area());
         }
+        Ok(damage)
+    }
+
+    /// Scrive in `output` i pixel delle zone preparate.
+    pub fn compose(&mut self, damage: &Damage, contents: &dyn Contents, output: &mut dyn Output) {
         for zone in damage.zones() {
             for y in zone.top..zone.bottom {
                 self.compose_row(contents, y, zone.left, zone.right);
@@ -349,7 +368,6 @@ impl Canvas {
                 output.write(offset, row);
             }
         }
-        Ok(damage)
     }
 
     fn set_landing(&mut self, bounds: Option<Bounds>) {

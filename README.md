@@ -194,7 +194,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Due finestre si affiancano con Sistema e una freccia, o trascinandole al bordo dello schermo: un riquadro mostra prima il posto che prenderanno.
 - Una finestra si riduce a icona con il suo pulsante o con Sistema+Giù, e torna dov'era dal dock, dal menu Finestre o dalla panoramica.
 - Le finestre ingrandite lasciano libero lo spazio della barra e del dock.
-- Su un portatile Intel, in QEMU con KVM, comporre un'immagine in Full HD richiede in media da 3 a 6 ms; in 4K, nel caso più pesante, da 12 a 14. Mentre si trascina una finestra in 4K, singole immagini arrivano a 29 ms: la causa è ancora da accertare.
+- Su un portatile Intel, in QEMU con KVM, comporre un'immagine in Full HD richiede in media da 3 a 6 ms; in 4K, nel caso più pesante, da 12 a 14. Mentre si trascina una finestra in 4K, singole immagini arrivano a 29 ms: la causa è ancora da accertare, ma non è la consegna alla scheda grafica. La misura indica ora quale immagine è lenta e in quale fase.
 
 - Ogni utente sceglie che cosa fanno i gesti, da quattro profili o uno per uno. Il profilo Standard torna sempre con Ctrl+Alt+Esc.
 - Le proprie scelte si salvano con un nome, in un file da copiare su un altro computer. Prima di usare un profilo si legge che cosa cambia.
