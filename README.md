@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 27% fatto, 73% da fare.**
 
-Su 201 voci, 7 sono complete, 120 funzionano solo in QEMU e 74 sono da fare.
+Su 202 voci, 7 sono complete, 121 funzionano solo in QEMU e 74 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -44,7 +44,7 @@ Su 201 voci, 7 sono complete, 120 funzionano solo in QEMU e 74 sono da fare.
 | 5 | Thread, processi e scheduler | `████░░░░░░` 41% | 0 | 5 | 1 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 40% | 0 | 17 | 4 | 4 | conclusa |
-| 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
+| 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 33% | 0 | 4 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 40% | 0 | 4 | 1 | 3 | conclusa |
 | 10 | Rete | `██░░░░░░░░` 22% | 0 | 5 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
@@ -123,13 +123,14 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Prepara da capo un disco esterno vuoto o danneggiato: exFAT per scambiare file, ext4 per le copie di sicurezza. Se il disco viene sostituito prima della conferma, non lo tocca.
 - Conosce il nome di ogni chiavetta, e si accorge se una viene tolta prima che i file siano al sicuro.
 - Un programma vede solo le cartelle che ha ricevuto, in lettura o anche in scrittura.
+- Controlla e ripara da solo un filesystem ext4 danneggiato: ricostruisce le mappe dello spazio libero, recupera le descrizioni perse dalla loro seconda copia e rimette in `lost+found` i file rimasti senza nome. Non elimina mai nulla: se rischia di perdere un file, si ferma e lo segnala. Lo giudica `e2fsck`, lo strumento ufficiale di Linux, su centinaia di danni casuali.
 - Dopo uno spegnimento improvviso il filesystem resta coerente e conserva tutto ciò che era stato confermato.
 - Una volta al giorno, se il disco esterno scelto è collegato, una copia di sicurezza della cartella personale si fa da sola. Se il disco viene tolto a metà, le copie precedenti restano.
 - Le copie di sicurezza sono cifrate e si aprono anche con una chiave di recupero da conservare su carta. Una copia dura 90 giorni; l'ultima completa resta sempre.
 
 **Limiti:** il disco non è cifrato. I dischi NTFS si leggono ma non si modificano. Manca l'interfaccia per scegliere il disco delle copie e ripristinare i file.
 
-**Approfondimenti:** [filesystem](docs/storage/filesystem.md) · [servizio dei file](docs/storage/servizio-dei-file.md) · [volumi](docs/storage/volumi.md) · [dischi esterni](docs/storage/dischi-esterni.md) · [copie di sicurezza](docs/storage/copie-di-sicurezza.md)
+**Approfondimenti:** [filesystem](docs/storage/filesystem.md) · [servizio dei file](docs/storage/servizio-dei-file.md) · [volumi](docs/storage/volumi.md) · [controllo di ext4](docs/storage/controllo-ext4.md) · [dischi esterni](docs/storage/dischi-esterni.md) · [copie di sicurezza](docs/storage/copie-di-sicurezza.md)
 <!-- fine area: file -->
 
 <!-- area: rete -->
@@ -386,7 +387,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Conserva due versioni del sistema. Se quella nuova non riesce ad avviarsi, torna da sola alla precedente.
 - Cerca le nuove versioni su un server, le scarica e controlla che siano autentiche prima di installarle.
 - Gli aggiornamenti sono firmati e il volume del sistema è in sola lettura.
-- Un supporto avviabile installa il sistema oppure ripara un disco che non parte più, senza toccare i dati. Funziona anche da una chiavetta, e non modifica gli altri dischi USB collegati.
+- Un supporto avviabile installa il sistema oppure ripara un disco che non parte più, conservando i dati e correggendoli se sono danneggiati. Funziona anche da una chiavetta, e non modifica gli altri dischi USB collegati.
 - Il sistema completo può anche partire da una chiavetta, dove restano file e preferenze. Un comando ne crea il contenuto in un file da copiare. I dischi interni del computer non vengono modificati. Se la chiavetta viene tolta, il sistema riparte quando la si ricollega.
 
 **Limiti:** tutto funziona soltanto con dischi virtuali e con un assistente di prova. Manca il programma per l'utente e nessuna chiavetta vera è stata ancora provata. **Non va installato su un computer.**
