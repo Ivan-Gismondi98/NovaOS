@@ -65,6 +65,8 @@ fn mario(session: &mut Session) -> Outcome {
     session.key(DOWN)?;
     session.look("dock-con-la-tastiera")?;
     session.key(ESCAPE)?;
+    // La tastiera torna alla finestra solo quando il dock la lascia.
+    session.look("dock-lasciato")?;
     session.maximize()?;
     session.look("ingrandita")?;
 
@@ -982,6 +984,8 @@ fn mario_hears(session: &mut Session) -> Outcome {
     session.look("menu")?;
     session.line("pausa");
     session.key(ESCAPE)?;
+    // Finché il menu è aperto la tastiera è sua, e Alt+F4 non riguarda la finestra.
+    session.look("menu-chiuso")?;
     session.close_window()?;
     session.look("chiusa")?;
     session.line("pausa");
