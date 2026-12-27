@@ -5,10 +5,17 @@ use super::*;
 
 type Small = Scheduler<16, 4>;
 
+fn own_core(processor: usize) -> Place {
+    Place {
+        core: processor as u32,
+        ..Place::default()
+    }
+}
+
 fn scheduler(processors: usize) -> Small {
     let mut scheduler = Small::new();
     for processor in 0..processors {
-        scheduler.set_online(processor);
+        scheduler.set_online(processor, own_core(processor));
     }
     scheduler
 }
@@ -70,7 +77,7 @@ fn priority_classes_go_first_but_leave_room() {
 
     // Senza altri in attesa il limite non si applica.
     let mut scheduler = Small::new();
-    scheduler.set_online(0);
+    scheduler.set_online(0, own_core(0));
     let realtime = add(&mut scheduler, Class::Realtime);
     run(&mut scheduler, 1, 1000);
     assert_eq!(used(&scheduler, realtime), 999);
@@ -152,6 +159,154 @@ fn urgent_threads_choose_the_least_urgent_processor() {
     assert_eq!(scheduler.processor_to_notify(), None, "nessun vantaggio");
     add(&mut scheduler, Class::Critical);
     assert_eq!(scheduler.processor_to_notify(), Some(1));
+}
+
+/// Avvisa i processori come fa il kernel, finché non resta nulla da cambiare.
+fn settle(scheduler: &mut Small) {
+    for _ in 0..100 {
+        let Some(processor) = scheduler.processor_to_notify() else {
+            return;
+        };
+        scheduler.switch(processor, Leave::Preempted, 0, 0);
+    }
+    panic!("i processori continuano ad avvisarsi");
+}
+
+fn busy(scheduler: &Small) -> Vec<usize> {
+    (0..4)
+        .filter(|processor| scheduler.running(*processor).is_some())
+        .collect()
+}
+
+#[test]
+fn threads_spread_over_free_cores() {
+    // Due core con due processori ciascuno: 0 e 1, 2 e 3.
+    let mut scheduler = Small::new();
+    for processor in 0..4 {
+        scheduler.set_online(processor, own_core(processor / 2));
+    }
+    let first = add(&mut scheduler, Class::Interactive);
+    settle(&mut scheduler);
+    let second = add(&mut scheduler, Class::Interactive);
+    settle(&mut scheduler);
+    assert_eq!(busy(&scheduler), [0, 2]);
+    // Con i core tutti occupati si usano anche gli altri processori.
+    let third = add(&mut scheduler, Class::Interactive);
+    settle(&mut scheduler);
+    assert_eq!(busy(&scheduler), [0, 1, 2]);
+    assert_eq!(scheduler.running(1), Some(third));
+
+    // Quando un core si libera, chi divideva l'altro lo raggiunge alla fine del turno.
+    assert_eq!(scheduler.running(2), Some(second));
+    scheduler.switch(2, Leave::Waiting, 0, 0);
+    assert_eq!(scheduler.switch(1, Leave::TurnEnded, 0, 0), None);
+    assert_eq!(scheduler.processor_to_notify(), Some(2));
+    settle(&mut scheduler);
+    assert_eq!(scheduler.running(2), Some(third));
+    // Nessun altro vantaggio: ognuno resta dov'è.
+    assert_eq!(scheduler.switch(0, Leave::TurnEnded, 0, 0), Some(first));
+}
+
+#[test]
+fn the_class_chooses_the_kind_of_core() {
+    // Il primo processore è lento, il secondo è veloce.
+    let mut scheduler = Small::new();
+    for processor in 0..2 {
+        let place = Place {
+            is_efficient: processor == 0,
+            ..own_core(processor)
+        };
+        scheduler.set_online(processor, place);
+    }
+    let interactive = add(&mut scheduler, Class::Interactive);
+    settle(&mut scheduler);
+    assert_eq!(scheduler.running(1), Some(interactive));
+    let background = add(&mut scheduler, Class::Background);
+    settle(&mut scheduler);
+    assert_eq!(scheduler.running(0), Some(background));
+    // Il tipo di core non lascia nessuno in attesa: un secondo thread urgente usa quello lento.
+    scheduler.switch(0, Leave::Waiting, 0, 0);
+    let other = add(&mut scheduler, Class::Interactive);
+    settle(&mut scheduler);
+    assert_eq!(scheduler.running(0), Some(other));
+}
+
+#[test]
+fn waking_threads_stay_near_their_memory() {
+    let mut scheduler = Small::new();
+    for processor in 0..4 {
+        let place = Place {
+            node: processor as u32 % 2,
+            ..own_core(processor)
+        };
+        scheduler.set_online(processor, place);
+    }
+    let thread = scheduler
+        .add(Class::Interactive, Affinity(0b1010), None, None)
+        .unwrap();
+    settle(&mut scheduler);
+    assert_eq!(scheduler.running(1), Some(thread));
+    scheduler.switch(1, Leave::Waiting, 0, 0);
+    let pinned = scheduler.add(Class::Interactive, Affinity::only(1), None, None);
+    settle(&mut scheduler);
+    assert_eq!(scheduler.running(1), pinned.ok());
+    // Il suo processore è occupato: lo sostituisce quello dello stesso nodo.
+    scheduler.wake(thread);
+    assert_eq!(scheduler.processor_to_notify(), Some(3));
+}
+
+/// Con qualsiasi disposizione dei processori, nessuno resta senza lavoro se un thread può usarlo.
+#[test]
+fn no_processor_idles_while_threads_wait() {
+    const CLASSES: [Class; 4] = [
+        Class::Realtime,
+        Class::Interactive,
+        Class::Background,
+        Class::Idle,
+    ];
+    let mut state = 1_u64;
+    let mut random = |limit: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state as usize % limit
+    };
+    for _ in 0..500 {
+        let mut scheduler = Small::new();
+        for processor in 0..4 {
+            let place = Place {
+                core: random(3) as u32,
+                cache: random(2) as u32,
+                node: random(2) as u32,
+                is_efficient: random(2) == 0,
+            };
+            scheduler.set_online(processor, place);
+        }
+        let mut threads = Vec::new();
+        for step in 0..100_u64 {
+            match random(4) {
+                0 if threads.len() < 8 => {
+                    let affinity = Affinity(1 + random(15) as u64);
+                    let class = CLASSES[random(4)];
+                    threads.push(scheduler.add(class, affinity, None, None).unwrap());
+                }
+                1 if !threads.is_empty() => scheduler.wake(threads[random(threads.len())]),
+                kind => {
+                    let leave = [Leave::Waiting, Leave::TurnEnded][kind % 2];
+                    scheduler.switch(random(4), leave, step * SLICE, SLICE);
+                }
+            }
+            settle(&mut scheduler);
+            for processor in (0..4).filter(|index| scheduler.running(*index).is_none()) {
+                assert!(
+                    !scheduler.threads.iter().flatten().any(
+                        |thread| scheduler.can_run(thread) && thread.affinity.allows(processor)
+                    ),
+                    "processore {processor} fermo con un thread pronto"
+                );
+            }
+        }
+    }
 }
 
 #[test]

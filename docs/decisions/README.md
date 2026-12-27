@@ -45,6 +45,7 @@ Ultimo allineamento: REV19, 26 dicembre 2026. "DO" indica il Documento operativo
 | Memoria del kernel | Mappe di bit, tabelle di pagina proprie, nessuna pagina scrivibile ed eseguibile, heap con `linked_list_allocator`. Approvata per delega, da rivedere | [0005](0005-memoria.md) |
 | Interrupt e tempo | APIC locale, orologio dal contatore ACPI, timer su richiesta, lavoro rinviato. Approvata per delega, da rivedere | [0006](0006-interrupt-e-tempo.md) |
 | Processori | Avvio con codice proprio, fino a 64, coordinati da messaggi. Approvata per delega, da rivedere | [0007](0007-piu-processori.md) |
+| Topologia | Prima un core libero, poi il tipo adatto alla classe, poi vicino ai dati del thread. Approvata per delega, da rivedere | [0180](0180-topologia-dei-processori.md) |
 | Thread e scheduler iniziale | Precedenza limitata per Critical e Realtime, tempo proporzionale per le altre classi, elenco unico. Approvata per delega, da rivedere | [0008](0008-thread-e-scheduler.md) |
 | Processi | Memoria separata, programmi ELF rilocabili, chiamate provvisorie. Approvata per delega, da rivedere | [0009](0009-processi-e-chiamate.md) |
 | Handle e messaggi | Diritti revocabili, canali con code limitate, mittente garantito dal kernel. Approvata per delega, da rivedere | [0010](0010-handle-e-messaggi.md) |
@@ -123,7 +124,7 @@ Ultimo allineamento: REV19, 26 dicembre 2026. "DO" indica il Documento operativo
 | Tema | Fonte |
 |---|---|
 | Bootloader definitivo (NOVA Boot Manager) e Secure Boot | Cap. 10; DO, cap. 8 |
-| Scheduler definitivo: topologia, core di tipo diverso, profili ed energia | Cap. 7; DO, cap. 8 |
+| Scheduler definitivo: profili ed energia; l'uso della topologia è provvisorio, nella [0180](0180-topologia-dei-processori.md) | Cap. 7; DO, cap. 8 |
 | ABI, syscall, IPC e revoca delle capability | Cap. 6.7 e 9; DO, cap. 8 |
 | Filesystem definitivo e strategia A/B; per la prima versione vedere la [0018](0018-filesystem.md) | Cap. 12 e 16; DO, cap. 8 |
 | Backend grafici, GPU e hardware di riferimento | Cap. 17; REV9 |
@@ -309,3 +310,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0167](0167-controllo-delle-librerie.md) | Controllo delle librerie esterne | Approvata per delega, da rivedere |
 | [0168](0168-versioni-riproducibili.md) | Versioni riproducibili | Approvata per delega, da rivedere |
 | [0169](0169-controllo-ext4.md) | Controllo e riparazione di ext4 | Approvata per delega, da rivedere |
+| [0180](0180-topologia-dei-processori.md) | Topologia dei processori | Approvata per delega, da rivedere |

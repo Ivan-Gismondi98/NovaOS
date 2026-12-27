@@ -262,6 +262,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `linux-terminale` | `bash`, `less` e `nano` di Ubuntu usati da un terminale: correzione della riga, Ctrl+C, Ctrl+Z, dimensione della finestra |
 | `linux-thread` | Un programma per Linux con più thread, che usano insieme blocchi, file e altri programmi |
 | `processori` | Quattro processori usano insieme heap, pagine e dati condivisi |
+| `topologia` | Quattro thread si distribuiscono tra i core di due CPU con otto processori |
 | `liberata-altro` | Un processore non raggiunge una pagina liberata da un altro |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |
 

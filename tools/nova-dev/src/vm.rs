@@ -679,6 +679,19 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     let port = |index| format!("pcie-root-port,id=port{index},chassis={}", index + 1);
     match devices {
         Devices::None | Devices::Network | Devices::Sound => {}
+        Devices::Nodes => {
+            add("-smp", "sockets=2,cores=2,threads=2".into());
+            for (node, processors) in ["0-3", "4-7"].into_iter().enumerate() {
+                add(
+                    "-object",
+                    format!("memory-backend-ram,id=node{node},size=128M"),
+                );
+                add(
+                    "-numa",
+                    format!("node,nodeid={node},cpus={processors},memdev=node{node}"),
+                );
+            }
+        }
         Devices::FirmwareScreen => add("-device", "VGA".into()),
         Devices::Screens => {
             add("-device", port(0));
