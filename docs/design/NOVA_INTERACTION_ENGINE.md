@@ -140,7 +140,7 @@ Nel prototipo:
 - in Edit Mode si modificano dock, dock laterale e Controlli rapidi: posizione, larghezza, opacità, arrotondamento, colore e visibilità dei dock. L'opacità non scende sotto quella del tema, perché oltre quel limite il contrasto non è verificato;
 - da tastiera Invio apre l'elemento con il focus. Con un componente selezionato in Edit Mode, conferma la disposizione.
 
-Restano per le tappe successive: scelta delle associazioni una per una, schede dei gesti, importazione dei profili dalla finestra, widget, più schermi, annunci di Edit Mode allo screen reader e salvataggio.
+Restano per le tappe successive: scelta delle associazioni una per una, schede dei gesti, widget, più schermi, annunci di Edit Mode allo screen reader e salvataggio.
 
 La REV19 aggiunge requisiti non ancora realizzati. La colonna "Tappa" è una proposta; ogni voce richiede un piano e l'approvazione prima di modificare il codice:
 

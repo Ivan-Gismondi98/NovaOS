@@ -2,6 +2,7 @@
 //! `impostazioni-rete` e `impostazioni-suoni`.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use nova_net_protocol::Status;
@@ -26,6 +27,7 @@ struct World {
     preferences: Preferences,
     is_changed: bool,
     gestures: Gestures,
+    profiles: BTreeMap<String, String>,
     is_restored: bool,
     applications: Vec<Entry>,
     sounds: SoundPreferences,
@@ -64,6 +66,7 @@ impl Services {
             preferences,
             is_changed: false,
             gestures: Gestures::default(),
+            profiles: BTreeMap::new(),
             is_restored: false,
             applications: vec![
                 entry("appunti", "Appunti", Vec::new()),
@@ -213,6 +216,21 @@ impl rusty_settings::Services for Services {
         let mut world = self.0.borrow_mut();
         let changed = world.gestures.changed(text);
         world.gestures = changed.map_err(|error| format!("{error:?}"))?;
+        Ok(())
+    }
+
+    fn profiles(&mut self) -> Result<Vec<String>, String> {
+        Ok(self.0.borrow().profiles.keys().cloned().collect())
+    }
+
+    fn read_profile(&mut self, name: &str) -> Result<String, String> {
+        let world = self.0.borrow();
+        world.profiles.get(name).cloned().ok_or("assente".into())
+    }
+
+    fn save_profile(&mut self, name: &str, text: &str) -> Result<(), String> {
+        let mut world = self.0.borrow_mut();
+        world.profiles.insert(name.into(), text.into());
         Ok(())
     }
 

@@ -21,6 +21,15 @@ pub trait Services {
     /// Come [`Self::change`], nel formato di [`Gestures::changed`].
     fn change_gestures(&mut self, text: &str) -> Result<(), String>;
 
+    /// Nomi dei profili di interazione salvati dall'utente.
+    fn profiles(&mut self) -> Result<Vec<String>, String>;
+
+    /// Il testo di un profilo salvato, per [`Gestures::with_profile`].
+    fn read_profile(&mut self, name: &str) -> Result<String, String>;
+
+    /// Salva un profilo con un nome nuovo.
+    fn save_profile(&mut self, name: &str, text: &str) -> Result<(), String>;
+
     /// Applicazioni installate, in ordine di nome.
     fn applications(&mut self) -> Vec<Entry>;
 

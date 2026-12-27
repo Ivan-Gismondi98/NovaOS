@@ -10,6 +10,7 @@ mod clock;
 mod gestures;
 mod network;
 mod pages;
+mod profiles;
 mod screens;
 mod search;
 mod services;
@@ -43,6 +44,7 @@ use pages::{
     READER, RESET, STEP, TEXT_SIZE,
 };
 pub use pages::{Page, permission_id};
+pub use profiles::{PROFILE_NAME, list_profiles, read_profile, save_profile, saved_profile_id};
 pub use services::{Entry, Grant, Permission, Services, Sounds, facts, heard};
 use shortcuts::Choosing;
 pub use shortcuts::{KEY, shortcut_id};
@@ -76,6 +78,7 @@ pub struct Settings {
     /// Gesto di cui si sceglie l'operazione.
     assigning: Option<Interaction>,
     choosing: Option<Choosing>,
+    profiles: profiles::Profiles,
     applications: Vec<Entry>,
     facts: Vec<(String, String)>,
     /// Schermi in uso. Nessuno finché il servizio grafico non risponde.
@@ -110,6 +113,7 @@ impl Settings {
             trial: TextEdit::with_text(gestures::TRIAL_TEXT),
             assigning: None,
             choosing: None,
+            profiles: profiles::Profiles::default(),
             applications: Vec::new(),
             facts: Vec::new(),
             screens: Vec::new(),
@@ -222,6 +226,7 @@ impl Settings {
         self.scroll = 0.0;
         self.assigning = None;
         self.choosing = None;
+        self.profiles = profiles::Profiles::default();
         self.problem = None;
         self.search = TextEdit::default();
         self.place = TextEdit::default();
@@ -330,6 +335,7 @@ impl Application for Settings {
 
     fn act(&mut self, action: Action) {
         if self.act_on_shortcuts(&action)
+            || self.act_on_profiles(&action)
             || self.act_on_gestures(&action)
             || self.act_on_unlock(&action)
             || self.act_on_network(&action)

@@ -15,7 +15,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | Aspetto | Modalità chiara, scura o automatica con i suoi orari; tema scuro; colore; contrasto; dimensione del testo; animazioni; trasparenza |
 | Scrivania | Posizione e dimensione del dock, blocco automatico dello schermo |
 | Schermi ed energia | Risoluzione, frequenza e ingrandimento di ogni schermo collegato; [dimensione di tutto](../decisions/0170-ingrandimento.md); [spegnimento automatico](../decisions/0171-spegnimento-dello-schermo.md) |
-| [Interazione e gesti](../design/NOVA_INTERACTION_SETTINGS.md) | Profilo, scorrimento naturale, tempo del doppio clic con una riga di prova, clic sul titolo delle finestre, durata delle pressioni, movimento tollerato, operazione di ogni gesto con tre o quattro dita |
+| [Interazione e gesti](../design/NOVA_INTERACTION_SETTINGS.md) | Profilo, scorrimento naturale, tempo del doppio clic con una riga di prova, clic sul titolo delle finestre, durata delle pressioni, movimento tollerato, operazione di ogni gesto con tre o quattro dita, profili salvati |
 | [Tastiera](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) | Scorciatoie delle operazioni del sistema |
 | Suoni | Volume e silenzio dei suoni di sistema, profilo, ogni evento con un interruttore e l'ascolto |
 | Applicazioni e permessi | Per ogni applicazione installata, i permessi che chiede, il motivo e un interruttore |
@@ -91,6 +91,7 @@ Un amministratore, riscrivendo la propria password, può creare ed eliminare gli
 - un canale verso il servizio dell'orologio, che dice se la data è stata regolata e la cambia con il biglietto di un amministratore;
 - un canale verso i suoni di sistema, che cambia le preferenze e fa ascoltare un suono, ma non segnala eventi;
 - il canale della sessione verso il servizio delle identità, con cui cambia la password di chi la usa;
+- la cartella `Documenti/Profili`, per i profili di interazione salvati, e nessun altro documento;
 - in sola lettura, l'elenco delle applicazioni installate.
 
 Non può collegarsi alla rete, avviare o fermare un'applicazione, né leggere preferenze e permessi di un altro utente. Per gestire gli altri utenti serve la password di un amministratore, controllata dal servizio delle identità.

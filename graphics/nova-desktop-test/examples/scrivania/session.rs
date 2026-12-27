@@ -1073,6 +1073,10 @@ impl Session {
         let bounds = node.ok_or_else(|| format!("{label} assente"))?.bounds;
         let place = self.desk.windows.window(key).ok_or("finestra")?;
         let place = place.content_bounds();
+        // Un clic su ciò che lo scorrimento nasconde non avrebbe effetto, e la prova non se ne accorgerebbe.
+        if bounds.y < 0.0 || bounds.y + bounds.height > place.height as f32 {
+            return Err(format!("{label} fuori dalla finestra").into());
+        }
         Ok(Rect {
             x: bounds.x + place.x as f32,
             y: bounds.y + place.y as f32,

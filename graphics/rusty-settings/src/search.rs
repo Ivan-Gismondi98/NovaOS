@@ -59,7 +59,7 @@ const SETTINGS: [(&str, &str, Page); 33] = [
     ),
     (
         "Profilo di mouse e gesti",
-        "interazione macos touch standard minimal",
+        "interazione macos touch standard minimal salvati esporta importa",
         Page::Gestures,
     ),
     (
