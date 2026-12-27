@@ -11,7 +11,7 @@ use core::time::Duration;
 use crate::Title;
 
 /// I 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x4443_0004;
+pub const PROTOCOL: u32 = 0x4443_0005;
 /// Byte di una richiesta, al massimo.
 pub const MAX_LENGTH: usize = 5 + Title::MAX_LENGTH;
 
@@ -26,6 +26,14 @@ pub const STYLE: u32 = 5;
 /// Richiesta al servizio, solo da chi avvia il sistema: come usare mouse, tasti e gesti. I dati hanno la forma di
 /// `Gestures`, in `services/nova-preferences`. La risposta è come quella di [`STYLE`].
 pub const GESTURES: u32 = 6;
+/// Richiesta al servizio, solo da chi avvia il sistema, senza dati: mostra le finestre di chi usa il computer. Handle
+/// facoltativo: un evento che il servizio segnala quando l'utente blocca lo schermo. Senza, non può bloccarlo. La
+/// risposta è [`reply::STYLED`].
+///
+/// Il servizio parte con lo schermo bloccato, così dopo un'interruzione decide chi avvia il sistema.
+pub const OPEN: u32 = 7;
+/// Richiesta al servizio, solo da chi avvia il sistema, senza dati: blocca lo schermo. Risponde come [`OPEN`].
+pub const LOCK: u32 = 8;
 /// Byte di [`STYLE`] e [`GESTURES`], al massimo.
 pub const MAX_STYLE: usize = 1000;
 
@@ -109,6 +117,9 @@ pub struct Rights {
     pub is_desktop: bool,
     /// Mostrare notifiche.
     pub can_notify: bool,
+    /// È la schermata di accesso: l'unica a vedersi e a ricevere input finché lo schermo è bloccato. Può concederlo
+    /// solo chi avvia il sistema.
+    pub is_guard: bool,
 }
 
 impl Rights {
@@ -117,14 +128,16 @@ impl Rights {
             | u8::from(self.can_paste) << 1
             | u8::from(self.is_desktop) << 2
             | u8::from(self.can_notify) << 3
+            | u8::from(self.is_guard) << 4
     }
 
     fn decode(flags: u8) -> Option<Self> {
-        (flags < 16).then_some(Self {
+        (flags < 32).then_some(Self {
             can_capture: flags & 1 != 0,
             can_paste: flags & 2 != 0,
             is_desktop: flags & 4 != 0,
             can_notify: flags & 8 != 0,
+            is_guard: flags & 16 != 0,
         })
     }
 }
@@ -205,7 +218,7 @@ mod tests {
     fn only_exact_requests_are_accepted() {
         let longest = str::from_utf8(&[b'z'; Title::MAX_LENGTH]).unwrap();
         for name in ["", "Editor di testo", longest] {
-            for flags in 0..16 {
+            for flags in 0..32 {
                 let access = Access::Windows(Program {
                     name: Title::new(name),
                     rights: Rights {
@@ -213,6 +226,7 @@ mod tests {
                         can_paste: flags & 2 != 0,
                         is_desktop: flags & 4 != 0,
                         can_notify: flags & 8 != 0,
+                        is_guard: flags & 16 != 0,
                     },
                     number: u32::MAX - 1,
                 });
@@ -226,7 +240,7 @@ mod tests {
         assert_eq!(length, 0);
         // Diritti sconosciuti o assenti, nome ingannevole, dati di troppo.
         for (kind, data) in [
-            (1, &[16, 0, 0, 0, 0][..]),
+            (1, &[32, 0, 0, 0, 0][..]),
             (1, &[0; 4]),
             (1, "\0\0\0\0\0a\u{202e}b".as_bytes()),
             (2, &[0]),
@@ -234,6 +248,8 @@ mod tests {
             (RENEW, &[]),
             (MEASURE, &[]),
             (STYLE, &[]),
+            (OPEN, &[]),
+            (LOCK, &[]),
         ] {
             assert_eq!(Access::decode(kind, data), None, "{kind} {data:?}");
         }

@@ -54,6 +54,8 @@ pub struct Window {
     pub(crate) holds_right: bool,
     /// Aperta quando non c'era uno schermo: il suo posto va ancora scelto.
     pub(crate) needs_place: bool,
+    /// Aperta prima della scrivania e mai spostata: il suo posto si sceglie di nuovo quando la scrivania arriva.
+    pub(crate) precedes_desktop: bool,
     pub(crate) holds_bottom: bool,
     /// Posizione da riprendere quando non è più ingrandita.
     pub(crate) restored: Option<Bounds>,
@@ -99,6 +101,7 @@ impl Window {
             target,
             holds_right: false,
             needs_place: false,
+            precedes_desktop: false,
             holds_bottom: false,
             restored: None,
             sent: None,

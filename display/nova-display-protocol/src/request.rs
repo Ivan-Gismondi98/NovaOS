@@ -140,6 +140,8 @@ pub enum Request {
     MoveToDesktop(u64, u8),
     /// Anteprime da mostrare in una superficie [`crate::Place::Free`], al posto di quelle di prima.
     ShowPreviews(WindowId, Previews),
+    /// Blocca lo schermo, se l'utente può poi sbloccarlo.
+    Lock,
 }
 
 impl Request {
@@ -237,6 +239,7 @@ impl Request {
                 15
             }
             Self::ReturnKeyboard => 16,
+            Self::Lock => 23,
             Self::AskToClose(number) => {
                 put(&number.to_le_bytes());
                 17
@@ -280,6 +283,7 @@ impl Request {
                 });
             }
             (16, []) => return Some(Self::ReturnKeyboard),
+            (23, []) => return Some(Self::Lock),
             (18, []) => return Some(Self::MeasureTransparency),
             (20, &[index]) => return Some(Self::ShowDesktop(index)),
             (21, _) => {
@@ -424,6 +428,7 @@ mod tests {
             Request::Activate(u64::MAX - 5),
             Request::TakeKeyboard(WINDOW),
             Request::ReturnKeyboard,
+            Request::Lock,
             Request::AskToClose(3),
             Request::ShowDesktop(7),
             Request::MoveToDesktop(u64::MAX, 2),

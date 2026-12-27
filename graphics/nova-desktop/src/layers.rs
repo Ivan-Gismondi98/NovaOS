@@ -32,6 +32,7 @@ pub(crate) const MOVE_BACK: WidgetId = WidgetId::new("sposta-indietro");
 pub(crate) const MOVE_ON: WidgetId = WidgetId::new("sposta-avanti");
 pub(crate) const APPLICATION: WidgetId = WidgetId::new("applicazione");
 pub(crate) const SETTINGS_ITEM: WidgetId = WidgetId::new("impostazioni");
+pub(crate) const LOCK: WidgetId = WidgetId::new("blocca");
 pub(crate) const LOG_OUT: WidgetId = WidgetId::new("esci");
 pub(crate) const RESTART: WidgetId = WidgetId::new("riavvia");
 pub(crate) const SHUT_DOWN: WidgetId = WidgetId::new("spegni");
@@ -418,6 +419,9 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
                 items.push(Node::menu_item(SETTINGS_ITEM, "Impostazioni", shortcut));
             }
             items.push(Node::menu_item(EDIT, "Modifica il dock", Some("Sistema+E")));
+            if state.can_lock {
+                items.push(Node::menu_item(LOCK, "Blocca", Some("Sistema+L")));
+            }
             items.extend([
                 Node::menu_item(LOG_OUT, "Esci", None),
                 Node::menu_item(RESTART, "Riavvia", None),

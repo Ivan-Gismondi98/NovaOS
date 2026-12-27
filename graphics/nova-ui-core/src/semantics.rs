@@ -121,7 +121,7 @@ impl Element {
             Kind::Slider {
                 value, value_text, ..
             } => Some(slider_value(*value, value_text.as_deref())),
-            Kind::Field { edit, .. } => Some(edit.text().into()),
+            Kind::Field { edit, .. } => Some(edit.shown()),
             // La scritta a destra: una scorciatoia, o lo stato.
             Kind::MenuItem { shortcut, .. } => shortcut.clone(),
             Kind::ListItem { detail, .. } if !detail.is_empty() => Some(detail.clone()),

@@ -37,10 +37,19 @@ impl WindowManager {
         )
     }
 
-    /// Le finestre ingrandite seguono subito lo spazio libero.
+    /// Le finestre ingrandite seguono subito lo spazio libero. Quelle aperte prima della scrivania, come
+    /// quando il servizio grafico è appena ripartito, prendono il posto che avrebbero avuto.
     pub(crate) fn reserve(&mut self, margins: Margins) {
         if self.margins != margins {
+            let is_first = self.margins == Margins::default();
             self.margins = margins;
+            if is_first {
+                for window in &mut self.windows {
+                    window.needs_place |= core::mem::take(&mut window.precedes_desktop);
+                }
+                self.opened = 0;
+                self.place_waiting();
+            }
             self.settle_all();
         }
     }
@@ -80,6 +89,12 @@ impl WindowManager {
                 let left = free.right() - gap - width;
                 Bounds::new(left, free.bottom() - gap - height, width, height)
             }
+            Place::Center => Bounds::new(
+                area.x + (area.width - width) / 2,
+                area.y + (area.height - height) / 2,
+                width,
+                height,
+            ),
             Place::Free => {
                 let free = self.work_area(*screen);
                 Bounds::new(
@@ -133,6 +148,9 @@ impl WindowManager {
 
     /// L'utente vuole usare la scrivania con la tastiera. Falso se non c'è.
     pub fn call_desktop(&mut self, shortcut: Shortcut) -> bool {
+        if self.is_locked {
+            return false;
+        }
         let desktop = self.clients().find(|client| self.is_desktop(*client));
         let Some(client) = desktop else {
             return false;
@@ -147,6 +165,10 @@ impl WindowManager {
 
     /// La tastiera torna all'ultima finestra usata.
     pub(crate) fn return_keyboard(&mut self) {
+        if self.is_locked {
+            self.set_focus(self.guard_window());
+            return;
+        }
         let last = self.windows().filter(|window| !window.is_panel()).last();
         let last = last.map(Window::key);
         self.set_focus(last);

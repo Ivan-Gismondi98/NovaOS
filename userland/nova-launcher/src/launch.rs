@@ -192,6 +192,7 @@ pub fn display_access(application: &Application, allowed: Resources) -> Program 
             can_paste: allowed.contains(Resource::Clipboard),
             is_desktop: false,
             can_notify: allowed.contains(Resource::Notifications),
+            is_guard: false,
         },
         ..Program::new(&application.manifest.title)
     }

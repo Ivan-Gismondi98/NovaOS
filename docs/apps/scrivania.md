@@ -23,7 +23,7 @@ La barra superiore, il dock, il launcher e i menu. Le scelte e i motivi sono nel
 | Menu Finestre | Finestre aperte, dall'ultima usata: sceglierne una la porta davanti |
 | [Controlli rapidi](#controlli-rapidi) | Rete, volume, Non disturbare, versione del sistema |
 | [Notifiche](#notifiche) | Avviso nell'angolo, elenco, Non disturbare |
-| Menu dell'utente | [Impostazioni](impostazioni.md), uscita, riavvio e spegnimento |
+| Menu dell'utente | [Impostazioni](impostazioni.md), blocco dello schermo, uscita, riavvio e spegnimento |
 
 Un'applicazione già aperta torna davanti. Se è già in uso si passa alla sua finestra successiva. Se non si avvia, un avviso dice perché.
 

@@ -44,7 +44,7 @@ Quando un programma termina o invia una richiesta errata il canale si chiude e l
 | Driver dello schermo | Le finestre restano dove sono e si rivedono con il driver nuovo. I programmi non se ne accorgono |
 | Driver di un mouse o di una tastiera | I tasti premuti si considerano rilasciati. Il dispositivo riprende con il driver nuovo |
 | Scrivania | Le finestre restano aperte e utilizzabili, e [la scrivania riparte](../apps/scrivania.md#se-si-interrompe) |
-| Servizio grafico | I canali si chiudono. Ogni programma ne chiede un altro al proprio ingresso, con `Door::open`, e riapre la finestra con `Window::reopen`: ritrova titolo, dimensioni e diritti |
+| Servizio grafico | I canali si chiudono. Ogni programma ne chiede un altro al proprio ingresso, con `Door::open`, e riapre la finestra con `Window::reopen`: ritrova titolo, dimensioni e diritti. Il posto è quello di una finestra appena aperta, anche se la scrivania torna dopo |
 
 ## Appunti e immagini dello schermo
 
@@ -96,6 +96,15 @@ Sistema+Tab, il gesto del profilo in uso o il menu Finestre mostrano insieme le 
 
 La scrivania dispone i riquadri con `ShowPreviews`, e il servizio grafico ci disegna le finestre: il loro contenuto non arriva alla scrivania. La richiesta vale solo per la sua superficie `Place::Free`. Le scelte sono nella [decisione 0133](../decisions/0133-panoramica.md).
 
+## Schermo bloccato
+
+Il servizio parte bloccato: mostra solo la [schermata di accesso](../services/identita.md#schermata-di-accesso) finché il programma iniziale non gli chiede di mostrare le finestre. Sistema+L o la voce "Blocca" del menu dell'utente lo bloccano di nuovo. Le scelte sono nella [decisione 0134](../decisions/0134-accesso-e-blocco.md).
+
+- Le finestre restano dove sono, ma non si disegnano, non ricevono input e perdono il focus. Lo stesso vale per barra, dock e notifiche.
+- Cattura dello schermo e appunti sono rifiutati con il motivo `Locked`, qualunque sia il permesso.
+- La superficie `Place::Center` è riservata alla schermata di accesso, che ha un proprio collegamento chiesto dal programma iniziale: né la scrivania né un'applicazione possono ottenerlo.
+- Se il servizio si interrompe, quello nuovo riparte bloccato e chiede di nuovo che cosa mostrare.
+
 ## Input
 
 - Un programma riceve solo l'input delle proprie finestre, con posizioni relative al contenuto.
@@ -112,6 +121,7 @@ La disposizione è quella italiana: AltGr scrive `[ ] { } @ # €`, più `` ` ``
 | Tasti | Effetto |
 |---|---|
 | Alt+Tab | Passa a un'altra finestra |
+| Sistema+L | Blocca lo schermo |
 | Sistema+Tab | Apre la panoramica |
 | Sistema+Su | Ingrandisce la finestra o la riporta com'era |
 | Alt+F7 | Sposta la finestra con le frecce |
@@ -189,7 +199,7 @@ Scenario `tempi-finestre`: quanto impiega il servizio a mostrare una finestra tr
 
 ## Limiti attuali
 
-- Il blocco schermo viene riconosciuto ma non ha ancora effetto (Fase 13).
+- Lo schermo non si blocca da solo dopo un periodo di inattività.
 - Disposizione della tastiera, velocità del mouse e profilo dei gesti non si possono ancora scegliere. I tasti morti e la composizione dei caratteri mancano.
 - Il puntatore di attesa è fermo.
 - Le finestre sono opache. Cornici e sfondo seguono le [preferenze](../services/preferenze.md) dell'utente; la pagina per sceglierle arriva con la tappa 13.5.

@@ -199,7 +199,10 @@ impl Devices {
 
     /// Vero se i driver di schermo e input si guastano a comando.
     pub(crate) fn has_faults(self) -> bool {
-        matches!(self, Self::Sharing { .. } | Self::Components)
+        matches!(
+            self,
+            Self::Sharing { .. } | Self::Components | Self::Desktop(Script::Login)
+        )
     }
 
     /// Vero se il disco contiene due versioni del sistema.
@@ -2179,6 +2182,35 @@ pub(crate) const ALL: &[Scenario] = &[
             "Scrivania terminata: exit code: 0",
             "Scrivania di anna",
             "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
+        name: "accesso",
+        description: "primo utente, blocco dello schermo, guasti a schermo bloccato, altri utenti e ospite",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Login),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Schermata di accesso pronta",
+            "Scrivania di mario",
+            "Servizio grafico interrotto",
+            "Servizio grafico pronto",
+            "interruzione chiesta dalla prova",
+            "Lo schermo resta bloccato",
+            "Scrivania terminata: exit code: 0",
+            "Schermata di accesso pronta",
+            "Scrivania di anna",
+            "Scrivania terminata: exit code: 0",
+            "Schermata di accesso pronta",
+            "Scrivania di ospite",
+            "Scrivania terminata: exit code: 0",
             "Sistema chiuso",
             "Spegnimento del computer",
         ],

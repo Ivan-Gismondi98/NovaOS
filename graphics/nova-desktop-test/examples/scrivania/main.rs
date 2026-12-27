@@ -1,15 +1,15 @@
 //! Usa su Linux la stessa scrivania, con le stesse regole delle finestre, e scrive le azioni e le immagini attese da uno
-//! scenario: `scrivania -- <cartella> <scrivania, launcher, impostazioni,
-//! impostazioni-suoni, rustyfiles, notifiche o suoni-scrivania>`.
+//! scenario: `scrivania -- <cartella> <scenario>`, per esempio `launcher` o `accesso`.
 
 #[path = "../../../nova-compositor/examples/comune/mod.rs"]
 mod comune;
 mod files;
+mod login;
 mod services;
 mod session;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use comune::Outcome;
 use nova_desktop::{End, Part};
@@ -17,7 +17,7 @@ use nova_desktop_test::{DRAFT, FAULT, FAULTS};
 use nova_display_protocol::Shortcut;
 use nova_preferences::Applications;
 use nova_ui::core::Role;
-use session::{APPLICATIONS, FILES, Session};
+use session::{APPLICATIONS, FILES, GUEST, Session};
 
 const TAB: (u16, &str) = (0x2b, "tab");
 const ENTER: (u16, &str) = (0x28, "ret");
@@ -27,6 +27,7 @@ const DELETE: (u16, &str) = (0x4c, "delete");
 const RIGHT: (u16, &str) = (0x4f, "right");
 const END: (u16, &str) = (0x4d, "end");
 const F2: (u16, &str) = (0x3b, "f2");
+const BACKSPACE: (u16, &str) = (0x2a, "backspace");
 const Z: (u16, &str) = (0x1d, "z");
 
 const COSMIC: &str = "aspetto = scuro\ntema-scuro = cosmic";
@@ -90,9 +91,10 @@ fn anna(session: &mut Session) -> Outcome {
     }
     session.key(ENTER)?;
     session.look("utente")?;
-    // Dopo le Impostazioni e la modifica del dock.
-    session.key(TAB)?;
-    session.key(TAB)?;
+    // Dopo le Impostazioni, la modifica del dock e il blocco dello schermo.
+    for _ in 0..3 {
+        session.key(TAB)?;
+    }
     session.key(ENTER)
 }
 
@@ -726,6 +728,110 @@ const GESTURE_CHOICES: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_gestures, End::ShutDown),
 ];
 
+/// Password di mario, di anna prima e dopo il primo accesso: le conosce anche `src/program.rs`.
+const MARIO: &str = "cavallo batteria graffetta";
+const ANNA: [&str; 2] = ["pioggia sul tetto", "sole in terrazza"];
+
+/// Il primo utente si crea, blocca lo schermo e lo ritrova bloccato dopo ogni guasto; poi entrano un'altra persona e
+/// un ospite.
+fn accesso(output: &Path) -> Outcome<String> {
+    let applications = || {
+        let mut applications = Applications::default();
+        for favorite in APPLICATIONS {
+            applications.toggle_favorite(favorite);
+        }
+        applications
+    };
+    let mut mario = Session::start_at_login("prima", None, output.into())?;
+    let session = &mut mario;
+    session.look("benvenuto")?;
+    session.write("mario")?;
+    session.key(ENTER)?;
+    session.look("nome")?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.write("c")?;
+    session.key(ENTER)?;
+    session.look("diverse")?;
+    session.key(BACKSPACE)?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+
+    session.enter("mario", Some(MARIO), "", applications())?;
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("aperta")?;
+    session.click_at(640, 352)?;
+    session.look("campo")?;
+    session.write("riservato")?;
+    session.look("scritta")?;
+    session.lock()?;
+    session.look("bloccata")?;
+    // Dock, menu e scorciatoie non rispondono, e le lettere arrivano solo alla schermata.
+    session.click_at(640, 750)?;
+    session.click_at(60, 16)?;
+    session.write("sbagliata")?;
+    session.look("sbagliata")?;
+    session.key(ENTER)?;
+    session.look("errata")?;
+    session.interrupt_graphics()?;
+    session.look("dopo-il-guasto")?;
+    session.interrupt_guard()?;
+    session.look("altra-schermata")?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.look("sbloccata")?;
+    session.write("o")?;
+    session.look("scrive-ancora")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Blocca")?;
+    session.look("bloccata-dal-menu")?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.look("di-nuovo")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("uscita")?;
+    session.click(Part::Menu, "Esci")?;
+    let (mut actions, ..) = mario.end(End::LogOut)?;
+
+    let mut anna = Session::start_at_login("seconda", Some(("anna", ANNA[0])), output.into())?;
+    let session = &mut anna;
+    session.look("accesso")?;
+    session.write("anna")?;
+    session.key(ENTER)?;
+    session.look("nome")?;
+    session.write(ANNA[0])?;
+    session.key(ENTER)?;
+    session.enter("anna", Some(ANNA[1]), DEEP_BLUE, applications())?;
+    session.look("vuota")?;
+    session.lock()?;
+    session.look("bloccata")?;
+    session.write(ANNA[1])?;
+    session.key(ENTER)?;
+    session.look("sbloccata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")?;
+    actions += &anna.end(End::LogOut)?.0;
+
+    let mut guest = Session::start_at_login("terza", Some(("", "")), output.into())?;
+    let session = &mut guest;
+    session.look("accesso")?;
+    session.click_guard("Ospite")?;
+    session.enter(GUEST, None, "", Applications::default())?;
+    session.look("vuota")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")?;
+    actions += &guest.end(End::LogOut)?.0;
+
+    let mut last = Session::start_at_login("ultima", Some(("", "")), output.into())?;
+    last.look("accesso")?;
+    last.click_guard("Spegni")?;
+    Ok(actions + &last.end_at_login()?)
+}
+
 /// Pagina delle impostazioni.
 const GESTURES: &str = "Interazione e gesti";
 
@@ -743,7 +849,12 @@ const HEARD: [Turn; 2] = [
 fn main() -> Outcome {
     let mut arguments = std::env::args().skip(1);
     let output = PathBuf::from(arguments.next().ok_or("manca la cartella")?);
+    fs::create_dir_all(&output)?;
     let (turns, favorites): (_, &[&str]) = match arguments.next().as_deref() {
+        Some("accesso") => {
+            let actions = accesso(&output)?;
+            return Ok(fs::write(output.join("azioni.txt"), actions)?);
+        }
         Some("scrivania") => (DESKTOP.to_vec(), &APPLICATIONS),
         Some("launcher") => (LAUNCHER.to_vec(), &[]),
         Some("impostazioni") => (SETTINGS.to_vec(), &[]),
@@ -757,7 +868,6 @@ fn main() -> Outcome {
         Some("suoni-scrivania") => (HEARD.to_vec(), &[FILES, "appunti"]),
         _ => return Err("scenario sconosciuto".into()),
     };
-    fs::create_dir_all(&output)?;
     let mut actions = String::new();
     let mut last = None;
     let mut computer = session::computer();

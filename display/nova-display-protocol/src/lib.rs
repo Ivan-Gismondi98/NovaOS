@@ -59,7 +59,7 @@ pub use title::Title;
 /// Nome del servizio.
 pub const SERVICE: &str = "display";
 /// I 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x4449_0003;
+pub const PROTOCOL: u32 = 0x4449_0004;
 /// Tipo dei messaggi del servizio: uno o più eventi, vedere [`decode_events`]. Gli altri tipi sono di [`News`].
 pub const EVENTS: u32 = 1;
 

@@ -29,5 +29,11 @@ pub const MODULE: &str = "sistema";
 pub const OPEN_SESSION: u32 = 10;
 /// Chiede di riavviare il computer, al posto di [`OPEN_SESSION`].
 pub const RESTART: u32 = 11;
+/// Primo messaggio per il programma di accesso, che può non leggerlo. Dati: il nome di chi ha bloccato lo schermo e deve
+/// sbloccarlo, vuoto se chiunque può entrare. Anche per sbloccarlo il programma risponde con [`OPEN_SESSION`]; se il
+/// biglietto è di un altro utente, o se termina senza, lo schermo resta bloccato.
+pub const LOG_IN: u32 = 12;
+/// Byte del nome in [`LOG_IN`], al massimo.
+pub const MAX_USER: usize = 64;
 /// Nome del canale verso il programma iniziale.
 pub const SERVICE: &str = "sistema";

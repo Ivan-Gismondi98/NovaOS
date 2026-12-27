@@ -1,0 +1,365 @@
+//! Schermata di accesso, e di sblocco quando l'utente ha bloccato lo schermo.
+//!
+//! Non decide nulla: [`Accounts`] porta nome e password al servizio delle identità, e chi avvia il sistema controlla
+//! l'esito prima di mostrare le finestre. Se questo programma si interrompe, lo schermo resta bloccato.
+
+#![forbid(unsafe_code)]
+
+#[cfg(target_os = "nova")]
+mod system;
+
+use std::time::{Duration, Instant};
+
+use nova_ui::Application;
+use nova_ui::core::{
+    Action, ButtonStyle, EditCommand, Layer, Length, Modality, Node, Rect, Surface, TextEdit,
+    TextRole, WidgetId,
+};
+use nova_ui::theme::{ResolvedTheme, base};
+
+#[cfg(target_os = "nova")]
+pub use system::{Options, run};
+
+/// Spazio attorno al pannello, per l'ombra.
+pub const BORDER: u16 = 24;
+const WIDTH: f32 = 380.0;
+const LOGO_SIZE: f32 = 56.0;
+/// Quanto spesso si guarda se è arrivata una risposta.
+const CHECK: Duration = Duration::from_millis(20);
+/// Byte di un nome o di una password, lasciando posto all'ultimo carattere.
+const MAX_LENGTH: usize = 124;
+const SECOND: Duration = Duration::from_secs(1);
+
+pub const PANEL: WidgetId = WidgetId::new("accesso");
+pub const NAME: WidgetId = WidgetId::new("nome");
+pub const PASSWORD: WidgetId = WidgetId::new("password");
+pub const AGAIN: WidgetId = WidgetId::new("ripeti-password");
+pub const ENTER: WidgetId = WidgetId::new("entra");
+pub const GUEST: WidgetId = WidgetId::new("ospite");
+pub const RESTART: WidgetId = WidgetId::new("riavvia");
+pub const SHUT_DOWN: WidgetId = WidgetId::new("spegni");
+
+/// Che cosa si chiede all'utente.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Purpose {
+    /// Il computer non ha ancora utenti.
+    SetUp,
+    LogIn,
+    /// Lo schermo è bloccato da questo utente, l'unico che può sbloccarlo.
+    Unlock(String),
+}
+
+/// Richiesta al servizio delle identità. Dura apposta a lungo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request<'a> {
+    SetUp { name: &'a str, password: &'a str },
+    LogIn { name: &'a str, password: &'a str },
+    Guest,
+}
+
+/// Motivo per cui non si entra.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// Nome o password errati, senza dire quale.
+    Wrong,
+    /// Troppi tentativi: riprovare dopo questi secondi.
+    Blocked(u32),
+    /// Nome non valido o riservato.
+    Name,
+    /// Password nuova troppo corta, troppo lunga o uguale al nome.
+    Password,
+    Unavailable,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    Restart,
+    ShutDown,
+}
+
+/// Ciò che serve alla schermata.
+pub trait Accounts {
+    fn ask(&mut self, request: Request<'_>);
+
+    /// Esito dell'ultima richiesta, se è arrivato. Dopo un esito positivo la schermata non serve più.
+    fn answer(&mut self) -> Option<Result<(), Refusal>>;
+
+    fn end(&mut self, end: End);
+}
+
+pub struct Login {
+    accounts: Box<dyn Accounts>,
+    purpose: Purpose,
+    name: TextEdit,
+    password: TextEdit,
+    again: TextEdit,
+    is_waiting: bool,
+    /// L'accesso è riuscito: tra poco lo schermo mostra altro.
+    is_done: bool,
+    problem: Option<(WidgetId, String)>,
+    blocked_until: Option<Instant>,
+    /// Campo che deve ricevere la tastiera, e quante volte è stato chiesto.
+    focus: (u32, WidgetId),
+}
+
+impl Login {
+    pub fn new(accounts: Box<dyn Accounts>, purpose: Purpose) -> Self {
+        Self {
+            accounts,
+            purpose,
+            name: TextEdit::default(),
+            password: TextEdit::secret(),
+            again: TextEdit::secret(),
+            is_waiting: false,
+            is_done: false,
+            problem: None,
+            blocked_until: None,
+            focus: (0, NAME),
+        }
+    }
+
+    #[must_use]
+    pub fn is_done(&self) -> bool {
+        self.is_done
+    }
+
+    fn focus_on(&mut self, id: WidgetId) {
+        self.focus = (self.focus.0.wrapping_add(1), id);
+    }
+
+    fn refuse(&mut self, id: WidgetId, problem: impl Into<String>) {
+        self.problem = Some((id, problem.into()));
+        self.focus_on(id);
+    }
+
+    fn error(&self, id: WidgetId) -> Option<String> {
+        let (at, problem) = self.problem.as_ref()?;
+        (*at == id).then(|| problem.clone())
+    }
+
+    fn enter(&mut self) {
+        if self.blocked_until.is_some() {
+            return;
+        }
+        self.problem = None;
+        let name = match &self.purpose {
+            Purpose::Unlock(name) => name.as_str(),
+            _ => self.name.text().trim(),
+        };
+        let password = self.password.text();
+        if name.is_empty() {
+            return self.refuse(NAME, "Scrivi il nome");
+        }
+        if password.is_empty() {
+            return self.refuse(PASSWORD, "Scrivi la password");
+        }
+        let request = if self.purpose == Purpose::SetUp {
+            if self.again.text() != password {
+                return self.refuse(AGAIN, "Le due password sono diverse");
+            }
+            Request::SetUp { name, password }
+        } else {
+            Request::LogIn { name, password }
+        };
+        self.accounts.ask(request);
+        self.is_waiting = true;
+    }
+
+    fn answered(&mut self, answer: Result<(), Refusal>) {
+        self.is_waiting = false;
+        let Err(refusal) = answer else {
+            self.is_done = true;
+            return;
+        };
+        match refusal {
+            Refusal::Wrong => {
+                self.password = TextEdit::secret();
+                let problem = if let Purpose::Unlock(_) = self.purpose {
+                    "Password errata"
+                } else {
+                    "Nome o password errati"
+                };
+                self.refuse(PASSWORD, problem);
+            }
+            Refusal::Blocked(seconds) => {
+                self.password = TextEdit::secret();
+                let end = Instant::now() + Duration::from_secs(seconds.max(1).into());
+                self.blocked_until = Some(end);
+                self.refuse(PASSWORD, "");
+                self.count_down();
+            }
+            Refusal::Name => self.refuse(
+                NAME,
+                "Usa solo lettere minuscole senza accenti, cifre e trattini",
+            ),
+            Refusal::Password => {
+                self.again = TextEdit::secret();
+                self.refuse(
+                    PASSWORD,
+                    "Servono almeno 8 caratteri, diversi dal nome utente",
+                );
+            }
+            Refusal::Unavailable => self.refuse(PASSWORD, "Il controllo non è riuscito. Riprova"),
+        }
+    }
+
+    /// Aggiorna l'attesa dopo troppi tentativi.
+    fn count_down(&mut self) {
+        let Some(end) = self.blocked_until else {
+            return;
+        };
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            self.blocked_until = None;
+            self.problem = None;
+            return;
+        }
+        let seconds = left.as_secs() + 1;
+        let unit = if seconds == 1 { "secondo" } else { "secondi" };
+        let text = format!("Troppi tentativi. Riprova tra {seconds} {unit}");
+        self.problem = Some((PASSWORD, text));
+    }
+
+    fn titles(&self) -> (&str, &'static str) {
+        match &self.purpose {
+            Purpose::SetUp => (
+                "Ti diamo il benvenuto in NOVA OS",
+                "Crea il primo utente. Potrà installare applicazioni e creare altri utenti.",
+            ),
+            Purpose::LogIn => ("NOVA OS", "Scrivi nome e password per entrare."),
+            Purpose::Unlock(name) => (name, "Lo schermo è bloccato."),
+        }
+    }
+}
+
+impl Application for Login {
+    fn layers(&self, theme: &ResolvedTheme, _width: f32, _height: f32) -> Vec<Layer> {
+        let centered = |node| Node::row([Node::spacer(), node, Node::spacer()]);
+        let (title, text) = self.titles();
+        let mut rows = vec![
+            centered(Node::picture("simbolo", LOGO_SIZE)),
+            centered(Node::text(title, TextRole::Title)),
+            match self.purpose {
+                Purpose::SetUp => Node::paragraph(text, TextRole::Body).secondary(),
+                _ => centered(Node::text(text, TextRole::Body).secondary()),
+            },
+        ];
+        let field = |id, label: &str, edit| {
+            let field = Node::field(id, label, label, edit).error(self.error(id));
+            Node::column([Node::text(label, TextRole::Label), field])
+                .gap(base::SPACE_1)
+                .width(Length::Fill)
+        };
+        let is_unlock = matches!(self.purpose, Purpose::Unlock(_));
+        if !is_unlock {
+            rows.push(field(NAME, "Nome", &self.name));
+        }
+        rows.push(field(PASSWORD, "Password", &self.password));
+        if self.purpose == Purpose::SetUp {
+            rows.push(field(AGAIN, "Ripeti la password", &self.again));
+        }
+        let is_busy = self.is_waiting || self.is_done;
+        let label = match self.purpose {
+            _ if is_busy => "Controllo in corso",
+            Purpose::SetUp => "Crea ed entra",
+            Purpose::LogIn => "Entra",
+            Purpose::Unlock(_) => "Sblocca",
+        };
+        let is_disabled = is_busy || self.blocked_until.is_some();
+        let button = Node::button(ENTER, label, ButtonStyle::Primary);
+        rows.push(centered(button.disabled(is_disabled)));
+        // Chi trova uno schermo bloccato non deve poter chiudere il lavoro di un altro.
+        if !is_unlock {
+            let mut others = Vec::new();
+            if self.purpose == Purpose::LogIn {
+                others.push(Node::button(GUEST, "Ospite", ButtonStyle::Plain).disabled(is_busy));
+            }
+            others.extend([
+                Node::spacer(),
+                Node::button(RESTART, "Riavvia", ButtonStyle::Plain),
+                Node::button(SHUT_DOWN, "Spegni", ButtonStyle::Plain),
+            ]);
+            rows.push(Node::row(others).gap(base::SPACE_1));
+        }
+        let root = Node::column(rows)
+            .gap(base::SPACE_3)
+            .padding(base::SPACE_6)
+            .surface(Surface::Panel);
+        let border = f32::from(BORDER);
+        let width = WIDTH * theme.text_scale.factor();
+        let area = Rect::new(border, border, width, 0.0);
+        let name = if is_unlock {
+            "Schermo bloccato"
+        } else {
+            "Accesso"
+        };
+        vec![Layer::new(PANEL, name, area, root).modality(Modality::Dialog)]
+    }
+
+    fn act(&mut self, action: Action) {
+        if self.is_waiting || self.is_done {
+            return;
+        }
+        match action {
+            Action::Edit(id, command) => {
+                let edit = match id {
+                    NAME => &mut self.name,
+                    PASSWORD => &mut self.password,
+                    AGAIN => &mut self.again,
+                    _ => return,
+                };
+                // Oltre questa lunghezza il servizio rifiuta la richiesta.
+                if matches!(command, EditCommand::Insert(_)) && edit.text().len() >= MAX_LENGTH {
+                    return;
+                }
+                edit.apply(command);
+                if self.blocked_until.is_none() {
+                    self.problem = None;
+                }
+            }
+            // Invio passa al campo seguente, finché ne resta uno vuoto.
+            Action::Submit(NAME) if self.password.text().is_empty() => self.focus_on(PASSWORD),
+            Action::Submit(PASSWORD)
+                if self.purpose == Purpose::SetUp && self.again.text().is_empty() =>
+            {
+                self.focus_on(AGAIN);
+            }
+            Action::Submit(_) | Action::Activate(ENTER) => self.enter(),
+            Action::Activate(GUEST) => {
+                self.problem = None;
+                self.accounts.ask(Request::Guest);
+                self.is_waiting = true;
+            }
+            Action::Activate(RESTART) => self.accounts.end(End::Restart),
+            Action::Activate(SHUT_DOWN) => self.accounts.end(End::ShutDown),
+            _ => {}
+        }
+    }
+
+    fn wanted_focus(&self) -> Option<(u32, WidgetId)> {
+        Some(self.focus)
+    }
+
+    fn pause(&self) -> Option<Duration> {
+        if self.is_waiting {
+            Some(CHECK)
+        } else {
+            self.blocked_until.map(|_| SECOND)
+        }
+    }
+
+    fn work(&mut self) -> bool {
+        if self.blocked_until.is_some() {
+            self.count_down();
+            return true;
+        }
+        if !self.is_waiting {
+            return false;
+        }
+        let Some(answer) = self.accounts.answer() else {
+            return false;
+        };
+        self.answered(answer);
+        true
+    }
+}

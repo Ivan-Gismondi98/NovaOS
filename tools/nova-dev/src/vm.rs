@@ -190,6 +190,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Sounds) => Some(desktop::check_sounds),
         Devices::Desktop(Script::Heard) => Some(desktop::check_heard),
         Devices::Desktop(Script::VirtualDesktops) => Some(desktop::check_virtual_desktops),
+        Devices::Desktop(Script::Login) => Some(desktop::check_login),
         Devices::Preferences => Some(preferences::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
         Devices::Sharing { screens: 1 } => Some(sharing::check),

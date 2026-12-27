@@ -210,7 +210,7 @@ impl<'a> User<'a> {
         }
     }
 
-    /// Il computer è ripartito, e con esso il puntatore.
+    /// Il computer o il servizio grafico è ripartito, e con esso il puntatore.
     pub(crate) fn center_pointer(&mut self) {
         self.pointer = CENTER;
     }

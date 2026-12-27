@@ -305,8 +305,19 @@ impl Painter<'_> {
             Kind::Slider { .. } | Kind::Switch { .. } => base::RADIUS_SM,
             _ => base::RADIUS_MD,
         };
+        // Il messaggio di un campo sta sotto al riquadro, fuori dal contorno.
+        let below = match element.kind {
+            Kind::Field { .. } if !element.status.is_empty() => {
+                self.status_height(element) + base::SPACE_1
+            }
+            _ => 0.0,
+        };
+        let rect = Rect {
+            height: element.rect.height - below,
+            ..element.rect
+        };
         self.push(Command::Stroke {
-            rect: element.rect.inset(-distance),
+            rect: rect.inset(-distance),
             radius: radius + distance,
             width: base::SIZE_FOCUS_RING,
             color: self.theme.theme.colors.link,

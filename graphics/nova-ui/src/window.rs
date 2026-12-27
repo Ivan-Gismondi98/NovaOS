@@ -3,11 +3,13 @@
 use std::time::{Duration, Instant};
 
 use nova_display_client::{
-    Area, Cursor, Display, EVENTS_LENGTH, Error, EventKind, Image, Size, Window, WindowId,
+    Area, Cursor, Display, EVENTS_LENGTH, Error, EventKind, Image, Panel, Place, Size, Window,
+    WindowId,
 };
 use nova_display_protocol::Request;
 use nova_renderer::Retained;
 use nova_rt::ipc::Channel;
+use nova_theme::base;
 
 use crate::{Application, View};
 
@@ -24,6 +26,11 @@ pub struct Options<'a> {
     /// Lo stesso disegno su ogni processore, ma più lento: serve alle prove.
     pub portable: bool,
 }
+
+const SMALLEST: Size = match Size::new(1, 1) {
+    Some(size) => size,
+    None => unreachable!(),
+};
 
 /// Zone dell'immagine non ancora consegnate.
 #[derive(Default)]
@@ -153,7 +160,7 @@ pub fn run(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let view = View::new(options.portable)?;
     let failed = |error: Error| format!("servizio grafico: {error:?}");
-    let mut display = Display(connect().map_err(failed)?);
+    let display = Display(connect().map_err(failed)?);
     let window = Window::open(
         &display,
         WINDOW,
@@ -162,9 +169,66 @@ pub fn run(
         options.title,
     )
     .map_err(failed)?;
-    let mut surface = Surface::new(window, view);
+    let surface = Surface::new(window, view);
+    serve(connect, display, surface, None, app, shown)
+}
+
+/// Superficie al centro dello schermo, larga e alta quanto il primo livello dell'applicazione.
+#[derive(Clone, Copy, Debug)]
+pub struct Center {
+    /// Spazio attorno al livello, per l'ombra.
+    pub border: u16,
+}
+
+impl Center {
+    fn size(self, view: &View, app: &dyn Application) -> Size {
+        let (width, height) = view.natural_size(app);
+        let side = |length: f32| length.ceil() as u32 + 2 * u32::from(self.border);
+        Size::new(side(width), side(height)).unwrap_or(SMALLEST)
+    }
+}
+
+/// Come [`run`], per la schermata di accesso: la sola che il servizio grafico mostra a schermo bloccato.
+pub fn run_centered(
+    connect: &mut dyn FnMut() -> Result<Channel, Error>,
+    place: Center,
+    portable: bool,
+    app: &mut dyn Application,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let view = View::clear(portable)?;
+    let failed = |error: Error| format!("servizio grafico: {error:?}");
+    let display = Display(connect().map_err(failed)?);
+    let panel = Panel {
+        place: Place::Center,
+        border: place.border,
+        gap: 0,
+        radius: base::RADIUS_XL as u16,
+    };
+    let size = place.size(&view, app);
+    let window = Window::open_panel(&display, WINDOW, panel, size).map_err(failed)?;
+    let surface = Surface::new(window, view);
+    serve(
+        connect,
+        display,
+        surface,
+        Some((place, size)),
+        app,
+        &mut |_| {},
+    )
+}
+
+/// Serve la finestra finché l'utente non la chiude.
+fn serve(
+    connect: &mut dyn FnMut() -> Result<Channel, Error>,
+    mut display: Display,
+    mut surface: Surface,
+    mut center: Option<(Center, Size)>,
+    app: &mut dyn Application,
+    shown: &mut dyn FnMut(&dyn Application),
+) -> Result<(), Box<dyn std::error::Error>> {
+    let failed = |error: Error| format!("servizio grafico: {error:?}");
     loop {
-        match show(&display, &mut surface, app, shown) {
+        match show(&display, &mut surface, &mut center, app, shown) {
             Ok(()) => {
                 surface.close(&display).map_err(failed)?;
                 return Ok(());
@@ -213,6 +277,7 @@ impl From<Error> for Problem {
 fn show(
     display: &Display,
     surface: &mut Surface,
+    center: &mut Option<(Center, Size)>,
     app: &mut dyn Application,
     shown: &mut dyn FnMut(&dyn Application),
 ) -> Result<(), Problem> {
@@ -254,6 +319,13 @@ fn show(
         }
         while let Some(message) = app.take_notification() {
             display.send(&Request::Notify(message), None)?;
+        }
+        if let Some((place, size)) = center {
+            let wanted = place.size(&surface.view, app);
+            if wanted != *size {
+                *size = wanted;
+                surface.window.resize(display, wanted)?;
+            }
         }
         surface.draw(display, app)?;
     }

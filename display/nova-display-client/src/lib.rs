@@ -183,6 +183,27 @@ impl Control {
         self.request_choices(control::GESTURES, gestures, timeout)
     }
 
+    /// Blocca lo schermo o mostra le finestre, vedere [`control::OPEN`]. Solo chi avvia il sistema può farlo. L'esito
+    /// arriva con [`Self::receive_style`].
+    pub fn request_lock(
+        &self,
+        is_locked: bool,
+        news: Option<Handle>,
+        timeout: Option<Duration>,
+    ) -> Result<(), CallError> {
+        let mut message = Message {
+            protocol: control::PROTOCOL,
+            kind: if is_locked {
+                control::LOCK
+            } else {
+                control::OPEN
+            },
+            handles: [news, None, None, None],
+            ..Message::default()
+        };
+        self.0.send(&mut message, timeout)
+    }
+
     fn request_choices(
         &self,
         kind: u32,

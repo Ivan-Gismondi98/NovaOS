@@ -822,7 +822,8 @@ pub(crate) fn create_desktop(
         | Script::Controls
         | Script::Gestures
         | Script::Layout
-        | Script::VirtualDesktops => (
+        | Script::VirtualDesktops
+        | Script::Login => (
             &[(1001, DEEP_BLUE)][..],
             "preferita = appunti\npreferita = ricette\n",
         ),
@@ -846,7 +847,18 @@ pub(crate) fn create_desktop(
     for user in 1000..=1002 {
         write(format!("{user}-applicazioni.txt"), favorites)?;
     }
-    create_with_desktop(directory, programs, "prova-scrivania")
+    if script != Script::Login {
+        return create_with_desktop(directory, programs, "prova-scrivania");
+    }
+    add_services(directory)?;
+    let content = [
+        ("accesso", "prova-accesso"),
+        ("scrivania", "prova-scrivania"),
+        ("sessione", "sessione"),
+    ]
+    .map(|(name, program)| Ok((name, find(programs, program)?.clone())));
+    let content: Vec<_> = content.into_iter().collect::<Result<_, Error>>()?;
+    create(directory, &content)
 }
 
 fn install_files(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {

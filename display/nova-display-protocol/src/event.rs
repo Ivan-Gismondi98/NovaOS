@@ -122,10 +122,12 @@ pub enum Denial {
     Focus,
     /// Lo schermo non esiste.
     Screen,
+    /// Lo schermo è bloccato.
+    Locked,
 }
 
 impl Denial {
-    pub const ALL: [Self; 3] = [Self::Permission, Self::Focus, Self::Screen];
+    pub const ALL: [Self; 4] = [Self::Permission, Self::Focus, Self::Screen, Self::Locked];
 }
 
 /// Nome stabile di un tema.

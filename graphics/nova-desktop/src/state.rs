@@ -15,7 +15,7 @@ use crate::edit::{self, DockLook, EDIT, Editing, Hold, ORDER, Shown};
 use crate::installed::SETTINGS;
 use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH};
 use crate::layers::{
-    self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, DESKTOP, FORCE, LAUNCHER, LOG_OUT, Part,
+    self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, DESKTOP, FORCE, LAUNCHER, LOCK, LOG_OUT, Part,
     RESTART, SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
 };
 use crate::notifications::{
@@ -104,12 +104,16 @@ pub enum Command {
     SaveDock(String),
     /// Chiede quanto dura la pressione che apre Edit Mode. Risponde [`State::hold_read`].
     ReadHold,
+    /// Blocca lo schermo fino alla password dell'utente.
+    Lock,
     End(End),
 }
 
 #[derive(Debug, Default)]
 pub struct State {
     pub(crate) user: String,
+    /// L'utente ha una password con cui sbloccare lo schermo.
+    pub(crate) can_lock: bool,
     pub(crate) time: String,
     pub(crate) installed: Vec<Installed>,
     pub(crate) applications: Applications,
@@ -160,6 +164,10 @@ impl State {
             user: user.into(),
             ..Self::default()
         }
+    }
+
+    pub fn set_can_lock(&mut self, can_lock: bool) {
+        self.can_lock = can_lock;
     }
 
     /// Ora del computer: per ora non esiste un fuso orario.
@@ -591,6 +599,9 @@ impl State {
             self.open_settings();
         } else if id == EDIT {
             self.open_editing();
+        } else if id == LOCK {
+            self.close_menu();
+            self.commands.push(Command::Lock);
         } else if id == LOG_OUT {
             self.leave(End::LogOut);
         } else if id == RESTART {

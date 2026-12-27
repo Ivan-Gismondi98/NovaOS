@@ -43,6 +43,8 @@ struct Shown {
 
 pub struct Options<'a> {
     pub user: &'a str,
+    /// Offre di bloccare lo schermo: serve una password per sbloccarlo.
+    pub can_lock: bool,
     /// Lo stesso disegno su ogni processore, ma più lento: serve alle prove.
     pub portable: bool,
     /// Assente se i suoni di sistema non funzionano.
@@ -141,6 +143,7 @@ pub fn run(
         sounds: options.sounds.map(Notifier::new),
         changed: options.changed,
     };
+    desktop.state.set_can_lock(options.can_lock);
     // Dopo un'interruzione le applicazioni di prima sono ancora aperte.
     for index in 0.. {
         match desktop.applications.running(index, TIMEOUT) {
@@ -456,6 +459,7 @@ impl Desktop<'_> {
                 let wait = wait.map(|time| Duration::from_millis(time.into()));
                 self.state.hold_read(wait);
             }
+            Command::Lock => self.display.send(&Request::Lock, None)?,
             Command::End(_) => {}
         }
         Ok(())

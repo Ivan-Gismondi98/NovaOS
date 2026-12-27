@@ -8,7 +8,7 @@ use core::time::Duration;
 use nova_audio_client::{Access as AudioAccess, Audio};
 use nova_audit_log::Result as Outcome;
 use nova_diagnostics::{Service, State};
-use nova_display_client::{Access as DisplayAccess, Control};
+use nova_display_client::{Access as DisplayAccess, Control, Program as DisplayProgram};
 use nova_identity_client::{Error, Identity};
 use nova_net_client::{Access as NetworkAccess, Network};
 use nova_package_client::{
@@ -38,6 +38,7 @@ use nova_update_client::{
 };
 
 use crate::audit::Audit;
+use crate::lock::for_service;
 use crate::programs::{self, TRANSFER};
 use crate::signals::{self, Cable, Signals};
 use crate::{Base, Problem};
@@ -354,11 +355,41 @@ impl Remote for Control {
     }
 }
 
+/// Il servizio grafico, per la schermata di accesso.
+struct Guard(Control);
+
+impl Remote for Guard {
+    const TARGET: Target = Target::Display;
+    type Request<'a> = ();
+    type Reply = Channel;
+
+    fn new(channel: Channel) -> Self {
+        Self(Control(channel))
+    }
+
+    fn into_channel(self) -> Channel {
+        self.0.0
+    }
+
+    fn send(&self, (): &()) -> Result<(), Problem> {
+        let mut program = DisplayProgram::new("Accesso");
+        program.rights.is_guard = true;
+        let access = DisplayAccess::Windows(program);
+        Ok(self.0.request_share(access, NOW)?)
+    }
+
+    fn receive(&self) -> Result<Channel, Problem> {
+        self.0.receive_share(NOW)?.map_err(Problem::Display)
+    }
+}
+
 /// Ciò che un utente ha scelto e il servizio grafico applica.
 #[derive(Clone, Copy)]
 pub(crate) enum Choices<'a> {
     Style(&'a str),
     Gestures(&'a str),
+    /// Blocca lo schermo, o mostra le finestre con l'avviso da segnalare quando l'utente lo blocca.
+    Lock(bool, Option<&'a Handle>),
 }
 
 /// Il servizio grafico, per applicare le scelte dell'utente.
@@ -382,6 +413,10 @@ impl Remote for Style {
         let sent = match choices {
             Choices::Style(text) => self.0.request_style(text, NOW),
             Choices::Gestures(text) => self.0.request_gestures(text, NOW),
+            Choices::Lock(is_locked, news) => {
+                let news = news.map(for_service).transpose()?;
+                self.0.request_lock(*is_locked, news, NOW)
+            }
         };
         Ok(sent?)
     }
@@ -833,6 +868,22 @@ impl Services {
     /// Applica le scelte dell'utente a finestre, programmi e input. Falso se non è possibile.
     pub(crate) fn apply(&mut self, base: &Base, choices: Choices<'_>) -> Result<bool, Problem> {
         self.ask::<Style>(base, &choices)
+    }
+
+    /// Blocca lo schermo o mostra le finestre.
+    pub(crate) fn lock(
+        &mut self,
+        base: &Base,
+        is_locked: bool,
+        news: Option<&Handle>,
+    ) -> Result<(), Problem> {
+        let choices = Choices::Lock(is_locked, news);
+        self.ask::<Style>(base, &choices).map(drop)
+    }
+
+    /// Canale per la schermata di accesso, l'unica che si vede quando lo schermo è bloccato.
+    pub(crate) fn open_guard(&mut self, base: &Base) -> Result<Option<Channel>, Problem> {
+        self.ask_optional::<Guard>(base, &())
     }
 
     pub(crate) fn ask_preferences(

@@ -2,7 +2,7 @@
 # Cargo.lock proprio e nessun altro componente del sistema le usa. La toolchain è la stessa.
 [workspace]
 resolver = "3"
-members = ["nova-theme", "nova-compositor", "nova-desktop", "nova-desktop-test", "nova-gestures", "nova-graphics-server", "nova-icons", "nova-input-manager", "nova-interaction", "nova-renderer", "nova-ui", "nova-ui-core", "nova-ui-test", "nova-window-manager", "prototype", "rusty-files", "rusty-settings", "tools/nova-wallpaper"]
+members = ["nova-theme", "nova-compositor", "nova-desktop", "nova-desktop-test", "nova-gestures", "nova-graphics-server", "nova-icons", "nova-input-manager", "nova-interaction", "nova-login", "nova-renderer", "nova-ui", "nova-ui-core", "nova-ui-test", "nova-window-manager", "prototype", "rusty-files", "rusty-settings", "tools/nova-wallpaper"]
 
 [workspace.package]
 version = "0.0.0"

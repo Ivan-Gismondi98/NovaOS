@@ -248,7 +248,7 @@ impl Frame {
         let Kind::Field { edit, .. } = &element.kind else {
             return None;
         };
-        let text = edit.text();
+        let text = edit.shown();
         let FieldText { visible, scroll } = field_text(&self.theme, element, element.rect);
         let place = point.x - visible.x + scroll;
         let style = style(&self.theme, TextRole::Body);
@@ -268,7 +268,10 @@ impl Frame {
                 start
             }
         });
-        Some(Action::Edit(element.id?, EditCommand::MoveTo(position)))
+        Some(Action::Edit(
+            element.id?,
+            EditCommand::MoveTo(edit.actual_position(position)),
+        ))
     }
 
     /// Un livello modale trattiene l'input.
@@ -836,12 +839,12 @@ impl Metrics<'_> {
             } => {
                 caret = self
                     .measurer
-                    .width(edit.before_caret(), self.style(TextRole::Body));
+                    .width(&edit.shown_before_caret(), self.style(TextRole::Body));
                 if edit.text().is_empty() {
                     one(placeholder, TextRole::Body, width - 2.0 * base::SPACE_3)
                 } else {
                     // Il testo lungo scorre sotto al cursore: lo ritaglia il disegno.
-                    vec![edit.text().into()]
+                    vec![edit.shown()]
                 }
             }
             Kind::NavItem { label, .. } => one(

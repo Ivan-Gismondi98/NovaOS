@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 23% fatto, 77% da fare.**
 
-Su 176 voci, 5 sono complete, 90 funzionano solo in QEMU e 81 sono da fare.
+Su 177 voci, 5 sono complete, 91 funzionano solo in QEMU e 81 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 176 voci, 5 sono complete, 90 funzionano solo in QEMU e 81 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 20% | 0 | 4 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `██░░░░░░░░` 28% | 0 | 14 | 11 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `██░░░░░░░░` 28% | 0 | 15 | 11 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | in corso |
@@ -199,6 +199,8 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 - La barra mostra l'elenco delle finestre, l'ora e il menu dell'utente. Il dock avvia le applicazioni e porta davanti quelle aperte.
 - Il launcher cerca le applicazioni, tiene quelle preferite nel dock e ricorda le recenti. La ricerca resta nel computer.
+- All'accensione si crea il primo utente o si accede con nome e password. Lo schermo si blocca con Sistema+L o dal menu: le applicazioni continuano a lavorare, ma niente di ciò che mostrano si vede finché non si scrive la password.
+- Accesso e blocco sono un programma separato dalla sessione. Se si interrompe, o se si interrompe il servizio grafico, lo schermo resta bloccato.
 - Da menu si esce, si riavvia e si spegne. Prima si chiede alle applicazioni aperte di chiudersi, così il lavoro non salvato non si perde senza avviso.
 - Barra, dock e menu si usano con mouse, tocco o sola tastiera.
 - I Controlli rapidi mostrano lo stato vero della rete e cambiano il volume del computer. Ciò che manca risulta non disponibile.
@@ -220,6 +222,10 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 ![Panoramica delle finestre in NOVA Deep Blue, con due anteprime, e menu Finestre in NOVA Pure con l'elenco di finestre e desktop](docs/design/prototipo/nova-os-panoramica.jpg)
 
 *Schermate reali in QEMU, affiancate: la panoramica e il menu che la apre.*
+
+![Accesso a NOVA OS: a sinistra la creazione del primo utente, a destra lo schermo bloccato, con il solo nome dell'utente e il campo della password](docs/design/prototipo/nova-os-accesso.jpg)
+
+*Schermate reali in QEMU, affiancate: il primo avvio e lo schermo bloccato.*
 
 ![Il launcher di NOVA OS in NOVA Pure, con applicazioni preferite e recenti, e in NOVA Deep Blue, con il testo grande](docs/design/prototipo/nova-os-launcher.jpg)
 
@@ -266,7 +272,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Finestre, barra e dock possono lasciar intravedere lo sfondo sfocato. Per impostazione predefinita il sistema misura quanto costa e la accende solo se il computer è abbastanza veloce; le Impostazioni mostrano la differenza in millisecondi.
 - Ogni utente ritrova le proprie scelte dopo il riavvio. Un file rovinato o uno spegnimento improvviso non impediscono l'accesso.
 
-**Limiti:** le Impostazioni non comprendono ancora audio, schermi e rete. La scrivania si avvia solo nelle prove. Le icone delle applicazioni installate sono generiche. RustyFiles legge le chiavette ma non le modifica, e non apre ancora i file con altre applicazioni. Manca la schermata di accesso. Luminosità, Bluetooth e batteria non sono ancora disponibili. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
+**Limiti:** le Impostazioni non comprendono ancora audio, schermi e rete. La scrivania si avvia solo nelle prove. Le icone delle applicazioni installate sono generiche. RustyFiles legge le chiavette ma non le modifica, e non apre ancora i file con altre applicazioni. Lo schermo non si blocca da solo. Luminosità, Bluetooth e batteria non sono ancora disponibili. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
 
 **Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [impostazioni](docs/apps/impostazioni.md) · [RustyFiles](docs/apps/rustyfiles.md) · [Edit Mode](docs/design/NOVA_EDIT_MODE.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
 <!-- fine area: desktop -->
@@ -325,7 +331,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Il codice che legge dischi, pacchetti, risposte di rete e dispositivi si prova con milioni di dati alterati: `cargo nova fuzz`. Ha già trovato e fatto correggere cinque errori, tre dei quali permettevano a un altro computer di fermare la rete.
 - In un'altra prova più programmi insieme chiamano il kernel a caso: nessuno riesce a interromperlo o a fargli perdere memoria.
 
-**Limiti:** mancano la schermata di accesso, il blocco dello schermo e la finestra che chiede i permessi. I file dell'utente non sono cifrati.
+**Limiti:** manca la finestra che chiede i permessi. I file dell'utente non sono cifrati.
 
 **Approfondimenti:** [identità](docs/services/identita.md) · [permessi](docs/services/permessi.md) · [segreti](docs/services/segreti.md) · [registro delle operazioni](docs/services/registro-delle-operazioni.md) · [prove con dati alterati](docs/development/prove-con-dati-alterati.md)
 <!-- fine area: sicurezza -->

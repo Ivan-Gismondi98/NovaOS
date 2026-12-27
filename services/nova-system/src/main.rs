@@ -21,6 +21,8 @@ mod devices;
 mod diagnostics;
 mod external;
 mod homes;
+mod lock;
+mod login;
 mod look;
 mod programs;
 mod services;
@@ -35,8 +37,8 @@ use core::arch::naked_asm;
 use core::time::Duration;
 
 use nova_audit_log::Result as Outcome;
-use nova_identity_client::{Error, Identity, Reply, Request, Role, Ticket, User};
-use nova_permissions_client::{Owner, Permissions, Reply as Answer, Request as Question};
+use nova_identity_client::{Error, Identity, Reply, Request, Role, User};
+use nova_permissions_client::{Owner, Permissions, Reply as Allowed, Request as Question};
 use nova_program::files::{self, Access, Folder};
 use nova_rt::CallError;
 use nova_rt::heap::Heap;
@@ -51,6 +53,8 @@ use nova_volumes::Refusal;
 
 use devices::Devices;
 use external::{Change, External};
+use lock::Lock;
+use login::{Answer, Guard};
 use look::Look;
 use services::{Services, SoundAnswer};
 use session::{Launch, Session};
@@ -71,6 +75,10 @@ const SESSION_PAGES: u64 = 4000;
 /// Thread della sessione e di tutte le applicazioni: la metà di quelli del kernel. Gli altri restano ai
 /// servizi, qualunque cosa faccia l'utente.
 const SESSION_THREADS: u32 = 128;
+/// Pagine che la sessione lascia alla schermata di sblocco.
+const GUARD_PAGES: u64 = 8000;
+/// Parte della memoria della sessione che possono occupare: un quarto.
+const GUARD_SHARE: u64 = 4;
 const LOGIN_THREADS: u32 = 16;
 
 #[global_allocator]
@@ -319,7 +327,7 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
             Login::Finished => break End::Closed,
             Login::Restart => break End::Restart,
         };
-        let outcome = system.run_session(&user, identity)?;
+        let outcome = system.run_session(&user, identity, has_login)?;
         match outcome {
             process::Outcome::Exited(session_codes::RESTART_CODE) => break End::Restart,
             process::Outcome::Exited(session_codes::SHUT_DOWN_CODE) => break End::Closed,
@@ -384,66 +392,37 @@ struct System<'a> {
 }
 
 /// Ciò che una sessione può chiedere mentre è aperta.
-#[derive(Default)]
 struct Desk {
     /// Ingressi al servizio grafico e alle preferenze.
     display: Option<Channel>,
     preferences: Option<Channel>,
     look: Option<Look>,
+    lock: Lock,
 }
 
 impl System<'_> {
     /// Esegue il programma che chiede nome e password.
     fn log_in(&mut self) -> Result<Login, Problem> {
-        let (reply, channel) = self
-            .services
-            .ask_identity(&self.base, &Request::ShareLogin)?;
-        let (Reply::Shared, Some(identity)) = (reply, channel) else {
-            return Err(Problem::Reply);
-        };
-        let [near, far] = Channel::pair()?;
-        let launch = Launch {
-            name: session::LOGIN,
-            pages: self.pages,
-            threads: LOGIN_THREADS,
-            home: None,
-            services: [
-                Some((nova_identity_protocol::SERVICE, identity.0)),
-                Some((system::SERVICE, far)),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            ],
-        };
-        let Some(program) = Session::start(&self.base.volumes, launch)? else {
+        let Some(mut guard) = Guard::start(self, "", self.pages)? else {
             return Ok(Login::Absent);
         };
-        match self.attend(program, Desk::default())? {
-            process::Outcome::Exited(0) => {}
-            other => return Err(Problem::Ended("accesso", other)),
-        }
-        let mut ticket = [0; 16];
-        let received = match near.receive(&mut ticket, Some(Duration::ZERO)) {
-            Ok(received) => received,
-            Err(CallError::Closed) => return Ok(Login::Finished),
-            Err(error) => return Err(error.into()),
+        let answer = loop {
+            self.check()?;
+            guard.update(self)?;
+            if let Some((outcome, answer)) = guard.outcome()? {
+                if outcome != process::Outcome::Exited(0) {
+                    return Err(Problem::Ended("accesso", outcome));
+                }
+                break answer;
+            }
+            self.wait(guard.handles(), None)?;
         };
-        if (received.protocol, received.kind, received.length)
-            == (system::PROTOCOL, system::RESTART, 0)
-        {
-            return Ok(Login::Restart);
-        }
-        let expected = (system::PROTOCOL, system::OPEN_SESSION, ticket.len());
-        if (received.protocol, received.kind, received.length) != expected {
-            return Err(Problem::Reply);
-        }
-        match self.open(&Request::Redeem(Ticket(ticket))) {
+        let ticket = match answer {
+            Answer::Ticket(ticket) => ticket,
+            Answer::Restart => return Ok(Login::Restart),
+            Answer::Nothing => return Ok(Login::Finished),
+        };
+        match self.open(&Request::Redeem(ticket)) {
             Ok((user, identity)) => Ok(Login::Entered(user, identity)),
             Err(Problem::Identity(Error::Refused(refusal))) => {
                 log!("Accesso non valido: {refusal:?}");
@@ -489,7 +468,7 @@ impl System<'_> {
     fn open_permissions(&mut self, user: &User) -> Result<(u32, Permissions), Problem> {
         let question = Question::OpenSession(owner(user));
         match self.services.ask_permissions(&self.base, &question)? {
-            (Answer::Session(id), Some(permissions)) => Ok((id, permissions)),
+            (Allowed::Session(id), Some(permissions)) => Ok((id, permissions)),
             _ => Err(Problem::Reply),
         }
     }
@@ -521,10 +500,17 @@ impl System<'_> {
         }
     }
 
+    /// Pagine della schermata di sblocco.
+    fn guard_pages(&self) -> u64 {
+        GUARD_PAGES.min(self.pages / GUARD_SHARE)
+    }
+
+    /// `has_login` è vero se l'utente è entrato con la schermata di accesso, che può anche sbloccare lo schermo.
     fn run_session(
         &mut self,
         user: &User,
         identity: Identity,
+        has_login: bool,
     ) -> Result<process::Outcome, Problem> {
         let (permissions_id, permissions) = self.open_permissions(user)?;
         let (secrets_id, secrets) = self.open_secrets(user)?;
@@ -537,6 +523,8 @@ impl System<'_> {
         let external = self.external.open()?;
         // La sessione non riceve direttamente il canale: dopo un'interruzione ne può chiedere un altro.
         let [display_door, display] = Channel::pair()?;
+        let can_lock = has_login && has_display && user.role != Role::Guest;
+        let lock = Lock::new(user, can_lock)?;
         // Prima che si apra una finestra.
         let look = Look::open(&mut self.services, &self.base, owner(user))?;
         let [preferences_door, preferences] = Channel::pair()?;
@@ -550,7 +538,7 @@ impl System<'_> {
         };
         let launch = Launch {
             name: session::SESSION,
-            pages: self.pages,
+            pages: self.pages - if can_lock { self.guard_pages() } else { 0 },
             threads: SESSION_THREADS,
             home: Some(homes::open(&self.base.volumes, user)?),
             services: [
@@ -574,6 +562,7 @@ impl System<'_> {
             display: has_display.then_some(display_door),
             preferences: look.as_ref().map(|_| preferences_door),
             look,
+            lock,
         };
         let audit = &mut self.services.audit;
         audit.record("sessione-avviata", &user.name, Outcome::Success);
@@ -642,25 +631,53 @@ impl System<'_> {
         Ok(())
     }
 
-    /// Attende la fine di un programma, controllando gli altri componenti. All'uscita gli schermi tornano
-    /// all'aspetto iniziale.
+    /// Controlla tutti i componenti.
+    fn check(&mut self) -> Result<(), Problem> {
+        // Prima dei servizi, a cui consegna operazioni da registrare e suoni.
+        self.check_external()?;
+        self.services.check(&self.base)?;
+        self.base.devices.check()?;
+        self.base.volumes.check()
+    }
+
+    /// Attende un avviso dai componenti o da `others`, di cui restituisce la posizione.
+    fn wait<'a>(
+        &'a self,
+        others: impl Iterator<Item = &'a Handle>,
+        deadline: Option<Duration>,
+    ) -> Result<Option<usize>, Problem> {
+        let handles = self.base.devices.manager.handles().into_iter();
+        let handles = handles.chain(self.base.volumes.manager.handles());
+        let handles = handles.chain(self.services.handles());
+        let mut handles: Vec<_> = handles.chain(self.external.handles()).collect();
+        let first = handles.len();
+        handles.extend(others);
+        let external = self.external.deadline(&self.base.devices);
+        let deadline = deadline.into_iter().chain(external).min();
+        let timeout = deadline.map(|deadline| deadline.saturating_sub(nova_rt::now()));
+        match wait(&handles, timeout) {
+            Ok(ready) => Ok(ready.checked_sub(first)),
+            Err(CallError::TimedOut) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Attende la fine della sessione, controllando gli altri componenti. All'uscita gli schermi tornano bloccati e
+    /// con l'aspetto iniziale.
     fn attend(
         &mut self,
         mut program: Session,
         mut desk: Desk,
     ) -> Result<process::Outcome, Problem> {
-        let mut has_changed = false;
+        let [mut has_changed, mut has_news] = [false; 2];
         loop {
-            // Prima dei servizi, a cui consegna operazioni da registrare e suoni.
-            self.check_external()?;
-            self.services.check(&self.base)?;
-            self.base.devices.check()?;
-            self.base.volumes.check()?;
+            self.check()?;
             // Prima degli ingressi: un programma che ne usa uno perché un servizio è ripartito deve già trovare
             // l'aspetto giusto.
             if let Some(look) = &mut desk.look {
                 look.update(&mut self.services, &self.base, has_changed)?;
             }
+            desk.lock.update(self, has_news)?;
             if let Some(channel) = &desk.display
                 && !self.answer_door(channel)?
             {
@@ -673,33 +690,31 @@ impl System<'_> {
             }
             program.log_output();
             if let Some(outcome) = program.outcome() {
+                desk.lock.close(&mut self.services, &self.base)?;
                 if let Some(look) = &mut desk.look {
                     look.close(&mut self.services, &self.base)?;
                 }
                 return Ok(outcome);
             }
-            let handles = self.base.devices.manager.handles().into_iter();
-            let handles = handles.chain(self.base.volumes.manager.handles());
-            let handles = handles.chain(self.services.handles());
-            let doors = [&desk.display, &desk.preferences].into_iter().flatten();
-            let handles = handles.chain(doors.map(|door| &door.0));
-            let handles = handles.chain(program.handles());
-            let handles = handles.chain(self.external.handles());
-            // Chi attende l'avviso delle preferenze lo consuma: va riconosciuto dalla posizione.
+            // Chi attende questi due avvisi li consuma: vanno riconosciuti dalla posizione.
             let changes = desk.look.as_ref().and_then(Look::changes);
-            let links = changes.is_some().then(|| self.services.look_handles());
-            let handles = handles.chain(links.into_iter().flatten()).chain(changes);
-            let handles: Vec<_> = handles.collect();
-            let deadline = self.external.deadline(&self.base.devices);
-            let timeout = deadline.map(|deadline| deadline.saturating_sub(nova_rt::now()));
-            let ready = match wait(&handles, timeout) {
-                Ok(ready) => Some(ready),
-                Err(CallError::TimedOut) => None,
-                Err(error) => return Err(error.into()),
-            };
-            has_changed = changes.is_some() && ready == Some(handles.len() - 1);
+            let news = desk.lock.news();
+            let signals = [changes, news];
+            let doors = [&desk.display, &desk.preferences].into_iter().flatten();
+            let handles = signals.into_iter().flatten();
+            let handles = handles.chain(doors.map(|door| &door.0));
+            let handles = handles.chain(program.handles()).chain(desk.lock.handles());
+            let handles = handles.chain(self.services.look_handles());
+            let ready = self.wait(handles, desk.lock.deadline())?;
+            has_changed = changes.is_some() && ready == Some(0);
+            has_news = news.is_some() && ready == Some(usize::from(changes.is_some()));
         }
     }
+}
+
+/// Vero se manca soltanto lo schermo: il resto del sistema funziona comunque.
+fn is_display_problem(problem: &Problem) -> bool {
+    matches!(problem, Problem::Missing(_) | Problem::Display(_))
 }
 
 /// Per chi valgono permessi e segreti di una sessione.
