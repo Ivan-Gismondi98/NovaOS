@@ -27,7 +27,7 @@ nova-scheduler = { path = "../nova-scheduler" }
 nova-speculation = { path = "../nova-speculation" }
 nova-supervision = { path = "../../services/nova-supervision" }
 nova-time = { path = "../nova-time" }
-nova-vtd = { path = "../nova-vtd" }
+nova-iommu = { path = "../nova-iommu" }
 # Le funzioni facoltative servono solo al blocco integrato, che il kernel non usa.
 linked_list_allocator = { version = "=0.10.6", default-features = false }
 

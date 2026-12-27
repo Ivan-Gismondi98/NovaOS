@@ -1,6 +1,6 @@
 [package]
-name = "nova-vtd"
-description = "Strutture del controllo degli accessi dei dispositivi (Intel VT-d) per il kernel di NOVA OS"
+name = "nova-iommu"
+description = "Strutture del controllo degli accessi dei dispositivi (Intel VT-d e AMD-Vi) per il kernel di NOVA OS"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

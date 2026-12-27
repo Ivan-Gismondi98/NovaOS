@@ -35,4 +35,4 @@ Un'immagine 4K occupa 32 MiB e una finestra ne usa due, in una sola memoria. Il 
 
 ## Verifica
 
-Scenari `condivisa`, `iommu` e `disco`; test di `nova-memory`, `nova-vtd` e `nova-abi`.
+Scenari `condivisa`, `iommu` e `disco`; test di `nova-memory`, `nova-iommu` e `nova-abi`.

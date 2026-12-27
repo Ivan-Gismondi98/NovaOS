@@ -298,3 +298,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0162](0162-interruzione-dei-programmi.md) | Interruzione di un programma tradotto che calcola | Approvata per delega, da rivedere |
 | [0163](0163-schermo-del-terminale.md) | Schermo del terminale | Approvata per delega, da rivedere |
 | [0164](0164-creazione-della-chiavetta.md) | Creazione della chiavetta avviabile | Approvata per delega, da rivedere |
+| [0165](0165-isolamento-amd.md) | Isolamento dei dispositivi sui computer AMD | Approvata per delega, da rivedere |

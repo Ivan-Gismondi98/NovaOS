@@ -37,4 +37,4 @@ La descrizione è in [Dispositivi](../kernel/dispositivi.md).
 
 ## Verifica
 
-Test di `nova-vtd` e `nova-acpi`, scenari `iommu` e `driver`.
+test di `nova-iommu` e `nova-acpi`, scenari `iommu` e `driver`.

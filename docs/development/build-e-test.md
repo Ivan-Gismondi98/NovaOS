@@ -180,6 +180,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `dispositivi` | Un programma usa un dispositivo virtuale, lo abbandona a metà e un altro lo riprende |
 | `driver` | Il gestore dei dispositivi sceglie i driver, li controlla e sostituisce quelli interrotti o bloccati, con l'isolamento attivo |
 | `iommu` | Un dispositivo non raggiunge la memoria altrui; poi le stesse prove di `dispositivi` |
+| `iommu-amd` | Le stesse regole con l'unità dei computer AMD, su un solo dispositivo |
 | `disco` | Settori letti, scritti e conservati da un disco virtuale, anche con errori e in sola lettura. Al termine se ne controlla il contenuto |
 | `disco-nvme` | Le stesse prove con un [disco NVMe](../drivers/dischi.md#dischi-nvme) simulato |
 | `disco-sata` | Le stesse prove con due [dischi SATA](../drivers/dischi.md#dischi-sata) dello stesso controller, simulati |

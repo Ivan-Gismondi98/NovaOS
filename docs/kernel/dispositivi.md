@@ -50,7 +50,7 @@ Se nemmeno questo è possibile, e il dispositivo ha avuto accesso alla memoria:
 
 ## Isolamento della memoria
 
-Se il computer ha un'unità Intel VT-d adatta, il kernel la attiva all'avvio e lo scrive sulla seriale. Da quel momento:
+Se il computer ha un'unità Intel VT-d o AMD-Vi adatta, il kernel la attiva all'avvio e lo scrive sulla seriale. Da quel momento:
 
 - un dispositivo raggiunge soltanto la memoria che il suo driver ha ottenuto con `MapDeviceMemory` o collegato con `AttachMemory`;
 - un dispositivo che nessuno usa non raggiunge nulla;
@@ -59,7 +59,7 @@ Se il computer ha un'unità Intel VT-d adatta, il kernel la attiva all'avvio e l
 
 Gli accessi rifiutati compaiono sulla seriale alla fine dell'uso, con dispositivo e indirizzo. Per ora non fermano il driver.
 
-L'isolamento resta spento, e il kernel lo segnala, se l'unità manca, se ce n'è più di una, se non controlla tutti i dispositivi, se il firmware chiede aree riservate o se mancano la coda dei comandi o il controllo degli interrupt. In questi casi un driver con il diritto `USE_MEMORY` può far leggere e scrivere al dispositivo tutta la memoria, kernel compreso: va concesso solo a driver fidati.
+L'isolamento resta spento, e il kernel lo segnala, se l'unità manca, se ce n'è più di una, se non controlla tutti i dispositivi, se il firmware chiede aree riservate o se all'unità manca una funzione necessaria. Per Intel sono la coda dei comandi e il controllo degli interrupt; per AMD il comando che scarta tutte le copie delle tabelle. In questi casi un driver con il diritto `USE_MEMORY` può far leggere e scrivere al dispositivo tutta la memoria, kernel compreso: va concesso solo a driver fidati.
 
 ## Dove si trova
 
@@ -67,8 +67,8 @@ L'isolamento resta spento, e il kernel lo segnala, se l'unità manca, se ce n'è
 |---|---|
 | `kernel/nova-pci` | Configurazione, regioni, interrupt e ripristino, senza `unsafe` |
 | `kernel/nova-kernel`: `device.rs` | Uso esclusivo, interrupt e rilascio |
-| `kernel/nova-vtd` | Formati e tabelle di Intel VT-d, senza `unsafe` |
-| `kernel/nova-kernel`: `isolation.rs` | Attivazione dell'unità, memoria e interrupt concessi |
+| `kernel/nova-iommu` | Formati e tabelle di Intel VT-d e AMD-Vi, senza `unsafe` |
+| `kernel/nova-kernel`: `isolation.rs` | Memoria e interrupt concessi. In `isolation/`, i registri di Intel e AMD |
 | `kernel/nova-kernel`: `memory.rs` | Registri e memoria condivisa nei processi |
 | `userland/nova-rt`: `device.rs` | Funzioni per i driver |
 | `drivers/nova-registers` | Lettura e scrittura dei registri e della memoria condivisa |
@@ -103,13 +103,13 @@ In QEMU, scenario `dispositivi`:
 - programma che termina, o viene fermato, con richieste in corso: il successivo trova il dispositivo ripristinato e nessuna pagina manca;
 - dispositivo senza ripristino, che non viene più concesso, o con l'isolamento viene usato da un altro programma.
 
-Lo scenario `iommu` ripete queste prove con l'isolamento attivo, dopo aver controllato che un driver non riesca a far scrivere il dispositivo in una pagina altrui. Fallisce se si toglie l'unità, se le tabelle consentono pagine in più o se un interrupt risulta di un altro dispositivo.
+Lo scenario `iommu` ripete queste prove con l'isolamento attivo, dopo aver controllato che un driver non riesca a far scrivere il dispositivo in una pagina altrui. `iommu-amd` controlla le stesse regole su un dispositivo collegato direttamente: l'unità AMD di QEMU 8.2 non distingue quelli oltre un collegamento tra bus. `iommu` fallisce se si toglie l'unità, se le tabelle consentono pagine in più o se un interrupt risulta di un altro dispositivo.
 
 Entrambi riescono anche con il kernel ottimizzato e con 1 e 8 processori. `dispositivi` fallisce se si tolgono la protezione della tabella, il ripristino, l'esclusione dei registri dalle copie del kernel o la separazione tra pagine del dispositivo e del processo.
 
 ## Limiti attuali
 
-- Isolamento della memoria provato solo con l'unità simulata da QEMU. Mancano AMD-Vi, più unità e aree riservate, frequenti sui computer reali.
+- Isolamento della memoria provato solo con l'unità simulata da QEMU. Mancano più unità e aree riservate, frequenti sui computer reali.
 - Un dispositivo virtuale che dichiara di non rispettare l'isolamento (VirtIO senza `ACCESS_PLATFORM`) lo aggira: decide chi configura la macchina virtuale.
 - I driver conoscono gli indirizzi fisici della propria memoria condivisa.
 - Interrupt MSI-X e MSI, questi uno solo per dispositivo. Mancano le linee tradizionali.

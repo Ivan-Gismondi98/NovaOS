@@ -37,4 +37,4 @@ La dimensione massima e la contiguità sono state estese dalla decisione [0054](
 
 ## Verifica
 
-Scenari `condivisa` e `iommu`, test di `nova-vtd` e `nova-abi`.
+Scenari `condivisa` e `iommu`, test di `nova-iommu` e `nova-abi`.

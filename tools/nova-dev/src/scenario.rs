@@ -45,6 +45,8 @@ pub(crate) enum Devices {
     Direct,
     /// Come [`Self::Direct`], ma controllati dall'unità che limita gli accessi alla memoria.
     Isolated,
+    /// Come sopra, con l'unità dei computer AMD.
+    IsolatedByAmd,
     /// Due dischi, il secondo in sola lettura e sempre VirtIO, anch'essi controllati.
     Disks(Interface),
     /// Una scheda di rete, anch'essa controllata, su una rete simulata da QEMU.
@@ -914,6 +916,26 @@ pub(crate) const ALL: &[Scenario] = &[
             "Dispositivo abbandonato e ripreso",
             "isolato, affidato al prossimo driver",
             "Dispositivo senza ripristino provato",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "iommu-amd",
+        description: "come iommu, con l'unità dei computer AMD",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::IsolatedByAmd,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo, Amd",
+            "Memoria condivisa con un dispositivo provata",
+            "Memoria altrui protetta",
+            "Dispositivo provato",
+            "isolato, affidato al prossimo driver",
+            "Uso di un dispositivo provato",
             KERNEL_FINISHED,
         ],
     },
