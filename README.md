@@ -401,7 +401,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Una risorsa non concessa non è raggiungibile: l'applicazione non riceve alcun mezzo per chiederla.
 - Password e chiavi affidate al sistema sono cifrate e si aprono solo con la password dell'utente.
 - Un registro locale conserva le operazioni importanti per la sicurezza.
-- Il codice che legge dischi, pacchetti, risposte di rete e dispositivi si prova con milioni di dati alterati: `cargo nova fuzz`. Ha già trovato e fatto correggere cinque errori, tre dei quali permettevano a un altro computer di fermare la rete.
+- Il codice che legge dischi, pacchetti, risposte di rete, dispositivi e testo del terminale si prova con milioni di dati alterati: `cargo nova fuzz`. Ha già trovato e fatto correggere cinque errori, tre dei quali permettevano a un altro computer di fermare la rete.
 - Ogni libreria esterna è registrata con la sua licenza, e `cargo nova dependencies` cerca tra tutte quelle con vulnerabilità note: il 27 dicembre 2026 non ce n'erano.
 - Chiunque può compilare lo stesso codice e controllare, con `cargo nova fingerprints`, di ottenere gli stessi file.
 - In un'altra prova più programmi insieme chiamano il kernel a caso: nessuno riesce a interromperlo o a fargli perdere memoria.

@@ -316,7 +316,7 @@ Peso 6, non iniziata.
 
 - da fare: sistema completo avviato su un primo computer fisico
 - da fare: prove su più computer fisici ed elenco pubblico dei modelli
-- completa, `docs/development/prove-con-dati-alterati.md`: prove con dati alterati su formati, rete, messaggi e risposte dei dispositivi
+- completa, `docs/development/prove-con-dati-alterati.md`: prove con dati alterati su formati, rete, messaggi, terminale e risposte dei dispositivi
 - QEMU, `chiamate`: programmi che chiamano il kernel a caso, da più processori insieme
 - completa, `docs/decisions/0167-controllo-delle-librerie.md`: vulnerabilità note, licenze e provenienza delle librerie esterne
 - da fare: revisione di sicurezza esterna

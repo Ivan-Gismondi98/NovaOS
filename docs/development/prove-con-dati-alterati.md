@@ -38,6 +38,7 @@ Si eseguono insieme tanti bersagli quanti sono i processori. Il seme, mostrato a
 | `immagine-sistema`, `stato-versioni` | Aggiornamenti e scelta della versione da avviare |
 | `elf`, `elf-linux`, `dati-linux` | Programmi NOVA e Linux |
 | `testi`, `suoni` | Impostazioni e temi sonori |
+| `schermo-terminale`, `terminale` | Testo e sequenze che i programmi scrivono in un terminale, e tasti dell'utente |
 | `messaggi`, `descrizioni` | Messaggi tra programmi e servizi |
 
 Dove una firma o una somma di controllo fermerebbe subito ogni modifica, la prova la ricalcola: un disco ostile può avere somme corrette.
