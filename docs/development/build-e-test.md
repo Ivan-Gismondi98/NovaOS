@@ -98,6 +98,7 @@ Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del 
 | `cargo nova usb` | Crea il file di una [chiavetta avviabile](../boot/avvio-da-chiavetta.md#creare-la-chiavetta) con NOVA OS |
 | `cargo nova vm` | Verifica che QEMU avvii il solo firmware UEFI |
 | `cargo nova fuzz` | Cerca errori con [dati alterati](prove-con-dati-alterati.md), su Linux |
+| `cargo nova dependencies` | Controlla [vulnerabilità note, licenze e provenienza](../decisions/0167-controllo-delle-librerie.md) delle librerie esterne. Richiede la rete e `cargo-deny` |
 | `cargo nova progress` | Ricalcola la statistica del README dalle voci di [Avanzamento](../avanzamento.md) |
 | `cargo nova help` | Mostra comandi e opzioni |
 

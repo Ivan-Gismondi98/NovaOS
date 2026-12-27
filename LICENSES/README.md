@@ -121,6 +121,42 @@ Le strutture in `kernel/nova-kernel/src/limine.rs` seguono la specifica del prot
 
 I 40 file in `assets/audio/` non sono di terze parti: sono stati creati per NOVA OS, come dichiarato dal responsabile del progetto il 26 dicembre 2026. Il pacchetto ricevuto non indica autore, strumento o licenza. Seguono la licenza del progetto, ancora da scegliere (A-01). Prima di una distribuzione pubblica conviene registrare anche lo strumento usato e le sue condizioni.
 
+## Librerie elencate ma non usate
+
+`Cargo.lock` nomina anche librerie per altri sistemi o per funzioni spente. Non vengono compilate in NOVA OS.
+
+| Componente | Versione | Motivo |
+|---|---|---|
+| `anstyle-wincon` | 3.0.12 | Solo Windows |
+| `cc` | 1.16.0 | Funzione facoltativa spenta |
+| `defmt` | 1.2.0 | Funzione facoltativa spenta |
+| `defmt-macros` | 1.2.0 | Funzione facoltativa spenta |
+| `defmt-parser` | 1.1.0 | Funzione facoltativa spenta |
+| `errno` | 0.3.15 | Solo altri sistemi |
+| `fiat-crypto` | 0.3.0 | Funzione facoltativa spenta |
+| `find-msvc-tools` | 0.1.18 | Funzione facoltativa spenta |
+| `getrandom` | 0.2.17 | Funzione facoltativa spenta |
+| `linux-raw-sys` | 0.12.1 | Solo Linux |
+| `once_cell_polyfill` | 1.70.2 | Solo Windows |
+| `ring` | 0.17.14 | Funzione facoltativa spenta |
+| `rustc-std-workspace-core` | 1.0.1 | Funzione facoltativa spenta |
+| `rustix` | 1.1.7 | Solo Linux |
+| `serdect` | 0.4.3 | Funzione facoltativa spenta |
+| `shlex` | 2.0.1 | Funzione facoltativa spenta |
+| `wasi` | 0.11.1+wasi-snapshot-preview1 | Solo WASI |
+| `windows-link` | 0.101.0 | Solo Windows |
+| `windows-sys` | 0.101.0 | Solo Windows |
+| `windows-sys` | 0.52.0 | Solo Windows |
+| `windows-targets` | 0.52.6 | Solo Windows |
+| `windows_aarch64_gnullvm` | 0.52.6 | Solo Windows |
+| `windows_aarch64_msvc` | 0.52.6 | Solo Windows |
+| `windows_i686_gnu` | 0.52.6 | Solo Windows |
+| `windows_i686_gnullvm` | 0.52.6 | Solo Windows |
+| `windows_i686_msvc` | 0.52.6 | Solo Windows |
+| `windows_x86_64_gnu` | 0.52.6 | Solo Windows |
+| `windows_x86_64_gnullvm` | 0.52.6 | Solo Windows |
+| `windows_x86_64_msvc` | 0.52.6 | Solo Windows |
+
 ## Strumenti di sviluppo
 
 Gli strumenti installati sul computer sono nel [registro degli strumenti](../docs/development/strumenti.md). Vanno distinti dai componenti distribuiti con il sistema, perché gli obblighi possono essere diversi. Qui si registrano quelli usati solo dalla CI.
@@ -141,4 +177,6 @@ La voce si aggiunge nella stessa pull request che introduce il componente, dopo 
 
 Un componente con licenza assente, incerta o con obblighi rilevanti richiede l'approvazione del responsabile del progetto prima dell'integrazione.
 
-Ora che esistono dipendenze Cargo si può valutare la generazione automatica dell'inventario e di una distinta dei componenti (SBOM), come previsto dalla REV11.
+`cargo nova check` non riesce se una libreria di un `Cargo.lock` manca da questo inventario. `cargo nova dependencies` controlla le licenze dichiarate, la provenienza e le vulnerabilità note, con le regole di `deny.toml`.
+
+Resta da valutare una distinta dei componenti (SBOM) in un formato standard, come previsto dalla REV11.

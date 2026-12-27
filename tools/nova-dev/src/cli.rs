@@ -24,6 +24,7 @@ Comandi:
   key        Crea la chiave con cui firmare i pacchetti
   package    Crea il pacchetto firmato di un'applicazione
   repository Crea l'indice firmato di una cartella di pacchetti
+  dependencies Controlla vulnerabilità, licenze e provenienza delle librerie
   progress   Ricalcola la statistica di avanzamento del README
   help       Mostra questo aiuto
 
@@ -93,6 +94,7 @@ pub(crate) enum Command {
     ChangeKey(ChangeKeyOptions),
     Package(PackageOptions),
     Repository(RepositoryOptions),
+    Dependencies,
     /// Ricalcola la statistica del README.
     Progress,
     /// Cartella da cui rispondere a una richiesta HTTP. Lo usano solo gli scenari.
@@ -194,6 +196,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         Some("key") => Command::Key(args.next().ok_or("manca il file della chiave")?.into()),
         Some("package") => return parse_package(args),
         Some("repository") => return parse_repository(args),
+        Some("dependencies") => Command::Dependencies,
         Some("progress") => Command::Progress,
         Some("respond") => Command::Respond(args.next().ok_or("manca la cartella")?.into()),
         _ => return Err(format!("comando sconosciuto: {}", name.display())),
