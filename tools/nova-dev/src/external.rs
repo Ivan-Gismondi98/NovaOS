@@ -7,6 +7,8 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use nova_exfat_image::{Blocks, Item, Options};
+
 use crate::Error;
 use crate::check::wait_for;
 use crate::image::mtools;
@@ -14,12 +16,14 @@ use crate::qmp::{self, Qmp};
 use crate::usb::{plug, unplug};
 
 const SECTOR: usize = 512;
-/// Una partizione FAT16 in una tabella nel formato precedente, un disco illeggibile e uno senza partizioni.
-pub(crate) const COUNT: u32 = 3;
+/// Una partizione FAT16 in una tabella nel formato precedente, un disco illeggibile, uno senza partizioni e una
+/// partizione exFAT.
+pub(crate) const COUNT: u32 = 4;
 const SIZE: u64 = 16 << 20;
 /// Primo settore della partizione.
 const FIRST: u32 = 2048;
 const LARGE: usize = 1_000_003;
+const TEXT: &str = "scritto da un altro sistema\n";
 
 /// Dispositivo presente all'avvio.
 pub(crate) const DEVICES: [(&str, &str); 1] = [("primo", "usb-storage,drive=esterno0")];
@@ -35,9 +39,9 @@ pub(crate) fn original(directory: &Path, index: u32) -> PathBuf {
 pub(crate) fn create(directory: &Path) -> Result<(), Error> {
     let large: Vec<u8> = (0..LARGE).map(|index| (index / 7 % 251) as u8).collect();
     let source = directory.join("grande");
-    fs::write(&source, large)?;
+    fs::write(&source, &large)?;
     let text = directory.join("testo");
-    fs::write(&text, "scritto da un altro sistema\n")?;
+    fs::write(&text, TEXT)?;
     for index in 0..COUNT {
         File::create(path(directory, index))?.set_len(SIZE)?;
     }
@@ -61,6 +65,29 @@ pub(crate) fn create(directory: &Path) -> Result<(), Error> {
     let last = path(directory, 2);
     format(&last, (SIZE / SECTOR as u64) as u32)?;
     copy(&last, &text, "::/unico.txt")?;
+
+    let items = [
+        Item::file("Relazione finale.txt", Blocks::Adjacent, TEXT.as_bytes()),
+        Item::directory(
+            "Vacanze al mare",
+            Blocks::Scattered,
+            vec![
+                Item::file("foto.raw", Blocks::Adjacent, &large),
+                Item::file("copia.raw", Blocks::Scattered, &large),
+            ],
+        ),
+    ];
+    let options = Options {
+        length: length as usize * SECTOR,
+        sector: SECTOR,
+        cluster: 4096,
+        serial: 0x1234_5678,
+    };
+    let mut disk = vec![0; FIRST as usize * SECTOR];
+    disk[..SECTOR].copy_from_slice(&table(7, FIRST, length));
+    let volume = nova_exfat_image::build(options, &items);
+    disk.extend(volume.ok_or("il volume exFAT non basta")?);
+    fs::write(path(directory, 3), disk)?;
     for index in 0..COUNT {
         fs::copy(path(directory, index), original(directory, index))?;
     }
@@ -114,7 +141,9 @@ pub(crate) fn exchange(directory: &Path, log: &Path, end: Instant) -> Result<(),
     wait_for(log, "Disco esterno tolto", end)?;
     plug(&mut qmp, ("secondo", "usb-storage,drive=esterno1"))?;
     wait_for(log, "Disco esterno 0 non leggibile", end)?;
-    plug(&mut qmp, ("terzo", "usb-storage,drive=esterno2"))
+    plug(&mut qmp, ("terzo", "usb-storage,drive=esterno2"))?;
+    wait_for(log, "Disco 1: 1 partizioni", end)?;
+    plug(&mut qmp, ("quarto", "usb-storage,drive=esterno3"))
 }
 
 /// Collega il disco illeggibile e poi l'altro, attendendo il suono di ciascuno.

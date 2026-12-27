@@ -31,7 +31,7 @@ const MODULE_FILE: &str = "::/nova/prova.txt";
 const MODULE: &str = "modulo di prova di NOVA OS\n";
 
 /// Programmi del supporto di installazione: nome, percorso e nome del modulo.
-const MEDIUM_PROGRAMS: [(&str, &str, &str); 5] = [
+const MEDIUM_PROGRAMS: [(&str, &str, &str); 6] = [
     ("nova-rescue", "::/nova/recupero.elf", "sistema"),
     (
         "nova-rescue-test",
@@ -49,6 +49,7 @@ const MEDIUM_PROGRAMS: [(&str, &str, &str); 5] = [
         "driver-disco",
     ),
     ("nova-sata-driver", "::/nova/driver-sata.elf", "driver-sata"),
+    ("nova-usb-driver", "::/nova/driver-usb.elf", "driver-usb"),
 ];
 
 const PROGRAM_FILE: &str = "::/nova/programma.elf";

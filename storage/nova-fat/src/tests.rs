@@ -1,6 +1,8 @@
-//! Le immagini sono create dagli strumenti `mtools`, gli stessi che preparano i volumi di avvio.
+//! Le immagini FAT sono create dagli strumenti `mtools`, gli stessi che preparano i volumi di avvio.
 
 extern crate std;
+
+mod exfat;
 
 use std::format;
 use std::path::{Path, PathBuf};
@@ -9,9 +11,11 @@ use std::string::{String, ToString};
 use std::vec;
 use std::vec::Vec;
 
-use nova_vfs::DiskError;
+use nova_vfs::{DiskError, SECTOR};
 
 use super::*;
+use blocks::Width;
+use entry::ENTRY;
 
 /// Disco in memoria. Conta i settori letti, per scoprire chi non si ferma.
 struct Image {
@@ -133,7 +137,7 @@ fn images(name: &str) -> [(Image, Width); 4] {
         ),
         (
             image(&format!("{name}-32"), 81920, &["-F", "-c", "1"]),
-            Width::Bits32,
+            Width::Bits28,
         ),
         (
             image(&format!("{name}-large"), 32768, &["-M", "2048", "-c", "1"]),
@@ -168,11 +172,23 @@ fn find(files: &mut impl FileSystem, path: &str) -> Result<Info, Error> {
     Ok(info)
 }
 
+fn read_all(files: &mut impl FileSystem, node: Node, length: usize) -> Vec<u8> {
+    let mut data = Vec::new();
+    loop {
+        let mut part = vec![0; length];
+        let count = files.read(node, data.len() as u64, &mut part).unwrap();
+        data.extend(&part[..count]);
+        if count < length {
+            return data;
+        }
+    }
+}
+
 #[test]
 fn files_written_by_others_are_read() {
     for (mut image, width) in images("read") {
         let mut files = FatFileSystem::mount(&mut image).unwrap();
-        assert_eq!(files.layout.width, width);
+        assert_eq!(files.blocks.area.width, width);
         let expected = [
             ("Foto", Kind::Directory),
             (LONG, Kind::File),
@@ -213,17 +229,7 @@ fn files_written_by_others_are_read() {
         assert_eq!(large.length, LARGE as u64);
         let known = content(LARGE);
         for length in [1000, 512, 4096, 65536, LARGE + 1] {
-            let mut data = Vec::<u8>::new();
-            loop {
-                let mut part = vec![0; length];
-                let count = files
-                    .read(large.node, data.len() as u64, &mut part)
-                    .unwrap();
-                data.extend(&part[..count]);
-                if count < length {
-                    break;
-                }
-            }
+            let data = read_all(&mut files, large.node, length);
             assert!(data == known, "letture da {length} byte");
         }
         // Anche all'indietro e oltre la fine.
@@ -265,11 +271,14 @@ fn other_formats_are_not_confused_with_fat() {
     };
     assert_eq!(result(Vec::new()), Some(Error::Device));
     assert_eq!(result(vec![0; 1 << 20]), Some(Error::Damaged));
-    for name in [b"EXFAT   ", b"NTFS    "] {
+    for (name, error) in [
+        (b"EXFAT   ", Error::Damaged),
+        (b"NTFS    ", Error::Unsupported),
+    ] {
         let mut data = vec![0; 1 << 20];
         data[3..11].copy_from_slice(name);
         data[510..512].copy_from_slice(&[0x55, 0xaa]);
-        assert_eq!(result(data), Some(Error::Unsupported));
+        assert_eq!(result(data), Some(error));
     }
     let mut short = image("short", 4096, &["-c", "4"]).data;
     short.truncate(2048 * SECTOR);
@@ -313,38 +322,46 @@ fn explore(image: &mut Image) {
     assert!(image.reads < 200_000, "{} letture", image.reads);
 }
 
+/// Primi byte della descrizione del disco, della tabella dei blocchi e della cartella principale.
+fn parts(image: &mut Image, root_length: usize) -> [(u64, usize); 3] {
+    let mut files = FatFileSystem::mount(image).unwrap();
+    let place = files.place(ROOT).unwrap();
+    let root = files.blocks.directory_sector(place, 0).unwrap().unwrap();
+    [(0, 128), (files.blocks.area.table, 64), (root, root_length)]
+}
+
+/// Cambia un byte alla volta.
+fn damage(image: &mut Image, parts: [(u64, usize); 3]) {
+    for (sector, length) in parts {
+        let start = sector as usize * SECTOR;
+        for position in start..start + length {
+            let known = image.data[position];
+            for value in [
+                0,
+                1,
+                0x0f,
+                0x10,
+                0x7f,
+                0x80,
+                0xe5,
+                0xff,
+                known ^ 1,
+                known ^ 2,
+            ] {
+                image.data[position] = value;
+                explore(image);
+            }
+            image.data[position] = known;
+        }
+    }
+}
+
 #[test]
 fn damaged_disks_are_harmless() {
     for (options, sectors) in [(&["-c", "4"][..], 4096), (&["-F", "-c", "1"], 81920)] {
         let mut image = image(&format!("damaged-{sectors}"), sectors, options);
-        let layout = FatFileSystem::mount(&mut image).unwrap().layout;
-        let root = match layout.root {
-            Some(cluster) => layout.sector(cluster),
-            None => layout.root_start,
-        };
-        let parts = [(0, 90), (layout.table, 64), (root, 480)];
-        for (sector, length) in parts {
-            let start = sector as usize * SECTOR;
-            for position in start..start + length {
-                let known = image.data[position];
-                for value in [
-                    0,
-                    1,
-                    0x0f,
-                    0x10,
-                    0x7f,
-                    0x80,
-                    0xe5,
-                    0xff,
-                    known ^ 1,
-                    known ^ 2,
-                ] {
-                    image.data[position] = value;
-                    explore(&mut image);
-                }
-                image.data[position] = known;
-            }
-        }
+        let parts = parts(&mut image, 480);
+        damage(&mut image, parts);
     }
 }
 
@@ -353,8 +370,8 @@ fn a_chain_that_never_ends_is_an_error() {
     let mut image = image("loop", 32768, &["-c", "4"]);
     let mut files = FatFileSystem::mount(&mut image).unwrap();
     let large = find(&mut files, "Foto/Estate 2026/mare.raw").unwrap().node;
-    let first = files.entry(large).unwrap().first();
-    let table = files.layout.table as usize * SECTOR;
+    let first = files.element(large).unwrap().chain.first;
+    let table = files.blocks.area.table as usize * SECTOR;
     let place = table + 2 * first as usize;
     // Il primo blocco rimanda a sé stesso.
     image.data[place..place + 2].copy_from_slice(&(first as u16).to_le_bytes());
@@ -364,8 +381,8 @@ fn a_chain_that_never_ends_is_an_error() {
     assert!(data[..2048] == data[2048..4096]);
 
     let directory = find(&mut files, "Foto").unwrap().node;
-    let first = files.entry(directory).unwrap().first();
-    let start = files.layout.sector(first) as usize * SECTOR;
+    let first = files.element(directory).unwrap().chain.first;
+    let start = files.blocks.area.sector(first) as usize * SECTOR;
     let place = table + 2 * first as usize;
     image.data[place..place + 2].copy_from_slice(&(first as u16).to_le_bytes());
     // Una cartella piena di elementi rimossi, senza fine.

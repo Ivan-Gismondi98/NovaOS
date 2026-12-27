@@ -2,7 +2,8 @@
 //!
 //! Sostituisce `nova-system` quando il computer parte dal supporto di installazione, e non usa nulla di ciò
 //! che si trova sugli altri dischi. Avvia i driver e consegna i dischi all'assistente, che decide con
-//! l'utente che cosa fare. Il supporto resta in sola lettura e non compare tra i dischi da modificare.
+//! l'utente che cosa fare. Il supporto resta in sola lettura e non compare tra i dischi da modificare, e nemmeno
+//! gli altri dischi USB.
 
 #![no_std]
 #![no_main]
@@ -10,6 +11,7 @@
 extern crate alloc;
 
 use alloc::boxed::Box;
+use alloc::vec::Vec;
 use core::arch::naked_asm;
 use core::time::Duration;
 
@@ -26,6 +28,7 @@ use nova_startup::{
     identity, start_devices, take_disks,
 };
 use nova_supervision::{rescue, system};
+use nova_usb_driver::MANIFEST as USB_DRIVER;
 
 #[global_allocator]
 static HEAP: Heap = Heap::new();
@@ -35,6 +38,9 @@ const OWN_PAGES: u64 = 1000;
 const STACK_PAGES: u32 = 128;
 /// Tempo concesso al driver di ogni disco, che può dover ripartire.
 const DISK_TIMEOUT: Duration = Duration::from_secs(30);
+/// Tempo concesso a una chiavetta, dopo che i driver sono pronti.
+const USB_TIMEOUT: Duration = Duration::from_secs(20);
+const USB_RETRY: Duration = Duration::from_millis(100);
 /// L'assistente può avere una scrittura in corso.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -82,13 +88,18 @@ fn run(resources: &Resources) -> Result<Outcome, Error> {
     add_driver(&devices, resources, "driver-disco", &DISK_DRIVER)?;
     let mut count = 0;
     let mut controllers = 0;
+    let mut usb_controllers = 0;
     for device in &resources.devices {
         let identity = identity(device)?;
         count += u8::from(DISK_DRIVER.suitability(identity).is_some());
         controllers += u8::from(SATA_DRIVER.suitability(identity).is_some());
+        usb_controllers += u8::from(USB_DRIVER.suitability(identity).is_some());
     }
     if controllers > 0 {
         add_driver(&devices, resources, "driver-sata", &SATA_DRIVER)?;
+    }
+    if usb_controllers > 0 {
+        add_driver(&devices, resources, "driver-usb", &USB_DRIVER)?;
     }
 
     let pages = resources.pages.saturating_sub(OWN_PAGES + DEVICE_PAGES);
@@ -120,8 +131,43 @@ fn run(resources: &Resources) -> Result<Outcome, Error> {
             }
         }
     }
+    // Resta aperto finché l'assistente lavora: il driver tiene per sé i dischi che nessuno usa.
+    let usb = if has_medium {
+        Vec::new()
+    } else {
+        connect_all(
+            &devices,
+            &USB_DRIVER,
+            usb_controllers,
+            DISK_TIMEOUT,
+            abandoned,
+        )?
+    };
+    if let Some(medium) = find_usb_medium(&usb)? {
+        log!("Supporto trovato su un disco USB");
+        assistant.send(rescue::MEDIUM, &[], Some(medium.0))?;
+    }
     assistant.send(rescue::START, &[], None)?;
     attend(&devices, &assistant)
+}
+
+/// Cerca il supporto tra i dischi USB, che possono comparire più tardi degli altri. Quelli che non lo sono restano
+/// intatti: di solito sono chiavette con i file dell'utente.
+fn find_usb_medium(drivers: &[Channel]) -> Result<Option<Channel>, Error> {
+    let end = nova_rt::now() + USB_TIMEOUT;
+    let mut others = Vec::new();
+    while !drivers.is_empty() && nova_rt::now() < end {
+        for disk in take_disks(drivers) {
+            match recognize(disk, false) {
+                Some(Found::Medium(medium)) => return Ok(Some(medium)),
+                // Finché il canale è aperto il driver non lo consegna di nuovo.
+                Some(Found::Disk(disk)) => others.push(disk),
+                None => {}
+            }
+        }
+        nova_rt::sleep(USB_RETRY).map_err(Error::Call)?;
+    }
+    Ok(None)
 }
 
 enum Found {

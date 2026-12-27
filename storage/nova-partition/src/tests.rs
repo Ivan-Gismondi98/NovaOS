@@ -485,7 +485,10 @@ fn an_external_disk_can_have_no_partitions() {
         (1, 0, 1000)
     );
     disk[0][3..14].copy_from_slice(b"EXFAT   \0\0\0");
-    assert_eq!(read_external(&disk).unwrap()[0].sectors, 1000);
+    let whole = read_external(&disk).unwrap();
+    assert_eq!(whole[0].sectors, 1000);
+    disk[0][100] = 1;
+    assert_ne!(read_external(&disk).unwrap()[0].id, whole[0].id);
 
     assert_eq!(read_external(&vec![[0; SECTOR]; 1000]), Err(Error::Missing));
     assert_eq!(read_external(&record(1000, &[])), Err(Error::Missing));

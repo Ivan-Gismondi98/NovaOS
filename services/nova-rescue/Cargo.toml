@@ -21,6 +21,7 @@ nova-rt = { path = "../../userland/nova-rt" }
 nova-sata-driver = { path = "../../drivers/nova-sata-driver" }
 nova-startup = { path = "../nova-startup" }
 nova-supervision = { path = "../nova-supervision" }
+nova-usb-driver = { path = "../../drivers/nova-usb-driver" }
 
 [lints]
 workspace = true

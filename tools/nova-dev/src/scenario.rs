@@ -113,7 +113,7 @@ pub(crate) enum Devices {
     /// Come [`Self::Installed`], ma danneggiato e poi riparato.
     Repaired,
     /// Un disco vuoto e il supporto da cui installare NOVA OS.
-    Blank,
+    Blank(Medium),
     /// Come [`Self::Blank`], ma sul disco c'è un'installazione danneggiata.
     Damaged,
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
@@ -133,6 +133,14 @@ pub(crate) enum Interface {
     Nvme,
     /// Il controller SATA della scheda madre.
     Sata,
+}
+
+/// Come il computer raggiunge il supporto di installazione.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Medium {
+    Disk,
+    /// Una chiavetta, accanto a un'altra che non è un supporto.
+    Usb,
 }
 
 /// La seconda versione del sistema, quella che non è in uso all'inizio.
@@ -174,7 +182,7 @@ impl Devices {
                 | Self::Slots(_)
                 | Self::Installed(_)
                 | Self::Repaired
-                | Self::Blank
+                | Self::Blank(_)
                 | Self::Damaged
         )
     }
@@ -191,7 +199,7 @@ impl Devices {
 
     /// Vero se il computer parte dal supporto di installazione, quando dal disco non si può.
     pub(crate) fn has_medium(self) -> bool {
-        matches!(self, Self::Blank | Self::Damaged)
+        matches!(self, Self::Blank(_) | Self::Damaged)
     }
 }
 
@@ -1044,6 +1052,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Scritture e richieste errate rifiutate",
             "Disco esterno tolto",
             "Disco esterno 0 non leggibile: Table",
+            "Disco exFAT letto",
             "Altri dischi esterni provati",
             "Driver dei dischi esterni chiuso",
             KERNEL_FINISHED,
@@ -1391,12 +1400,32 @@ pub(crate) const ALL: &[Scenario] = &[
         program: Program::Kernel,
         optional_data: false,
         programs: false,
-        devices: Devices::Blank,
+        devices: Devices::Blank(Medium::Disk),
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
             "Ambiente di recupero avviato",
+            "NOVA OS installato: 1.0.0",
+            "NOVA OS: avvio della versione 1.0.0, posto A",
+            "Versione del sistema: 1.0.0",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "supporto-usb",
+        description: "una chiavetta installa il sistema su un disco vuoto, da cui il computer riparte",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Blank(Medium::Usb),
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Ambiente di recupero avviato",
+            "Supporto trovato su un disco USB",
             "NOVA OS installato: 1.0.0",
             "NOVA OS: avvio della versione 1.0.0, posto A",
             "Versione del sistema: 1.0.0",

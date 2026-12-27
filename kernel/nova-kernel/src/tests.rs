@@ -120,10 +120,10 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "identita" | "finestre" | "interazione" | "interazione-usb" | "copie" | "riservatezza"
         | "due-schermi" | "schermo-riserva" | "tempi-finestre" | "componenti" | "preferenze"
         | "scrivania" | "finestre-firmware" | "permessi" | "suoni-guasto" | "pacchetti"
-        | "applicazioni" | "archivio" | "supporto" | "recupero" | "riparazione"
-        | "installazione" | "installazione-nvme" | "installazione-sata" | "versione-nuova"
-        | "versione-errata" | "versione-fallita" | "aggiornamento" | "linux-pacchetti"
-        | "linux-comandi" | "linux-strumenti" => check_sessions(info),
+        | "applicazioni" | "archivio" | "supporto" | "supporto-usb" | "recupero"
+        | "riparazione" | "installazione" | "installazione-nvme" | "installazione-sata"
+        | "versione-nuova" | "versione-errata" | "versione-fallita" | "aggiornamento"
+        | "linux-pacchetti" | "linux-comandi" | "linux-strumenti" => check_sessions(info),
         "spegnimento" => {
             check_sessions(info);
             power::off()
