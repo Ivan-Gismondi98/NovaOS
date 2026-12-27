@@ -27,6 +27,8 @@ pub(crate) const COUNT: u32 = 5;
 const SIZE: u64 = 16 << 20;
 /// Primo settore della partizione.
 const FIRST: u32 = 2048;
+/// Primo settore del terzo volume nel disco diviso: ognuno occupa 16 MiB, e il secondo viene eliminato.
+const THIRD: u32 = FIRST + 2 * 32_768;
 const LARGE: usize = 1_000_003;
 const TEXT: &str = "scritto da un altro sistema\n";
 
@@ -235,9 +237,10 @@ pub(crate) fn check_files(directory: &Path) -> Result<(), Error> {
 }
 
 /// Dischi modificati dalla prova, con il primo settore del filesystem.
-const CHANGED: [(u32, u32, Option<&str>, &str); 3] = [
-    // Cancellato e preparato dalla prova.
+const CHANGED: [(u32, u32, Option<&str>, &str); 4] = [
+    // Cancellato e diviso dalla prova.
     (1, FIRST, None, "fsck.exfat"),
+    (1, THIRD, None, "fsck.exfat"),
     (2, 0, Some("unico.txt"), "fsck.fat"),
     (3, FIRST, Some("Relazione finale.txt"), "fsck.exfat"),
 ];
@@ -246,6 +249,7 @@ const CHANGED: [(u32, u32, Option<&str>, &str); 3] = [
 pub(crate) fn check_changed(directory: &Path) -> Result<(), Error> {
     let is_changed = |index: &u32| CHANGED.iter().any(|(changed, ..)| changed == index);
     check_same(directory, (0..COUNT).filter(|index| !is_changed(index)))?;
+    check_table(directory)?;
     for (index, first, old, program) in CHANGED {
         let mut files = check_volume(directory, index, first, program)?;
         // Il volume conta nei settori del disco, che in quello preparato dalla prova sono da 4096 byte.
@@ -265,6 +269,31 @@ pub(crate) fn check_changed(directory: &Path) -> Result<(), Error> {
         if find(&mut files, "Da eliminare").is_ok() {
             return Err(format!("disco esterno {index}: file non eliminato").into());
         }
+    }
+    Ok(())
+}
+
+/// Entrambe le copie della tabella del disco diviso descrivono i due volumi rimasti.
+fn check_table(directory: &Path) -> Result<(), Error> {
+    let mut data = fs::read(path(directory, 1))?;
+    let size = nova_partition::Size {
+        sectors: (data.len() / SECTOR) as u64,
+        block: 8,
+    };
+    for from_backup in [false, true] {
+        let table = nova_partition::read(size, |sector, target| {
+            let start = sector as usize * SECTOR;
+            target.copy_from_slice(&data[start..start + SECTOR]);
+            Ok::<_, std::convert::Infallible>(())
+        });
+        let table = table.map_err(|error| format!("tabella del disco diviso: {error:?}"))?;
+        let partitions = table.partitions.iter().flatten();
+        let first = partitions.map(|partition| partition.first);
+        if table.from_backup != from_backup || !first.eq([FIRST, THIRD].map(u64::from)) {
+            return Err("il disco diviso ha una tabella inattesa".into());
+        }
+        // Un errore nella prima copia, per leggere la seconda.
+        data[8 * SECTOR + 57] ^= 1;
     }
     Ok(())
 }

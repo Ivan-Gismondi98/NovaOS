@@ -115,10 +115,15 @@ fn mount(owner: &Channel) -> Result<Files, Error> {
     };
     let disk = RemoteDisk::new(Channel(disk)).map_err(|_| FileError::Device)?;
     let mut disk = Partition(disk);
-    let files = if (kind, received.length) == (owner::PREPARE, data.len()) {
+    let is_new = matches!(kind, owner::PREPARE | owner::FORMAT);
+    let files = if is_new && received.length == data.len() {
         let [format, seed @ ..] = &data;
         let format = Format::from_byte(*format).ok_or(Error::Request)?;
-        nova_disk_format::prepare(&mut disk, format, seed, now)?;
+        if kind == owner::PREPARE {
+            nova_disk_format::prepare(&mut disk, format, seed, now)?;
+        } else {
+            nova_disk_format::format(disk, format, seed, now)?;
+        }
         Files::Prepared
     } else if (kind, received.length) != (owner::MOUNT, 0) {
         return Err(Error::Request);

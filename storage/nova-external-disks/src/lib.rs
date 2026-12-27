@@ -11,11 +11,12 @@ use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Event, Handle, Message};
 use nova_volumes::external::{
-    CHANGE, CLOSE, CLOSING, DISK, END, LIST, LIST_DISKS, LOSSES, LOST, MAX_NAME, NAME, NAMED, OPEN,
-    OPENED, PREPARE, PREPARING, PROTOCOL, REFUSED, SHARE, VOLUME, WATCH, WATCHING,
+    CHANGE, CLOSE, CLOSING, CREATE, DELETE, DELETED, DISK, END, FREE_AREA, LIST, LIST_DISKS,
+    LIST_FREE, LOSSES, LOST, MAX_NAME, NAME, NAMED, OPEN, OPENED, PREPARE, PREPARING, PROTOCOL,
+    REFUSED, SHARE, VOLUME, WATCH, WATCHING,
 };
 
-pub use nova_volumes::external::{Disk, DiskState, Format, Losses, SERVICE};
+pub use nova_volumes::external::{Area, Disk, DiskState, Format, Losses, SERVICE};
 pub use nova_volumes::{Id, Refusal, State, Volume};
 
 /// Supera il tempo che il driver concede a un disco lento.
@@ -142,6 +143,49 @@ impl ExternalDisks {
         data[..16].copy_from_slice(&disk.key());
         match self.ask(PREPARE, &data, &mut [0; Volume::LENGTH])? {
             (PREPARING, ..) => Ok(()),
+            _ => Err(Error::Unavailable),
+        }
+    }
+
+    /// Spazio libero in questa posizione, dall'inizio del disco. Il rifiuto è [`Refusal::Table`] se il disco non ha una
+    /// tabella GPT intatta: allora si può solo preparare da capo.
+    pub fn free_area(&self, disk: &Disk, index: u32) -> Result<Option<Area>, Error> {
+        let mut data = [0; 20];
+        data[..16].copy_from_slice(&disk.key());
+        data[16..].copy_from_slice(&index.to_le_bytes());
+        let mut answer = [0; Volume::LENGTH];
+        match self.ask(LIST_FREE, &data, &mut answer)? {
+            (FREE_AREA, length, _) => {
+                let area = Area::decode(&answer[..length]);
+                area.map(Some).ok_or(Error::Unavailable)
+            }
+            (END, ..) => Ok(None),
+            _ => Err(Error::Unavailable),
+        }
+    }
+
+    /// Crea un volume vuoto in uno spazio libero, o in una sua parte. Gli altri volumi non cambiano, ma devono essere
+    /// chiusi. Rifiuti e conclusione sono quelli di [`Self::prepare`]: se il disco torna senza il volume nuovo, non è
+    /// riuscito.
+    pub fn create_volume(&self, disk: &Disk, area: &Area, format: Format) -> Result<(), Error> {
+        let mut data = [format as u8; 33];
+        data[..16].copy_from_slice(&disk.key());
+        data[16..32].copy_from_slice(&area.encode());
+        match self.ask(CREATE, &data, &mut [0; Volume::LENGTH])? {
+            (PREPARING, ..) => Ok(()),
+            _ => Err(Error::Unavailable),
+        }
+    }
+
+    /// **Elimina un volume e i suoi file**, lasciando libero il suo spazio. Va chiamato dopo aver mostrato all'utente
+    /// quale volume e che cosa contiene, e averne avuto la conferma. Il rifiuto è [`Refusal::Missing`] se intanto il disco
+    /// è cambiato e [`Refusal::Busy`] se un volume del disco è in uso.
+    pub fn delete_volume(&self, volume: &Volume) -> Result<(), Error> {
+        let mut data = [0; 20];
+        data[..16].copy_from_slice(&volume.id);
+        data[16..].copy_from_slice(&volume.connection.to_le_bytes());
+        match self.ask(DELETE, &data, &mut [0; Volume::LENGTH])? {
+            (DELETED, ..) => Ok(()),
             _ => Err(Error::Unavailable),
         }
     }

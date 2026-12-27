@@ -8,7 +8,7 @@ use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
 use nova_rt::process::{Priority, Program};
 use nova_usb_driver::MANIFEST;
 use nova_vfs::Kind;
-use nova_volumes::external::{Disk, DiskState, Losses, MAX_NAME};
+use nova_volumes::external::{Area, Disk, DiskState, Losses, MAX_NAME};
 use nova_volumes::{
     ADD_CLIENT, ADD_SOURCE, DISK_LOST, DISK_READY, Id, OPEN, REFUSED, Refusal, SOURCE_LOST, State,
     Volume, external,
@@ -23,6 +23,10 @@ use crate::volumes::{Manager, expect_closed};
 const TEXT: &[u8] = b"scritto da un altro sistema\n";
 /// Bastano per tre volumi aperti insieme.
 const PAGES: u64 = 5400;
+/// In settori.
+const MIB: u64 = 2048;
+/// Ogni parte del disco diviso.
+const PART: u64 = 16 * MIB;
 const LARGE: usize = 1_000_003;
 
 /// Client del gestore dei dischi esterni, come una sessione.
@@ -247,6 +251,8 @@ pub(crate) fn use_external_disks(handle: u64) {
     user.close(1, &volume.id);
     prepare_disk(&manager, &user);
     let _ = nova_rt::log("Disco illeggibile preparato");
+    split_disk(&manager, &user);
+    let _ = nova_rt::log("Disco diviso");
     let _ = nova_rt::log("Altri dischi esterni provati");
 
     session.close(&controller);
@@ -338,6 +344,109 @@ fn prepare_disk(manager: &Manager, user: &User) {
             old = lose_changes(manager, user, &volume.id);
         }
     }
+}
+
+/// Elimina il volume del primo disco e ne crea tre, poi elimina quello in mezzo.
+fn split_disk(manager: &Manager, user: &User) {
+    let disk = || match user.disk(0) {
+        Some(disk) => disk,
+        None => panic!("disco assente"),
+    };
+    let last = |index| match user.volume(index) {
+        Some(volume) => volume,
+        None => panic!("volume assente"),
+    };
+    let free = |index: u32| {
+        let mut data = [0; 20];
+        data[..16].copy_from_slice(&disk().key());
+        data[16..].copy_from_slice(&index.to_le_bytes());
+        let answer = request(&user.channel, external::LIST_FREE, &data);
+        match answer.kind {
+            external::FREE_AREA => Area::decode(&answer.data[..answer.length]),
+            external::END => None,
+            _ => panic!("spazio negato"),
+        }
+    };
+    let delete = |volume: &Volume, connection: u32| {
+        let mut data = [0; 20];
+        data[..16].copy_from_slice(&volume.id);
+        data[16..].copy_from_slice(&(volume.connection + connection).to_le_bytes());
+        data
+    };
+    let create = |area: Area, format: u8| {
+        let mut data = [format; 33];
+        data[..16].copy_from_slice(&disk().key());
+        data[16..32].copy_from_slice(&area.encode());
+        data
+    };
+    let remove = |volume: &Volume, count: u8| {
+        let answer = request(&user.channel, external::DELETE, &delete(volume, 0));
+        assert!(answer.kind == external::DELETED, "eliminazione negata");
+        expect_news(manager, DISK_READY, &[0, 0, 0, 0, count, 0, 0, 0]);
+    };
+
+    let whole = last(3);
+    assert!(free(0).is_none(), "spazio inventato");
+    let client = user.open(&whole.id);
+    user.expect_refusal(external::DELETE, &delete(&whole, 0), Refusal::Busy);
+    user.close(3, &whole.id);
+    expect_closed(&client.channel);
+    user.expect_refusal(external::DELETE, &delete(&whole, 1), Refusal::Missing);
+    user.expect_refusal(external::DELETE, &whole.id, Refusal::Request);
+    // Nel formato precedente, che si può solo leggere.
+    let other = last(1);
+    assert!(other.disk == 2, "disco inatteso");
+    user.expect_refusal(external::DELETE, &delete(&other, 0), Refusal::Table);
+    remove(&whole, 0);
+    assert!(user.volume(3).is_none(), "volume ancora presente");
+    user.expect_refusal(external::DELETE, &delete(&whole, 0), Refusal::Missing);
+
+    let all = Area {
+        first: MIB,
+        sectors: whole.sectors,
+    };
+    assert!(free(0) == Some(all) && free(1).is_none(), "spazio errato");
+    for (first, sectors, format, reason) in [
+        (0, 16 * MIB, 1, Refusal::Request),
+        (MIB + 8, 16 * MIB, 1, Refusal::Request),
+        (MIB, 16 * MIB + 8, 1, Refusal::Request),
+        (MIB, all.sectors + MIB, 1, Refusal::Request),
+        (2 * MIB, all.sectors, 1, Refusal::Request),
+        (u64::MAX - MIB + 1, 16 * MIB, 1, Refusal::Request),
+        (MIB, 16 * MIB, 0, Refusal::Request),
+        (MIB, 13 * MIB, 1, Refusal::Unsupported),
+        (MIB, all.sectors - MIB, 2, Refusal::Unsupported),
+    ] {
+        let data = create(Area { first, sectors }, format);
+        user.expect_refusal(external::CREATE, &data, reason);
+    }
+    // Ognuno all'inizio dello spazio rimasto.
+    for count in 1..=3 {
+        let Some(area) = free(0) else {
+            panic!("spazio esaurito");
+        };
+        let data = create(
+            Area {
+                sectors: PART,
+                ..area
+            },
+            1,
+        );
+        let answer = request(&user.channel, external::CREATE, &data);
+        assert!(answer.kind == external::PREPARING, "creazione negata");
+        assert!(user.volume(3).is_none(), "volume durante una creazione");
+        expect_news(manager, DISK_READY, &[0, 0, 0, 0, count, 0, 0, 0]);
+        let index = 2 + u32::from(count);
+        let volume = last(index);
+        assert!((volume.disk, volume.sectors) == (0, PART));
+        fill(user, index, &volume.id);
+    }
+    remove(&last(4), 2);
+    let middle = Area {
+        first: MIB + PART,
+        sectors: PART,
+    };
+    assert!(free(0) == Some(middle), "spazio errato");
 }
 
 /// Il disco viene tolto mentre un programma vi scrive, poi ricollegato.

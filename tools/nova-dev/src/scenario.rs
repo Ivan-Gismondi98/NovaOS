@@ -1292,6 +1292,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Dischi FAT ed exFAT modificati",
             "Disco tolto durante una scrittura",
             "Disco illeggibile preparato",
+            "Disco diviso",
             "Altri dischi esterni provati",
             "Driver dei dischi esterni chiuso",
             KERNEL_FINISHED,

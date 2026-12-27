@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 28% fatto, 72% da fare.**
 
-Su 224 voci, 8 sono complete, 144 funzionano solo in QEMU e 72 sono da fare.
+Su 225 voci, 8 sono complete, 145 funzionano solo in QEMU e 72 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -44,7 +44,7 @@ Su 224 voci, 8 sono complete, 144 funzionano solo in QEMU e 72 sono da fare.
 | 5 | Thread, processi e scheduler | `████░░░░░░` 41% | 0 | 5 | 1 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 41% | 0 | 19 | 4 | 4 | conclusa |
-| 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 33% | 0 | 4 | 2 | 3 | conclusa |
+| 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 35% | 0 | 5 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 40% | 0 | 4 | 1 | 3 | conclusa |
 | 10 | Rete | `██░░░░░░░░` 25% | 0 | 6 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 41% | 0 | 15 | 3 | 2 | conclusa |
@@ -125,6 +125,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Legge e scrive partizioni ext4. Gli strumenti ufficiali di Linux controllano i dischi usati nelle prove.
 - Legge le chiavette formattate con FAT, exFAT o NTFS, il formato di Windows, appena vengono collegate. Su quelle FAT ed exFAT i programmi del sistema possono anche scrivere, e lo fanno in un ordine che protegge gli altri file se la chiavetta viene tolta a metà. Le esamina un programma separato, così un disco difettoso non ferma il sistema.
 - Prepara da capo un disco esterno vuoto o danneggiato: exFAT per scambiare file, ext4 per le copie di sicurezza. Se il disco viene sostituito prima della conferma, non lo tocca.
+- Divide un disco esterno in più volumi, per esempio uno per i file e uno per le copie di sicurezza, senza toccare quelli che restano. Lo usano per ora solo le prove.
 - Conosce il nome di ogni chiavetta, e si accorge se una viene tolta prima che i file siano al sicuro.
 - Un programma vede solo le cartelle che ha ricevuto, in lettura o anche in scrittura.
 - Controlla e ripara da solo un filesystem ext4 danneggiato: ricostruisce le mappe dello spazio libero, recupera le descrizioni perse dalla loro seconda copia e rimette in `lost+found` i file rimasti senza nome. Non elimina mai nulla: se rischia di perdere un file, si ferma e lo segnala. Lo giudica `e2fsck`, lo strumento ufficiale di Linux, su centinaia di danni casuali.

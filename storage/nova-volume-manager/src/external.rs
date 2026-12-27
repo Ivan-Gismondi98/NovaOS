@@ -2,20 +2,25 @@
 //!
 //! Un volume si modifica, e un disco si cancella, solo se un client lo chiede.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 
 use nova_block::removable;
 use nova_block_client::RemoteDisk;
-use nova_disk_format::Format;
+use nova_disk_format::{Format, Seed, identifier, kind};
 use nova_file_protocol::Access;
-use nova_partition::{LINUX_DATA, WINDOWS_DATA};
+use nova_partition::{ALIGNMENT, LINUX_DATA, Partition, Table, WINDOWS_DATA};
 use nova_rt::ipc::{Channel, Event, Handle, Message, Received};
 use nova_rt::{CallError, Rights};
 use nova_volume_name::volume_name;
-use nova_volumes::external::{Disk, DiskState, Key, MAX_NAME};
-use nova_volumes::{Id, MAX_ACTIVE, OpenRequest, Phase, Refusal, SOURCE_LOST, Volume, external};
+use nova_volumes::external::{Area, Disk, DiskState, Key, MAX_NAME};
+use nova_volumes::{
+    Ended, Id, MAX_ACTIVE, OpenRequest, Phase, Refusal, SOURCE_LOST, Volume, external,
+};
 
-use crate::{Manager, NOW, Service, Slot, TAKE_TIMEOUT, Task, number, read_table};
+use crate::{
+    Manager, NOW, Preparation, Service, Slot, TAKE_TIMEOUT, Task, change_table, number, read_table,
+};
 
 /// Driver che consegna dischi.
 pub(crate) struct Source {
@@ -116,7 +121,7 @@ impl Manager {
 
     pub(crate) fn preparations(&self) -> impl Iterator<Item = &Service> {
         let slots = self.disks.iter().flatten();
-        slots.filter_map(|slot| slot.preparation.as_ref())
+        slots.filter_map(|slot| Some(&slot.preparation.as_ref()?.service))
     }
 
     /// Mostra i dischi appena preparati. Vero se ce ne sono.
@@ -126,10 +131,17 @@ impl Manager {
             let Some(slot) = &mut self.disks[place] else {
                 continue;
             };
-            let outcome = slot.preparation.as_ref().and_then(Service::outcome);
+            let preparation = slot.preparation.as_ref();
+            let outcome = preparation.and_then(|preparation| preparation.service.outcome());
             if let Some(outcome) = outcome {
-                slot.preparation = None;
-                log!("Disco esterno {place} preparato: {outcome:?}");
+                let addition = slot.preparation.take().and_then(|ended| ended.addition);
+                let is_added = match addition {
+                    Some((table, partition)) if outcome == Ended::Cleanly => {
+                        change_table(&mut slot.disk, &table, &[], &[partition])
+                    }
+                    _ => Ok(()),
+                };
+                log!("Disco esterno {place} preparato: {outcome:?}, {is_added:?}");
                 self.explore(place);
                 has_ended = true;
             }
@@ -165,7 +177,7 @@ impl Manager {
             let Some(mut client) = self.clients[index].take() else {
                 continue;
             };
-            let mut data = [0; size_of::<Key>() + 1];
+            let mut data = [0; size_of::<Key>() + Area::LENGTH + 1];
             let stays = match client.channel.receive(&mut data, NOW) {
                 Ok(received) => self.answer_client(&mut client, &received, &data),
                 Err(error) => error == CallError::TimedOut,
@@ -220,6 +232,12 @@ impl Manager {
                 Ok((external::LOST, describe(&self.losses.encode()), None))
             }
             external::PREPARE => self.prepare(data).map(|()| (external::PREPARING, 0, None)),
+            external::LIST_FREE => self.free_area(data).map(|area| match area {
+                Some(area) => (external::FREE_AREA, describe(&area.encode()), None),
+                None => (external::END, 0, None),
+            }),
+            external::CREATE => self.create(data).map(|()| (external::PREPARING, 0, None)),
+            external::DELETE => self.delete(data).map(|()| (external::DELETED, 0, None)),
             external::SHARE if data.is_empty() => self
                 .share_client()
                 .map(|channel| (external::OPENED, 0, Some(channel))),
@@ -270,40 +288,153 @@ impl Manager {
         })
     }
 
+    /// Disco esterno con questa chiave.
+    fn find_disk(&self, key: &Key) -> Result<Disk, Refusal> {
+        let disks = (0..self.disks.len()).filter_map(|index| self.external_disk(index));
+        let mut disks = disks.filter(|disk| disk.key() == *key);
+        disks.next().ok_or(Refusal::Missing)
+    }
+
+    /// Nessuno sta usando il disco o uno dei suoi volumi.
+    fn check_unused(&self, disk: u32) -> Result<(), Refusal> {
+        let is_active = |phase: &Phase<Service>| matches!(phase, Phase::Active { .. });
+        let mut entries = self.catalog.entries().iter();
+        let is_used = entries.any(|entry| entry.disk == disk && is_active(&entry.phase));
+        let slot = self.disks[disk as usize].as_ref();
+        if is_used || slot.is_some_and(|slot| slot.preparation.is_some()) {
+            return Err(Refusal::Busy);
+        }
+        Ok(())
+    }
+
     /// Inizia a cancellare un disco.
     fn prepare(&mut self, data: &[u8]) -> Result<(), Refusal> {
         let Some((key, [format])) = data.split_first_chunk() else {
             return Err(Refusal::Request);
         };
         let format = Format::from_byte(*format).ok_or(Refusal::Request)?;
-        let disk = (0..self.disks.len()).filter_map(|index| self.external_disk(index));
-        let mut disk = disk.filter(|disk| disk.key() == *key);
-        let disk = disk.next().ok_or(Refusal::Missing)?;
-        let is_used =
-            self.catalog.entries().iter().any(|entry| {
-                entry.disk == disk.number && matches!(entry.phase, Phase::Active { .. })
-            });
-        if is_used || disk.state == DiskState::Preparing {
-            return Err(Refusal::Busy);
+        let disk = self.find_disk(key)?;
+        self.check_unused(disk.number)?;
+        if disk.sectors < format.minimum() {
+            return Err(Refusal::Unsupported);
         }
+        let area = Area {
+            first: 0,
+            sectors: disk.sectors,
+        };
+        self.start_preparation(&disk, &area, |seed| (Task::Prepare(format, *seed), None))
+    }
+
+    /// Avvia il processo che scrive in un'area del disco.
+    fn start_preparation(
+        &mut self,
+        disk: &Disk,
+        area: &Area,
+        task: impl FnOnce(&Seed) -> (Task, Option<(Box<Table>, Partition)>),
+    ) -> Result<(), Refusal> {
         if self.active() == MAX_ACTIVE {
             return Err(Refusal::Limit);
         }
         let program = self.program.as_ref().ok_or(Refusal::Request)?;
         let slot = self.disks[disk.number as usize].as_mut();
         let slot = slot.ok_or(Refusal::Missing)?;
-        if slot.disk.description().read_only || disk.sectors < format.minimum() {
+        if slot.disk.description().read_only {
             return Err(Refusal::Unsupported);
         }
         let mut seed = [0; _];
         nova_rt::random(&mut seed).map_err(|_| Refusal::Limit)?;
-        let whole = slot.disk.share(0, disk.sectors);
-        let whole = whole.map_err(|_| Refusal::Busy)?;
-        let service = Service::start(program, whole, Task::Prepare(format, seed));
-        slot.preparation = Some(service.map_err(|_| Refusal::Limit)?);
+        let channel = slot.disk.share(area.first, area.sectors);
+        let channel = channel.map_err(|_| Refusal::Busy)?;
+        let (task, addition) = task(&seed);
+        let service = Service::start(program, channel, task).map_err(|_| Refusal::Limit)?;
+        slot.preparation = Some(Preparation { service, addition });
         self.catalog.remove_disk(disk.number);
         self.announce();
         Ok(())
+    }
+
+    /// Tabella di un disco che si può dividere. Quelle danneggiate, o nel formato precedente, si possono solo leggere.
+    fn whole_table(&mut self, disk: u32) -> Result<Box<Table>, Refusal> {
+        let slot = self.disks[disk as usize].as_mut();
+        let table = read_table(&mut slot.ok_or(Refusal::Missing)?.disk, false)?;
+        if table.from_backup {
+            return Err(Refusal::Table);
+        }
+        Ok(table)
+    }
+
+    fn free_area(&mut self, data: &[u8]) -> Result<Option<Area>, Refusal> {
+        let (key, index) = data.split_first_chunk().ok_or(Refusal::Request)?;
+        let index = number(index)?;
+        let disk = self.find_disk(key)?;
+        if disk.state == DiskState::Preparing {
+            return Err(Refusal::Busy);
+        }
+        let table = self.whole_table(disk.number)?;
+        let area = table.free_areas(disk.sectors).nth(index as usize);
+        Ok(area.map(|(first, sectors)| Area { first, sectors }))
+    }
+
+    /// Inizia a creare un volume. Il processo che lo scrive raggiunge solo quella partizione, e la tabella cambia per ultima.
+    fn create(&mut self, data: &[u8]) -> Result<(), Refusal> {
+        let (key, rest) = data.split_first_chunk().ok_or(Refusal::Request)?;
+        let (format, area) = rest.split_last().ok_or(Refusal::Request)?;
+        let format = Format::from_byte(*format).ok_or(Refusal::Request)?;
+        let area = Area::decode(area).ok_or(Refusal::Request)?;
+        let disk = self.find_disk(key)?;
+        self.check_unused(disk.number)?;
+        let table = self.whole_table(disk.number)?;
+        let is_aligned = [area.first, area.sectors]
+            .iter()
+            .all(|sectors| sectors.is_multiple_of(ALIGNMENT));
+        let is_free = table.free_areas(disk.sectors).any(|(first, sectors)| {
+            area.first >= first
+                && area.sectors <= sectors
+                && area.first - first <= sectors - area.sectors
+        });
+        if !is_aligned || !is_free {
+            return Err(Refusal::Request);
+        }
+        if area.sectors < format.smallest_volume() {
+            return Err(Refusal::Unsupported);
+        }
+        self.start_preparation(&disk, &area, |seed| {
+            let partition = Partition {
+                kind: kind(format),
+                id: identifier(seed),
+                first: area.first,
+                sectors: area.sectors,
+            };
+            (Task::Format(format, *seed), Some((table, partition)))
+        })
+    }
+
+    /// Toglie un volume dalla tabella.
+    fn delete(&mut self, data: &[u8]) -> Result<(), Refusal> {
+        let (id, connection) = data.split_last_chunk().ok_or(Refusal::Request)?;
+        let id = self.find_external(id)?;
+        let volume = self.catalog.find(&id).ok_or(Refusal::Missing)?.describe();
+        if volume.connection != u32::from_le_bytes(*connection)
+            || volume.state == nova_volumes::State::Missing
+        {
+            return Err(Refusal::Missing);
+        }
+        self.check_unused(volume.disk)?;
+        let table = self.whole_table(volume.disk)?;
+        let place = volume.number as usize;
+        let partition = table.partitions.get(place).copied().flatten();
+        if partition.is_none_or(|partition| partition.id.0 != id) {
+            return Err(Refusal::Missing);
+        }
+        let slot = self.disks[volume.disk as usize].as_mut();
+        let slot = slot.ok_or(Refusal::Missing)?;
+        if slot.disk.description().read_only {
+            return Err(Refusal::Unsupported);
+        }
+        let result = change_table(&mut slot.disk, &table, &[place], &[]);
+        self.explore(volume.disk as usize);
+        self.announce();
+        result
     }
 
     fn find_external(&mut self, data: &[u8]) -> Result<Id, Refusal> {

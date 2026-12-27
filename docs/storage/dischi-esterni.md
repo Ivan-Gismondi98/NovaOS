@@ -31,6 +31,9 @@ La sessione riceve il servizio `dischi-esterni`:
 | `close` | Smette di usare il volume, per tutti, e rende permanenti le modifiche: poi si può togliere |
 | `disk` | Descrive un disco, anche vuoto o illeggibile: dimensione, stato e numero del collegamento |
 | `prepare` | **Cancella un disco** e vi crea un volume vuoto |
+| `free_area` | Descrive uno spazio libero di un disco |
+| `create_volume` | Crea un volume vuoto in uno spazio libero |
+| `delete_volume` | **Elimina un volume** e i suoi file |
 | `losses` | Dice quante volte si sono perse modifiche, e su quale volume l'ultima |
 | `share` | Crea un altro collegamento per un programma fidato |
 
@@ -60,6 +63,18 @@ Il nome l'ha scelto chi ha preparato il disco: aiuta a riconoscerlo, ma non gara
 - La tabella si scrive per ultima: dopo un'interruzione il disco risulta vuoto, e si può ripetere.
 - I vecchi file non si vedono più, ma i loro dati non vengono sovrascritti.
 
+## Dividere un disco
+
+`create_volume` e `delete_volume` cambiano un volume alla volta e non toccano gli altri. I motivi delle scelte sono nella [decisione 0189](../decisions/0189-volumi-di-un-disco-esterno.md).
+
+- **Prima di `delete_volume` si mostra all'utente quale volume è e che cosa contiene, e si attende la conferma.**
+- La richiesta indica il disco e il collegamento, come per `prepare`: se intanto è cambiato viene rifiutata.
+- Il disco deve avere una tabella GPT intatta, e nessuno dei suoi volumi deve essere in uso.
+- Un volume nuovo inizia e finisce a un multiplo di 1 MiB. Il più piccolo occupa 14 MiB in exFAT e 62 MiB in ext4.
+- Il volume nuovo si scrive prima di aggiungerlo alla tabella: dopo un'interruzione il disco è come prima.
+- Della tabella esistono due copie, cambiate una dopo l'altra: almeno una resta sempre valida.
+- I volumi non si ridimensionano e non si spostano.
+
 ## Che cosa si può leggere
 
 - Tabelle delle partizioni GPT e MBR, e dischi senza partizioni.
@@ -82,7 +97,7 @@ Su Linux: FAT con nomi lunghi, cartelle grandi, volumi creati da `mtools`, strut
 
 In QEMU:
 
-- `dischi-esterni`: file letti da una partizione FAT16, da una exFAT, da una NTFS e da un disco senza partizioni, scritture rifiutate a chi ha aperto in sola lettura, file creati, rinominati ed eliminati su FAT ed exFAT, nomi dei volumi, disco tolto con un file aperto e durante una scrittura, disco illeggibile collegato insieme a uno valido, poi preparato in ext4 e in exFAT;
+- `dischi-esterni`: file letti da una partizione FAT16, da una exFAT, da una NTFS e da un disco senza partizioni, scritture rifiutate a chi ha aperto in sola lettura, file creati, rinominati ed eliminati su FAT ed exFAT, nomi dei volumi, disco tolto con un file aperto e durante una scrittura, disco illeggibile collegato insieme a uno valido, poi preparato in ext4 e in exFAT, infine diviso in più volumi;
 - `interazione-usb`: nel sistema completo la sessione legge e perde una chiavetta mentre le finestre restano aperte;
 - `rustyfiles`: l'utente sposta, crea ed elimina file su una chiavetta, e prepara un disco illeggibile.
 
@@ -92,7 +107,7 @@ Alla fine `nova-dev` controlla il contenuto dei tre dischi modificati, anche con
 
 - Un volume NTFS o ext4 non chiuso correttamente si apre senza completare le modifiche in sospeso: può mostrare file non aggiornati.
 - L'utente apre i file con [RustyFiles](../apps/rustyfiles.md). Le altre [applicazioni](../services/permessi.md) non raggiungono ancora i dischi esterni, nemmeno con il permesso.
-- Un disco si prepara soltanto intero, con un solo volume.
+- Nessun programma per l'utente crea o elimina ancora i volumi: [RustyFiles](../apps/rustyfiles.md) prepara il disco intero.
 - Con FAT le lettere accentate del nome compaiono come `_`. Un volume appena preparato non ha un nome.
 - Si possono usare al massimo due volumi esterni insieme.
 - Provato solo con dischi simulati.

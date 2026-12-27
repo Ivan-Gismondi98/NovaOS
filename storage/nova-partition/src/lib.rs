@@ -106,6 +106,17 @@ impl Partition {
     fn last(&self) -> u64 {
         self.first + (self.sectors - 1)
     }
+
+    /// Nelle unità della tabella, da `block` settori. `None` se è vuota o non ne occupa un numero intero.
+    fn in_units(&self, block: u64) -> Option<Self> {
+        let numbers = [self.first, self.sectors];
+        let is_whole = numbers.iter().all(|sectors| sectors.is_multiple_of(block));
+        (is_whole && self.sectors > 0).then(|| Self {
+            first: self.first / block,
+            sectors: self.sectors / block,
+            ..*self
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -248,23 +259,13 @@ pub fn create<E>(
         .ok_or(Error::Unsupported)?;
     let mut slots = [None; MAX_PARTITIONS];
     for (index, partition) in partitions.iter().enumerate() {
-        // Nella tabella valgono le unità del disco.
-        let is_whole = [partition.first, partition.sectors]
-            .iter()
-            .all(|sectors| sectors.is_multiple_of(block));
-        let partition = Partition {
-            first: partition.first / block,
-            sectors: partition.sectors / block,
-            ..*partition
-        };
-        let is_inside = is_whole
-            && partition.sectors > 0
-            && partition.first >= first
-            && last
-                .checked_sub(partition.first)
-                .is_some_and(|room| partition.sectors - 1 <= room);
-        let slot = slots.get_mut(index).filter(|_| is_inside);
-        *slot.ok_or(Error::Layout)? = Some(partition);
+        let own = partition.in_units(block).filter(|own| {
+            own.first >= first
+                && last
+                    .checked_sub(own.first)
+                    .is_some_and(|room| own.sectors - 1 <= room)
+        });
+        *slots.get_mut(index).ok_or(Error::Layout)? = Some(own.ok_or(Error::Layout)?);
     }
     if overlap(&slots) {
         return Err(Error::Layout);
@@ -311,28 +312,44 @@ pub fn create<E>(
     write(0, &protective_record(units)).map_err(Error::Disk)
 }
 
-/// Aggiunge partizioni a una tabella esistente. Le altre restano identiche, con nomi e attributi, e ogni
-/// interruzione lascia valida almeno una delle due copie: quella precedente o quella nuova.
-///
-/// `expected` è la tabella letta in precedenza: se intanto è cambiata, o la prima copia è danneggiata, non
-/// si scrive nulla. Vale solo per i dischi con settori da [`SECTOR`] byte.
+/// Aggiunge partizioni a una tabella esistente: vedere [`change`].
 pub fn add<E>(
-    sectors: u64,
+    size: impl Into<Size>,
     expected: &Table,
     partitions: &[Partition],
+    read: impl FnMut(u64, &mut Sector) -> Result<(), E>,
+    write: impl FnMut(u64, &Sector) -> Result<(), E>,
+) -> Result<(), Error<E>> {
+    change(size, expected, &[], partitions, read, write)
+}
+
+/// Toglie da una tabella le partizioni nelle posizioni `removed`, poi aggiunge `added`. Le altre restano identiche, con
+/// nomi e attributi, e ogni interruzione lascia valida almeno una delle due copie: quella precedente o quella nuova. Il
+/// contenuto delle partizioni non si tocca.
+///
+/// `expected` è la tabella letta in precedenza: se intanto è cambiata, o la prima copia è danneggiata, non
+/// si scrive nulla.
+pub fn change<E>(
+    size: impl Into<Size>,
+    expected: &Table,
+    removed: &[usize],
+    added: &[Partition],
     mut read: impl FnMut(u64, &mut Sector) -> Result<(), E>,
     mut write: impl FnMut(u64, &Sector) -> Result<(), E>,
 ) -> Result<(), Error<E>> {
-    let table = self::read(sectors, &mut read)?;
+    let size = size.into();
+    let table = self::read(size, &mut read)?;
     // Con la prima copia danneggiata un'interruzione potrebbe rovinare anche la seconda.
     if table.from_backup || table != *expected {
         return Err(Error::Changed);
     }
-    let last = sectors.checked_sub(1).ok_or(Error::Unsupported)?;
+    let (units, block) = size.units()?;
+    let last = units.checked_sub(1).ok_or(Error::Unsupported)?;
     let mut first = [0; SECTOR];
-    read(1, &mut first).map_err(Error::Disk)?;
+    read(block, &mut first).map_err(Error::Disk)?;
     let [backup, start, end, here] = [32, 40, 48, 72].map(|offset| read_u64(&first, offset));
-    let there = last.checked_sub(ENTRY_SECTORS).ok_or(Error::Unsupported)?;
+    let there = last.checked_sub(ENTRY_SECTORS / block);
+    let there = there.ok_or(Error::Unsupported)?;
     // Se il disco è stato ingrandito la seconda copia va prima spostata alla fine.
     if backup != last || end >= there {
         return Err(Error::Unsupported);
@@ -343,14 +360,24 @@ pub fn add<E>(
     }
 
     let mut slots = table.partitions;
-    for partition in partitions {
-        let is_inside = partition.sectors > 0
-            && partition.first >= start
-            && end
-                .checked_sub(partition.first)
-                .is_some_and(|room| partition.sectors - 1 <= room);
-        let slot = slots.iter_mut().find(|slot| slot.is_none() && is_inside);
-        *slot.ok_or(Error::Layout)? = Some(*partition);
+    // Le posizioni da riscrivere: le altre conservano ogni byte.
+    let mut is_changed = [false; MAX_PARTITIONS];
+    for index in removed {
+        let slot = slots.get_mut(*index).and_then(Option::take);
+        slot.ok_or(Error::Layout)?;
+        is_changed[*index] = true;
+    }
+    for partition in added {
+        let own = partition.in_units(block).filter(|own| {
+            own.first >= start
+                && end
+                    .checked_sub(own.first)
+                    .is_some_and(|room| own.sectors - 1 <= room)
+        });
+        let index = slots.iter().position(Option::is_none);
+        let index = index.filter(|_| own.is_some()).ok_or(Error::Layout)?;
+        slots[index] = Some(*partition);
+        is_changed[index] = true;
     }
     if overlap(&slots) {
         return Err(Error::Layout);
@@ -359,25 +386,64 @@ pub fn add<E>(
     // Prima la seconda copia, poi quella usata di solito.
     for (position, entries, mut header) in [(last, there, second), (1, here, first)] {
         let mut checksum = 0;
-        let pairs = slots.chunks(ENTRIES_PER_SECTOR);
-        let pairs = pairs.zip(table.partitions.chunks(ENTRIES_PER_SECTOR));
-        for (index, (new, old)) in (0..).zip(pairs) {
+        for index in 0..ENTRY_SECTORS {
             let mut sector = [0; SECTOR];
-            read(here + index, &mut sector).map_err(Error::Disk)?;
-            for ((new, old), entry) in new.iter().zip(old).zip(sector.as_chunks_mut::<ENTRY>().0) {
-                if let (Some(partition), None) = (new, old) {
+            read(here * block + index, &mut sector).map_err(Error::Disk)?;
+            for (number, entry) in
+                (index as usize * ENTRIES_PER_SECTOR..).zip(sector.as_chunks_mut::<ENTRY>().0)
+            {
+                if is_changed[number] {
                     entry.fill(0);
-                    write_entry(entry, partition);
+                    let own = slots[number].and_then(|partition| partition.in_units(block));
+                    if let Some(own) = own {
+                        write_entry(entry, &own);
+                    }
                 }
             }
             checksum = crc32(checksum, &sector);
-            write(entries + index, &sector).map_err(Error::Disk)?;
+            write(entries * block + index, &sector).map_err(Error::Disk)?;
         }
         header[88..92].copy_from_slice(&checksum.to_le_bytes());
         seal(&mut header);
-        write(position, &header).map_err(Error::Disk)?;
+        write(position * block, &header).map_err(Error::Disk)?;
     }
     Ok(())
+}
+
+/// Settori di 1 MiB: conviene che ogni partizione nuova inizi da un suo multiplo.
+pub const ALIGNMENT: u64 = (1 << 20) / SECTOR as u64;
+
+impl Table {
+    /// Inizio e lunghezza degli spazi che nessuna partizione usa, in ordine e allineati a [`ALIGNMENT`]. Il primo e
+    /// l'ultimo MiB, dove si trova la tabella, non contano.
+    pub fn free_areas(&self, sectors: u64) -> impl Iterator<Item = (u64, u64)> {
+        let end = sectors.saturating_sub(ENTRY_SECTORS + 1) / ALIGNMENT * ALIGNMENT;
+        let mut next = ALIGNMENT;
+        core::iter::from_fn(move || {
+            while next < end {
+                let used = self.partitions.iter().flatten();
+                let ends = |partition: &Partition| {
+                    let end = partition.first + partition.sectors;
+                    end.next_multiple_of(ALIGNMENT)
+                };
+                // Un inizio non allineato riduce lo spazio che lo precede.
+                let start = |partition: &Partition| partition.first / ALIGNMENT * ALIGNMENT;
+                if let Some(partition) = used
+                    .clone()
+                    .find(|partition| start(partition) <= next && next < ends(partition))
+                {
+                    next = ends(partition);
+                    continue;
+                }
+                let limit = used.map(start).filter(|start| *start > next).min();
+                let limit = limit.unwrap_or(end).min(end);
+                let area = (next, limit - next);
+                next = limit;
+                return Some(area);
+            }
+            None
+        })
+    }
 }
 
 /// Ricostruisce la prima copia della tabella dalla seconda, se il disco usa ancora questo formato. `expected` è la tabella letta in precedenza, dalla
