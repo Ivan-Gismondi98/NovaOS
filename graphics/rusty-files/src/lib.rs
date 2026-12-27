@@ -15,6 +15,7 @@ mod system;
 #[cfg(test)]
 mod tests;
 mod text;
+mod thumbnails;
 mod transfer;
 mod trash;
 mod view;

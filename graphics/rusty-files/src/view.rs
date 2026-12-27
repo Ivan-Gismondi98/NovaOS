@@ -378,13 +378,13 @@ impl Files {
             .zip(items)
             .map(|(index, item)| {
                 let id = ITEM.item(index);
-                Node::list_item(
-                    id,
-                    item.icon(),
-                    item.name.as_str(),
-                    item.line(self.utc_quarters),
-                )
-                .selected(tab.selected.contains(&item.path))
+                let detail = item.line(self.utc_quarters);
+                let row = Node::list_item(id, item.icon(), item.name.as_str(), detail)
+                    .selected(tab.selected.contains(&item.path));
+                match self.thumbnails.get(item) {
+                    Some(picture) => row.with_picture(picture.clone()),
+                    None => row,
+                }
             })
             .collect();
         if tab.items.len() > MAX_SHOWN {

@@ -534,6 +534,7 @@ impl Painter<'_> {
             Kind::ListItem {
                 icon,
                 initial,
+                picture,
                 selected,
                 ..
             } => {
@@ -544,8 +545,17 @@ impl Painter<'_> {
                 let size = LIST_ICON * icon_factor(self.theme);
                 let area = Rect::new(rect.x + base::SPACE_2, rect.y, size, rect.height);
                 let area = area.centered(size, size);
-                self.icon(icon, area, None);
-                self.initial(initial.as_deref(), area);
+                if let Some(bitmap) = picture {
+                    let (width, height) = (f32::from(bitmap.width()), f32::from(bitmap.height()));
+                    let scale = size / width.max(height);
+                    self.push(Command::Image {
+                        bitmap: bitmap.clone(),
+                        rect: area.centered(width * scale, height * scale),
+                    });
+                } else {
+                    self.icon(icon, area, None);
+                    self.initial(initial.as_deref(), area);
+                }
                 let x = rect.x + list_text_left(self.theme);
                 let caption = self.line_height(TextRole::Caption);
                 let details = element.lines.get(1);

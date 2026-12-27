@@ -12,7 +12,7 @@ Il programma con cui si aprono, copiano, spostano ed eliminano i file. Le scelte
 |---|---|
 | Colonna a sinistra | Documenti, dischi esterni collegati e Cestino |
 | Schede | Fino a sei cartelle aperte insieme |
-| Elenco | Il primo clic sceglie, il secondo apre. «Scegli più elementi» serve anche con il tocco |
+| Elenco | Il primo clic sceglie, il secondo apre. «Scegli più elementi» serve anche con il tocco. Le fotografie JPEG e PNG hanno una miniatura, preparata quando non c'è altro da fare |
 | Cerca qui | Trova per nome nella cartella e in quelle che contiene, senza badare a maiuscole e accenti |
 | Dettagli | Dimensione, data, inizio dei file di testo e anteprima delle immagini JPEG e PNG, contenuto degli archivi. Anche «Comprimi» ed «Estrai» |
 
@@ -91,7 +91,7 @@ Su Linux:
 - copie e spostamenti tra dischi interrotti a ogni passo: l'originale o la sua copia completa ci sono sempre, e nessuna copia incompleta ha un nome definitivo;
 - nomi occupati, cartelle dentro a sé stesse, originali cambiati nel frattempo, collegamenti, Cestino interrotto o alterato;
 - archivi creati ed estratti con interruzioni a ogni passo, archivi di altri programmi, pericolosi, e alterati in ogni loro byte;
-- anteprime di immagini girate, trasparenti, troncate e alterate;
+- anteprime di immagini girate, trasparenti, troncate e alterate; miniature, rifatte solo se il file cambia;
 - la finestra usata con mouse e tastiera su cartelle vere: schede, ricerca, annullamento, conferme, disco tolto, chiusura durante una copia, testo al 200% nella finestra più piccola.
 
 In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confrontando ogni punto dello schermo con l'immagine attesa, tranne le date di oggi:
@@ -109,7 +109,7 @@ In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confro
 - Nessuna applicazione apre ancora i file: RustyFiles ne mostra soltanto i dettagli e l'anteprima.
 - Gli archivi con password e i formati diversi da ZIP non si aprono. Un archivio non si apre come una cartella.
 - Si trascina solo con il mouse e dentro alla stessa finestra. Con le dita l'elenco scorre: per spostare si usano Taglia e Incolla.
-- Mancano le anteprime dentro all'elenco.
+- I risultati di una ricerca hanno l'icona al posto della miniatura.
 - Non hanno un'anteprima i JPEG oltre 32 MiB né, oltre 8 milioni di pixel, quelli progressivi e i PNG a passaggi.
 - Un file copiato prende la data della copia: il sistema non sa ancora assegnarne un'altra.
 - Un disco che il sistema sa leggere non si può svuotare con un solo comando, e a un disco non si può dare un nome.

@@ -28,7 +28,7 @@ pub struct Item {
     /// Ciò che si vede sotto al nome, prima della data.
     pub detail: String,
     /// Ultima modifica, oppure eliminazione, in secondi dal 1970.
-    time: Option<u64>,
+    pub(crate) time: Option<u64>,
     pub trashed: Option<Trashed>,
 }
 
@@ -57,6 +57,10 @@ impl Item {
             Some(date) => format!("{}, {date}", self.detail),
             None => self.detail.clone(),
         }
+    }
+
+    pub(crate) fn is_picture(&self) -> bool {
+        self.icon() == "file-image"
     }
 
     pub(crate) fn icon(&self) -> &'static str {
