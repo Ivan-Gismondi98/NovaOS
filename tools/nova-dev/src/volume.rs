@@ -812,6 +812,14 @@ const PHOTO: (&str, &[u8]) = (
     "Viaggi/Lisbona/panorama.jpg",
     include_bytes!("../../../graphics/rusty-files/tests/immagini/panorama.jpg"),
 );
+/// Per lo scenario `scelta-file`: un suono, e un file che ha solo il nome di un suono.
+const CHOICES: [(&str, &[u8]); 2] = [
+    (
+        "Suoni/campanello.wav",
+        include_bytes!("../../../assets/audio/system/notifications/NOVA_Chime.wav"),
+    ),
+    ("Suoni/rovinato.wav", b"non un suono\n"),
+];
 /// Data dei documenti: il 20 dicembre 2026.
 const DOCUMENTS_TIME: Duration = Duration::from_secs(1_797_760_800);
 
@@ -921,6 +929,14 @@ pub(crate) fn create_desktop(
             (&[(1001, DEEP_BLUE)][..], "")
         }
         Script::Sounds => (&[(1001, COSMIC), (1002, DEEP_BLUE)][..], ""),
+        Script::FileChoice => {
+            install_documents(&content, &CHOICES)?;
+            fs::copy(
+                find(programs, "scelta-file")?,
+                content.join("programmi/scelta-file"),
+            )?;
+            (&[(1001, DEEP_BLUE)][..], "")
+        }
     };
     let write = |name: String, text: &str| {
         let path = content.join("preferenze").join(name);
@@ -1041,6 +1057,7 @@ fn prepare_real<'a>(
         ("scrivania", "scrivania-di-sistema"),
         ("sessione", "sessione"),
         ("copie", "copie"),
+        ("scelta-file", "scelta-file"),
     ]
     .map(|(name, program)| Ok((name, find(programs, program)?.clone())));
     content.into_iter().collect()
@@ -1081,10 +1098,16 @@ fn install_tools(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), E
 
 fn install_files(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
     install_system(content, programs, "rustyfiles", FILES)?;
+    install_documents(content, &[])
+}
+
+/// Documenti di mario e di anna, con altri in cartelle proprie.
+fn install_documents(content: &Path, more: &[(&str, &[u8])]) -> Result<(), Error> {
     for user in ["1000", "1001"] {
         let root = content.join("utenti").join(user).join("documenti");
         let texts = DOCUMENTS.map(|(path, text)| (path, text.as_bytes()));
-        for (path, data) in texts.into_iter().chain([PHOTO]) {
+        let more = more.iter().copied();
+        for (path, data) in texts.into_iter().chain([PHOTO]).chain(more.clone()) {
             let path = root.join(path);
             fs::create_dir_all(path.parent().ok_or("cartella assente")?)?;
             fs::write(path, data)?;
@@ -1092,7 +1115,13 @@ fn install_files(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Err
         // Le cartelle dopo i file, che ne cambiano la data.
         let folders = ["Ricette", "Viaggi/Lisbona", "Viaggi"];
         let files = DOCUMENTS.map(|(path, _)| path);
-        for path in files.into_iter().chain([PHOTO.0]).chain(folders) {
+        let more = more.flat_map(|(path, _)| [path].into_iter().chain(path.split('/').next()));
+        for path in files
+            .into_iter()
+            .chain([PHOTO.0])
+            .chain(more)
+            .chain(folders)
+        {
             let file = File::open(root.join(path))?;
             file.set_modified(UNIX_EPOCH + DOCUMENTS_TIME)?;
         }
@@ -1385,6 +1414,23 @@ pub(crate) fn check_network(directory: &Path) -> Result<(), Error> {
         if !operations.iter().any(|operation| operation == expected) {
             return Err(format!("manca «{expected}» da {operations:#?}").into());
         }
+    }
+    Ok(())
+}
+
+/// Il suono scelto da mario, copiato tra le sue preferenze. I suoi documenti restano com'erano.
+pub(crate) fn check_file_choice(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let choices: &[u8] =
+        b"nova-suoni 1\nprofilo standard\nvolume 100\nmuto no\nbase standard\nsostituito rete.persa\n";
+    expect_file(&volume, "/preferenze-suoni/1000.txt", choices)?;
+    expect_file(
+        &volume,
+        "/preferenze-suoni/1000/rete.persa.wav",
+        CHOICES[0].1,
+    )?;
+    for (path, content) in CHOICES {
+        expect_file(&volume, &format!("/utenti/1000/documenti/{path}"), content)?;
     }
     Ok(())
 }

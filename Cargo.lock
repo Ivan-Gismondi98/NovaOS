@@ -618,6 +618,7 @@ dependencies = [
  "nova-clock-client",
  "nova-display-client",
  "nova-external-disks",
+ "nova-file-choice",
  "nova-launcher",
  "nova-net-client",
  "nova-permissions-client",
@@ -1001,6 +1002,13 @@ version = "0.0.0"
 dependencies = [
  "nova-exfat-image",
  "nova-vfs",
+]
+
+[[package]]
+name = "nova-file-choice"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
 ]
 
 [[package]]

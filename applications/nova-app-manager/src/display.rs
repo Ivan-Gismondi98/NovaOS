@@ -3,7 +3,7 @@
 //! Chi chiede un canale ne riceve uno nuovo con i diritti stabiliti all'avvio, anche dopo che il servizio si
 //! è interrotto.
 
-use nova_display_client::{Access, Control, Door, Error, Program, answer_door};
+use nova_display_client::{Access, Control, Door, Error, Program, Wish, answer_door};
 use nova_rt::ipc::{Channel, Handle};
 
 /// Ingresso consegnato a un programma, visto da qui.
@@ -53,8 +53,21 @@ impl Entrance {
         &self.channel.0
     }
 
-    /// Risponde al programma, se ha chiesto un canale. Falso se l'ingresso non serve più.
-    pub(crate) fn answer(&self, display: &mut Display) -> bool {
-        answer_door(&self.channel, || display.open(self.program))
+    /// Nome del programma per l'utente.
+    pub(crate) fn name(&self) -> &str {
+        self.program.name.as_str()
+    }
+
+    /// Risponde al programma, se ha chiesto qualcosa: finestre, o un file con `choose`. Falso se l'ingresso non serve
+    /// più.
+    pub(crate) fn answer(
+        &self,
+        display: &mut Display,
+        choose: impl FnOnce() -> Result<Channel, Error>,
+    ) -> bool {
+        answer_door(&self.channel, |wish| match wish {
+            Wish::Display => display.open(self.program),
+            Wish::File => choose(),
+        })
     }
 }

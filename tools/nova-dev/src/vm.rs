@@ -215,6 +215,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Gestures) => Some(desktop::check_gestures),
         Devices::Desktop(Script::Layout) => Some(desktop::check_layout),
         Devices::Desktop(Script::Sounds) => Some(desktop::check_sounds),
+        Devices::Desktop(Script::FileChoice) => Some(desktop::check_file_choice),
         Devices::Desktop(Script::Heard) => Some(desktop::check_heard),
         Devices::Desktop(Script::Quiet) => Some(desktop::check_quiet),
         Devices::Desktop(Script::VirtualDesktops) => Some(desktop::check_virtual_desktops),
@@ -291,6 +292,10 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Files) => {
             external::check_files(&work_dir.0)?;
             volume::check_files(&work_dir.0)?;
+        }
+        Devices::Desktop(Script::FileChoice) => {
+            volume::check_file_choice(&work_dir.0)?;
+            sound::check_file_choice(&work_dir.0)?;
         }
         Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,
         Devices::Desktop(Script::Quiet) => sound::check_silence(&work_dir.0)?,
@@ -1206,6 +1211,7 @@ fn has_sound(devices: Devices) -> bool {
                     | Script::Quiet
                     | Script::Voice
                     | Script::Layout
+                    | Script::FileChoice
             )
     )
 }

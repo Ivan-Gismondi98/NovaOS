@@ -67,6 +67,7 @@ pub(crate) enum Script {
     Layout,
     /// Pagina dei suoni, con una scheda audio.
     Sounds,
+    FileChoice,
     /// Suoni di finestre, menu, notifiche e Cestino.
     Heard,
     /// Senza suoni di avvio e spegnimento, o in silenzio.
@@ -105,6 +106,7 @@ impl Script {
             Self::Gestures => "gesti",
             Self::Layout => "disposizione",
             Self::Sounds => "impostazioni-suoni",
+            Self::FileChoice => "scelta-file",
             Self::Heard => "suoni-scrivania",
             Self::Quiet => "suoni-spenti",
             Self::VirtualDesktops => "desktop",
@@ -205,6 +207,10 @@ pub(crate) fn check_quiet(directory: &Path, log: &Path, end: Instant) -> Result<
 
 pub(crate) fn check_heard(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Heard, directory, log, end)
+}
+
+pub(crate) fn check_file_choice(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::FileChoice, directory, log, end)
 }
 
 pub(crate) fn check_sounds(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

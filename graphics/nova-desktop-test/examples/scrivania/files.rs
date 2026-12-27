@@ -24,6 +24,14 @@ const PHOTO: (&str, &[u8]) = (
     "Viaggi/Lisbona/panorama.jpg",
     include_bytes!("../../../rusty-files/tests/immagini/panorama.jpg"),
 );
+/// Per lo scenario `scelta-file`: un suono, e un file che ha solo il nome di un suono.
+const SOUNDS: [(&str, &[u8]); 2] = [
+    (
+        "Suoni/campanello.wav",
+        include_bytes!("../../../../assets/audio/system/notifications/NOVA_Chime.wav"),
+    ),
+    ("Suoni/rovinato.wav", b"non un suono\n"),
+];
 /// Il 20 dicembre 2026.
 const DOCUMENTS_TIME: Duration = Duration::from_secs(1_797_760_800);
 /// Nome della chiavetta creata da `tools/nova-dev`, `external.rs`.
@@ -33,6 +41,32 @@ pub(crate) const STICK: &str = "LE MIE FOTO";
 pub(crate) const UNKNOWN: &str = "Disco da 67,1 MB";
 /// Lo stesso, preparato: resta il volume, da 62 MiB.
 const PREPARED: &str = "Disco da 65,0 MB";
+
+/// La cartella con i documenti di un utente nello scenario `scelta-file`.
+pub(crate) fn create_with_sounds(place: &Path, user: &str) -> Outcome<PathBuf> {
+    let (documents, _) = create(place, user)?;
+    fs::create_dir_all(documents.join("Suoni"))?;
+    for (path, data) in SOUNDS {
+        fs::write(documents.join(path), data)?;
+    }
+    for path in SOUNDS.map(|(path, _)| path).into_iter().chain(["Suoni"]) {
+        let file = File::open(documents.join(path))?;
+        file.set_modified(UNIX_EPOCH + DOCUMENTS_TIME)?;
+    }
+    // La crea il gestore delle applicazioni quando si aprono le Impostazioni.
+    let profiles = documents.join("Profili");
+    fs::create_dir(&profiles)?;
+    set_today(&profiles)?;
+    Ok(documents)
+}
+
+/// Come se la cartella fosse stata creata durante la prova.
+pub(crate) fn set_today(folder: &Path) -> Outcome {
+    const DAY: u64 = 24 * 60 * 60;
+    let today = DOCUMENTS_TIME + Duration::from_secs(6 * DAY);
+    File::open(folder)?.set_modified(UNIX_EPOCH + today)?;
+    Ok(())
+}
 
 /// Cartelle con i documenti di un utente e con il contenuto della chiavetta.
 pub(crate) fn create(place: &Path, user: &str) -> Outcome<(PathBuf, PathBuf)> {

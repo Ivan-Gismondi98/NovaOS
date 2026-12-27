@@ -705,6 +705,8 @@ dependencies = [
  "nova-desktop",
  "nova-display-client",
  "nova-display-protocol",
+ "nova-file-choice",
+ "nova-file-chooser",
  "nova-identity-client",
  "nova-input-manager",
  "nova-interaction",
@@ -759,6 +761,26 @@ version = "0.0.0"
 dependencies = [
  "nova-rt",
  "nova-volumes",
+]
+
+[[package]]
+name = "nova-file-choice"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-file-chooser"
+version = "0.0.0"
+dependencies = [
+ "nova-display-client",
+ "nova-display-protocol",
+ "nova-external-disks",
+ "nova-file-choice",
+ "nova-rt",
+ "nova-ui",
+ "rusty-files",
 ]
 
 [[package]]
@@ -1383,6 +1405,7 @@ dependencies = [
  "nova-clock-client",
  "nova-display-client",
  "nova-display-protocol",
+ "nova-file-choice",
  "nova-identity-client",
  "nova-interaction",
  "nova-net-protocol",

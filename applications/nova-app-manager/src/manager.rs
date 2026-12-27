@@ -15,7 +15,7 @@ use nova_app_protocol::{
 };
 use nova_audio_client::Audio;
 use nova_clock_client::Clock;
-use nova_display_client::{Door, Program, ProgramRights};
+use nova_display_client::{Door, Error as DisplayError, Program, ProgramRights};
 use nova_launcher::{Application, OpenError};
 use nova_net_client::Network;
 use nova_permissions_client::{
@@ -30,10 +30,13 @@ use nova_update_client::Updates;
 
 use crate::controls;
 use crate::display::{Display, Entrance};
+use crate::file_chooser::{CHOOSER, FileChooser};
 use crate::relay::Relay;
 
 /// Cartella personale dell'utente.
 const HOME: &str = "/dati";
+/// La sua parte che l'utente vede e modifica: il resto sono i dati delle applicazioni.
+pub(crate) const DOCUMENTS: &str = "/dati/documenti";
 /// Nome della scrivania per l'utente.
 const DESKTOP_NAME: &str = "Scrivania";
 /// Impostazioni: l'unica applicazione che cambia le preferenze dell'utente e i permessi delle altre.
@@ -48,7 +51,7 @@ const SHOT: &str = "rustyshot";
 /// usa, identità.
 const SETTINGS_SERVICES: [&str; 2] = [nova_preferences_client::SERVICE, "identita"];
 /// Applicazioni avviate nello stesso momento.
-const MAX_RUNNING: usize = 25;
+const MAX_RUNNING: usize = 24;
 const PAGE: u64 = 4096;
 /// Memoria che deve restare libera per avviare un'altra applicazione. Una con una finestra ne usa circa 16 MiB: con
 /// meno si aprirebbe solo per interrompersi.
@@ -56,8 +59,8 @@ const FREE_MEMORY: u64 = 32 << 20;
 /// Servizi della scrivania, al massimo.
 const MAX_SERVICES: usize = 5;
 // Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i tre delle
-// impostazioni, quello di RustyFiles e quello di RustyMonitor.
-const _: () = assert!(2 * MAX_RUNNING + 3 + MAX_SERVICES + 5 <= nova_rt::MAX_WAIT);
+// impostazioni, quello di RustyFiles e quello di RustyMonitor. La finestra per scegliere un file ne aggiunge tre.
+const _: () = assert!(2 * MAX_RUNNING + 3 + MAX_SERVICES + 5 + 3 <= nova_rt::MAX_WAIT);
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Attesa prima di riprovare a scrivere alla scrivania, se non legge i messaggi.
@@ -147,6 +150,8 @@ struct Manager {
     display: Option<Display>,
     /// Ingresso della scrivania.
     entrance: Option<Entrance>,
+    /// Finestra con cui l'utente sta scegliendo un file per un'applicazione.
+    chooser: Option<FileChooser>,
     /// In ordine di avvio.
     running: Vec<Running>,
     last_id: u32,
@@ -178,6 +183,7 @@ pub fn run(
         desktop_usage: None,
         display,
         entrance: None,
+        chooser: None,
         running: Vec::new(),
         last_id: 0,
         ended: VecDeque::new(),
@@ -310,10 +316,14 @@ impl Manager {
         for running in &self.running {
             children.push(handle(&running.child)?);
         }
+        if let Some(chooser) = &self.chooser {
+            children.push(handle(&chooser.child)?);
+        }
         let mut handles: Vec<&Handle> = children.iter().map(|handle| &**handle).collect();
         handles.extend(self.desktop.iter().map(|channel| &channel.0));
         let displays = self.running.iter().map(|running| &running.display);
-        let displays = displays.chain([&self.entrance]).flatten();
+        let chooser = self.chooser.iter().map(|chooser| &chooser.entrance);
+        let displays = displays.chain([&self.entrance]).chain(chooser).flatten();
         handles.extend(displays.map(Entrance::handle));
         let requests = self
             .running
@@ -334,6 +344,14 @@ impl Manager {
 
     /// Toglie le applicazioni finite.
     fn collect(&mut self) -> io::Result<()> {
+        if let Some(chooser) = &mut self.chooser
+            && chooser.child.try_wait()?.is_some()
+        {
+            self.chooser = None;
+            for relay in &mut self.relays {
+                relay.close(CHOOSER);
+            }
+        }
         let mut index = 0;
         while index < self.running.len() {
             let Some(status) = self.running[index].child.try_wait()? else {
@@ -367,18 +385,36 @@ impl Manager {
         }
     }
 
-    /// Apre il servizio grafico ai programmi che lo chiedono.
+    /// Apre il servizio grafico ai programmi che lo chiedono, e alle applicazioni la finestra per scegliere un file.
     fn answer_entrances(&mut self) {
         let Some(display) = &mut self.display else {
             return;
         };
-        let applications = self.running.iter_mut().map(|running| &mut running.display);
-        for entrance in applications.chain([&mut self.entrance]) {
-            entrance.take_if(|entrance| !entrance.answer(display));
+        for running in &mut self.running {
+            let mut open = |owner: &str| {
+                if self.chooser.is_some() {
+                    return Err(DisplayError::Full);
+                }
+                let (chooser, channel) = FileChooser::open(owner, &mut self.relays)?;
+                self.chooser = Some(chooser);
+                Ok(channel)
+            };
+            let entrance = &mut running.display;
+            entrance.take_if(|entrance| !entrance.answer(display, || open(entrance.name())));
+        }
+        let chooser = self.chooser.as_mut().map(|chooser| &mut chooser.entrance);
+        for entrance in [Some(&mut self.entrance), chooser].into_iter().flatten() {
+            let refuse = || Err(DisplayError::Unavailable);
+            entrance.take_if(|entrance| !entrance.answer(display, refuse));
         }
     }
 
     fn stop_all(&mut self) {
+        if let Some(mut chooser) = self.chooser.take() {
+            // Può essere già finita.
+            let _ = chooser.child.kill();
+            let _ = chooser.child.wait();
+        }
         for running in &mut self.running {
             // Può essere già finita.
             let _ = running.child.kill();
@@ -552,7 +588,7 @@ impl Manager {
                 self.give_files(&mut command, id)?;
             } else if is_shot {
                 // Degli altri documenti non ha bisogno.
-                let pictures = Path::new(HOME).join("documenti/Immagini");
+                let pictures = Path::new(DOCUMENTS).join("Immagini");
                 fs::create_dir_all(&pictures)?;
                 command.folder("/immagini", pictures, true);
             }
@@ -591,9 +627,8 @@ impl Manager {
     /// Consegna i documenti, che l'utente può modificare, e i dischi esterni. Il resto della cartella personale, come i
     /// dati delle applicazioni, non si vede.
     fn give_files(&mut self, command: &mut Command, id: u32) -> io::Result<()> {
-        let documents = Path::new(HOME).join("documenti");
-        fs::create_dir_all(&documents)?;
-        command.folder("/documenti", documents, true);
+        fs::create_dir_all(DOCUMENTS)?;
+        command.folder("/documenti", DOCUMENTS, true);
         if let Some((name, channel)) = self.share_sounds(SystemSounds::share_files) {
             // Ora appartiene al comando.
             command.service(name, ManuallyDrop::new(channel).0.raw());
@@ -615,7 +650,7 @@ impl Manager {
         let no_memory = |_| io::Error::from(io::ErrorKind::OutOfMemory);
         let near = give_requests(command)?;
         // Per i profili di interazione salvati. Degli altri documenti non hanno bisogno.
-        let profiles = Path::new(HOME).join("documenti/Profili");
+        let profiles = Path::new(DOCUMENTS).join("Profili");
         // Con il disco pieno le impostazioni si devono aprire comunque.
         if fs::create_dir_all(&profiles).is_ok() {
             command.folder("/profili", profiles, true);

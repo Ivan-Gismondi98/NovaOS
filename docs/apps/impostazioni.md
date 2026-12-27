@@ -17,7 +17,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | Schermi ed energia | Risoluzione, frequenza e ingrandimento di ogni schermo collegato; [dimensione di tutto](../decisions/0170-ingrandimento.md); [spegnimento automatico](../decisions/0171-spegnimento-dello-schermo.md) |
 | [Interazione e gesti](../design/NOVA_INTERACTION_SETTINGS.md) | Profilo, scorrimento naturale, velocità del puntatore, tempo del doppio clic con una riga di prova, clic sul titolo delle finestre, pressione prolungata su dock e barra, durata delle pressioni, movimento tollerato, operazione di ogni gesto con tre o quattro dita, profili salvati |
 | [Tastiera](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) | Disposizione dei tasti, tra sei, e scorciatoie delle operazioni del sistema |
-| Suoni | Volume e silenzio di tutto il computer e dei suoni di sistema, profilo, ogni evento con un interruttore e l'ascolto |
+| Suoni | Volume e silenzio di tutto il computer e dei suoni di sistema, profilo, ogni evento con un interruttore, l'ascolto e un proprio file al posto del suono |
 | Applicazioni e permessi | Per ogni applicazione installata, i permessi che chiede, il motivo e un interruttore |
 | [Rete](#rete) | Stato e indirizzi, rete pubblica o privata, applicazioni bloccate |
 | Account | Nome e tipo di utente, cambio della propria password; per un amministratore, gli altri utenti |
@@ -46,6 +46,8 @@ In alto c'è il volume di tutto il computer, lo stesso dei [Controlli rapidi](sc
 - Gli eventi che nessuna parte del sistema segnala ancora sono sotto «Non ancora in uso». Si possono già scegliere e ascoltare.
 - L'altoparlante accanto a un evento ne fa sentire il suono, anche se è spento. In silenzio, o senza un'uscita audio, la pagina spiega perché non si sente.
 - Tornare ai valori iniziali richiede una conferma.
+
+Con la nota accanto a un evento si sceglie un proprio file WAV, nella finestra di sistema: le Impostazioni ne ricevono una copia e non leggono i documenti. Il file originale non cambia, e la freccia che prende il posto della nota rimette il suono di NOVA OS.
 
 I nomi degli eventi sono in `src/sounds.rs`: una prova li confronta con il catalogo dei suoni e con l'elenco ricevuto con i file. Quando un evento comincia a essere usato, lì va cambiato da `future` a `used`.
 

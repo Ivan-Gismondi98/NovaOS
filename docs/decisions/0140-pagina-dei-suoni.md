@@ -22,7 +22,7 @@ Dettagli da rivedere:
 | Ascolto | Funziona anche con un evento spento, non in silenzio | Serve per decidere se accenderlo |
 | Valori iniziali | Con una conferma | Si perderebbero anche i suoni sostituiti |
 | Volume | A passi del 5% | Come la dimensione del testo |
-| Suoni sostitutivi | Rimandati alla tappa 13.6 | Serve la finestra per scegliere un file |
+| Suoni sostitutivi | Rimandati alla tappa 13.6; ora presenti, decisione [0205](0205-finestra-per-scegliere-un-file.md) | Serviva la finestra per scegliere un file |
 
 ## Alternative scartate
 

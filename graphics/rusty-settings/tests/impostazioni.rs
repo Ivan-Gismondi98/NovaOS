@@ -14,6 +14,7 @@ use nova_display_protocol::{
     Button, Configuration, EventKind, KeyboardLayout, Modifiers, Point, Scale, ScreenInfo, Size,
     TransparencyCost,
 };
+use nova_file_choice::{Chosen, Wanted};
 use nova_interaction::Operation;
 use nova_net_protocol::Status;
 use nova_permissions::Resource;
@@ -27,7 +28,8 @@ use nova_ui::core::{Role, SemanticNode, Toggled};
 use nova_ui::theme::MinuteOfDay;
 use rusty_settings::{
     Connection, EVENTS, Entry, Event, FirewallChange, Grant, Page, Permission, Question, Refusal,
-    Services, Settings, Sounds, User, heard, list_profiles, read_profile, save_profile,
+    Services, Settings, Sounds, User, WRONG_SOUND, heard, list_profiles, read_profile,
+    save_profile,
 };
 
 const CATALOG: &str = include_str!("../../../assets/audio/catalogo.txt");
@@ -43,6 +45,11 @@ struct World {
     changes: usize,
     volume: Option<Volume>,
     sounds: SoundPreferences,
+    /// Finestra per scegliere un file: che cosa accetta, e che cosa ha deciso l'utente.
+    wanted: Option<Wanted>,
+    chosen: Option<Option<Chosen>>,
+    /// Contenuti usati al posto dei suoni.
+    files: Vec<(String, Vec<u8>)>,
     /// Eventi ascoltati.
     heard: Vec<String>,
     /// Ciò che succede quando si ascolta un suono.
@@ -202,6 +209,7 @@ impl Services for Fake {
             events: events
                 .map(|sound| (sound.id.into(), world.sounds.is_enabled(sound)))
                 .collect(),
+            replaced: world.sounds.replaced().map(Into::into).collect(),
         })
     }
 
@@ -216,6 +224,10 @@ impl Services for Fake {
                 let sound = catalog.find(id).unwrap();
                 world.sounds.set_enabled(sound, is_enabled).unwrap();
             }
+            Request::Restore(id) => {
+                let sound = catalog.find(id).unwrap();
+                world.sounds.set_replaced(sound, false).unwrap();
+            }
             Request::Reset => world.sounds = SoundPreferences::default(),
             _ => panic!("richiesta inattesa: {request:?}"),
         }
@@ -226,6 +238,34 @@ impl Services for Fake {
         let mut world = self.0.borrow_mut();
         world.heard.push(id.into());
         heard(world.outcome.unwrap_or(Outcome::Played))
+    }
+
+    fn replace_sound(&mut self, id: &str, content: &[u8]) -> Result<(), String> {
+        let mut world = self.0.borrow_mut();
+        if !content.starts_with(b"RIFF") {
+            return Err(WRONG_SOUND.into());
+        }
+        let catalog = Catalog::parse(CATALOG).unwrap();
+        let sound = catalog.find(id).unwrap();
+        world.sounds.set_replaced(sound, true).unwrap();
+        world.files.push((id.into(), content.into()));
+        Ok(())
+    }
+
+    fn choose_file(&mut self, wanted: &Wanted) -> Result<(), String> {
+        let mut world = self.0.borrow_mut();
+        if world.wanted.is_some() {
+            return Err("La finestra è già aperta.".into());
+        }
+        world.wanted = Some(wanted.clone());
+        Ok(())
+    }
+
+    fn chosen_file(&mut self) -> Option<Option<Chosen>> {
+        let mut world = self.0.borrow_mut();
+        let chosen = world.chosen.take()?;
+        world.wanted = None;
+        Some(chosen)
     }
 
     fn network(&mut self) -> Connection {
@@ -653,6 +693,45 @@ fn a_sound_that_cannot_be_heard_is_explained() {
         window.click(Role::Button, "Ascolta: Spegnimento");
         assert!(window.has(reason), "{outcome:?}");
     }
+}
+
+#[test]
+fn a_sound_is_replaced_with_a_chosen_file() {
+    const LOST: &str = "Usa un tuo file: Connessione di rete persa";
+    const BACK: &str = "Torna al suono originale: Connessione di rete persa";
+    let mut window = open_sounds(World::default());
+    let decide = |window: &mut Window, content: Option<&[u8]>| {
+        window.world.borrow_mut().chosen = Some(content.map(|content| Chosen {
+            name: "mio.wav".into(),
+            content: content.into(),
+        }));
+        assert!(window.settings.work());
+        window.view.invalidate();
+    };
+    window.click(Role::Button, LOST);
+    let wanted = window.world.borrow().wanted.clone().unwrap();
+    assert!(wanted.accepts("Campanello.WAV") && !wanted.accepts("lettera.txt"));
+    assert_eq!(wanted.max_length() as usize, nova_system_sounds::MAX_FILE);
+    // La finestra è una sola.
+    window.click(Role::Button, "Usa un tuo file: Spegnimento");
+    assert!(window.has("La finestra è già aperta."));
+
+    // L'utente rinuncia, poi sceglie un file che non è un suono.
+    decide(&mut window, None);
+    assert!(window.world.borrow().files.is_empty());
+    window.click(Role::Button, LOST);
+    assert_eq!(window.settings.problem(), None);
+    decide(&mut window, Some(b"testo"));
+    assert_eq!(window.settings.problem(), Some(WRONG_SOUND));
+
+    window.click(Role::Button, LOST);
+    decide(&mut window, Some(b"RIFF..."));
+    assert_eq!(window.settings.problem(), None);
+    let expected = ("rete.persa".to_owned(), b"RIFF...".to_vec());
+    assert_eq!(window.world.borrow().files, [expected]);
+    window.click(Role::Button, BACK);
+    assert_eq!(window.world.borrow().sounds.replaced().count(), 0);
+    window.node(Role::Button, LOST);
 }
 
 #[test]

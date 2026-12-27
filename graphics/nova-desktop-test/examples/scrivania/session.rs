@@ -12,6 +12,7 @@ use nova_display_protocol::{
     Button, Configuration, EventKind, Image, KeyboardLayout, Modifiers, Panel, Phase, Point,
     Request, ScreenInfo, Shortcut, Size, Title, TransparencyCost, WindowId,
 };
+use nova_file_chooser::Chooser;
 use nova_input_manager::title_clicks;
 use nova_interaction::{Direction, Interaction, Operation};
 use nova_login::Purpose;
@@ -55,6 +56,8 @@ pub(crate) const MONITOR: &str = "rustymonitor";
 const MONITOR_DESCRIPTION: &str = "Processore e memoria usati da ogni applicazione";
 pub(crate) const SHOT: &str = "rustyshot";
 const SHOT_DESCRIPTION: &str = "Immagini dello schermo";
+/// Finestra di sistema per scegliere un file, che non è un'applicazione.
+const CHOOSER: &str = "scelta-file";
 /// Programmi per Linux, con la loro shell.
 pub(crate) const TOOLS: &str = "strumenti";
 /// Tempi inventati: servono solo a occupare lo spazio di quelli veri, che la prova non confronta.
@@ -691,6 +694,10 @@ impl Session {
                     running.picture.view.paste(&mut *running.app, &text);
                 }
             }
+            if running.name == SETTINGS && self.services.has_chosen() {
+                running.app.work();
+                running.picture.view.invalidate();
+            }
             if running.name == TOOLS {
                 // Ciò che il programma ha appena scritto.
                 running.app.work();
@@ -719,8 +726,43 @@ impl Session {
         for index in closed.into_iter().rev() {
             let running = self.applications.remove(index);
             self.desk.windows.disconnect(running.client);
-            self.state.ended(running.number, false);
+            if running.name == CHOOSER {
+                self.services.finish_choice();
+            } else {
+                self.state.ended(running.number, false);
+            }
         }
+        self.open_chooser()
+    }
+
+    /// Come `applications/nova-app-manager`, quando un'applicazione chiede un file.
+    fn open_chooser(&mut self) -> Outcome {
+        let Some(wanted) = self.services.take_wanted() else {
+            return Ok(());
+        };
+        let documents = files::create_with_sounds(&self.output.join("file"), self.name)?;
+        let services = self.services.clone();
+        let disks = Box::new(Sticks::new(None));
+        let app = Chooser::new(documents, disks, "Impostazioni", wanted, Box::new(services));
+        let client = self.desk.windows.connect(Program::new("Scelta dei file"));
+        let client = client.ok_or("programmi")?;
+        let size = |(width, height)| Size::new(width, height).ok_or("dimensioni");
+        let request = Request::Open {
+            window: comune::WINDOW,
+            size: size(nova_file_chooser::SIZE)?,
+            minimum: size(nova_file_chooser::MINIMUM)?,
+            title: Title::new(nova_file_chooser::TITLE),
+        };
+        self.desk.request(client, &request)?;
+        self.applications.push(Running {
+            number: 0,
+            client,
+            picture: Picture::new(comune::WINDOW, View::new(true)?),
+            app: Box::new(app),
+            name: CHOOSER.into(),
+            title: nova_file_chooser::TITLE.into(),
+            screen: None,
+        });
         Ok(())
     }
 

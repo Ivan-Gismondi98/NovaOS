@@ -1,0 +1,24 @@
+[package]
+name = "nova-file-chooser"
+description = "Finestra di sistema con cui l'utente sceglie un file per un'applicazione"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-file-choice = { path = "../../applications/nova-file-choice" }
+nova-ui = { path = "../nova-ui" }
+rusty-files = { path = "../rusty-files" }
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-display-client = { path = "../../display/nova-display-client" }
+nova-external-disks = { path = "../../storage/nova-external-disks" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[dev-dependencies]
+nova-display-protocol = { path = "../../display/nova-display-protocol" }
+
+[lints]
+workspace = true

@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 28% fatto, 72% da fare.**
 
-Su 239 voci, 8 sono complete, 158 funzionano solo in QEMU e 73 sono da fare.
+Su 241 voci, 8 sono complete, 159 funzionano solo in QEMU e 74 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 239 voci, 8 sono complete, 158 funzionano solo in QEMU e 73 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 26% | 0 | 7 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 16 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 54 | 11 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 55 | 12 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -174,7 +174,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate.*
 
-**Limiti:** 10 suoni su 40 aspettano le funzioni a cui appartengono. Un suono si può sostituire con un proprio file solo da programma, non ancora dalle Impostazioni. L'audio è stato ascoltato su un computer vero solo con NOVA OS in una macchina virtuale; le prove automatiche confrontano i campioni prodotti da schede virtuali.
+**Limiti:** 10 suoni su 40 aspettano le funzioni a cui appartengono. L'audio è stato ascoltato su un computer vero solo con NOVA OS in una macchina virtuale; le prove automatiche confrontano i campioni prodotti da schede virtuali.
 
 **Approfondimenti:** [servizio audio](docs/audio/servizio-audio.md) · [suoni di sistema](docs/audio/suoni-di-sistema.md)
 <!-- fine area: audio -->
@@ -355,6 +355,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 - La barra mostra data e ora. Ognuno sceglie il proprio fuso orario tra 46 luoghi: l'orologio, il passaggio tra chiaro e scuro e le date dei file lo seguono subito, e l'ora legale cambia da sola.
 - Un amministratore può regolare data e ora per tutti, senza modificare l'orologio del computer, che resta giusto per un altro sistema installato.
+
+![Finestra «Scegli un file» di NOVA OS sopra le Impostazioni, con un suono scelto dai documenti, e la stessa finestra in NOVA Deep Blue durante una ricerca](docs/design/prototipo/nova-os-scelta-file.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+- Quando un'applicazione ha bisogno di un file, è il sistema a mostrare i documenti: l'applicazione riceve una copia di quello scelto e non vede gli altri. Così si usa un proprio suono al posto di uno di NOVA OS.
 
 - RustySettings è la prima applicazione del sistema: cambia aspetto e dock, e mostra per ogni applicazione i permessi chiesti e il motivo.
 - Tema, colore, contrasto, dimensione del testo e movimento si scelgono una volta e valgono per ogni finestra. L'aspetto può seguire l'ora.

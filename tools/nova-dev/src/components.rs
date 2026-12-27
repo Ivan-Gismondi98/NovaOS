@@ -90,6 +90,8 @@ pub(crate) fn act(user: &mut User<'_>, words: &[&str]) -> Result<(), Error> {
             } else {
                 "wheel-up"
             };
+            // Molti scatti insieme riempiono la coda del dispositivo, e QEMU scarta quelli in più.
+            thread::sleep(STEP);
             user.button(button, true)?;
             user.button(button, false)
         }

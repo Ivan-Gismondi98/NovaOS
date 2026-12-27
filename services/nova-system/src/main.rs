@@ -623,7 +623,11 @@ impl System<'_> {
     /// Risponde alla sessione, se ha chiesto un canale verso il servizio grafico. Falso se non può più farlo.
     fn answer_door(&mut self, door: &Channel) -> Result<bool, Problem> {
         let mut problem = None;
-        let is_open = nova_display_client::answer_door(door, || {
+        let is_open = nova_display_client::answer_door(door, |wish| {
+            // Senza una sessione non ci sono documenti da cui scegliere.
+            if wish != nova_display_client::Wish::Display {
+                return Err(nova_display_client::Error::Unavailable);
+            }
             match self.services.open_display(&self.base) {
                 Ok(Some(control)) => Ok(control.0),
                 Ok(None) => Err(nova_display_client::Error::Unavailable),

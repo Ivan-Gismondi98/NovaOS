@@ -5,15 +5,17 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use nova_file_choice::{Chosen, Wanted};
+use nova_file_chooser::Owner;
 use nova_net_protocol::Status;
 use nova_permissions::firewall::{Firewall, Place, Router, Rule};
 use nova_permissions::{Evaluation, Resource};
 use nova_preferences::{Gestures, Preferences};
 use nova_system_sounds::protocol::{Outcome, Request};
-use nova_system_sounds::{Catalog, Preferences as SoundPreferences, Volume};
+use nova_system_sounds::{Catalog, Preferences as SoundPreferences, Volume, Wave};
 use rusty_settings::{
     Connection, Entry, FirewallChange, Grant, Permission, Question, Refusal, Role, Sounds, User,
-    facts, heard,
+    WRONG_SOUND, facts, heard,
 };
 
 const CATALOG: &str = include_str!("../../../../assets/audio/catalogo.txt");
@@ -33,6 +35,10 @@ struct World {
     /// Quello dei Controlli rapidi.
     volume: Option<Volume>,
     sounds: SoundPreferences,
+    /// File chiesto dalle Impostazioni, finché la finestra per sceglierlo non si apre.
+    wanted: Option<Wanted>,
+    /// Che cosa ha deciso l'utente.
+    chosen: Option<Option<Chosen>>,
     user: User,
     /// Come li crea `prepare`, in `src/program.rs`.
     users: Vec<User>,
@@ -76,6 +82,8 @@ impl Services {
             ],
             volume: None,
             sounds: SoundPreferences::default(),
+            wanted: None,
+            chosen: None,
             user: User {
                 name: name.into(),
                 role: match name {
@@ -168,6 +176,20 @@ impl Services {
         self.0.borrow().now
     }
 
+    /// La finestra da aprire.
+    pub(crate) fn take_wanted(&self) -> Option<Wanted> {
+        self.0.borrow_mut().wanted.take()
+    }
+
+    /// La finestra è chiusa: senza un file l'utente ha rinunciato.
+    pub(crate) fn finish_choice(&self) {
+        self.0.borrow_mut().chosen.get_or_insert(None);
+    }
+
+    pub(crate) fn has_chosen(&self) -> bool {
+        self.0.borrow().chosen.is_some()
+    }
+
     /// Preferenze, se loro o la data sono cambiate dall'ultima volta.
     pub(crate) fn take_change(&self) -> Option<Preferences> {
         let mut world = self.0.borrow_mut();
@@ -196,6 +218,20 @@ fn apply(firewall: &mut Firewall, change: FirewallChange) -> Result<(), Refusal>
         FirewallChange::Remove(rule) => firewall.remove(&rule),
     }
     .map_err(|_| Refusal::Unavailable)
+}
+
+impl Owner for Services {
+    fn send(&mut self, name: &str, content: &[u8]) -> Result<(), String> {
+        self.0.borrow_mut().chosen = Some(Some(Chosen {
+            name: name.into(),
+            content: content.into(),
+        }));
+        Ok(())
+    }
+
+    fn is_gone(&self) -> bool {
+        false
+    }
 }
 
 impl rusty_settings::Services for Services {
@@ -277,6 +313,7 @@ impl rusty_settings::Services for Services {
             events: events
                 .map(|sound| (sound.id.into(), world.sounds.is_enabled(sound)))
                 .collect(),
+            replaced: world.sounds.replaced().map(Into::into).collect(),
         })
     }
 
@@ -304,6 +341,25 @@ impl rusty_settings::Services for Services {
         } else {
             Outcome::Played
         })
+    }
+
+    /// Come `audio/nova-sound-manager`.
+    fn replace_sound(&mut self, id: &str, content: &[u8]) -> Result<(), String> {
+        Wave::parse(content).map_err(|_| WRONG_SOUND)?;
+        let catalog = Catalog::parse(CATALOG).map_err(|error| format!("{error:?}"))?;
+        let sound = catalog.find(id).ok_or("evento sconosciuto")?;
+        let sounds = &mut self.0.borrow_mut().sounds;
+        let replaced = sounds.set_replaced(sound, true);
+        replaced.map_err(|error| format!("{error:?}"))
+    }
+
+    fn choose_file(&mut self, wanted: &Wanted) -> Result<(), String> {
+        self.0.borrow_mut().wanted = Some(wanted.clone());
+        Ok(())
+    }
+
+    fn chosen_file(&mut self) -> Option<Option<Chosen>> {
+        self.0.borrow_mut().chosen.take()
     }
 
     fn user(&mut self) -> Result<User, String> {

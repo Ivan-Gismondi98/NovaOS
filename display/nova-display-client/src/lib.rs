@@ -15,7 +15,7 @@ mod window;
 
 use core::time::Duration;
 
-use nova_display_protocol::control::{self, RENEW, reply};
+use nova_display_protocol::control::{self, CHOOSE_FILE, RENEW, reply};
 use nova_display_protocol::{EVENTS, Event, MAX_REQUEST_LENGTH, PROTOCOL, Request, decode_events};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
@@ -272,9 +272,19 @@ impl Door {
     /// Ottiene un nuovo canale, con i diritti stabiliti da chi ha avviato il programma. Il servizio può dover
     /// ripartire, quindi l'attesa può durare qualche secondo.
     pub fn open(&self) -> Result<Channel, Error> {
+        self.ask(RENEW)
+    }
+
+    /// Apre la finestra di sistema con cui l'utente sceglie un file, e restituisce un canale verso di lei:
+    /// `applications/nova-file-choice` lo usa. L'errore è [`Error::Full`] se ce n'è già una aperta.
+    pub fn choose_file(&self) -> Result<Channel, Error> {
+        self.ask(CHOOSE_FILE)
+    }
+
+    fn ask(&self, kind: u32) -> Result<Channel, Error> {
         let mut message = Message {
             protocol: control::PROTOCOL,
-            kind: RENEW,
+            kind,
             ..Message::default()
         };
         self.0.send(&mut message, DOOR_TIMEOUT)?;
@@ -282,15 +292,28 @@ impl Door {
     }
 }
 
-/// Risponde a una richiesta di [`Door::open`] già arrivata, con ciò che restituisce `open`. Falso se l'ingresso
-/// non serve più: il programma lo ha chiuso o non segue il protocollo.
-pub fn answer_door(door: &Channel, open: impl FnOnce() -> Result<Channel, Error>) -> bool {
-    match door.receive(&mut [], NOW) {
+/// Che cosa chiede un programma dal suo ingresso.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wish {
+    /// Vedere [`Door::open`].
+    Display,
+    /// Vedere [`Door::choose_file`].
+    File,
+}
+
+/// Risponde a una richiesta già arrivata da una [`Door`], con ciò che restituisce `open`. Falso se l'ingresso non serve
+/// più: il programma lo ha chiuso o non segue il protocollo.
+pub fn answer_door(door: &Channel, open: impl FnOnce(Wish) -> Result<Channel, Error>) -> bool {
+    let wish = match door.receive(&mut [], NOW) {
         Err(CallError::TimedOut) => return true,
-        Ok(received) if (received.protocol, received.kind) == (control::PROTOCOL, RENEW) => {}
-        _ => return false,
-    }
-    let (kind, channel) = match open() {
+        Ok(received) => match (received.protocol, received.kind) {
+            (control::PROTOCOL, RENEW) => Wish::Display,
+            (control::PROTOCOL, CHOOSE_FILE) => Wish::File,
+            _ => return false,
+        },
+        Err(_) => return false,
+    };
+    let (kind, channel) = match open(wish) {
         Ok(channel) => (reply::SHARED, Some(channel.0)),
         Err(Error::Full) => (reply::FULL, None),
         Err(_) => (reply::UNAVAILABLE, None),

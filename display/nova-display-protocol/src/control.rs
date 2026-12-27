@@ -17,6 +17,9 @@ pub const MAX_LENGTH: usize = 5 + Title::MAX_LENGTH;
 
 /// Richiesta a un ingresso, senza dati: un canale con i diritti stabiliti da chi risponde.
 pub const RENEW: u32 = 3;
+/// Richiesta a un ingresso, senza dati: un canale verso la finestra di sistema con cui l'utente sceglie un file. Lo usa
+/// `applications/nova-file-choice`. Risposta [`reply::FULL`] se ce n'è già una aperta.
+pub const CHOOSE_FILE: u32 = 9;
 /// Richiesta al servizio, senza dati: i tempi delle immagini dalla richiesta precedente, di chiunque fosse.
 pub const MEASURE: u32 = 4;
 
@@ -259,6 +262,7 @@ mod tests {
             (2, &[0]),
             (0, &[]),
             (RENEW, &[]),
+            (CHOOSE_FILE, &[]),
             (MEASURE, &[]),
             (STYLE, &[]),
             (OPEN, &[]),

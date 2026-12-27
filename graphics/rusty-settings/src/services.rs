@@ -1,5 +1,6 @@
 //! Ciò che la finestra chiede al sistema.
 
+use nova_file_choice::{Chosen, Wanted};
 use nova_permissions::Resource;
 use nova_preferences::{Gestures, Preferences};
 use nova_system_sounds::protocol::{Outcome, Request};
@@ -51,6 +52,21 @@ pub trait Services {
     /// Fa sentire il suono di un evento, anche se è spento.
     fn listen(&mut self, id: &str) -> Result<(), String>;
 
+    /// Usa un file dell'utente al posto del suono di un evento.
+    fn replace_sound(&mut self, id: &str, content: &[u8]) -> Result<(), String>;
+
+    /// Apre la finestra di sistema per scegliere un file. Che cosa ha deciso l'utente arriva con
+    /// [`Self::chosen_file`].
+    fn choose_file(&mut self, wanted: &Wanted) -> Result<(), String>;
+
+    /// Dopo [`Self::choose_file`], una volta sola: il file, o niente se l'utente ha rinunciato. Assente finché non ha
+    /// deciso.
+    fn chosen_file(&mut self) -> Option<Option<Chosen>>;
+
+    /// Da attendere per [`Self::chosen_file`].
+    #[cfg(target_os = "nova")]
+    fn file_handle(&self) -> Option<&nova_rt::ipc::Handle>;
+
     /// Chi usa il computer.
     fn user(&mut self) -> Result<User, String>;
 
@@ -90,7 +106,13 @@ pub struct Sounds {
     pub volume: Volume,
     /// Identificatore di ogni evento, e se il suo suono è acceso.
     pub events: Vec<(String, bool)>,
+    /// Identificatori degli eventi che usano un file dell'utente.
+    pub replaced: Vec<String>,
 }
+
+/// Il file scelto dall'utente non è un suono adatto: vedere [`nova_system_sounds::Wave`].
+pub const WRONG_SOUND: &str = "Questo file non va bene: serve un WAV di 10 secondi al massimo, stereo, a 16 bit e 48000 \
+                               campioni al secondo.";
 
 /// Spiega perché un suono chiesto dall'utente non si sente.
 pub fn heard(outcome: Outcome) -> Result<(), String> {

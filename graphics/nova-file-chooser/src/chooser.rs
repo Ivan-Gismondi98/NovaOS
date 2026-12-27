@@ -1,0 +1,304 @@
+//! Stato della finestra e azioni dell'utente.
+
+use std::fs::File;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use nova_file_choice::Wanted;
+use nova_ui::Application;
+use nova_ui::core::{Action, Layer, TextEdit, WidgetId};
+use nova_ui::theme::ResolvedTheme;
+use rusty_files::{Content, Disk, Disks, Finder, Item, about, read_folder};
+
+use crate::view::{
+    CANCEL, CHOOSE, CONTENT, DISK, DOCUMENTS, ITEM, LIST, MAX_SHOWN, SEARCH, SIDEBAR, UP,
+};
+
+/// Ogni quanto si cercano i dischi collegati e tolti.
+const LOOK: Duration = Duration::from_secs(2);
+
+/// Applicazione che ha chiesto il file.
+pub trait Owner {
+    /// Le consegna una copia. L'errore è una frase per l'utente.
+    fn send(&mut self, name: &str, content: &[u8]) -> Result<(), String>;
+
+    /// È finita, o non vuole più il file.
+    fn is_gone(&self) -> bool;
+
+    /// Da attendere insieme agli eventi della finestra, per accorgersi che l'applicazione è finita.
+    #[cfg(target_os = "nova")]
+    fn handle(&self) -> &nova_rt::ipc::Handle;
+}
+
+pub struct Chooser {
+    pub(crate) root: PathBuf,
+    disks: Box<dyn Disks>,
+    /// Dischi con dei file.
+    pub(crate) found: Vec<Disk>,
+    last_look: Instant,
+    /// Nome dell'applicazione, per l'utente.
+    pub(crate) owner: String,
+    pub(crate) wanted: Wanted,
+    asker: Box<dyn Owner>,
+    pub(crate) folder: PathBuf,
+    /// Cartelle, e file che l'applicazione accetta.
+    pub(crate) items: Vec<Item>,
+    /// File che l'applicazione non accetta.
+    pub(crate) hidden: usize,
+    /// File scelto.
+    pub(crate) chosen: Option<PathBuf>,
+    pub(crate) search: TextEdit,
+    pub(crate) finder: Option<Finder>,
+    /// Che cosa non è riuscito.
+    pub(crate) problem: Option<String>,
+    pub(crate) scroll: f32,
+    pub(crate) sidebar_scroll: f32,
+    pub(crate) utc_quarters: i8,
+    is_finished: bool,
+}
+
+impl Chooser {
+    /// `root` è la cartella dei documenti.
+    #[must_use]
+    pub fn new(
+        root: PathBuf,
+        disks: Box<dyn Disks>,
+        owner: &str,
+        wanted: Wanted,
+        asker: Box<dyn Owner>,
+    ) -> Self {
+        let mut chooser = Self {
+            folder: root.clone(),
+            root,
+            disks,
+            found: Vec::new(),
+            last_look: Instant::now(),
+            owner: owner.into(),
+            wanted,
+            asker,
+            items: Vec::new(),
+            hidden: 0,
+            chosen: None,
+            search: TextEdit::default(),
+            finder: None,
+            problem: None,
+            scroll: 0.0,
+            sidebar_scroll: 0.0,
+            utc_quarters: 0,
+            is_finished: false,
+        };
+        chooser.look();
+        chooser.read();
+        chooser
+    }
+
+    pub(crate) fn disk(&self) -> Option<&Disk> {
+        let mut disks = self.found.iter();
+        disks.find(|disk| self.folder.starts_with(&disk.path))
+    }
+
+    /// Cartella superiore, se non si esce dai documenti o dal disco.
+    pub(crate) fn parent(&self) -> Option<&Path> {
+        let top = self.disk().map_or(&self.root, |disk| &disk.path);
+        self.folder.parent().filter(|_| self.folder != *top)
+    }
+
+    fn look(&mut self) -> bool {
+        self.last_look = Instant::now();
+        let mut found = self.disks.look();
+        found.retain(|disk| disk.content == Content::Files);
+        if found == self.found {
+            return false;
+        }
+        let was_on_disk = self.disk().is_some();
+        self.found = found;
+        if was_on_disk && self.disk().is_none() {
+            self.open(self.root.clone());
+            self.problem = Some("Il disco è stato tolto.".into());
+        }
+        true
+    }
+
+    fn read(&mut self) {
+        self.chosen = None;
+        self.scroll = 0.0;
+        self.hidden = 0;
+        self.items.clear();
+        self.finder = None;
+        let opened = match self.disk().cloned() {
+            Some(disk) => self.disks.open(&disk).map_err(io::Error::other),
+            None => Ok(()),
+        };
+        let search = self.search.text().trim();
+        if !search.is_empty() {
+            self.finder = Some(Finder::new(self.folder.clone(), search));
+        }
+        let read = opened.and_then(|()| match self.finder {
+            Some(_) => Ok(Vec::new()),
+            None => read_folder(&self.folder),
+        });
+        match read {
+            Ok(items) => self.show(items),
+            Err(error) => {
+                self.finder = None;
+                self.problem = Some(about(&self.folder, &error));
+            }
+        }
+    }
+
+    /// Mostra solo ciò che l'applicazione accetta, e le cartelle.
+    fn show(&mut self, mut items: Vec<Item>) {
+        let all = items.len();
+        items.retain(|item| item.is_folder || self.wanted.accepts(&item.name));
+        self.hidden = all - items.len();
+        self.items = items;
+    }
+
+    fn open(&mut self, folder: PathBuf) {
+        self.folder = folder;
+        self.search = TextEdit::default();
+        self.problem = None;
+        self.read();
+    }
+
+    fn press(&mut self, index: usize) {
+        let Some(item) = self.items.get(index) else {
+            return;
+        };
+        let path = item.path.clone();
+        if item.is_folder {
+            self.open(path);
+        } else if self.chosen.as_ref() == Some(&path) {
+            // Come un doppio clic.
+            self.send();
+        } else {
+            self.problem = None;
+            self.chosen = Some(path);
+        }
+    }
+
+    fn send(&mut self) {
+        let Some(path) = &self.chosen else {
+            return;
+        };
+        let name = rusty_files::name(path);
+        let sent = match read_file(path, self.wanted.max_length()) {
+            Ok(Some(content)) => self.asker.send(&name, &content),
+            Ok(None) => {
+                let limit = nova_ui::size(u64::from(self.wanted.max_length()));
+                Err(format!(
+                    "«{name}» è troppo grande: {} accetta al massimo {limit}.",
+                    self.owner
+                ))
+            }
+            Err(error) => Err(about(path, &error)),
+        };
+        match sent {
+            Ok(()) => self.is_finished = true,
+            Err(problem) => self.problem = Some(problem),
+        }
+    }
+
+    fn activate(&mut self, id: WidgetId) {
+        let at =
+            |list: WidgetId, count: usize| (0..count).find(|index| id == list.item(*index as u32));
+        if let Some(index) = at(ITEM, self.items.len().min(MAX_SHOWN)) {
+            self.press(index);
+        } else if let Some(index) = at(DISK, self.found.len()) {
+            self.open(self.found[index].path.clone());
+        } else {
+            match id {
+                DOCUMENTS => self.open(self.root.clone()),
+                UP => {
+                    if let Some(folder) = self.parent() {
+                        self.open(folder.into());
+                    }
+                }
+                CHOOSE => self.send(),
+                CANCEL => self.is_finished = true,
+                _ => {}
+            }
+        }
+    }
+}
+
+impl Drop for Chooser {
+    fn drop(&mut self) {
+        // Altrimenti altri programmi non potrebbero modificarli.
+        for disk in &self.found {
+            self.disks.close(disk);
+        }
+    }
+}
+
+/// Contenuto di un file, o niente se supera `limit`.
+fn read_file(path: &Path, limit: u32) -> io::Result<Option<Vec<u8>>> {
+    let file = File::open(path)?;
+    let limit = u64::from(limit);
+    let length = file.metadata()?.len();
+    if length > limit {
+        return Ok(None);
+    }
+    let mut content = Vec::with_capacity(length as usize);
+    // Nel frattempo può crescere.
+    file.take(limit + 1).read_to_end(&mut content)?;
+    Ok((content.len() as u64 <= limit).then_some(content))
+}
+
+impl Application for Chooser {
+    fn zoned(&mut self, utc_quarters: i8) {
+        self.utc_quarters = utc_quarters;
+    }
+
+    fn layers(&self, theme: &ResolvedTheme, width: f32, height: f32) -> Vec<Layer> {
+        self.show_window(theme, width, height)
+    }
+
+    fn act(&mut self, action: Action) {
+        match action {
+            Action::Activate(id) => self.activate(id),
+            Action::Edit(SEARCH, command) => {
+                self.search.apply(command);
+                self.problem = None;
+                self.read();
+            }
+            Action::Scroll(LIST | CONTENT, offset) => self.scroll = offset,
+            Action::Scroll(SIDEBAR, offset) => self.sidebar_scroll = offset,
+            _ => {}
+        }
+    }
+
+    fn pause(&self) -> Option<Duration> {
+        Some(match &self.finder {
+            Some(finder) if !finder.is_done() => Duration::ZERO,
+            _ => LOOK.saturating_sub(self.last_look.elapsed()),
+        })
+    }
+
+    fn work(&mut self) -> bool {
+        if self.asker.is_gone() {
+            self.is_finished = true;
+            return false;
+        }
+        if let Some(mut finder) = self.finder.take_if(|finder| !finder.is_done()) {
+            let mut items = std::mem::take(&mut self.items);
+            finder.step(&mut items);
+            let hidden = self.hidden;
+            self.show(items);
+            self.hidden += hidden;
+            self.finder = Some(finder);
+            return true;
+        }
+        self.last_look.elapsed() >= LOOK && self.look()
+    }
+
+    #[cfg(target_os = "nova")]
+    fn handles(&self) -> Vec<&nova_rt::ipc::Handle> {
+        vec![self.asker.handle()]
+    }
+
+    fn is_finished(&self) -> bool {
+        self.is_finished
+    }
+}
