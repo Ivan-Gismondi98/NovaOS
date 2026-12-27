@@ -6,7 +6,10 @@
 
 #![no_std]
 
+mod group;
 pub mod virtio;
+
+pub use group::Group;
 
 use core::iter;
 use core::time::Duration;

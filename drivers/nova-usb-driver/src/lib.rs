@@ -13,6 +13,7 @@ mod disks;
 mod host;
 mod hubs;
 mod inputs;
+mod sounds;
 
 use core::time::Duration;
 
@@ -23,6 +24,7 @@ use nova_input::{Description, PROTOCOL};
 use nova_input_server::Server;
 use nova_rt::device::Control;
 use nova_rt::ipc::Handle;
+use nova_sound::{PROTOCOL as SOUND, removable as removable_sound};
 use nova_xhci::{CLASS, INTERFACE, SUBCLASS};
 
 use crate::host::Host;
@@ -64,6 +66,7 @@ enum Role {
     Unknown,
     Input,
     Disks,
+    Sounds,
 }
 
 pub struct UsbDriver {
@@ -100,6 +103,15 @@ impl Driver for UsbDriver {
                 self.roles[request.client] = Role::Disks;
                 Ok(self.host.disks.offer(&request))
             }
+            SOUND => {
+                let reply = self.host.sounds.handle(&request, buffer)?;
+                self.host.advance_sounds()?;
+                Ok(reply)
+            }
+            removable_sound::PROTOCOL => {
+                self.roles[request.client] = Role::Sounds;
+                Ok(self.host.sounds.offer(&request))
+            }
             _ => {
                 self.roles[request.client] = Role::Input;
                 let reset = || self.host.inputs.reset();
@@ -112,21 +124,31 @@ impl Driver for UsbDriver {
         if self.host.disks.is_client(client) {
             return protocol == DISK;
         }
+        if self.host.sounds.is_client(client) {
+            return protocol == SOUND;
+        }
         match self.roles[client] {
-            Role::Unknown => matches!(protocol, PROTOCOL | removable::PROTOCOL),
+            Role::Unknown => matches!(
+                protocol,
+                PROTOCOL | removable::PROTOCOL | removable_sound::PROTOCOL
+            ),
             Role::Input => protocol == PROTOCOL,
             Role::Disks => protocol == removable::PROTOCOL,
+            Role::Sounds => protocol == removable_sound::PROTOCOL,
         }
     }
 
     fn disconnect(&mut self, client: usize) -> Result<(), Error> {
         self.roles[client] = Role::Unknown;
         self.server.disconnect(client);
-        self.host.disks.disconnect(client)
+        self.host.disks.disconnect(client)?;
+        self.host.sounds.disconnect(client)
     }
 
     fn events(&self) -> impl Iterator<Item = &Handle> {
-        [self.host.interrupt()].into_iter()
+        [self.host.interrupt()]
+            .into_iter()
+            .chain(self.host.sounds.events())
     }
 
     fn deadline(&self) -> Option<Duration> {
@@ -138,6 +160,7 @@ impl Driver for UsbDriver {
     }
 
     fn next_action(&mut self) -> Option<Action> {
-        self.host.disks.next_action()
+        let closing = self.host.sounds.next_closing().map(Action::Close);
+        closing.or_else(|| self.host.disks.next_action())
     }
 }

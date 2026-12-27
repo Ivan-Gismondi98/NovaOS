@@ -9,8 +9,8 @@ mod host;
 
 use nova_ahci::{CLASS, Command, INTERFACE, MAX_TRANSFER, SUBCLASS};
 use nova_block::{Description, PROTOCOL, SECTOR, removable, reply};
-use nova_disk_server::{Data, Direct, Group, Operation, Server, Step};
-use nova_driver::{Action, Driver, Error, MAX_MESSAGE, Reply, Request};
+use nova_disk_server::{Data, Direct, Operation, Server, Step};
+use nova_driver::{Action, Driver, Error, Group, MAX_MESSAGE, Reply, Request};
 use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture};
 use nova_rt::device::Control;
 
@@ -63,7 +63,7 @@ impl Driver for SataDriver {
             return Ok(self.group.offer(&request, self.host.disks()));
         }
         let (client, free) = (request.client, request.free);
-        let disk = self.group.disk(client);
+        let disk = self.group.unit(client);
         let Some((disk, sectors)) = disk.and_then(|disk| Some((disk, self.host.sectors(disk)?)))
         else {
             // Il disco non c'è più e il canale sta per chiudersi.
@@ -112,7 +112,7 @@ impl Driver for SataDriver {
     }
 
     fn accepts(&self, client: usize, protocol: u32) -> bool {
-        let is_user = self.group.disk(client).is_some();
+        let is_user = self.group.unit(client).is_some();
         protocol
             == if is_user {
                 PROTOCOL

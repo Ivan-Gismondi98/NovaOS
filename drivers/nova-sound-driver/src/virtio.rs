@@ -8,9 +8,10 @@ use nova_driver::virtio::transport;
 use nova_rt::device::Control;
 use nova_sound::{Direction, PERIOD_LENGTH};
 use nova_sound_port::{Receiver, Sender};
+use nova_sound_server::{Card, Moved};
 use nova_virtio::Transport;
 
-use crate::card::{Card, Events, Moved};
+use crate::card::{Device, Events};
 use commands::Commands;
 use periods::{Periods, Returned};
 
@@ -87,13 +88,15 @@ impl VirtioCard {
     }
 }
 
+impl Device for VirtioCard {
+    fn events(&self) -> Events<'_> {
+        [&self.playback, &self.capture].map(|stream| Some(stream.periods.interrupt()))
+    }
+}
+
 impl Card for VirtioCard {
     fn has(&self, direction: Direction) -> bool {
         self.stream(direction).number.is_some()
-    }
-
-    fn events(&self) -> Events<'_> {
-        [&self.playback, &self.capture].map(|stream| Some(stream.periods.interrupt()))
     }
 
     fn open(&mut self, direction: Direction) -> Result<bool, Error> {

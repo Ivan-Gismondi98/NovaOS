@@ -733,6 +733,9 @@ dependencies = [
 [[package]]
 name = "nova-block"
 version = "0.0.0"
+dependencies = [
+ "nova-driver-manifest",
+]
 
 [[package]]
 name = "nova-block-client"
@@ -1777,6 +1780,9 @@ dependencies = [
 [[package]]
 name = "nova-sound"
 version = "0.0.0"
+dependencies = [
+ "nova-driver-manifest",
+]
 
 [[package]]
 name = "nova-sound-driver"
@@ -1789,6 +1795,7 @@ dependencies = [
  "nova-rt",
  "nova-sound",
  "nova-sound-port",
+ "nova-sound-server",
  "nova-virtio",
 ]
 
@@ -1809,6 +1816,16 @@ version = "0.0.0"
 dependencies = [
  "nova-rt",
  "nova-sound",
+]
+
+[[package]]
+name = "nova-sound-server"
+version = "0.0.0"
+dependencies = [
+ "nova-driver",
+ "nova-rt",
+ "nova-sound",
+ "nova-sound-port",
 ]
 
 [[package]]
@@ -2089,6 +2106,14 @@ name = "nova-usb"
 version = "0.0.0"
 
 [[package]]
+name = "nova-usb-audio"
+version = "0.0.0"
+dependencies = [
+ "nova-sound",
+ "nova-usb",
+]
+
+[[package]]
 name = "nova-usb-driver"
 version = "0.0.0"
 dependencies = [
@@ -2101,7 +2126,11 @@ dependencies = [
  "nova-input-server",
  "nova-registers",
  "nova-rt",
+ "nova-sound",
+ "nova-sound-port",
+ "nova-sound-server",
  "nova-usb",
+ "nova-usb-audio",
  "nova-usb-storage",
  "nova-xhci",
 ]

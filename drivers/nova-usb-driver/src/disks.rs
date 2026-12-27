@@ -5,8 +5,8 @@
 use core::time::Duration;
 
 use nova_block::{Description, SECTOR, reply};
-use nova_disk_server::{Data, Group, Memory, Operation, Server, Step};
-use nova_driver::{Action, Error, MAX_CLIENTS, MAX_MESSAGE, Reply, Request};
+use nova_disk_server::{Data, Memory, Operation, Server, Step};
+use nova_driver::{Action, Error, Group, MAX_CLIENTS, MAX_MESSAGE, Reply, Request};
 use nova_registers::Registers;
 use nova_rt::device::Control;
 use nova_rt::memory::{Mapping, SharedMemory};
@@ -647,7 +647,7 @@ impl Disks {
     /// Toglie la prossima richiesta per un disco, a turno tra i client.
     fn next_request(&mut self, disk: usize) -> Option<(usize, Operation)> {
         let turns = (1..=MAX_CLIENTS).map(|step| (self.last + step) % MAX_CLIENTS);
-        let mut turns = turns.filter(|client| self.group.disk(*client) == Some(disk));
+        let mut turns = turns.filter(|client| self.group.unit(*client) == Some(disk));
         let client = turns.find(|client| self.requests[*client].is_some())?;
         self.last = client;
         Some((client, self.requests[client].take()?))
@@ -663,7 +663,7 @@ impl Disks {
     }
 
     pub(crate) fn is_client(&self, client: usize) -> bool {
-        self.group.disk(client).is_some()
+        self.group.unit(client).is_some()
     }
 
     pub(crate) fn disconnect(&mut self, client: usize) -> Result<(), Error> {
@@ -678,7 +678,7 @@ impl Disks {
         buffer: &mut [u8; MAX_MESSAGE],
     ) -> Result<Reply, Error> {
         let (client, free) = (request.client, request.free);
-        let disk = self.group.disk(client);
+        let disk = self.group.unit(client);
         let disk = disk.and_then(|index| self.list[index].as_ref());
         let Some(description) = disk.and_then(|disk| disk.description) else {
             // Il disco non c'è più e il canale sta per chiudersi.

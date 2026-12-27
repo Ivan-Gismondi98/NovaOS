@@ -1,28 +1,30 @@
-use nova_block::removable;
-use nova_driver::{MAX_CLIENTS, Reply, Request};
+use nova_driver_manifest::removable;
 use nova_rt::Rights;
 use nova_rt::ipc::Event;
 
-/// Client di un driver che ha più dischi, consegnati con il protocollo [`removable`].
+use crate::{MAX_CLIENTS, Reply, Request};
+
+/// Client di un driver che ha più unità dello stesso tipo, per esempio dischi, consegnate con le richieste di
+/// [`removable`].
 ///
-/// Ogni client usa un solo disco, indicato dal suo posto, oppure ne cerca.
+/// Ogni client usa una sola unità, indicata dal suo posto, oppure ne cerca.
 #[derive(Default)]
 pub struct Group {
-    /// Disco usato da ogni client.
+    /// Unità usata da ogni client.
     clients: [Option<usize>; MAX_CLIENTS],
-    /// Client il cui disco non c'è più.
+    /// Client la cui unità non c'è più.
     closing: [bool; MAX_CLIENTS],
-    /// Client da avvisare dei dischi nuovi.
+    /// Client da avvisare delle unità nuove.
     watcher: Option<(usize, Event)>,
 }
 
 impl Group {
     #[must_use]
-    pub fn disk(&self, client: usize) -> Option<usize> {
+    pub fn unit(&self, client: usize) -> Option<usize> {
         self.clients[client]
     }
 
-    /// Un client che usa un disco ne ha ottenuto una parte per un altro.
+    /// Un client che usa un'unità ne ha ottenuto una parte per un altro.
     pub fn share(&mut self, client: usize, other: usize) {
         self.clients[other] = self.clients[client];
     }
@@ -33,9 +35,9 @@ impl Group {
         self.watcher.take_if(|(watcher, _)| *watcher == client);
     }
 
-    /// Un disco non c'è più: i suoi client vanno chiusi. Li restituisce.
-    pub fn remove(&mut self, disk: usize) -> impl Iterator<Item = usize> {
-        let users = self.clients.map(|used| used == Some(disk));
+    /// Un'unità non c'è più: i suoi client vanno chiusi. Li restituisce.
+    pub fn remove(&mut self, unit: usize) -> impl Iterator<Item = usize> {
+        let users = self.clients.map(|used| used == Some(unit));
         for (closing, is_user) in self.closing.iter_mut().zip(users) {
             *closing |= is_user;
         }
@@ -54,7 +56,7 @@ impl Group {
         Some(client)
     }
 
-    /// Risponde a chi cerca dischi. `ready` sono i posti di quelli utilizzabili.
+    /// Risponde a chi cerca unità. `ready` sono i posti di quelle utilizzabili.
     pub fn offer(
         &mut self,
         request: &Request,
@@ -72,14 +74,14 @@ impl Group {
                 reply
             }
             removable::TAKE => {
-                let disk = ready.find(|disk| !self.clients.contains(&Some(*disk)));
-                let (Some(disk), Some(free)) = (disk, request.free) else {
+                let unit = ready.find(|unit| !self.clients.contains(&Some(*unit)));
+                let (Some(unit), Some(free)) = (unit, request.free) else {
                     return Reply::new(removable::NONE);
                 };
-                self.clients[free] = Some(disk);
+                self.clients[free] = Some(unit);
                 Reply {
                     share: true,
-                    ..Reply::new(removable::DISK)
+                    ..Reply::new(removable::FOUND)
                 }
             }
             _ => Reply::new(removable::REFUSED),
@@ -106,10 +108,10 @@ impl Group {
         }
     }
 
-    /// Avvisa che c'è un disco nuovo.
+    /// Avvisa che c'è un'unità nuova.
     pub fn announce(&self) {
         if let Some((_, event)) = &self.watcher {
-            // Se non è possibile, il client lo trova alla prossima richiesta.
+            // Se non è possibile, il client la trova alla prossima richiesta.
             let _ = event.signal();
         }
     }

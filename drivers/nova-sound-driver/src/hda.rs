@@ -12,8 +12,9 @@ use nova_rt::device::Control;
 use nova_rt::ipc::Event;
 use nova_sound::{Direction, PERIOD_LENGTH};
 use nova_sound_port::{Receiver, Sender};
+use nova_sound_server::{Card, Moved};
 
-use crate::card::{Card, Events, Moved};
+use crate::card::{Device, Events};
 
 const POLL: Duration = Duration::from_millis(1);
 /// Tempo concesso alla scheda per ciò che di solito è immediato.
@@ -239,16 +240,40 @@ impl Drop for HdaCard {
     }
 }
 
+impl Device for HdaCard {
+    fn events(&self) -> Events<'_> {
+        [Some(&self.interrupt.0), None]
+    }
+
+    fn update(&mut self) -> Result<(), Error> {
+        self.controller.acknowledge();
+        while self.link.receive().is_some() {}
+        let notices = core::mem::take(&mut self.link.notices);
+        if let Some((codec, outputs)) = &self.codec
+            && notices >> codec & 1 != 0
+        {
+            outputs.update(&mut self.link.to(*codec))?;
+        }
+        let Some(side) = &mut self.output else {
+            return Ok(());
+        };
+        if side.sound.is_running() {
+            self.finished += side.sound.update(side.stream.position());
+        }
+        if side.sound.can_stop() {
+            reset(&side.stream)?;
+            side.sound.set_stopped();
+        }
+        Ok(())
+    }
+}
+
 impl Card for HdaCard {
     fn has(&self, direction: Direction) -> bool {
         match direction {
             Direction::Playback => self.output.is_some(),
             Direction::Capture => self.input.is_some(),
         }
-    }
-
-    fn events(&self) -> Events<'_> {
-        [Some(&self.interrupt.0), None]
     }
 
     fn open(&mut self, direction: Direction) -> Result<bool, Error> {
@@ -311,27 +336,5 @@ impl Card for HdaCard {
             }
         }
         Ok(Ok(()))
-    }
-
-    fn update(&mut self) -> Result<(), Error> {
-        self.controller.acknowledge();
-        while self.link.receive().is_some() {}
-        let notices = core::mem::take(&mut self.link.notices);
-        if let Some((codec, outputs)) = &self.codec
-            && notices >> codec & 1 != 0
-        {
-            outputs.update(&mut self.link.to(*codec))?;
-        }
-        let Some(side) = &mut self.output else {
-            return Ok(());
-        };
-        if side.sound.is_running() {
-            self.finished += side.sound.update(side.stream.position());
-        }
-        if side.sound.can_stop() {
-            reset(&side.stream)?;
-            side.sound.set_stopped();
-        }
-        Ok(())
     }
 }
