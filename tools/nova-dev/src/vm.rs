@@ -379,7 +379,11 @@ fn start_in(
     if image.is_some_and(|(_, scenario)| has_sound(scenario.devices)) {
         command.env("ALSA_CONFIG_PATH", sound::configuration(directory));
     }
-    let args = qemu_args(accelerator, &firmware.code, &vars, log, image)?;
+    let mut args = qemu_args(accelerator, &firmware.code, &vars, log, image)?;
+    if let Some(socket) = &options.debugger {
+        let socket = format!("unix:{},server=on,wait=off", option_value(socket)?);
+        args.extend(["-S", "-gdb", &socket].map(OsString::from));
+    }
     let child = command
         .args(changes(args))
         .stdin(Stdio::null())

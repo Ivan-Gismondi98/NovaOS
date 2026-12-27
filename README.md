@@ -32,11 +32,11 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 27% fatto, 73% da fare.**
 
-Su 206 voci, 7 sono complete, 125 funzionano solo in QEMU e 74 sono da fare.
+Su 206 voci, 8 sono complete, 125 funzionano solo in QEMU e 73 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
-| 0 | Fondazioni e ambiente di sviluppo | `██████░░░░` 66% | 4 | 0 | 2 | 1 | conclusa |
+| 0 | Fondazioni e ambiente di sviluppo | `████████░░` 83% | 5 | 0 | 1 | 1 | conclusa |
 | 1 | Primo avvio UEFI in QEMU | `█████░░░░░` 50% | 0 | 2 | 0 | 1 | conclusa |
 | 2 | Protocollo di avvio e HAL | `███░░░░░░░` 33% | 0 | 2 | 1 | 1 | conclusa |
 | 3 | Memoria | `████░░░░░░` 42% | 0 | 6 | 1 | 2 | conclusa |
@@ -417,6 +417,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Un registro locale conserva le operazioni importanti per la sicurezza.
 - Il codice che legge dischi, pacchetti, risposte di rete, dispositivi e testo del terminale si prova con milioni di dati alterati: `cargo nova fuzz`. Ha già trovato e fatto correggere sei errori, tre dei quali permettevano a un altro computer di fermare la rete.
 - Ogni libreria esterna è registrata con la sua licenza, e `cargo nova dependencies` cerca tra tutte quelle con vulnerabilità note: il 27 dicembre 2026 non ce n'erano.
+- Il kernel si esamina con GDB: `cargo nova debug` lo avvia fermo, e il debugger ne mostra funzioni, righe del codice e valori.
 - Chiunque può compilare lo stesso codice e controllare, con `cargo nova fingerprints`, di ottenere gli stessi file.
 - In un'altra prova più programmi insieme chiamano il kernel a caso: nessuno riesce a interromperlo o a fargli perdere memoria.
 
