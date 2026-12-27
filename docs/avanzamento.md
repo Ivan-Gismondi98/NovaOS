@@ -101,7 +101,8 @@ Peso 4, conclusa.
 - QEMU, `usb`: concentratori USB
 - QEMU, `dischi-esterni`: file di chiavette FAT letti dalla sessione, senza modificarle
 - QEMU, `dischi-esterni`: file di dischi exFAT, comuni oltre i 32 GB
-- da fare: scrittura di file sui dischi esterni, NTFS e rimozione sicura per l'utente
+- QEMU, `dischi-esterni`: file di dischi NTFS, preparati con Windows
+- da fare: scrittura di file sui dischi esterni e rimozione sicura per l'utente
 - da fare: altri dispositivi USB, come audio e telecamere
 - QEMU, `disco-sata`: dischi SATA
 - da fare: altri dispositivi collegati e tolti a computer acceso

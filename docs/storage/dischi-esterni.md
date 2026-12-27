@@ -13,6 +13,7 @@ driver USB ── gestore dei dischi esterni ─┬─ servizio dei file ── 
 | `storage/nova-volume-manager` | Lo stesso programma dei [volumi](volumi.md) del sistema, in un processo separato |
 | `storage/nova-external-disks` | Libreria per i programmi |
 | `storage/nova-fat` | [Lettura di FAT ed exFAT](filesystem.md#fat-ed-exfat) |
+| `storage/nova-ntfs` | [Lettura di NTFS](filesystem.md#ntfs) |
 
 ## Uso
 
@@ -32,7 +33,7 @@ Con [`attach_folder`](../development/libreria-standard.md#servizi) la cartella c
 ## Che cosa si può leggere
 
 - Tabelle delle partizioni GPT e MBR, e dischi senza partizioni.
-- Filesystem FAT12, FAT16, FAT32, exFAT ed ext4.
+- Filesystem FAT12, FAT16, FAT32, exFAT, NTFS ed ext4.
 
 Un disco illeggibile non impedisce di usare gli altri.
 
@@ -51,15 +52,15 @@ Su Linux: FAT con nomi lunghi, cartelle grandi, volumi creati da `mtools` e stru
 
 In QEMU:
 
-- `dischi-esterni`: file letti da una partizione FAT16, da una exFAT e da un disco senza partizioni, scritture rifiutate, disco tolto con un file aperto, disco illeggibile collegato insieme a uno valido;
+- `dischi-esterni`: file letti da una partizione FAT16, da una exFAT, da una NTFS e da un disco senza partizioni, scritture rifiutate, disco tolto con un file aperto, disco illeggibile collegato insieme a uno valido;
 - `interazione-usb`: nel sistema completo la sessione legge e perde una chiavetta mentre le finestre restano aperte.
 
 In entrambe `nova-dev` controlla alla fine che i dischi siano identici a prima. La scrittura si prova nello scenario `copie`.
 
 ## Limiti attuali
 
-- **NTFS non è supportato.** Lo usano molti dischi esterni preparati con Windows.
-- Un volume ext4 non chiuso correttamente si apre senza completare le modifiche in sospeso: può mostrare file non aggiornati.
+- Un volume NTFS o ext4 non chiuso correttamente si apre senza completare le modifiche in sospeso: può mostrare file non aggiornati.
 - L'utente apre i file con [RustyFiles](../apps/rustyfiles.md), in sola lettura. Le altre [applicazioni](../services/permessi.md) non raggiungono ancora i dischi esterni, nemmeno con il permesso.
 - Un disco collegato si riconosce, ma il nome del volume non viene letto.
+- Si possono usare al massimo due volumi esterni insieme.
 - Provato solo con dischi simulati.

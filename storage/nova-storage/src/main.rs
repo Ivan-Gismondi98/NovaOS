@@ -23,6 +23,7 @@ use nova_fat::FatFileSystem;
 use nova_file_protocol::{Access, Error, MAX_LENGTH, PROTOCOL, Reply, Request, owner};
 use nova_file_server::{Client, Memory, Outcome, Server};
 use nova_filesystem::Ext4FileSystem;
+use nova_ntfs::NtfsFileSystem;
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
 use nova_rt::memory::{Mapping, SharedMemory};
@@ -49,6 +50,8 @@ enum Files {
     Ext4(Box<Ext4FileSystem<Partition>>),
     /// Solo in lettura.
     Fat(Box<FatFileSystem<Partition>>),
+    /// Solo in lettura.
+    Ntfs(Box<NtfsFileSystem<Partition>>),
 }
 
 /// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
@@ -73,6 +76,7 @@ extern "C" fn start(_: u64, _: u64, owner: u64) -> ! {
     let result = match files {
         Files::Ext4(files) => serve(&owner, *files).and_then(Ext4FileSystem::unmount),
         Files::Fat(files) => serve(&owner, *files).map(drop),
+        Files::Ntfs(files) => serve(&owner, *files).map(drop),
     };
     match result {
         Ok(()) => nova_rt::exit(0),
@@ -99,12 +103,14 @@ fn mount(owner: &Channel) -> Result<Files, Error> {
     let mut disk = Partition(disk);
     let files = if nova_filesystem::is_present(&mut disk)? {
         Files::Ext4(Box::new(Ext4FileSystem::mount(disk, now)?))
+    } else if nova_ntfs::is_present(&mut disk)? {
+        Files::Ntfs(Box::new(NtfsFileSystem::mount(disk)?))
     } else {
         Files::Fat(Box::new(FatFileSystem::mount(disk)?))
     };
     let is_read_only = match &files {
         Files::Ext4(files) => files.is_read_only(),
-        Files::Fat(_) => true,
+        Files::Fat(_) | Files::Ntfs(_) => true,
     };
     tell(owner, owner::READY, is_read_only.into()).map_err(|_| Error::Request)?;
     Ok(files)

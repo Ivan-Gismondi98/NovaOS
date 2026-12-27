@@ -91,11 +91,15 @@ pub fn read_external<E>(
 fn is_filesystem(data: &Sector) -> bool {
     let is_jump = matches!(data[0], 0xeb | 0xe9);
     let is_fat = matches!(read_bytes(data, 11), [0, 2 | 4 | 8 | 16]) && data[13].is_power_of_two();
-    is_jump && (is_fat || is_exfat(data))
+    is_jump && (is_fat || is_exfat(data) || is_ntfs(data))
 }
 
 fn is_exfat(data: &Sector) -> bool {
     &data[3..11] == b"EXFAT   "
+}
+
+fn is_ntfs(data: &Sector) -> bool {
+    &data[3..11] == b"NTFS    "
 }
 
 /// Settore di un volume ext4 che ne contiene la descrizione.
@@ -110,10 +114,15 @@ fn identify_ext4(description: &Sector) -> Option<Guid> {
 }
 
 /// Identificatore di una partizione: il numero del disco, il primo settore e i numeri di serie che FAT tiene in
-/// due posti diversi, secondo la variante. exFAT ne ha un terzo, e lascia vuoto il primo.
+/// due posti diversi, secondo la variante. exFAT ne ha un terzo, e lascia vuoto il primo. NTFS ne ha uno di 8 byte.
 fn identify(disk: u32, first: u32, start: &Sector) -> Guid {
-    let last = if is_exfat(start) { 100 } else { 67 };
-    let parts = [disk, first, read_u32(start, 39), read_u32(start, last)];
+    let serials = match (is_exfat(start), is_ntfs(start)) {
+        (true, _) => [39, 100],
+        (_, true) => [72, 76],
+        _ => [39, 67],
+    };
+    let [low, high] = serials.map(|offset| read_u32(start, offset));
+    let parts = [disk, first, low, high];
     let mut id = [0; 16];
     for (target, part) in id.as_chunks_mut::<4>().0.iter_mut().zip(parts) {
         *target = part.to_le_bytes();

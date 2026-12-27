@@ -1,0 +1,17 @@
+[package]
+name = "nova-ntfs"
+description = "Lettura del filesystem NTFS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-vfs = { path = "../nova-vfs" }
+
+[dev-dependencies]
+nova-ntfs-image = { path = "../../tools/nova-ntfs-image" }
+
+[lints]
+workspace = true

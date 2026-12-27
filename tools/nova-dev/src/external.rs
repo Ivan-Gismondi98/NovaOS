@@ -16,9 +16,9 @@ use crate::qmp::{self, Qmp};
 use crate::usb::{plug, unplug};
 
 const SECTOR: usize = 512;
-/// Una partizione FAT16 in una tabella nel formato precedente, un disco illeggibile, uno senza partizioni e una
-/// partizione exFAT.
-pub(crate) const COUNT: u32 = 4;
+/// Una partizione FAT16 in una tabella nel formato precedente, un disco illeggibile, uno senza partizioni, una
+/// partizione exFAT e una NTFS.
+pub(crate) const COUNT: u32 = 5;
 const SIZE: u64 = 16 << 20;
 /// Primo settore della partizione.
 const FIRST: u32 = 2048;
@@ -87,7 +87,14 @@ pub(crate) fn create(directory: &Path) -> Result<(), Error> {
     disk[..SECTOR].copy_from_slice(&table(7, FIRST, length));
     let volume = nova_exfat_image::build(options, &items);
     disk.extend(volume.ok_or("il volume exFAT non basta")?);
-    fs::write(path(directory, 3), disk)?;
+    fs::write(path(directory, 3), &disk)?;
+
+    let volume = nova_ntfs_image::build().ok_or("il volume NTFS non è valido")?;
+    disk.truncate(FIRST as usize * SECTOR);
+    // Due dischi con lo stesso numero non si possono usare insieme.
+    disk[440] ^= 1;
+    disk.extend(volume);
+    fs::write(path(directory, 4), disk)?;
     for index in 0..COUNT {
         fs::copy(path(directory, index), original(directory, index))?;
     }
@@ -143,7 +150,9 @@ pub(crate) fn exchange(directory: &Path, log: &Path, end: Instant) -> Result<(),
     wait_for(log, "Disco esterno 0 non leggibile", end)?;
     plug(&mut qmp, ("terzo", "usb-storage,drive=esterno2"))?;
     wait_for(log, "Disco 1: 1 partizioni", end)?;
-    plug(&mut qmp, ("quarto", "usb-storage,drive=esterno3"))
+    plug(&mut qmp, ("quarto", "usb-storage,drive=esterno3"))?;
+    wait_for(log, "Disco 2: 1 partizioni", end)?;
+    plug(&mut qmp, ("quinto", "usb-storage,drive=esterno4"))
 }
 
 /// Collega il disco illeggibile e poi l'altro, attendendo il suono di ciascuno.

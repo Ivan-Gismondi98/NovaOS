@@ -27,7 +27,7 @@ Si eseguono insieme tanti bersagli quanti sono i processori. Il seme, mostrato a
 
 | Bersaglio | Che cosa legge |
 |---|---|
-| `partizioni`, `fat`, `exfat` | Tabelle delle partizioni e dischi esterni |
+| `partizioni`, `fat`, `exfat`, `ntfs` | Tabelle delle partizioni e dischi esterni |
 | `ext4-lettura`, `ext4-scrittura` | Dischi del sistema, anche modificandoli |
 | `rete` | Pacchetti ricevuti, con connessioni aperte |
 | `hid`, `usb`, `disco-e-schermo` | Descrizioni e risposte di dispositivi USB, dischi e schermi |

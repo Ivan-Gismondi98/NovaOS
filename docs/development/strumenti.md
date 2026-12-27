@@ -28,6 +28,8 @@ Rimozione: `sudo apt-get remove <pacchetto>`.
 
 `exfatprogs` (1.2.2, GPL-2.0) è facoltativo: se è installato, le prove controllano con `fsck.exfat` i volumi exFAT che creano.
 
+`ntfs-3g` (2022.10.3, GPL-2.0) e `attr` servono solo a ricreare il volume NTFS di prova, già presente nel repository.
+
 `e2fsprogs` fa già parte di Ubuntu: lo script non lo installa. mtools crea l'immagine FAT di `cargo nova image`. NASM e xorriso non sono ancora usati dal progetto.
 
 Le versioni dei pacchetti non sono bloccate: Ubuntu conserva di norma solo

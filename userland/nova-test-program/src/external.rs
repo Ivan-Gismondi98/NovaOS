@@ -17,6 +17,8 @@ use crate::ipc::{channel, ok};
 use crate::volumes::{Manager, expect_closed};
 
 const TEXT: &[u8] = b"scritto da un altro sistema\n";
+/// Bastano per tre volumi aperti insieme.
+const PAGES: u64 = 5400;
 const LARGE: usize = 1_000_003;
 
 /// Client del gestore dei dischi esterni, come una sessione.
@@ -110,7 +112,7 @@ pub(crate) fn use_external_disks(handle: u64) {
     let session = Session::start(&devices, &controller);
     session.add_driver(&MANIFEST, &driver, [0; 2]);
 
-    let manager = Manager::start(&volumes, &storage, [0; 2]);
+    let manager = Manager::start_with(&volumes, &storage, [0; 2], PAGES);
     let user = User::new(&manager);
     assert!(user.volume(0).is_none(), "disco inventato");
     let source = session.connect(MANIFEST.name);
@@ -153,6 +155,7 @@ pub(crate) fn use_external_disks(handle: u64) {
     expect_news(&manager, DISK_READY, &[0; 8]);
     expect_news(&manager, DISK_READY, &[1, 0, 0, 0, 1, 0, 0, 0]);
     expect_news(&manager, DISK_READY, &[2, 0, 0, 0, 1, 0, 0, 0]);
+    expect_news(&manager, DISK_READY, &[3, 0, 0, 0, 1, 0, 0, 0]);
     let Some(volume) = user.volume(0) else {
         panic!("volume assente");
     };
@@ -170,20 +173,32 @@ pub(crate) fn use_external_disks(handle: u64) {
     exfat.expect_large("Vacanze al mare/copia.raw", LARGE);
     assert!(exfat.try_open(CREATE, "nuovo.txt") == DENIED);
     let _ = nova_rt::log("Disco exFAT letto");
+    let Some(volume) = user.volume(2) else {
+        panic!("volume NTFS assente");
+    };
+    assert!((volume.disk, volume.sectors) == (3, 30_720));
+    let ntfs = user.open(&volume.id);
+    ntfs.expect_content("relazione finale.TXT", TEXT);
+    ntfs.expect_large("Vacanze al mare/foto.raw", LARGE);
+    ntfs.expect_large("Vacanze al mare/copia.raw", LARGE);
+    ntfs.expect_content("Molti nomi/Nome numero 149.txt", TEXT);
+    assert!(ntfs.try_open(CREATE, "nuovo.txt") == DENIED);
+    let _ = nova_rt::log("Disco NTFS letto");
     let _ = nova_rt::log("Altri dischi esterni provati");
 
     session.close(&controller);
     let mut lost = [0; 3];
-    for _ in 0..4 {
+    for _ in 0..5 {
         match manager.receive().kind {
             DISK_LOST => lost[0] += 1,
             SOURCE_LOST => lost[1] += 1,
             _ => lost[2] += 1,
         }
     }
-    assert!(lost == [3, 1, 0], "avvisi errati");
+    assert!(lost == [4, 1, 0], "avvisi errati");
     expect_closed(&client.channel);
     expect_closed(&exfat.channel);
+    expect_closed(&ntfs.channel);
     drop(user);
     manager.stop();
     let _ = nova_rt::log("Driver dei dischi esterni chiuso");
