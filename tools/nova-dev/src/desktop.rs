@@ -1,7 +1,7 @@
 //! Usa la scrivania come una persona, con mouse, tastiera e tocco, e controlla ciò che mostra.
 //!
 //! Le azioni e le immagini attese vengono dalla stessa scrivania eseguita su Linux: le scrive
-//! `graphics/nova-desktop-test`, `examples/scrivania.rs`. I messaggi sono di `src/program.rs`. Vanno cambiati insieme.
+//! `graphics/nova-desktop-test`, `examples/scrivania/`. I messaggi sono di `src/program.rs`. Vanno cambiati insieme.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,26 +27,60 @@ struct Clock {
     images: Vec<Pixels>,
 }
 
+/// Scenario con lo stesso programma di prova e azioni diverse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Script {
+    /// Barra, dock e menu di tre utenti, e una scrivania che si interrompe.
+    Desktop,
+    /// Launcher, riavvio e spegnimento.
+    Launcher,
+}
+
+impl Script {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Desktop => "scrivania",
+            Self::Launcher => "launcher",
+        }
+    }
+}
+
 fn expected(directory: &Path) -> PathBuf {
     directory.join("scrivania")
 }
 
 /// Disegna le immagini attese, prima che la macchina virtuale parta.
-pub(crate) fn prepare(directory: &Path) -> Result<(), Error> {
+pub(crate) fn prepare(directory: &Path, script: Script) -> Result<(), Error> {
     let path = expected(directory);
     let path = path.to_str().ok_or("percorso temporaneo non valido")?;
-    volume::reference_desktop(&["run", "--", path])
+    volume::reference_desktop(&["run", "--", path, script.name()])
 }
 
-pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+pub(crate) fn check_desktop(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Desktop, directory, log, end)
+}
+
+pub(crate) fn check_launcher(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Launcher, directory, log, end)
+}
+
+fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     wait_for(log, "Dispositivi di input pronti: 3", end)?;
     let expected = expected(directory);
     let actions = fs::read_to_string(expected.join("azioni.txt"))?;
     let first = actions.lines().next().and_then(message);
     wait_for(log, first.ok_or("azioni assenti")?, end)?;
-    let mut user = User::connect("scrivania", directory, log, end)?;
+    let mut user = User::connect(script.name(), directory, log, end)?;
     let mut clock = None;
+    let mut messages: Vec<&str> = Vec::new();
     for (number, line) in (1..).zip(actions.lines()) {
+        // Dopo un riavvio lo stesso messaggio si attende di nuovo.
+        if let Some(message) = message(line) {
+            messages.push(message);
+            let count = messages.iter().filter(|other| **other == message).count();
+            user.wait_count(message, count)?;
+            continue;
+        }
         run(&mut user, &expected, line, &mut clock)
             .map_err(|error| format!("azione {number}, \"{line}\": {error}"))?;
     }
@@ -63,9 +97,6 @@ fn run(
     line: &str,
     clock: &mut Option<Clock>,
 ) -> Result<(), Error> {
-    if let Some(message) = message(line) {
-        return user.wait(message);
-    }
     let words: Vec<&str> = line.split_whitespace().collect();
     match words.as_slice() {
         ["orologio", name, count, left, "0", width, _] => {
@@ -85,6 +116,10 @@ fn run(
         }
         // Mentre la scrivania non c'è manca anche la barra.
         ["guarda-senza-barra", name] => see(user, expected, name, None),
+        ["puntatore-al-centro"] => {
+            user.center_pointer();
+            Ok(())
+        }
         words => components::act(user, words),
     }
 }

@@ -179,7 +179,7 @@ Peso 8, in corso.
 - QEMU, `preferenze`: preferenze di ogni utente, tema comune di applicazioni, cornici e sfondo
 - da fare: trasparenza delle finestre
 - QEMU, `scrivania`: barra, dock, menu e ripartenza della scrivania dopo un guasto
-- da fare: launcher, ricerca e applicazioni preferite
+- QEMU, `launcher`: launcher, ricerca, applicazioni preferite, riavvio e spegnimento dalla scrivania
 - da fare: notifiche e Controlli rapidi
 - da fare: desktop virtuali e animazioni
 - da fare: schermata di accesso e blocco dello schermo

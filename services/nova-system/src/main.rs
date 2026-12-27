@@ -45,7 +45,7 @@ use nova_rt::process;
 use nova_secrets_client::{Request as Secret, Secrets};
 use nova_service_declaration::Device as Kind;
 use nova_startup::{DEVICE_PAGES, Resources};
-use nova_supervision::{Failures, system};
+use nova_supervision::{Failures, session as session_codes, system};
 use nova_system_sounds_client::Request as Sound;
 use nova_volumes::Refusal;
 
@@ -320,11 +320,12 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
             Login::Restart => break End::Restart,
         };
         let outcome = system.run_session(&user, identity)?;
-        if !has_login {
-            if outcome != process::Outcome::Exited(0) {
-                return Err(Problem::Ended("sessione", outcome));
-            }
-            break End::Closed;
+        match outcome {
+            process::Outcome::Exited(session_codes::RESTART_CODE) => break End::Restart,
+            process::Outcome::Exited(session_codes::SHUT_DOWN_CODE) => break End::Closed,
+            _ if has_login => {}
+            process::Outcome::Exited(session_codes::LOG_OUT_CODE) => break End::Closed,
+            _ => return Err(Problem::Ended("sessione", outcome)),
         }
         // Con un programma di accesso una sessione interrotta riguarda solo il suo utente.
     };
@@ -578,7 +579,12 @@ impl System<'_> {
         audit.record("sessione-avviata", &user.name, Outcome::Success);
         self.services.signals.send(signals::LOGGED_IN);
         let outcome = self.attend(program, desk)?;
-        let result = services::result(Some(outcome));
+        let result = match outcome {
+            process::Outcome::Exited(code) if session_codes::is_deliberate(code) => {
+                Outcome::Success
+            }
+            _ => Outcome::Failure,
+        };
         let audit = &mut self.services.audit;
         audit.record("sessione-terminata", &user.name, result);
         self.services.signals.send(signals::LOGGED_OUT);

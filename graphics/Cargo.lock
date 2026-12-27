@@ -622,7 +622,9 @@ dependencies = [
  "nova-display-protocol",
  "nova-identity-client",
  "nova-preferences",
+ "nova-preferences-client",
  "nova-rt",
+ "nova-supervision",
  "nova-ui",
  "nova-window-manager",
 ]
@@ -638,6 +640,7 @@ dependencies = [
  "nova-display-protocol",
  "nova-identity-client",
  "nova-preferences",
+ "nova-preferences-client",
  "nova-renderer",
  "nova-rt",
  "nova-supervision",

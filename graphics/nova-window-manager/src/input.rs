@@ -87,6 +87,9 @@ pub(crate) struct Touch {
 impl Window {
     pub(crate) fn part_at(&self, style: Style, point: Point) -> Option<Part> {
         self.content()?;
+        if self.panel.is_some_and(|(panel, _)| panel.place.is_note()) {
+            return None;
+        }
         if self.is_panel() {
             return self
                 .useful_bounds()

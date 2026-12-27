@@ -35,6 +35,9 @@ pub(crate) fn prepare(directory: &Path) -> Result<(), Error> {
     volume::reference_windows("interazione", &["run", "--", path])
 }
 
+/// Dove compare il puntatore.
+const CENTER: (i64, i64) = (SCREEN.0 as i64 / 2, SCREEN.1 as i64 / 2);
+
 /// Chi usa la macchina virtuale.
 pub(crate) struct User<'a> {
     /// Nome dello scenario, per le schermate conservate.
@@ -64,8 +67,7 @@ impl<'a> User<'a> {
             end,
             qmp: Qmp::connect(&qmp::path(directory))?,
             viewer: Viewer::connect(&path(directory, 0))?,
-            // Il puntatore compare al centro.
-            pointer: (i64::from(SCREEN.0) / 2, i64::from(SCREEN.1) / 2),
+            pointer: CENTER,
             pause: Duration::ZERO,
         })
     }
@@ -195,6 +197,11 @@ impl<'a> User<'a> {
             }
             thread::sleep(POLL_INTERVAL);
         }
+    }
+
+    /// Il computer è ripartito, e con esso il puntatore.
+    pub(crate) fn center_pointer(&mut self) {
+        self.pointer = CENTER;
     }
 
     pub(crate) fn point(&mut self, x: i64, y: i64) -> Result<(), Error> {

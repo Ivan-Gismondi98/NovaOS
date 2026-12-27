@@ -80,6 +80,11 @@ impl Interaction {
         self.focus
     }
 
+    /// Componente sotto al puntatore, oppure quello indicato dal contorno se si usa la tastiera.
+    pub fn pointed(&self) -> Option<WidgetId> {
+        self.hover.or(self.focus.filter(|_| self.focus_visible()))
+    }
+
     /// Porta il focus su un componente, per esempio un campo richiamato con una scorciatoia.
     pub fn set_focus(&mut self, frame: &Frame, id: WidgetId) {
         self.sync(frame);
@@ -283,10 +288,27 @@ impl Interaction {
     /// Frecce negli elenchi: in verticale per menu e navigazione, in orizzontale nelle griglie. Il dock può essere
     /// disposto in entrambi i modi.
     fn move_between_siblings(&mut self, frame: &Frame, element: &Element, key: Key) -> bool {
+        if matches!(element.kind, Kind::Field { .. }) && matches!(key, Key::Up | Key::Down) {
+            // Da una ricerca si passa ai risultati.
+            self.move_focus(frame, key == Key::Up, |_| true);
+            return true;
+        }
         let backward = match (&element.kind, key) {
-            (Kind::NavItem { .. } | Kind::MenuItem { .. } | Kind::DockItem { .. }, Key::Up)
+            (
+                Kind::NavItem { .. }
+                | Kind::MenuItem { .. }
+                | Kind::ListItem { .. }
+                | Kind::DockItem { .. },
+                Key::Up,
+            )
             | (Kind::DockItem { .. } | Kind::GridItem { .. }, Key::Left) => true,
-            (Kind::NavItem { .. } | Kind::MenuItem { .. } | Kind::DockItem { .. }, Key::Down)
+            (
+                Kind::NavItem { .. }
+                | Kind::MenuItem { .. }
+                | Kind::ListItem { .. }
+                | Kind::DockItem { .. },
+                Key::Down,
+            )
             | (Kind::DockItem { .. } | Kind::GridItem { .. }, Key::Right) => false,
             _ => return false,
         };

@@ -15,6 +15,19 @@ pub enum Place {
     /// Con l'angolo in questo punto, o più dentro se uscirebbe dallo schermo. Riceve la tastiera appena compare, e
     /// la perde quando l'utente preme altrove.
     Menu { x: u16, y: u16 },
+    /// Una scritta che accompagna altro, con l'angolo in alto a sinistra in questo punto. Non riceve mai né clic né
+    /// tastiera.
+    Note { x: u16, y: u16 },
+    /// Come [`Self::Note`], ma `x` indica il centro e `y` la distanza della parte utile dal lato inferiore.
+    NoteAbove { x: u16, y: u16 },
+}
+
+impl Place {
+    /// Si vede soltanto.
+    #[must_use]
+    pub fn is_note(self) -> bool {
+        matches!(self, Self::Note { .. } | Self::NoteAbove { .. })
+    }
 }
 
 /// Superficie senza barra del titolo né cornice, che può essere trasparente e sta sopra a ogni finestra.
@@ -36,6 +49,8 @@ impl Panel {
             Place::Bottom => (1, 0, 0),
             Place::Left => (2, 0, 0),
             Place::Menu { x, y } => (3, x, y),
+            Place::Note { x, y } => (4, x, y),
+            Place::NoteAbove { x, y } => (5, x, y),
         };
         let mut data = [kind; Self::LENGTH];
         let numbers = [x, y, self.border, self.gap];
@@ -55,6 +70,8 @@ impl Panel {
             (1, 0, 0) => Place::Bottom,
             (2, 0, 0) => Place::Left,
             (3, ..) => Place::Menu { x, y },
+            (4, ..) => Place::Note { x, y },
+            (5, ..) => Place::NoteAbove { x, y },
             _ => return None,
         };
         Some(Self { place, border, gap })
@@ -88,15 +105,17 @@ impl Margins {
     }
 }
 
-/// Parte della scrivania che l'utente vuole usare con la tastiera.
+/// Parte della scrivania che l'utente chiama con la tastiera.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shortcut {
     Bar,
     Dock,
+    /// Elenco delle applicazioni.
+    Launcher,
 }
 
 impl Shortcut {
-    pub const ALL: [Self; 2] = [Self::Bar, Self::Dock];
+    pub const ALL: [Self; 3] = [Self::Bar, Self::Dock, Self::Launcher];
 }
 
 /// Finestra di un programma qualsiasi, come la conosce la scrivania. Il numero non si ripete.
@@ -200,7 +219,7 @@ mod tests {
         let data = panel.encode();
         assert_eq!(Panel::decode(&data), Some(panel));
         assert_eq!(Panel::decode(&data[1..]), None);
-        for kind in [0, 1, 2, 4] {
+        for kind in [0, 1, 2, 6] {
             let mut data = data;
             data[0] = kind;
             assert_eq!(Panel::decode(&data), None);

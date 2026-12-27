@@ -5,6 +5,7 @@ use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread;
 
 use crate::cli::VmOptions;
+use crate::desktop::Script;
 use crate::{Error, image, linux, std_library, vm, volume};
 
 /// Codici con cui QEMU termina quando il kernel usa `exit_emulator`, in kernel/nova-hal.
@@ -91,7 +92,7 @@ pub(crate) enum Devices {
     /// Come [`Self::Windows`], con un programma di accesso, due finestre fatte di componenti e un riavvio.
     Preferences,
     /// Come [`Self::Interaction`], con la vera sessione, la scrivania e due applicazioni installate.
-    Desktop,
+    Desktop(Script),
     /// Come [`Self::Interaction`], con la vera sessione, un'applicazione installata e driver che si guastano a
     /// comando. Con zero schermi la scheda grafica non ha un driver proprio, e si usa quello del firmware. Con
     /// tre ce n'è anche un'altra, che si guasta appena la si usa.
@@ -169,7 +170,7 @@ impl Devices {
                 | Self::Timing
                 | Self::Components
                 | Self::Preferences
-                | Self::Desktop
+                | Self::Desktop(_)
                 | Self::Sharing { .. }
                 | Self::Identity
                 | Self::Permissions
@@ -1882,7 +1883,7 @@ pub(crate) const ALL: &[Scenario] = &[
         program: Program::Kernel,
         optional_data: false,
         programs: false,
-        devices: Devices::Desktop,
+        devices: Devices::Desktop(Script::Desktop),
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
@@ -1902,6 +1903,30 @@ pub(crate) const ALL: &[Scenario] = &[
             "Scrivania provata",
             "Sistema chiuso",
             KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "launcher",
+        description: "launcher, ricerca e applicazioni preferite, che restano dopo un riavvio, poi spegnimento",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Launcher),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 10",
+            "Sistema chiuso",
+            "Riavvio del computer",
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di anna",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
         ],
     },
     Scenario {

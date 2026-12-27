@@ -60,7 +60,7 @@ impl Element {
     /// Voce dello stesso elenco, menu o dock.
     pub(crate) fn is_sibling(&self, other: &Self) -> bool {
         // Le righe di una griglia sono contenitori distinti dello stesso elenco.
-        let is_grid = matches!(self.kind, Kind::GridItem { .. });
+        let is_grid = matches!(self.kind, Kind::GridItem { .. } | Kind::ListItem { .. });
         let is_same_list = other.parent == self.parent || (is_grid && other.layer == self.layer);
         is_same_list && core::mem::discriminant(&other.kind) == core::mem::discriminant(&self.kind)
     }
@@ -349,6 +349,15 @@ pub(crate) fn grid_text_top(theme: &ResolvedTheme, size: f32) -> f32 {
     base::SPACE_1 + size * icon_factor(theme) + base::SPACE_1
 }
 
+/// Icona e spazio attorno a una riga di un elenco di applicazioni.
+pub(crate) const LIST_ICON: f32 = 32.0;
+const LIST_PADDING: f32 = 6.0;
+
+/// Inizio del nome in una riga, dal bordo sinistro.
+pub(crate) fn list_text_left(theme: &ResolvedTheme) -> f32 {
+    base::SPACE_2 + LIST_ICON * icon_factor(theme) + base::SPACE_3
+}
+
 /// Sposta un menu accanto al componente che lo apre, dentro ad `area`.
 fn below(menu: Rect, opener: Rect, area: Rect) -> Rect {
     let mut y = opener.bottom() + base::SPACE_1;
@@ -479,6 +488,7 @@ impl Metrics<'_> {
             | Kind::Field { .. }
             | Kind::NavItem { .. }
             | Kind::GridItem { .. }
+            | Kind::ListItem { .. }
             | Kind::MenuItem { .. } => available,
         };
         width.min(available)
@@ -564,6 +574,12 @@ impl Metrics<'_> {
                     .len()
                     .min(GRID_LINES);
                 grid_text_top(self.theme, *size) + lines as f32 * caption + base::SPACE_1
+            }
+            Kind::ListItem { detail, .. } => {
+                let body = self.style(TextRole::Body).line_height;
+                let detail = if detail.is_empty() { 0.0 } else { caption };
+                let icon = LIST_ICON * icon_factor(self.theme);
+                (body + detail).max(icon) + 2.0 * LIST_PADDING
             }
             Kind::DockItem { .. } => base::SIZE_DOCK_ICON,
             Kind::Grip { .. } => base::SIZE_HIT_MIN,
@@ -762,6 +778,15 @@ impl Metrics<'_> {
                     self.style(TextRole::Caption),
                     status_width,
                 )
+            }
+            Kind::ListItem { label, detail, .. } => {
+                let left = list_text_left(self.theme);
+                let maximum = width - left - base::SPACE_2;
+                let mut lines = one(label, TextRole::Body, maximum);
+                if !detail.is_empty() {
+                    lines.extend(one(detail, TextRole::Caption, maximum));
+                }
+                lines
             }
             Kind::GridItem { label, .. } => {
                 let maximum = width - 2.0 * base::SPACE_1;

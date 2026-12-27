@@ -20,6 +20,7 @@ use nova_permissions_client::{
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_secrets_client::Secrets;
+use nova_supervision::session::is_deliberate;
 use nova_system_sounds_client::SystemSounds;
 
 use crate::display::{Display, Entrance};
@@ -87,7 +88,8 @@ struct Manager {
     ended: VecDeque<Ended>,
 }
 
-/// Avvia la scrivania, che usa anche i servizi in `services`, e ne esegue le richieste finché l'utente non esce. Allora ferma le applicazioni e ne restituisce l'esito.
+/// Avvia la scrivania, che usa anche i servizi in `services`, e ne esegue le richieste finché l'utente non esce.
+/// Allora ferma le applicazioni e ne restituisce l'esito, con uno dei codici di [`nova_supervision::session`].
 ///
 /// Se la scrivania si interrompe le applicazioni restano aperte e un'altra la sostituisce, che risponde alle sole
 /// richieste nuove. Dopo troppe interruzioni ravvicinate la sessione finisce.
@@ -138,7 +140,8 @@ pub fn run(
             failures = 0;
         }
         failures += 1;
-        if status.success() || failures > MAX_FAILURES {
+        let code = status.code().and_then(|code| u32::try_from(code).ok());
+        if code.is_some_and(is_deliberate) || failures > MAX_FAILURES {
             manager.stop_all();
             return Ok(status);
         }

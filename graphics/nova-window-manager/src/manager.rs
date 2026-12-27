@@ -216,6 +216,7 @@ impl WindowManager {
             | Request::Activate(_)
             | Request::TakeKeyboard(_)
             | Request::ReturnKeyboard
+            | Request::AskToClose(_)
                 if !self.is_desktop(client) =>
             {
                 return Err(Violation);
@@ -224,6 +225,7 @@ impl WindowManager {
             Request::Activate(number) => self.activate(number),
             Request::TakeKeyboard(window) => self.focus(key(window)),
             Request::ReturnKeyboard => self.return_keyboard(),
+            Request::AskToClose(number) => self.ask_to_close(number),
             Request::Close(window) => self.remove(key(window)),
             Request::SetTitle(window, title) => {
                 if let Some(window) = self.window_mut(key(window)) {

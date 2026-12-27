@@ -10,6 +10,7 @@ use std::{env, fs, io, process, thread};
 
 use crate::check::{Check, Function};
 use crate::cli::VmOptions;
+use crate::desktop::Script;
 use crate::scenario::{Devices, Interface, Medium, Scenario};
 use crate::{
     Error, backups, components, desktop, disk, external, input, installation, installed,
@@ -108,9 +109,9 @@ pub(crate) fn boot(
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-componenti")?;
             components::prepare(&work_dir.0)?;
         }
-        Devices::Desktop => {
-            volume::create_desktop(&work_dir.0, &std_library::programs()?)?;
-            desktop::prepare(&work_dir.0)?;
+        Devices::Desktop(script) => {
+            volume::create_desktop(&work_dir.0, &std_library::programs()?, script)?;
+            desktop::prepare(&work_dir.0, script)?;
         }
         Devices::Preferences => {
             volume::create_preferences(&work_dir.0, &std_library::programs()?)?;
@@ -168,7 +169,8 @@ pub(crate) fn boot(
         Devices::UsbInteraction => Some(interaction::check_usb),
         Devices::Timing => Some(timing::check),
         Devices::Components => Some(components::check),
-        Devices::Desktop => Some(desktop::check),
+        Devices::Desktop(Script::Desktop) => Some(desktop::check_desktop),
+        Devices::Desktop(Script::Launcher) => Some(desktop::check_launcher),
         Devices::Preferences => Some(preferences::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
         Devices::Sharing { screens: 1 } => Some(sharing::check),
@@ -419,7 +421,11 @@ fn qemu_args(
     .into();
     // Solo dove il riavvio è previsto: altrove nasconderebbe un errore.
     if !image.is_some_and(|(_, scenario)| {
-        scenario.devices.has_slots() || scenario.devices == Devices::Preferences
+        scenario.devices.has_slots()
+            || matches!(
+                scenario.devices,
+                Devices::Preferences | Devices::Desktop(Script::Launcher)
+            )
     }) {
         args.push("-no-reboot".into());
     }
@@ -445,7 +451,7 @@ fn qemu_args(
             | Devices::Interaction
             | Devices::Timing
             | Devices::Components
-            | Devices::Desktop
+            | Devices::Desktop(_)
             | Devices::UsbInteraction
             | Devices::Preferences
             | Devices::Sharing { .. },
@@ -461,7 +467,7 @@ fn qemu_args(
             // Data verificata dallo scenario.
             args.extend(["-rtc", "base=2030-01-02T03:04:00"].map(OsString::from));
         }
-        if scenario.devices == Devices::Desktop {
+        if let Devices::Desktop(_) = scenario.devices {
             // La barra mostra l'ora.
             args.extend(["-rtc", desktop::CLOCK].map(OsString::from));
         }
@@ -555,7 +561,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::UsbInteraction
             | Devices::Timing
             | Devices::Components
-            | Devices::Desktop
+            | Devices::Desktop(_)
             | Devices::Preferences
             | Devices::Sharing { .. }
             | Devices::Applications
@@ -667,7 +673,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Backups
         | Devices::Timing
         | Devices::Components
-        | Devices::Desktop
+        | Devices::Desktop(_)
         | Devices::Preferences
         | Devices::Sharing { .. }
         | Devices::Applications
@@ -759,7 +765,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::UsbInteraction
             | Devices::Timing
             | Devices::Components
-            | Devices::Desktop
+            | Devices::Desktop(_)
             | Devices::Sharing { .. }
     );
     if is_used || matches!(devices, Devices::Windows | Devices::Preferences) {
@@ -794,7 +800,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     if is_used {
         let kinds: &[&str] = match devices {
             Devices::UsbInteraction => &[],
-            Devices::Interaction | Devices::Components | Devices::Desktop => {
+            Devices::Interaction | Devices::Components | Devices::Desktop(_) => {
                 &["keyboard", "mouse", "multitouch"]
             }
             _ => &["keyboard", "mouse"],

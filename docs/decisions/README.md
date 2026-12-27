@@ -250,6 +250,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0100](0100-componenti-nelle-finestre.md) | Componenti nelle finestre | Tappa approvata, dettagli da rivedere |
 | [0101](0101-preferenze-dell-utente.md) | Preferenze dell'utente | Tappa approvata, dettagli da rivedere |
 | [0102](0102-barra-dock-e-ripartenza.md) | Barra, dock e ripartenza della scrivania | Piano approvato, dettagli da rivedere |
+| [0103](0103-launcher-e-uscita.md) | Launcher, applicazioni preferite e uscita | Piano approvato, dettagli da rivedere |
 | [0110](0110-tastiere-e-mouse-usb.md) | Tastiere e mouse USB | Approvata per delega, da rivedere |
 | [0111](0111-dischi-usb.md) | Dischi USB | Approvata per delega, da rivedere |
 | [0112](0112-dischi-sata.md) | Dischi SATA e interrupt MSI | Approvata per delega, da rivedere |

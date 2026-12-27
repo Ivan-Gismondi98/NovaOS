@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `█░░░░░░░░░` 18% fatto, 82% da fare.**
+**Totale: `█░░░░░░░░░` 19% fatto, 81% da fare.**
 
-Su 156 voci, 4 sono complete, 68 funzionano solo in QEMU e 84 sono da fare.
+Su 156 voci, 4 sono complete, 69 funzionano solo in QEMU e 83 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 156 voci, 4 sono complete, 68 funzionano solo in QEMU e 84 sono da fare.
 | 10 | Rete | `█░░░░░░░░░` 15% | 0 | 3 | 7 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 33% | 0 | 8 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `█░░░░░░░░░` 10% | 0 | 3 | 12 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `█░░░░░░░░░` 13% | 0 | 4 | 11 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 25% | 0 | 4 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | in corso |
@@ -182,8 +182,14 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 *Schermate reali in QEMU, affiancate: la scrivania di tre utenti, ciascuno con il proprio tema. Le due applicazioni nel dock sono di prova.*
 
 - La barra mostra l'elenco delle finestre, l'ora e il menu dell'utente. Il dock avvia le applicazioni e porta davanti quelle aperte.
+- Il launcher cerca le applicazioni, tiene quelle preferite nel dock e ricorda le recenti. La ricerca resta nel computer.
+- Da menu si esce, si riavvia e si spegne. Prima si chiede alle applicazioni aperte di chiudersi, così il lavoro non salvato non si perde senza avviso.
 - Barra, dock e menu si usano con mouse, tocco o sola tastiera.
 - La scrivania è un programma separato: se si interrompe, le finestre restano aperte e la scrivania riparte da sola.
+
+![Il launcher di NOVA OS in NOVA Pure, con applicazioni preferite e recenti, e in NOVA Deep Blue, con il testo grande](docs/design/prototipo/nova-os-launcher.jpg)
+
+*Schermate reali in QEMU, affiancate: il launcher di due utenti.*
 
 ![Elenco della spesa in tre finestre di NOVA OS: menu aperto in NOVA Pure, domanda di conferma in Cosmic, elenco in Deep Blue](docs/design/prototipo/nova-os-componenti.jpg)
 
@@ -200,7 +206,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Tema, colore, contrasto, dimensione del testo e movimento si scelgono una volta e valgono per ogni finestra. L'aspetto può seguire l'ora.
 - Ogni utente ritrova le proprie scelte dopo il riavvio. Un file rovinato o uno spegnimento improvviso non impediscono l'accesso.
 
-**Limiti:** le preferenze si cambiano ancora solo da un programma di prova. La scrivania si avvia solo nelle prove. Le icone delle applicazioni sono generiche. Mancano launcher, notifiche, Impostazioni, gestore dei file e schermata di accesso. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
+**Limiti:** le preferenze si cambiano ancora solo da un programma di prova. La scrivania si avvia solo nelle prove. Le icone delle applicazioni sono generiche. Mancano notifiche, Impostazioni, gestore dei file e schermata di accesso. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
 
 **Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
 <!-- fine area: desktop -->

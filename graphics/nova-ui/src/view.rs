@@ -4,9 +4,10 @@ use nova_display_protocol::{Button, Cursor, EventKind, Modifiers, Phase, Scale, 
 use nova_icons::IconStore;
 use nova_preferences::appearance::resolve;
 use nova_renderer::{Area, Background, Retained, VelloEngine};
-use nova_theme::{MinuteOfDay, Preferences, ResolvedTheme, ThemeError, themes};
+use nova_theme::{MinuteOfDay, Preferences, ResolvedTheme, TextStyle, ThemeError, themes};
 use nova_ui_core::{
-    Action, Frame, Interaction, Key, Layer, Point, SemanticNode, UiEvent, WidgetId,
+    Action, Frame, Interaction, Key, Layer, Point, Rect, SemanticNode, TextMeasurer, UiEvent,
+    WidgetId,
 };
 
 use crate::input;
@@ -117,6 +118,11 @@ impl View {
         let frame = Frame::new(&self.theme, [layer].into(), &self.engine);
         let rect = frame.rect(id).unwrap_or_default();
         (rect.width, rect.height)
+    }
+
+    /// Larghezza in punti di una riga di testo.
+    pub fn text_width(&self, text: &str, style: TextStyle) -> f32 {
+        self.engine.width(text, style)
     }
 
     pub fn theme(&self) -> &ResolvedTheme {
@@ -392,6 +398,13 @@ impl View {
         self.state(app)
             .map(|(frame, interaction)| frame.semantics(interaction))
             .unwrap_or_default()
+    }
+
+    /// Componente indicato dal puntatore, o dalla tastiera, e dove si trova.
+    pub fn pointed(&mut self, app: &dyn Application) -> Option<(WidgetId, Rect)> {
+        let (frame, interaction) = self.state(app)?;
+        let id = interaction.pointed()?;
+        Some((id, frame.rect(id)?))
     }
 
     /// La schermata attuale con lo stato dei componenti.

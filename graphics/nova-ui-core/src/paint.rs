@@ -1,8 +1,8 @@
 use nova_theme::{Color, QuickTile, ResolvedTheme, RunningIndicator, Shadow, base};
 
 use crate::frame::{
-    Element, ICON, PlacedLayer, SWITCH_HEIGHT, SWITCH_WIDTH, TILE_ICON, grid_text_top, icon_factor,
-    style, tile_face, tile_text_top,
+    Element, ICON, LIST_ICON, PlacedLayer, SWITCH_HEIGHT, SWITCH_WIDTH, TILE_ICON, grid_text_top,
+    icon_factor, list_text_left, style, tile_face, tile_text_top,
 };
 use crate::node::Kind;
 use crate::{
@@ -450,6 +450,7 @@ impl Painter<'_> {
             Kind::GridItem {
                 icon,
                 size,
+                initial,
                 selected,
                 ..
             } => {
@@ -459,11 +460,31 @@ impl Painter<'_> {
                 self.feedback(element, rect, base::RADIUS_MD);
                 let size_scaled = size * icon_factor(self.theme);
                 let area = Rect::new(rect.x, rect.y + base::SPACE_1, rect.width, size_scaled);
-                self.icon(icon, area.centered(size_scaled, size_scaled), None);
+                let area = area.centered(size_scaled, size_scaled);
+                self.icon(icon, area, None);
+                self.initial(initial.as_deref(), area);
                 let mut y = rect.y + grid_text_top(self.theme, *size);
                 for line in &element.lines {
                     self.centered_text(line, rect, y, fade(colors.text));
                     y += self.line_height(TextRole::Caption);
+                }
+            }
+            Kind::ListItem { icon, initial, .. } => {
+                self.feedback(element, rect, base::RADIUS_MD);
+                let size = LIST_ICON * icon_factor(self.theme);
+                let area = Rect::new(rect.x + base::SPACE_2, rect.y, size, rect.height);
+                let area = area.centered(size, size);
+                self.icon(icon, area, None);
+                self.initial(initial.as_deref(), area);
+                let x = rect.x + list_text_left(self.theme);
+                let caption = self.line_height(TextRole::Caption);
+                let details = element.lines.get(1);
+                let height = body + details.map_or(0.0, |_| caption);
+                let y = rect.y + (rect.height - height) / 2.0;
+                self.text(&element.lines[0], x, y, TextRole::Body, fade(colors.text));
+                if let Some(detail) = details {
+                    let color = fade(colors.text_secondary);
+                    self.text(detail, x, y + body, TextRole::Caption, color);
                 }
             }
             Kind::DockItem {
@@ -474,23 +495,31 @@ impl Painter<'_> {
             } => {
                 self.feedback(element, rect.inset(-4.0), base::RADIUS_LG);
                 self.icon(icon, rect, None);
-                if let Some(initial) = initial {
-                    // Come l'icona, non cresce con il testo.
-                    let style = base::TYPE_TITLE;
-                    let y = rect.y + (rect.height - style.line_height) / 2.0;
-                    self.push(Command::CenteredText {
-                        text: initial.clone(),
-                        rect: Rect::new(rect.x, y, rect.width, style.line_height),
-                        style,
-                        color: Color::WHITE,
-                    });
-                }
+                self.initial(initial.as_deref(), rect);
                 if *running {
                     self.running_indicator(rect);
                 }
             }
             Kind::Grip { selected, .. } => self.grip(rect, *selected),
         }
+    }
+
+    /// Lettera sopra a un'icona generica. Cresce con l'icona, non con il testo.
+    fn initial(&mut self, initial: Option<&str>, icon: Rect) {
+        let Some(initial) = initial else {
+            return;
+        };
+        let factor = icon.width / base::SIZE_DOCK_ICON;
+        let mut style = base::TYPE_TITLE;
+        style.size *= factor;
+        style.line_height *= factor;
+        let y = icon.y + (icon.height - style.line_height) / 2.0;
+        self.push(Command::CenteredText {
+            text: initial.into(),
+            rect: Rect::new(icon.x, y, icon.width, style.line_height),
+            style,
+            color: Color::WHITE,
+        });
     }
 
     fn grip(&mut self, rect: Rect, selected: bool) {

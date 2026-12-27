@@ -7,26 +7,39 @@ use nova_ui::core::{
 };
 use nova_ui::theme::{DockPlacement, ResolvedTheme, base};
 
-use crate::{Installed, Menu, State};
+use crate::{End, Installed, Menu, State, launcher};
 
 pub const BAR: WidgetId = WidgetId::new("barra");
 pub const DOCK: WidgetId = WidgetId::new("dock");
 pub const MENU: WidgetId = WidgetId::new("menu");
+/// Nome di un elemento del dock.
+pub const NOTE: WidgetId = WidgetId::new("nome");
+/// Pulsante che apre il launcher, nella barra e nel dock.
+pub(crate) const APPLICATIONS: WidgetId = WidgetId::new("applicazioni");
+pub(crate) const LAUNCHER: WidgetId = WidgetId::new("launcher");
 /// Pulsante con l'elenco delle finestre.
 pub(crate) const WINDOWS: WidgetId = WidgetId::new("finestre");
 pub(crate) const USER: WidgetId = WidgetId::new("utente");
 pub(crate) const WINDOW: WidgetId = WidgetId::new("finestra");
 pub(crate) const APPLICATION: WidgetId = WidgetId::new("applicazione");
 pub(crate) const LOG_OUT: WidgetId = WidgetId::new("esci");
+pub(crate) const RESTART: WidgetId = WidgetId::new("riavvia");
+pub(crate) const SHUT_DOWN: WidgetId = WidgetId::new("spegni");
+/// Esce senza attendere le applicazioni.
+pub(crate) const FORCE: WidgetId = WidgetId::new("comunque");
+pub(crate) const CANCEL: WidgetId = WidgetId::new("annulla");
 pub(crate) const CLOSE: WidgetId = WidgetId::new("chiudi");
 
 /// Punti attorno a dock e menu, per ombra e bagliore.
-const BORDER: f32 = 24.0;
+pub(crate) const BORDER: f32 = 24.0;
 /// Applicazioni nel dock laterale: l'altezza dello schermo non si conosce.
 const MAX_SIDE: usize = 8;
 /// Finestre elencate nel menu.
 const MAX_WINDOWS: usize = 12;
 const MENU_WIDTH: f32 = 280.0;
+/// Larghezza del nome di un elemento del dock, al massimo, e spazio attorno al testo.
+const MAX_NOTE: f32 = 260.0;
+const NOTE_PADDING: f32 = 6.0;
 /// Tra la barra e un menu.
 const MENU_GAP: f32 = 4.0;
 
@@ -35,10 +48,13 @@ pub enum Part {
     Bar,
     Dock,
     Menu,
+    /// Nome di ciò che si indica nel dock.
+    Note,
 }
 
 impl Part {
-    pub const ALL: [Self; 3] = [Self::Bar, Self::Dock, Self::Menu];
+    pub const COUNT: usize = 4;
+    pub const ALL: [Self; Self::COUNT] = [Self::Bar, Self::Dock, Self::Menu, Self::Note];
 }
 
 impl State {
@@ -53,7 +69,7 @@ impl State {
                 (Place::Top, 0.0, 0.0, size)
             }
             Part::Dock => {
-                if self.installed.is_empty() || self.width == 0.0 {
+                if self.width == 0.0 {
                     return None;
                 }
                 let size = bar.measure(dock(self, &theme));
@@ -63,11 +79,16 @@ impl State {
                 }
             }
             Part::Menu => {
-                let size = bar.measure(menu(self, &theme)?);
+                let layer = match self.menu()? {
+                    Menu::Launcher => launcher::layer(self, &theme),
+                    _ => menu(self, &theme)?,
+                };
+                let size = bar.measure(layer);
                 let opener = match self.menu()? {
+                    Menu::Launcher => Some(APPLICATIONS),
                     Menu::Windows => Some(WINDOWS),
                     Menu::User => Some(USER),
-                    Menu::Notice(_) => None,
+                    Menu::Leaving | Menu::Notice(_) => None,
                 };
                 let bar_width = self.width;
                 let face = self.face(Part::Bar);
@@ -83,6 +104,31 @@ impl State {
                     y: (bar_height(&theme) + MENU_GAP).round() as u16,
                 };
                 (place, BORDER, 0.0, size)
+            }
+            Part::Note => {
+                let (name, item) = self.pointed.as_ref().filter(|_| self.menu.is_none())?;
+                let style = theme.text(base::TYPE_CAPTION);
+                let text = bar.text_width(name, style).ceil();
+                let width = text.min(MAX_NOTE) + 2.0 * NOTE_PADDING + 2.0;
+                let height = style.line_height + 2.0 * NOTE_PADDING;
+                let center = item.center();
+                let place = match theme.dock {
+                    DockPlacement::Bottom => {
+                        let dock = bar.measure(dock(self, &theme)).0;
+                        Place::NoteAbove {
+                            x: ((self.width - dock) / 2.0 - BORDER + center.x).round() as u16,
+                            y: (base::SPACE_3 + base::SIZE_DOCK + base::SPACE_2) as u16,
+                        }
+                    }
+                    DockPlacement::Side => {
+                        let top = bar_height(&theme) + base::SPACE_4 - BORDER;
+                        Place::Note {
+                            x: (base::SPACE_4 + base::SIZE_DOCK_SIDE + base::SPACE_2) as u16,
+                            y: (top + center.y - height / 2.0).round() as u16,
+                        }
+                    }
+                };
+                (place, BORDER, 0.0, (width, height))
             }
         };
         let side = |length: f32| (length + 2.0 * border).ceil() as u32;
@@ -101,19 +147,17 @@ fn bar_height(theme: &ResolvedTheme) -> f32 {
     base::SIZE_TOPBAR.max(text + base::SPACE_4).ceil()
 }
 
-pub(crate) fn margins(state: &State, theme: &ResolvedTheme) -> Margins {
+pub(crate) fn margins(theme: &ResolvedTheme) -> Margins {
     let mut margins = Margins {
         top: bar_height(theme) as u16,
         ..Margins::default()
     };
-    if !state.installed.is_empty() {
-        match theme.dock {
-            DockPlacement::Bottom => {
-                margins.bottom = (base::SIZE_DOCK + base::SPACE_3 + base::SPACE_2) as u16;
-            }
-            DockPlacement::Side => {
-                margins.left = (base::SIZE_DOCK_SIDE + base::SPACE_4 + base::SPACE_2) as u16;
-            }
+    match theme.dock {
+        DockPlacement::Bottom => {
+            margins.bottom = (base::SIZE_DOCK + base::SPACE_3 + base::SPACE_2) as u16;
+        }
+        DockPlacement::Side => {
+            margins.left = (base::SIZE_DOCK_SIDE + base::SPACE_4 + base::SPACE_2) as u16;
         }
     }
     margins
@@ -124,6 +168,7 @@ pub(crate) fn bar(state: &State, theme: &ResolvedTheme, width: f32) -> Layer {
         Node::row([]).width(Length::Fixed(base::SPACE_1)),
         Node::picture("simbolo-semplificato", 24.0),
         Node::text("NOVA OS", TextRole::Heading),
+        Node::button(APPLICATIONS, "Applicazioni", ButtonStyle::Plain),
         Node::button(WINDOWS, "Finestre", ButtonStyle::Plain),
         Node::spacer(),
         Node::text(state.time.as_str(), TextRole::Label),
@@ -137,13 +182,22 @@ pub(crate) fn bar(state: &State, theme: &ResolvedTheme, width: f32) -> Layer {
     Layer::new(BAR, "Barra superiore", area, content)
 }
 
-/// Applicazioni che entrano nel dock: se sono troppe, prima quelle aperte.
+/// Applicazioni che entrano nel dock: le preferite, poi le altre aperte. Se sono troppe restano prima quelle aperte.
 fn shown(state: &State, limit: usize) -> Vec<usize> {
-    let mut indices: Vec<usize> = (0..state.installed.len()).collect();
-    if indices.len() > limit {
-        indices.sort_by_key(|index| !state.is_running(&state.installed[*index].name));
-        indices.truncate(limit);
-        indices.sort_unstable();
+    let favorites = state.applications.favorites().iter();
+    let running = state.running.iter().map(|(_, name)| name);
+    let mut indices = Vec::new();
+    for name in favorites.chain(running) {
+        if let Some(index) = state.find(name)
+            && !indices.contains(&index)
+        {
+            indices.push(index);
+        }
+    }
+    let is_running = |index: &usize| state.is_running(&state.installed[*index].name);
+    while indices.len() > limit {
+        let last = indices.iter().rposition(|index| !is_running(index));
+        indices.remove(last.unwrap_or(indices.len() - 1));
     }
     indices
 }
@@ -154,18 +208,16 @@ pub(crate) fn dock(state: &State, theme: &ResolvedTheme) -> Layer {
         DockPlacement::Side => MAX_SIDE,
         DockPlacement::Bottom => {
             let free = state.width - 2.0 * base::SPACE_4;
-            ((free / base::SIZE_DOCK_PITCH) as usize).max(1)
+            ((free / base::SIZE_DOCK_PITCH) as usize).max(2)
         }
     };
-    let items: Vec<Node> = shown(state, limit)
-        .into_iter()
-        .map(|index| {
-            let Installed { name, title } = &state.installed[index];
-            let id = APPLICATION.item(index as u32);
-            Node::dock_item(id, "application", title.as_str(), state.is_running(name))
-                .with_initial()
-        })
-        .collect();
+    let applications = shown(state, limit - 1).into_iter().map(|index| {
+        let Installed { name, title, .. } = &state.installed[index];
+        let id = APPLICATION.item(index as u32);
+        Node::dock_item(id, "application", title.as_str(), state.is_running(name)).with_initial()
+    });
+    let launcher = Node::dock_item(LAUNCHER, "simbolo-semplificato", "Applicazioni", false);
+    let items: Vec<Node> = [launcher].into_iter().chain(applications).collect();
     let count = items.len() as f32;
     let (size, root) = match theme.dock {
         DockPlacement::Bottom => (
@@ -195,6 +247,8 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
         Node::row([Node::paragraph(text, TextRole::Caption).secondary()]).padding(base::SPACE_2)
     };
     let (name, items) = match state.menu()? {
+        // Ha una forma propria.
+        Menu::Launcher => return None,
         Menu::Windows => {
             let mut items: Vec<Node> = (0..)
                 .zip(state.windows.iter().take(MAX_WINDOWS))
@@ -221,8 +275,39 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
                     state.user
                 )),
                 Node::menu_item(LOG_OUT, "Esci", None),
+                Node::menu_item(RESTART, "Riavvia", None),
+                Node::menu_item(SHUT_DOWN, "Spegni", None),
             ];
             ("Utente", items)
+        }
+        Menu::Leaving => {
+            let leaving = state.leaving?;
+            let cancel = Node::menu_item(CANCEL, "Annulla", None);
+            let items = if leaving.is_late {
+                let mut titles: Vec<&str> = Vec::new();
+                for window in &state.windows {
+                    let title = state.owner(window.application);
+                    if !titles.contains(&title) {
+                        titles.push(title);
+                    }
+                }
+                let text = format!(
+                    "Ancora aperte: {}. Se continui, ciò che non hai salvato va perso.",
+                    titles.join(", ")
+                );
+                let force = match leaving.end {
+                    End::LogOut => "Esci comunque",
+                    End::Restart => "Riavvia comunque",
+                    End::ShutDown => "Spegni comunque",
+                };
+                vec![note(text), cancel, Node::menu_item(FORCE, force, None)]
+            } else {
+                vec![
+                    note("Attendo che le applicazioni si chiudano.".into()),
+                    cancel,
+                ]
+            };
+            ("Uscita", items)
         }
         Menu::Notice(text) => {
             let items = vec![note(text.clone()), Node::menu_item(CLOSE, "Chiudi", None)];
@@ -233,4 +318,20 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
     let width = MENU_WIDTH * theme.text_scale.factor();
     let area = Rect::new(BORDER, BORDER, width, 0.0);
     Some(Layer::new(MENU, name, area, root).modality(Modality::Popup))
+}
+
+/// Nome di ciò che si indica nel dock.
+pub(crate) fn note(state: &State, width: f32) -> Option<Layer> {
+    let (name, _) = state.pointed.as_ref()?;
+    let text = Node::row([
+        Node::spacer(),
+        Node::text(name.as_str(), TextRole::Caption),
+        Node::spacer(),
+    ]);
+    let root = Node::column([text])
+        .padding(NOTE_PADDING)
+        .surface(Surface::Panel);
+    // La superficie è grande quanto serve al testo: vedere `State::place`.
+    let area = Rect::new(BORDER, BORDER, width - 2.0 * BORDER, 0.0);
+    Some(Layer::new(NOTE, "Nome", area, root))
 }

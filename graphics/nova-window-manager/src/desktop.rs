@@ -70,16 +70,21 @@ impl WindowManager {
                 let top = self.work_area(*screen).y + gap;
                 Bounds::new(area.x + gap, top, width, height)
             }
-            Place::Menu { x, y } => {
+            Place::Menu { x, y } | Place::Note { x, y } | Place::NoteAbove { x, y } => {
+                let (x, y) = if let Place::NoteAbove { .. } = panel.place {
+                    let useful = height - 2 * border;
+                    (
+                        i32::from(x) - (width - 2 * border) / 2,
+                        area.height - i32::from(y) - useful,
+                    )
+                } else {
+                    (i32::from(x), i32::from(y))
+                };
                 let right = area.right() + border - width;
                 let bottom = area.bottom() + border - height;
                 Bounds::new(
-                    (area.x + i32::from(x) - border)
-                        .min(right)
-                        .max(area.x - border),
-                    (area.y + i32::from(y) - border)
-                        .min(bottom)
-                        .max(area.y - border),
+                    (area.x + x - border).min(right).max(area.x - border),
+                    (area.y + y - border).min(bottom).max(area.y - border),
                     width,
                     height,
                 )
@@ -133,6 +138,15 @@ impl WindowManager {
         if let Some(key) = window.filter(|window| !window.is_panel()).map(Window::key) {
             self.focus(key);
             self.hover_if_idle();
+        }
+    }
+
+    /// Chiede a una finestra di chiudersi. A differenza di [`Self::close_requested`] non scollega un programma che non
+    /// risponde: lo decide la scrivania con l'utente.
+    pub(crate) fn ask_to_close(&mut self, number: u64) {
+        let window = self.windows.iter().find(|window| window.number == number);
+        if let Some(key) = window.filter(|window| !window.is_panel()).map(Window::key) {
+            self.send_once(key, EventKind::CloseRequested);
         }
     }
 

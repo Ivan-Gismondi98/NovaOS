@@ -10,6 +10,7 @@ use nova_backup::{Archive, Existing, RecoveryKey};
 use nova_package::SecretKey;
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 
+use crate::desktop::Script;
 use crate::std_library::{self, copy_directory};
 use crate::{Error, cargo, disk, image, linux, package, repository};
 
@@ -701,8 +702,15 @@ pub(crate) fn create_preferences(
     )
 }
 
+const COSMIC: &str = "aspetto = scuro\ntema-scuro = cosmic\n";
+const DEEP_BLUE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%\n";
+
 /// Come [`create_applications`], con la scrivania di prova e due applicazioni che sono lo stesso programma.
-pub(crate) fn create_desktop(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+pub(crate) fn create_desktop(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    script: Script,
+) -> Result<(), Error> {
     let content = content_path(directory);
     for name in ["appunti", "ricette"] {
         let folder = content.join("programmi/applicazioni").join(name);
@@ -718,20 +726,27 @@ pub(crate) fn create_desktop(directory: &Path, programs: &[(&str, PathBuf)]) -> 
         package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     }
     fs::create_dir_all(content.join("preferenze"))?;
-    for (user, text) in [
-        (1001, "aspetto = scuro\ntema-scuro = cosmic\n"),
-        (
-            1002,
-            "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%\n",
+    let (themes, favorites) = match script {
+        Script::Desktop => (
+            &[(1001, COSMIC), (1002, DEEP_BLUE)][..],
+            "preferita = appunti\npreferita = ricette\n",
         ),
-    ] {
-        let path = content.join(format!("preferenze/{user}.txt"));
-        fs::write(path, format!("versione = 1\n{text}"))?;
+        Script::Launcher => (&[(1001, DEEP_BLUE)][..], ""),
+    };
+    let write = |name: String, text: &str| {
+        let path = content.join("preferenze").join(name);
+        fs::write(path, format!("versione = 1\n{text}"))
+    };
+    for (user, text) in themes {
+        write(format!("{user}.txt"), text)?;
+    }
+    for user in 1000..=1002 {
+        write(format!("{user}-applicazioni.txt"), favorites)?;
     }
     create_with_desktop(directory, programs, "prova-scrivania")
 }
 
-/// Le immagini attese dallo scenario `scrivania`.
+/// Le immagini attese dagli scenari `scrivania` e `launcher`.
 pub(crate) fn reference_desktop(arguments: &[&str]) -> Result<(), Error> {
     let options = ["--package", "nova-desktop-test", "--example", "scrivania"];
     graphics_command(arguments, &options)

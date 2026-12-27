@@ -169,7 +169,7 @@ Scenario `tempi-finestre`: quanto impiega il servizio a mostrare una finestra tr
 
 ## Limiti attuali
 
-- I gesti e le scorciatoie che riguardano la Desktop Shell, come la panoramica, vengono riconosciuti ma non hanno ancora effetto (Fase 13).
+- Panoramica, desktop virtuali, Edit Mode e blocco schermo vengono riconosciuti ma non hanno ancora effetto (Fase 13).
 - Disposizione della tastiera, velocità del mouse e profilo dei gesti non si possono ancora scegliere. I tasti morti e la composizione dei caratteri mancano.
 - Il puntatore di attesa è fermo.
 - Le finestre sono opache. Cornici e sfondo seguono le [preferenze](../services/preferenze.md) dell'utente; la pagina per sceglierle arriva con la tappa 13.5.

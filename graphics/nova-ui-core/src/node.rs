@@ -152,7 +152,16 @@ pub(crate) enum Kind {
         label: String,
         icon: &'static str,
         size: f32,
+        /// Come in [`Self::DockItem`].
+        initial: Option<String>,
         selected: bool,
+    },
+    /// Riga di un elenco di applicazioni, con una descrizione sotto al nome.
+    ListItem {
+        label: String,
+        detail: String,
+        icon: &'static str,
+        initial: Option<String>,
     },
     DockItem {
         label: String,
@@ -412,7 +421,27 @@ impl Node {
                 label: label.into(),
                 icon,
                 size,
+                initial: None,
                 selected,
+            },
+        )
+        .width(Length::Fill)
+    }
+
+    /// Riga di un elenco: icona, nome e, se non è vuota, una descrizione su una riga.
+    pub fn list_item(
+        id: WidgetId,
+        icon: &'static str,
+        label: impl Into<String>,
+        detail: impl Into<String>,
+    ) -> Self {
+        Self::with_kind(
+            Some(id),
+            Kind::ListItem {
+                label: label.into(),
+                detail: detail.into(),
+                icon,
+                initial: None,
             },
         )
         .width(Length::Fill)
@@ -512,11 +541,22 @@ impl Node {
         self
     }
 
-    /// Distingue tra loro le applicazioni del dock che hanno la stessa icona, con la prima lettera del nome.
+    /// Distingue tra loro le applicazioni che hanno la stessa icona, con la prima lettera del nome.
     pub fn with_initial(mut self) -> Self {
-        if let Kind::DockItem { label, initial, .. } = &mut self.kind {
+        if let Kind::DockItem { label, initial, .. }
+        | Kind::GridItem { label, initial, .. }
+        | Kind::ListItem { label, initial, .. } = &mut self.kind
+        {
             let first = label.chars().find(|character| character.is_alphanumeric());
             *initial = first.map(|first| first.to_uppercase().collect());
+        }
+        self
+    }
+
+    /// Aspetto di un pulsante, per esempio per indicare che la sua scelta è attiva.
+    pub fn style(mut self, new: ButtonStyle) -> Self {
+        if let Kind::Button { style, .. } = &mut self.kind {
+            *style = new;
         }
         self
     }

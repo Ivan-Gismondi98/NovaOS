@@ -20,6 +20,7 @@ nova-desktop = { path = "../nova-desktop" }
 nova-display-client = { path = "../../display/nova-display-client" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
 nova-identity-client = { path = "../../services/nova-identity-client" }
+nova-preferences-client = { path = "../../services/nova-preferences-client" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-supervision = { path = "../../services/nova-supervision" }
 

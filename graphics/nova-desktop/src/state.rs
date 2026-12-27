@@ -1,22 +1,60 @@
 //! Ciò che la scrivania sa, e che cosa succede quando l'utente la usa.
 
 use nova_display_protocol::{Margins, News, OpenWindow, Shortcut as Call};
-use nova_ui::core::{Action, Layer};
+use nova_preferences::{Applications, MAX_FAVORITES};
+use nova_supervision::session::{LOG_OUT_CODE, RESTART_CODE, SHUT_DOWN_CODE};
+use nova_ui::core::{Action, Layer, Rect, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
-use nova_ui::{Application, Shortcut};
+use nova_ui::{Application, Shortcut, View};
 
-use crate::Installed;
-use crate::layers::{self, APPLICATION, CLOSE, LOG_OUT, Part, USER, WINDOW, WINDOWS};
+use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH};
+use crate::layers::{
+    self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, FORCE, LAUNCHER, LOG_OUT, Part, RESTART,
+    SHUT_DOWN, USER, WINDOW, WINDOWS,
+};
+use crate::{Installed, search};
 
 /// Tasto Esc, nella pagina 7 delle tabelle USB HID.
 const ESCAPE: u16 = 0x29;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Menu {
+    /// Tutte le applicazioni, con la ricerca.
+    Launcher,
     Windows,
     User,
+    /// L'utente vuole uscire, e alcune applicazioni sono ancora aperte.
+    Leaving,
     /// Ciò che non è riuscito.
     Notice(String),
+}
+
+/// Come finisce la sessione.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    LogOut,
+    Restart,
+    ShutDown,
+}
+
+impl End {
+    /// Codice con cui termina la scrivania.
+    #[must_use]
+    pub fn code(self) -> u32 {
+        match self {
+            Self::LogOut => LOG_OUT_CODE,
+            Self::Restart => RESTART_CODE,
+            Self::ShutDown => SHUT_DOWN_CODE,
+        }
+    }
+}
+
+/// Uscita che attende la chiusura delle applicazioni.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Leaving {
+    pub(crate) end: End,
+    /// È passato il tempo che si lascia loro.
+    pub(crate) is_late: bool,
 }
 
 /// Ciò che la scrivania chiede ai servizi.
@@ -27,7 +65,11 @@ pub enum Command {
     Activate(u64),
     /// La tastiera torna alla finestra in uso.
     ReturnKeyboard,
-    LogOut,
+    /// Chiede alla finestra con questo numero di chiudersi.
+    AskToClose(u64),
+    /// Conserva applicazioni preferite e recenti.
+    SaveApplications,
+    End(End),
 }
 
 #[derive(Debug, Default)]
@@ -35,8 +77,11 @@ pub struct State {
     pub(crate) user: String,
     pub(crate) time: String,
     pub(crate) installed: Vec<Installed>,
-    /// Applicazioni avviate: numero e nome.
-    running: Vec<(u32, String)>,
+    pub(crate) applications: Applications,
+    /// Applicazioni avviate: numero e nome, in ordine di avvio.
+    pub(crate) running: Vec<(u32, String)>,
+    /// Il gestore non ha ancora risposto, in ordine di richiesta.
+    starting: Vec<String>,
     /// Dall'ultima usata.
     pub(crate) windows: Vec<OpenWindow>,
     /// Finestra in uso. Lo resta mentre la tastiera è della scrivania.
@@ -44,6 +89,13 @@ pub struct State {
     pub(crate) menu: Option<Menu>,
     /// Il menu è stato aperto con la tastiera.
     is_menu_called: bool,
+    /// Testo cercato nel launcher.
+    pub(crate) search: TextEdit,
+    /// Parte dell'elenco nascosta in alto.
+    pub(crate) scroll: f32,
+    pub(crate) leaving: Option<Leaving>,
+    /// Nome da mostrare accanto a un elemento del dock, e dove sta l'elemento nella sua superficie.
+    pub(crate) pointed: Option<(String, Rect)>,
     /// Parte della scrivania che ha la tastiera.
     keyboard: Option<Part>,
     /// Larghezza dello schermo, in punti. Zero finché non si conosce.
@@ -69,6 +121,16 @@ impl State {
         self.installed = installed;
     }
 
+    /// Preferite e recenti lette dal servizio.
+    pub fn set_applications(&mut self, applications: Applications) {
+        self.applications = applications;
+    }
+
+    #[must_use]
+    pub fn applications(&self) -> &Applications {
+        &self.applications
+    }
+
     pub fn set_width(&mut self, width: f32) {
         self.width = width;
     }
@@ -77,13 +139,40 @@ impl State {
         self.running.push((id, name.into()));
     }
 
+    /// Il gestore ha avviato l'applicazione chiesta per prima, con questo numero.
+    pub fn launched(&mut self, id: u32) {
+        if self.starting.is_empty() {
+            return;
+        }
+        let name = self.starting.remove(0);
+        self.applications.launched(&name);
+        self.commands.push(Command::SaveApplications);
+        self.started(id, name);
+    }
+
+    /// L'applicazione chiesta per prima non si è avviata.
+    pub fn refused(&mut self, reason: &str) {
+        if !self.starting.is_empty() {
+            self.starting.remove(0);
+        }
+        self.notice(reason);
+    }
+
     pub fn ended(&mut self, id: u32) {
         self.running.retain(|(running, _)| *running != id);
     }
 
     pub fn apply(&mut self, news: News) {
         match news {
-            News::Closed(number) => self.windows.retain(|window| window.number != number),
+            News::Closed(number) => {
+                self.windows.retain(|window| window.number != number);
+                if self.windows.is_empty()
+                    && let Some(leaving) = self.leaving.take()
+                {
+                    self.menu = None;
+                    self.commands.push(Command::End(leaving.end));
+                }
+            }
             News::Open(window) => {
                 if window.is_focused {
                     self.current = Some(window.number);
@@ -111,6 +200,8 @@ impl State {
         self.windows.clear();
         self.current = None;
         self.menu = None;
+        self.leaving = None;
+        self.pointed = None;
         self.keyboard = None;
     }
 
@@ -133,6 +224,53 @@ impl State {
         self.running.iter().any(|(_, running)| running == name)
     }
 
+    pub(crate) fn find(&self, name: &str) -> Option<usize> {
+        self.installed
+            .iter()
+            .position(|installed| installed.name == name)
+    }
+
+    /// Nome dell'applicazione avviata con questo numero.
+    pub(crate) fn owner(&self, id: u32) -> &str {
+        let running = self.running.iter().find(|(running, _)| *running == id);
+        let index = running.and_then(|(_, name)| self.find(name));
+        index.map_or("un'applicazione", |index| &self.installed[index].title)
+    }
+
+    fn is_starting(&self, name: &str) -> bool {
+        self.starting.iter().any(|starting| starting == name)
+    }
+
+    /// L'utente vuole uscire e la scrivania attende che le applicazioni si chiudano.
+    #[must_use]
+    pub fn is_waiting(&self) -> bool {
+        self.leaving.is_some_and(|leaving| !leaving.is_late)
+    }
+
+    /// Le applicazioni hanno avuto abbastanza tempo per chiudersi: decide l'utente.
+    pub fn waited(&mut self) {
+        if let Some(leaving) = &mut self.leaving {
+            leaving.is_late = true;
+        }
+    }
+
+    /// Dopo ogni evento di una parte: il nome di ciò che si indica nel dock compare lì accanto.
+    pub fn observe(&mut self, part: Part, view: &mut View) {
+        if part != Part::Dock {
+            return;
+        }
+        let pointed = view.pointed(&self.face(part));
+        self.pointed = pointed.and_then(|(id, rect)| {
+            let name = if id == LAUNCHER {
+                "Applicazioni"
+            } else {
+                let index = position(id, APPLICATION, self.installed.len())?;
+                &self.installed[index].title
+            };
+            Some((name.into(), rect))
+        });
+    }
+
     /// Una parte ha ricevuto o perso la tastiera. Vero se deve mostrare quale componente la usa.
     pub fn focused(&mut self, part: Part, is_focused: bool) -> bool {
         if is_focused {
@@ -142,19 +280,24 @@ impl State {
         if self.keyboard == Some(part) {
             self.keyboard = None;
             if part == Part::Menu {
-                // L'utente ha premuto altrove.
+                // L'utente ha premuto altrove: è tornato al lavoro.
                 self.menu = None;
+                self.leaving = None;
             }
         }
         false
     }
 
-    /// Parte da usare con la tastiera. Il dock può mancare.
-    #[must_use]
-    pub fn called(&self, call: Call) -> Part {
+    /// L'utente chiama una parte con la tastiera. Restituisce quella a cui darla; un menu la prende da sé.
+    pub fn called(&mut self, call: Call) -> Option<Part> {
         match call {
-            Call::Dock if !self.installed.is_empty() => Part::Dock,
-            _ => Part::Bar,
+            Call::Bar => Some(Part::Bar),
+            Call::Dock => Some(Part::Dock),
+            Call::Launcher => {
+                self.toggle(Menu::Launcher);
+                self.is_menu_called = true;
+                None
+            }
         }
     }
 
@@ -165,7 +308,7 @@ impl State {
     /// Spazio che le finestre lasciano libero.
     #[must_use]
     pub fn margins(&self, theme: &ResolvedTheme) -> Margins {
-        layers::margins(self, theme)
+        layers::margins(theme)
     }
 
     /// Componenti e comandi di una parte.
@@ -174,7 +317,14 @@ impl State {
     }
 
     fn open_menu(&mut self, menu: Menu) {
-        self.is_menu_called = self.keyboard == Some(Part::Bar) || self.is_menu_called();
+        // Dal dock, come dalla barra, si arriva a un menu anche senza mouse.
+        self.is_menu_called =
+            matches!(self.keyboard, Some(Part::Bar | Part::Dock)) || self.is_menu_called();
+        if menu == Menu::Launcher {
+            self.search = TextEdit::default();
+            self.scroll = 0.0;
+        }
+        self.leaving = self.leaving.filter(|_| menu == Menu::Leaving);
         self.menu = Some(menu);
     }
 
@@ -183,6 +333,7 @@ impl State {
     }
 
     fn close_menu(&mut self) {
+        self.leaving = None;
         if self.menu.take().is_some() {
             self.commands.push(Command::ReturnKeyboard);
         }
@@ -201,14 +352,19 @@ impl State {
         let Some(installed) = self.installed.get(index) else {
             return;
         };
-        if !self.is_running(&installed.name) {
-            self.commands.push(Command::Launch(installed.name.clone()));
+        let name = installed.name.clone();
+        if self.is_starting(&name) {
+            return;
+        }
+        if !self.is_running(&name) {
+            self.starting.push(name.clone());
+            self.commands.push(Command::Launch(name));
             return;
         }
         let ids: Vec<u32> = self
             .running
             .iter()
-            .filter(|(_, name)| *name == installed.name)
+            .filter(|(_, running)| *running == name)
             .map(|(id, _)| *id)
             .collect();
         let mut windows = self
@@ -234,33 +390,96 @@ impl State {
                 self.close_menu();
                 return;
             }
+            Action::Edit(SEARCH, command) => {
+                self.search.apply(command);
+                self.scroll = 0.0;
+                return;
+            }
+            Action::Submit(SEARCH) => {
+                if let Some(first) = search(&self.installed, self.search.text()).first() {
+                    self.open_from_launcher(*first);
+                }
+                return;
+            }
+            Action::Scroll(LIST, offset) => {
+                self.scroll = offset;
+                return;
+            }
             _ => return,
         };
         if id == WINDOWS {
             self.toggle(Menu::Windows);
         } else if id == USER {
             self.toggle(Menu::User);
-        } else if id == CLOSE {
+        } else if id == APPLICATIONS || id == LAUNCHER {
+            self.toggle(Menu::Launcher);
+        } else if id == CLOSE || id == CANCEL {
             self.close_menu();
         } else if id == LOG_OUT {
-            self.menu = None;
-            self.commands.push(Command::LogOut);
+            self.leave(End::LogOut);
+        } else if id == RESTART {
+            self.leave(End::Restart);
+        } else if id == SHUT_DOWN {
+            self.leave(End::ShutDown);
+        } else if id == FORCE {
+            if let Some(leaving) = self.leaving.take() {
+                self.menu = None;
+                self.commands.push(Command::End(leaving.end));
+            }
+        } else if id == FORGET {
+            self.applications.forget_recent();
+            self.commands.push(Command::SaveApplications);
         } else if let Some(index) = position(id, WINDOW, self.windows.len()) {
             self.menu = None;
             let number = self.windows[index].number;
             self.commands.push(Command::Activate(number));
         } else if let Some(index) = position(id, APPLICATION, self.installed.len()) {
             self.use_application(index);
+        } else if let Some(index) = position(id, PIN, self.installed.len()) {
+            if self
+                .applications
+                .toggle_favorite(&self.installed[index].name)
+            {
+                self.commands.push(Command::SaveApplications);
+            } else {
+                self.notice(format!(
+                    "Nel dock ci sono già {MAX_FAVORITES} applicazioni preferite: togline una e riprova."
+                ));
+            }
+        } else if let Some(index) = [FAVORITE, RECENT, FOUND]
+            .into_iter()
+            .find_map(|list| position(id, list, self.installed.len()))
+        {
+            self.open_from_launcher(index);
         }
+    }
+
+    fn open_from_launcher(&mut self, index: usize) {
+        // La tastiera torna alla finestra di prima finché non compare quella nuova.
+        self.close_menu();
+        self.use_application(index);
+    }
+
+    /// Chiede a tutte le applicazioni di chiudersi, e la sessione finisce quando non ci sono più finestre.
+    fn leave(&mut self, end: End) {
+        if self.windows.is_empty() {
+            self.menu = None;
+            self.commands.push(Command::End(end));
+            return;
+        }
+        let requests = self.windows.iter();
+        self.commands
+            .extend(requests.map(|window| Command::AskToClose(window.number)));
+        self.open_menu(Menu::Leaving);
+        self.leaving = Some(Leaving {
+            end,
+            is_late: false,
+        });
     }
 }
 
 /// Posizione di `id` tra gli elementi di un elenco.
-fn position(
-    id: nova_ui::core::WidgetId,
-    list: nova_ui::core::WidgetId,
-    count: usize,
-) -> Option<usize> {
+fn position(id: WidgetId, list: WidgetId, count: usize) -> Option<usize> {
     (0..count).find(|index| id == list.item(*index as u32))
 }
 
@@ -275,7 +494,11 @@ impl Application for Face<'_> {
         let layer = match self.part {
             Part::Bar => Some(layers::bar(self.state, theme, width)),
             Part::Dock => Some(layers::dock(self.state, theme)),
+            Part::Menu if self.state.menu == Some(Menu::Launcher) => {
+                Some(launcher::layer(self.state, theme))
+            }
             Part::Menu => layers::menu(self.state, theme),
+            Part::Note => layers::note(self.state, width),
         };
         layer.into_iter().collect()
     }

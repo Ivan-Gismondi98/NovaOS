@@ -6,7 +6,10 @@ use nova_permissions::Owner;
 use nova_theme::{Color, DockPlacement, MinuteOfDay, Mode, Motion, TextScale, ThemeError, themes};
 
 use crate::protocol::{Refusal, Reply, Request};
-use crate::{Appearance, Error, MAX_TEXT, NOON, Preferences, Transparency, appearance};
+use crate::{
+    Appearance, Applications, Error, MAX_FAVORITES, MAX_RECENT, MAX_TEXT, NOON, Preferences,
+    Transparency, appearance,
+};
 
 fn minute(hour: u8, minute: u8) -> MinuteOfDay {
     MinuteOfDay::new(hour, minute).unwrap()
@@ -232,4 +235,49 @@ fn messages_survive_the_trip() {
     for (kind, data) in [(100, &[1][..]), (103, &[5]), (103, &[]), (1, &[])] {
         assert_eq!(Reply::decode(kind, data), None, "{kind}");
     }
+}
+
+#[test]
+fn favorite_and_recent_applications_fit_in_a_message() {
+    let name = |index: usize| alloc::format!("{index:0>32}");
+    let mut applications = Applications::default();
+    for index in 0..MAX_FAVORITES {
+        assert!(applications.toggle_favorite(&name(index)));
+    }
+    assert!(!applications.toggle_favorite("altra"));
+    for index in 0..MAX_RECENT + 3 {
+        applications.launched(&name(index));
+    }
+    applications.launched(&name(5));
+    let recent = [5, 8, 7, 6, 4, 3].map(name);
+    assert_eq!(applications.recent(), recent);
+    let text = applications.to_string();
+    assert!(text.len() <= MAX_TEXT, "{}", text.len());
+    assert_eq!(Applications::parse(&text), Ok(applications.clone()));
+    let request = Request::SaveApplications(&text);
+    let mut buffer = [0; MAX_TEXT];
+    let (kind, data) = request.encode(&mut buffer).unwrap();
+    assert_eq!(Request::decode(kind, data), Some(request));
+
+    assert!(applications.toggle_favorite(&name(0)));
+    assert!(!applications.is_favorite(&name(0)));
+    assert_eq!(applications.favorites()[0], name(1));
+    applications.forget_recent();
+    assert!(applications.recent().is_empty());
+}
+
+#[test]
+fn wrong_application_lists_are_refused() {
+    let parse = |lines: &str| Applications::parse(&alloc::format!("versione = 1\n{lines}"));
+    let applications = parse("# mie\npreferita = files\nnovità = sì\nrecente = files").unwrap();
+    assert_eq!(applications.favorites(), ["files"]);
+    assert_eq!(applications.recent(), ["files"]);
+    assert_eq!(parse("preferita = a\npreferita = a"), Err(Error::Line));
+    assert_eq!(parse("preferita = ../a"), Err(Error::Value));
+    assert_eq!(parse("preferita"), Err(Error::Line));
+    assert_eq!(Applications::parse("preferita = a"), Err(Error::Version));
+    let many: String = (0..=MAX_RECENT)
+        .map(|index| alloc::format!("recente = a{index}\n"))
+        .collect();
+    assert_eq!(parse(&many), Err(Error::Line));
 }

@@ -1,6 +1,6 @@
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
+use alloc::{format, vec};
 
 use nova_theme::{
     Appearance, DockPlacement, MinuteOfDay, Preferences, ResolvedTheme, TextScale, TextStyle,
@@ -729,4 +729,55 @@ fn leaving_the_window_cancels_the_press() {
     app.send(&mut interaction, UiEvent::PointerLeft);
     app.send(&mut interaction, UiEvent::PointerReleased(point));
     assert!(!app.wifi);
+}
+
+/// Un campo di ricerca, due righe con un pulsante ciascuna.
+fn search_layer() -> Vec<Layer> {
+    let row = |index: u32, name: &str| {
+        Node::row([
+            Node::list_item(
+                WidgetId::new("riga").item(index),
+                "application",
+                name,
+                "Descrizione",
+            )
+            .with_initial(),
+            Node::icon_button(
+                WidgetId::new("segna").item(index),
+                "pin",
+                format!("Segna {name}"),
+            ),
+        ])
+    };
+    let field = Node::field(
+        WidgetId::new("cerca"),
+        "Cerca",
+        "Cerca",
+        &TextEdit::default(),
+    );
+    let root = Node::column([field, row(0, "Appunti"), row(1, "Ricette")]);
+    let area = Rect::new(0.0, 0.0, 400.0, 300.0);
+    [Layer::new(WidgetId::new("elenco"), "Elenco", area, root)].into()
+}
+
+#[test]
+fn arrows_go_from_the_search_to_the_results() {
+    let theme = theme(Preferences::default());
+    let frame = Frame::new(&theme, search_layer(), &Fixed);
+    let mut interaction = Interaction::default();
+    let mut press = |key| {
+        interaction.handle(&frame, UiEvent::KeyPressed(key));
+        interaction.pointed()
+    };
+    let row = |index| Some(WidgetId::new("riga").item(index));
+    assert_eq!(press(Key::Tab), Some(WidgetId::new("cerca")));
+    assert_eq!(press(Key::Down), row(0));
+    assert_eq!(press(Key::Down), row(1));
+    assert_eq!(press(Key::Tab), Some(WidgetId::new("segna").item(1)));
+    let nodes = frame.semantics(&interaction);
+    let node = nodes.iter().find(|node| node.name == "Ricette").unwrap();
+    assert_eq!(node.role, Role::ListItem);
+    assert_eq!(node.value.as_deref(), Some("Descrizione"));
+    let position = node.position.unwrap();
+    assert_eq!((position.index, position.count), (2, 2));
 }

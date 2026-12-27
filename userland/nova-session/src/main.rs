@@ -9,7 +9,8 @@ mod session;
 
 #[cfg(target_os = "nova")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    session::run()
+    // Il programma iniziale capisce così se l'utente vuole anche riavviare o spegnere.
+    std::process::exit(session::run()?)
 }
 
 #[cfg(not(target_os = "nova"))]
