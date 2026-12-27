@@ -311,7 +311,8 @@ Peso 6, non iniziata.
 - da fare: prove su più computer fisici ed elenco pubblico dei modelli
 - completa, `docs/development/prove-con-dati-alterati.md`: prove con dati alterati su formati, rete, messaggi e risposte dei dispositivi
 - QEMU, `chiamate`: programmi che chiamano il kernel a caso, da più processori insieme
-- da fare: controllo automatico delle dipendenze e revisione di sicurezza esterna
+- completa, `docs/decisions/0167-controllo-delle-librerie.md`: vulnerabilità note, licenze e provenienza delle librerie esterne
+- da fare: revisione di sicurezza esterna
 - da fare: prestazioni, energia e accessibilità misurate
 - da fare: versioni firmate e riproducibili
 - da fare: licenza e canale per le vulnerabilità

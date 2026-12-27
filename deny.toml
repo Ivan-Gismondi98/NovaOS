@@ -1,0 +1,42 @@
+# Regole di `cargo nova dependencies`, applicate da cargo-deny a tutte le librerie esterne.
+
+[advisories]
+# Vulnerabilità note, librerie ritirate e, solo per quelle scelte da NOVA OS, non più mantenute.
+yanked = "deny"
+unmaintained = "workspace"
+ignore = []
+
+[licenses]
+unused-allowed-license = "allow"
+unused-license-exception = "allow"
+# Una licenza che manca va valutata con LICENSES/README.md prima di aggiungerla.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+exceptions = [
+    # Il suo sorgente va reso disponibile a chi riceve il programma.
+    { crate = "ucs2", allow = ["MPL-2.0"] },
+    # Autorità di Mozilla: il testo della licenza accompagna i dati.
+    { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+]
+
+[licenses.private]
+# I programmi di NOVA OS, la cui licenza non è ancora scelta.
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

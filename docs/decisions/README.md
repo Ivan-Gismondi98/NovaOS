@@ -300,3 +300,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0164](0164-creazione-della-chiavetta.md) | Creazione della chiavetta avviabile | Approvata per delega, da rivedere |
 | [0165](0165-isolamento-amd.md) | Isolamento dei dispositivi sui computer AMD | Approvata per delega, da rivedere |
 | [0166](0166-piu-unita-e-aree-riservate.md) | Più unità di isolamento e aree riservate dal firmware | Approvata per delega, da rivedere |
+| [0167](0167-controllo-delle-librerie.md) | Controllo delle librerie esterne | Approvata per delega, da rivedere |

@@ -45,6 +45,7 @@ l'ultimo aggiornamento, e fissarle escluderebbe le correzioni di sicurezza.
 |---|---|---|---|---|---|
 | `rustup` | 1.29.4 | `static.rust-lang.org`, SHA-256 fissato nello script | `scripts/setup-ubuntu.sh`, nella home | 1.29.4 | MIT o Apache-2.0 |
 | Rust, Cargo, rustfmt, clippy | quella in `rust-toolchain.toml` | `static.rust-lang.org`, tramite rustup | `rustup toolchain install` | Rust e Cargo 1.100.1 | MIT o Apache-2.0 |
+| `cargo-deny`, facoltativo | 0.22.3 | crates.io | `cargo install --locked cargo-deny --version 0.22.3`, nella home | non installato | MIT o Apache-2.0 |
 
 Verifica: `scripts/check-prereqs.sh`. Rimozione: `rustup self uninstall`.
 `rust-toolchain.toml` include i target `x86_64-unknown-uefi` (dalla Fase 1), `x86_64-unknown-none` (dalla Fase 2) e `x86_64-unknown-linux-musl` (dalla Fase 14B), scaricati dalla stessa fonte. L'ultimo contiene la libreria C `musl` (licenza MIT): finisce solo nel programma di prova per Linux, non nel sistema.

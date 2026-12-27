@@ -7,6 +7,7 @@ mod cargo;
 mod check;
 mod cli;
 mod components;
+mod dependencies;
 mod desktop;
 mod disk;
 mod external;
@@ -74,6 +75,7 @@ fn main() -> ExitCode {
         Command::ChangeKey(options) => package::change_key(&options),
         Command::Package(options) => package::create(&options),
         Command::Repository(options) => repository::create(&options),
+        Command::Dependencies => dependencies::check(),
         Command::Progress => progress::update(),
         Command::Respond(folder) => repository::respond(&folder),
     };

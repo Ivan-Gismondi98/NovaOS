@@ -109,6 +109,7 @@ Limiti su NOVA OS: la larghezza del terminale non è nota, quindi vale 80 colonn
 1. Copiare `src`, `Cargo.toml`, licenza, README e registro delle modifiche della nuova versione.
 2. Applicare le correzioni in `patches/` ancora necessarie: `patch -p1 < ../patches/<file>` dalla cartella del componente.
 3. Eseguire `cargo nova check`.
-4. Se non serve più nessuna correzione, eliminare la copia e la voce in `[patch.crates-io]`.
+4. Cercare il componente tra le [vulnerabilità note](https://rustsec.org/advisories/): `cargo nova dependencies` non riconosce le copie modificate.
+5. Se non serve più nessuna correzione, eliminare la copia e la voce in `[patch.crates-io]`.
 
 Per un programma, aggiornare anche il suo `Cargo.lock` ed eseguire `cargo nova run --scenario std`.
