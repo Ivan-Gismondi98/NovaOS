@@ -66,7 +66,7 @@ pub const MAX_DISKS: usize = 4;
 /// Driver aggiunti con [`ADD_SOURCE`] e client aggiunti con [`ADD_CLIENT`].
 pub const MAX_SOURCES: usize = 4;
 pub const MAX_CLIENTS: usize = 4;
-/// Volumi in uso insieme. Il driver di un disco accoglie otto client, compreso il gestore.
+/// Volumi in uso insieme. Il driver di un disco accoglie altri client, come il gestore stesso.
 pub const MAX_ACTIVE: usize = 7;
 /// Volumi conosciuti.
 pub const MAX_VOLUMES: usize = 64;

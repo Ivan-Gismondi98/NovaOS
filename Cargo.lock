@@ -585,6 +585,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-disk-format"
+version = "0.0.0"
+dependencies = [
+ "nova-fat",
+ "nova-filesystem",
+ "nova-partition",
+ "nova-vfs",
+ "nova-volumes",
+]
+
+[[package]]
 name = "nova-disk-server"
 version = "0.0.0"
 dependencies = [
@@ -757,6 +768,7 @@ dependencies = [
  "nova-usb",
  "nova-usb-storage",
  "nova-vfs",
+ "nova-volume-name",
  "nova-volumes",
 ]
 
@@ -893,6 +905,7 @@ name = "nova-installer"
 version = "0.0.0"
 dependencies = [
  "nova-boot-slots",
+ "nova-disk-format",
  "nova-filesystem",
  "nova-install-plan",
  "nova-package",
@@ -1486,6 +1499,7 @@ name = "nova-storage"
 version = "0.0.0"
 dependencies = [
  "nova-block-client",
+ "nova-disk-format",
  "nova-fat",
  "nova-file-protocol",
  "nova-file-server",
@@ -1719,10 +1733,24 @@ version = "0.0.0"
 dependencies = [
  "nova-block",
  "nova-block-client",
+ "nova-disk-format",
  "nova-file-protocol",
  "nova-partition",
  "nova-rt",
+ "nova-volume-name",
  "nova-volumes",
+]
+
+[[package]]
+name = "nova-volume-name"
+version = "0.0.0"
+dependencies = [
+ "nova-exfat-image",
+ "nova-fat",
+ "nova-filesystem",
+ "nova-ntfs",
+ "nova-ntfs-image",
+ "nova-vfs",
 ]
 
 [[package]]

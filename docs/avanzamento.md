@@ -103,6 +103,8 @@ Peso 4, conclusa.
 - QEMU, `dischi-esterni`: file di dischi exFAT, comuni oltre i 32 GB
 - QEMU, `dischi-esterni`: file di dischi NTFS, preparati con Windows
 - QEMU, `dischi-esterni`: file creati, rinominati ed eliminati su chiavette FAT ed exFAT
+- QEMU, `dischi-esterni`: disco cancellato e preparato da capo, in exFAT o in ext4
+- QEMU, `dischi-esterni`: nome dei dischi e avviso se uno viene tolto durante una scrittura
 - da fare: scrittura di file sui dischi esterni e rimozione sicura per l'utente
 - da fare: altri dispositivi USB, come audio e telecamere
 - QEMU, `disco-sata`: dischi SATA

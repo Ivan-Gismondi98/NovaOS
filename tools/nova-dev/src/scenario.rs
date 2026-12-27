@@ -1060,12 +1060,12 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "dischi-esterni",
-        description: "file di chiavette preparate da altri sistemi, letti e mai modificati",
+        description: "file di chiavette preparate da altri sistemi, letti, modificati e preparati da capo",
         program: Program::Kernel,
         optional_data: false,
         programs: true,
         devices: Devices::ExternalDisks,
-        processor: Processor::Basic,
+        processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
@@ -1077,6 +1077,8 @@ pub(crate) const ALL: &[Scenario] = &[
             "Disco exFAT letto",
             "Disco NTFS letto",
             "Dischi FAT ed exFAT modificati",
+            "Disco tolto durante una scrittura",
+            "Disco illeggibile preparato",
             "Altri dischi esterni provati",
             "Driver dei dischi esterni chiuso",
             KERNEL_FINISHED,

@@ -3,6 +3,7 @@
 //! Ogni elemento di una cartella ha più descrizioni di seguito: la prima con date e tipo, poi quella con
 //! lunghezza e blocchi, infine il nome.
 
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -10,7 +11,7 @@ use nova_vfs::{Disk, Error, Info, Kind, Node, SECTOR};
 
 use crate::blocks::{Area, Blocks, Chain, Place, Width};
 use crate::entry::{ENTRY, Raw as Entry, Text, encode, seconds};
-use crate::{Element, Found};
+use crate::{Element, Found, NAME_LIMIT};
 
 const ENTRIES: u64 = (SECTOR / ENTRY) as u64;
 /// Elementi di una cartella, al massimo.
@@ -22,8 +23,9 @@ const PART: usize = 15;
 
 /// Tipi di descrizione.
 const END: u8 = 0;
-const BITMAP: u8 = 0x81;
-const UPPER_CASE: u8 = 0x82;
+pub(crate) const BITMAP: u8 = 0x81;
+pub(crate) const UPPER_CASE: u8 = 0x82;
+const VOLUME_NAME: u8 = 0x83;
 const FILE: u8 = 0x85;
 const CONTENT: u8 = 0xc0;
 const NAME: u8 = 0xc1;
@@ -179,6 +181,28 @@ impl Description {
             return Ok(upper);
         }
         Err(Error::Damaged)
+    }
+
+    /// Nome del volume, se è tra i primi elementi della cartella principale.
+    pub(crate) fn volume_name(
+        &self,
+        blocks: &mut Blocks<impl Disk>,
+    ) -> Result<Option<String>, Error> {
+        for index in 0..NAME_LIMIT {
+            match read_entry(blocks, self.root(), index)? {
+                None => break,
+                Some(entry) if entry[0] == END => break,
+                Some(entry) if entry[0] == VOLUME_NAME => {
+                    let units = entry[2..24].as_chunks().0.iter();
+                    let units = units.copied().map(u16::from_le_bytes);
+                    let name = char::decode_utf16(units.take(entry[1].into()));
+                    let name = name.map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER));
+                    return Ok(Some(name.collect()));
+                }
+                Some(_) => {}
+            }
+        }
+        Ok(None)
     }
 
     /// Blocchi e byte della mappa di quelli occupati.

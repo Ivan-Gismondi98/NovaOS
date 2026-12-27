@@ -47,6 +47,7 @@ nova-preferences = { path = "../../services/nova-preferences" }
 nova-repository = { path = "../../applications/nova-repository" }
 nova-repository-client = { path = "../../applications/nova-repository-client" }
 nova-screen = { path = "../../drivers/nova-screen" }
+nova-volume-name = { path = "../../storage/nova-volume-name" }
 nova-secrets = { path = "../../services/nova-secrets" }
 nova-secrets-protocol = { path = "../../services/nova-secrets-protocol" }
 nova-sound = { path = "../../drivers/nova-sound" }

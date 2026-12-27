@@ -18,7 +18,10 @@ mod changes;
 mod entry;
 mod exfat;
 mod fat;
+mod format;
 mod layout;
+
+use alloc::string::String;
 
 use nova_vfs::{Disk, Error, FileSystem, Info, Kind, Name, Node, Position, Space};
 
@@ -27,15 +30,42 @@ use cache::Sector;
 use changes::Changes;
 pub use changes::Now;
 use entry::{ShortName, Text};
+pub use format::format_exfat;
 use layout::Layout;
 
 /// Numero della cartella principale. Quello degli altri elementi indica dove si trova la loro descrizione sul disco, e
 /// non è mai zero.
 const ROOT: Node = Node(0);
+/// Elementi tra cui cercare il nome del volume: di solito è il primo.
+const NAME_LIMIT: u64 = 1024;
 
 enum Format {
     Fat(Layout),
     ExFat(exfat::Description),
+}
+
+/// Nome del volume, vuoto se non ne ha. Legge pochi settori.
+pub fn volume_name(disk: impl Disk) -> Result<String, Error> {
+    let (format, mut blocks) = open(disk)?;
+    let name = match &format {
+        Format::Fat(layout) => fat::volume_name(&mut blocks, layout),
+        Format::ExFat(description) => description.volume_name(&mut blocks),
+    }?;
+    Ok(name.unwrap_or_default())
+}
+
+/// Riconosce il formato dal primo settore.
+fn open<D: Disk>(mut disk: D) -> Result<(Format, Blocks<D>), Error> {
+    let mut first: Sector = [0; _];
+    disk.read(0, &mut first).map_err(|_| Error::Device)?;
+    let (format, area) = if exfat::Description::is_present(&first) {
+        let description = exfat::Description::read(&first, disk.sectors())?;
+        (Format::ExFat(description), description.area)
+    } else {
+        let layout = Layout::read(&first, disk.sectors())?;
+        (Format::Fat(layout), layout.area)
+    };
+    Ok((format, Blocks::new(disk, area)))
 }
 
 pub struct FatFileSystem<D> {
@@ -88,17 +118,8 @@ impl Found {
 
 impl<D: Disk> FatFileSystem<D> {
     /// Comincia a usare il filesystem, in sola lettura.
-    pub fn mount(mut disk: D) -> Result<Self, Error> {
-        let mut first: Sector = [0; _];
-        disk.read(0, &mut first).map_err(|_| Error::Device)?;
-        let (format, area) = if exfat::Description::is_present(&first) {
-            let description = exfat::Description::read(&first, disk.sectors())?;
-            (Format::ExFat(description), description.area)
-        } else {
-            let layout = Layout::read(&first, disk.sectors())?;
-            (Format::Fat(layout), layout.area)
-        };
-        let mut blocks = Blocks::new(disk, area);
+    pub fn mount(disk: D) -> Result<Self, Error> {
+        let (format, mut blocks) = open(disk)?;
         let free = match &format {
             Format::Fat(layout) => fat::count_free(&mut blocks, layout),
             Format::ExFat(description) => description.count_free(&mut blocks),

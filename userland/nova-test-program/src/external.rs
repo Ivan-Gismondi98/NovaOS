@@ -3,11 +3,12 @@
 use core::time::Duration;
 
 use nova_block::removable;
-use nova_file_protocol::{Access, Error, Options, Reply, Request};
+use nova_file_protocol::{Access, Error, MAX_LENGTH, Options, PROTOCOL, Reply, Request};
 use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
 use nova_rt::process::Program;
 use nova_usb_driver::MANIFEST;
 use nova_vfs::Kind;
+use nova_volumes::external::{Disk, DiskState, Losses, MAX_NAME};
 use nova_volumes::{
     ADD_CLIENT, ADD_SOURCE, DISK_LOST, DISK_READY, Id, OPEN, REFUSED, Refusal, SOURCE_LOST, State,
     Volume, external,
@@ -32,7 +33,7 @@ struct User {
 
 struct Answer {
     kind: u32,
-    data: [u8; Volume::LENGTH],
+    data: [u8; MAX_NAME],
     length: usize,
     handle: Option<Handle>,
 }
@@ -45,7 +46,7 @@ fn request(channel: &Channel, kind: u32, data: &[u8]) -> Answer {
         ..Message::default()
     };
     ok(channel.send(&mut message, None));
-    let mut data = [0; Volume::LENGTH];
+    let mut data = [0; MAX_NAME];
     let received = ok(channel.receive(&mut data, LIMIT));
     let [handle, ..] = received.handles;
     Answer {
@@ -83,6 +84,34 @@ impl User {
         }
     }
 
+    fn disk(&self, index: u32) -> Option<Disk> {
+        let answer = request(&self.channel, external::LIST_DISKS, &index.to_le_bytes());
+        match answer.kind {
+            external::DISK => Disk::decode(&answer.data[..answer.length]),
+            external::END => None,
+            _ => panic!("risposta inattesa"),
+        }
+    }
+
+    #[track_caller]
+    fn expect_name(&self, id: &Id, name: &str) {
+        let answer = request(&self.channel, external::NAME, id);
+        assert!(answer.kind == external::NAMED, "nome negato");
+        assert!(
+            answer.data[..answer.length] == *name.as_bytes(),
+            "nome errato"
+        );
+    }
+
+    fn losses(&self) -> Losses {
+        let answer = request(&self.channel, external::LOSSES, &[]);
+        assert!(answer.kind == external::LOST, "risposta inattesa");
+        match Losses::decode(&answer.data[..answer.length]) {
+            Some(losses) => losses,
+            None => panic!("risposta errata"),
+        }
+    }
+
     fn open(&self, id: &Id) -> Client {
         self.open_as(external::OPEN, id)
     }
@@ -91,7 +120,7 @@ impl User {
         let answer = request(&self.channel, kind, id);
         match (answer.kind, answer.handle) {
             (external::OPENED, Some(folder)) => Client::new(Channel(folder)),
-            _ => panic!("volume non aperto"),
+            _ => panic!("volume non aperto: {} {}", answer.kind, answer.data[0]),
         }
     }
 
@@ -150,6 +179,8 @@ pub(crate) fn use_external_disks(handle: u64) {
     client.expect_content("Relazione finale.txt", TEXT);
     client.expect_content("relazione FINALE.TXT", TEXT);
     client.expect_large("Vacanze al mare/foto.raw", LARGE);
+    // Anche mentre qualcuno usa il volume.
+    user.expect_name(&volume.id, "LE MIE FOTO");
     let _ = nova_rt::log("Disco esterno letto");
 
     // Il client non può scrivere, e nemmeno chi ha avviato il gestore.
@@ -166,6 +197,7 @@ pub(crate) fn use_external_disks(handle: u64) {
     user.wait();
     assert!(user.volume(0).is_none(), "volume ancora presente");
     user.expect_refusal(external::OPEN, &volume.id, Refusal::Missing);
+    user.expect_refusal(external::NAME, &volume.id, Refusal::Missing);
     expect_closed(&client.channel);
     let _ = nova_rt::log("Disco esterno tolto");
 
@@ -178,6 +210,7 @@ pub(crate) fn use_external_disks(handle: u64) {
         panic!("volume assente");
     };
     assert!((volume.disk, volume.sectors) == (1, 32_768));
+    user.expect_name(&volume.id, "");
     let client = user.open(&volume.id);
     client.expect_content("unico.txt", TEXT);
     assert!(client.try_open(Options::READ, "assente") != DENIED);
@@ -185,6 +218,7 @@ pub(crate) fn use_external_disks(handle: u64) {
         panic!("volume exFAT assente");
     };
     assert!((volume.disk, volume.sectors) == (2, 30_720));
+    user.expect_name(&volume.id, "PROVA");
     let exfat = user.open(&volume.id);
     exfat.expect_content("relazione finale.TXT", TEXT);
     exfat.expect_large("Vacanze al mare/foto.raw", LARGE);
@@ -206,6 +240,13 @@ pub(crate) fn use_external_disks(handle: u64) {
     let client = change(&user, 0, client);
     let exfat = change(&user, 1, exfat);
     let _ = nova_rt::log("Dischi FAT ed exFAT modificati");
+    // La memoria del gestore basta per tre servizi.
+    let Some(volume) = user.volume(1) else {
+        panic!("volume exFAT assente");
+    };
+    user.close(1, &volume.id);
+    prepare_disk(&manager, &user);
+    let _ = nova_rt::log("Disco illeggibile preparato");
     let _ = nova_rt::log("Altri dischi esterni provati");
 
     session.close(&controller);
@@ -235,7 +276,135 @@ fn change(user: &User, index: u32, reader: Client) -> Client {
     user.close(index, &volume.id);
     expect_closed(&reader.channel);
 
-    let client = user.open_as(external::CHANGE, &volume.id);
+    fill(user, index, &volume.id);
+
+    let reader = user.open(&volume.id);
+    reader.expect_content("Creata da NOVA OS/prova.txt", TEXT);
+    reader.expect_content("Creata da NOVA OS/Perché no.txt", TEXT);
+    reader
+}
+
+/// Cancella il primo disco, che non era leggibile, due volte e con formati diversi.
+fn prepare_disk(manager: &Manager, user: &User) {
+    let disks = [0, 1, 2, 3].map(|index| match user.disk(index) {
+        Some(disk) => disk,
+        None => panic!("disco assente"),
+    });
+    assert!(user.disk(4).is_none(), "disco inventato");
+    assert!(disks.map(|disk| disk.number) == [0, 1, 2, 3]);
+    let [disk, used, ..] = disks;
+    assert!(disk.state == DiskState::Unreadable && used.state == DiskState::Readable);
+    let data = |disk: &Disk, format| {
+        let mut data = [format; 17];
+        data[..16].copy_from_slice(&disk.key());
+        data
+    };
+    let refuse = |disk: &Disk, format, reason| {
+        user.expect_refusal(external::PREPARE, &data(disk, format), reason);
+    };
+    refuse(&disk, 0, Refusal::Request);
+    refuse(&used, 1, Refusal::Busy);
+    // Troppo piccolo per questo formato.
+    refuse(&disks[2], 2, Refusal::Unsupported);
+    user.expect_refusal(external::PREPARE, &disk.key(), Refusal::Request);
+    // Un disco collegato in un altro momento, o di un'altra dimensione.
+    for (connection, sectors) in [(1, 0), (0, 1)] {
+        let other = Disk {
+            connection: disk.connection + connection,
+            sectors: disk.sectors + sectors,
+            ..disk
+        };
+        refuse(&other, 1, Refusal::Missing);
+    }
+
+    let mut old = disk;
+    for format in [2, 1] {
+        let answer = request(&user.channel, external::PREPARE, &data(&old, format));
+        assert!(answer.kind == external::PREPARING, "preparazione negata");
+        refuse(&old, format, Refusal::Busy);
+        assert!(user.volume(3).is_none(), "volume di un disco cancellato");
+        expect_news(manager, DISK_READY, &[0, 0, 0, 0, 1, 0, 0, 0]);
+        let Some(new) = user.disk(0) else {
+            panic!("disco assente");
+        };
+        assert!(new.state == DiskState::Readable && new.connection != old.connection);
+        refuse(&old, format, Refusal::Missing);
+        let Some(volume) = user.volume(3) else {
+            panic!("volume nuovo assente");
+        };
+        assert!((volume.disk, volume.state) == (0, State::Idle));
+        fill(user, 3, &volume.id);
+        if format == 2 {
+            old = lose_changes(manager, user, &volume.id);
+        }
+    }
+}
+
+/// Il disco viene tolto mentre un programma vi scrive, poi ricollegato.
+fn lose_changes(manager: &Manager, user: &User, id: &Id) -> Disk {
+    assert!(user.losses() == Losses::default(), "modifiche già perse");
+    let client = user.open_as(external::CHANGE, id);
+    let _ = nova_rt::log("Disco da togliere durante una scrittura");
+    let path = "Cartella perduta".as_bytes();
+    let requests = [
+        Request::CreateDirectory { path },
+        Request::Remove {
+            kind: Kind::Directory,
+            path,
+        },
+    ];
+    let mut requests = requests.iter().cycle();
+    while requests
+        .next()
+        .is_some_and(|request| succeeds(&client.channel, request))
+    {}
+    expect_news(manager, DISK_LOST, &[0; 4]);
+    let end = nova_rt::now() + Duration::from_secs(20);
+    while user.losses().count == 0 {
+        assert!(nova_rt::now() < end, "modifiche perse senza avviso");
+        ok(nova_rt::sleep(Duration::from_millis(10)));
+    }
+    let expected = Losses {
+        count: 1,
+        volume: *id,
+    };
+    assert!(user.losses() == expected, "avviso errato");
+    let _ = nova_rt::log("Disco tolto durante una scrittura");
+
+    expect_news(manager, DISK_READY, &[0, 0, 0, 0, 1, 0, 0, 0]);
+    let client = user.open(id);
+    client.expect_content("Creata da NOVA OS/prova.txt", TEXT);
+    user.close(3, id);
+    match user.disk(0) {
+        Some(disk) => disk,
+        None => panic!("disco assente"),
+    }
+}
+
+/// Falso anche se il canale è chiuso.
+fn succeeds(channel: &Channel, request: &Request<'_>) -> bool {
+    let mut data = [0; MAX_LENGTH];
+    let Some((kind, length)) = request.encode(&mut data) else {
+        return false;
+    };
+    let mut message = Message {
+        protocol: PROTOCOL,
+        kind,
+        data: &data[..length],
+        ..Message::default()
+    };
+    if channel.send(&mut message, None).is_err() {
+        return false;
+    }
+    let received = channel.receive(&mut data, LIMIT);
+    received.is_ok_and(|received| {
+        Reply::decode(received.kind, &data[..received.length]) == Some(Reply::Done)
+    })
+}
+
+/// Crea, rinomina ed elimina file, poi chiude il volume.
+fn fill(user: &User, index: u32, id: &Id) {
+    let client = user.open_as(external::CHANGE, id);
     let folder = b"Creata da NOVA OS";
     client.succeed(Request::CreateDirectory { path: folder });
     client.write("Creata da NOVA OS/prova.txt", TEXT);
@@ -250,13 +419,8 @@ fn change(user: &User, index: u32, reader: Client) -> Client {
         kind: Kind::File,
         path,
     });
-    user.close(index, &volume.id);
+    user.close(index, id);
     expect_closed(&client.channel);
-
-    let reader = user.open(&volume.id);
-    reader.expect_content("Creata da NOVA OS/prova.txt", TEXT);
-    reader.expect_content("Creata da NOVA OS/Perché no.txt", TEXT);
-    reader
 }
 
 #[track_caller]
@@ -274,6 +438,8 @@ fn refuse_bad_requests(manager: &Manager, user: &User) {
         (external::WATCH, &[0]),
         (external::LIST, &[0; 3]),
         (external::OPEN, &[0; 15]),
+        (external::NAME, &[0; 15]),
+        (external::LOSSES, &[0]),
         (99, &[]),
     ] {
         user.expect_refusal(kind, data, Refusal::Request);

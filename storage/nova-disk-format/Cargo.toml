@@ -1,0 +1,18 @@
+[package]
+name = "nova-disk-format"
+description = "Preparazione dei dischi esterni di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-fat = { path = "../nova-fat" }
+nova-filesystem = { path = "../nova-filesystem" }
+nova-partition = { path = "../nova-partition" }
+nova-vfs = { path = "../nova-vfs" }
+nova-volumes = { path = "../nova-volumes" }
+
+[lints]
+workspace = true

@@ -11,6 +11,7 @@ use crate::volume::{Layout, long, short, word};
 pub(crate) const INFORMATION: u32 = 0x10;
 /// Attributi che stanno in altre descrizioni.
 pub(crate) const LIST: u32 = 0x20;
+pub(crate) const VOLUME_NAME: u32 = 0x60;
 pub(crate) const DATA: u32 = 0x80;
 pub(crate) const INDEX_ROOT: u32 = 0x90;
 pub(crate) const INDEX_BLOCKS: u32 = 0xa0;

@@ -68,5 +68,5 @@ Sempre in QEMU, scenario `copie`: su un disco USB ext4 il programma fa una copia
 - L'elenco di una copia sta tutto in memoria durante il ripristino.
 - Un solo programma per volta può modificare un archivio.
 - Un file modificato durante la copia può risultare in parte vecchio e in parte nuovo.
-- Il disco deve essere già formattato in ext4: NOVA OS non formatta ancora i dischi esterni.
+- Il disco deve essere ext4. NOVA OS lo può [preparare](dischi-esterni.md#preparare-un-disco), ma manca l'interfaccia.
 - Si copia solo la cartella personale, e se le copie non riescono l'utente sente un suono ma non legge un avviso.
