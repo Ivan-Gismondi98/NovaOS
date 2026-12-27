@@ -910,6 +910,8 @@ dependencies = [
  "nova-driver-manifest",
  "nova-ethernet",
  "nova-ethernet-port",
+ "nova-intel-ethernet",
+ "nova-registers",
  "nova-rt",
  "nova-virtio",
 ]
@@ -1184,6 +1186,13 @@ dependencies = [
  "nova-partition",
  "nova-system-image",
  "nova-vfs",
+]
+
+[[package]]
+name = "nova-intel-ethernet"
+version = "0.0.0"
+dependencies = [
+ "nova-registers",
 ]
 
 [[package]]

@@ -1,4 +1,4 @@
-//! Avvio del driver della scheda di rete virtuale.
+//! Avvio del driver delle schede di rete.
 
 #![no_std]
 #![no_main]

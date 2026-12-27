@@ -5,16 +5,17 @@ use nova_rt::device::Control;
 use nova_rt::ipc::Handle;
 use nova_virtio::{Buffer, Registers, Transport};
 
-pub(crate) const COUNT: usize = 64;
+use crate::card::COUNT;
+
 /// Byte di un posto: intestazione VirtIO e pacchetto.
 const SLOT: usize = 2048;
 /// Intestazione prima di ogni pacchetto. Azzerata significa che non si usano funzioni aggiuntive.
-pub(crate) const PREFIX: usize = 12;
+const PREFIX: usize = 12;
 
 const _: () = assert!(PREFIX + MAX_PACKET <= SLOT);
 
 /// Coda di una direzione, con la memoria per i suoi pacchetti.
-pub(crate) struct Buffers {
+pub(super) struct Buffers {
     queue: InterruptQueue,
     memory: Registers,
     /// Indirizzo di `memory` per la scheda.
@@ -26,7 +27,7 @@ pub(crate) struct Buffers {
 }
 
 impl Buffers {
-    pub(crate) fn new(control: &Control, transport: &Transport, index: u16) -> Result<Self, Error> {
+    pub(super) fn new(control: &Control, transport: &Transport, index: u16) -> Result<Self, Error> {
         let memory = control.map_memory(COUNT * SLOT)?;
         Ok(Self {
             queue: InterruptQueue::new(control, transport, index, COUNT as u16)?,
@@ -40,16 +41,16 @@ impl Buffers {
         })
     }
 
-    pub(crate) fn interrupt(&self) -> &Handle {
+    pub(super) fn interrupt(&self) -> &Handle {
         self.queue.interrupt()
     }
 
-    pub(crate) fn has_room(&self) -> bool {
+    pub(super) fn has_room(&self) -> bool {
         self.free_count > 0
     }
 
     /// Affida alla scheda tutti i posti liberi, in cui scriverà i pacchetti ricevuti.
-    pub(crate) fn offer(&mut self) -> Result<(), Error> {
+    pub(super) fn offer(&mut self) -> Result<(), Error> {
         while self.has_room() {
             self.submit(PREFIX + MAX_PACKET, true)?;
         }
@@ -57,7 +58,7 @@ impl Buffers {
     }
 
     /// Affida alla scheda un pacchetto da inviare. Deve esserci posto.
-    pub(crate) fn send(&mut self, packet: &[u8]) -> Result<(), Error> {
+    pub(super) fn send(&mut self, packet: &[u8]) -> Result<(), Error> {
         let slot = self.next_slot()?;
         self.memory.write_bytes(slot, &[0; PREFIX]);
         self.memory.write_bytes(slot + PREFIX, packet);
@@ -86,13 +87,13 @@ impl Buffers {
     }
 
     /// Avvisa la scheda dei posti che le sono stati affidati.
-    pub(crate) fn notify(&self) {
+    pub(super) fn notify(&self) {
         self.queue.notify();
     }
 
     /// Riprende un posto che la scheda ha finito di usare. Se c'è `target` vi copia il pacchetto e ne
     /// restituisce la lunghezza, che la scheda può aver scelto a caso.
-    pub(crate) fn take(
+    pub(super) fn take(
         &mut self,
         target: Option<&mut [u8; MAX_PACKET]>,
     ) -> Result<Option<usize>, Error> {

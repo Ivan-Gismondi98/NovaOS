@@ -621,6 +621,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Reserved
             | Devices::Disks(_)
             | Devices::Network
+            | Devices::IntelNetwork(_)
             | Devices::Sound
             | Devices::Screens
             | Devices::Inputs
@@ -678,7 +679,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     // Solo dietro una porta PCI Express un dispositivo offre il ripristino.
     let port = |index| format!("pcie-root-port,id=port{index},chassis={}", index + 1);
     match devices {
-        Devices::None | Devices::Network | Devices::Sound => {}
+        Devices::None | Devices::Network | Devices::IntelNetwork(_) | Devices::Sound => {}
         Devices::Nodes => {
             add("-smp", "sockets=2,cores=2,threads=2".into());
             for (node, processors) in ["0-3", "4-7"].into_iter().enumerate() {
@@ -984,6 +985,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     if matches!(
         devices,
         Devices::Network
+            | Devices::IntelNetwork(_)
             | Devices::LinuxNetwork
             | Devices::LinuxApplications
             | Devices::LinuxTools(_)
@@ -997,7 +999,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         // indietro ciò che riceve. Il suo indirizzo e quello della scheda sono anche in
         // userland/nova-test-program, `network.rs`. Per i permessi, i programmi per Linux e la pagina
         // della rete risponde invece la rete simulata da questo programma, che offre anche i nomi.
-        let network = if devices == Devices::Network {
+        let network = if matches!(devices, Devices::Network | Devices::IntelNetwork(_)) {
             "user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat".into()
         } else if matches!(devices, Devices::Repository | Devices::Slots(_)) {
             // Per ogni connessione QEMU avvia di nuovo questo programma, che risponde con un file.
@@ -1028,10 +1030,14 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         };
         add("-device", port(8));
         add("-netdev", network);
+        let card = match devices {
+            Devices::IntelNetwork(card) => card.into(),
+            _ => format!("virtio-net-pci,{isolated}"),
+        };
         add(
             "-device",
             format!(
-                "virtio-net-pci,{isolated},bus=port8,netdev=rete0,id={},mac=52:54:00:4e:4f:56,romfile=",
+                "{card},bus=port8,netdev=rete0,id={},mac=52:54:00:4e:4f:56,romfile=",
                 network::CARD
             ),
         );

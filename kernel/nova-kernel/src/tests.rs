@@ -100,7 +100,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "driver" => check_drivers(info),
         "disco" | "disco-nvme" => check_disks(info),
         "disco-sata" => check_sata(info),
-        "rete" => check_network(info),
+        "rete" | "rete-intel" | "rete-intel-server" => check_network(info),
         "audio" => check_sound(info),
         "schermo-avvio" => check_firmware_screen(info),
         "schermo" => check_screens(info),
@@ -1725,8 +1725,10 @@ fn check_sata(info: &BootInfo<'_>) {
 }
 
 fn network_card() -> Object {
+    /// VirtIO e le due schede Intel.
+    const CARDS: [(u16, u16); 3] = [(0x1af4, 0x1041), (0x8086, 0x10d3), (0x8086, 0x10c9)];
     let is_card =
-        |device: &Arc<Device>| (device.function.vendor, device.function.device) == (0x1af4, 0x1041);
+        |device: &Arc<Device>| CARDS.contains(&(device.function.vendor, device.function.device));
     let card = device::all().into_iter().find(is_card);
     let Some(card) = card.map(Object::Device) else {
         panic!("scheda di rete assente");
