@@ -29,6 +29,22 @@ Nell'ultimo caso qualcosa è cambiato, ma non si sa che cosa: può essere una da
 - Un nome che indica un file inesistente.
 - Attributi aggiuntivi o registro danneggiati.
 
+## Ciò che si perderebbe
+
+Quando un danno non si può correggere, `losses` elenca i file e le cartelle coinvolti, uno per uno. Legge soltanto: anche le modifiche rimaste in sospeso si completano in memoria.
+
+| Danno | Che cosa si sa |
+|---|---|
+| Contenuto non più raggiungibile per intero | Dimensione, e quanti byte si trovano ancora |
+| Blocchi in comune | Dimensione, e gli altri file coinvolti |
+| Cartella danneggiata | Quanti nomi si leggono ancora |
+| Nome senza file, attributi non validi | Il percorso. Il contenuto del file non è coinvolto |
+| Registro danneggiato | Solo questo: il resto si conosce dopo averlo risolto |
+
+Ogni file porta tutti i suoi percorsi. Se una cartella superiore è persa, il percorso comincia da ciò che resta. Se la descrizione del file è cambiata, la dimensione non viene indicata, perché può essere sbagliata.
+
+È la prima delle quattro tappe della decisione [0193](../decisions/0193-riparazione-che-elimina.md). Seguiranno il recupero su un altro disco, l'eliminazione con una conferma per ogni file e la finestra per l'utente.
+
 ## Interruzioni
 
 Ogni correzione dipende solo da ciò che è sul disco, quindi dopo un'interruzione si ripete da capo. Intanto il filesystem risulta con errori e si apre in sola lettura.
@@ -40,9 +56,10 @@ Su Linux, con `e2fsck` come giudice indipendente:
 - dischi integri creati da Linux, anche con blocchi piccoli, senza extent e senza somme di controllo, e da NOVA OS: nessun falso allarme;
 - ogni tipo di danno della prima tabella, confrontando il contenuto di tutti i file prima e dopo;
 - un'interruzione a ogni scrittura, seguita da una nuova riparazione;
-- fino a tre byte cambiati a caso nelle strutture: 150 volte per ognuno dei cinque dischi, 12 in `cargo nova check`. Nessun danno sfuggito, nessuna riparazione respinta da `e2fsck`, nessun file perso.
+- fino a tre byte cambiati a caso nelle strutture: 150 volte per ognuno dei cinque dischi, 12 in `cargo nova check`. Nessun danno sfuggito, nessuna riparazione respinta da `e2fsck`, nessun file perso, e l'elenco delle perdite mai vuoto quando la riparazione si rifiuta;
+- percorsi, dimensioni e parti leggibili di file, cartelle e attributi danneggiati apposta.
 
-`cargo nova fuzz ext4-riparazione` prova anche dischi preparati apposta per trarre in inganno. In QEMU, nello scenario `recupero` il disco perde anche le mappe dello spazio libero dei dati, e il supporto le ricostruisce.
+`cargo nova fuzz ext4-riparazione` prova anche dischi preparati apposta per trarre in inganno. In QEMU, nello scenario `recupero` il disco perde anche le mappe dello spazio libero dei dati, e il supporto le ricostruisce. Prima danneggia una cartella in una copia in memoria, e controlla che l'elenco indichi solo quella.
 
 ## Limiti attuali
 
@@ -51,6 +68,7 @@ Su Linux, con `e2fsck` come giudice indipendente:
 - Senza somme di controllo, come nei dischi preparati da sistemi vecchi, alcuni valori sbagliati della descrizione non si riconoscono.
 - Rifiuta i filesystem che usano funzioni non previste, come cifratura e quote.
 - Non elimina i nomi che non portano a nulla e non separa due file con blocchi in comune: serve una scelta dell'utente, prevista dalla decisione [0193](../decisions/0193-riparazione-che-elimina.md) e non ancora realizzata.
-- I file danneggiati si indicano con il numero, non con il percorso.
+- L'elenco delle perdite si ferma a 10 000 problemi, e a 64 percorsi per file. Se un settore non si legge, l'esame si interrompe.
+- Le parti di un file mai scritte non si distinguono da quelle perse.
 - In memoria tiene le mappe dell'intero disco: circa 32 MiB per ogni TiB, più qualche decina di byte per file. La durata su un disco grande non è stata misurata.
 - Provato solo con dischi simulati.

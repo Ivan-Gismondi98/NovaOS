@@ -320,6 +320,8 @@ fn damaged_data_is_repaired_only_when_asked() {
     let report = inspect(&mut device).unwrap();
     let found = check_data(&mut device, &report).unwrap();
     assert_eq!(found.problems(), [Problem::Map(0)]);
+    let losses = data_losses(&mut device, &report, || 1).unwrap();
+    assert!(losses.list.is_empty() && !losses.is_partial);
     assert!(device.0 == damaged);
 
     let outcome = repair_data(&mut device, &report, || 1).unwrap();

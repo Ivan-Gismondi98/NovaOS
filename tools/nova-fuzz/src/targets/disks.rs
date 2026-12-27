@@ -518,6 +518,16 @@ fn repair_ext4(data: &[u8]) {
     let Ok(found) = nova_ext4_check::examine(&mut &mut disk) else {
         return;
     };
+    if let Ok(losses) = nova_ext4_check::losses(&mut &mut disk, || 1) {
+        // Finché restano modifiche in sospeso l'esame non vede gli altri danni.
+        let is_pending = found
+            .problems()
+            .contains(&nova_ext4_check::Problem::Pending);
+        assert!(
+            is_pending || losses.list.is_empty() == found.is_repairable(),
+            "elenco delle perdite errato"
+        );
+    }
     assert!(disk.content == before, "l'esame ha scritto");
     let Ok(outcome) = nova_ext4_check::repair(&mut &mut disk, || 1) else {
         return;

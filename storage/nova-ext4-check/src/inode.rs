@@ -103,6 +103,24 @@ impl Inode {
         u32_at(&self.raw, 0x20)
     }
 
+    pub(crate) fn has_extents(&self) -> bool {
+        self.flags() & EXTENTS != 0
+    }
+
+    /// Dove cominciano gli elenchi dei blocchi, o il testo di un collegamento breve.
+    pub(crate) fn area(&self) -> &[u8] {
+        &self.raw[BLOCKS..BLOCKS + BLOCKS_LENGTH]
+    }
+
+    fn is_short_link(&self) -> bool {
+        self.kind() == Some(Kind::Link) && !self.has_extents() && self.size() < 60
+    }
+
+    /// Falso se al posto dei blocchi c'è altro.
+    pub(crate) fn has_blocks(&self) -> bool {
+        !self.is_short_link() && !matches!(self.kind(), Some(Kind::Special(_)))
+    }
+
     pub(crate) fn is_indexed(&self) -> bool {
         self.flags() & INDEXED != 0
     }
@@ -226,9 +244,8 @@ impl Inode {
             is_directory: kind == Kind::Directory,
             ..Content::default()
         };
-        let area = &self.raw[BLOCKS..BLOCKS + BLOCKS_LENGTH];
-        let is_short_link = kind == Kind::Link && self.flags() & EXTENTS == 0 && self.size() < 60;
-        if is_short_link {
+        let area = self.area();
+        if self.is_short_link() {
             let (text, rest) = area.split_at(self.size() as usize);
             if text.is_empty() || text.contains(&0) || rest[0] != 0 {
                 return Err(Bad::Damaged);
@@ -238,7 +255,7 @@ impl Inode {
             if self.flags() & (EXTENTS | INDEXED) != 0 || self.size() != 0 {
                 return Err(Bad::Damaged);
             }
-        } else if self.flags() & EXTENTS != 0 {
+        } else if self.has_extents() {
             let mut walk = Walk {
                 seed: self.seed(&volume.superblock),
                 volume,

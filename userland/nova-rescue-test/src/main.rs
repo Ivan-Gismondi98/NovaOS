@@ -20,6 +20,7 @@ use nova_install_medium::Medium;
 use nova_install_plan::{Content, Mode, Plan, Sizes};
 use nova_installer::Source;
 use nova_partition::Guid;
+use nova_recovery::{Damage, Losses, Overlay};
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle};
 use nova_supervision::rescue::{DISK, MEDIUM, PROTOCOL, RESTART_CODE, START};
@@ -112,6 +113,8 @@ enum Problem {
     Install(nova_installer::Error),
     Plan(nova_install_plan::Refusal),
     Image(nova_system_image::ImageError),
+    /// L'elenco di ciò che si perderebbe non è quello atteso.
+    Losses(Losses),
     /// Il disco contiene altro.
     Occupied,
     Source,
@@ -145,6 +148,7 @@ fn work(medium: &mut Remote, disk: &mut Remote) -> Result<(), Problem> {
                 report = nova_recovery::inspect(disk).map_err(Problem::Recovery)?;
                 log!("Tabella delle partizioni ricostruita");
             }
+            examine_losses(disk, &report)?;
             let data = nova_recovery::repair_data(disk, &report, now).map_err(Problem::Recovery)?;
             if !data.left.is_clean() {
                 return Err(Problem::Data(data.left));
@@ -167,6 +171,52 @@ fn work(medium: &mut Remote, disk: &mut Remote) -> Result<(), Problem> {
         Err(error) => return Err(Problem::Recovery(error)),
     }
     Ok(())
+}
+
+/// Danneggia un file o una cartella soltanto in memoria: l'elenco deve indicare quello, e il disco vero restare intatto.
+fn examine_losses(disk: &mut Remote, report: &nova_recovery::Report) -> Result<(), Problem> {
+    let losses = nova_recovery::data_losses(disk, report, now).map_err(Problem::Recovery)?;
+    if losses != Losses::default() {
+        return Err(Problem::Losses(losses));
+    }
+    let mut copy = Overlay::new(disk);
+    damage_file(&mut copy, report.parts.data.first).map_err(|_| Problem::Disk)?;
+    let losses = nova_recovery::data_losses(&mut copy, report, now).map_err(Problem::Recovery)?;
+    let [loss] = &losses.list[..] else {
+        return Err(Problem::Losses(losses));
+    };
+    let ([path], Damage::Content { .. }) = (&loss.paths[..], &loss.damage) else {
+        return Err(Problem::Losses(losses));
+    };
+    let path = String::from_utf8_lossy(&path.bytes);
+    log!("Si perderebbe solo {path}: {:?}", loss.damage);
+    Ok(())
+}
+
+/// Rovina l'elenco dei blocchi del primo file, o cartella, dopo quelli interni.
+fn damage_file(disk: &mut impl Disk, first: u64) -> Result<(), DiskError> {
+    const BLOCK: usize = 4096;
+    const FILE: usize = 256;
+    const INTERNAL: usize = 11;
+    let read = |disk: &mut _, block: u64| {
+        let mut data = vec![0; BLOCK];
+        Disk::read(disk, first + block * 8, &mut data).map(|()| data)
+    };
+    let groups = read(disk, 1)?;
+    let table = groups[8..]
+        .first_chunk()
+        .map(|bytes| u32::from_le_bytes(*bytes));
+    let table = u64::from(table.ok_or(DiskError)?);
+    for index in 0..16 {
+        let mut data = read(disk, table + index)?;
+        let skipped = if index == 0 { INTERNAL } else { 0 };
+        let mut files = data.as_chunks_mut::<FILE>().0.iter_mut().skip(skipped);
+        if let Some(file) = files.find(|file| matches!(file[1] >> 4, 4 | 8)) {
+            file[0x28..0x28 + 60].fill(0xff);
+            return disk.write(first + (table + index) * 8, &data);
+        }
+    }
+    Err(DiskError)
 }
 
 fn install(

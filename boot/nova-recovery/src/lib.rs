@@ -14,7 +14,9 @@ use alloc::vec;
 use core::cell::RefCell;
 
 use nova_boot_slots::{COPIES, STATE_PARTITION, Sector, Slot, State, Status, Version};
-pub use nova_ext4_check::{Outcome, Problem, Report as DataReport};
+pub use nova_ext4_check::{
+    Damage, Loss, Losses, Outcome, Overlay, Path, Problem, Report as DataReport,
+};
 use nova_filesystem::{Disk, DiskError, Ext4FileSystem, Now};
 use nova_install_plan::{EFI_SYSTEM, SYSTEM_BOOT};
 use nova_installer::{Area, Source, write_checked, write_system};
@@ -217,6 +219,12 @@ pub fn verify<D: Disk>(
 pub fn check_data<D: Disk>(disk: &mut D, report: &Report) -> Result<DataReport, Error> {
     let mut area = Area::read_only(disk, report.parts.data);
     Ok(nova_ext4_check::examine(&mut &mut area)?)
+}
+
+/// Elenca i file che la riparazione dei dati non può correggere, e quanto se ne legge ancora. Non modifica il disco.
+pub fn data_losses<D: Disk>(disk: &mut D, report: &Report, now: Now) -> Result<Losses, Error> {
+    let mut area = Area::read_only(disk, report.parts.data);
+    Ok(nova_ext4_check::losses(&mut &mut area, now)?)
 }
 
 /// Corregge il filesystem dei dati, se si può fare senza perdere nulla. Altrimenti non scrive.

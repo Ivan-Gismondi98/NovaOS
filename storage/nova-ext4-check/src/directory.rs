@@ -63,6 +63,35 @@ pub(crate) fn entries(data: &[u8], has_sum: bool) -> Option<Vec<Entry<'_>>> {
     (!has_sum || is_sealed()).then_some(found)
 }
 
+/// Numeri e nomi che si leggono ancora in un blocco, fino al primo elemento non valido.
+pub(crate) fn readable(data: &[u8]) -> Vec<(u32, &[u8])> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(entry) = data.get(at..).filter(|entry| entry.len() >= SEAL) {
+        let space = usize::from(u16_at(entry, 4));
+        let length = usize::from(entry[6]);
+        if space < SEAL
+            || !space.is_multiple_of(4)
+            || space > entry.len()
+            || HEADER + length > space
+        {
+            break;
+        }
+        let number = u32_at(entry, 0);
+        let name = &entry[HEADER..HEADER + length];
+        if number != 0 {
+            if name.is_empty() || name.contains(&0) || name.contains(&b'/') {
+                break;
+            }
+            if !matches!(name, b"." | b"..") {
+                found.push((number, name));
+            }
+        }
+        at += space;
+    }
+    found
+}
+
 pub(crate) fn is_intact(data: &[u8], seed: u32) -> bool {
     let end = data.len() - SEAL;
     last(data) == sum(seed, &data[..end])

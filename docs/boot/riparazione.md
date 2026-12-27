@@ -13,7 +13,7 @@ L'esame legge soltanto. Riporta:
 - se si può tornare alla versione precedente;
 - se il filesystem dei dati si può aprire.
 
-A parte si può chiedere il [controllo completo dei dati](../storage/controllo-ext4.md), che legge ogni file e cartella.
+A parte si può chiedere il [controllo completo dei dati](../storage/controllo-ext4.md), che legge ogni file e cartella. Se trova danni irrecuperabili, elenca i [file che si perderebbero](../storage/controllo-ext4.md#ciò-che-si-perderebbe).
 
 Ogni versione si può anche confrontare con l'immagine firmata da cui proviene: il [volume del sistema](versioni-del-sistema.md#disco) non cambia mai durante l'uso, quindi ogni differenza è un'alterazione.
 
