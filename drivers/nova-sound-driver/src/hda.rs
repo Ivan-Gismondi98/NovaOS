@@ -285,7 +285,13 @@ impl Card for HdaCard {
         let mut moved = false;
         while side.sound.has_room() {
             match port.take_bytes(&mut self.data) {
-                Ok(true) => side.sound.push(&self.data),
+                Ok(true) => {
+                    if side.sound.is_running() {
+                        // Dall'ultima lettura può essere passato molto tempo.
+                        self.finished += side.sound.update(side.stream.position());
+                    }
+                    side.sound.push(&self.data);
+                }
                 Ok(false) => break,
                 Err(broken) => return Ok(Err(broken)),
             }
@@ -303,8 +309,7 @@ impl Card for HdaCard {
         let Some(side) = &mut self.input else {
             return Ok(Ok(()));
         };
-        side.sound.update(side.stream.position());
-        while side.sound.take(&mut self.data) {
+        while side.sound.take(&mut self.data, || side.stream.position()) {
             // Senza posto nella porta il periodo va perso.
             if let Err(broken) = port.send_bytes(&self.data) {
                 return Ok(Err(broken));

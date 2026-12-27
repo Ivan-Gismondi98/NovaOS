@@ -24,7 +24,7 @@ Una scheda HDA è composta da un controller, uguale per tutti, e da uno o più *
 
 Il codec avvisa quando si collegano le cuffie, e gli altoparlanti tacciono finché non si tolgono.
 
-La scheda percorre in continuazione una memoria di 32 periodi e segnala la fine di ognuno. Un periodo suonato torna silenzioso, così un ritardo si sente come una pausa e non come un suono ripetuto. Dopo tre secondi di silenzio la scheda si ferma.
+La scheda percorre in continuazione una memoria di 32 periodi e segnala la fine di ognuno. Un periodo suonato torna silenzioso, così un ritardo si sente come una pausa e non come un suono ripetuto. Se la fila si svuota nel mezzo di un suono, il driver riprende 40 millisecondi più avanti: una pausa sola invece di molte, finché dura il ritardo. Prima di ogni periodo rilegge la posizione della scheda, per non scrivere dove è già passata; registrando, scarta un periodo che la scheda ha ricominciato a scrivere durante la copia. Dopo tre secondi di silenzio la scheda si ferma.
 
 ## Uso
 

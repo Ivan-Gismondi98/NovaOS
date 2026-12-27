@@ -156,7 +156,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 - Unisce i suoni di più programmi, con volume generale e per programma, bassi, acuti e posizione tra sinistra e destra.
 - Registra dal microfono solo con il permesso dell'utente, che si può ritirare durante l'uso.
-- Usa le schede Intel HDA, quelle di quasi tutti i computer. Trova da solo altoparlanti, cuffie e microfono; con le cuffie collegate gli altoparlanti tacciono. Finora è provato solo con schede simulate.
+- Usa le schede Intel HDA, quelle di quasi tutti i computer. Trova da solo altoparlanti, cuffie e microfono; con le cuffie collegate gli altoparlanti tacciono. Se il computer è molto occupato si può sentire una breve pausa, ma il suono non si perde. Finora è provato solo con schede simulate.
 - Contiene i 40 suoni ufficiali di NOVA OS. NOVA Sound Manager li riproduce ed evita ripetizioni e raffiche.
 - Ogni utente ha profilo, volume e suoni sostitutivi propri, conservati tra una sessione e l'altra.
 - Hanno un suono l'avvio, lo spegnimento, l'accesso, l'uscita, lo schermo bloccato o sbloccato, la rete persa o ripristinata, un aggiornamento completato o fallito, i dischi USB, le copie di sicurezza e gli errori del sistema.

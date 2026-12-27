@@ -357,25 +357,46 @@ fn sound_is_played_in_order_and_then_silence() {
     playback.push(&period(4));
     assert_eq!(heard(memory, 3), 4);
     assert_eq!(playback.update(5 * LENGTH), 2);
-    // In ritardo: non subito dopo quello in corso, che la scheda può aver già letto.
+    // Un suono nuovo, dopo un po' di silenzio: non subito dopo il posto in corso, che la scheda può aver già letto.
+    assert_eq!(playback.update(20 * LENGTH), 0);
     playback.push(&period(5));
-    assert_eq!([6, 7].map(|slot| heard(memory, slot)), [0, 5]);
-    assert_eq!(playback.update(9 * LENGTH - 4), 1);
-    playback.push(&period(6));
-    assert_eq!(heard(memory, 10), 6);
+    assert_eq!([21, 22].map(|slot| heard(memory, slot)), [0, 5]);
 
     // Tre secondi dopo l'ultimo periodo la scheda si può fermare.
     let mut done = 0;
-    for slot in 10..11 + 600 {
+    for slot in 22..23 + 600 {
         assert!(!playback.can_stop());
         done += playback.update(slot % SLOTS * LENGTH);
     }
     assert_eq!(done, 1);
-    playback.update(611 % SLOTS * LENGTH);
+    playback.update(623 % SLOTS * LENGTH);
     assert!(playback.can_stop());
     playback.set_stopped();
     playback.push(&period(7));
     assert_eq!(heard(memory, 0), 7);
+}
+
+#[test]
+fn a_late_driver_leaves_a_pause_but_loses_nothing() {
+    let memory = memory(STREAM_LENGTH);
+    let mut playback = Playback::new(memory, ADDRESS);
+    playback.push(&period(1));
+    playback.push(&period(2));
+    playback.set_running();
+    // La scheda sta per iniziare il posto 2, in cui sarebbe tardi per scrivere.
+    assert_eq!(playback.update(2 * LENGTH - 8), 1);
+    playback.push(&period(3));
+    assert_eq!([1, 2, 3].map(|slot| heard(memory, slot)), [2, 0, 3]);
+    // Il posto rimasto in silenzio non conta tra i periodi conclusi.
+    assert_eq!(playback.update(3 * LENGTH + 4), 1);
+    playback.push(&period(4));
+    assert_eq!(heard(memory, 4), 4);
+    assert_eq!(playback.update(5 * LENGTH), 2);
+    // Fila svuotata nel mezzo di un suono: riprende più avanti, perché il ritardo può durare.
+    playback.push(&period(5));
+    playback.push(&period(6));
+    assert_eq!([12, 13, 14].map(|slot| heard(memory, slot)), [0, 5, 6]);
+    assert_eq!(playback.update(15 * LENGTH), 2);
 }
 
 #[test]
@@ -416,9 +437,9 @@ fn recordings_are_read_in_order() {
     let mut next = 0_u8;
     for slot in 0..100_u32 {
         memory.write_bytes(512 + slot as usize % 32 * 1024, &period(slot as u8));
-        capture.update((slot * LENGTH + 100) % (SLOTS * LENGTH));
+        let position = || (slot * LENGTH + 100) % (SLOTS * LENGTH);
         if slot % 7 == 0 {
-            while capture.take(&mut data) {
+            while capture.take(&mut data, position) {
                 assert_eq!(data, period(next));
                 next += 1;
             }
@@ -426,8 +447,26 @@ fn recordings_are_read_in_order() {
         }
     }
     capture.set_stopped();
-    capture.update(LENGTH);
-    assert!(capture.take(&mut data) && !capture.take(&mut data));
+    assert!(capture.take(&mut data, || LENGTH) && !capture.take(&mut data, || LENGTH));
+}
+
+#[test]
+fn a_recording_overwritten_while_reading_is_skipped() {
+    let memory = memory(STREAM_LENGTH);
+    for slot in 0..32 {
+        memory.write_bytes(512 + slot * 1024, &period(slot as u8));
+    }
+    let mut capture = Capture::new(memory, ADDRESS);
+    let mut data = period(0);
+    // Durante la copia del posto 0 la scheda finisce il giro e ricomincia a scriverlo.
+    let positions = core::cell::RefCell::new([31 * LENGTH, 8].into_iter());
+    let moving = || positions.borrow_mut().next().unwrap();
+    assert!(!capture.take(&mut data, moving));
+    for number in 16..32 {
+        assert!(capture.take(&mut data, || 8));
+        assert_eq!(data, period(number));
+    }
+    assert!(!capture.take(&mut data, || 8));
 }
 
 #[test]
