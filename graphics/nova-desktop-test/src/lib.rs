@@ -1,10 +1,10 @@
-//! Applicazione di prova: un campo di testo che dà il titolo alla finestra.
+//! Applicazione di prova: un campo di testo che dà il titolo alla finestra. Con Invio diventa una notifica.
 
 #![forbid(unsafe_code)]
 
-use nova_ui::Application;
 use nova_ui::core::{Action, Layer, Node, Rect, Surface, TextEdit, TextRole, WidgetId};
 use nova_ui::theme::{ResolvedTheme, base};
+use nova_ui::{Application, Message};
 
 /// Dimensioni della finestra, in punti.
 pub const SIZE: (u32, u32) = (420, 220);
@@ -14,6 +14,8 @@ pub const FAULT: &str = "guasto";
 pub const FAULTS: u32 = 5;
 /// Con questo testo l'applicazione non si chiude.
 pub const DRAFT: &str = "bozza";
+/// Con questo testo e Invio l'applicazione si interrompe.
+pub const CRASH: &str = "arresto";
 
 const NOTES: WidgetId = WidgetId::new("appunti");
 const TITLE: WidgetId = WidgetId::new("titolo");
@@ -21,6 +23,7 @@ const TITLE: WidgetId = WidgetId::new("titolo");
 #[derive(Debug, Default)]
 pub struct Notes {
     text: TextEdit,
+    notification: Option<Message>,
 }
 
 impl Application for Notes {
@@ -46,9 +49,19 @@ impl Application for Notes {
     }
 
     fn act(&mut self, action: Action) {
-        if let Action::Edit(TITLE, command) = action {
-            self.text.apply(command);
+        match action {
+            Action::Edit(TITLE, command) => self.text.apply(command),
+            Action::Submit(TITLE) => {
+                let text = self.text.text();
+                assert_ne!(text, CRASH, "interruzione chiesta dalla prova");
+                self.notification = Some(Message::new(text, "Promemoria di prova."));
+            }
+            _ => {}
         }
+    }
+
+    fn take_notification(&mut self) -> Option<Message> {
+        self.notification.take()
     }
 
     fn close(&mut self) -> bool {

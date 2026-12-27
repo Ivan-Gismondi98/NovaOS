@@ -10,8 +10,8 @@ use core::time::Duration;
 use nova_display_protocol::control::{Program as Access, Rights};
 use nova_display_protocol::{
     Appearance, Button, Configuration, Cursor, Damage, Denial, EventKind, Image, Images, Layout,
-    MAX_EVENTS, Margins, Modifiers, Motion, News, Operation, Panel, Phase, Place, Point, Refusal,
-    Request, Scale, Shortcut, Size, ThemeName, Title, WindowId,
+    MAX_EVENTS, Margins, Message, Modifiers, Motion, News, Notification, Operation, Panel, Phase,
+    Place, Point, Refusal, Request, Scale, Shortcut, Size, ThemeName, Title, WindowId,
 };
 
 use crate::*;
@@ -1294,6 +1294,64 @@ fn news(manager: &mut WindowManager, client: ClientId) -> Vec<News> {
         all.push(news);
     }
     all
+}
+
+#[test]
+fn notifications_reach_only_the_desktop() {
+    let mut manager = manager();
+    let access = |name: &str, number, can_notify| Access {
+        rights: Rights {
+            can_notify,
+            ..Rights::default()
+        },
+        number,
+        ..Access::new(name)
+    };
+    let allowed = manager.connect(access("Ricette", 7, true)).unwrap();
+    let denied = manager.connect(access("Giochi", 8, false)).unwrap();
+    let request = Request::Notify(Message::new("Pronto", "Togli la torta dal forno."));
+    for client in [denied, allowed] {
+        assert_eq!(manager.request(client, &request), Ok(()));
+        assert_eq!(manager.news(client), None);
+    }
+    // La scrivania la trova anche se arriva dopo.
+    let desktop = Program::desktop(&mut manager).client;
+    let expected = News::Notified(Notification {
+        application: 7,
+        name: Title::new("Ricette"),
+        message: Message::new("Pronto", "Togli la torta dal forno."),
+    });
+    assert_eq!(news(&mut manager, desktop), [expected]);
+    // Chi ne invia troppe perde le altre, e chi usa il computer dopo non le vede.
+    for _ in 0..100 {
+        manager.request(allowed, &request).unwrap();
+    }
+    assert_eq!(news(&mut manager, desktop).len(), 32);
+    manager.request(allowed, &request).unwrap();
+    manager.end_session();
+    assert_eq!(news(&mut manager, desktop), []);
+}
+
+#[test]
+fn a_corner_surface_does_not_take_the_keyboard() {
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    desktop.show_desktop(&mut manager);
+    let mut program = Program::new(&mut manager);
+    let window = program.show_key(&mut manager, 1);
+    let corner = Panel {
+        place: Place::Corner,
+        border: 20,
+        gap: 12,
+        radius: 0,
+    };
+    desktop.panel(&mut manager, 9, corner, size(340, 140));
+    let useful = manager.window(desktop.key(9)).unwrap().useful_bounds();
+    let screen = manager.screens()[0].area;
+    assert_eq!(useful.right(), screen.right() - 12);
+    let dock = i32::from(MARGINS.bottom);
+    assert_eq!(useful.bottom(), screen.bottom() - dock - 12);
+    assert_eq!(manager.focus, Some(window));
 }
 
 #[test]

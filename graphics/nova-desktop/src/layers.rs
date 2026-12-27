@@ -7,7 +7,8 @@ use nova_ui::core::{
 };
 use nova_ui::theme::{DockPlacement, ResolvedTheme, base};
 
-use crate::{End, Installed, Menu, State, launcher};
+use crate::notifications::NOTIFICATIONS;
+use crate::{End, Installed, Menu, State, launcher, notifications};
 
 pub const BAR: WidgetId = WidgetId::new("barra");
 pub const DOCK: WidgetId = WidgetId::new("dock");
@@ -51,11 +52,14 @@ pub enum Part {
     Menu,
     /// Nome di ciò che si indica nel dock.
     Note,
+    /// Nuova notifica, nell'angolo.
+    Banner,
 }
 
 impl Part {
-    pub const COUNT: usize = 4;
-    pub const ALL: [Self; Self::COUNT] = [Self::Bar, Self::Dock, Self::Menu, Self::Note];
+    pub const COUNT: usize = 5;
+    pub const ALL: [Self; Self::COUNT] =
+        [Self::Bar, Self::Dock, Self::Menu, Self::Note, Self::Banner];
 }
 
 impl State {
@@ -66,7 +70,7 @@ impl State {
         let radius = match part {
             Part::Bar => 0.0,
             Part::Dock => theme.theme.dock_radius,
-            Part::Menu | Part::Note => base::RADIUS_XL,
+            Part::Menu | Part::Note | Part::Banner => base::RADIUS_XL,
         };
         let (place, border, gap, (width, height)) = match part {
             Part::Bar => {
@@ -87,6 +91,7 @@ impl State {
             Part::Menu => {
                 let layer = match self.menu()? {
                     Menu::Launcher => launcher::layer(self, &theme),
+                    Menu::Notifications => notifications::list(self, &theme),
                     _ => menu(self, &theme)?,
                 };
                 let size = bar.measure(layer);
@@ -94,6 +99,7 @@ impl State {
                     Menu::Launcher => Some(APPLICATIONS),
                     Menu::Windows => Some(WINDOWS),
                     Menu::User => Some(USER),
+                    Menu::Notifications => Some(NOTIFICATIONS),
                     Menu::Leaving | Menu::Notice(_) => None,
                 };
                 let bar_width = self.width;
@@ -110,6 +116,10 @@ impl State {
                     y: (bar_height(&theme) + MENU_GAP).round() as u16,
                 };
                 (place, BORDER, 0.0, size)
+            }
+            Part::Banner => {
+                let size = bar.measure(notifications::banner(self, &theme)?);
+                (Place::Corner, BORDER, base::SPACE_3, size)
             }
             Part::Note => {
                 let (name, item) = self.pointed.as_ref().filter(|_| self.menu.is_none())?;
@@ -179,6 +189,7 @@ pub(crate) fn bar(state: &State, theme: &ResolvedTheme, width: f32) -> Layer {
         Node::button(WINDOWS, "Finestre", ButtonStyle::Plain),
         Node::spacer(),
         Node::text(state.time.as_str(), TextRole::Label),
+        notifications::button(state),
         Node::button(USER, state.user.as_str(), ButtonStyle::Plain).leading_icon("user"),
         Node::row([]).width(Length::Fixed(base::SPACE_1)),
     ])
@@ -265,8 +276,8 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
         Node::row([Node::paragraph(text, TextRole::Caption).secondary()]).padding(base::SPACE_2)
     };
     let (name, items) = match state.menu()? {
-        // Ha una forma propria.
-        Menu::Launcher => return None,
+        // Hanno una forma propria.
+        Menu::Launcher | Menu::Notifications => return None,
         Menu::Windows => {
             let mut items: Vec<Node> = (0..)
                 .zip(state.windows.iter().take(MAX_WINDOWS))

@@ -252,6 +252,9 @@ fn show(
         if pause.is_some() && work(app) {
             surface.view().invalidate();
         }
+        while let Some(message) = app.take_notification() {
+            display.send(&Request::Notify(message), None)?;
+        }
         surface.draw(display, app)?;
     }
 }

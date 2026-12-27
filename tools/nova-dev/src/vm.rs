@@ -176,6 +176,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Launcher) => Some(desktop::check_launcher),
         Devices::Desktop(Script::Settings) => Some(desktop::check_settings),
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
+        Devices::Desktop(Script::Notifications) => Some(desktop::check_notifications),
         Devices::Preferences => Some(preferences::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
         Devices::Sharing { screens: 1 } => Some(sharing::check),
@@ -218,6 +219,7 @@ pub(crate) fn boot(
         Devices::Identity => volume::check_identity(&work_dir.0)?,
         Devices::Preferences => volume::check_preferences(&work_dir.0)?,
         Devices::Desktop(Script::Settings) => volume::check_settings(&work_dir.0)?,
+        Devices::Desktop(Script::Notifications) => volume::check_notifications(&work_dir.0)?,
         Devices::Desktop(Script::Files) => {
             external::check(&work_dir.0)?;
             volume::check_files(&work_dir.0)?;

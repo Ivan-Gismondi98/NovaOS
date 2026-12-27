@@ -36,6 +36,10 @@ pub enum Request<'a> {
     ReadApplications,
     /// Le sostituisce tutte, con un testo della stessa forma.
     SaveApplications(&'a str),
+    /// Come ricevere le notifiche. Risposta: [`Reply::Text`], per [`crate::Notifications::parse`].
+    ReadNotifications,
+    /// Lo sostituisce, con un testo della stessa forma.
+    SaveNotifications(&'a str),
     /// Richiesta a un ingresso: un canale nuovo, perché il servizio è ripartito.
     Renew,
 }
@@ -112,6 +116,8 @@ impl<'a> Request<'a> {
             Self::Renew => (22, write(buffer, &[])),
             Self::ReadApplications => (23, write(buffer, &[])),
             Self::SaveApplications(text) => (24, write(buffer, text.as_bytes())),
+            Self::ReadNotifications => (25, write(buffer, &[])),
+            Self::SaveNotifications(text) => (26, write(buffer, text.as_bytes())),
         };
         Some((kind, data?))
     }
@@ -129,6 +135,8 @@ impl<'a> Request<'a> {
             22 if data.is_empty() => Self::Renew,
             23 if data.is_empty() => Self::ReadApplications,
             24 => Self::SaveApplications(str::from_utf8(data).ok()?),
+            25 if data.is_empty() => Self::ReadNotifications,
+            26 => Self::SaveNotifications(str::from_utf8(data).ok()?),
             _ => return None,
         })
     }

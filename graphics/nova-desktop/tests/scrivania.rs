@@ -5,10 +5,12 @@
     reason = "nelle prove un errore deve interrompere"
 )]
 
+use std::time::Duration;
+
 use nova_desktop::{BAR, Command, DOCK, End, Installed, MENU, Menu, NOTE, Part, State};
 use nova_display_protocol::{
-    Configuration, EventKind, Modifiers, News, OpenWindow, Place, Point, Scale, Shortcut, Size,
-    Title,
+    Configuration, EventKind, Message, Modifiers, News, Notification, OpenWindow, Place, Point,
+    Scale, Shortcut, Size, Title,
 };
 use nova_preferences::{Applications, Preferences};
 use nova_ui::View;
@@ -143,7 +145,7 @@ fn applications_start_once_and_then_come_forward() {
         desk.click(Part::Dock, Some(&mut dock), "Lettere"),
         [Command::Activate(12)]
     );
-    desk.state.ended(4);
+    desk.state.ended(4, false);
     assert_eq!(
         desk.click(Part::Dock, Some(&mut dock), "Lettere"),
         [Command::Launch("lettere".into())]
@@ -278,7 +280,11 @@ fn a_screen_reader_finds_every_part() {
     let mut desk = Desk::new("testo = 200%", &["Agenda"]);
     desk.click(Part::Bar, None, "Finestre");
     for (part, id, controls) in [
-        (Part::Bar, BAR, vec!["Applicazioni", "Finestre", "mario"]),
+        (
+            Part::Bar,
+            BAR,
+            vec!["Applicazioni", "Finestre", "Notifiche", "mario"],
+        ),
         (Part::Dock, DOCK, vec!["Applicazioni", "Agenda"]),
         (Part::Menu, MENU, vec![]),
     ] {
@@ -431,4 +437,131 @@ fn the_dock_names_what_is_pointed() {
         );
         assert_eq!(matches!(note.place, Place::Note { .. }), is_side);
     }
+}
+
+fn notified(application: u32, name: &str, title: &str) -> News {
+    News::Notified(Notification {
+        application,
+        name: Title::new(name),
+        message: Message::new(title, "Il testo della notifica."),
+    })
+}
+
+fn at(seconds: u64) -> Duration {
+    Duration::from_secs(seconds)
+}
+
+fn titles(state: &State) -> Vec<&str> {
+    let entries = state.entries().iter();
+    entries.map(|entry| entry.title.as_str()).collect()
+}
+
+#[test]
+fn a_notification_appears_and_then_waits_in_the_list() {
+    let mut desk = Desk::new("", &["Agenda", "Lettere"]);
+    desk.state.started(3, "agenda");
+    desk.state.set_now(at(100));
+    desk.state.apply(notified(3, "Agenda", "Riunione"));
+    let mut banner = desk.view(Part::Banner);
+    let (panel, _) = desk.state.place(Part::Banner, &mut desk.bar).unwrap();
+    assert_eq!(panel.place, Place::Corner);
+    let nodes = banner.semantics(&desk.state.face(Part::Banner));
+    assert!(nodes.iter().any(|node| node.name == "Riunione"));
+    // Dopo un po' scompare, ma resta nell'elenco e la barra lo dice.
+    desk.state.set_now(at(107));
+    assert!(desk.state.banner().is_some());
+    desk.state.set_now(at(108));
+    assert!(desk.state.banner().is_none());
+    assert!(desk.state.place(Part::Banner, &mut desk.bar).is_none());
+    desk.click(Part::Bar, None, "1 nuova");
+    assert_eq!(desk.state.menu(), Some(&Menu::Notifications));
+    let mut list = desk.view(Part::Menu);
+    let nodes = desk.bar.semantics(&desk.state.face(Part::Bar));
+    assert!(nodes.iter().any(|node| node.name == "Notifiche"));
+    // Con l'elenco aperto non serve un avviso.
+    desk.state.apply(notified(3, "Agenda", "Cena"));
+    assert!(desk.state.banner().is_none());
+    assert_eq!(titles(&desk.state), ["Cena", "Riunione"]);
+    desk.state.apply(open(9, 3, "Agenda", false));
+    list.invalidate();
+    let commands = desk.click(Part::Menu, Some(&mut list), "Apri");
+    assert_eq!(commands, [Command::ReturnKeyboard, Command::Activate(9)]);
+    assert_eq!(titles(&desk.state), ["Riunione"]);
+}
+
+#[test]
+fn the_user_decides_which_notifications_appear() {
+    let mut desk = Desk::new("", &["Agenda", "Lettere"]);
+    desk.state.started(3, "agenda");
+    desk.state.started(4, "lettere");
+    desk.state.apply(notified(3, "Agenda", "Riunione"));
+    desk.state.called(Shortcut::Notifications);
+    let mut list = desk.view(Part::Menu);
+    let commands = desk.click(Part::Menu, Some(&mut list), "Silenzia");
+    assert_eq!(commands, [Command::SaveNotifications]);
+    assert!(desk.state.notifications().is_muted("agenda"));
+    desk.state.called(Shortcut::Notifications);
+    assert_eq!(desk.state.take_commands(), [Command::ReturnKeyboard]);
+    desk.state.apply(notified(3, "Agenda", "Cena"));
+    assert!(desk.state.banner().is_none());
+    desk.state.apply(notified(4, "Lettere", "Nuova lettera"));
+    assert_eq!(desk.state.banner().unwrap().title, "Nuova lettera");
+
+    desk.state.called(Shortcut::Notifications);
+    let mut list = desk.view(Part::Menu);
+    let commands = desk.click(Part::Menu, Some(&mut list), "Non disturbare");
+    assert_eq!(commands, [Command::SaveNotifications]);
+    desk.state.called(Shortcut::Notifications);
+    desk.state.apply(notified(4, "Lettere", "Un'altra"));
+    assert!(desk.state.banner().is_none());
+    assert_eq!(desk.state.entries().len(), 4);
+
+    desk.state.called(Shortcut::Notifications);
+    let mut list = desk.view(Part::Menu);
+    desk.click(Part::Menu, Some(&mut list), "Cancella tutte");
+    assert!(desk.state.entries().is_empty());
+}
+
+#[test]
+fn one_application_cannot_flood_the_user() {
+    let mut desk = Desk::new("", &["Agenda", "Lettere"]);
+    desk.state.set_now(at(100));
+    for number in 0..30 {
+        desk.state
+            .apply(notified(3, "Agenda", &format!("Numero {number}")));
+    }
+    assert_eq!(desk.state.banner().unwrap().title, "Numero 2");
+    assert_eq!(desk.state.entries().len(), 10);
+    // Le altre applicazioni si vedono comunque.
+    desk.state.apply(notified(4, "Lettere", "Nuova lettera"));
+    assert_eq!(desk.state.banner().unwrap().title, "Nuova lettera");
+    desk.state.set_now(at(140));
+    desk.state.apply(notified(3, "Agenda", "Riunione"));
+    assert_eq!(desk.state.banner().unwrap().title, "Riunione");
+}
+
+#[test]
+fn only_the_system_speaks_for_the_system() {
+    let mut desk = Desk::new("", &["Agenda"]);
+    let sender = |desk: &mut Desk| {
+        let mut banner = desk.view(Part::Banner);
+        let nodes = banner.semantics(&desk.state.face(Part::Banner));
+        let mut texts = nodes.iter().filter(|node| node.role == Role::Text);
+        texts.next().unwrap().name.clone()
+    };
+    for name in ["NOVA OS", "nova-os", "Sistema", "Avvisi di NOVA OS"] {
+        desk.state.apply(notified(5, name, "Inserisci la password"));
+        assert_eq!(sender(&mut desk), format!("Applicazione «{name}»"));
+        desk.state
+            .set_now(desk.state.banner_end().unwrap() + at(30));
+    }
+    desk.state.started(3, "agenda");
+    desk.state.ended(3, false);
+    assert!(desk.state.banner().is_none());
+    desk.state.started(4, "agenda");
+    desk.state.ended(4, true);
+    assert_eq!(sender(&mut desk), "NOVA OS");
+    let mut banner = desk.view(Part::Banner);
+    let commands = desk.click(Part::Banner, Some(&mut banner), "Apri");
+    assert_eq!(commands, [Command::Launch("agenda".into())]);
 }

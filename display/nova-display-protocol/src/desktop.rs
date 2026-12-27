@@ -1,7 +1,8 @@
 //! Ciò che può fare soltanto la scrivania: superfici fisse sopra alle finestre, spazio riservato, elenco delle
 //! finestre aperte.
 
-use crate::{Title, word};
+use crate::message::split;
+use crate::{Message, Title, word};
 
 /// Dove sta una superficie della scrivania, sul primo schermo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +21,9 @@ pub enum Place {
     Note { x: u16, y: u16 },
     /// Come [`Self::Note`], ma `x` indica il centro e `y` la distanza della parte utile dal lato inferiore.
     NoteAbove { x: u16, y: u16 },
+    /// Nell'angolo in basso a destra della parte libera per le finestre. Riceve i clic, ma non la tastiera quando
+    /// compare: non interrompe chi scrive.
+    Corner,
 }
 
 impl Place {
@@ -53,6 +57,7 @@ impl Panel {
             Place::Menu { x, y } => (3, x, y),
             Place::Note { x, y } => (4, x, y),
             Place::NoteAbove { x, y } => (5, x, y),
+            Place::Corner => (6, 0, 0),
         };
         let mut data = [kind; Self::LENGTH];
         let numbers = [x, y, self.border, self.gap, self.radius];
@@ -75,6 +80,7 @@ impl Panel {
             (3, ..) => Place::Menu { x, y },
             (4, ..) => Place::Note { x, y },
             (5, ..) => Place::NoteAbove { x, y },
+            (6, 0, 0) => Place::Corner,
             _ => return None,
         };
         Some(Self {
@@ -121,10 +127,17 @@ pub enum Shortcut {
     /// Elenco delle applicazioni.
     Launcher,
     Settings,
+    Notifications,
 }
 
 impl Shortcut {
-    pub const ALL: [Self; 4] = [Self::Bar, Self::Dock, Self::Launcher, Self::Settings];
+    pub const ALL: [Self; 5] = [
+        Self::Bar,
+        Self::Dock,
+        Self::Launcher,
+        Self::Settings,
+        Self::Notifications,
+    ];
 }
 
 /// Finestra di un programma qualsiasi, come la conosce la scrivania. Il numero non si ripete.
@@ -138,7 +151,17 @@ pub struct OpenWindow {
     pub title: Title,
 }
 
-/// Novità sulle finestre aperte. Arriva in un messaggio a parte, senza altri eventi.
+/// Notifica di un programma.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Notification {
+    /// Come in [`OpenWindow::application`].
+    pub application: u32,
+    /// Nome del programma, stabilito da chi lo ha avviato: il programma non può sceglierne un altro.
+    pub name: Title,
+    pub message: Message,
+}
+
+/// Novità sulle finestre aperte, e notifiche. Arriva in un messaggio a parte, senza altri eventi.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(
     clippy::large_enum_variant,
@@ -148,11 +171,12 @@ pub enum News {
     /// Nuova, o cambiata.
     Open(OpenWindow),
     Closed(u64),
+    Notified(Notification),
 }
 
 impl News {
     /// Byte, al massimo.
-    pub const MAX_LENGTH: usize = 13 + Title::MAX_LENGTH;
+    pub const MAX_LENGTH: usize = 6 + Title::MAX_LENGTH + Message::MAX_LENGTH;
 
     /// Restituisce il tipo del messaggio e la lunghezza dei dati, scritti all'inizio di `data`.
     pub fn encode(&self, data: &mut [u8; Self::MAX_LENGTH]) -> (u32, usize) {
@@ -169,11 +193,36 @@ impl News {
                 data[..8].copy_from_slice(&number.to_le_bytes());
                 (3, 8)
             }
+            Self::Notified(Notification {
+                application,
+                name,
+                message,
+            }) => {
+                let name = name.as_bytes();
+                let mut length = 0;
+                let mut put = |bytes: &[u8]| {
+                    data[length..length + bytes.len()].copy_from_slice(bytes);
+                    length += bytes.len();
+                };
+                put(&application.to_le_bytes());
+                put(&(name.len() as u16).to_le_bytes());
+                put(name);
+                message.encode(&mut put);
+                (4, length)
+            }
         }
     }
 
     #[must_use]
     pub fn decode(kind: u32, data: &[u8]) -> Option<Self> {
+        if kind == 4 {
+            let (name, message) = split(data.get(4..)?)?;
+            return Some(Self::Notified(Notification {
+                application: word(data, 0)?,
+                name: Title::decode(name)?,
+                message: Message::decode(message)?,
+            }));
+        }
         let (number, rest) = data.split_first_chunk()?;
         let number = u64::from_le_bytes(*number);
         match (kind, rest) {
@@ -216,6 +265,16 @@ mod tests {
         assert_eq!(News::decode(kind, &data[..length + 1]), None);
         data[12] = 2;
         assert_eq!(News::decode(2, &data[..13]), None);
+        for (name, title, text) in [(longest, longest, longest), ("Ricette", "Pronto", "")] {
+            let news = News::Notified(Notification {
+                application: 3,
+                name: Title::new(name),
+                message: Message::new(title, text),
+            });
+            let (kind, length) = news.encode(&mut data);
+            assert_eq!(News::decode(kind, &data[..length]), Some(news));
+            assert_eq!(News::decode(kind, &data[..5]), None);
+        }
     }
 
     #[test]
@@ -229,7 +288,7 @@ mod tests {
         let data = panel.encode();
         assert_eq!(Panel::decode(&data), Some(panel));
         assert_eq!(Panel::decode(&data[1..]), None);
-        for kind in [0, 1, 2, 6] {
+        for kind in [0, 1, 2, 6, 7] {
             let mut data = data;
             data[0] = kind;
             assert_eq!(Panel::decode(&data), None);

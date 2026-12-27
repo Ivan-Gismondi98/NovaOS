@@ -1,7 +1,8 @@
 //! Superfici della scrivania, spazio che riservano ed elenco delle finestre per chi la mostra.
 
 use nova_display_protocol::{
-    EventKind, Margins, News, OpenWindow, Panel, Place, Shortcut, Size, WindowId,
+    EventKind, Margins, Message, News, Notification, OpenWindow, Panel, Place, Shortcut, Size,
+    WindowId,
 };
 
 use crate::geometry::{Screen, sides};
@@ -9,6 +10,8 @@ use crate::{Bounds, ClientId, Window, WindowKey, WindowManager};
 
 /// Ogni lato può riservare al massimo questa parte dello schermo: alle finestre deve restare posto.
 const MAX_SHARE: i32 = 4;
+/// Notifiche che attendono la scrivania. Le altre si perdono.
+const MAX_NOTIFICATIONS: usize = 32;
 
 impl WindowManager {
     pub(crate) fn is_desktop(&self, client: ClientId) -> bool {
@@ -45,6 +48,7 @@ impl WindowManager {
     /// Chi usava il computer è uscito: la sua scrivania non tornerà.
     pub fn end_session(&mut self) {
         self.clear_clipboard();
+        self.notifications.clear();
         self.reserve(Margins::default());
     }
 
@@ -69,6 +73,11 @@ impl WindowManager {
             Place::Left => {
                 let top = self.work_area(*screen).y + gap;
                 Bounds::new(area.x + gap, top, width, height)
+            }
+            Place::Corner => {
+                let free = self.work_area(*screen);
+                let left = free.right() - gap - width;
+                Bounds::new(left, free.bottom() - gap - height, width, height)
             }
             Place::Menu { x, y } | Place::Note { x, y } | Place::NoteAbove { x, y } => {
                 let (x, y) = if let Place::NoteAbove { .. } = panel.place {
@@ -150,6 +159,20 @@ impl WindowManager {
         }
     }
 
+    /// Un programma ha qualcosa da dire all'utente.
+    pub(crate) fn notify(&mut self, client: ClientId, message: Message) {
+        let Some(program) = self.program(client) else {
+            return;
+        };
+        if program.rights.can_notify && self.notifications.len() < MAX_NOTIFICATIONS {
+            self.notifications.push_back(Notification {
+                application: program.number,
+                name: program.name,
+                message,
+            });
+        }
+    }
+
     fn describe(&self, window: &Window) -> OpenWindow {
         OpenWindow {
             number: window.number,
@@ -161,7 +184,7 @@ impl WindowManager {
         }
     }
 
-    /// Prossima novità sulle finestre da inviare a un programma: `None` se le conosce tutte, o se non è la
+    /// Prossima novità da inviare a un programma: `None` se le conosce tutte, o se non è la
     /// scrivania. Dopo l'invio serve [`Self::news_sent`].
     pub fn news(&self, client: ClientId) -> Option<News> {
         if !self.is_desktop(client) {
@@ -175,10 +198,11 @@ impl WindowManager {
         if let Some(number) = closed {
             return Some(News::Closed(*number));
         }
-        current.find_map(|window| {
+        let changed = current.find_map(|window| {
             let window = self.describe(window);
             (known.get(&window.number) != Some(&window)).then_some(News::Open(window))
-        })
+        });
+        changed.or_else(|| self.notifications.front().copied().map(News::Notified))
     }
 
     pub fn news_sent(&mut self, client: ClientId, news: &News) {
@@ -188,6 +212,7 @@ impl WindowManager {
         match news {
             News::Open(window) => drop(known.insert(window.number, *window)),
             News::Closed(number) => drop(known.remove(number)),
+            News::Notified(_) => drop(self.notifications.pop_front()),
         }
     }
 }

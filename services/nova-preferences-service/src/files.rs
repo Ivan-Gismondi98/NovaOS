@@ -16,15 +16,17 @@ pub(crate) struct Files(Folder);
 pub(crate) enum Document {
     Preferences,
     Applications,
+    Notifications,
 }
 
 impl Document {
-    const ALL: [Self; 2] = [Self::Preferences, Self::Applications];
+    const ALL: [Self; 3] = [Self::Preferences, Self::Applications, Self::Notifications];
 
     fn path(self, user: u32) -> String {
         match self {
             Self::Preferences => format!("{user}.txt"),
             Self::Applications => format!("{user}-applicazioni.txt"),
+            Self::Notifications => format!("{user}-notifiche.txt"),
         }
     }
 
@@ -32,6 +34,7 @@ impl Document {
         match self {
             Self::Preferences => format!("{user}.alterato"),
             Self::Applications => format!("{user}-applicazioni.alterato"),
+            Self::Notifications => format!("{user}-notifiche.alterato"),
         }
     }
 }

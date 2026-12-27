@@ -99,6 +99,7 @@ La disposizione è quella italiana: AltGr scrive `[ ] { } @ # €`, più `` ` ``
 | Alt+F8 | Ridimensiona la finestra con le frecce |
 | Alt+F4 | Chiede di chiudere la finestra |
 | Sistema+B, Sistema+T | Passa alla barra o al dock |
+| Sistema+N | Apre le [notifiche](../apps/scrivania.md#notifiche) |
 | Ctrl+Alt+Esc | Torna al profilo predefinito dei gesti |
 
 Con Alt+F7 e Alt+F8 ogni freccia vale 16 punti, 1 con Maiusc. Invio conferma, Esc annulla. Le scorciatoie del sistema non arrivano ai programmi. L'elenco completo, i profili e i gesti sono in [NOVA Interaction Engine](../design/NOVA_INTERACTION_ENGINE.md).

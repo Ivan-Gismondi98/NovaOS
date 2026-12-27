@@ -1,10 +1,11 @@
-use crate::{Area, Image, Margins, Panel, Size, Title, WindowId, word};
+use crate::{Area, Image, Margins, Message, Panel, Size, Title, WindowId, word};
 
 /// Zone di un [`Damage`], al massimo.
 pub const MAX_AREAS: usize = 16;
 /// Byte di una richiesta, al massimo.
-pub const MAX_REQUEST_LENGTH: usize = 4 + 2 * Size::LENGTH + Title::MAX_LENGTH;
+pub const MAX_REQUEST_LENGTH: usize = Message::MAX_LENGTH;
 
+const _: () = assert!(4 + 2 * Size::LENGTH + Title::MAX_LENGTH <= MAX_REQUEST_LENGTH);
 const _: () = assert!(5 + MAX_AREAS * Area::LENGTH <= MAX_REQUEST_LENGTH);
 const _: () = assert!(4 + Panel::LENGTH + Size::LENGTH <= MAX_REQUEST_LENGTH);
 
@@ -74,6 +75,10 @@ impl Damage {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "le richieste durano il tempo di un invio, e qui non c'è memoria dinamica"
+)]
 pub enum Request {
     /// Chiede una finestra. Effetto: [`crate::EventKind::Configured`], oppure
     /// [`crate::EventKind::Refused`].
@@ -116,6 +121,9 @@ pub enum Request {
         panel: Panel,
         size: Size,
     },
+    /// Mostra una notifica all'utente, con il nome che ha stabilito chi ha avviato il programma. Senza il permesso non
+    /// ha effetto.
+    Notify(Message),
     // Le prossime spettano solo alla scrivania: chiunque altro perde il canale.
     /// Spazio che le finestre lasciano libero. Resta anche se la scrivania si interrompe.
     Reserve(Margins),
@@ -231,6 +239,10 @@ impl Request {
                 17
             }
             Self::MeasureTransparency => 18,
+            Self::Notify(message) => {
+                message.encode(&mut put);
+                19
+            }
         };
         (kind, length)
     }
@@ -252,6 +264,7 @@ impl Request {
             }
             (16, []) => return Some(Self::ReturnKeyboard),
             (18, []) => return Some(Self::MeasureTransparency),
+            (19, _) => return Message::decode(data).map(Self::Notify),
             _ => {}
         }
         let window = WindowId(word(data, 0)?);
@@ -325,7 +338,7 @@ mod tests {
         }
     }
 
-    fn requests() -> [Request; 22] {
+    fn requests() -> [Request; 24] {
         let longest = str::from_utf8(&[b'z'; Title::MAX_LENGTH]).unwrap();
         let open = |title| Request::Open {
             window: WINDOW,
@@ -386,6 +399,8 @@ mod tests {
             Request::ReturnKeyboard,
             Request::AskToClose(3),
             Request::MeasureTransparency,
+            Request::Notify(Message::new(longest, longest)),
+            Request::Notify(Message::new("Fatto", "")),
         ]
     }
 
@@ -404,11 +419,14 @@ mod tests {
             let mut data = [0; MAX_REQUEST_LENGTH];
             let (kind, length) = request.encode(&mut data);
             for end in 0..length {
-                // Un titolo più corto è valido, una lunghezza fissa no.
+                // Un testo più corto è valido, una lunghezza fissa no.
                 if let Some(decoded) = Request::decode(kind, &data[..end]) {
                     assert!(matches!(
                         decoded,
-                        Request::Open { .. } | Request::SetTitle(..) | Request::Present(..)
+                        Request::Open { .. }
+                            | Request::SetTitle(..)
+                            | Request::Present(..)
+                            | Request::Notify(..)
                     ));
                 }
             }

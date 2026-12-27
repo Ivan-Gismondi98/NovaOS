@@ -38,6 +38,8 @@ pub(crate) enum Script {
     Settings,
     /// File veri, con una chiavetta.
     Files,
+    /// Notifiche di un'applicazione e del sistema, e le scelte dell'utente.
+    Notifications,
 }
 
 impl Script {
@@ -47,6 +49,7 @@ impl Script {
             Self::Launcher => "launcher",
             Self::Settings => "impostazioni",
             Self::Files => "rustyfiles",
+            Self::Notifications => "notifiche",
         }
     }
 }
@@ -76,6 +79,10 @@ pub(crate) fn check_settings(directory: &Path, log: &Path, end: Instant) -> Resu
 
 pub(crate) fn check_files(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Files, directory, log, end)
+}
+
+pub(crate) fn check_notifications(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Notifications, directory, log, end)
 }
 
 fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

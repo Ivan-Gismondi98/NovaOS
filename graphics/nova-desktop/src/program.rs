@@ -83,6 +83,7 @@ struct Desktop<'a> {
     style: Option<EventKind>,
     margins: Margins,
     minute: u64,
+    started: Instant,
     /// Fine dell'attesa delle applicazioni, mentre l'utente esce.
     deadline: Option<Instant>,
     portable: bool,
@@ -111,6 +112,7 @@ pub fn run(
         style: None,
         margins: Margins::default(),
         minute: 0,
+        started: Instant::now(),
         deadline: None,
         portable: options.portable,
         changed: options.changed,
@@ -127,6 +129,10 @@ pub fn run(
         match memory.perform(|settings| settings.read_applications(TIMEOUT)) {
             Ok(applications) => desktop.state.set_applications(applications),
             Err(error) => println!("Applicazioni preferite non lette: {error:?}"),
+        }
+        match memory.perform(|settings| settings.read_notifications(TIMEOUT)) {
+            Ok(notifications) => desktop.state.set_notifications(notifications),
+            Err(error) => println!("Scelte sulle notifiche non lette: {error:?}"),
         }
     }
     desktop.tick();
@@ -170,6 +176,9 @@ impl Desktop<'_> {
         if let Some(deadline) = self.deadline {
             next = next.min(deadline.saturating_duration_since(Instant::now()));
         }
+        if let Some(end) = self.state.banner_end() {
+            next = next.min(end.saturating_sub(self.started.elapsed()));
+        }
         let handles = [&self.display.0.0, self.applications.handle()];
         match wait(&handles, Some(next)) {
             Ok(_) | Err(CallError::TimedOut) => Ok(()),
@@ -192,6 +201,7 @@ impl Desktop<'_> {
     }
 
     fn tick(&mut self) {
+        self.state.set_now(self.started.elapsed());
         let minute = seconds() / MINUTE;
         if minute != self.minute {
             self.minute = minute;
@@ -281,10 +291,11 @@ impl Desktop<'_> {
         while let Some(incoming) = self.applications.incoming().map_err(manager)? {
             match incoming {
                 Answer::Ended(ended) => {
-                    if ended.outcome == Outcome::Interrupted {
+                    let is_interrupted = ended.outcome == Outcome::Interrupted;
+                    if is_interrupted {
                         println!("Applicazione {} interrotta", ended.id);
                     }
-                    self.state.ended(ended.id);
+                    self.state.ended(ended.id, is_interrupted);
                 }
                 Answer::Reply(Reply::Started(id)) => self.state.launched(id),
                 Answer::Reply(Reply::Refused(refusal)) => {
@@ -299,17 +310,31 @@ impl Desktop<'_> {
         Ok(())
     }
 
-    fn save(&mut self) {
+    fn save_applications(&mut self) {
         let text = self.state.applications().to_string();
-        let request = Preference::SaveApplications(&text);
+        self.save(
+            &Preference::SaveApplications(&text),
+            "Applicazioni preferite e recenti non sono state salvate.",
+        );
+    }
+
+    fn save_notifications(&mut self) {
+        let text = self.state.notifications().to_string();
+        self.save(
+            &Preference::SaveNotifications(&text),
+            "Le scelte sulle notifiche non sono state salvate: valgono fino all'uscita.",
+        );
+    }
+
+    /// `failure` è ciò che legge l'utente se il servizio non le salva.
+    fn save(&mut self, request: &Preference<'_>, failure: &str) {
         let result = match &mut self.memory {
-            Some(memory) => memory.perform(|settings| settings.perform(&request, TIMEOUT)),
+            Some(memory) => memory.perform(|settings| settings.perform(request, TIMEOUT)),
             None => return,
         };
         if let Err(error) = result {
-            println!("Applicazioni preferite non salvate: {error:?}");
-            let text = "Applicazioni preferite e recenti non sono state salvate.";
-            self.state.notice(text);
+            println!("Scelte non salvate: {error:?}");
+            self.state.notice(failure);
         }
     }
 
@@ -325,7 +350,8 @@ impl Desktop<'_> {
             Command::AskToClose(number) => {
                 self.display.send(&Request::AskToClose(number), None)?;
             }
-            Command::SaveApplications => self.save(),
+            Command::SaveApplications => self.save_applications(),
+            Command::SaveNotifications => self.save_notifications(),
             Command::End(_) => {}
         }
         Ok(())

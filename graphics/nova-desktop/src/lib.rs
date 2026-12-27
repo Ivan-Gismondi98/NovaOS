@@ -9,6 +9,7 @@
 mod installed;
 mod launcher;
 mod layers;
+mod notifications;
 #[cfg(target_os = "nova")]
 mod program;
 mod search;
@@ -16,6 +17,7 @@ mod state;
 
 pub use installed::{Installed, read_installed};
 pub use layers::{BAR, DOCK, MENU, NOTE, Part};
+pub use notifications::{BANNER, Entry, Source};
 #[cfg(target_os = "nova")]
 pub use program::{Options, run};
 pub use search::search;
