@@ -53,6 +53,8 @@ pub(crate) enum Script {
     Sounds,
     /// Suoni di finestre, menu, notifiche e Cestino.
     Heard,
+    /// Desktop virtuali.
+    VirtualDesktops,
 }
 
 impl Script {
@@ -68,6 +70,7 @@ impl Script {
             Self::Layout => "disposizione",
             Self::Sounds => "impostazioni-suoni",
             Self::Heard => "suoni-scrivania",
+            Self::VirtualDesktops => "desktop",
         }
     }
 }
@@ -121,6 +124,14 @@ pub(crate) fn check_heard(directory: &Path, log: &Path, end: Instant) -> Result<
 
 pub(crate) fn check_sounds(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Sounds, directory, log, end)
+}
+
+pub(crate) fn check_virtual_desktops(
+    directory: &Path,
+    log: &Path,
+    end: Instant,
+) -> Result<(), Error> {
+    check(Script::VirtualDesktops, directory, log, end)
 }
 
 fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

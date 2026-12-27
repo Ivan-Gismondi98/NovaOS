@@ -146,6 +146,27 @@ impl Shortcut {
     ];
 }
 
+/// Desktop virtuali aperti.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Desktops {
+    /// Quello visibile, da zero.
+    pub current: u8,
+    pub count: u8,
+}
+
+impl Desktops {
+    pub const MAX: u8 = 8;
+}
+
+impl Default for Desktops {
+    fn default() -> Self {
+        Self {
+            current: 0,
+            count: 1,
+        }
+    }
+}
+
 /// Finestra di un programma qualsiasi, come la conosce la scrivania. Il numero non si ripete.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OpenWindow {
@@ -154,6 +175,8 @@ pub struct OpenWindow {
     pub application: u32,
     /// L'utente la sta usando.
     pub is_focused: bool,
+    /// Desktop in cui si trova, da zero.
+    pub desktop: u8,
     pub title: Title,
 }
 
@@ -178,6 +201,7 @@ pub enum News {
     Open(OpenWindow),
     Closed(u64),
     Notified(Notification),
+    Desktops(Desktops),
 }
 
 impl News {
@@ -192,8 +216,9 @@ impl News {
                 data[..8].copy_from_slice(&window.number.to_le_bytes());
                 data[8..12].copy_from_slice(&window.application.to_le_bytes());
                 data[12] = window.is_focused.into();
-                data[13..13 + title.len()].copy_from_slice(title);
-                (2, 13 + title.len())
+                data[13] = window.desktop;
+                data[14..14 + title.len()].copy_from_slice(title);
+                (2, 14 + title.len())
             }
             Self::Closed(number) => {
                 data[..8].copy_from_slice(&number.to_le_bytes());
@@ -216,6 +241,10 @@ impl News {
                 message.encode(&mut put);
                 (4, length)
             }
+            Self::Desktops(Desktops { current, count }) => {
+                data[..2].copy_from_slice(&[*current, *count]);
+                (5, 2)
+            }
         }
     }
 
@@ -229,15 +258,27 @@ impl News {
                 message: Message::decode(message)?,
             }));
         }
+        if kind == 5 {
+            let &[current, count] = data else {
+                return None;
+            };
+            let is_valid = current < count && count <= Desktops::MAX;
+            return is_valid.then_some(Self::Desktops(Desktops { current, count }));
+        }
         let (number, rest) = data.split_first_chunk()?;
         let number = u64::from_le_bytes(*number);
         match (kind, rest) {
-            (2, [_, _, _, _, is_focused @ 0..2, title @ ..]) => Some(Self::Open(OpenWindow {
-                number,
-                application: word(rest, 0)?,
-                is_focused: *is_focused == 1,
-                title: Title::decode(title)?,
-            })),
+            (2, [_, _, _, _, is_focused @ 0..2, desktop, title @ ..])
+                if *desktop < Desktops::MAX =>
+            {
+                Some(Self::Open(OpenWindow {
+                    number,
+                    application: word(rest, 0)?,
+                    is_focused: *is_focused == 1,
+                    desktop: *desktop,
+                    title: Title::decode(title)?,
+                }))
+            }
             (3, []) => Some(Self::Closed(number)),
             _ => None,
         }
@@ -257,6 +298,7 @@ mod tests {
                     number: u64::MAX - 1,
                     application: 7,
                     is_focused,
+                    desktop: 7,
                     title: Title::new(title),
                 });
                 let mut data = [0; News::MAX_LENGTH];
@@ -270,7 +312,7 @@ mod tests {
         assert_eq!(News::decode(kind, &data[..length]), Some(News::Closed(9)));
         assert_eq!(News::decode(kind, &data[..length + 1]), None);
         data[12] = 2;
-        assert_eq!(News::decode(2, &data[..13]), None);
+        assert_eq!(News::decode(2, &data[..14]), None);
         for (name, title, text) in [(longest, longest, longest), ("Ricette", "Pronto", "")] {
             let news = News::Notified(Notification {
                 application: 3,

@@ -420,6 +420,11 @@ impl Desktop<'_> {
     fn perform(&mut self, command: Command) -> Result<(), Problem> {
         match command {
             Command::Activate(number) => self.display.send(&Request::Activate(number), None)?,
+            Command::ShowDesktop(index) => self.display.send(&Request::ShowDesktop(index), None)?,
+            Command::MoveToDesktop(number, index) => {
+                self.display
+                    .send(&Request::MoveToDesktop(number, index), None)?;
+            }
             Command::ReturnKeyboard => self.display.send(&Request::ReturnKeyboard, None)?,
             // Controllare la firma richiede tempo: la risposta arriva dopo.
             Command::Launch(name) => {

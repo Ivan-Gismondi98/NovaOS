@@ -167,6 +167,8 @@ impl Keyboard {
         let focused = windows.active();
         match (operation, focused) {
             (Operation::NextWindow, _) => windows.focus_next(),
+            (Operation::NextDesktop, _) => windows.next_desktop(),
+            (Operation::PreviousDesktop, _) => windows.previous_desktop(),
             (Operation::MaximizeWindow, Some(window)) => windows.toggle_maximized(window),
             (Operation::CloseWindow, Some(window)) => windows.close_requested(window, time),
             (Operation::MoveWindow | Operation::ResizeWindow, Some(window)) => {

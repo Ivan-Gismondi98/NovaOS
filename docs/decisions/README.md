@@ -276,5 +276,6 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0126](0126-dischi-con-settori-grandi.md) | Dischi con settori da 4096 byte | Approvata per delega, da rivedere |
 | [0130](0130-gesti-scelti-dall-utente.md) | Gesti scelti dall'utente | Piano approvato, dettagli da rivedere |
 | [0131](0131-edit-mode.md) | Edit Mode della scrivania | Piano approvato, dettagli da rivedere |
+| [0132](0132-desktop-virtuali.md) | Desktop virtuali | Piano approvato, dettagli da rivedere |
 | [0140](0140-pagina-dei-suoni.md) | Pagina dei suoni nelle Impostazioni | Piano approvato, dettagli da rivedere |
 | [0141](0141-suoni-della-scrivania.md) | Suoni della scrivania e del Cestino | Piano approvato, dettagli da rivedere |

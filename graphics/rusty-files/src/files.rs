@@ -91,6 +91,9 @@ enum Undo {
     Trashed(Vec<Trashed>),
 }
 
+/// Riceve il nome di un suono del catalogo.
+type Play = Box<dyn FnMut(&str)>;
+
 pub struct Files {
     /// Cartella dell'utente.
     pub(crate) root: PathBuf,
@@ -111,7 +114,7 @@ pub struct Files {
     pub(crate) message: Option<String>,
     pub(crate) has_failed: bool,
     /// Evento da far sentire. Lo riceve chi può segnalarlo al sistema.
-    sound: Option<Box<dyn FnMut(&str)>>,
+    sound: Option<Play>,
 }
 
 impl Files {

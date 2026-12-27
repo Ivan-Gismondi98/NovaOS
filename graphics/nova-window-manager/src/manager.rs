@@ -4,8 +4,8 @@ use core::time::Duration;
 
 use nova_display_protocol::control::Program;
 use nova_display_protocol::{
-    Appearance, Area, Event, EventKind, Margins, Notification, OpenWindow, Place, Point, Refusal,
-    Request, Size, Title, WindowId,
+    Appearance, Area, Desktops, Event, EventKind, Margins, Notification, OpenWindow, Place, Point,
+    Refusal, Request, Size, Title, WindowId,
 };
 
 use crate::geometry::{screen_near, screen_of, sides};
@@ -82,6 +82,9 @@ pub struct WindowManager {
     opened: i32,
     /// Spazio riservato alla scrivania, anche mentre riparte.
     pub(crate) margins: Margins,
+    pub(crate) desktops: Desktops,
+    /// Desktop come li conosce la scrivania.
+    pub(crate) known_desktops: Desktops,
     /// Notifiche che la scrivania non ha ancora ricevuto, dalla prima. La aspettano anche mentre riparte.
     pub(crate) notifications: VecDeque<Notification>,
 }
@@ -105,6 +108,8 @@ impl WindowManager {
             now: Duration::ZERO,
             opened: 0,
             margins: Margins::default(),
+            desktops: Desktops::default(),
+            known_desktops: Desktops::default(),
             notifications: VecDeque::new(),
         }
     }
@@ -154,6 +159,10 @@ impl WindowManager {
 
     /// Il programma è terminato oppure ha violato il protocollo.
     pub fn disconnect(&mut self, client: ClientId) {
+        if self.is_desktop(client) {
+            // La prossima scrivania non sa nulla.
+            self.known_desktops = Desktops::default();
+        }
         self.clients.remove(&client);
         self.sharing.disconnect(client);
         let mut keys = self.windows_of(client);
@@ -196,6 +205,7 @@ impl WindowManager {
                 let target = self.first_place(size, minimum);
                 let mut window = Window::new(key, self.number(), title, minimum, target);
                 window.needs_place = self.screens.is_empty();
+                window.desktop = self.desktops.current;
                 self.windows.insert(self.highest(), window);
                 self.configure(key);
             }
@@ -224,6 +234,8 @@ impl WindowManager {
             | Request::TakeKeyboard(_)
             | Request::ReturnKeyboard
             | Request::AskToClose(_)
+            | Request::ShowDesktop(_)
+            | Request::MoveToDesktop(..)
                 if !self.is_desktop(client) =>
             {
                 return Err(Violation);
@@ -233,6 +245,8 @@ impl WindowManager {
             Request::TakeKeyboard(window) => self.focus(key(window)),
             Request::ReturnKeyboard => self.return_keyboard(),
             Request::AskToClose(number) => self.ask_to_close(number),
+            Request::ShowDesktop(index) => self.show_desktop(index),
+            Request::MoveToDesktop(number, index) => self.move_to_desktop(number, index),
             Request::Close(window) => self.remove(key(window)),
             Request::SetTitle(window, title) => {
                 if let Some(window) = self.window_mut(key(window)) {
@@ -388,7 +402,7 @@ impl WindowManager {
     pub fn windows(&self) -> impl Iterator<Item = &Window> {
         self.windows
             .iter()
-            .filter(|window| window.content().is_some())
+            .filter(|window| window.content().is_some() && self.is_here(window))
     }
 
     pub fn window(&self, key: WindowKey) -> Option<&Window> {
@@ -488,11 +502,9 @@ impl WindowManager {
 
     /// Porta una finestra in primo piano e le assegna la tastiera.
     pub fn focus(&mut self, window: WindowKey) {
-        let Some(index) = self
-            .windows
-            .iter()
-            .position(|other| other.key == window && other.content().is_some())
-        else {
+        let Some(index) = self.windows.iter().position(|other| {
+            other.key == window && other.content().is_some() && self.is_here(other)
+        }) else {
             return;
         };
         if !self.windows[index].is_panel() {
@@ -736,7 +748,7 @@ impl WindowManager {
         let area = self.work_area(screen);
         let width = width.min(area.width).max(least_width);
         let height = height.min(area.height - title).max(least_height);
-        if self.windows.iter().all(Window::is_panel) {
+        if self.windows().all(Window::is_panel) {
             self.opened = 0;
         }
         let step = self.opened % 5 * CASCADE;
@@ -773,8 +785,13 @@ impl WindowManager {
             }
             return;
         }
+        // Quando è stata aperta l'utente era altrove: la troverà tornando.
+        if self.window(key).is_none_or(|window| !self.is_here(window)) {
+            return;
+        }
         let is_first = self
-            .windows()
+            .windows
+            .iter()
             .all(|window| window.key == key || window.key.client != key.client);
         // Chi usa una superficie della scrivania, come un menu, si aspetta la finestra che ha appena aperto.
         let may_focus = self

@@ -129,7 +129,7 @@ Le associazioni per applicazioni assenti restano inattive e vengono segnalate.
 | **I5** Desktop | Impostazioni ed Edit Mode nella Desktop Shell | Criteri della REV17, cap. 11 | I4, tappa G8 |
 | **I6** Dispositivi fisici | Touchpad e touchscreen reali | Prove per modello | Hardware e autorizzazione |
 
-I4 è in funzione con il [servizio dei gesti](NOVA_GESTURE_MANAGER.md) e le [scelte di ogni utente](NOVA_INTERACTION_SETTINGS.md). I3 è in funzione con il [servizio grafico](../display/finestre.md) (tappa 12.6) per finestre, scorciatoie e gesti. Di I5 funziona [Edit Mode](NOVA_EDIT_MODE.md) per il dock. Desktop virtuali e panoramica vengono riconosciuti ma non hanno ancora effetto.
+I4 è in funzione con il [servizio dei gesti](NOVA_GESTURE_MANAGER.md) e le [scelte di ogni utente](NOVA_INTERACTION_SETTINGS.md). I3 è in funzione con il [servizio grafico](../display/finestre.md) (tappa 12.6) per finestre, scorciatoie e gesti. Di I5 funziona [Edit Mode](NOVA_EDIT_MODE.md) per il dock. I [desktop virtuali](../display/finestre.md#desktop-virtuali) funzionano con tasti e gesti; la panoramica viene riconosciuta ma non ha ancora effetto.
 
 I2 mostra regole reali in un prototipo: le preferenze valgono per la prova in corso e non equivalgono a un servizio di NOVA OS.
 

@@ -410,6 +410,13 @@ impl Session {
                 Command::Activate(number) => {
                     self.desk.request(client, &Request::Activate(number))?;
                 }
+                Command::ShowDesktop(index) => {
+                    self.desk.request(client, &Request::ShowDesktop(index))?;
+                }
+                Command::MoveToDesktop(number, index) => {
+                    self.desk
+                        .request(client, &Request::MoveToDesktop(number, index))?;
+                }
                 Command::ReturnKeyboard => self.desk.request(client, &Request::ReturnKeyboard)?,
                 Command::Launch(name) => {
                     self.last_number += 1;
@@ -817,6 +824,20 @@ impl Session {
         self.line("tasti alt f4");
         let key = self.desk.windows.active().ok_or("nessuna finestra")?;
         self.desk.windows.close_requested(key, NOW);
+        self.settle()
+    }
+
+    /// Ctrl+Sistema+Sinistra o Destra: il desktop accanto.
+    pub(crate) fn next_desktop(&mut self, is_forward: bool) -> Outcome {
+        let windows = &mut self.desk.windows;
+        let name = if is_forward {
+            windows.next_desktop();
+            "right"
+        } else {
+            windows.previous_desktop();
+            "left"
+        };
+        self.line(&format!("tasti ctrl meta_l {name}"));
         self.settle()
     }
 
