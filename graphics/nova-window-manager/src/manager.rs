@@ -5,7 +5,7 @@ use core::time::Duration;
 use nova_display_protocol::control::Program;
 use nova_display_protocol::{
     Appearance, Area, Desktops, Event, EventKind, Margins, Notification, OpenWindow, Place, Point,
-    Refusal, Request, Size, Title, WindowId,
+    Pointing, Refusal, Request, Size, Title, WindowId,
 };
 
 use crate::geometry::{screen_near, screen_of, sides};
@@ -71,7 +71,7 @@ pub struct WindowManager {
     pub(crate) keys: Vec<u16>,
     pub(crate) pointer: Pointer,
     /// Tempo massimo tra due clic sulla barra del titolo.
-    pub(crate) double_click: Duration,
+    pub(crate) pointing: Pointing,
     pub(crate) touch: Touch,
     pub(crate) sharing: Sharing,
     disconnected: Vec<ClientId>,
@@ -89,6 +89,9 @@ pub struct WindowManager {
     pub(crate) lock_delay: Option<Duration>,
     /// Ultima volta che qualcuno ha usato il computer.
     pub(crate) last_use: Duration,
+    /// Quanto attendere prima di spegnere gli schermi.
+    pub(crate) sleep_delay: Option<Duration>,
+    pub(crate) is_asleep: bool,
     /// Lo ha chiesto e chi avvia il sistema non lo sa ancora.
     pub(crate) has_asked_lock: bool,
     /// Da dire, se un lettore dello schermo è acceso. Conta solo l'ultima.
@@ -111,7 +114,7 @@ impl WindowManager {
             focus: None,
             keys: Vec::new(),
             pointer: Pointer::default(),
-            double_click: Duration::from_millis(500),
+            pointing: Pointing::default(),
             touch: Touch::default(),
             sharing: Sharing::default(),
             disconnected: Vec::new(),
@@ -123,6 +126,8 @@ impl WindowManager {
             can_lock: false,
             lock_delay: None,
             last_use: Duration::ZERO,
+            sleep_delay: None,
+            is_asleep: false,
             has_asked_lock: false,
             description: None,
             desktops: Desktops::default(),
@@ -151,6 +156,9 @@ impl WindowManager {
         let mut outbox = Outbox::default();
         if let Some(appearance) = self.appearance {
             outbox.style(appearance);
+        }
+        if self.pointing != Pointing::default() {
+            outbox.set_pointing(self.pointing);
         }
         let new = Client {
             program,
@@ -465,9 +473,14 @@ impl WindowManager {
         &self.screens
     }
 
-    /// Tempo massimo tra i due clic che ingrandiscono una finestra.
-    pub fn set_double_click(&mut self, time: Duration) {
-        self.double_click = time;
+    /// Come riconoscere clic e trascinamenti, per i titoli delle finestre e per i programmi.
+    pub fn set_pointing(&mut self, pointing: Pointing) {
+        if self.pointing != pointing {
+            self.pointing = pointing;
+            for client in self.clients.values_mut() {
+                client.outbox.set_pointing(pointing);
+            }
+        }
     }
 
     /// L'utente ha cambiato aspetto. Il contenuto delle finestre resta dov'è: cambia la barra del titolo.
@@ -487,7 +500,9 @@ impl WindowManager {
 
     /// Schermi collegati, scollegati o cambiati. Le finestre rimaste fuori tornano raggiungibili.
     pub fn set_screens(&mut self, screens: Vec<Screen>) {
-        self.screens = screens;
+        self.keep_pointer(&screens);
+        let previous = core::mem::replace(&mut self.screens, screens);
+        self.fit_windows(&previous);
         self.place_waiting();
         self.settle_all();
     }
@@ -739,6 +754,51 @@ impl WindowManager {
     pub(crate) fn settle_all(&mut self) {
         for key in self.windows.iter().map(Window::key).collect::<Vec<_>>() {
             self.settle(key);
+        }
+    }
+
+    /// Dove uno schermo ha un altro ingrandimento, ogni finestra resta circa dov'era sul monitor, e se non ci sta
+    /// più si restringe.
+    fn fit_windows(&mut self, previous: &[Screen]) {
+        for index in 0..self.windows.len() {
+            let window = &self.windows[index];
+            if window.is_panel() || window.needs_place {
+                continue;
+            }
+            let bounds = window.restored.unwrap_or(window.target);
+            let (least_width, least_height) = sides(window.minimum);
+            let old = screen_of(previous, bounds);
+            let place = previous.iter().position(|screen| Some(*screen) == old);
+            let new = place.and_then(|place| self.screens.get(place).copied());
+            let (Some(old), Some(new)) = (old, new) else {
+                continue;
+            };
+            if old.scale == new.scale {
+                continue;
+            }
+            let area = self.work_area(new);
+            let title = self.style.title_height;
+            let width = bounds.width.min(area.width).max(least_width);
+            let height = bounds.height.min(area.height - title).max(least_height);
+            // Il centro della finestra resta fermo.
+            let moved = |center: i32, from: i32, to: i32| {
+                let (old, new) = (old.scale.percent(), new.scale.percent());
+                to + (center - from) * i32::from(old) / i32::from(new)
+            };
+            let x = moved(bounds.x + bounds.width / 2, old.area.x, new.area.x) - width / 2;
+            let y = moved(bounds.y + bounds.height / 2, old.area.y, new.area.y) - height / 2;
+            let fitted = Bounds {
+                x: x.min(area.right() - width).max(area.x),
+                y: y.min(area.bottom() - height).max(area.y + title),
+                width,
+                height,
+            };
+            let window = &mut self.windows[index];
+            if window.restored.is_some() {
+                window.restored = Some(fitted);
+            } else {
+                window.target = fitted;
+            }
         }
     }
 

@@ -81,5 +81,5 @@ Lo spazio di ciò che si elimina risulta subito libero, ma si riusa solo quando 
 - Collegamenti simbolici e file speciali compaiono negli elenchi, ma non si possono usare.
 - Ogni lettura aggiorna la data di accesso, quindi causa anche scritture.
 - Un'operazione alla volta per filesystem.
-- La riparazione di un filesystem danneggiato richiede `e2fsck` su Linux.
+- Un filesystem danneggiato si [controlla e ripara](controllo-ext4.md) solo se si può fare senza eliminare nulla. Altrimenti serve `e2fsck` su Linux.
 - Prove solo su dischi simulati, mai su hardware reale.

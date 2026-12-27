@@ -180,7 +180,10 @@ pub(crate) fn create(
     release.install(&mut disk, &plan)?;
     match devices {
         Devices::Repaired => repair(&mut disk, &release)?,
-        Devices::Damaged => damage(&mut disk)?,
+        Devices::Damaged => {
+            damage_data(&mut disk)?;
+            damage(&mut disk)?;
+        }
         _ => {}
     }
     Ok(())
@@ -246,6 +249,23 @@ fn damage(disk: &mut Image) -> Result<(), Error> {
         .chain(parts.systems.iter().flatten())
     {
         write(disk, partition.first, &[0xa5; 64 * SECTOR])?;
+    }
+    Ok(())
+}
+
+/// Cancella le mappe dello spazio libero dei dati: usandoli così, i file nuovi coprirebbero quelli esistenti.
+fn damage_data(disk: &mut Image) -> Result<(), Error> {
+    const BLOCK: usize = 4096;
+    let report = nova_recovery::inspect(disk);
+    let data = report
+        .map_err(|error| format!("disco non riconosciuto: {error:?}"))?
+        .parts
+        .data;
+    // Le posizioni delle due mappe stanno all'inizio del secondo blocco.
+    let content = content(disk, &data)?;
+    for map in content[BLOCK..BLOCK + 8].as_chunks().0 {
+        let sector = u64::from(u32::from_le_bytes(*map)) * (BLOCK / SECTOR) as u64;
+        write(disk, data.first + sector, &[0; BLOCK])?;
     }
     Ok(())
 }

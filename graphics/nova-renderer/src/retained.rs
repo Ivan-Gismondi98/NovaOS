@@ -244,6 +244,7 @@ fn bounds(command: &Command, measurer: &dyn TextMeasurer) -> Option<Rect> {
         | Command::Stroke { rect, .. }
         | Command::Icon { rect, .. }
         | Command::Image { rect, .. }
+        | Command::Cells { rect, .. }
         | Command::Ring { rect, .. }
         | Command::PushClip { rect, .. } => *rect,
         Command::Line { from, to, .. } => {

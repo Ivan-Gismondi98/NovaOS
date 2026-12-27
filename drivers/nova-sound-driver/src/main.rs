@@ -1,4 +1,4 @@
-//! Avvio del driver della scheda audio virtuale.
+//! Avvio del driver delle schede audio.
 
 #![no_std]
 #![no_main]

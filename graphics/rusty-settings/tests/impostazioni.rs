@@ -699,6 +699,32 @@ fn a_gesture_gets_another_operation() {
 }
 
 #[test]
+fn times_and_movements_can_be_eased_and_tried() {
+    let mut window = Window::new(World::default());
+    window.click(Role::NavigationItem, "Interazione e gesti");
+    for label in ["Durata delle pressioni", "Movimento tollerato"] {
+        let slider = window.node(Role::Slider, label);
+        assert_eq!(slider.value.as_deref(), Some("100%"));
+        window.click(Role::Slider, label);
+    }
+    let assistance = window.world.borrow().gestures.assistance();
+    assert!(assistance.time_percent > 200 && assistance.time_percent.is_multiple_of(25));
+    assert_eq!(assistance.time_percent, assistance.movement_percent);
+
+    assert!(window.has("Provalo qui."));
+    let field = window.node(Role::TextField, "Prova del doppio clic").bounds;
+    for _ in 0..2 {
+        window.click_at(field.x + 20.0, field.y + field.height / 2.0);
+    }
+    assert!(window.has("Hai scelto «Fai»."));
+    // Il testo non si può cambiare.
+    window.send(EventKind::Text('a'));
+    assert!(window.has("Hai scelto «Fai»."));
+    window.click(Role::Button, "Ripristina i valori iniziali");
+    assert_eq!(window.world.borrow().gestures, Gestures::default());
+}
+
+#[test]
 fn operations_reached_only_with_a_gesture_are_reported() {
     let gestures = Gestures::default();
     let mut window = Window::new(World::default());

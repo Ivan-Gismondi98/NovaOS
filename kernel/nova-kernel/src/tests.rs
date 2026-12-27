@@ -100,8 +100,8 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "driver" => check_drivers(info),
         "disco" | "disco-nvme" => check_disks(info),
         "disco-sata" => check_sata(info),
-        "rete" => check_network(info),
-        "audio" => check_sound(info),
+        "rete" | "rete-intel" | "rete-intel-server" => check_network(info),
+        "audio" | "audio-hda" => check_sound(info),
         "schermo-avvio" => check_firmware_screen(info),
         "schermo" => check_screens(info),
         "input" => check_inputs(info),
@@ -129,9 +129,10 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "aggiornamento-rete" | "linux-pacchetti" | "linux-comandi" | "linux-strumenti"
         | "sistema-usb" => check_sessions(info),
         "spegnimento" | "launcher" | "impostazioni" | "impostazioni-rete"
-        | "impostazioni-suoni" | "suoni-scrivania" | "rustyfiles" | "monitor" | "primo-avvio"
-        | "scorciatoie" | "fuso-orario" | "notifiche" | "controlli" | "gesti" | "disposizione"
-        | "desktop" | "accesso" | "lettore" | "inattivita" | "portatile" => {
+        | "impostazioni-suoni" | "suoni-scrivania" | "rustyfiles" | "monitor" | "terminale"
+        | "primo-avvio" | "scorciatoie" | "fuso-orario" | "ingrandimento" | "notifiche"
+        | "controlli" | "gesti" | "disposizione" | "desktop" | "accesso" | "lettore"
+        | "inattivita" | "portatile" => {
             check_sessions(info);
             power::off()
         }
@@ -1725,8 +1726,10 @@ fn check_sata(info: &BootInfo<'_>) {
 }
 
 fn network_card() -> Object {
+    /// VirtIO e le due schede Intel.
+    const CARDS: [(u16, u16); 3] = [(0x1af4, 0x1041), (0x8086, 0x10d3), (0x8086, 0x10c9)];
     let is_card =
-        |device: &Arc<Device>| (device.function.vendor, device.function.device) == (0x1af4, 0x1041);
+        |device: &Arc<Device>| CARDS.contains(&(device.function.vendor, device.function.device));
     let card = device::all().into_iter().find(is_card);
     let Some(card) = card.map(Object::Device) else {
         panic!("scheda di rete assente");
@@ -1752,11 +1755,11 @@ fn check_network(info: &BootInfo<'_>) {
     expect_no_objects();
 }
 
-/// Due schede audio virtuali usate tramite il gestore dei dispositivi. Al termine tools/nova-dev
+/// Due schede audio usate tramite il gestore dei dispositivi. Al termine tools/nova-dev
 /// controlla il suono riprodotto.
 fn check_sound(info: &BootInfo<'_>) {
-    let is_card =
-        |device: &Arc<Device>| (device.function.vendor, device.function.device) == (0x1af4, 0x1059);
+    const MULTIMEDIA: u8 = 4;
+    let is_card = |device: &Arc<Device>| device.function.class == MULTIMEDIA;
     let mut cards = device::all().into_iter().filter(is_card);
     let (Some(speaker), Some(microphone)) = (cards.next(), cards.next()) else {
         panic!("schede audio assenti");

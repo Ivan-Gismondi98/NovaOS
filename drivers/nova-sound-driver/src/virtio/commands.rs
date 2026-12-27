@@ -21,7 +21,7 @@ const PREPARE: u32 = 0x102;
 const RELEASE: u32 = 0x103;
 const START: u32 = 0x104;
 const STOP: u32 = 0x105;
-pub(crate) const OK: u32 = 0x8000;
+pub(super) const OK: u32 = 0x8000;
 
 /// Campioni di 16 bit con segno e 48000 campioni al secondo: numeri dei formati nella specifica VirtIO.
 const FORMAT: u8 = 5;
@@ -34,14 +34,14 @@ const MAX_STREAMS: usize = 16;
 const _: () = assert!(4 + MAX_STREAMS * INFO_LENGTH <= PAGE - ANSWER);
 
 /// Coda dei comandi.
-pub(crate) struct Commands {
+pub(super) struct Commands {
     queue: InterruptQueue,
     memory: Registers,
     address: u64,
 }
 
 impl Commands {
-    pub(crate) fn new(control: &Control, transport: &Transport) -> Result<Self, Error> {
+    pub(super) fn new(control: &Control, transport: &Transport) -> Result<Self, Error> {
         let memory = control.map_memory(PAGE)?;
         Ok(Self {
             queue: InterruptQueue::new(control, transport, 0, 8)?,
@@ -76,7 +76,7 @@ impl Commands {
     }
 
     /// Primo flusso, tra i primi `count`, che nella direzione indicata accetta il formato usato qui.
-    pub(crate) fn find(&mut self, count: u32, direction: Direction) -> Result<Option<u32>, Error> {
+    pub(super) fn find(&mut self, count: u32, direction: Direction) -> Result<Option<u32>, Error> {
         let count = (count as usize).min(MAX_STREAMS);
         if count == 0 {
             return Ok(None);
@@ -102,7 +102,7 @@ impl Commands {
     }
 
     /// Prepara un flusso. Restituisce `false` se la scheda rifiuta.
-    pub(crate) fn prepare(&mut self, stream: u32) -> Result<bool, Error> {
+    pub(super) fn prepare(&mut self, stream: u32) -> Result<bool, Error> {
         let period = PERIOD_LENGTH as u32;
         let mut command = [0; 24];
         let numbers = words([SET_PARAMETERS, stream, SLOTS * period, period, 0]);
@@ -111,12 +111,12 @@ impl Commands {
         Ok(self.run(&command, 4)? == OK && self.control(PREPARE, stream)?)
     }
 
-    pub(crate) fn start(&mut self, stream: u32) -> Result<(), Error> {
+    pub(super) fn start(&mut self, stream: u32) -> Result<(), Error> {
         self.require(START, stream)
     }
 
     /// Ferma un flusso preparato. Alla fine la scheda ha restituito tutti i suoi periodi.
-    pub(crate) fn release(&mut self, stream: u32, is_started: bool) -> Result<(), Error> {
+    pub(super) fn release(&mut self, stream: u32, is_started: bool) -> Result<(), Error> {
         if is_started {
             self.require(STOP, stream)?;
         }

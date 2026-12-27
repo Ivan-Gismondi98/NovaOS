@@ -22,6 +22,8 @@ Un'applicazione implementa `nova_ui::Application`:
 4. `shortcut` riceve le combinazioni di tasti che i componenti non usano;
 5. `close` decide se la finestra si può chiudere subito.
 
+Una griglia di caratteri, come quella di [RustyTerminal](../apps/rustyterminal.md), riceve invece ogni tasto in `grid`, anche quelli che altrove spostano il focus.
+
 `nova_ui::run` apre la finestra e si occupa del resto, anche quando il servizio grafico si interrompe. Il tema viene dalle [preferenze dell'utente](../services/preferenze.md): un'applicazione non lo sceglie. Un esempio completo è in `graphics/nova-ui-test/src/lib.rs`.
 
 ## Uso

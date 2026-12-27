@@ -11,7 +11,7 @@ use nova_app_protocol::{Controls, Network, System, Volume};
 use nova_desktop::{BAR, Command, DOCK, End, Installed, MENU, Menu, NOTE, Part, State};
 use nova_display_protocol::{
     Button, Configuration, Desktops, EventKind, Message, Modifiers, News, Notification, OpenWindow,
-    Phase, Place, Point, Scale, Shortcut, Size, Title,
+    Phase, Place, Point, Pointing, Scale, Shortcut, Size, Title,
 };
 use nova_permissions::{Evaluation, Resource};
 use nova_preferences::{Applications, Preferences};
@@ -53,6 +53,7 @@ fn open(number: u64, application: u32, title: &str, is_focused: bool) -> News {
         number,
         application,
         is_focused,
+        is_maximized: false,
         desktop: 0,
         title: Title::new(title),
     })
@@ -396,7 +397,9 @@ fn leaving_waits_for_the_applications() {
     let asked = desk.click(Part::Menu, Some(&mut menu), "Spegni");
     assert_eq!(asked, [Command::AskToClose(7)]);
     assert!(desk.state.is_waiting());
+    desk.state.take_sounds();
     desk.state.waited();
+    assert_eq!(desk.state.take_sounds(), ["notifiche.conferma"]);
     assert!(!desk.state.is_waiting());
     let mut menu = desk.view(Part::Menu);
     let texts = names(&mut desk, &mut menu, Role::Text);
@@ -800,6 +803,18 @@ fn only_a_still_press_long_enough_opens_the_changes() {
         assert_eq!(state.menu(), None);
         state.set_now(Duration::ZERO);
     }
+
+    // Chi non tiene ferma la mano può scegliere che un movimento più ampio non conti.
+    state.set_pointing(Pointing {
+        movement_percent: 400,
+        ..Pointing::default()
+    });
+    state.pressed(touch(Phase::Down, 10));
+    state.hold_read(WAIT);
+    state.pressed(touch(Phase::Moved, 40));
+    state.set_now(Duration::from_secs(3));
+    assert_eq!(state.menu(), None);
+    assert!(state.check_hold().is_some());
 }
 
 /// Un punto della superficie del dock, da uno schermo su cui il dock ha quell'elemento.
@@ -888,6 +903,19 @@ fn windows_menus_and_warnings_have_their_sounds() {
     // Cambia solo il titolo.
     desk.state.apply(open(10, 4, "Lettera a Luca", true));
     assert_eq!(desk.state.take_sounds(), ["interfaccia.finestra-aperta"]);
+    let News::Open(window) = open(10, 4, "Lettera a Luca", true) else {
+        unreachable!();
+    };
+    for is_maximized in [true, true, false] {
+        desk.state.apply(News::Open(OpenWindow {
+            is_maximized,
+            ..window
+        }));
+    }
+    assert_eq!(
+        desk.state.take_sounds(),
+        ["interfaccia.finestra-massimizzata"]
+    );
     desk.state.called(Shortcut::Launcher);
     assert_eq!(desk.state.take_sounds(), ["interfaccia.menu-aperto"]);
     desk.state.called(Shortcut::Launcher);

@@ -1,28 +1,38 @@
-//! Scheda di rete VirtIO: dichiarazione e driver. Il protocollo per i client è in `nova-ethernet`.
+//! Schede di rete: dichiarazione e driver. Il protocollo per i client è in `nova-ethernet`.
 //!
 //! La scheda lavora solo con la memoria del driver: i pacchetti si copiano nella porta del client, che
-//! così non può raggiungere le code della scheda e si può sostituire senza ripristinarla.
+//! così non può raggiungere le code della scheda e si può sostituire senza ripristinarla. `card` elenca ciò che
+//! ogni scheda deve saper fare; il resto non dipende dal modello.
 
 #![no_std]
 
-mod buffers;
+mod card;
+mod intel;
+mod virtio;
 
-use nova_driver::virtio::transport;
 use nova_driver::{Driver, Error, MAX_MESSAGE, Reply, Request};
 use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture};
 use nova_ethernet::{
     Address, Broken, DESCRIBE, Description, HEADER, Link, MAX_PACKET, OPEN, PROTOCOL, SLOTS, reply,
 };
 use nova_ethernet_port::Port;
+use nova_intel_ethernet::Model;
 use nova_rt::device::Control;
-use nova_rt::ipc::{Event, Handle};
-use nova_virtio::{FIRST_DEVICE, Registers, VENDOR, kind};
+use nova_rt::ipc::Handle;
+use nova_virtio::{FIRST_DEVICE, VENDOR, kind};
 
-use crate::buffers::Buffers;
+use crate::card::AnyCard;
+
+const fn intel(index: usize) -> Option<Match> {
+    Some(Match::Model {
+        vendor: nova_intel_ethernet::VENDOR,
+        device: Model::DEVICES[index].0,
+    })
+}
 
 pub const MANIFEST: Manifest<'_> = Manifest {
     name: "rete",
-    version: [0, 1, 0],
+    version: [0, 2, 0],
     framework: FRAMEWORK,
     architectures: architecture::X86_64,
     devices: [
@@ -30,31 +40,22 @@ pub const MANIFEST: Manifest<'_> = Manifest {
             vendor: VENDOR,
             device: FIRST_DEVICE + kind::NETWORK,
         }),
-        None,
-        None,
+        intel(0),
+        intel(1),
         None,
     ],
     memory_access: true,
     is_realtime: false,
     pages: 400,
-    response_limit: 2000,
+    // Comprende l'avvio di una scheda fisica.
+    response_limit: 5000,
 };
-
-/// Funzioni VirtIO.
-const HAS_ADDRESS: u64 = 1 << 5;
-const HAS_STATUS: u64 = 1 << 16;
-
-/// Registri propri della scheda.
-const STATUS: usize = 6;
-const CONNECTED: u16 = 1;
-/// Interrupt per le modifiche ai registri, dopo quelli delle due code.
-const CHANGES: u16 = 2;
 
 /// Pacchetti per direzione dopo ogni attesa: le richieste non aspettano a lungo. Sono tutti quelli che
 /// code e porta possono contenere, quindi per ciò che resta è già arrivato un altro segnale.
 const BATCH: usize = SLOTS as usize;
 
-const _: () = assert!(BATCH >= buffers::COUNT);
+const _: () = assert!(BATCH >= card::COUNT);
 
 /// Client che usa la scheda.
 struct Client {
@@ -63,58 +64,33 @@ struct Client {
 }
 
 pub struct EthernetDriver {
-    incoming: Buffers,
-    outgoing: Buffers,
-    registers: Registers,
-    has_status: bool,
+    card: AnyCard,
     address: Address,
     link: Link,
-    /// Segnalato quando cambiano i registri della scheda, e quindi il cavo.
-    changes: Event,
     client: Option<Client>,
     packet: [u8; MAX_PACKET],
-    // Finché esiste, la scheda resta del driver.
-    _control: Control,
 }
 
 impl Driver for EthernetDriver {
     const PROTOCOL: u32 = PROTOCOL;
 
     fn start(control: Control) -> Result<Self, Error> {
-        let transport = transport(&control)?;
-        let accepted = transport.start(HAS_ADDRESS | HAS_STATUS)?;
-        if accepted & HAS_ADDRESS == 0 {
-            return Err(nova_virtio::Error::Features.into());
-        }
-        let registers = transport
-            .device_registers()
-            .filter(|registers| registers.length() >= STATUS + 2)
-            .ok_or(nova_virtio::Error::Layout)?;
-        let address = Address(core::array::from_fn(|index| registers.read(index)));
+        let mut card = AnyCard::start(control)?;
+        let address = Address(card.get().address());
         if !address.is_unicast() {
-            return Err(nova_virtio::Error::Response.into());
+            return Err(Error::Unusable("scheda di rete senza indirizzo"));
         }
-        let mut incoming = Buffers::new(&control, &transport, 0)?;
-        let outgoing = Buffers::new(&control, &transport, 1)?;
-        let changes = control.connect_interrupt(CHANGES)?;
-        transport.connect_changes(CHANGES)?;
-        incoming.offer()?;
-        transport.finish();
-        incoming.notify();
-        let mut driver = Self {
-            incoming,
-            outgoing,
-            registers,
-            has_status: accepted & HAS_STATUS != 0,
+        let link = Link {
+            is_connected: card.get().is_connected(),
+            ..Link::default()
+        };
+        Ok(Self {
+            card,
             address,
-            link: Link::default(),
-            changes,
+            link,
             client: None,
             packet: [0; MAX_PACKET],
-            _control: control,
-        };
-        driver.link.is_connected = driver.is_connected();
-        Ok(driver)
+        })
     }
 
     fn handle(&mut self, request: Request, buffer: &mut [u8; MAX_MESSAGE]) -> Result<Reply, Error> {
@@ -142,20 +118,19 @@ impl Driver for EthernetDriver {
 
     fn events(&self) -> impl Iterator<Item = &Handle> {
         let port = self.client.as_ref().map(|client| client.port.event());
-        [
-            &self.changes.0,
-            self.incoming.interrupt(),
-            self.outgoing.interrupt(),
-        ]
-        .into_iter()
-        .chain(port)
+        self.card.events().into_iter().flatten().chain(port)
     }
 
     fn signaled(&mut self, event: usize) {
-        if event != 0 {
+        // Quello dopo è della porta.
+        if event >= self.card.events().iter().flatten().count() {
             return;
         }
-        self.link = self.link.next(self.is_connected());
+        let card = self.card.get();
+        if !card.signaled(event) {
+            return;
+        }
+        self.link = self.link.next(card.is_connected());
         if let Some(client) = &mut self.client {
             client.port.set_link(self.link);
         }
@@ -172,11 +147,6 @@ impl Driver for EthernetDriver {
 }
 
 impl EthernetDriver {
-    /// Senza [`HAS_STATUS`] il cavo si considera collegato, come prevede VirtIO.
-    fn is_connected(&self) -> bool {
-        !self.has_status || self.registers.read::<u16>(STATUS) & CONNECTED != 0
-    }
-
     fn open(&mut self, number: usize) -> Reply {
         if let Some(client) = &self.client
             && client.number != number
@@ -210,7 +180,7 @@ impl EthernetDriver {
     fn receive(&mut self) -> Result<(), Error> {
         let mut count = 0;
         while count < BATCH
-            && let Some(length) = self.incoming.take(Some(&mut self.packet))?
+            && let Some(length) = self.card.get().receive(&mut self.packet)?
         {
             count += 1;
             // Senza un client, o se non legge abbastanza in fretta, il pacchetto va perso.
@@ -222,30 +192,28 @@ impl EthernetDriver {
             }
         }
         if count > 0 {
-            self.incoming.offer()?;
-            self.incoming.notify();
+            self.card.get().finish_receiving()?;
         }
         Ok(())
     }
 
     /// Affida alla scheda i pacchetti del client.
     fn send(&mut self) -> Result<(), Error> {
-        while self.outgoing.take(None)?.is_some() {}
         let mut count = 0;
         // Senza posto si riprende quando la scheda conclude un invio, e lo segnala.
         while count < BATCH
-            && self.outgoing.has_room()
+            && self.card.get().has_room()?
             && let Some(client) = &mut self.client
         {
             let received = client.port.receive(&mut self.packet);
             let Some(Some(length)) = self.check(received) else {
                 break;
             };
-            self.outgoing.send(&self.packet[..length])?;
+            self.card.get().send(&self.packet[..length])?;
             count += 1;
         }
         if count > 0 {
-            self.outgoing.notify();
+            self.card.get().finish_sending();
         }
         Ok(())
     }
