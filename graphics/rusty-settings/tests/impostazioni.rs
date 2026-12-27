@@ -1534,12 +1534,12 @@ fn a_shortcut_in_use_is_not_taken_away() {
     // La domanda resta aperta, e dice chi la usa.
     let field = window.node(Role::TextField, "Lettera o cifra");
     assert!(
-        format!("{field:?}").contains("Sistema+B apre già «Barra superiore»"),
+        format!("{field:?}").contains("Sistema+B apre già «Barra»"),
         "{field:?}"
     );
     window.click(Role::Button, "Annulla");
     assert!(window.has("Applicazioni: Sistema+Spazio"));
-    assert!(window.has("Barra superiore: Sistema+B"));
+    assert!(window.has("Barra: Sistema+B"));
 }
 
 #[test]

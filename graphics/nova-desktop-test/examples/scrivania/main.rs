@@ -1064,6 +1064,8 @@ fn mario_layout(session: &mut Session) -> Outcome {
     session.look("barra-ridotta")?;
     session.click(Part::Menu, "Sposta Utente prima")?;
     session.look("barra-riordinata")?;
+    session.click(Part::Menu, "In basso")?;
+    session.look("barra-in-basso")?;
     session.click(Part::Menu, "Launcher")?;
     session.look("launcher")?;
     session.click(Part::Menu, "Applicazioni preferite")?;

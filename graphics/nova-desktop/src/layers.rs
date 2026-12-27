@@ -88,7 +88,12 @@ impl State {
             Part::Bar => {
                 // La larghezza è quella dello schermo.
                 let size = (self.width.max(1.0), bar_height(&theme));
-                (Place::Top, 0.0, 0.0, size)
+                let place = if self.is_bar_low() {
+                    Place::Bottom
+                } else {
+                    Place::Top
+                };
+                (place, 0.0, 0.0, size)
             }
             Part::Dock => {
                 if self.width == 0.0 {
@@ -96,7 +101,10 @@ impl State {
                 }
                 let size = bar.measure(dock(self, &theme));
                 match theme.dock {
-                    DockPlacement::Bottom => (Place::Bottom, BORDER, base::SPACE_3, size),
+                    DockPlacement::Bottom => {
+                        let gap = base::SPACE_3 + self.low_bar(&theme);
+                        (Place::Bottom, BORDER, gap, size)
+                    }
                     DockPlacement::Side => (Place::Left, BORDER, base::SPACE_4, size),
                 }
             }
@@ -135,9 +143,13 @@ impl State {
                     Some(rect) => rect.x,
                     None => (bar_width - size.0) / 2.0,
                 };
-                let place = Place::Menu {
-                    x: x.max(0.0).round() as u16,
-                    y: (bar_height(&theme) + MENU_GAP).round() as u16,
+                let x = x.max(0.0).round() as u16;
+                let y = (bar_height(&theme) + MENU_GAP).round() as u16;
+                // Edit Mode resta in alto: mentre si prova la posizione della barra non deve spostarsi.
+                let place = if self.is_bar_low() && self.menu != Some(Menu::Editing) {
+                    Place::MenuAbove { x, y }
+                } else {
+                    Place::Menu { x, y }
                 };
                 (place, BORDER, 0.0, size)
             }
@@ -159,7 +171,12 @@ impl State {
                 let width = text.min(MAX_NOTE) + beside + 2.0 * NOTE_PADDING + 2.0;
                 let text = note.text.lines().count() as f32 * style.line_height;
                 let height = text.max(ring) + 2.0 * NOTE_PADDING;
+                let low_bar = self.low_bar(&theme);
                 let place = match theme.dock {
+                    _ if part == Part::Bar && self.is_bar_low() => Place::NoteAbove {
+                        x: x.round() as u16,
+                        y: (low_bar + MENU_GAP).round() as u16,
+                    },
                     _ if part == Part::Bar => Place::Note {
                         x: (x - width / 2.0).max(0.0).round() as u16,
                         y: (bar_height(&theme) + MENU_GAP).round() as u16,
@@ -168,13 +185,14 @@ impl State {
                         let dock = bar.measure(dock(self, &theme)).0;
                         Place::NoteAbove {
                             x: ((self.width - dock) / 2.0 - BORDER + x).round() as u16,
-                            y: (base::SPACE_3
+                            y: (low_bar
+                                + base::SPACE_3
                                 + sized(base::SIZE_DOCK, theme.dock_size)
                                 + base::SPACE_2) as u16,
                         }
                     }
                     DockPlacement::Side => {
-                        let top = bar_height(&theme) + base::SPACE_4 - BORDER;
+                        let top = bar_height(&theme) - low_bar + base::SPACE_4 - BORDER;
                         Place::Note {
                             x: (base::SPACE_4
                                 + sized(base::SIZE_DOCK_SIDE, theme.dock_size)
@@ -199,6 +217,15 @@ impl State {
 }
 
 impl State {
+    /// Spazio che la barra occupa in basso.
+    fn low_bar(&self, theme: &ResolvedTheme) -> f32 {
+        if self.is_bar_low() {
+            bar_height(theme)
+        } else {
+            0.0
+        }
+    }
+
     fn noted(&self) -> Option<Note> {
         self.hold_note().or_else(|| {
             let (name, item) = self.pointed.as_ref()?;
@@ -231,14 +258,16 @@ fn bar_height(theme: &ResolvedTheme) -> f32 {
     base::SIZE_TOPBAR.max(text + base::SPACE_4).ceil()
 }
 
-pub(crate) fn margins(theme: &ResolvedTheme) -> Margins {
+pub(crate) fn margins(state: &State, theme: &ResolvedTheme) -> Margins {
+    let bottom = state.low_bar(theme);
     let mut margins = Margins {
-        top: bar_height(theme) as u16,
-        ..Margins::default()
+        top: (bar_height(theme) - bottom) as u16,
+        bottom: bottom as u16,
+        left: 0,
     };
     match theme.dock {
         DockPlacement::Bottom => {
-            margins.bottom =
+            margins.bottom +=
                 (sized(base::SIZE_DOCK, theme.dock_size) + base::SPACE_3 + base::SPACE_2) as u16;
         }
         DockPlacement::Side => {
@@ -298,7 +327,7 @@ pub(crate) fn bar(state: &State, theme: &ResolvedTheme, width: f32) -> Layer {
         .padding(base::SPACE_1)
         .surface(Surface::Bar);
     let area = Rect::new(0.0, 0.0, width, bar_height(theme));
-    Layer::new(BAR, "Barra superiore", area, content)
+    Layer::new(BAR, "Barra", area, content)
 }
 
 fn user(state: &State) -> Node {

@@ -998,6 +998,43 @@ fn parts_of_the_desktop_can_be_ordered() {
     assert!(place(&mut desk, "Controlli rapidi") > place(&mut desk, &user));
 }
 
+#[test]
+fn the_bar_can_stay_at_the_bottom() {
+    let mut desk = Desk::new("dock = basso", &["Appunti"]);
+    let place = |desk: &mut Desk, part| desk.state.place(part, &mut desk.bar).unwrap().0;
+    let theme = *desk.bar.theme();
+    let (dock, free) = (place(&mut desk, Part::Dock), desk.state.margins(&theme));
+    desk.state
+        .pressed(Part::Bar, button(Button::Secondary, true));
+    let editing = place(&mut desk, Part::Menu);
+    let mut panel = desk.view(Part::Menu);
+    desk.click(Part::Menu, Some(&mut panel), "In basso");
+    assert_eq!(place(&mut desk, Part::Bar).place, Place::Bottom);
+    // Il dock le sta sopra, le finestre hanno lo stesso spazio, e il pannello non si sposta.
+    assert_eq!(place(&mut desk, Part::Dock).gap, dock.gap + free.top);
+    let margins = desk.state.margins(&theme);
+    assert_eq!((margins.top, margins.bottom), (0, free.bottom + free.top));
+    assert_eq!(place(&mut desk, Part::Menu), editing);
+    let commands = desk.click(Part::Menu, Some(&mut panel), "Fine");
+    assert!(commands.contains(&Command::SaveApplications));
+    let text = desk.state.applications().to_string();
+    assert!(text.ends_with("barra = basso\n"));
+
+    // I menu si aprono verso l'alto.
+    desk.click(Part::Bar, None, "Controlli rapidi");
+    let Place::MenuAbove { y, .. } = place(&mut desk, Part::Menu).place else {
+        panic!("un menu della barra in basso");
+    };
+    assert!(y > free.top);
+    desk.state
+        .pressed(Part::Bar, button(Button::Secondary, true));
+    let mut panel = desk.view(Part::Menu);
+    desk.click(Part::Menu, Some(&mut panel), "Ripristina");
+    assert_eq!(place(&mut desk, Part::Bar).place, Place::Top);
+    desk.click(Part::Menu, Some(&mut panel), "Esci senza salvare");
+    assert_eq!(place(&mut desk, Part::Bar).place, Place::Bottom);
+}
+
 /// Un punto della superficie del dock, da uno schermo su cui il dock ha quell'elemento.
 fn middle(desk: &mut Desk, name: &str) -> Point {
     let mut dock = desk.view(Part::Dock);

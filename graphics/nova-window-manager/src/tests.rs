@@ -1697,6 +1697,30 @@ fn a_side_dock_starts_under_the_bar() {
 }
 
 #[test]
+fn a_menu_of_a_low_bar_grows_upwards() {
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    let menu = Panel {
+        place: Place::MenuAbove { x: 100, y: 44 },
+        border: 24,
+        gap: 0,
+        radius: 0,
+    };
+    let bottom = 1080 - 44 + 24;
+    desktop.panel(&mut manager, MENU, menu, size(248, 200));
+    let bounds = |manager: &WindowManager| {
+        let window = manager.window(desktop.key(MENU)).unwrap();
+        window.content_bounds()
+    };
+    assert_eq!(bounds(&manager), Bounds::new(76, bottom - 200, 248, 200));
+    assert_eq!(manager.focused(), Some(desktop.key(MENU)));
+    // Il lato inferiore resta fermo anche prima della nuova immagine.
+    let larger = Request::Resize(WindowId(MENU), size(248, 300));
+    desktop.ask(&mut manager, &larger);
+    assert_eq!(bounds(&manager), Bounds::new(76, bottom - 200, 248, 200));
+}
+
+#[test]
 fn panels_stay_above_windows_and_leave_them_the_keyboard() {
     let mut manager = manager();
     let mut desktop = Program::desktop(&mut manager);

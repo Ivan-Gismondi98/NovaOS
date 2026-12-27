@@ -29,6 +29,8 @@ pub enum Place {
     Free,
     /// Al centro dello schermo. Solo per la schermata di accesso, vedere [`crate::control::Rights::is_guard`].
     Center,
+    /// Come [`Self::Menu`], ma `y` è la distanza della parte utile dal lato inferiore: cresce verso l'alto.
+    MenuAbove { x: u16, y: u16 },
 }
 
 impl Place {
@@ -65,6 +67,7 @@ impl Panel {
             Place::Corner => (6, 0, 0),
             Place::Free => (7, 0, 0),
             Place::Center => (8, 0, 0),
+            Place::MenuAbove { x, y } => (9, x, y),
         };
         let mut data = [kind; Self::LENGTH];
         let numbers = [x, y, self.border, self.gap, self.radius];
@@ -90,6 +93,7 @@ impl Panel {
             (6, 0, 0) => Place::Corner,
             (7, 0, 0) => Place::Free,
             (8, 0, 0) => Place::Center,
+            (9, ..) => Place::MenuAbove { x, y },
             _ => return None,
         };
         Some(Self {

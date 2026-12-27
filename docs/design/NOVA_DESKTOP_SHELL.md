@@ -6,7 +6,7 @@
 
 | Area | Contenuto | Posizione |
 |---|---|---|
-| Barra superiore | Logo, menu, stato, orologio, profilo | In alto, 40 px |
+| Barra | Logo, menu, stato, orologio, profilo | In alto, 40 px. L'utente può metterla [in basso](../decisions/0208-posizione-della-barra.md) |
 | Desktop | Icone, menu contestuale, selezione, widget facoltativi | Area libera |
 | Dock | Preferite, applicazioni aperte, cestino | Inferiore o laterale, mai entrambi |
 | Selettore dei desktop | Panoramica e numeri | In basso a sinistra |

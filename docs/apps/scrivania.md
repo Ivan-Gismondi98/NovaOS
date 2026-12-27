@@ -1,6 +1,6 @@
 # Scrivania
 
-La barra superiore, il dock, il launcher e i menu. Le scelte e i motivi sono nelle decisioni [0102](../decisions/0102-barra-dock-e-ripartenza.md), [0103](../decisions/0103-launcher-e-uscita.md), [0107](../decisions/0107-notifiche.md) e [0108](../decisions/0108-controlli-rapidi.md).
+La barra, il dock, il launcher e i menu. Le scelte e i motivi sono nelle decisioni [0102](../decisions/0102-barra-dock-e-ripartenza.md), [0103](../decisions/0103-launcher-e-uscita.md), [0107](../decisions/0107-notifiche.md) e [0108](../decisions/0108-controlli-rapidi.md).
 
 ![Tre scrivanie: in NOVA Pure due finestre, barra in alto e dock in basso; in Cosmic il dock a sinistra; in Deep Blue il menu Finestre aperto, con il testo grande](../design/prototipo/nova-os-scrivania.jpg)
 
@@ -176,4 +176,5 @@ Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da v
 - Riavvio e spegnimento sono provati solo in QEMU, non su un computer fisico.
 - Con poco spazio, per esempio con il testo grande su uno schermo piccolo, la barra mostra l'ora senza la data.
 - Il dock laterale mostra al massimo sette applicazioni oltre al launcher e il menu dodici finestre.
+- La barra sta in alto o in basso, non di lato.
 - Barra e dock stanno sempre sul primo schermo, e sono opachi.

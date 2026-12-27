@@ -297,6 +297,7 @@ fn favorite_and_recent_applications_fit_in_a_message() {
         applications.hidden.set(component, true);
     }
     applications.order.shift(Movable::User, false);
+    applications.is_bar_low = true;
     let text = applications.to_string();
     assert!(text.len() <= MAX_TEXT, "{}", text.len());
     assert_eq!(Applications::parse(&text), Ok(applications.clone()));
