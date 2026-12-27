@@ -17,6 +17,7 @@ Comandi:
   image      Crea l'immagine FAT avviabile di uno scenario
   run        Crea l'immagine, la avvia in QEMU e controlla il risultato
   desktop    Apre NOVA OS in una finestra, per usarlo
+  debug      Avvia uno scenario fermo, in attesa di GDB
   usb        Crea l'immagine di una chiavetta con NOVA OS, da copiare
   scenarios  Esegue tutti gli scenari, in parallelo
   vm         Verifica che QEMU avvii il firmware UEFI (OVMF), senza immagine
@@ -43,6 +44,10 @@ Uso di desktop, con le opzioni di vm tranne --timeout:
   cargo nova desktop [--new] [--usb] [--display <schermo di QEMU, predefinito gtk>]
   Utenti e file restano per la volta successiva. Con --new si ricomincia da un disco vuoto.
   Con --usb il sistema parte da una chiavetta simulata, come su un computer comune.
+
+Uso di debug, con le opzioni di vm:
+  cargo nova debug [--scenario <nome>] [--check]
+  Mostra come collegare GDB da un altro terminale. Con --check prova da solo che funzioni.
 
 Uso di usb:
   cargo nova usb --output <file.img> [--size <GiB, da 4, predefiniti 7>]
@@ -86,6 +91,7 @@ pub(crate) enum Command {
     Image(&'static Scenario),
     Run(RunOptions),
     Desktop(DesktopOptions),
+    Debug(DebugOptions),
     Usb(UsbOptions),
     Scenarios(VmOptions),
     Vm(VmOptions),
@@ -150,6 +156,16 @@ pub(crate) struct VmOptions {
     pub(crate) timeout: Duration,
     /// Usa KVM. Gli scenari che richiedono un processore preciso restano in emulazione.
     pub(crate) kvm: bool,
+    /// La macchina parte ferma e attende GDB su questo percorso.
+    pub(crate) debugger: Option<PathBuf>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct DebugOptions {
+    pub(crate) scenario: &'static Scenario,
+    /// Prova da solo che GDB funzioni, invece di attendere una persona.
+    pub(crate) is_check: bool,
+    pub(crate) vm: VmOptions,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -190,6 +206,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         Some("image") => return parse_options(Kind::Image, args),
         Some("run") => return parse_options(Kind::Run, args),
         Some("desktop") => return parse_options(Kind::Desktop, args),
+        Some("debug") => return parse_options(Kind::Debug, args),
         Some("usb") => return parse_usb(args),
         Some("scenarios") => return parse_options(Kind::Scenarios, args),
         Some("vm") => return parse_options(Kind::Vm, args),
@@ -217,6 +234,7 @@ enum Kind {
     Image,
     Run,
     Desktop,
+    Debug,
     Scenarios,
     Vm,
 }
@@ -226,14 +244,16 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
     let mut image = None;
     let mut is_new = false;
     let mut is_usb = false;
+    let mut is_check = false;
     let mut display = String::from("gtk");
     let mut vm = VmOptions {
         ovmf_code: None,
         ovmf_vars: None,
         timeout: DEFAULT_TIMEOUT,
         kvm: false,
+        debugger: None,
     };
-    let takes_scenario = matches!(kind, Kind::Image | Kind::Run);
+    let takes_scenario = matches!(kind, Kind::Image | Kind::Run | Kind::Debug);
     let starts_vm = kind != Kind::Image;
 
     while let Some(option) = args.next() {
@@ -246,6 +266,7 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
             Some("--image") if kind == Kind::Run => image = Some(value()?.into()),
             Some("--ovmf-code") if starts_vm => vm.ovmf_code = Some(value()?.into()),
             Some("--ovmf-vars") if starts_vm => vm.ovmf_vars = Some(value()?.into()),
+            Some("--check") if kind == Kind::Debug => is_check = true,
             Some("--new") if kind == Kind::Desktop => is_new = true,
             Some("--usb") if kind == Kind::Desktop => is_usb = true,
             Some("--display") if kind == Kind::Desktop => {
@@ -272,6 +293,11 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
             is_new,
             is_usb,
             display,
+            vm,
+        }),
+        Kind::Debug => Command::Debug(DebugOptions {
+            scenario,
+            is_check,
             vm,
         }),
         Kind::Scenarios => Command::Scenarios(vm),
@@ -465,6 +491,7 @@ mod tests {
                 ovmf_vars: Some("vars.fd".into()),
                 timeout: Duration::from_secs(5),
                 kvm: true,
+                debugger: None,
             }))
         );
     }
@@ -482,6 +509,7 @@ mod tests {
                     ovmf_vars: None,
                     timeout: Duration::from_secs(5),
                     kvm: false,
+                    debugger: None,
                 },
             }))
         );

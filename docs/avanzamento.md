@@ -29,7 +29,7 @@ Peso 1, conclusa.
 - completa, `docs/development/ambiente-windows-wsl.md`: guida e controllo dei prerequisiti
 - completa, `CONTRIBUTING.md`: controlli automatici eseguiti in locale prima di ogni unione
 - da fare: preparazione di un computer nuovo da zero seguendo la guida
-- da fare: debug del kernel con GDB
+- completa, `tools/nova-dev/src/debugger.rs`: debug del kernel con GDB
 
 ## Fase 1: Primo avvio UEFI in QEMU
 

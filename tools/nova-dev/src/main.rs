@@ -7,6 +7,7 @@ mod cargo;
 mod check;
 mod cli;
 mod components;
+mod debugger;
 mod dependencies;
 mod desktop;
 mod disk;
@@ -68,6 +69,7 @@ fn main() -> ExitCode {
         }
         Command::Run(options) => run(&options),
         Command::Desktop(options) => interactive::run(&options),
+        Command::Debug(options) => debugger::run(options),
         Command::Usb(options) => portable::run(&options),
         Command::Scenarios(options) => scenario::run_all(&options),
         Command::Vm(options) => vm::run(&options),

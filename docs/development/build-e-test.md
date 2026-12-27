@@ -100,6 +100,7 @@ Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del 
 | `cargo nova vm` | Verifica che QEMU avvii il solo firmware UEFI |
 | `cargo nova fuzz` | Cerca errori con [dati alterati](prove-con-dati-alterati.md), su Linux |
 | `cargo nova dependencies` | Controlla [vulnerabilità note, licenze e provenienza](../decisions/0167-controllo-delle-librerie.md) delle librerie esterne. Richiede la rete e `cargo-deny` |
+| `cargo nova debug` | Avvia uno scenario fermo, in attesa di [GDB](#debug-del-kernel-con-gdb) |
 | `cargo nova fingerprints` | Compila il sistema e scrive le [impronte dei suoi file](#versioni-riproducibili) |
 | `cargo nova progress` | Ricalcola la statistica del README dalle voci di [Avanzamento](../avanzamento.md) |
 | `cargo nova help` | Mostra comandi e opzioni |
@@ -292,7 +293,31 @@ Gli scenari delle difese, da `difese` a `difese-amd-messaggi`, restano in emulaz
 
 Per vedere il contenuto dell'immagine: `mdir -/ -i target/nova/nova-avvio.img ::/`.
 
-Il debug con GDB non è ancora configurato. Per ora ci si basa sui messaggi della seriale.
+## Debug del kernel con GDB
+
+`cargo nova debug --scenario <nome>` crea l'immagine, avvia la macchina ferma e mostra il comando da scrivere in un altro terminale:
+
+```sh
+gdb -x target/nova/nova-<nome>.gdb
+```
+
+GDB conosce già funzioni, righe, valori e sorgenti, anche quelli della libreria standard. Per esempio:
+
+```text
+(gdb) break nova_kernel::process::on_exception
+(gdb) continue
+(gdb) backtrace
+(gdb) info threads
+```
+
+`info threads` elenca i processori della macchina, non i thread di NOVA OS. Ctrl+C nel terminale di `cargo nova` chiude tutto.
+
+- Il kernel sta sempre nella stessa posizione, a differenza dell'avvio normale: l'immagine si usa solo per il debug.
+- GDB si collega con un file temporaneo, non con una porta di rete: chi si collega controlla l'intera macchina.
+- Nei programmi e nei servizi non è ancora previsto: la loro posizione cambia a ogni avvio, e GDB mostra solo le istruzioni.
+- Gli scenari con un controllo dall'esterno possono fallire, perché la macchina resta ferma.
+
+`cargo nova debug --check` prova da solo che GDB funzioni.
 
 ## Avvio del solo firmware
 
