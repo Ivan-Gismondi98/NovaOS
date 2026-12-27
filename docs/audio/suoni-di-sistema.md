@@ -140,6 +140,8 @@ Con `replace` l'utente usa un proprio file al posto di quello originale, che res
 - Le applicazioni, tutte insieme, possono iniziare un suono ogni 2 secondi, sempre meno importante di quelli del sistema.
 - Si sentono al massimo 2 suoni insieme. Uno più importante prende il posto del meno importante; gli altri si perdono, senza coda.
 
+Quando un limite esclude un suono del sistema, il registro dice quale: `Repeated` per una ripetizione, `Burst` per una raffica, `Busy` se i posti sono occupati. Per le applicazioni non lo scrive, perché potrebbero riempirlo.
+
 ## Aggiungere o sostituire un suono
 
 1. Copiare il file in `assets/audio/`, nel formato indicato e lungo al massimo 10 secondi.

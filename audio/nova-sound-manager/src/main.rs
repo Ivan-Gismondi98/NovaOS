@@ -333,7 +333,13 @@ impl SoundManager {
             };
             match decision {
                 Decision::Play(slot) => self.start_sound(manager, slot, &sound),
-                _ => Outcome::Limited,
+                refused => {
+                    // Un'applicazione potrebbe riempire il registro.
+                    if !is_application {
+                        log!("Suono {} non riprodotto: {refused:?}", sound.id);
+                    }
+                    Outcome::Limited
+                }
             }
         } else {
             Outcome::Disabled

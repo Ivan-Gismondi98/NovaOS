@@ -111,6 +111,8 @@ impl Session {
     /// Avvia l'applicazione con ciò che risulta concesso.
     #[track_caller]
     fn launch(&self, application: &Application, documents: &str) {
+        // Il suono dell'applicazione precedente non deve togliere il posto a quelli della rete.
+        crate::sounds::wait_for_silence(&self.audio);
         let allowed = self.evaluate(application).allowed;
         let network = if allowed.contains(Resource::Listening) {
             "ingresso"
@@ -194,6 +196,8 @@ pub(crate) fn run() {
     } else {
         change(SECOND, THIRD).unwrap();
         crate::sounds::check_third(&session.sounds);
+        // Il suono di questa uscita non parte finché dura quello della precedente.
+        crate::sounds::wait_for_silence(&session.audio);
         println!("Terza sessione provata");
     }
 }
