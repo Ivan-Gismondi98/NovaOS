@@ -32,7 +32,11 @@ use crate::services::Services;
 
 const SCREEN: (u32, u32) = (1280, 800);
 /// Ora in cui la macchina virtuale si accende, e minuti che la prova può durare.
-const START: u64 = 10 * 60 + 30;
+const START: u64 = DATE / 60 + 9 * 60 + 30;
+/// Mezzanotte UTC del 26 dicembre 2026.
+const DATE: u64 = 1_798_243_200;
+/// Con il fuso orario iniziale.
+const SHOWN: &str = "10:30";
 const MINUTES: u64 = 6;
 /// Applicazioni installate, che sono lo stesso programma.
 pub(crate) const APPLICATIONS: [&str; 2] = ["appunti", "ricette"];
@@ -266,10 +270,13 @@ fn state(name: &str, applications: Applications, permissions: Vec<(Resource, Str
 }
 
 fn restyle(desk: &mut Desk, preferences: &Preferences) -> Outcome {
-    let time = MinuteOfDay::new((START / 60) as u8, (START % 60) as u8).ok_or("ora")?;
-    let (theme, appearance) = preferences
+    let quarters = nova_time_zone::utc_quarters(preferences.time_zone, START * 60);
+    let minute = (START as i64 + 15 * i64::from(quarters)).rem_euclid(24 * 60);
+    let time = MinuteOfDay::new((minute / 60) as u8, (minute % 60) as u8).ok_or("ora")?;
+    let (theme, mut appearance) = preferences
         .at(time, false)
         .map_err(|error| format!("{error:?}"))?;
+    appearance.utc_quarters = quarters;
     desk.restyle(theme, appearance)
 }
 
@@ -1284,9 +1291,8 @@ impl Session {
             };
             let window = self.desk.windows.window(key).ok_or("menu")?;
             let place = window.content_bounds();
-            let time = format!("{:02}:{:02}", START / 60, START % 60);
             let nodes = picture.view.semantics(&self.state.face(Part::Menu));
-            for node in nodes.iter().filter(|node| node.name == time) {
+            for node in nodes.iter().filter(|node| node.name == SHOWN) {
                 // Un'altra ora può essere un po' più larga.
                 let Rect {
                     x,

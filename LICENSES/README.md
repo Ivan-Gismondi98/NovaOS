@@ -111,7 +111,7 @@ Le strutture in `kernel/nova-kernel/src/limine.rs` seguono la specifica del prot
 
 ### Grafica
 
-`nova-theme`, `nova-ui-core`, `nova-window-manager` e `nova-wallpaper` non usano librerie esterne. Il servizio grafico usa `vello_cpu`, `parley` e `zune-jpeg`; RustyFiles usa `png` e `zune-jpeg`; il prototipo ne usa anche altre. L'elenco completo, con le dipendenze transitive, è in [prototipo-grafico.md](prototipo-grafico.md) e indica quali fanno parte del servizio. Chi distribuisce NOVA OS deve includere i loro avvisi di licenza. Tutte ammettono una licenza permissiva; dove è offerta anche la GPL si sceglie Apache-2.0.
+`nova-theme`, `nova-ui-core`, `nova-window-manager` e `nova-wallpaper` non usano librerie esterne. Il servizio grafico usa `vello_cpu`, `parley`, `zune-jpeg` e, per il [fuso orario](../docs/decisions/0158-fuso-orario.md), `jiff` con il database IANA, che è di pubblico dominio; RustyFiles usa `png` e `zune-jpeg`; il prototipo ne usa anche altre. L'elenco completo, con le dipendenze transitive, è in [prototipo-grafico.md](prototipo-grafico.md) e indica quali fanno parte del servizio. Chi distribuisce NOVA OS deve includere i loro avvisi di licenza. Tutte ammettono una licenza permissiva; dove è offerta anche la GPL si sceglie Apache-2.0.
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
 |---|---|---|---|---|---|---|

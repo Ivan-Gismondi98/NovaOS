@@ -28,6 +28,7 @@ Il servizio `preferenze` conserva le scelte di ogni utente e le fa arrivare a fi
 | `dock` | `tema`, `basso`, `lato` | `tema` |
 | `dimensione-dock` | Da `80%` a `140%` | `100%` |
 | `lettore-schermo` | `spento`, `acceso`. Senza una voce nel sistema non ha effetto: vedere [Lettore schermo](../design/componenti.md#lettore-schermo) | `spento` |
+| `fuso-orario` | Nome IANA di uno dei 46 luoghi proposti dalle [Impostazioni](../apps/impostazioni.md#data-e-ora), per esempio `Asia/Tokyo` | `Europe/Rome` |
 | `blocco-automatico` | Minuti senza usare il computer: `1`, `5`, `10`, `15`, `30`, oppure `mai`. Vale per chi ha una password | `10` |
 
 Con un colore scelto dall'utente il testo dei pulsanti diventa bianco o nero, secondo quale si legge meglio. Tastiera e suoni arrivano con le rispettive tappe.
@@ -94,6 +95,7 @@ Se il file è rovinato valgono i valori iniziali. L'originale diventa `<numero>.
 | Due finestre, cornici e sfondo coincidono con le immagini attese dopo ogni cambio | QEMU, scenario `preferenze` |
 | L'aspetto automatico sceglie chiaro o scuro secondo l'ora | QEMU |
 | Un'applicazione e una sessione non possono imporre un aspetto né leggere le preferenze altrui | QEMU |
+| Ogni utente ha il proprio fuso orario; cambiarlo sposta subito l'orologio e l'aspetto automatico | QEMU, scenario `fuso-orario` |
 | Il servizio interrotto a metà di una richiesta torna con le stesse preferenze | QEMU |
 | Le scelte fatte nelle Impostazioni valgono subito e restano sul disco | QEMU, scenario `impostazioni` |
 | Le applicazioni preferite restano dopo un riavvio | QEMU, scenario `launcher` |
@@ -107,8 +109,7 @@ Il confronto ammette 2 su 255 per colore e 8 punti isolati, come per i [componen
 
 ## Limiti attuali
 
-- Il passaggio tra chiaro e scuro mentre il computer è in uso è provato solo su Linux; in QEMU si prova la scelta secondo l'ora.
+- In QEMU il passaggio tra chiaro e scuro si prova cambiando fuso orario, non aspettando l'ora stabilita.
 - Cornici e sfondo cambiano un istante prima del contenuto delle finestre, che ogni programma ridisegna da sé.
 - Leggere lo sfondo nuovo ferma l'input per un momento.
-- L'aspetto automatico usa l'ora del computer, senza fuso orario.
 - Una preferenza introdotta da una versione successiva si perde se quella precedente salva di nuovo il file.

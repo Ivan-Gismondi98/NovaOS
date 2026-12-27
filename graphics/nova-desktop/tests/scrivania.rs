@@ -45,6 +45,9 @@ fn configured(size: Size) -> EventKind {
     })
 }
 
+/// 31 dicembre 2026, in minuti dal 1970.
+const TODAY: u64 = 20_818 * 24 * 60;
+
 fn open(number: u64, application: u32, title: &str, is_focused: bool) -> News {
     News::Open(OpenWindow {
         number,
@@ -61,7 +64,7 @@ impl Desk {
         let noon = MinuteOfDay::new(12, 0).unwrap();
         let style = EventKind::Styled(preferences.at(noon, false).unwrap().1);
         let mut state = State::new("mario");
-        state.set_time(10 * 60 + 5);
+        state.set_time(TODAY + 10 * 60 + 5);
         state.set_installed(installed(names));
         // Nel dock ci sono le preferite e quelle aperte.
         let mut applications = Applications::default();
@@ -1143,4 +1146,39 @@ fn enter_does_not_grant_anything() {
     menu.handle(&mut desk.state.face(Part::Menu), event);
     let commands = desk.state.take_commands();
     assert_eq!(commands[0], choice(Resource::Network, false, true));
+}
+
+#[test]
+fn the_bar_shows_the_date_of_the_chosen_place() {
+    let mut desk = Desk::new("", &["Appunti"]);
+    let texts = |desk: &mut Desk| {
+        desk.bar.invalidate();
+        let nodes = desk.bar.semantics(&desk.state.face(Part::Bar));
+        let names = nodes.into_iter().map(|node| node.name);
+        names
+            .filter(|name| name.contains(':') || name.contains(" gen") || name.contains(" dic"))
+            .collect::<Vec<_>>()
+    };
+    let zoned = |desk: &mut Desk, text: &str, utc_quarters| {
+        let preferences = Preferences::default().changed(text).unwrap();
+        let noon = MinuteOfDay::new(12, 0).unwrap();
+        let (_, mut appearance) = preferences.at(noon, false).unwrap();
+        appearance.utc_quarters = utc_quarters;
+        desk.bar.handle(
+            &mut desk.state.face(Part::Bar),
+            EventKind::Styled(appearance),
+        );
+    };
+    assert_eq!(texts(&mut desk), ["gio 31 dic", "10:05"]);
+    // Ad Auckland è già l'anno nuovo, a Honolulu manca poco alla mezzanotte.
+    zoned(&mut desk, "", 56);
+    assert_eq!(texts(&mut desk), ["ven 1 gen", "00:05"]);
+    zoned(&mut desk, "", -44);
+    assert_eq!(texts(&mut desk), ["mer 30 dic", "23:05"]);
+    // Con il testo grande resta solo l'ora, e senza orologio non si inventa un giorno.
+    zoned(&mut desk, "testo = 200%", 0);
+    assert_eq!(texts(&mut desk), ["10:05"]);
+    zoned(&mut desk, "", 0);
+    desk.state.set_time(12 * 60);
+    assert_eq!(texts(&mut desk), ["12:00"]);
 }

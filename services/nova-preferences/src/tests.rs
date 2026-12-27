@@ -10,7 +10,7 @@ use nova_theme::{
 use crate::protocol::{Refusal, Reply, Request};
 use crate::{
     Appearance, Applications, Error, Gestures, MAX_FAVORITES, MAX_MUTED, MAX_RECENT, MAX_TEXT,
-    NOON, Notifications, Preferences, Transparency, appearance,
+    NOON, Notifications, Preferences, TimeZone, Transparency, appearance,
 };
 
 fn minute(hour: u8, minute: u8) -> MinuteOfDay {
@@ -33,6 +33,7 @@ fn unusual() -> Preferences {
         dock_size: DockSize::from_percent(120).unwrap(),
         reads_aloud: true,
         lock_after: None,
+        time_zone: TimeZone::find("Asia/Kathmandu").unwrap(),
     }
 }
 
@@ -63,8 +64,14 @@ fn the_file_is_readable() {
          dock = lato\n\
          dimensione-dock = 120%\n\
          lettore-schermo = acceso\n\
-         blocco-automatico = mai\n"
+         blocco-automatico = mai\n\
+         fuso-orario = Asia/Kathmandu\n"
     );
+}
+
+#[test]
+fn the_initial_time_zone_can_be_chosen_again() {
+    assert!(TimeZone::all().any(|zone| zone == TimeZone::INITIAL));
 }
 
 #[test]
@@ -124,6 +131,7 @@ fn changes_apply_together_or_not_at_all() {
         ("colore = #12345", Error::Value),
         ("colore = #+12345", Error::Value),
         ("colore = blu", Error::Value),
+        ("fuso-orario = Europe/Atlantide", Error::Value),
     ] {
         assert_eq!(start.changed(text), Err(error), "{text}");
     }

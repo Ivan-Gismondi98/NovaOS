@@ -1243,6 +1243,7 @@ fn appearance(name: &str) -> Appearance {
         dock_percent: 100,
         is_transparent: false,
         is_read_aloud: false,
+        utc_quarters: 0,
     }
 }
 

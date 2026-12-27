@@ -39,6 +39,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `userland/nova-launcher`: avvio delle applicazioni isolate;
 - `services/nova-system`: [programma iniziale](../services/avvio-del-sistema.md);
 - `services/nova-service-manager`: gestore dei servizi;
+- `services/nova-time-zone`: [fuso orario](../apps/impostazioni.md#data-e-ora) e ora legale;
 - `services/nova-supervision` e `services/nova-service-registry`: suo protocollo, stati dei servizi e regole di riavvio;
 - `services/nova-service-declaration` e `services/nova-service`: dichiarazione di un servizio sul disco e base comune dei programmi;
 - `services/nova-audit-log` e `services/nova-audit`: formato e programma del [registro delle operazioni](../services/registro-delle-operazioni.md);
@@ -238,6 +239,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `rustyfiles` | [RustyFiles](../apps/rustyfiles.md) con documenti veri e una chiavetta: schede, copia, ricerca, archivi ZIP, annullamento e Cestino |
 | `monitor` | [RustyMonitor](../apps/rustymonitor.md): processore e memoria di ogni applicazione, e una che viene fermata |
 | `scorciatoie` | [Scorciatoie](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) cambiate e tolte da ogni utente nelle Impostazioni |
+| `fuso-orario` | Orologio e aspetto automatico secondo il [luogo](../apps/impostazioni.md#data-e-ora) scelto da ogni utente |
 | `primo-avvio` | [Permessi chiesti](../apps/scrivania.md#permessi-al-primo-avvio) prima di avviare un'applicazione: rimandati, concessi, negati |
 | `notifiche` | [Notifiche](../apps/scrivania.md#notifiche) con e senza permesso, avviso di un'interruzione, Non disturbare |
 | `controlli` | [Controlli rapidi](../apps/scrivania.md#controlli-rapidi) con una scheda di rete e una audio: cavo scollegato, volume, Non disturbare |

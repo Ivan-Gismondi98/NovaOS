@@ -340,18 +340,18 @@ pub(crate) struct Written {
     pub(crate) is_large: bool,
 }
 
-/// Data e ora, dal 1980 al 2107 e a passi di 2 secondi.
-pub(crate) fn time(time: SystemTime) -> (u16, u16) {
+/// Data e ora del luogo in cui si crea l'archivio, dal 1980 al 2107 e a passi di 2 secondi.
+pub(crate) fn time(time: SystemTime, utc_quarters: i8) -> (u16, u16) {
     const FIRST: (u16, u16) = (0, 1 << 5 | 1);
     let Ok(time) = time.duration_since(UNIX_EPOCH) else {
         return FIRST;
     };
-    let seconds = time.as_secs();
-    let (year, month, day) = crate::text::calendar(seconds);
+    let seconds = crate::text::local(time.as_secs(), utc_quarters);
+    let (year, month, day) = nova_ui::calendar(seconds);
     let Ok(year) = u16::try_from(year.saturating_sub(1980)) else {
         return FIRST;
     };
-    if crate::text::calendar(seconds).0 < 1980 || year > 127 {
+    if nova_ui::calendar(seconds).0 < 1980 || year > 127 {
         return FIRST;
     }
     let rest = (seconds % 86400) as u32;
@@ -511,7 +511,7 @@ mod tests {
 
     #[test]
     fn times_fit_the_format() {
-        let at = |seconds| time(UNIX_EPOCH + std::time::Duration::from_secs(seconds));
+        let at = |seconds| time(UNIX_EPOCH + std::time::Duration::from_secs(seconds), 0);
         assert_eq!(at(0), (0, 0x21));
         // 27 dicembre 2026, 05:31:40.
         assert_eq!(

@@ -209,11 +209,19 @@ pub(crate) fn margins(theme: &ResolvedTheme) -> Margins {
     margins
 }
 
+/// Con meno spazio, per esempio con il testo grande, la barra mostra solo l'ora. In punti con il testo al 100%.
+const DATE_WIDTH: f32 = 900.0;
+
 pub(crate) fn bar(state: &State, theme: &ResolvedTheme, width: f32) -> Layer {
     let Desktops { current, count } = state.desktops;
     let desktop = match count {
         1 => String::new(),
         _ => format!("{} di {count}", desktop_name(current)),
+    };
+    let date = if width < DATE_WIDTH * theme.text_scale.factor() {
+        ""
+    } else {
+        state.date.as_str()
     };
     let content = Node::row([
         Node::row([]).width(Length::Fixed(base::SPACE_1)),
@@ -223,6 +231,7 @@ pub(crate) fn bar(state: &State, theme: &ResolvedTheme, width: f32) -> Layer {
         Node::button(WINDOWS, "Finestre", ButtonStyle::Plain),
         Node::text(desktop, TextRole::Body).secondary(),
         Node::spacer(),
+        Node::text(date, TextRole::Label).secondary(),
         Node::text(state.time.as_str(), TextRole::Label),
         Node::icon_button(CONTROLS, "sliders", "Controlli rapidi"),
         notifications::button(state),

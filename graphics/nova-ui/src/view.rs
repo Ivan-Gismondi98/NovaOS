@@ -58,6 +58,9 @@ pub trait Application {
     /// soli. Viene chiamata anche per il primo.
     fn restyled(&mut self, _theme: &ResolvedTheme) {}
 
+    /// Quarti d'ora da aggiungere a UTC per avere l'ora dell'utente. Serve solo a chi mostra delle ore.
+    fn zoned(&mut self, _utc_quarters: i8) {}
+
     /// Quanto costa la trasparenza su questo computer. [`run`](crate::run) lo chiede solo per chi restituisce vero da
     /// [`Self::shows_transparency_cost`].
     fn measured(&mut self, _cost: TransparencyCost) {}
@@ -233,6 +236,7 @@ impl View {
             }
             EventKind::Styled(appearance) => {
                 self.is_read_aloud = appearance.is_read_aloud;
+                app.zoned(appearance.utc_quarters);
                 // Un aspetto che non si può applicare lascia quello di prima.
                 if let Some(theme) = resolve(&appearance) {
                     self.theme = theme;

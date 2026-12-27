@@ -248,7 +248,7 @@ impl Desktop<'_> {
         let minute = seconds() / MINUTE;
         if minute != self.minute {
             self.minute = minute;
-            self.state.set_time(minute % (24 * 60));
+            self.state.set_time(minute);
             self.refresh();
         }
         Ok(())

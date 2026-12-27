@@ -116,6 +116,7 @@ members = [
     "services/nova-supervision",
     "services/nova-startup",
     "services/nova-system",
+    "services/nova-time-zone",
     "services/nova-update-client",
     "services/nova-update-downloader",
     "services/nova-update-protocol",

@@ -1,0 +1,16 @@
+[package]
+name = "nova-time-zone"
+description = "Differenza tra l'ora di un luogo e UTC, con l'ora legale"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Contiene il database IANA: il sistema non lo ha su disco.
+jiff = { version = "=1.1.1", default-features = false, features = ["tzdb-bundle-always"] }
+nova-preferences = { path = "../nova-preferences" }
+
+[lints]
+workspace = true

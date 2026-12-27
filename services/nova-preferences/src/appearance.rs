@@ -32,6 +32,8 @@ impl Preferences {
             has_side_dock: resolved.dock == DockPlacement::Side,
             dock_percent: resolved.dock_size.percent(),
             is_read_aloud: self.reads_aloud,
+            // Lo aggiunge chi conosce la data.
+            utc_quarters: 0,
         };
         Ok((resolved, appearance))
     }

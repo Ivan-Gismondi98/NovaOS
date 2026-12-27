@@ -54,6 +54,10 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `icu_segmenter` | 2.4.0 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `icu_segmenter_data` | 2.4.0 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `imagesize` | 0.15.0 | MIT |  | https://github.com/Roughsketch/imagesize |
+| `jiff` | 1.1.1 | Unlicense OR MIT | sì | https://github.com/BurntSushi/jiff |
+| `jiff-core` | 1.1.1 | Unlicense OR MIT | sì | https://github.com/BurntSushi/jiff |
+| `jiff-static` | 1.1.1 | Unlicense OR MIT |  | https://github.com/BurntSushi/jiff |
+| `jiff-tzdb` | 1.0.0 | Unlicense OR MIT | sì | https://github.com/BurntSushi/jiff |
 | `kurbo` | 0.13.2 | Apache-2.0 OR MIT | sì | https://github.com/linebender/kurbo |
 | `libc` | 0.2.192 | MIT OR Apache-2.0 |  | https://github.com/rust-lang/libc |
 | `libm` | 0.2.16 | MIT | sì | https://github.com/rust-lang/compiler-builtins |
@@ -75,6 +79,8 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `pico-args` | 0.5.0 | MIT |  | https://github.com/RazrFalcon/pico-args |
 | `png` | 0.18.1 | MIT OR Apache-2.0 |  | https://github.com/image-rs/image-png |
 | `polycool` | 0.4.0 | MIT OR Apache-2.0 | sì | https://github.com/linebender/kurbo |
+| `portable-atomic` | 1.15.0 | Apache-2.0 OR MIT |  | https://github.com/taiki-e/portable-atomic |
+| `portable-atomic-util` | 0.2.8 | Apache-2.0 OR MIT |  | https://github.com/taiki-e/portable-atomic-util |
 | `potential_utf` | 0.1.6 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `proc-macro2` | 1.0.108 | MIT OR Apache-2.0 | sì | https://github.com/dtolnay/proc-macro2 |
 | `quote` | 1.0.47 | MIT OR Apache-2.0 | sì | https://github.com/dtolnay/quote |

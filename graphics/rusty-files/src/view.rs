@@ -334,8 +334,13 @@ impl Files {
             .zip(items)
             .map(|(index, item)| {
                 let id = ITEM.item(index);
-                Node::list_item(id, item.icon(), item.name.as_str(), item.detail.as_str())
-                    .selected(tab.selected.contains(&item.path))
+                Node::list_item(
+                    id,
+                    item.icon(),
+                    item.name.as_str(),
+                    item.line(self.utc_quarters),
+                )
+                .selected(tab.selected.contains(&item.path))
             })
             .collect();
         if tab.items.len() > MAX_SHOWN {
@@ -366,8 +371,9 @@ impl Files {
                     _ => Node::picture(item.icon(), 64.0),
                 });
                 nodes.push(Node::paragraph(item.name.as_str(), TextRole::Label));
-                if !item.detail.is_empty() {
-                    nodes.push(Node::paragraph(item.detail.as_str(), TextRole::Caption));
+                let line = item.line(self.utc_quarters);
+                if !line.is_empty() {
+                    nodes.push(Node::paragraph(line, TextRole::Caption));
                 }
                 if !self.is_writable() && item.trashed.is_none() {
                     nodes.push(Node::paragraph("Sola lettura", TextRole::Caption));

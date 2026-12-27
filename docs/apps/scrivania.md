@@ -174,6 +174,6 @@ Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da v
 - Le notifiche non hanno pulsanti o immagini.
 - Le applicazioni installate hanno la stessa icona, con la prima lettera del nome. Solo quelle del sistema ne hanno una propria.
 - Riavvio e spegnimento sono provati solo in QEMU, non su un computer fisico.
-- L'ora è quella del computer, senza fuso orario né data.
+- Con poco spazio, per esempio con il testo grande su uno schermo piccolo, la barra mostra l'ora senza la data.
 - Il dock laterale mostra al massimo sette applicazioni oltre al launcher e il menu dodici finestre.
 - Barra e dock stanno sempre sul primo schermo, e sono opachi.

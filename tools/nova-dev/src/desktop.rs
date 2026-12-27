@@ -15,7 +15,7 @@ use crate::windows::SCREEN;
 use crate::{Error, components, volume};
 
 /// L'ora parte dall'accensione, così la barra è prevedibile.
-pub(crate) const CLOCK: &str = "base=2026-12-26T10:30:00,clock=vm";
+pub(crate) const CLOCK: &str = "base=2026-12-26T09:30:00,clock=vm";
 
 /// Più del suono più lungo tra quelli di accesso e quelli ascoltati.
 const SOUND: Duration = Duration::from_secs(3);
@@ -51,6 +51,8 @@ pub(crate) enum Script {
     Notifications,
     /// Controlli rapidi, con una scheda di rete e una audio.
     Controls,
+    /// Fuso orario scelto da ogni utente.
+    Zone,
     /// Scorciatoie scelte da ogni utente.
     Shortcuts,
     /// Gesti scelti dall'utente.
@@ -84,6 +86,7 @@ impl Script {
             Self::Monitor => "monitor",
             Self::Permissions => "primo-avvio",
             Self::Shortcuts => "scorciatoie",
+            Self::Zone => "fuso-orario",
             Self::Notifications => "notifiche",
             Self::Controls => "controlli",
             Self::Gestures => "gesti",
@@ -136,6 +139,10 @@ pub(crate) fn check_monitor(directory: &Path, log: &Path, end: Instant) -> Resul
 
 pub(crate) fn check_shortcuts(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Shortcuts, directory, log, end)
+}
+
+pub(crate) fn check_zone(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Zone, directory, log, end)
 }
 
 pub(crate) fn check_permissions(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

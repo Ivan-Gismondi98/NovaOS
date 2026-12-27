@@ -616,6 +616,7 @@ fn large_text_fits_in_the_smallest_window() {
         "Tastiera",
         "Rete",
         "Account",
+        "Data e ora",
         "Informazioni",
     ] {
         window.click(Role::NavigationItem, page);
@@ -1142,4 +1143,27 @@ fn choosing_a_shortcut_fits_in_the_smallest_window() {
             );
         }
     }
+}
+
+#[test]
+fn a_time_zone_is_found_by_city_or_country() {
+    let mut window = Window::new(World::default());
+    window.click(Role::NavigationItem, "Data e ora");
+    let rome = window.node(Role::Radio, "Roma, Italia");
+    assert_eq!(rome.selected, Some(true));
+    window.click(Role::TextField, "Cerca una città o un Paese");
+    window.write("GIAPPO");
+    assert!(
+        !window
+            .nodes()
+            .iter()
+            .any(|node| node.name == "Berlino, Germania")
+    );
+    window.click(Role::Radio, "Tokyo, Giappone");
+    assert_eq!(window.preferences().time_zone.name(), "Asia/Tokyo");
+    window.click(Role::TextField, "Cerca una città o un Paese");
+    window.write("x");
+    assert!(window.has("Nessun luogo trovato"));
+    window.click(Role::Button, "Ripristina i valori iniziali");
+    assert_eq!(window.preferences(), Preferences::default());
 }

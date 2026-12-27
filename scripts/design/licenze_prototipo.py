@@ -25,14 +25,18 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 def in_service():
     """Nomi e versioni delle librerie che finiscono nel servizio grafico.
 
-    Le raggiunge tutte da `nova-compositor`. Cargo conosce il target di NOVA OS solo con la libreria standard
-    preparata da `cargo nova`, quindi si usa quello di Linux con le stesse opzioni.
+    Le raggiunge tutte da `nova-compositor` e `nova-time-zone`. Cargo conosce il target di NOVA OS solo con la
+    libreria standard preparata da `cargo nova`, quindi si usa quello di Linux con le stesse opzioni.
     """
-    command = ["cargo", "tree", "--locked", "-p", "nova-compositor", "--no-default-features"]
-    command += ["--features", "libm", "-e", "normal", "--target", "x86_64-unknown-linux-gnu"]
-    command += ["--prefix", "none", "--format", "{p}"]
-    result = subprocess.run(command, cwd=ROOT / "graphics", check=True, capture_output=True, text=True)
-    return {tuple(line.split()[:2]) for line in result.stdout.splitlines() if line}
+    found = set()
+    compositor = ["nova-compositor", "--no-default-features", "--features", "libm"]
+    # Il secondo appartiene al workspace principale.
+    for folder, package in (("graphics", compositor), (".", ["nova-time-zone"])):
+        command = ["cargo", "tree", "--locked", "-p", *package, "-e", "normal"]
+        command += ["--target", "x86_64-unknown-linux-gnu", "--prefix", "none", "--format", "{p}"]
+        result = subprocess.run(command, cwd=ROOT / folder, check=True, capture_output=True, text=True)
+        found.update(tuple(line.split()[:2]) for line in result.stdout.splitlines() if line)
+    return found
 
 
 def main():

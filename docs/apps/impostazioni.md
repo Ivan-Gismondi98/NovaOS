@@ -20,9 +20,10 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | Applicazioni e permessi | Per ogni applicazione installata, i permessi che chiede, il motivo e un interruttore |
 | [Rete](#rete) | Stato e indirizzi, rete pubblica o privata, applicazioni bloccate |
 | Account | Nome e tipo di utente, cambio della propria password; per un amministratore, gli altri utenti |
+| [Data e ora](#data-e-ora) | Fuso orario |
 | Informazioni | Versione e architettura |
 
-Aspetto, Scrivania, Interazione e gesti, Tastiera e Suoni hanno un pulsante che riporta ai valori iniziali le sole scelte di quella pagina. Il campo Cerca, a sinistra, trova un'impostazione per nome o per argomento, per esempio «microfono» o «vista».
+Aspetto, Scrivania, Interazione e gesti, Tastiera, Suoni e Data e ora hanno un pulsante che riporta ai valori iniziali le sole scelte di quella pagina. Il campo Cerca, a sinistra, trova un'impostazione per nome o per argomento, per esempio «microfono» o «vista».
 
 Accanto alla trasparenza la pagina mostra quanto tempo richiede un'immagine a schermo intero con e senza, misurato su quel computer, e che cosa ha deciso la scelta Auto.
 
@@ -124,9 +125,25 @@ Nello scenario `impostazioni-suoni`, con due schede audio virtuali:
 - `luca`, con il tocco e il testo al 150%, mette tutto in silenzio, prova ad ascoltare e spegne il computer;
 - i due suoni ascoltati escono dalla scheda per intero, al volume scelto, poi non esce più nulla. Sul disco restano le scelte di ciascuno.
 
+## Data e ora
+
+![Pagina Data e ora delle Impostazioni: l'orologio segue Tokyo; per un altro utente ad Auckland è sera e il tema è scuro](../design/prototipo/nova-os-fuso-orario.jpg)
+
+Ogni utente sceglie un luogo tra 46, cercando la città o il Paese. Data e ora della barra, l'aspetto automatico e le date dei file ne seguono subito l'ora. L'ora legale cambia da sola, secondo le regole contenute nel sistema. All'inizio il luogo è Roma.
+
+Nello scenario `fuso-orario`, con l'orologio del computer alle 9:30 UTC:
+
+- mario passa a Tokyo e la barra mostra le 18:30;
+- anna ritrova Roma; con l'aspetto automatico passa ad Auckland, dove è sera, e il tema diventa scuro;
+- sul disco ognuno ha il proprio luogo.
+
+I due cambi di ora del 2026 in Italia sono provati su Linux.
+
 ## Limiti attuali
 
 - Mancano volume generale e dispositivi audio, schermi ed energia: arrivano con i rispettivi servizi.
 - Gli indirizzi si vedono ma non si scelgono: li assegna il router. Mancano Wi-Fi e VPN.
+- L'orologio del computer deve contenere l'ora UTC, e non si può ancora regolare. Con Windows sullo stesso computer di solito contiene l'ora locale: la barra segnerebbe un'ora sbagliata.
+- Non tutti i fusi orari sono nell'elenco: per gli altri si sceglie un luogo con la stessa ora.
 - La disposizione della tastiera non si può ancora cambiare: è quella italiana.
 - I permessi di un'applicazione aperta cambiano solo al suo prossimo avvio.

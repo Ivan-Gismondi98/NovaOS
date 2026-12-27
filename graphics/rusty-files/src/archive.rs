@@ -324,12 +324,14 @@ pub struct Pack {
     done: Option<PathBuf>,
     bytes: u64,
     buffer: Vec<u8>,
+    utc_quarters: i8,
 }
 
 impl Pack {
-    /// L'archivio prende il nome dell'unico elemento, oppure «Archivio».
+    /// L'archivio prende il nome dell'unico elemento, oppure «Archivio». Le date al suo interno sono quelle del
+    /// luogo che ha questi quarti d'ora in più di UTC.
     #[must_use]
-    pub fn new(sources: Vec<PathBuf>, folder: PathBuf) -> Self {
+    pub fn new(sources: Vec<PathBuf>, folder: PathBuf, utc_quarters: i8) -> Self {
         let name = match &sources[..] {
             [source] if source.is_dir() => source.file_name(),
             [source] => source.file_stem(),
@@ -352,6 +354,7 @@ impl Pack {
             done: None,
             bytes: 0,
             buffer: vec![0; CHUNK],
+            utc_quarters,
         }
     }
 
@@ -412,7 +415,10 @@ impl Pack {
             return Err(Failure::Name(source.path));
         }
         let mut written = Written {
-            time: metadata.modified().map(zip::time).unwrap_or_default(),
+            time: metadata
+                .modified()
+                .map(|time| zip::time(time, self.utc_quarters))
+                .unwrap_or_default(),
             crc: 0,
             compressed: 0,
             size: 0,
