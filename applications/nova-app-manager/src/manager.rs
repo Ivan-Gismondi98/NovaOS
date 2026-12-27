@@ -23,7 +23,9 @@ use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_secrets_client::Secrets;
 use nova_supervision::session::is_deliberate;
 use nova_system_sounds_client::SystemSounds;
+use nova_update_client::Updates;
 
+use crate::controls;
 use crate::display::{Display, Entrance};
 use crate::relay::Relay;
 
@@ -65,6 +67,8 @@ pub struct Channels {
     pub audio: Option<Audio>,
     /// Assente se il servizio non funziona.
     pub sounds: Option<SystemSounds>,
+    /// Assente se il computer si avvia da un supporto di installazione, o se il servizio non funziona.
+    pub updates: Option<Updates>,
     /// Ingresso al servizio grafico. Anche la scrivania ne riceve uno, per le proprie finestre.
     pub display: Option<Door>,
 }
@@ -394,6 +398,11 @@ impl Manager {
                 let child = &mut running.ok_or(Refusal::NotFound)?.child;
                 child.kill().map_err(|_| Refusal::Unavailable)?;
                 Ok(Reply::Done)
+            }
+            Request::GetControls => Ok(Reply::Controls(controls::read(&self.channels))),
+            Request::SetVolume(volume) => {
+                controls::set_volume(&self.channels, volume)?;
+                Ok(Reply::Controls(controls::read(&self.channels)))
             }
         }
     }

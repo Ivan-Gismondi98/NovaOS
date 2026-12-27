@@ -57,6 +57,7 @@ pub(crate) const SYSTEM: Table = table! { "icons/sistema":
     "settings"
     "shield"
     "shield-check"
+    "sliders"
     "star"
     "terminal"
     "trash"

@@ -23,6 +23,7 @@ const ENTER: (u16, &str) = (0x28, "ret");
 const DOWN: (u16, &str) = (0x51, "down");
 const ESCAPE: (u16, &str) = (0x29, "esc");
 const DELETE: (u16, &str) = (0x4c, "delete");
+const RIGHT: (u16, &str) = (0x4f, "right");
 const F2: (u16, &str) = (0x3b, "f2");
 const Z: (u16, &str) = (0x1d, "z");
 
@@ -82,9 +83,9 @@ fn anna(session: &mut Session) -> Outcome {
     session.maximize()?;
     session.look("ingrandita")?;
     session.call(Shortcut::Bar, "b")?;
-    session.key(TAB)?;
-    session.key(TAB)?;
-    session.key(TAB)?;
+    for _ in 0..4 {
+        session.key(TAB)?;
+    }
     session.key(ENTER)?;
     session.look("utente")?;
     // Dopo le Impostazioni.
@@ -324,6 +325,46 @@ fn mario_notifications(session: &mut Session) -> Outcome {
 }
 
 /// Il sistema avvisa di un'interruzione, e l'applicazione riparte dall'avviso. Con il testo al 150%.
+/// Rete, volume e Non disturbare con il mouse, mentre qualcuno scollega il cavo.
+fn mario_controls(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Bar, "Controlli rapidi")?;
+    session.look("controlli")?;
+    session.set_cable(false)?;
+    session.look("senza-cavo")?;
+    session.set_cable(true)?;
+    session.look("con-il-cavo")?;
+    session.click(Part::Menu, "Volume")?;
+    session.look("abbassato")?;
+    session.click(Part::Menu, "Silenzioso")?;
+    session.look("silenzioso")?;
+    session.click(Part::Menu, "Non disturbare")?;
+    session.look("non-disturbare")?;
+    session.key(ESCAPE)?;
+    session.look("chiusi")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Con la sola tastiera: il volume è del computer, e vale anche per chi arriva dopo.
+fn anna_controls(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Controls, "a")?;
+    session.look("controlli")?;
+    session.key(RIGHT)?;
+    session.look("piu-forte")?;
+    session.key(ESCAPE)?;
+    session.look("chiusi")?;
+    session.touch(Part::Bar, "Controlli rapidi")?;
+    session.look("toccati")?;
+    session.click(Part::Menu, "Impostazioni")?;
+    session.look("impostazioni")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 fn anna_notifications(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.click(Part::Dock, "Ricette")?;
@@ -371,6 +412,11 @@ const NOTIFICATIONS: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_notifications, End::ShutDown),
 ];
 
+const CONTROLS: [Turn; 2] = [
+    ("mario", "", mario_controls, End::LogOut),
+    ("anna", DEEP_BLUE, anna_controls, End::ShutDown),
+];
+
 fn main() -> Outcome {
     let mut arguments = std::env::args().skip(1);
     let output = PathBuf::from(arguments.next().ok_or("manca la cartella")?);
@@ -379,12 +425,14 @@ fn main() -> Outcome {
         Some("launcher") => (LAUNCHER.to_vec(), &[]),
         Some("impostazioni") => (SETTINGS.to_vec(), &[]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
+        Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),
         Some("notifiche") => (NOTIFICATIONS.to_vec(), &APPLICATIONS),
         _ => return Err("scenario sconosciuto".into()),
     };
     fs::create_dir_all(&output)?;
     let mut actions = String::new();
     let mut last = None;
+    let mut computer = session::computer();
     for (name, preferences, script, end) in turns {
         let applications = match last.take() {
             Some((user, applications)) if user == name => applications,
@@ -396,11 +444,13 @@ fn main() -> Outcome {
                 applications
             }
         };
-        let mut session = Session::start(name, preferences, applications, output.clone())?;
+        let mut session =
+            Session::start(name, preferences, applications, computer, output.clone())?;
         script(&mut session)?;
-        let (lines, applications) = session.end(end)?;
+        let (lines, applications, after) = session.end(end)?;
         actions += &lines;
         last = Some((name, applications));
+        computer = after;
     }
     fs::write(output.join("azioni.txt"), actions)?;
     Ok(())

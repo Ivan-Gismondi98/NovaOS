@@ -1,8 +1,8 @@
 //! Protocollo del gestore delle applicazioni di una sessione.
 //!
 //! Lo usa la scrivania, che non riceve i canali dei permessi, dei segreti e della rete: può soltanto
-//! chiedere di avviare un'applicazione installata, con ciò che l'utente le ha concesso. **Protocollo
-//! provvisorio.**
+//! chiedere di avviare un'applicazione installata, con ciò che l'utente le ha concesso, e usare i controlli rapidi.
+//! **Protocollo provvisorio.**
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -14,7 +14,7 @@ use alloc::string::String;
 use nova_permissions::{Evaluation, Resource, Resources};
 
 /// Identifica il protocollo; i 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x4150_0001;
+pub const PROTOCOL: u32 = 0x4150_0002;
 /// Nome con cui la scrivania trova il gestore.
 pub const SERVICE: &str = "applicazioni";
 /// Byte di un messaggio.
@@ -39,6 +39,10 @@ pub enum Request<'a> {
     GetRunning(u32),
     /// Ferma subito l'applicazione avviata con questo numero, che può perdere ciò che non ha salvato.
     Stop(u32),
+    /// Chiede lo stato del computer. Risposta: [`Reply::Controls`].
+    GetControls,
+    /// Cambia il volume di tutto il computer. Risposta: [`Reply::Controls`], con quello che vale davvero.
+    SetVolume(Volume),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,7 +55,114 @@ pub enum Reply {
         id: u32,
         name: String,
     },
+    Controls(Controls),
     Refused(Refusal),
+}
+
+/// Ciò che mostrano i controlli rapidi. Una parte assente manca al computer, o il suo servizio non risponde.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Controls {
+    pub network: Option<Network>,
+    pub volume: Option<Volume>,
+    pub system: Option<System>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Network {
+    /// Il cavo è scollegato.
+    Unplugged,
+    /// Il cavo è collegato, ma il computer non ha ancora un indirizzo.
+    Waiting,
+    Connected,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Volume {
+    level: u8,
+    pub is_muted: bool,
+}
+
+impl Volume {
+    pub const MAX: u8 = 100;
+
+    /// `None` se `level` supera [`Self::MAX`].
+    #[must_use]
+    pub fn new(level: u8, is_muted: bool) -> Option<Self> {
+        (level <= Self::MAX).then_some(Self { level, is_muted })
+    }
+
+    #[must_use]
+    pub fn level(self) -> u8 {
+        self.level
+    }
+}
+
+/// Versione di NOVA OS: maggiore, minore e correzione.
+pub type Version = [u32; 3];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct System {
+    pub version: Version,
+    /// Versione che si userà dal prossimo avvio.
+    pub ready: Option<Version>,
+}
+
+impl Controls {
+    const LENGTH: usize = 1 + 2 + 1 + 24;
+
+    fn encode(&self) -> [u8; Self::LENGTH] {
+        let mut data = [0; Self::LENGTH];
+        data[0] = self.network.map_or(0, |network| network as u8 + 1);
+        [data[1], data[2]] = match self.volume {
+            Some(volume) => [volume.level, 1 + u8::from(volume.is_muted)],
+            None => [0, 0],
+        };
+        if let Some(System { version, ready }) = self.system {
+            data[3] = 1 + u8::from(ready.is_some());
+            let numbers = version.into_iter().chain(ready.unwrap_or_default());
+            for (target, number) in data[4..].as_chunks_mut::<4>().0.iter_mut().zip(numbers) {
+                *target = number.to_le_bytes();
+            }
+        }
+        data
+    }
+
+    fn decode(data: &[u8]) -> Option<Self> {
+        let data: &[u8; Self::LENGTH] = data.try_into().ok()?;
+        let [network, level, sound, kind, numbers @ ..] = data;
+        let numbers = numbers.as_chunks::<4>().0;
+        let version = |first: usize| -> Option<Version> {
+            let numbers = numbers.get(first..first + 3)?;
+            let mut version = [0; 3];
+            for (target, number) in version.iter_mut().zip(numbers) {
+                *target = u32::from_le_bytes(*number);
+            }
+            Some(version)
+        };
+        Some(Self {
+            network: match network {
+                0 => None,
+                1 => Some(Network::Unplugged),
+                2 => Some(Network::Waiting),
+                3 => Some(Network::Connected),
+                _ => return None,
+            },
+            volume: match sound {
+                0 => None,
+                1 | 2 => Some(Volume::new(*level, *sound == 2)?),
+                _ => return None,
+            },
+            system: match kind {
+                0 => None,
+                1 | 2 => Some(System {
+                    version: version(0)?,
+                    ready: if *kind == 2 { Some(version(3)?) } else { None },
+                }),
+                _ => return None,
+            },
+        })
+    }
 }
 
 /// Arriva quando un'applicazione finisce, senza essere richiesto.
@@ -140,6 +251,11 @@ impl<'a> Request<'a> {
             Self::Launch(name) => (3, write(buffer, &[], name)),
             Self::GetRunning(index) => (4, write(buffer, &index.to_le_bytes(), "")),
             Self::Stop(id) => (5, write(buffer, &id.to_le_bytes(), "")),
+            Self::GetControls => (6, Some(0)),
+            Self::SetVolume(volume) => {
+                let data = [volume.level, volume.is_muted.into()];
+                (7, write(buffer, &data, ""))
+            }
         };
         Some((kind, length?))
     }
@@ -160,6 +276,13 @@ impl<'a> Request<'a> {
             3 => Self::Launch(str::from_utf8(data).ok()?),
             4 => Self::GetRunning(number(data)?),
             5 => Self::Stop(number(data)?),
+            6 if data.is_empty() => Self::GetControls,
+            7 => {
+                let [level, is_muted] = data else {
+                    return None;
+                };
+                Self::SetVolume(Volume::new(*level, flag(*is_muted)?)?)
+            }
             _ => return None,
         })
     }
@@ -185,6 +308,7 @@ impl Reply {
             }
             Self::Started(id) => (102, write(buffer, &id.to_le_bytes(), "")),
             Self::Running { id, name } => (103, write(buffer, &id.to_le_bytes(), name)),
+            Self::Controls(controls) => (105, write(buffer, &controls.encode(), "")),
             Self::Refused(refusal) => (104, write(buffer, &[*refusal as u8], "")),
         };
         Some((kind, length?))
@@ -227,6 +351,7 @@ impl Reply {
                 };
                 Self::Refused(*REFUSALS.get(usize::from(*refusal))?)
             }
+            105 => Self::Controls(Controls::decode(data)?),
             _ => return None,
         })
     }
@@ -283,6 +408,8 @@ mod tests {
             Request::Launch(&long),
             Request::GetRunning(2),
             Request::Stop(u32::MAX),
+            Request::GetControls,
+            Request::SetVolume(Volume::new(35, true).unwrap()),
         ];
         for request in requests {
             let mut buffer = [0; MAX_LENGTH];
@@ -297,7 +424,10 @@ mod tests {
             (2, b"\xff\x00\x00a"),
             (4, b"\x00\x00\x00"),
             (5, b"\x00\x00\x00\x00\x00"),
-            (6, b""),
+            (6, b"\x00"),
+            (7, b"\x65\x00"),
+            (7, b"\x01\x02"),
+            (8, b""),
         ] {
             assert_eq!(Request::decode(kind, data), None);
         }
@@ -319,6 +449,15 @@ mod tests {
                 id: 1,
                 name: "editor".into(),
             },
+            Reply::Controls(Controls::default()),
+            Reply::Controls(Controls {
+                network: Some(Network::Waiting),
+                volume: Volume::new(Volume::MAX, false),
+                system: Some(System {
+                    version: [0, 13, 7],
+                    ready: Some([1, 0, u32::MAX]),
+                }),
+            }),
         ];
         for reply in replies.into_iter().chain(REFUSALS.map(Reply::Refused)) {
             let mut buffer = [0; MAX_LENGTH];

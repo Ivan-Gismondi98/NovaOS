@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+mod controls;
 mod installed;
 mod launcher;
 mod layers;

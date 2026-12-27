@@ -177,6 +177,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Settings) => Some(desktop::check_settings),
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
         Devices::Desktop(Script::Notifications) => Some(desktop::check_notifications),
+        Devices::Desktop(Script::Controls) => Some(desktop::check_controls),
         Devices::Preferences => Some(preferences::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
         Devices::Sharing { screens: 1 } => Some(sharing::check),
@@ -855,6 +856,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Permissions
             | Devices::Repository
             | Devices::Slots(Second::Published)
+            | Devices::Desktop(Script::Controls)
     ) {
         // `restrict` esclude ogni contatto con la rete del computer: risponde solo QEMU. `cat` rimanda
         // indietro ciò che riceve. Il suo indirizzo e quello della scheda sono anche in
@@ -869,6 +871,9 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             let command = format!("'{}' respond '{}'", program.display(), folder.display());
             let command = option_value(Path::new(&command))?;
             format!("user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:80-cmd:{command}")
+        } else if devices == Devices::Desktop(Script::Controls) {
+            // Basta un indirizzo, che assegna QEMU.
+            "user,id=rete0,restrict=on".into()
         } else {
             let path = option_value(&network::path(directory))?;
             let control = option_value(&qmp::path(directory))?;
@@ -905,8 +910,10 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         );
         // La prima scheda ha una sola uscita; la seconda un'uscita e un ingresso.
         // Ogni coda ha il proprio interrupt.
+        // Dopo le porte di schermo, tastiera, mouse e tocco, se ci sono.
+        let first = if is_used { 14 } else { 9 };
         for (index, streams) in [1, 2].into_iter().enumerate() {
-            let bus = 9 + index as u32;
+            let bus = first + index as u32;
             add("-device", port(bus));
             add(
                 "-device",
@@ -923,7 +930,10 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
 fn has_sound(devices: Devices) -> bool {
     matches!(
         devices,
-        Devices::Sound | Devices::Permissions | Devices::SoundFault
+        Devices::Sound
+            | Devices::Permissions
+            | Devices::SoundFault
+            | Devices::Desktop(Script::Controls)
     )
 }
 

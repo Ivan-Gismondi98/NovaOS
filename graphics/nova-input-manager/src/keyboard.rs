@@ -182,6 +182,7 @@ impl Keyboard {
             (Operation::Dock, _) if windows.call_desktop(Shortcut::Dock) => {}
             (Operation::Settings, _) if windows.call_desktop(Shortcut::Settings) => {}
             (Operation::Notifications, _) if windows.call_desktop(Shortcut::Notifications) => {}
+            (Operation::QuickControls, _) if windows.call_desktop(Shortcut::Controls) => {}
             _ => return Some(operation),
         }
         None
