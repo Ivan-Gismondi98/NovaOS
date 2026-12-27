@@ -994,6 +994,17 @@ impl Services {
 
     /// Consegna a un servizio le sue risorse, o nessuna se una cartella non si può aprire. Con `is_starting`
     /// attende che il dispositivo sia pronto.
+    /// Consegna le risorse aggiornate ai servizi che usano dispositivi di questi tipi. A quelli non in corso non servono:
+    /// le chiederanno alla partenza.
+    pub(crate) fn renew(&self, base: &Base, kinds: &[Device]) -> Result<(), Problem> {
+        for needs in &self.needs {
+            if needs.devices.iter().any(|device| kinds.contains(device)) {
+                self.give(base, needs.service.as_bytes(), false)?;
+            }
+        }
+        Ok(())
+    }
+
     fn give(&self, base: &Base, name: &[u8], is_starting: bool) -> Result<(), Problem> {
         let mut services = self.needs.iter();
         let service = services.find(|needs| needs.service.as_bytes() == name);

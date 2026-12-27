@@ -95,6 +95,8 @@ pub(crate) enum Devices {
     Interaction,
     /// Come [`Self::Interaction`], ma tastiera e mouse sono USB e lo schermo tattile manca.
     UsbInteraction,
+    /// Come [`Self::Interaction`], con schede PCI Express collegate e tolte a macchina accesa.
+    HotPlug,
     /// Copie automatiche su un disco USB.
     Backups,
     /// Come [`Self::Interaction`], con una finestra di cui si misurano i tempi.
@@ -199,6 +201,7 @@ impl Devices {
                 | Self::Windows
                 | Self::Interaction
                 | Self::UsbInteraction
+                | Self::HotPlug
                 | Self::Backups
                 | Self::Timing
                 | Self::Components
@@ -2161,6 +2164,31 @@ pub(crate) const ALL: &[Scenario] = &[
             "Suono dispositivi.usb-rimosso: Played",
             "Suono dispositivi.non-riconosciuto: Played",
             "Suono dispositivi.usb-collegato: Played",
+            "Testo: chiusa",
+            "Interazione provata",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "schede-a-caldo",
+        description: "controller USB e scheda audio collegati, usati e tolti a computer acceso",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::HotPlug,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Alloggiamenti per dispositivi: 4",
+            "Finestre pronte",
+            "Driver audio pronto",
+            "Driver usb pronto",
+            "Suono dispositivi.usb-collegato: Played",
+            "Dispositivo tolto, driver: usb",
+            "Dispositivo tolto, driver: audio",
+            "Driver usb pronto",
             "Testo: chiusa",
             "Interazione provata",
             "Sistema chiuso",

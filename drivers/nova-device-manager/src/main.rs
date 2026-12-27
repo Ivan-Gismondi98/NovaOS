@@ -12,8 +12,8 @@ use core::fmt;
 use core::time::Duration;
 
 use nova_driver_manifest::{
-    ABANDONED, ADD_DEVICE, ADD_DRIVER, CLIENT, CONNECT, CONNECTED, DEVICE, Identity, MAX_MANIFEST,
-    MAX_NAME, Manifest, PING, PONG, PROTOCOL, READY, UNAVAILABLE,
+    ABANDONED, ADD_DEVICE, ADD_DRIVER, ADDED, CLIENT, CONNECT, CONNECTED, DEVICE, Identity, LATER,
+    MAX_MANIFEST, MAX_NAME, Manifest, PING, PONG, PROTOCOL, READY, REMOVED, UNAVAILABLE,
 };
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
@@ -21,7 +21,7 @@ use nova_rt::process::{Launch, Limits, Outcome, Priority, Process, Program};
 use nova_rt::{CallError, Rights};
 use nova_supervision::Failures;
 
-/// Ogni driver attivo occupa due posti in un'attesa, che ne accetta 64 in tutto.
+/// Ogni driver attivo occupa due posti in un'attesa, che ne accetta 64 in tutto, e ogni dispositivo uno.
 const MAX_ACTIVE: usize = 12;
 const MAX_DEVICES: usize = 16;
 const MAX_DRIVERS: usize = 8;
@@ -32,6 +32,8 @@ const NOW: Option<Duration> = Some(Duration::ZERO);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 /// Lo stesso, dopo averli fermati.
 const STOP_TIMEOUT: Duration = Duration::from_secs(3);
+/// Tempo concesso a un driver per lasciare un dispositivo che viene tolto. Il kernel ne concede il doppio al gestore.
+const LEAVE_TIMEOUT: Duration = Duration::from_secs(5);
 
 macro_rules! log {
     ($($argument:tt)*) => {
@@ -84,6 +86,19 @@ struct Managed {
     identity: Identity,
     state: State,
     failures: Failures,
+    /// Chi lo ha affidato vuole sapere quando il suo driver è pronto.
+    is_new: bool,
+    presence: Presence,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Presence {
+    /// Il kernel può avvisare che viene tolto.
+    Watched,
+    /// L'handle non permette di saperlo.
+    Unknown,
+    /// Va lasciato: dopo questo istante il driver si ferma a forza.
+    Leaving(Duration),
 }
 
 enum State {
@@ -142,10 +157,18 @@ impl Manager {
 
     /// Attende la prima novità, la prossima scadenza o il prossimo riavvio.
     fn wait(&self) {
-        let mut handles = [&self.owner.0; 1 + 2 * MAX_ACTIVE];
+        let mut handles = [&self.owner.0; 1 + 2 * MAX_ACTIVE + MAX_DEVICES];
         let mut count = 1;
         let mut next = Duration::MAX;
         for managed in self.devices.iter().flatten() {
+            match managed.presence {
+                Presence::Watched => {
+                    handles[count] = &managed.device.0;
+                    count += 1;
+                }
+                Presence::Leaving(limit) => next = next.min(limit),
+                Presence::Unknown => {}
+            }
             match &managed.state {
                 State::Active(active) => {
                     let channel = active.channel.as_ref().map(|channel| &channel.0);
@@ -185,7 +208,7 @@ impl Manager {
             ..
         } = received;
         match (protocol, kind, handle) {
-            (PROTOCOL, ADD_DEVICE, Some(device)) => self.add_device(Device(device)),
+            (PROTOCOL, ADD_DEVICE, Some(device)) => self.add_device(Device(device), data == LATER),
             (PROTOCOL, ADD_DRIVER, Some(program)) => self.add_driver(Program(program), data),
             (PROTOCOL, CONNECT, _) => self.connect(data),
             _ => {
@@ -195,7 +218,7 @@ impl Manager {
         true
     }
 
-    fn add_device(&mut self, device: Device) {
+    fn add_device(&mut self, device: Device, is_new: bool) {
         let identity = device
             .read_configuration(0)
             .and_then(|first| Ok((first, device.read_configuration(8)?)));
@@ -207,8 +230,15 @@ impl Manager {
             log!("Dispositivo rifiutato: sono troppi");
             return;
         };
+        // Un'attesa rifiutata non deve ripetersi a ogni giro.
+        let presence = match wait(&[&device.0], NOW) {
+            Ok(_) | Err(CallError::TimedOut) => Presence::Watched,
+            Err(_) => Presence::Unknown,
+        };
         *slot = Some(Managed {
             device,
+            is_new,
+            presence,
             identity: Identity::from_configuration(identifiers, class),
             state: State::Idle,
             failures: Failures::default(),
@@ -319,6 +349,19 @@ impl Manager {
             return;
         };
         let now = nova_rt::now();
+        if managed.presence == Presence::Watched && wait(&[&managed.device.0], NOW).is_ok() {
+            log!("Dispositivo {managed} da lasciare");
+            managed.presence = Presence::Leaving(now + LEAVE_TIMEOUT);
+            if let State::Active(active) = &mut managed.state {
+                // Il driver lascia il dispositivo in ordine e termina.
+                active.channel = None;
+                active.ready = false;
+            }
+        }
+        if let Presence::Leaving(limit) = managed.presence {
+            self.leave(index, limit, now);
+            return;
+        }
         let driver = match managed.state {
             State::Idle | State::Abandoned => return,
             State::Paused { driver, .. } | State::Active(Active { driver, .. }) => driver,
@@ -347,6 +390,10 @@ impl Manager {
                 Ok(Some(outcome)) => (outcome, now.saturating_sub(active.since)),
                 _ => {
                     active.supervise(&manifest, now);
+                    if active.ready && managed.is_new {
+                        managed.is_new = false;
+                        report(&self.owner, ADDED, 0, name);
+                    }
                     return;
                 }
             },
@@ -364,17 +411,38 @@ impl Manager {
         }
         log!("Driver {name} abbandonato per {managed}: {outcome:?}");
         managed.state = State::Abandoned;
-        let mut data = [0; 8 + MAX_NAME];
-        let length = 8 + name.len();
-        data[..8].copy_from_slice(&outcome.encode().to_le_bytes());
-        data[8..length].copy_from_slice(name.as_bytes());
-        let mut report = Message {
-            data: &data[..length],
-            ..message(ABANDONED, None)
+        report(&self.owner, ABANDONED, outcome.encode(), name);
+    }
+
+    /// Attende la fine del driver di un dispositivo da lasciare, poi dimentica il dispositivo.
+    fn leave(&mut self, index: usize, limit: Duration, now: Duration) {
+        let Some(managed) = &mut self.devices[index] else {
+            return;
         };
-        if self.owner.send(&mut report, NOW).is_err() {
-            log!("Rinuncia a {name} non comunicata");
-        }
+        let driver = match &mut managed.state {
+            State::Active(active) => {
+                if !matches!(active.process.outcome(), Ok(Some(_))) {
+                    if now >= limit {
+                        log!("Driver di {managed} fermato: non lascia il dispositivo");
+                        if let State::Active(active) = &mut managed.state {
+                            active.stop();
+                        }
+                        managed.presence = Presence::Leaving(now + STOP_TIMEOUT);
+                    }
+                    return;
+                }
+                Some(active.driver)
+            }
+            State::Paused { driver, .. } => Some(*driver),
+            State::Idle | State::Abandoned => None,
+        };
+        log!("Dispositivo {managed} tolto");
+        // L'uso finisce quando nessuno ha più handle verso il dispositivo, nemmeno derivati.
+        let _ = managed.device.0.revoke_derived();
+        self.devices[index] = None;
+        let entry = driver.and_then(|driver| self.drivers[driver].as_ref());
+        let name = entry.map_or("", |entry| entry.manifest().name);
+        report(&self.owner, REMOVED, 0, name);
     }
 
     /// Ferma tutti i driver e ne attende la fine. Prima chiude i canali, così ognuno può lasciare il
@@ -491,6 +559,21 @@ impl Active {
         let _ = self.process.stop();
         self.channel = None;
         self.ready = false;
+    }
+}
+
+/// Avvisa chi ha avviato il gestore, che può non leggere.
+fn report(owner: &Channel, kind: u32, outcome: u64, name: &str) {
+    let mut data = [0; 8 + MAX_NAME];
+    let length = 8 + name.len();
+    data[..8].copy_from_slice(&outcome.to_le_bytes());
+    data[8..length].copy_from_slice(name.as_bytes());
+    let mut report = Message {
+        data: &data[..length],
+        ..message(kind, None)
+    };
+    if owner.send(&mut report, NOW).is_err() {
+        log!("Avviso {kind} su {name} non inviato");
     }
 }
 

@@ -195,7 +195,7 @@ extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
     let Some(kernel) = Handle::from_raw(channel).map(Channel) else {
         panic!("canale iniziale assente");
     };
-    let resources = match Resources::receive(&kernel) {
+    let resources = match Resources::receive(kernel) {
         Ok(resources) => resources,
         Err(problem) => panic!("risorse non ricevute: {problem:?}"),
     };
@@ -248,7 +248,9 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
     let used = own + DEVICE_PAGES + volumes::PAGES;
     let pages = resources.pages.saturating_sub(used);
     let devices = Devices::start(resources)?;
-    let pages = if devices.usb_controllers() > 0 {
+    // Un controller USB può arrivare in seguito.
+    let can_grow = resources.news().is_some();
+    let pages = if devices.usb_controllers() > 0 || can_grow {
         pages.saturating_sub(external::PAGES)
     } else {
         pages
@@ -286,7 +288,7 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
     let mut system = System {
         pages: pages.saturating_sub(services.pages),
         resources,
-        external: External::new(),
+        external: External::new(can_grow),
         base,
         services,
     };
@@ -636,12 +638,32 @@ impl System<'_> {
         Ok(())
     }
 
+    /// Accoglie i dispositivi collegati a computer acceso, e li consegna a chi li usa quando il loro driver è pronto.
+    fn check_devices(&mut self) -> Result<(), Problem> {
+        self.base.devices.receive(self.resources)?;
+        let (added, has_removed) = self.base.devices.check()?;
+        for driver in &added {
+            self.services.renew(&self.base, Devices::kinds(driver))?;
+        }
+        if has_removed {
+            self.resources.forget_removed();
+        }
+        let audit = &mut self.services.audit;
+        for _ in added {
+            audit.record("dispositivo-collegato", "sistema", Outcome::Success);
+        }
+        if has_removed {
+            audit.record("dispositivo-tolto", "sistema", Outcome::Success);
+        }
+        Ok(())
+    }
+
     /// Controlla tutti i componenti.
     fn check(&mut self) -> Result<(), Problem> {
         // Prima dei servizi, a cui consegna operazioni da registrare e suoni.
         self.check_external()?;
         self.services.check(&self.base)?;
-        self.base.devices.check()?;
+        self.check_devices()?;
         self.base.volumes.check()
     }
 
@@ -654,6 +676,7 @@ impl System<'_> {
         let handles = self.base.devices.manager.handles().into_iter();
         let handles = handles.chain(self.base.volumes.manager.handles());
         let handles = handles.chain(self.services.handles());
+        let handles = handles.chain(self.resources.news());
         let mut handles: Vec<_> = handles.chain(self.external.handles()).collect();
         let first = handles.len();
         handles.extend(others);

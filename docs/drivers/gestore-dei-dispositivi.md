@@ -32,6 +32,14 @@ Quando il gestore stesso si chiude, prima chiude i canali dei driver, che hanno 
 
 L'attesa prima di ogni riavvio cresce. Alla quinta interruzione ravvicinata il gestore rinuncia e lo comunica, come il [gestore dei servizi](../services/gestore-dei-servizi.md). Chi usava il dispositivo riceve `Closed`, chiede un nuovo canale e ripete la richiesta.
 
+## Dispositivi collegati e tolti
+
+Il gestore riceve dispositivi in ogni momento, non solo all'avvio, e sceglie il driver allo stesso modo. Quando il driver è pronto lo comunica con `ADDED` al programma iniziale, che lo consegna ai servizi interessati: quelli già in corso ricevono l'elenco aggiornato e non ripartono.
+
+Se il kernel segnala che un dispositivo va lasciato, il gestore non accetta altri client e chiude il canale del driver. Dopo 5 secondi lo ferma. Poi lo dimentica e lo comunica con `REMOVED`. Un driver che si interrompe perché il dispositivo è stato tolto non viene riavviato.
+
+Il programma iniziale scrive le due operazioni nel [registro](../services/registro-delle-operazioni.md).
+
 ## Scrivere un driver
 
 Un driver realizza `Driver` di `drivers/nova-driver`: una funzione prepara il dispositivo, l'altra esegue una richiesta. Una terza, facoltativa, libera ciò che apparteneva a un client uscito. La libreria gestisce controlli, client e chiusura. `drivers/nova-random-driver` è l'esempio completo.
@@ -65,4 +73,6 @@ Riesce anche con il kernel ottimizzato e con 1 e 8 processori. Senza i controlli
 - Al massimo 7 driver attivi per gestore.
 - Se più dispositivi usano lo stesso driver, un client li distingue solo per ordine.
 - La dichiarazione non è firmata: provenienza, firmware e dipendenze arriveranno con i pacchetti.
-- Mancano sospensione e ripresa, rimozione di un dispositivo a sistema acceso e driver nel kernel.
+- Un servizio escluso all'avvio perché mancava il suo dispositivo parte solo al riavvio del computer. Riguarda la rete: audio, dischi esterni e input ricevono i dispositivi anche in seguito.
+- Se si toglie la scheda di rete, quella collegata dopo si usa solo dal riavvio.
+- Mancano sospensione e ripresa e driver nel kernel.

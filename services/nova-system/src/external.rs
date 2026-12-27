@@ -40,8 +40,10 @@ pub(crate) enum Change {
 }
 
 pub(crate) struct External {
-    /// Assente se il computer non ha controller USB, o dopo un'interruzione.
+    /// Assente se il computer non può avere controller USB, o dopo un'interruzione.
     manager: Option<Child>,
+    /// Un controller può arrivare a computer acceso: una sessione già aperta deve poterne usare i dischi.
+    is_expected: bool,
     /// Driver collegati al gestore.
     sources: u8,
     /// Quando cercare quelli che mancano.
@@ -53,9 +55,10 @@ pub(crate) struct External {
 }
 
 impl External {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(is_expected: bool) -> Self {
         Self {
             manager: None,
+            is_expected,
             sources: 0,
             next_search: Duration::ZERO,
             restart: Some(Duration::ZERO),
@@ -72,7 +75,7 @@ impl External {
     pub(crate) fn deadline(&self, devices: &Devices) -> Option<Duration> {
         let count = devices.usb_controllers();
         match self.manager {
-            None if count > 0 => self.restart,
+            None if count > 0 || self.is_expected => self.restart,
             Some(_) if self.sources < count => Some(self.next_search),
             _ => None,
         }

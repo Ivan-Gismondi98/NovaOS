@@ -125,6 +125,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "finestre"
         | "interazione"
         | "interazione-usb"
+        | "schede-a-caldo"
         | "copie"
         | "riservatezza"
         | "due-schermi"
@@ -1262,8 +1263,10 @@ fn expect_success(process: &Process, name: &str) {
 
 /// Attende che nessun oggetto o messaggio resti in memoria.
 fn expect_no_objects() {
+    // L'evento degli alloggiamenti serve finché il computer è acceso.
+    let own = usize::from(device::has_slots());
     for _ in 0..200 {
-        if object::live_objects() == 0 && channel::queued_bytes() == 0 {
+        if object::live_objects() == own && channel::queued_bytes() == 0 {
             return;
         }
         sleep(5);
@@ -1686,7 +1689,7 @@ fn check_system(info: &BootInfo<'_>) {
         components[index].kill();
         previous = components;
     }
-    let outcome = system.wait();
+    let outcome = system::wait(&system);
     assert!(
         outcome == ProgramOutcome::Exited(0),
         "programma iniziale interrotto: {outcome:?}"
@@ -1700,7 +1703,7 @@ fn check_sessions(info: &BootInfo<'_>) {
     let Some(system) = system::start(info) else {
         panic!("programma iniziale assente");
     };
-    let outcome = system.wait();
+    let outcome = system::wait(&system);
     if outcome == ProgramOutcome::Exited(RESTART_CODE) {
         power::restart();
     }

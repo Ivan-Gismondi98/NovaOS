@@ -83,6 +83,7 @@ fn kernel_main(info: *const RawBootInfo) -> ! {
     device::init(tables.pci, info.framebuffer().ok().flatten());
     // Dopo aver spento l'accesso alla memoria dei dispositivi.
     isolation::init(tables.isolation, &info);
+    device::init_slots();
     let raw = Box::new(raw);
     let main = threads::spawn(Class::Interactive, Affinity::ANY, move || {
         first_thread(&raw)
@@ -107,7 +108,7 @@ fn first_thread(raw: &RawBootInfo) {
         println!("Programma iniziale assente: il kernel resta in attesa.");
         return;
     };
-    match system.wait() {
+    match system::wait(&system) {
         Outcome::Exited(0) => power::off(),
         Outcome::Exited(nova_supervision::system::RESTART_CODE) => power::restart(),
         outcome => panic!("programma iniziale interrotto: {outcome:?}"),

@@ -3,12 +3,14 @@
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::{Cell, Ref, RefCell};
+use core::time::Duration;
 
 use nova_partition::Guid;
-use nova_rt::Rights;
 use nova_rt::device::Device;
-use nova_rt::ipc::{Channel, Handle};
+use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::process::Program;
+use nova_rt::{CallError, Rights};
 use nova_supervision::system::{
     BOOT_PARTITION, DEVICE, MACHINE, MAX_OPTIONS, OPTIONS, PROGRAM, PROTOCOL, START,
 };
@@ -16,8 +18,11 @@ use nova_supervision::system::{
 use crate::Error;
 
 pub struct Resources {
+    /// Il kernel lo tiene aperto se possono arrivare altri dispositivi.
+    kernel: Channel,
+    is_open: Cell<bool>,
     programs: BTreeMap<String, Program>,
-    pub devices: Vec<Device>,
+    devices: RefCell<Vec<Device>>,
     /// Volume da cui leggere i programmi. Lo sceglie la configurazione di avvio: un altro disco
     /// collegato al computer non può sostituirlo.
     pub volume: Option<Guid>,
@@ -29,10 +34,12 @@ pub struct Resources {
 }
 
 impl Resources {
-    pub fn receive(kernel: &Channel) -> Result<Self, Error> {
+    pub fn receive(kernel: Channel) -> Result<Self, Error> {
         let mut resources = Self {
+            kernel,
+            is_open: Cell::new(false),
             programs: BTreeMap::new(),
-            devices: Vec::new(),
+            devices: RefCell::default(),
             volume: None,
             boot: None,
             machine: None,
@@ -40,7 +47,7 @@ impl Resources {
         };
         let mut buffer = [0; MAX_OPTIONS];
         loop {
-            let received = kernel.receive(&mut buffer, None)?;
+            let received = resources.kernel.receive(&mut buffer, None)?;
             let data = &buffer[..received.length];
             let [handle, ..] = received.handles;
             match (received.protocol, received.kind, handle) {
@@ -58,16 +65,60 @@ impl Resources {
                     let name = str::from_utf8(data).map_err(|_| Error::Reply)?;
                     resources.programs.insert(name.into(), Program(program));
                 }
-                (PROTOCOL, DEVICE, Some(device)) => resources.devices.push(Device(device)),
+                (PROTOCOL, DEVICE, Some(device)) => {
+                    resources.devices.get_mut().push(Device(device));
+                }
                 (PROTOCOL, MACHINE, Some(machine)) => resources.machine = Some(machine),
                 (PROTOCOL, START, None) => {
-                    let pages = data.try_into().map_err(|_| Error::Reply)?;
-                    resources.pages = u64::from_le_bytes(pages);
+                    let Some((pages, [has_slots])) = data.split_first_chunk() else {
+                        return Err(Error::Reply);
+                    };
+                    resources.pages = u64::from_le_bytes(*pages);
+                    resources.is_open.set(*has_slots != 0);
                     return Ok(resources);
                 }
                 _ => return Err(Error::Reply),
             }
         }
+    }
+
+    /// Dispositivi del computer.
+    pub fn devices(&self) -> Ref<'_, Vec<Device>> {
+        self.devices.borrow()
+    }
+
+    /// Da attendere per sapere quando chiamare [`Self::receive_device`]. `None` se il computer non ha alloggiamenti in
+    /// cui collegare dispositivi mentre è acceso.
+    pub fn news(&self) -> Option<&Handle> {
+        self.is_open.get().then_some(&self.kernel.0)
+    }
+
+    /// Riceve un dispositivo collegato a computer acceso, se c'è, e lo aggiunge in fondo a [`Self::devices`].
+    pub fn receive_device(&self) -> bool {
+        if !self.is_open.get() {
+            return false;
+        }
+        match self.kernel.receive(&mut [], Some(Duration::ZERO)) {
+            Ok(received) => {
+                let [device, ..] = received.handles;
+                let is_device = (received.protocol, received.kind) == (PROTOCOL, DEVICE);
+                let device = device.filter(|_| is_device).map(Device);
+                let is_new = device.is_some();
+                self.devices.borrow_mut().extend(device);
+                is_new
+            }
+            Err(CallError::TimedOut) => false,
+            Err(_) => {
+                self.is_open.set(false);
+                false
+            }
+        }
+    }
+
+    /// Dimentica i dispositivi tolti dal computer.
+    pub fn forget_removed(&self) {
+        let is_here = |device: &Device| wait(&[&device.0], Some(Duration::ZERO)).is_err();
+        self.devices.borrow_mut().retain(is_here);
     }
 
     pub fn program(&self, name: &'static str) -> Result<&Program, Error> {

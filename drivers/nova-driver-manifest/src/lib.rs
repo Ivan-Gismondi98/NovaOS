@@ -15,7 +15,7 @@ use nova_supervision::is_valid_name;
 /// Identifica il protocollo; i 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x4456_0001;
 
-/// Affida un dispositivo al gestore. Handle: il dispositivo.
+/// Affida un dispositivo al gestore. Handle: il dispositivo. Dati: nessuno, oppure [`LATER`].
 pub const ADD_DEVICE: u32 = 1;
 /// Aggiunge un driver. Dati: due argomenti per il programma, su 8 byte ciascuno, e [`Manifest`].
 /// Handle: il programma.
@@ -30,6 +30,14 @@ pub const CONNECT: u32 = 4;
 pub const CONNECTED: u32 = 5;
 /// Risposta a [`CONNECT`]: il driver non esiste o non è pronto.
 pub const UNAVAILABLE: u32 = 6;
+/// È pronto il driver di un dispositivo aggiunto con [`LATER`]. Dati: otto byte a zero e nome del driver.
+pub const ADDED: u32 = 7;
+/// Un dispositivo è stato tolto dal computer e nessuno lo usa più. Dati: otto byte a zero e nome del driver che lo
+/// usava; nessun nome se non ne aveva.
+pub const REMOVED: u32 = 8;
+
+/// Con [`ADD_DEVICE`]: il dispositivo è stato collegato a computer acceso, e chi lo affida vuole sapere quando è pronto.
+pub const LATER: &[u8] = &[1];
 
 /// Primo messaggio del gestore a un driver. Handle: il dispositivo.
 pub const DEVICE: u32 = 10;

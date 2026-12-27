@@ -7,6 +7,8 @@
 //!
 //! Gli invarianti sono in `docs/kernel/dispositivi.md`.
 
+mod slots;
+
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ops::Range;
@@ -28,7 +30,10 @@ use nova_speculation::{barrier, confine};
 use crate::isolation::{self, Boundary};
 use crate::memory::{self, ContiguousPages, UserSpace};
 use crate::object::{Charge, Event, SharedMemory};
+use crate::wait::Waiters;
 use crate::{threads, time};
+
+pub(crate) use slots::{exist as has_slots, init as init_slots, report_to, stop_reports};
 
 /// Interrupt dei processori e loro controller: nessun dispositivo può avere registri qui.
 const PROCESSOR_AREA: Range<u64> = 0xfec0_0000..0xff00_0000;
@@ -47,8 +52,10 @@ static INTERRUPTS: Lock<[Option<Arc<Event>>; DEVICE_INTERRUPTS]> =
 
 pub(crate) struct Device {
     pub(crate) function: Function,
-    /// Diverso per ogni dispositivo, mai zero.
+    /// Diverso per ogni dispositivo presente, mai zero.
     identifier: u16,
+    /// Il programma iniziale ne ha ricevuto l'handle.
+    announced: AtomicBool,
     /// Assente se il dispositivo non si può ripristinare senza toccare gli altri.
     saved: Option<SavedConfiguration>,
     in_use: AtomicBool,
@@ -56,6 +63,12 @@ pub(crate) struct Device {
     clean: AtomicBool,
     /// Vero se il dispositivo potrebbe scrivere ancora nella memoria di un programma terminato.
     lost: AtomicBool,
+    /// Vero quando il dispositivo sta per essere tolto: chi lo usa deve lasciarlo.
+    leaving: AtomicBool,
+    /// Vero quando non è più raggiungibile. Al suo posto può comparirne un altro solo dopo la fine dell'uso.
+    gone: AtomicBool,
+    /// Chi attende [`Self::is_leaving`].
+    waiters: Waiters,
     /// Indirizzo virtuale della tabella degli interrupt, dopo il primo uso.
     table: Lock<Option<u64>>,
     /// Immagine lasciata dal firmware, fino al primo ripristino.
@@ -130,7 +143,6 @@ pub(crate) fn init(area: Option<PciConfiguration>, screen: Option<Framebuffer>) 
             regions.map(|region| (function.address, region))
         })
         .collect();
-    let configuration_area = area.base..area.base + ((u64::from(area.last_bus) + 1) << 20);
     let saved: Vec<_> = functions
         .iter()
         .map(|function| SavedConfiguration::read(&mut configuration, function.address, &functions))
@@ -139,52 +151,15 @@ pub(crate) fn init(area: Option<PciConfiguration>, screen: Option<Framebuffer>) 
         .into_iter()
         .zip(saved)
         .zip(1..)
-        .map(|((mut function, saved), identifier)| {
-            println!(
-                "  {} {:04x}:{:04x} classe {:02x}.{:02x}",
-                function.address,
-                function.vendor,
-                function.device,
-                function.class,
-                function.subclass
-            );
-            for slot in &mut function.regions {
-                let Some(region) = *slot else {
-                    continue;
-                };
-                let area = pages(region);
-                let shared = regions.iter().any(|(address, other)| {
-                    *address != function.address && overlap(&area, &pages(*other))
-                });
-                if shared
-                    || overlap(&area, &PROCESSOR_AREA)
-                    || overlap(&area, &configuration_area)
-                    || !region.start.is_multiple_of(PAGE_SIZE)
-                {
-                    println!("    regione {:#x} non utilizzabile", region.start);
-                    *slot = None;
-                }
-            }
-            if function.kind == Kind::Device && function.class != DISPLAY_CLASS {
-                let address = function.address;
-                nova_pci::change_command(&mut configuration, address, command::BUS_MASTER, 0);
-            }
-            let usable = function.regions.into_iter().flatten().map(pages);
-            let mut usable = usable.filter(|_| function.kind == Kind::Device);
-            let screen = screen.filter(|screen| {
-                let area = screen_pages(screen);
-                usable.any(|region| region.start <= area.start && area.end <= region.end)
-            });
-            Arc::new(Device {
-                screen: Lock::new(screen),
-                identifier,
-                saved,
+        .map(|((function, saved), identifier)| {
+            Arc::new(Device::new(
+                &mut configuration,
                 function,
-                in_use: AtomicBool::new(false),
-                clean: AtomicBool::new(false),
-                lost: AtomicBool::new(false),
-                table: Lock::new(None),
-            })
+                saved,
+                identifier,
+                &regions,
+                screen,
+            ))
         })
         .collect();
     *DEVICES.lock() = Some(Devices {
@@ -219,13 +194,15 @@ pub(crate) fn all() -> Vec<Arc<Device>> {
         .collect()
 }
 
-/// Posizione di un dispositivo tra i bus, per trovare l'unità che lo isola.
+/// Posizione di un dispositivo o di un collegamento tra i bus, per trovare l'unità che lo isola.
 pub(crate) struct Route {
     /// Lo identifica nei suoi accessi alla memoria.
     pub(crate) source: u16,
     pub(crate) identifier: u16,
     /// Vero se può accedere alla memoria anche senza un driver, come ha impostato il firmware.
     pub(crate) is_running: bool,
+    /// Vero per i collegamenti tra bus, che possono solo inviare interrupt.
+    pub(crate) is_bridge: bool,
     /// Il dispositivo e i collegamenti da cui dipende, dal più vicino.
     pub(crate) path: Vec<nova_acpi::Function>,
 }
@@ -242,10 +219,7 @@ pub(crate) fn routes() -> (Vec<Route>, Vec<(nova_acpi::Function, u8)>) {
             Kind::Device => None,
         })
         .collect();
-    let devices = list
-        .iter()
-        .filter(|device| device.function.kind == Kind::Device);
-    let routes = devices.map(|device| {
+    let routes = list.iter().map(|device| {
         let mut path = Vec::new();
         let mut current = Some(place(device.function.address));
         while let Some(function) = current {
@@ -261,6 +235,7 @@ pub(crate) fn routes() -> (Vec<Route>, Vec<(nova_acpi::Function, u8)>) {
             source: device.source(),
             identifier: device.identifier,
             is_running: device.function.class == DISPLAY_CLASS,
+            is_bridge: device.function.kind != Kind::Device,
             path,
         }
     });
@@ -293,6 +268,82 @@ fn pause(duration: Duration) {
 }
 
 impl Device {
+    /// Dispositivo appena riconosciuto, a cui viene tolto l'accesso alla memoria. `regions` sono le regioni di tutti.
+    fn new(
+        configuration: &mut MappedConfiguration,
+        mut function: Function,
+        saved: Option<SavedConfiguration>,
+        identifier: u16,
+        regions: &[(Address, Region)],
+        screen: Option<Framebuffer>,
+    ) -> Self {
+        println!(
+            "  {} {:04x}:{:04x} classe {:02x}.{:02x}",
+            function.address, function.vendor, function.device, function.class, function.subclass
+        );
+        let area = configuration.area;
+        let configuration_area = area.base..area.base + ((u64::from(area.last_bus) + 1) << 20);
+        for slot in &mut function.regions {
+            let Some(region) = *slot else {
+                continue;
+            };
+            let area = pages(region);
+            let shared = regions.iter().any(|(address, other)| {
+                *address != function.address && overlap(&area, &pages(*other))
+            });
+            if shared
+                || overlap(&area, &PROCESSOR_AREA)
+                || overlap(&area, &configuration_area)
+                || !region.start.is_multiple_of(PAGE_SIZE)
+            {
+                println!("    regione {:#x} non utilizzabile", region.start);
+                *slot = None;
+            }
+        }
+        if function.kind == Kind::Device && function.class != DISPLAY_CLASS {
+            let address = function.address;
+            nova_pci::change_command(configuration, address, command::BUS_MASTER, 0);
+        }
+        let usable = function.regions.into_iter().flatten().map(pages);
+        let mut usable = usable.filter(|_| function.kind == Kind::Device);
+        let screen = screen.filter(|screen| {
+            let area = screen_pages(screen);
+            usable.any(|region| region.start <= area.start && area.end <= region.end)
+        });
+        Self {
+            screen: Lock::new(screen),
+            identifier,
+            announced: AtomicBool::new(false),
+            saved,
+            function,
+            in_use: AtomicBool::new(false),
+            clean: AtomicBool::new(false),
+            lost: AtomicBool::new(false),
+            leaving: AtomicBool::new(false),
+            gone: AtomicBool::new(false),
+            waiters: Waiters::new(),
+            table: Lock::new(None),
+        }
+    }
+
+    /// Vero quando chi usa il dispositivo deve lasciarlo, perché sta per essere tolto o non c'è più.
+    pub(crate) fn is_leaving(&self) -> bool {
+        self.leaving.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn waiters(&self) -> &Waiters {
+        &self.waiters
+    }
+
+    /// Registra che il programma iniziale lo conosce già.
+    pub(crate) fn set_announced(&self) {
+        self.announced.store(true, Ordering::Relaxed);
+    }
+
+    fn is_gone(&self) -> bool {
+        self.gone.load(Ordering::SeqCst)
+    }
+
     /// Identifica il dispositivo nei suoi accessi alla memoria.
     fn source(&self) -> u16 {
         let address = self.function.address;
@@ -308,6 +359,9 @@ impl Device {
             .ok()
             .filter(|offset| *offset < nova_pci::CONFIGURATION_SIZE && offset.is_multiple_of(4))
             .ok_or(CallError::Argument)?;
+        if self.is_gone() {
+            return Err(CallError::Closed);
+        }
         let address = self.function.address;
         Ok(with_configuration(|configuration| {
             configuration.read(address, offset)
@@ -315,17 +369,23 @@ impl Device {
     }
 
     fn change_command(&self, clear: u16, set: u16) {
+        if self.is_gone() {
+            return;
+        }
         with_configuration(|configuration| {
             nova_pci::change_command(configuration, self.function.address, clear, set);
         });
     }
 
     /// Riporta il dispositivo allo stato iniziale, interrompendo anche i trasferimenti in corso.
-    /// Falso se non è possibile.
+    /// Falso se non è possibile. Uno che non c'è più non ha niente in corso.
     fn reset(&self) -> bool {
         const START: Duration = Duration::from_millis(2);
         const SETTLE: Duration = Duration::from_millis(100);
         const ATTEMPTS: usize = 10;
+        if self.is_gone() {
+            return true;
+        }
         let Some(saved) = &self.saved else {
             return false;
         };
@@ -343,6 +403,9 @@ impl Device {
         with_configuration(|configuration| saved.finish_reset(configuration));
         for _ in 0..ATTEMPTS {
             pause(SETTLE);
+            if self.is_gone() {
+                return true;
+            }
             if with_configuration(|configuration| saved.restore(configuration, address)) {
                 return true;
             }
@@ -385,6 +448,49 @@ impl Device {
         }
         Ok(())
     }
+
+    /// Attiva la tabella degli interrupt, se il dispositivo ne ha una, con tutte le voci spente.
+    fn prepare_interrupts(&self) -> Result<(), CallError> {
+        let Some(Interrupts::Table(table)) = self.function.interrupts else {
+            return Ok(());
+        };
+        for index in 0..table.count {
+            self.write_entry(&table, index, [0, 0, 0, ENTRY_MASKED])?;
+        }
+        with_configuration(|configuration| {
+            table.set_enabled(configuration, self.function.address, true);
+        });
+        Ok(())
+    }
+
+    /// Fa inviare al dispositivo l'interrupt `number` per la voce indicata, che deve esistere.
+    fn connect_interrupt(&self, entry: u16, number: usize) -> Result<(), CallError> {
+        let interrupts = self.function.interrupts.ok_or(CallError::Argument)?;
+        let message = isolation::connect_interrupt(number, self.source())?;
+        match interrupts {
+            Interrupts::Table(table) => {
+                let [low, high] = [message.address, message.address >> 32].map(|part| part as u32);
+                self.write_entry(&table, entry, [low, high, message.value, 0])
+            }
+            Interrupts::Single(single) => {
+                let value = u16::try_from(message.value).map_err(|_| CallError::Argument)?;
+                let address = self.function.address;
+                let is_connected = with_configuration(|configuration| {
+                    single.connect(configuration, address, message.address, value)
+                });
+                is_connected.then_some(()).ok_or(CallError::Argument)
+            }
+        }
+    }
+}
+
+/// Assegna un interrupt libero, che segnalerà l'evento.
+fn reserve_interrupt(event: &Arc<Event>) -> Result<usize, CallError> {
+    let mut interrupts = INTERRUPTS.lock();
+    let number = interrupts.iter().position(Option::is_none);
+    let number = number.ok_or(CallError::Busy)?;
+    interrupts[number] = Some(Arc::clone(event));
+    Ok(number)
 }
 
 /// Uso esclusivo di un dispositivo da parte di un programma.
@@ -446,8 +552,13 @@ impl Control {
         if device.lost.load(Ordering::Acquire) {
             return Err(CallError::Closed);
         }
-        if device.in_use.swap(true, Ordering::AcqRel) {
+        if device.in_use.swap(true, Ordering::SeqCst) {
             return Err(CallError::Busy);
+        }
+        // Dopo aver occupato il dispositivo: chi lo toglie segnala prima di controllare se è in uso.
+        if device.is_leaving() {
+            device.in_use.store(false, Ordering::SeqCst);
+            return Err(CallError::Closed);
         }
         // Chi non può usare la memoria vuole l'immagine del firmware, se c'è: la scheda resta com'è.
         let keeps_screen = !allow_dma && device.screen.lock().is_some();
@@ -656,45 +767,16 @@ impl Control {
         if state.interrupts.iter().any(|(used, _)| *used == entry) {
             return Err(CallError::Busy);
         }
-        let first = state.interrupts.is_empty();
+        let is_first = state.interrupts.is_empty();
         drop(state);
         // Anche un interrupt è una scrittura in memoria.
         self.activate()?;
-        if let Interrupts::Table(table) = interrupts
-            && first
-        {
-            for index in 0..table.count {
-                self.device
-                    .write_entry(&table, index, [0, 0, 0, ENTRY_MASKED])?;
-            }
-            with_configuration(|configuration| {
-                table.set_enabled(configuration, function.address, true);
-            });
+        if is_first {
+            self.device.prepare_interrupts()?;
         }
-
-        let number = {
-            let mut interrupts = INTERRUPTS.lock();
-            let number = interrupts.iter().position(Option::is_none);
-            let number = number.ok_or(CallError::Busy)?;
-            interrupts[number] = Some(Arc::clone(event));
-            number
-        };
+        let number = reserve_interrupt(event)?;
         self.state.lock().interrupts.push((entry, number));
-        let message = isolation::connect_interrupt(number, self.device.source())?;
-        match interrupts {
-            Interrupts::Table(table) => {
-                let [low, high] = [message.address, message.address >> 32].map(|part| part as u32);
-                self.device
-                    .write_entry(&table, entry, [low, high, message.value, 0])
-            }
-            Interrupts::Single(single) => {
-                let value = u16::try_from(message.value).map_err(|_| CallError::Argument)?;
-                let is_connected = with_configuration(|configuration| {
-                    single.connect(configuration, function.address, message.address, value)
-                });
-                is_connected.then_some(()).ok_or(CallError::Argument)
-            }
-        }
+        self.device.connect_interrupt(entry, number)
     }
 
     /// Consente al dispositivo di accedere alla memoria.
@@ -724,11 +806,11 @@ impl Drop for Control {
             *device.screen.lock() = None;
         } else if device.screen.lock().is_some() {
             // Nessuno ha cambiato la scheda, che continua a mostrare l'immagine del firmware.
-            device.in_use.store(false, Ordering::Release);
+            device.in_use.store(false, Ordering::SeqCst);
             return;
         }
         device.change_command(command::BUS_MASTER, 0);
-        if let Some(available) = device.function.interrupts {
+        if let Some(available) = device.function.interrupts.filter(|_| !device.is_gone()) {
             with_configuration(|configuration| {
                 available.disable(configuration, device.function.address);
             });
@@ -767,7 +849,7 @@ impl Drop for Control {
         drop(buffers);
         isolation::report_rejected();
         device.change_command(command::MEMORY, 0);
-        device.in_use.store(false, Ordering::Release);
+        device.in_use.store(false, Ordering::SeqCst);
     }
 }
 

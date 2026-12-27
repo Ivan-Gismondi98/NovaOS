@@ -1,4 +1,4 @@
-use crate::{Address, Configuration, Function, Kind, find_capability, register};
+use crate::{Address, Configuration, EXPRESS, Function, Kind, find_capability, register};
 
 /// Registri da riscrivere dopo un ripristino: regioni, memoria di avvio, linea di interrupt.
 const REGISTERS: [u16; 9] = [0x0c, 0x10, 0x14, 0x18, 0x1c, 0x20, 0x24, 0x30, 0x3c];
@@ -36,7 +36,6 @@ impl SavedConfiguration {
         address: Address,
         all: &[Function],
     ) -> Option<Self> {
-        const EXPRESS: u8 = 0x10;
         const RESET_SUPPORTED: u32 = 1 << 28;
         // Senza questa funzionalità potrebbe trovarsi dietro un collegamento che non ripristina il bus come previsto.
         let express = find_capability(configuration, address, EXPRESS)?;

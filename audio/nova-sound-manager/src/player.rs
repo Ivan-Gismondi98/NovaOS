@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use nova_audio_client::{Access, Audio, Error as AudioError, Playback};
+use nova_audio_client::{Access, Audio, Error as AudioError, Playback, Refusal};
 use nova_program::files;
 use nova_rt::ipc::Handle;
 use nova_service::Manager;
@@ -20,6 +20,14 @@ pub(crate) enum Problem {
     Wave(error::Wave),
     NoAudio,
     Audio(AudioError),
+}
+
+impl Problem {
+    /// Manca il servizio audio, oppure la scheda.
+    pub(crate) fn is_expected(&self) -> bool {
+        let no_device = AudioError::Refused(Refusal::NoDevice);
+        matches!(self, Self::NoAudio) || matches!(self, Self::Audio(error) if *error == no_device)
+    }
 }
 
 struct Voice {

@@ -24,8 +24,8 @@ use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::process::{Outcome, Priority};
 use nova_sata_driver::MANIFEST as SATA_DRIVER;
 use nova_startup::{
-    Child, DEVICE_PAGES, Error, MAX_NEWS, Resources, abandoned_name, add_driver, connect_all,
-    identity, start_devices, take_disks,
+    Child, DEVICE_PAGES, Error, MAX_NEWS, News, Resources, add_driver, connect_all, identity,
+    read_news, start_devices, take_disks,
 };
 use nova_supervision::{rescue, system};
 use nova_usb_driver::MANIFEST as USB_DRIVER;
@@ -62,7 +62,7 @@ extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
     let Some(kernel) = Handle::from_raw(channel).map(Channel) else {
         panic!("canale iniziale assente");
     };
-    let result = Resources::receive(&kernel).and_then(|resources| run(&resources));
+    let result = Resources::receive(kernel).and_then(|resources| run(&resources));
     // Un errore non fa ricominciare da solo: un'operazione sui dischi la decide l'utente.
     let code = match result {
         Ok(Outcome::Exited(0)) => {
@@ -89,7 +89,7 @@ fn run(resources: &Resources) -> Result<Outcome, Error> {
     let mut count = 0;
     let mut controllers = 0;
     let mut usb_controllers = 0;
-    for device in &resources.devices {
+    for device in resources.devices().iter() {
         let identity = identity(device)?;
         count += u8::from(DISK_DRIVER.suitability(identity).is_some());
         controllers += u8::from(SATA_DRIVER.suitability(identity).is_some());
@@ -112,8 +112,10 @@ fn run(resources: &Resources) -> Result<Outcome, Error> {
         CLOSE_TIMEOUT,
     )?;
     let mut has_medium = false;
-    let abandoned = |_: &[u8]| {
-        log!("Un disco non risponde");
+    let abandoned = |news: News<'_>| {
+        if !matches!(news, News::Added(_)) {
+            log!("Un disco non risponde");
+        }
         Ok::<_, Error>(())
     };
     let mut disks = connect_all(&devices, &DISK_DRIVER, count, DISK_TIMEOUT, abandoned)?;
@@ -211,9 +213,11 @@ fn attend(devices: &Child, assistant: &Child) -> Result<Outcome, Error> {
         }
         let mut data = [0; MAX_NEWS];
         while let Some(received) = devices.news(&mut data)? {
-            abandoned_name(&received, &data)?.ok_or(Error::Reply)?;
-            // L'assistente se ne accorge dal canale di quel disco.
-            log!("Un disco non risponde più");
+            let news = read_news(&received, &data)?.ok_or(Error::Reply)?;
+            if !matches!(news, News::Added(_)) {
+                // L'assistente se ne accorge dal canale di quel disco.
+                log!("Un disco non risponde più");
+            }
         }
         let [process, _] = assistant.handles();
         let [manager, news] = devices.handles();

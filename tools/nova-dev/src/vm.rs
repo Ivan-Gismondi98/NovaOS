@@ -14,7 +14,7 @@ use crate::cli::{DesktopOptions, VmOptions};
 use crate::desktop::Script;
 use crate::scenario::{Devices, Interface, Medium, Scenario, Second};
 use crate::{
-    Error, backups, components, desktop, disk, external, input, installation, installed,
+    Error, backups, components, desktop, disk, external, hotplug, input, installation, installed,
     interaction, linux, network, portable, preferences, qmp, screen, sharing, sound, std_library,
     timing, usb, volume, windows,
 };
@@ -99,10 +99,10 @@ pub(crate) fn boot(
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-finestre")?;
             windows::prepare(&work_dir.0)?;
         }
-        Devices::Interaction | Devices::UsbInteraction => {
+        Devices::Interaction | Devices::UsbInteraction | Devices::HotPlug => {
             volume::create_interaction(&work_dir.0, &std_library::programs()?)?;
             interaction::prepare(&work_dir.0)?;
-            if scenario.devices == Devices::UsbInteraction {
+            if scenario.devices != Devices::Interaction {
                 external::create(&work_dir.0)?;
             }
         }
@@ -191,6 +191,7 @@ pub(crate) fn boot(
         Devices::Windows => Some(windows::check),
         Devices::Interaction => Some(interaction::check),
         Devices::UsbInteraction => Some(interaction::check_usb),
+        Devices::HotPlug => Some(hotplug::check),
         Devices::Timing => Some(timing::check),
         Devices::Components => Some(components::check),
         Devices::Desktop(Script::Desktop) => Some(desktop::check_desktop),
@@ -233,7 +234,7 @@ pub(crate) fn boot(
     };
     let timeout = options.timeout + Duration::from_secs(rest);
     let check = check.map(|function| Check::start(function, &work_dir.0, &log, timeout));
-    let status = wait_for_shutdown(qemu, &log, timeout);
+    let status = wait_for_shutdown(qemu, &log, timeout, check.as_ref());
     if let Some(check) = check {
         // Dopo un controllo fallito la macchina non prosegue: la causa va indicata per prima.
         check.finish().map_err(|error| match &status {
@@ -258,6 +259,10 @@ pub(crate) fn boot(
         Devices::UsbInteraction => {
             external::check(&work_dir.0)?;
             sound::check_usb_system(&work_dir.0)?;
+        }
+        Devices::HotPlug => {
+            external::check(&work_dir.0)?;
+            sound::check_hotplug(&work_dir.0)?;
         }
         Devices::Backups => backups::check(&work_dir.0, &String::from_utf8_lossy(&output))?,
         Devices::Volume => volume::check(&work_dir.0)?,
@@ -550,6 +555,7 @@ fn qemu_args(
             | Devices::Components
             | Devices::Desktop(_)
             | Devices::UsbInteraction
+            | Devices::HotPlug
             | Devices::Preferences
             | Devices::Portable { .. }
             | Devices::Sharing { .. },
@@ -662,6 +668,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Windows
             | Devices::Interaction
             | Devices::UsbInteraction
+            | Devices::HotPlug
             | Devices::Timing
             | Devices::Components
             | Devices::Desktop(_)
@@ -840,6 +847,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Windows
         | Devices::Interaction
         | Devices::UsbInteraction
+        | Devices::HotPlug
         | Devices::Backups
         | Devices::Timing
         | Devices::Components
@@ -949,6 +957,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         devices,
         Devices::Interaction
             | Devices::UsbInteraction
+            | Devices::HotPlug
             | Devices::Timing
             | Devices::Components
             | Devices::Desktop(_)
@@ -985,7 +994,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     }
     if is_used {
         let kinds: &[&str] = match devices {
-            Devices::UsbInteraction => &[],
+            Devices::UsbInteraction | Devices::HotPlug => &[],
             // Con una posizione assoluta la finestra di QEMU non deve catturare il mouse.
             Devices::Desktop(Script::Real) => &["keyboard", "tablet"],
             Devices::Interaction | Devices::Components | Devices::Desktop(_) => {
@@ -1000,6 +1009,17 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             add("-audiodev", play_to(headphones.0, &path));
             let devices = [&usb::DEVICES[..], &external::DEVICES, &[headphones]].concat();
             add_usb(&mut add, port(10), 10, &devices);
+        }
+        if devices == Devices::HotPlug {
+            add_external_disks(&mut add, directory, external::COUNT)?;
+            let path = option_value(&sound::played(directory))?;
+            add("-audiodev", play_to(hotplug::SOUND, &path));
+            // Altrimenti QEMU offre gli alloggiamenti tramite ACPI, che NOVA OS non usa.
+            let property = "ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off";
+            add("-global", property.into());
+            for index in hotplug::PORTS {
+                add("-device", port(index));
+            }
         }
         if devices == Devices::Desktop(Script::Files) {
             add_external_disks(&mut add, directory, 2)?;
@@ -1275,11 +1295,24 @@ fn wait_for_firmware(mut qemu: Qemu, log: &Path, timeout: Duration) -> Result<()
     }
 }
 
-fn wait_for_shutdown(mut qemu: Qemu, log: &Path, timeout: Duration) -> Result<ExitStatus, Error> {
+/// Attende che la macchina si spenga. Dopo un controllo fallito le lascia solo il tempo di scrivere che cosa è successo.
+fn wait_for_shutdown(
+    mut qemu: Qemu,
+    log: &Path,
+    timeout: Duration,
+    check: Option<&Check>,
+) -> Result<ExitStatus, Error> {
+    const LAST_MESSAGES: Duration = Duration::from_secs(5);
     let started = Instant::now();
+    let mut timeout = timeout;
+    let mut has_failed = false;
     loop {
         if let Some(status) = qemu.0.try_wait()? {
             return Ok(status);
+        }
+        if !has_failed && check.is_some_and(Check::has_failed) {
+            has_failed = true;
+            timeout = timeout.min(started.elapsed() + LAST_MESSAGES);
         }
         if started.elapsed() >= timeout {
             return Err(format!(

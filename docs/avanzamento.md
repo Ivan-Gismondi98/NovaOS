@@ -97,6 +97,7 @@ Peso 4, conclusa.
 
 - QEMU, `driver`: driver isolati, scelti e riavviati da un gestore
 - QEMU, `iommu`: isolamento della memoria dei dispositivi con Intel VT-d
+- QEMU, `schede-a-caldo`: schede PCI Express collegate e tolte a computer acceso
 - QEMU, `disco`: disco virtuale
 - QEMU, `disco-nvme`: dischi NVMe
 - QEMU, `usb`: tastiere, mouse e tavolette USB, collegati e tolti a computer acceso

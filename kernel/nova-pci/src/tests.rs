@@ -315,3 +315,202 @@ fn a_device_alone_on_its_bus_is_reset_by_the_bridge() {
     assert!(saved.restore(&mut machine, device));
     assert_eq!(machine.read(device, 0x48), 0x2810);
 }
+
+/// Collegamento verso il bus 5, con le aree indicate nei suoi registri.
+fn bridge_to_five(machine: &mut Machine, windows: [u32; 4]) {
+    machine.add_device(FIRST);
+    machine.set(FIRST, 0x0c, 0x0001_0000, 0);
+    machine.set(FIRST, 0x18, 5 << 8, 0);
+    for (offset, value) in [0x20, 0x24, 0x28, 0x2c].into_iter().zip(windows) {
+        machine.set(FIRST, offset, value, 0);
+    }
+}
+
+const BEYOND: Address = Address {
+    bus: 5,
+    device: 0,
+    function: 0,
+};
+
+#[test]
+fn a_new_device_receives_addresses_inside_the_bridge() {
+    let mut machine = Machine::default();
+    // Da 0xfe00_0000 a 0xfe1f_ffff, e da 0x8_0000_0000 a 0x8_000f_ffff.
+    bridge_to_five(&mut machine, [0xfe10_fe00, 0x0001_0001, 8, 8]);
+    machine.add_device(BEYOND);
+    machine.set(BEYOND, 0x10, 0, 0xffff_ff00);
+    machine.set(BEYOND, 0x14, 0, 0xfff0_0000);
+    // A 64 bit: la prima si può leggere in anticipo, la seconda no.
+    machine.set(BEYOND, 0x18, 0xc, 0xffff_c000);
+    machine.set(BEYOND, 0x1c, 0, u32::MAX);
+    machine.set(BEYOND, 0x20, 0x4, 0xffff_8000);
+    machine.set(BEYOND, 0x24, 0, u32::MAX);
+    let windows = Windows::read(&mut machine, FIRST);
+    windows.place(&mut machine, [BEYOND].into_iter()).unwrap();
+    let function = Function::read(&mut machine, BEYOND).unwrap();
+    let region = |start, length| Some(Region { start, length });
+    assert_eq!(
+        function.regions,
+        [
+            region(0xfe10_8000, 0x100),
+            region(0xfe00_0000, 0x10_0000),
+            region(0x8_0000_0000, 0x4000),
+            None,
+            region(0xfe10_0000, 0x8000),
+            None
+        ]
+    );
+
+    // Una seconda funzione con una regione troppo grande.
+    let second = Address {
+        function: 1,
+        ..BEYOND
+    };
+    machine.add_device(second);
+    machine.set(second, 0x10, 0, 0xffe0_0000);
+    let functions = [BEYOND, second].into_iter();
+    assert_eq!(windows.place(&mut machine, functions), Err(NoRoom));
+}
+
+#[test]
+fn closed_or_impossible_windows_have_no_room() {
+    for windows in [
+        // Mai impostate, chiuse, oltre la fine degli indirizzi.
+        [0, 0, 0, 0],
+        [0x0000_fff0, 0x0001_fff1, 0, 0],
+        [0x0000_fff0, 0xfff1_0001, 1, u32::MAX],
+        [u32::MAX; 4],
+    ] {
+        let mut machine = Machine::default();
+        bridge_to_five(&mut machine, windows);
+        machine.add_device(BEYOND);
+        machine.set(BEYOND, 0x10, 0x8, 0xffff_f000);
+        let read = Windows::read(&mut machine, FIRST);
+        let result = read.place(&mut machine, [BEYOND].into_iter());
+        assert_eq!(result, Err(NoRoom), "{windows:x?}");
+    }
+}
+
+/// Aggiunge a un collegamento la funzionalità PCI Express di un alloggiamento.
+fn add_slot(machine: &mut Machine, abilities: u32) {
+    machine.set(FIRST, 0x34, 0x40, 0);
+    // Porta principale con un alloggiamento, che avvisa con l'interrupt 3.
+    machine.set(FIRST, 0x40, 0x0742_0010, 0);
+    machine.set(FIRST, 0x44, 1, 0);
+    machine.set(FIRST, 0x48, 0x2020, 0xffff);
+    machine.set(FIRST, 0x4c, 1 << 20, 0);
+    machine.set(FIRST, 0x50, 0, 0);
+    machine.set(FIRST, 0x54, abilities, 0);
+    machine.set(FIRST, 0x58, 0, 0xffff);
+}
+
+#[test]
+fn slots_are_recognized_and_controlled() {
+    let mut machine = Machine::default();
+    bridge_to_five(&mut machine, [0; 4]);
+    let bridge = Function::read(&mut machine, FIRST).unwrap();
+    assert!(Slot::read(&mut machine, &bridge).is_none());
+    add_slot(&mut machine, 0);
+    assert!(Slot::read(&mut machine, &bridge).is_none());
+    add_slot(&mut machine, 0x43);
+    let slot = Slot::read(&mut machine, &bridge).unwrap();
+    assert_eq!((slot.bridge, slot.bus, slot.interrupt), (FIRST, 5, 3));
+
+    slot.listen(&mut machine);
+    assert_eq!(machine.read(FIRST, 0x58), 0x0029);
+    for (power, control) in [
+        (Power::Off, 0x0729),
+        (Power::Leaving, 0x0229),
+        (Power::On, 0x0129),
+    ] {
+        slot.set_power(&mut machine, power);
+        assert_eq!(machine.read(FIRST, 0x58), control);
+    }
+    // Senza interruttore cambia solo la spia.
+    add_slot(&mut machine, 0x41);
+    let other = Slot::read(&mut machine, &bridge).unwrap();
+    other.set_power(&mut machine, Power::Off);
+    assert_eq!(machine.read(FIRST, 0x58), 0x0300);
+
+    assert!(!slot.is_ready(&mut machine));
+    machine.set(FIRST, 0x58, 0x0010_0029, u32::MAX);
+    assert!(slot.is_ready(&mut machine));
+    // Il bit si azzera scrivendo uno, e il controllo non cambia.
+    assert_eq!(machine.read(FIRST, 0x58), 0x0010_0029);
+    assert!(!slot.is_linked(&mut machine));
+    machine.set(FIRST, 0x50, 1 << 29, 0);
+    assert!(slot.is_linked(&mut machine));
+}
+
+#[test]
+fn slot_news_are_read_once() {
+    let mut machine = Machine::default();
+    bridge_to_five(&mut machine, [0; 4]);
+    add_slot(&mut machine, 0x43);
+    let bridge = Function::read(&mut machine, FIRST).unwrap();
+    let slot = Slot::read(&mut machine, &bridge).unwrap();
+    // Pulsante, presenza cambiata, comando concluso, dispositivo presente.
+    machine.set(FIRST, 0x58, 0x0059_0029, u32::MAX);
+    let status = Status {
+        is_button_pressed: true,
+        has_changed: true,
+        is_present: true,
+    };
+    assert_eq!(slot.take_status(&mut machine), status);
+    // Azzera solo ciò che ha letto: la conferma del comando resta.
+    assert_eq!(machine.read(FIRST, 0x58), 0x0009_0029);
+    machine.registers.clear();
+    let status = Status {
+        is_button_pressed: false,
+        has_changed: true,
+        is_present: false,
+    };
+    assert_eq!(slot.take_status(&mut machine), status);
+}
+
+#[test]
+fn messages_have_the_length_of_the_bridge() {
+    let mut machine = Machine::default();
+    bridge_to_five(&mut machine, [0; 4]);
+    add_slot(&mut machine, 0x43);
+    let bridge = Function::read(&mut machine, FIRST).unwrap();
+    let slot = Slot::read(&mut machine, &bridge).unwrap();
+    machine.add_device(BEYOND);
+    assert!(!slot.match_messages(&mut machine, BEYOND));
+    machine.set(BEYOND, 0x34, 0x80, 0);
+    machine.set(BEYOND, 0x80, 0x0010, 0);
+    machine.set(BEYOND, 0x84, 0, 0);
+    machine.set(BEYOND, 0x88, 0x2810, 0xffff);
+    // Il collegamento usa 256 byte, il dispositivo ne accetta 128.
+    assert!(!slot.match_messages(&mut machine, BEYOND));
+    machine.set(BEYOND, 0x84, 2, 0);
+    assert!(slot.match_messages(&mut machine, BEYOND));
+    assert_eq!(machine.read(BEYOND, 0x88), 0x2830);
+}
+
+#[test]
+fn slots_contain_one_device_with_its_functions() {
+    let mut machine = Machine::default();
+    bridge_to_five(&mut machine, [0; 4]);
+    add_slot(&mut machine, 0x43);
+    let bridge = Function::read(&mut machine, FIRST).unwrap();
+    let slot = Slot::read(&mut machine, &bridge).unwrap();
+    assert_eq!(slot.functions(&mut machine), [None; 8]);
+
+    let second = Address {
+        function: 2,
+        ..BEYOND
+    };
+    machine.add_device(BEYOND);
+    machine.add_device(second);
+    // Senza il bit che le dichiara, le altre funzioni sono copie della prima.
+    let mut expected = [None; 8];
+    expected[0] = Some(BEYOND);
+    assert_eq!(slot.functions(&mut machine), expected);
+    machine.set(BEYOND, 0x0c, 1 << 23, 0);
+    expected[2] = Some(second);
+    assert_eq!(slot.functions(&mut machine), expected);
+    // Il primo non è ancora pronto: gli altri si cercano dopo.
+    machine.set(BEYOND, 0, 0xffff_0001, 0);
+    assert_eq!(slot.functions(&mut machine), [None; 8]);
+}

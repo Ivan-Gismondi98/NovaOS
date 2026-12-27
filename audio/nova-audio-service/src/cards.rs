@@ -94,6 +94,16 @@ pub(crate) struct Port<P> {
     pub(crate) port: P,
 }
 
+/// Le schede del computer, non quelle USB.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fixed {
+    Present,
+    /// Una si è fermata e può tornare: intanto i programmi continuano a suonare.
+    Stopped,
+    /// Non ce n'è mai stata una. Il driver può tardare, o la scheda venire collegata in seguito.
+    Absent,
+}
+
 pub(crate) struct Cards {
     /// Dalla preferita: prima quelle USB, dall'ultima collegata.
     all: Vec<Known>,
@@ -101,8 +111,7 @@ pub(crate) struct Cards {
     sources: Vec<Source>,
     /// Driver USB del computer, che possono non essere ancora pronti.
     expected: usize,
-    /// Una scheda del computer si è fermata e può tornare.
-    is_missing: bool,
+    fixed: Fixed,
     /// Quando chiedere ciò che manca, e l'attesa successiva.
     retry: Option<(Duration, Duration)>,
 }
@@ -114,10 +123,14 @@ impl Cards {
             last: 0,
             sources: Vec::new(),
             expected: 0,
-            is_missing: false,
+            fixed: Fixed::Present,
             retry: None,
         };
         cards.give(resources);
+        if cards.all.is_empty() && !cards.is_incomplete() {
+            cards.fixed = Fixed::Absent;
+            cards.ask_soon();
+        }
         cards
     }
 
@@ -156,7 +169,7 @@ impl Cards {
             for card in cards.into_iter().flatten() {
                 self.add(Card::new(Channel(card)), false);
             }
-            self.is_missing = false;
+            self.fixed = Fixed::Present;
         }
         for index in (0..self.sources.len()).rev() {
             self.collect(index);
@@ -181,14 +194,9 @@ impl Cards {
         }
     }
 
-    /// Falso se non c'è una scheda e non può arrivarne una.
-    pub(crate) fn is_usable(&self) -> bool {
-        !self.all.is_empty() || self.expected > 0
-    }
-
     /// Manca una scheda del computer o un driver USB.
     fn is_incomplete(&self) -> bool {
-        self.is_missing || self.sources.len() < self.expected
+        self.fixed != Fixed::Present || self.sources.len() < self.expected
     }
 
     /// Uno per ogni driver USB: vedere [`Self::signaled`].
@@ -205,7 +213,8 @@ impl Cards {
 
     /// Vero se una scheda può farlo, oppure se quella che manca può tornare.
     pub(crate) fn can(&self, direction: Direction) -> bool {
-        self.is_incomplete() || self.all.iter().any(|known| known.offers.has(direction))
+        let can_return = self.fixed == Fixed::Stopped || self.sources.len() < self.expected;
+        can_return || self.all.iter().any(|known| known.offers.has(direction))
     }
 
     pub(crate) fn channels(&self) -> impl Iterator<Item = &Handle> {
@@ -252,7 +261,7 @@ impl Cards {
             let at = nova_rt::now() + FIRST_RETRY;
             self.retry.get_or_insert((at, FIRST_RETRY));
         } else {
-            self.is_missing = true;
+            self.fixed = Fixed::Stopped;
             self.ask_soon();
         }
     }
