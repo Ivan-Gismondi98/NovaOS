@@ -5,10 +5,11 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use nova_audio_protocol::{AUTOMATIC, Device, Use};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle, Message, Received};
 use nova_service::{Resources, read_group};
-use nova_sound::{Broken, Description, Direction, removable};
+use nova_sound::{Broken, Description, Direction, Name, removable};
 use nova_sound_port::{Card, CardError, Receiver, Sender};
 
 const NOW: Option<Duration> = Some(Duration::ZERO);
@@ -48,6 +49,7 @@ struct Known {
     number: u32,
     card: Card,
     offers: Description,
+    name: Name,
     /// Consegnata da una [`Source`].
     is_removable: bool,
 }
@@ -108,6 +110,8 @@ pub(crate) struct Cards {
     /// Dalla preferita: prima quelle USB, dall'ultima collegata.
     all: Vec<Known>,
     last: u32,
+    /// Schede scelte da chi controlla l'audio, nell'ordine di [`Direction`]. [`AUTOMATIC`] se non c'è una scelta.
+    chosen: [u32; 2],
     sources: Vec<Source>,
     /// Driver USB del computer, che possono non essere ancora pronti.
     expected: usize,
@@ -121,6 +125,7 @@ impl Cards {
         let mut cards = Self {
             all: Vec::new(),
             last: 0,
+            chosen: [AUTOMATIC; 2],
             sources: Vec::new(),
             expected: 0,
             fixed: Fixed::Present,
@@ -136,7 +141,7 @@ impl Cards {
 
     fn add(&mut self, card: Card, is_removable: bool) {
         // Una scheda che non risponde è già stata tolta o si è fermata.
-        let Ok(offers) = card.describe() else {
+        let (Ok(offers), Ok(name)) = (card.describe(), card.name()) else {
             return;
         };
         self.last += 1;
@@ -145,6 +150,7 @@ impl Cards {
             number: self.last,
             card,
             offers,
+            name,
             is_removable,
         };
         self.all.insert(place, known);
@@ -169,6 +175,7 @@ impl Cards {
             for card in cards.into_iter().flatten() {
                 self.add(Card::new(Channel(card)), false);
             }
+            self.forget_choices();
             self.fixed = Fixed::Present;
         }
         for index in (0..self.sources.len()).rev() {
@@ -241,11 +248,59 @@ impl Cards {
         self.retry = Some((nova_rt::now(), FIRST_RETRY));
     }
 
+    /// Scheda da usare: quella scelta, altrimenti la prima adatta.
+    fn best(&self, direction: Direction) -> Option<&Known> {
+        let suitable = || self.all.iter().filter(|known| known.offers.has(direction));
+        let chosen = self.chosen[direction as usize];
+        let chosen = suitable().find(|known| known.number == chosen);
+        chosen.or_else(|| suitable().next())
+    }
+
+    /// Falso se la scheda non c'è, o non ha questa direzione.
+    pub(crate) fn choose(&mut self, direction: Direction, number: u32) -> bool {
+        let mut all = self.all.iter();
+        let is_valid = number == AUTOMATIC
+            || all.any(|known| known.number == number && known.offers.has(direction));
+        if is_valid {
+            self.chosen[direction as usize] = number;
+        }
+        is_valid
+    }
+
+    /// Una scheda tolta non torna con lo stesso numero.
+    fn forget_choices(&mut self) {
+        for chosen in &mut self.chosen {
+            if !self.all.iter().any(|known| known.number == *chosen) {
+                *chosen = AUTOMATIC;
+            }
+        }
+    }
+
+    pub(crate) fn describe(&self, position: usize) -> Option<Device> {
+        let known = self.all.get(position)?;
+        let used = |direction| {
+            let is_used = self
+                .best(direction)
+                .is_some_and(|best| best.number == known.number);
+            match (known.offers.has(direction), is_used) {
+                (false, _) => Use::Absent,
+                (true, false) => Use::Available,
+                (true, true) if self.chosen[direction as usize] == known.number => Use::Chosen,
+                (true, true) => Use::Automatic,
+            }
+        };
+        Some(Device {
+            number: known.number,
+            playback: used(Direction::Playback),
+            capture: used(Direction::Capture),
+            is_removable: known.is_removable,
+            name: known.name,
+        })
+    }
+
     /// Lascia una porta la cui scheda non c'è più, oppure non è più la preferita.
     pub(crate) fn keep_best<P>(&mut self, port: &mut Option<Port<P>>, direction: Direction) {
-        let mut all = self.all.iter();
-        let best = all.find(|known| known.offers.has(direction));
-        let best = best.map(|known| known.number);
+        let best = self.best(direction).map(|known| known.number);
         if let Some(port) = port.take_if(|port| Some(port.card) != best) {
             self.close(port, direction);
         }
@@ -256,7 +311,9 @@ impl Cards {
         let Some(place) = self.all.iter().position(|known| known.number == card) else {
             return;
         };
-        if self.all.remove(place).is_removable {
+        let lost = self.all.remove(place);
+        self.forget_choices();
+        if lost.is_removable {
             // Se è ancora collegata si può riprendere, ma non di continuo: potrebbe essere difettosa.
             let at = nova_rt::now() + FIRST_RETRY;
             self.retry.get_or_insert((at, FIRST_RETRY));
@@ -293,8 +350,7 @@ impl Cards {
         open: impl Fn(&Card) -> Result<P, CardError>,
     ) -> Option<Port<P>> {
         loop {
-            let mut all = self.all.iter();
-            let known = all.find(|known| known.offers.has(direction))?;
+            let known = self.best(direction)?;
             let card = known.number;
             match retry(|| open(&known.card)) {
                 Ok(port) => return Some(Port { card, port }),

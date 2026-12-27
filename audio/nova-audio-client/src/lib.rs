@@ -5,14 +5,16 @@
 
 use core::time::Duration;
 
-use nova_audio_protocol::{MAX_LENGTH, PROTOCOL, Request, reply};
+use nova_audio_protocol::{MAX_ANSWER, MAX_LENGTH, PROTOCOL, Request, reply};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
 use nova_sound::Broken;
 use nova_sound_port::{Receiver, Sender};
 
-pub use nova_audio_protocol::{Access, Position, Refusal, SERVICE, Status, Tone, Volume, WHOLE};
-pub use nova_sound::{CHANNELS, Frame, PERIOD, Period, RATE, SILENCE};
+pub use nova_audio_protocol::{
+    AUTOMATIC, Access, Device, Position, Refusal, SERVICE, Status, Tone, Use, Volume, WHOLE,
+};
+pub use nova_sound::{CHANNELS, Direction, Frame, Name, PERIOD, Period, RATE, SILENCE};
 
 /// Un servizio bloccato viene sostituito prima, e il canale si chiude.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
@@ -75,7 +77,7 @@ impl Audio {
         &self,
         timeout: Option<Duration>,
     ) -> Result<Result<(Self, u32), Error>, CallError> {
-        let mut data = [0; MAX_LENGTH];
+        let mut data = [0; MAX_ANSWER];
         let received = self.0.receive(&mut data, timeout)?;
         Ok(check(&received, &data, reply::SHARED).and_then(|()| {
             let [channel, ..] = received.handles;
@@ -115,6 +117,27 @@ impl Audio {
         Status::decode(&data[..received.length]).ok_or(Error::Unavailable)
     }
 
+    /// Dispositivi che riproducono o registrano, dal preferito. Se uno si collega o si toglie durante la lettura un altro
+    /// può mancare o comparire due volte.
+    pub fn devices(&self) -> impl Iterator<Item = Result<Device, Error>> {
+        (0..=u8::MAX).map_while(|position| {
+            match self.ask(Request::Device(position), reply::DEVICE) {
+                Ok((received, data)) => {
+                    let device = Device::decode(&data[..received.length]);
+                    Some(device.ok_or(Error::Unavailable))
+                }
+                Err(Error::Refused(Refusal::NotFound)) => None,
+                Err(error) => Some(Err(error)),
+            }
+        })
+    }
+
+    /// Sceglie il dispositivo per una direzione, finché non viene tolto. Con [`AUTOMATIC`] torna a scegliere il servizio.
+    pub fn choose(&self, direction: Direction, device: u32) -> Result<(), Error> {
+        let request = Request::Choose(direction, device);
+        self.ask(request, reply::DONE).map(drop)
+    }
+
     fn open(&self, request: Request) -> Result<([Handle; 3], Channel), Error> {
         match self.ask(request, reply::OPENED)?.0.handles {
             [Some(memory), Some(other), Some(wake), Some(channel)] => {
@@ -125,8 +148,8 @@ impl Audio {
     }
 
     /// Invia una richiesta e attende la risposta del tipo `expected`.
-    fn ask(&self, request: Request, expected: u32) -> Result<(Received, [u8; MAX_LENGTH]), Error> {
-        let mut answer = [0; MAX_LENGTH];
+    fn ask(&self, request: Request, expected: u32) -> Result<(Received, [u8; MAX_ANSWER]), Error> {
+        let mut answer = [0; MAX_ANSWER];
         let received = self
             .send(request, TIMEOUT)
             .and_then(|()| self.0.receive(&mut answer, TIMEOUT))

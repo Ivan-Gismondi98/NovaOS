@@ -11,10 +11,10 @@ use nova_driver::{Error, Group, MAX_MESSAGE, Reply, Request};
 use nova_registers::Registers;
 use nova_rt::device::Control as DeviceControl;
 use nova_rt::ipc::Handle;
-use nova_sound::Direction;
+use nova_sound::{Direction, Name};
 use nova_sound_port::{Receiver, Sender};
 use nova_sound_server::{Card, Moved, Server};
-use nova_usb::{Configuration, Endpoint, Request as ControlRequest};
+use nova_usb::{Configuration, Endpoint, Request as ControlRequest, first_language, read_text};
 use nova_usb_audio::{
     Control, Function, Stream, read_highest_volume, select, set_mute, set_rate, set_volume,
 };
@@ -35,6 +35,9 @@ const DRAIN: Duration = Duration::from_millis(60);
 /// Passo che richiede una risposta del dispositivo.
 #[derive(Clone, Copy)]
 enum Step {
+    /// Legge le lingue del testo con questo numero, poi il testo, che è il nome.
+    ReadLanguages(u8),
+    ReadName(u8, u16),
     /// Una delle regolazioni di [`Function::control`]. Per un volume legge il più alto.
     Adjust(usize),
     /// Imposta il volume di quella regolazione.
@@ -80,6 +83,9 @@ pub(crate) struct Sound {
     /// Dati delle richieste e loro indirizzo per il controller.
     data: Registers,
     data_address: u64,
+    name: Name,
+    /// Prossimo passo per leggere il nome.
+    naming: Option<Step>,
     /// Prossima regolazione. Quando sono finite il dispositivo si può usare.
     next: usize,
     is_ready: bool,
@@ -121,6 +127,9 @@ impl Sound {
         if let Some((index, volume)) = self.volume.take() {
             return Some(Step::SetVolume(index, volume));
         }
+        if let Some(step) = self.naming.take() {
+            return Some(step);
+        }
         if !self.is_ready {
             return self
                 .function
@@ -155,7 +164,11 @@ impl Sound {
             data.write_bytes(0, source);
             request
         };
+        // Il dispositivo può inviare meno byte: gli altri non devono sembrare suoi.
+        let read = |request| write(request, &[0; ControlRequest::TEXT_LENGTH as usize]);
         Some(match step {
+            Step::ReadLanguages(_) => read(ControlRequest::read_languages()),
+            Step::ReadName(number, language) => read(ControlRequest::read_text(number, language)),
             Step::Adjust(index) => match self.function.control(index)? {
                 Control::Mute { unit, channel } => {
                     let (request, data) = set_mute(interface, unit, channel, false);
@@ -192,6 +205,13 @@ impl Sound {
     /// Un passo è finito; `is_done` è falso se il dispositivo lo ha rifiutato.
     fn finish(&mut self, step: Step, is_done: bool) -> Result<(), &'static str> {
         match step {
+            // Senza nome il dispositivo funziona lo stesso.
+            Step::ReadLanguages(_) | Step::ReadName(..) if !is_done => {}
+            Step::ReadLanguages(number) => {
+                let language = first_language(&self.text());
+                self.naming = language.map(|language| Step::ReadName(number, language));
+            }
+            Step::ReadName(..) => self.name = Name::new(read_text(&self.text())),
             Step::Adjust(index) => {
                 self.next = index + 1;
                 let control = self.function.control(index);
@@ -225,6 +245,13 @@ impl Sound {
             }
         }
         Ok(())
+    }
+
+    /// Risposta a una richiesta di un testo.
+    fn text(&self) -> [u8; ControlRequest::TEXT_LENGTH as usize] {
+        let mut text = [0; ControlRequest::TEXT_LENGTH as usize];
+        self.data.read_bytes(0, &mut text);
+        text
     }
 
     fn await_work(&mut self, step: Step, wait: Wait) {
@@ -323,6 +350,10 @@ impl Card for Sound {
         self.sides[direction as usize].is_some()
     }
 
+    fn name(&self) -> Name {
+        self.name
+    }
+
     fn open(&mut self, direction: Direction) -> Result<bool, Error> {
         let side = self.side(direction);
         Ok(side.is_some_and(|side| {
@@ -381,13 +412,14 @@ impl Sounds {
         })
     }
 
-    /// Riserva un posto al suono di un dispositivo. Falso se non ne ha di adatto o se i posti sono finiti.
+    /// Riserva un posto al suono di un dispositivo, il cui nome è nel testo con questo numero. Falso se non ne ha di adatto o se i posti sono finiti.
     pub(crate) fn add(
         &mut self,
         slot: u8,
         (port, speed): (Location, Speed),
         controller: Controller,
         configuration: &Configuration<'_>,
+        name: u8,
     ) -> Result<bool, Error> {
         let index = self.list.iter().position(Option::is_none);
         let (Some(function), Some(index)) = (Function::read(configuration), index) else {
@@ -423,6 +455,8 @@ impl Sounds {
             controller,
             data,
             data_address,
+            name: Name::EMPTY,
+            naming: (name != 0).then_some(Step::ReadLanguages(name)),
             next: 0,
             is_ready: false,
             volume: None,

@@ -1,10 +1,11 @@
 extern crate std;
 
+use std::string::String;
 use std::vec::Vec;
 
 use crate::{
     Configuration, Device, Endpoint, HID_CLASS, Hub, PortStatus, Request, Transfer, control_size,
-    descriptor,
+    descriptor, first_language, read_text,
 };
 
 const DEVICE: [u8; 18] = [
@@ -27,12 +28,36 @@ const CONFIGURATION: [u8; 75] = [
 fn a_device_is_identified() {
     let device = Device::read(&DEVICE).unwrap();
     assert_eq!((device.vendor, device.product), (0x0627, 0x0001));
+    assert_eq!(device.name, DEVICE[15]);
     assert_eq!(Device::read(&DEVICE[..17]), None);
     for (index, value) in [(0, 17), (1, 2)] {
         let mut data = DEVICE;
         data[index] = value;
         assert_eq!(Device::read(&data), None);
     }
+}
+
+#[test]
+fn texts_are_read() {
+    let languages = [4, 3, 9, 4];
+    assert_eq!(first_language(&languages), Some(0x0409));
+    let read = |data: &[u8]| read_text(data).collect::<String>();
+    assert_eq!(read(&[8, 3, b'C', 0, 0xe0, 0, 0x3d, 0xd8, 9]), "Cà\u{fffd}");
+    // I byte dopo la fine dichiarata non contano, e uno solo non è un carattere.
+    assert_eq!(read(&[5, 3, b'A', 0, b'B', 0]), "A");
+    for wrong in [
+        &[][..],
+        &[0],
+        &[1, 3],
+        &[2, 3],
+        &[4, 2, 9, 4],
+        &[6, 3, 9, 4],
+    ] {
+        assert_eq!(first_language(wrong), None);
+        assert_eq!(read(wrong), "");
+    }
+    let request = Request::read_text(2, 0x0409);
+    assert_eq!((request.value, request.index), (0x0302, 0x0409));
 }
 
 #[test]

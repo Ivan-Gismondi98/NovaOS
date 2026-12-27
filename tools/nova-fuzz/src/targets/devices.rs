@@ -133,6 +133,8 @@ const STATUS: &[u8] = b"USBS\x01\0\0\0\0\0\0\0\0";
 
 fn usb(data: &[u8]) {
     let _ = (Device::read(data), nova_usb::control_size(data));
+    let _ = nova_usb::first_language(data);
+    let _ = nova_sound::Name::new(nova_usb::read_text(data));
     if let Some(configuration) = nova_usb::Configuration::read(data) {
         for interface in configuration.interfaces() {
             for endpoint in interface.endpoints.iter().flatten() {

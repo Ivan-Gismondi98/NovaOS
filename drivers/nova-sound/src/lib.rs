@@ -12,8 +12,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod name;
 mod ring;
 
+pub use name::Name;
 pub use ring::{Broken, Consumer, Memory, PORT_LENGTH, Producer, SLOTS};
 
 /// Protocollo delle richieste; i 16 bit bassi sono la versione.
@@ -28,6 +30,8 @@ pub const OPEN: u32 = 2;
 /// Chiude la porta di questo client, se c'è, e la scheda smette di suonare o di registrare. Dati:
 /// [`Direction`]. Risposta: [`reply::CLOSED`].
 pub const CLOSE: u32 = 3;
+/// Chiede il nome scelto dal produttore, senza dati. Risposta: [`reply::NAME`].
+pub const IDENTIFY: u32 = 4;
 
 /// Tipi delle risposte.
 pub mod reply {
@@ -40,6 +44,8 @@ pub mod reply {
     /// Richiesta errata, direzione assente oppure memoria esaurita.
     pub const REFUSED: u32 = 4;
     pub const CLOSED: u32 = 5;
+    /// Dati: [`super::Name`].
+    pub const NAME: u32 = 6;
 }
 
 /// Protocollo con cui un driver consegna le proprie schede, quando si possono collegare e togliere.

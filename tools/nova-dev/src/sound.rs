@@ -105,24 +105,27 @@ pub(crate) fn check_usb(directory: &Path) -> Result<(), Error> {
     let headphones = |index| played_by_headphones(directory, index);
     let outputs: [(&str, PathBuf, &[usize], Volume); 3] = [
         ("prime cuffie", headphones(0), &[0, 1, 2], as_headphones),
-        ("altre cuffie", headphones(1), &[4], as_headphones),
-        ("computer", played(directory), &[3, 5], |sample| sample),
+        ("altre cuffie", headphones(1), &[4, 4], as_headphones),
+        ("computer", played(directory), &[3, 8, 5], |sample| sample),
     ];
     for (index, (name, path, expected, volume)) in outputs.into_iter().enumerate() {
         let played = audible(read_wave(&path)?);
         let mut rest = &played[..];
-        for number in 0..6 {
-            let piece = piece(number)
-                .iter()
-                .map(|frame| frame.map(volume))
-                .collect();
-            let piece = audible(piece);
-            if expected.contains(&number) {
-                let found = find(rest, &piece)
-                    .map_err(|found| format!("{name}, brano {number} incompleto: {found}"))?;
-                rest = &rest[found.end..];
-            // I primi brani sono così lunghi da somigliare agli altri. Escono prima, quando il servizio non c'è ancora.
-            } else if number >= 3 && index > 0 && find(&played, &piece).is_ok() {
+        let heard = |number| {
+            let piece = piece(number);
+            audible(piece.iter().map(|frame| frame.map(volume)).collect())
+        };
+        for number in expected {
+            let found = find(rest, &heard(*number))
+                .map_err(|found| format!("{name}, brano {number} incompleto: {found}"))?;
+            rest = &rest[found.end..];
+        }
+        // I primi brani sono così lunghi da somigliare agli altri. Escono prima, quando il servizio non c'è ancora.
+        for number in [3, 4, 5, 8]
+            .into_iter()
+            .filter(|number| index > 0 && !expected.contains(number))
+        {
+            if find(&played, &heard(number)).is_ok() {
                 return Err(format!("{name}: si sente anche il brano {number}").into());
             }
         }

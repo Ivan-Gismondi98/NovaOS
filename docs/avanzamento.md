@@ -166,7 +166,7 @@ Peso 2, conclusa.
 - QEMU, `audio-hda`: driver per le schede Intel HDA, presenti in quasi tutti i computer
 - da fare: schede audio provate su hardware, con ritardo misurato
 - QEMU, `audio-usb`: suono che passa alle cuffie USB appena collegate, e torna indietro quando si tolgono
-- da fare: scelta del dispositivo audio
+- QEMU, `audio-usb`: dispositivo audio scelto tra quelli collegati, con il nome
 - da fare: audio Bluetooth
 - QEMU, `permessi`: suoni di avvio, spegnimento, accesso, uscita, rete ed errori
 - QEMU, `suoni-guasto`: suoni ripresi dopo un guasto del servizio audio

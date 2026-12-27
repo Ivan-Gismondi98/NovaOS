@@ -368,11 +368,14 @@ impl Job {
                         return Ok(Some(self.refuse(host, "troppi concentratori")));
                     }
                 }
-                let speed = host.device(slot).map(|device| device.place.speed);
-                let has_sound = match speed {
-                    Some(speed) => {
+                let device = host.device(slot);
+                let device = device.map(|device| (device.place.speed, device.identity));
+                let has_sound = match device {
+                    Some((speed, identity)) => {
+                        let name = identity.map_or(0, |identity| identity.name);
                         let (place, controller) = ((self.location, speed), host.controller);
-                        host.sounds.add(slot, place, controller, &configuration)?
+                        host.sounds
+                            .add(slot, place, controller, &configuration, name)?
                     }
                     None => false,
                 };
