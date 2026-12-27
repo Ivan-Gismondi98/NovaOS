@@ -25,10 +25,13 @@ Rimozione: `sudo apt-get remove <pacchetto>`.
 | `xorriso` | immagini ISO | `1:1.5.6-1.1ubuntu3` | 1.5.6 | GPL-3.0-or-later |
 | `mtools` | immagini FAT | `4.0.43-1build1` | 4.0.43 | GPL-3.0-or-later |
 | `e2fsprogs` | crea e controlla filesystem ext4 nelle prove | `1.47.0-2.4~exp1ubuntu4.1` | non rilevata | GPL-2.0 |
+| `dosfstools` | crea volumi FAT e li controlla nelle prove | `4.2-1.1build1` | 4.2 | GPL-3.0-or-later |
+| `exfatprogs` | controlla nelle prove i volumi exFAT | `1.2.2-1build1` | 1.2.2 | GPL-2.0-or-later |
+| `ntfs-3g` | crea volumi NTFS nelle prove | `1:2022.10.3-1.2ubuntu3.2` | 2022.10.3 | GPL-2.0-or-later |
 
-`dosfstools` (4.2, GPL-3.0) ed `exfatprogs` (1.2.2, GPL-2.0) sono facoltativi: se sono installati, le prove controllano con `fsck.fat` e `fsck.exfat` i volumi che creano o modificano.
+`dosfstools` e `ntfs-3g` sono necessari: senza, `cargo nova check` non riesce. Senza `exfatprogs` manca solo un controllo.
 
-`ntfs-3g` (2022.10.3, GPL-2.0) e `attr` servono solo a ricreare il volume NTFS di prova, già presente nel repository.
+`attr` serve solo a ricreare il volume NTFS di prova, già presente nel repository.
 
 `e2fsprogs` fa già parte di Ubuntu: lo script non lo installa. mtools crea l'immagine FAT di `cargo nova image`. NASM e xorriso non sono ancora usati dal progetto.
 
