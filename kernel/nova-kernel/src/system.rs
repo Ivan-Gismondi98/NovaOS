@@ -9,7 +9,7 @@ use nova_boot_protocol::BootInfo;
 use nova_memory::Budget;
 use nova_scheduler::Class;
 use nova_supervision::system::{
-    BOOT_PARTITION, DEVICE, MAX_OPTIONS, MODULE, OPTIONS, PROGRAM, PROTOCOL, START,
+    BOOT_PARTITION, DEVICE, MACHINE, MAX_OPTIONS, MODULE, OPTIONS, PROGRAM, PROTOCOL, START,
 };
 
 use crate::channel::{Endpoint, Message, SendError};
@@ -71,6 +71,7 @@ pub(crate) fn start(info: &BootInfo<'_>) -> Option<Arc<Process>> {
         for device in device::all() {
             send(&near, DEVICE, &[], Some(Object::Device(device)))?;
         }
+        send(&near, MACHINE, &[], Some(Object::Machine))?;
         send(&near, START, &(pages as u64).to_le_bytes(), None)
     })();
     Some(process)

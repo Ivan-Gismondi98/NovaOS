@@ -1,9 +1,10 @@
 //! Prove di avvio di altri programmi.
 
 use core::ptr;
+use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Event, Handle, wait};
-use nova_rt::process::{Launch, Limits, Outcome, Priority, Process, Program};
+use nova_rt::process::{Launch, Limits, Outcome, Priority, Process, Program, usage};
 use nova_rt::{Call, CallError, Rights};
 
 use crate::behavior::Behavior;
@@ -19,6 +20,46 @@ fn wait_outcome(process: &Process) -> Outcome {
         Some(outcome) => outcome,
         None => panic!("esito assente dopo la fine"),
     }
+}
+
+/// Chi ha avviato un programma sa quanto consuma.
+fn check_usage(program: &Program) {
+    let launch = Launch {
+        pages: PAGES,
+        arguments: [Behavior::Spin as u64, 0],
+        limits: Limits {
+            threads: 1,
+            ..Limits::NONE
+        },
+        ..Launch::ORDINARY
+    };
+    let child = ok(program.start_with(&launch, None));
+    let start = nova_rt::now();
+    let pause = Duration::from_millis(50);
+    ok(nova_rt::sleep(pause));
+    let first = ok(usage(&child.0));
+    ok(nova_rt::sleep(pause));
+    let second = ok(usage(&child.0));
+    let elapsed = (nova_rt::now() - start).as_nanos();
+    assert!(
+        first.processor < second.processor && u128::from(second.processor) <= elapsed,
+        "tempo di processore errato"
+    );
+    assert!(
+        first.limit == PAGES && first.pages > 0 && first.pages <= PAGES && first.processors > 0,
+        "memoria in uso errata"
+    );
+    let observer = ok(child.0.duplicate(Rights::WAIT));
+    expect(usage(&observer), CallError::Rights);
+    let event = ok(Event::new());
+    expect(usage(&event.0), CallError::Rights);
+    expect(
+        raw(Call::GetUsage, [child.0.raw(), 0, 0]),
+        CallError::Address,
+    );
+    ok(child.stop());
+    let _ = wait_outcome(&child);
+    expect(usage(&child.0), CallError::Closed);
 }
 
 pub(crate) fn start_programs(handle: u64) {
@@ -52,6 +93,8 @@ pub(crate) fn start_programs(handle: u64) {
         "processo non fermato"
     );
     ok(child.stop());
+
+    check_usage(&program);
 
     // Comunicazione con un programma avviato.
     let [near, far] = ok(Channel::pair());

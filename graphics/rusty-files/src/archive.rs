@@ -544,7 +544,7 @@ pub(crate) fn describe(path: &Path) -> Result<String, String> {
     let members = members.map_err(|fault| format!("L'archivio {}", text::fault(&fault)))?;
     let files = || members.iter().filter(|member| !member.is_folder);
     let sizes = files().map(|member| member.size);
-    let size = text::size(sizes.fold(0, u64::saturating_add));
+    let size = nova_ui::size(sizes.fold(0, u64::saturating_add));
     let count = match files().count() {
         1 => "1 file".into(),
         count => format!("{count} file"),

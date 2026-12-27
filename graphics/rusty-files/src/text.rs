@@ -21,20 +21,6 @@ pub(crate) fn name(path: &Path) -> String {
         .collect()
 }
 
-pub(crate) fn size(bytes: u64) -> String {
-    let units = ["kB", "MB", "GB", "TB"];
-    if bytes < 1000 {
-        return format!("{bytes} byte");
-    }
-    let mut tenths = bytes / 100;
-    let mut unit = 0;
-    while tenths >= 10_000 && unit + 1 < units.len() {
-        tenths /= 1000;
-        unit += 1;
-    }
-    format!("{},{} {}", tenths / 10, tenths % 10, units[unit])
-}
-
 /// Giorno del calendario, da un istante in secondi dal 1970. Il fuso orario non è ancora noto al sistema.
 #[must_use]
 pub fn date(seconds: u64) -> String {
@@ -152,12 +138,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sizes_and_dates_are_readable() {
-        assert_eq!(size(999), "999 byte");
-        assert_eq!(size(1000), "1,0 kB");
-        assert_eq!(size(999_999), "999,9 kB");
-        assert_eq!(size(1_250_000), "1,2 MB");
-        assert_eq!(size(u64::MAX), "18446744,0 TB");
+    fn dates_are_readable() {
         assert_eq!(date(0), "01/01/1970");
         assert_eq!(date(951_782_400), "29/02/2000");
         assert_eq!(date(1_798_329_600), "27/12/2026");

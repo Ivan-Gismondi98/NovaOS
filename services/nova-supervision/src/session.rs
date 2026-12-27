@@ -1,6 +1,10 @@
-//! Codici con cui finisce la sessione di un utente, e prima di lei la sua scrivania.
+//! Ciò che la sessione di un utente e il programma iniziale devono sapere l'uno dell'altra.
 //!
-//! Li legge soltanto chi l'ha avviata: un'applicazione non può così riavviare o spegnere il computer.
+//! I codici con cui finisce, e prima di lei la sua scrivania, li legge soltanto chi l'ha avviata: un'applicazione non
+//! può così riavviare o spegnere il computer.
+
+/// Nome dell'handle con cui la sessione sa quante risorse del computer sono in uso. Non è un canale.
+pub const MACHINE: &str = "computer";
 
 /// L'utente è uscito.
 pub const LOG_OUT_CODE: u32 = 0;

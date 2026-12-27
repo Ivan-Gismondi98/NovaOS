@@ -27,7 +27,7 @@ impl Rights {
     /// Far leggere e scrivere la memoria a un dispositivo, che senza un controllo hardware può
     /// raggiungerla tutta. Serve anche agli interrupt.
     pub const USE_MEMORY: Self = Self(1 << 9);
-    /// Leggere memoria condivisa.
+    /// Leggere memoria condivisa, o le risorse usate da un processo o dal computer.
     pub const READ: Self = Self(1 << 10);
     /// Scrivere memoria condivisa. Vale solo insieme a [`Self::READ`].
     pub const WRITE: Self = Self(1 << 11);

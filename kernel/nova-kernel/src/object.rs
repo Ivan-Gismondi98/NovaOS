@@ -29,6 +29,8 @@ pub(crate) enum Object {
     Thread(Arc<ThreadEnd>),
     Reader(Arc<Reader>),
     Writer(Arc<Writer>),
+    /// L'intero computer: permette soltanto di sapere quante risorse sono in uso.
+    Machine,
 }
 
 impl Object {
@@ -39,7 +41,7 @@ impl Object {
             Self::Event(_) => common | Rights::DUPLICATE | Rights::SIGNAL,
             // Ogni capo di un canale ha un solo possessore: quando lo chiude, l'altro lo sa.
             Self::Endpoint(_) => common | Rights::SEND | Rights::RECEIVE,
-            Self::Process(_) => common | Rights::DUPLICATE | Rights::STOP,
+            Self::Process(_) => common | Rights::DUPLICATE | Rights::STOP | Rights::READ,
             Self::Program(_) => Rights::TRANSFER | Rights::DUPLICATE | Rights::START,
             Self::Device(_) => {
                 Rights::TRANSFER | Rights::DUPLICATE | Rights::OPEN | Rights::USE_MEMORY
@@ -47,6 +49,7 @@ impl Object {
             Self::Memory(_) => Rights::TRANSFER | Rights::DUPLICATE | Rights::READ | Rights::WRITE,
             Self::Reader(_) => common | Rights::DUPLICATE | Rights::RECEIVE,
             Self::Writer(_) => common | Rights::DUPLICATE | Rights::SEND,
+            Self::Machine => Rights::TRANSFER | Rights::DUPLICATE | Rights::READ,
             // Serve solo al processo del thread.
             Self::Thread(_) => Rights::WAIT,
             // L'uso è esclusivo e non si può passare ad altri.
@@ -63,7 +66,11 @@ impl Object {
             Self::Thread(thread) => &thread.waiters,
             Self::Reader(reader) => reader.waiters(),
             Self::Writer(writer) => writer.waiters(),
-            Self::Program(_) | Self::Device(_) | Self::Control(_) | Self::Memory(_) => &NOBODY,
+            Self::Program(_)
+            | Self::Device(_)
+            | Self::Control(_)
+            | Self::Memory(_)
+            | Self::Machine => &NOBODY,
         }
     }
 
@@ -76,7 +83,11 @@ impl Object {
             Self::Thread(thread) => thread.ended.load(Ordering::SeqCst),
             Self::Reader(reader) => reader.is_ready(),
             Self::Writer(writer) => writer.is_ready(),
-            Self::Program(_) | Self::Device(_) | Self::Control(_) | Self::Memory(_) => false,
+            Self::Program(_)
+            | Self::Device(_)
+            | Self::Control(_)
+            | Self::Memory(_)
+            | Self::Machine => false,
         }
     }
 }

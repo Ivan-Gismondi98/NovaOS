@@ -128,6 +128,8 @@ struct Processor {
     running: Option<usize>,
     window_start: u64,
     priority_used: u64,
+    /// Tempo passato a eseguire thread.
+    busy: u64,
 }
 
 pub struct Scheduler<const THREADS: usize, const PROCESSORS: usize> {
@@ -164,6 +166,7 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
                 running: None,
                 window_start: 0,
                 priority_used: 0,
+                busy: 0,
             }; PROCESSORS],
             groups: Groups::new(),
             next_generation: 0,
@@ -249,6 +252,22 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
     #[must_use]
     pub fn used(&self, id: ThreadId) -> Option<u64> {
         self.get(id).map(|thread| thread.used)
+    }
+
+    /// Come [`Self::used`], per il gruppo di un thread, con quelli interni e i thread già finiti. `None` se il thread
+    /// non ha un gruppo.
+    #[must_use]
+    pub fn used_by_group(&self, id: ThreadId) -> Option<u64> {
+        self.groups.total(self.group(id)?)
+    }
+
+    /// Processori che ricevono thread, e tempo che hanno passato insieme a eseguirli, in nanosecondi.
+    #[must_use]
+    pub fn processors(&self) -> (usize, u64) {
+        let online = self.processors.iter().filter(|processor| processor.online);
+        online.fold((0, 0), |(count, busy), processor| {
+            (count + 1, busy + processor.busy)
+        })
     }
 
     /// Gruppo di un thread, o `None` se non ne ha.
@@ -415,6 +434,7 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
             return;
         };
         thread.used += elapsed;
+        self.processors[processor].busy += elapsed;
         self.groups.charge(thread.group, elapsed);
         if thread.class.has_priority() {
             self.processors[processor].priority_used += elapsed;

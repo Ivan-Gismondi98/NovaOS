@@ -35,7 +35,7 @@ impl Item {
         let mut details = Vec::new();
         if let Some(metadata) = metadata {
             if kind.is_file() {
-                details.push(text::size(metadata.len()));
+                details.push(nova_ui::size(metadata.len()));
             }
             let time = metadata.modified().ok();
             let time = time.and_then(|time| time.duration_since(UNIX_EPOCH).ok());

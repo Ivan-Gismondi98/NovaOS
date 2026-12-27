@@ -11,6 +11,7 @@ extern crate alloc;
 
 use alloc::string::String;
 
+use nova_abi::Usage;
 use nova_net_protocol::Status;
 use nova_permissions::{Evaluation, Resource, Resources};
 
@@ -18,6 +19,8 @@ use nova_permissions::{Evaluation, Resource, Resources};
 pub const PROTOCOL: u32 = 0x4150_0002;
 /// Nome con cui la scrivania trova il gestore.
 pub const SERVICE: &str = "applicazioni";
+/// Numero della scrivania. Quelli delle applicazioni partono da uno.
+pub const DESKTOP: u32 = 0;
 /// Byte di un messaggio.
 pub const MAX_LENGTH: usize = 64;
 
@@ -46,6 +49,10 @@ pub enum Request<'a> {
     SetVolume(Volume),
     /// Chiede gli indirizzi del computer, per mostrarli. Risposta: [`Reply::Network`].
     GetNetwork,
+    /// Chiede le risorse in uso nell'intero computer. Risposta: [`Reply::Usage`].
+    GetMachineUsage,
+    /// Come sopra, per l'applicazione avviata con questo numero, o per la scrivania se è [`DESKTOP`].
+    GetUsage(u32),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,6 +68,7 @@ pub enum Reply {
     Controls(Controls),
     /// Senza se manca la scheda, o se il suo servizio non risponde.
     Network(Option<Status>),
+    Usage(Usage),
     Refused(Refusal),
 }
 
@@ -181,8 +189,10 @@ pub struct Ended {
 pub enum Outcome {
     /// Ha deciso lei di finire, con questo codice. Zero indica che non ci sono errori.
     Exited(i32),
-    /// È stata fermata, dall'utente o da un proprio errore.
+    /// Si è fermata per un proprio errore.
     Interrupted,
+    /// L'ha fermata chi usa il computer, con [`Request::Stop`].
+    Stopped,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -262,6 +272,8 @@ impl<'a> Request<'a> {
                 (7, write(buffer, &data, ""))
             }
             Self::GetNetwork => (8, Some(0)),
+            Self::GetMachineUsage => (9, Some(0)),
+            Self::GetUsage(id) => (10, write(buffer, &id.to_le_bytes(), "")),
         };
         Some((kind, length?))
     }
@@ -290,6 +302,8 @@ impl<'a> Request<'a> {
                 Self::SetVolume(Volume::new(*level, flag(*is_muted)?)?)
             }
             8 if data.is_empty() => Self::GetNetwork,
+            9 if data.is_empty() => Self::GetMachineUsage,
+            10 => Self::GetUsage(number(data)?),
             _ => return None,
         })
     }
@@ -318,6 +332,7 @@ impl Reply {
             Self::Controls(controls) => (105, write(buffer, &controls.encode(), "")),
             Self::Network(Some(status)) => (106, write(buffer, &status.encode(), "")),
             Self::Network(None) => (106, Some(0)),
+            Self::Usage(usage) => (107, write(buffer, &usage.encode(), "")),
             Self::Refused(refusal) => (104, write(buffer, &[*refusal as u8], "")),
         };
         Some((kind, length?))
@@ -363,6 +378,7 @@ impl Reply {
             105 => Self::Controls(Controls::decode(data)?),
             106 if data.is_empty() => Self::Network(None),
             106 => Self::Network(Some(Status::decode(data)?)),
+            107 => Self::Usage(Usage::decode(data.try_into().ok()?)),
             _ => return None,
         })
     }
@@ -377,6 +393,7 @@ impl Ended {
         let (kind, code) = match self.outcome {
             Outcome::Exited(code) => (0, code),
             Outcome::Interrupted => (1, 0),
+            Outcome::Stopped => (2, 0),
         };
         let mut data = [kind; Self::LENGTH];
         data[..4].copy_from_slice(&self.id.to_le_bytes());
@@ -392,6 +409,7 @@ impl Ended {
         let outcome = match kind {
             [0] => Outcome::Exited(i32::from_le_bytes(*code)),
             [1] => Outcome::Interrupted,
+            [2] => Outcome::Stopped,
             _ => return None,
         };
         Some(Self {
@@ -422,6 +440,8 @@ mod tests {
             Request::GetControls,
             Request::SetVolume(Volume::new(35, true).unwrap()),
             Request::GetNetwork,
+            Request::GetMachineUsage,
+            Request::GetUsage(7),
         ];
         for request in requests {
             let mut buffer = [0; MAX_LENGTH];
@@ -440,7 +460,7 @@ mod tests {
             (7, b"\x65\x00"),
             (7, b"\x01\x02"),
             (8, b"\x00"),
-            (9, b""),
+            (11, b""),
         ] {
             assert_eq!(Request::decode(kind, data), None);
         }
@@ -463,6 +483,12 @@ mod tests {
                 name: "editor".into(),
             },
             Reply::Network(None),
+            Reply::Usage(Usage {
+                processor: u64::MAX,
+                pages: 1,
+                limit: 2,
+                processors: 3,
+            }),
             Reply::Network(Some(Status {
                 is_connected: true,
                 address: Some(([10, 0, 2, 15].into(), 24)),
@@ -492,12 +518,12 @@ mod tests {
 
     #[test]
     fn endings_survive_the_round_trip() {
-        for outcome in [Outcome::Exited(-1), Outcome::Interrupted] {
+        for outcome in [Outcome::Exited(-1), Outcome::Interrupted, Outcome::Stopped] {
             let ended = Ended { id: 7, outcome };
             assert_eq!(Ended::decode(Ended::KIND, &ended.encode()), Some(ended));
             assert_eq!(Ended::decode(100, &ended.encode()), None);
         }
-        assert_eq!(Ended::decode(Ended::KIND, &[2; Ended::LENGTH]), None);
+        assert_eq!(Ended::decode(Ended::KIND, &[3; Ended::LENGTH]), None);
         assert_eq!(Ended::decode(Ended::KIND, &[0; 8]), None);
     }
 }

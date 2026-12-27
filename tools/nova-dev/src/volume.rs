@@ -775,6 +775,8 @@ const DEEP_BLUE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%\n
 const SETTINGS: &str = include_str!("../../../graphics/rusty-settings/applicazione.txt");
 /// Manifesto di RustyFiles.
 const FILES: &str = include_str!("../../../graphics/rusty-files/applicazione.txt");
+/// Manifesto di RustyMonitor.
+const MONITOR: &str = include_str!("../../../graphics/rusty-monitor/applicazione.txt");
 /// Documenti di mario e di anna. Li conosce anche `graphics/nova-desktop-test`, `examples/scrivania/files.rs`.
 pub(crate) const DOCUMENTS: [(&str, &str); 5] = [
     ("Ricette/pane.txt", "Farina\nAcqua\nLievito\n"),
@@ -828,7 +830,7 @@ pub(crate) fn create_desktop(
         )?;
         package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     }
-    install_settings(&content, programs)?;
+    install_system(&content, programs, "impostazioni", SETTINGS)?;
     fs::create_dir_all(content.join("preferenze"))?;
     let (themes, favorites) = match script {
         Script::Desktop => (
@@ -841,6 +843,11 @@ pub(crate) fn create_desktop(
         Script::Files => {
             install_files(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustyfiles\n")
+        }
+        Script::Monitor => {
+            install_system(&content, programs, "rustymonitor", MONITOR)?;
+            let favorites = "preferita = rustymonitor\npreferita = appunti\n";
+            (&[(1001, DEEP_BLUE)][..], favorites)
         }
         Script::Notifications
         | Script::Controls
@@ -924,8 +931,14 @@ fn prepare_real<'a>(
     programs: &[(&str, PathBuf)],
 ) -> Result<Vec<(&'a str, PathBuf)>, Error> {
     let content = content_path(directory);
-    install_settings(&content, programs)?;
-    install_manager(&content, programs)?;
+    let applications = [
+        ("impostazioni", SETTINGS),
+        ("rustyfiles", FILES),
+        ("rustymonitor", MONITOR),
+    ];
+    for (name, manifest) in applications {
+        install_system(&content, programs, name, manifest)?;
+    }
     add_services(directory)?;
     let content = [
         ("accesso", "accesso-di-sistema"),
@@ -937,30 +950,25 @@ fn prepare_real<'a>(
     content.into_iter().collect()
 }
 
-fn install_settings(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
-    let settings = content.join("programmi/sistema/impostazioni");
-    fs::create_dir_all(&settings)?;
-    fs::write(settings.join(nova_app_manifest::FILE), SETTINGS)?;
-    fs::copy(
-        find(programs, "impostazioni")?,
-        settings.join(nova_app_manifest::PROGRAM),
-    )?;
-    Ok(())
-}
-
-fn install_manager(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
-    let folder = content.join("programmi/sistema/rustyfiles");
+/// Installa un'applicazione del sistema, che ha lo stesso nome del suo programma.
+fn install_system(
+    content: &Path,
+    programs: &[(&str, PathBuf)],
+    name: &str,
+    manifest: &str,
+) -> Result<(), Error> {
+    let folder = content.join("programmi/sistema").join(name);
     fs::create_dir_all(&folder)?;
-    fs::write(folder.join(nova_app_manifest::FILE), FILES)?;
+    fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
     fs::copy(
-        find(programs, "rustyfiles")?,
+        find(programs, name)?,
         folder.join(nova_app_manifest::PROGRAM),
     )?;
     Ok(())
 }
 
 fn install_files(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
-    install_manager(content, programs)?;
+    install_system(content, programs, "rustyfiles", FILES)?;
     for user in ["1000", "1001"] {
         let root = content.join("utenti").join(user).join("documenti");
         let texts = DOCUMENTS.map(|(path, text)| (path, text.as_bytes()));

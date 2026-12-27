@@ -10,7 +10,9 @@ use std::process::{Child, Command, ExitStatus};
 use std::time::{Duration, Instant};
 
 use nova_app_manifest::Platform;
-use nova_app_protocol::{Ended, MAX_LENGTH, Outcome, PROTOCOL, Refusal, Reply, Request, SERVICE};
+use nova_app_protocol::{
+    DESKTOP, Ended, MAX_LENGTH, Outcome, PROTOCOL, Refusal, Reply, Request, SERVICE,
+};
 use nova_audio_client::Audio;
 use nova_display_client::{Door, Program, ProgramRights};
 use nova_launcher::{Application, OpenError};
@@ -18,8 +20,8 @@ use nova_net_client::Network;
 use nova_permissions_client::{
     Error as PermissionError, Permissions, Refusal as PermissionRefusal, Request as Permission,
 };
-use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, wait};
+use nova_rt::{CallError, Rights, process};
 use nova_secrets_client::Secrets;
 use nova_supervision::session::is_deliberate;
 use nova_system_sounds_client::{Error as SoundError, SystemSounds};
@@ -33,22 +35,22 @@ use crate::relay::Relay;
 const HOME: &str = "/dati";
 /// Nome della scrivania per l'utente.
 const DESKTOP_NAME: &str = "Scrivania";
-/// Numero della scrivania. Quelli delle applicazioni partono da uno.
-const DESKTOP: u32 = 0;
 /// Impostazioni: l'unica applicazione che cambia le preferenze dell'utente e i permessi delle altre.
 const SETTINGS: &str = "impostazioni";
 /// Il programma con cui l'utente gestisce i file.
 const FILES: &str = "rustyfiles";
+/// Il programma che mostra le risorse in uso.
+const MONITOR: &str = "rustymonitor";
 /// Servizi della sessione che ricevono, oltre a quelli di ogni applicazione: preferenze e, per la password di chi le
 /// usa, identità.
 const SETTINGS_SERVICES: [&str; 2] = [nova_preferences_client::SERVICE, "identita"];
 /// Applicazioni avviate nello stesso momento.
-const MAX_RUNNING: usize = 26;
+const MAX_RUNNING: usize = 25;
 /// Servizi della scrivania, al massimo.
 const MAX_SERVICES: usize = 5;
 // Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i tre delle
-// impostazioni e quello di RustyFiles.
-const _: () = assert!(2 * MAX_RUNNING + 3 + MAX_SERVICES + 4 <= nova_rt::MAX_WAIT);
+// impostazioni, quello di RustyFiles e quello di RustyMonitor.
+const _: () = assert!(2 * MAX_RUNNING + 3 + MAX_SERVICES + 5 <= nova_rt::MAX_WAIT);
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Attesa prima di riprovare a scrivere alla scrivania, se non legge i messaggi.
@@ -72,6 +74,8 @@ pub struct Channels {
     pub updates: Option<Updates>,
     /// Ingresso al servizio grafico. Anche la scrivania ne riceve uno, per le proprie finestre.
     pub display: Option<Door>,
+    /// Permette di sapere quante risorse del computer sono in uso.
+    pub machine: Option<Handle>,
 }
 
 struct Running {
@@ -79,10 +83,38 @@ struct Running {
     name: String,
     child: Child,
     display: Option<Entrance>,
-    /// Per le impostazioni, il canale con cui chiedono e cambiano i permessi.
-    requests: Option<Channel>,
+    /// Per alcune applicazioni del sistema, il canale con cui si rivolgono al gestore.
+    requests: Option<(Asker, Channel)>,
     /// Applicazione del sistema che si apre una sola volta.
     is_single: bool,
+    /// L'utente ha chiesto di fermarla.
+    is_stopped: bool,
+}
+
+/// Applicazione del sistema che può chiedere qualcosa al gestore.
+#[derive(Clone, Copy)]
+enum Asker {
+    Settings,
+    Monitor,
+}
+
+impl Asker {
+    /// Le impostazioni non avviano né fermano le applicazioni. RustyMonitor può fermarle, ma non sa altro di loro.
+    fn can_ask(self, request: &Request<'_>) -> bool {
+        match self {
+            Self::Settings => matches!(
+                request,
+                Request::Evaluate(_) | Request::Choose { .. } | Request::GetNetwork
+            ),
+            Self::Monitor => matches!(
+                request,
+                Request::GetRunning(_)
+                    | Request::GetUsage(_)
+                    | Request::GetMachineUsage
+                    | Request::Stop(_)
+            ),
+        }
+    }
 }
 
 /// Scrivania avviata.
@@ -97,6 +129,8 @@ struct Manager {
     relays: Vec<Relay>,
     /// Assente se la scrivania ha chiuso il canale, o non è in esecuzione.
     desktop: Option<Channel>,
+    /// Copia dell'handle della scrivania, che ne permette solo la misura.
+    desktop_usage: Option<Handle>,
     display: Option<Display>,
     /// Ingresso della scrivania.
     entrance: Option<Entrance>,
@@ -128,6 +162,7 @@ pub fn run(
             .map(|(name, channel)| Relay::new(name, channel))
             .collect(),
         desktop: None,
+        desktop_usage: None,
         display,
         entrance: None,
         running: Vec::new(),
@@ -145,7 +180,7 @@ pub fn run(
                 break status;
             }
             manager.answer();
-            manager.answer_settings();
+            manager.answer_applications();
             manager.answer_entrances();
             for relay in &mut manager.relays {
                 relay.forward();
@@ -225,6 +260,7 @@ impl Manager {
         }
         let child = command.spawn()?;
         self.desktop = Some(near);
+        self.desktop_usage = handle(&child)?.duplicate(Rights::READ).ok();
         self.entrance = entrance;
         // Le applicazioni che ne restano le legge da sé.
         self.ended.clear();
@@ -244,7 +280,7 @@ impl Manager {
             self.wait(None, Some(rest))?;
             self.collect()?;
             self.ended.clear();
-            self.answer_settings();
+            self.answer_applications();
             self.answer_entrances();
             for relay in &mut self.relays {
                 relay.forward();
@@ -270,7 +306,7 @@ impl Manager {
             .running
             .iter()
             .filter_map(|running| running.requests.as_ref());
-        handles.extend(requests.map(|channel| &channel.0));
+        handles.extend(requests.map(|(_, channel)| &channel.0));
         handles.extend(self.relays.iter().flat_map(Relay::handles));
         let timeout = if self.ended.is_empty() { limit } else { RETRY };
         if handles.is_empty() {
@@ -291,11 +327,15 @@ impl Manager {
                 index += 1;
                 continue;
             };
-            let Running { id, .. } = self.running.remove(index);
+            let Running { id, is_stopped, .. } = self.running.remove(index);
             for relay in &mut self.relays {
                 relay.close(id);
             }
-            let outcome = status.code().map_or(Outcome::Interrupted, Outcome::Exited);
+            let outcome = match status.code() {
+                Some(code) => Outcome::Exited(code),
+                None if is_stopped => Outcome::Stopped,
+                None => Outcome::Interrupted,
+            };
             self.ended.push_back(Ended { id, outcome });
         }
         Ok(())
@@ -342,19 +382,20 @@ impl Manager {
         }
     }
 
-    /// Esegue al massimo una richiesta delle impostazioni, che non possono avviare né fermare le applicazioni.
-    fn answer_settings(&mut self) {
+    /// Esegue al massimo una richiesta di ogni applicazione che ne può fare.
+    fn answer_applications(&mut self) {
         for index in 0..self.running.len() {
-            let Some(channel) = self.running[index].requests.take() else {
+            let Some((asker, channel)) = self.running[index].requests.take() else {
                 continue;
             };
-            let is_open = answer(&channel, |request| match request {
-                Request::Evaluate(_) | Request::Choose { .. } | Request::GetNetwork => {
+            let is_open = answer(&channel, |request| {
+                if asker.can_ask(&request) {
                     self.execute(request)
+                } else {
+                    Err(Refusal::Forbidden)
                 }
-                _ => Err(Refusal::Forbidden),
             });
-            self.running[index].requests = is_open.then_some(channel);
+            self.running[index].requests = is_open.then_some((asker, channel));
         }
     }
 
@@ -399,14 +440,28 @@ impl Manager {
             Request::Stop(id) => {
                 let mut running = self.running.iter_mut();
                 let running = running.find(|running| running.id == id);
-                let child = &mut running.ok_or(Refusal::NotFound)?.child;
-                child.kill().map_err(|_| Refusal::Unavailable)?;
+                let running = running.ok_or(Refusal::NotFound)?;
+                running.child.kill().map_err(|_| Refusal::Unavailable)?;
+                running.is_stopped = true;
                 Ok(Reply::Done)
             }
             Request::GetNetwork => {
                 let network = self.channels.network.as_ref();
                 let status = network.and_then(|network| network.status().ok());
                 Ok(Reply::Network(status))
+            }
+            Request::GetMachineUsage => {
+                let machine = self.channels.machine.as_ref();
+                usage(machine.ok_or(Refusal::Unavailable)?)
+            }
+            Request::GetUsage(DESKTOP) => {
+                usage(self.desktop_usage.as_ref().ok_or(Refusal::NotFound)?)
+            }
+            Request::GetUsage(id) => {
+                let mut running = self.running.iter();
+                let running = running.find(|running| running.id == id);
+                let child = &running.ok_or(Refusal::NotFound)?.child;
+                usage(&*handle(child).map_err(|_| Refusal::Unavailable)?)
             }
             Request::GetControls => Ok(Reply::Controls(controls::read(&self.channels))),
             Request::SetVolume(volume) => {
@@ -420,8 +475,9 @@ impl Manager {
         let application = open(name)?;
         let is_settings = application.is_system && name == SETTINGS;
         let is_files = application.is_system && name == FILES;
+        let is_monitor = application.is_system && name == MONITOR;
         // Una sola alla volta: due mostrerebbero le stesse scelte, o modificherebbero insieme gli stessi file.
-        let is_single = is_settings || is_files;
+        let is_single = is_settings || is_files || is_monitor;
         let same = |running: &&Running| is_single && running.is_single && running.name == name;
         if let Some(running) = self.running.iter().find(same) {
             return Ok(running.id);
@@ -468,7 +524,13 @@ impl Manager {
         let mut requests = None;
         let command = command.and_then(|mut command| {
             if is_settings {
-                requests = Some(self.give_settings(&mut command, id)?);
+                requests = Some((Asker::Settings, self.give_settings(&mut command, id)?));
+            } else if is_monitor {
+                requests = Some((Asker::Monitor, give_requests(&mut command)?));
+                // I nomi per l'utente sono nei manifesti.
+                for folder in [nova_launcher::SYSTEM, nova_launcher::INSTALLED] {
+                    command.folder(folder, folder, false);
+                }
             } else if is_files {
                 self.give_files(&mut command, id)?;
             }
@@ -490,6 +552,7 @@ impl Manager {
             display,
             requests,
             is_single,
+            is_stopped: false,
         });
         Ok(id)
     }
@@ -528,8 +591,8 @@ impl Manager {
     /// Consegna ciò che serve solo alle impostazioni, e restituisce il canale da cui arriveranno le loro richieste.
     fn give_settings(&mut self, command: &mut Command, id: u32) -> io::Result<Channel> {
         let no_memory = |_| io::Error::from(io::ErrorKind::OutOfMemory);
-        let [near, far] = Channel::pair().map_err(no_memory)?;
-        let mut given = vec![(SERVICE, far)];
+        let near = give_requests(command)?;
+        let mut given = Vec::new();
         let relays = self.relays.iter_mut();
         for relay in relays.filter(|relay| SETTINGS_SERVICES.contains(&relay.name())) {
             given.extend(relay.open(id).map_err(no_memory)?);
@@ -546,6 +609,24 @@ impl Manager {
         // Nomi e permessi richiesti sono nei manifesti.
         command.folder(nova_launcher::INSTALLED, nova_launcher::INSTALLED, false);
         Ok(near)
+    }
+}
+
+/// Consegna un canale verso il gestore, e ne restituisce l'altra parte.
+fn give_requests(command: &mut Command) -> io::Result<Channel> {
+    let pair = Channel::pair();
+    let [near, far] = pair.map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+    // Ora appartiene al comando.
+    command.service(SERVICE, ManuallyDrop::new(far).0.raw());
+    Ok(near)
+}
+
+fn usage(handle: &Handle) -> Result<Reply, Refusal> {
+    match process::usage(handle) {
+        Ok(usage) => Ok(Reply::Usage(usage)),
+        // È appena finita.
+        Err(CallError::Closed) => Err(Refusal::NotFound),
+        Err(_) => Err(Refusal::Unavailable),
     }
 }
 

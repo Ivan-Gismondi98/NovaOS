@@ -43,6 +43,8 @@ pub(crate) enum Script {
     Network,
     /// File veri, con una chiavetta.
     Files,
+    /// Processore e memoria di ogni applicazione, e una da fermare.
+    Monitor,
     /// Notifiche di un'applicazione e del sistema, e le scelte dell'utente.
     Notifications,
     /// Controlli rapidi, con una scheda di rete e una audio.
@@ -75,6 +77,7 @@ impl Script {
             Self::Settings => "impostazioni",
             Self::Network => "impostazioni-rete",
             Self::Files => "rustyfiles",
+            Self::Monitor => "monitor",
             Self::Notifications => "notifiche",
             Self::Controls => "controlli",
             Self::Gestures => "gesti",
@@ -119,6 +122,10 @@ pub(crate) fn check_network(directory: &Path, log: &Path, end: Instant) -> Resul
 
 pub(crate) fn check_files(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Files, directory, log, end)
+}
+
+pub(crate) fn check_monitor(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Monitor, directory, log, end)
 }
 
 pub(crate) fn check_notifications(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

@@ -598,6 +598,7 @@ dependencies = [
 name = "nova-app-protocol"
 version = "0.0.0"
 dependencies = [
+ "nova-abi",
  "nova-net-protocol",
  "nova-permissions",
 ]
@@ -1680,6 +1681,7 @@ dependencies = [
  "nova-preferences-client",
  "nova-rt",
  "nova-secrets-client",
+ "nova-supervision",
  "nova-system-sounds-client",
  "nova-update-client",
 ]

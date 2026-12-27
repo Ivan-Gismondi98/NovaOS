@@ -12,7 +12,7 @@ use nova_external_disks::{DiskState, Error, ExternalDisks, Format, Id, Refusal, 
 use nova_rt::ipc::Channel;
 use nova_ui::Options;
 
-use crate::{Content, Disk, Disks, MINIMUM, SIZE, TITLE, text};
+use crate::{Content, Disk, Disks, MINIMUM, SIZE, TITLE};
 
 const NO_ANSWER: &str = "Il disco non risponde.";
 const READ_ONLY: &str = "Questo disco si può soltanto leggere.";
@@ -100,7 +100,7 @@ impl System {
         let name = service.and_then(|service| service.name(&volume.id).ok());
         match &name {
             Some(name) if !name.as_str().trim().is_empty() => name.as_str().into(),
-            _ => format!("Disco da {}", text::size(volume.sectors * 512)),
+            _ => format!("Disco da {}", nova_ui::size(volume.sectors * 512)),
         }
     }
 
@@ -209,7 +209,7 @@ impl Disks for System {
             }
         }
         disks.extend(self.unknown().map(|disk| Disk {
-            name: format!("Disco da {}", text::size(disk.sectors * 512)),
+            name: format!("Disco da {}", nova_ui::size(disk.sectors * 512)),
             path: place(&disk),
             is_writable: false,
             content: if disk.state == DiskState::Preparing {

@@ -8,6 +8,7 @@
 
 mod fold;
 mod input;
+mod size;
 mod view;
 #[cfg(target_os = "nova")]
 mod window;
@@ -18,6 +19,7 @@ pub use nova_theme as theme;
 pub use nova_ui_core as core;
 
 pub use fold::fold;
+pub use size::size;
 pub use view::{Application, ClipboardRequest, Shortcut, View};
 #[cfg(target_os = "nova")]
 pub use window::{Center, Options, Problem, Surface, run, run_centered};

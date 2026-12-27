@@ -64,7 +64,7 @@ fn run_linux() {
 
     let id = applications.launch("attesa", TIMEOUT).unwrap();
     applications.perform(&Request::Stop(id), TIMEOUT).unwrap();
-    let outcome = Outcome::Interrupted;
+    let outcome = Outcome::Stopped;
     assert_eq!(next_ended(&mut applications), Ended { id, outcome });
     println!("Applicazione per Linux fermata");
 }
@@ -186,7 +186,7 @@ pub(crate) fn run() {
     applications.perform(&stop, TIMEOUT).unwrap();
     let ended = Ended {
         id: first,
-        outcome: Outcome::Interrupted,
+        outcome: Outcome::Stopped,
     };
     assert_eq!(next_ended(&mut applications), ended);
     check_refusal(applications.perform(&stop, TIMEOUT), Refusal::NotFound);

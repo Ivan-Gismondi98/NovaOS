@@ -213,7 +213,8 @@ Peso 8, in corso.
 - QEMU, `rustyfiles`: RustyFiles, preparazione di un disco vuoto o danneggiato
 - QEMU, `rustyfiles`: RustyFiles, archivi ZIP creati ed estratti
 - da fare: RustyTerminal
-- da fare: RustyMonitor e RustySecurity
+- QEMU, `monitor`: RustyMonitor, con processore e memoria di ogni applicazione
+- da fare: RustySecurity
 - QEMU, `interazione`: riconoscimento dei gesti in un servizio separato, che può ripartire
 - QEMU, `gesti`: profili e gesti scelti da ogni utente nelle Impostazioni
 - QEMU, `lettore`: lettore dello schermo, che segue il componente in uso anche a schermo bloccato

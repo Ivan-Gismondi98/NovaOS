@@ -36,7 +36,7 @@ Se si interrompe, il gestore ne avvia un'altra e le applicazioni restano aperte:
 | Elencare | Applicazioni avviate |
 | Fermare | Interrompe subito l'applicazione, che può perdere ciò che non ha salvato |
 
-Quando un'applicazione finisce la scrivania riceve un avviso, con il codice di uscita o l'indicazione che è stata interrotta. Quando l'utente esce dalla scrivania il gestore ferma tutto e la sessione si chiude.
+Quando un'applicazione finisce la scrivania riceve un avviso, con il codice di uscita, l'indicazione che si è interrotta oppure che l'ha fermata chi usa il computer. Quando l'utente esce dalla scrivania il gestore ferma tutto e la sessione si chiude.
 
 ## Controlli a ogni avvio
 
@@ -78,4 +78,4 @@ Scenario `linux-pacchetti`: una shell per Linux e le sue librerie, installate co
 - La scrivania ferma un'applicazione senza avvisarla. Se ha una finestra, l'utente può chiederle di chiudersi dal titolo o con Alt+F4.
 - Se viene aggiornata mentre è in uso, il programma resta quello avviato ma i suoi file sono quelli nuovi.
 - Mancano le associazioni tra file e applicazioni e l'avvio di quelle non installate.
-- Al massimo 26 applicazioni insieme.
+- Al massimo 25 applicazioni insieme.

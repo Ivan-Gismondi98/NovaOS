@@ -1,0 +1,5 @@
+identificativo = rustymonitor
+nome = RustyMonitor
+versione = 0.0.0
+editore = NOVA OS
+descrizione = Processore e memoria usati da ogni applicazione

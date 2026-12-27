@@ -20,11 +20,13 @@ use nova_ui::core::{Rect, Role};
 use nova_ui::{Application, ClipboardRequest, View};
 use nova_window_manager::{ClientId, Fill, MemoryId, WindowKey};
 use rusty_files::Files;
+use rusty_monitor::Monitor;
 use rusty_settings::{Services as _, Settings};
 
 use crate::comune::{self, Desk, Outcome};
 use crate::files::{self, Sticks};
 use crate::login::{Exit, Guard};
+use crate::monitor::{self, Measures};
 use crate::services::Services;
 
 const SCREEN: (u32, u32) = (1280, 800);
@@ -38,6 +40,8 @@ const SETTINGS: &str = "impostazioni";
 const SETTINGS_DESCRIPTION: &str = "Aspetto, scrivania, suoni e permessi delle applicazioni";
 pub(crate) const FILES: &str = "rustyfiles";
 const FILES_DESCRIPTION: &str = "Documenti, dischi esterni e Cestino";
+pub(crate) const MONITOR: &str = "rustymonitor";
+const MONITOR_DESCRIPTION: &str = "Processore e memoria usati da ogni applicazione";
 /// Tempi inventati: servono solo a occupare lo spazio di quelli veri, che la prova non confronta.
 const COST: TransparencyCost = TransparencyCost {
     without: Duration::from_micros(40_000),
@@ -125,6 +129,9 @@ struct Running {
     client: ClientId,
     picture: Picture,
     app: Box<dyn Application>,
+    /// Identificativo e nome per l'utente.
+    name: String,
+    title: String,
 }
 
 /// La scrivania collegata, come fa `program.rs` di `nova-desktop`.
@@ -180,6 +187,7 @@ pub(crate) struct Session {
     actions: String,
     pub(crate) name: &'static str,
     services: Services,
+    measures: Measures,
     /// Rete, volume e versione, come li dicono i servizi.
     computer: Controls,
     pub(crate) has_stick: bool,
@@ -224,18 +232,24 @@ fn state(name: &str, applications: Applications) -> State {
         },
         installed(second, None),
     ];
-    // Solo nello scenario che lo prova.
-    if state
-        .applications()
-        .favorites()
-        .iter()
-        .any(|name| name == FILES)
-    {
-        all.push(Installed {
-            title: rusty_files::TITLE.into(),
-            description: FILES_DESCRIPTION.into(),
-            ..installed(FILES, Some("files"))
-        });
+    // Solo negli scenari che le provano.
+    for (name, title, description, icon) in [
+        (FILES, rusty_files::TITLE, FILES_DESCRIPTION, "files"),
+        (
+            MONITOR,
+            rusty_monitor::TITLE,
+            MONITOR_DESCRIPTION,
+            "system-monitor",
+        ),
+    ] {
+        let mut favorites = state.applications().favorites().iter();
+        if favorites.any(|favorite| favorite == name) {
+            all.push(Installed {
+                title: title.into(),
+                description: description.into(),
+                ..installed(name, Some(icon))
+            });
+        }
     }
     state.set_installed(all);
     state
@@ -309,6 +323,7 @@ impl Session {
             actions: String::new(),
             name,
             services: Services::new(preferences, name),
+            measures: Measures::default(),
             computer,
             has_stick: true,
             clocks: 0,
@@ -498,6 +513,7 @@ impl Session {
     /// Fa avanzare tutti i programmi finché non cambia più nulla.
     fn settle(&mut self) -> Outcome {
         for _ in 0..8 {
+            self.measure();
             self.run_applications()?;
             if let Some(preferences) = self.services.take_change() {
                 restyle(&mut self.desk, &preferences)?;
@@ -510,6 +526,33 @@ impl Session {
             self.line(&format!("attendi Voce: «{}»", text.as_str()));
         }
         Ok(())
+    }
+
+    /// Aggiorna le misure, e chiude le applicazioni che RustyMonitor ha fermato.
+    fn measure(&mut self) {
+        for number in self.measures.take_stopped() {
+            let mut applications = self.applications.iter();
+            if let Some(index) = applications.position(|running| running.number == number) {
+                let running = self.applications.remove(index);
+                self.desk.windows.disconnect(running.client);
+                self.state.ended(number, false);
+            }
+        }
+        let running = self.applications.iter();
+        let running = running.map(|running| {
+            let Running {
+                number,
+                name,
+                title,
+                ..
+            } = running;
+            (*number, name.clone(), title.clone())
+        });
+        self.measures.set_running(running.collect());
+        let mut applications = self.applications.iter_mut();
+        if let Some(monitor) = applications.find(|running| running.name == MONITOR) {
+            monitor.app.work();
+        }
     }
 
     fn run_applications(&mut self) -> Outcome {
@@ -642,6 +685,10 @@ impl Session {
                             (rusty_settings::TITLE, rusty_settings::SIZE, minimum)
                         }
                         FILES => (rusty_files::TITLE, rusty_files::SIZE, rusty_files::MINIMUM),
+                        MONITOR => {
+                            let minimum = rusty_monitor::MINIMUM;
+                            (rusty_monitor::TITLE, rusty_monitor::SIZE, minimum)
+                        }
                         _ => ("Appunti", SIZE, SIZE),
                     };
                     let shown = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
@@ -672,6 +719,7 @@ impl Session {
                                 Box::new(Sticks::new(self.has_stick.then_some(stick))),
                             ))
                         }
+                        MONITOR => Box::new(Monitor::new(Box::new(self.measures.clone()))),
                         _ => Box::new(Notes::default()),
                     };
                     self.desk.request(client, &request)?;
@@ -680,6 +728,8 @@ impl Session {
                         client,
                         picture: Picture::new(comune::WINDOW, View::new(true)?),
                         app,
+                        name: name.clone(),
+                        title: if name == MONITOR { title.into() } else { shown },
                     });
                     self.state.launched(number);
                     if self.state.applications().recent().first() != Some(&name) {
@@ -1149,6 +1199,10 @@ impl Session {
             let window = self.desk.windows.window(key).ok_or("finestra")?;
             let place = window.content_bounds();
             for node in running.picture.view.semantics(&*running.app) {
+                if running.name == MONITOR {
+                    hidden.extend(monitor::measured(&node).map(|bounds| (place, bounds)));
+                    continue;
+                }
                 let detail = node.value.as_deref().unwrap_or_default();
                 let mut bounds = node.bounds;
                 if detail.contains(&today) {

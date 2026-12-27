@@ -293,6 +293,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0151](0151-selezione-e-appunti-nei-campi.md) | Selezione del testo e appunti nei campi | Piano approvato, dettagli da rivedere |
 | [0152](0152-pagina-della-rete.md) | Pagina della rete nelle Impostazioni | Piano approvato, dettagli da rivedere |
 | [0153](0153-archivi-in-rustyfiles.md) | Archivi compressi in RustyFiles | Piano approvato, dettagli da rivedere |
+| [0154](0154-rustymonitor.md) | RustyMonitor e misura dei programmi | Piano approvato, dettagli da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |
 | [0162](0162-interruzione-dei-programmi.md) | Interruzione di un programma tradotto che calcola | Approvata per delega, da rivedere |

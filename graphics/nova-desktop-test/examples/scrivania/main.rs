@@ -5,6 +5,7 @@
 mod comune;
 mod files;
 mod login;
+mod monitor;
 mod services;
 mod session;
 
@@ -18,7 +19,7 @@ use nova_display_protocol::Shortcut;
 use nova_preferences::Applications;
 use nova_ui::core::Role;
 use nova_window_manager::Fill;
-use session::{APPLICATIONS, FILES, GUEST, Session};
+use session::{APPLICATIONS, FILES, GUEST, MONITOR, Session};
 
 const TAB: (u16, &str) = (0x2b, "tab");
 const ENTER: (u16, &str) = (0x28, "ret");
@@ -274,6 +275,45 @@ fn mario_network(session: &mut Session) -> Outcome {
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
+}
+
+/// Un'applicazione si ferma da qui, dopo una conferma.
+fn mario_monitor(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("appunti")?;
+    session.click(Part::Dock, "RustyMonitor")?;
+    session.look("misure")?;
+    session.click_in(Role::ListItem, "Appunti")?;
+    session.look("scelta")?;
+    session.click_in(Role::Button, "Ferma…")?;
+    session.look("domanda")?;
+    // Invio sceglie di non fermarla.
+    session.key(ENTER)?;
+    session.look("annullata")?;
+    session.click_in(Role::Button, "Ferma…")?;
+    session.look("domanda-di-nuovo")?;
+    session.click_in(Role::Button, "Ferma")?;
+    session.look("fermata")?;
+    session.click_in(Role::ListItem, "Sistema")?;
+    session.look("sistema")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Con il tocco.
+fn anna_monitor(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.touch(Part::Dock, "RustyMonitor")?;
+    session.look("misure")?;
+    session.touch_in(Role::ListItem, "Scrivania")?;
+    session.look("scrivania")?;
+    session.close_window()?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
 }
 
 /// Chi non è amministratore vede le stesse protezioni, ma non le cambia.
@@ -874,6 +914,11 @@ const RUSTY_FILES: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_files, End::ShutDown),
 ];
 
+const MEASURES: [Turn; 2] = [
+    ("mario", "", mario_monitor, End::LogOut),
+    ("anna", DEEP_BLUE, anna_monitor, End::ShutDown),
+];
+
 const NOTIFICATIONS: [Turn; 2] = [
     ("mario", "", mario_notifications, End::LogOut),
     ("anna", DEEP_BLUE, anna_notifications, End::ShutDown),
@@ -1145,6 +1190,7 @@ fn main() -> Outcome {
         Some("impostazioni-rete") => (NETWORK.to_vec(), &[]),
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
+        Some("monitor") => (MEASURES.to_vec(), &[MONITOR, APPLICATIONS[0]]),
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),
         Some("desktop") => (VIRTUAL_DESKTOPS.to_vec(), &APPLICATIONS),
         Some("disposizione") => (LAYOUTS.to_vec(), &APPLICATIONS),
