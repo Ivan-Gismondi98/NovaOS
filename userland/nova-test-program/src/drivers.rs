@@ -197,7 +197,8 @@ impl Session {
         let mut data = [skipped; 1 + MAX_NAME];
         data[1..=name.len()].copy_from_slice(name.as_bytes());
         self.send(CONNECT, &data[..=name.len()], None);
-        self.receive(&mut [])
+        // Il numero del dispositivo.
+        self.receive(&mut [0; 4])
     }
 
     /// Attende che il gestore rinunci al driver.
