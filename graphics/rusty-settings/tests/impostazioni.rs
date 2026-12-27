@@ -22,7 +22,7 @@ use nova_ui::View;
 use nova_ui::core::{Role, SemanticNode, Toggled};
 use nova_ui::theme::MinuteOfDay;
 use rusty_settings::{
-    EVENTS, Entry, Event, Grant, Page, Permission, Services, Settings, Sounds, heard,
+    EVENTS, Entry, Event, Grant, Page, Permission, Refusal, Services, Settings, Sounds, User, heard,
 };
 
 const CATALOG: &str = include_str!("../../../assets/audio/catalogo.txt");
@@ -39,6 +39,10 @@ struct World {
     heard: Vec<String>,
     /// Ciò che succede quando si ascolta un suono.
     outcome: Option<Outcome>,
+    user: Option<User>,
+    /// Password attuale e nuova, come chieste al servizio.
+    asked: Option<(String, String)>,
+    answer: Option<Result<(), Refusal>>,
     /// Motivo con cui rifiutano ogni richiesta.
     fault: Option<&'static str>,
 }
@@ -47,6 +51,20 @@ struct World {
 struct Fake(Rc<RefCell<World>>);
 
 impl Services for Fake {
+    fn user(&mut self) -> Result<User, String> {
+        let world = self.0.borrow();
+        let user = world.user.clone();
+        user.ok_or_else(|| world.fault.unwrap_or("nessuno").into())
+    }
+
+    fn change_password(&mut self, old: &str, new: &str) {
+        self.0.borrow_mut().asked = Some((old.into(), new.into()));
+    }
+
+    fn password_changed(&mut self) -> Option<Result<(), Refusal>> {
+        self.0.borrow_mut().answer.take()
+    }
+
     fn preferences(&mut self) -> Result<Preferences, String> {
         let world = self.0.borrow();
         world
@@ -241,10 +259,14 @@ impl Window {
     }
 
     fn enter(&mut self) {
+        self.press(0x28);
+    }
+
+    fn press(&mut self, code: u16) {
         for is_pressed in [true, false] {
             self.send(EventKind::Key {
                 time: Duration::ZERO,
-                code: 0x28,
+                code,
                 is_pressed,
                 is_repeated: false,
                 modifiers: Modifiers::default(),
@@ -538,7 +560,7 @@ fn search_leads_to_the_right_page() {
 /// Con il testo al 200% e la finestra più piccola ogni scelta resta raggiungibile.
 #[test]
 fn large_text_fits_in_the_smallest_window() {
-    let mut window = Window::new(World::default());
+    let mut window = account(rusty_settings::Role::Administrator);
     let (width, height) = rusty_settings::MINIMUM;
     window.style("testo = 200%");
     window.resize(width, height);
@@ -547,6 +569,7 @@ fn large_text_fits_in_the_smallest_window() {
         "Suoni",
         "Scrivania",
         "Interazione e gesti",
+        "Account",
         "Informazioni",
     ] {
         window.click(Role::NavigationItem, page);
@@ -564,8 +587,9 @@ fn large_text_fits_in_the_smallest_window() {
             let least = 0.3 * width as f32;
             assert!(
                 slider.role != Role::Slider || slider.bounds.width > least,
-                "{page}: {}",
-                slider.name
+                "{page}: {} {:?}",
+                slider.name,
+                slider.bounds
             );
         }
     }
@@ -640,4 +664,121 @@ fn operations_reached_only_with_a_gesture_are_reported() {
             .iter()
             .any(|node| node.name.contains("solo con un gesto"))
     );
+}
+
+const OLD: &str = "Password attuale";
+const NEW: &str = "Password nuova";
+const AGAIN: &str = "Ripeti la password nuova";
+const CHANGE: &str = "Cambia password";
+
+fn account(role: rusty_settings::Role) -> Window {
+    let user = User {
+        name: "mario".into(),
+        role,
+    };
+    let mut window = Window::new(World {
+        user: Some(user),
+        ..World::default()
+    });
+    window.click(Role::NavigationItem, "Account");
+    window
+}
+
+impl Window {
+    fn fill(&mut self, fields: &[(&str, &str)]) {
+        for (name, text) in fields {
+            self.click(Role::TextField, name);
+            self.write(text);
+        }
+    }
+
+    fn answer(&mut self, answer: Result<(), Refusal>) {
+        assert!(self.settings.pause().is_some());
+        assert!(!self.settings.work(), "nessuna risposta");
+        self.world.borrow_mut().answer = Some(answer);
+        assert!(self.settings.work());
+    }
+
+    fn asked(&self) -> Option<(String, String)> {
+        self.world.borrow_mut().asked.take()
+    }
+}
+
+#[test]
+fn the_password_changes_only_with_the_current_one() {
+    let mut window = account(rusty_settings::Role::Administrator);
+    assert!(window.has("mario") && window.has("Amministratore"));
+    assert_eq!(window.settings.pause(), None);
+    // Ciò che manca si dice senza disturbare il servizio.
+    window.click(Role::Button, CHANGE);
+    window.fill(&[(OLD, "vecchia password"), (NEW, "vecchia password")]);
+    window.click(Role::Button, CHANGE);
+    window.fill(&[(NEW, " due"), (AGAIN, "altra")]);
+    window.click(Role::Button, CHANGE);
+    assert_eq!(window.asked(), None);
+
+    window.fill(&[(AGAIN, "")]);
+    for _ in 0.."altra".len() {
+        window.press(0x2A);
+    }
+    window.write("vecchia password due");
+    window.enter();
+    let expected = ("vecchia password", "vecchia password due");
+    assert_eq!(window.asked(), Some((expected.0.into(), expected.1.into())));
+    // Finché non arriva la risposta non parte un'altra richiesta.
+    window.enter();
+    assert_eq!(window.asked(), None);
+    window.answer(Err(Refusal::Wrong));
+
+    // Resta da riscrivere solo la password errata, dove si trova già il cursore.
+    window.write("quella giusta");
+    window.enter();
+    let expected = ("quella giusta", "vecchia password due");
+    assert_eq!(window.asked(), Some((expected.0.into(), expected.1.into())));
+    window.answer(Ok(()));
+    assert!(window.has("La password è cambiata"));
+    // I campi sono di nuovo vuoti.
+    window.click(Role::Button, CHANGE);
+    assert_eq!(window.asked(), None);
+}
+
+#[test]
+fn too_many_attempts_must_wait() {
+    let mut window = account(rusty_settings::Role::Standard);
+    window.fill(&[(OLD, "sbagliata"), (NEW, "una nuova"), (AGAIN, "una nuova")]);
+    window.enter();
+    assert!(window.asked().is_some());
+    window.answer(Err(Refusal::Blocked(1)));
+    window.write("ancora");
+    window.enter();
+    assert_eq!(window.asked(), None);
+    // Cambiare pagina non toglie l'attesa.
+    window.click(Role::NavigationItem, "Informazioni");
+    window.click(Role::NavigationItem, "Account");
+    assert!(window.settings.pause().is_some());
+    std::thread::sleep(Duration::from_millis(1100));
+    assert!(window.settings.work());
+    assert_eq!(window.settings.pause(), None);
+}
+
+#[test]
+fn passwords_are_forgotten_and_guests_have_none() {
+    let mut window = account(rusty_settings::Role::Standard);
+    window.fill(&[(OLD, "gatto"), (NEW, "canarino"), (AGAIN, "canarino")]);
+    let texts = format!("{:?}", window.nodes());
+    assert!(!texts.contains("gatto") && !texts.contains("canarino"));
+    window.click(Role::NavigationItem, "Informazioni");
+    window.click(Role::NavigationItem, "Account");
+    window.click(Role::Button, CHANGE);
+    assert_eq!(window.asked(), None);
+
+    let mut window = account(rusty_settings::Role::Guest);
+    assert!(window.has("Ospite") && !window.has(CHANGE));
+
+    let mut window = Window::new(World {
+        fault: Some("Il servizio degli utenti non risponde."),
+        ..World::default()
+    });
+    window.click(Role::NavigationItem, "Account");
+    assert!(window.has("non è disponibile") && !window.has(CHANGE));
 }

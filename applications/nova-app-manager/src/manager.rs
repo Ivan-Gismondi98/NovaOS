@@ -39,15 +39,16 @@ const DESKTOP: u32 = 0;
 const SETTINGS: &str = "impostazioni";
 /// Il programma con cui l'utente gestisce i file.
 const FILES: &str = "rustyfiles";
-/// Servizio della sessione che riceve, oltre a quelli di ogni applicazione.
-const SETTINGS_SERVICE: &str = nova_preferences_client::SERVICE;
+/// Servizi della sessione che ricevono, oltre a quelli di ogni applicazione: preferenze e, per la password di chi le
+/// usa, identità.
+const SETTINGS_SERVICES: [&str; 2] = [nova_preferences_client::SERVICE, "identita"];
 /// Applicazioni avviate nello stesso momento.
-const MAX_RUNNING: usize = 27;
+const MAX_RUNNING: usize = 26;
 /// Servizi della scrivania, al massimo.
 const MAX_SERVICES: usize = 5;
-// Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali e i due delle
-// impostazioni.
-const _: () = assert!(2 * MAX_RUNNING + 3 + MAX_SERVICES + 2 <= nova_rt::MAX_WAIT);
+// Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i tre delle
+// impostazioni e quello di RustyFiles.
+const _: () = assert!(2 * MAX_RUNNING + 3 + MAX_SERVICES + 4 <= nova_rt::MAX_WAIT);
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Attesa prima di riprovare a scrivere alla scrivania, se non legge i messaggi.
@@ -522,8 +523,8 @@ impl Manager {
         let no_memory = |_| io::Error::from(io::ErrorKind::OutOfMemory);
         let [near, far] = Channel::pair().map_err(no_memory)?;
         let mut given = vec![(SERVICE, far)];
-        let mut relays = self.relays.iter_mut();
-        if let Some(relay) = relays.find(|relay| relay.name() == SETTINGS_SERVICE) {
+        let relays = self.relays.iter_mut();
+        for relay in relays.filter(|relay| SETTINGS_SERVICES.contains(&relay.name())) {
             given.extend(relay.open(id).map_err(no_memory)?);
         }
         given.extend(self.share_sounds(SystemSounds::share_settings));

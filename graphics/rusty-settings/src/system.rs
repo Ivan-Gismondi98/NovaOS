@@ -6,22 +6,30 @@ use std::time::Duration;
 
 use nova_app_client::{Applications, Error as ManagerError, Refusal, Reply, Request};
 use nova_app_manifest::{FILE, MAX_LENGTH, Manifest};
+use nova_identity_client::{
+    Error as IdentityError, Identity, Refusal as IdentityRefusal, Reply as IdentityReply,
+    Request as Question, Role as IdentityRole,
+};
 use nova_permissions::{Evaluation, Resource};
 use nova_preferences::{Gestures, Preferences};
 use nova_preferences_client::{
     Door, Error, Refusal as PreferencesRefusal, Request as Preference, Settings as Channel,
 };
-use nova_rt::ipc;
+use nova_rt::{CallError, ipc};
 use nova_system_sounds_client::{
     Error as SoundError, MAX_LENGTH as MAX_SOUND, Refusal as SoundRefusal, Reply as SoundReply,
     Request as SoundRequest, SystemSounds,
 };
 use nova_ui::Options;
 
-use crate::{Entry, Grant, MINIMUM, Permission, SIZE, Services, Sounds, TITLE, facts, heard};
+use crate::{
+    Entry, Grant, MINIMUM, Permission, Refusal as PasswordRefusal, Role, SIZE, Services, Sounds,
+    TITLE, User, facts, heard,
+};
 
 const INSTALLED: &str = "/programmi/applicazioni";
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
+const NOW: Option<Duration> = Some(Duration::ZERO);
 
 /// Finestra delle impostazioni.
 pub fn options() -> Result<Options<'static>, &'static str> {
@@ -41,6 +49,8 @@ pub struct System {
     preferences: Option<Channel>,
     applications: Option<Applications>,
     sounds: Option<SystemSounds>,
+    /// Assente dopo un'interruzione del servizio: la sessione finisce con lui.
+    identity: Option<Identity>,
 }
 
 impl System {
@@ -49,12 +59,14 @@ impl System {
         preferences: Option<ipc::Channel>,
         applications: Option<ipc::Channel>,
         sounds: Option<ipc::Channel>,
+        identity: Option<ipc::Channel>,
     ) -> Self {
         Self {
             door: preferences.map(Door),
             preferences: None,
             applications: applications.map(Applications::new),
             sounds: sounds.map(SystemSounds),
+            identity: identity.map(Identity),
         }
     }
 
@@ -227,6 +239,54 @@ impl Services for System {
     fn listen(&mut self, id: &str) -> Result<(), String> {
         let sounds = self.sounds.as_ref().ok_or(NO_SOUNDS)?;
         heard(sounds.preview(id, TIMEOUT).map_err(sounds_reason)?)
+    }
+
+    fn user(&mut self) -> Result<User, String> {
+        const NO_IDENTITY: &str =
+            "Il servizio degli utenti non risponde. Esci e accedi di nuovo per ricollegarlo.";
+        let identity = self.identity.as_ref().ok_or(NO_IDENTITY)?;
+        match identity.ask(&Question::WhoAmI, TIMEOUT) {
+            Ok((IdentityReply::User(user), _)) => Ok(User {
+                name: user.name,
+                role: match user.role {
+                    IdentityRole::Guest => Role::Guest,
+                    IdentityRole::Standard => Role::Standard,
+                    IdentityRole::Administrator => Role::Administrator,
+                },
+            }),
+            _ => {
+                // Una risposta in ritardo si confonderebbe con quella a un'altra richiesta.
+                self.identity = None;
+                Err(NO_IDENTITY.into())
+            }
+        }
+    }
+
+    fn change_password(&mut self, old: &str, new: &str) {
+        let request = Question::ChangePassword { old, new };
+        let identity = self.identity.take();
+        // Se non parte, `password_changed` risponde che il servizio non c'è.
+        self.identity = identity.filter(|identity| identity.send(&request, TIMEOUT).is_ok());
+    }
+
+    fn password_changed(&mut self) -> Option<Result<(), PasswordRefusal>> {
+        let Some(identity) = &self.identity else {
+            return Some(Err(PasswordRefusal::Unavailable));
+        };
+        Some(match identity.receive(NOW) {
+            Err(IdentityError::Call(CallError::TimedOut)) => return None,
+            Ok((IdentityReply::Done, _)) => Ok(()),
+            Err(IdentityError::Refused(refusal)) => Err(match refusal {
+                IdentityRefusal::Wrong => PasswordRefusal::Wrong,
+                IdentityRefusal::Blocked(seconds) => PasswordRefusal::Blocked(seconds),
+                IdentityRefusal::Password => PasswordRefusal::Weak,
+                _ => PasswordRefusal::Unavailable,
+            }),
+            Ok(_) | Err(_) => {
+                self.identity = None;
+                Err(PasswordRefusal::Unavailable)
+            }
+        })
     }
 
     fn facts(&mut self) -> Vec<(String, String)> {

@@ -285,7 +285,7 @@ impl Session {
             output,
             actions: String::new(),
             name,
-            services: Services::new(preferences),
+            services: Services::new(preferences, name),
             computer,
             has_stick: true,
             clocks: 0,
@@ -351,7 +351,7 @@ impl Session {
         restyle(&mut self.desk, &preferences)?;
         self.name = name;
         self.password = password;
-        self.services = Services::new(preferences);
+        self.services = Services::new(preferences, name);
         self.state = state(name, applications);
         self.desk.windows.set_can_lock(password.is_some());
         self.desk.windows.unlock();

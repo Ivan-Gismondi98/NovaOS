@@ -37,16 +37,18 @@ pub enum Page {
     Gestures,
     Sounds,
     Applications,
+    Account,
     About,
 }
 
 impl Page {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Look,
         Self::Desktop,
         Self::Gestures,
         Self::Sounds,
         Self::Applications,
+        Self::Account,
         Self::About,
     ];
 
@@ -58,6 +60,7 @@ impl Page {
             Self::Gestures => "Interazione e gesti",
             Self::Sounds => "Suoni",
             Self::Applications => "Applicazioni e permessi",
+            Self::Account => "Account",
             Self::About => "Informazioni",
         }
     }
@@ -69,6 +72,7 @@ impl Page {
             Self::Gestures => "pointer",
             Self::Sounds => "volume",
             Self::Applications => "shield",
+            Self::Account => "user",
             Self::About => "info",
         }
     }
@@ -82,7 +86,7 @@ impl Page {
                  trasparenza = auto\n"
             }
             Self::Desktop => "dock = tema\ndimensione-dock = 100%\nblocco-automatico = 10\n",
-            Self::Gestures | Self::Sounds | Self::Applications | Self::About => "",
+            Self::Gestures | Self::Sounds | Self::Applications | Self::Account | Self::About => "",
         }
     }
 }
@@ -393,6 +397,7 @@ impl Settings {
                 }
                 nodes
             }
+            (Page::Account, _) => self.show_account(theme.text_scale.factor()),
             (Page::About, _) => {
                 let facts = self.facts.iter().map(|(name, value)| {
                     Node::row([
