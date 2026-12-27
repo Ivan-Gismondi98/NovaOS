@@ -1276,6 +1276,17 @@ fn choosing(row: &str) -> Window {
 }
 
 #[test]
+fn the_pointer_speed_is_chosen_and_restored() {
+    let mut window = Window::new(World::default());
+    window.click(Role::NavigationItem, "Interazione e gesti");
+    let speed = |window: &Window| window.world.borrow().gestures.pointer_speed();
+    window.slide("Velocità del puntatore", 0.09);
+    assert_eq!(speed(&window), 50);
+    window.click(Role::Button, "Ripristina i valori iniziali");
+    assert_eq!(speed(&window), 100);
+}
+
+#[test]
 fn a_shortcut_is_moved_removed_and_restored() {
     let mut window = choosing("Applicazioni: Sistema+Spazio");
     // Finché manca il tasto non c'è niente da usare.

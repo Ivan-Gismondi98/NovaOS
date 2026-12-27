@@ -248,7 +248,7 @@ Peso 8, in corso.
 - QEMU, `scorciatoie`: scorciatoie da tastiera scelte da ogni utente
 - QEMU, `scorciatoie`: tastiera italiana o americana, a scelta di ogni utente e alla schermata di accesso
 - da fare: altre disposizioni della tastiera, tasti morti e composizione dei caratteri
-- da fare: velocità del puntatore a scelta
+- QEMU, `gesti`: velocità del puntatore a scelta dell'utente
 - QEMU, `fuso-orario`: fuso orario di ogni utente e ora legale per orologio, aspetto automatico e date
 - QEMU, `fuso-orario`: data e ora del computer regolate da un amministratore
 - da fare: data e ora dalla rete

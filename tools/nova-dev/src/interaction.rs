@@ -56,6 +56,8 @@ pub(crate) struct User<'a> {
     pointer: (i64, i64),
     /// Tempo dopo ogni azione della tastiera o del mouse.
     pause: Duration,
+    /// Percentuale scelta nelle Impostazioni, vedere [`Self::set_speed`].
+    speed: i64,
 }
 
 impl<'a> User<'a> {
@@ -74,6 +76,7 @@ impl<'a> User<'a> {
             viewer: Viewer::connect(&path(directory, 0))?,
             pointer: CENTER,
             pause: Duration::ZERO,
+            speed: 100,
         })
     }
 
@@ -231,9 +234,18 @@ impl<'a> User<'a> {
         self.pointer = position;
     }
 
+    /// Di quanto il puntatore segue il mouse, in percentuale. Deve dividere 100, o le mosse si arrotondano.
+    pub(crate) fn set_speed(&mut self, percent: i64) {
+        self.speed = percent;
+    }
+
     pub(crate) fn point(&mut self, x: i64, y: i64) -> Result<(), Error> {
         let (from_x, from_y) = std::mem::replace(&mut self.pointer, (x, y));
-        let moved = [axis("rel", "x", x - from_x), axis("rel", "y", y - from_y)];
+        let moved = |by: i64| by * 100 / self.speed;
+        let moved = [
+            axis("rel", "x", moved(x - from_x)),
+            axis("rel", "y", moved(y - from_y)),
+        ];
         self.use_pointer(&moved)
     }
 

@@ -352,6 +352,19 @@ fn a_lost_device_releases_what_it_held() {
 }
 
 #[test]
+fn a_slow_pointer_loses_no_movement() {
+    let mut desk = Desk::new(KeyboardLayout::Italian);
+    desk.input.set_pointer_speed(25);
+    for _ in 0..4 {
+        desk.send(MOUSE, &[EventKind::Moved { x: 1, y: -1 }]);
+    }
+    assert_eq!(desk.windows.pointer_position(), at(961, 539));
+    desk.input.set_pointer_speed(300);
+    desk.send(MOUSE, &[EventKind::Moved { x: 10, y: 0 }]);
+    assert_eq!(desk.windows.pointer_position(), at(991, 539));
+}
+
+#[test]
 fn the_pointer_moves_on_the_screens_and_clicks() {
     let mut desk = Desk::new(KeyboardLayout::Italian);
     assert_eq!(desk.input.cursor(&desk.windows), None);

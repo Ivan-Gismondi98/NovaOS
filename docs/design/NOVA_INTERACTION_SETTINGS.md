@@ -12,6 +12,7 @@ Le pagine "Interazione e gesti" e "Tastiera" di [RustySettings](../apps/impostaz
 |---|---|---|---|
 | Profilo | `profilo` | `standard`, `macos`, `tocco`, `minimo` | `standard` |
 | Scorrimento naturale | `scorrimento-naturale` | `attivo`, `spento` | Dal profilo |
+| Velocità del puntatore | `velocita-puntatore` | Da `25%` a `300%` ([decisione 0201](../decisions/0201-velocita-del-puntatore.md)) | `100%` |
 | Tempo del doppio clic | `doppio-clic` | Millisecondi | `500` |
 | Durata delle pressioni | `durate` | Da `100%` a `500%` | `100%` |
 | Movimento tollerato | `movimento` | Da `100%` a `500%` | `100%` |
@@ -21,7 +22,7 @@ Le pagine "Interazione e gesti" e "Tastiera" di [RustySettings](../apps/impostaz
 | Tempo della pressione | `tempo-pressione` | Da 500 a 10000 millisecondi | `3000` |
 | Doppio clic, clic centrale e clic destro sul titolo | `titolo` | Una delle cinque operazioni | Il doppio clic ingrandisce |
 
-Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le righe `gesto`, `titolo`, `pressione` e `tempo-pressione` che l'utente ha cambiato rispetto al profilo. Un profilo nuovo non cambia durata, movimento e gesti semplici: dipendono dalla persona, non dal modo di lavorare.
+Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le righe `velocita-puntatore`, `gesto`, `titolo`, `pressione` e `tempo-pressione` che l'utente ha cambiato rispetto al profilo. Un profilo nuovo non cambia velocità del puntatore, durata, movimento e gesti semplici: dipendono dalla persona o dal suo mouse, non dal modo di lavorare.
 
 ## Profili salvati
 
@@ -29,7 +30,7 @@ Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le rig
 
 - Aprire un profilo mostra che cosa cambierebbe. Niente cambia finché non si preme "Usa questo profilo".
 - Per portarlo su un altro computer si copia il file nella stessa cartella. RustyFiles serve anche a rinominarlo, duplicarlo ed eliminarlo.
-- Durata delle pressioni, movimento tollerato e gesti semplici non ne fanno parte: restano di chi usa il computer.
+- Velocità del puntatore, durata delle pressioni, movimento tollerato e gesti semplici non ne fanno parte: restano di chi usa il computer.
 - Un file con una riga errata non si può usare, e la pagina dice quale.
 
 ## Scorciatoie
@@ -87,6 +88,7 @@ In QEMU, scenario `gesti`, con uno schermo tattile virtuale:
 
 - `mario` assegna le Applicazioni a tre dita verso l'alto e il gesto apre subito il launcher;
 - `mario` salva un profilo, ne prova un altro e torna al proprio dopo aver letto le differenze; `anna` non lo trova;
+- `mario` dimezza la velocità del puntatore, e da lì il mouse simulato percorre il doppio per arrivare agli stessi punti;
 - `mario` allunga il tempo del doppio clic a 1,45 secondi: due clic a un secondo di distanza scelgono una parola nella riga di prova, mentre con il tempo iniziale non lo farebbero;
 - `mario` sceglie che il doppio clic sul titolo riduca la finestra a icona, e lo prova su quella delle Impostazioni;
 - `mario` assegna le Applicazioni alla pressione prolungata e apre il launcher tenendo premuto il dock;

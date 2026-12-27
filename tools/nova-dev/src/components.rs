@@ -83,9 +83,15 @@ pub(crate) fn act(user: &mut User<'_>, words: &[&str]) -> Result<(), Error> {
         ["rilascia"] => user.press(false),
         ["premi-destro"] => user.button("right", true),
         ["rilascia-destro"] => user.button("right", false),
-        ["rotella"] => {
-            user.button("wheel-down", true)?;
-            user.button("wheel-down", false)
+        // Verso l'alto per chi ha lo scorrimento naturale.
+        [wheel @ ("rotella" | "rotella-su")] => {
+            let button = if *wheel == "rotella" {
+                "wheel-down"
+            } else {
+                "wheel-up"
+            };
+            user.button(button, true)?;
+            user.button(button, false)
         }
         ["tasti", keys @ ..] => {
             thread::sleep(KEY_STEP);

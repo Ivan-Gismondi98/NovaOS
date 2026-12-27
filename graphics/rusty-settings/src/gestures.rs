@@ -3,8 +3,10 @@
 //! Mostra solo ciò che ha già un effetto. Ogni scelta vale subito, e Ctrl+Alt+Esc riporta al profilo Standard anche se
 //! mouse e gesti non si possono più usare.
 
+use std::ops::RangeInclusive;
+
 use nova_interaction::{Button, Interaction, Operation, Preset, Warning};
-use nova_preferences::{Error, Gestures, PRESS_TIMES};
+use nova_preferences::{Error, Gestures, POINTER_SPEEDS, PRESS_TIMES};
 use nova_ui::core::{Action, ButtonStyle, EditCommand, Length, Node, WidgetId};
 use nova_ui::theme::ResolvedTheme;
 
@@ -22,6 +24,7 @@ const MOVEMENT: WidgetId = WidgetId::new("movimento");
 const GESTURE: WidgetId = WidgetId::new("gesto");
 const TITLE_CLICK: WidgetId = WidgetId::new("clic-sul-titolo");
 const PRESS: WidgetId = WidgetId::new("pressione");
+const POINTER: WidgetId = WidgetId::new("velocita-puntatore");
 const PRESS_TIME: WidgetId = WidgetId::new("tempo-pressione");
 const OPERATION: WidgetId = WidgetId::new("operazione");
 const BACK: WidgetId = WidgetId::new("gesti-indietro");
@@ -63,8 +66,7 @@ const PRESS_STEP: u32 = 500;
 /// Indica la pressione prolungata sul dock e sulla barra, qualunque sia la sua durata.
 const LONG_PRESS: Interaction = Interaction::Hold(3);
 /// Percentuali con cui adattare tempi e movimenti: valori dei cursori e passo.
-const LEAST: u16 = 100;
-const MOST: u16 = 500;
+const ADAPTED: RangeInclusive<u16> = 100..=500;
 const PERCENT_STEP: u16 = 25;
 
 /// Su cui provare il doppio clic.
@@ -181,6 +183,14 @@ impl Settings {
                     gestures.natural_scroll(),
                 ),
                 caption("Il contenuto segue il verso della rotellina, come su un telefono."),
+                percentage(
+                    POINTER,
+                    "Velocità del puntatore",
+                    gestures.pointer_speed(),
+                    &POINTER_SPEEDS,
+                    theme,
+                    width,
+                ),
                 adjust(
                     "Tempo del doppio clic",
                     Node::slider(
@@ -242,6 +252,7 @@ impl Settings {
                     TIMES,
                     "Durata delle pressioni",
                     assistance.time_percent,
+                    &ADAPTED,
                     theme,
                     width,
                 ),
@@ -252,6 +263,7 @@ impl Settings {
                     MOVEMENT,
                     "Movimento tollerato",
                     assistance.movement_percent,
+                    &ADAPTED,
                     theme,
                     width,
                 ),
@@ -347,9 +359,13 @@ impl Settings {
                 self.change_gestures(&format!("tempo-pressione = {}", press_time(*value)));
                 return true;
             }
-            Action::SetValue(id @ (TIMES | MOVEMENT), value) => {
-                let name = if *id == TIMES { "durate" } else { "movimento" };
-                self.change_gestures(&format!("{name} = {}%", percent(*value)));
+            Action::SetValue(id @ (TIMES | MOVEMENT | POINTER), value) => {
+                let (name, range) = match *id {
+                    TIMES => ("durate", &ADAPTED),
+                    MOVEMENT => ("movimento", &ADAPTED),
+                    _ => ("velocita-puntatore", &POINTER_SPEEDS),
+                };
+                self.change_gestures(&format!("{name} = {}%", percent(*value, range)));
                 return true;
             }
             // Le parole si scelgono e basta.
@@ -370,7 +386,7 @@ impl Settings {
             // Anche le scelte di accessibilità di questa pagina. Le scorciatoie sono di un'altra.
             let own = self.gestures.as_ref().map(shortcuts::changed);
             self.change_gestures(&format!(
-                "profilo = standard\ndurate = 100%\nmovimento = 100%\nsolo-gesti-semplici = spento\n{}",
+                "profilo = standard\ndurate = 100%\nmovimento = 100%\nvelocita-puntatore = 100%\nsolo-gesti-semplici = spento\n{}",
                 own.unwrap_or_default()
             ));
         } else if id == BACK {
@@ -470,15 +486,24 @@ pub(crate) fn seconds(milliseconds: u32) -> String {
     format!("{},{:02} s", milliseconds / 1000, milliseconds % 1000 / 10)
 }
 
-fn percentage(id: WidgetId, label: &str, percent: u16, theme: &ResolvedTheme, width: f32) -> Node {
-    let position = f32::from(percent.clamp(LEAST, MOST) - LEAST) / f32::from(MOST - LEAST);
+fn percentage(
+    id: WidgetId,
+    label: &str,
+    percent: u16,
+    range: &RangeInclusive<u16>,
+    theme: &ResolvedTheme,
+    width: f32,
+) -> Node {
+    let (least, most) = (*range.start(), *range.end());
+    let position = f32::from(percent.clamp(least, most) - least) / f32::from(most - least);
     let slider = Node::slider(id, label, position).value_text(format!("{percent}%"));
     adjust(label, slider, theme, width)
 }
 
-fn percent(position: f32) -> u16 {
-    let steps = (MOST - LEAST) / PERCENT_STEP;
-    LEAST + PERCENT_STEP * (position.clamp(0.0, 1.0) * f32::from(steps)).round() as u16
+fn percent(position: f32, range: &RangeInclusive<u16>) -> u16 {
+    let (least, most) = (*range.start(), *range.end());
+    let steps = (most - least) / PERCENT_STEP;
+    least + PERCENT_STEP * (position.clamp(0.0, 1.0) * f32::from(steps)).round() as u16
 }
 
 fn press_position(time: u32) -> f32 {

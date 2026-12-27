@@ -316,6 +316,10 @@ fn run(
             user.set_pointer((x.parse()?, y.parse()?));
             Ok(())
         }
+        ["velocita", percent] => {
+            user.set_speed(percent.parse()?);
+            Ok(())
+        }
         ["spento"] => user.see_dark(),
         ["puntatore-al-centro"] => {
             user.center_pointer();
