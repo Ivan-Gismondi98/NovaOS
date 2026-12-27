@@ -112,6 +112,10 @@ Il servizio parte bloccato: mostra solo la [schermata di accesso](../services/id
 
 Dopo quindici minuti senza usare il computer, o il tempo scelto nelle [preferenze](../services/preferenze.md), il servizio stacca l'immagine da ogni schermo. Finestre e programmi continuano. Le scelte sono nella [decisione 0171](../decisions/0171-spegnimento-dello-schermo.md).
 
+## Schermi collegati
+
+Un'applicazione che lo chiede riceve la misura, la frequenza e l'ingrandimento di ogni schermo in uso, e di nuovo a ogni cambiamento. Non riceve né il nome né il numero di serie del monitor.
+
 ## Finestre affiancate
 
 Una finestra può occupare la metà sinistra o destra dello spazio lasciato da barra e dock: con Sistema e una freccia, o trascinandone la barra del titolo fino al bordo dello schermo. In alto si ingrandisce. Prima di lasciarla un riquadro mostra il posto che prenderà, `WindowManager::landing`; allontanandosi dal bordo non succede nulla.
@@ -217,7 +221,7 @@ Scenario `tempi-finestre`: quanto impiega il servizio a mostrare una finestra tr
 - Disposizione della tastiera e velocità del mouse non si possono ancora scegliere. I tasti morti e la composizione dei caratteri mancano.
 - Il puntatore di attesa è fermo.
 - Una finestra visibile su due schermi con ingrandimenti diversi appare meno nitida su uno dei due.
-- Gli schermi stanno sempre uno accanto all'altro, da sinistra a destra nell'ordine della scheda: disposizione e ingrandimento non si possono ancora scegliere.
+- Gli schermi stanno sempre uno accanto all'altro, da sinistra a destra nell'ordine della scheda: disposizione e ingrandimento di ciascuno non si possono ancora scegliere.
 - Una finestra tornata sul primo schermo ci resta, anche quando il secondo viene ricollegato.
 - Si usa una sola scheda grafica alla volta.
 - Dopo un guasto del servizio la posizione delle finestre, il loro ordine e l'ingrandimento a tutto schermo si perdono.

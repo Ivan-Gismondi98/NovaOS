@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 28% fatto, 72% da fare.**
 
-Su 212 voci, 8 sono complete, 131 funzionano solo in QEMU e 73 sono da fare.
+Su 213 voci, 8 sono complete, 132 funzionano solo in QEMU e 73 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 212 voci, 8 sono complete, 131 funzionano solo in QEMU e 73 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 25% | 0 | 6 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 38% | 0 | 13 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 40% | 0 | 39 | 9 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 40% | 0 | 40 | 9 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -341,6 +341,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate, sullo stesso schermo.*
 
+- La pagina Schermi ed energia mostra risoluzione, frequenza e ingrandimento di ogni schermo collegato, e quando si spegne da solo.
 - Chi vede poco ingrandisce tutto insieme: testo, icone, finestre, barra e dock. Le finestre aperte restano al loro posto e per intero.
 - Finestre, barra e dock possono lasciar intravedere lo sfondo sfocato. Per impostazione predefinita il sistema misura quanto costa e la accende solo se il computer è abbastanza veloce; le Impostazioni mostrano la differenza in millisecondi.
 ![Pagina Account delle Impostazioni di NOVA OS: la password attuale è errata, poi il cambio riesce](docs/design/prototipo/nova-os-account.jpg)

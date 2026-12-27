@@ -334,6 +334,11 @@ fn show(
     shown: &mut dyn FnMut(&dyn Application),
 ) -> Result<(), Problem> {
     let mut buffer = [0; EVENTS_LENGTH];
+    if app.shows_screens() {
+        display.send(&Request::DescribeScreens, None)?;
+    }
+    // Schermi descritti finora: la risposta è completa con il costo della trasparenza.
+    let mut screens = Vec::new();
     loop {
         let pause = app.pause();
         // Se è pronto solo un oggetto dell'applicazione non ci sono eventi da leggere.
@@ -369,12 +374,10 @@ fn show(
                     surface.view().invalidate();
                 }
                 EventKind::Shown(_) => shown(app),
-                // La misura può essere cambiata insieme agli schermi, e con lei l'aspetto.
-                EventKind::Styled(_) if app.shows_transparency_cost() => {
-                    display.send(&Request::MeasureTransparency, None)?;
-                }
+                EventKind::ScreenDescribed(screen) => screens.push(screen),
                 EventKind::TransparencyMeasured(cost) => {
-                    app.measured(cost);
+                    app.screens_changed(&screens, cost);
+                    screens.clear();
                     surface.view().invalidate();
                 }
                 _ => {}

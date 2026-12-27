@@ -14,7 +14,7 @@ mod view;
 #[cfg(target_os = "nova")]
 mod window;
 
-pub use nova_display_protocol::{Message, TransparencyCost};
+pub use nova_display_protocol::{Message, ScreenInfo, TransparencyCost};
 pub use nova_icons::IconStore;
 pub use nova_theme as theme;
 pub use nova_ui_core as core;

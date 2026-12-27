@@ -35,6 +35,7 @@ const ADJUST_WIDTH: f32 = 320.0;
 pub enum Page {
     Look,
     Desktop,
+    Screens,
     Gestures,
     Keyboard,
     Sounds,
@@ -46,9 +47,10 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Look,
         Self::Desktop,
+        Self::Screens,
         Self::Gestures,
         Self::Keyboard,
         Self::Sounds,
@@ -64,6 +66,7 @@ impl Page {
         match self {
             Self::Look => "Aspetto",
             Self::Desktop => "Scrivania",
+            Self::Screens => "Schermi ed energia",
             Self::Gestures => "Interazione e gesti",
             Self::Keyboard => "Tastiera",
             Self::Sounds => "Suoni",
@@ -78,7 +81,8 @@ impl Page {
     pub(crate) fn icon(self) -> &'static str {
         match self {
             Self::Look => "palette",
-            Self::Desktop => "display",
+            Self::Desktop => "home",
+            Self::Screens => "display",
             Self::Gestures => "pointer",
             Self::Keyboard => "keyboard",
             Self::Sounds => "volume",
@@ -96,11 +100,10 @@ impl Page {
             Self::Look => {
                 "tema-chiaro = pure\ntema-scuro = cosmic\naspetto = chiaro\nchiaro-dalle = 07:00\n\
                  scuro-dalle = 19:00\ncolore = tema\ncontrasto = normale\ntesto = 100%\nlettore-schermo = spento\nmovimento = completo\n\
-                 trasparenza = auto\ningrandimento = 100%\n"
+                 trasparenza = auto\n"
             }
-            Self::Desktop => {
-                "dock = tema\ndimensione-dock = 100%\nblocco-automatico = 10\nspegni-schermo = 15\n"
-            }
+            Self::Desktop => "dock = tema\ndimensione-dock = 100%\nblocco-automatico = 10\n",
+            Self::Screens => "ingrandimento = 100%\nspegni-schermo = 15\n",
             Self::Time => "fuso-orario = Europe/Rome\n",
             Self::Gestures
             | Self::Keyboard
@@ -145,7 +148,7 @@ const DARK_THEME: Choice = Choice {
     values: &[("cosmic", "NOVA Cosmic"), ("deep-blue", "NOVA Deep Blue")],
     selected: |preferences| usize::from(preferences.dark_theme.0 == "deep-blue"),
 };
-const ZOOM: Choice = Choice {
+pub(crate) const ZOOM: Choice = Choice {
     id: WidgetId::new("ingrandimento"),
     name: "ingrandimento",
     title: "Dimensione di tutto",
@@ -232,7 +235,7 @@ const LOCK: Choice = Choice {
     values: &DELAYS,
     selected: |preferences| delay(preferences.lock_after),
 };
-const SLEEP: Choice = Choice {
+pub(crate) const SLEEP: Choice = Choice {
     id: WidgetId::new("spegnimento"),
     name: "spegni-schermo",
     title: "Spegni lo schermo se non lo uso",
@@ -289,7 +292,12 @@ pub(crate) fn arrange(nodes: Vec<Node>, theme: &ResolvedTheme, width: f32) -> No
     Node::column(rows)
 }
 
-fn choice(choice: &Choice, preferences: &Preferences, theme: &ResolvedTheme, width: f32) -> Node {
+pub(crate) fn choice(
+    choice: &Choice,
+    preferences: &Preferences,
+    theme: &ResolvedTheme,
+    width: f32,
+) -> Node {
     let selected = (choice.selected)(preferences);
     let nodes = (0..).zip(choice.values).map(|(index, (_, name))| {
         Node::radio(choice.id.item(index), *name, selected == index as usize)
@@ -447,7 +455,7 @@ impl Settings {
 
     pub(crate) fn show_page(&self, theme: &ResolvedTheme, width: f32) -> Vec<Node> {
         match (self.page, &self.preferences) {
-            (Page::Look | Page::Desktop | Page::Time, None) => unavailable(),
+            (Page::Look | Page::Desktop | Page::Screens | Page::Time, None) => unavailable(),
             (Page::Look, Some(preferences)) => self.look(preferences, theme, width),
             (Page::Desktop, Some(preferences)) => vec![
                 choice(&DOCK, preferences, theme, width),
@@ -469,14 +477,9 @@ impl Settings {
                     Operation::LockScreen,
                     " Un ospite non ha una password, quindi non può.",
                 ),
-                group([
-                    choice(&SLEEP, preferences, theme, width),
-                    caption(
-                        "Le applicazioni continuano a lavorare. Il primo tasto o movimento riaccende lo schermo e non fa altro.",
-                    ),
-                ]),
                 reset(),
             ],
+            (Page::Screens, Some(preferences)) => self.show_screens(preferences, theme, width),
             (Page::Time, Some(preferences)) => self.show_zone(preferences, theme, width),
             (Page::Gestures, _) => self.show_gestures(theme, width),
             (Page::Keyboard, _) => self.show_shortcuts(theme, width),
@@ -543,10 +546,6 @@ impl Settings {
                 theme,
                 width,
             ),
-        ]));
-        nodes.push(group([
-            choice(&ZOOM, preferences, theme, width),
-            caption("Ingrandisce anche icone e finestre. Su uno schermo piccolo si ferma prima, per lasciare posto."),
         ]));
         nodes.push(choice(&MOTION, preferences, theme, width));
         nodes.push(group([

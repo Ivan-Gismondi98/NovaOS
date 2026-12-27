@@ -97,12 +97,27 @@ pub enum EventKind {
     Styled(Appearance),
     /// L'utente vuole usare con la tastiera una parte della scrivania, che è la sola a ricevere questo evento.
     Called(Shortcut),
-    /// Risponde a [`crate::Request::MeasureTransparency`], con una precisione di un microsecondo. Non riguarda
-    /// una finestra.
+    /// Conclude la risposta a [`crate::Request::DescribeScreens`], con una precisione di un microsecondo. Non
+    /// riguarda una finestra.
     TransparencyMeasured(TransparencyCost),
     /// Come riconoscere clic e trascinamenti. Arriva a ogni cambiamento, e a ogni nuovo canale se non è il valore
     /// predefinito. Non riguarda una finestra.
     PointingSet(Pointing),
+    /// Uno schermo collegato, vedere [`crate::Request::DescribeScreens`]. Non riguarda una finestra.
+    ScreenDescribed(ScreenInfo),
+}
+
+/// Uno schermo collegato.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScreenInfo {
+    /// Posizione tra gli schermi in uso, minore di [`Self::MAX`].
+    pub index: u8,
+    /// In pixel.
+    pub size: Size,
+    /// Immagini al secondo, in millesimi. Zero se lo schermo non lo dichiara.
+    pub refresh: u32,
+    /// Ingrandimento in uso, che può essere minore di quello scelto dall'utente.
+    pub scale: Scale,
 }
 
 /// Scelte dell'utente su clic, pressioni e trascinamenti.
@@ -113,6 +128,11 @@ pub struct Pointing {
     /// Quanto si può muovere il puntatore, o il dito, senza che un clic diventi un trascinamento. Il 100% è il
     /// valore di ogni componente.
     pub movement_percent: u16,
+}
+
+impl ScreenInfo {
+    /// Schermi che una scheda può avere.
+    pub const MAX: u8 = 16;
 }
 
 impl Pointing {
@@ -532,6 +552,13 @@ impl EventKind {
                 small: pointing.movement_percent,
                 ..plain(22, 0)
             },
+            Self::ScreenDescribed(screen) => Record {
+                small: screen.scale.percent(),
+                first: screen.size.width(),
+                second: screen.size.height(),
+                long: screen.refresh.into(),
+                ..plain(23, screen.index)
+            },
         }
     }
 
@@ -600,6 +627,12 @@ impl EventKind {
                 double_click: Duration::from_millis(record.first.into()),
                 movement_percent: record.small,
             }),
+            23 => Self::ScreenDescribed(ScreenInfo {
+                index: (record.flag < ScreenInfo::MAX).then_some(record.flag)?,
+                size: Size::new(record.first, record.second)?,
+                refresh: record.long.try_into().ok()?,
+                scale: Scale::new(record.small)?,
+            }),
             _ => return None,
         };
         // Un campo che questo evento non usa appartiene a una versione diversa.
@@ -642,7 +675,7 @@ mod tests {
         y: i32::MAX,
     };
 
-    fn events() -> [Event; 28] {
+    fn events() -> [Event; 29] {
         let key = |is_pressed, is_repeated| EventKind::Key {
             code: 0x04,
             is_pressed,
@@ -698,6 +731,12 @@ mod tests {
             EventKind::Text('🦀'),
             EventKind::Pasted(u32::MAX),
             EventKind::Captured(Size::new(3840, 2160).unwrap()),
+            EventKind::ScreenDescribed(ScreenInfo {
+                index: 1,
+                size: Size::new(3840, 2160).unwrap(),
+                refresh: 143_998,
+                scale: Scale::new(150).unwrap(),
+            }),
             EventKind::Denied(Operation::Capture, Denial::Screen),
             EventKind::TransparencyMeasured(TransparencyCost {
                 without: Duration::from_micros(2_345),
@@ -773,7 +812,7 @@ mod tests {
         for (index, event) in events.into_iter().enumerate() {
             encode_events(&[event], &mut data);
             // Nessun evento usa tutti i campi con ogni valore: tipo sconosciuto e indicatore errato.
-            for (offset, value) in [(0, 0), (0, 23), (1, 77)] {
+            for (offset, value) in [(0, 0), (0, 24), (1, 77)] {
                 let mut wrong = data;
                 wrong[offset] = value;
                 let decoded = decode_events(&wrong[..LENGTH]).unwrap().next();
