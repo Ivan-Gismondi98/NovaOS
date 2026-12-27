@@ -10,9 +10,9 @@ use core::time::Duration;
 use nova_display_protocol::control::{Program as Access, Rights};
 use nova_display_protocol::{
     Appearance, Button, Configuration, Cursor, Damage, Denial, Desktops, EventKind, Image, Images,
-    Layout, MAX_EVENTS, Margins, Message, Modifiers, Motion, News, Notification, Operation, Panel,
-    Phase, Place, Point, Pointing, Refusal, Request, Scale, Shortcut, Size, ThemeName, Title,
-    WindowId,
+    KeyboardLayout, Layout, MAX_EVENTS, Margins, Message, Modifiers, Motion, News, Notification,
+    Operation, Panel, Phase, Place, Point, Pointing, Refusal, Request, Scale, Shortcut, Size,
+    ThemeName, Title, WindowId,
 };
 
 use crate::*;
@@ -2043,6 +2043,25 @@ fn guard(manager: &mut WindowManager) -> Program {
         client: manager.connect(access).unwrap(),
         received: Vec::new(),
     }
+}
+
+#[test]
+fn only_the_guard_knows_and_changes_the_keyboard() {
+    let mut manager = manager();
+    let mut app = Program::new(&mut manager);
+    let mut guard = guard(&mut manager);
+    let set = |layout| [EventKind::KeyboardSet(layout)];
+    assert_eq!(guard.take(&mut manager, 0), set(KeyboardLayout::Italian));
+    let refused = manager.request(app.client, &Request::NextKeyboard);
+    assert_eq!(refused, Err(Violation));
+    assert_eq!(manager.keyboard(), KeyboardLayout::Italian);
+    guard.ask(&mut manager, &Request::NextKeyboard);
+    assert_eq!(guard.take(&mut manager, 0), set(KeyboardLayout::American));
+    manager.set_keyboard(KeyboardLayout::American);
+    assert_eq!(guard.take(&mut manager, 0), []);
+    let told = app.take(&mut manager, 0);
+    let is_set = |kind: &EventKind| matches!(kind, EventKind::KeyboardSet(_));
+    assert!(!told.iter().any(is_set), "{told:?}");
 }
 
 const CENTER: Panel = Panel {

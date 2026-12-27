@@ -147,6 +147,9 @@ pub enum Request {
     /// Ciò che un lettore dello schermo può dire del componente in uso, di qualsiasi programma. Vale solo per la
     /// finestra che riceve la tastiera: di ogni altra non si legge nulla.
     Describe(WindowId, Title),
+    /// Passa alla disposizione di tastiera seguente, fino allo sblocco. Spetta solo alla schermata di accesso: chiunque
+    /// altro perde il canale. Effetto: [`crate::EventKind::KeyboardSet`].
+    NextKeyboard,
 }
 
 impl Request {
@@ -245,6 +248,7 @@ impl Request {
             }
             Self::ReturnKeyboard => 16,
             Self::Lock => 23,
+            Self::NextKeyboard => 25,
             Self::Describe(window, text) => {
                 put(&window.0.to_le_bytes());
                 put(text.as_bytes());
@@ -294,6 +298,7 @@ impl Request {
             }
             (16, []) => return Some(Self::ReturnKeyboard),
             (23, []) => return Some(Self::Lock),
+            (25, []) => return Some(Self::NextKeyboard),
             (18, []) => return Some(Self::DescribeScreens),
             (20, &[index]) => return Some(Self::ShowDesktop(index)),
             (21, _) => {
@@ -408,6 +413,7 @@ mod tests {
             Request::Present(WINDOW, Image::Second, Damage::new(&[area(1)], image)),
             Request::SetCursor(WINDOW, Cursor::Hidden),
             Request::Pong,
+            Request::NextKeyboard,
             Request::Copy(u32::MAX),
             Request::Paste,
             Request::Capture(1),

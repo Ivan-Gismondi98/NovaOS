@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use nova_display_protocol::{
-    Button, Cursor, EventKind, Message, Modifiers, Phase, Pointing, Scale, ScreenInfo, Size,
-    TransparencyCost,
+    Button, Cursor, EventKind, KeyboardLayout, Message, Modifiers, Phase, Pointing, Scale,
+    ScreenInfo, Size, TransparencyCost,
 };
 use nova_icons::IconStore;
 use nova_preferences::appearance::resolve;
@@ -117,6 +117,14 @@ pub trait Application {
     fn screens_changed(&mut self, _screens: &[ScreenInfo], _cost: TransparencyCost) {}
 
     fn shows_screens(&self) -> bool {
+        false
+    }
+
+    /// Disposizione della tastiera in uso. La riceve solo la schermata di accesso.
+    fn keyboard_changed(&mut self, _layout: KeyboardLayout) {}
+
+    /// Vero, una sola volta, se l'utente vuole la disposizione seguente. Può chiederlo solo la schermata di accesso.
+    fn take_keyboard_request(&mut self) -> bool {
         false
     }
 

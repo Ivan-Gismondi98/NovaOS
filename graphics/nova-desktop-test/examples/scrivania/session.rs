@@ -9,8 +9,8 @@ use nova_desktop::{Command, DockLook, End, Installed, Part, State};
 use nova_desktop_test::{CRASH, Notes, SIZE};
 use nova_display_protocol::control::{Program, Rights};
 use nova_display_protocol::{
-    Button, Configuration, EventKind, Image, Modifiers, Panel, Phase, Point, Request, ScreenInfo,
-    Shortcut, Size, Title, TransparencyCost, WindowId,
+    Button, Configuration, EventKind, Image, KeyboardLayout, Modifiers, Panel, Phase, Point,
+    Request, ScreenInfo, Shortcut, Size, Title, TransparencyCost, WindowId,
 };
 use nova_input_manager::title_clicks;
 use nova_interaction::{Direction, Interaction, Operation};
@@ -537,6 +537,10 @@ impl Session {
         self.actions
             .truncate(self.actions.trim_end().rfind('\n').map_or(0, |end| end + 1));
         self.line(&format!("guasto {x} {y}"));
+        // Chi avvia il sistema consegna di nuovo le scelte dell'utente.
+        self.desk
+            .windows
+            .set_keyboard(self.services.gestures().keyboard());
         Ok(())
     }
 
@@ -586,6 +590,12 @@ impl Session {
             }
             self.run_shell()?;
             self.run_guard()?;
+            // La schermata di accesso può cambiarla, solo per chi scrive la password.
+            if self.guard.is_none() {
+                self.desk
+                    .windows
+                    .set_keyboard(self.services.gestures().keyboard());
+            }
             self.desk.advance();
         }
         if let Some(text) = self.desk.windows.take_description() {
@@ -1273,6 +1283,16 @@ impl Session {
             self.settle()?;
         }
         Ok(())
+    }
+
+    /// Preme il tasto a destra dello zero, che dipende dalla disposizione.
+    pub(crate) fn symbol(&mut self) -> Outcome {
+        self.line("tasti minus");
+        self.desk.windows.text(match self.desk.windows.keyboard() {
+            KeyboardLayout::Italian => '\'',
+            KeyboardLayout::American => '-',
+        });
+        self.settle()
     }
 
     pub(crate) fn call(&mut self, shortcut: Shortcut, name: &str) -> Outcome {

@@ -47,6 +47,12 @@ La pagina "Tastiera" elenca venti operazioni del sistema. Di ognuna si può camb
 
 Nel file ogni scorciatoia cambiata è una riga `tasti`, per esempio `tasti = launcher ctrl+alt+tasto:b` o `tasti = impostazioni nessuna`. File e messaggi arrivano a 1000 byte: chi cambiasse quasi tutte le scorciatoie e anche i gesti riceve un avviso, e resta ciò che aveva.
 
+## Disposizione dei tasti
+
+La stessa pagina sceglie tra tastiera italiana e americana ([decisione 0200](../decisions/0200-disposizione-della-tastiera.md)). Vale dal tasto successivo, in ogni finestra e su tutte le tastiere collegate. Nel file è la riga `tastiera = americana`.
+
+La schermata di accesso mostra la disposizione in uso, perché una password non si vede mentre si scrive, e un pulsante la cambia. A schermo bloccato quel cambio vale solo per la password: dopo, l'utente ritrova la propria.
+
 ## Dalla scelta al gesto
 
 ```text

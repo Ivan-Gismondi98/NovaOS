@@ -8,14 +8,15 @@
 #[cfg(target_os = "nova")]
 mod system;
 
+use std::mem;
 use std::time::{Duration, Instant};
 
-use nova_ui::Application;
 use nova_ui::core::{
     Action, ButtonStyle, EditCommand, Layer, Length, Modality, Node, Rect, Surface, TextEdit,
     TextRole, WidgetId,
 };
 use nova_ui::theme::{ResolvedTheme, base};
+use nova_ui::{Application, KeyboardLayout};
 
 #[cfg(target_os = "nova")]
 pub use system::{Options, run};
@@ -36,6 +37,7 @@ pub const PASSWORD: WidgetId = WidgetId::new("password");
 pub const AGAIN: WidgetId = WidgetId::new("ripeti-password");
 pub const ENTER: WidgetId = WidgetId::new("entra");
 pub const GUEST: WidgetId = WidgetId::new("ospite");
+pub const KEYBOARD: WidgetId = WidgetId::new("tastiera");
 pub const RESTART: WidgetId = WidgetId::new("riavvia");
 pub const SHUT_DOWN: WidgetId = WidgetId::new("spegni");
 
@@ -100,6 +102,9 @@ pub struct Login {
     blocked_until: Option<Instant>,
     /// Campo che deve ricevere la tastiera, e quante volte è stato chiesto.
     focus: (u32, WidgetId),
+    /// Assente finché il servizio grafico non la dice.
+    keyboard: Option<KeyboardLayout>,
+    has_asked_keyboard: bool,
 }
 
 impl Login {
@@ -115,6 +120,8 @@ impl Login {
             problem: None,
             blocked_until: None,
             focus: (0, NAME),
+            keyboard: None,
+            has_asked_keyboard: false,
         }
     }
 
@@ -268,6 +275,12 @@ impl Application for Login {
         let is_disabled = is_busy || self.blocked_until.is_some();
         let button = Node::button(ENTER, label, ButtonStyle::Primary);
         rows.push(centered(button.disabled(is_disabled)));
+        // Una password non si vede: qui si capisce perché un carattere non è quello stampato sul tasto.
+        rows.extend(self.keyboard.map(|keyboard| {
+            let label = format!("Tastiera: {}", keyboard.label());
+            let button = Node::button(KEYBOARD, label, ButtonStyle::Plain);
+            centered(button.disabled(is_busy))
+        }));
         // Chi trova uno schermo bloccato non deve poter chiudere il lavoro di un altro.
         if !is_unlock {
             let mut others = Vec::new();
@@ -330,10 +343,23 @@ impl Application for Login {
                 self.accounts.ask(Request::Guest);
                 self.is_waiting = true;
             }
+            Action::Activate(KEYBOARD) => {
+                self.has_asked_keyboard = true;
+                // Dopo si torna a scrivere.
+                self.focus_on(PASSWORD);
+            }
             Action::Activate(RESTART) => self.accounts.end(End::Restart),
             Action::Activate(SHUT_DOWN) => self.accounts.end(End::ShutDown),
             _ => {}
         }
+    }
+
+    fn keyboard_changed(&mut self, layout: KeyboardLayout) {
+        self.keyboard = Some(layout);
+    }
+
+    fn take_keyboard_request(&mut self) -> bool {
+        mem::take(&mut self.has_asked_keyboard)
     }
 
     fn wanted_focus(&self) -> Option<(u32, WidgetId)> {

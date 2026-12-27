@@ -380,6 +380,10 @@ fn show(
                     screens.clear();
                     surface.view().invalidate();
                 }
+                EventKind::KeyboardSet(layout) => {
+                    app.keyboard_changed(layout);
+                    surface.view().invalidate();
+                }
                 _ => {}
             }
         }
@@ -388,6 +392,9 @@ fn show(
         }
         if app.is_finished() {
             return Ok(());
+        }
+        if app.take_keyboard_request() {
+            display.send(&Request::NextKeyboard, None)?;
         }
         while let Some(message) = app.take_notification() {
             display.send(&Request::Notify(message), None)?;

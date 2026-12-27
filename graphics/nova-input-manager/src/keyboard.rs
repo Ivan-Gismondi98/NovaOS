@@ -1,12 +1,12 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use nova_display_protocol::KeyboardLayout;
 use nova_display_protocol::Shortcut;
 use nova_interaction::{Engine, Interaction, Key, Modifiers, Operation, Preset, Target};
 use nova_window_manager::{Bounds, Fill, WindowKey, WindowManager};
 
-use crate::Layout;
-use crate::layout::{State, code};
+use crate::layout::{Layout, State, code};
 
 /// Attesa prima di ripetere un tasto tenuto premuto, e tra una ripetizione e l'altra.
 const REPEAT_DELAY: Duration = Duration::from_millis(500);
@@ -44,9 +44,9 @@ pub(crate) struct Keyboard {
 }
 
 impl Keyboard {
-    pub(crate) fn new(layout: &'static Layout) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
-            layout,
+            layout: KeyboardLayout::default().into(),
             pressed: Vec::new(),
             caps_lock: false,
             num_lock: true,
@@ -55,6 +55,11 @@ impl Keyboard {
             is_restored: false,
             is_reader_asked: false,
         }
+    }
+
+    /// Vale dal prossimo tasto: quelli premuti restano tali.
+    pub(crate) fn set_layout(&mut self, layout: &'static Layout) {
+        self.layout = layout;
     }
 
     fn holds(&self, codes: &[u16]) -> bool {

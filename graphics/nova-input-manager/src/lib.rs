@@ -17,6 +17,5 @@ mod manager;
 mod tests;
 mod titles;
 
-pub use layout::Layout;
 pub use manager::{DeviceId, InputManager};
 pub use titles::title_clicks;

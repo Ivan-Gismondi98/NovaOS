@@ -2,6 +2,7 @@
 
 use nova_interaction::{Interaction, Key, Modifiers, Operation};
 use nova_preferences::Gestures;
+use nova_ui::KeyboardLayout;
 use nova_ui::core::{Action, ButtonStyle, EditCommand, Length, Node, TextEdit, WidgetId};
 use nova_ui::theme::{ResolvedTheme, base};
 
@@ -10,6 +11,7 @@ use crate::pages::{RESET, arrange, caption, group, heading, reset, unavailable};
 use crate::{Page, Settings};
 
 const SHORTCUT: WidgetId = WidgetId::new("scorciatoia");
+const LAYOUT: WidgetId = WidgetId::new("disposizione");
 const HELD: WidgetId = WidgetId::new("tasti-tenuti");
 pub const KEY: WidgetId = WidgetId::new("tasto-scelto");
 const USE: WidgetId = WidgetId::new("usa-scorciatoia");
@@ -94,6 +96,30 @@ fn line(operation: Operation, shortcut: Option<Interaction>) -> String {
     format!("tasti = {} {shortcut}\n", operation.name())
 }
 
+const LAYOUTS: [(KeyboardLayout, &str); 2] = [
+    (KeyboardLayout::Italian, "italiana"),
+    (KeyboardLayout::American, "americana"),
+];
+
+/// Quali caratteri producono i tasti.
+fn layouts(gestures: &Gestures, theme: &ResolvedTheme, width: f32) -> Node {
+    let layouts = (0..).zip(LAYOUTS).map(|(index, (layout, _))| {
+        Node::radio(
+            LAYOUT.item(index),
+            layout.label(),
+            layout == gestures.keyboard(),
+        )
+    });
+    group([
+        heading("Disposizione dei tasti"),
+        arrange(layouts.collect(), theme, width),
+        caption(
+            "Vale per tutte le tastiere collegate, finché usi il computer. La schermata di accesso parte da quella \
+             italiana e ha un pulsante per cambiarla.",
+        ),
+    ])
+}
+
 /// L'elenco delle scorciatoie.
 fn list(gestures: &Gestures) -> Node {
     let mut rows = vec![
@@ -120,6 +146,7 @@ impl Settings {
         self.show_choosing(gestures, theme, width)
             .unwrap_or_else(|| {
                 vec![
+                    layouts(gestures, theme, width),
                     list(gestures),
                     caption(
                         "Ctrl+Alt+Esc riporta alle scorciatoie iniziali fino alla fine della sessione. Ctrl+Alt+Canc \
@@ -255,7 +282,15 @@ impl Settings {
                     (gestures.shortcut(operation) != initial).then(|| line(operation, initial))
                 })
                 .collect::<String>();
-            self.change_gestures(&changes);
+            self.change_gestures(&format!("{changes}tastiera = italiana\n"));
+            return true;
+        }
+        let layout = (0..).zip(LAYOUTS);
+        if let Some((_, (_, name))) = layout
+            .into_iter()
+            .find(|(index, _)| id == LAYOUT.item(*index))
+        {
+            self.change_gestures(&format!("tastiera = {name}"));
             return true;
         }
         let row = (0..).zip(Gestures::shortcuts());

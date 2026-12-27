@@ -356,6 +356,7 @@ impl Server {
             self.lock_news = news.map(Event);
             self.windows.set_can_lock(self.lock_news.is_some());
             self.windows.unlock();
+            self.inputs.unlocked(&mut self.windows);
             self.windows.used(nova_rt::now());
         }
         self.is_stale = true;

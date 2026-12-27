@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 28% fatto, 72% da fare.**
 
-Su 232 voci, 8 sono complete, 152 funzionano solo in QEMU e 72 sono da fare.
+Su 235 voci, 8 sono complete, 153 funzionano solo in QEMU e 74 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 232 voci, 8 sono complete, 152 funzionano solo in QEMU e 72 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 26% | 0 | 7 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 16 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 48 | 10 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 40% | 0 | 49 | 12 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -346,6 +346,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 *Schermate reali in QEMU, affiancate.*
 
 - Ognuno sceglie le proprie scorciatoie da tastiera, o ne toglie una. Una combinazione già in uso non si perde per errore: le Impostazioni dicono chi la usa.
+- La tastiera è italiana o americana, a scelta di ogni utente. La schermata di accesso mostra quella in uso e permette di cambiarla, perché una password non si vede mentre si scrive.
 
 ![Pagina Data e ora delle Impostazioni di NOVA OS: un amministratore ha regolato giorno e ora, ad Auckland è notte e il tema è scuro](docs/design/prototipo/nova-os-fuso-orario.jpg)
 

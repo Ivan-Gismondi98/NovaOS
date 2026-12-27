@@ -1,5 +1,6 @@
 //! Disposizioni di tastiera: dal codice fisico di un tasto al carattere.
 
+use nova_display_protocol::KeyboardLayout;
 use nova_interaction::Key;
 
 pub(crate) mod code {
@@ -36,7 +37,6 @@ type Levels = [char; 4];
 /// Disposizione di tastiera.
 #[derive(Debug)]
 pub struct Layout {
-    pub name: &'static str,
     /// Dal tasto 1 al tasto 0.
     digits: [Levels; 10],
     /// Dal codice 0x2d al codice 0x38.
@@ -52,9 +52,17 @@ const fn two(plain: char, shifted: char) -> Levels {
 
 const NONE: Levels = [' '; 4];
 
+impl From<KeyboardLayout> for &'static Layout {
+    fn from(layout: KeyboardLayout) -> Self {
+        match layout {
+            KeyboardLayout::Italian => &Layout::ITALIAN,
+            KeyboardLayout::American => &Layout::AMERICAN,
+        }
+    }
+}
+
 impl Layout {
     pub const ITALIAN: Self = Self {
-        name: "Italiana",
         digits: [
             two('1', '!'),
             two('2', '"'),
@@ -87,7 +95,6 @@ impl Layout {
     };
 
     pub const AMERICAN: Self = Self {
-        name: "Americana",
         digits: [
             two('1', '!'),
             two('2', '@'),

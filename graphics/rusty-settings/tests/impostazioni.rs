@@ -11,7 +11,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use nova_display_protocol::{
-    Button, Configuration, EventKind, Modifiers, Point, Scale, ScreenInfo, Size, TransparencyCost,
+    Button, Configuration, EventKind, KeyboardLayout, Modifiers, Point, Scale, ScreenInfo, Size,
+    TransparencyCost,
 };
 use nova_interaction::Operation;
 use nova_net_protocol::Status;
@@ -1292,6 +1293,17 @@ fn a_shortcut_is_moved_removed_and_restored() {
     assert!(!window.has("Togli la scorciatoia"));
     window.click(Role::Button, "Torna a Sistema+Spazio");
     assert!(window.has("Applicazioni: Sistema+Spazio"));
+}
+
+#[test]
+fn the_keyboard_layout_is_chosen_and_restored() {
+    let mut window = Window::new(World::default());
+    window.click(Role::NavigationItem, "Tastiera");
+    let keyboard = |window: &Window| window.world.borrow().gestures.keyboard();
+    window.click(Role::Radio, "Americana");
+    assert_eq!(keyboard(&window), KeyboardLayout::American);
+    window.click(Role::Button, "Ripristina i valori iniziali");
+    assert_eq!(keyboard(&window), KeyboardLayout::Italian);
 }
 
 #[test]
