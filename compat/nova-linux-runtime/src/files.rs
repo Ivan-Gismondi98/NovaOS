@@ -15,6 +15,7 @@ use nova_program::files::{
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::pipe::{self, Reader, Writer};
+use nova_terminal_client::Terminal;
 
 use crate::calls::USER;
 use crate::polls::Poll;
@@ -50,6 +51,7 @@ pub(crate) const HUNG_UP: u16 = 0x10;
 /// L'altra parte non invierà più nulla.
 pub(crate) const ENDED: u16 = 0x2000;
 
+const TERMINAL: &[u8] = b"/dev/tty";
 const EXECUTABLE: &[u8] = b"/proc/self/exe";
 
 pub(crate) enum Source {
@@ -62,6 +64,7 @@ pub(crate) enum Source {
     /// Capo di una coppia di prese collegate: due flussi, uno per verso.
     Pair(Reader, Writer),
     Socket(Socket),
+    Terminal(Rc<Terminal>),
     /// Creato da `epoll_create`.
     Poll(Poll),
     /// Numero creato da `eventfd`, e vero se ogni lettura ne toglie solo uno.
@@ -114,6 +117,7 @@ pub(crate) struct Files {
     program: Vec<u8>,
     /// Servizio di rete, se il programma può usarlo.
     network: Option<Network>,
+    terminal: Option<Rc<Terminal>>,
     /// Qualcosa che un altro thread può attendere è cambiato senza un avviso del kernel.
     pub(crate) changed: Cell<bool>,
     /// La chiamata in corso ha letto o scritto un file che un'attesa su più file potrebbe osservare.
@@ -166,12 +170,13 @@ fn device(path: &[u8]) -> Option<Source> {
 }
 
 impl Files {
-    /// `streams` diventano i descrittori 0, 1 e 2.
+    /// `streams` diventano i descrittori 0, 1 e 2. Il terminale, se c'è, prende il posto di quelli assenti.
     pub(crate) fn new(
         folders: Vec<(Vec<u8>, Channel)>,
         current: &[u8],
         streams: [Source; 3],
         network: Option<Network>,
+        terminal: Option<Rc<Terminal>>,
     ) -> Result<Self, Errno> {
         let mut names = Vec::new();
         let mut clients = Vec::new();
@@ -180,6 +185,17 @@ impl Files {
             names.push(name);
         }
         let table = streams.map(|source| {
+            if let (Source::Null, Some(terminal)) = (&source, &terminal) {
+                return Some(Descriptor {
+                    open: Rc::new(Open {
+                        source: Source::Terminal(Rc::clone(terminal)),
+                        path: TERMINAL.to_vec(),
+                        flags: Cell::new(flags::READ_WRITE),
+                        operations: Default::default(),
+                    }),
+                    closes_on_exec: false,
+                });
+            }
             let options = match source {
                 Source::Reader(_) => 0,
                 Source::Writer(_) => flags::WRITE_ONLY,
@@ -196,6 +212,7 @@ impl Files {
             table: table.into(),
             program: Vec::new(),
             network,
+            terminal,
             changed: Cell::new(false),
             used: Cell::new(false),
             has_polls: false,
@@ -385,8 +402,9 @@ impl Files {
             entries: RefCell::new(None),
             position: Cell::new(0),
         };
-        let source = if path == b"/dev/tty" {
-            return Err(Errno::NoTerminal);
+        let source = if path == TERMINAL {
+            let terminal = self.terminal.as_ref().ok_or(Errno::NoTerminal)?;
+            Source::Terminal(Rc::clone(terminal))
         } else if let Some(source) = device(&path) {
             source
         } else {
@@ -443,7 +461,7 @@ impl Files {
             return Ok(record(FileKind::Link, 0, 1, 0, 0));
         }
         let path = self.follow(path);
-        if device(&path).is_some() {
+        if device(&path).is_some() || path == TERMINAL && self.terminal.is_some() {
             return Ok(record(FileKind::Characters, 0, 2, 0, 0));
         }
         match self.paths.find(&path) {
@@ -461,7 +479,7 @@ impl Files {
     pub(crate) fn describe(&mut self, file: u64) -> Result<FileRecord, Errno> {
         let open = self.get(file)?;
         match &open.source {
-            Source::Null | Source::Zero | Source::Random => {
+            Source::Null | Source::Zero | Source::Random | Source::Terminal(_) => {
                 Ok(record(FileKind::Characters, 0, 2, 0, 0))
             }
             Source::Reader(_)
@@ -510,6 +528,8 @@ impl Files {
                 })
             }
             Source::Writer(_) => Err(Errno::BadFile),
+            // Se ne occupa `Linux::read_terminal`.
+            Source::Terminal(_) => Err(Errno::Io),
             Source::Socket(socket) => socket.receive(self.network()?, target, false, &self.changed),
             Source::Poll(_) => Err(Errno::Invalid),
             Source::Counter(value, is_single) => {
@@ -583,6 +603,9 @@ impl Files {
             Source::Pair(reader, writer) => {
                 is_ready(INPUT, &reader.0) | is_ready(OUTPUT, &writer.0)
             }
+            Source::Terminal(terminal) => {
+                is_ready(INPUT, &terminal.ready.0) | is_ready(OUTPUT, &terminal.output.0)
+            }
             Source::Socket(socket) => match &self.network {
                 Some(network) => socket.events(network, &self.changed),
                 None => BROKEN,
@@ -625,7 +648,7 @@ impl Files {
     }
 
     /// Registra una lettura o una scrittura.
-    fn count(&self, open: &Open, direction: usize) {
+    pub(crate) fn count(&self, open: &Open, direction: usize) {
         let count = &open.operations[direction];
         count.set(count.get() + 1);
         if self.has_polls {
@@ -688,6 +711,13 @@ impl Files {
                 writer.try_write(source).map_err(|error| match error {
                     CallError::Busy => Errno::TryAgain,
                     CallError::Closed => Errno::Pipe,
+                    _ => Errno::Io,
+                })
+            }
+            Source::Terminal(terminal) => {
+                let result = terminal.output.try_write(source);
+                result.map_err(|error| match error {
+                    CallError::Busy => Errno::TryAgain,
                     _ => Errno::Io,
                 })
             }
@@ -1106,7 +1136,10 @@ impl Files {
                     let Ok(file) = self.open(path.to_vec(), options) else {
                         continue;
                     };
-                    self.seek(file, position as i64, 0).ok()?;
+                    // Un terminale non ne ha una.
+                    if position != 0 {
+                        self.seek(file, position as i64, 0).ok()?;
+                    }
                     let open = self.get(file).ok()?;
                     if file != number as u64 {
                         self.close(file).ok()?;
@@ -1136,7 +1169,10 @@ impl Files {
     /// Avvisa chi ha avviato il programma, se può.
     pub(crate) fn report(&mut self, text: &str) {
         if let Ok(open) = self.get(2)
-            && let Source::Writer(writer) = &open.source
+            && let (Source::Writer(writer), _) | (_, Some(writer)) = (
+                &open.source,
+                self.terminal.as_ref().map(|terminal| &terminal.output),
+            )
         {
             for part in ["nova-linux: ", text, "\n"] {
                 let _ = writer.write(part.as_bytes());
@@ -1170,6 +1206,12 @@ impl Open {
                 return [
                     (wanted & INPUT != 0).then_some(&reader.0),
                     (wanted & OUTPUT != 0).then_some(&writer.0),
+                ];
+            }
+            Source::Terminal(terminal) => {
+                return [
+                    (wanted & INPUT != 0).then_some(&terminal.ready.0),
+                    (wanted & OUTPUT != 0).then_some(&terminal.output.0),
                 ];
             }
             Source::Reader(reader) => Some(&reader.0),

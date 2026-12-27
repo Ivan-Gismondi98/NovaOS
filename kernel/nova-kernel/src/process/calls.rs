@@ -10,7 +10,7 @@ use core::sync::atomic::Ordering;
 use core::time::Duration;
 
 use nova_abi::{
-    Call, CallError, DEFAULT_STACK_PAGES, FOREVER, MAX_DATA, MAX_HANDLES, MAX_LOG,
+    Call, CallError, DEFAULT_STACK_PAGES, FOREVER, INTERRUPTION, MAX_DATA, MAX_HANDLES, MAX_LOG,
     MAX_SHARED_MEMORY, MAX_STACK_PAGES, MAX_WAIT, MESSAGE_VERSION, MessageHeader, Outcome,
     PlacedAccess, Priority, Rights, START_VERSION, ScreenMode, StartHeader, THREAD_VERSION,
     ThreadHeader, encode,
@@ -27,7 +27,7 @@ use crate::device::Control;
 use crate::memory::{MemoryError, USER_END};
 use crate::object::{self, Capability, ContentCharge, Event, Object, SharedMemory, ThreadEnd};
 use crate::pipe::{self, Closed};
-use crate::threads::{self, SpawnError};
+use crate::threads::{self, Interruption, SpawnError};
 use crate::time;
 use crate::wait::{WaitError, Waiters, wait_for};
 
@@ -87,6 +87,13 @@ pub(super) fn handle(call: SystemCall) -> u64 {
                 entry => Some(Redirection::new(entry, second).ok_or(CallError::Address)?),
             };
             threads::set_redirection(redirection);
+            Ok(0)
+        }
+        Call::InterruptProgram => process.interrupt_program(first, second),
+        Call::GetInterrupted => {
+            let position = threads::interrupted();
+            let numbers = [position.instruction, position.stack, position.flags];
+            process.write(first, numbers.map(u64::to_le_bytes).as_flattened())?;
             Ok(0)
         }
         Call::Close => {
@@ -576,6 +583,36 @@ impl Process {
             let index = objects[..count].iter().position(ready)?;
             Some(Ok(index as u64))
         })
+    }
+
+    fn interrupt_program(&self, entry: u64, address: u64) -> Result<u64, CallError> {
+        if entry == 0 {
+            threads::set_interruption(None);
+            return Ok(0);
+        }
+        let stack = threads::redirection().ok_or(CallError::Argument)?.stack;
+        let mut bytes = [0; INTERRUPTION * 8];
+        self.read(address, &mut bytes)?;
+        let mut numbers = [0; INTERRUPTION];
+        for (number, bytes) in numbers.iter_mut().zip(bytes.as_chunks().0) {
+            *number = u64::from_le_bytes(*bytes);
+        }
+        let [first, second, deadline] = numbers;
+        let mut events = [None, None];
+        for (event, handle) in events.iter_mut().zip([first, second]) {
+            if handle != 0 {
+                *event = match self.object(handle, Rights::WAIT)? {
+                    Object::Event(event) => Some(event),
+                    _ => return Err(CallError::Handle),
+                };
+            }
+        }
+        threads::set_interruption(Some(Interruption {
+            events,
+            deadline,
+            redirection: Redirection::new(entry, stack).ok_or(CallError::Address)?,
+        }));
+        Ok(0)
     }
 
     fn create_channel(&self, address: u64) -> Result<u64, CallError> {

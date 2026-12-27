@@ -170,7 +170,21 @@ pub enum Call {
     /// La funzione trova in `rcx` l'istruzione successiva e in `r11` lo stack precedente; gli altri
     /// registri non cambiano.
     RedirectCalls = 42,
+    /// Porta questo thread a una funzione dello stesso programma quando arriva un evento mentre esegue la memoria di
+    /// [`Self::PlaceMemory`]. Altrove l'evento resta segnalato. Argomenti: indirizzo della funzione e di
+    /// [`INTERRUPTION`] numeri: due eventi, zero se mancano, e un istante, `u64::MAX` se manca, che vale una volta
+    /// sola. Con un indirizzo nullo non accade più. Lo stack è quello di [`Self::RedirectCalls`], che va
+    /// quindi chiamata prima.
+    ///
+    /// La funzione trova tutti gli altri registri come erano, vedere [`Self::GetInterrupted`].
+    InterruptProgram = 43,
+    /// Scrive all'indirizzo indicato dove si trovava il programma nell'ultima interruzione di questo thread:
+    /// istruzione, stack e flag.
+    GetInterrupted = 44,
 }
+
+/// Numeri letti da [`Call::InterruptProgram`].
+pub const INTERRUPTION: usize = 3;
 
 /// Primo indirizzo per [`Call::PlaceMemory`]: un puntatore nullo resta sempre un errore.
 pub const PLACED_START: u64 = 0x1_0000;
@@ -303,6 +317,8 @@ impl Call {
             Self::PlaceMemory,
             Self::ProtectMemory,
             Self::RedirectCalls,
+            Self::InterruptProgram,
+            Self::GetInterrupted,
             Self::CreateThread,
             Self::ExitThread,
             Self::WaitAddress,
@@ -424,10 +440,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..43 {
+        for number in 0..45 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(43), None);
+        assert_eq!(Call::from_number(45), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

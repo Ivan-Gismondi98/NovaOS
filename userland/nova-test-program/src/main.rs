@@ -6,6 +6,8 @@
 #![no_std]
 #![no_main]
 
+extern crate alloc;
+
 mod behavior;
 mod devices;
 mod disks;
@@ -25,6 +27,7 @@ mod services;
 mod serving;
 mod shared;
 mod sound;
+mod terminal;
 mod threads;
 mod usb;
 mod vectors;
@@ -161,6 +164,7 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::RunLinux => succeed(|| programs::run_linux(handle)),
         Behavior::RunLinuxSignals => succeed(|| programs::run_linux_signals(handle)),
         Behavior::RunLinuxNetwork => succeed(|| programs::run_linux_network(handle)),
+        Behavior::RunLinuxTerminal => succeed(|| terminal::run_linux_terminal(handle)),
         Behavior::RunLinuxShell => succeed(|| programs::run_linux_shell(handle)),
         Behavior::RunLinuxDynamic => succeed(|| programs::run_linux_dynamic(handle)),
         Behavior::RunLinuxThreads => succeed(|| programs::run_linux_threads(handle)),

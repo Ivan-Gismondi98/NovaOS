@@ -92,6 +92,8 @@ Un processo avviato con l'opzione `CAN_PLACE` può eseguire un programma scritto
 | `PlaceMemory` | Aggiunge memoria azzerata a un indirizzo scelto dal programma, tra 64 KiB e 64 GiB. Ogni pagina si occupa al primo uso |
 | `ProtectMemory` | Ne cambia i permessi, fino a renderla irraggiungibile, e ne conserva il contenuto |
 | `RedirectCalls` | Fa proseguire le istruzioni `syscall` del thread in una funzione dello stesso programma, su un altro stack |
+| `InterruptProgram` | Porta il thread a una funzione, sullo stesso stack, quando è segnalato un evento o arriva un istante mentre esegue quest'area. Vedere la decisione [0162](../decisions/0162-interruzione-dei-programmi.md) |
+| `GetInterrupted` | Indica dove si trovava: istruzione, stack e flag. Gli altri registri sono rimasti com'erano |
 
 Il kernel non mette mai nulla in quell'area. La memoria non può essere insieme scrivibile ed eseguibile, conta tra le pagine del processo e si restituisce con `Unmap`. 
 

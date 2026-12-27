@@ -41,6 +41,23 @@ impl Redirection {
     }
 }
 
+/// Dove si trova un programma interrotto.
+#[derive(Clone, Copy, Debug)]
+pub struct Position {
+    pub instruction: u64,
+    pub stack: u64,
+    pub flags: u64,
+}
+
+impl Position {
+    /// Di un programma mai interrotto.
+    pub const START: Self = Self {
+        instruction: 0,
+        stack: 0,
+        flags: FLAGS,
+    };
+}
+
 static ON_CALL: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
 static ON_RETURN: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
 static ON_INVALID: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
@@ -48,12 +65,13 @@ static ON_INVALID: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
 /// Registra le funzioni del kernel.
 ///
 /// `on_call` riceve ogni chiamata, con gli interrupt disabilitati, e ne restituisce il risultato.
-/// `on_return` viene chiamata dopo un interrupt, prima di tornare a un programma.
+/// `on_return` viene chiamata prima di tornare a un programma. Dopo un interrupt riceve anche il punto in cui
+/// riprende, e può farlo proseguire altrove senza cambiare gli altri registri.
 /// `on_invalid` riceve l'indirizzo di un'istruzione che il processore non ha eseguito, con gli interrupt
 /// disabilitati, e può far proseguire il programma altrove.
 pub fn set_user_handlers(
     on_call: fn(SystemCall) -> u64,
-    on_return: fn(),
+    on_return: fn(Option<Position>) -> Option<Redirection>,
     on_invalid: fn(u64) -> Option<Redirection>,
 ) {
     ON_INVALID.store(on_invalid as *mut (), Ordering::Relaxed);
@@ -69,7 +87,7 @@ pub(super) fn system_call(number: u64, arguments: [u64; 3]) -> u64 {
     let result = handler(SystemCall { number, arguments });
     // Il ritorno ripristina registri e flag: un interrupt nel mezzo non deve trovarli a metà.
     let _ = disable_interrupts();
-    before_return();
+    let _ = before_return(None);
     result
 }
 
@@ -83,13 +101,15 @@ pub(super) fn redirection(instruction: u64) -> Option<Redirection> {
     handler(instruction)
 }
 
-pub(super) fn before_return() {
+pub(super) fn before_return(position: Option<Position>) -> Option<Redirection> {
+    type Handler = fn(Option<Position>) -> Option<Redirection>;
     let handler = ON_RETURN.load(Ordering::Relaxed);
-    if !handler.is_null() {
-        // SAFETY: `set_user_handlers` vi scrive soltanto una funzione di questo tipo.
-        let handler = unsafe { mem::transmute::<*mut (), fn()>(handler) };
-        handler();
+    if handler.is_null() {
+        return None;
     }
+    // SAFETY: `set_user_handlers` vi scrive soltanto una funzione di questo tipo.
+    let handler = unsafe { mem::transmute::<*mut (), Handler>(handler) };
+    handler(position)
 }
 
 /// Prepara il processore corrente a interrompere il programma del thread che sta per riprendere.
@@ -177,6 +197,9 @@ extern "C" fn prepare(saved: &Context) {
     unsafe { segments::set_kernel_stack(saved.stack_pointer()) };
 }
 
+/// Flag con cui parte un programma: interrupt abilitati, più il bit sempre attivo.
+pub(super) const FLAGS: u64 = 1 << 9 | 1 << 1;
+
 /// Salva i registri come [`super::switch_context`], poi passa al livello di privilegio 3.
 #[unsafe(naked)]
 unsafe extern "C" fn enter(
@@ -186,8 +209,6 @@ unsafe extern "C" fn enter(
     prepare: extern "C" fn(&Context),
     arguments: &[u64; 3],
 ) {
-    /// Interrupt abilitati, più il bit sempre attivo.
-    const FLAGS: u64 = 1 << 9 | 1 << 1;
     naked_asm!(
         "push rbp",
         "push rbx",

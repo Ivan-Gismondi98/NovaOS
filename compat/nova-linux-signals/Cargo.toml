@@ -1,0 +1,18 @@
+[package]
+name = "nova-linux-signals"
+description = "Segnali tra i processi di programmi per Linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true

@@ -9,16 +9,25 @@ use alloc::sync::Arc;
 use core::mem;
 use core::ptr;
 
-use nova_hal::{Access, Context, Guard, Lock, MAX_PROCESSORS, Redirection, VectorState};
+use nova_hal::{Access, Context, Guard, Lock, MAX_PROCESSORS, Position, Redirection, VectorState};
 use nova_scheduler::{Affinity, Class, Leave, Limits, Scheduler, ThreadId};
 
 use crate::memory::{self, MemoryError, Pages};
+use crate::object::Event;
 use crate::process::Process;
 use crate::sync::Semaphore;
 use crate::time;
 
 pub(crate) const MAX_THREADS: usize = 256;
 pub(crate) const STACK_SIZE: u64 = 64 * 1024;
+
+/// Che cosa interrompe il programma di un thread, vedere `Call::InterruptProgram`.
+pub(crate) struct Interruption {
+    pub(crate) events: [Option<Arc<Event>>; 2],
+    /// `u64::MAX` se manca.
+    pub(crate) deadline: u64,
+    pub(crate) redirection: Redirection,
+}
 
 struct Threads {
     scheduler: Scheduler<MAX_THREADS, MAX_PROCESSORS>,
@@ -37,6 +46,9 @@ struct Threads {
     pointers: [u64; MAX_THREADS],
     /// Destinazione delle istruzioni `syscall` di ogni thread.
     redirections: [Option<Redirection>; MAX_THREADS],
+    interruptions: [Option<Interruption>; MAX_THREADS],
+    /// Dove si trovava il programma di ogni thread nell'ultima interruzione.
+    positions: [Position; MAX_THREADS],
     /// Numero del processo in esecuzione in ogni thread.
     owners: [u64; MAX_THREADS],
     /// Registri vettoriali del programma di ogni thread, quando non è in esecuzione.
@@ -64,6 +76,8 @@ static THREADS: Lock<Threads> = Lock::new(Threads {
     programs: [ptr::null(); MAX_THREADS],
     pointers: [0; MAX_THREADS],
     redirections: [None; MAX_THREADS],
+    interruptions: [const { None }; MAX_THREADS],
+    positions: [Position::START; MAX_THREADS],
     owners: [0; MAX_THREADS],
     vectors: [VectorState::INITIAL; MAX_THREADS],
     active: [0; MAX_PROCESSORS],
@@ -325,6 +339,7 @@ pub(crate) unsafe fn run_program(
     threads.owners[id.slot()] = process.id();
     threads.pointers[id.slot()] = 0;
     threads.redirections[id.slot()] = None;
+    threads.positions[id.slot()] = Position::START;
     // Nei registri ci sono ancora i dati dell'ultimo programma eseguito da questo processore.
     threads.vectors[id.slot()] = VectorState::INITIAL;
     threads.vectors[id.slot()].restore();
@@ -340,8 +355,10 @@ pub(crate) unsafe fn run_program(
     threads.spaces[id.slot()] = 0;
     threads.programs[id.slot()] = ptr::null();
     threads.activate_space(nova_hal::processor_index(), Some(id));
+    let interruption = threads.interruptions[id.slot()].take();
     drop(threads);
     nova_hal::enable_interrupts();
+    drop(interruption);
 }
 
 /// Chiude il programma del thread corrente. Le funzioni in corso vengono abbandonate, quindi non
@@ -379,6 +396,41 @@ pub(crate) fn set_redirection(redirection: Option<Redirection>) {
 pub(crate) fn redirection() -> Option<Redirection> {
     let id = current();
     THREADS.lock().redirections[id.slot()]
+}
+
+/// Cambia ciò che interrompe il programma del thread corrente.
+pub(crate) fn set_interruption(interruption: Option<Interruption>) {
+    let id = current();
+    let previous = mem::replace(&mut THREADS.lock().interruptions[id.slot()], interruption);
+    // Senza il blocco: può liberare memoria.
+    drop(previous);
+}
+
+/// Se è arrivato ciò che interrompe il programma del thread corrente, ne conserva la posizione.
+pub(crate) fn interrupt_program(position: Position) -> Option<Redirection> {
+    let slot = current().slot();
+    // Prima del blocco: chi ha quello dell'orologio può risvegliare un thread, quindi attendere questo.
+    let now = time::now_nanos();
+    let mut threads = THREADS.lock();
+    let interruption = threads.interruptions[slot].as_mut()?;
+    let is_late = interruption.deadline != u64::MAX && now >= interruption.deadline;
+    if is_late {
+        interruption.deadline = u64::MAX;
+    }
+    let events = interruption.events.iter().flatten();
+    // Tutti, senza fermarsi al primo.
+    let arrived = events.fold(is_late, |arrived, event| event.take() | arrived);
+    let redirection = interruption.redirection;
+    if !arrived {
+        return None;
+    }
+    threads.positions[slot] = position;
+    Some(redirection)
+}
+
+pub(crate) fn interrupted() -> Position {
+    let id = current();
+    THREADS.lock().positions[id.slot()]
 }
 
 /// Esegue un'operazione sul processo del programma in corso nel thread corrente.

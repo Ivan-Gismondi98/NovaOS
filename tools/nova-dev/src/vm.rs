@@ -74,6 +74,9 @@ pub(crate) fn boot(
         Devices::Volume | Devices::Volumes(_) => volume::create(&work_dir.0, &[])?,
         Devices::Programs => volume::create(&work_dir.0, &std_library::programs()?)?,
         Devices::Linux => volume::create(&work_dir.0, &linux::programs()?)?,
+        Devices::LinuxTerminal => {
+            volume::create(&work_dir.0, &linux::terminal_programs()?)?;
+        }
         Devices::LinuxNetwork => {
             volume::create(&work_dir.0, &linux::programs()?)?;
             network::start(&work_dir.0, true)?;
@@ -609,6 +612,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Volumes(_)
             | Devices::Programs
             | Devices::Linux
+            | Devices::LinuxTerminal
             | Devices::LinuxNetwork
             | Devices::Graphics
             | Devices::System
@@ -720,6 +724,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Volumes(_)
         | Devices::Programs
         | Devices::Linux
+        | Devices::LinuxTerminal
         | Devices::LinuxNetwork
         | Devices::Graphics
         | Devices::System

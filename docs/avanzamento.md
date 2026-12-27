@@ -246,7 +246,7 @@ Peso 3, conclusa.
 - QEMU, `linux-rete`: rete
 - QEMU, `linux-strumenti`: strumenti come `git` e `python`
 - QEMU, `linux-pacchetti`: programmi Linux installati come applicazioni
-- da fare: programmi interattivi nel terminale
+- QEMU, `linux-terminale`: shell ed editor da un terminale
 - da fare: programmi con finestre
 - da fare: audio e periferiche
 

@@ -256,6 +256,7 @@ numbers! {
     GETPGRP = 111 "getpgrp",
     SETSID = 112 "setsid",
     GETPGID = 121 "getpgid",
+    GETSID = 124 "getsid",
     RT_SIGPENDING = 127 "rt_sigpending",
     RT_SIGTIMEDWAIT = 128 "rt_sigtimedwait",
     RT_SIGSUSPEND = 130 "rt_sigsuspend",

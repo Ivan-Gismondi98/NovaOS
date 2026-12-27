@@ -16,6 +16,14 @@ const NEEDED: [&str; 3] = ["ld-linux-x86-64.so.2", "libc.so.6", "libgcc_s.so.1"]
 
 /// Programmi di Ubuntu già presenti sul computer, che usano solo la libreria C: la shell e alcuni comandi.
 const SYSTEM_PROGRAMS: [&str; 5] = ["dash", "cat", "tr", "wc", "head"];
+/// Come sopra, per usare un terminale.
+const TERMINAL_PROGRAMS: [&str; 6] = ["bash", "less", "nano", "seq", "sleep", "stty"];
+/// Le loro librerie, e la descrizione del terminale.
+const TERMINAL_FILES: [(&str, &str); 3] = [
+    ("libtinfo.so.6", LIBRARIES),
+    ("libncursesw.so.6", LIBRARIES),
+    ("xterm-256color", "/usr/share/terminfo/x"),
+];
 
 /// Programmi di Ubuntu della matrice in `docs/compat/programmi-provati.md`, con il file che li prova.
 const TOOLS: [&str; 52] = [
@@ -167,6 +175,18 @@ pub(crate) fn translator() -> Result<PathBuf, Error> {
     let smaller = output()?.join("linux");
     volume::copy_program(&runtime, &smaller)?;
     Ok(smaller)
+}
+
+/// Come [`programs`], con quelli che usano un terminale.
+pub(crate) fn terminal_programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
+    let mut programs = programs()?;
+    for program in TERMINAL_PROGRAMS {
+        programs.push((program, Path::new("/usr/bin").join(program)));
+    }
+    for (name, folder) in TERMINAL_FILES {
+        programs.push((name, Path::new(folder).join(name)));
+    }
+    Ok(programs)
 }
 
 /// Compila il programma di prova in tre forme e vi aggiunge quello che le esegue, già compilato con il

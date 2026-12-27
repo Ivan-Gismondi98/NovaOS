@@ -4,11 +4,12 @@
 use core::arch::naked_asm;
 use core::cell::UnsafeCell;
 use core::mem;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::time::Duration;
 
-use nova_rt::ipc::wait;
+use nova_rt::ipc::{Event, wait};
 use nova_rt::pipe;
-use nova_rt::placed::{place, protect, redirect_calls, remove};
+use nova_rt::placed::{interrupt_on, interrupted, place, protect, redirect_calls, remove};
 use nova_rt::process::Outcome;
 use nova_rt::thread::{self, Thread};
 use nova_rt::{CallError, PLACED_END, PLACED_START, PlacedAccess};
@@ -84,6 +85,112 @@ unsafe extern "C" fn receive() {
     )
 }
 
+/// Riceve le interruzioni: tutti i registri tornano quelli di prima.
+#[unsafe(naked)]
+unsafe extern "C" fn receive_interruption() {
+    naked_asm!(
+        "sub rsp, 16",
+        "push rax",
+        "push rcx",
+        "push rdx",
+        "push rsi",
+        "push rdi",
+        "push r8",
+        "push r9",
+        "push r10",
+        "push r11",
+        "lea rdi, [rsp + 72]",
+        "sub rsp, 8",
+        "call {answer}",
+        "add rsp, 8",
+        "pop r11",
+        "pop r10",
+        "pop r9",
+        "pop r8",
+        "pop rdi",
+        "pop rsi",
+        "pop rdx",
+        "pop rcx",
+        "pop rax",
+        "popfq",
+        "pop rsp",
+        // Oltre ai byte sotto lo stack che il programma può usare senza spostarlo.
+        "ret 128",
+        answer = sym answer_interruption,
+    )
+}
+
+/// Interruzioni ricevute. [`LOOP`] prosegue finché resta zero.
+static INTERRUPTIONS: AtomicU64 = AtomicU64::new(0);
+
+/// Sullo stack di prima lascia l'indirizzo da cui riprendere.
+extern "C" fn answer_interruption(target: &mut [u64; 2]) {
+    let position = interrupted();
+    let code = ADDRESS as u64..ADDRESS as u64 + LOOP.len() as u64;
+    assert!(code.contains(&position.instruction), "istruzione errata");
+    let stack = position.stack - 136;
+    // SAFETY: lo stack del programma interrotto prosegue sotto i byte che può usare senza spostarlo.
+    unsafe {
+        core::ptr::with_exposed_provenance_mut::<u64>(stack as usize).write(position.instruction)
+    };
+    *target = [position.flags, stack];
+    INTERRUPTIONS.fetch_add(1, Ordering::Release);
+}
+
+/// Funzione che attende un valore all'indirizzo in `rdi` senza chiamare il sistema, poi restituisce la somma di
+/// due registri che nessuna funzione conserva:
+/// `mov ecx, 40`, `mov r11d, 2`, `cmp qword ptr [rdi], 0`, `je` indietro, `lea rax, [rcx + r11]`, `ret`.
+const LOOP: [u8; 22] = [
+    0xb9, 40, 0, 0, 0, 0x41, 0xbb, 2, 0, 0, 0, 0x48, 0x83, 0x3f, 0, 0x74, 0xfa, 0x4a, 0x8d, 0x04,
+    0x19, 0xc3,
+];
+
+/// Interruzioni di un programma che calcola senza chiamare il sistema.
+fn check_interruptions() {
+    write_code(LOOP);
+    // SAFETY: nessun riferimento indica questa memoria.
+    ok(unsafe { protect(ADDRESS, PAGE, EXECUTE) });
+    // SAFETY: la funzione conserva i registri; lo stack serve solo a lei e a `receive`, mai insieme.
+    let interrupt = |events, deadline| unsafe {
+        interrupt_on(receive_interruption as *const () as usize, events, deadline)
+    };
+    let run = || {
+        INTERRUPTIONS.store(0, Ordering::Release);
+        run_code(INTERRUPTIONS.as_ptr().addr() as u64)
+    };
+    let events = [ok(Event::new()), ok(Event::new())];
+    for event in &events {
+        ok(interrupt([Some(&events[0]), Some(&events[1])], None));
+        // Già segnalato: arriva appena il programma parte.
+        ok(event.signal());
+        assert!(run() == 42, "registri persi");
+        // L'interruzione lo ha consumato.
+        expect(wait(&[&event.0], Some(Duration::ZERO)), CallError::TimedOut);
+    }
+    // Una scadenza, e la fine di chi segnala mentre il programma calcola già.
+    let deadline = nova_rt::now() + Duration::from_millis(20);
+    ok(interrupt([None, None], Some(deadline)));
+    assert!(run() == 42, "registri persi");
+    assert!(nova_rt::now() >= deadline, "interruzione in anticipo");
+    assert!(
+        INTERRUPTIONS.load(Ordering::Acquire) == 1,
+        "scadenza ripetuta"
+    );
+    // Fuori da quella memoria nessuna interruzione.
+    ok(interrupt([Some(&events[0]), None], None));
+    ok(events[0].signal());
+    let end = nova_rt::now() + Duration::from_millis(20);
+    while nova_rt::now() < end {}
+    assert!(
+        INTERRUPTIONS.load(Ordering::Acquire) == 1,
+        "interrotto altrove"
+    );
+    // SAFETY: con un indirizzo nullo non riceve più nulla.
+    ok(unsafe { interrupt_on(0, [None, None], None) });
+    // SAFETY: nessuno esegue questa memoria.
+    ok(unsafe { protect(ADDRESS, PAGE, WRITE) });
+}
+
 extern "C" fn answer(number: u64, argument: u64, stack: u64) -> u64 {
     let here = (&raw const argument).addr();
     let range = CALL_STACK.0.get().addr();
@@ -92,11 +199,11 @@ extern "C" fn answer(number: u64, argument: u64, stack: u64) -> u64 {
     number * 1000 + argument
 }
 
-fn write_code() {
-    ok(place(ADDRESS, PAGE, WRITE));
-    let target = core::ptr::with_exposed_provenance_mut::<[u8; CODE.len()]>(ADDRESS);
-    // SAFETY: la memoria è appena stata aggiunta e nessun altro la usa.
-    unsafe { target.write_volatile(CODE) };
+/// La memoria deve essere scrivibile.
+fn write_code<const LENGTH: usize>(code: [u8; LENGTH]) {
+    let target = core::ptr::with_exposed_provenance_mut::<[u8; LENGTH]>(ADDRESS);
+    // SAFETY: nessun altro usa questa memoria. Se non è scrivibile il processo termina.
+    unsafe { target.write_volatile(code) };
 }
 
 fn run_code(argument: u64) -> u64 {
@@ -255,7 +362,8 @@ pub(crate) fn use_placed(misuse: u64) {
         check_copy();
         return;
     }
-    write_code();
+    ok(place(ADDRESS, PAGE, WRITE));
+    write_code(CODE);
     let change = |access| {
         // SAFETY: nessun riferimento indica questa memoria.
         unsafe { protect(ADDRESS, PAGE, access) }
@@ -299,6 +407,10 @@ pub(crate) fn use_placed(misuse: u64) {
     }
     expect(redirect(1 << 47, end), CallError::Address);
     expect(redirect(1, usize::MAX), CallError::Address);
+    ok(change(WRITE));
+    check_interruptions();
+    write_code(CODE);
+    ok(change(EXECUTE));
     // Un tentativo errato non cambia nulla.
     assert!(run_code(7) == 39_007, "destinazione persa");
 

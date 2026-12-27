@@ -11,7 +11,7 @@ use crate::ipc::{NOW, REQUEST, channel, expect, ok, one_handle, raw, text};
 use crate::placed;
 
 /// Pagine sufficienti a un programma che non chiede memoria.
-const PAGES: u64 = 320;
+const PAGES: u64 = 384;
 
 fn wait_outcome(process: &Process) -> Outcome {
     ok(wait(&[&process.0], None));

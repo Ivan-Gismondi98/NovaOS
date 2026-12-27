@@ -121,7 +121,9 @@ pub(crate) enum Devices {
     Programs,
     /// Come sopra, con programmi per Linux.
     Linux,
-    /// Come sopra, con una scheda di rete.
+    /// Come sopra, con programmi interattivi.
+    LinuxTerminal,
+    /// Come [`Self::Linux`], con una scheda di rete.
     LinuxNetwork,
     /// Come [`Self::Programs`], con sfondi e icone.
     Graphics,
@@ -1825,6 +1827,25 @@ pub(crate) const ALL: &[Scenario] = &[
             "esito 7",
             "segnale preso",
             "sottoshell 143",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "linux-terminale",
+        description: "shell ed editor di Ubuntu usati da un terminale, con Ctrl+C e Ctrl+Z",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::LinuxTerminal,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Shell interattiva provata",
+            "Programmi interrotti con Ctrl+C",
+            "Programmi sospesi e ripresi",
+            "Programmi a tutto schermo provati",
+            "Terminale chiuso",
             KERNEL_FINISHED,
         ],
     },

@@ -3,6 +3,7 @@
 mod events;
 mod network;
 mod signals;
+mod terminal;
 
 use alloc::boxed::Box;
 use alloc::rc::Rc;
@@ -14,10 +15,10 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 use core::time::Duration;
 
 use nova_linux_abi::{Access, Errno, FileRecord, PAGE, encode, name, number};
+use nova_linux_signals::SIGNALS;
 use nova_rt::{log_format, placed, thread};
 
 use crate::files::{Files, INPUT, MAX_FILES, OUTPUT, Saved, Source, flags};
-use crate::links::SIGNALS;
 use crate::load::{self, Entry, Refusal, STACK};
 use crate::memory::{ANONYMOUS, Memory, READ_WRITE, SHARING};
 use crate::processes::{Check, Content, Processes, Status};
@@ -34,6 +35,8 @@ const SET_DATA: u64 = 0x8_0000;
 const TELL_PARENT: u64 = 0x10_0000;
 const CLEAR_AT_END: u64 = 0x20_0000;
 const TELL_CHILD: u64 = 0x100_0000;
+/// Byte sotto lo stack che un programma può usare senza spostarlo.
+const RED_ZONE: u64 = 128;
 const NANOSECONDS: u64 = 1_000_000_000;
 /// Segnale per un accesso vietato.
 const BAD_ACCESS: u8 = 11;
@@ -71,6 +74,8 @@ pub(crate) struct Linux {
     processes: Processes,
     /// Processo sospeso da `vfork`, mentre il suo thread fa la parte di quello nuovo.
     original: Option<Box<Original>>,
+    /// Un segnale ha sospeso il processo: nessun thread prosegue.
+    is_stopped: bool,
     /// Il processo deve finire così appena la chiamata termina.
     ending: Option<Status>,
 }
@@ -91,8 +96,38 @@ struct Original {
     parent: u64,
 }
 
-/// Istruzioni che riportano nel processore i [`Registers`] in cima allo stack e riprendono il programma.
+/// Riportano nel processore i [`Registers`] in cima allo stack e riprendono il programma dopo una chiamata.
 macro_rules! restore_registers {
+    () => {
+        concat!(
+            restore_ordinary!(),
+            // `rcx` e `r11`, che ogni chiamata modifica anche su Linux.
+            "lea rsp, [rsp + 16]\n",
+            "popfq\n",
+            "pop rcx\n",
+            "pop rsp\n",
+            "jmp rcx\n",
+        )
+    };
+}
+
+/// Come sopra, da un punto qualsiasi del programma: tornano tutti i registri. `return_through_stack` ha già
+/// preparato lo stack. `iretq` non lo userebbe, ma QEMU 8.2 non la accetta da un programma se è attiva SMAP.
+macro_rules! restore_all_registers {
+    () => {
+        concat!(
+            restore_ordinary!(),
+            "pop rcx\n",
+            "pop r11\n",
+            "popfq\n",
+            "lea rsp, [rsp + 8]\n",
+            "pop rsp\n",
+            "ret 128\n",
+        )
+    };
+}
+
+macro_rules! restore_ordinary {
     () => {
         concat!(
             "pop rax\n",
@@ -108,10 +143,34 @@ macro_rules! restore_registers {
             "pop r13\n",
             "pop r14\n",
             "pop r15\n",
-            "popfq\n",
-            "pop rcx\n",
-            "pop rsp\n",
-            "jmp rcx\n",
+        )
+    };
+}
+
+/// Salva sullo stack i registri da `r15` a `rax`, chiama la funzione indicata e riprende come questa ha deciso.
+macro_rules! answer_program {
+    () => {
+        concat!(
+            "push r15\n",
+            "push r14\n",
+            "push r13\n",
+            "push r12\n",
+            "push rbp\n",
+            "push rbx\n",
+            "push r9\n",
+            "push r8\n",
+            "push r10\n",
+            "push rdx\n",
+            "push rsi\n",
+            "push rdi\n",
+            "push rax\n",
+            "mov rdi, rsp\n",
+            "call {answer}\n",
+            "test al, al\n",
+            "jnz 2f\n",
+            restore_registers!(),
+            "2:\n",
+            restore_all_registers!(),
         )
     };
 }
@@ -125,27 +184,31 @@ struct Registers {
     arguments: [u64; 6],
     /// `rbx`, `rbp` e da `r12` a `r15`.
     others: [u64; 6],
+    /// `rcx` e `r11`: dopo una chiamata contengono istruzione e flag, come su Linux.
+    temporaries: [u64; 2],
     flags: u64,
     instruction: u64,
     stack: u64,
 }
 
 impl Registers {
-    fn to_words(self) -> [u64; 16] {
-        let mut words = [0; 16];
+    fn to_words(self) -> [u64; 18] {
+        let mut words = [0; 18];
         words[0] = self.value;
         words[1..7].copy_from_slice(&self.arguments);
         words[7..13].copy_from_slice(&self.others);
-        words[13..].copy_from_slice(&[self.flags, self.instruction, self.stack]);
+        words[13..15].copy_from_slice(&self.temporaries);
+        words[15..].copy_from_slice(&[self.flags, self.instruction, self.stack]);
         words
     }
 
-    fn from_words(words: &[u64; 16]) -> Self {
+    fn from_words(words: &[u64; 18]) -> Self {
         let mut registers = Self {
             value: words[0],
-            flags: words[13],
-            instruction: words[14],
-            stack: words[15],
+            temporaries: [words[13], words[14]],
+            flags: words[15],
+            instruction: words[16],
+            stack: words[17],
             ..Self::default()
         };
         registers.arguments.copy_from_slice(&words[1..7]);
@@ -153,12 +216,12 @@ impl Registers {
         registers
     }
 
-    /// Da `r8` a `rip`, nell'ordine in cui una funzione che riceve un segnale li può leggere e modificare. `rcx` e
-    /// `r11` valgono quanto dopo ogni chiamata.
+    /// Da `r8` a `rip`, nell'ordine in cui una funzione che riceve un segnale li può leggere e modificare.
     fn to_context(self) -> [u64; 17] {
         let [rdi, rsi, rdx, r10, r8, r9] = self.arguments;
         let [rbx, rbp, r12, r13, r14, r15] = self.others;
-        let (rax, rcx, r11) = (self.value, self.instruction, self.flags);
+        let [rcx, r11] = self.temporaries;
+        let rax = self.value;
         [
             r8,
             r9,
@@ -186,7 +249,7 @@ impl Registers {
             r8,
             r9,
             r10,
-            _,
+            r11,
             r12,
             r13,
             r14,
@@ -197,7 +260,7 @@ impl Registers {
             rbx,
             rdx,
             rax,
-            _,
+            rcx,
             rsp,
             rip,
         ] = *words;
@@ -205,10 +268,24 @@ impl Registers {
             value: rax,
             arguments: [rdi, rsi, rdx, r10, r8, r9],
             others: [rbx, rbp, r12, r13, r14, r15],
-            flags: 0,
+            temporaries: [rcx, r11],
             instruction: rip,
             stack: rsp,
+            ..Self::default()
         }
+    }
+
+    /// Prepara `restore_all_registers`, che salta all'indirizzo in cima allo stack. I byte più vicini possono essere
+    /// in uso: i programmi li usano senza spostarlo.
+    ///
+    /// # Safety
+    ///
+    /// Lo stack deve essere quello di un programma in corso. Se non è scrivibile il processo termina.
+    unsafe fn return_through_stack(&mut self) {
+        self.stack = self.stack.wrapping_sub(RED_ZONE + 8);
+        let target = ptr::with_exposed_provenance_mut::<u64>(self.stack as usize);
+        // SAFETY: garantito da chi chiama; più in basso non c'è nulla in uso.
+        unsafe { target.write_unaligned(self.instruction) };
     }
 
     /// Per l'inizio di un programma: il resto è azzerato, come su Linux.
@@ -234,24 +311,38 @@ unsafe extern "C" fn receive() {
         "push rcx",
         "pushfq",
         "cld",
-        "push r15",
-        "push r14",
-        "push r13",
-        "push r12",
-        "push rbp",
-        "push rbx",
-        "push r9",
-        "push r8",
-        "push r10",
-        "push rdx",
-        "push rsi",
-        "push rdi",
-        "push rax",
-        "mov rdi, rsp",
-        "call {answer}",
-        restore_registers!(),
+        "push [rsp]",
+        "push rcx",
+        answer_program!(),
         answer = sym answer,
     )
+}
+
+/// Riceve le interruzioni del programma, vedere `nova_rt::placed::interrupt_on`. Tutti i registri tornano
+/// come prima.
+#[unsafe(naked)]
+unsafe extern "C" fn receive_interruption() {
+    naked_asm!(
+        "sub rsp, 24",
+        "push r11",
+        "push rcx",
+        answer_program!(),
+        answer = sym answer_interruption,
+    )
+}
+
+/// # Safety
+///
+/// Solo da `receive_interruption`, con registri validi tranne quelli che il kernel conserva.
+unsafe extern "C" fn answer_interruption(registers: *mut Registers) -> bool {
+    let position = placed::interrupted();
+    // SAFETY: garantito da chi chiama.
+    unsafe {
+        (*registers).instruction = position.instruction;
+        (*registers).stack = position.stack;
+        (*registers).flags = position.flags;
+        serve(registers, true)
+    }
 }
 
 /// Thread del programma. Si trova alla fine dello stack su cui arrivano le sue chiamate, quindi subito dopo i
@@ -262,12 +353,24 @@ struct Thread(ThreadState);
 /// # Safety
 ///
 /// Solo da `receive`, con registri validi.
-unsafe extern "C" fn answer(registers: *mut Registers) {
+unsafe extern "C" fn answer(registers: *mut Registers) -> bool {
+    // SAFETY: garantito da chi chiama.
+    unsafe { serve(registers, false) }
+}
+
+/// `is_answered` indica che il programma non ha chiamato il sistema: può solo ricevere segnali. Vero se il programma
+/// riprende da un punto qualsiasi, con `restore_all_registers`.
+///
+/// # Safety
+///
+/// `registers` deve essere in cima allo stack preparato da `run_thread`.
+unsafe fn serve(registers: *mut Registers, mut is_answered: bool) -> bool {
     // SAFETY: lo stack indicato da `run_thread` finisce dove inizia il valore `Thread`.
     let thread = unsafe { &mut *registers.add(1).cast::<Thread>() };
     // SAFETY: garantito da chi chiama.
     let registers = unsafe { &mut *registers };
     thread.0.progress = Progress::default();
+    thread.0.is_exact = is_answered;
     let mut previous = None;
     loop {
         LOCK.lock();
@@ -275,11 +378,18 @@ unsafe extern "C" fn answer(registers: *mut Registers) {
         drop(previous.take());
         // SAFETY: `run` ha impostato l'indirizzo e il blocco esclude gli altri thread.
         let linux = unsafe { &mut *LINUX.load(Ordering::Relaxed) };
-        let next = linux.serve(registers, &mut thread.0);
+        let next = linux.serve(registers, &mut thread.0, is_answered);
         LOCK.unlock();
+        is_answered |= matches!(next, Next::Rest(_));
         match next {
-            Next::Resume => return,
-            Next::Wait(pause) => {
+            Next::Resume => {
+                if thread.0.is_exact {
+                    // SAFETY: il programma era in corso, oppure `rt_sigreturn` ne ha letto lo stack.
+                    unsafe { registers.return_through_stack() };
+                }
+                return thread.0.is_exact;
+            }
+            Next::Wait(pause) | Next::Rest(pause) => {
                 pause.wait();
                 previous = Some(pause);
             }
@@ -294,6 +404,8 @@ enum Next {
     Resume,
     /// La chiamata va ripetuta dopo la pausa.
     Wait(Pause),
+    /// La chiamata è finita, ma il processo è sospeso.
+    Rest(Pause),
     /// Il thread è finito.
     Leave,
 }
@@ -377,6 +489,7 @@ impl Linux {
             reported: [false; NUMBERS + 1],
             processes,
             original: None,
+            is_stopped: false,
             ending: None,
         }
     }
@@ -392,15 +505,24 @@ impl Linux {
         unsafe { run_thread(state, &Registers::new(entry)) }
     }
 
-    /// Esegue la chiamata di `thread`.
-    fn serve(&mut self, registers: &mut Registers, thread: &mut ThreadState) -> Next {
+    /// Esegue la chiamata di `thread`. Se è già finita, riprende il programma quando non è più sospeso.
+    fn serve(
+        &mut self,
+        registers: &mut Registers,
+        thread: &mut ThreadState,
+        is_answered: bool,
+    ) -> Next {
         if let Some(original) = &self.original
             && original.thread != thread.number
         {
             return Next::Wait(Pause::join());
         }
         core::mem::swap(&mut self.thread, thread);
-        let next = self.perform(registers);
+        let next = if is_answered || self.is_stopped {
+            self.rest(registers, is_answered)
+        } else {
+            self.perform(registers)
+        };
         core::mem::swap(&mut self.thread, thread);
         if matches!(next, Next::Leave) {
             // Lo stack che lo contiene sparisce senza liberarlo.
@@ -458,6 +580,7 @@ impl Linux {
                 if self.leave_signal(registers).is_err() {
                     self.ending = Some(Status::Signal(BAD_ACCESS));
                 }
+                self.thread.is_exact = true;
             }
             number::SIGALTSTACK => registers.value = encode(self.set_stack(registers)),
             call => registers.value = encode(self.answer(call, registers.arguments)),
@@ -486,9 +609,39 @@ impl Linux {
         if (self.files.changed.take() || has_used) && self.threads > 1 {
             self.wake_all();
         }
+        self.arm();
         match pause {
             Some(pause) => Next::Wait(self.listen(pause)),
+            None if self.is_stopped => self.rest(registers, true),
             None => Next::Resume,
+        }
+    }
+
+    /// Il processo è sospeso, o lo era: attende un segnale che lo riprenda.
+    fn rest(&mut self, registers: &mut Registers, is_answered: bool) -> Next {
+        if is_answered && self.original.is_some() {
+            // Il nuovo processo di `vfork` non riceve i segnali dell'originale, che li trova alla chiamata successiva.
+            return Next::Resume;
+        }
+        self.collect();
+        if is_answered && !self.is_stopped && self.ending.is_none() {
+            self.deliver(registers, &mut None);
+        }
+        if let Some(status) = self.ending.take() {
+            self.end(status, registers);
+        }
+        if !self.is_stopped && is_answered {
+            self.arm();
+            return Next::Resume;
+        }
+        if !self.is_stopped {
+            return self.perform(registers);
+        }
+        let pause = self.listen(Pause::new(Event::Nothing, None));
+        if is_answered {
+            Next::Rest(pause)
+        } else {
+            Next::Wait(pause)
         }
     }
 
@@ -580,7 +733,7 @@ impl Linux {
         if stack == 0 || self.original.is_some() {
             return Err(Errno::Invalid);
         }
-        let number = self.processes.new_number();
+        let number = self.processes.new_number()?;
         for (option, address) in [(TELL_PARENT, parent), (TELL_CHILD, child)] {
             if has(option) {
                 let target = self.memory.write(address, 4)?;
@@ -830,12 +983,19 @@ impl Linux {
 
     fn wait(&mut self, wanted: u64, status: u64, options: u64, usage: u64) -> Result<u64, Errno> {
         const DO_NOT_WAIT: u64 = 1;
+        const STOPPED: u64 = 2;
+        const RESUMED: u64 = 8;
         // Un numero negativo indica un gruppo, e tutti i processi appartengono allo stesso.
         let wanted = u64::try_from(wanted as i32)
             .ok()
             .filter(|wanted| *wanted != 0);
         let waits = options & DO_NOT_WAIT == 0;
-        let (number, value) = match self.processes.check(wanted)? {
+        let accepts = |status| match status {
+            Status::Stopped(_) => options & STOPPED != 0,
+            Status::Resumed => options & RESUMED != 0,
+            _ => false,
+        };
+        let (number, value) = match self.processes.check(wanted, accepts)? {
             Check::Ended(number, value) => (number, value),
             Check::Running(_) if !waits => return Ok(0),
             Check::Running(handles) => {
@@ -1075,9 +1235,14 @@ impl Linux {
             }
             number::FUTEX => self.futex(arguments),
             number::GETPPID => Ok(self.processes.parent),
-            // Senza terminali i gruppi di processi non servono: ognuno crede di guidare il proprio.
-            number::SETSID | number::GETPGRP | number::GETPGID => Ok(self.processes.number),
-            number::SETPGID => Ok(0),
+            number::SETSID => {
+                self.set_group(0, 0)?;
+                Ok(self.processes.number)
+            }
+            number::GETPGRP => self.group(0),
+            number::GETPGID => self.group(first),
+            number::GETSID => Ok(self.session()),
+            number::SETPGID => self.set_group(first, second),
             number::GETUID | number::GETGID | number::GETEUID | number::GETEGID => Ok(USER),
             number::ARCH_PRCTL => self.set_thread_data(first, second),
             // Riguarda i blocchi lasciati da un thread interrotto, che qui non esistono.
@@ -1137,6 +1302,10 @@ impl Linux {
         waits: bool,
     ) -> Result<u64, Errno> {
         let open = self.files.get(file)?;
+        if let Source::Terminal(terminal) = &open.source {
+            let terminal = Rc::clone(terminal);
+            return self.read_terminal(&terminal, open, address, length, waits);
+        }
         let target = self.memory.write(address, length)?;
         match self.files.read(file, target) {
             Err(Errno::TryAgain) if open.waits() && waits => {
@@ -1366,7 +1535,10 @@ impl Linux {
                 let closes = command == CLOSE_ON_EXEC;
                 self.files.set_closes_on_exec(file, closes).map(|()| 0)
             }
-            _ => Err(Errno::NotTerminal),
+            _ => match &open.source {
+                Source::Terminal(terminal) => self.control_terminal(terminal, command, value),
+                _ => Err(Errno::NotTerminal),
+            },
         }
     }
 
