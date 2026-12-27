@@ -19,10 +19,10 @@ use crate::serving::Running;
 const TRANSFER: usize = 1 << 20;
 /// Pagine del programma e di quelli che avvia.
 const PAGES: u64 = 7000;
-const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
+pub(crate) const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 
 /// Come sopra, se ognuno carica anche la libreria C più comune, di oltre 2 MiB.
-const DYNAMIC_PAGES: u64 = 20_000;
+pub(crate) const DYNAMIC_PAGES: u64 = 20_000;
 
 /// Pagine del programma che disegna insieme tre schermate Full HD.
 const DRAWING_PAGES: u64 = 60_000;
@@ -225,7 +225,7 @@ fn launch(pages: u64) -> Launch {
     }
 }
 
-fn with_files(handle: u64, test: impl FnOnce(&Service)) {
+pub(crate) fn with_files(handle: u64, test: impl FnOnce(&Service)) {
     let channel = channel(handle);
     use_disk(receive_all(&channel), test);
 }
@@ -268,7 +268,7 @@ fn done<T>(result: Result<T, files::Error>) -> T {
     }
 }
 
-fn load(service: &Service, name: &[u8]) -> Program {
+pub(crate) fn load(service: &Service, name: &[u8]) -> Program {
     let mut folder = done(Folder::new(
         service.connect("programmi", Access::READ),
         TRANSFER,

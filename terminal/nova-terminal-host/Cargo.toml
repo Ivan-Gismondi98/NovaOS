@@ -1,0 +1,21 @@
+[package]
+name = "nova-terminal-host"
+description = "Terminale offerto ai programmi da una finestra di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+nova-linux-signals = { path = "../../compat/nova-linux-signals" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-terminal = { path = "../nova-terminal" }
+nova-terminal-client = { path = "../nova-terminal-client" }
+
+[lints]
+workspace = true

@@ -1,0 +1,19 @@
+[package]
+name = "nova-terminal-client"
+description = "Accesso dei programmi a un terminale di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+nova-rt = { path = "../../userland/nova-rt" }
+nova-terminal = { path = "../nova-terminal" }
+
+[lints]
+workspace = true

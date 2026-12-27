@@ -94,6 +94,9 @@ nova-driver = { path = "../../drivers/nova-driver" }
 nova-driver-manifest = { path = "../../drivers/nova-driver-manifest" }
 nova-random-driver = { path = "../../drivers/nova-random-driver" }
 nova-virtio = { path = "../../drivers/nova-virtio" }
+nova-terminal = { path = "../../terminal/nova-terminal" }
+nova-terminal-client = { path = "../../terminal/nova-terminal-client" }
+nova-terminal-host = { path = "../../terminal/nova-terminal-host" }
 nova-supervision = { path = "../../services/nova-supervision" }
 
 [lints]

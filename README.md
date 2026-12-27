@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `██░░░░░░░░` 24% fatto, 76% da fare.**
+**Totale: `██░░░░░░░░` 25% fatto, 75% da fare.**
 
-Su 191 voci, 5 sono complete, 108 funzionano solo in QEMU e 78 sono da fare.
+Su 191 voci, 5 sono complete, 109 funzionano solo in QEMU e 77 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -51,7 +51,7 @@ Su 191 voci, 5 sono complete, 108 funzionano solo in QEMU e 78 sono da fare.
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `███░░░░░░░` 36% | 0 | 27 | 10 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
-| 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
+| 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 30% | 0 | 6 | 4 | 3 | in corso |
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
@@ -338,15 +338,16 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Linux. In QEMU svolgono un compito di prova, con lo stesso risultato che danno su Ubuntu:
 
-- `bash` e `dash`;
+- `bash` e `dash`, anche con il prompt: Ctrl+C interrompe, Ctrl+Z sospende, `fg` riprende;
+- `less` e l'editor `nano`, a tutto schermo;
 - i comandi comuni, come `ls`, `cp`, `grep`, `sed`, `find` e `tar`;
 - `git`, `python3.12`, `perl` e `curl`.
 
 Si possono anche installare come applicazioni, con gli stessi permessi delle altre.
 
-**Limiti:** non funzionano i programmi con finestre, quelli interattivi come `vim` e quelli che richiedono il kernel Linux, come i contenitori. L'[elenco delle prove](docs/compat/programmi-provati.md) indica versioni e compiti.
+**Limiti:** non funzionano i programmi con finestre e quelli che richiedono il kernel Linux, come i contenitori. L'[elenco delle prove](docs/compat/programmi-provati.md) indica versioni e compiti.
 
-**Approfondimenti:** [funzionamento e chiamate tradotte](docs/compat/programmi-linux.md)
+**Approfondimenti:** [funzionamento e chiamate tradotte](docs/compat/programmi-linux.md), [terminale](docs/compat/terminale.md)
 <!-- fine area: linux -->
 
 <!-- area: installazione -->

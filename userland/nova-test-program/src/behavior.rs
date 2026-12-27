@@ -149,6 +149,8 @@ behaviors! {
     RunLinuxDynamic,
     /// Una shell per Linux.
     RunLinuxShell,
+    /// Programmi per Linux interattivi, in un terminale.
+    RunLinuxTerminal,
     /// Segnali tra programmi per Linux e nei loro thread.
     RunLinuxSignals,
     /// Programmi per Linux che usano la rete.

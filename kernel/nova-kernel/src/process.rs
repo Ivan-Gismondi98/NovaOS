@@ -8,10 +8,10 @@ use alloc::vec::Vec;
 use core::mem;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
-use nova_abi::{DEFAULT_STACK_PAGES, Outcome};
+use nova_abi::{DEFAULT_STACK_PAGES, Outcome, PLACED_END, PLACED_START};
 use nova_capability::{CapabilityError, HandleTable};
 use nova_elf::Program;
-use nova_hal::{Access, Exception, Lock, PAGE_SIZE, Redirection};
+use nova_hal::{Access, Exception, Lock, PAGE_SIZE, Position, Redirection};
 use nova_scheduler::{Affinity, Class, Limits, ThreadId};
 
 use crate::memory::{MemoryError, UserSpace};
@@ -381,10 +381,14 @@ fn finish_current(outcome: Outcome) -> ! {
 }
 
 /// Chiamata prima di ogni ritorno a un programma, con gli interrupt disabilitati.
-fn on_return() {
+fn on_return(position: Option<Position>) -> Option<Redirection> {
     if threads::with_current_program(|process| process.is_stopping()) {
         finish_current(Outcome::Stopped);
     }
+    // Fuori da questa memoria c'è il programma che ha chiesto l'interruzione: si trova già dove deve.
+    let position =
+        position.filter(|position| (PLACED_START..PLACED_END).contains(&position.instruction))?;
+    threads::interrupt_program(position)
 }
 
 /// Prosecuzione di un programma dopo un'istruzione `syscall`, se l'ha chiesta.

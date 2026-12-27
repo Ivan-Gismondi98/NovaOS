@@ -2,7 +2,7 @@
 
 NOVA OS può eseguire alcuni programmi scritti per Linux x86-64, senza modificarli e senza un kernel Linux. Il motivo delle scelte è nella decisione [0067](../decisions/0067-programmi-linux.md).
 
-**Stato:** funzionano programmi statici da riga di comando anche con più thread e librerie dinamiche, che usano file e avviano altri programmi. Anche una shell può eseguire script, e con il permesso i programmi usano la rete. Le scelte su file e processi sono nella decisione [0068](../decisions/0068-processi-dei-programmi-linux.md), quelle sui thread nella [0069](../decisions/0069-thread-dei-programmi-linux.md), quelle su librerie e memoria nella [0070](../decisions/0070-librerie-e-memoria-dei-programmi-linux.md), quelle su `fork` nella [0071](../decisions/0071-copia-dei-processi-linux.md), quelle sui segnali nella [0072](../decisions/0072-segnali-dei-programmi-linux.md), quelle sulla rete nella [0073](../decisions/0073-rete-dei-programmi-linux.md), quelle sui pacchetti nella [0074](../decisions/0074-applicazioni-linux.md). Un programma si può installare come [applicazione](../apps/pacchetti.md#applicazioni-per-linux). Ecco [quelli provati](programmi-provati.md).
+**Stato:** funzionano programmi statici da riga di comando anche con più thread e librerie dinamiche, che usano file e avviano altri programmi. Una shell può eseguire script o ricevere comandi da un [terminale](terminale.md), e con il permesso i programmi usano la rete. Le scelte su file e processi sono nella decisione [0068](../decisions/0068-processi-dei-programmi-linux.md), quelle sui thread nella [0069](../decisions/0069-thread-dei-programmi-linux.md), quelle su librerie e memoria nella [0070](../decisions/0070-librerie-e-memoria-dei-programmi-linux.md), quelle su `fork` nella [0071](../decisions/0071-copia-dei-processi-linux.md), quelle sui segnali nella [0072](../decisions/0072-segnali-dei-programmi-linux.md), quelle sulla rete nella [0073](../decisions/0073-rete-dei-programmi-linux.md), quelle sui pacchetti nella [0074](../decisions/0074-applicazioni-linux.md), quelle su terminale e interruzioni nelle [0161](../decisions/0161-terminale.md) e [0162](../decisions/0162-interruzione-dei-programmi.md). Un programma si può installare come [applicazione](../apps/pacchetti.md#applicazioni-per-linux). Ecco [quelli provati](programmi-provati.md).
 
 ## Come funziona
 
@@ -27,7 +27,7 @@ Il traduttore verifica comunque ogni indirizzo ricevuto: uno sbagliato diventa l
 
 | Gruppo | Chiamate | Limiti |
 |---|---|---|
-| File aperti | `open`, `openat`, `creat`, `close`, `read`, `readv`, `pread64`, `write`, `writev`, `pwrite64`, `lseek`, `truncate`, `ftruncate`, `fsync`, `fdatasync`, `sync`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2`, `poll`, `ppoll`, `select`, `pselect6`, `fcntl`, `ioctl` | 64 file aperti insieme per cartella concessa. Nessun terminale e nessun blocco dei file |
+| File aperti | `open`, `openat`, `creat`, `close`, `read`, `readv`, `pread64`, `write`, `writev`, `pwrite64`, `lseek`, `truncate`, `ftruncate`, `fsync`, `fdatasync`, `sync`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2`, `poll`, `ppoll`, `select`, `pselect6`, `fcntl`, `ioctl` | 64 file aperti insieme per cartella concessa. Nessun blocco dei file. `ioctl` vale solo per il [terminale](terminale.md) |
 | Attese su molti file | `epoll_create`, `epoll_create1`, `epoll_ctl`, `epoll_wait`, `epoll_pwait`, `eventfd`, `eventfd2` | Con `EPOLLET` un evento già comunicato può ripetersi |
 | Prese | `socket`, `socketpair`, `connect`, `bind`, `listen`, `accept`, `accept4`, `sendto`, `sendmsg`, `sendmmsg`, `recvfrom`, `recvmsg`, `shutdown`, `getsockname`, `getpeername`, `setsockopt`, `getsockopt` | TCP e UDP, vedere [Rete](#rete). Tra programmi dello stesso computer solo coppie già collegate, senza confini tra i messaggi |
 | Cartelle | `stat`, `lstat`, `fstat`, `newfstatat`, `statx`, `access`, `faccessat`, `faccessat2`, `getdents64`, `getcwd`, `chdir`, `fchdir`, `mkdir`, `mkdirat`, `rmdir`, `unlink`, `unlinkat`, `rename`, `renameat`, `renameat2`, `readlink`, `readlinkat` | Nessun collegamento, simbolico o no |
@@ -35,7 +35,7 @@ Il traduttore verifica comunque ogni indirizzo ricevuto: uno sbagliato diventa l
 | Memoria | `mmap`, `munmap`, `mprotect`, `mremap`, `madvise`, `brk` | Di un file si ottiene una copia: le modifiche condivise danno `ENODEV`. Mai scrivibile ed eseguibile insieme: l'errore è `EACCES` |
 | Tempo | `clock_gettime`, `clock_getres`, `gettimeofday`, `time`, `nanosleep`, `clock_nanosleep` | Data, tempo dall'avvio |
 | Processo | `exit`, `exit_group`, `getpid`, `gettid`, `getppid`, `getuid`, `getgid`, `geteuid`, `getegid`, `arch_prctl`, `prctl`, `set_tid_address`, `set_robust_list`, `sched_yield`, `sched_getaffinity`, `uname`, `getrlimit`, `prlimit64`, `getrandom` | Numeri fittizi per processo e utente |
-| Altri programmi | `fork`, `vfork`, `clone` con gli stessi effetti, `execve`, `wait4`, `setsid`, `setpgid`, `getpgid`, `getpgrp` | Gli script indicano nella prima riga il programma che li legge |
+| Altri programmi | `fork`, `vfork`, `clone` con gli stessi effetti, `execve`, `wait4`, `setsid`, `getsid`, `setpgid`, `getpgid`, `getpgrp` | Gli script indicano nella prima riga il programma che li legge |
 | Thread | `clone` con memoria, file e segnali in comune, `futex` per attese, risvegli, spostamenti e gruppi | Nessun blocco con priorità ereditata. `execve` riesce solo con un thread, o dopo `vfork` |
 | Segnali | `rt_sigaction`, `rt_sigprocmask`, `rt_sigpending`, `rt_sigsuspend`, `rt_sigtimedwait`, `rt_sigreturn`, `sigaltstack`, `kill`, `tkill`, `tgkill`, `pause`, `alarm`, `getitimer`, `setitimer` | Vedere [Segnali](#segnali) |
 
@@ -52,15 +52,14 @@ Differenze da ricordare:
 
 Un programma può ricevere i segnali in una propria funzione, ignorarli, bloccarli o attenderli. Raggiungono un solo thread o tutto il processo, e interrompono le attese come su Linux; con `SA_RESTART` la chiamata ricomincia.
 
-Li può inviare a sé stesso, ai programmi che ha avviato e a quello che ha avviato lui. Il kernel non li conosce: i due processi hanno in comune una pagina con un contatore per segnale, e un evento per avvisarsi. Un segnale che termina il programma ha effetto subito, anche se il programma non chiama più il sistema.
+Li può inviare a sé stesso, ai programmi che ha avviato e a quello che ha avviato lui. Il kernel non li conosce: i due processi hanno in comune una pagina con un contatore per segnale, e un evento per avvisarsi. Un segnale che termina il programma ha effetto subito. `SIGSTOP` e Ctrl+Z lo sospendono, `SIGCONT` lo riprende.
 
 Limiti:
 
-- la funzione inizia alla fine di una chiamata o durante un'attesa: un thread che calcola senza chiamare il sistema la esegue solo alla prima chiamata;
+- mentre il programma calcola senza chiamare il sistema, la funzione inizia dopo qualche millisecondo; la fine di un programma avviato si scopre solo alla chiamata successiva;
 - un accesso vietato o un altro errore del processore termina il programma, anche se una funzione dovrebbe riceverlo;
-- nessun segnale sospende un programma: quelli che lo farebbero lo terminano, se non li riceve o ignora;
 - più segnali uguali in attesa contano come uno, anche per i numeri da 32 a 64;
-- `kill` con un gruppo raggiunge solo il processo e quelli che ha avviato.
+- senza un terminale, `kill` con un gruppo raggiunge solo il processo e quelli che ha avviato.
 
 ## Copia di un processo
 
@@ -87,7 +86,7 @@ Limiti:
 
 ## File
 
-Il programma vede solo le cartelle ricevute, nei percorsi scelti da chi lo avvia; la radice elenca queste e nient'altro. Esistono in più `/dev/null`, `/dev/zero`, `/dev/random`, `/dev/urandom` e `/proc/self/exe`. Ogni file sembra leggibile, modificabile ed eseguibile: decide poi il servizio dei file.
+Il programma vede solo le cartelle ricevute, nei percorsi scelti da chi lo avvia; la radice elenca queste e nient'altro. Esistono in più `/dev/tty`, se c'è un terminale, `/dev/null`, `/dev/zero`, `/dev/random`, `/dev/urandom` e `/proc/self/exe`. Ogni file sembra leggibile, modificabile ed eseguibile: decide poi il servizio dei file.
 
 ## Prove
 
@@ -97,6 +96,7 @@ Il programma vede solo le cartelle ricevute, nei percorsi scelti da chi lo avvia
 - `cargo nova run --scenario linux-pacchetti`: la shell e le sue librerie installate come applicazione, con e senza il permesso di usare la rete;
 - `cargo nova run --scenario linux-comandi` e `linux-strumenti`: i [programmi di Ubuntu](programmi-provati.md), avviati da `bash`;
 - `cargo nova run --scenario linux-shell`: la shell `dash` e i comandi `cat`, `tr`, `wc` e `head` di Ubuntu eseguono uno script con cicli, funzioni, flussi, sostituzioni e segnali;
+- `cargo nova run --scenario linux-terminale`: `bash`, `less` e `nano` di Ubuntu usati da un [terminale](terminale.md);
 - `cargo nova run --scenario linux-rete`: con entrambe le librerie C e una rete simulata, connessioni e messaggi verso l'esterno, tempi massimi, connessioni rifiutate, nomi, servizi locali con IPv4 e IPv6 usati anche da un altro processo, un solo thread che serve più connessioni con `epoll`, e `select`; senza il canale la rete è negata;
 - `cargo nova run --scenario linux-segnali`: con entrambe le librerie C, funzioni con registri vettoriali e stack propri, segnali bloccati e attesi, letture e attese interrotte o ricominciate, timer, invii tra thread, verso programmi avviati e verso chi li ha avviati;
 - `cargo nova run --scenario linux-thread`: con entrambe le librerie C, blocchi contesi, attese con scadenza, flussi tra thread, file e altri programmi usati insieme, 100 thread in successione, fine del programma con un thread ancora attivo.

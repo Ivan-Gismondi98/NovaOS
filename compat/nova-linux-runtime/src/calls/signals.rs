@@ -1,8 +1,7 @@
 //! Segnali: chi li riceve, che effetto hanno e come raggiungono una funzione del programma.
 //!
-//! Un segnale arriva solo alla fine di una chiamata o durante un'attesa: un thread che calcola senza mai
-//! chiamare il sistema lo riceve alla prima chiamata. Fa eccezione la fine decisa da un altro processo, che è
-//! immediata. Gli errori del processore, come un accesso vietato, terminano sempre il programma.
+//! Un segnale arriva alla fine di una chiamata, durante un'attesa o, con un'interruzione del kernel, mentre il
+//! programma calcola: vedere [`Linux::arm`]. La fine decisa da un altro processo è immediata. Gli errori del processore, come un accesso vietato, terminano sempre il programma.
 
 use alloc::rc::Rc;
 use alloc::vec::Vec;
@@ -11,24 +10,32 @@ use core::arch::x86_64::__cpuid;
 use core::time::Duration;
 
 use nova_linux_abi::{Errno, encode, number};
+use nova_linux_signals::{SIGNALS, bit};
+use nova_rt::placed;
 
-use super::{BAD_ACCESS, Linux, NANOSECONDS, Registers, USER, duration};
-use crate::links::{SIGNALS, bit};
-use crate::processes::Status;
+use super::{
+    BAD_ACCESS, Linux, NANOSECONDS, RED_ZONE, Registers, USER, duration, receive_interruption,
+};
+use crate::processes::{OUTSIDE, Status};
 use crate::threads::{Event, Pause, ThreadSignals, is_past};
 
-pub(super) const KILL: u64 = 9;
+pub(super) use nova_linux_signals::KILL;
+
 pub(super) const PIPE: u64 = 13;
 const ALARM: u64 = 14;
 const CHILD: u64 = 17;
+const RESUME: u64 = 18;
 const STOP: u64 = 19;
+/// Sospendono il programma. I primi due sono Ctrl+Z e la lettura di chi non è in primo piano.
+const POLITE_STOPS: u64 = bit(20) | bit(21) | bit(22);
+const STOPS: u64 = bit(STOP) | POLITE_STOPS;
 /// Istruzione errata, accesso fuori dai limiti, calcolo errato e accesso vietato: la libreria standard di Rust
 /// ne riceve due in ogni programma, solo per spiegare un errore.
 const EXCEPTIONS: u64 = bit(4) | bit(7) | bit(8) | bit(11);
 const NEVER_BLOCKED: u64 = bit(KILL) | bit(STOP);
 /// Senza una funzione propria non hanno effetto: figlio terminato, ripresa, dati urgenti e finestra
 /// ridimensionata.
-const HARMLESS: u64 = bit(CHILD) | bit(18) | bit(23) | bit(28);
+const HARMLESS: u64 = bit(CHILD) | bit(RESUME) | bit(23) | bit(28);
 
 /// Azioni al posto di una funzione.
 const DEFAULT: u64 = 0;
@@ -52,8 +59,6 @@ const VECTORS: usize = REGISTERS + 23;
 const MASK: usize = CONTEXT + 37;
 const INFORMATION: usize = CONTEXT + 38;
 const FRAME: usize = INFORMATION + 16;
-/// Byte sotto lo stack che il programma può usare senza spostarlo.
-const RED_ZONE: u64 = 128;
 
 /// Che cosa si sa di un segnale in attesa.
 #[derive(Clone, Copy, Default)]
@@ -294,16 +299,18 @@ impl Linux {
         {
             let signals = &self.signals;
             let fatal = signals.select(|signal, action| {
-                action[0] == DEFAULT && (HARMLESS & bit(signal) == 0 || signal == KILL)
+                action[0] == DEFAULT && (HARMLESS | STOPS) & bit(signal) == 0
             });
             link.set_fatal(fatal & !signals.blocked_by_all());
         }
     }
 
-    fn is_ignored(&self, signal: u64) -> bool {
+    pub(super) fn is_ignored(&self, signal: u64) -> bool {
+        // Nessuno potrebbe riprendere il primo processo.
+        let is_polite = POLITE_STOPS & bit(signal) != 0 && self.processes.parent == OUTSIDE;
         match self.signals.actions[signal as usize - 1][0] {
             IGNORE => true,
-            DEFAULT => HARMLESS & bit(signal) != 0,
+            DEFAULT => HARMLESS & bit(signal) != 0 || is_polite,
             _ => false,
         }
     }
@@ -339,6 +346,9 @@ impl Linux {
 
     /// Un segnale per tutto il processo, o solo per `thread`.
     fn post(&mut self, signal: u64, thread: Option<Rc<ThreadSignals>>, information: Information) {
+        if signal == RESUME {
+            self.set_stopped(None);
+        }
         let is_accepted = match &thread {
             Some(thread) => thread.accepts(signal),
             None => (self.signals.threads.iter()).any(|thread| thread.accepts(signal)),
@@ -351,7 +361,7 @@ impl Linux {
             }
             // Finisce subito, anche se il thread che lo riceverebbe non chiama il sistema.
             if !is_wanted && self.signals.actions[signal as usize - 1][0] == DEFAULT {
-                self.ending = Some(Status::Signal(signal as u8));
+                self.finish(signal);
                 return;
             }
         }
@@ -366,6 +376,27 @@ impl Linux {
                 self.announce(bit(signal));
             }
         }
+    }
+
+    /// L'effetto di un segnale senza una funzione propria: sospende o termina il programma.
+    fn finish(&mut self, signal: u64) {
+        if STOPS & bit(signal) != 0 {
+            self.set_stopped(Some(signal as u8));
+        } else {
+            self.ending = Some(Status::Signal(signal as u8));
+        }
+    }
+
+    /// Sospende il programma con il segnale indicato, o lo riprende.
+    fn set_stopped(&mut self, signal: Option<u8>) {
+        if self.is_stopped == signal.is_some() {
+            return;
+        }
+        self.is_stopped = signal.is_some();
+        if let Some(link) = &self.processes.up {
+            link.set_stopped(signal);
+        }
+        self.wake_all();
     }
 
     /// Un segnale dovuto alla chiamata in corso.
@@ -386,6 +417,12 @@ impl Linux {
         }
         let own = self.processes.number;
         let target = i64::from(target as i32);
+        if target <= 0
+            && target != -1
+            && let Some(result) = self.signal_group(target.unsigned_abs(), signal)
+        {
+            return result;
+        }
         if target == 0 || target == -1 || target.unsigned_abs() == own && target < 0 {
             self.processes.send_to_all(signal)?;
             if signal != 0 && target != -1 {
@@ -442,6 +479,10 @@ impl Linux {
         if self.is_waiting_for_children() {
             self.processes.update();
         }
+        if self.processes.update_stopped() {
+            // Lo può attendere un altro thread.
+            self.wake_all();
+        }
         for (process, signals) in self.processes.receive() {
             for signal in 1..=SIGNALS as u64 {
                 if signals & bit(signal) != 0 {
@@ -458,6 +499,8 @@ impl Linux {
             let (code, status) = match status {
                 Status::Code(code) => (1, code),
                 Status::Signal(signal) => (2, signal),
+                Status::Stopped(signal) => (5, signal),
+                Status::Resumed => (6, RESUME as u8),
             };
             let information = Information {
                 code,
@@ -486,6 +529,21 @@ impl Linux {
         self.signals.actions[CHILD as usize - 1][0] > IGNORE
             || (self.signals.threads.iter())
                 .any(|thread| (thread.blocked.get() | thread.wanted.get()) & bit(CHILD) != 0)
+    }
+
+    /// Fa arrivare i segnali anche mentre questo thread calcola senza chiamare il sistema. Un errore toglie solo questo.
+    pub(super) fn arm(&mut self) {
+        let deadline = self.signals.timer.map(|(deadline, _)| deadline);
+        if self.thread.armed == Some(deadline) {
+            return;
+        }
+        self.thread.armed = Some(deadline);
+        let alarm = self.thread.signals.alarm();
+        let inbox = self.processes.inbox().ok();
+        let events = [alarm.as_deref(), inbox.as_deref()];
+        let entry = receive_interruption as *const () as usize;
+        // SAFETY: la funzione conserva i registri, e `run_thread` ha già stabilito lo stack.
+        let _ = unsafe { placed::interrupt_on(entry, events, deadline) };
     }
 
     /// Fa finire la pausa anche quando arriva un segnale.
@@ -545,7 +603,7 @@ impl Linux {
                 continue;
             }
             if action[0] == DEFAULT {
-                self.ending = Some(Status::Signal(signal as u8));
+                self.finish(signal);
                 return;
             }
             if pause.take().is_some() {
@@ -684,6 +742,8 @@ impl Linux {
         registers.flags &= !CLEARED_FLAGS;
         registers.instruction = function;
         registers.stack = start;
+        // All'inizio di una funzione gli altri registri non contano.
+        self.thread.is_exact = false;
         Ok(())
     }
 

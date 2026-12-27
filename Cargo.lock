@@ -1182,8 +1182,17 @@ name = "nova-linux-runtime"
 version = "0.0.0"
 dependencies = [
  "nova-linux-abi",
+ "nova-linux-signals",
  "nova-net-client",
  "nova-program",
+ "nova-rt",
+ "nova-terminal-client",
+]
+
+[[package]]
+name = "nova-linux-signals"
+version = "0.0.0"
+dependencies = [
  "nova-rt",
 ]
 
@@ -1814,6 +1823,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-terminal"
+version = "0.0.0"
+
+[[package]]
+name = "nova-terminal-client"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "nova-terminal",
+]
+
+[[package]]
+name = "nova-terminal-host"
+version = "0.0.0"
+dependencies = [
+ "nova-linux-signals",
+ "nova-rt",
+ "nova-terminal",
+ "nova-terminal-client",
+]
+
+[[package]]
 name = "nova-test-program"
 version = "0.0.0"
 dependencies = [
@@ -1854,6 +1885,9 @@ dependencies = [
  "nova-sound-driver",
  "nova-sound-port",
  "nova-supervision",
+ "nova-terminal",
+ "nova-terminal-client",
+ "nova-terminal-host",
  "nova-usb-driver",
  "nova-vfs",
  "nova-virtio",

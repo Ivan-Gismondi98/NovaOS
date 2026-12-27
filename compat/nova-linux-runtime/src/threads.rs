@@ -11,11 +11,11 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use core::time::Duration;
 
 use nova_linux_abi::Errno;
+use nova_linux_signals::bit;
 use nova_rt::ipc::{self, Handle, wait};
 use nova_rt::{MAX_WAIT, thread};
 
 use crate::files::Open;
-use crate::links::bit;
 use crate::sockets::Waited;
 
 /// Stato di un solo thread.
@@ -32,6 +32,10 @@ pub(crate) struct ThreadState {
     /// Base di `fs`, con cui il programma raggiunge i dati del thread.
     pub(crate) data: u64,
     pub(crate) progress: Progress,
+    /// Il programma riprende da un punto qualsiasi, dove usa anche i registri che una chiamata può cambiare.
+    pub(crate) is_exact: bool,
+    /// Scadenza già indicata al kernel, vedere `Linux::arm`.
+    pub(crate) armed: Option<Option<Duration>>,
 }
 
 /// Segnali di un solo thread. Li usano anche gli altri, sempre con il blocco.

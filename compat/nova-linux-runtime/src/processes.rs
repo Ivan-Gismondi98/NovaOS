@@ -11,17 +11,18 @@ use core::mem;
 use core::time::Duration;
 
 use nova_linux_abi::Errno;
+use nova_linux_signals::{Ends, KILL, Link};
 use nova_net_client::SERVICE;
 use nova_program::startup::{Kind, send};
 use nova_rt::ipc::{Channel, Event, Handle};
 use nova_rt::process::{Launch, Outcome, Process, Program};
 use nova_rt::{CallError, Rights};
+use nova_terminal_client::{self as terminal, Terminal};
 
 use crate::files::Files;
-use crate::links::{Ends, Link};
 
-/// Numero del primo processo. I successivi crescono da quello che li avvia.
-pub(crate) const FIRST: u64 = 100;
+/// Numero di chi ha avviato il primo processo, che non è un programma per Linux.
+pub(crate) const OUTSIDE: u64 = 1;
 /// Processi avviati e non ancora attesi: se ne possono attendere 64 insieme.
 const MAX_CHILDREN: usize = 60;
 /// Il limite vero è quello di chi ha avviato l'applicazione.
@@ -39,6 +40,10 @@ const KILLED: u8 = 9;
 pub(crate) enum Status {
     Code(u8),
     Signal(u8),
+    /// Non è finito: un segnale lo ha sospeso.
+    Stopped(u8),
+    /// Riprende dopo una sospensione.
+    Resumed,
 }
 
 impl Status {
@@ -47,6 +52,7 @@ impl Status {
         match self {
             Self::Code(code) => code.into(),
             Self::Signal(signal) => SIGNAL_CODE + u32::from(signal),
+            Self::Stopped(_) | Self::Resumed => SIGNAL_CODE + u32::from(ABORTED),
         }
     }
 
@@ -76,6 +82,8 @@ impl Status {
         match self {
             Self::Code(code) => u32::from(code) << 8,
             Self::Signal(signal) => signal.into(),
+            Self::Stopped(signal) => u32::from(signal) << 8 | 0x7f,
+            Self::Resumed => 0xffff,
         }
     }
 }
@@ -86,6 +94,9 @@ enum State {
         link: Box<Link>,
         /// Segnale con cui è stato fermato.
         signal: Option<u8>,
+        /// Ultimo valore di `Link::stopped`, e novità che nessuno ha ancora atteso.
+        state: u32,
+        change: Option<Status>,
     },
     Ended(Status),
 }
@@ -116,6 +127,7 @@ pub(crate) struct Processes {
     /// Percorso del traduttore, da eseguire in ogni nuovo processo.
     path: Vec<u8>,
     translator: Option<Program>,
+    terminal: Option<Rc<Terminal>>,
     /// Segnalato quando un altro processo invia un segnale a questo.
     inbox: Option<Rc<Event>>,
     /// Collegamento con chi ha avviato questo processo.
@@ -129,7 +141,12 @@ pub(crate) struct Processes {
 }
 
 impl Processes {
-    pub(crate) fn new(number: u64, parent: u64, path: Vec<u8>) -> Self {
+    pub(crate) fn new(
+        number: u64,
+        parent: u64,
+        path: Vec<u8>,
+        terminal: Option<Rc<Terminal>>,
+    ) -> Self {
         Self {
             number,
             parent,
@@ -137,6 +154,7 @@ impl Processes {
             next: number + 1,
             path,
             translator: None,
+            terminal,
             inbox: None,
             up: None,
             sets: [0; 2],
@@ -151,7 +169,11 @@ impl Processes {
         self.sets = sets;
     }
 
-    fn inbox(&mut self) -> Result<Rc<Event>, Errno> {
+    pub(crate) fn terminal(&self) -> Option<&Terminal> {
+        self.terminal.as_deref()
+    }
+
+    pub(crate) fn inbox(&mut self) -> Result<Rc<Event>, Errno> {
         if self.inbox.is_none() {
             let event = Event::new().map_err(|_| Errno::NoMemory)?;
             self.inbox = Some(Rc::new(event));
@@ -164,17 +186,28 @@ impl Processes {
         if self.children.len() >= MAX_CHILDREN {
             return Err(Errno::TryAgain);
         }
-        Ok(self.new_number())
+        match &self.terminal {
+            Some(terminal) => terminal.reserve(self.number).map_err(convert),
+            None => self.new_number(),
+        }
     }
 
-    /// Numero mai usato, anche per un thread.
-    pub(crate) fn new_number(&mut self) -> u64 {
+    /// Numero mai usato, anche per un thread. Con un terminale non lo ha nessun altro processo.
+    pub(crate) fn new_number(&mut self) -> Result<u64, Errno> {
+        if let Some(terminal) = &self.terminal {
+            return terminal.unique_number().map_err(convert);
+        }
         let number = self.next;
         self.next += 1;
-        number
+        Ok(number)
     }
 
+    /// Un processo finito senza mai partire davvero.
     pub(crate) fn add_ended(&mut self, number: u64, status: Status) {
+        if let Some(terminal) = &self.terminal {
+            // Senza terminale non c'è nulla da togliere.
+            let _ = terminal.remove(number);
+        }
         self.children.push((number, State::Ended(status)));
         self.finished.push((number, status));
     }
@@ -197,9 +230,17 @@ impl Processes {
         }
         let translator = self.translator.as_ref().ok_or(Errno::NoMemory)?;
         let is_copy = matches!(content, Content::Copy(_));
-        let (link, ends) = Link::new(&inbox, ignored, blocked)?;
+        let created = Link::new(&inbox, ignored, blocked);
+        let (link, ends, others) = created.map_err(|_| Errno::NoMemory)?;
         let (process, channel) = start(translator, [number, self.number], is_copy)?;
-        let result = give(&channel, &self.path, path, content, files, ends);
+        let added = match &self.terminal {
+            Some(terminal) => terminal.add(number, others, &process).map_err(convert),
+            None => Ok(()),
+        };
+        let result = added.and_then(|()| {
+            let terminal = self.terminal.as_deref();
+            give(&channel, &self.path, path, content, files, ends, terminal)
+        });
         if let Err(error) = result {
             let _ = process.stop();
             return Err(error);
@@ -208,9 +249,35 @@ impl Processes {
             process,
             link: Box::new(link),
             signal: None,
+            state: 0,
+            change: None,
         };
         self.children.push((number, state));
         Ok(())
+    }
+
+    /// Cerca i processi sospesi o ripresi. Vero se ce ne sono di nuovi.
+    pub(crate) fn update_stopped(&mut self) -> bool {
+        let mut is_changed = false;
+        for (number, state) in &mut self.children {
+            if let State::Running {
+                link,
+                state,
+                change,
+                ..
+            } = state
+            {
+                let (now, signal) = link.stopped();
+                if now != *state {
+                    *state = now;
+                    let status = signal.map_or(Status::Resumed, Status::Stopped);
+                    *change = Some(status);
+                    self.finished.push((*number, status));
+                    is_changed = true;
+                }
+            }
+        }
+        is_changed
     }
 
     /// Cerca i processi appena finiti.
@@ -220,11 +287,13 @@ impl Processes {
                 process,
                 link,
                 signal,
+                ..
             } = state
                 && let Ok(Some(outcome)) = process.outcome()
             {
+                let signal = signal.or(link.ended_by());
                 let status = match (outcome, signal) {
-                    (Outcome::Stopped, Some(signal)) => Status::Signal(*signal),
+                    (Outcome::Stopped, Some(signal)) => Status::Signal(signal),
                     _ => Status::from_outcome(outcome),
                 };
                 // Può averne inviati subito prima di finire.
@@ -235,15 +304,25 @@ impl Processes {
         }
     }
 
-    /// Cerca un processo finito, quello indicato o uno qualsiasi, e lo dimentica.
-    pub(crate) fn check(&mut self, wanted: Option<u64>) -> Result<Check, Errno> {
+    /// Cerca un processo finito, quello indicato o uno qualsiasi, e lo dimentica. `accepts` indica quali novità contano
+    /// tra quelle di un processo ancora attivo.
+    pub(crate) fn check(
+        &mut self,
+        wanted: Option<u64>,
+        accepts: impl Fn(Status) -> bool,
+    ) -> Result<Check, Errno> {
         let matches = |number: u64| wanted.is_none_or(|wanted| wanted == number);
         self.update();
+        self.update_stopped();
         let mut running = Vec::new();
-        for (index, (number, state)) in self.children.iter().enumerate() {
+        for (index, (number, state)) in self.children.iter_mut().enumerate() {
             match state {
                 _ if !matches(*number) => {}
-                State::Running { process, .. } => running.push(process),
+                State::Running { change, .. } if change.is_some_and(&accepts) => {
+                    let status = change.take().map_or(0, Status::encode);
+                    return Ok(Check::Ended(*number, status));
+                }
+                State::Running { process, .. } => running.push(&*process),
                 State::Ended(status) => {
                     let result = Check::Ended(*number, status.encode());
                     self.children.remove(index);
@@ -306,12 +385,20 @@ impl Processes {
     }
 }
 
+fn convert(error: terminal::Error) -> Errno {
+    match error {
+        terminal::Error::NotFound => Errno::Search,
+        terminal::Error::Refused => Errno::TryAgain,
+        terminal::Error::Closed => Errno::Io,
+    }
+}
+
 fn deliver(state: &mut State, signal: u64) -> Result<(), Errno> {
-    const KILL: u64 = 9;
     if let State::Running {
         process,
         link,
         signal: sent,
+        ..
     } = state
         && signal != 0
     {
@@ -365,6 +452,7 @@ fn give(
     content: &Content<'_>,
     files: &mut Files,
     signals: Ends,
+    terminal: Option<&Terminal>,
 ) -> Result<(), Errno> {
     let send = |kind, data: &[u8], handle| {
         send(channel, kind, data, handle, TIMEOUT).map_err(|_| Errno::Io)
@@ -391,6 +479,10 @@ fn give(
     }
     if let Some(network) = files.share_network() {
         send(Kind::Service, SERVICE.as_bytes(), Some(network.0.0))?;
+    }
+    if let Some(terminal) = terminal {
+        let channel = terminal.share().map_err(convert)?;
+        send(Kind::Service, terminal::SERVICE.as_bytes(), Some(channel.0))?;
     }
     for handle in signals {
         send(Kind::Signals, b"", Some(handle))?;

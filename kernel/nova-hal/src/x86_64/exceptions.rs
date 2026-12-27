@@ -658,9 +658,19 @@ unsafe extern "C" fn dispatch(frame: *mut Frame) {
     }
     if usize::from(vector) >= VECTORS {
         interrupts::dispatch(vector);
-        // SAFETY: garantito da chi chiama.
-        if unsafe { (*frame).is_user() } {
-            user::before_return();
+        // SAFETY: garantito da chi chiama; il riferimento non sopravvive al blocco.
+        let frame = unsafe { &mut *frame };
+        if frame.is_user() {
+            let position = user::Position {
+                instruction: frame.rip,
+                stack: frame.rsp,
+                flags: frame.rflags,
+            };
+            if let Some(redirection) = user::before_return(Some(position)) {
+                frame.rip = redirection.entry;
+                frame.rsp = redirection.stack;
+                frame.rflags = user::FLAGS;
+            }
         }
         return;
     }
@@ -680,7 +690,7 @@ unsafe extern "C" fn dispatch(frame: *mut Frame) {
             frame.r11 = frame.rsp;
             frame.rip = redirection.entry;
             frame.rsp = redirection.stack;
-            user::before_return();
+            let _ = user::before_return(None);
             return;
         }
     }
@@ -703,7 +713,7 @@ unsafe extern "C" fn dispatch(frame: *mut Frame) {
         handler(&exception);
     }
     if exception.is_from_user() {
-        user::before_return();
+        let _ = user::before_return(None);
     }
 }
 

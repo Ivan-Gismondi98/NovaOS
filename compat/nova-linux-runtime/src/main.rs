@@ -12,7 +12,6 @@ extern crate alloc;
 
 mod calls;
 mod files;
-mod links;
 mod load;
 mod memory;
 mod polls;
@@ -21,16 +20,18 @@ mod sockets;
 mod startup;
 mod threads;
 
+use alloc::rc::Rc;
 use core::arch::naked_asm;
 
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle};
 use nova_rt::log_format;
+use nova_terminal_client::Terminal;
 
 use calls::Linux;
 use files::Files;
-use links::Link;
 use load::Refusal;
+use nova_linux_signals::{FIRST, Link};
 use processes::Processes;
 use startup::Environment;
 
@@ -66,9 +67,13 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
         state,
         signals,
         network,
+        terminal,
         streams,
     } = environment;
-    let Ok(mut files) = Files::new(folders, &directory, streams, network) else {
+    // Senza un terminale il programma può comunque funzionare.
+    let terminal = terminal.and_then(|channel| Terminal::connect(channel).ok());
+    let terminal = terminal.map(Rc::new);
+    let Ok(mut files) = Files::new(folders, &directory, streams, network, terminal.clone()) else {
         panic!("cartelle non utilizzabili");
     };
     if files.inherit(inherited).is_none() {
@@ -78,10 +83,10 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
     let translator = arguments.next().unwrap_or_default();
     let path = arguments.next().unwrap_or_default();
     let (number, parent) = match number {
-        0 => (processes::FIRST, 1),
+        0 => (FIRST, processes::OUTSIDE),
         _ => (number, parent),
     };
-    let mut processes = Processes::new(number, parent, translator);
+    let mut processes = Processes::new(number, parent, translator, terminal);
     if !signals.is_empty() {
         let Some(link) = signals.try_into().ok().and_then(Link::receive) else {
             panic!("collegamento per i segnali errato");

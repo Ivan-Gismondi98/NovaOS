@@ -115,6 +115,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "linux-rete" => check_linux_network(info),
         "linux-segnali" => check_files(info, Behavior::RunLinuxSignals),
         "linux-shell" => check_files(info, Behavior::RunLinuxShell),
+        "linux-terminale" => check_files(info, Behavior::RunLinuxTerminal),
         "linux-thread" => check_files(info, Behavior::RunLinuxThreads),
         "volumi" | "settori-grandi" => check_volumes(info),
         "sistema" => check_system(info),
@@ -720,7 +721,7 @@ impl Random {
 }
 
 /// Pagine a disposizione di ogni processo di prova.
-const PROCESS_PAGES: usize = 320;
+const PROCESS_PAGES: usize = 384;
 /// Pagine di un'immagine 4K con quattro byte per punto.
 const IMAGE_PAGES: usize = 3840 * 2160 * 4 / PAGE_SIZE as usize;
 
@@ -1509,6 +1510,7 @@ fn check_files(info: &BootInfo<'_>, behavior: Behavior) {
             Behavior::RunLinuxDynamic
             | Behavior::RunLinuxThreads
             | Behavior::RunLinuxShell
+            | Behavior::RunLinuxTerminal
             | Behavior::RunLinuxSignals => 96 * PROCESS_PAGES,
             _ => 48 * PROCESS_PAGES,
         },

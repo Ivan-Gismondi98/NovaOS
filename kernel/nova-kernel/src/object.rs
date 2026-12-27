@@ -70,7 +70,7 @@ impl Object {
     /// Indica se un'attesa può finire. Se l'oggetto è un evento, ne consuma il segnale.
     pub(crate) fn take_ready(&self) -> bool {
         match self {
-            Self::Event(event) => event.signaled.swap(false, Ordering::SeqCst),
+            Self::Event(event) => event.take(),
             Self::Endpoint(endpoint) => endpoint.has_news(),
             Self::Process(process) => process.has_ended(),
             Self::Thread(thread) => thread.ended.load(Ordering::SeqCst),
@@ -260,5 +260,10 @@ impl Event {
     pub(crate) fn signal(&self) {
         self.signaled.store(true, Ordering::SeqCst);
         self.waiters.wake_all();
+    }
+
+    /// Se è segnalato, smette di esserlo.
+    pub(crate) fn take(&self) -> bool {
+        self.signaled.swap(false, Ordering::SeqCst)
     }
 }

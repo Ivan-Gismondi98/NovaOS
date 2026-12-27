@@ -172,6 +172,8 @@ fn kinds(call: Call) -> [Kind; 3] {
         Call::CreateProgram => [Program, Length, Any],
         Call::PlaceMemory | Call::ProtectMemory => [Placed, Length, Small],
         Call::RedirectCalls => [Address, Address, Any],
+        Call::InterruptProgram => [Address, Handles, Any],
+        Call::GetInterrupted => [Address, Any, Any],
     }
 }
 
@@ -364,7 +366,7 @@ fn choose(random: &mut Random) -> u64 {
         0..=2 => Call::Close as u64,
         3 => Call::Unmap as u64,
         _ if random.one_in(100) => any(random),
-        _ => random.below(43),
+        _ => random.below(45),
     }
 }
 
@@ -499,7 +501,7 @@ pub(crate) fn run(handle: u64, argument: u64) {
     if generation == 0 && argument.is_multiple_of(20) {
         let accepted = ACCEPTED.load(Ordering::Relaxed).count_ones();
         let _ = nova_rt::log_format(format_args!(
-            "Chiamate riuscite almeno una volta: {accepted} su 43"
+            "Chiamate riuscite almeno una volta: {accepted} su 45"
         ));
     }
 }

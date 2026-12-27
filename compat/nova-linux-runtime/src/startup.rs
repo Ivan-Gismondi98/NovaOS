@@ -24,6 +24,8 @@ pub(crate) struct Environment {
     pub(crate) state: Vec<u8>,
     /// Servizio di rete, se il programma può usarlo.
     pub(crate) network: Option<Network>,
+    /// Terminale, se il programma ne ha uno.
+    pub(crate) terminal: Option<Channel>,
     /// Vedere `Link::receive`.
     pub(crate) signals: Vec<Handle>,
     /// Ingresso, uscita ed errori.
@@ -42,6 +44,7 @@ impl Environment {
             state: Vec::new(),
             signals: Vec::new(),
             network: None,
+            terminal: None,
             streams: [const { Source::Null }; 3],
         };
         let mut buffer = [0; MAX_LENGTH];
@@ -68,6 +71,9 @@ impl Environment {
                 Kind::File => environment.inherited.push((data, handle)),
                 Kind::Service if data == SERVICE.as_bytes() => {
                     environment.network = Some(Network(Channel(handle?)));
+                }
+                Kind::Service if data == nova_terminal_client::SERVICE.as_bytes() => {
+                    environment.terminal = Some(Channel(handle?));
                 }
                 // Il programma non saprebbe usare gli altri servizi di NOVA OS.
                 Kind::Part | Kind::Service => {}
