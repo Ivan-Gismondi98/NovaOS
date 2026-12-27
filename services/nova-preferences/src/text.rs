@@ -111,13 +111,17 @@ fn accent(text: &str) -> Result<Option<Color>, Error> {
 
 /// Nomi e valori di un testo, nell'ordine in cui compaiono.
 pub(crate) fn lines(text: &str) -> impl Iterator<Item = Result<(&str, &str), Error>> {
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(|line| {
-            let (name, value) = line.split_once('=').ok_or(Error::Line)?;
-            Ok((name.trim(), value.trim()))
-        })
+    text.lines().filter_map(line)
+}
+
+/// Nome e valore di una riga. `None` se non conta.
+pub(crate) fn line(text: &str) -> Option<Result<(&str, &str), Error>> {
+    let text = text.trim();
+    if text.is_empty() || text.starts_with('#') {
+        return None;
+    }
+    let parts = text.split_once('=').ok_or(Error::Line);
+    Some(parts.map(|(name, value)| (name.trim(), value.trim())))
 }
 
 impl Preferences {

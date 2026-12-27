@@ -10,7 +10,7 @@ use nova_ui::theme::ResolvedTheme;
 
 use crate::Settings;
 use crate::pages::{RESET, adjust, arrange, caption, group, heading, reset, unavailable};
-use crate::shortcuts;
+use crate::{profiles, shortcuts};
 
 const PROFILE: WidgetId = WidgetId::new("profilo");
 const NATURAL_SCROLL: WidgetId = WidgetId::new("scorrimento-naturale");
@@ -81,8 +81,14 @@ pub fn title_click_id(index: u32) -> WidgetId {
     TITLE_CLICK.item(index)
 }
 
+/// Nome di un profilo del sistema per l'utente.
+pub(crate) fn preset_name(preset: Preset) -> &'static str {
+    let found = PROFILES.iter().find(|(known, ..)| *known == preset);
+    found.map_or("", |(.., name)| name)
+}
+
 /// Nome di ciò a cui si assegna un'operazione.
-fn name(interaction: Interaction) -> String {
+pub(crate) fn name(interaction: Interaction) -> String {
     let click = match interaction {
         Interaction::Click { button, .. } => button,
         gesture => return capitalized(&gesture.label()),
@@ -126,6 +132,9 @@ impl Settings {
         if let Some(gesture) = self.assigning {
             return assign(gestures, gesture);
         }
+        if let Some(nodes) = self.show_profiles(gestures, theme) {
+            return nodes;
+        }
         let assistance = gestures.assistance();
         let profiles = (0..).zip(PROFILES).map(|(index, (preset, _, name))| {
             Node::radio(PROFILE.item(index), name, preset == gestures.preset())
@@ -148,6 +157,7 @@ impl Settings {
                 } else {
                     "Un profilo assegna insieme clic, scorrimento e gesti. Poi puoi cambiarne i dettagli."
                 }),
+                profiles::open_button(),
             ]),
             group([
                 heading("Mouse"),
@@ -401,7 +411,7 @@ fn assign(gestures: &Gestures, gesture: Interaction) -> Vec<Node> {
 }
 
 /// Un cursore ha poco posto per il valore: `1,30 s` ci sta, `1300 ms` no.
-fn seconds(milliseconds: u32) -> String {
+pub(crate) fn seconds(milliseconds: u32) -> String {
     format!("{},{:02} s", milliseconds / 1000, milliseconds % 1000 / 10)
 }
 

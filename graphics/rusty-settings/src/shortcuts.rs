@@ -71,7 +71,7 @@ pub fn shortcut_id(index: u32) -> WidgetId {
     SHORTCUT.item(index)
 }
 
-fn name(shortcut: Option<Interaction>) -> String {
+pub(crate) fn name(shortcut: Option<Interaction>) -> String {
     shortcut.map_or_else(|| "nessuna".into(), Interaction::label)
 }
 

@@ -32,10 +32,13 @@ use nova_ui::Options;
 
 use crate::{
     Connection, Entry, FirewallChange, Grant, MINIMUM, Permission, Question,
-    Refusal as UserRefusal, Role, SIZE, Services, Sounds, TITLE, User, facts, heard,
+    Refusal as UserRefusal, Role, SIZE, Services, Sounds, TITLE, User, facts, heard, list_profiles,
+    read_profile, save_profile,
 };
 
 const INSTALLED: &str = "/programmi/applicazioni";
+/// `Documenti/Profili` dell'utente.
+const PROFILES: &str = "/profili";
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);
 
@@ -290,6 +293,18 @@ impl Services for System {
 
     fn change_gestures(&mut self, text: &str) -> Result<(), String> {
         self.perform(|channel| channel.perform(&Preference::ChangeGestures(text), TIMEOUT))
+    }
+
+    fn profiles(&mut self) -> Result<Vec<String>, String> {
+        list_profiles(Path::new(PROFILES))
+    }
+
+    fn read_profile(&mut self, name: &str) -> Result<String, String> {
+        read_profile(Path::new(PROFILES), name)
+    }
+
+    fn save_profile(&mut self, name: &str, text: &str) -> Result<(), String> {
+        save_profile(Path::new(PROFILES), name, text)
     }
 
     fn applications(&mut self) -> Vec<Entry> {

@@ -1,15 +1,16 @@
 //! Come un utente vuole usare mouse, tasti e gesti.
 
-use alloc::string::ToString as _;
+use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
-use core::fmt;
+use core::cell::Cell;
+use core::{fmt, iter};
 
 use nova_interaction::{
     Assistance, Binding, Button, Context, Direction, Engine, Interaction, Operation, Preset,
     Profile, Scope,
 };
 
-use crate::text::{VERSION, lines, number};
+use crate::text::{VERSION, line, lines, number};
 use crate::{Error, MAX_TEXT};
 
 const PRESET: &str = "profilo";
@@ -21,6 +22,8 @@ const SIMPLE: &str = "solo-gesti-semplici";
 const GESTURE: &str = "gesto";
 const TITLE: &str = "titolo";
 const SHORTCUT: &str = "tasti";
+/// Dipendono dalla persona, non dal modo di lavorare: un profilo salvato non le contiene.
+const PERSONAL: [&str; 3] = [TIME, MOVEMENT, SIMPLE];
 /// Al posto della combinazione, per un'operazione senza scorciatoia.
 const NO_SHORTCUT: &str = "nessuna";
 
@@ -83,6 +86,15 @@ const SHORTCUTS: [Operation; 20] = [
     Operation::ResizeWindow,
     Operation::CloseWindow,
 ];
+
+/// Perché un profilo salvato non si può usare.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProfileError {
+    /// Numero della prima riga non valida, da 1.
+    Line(usize),
+    /// Righe valide che insieme non si possono applicare, oppure testo troppo lungo.
+    Whole,
+}
 
 /// Un profilo del sistema, con ciò che l'utente ha cambiato. È sempre utilizzabile: chi lo modifica passa da
 /// [`Self::changed`].
@@ -267,6 +279,49 @@ impl Gestures {
             return Err(Error::Version);
         }
         Self::default().apply(lines, true)
+    }
+
+    /// Il testo di un profilo da salvare o da portare su un altro computer.
+    #[must_use]
+    pub fn to_profile(&self) -> String {
+        let text = self.to_string();
+        let lines = text
+            .split_inclusive('\n')
+            .filter(|text| !matches!(line(text), Some(Ok((name, _))) if PERSONAL.contains(&name)));
+        lines.collect()
+    }
+
+    /// Le scelte che si avrebbero con un profilo salvato, che vale per intero o per nulla: può venire da altri.
+    pub fn with_profile(&self, text: &str) -> Result<Self, ProfileError> {
+        if text.len() > MAX_TEXT {
+            return Err(ProfileError::Whole);
+        }
+        let number = Cell::new(1);
+        let mut lines = (1..).zip(text.lines()).filter_map(|(index, text)| {
+            number.set(index);
+            line(text)
+        });
+        if lines.next() != Some(Ok(VERSION)) {
+            return Err(ProfileError::Line(number.get()));
+        }
+        let allowed = lines.map(|line| match line {
+            Ok((name, _)) if PERSONAL.contains(&name) => Err(Error::Name),
+            line => line,
+        });
+        // Dopo l'ultima riga gli errori riguardano l'insieme.
+        let end = iter::from_fn(|| {
+            number.set(0);
+            None
+        });
+        let own = Self {
+            assistance: self.assistance,
+            ..Self::default()
+        };
+        own.apply(allowed.chain(end), false)
+            .map_err(|_| match number.get() {
+                0 => ProfileError::Whole,
+                line => ProfileError::Line(line),
+            })
     }
 
     /// Applica alcune scelte, tutte o nessuna. Il testo non indica la versione. Un profilo nuovo toglie le modifiche

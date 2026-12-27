@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 28% fatto, 72% da fare.**
 
-Su 221 voci, 8 sono complete, 142 funzionano solo in QEMU e 71 sono da fare.
+Su 222 voci, 8 sono complete, 143 funzionano solo in QEMU e 71 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 221 voci, 8 sono complete, 142 funzionano solo in QEMU e 71 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 25% | 0 | 6 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 41% | 0 | 15 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 45 | 9 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 46 | 9 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -194,6 +194,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Su un portatile Intel, in QEMU con KVM, comporre un'immagine in Full HD richiede in media da 3 a 6 ms; in 4K, nel caso più pesante, da 12 a 14. Mentre si trascina una finestra in 4K, singole immagini arrivano a 29 ms: la causa è ancora da accertare.
 
 - Ogni utente sceglie che cosa fanno i gesti, da quattro profili o uno per uno. Il profilo Standard torna sempre con Ctrl+Alt+Esc.
+- Le proprie scelte si salvano con un nome, in un file da copiare su un altro computer. Prima di usare un profilo si legge che cosa cambia.
 - Doppio clic, clic centrale e clic destro sul titolo di una finestra possono ingrandirla, ridurla a icona o affiancarla, a scelta. Provato in QEMU.
 - Chi fa clic lentamente o non tiene ferma la mano allunga il tempo del doppio clic e delle pressioni, e allarga il movimento tollerato. La scelta vale subito in ogni applicazione, e si prova nella stessa pagina.
 

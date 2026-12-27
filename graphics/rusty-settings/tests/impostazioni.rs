@@ -6,6 +6,7 @@
 )]
 
 use std::cell::RefCell;
+use std::fs;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -25,7 +26,7 @@ use nova_ui::core::{Role, SemanticNode, Toggled};
 use nova_ui::theme::MinuteOfDay;
 use rusty_settings::{
     Connection, EVENTS, Entry, Event, FirewallChange, Grant, Page, Permission, Question, Refusal,
-    Services, Settings, Sounds, User, heard,
+    Services, Settings, Sounds, User, heard, list_profiles, read_profile, save_profile,
 };
 
 const CATALOG: &str = include_str!("../../../assets/audio/catalogo.txt");
@@ -35,6 +36,8 @@ const CATALOG: &str = include_str!("../../../assets/audio/catalogo.txt");
 struct World {
     preferences: Preferences,
     gestures: Gestures,
+    /// Nome e testo dei profili salvati.
+    profiles: Vec<(String, String)>,
     applications: Vec<Entry>,
     changes: usize,
     sounds: SoundPreferences,
@@ -125,6 +128,27 @@ impl Services for Fake {
         }
         world.gestures = world.gestures.changed(text).unwrap();
         world.changes += 1;
+        Ok(())
+    }
+
+    fn profiles(&mut self) -> Result<Vec<String>, String> {
+        let world = self.0.borrow();
+        Ok(world
+            .profiles
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect())
+    }
+
+    fn read_profile(&mut self, name: &str) -> Result<String, String> {
+        let world = self.0.borrow();
+        let found = world.profiles.iter().find(|(own, _)| own == name);
+        Ok(found.unwrap().1.clone())
+    }
+
+    fn save_profile(&mut self, name: &str, text: &str) -> Result<(), String> {
+        let mut world = self.0.borrow_mut();
+        world.profiles.push((name.into(), text.into()));
         Ok(())
     }
 
@@ -759,6 +783,90 @@ fn a_gesture_gets_another_operation() {
     assert!(button.disabled);
     window.click(Role::Button, "Ripristina i valori iniziali");
     assert_eq!(window.world.borrow().gestures, Gestures::default());
+}
+
+#[test]
+fn a_saved_profile_shows_its_changes_before_being_used() {
+    let mut window = Window::new(World::default());
+    window.click(Role::NavigationItem, "Interazione e gesti");
+    window.click(Role::Button, "3 dita verso l'alto: Nessuna azione");
+    window.click(Role::Radio, "Applicazioni");
+    window.click(Role::Button, "Fatto");
+    window.click(Role::Button, "Profili salvati");
+    assert!(window.has("Non ne hai ancora."));
+
+    window.fill(&[("Nome del profilo", "ufficio/1")]);
+    window.click(Role::Button, "Salva");
+    assert!(window.world.borrow().profiles.is_empty());
+    window.click(Role::TextField, "Nome del profilo");
+    for _ in 0..12 {
+        window.press(0x2a);
+    }
+    window.write("ufficio 1");
+    window.click(Role::Button, "Salva");
+    assert!(window.has("Il profilo è salvato."));
+    window.click(Role::Button, "ufficio 1");
+    assert!(window.has("È uguale alle scelte di adesso."));
+    assert!(window.node(Role::Button, "Usa questo profilo").disabled);
+    window.click(Role::Button, "Annulla");
+    window.click(Role::Button, "Fatto");
+
+    window.click(Role::Radio, "macOS-like");
+    window.click(Role::Slider, "Durata delle pressioni");
+    let assistance = window.world.borrow().gestures.assistance();
+    window.click(Role::Button, "Profili salvati");
+    window.click(Role::Button, "ufficio 1");
+    for text in [
+        "Profilo di partenza: Standard. Adesso: macOS-like.",
+        "Scorrimento naturale: spento. Adesso: acceso.",
+        "3 dita verso l'alto: Applicazioni. Adesso: Nessuna azione.",
+    ] {
+        assert!(window.has(text), "{text}");
+    }
+    // Guardarlo non cambia nulla.
+    assert!(window.world.borrow().gestures.natural_scroll());
+    window.click(Role::Button, "Usa questo profilo");
+    assert_eq!(window.node(Role::Radio, "Standard").selected, Some(true));
+    window.node(Role::Button, "3 dita verso l'alto: Applicazioni");
+    assert_eq!(window.world.borrow().gestures.assistance(), assistance);
+}
+
+#[test]
+fn an_altered_profile_cannot_be_used() {
+    let text = "versione = 1\nprofilo = standard\ngesto = swipe:3:su spegni-tutto\n";
+    let mut window = Window::new(World {
+        profiles: vec![("ricevuto".into(), text.into())],
+        ..World::default()
+    });
+    window.click(Role::NavigationItem, "Interazione e gesti");
+    window.click(Role::Button, "Profili salvati");
+    window.click(Role::Button, "ricevuto");
+    assert!(window.has("Non si può usare. La riga 3 non è valida."));
+    assert!(window.node(Role::Button, "Usa questo profilo").disabled);
+}
+
+#[test]
+fn profiles_are_files_that_are_never_replaced() {
+    let folder = std::env::temp_dir().join(format!("nova-profili-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let text = Gestures::default().to_profile();
+    save_profile(&folder, "casa", &text).unwrap();
+    save_profile(&folder, "Altro", &text).unwrap();
+    assert!(save_profile(&folder, "casa", "").is_err());
+    assert_eq!(read_profile(&folder, "casa").as_ref(), Ok(&text));
+    // Ciò che non è un profilo, e una scrittura interrotta.
+    fs::write(folder.join("foto.png"), "").unwrap();
+    fs::write(folder.join(".rustyfiles-incompleto-profilo"), "").unwrap();
+    fs::create_dir(folder.join("cartella.txt")).unwrap();
+    assert_eq!(
+        list_profiles(&folder),
+        Ok(vec!["Altro".into(), "casa".into()])
+    );
+    fs::write(folder.join("lungo.txt"), "a".repeat(5000)).unwrap();
+    assert!(read_profile(&folder, "lungo").is_err());
+    fs::write(folder.join("dati.txt"), [0xff, 0xfe]).unwrap();
+    assert!(read_profile(&folder, "dati").is_err());
+    fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]

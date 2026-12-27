@@ -1166,7 +1166,14 @@ pub(crate) fn check_gestures(directory: &Path) -> Result<(), Error> {
         let path = format!("/preferenze/{user}-gesti.txt");
         expect_file(&volume, &path, expected.as_bytes())?;
     }
-    Ok(())
+    // Salvato prima delle altre scelte, e senza quelle personali.
+    let profile = "versione = 1\n\
+                   profilo = standard\n\
+                   scorrimento-naturale = spento\n\
+                   doppio-clic = 500\n\
+                   gesto = swipe:3:su launcher\n";
+    let path = "/utenti/1000/documenti/Profili/ufficio.txt";
+    expect_file(&volume, path, profile.as_bytes())
 }
 
 /// Ogni utente conserva solo le scorciatoie che ha cambiato.

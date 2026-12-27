@@ -730,21 +730,44 @@ fn mario_gestures(session: &mut Session) -> Outcome {
     session.look("launcher")?;
     session.key(ESCAPE)?;
     session.look("launcher-chiuso")?;
+    session.wheel(3)?;
+    session.look("scelta-in-fondo")?;
     session.click_in(Role::Button, "Fatto")?;
     session.look("modificato")?;
+    session.point_in(Role::Radio, "Standard")?;
+    session.wheel(12)?;
+    session.look("tempi")?;
+    session.slide_in("Movimento tollerato", 0.4)?;
+    session.look("movimento")?;
     // Una pagina aperta di nuovo comincia dall'alto.
     session.click_in(Role::NavigationItem, KEYBOARD)?;
     session.look("tastiera")?;
     session.click_in(Role::NavigationItem, GESTURES)?;
     session.look("di-nuovo-in-alto")?;
+    // Salva le scelte, ne prova altre e torna alle proprie dopo aver visto che cosa cambia.
+    session.click_in(Role::Button, SAVED_PROFILES)?;
+    session.look("profili")?;
+    session.click_in(Role::TextField, "Nome del profilo")?;
+    session.look("nome-del-profilo")?;
+    session.write("ufficio")?;
+    session.key(ENTER)?;
+    session.look("profilo-salvato")?;
+    session.click_in(Role::Button, "Fatto")?;
+    session.look("di-nuovo-i-gesti")?;
+    session.click_in(Role::Radio, "macOS-like")?;
+    session.look("altro-profilo")?;
+    session.click_in(Role::Button, SAVED_PROFILES)?;
+    session.look("elenco-dei-profili")?;
+    session.click_in(Role::Button, "ufficio")?;
+    session.look("differenze")?;
+    session.click_in(Role::Button, "Usa questo profilo")?;
+    session.look("profilo-usato")?;
     session.click_in(Role::Switch, "Scorrimento naturale")?;
     session.look("scorrimento")?;
     session.slide_in("Tempo del doppio clic", 0.8)?;
     session.look("doppio-clic")?;
     session.click_slowly_in(Role::TextField, "Prova del doppio clic")?;
     session.look("parola")?;
-    session.slide_in("Movimento tollerato", 0.4)?;
-    session.look("movimento")?;
     session.click_in(
         Role::Button,
         "Doppio clic sul titolo: Ingrandisci la finestra",
@@ -768,6 +791,10 @@ fn anna_gestures(session: &mut Session) -> Outcome {
     session.look("impostazioni")?;
     session.click_in(Role::NavigationItem, GESTURES)?;
     session.look("gesti")?;
+    session.click_in(Role::Button, SAVED_PROFILES)?;
+    session.look("nessun-profilo")?;
+    session.click_in(Role::Button, "Fatto")?;
+    session.look("tornata-ai-gesti")?;
     session.point_in(Role::Slider, "Tempo del doppio clic")?;
     session.wheel(12)?;
     session.look("piu-in-basso")?;
@@ -1595,6 +1622,7 @@ fn voce(output: &Path) -> Outcome<String> {
 
 /// Pagina delle impostazioni.
 const GESTURES: &str = "Interazione e gesti";
+const SAVED_PROFILES: &str = "Profili salvati";
 const KEYBOARD: &str = "Tastiera";
 /// Campo della pagina "Data e ora".
 const PLACE: &str = "Cerca una città o un Paese";

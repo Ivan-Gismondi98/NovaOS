@@ -242,7 +242,8 @@ Peso 8, in corso.
 - QEMU, `fuso-orario`: data e ora del computer regolate da un amministratore
 - da fare: data e ora dalla rete
 - QEMU, `gesti`: clic sul titolo delle finestre a scelta dell'utente
-- da fare: operazione della pressione prolungata a scelta, profili con un nome proprio, esportazione e importazione
+- QEMU, `gesti`: profili di interazione salvati in un file, da copiare su un altro computer
+- da fare: operazione della pressione prolungata a scelta
 - QEMU, `disposizione`: Edit Mode per posizione, dimensione e ordine del dock
 - QEMU, `disposizione`: applicazioni del dock riordinate con il trascinamento
 - QEMU, `disposizione`: Edit Mode per nascondere parti di barra, launcher e Controlli rapidi

@@ -21,6 +21,15 @@ Le pagine "Interazione e gesti" e "Tastiera" di [RustySettings](../apps/impostaz
 
 Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le righe `gesto` e `titolo` che l'utente ha cambiato rispetto al profilo. Un profilo nuovo non cambia durata, movimento e gesti semplici: dipendono dalla persona, non dal modo di lavorare.
 
+## Profili salvati
+
+"Profili salvati" conserva le scelte di adesso con un nome, in un file di testo nella cartella `Documenti/Profili` ([decisione 0178](../decisions/0178-profili-salvati.md)).
+
+- Aprire un profilo mostra che cosa cambierebbe. Niente cambia finché non si preme "Usa questo profilo".
+- Per portarlo su un altro computer si copia il file nella stessa cartella. RustyFiles serve anche a rinominarlo, duplicarlo ed eliminarlo.
+- Durata delle pressioni, movimento tollerato e gesti semplici non ne fanno parte: restano di chi usa il computer.
+- Un file con una riga errata non si può usare, e la pagina dice quale.
+
 ## Scorciatoie
 
 ![Pagina Tastiera di NOVA OS: una combinazione già in uso in NOVA Pure, e l'elenco con una scorciatoia tolta in NOVA Deep Blue](prototipo/nova-os-tastiera.jpg)
@@ -69,6 +78,7 @@ In QEMU, scenario `scorciatoie`:
 In QEMU, scenario `gesti`, con uno schermo tattile virtuale:
 
 - `mario` assegna le Applicazioni a tre dita verso l'alto e il gesto apre subito il launcher;
+- `mario` salva un profilo, ne prova un altro e torna al proprio dopo aver letto le differenze; `anna` non lo trova;
 - `mario` allunga il tempo del doppio clic a 1,45 secondi: due clic a un secondo di distanza scelgono una parola nella riga di prova, mentre con il tempo iniziale non lo farebbero;
 - `mario` sceglie che il doppio clic sul titolo riduca la finestra a icona, e lo prova su quella delle Impostazioni;
 - `anna` non trova le scelte di `mario`: per lei lo stesso gesto non fa nulla, finché non gli assegna le notifiche;
@@ -81,4 +91,4 @@ In QEMU, scenario `gesti`, con uno schermo tattile virtuale:
 
 - Dei clic si riassegnano quelli sul titolo delle finestre ([decisione 0175](../decisions/0175-clic-sul-titolo.md)): quelli dentro un'applicazione appartengono a lei. La pressione prolungata non si può riassegnare.
 - Una scorciatoia si sceglie da un campo, non premendola: quelle del sistema non arrivano alle applicazioni.
-- L'area di prova riguarda solo il doppio clic. Mancano i profili con un nome proprio, l'esportazione e l'importazione.
+- L'area di prova riguarda solo il doppio clic. Il nome di un profilo salvato si cambia solo con RustyFiles.

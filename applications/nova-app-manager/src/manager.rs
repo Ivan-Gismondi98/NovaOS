@@ -605,6 +605,12 @@ impl Manager {
     fn give_settings(&mut self, command: &mut Command, id: u32) -> io::Result<Channel> {
         let no_memory = |_| io::Error::from(io::ErrorKind::OutOfMemory);
         let near = give_requests(command)?;
+        // Per i profili di interazione salvati. Degli altri documenti non hanno bisogno.
+        let profiles = Path::new(HOME).join("documenti/Profili");
+        // Con il disco pieno le impostazioni si devono aprire comunque.
+        if fs::create_dir_all(&profiles).is_ok() {
+            command.folder("/profili", profiles, true);
+        }
         let mut given = Vec::new();
         let relays = self.relays.iter_mut();
         for relay in relays.filter(|relay| SETTINGS_SERVICES.contains(&relay.name())) {

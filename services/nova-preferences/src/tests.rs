@@ -1,5 +1,5 @@
 use alloc::string::{String, ToString};
-use alloc::vec;
+use alloc::{format, vec};
 
 use nova_display_protocol::ThemeName;
 use nova_interaction::{Button, Interaction, Operation};
@@ -11,7 +11,7 @@ use nova_theme::{
 use crate::protocol::{Refusal, Reply, Request};
 use crate::{
     Appearance, Applications, Component, Error, Gestures, MAX_FAVORITES, MAX_MUTED, MAX_RECENT,
-    MAX_TEXT, NOON, Notifications, Preferences, TimeZone, Transparency, appearance,
+    MAX_TEXT, NOON, Notifications, Preferences, ProfileError, TimeZone, Transparency, appearance,
 };
 
 fn minute(hour: u8, minute: u8) -> MinuteOfDay {
@@ -439,6 +439,42 @@ fn gesture_choices_fit_in_a_message() {
         standard.changed("durate = 100%\nmovimento = 100%\nsolo-gesti-semplici = spento"),
         Ok(Gestures::default())
     );
+}
+
+#[test]
+fn a_profile_leaves_personal_choices_alone() {
+    let own = Gestures::default()
+        .changed("durate = 200%\nsolo-gesti-semplici = attivo")
+        .unwrap();
+    // Due operazioni si scambiano la combinazione: le righe valgono insieme.
+    let text = "profilo = macos\ngesto = swipe:3:su launcher\ntitolo = clic:destro riduci\n\
+                tasti = launcher sistema+tasto:i\ntasti = impostazioni sistema+tasto:spazio";
+    let text = text.replace("riduci", Operation::MinimizeWindow.name());
+    let other = Gestures::default().changed(&text).unwrap();
+    let profile = other.to_profile();
+    assert!(!profile.contains("durate"), "{profile}");
+    let used = own.with_profile(&profile).unwrap();
+    assert_eq!(used.assistance(), own.assistance());
+    assert_eq!(used.to_profile(), profile);
+}
+
+#[test]
+fn an_unusable_profile_says_where() {
+    let start = "# Da un amico\nversione = 1\n\nprofilo = standard\n";
+    let whole = "tasti = launcher sistema+tasto:b\n";
+    for (text, error) in [
+        ("", ProfileError::Line(1)),
+        ("profilo = standard", ProfileError::Line(1)),
+        (&format!("{start}domani = si"), ProfileError::Line(5)),
+        (&format!("{start}durate = 200%"), ProfileError::Line(5)),
+        (&format!("{start}profilo = tocco"), ProfileError::Line(5)),
+        (&format!("{start}gesto\n"), ProfileError::Line(5)),
+        (&format!("{start}{whole}"), ProfileError::Whole),
+        (&"#".repeat(MAX_TEXT + 1), ProfileError::Whole),
+    ] {
+        let result = Gestures::default().with_profile(text);
+        assert_eq!(result, Err(error), "{text}");
+    }
 }
 
 #[test]
