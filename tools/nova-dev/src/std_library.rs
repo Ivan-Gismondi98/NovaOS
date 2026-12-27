@@ -9,6 +9,8 @@ use std::hash::{DefaultHasher, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use nova_sdk::project::copy_folder;
+
 use crate::{Error, cargo, image};
 
 const TARGET: &str = "x86_64-unknown-nova";
@@ -168,7 +170,7 @@ pub(crate) fn programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
         format!("--sysroot={}", sysroot.display()),
         format!("-Clink-arg=-T{}/userland/nova-rt/x86_64.ld", root.display()),
         "-Cstrip=symbols".into(),
-        // Chi usa `getrandom` riceve i numeri casuali da network/nova-wireguard, `random.rs`.
+        // Chi usa `getrandom` riceve i numeri casuali da userland/nova-getrandom.
         "--cfg=getrandom_backend=\"custom\"".into(),
     ];
     // Riguardano solo i programmi, non ciò che Cargo esegue durante la compilazione.
@@ -208,7 +210,7 @@ fn cargo_for_nova(root: &Path) -> Command {
 }
 
 /// Cartella da indicare al compilatore con `--sysroot`.
-fn library(root: &Path) -> Result<PathBuf, Error> {
+pub(crate) fn library(root: &Path) -> Result<PathBuf, Error> {
     let output = root.join("target/nova/std");
     let source = output.join("library");
     prepare(root, &output, &source)?;
@@ -278,7 +280,7 @@ fn prepare(root: &Path, output: &Path, source: &Path) -> Result<(), Error> {
     if !original.is_dir() {
         return Err("mancano i sorgenti di Rust: `rustup component add rust-src`".into());
     }
-    copy_directory(&original, source)?;
+    copy_folder(&original, source)?;
     image::execute(
         Command::new("git")
             .current_dir(source)
@@ -287,7 +289,7 @@ fn prepare(root: &Path, output: &Path, source: &Path) -> Result<(), Error> {
             .args(["apply", "--whitespace=nowarn"])
             .arg(changes.join("nova.patch")),
     )?;
-    copy_directory(&changes.join("files"), source)?;
+    copy_folder(&changes.join("files"), source)?;
     fs::write(stamp, expected)?;
     Ok(())
 }
@@ -329,20 +331,6 @@ fn assemble(output: &Path, libraries: &[PathBuf]) -> Result<PathBuf, Error> {
     }
     fs::write(complete, "")?;
     Ok(sysroot)
-}
-
-pub(crate) fn copy_directory(from: &Path, to: &Path) -> Result<(), Error> {
-    fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let target = to.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_directory(&entry.path(), &target)?;
-        } else {
-            fs::copy(entry.path(), target)?;
-        }
-    }
-    Ok(())
 }
 
 fn hash_directory(directory: &Path, hasher: &mut DefaultHasher) -> Result<(), Error> {

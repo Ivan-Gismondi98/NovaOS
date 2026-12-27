@@ -141,6 +141,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "suoni-guasto"
         | "pacchetti"
         | "applicazioni"
+        | "kit"
         | "archivio"
         | "supporto"
         | "supporto-usb"

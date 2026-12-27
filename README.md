@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 29% fatto, 71% da fare.**
 
-Su 246 voci, 8 sono complete, 168 funzionano solo in QEMU e 70 sono da fare.
+Su 247 voci, 8 sono complete, 169 funzionano solo in QEMU e 70 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -50,7 +50,7 @@ Su 246 voci, 8 sono complete, 168 funzionano solo in QEMU e 70 sono da fare.
 | 11 | Audio | `████░░░░░░` 42% | 0 | 17 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 59 | 8 | 8 | in corso |
-| 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
+| 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 30% | 0 | 6 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 36% | 0 | 8 | 3 | 3 | in corso |
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
@@ -416,11 +416,16 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Chi pubblica un'applicazione può cambiare chiave: quella vecchia autorizza la nuova, e da quel momento non vale più.
 - All'avvio il sistema ricontrolla la firma e consegna solo i permessi concessi: documenti, rete, microfono, schermo, appunti.
 - Gli archivi firmati offrono applicazioni e aggiornamenti attraverso la rete.
+- Con il [kit per scrivere applicazioni](docs/development/kit-applicazioni.md) si passa da una cartella vuota a un pacchetto firmato senza il repository e senza rete: `nova-sdk new`, `test`, `build` e `package`.
 - I programmi Rust ordinari usano la libreria standard per file, thread, processi e rete. Il primo di terze parti è `hexyl`.
 
-**Limiti:** manca il programma con cui l'utente sceglie e installa. Gli scaricamenti sono firmati, ma la connessione non è cifrata.
+![Finestra «Contatore» su NOVA OS, con i pulsanti Aggiungi e Azzera](docs/development/kit-contatore.jpg)
 
-**Approfondimenti:** [pacchetti](docs/apps/pacchetti.md) · [gestore delle applicazioni](docs/apps/gestore-delle-applicazioni.md) · [archivi](docs/apps/archivi.md) · [libreria standard](docs/development/libreria-standard.md)
+*Schermata reale in QEMU: il modello `finestra` del kit, creato, firmato e installato dallo scenario `kit`. Al secondo avvio ritrova il conto.*
+
+**Limiti:** manca il programma con cui l'utente sceglie e installa. Il kit è sperimentale e per uso interno, finché la licenza non è scelta. Gli scaricamenti sono firmati, ma la connessione non è cifrata.
+
+**Approfondimenti:** [pacchetti](docs/apps/pacchetti.md) · [kit](docs/development/kit-applicazioni.md) · [gestore delle applicazioni](docs/apps/gestore-delle-applicazioni.md) · [archivi](docs/apps/archivi.md) · [libreria standard](docs/development/libreria-standard.md)
 <!-- fine area: applicazioni -->
 
 <!-- area: linux -->
@@ -584,6 +589,7 @@ I documenti di ogni area sono nella sua sezione.
 | [Registro delle decisioni](docs/decisions/README.md) | Decisioni approvate, proposte e punti aperti |
 | [Ambiente Windows/WSL2](docs/development/ambiente-windows-wsl.md) | Preparazione del computer di sviluppo |
 | [Build e test](docs/development/build-e-test.md) | Comandi e scenari |
+| [Kit per scrivere applicazioni](docs/development/kit-applicazioni.md) | Creare, provare e pubblicare un'applicazione |
 | [Registro degli strumenti](docs/development/strumenti.md) | Versioni, fonti e licenze degli strumenti |
 | [Progettazione grafica](docs/design/README.md) | Design System, temi, marchio e piano dell'interfaccia |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Branch, commit e revisione |

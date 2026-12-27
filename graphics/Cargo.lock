@@ -291,6 +291,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "getrandom"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "r-efi",
+]
+
+[[package]]
 name = "glifo"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -612,6 +623,18 @@ name = "nova-abi"
 version = "0.0.0"
 
 [[package]]
+name = "nova-app"
+version = "0.1.0"
+dependencies = [
+ "nova-display-client",
+ "nova-file-choice",
+ "nova-getrandom",
+ "nova-rt",
+ "nova-secrets-client",
+ "nova-ui",
+]
+
+[[package]]
 name = "nova-app-client"
 version = "0.0.0"
 dependencies = [
@@ -812,6 +835,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-getrandom"
+version = "0.0.0"
+dependencies = [
+ "getrandom",
+ "nova-rt",
+]
+
+[[package]]
 name = "nova-graphics-server"
 version = "0.0.0"
 dependencies = [
@@ -988,6 +1019,24 @@ version = "0.0.0"
 dependencies = [
  "nova-rt",
  "nova-screen",
+]
+
+[[package]]
+name = "nova-secrets-client"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "nova-secrets-protocol",
+ "zeroize",
+]
+
+[[package]]
+name = "nova-secrets-protocol"
+version = "0.0.0"
+dependencies = [
+ "nova-permissions",
+ "nova-supervision",
+ "zeroize",
 ]
 
 [[package]]
@@ -1305,6 +1354,12 @@ checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
 ]
+
+[[package]]
+name = "r-efi"
+version = "7.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "rangemap"
@@ -1895,6 +1950,12 @@ dependencies = [
  "syn",
  "synstructure",
 ]
+
+[[package]]
+name = "zeroize"
+version = "1.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 
 [[package]]
 name = "zerotrie"

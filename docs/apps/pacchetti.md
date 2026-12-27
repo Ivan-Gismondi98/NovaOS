@@ -14,6 +14,8 @@ Un pacchetto è un solo file, con estensione provvisoria `.nova`, che contiene u
 
 ## Creare un pacchetto
 
+Fuori da questo repository si usa il [kit per scrivere applicazioni](../development/kit-applicazioni.md), che crea gli stessi pacchetti.
+
 ```sh
 cargo nova key ~/chiavi/editor
 cargo nova package editor --key ~/chiavi/editor --output editor.nova

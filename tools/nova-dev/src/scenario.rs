@@ -111,6 +111,8 @@ pub(crate) enum Devices {
     Preferences,
     /// Come [`Self::Interaction`], con la vera sessione, la scrivania e due applicazioni installate.
     Desktop(Script),
+    /// Come [`Self::Applications`], con schermo e tastiera e un pacchetto creato con il kit per gli sviluppatori.
+    Kit,
     /// Come [`Self::Interaction`], con la vera sessione, un'applicazione installata e driver che si guastano a
     /// comando. Con zero schermi la scheda grafica non ha un driver proprio, e si usa quello del firmware. Con
     /// tre ce n'è anche un'altra, che si guasta appena la si usa.
@@ -216,6 +218,7 @@ impl Devices {
                 | Self::Preferences
                 | Self::Desktop(_)
                 | Self::Sharing { .. }
+                | Self::Kit
                 | Self::Identity
                 | Self::Permissions
                 | Self::SoundFault
@@ -1559,6 +1562,28 @@ pub(crate) const ALL: &[Scenario] = &[
             "Applicazione fermata",
             "Scrivania terminata: exit code: 0",
             "Nessun altro accesso",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "kit",
+        description: "applicazione creata, compilata e firmata con il solo kit, installata e usata",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Kit,
+        // Serve il generatore di numeri casuali del processore.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Pacchetto del kit installato",
+            "Applicazione del kit avviata",
+            "Applicazione del kit chiusa",
+            "Applicazione del kit avviata",
+            "Applicazione del kit chiusa",
+            "Scrivania terminata: exit code: 0",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

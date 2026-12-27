@@ -285,7 +285,8 @@ Peso 3, conclusa.
 - QEMU, `versione-errata`: ritorno automatico alla versione precedente
 - da fare: RustyStore
 - da fare: programma per l'utente degli aggiornamenti del sistema
-- da fare: SDK per sviluppatori esterni
+- QEMU, `kit`: applicazione creata, provata, compilata e firmata senza rete con il kit per gli sviluppatori, poi installata e usata
+- da fare: altre interfacce per gli sviluppatori: suono, appunti, schermo, servizi
 - da fare: edizioni Light e Pro
 
 ## Fase 14B: Compatibilità con Linux

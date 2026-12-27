@@ -182,6 +182,23 @@ impl<'a> User<'a> {
         Ok(())
     }
 
+    /// Attende che sul primo schermo ci sia una finestra, e che abbia finito di comparire.
+    pub(crate) fn see_window(&mut self) -> Result<(), Error> {
+        let end = self.limit();
+        let mut previous = None;
+        loop {
+            let photo = self.photo()?;
+            if photo.has_window() && previous.as_ref() == Some(&photo) {
+                return Ok(());
+            }
+            if Instant::now() >= end {
+                return Err("nessuna finestra".into());
+            }
+            previous = Some(photo);
+            thread::sleep(self.pause);
+        }
+    }
+
     /// Attende un puntatore con la forma indicata.
     fn see_cursor(&mut self, name: &str) -> Result<(), Error> {
         let expected = fs::read(self.directory.join(format!("{name}.rgba")))?;

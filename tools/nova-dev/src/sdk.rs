@@ -1,0 +1,260 @@
+//! Il kit per scrivere applicazioni di NOVA OS fuori da questo repository.
+//!
+//! È una cartella sola, che si può spostare: contiene la libreria standard già compilata, i sorgenti di `nova-app` con le
+//! librerie di terze parti che usa e il programma `nova-sdk`. La disposizione è in `nova_sdk::kit`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Instant;
+
+use nova_sdk::kit::{self, Kit};
+use nova_sdk::project::{self, TEMPLATES, copy_folder};
+
+use crate::check::wait_for;
+use crate::interaction::User;
+use crate::screen::save;
+use crate::{Error, cargo, image, progress, std_library};
+
+/// Workspace da cui vengono le librerie copiate.
+const WORKSPACES: [&str; 2] = ["", "graphics"];
+const LIBRARY: &str = "graphics/nova-app";
+/// Icone, che `nova-icons` include nel programma.
+const RESOURCES: [&str; 2] = ["docs/design/icons", "docs/design/branding/logo"];
+const GUIDE: &str = "docs/development/kit-applicazioni.md";
+
+pub(crate) fn create(folder: &Path) -> Result<(), Error> {
+    let root = progress::root().canonicalize()?;
+    fs::create_dir(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    let kit = Kit(folder.canonicalize()?);
+    let result = fill(&root, &kit);
+    if result.is_err() {
+        // Un kit incompleto non deve sembrare buono. La cartella è stata creata qui sopra.
+        fs::remove_dir_all(&kit.0)?;
+    }
+    result?;
+    println!("Kit pronto in {}", folder.display());
+    Ok(())
+}
+
+fn fill(root: &Path, kit: &Kit) -> Result<(), Error> {
+    copy_folder(&std_library::library(root)?, &kit.0.join(kit::SYSROOT))?;
+    let targets = kit.0.join(kit::TARGETS);
+    fs::create_dir(&targets)?;
+    let target = format!("{}.json", kit::TARGET);
+    fs::copy(root.join("userland").join(&target), targets.join(&target))?;
+    fs::copy(
+        root.join("userland/nova-rt/x86_64.ld"),
+        targets.join(kit::LINKER_SCRIPT),
+    )?;
+    copy_libraries(root, &kit.0.join(kit::LIBRARY))?;
+    fs::copy(root.join("graphics/Cargo.lock"), kit.0.join(kit::LOCK))?;
+    fs::copy(root.join(GUIDE), kit.0.join("LEGGIMI.md"))?;
+    vendor(kit)?;
+
+    image::execute(cargo::command().current_dir(root).args([
+        "build",
+        "--release",
+        "--locked",
+        "--package",
+        kit::TOOL,
+    ]))?;
+    let tool = format!("{}{}", kit::TOOL, std::env::consts::EXE_SUFFIX);
+    fs::copy(root.join("target/release").join(&tool), kit.0.join(&tool))?;
+    // Per ultimo: senza, il programma non riconosce il kit.
+    let version = Command::new("rustc").arg("-V").output()?;
+    let version = String::from_utf8(version.stdout)?;
+    let version = version
+        .split(' ')
+        .nth(1)
+        .ok_or("versione di Rust sconosciuta")?;
+    fs::write(kit.0.join(kit::RUST), format!("{version}\n"))?;
+    Ok(())
+}
+
+/// Copia `nova-app` e ciò che usa, nella stessa disposizione.
+fn copy_libraries(root: &Path, output: &Path) -> Result<(), Error> {
+    let tree = cargo::command()
+        .current_dir(root.join(LIBRARY))
+        .args(["tree", "--locked", "--target", "all", "--prefix", "none"])
+        .args(["--edges", "normal,build", "--format", "{p}"])
+        .output()?;
+    if !tree.status.success() {
+        return Err(String::from_utf8_lossy(&tree.stderr).into());
+    }
+    let libraries = local_libraries(&String::from_utf8(tree.stdout)?, root);
+    for library in &libraries {
+        copy_folder(&root.join(library), &output.join(library))?;
+    }
+    for folder in RESOURCES {
+        copy_folder(&root.join(folder), &output.join(folder))?;
+    }
+    for workspace in WORKSPACES {
+        let manifest = fs::read_to_string(root.join(workspace).join("Cargo.toml"))?;
+        let members = libraries.iter().filter_map(|library| {
+            let belongs = library.starts_with("graphics") == (workspace == "graphics");
+            let library = library.strip_prefix(workspace).ok()?.to_str()?;
+            belongs.then(|| format!("\"{}\"", library.replace('\\', "/")))
+        });
+        let members: Vec<_> = members.collect();
+        let manifest = with_members(&manifest, &members.join(", "))
+            .ok_or("workspace senza elenco dei membri")?;
+        fs::write(output.join(workspace).join("Cargo.toml"), manifest)?;
+    }
+    Ok(())
+}
+
+/// Cartelle delle librerie di questo repository, nell'elenco di `cargo tree`.
+fn local_libraries(tree: &str, root: &Path) -> Vec<PathBuf> {
+    let mut libraries: Vec<PathBuf> = tree
+        .lines()
+        .filter_map(|line| {
+            let (_, path) = line.split_once(" (")?;
+            let (path, _) = path.split_once(')')?;
+            Some(Path::new(path).strip_prefix(root).ok()?.into())
+        })
+        .collect();
+    libraries.sort();
+    libraries.dedup();
+    libraries
+}
+
+/// Il file di un workspace con altri membri, e senza le sostituzioni di librerie: valgono solo per i programmi di questo
+/// repository.
+fn with_members(manifest: &str, members: &str) -> Option<String> {
+    const START: &str = "\nmembers = [";
+    let (before, rest) = manifest.split_once(START)?;
+    let (_, after) = rest.split_once(']')?;
+    let after = after
+        .split_once("\n[patch.")
+        .map_or(after, |(after, _)| after);
+    Some(format!("{before}{START}{members}]{after}"))
+}
+
+/// Raccoglie le librerie di terze parti per ogni modello, con le versioni già in uso.
+fn vendor(kit: &Kit) -> Result<(), Error> {
+    let [template, ..] = &TEMPLATES;
+    let project = kit.0.join("prova");
+    project::create(kit, &project, template)?;
+    // Toglie dall'elenco ciò che `nova-app` non usa.
+    image::execute(
+        cargo::command()
+            .current_dir(&project)
+            .args(["metadata", "--format-version", "1"])
+            .stdout(std::process::Stdio::null()),
+    )?;
+    image::execute(
+        cargo::command()
+            .current_dir(&project)
+            .args(["vendor", "--quiet", "--locked"])
+            .arg(kit.0.join(kit::VENDOR))
+            .stdout(std::process::Stdio::null()),
+    )?;
+    let lock = fs::read_to_string(project.join(kit::LOCK))?;
+    // Il progetto di prova non riguarda gli altri.
+    let packages = lock.split("[[package]]\n");
+    let packages: Vec<_> = packages
+        .filter(|package| !package.starts_with("name = \"prova\"\n"))
+        .collect();
+    fs::write(kit.0.join(kit::LOCK), packages.join("[[package]]\n"))?;
+    fs::remove_dir_all(project)?;
+    Ok(())
+}
+
+/// Applicazione dello scenario `kit`.
+pub(crate) const EXAMPLE: &str = "contatore";
+
+/// Fa ciò che farebbe chi riceve il kit: crea un progetto da un modello, ne esegue le prove e lo impacchetta, senza rete.
+/// Usa soltanto il programma e i file del kit.
+pub(crate) fn create_package(directory: &Path, output: &Path) -> Result<(), Error> {
+    let root = progress::root().canonicalize()?;
+    // La cartella ha il nome della libreria standard: se cambia, Cargo non riusa ciò che dipendeva dalla precedente.
+    let library = std_library::library(&root)?;
+    let version = library.file_name().ok_or("libreria senza nome")?;
+    let shared = root.join("target/nova/kit");
+    let folder = shared.join(version);
+    if folder.exists() {
+        fs::remove_dir_all(&folder)?;
+    }
+    fs::create_dir_all(&shared)?;
+    create(&folder)?;
+    let project = directory.join(EXAMPLE);
+    let key = directory.join("firma");
+    let tool = |arguments: &[&Path]| {
+        image::execute(
+            Command::new(folder.join(kit::TOOL))
+                .current_dir(directory)
+                // Le compilazioni sono lente: le librerie già pronte restano tra una prova e l'altra.
+                .env("CARGO_TARGET_DIR", shared.join("compilazione"))
+                .args(arguments),
+        )
+    };
+    tool(&["new".as_ref(), &project])?;
+    tool(&["key".as_ref(), &key])?;
+    tool(&["test".as_ref(), &project])?;
+    let [key_option, output_option] = ["--key", "--output"].map(Path::new);
+    tool(&[
+        "package".as_ref(),
+        &project,
+        key_option,
+        &key,
+        output_option,
+        output,
+    ])
+}
+
+/// Usa la finestra con la tastiera: due pressioni al primo avvio, una al secondo.
+pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    // Prima QEMU può non essere ancora pronto.
+    wait_for(log, "Pacchetto del kit installato", end)?;
+    let mut user = User::connect("kit", directory, log, end)?;
+    for (number, presses) in [(1, 2), (2, 1)] {
+        user.wait_count("Applicazione del kit avviata", number)?;
+        user.see_window()?;
+        user.keys(&["tab"])?;
+        for _ in 0..presses {
+            user.keys(&["spc"])?;
+        }
+        user.see_window()?;
+        save(&user.photo()?, &user.output(&format!("avvio-{number}")))?;
+        let closed = user.keys(&["alt", "f4"]);
+        // Dopo l'ultima finestra la macchina può spegnersi prima che QEMU risponda: conta il messaggio.
+        if number == 1 {
+            closed?;
+        }
+        user.wait_count("Applicazione del kit chiusa", number)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_local_libraries_are_copied() {
+        let tree = "nova-app v0.1.0 (/n/graphics/nova-app)\n\
+                    nova-rt v0.0.0 (/n/userland/nova-rt)\n\
+                    serde_derive v1.0.0 (proc-macro)\n\
+                    vello v1.0.0\n\
+                    nova-rt v0.0.0 (/n/userland/nova-rt) (*)\n";
+        assert_eq!(
+            local_libraries(tree, Path::new("/n")),
+            [
+                Path::new("graphics/nova-app"),
+                Path::new("userland/nova-rt")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_workspace_keeps_only_the_copied_libraries() {
+        let manifest =
+            "[workspace]\nmembers = [\n  \"a\",\n]\nresolver = \"3\"\n\n[patch.crates-io]\nx = 1\n";
+        assert_eq!(
+            with_members(manifest, "\"b\"").unwrap(),
+            "[workspace]\nmembers = [\"b\"]\nresolver = \"3\"\n"
+        );
+        assert_eq!(with_members("[package]\n", ""), None);
+    }
+}

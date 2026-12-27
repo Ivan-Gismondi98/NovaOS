@@ -1,0 +1,15 @@
+[package]
+name = "nova-sdk"
+description = "Strumento per creare, compilare e pubblicare applicazioni di NOVA OS"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-app-manifest = { path = "../../applications/nova-app-manifest" }
+nova-package = { path = "../../applications/nova-package" }
+
+[lints]
+workspace = true

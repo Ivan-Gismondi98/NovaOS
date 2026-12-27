@@ -15,7 +15,7 @@ use crate::desktop::Script;
 use crate::scenario::{Devices, Interface, Medium, Scenario, Second};
 use crate::{
     Error, backups, components, desktop, disk, external, hotplug, input, installation, installed,
-    interaction, linux, network, portable, preferences, qmp, repairs, screen, sharing, sound,
+    interaction, linux, network, portable, preferences, qmp, repairs, screen, sdk, sharing, sound,
     std_library, timing, usb, volume, windows,
 };
 
@@ -149,6 +149,7 @@ pub(crate) fn boot(
             volume::create_sharing(&work_dir.0, &std_library::programs()?)?;
             sharing::prepare(&work_dir.0)?;
         }
+        Devices::Kit => volume::create_kit(&work_dir.0, &std_library::programs()?)?,
         Devices::Repository => {
             volume::create_repository(&work_dir.0, &std_library::programs()?)?;
         }
@@ -237,6 +238,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Voice) => Some(desktop::check_voice),
         Devices::Desktop(Script::Idle) => Some(desktop::check_idle),
         Devices::Preferences => Some(preferences::check),
+        Devices::Kit => Some(sdk::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
         Devices::Sharing { screens: 1 } => Some(sharing::check),
         Devices::Sharing { .. } => Some(sharing::check_two_screens),
@@ -328,6 +330,7 @@ pub(crate) fn boot(
         }
         Devices::Packages => volume::check_packages(&work_dir.0)?,
         Devices::Applications => volume::check_applications(&work_dir.0)?,
+        Devices::Kit => volume::check_kit(&work_dir.0)?,
         Devices::Permissions => {
             volume::check_permissions(&work_dir.0)?;
             sound::check_system(&work_dir.0)?;
@@ -595,6 +598,7 @@ fn qemu_args(
             | Devices::HotPlug
             | Devices::Preferences
             | Devices::Portable { .. }
+            | Devices::Kit
             | Devices::Sharing { .. },
         ) => "1024",
         Some(
@@ -715,6 +719,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Components
             | Devices::Desktop(_)
             | Devices::Preferences
+            | Devices::Kit
             | Devices::Sharing { .. }
             | Devices::Applications
             | Devices::LinuxApplications
@@ -900,6 +905,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Components
         | Devices::Desktop(_)
         | Devices::Preferences
+        | Devices::Kit
         | Devices::Sharing { .. }
         | Devices::Applications
         | Devices::LinuxApplications
@@ -1011,6 +1017,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Timing
             | Devices::Components
             | Devices::Desktop(_)
+            | Devices::Kit
             | Devices::Sharing { .. }
     );
     if is_used || matches!(devices, Devices::Windows | Devices::Preferences) {

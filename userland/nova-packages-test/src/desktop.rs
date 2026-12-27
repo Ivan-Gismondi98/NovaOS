@@ -8,11 +8,15 @@ use std::{fs, process, thread};
 
 use nova_app_client::{Applications, Ended, Error, Outcome, Refusal, Reply, Request, SERVICE};
 use nova_app_manifest::Platform;
+use nova_identity_client::Identity;
 use nova_package_client::Packages;
 use nova_permissions::{Evaluation, Resource, Resources};
 use nova_rt::ipc::{Channel, Handle, wait};
 
-const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
+use crate::session::{TIMEOUT, administer, install, service};
+
+/// Applicazione creata con il kit.
+const KIT: &str = "contatore";
 /// Codice con cui finisce l'applicazione `breve`.
 const CODE: i32 = 3;
 
@@ -133,7 +137,32 @@ fn wait_ended(applications: &mut Applications, timeout: Option<Duration>) -> End
     }
 }
 
+/// Installa il pacchetto creato con il kit per gli sviluppatori e lo usa la persona simulata da `tools/nova-dev`, `kit.rs`.
+fn run_kit() {
+    let identity = Identity(service("identita"));
+    let packages = Packages(service(nova_package_client::SERVICE));
+    let administrator = administer(&identity, &packages);
+    let installer = administrator.installer(TIMEOUT).unwrap();
+    install(&administrator, &installer, KIT).unwrap();
+    println!("Pacchetto del kit installato");
+    let mut applications = Applications::new(service(SERVICE));
+    // Due avvii: il secondo ritrova ciò che ha scritto il primo.
+    for _ in 0..2 {
+        let id = applications.launch(KIT, TIMEOUT).unwrap();
+        println!("Applicazione del kit avviata");
+        let outcome = Outcome::Exited(0);
+        assert_eq!(wait_ended(&mut applications, None), Ended { id, outcome });
+        println!("Applicazione del kit chiusa");
+    }
+}
+
 pub(crate) fn run() {
+    if Path::new("/programmi/pacchetti")
+        .join(format!("{KIT}.nova"))
+        .exists()
+    {
+        return run_kit();
+    }
     if Path::new("/programmi/compatibilita").exists() {
         return run_linux();
     }

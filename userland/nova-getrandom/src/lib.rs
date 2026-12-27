@@ -1,7 +1,11 @@
-//! Numeri casuali su NOVA OS, per le librerie che li chiedono a `getrandom`.
+//! Numeri casuali su NOVA OS, per le librerie che li chiedono a `getrandom` 0.3 o 0.4.
 //!
-//! La compilazione dei programmi sceglie questa funzione con `getrandom_backend="custom"`: vedere
-//! tools/nova-dev, `std_library.rs`.
+//! La compilazione dei programmi sceglie questa funzione con `getrandom_backend="custom"`: vedere `std_library.rs` in
+//! `tools/nova-dev` e `kit.rs` in `tools/nova-sdk`. Un programma la contiene se una sua libreria scrive
+//! `use nova_getrandom as _;`. Altrove questo crate è vuoto.
+
+#![no_std]
+#![cfg(target_os = "nova")]
 
 use core::slice;
 

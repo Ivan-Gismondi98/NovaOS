@@ -24,6 +24,7 @@ Comandi:
   vm         Verifica che QEMU avvii il firmware UEFI (OVMF), senza immagine
   fuzz       Cerca errori con dati alterati, su Linux
   key        Crea la chiave con cui firmare i pacchetti
+  sdk        Prepara nella cartella indicata il kit per scrivere applicazioni fuori dal repository
   package    Crea il pacchetto firmato di un'applicazione
   repository Crea l'indice firmato di una cartella di pacchetti
   dependencies Controlla vulnerabilità, licenze e provenienza delle librerie
@@ -102,6 +103,8 @@ pub(crate) enum Command {
     Fuzz(FuzzOptions),
     /// File in cui scrivere una nuova chiave.
     Key(PathBuf),
+    /// Prepara in questa cartella il kit per scrivere applicazioni.
+    Kit(PathBuf),
     ChangeKey(ChangeKeyOptions),
     Package(PackageOptions),
     Repository(RepositoryOptions),
@@ -218,6 +221,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         Some("fuzz") => return parse_fuzz(args),
         Some("change-key") => return parse_change_key(args),
         Some("key") => Command::Key(args.next().ok_or("manca il file della chiave")?.into()),
+        Some("sdk") => Command::Kit(args.next().ok_or("manca la cartella del kit")?.into()),
         Some("package") => return parse_package(args),
         Some("repository") => return parse_repository(args),
         Some("dependencies") => Command::Dependencies,
@@ -543,6 +547,7 @@ mod tests {
             parse_text(&["key", "firma"]),
             Ok(Command::Key("firma".into()))
         );
+        assert_eq!(parse_text(&["sdk", "kit"]), Ok(Command::Kit("kit".into())));
         assert_eq!(
             parse_text(&["package", "editor", "--output", "e.nova", "--key", "firma"]),
             Ok(Command::Package(PackageOptions {
@@ -592,6 +597,7 @@ mod tests {
             &["vm", "--timeout", "-1"],
             &["vm", "--timeout", "presto"],
             &["key"],
+            &["sdk"],
             &["key", "uno", "due"],
             &["change-key", "editor", "--key", "firma"],
             &["package", "editor", "--key", "firma"],
