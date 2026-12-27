@@ -158,6 +158,14 @@ impl State {
         matches!(self.system(slot).status, Status::Trial(_))
     }
 
+    /// Numero che distingue l'ultimo fallimento di una versione in prova, finché il suo posto non viene
+    /// liberato. Resta uguale a ogni avvio, così chi lo segnala può ricordare di averlo già fatto.
+    #[must_use]
+    pub fn failure(&self) -> Option<u64> {
+        let other = self.system(self.active.other());
+        (other.status == Status::Failed).then_some(self.sequence)
+    }
+
     /// La versione in prova ha completato l'avvio: da ora è quella da usare.
     pub fn confirm(&mut self, slot: Slot) -> Result<(), NotAllowed> {
         if !self.is_trial(slot) {

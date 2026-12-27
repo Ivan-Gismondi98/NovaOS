@@ -14,6 +14,7 @@ nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
 nova-backup = { path = "../../storage/nova-backup" }
 nova-system-sounds = { path = "../../audio/nova-system-sounds" }
 nova-boot-slots = { path = "../../boot/nova-boot-slots" }
+nova-diagnostics = { path = "../../services/nova-diagnostics" }
 nova-filesystem = { path = "../../storage/nova-filesystem" }
 nova-install-medium = { path = "../../boot/nova-install-medium" }
 nova-installer = { path = "../../boot/nova-installer" }

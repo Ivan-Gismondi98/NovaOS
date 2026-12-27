@@ -16,6 +16,8 @@ use core::fmt;
 /// Cartella e nome del resoconto nel volume dei dati.
 pub const FOLDER: &str = "diagnostica";
 pub const FILE: &str = "sistema.txt";
+/// Nella stessa cartella, l'ultimo aggiornamento fallito già segnalato: un numero, scritto come testo.
+pub const REPORTED_FAILURE: &str = "aggiornamento-fallito.txt";
 /// Un nome più lungo si interrompe.
 const MAX_NAME: usize = 64;
 

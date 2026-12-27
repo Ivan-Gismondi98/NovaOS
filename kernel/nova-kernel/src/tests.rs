@@ -122,8 +122,8 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "scrivania" | "finestre-firmware" | "permessi" | "suoni-guasto" | "pacchetti"
         | "applicazioni" | "archivio" | "supporto" | "recupero" | "riparazione"
         | "installazione" | "installazione-nvme" | "installazione-sata" | "versione-nuova"
-        | "versione-errata" | "aggiornamento" | "linux-pacchetti" | "linux-comandi"
-        | "linux-strumenti" => check_sessions(info),
+        | "versione-errata" | "versione-fallita" | "aggiornamento" | "linux-pacchetti"
+        | "linux-comandi" | "linux-strumenti" => check_sessions(info),
         "spegnimento" => {
             check_sessions(info);
             power::off()

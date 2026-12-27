@@ -102,6 +102,30 @@ fn a_broken_version_is_abandoned() {
 }
 
 #[test]
+fn a_failure_keeps_its_number_until_the_next_one() {
+    let mut disk = updated();
+    let mut last = None;
+    for _ in 0..2 {
+        assert_eq!(disk.load().failure(), None);
+        while disk.start() == Slot::B {
+            assert_eq!(disk.load().failure(), None);
+        }
+        let failure = disk.load().failure();
+        assert!(failure.is_some() && failure != last);
+        for _ in 0..3 {
+            assert_eq!(disk.start(), Slot::A);
+            assert_eq!(disk.load().failure(), failure);
+        }
+        last = failure;
+
+        let mut state = disk.load();
+        state.begin_update().unwrap();
+        state.finish_update([1, 2, 0]).unwrap();
+        disk.save(&mut state);
+    }
+}
+
+#[test]
 fn an_interrupted_write_keeps_the_previous_state() {
     let disk = updated();
     let previous = disk.load();

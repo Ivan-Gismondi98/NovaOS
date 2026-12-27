@@ -142,6 +142,8 @@ pub(crate) enum Second {
     Works,
     /// Come [`Self::Works`], ma le manca un servizio indispensabile.
     Broken,
+    /// Già sul disco, fallita e segnalata in un avvio precedente.
+    Failed,
     /// Da installare: la prima ne ha solo l'immagine firmata.
     Downloaded,
 }
@@ -1456,6 +1458,24 @@ pub(crate) const ALL: &[Scenario] = &[
             "Versione del sistema: 1.1.0, in prova",
             "Riavvio del computer",
             "Versione del sistema: 1.0.0",
+            "Suono aggiornamenti.fallito: Unavailable",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "versione-fallita",
+        description: "un aggiornamento fallito e già segnalato non si segnala di nuovo",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Slots(Second::Failed),
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Versione del sistema: 1.0.0",
+            "Suono alimentazione.avvio: Unavailable",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],
@@ -1749,7 +1769,9 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "0627:0001, tastiera",
             "Finestre pronte",
-            "Chiavetta tolta",
+            "Suono dispositivi.usb-rimosso: Unavailable",
+            "Suono dispositivi.non-riconosciuto: Unavailable",
+            "Suono dispositivi.usb-collegato: Unavailable",
             "Testo: chiusa",
             "Interazione provata",
             "Sistema chiuso",

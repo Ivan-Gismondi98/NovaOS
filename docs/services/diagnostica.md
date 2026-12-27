@@ -22,6 +22,8 @@ Servizi
 - rete: escluso, manca un dispositivo utilizzabile
 ```
 
+Nella stessa cartella, `aggiornamento-fallito.txt` ricorda con un numero l'ultimo [aggiornamento fallito](../boot/versioni-del-sistema.md) già segnalato con un suono, che così non si ripete a ogni avvio.
+
 ## Riservatezza
 
 - Il resoconto **non contiene** nomi di utenti o di file, indirizzi, numeri di serie e identificatori dei dischi.

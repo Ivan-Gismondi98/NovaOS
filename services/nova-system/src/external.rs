@@ -26,11 +26,18 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(15);
 const ANSWER_TIMEOUT: Option<Duration> = Some(Duration::from_secs(1));
 /// Attesa prima di cercare di nuovo i driver che mancano.
 const RETRY: Duration = Duration::from_secs(1);
+/// Tempo in cui il gestore, appena partito, trova i dischi già collegati.
+const DISCOVERY: Duration = Duration::from_secs(5);
 
 /// Un disco è comparso o è stato tolto.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Change {
-    Connected,
+    /// `is_readable` è falso se non contiene partizioni che il sistema sa riconoscere. `is_new` è falso se c'era
+    /// già quando il gestore è partito.
+    Connected {
+        is_readable: bool,
+        is_new: bool,
+    },
     Removed,
 }
 
@@ -94,10 +101,17 @@ impl External {
         let Some(manager) = &self.manager else {
             return Ok(None);
         };
+        let mut data = [0; Volume::LENGTH];
         loop {
-            match manager.news(&mut [0; Volume::LENGTH]) {
+            match manager.news(&mut data) {
                 Ok(Some(received)) => match received.kind {
-                    DISK_READY => return Ok(Some(Change::Connected)),
+                    DISK_READY => {
+                        // Il numero del disco, poi quello delle partizioni.
+                        return Ok(Some(Change::Connected {
+                            is_readable: data[4..8] != [0; 4],
+                            is_new: now.saturating_sub(self.started) > DISCOVERY,
+                        }));
+                    }
                     DISK_LOST => return Ok(Some(Change::Removed)),
                     SOURCE_LOST => self.sources = self.sources.saturating_sub(1),
                     // Un rifiuto: il gestore non ha accettato un driver o una sessione.

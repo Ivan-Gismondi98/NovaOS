@@ -181,7 +181,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `riparazione` | Avvio da un disco danneggiato e poi [riparato](../boot/riparazione.md) |
 | `supporto` | Il [supporto](../boot/supporto.md) installa NOVA OS su un disco vuoto, da cui il computer riparte |
 | `recupero` | Il supporto ripara un disco che non si avvia più, da cui il computer riparte |
-| `versione-nuova`, `versione-errata` | Avvio di prova di una nuova [versione del sistema](../boot/versioni-del-sistema.md), con conferma o ritorno alla precedente |
+| `versione-nuova`, `versione-errata`, `versione-fallita` | Avvio di prova di una nuova [versione del sistema](../boot/versioni-del-sistema.md), con conferma o ritorno alla precedente |
 | `aggiornamento` | Installazione di una nuova versione firmata, riavvio e conferma |
 | `grafica` | Interfaccia disegnata nei tre temi dal [prototipo](../../graphics/README.md): ogni schermata deve coincidere con quella di Linux e resta in `target/nova/nova-grafica/` |
 | `finestre` | [Finestre](../display/finestre.md) di programmi separati nel sistema completo, anche con programmi difettosi: lo schermo deve coincidere con quello disegnato su Linux |

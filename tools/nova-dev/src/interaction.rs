@@ -377,6 +377,8 @@ pub(crate) fn check_usb(directory: &Path, log: &Path, end: Instant) -> Result<()
     )?;
     unplug(&mut user.qmp, external::DEVICES[0])?;
     wait_for(log, "Chiavetta tolta", end)?;
+    wait_for(log, "Suono dispositivi.usb-rimosso: ", end)?;
+    external::plug_others(&mut user.qmp, log, end)?;
     user.pause = USB_PAUSE;
     user.use_mouse()?;
     user.use_keyboard()?;
