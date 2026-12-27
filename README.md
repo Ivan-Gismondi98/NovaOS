@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 28% fatto, 72% da fare.**
 
-Su 213 voci, 8 sono complete, 132 funzionano solo in QEMU e 73 sono da fare.
+Su 216 voci, 8 sono complete, 135 funzionano solo in QEMU e 73 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 213 voci, 8 sono complete, 132 funzionano solo in QEMU e 73 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 25% | 0 | 6 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 38% | 0 | 13 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 40% | 0 | 40 | 9 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 43 | 9 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -185,10 +185,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Se un driver o il servizio grafico si interrompe, le finestre tornano con il loro contenuto.
 - I gesti con tre o più dita li riconosce un servizio a parte: se si ferma, clic, tasti e tocchi continuano e il servizio riparte. Provato in QEMU con uno schermo tattile virtuale; resta da provare con dita vere.
 - Due finestre si affiancano con Sistema e una freccia, o trascinandole al bordo dello schermo: un riquadro mostra prima il posto che prenderanno.
+- Una finestra si riduce a icona con il suo pulsante o con Sistema+Giù, e torna dov'era dal dock, dal menu Finestre o dalla panoramica.
 - Le finestre ingrandite lasciano libero lo spazio della barra e del dock.
 - Su un portatile Intel, in QEMU con KVM, comporre un'immagine in Full HD richiede in media da 3 a 6 ms; in 4K, nel caso più pesante, da 12 a 14. Mentre si trascina una finestra in 4K, singole immagini arrivano a 29 ms: la causa è ancora da accertare.
 
 - Ogni utente sceglie che cosa fanno i gesti, da quattro profili o uno per uno. Il profilo Standard torna sempre con Ctrl+Alt+Esc.
+- Doppio clic, clic centrale e clic destro sul titolo di una finestra possono ingrandirla, ridurla a icona o affiancarla, a scelta. Provato in QEMU.
 - Chi fa clic lentamente o non tiene ferma la mano allunga il tempo del doppio clic e delle pressioni, e allarga il movimento tollerato. La scelta vale subito in ogni applicazione, e si prova nella stessa pagina.
 
 ![Pagina «Interazione e gesti» di NOVA OS: elenco dei gesti in NOVA Pure e scelta di un'operazione in NOVA Deep Blue](docs/design/prototipo/nova-os-gesti.jpg)
@@ -230,6 +232,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - La scrivania è un programma separato: se si interrompe, le finestre restano aperte e la scrivania riparte da sola.
 
 - Con Edit Mode il dock si sposta, si ridimensiona e si riordina vedendo subito il risultato, con mouse, tocco o tastiera. Le applicazioni si trascinano al loro posto. Senza conferma torna com'era.
+- Si nascondono anche parti della barra, del launcher e dei Controlli rapidi, per esempio la data o le applicazioni recenti.
 
 ![Edit Mode di NOVA OS: dock spostato a sinistra in NOVA Pure e ingrandito in NOVA Deep Blue, con il pannello delle modifiche](docs/design/prototipo/nova-os-disposizione.jpg)
 
@@ -407,7 +410,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Cerca le nuove versioni su un server, le scarica e controlla che siano autentiche prima di installarle.
 - Gli aggiornamenti sono firmati e il volume del sistema è in sola lettura.
 - Un supporto avviabile installa il sistema oppure ripara un disco che non parte più, conservando i dati e correggendoli se sono danneggiati. Funziona anche da una chiavetta, e non modifica gli altri dischi USB collegati.
-- Il sistema completo può anche partire da una chiavetta, dove restano file e preferenze. Un comando ne crea il contenuto in un file da copiare. I dischi interni del computer non vengono modificati. Se la chiavetta viene tolta, il sistema riparte quando la si ricollega.
+- Il sistema completo può anche partire da una chiavetta, dove restano file e preferenze. Porta con sé anche la voce del lettore dello schermo. Un comando ne crea il contenuto in un file da copiare. I dischi interni del computer non vengono modificati. Se la chiavetta viene tolta, il sistema riparte quando la si ricollega.
 
 **Limiti:** tutto funziona soltanto con dischi virtuali e con un assistente di prova. Manca il programma per l'utente e nessuna chiavetta vera è stata ancora provata. **Non va installato su un computer.**
 

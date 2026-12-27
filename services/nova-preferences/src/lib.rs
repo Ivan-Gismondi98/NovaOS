@@ -25,7 +25,7 @@ use nova_theme::{
     Color, DockPlacement, DockSize, MinuteOfDay, Motion, TextScale, ThemeError, ThemeId, themes,
 };
 
-pub use applications::{Applications, MAX_FAVORITES, MAX_RECENT};
+pub use applications::{Applications, Component, Hidden, MAX_FAVORITES, MAX_RECENT};
 pub use gestures::Gestures;
 pub use notifications::{MAX_MUTED, Notifications};
 pub use text::{Error, MAX_TEXT};

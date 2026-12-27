@@ -212,6 +212,7 @@ impl WindowManager {
                 .map_or(0, |program| program.number),
             is_focused: self.focus == Some(window.key),
             is_maximized: window.is_maximized(),
+            is_minimized: window.is_minimized,
             desktop: window.desktop,
             title: window.title,
         }

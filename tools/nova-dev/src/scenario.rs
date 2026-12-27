@@ -2574,7 +2574,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "desktop",
-        description: "desktop virtuali aperti, chiusi e raggiunti, con finestre spostate dall'uno all'altro, panoramica e finestre affiancate",
+        description: "desktop virtuali aperti, chiusi e raggiunti, con finestre spostate dall'uno all'altro, panoramica, finestre affiancate e ridotte a icona",
         program: Program::Kernel,
         optional_data: false,
         programs: false,

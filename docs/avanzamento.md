@@ -175,7 +175,7 @@ Peso 2, conclusa.
 - QEMU, `impostazioni-suoni`: pagina delle Impostazioni per scegliere e ascoltare i suoni di sistema
 - QEMU, `suoni-scrivania`: suoni di finestre, menu, volume, avvisi, copie, conferme e Cestino
 - QEMU, `accesso`: suoni richiesti quando lo schermo si blocca e si sblocca
-- da fare: suoni degli altri 12 eventi
+- da fare: suoni degli altri 11 eventi
 
 ## Fase 12: Schermo, finestre e input
 
@@ -205,6 +205,7 @@ Peso 8, in corso.
 - QEMU, `desktop`: desktop virtuali, con finestre spostate dall'uno all'altro
 - QEMU, `desktop`: panoramica delle finestre, con anteprime che la scrivania non può leggere
 - QEMU, `desktop`: finestre affiancate con tastiera o mouse
+- QEMU, `desktop`: finestre ridotte a icona e richiamate da dock e panoramica
 - QEMU, `desktop`: comparsa graduale di finestre e menu, che si può ridurre o spegnere
 - QEMU, `desktop`: dissolvenza di ciò che si chiude e del cambio di desktop
 - QEMU, `accesso`: schermata di accesso e blocco dello schermo, anche durante un guasto
@@ -236,10 +237,12 @@ Peso 8, in corso.
 - QEMU, `scorciatoie`: scorciatoie da tastiera scelte da ogni utente
 - QEMU, `fuso-orario`: fuso orario di ogni utente e ora legale per orologio, aspetto automatico e date
 - da fare: data e ora regolabili, anche dalla rete
-- da fare: operazioni assegnabili a clic e pressioni, esportazione dei profili
+- QEMU, `gesti`: clic sul titolo delle finestre a scelta dell'utente
+- da fare: operazione della pressione prolungata a scelta, profili con un nome proprio, esportazione e importazione
 - QEMU, `disposizione`: Edit Mode per posizione, dimensione e ordine del dock
 - QEMU, `disposizione`: applicazioni del dock riordinate con il trascinamento
-- da fare: Edit Mode per barra, launcher e Controlli rapidi
+- QEMU, `disposizione`: Edit Mode per nascondere parti di barra, launcher e Controlli rapidi
+- da fare: Edit Mode per ordine e posizione di barra e Controlli rapidi
 - da fare: verifica dell'accessibilità con chi usa davvero un lettore dello schermo
 - da fare: NOVA Adaptive Performance Engine e gestione progressiva della memoria
 

@@ -60,14 +60,38 @@ impl WindowManager {
         }
         if let Some(window) = self.window_mut(key) {
             window.desktop = index;
+            window.is_minimized = false;
         }
         self.enter(index);
         self.focus(key);
         self.hover_if_idle();
     }
 
-    /// Porta davanti una finestra, mostrando il suo desktop.
+    /// Riduce a icona una finestra. Il programma continua a lavorare, e la tastiera passa alla finestra usata prima.
+    pub fn minimize(&mut self, key: WindowKey) {
+        let is_shown = |window: &Window| !window.is_panel() && self.is_here(window);
+        if self.is_locked || !self.window(key).is_some_and(is_shown) {
+            return;
+        }
+        self.leave_window(key);
+        let Some(index) = self.windows.iter().position(|window| window.key() == key) else {
+            return;
+        };
+        // Va davanti alle altre: così tra quelle ridotte a icona la più recente resta la prima a tornare.
+        let mut window = self.windows.remove(index);
+        window.is_minimized = true;
+        self.windows.insert(self.highest(), window);
+        if self.focus == Some(key) {
+            self.return_keyboard();
+        }
+        self.hover_if_idle();
+    }
+
+    /// Porta davanti una finestra, anche ridotta a icona, mostrando il suo desktop.
     pub(crate) fn reveal(&mut self, key: WindowKey) {
+        if let Some(window) = self.window_mut(key) {
+            window.is_minimized = false;
+        }
         if let Some(desktop) = self.window(key).map(|window| window.desktop) {
             self.show_desktop(desktop);
         }
@@ -81,7 +105,7 @@ impl WindowManager {
         if self.is_locked || self.is_guard(window.key.client) {
             return self.is_locked && self.is_guard(window.key.client);
         }
-        window.is_panel() || window.desktop == self.desktops.current
+        window.is_panel() || (window.desktop == self.desktops.current && !window.is_minimized)
     }
 
     fn reaches(&self, index: u8) -> bool {

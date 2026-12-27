@@ -332,7 +332,9 @@ impl State {
             News::Open(window) => {
                 if window.is_focused {
                     self.current = Some(window.number);
-                } else if self.current == Some(window.number) && self.keyboard.is_none() {
+                } else if self.current == Some(window.number)
+                    && (self.keyboard.is_none() || window.is_minimized)
+                {
                     self.current = None;
                 }
                 let known = self
@@ -343,6 +345,11 @@ impl State {
                     && known.is_some_and(|index| !self.windows[index].is_maximized)
                 {
                     self.play("interfaccia.finestra-massimizzata");
+                }
+                if window.is_minimized
+                    && known.is_some_and(|index| !self.windows[index].is_minimized)
+                {
+                    self.play("interfaccia.finestra-minimizzata");
                 }
                 match known {
                     Some(index) if window.is_focused => {
@@ -675,7 +682,7 @@ impl State {
             self.close_menu();
             self.open_settings();
         } else if id == EDIT {
-            self.open_editing();
+            self.open_editing(edit::Section::Dock);
         } else if id == LOCK {
             self.close_menu();
             self.commands.push(Command::Lock);

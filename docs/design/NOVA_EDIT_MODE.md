@@ -1,6 +1,6 @@
 # NOVA Edit Mode
 
-Modifica della scrivania direttamente sullo schermo. I requisiti sono nella REV17, cap. 5, e nella REV19, cap. 3.3; le scelte nella [decisione 0131](../decisions/0131-edit-mode.md).
+Modifica della scrivania direttamente sullo schermo. I requisiti sono nella REV17, cap. 5, e nella REV19, cap. 3.3; le scelte nelle decisioni [0131](../decisions/0131-edit-mode.md) e [0174](../decisions/0174-parti-nascoste-della-scrivania.md).
 
 ![Edit Mode di NOVA OS: dock spostato a sinistra in NOVA Pure e ingrandito in NOVA Deep Blue, con il pannello delle modifiche](prototipo/nova-os-disposizione.jpg)
 
@@ -10,7 +10,8 @@ Modifica della scrivania direttamente sullo schermo. I requisiti sono nella REV1
 
 | Azione | Mouse | Tocco | Tastiera |
 |---|---|---|---|
-| Aprire | Pulsante destro sul dock | Tre secondi sul dock | Sistema+E |
+| Aprire | Pulsante destro su dock o barra | Tre secondi su dock o barra | Sistema+E |
+| Scegliere la parte | Dock, Barra, Launcher o Controlli, in alto nel pannello | Le stesse | Tab e Invio |
 | Modificare | Pulsanti e cursore del pannello | Gli stessi | Tab, frecce e Invio |
 | Riordinare | Trascinare un'applicazione nel dock, o i pulsanti del pannello | Come con il mouse | Pulsanti del pannello |
 | Annullare l'ultima modifica | "Annulla modifica" | "Annulla modifica" | "Annulla modifica" |
@@ -20,7 +21,17 @@ Modifica della scrivania direttamente sullo schermo. I requisiti sono nella REV1
 
 Mentre si trascina, le altre applicazioni fanno posto subito. Tutto il trascinamento è una sola modifica da annullare, e se si interrompe il dock torna com'era. Il launcher resta al primo posto.
 
-Si apre anche dal menu dell'utente. "Ripristina" riguarda posizione e dimensione: l'ordine delle applicazioni resta.
+Si apre anche dal menu dell'utente. "Ripristina" riguarda la parte scelta. Nel dock cambia posizione e dimensione, e l'ordine delle applicazioni resta.
+
+## Parti nascoste
+
+| Parte | Si può nascondere |
+|---|---|
+| Barra | Nome del sistema, data, nome dell'utente |
+| Launcher | Applicazioni preferite, applicazioni recenti |
+| Controlli rapidi | Rete, volume, versione del sistema |
+
+La barra cambia subito. Launcher e Controlli rapidi hanno un'anteprima nel pannello, che non si può usare. Ciò che serve per raggiungere una funzione resta sempre visibile.
 
 ## Componente modificabile
 
@@ -43,7 +54,10 @@ In QEMU, scenario `disposizione`:
 
 - `mario` apre con il pulsante destro, sposta il dock, annulla ed esce senza salvare; poi apre con una pressione del dito, rimpicciolisce il dock, trascina un'applicazione al posto di un'altra e conferma;
 - `anna`, con la sola tastiera e il testo al 150%, sposta il dock di lato e lo ingrandisce;
+- `mario` nasconde anche data, nome del sistema e applicazioni preferite, partendo dalla barra;
 - dopo lo spegnimento, sul disco ci sono soltanto le modifiche confermate.
+
+Nello scenario `controlli` una riga nascosta sparisce dall'anteprima e poi dai Controlli rapidi.
 
 La comodità della pressione con dita vere richiede **uno schermo tattile fisico**.
 
@@ -51,4 +65,4 @@ La comodità della pressione con dita vere richiede **uno schermo tattile fisico
 
 - Il dock non si trascina da un lato all'altro: si usano i pulsanti.
 - Durante la pressione non compare ancora un indicatore.
-- Barra, launcher e Controlli rapidi non si possono modificare.
+- Di barra, launcher e Controlli rapidi non si cambiano ordine, posizione e dimensioni.

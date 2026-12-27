@@ -33,6 +33,7 @@ pub enum Part {
     Title,
     Close,
     Maximize,
+    Minimize,
     Edge(Edges),
 }
 
@@ -68,6 +69,32 @@ impl Grab {
             | Self::Move { window, .. }
             | Self::Resize { window, .. } => Some(window),
             Self::Nothing => None,
+        }
+    }
+}
+
+/// Che cosa può fare un clic sulla barra del titolo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TitleAction {
+    /// Occupa una parte dello schermo, o torna com'era.
+    Fill(Fill),
+    Minimize,
+}
+
+/// Azioni dei clic sulla barra del titolo. `None` se non fanno nulla di proprio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TitleClicks {
+    pub double: Option<TitleAction>,
+    pub middle: Option<TitleAction>,
+    pub secondary: Option<TitleAction>,
+}
+
+impl Default for TitleClicks {
+    fn default() -> Self {
+        Self {
+            double: Some(TitleAction::Fill(Fill::Whole)),
+            middle: None,
+            secondary: None,
         }
     }
 }
@@ -111,6 +138,8 @@ impl Window {
                 Part::Close
             } else if x >= bounds.right() - 2 * style.button_width {
                 Part::Maximize
+            } else if x >= bounds.right() - 3 * style.button_width {
+                Part::Minimize
             } else {
                 Part::Title
             });
@@ -191,8 +220,19 @@ impl WindowManager {
         if is_pressed {
             self.pointer.pressed.push(button);
             if self.pointer.grab.is_none() {
-                let grab = self.press(self.pointer.position, button == Button::Primary);
+                let position = self.pointer.position;
+                let hit = self.hit(position);
+                let title = hit.filter(|(_, part)| *part == Part::Title);
+                let grab = self.press(position, button == Button::Primary);
                 self.pointer.grab = Some(self.title_pressed(grab, time));
+                let action = match button {
+                    Button::Middle => self.title_clicks.middle,
+                    Button::Secondary => self.title_clicks.secondary,
+                    _ => None,
+                };
+                if let Some((window, _)) = title {
+                    self.act_on_title(window, action);
+                }
                 self.hover();
             }
         } else {
@@ -239,7 +279,15 @@ impl WindowManager {
         };
     }
 
-    /// Il secondo clic sulla barra del titolo ingrandisce la finestra, o la riporta com'era.
+    fn act_on_title(&mut self, window: WindowKey, action: Option<TitleAction>) {
+        match action {
+            Some(TitleAction::Fill(fill)) => self.toggle_fill(window, fill),
+            Some(TitleAction::Minimize) => self.minimize(window),
+            None => {}
+        }
+    }
+
+    /// Il secondo clic sulla barra del titolo esegue l'azione scelta dall'utente.
     fn title_pressed(&mut self, grab: Grab, time: Duration) -> Grab {
         let previous = self.pointer.title_click.take();
         let Grab::Move { window, origin, .. } = grab else {
@@ -248,9 +296,10 @@ impl WindowManager {
         if let Some((clicked, (x, y), before)) = previous
             && clicked == window
             && time.saturating_sub(before) <= self.pointing.double_click
+            && self.title_clicks.double.is_some()
             && (origin.0 - x).abs().max((origin.1 - y).abs()) < self.drag_start()
         {
-            self.toggle_maximized(window);
+            self.act_on_title(window, self.title_clicks.double);
             return Grab::Nothing;
         }
         self.pointer.title_click = Some((window, origin, time));
@@ -436,7 +485,7 @@ impl WindowManager {
         match part {
             Part::Content => Grab::Content(window),
             _ if !is_primary => Grab::Nothing,
-            Part::Close | Part::Maximize => Grab::Button(window, part),
+            Part::Close | Part::Maximize | Part::Minimize => Grab::Button(window, part),
             Part::Title => Grab::Move {
                 window,
                 origin,
@@ -572,6 +621,7 @@ impl WindowManager {
         {
             match part {
                 Part::Close => self.close_requested(window, time),
+                Part::Minimize => self.minimize(window),
                 _ => self.toggle_maximized(window),
             }
         }

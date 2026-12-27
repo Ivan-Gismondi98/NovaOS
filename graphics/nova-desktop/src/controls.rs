@@ -4,9 +4,11 @@ use std::time::Duration;
 
 use nova_app_protocol::{Controls, Network, Version, Volume};
 use nova_interaction::Operation;
+use nova_preferences::Component;
 use nova_ui::core::{Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId};
 use nova_ui::theme::{ResolvedTheme, base};
 
+use crate::edit::Section;
 use crate::layers::{BORDER, MENU};
 use crate::notifications::{QUIET, free_width};
 use crate::{Command, Menu, State};
@@ -53,10 +55,14 @@ impl State {
         self.read_controls();
     }
 
+    /// I controlli si vedono, anche solo in anteprima.
+    fn shows_controls(&self) -> bool {
+        self.menu == Some(Menu::Controls) || self.section() == Some(Section::Controls)
+    }
+
     /// Chiede di nuovo lo stato, se i controlli sono aperti ed è il momento.
     pub(crate) fn read_controls(&mut self) {
-        let is_open = self.menu == Some(Menu::Controls);
-        if is_open && !self.quick.is_reading && self.quick.next_reading <= self.now {
+        if self.shows_controls() && !self.quick.is_reading && self.quick.next_reading <= self.now {
             self.quick.is_reading = true;
             self.commands.push(Command::ReadControls);
         }
@@ -64,8 +70,7 @@ impl State {
 
     /// Quando rileggere lo stato.
     pub(crate) fn next_reading(&self) -> Option<Duration> {
-        let is_open = self.menu == Some(Menu::Controls);
-        (is_open && !self.quick.is_reading).then_some(self.quick.next_reading)
+        (self.shows_controls() && !self.quick.is_reading).then_some(self.quick.next_reading)
     }
 
     /// Risposta a [`Command::ReadControls`]. Assente se il gestore ha rifiutato.
@@ -140,18 +145,42 @@ fn version([major, minor, patch]: Version) -> String {
 }
 
 pub(crate) fn layer(state: &State, theme: &ResolvedTheme) -> Layer {
-    let quick = &state.quick;
     let mut rows = vec![Node::text("Controlli rapidi", TextRole::Heading)];
+    rows.extend(self::rows(state));
+    let missing = "Luminosità, Bluetooth e batteria non sono ancora disponibili.";
+    rows.push(Node::paragraph(missing, TextRole::Caption).secondary());
+    if state.has_settings() {
+        rows.push(Node::menu_item(
+            ALL_SETTINGS,
+            "Impostazioni",
+            state.shortcut(Operation::Settings).as_deref(),
+        ));
+    }
+    let root = Node::column(rows)
+        .gap(base::SPACE_3)
+        .padding(base::SPACE_4)
+        .surface(Surface::Panel);
+    let area = Rect::new(BORDER, BORDER, free_width(state, theme, WIDTH), 0.0);
+    Layer::new(MENU, "Controlli rapidi", area, root).modality(Modality::Popup)
+}
+
+/// Le righe che l'utente vuole vedere.
+pub(crate) fn rows(state: &State) -> Vec<Node> {
+    let quick = &state.quick;
+    let mut rows = Vec::new();
     if let Some(controls) = quick.controls {
-        let (icon, text) = match controls.network {
-            Some(Network::Connected) => ("network", "Collegata"),
-            Some(Network::Waiting) => ("network", "In attesa di un indirizzo"),
-            Some(Network::Unplugged) => ("network", "Cavo scollegato"),
-            None => ("network", "Non disponibile"),
-        };
-        rows.push(row(icon, "Rete", text));
-        rows.push(Node::separator());
+        if state.shows(Component::Network) {
+            let (icon, text) = match controls.network {
+                Some(Network::Connected) => ("network", "Collegata"),
+                Some(Network::Waiting) => ("network", "In attesa di un indirizzo"),
+                Some(Network::Unplugged) => ("network", "Cavo scollegato"),
+                None => ("network", "Non disponibile"),
+            };
+            rows.push(row(icon, "Rete", text));
+            rows.push(Node::separator());
+        }
         match quick.volume() {
+            _ if !state.shows(Component::Volume) => {}
             Some(volume) => {
                 let icon = if volume.is_muted {
                     "volume-off"
@@ -181,11 +210,14 @@ pub(crate) fn layer(state: &State, theme: &ResolvedTheme) -> Layer {
     rows.push(Node::switch(QUIET, "Non disturbare", is_quiet));
     rows.push(Node::separator());
     if let Some(controls) = quick.controls {
-        let text = match controls.system {
-            Some(system) => version(system.version),
-            None => "Versione non disponibile".into(),
-        };
-        rows.push(row("refresh", "NOVA OS", &text));
+        if state.shows(Component::Version) {
+            let text = match controls.system {
+                Some(system) => version(system.version),
+                None => "Versione non disponibile".into(),
+            };
+            rows.push(row("refresh", "NOVA OS", &text));
+        }
+        // Un aggiornamento pronto si vede comunque.
         if let Some(ready) = controls.system.and_then(|system| system.ready) {
             let text = format!(
                 "La versione {} è pronta: si userà dal prossimo riavvio.",
@@ -194,19 +226,5 @@ pub(crate) fn layer(state: &State, theme: &ResolvedTheme) -> Layer {
             rows.push(Node::paragraph(text, TextRole::Body));
         }
     }
-    let missing = "Luminosità, Bluetooth e batteria non sono ancora disponibili.";
-    rows.push(Node::paragraph(missing, TextRole::Caption).secondary());
-    if state.has_settings() {
-        rows.push(Node::menu_item(
-            ALL_SETTINGS,
-            "Impostazioni",
-            state.shortcut(Operation::Settings).as_deref(),
-        ));
-    }
-    let root = Node::column(rows)
-        .gap(base::SPACE_3)
-        .padding(base::SPACE_4)
-        .surface(Surface::Panel);
-    let area = Rect::new(BORDER, BORDER, free_width(state, theme, WIDTH), 0.0);
-    Layer::new(MENU, "Controlli rapidi", area, root).modality(Modality::Popup)
+    rows
 }

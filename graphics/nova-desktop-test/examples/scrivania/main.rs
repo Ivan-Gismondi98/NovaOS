@@ -637,6 +637,19 @@ fn mario_controls(session: &mut Session) -> Outcome {
     session.look("non-disturbare")?;
     session.key(ESCAPE)?;
     session.look("chiusi")?;
+    // Una riga nascosta si vede subito nell'anteprima, e poi nei controlli.
+    session.call(Shortcut::Edit, "e")?;
+    session.look("modifica")?;
+    session.click(Part::Menu, "Controlli")?;
+    session.look("anteprima")?;
+    session.click(Part::Menu, "Versione del sistema")?;
+    session.look("senza-versione")?;
+    session.click(Part::Menu, "Fine")?;
+    session.look("salvata")?;
+    session.click(Part::Bar, "Controlli rapidi")?;
+    session.look("controlli-ridotti")?;
+    session.key(ESCAPE)?;
+    session.look("richiusi")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
@@ -669,6 +682,9 @@ fn mario_gestures(session: &mut Session) -> Outcome {
     session.look("impostazioni")?;
     session.click_in(Role::NavigationItem, GESTURES)?;
     session.look("gesti")?;
+    session.point_in(Role::Slider, "Tempo del doppio clic")?;
+    session.wheel(12)?;
+    session.look("gesti-del-touchpad")?;
     session.click_in(Role::Button, "3 dita verso l'alto: Nessuna azione")?;
     session.look("scelta")?;
     session.click_in(Role::Radio, "Applicazioni")?;
@@ -679,6 +695,11 @@ fn mario_gestures(session: &mut Session) -> Outcome {
     session.look("launcher-chiuso")?;
     session.click_in(Role::Button, "Fatto")?;
     session.look("modificato")?;
+    // Una pagina aperta di nuovo comincia dall'alto.
+    session.click_in(Role::NavigationItem, KEYBOARD)?;
+    session.look("tastiera")?;
+    session.click_in(Role::NavigationItem, GESTURES)?;
+    session.look("di-nuovo-in-alto")?;
     session.click_in(Role::Switch, "Scorrimento naturale")?;
     session.look("scorrimento")?;
     session.slide_in("Tempo del doppio clic", 0.8)?;
@@ -687,6 +708,15 @@ fn mario_gestures(session: &mut Session) -> Outcome {
     session.look("parola")?;
     session.slide_in("Movimento tollerato", 0.4)?;
     session.look("movimento")?;
+    session.click_in(
+        Role::Button,
+        "Doppio clic sul titolo: Ingrandisci la finestra",
+    )?;
+    session.look("scelta-del-titolo")?;
+    session.click_in(Role::Radio, "Riduci a icona")?;
+    session.look("titolo-scelto")?;
+    session.double_click_title()?;
+    session.look("ridotta-dal-titolo")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
@@ -858,6 +888,22 @@ fn mario_layout(session: &mut Session) -> Outcome {
     session.drag(Part::Dock, "Ricette", "Appunti", "riordinate")?;
     session.click(Part::Menu, "Fine")?;
     session.look("salvata")?;
+    // Dalla barra si nascondono le sue parti e quelle del launcher.
+    session.click_secondary(Part::Bar, "Finestre")?;
+    session.look("barra")?;
+    session.click(Part::Menu, "Data")?;
+    session.click(Part::Menu, "Nome del sistema")?;
+    session.look("barra-ridotta")?;
+    session.click(Part::Menu, "Launcher")?;
+    session.look("launcher")?;
+    session.click(Part::Menu, "Applicazioni preferite")?;
+    session.look("launcher-ridotto")?;
+    session.click(Part::Menu, "Fine")?;
+    session.look("tutto-salvato")?;
+    session.click(Part::Dock, "Applicazioni")?;
+    session.look("senza-preferite")?;
+    session.key(ESCAPE)?;
+    session.look("launcher-chiuso")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
@@ -868,8 +914,9 @@ fn anna_layout(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.call(Shortcut::Edit, "e")?;
     session.look("modifica")?;
-    session.key(TAB)?;
-    session.key(TAB)?;
+    for _ in 0..6 {
+        session.key(TAB)?;
+    }
     session.key(ENTER)?;
     session.look("di-lato")?;
     session.key(TAB)?;
@@ -1128,6 +1175,19 @@ fn luca_desktops(session: &mut Session) -> Outcome {
     session.look("ingrandita")?;
     session.tile(Fill::RightHalf)?;
     session.look("di-nuovo-a-destra")?;
+    // Ridotta a icona con la tastiera e con il suo pulsante, torna dalla panoramica e dal dock.
+    session.minimize()?;
+    session.look("ridotta")?;
+    session.click(Part::Bar, "Finestre")?;
+    session.look("elenco-ridotta")?;
+    session.click(Part::Menu, "Panoramica")?;
+    session.look("panoramica-ridotta")?;
+    session.click(Part::Menu, "Appunti (ridotta a icona)")?;
+    session.look("richiamata")?;
+    session.minimize_button()?;
+    session.look("ridotta-con-il-pulsante")?;
+    session.click(Part::Dock, "Ricette")?;
+    session.look("richiamata-dal-dock")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
@@ -1214,7 +1274,7 @@ const VIRTUAL_DESKTOPS: [Turn; 3] = [
 ];
 
 /// Inizio del cursore della dimensione.
-const SMALLER: (i32, i32) = (474, 216);
+const SMALLER: (i32, i32) = (474, 258);
 
 const GESTURE_CHOICES: [Turn; 2] = [
     ("mario", "", mario_gestures, End::LogOut),

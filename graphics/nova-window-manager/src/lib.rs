@@ -30,7 +30,7 @@ mod window;
 mod tests;
 
 pub use geometry::{Bounds, Screen, Style};
-pub use input::{Edges, Part};
+pub use input::{Edges, Part, TitleAction, TitleClicks};
 pub use manager::{Changed, MAX_CLIENTS, MAX_WINDOWS, Violation, WindowManager};
 pub use outbox::MAX_WAITING;
 pub use sharing::NOTICE_TIME;

@@ -158,7 +158,7 @@ pub const EVENTS: &[Group] = &[
                 "interfaccia.finestra-massimizzata",
                 "Massimizzazione finestra",
             ),
-            future(
+            used(
                 "interfaccia.finestra-minimizzata",
                 "Minimizzazione finestra",
             ),

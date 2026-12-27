@@ -3,7 +3,7 @@
 //! Mostra solo ciò che ha già un effetto. Ogni scelta vale subito, e Ctrl+Alt+Esc riporta al profilo Standard anche se
 //! mouse e gesti non si possono più usare.
 
-use nova_interaction::{Interaction, Operation, Preset, Warning};
+use nova_interaction::{Button, Interaction, Operation, Preset, Warning};
 use nova_preferences::{Error, Gestures};
 use nova_ui::core::{Action, ButtonStyle, EditCommand, Length, Node, WidgetId};
 use nova_ui::theme::ResolvedTheme;
@@ -20,6 +20,7 @@ const TRIAL: WidgetId = WidgetId::new("prova-clic");
 const TIMES: WidgetId = WidgetId::new("durate");
 const MOVEMENT: WidgetId = WidgetId::new("movimento");
 const GESTURE: WidgetId = WidgetId::new("gesto");
+const TITLE_CLICK: WidgetId = WidgetId::new("clic-sul-titolo");
 const OPERATION: WidgetId = WidgetId::new("operazione");
 const BACK: WidgetId = WidgetId::new("gesti-indietro");
 
@@ -32,11 +33,12 @@ const PROFILES: [(Preset, &str, &str); 4] = [
 ];
 
 /// Operazioni che si possono assegnare a un gesto.
-const OPERATIONS: [Operation; 14] = [
+const OPERATIONS: [Operation; 15] = [
     Operation::Nothing,
     Operation::Launcher,
     Operation::NextWindow,
     Operation::MaximizeWindow,
+    Operation::MinimizeWindow,
     Operation::CloseWindow,
     Operation::Notifications,
     Operation::QuickControls,
@@ -71,6 +73,25 @@ pub fn gesture_id(index: u32) -> WidgetId {
 #[must_use]
 pub fn profile_id(index: u32) -> WidgetId {
     PROFILE.item(index)
+}
+
+/// Identifica il pulsante di un clic sul titolo, dalla posizione in [`Gestures::title_clicks`].
+#[must_use]
+pub fn title_click_id(index: u32) -> WidgetId {
+    TITLE_CLICK.item(index)
+}
+
+/// Nome di ciò a cui si assegna un'operazione.
+fn name(interaction: Interaction) -> String {
+    let click = match interaction {
+        Interaction::Click { button, .. } => button,
+        gesture => return capitalized(&gesture.label()),
+    };
+    match click {
+        Button::Middle => "Clic centrale sul titolo".into(),
+        Button::Right => "Clic destro sul titolo".into(),
+        _ => "Doppio clic sul titolo".into(),
+    }
 }
 
 fn capitalized(text: &str) -> String {
@@ -109,6 +130,15 @@ impl Settings {
         let profiles = (0..).zip(PROFILES).map(|(index, (preset, _, name))| {
             Node::radio(PROFILE.item(index), name, preset == gestures.preset())
         });
+        let titles = (0..).zip(Gestures::title_clicks()).map(|(index, click)| {
+            let operation = gestures.title_operation(click).label();
+            Node::row([Node::button(
+                title_click_id(index),
+                format!("{}: {operation}", name(click)),
+                ButtonStyle::Secondary,
+            )
+            .width(Length::Fill)])
+        });
         let mut nodes = vec![
             group([
                 heading("Profilo"),
@@ -138,15 +168,22 @@ impl Settings {
                     theme,
                     width,
                 ),
-                caption(
-                    "Serve a ingrandire una finestra dal titolo e a scegliere una parola in un testo.",
-                ),
+                caption("Serve sul titolo delle finestre e per scegliere una parola in un testo."),
                 Node::field(TRIAL, "Prova del doppio clic", TRIAL_TEXT, &self.trial),
                 caption(match self.trial.selected() {
                     "" => "Provalo qui.".into(),
                     chosen => format!("Hai scelto «{chosen}»."),
                 }),
             ]),
+            group(
+                [heading("Titolo delle finestre")]
+                    .into_iter()
+                    .chain(titles)
+                    .chain([caption(
+                        "Il clic sinistro porta davanti la finestra e la sposta: non si cambia.",
+                    )])
+                    .collect::<Vec<_>>(),
+            ),
             group([
                 heading("Tempi e movimenti"),
                 percentage(
@@ -184,7 +221,7 @@ impl Settings {
         ];
         rows.extend((0..).zip(Gestures::swipes()).map(|(index, gesture)| {
             let operation = gestures.operation(gesture).label();
-            let title = capitalized(&gesture.label());
+            let title = name(gesture);
             // Il nome intero serve a chi ascolta lo schermo, e a chi legge resta una riga sola.
             Node::row([Node::button(
                 gesture_id(index),
@@ -307,12 +344,22 @@ impl Settings {
         {
             self.assigning = Some(gesture);
             self.scroll = 0.0;
+        } else if let Some((_, click)) = (0..)
+            .zip(Gestures::title_clicks())
+            .find(|(index, _)| id == title_click_id(*index))
+        {
+            self.assigning = Some(click);
+            self.scroll = 0.0;
         } else if let Some((_, operation)) = (0..)
             .zip(OPERATIONS)
             .find(|(index, _)| id == OPERATION.item(*index))
         {
             if let Some(gesture) = self.assigning {
-                self.change_gestures(&format!("gesto = {gesture} {}", operation.name()));
+                let kind = match gesture {
+                    Interaction::Click { .. } => "titolo",
+                    _ => "gesto",
+                };
+                self.change_gestures(&format!("{kind} = {gesture} {}", operation.name()));
             }
         } else {
             return false;
@@ -323,8 +370,16 @@ impl Settings {
 
 /// Le operazioni che un gesto può chiedere.
 fn assign(gestures: &Gestures, gesture: Interaction) -> Vec<Node> {
-    let current = gestures.operation(gesture);
-    let nodes = (0..).zip(OPERATIONS).map(|(index, operation)| {
+    let is_click = matches!(gesture, Interaction::Click { .. });
+    let current = if is_click {
+        gestures.title_operation(gesture)
+    } else {
+        gestures.operation(gesture)
+    };
+    let operations = (0..).zip(OPERATIONS).filter(|(_, operation)| {
+        !is_click || Gestures::title_operations().any(|allowed| allowed == *operation)
+    });
+    let nodes = operations.map(|(index, operation)| {
         Node::radio(
             OPERATION.item(index),
             operation.label(),
@@ -333,10 +388,14 @@ fn assign(gestures: &Gestures, gesture: Interaction) -> Vec<Node> {
     });
     vec![
         group([
-            heading(&capitalized(&gesture.label())),
+            heading(&name(gesture)),
             Node::column(nodes.collect::<Vec<_>>()),
         ]),
-        caption("La scelta vale subito: puoi provarla ora sullo schermo tattile."),
+        caption(if is_click {
+            "La scelta vale subito: puoi provarla sul titolo di questa finestra."
+        } else {
+            "La scelta vale subito: puoi provarla ora sullo schermo tattile."
+        }),
         Node::row([Node::button(BACK, "Fatto", ButtonStyle::Primary)]),
     ]
 }

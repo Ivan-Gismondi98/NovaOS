@@ -32,7 +32,7 @@ use nova_ui::{ScreenInfo, TransparencyCost};
 
 use account::Account;
 pub use account::{AGAIN, CHANGE, NEW, OLD, Question, Refusal, Role, User};
-pub use gestures::{gesture_id, profile_id};
+pub use gestures::{gesture_id, profile_id, title_click_id};
 use network::Network;
 pub use network::{Connection, FirewallChange};
 use pages::{

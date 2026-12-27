@@ -54,6 +54,8 @@ pub struct Window {
     pub(crate) panel: Option<(Panel, Size)>,
     /// Desktop virtuale. Per una superficie della scrivania non conta.
     pub(crate) desktop: u8,
+    /// Ridotta a icona: resta aperta, ma non si vede.
+    pub(crate) is_minimized: bool,
     pub(crate) title: Title,
     pub(crate) minimum: Size,
     pub(crate) cursor: Cursor,
@@ -106,6 +108,7 @@ impl Window {
             number,
             panel: None,
             desktop: 0,
+            is_minimized: false,
             title,
             minimum,
             cursor: Cursor::default(),
@@ -152,6 +155,11 @@ impl Window {
 
     pub fn is_maximized(&self) -> bool {
         self.fill() == Some(Fill::Whole)
+    }
+
+    /// Ridotta a icona dall'utente.
+    pub fn is_minimized(&self) -> bool {
+        self.is_minimized
     }
 
     /// Parte dello spazio libero che occupa, se è ingrandita o affiancata.

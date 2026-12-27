@@ -12,6 +12,7 @@ use nova_display_protocol::{
     Button, Configuration, EventKind, Image, Modifiers, Panel, Phase, Point, Request, ScreenInfo,
     Shortcut, Size, Title, TransparencyCost, WindowId,
 };
+use nova_input_manager::title_clicks;
 use nova_interaction::{Direction, Interaction, Operation};
 use nova_login::Purpose;
 use nova_permissions::Resource;
@@ -696,9 +697,7 @@ impl Session {
                 if !is_style && picture.window != event.window {
                     continue;
                 }
-                if part == Part::Dock {
-                    self.state.pressed(event.kind);
-                }
+                self.state.pressed(part, event.kind);
                 picture.view.handle(&mut self.state.face(part), event.kind);
                 let request = picture.view.take_clipboard_request();
                 if let Some(text) = exchange(&mut self.desk, client, request)? {
@@ -723,10 +722,10 @@ impl Session {
             self.desk.windows.news_sent(client, &news);
             self.state.apply(news);
         }
-        if let Some(event) = self.state.check_hold()
-            && let Some((dock, ..)) = &mut shell.parts[Part::Dock as usize]
+        if let Some((part, event)) = self.state.check_hold()
+            && let Some((picture, ..)) = &mut shell.parts[part as usize]
         {
-            dock.view.handle(&mut self.state.face(Part::Dock), event);
+            picture.view.handle(&mut self.state.face(part), event);
         }
         if self.state.needs_gestures() {
             self.state.set_gestures(self.services.gestures());
@@ -1298,6 +1297,38 @@ impl Session {
         let key = self.desk.windows.active().ok_or("nessuna finestra")?;
         self.desk.windows.toggle_fill(key, side);
         self.settle()
+    }
+
+    /// Sistema+Giù: la finestra in uso si riduce a icona.
+    pub(crate) fn minimize(&mut self) -> Outcome {
+        self.line("tasti meta_l down");
+        let key = self.desk.windows.active().ok_or("nessuna finestra")?;
+        self.desk.windows.minimize(key);
+        self.settle()
+    }
+
+    /// Preme il pulsante che riduce a icona, nella barra del titolo della finestra in uso.
+    pub(crate) fn minimize_button(&mut self) -> Outcome {
+        let windows = &self.desk.windows;
+        let window = windows.active().and_then(|key| windows.window(key));
+        let window = window.ok_or("nessuna finestra")?;
+        let (bounds, style) = (window.content_bounds(), windows.style());
+        let y = bounds.y - style.title_height / 2;
+        let x = bounds.right() - style.button_width * 5 / 2;
+        self.point_at(x, y)?;
+        self.hold_button(true)?;
+        self.hold_button(false)
+    }
+
+    /// Doppio clic sulla barra del titolo della finestra in uso, con l'operazione scelta dall'utente.
+    pub(crate) fn double_click_title(&mut self) -> Outcome {
+        let gestures = self.services.gestures();
+        let clicks = title_clicks(|click| gestures.title_operation(click));
+        self.desk.windows.set_title_clicks(clicks);
+        self.lift_window()?;
+        self.drop_window()?;
+        self.hold_button(true)?;
+        self.hold_button(false)
     }
 
     /// Preme la barra del titolo della finestra in uso, per trascinarla.
