@@ -32,13 +32,13 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 27% fatto, 73% da fare.**
 
-Su 211 voci, 8 sono complete, 129 funzionano solo in QEMU e 74 sono da fare.
+Su 212 voci, 8 sono complete, 130 funzionano solo in QEMU e 74 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
 | 0 | Fondazioni e ambiente di sviluppo | `████████░░` 83% | 5 | 0 | 1 | 1 | conclusa |
 | 1 | Primo avvio UEFI in QEMU | `█████░░░░░` 50% | 0 | 2 | 0 | 1 | conclusa |
-| 2 | Protocollo di avvio e HAL | `███░░░░░░░` 33% | 0 | 2 | 1 | 1 | conclusa |
+| 2 | Protocollo di avvio e HAL | `███░░░░░░░` 37% | 0 | 3 | 1 | 1 | conclusa |
 | 3 | Memoria | `████░░░░░░` 42% | 0 | 6 | 1 | 2 | conclusa |
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 31% | 0 | 5 | 3 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `████░░░░░░` 41% | 0 | 5 | 1 | 2 | conclusa |
@@ -80,6 +80,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 *Schermo di avvio reale, in QEMU.*
 
 - Si avvia da UEFI tramite Limine e mostra il logo appena controlla la memoria.
+- Ha anche un caricatore proprio in Rust, ancora in prova e usato solo su richiesta. Se il kernel di una versione è danneggiato, fa partire subito l'altra.
 - Usa più processori e divide il tempo tra i programmi secondo la loro urgenza.
 - Distribuisce il lavoro tra i core: prima quelli liberi, i più veloci per ciò che si sta usando, quelli a basso consumo per il lavoro di fondo.
 - Ogni programma ha memoria propria e limiti su pagine, thread e tempo. Se si blocca o tenta un accesso vietato, gli altri continuano.
@@ -90,7 +91,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 - Permette ai programmi le istruzioni AVX e AVX2, che velocizzano video, cifratura e pagine web, solo dove non espongono dati di altri.
 - Dopo l'avvio affida tutto a un programma iniziale, che fa partire driver e servizi. Alla chiusura spegne il computer.
 
-**Limiti:** Limine, scritto in C, è una soluzione temporanea fino a NOVA Boot Manager. Alcune varianti degli attacchi speculativi restano possibili. I core di tipo diverso sono provati solo con dati simulati. Mancano Secure Boot, sospensione e risparmio energetico.
+**Limiti:** Limine, scritto in C, è una soluzione temporanea fino a NOVA Boot Manager. Il caricatore in Rust è provato solo con il firmware di QEMU. Alcune varianti degli attacchi speculativi restano possibili. I core di tipo diverso sono provati solo con dati simulati. Mancano Secure Boot, sospensione e risparmio energetico.
 
 **Approfondimenti:** [protocollo di avvio](docs/boot/protocollo-di-avvio.md) · [HAL ed eccezioni](docs/kernel/hal.md) · [memoria](docs/kernel/memoria.md) · [interrupt e tempo](docs/kernel/interrupt-e-tempo.md) · [processori](docs/kernel/processori.md) · [thread](docs/kernel/thread.md) · [processi](docs/kernel/processi.md) · [handle e messaggi](docs/kernel/messaggi.md) · [esecuzione speculativa](docs/kernel/esecuzione-speculativa.md) · [spegnimento](docs/kernel/alimentazione.md) · [avvio del sistema](docs/services/avvio-del-sistema.md) · [gestore dei servizi](docs/services/gestore-dei-servizi.md)
 <!-- fine area: kernel -->

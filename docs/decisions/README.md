@@ -97,6 +97,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 
 | Tema | Candidato | Fonte |
 |---|---|---|
+| Caricatore di avvio | Programma proprio in Rust, per ora in prova. Limine resta il loader del sistema | [0182](0182-caricatore-in-rust.md) |
 | Rendering | `wgpu`, da validare | Cap. 17 |
 | Eseguibili nativi | ELF, da validare | REV4, cap. 36.3 |
 | Estensione dei pacchetti | `.nova`, provvisoria | Cap. 14 |
@@ -327,3 +328,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0181](0181-schede-di-rete-intel.md) | Prime schede di rete fisiche | Approvata per delega, da rivedere |
 | [0183](0183-schede-audio-hda.md) | Schede audio Intel HDA | Approvata per delega, da rivedere |
 | [0180](0180-topologia-dei-processori.md) | Topologia dei processori | Approvata per delega, da rivedere |
+| [0182](0182-caricatore-in-rust.md) | Caricatore di avvio in Rust | Proposta |

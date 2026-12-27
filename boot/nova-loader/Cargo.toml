@@ -1,0 +1,15 @@
+[package]
+name = "nova-loader"
+description = "Regole del caricatore di NOVA OS: configurazione, mappa della memoria e tabelle di pagina"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-boot-protocol = { path = "../nova-boot-protocol" }
+nova-elf = { path = "../../kernel/nova-elf" }
+
+[lints]
+workspace = true
