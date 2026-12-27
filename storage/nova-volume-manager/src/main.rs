@@ -79,6 +79,8 @@ struct Service {
     process: Process,
     /// Assente dopo la richiesta di chiudere.
     owner: Option<Channel>,
+    /// Può modificare il volume.
+    can_change: bool,
     /// La chiusura è stata chiesta, quindi va comunicata.
     announce: bool,
 }
@@ -87,6 +89,7 @@ impl Service {
     fn start(
         (program, arguments): &(Program, [u64; 2]),
         partition: Channel,
+        can_change: bool,
     ) -> Result<Self, CallError> {
         let [near, far] = Channel::pair()?;
         let launch = Launch {
@@ -106,6 +109,7 @@ impl Service {
         Ok(Self {
             process,
             owner: Some(near),
+            can_change,
             announce: false,
         })
     }
@@ -156,7 +160,7 @@ impl Service {
 
 struct Slot {
     disk: RemoteDisk,
-    /// Collegato a computer acceso: si può solo leggere, e lo vedono anche i client.
+    /// Collegato a computer acceso: lo vedono anche i client, e si modifica solo se uno di loro lo chiede.
     is_external: bool,
 }
 
@@ -286,6 +290,7 @@ impl Manager {
 
     fn check_services(&mut self) {
         let now = nova_rt::now();
+        let mut has_ended = false;
         for index in 0..self.catalog.entries().len() {
             let entry = &mut self.catalog.entries_mut()[index];
             let Phase::Active { service, .. } = &entry.phase else {
@@ -298,6 +303,7 @@ impl Manager {
             let Some((service, closing)) = entry.end(how, now) else {
                 continue;
             };
+            has_ended = true;
             let state = entry.describe().state;
             if !closing {
                 log!("Volume {}: servizio finito, {how:?}, {state:?}", Short(&id));
@@ -308,6 +314,9 @@ impl Manager {
                 data[16] = (how != Ended::Cleanly).into();
                 self.send(CLOSED, &data, None);
             }
+        }
+        if has_ended {
+            self.announce();
         }
     }
 
@@ -340,7 +349,7 @@ impl Manager {
             (PROTOCOL, ADD_DISK, Some(disk)) => self.add_disk(Channel(disk), data),
             (PROTOCOL, LIST, None) => self.describe(data),
             (PROTOCOL, OPEN, None) => self.open(data),
-            (PROTOCOL, CLOSE, None) => self.close(data),
+            (PROTOCOL, CLOSE, None) => self.close(data, true),
             (PROTOCOL, PROTECT, None) => self.protect(data),
             _ => Err(Refusal::Request),
         };
@@ -406,13 +415,18 @@ impl Manager {
 
     fn open(&mut self, data: &[u8]) -> Result<(), Refusal> {
         let request = OpenRequest::decode(data).ok_or(Refusal::Request)?;
-        let folder = self.open_folder(&request)?;
+        let folder = self.open_folder(&request, false)?;
         self.send(OPENED, &[], Some(folder));
         Ok(())
     }
 
-    /// Canale verso una cartella, dopo aver avviato il servizio del volume se serve.
-    fn open_folder(&mut self, request: &OpenRequest<'_>) -> Result<Handle, Refusal> {
+    /// Canale verso una cartella, dopo aver avviato il servizio del volume se serve. `can_change` permette di
+    /// modificare un disco esterno.
+    fn open_folder(
+        &mut self,
+        request: &OpenRequest<'_>,
+        can_change: bool,
+    ) -> Result<Handle, Refusal> {
         let active = self.catalog.entries().iter();
         let active = active
             .filter(|entry| matches!(entry.phase, Phase::Active { .. }))
@@ -428,13 +442,15 @@ impl Manager {
                 .as_ref()
                 .ok_or(Refusal::Missing)?;
             let (first, sectors) = (entry.partition.first, entry.partition.sectors);
-            let partition = if entry.is_protected || slot.is_external {
+            let can_change = !entry.is_protected && (!slot.is_external || can_change);
+            let partition = if !can_change {
                 slot.disk.share_read_only(first, sectors)
             } else {
                 slot.disk.share(first, sectors)
             };
             let partition = partition.map_err(|_| Refusal::Busy)?;
-            let service = Service::start(program, partition).map_err(|_| Refusal::Limit)?;
+            let service =
+                Service::start(program, partition, can_change).map_err(|_| Refusal::Limit)?;
             entry.start(service, now);
         }
         let service = entry.usable(now)?.ok_or(Refusal::Busy)?;
@@ -451,7 +467,8 @@ impl Manager {
         Ok(())
     }
 
-    fn close(&mut self, data: &[u8]) -> Result<(), Refusal> {
+    /// `announce` indica se avvisare chi ha avviato il gestore quando il servizio ha finito.
+    fn close(&mut self, data: &[u8], announce: bool) -> Result<(), Refusal> {
         let id: &Id = data.try_into().map_err(|_| Refusal::Request)?;
         let entry = self.catalog.find(id).ok_or(Refusal::Missing)?;
         let Phase::Active {
@@ -462,7 +479,7 @@ impl Manager {
         };
         *closing = true;
         service.owner = None;
-        service.announce = true;
+        service.announce = announce;
         Ok(())
     }
 

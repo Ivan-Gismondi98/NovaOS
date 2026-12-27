@@ -12,8 +12,21 @@ name = "nova-backup-test"
 test = false
 bench = false
 
+[[bin]]
+name = "nova-automatic-backup-test"
+path = "src/automatic.rs"
+test = false
+bench = false
+
 [dependencies]
 nova-backup = { path = "../../storage/nova-backup" }
+
+# Le usa solo il programma vero: su Linux si controlla che compili il resto.
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-backup-agent = { path = "../../storage/nova-backup-agent" }
+nova-external-disks = { path = "../../storage/nova-external-disks" }
+nova-rt = { path = "../nova-rt" }
+nova-secrets-client = { path = "../../services/nova-secrets-client" }
 
 [lints]
 workspace = true

@@ -105,6 +105,7 @@ pub(crate) fn separate_contents(
         find(programs, "sessione")?,
         system.join("programmi/sessione"),
     )?;
+    fs::copy(find(programs, "copie")?, system.join("programmi/copie"))?;
     for folder in ["servizi", "aggiornamenti", "sfondi", "suoni"] {
         fs::rename(data.join(folder), system.join(folder))?;
     }
@@ -145,6 +146,19 @@ pub(crate) fn create_identity(directory: &Path, programs: &[(&str, PathBuf)]) ->
 }
 
 const DAMAGED_SOUNDS: &str = "nova-suoni 1\nprofilo inventato\n";
+
+/// Come [`create`], con il programma delle copie automatiche e quello che lo prova.
+pub(crate) fn create_backups(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    add_services(directory)?;
+    let [test, agent] = [
+        find(programs, "prova-copie-automatiche")?,
+        find(programs, "copie")?,
+    ];
+    create(
+        directory,
+        &[("sessione", test.clone()), ("copie", agent.clone())],
+    )
+}
 
 /// Come [`create`], con un programma che apre finestre al posto della sessione.
 pub(crate) fn create_windows(

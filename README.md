@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `█░░░░░░░░░` 18% fatto, 82% da fare.**
 
-Su 150 voci, 4 sono complete, 62 funzionano solo in QEMU e 84 sono da fare.
+Su 151 voci, 4 sono complete, 63 funzionano solo in QEMU e 84 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -52,7 +52,7 @@ Su 150 voci, 4 sono complete, 62 funzionano solo in QEMU e 84 sono da fare.
 | 13 | Desktop e applicazioni native | `░░░░░░░░░░` 7% | 0 | 2 | 12 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 25% | 0 | 4 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
-| 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 21% | 0 | 3 | 4 | 3 | in corso |
+| 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 25% | 0 | 4 | 4 | 3 | in corso |
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
 | 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
@@ -120,9 +120,10 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Legge le chiavette formattate con FAT12, FAT16 o FAT32, appena vengono collegate, e non le modifica mai. Le esamina un programma separato, così un disco difettoso non ferma il sistema.
 - Un programma vede solo le cartelle che ha ricevuto, in lettura o anche in scrittura.
 - Dopo uno spegnimento improvviso il filesystem resta coerente e conserva tutto ciò che era stato confermato.
+- Una volta al giorno, se il disco esterno scelto è collegato, una copia di sicurezza della cartella personale si fa da sola. Se il disco viene tolto a metà, le copie precedenti restano.
 - Le copie di sicurezza sono cifrate e si aprono anche con una chiave di recupero da conservare su carta. Una copia dura 90 giorni; l'ultima completa resta sempre.
 
-**Limiti:** il disco non è cifrato. Le chiavette exFAT e NTFS non si aprono, e manca ancora il programma per sfogliarne i file. Le copie sono una libreria provata: mancano il programma per l'utente, la scrittura sui dischi esterni e l'avvio automatico.
+**Limiti:** il disco non è cifrato. Le chiavette exFAT e NTFS non si aprono, e manca ancora il programma per sfogliarne i file. Per le copie manca l'interfaccia con cui scegliere il disco e ripristinare i file, e il disco va prima formattato in ext4 con un altro sistema.
 
 **Approfondimenti:** [filesystem](docs/storage/filesystem.md) · [servizio dei file](docs/storage/servizio-dei-file.md) · [volumi](docs/storage/volumi.md) · [dischi esterni](docs/storage/dischi-esterni.md) · [copie di sicurezza](docs/storage/copie-di-sicurezza.md)
 <!-- fine area: file -->

@@ -1,6 +1,6 @@
 # Dischi esterni
 
-Quando si collega una chiavetta, la sessione dell'utente la vede e ne legge i file. NOVA OS non la modifica mai. Le scelte e i motivi sono nella [decisione 0114](../decisions/0114-dischi-esterni.md).
+Quando si collega una chiavetta, la sessione dell'utente la vede e ne legge i file. NOVA OS modifica soltanto i dischi ext4, e solo per le [copie di sicurezza](copie-di-sicurezza.md#copie-automatiche). Le scelte e i motivi sono nella [decisione 0114](../decisions/0114-dischi-esterni.md).
 
 ```text
 driver USB ── gestore dei dischi esterni ─┬─ servizio dei file ── volume
@@ -22,7 +22,10 @@ La sessione riceve il servizio `dischi-esterni`:
 |---|---|
 | `watch` | Restituisce un evento, segnalato quando un disco viene collegato o tolto |
 | `volume` | Descrive un volume: identificatore, dimensione e stato |
-| `open` | Restituisce un canale verso la cartella principale |
+| `open` | Restituisce un canale verso la cartella principale, in sola lettura |
+| `open_to_change` | Lo stesso, anche in scrittura. Solo per i volumi ext4 che nessuno sta leggendo |
+| `close` | Smette di usare il volume, per tutti, e rende permanenti le modifiche: poi si può togliere |
+| `share` | Crea un altro collegamento per un programma fidato |
 
 Con [`attach_folder`](../development/libreria-standard.md#servizi) la cartella compare in un percorso scelto dal programma, e i file si leggono con `std::fs`. Quando il disco viene tolto il canale si chiude e ogni operazione dà errore.
 
@@ -51,7 +54,7 @@ In QEMU:
 - `dischi-esterni`: file letti da una partizione FAT16 e da un disco senza partizioni, scritture rifiutate, disco tolto con un file aperto, disco illeggibile collegato insieme a uno valido;
 - `interazione-usb`: nel sistema completo la sessione legge e perde una chiavetta mentre le finestre restano aperte.
 
-In entrambe `nova-dev` controlla alla fine che i dischi siano identici a prima.
+In entrambe `nova-dev` controlla alla fine che i dischi siano identici a prima. La scrittura si prova nello scenario `copie`.
 
 ## Limiti attuali
 

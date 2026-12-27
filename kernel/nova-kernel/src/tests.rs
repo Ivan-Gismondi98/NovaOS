@@ -117,7 +117,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "linux-thread" => check_files(info, Behavior::RunLinuxThreads),
         "volumi" => check_volumes(info),
         "sistema" => check_system(info),
-        "identita" | "finestre" | "interazione" | "interazione-usb" | "riservatezza"
+        "identita" | "finestre" | "interazione" | "interazione-usb" | "copie" | "riservatezza"
         | "due-schermi" | "schermo-riserva" | "tempi-finestre" | "componenti" | "preferenze"
         | "finestre-firmware" | "permessi" | "suoni-guasto" | "pacchetti" | "applicazioni"
         | "archivio" | "supporto" | "recupero" | "riparazione" | "installazione"

@@ -28,7 +28,7 @@ pub(crate) fn path(directory: &Path, index: u32) -> PathBuf {
     directory.join(format!("esterno{index}.img"))
 }
 
-fn original(directory: &Path, index: u32) -> PathBuf {
+pub(crate) fn original(directory: &Path, index: u32) -> PathBuf {
     path(directory, index).with_extension("originale")
 }
 
@@ -43,13 +43,8 @@ pub(crate) fn create(directory: &Path) -> Result<(), Error> {
     }
 
     let first = path(directory, 0);
-    let mut record = [0; SECTOR];
-    record[440..444].copy_from_slice(&0x1234_5678_u32.to_le_bytes());
-    record[446 + 4] = 6;
-    record[454..458].copy_from_slice(&FIRST.to_le_bytes());
     let length = (SIZE / SECTOR as u64) as u32 - FIRST;
-    record[458..462].copy_from_slice(&length.to_le_bytes());
-    record[510..].copy_from_slice(&[0x55, 0xaa]);
+    let mut record = table(6, FIRST, length);
     write_start(&first, &record)?;
     let mut partition = first.into_os_string();
     partition.push(format!("@@{}", u64::from(FIRST) * SECTOR as u64));
@@ -70,6 +65,23 @@ pub(crate) fn create(directory: &Path) -> Result<(), Error> {
         fs::copy(path(directory, index), original(directory, index))?;
     }
     Ok(())
+}
+
+/// Tabella nel formato precedente a GPT, con una partizione.
+fn table(kind: u8, first: u32, sectors: u32) -> [u8; SECTOR] {
+    let mut record = [0; SECTOR];
+    record[440..444].copy_from_slice(&0x1234_5678_u32.to_le_bytes());
+    record[446 + 4] = kind;
+    record[454..458].copy_from_slice(&first.to_le_bytes());
+    record[458..462].copy_from_slice(&sectors.to_le_bytes());
+    record[510..].copy_from_slice(&[0x55, 0xaa]);
+    record
+}
+
+/// Aggiunge a un disco una tabella con una sola partizione. Posizione e lunghezza sono in byte.
+pub(crate) fn write_table(path: &Path, kind: u8, first: u64, length: u64) -> Result<(), Error> {
+    let [first, length] = [first, length].map(|bytes| (bytes / SECTOR as u64) as u32);
+    write_start(path, &table(kind, first, length))
 }
 
 fn write_start(path: &Path, data: &[u8]) -> Result<(), Error> {

@@ -20,8 +20,8 @@ use crate::devices::Devices;
 /// Pagine del gestore, comprese quelle dei servizi dei file: bastano per due volumi in uso.
 pub(crate) const PAGES: u64 = 3600;
 const STACK_PAGES: u32 = 64;
-/// I dischi si leggono soltanto: non c'è nulla da salvare.
-const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Per rendere permanenti le modifiche a un disco, se una copia di sicurezza era in corso.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(15);
 /// Tempo concesso a un driver già pronto per rispondere.
 const ANSWER_TIMEOUT: Option<Duration> = Some(Duration::from_secs(1));
 /// Attesa prima di cercare di nuovo i driver che mancano.
