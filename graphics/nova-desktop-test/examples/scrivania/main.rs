@@ -732,16 +732,18 @@ const GESTURE_CHOICES: [Turn; 2] = [
 const MARIO: &str = "cavallo batteria graffetta";
 const ANNA: [&str; 2] = ["pioggia sul tetto", "sole in terrazza"];
 
+/// Le applicazioni di prova, preferite di chi non ne ha scelte altre.
+fn applications() -> Applications {
+    let mut applications = Applications::default();
+    for favorite in APPLICATIONS {
+        applications.toggle_favorite(favorite);
+    }
+    applications
+}
+
 /// Il primo utente si crea, blocca lo schermo e lo ritrova bloccato dopo ogni guasto; poi entrano un'altra persona e
 /// un ospite.
 fn accesso(output: &Path) -> Outcome<String> {
-    let applications = || {
-        let mut applications = Applications::default();
-        for favorite in APPLICATIONS {
-            applications.toggle_favorite(favorite);
-        }
-        applications
-    };
     let mut mario = Session::start_at_login("prima", None, output.into())?;
     let session = &mut mario;
     session.look("benvenuto")?;
@@ -835,6 +837,70 @@ fn accesso(output: &Path) -> Outcome<String> {
     Ok(actions + &last.end_at_login()?)
 }
 
+/// Per chi legge a fatica o non vede: testo doppio, contrasto aumentato e lettore dello schermo.
+const READER: &str = "aspetto = scuro\ntema-scuro = deep-blue\ncontrasto = aumentato\ntesto = 200%\n\
+                      lettore-schermo = acceso";
+/// Parola con cui la voce di prova si interrompe.
+const SILENCE: &str = "guasto";
+
+/// Solo tastiera e ascolto, compreso lo schermo bloccato e un'interruzione del lettore.
+fn lettore(output: &Path) -> Outcome<String> {
+    let mut mario = Session::start_at_login("prima", None, output.into())?;
+    let session = &mut mario;
+    session.look("benvenuto")?;
+    session.write("mario")?;
+    session.key(ENTER)?;
+    session.look("nome")?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+
+    session.enter("mario", Some(MARIO), READER, applications())?;
+    session.line("attendi Lettore dello schermo pronto");
+    session.look("vuota")?;
+    session.call(Shortcut::Launcher, "spc")?;
+    session.look("launcher")?;
+    session.write("app")?;
+    session.key(ENTER)?;
+    session.look("appunti")?;
+    session.key(TAB)?;
+    session.write("spesa")?;
+    session.key(BACKSPACE)?;
+    session.look("scritto")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni")?;
+    for _ in 0..4 {
+        session.key(TAB)?;
+    }
+    session.key(ENTER)?;
+    session.look("gesti")?;
+
+    // Dello schermo bloccato si sente solo la schermata di accesso, e mai la password.
+    session.lock()?;
+    session.look("bloccata")?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.look("sbloccata")?;
+
+    session.call(Shortcut::Launcher, "spc")?;
+    session.look("cerca")?;
+    session.write(SILENCE)?;
+    // Il giro torna al campo, e la voce lo legge intero.
+    for _ in 0..4 {
+        session.key(TAB)?;
+    }
+    session.line("attendi Lettore dello schermo pronto");
+    session.key(ESCAPE)?;
+    session.call(Shortcut::Bar, "b")?;
+    session.look("barra")?;
+    session.key(ESCAPE)?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")?;
+    Ok(mario.end(End::ShutDown)?.0)
+}
+
 /// Pagina delle impostazioni.
 const GESTURES: &str = "Interazione e gesti";
 
@@ -856,6 +922,10 @@ fn main() -> Outcome {
     let (turns, favorites): (_, &[&str]) = match arguments.next().as_deref() {
         Some("accesso") => {
             let actions = accesso(&output)?;
+            return Ok(fs::write(output.join("azioni.txt"), actions)?);
+        }
+        Some("lettore") => {
+            let actions = lettore(&output)?;
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
         }
         Some("scrivania") => (DESKTOP.to_vec(), &APPLICATIONS),

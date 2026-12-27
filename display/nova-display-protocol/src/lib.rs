@@ -39,6 +39,7 @@ mod event;
 mod geometry;
 mod image;
 mod message;
+pub mod reader;
 mod request;
 mod title;
 

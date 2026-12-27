@@ -45,7 +45,20 @@ In una domanda che elimina qualcosa il focus parte da Annulla.
 - **stato**: valore, acceso o spento, scelto, occupato, non disponibile con il motivo, errore;
 - **posto** nell'elenco o nel menu, e l'elenco che lo contiene, anche per le voci fuori vista.
 
-Il lettore schermo e la voce arrivano nella tappa 13.10: oggi nessun programma legge questa descrizione ad alta voce.
+Quando il lettore è acceso, `View::take_description` trasforma il componente in uso in una frase, e poi dice solo ciò che cambia:
+
+| Azione | Frase |
+|---|---|
+| Arrivare in una finestra | «Impostazioni. Cerca, campo di testo» |
+| Tab | «Contrasto aumentato, interruttore, spento» |
+| Spazio | «acceso» |
+| Frecce in un menu | «Spegni, voce di menu, 6 di 6» |
+| Scrivere una lettera | «s» |
+| Una password | «Password, campo protetto», poi «un carattere» |
+
+La frase passa dal servizio grafico, che accetta solo quelle della finestra in uso, e arriva a `services/nova-screen-reader`. Un'applicazione non deve fare nulla oltre a dare un nome ai componenti. Le scelte sono nella [decisione 0135](../decisions/0135-lettore-dello-schermo.md).
+
+Manca la voce, quindi il lettore non si può ancora accendere dalle Impostazioni. Lo scenario `lettore` lo prova con una voce che scrive nel registro ciò che direbbe.
 
 ## Che cosa dimostrano le prove
 

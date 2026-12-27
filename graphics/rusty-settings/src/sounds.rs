@@ -2,10 +2,10 @@
 
 use nova_system_sounds::protocol::Request;
 use nova_system_sounds::{Preset, Profile, Volume};
-use nova_ui::core::{ButtonStyle, Length, Node, TextRole, WidgetId};
+use nova_ui::core::{ButtonStyle, Node, TextRole, WidgetId};
 use nova_ui::theme::{ResolvedTheme, base};
 
-use crate::pages::{RESET, STEP, arrange, caption, group, heading, reset};
+use crate::pages::{RESET, STEP, adjust, arrange, caption, group, heading, reset};
 use crate::{Settings, Sounds};
 
 pub(crate) const VOLUME: WidgetId = WidgetId::new("volume-suoni");
@@ -270,12 +270,13 @@ impl Settings {
         let mut nodes = vec![
             group([
                 heading("Volume"),
-                Node::row([
-                    Node::text("Suoni di sistema", TextRole::Body).width(Length::Fill),
+                adjust(
+                    "Suoni di sistema",
                     Node::slider(VOLUME, "Suoni di sistema", f32::from(level) / 100.0)
                         .value_text(format!("{level}%")),
-                ])
-                .gap(base::SPACE_3),
+                    theme,
+                    width,
+                ),
                 Node::switch(MUTE, "Silenzio", sounds.volume.is_muted),
                 caption("Musica e video non cambiano."),
             ]),

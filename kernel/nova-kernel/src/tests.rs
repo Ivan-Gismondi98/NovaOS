@@ -129,7 +129,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         }
         "spegnimento" | "launcher" | "impostazioni" | "impostazioni-suoni" | "suoni-scrivania"
         | "rustyfiles" | "notifiche" | "controlli" | "gesti" | "disposizione" | "desktop"
-        | "accesso" => {
+        | "accesso" | "lettore" => {
             check_sessions(info);
             power::off()
         }

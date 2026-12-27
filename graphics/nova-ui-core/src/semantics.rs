@@ -55,6 +55,8 @@ pub struct SemanticNode {
     pub selected: Option<bool>,
     /// Posto nell'elenco, nel menu o nel dock.
     pub position: Option<Position>,
+    /// Una password: il valore sono solo i segni che la nascondono.
+    pub is_protected: bool,
 }
 
 /// "3 di 12".
@@ -162,6 +164,7 @@ impl Element {
                 _ => None,
             },
             position: None,
+            is_protected: matches!(&self.kind, Kind::Field { edit, .. } if edit.is_secret()),
         }
     }
 }
@@ -191,6 +194,7 @@ impl Frame {
                 toggled: None,
                 selected: None,
                 position: None,
+                is_protected: false,
             });
             // Elenchi già incontrati: indice del componente e del suo nodo.
             let mut lists = Vec::new();

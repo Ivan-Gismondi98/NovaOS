@@ -5,7 +5,7 @@ use std::time::Duration;
 use nova_permissions::Resource;
 use nova_preferences::{Appearance, Preferences, Transparency};
 use nova_ui::TransparencyCost;
-use nova_ui::core::{Align, ButtonStyle, Length, Node, TextRole, WidgetId};
+use nova_ui::core::{Align, Availability, ButtonStyle, Length, Node, TextRole, WidgetId};
 use nova_ui::theme::{Color, DockPlacement, DockSize, MinuteOfDay, Motion, ResolvedTheme, base};
 
 use crate::{Entry, Grant, QUARTERS, Settings, show_time};
@@ -15,6 +15,7 @@ pub(crate) const OTHER_COLOR: WidgetId = WidgetId::new("altro-colore");
 pub(crate) const LIGHT_FROM: WidgetId = WidgetId::new("chiaro-dalle");
 pub(crate) const DARK_FROM: WidgetId = WidgetId::new("scuro-dalle");
 pub(crate) const CONTRAST: WidgetId = WidgetId::new("contrasto");
+const READER: WidgetId = WidgetId::new("lettore");
 pub(crate) const TEXT_SIZE: WidgetId = WidgetId::new("testo");
 pub(crate) const DOCK_SIZE: WidgetId = WidgetId::new("dimensione-dock");
 pub(crate) const RESET: WidgetId = WidgetId::new("ripristina");
@@ -26,6 +27,8 @@ const RESOURCES: u32 = 32;
 pub(crate) const STEP: u16 = 5;
 /// Larghezza che basta a una scelta con il testo al 100%.
 const CHOICE_WIDTH: f32 = 132.0;
+/// Larghezza che basta a un nome e al suo cursore con il testo al 100%.
+const ADJUST_WIDTH: f32 = 320.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -213,13 +216,22 @@ pub(crate) fn group(nodes: impl Into<Vec<Node>>) -> Node {
     Node::column(nodes).gap(base::SPACE_1)
 }
 
-fn time(id: WidgetId, label: &str, time: MinuteOfDay) -> Node {
-    let value = f32::from(time.minutes() / 15) / QUARTERS;
+/// Nome e cursore sulla stessa riga. Con il testo grande il nome va sopra, così si legge tutto.
+pub(crate) fn adjust(label: &str, slider: Node, theme: &ResolvedTheme, width: f32) -> Node {
+    if width < ADJUST_WIDTH * theme.text_scale.factor() {
+        return Node::column([Node::paragraph(label, TextRole::Body), slider]);
+    }
     Node::row([
         Node::text(label, TextRole::Body).width(Length::Fill),
-        Node::slider(id, label, value).value_text(show_time(time)),
+        slider,
     ])
     .gap(base::SPACE_3)
+}
+
+fn time(id: WidgetId, label: &str, time: MinuteOfDay, theme: &ResolvedTheme, width: f32) -> Node {
+    let value = f32::from(time.minutes() / 15) / QUARTERS;
+    let slider = Node::slider(id, label, value).value_text(show_time(time));
+    adjust(label, slider, theme, width)
 }
 
 /// Il servizio delle preferenze non risponde.
@@ -369,8 +381,20 @@ impl Settings {
         let mut nodes = vec![choice(&MODE, preferences, theme, width)];
         if preferences.appearance == Appearance::Automatic {
             nodes.push(group([
-                time(LIGHT_FROM, "Chiara dalle", preferences.light_from),
-                time(DARK_FROM, "Scura dalle", preferences.dark_from),
+                time(
+                    LIGHT_FROM,
+                    "Chiara dalle",
+                    preferences.light_from,
+                    theme,
+                    width,
+                ),
+                time(
+                    DARK_FROM,
+                    "Scura dalle",
+                    preferences.dark_from,
+                    theme,
+                    width,
+                ),
                 caption("Conta l'ora del computer."),
             ]));
         }
@@ -384,12 +408,15 @@ impl Settings {
                 "Contrasto aumentato",
                 preferences.increased_contrast,
             ),
-            Node::row([
-                Node::text("Dimensione del testo", TextRole::Body).width(Length::Fill),
+            Node::switch(READER, "Lettore dello schermo", preferences.reads_aloud)
+                .availability(Availability::Unavailable("Manca ancora una voce.".into())),
+            adjust(
+                "Dimensione del testo",
                 Node::slider(TEXT_SIZE, "Dimensione del testo", scale.factor() - 1.0)
                     .value_text(format!("{}%", scale.percent())),
-            ])
-            .gap(base::SPACE_3),
+                theme,
+                width,
+            ),
         ]));
         nodes.push(choice(&MOTION, preferences, theme, width));
         nodes.push(group([

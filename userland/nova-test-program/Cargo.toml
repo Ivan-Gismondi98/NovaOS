@@ -39,6 +39,13 @@ path = "src/faulty_gestures.rs"
 test = false
 bench = false
 
+# Lettore dello schermo vero, con una voce che scrive, per lo scenario `lettore`.
+[[bin]]
+name = "nova-written-reader"
+path = "src/written_reader.rs"
+test = false
+bench = false
+
 # Servizio audio vero con un guasto a comando, per lo scenario `suoni-guasto`.
 [[bin]]
 name = "nova-faulty-audio-service"
@@ -51,6 +58,7 @@ nova-gesture-manager = { path = "../../services/nova-gesture-manager" }
 nova-gestures = { path = "../../graphics/nova-gestures" }
 nova-preferences = { path = "../../services/nova-preferences" }
 nova-preferences-service = { path = "../../services/nova-preferences-service" }
+nova-screen-reader = { path = "../../services/nova-screen-reader" }
 nova-service = { path = "../../services/nova-service" }
 nova-program = { path = "../nova-program" }
 nova-rt = { path = "../nova-rt" }

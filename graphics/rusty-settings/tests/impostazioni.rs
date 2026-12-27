@@ -542,15 +542,30 @@ fn large_text_fits_in_the_smallest_window() {
     let (width, height) = rusty_settings::MINIMUM;
     window.style("testo = 200%");
     window.resize(width, height);
-    for page in ["Aspetto", "Suoni"] {
+    for page in [
+        "Aspetto",
+        "Suoni",
+        "Scrivania",
+        "Interazione e gesti",
+        "Informazioni",
+    ] {
         window.click(Role::NavigationItem, page);
         for node in window.nodes() {
             let right = node.bounds.x + node.bounds.width;
             assert!(
                 right <= width as f32 + 0.5,
-                "{} esce: {:?}",
+                "{page}: {} esce: {:?}",
                 node.name,
                 node.bounds
+            );
+        }
+        // Un cursore ha tutta la riga per sé, quindi il suo nome si legge intero.
+        for slider in window.nodes() {
+            let least = 0.3 * width as f32;
+            assert!(
+                slider.role != Role::Slider || slider.bounds.width > least,
+                "{page}: {}",
+                slider.name
             );
         }
     }

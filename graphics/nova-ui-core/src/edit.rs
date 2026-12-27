@@ -56,6 +56,10 @@ impl TextEdit {
         }
     }
 
+    pub(crate) fn is_secret(&self) -> bool {
+        self.is_secret
+    }
+
     /// Ciò che si vede.
     pub fn shown(&self) -> String {
         self.show(&self.text)

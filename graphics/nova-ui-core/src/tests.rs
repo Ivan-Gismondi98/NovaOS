@@ -792,3 +792,81 @@ fn a_key_moves_a_slider_by_a_whole_step() {
     let action = interaction.handle(&frame, UiEvent::KeyPressed(Key::Right));
     assert_eq!(action, Some(Action::SetValue(VOLUME, 0.75)));
 }
+
+/// Una persona che non vede lo schermo sente dov'è arrivata, poi solo ciò che cambia.
+#[test]
+fn a_narrator_says_only_what_changes() {
+    let mut app = App::new();
+    let mut ui = Interaction::default();
+    let mut narrator = Narrator::default();
+    let mut hear = |app: &App, ui: &Interaction| narrator.update(&app.frame().semantics(ui));
+    ui.sync(&app.frame());
+    assert_eq!(hear(&app, &ui).as_deref(), Some("Impostazioni"));
+    assert_eq!(hear(&app, &ui), None);
+
+    ui.set_focus(&app.frame(), NAV.item(1));
+    assert_eq!(hear(&app, &ui).as_deref(), Some("Aspetto, pagina, 2 di 3"));
+    app.selected = 1;
+    assert_eq!(hear(&app, &ui).as_deref(), Some("selezionato"));
+    app.selected = 0;
+    assert_eq!(hear(&app, &ui).as_deref(), Some("non selezionato"));
+
+    ui.set_focus(&app.frame(), WIFI);
+    assert_eq!(
+        hear(&app, &ui).as_deref(),
+        Some("Wi-Fi, interruttore, spento")
+    );
+    app.wifi = true;
+    assert_eq!(hear(&app, &ui).as_deref(), Some("acceso"));
+
+    ui.set_focus(&app.frame(), VOLUME);
+    assert_eq!(hear(&app, &ui).as_deref(), Some("Volume, cursore, 50%"));
+    app.volume = 0.6;
+    assert_eq!(hear(&app, &ui).as_deref(), Some("60%"));
+    app.volume_state = Availability::Unavailable("Nessun servizio audio".into());
+    assert_eq!(
+        hear(&app, &ui).as_deref(),
+        Some("non disponibile, Nessun servizio audio")
+    );
+
+    app.menu = true;
+    ui.set_focus(&app.frame(), ENTRY.item(0));
+    assert_eq!(
+        hear(&app, &ui).as_deref(),
+        Some("Azioni, menu. Apri, voce di menu, Invio, 1 di 3")
+    );
+}
+
+#[test]
+fn typing_is_read_one_character_at_a_time() {
+    let mut app = App::new();
+    let mut ui = Interaction::default();
+    let mut narrator = Narrator::default();
+    app.name = TextEdit::with_text("c");
+    ui.sync(&app.frame());
+    ui.set_focus(&app.frame(), NAME);
+    let mut hear = |app: &mut App, name: TextEdit| {
+        app.name = name;
+        narrator.update(&app.frame().semantics(&ui))
+    };
+    let first = hear(&mut app, TextEdit::with_text("c"));
+    assert_eq!(
+        first.as_deref(),
+        Some("Impostazioni. Nome, campo di testo, c")
+    );
+    for (text, heard) in [
+        ("ca", "a"),
+        ("ca ", "spazio"),
+        ("ca", "spazio cancellato"),
+        ("casa blu", "casa blu"),
+        ("", "vuoto"),
+    ] {
+        let said = hear(&mut app, TextEdit::with_text(text));
+        assert_eq!(said.as_deref(), Some(heard));
+    }
+    // Di una password non si sente nulla che aiuti a indovinarla.
+    let mut secret = TextEdit::secret();
+    assert_eq!(hear(&mut app, secret.clone()), None);
+    secret.apply(EditCommand::Insert('z'));
+    assert_eq!(hear(&mut app, secret).as_deref(), Some("un carattere"));
+}

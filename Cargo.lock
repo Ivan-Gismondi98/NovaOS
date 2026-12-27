@@ -1337,6 +1337,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-screen-reader"
+version = "0.0.0"
+dependencies = [
+ "nova-display-protocol",
+ "nova-service",
+]
+
+[[package]]
 name = "nova-screen-server"
 version = "0.0.0"
 dependencies = [
@@ -1617,6 +1625,7 @@ dependencies = [
  "nova-screen",
  "nova-screen-client",
  "nova-screen-driver",
+ "nova-screen-reader",
  "nova-service",
  "nova-sound",
  "nova-sound-driver",

@@ -748,6 +748,8 @@ pub(crate) fn create_preferences(
 
 const COSMIC: &str = "aspetto = scuro\ntema-scuro = cosmic\n";
 const GLASS: &str = "aspetto = scuro\ntema-scuro = cosmic\ntrasparenza = accesa\n";
+const READER: &str = "aspetto = scuro\ntema-scuro = deep-blue\ncontrasto = aumentato\ntesto = 200%\n\
+                      lettore-schermo = acceso\n";
 const DEEP_BLUE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%\n";
 
 /// Manifesto delle impostazioni, come nel volume del sistema.
@@ -821,6 +823,7 @@ pub(crate) fn create_desktop(
         | Script::Layout
         | Script::VirtualDesktops
         | Script::Login
+        | Script::Reader
         | Script::Real => (
             &[(1001, DEEP_BLUE)][..],
             "preferita = appunti\npreferita = ricette\n",
@@ -845,10 +848,14 @@ pub(crate) fn create_desktop(
     for user in 1000..=1002 {
         write(format!("{user}-applicazioni.txt"), favorites)?;
     }
-    if script != Script::Login {
+    if !matches!(script, Script::Login | Script::Reader) {
         return create_with_desktop(directory, programs, "prova-scrivania");
     }
     add_services(directory)?;
+    if script == Script::Reader {
+        write("1000.txt".into(), READER)?;
+        add_reader(&content)?;
+    }
     let content = [
         ("accesso", "prova-accesso"),
         ("scrivania", "prova-scrivania"),
@@ -857,6 +864,21 @@ pub(crate) fn create_desktop(
     .map(|(name, program)| Ok((name, find(programs, program)?.clone())));
     let content: Vec<_> = content.into_iter().collect::<Result<_, Error>>()?;
     create(directory, &content)
+}
+
+/// Aggiunge un lettore dello schermo che scrive nel registro ciò che direbbe.
+fn add_reader(content: &Path) -> Result<(), Error> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let service = content.join("servizi/lettore");
+    fs::create_dir_all(&service)?;
+    fs::copy(
+        root.join("services/nova-screen-reader/servizio.txt"),
+        service.join("servizio.txt"),
+    )?;
+    copy_program(
+        &root.join("target/x86_64-unknown-none/debug/nova-written-reader"),
+        &service.join("programma"),
+    )
 }
 
 /// Il sistema come lo riceverà chi lo usa: nessun utente e nessun programma di prova.
@@ -937,7 +959,9 @@ pub(crate) fn check_layout(directory: &Path) -> Result<(), Error> {
         (1001, "lato", "110%", "appunti"),
     ] {
         let look = read(format!("/preferenze/{user}.txt"))?;
-        if !look.ends_with(&format!("\ndock = {dock}\ndimensione-dock = {size}\n")) {
+        if !look.ends_with(&format!(
+            "\ndock = {dock}\ndimensione-dock = {size}\nlettore-schermo = spento\n"
+        )) {
             return Err(format!("dock dell'utente {user} inatteso:\n{look}").into());
         }
         let applications = read(format!("/preferenze/{user}-applicazioni.txt"))?;
@@ -1007,7 +1031,8 @@ pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
              movimento = completo\n\
              trasparenza = {transparency}\n\
              dock = {dock}\n\
-             dimensione-dock = 100%\n"
+             dimensione-dock = 100%\n\
+             lettore-schermo = spento\n"
         )
     };
     let mario = expected("#1a7f37", "deep-blue", "auto", "lato");
@@ -1076,7 +1101,8 @@ pub(crate) fn check_preferences(directory: &Path) -> Result<(), Error> {
                     movimento = completo\n\
                     trasparenza = auto\n\
                     dock = tema\n\
-                    dimensione-dock = 100%\n";
+                    dimensione-dock = 100%\n\
+                    lettore-schermo = spento\n";
     for (path, expected) in [
         ("/preferenze/1000.txt", expected),
         ("/preferenze/1000.alterato", ""),
