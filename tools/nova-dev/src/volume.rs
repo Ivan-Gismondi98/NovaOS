@@ -780,6 +780,9 @@ pub(crate) fn create_desktop(
     programs: &[(&str, PathBuf)],
     script: Script,
 ) -> Result<(), Error> {
+    if script == Script::Real {
+        return create_real(directory, programs);
+    }
     let content = content_path(directory);
     for name in ["appunti", "ricette"] {
         let folder = content.join("programmi/applicazioni").join(name);
@@ -799,13 +802,7 @@ pub(crate) fn create_desktop(
         )?;
         package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     }
-    let settings = content.join("programmi/sistema/impostazioni");
-    fs::create_dir_all(&settings)?;
-    fs::write(settings.join(nova_app_manifest::FILE), SETTINGS)?;
-    fs::copy(
-        find(programs, "impostazioni")?,
-        settings.join(nova_app_manifest::PROGRAM),
-    )?;
+    install_settings(&content, programs)?;
     fs::create_dir_all(content.join("preferenze"))?;
     let (themes, favorites) = match script {
         Script::Desktop => (
@@ -823,7 +820,8 @@ pub(crate) fn create_desktop(
         | Script::Gestures
         | Script::Layout
         | Script::VirtualDesktops
-        | Script::Login => (
+        | Script::Login
+        | Script::Real => (
             &[(1001, DEEP_BLUE)][..],
             "preferita = appunti\npreferita = ricette\n",
         ),
@@ -861,7 +859,35 @@ pub(crate) fn create_desktop(
     create(directory, &content)
 }
 
-fn install_files(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+/// Il sistema come lo riceverà chi lo usa: nessun utente e nessun programma di prova.
+fn create_real(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let content = content_path(directory);
+    install_settings(&content, programs)?;
+    install_manager(&content, programs)?;
+    add_services(directory)?;
+    let content = [
+        ("accesso", "accesso-di-sistema"),
+        ("scrivania", "scrivania-di-sistema"),
+        ("sessione", "sessione"),
+        ("copie", "copie"),
+    ]
+    .map(|(name, program)| Ok((name, find(programs, program)?.clone())));
+    let content: Vec<_> = content.into_iter().collect::<Result<_, Error>>()?;
+    create(directory, &content)
+}
+
+fn install_settings(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let settings = content.join("programmi/sistema/impostazioni");
+    fs::create_dir_all(&settings)?;
+    fs::write(settings.join(nova_app_manifest::FILE), SETTINGS)?;
+    fs::copy(
+        find(programs, "impostazioni")?,
+        settings.join(nova_app_manifest::PROGRAM),
+    )?;
+    Ok(())
+}
+
+fn install_manager(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
     let folder = content.join("programmi/sistema/rustyfiles");
     fs::create_dir_all(&folder)?;
     fs::write(folder.join(nova_app_manifest::FILE), FILES)?;
@@ -869,6 +895,11 @@ fn install_files(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Err
         find(programs, "rustyfiles")?,
         folder.join(nova_app_manifest::PROGRAM),
     )?;
+    Ok(())
+}
+
+fn install_files(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    install_manager(content, programs)?;
     for user in ["1000", "1001"] {
         let root = content.join("utenti").join(user).join("documenti");
         for (path, text) in DOCUMENTS {

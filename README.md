@@ -193,6 +193,10 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 <!-- area: desktop -->
 ### Desktop e componenti
 
+![NOVA OS usato davvero: RustyFiles mostra una cartella appena creata e, dopo lo spegnimento e un nuovo accesso, la stessa cartella con il tema scuro scelto dall'utente](docs/design/prototipo/nova-os-uso.jpg)
+
+*Schermate reali in QEMU, affiancate: `cargo nova desktop` prima e dopo aver spento e riacceso.*
+
 ![Tre scrivanie di NOVA OS: in NOVA Pure due finestre, barra in alto e dock in basso; in Cosmic il dock a sinistra; in Deep Blue il menu Finestre aperto, con il testo grande](docs/design/prototipo/nova-os-scrivania.jpg)
 
 *Schermate reali in QEMU, affiancate: la scrivania di tre utenti, ciascuno con il proprio tema. Le due applicazioni nel dock sono di prova.*
@@ -272,7 +276,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Finestre, barra e dock possono lasciar intravedere lo sfondo sfocato. Per impostazione predefinita il sistema misura quanto costa e la accende solo se il computer è abbastanza veloce; le Impostazioni mostrano la differenza in millisecondi.
 - Ogni utente ritrova le proprie scelte dopo il riavvio. Un file rovinato o uno spegnimento improvviso non impediscono l'accesso.
 
-**Limiti:** le Impostazioni non comprendono ancora audio, schermi e rete. La scrivania si avvia solo nelle prove. Le icone delle applicazioni installate sono generiche. RustyFiles legge le chiavette ma non le modifica, e non apre ancora i file con altre applicazioni. Lo schermo non si blocca da solo. Luminosità, Bluetooth e batteria non sono ancora disponibili. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
+**Limiti:** le Impostazioni non comprendono ancora audio, schermi e rete. La scrivania si usa in QEMU e non è ancora provata su un computer vero. Le icone delle applicazioni installate sono generiche. RustyFiles legge le chiavette ma non le modifica, e non apre ancora i file con altre applicazioni. Lo schermo non si blocca da solo. Luminosità, Bluetooth e batteria non sono ancora disponibili. Nei campi non si può selezionare il testo. Nessun programma legge ancora lo schermo ad alta voce. Il tocco è provato solo con uno schermo tattile virtuale.
 
 **Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [impostazioni](docs/apps/impostazioni.md) · [RustyFiles](docs/apps/rustyfiles.md) · [Edit Mode](docs/design/NOVA_EDIT_MODE.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
 <!-- fine area: desktop -->
@@ -417,9 +421,10 @@ cargo nova check                       # formattazione, clippy e test
 cargo nova run                         # avvia il kernel in QEMU e controlla il risultato
 cargo nova run --scenario finestre     # prova le finestre nel sistema completo
 cargo nova scenarios                   # esegue tutti gli scenari
+cargo nova desktop --kvm               # apre NOVA OS in una finestra, per usarlo
 ```
 
-I comandi verificano il sistema da soli e mostrano i risultati nel terminale, senza aprire una finestra di QEMU. L'elenco completo è in [Build e test](docs/development/build-e-test.md).
+I primi quattro verificano il sistema da soli e mostrano i risultati nel terminale. Con l'ultimo il sistema si usa davvero: si crea un utente, si aprono applicazioni e si ritrova tutto la volta successiva. L'elenco completo è in [Build e test](docs/development/build-e-test.md).
 
 Le prove si svolgono solo in macchine virtuali: le immagini create non vanno copiate su dischi o chiavette.
 

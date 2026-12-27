@@ -91,6 +91,7 @@ Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del 
 | `cargo nova image` | Crea l'immagine di uno scenario in `target/nova/` |
 | `cargo nova run` | Crea l'immagine del kernel, la avvia in QEMU e controlla il risultato |
 | `cargo nova scenarios` | Esegue tutti gli scenari di prova, in parallelo, senza usare più processori virtuali di quelli reali |
+| `cargo nova desktop` | Apre NOVA OS in una finestra, [per usarlo](#usare-nova-os) |
 | `cargo nova vm` | Verifica che QEMU avvii il solo firmware UEFI |
 | `cargo nova fuzz` | Cerca errori con [dati alterati](prove-con-dati-alterati.md), su Linux |
 | `cargo nova progress` | Ricalcola la statistica del README dalle voci di [Avanzamento](../avanzamento.md) |
@@ -130,6 +131,19 @@ NOVA OS: prova completata
 ```
 
 I numeri della memoria possono cambiare. Se la macchina non termina entro 60 secondi, il comando fallisce. Il log completo resta accanto all'immagine, per esempio in `target/nova/nova-avvio.log`, anche in caso di errore.
+
+### Usare NOVA OS
+
+`cargo nova desktop` avvia il sistema vero, senza prove: schermata di accesso, scrivania, RustyFiles e RustySettings. Al primo avvio si crea il proprio utente. Si chiude con Spegni, dal menu dell'utente.
+
+| Opzione | Effetto |
+|---|---|
+| nessuna | Riprende dal disco della volta precedente, in `target/nova/nova-desktop-vero.disco` |
+| `--new` | Cancella quel disco e ricomincia. Serve anche per provare i programmi appena compilati |
+| `--kvm` | Usa il processore del computer: molto più veloce, vedere [Con il processore reale](#con-il-processore-reale) |
+| `--display <nome>` | Schermo di QEMU, da `qemu-system-x86_64 -display help`. Quello predefinito è `gtk` |
+
+La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre sul desktop di Windows. La rete è quella simulata da QEMU, senza accessi dall'esterno, e l'audio non è collegato.
 
 ### Scenari
 

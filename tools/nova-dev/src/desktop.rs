@@ -57,6 +57,8 @@ pub(crate) enum Script {
     VirtualDesktops,
     /// Vera schermata di accesso, blocco dello schermo e guasti a schermo bloccato.
     Login,
+    /// Il sistema vero, usato da una persona con `cargo nova desktop`. Non è una prova.
+    Real,
 }
 
 impl Script {
@@ -74,6 +76,7 @@ impl Script {
             Self::Heard => "suoni-scrivania",
             Self::VirtualDesktops => "desktop",
             Self::Login => "accesso",
+            Self::Real => "desktop-vero",
         }
     }
 }

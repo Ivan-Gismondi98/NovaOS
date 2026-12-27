@@ -89,7 +89,7 @@ impl Settings {
             files: Files::open(folder)?,
             current: None,
             guest: Preferences::default(),
-            guest_applications: Applications::default(),
+            guest_applications: Applications::initial(),
             guest_notifications: Notifications::default(),
             guest_gestures: Gestures::default(),
             changes: Event::new()?,
@@ -112,7 +112,7 @@ impl Settings {
             (Client::System, Request::Begin(owner)) => {
                 if owner == Owner::Guest {
                     self.guest = Preferences::default();
-                    self.guest_applications = Applications::default();
+                    self.guest_applications = Applications::initial();
                     self.guest_notifications = Notifications::default();
                     self.guest_gestures = Gestures::default();
                 }
@@ -224,7 +224,7 @@ impl Settings {
         // La scrivania le legge una volta sola: non serve conservarle.
         let parse = |text: &str| Applications::parse(text).ok();
         let found = self.load(manager, user, Document::Applications, parse)?;
-        Ok(found.unwrap_or_default())
+        Ok(found.unwrap_or_else(Applications::initial))
     }
 
     fn save_applications(

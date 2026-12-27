@@ -8,7 +8,7 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::scenario::{Devices, Program, Scenario};
+use crate::scenario::{self, Devices, Program, Scenario};
 use crate::{Error, cargo, limine, volume};
 
 const IMAGE_BYTES: u64 = 128 * 1024 * 1024;
@@ -302,6 +302,12 @@ fn loader_config(scenario: &Scenario) -> String {
 
 /// Configurazione fino agli argomenti del kernel, che si possono completare sulla stessa riga.
 fn loader_start(scenario: &str) -> String {
+    // Senza una prova il sistema resta a disposizione di chi lo usa.
+    let test = if scenario == scenario::REAL.name {
+        String::new()
+    } else {
+        format!(" prova={scenario}")
+    };
     // Avvio immediato, senza menu. `kaslr` sposta il kernel a ogni avvio.
     format!(
         "timeout: 0\n\
@@ -311,7 +317,7 @@ fn loader_start(scenario: &str) -> String {
          protocol: limine\n\
          path: boot():/nova/kernel.elf\n\
          kaslr: yes\n\
-         cmdline: prova={scenario}"
+         cmdline:{test}"
     )
 }
 

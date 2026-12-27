@@ -142,14 +142,13 @@ Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da v
 
 ## Limiti attuali
 
-- Si avvia solo nelle prove: manca la schermata di accesso, prevista con la tappa 13.9.
+- Si usa in QEMU, con [`cargo nova desktop`](../development/build-e-test.md#usare-nova-os). Su un computer vero non è ancora provata.
 - Il launcher cerca solo applicazioni: le singole impostazioni si cercano nelle Impostazioni, i documenti arrivano con RustyFiles. Le applicazioni non hanno categorie, perché i pacchetti non le dichiarano.
 - Il Cestino si apre da [RustyFiles](rustyfiles.md), non dal dock.
 - Dai Controlli rapidi la rete non si spegne, e il volume torna al massimo a ogni accensione. Luminosità, Bluetooth e batteria non sono ancora disponibili.
 - Una versione nuova pronta per il riavvio è provata solo su Linux.
 - Le notifiche non hanno pulsanti o immagini.
 - Le applicazioni installate hanno la stessa icona, con la prima lettera del nome. Solo quelle del sistema ne hanno una propria.
-- L'ordine delle preferite è quello di aggiunta.
 - Riavvio e spegnimento sono provati solo in QEMU, non su un computer fisico.
 - L'ora è quella del computer, senza fuso orario né data.
 - Il dock laterale mostra al massimo sette applicazioni oltre al launcher e il menu dodici finestre.
