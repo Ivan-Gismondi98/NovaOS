@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 28% fatto, 72% da fare.**
 
-Su 215 voci, 8 sono complete, 134 funzionano solo in QEMU e 73 sono da fare.
+Su 216 voci, 8 sono complete, 135 funzionano solo in QEMU e 73 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 215 voci, 8 sono complete, 134 funzionano solo in QEMU e 73 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 25% | 0 | 6 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 38% | 0 | 13 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 42 | 9 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 43 | 9 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -190,6 +190,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Su un portatile Intel, in QEMU con KVM, comporre un'immagine in Full HD richiede in media da 3 a 6 ms; in 4K, nel caso più pesante, da 12 a 14. Mentre si trascina una finestra in 4K, singole immagini arrivano a 29 ms: la causa è ancora da accertare.
 
 - Ogni utente sceglie che cosa fanno i gesti, da quattro profili o uno per uno. Il profilo Standard torna sempre con Ctrl+Alt+Esc.
+- Doppio clic, clic centrale e clic destro sul titolo di una finestra possono ingrandirla, ridurla a icona o affiancarla, a scelta. Provato in QEMU.
 - Chi fa clic lentamente o non tiene ferma la mano allunga il tempo del doppio clic e delle pressioni, e allarga il movimento tollerato. La scelta vale subito in ogni applicazione, e si prova nella stessa pagina.
 
 ![Pagina «Interazione e gesti» di NOVA OS: elenco dei gesti in NOVA Pure e scelta di un'operazione in NOVA Deep Blue](docs/design/prototipo/nova-os-gesti.jpg)

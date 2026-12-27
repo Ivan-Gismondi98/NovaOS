@@ -12,6 +12,7 @@ use nova_display_protocol::{
     Button, Configuration, EventKind, Image, Modifiers, Panel, Phase, Point, Request, ScreenInfo,
     Shortcut, Size, Title, TransparencyCost, WindowId,
 };
+use nova_input_manager::title_clicks;
 use nova_interaction::{Direction, Interaction, Operation};
 use nova_login::Purpose;
 use nova_permissions::Resource;
@@ -1315,6 +1316,17 @@ impl Session {
         let y = bounds.y - style.title_height / 2;
         let x = bounds.right() - style.button_width * 5 / 2;
         self.point_at(x, y)?;
+        self.hold_button(true)?;
+        self.hold_button(false)
+    }
+
+    /// Doppio clic sulla barra del titolo della finestra in uso, con l'operazione scelta dall'utente.
+    pub(crate) fn double_click_title(&mut self) -> Outcome {
+        let gestures = self.services.gestures();
+        let clicks = title_clicks(|click| gestures.title_operation(click));
+        self.desk.windows.set_title_clicks(clicks);
+        self.lift_window()?;
+        self.drop_window()?;
         self.hold_button(true)?;
         self.hold_button(false)
     }

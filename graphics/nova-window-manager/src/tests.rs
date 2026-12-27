@@ -1140,6 +1140,43 @@ fn a_double_click_on_the_title_maximizes() {
 }
 
 #[test]
+fn clicks_on_the_title_do_what_the_user_chose() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let start = program.show(&mut manager, 1);
+    let title = at(start.x + 200, start.y - 20);
+    let fill = |manager: &WindowManager| manager.windows().next().map(Window::fill);
+    let press = |manager: &mut WindowManager, button| {
+        manager.pointer_moved(title, NOW);
+        manager.pointer_button(button, true, NOW);
+        manager.pointer_button(button, false, NOW);
+    };
+    // All'inizio gli altri pulsanti non fanno nulla.
+    press(&mut manager, Button::Middle);
+    press(&mut manager, Button::Secondary);
+    assert_eq!(fill(&manager), Some(None));
+
+    manager.set_title_clicks(TitleClicks {
+        double: None,
+        middle: Some(TitleAction::Minimize),
+        secondary: Some(TitleAction::Fill(Fill::LeftHalf)),
+    });
+    press(&mut manager, Button::Primary);
+    press(&mut manager, Button::Primary);
+    assert_eq!(fill(&manager), Some(None));
+    press(&mut manager, Button::Middle);
+    assert_eq!(fill(&manager), None);
+    manager.focus_next();
+    // Nel contenuto il clic resta del programma.
+    manager.pointer_moved(at(start.x + 20, start.y + 20), NOW);
+    manager.pointer_button(Button::Middle, true, NOW);
+    manager.pointer_button(Button::Middle, false, NOW);
+    assert_eq!(manager.focused(), Some(program.key(1)));
+    press(&mut manager, Button::Secondary);
+    assert_eq!(fill(&manager), Some(Some(Fill::LeftHalf)));
+}
+
+#[test]
 fn a_removed_mouse_does_not_click() {
     let mut manager = manager();
     let mut program = Program::new(&mut manager);

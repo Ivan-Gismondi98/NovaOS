@@ -5,7 +5,8 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use nova_interaction::{
-    Assistance, Binding, Context, Direction, Engine, Interaction, Operation, Preset, Profile, Scope,
+    Assistance, Binding, Button, Context, Direction, Engine, Interaction, Operation, Preset,
+    Profile, Scope,
 };
 
 use crate::text::{VERSION, lines, number};
@@ -18,6 +19,7 @@ const TIME: &str = "durate";
 const MOVEMENT: &str = "movimento";
 const SIMPLE: &str = "solo-gesti-semplici";
 const GESTURE: &str = "gesto";
+const TITLE: &str = "titolo";
 const SHORTCUT: &str = "tasti";
 /// Al posto della combinazione, per un'operazione senza scorciatoia.
 const NO_SHORTCUT: &str = "nessuna";
@@ -39,6 +41,23 @@ const SWIPES: [(u8, Direction); 8] = [
     (4, Direction::Down),
     (4, Direction::Left),
     (4, Direction::Right),
+];
+
+/// Clic sul titolo di una finestra a cui l'utente può assegnare un'operazione. Il clic sinistro la porta davanti e la
+/// sposta: non si cambia.
+const TITLE_CLICKS: [Interaction; 3] = [
+    Interaction::click(Button::Left, 2),
+    Interaction::click(Button::Middle, 1),
+    Interaction::click(Button::Right, 1),
+];
+
+/// Operazioni di un clic sul titolo. Chiudere non c'è: un clic si fa anche per errore.
+const TITLE_OPERATIONS: [Operation; 5] = [
+    Operation::Nothing,
+    Operation::MaximizeWindow,
+    Operation::MinimizeWindow,
+    Operation::TileLeft,
+    Operation::TileRight,
 ];
 
 /// Operazioni di cui l'utente può scegliere la scorciatoia: quelle che il servizio grafico e la scrivania eseguono.
@@ -75,6 +94,8 @@ pub struct Gestures {
     assistance: Assistance,
     /// Solo quelli diversi dal profilo.
     swipes: Vec<(Interaction, Operation)>,
+    /// Solo quelli diversi dall'inizio.
+    titles: Vec<(Interaction, Operation)>,
     /// Solo quelle diverse dal profilo. `None` se l'utente l'ha tolta.
     shortcuts: Vec<(Operation, Option<Interaction>)>,
 }
@@ -96,6 +117,7 @@ impl Gestures {
             double_click: profile.thresholds.double_click,
             assistance: Assistance::default(),
             swipes: Vec::new(),
+            titles: Vec::new(),
             shortcuts: Vec::new(),
         }
     }
@@ -134,6 +156,23 @@ impl Gestures {
         own.map(|(_, operation)| *operation)
             .or_else(|| self.preset.profile().find(&Scope::EVERYWHERE, gesture))
             .unwrap_or(Operation::Nothing)
+    }
+
+    /// Clic sul titolo di una finestra a cui si può assegnare un'operazione.
+    pub fn title_clicks() -> impl Iterator<Item = Interaction> {
+        TITLE_CLICKS.into_iter()
+    }
+
+    /// Operazioni che un clic sul titolo può avere.
+    pub fn title_operations() -> impl Iterator<Item = Operation> {
+        TITLE_OPERATIONS.into_iter()
+    }
+
+    /// Che cosa fa un clic sul titolo di una finestra.
+    #[must_use]
+    pub fn title_operation(&self, click: Interaction) -> Operation {
+        let own = self.titles.iter().find(|(own, _)| *own == click);
+        own.map_or_else(|| initial_title(click), |(_, operation)| *operation)
     }
 
     /// Operazioni di cui si può scegliere la scorciatoia.
@@ -247,7 +286,7 @@ impl Gestures {
         for line in lines {
             let (name, value) = line?;
             // Un gesto o una scorciatoia possono comparire più volte, ma per gesti o operazioni diverse.
-            let key = if name == GESTURE || name == SHORTCUT {
+            let key = if [GESTURE, TITLE, SHORTCUT].contains(&name) {
                 value.split_once(' ').map_or(value, |(gesture, _)| gesture)
             } else {
                 name
@@ -275,6 +314,12 @@ impl Gestures {
                     let gesture = gesture.parse().map_err(|_| Error::Value)?;
                     let operation = Operation::from_name(operation).ok_or(Error::Value)?;
                     self.assign(gesture, operation)?;
+                }
+                TITLE => {
+                    let (click, operation) = value.split_once(' ').ok_or(Error::Value)?;
+                    let click = click.parse().map_err(|_| Error::Value)?;
+                    let operation = Operation::from_name(operation).ok_or(Error::Value)?;
+                    self.assign_title(click, operation)?;
                 }
                 SHORTCUT => {
                     let (operation, shortcut) = value.split_once(' ').ok_or(Error::Value)?;
@@ -308,6 +353,17 @@ impl Gestures {
         Ok(())
     }
 
+    fn assign_title(&mut self, click: Interaction, operation: Operation) -> Result<(), Error> {
+        if !TITLE_CLICKS.contains(&click) || !TITLE_OPERATIONS.contains(&operation) {
+            return Err(Error::Value);
+        }
+        self.titles.retain(|(own, _)| *own != click);
+        if initial_title(click) != operation {
+            self.titles.push((click, operation));
+        }
+        Ok(())
+    }
+
     fn assign_shortcut(
         &mut self,
         operation: Operation,
@@ -324,6 +380,15 @@ impl Gestures {
             self.shortcuts.push((operation, shortcut));
         }
         Ok(())
+    }
+}
+
+/// Che cosa fa un clic sul titolo per chi non ha scelto.
+fn initial_title(click: Interaction) -> Operation {
+    if click == TITLE_CLICKS[0] {
+        Operation::MaximizeWindow
+    } else {
+        Operation::Nothing
     }
 }
 
@@ -369,6 +434,9 @@ impl fmt::Display for Gestures {
         writeln!(formatter, "{SIMPLE} = {simple}")?;
         for (gesture, operation) in &self.swipes {
             writeln!(formatter, "{GESTURE} = {gesture} {}", operation.name())?;
+        }
+        for (click, operation) in &self.titles {
+            writeln!(formatter, "{TITLE} = {click} {}", operation.name())?;
         }
         for (operation, shortcut) in &self.shortcuts {
             write!(formatter, "{SHORTCUT} = {} ", operation.name())?;

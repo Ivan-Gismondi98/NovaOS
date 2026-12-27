@@ -31,6 +31,7 @@ nova-app-protocol = { path = "../../applications/nova-app-protocol" }
 nova-compositor = { path = "../nova-compositor", features = ["libm"] }
 nova-desktop = { path = "../nova-desktop" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-input-manager = { path = "../nova-input-manager" }
 nova-interaction = { path = "../nova-interaction" }
 nova-login = { path = "../nova-login" }
 nova-net-protocol = { path = "../../network/nova-net-protocol" }
