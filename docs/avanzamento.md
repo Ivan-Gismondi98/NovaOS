@@ -314,6 +314,7 @@ Peso 6, non iniziata.
 - completa, `docs/decisions/0167-controllo-delle-librerie.md`: vulnerabilità note, licenze e provenienza delle librerie esterne
 - da fare: revisione di sicurezza esterna
 - da fare: prestazioni, energia e accessibilità misurate
-- da fare: versioni firmate e riproducibili
+- completa, `docs/decisions/0168-versioni-riproducibili.md`: programmi riproducibili, identici se si compila di nuovo lo stesso codice
+- da fare: versioni firmate con una chiave definitiva
 - da fare: licenza e canale per le vulnerabilità
 - da fare: distribuzione pubblica, documentazione per l'utente e supporto

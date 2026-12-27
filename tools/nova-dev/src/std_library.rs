@@ -117,6 +117,7 @@ pub(crate) fn programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
     let output = root.join("target/nova/programmi");
     // Un elenco vuoto di funzioni ammesse tiene i programmi sul Rust stabile.
     let flags = [
+        cargo::without_local_paths()?.join(" "),
         "-Zunstable-options".into(),
         "-Zallow-features=".into(),
         format!("--sysroot={}", sysroot.display()),
@@ -186,7 +187,10 @@ fn library(root: &Path) -> Result<PathBuf, Error> {
         // include il codice intermedio, richiesto dai programmi compilati con `lto`.
         .env(
             "RUSTFLAGS",
-            "-Zforce-unstable-if-unmarked -Zunstable-options -Cembed-bitcode=yes",
+            format!(
+                "-Zforce-unstable-if-unmarked -Zunstable-options -Cembed-bitcode=yes {}",
+                cargo::without_local_paths()?.join(" ")
+            ),
         )
         // Gli avvisi riguardano il codice di Rust, non il nostro.
         .env("CARGO_BUILD_WARNINGS", "allow")

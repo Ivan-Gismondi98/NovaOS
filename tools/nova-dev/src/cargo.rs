@@ -1,9 +1,11 @@
 //! Comandi Cargo eseguiti da `check`, `build` e `test`.
 
+use std::env;
 use std::ffi::OsString;
+use std::path::PathBuf;
 use std::process::Command;
 
-use crate::Error;
+use crate::{Error, progress};
 
 type CargoArgs = &'static [&'static str];
 
@@ -635,7 +637,48 @@ pub(crate) const TEST: &[CargoArgs] = &[TEST_ARGS];
 
 /// Cargo imposta CARGO quando avvia lo strumento: così si usa la stessa toolchain.
 pub(crate) fn command() -> Command {
-    Command::new(std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo")))
+    Command::new(env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo")))
+}
+
+/// Opzioni del compilatore che tolgono dai programmi le cartelle di questo computer: lo stesso codice dà ovunque gli
+/// stessi file.
+pub(crate) fn without_local_paths() -> Result<[String; 3], Error> {
+    let root = progress::root().canonicalize()?;
+    let home = env::var_os("CARGO_HOME").map(PathBuf::from);
+    let home = home.or_else(|| Some(env::home_dir()?.join(".cargo")));
+    let home = home.ok_or("cartella di Cargo sconosciuta")?;
+    let output = Command::new("rustc").arg("--print=sysroot").output()?;
+    let rust = String::from_utf8(output.stdout)?;
+    Ok([
+        format!("--remap-path-prefix={}=/nova", root.display()),
+        format!("--remap-path-prefix={}=/cargo", home.display()),
+        format!("--remap-path-prefix={}=/rust", rust.trim()),
+    ])
+}
+
+/// Come [`command`], per compilare kernel e programmi con [`without_local_paths`].
+pub(crate) fn build_command() -> Result<Command, Error> {
+    let paths = without_local_paths()?;
+    let mut command = command();
+    for (target, linker) in [
+        ("x86_64-unknown-none", [].as_slice()),
+        // Senza data di compilazione e senza i dati per il debugger, che contengono nomi casuali.
+        (
+            "x86_64-unknown-uefi",
+            &["-Clink-arg=/Brepro", "-Clink-arg=/DEBUG:NONE"],
+        ),
+    ] {
+        let flags = paths
+            .iter()
+            .map(String::as_str)
+            .chain(linker.iter().copied());
+        let flags: Vec<_> = flags.collect();
+        // Si aggiungono a quelle di `.cargo/config.toml`.
+        command
+            .arg("--config")
+            .arg(format!("target.{target}.rustflags={flags:?}"));
+    }
+    Ok(command)
 }
 
 /// Esegue i comandi in ordine e si ferma al primo che fallisce.
@@ -643,7 +686,12 @@ pub(crate) fn run_all(commands: &[CargoArgs]) -> Result<(), Error> {
     for args in commands {
         let line = args.join(" ");
         eprintln!("> cargo {line}");
-        let status = command()
+        let mut command = if args.starts_with(&["build"]) {
+            build_command()?
+        } else {
+            command()
+        };
+        let status = command
             .args(*args)
             .status()
             .map_err(|error| format!("impossibile avviare cargo: {error}"))?;

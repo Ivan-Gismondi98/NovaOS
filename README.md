@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 26% fatto, 74% da fare.**
 
-Su 193 voci, 6 sono complete, 112 funzionano solo in QEMU e 75 sono da fare.
+Su 194 voci, 7 sono complete, 112 funzionano solo in QEMU e 75 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -56,7 +56,7 @@ Su 193 voci, 6 sono complete, 112 funzionano solo in QEMU e 75 sono da fare.
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
 | 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
-| 19 | Qualità, sicurezza, distribuzione e supporto | `██░░░░░░░░` 25% | 2 | 1 | 7 | 6 | non iniziata |
+| 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
 <!-- avanzamento: fine -->
 
 **Come si legge.** Finito significa utilizzabile su un computer vero. Una voce completa vale uno; una che funziona solo in QEMU vale metà, perché va ancora provata su un computer fisico. Ogni fase conta nel totale secondo il proprio peso. Una fase "conclusa" è stata verificata in QEMU e può avere voci rinviate.
@@ -374,6 +374,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Un registro locale conserva le operazioni importanti per la sicurezza.
 - Il codice che legge dischi, pacchetti, risposte di rete e dispositivi si prova con milioni di dati alterati: `cargo nova fuzz`. Ha già trovato e fatto correggere cinque errori, tre dei quali permettevano a un altro computer di fermare la rete.
 - Ogni libreria esterna è registrata con la sua licenza, e `cargo nova dependencies` cerca tra tutte quelle con vulnerabilità note: il 27 dicembre 2026 non ce n'erano.
+- Chiunque può compilare lo stesso codice e controllare, con `cargo nova fingerprints`, di ottenere gli stessi file.
 - In un'altra prova più programmi insieme chiamano il kernel a caso: nessuno riesce a interromperlo o a fargli perdere memoria.
 
 **Limiti:** manca la finestra che chiede i permessi. I file dell'utente non sono cifrati.

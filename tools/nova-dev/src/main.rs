@@ -11,6 +11,7 @@ mod dependencies;
 mod desktop;
 mod disk;
 mod external;
+mod fingerprints;
 mod fuzz;
 mod image;
 mod input;
@@ -76,6 +77,7 @@ fn main() -> ExitCode {
         Command::Package(options) => package::create(&options),
         Command::Repository(options) => repository::create(&options),
         Command::Dependencies => dependencies::check(),
+        Command::Fingerprints => fingerprints::print(),
         Command::Progress => progress::update(),
         Command::Respond(folder) => repository::respond(&folder),
     };
