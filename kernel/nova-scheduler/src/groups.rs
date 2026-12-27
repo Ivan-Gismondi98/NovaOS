@@ -34,6 +34,8 @@ struct Group {
     active: u64,
     /// Tempo usato nella finestra. Ciò che supera il limite si sconta nelle successive.
     used: u64,
+    /// Tempo usato da quando esiste.
+    total: u64,
 }
 
 impl Group {
@@ -95,6 +97,7 @@ impl<const COUNT: usize> Groups<COUNT> {
                     members: 0,
                     active: 0,
                     used: 0,
+                    total: 0,
                 });
                 if let Some(parent) = self.get(parent) {
                     parent.members += 1;
@@ -161,8 +164,13 @@ impl<const COUNT: usize> Groups<COUNT> {
     pub(crate) fn charge(&mut self, group: Option<GroupId>, elapsed: u64) {
         self.climb(group, |group| {
             group.used += elapsed;
+            group.total += elapsed;
             true
         });
+    }
+
+    pub(crate) fn total(&self, group: GroupId) -> Option<u64> {
+        self.groups[group.0].as_ref().map(|group| group.total)
     }
 
     pub(crate) fn is_exhausted(&self, group: Option<GroupId>) -> bool {

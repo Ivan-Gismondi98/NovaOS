@@ -224,6 +224,20 @@ fn a_group_counts_as_one_thread() {
 }
 
 #[test]
+fn groups_and_processors_remember_the_time_used() {
+    let mut scheduler = scheduler(1);
+    let first = add_group(&mut scheduler, None, UNLIMITED);
+    let group = scheduler.group(first);
+    let inner = add_group(&mut scheduler, group, UNLIMITED);
+    scheduler.switch(0, Leave::TurnEnded, 0, 0);
+    // Più di una finestra.
+    run(&mut scheduler, 1, 100);
+    assert_eq!(scheduler.used_by_group(first), Some(100 * SLICE));
+    assert_eq!(scheduler.used_by_group(inner), scheduler.used(inner));
+    assert_eq!(scheduler.processors(), (1, 100 * SLICE));
+}
+
+#[test]
 fn a_waiting_group_leaves_its_time() {
     let mut scheduler = scheduler(1);
     let first = add_group(&mut scheduler, None, UNLIMITED);

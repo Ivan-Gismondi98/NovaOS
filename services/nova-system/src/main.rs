@@ -40,10 +40,10 @@ use nova_audit_log::Result as Outcome;
 use nova_identity_client::{Error, Identity, Reply, Request, Role, User};
 use nova_permissions_client::{Owner, Permissions, Reply as Allowed, Request as Question};
 use nova_program::files::{self, Access, Folder};
-use nova_rt::CallError;
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::process;
+use nova_rt::{CallError, Rights};
 use nova_secrets_client::{Request as Secret, Secrets};
 use nova_service_declaration::Device as Kind;
 use nova_startup::{DEVICE_PAGES, Resources};
@@ -536,6 +536,10 @@ impl System<'_> {
             SoundAnswer::Session(id, sounds) => (Some(id), Some(sounds)),
             _ => (None, None),
         };
+        // Non è un canale, ma si consegna allo stesso modo: per il kernel sono entrambi handle.
+        let machine = self.resources.machine.as_ref();
+        let machine = machine.map(|machine| machine.duplicate(Rights::READ | Rights::TRANSFER));
+        let machine = machine.transpose()?;
         let launch = Launch {
             name: session::SESSION,
             pages: self.pages - if can_lock { self.guard_pages() } else { 0 },
@@ -554,6 +558,7 @@ impl System<'_> {
                 look.is_some()
                     .then_some((nova_preferences_client::SERVICE, preferences)),
                 external.map(|disks| (nova_external_disks::SERVICE, disks)),
+                machine.map(|machine| (session_codes::MACHINE, Channel(machine))),
             ],
         };
         let program = Session::start(&self.base.volumes, launch)?;

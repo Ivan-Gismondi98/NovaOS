@@ -589,6 +589,7 @@ dependencies = [
 name = "nova-app-protocol"
 version = "0.0.0"
 dependencies = [
+ "nova-abi",
  "nova-net-protocol",
  "nova-permissions",
 ]
@@ -663,6 +664,7 @@ dependencies = [
  "nova-ui",
  "nova-window-manager",
  "rusty-files",
+ "rusty-monitor",
  "rusty-settings",
 ]
 
@@ -1224,6 +1226,20 @@ dependencies = [
  "nova-ui",
  "png",
  "zune-jpeg",
+]
+
+[[package]]
+name = "rusty-monitor"
+version = "0.0.0"
+dependencies = [
+ "nova-abi",
+ "nova-app-client",
+ "nova-app-manifest",
+ "nova-display-client",
+ "nova-display-protocol",
+ "nova-preferences",
+ "nova-rt",
+ "nova-ui",
 ]
 
 [[package]]

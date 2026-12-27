@@ -14,6 +14,8 @@ pub const DEVICE: u32 = 3;
 pub const START: u32 = 4;
 /// Partizione da cui viene il kernel, se è nota. Dati: identificatore GPT, 16 byte.
 pub const BOOT_PARTITION: u32 = 5;
+/// Permette di sapere quante risorse del computer sono in uso, con [`nova_abi::Call::GetUsage`]. Handle: il computer.
+pub const MACHINE: u32 = 6;
 
 /// Codice con cui il programma iniziale chiede al kernel di riavviare il computer.
 pub const RESTART_CODE: u32 = 2;

@@ -62,6 +62,12 @@ impl Budget {
         self.limit
     }
 
+    /// Pagine in uso, comprese quelle cedute ad altri processi.
+    #[must_use]
+    pub fn used(&self) -> usize {
+        self.used.load(Ordering::Relaxed) & !CLOSED
+    }
+
     /// Conta altre pagine, se il limite lo consente e il processo non è terminato.
     #[must_use]
     pub fn take(&self, pages: usize) -> bool {
@@ -131,7 +137,7 @@ mod tests {
     use super::*;
 
     fn used(budget: &Budget) -> usize {
-        budget.used.load(Ordering::Relaxed) & !CLOSED
+        budget.used()
     }
 
     #[test]

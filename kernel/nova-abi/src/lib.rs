@@ -13,6 +13,7 @@ mod message;
 mod process;
 mod rights;
 mod thread;
+mod usage;
 
 pub use message::{MAX_DATA, MAX_HANDLES, MESSAGE_VERSION, MessageHeader};
 pub use process::{
@@ -20,6 +21,7 @@ pub use process::{
 };
 pub use rights::Rights;
 pub use thread::{THREAD_VERSION, ThreadHeader};
+pub use usage::Usage;
 
 pub const VECTOR: u8 = 0x80;
 
@@ -181,6 +183,10 @@ pub enum Call {
     /// Scrive all'indirizzo indicato dove si trovava il programma nell'ultima interruzione di questo thread:
     /// istruzione, stack e flag.
     GetInterrupted = 44,
+    /// Scrive le risorse usate da un processo, oppure dall'intero computer. L'errore è [`CallError::Closed`] se il
+    /// processo è finito. Argomenti: handle, con il diritto [`Rights::READ`], e indirizzo a cui scrivere
+    /// [`Usage::LENGTH`] byte, vedere [`Usage`].
+    GetUsage = 45,
 }
 
 /// Numeri letti da [`Call::InterruptProgram`].
@@ -329,6 +335,7 @@ impl Call {
             Self::WritePipe,
             Self::CreateProgram,
             Self::Date,
+            Self::GetUsage,
         ]
         .into_iter()
         .find(|call| *call as u64 == number)
@@ -440,10 +447,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..45 {
+        for number in 0..46 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(45), None);
+        assert_eq!(Call::from_number(46), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

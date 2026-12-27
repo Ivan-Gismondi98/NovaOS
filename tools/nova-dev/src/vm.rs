@@ -196,6 +196,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Settings) => Some(desktop::check_settings),
         Devices::Desktop(Script::Network) => Some(desktop::check_network),
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
+        Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
         Devices::Desktop(Script::Notifications) => Some(desktop::check_notifications),
         Devices::Desktop(Script::Controls) => Some(desktop::check_controls),
         Devices::Desktop(Script::Gestures) => Some(desktop::check_gestures),

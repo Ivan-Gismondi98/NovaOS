@@ -122,15 +122,15 @@ impl Job {
                     Kind::Copy => "Copia in corso",
                     Kind::Move => "Spostamento in corso",
                 };
-                format!("{doing}: {}", text::size(job.bytes()))
+                format!("{doing}: {}", nova_ui::size(job.bytes()))
             }
-            Self::Pack(job) => format!("Compressione in corso: {}", text::size(job.bytes())),
+            Self::Pack(job) => format!("Compressione in corso: {}", nova_ui::size(job.bytes())),
             Self::Unpack(job) => {
                 let (bytes, total) = job.progress();
                 format!(
                     "Estrazione in corso: {} di {}",
-                    text::size(bytes),
-                    text::size(total)
+                    nova_ui::size(bytes),
+                    nova_ui::size(total)
                 )
             }
         }

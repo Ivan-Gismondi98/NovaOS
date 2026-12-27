@@ -13,7 +13,7 @@ use nova_abi::{
     Call, CallError, DEFAULT_STACK_PAGES, FOREVER, INTERRUPTION, MAX_DATA, MAX_HANDLES, MAX_LOG,
     MAX_SHARED_MEMORY, MAX_STACK_PAGES, MAX_WAIT, MESSAGE_VERSION, MessageHeader, Outcome,
     PlacedAccess, Priority, Rights, START_VERSION, ScreenMode, StartHeader, THREAD_VERSION,
-    ThreadHeader, encode,
+    ThreadHeader, Usage, encode,
 };
 use nova_elf::Program;
 use nova_hal::{PAGE_SIZE, Redirection, SystemCall};
@@ -24,7 +24,7 @@ use nova_speculation::barrier;
 use super::{Launch, Process, ProcessError, finish_current, launch, load};
 use crate::channel::{Endpoint, Message, Received, SendError};
 use crate::device::Control;
-use crate::memory::{MemoryError, USER_END};
+use crate::memory::{self, MemoryError, USER_END};
 use crate::object::{self, Capability, ContentCharge, Event, Object, SharedMemory, ThreadEnd};
 use crate::pipe::{self, Closed};
 use crate::threads::{self, Interruption, SpawnError};
@@ -131,6 +131,16 @@ pub(super) fn handle(call: SystemCall) -> u64 {
                 Err(CallError::Busy)
             }
         }
+        Call::GetUsage => {
+            process.check_writable(second, Usage::LENGTH)?;
+            let usage = match process.object(first, Rights::READ)? {
+                Object::Process(process) => process.usage().ok_or(CallError::Closed)?,
+                Object::Machine => machine_usage(),
+                _ => return Err(CallError::Handle),
+            };
+            process.write(second, &usage.encode())?;
+            Ok(0)
+        }
         Call::OpenDevice => process.open_device(first),
         Call::ReadConfiguration => match process.object(first, Rights::NONE)? {
             Object::Device(device) => device.read_configuration(second).map(u64::from),
@@ -198,6 +208,17 @@ pub(super) fn handle(call: SystemCall) -> u64 {
             Ok(0)
         }
     }))
+}
+
+fn machine_usage() -> Usage {
+    let (processors, busy) = threads::processors();
+    let (free, total) = memory::frames();
+    Usage {
+        processor: busy,
+        pages: (total - free) as u64,
+        limit: total as u64,
+        processors: processors as u64,
+    }
 }
 
 fn address_error(_: MemoryError) -> CallError {

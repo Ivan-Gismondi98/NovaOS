@@ -2,7 +2,7 @@
 
 use nova_abi::{Call, CallError, START_VERSION, StartHeader};
 
-pub use nova_abi::{Limits, Outcome, Priority};
+pub use nova_abi::{Limits, Outcome, Priority, Usage};
 
 use crate::call;
 use crate::ipc::{Handle, simple};
@@ -103,6 +103,16 @@ impl Launch {
         can_place: false,
         copy_placed: false,
     };
+}
+
+/// Risorse usate da un processo o dal computer, secondo l'handle, che deve avere il diritto [`Rights::READ`]. Di un
+/// processo finito non si sa più nulla: l'errore è [`CallError::Closed`].
+pub fn usage(handle: &Handle) -> Result<Usage, CallError> {
+    let mut data = [0; Usage::LENGTH];
+    let arguments = [handle.raw(), data.as_mut_ptr().addr() as u64, 0];
+    // SAFETY: il kernel scrive soltanto in `data`, che è lungo quanto serve.
+    unsafe { call(Call::GetUsage as u64, arguments) }?;
+    Ok(Usage::decode(&data))
 }
 
 /// Processo avviato. Eliminare questo valore non lo ferma. Si può passare a [`crate::ipc::wait`],

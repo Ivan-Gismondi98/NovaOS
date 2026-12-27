@@ -1494,6 +1494,11 @@ pub(crate) fn free_frames() -> usize {
     with(|memory| memory.frames.free_count())
 }
 
+/// Pagine libere e pagine che il kernel può assegnare in tutto.
+pub(crate) fn frames() -> (usize, usize) {
+    with(|memory| (memory.frames.free_count(), memory.frames.managed_count()))
+}
+
 /// Pagine virtuali contigue, azzerate, precedute da una pagina non mappata. Si liberano quando il
 /// valore viene eliminato.
 #[derive(Debug)]

@@ -533,3 +533,13 @@ pub(crate) fn on_wake() {
 pub(crate) fn used(id: ThreadId) -> Option<u64> {
     THREADS.lock().scheduler.used(id)
 }
+
+/// Come [`used`], per tutto il gruppo del thread.
+pub(crate) fn used_by_group(id: ThreadId) -> Option<u64> {
+    THREADS.lock().scheduler.used_by_group(id)
+}
+
+/// Processori in uso, e nanosecondi passati a eseguire thread.
+pub(crate) fn processors() -> (usize, u64) {
+    THREADS.lock().scheduler.processors()
+}

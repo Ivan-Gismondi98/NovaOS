@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use core::mem;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
-use nova_abi::{DEFAULT_STACK_PAGES, Outcome, PLACED_END, PLACED_START};
+use nova_abi::{DEFAULT_STACK_PAGES, Outcome, PLACED_END, PLACED_START, Usage};
 use nova_capability::{CapabilityError, HandleTable};
 use nova_elf::Program;
 use nova_hal::{Access, Exception, Lock, PAGE_SIZE, Position, Redirection};
@@ -36,6 +36,8 @@ pub(crate) struct Process {
     space: Lock<UserSpace>,
     class: Class,
     is_supervisor: bool,
+    /// È partito con dei limiti, e ha quindi un gruppo di thread proprio.
+    has_group: bool,
     area_start: u64,
     handles: Lock<HandleTable<Object>>,
     account: Arc<Account>,
@@ -153,6 +155,7 @@ pub(crate) fn launch(image: Image, launch: Launch) -> Result<Arc<Process>, Proce
         space: Lock::new(image.space),
         class: launch.class,
         is_supervisor: launch.is_supervisor,
+        has_group: launch.limits.is_some(),
         _charge: launch.charge,
         area_start: image.area_start,
         handles: Lock::new(handles),
@@ -337,7 +340,25 @@ impl Process {
         self.outcome.lock().unwrap_or(Outcome::Stopped)
     }
 
-    /// Nanosecondi di processore usati dai thread non ancora terminati. Serve alle prove.
+    /// Assente se il processo è finito.
+    fn usage(&self) -> Option<Usage> {
+        let budget = self.space.lock().budget()?;
+        let processor = if self.has_group {
+            // Un thread qualunque: appartengono tutti allo stesso gruppo.
+            let thread = *self.threads.lock().first()?;
+            threads::used_by_group(thread)?
+        } else {
+            self.processor_time()
+        };
+        Some(Usage {
+            processor,
+            pages: budget.used() as u64,
+            limit: budget.limit() as u64,
+            processors: threads::processors().0 as u64,
+        })
+    }
+
+    /// Nanosecondi di processore usati dai thread non ancora terminati.
     pub(crate) fn processor_time(&self) -> u64 {
         let threads = self.threads.lock();
         threads.iter().filter_map(|id| threads::used(*id)).sum()

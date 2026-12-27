@@ -10,7 +10,7 @@ use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Handle};
 use nova_rt::process::Program;
 use nova_supervision::system::{
-    BOOT_PARTITION, DEVICE, MAX_OPTIONS, OPTIONS, PROGRAM, PROTOCOL, START,
+    BOOT_PARTITION, DEVICE, MACHINE, MAX_OPTIONS, OPTIONS, PROGRAM, PROTOCOL, START,
 };
 
 use crate::Error;
@@ -23,6 +23,8 @@ pub struct Resources {
     pub volume: Option<Guid>,
     /// Partizione da cui viene il kernel.
     pub boot: Option<Guid>,
+    /// Permette di sapere quante risorse del computer sono in uso.
+    pub machine: Option<Handle>,
     pub pages: u64,
 }
 
@@ -33,6 +35,7 @@ impl Resources {
             devices: Vec::new(),
             volume: None,
             boot: None,
+            machine: None,
             pages: 0,
         };
         let mut buffer = [0; MAX_OPTIONS];
@@ -56,6 +59,7 @@ impl Resources {
                     resources.programs.insert(name.into(), Program(program));
                 }
                 (PROTOCOL, DEVICE, Some(device)) => resources.devices.push(Device(device)),
+                (PROTOCOL, MACHINE, Some(machine)) => resources.machine = Some(machine),
                 (PROTOCOL, START, None) => {
                     let pages = data.try_into().map_err(|_| Error::Reply)?;
                     resources.pages = u64::from_le_bytes(pages);

@@ -17,6 +17,7 @@ I requisiti sono quelli della Fase 13 della specifica, del piano approvato il 26
 | Desktop virtuali, panoramica, finestre affiancate | Raggiunto | Scenario `desktop` |
 | Impostazioni | In parte: mancano schermi, energia e dispositivi audio | Scenari `impostazioni`, `impostazioni-suoni`, `impostazioni-rete` e `gesti` |
 | Gestore dei file | Sì | Scenario `rustyfiles` |
+| Uso di processore e memoria | Raggiunto | Scenari `monitor` e `servizi` |
 | Lettore dello schermo | In parte: frasi complete, manca la voce | Scenario `lettore` |
 | Uso con la sola tastiera | Raggiunto | Parti degli scenari `scrivania`, `launcher`, `disposizione`, `gesti` e `accesso` |
 | Contrasto e testo ingrandito | Raggiunto | Controllo automatico dei colori di ogni tema; testo al 200% su Linux in scrivania, Impostazioni e RustyFiles |

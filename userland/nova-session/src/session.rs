@@ -18,6 +18,7 @@ use nova_net_client::Network;
 use nova_permissions_client::Permissions;
 use nova_rt::ipc::{Channel, Handle};
 use nova_secrets_client::Secrets;
+use nova_supervision::session::MACHINE;
 use nova_system_sounds_client::SystemSounds;
 use nova_update_client::Updates;
 
@@ -66,6 +67,7 @@ fn run_desktop(identity: Channel) -> Result<i32, Box<dyn Error>> {
         sounds,
         updates: service(nova_update_client::SERVICE).map(Updates),
         display: service(nova_display_client::SERVICE).map(Door),
+        machine: take_service(MACHINE).and_then(Handle::from_raw),
     };
     let mut services = vec![("identita", identity)];
     for name in [

@@ -149,6 +149,7 @@ fn kinds(call: Call) -> [Kind; 3] {
         Call::Close | Call::Revoke => [Handle, Any, Any],
         Call::Signal => [Of(Class::Event), Any, Any],
         Call::Stop | Call::GetOutcome => [Of(Class::Process), Any, Any],
+        Call::GetUsage => [Of(Class::Process), Address, Any],
         Call::OpenDevice => [Of(Class::Device), Any, Any],
         Call::Duplicate => [Handle, Rights, Any],
         Call::Wait => [Handles, Small, Time],
@@ -366,7 +367,7 @@ fn choose(random: &mut Random) -> u64 {
         0..=2 => Call::Close as u64,
         3 => Call::Unmap as u64,
         _ if random.one_in(100) => any(random),
-        _ => random.below(45),
+        _ => random.below(46),
     }
 }
 
@@ -501,7 +502,7 @@ pub(crate) fn run(handle: u64, argument: u64) {
     if generation == 0 && argument.is_multiple_of(20) {
         let accepted = ACCEPTED.load(Ordering::Relaxed).count_ones();
         let _ = nova_rt::log_format(format_args!(
-            "Chiamate riuscite almeno una volta: {accepted} su 45"
+            "Chiamate riuscite almeno una volta: {accepted} su 46"
         ));
     }
 }

@@ -21,7 +21,11 @@ pub struct Installed {
 }
 
 /// Applicazioni del sistema e loro icone.
-const ICONS: [(&str, &str); 2] = [(SETTINGS, "settings"), ("rustyfiles", "files")];
+const ICONS: [(&str, &str); 3] = [
+    (SETTINGS, "settings"),
+    ("rustyfiles", "files"),
+    ("rustymonitor", "system-monitor"),
+];
 
 /// Applicazioni con finestre, del sistema e installate, in ordine di nome. Quelle illeggibili si tralasciano: il
 /// gestore delle applicazioni, che ne controlla anche la firma, non le avvierebbe. Come fa lui, a parità di
