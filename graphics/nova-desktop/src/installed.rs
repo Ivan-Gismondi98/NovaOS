@@ -4,6 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use nova_app_manifest::{FILE, MAX_LENGTH, Manifest, Platform};
+use nova_permissions::Resource;
 
 /// Impostazioni: il menu dell'utente e la tastiera le aprono per nome.
 pub(crate) const SETTINGS: &str = "impostazioni";
@@ -18,6 +19,8 @@ pub struct Installed {
     pub description: String,
     /// Icona propria, che per ora hanno solo le applicazioni del sistema.
     pub icon: Option<&'static str>,
+    /// Permessi che dichiara, con il motivo.
+    pub permissions: Vec<(Resource, String)>,
 }
 
 /// Applicazioni del sistema e loro icone.
@@ -65,5 +68,10 @@ fn read(folder: &Path) -> Option<Installed> {
         title: manifest.title,
         description: manifest.description,
         icon: None,
+        permissions: manifest
+            .permissions
+            .into_iter()
+            .map(|permission| (permission.resource, permission.reason))
+            .collect(),
     })
 }

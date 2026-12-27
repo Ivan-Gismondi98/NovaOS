@@ -45,6 +45,8 @@ pub(crate) enum Script {
     Files,
     /// Processore e memoria di ogni applicazione, e una da fermare.
     Monitor,
+    /// Permessi chiesti al primo avvio di un'applicazione.
+    Permissions,
     /// Notifiche di un'applicazione e del sistema, e le scelte dell'utente.
     Notifications,
     /// Controlli rapidi, con una scheda di rete e una audio.
@@ -78,6 +80,7 @@ impl Script {
             Self::Network => "impostazioni-rete",
             Self::Files => "rustyfiles",
             Self::Monitor => "monitor",
+            Self::Permissions => "primo-avvio",
             Self::Notifications => "notifiche",
             Self::Controls => "controlli",
             Self::Gestures => "gesti",
@@ -126,6 +129,10 @@ pub(crate) fn check_files(directory: &Path, log: &Path, end: Instant) -> Result<
 
 pub(crate) fn check_monitor(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Monitor, directory, log, end)
+}
+
+pub(crate) fn check_permissions(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Permissions, directory, log, end)
 }
 
 pub(crate) fn check_notifications(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

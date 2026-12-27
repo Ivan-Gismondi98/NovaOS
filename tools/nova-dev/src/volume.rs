@@ -818,8 +818,15 @@ pub(crate) fn create_desktop(
         let title = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
         let mut manifest =
             format!("identificativo = {name}\nnome = {title}\nversione = 1.0.0\neditore = Prova\n");
+        let has_permissions = matches!(
+            script,
+            Script::Settings | Script::Network | Script::Permissions
+        );
         if name == "ricette" {
-            manifest += RECIPE_PERMISSIONS;
+            // Altrove si avvierebbe solo dopo le domande.
+            if has_permissions {
+                manifest += RECIPE_PERMISSIONS;
+            }
         } else if matches!(script, Script::Notifications | Script::Heard) {
             manifest += "permesso = notifiche: Ricorda ciò che scrivi.\n";
         }
@@ -849,6 +856,7 @@ pub(crate) fn create_desktop(
             let favorites = "preferita = rustymonitor\npreferita = appunti\n";
             (&[(1001, DEEP_BLUE)][..], favorites)
         }
+        Script::Permissions => (&[(1001, DEEP_BLUE)][..], "preferita = ricette\n"),
         Script::Notifications
         | Script::Controls
         | Script::Gestures
@@ -986,6 +994,18 @@ fn install_files(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Err
         }
     }
     Ok(())
+}
+
+/// Restano le scelte permanenti: il microfono, che mario ha concesso fino all'uscita, si chiederà di nuovo.
+pub(crate) fn check_first_start(directory: &Path) -> Result<(), Error> {
+    expect_file(
+        &extract(directory)?,
+        "/permessi/scelte.txt",
+        b"nova-permessi 1\n\
+          1000 standard ricette rete consenti\n\
+          1001 standard ricette rete nega\n\
+          1001 standard ricette microfono nega\n",
+    )
 }
 
 /// Le scelte del primo utente sono sul disco. Le notifiche no.

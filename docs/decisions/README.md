@@ -295,6 +295,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0153](0153-archivi-in-rustyfiles.md) | Archivi compressi in RustyFiles | Piano approvato, dettagli da rivedere |
 | [0154](0154-rustymonitor.md) | RustyMonitor e misura dei programmi | Piano approvato, dettagli da rivedere |
 | [0155](0155-animazioni-di-chiusura.md) | Animazioni di chiusura e del cambio di desktop | Piano approvato, dettagli da rivedere |
+| [0156](0156-domanda-sui-permessi.md) | Domanda sui permessi al primo avvio | Piano approvato, dettagli da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |
 | [0162](0162-interruzione-dei-programmi.md) | Interruzione di un programma tradotto che calcola | Approvata per delega, da rivedere |

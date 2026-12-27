@@ -131,7 +131,7 @@ Peso 3, conclusa.
 - QEMU, `sistema`: avvio dal disco, servizi con dipendenze e registro delle operazioni
 - QEMU, `identita`: utenti, password e sessioni
 - QEMU, `permessi`: applicazioni isolate, permessi e segreti
-- da fare: finestra che chiede i permessi all'utente
+- QEMU, `primo-avvio`: finestra che chiede i permessi all'utente
 - da fare: avvio protetto con Secure Boot
 
 ## Fase 10: Rete

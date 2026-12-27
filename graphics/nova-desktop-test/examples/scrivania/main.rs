@@ -277,6 +277,47 @@ fn mario_network(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Esci")
 }
 
+/// Un'applicazione chiede due permessi al primo avvio, e la volta dopo non chiede più nulla.
+fn mario_permissions(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Ricette")?;
+    session.look("domanda")?;
+    // Chi preme altrove non ha risposto: l'applicazione non si avvia.
+    session.click_at(1000, 600)?;
+    session.look("rimandata")?;
+    session.click(Part::Dock, "Ricette")?;
+    session.look("domanda-di-nuovo")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.look("seconda")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti fino all'uscita")?;
+    session.look("aperta")?;
+    session.close_window()?;
+    session.look("chiusa")?;
+    session.click(Part::Dock, "Ricette")?;
+    session.look("senza-domande")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Le scelte di un altro utente non valgono: anna rifiuta con Invio e con il tocco, e l'applicazione si apre.
+fn anna_permissions(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.touch(Part::Dock, "Ricette")?;
+    session.look("domanda")?;
+    session.read_question();
+    session.key(ENTER)?;
+    session.look("seconda")?;
+    session.read_question();
+    session.touch(Part::Menu, "Non consentire")?;
+    session.look("aperta")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Un'applicazione si ferma da qui, dopo una conferma.
 fn mario_monitor(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -919,6 +960,11 @@ const MEASURES: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_monitor, End::ShutDown),
 ];
 
+const PERMISSIONS: [Turn; 2] = [
+    ("mario", "", mario_permissions, End::LogOut),
+    ("anna", DEEP_BLUE, anna_permissions, End::ShutDown),
+];
+
 const NOTIFICATIONS: [Turn; 2] = [
     ("mario", "", mario_notifications, End::LogOut),
     ("anna", DEEP_BLUE, anna_notifications, End::ShutDown),
@@ -1190,6 +1236,7 @@ fn main() -> Outcome {
         Some("impostazioni-rete") => (NETWORK.to_vec(), &[]),
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
+        Some("primo-avvio") => (PERMISSIONS.to_vec(), &[APPLICATIONS[1]]),
         Some("monitor") => (MEASURES.to_vec(), &[MONITOR, APPLICATIONS[0]]),
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),
         Some("desktop") => (VIRTUAL_DESKTOPS.to_vec(), &APPLICATIONS),

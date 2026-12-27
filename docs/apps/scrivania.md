@@ -37,6 +37,22 @@ Si scrive subito: la ricerca guarda nome e descrizione, senza badare ad accenti 
 
 La puntina accanto a un'applicazione la aggiunge al dock o la toglie. Le preferite sono al massimo dodici, le recenti sei; «Cancella recenti» le dimentica. Ogni utente ritrova le proprie dopo il riavvio. Le conserva il [servizio delle preferenze](../services/preferenze.md#applicazioni-preferite-e-recenti), e le conosce solo la scrivania.
 
+## Permessi al primo avvio
+
+Se un'applicazione dichiara dei [permessi](../services/permessi.md) che l'utente non ha ancora scelto, la scrivania li chiede prima di avviarla, uno per volta e con il motivo scritto da chi l'ha creata.
+
+| Risposta | Che cosa accade |
+|---|---|
+| Non consentire | L'applicazione si apre senza quel permesso, e non lo chiederà più |
+| Consenti fino all'uscita | Vale per la sessione in corso |
+| Consenti sempre | Vale anche per le prossime. Manca dove il sistema ammette solo una scelta per sessione |
+
+- La prima risposta ha il focus: chi preme Invio senza leggere non concede nulla.
+- Una risposta data entro mezzo secondo dalla domanda non vale: un doppio clic non risponde a due domande.
+- Esc, o un clic altrove, rimanda: l'applicazione non si avvia e la domanda torna la volta dopo.
+- Si chiede solo ciò che NOVA OS applica già: documenti, rete, microfono, schermo, appunti e notifiche.
+- Ogni scelta si cambia nelle [Impostazioni](impostazioni.md#permessi).
+
 ## Controlli rapidi
 
 ![Controlli rapidi di NOVA OS: volume in NOVA Pure con il cavo di rete scollegato, e audio silenzioso in NOVA Deep Blue](../design/prototipo/nova-os-controlli.jpg)
@@ -135,6 +151,12 @@ Lo scenario `controlli`, con una scheda di rete e una audio virtuali:
 
 - `mario`, NOVA Pure: mentre il pannello è aperto il cavo viene scollegato e ricollegato, e la voce cambia. Abbassa il volume, lo silenzia e accende Non disturbare;
 - `anna`, NOVA Deep Blue: con la sola tastiera ritrova quel volume e lo alza, poi riapre il pannello con il tocco e passa alle Impostazioni.
+
+Lo scenario `primo-avvio`, con un'applicazione che chiede rete e microfono:
+
+- `mario`, NOVA Pure: rimanda la domanda, poi concede la rete per sempre e il microfono fino all'uscita. Chiusa e riaperta, l'applicazione non chiede più nulla;
+- `anna`, NOVA Deep Blue con testo al 150%: riceve le proprie domande e rifiuta, una volta con Invio e una con il tocco. L'applicazione si apre comunque;
+- sul disco restano solo le scelte permanenti.
 
 Lo scenario `suoni-scrivania` prova i [suoni](../audio/suoni-di-sistema.md#eventi-della-scrivania) della scrivania e del Cestino.
 

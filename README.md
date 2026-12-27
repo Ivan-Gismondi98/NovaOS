@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `██░░░░░░░░` 26% fatto, 74% da fare.**
+**Totale: `██░░░░░░░░` 27% fatto, 73% da fare.**
 
-Su 195 voci, 7 sono complete, 114 funzionano solo in QEMU e 74 sono da fare.
+Su 195 voci, 7 sono complete, 115 funzionano solo in QEMU e 73 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -45,7 +45,7 @@ Su 195 voci, 7 sono complete, 114 funzionano solo in QEMU e 74 sono da fare.
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 40% | 0 | 17 | 4 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
-| 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
+| 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 40% | 0 | 4 | 1 | 3 | conclusa |
 | 10 | Rete | `██░░░░░░░░` 22% | 0 | 5 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
@@ -298,6 +298,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 - RustyMonitor mostra quanto lavorano processore e memoria, in tutto e per ogni applicazione, e ne ferma una che non risponde dopo una conferma. Non riceve privilegi: conosce solo le applicazioni della sessione in corso.
 
+![NOVA OS chiede i permessi prima di avviare un'applicazione: la rete in NOVA Pure, il microfono in NOVA Deep Blue con testo ingrandito](docs/design/prototipo/nova-os-permessi.jpg)
+
+*Schermate reali in QEMU, affiancate. L'applicazione è di prova.*
+
+- Prima del primo avvio il sistema chiede che cosa può usare un'applicazione, un permesso per volta e con il motivo. Si può rifiutare, concedere fino all'uscita o per sempre. Chi preme Invio senza leggere non concede nulla.
+
 - RustySettings è la prima applicazione del sistema: cambia aspetto e dock, e mostra per ogni applicazione i permessi chiesti e il motivo.
 - Tema, colore, contrasto, dimensione del testo e movimento si scelgono una volta e valgono per ogni finestra. L'aspetto può seguire l'ora.
 - Finestre, barra e dock possono lasciar intravedere lo sfondo sfocato. Per impostazione predefinita il sistema misura quanto costa e la accende solo se il computer è abbastanza veloce; le Impostazioni mostrano la differenza in millisecondi.
@@ -383,7 +389,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Chiunque può compilare lo stesso codice e controllare, con `cargo nova fingerprints`, di ottenere gli stessi file.
 - In un'altra prova più programmi insieme chiamano il kernel a caso: nessuno riesce a interromperlo o a fargli perdere memoria.
 
-**Limiti:** manca la finestra che chiede i permessi. I file dell'utente non sono cifrati.
+**Limiti:** i file dell'utente non sono cifrati.
 
 **Approfondimenti:** [identità](docs/services/identita.md) · [permessi](docs/services/permessi.md) · [segreti](docs/services/segreti.md) · [registro delle operazioni](docs/services/registro-delle-operazioni.md) · [prove con dati alterati](docs/development/prove-con-dati-alterati.md)
 <!-- fine area: sicurezza -->

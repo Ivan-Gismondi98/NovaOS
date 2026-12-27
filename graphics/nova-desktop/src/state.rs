@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use nova_app_protocol::Volume;
 use nova_display_protocol::{Desktops, Margins, News, OpenWindow, Shortcut as Call};
+use nova_permissions::Resource;
 use nova_preferences::{Applications, MAX_FAVORITES, Notifications};
 use nova_supervision::session::{LOG_OUT_CODE, RESTART_CODE, SHUT_DOWN_CODE};
 use nova_ui::core::{Action, Layer, Rect, TextEdit, WidgetId};
@@ -23,6 +24,7 @@ use crate::notifications::{
     QUIET, Received,
 };
 use crate::overview::{self, OPEN_OVERVIEW};
+use crate::permissions::{self, Asking};
 use crate::{Installed, search};
 
 /// Tasto Esc, nella pagina 7 delle tabelle USB HID.
@@ -44,6 +46,8 @@ pub enum Menu {
     User,
     /// L'utente vuole uscire, e alcune applicazioni sono ancora aperte.
     Leaving,
+    /// Un'applicazione chiede un permesso, prima di avviarsi.
+    Permission,
     /// Ciò che non è riuscito.
     Notice(String),
 }
@@ -80,6 +84,16 @@ pub(crate) struct Leaving {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Launch(String),
+    /// Chiede quali permessi mancano a un'applicazione. Risponde [`State::evaluated`].
+    Evaluate(String),
+    /// Registra la risposta dell'utente su un permesso.
+    Choose {
+        name: String,
+        resource: Resource,
+        is_allowed: bool,
+        /// Vale anche per le prossime sessioni.
+        is_permanent: bool,
+    },
     /// Porta davanti una finestra.
     Activate(u64),
     /// Mostra il desktop con questo indice. Quello dopo l'ultimo è nuovo.
@@ -126,6 +140,8 @@ pub struct State {
     pub(crate) running: Vec<(u32, String)>,
     /// Il gestore non ha ancora risposto, in ordine di richiesta.
     starting: Vec<String>,
+    /// Applicazione che si avvierà dopo le risposte sui permessi.
+    pub(crate) asking: Option<Asking>,
     /// Dall'ultima usata.
     pub(crate) windows: Vec<OpenWindow>,
     pub(crate) desktops: Desktops,
@@ -299,6 +315,7 @@ impl State {
     /// Il servizio grafico è ripartito: le finestre arrivano di nuovo, con altri numeri.
     pub fn forget_windows(&mut self) {
         self.windows.clear();
+        self.leave_question();
         self.stop_editing();
         self.hold = None;
         self.resumed = self.running.iter().map(|(id, _)| *id).collect();
@@ -351,7 +368,7 @@ impl State {
     }
 
     fn is_starting(&self, name: &str) -> bool {
-        self.starting.iter().any(|starting| starting == name)
+        self.is_asking(name) || self.starting.iter().any(|starting| starting == name)
     }
 
     /// L'utente vuole uscire e la scrivania attende che le applicazioni si chiudano.
@@ -395,6 +412,7 @@ impl State {
             // Edit Mode resta aperta: una pressione altrove non deve far perdere le modifiche.
             if part == Part::Menu && !self.is_editing() {
                 // L'utente ha premuto altrove: è tornato al lavoro.
+                self.leave_question();
                 self.menu = None;
                 self.leaving = None;
             }
@@ -460,6 +478,9 @@ impl State {
             matches!(self.keyboard, Some(Part::Bar | Part::Dock)) || self.is_menu_called();
         self.scroll = 0.0;
         self.stop_editing();
+        if menu != Menu::Permission {
+            self.leave_question();
+        }
         match menu {
             Menu::Editing => self.start_editing(),
             Menu::Launcher => self.search = TextEdit::default(),
@@ -481,6 +502,7 @@ impl State {
     }
 
     pub(crate) fn close_menu(&mut self) {
+        self.leave_question();
         self.leaving = None;
         self.stop_editing();
         if self.menu.take().is_some() {
@@ -506,8 +528,7 @@ impl State {
             return;
         }
         if !self.is_running(&name) {
-            self.starting.push(name.clone());
-            self.commands.push(Command::Launch(name));
+            self.start(index);
             return;
         }
         let ids: Vec<u32> = self
@@ -530,6 +551,11 @@ impl State {
         if let Some(window) = next {
             self.commands.push(Command::Activate(window.number));
         }
+    }
+
+    pub(crate) fn launch(&mut self, name: String) {
+        self.starting.push(name.clone());
+        self.commands.push(Command::Launch(name));
     }
 
     fn act(&mut self, action: Action) {
@@ -564,7 +590,7 @@ impl State {
             }
             _ => return,
         };
-        if self.edit(id) {
+        if self.edit(id) || self.answer(id) {
             return;
         }
         if id == OPEN_OVERVIEW {
@@ -738,6 +764,9 @@ impl Application for Face<'_> {
                 Some(overview::layer(self.state, theme, width, height))
             }
             Part::Menu if self.state.menu == Some(Menu::Editing) => edit::layer(self.state, theme),
+            Part::Menu if self.state.menu == Some(Menu::Permission) => {
+                permissions::layer(self.state, theme)
+            }
             Part::Menu => layers::menu(self.state, theme),
             Part::Note => layers::note(self.state, width),
             Part::Banner => notifications::banner(self.state, theme),
