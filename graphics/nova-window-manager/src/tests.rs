@@ -1515,12 +1515,55 @@ fn only_the_desktop_knows_the_windows() {
 }
 
 #[test]
+fn notes_are_only_seen() {
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    let mut program = Program::new(&mut manager);
+    let window = program.show_key(&mut manager, 1);
+    let mut place = |number, place| {
+        let panel = Panel {
+            place,
+            border: 2,
+            gap: 0,
+        };
+        desktop.panel(&mut manager, number, panel, size(104, 24));
+        let key = desktop.key(number);
+        manager.window(key).unwrap().content_bounds()
+    };
+    let above = place(BAR, Place::NoteAbove { x: 960, y: 90 });
+    assert_eq!(above, Bounds::new(960 - 52, 1080 - 90 - 22, 104, 24));
+    let beside = place(DOCK, Place::Note { x: 90, y: 200 });
+    assert_eq!(beside, Bounds::new(88, 198, 104, 24));
+    assert_eq!(manager.focused(), Some(window));
+    let hit = manager.hit(at(100, 210));
+    assert!(hit.is_none_or(|(key, _)| key.client == program.client));
+}
+
+#[test]
+fn the_desktop_asks_a_window_to_close() {
+    let mut manager = manager();
+    let desktop = Program::desktop(&mut manager);
+    let mut program = Program::new(&mut manager);
+    program.show_key(&mut manager, 1);
+    let all = news(&mut manager, desktop.client);
+    let [News::Open(window)] = all[..] else {
+        panic!("{all:?}");
+    };
+    program.take(&mut manager, 1);
+    for number in [window.number, window.number, u64::MAX] {
+        desktop.ask(&mut manager, &Request::AskToClose(number));
+    }
+    assert_eq!(program.take(&mut manager, 1), [EventKind::CloseRequested]);
+}
+
+#[test]
 fn programs_cannot_act_as_the_desktop() {
     for request in [
         Request::Reserve(MARGINS),
         Request::Activate(1),
         Request::TakeKeyboard(WindowId(1)),
         Request::ReturnKeyboard,
+        Request::AskToClose(1),
     ] {
         let mut manager = manager();
         let program = Program::with(&mut manager, "Intruso", true, true);

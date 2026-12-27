@@ -5,12 +5,12 @@
     reason = "nelle prove un errore deve interrompere"
 )]
 
-use nova_desktop::{BAR, Command, DOCK, Installed, MENU, Menu, Part, State};
+use nova_desktop::{BAR, Command, DOCK, End, Installed, MENU, Menu, NOTE, Part, State};
 use nova_display_protocol::{
     Configuration, EventKind, Modifiers, News, OpenWindow, Place, Point, Scale, Shortcut, Size,
     Title,
 };
-use nova_preferences::Preferences;
+use nova_preferences::{Applications, Preferences};
 use nova_ui::View;
 use nova_ui::core::Role;
 use nova_ui::theme::MinuteOfDay;
@@ -26,6 +26,7 @@ fn installed(names: &[&str]) -> Vec<Installed> {
     let entry = |name: &&str| Installed {
         name: name.to_lowercase(),
         title: (*name).into(),
+        description: String::new(),
     };
     names.iter().map(entry).collect()
 }
@@ -55,6 +56,12 @@ impl Desk {
         let mut state = State::new("mario");
         state.set_time(10 * 60 + 5);
         state.set_installed(installed(names));
+        // Nel dock ci sono le preferite e quelle aperte.
+        let mut applications = Applications::default();
+        for name in names {
+            applications.toggle_favorite(&name.to_lowercase());
+        }
+        state.set_applications(applications);
         let mut bar = View::clear(true).unwrap();
         bar.handle(&mut state.face(Part::Bar), style);
         let (_, size) = state.place(Part::Bar, &mut bar).unwrap();
@@ -114,8 +121,11 @@ fn applications_start_once_and_then_come_forward() {
         desk.click(Part::Dock, Some(&mut dock), "Lettere"),
         [Command::Launch("lettere".into())]
     );
-    desk.state.started(4, "lettere");
-    // Finché non mostra una finestra non riparte.
+    // Finché non risponde il gestore, e poi finché non mostra una finestra, non riparte.
+    assert_eq!(desk.click(Part::Dock, Some(&mut dock), "Lettere"), []);
+    desk.state.launched(4);
+    assert_eq!(desk.state.take_commands(), [Command::SaveApplications]);
+    assert_eq!(desk.state.applications().recent(), ["lettere"]);
     assert_eq!(desk.click(Part::Dock, Some(&mut dock), "Lettere"), []);
     for (number, is_focused) in [(10, false), (11, false), (12, true)] {
         desk.state.apply(open(number, 4, "Lettera", is_focused));
@@ -176,7 +186,7 @@ fn menus_open_below_their_button() {
     let mut menu = desk.view(Part::Menu);
     assert_eq!(
         desk.click(Part::Menu, Some(&mut menu), "Esci"),
-        [Command::LogOut]
+        [Command::AskToClose(2), Command::AskToClose(1)]
     );
 }
 
@@ -206,7 +216,8 @@ fn a_menu_closes_when_it_loses_the_keyboard() {
 #[test]
 fn the_keyboard_reaches_every_part() {
     let mut desk = Desk::new("", &["Agenda", "Lettere"]);
-    assert_eq!(desk.state.called(Shortcut::Dock), Part::Dock);
+    assert_eq!(desk.state.called(Shortcut::Dock), Some(Part::Dock));
+    assert_eq!(desk.state.called(Shortcut::Bar), Some(Part::Bar));
     let key = |code| EventKind::Key {
         time: std::time::Duration::ZERO,
         code,
@@ -217,8 +228,8 @@ fn the_keyboard_reaches_every_part() {
     let mut dock = desk.view(Part::Dock);
     assert!(desk.state.focused(Part::Dock, true));
     dock.show_focus(&mut desk.state.face(Part::Dock));
-    // Freccia giù, poi Invio.
-    for code in [0x51, 0x28] {
+    // Dal launcher due volte freccia giù, poi Invio.
+    for code in [0x51, 0x51, 0x28] {
         dock.handle(&mut desk.state.face(Part::Dock), key(code));
     }
     assert_eq!(
@@ -228,10 +239,12 @@ fn the_keyboard_reaches_every_part() {
     // Esc.
     dock.handle(&mut desk.state.face(Part::Dock), key(0x29));
     assert_eq!(desk.state.take_commands(), [Command::ReturnKeyboard]);
-    // Senza applicazioni il dock non c'è.
-    desk.state.set_installed(Vec::new());
-    assert_eq!(desk.state.place(Part::Dock, &mut desk.bar), None);
-    assert_eq!(desk.state.called(Shortcut::Dock), Part::Bar);
+    // Il launcher prende la tastiera da sé, appena compare.
+    assert_eq!(desk.state.called(Shortcut::Launcher), None);
+    assert_eq!(desk.state.menu(), Some(&Menu::Launcher));
+    assert!(desk.state.focused(Part::Menu, true));
+    assert_eq!(desk.state.called(Shortcut::Launcher), None);
+    assert_eq!(desk.state.menu(), None);
 }
 
 #[test]
@@ -264,8 +277,8 @@ fn a_screen_reader_finds_every_part() {
     let mut desk = Desk::new("testo = 200%", &["Agenda"]);
     desk.click(Part::Bar, None, "Finestre");
     for (part, id, controls) in [
-        (Part::Bar, BAR, vec!["Finestre", "mario"]),
-        (Part::Dock, DOCK, vec!["Agenda"]),
+        (Part::Bar, BAR, vec!["Applicazioni", "Finestre", "mario"]),
+        (Part::Dock, DOCK, vec!["Applicazioni", "Agenda"]),
         (Part::Menu, MENU, vec![]),
     ] {
         let mut view = desk.view(part);
@@ -280,5 +293,141 @@ fn a_screen_reader_finds_every_part() {
             .map(|node| node.name.as_str())
             .collect();
         assert_eq!(found, controls);
+    }
+}
+
+/// Scrive nel campo che ha la tastiera.
+fn write(desk: &mut Desk, view: &mut View, text: &str) {
+    for character in text.chars() {
+        view.handle(&mut desk.state.face(Part::Menu), EventKind::Text(character));
+    }
+}
+
+fn names(desk: &mut Desk, view: &mut View, wanted: Role) -> Vec<String> {
+    view.invalidate();
+    let nodes = view.semantics(&desk.state.face(Part::Menu));
+    let nodes = nodes.into_iter().filter(|node| node.role == wanted);
+    nodes.map(|node| node.name).collect()
+}
+
+#[test]
+fn the_launcher_finds_and_opens_applications() {
+    let mut desk = Desk::new("", &["Agenda", "Lettere"]);
+    desk.click(Part::Bar, None, "Applicazioni");
+    let mut menu = desk.view(Part::Menu);
+    // Le preferite, poi l'elenco completo.
+    let all = ["Agenda", "Lettere", "Agenda", "Lettere"];
+    assert_eq!(names(&mut desk, &mut menu, Role::ListItem), all);
+    write(&mut desk, &mut menu, "LÈT");
+    assert_eq!(names(&mut desk, &mut menu, Role::ListItem), ["Lettere"]);
+    write(&mut desk, &mut menu, "x");
+    assert_eq!(names(&mut desk, &mut menu, Role::ListItem), [""; 0]);
+    let texts = names(&mut desk, &mut menu, Role::Text);
+    assert!(
+        texts.iter().any(|text| text.contains("«LÈTx»")),
+        "{texts:?}"
+    );
+    let key = |code| EventKind::Key {
+        time: std::time::Duration::ZERO,
+        code,
+        is_pressed: true,
+        is_repeated: false,
+        modifiers: Modifiers::default(),
+    };
+    // Cancella la x, poi Invio apre la prima.
+    for code in [0x2a, 0x28] {
+        menu.handle(&mut desk.state.face(Part::Menu), key(code));
+    }
+    assert_eq!(
+        desk.state.take_commands(),
+        [Command::ReturnKeyboard, Command::Launch("lettere".into())]
+    );
+    assert_eq!(desk.state.menu(), None);
+    desk.state.refused("Non si può.");
+    assert_eq!(desk.state.menu(), Some(&Menu::Notice("Non si può.".into())));
+}
+
+#[test]
+fn favorites_are_chosen_in_the_launcher() {
+    let mut desk = Desk::new("", &["Agenda", "Lettere"]);
+    desk.state.launched(1);
+    desk.click(Part::Bar, None, "Applicazioni");
+    let mut menu = desk.view(Part::Menu);
+    let click = |desk: &mut Desk, menu: &mut View, label| {
+        assert_eq!(
+            desk.click(Part::Menu, Some(menu), label),
+            [Command::SaveApplications]
+        );
+    };
+    click(&mut desk, &mut menu, "Togli Agenda dal dock");
+    assert_eq!(desk.state.applications().favorites(), ["lettere"]);
+    // Resta aperto: se ne possono scegliere altre.
+    click(&mut desk, &mut menu, "Aggiungi Agenda al dock");
+    assert_eq!(desk.state.applications().favorites(), ["lettere", "agenda"]);
+}
+
+#[test]
+fn leaving_waits_for_the_applications() {
+    let mut desk = Desk::new("", &["Agenda"]);
+    desk.state.started(1, "agenda");
+    desk.state.apply(open(7, 1, "Oggi", true));
+    desk.click(Part::Bar, None, "mario");
+    let mut menu = desk.view(Part::Menu);
+    let asked = desk.click(Part::Menu, Some(&mut menu), "Spegni");
+    assert_eq!(asked, [Command::AskToClose(7)]);
+    assert!(desk.state.is_waiting());
+    desk.state.waited();
+    assert!(!desk.state.is_waiting());
+    let mut menu = desk.view(Part::Menu);
+    let texts = names(&mut desk, &mut menu, Role::Text);
+    assert!(texts[0].starts_with("Ancora aperte: Agenda."), "{texts:?}");
+    // L'utente torna al lavoro.
+    let cancelled = desk.click(Part::Menu, Some(&mut menu), "Annulla");
+    assert_eq!(cancelled, [Command::ReturnKeyboard]);
+    desk.state.apply(News::Closed(7));
+    assert_eq!(desk.state.take_commands(), []);
+
+    // Questa volta l'applicazione si chiude.
+    desk.state.apply(open(8, 1, "Oggi", true));
+    desk.click(Part::Bar, None, "mario");
+    let mut menu = desk.view(Part::Menu);
+    desk.click(Part::Menu, Some(&mut menu), "Riavvia");
+    desk.state.apply(News::Closed(8));
+    let end = [Command::End(End::Restart)];
+    assert_eq!(desk.state.take_commands(), end);
+
+    // Questa volta decide l'utente.
+    desk.state.apply(open(9, 1, "Oggi", true));
+    desk.click(Part::Bar, None, "mario");
+    let mut menu = desk.view(Part::Menu);
+    desk.click(Part::Menu, Some(&mut menu), "Riavvia");
+    desk.state.waited();
+    let mut menu = desk.view(Part::Menu);
+    let forced = desk.click(Part::Menu, Some(&mut menu), "Riavvia comunque");
+    assert_eq!(forced, end);
+}
+
+#[test]
+fn the_dock_names_what_is_pointed() {
+    for (preferences, is_side) in [("dock = basso", false), ("dock = lato", true)] {
+        let mut desk = Desk::new(preferences, &["Agenda"]);
+        let mut dock = desk.view(Part::Dock);
+        desk.state.observe(Part::Dock, &mut dock);
+        assert_eq!(desk.state.place(Part::Note, &mut desk.bar), None);
+        let (panel, size) = desk.state.place(Part::Dock, &mut desk.bar).unwrap();
+        dock.show_focus(&mut desk.state.face(Part::Dock));
+        desk.state.observe(Part::Dock, &mut dock);
+        let mut note = desk.view(Part::Note);
+        let nodes = note.semantics(&desk.state.face(Part::Note));
+        assert_eq!(nodes[0].name, "Nome");
+        assert!(nodes.iter().any(|node| node.name == "Applicazioni"));
+        let face = desk.state.face(Part::Note);
+        assert!(note.state(&face).unwrap().0.rect(NOTE).is_some());
+        let (note, _) = desk.state.place(Part::Note, &mut desk.bar).unwrap();
+        assert!(
+            note.place.is_note() && panel.place != note.place,
+            "{size:?}"
+        );
+        assert_eq!(matches!(note.place, Place::Note { .. }), is_side);
     }
 }

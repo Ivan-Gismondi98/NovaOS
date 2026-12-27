@@ -43,7 +43,8 @@ fn start_backups(disks: &ExternalDisks, secrets: &Secrets) -> Option<Child> {
     }
 }
 
-fn run_desktop(identity: Channel) -> Result<(), Box<dyn Error>> {
+/// Restituisce il codice con cui finire.
+fn run_desktop(identity: Channel) -> Result<i32, Box<dyn Error>> {
     let permissions = service(nova_permissions_client::SERVICE);
     let secrets = service(nova_secrets_client::SERVICE);
     let secrets = Secrets(secrets.ok_or("servizio dei segreti assente")?);
@@ -60,10 +61,12 @@ fn run_desktop(identity: Channel) -> Result<(), Box<dyn Error>> {
         display: service(nova_display_client::SERVICE).map(Door),
     };
     let mut services = vec![("identita", identity)];
-    services.extend(
-        service(nova_package_client::SERVICE)
-            .map(|packages| (nova_package_client::SERVICE, packages)),
-    );
+    for name in [
+        nova_package_client::SERVICE,
+        nova_preferences_client::SERVICE,
+    ] {
+        services.extend(service(name).map(|channel| (name, channel)));
+    }
     services.extend(disks.map(|disks| (nova_external_disks::SERVICE, disks.0)));
     let status = nova_app_manager::run(Path::new(DESKTOP), channels, services);
     if let Some(mut backups) = backups {
@@ -73,10 +76,11 @@ fn run_desktop(identity: Channel) -> Result<(), Box<dyn Error>> {
     }
     let status = status?;
     println!("Scrivania terminata: {status}");
-    Ok(())
+    // Senza un codice la scrivania si è interrotta troppe volte.
+    Ok(status.code().unwrap_or(1))
 }
 
-pub(crate) fn run() -> Result<(), Box<dyn Error>> {
+pub(crate) fn run() -> Result<i32, Box<dyn Error>> {
     let identity = service("identita").ok_or("servizio di identità assente")?;
     if fs::exists(DESKTOP)? {
         return run_desktop(identity);
@@ -95,5 +99,5 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
     }
     thread::sleep(DURATION);
     println!("Sessione terminata");
-    Ok(())
+    Ok(0)
 }

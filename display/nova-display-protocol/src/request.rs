@@ -125,6 +125,8 @@ pub enum Request {
     TakeKeyboard(WindowId),
     /// Restituisce la tastiera all'ultima finestra usata.
     ReturnKeyboard,
+    /// Invia [`crate::EventKind::CloseRequested`] alla finestra con questo numero: il programma decide se chiuderla.
+    AskToClose(u64),
 }
 
 impl Request {
@@ -222,6 +224,10 @@ impl Request {
                 15
             }
             Self::ReturnKeyboard => 16,
+            Self::AskToClose(number) => {
+                put(&number.to_le_bytes());
+                17
+            }
         };
         (kind, length)
     }
@@ -234,9 +240,12 @@ impl Request {
             (9, &[a, b, c, d]) => return Some(Self::Copy(u32::from_le_bytes([a, b, c, d]))),
             (11, &[a, b, c, d]) => return Some(Self::Capture(u32::from_le_bytes([a, b, c, d]))),
             (13, _) => return Margins::decode(data).map(Self::Reserve),
-            (14, _) => {
-                let number = data.try_into().ok()?;
-                return Some(Self::Activate(u64::from_le_bytes(number)));
+            (14 | 17, _) => {
+                let number = u64::from_le_bytes(data.try_into().ok()?);
+                return Some(match kind {
+                    14 => Self::Activate(number),
+                    _ => Self::AskToClose(number),
+                });
             }
             (16, []) => return Some(Self::ReturnKeyboard),
             _ => {}
@@ -312,7 +321,7 @@ mod tests {
         }
     }
 
-    fn requests() -> [Request; 19] {
+    fn requests() -> [Request; 21] {
         let longest = str::from_utf8(&[b'z'; Title::MAX_LENGTH]).unwrap();
         let open = |title| Request::Open {
             window: WINDOW,
@@ -352,6 +361,15 @@ mod tests {
                 },
                 size: size(300, 200),
             },
+            Request::OpenPanel {
+                window: WINDOW,
+                panel: Panel {
+                    place: Place::NoteAbove { x: 9, y: 80 },
+                    border: 2,
+                    gap: 0,
+                },
+                size: size(90, 20),
+            },
             Request::Reserve(Margins {
                 top: 40,
                 bottom: 1,
@@ -360,6 +378,7 @@ mod tests {
             Request::Activate(u64::MAX - 5),
             Request::TakeKeyboard(WINDOW),
             Request::ReturnKeyboard,
+            Request::AskToClose(3),
         ]
     }
 
@@ -399,7 +418,7 @@ mod tests {
                     (state >> 16) as u8
                 };
             }
-            let _ = Request::decode(round as u32 % 18, &data[..round % data.len()]);
+            let _ = Request::decode(round as u32 % 19, &data[..round % data.len()]);
         }
     }
 
@@ -408,6 +427,7 @@ mod tests {
         let zero_size = [0; 12];
         for (kind, data) in [
             (0, &[0; 4][..]),
+            (18, &[0; 4]),
             (17, &[0; 4]),
             (12, &[0; 21]),
             (13, &[0; 5]),

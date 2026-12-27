@@ -32,6 +32,10 @@ pub enum Request<'a> {
     Read,
     /// Una o più scelte, nel formato di [`crate::Preferences::changed`].
     Change(&'a str),
+    /// Applicazioni preferite e recenti. Risposta: [`Reply::Text`], per [`crate::Applications::parse`].
+    ReadApplications,
+    /// Le sostituisce tutte, con un testo della stessa forma.
+    SaveApplications(&'a str),
     /// Richiesta a un ingresso: un canale nuovo, perché il servizio è ripartito.
     Renew,
 }
@@ -41,7 +45,7 @@ pub enum Reply<'a> {
     Done,
     /// Con un canale o un avviso.
     Shared,
-    /// Nel formato di [`crate::Preferences::parse`].
+    /// Nel formato di [`crate::Preferences::parse`], o in quello indicato dalla richiesta.
     Text(&'a str),
     Refused(Refusal),
 }
@@ -106,6 +110,8 @@ impl<'a> Request<'a> {
             Self::Read => (20, write(buffer, &[])),
             Self::Change(text) => (21, write(buffer, text.as_bytes())),
             Self::Renew => (22, write(buffer, &[])),
+            Self::ReadApplications => (23, write(buffer, &[])),
+            Self::SaveApplications(text) => (24, write(buffer, text.as_bytes())),
         };
         Some((kind, data?))
     }
@@ -121,6 +127,8 @@ impl<'a> Request<'a> {
             20 if data.is_empty() => Self::Read,
             21 => Self::Change(str::from_utf8(data).ok()?),
             22 if data.is_empty() => Self::Renew,
+            23 if data.is_empty() => Self::ReadApplications,
+            24 => Self::SaveApplications(str::from_utf8(data).ok()?),
             _ => return None,
         })
     }

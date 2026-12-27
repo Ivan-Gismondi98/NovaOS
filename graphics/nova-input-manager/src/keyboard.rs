@@ -178,6 +178,7 @@ impl Keyboard {
                 _,
             ) => {}
             (Operation::TopBar, _) if windows.call_desktop(Shortcut::Bar) => {}
+            (Operation::Launcher, _) if windows.call_desktop(Shortcut::Launcher) => {}
             (Operation::Dock, _) if windows.call_desktop(Shortcut::Dock) => {}
             _ => return Some(operation),
         }

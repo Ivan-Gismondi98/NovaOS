@@ -364,6 +364,7 @@ dependencies = [
  "nova-permissions-client",
  "nova-rt",
  "nova-secrets-client",
+ "nova-supervision",
  "nova-system-sounds-client",
 ]
 
@@ -1316,6 +1317,7 @@ dependencies = [
  "nova-net-client",
  "nova-package-client",
  "nova-permissions-client",
+ "nova-preferences-client",
  "nova-rt",
  "nova-secrets-client",
  "nova-system-sounds-client",

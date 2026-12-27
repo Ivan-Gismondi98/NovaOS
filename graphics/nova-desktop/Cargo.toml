@@ -10,16 +10,18 @@ publish.workspace = true
 [dependencies]
 nova-app-manifest = { path = "../../applications/nova-app-manifest" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-preferences = { path = "../../services/nova-preferences" }
+nova-supervision = { path = "../../services/nova-supervision" }
 nova-ui = { path = "../nova-ui" }
 
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-app-client = { path = "../../applications/nova-app-client" }
 nova-display-client = { path = "../../display/nova-display-client" }
 nova-identity-client = { path = "../../services/nova-identity-client" }
+nova-preferences-client = { path = "../../services/nova-preferences-client" }
 nova-rt = { path = "../../userland/nova-rt" }
 
 [dev-dependencies]
-nova-preferences = { path = "../../services/nova-preferences" }
 nova-window-manager = { path = "../nova-window-manager" }
 
 [lints]

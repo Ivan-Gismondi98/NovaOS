@@ -25,7 +25,7 @@ Il servizio `preferenze` conserva le scelte di ogni utente e le fa arrivare a fi
 | `testo` | Da `100%` a `200%` | `100%` |
 | `movimento` | `completo`, `ridotto`, `spento` | `completo` |
 | `trasparenza` | `auto`, `accesa`, `spenta` | `auto`; si conserva, ma le finestre restano opache |
-| `dock` | `tema`, `basso`, `lato` | `tema`; avrà effetto con il dock, tappa 13.3 |
+| `dock` | `tema`, `basso`, `lato` | `tema` |
 
 Con un colore scelto dall'utente il testo dei pulsanti diventa bianco o nero, secondo quale si legge meglio. Tastiera, mouse, gesti e suoni arrivano con le rispettive tappe.
 
@@ -63,6 +63,10 @@ Alla fine della sessione la scrivania torna ai valori iniziali, così chi arriva
 
 Se il file è rovinato valgono i valori iniziali. L'originale diventa `<numero>.alterato` e nel [registro delle operazioni](registro-delle-operazioni.md) compare `preferenze-alterate`. Le preferenze dell'ospite restano in memoria e spariscono con la sessione.
 
+### Applicazioni preferite e recenti
+
+`preferenze/<numero dell'utente>-applicazioni.txt` contiene le applicazioni preferite e quelle recenti, scritte e protette allo stesso modo. Raccontano che cosa usa una persona: le legge soltanto la sua sessione. Il programma iniziale, che pure conosce l'aspetto, riceve un rifiuto.
+
 ## Se un servizio si interrompe
 
 - **Preferenze:** finestre e aspetto restano com'erano. La sessione chiede un nuovo canale al programma iniziale.
@@ -79,6 +83,7 @@ Se il file è rovinato valgono i valori iniziali. L'originale diventa `<numero>.
 | L'aspetto automatico sceglie chiaro o scuro secondo l'ora | QEMU |
 | Un'applicazione e una sessione non possono imporre un aspetto né leggere le preferenze altrui | QEMU |
 | Il servizio interrotto a metà di una richiesta torna con le stesse preferenze | QEMU |
+| Le applicazioni preferite restano dopo un riavvio | QEMU, scenario `launcher` |
 | Un file rovinato dà i valori iniziali e lascia una nota nel registro | QEMU, con controllo del disco da Linux |
 | Il computer si riavvia di colpo durante salvataggi continui: si trova una scelta intera | QEMU |
 | Dopo il riavvio l'utente ritrova il proprio aspetto; un altro utente e l'ospite hanno i valori iniziali | QEMU |

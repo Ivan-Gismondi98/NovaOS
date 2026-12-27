@@ -1,24 +1,31 @@
 //! Collega la scrivania ai servizi della sessione.
 
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use nova_app_client::{Applications, Error as LaunchError, Outcome, Refusal};
+use nova_app_client::{
+    Applications, Incoming as Answer, Outcome, Refusal, Reply, Request as Question,
+};
 use nova_display_client::{
     Display, Door, EVENTS_LENGTH, Error, EventKind, Incoming, Margins, Panel, Size, Window,
     WindowId,
 };
 use nova_display_protocol::{Event, Request};
+use nova_preferences_client::{
+    Door as PreferencesDoor, Error as SaveError, Request as Preference, Settings,
+};
 use nova_rt::CallError;
 use nova_rt::ipc::wait;
 use nova_ui::{Problem, Surface, View};
 
-use crate::{Command, Installed, Part, State, read_installed};
+use crate::{Command, End, Installed, Part, State, read_installed};
 
 const INSTALLED: &str = "/programmi/applicazioni";
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);
 const MINUTE: u64 = 60;
+/// Tempo che le applicazioni hanno per chiudersi, prima di chiedere all'utente.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// Parte sullo schermo.
 struct Shown {
@@ -35,39 +42,75 @@ pub struct Options<'a> {
     pub changed: &'a mut dyn FnMut(&State),
 }
 
+/// Applicazioni preferite e recenti sul disco.
+struct Memory {
+    door: PreferencesDoor,
+    /// Assente dopo un'interruzione del servizio.
+    settings: Option<Settings>,
+}
+
+impl Memory {
+    /// Esegue un'operazione, una seconda volta se nel frattempo il servizio è ripartito.
+    fn perform<T>(
+        &mut self,
+        operation: impl Fn(&Settings) -> Result<T, SaveError>,
+    ) -> Result<T, SaveError> {
+        if let Some(settings) = &self.settings {
+            match operation(settings) {
+                Err(SaveError::Call(_)) => self.settings = None,
+                result => return result,
+            }
+        }
+        let settings = self.door.open()?;
+        let result = operation(&settings);
+        self.settings = Some(settings);
+        result
+    }
+}
+
 struct Desktop<'a> {
     door: Door,
     display: Display,
     applications: Applications,
+    /// Assente se il servizio non funziona: le scelte valgono fino all'uscita.
+    memory: Option<Memory>,
     state: State,
     /// Nell'ordine di [`Part::ALL`].
-    parts: [Option<Shown>; 3],
+    parts: [Option<Shown>; Part::COUNT],
     last_id: u32,
     /// Ultimo aspetto ricevuto, per le parti che compaiono dopo.
     style: Option<EventKind>,
     margins: Margins,
     minute: u64,
+    /// Fine dell'attesa delle applicazioni, mentre l'utente esce.
+    deadline: Option<Instant>,
     portable: bool,
     changed: &'a mut dyn FnMut(&State),
 }
 
-/// Mostra la scrivania finché l'utente non esce.
+/// Mostra la scrivania finché l'utente non esce, e restituisce come.
 pub fn run(
     door: Door,
     applications: Applications,
+    preferences: Option<PreferencesDoor>,
     options: Options<'_>,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<End, Box<dyn std::error::Error>> {
     let display = Display(door.open().map_err(Problem::from)?);
     let mut desktop = Desktop {
         door,
         display,
         applications,
+        memory: preferences.map(|door| Memory {
+            door,
+            settings: None,
+        }),
         state: State::new(options.user),
-        parts: [const { None }; 3],
+        parts: [const { None }; Part::COUNT],
         last_id: 0,
         style: None,
         margins: Margins::default(),
         minute: 0,
+        deadline: None,
         portable: options.portable,
         changed: options.changed,
     };
@@ -79,10 +122,16 @@ pub fn run(
             Err(error) => return Err(format!("gestore delle applicazioni: {error:?}").into()),
         }
     }
+    if let Some(memory) = &mut desktop.memory {
+        match memory.perform(|settings| settings.read_applications(TIMEOUT)) {
+            Ok(applications) => desktop.state.set_applications(applications),
+            Err(error) => println!("Applicazioni preferite non lette: {error:?}"),
+        }
+    }
     desktop.tick();
     loop {
         match desktop.show() {
-            Ok(()) => return Ok(()),
+            Ok(end) => return Ok(end),
             Err(problem) if problem.is_disconnection() => desktop.reconnect()?,
             Err(problem) => return Err(problem.into()),
         }
@@ -96,7 +145,7 @@ fn seconds() -> u64 {
 
 impl Desktop<'_> {
     /// Torna quando l'utente esce.
-    fn show(&mut self) -> Result<(), Problem> {
+    fn show(&mut self) -> Result<End, Problem> {
         loop {
             self.arrange()?;
             self.draw()?;
@@ -105,9 +154,10 @@ impl Desktop<'_> {
             self.receive()?;
             self.collect()?;
             self.tick();
+            self.check_deadline();
             for command in self.state.take_commands() {
-                if command == Command::LogOut {
-                    return Ok(());
+                if let Command::End(end) = command {
+                    return Ok(end);
                 }
                 self.perform(command)?;
             }
@@ -115,11 +165,28 @@ impl Desktop<'_> {
     }
 
     fn wait(&self) -> Result<(), Problem> {
-        let next = Duration::from_secs(MINUTE - seconds() % MINUTE);
+        let mut next = Duration::from_secs(MINUTE - seconds() % MINUTE);
+        if let Some(deadline) = self.deadline {
+            next = next.min(deadline.saturating_duration_since(Instant::now()));
+        }
         let handles = [&self.display.0.0, self.applications.handle()];
         match wait(&handles, Some(next)) {
             Ok(_) | Err(CallError::TimedOut) => Ok(()),
             Err(error) => Err(Problem::Drawing(format!("attesa fallita: {error:?}"))),
+        }
+    }
+
+    /// Le applicazioni che non si chiudono in tempo non tengono ferma l'uscita: decide l'utente.
+    fn check_deadline(&mut self) {
+        if !self.state.is_waiting() {
+            self.deadline = None;
+        } else if *self
+            .deadline
+            .get_or_insert_with(|| Instant::now() + PATIENCE)
+            <= Instant::now()
+        {
+            self.state.waited();
+            self.deadline = None;
         }
     }
 
@@ -165,8 +232,9 @@ impl Desktop<'_> {
                 }
             }
             EventKind::Called(shortcut) => {
-                let part = self.state.called(shortcut);
-                if let Some(shown) = &self.parts[part as usize] {
+                if let Some(part) = self.state.called(shortcut)
+                    && let Some(shown) = &self.parts[part as usize]
+                {
                     let request = Request::TakeKeyboard(shown.surface.id());
                     self.display.send(&request, None)?;
                 }
@@ -203,37 +271,61 @@ impl Desktop<'_> {
             }
             _ => {}
         }
+        self.state.observe(part, surface.view());
         Ok(())
     }
 
-    /// Toglie le applicazioni finite.
+    /// Risposte del gestore e applicazioni finite.
     fn collect(&mut self) -> Result<(), Problem> {
-        let failed = |error| Problem::Drawing(format!("gestore delle applicazioni: {error:?}"));
-        while let Some(ended) = self.applications.ended().map_err(failed)? {
-            if ended.outcome == Outcome::Interrupted {
-                println!("Applicazione {} interrotta", ended.id);
+        while let Some(incoming) = self.applications.incoming().map_err(manager)? {
+            match incoming {
+                Answer::Ended(ended) => {
+                    if ended.outcome == Outcome::Interrupted {
+                        println!("Applicazione {} interrotta", ended.id);
+                    }
+                    self.state.ended(ended.id);
+                }
+                Answer::Reply(Reply::Started(id)) => self.state.launched(id),
+                Answer::Reply(Reply::Refused(refusal)) => {
+                    self.refresh();
+                    self.state.refused(reason(refusal));
+                }
+                Answer::Reply(reply) => {
+                    return Err(Problem::Drawing(format!("risposta inattesa: {reply:?}")));
+                }
             }
-            self.state.ended(ended.id);
         }
         Ok(())
+    }
+
+    fn save(&mut self) {
+        let text = self.state.applications().to_string();
+        let request = Preference::SaveApplications(&text);
+        let result = match &mut self.memory {
+            Some(memory) => memory.perform(|settings| settings.perform(&request, TIMEOUT)),
+            None => return,
+        };
+        if let Err(error) = result {
+            println!("Applicazioni preferite non salvate: {error:?}");
+            let text = "Applicazioni preferite e recenti non sono state salvate.";
+            self.state.notice(text);
+        }
     }
 
     fn perform(&mut self, command: Command) -> Result<(), Problem> {
         match command {
             Command::Activate(number) => self.display.send(&Request::Activate(number), None)?,
             Command::ReturnKeyboard => self.display.send(&Request::ReturnKeyboard, None)?,
-            Command::Launch(name) => match self.applications.launch(&name, TIMEOUT) {
-                Ok(id) => self.state.started(id, name),
-                Err(LaunchError::Refused(refusal)) => {
-                    self.refresh();
-                    self.state.notice(reason(refusal));
-                }
-                Err(error) => {
-                    let text = format!("gestore delle applicazioni: {error:?}");
-                    return Err(Problem::Drawing(text));
-                }
-            },
-            Command::LogOut => {}
+            // Controllare la firma richiede tempo: la risposta arriva dopo.
+            Command::Launch(name) => {
+                let request = Question::Launch(&name);
+                self.applications.send(&request, TIMEOUT).map_err(manager)?;
+            }
+            Command::AskToClose(number) => {
+                self.display.send(&Request::AskToClose(number), None)?;
+            }
+            Command::SaveApplications => self.save(),
+            Command::End(_) => {}
         }
         Ok(())
     }
@@ -307,7 +399,7 @@ impl Desktop<'_> {
     /// Il servizio grafico si è interrotto e un altro lo sostituisce, senza le nostre superfici.
     fn reconnect(&mut self) -> Result<(), Problem> {
         self.display = Display(self.door.open()?);
-        self.parts = [const { None }; 3];
+        self.parts = [const { None }; Part::COUNT];
         self.margins = Margins::default();
         self.state.forget_windows();
         self.state.set_width(0.0);
@@ -317,6 +409,10 @@ impl Desktop<'_> {
 
 fn theme(error: nova_ui::theme::ThemeError) -> Problem {
     Problem::Drawing(format!("aspetto iniziale: {error:?}"))
+}
+
+fn manager(error: nova_app_client::Error) -> Problem {
+    Problem::Drawing(format!("gestore delle applicazioni: {error:?}"))
 }
 
 /// Perché un'applicazione non si è avviata.

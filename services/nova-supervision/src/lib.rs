@@ -13,6 +13,7 @@ use core::time::Duration;
 pub use nova_abi::{Limits, Priority};
 
 pub mod rescue;
+pub mod session;
 pub mod system;
 
 /// Identifica il protocollo; i 16 bit bassi sono la versione.

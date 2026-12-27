@@ -12,6 +12,8 @@ pub const SIZE: (u32, u32) = (420, 220);
 pub const FAULT: &str = "guasto";
 /// Interruzioni di seguito.
 pub const FAULTS: u32 = 5;
+/// Con questo testo l'applicazione non si chiude.
+pub const DRAFT: &str = "bozza";
 
 const NOTES: WidgetId = WidgetId::new("appunti");
 const TITLE: WidgetId = WidgetId::new("titolo");
@@ -47,6 +49,10 @@ impl Application for Notes {
         if let Action::Edit(TITLE, command) = action {
             self.text.apply(command);
         }
+    }
+
+    fn close(&mut self) -> bool {
+        self.text.text() != DRAFT
     }
 
     fn title(&self) -> Option<&str> {

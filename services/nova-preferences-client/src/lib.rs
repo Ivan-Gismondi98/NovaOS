@@ -15,7 +15,7 @@ use nova_rt::ipc::{Channel, Handle, Message};
 
 pub use nova_permissions::Owner;
 pub use nova_preferences::protocol::{Refusal, Reply, Request, SERVICE};
-pub use nova_preferences::{MAX_TEXT, Preferences};
+pub use nova_preferences::{Applications, MAX_TEXT, Preferences};
 
 /// Chi risponde a un ingresso può dover attendere il servizio.
 const DOOR_TIMEOUT: Option<Duration> = Some(Duration::from_secs(90));
@@ -67,6 +67,14 @@ impl Settings {
     pub fn read(&self, timeout: Option<Duration>) -> Result<Preferences, Error> {
         match self.ask(&Request::Read, &mut [0; MAX_TEXT], timeout)? {
             (Reply::Text(text), _) => Preferences::parse(text).map_err(|_| Error::Protocol),
+            _ => Err(Error::Protocol),
+        }
+    }
+
+    /// Applicazioni preferite e recenti dello stesso utente.
+    pub fn read_applications(&self, timeout: Option<Duration>) -> Result<Applications, Error> {
+        match self.ask(&Request::ReadApplications, &mut [0; MAX_TEXT], timeout)? {
+            (Reply::Text(text), _) => Applications::parse(text).map_err(|_| Error::Protocol),
             _ => Err(Error::Protocol),
         }
     }

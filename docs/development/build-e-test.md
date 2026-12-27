@@ -196,6 +196,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `componenti` | [Componenti](../design/componenti.md) di un'applicazione usati con mouse, sola tastiera e schermo tattile, uno per tema, e dopo un guasto del servizio grafico: la finestra deve coincidere con quella disegnata su Linux |
 | `preferenze` | Due finestre, cornici e sfondo seguono le [preferenze](../services/preferenze.md) dell'utente, anche dopo un guasto del servizio, un riavvio improvviso e il cambio di utente |
 | `scrivania` | Tre utenti usano [barra, dock e menu](../apps/scrivania.md) con mouse, tastiera e tocco; la scrivania si interrompe e riparte |
+| `launcher` | [Launcher](../apps/scrivania.md#launcher), applicazioni preferite, riavvio e spegnimento veri della macchina virtuale |
 | `interazione-usb` | Le stesse azioni con tastiera e mouse [USB](../drivers/usb.md), senza schermo tattile. La sessione legge anche una chiavetta |
 | `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati; poi le [copie di sicurezza](../storage/copie-di-sicurezza.md), riaperte anche su Linux |
 | `linux` | [Programmi per Linux](../compat/programmi-linux.md), con richieste errate e usi vietati |

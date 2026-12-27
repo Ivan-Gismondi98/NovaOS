@@ -11,7 +11,7 @@ use crate::{Appearance, Preferences, Transparency};
 /// Byte di un testo, al massimo.
 pub const MAX_TEXT: usize = 1000;
 /// Prima riga di un file. Un numero diverso indica un formato che questa versione non conosce.
-const VERSION: (&str, &str) = ("versione", "1");
+pub(crate) const VERSION: (&str, &str) = ("versione", "1");
 
 const APPEARANCES: [(&str, Appearance); 3] = [
     ("chiaro", Appearance::Light),
@@ -99,7 +99,7 @@ fn accent(text: &str) -> Result<Option<Color>, Error> {
 }
 
 /// Nomi e valori di un testo, nell'ordine in cui compaiono.
-fn lines(text: &str) -> impl Iterator<Item = Result<(&str, &str), Error>> {
+pub(crate) fn lines(text: &str) -> impl Iterator<Item = Result<(&str, &str), Error>> {
     text.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))

@@ -27,11 +27,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         changed: &mut |_| {},
     };
     let applications = Applications::new(service(nova_app_client::SERVICE)?);
-    nova_desktop::run(
+    let end = nova_desktop::run(
         Door(service(nova_display_client::SERVICE)?),
         applications,
+        service(nova_preferences_client::SERVICE)
+            .ok()
+            .map(nova_preferences_client::Door),
         options,
-    )
+    )?;
+    // Lo legge la sessione.
+    std::process::exit(end.code() as i32)
 }
 
 #[cfg(not(target_os = "nova"))]

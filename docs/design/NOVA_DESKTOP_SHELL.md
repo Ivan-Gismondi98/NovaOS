@@ -1,6 +1,6 @@
 # NOVA Desktop Shell
 
-**Stato: direzione approvata, mockup statici in [`mockups/`](mockups/README.md).** Barra e dock esistono dalla tappa 13.3, vedere [Scrivania](../apps/scrivania.md); il resto no.
+**Stato: direzione approvata, mockup statici in [`mockups/`](mockups/README.md).** Barra, dock e launcher esistono dalle tappe 13.3 e 13.4, vedere [Scrivania](../apps/scrivania.md); il resto no.
 
 ## 1. Struttura
 

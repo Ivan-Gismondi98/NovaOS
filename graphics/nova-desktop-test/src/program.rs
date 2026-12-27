@@ -1,11 +1,12 @@
-//! Una sessione per ognuno: `mario`, che crea gli altri utenti, poi `anna` e `luca`.
+//! Una sessione per ognuno: `mario`, che crea gli altri utenti, poi `anna` e `luca`. Se `mario` riavvia il computer, la
+//! prima sessione dopo il riavvio è ancora sua.
 
 use std::fs::File;
 use std::os::nova::take_service;
 use std::time::Duration;
 
 use nova_app_client::Applications;
-use nova_desktop::{Options, State};
+use nova_desktop::{End, Options, State};
 use nova_desktop_test::{FAULT, FAULTS, Notes, SIZE};
 use nova_display_client::{
     Display, Door, EVENTS_LENGTH, EventKind, Panel, Place, SERVICE, Size, Window, WindowId,
@@ -17,6 +18,8 @@ use nova_supervision::system;
 
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
 const MARIO: &str = "cavallo batteria graffetta";
+/// Password di `mario` dopo aver chiesto un riavvio, e nella sessione successiva.
+const RESTARTED: [&str; 2] = ["riparto tra poco", "eccomi di nuovo"];
 /// Altri utenti. La seconda password indica che la loro sessione è già cominciata.
 const OTHERS: [(&str, [&str; 2]); 2] = [
     ("anna", ["pioggia sul tetto", "sole in terrazza"]),
@@ -43,7 +46,8 @@ pub(crate) fn log_in() {
         })
         .unwrap(),
         _ => {
-            let mut next = OTHERS.iter().filter_map(|(name, [password, _])| {
+            let users = [("mario", RESTARTED)].into_iter().chain(OTHERS);
+            let mut next = users.filter_map(|(name, [password, _])| {
                 match ticket(&Request::LogIn { name, password }) {
                     Ok(ticket) => Some(ticket),
                     Err(Refusal::Wrong) => None,
@@ -77,8 +81,16 @@ fn prepare(identity: &Identity, name: &str, role: Role) {
         return;
     }
     let request = Request::Administer { password: MARIO };
-    let (Reply::Shared, Some(administrator)) = identity.ask(&request, TIMEOUT).unwrap() else {
-        panic!("canale di amministrazione atteso");
+    let administrator = match identity.ask(&request, TIMEOUT) {
+        Ok((Reply::Shared, Some(administrator))) => administrator,
+        Err(Error::Refused(Refusal::Wrong)) => {
+            let [old, new] = RESTARTED;
+            identity
+                .ask(&Request::ChangePassword { old, new }, TIMEOUT)
+                .unwrap();
+            return;
+        }
+        other => panic!("canale di amministrazione atteso, ricevuto {other:?}"),
     };
     for (name, [password, _]) in OTHERS {
         let request = Request::CreateUser {
@@ -104,7 +116,8 @@ fn fail(state: &State) {
     }
 }
 
-pub(crate) fn show_desktop() {
+/// Restituisce il codice con cui finire.
+pub(crate) fn show_desktop() -> u32 {
     let identity = Identity(service("identita"));
     let Ok((Reply::User(user), None)) = identity.ask(&Request::WhoAmI, TIMEOUT) else {
         panic!("utente atteso");
@@ -117,7 +130,17 @@ pub(crate) fn show_desktop() {
         changed: &mut fail,
     };
     println!("Scrivania di {}", user.name);
-    nova_desktop::run(Door(service(SERVICE)), applications, options).unwrap();
+    let preferences = nova_preferences_client::Door(service(nova_preferences_client::SERVICE));
+    let door = Door(service(SERVICE));
+    let end = nova_desktop::run(door, applications, Some(preferences), options).unwrap();
+    if end == End::Restart {
+        let request = Request::ChangePassword {
+            old: MARIO,
+            new: RESTARTED[0],
+        };
+        identity.ask(&request, TIMEOUT).unwrap();
+    }
+    end.code()
 }
 
 /// Un'applicazione non può mettersi sopra a tutte le finestre.

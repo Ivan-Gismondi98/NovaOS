@@ -77,6 +77,7 @@ impl Element {
             | Kind::NavItem { label, .. }
             | Kind::MenuItem { label, .. }
             | Kind::GridItem { label, .. }
+            | Kind::ListItem { label, .. }
             | Kind::DockItem { label, .. }
             | Kind::Grip { label, .. } => label,
         }
@@ -97,7 +98,7 @@ impl Element {
             Kind::NavItem { .. } => Role::NavigationItem,
             Kind::MenuItem { .. } => Role::MenuItem,
             Kind::Scroll { .. } => Role::List,
-            Kind::GridItem { .. } => Role::ListItem,
+            Kind::GridItem { .. } | Kind::ListItem { .. } => Role::ListItem,
             Kind::DockItem { .. } => Role::DockItem,
             Kind::Grip { .. } => Role::Component,
         })
@@ -118,6 +119,7 @@ impl Element {
             Kind::Field { edit, .. } => Some(edit.text().into()),
             // La scritta a destra: una scorciatoia, o lo stato.
             Kind::MenuItem { shortcut, .. } => shortcut.clone(),
+            Kind::ListItem { detail, .. } if !detail.is_empty() => Some(detail.clone()),
             Kind::DockItem { running: true, .. } => Some("In esecuzione".into()),
             _ => None,
         };
@@ -223,6 +225,7 @@ impl Frame {
             Kind::NavItem { .. }
                 | Kind::MenuItem { .. }
                 | Kind::GridItem { .. }
+                | Kind::ListItem { .. }
                 | Kind::DockItem { .. }
         ) {
             return None;

@@ -32,6 +32,14 @@ impl From<CallError> for Error {
     }
 }
 
+/// Ciò che arriva dal gestore.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Incoming {
+    /// Alla richiesta più vecchia ancora senza risposta.
+    Reply(Reply),
+    Ended(Ended),
+}
+
 /// Collegamento della scrivania con il gestore.
 #[derive(Debug)]
 pub struct Applications {
@@ -90,6 +98,19 @@ impl Applications {
         request: &Request<'_>,
         timeout: Option<Duration>,
     ) -> Result<Reply, Error> {
+        self.send(request, timeout)?;
+        loop {
+            match self.receive(timeout)? {
+                Incoming::Ended(ended) => self.ended.push_back(ended),
+                Incoming::Reply(Reply::Refused(refusal)) => return Err(Error::Refused(refusal)),
+                Incoming::Reply(reply) => return Ok(reply),
+            }
+        }
+    }
+
+    /// Invia una richiesta senza attendere la risposta, che arriva con [`Self::incoming`]. Nel frattempo non si può usare
+    /// [`Self::ask`].
+    pub fn send(&self, request: &Request<'_>, timeout: Option<Duration>) -> Result<(), Error> {
         let mut data = [0; MAX_LENGTH];
         let (kind, length) = request.encode(&mut data).ok_or(Error::Protocol)?;
         let mut message = Message {
@@ -98,27 +119,28 @@ impl Applications {
             data: &data[..length],
             ..Message::default()
         };
-        self.channel.send(&mut message, timeout)?;
-        loop {
-            match self.receive(timeout)? {
-                Received::Ended(ended) => self.ended.push_back(ended),
-                Received::Reply(Reply::Refused(refusal)) => return Err(Error::Refused(refusal)),
-                Received::Reply(reply) => return Ok(reply),
-            }
+        Ok(self.channel.send(&mut message, timeout)?)
+    }
+
+    /// Prossima risposta o applicazione finita, se ce n'è una. Quando [`Self::handle`] è pronto conviene chiamarla
+    /// finché restituisce `None`.
+    pub fn incoming(&mut self) -> Result<Option<Incoming>, Error> {
+        if let Some(ended) = self.ended.pop_front() {
+            return Ok(Some(Incoming::Ended(ended)));
+        }
+        match self.receive(NOW) {
+            Ok(incoming) => Ok(Some(incoming)),
+            Err(Error::Call(CallError::TimedOut)) => Ok(None),
+            Err(error) => Err(error),
         }
     }
 
-    /// Prossima applicazione finita, se ce n'è una. Quando [`Self::handle`] è pronto conviene chiamarla
-    /// finché restituisce `None`.
+    /// Come [`Self::incoming`], per chi non ha richieste in attesa.
     pub fn ended(&mut self) -> Result<Option<Ended>, Error> {
-        if let Some(ended) = self.ended.pop_front() {
-            return Ok(Some(ended));
-        }
-        match self.receive(NOW) {
-            Ok(Received::Ended(ended)) => Ok(Some(ended)),
-            Ok(Received::Reply(_)) => Err(Error::Protocol),
-            Err(Error::Call(CallError::TimedOut)) => Ok(None),
-            Err(error) => Err(error),
+        match self.incoming()? {
+            Some(Incoming::Ended(ended)) => Ok(Some(ended)),
+            Some(Incoming::Reply(_)) => Err(Error::Protocol),
+            None => Ok(None),
         }
     }
 
@@ -128,7 +150,7 @@ impl Applications {
         &self.channel.0
     }
 
-    fn receive(&self, timeout: Option<Duration>) -> Result<Received, Error> {
+    fn receive(&self, timeout: Option<Duration>) -> Result<Incoming, Error> {
         let mut data = [0; MAX_LENGTH];
         let received = self.channel.receive(&mut data, timeout)?;
         if received.protocol != PROTOCOL {
@@ -136,14 +158,9 @@ impl Applications {
         }
         let data = &data[..received.length];
         if let Some(ended) = Ended::decode(received.kind, data) {
-            return Ok(Received::Ended(ended));
+            return Ok(Incoming::Ended(ended));
         }
         let reply = Reply::decode(received.kind, data);
-        reply.map(Received::Reply).ok_or(Error::Protocol)
+        reply.map(Incoming::Reply).ok_or(Error::Protocol)
     }
-}
-
-enum Received {
-    Reply(Reply),
-    Ended(Ended),
 }

@@ -5,14 +5,14 @@ use alloc::string::{String, ToString};
 
 use nova_audit_log::Result as Outcome;
 use nova_permissions::Owner;
-use nova_preferences::Preferences;
 use nova_preferences::protocol::{Refusal, Request};
+use nova_preferences::{Applications, Preferences};
 use nova_program::files::{Error as FileError, FileError as Kind, Refusal as FileRefusal};
 use nova_rt::ipc::{Event, Handle};
 use nova_rt::{CallError, Rights};
 use nova_service::{Audit, Manager};
 
-use crate::files::{Files, Found};
+use crate::files::{Document, Files, Found};
 
 /// Errore dopo il quale il servizio deve ripartire.
 #[derive(Debug)]
@@ -59,12 +59,24 @@ type Answer = Result<(Option<String>, Attachment), Refusal>;
 
 const DONE: Answer = Ok((None, Attachment::Nothing));
 
+/// Risposta dopo un salvataggio: solo il disco pieno non ferma il servizio.
+fn saved(result: Result<(), Problem>) -> Result<Answer, Problem> {
+    match result {
+        Ok(()) => Ok(DONE),
+        Err(Problem::File(FileError::Refused(FileRefusal::File(Kind::Full)))) => {
+            Ok(Err(Refusal::Full))
+        }
+        Err(problem) => Err(problem),
+    }
+}
+
 pub struct Settings {
     files: Files,
     /// Ultimo utente letto dal disco.
     current: Option<(u32, Preferences)>,
     /// L'ospite non lascia nulla sul disco.
     guest: Preferences,
+    guest_applications: Applications,
     changes: Event,
     audit: Audit,
 }
@@ -75,6 +87,7 @@ impl Settings {
             files: Files::open(folder)?,
             current: None,
             guest: Preferences::default(),
+            guest_applications: Applications::default(),
             changes: Event::new()?,
             audit: Audit::default(),
         })
@@ -95,6 +108,7 @@ impl Settings {
             (Client::System, Request::Begin(owner)) => {
                 if owner == Owner::Guest {
                     self.guest = Preferences::default();
+                    self.guest_applications = Applications::default();
                 }
                 DONE
             }
@@ -110,13 +124,17 @@ impl Settings {
                 let before = self.get(manager, owner)?;
                 match before.changed(text) {
                     Ok(after) if after == before => DONE,
-                    Ok(after) => match self.set(owner, after) {
-                        Ok(()) => DONE,
-                        Err(Problem::File(FileError::Refused(FileRefusal::File(Kind::Full)))) => {
-                            Err(Refusal::Full)
-                        }
-                        Err(problem) => return Err(problem),
-                    },
+                    Ok(after) => saved(self.set(owner, after))?,
+                    Err(_) => Err(Refusal::Invalid),
+                }
+            }
+            (Client::Session(owner), Request::ReadApplications) => {
+                let text = self.applications(manager, owner)?.to_string();
+                Ok((Some(text), Attachment::Nothing))
+            }
+            (Client::Session(owner), Request::SaveApplications(text)) => {
+                match Applications::parse(text) {
+                    Ok(applications) => saved(self.save_applications(owner, applications))?,
                     Err(_) => Err(Refusal::Invalid),
                 }
             }
@@ -137,19 +155,62 @@ impl Settings {
             }
             (Owner::User(user), _) => user,
         };
-        let preferences = match self.files.load(user)? {
-            Found::Preferences(preferences) => preferences,
-            Found::Nothing => Preferences::default(),
+        let parse = |text: &str| Preferences::parse(text).ok();
+        let preferences: Preferences = self
+            .load(manager, user, Document::Preferences, parse)?
+            .unwrap_or_default();
+        self.current = Some((user, preferences));
+        Ok(preferences)
+    }
+
+    /// Legge un file. Uno alterato si mette da parte, e valgono i valori iniziali.
+    fn load<T>(
+        &mut self,
+        manager: &mut Manager,
+        user: u32,
+        document: Document,
+        parse: impl FnOnce(&str) -> Option<T>,
+    ) -> Result<Option<T>, Problem> {
+        Ok(match self.files.load(user, document, parse)? {
+            Found::Content(content) => Some(content),
+            Found::Nothing => None,
             Found::Damaged => {
-                self.files.set_aside(user)?;
+                self.files.set_aside(user, document)?;
                 let subject = format!("utente-{user}");
                 self.audit
                     .record(manager, "preferenze-alterate", &subject, Outcome::Failure);
-                Preferences::default()
+                None
             }
+        })
+    }
+
+    fn applications(
+        &mut self,
+        manager: &mut Manager,
+        owner: Owner,
+    ) -> Result<Applications, Problem> {
+        let Owner::User(user) = owner else {
+            return Ok(self.guest_applications.clone());
         };
-        self.current = Some((user, preferences));
-        Ok(preferences)
+        // La scrivania le legge una volta sola: non serve conservarle.
+        let parse = |text: &str| Applications::parse(text).ok();
+        let found = self.load(manager, user, Document::Applications, parse)?;
+        Ok(found.unwrap_or_default())
+    }
+
+    fn save_applications(
+        &mut self,
+        owner: Owner,
+        applications: Applications,
+    ) -> Result<(), Problem> {
+        match owner {
+            Owner::Guest => self.guest_applications = applications,
+            Owner::User(user) => {
+                let text = applications.to_string();
+                self.files.save(user, Document::Applications, &text)?;
+            }
+        }
+        Ok(())
     }
 
     /// Il cambiamento vale solo dopo che il disco lo ha ricevuto.
@@ -157,7 +218,8 @@ impl Settings {
         match owner {
             Owner::Guest => self.guest = preferences,
             Owner::User(user) => {
-                self.files.save(user, &preferences.to_string())?;
+                self.files
+                    .save(user, Document::Preferences, &preferences.to_string())?;
                 self.current = Some((user, preferences));
             }
         }

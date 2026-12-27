@@ -1,4 +1,4 @@
-//! Applicazioni da mostrare nel dock.
+//! Applicazioni che l'utente può aprire.
 
 use std::fs;
 use std::path::Path;
@@ -11,6 +11,8 @@ pub struct Installed {
     pub name: String,
     /// Nome per l'utente.
     pub title: String,
+    /// Una frase, o niente.
+    pub description: String,
 }
 
 /// Applicazioni con finestre in una cartella, in ordine di nome. Quelle illeggibili si tralasciano: il gestore delle
@@ -39,5 +41,6 @@ fn read(folder: &Path) -> Option<Installed> {
     is_shown.then_some(Installed {
         name: manifest.name,
         title: manifest.title,
+        description: manifest.description,
     })
 }
