@@ -310,8 +310,10 @@ pub(crate) fn boot(
         Devices::LinuxApplications => volume::check_linux_applications(&work_dir.0)?,
         Devices::Repository => volume::check_repository(&work_dir.0)?,
         Devices::Slots(second) => installed::check(&work_dir.0, second)?,
-        Devices::Installed(_) | Devices::Repaired | Devices::Damaged => {
+        Devices::Installed(_) | Devices::Repaired => installation::check(&work_dir.0, true)?,
+        Devices::Damaged => {
             installation::check(&work_dir.0, true)?;
+            installation::check_rescued(&work_dir.0)?;
         }
         Devices::Portable { .. } => portable::check(&work_dir.0)?,
         Devices::Blank(_) => installation::check(&work_dir.0, false)?,
@@ -880,6 +882,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             let is_test = matches!(devices, Devices::Disks(_));
             let count = if is_test {
                 disk::COUNT
+            } else if devices == Devices::Damaged {
+                3
             } else if devices.has_medium() {
                 2
             } else {

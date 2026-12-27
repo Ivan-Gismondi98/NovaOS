@@ -15,6 +15,7 @@ use core::arch::naked_asm;
 use core::time::Duration;
 
 use nova_block_client::RemoteDisk;
+use nova_fat::FatFileSystem;
 use nova_filesystem::{Disk, DiskError};
 use nova_install_medium::Medium;
 use nova_install_plan::{Content, Mode, Plan, Sizes};
@@ -24,6 +25,7 @@ use nova_recovery::{Damage, Losses, Overlay};
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle};
 use nova_supervision::rescue::{DISK, MEDIUM, PROTOCOL, RESTART_CODE, START};
+use nova_vfs::FileSystem;
 
 #[global_allocator]
 static HEAP: Heap = Heap::new();
@@ -90,14 +92,20 @@ extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
             _ => panic!("richiesta inattesa"),
         }
     }
+    // Con due dischi, quello vuoto riceve i dati recuperati dall'altro.
+    let target = match disks.len() {
+        2 => disks.iter_mut().position(is_blank),
+        _ => None,
+    };
+    let target = target.map(|index| disks.remove(index));
     let (Some(mut medium), [disk]) = (medium, disks.as_mut_slice()) else {
-        panic!("servono un supporto e un solo disco");
+        panic!("servono un supporto e un solo disco, oppure anche uno vuoto");
     };
     assert!(
         medium.is_read_only() && medium.write(0, &[0; 512]).is_err(),
         "supporto modificabile"
     );
-    if let Err(problem) = work(&mut medium, disk) {
+    if let Err(problem) = work(&mut medium, disk, target) {
         panic!("operazione non riuscita: {problem:?}");
     }
     nova_rt::exit(RESTART_CODE)
@@ -115,13 +123,21 @@ enum Problem {
     Image(nova_system_image::ImageError),
     /// L'elenco di ciò che si perderebbe non è quello atteso.
     Losses(Losses),
+    /// Il disco su cui copiare non funziona.
+    Target(nova_vfs::Error),
     /// Il disco contiene altro.
     Occupied,
     Source,
     Disk,
 }
 
-fn work(medium: &mut Remote, disk: &mut Remote) -> Result<(), Problem> {
+fn is_blank(disk: &mut Remote) -> bool {
+    let found =
+        nova_install_plan::inspect(disk.sectors(), |sector, target| disk.read(sector, target));
+    found.is_ok_and(|found| found.content == Content::Blank)
+}
+
+fn work(medium: &mut Remote, disk: &mut Remote, target: Option<Remote>) -> Result<(), Problem> {
     let description = Medium::read(medium).map_err(Problem::Medium)?;
     let selector = description.read_selector(medium).map_err(Problem::Medium)?;
     let mut content = description.open_system(medium);
@@ -148,7 +164,7 @@ fn work(medium: &mut Remote, disk: &mut Remote) -> Result<(), Problem> {
                 report = nova_recovery::inspect(disk).map_err(Problem::Recovery)?;
                 log!("Tabella delle partizioni ricostruita");
             }
-            examine_losses(disk, &report)?;
+            examine_losses(disk, &report, target)?;
             let data = nova_recovery::repair_data(disk, &report, now).map_err(Problem::Recovery)?;
             if !data.left.is_clean() {
                 return Err(Problem::Data(data.left));
@@ -174,7 +190,12 @@ fn work(medium: &mut Remote, disk: &mut Remote) -> Result<(), Problem> {
 }
 
 /// Danneggia un file o una cartella soltanto in memoria: l'elenco deve indicare quello, e il disco vero restare intatto.
-fn examine_losses(disk: &mut Remote, report: &nova_recovery::Report) -> Result<(), Problem> {
+/// Poi copia il resto in `target`.
+fn examine_losses(
+    disk: &mut Remote,
+    report: &nova_recovery::Report,
+    target: Option<Remote>,
+) -> Result<(), Problem> {
     let losses = nova_recovery::data_losses(disk, report, now).map_err(Problem::Recovery)?;
     if losses != Losses::default() {
         return Err(Problem::Losses(losses));
@@ -190,6 +211,23 @@ fn examine_losses(disk: &mut Remote, report: &nova_recovery::Report) -> Result<(
     };
     let path = String::from_utf8_lossy(&path.bytes);
     log!("Si perderebbe solo {path}: {:?}", loss.damage);
+
+    let Some(target) = target else {
+        return Ok(());
+    };
+    let target = nova_fat::format_exfat(target, 1).map_err(Problem::Target)?;
+    let mut target = FatFileSystem::mount_to_change(target, now).map_err(Problem::Target)?;
+    let folder = target.root();
+    let place: (&mut dyn FileSystem, _) = (&mut target, folder);
+    let rescued = nova_recovery::rescue_data(&mut copy, report, place, now, &mut |_| ());
+    let rescued = rescued.map_err(Problem::Recovery)?;
+    target.unmount().map_err(Problem::Target)?;
+    log!(
+        "Recuperati su un altro disco: {} file, {} byte, {} da controllare",
+        rescued.files,
+        rescued.bytes,
+        rescued.items.len()
+    );
     Ok(())
 }
 

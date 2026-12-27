@@ -11,5 +11,8 @@ publish.workspace = true
 nova-filesystem = { path = "../nova-filesystem" }
 nova-vfs = { path = "../nova-vfs" }
 
+[dev-dependencies]
+nova-fat = { path = "../nova-fat" }
+
 [lints]
 workspace = true

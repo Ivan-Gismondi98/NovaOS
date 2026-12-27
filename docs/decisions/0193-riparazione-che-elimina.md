@@ -24,7 +24,7 @@ NOVA OS può eliminare blocchi o parti irrecuperabili, a queste condizioni:
 Il responsabile del progetto ha approvato il piano il 27 dicembre 2026, con **una conferma per ogni file o cartella**. Le tappe sono quattro:
 
 1. elenco di ciò che si perderebbe, realizzato in `nova-ext4-check`;
-2. recupero su un altro disco;
+2. recupero su un altro disco, realizzato in `nova-ext4-check`;
 3. eliminazione con conferma;
 4. finestra per l'utente.
 
@@ -33,4 +33,5 @@ Il recupero su un altro disco non è obbligatorio, ma se manca un disco l'utente
 ## Conseguenze
 
 - Fino alla terza tappa vale il comportamento della 0169: non si elimina nulla.
+- Il recupero lascia un rapporto accanto ai file copiati, e non modifica il disco danneggiato.
 - Il percorso di un file si mostra solo se le cartelle superiori si leggono ancora.

@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod disk;
+mod rescue;
 
 use disk::{Memory, block_of, contents, debugfs, e2fsck, linux, nova, now};
 use nova_ext4_check::{
@@ -498,6 +499,7 @@ fn damage_at_random(name: &str, data: &[u8], places: &[Vec<usize>], seed: u64) {
         found.is_repairable(),
         "{what}: {found:?}"
     );
+    rescue::check(&what, data, &damaged);
     let disk = Memory::new(damaged);
     let outcome = repair(&mut disk.clone(), now).unwrap();
     assert_eq!(outcome.found, found, "{what}");

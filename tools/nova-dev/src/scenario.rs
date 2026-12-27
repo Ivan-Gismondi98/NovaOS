@@ -1748,6 +1748,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Ambiente di recupero avviato",
             "Tabella delle partizioni ricostruita",
             "Si perderebbe solo /",
+            "Recuperati su un altro disco: ",
             "Dati riparati: [Map(0)]",
             "NOVA OS reinstallato: 1.0.0",
             "NOVA OS: avvio della versione 1.0.0, posto A",

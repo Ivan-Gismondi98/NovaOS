@@ -88,7 +88,7 @@ impl<'a, D: Disk> Volume<'a, D> {
         block * (self.superblock.block_size / SECTOR) as u64
     }
 
-    fn read_blocks(&mut self, block: u64, target: &mut [u8]) -> Result<(), DiskError> {
+    pub(crate) fn read_blocks(&mut self, block: u64, target: &mut [u8]) -> Result<(), DiskError> {
         self.disk.read(self.sector(block), target)
     }
 
@@ -135,6 +135,12 @@ impl<'a, D: Disk> Volume<'a, D> {
             }
         }
         Ok(())
+    }
+
+    pub(crate) fn inode(&mut self, number: u32) -> Result<Inode, DiskError> {
+        let (block, at) = self.inode_place(number);
+        let raw = self.block(block)?[at..at + self.superblock.inode_size].to_vec();
+        Ok(Inode { raw, number })
     }
 
     /// Blocco che contiene la descrizione di un file, e posizione al suo interno.

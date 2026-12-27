@@ -30,6 +30,8 @@ pub(crate) struct Pieces {
     pub(crate) list: Vec<Piece>,
     /// Blocchi che indicano gli altri, e quello degli attributi.
     pub(crate) nodes: BTreeSet<u64>,
+    /// Qualcosa non è valido ed è stato saltato.
+    pub(crate) has_gaps: bool,
     /// Posizione del prossimo blocco.
     next: u64,
 }
@@ -60,7 +62,11 @@ impl Pieces {
                     let depth = index.saturating_sub(11) as u32;
                     pieces.old(volume, system, u32_at(block, 0).into(), depth)?;
                 }
+            } else {
+                pieces.has_gaps = true;
             }
+        } else {
+            pieces.has_gaps = inode.has_blocks();
         }
         let attributes = inode.attributes();
         if is_free(system, attributes, 1) {
@@ -91,16 +97,21 @@ impl Pieces {
             || level > MAX_LEVEL
             || expected.is_some_and(|expected| level != expected)
         {
+            self.has_gaps = true;
             return Ok(());
         }
         let count = usize::from(u16_at(node, 2));
-        for entry in node[HEADER..].as_chunks::<EXTENT>().0.iter().take(count) {
+        let entries = node[HEADER..].as_chunks::<EXTENT>().0;
+        self.has_gaps |= count > entries.len() || count == 0 && expected.is_some();
+        for entry in entries.iter().take(count) {
             if level > 0 {
                 let block = u64::from(u16_at(entry, 8)) << 32 | u64::from(u32_at(entry, 4));
                 // Un blocco già visto porterebbe in tondo.
                 if is_free(system, block, 1) && self.nodes.insert(block) {
                     let data = volume.block(block)?;
                     self.extents(volume, system, &data, Some(level - 1))?;
+                } else {
+                    self.has_gaps = true;
                 }
                 continue;
             }
@@ -117,6 +128,8 @@ impl Pieces {
                     block,
                     count: length.into(),
                 });
+            } else if length <= WRITTEN {
+                self.has_gaps = true;
             }
         }
         Ok(())
@@ -134,6 +147,8 @@ impl Pieces {
         if depth == 0 {
             if is_readable {
                 self.add(block);
+            } else {
+                self.has_gaps |= block != 0;
             }
             self.next += 1;
         } else if is_readable && self.nodes.insert(block) {
@@ -142,6 +157,7 @@ impl Pieces {
                 self.old(volume, system, u32_at(chunk, 0).into(), depth - 1)?;
             }
         } else {
+            self.has_gaps |= block != 0;
             let per_block = (volume.superblock.block_size / 4) as u64;
             self.next += per_block.pow(depth);
         }

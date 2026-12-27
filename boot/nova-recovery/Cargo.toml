@@ -16,6 +16,7 @@ nova-install-plan = { path = "../nova-install-plan" }
 nova-package = { path = "../../applications/nova-package" }
 nova-partition = { path = "../../storage/nova-partition" }
 nova-system-image = { path = "../nova-system-image" }
+nova-vfs = { path = "../../storage/nova-vfs" }
 
 [lints]
 workspace = true

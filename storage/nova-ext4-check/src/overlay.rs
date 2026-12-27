@@ -20,6 +20,11 @@ impl<'a, D: Disk> Overlay<'a, D> {
             changed: BTreeMap::new(),
         }
     }
+
+    /// Torna al contenuto del disco.
+    pub(crate) fn discard(&mut self) {
+        self.changed.clear();
+    }
 }
 
 impl<D: Disk> Disk for Overlay<'_, D> {

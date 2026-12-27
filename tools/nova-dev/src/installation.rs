@@ -9,11 +9,13 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use nova_boot_slots::{Slot, State, Status};
-use nova_filesystem::{Disk, DiskError};
+use nova_fat::FatFileSystem;
+use nova_filesystem::{Disk, DiskError, Ext4FileSystem};
 use nova_install_medium::MEDIUM_PARTITION;
 use nova_install_plan::{Content, EFI_SYSTEM, Mode, Plan, Sizes};
-use nova_installer::Source;
+use nova_installer::{Area, Source};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
+use nova_vfs::{FileSystem, Kind, Name};
 
 use crate::scenario::Devices;
 use crate::{Error, disk, image, installed, volume};
@@ -36,6 +38,9 @@ const SIZES: Sizes = Sizes {
 };
 /// Volume del sistema, come si trova nell'immagine firmata.
 const SYSTEM_VOLUME: &str = "sistema.img";
+/// Disco su cui il supporto copia i dati, e file che deve trovarci.
+const RESCUE_DISK: u32 = 2;
+const RESCUED: [&str; 2] = ["prova del recupero", "lettera.txt"];
 const VERSION: [u32; 3] = [1, 0, 0];
 
 pub(crate) struct Image {
@@ -181,6 +186,9 @@ pub(crate) fn create(
     match devices {
         Devices::Repaired => repair(&mut disk, &release)?,
         Devices::Damaged => {
+            // Vuoto, per i dati recuperati.
+            create_disk(directory, RESCUE_DISK)?;
+            add_file(&mut disk)?;
             damage_data(&mut disk)?;
             damage(&mut disk)?;
         }
@@ -249,6 +257,58 @@ fn damage(disk: &mut Image) -> Result<(), Error> {
         .chain(parts.systems.iter().flatten())
     {
         write(disk, partition.first, &[0xa5; 64 * SECTOR])?;
+    }
+    Ok(())
+}
+
+/// Contenuto del file da recuperare, più lungo di una singola lettura.
+fn letter() -> Vec<u8> {
+    (0..700_001_u32).map(|at| (at / 251) as u8).collect()
+}
+
+/// Aggiunge ai dati un file da recuperare.
+fn add_file(disk: &mut Image) -> Result<(), Error> {
+    let failed = |error| format!("file non aggiunto ai dati: {error:?}");
+    let report = nova_recovery::inspect(disk);
+    let data = report
+        .map_err(|error| format!("disco non riconosciuto: {error:?}"))?
+        .parts
+        .data;
+    let mut area = Area::new(disk, data);
+    let mut files = Ext4FileSystem::mount(&mut area, now).map_err(failed)?;
+    let [folder, file] = RESCUED.map(|name| Name::new(name.as_bytes()));
+    let root = files.root();
+    let folder = files.create(root, folder.map_err(failed)?, Kind::Directory);
+    let folder = folder.map_err(failed)?.node;
+    let file = files.create(folder, file.map_err(failed)?, Kind::File);
+    let file = file.map_err(failed)?.node;
+    files.write(file, 0, &letter()).map_err(failed)?;
+    Ok(files.unmount().map_err(failed)?)
+}
+
+/// Controlla che il file sia stato copiato sull'altro disco, con il rapporto.
+pub(crate) fn check_rescued(directory: &Path) -> Result<(), Error> {
+    let failed = |error| format!("dati recuperati non trovati: {error:?}");
+    let disk = open(&disk::path(directory, RESCUE_DISK))?;
+    let mut files = FatFileSystem::mount(disk).map_err(failed)?;
+    let mut read = |path: &[&str]| {
+        let mut node = files.root();
+        let mut length = 0;
+        for name in path {
+            let found = files.find(node, Name::new(name.as_bytes())?)?;
+            (node, length) = (found.node, found.length);
+        }
+        let mut data = vec![0; length as usize];
+        files.read(node, 0, &mut data).map(|_| data)
+    };
+    let [folder, file] = RESCUED;
+    if read(&[nova_recovery::CONTENT, folder, file]).map_err(failed)? != letter() {
+        return Err("il file recuperato è diverso dall'originale".into());
+    }
+    let report = read(&[nova_recovery::REPORT]).map_err(failed)?;
+    let report = String::from_utf8(report)?;
+    if !report.contains("cartella leggibile solo in parte") {
+        return Err(format!("rapporto del recupero inatteso: {report}").into());
     }
     Ok(())
 }

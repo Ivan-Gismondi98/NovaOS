@@ -15,13 +15,15 @@ use core::cell::RefCell;
 
 use nova_boot_slots::{COPIES, STATE_PARTITION, Sector, Slot, State, Status, Version};
 pub use nova_ext4_check::{
-    Damage, Loss, Losses, Outcome, Overlay, Path, Problem, Report as DataReport,
+    CONTENT, Damage, Fate, Item, Loss, Losses, NAMELESS, Outcome, Overlay, Path, Problem, REPORT,
+    Report as DataReport, Rescued,
 };
 use nova_filesystem::{Disk, DiskError, Ext4FileSystem, Now};
 use nova_install_plan::{EFI_SYSTEM, SYSTEM_BOOT};
 use nova_installer::{Area, Source, write_checked, write_system};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR, Table};
 use nova_system_image::{BLOCK, Image};
+use nova_vfs::{FileSystem, Node};
 
 const SECTORS_PER_BLOCK: u64 = (BLOCK / SECTOR) as u64;
 
@@ -225,6 +227,19 @@ pub fn check_data<D: Disk>(disk: &mut D, report: &Report) -> Result<DataReport, 
 pub fn data_losses<D: Disk>(disk: &mut D, report: &Report, now: Now) -> Result<Losses, Error> {
     let mut area = Area::read_only(disk, report.parts.data);
     Ok(nova_ext4_check::losses(&mut &mut area, now)?)
+}
+
+/// Copia in una cartella vuota di un altro disco i dati che si leggono ancora, anche se il filesystem non si può
+/// riparare. Non modifica `disk`. `show` riceve i byte copiati di volta in volta.
+pub fn rescue_data<D: Disk>(
+    disk: &mut D,
+    report: &Report,
+    target: (&mut dyn FileSystem, Node),
+    now: Now,
+    show: &mut dyn FnMut(u64),
+) -> Result<Rescued, Error> {
+    let mut area = Area::read_only(disk, report.parts.data);
+    Ok(nova_ext4_check::rescue(&mut &mut area, target, now, show)?)
 }
 
 /// Corregge il filesystem dei dati, se si può fare senza perdere nulla. Altrimenti non scrive.
