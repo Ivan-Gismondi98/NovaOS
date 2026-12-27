@@ -30,8 +30,6 @@ const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Errori dopo i quali il servizio deve ripartire.
 #[derive(Debug)]
 pub enum Problem {
-    /// All'avvio nessuna scheda, e nessun driver che possa consegnarne in seguito.
-    NoCard,
     /// Il kernel ha rifiutato una richiesta.
     Call(CallError),
 }
@@ -97,12 +95,8 @@ pub struct Sound {
 
 impl Sound {
     pub(crate) fn open(resources: Resources) -> Result<Self, Problem> {
-        let cards = Cards::new(resources);
-        if !cards.is_usable() {
-            return Err(Problem::NoCard);
-        }
         Ok(Self {
-            cards,
+            cards: Cards::new(resources),
             output: None,
             input: None,
             gain: Gain::FULL,

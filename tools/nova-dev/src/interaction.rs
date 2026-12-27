@@ -50,7 +50,7 @@ pub(crate) struct User<'a> {
     directory: &'a Path,
     log: &'a Path,
     end: Instant,
-    qmp: Qmp,
+    pub(crate) qmp: Qmp,
     viewer: Viewer,
     /// Posizione del puntatore.
     pointer: (i64, i64),
@@ -321,7 +321,7 @@ impl<'a> User<'a> {
         send(&mut self.qmp, &events)
     }
 
-    fn use_mouse(&mut self) -> Result<(), Error> {
+    pub(crate) fn use_mouse(&mut self) -> Result<(), Error> {
         // La finestra dietro passa davanti e si sposta.
         self.point(500, 240)?;
         self.see_cursor("freccia")?;
@@ -348,7 +348,7 @@ impl<'a> User<'a> {
         self.wait("Testo: scorrimento di 0,48")
     }
 
-    fn use_keyboard(&mut self) -> Result<(), Error> {
+    pub(crate) fn use_keyboard(&mut self) -> Result<(), Error> {
         self.keys(&["bracket_left"])?;
         self.keys(&["shift", "a"])?;
         self.keys(&["alt_r", "semicolon"])?;
@@ -416,7 +416,7 @@ impl<'a> User<'a> {
     }
 
     /// Chiude le finestre.
-    fn finish(&mut self) -> Result<(), Error> {
+    pub(crate) fn finish(&mut self) -> Result<(), Error> {
         self.keys(&["alt", "f4"])?;
         self.wait("Colori: chiusa")?;
         // Il pulsante di chiusura.

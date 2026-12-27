@@ -5,6 +5,7 @@
 
 use alloc::sync::Arc;
 
+use nova_abi::Outcome;
 use nova_boot_protocol::BootInfo;
 use nova_memory::Budget;
 use nova_scheduler::Class;
@@ -13,6 +14,7 @@ use nova_supervision::system::{
 };
 
 use crate::channel::{Endpoint, Message, SendError};
+use crate::device::Device;
 use crate::object::{Account, Capability, Object, Program};
 use crate::process::{self, Launch, Process};
 use crate::wait::wait_for;
@@ -69,12 +71,24 @@ pub(crate) fn start(info: &BootInfo<'_>) -> Option<Arc<Process>> {
             send(&near, PROGRAM, name, Some(Object::Program(program)))?;
         }
         for device in device::all() {
+            device.set_announced();
             send(&near, DEVICE, &[], Some(Object::Device(device)))?;
         }
         send(&near, MACHINE, &[], Some(Object::Machine))?;
-        send(&near, START, &(pages as u64).to_le_bytes(), None)
+        let mut data = [u8::from(device::has_slots()); 9];
+        data[..8].copy_from_slice(&(pages as u64).to_le_bytes());
+        send(&near, START, &data, None)
     })();
+    // Il canale resta aperto per i dispositivi collegati in seguito.
+    device::report_to(near);
     Some(process)
+}
+
+/// Attende la fine del programma iniziale.
+pub(crate) fn wait(process: &Process) -> Outcome {
+    let outcome = process.wait();
+    device::stop_reports();
+    outcome
 }
 
 fn capability(object: Object) -> Capability {
@@ -96,6 +110,28 @@ fn send(
     });
     // Senza scadenza l'attesa finisce solo con una risposta.
     room.unwrap_or(Err(SendError::Closed))?;
+    post(channel, kind, data, object)
+}
+
+/// Consegna al programma iniziale un dispositivo collegato in seguito, se la sua coda non è piena.
+pub(crate) fn offer(channel: &Endpoint, device: &Arc<Device>) -> Result<(), SendError> {
+    if !channel.has_room()? {
+        return Err(SendError::Full);
+    }
+    post(
+        channel,
+        DEVICE,
+        &[],
+        Some(Object::Device(Arc::clone(device))),
+    )
+}
+
+fn post(
+    channel: &Endpoint,
+    kind: u32,
+    data: &[u8],
+    object: Option<Object>,
+) -> Result<(), SendError> {
     let Some(mut message) = Message::new(0, PROTOCOL, kind, data.len()) else {
         panic!("memoria dei messaggi esaurita");
     };

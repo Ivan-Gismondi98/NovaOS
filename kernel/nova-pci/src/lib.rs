@@ -8,10 +8,14 @@
 #![forbid(unsafe_code)]
 
 mod interrupts;
+mod placement;
 mod reset;
+mod slot;
 
 pub use interrupts::{ENTRY_MASKED, ENTRY_SIZE, InterruptTable, Interrupts, SingleInterrupt};
+pub use placement::{NoRoom, Windows};
 pub use reset::SavedConfiguration;
+pub use slot::{Power, Slot, Status};
 
 use core::fmt;
 
@@ -19,6 +23,8 @@ use core::fmt;
 pub const CONFIGURATION_SIZE: u16 = 4096;
 /// Byte raggiungibili dall'elenco delle funzionalità.
 const CAPABILITIES_END: u16 = 256;
+/// Funzionalità PCI Express, assente nei dispositivi più vecchi.
+const EXPRESS: u8 = 0x10;
 
 /// Posizione di una funzione PCI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,10 +127,7 @@ impl Function {
             1 => Kind::Bridge((configuration.read(address, register::BUSES) >> 8) as u8),
             _ => return None,
         };
-        let regions = match kind {
-            Kind::Device => size_regions(configuration, address),
-            Kind::Bridge(_) => [None; 6],
-        };
+        let regions = measure(configuration, address, kind).map(|region| region?.placed());
         Some(Self {
             address,
             vendor,
@@ -136,6 +139,11 @@ impl Function {
             interrupts: Interrupts::read(configuration, address, &regions),
         })
     }
+}
+
+/// Vero se la funzione collega un altro bus, o se non è di un tipo noto.
+pub fn is_bridge(configuration: &mut impl Configuration, address: Address) -> bool {
+    configuration.read(address, register::HEADER) >> 16 & 0x7f != 0
 }
 
 /// Parte alta e parte bassa.
@@ -158,19 +166,52 @@ pub fn change_command(
     configuration.read(address, register::COMMAND);
 }
 
-/// Misura le regioni: dopo aver scritto tutti uno, il dispositivo azzera i bit che ignora.
-fn size_regions(configuration: &mut impl Configuration, address: Address) -> [Option<Region>; 6] {
+/// Regione come la descrive il dispositivo, anche senza un indirizzo.
+#[derive(Clone, Copy, Debug)]
+struct Measured {
+    start: u64,
+    length: u64,
+    /// L'indirizzo occupa due registri.
+    is_wide: bool,
+    /// Leggerla non ha effetti: può stare tra le aree che i collegamenti leggono in anticipo.
+    is_prefetchable: bool,
+}
+
+impl Measured {
+    /// La regione, se il suo indirizzo è utilizzabile.
+    fn placed(self) -> Option<Region> {
+        let Self { start, length, .. } = self;
+        let is_valid = start != 0
+            && length.is_power_of_two()
+            && start.is_multiple_of(length)
+            && start.checked_add(length).is_some();
+        is_valid.then_some(Region { start, length })
+    }
+}
+
+/// Misura le regioni in memoria: dopo aver scritto tutti uno, il dispositivo azzera i bit che ignora.
+fn measure(
+    configuration: &mut impl Configuration,
+    address: Address,
+    kind: Kind,
+) -> [Option<Measured>; 6] {
     const IO_SPACE: u32 = 1;
     const WIDTH: u32 = 0b110;
     const WIDE: u32 = 0b100;
+    const PREFETCHABLE: u32 = 0b1000;
     const FLAGS: u64 = 0xf;
 
+    let count = match kind {
+        Kind::Device => 6,
+        // Gli altri registri descrivono ciò che c'è oltre.
+        Kind::Bridge(_) => 2,
+    };
     let [_, command] = halves(configuration.read(address, register::COMMAND));
     // Mentre gli indirizzi sono provvisori non deve rispondere a nessun accesso.
     change_command(configuration, address, 0b11, 0);
     let mut regions = [None; 6];
     let mut index = 0;
-    while index < regions.len() {
+    while index < count {
         let offset = register::REGIONS + 4 * index as u16;
         let mut measure = |offset| {
             let value = configuration.read(address, offset);
@@ -185,9 +226,10 @@ fn size_regions(configuration: &mut impl Configuration, address: Address) -> [Op
         if low & IO_SPACE != 0 {
             continue;
         }
+        let is_wide = low & WIDTH == WIDE;
         let (mut start, mut size) = (u64::from(low), u64::from(low_size));
-        if low & WIDTH == WIDE {
-            if index == regions.len() {
+        if is_wide {
+            if index == count {
                 break;
             }
             let (high, high_size) = measure(offset + 4);
@@ -197,13 +239,12 @@ fn size_regions(configuration: &mut impl Configuration, address: Address) -> [Op
         } else if low_size != 0 {
             size |= 0xffff_ffff_0000_0000;
         }
-        start &= !FLAGS;
-        let length = (!(size & !FLAGS)).wrapping_add(1);
-        let valid = start != 0
-            && length.is_power_of_two()
-            && start.is_multiple_of(length)
-            && start.checked_add(length).is_some();
-        regions[slot] = valid.then_some(Region { start, length });
+        regions[slot] = Some(Measured {
+            start: start & !FLAGS,
+            length: (!(size & !FLAGS)).wrapping_add(1),
+            is_wide,
+            is_prefetchable: low & PREFETCHABLE != 0,
+        });
     }
     change_command(configuration, address, 0, command);
     regions

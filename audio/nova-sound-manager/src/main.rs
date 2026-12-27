@@ -359,7 +359,7 @@ impl SoundManager {
             return Outcome::Played;
         };
         // Un computer senza audio non è un guasto da segnalare a ogni evento.
-        if !matches!(problem, player::Problem::NoAudio) {
+        if !problem.is_expected() {
             log!("Suono {} non riprodotto: {problem:?}", sound.id);
         }
         self.player.stop(slot);

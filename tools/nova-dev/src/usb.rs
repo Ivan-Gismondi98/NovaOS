@@ -53,7 +53,7 @@ pub(crate) fn unplug(qmp: &mut Qmp, (name, _): (&str, &str)) -> Result<(), Error
 
 /// Attende che il driver abbia iniziato a leggere un mouse o una tavoletta. Fino ad allora QEMU può consegnare i pulsanti
 /// a un altro dispositivo: arriverebbero separati dai movimenti.
-fn wait_reading(qmp: &mut Qmp, name: &str, end: Instant) -> Result<(), Error> {
+pub(crate) fn wait_reading(qmp: &mut Qmp, name: &str, end: Instant) -> Result<(), Error> {
     let name = format!("\"{name}\"");
     let is_read = |device: &str| device.contains(&name) && device.contains("\"current\": true");
     while !qmp

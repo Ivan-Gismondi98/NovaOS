@@ -8,9 +8,11 @@ pub const PROTOCOL: u32 = 0x5359_0001;
 pub const OPTIONS: u32 = 1;
 /// Programma caricato insieme al kernel. Dati: nome. Handle: il programma.
 pub const PROGRAM: u32 = 2;
-/// Dispositivo trovato dal kernel. Handle: il dispositivo.
+/// Dispositivo trovato dal kernel, anche dopo [`START`] se viene collegato a computer acceso. Handle: il dispositivo,
+/// che smette di far attendere quando va lasciato perché viene tolto.
 pub const DEVICE: u32 = 3;
-/// Non c'è altro. Dati: pagine a disposizione del programma, su 8 byte.
+/// Non c'è altro, per ora. Dati: pagine a disposizione del programma, su 8 byte, e un byte diverso da zero se possono
+/// arrivare altri dispositivi.
 pub const START: u32 = 4;
 /// Partizione da cui viene il kernel, se è nota. Dati: identificatore GPT, 16 byte.
 pub const BOOT_PARTITION: u32 = 5;

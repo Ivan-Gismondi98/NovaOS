@@ -43,6 +43,7 @@ Dopo un'interruzione chi non ha ricevuto conferma può ripetere la richiesta: la
 | `sessione-avviata`, `sessione-terminata` | Inizio e fine della sessione di un utente |
 | `schermo-bloccato`, `schermo-sbloccato` | L'utente ha bloccato e poi sbloccato lo schermo |
 | `disco-esterno-collegato`, `disco-esterno-tolto` | Un [disco esterno](../storage/dischi-esterni.md) compare o viene tolto durante una sessione |
+| `dispositivo-collegato`, `dispositivo-tolto` | Una [scheda](../kernel/dispositivi.md#collegamento-a-computer-acceso) è stata collegata o tolta a computer acceso |
 | `servizio-escluso` | Una dichiarazione errata, senza dipendenze o con troppe pagine, oppure un programma illeggibile |
 | `servizio-finito` | Un servizio è terminato o è stato abbandonato |
 | `accesso`, `account-creato` e altre | Dal servizio di [identità](identita.md#operazioni-registrate) |

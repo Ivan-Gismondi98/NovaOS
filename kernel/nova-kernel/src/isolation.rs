@@ -98,11 +98,15 @@ impl Units {
             let mut bridges = bridges.iter();
             bridges.find_map(|(address, bus)| (*address == bridge).then_some(*bus))
         };
-        let owners = routes.iter().map(|route| {
-            let unit = isolation.unit_of(&route.path, secondary)?;
-            Some((route.source, unit))
-        });
-        let owners = owners.collect::<Option<_>>()?;
+        let mut owners = Vec::new();
+        for route in &routes {
+            match isolation.unit_of(&route.path, secondary) {
+                Some(unit) => owners.push((route.source, unit)),
+                // Non accede alla memoria di sua iniziativa: perde soltanto gli interrupt.
+                None if route.is_bridge => {}
+                None => return None,
+            }
+        }
         let list = isolation.registers().map(|physical| {
             let unit: Box<dyn Unit> = match isolation.vendor {
                 Vendor::Intel => Box::new(intel::Vtd::new(physical)?),
@@ -193,6 +197,29 @@ impl Layout {
 /// Esegue `operation` con l'unità del dispositivo, o restituisce `None` se l'isolamento è spento.
 fn with_unit<T>(source: u16, operation: impl FnOnce(&mut dyn Unit) -> T) -> Option<T> {
     UNITS.lock().as_mut()?.of(source).map(operation)
+}
+
+/// Affida il dispositivo `source`, appena collegato, all'unità del collegamento `bridge` che lo precede. Falso se
+/// resterebbe libero di raggiungere tutta la memoria.
+pub(crate) fn add_device(source: u16, bridge: u16) -> bool {
+    let mut units = UNITS.lock();
+    let Some(units) = units.as_mut() else {
+        // Senza isolamento è così per tutti.
+        return true;
+    };
+    let mut owners = units.owners.iter();
+    let unit = owners.find_map(|(owned, unit)| (*owned == bridge).then_some(*unit));
+    if let Some(unit) = unit {
+        units.owners.push((source, unit));
+    }
+    unit.is_some()
+}
+
+/// Dimentica un dispositivo tolto, che nessuno usa più.
+pub(crate) fn remove_device(source: u16) {
+    if let Some(units) = UNITS.lock().as_mut() {
+        units.owners.retain(|(owned, _)| *owned != source);
+    }
 }
 
 /// Registri di un'unità.

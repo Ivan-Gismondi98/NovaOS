@@ -1,6 +1,6 @@
 # Dispositivi
 
-Il kernel non contiene driver: riconosce i dispositivi PCI e ne concede l'uso a programmi isolati. Le scelte e i motivi sono nelle decisioni [0012](../decisions/0012-dispositivi-e-driver.md), [0014](../decisions/0014-isolamento-dei-dispositivi.md) e [0112](../decisions/0112-dischi-sata.md).
+Il kernel non contiene driver: riconosce i dispositivi PCI e ne concede l'uso a programmi isolati. Le scelte e i motivi sono nelle decisioni [0012](../decisions/0012-dispositivi-e-driver.md), [0014](../decisions/0014-isolamento-dei-dispositivi.md), [0112](../decisions/0112-dischi-sata.md) e [0185](../decisions/0185-schede-a-computer-acceso.md).
 
 **L'interfaccia è provvisoria** e provata solo con dispositivi virtuali di QEMU. Non indica compatibilità con hardware fisico.
 
@@ -11,6 +11,23 @@ La scelta, l'avvio e il riavvio dei driver sono descritti in [Gestore dei dispos
 All'avvio il kernel legge la configurazione PCI Express indicata dal firmware (tabella MCFG), attraversa i collegamenti tra bus e scrive l'elenco sulla seriale. Spegne poi l'accesso alla memoria dei dispositivi, che il firmware può aver lasciato attivo; fanno eccezione le schede grafiche.
 
 Una regione di registri resta esclusa se non è allineata a una pagina, se divide una pagina con un altro dispositivo o se copre aree del processore.
+
+## Collegamento a computer acceso
+
+Un thread del kernel segue gli alloggiamenti PCI Express che dichiarano di accettare dispositivi a computer acceso. Attende i loro interrupt, senza controllarli di continuo. Non segue quelli che si dichiarano vuoti pur contenendo un dispositivo: se ne occupa il firmware, e il dispositivo resta fisso.
+
+Quando compare un dispositivo, il kernel:
+
+1. accende l'alloggiamento e attende che il dispositivo risponda;
+2. gli assegna gli indirizzi, dentro le finestre che il firmware ha lasciato al collegamento;
+3. lo aggiunge all'unità che ne isola la memoria;
+4. lo consegna al programma iniziale, con lo stesso messaggio usato all'avvio.
+
+Per toglierlo si preme il pulsante dell'alloggiamento. L'handle del dispositivo si segnala: chi lo attende sa che deve lasciarlo. Quando nessuno lo usa più, o dopo 10 secondi, l'alloggiamento si spegne. Se il dispositivo viene tolto senza preavviso, risulta subito perso.
+
+In entrambi i casi il posto torna libero solo quando nessun programma vede più i vecchi registri.
+
+Sono rifiutati, con un messaggio sulla seriale, i dispositivi che contengono altri collegamenti tra bus, quelli che non trovano spazio nelle finestre e quelli che nessuna unità potrebbe isolare.
 
 ## Uso da parte di un programma
 
@@ -65,8 +82,8 @@ L'isolamento resta spento, e il kernel lo segnala, se le unità mancano, se non 
 
 | Parte | Compito |
 |---|---|
-| `kernel/nova-pci` | Configurazione, regioni, interrupt e ripristino, senza `unsafe` |
-| `kernel/nova-kernel`: `device.rs` | Uso esclusivo, interrupt e rilascio |
+| `kernel/nova-pci` | Configurazione, regioni, interrupt, ripristino e alloggiamenti, senza `unsafe` |
+| `kernel/nova-kernel`: `device.rs` | Uso esclusivo, interrupt e rilascio. In `device/slots.rs`, dispositivi collegati e tolti |
 | `kernel/nova-iommu` | Formati e tabelle di Intel VT-d e AMD-Vi, senza `unsafe` |
 | `kernel/nova-kernel`: `isolation.rs` | Memoria e interrupt concessi. In `isolation/`, i registri di Intel e AMD |
 | `kernel/nova-kernel`: `memory.rs` | Registri e memoria condivisa nei processi |
@@ -115,5 +132,8 @@ Entrambi riescono anche con il kernel ottimizzato e con 1 e 8 processori. `dispo
 - I driver conoscono gli indirizzi fisici della propria memoria condivisa.
 - Interrupt MSI-X e MSI, questi uno solo per dispositivo. Mancano le linee tradizionali.
 - Un dispositivo che invia interrupt senza sosta rallenta il sistema: non c'è ancora un freno.
-- Nessun dispositivo aggiunto o rimosso a sistema acceso, nessun risparmio energetico.
+- Dispositivi collegati a computer acceso solo tramite gli avvisi di PCI Express: non quelli gestiti dal firmware con ACPI, né le basi con altri collegamenti al loro interno.
+- La rimozione senza preavviso non è provata: QEMU preme sempre il pulsante.
+- Ogni collegamento lascia nel kernel una pagina di indirizzi per la tabella degli interrupt.
+- Nessun risparmio energetico.
 - I trasferimenti in corso si considerano conclusi dopo l'attesa prevista dallo standard.

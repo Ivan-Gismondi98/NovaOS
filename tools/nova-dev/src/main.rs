@@ -14,6 +14,7 @@ mod disk;
 mod external;
 mod fingerprints;
 mod fuzz;
+mod hotplug;
 mod image;
 mod input;
 mod installation;

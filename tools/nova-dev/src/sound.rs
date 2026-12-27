@@ -133,10 +133,19 @@ pub(crate) fn check_usb(directory: &Path) -> Result<(), Error> {
 /// Nel sistema completo le cuffie USB sono l'unica uscita: vi si deve sentire il suono di una chiavetta collegata.
 /// All'inizio può coprirlo quello precedente.
 pub(crate) fn check_usb_system(directory: &Path) -> Result<(), Error> {
-    let played = audible(read_wave(&played_by_headphones(directory, 0))?);
+    check_connected(&played_by_headphones(directory, 0), as_headphones)
+}
+
+/// Lo stesso suono, da una scheda audio collegata a computer acceso.
+pub(crate) fn check_hotplug(directory: &Path) -> Result<(), Error> {
+    check_connected(&played(directory), |sample| sample)
+}
+
+fn check_connected(path: &Path, volume: Volume) -> Result<(), Error> {
+    let played = audible(read_wave(path)?);
     let expected = read_asset(CONNECTED_SOUND)?;
     let expected = expected[expected.len() / 2..].iter();
-    let expected = audible(expected.map(|frame| frame.map(as_headphones)).collect());
+    let expected = audible(expected.map(|frame| frame.map(volume)).collect());
     find(&played, &expected)
         .map_err(|found| format!("suono di una chiavetta interrotto: {found}"))?;
     Ok(())

@@ -48,6 +48,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Schede di rete fisiche | Prima Intel 82574L e 82576, che QEMU simula, con lo stesso driver di quella virtuale. Approvata per delega, da rivedere | [0181](0181-schede-di-rete-intel.md) |
 | Schede audio fisiche | Intel HDA, con lo stesso driver di quella virtuale e percorsi cercati in ogni codec. Approvata per delega, da rivedere | [0183](0183-schede-audio-hda.md) |
 | Cuffie e casse USB | Classe audio 1.0, nel driver del controller. Si usa l'ultimo dispositivo collegato. Approvata per delega, da rivedere | [0184](0184-cuffie-e-casse-usb.md) |
+| Schede a computer acceso | Avvisi di PCI Express seguiti da un thread del kernel, indirizzi nelle finestre del firmware. Approvata per delega, da rivedere | [0185](0185-schede-a-computer-acceso.md) |
 | Topologia | Prima un core libero, poi il tipo adatto alla classe, poi vicino ai dati del thread. Approvata per delega, da rivedere | [0180](0180-topologia-dei-processori.md) |
 | Thread e scheduler iniziale | Precedenza limitata per Critical e Realtime, tempo proporzionale per le altre classi, elenco unico. Approvata per delega, da rivedere | [0008](0008-thread-e-scheduler.md) |
 | Processi | Memoria separata, programmi ELF rilocabili, chiamate provvisorie. Approvata per delega, da rivedere | [0009](0009-processi-e-chiamate.md) |
@@ -334,5 +335,6 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0181](0181-schede-di-rete-intel.md) | Prime schede di rete fisiche | Approvata per delega, da rivedere |
 | [0183](0183-schede-audio-hda.md) | Schede audio Intel HDA | Approvata per delega, da rivedere |
 | [0184](0184-cuffie-e-casse-usb.md) | Cuffie, casse e microfoni USB | Approvata per delega, da rivedere |
+| [0185](0185-schede-a-computer-acceso.md) | Schede PCI Express collegate a computer acceso | Approvata per delega, da rivedere |
 | [0180](0180-topologia-dei-processori.md) | Topologia dei processori | Approvata per delega, da rivedere |
 | [0182](0182-caricatore-in-rust.md) | Caricatore di avvio in Rust | Proposta |

@@ -2,6 +2,8 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -13,7 +15,10 @@ pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(50);
 pub(crate) type Function = fn(&Path, &Path, Instant) -> Result<(), Error>;
 
 /// Controllo in corso, in un altro thread.
-pub(crate) struct Check(JoinHandle<Result<(), String>>);
+pub(crate) struct Check {
+    thread: JoinHandle<Result<(), String>>,
+    has_failed: Arc<AtomicBool>,
+}
 
 impl Check {
     pub(crate) fn start(
@@ -23,15 +28,25 @@ impl Check {
         timeout: Duration,
     ) -> Self {
         let (directory, log) = (directory.to_owned(), log.to_owned());
-        Self(thread::spawn(move || {
+        let has_failed = Arc::new(AtomicBool::new(false));
+        let failure = Arc::clone(&has_failed);
+        let thread = thread::spawn(move || {
             let end = Instant::now() + timeout;
-            function(&directory, &log, end).map_err(|error| error.to_string())
-        }))
+            let result = function(&directory, &log, end).map_err(|error| error.to_string());
+            failure.store(result.is_err(), Ordering::Relaxed);
+            result
+        });
+        Self { thread, has_failed }
+    }
+
+    /// Vero se è già finito con un errore: la macchina virtuale non ha più niente da mostrare.
+    pub(crate) fn has_failed(&self) -> bool {
+        self.has_failed.load(Ordering::Relaxed)
     }
 
     /// Attende la fine, che segue quella di QEMU.
     pub(crate) fn finish(self) -> Result<(), String> {
-        self.0
+        self.thread
             .join()
             .unwrap_or_else(|_| Err("controllo interrotto".into()))
     }

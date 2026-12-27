@@ -1,12 +1,13 @@
 //! Gestore dei dispositivi e suoi driver.
 
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::time::Duration;
 
 use nova_boot_screen_driver::MANIFEST as BOOT_SCREEN;
 use nova_disk_driver::MANIFEST as DISK;
-use nova_driver_manifest::{Manifest, removable};
+use nova_driver_manifest::{Identity, Manifest, removable};
 use nova_ethernet_driver::MANIFEST as NETWORK;
 use nova_gpu_manager::{Driver, GpuManager, Support};
 use nova_input_client::Input;
@@ -19,7 +20,7 @@ use nova_service_declaration::Device as Kind;
 use nova_sound::removable as removable_sound;
 use nova_sound_driver::MANIFEST as AUDIO;
 use nova_startup::{
-    Child, MAX_NEWS, Resources, abandoned_name, connect_all, connect_driver, identity, take_disks,
+    Child, MAX_NEWS, News, Resources, connect_all, connect_driver, identity, read_news, take_disks,
 };
 
 use nova_supervision::{GROUP, PROTOCOL as SUPERVISION};
@@ -57,6 +58,8 @@ pub(crate) struct Devices {
     /// Ci sono una scheda di rete e una scheda audio con un driver.
     has_network: bool,
     has_audio: bool,
+    /// Se ne possono collegare altri a computer acceso.
+    can_grow: bool,
     disks: u8,
     /// Controller SATA, ciascuno con un numero qualsiasi di dischi.
     disk_controllers: u8,
@@ -65,12 +68,18 @@ pub(crate) struct Devices {
     /// Dispositivi di ogni driver di [`INPUTS`], tranne quelli il cui driver è stato abbandonato.
     inputs: [Cell<u8>; INPUTS.len()],
     cards: RefCell<GpuManager<{ SCREENS.len() }>>,
+    /// Driver già consegnati al gestore.
+    known: Vec<&'static str>,
+    /// Avvisi non ancora restituiti da [`Self::check`].
+    added: RefCell<Vec<String>>,
+    has_removed: Cell<bool>,
 }
 
 impl Devices {
     pub(crate) fn start(resources: &Resources) -> Result<Self, Problem> {
         let mut devices = Self {
             manager: nova_startup::start_devices(resources)?,
+            can_grow: resources.news().is_some(),
             disks: 0,
             disk_controllers: 0,
             report: Vec::new(),
@@ -78,85 +87,130 @@ impl Devices {
             has_audio: false,
             inputs: Default::default(),
             cards: RefCell::new(GpuManager::new(SCREENS)),
+            known: Vec::new(),
+            added: RefCell::default(),
+            has_removed: Cell::new(false),
         };
-        for device in &resources.devices {
-            let identity = identity(device)?;
-            let drivers = [DISK, SATA, NETWORK, AUDIO, INPUT, USB, SCREEN, BOOT_SCREEN];
-            let driver = drivers
-                .iter()
-                .find(|driver| driver.suitability(identity).is_some());
-            devices.report.push(nova_diagnostics::Device {
-                vendor: identity.vendor,
-                model: identity.device,
-                class: [identity.class, identity.subclass],
-                driver: driver.map(|driver| driver.name),
-            });
-            devices.disks += u8::from(DISK.suitability(identity).is_some());
-            devices.disk_controllers += u8::from(SATA.suitability(identity).is_some());
-            devices.has_network |= NETWORK.suitability(identity).is_some();
-            devices.has_audio |= AUDIO.suitability(identity).is_some();
-            for ((driver, _), count) in INPUTS.iter().zip(&devices.inputs) {
-                if driver.suitability(identity).is_some() {
-                    count.update(|count| count.saturating_add(1));
-                }
-            }
-            if nova_gpu_manager::is_card(identity) {
-                let support = devices.cards.borrow_mut().add(identity);
-                log!(
-                    "Scheda grafica {:04x}:{:04x}: {}",
-                    identity.vendor,
-                    identity.device,
-                    match support {
-                        Some(Support::Native) => "driver proprio",
-                        Some(Support::Firmware) => "schermo del firmware",
-                        None => "non utilizzabile",
-                    }
-                );
-            }
+        for device in resources.devices().iter() {
+            devices.register(identity(device)?);
         }
+        // I volumi del sistema cercano i dischi: il loro driver serve sempre.
         devices.add_driver(resources, "driver-disco", &DISK)?;
-        if devices.disk_controllers > 0 {
-            devices.add_driver(resources, "driver-sata", &SATA)?;
-        }
-        if devices.has_network {
-            devices.add_driver(resources, "driver-rete", &NETWORK)?;
-        }
-        if devices.has_audio {
-            devices.add_driver(resources, "driver-audio", &AUDIO)?;
-        }
-        for ((driver, program), count) in INPUTS.iter().zip(&devices.inputs) {
-            if count.get() > 0 {
-                devices.add_driver(resources, program, driver)?;
-            }
-        }
-        for driver in devices.cards.borrow().needed() {
-            devices.add_driver(resources, driver.program, driver.manifest)?;
-        }
+        devices.add_drivers(resources)?;
         Ok(devices)
     }
 
+    /// Conta un dispositivo tra quelli del tipo che i driver sanno usare.
+    fn register(&mut self, identity: Identity) {
+        let drivers = [DISK, SATA, NETWORK, AUDIO, INPUT, USB, SCREEN, BOOT_SCREEN];
+        let driver = drivers
+            .iter()
+            .find(|driver| driver.suitability(identity).is_some());
+        self.report.push(nova_diagnostics::Device {
+            vendor: identity.vendor,
+            model: identity.device,
+            class: [identity.class, identity.subclass],
+            driver: driver.map(|driver| driver.name),
+        });
+        self.disks += u8::from(DISK.suitability(identity).is_some());
+        self.disk_controllers += u8::from(SATA.suitability(identity).is_some());
+        self.has_network |= NETWORK.suitability(identity).is_some();
+        self.has_audio |= AUDIO.suitability(identity).is_some();
+        for ((driver, _), count) in INPUTS.iter().zip(&self.inputs) {
+            if driver.suitability(identity).is_some() {
+                count.update(|count| count.saturating_add(1));
+            }
+        }
+        if nova_gpu_manager::is_card(identity) {
+            let support = self.cards.borrow_mut().add(identity);
+            log!(
+                "Scheda grafica {:04x}:{:04x}: {}",
+                identity.vendor,
+                identity.device,
+                match support {
+                    Some(Support::Native) => "driver proprio",
+                    Some(Support::Firmware) => "schermo del firmware",
+                    None => "non utilizzabile",
+                }
+            );
+        }
+    }
+
+    /// Consegna al gestore i driver che servono ai dispositivi presenti, se non li ha già.
+    fn add_drivers(&mut self, resources: &Resources) -> Result<(), Problem> {
+        let mut needed: Vec<(&'static str, &Manifest<'static>)> = Vec::new();
+        if self.disk_controllers > 0 {
+            needed.push(("driver-sata", &SATA));
+        }
+        if self.has_network {
+            needed.push(("driver-rete", &NETWORK));
+        }
+        if self.has_audio {
+            needed.push(("driver-audio", &AUDIO));
+        }
+        for ((driver, program), count) in INPUTS.iter().zip(&self.inputs) {
+            if count.get() > 0 {
+                needed.push((program, driver));
+            }
+        }
+        for driver in self.cards.borrow().needed() {
+            needed.push((driver.program, driver.manifest));
+        }
+        for (program, manifest) in needed {
+            if !self.known.contains(&manifest.name) {
+                self.add_driver(resources, program, manifest)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Accoglie i dispositivi collegati a computer acceso.
+    pub(crate) fn receive(&mut self, resources: &Resources) -> Result<(), Problem> {
+        while resources.receive_device() {
+            let devices = resources.devices();
+            let Some(device) = devices.last() else {
+                break;
+            };
+            // Può essere già stato tolto.
+            let Ok(identity) = identity(device) else {
+                continue;
+            };
+            log!(
+                "Dispositivo collegato: {:04x}:{:04x}",
+                identity.vendor,
+                identity.device
+            );
+            self.register(identity);
+            // Prima il dispositivo: il driver parte appena c'è.
+            nova_startup::add_device(&self.manager, device)?;
+            self.add_drivers(resources)?;
+        }
+        Ok(())
+    }
+
     fn add_driver(
-        &self,
+        &mut self,
         resources: &Resources,
         program: &'static str,
-        manifest: &Manifest<'_>,
+        manifest: &Manifest<'static>,
     ) -> Result<(), Problem> {
         nova_startup::add_driver(&self.manager, resources, program, manifest)?;
+        self.known.push(manifest.name);
         Ok(())
     }
 
     /// Attende che i dischi siano pronti e restituisce un canale verso ognuno.
     pub(crate) fn connect_disks(&self) -> Result<Vec<Channel>, Problem> {
-        connect_all(&self.manager, &DISK, self.disks, DISK_TIMEOUT, |name| {
-            self.abandoned(name)
+        connect_all(&self.manager, &DISK, self.disks, DISK_TIMEOUT, |news| {
+            self.note(news)
         })
     }
 
     /// Come [`Self::connect_disks`], per i dischi collegati a un controller che ne può avere più di uno.
     pub(crate) fn connect_controllers(&self) -> Result<Vec<Channel>, Problem> {
         let count = self.disk_controllers;
-        let drivers = connect_all(&self.manager, &SATA, count, DISK_TIMEOUT, |name| {
-            self.abandoned(name)
+        let drivers = connect_all(&self.manager, &SATA, count, DISK_TIMEOUT, |news| {
+            self.note(news)
         })?;
         Ok(take_disks(&drivers))
     }
@@ -165,8 +219,8 @@ impl Devices {
     pub(crate) fn has(&self, kind: Kind) -> bool {
         match kind {
             Kind::Network => self.has_network,
-            // Cuffie e casse USB si possono collegare in seguito.
-            Kind::Audio => self.has_audio || self.usb_controllers() > 0,
+            // Una scheda, o cuffie e casse USB, si possono collegare in seguito.
+            Kind::Audio => self.has_audio || self.usb_controllers() > 0 || self.can_grow,
             // Se ne può collegare uno in seguito, e ciò che si vede sullo schermo serve comunque.
             Kind::Input => true,
             Kind::Screen => self.cards.borrow().current().is_some(),
@@ -213,6 +267,17 @@ impl Devices {
         Ok(channels)
     }
 
+    /// Tipo di dispositivo che un driver serve, se un servizio li riceve.
+    pub(crate) fn kinds(name: &str) -> &'static [Kind] {
+        match name {
+            name if name == AUDIO.name => &[Kind::Audio],
+            name if name == INPUT.name => &[Kind::Input],
+            // Consegna anche le schede audio. I dischi li cerca il loro gestore.
+            name if name == USB.name => &[Kind::Input, Kind::Audio],
+            _ => &[],
+        }
+    }
+
     /// Controller USB con un driver, che può non essere ancora pronto.
     pub(crate) fn usb_controllers(&self) -> u8 {
         let mut inputs = INPUTS.iter().zip(&self.inputs);
@@ -245,19 +310,50 @@ impl Devices {
         skipped: u8,
         timeout: Duration,
     ) -> Result<Option<Channel>, Problem> {
-        connect_driver(&self.manager, driver, skipped, timeout, |name| {
-            self.abandoned(name)
+        connect_driver(&self.manager, driver, skipped, timeout, |news| {
+            self.note(news)
         })
     }
 
-    pub(crate) fn check(&self) -> Result<(), Problem> {
+    /// Legge gli avvisi del gestore. Restituisce i driver pronti per dispositivi collegati a computer acceso, e vero se
+    /// un dispositivo è stato tolto.
+    pub(crate) fn check(&self) -> Result<(Vec<String>, bool), Problem> {
         let mut data = [0; MAX_NEWS];
         while let Some(received) = self.manager.news(&mut data)? {
-            // È l'unico messaggio spontaneo.
-            let name = abandoned_name(&received, &data)?.ok_or(Problem::Reply)?;
-            self.abandoned(name)?;
+            let news = read_news(&received, &data)?.ok_or(Problem::Reply)?;
+            self.note(news)?;
         }
-        Ok(())
+        Ok((self.added.take(), self.has_removed.take()))
+    }
+
+    fn note(&self, news: News<'_>) -> Result<(), Problem> {
+        match news {
+            News::Abandoned(name) => self.abandoned(name),
+            News::Added(name) => {
+                let name = String::from_utf8_lossy(name).into_owned();
+                self.added.borrow_mut().push(name);
+                Ok(())
+            }
+            // Se era un disco del sistema se ne accorge chi lo usa.
+            News::Removed(name) => {
+                log!(
+                    "Dispositivo tolto, driver: {}",
+                    str::from_utf8(name).unwrap_or_default()
+                );
+                self.forget(name);
+                self.has_removed.set(true);
+                Ok(())
+            }
+        }
+    }
+
+    /// Un dispositivo di input non risponderà più: chi li usa non deve attenderlo.
+    fn forget(&self, name: &[u8]) {
+        for ((driver, _), count) in INPUTS.iter().zip(&self.inputs) {
+            if driver.name.as_bytes() == name {
+                count.update(|count| count.saturating_sub(1));
+            }
+        }
     }
 
     /// Canale con i driver di input già pronti.
@@ -301,11 +397,7 @@ impl Devices {
         if name == DISK.name {
             return Err(Problem::NoDisk);
         }
-        for ((driver, _), count) in INPUTS.iter().zip(&self.inputs) {
-            if driver.name == name {
-                count.update(|count| count.saturating_sub(1));
-            }
-        }
+        self.forget(name.as_bytes());
         log!("Driver abbandonato: {name}");
         if self.cards.borrow_mut().abandon(name) {
             // Il servizio grafico chiede di nuovo un driver finché non lo ottiene.

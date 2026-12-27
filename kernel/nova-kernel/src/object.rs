@@ -4,6 +4,7 @@ use alloc::borrow::Cow;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use core::time::Duration;
 
 use nova_abi::{CONTIGUOUS_MEMORY, MEMORY_BLOCK, Rights};
 use nova_memory::Budget;
@@ -13,7 +14,7 @@ use crate::device::{Control, Device};
 use crate::memory::{ContiguousPages, MemoryError, Reserved};
 use crate::pipe::{Reader, Writer};
 use crate::process::Process;
-use crate::wait::Waiters;
+use crate::wait::{Waiters, wait_for};
 
 pub(crate) type Capability = nova_capability::Capability<Object>;
 
@@ -43,9 +44,7 @@ impl Object {
             Self::Endpoint(_) => common | Rights::SEND | Rights::RECEIVE,
             Self::Process(_) => common | Rights::DUPLICATE | Rights::STOP | Rights::READ,
             Self::Program(_) => Rights::TRANSFER | Rights::DUPLICATE | Rights::START,
-            Self::Device(_) => {
-                Rights::TRANSFER | Rights::DUPLICATE | Rights::OPEN | Rights::USE_MEMORY
-            }
+            Self::Device(_) => common | Rights::DUPLICATE | Rights::OPEN | Rights::USE_MEMORY,
             Self::Memory(_) => Rights::TRANSFER | Rights::DUPLICATE | Rights::READ | Rights::WRITE,
             Self::Reader(_) => common | Rights::DUPLICATE | Rights::RECEIVE,
             Self::Writer(_) => common | Rights::DUPLICATE | Rights::SEND,
@@ -66,11 +65,8 @@ impl Object {
             Self::Thread(thread) => &thread.waiters,
             Self::Reader(reader) => reader.waiters(),
             Self::Writer(writer) => writer.waiters(),
-            Self::Program(_)
-            | Self::Device(_)
-            | Self::Control(_)
-            | Self::Memory(_)
-            | Self::Machine => &NOBODY,
+            Self::Device(device) => device.waiters(),
+            Self::Program(_) | Self::Control(_) | Self::Memory(_) | Self::Machine => &NOBODY,
         }
     }
 
@@ -83,11 +79,8 @@ impl Object {
             Self::Thread(thread) => thread.ended.load(Ordering::SeqCst),
             Self::Reader(reader) => reader.is_ready(),
             Self::Writer(writer) => writer.is_ready(),
-            Self::Program(_)
-            | Self::Device(_)
-            | Self::Control(_)
-            | Self::Memory(_)
-            | Self::Machine => false,
+            Self::Device(device) => device.is_leaving(),
+            Self::Program(_) | Self::Control(_) | Self::Memory(_) | Self::Machine => false,
         }
     }
 }
@@ -271,6 +264,11 @@ impl Event {
     pub(crate) fn signal(&self) {
         self.signaled.store(true, Ordering::SeqCst);
         self.waiters.wake_all();
+    }
+
+    /// Attende il segnale e lo consuma, oppure la fine del tempo.
+    pub(crate) fn wait(&self, timeout: Option<Duration>) {
+        let _ = wait_for(&[&self.waiters], timeout, || self.take().then_some(()));
     }
 
     /// Se è segnalato, smette di esserlo.
